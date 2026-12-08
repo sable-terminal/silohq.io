@@ -34,3 +34,7 @@
 /* An item with anything still open: its name marked, so it is seen without scrolling to the column that flags it. */
 .evidence tbody th[data-state='open'] { box-shadow: inset 3px 0 0 var(--warn); }
 .evidence tbody th .cell { font-weight: 600; }
+
+.choice { display: flex; flex-direction: column; gap: 8px; border: 1px solid var(--border); border-radius: var(--radius-large); padding: 12px; margin: 0; }
+.choice legend { font-weight: 600; padding: 0 4px; }
+.candidate { display: flex; gap: 8px; align-items: flex-start; font-variant-numeric: tabular-nums; }

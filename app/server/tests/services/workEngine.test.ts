@@ -158,11 +158,23 @@ describe('a run worked out', () => {
 
     // Two records equally latest: Silo does not choose; a quantity of nothing fails the person's rule.
     assert.deepEqual(four!.values['pad_issue']!.flags.map((f) => [f.code, f.message]), [['ambiguous', '2 part records have part_no P-400 and the same pad_issue: Silo does not choose one']]);
+    // The records it found, with the values the skill reads, for a person to choose between.
+    assert.deepEqual(four!.choices?.map((c) => [c.lookup, c.candidates.map((x) => x.id)]), [['part', ['p4', 'p4b']]]);
+    assert.equal(one!.choices, undefined);
     assert.deepEqual(four!.values['quantity']!.flags.map((f) => f.message), ['a quantity is more than nothing']);
 
     // A row of the reference with no item.
     assert.deepEqual(e.flags.map((f) => f.message), ['row 4 of the as-designed list (CMP-009) has no item']);
     assert.deepEqual(e.counts, { items: 4, ok: 1, flagged: 3, open: 4 });
+  });
+
+  test('a reference without the columns it is compared on is said once, never every item flagged as missing from it', async () => {
+    const wrong = new Map(tables);
+    wrong.set('as_designed', table('dcl.xlsx', ['Markings: none'], []));
+    const e = await evaluate(def, { tables: wrong, values: { board_no: 'PCB-42' } }, find, undefined, [], { by: 'A. Engineer' });
+    assert.deepEqual(e.flags.map((f) => [f.code, f.severity, f.message]), [['missing', 'block',
+      'the As-designed list given has no column "Component", "PAD issue", "Variant" (its first row reads "Markings: none"): give the right file, or the list as its first sheet']]);
+    assert.ok(e.items.every((it) => !it.flags.some((f) => f.code === 'no_reference')));
   });
 
   test('settled by people: a value set, a difference accepted, an item left out; a blocking flag is not waved through', async () => {
@@ -209,6 +221,10 @@ describe('a run worked out', () => {
     assert.deepEqual(filling.values, { board: 'PCB-42', count: 3 });
     assert.deepEqual(filling.lists.items.map((i) => [i['component'], i['pad_issue'], i['date_code']]), [['CMP-001', 'C', '2448'], ['CMP-002', 'F', '2450'], ['CMP-004', 'B', '2502']]);
     assert.ok(filling.lists.flags.some((f) => f.item_label === 'CMP-003' && f.decision === 'left out'));
+    // The record a person chose where two were found is said, with why; no finding is left without what raised it.
+    assert.deepEqual(filling.lists.flags.filter((f) => f.item_label === 'CMP-004' && f.field === 'The part in the PLM system'),
+      [{ item_label: 'CMP-004', field: 'The part in the PLM system', message: 'several records were found; a person chose the one read', decision: 'chosen: p4b is a duplicate entry' }]);
+    assert.ok(filling.lists.flags.every((f) => f.field !== ''));
 
     // Filled into the person's own template, exactly.
     const W = 'xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"';

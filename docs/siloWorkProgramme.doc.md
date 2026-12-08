@@ -59,7 +59,7 @@ unverified**:
 | J4 | Skill generation: drafted from a description, a sample's headers, templates and procedures; tried at once on the sample; questions and assumptions written into its procedure. | Done, with: an Ask conversation kept as a skill (its questions, in order, as the start of the description); work started three or more times in Ask in 90 days noticed (by conversations named alike) and offered as a skill; skills composed (finished work as another skill's input) |
 | J5 | Tests and evolution: cases per skill, run on every version; corrections proposed as new versions. | Done: a settled piece of work is kept as a test case; every version sent for review runs on each case, and is approved only once each passes (the same values, the same things flagged for a person, the same items). A change is asked for in words and Silo makes it as a new draft from the skill as it is, with what people decided in review; the skill page shows values people keep setting by hand and offers to improve it |
 | J6 | Workspaces (docs/siloWorkspaceProgramme.doc.md WS1–WS6) as where all of this is done. | Next |
-| J7 | References: an aerospace configuration control job end to end (synthetic systems, records and templates), and unrelated jobs to prove it is general. | The engine's own test is a configuration control job; a remittance reconciliation runs end to end in the service tests; on 4100 Silo wrote a goods received note skill from a description and a Word template and it ran |
+| J7 | References: an aerospace configuration control job end to end (synthetic systems, records and templates), and unrelated jobs to prove it is general. | Done for the configuration control job on 4100 (below; `npm run try:aerospace` serves its invented systems and writes its files); a remittance reconciliation runs end to end in the service tests; a goods received note was written and run on 4100. Publishing the minutes to the PLM was not walked live (publishing is tested end to end in the service tests) |
 
 Nothing from Airbus is used: the systems, records, procedures and templates of the reference are invented.
 
@@ -107,3 +107,37 @@ On the 4100 test Silo, with Claude:
   review, and 1 unknown order flagged with nothing guessed.
 - **Settling and producing.** In the browser, the short delivery was accepted with a reason and the unknown order left
   out. The note was then produced in the person's own template: the included lines, and every decision with its reason.
+
+## The configuration control reference, on 4100 (8 December 2026)
+
+`npm run try:aerospace` (app/web) serves two invented systems for an invented avionics maker, Kestrel Avionics: an ERP
+of batches (component, lot, date code, LAT, RVT and DPA results) and a PLM of parts (PAD number and issue,
+specifications, variant, status) that also takes uploaded documents. It writes the files a person would have: build 26
+of the ADIU-7 unit's production sheet (position and batch), the as-designed list exported from the PLM, and Kestrel's
+as-built list (Excel) and board minutes (Word) templates. Every name, number and layout is invented.
+
+On the 4100 test Silo, with Claude, all in the browser:
+
+1. **Connected.** Both systems were connected from their OpenAPI descriptions.
+2. **Silo wrote the skill** in 57 seconds from a paragraph, the production sheet and the two templates. The skill finds
+   each batch in the ERP, then its component in the PLM. It checks LAT, RVT and DPA, and compares each position with the
+   as-designed list on component, PAD number, PAD issue and variant. Both templates are mapped. It asked what the ERP
+   records for a pass, which PAD issue applies where the PLM holds several, and the as-designed list's headers.
+3. **Its questions were answered by asking for a change.** The change was made in 45 seconds.
+4. **The first run** took 2 seconds: 10 positions, 5 clear and 5 for the board:
+   - D2: DPA not done;
+   - Q3: RVT failed;
+   - K2: two PAD issues in the PLM, so Silo chose neither;
+   - U2: its batch is not in the ERP, and nothing was guessed;
+   - J1: PAD issue D against C in the as-designed list.
+5. **The board settled it in the browser.** K2's released issue was chosen from the two records shown. D2 and J1 were
+   accepted with reasons. Q3 and U2 were left out with reasons.
+6. **Produced.** The as-built list came out in Kestrel's Excel template (8 positions). The minutes came out in its Word
+   template: every position, and every finding with the board's decision and reason.
+
+What the walk found and fixed:
+- A reference without its columns is now said once, instead of every item being flagged as missing from it.
+- The records found are carried in the evidence, so a person can choose between them.
+- An item's drawer can accept the flags on its values.
+- In the minutes, each finding is named by what raised it, and a record a person chose is listed with why.
+

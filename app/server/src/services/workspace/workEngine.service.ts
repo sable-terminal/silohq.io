@@ -30,7 +30,11 @@ export interface Flag { code: FlagCode; message: string; severity: 'block' | 're
 export interface FoundValue { value: Scalar; source: Provenance; flags: Flag[] }
 /** What a lookup found for an item: every record its keys found, the one it reads, and why there is none. */
 export interface LookupResult { candidates: FoundRecord[]; record?: FoundRecord; chosenFrom?: number; chosenBy?: { by: string; at: string; note: string | null }; flags: Flag[] }
-export interface Item { index: number; row: number; label: string; values: Record<string, FoundValue>; flags: Flag[]; excluded: boolean }
+export interface Item {
+  index: number; row: number; label: string; values: Record<string, FoundValue>; flags: Flag[]; excluded: boolean;
+  /** Where a lookup found several records and Silo chose none: each record found, with the values the skill reads, for a person to choose. */
+  choices?: { lookup: string; label: string; candidates: { id: string; values: Record<string, Scalar> }[] }[];
+}
 export interface Evidence {
   items: Item[];
   /** Flags of the run itself: a reference row with no item. */
@@ -405,8 +409,13 @@ export async function evaluate(def: SkillDefinition, given: { tables: ReadonlyMa
     const refInput = def.inputs.find((i) => i.key === cmp.against);
     const refHeader = new Map(refInput?.kind === 'table' ? refInput.columns.map((c) => [c.key, c.header]) : []);
     const refType = new Map(refInput?.kind === 'table' ? refInput.columns.map((c) => [c.key, c.type]) : []);
+    // A reference without the columns it is matched and compared on is the wrong file, or read wrongly: said once, and no
+    // item is matched against it (never every item flagged as missing from a list that could not be read).
+    const lacking = ref === undefined ? [] : [...new Set([...cmp.on, ...cmp.compare].map((c) => refHeader.get(c.column) ?? c.column))].filter((h) => !ref.header.includes(h));
     if (ref === undefined) runFlags.push(flag('missing', `no ${cmp.label} reference was given`, 'block'));
-    else {
+    else if (lacking.length > 0) {
+      runFlags.push(flag('missing', `the ${refInput?.label ?? cmp.against} given has no column ${lacking.map((h) => `"${h}"`).join(', ')} (its first row reads ${ref.header.slice(0, 6).map((h) => `"${h}"`).join(', ') || 'nothing'}): give the right file, or the list as its first sheet`, 'block'));
+    } else {
       const refRows = ref.rows.map((r, i) => ({ r, row: i + 2 })).filter(({ r }) => Object.values(r).some((v) => v.trim() !== ''));
       const refValue = (r: Record<string, string>, column: string, type: FieldType): Scalar => {
         const t = typed(r[refHeader.get(column) ?? ''], refType.get(column) ?? type, ref.dateSystem);
@@ -473,6 +482,19 @@ export async function evaluate(def: SkillDefinition, given: { tables: ReadonlyMa
     if (v === undefined || d.decision !== 'confirm') continue;
     for (const f of v.flags) if (f.severity === 'review' && f.decided === undefined) f.decided = d;
   }
+  // Each lookup that found several records for an item and chose none: the records, for a person to choose between.
+  for (const [key, results] of looked) {
+    const l = lookups.get(key)!;
+    const read = propertiesOf(l);
+    for (const it of items) {
+      const r = results.get(it.index);
+      if (r === undefined || r.record !== undefined || r.candidates.length < 2) continue;
+      (it.choices ??= []).push({
+        lookup: key, label: l.label,
+        candidates: r.candidates.slice(0, 20).map((c) => ({ id: c.id, values: Object.fromEntries([l.match[0]!.property, ...read].filter((p) => !c.withheld.includes(p)).map((p) => [p, (c.values[p] ?? null) as Scalar])) })),
+      });
+    }
+  }
   const itemOpen = (it: Item) => !it.excluded && (it.flags.some(open) || Object.values(it.values).some((v) => v.flags.some(open)));
   const flagged = items.filter((it) => it.flags.length > 0 || Object.values(it.values).some((v) => v.flags.length > 0)).length;
   return {
@@ -493,10 +515,30 @@ export function fillingOf(def: SkillDefinition, evidence: Evidence, facts: { tod
   const labelOf = (k: string) => def.fields.find((f) => f.key === k)?.label ?? k;
   // What was flagged, each said once: what followed from another flag (not looked up, not worked out) is left out, and an
   // item left out is one line, its first cause.
+  // An item's own flag is named by what raised it: a check by its label (its message after it), anything else as the item.
+  const ownField = (f: Flag): { field: string; f: Flag } => {
+    const at = f.code === 'check' ? f.message.indexOf(': ') : -1;
+    return at > 0 ? { field: f.message.slice(0, at), f: { ...f, message: f.message.slice(at + 2) } } : { field: 'The item', f };
+  };
   const causes = (it: Item) => [
-    ...it.flags.map((f) => ({ field: '', f })),
+    ...it.flags.map(ownField),
     ...Object.entries(it.values).flatMap(([k, v]) => v.flags.filter((f) => f.code !== 'blocked_by').map((f) => ({ field: labelOf(k), f }))),
   ];
+  // Which record was read where several were found: chosen by a person (with why), or the latest by the skill's rule.
+  const chosen = (it: Item) => {
+    const seen = new Set<string>();
+    return Object.values(it.values).flatMap((v) => {
+      const s = v.source;
+      if (s.kind !== 'record' || (s.chosenBy === undefined && s.chosenFrom === undefined) || seen.has(s.objectId)) return [];
+      seen.add(s.objectId);
+      const lookup = def.lookups.find((l) => l.objectType === s.objectType);
+      return [{
+        item_label: it.label, field: lookup?.label ?? s.objectType,
+        message: s.chosenBy !== undefined ? 'several records were found; a person chose the one read' : `${s.chosenFrom} records were found; the latest by ${lookup?.orderBy ?? 'its order'} was read`,
+        decision: s.chosenBy !== undefined ? `chosen${s.chosenBy.note === null ? '' : `: ${s.chosenBy.note}`}` : 'chosen by the skill\'s rule',
+      }];
+    });
+  };
   const flags = [
     ...evidence.items.flatMap((it) => {
       const all = causes(it);
@@ -506,9 +548,12 @@ export function fillingOf(def: SkillDefinition, evidence: Evidence, facts: { tod
       }
       // One message said for several fields from one record (none found) is said once.
       const said = new Set<string>();
-      return all.filter(({ f }) => (said.has(f.message) ? false : (said.add(f.message), true))).map(({ field, f }) => ({ item_label: it.label, field, message: f.message, decision: decision(f) }));
+      return [
+        ...all.filter(({ f }) => (said.has(f.message) ? false : (said.add(f.message), true))).map(({ field, f }) => ({ item_label: it.label, field, message: f.message, decision: decision(f) })),
+        ...chosen(it),
+      ];
     }),
-    ...evidence.flags.map((f) => ({ item_label: '', field: '', message: f.message, decision: decision(f) })),
+    ...evidence.flags.map((f) => ({ item_label: '', field: 'The work as a whole', message: f.message, decision: decision(f) })),
   ];
   const values: Record<string, Scalar> = {};
   for (const v of deliverable.values) {

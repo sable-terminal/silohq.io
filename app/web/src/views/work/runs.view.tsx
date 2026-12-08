@@ -148,9 +148,10 @@ const REFUSED: Record<string, string> = {
 
 type Flag = { code: string; message: string; severity: 'block' | 'review'; decided?: { decision: string; note: string | null } };
 type Found = { value: string | number | boolean | null; source: { kind: string; [k: string]: unknown }; flags: Flag[] };
-type Item = { index: number; row: number; label: string; values: Record<string, Found>; flags: Flag[]; excluded: boolean };
+type Choice = { lookup: string; label: string; candidates: { id: string; values: Record<string, string | number | boolean | null> }[] };
+type Item = { index: number; row: number; label: string; values: Record<string, Found>; flags: Flag[]; excluded: boolean; choices?: Choice[] };
 type Evidence = { items: Item[]; flags: Flag[]; counts: { items: number; ok: number; flagged: number; open: number } };
-type Pending = { item: number; field: string | null; decision: 'confirm' | 'set' | 'exclude'; value?: string | number | boolean | null; note?: string };
+type Pending = { item: number; field: string | null; decision: 'confirm' | 'set' | 'exclude' | 'choose'; value?: string | number | boolean | null; note?: string };
 
 const open = (f: Flag) => f.decided === undefined;
 const shown = (v: Found['value']) => (v === null ? '—' : typeof v === 'boolean' ? (v ? 'Yes' : 'No') : String(v));
@@ -335,6 +336,9 @@ function Decide({ evidence, fields, focus, editable, onQueue, onClose }: {
     : v?.flags ?? [];
   const [value, setValue] = useState(v?.value === null || v === undefined ? '' : String(v.value));
   const [note, setNote] = useState('');
+  // Several records found and none chosen: those this value (or this item) is read from, for the person to choose.
+  const choices = (it.choices ?? []).filter((c) => field === undefined || (field.source.kind === 'record' && field.source['lookup'] === c.lookup));
+  const [picked, setPicked] = useState<Record<string, string>>({});
   const blocks = flags.some((f) => open(f) && f.severity === 'block');
   const label = useMemo(() => (field === undefined ? it.label : `${it.label}: ${field.label}`), [field, it.label]);
   return (
@@ -346,13 +350,36 @@ function Decide({ evidence, fields, focus, editable, onQueue, onClose }: {
             <li key={i}><Badge tone={!open(f) ? 'ok' : f.severity === 'block' ? 'danger' : 'warn'}>{!open(f) ? 'Settled' : f.severity === 'block' ? 'Must be fixed' : 'You decide'}</Badge> {f.message}</li>
           ))}</ul>
         )}
+        {editable && choices.length > 0 ? choices.map((c) => (
+          <fieldset key={c.lookup} className={styles.choice}>
+            <legend>{c.label}: {c.candidates.length} records found. Which one is it?</legend>
+            {c.candidates.map((x) => (
+              <label key={x.id} className={styles.candidate}>
+                <input type="radio" name={`choice-${c.lookup}`} value={x.id} checked={picked[c.lookup] === x.id} onChange={() => setPicked({ ...picked, [c.lookup]: x.id })} />
+                <span>{Object.entries(x.values).map(([k, val]) => `${k.replace(/_/g, ' ')} ${val === null ? '—' : String(val)}`).join(' · ')}</span>
+              </label>
+            ))}
+            <Button size="sm" variant="primary" disabled={picked[c.lookup] === undefined} onClick={() => {
+              onQueue({ item: it.index, field: `lookup:${c.lookup}`, decision: 'choose', value: picked[c.lookup]!, note });
+              onClose();
+            }}>Use this record</Button>
+          </fieldset>
+        )) : null}
         {editable && flags.some(open) ? (
           <form className={styles.form} onSubmit={(e) => e.preventDefault()}>
             {field !== undefined ? <TextField label={`Set ${field.label}`} value={value} onChange={(e) => setValue(e.target.value)} hint="Your value is checked by the same rules, and named as yours in the evidence." /> : null}
             <TextField label="Why" value={note} onChange={(e) => setNote(e.target.value)} hint="Kept with your decision." />
             <FormActions>
               <Button onClick={() => { onQueue({ item: it.index, field: null, decision: 'exclude', note }); onClose(); }}>Leave the item out</Button>
-              {!blocks && (focus.field !== null || it.flags.some(open)) ? <Button onClick={() => { onQueue({ item: it.index, field: focus.field, decision: 'confirm', note }); onClose(); }}>Accept as it is</Button> : null}
+              {!blocks && (focus.field !== null || it.flags.some(open) || Object.values(it.values).some((x) => x.flags.some(open))) ? <Button onClick={() => {
+                if (focus.field !== null) onQueue({ item: it.index, field: focus.field, decision: 'confirm', note });
+                else {
+                  // The whole item accepted: its own flags, and each of its values' that a person decides.
+                  if (it.flags.some(open)) onQueue({ item: it.index, field: null, decision: 'confirm', note });
+                  for (const [k, x] of Object.entries(it.values)) if (x.flags.some((f) => open(f) && f.severity === 'review')) onQueue({ item: it.index, field: k, decision: 'confirm', note });
+                }
+                onClose();
+              }}>Accept as it is</Button> : null}
               {field !== undefined ? <Button variant="primary" disabled={value.trim() === ''} onClick={() => {
                 onQueue({ item: it.index, field: field.key, decision: 'set', value: field.type === 'number' ? Number(value) : field.type === 'boolean' ? value.toLowerCase() === 'yes' : value.trim(), note });
                 onClose();
