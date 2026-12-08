@@ -91,8 +91,9 @@ Tuesday and Friday only, one per email address, automated confirmations, through
 - a feature on the home page, and a band on every industry page and the company page;
 - "Free consultation" in the Company menu, the phone menu and the footer.
 Bookings go through Cal.com on free accounts, one each for Tommy and Chris, shared between them by the website server
-(round robin is a paid Cal.com feature; website/README.md, "Consultations"); "Book a demo" stays as it was. Not live until Cal.com
-is set up; until then the page offers to send the details as an enquiry.
+(round robin is a paid Cal.com feature; website/README.md, "Consultations"); "Book a demo" stays as it was. Live on silohq.io from
+8 Dec 2026 (site revision silo-website-00015-san, API silo-website-api-00007-hgl), with Tommy as the only host until
+Chris's account is added to the `silo-calcom-hosts` secret. Notices go to tommy@, chris@ and hello@silohq.io.
 
 For the founders to confirm before it goes live:
 - "Our team brings together years of experience across enterprise engineering, technology development,
