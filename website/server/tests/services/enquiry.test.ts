@@ -4,6 +4,7 @@
 import assert from 'node:assert/strict';
 import { after, before, beforeEach, describe, test } from 'node:test';
 import { createApp } from '../../src/app.ts';
+import { closedConsultations } from '../fixtures/consultations.fixture.ts';
 import { loadConfig } from '../../src/config/index.config.ts';
 import type { Mail, Mailer } from '../../src/infra/mailer.infra.ts';
 import { openDatabase, type Database } from '../../src/infra/sqlite.infra.ts';
@@ -37,7 +38,7 @@ describe('enquiries', () => {
     repo = createEnquiryRepo(db);
     service = createEnquiryService({ repo, mailer, notifyTo: 'team@silo.example', limit: { count: 3, windowMinutes: 60 }, now: () => clock });
     const config = loadConfig({ HTTP_PORT: '0', HTTP_DRAIN_SECONDS: '0', ENQUIRY_LIMIT: '50' });
-    running = await runProcess(createApp(config, { enquiries: service }), config);
+    running = await runProcess(createApp(config, { enquiries: service, consultations: closedConsultations() }), config);
     base = `http://127.0.0.1:${running.port}`;
   });
 

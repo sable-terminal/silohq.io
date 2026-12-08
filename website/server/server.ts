@@ -6,8 +6,10 @@ import { createApp } from './src/app.ts';
 import { ConfigError, loadConfig, type Config } from './src/config/index.config.ts';
 import { log } from './src/infra/logger.infra.ts';
 import { createSmtpMailer } from './src/infra/mailer.infra.ts';
+import { createCalcomScheduler } from './src/infra/scheduler.infra.ts';
 import { openEnquiryStore } from './src/infra/store.infra.ts';
 import { runProcess } from './src/process.ts';
+import { createConsultationService, DURATION_MINUTES } from './src/services/consultations/consultation.service.ts';
 import { createEnquiryService } from './src/services/enquiries/enquiry.service.ts';
 import { describeError } from './src/utils/errors.util.ts';
 import { startNotifyWorker } from './src/workers/notify.worker.ts';
@@ -24,17 +26,30 @@ try {
 try {
   const store = await openEnquiryStore(config);
   log('info', 'enquiry.store', { kind: store.kind });
+  const mailer = config.mail === undefined ? undefined : createSmtpMailer(config.mail);
   const enquiries = createEnquiryService({
     repo: store.repo,
-    mailer: config.mail === undefined ? undefined : createSmtpMailer(config.mail),
+    mailer,
     notifyTo: config.mail?.to,
     limit: { count: config.enquiries.limit, windowMinutes: config.enquiries.windowMinutes },
   });
   if (config.mail === undefined) {
     log('warn', 'enquiry.email_not_set_up', { message: 'enquiries are kept, but nobody is emailed: set SMTP_HOST, ENQUIRY_FROM and ENQUIRY_TO, or run npm run enquiries' });
   }
-  const worker = startNotifyWorker(enquiries);
-  const running = await runProcess(createApp(config, { enquiries }), config, { handleSignals: true });
+  const c = config.consultations;
+  const consultations = createConsultationService({
+    repo: store.consultations,
+    scheduler: c.provider === undefined ? undefined : createCalcomScheduler({ ...c.provider, durationMinutes: DURATION_MINUTES }),
+    mailer,
+    notifyTo: c.notifyTo,
+    webhookSecret: c.webhookSecret,
+    rules: { days: c.days, timeZone: c.timeZone, weeksAhead: c.weeksAhead },
+  });
+  if (c.provider === undefined) {
+    log('warn', 'consultation.not_set_up', { message: 'online booking is closed: set CALCOM_API_KEY and CALCOM_EVENT_TYPE_ID' });
+  }
+  const worker = startNotifyWorker([enquiries, consultations]);
+  const running = await runProcess(createApp(config, { enquiries, consultations }), config, { handleSignals: true });
   void running;
   process.once('exit', () => {
     worker.stop();

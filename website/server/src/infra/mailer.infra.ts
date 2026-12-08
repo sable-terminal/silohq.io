@@ -5,6 +5,8 @@ import type { MailConfig } from '../config/index.config.ts';
 
 export interface Mail {
   to: string;
+  /** Others to copy, such as the team member a consultation is with. */
+  cc?: string | undefined;
   replyTo: string;
   subject: string;
   text: string;
@@ -25,7 +27,7 @@ export function createSmtpMailer(config: MailConfig): Mailer {
   });
   return {
     async send(mail) {
-      await transport.sendMail({ from: config.from, to: mail.to, replyTo: mail.replyTo, subject: mail.subject, text: mail.text });
+      await transport.sendMail({ from: config.from, to: mail.to, ...(mail.cc === undefined ? {} : { cc: mail.cc }), replyTo: mail.replyTo, subject: mail.subject, text: mail.text });
     },
   };
 }

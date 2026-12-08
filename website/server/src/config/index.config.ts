@@ -5,6 +5,17 @@ import { z } from 'zod';
 
 const optional = z.string().trim().min(1).optional();
 
+const WEEKDAYS = ['mon', 'tue', 'wed', 'thu', 'fri', 'sat', 'sun'] as const;
+
+const isTimeZone = (zone: string): boolean => {
+  try {
+    new Intl.DateTimeFormat('en-GB', { timeZone: zone });
+    return true;
+  } catch {
+    return false;
+  }
+};
+
 const environment = z.object({
   HTTP_HOST: z.string().min(1).default('127.0.0.1'),
   HTTP_PORT: z.coerce.number().int().min(0).max(65_535).default(4300),
@@ -28,7 +39,32 @@ const environment = z.object({
   SMTP_PASSWORD: optional,
   ENQUIRY_FROM: z.email().optional(),
   ENQUIRY_TO: z.email().optional(),
+
+  /** Consultations: the scheduling provider (Cal.com). Unset: the booking page says online booking is not open yet. */
+  CALCOM_API_KEY: optional,
+  /** The round-robin team event type consultations are booked into. */
+  CALCOM_EVENT_TYPE_ID: z.coerce.number().int().positive().optional(),
+  CALCOM_API_URL: z.url().default('https://api.cal.com/v2'),
+  /** Where a person manages their booking (Cal.com's web app). */
+  CALCOM_APP_URL: z.url().default('https://app.cal.com'),
+  /** The secret Cal.com signs its booking events with; unset, cancellations and reschedules are not taken. */
+  CALCOM_WEBHOOK_SECRET: optional,
+  /** The weekdays consultations are offered on, whatever the provider offers. */
+  CONSULTATION_DAYS: z.string().default('mon,tue,fri')
+    .transform((v) => v.split(',').map((d) => d.trim().toLowerCase()).filter((d) => d !== ''))
+    .refine((days) => days.length > 0 && days.every((d) => (WEEKDAYS as readonly string[]).includes(d)), 'weekdays as mon,tue,wed,thu,fri,sat,sun'),
+  /** The time zone those days are counted in. */
+  CONSULTATION_TIME_ZONE: z.string().default('Europe/London').refine(isTimeZone, 'a time zone such as Europe/London'),
+  CONSULTATION_WEEKS_AHEAD: z.coerce.number().int().min(1).max(12).default(4),
+  /** Who is told of each consultation (the commercial team); the member it is with is copied. Defaults to ENQUIRY_TO. */
+  CONSULTATION_TO: z.email().optional(),
+  /** Bookings one network address may attempt in the window. */
+  CONSULTATION_LIMIT: z.coerce.number().int().min(1).max(100).default(10),
+  CONSULTATION_WINDOW_MINUTES: z.coerce.number().int().min(1).max(1_440).default(60),
 }).superRefine((env, ctx) => {
+  if ((env.CALCOM_API_KEY === undefined) !== (env.CALCOM_EVENT_TYPE_ID === undefined)) {
+    ctx.addIssue({ code: 'custom', path: ['CALCOM_EVENT_TYPE_ID'], message: 'CALCOM_API_KEY and CALCOM_EVENT_TYPE_ID come together' });
+  }
   const smtp = env.SMTP_HOST !== undefined;
   for (const name of ['ENQUIRY_FROM', 'ENQUIRY_TO'] as const) {
     if (smtp && env[name] === undefined) ctx.addIssue({ code: 'custom', path: [name], message: 'required when SMTP_HOST is set' });
@@ -53,6 +89,17 @@ export interface Config {
   enquiries: { dbPath: string; databaseUrl: string | undefined; limit: number; windowMinutes: number };
   /** Undefined: enquiries are kept but nobody is told by email. */
   mail: MailConfig | undefined;
+  consultations: {
+    /** Undefined: online booking is not set up. */
+    provider: { apiUrl: string; apiKey: string; eventTypeId: number; appUrl: string } | undefined;
+    webhookSecret: string | undefined;
+    days: string[];
+    timeZone: string;
+    weeksAhead: number;
+    notifyTo: string | undefined;
+    limit: number;
+    windowMinutes: number;
+  };
 }
 
 export class ConfigError extends Error {
@@ -78,6 +125,17 @@ export function loadConfig(source: Record<string, string | undefined> = process.
       host: env.SMTP_HOST, port: env.SMTP_PORT, security: env.SMTP_SECURITY,
       auth: env.SMTP_USER === undefined || env.SMTP_PASSWORD === undefined ? undefined : { user: env.SMTP_USER, password: env.SMTP_PASSWORD },
       from: env.ENQUIRY_FROM!, to: env.ENQUIRY_TO!,
+    },
+    consultations: {
+      provider: env.CALCOM_API_KEY === undefined || env.CALCOM_EVENT_TYPE_ID === undefined ? undefined
+        : { apiUrl: env.CALCOM_API_URL, apiKey: env.CALCOM_API_KEY, eventTypeId: env.CALCOM_EVENT_TYPE_ID, appUrl: env.CALCOM_APP_URL },
+      webhookSecret: env.CALCOM_WEBHOOK_SECRET,
+      days: env.CONSULTATION_DAYS,
+      timeZone: env.CONSULTATION_TIME_ZONE,
+      weeksAhead: env.CONSULTATION_WEEKS_AHEAD,
+      notifyTo: env.CONSULTATION_TO ?? env.ENQUIRY_TO,
+      limit: env.CONSULTATION_LIMIT,
+      windowMinutes: env.CONSULTATION_WINDOW_MINUTES,
     },
   };
 }

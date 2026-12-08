@@ -3,6 +3,7 @@
 import assert from 'node:assert/strict';
 import { after, before, describe, test } from 'node:test';
 import { createApp } from '../../src/app.ts';
+import { closedConsultations } from '../fixtures/consultations.fixture.ts';
 import { loadConfig } from '../../src/config/index.config.ts';
 import { openDatabase } from '../../src/infra/sqlite.infra.ts';
 import { runProcess, type RunningProcess } from '../../src/process.ts';
@@ -16,7 +17,7 @@ describe('the website server', () => {
   before(async () => {
     const config = loadConfig({ HTTP_PORT: '0', HTTP_DRAIN_SECONDS: '0' });
     const enquiries = createEnquiryService({ repo: createEnquiryRepo(openDatabase(':memory:')), mailer: undefined, notifyTo: undefined, limit: { count: 5, windowMinutes: 60 } });
-    running = await runProcess(createApp(config, { enquiries }), config);
+    running = await runProcess(createApp(config, { enquiries, consultations: closedConsultations() }), config);
     base = `http://127.0.0.1:${running.port}`;
   });
 

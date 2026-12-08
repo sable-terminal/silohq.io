@@ -72,6 +72,8 @@ export interface Industry {
   governance: { points: readonly string[]; boundary: string };
   /** Three, shown in one row. */
   related: readonly string[];
+  /** The consultation band's line: what a conversation could explore in this industry. */
+  consultation: string;
   closing: { title: string; lead: string };
 }
 
@@ -188,6 +190,7 @@ export const INDUSTRIES: readonly Industry[] = [
       boundary: 'Silo prepares plans, records and changes; your people decide and approve them. Nothing is written to a system until they have.',
     },
     related: ['aerospace-defence', 'logistics-supply-chain', 'energy-utilities'],
+    consultation: 'Explore how your manufacturing operations could benefit from connected intelligence, improved processes and reduced manual work.',
     closing: { title: 'Build a more connected manufacturing operation.', lead: 'Bring a real production challenge. We will show you how Silo would work through it with your systems.' },
   },
   {
@@ -303,6 +306,7 @@ export const INDUSTRIES: readonly Industry[] = [
       boundary: 'Silo prepares evidence and documentation for your engineers. It never approves airworthiness, qualification, safety-critical dispositions or certification.',
     },
     related: ['manufacturing', 'logistics-supply-chain', 'public-sector'],
+    consultation: 'Explore opportunities to improve complex engineering workflows, connect enterprise systems and strengthen operational understanding.',
     closing: { title: 'Connect the intelligence behind your engineering programmes.', lead: 'Bring a real configuration or documentation challenge, and see how Silo would work through it.' },
   },
   {
@@ -412,6 +416,7 @@ export const INDUSTRIES: readonly Industry[] = [
       boundary: 'Silo prepares and proposes changes; your people approve them, and nothing is written until they do.',
     },
     related: ['manufacturing', 'retail-consumer-goods', 'construction-infrastructure'],
+    consultation: 'Discover opportunities to improve operational visibility, reduce manual coordination and better understand supply chain dependencies.',
     closing: { title: 'Build a supply chain that understands its own dependencies.', lead: 'Bring a real disruption you have faced. We will show you how Silo would work through it.' },
   },
   {
@@ -526,6 +531,7 @@ export const INDUSTRIES: readonly Industry[] = [
       boundary: 'Silo supports your people’s work. It does not give investment advice, or make lending or credit decisions.',
     },
     related: ['public-sector', 'retail-consumer-goods', 'life-sciences-healthcare'],
+    consultation: 'Explore opportunities to reduce manual reconciliation, connect financial and operational information and strengthen control over your processes.',
     closing: { title: 'Bring greater intelligence to financial operations.', lead: 'Bring a real reconciliation or exception problem, and see how Silo would work through it.' },
   },
   {
@@ -640,6 +646,7 @@ export const INDUSTRIES: readonly Industry[] = [
       boundary: 'Silo never acts on its own on plant or safety-critical equipment: a write to an operational system runs only as an action your organisation has enabled, after the approvals your procedures require.',
     },
     related: ['manufacturing', 'construction-infrastructure', 'public-sector'],
+    consultation: 'Explore how connecting asset, maintenance and operational information could improve planning and reduce manual investigation.',
     closing: { title: 'Connected intelligence for resilient infrastructure.', lead: 'Bring a real asset or maintenance challenge, and see how Silo would work through it.' },
   },
   {
@@ -754,6 +761,7 @@ export const INDUSTRIES: readonly Industry[] = [
       boundary: 'Silo is not validated for GxP use, and it is not a medical device or a clinical decision support system. Talk to us about validation for your use.',
     },
     related: ['manufacturing', 'public-sector', 'logistics-supply-chain'],
+    consultation: 'Explore opportunities to reduce manual evidence collection, connect quality and operational information and support controlled processes.',
     closing: { title: 'Bring intelligence into the processes that demand precision.', lead: 'Bring a real investigation or documentation challenge, and see how Silo would work through it.' },
   },
   {
@@ -868,6 +876,7 @@ export const INDUSTRIES: readonly Industry[] = [
       boundary: 'Silo prepares plans, reports and changes; your project leadership decides and approves them.',
     },
     related: ['energy-utilities', 'logistics-supply-chain', 'public-sector'],
+    consultation: 'Explore how connecting project, procurement and commercial information could clarify dependencies and reduce manual reporting.',
     closing: { title: 'Deliver complex projects with a more connected understanding.', lead: 'Bring a real delivery challenge, and see how Silo would work through it.' },
   },
   {
@@ -982,6 +991,7 @@ export const INDUSTRIES: readonly Industry[] = [
       boundary: 'Silo prepares responses and changes; your people approve them before anything is written.',
     },
     related: ['logistics-supply-chain', 'manufacturing', 'financial-services'],
+    consultation: 'Explore how connecting inventory, demand and supplier information could support faster, better-coordinated commercial decisions.',
     closing: { title: 'Bring connected intelligence to every commercial decision.', lead: 'Bring a real commercial or inventory challenge, and see how Silo would work through it.' },
   },
   {
@@ -1096,6 +1106,7 @@ export const INDUSTRIES: readonly Industry[] = [
       boundary: 'Silo supports the people who make decisions. It does not make decisions about individuals’ eligibility, benefits, policing or access to essential services.',
     },
     related: ['financial-services', 'energy-utilities', 'life-sciences-healthcare'],
+    consultation: 'Explore opportunities to reduce repetitive administration, connect information across departments and support accountable decisions.',
     closing: { title: 'Help your people deliver more connected public services.', lead: 'Bring a real service challenge, and see how Silo would work through it.' },
   },
 ];

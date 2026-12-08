@@ -11,6 +11,7 @@ import { LinkButton } from '../../components/button.component.tsx';
 import { Icon, type IconName } from '../../components/icon.component.tsx';
 import { ProductShot } from '../../components/productShot.component.tsx';
 import { DEMO_HREF, SITE } from '../../utils/site.util.ts';
+import { ConsultationFeature } from '../shared/consultationOffer.view.tsx';
 import { Controls } from '../shared/controls.view.tsx';
 import { Closing } from '../shared/closing.view.tsx';
 import { Walkthrough } from './walkthrough.view.tsx';
@@ -383,6 +384,7 @@ export function Home() {
       <Everyone />
       <Security />
       <Questions />
+      <ConsultationFeature />
       <Closing />
     </main>
   );

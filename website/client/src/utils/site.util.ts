@@ -75,13 +75,14 @@ export const NAV: readonly NavGroup[] = [
     href: '/company',
     links: [
       { href: '/company', label: 'Mission' },
+      { href: '/consultation', label: 'Free consultation', hint: '30 minutes with our leadership team' },
       { href: '/contact', label: 'Contact' },
     ],
   },
 ];
 
 /** Every page, for the sitemap. */
-export const PAGES: readonly string[] = ['/', '/platform', '/solutions', ...INDUSTRIES.map((i) => industryHref(i.slug)), '/security', '/company', '/contact', '/privacy'];
+export const PAGES: readonly string[] = ['/', '/platform', '/solutions', ...INDUSTRIES.map((i) => industryHref(i.slug)), '/security', '/company', '/consultation', '/contact', '/privacy'];
 
 /** The site's one call to action. */
 export const DEMO_HREF = '/contact';

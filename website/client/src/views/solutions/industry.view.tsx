@@ -10,6 +10,7 @@ import { enquiryHref, industryHref, industryOf, type Industry } from '../../cont
 import { EnvironmentDiagram } from '../../diagrams/environment.diagram.tsx';
 import { SITE } from '../../utils/site.util.ts';
 import { Closing } from '../shared/closing.view.tsx';
+import { ConsultationBand } from '../shared/consultationOffer.view.tsx';
 import { Controls } from '../shared/controls.view.tsx';
 import { IndustryCard } from './industryCard.view.tsx';
 import { FeaturedScenario } from './scenario.view.tsx';
@@ -231,6 +232,8 @@ export function IndustryPage({ industry }: { industry: Industry }) {
       <Value industry={industry} />
       <People industry={industry} />
       <Governance industry={industry} />
+      <ConsultationBand title={`Bring us ${/^[aeiou]/i.test(industry.name) ? 'an' : 'a'} ${industry.name.replace(' & ', ' and ').toLowerCase()} challenge.`}
+        text={industry.consultation} industry={industry.slug} placement={`industry:${industry.slug}`} />
       <Related industry={industry} />
       <Closing title={industry.closing.title} lead={industry.closing.lead} href={enquiryHref(industry.slug)} />
     </main>

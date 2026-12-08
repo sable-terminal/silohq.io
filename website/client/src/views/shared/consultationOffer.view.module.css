@@ -1,0 +1,218 @@
+.container {
+  width: 100%;
+  max-width: var(--max);
+  margin: 0 auto;
+  padding: 0 var(--gutter);
+}
+
+.eyebrow {
+  margin: 0;
+  color: var(--violet);
+  font-size: 13px;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.accent {
+  color: var(--violet);
+}
+
+.text {
+  margin: 0;
+  color: var(--text-muted);
+  font-size: 17px;
+  line-height: 1.6;
+}
+
+.micro {
+  margin: 0;
+  color: var(--text-faint);
+  font-size: 13.5px;
+}
+
+/* ------------------------------------------------------------------ the home page's feature */
+
+.featureWrap {
+  padding: 24px 0 8px;
+}
+
+.feature {
+  display: grid;
+  grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr);
+  gap: 56px;
+  align-items: center;
+  padding: 56px;
+  overflow: hidden;
+  border: 1px solid var(--violet-line);
+  border-radius: 28px;
+  background:
+    radial-gradient(520px 320px at 0% 0%, rgb(109 40 217 / 9%), transparent 70%),
+    radial-gradient(circle at 1px 1px, rgb(109 40 217 / 10%) 1px, transparent 0) 0 0 / 22px 22px,
+    var(--violet-soft);
+}
+
+.featureCopy {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 16px;
+}
+
+.title {
+  margin: 0;
+  font-size: clamp(30px, 3.6vw, 40px);
+  font-weight: 700;
+  letter-spacing: -0.025em;
+  line-height: 1.1;
+  text-wrap: balance;
+}
+
+.cta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px 18px;
+  margin-top: 10px;
+}
+
+.points {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.points li {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  padding: 18px 20px;
+  border: 1px solid var(--border);
+  border-radius: 16px;
+  background: var(--bg);
+  color: var(--text);
+  font-size: 16.5px;
+  font-weight: 600;
+  box-shadow: 0 1px 2px rgb(20 20 22 / 4%);
+}
+
+.pointIcon {
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  flex: none;
+  border-radius: 12px;
+  background: var(--violet);
+  color: #fff;
+}
+
+/* ------------------------------------------------------------------ a page's band */
+
+.bandWrap {
+  padding: 24px 0;
+}
+
+.band {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  gap: 28px;
+  align-items: center;
+  padding: 32px 36px;
+  border: 1px solid var(--violet-line);
+  border-radius: 24px;
+  background:
+    radial-gradient(circle at 1px 1px, rgb(109 40 217 / 9%) 1px, transparent 0) 0 0 / 22px 22px,
+    var(--violet-soft);
+}
+
+.bandIcon {
+  display: grid;
+  place-items: center;
+  width: 56px;
+  height: 56px;
+  border-radius: 16px;
+  background: var(--violet);
+  color: #fff;
+}
+
+.bandCopy {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.bandTitle {
+  margin: 0;
+  font-size: 24px;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+  line-height: 1.2;
+}
+
+.bandCopy .text {
+  font-size: 16px;
+}
+
+.bandCta {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+}
+
+@media (max-width: 1000px) {
+  .feature {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 32px;
+    padding: 40px;
+  }
+
+  .band {
+    grid-template-columns: auto minmax(0, 1fr);
+  }
+
+  .bandCta {
+    grid-column: 2;
+    align-items: flex-start;
+  }
+}
+
+@media (max-width: 640px) {
+  .feature {
+    padding: 28px 20px;
+    border-radius: 22px;
+  }
+
+  .band {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 18px;
+    padding: 26px 20px;
+  }
+
+  .bandCta {
+    grid-column: auto;
+    align-items: stretch;
+  }
+
+  .cta {
+    width: 100%;
+  }
+
+  .cta > a,
+  .bandCta > a {
+    width: 100%;
+    height: auto;
+    min-height: 50px;
+    padding-block: 12px;
+    white-space: normal;
+    text-align: center;
+  }
+
+  .bandCta .micro {
+    text-align: center;
+  }
+}

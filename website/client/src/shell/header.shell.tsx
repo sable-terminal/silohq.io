@@ -116,6 +116,7 @@ export function Header() {
             {NAV.map((group) => (
               <li key={group.label}><Link href={group.href} className={styles.panelLink} onClick={() => setPanelOpen(false)}>{group.label}</Link></li>
             ))}
+            <li><Link href="/consultation" className={styles.panelLink} onClick={() => setPanelOpen(false)}>Free consultation</Link></li>
             <li><Link href={DEMO_HREF} className={styles.panelLink} onClick={() => setPanelOpen(false)}>Contact</Link></li>
           </ul>
         </nav>

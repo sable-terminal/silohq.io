@@ -2,6 +2,7 @@ import type { Metadata, Viewport } from 'next';
 import type { ReactNode } from 'react';
 import { Footer } from '../shell/footer.shell.tsx';
 import { Header } from '../shell/header.shell.tsx';
+import { Signals } from '../shell/signals.shell.tsx';
 import { SITE } from '../utils/site.util.ts';
 import './globals.css';
 
@@ -29,6 +30,7 @@ export default function RootLayout({ children }: { children: ReactNode }) {
         <Header />
         {children}
         <Footer />
+        <Signals />
       </body>
     </html>
   );

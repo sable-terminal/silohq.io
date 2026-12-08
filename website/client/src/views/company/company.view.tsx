@@ -1,6 +1,7 @@
 // The company: why Silo exists, and how we work.
 
 import { Closing } from '../shared/closing.view.tsx';
+import { ConsultationBand } from '../shared/consultationOffer.view.tsx';
 import { PageHead } from '../shared/pageParts.view.tsx';
 import p from '../shared/page.view.module.css';
 import s from './company.view.module.css';
@@ -34,6 +35,9 @@ export function Company() {
           </ul>
         </div>
       </section>
+
+      <ConsultationBand title="Talk to our leadership team." placement="company"
+        text="Bring a business challenge to a complimentary 30-minute conversation with Silo’s leadership. We’ll explore it with you, then send a summary of our findings and suggested next steps." />
 
       <Closing />
     </main>

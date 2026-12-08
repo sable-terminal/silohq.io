@@ -83,6 +83,28 @@ For the founders to verify before these pages go live:
 - Real screens exist only for the logistics scenario. The aerospace scenario could show real screens of the
   configuration control run (invented company) once captured; the other seven are conceptual views, labelled.
 
+## Complimentary consultation (8 Dec 2026)
+
+The founders' brief "Implement Silo's Complimentary Consultation Offering" and Tommy's rules: bookings on Monday,
+Tuesday and Friday only, one per email address, automated confirmations, through a service. Built:
+- `/consultation`;
+- a feature on the home page, and a band on every industry page and the company page;
+- "Free consultation" in the Company menu, the phone menu and the footer.
+Bookings go through Cal.com (website/README.md, "Consultations"); "Book a demo" stays as it was. Not live until Cal.com
+is set up; until then the page offers to send the details as an enquiry.
+
+For the founders to confirm before it goes live:
+- "Our team brings together decades of experience across enterprise engineering, technology development,
+  entrepreneurship, business growth and operational leadership": the brief's words about the team.
+- "Following your consultation, receive a summary of our findings, recommendations and suggested next steps": a
+  promise each consultation must keep.
+- Cal.com, a US company, receives each booker's name, email, time zone, organisation and topic. The privacy notice now
+  says so, and says the description stays with Silo. Counsel to confirm the transfer terms (Cal.com's DPA).
+- The optional "occasional updates" box is recorded with each booking. There is no mailing list yet: honour it when
+  one exists, and only for those who ticked it.
+- One booking per address "at a time": a cancelled consultation lets the address book again. Make it once ever by
+  dropping the index's `where` clause (migration 0003).
+
 ## Published (8 Dec 2026)
 
 Live at https://silohq.io, replacing the September site (website/README.md, "Hosting"). Settled at publishing: the

@@ -41,3 +41,58 @@ keeps each service's settings. To go back, send traffic to an earlier revision:
 latest enquiries from a machine that can reach the database, run `npm run enquiries` in `server/` with
 `ENQUIRIES_DATABASE_URL` set.
 
+## Consultations
+
+The complimentary consultation (`/consultation`, 8 Dec 2026) is booked through Cal.com. Cal.com does the scheduling:
+availability, round robin between the hosts, calendar conflicts, buffers, the video link, the calendar invitation, and
+the confirmation and reminder emails. The website server (`server/src/infra/scheduler.infra.ts`) reads its times and
+makes the booking through Cal.com's API v2. It also holds the site's own rules:
+
+- only Monday, Tuesday and Friday in London (`CONSULTATION_DAYS`, `CONSULTATION_TIME_ZONE`), whatever Cal.com offers;
+- one consultation per email address at a time, held in the database before Cal.com is asked (a cancelled one frees
+  the address);
+- a booking is shown as made only once Cal.com has taken it.
+
+Each booking is kept in the `consultations` table, with its topic, description, industry, origin page and campaign
+tags, and emailed to `CONSULTATION_TO`, copying the host Cal.com assigned. What the person writes about their challenge
+stays with us; Cal.com receives only their name, email, time zone, organisation and topic.
+
+Setting it up (once):
+
+1. **Cal.com.** Create a team on the Teams plan; round robin needs it ($12 per user per month billed yearly, read
+   8 Dec 2026). Add Tommy and Chris as members. Nick is not a host.
+2. **Calendars.** Each host connects their Google calendar (for conflicts) and sets Google Meet, or Cal Video, as the
+   default video link.
+3. **Availability.** Each host's schedule: Monday, Tuesday and Friday, with their working hours in Europe/London.
+4. **The event type.** A team event type, "Complimentary consultation":
+   - round robin across Tommy and Chris; 30 minutes; the video link as its location;
+   - a buffer before and after, minimum notice, and booking limits as you choose;
+   - under Limits, "Limit number of upcoming bookings per booker" set to 1;
+   - hidden from the team's public page, so bookings come through silohq.io;
+   - not "requires confirmation".
+   Its id is the number in its address in Cal.com (`/event-types/<id>`).
+5. **Reminders.** In Workflows, an email reminder to the attendee before the event (for example 24 hours). Cal.com's
+   confirmation emails are on by default.
+6. **API key.** Settings → Developer → API keys: create a live key and keep it in Secret Manager as
+   `silo-calcom-api-key`.
+7. **Webhook.** On the team, add a webhook:
+   - subscriber URL `https://silohq.io/api/v1/consultations/events`;
+   - triggers `BOOKING_CANCELLED` and `BOOKING_RESCHEDULED`;
+   - a secret, kept in Secret Manager as `silo-calcom-webhook-secret`.
+8. **The API service.** Give `silo-website-api` these settings:
+   - `CALCOM_EVENT_TYPE_ID`, and `CONSULTATION_TO` (the commercial team's address);
+   - the two secrets, as `CALCOM_API_KEY` and `CALCOM_WEBHOOK_SECRET`.
+   Deploy the API before the site.
+9. **The first live booking.** Check three things:
+   - the reschedule and cancel links on the confirmation match those in Cal.com's email (`CALCOM_APP_URL`);
+   - a cancellation in Cal.com marks the booking cancelled (`npm run consultations` in `server/` lists them);
+   - the team's email arrives.
+
+Until the key and event type are set, the page says online booking is not open yet, and offers to send the details as
+an enquiry instead. No times are invented.
+
+Events: the page records how far a person gets (`consultation_cta_clicked`, `_page_viewed`, `_form_started`,
+`_details_completed`, `_scheduling_reached`, `_booked`) through `client/src/utils/track.util.ts`. They go to
+`window.dataLayer` if an analytics platform is ever added, and never carry personal details. None is added now: the
+privacy notice says the site uses no analytics.
+

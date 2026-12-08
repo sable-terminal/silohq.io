@@ -10,7 +10,19 @@ test('defaults where nothing is set: enquiries kept, nobody emailed', () => {
     http: { host: '127.0.0.1', port: 4300, drainSeconds: 10, trustProxyHops: 1 },
     enquiries: { dbPath: 'data/enquiries.sqlite', databaseUrl: undefined, limit: 5, windowMinutes: 60 },
     mail: undefined,
+    consultations: {
+      provider: undefined, webhookSecret: undefined, days: ['mon', 'tue', 'fri'], timeZone: 'Europe/London', weeksAhead: 4,
+      notifyTo: undefined, limit: 10, windowMinutes: 60,
+    },
   });
+});
+
+test('consultations: the provider needs both its key and its event type; days and time zone are checked', () => {
+  assert.throws(() => loadConfig({ CALCOM_API_KEY: 'cal_live_x' }), /CALCOM_EVENT_TYPE_ID/);
+  assert.throws(() => loadConfig({ CONSULTATION_DAYS: 'mon,funday' }), /CONSULTATION_DAYS/);
+  assert.throws(() => loadConfig({ CONSULTATION_TIME_ZONE: 'Mars/Olympus' }), /CONSULTATION_TIME_ZONE/);
+  const c = loadConfig({ CALCOM_API_KEY: 'cal_live_x', CALCOM_EVENT_TYPE_ID: '42', ENQUIRY_TO: 'team@silo.example', CONSULTATION_DAYS: 'Mon, Fri' }).consultations;
+  assert.deepEqual([c.provider?.eventTypeId, c.provider?.apiUrl, c.days, c.notifyTo], [42, 'https://api.cal.com/v2', ['mon', 'fri'], 'team@silo.example']);
 });
 
 test('a bad value is refused by its name, never its value', () => {

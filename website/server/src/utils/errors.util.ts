@@ -2,9 +2,11 @@
 // message for people, and for a validation error the fields at fault. Anything else is internal and is never described
 // to the caller.
 
-export type ErrorCategory = 'validation' | 'not_found' | 'rate_limited' | 'internal';
+export type ErrorCategory = 'validation' | 'unauthorised' | 'not_found' | 'conflict' | 'rate_limited' | 'internal' | 'unavailable';
 
-const STATUS: Record<ErrorCategory, number> = { validation: 400, not_found: 404, rate_limited: 429, internal: 500 };
+const STATUS: Record<ErrorCategory, number> = {
+  validation: 400, unauthorised: 401, not_found: 404, conflict: 409, rate_limited: 429, internal: 500, unavailable: 503,
+};
 
 export interface FieldIssue {
   field: string;

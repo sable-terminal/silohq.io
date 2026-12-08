@@ -7,6 +7,7 @@ import { randomUUID } from 'node:crypto';
 import { after, before, test } from 'node:test';
 import pg from 'pg';
 import { openPostgres, type Pool } from '../../src/infra/postgres.infra.ts';
+import { createPostgresConsultationRepo } from '../../src/repos/consultation.repo.ts';
 import { createPostgresEnquiryRepo, type EnquiryRepo } from '../../src/repos/enquiry.repo.ts';
 
 const ADMIN = process.env['TEST_PG_ADMIN_URL'] ?? 'postgres://postgres:postgres@127.0.0.1:55432/postgres';
@@ -61,5 +62,27 @@ test('kept, found, counted by address, pending until told, then told', async (t)
   assert.deepEqual((await repo.pendingNotification(20, '2026-12-08T10:10:00.000Z', 10)), []);
   assert.deepEqual((await repo.recent(5)).map((e) => [e.id, e.notifiedAt, e.notifyAttempts]), [[id, '2026-12-08T10:06:00.000Z', 2]]);
   const { rows } = await pool.query('select count(*)::int as n from schema_migrations');
-  assert.equal(rows[0].n, 2, 'each migration applied once');
+  assert.equal(rows[0].n, 3, 'each migration applied once');
+});
+
+test('consultations: one per address at a time, whatever its case; cancelled frees it; moved by its new booking', async (t) => {
+  if (!reachable) return t.skip('no Postgres to test against');
+  const consultations = createPostgresConsultationRepo(pool);
+  const at = '2026-12-08T10:00:00.000Z';
+  const one = (id: string, email: string) => ({ id, receivedAt: at, name: 'Sam Patel', email, company: 'Harbour', jobTitle: 'Director', topic: 'other',
+    message: 'Hello', industry: null, originPage: '/consultation', campaign: null, marketingConsent: true, attendeeTimeZone: 'Europe/London', startAt: '2026-12-14T10:00:00.000Z' });
+  const first = randomUUID();
+  assert.equal(await consultations.reserve(one(first, 'sam@harbour.example')), true);
+  assert.equal(await consultations.reserve(one(randomUUID(), 'SAM@Harbour.example')), false, 'the same address, held');
+  await consultations.confirm(first, { providerUid: 'uid-1', startAt: '2026-12-14T10:00:00.000Z', endAt: '2026-12-14T10:30:00.000Z', status: 'booked', hostName: 'Chris', hostEmail: 'chris@silo.example', at });
+  assert.equal((await consultations.find(first))?.marketingConsent, true);
+  assert.equal(await consultations.rescheduleByUid('uid-1', 'uid-2', '2026-12-15T10:00:00.000Z', '2026-12-15T10:30:00.000Z', at), true);
+  assert.deepEqual([(await consultations.findByUid('uid-2'))?.status, (await consultations.findByUid('uid-2'))?.startAt], ['rescheduled', '2026-12-15T10:00:00.000Z']);
+  assert.deepEqual((await consultations.pendingNotification(20, at, 10)).map((c) => c.id), [first]);
+  assert.equal(await consultations.cancelByUid('uid-2', at), true);
+  assert.equal(await consultations.reserve(one(randomUUID(), 'sam@harbour.example')), true, 'cancelled, the address may book again');
+  const held = randomUUID();
+  assert.equal(await consultations.reserve(one(held, 'kim@harbour.example')), true);
+  await consultations.release(held);
+  assert.equal(await consultations.find(held), undefined, 'a hold the provider did not take is let go');
 });
