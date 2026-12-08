@@ -44,6 +44,13 @@ Standing, as the brief defines it:
 
 Nothing on the site claims a customer, a result, a figure, a testimonial, a logo or a certification.
 
+## Published (8 Dec 2026)
+
+Live at https://silohq.io, replacing the September site (website/README.md, "Hosting"). Settled at publishing: the
+company number and registered office, and hello@silohq.io, are on the footer and the privacy notice (1, 2); enquiries are
+kept in Postgres and emailed through Resend (7, 8). Still open: the privacy notice's retention job and naming where the
+site is hosted (Google Cloud, London) and who sends its email (Resend), for counsel (4).
+
 ## For the founders to confirm before publishing
 
 1. **Company details.** A UK company's website must show its registered name, number and registered office. Set

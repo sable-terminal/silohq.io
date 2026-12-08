@@ -20,3 +20,22 @@ Two parts, beside the app in `app/`. Each has its own `package.json`; run `npm i
 
 Positioning, the claims the site makes and what the founders must confirm before it is published are in
 `docs/siloWebsite.doc.md`.
+
+## Hosting (since 8 Dec 2026)
+
+Google Cloud, project `silo-507520`, London (europe-west2), behind the load balancer `silo-lb`: `silohq.io` and
+`www.silohq.io` go to the Cloud Run service `silo-website`, and their `/api/*` (and `weapi.silohq.io`) to
+`silo-website-api`. Enquiries are kept in the Cloud SQL instance `silo-pg`, database `website` (its address in the
+secret `silo-website-database-url`), and emailed to hello@silohq.io through Resend's SMTP (`silo-resend-api-key`).
+
+To deploy a commit (from `website/`, tagged with its short hash):
+
+    T=$(git rev-parse --short HEAD); R=europe-west2-docker.pkg.dev/silo-507520/silo
+    (cd server && gcloud builds submit --tag $R/website-api:$T .) && gcloud run deploy silo-website-api --region europe-west2 --image $R/website-api:$T
+    (cd client && gcloud builds submit --tag $R/website:$T .) && gcloud run deploy silo-website --region europe-west2 --image $R/website:$T
+
+A deploy keeps each service's settings. To go back, send traffic to an earlier revision:
+`gcloud run services update-traffic silo-website --region europe-west2 --to-revisions <revision>=100`. To read the
+latest enquiries from a machine that can reach the database, run `npm run enquiries` in `server/` with
+`ENQUIRIES_DATABASE_URL` set.
+
