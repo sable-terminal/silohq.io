@@ -15,6 +15,16 @@
 /* What a run found, in figures. */
 .counts { display: flex; flex-wrap: wrap; gap: 24px; padding: 12px 16px; border: 1px solid var(--border); border-radius: var(--radius-large); background: var(--surface-raised); }
 .figure { font-family: var(--font-mono); font-size: 20px; margin-right: 6px; }
+.counts { align-items: baseline; }
+.counts [data-tone="ok"] .figure { color: var(--ok); }
+.counts [data-tone="warn"] .figure { color: var(--warn); }
+.counts [data-tone="danger"] .figure { color: var(--danger); }
+.legend { display: inline-flex; flex-wrap: wrap; gap: 4px 14px; margin-left: auto; color: var(--text-muted); font-size: 12px; }
+.legend [data-mark]::before { content: ""; display: inline-block; width: 10px; height: 10px; margin-right: 6px; border-radius: 2px; vertical-align: -1px; }
+.legend [data-mark="block"]::before { background: color-mix(in srgb, var(--danger) 18%, transparent); box-shadow: inset 3px 0 0 var(--danger); }
+.legend [data-mark="review"]::before { background: color-mix(in srgb, var(--warn) 18%, transparent); box-shadow: inset 3px 0 0 var(--warn); }
+.legend [data-mark="decided"]::before { background: color-mix(in srgb, var(--ok) 12%, transparent); box-shadow: inset 3px 0 0 var(--ok); }
+.legend [data-mark="queued"]::before { box-shadow: inset 3px 0 0 var(--focus); border: 1px solid var(--border); }
 
 /* Every value of every item: a flagged cell marked by why, the source on hover and on opening it. */
 .evidenceWrap { overflow: auto; border: 1px solid var(--border); border-radius: var(--radius-large); max-height: 70vh; }
@@ -27,7 +37,8 @@
 .cell:focus-visible { outline: 2px solid var(--focus); outline-offset: -2px; }
 .evidence td[data-state='block'] { background: color-mix(in srgb, var(--danger) 12%, transparent); box-shadow: inset 3px 0 0 var(--danger); }
 .evidence td[data-state='review'] { background: color-mix(in srgb, var(--warn) 12%, transparent); box-shadow: inset 3px 0 0 var(--warn); }
-.evidence td[data-state='decided'] { box-shadow: inset 3px 0 0 var(--ok); }
+.evidence td[data-state='decided'] { background: color-mix(in srgb, var(--ok) 7%, transparent); box-shadow: inset 3px 0 0 var(--ok); }
+.evidence td[data-state='decided'] .cell::after { content: "✓"; margin-left: 6px; color: var(--ok); font-size: 11px; }
 .evidence td[data-state='queued'] { box-shadow: inset 3px 0 0 var(--focus); }
 .excluded { opacity: 0.55; }
 
@@ -38,3 +49,13 @@
 .choice { display: flex; flex-direction: column; gap: 8px; border: 1px solid var(--border); border-radius: var(--radius-large); padding: 12px; margin: 0; }
 .choice legend { font-weight: 600; padding: 0 4px; }
 .candidate { display: flex; gap: 8px; align-items: flex-start; font-variant-numeric: tabular-nums; }
+
+/* A run in the list: its skill, and under it what tells it from another of the same skill. */
+.twoLine { display: flex; flex-direction: column; gap: 1px; }
+.twoLine > :last-child { font-size: 12px; font-weight: normal; }
+
+/* Items in figures, each coloured by what it says. */
+.tally { display: inline-flex; flex-wrap: wrap; gap: 4px 12px; font-family: var(--font-mono); font-size: 12px; font-variant-numeric: tabular-nums; }
+.tally [data-tone="ok"] { color: var(--ok); }
+.tally [data-tone="warn"] { color: var(--warn); }
+.tally [data-tone="danger"] { color: var(--danger); }

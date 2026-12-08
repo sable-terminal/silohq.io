@@ -296,7 +296,7 @@ export function Resolution() {
   ];
   const [tab, setTab] = useTab(tabs);
   return (
-    <Page title="Resolution" description="Which records in different systems are one object, and which system wins where they disagree." crumbs={[{ label: 'Ontology' }]}>
+    <Page title="Resolution" description="Which records in different systems are one object, and which system wins where they disagree." crumbs={[{ label: 'Organisation model' }]}>
       <QueryView query={manifest} what="The model" isEmpty={() => types.length === 0}
         empty={<Tutorial of="ontology.resolution" icon="link" title="No type is resolved across systems">A type held in more than one system, with match keys, is resolved here.</Tutorial>}>
         {() => (type === undefined ? null : (

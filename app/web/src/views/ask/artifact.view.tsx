@@ -258,7 +258,7 @@ function Pane({ threadId, artifact: a, onClose, refetch }: { threadId: string; a
       </div>
       <ConfirmDialog open={askNew !== undefined} onClose={() => setAskNew(undefined)} title={`Keep it as a new ${askNew ?? 'report'}?`} confirmLabel={`Keep as a new ${askNew ?? 'report'}`}
         onConfirm={() => keepIt(askNew ?? 'report', true)}>
-        <p>The {askNew ?? 'report'} it was kept as has been changed in Studio since, so it is not overwritten. Keep this as a new {askNew ?? 'report'} instead? The other stays as it is.</p>
+        <p>The {askNew ?? 'report'} it was kept as has been changed in Apps and tools since, so it is not overwritten. Keep this as a new {askNew ?? 'report'} instead? The other stays as it is.</p>
       </ConfirmDialog>
     </aside>
   );

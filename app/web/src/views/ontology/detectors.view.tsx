@@ -280,7 +280,7 @@ export function Detectors() {
   const types = (manifest.data?.objectTypes ?? []).filter((t) => t.status !== 'retired');
   const type = types.find((t) => t.id === params.get('type')) ?? types[0];
   return (
-    <Page title="Detectors" description="What recognition looks for in each type's objects. Each finding states what was observed, never a judgement." crumbs={[{ label: 'Ontology' }]}>
+    <Page title="Detectors" description="What recognition looks for in each type's objects. Each finding states what was observed, never a judgement." crumbs={[{ label: 'Organisation model' }]}>
       <QueryView query={manifest} what="The model" isEmpty={() => types.length === 0} empty={<Tutorial of="ontology.detectors" icon="eye" title="No object type yet">Derive or define types first.</Tutorial>}>
         {() => (type === undefined ? null : (
           <>

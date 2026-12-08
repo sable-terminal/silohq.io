@@ -14,11 +14,38 @@
   z-index: var(--z-sticky);
   display: flex;
   flex-wrap: wrap;
-  gap: 4px 16px;
-  padding: 8px 0;
+  gap: 2px;
+  margin: 0 -4px;
+  padding: 6px 0;
   border-bottom: 1px solid var(--border);
   background: var(--bg);
   font-size: var(--text-sm);
+}
+
+/* The page's parts as a quiet row of places; the one in view marked (UI polish, 8 Dec 2026: they were bare underlined links). */
+.sectionNav a {
+  padding: 4px 10px;
+  border-radius: var(--radius);
+  color: var(--text-muted);
+  font-weight: var(--weight-medium);
+  text-decoration: none;
+  transition: background var(--transition), color var(--transition);
+}
+
+.sectionNav a:hover {
+  background: var(--surface-sunken);
+  color: var(--text);
+}
+
+.sectionNav a[aria-current="true"] {
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+
+/* Where a value comes from: said on every row, so said quietly. */
+.properties tbody td:last-child {
+  color: var(--text-muted);
+  font-size: var(--text-xs);
 }
 
 .block {

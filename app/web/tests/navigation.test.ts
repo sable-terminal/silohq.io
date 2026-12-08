@@ -24,7 +24,7 @@ test('every route has exactly one home, and every home names a real route', () =
 });
 
 test('the sidebar keeps spec 33.3\'s areas in their fixed order: Home first, where Silo opens, then Ask', () => {
-  assert.deepEqual(AREAS.map((a) => a.label), ['Home', 'Ask', 'Explore', 'Findings', 'Approvals', 'Scenarios', 'Canvas', 'Connections', 'Organisation model', 'Apps and tools', 'Governance', 'Files', 'Siloes']);
+  assert.deepEqual(AREAS.map((a) => a.label), ['Home', 'Ask', 'Explore', 'Findings', 'Work', 'Approvals', 'Scenarios', 'Canvas', 'Connections', 'Organisation model', 'Apps and tools', 'Governance', 'Files', 'Siloes']);
 });
 
 test('the sidebar\'s categories (D302) take every area once, in that order', () => {

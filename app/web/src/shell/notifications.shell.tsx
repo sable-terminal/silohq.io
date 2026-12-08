@@ -13,7 +13,8 @@ import { PagesView } from '../components/query.component.tsx';
 import { EmptyState, ErrorMessage } from '../components/states.component.tsx';
 import { TabPanel, Tabs, type TabDef } from '../components/tabs.component.tsx';
 import { Time } from '../components/time.component.tsx';
-import { useData, useMutation, usePages } from '../data/query.data.ts';
+import { useData, useMutation, usePages, useQuery } from '../data/query.data.ts';
+import { jobPlace } from './jobs.shell.tsx';
 import { hrefWith } from '../utils/href.util.ts';
 import { useStored } from '../hooks/storage.hook.ts';
 import { useWorkspace } from './context.shell.tsx';
@@ -35,14 +36,31 @@ export function describe(n: Notification): { text: string; href: string; icon: I
     case 'action_completed': return { text: 'An Action you started finished', href: hrefWith('/governance/changes/', { receipt: n.receiptId }), icon: 'success' };
     case 'action_event_dead_lettered': return { text: 'An Action event could not be delivered', href: hrefWith('/connect/webhooks/', { subscription: n.actionEventSubscriptionId }), icon: 'error' };
     case 'object_view_layout_invalidated': return { text: 'An object view layout needs review', href: hrefWith('/studio/layouts/', { layout: n.objectViewLayoutId }), icon: 'panelRight' };
-    case 'element_deprecated': return { text: 'Something in the ontology you rely on is deprecated', href: hrefWith('/ontology/model/', { element: n.ontologyElementId }), icon: 'ontology' };
-    case 'element_retiring': return { text: 'Something in the ontology you rely on is being retired', href: hrefWith('/ontology/model/', { element: n.ontologyElementId }), icon: 'ontology' };
+    case 'element_deprecated': return { text: 'Something in the organisation model you rely on is deprecated', href: hrefWith('/ontology/model/', { element: n.ontologyElementId }), icon: 'ontology' };
+    case 'element_retiring': return { text: 'Something in the organisation model you rely on is being retired', href: hrefWith('/ontology/model/', { element: n.ontologyElementId }), icon: 'ontology' };
     case 'pipeline_run_failed': return { text: 'A scheduled run of a pipeline you own failed', href: hrefWith('/studio/pipelines/', { run: n.pipelineRunId }), icon: 'error' };
     case 'support_replied': return { text: 'Silo support replied to your ticket', href: hrefWith('/support/', { ticket: n.supportTicketId }), icon: 'ticket' };
     case 'use_case_question': return { text: 'The AI FDE has a question for you about a use case', href: hrefWith('/connect/fde/', { question: n.useCaseQuestionId }), icon: 'sparkle' };
     // Background work (4 Dec 2026): it opens where the result is.
     case 'job_finished': return { text: 'Something you asked Silo to work on has finished', href: hrefWith('/notifications/', { job: n.backgroundJobId }), icon: 'success' };
   }
+}
+
+/** A finished background job, said as what it was (the notice alone says only that something finished: UI polish, 8 Dec 2026). */
+export const FINISHED: Record<string, string> = {
+  ask_turn: 'Silo answered your question', app_draft: 'Silo finished drafting an app', skill_draft: 'Silo finished writing a skill',
+  work_run: 'Silo finished working out your work', connector_build: 'Silo finished building a connection',
+};
+
+/** describe, with a finished job said as what it was and opened where its result is, where the person's recent jobs say. */
+export function useDescribe(): (n: Notification) => { text: string; href: string; icon: IconName } {
+  const jobs = useQuery('listMyBackgroundJobs', {}, { staleMs: 60_000, refreshMs: 120_000 });
+  return (n) => {
+    const said = describe(n);
+    if (n.kind !== 'job_finished') return said;
+    const job = jobs.data?.jobs.find((j) => j.id === n.backgroundJobId);
+    return job === undefined ? said : { text: FINISHED[job.kind] ?? said.text, href: jobPlace(job) ?? said.href, icon: said.icon };
+  };
 }
 
 const TABS: TabDef<'unread' | 'all'>[] = [{ id: 'unread', label: 'Unread' }, { id: 'all', label: 'All' }];
@@ -54,6 +72,7 @@ export function NotificationsPanel({ page = false }: { page?: boolean } = {}) {
   const pages = usePages('listNotifications', (cursor) => ({ query: { limit: 30, ...(tab === 'unread' ? { unread: 'true' } : {}), ...(cursor === undefined ? {} : { cursor }) } }),
     (page) => page.nextCursor, [tab]);
   const markRead = useMutation('markNotificationRead');
+  const said = useDescribe();
   const acknowledge = useAction('acknowledgeNotification', { failures: 'toast', said: 'Acknowledged' });
 
   const open = (n: Notification) => {
@@ -83,7 +102,7 @@ export function NotificationsPanel({ page = false }: { page?: boolean } = {}) {
             {(list) => (
               <ul className={styles.items}>
                 {list.flatMap((page) => page.notifications).map((n) => {
-                  const { text, href, icon } = describe(n);
+                  const { text, href, icon } = said(n);
                   const due = n.acknowledgeDueAt !== null && n.acknowledgedAt === null;
                   return (
                     <li key={n.id} className={[styles.item, n.readAt === null ? styles.unread : ''].join(' ')}>

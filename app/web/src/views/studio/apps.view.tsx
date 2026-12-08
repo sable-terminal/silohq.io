@@ -83,8 +83,11 @@ function state(a: App): string {
   if (a.archivedAt !== null) return 'Archived';
   const live = a.currentVersionId === null ? 'Not published' : a.visibility === 'published' ? 'Published' : a.visibility === 'shared' ? 'Shared' : 'Published, private';
   if (a.draft === null) return live;
-  const draft = `draft ${a.draft.version} ${a.draft.state === 'review' ? 'in review' : a.draft.state === 'returned' ? 'returned' : 'open'}`;
-  return `${live}; ${draft}${a.draft.findings > 0 ? `, ${plural(a.draft.findings, 'thing')} to fix` : ''}`;
+  // UI polish, 8 Dec 2026: "Not published; draft 1 open" said as a person would.
+  const draft = a.draft.state === 'review' ? 'in review' : a.draft.state === 'returned' ? 'returned for changes' : undefined;
+  const fix = a.draft.findings > 0 ? `, ${plural(a.draft.findings, 'thing')} to fix` : '';
+  if (a.currentVersionId === null) return `Draft${draft !== undefined ? `, ${draft}` : ', not published yet'}${fix}`;
+  return `${live}, with changes in draft${draft !== undefined ? ` (${draft})` : ''}${fix}`;
 }
 
 function Directory() {

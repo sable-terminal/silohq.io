@@ -48,7 +48,7 @@ export function Aliases() {
     return out.filter((r) => q === '' || r.fieldPath.toLowerCase().includes(q) || r.sourceObject.toLowerCase().includes(q) || (r.alias?.alias.toLowerCase().includes(q) ?? false));
   }, [profiles.data, aliases.data, q]);
   return (
-    <Page title="Field aliases" description="Plain names for a system's cryptic fields, used when types are derived and wherever the field is named." crumbs={[{ label: 'Ontology' }]}>
+    <Page title="Field aliases" description="Plain names for a system's cryptic fields, used when types are derived and wherever the field is named." crumbs={[{ label: 'Organisation model' }]}>
       {connections.data !== undefined && live.length === 0 ? (
         <Tutorial of="ontology.aliases" icon="plug" title="No connection yet" action={<LinkButton href="/connect/connections/?new=1" variant="primary" icon="plus">Add a connection</LinkButton>}>
           A field alias gives a plain name to a connected system's field. Connect a system, profile it in Derive, and its fields are listed here.

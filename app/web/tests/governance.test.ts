@@ -112,7 +112,9 @@ describe('Governance in a browser (spec 33.2)', { skip }, () => {
     const items = queue.getByRole('link');
     await items.nth(1).waitFor();
     assert.equal(await items.count(), 2);
-    await queue.getByText(/^Set score: 1 record of /).first().waitFor();
+    // UI polish, 8 Dec 2026: a change to one record names it by its reference, not "1 record of Contacts".
+    await queue.getByText(/^Set score: /).first().waitFor();
+    assert.equal(await queue.getByText(/^Set score: 1 record of /).count(), 0, 'one record is named, not counted');
     await queue.getByText('Score 20 → 77').waitFor();
     assert.match(await items.first().innerText(), /0 of 1 approvals/);
     assert.equal(await page.getByRole('tab', { name: /^For you/ }).getAttribute('aria-selected'), 'true');
@@ -184,7 +186,7 @@ describe('Governance in a browser (spec 33.2)', { skip }, () => {
     await shot(page, 'governance-revert');
     // Walkthrough, 6 Dec 2026: in Approvals a revert reads as an undo, not as the Action it undoes.
     await page.goto(`${origin}/governance/approvals/?view=asked`);
-    await page.getByText(/^Undo .*: 1 record of/).first().waitFor();
+    await page.getByText(/^Undo .*: \S/).first().waitFor();
     assert.deepEqual(problems, []);
   });
 

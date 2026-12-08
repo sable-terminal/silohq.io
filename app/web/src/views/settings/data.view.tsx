@@ -171,7 +171,7 @@ export function OrgExport() {
   }
 
   return (
-    <Page title="Organisation export" description="Everything your organisation has in Silo, as open files: the ontology, views, apps, scenarios, Crons, connection manifests, audit, Siloes and receipts. Data under a marking is left out and listed as left out." crumbs={crumbs} width="full"
+    <Page title="Organisation export" description="Everything your organisation has in Silo, as open files: the organisation model, views, apps, scenarios, Crons, connection manifests, audit, Siloes and receipts. Data under a marking is left out and listed as left out." crumbs={crumbs} width="full"
       actions={<Button variant="primary" icon="download" pending={request.pending} blocked={request.blocked ?? (running ? 'An export is already being made' : undefined)}
         onClick={() => void request.run({}).then((r) => r.ok && say('Export requested: it is made in the background'))}>Request an export</Button>}>
       <div className={styles.stack} data-grow-host="">

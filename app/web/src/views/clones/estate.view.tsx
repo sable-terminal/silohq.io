@@ -24,7 +24,7 @@ import { useDirectory } from '../../hooks/directory.hook.ts';
 import { useParams } from '../../hooks/params.hook.ts';
 import { connectionHref, typeHref } from '../../navigation/links.navigation.ts';
 import { usePageContext } from '../../shell/context.shell.tsx';
-import { formatNumber } from '../../utils/format.util.ts';
+import { formatNumber, humanise } from '../../utils/format.util.ts';
 import styles from './clones.view.module.css';
 import { Tutorial } from '../tutorial.view.tsx';
 
@@ -39,8 +39,11 @@ const SIZE_ONE: Partial<typeof SIZE> = {
   connections_served: 'connection served', contributing_connections: 'system feeding it', mapped_properties: 'property mapped', objects_streamed: 'object streamed',
 };
 const HEALTH_TONE: Record<NonNullable<EstateNode['health']>, 'ok' | 'warn' | 'danger' | 'neutral' | 'info'> = { normal: 'ok', warning: 'warn', failed: 'danger', stale: 'neutral', unknown: 'info' };
+/** UI polish, 8 Dec 2026: the map printed "stale" over "check_overdue". */
+const HEALTH_WORDS: Record<NonNullable<EstateNode['health']>, string> = { normal: 'Healthy', warning: 'Warning', failed: 'Failed', stale: 'Not checked lately', unknown: 'Not known yet' };
+const REASON_WORDS: Record<string, string> = { check_overdue: 'Its health check is overdue', never_checked: 'Not checked yet', unreachable: 'Silo cannot reach it', halted: 'Silo stopped reading it' };
 const MISSING: Record<Output<'getEstateMap'>['missing'][number]['kind'], string> = {
-  change_streams: 'Change streams', discovered_systems: 'Systems discovery found', object_counts: 'Object counts', siloes: 'Siloes', source_structure: 'Source structure',
+  change_streams: 'Change streams', discovered_systems: 'Systems found by discovery', object_counts: 'Object counts', siloes: 'Siloes', source_structure: 'Source structure',
 };
 
 function nodeHref(n: EstateNode): string | undefined {
@@ -67,7 +70,9 @@ function Map() {
         <div className={styles.stack} data-grow-host="">
           {e.statement !== null ? <Banner tone="info">{e.statement}</Banner> : null}
           {e.missing.length > 0 ? (
-            <Banner tone="warn" title="Not in the picture">{e.missing.map((m) => `${MISSING[m.kind]}: ${m.reason}`).join('; ')}.</Banner>
+            <Banner tone="warn" title="Not in the picture yet">
+              <ul className={styles.plainList}>{e.missing.map((m) => <li key={m.kind}><strong>{MISSING[m.kind]}</strong>: {m.reason}.</li>)}</ul>
+            </Banner>
           ) : null}
           <Figures label="The estate, counted" items={(Object.keys(KIND) as EstateNode['kind'][]).map((k) => [KIND[k], formatNumber(e.nodes.filter((n) => n.kind === k).length)] as const)} />
           <Toolbar end={(
@@ -80,7 +85,7 @@ function Map() {
           </Toolbar>
           <DataTable label="Estate" rows={rows} rowKey={(n) => `${n.kind}:${n.id}`} rowHref={nodeHref} columns={[
             { id: 'label', header: 'What', primary: true, sortValue: (n) => n.label, cell: (n) => <span className={styles.stackTight}>{n.label}<span className={styles.muted}>{KIND[n.kind]}</span></span> },
-            { id: 'health', header: 'Health', width: 'md', sortValue: (n) => n.health, cell: (n) => (n.health === null ? '—' : <span className={styles.stackTight}><Status tone={HEALTH_TONE[n.health]}>{n.health}</Status>{n.healthReason !== null ? <span className={styles.muted}>{n.healthReason}</span> : null}</span>) },
+            { id: 'health', header: 'Health', width: 'md', sortValue: (n) => n.health, cell: (n) => (n.health === null ? '—' : <span className={styles.stackTight}><Status tone={HEALTH_TONE[n.health]}>{HEALTH_WORDS[n.health]}</Status>{n.healthReason !== null && humanise(n.healthReason).toLowerCase() !== HEALTH_WORDS[n.health].toLowerCase() && n.healthReason !== n.health ? <span className={styles.muted}>{REASON_WORDS[n.healthReason] ?? humanise(n.healthReason)}</span> : null}</span>) },
             { id: 'size', header: 'Size', width: 'md', sortValue: (n) => n.size.value, cell: (n) => `${formatNumber(n.size.value)} ${n.size.value === 1 ? SIZE_ONE[n.size.measure] ?? SIZE[n.size.measure] : SIZE[n.size.measure]}` },
             { id: 'links', header: 'Connected to', cell: (n) => {
               const out = e.edges.filter((x) => x.from === n.id).map((x) => byId.get(x.to)?.label).filter(Boolean);

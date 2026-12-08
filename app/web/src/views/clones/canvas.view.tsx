@@ -577,7 +577,7 @@ function OpenCanvas({ opened, manifest, config, assets, onConfig }: { opened: Op
         </div>
         {overlay !== undefined ? <p className={css.scenarioHeader} role="note">{overlay.label} is overlaid: simulated, not current.</p> : null}
         {opened.statement !== null ? <Banner tone="info">{opened.statement}</Banner> : null}
-        {refused !== undefined ? <Banner tone="warn" title="Not live">{refused}. <Link href={hrefWith('/explorer/sets/', { set: view.objectSetId })}>Open it in Explorer</Link> to read it now.</Banner> : null}
+        {refused !== undefined ? <Banner tone="warn" title="Not live">{refused}. <Link href={hrefWith('/explorer/sets/', { set: view.objectSetId })}>Open it in Explore</Link> to read it now.</Banner> : null}
         {connection.final !== undefined ? <Banner tone="warn">{connection.final}</Banner> : null}
         <p className={css.muted} role="status">
           {status}

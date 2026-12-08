@@ -8,6 +8,7 @@
 
 import { Fragment, useEffect, useMemo, useState } from 'react';
 import { Button } from '../../components/button.component.tsx';
+import { Markdown as MarkdownText } from '../../components/markdown.component.tsx';
 import { Checkbox, SelectField, TextField } from '../../components/field.component.tsx';
 import { EmptyState, ErrorMessage, Loading } from '../../components/states.component.tsx';
 import { Time } from '../../components/time.component.tsx';
@@ -367,14 +368,7 @@ function WithCounts({ text, variables, label }: { text: string; variables: strin
     return <Count variable={first!}>{(n) => <WithCounts text={text.replaceAll(`{{count:${first}}}`, n === undefined ? '…' : formatNumber(n))} variables={rest} label={label} />}</Count>;
   }
   const filled = text.replace(/\{\{label:([0-9a-f-]{36})\}\}/g, (_m, id: string) => label(id));
-  return (
-    <div className={styles.prose}>{filled.split(/\n{2,}/).map((block, i) => {
-      if (block.startsWith('## ')) return <h3 key={i}>{block.slice(3)}</h3>;
-      if (block.startsWith('# ')) return <h2 key={i}>{block.slice(2)}</h2>;
-      if (block.split('\n').every((l) => l.startsWith('- '))) return <ul key={i}>{block.split('\n').map((l, j) => <li key={j}>{l.slice(2)}</li>)}</ul>;
-      return <p key={i}>{block}</p>;
-    })}</div>
-  );
+  return <MarkdownText text={filled} className={styles.prose} />;
 }
 
 export function ApprovalInbox() {

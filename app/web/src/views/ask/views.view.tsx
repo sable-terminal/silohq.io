@@ -47,7 +47,7 @@ const ACCESS: { value: Access; label: string; hint: string }[] = [
 ];
 const KIND: Record<View['kind'], string> = { result: 'Answer', analysis: 'Analysis', object_set: 'Object set' };
 const REFUSED: Record<string, string> = {
-  bound_exceeded: 'it reads more than a view may', capability_missing: 'a system it needs cannot answer it', invalid_manifest: 'the ontology changed under it',
+  bound_exceeded: 'it reads more than a view may', capability_missing: 'a system it needs cannot answer it', invalid_manifest: 'the organisation model changed under it',
   unavailable: 'a system it reads is unavailable', unsupported: 'it is not supported',
 };
 
@@ -89,7 +89,7 @@ function ViewDetail({ viewId, onClose }: { viewId: string; onClose: () => void }
                 setDialog('copy');
               }} blocked={copy.blocked}>Make a copy</Button> : null}
               <Link href={threadHref(view.threadId) as never} className={styles.listLink}>How it was asked</Link>
-              {view.kind === 'object_set' ? <Link href={viewHref(view.id, 'object_set') as never} className={styles.listLink}>Open in Explorer</Link> : null}
+              {view.kind === 'object_set' ? <Link href={viewHref(view.id, 'object_set') as never} className={styles.listLink}>Open in Explore</Link> : null}
               {view.kind === 'analysis' && view.manifestId !== null ? (
                 <Link href={hrefWith('/explorer/analyses/', { manifest: view.manifestId, analysis: owner ? view.id : undefined }) as never} className={styles.listLink}>Open in Analysis</Link>
               ) : null}

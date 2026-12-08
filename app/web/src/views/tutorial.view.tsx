@@ -42,8 +42,8 @@ const NEW_SILO = { label: 'New Silo', href: '/siloes/overview/?new=1' };
 export const TUTORIALS = {
   // Explorer
   'explorer.types': { need: ['connection'], steps: [
-    { icon: 'sparkle', title: 'Derive the types', copy: 'Silo drafts types, their properties and links from what a connection holds; you confirm each.', link: { label: 'Derive the ontology', href: '/ontology/derive/' } },
-    { icon: 'ontology', title: 'Or define one yourself', copy: 'Name a type, its properties and the system each is read from, as a proposal.', link: { label: 'Open the ontology', href: '/ontology/model/' } },
+    { icon: 'sparkle', title: 'Derive the types', copy: 'Silo drafts types, their properties and links from what a connection holds; you confirm each.', link: { label: 'Make the model', href: '/ontology/derive/' } },
+    { icon: 'ontology', title: 'Or define one yourself', copy: 'Name a type, its properties and the system each is read from, as a proposal.', link: { label: 'Open the model', href: '/ontology/model/' } },
   ] },
   'explorer.sets': { need: ['types'], steps: [
     { icon: 'filter', title: 'Narrow a type', copy: 'In Object types, filter a type down to the objects you want.', link: { label: 'Object types', href: '/explorer/types/' } },
@@ -114,12 +114,12 @@ export const TUTORIALS = {
   ] },
   // Ask
   'ask.views': { steps: [
-    { icon: 'ask', title: 'Ask a question', copy: 'In Ask, or build an analysis in Explorer.', link: { label: 'Ask', href: '/ask/threads/' } },
+    { icon: 'ask', title: 'Ask a question', copy: 'In Ask, or build an analysis in Explore.', link: { label: 'Ask', href: '/ask/threads/' } },
     { icon: 'star', title: 'Save the answer', copy: 'A saved answer runs again each time it is opened.' },
     { icon: 'chart', title: 'Favourite it', copy: 'A favourited answer becomes a tile on your dashboard.' },
   ] },
   'ask.dashboard': { steps: [
-    { icon: 'star', title: 'Save a view', copy: 'From Ask or Explorer.', link: { label: 'Saved views', href: '/ask/views/' } },
+    { icon: 'star', title: 'Save a view', copy: 'From Ask or Explore.', link: { label: 'Saved views', href: '/ask/views/' } },
     { icon: 'pin', title: 'Favourite it', copy: 'Each favourited answer appears here as a tile.' },
     { icon: 'chart', title: 'Arrange the tiles', copy: 'See every favourite at once, run again each time.' },
   ] },
@@ -146,7 +146,7 @@ export const TUTORIALS = {
     { icon: 'eye', title: 'Decide', copy: 'See exactly what would change and what it affects, then approve or reject.' },
   ] },
   'governance.changes': { steps: [
-    { icon: 'play', title: 'Propose an Action', copy: 'On an object, from Explorer.', link: { label: 'Object types', href: '/explorer/types/' } },
+    { icon: 'play', title: 'Propose an Action', copy: 'On an object, from Explore.', link: { label: 'Object types', href: '/explorer/types/' } },
     { icon: 'check', title: 'It is approved and runs', copy: 'As your approval routing asks.' },
     { icon: 'undo', title: 'Read its receipt', copy: 'Every executed Action is listed here with its receipt; revert one if you must.' },
   ] },
@@ -218,7 +218,7 @@ export const TUTORIALS = {
   ] },
   'ontology.detectors': { need: ['types'], steps: [
     { icon: 'eye', title: 'Configure detectors', copy: 'What Recognition looks for.' },
-    { icon: 'play', title: 'Run them', copy: 'Now, or as they are scheduled; findings appear in Explorer.', link: { label: 'Findings', href: '/explorer/findings/' } },
+    { icon: 'play', title: 'Run them', copy: 'Now, or as they are scheduled; findings appear in Explore.', link: { label: 'Findings', href: '/explorer/findings/' } },
   ] },
   'ontology.versions': { need: ['connection'], steps: [
     { icon: 'sparkle', title: 'Derive or define types', copy: 'From what a connection holds, or by hand.', link: { label: 'Derive', href: '/ontology/derive/' } },
@@ -320,7 +320,7 @@ export const TUTORIALS = {
     { icon: 'people', title: 'Give roles in it', copy: 'What people may do, there.' },
   ] },
   'settings.principals': { steps: [
-    { icon: 'agent', title: 'Make a service principal', copy: 'An API client or an automation.' },
+    { icon: 'agent', title: 'Make an automation', copy: 'An account for an API client or an integration, not a person.' },
     { icon: 'key', title: 'Give it roles', copy: 'It acts with those roles, and no more.' },
   ] },
   'settings.routing': { steps: [

@@ -76,7 +76,7 @@ function Directory() {
               action={<LinkButton href={editorHref(flagged.appId)} variant="primary">Open it to fix</LinkButton>}>
               An ontology change means version {flagged.version} no longer validates, so object views use the generated layout. Fix its draft and send it for review.
             </Banner>
-          ) : <Banner tone="ok" title="That layout applies">It validates against the ontology as it is now.</Banner>
+          ) : <Banner tone="ok" title="That layout applies">It validates against the organisation model as it is now.</Banner>
       ) : null}
       {inForce.data !== undefined && mine.data !== undefined && inForce.data.layouts.length === 0 && drafts.length === 0 ? (
         <Tutorial of="studio.layouts" icon="panelRight" title="No custom layouts yet"

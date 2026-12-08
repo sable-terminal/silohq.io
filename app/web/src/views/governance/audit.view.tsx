@@ -38,7 +38,7 @@ function EventDetail({ event, onClose }: { event: AuditEvent; onClose: () => voi
     <Dialog open onClose={onClose} drawer title={humanise(event.event)} description={<Time value={event.occurredAt} exact />}>
       <div className={styles.stack} data-grow-host="">
         <Properties columns={1} items={[
-          ['By', event.membershipId !== null ? people.nameOf(event.membershipId) : event.servicePrincipalId !== null ? 'A service principal' : event.operatorId !== null ? 'Silo staff, under an access session' : event.systemService ?? 'Silo'],
+          ['By', event.membershipId !== null ? people.nameOf(event.membershipId) : event.servicePrincipalId !== null ? 'An automation' : event.operatorId !== null ? 'Silo staff, under an access session' : event.systemService ?? 'Silo'],
           event.subjectMembershipId !== null ? ['About', people.nameOf(event.subjectMembershipId)] : null,
           event.resourceType !== null ? ['On', <span key="r" className={styles.mono}>{event.resourceType} {event.resourceId ?? ''}</span>] : null,
           event.scopeId !== null ? ['Scope', people.scopeName(event.scopeId)] : null,

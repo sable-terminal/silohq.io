@@ -64,7 +64,7 @@ function NewCanvasDialog({ open, onClose }: { open: boolean; onClose: () => void
         <SelectField label="Object set" required value={setId} onChange={(e) => {
           setSetId(e.target.value);
           if (name === '') setName(sets.data?.objectSets.find((s) => s.id === e.target.value)?.name ?? '');
-        }} placeholder={sets.data?.objectSets.length === 0 ? 'Save an object set in Explorer first' : 'Choose a set'}
+        }} placeholder={sets.data?.objectSets.length === 0 ? 'Save an object set in Explore first' : 'Choose a set'}
           options={(sets.data?.objectSets ?? []).map((s) => ({ value: s.id, label: s.name }))} />
         <TextField label="Name" required value={name} onChange={(e) => setName(e.target.value)} />
         {save.error !== undefined ? <ErrorMessage error={save.error} /> : null}
@@ -162,7 +162,7 @@ export function CanvasPlace() {
         {(d) => <CanvasTable views={d.views} label="Favourite canvases" />}
       </QueryView>
       <QueryView query={recent} what="Canvases" isEmpty={(d) => d.views.length === 0}
-        empty={<Tutorial of="clones.saved" icon="clones" title="No canvas yet" action={<Button variant="primary" blocked={blocked} onClick={() => set({ new: '1' })}>Make one</Button>}>Save an object set in Explorer, then draw it here. <Link href="/explorer/types/">Explorer</Link></Tutorial>}>
+        empty={<Tutorial of="clones.saved" icon="clones" title="No canvas yet" action={<Button variant="primary" blocked={blocked} onClick={() => set({ new: '1' })}>Make one</Button>}>Save an object set in Explore, then draw it here. <Link href="/explorer/types/">Explorer</Link></Tutorial>}>
         {(d) => <CanvasTable views={d.views} label="Canvases" />}
       </QueryView>
       {params.get('new') !== null ? <NewCanvasDialog open onClose={() => set({ new: undefined })} /> : null}

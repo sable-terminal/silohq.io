@@ -853,7 +853,7 @@ function EngagementList() {
   const blocked = useBlocked('startEngagement');
   usePageContext({ scope: { kind: 'page', page: 'connect' }, scopeLabel: 'AI FDE' });
   return (
-    <Page title="AI FDE" description="The AI forward-deployed engineer: from connected systems to a confirmed ontology, governed Actions and working apps. It proposes; your people confirm."
+    <Page title="AI FDE" description="The AI forward-deployed engineer: from connected systems to a confirmed organisation model, governed Actions and working apps. It proposes; your people confirm."
       crumbs={[{ label: 'Connect' }]}
       actions={<Button variant="primary" icon="plus" blocked={blocked} onClick={() => set({ new: '1' })}>Start an engagement</Button>}>
       <MyQuestions />

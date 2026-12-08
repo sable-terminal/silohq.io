@@ -147,7 +147,7 @@ describe('Explorer and Cmd-K in a browser', { skip }, () => {
 
     await page.keyboard.press(process.platform === 'darwin' ? 'Meta+k' : 'Control+k');
     await palette.getByRole('combobox').fill('Suppl');
-    await palette.getByRole('option', { name: /Supplier.*Open in Explorer/ }).click();
+    await palette.getByRole('option', { name: /Supplier.*Open in Explore/ }).click();
     await page.waitForURL(/\/explorer\/(?:[a-z-]+\/)?\?type=/);
     assert.deepEqual(problems, []);
   });
@@ -186,8 +186,8 @@ describe('Explorer and Cmd-K in a browser', { skip }, () => {
     assert.equal(await steps.count(), 3, 'connect, derive, or define');
     await steps.nth(0).getByText(/\d+ connections? live/).waitFor();
     assert.match(await steps.nth(0).innerText(), /\(done\)/);
-    await steps.nth(1).getByRole('link', { name: 'Derive the ontology' }).waitFor();
-    assert.equal(await start.getByRole('link', { name: 'Open the ontology' }).count(), 0, 'only the next step offers its button');
+    await steps.nth(1).getByRole('link', { name: 'Make the model' }).waitFor();
+    assert.equal(await start.getByRole('link', { name: 'Open the model' }).count(), 0, 'only the next step offers its button');
     assert.equal(await page.getByRole('searchbox', { name: 'Filter the list of types and saved sets' }).count(), 0, 'no filter over nothing');
     await shot(page, 'explorer-types-start');
     await page.unrouteAll({ behavior: 'wait' });

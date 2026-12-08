@@ -46,7 +46,7 @@ export function Derive() {
   const waiting = connectionId === undefined ? undefined : (open.data?.proposals ?? []).find((p) => p.origin === 'derivation' && p.sourceConnectionId === connectionId);
   return (
     <Page title="Turn a system into object types" description="Silo drafts object types (suppliers, orders, messages…) and how they link from what a connected system holds. Once someone has reviewed and applied them, people can find, query and ask about them."
-      crumbs={[{ label: 'Ontology' }]}>
+      crumbs={[{ label: 'Organisation model' }]}>
       <QueryView query={connections} what="Connections" isEmpty={() => usable.length === 0}
         empty={<Tutorial of="ontology.derive" icon="plug" title="No connected system yet">Connect a system first: Silo drafts object types from what it reads.</Tutorial>}>
         {() => (

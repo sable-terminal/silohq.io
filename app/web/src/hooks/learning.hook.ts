@@ -111,3 +111,10 @@ export function whyFirst(use: LearnedUse, name: string): string {
   if (r.asked > r.opened) return `You ask about ${name} often (${times(r.asked)} ${days})`;
   return r.opened > 0 ? `You open ${name} often (${times(r.opened)} ${days})` : `You often use ${name}`;
 }
+
+/** The same, short enough for a card's second line: "Opened 16 times in 30 days". */
+export function whyShort(use: LearnedUse): string {
+  const r = use.recent;
+  if (r.asked > r.opened) return `Asked about ${times(r.asked)} in 30 days`;
+  return r.opened > 0 ? `Opened ${times(r.opened)} in 30 days` : 'Used often';
+}

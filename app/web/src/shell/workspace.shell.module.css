@@ -20,10 +20,21 @@
 }
 
 .main {
+  display: flex;
   flex: 1;
+  flex-direction: column;
   min-width: 0;
   overflow: auto;
   background: var(--bg);
+}
+
+/* Under the area's tabs: the rest of the main column, or the page's own height where that is more. A page's
+   "the window's height" (min-height or height 100%) is this, so it never runs under the status line. */
+.content {
+  flex: 1 0 0;
+  min-width: 0;
+  /* Exactly what is left, never its content's height: a longer page overflows it and the main column scrolls. */
+  min-height: 0;
 }
 
 .main:focus {

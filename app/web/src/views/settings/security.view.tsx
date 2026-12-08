@@ -500,7 +500,7 @@ function PurposeDrawer({ purpose, onClose }: { purpose: Purpose | undefined; onC
             {(d) => (
               <DataTable label="Eligible" rows={d.eligibility.filter((x) => x.revokedAt === null)} rowKey={(x) => x.id} columns={[
                 { id: 'who', header: 'Who', primary: true, cell: (x) => (x.granteeMembershipId !== null ? people.nameOf(x.granteeMembershipId) : x.granteeRoleId !== null ? `Holders of ${roleName(x.granteeRoleId)}`
-                  : x.granteeScopeId !== null ? `Everyone in ${people.scopeName(x.granteeScopeId)}` : 'A service principal') },
+                  : x.granteeScopeId !== null ? `Everyone in ${people.scopeName(x.granteeScopeId)}` : 'An automation') },
                 { id: 'until', header: 'Until', width: 'sm', cell: (x) => (x.expiresAt === null ? '—' : <Time value={x.expiresAt} />) },
                 { id: 'act', header: <span className="visually-hidden">Revoke</span>, align: 'end', cell: (x) => <Button size="sm" variant="ghost" blocked={revoke.blocked} onClick={() => void revoke.run({ params: { eligibilityId: x.id } }).then((r) => r.ok && say('Revoked: their open sessions of it ended'))}>Revoke</Button> },
               ]} />

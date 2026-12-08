@@ -32,7 +32,7 @@ export const ACCOUNT: readonly Place[] = [
       'See which administrators looked at your model'],
     keywords: ['names', 'my words', 'rename', 'call', 'vocabulary', 'personal', 'own model', 'calculation', 'formula', 'column', 'measure', 'metric', 'kpi', 'set', 'my sets', 'lens',
       'learning', 'learned', 'most used', 'upload', 'spreadsheet', 'csv', 'excel', 'pdf', 'document', 'my data', 'own data', 'share with team', 'usage', 'personalise', 'adapt', 'reset', 'privacy'],
-    routes: ['readMyModel', 'setMyName', 'removeMyName', 'saveMyCalculation', 'removeMyCalculation', 'saveMyMetric', 'removeMyMetric', 'addMySet', 'removeMySet',
+    routes: ['proposeMyName', 'proposeMyCalculation', 'proposeMySet', 'giveMySource', 'readMyModel', 'setMyName', 'removeMyName', 'saveMyCalculation', 'removeMyCalculation', 'saveMyMetric', 'removeMyMetric', 'addMySet', 'removeMySet',
       // Stage 4: what Silo learns from how they work (counted from every page, through the frame).
       'readMyLearning', 'setMyLearning', 'resetMyLearning',
       // Stage 5: their own data.

@@ -121,7 +121,7 @@ export function ClauseLibraries() {
   const [archiving, setArchiving] = useState<Library | undefined>();
   usePageContext({ scope: { kind: 'page', page: 'ontology' }, scopeLabel: 'Clause libraries' });
   return (
-    <Page title="Clause libraries" crumbs={[{ label: 'Ontology' }]}
+    <Page title="Clause libraries" crumbs={[{ label: 'Organisation model' }]}
       description="The standard clauses of each kind of document. The clause comparison detector raises a contract that leaves one out, changes one or adds one."
       actions={<Button variant="primary" icon="plus" onClick={() => setEditing('new')}>New clause library</Button>}>
       <div className={styles.stack} data-grow-host="">

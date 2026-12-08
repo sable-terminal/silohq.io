@@ -29,6 +29,7 @@ import { useDirectory } from '../../hooks/directory.hook.ts';
 import { useParams } from '../../hooks/params.hook.ts';
 import { useConnectionNames } from '../../hooks/connections.hook.ts';
 import { useVocabulary } from '../../hooks/vocabulary.hook.ts';
+import { referenceOf, useReferenceTitle } from '../../hooks/reference.hook.ts';
 import { usePageContext, useWorkspace } from '../../shell/context.shell.tsx';
 import { formatNumber, humanise, plural } from '../../utils/format.util.ts';
 import { hrefWith } from '../../utils/href.util.ts';
@@ -181,30 +182,36 @@ function brief(value: unknown): string {
  * ("Set score: 1 record of Contacts") and, for one record, what changes on it ("Score 20 → 77"), read from the preview the
  * proposer and approvers are shown.
  */
-function useChainSummary(c: Chain): { title: string; change?: string | undefined } {
+export function useChainSummary(c: Chain): { title: string; change?: string | undefined } {
   const { lookup, data: vocabulary } = useVocabulary();
   const isChange = c.subject.kind === 'mutation';
   const mutation = useQuery('getMutation', isChange ? { params: { mutationId: c.subject.id } } : null, { staleMs: 60_000 });
   const permit = usePermit('listActionTypes');
   const types = useQuery('listActionTypes', isChange && permit.allowed === true ? { query: { status: 'confirmed', limit: 500 } } : null, { staleMs: 5 * 60_000 });
   const m = mutation.data;
+  const rows = m?.preview?.rows ?? [];
+  const fields = rows.filter((r) => r.field !== null);
+  const first = m !== undefined && m.rowCount === 1 ? fields[0] : undefined;
+  // UI polish, 8 Dec 2026: a field naming another record says that record's name ("Supplier Avonside Castings"), not its key.
+  const reference = first === undefined || m === undefined ? undefined : referenceOf(vocabulary, m.objectTypeId, first.field!);
+  const priorTitle = useReferenceTitle(reference, first?.connectionId ?? '', first?.priorAbsent === true ? undefined : first?.prior);
+  const proposedTitle = useReferenceTitle(reference, first?.connectionId ?? '', first?.proposedAbsent === true || first?.proposedUnknown === true ? undefined : first?.proposed);
   if (m === undefined) return { title: SUBJECT[c.subjectKind] };
-  const what = `${plural(m.rowCount, 'record')} of ${lookup?.typeName(m.objectTypeId, true) ?? 'objects'}`;
+  // One record is named by its reference in its system ("PO-1182"); more are counted.
+  const what = m.rowCount === 1 && rows[0] !== undefined ? rows[0].entityReference : `${plural(m.rowCount, 'record')} of ${lookup?.typeName(m.objectTypeId, true) ?? 'objects'}`;
   const action = m.genericEdit ? undefined : types.data?.actionTypes.find((t) => t.current?.id === m.actionTypeVersionId)?.displayName;
   // Walkthrough, 6 Dec 2026: a revert read as the Action it undoes ("Put an order on hold: …"), as if approving it again.
   const title = m.origin === 'revert' ? `Undo${action !== undefined ? ` ${action}` : ' a change'}: ${what}`
     : action !== undefined ? `${action}: ${what}` : `${m.genericEdit ? 'An edit to' : 'A change to'} ${what}`;
-  const rows = m.preview?.rows ?? [];
   if (m.rowCount !== 1 || rows.length === 0) return { title };
-  const fields = rows.filter((r) => r.field !== null);
-  const first = fields[0];
   if (first === undefined) {
     const op = rows[0]!;
     return { title, change: op.operation === 'delete' ? 'Removes the record' : op.operation === 'create' ? 'A new record' : op.customAction !== undefined ? humanise(op.customAction) : undefined };
   }
-  const value = first.proposedUnknown === true ? 'set by the system' : first.proposedAbsent ? 'removed' : brief(first.proposed);
-  const named = vocabulary?.objectTypes.find((t) => t.id === m.objectTypeId)?.properties.find((x) => x.apiName === first.field)?.displayName;
-  const change = `${named ?? humanise(first.field!)} ${first.priorAbsent ? 'empty' : brief(first.prior)} → ${value}`;
+  const named = reference?.label ?? vocabulary?.objectTypes.find((t) => t.id === m.objectTypeId)?.properties.find((x) => x.apiName === first.field)?.displayName;
+  const was = first.priorAbsent ? 'empty' : priorTitle ?? brief(first.prior);
+  const value = first.proposedUnknown === true ? 'set by the system' : first.proposedAbsent ? 'removed' : proposedTitle ?? brief(first.proposed);
+  const change = `${named ?? humanise(first.field!)} ${was} → ${value}`;
   return { title, change: fields.length > 1 ? `${change}, and ${plural(fields.length - 1, 'other field')}` : change };
 }
 

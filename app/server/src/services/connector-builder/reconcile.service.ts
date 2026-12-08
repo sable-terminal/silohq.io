@@ -98,9 +98,10 @@ const sentence = (name: string): string => {
   const w = words(name);
   return w.charAt(0).toUpperCase() + w.slice(1);
 };
+/** One of a plural, as the ontology's deriver makes it (UI polish, 8 Dec 2026: "batches" was named "Batche"). */
 const singular = (word: string): string =>
-  word.endsWith('ies') ? `${word.slice(0, -3)}y` : word.endsWith('ses') ? word.slice(0, -2)
-    : word.endsWith('s') && !word.endsWith('ss') ? word.slice(0, -1) : word;
+  /[^aeiou]ies$/i.test(word) ? `${word.slice(0, -3)}y`
+    : /(ss|us|is)$/i.test(word) ? word : /(sses|ches|shes|xes|zes)$/i.test(word) ? word.slice(0, -2) : /s$/i.test(word) ? word.slice(0, -1) : word;
 
 /** Each object to an object type, its identifier and properties, and foreign keys to links (spec 16.3, 22). */
 export function proposeMapping(objects: readonly ManifestObject[], observed: readonly InferredObject[]): MappingProposal[] {

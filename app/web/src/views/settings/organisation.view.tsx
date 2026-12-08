@@ -219,9 +219,9 @@ export function Terminology() {
       : actions.data?.actionTypes.find((a) => a.id === t.actionTypeId)?.displayName ?? 'An Action');
   const live = (list.data?.skins ?? []).filter((s) => s.supersededAt === null);
   return (
-    <Page title="Terminology" description="Your own words for types, their states, links and Actions, shown everywhere in place of the ontology's." crumbs={crumbs}
+    <Page title="Terminology" description="Your own words for types, their states, links and Actions, shown everywhere in place of the organisation model's." crumbs={crumbs}
       actions={<Button variant="primary" icon="plus" onClick={() => setMaking(true)}>New word</Button>}>
-      <QueryView query={list} what="Terminology" isEmpty={() => live.length === 0} empty={<EmptyState icon="edit" title="The ontology's own words">Choose your own word for any type, state, link or Action.</EmptyState>}>
+      <QueryView query={list} what="Terminology" isEmpty={() => live.length === 0} empty={<EmptyState icon="edit" title="The organisation model's own words">Choose your own word for any type, state, link or Action.</EmptyState>}>
         {() => (
           <DataTable label="Your words" rows={live} rowKey={(s) => s.id} columns={[
             { id: 'for', header: 'For', primary: true, cell: (s) => targetName(s.target) },
@@ -229,7 +229,7 @@ export function Terminology() {
             { id: 'by', header: 'Set by', cell: (s) => people.nameOf(s.setBy) },
             { id: 'when', header: 'Since', width: 'sm', cell: (s) => <Time value={s.setAt} /> },
             { id: 'act', header: <span className="visually-hidden">Act</span>, align: 'end', cell: (s) => (
-              <Button size="sm" variant="ghost" blocked={supersede.blocked} onClick={() => void supersede.run({ params: { skinId: s.id } }).then((r) => r.ok && say('The ontology\'s own word is back'))}>Go back to the ontology&apos;s word</Button>
+              <Button size="sm" variant="ghost" blocked={supersede.blocked} onClick={() => void supersede.run({ params: { skinId: s.id } }).then((r) => r.ok && say('The ontology\'s own word is back'))}>Go back to the organisation model&apos;s word</Button>
             ) },
           ]} />
         )}

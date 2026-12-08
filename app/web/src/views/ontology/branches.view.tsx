@@ -172,7 +172,7 @@ export function Branches() {
   const branchId = params.get('branch');
   return (
     <Page title="Branches" description="Change the model safely: on a branch from main, proposed for review, merged when approved."
-      crumbs={[{ label: 'Ontology' }]} actions={<Button variant="primary" icon="plus" blocked={blocked} onClick={() => set({ new: '1' })}>Open a branch</Button>}>
+      crumbs={[{ label: 'Organisation model' }]} actions={<Button variant="primary" icon="plus" blocked={blocked} onClick={() => set({ new: '1' })}>Open a branch</Button>}>
       <Toolbar><Checkbox label="Show closed branches" checked={all} onChange={() => set({ all: all ? undefined : '1' })} /></Toolbar>
       <QueryView query={list} what="Branches" isEmpty={(d) => d.branches.filter((b) => b.kind !== 'main').length === 0}
         empty={<Tutorial of="ontology.branches" icon="branch" title="No branch open" action={<Button variant="primary" blocked={blocked} onClick={() => set({ new: '1' })}>Open one</Button>}>Open a branch to change the model.</Tutorial>}>

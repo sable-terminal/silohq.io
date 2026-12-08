@@ -111,7 +111,7 @@ function Review({ proposalId }: { proposalId: string }) {
   const p = read.data;
   usePageContext({ scope: { kind: 'page', page: 'ontology' }, scopeLabel: p?.title ?? 'an ontology proposal' });
   if (p === undefined) {
-    return <Page title="Proposal" crumbs={[{ label: 'Ontology' }, { label: 'Proposals', href: '/ontology/proposals/' }]}>
+    return <Page title="Proposal" crumbs={[{ label: 'Organisation model' }, { label: 'Proposals', href: '/ontology/proposals/' }]}>
       {read.status === 'error' ? <ErrorState error={read.error} what="The proposal" onRetry={read.refetch} /> : <Loading label="Reading the proposal" />}
     </Page>;
   }
@@ -140,7 +140,7 @@ function Review({ proposalId }: { proposalId: string }) {
     }
   };
   return (
-    <Page title={p.title} crumbs={[{ label: 'Ontology' }, { label: 'Proposals', href: '/ontology/proposals/' }]}
+    <Page title={p.title} crumbs={[{ label: 'Organisation model' }, { label: 'Proposals', href: '/ontology/proposals/' }]}
       description={p.description ?? undefined}
       meta={<span className={styles.row}>
         <Badge tone={PROPOSAL_STATUS[p.status].tone}>{PROPOSAL_STATUS[p.status].label}</Badge>
@@ -261,12 +261,12 @@ export function Proposals() {
   const [params, set] = useParams();
   const all = params.get('all') === '1';
   const list = useQuery('listOntologyProposals', { query: { status: all ? 'all' : 'open', limit: 200 } });
-  usePageContext({ scope: { kind: 'page', page: 'ontology' }, scopeLabel: 'Ontology proposals' });
+  usePageContext({ scope: { kind: 'page', page: 'ontology' }, scopeLabel: 'Model proposals' });
   const id = params.get('proposal');
   if (id !== null) return <Review key={id} proposalId={id} />;
   return (
     <Page title="Proposals" description="Changes to the model waiting for review: each says how big a change it is and what built on the model it affects."
-      crumbs={[{ label: 'Ontology' }]} actions={<LinkButton href="/ontology/branches/?new=1" icon="branch">Open a branch</LinkButton>}>
+      crumbs={[{ label: 'Organisation model' }]} actions={<LinkButton href="/ontology/branches/?new=1" icon="branch">Open a branch</LinkButton>}>
       <Toolbar><Checkbox label="Show closed proposals" checked={all} onChange={() => set({ all: all ? undefined : '1' })} /></Toolbar>
       <QueryView query={list} what="Proposals" isEmpty={(d) => d.proposals.length === 0}
         empty={<EmptyState icon="check" title="Nothing to review">Proposals appear here when someone changes the model on a branch, drafts object types from a system, or the AI FDE suggests them.</EmptyState>}>

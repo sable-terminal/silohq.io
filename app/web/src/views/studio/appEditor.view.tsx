@@ -402,7 +402,7 @@ function Branches({ appId, published, working, onWork }: {
           {(d) => (
             <DataTable label="Branches" rows={d.branches} rowKey={(b) => b.id} columns={[
               { id: 'name', header: 'Branch', primary: true, cell: (b) => <span className={styles.mono}>{b.name}</span> },
-              { id: 'on', header: 'Built on', cell: (b) => (b.ontologyBranchId === null ? "Main's ontology" : `Ontology branch ${working_.find((o) => o.id === b.ontologyBranchId)?.name ?? '(closed)'}`) },
+              { id: 'on', header: 'Built on', cell: (b) => (b.ontologyBranchId === null ? "Main's model" : `Model branch ${working_.find((o) => o.id === b.ontologyBranchId)?.name ?? '(closed)'}`) },
               { id: 'from', header: 'From', width: 'sm', cell: (b) => (b.baseVersion === null ? '—' : `version ${b.baseVersion}`) },
               { id: 'state', header: 'State', width: 'md', cell: (b) => (b.status === 'open' ? <Badge tone="info">Open</Badge> : b.status === 'merged' ? <Badge tone="ok">Merged as version {b.mergedVersion ?? '?'}</Badge> : <Badge>Abandoned</Badge>) },
               { id: 'by', header: 'By', cell: (b) => people.nameOf(b.createdBy) },
@@ -432,7 +432,7 @@ function Branches({ appId, published, working, onWork }: {
           <TextField label="Name" required value={name} onChange={(e) => setName(e.target.value.toLowerCase())} placeholder="pump-alerts" hint="Lower-case letters, digits and hyphens."
             error={name !== '' && !BRANCH_NAME.test(name) ? 'Lower-case letters, digits and hyphens, starting with a letter or digit' : undefined} />
           <SelectField label="Built on" value={bindTo} onChange={(e) => setBindTo(e.target.value)}
-            options={[{ value: '', label: "Main's ontology" }, ...working_.map((o) => ({ value: o.id, label: `Ontology branch ${o.name}` }))]} />
+            options={[{ value: '', label: "Main's model" }, ...working_.map((o) => ({ value: o.id, label: `Model branch ${o.name}` }))]} />
           {openBranch.error !== undefined ? <ErrorMessage error={openBranch.error} /> : null}
           <FormActions>
             <Button onClick={() => setMaking(false)}>Cancel</Button>
@@ -565,7 +565,7 @@ function Release({ app }: { app: App }) {
       <Section title="Package" description="The published version as a file another organisation or cell imports; each element it uses is found there by its API name.">
         <div className={styles.row}>
           <Button icon="download" pending={exportIt.pending} blocked={published === undefined ? 'Publish a version first' : !canEdit ? 'Its owner or a co-editor exports it' : exportIt.blocked}
-            onClick={() => void exportIt.run({ params: { appId }, body: {} }).then((r) => r.ok && say(`Saved to Files as ${r.data.file.name}${r.data.unresolved > 0 ? `; ${plural(r.data.unresolved, 'id')} in it name nothing in the ontology` : ''}`))}>
+            onClick={() => void exportIt.run({ params: { appId }, body: {} }).then((r) => r.ok && say(`Saved to Files as ${r.data.file.name}${r.data.unresolved > 0 ? `; ${plural(r.data.unresolved, 'id')} in it name nothing in the organisation model` : ''}`))}>
             Export as a package
           </Button>
           {exportIt.data !== undefined ? <LinkButton href={hrefWith('/files/all/', { file: exportIt.data.file.id })} variant="link">Open it in Files</LinkButton> : null}

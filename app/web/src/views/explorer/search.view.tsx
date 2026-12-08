@@ -29,6 +29,7 @@ import { Time } from '../../components/time.component.tsx';
 import { useBlocked, useQuery } from '../../data/query.data.ts';
 import { useParams } from '../../hooks/params.hook.ts';
 import { useVocabulary, type Vocabulary } from '../../hooks/vocabulary.hook.ts';
+import { useTypeSources } from '../../hooks/typeSource.hook.ts';
 import { hitHref, typeHref } from '../../navigation/links.navigation.ts';
 import { usePageContext } from '../../shell/context.shell.tsx';
 import { formatNumber, plural } from '../../utils/format.util.ts';
@@ -142,6 +143,7 @@ function Types({ vocabulary, reply, only, onToggle, onAll, names }: {
   vocabulary: Vocabulary; reply: Reply | undefined; only: Set<string>; onToggle: (typeId: string) => void; onAll: () => void; names: Names | undefined;
 }) {
   const groups = new Map((reply?.groups ?? []).map((g) => [g.objectTypeId, g]));
+  const sources = useTypeSources(vocabulary);
   const total = reply?.results.length;
   const types = [...vocabulary.objectTypes].sort((a, b) => {
     const na = groups.get(a.id)?.count ?? 0;
@@ -169,7 +171,7 @@ function Types({ vocabulary, reply, only, onToggle, onAll, names }: {
             <li key={t.id}>
               <label className={styles.typeRow} data-none={count === 0 ? '' : undefined}>
                 <input type="checkbox" checked={only.has(t.id)} onChange={() => onToggle(t.id)} />
-                <span className={styles.typeName}>{t.pluralName}</span>
+                <span className={styles.typeName}>{sources.nameOf(t)}</span>
                 {count === undefined ? null : !searchedTypes.has(t.id) && !answeredTypes.has(t.id) && missed.has(t.id) ? (
                   <span className={styles.typeCount} title="Not searched: see why above">—</span>
                 ) : (
@@ -352,7 +354,7 @@ export function Search() {
   const description = 'Find any object by its title or the words in its text, in every system at once. No AI is used unless you search by meaning, and it costs nothing.';
   if (v !== undefined && v.objectTypes.length === 0) {
     return (
-      <Page title="Search" description={description} crumbs={[{ label: 'Explorer', href: '/explorer/types/' }]} width="full" fill>
+      <Page title="Search" description={description} crumbs={[{ label: 'Explore', href: '/explorer/types/' }]} width="full" fill>
         <Start title="Nothing to search yet" lead="Search finds objects in every system by their titles, and needs object types to search. There are none you may see yet: set up the first ones." />
       </Page>
     );
@@ -395,7 +397,7 @@ export function Search() {
   } else main = v === undefined ? null : <Results hits={shown} vocabulary={v} selected={selected} onSelect={(hit) => set({ o: keyOf(hit) === selected ? undefined : keyOf(hit) })} />;
 
   return (
-    <Page title="Search" description={description} crumbs={[{ label: 'Explorer', href: '/explorer/types/' }]} width="full" fill>
+    <Page title="Search" description={description} crumbs={[{ label: 'Explore', href: '/explorer/types/' }]} width="full" fill>
       <div className={styles.workspace}>
         <div className={styles.bar}>
           <div className={styles.query}>

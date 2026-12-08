@@ -795,8 +795,8 @@
   display: flex;
   align-items: center;
   gap: 8px;
-  height: 30px;
-  padding: 0 8px;
+  min-height: 30px;
+  padding: 4px 8px;
   border-radius: var(--radius);
   color: var(--text);
   font-size: var(--text-sm);
@@ -824,6 +824,15 @@
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+/* The system a type comes from, under its name where another type shares the name. */
+.railSource {
+  display: block;
+  overflow: hidden;
+  color: var(--text-muted);
+  font-size: var(--text-xs);
+  text-overflow: ellipsis;
 }
 
 .railCount {

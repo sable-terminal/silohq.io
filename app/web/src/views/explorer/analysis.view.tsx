@@ -22,6 +22,7 @@ import { useToast } from '../../components/toast.component.tsx';
 import { useData, useMutation, useQuery } from '../../data/query.data.ts';
 import { useParams } from '../../hooks/params.hook.ts';
 import { useVocabulary, type Lookup, type ObjectType } from '../../hooks/vocabulary.hook.ts';
+import { useTypeSources } from '../../hooks/typeSource.hook.ts';
 import { viewHref } from '../../navigation/links.navigation.ts';
 import { ResultByRef, type SelectionActions } from '../../results/result.result.tsx';
 import { plural } from '../../utils/format.util.ts';
@@ -36,7 +37,7 @@ import { Start } from './types.view.tsx';
 type Outcome = Output<'runWorkspaceAnalysis'>['steps'][number];
 type Compiled = { manifestId: string; analysisId: string };
 
-const crumbs = [{ label: 'Explorer', href: '/explorer/types/' }];
+const crumbs = [{ label: 'Explore', href: '/explorer/types/' }];
 const NUMBER = new Set(['integer', 'decimal', 'money', 'duration']);
 const TIME = new Set(['date', 'timestamp']);
 const ORDERED = new Set([...NUMBER, ...TIME, 'string']);
@@ -84,6 +85,8 @@ const CAN_ADD: readonly { op: Operation; icon: IconName; copy: string }[] = [
 /** No step yet: the types to begin with, as a launcher, and what a chain can do. */
 function Begin({ types, linkTypes, onStart }: { types: readonly ObjectType[]; linkTypes: readonly { fromTypeId: string; toTypeId: string }[]; onStart: (typeId: string) => void }) {
   const sorted = [...types].sort((a, b) => a.pluralName.localeCompare(b.pluralName));
+  const { data: vocabulary } = useVocabulary();
+  const sources = useTypeSources(vocabulary);
   const linksOf = (id: string) => linkTypes.filter((l) => l.fromTypeId === id || l.toTypeId === id).length;
   return (
     <section className={styles.begin} aria-labelledby="analysis-begin" data-grow="">
@@ -100,7 +103,7 @@ function Begin({ types, linkTypes, onStart }: { types: readonly ObjectType[]; li
           <li key={t.id}>
             <button type="button" className={styles.type} onClick={() => onStart(t.id)}>
               <span className={styles.typeIcon} aria-hidden="true"><Icon name="object" size={20} /></span>
-              <span className={styles.typeName}>{t.pluralName}</span>
+              <span className={styles.typeName}>{sources.nameOf(t)}</span>
               <span className={styles.typeFacts}>{plural(t.properties.length, 'property', 'properties')}{linksOf(t.id) > 0 ? ` · ${plural(linksOf(t.id), 'link')}` : ''}</span>
               <span className={styles.typeGo}>Start <Icon name="arrowRight" size={14} /></span>
             </button>

@@ -2,6 +2,7 @@
 // the files a person attached to a new skill kept in this tab so its first try can use them without asking again.
 
 import type { Output } from '../../api/client.api.ts';
+import { humanise } from '../../utils/format.util.ts';
 
 export type SkillDef = {
   inputs: ({ kind: 'table'; key: string; label: string; required: boolean; columns: { key: string; header: string; type: string; required: boolean }[] }
@@ -99,4 +100,17 @@ export function repeatedWork(threads: readonly { title: string; lastActivityAt: 
     else g.count += 1;
   }
   return [...groups.values()].filter((g) => g.count >= 3).sort((a, b) => b.count - a.count);
+}
+
+/**
+ * What tells one piece of work from another of the same skill (UI polish, 8 Dec 2026: three runs listed under one title):
+ * the first two values it was given ("Unit 7 · Build 2"), else the files it was given, at most two; undefined when it was given
+ * neither.
+ */
+export function runLabel(run: { inputs: Record<string, { value: string | number | boolean | null } | { fileId: string; name: string | null; fromRun?: string | undefined }> }): string | undefined {
+  const entries = Object.entries(run.inputs);
+  const values = entries.flatMap(([key, v]) => ('value' in v && v.value !== null && v.value !== '' ? [`${humanise(key)} ${String(v.value)}`] : []));
+  if (values.length > 0) return values.slice(0, 2).join(' · ');
+  const files = entries.flatMap(([, v]) => ('fileId' in v && v.name !== null ? [v.name] : []));
+  return files.length > 0 ? files.slice(0, 2).join(' · ') : undefined;
 }

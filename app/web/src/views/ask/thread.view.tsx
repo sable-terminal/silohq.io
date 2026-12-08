@@ -17,6 +17,7 @@ import { Button, LinkButton } from '../../components/button.component.tsx';
 import { Icon } from '../../components/icon.component.tsx';
 import { QueryView } from '../../components/query.component.tsx';
 import { ErrorMessage, Loading } from '../../components/states.component.tsx';
+import { Spinner } from '../../components/spinner.component.tsx';
 import { useToast } from '../../components/toast.component.tsx';
 import { Time } from '../../components/time.component.tsx';
 import { useData, useMutation, useQuery } from '../../data/query.data.ts';
@@ -185,6 +186,41 @@ export interface Shown {
 }
 
 /**
+ * An answer whose result has expired (UI polish, 8 Dec 2026: an old thread opened blank): read again from the systems as
+ * soon as it is in view, unmetered as a re-run always is, once; if that is refused or fails, said, with the button to try.
+ */
+function Expired({ pending, tried, onRun, refusal, error }: {
+  pending: boolean; tried: boolean; onRun: () => void; refusal: string | null; error: unknown;
+}) {
+  const ref = useRef<HTMLDivElement | null>(null);
+  const started = useRef(false);
+  useEffect(() => {
+    const el = ref.current;
+    if (el === null || started.current) return;
+    const seen = new IntersectionObserver((entries) => {
+      if (!entries.some((e) => e.isIntersecting) || started.current) return;
+      started.current = true;
+      seen.disconnect();
+      onRun();
+    });
+    seen.observe(el);
+    return () => seen.disconnect();
+  }, [onRun]);
+  if (!tried || pending) {
+    return <div ref={ref} className={styles.expired} role="status"><Spinner size={14} /><span>Reading this answer again from your systems…</span><span className={styles.muted}>(not charged)</span></div>;
+  }
+  return (
+    <div ref={ref} className={styles.expired}>
+      <span>This answer&rsquo;s result has expired.</span>
+      <Button size="sm" pending={pending} onClick={onRun}>Run it again</Button>
+      <span className={styles.muted}>(not charged)</span>
+      {refusal !== null ? <p className={styles.muted}>It could not run again: {refusal.replaceAll('_', ' ')}.</p> : null}
+      {error !== undefined ? <ErrorMessage error={error} /> : null}
+    </div>
+  );
+}
+
+/**
  * An answer in full: its result, how it was answered, and what can be done with it next. In the work pane (D418) as
  * it was; in the conversation (the Ask workspace, 3 Dec), composed in place, its next steps in one row and how it was
  * answered in the inspector.
@@ -197,17 +233,11 @@ export function Answer({ threadId, turn, shown, inline = false }: { threadId: st
   const madeId = turn.made?.artifactId ?? pane?.made.get(turn.sequence)?.id;
   const brief = inline && madeId !== undefined && pane?.open === madeId;
 
-  const again = (
-    <div className={styles.expired}>
-      <span>This answer&rsquo;s result has expired.</span>
-      <Button size="sm" pending={rerun.pending} onClick={() => void rerun.run({ params: { threadId, sequence: turn.sequence } }).then((ran) => {
-        if (ran.ok && ran.data.resultRef !== null) setResultRef(ran.data.resultRef);
-      })}>Run it again</Button>
-      <span className={styles.muted}>(not charged)</span>
-      {rerun.data !== undefined && rerun.data.refusalReason !== null ? <p className={styles.muted}>It could not run again: {rerun.data.refusalReason.replaceAll('_', ' ')}.</p> : null}
-      {rerun.error !== undefined ? <ErrorMessage error={rerun.error} /> : null}
-    </div>
-  );
+  const runAgain = () => void rerun.run({ params: { threadId, sequence: turn.sequence } }).then((ran) => {
+    if (ran.ok && ran.data.resultRef !== null) setResultRef(ran.data.resultRef);
+  });
+  const again = <Expired pending={rerun.pending} tried={rerun.data !== undefined || rerun.error !== undefined} onRun={runAgain}
+    refusal={rerun.data?.refusalReason ?? null} error={rerun.error} />;
   if (resultRef === null) return again;
   return (
     <div className={styles.answer}>
@@ -848,7 +878,7 @@ function ProposeHere({ candidates, resultRef }: { candidates: { actionTypeId: st
         <SelectField label="Which Action?" value={chosen} placeholder="Choose" onChange={(e) => setChosen(e.target.value)}
           options={candidates.map((c) => ({ value: c.actionTypeId, label: c.displayName }))} />
       ) : null}
-      {result.data === undefined ? null : !whole ? <p className={styles.muted}>The answer has {result.data.total} records, more than one page: open them in Explorer to propose the change for all of them.</p>
+      {result.data === undefined ? null : !whole ? <p className={styles.muted}>The answer has {result.data.total} records, more than one page: open them in Explore to propose the change for all of them.</p>
         : targets.length === 0 ? <p className={styles.muted}>None of the records the answer found is in a system that can be written to.</p>
           : current != null && type.data !== undefined ? (
             <>

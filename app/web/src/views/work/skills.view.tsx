@@ -11,6 +11,7 @@ import { useEffect, useState } from 'react';
 import { Badge } from '../../components/badge.component.tsx';
 import { Banner } from '../../components/banner.component.tsx';
 import { Button, LinkButton } from '../../components/button.component.tsx';
+import { Markdown } from '../../components/markdown.component.tsx';
 import { Dialog } from '../../components/dialog.component.tsx';
 import { FileField, FormActions, TextArea, TextField } from '../../components/field.component.tsx';
 import { Page, Panel, Section } from '../../components/page.component.tsx';
@@ -70,8 +71,12 @@ function Library() {
                 {s.description !== null ? <span className={styles.muted}>{s.description}</span> : null}
               </span>
             ) },
-            { id: 'approved', header: 'In use', cell: (s) => (s.approvedVersion === null ? <span className={styles.muted}>Not approved yet</span> : `Version ${s.approvedVersion}`) },
-            { id: 'open', header: 'Being changed', cell: (s) => (s.open === null ? '—' : `Version ${s.open.version}: ${s.open.state === 'review' ? 'in review' : s.open.state === 'returned' ? 'returned' : 'draft'}${s.open.findings > 0 ? `, ${s.open.findings} to fix` : ''}`) },
+            { id: 'approved', header: 'In use', width: 'md', cell: (s) => (s.approvedVersion === null ? <Badge>Not approved yet</Badge> : <Badge tone="ok">Version {s.approvedVersion}</Badge>) },
+            { id: 'open', header: 'Being changed', width: 'md', cell: (s) => (s.open === null ? '—' : (
+              <Badge tone={s.open.state === 'review' ? 'accent' : s.open.state === 'returned' ? 'warn' : 'neutral'}>
+                {`Version ${s.open.version} ${s.open.state === 'review' ? 'in review' : s.open.state === 'returned' ? 'returned' : 'draft'}${s.open.findings > 0 ? `, ${s.open.findings} to fix` : ''}`}
+              </Badge>
+            )) },
             { id: 'updated', header: 'Changed', width: 'sm', sortValue: (s) => s.updatedAt, cell: (s) => <Time value={s.updatedAt} /> },
           ]} />
         )}
@@ -268,7 +273,7 @@ function AskForChange({ skillId, initial, onClose }: { skillId: string; initial:
 function HowItWorks({ procedure, def }: { procedure: string; def: SkillDef | undefined }) {
   return (
     <div className={styles.stack}>
-      <Section title="The procedure"><div className={styles.procedure}>{procedure}</div></Section>
+      <Section title="The procedure"><Markdown text={procedure} /></Section>
       {def?.inputs !== undefined ? (
         <Section title="What it starts from">
           <ul className={styles.plainList}>{def.inputs.map((i) => (

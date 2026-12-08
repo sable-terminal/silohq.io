@@ -203,6 +203,8 @@ export function AskLauncher({ docked }: { docked: boolean }) {
   if (open && mode === 'dock') return null;
   if (onAsk) return null;
   if (!open) {
+    // Home has its own box to ask in: no button floats over its last cards (Ctrl J still opens Ask there).
+    if (pathname === '/') return null;
     return (
       <button type="button" className={styles.fab} aria-label="Ask (Ctrl J)" title="Ask (Ctrl J)" aria-keyshortcuts="Control+J"
         onClick={() => workspace.setPreferences({ askPanelOpen: true })}>

@@ -44,9 +44,13 @@ type NewKind = 'object-type' | 'link-type' | 'interface' | 'shared-property' | '
 const NEW_KIND: Record<NewKind, ElementKind> = { 'object-type': 'object_type', 'link-type': 'link_type', interface: 'interface', 'shared-property': 'shared_property', function: 'function' };
 
 export function elementsOf(m: Manifest): Element[] {
+  // UI polish, 8 Dec 2026: a link said from its side ("Customer has sales orders"), so two links named alike are told apart;
+  // two types of one name told apart by their API names.
+  const typeName = (id: string) => m.objectTypes.find((t) => t.id === id)?.displayName ?? 'A type';
+  const shared = (name: string) => m.objectTypes.filter((t) => t.displayName === name).length > 1;
   return [
-    ...m.objectTypes.map((t) => ({ kind: 'object_type' as const, id: t.id, apiName: t.apiName, name: t.displayName, status: t.status, replacedById: t.replacedById, retireAfter: t.retireAfter })),
-    ...m.linkTypes.map((l) => ({ kind: 'link_type' as const, id: l.id, apiName: l.apiName, name: l.forwardName, status: l.status, replacedById: l.replacedById, retireAfter: l.retireAfter })),
+    ...m.objectTypes.map((t) => ({ kind: 'object_type' as const, id: t.id, apiName: t.apiName, name: shared(t.displayName) ? `${t.displayName} (${t.apiName})` : t.displayName, status: t.status, replacedById: t.replacedById, retireAfter: t.retireAfter })),
+    ...m.linkTypes.map((l) => ({ kind: 'link_type' as const, id: l.id, apiName: l.apiName, name: `${typeName(l.fromTypeId)} ${l.forwardName}`, status: l.status, replacedById: l.replacedById, retireAfter: l.retireAfter })),
     ...m.sharedProperties.map((p) => ({ kind: 'shared_property' as const, id: p.id, apiName: p.apiName, name: p.displayName, status: p.status, replacedById: p.replacedById, retireAfter: p.retireAfter })),
     ...m.interfaces.map((i) => ({ kind: 'interface' as const, id: i.id, apiName: i.apiName, name: i.displayName, status: i.status, replacedById: i.replacedById, retireAfter: i.retireAfter })),
     ...m.functions.map((f) => ({ kind: 'function' as const, id: f.id, apiName: f.apiName, name: f.apiName.replaceAll('_', ' '), status: f.status, replacedById: f.replacedById, retireAfter: f.retireAfter })),
@@ -112,7 +116,7 @@ function ObjectTypeView({ type, manifest }: { type: ObjectType; manifest: Manife
         )}
       </Section>
       <MappingIds type={type} />
-      <p><Link href={typeHref(type.id)}>Browse its objects in Explorer</Link></p>
+      <p><Link href={typeHref(type.id)}>Browse its objects in Explore</Link></p>
     </div>
   );
 }
@@ -844,16 +848,16 @@ export function Model() {
   const newKind = params.get('new') as NewKind | null;
   const editing = params.get('edit') !== null && chosen !== undefined;
   const onBranch = branch.data !== undefined && branch.data.status === 'open';
-  usePageContext({ scope: { kind: 'page', page: 'ontology' }, scopeLabel: chosen?.name ?? 'the ontology' });
+  usePageContext({ scope: { kind: 'page', page: 'ontology' }, scopeLabel: chosen?.name ?? 'the organisation model' });
 
   if (manifest === undefined) {
-    return <Page title="Types and links" crumbs={[{ label: 'Ontology' }]}>{read.status === 'error' ? <ErrorState error={read.error} what="The model" onRetry={read.refetch} /> : <Loading label="Reading the model" />}</Page>;
+    return <Page title="Types and links" crumbs={[{ label: 'Organisation model' }]}>{read.status === 'error' ? <ErrorState error={read.error} what="The model" onRetry={read.refetch} /> : <Loading label="Reading the model" />}</Page>;
   }
   const q = filter.trim().toLowerCase();
   const head = branch.data?.headVersionId ?? null;
   const close = () => set({ new: undefined, edit: undefined });
   return (
-    <Page title="Types and links" width="full" crumbs={[{ label: 'Ontology' }]}
+    <Page title="Types and links" width="full" crumbs={[{ label: 'Organisation model' }]}
       description={branchId === undefined ? `The kinds of things your organisation works with, such as suppliers and orders, and how they link. Every question, app and Action uses this model (version ${manifest.version.sequence}).` : undefined}
       actions={onBranch ? (
         <>

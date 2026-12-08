@@ -593,7 +593,7 @@ export function workRunJob(deps: WorkspaceDeps): JobHandler {
         const r = await workRunRepo.findForUpdate(db, runId);
         if (r === undefined || r.state !== 'queued') return undefined;
         const updated = (await workRunRepo.update(db, runId, { state: 'working', lockVersion: r.lockVersion + 1 }))!;
-        return { run: updated, version: (await skillVersionRepo.findVersion(db, r.skillId, r.skillVersion))!, decisions: await workDecisionRepo.listForRun(db, runId) };
+        return { run: updated, version: (await skillVersionRepo.findVersion(db, r.skillId, r.skillVersion))!, decisions: await workDecisionRepo.listForRun(db, runId), skillName: (await skillRepo.findById(db, r.skillId))?.name ?? 'Work' };
       });
       if (loaded === undefined) return { runId };
       try {
@@ -618,7 +618,10 @@ export function workRunJob(deps: WorkspaceDeps): JobHandler {
         const lineage = new Map<string, { node: NodeRef; relation: Relation }>();
         const evidence = await evaluate(def, { tables, values }, finder(deps, ctx, lineage), undefined, decisionsOf(loaded.decisions), { by: me.membershipId });
         await job.stage('keeping_evidence');
-        const kept = await keep(deps, ctx, runId, { name: `Evidence ${runId.slice(0, 8)}.json`, contentType: 'application/json', bytes: Buffer.from(JSON.stringify({ skillVersion: loaded.version.version, evidence }), 'utf8'), key: 'evidence' },
+        // UI polish, 8 Dec 2026: "Evidence 01a25648.json" in Files; named by the work and the values it was given.
+        const given = Object.entries(values).filter(([, v]) => v !== null && v !== '').slice(0, 2).map(([, v]) => String(v)).join(', ');
+        const evidenceName = `${loaded.skillName.slice(0, 80)}${given === '' ? '' : `, ${given.slice(0, 60)}`}, evidence.json`.replace(/[\\/:*?"<>|]+/g, '-');
+        const kept = await keep(deps, ctx, runId, { name: evidenceName, contentType: 'application/json', bytes: Buffer.from(JSON.stringify({ skillVersion: loaded.version.version, evidence }), 'utf8'), key: 'evidence' },
           [...lineage.values()], files);
         await inTransaction(pool, me.request, async (db) => {
           const r = (await workRunRepo.findForUpdate(db, runId))!;

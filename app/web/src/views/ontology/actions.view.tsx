@@ -391,7 +391,7 @@ export function ActionTypes() {
   const rows = useMemo(() => list.data?.actionTypes ?? [], [list.data]);
   return (
     <Page title="Action types" description="The changes people may propose on objects: each governed, with its parameters, rules, risk and how it is undone."
-      crumbs={[{ label: 'Ontology' }]} actions={<Button variant="primary" icon="plus" blocked={blocked} onClick={() => set({ new: '1' })}>Propose an Action type</Button>}>
+      crumbs={[{ label: 'Organisation model' }]} actions={<Button variant="primary" icon="plus" blocked={blocked} onClick={() => set({ new: '1' })}>Propose an Action type</Button>}>
       <Toolbar>
         <SelectField label="State" hideLabel value={status} onChange={(e) => set({ status: e.target.value })} placeholder="Every state"
           options={(Object.keys(STATUS) as Status[]).map((s) => ({ value: s, label: STATUS[s].label }))} />

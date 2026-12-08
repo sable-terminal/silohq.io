@@ -213,6 +213,56 @@ Not done, on purpose or for want of backend work:
   change and its outcome.
 - **"Asked by you" reads the first 100 waiting.** The service has no "asked by" filter.
 
+## Stage 4: polish, and a new Home (8 Dec 2026)
+
+Tommy asked whether the interface was good enough for a six-figure price, then: "polish it all, make it stunning, I want a
+completely new home page". A review of the main pages found the capability there but a layer of rough edges: raw
+Markdown, codes where names belong, things that could not be told apart, a noisy Home, blank old answers, and table
+footers under the status line. This stage fixed those, rebuilt Home, then walked every page (123, screenshotted with a
+test organisation's data) and fixed what the walk found.
+
+**Home, rebuilt** (views/home/home.view.tsx, attention.view.tsx, operation.view.tsx, resume.view.tsx):
+- the greeting with one sentence summing up what waits ("3 changes wait for your approval and 2 pieces of work need your
+  review"), and how the systems stand, as a pill (all live, or how many halted, and when last checked);
+- a box to ask Silo, with questions to try drawn from what the scan found (else the organisation's suggestions); the
+  floating Ask button is not shown on Home, which has its own box (Ctrl J still opens Ask);
+- Needs you: approvals waiting on the person (named by the record and what changes: "Change a purchase order's supplier:
+  PO-1182 · Supplier Northgate Metals → Eastfield Alloys"), work handed to them for review (with what tells each run
+  apart), findings, metrics off target, Crons, notifications (the same notice repeated is one line with its count; a
+  finished job says what finished), tickets and connections not live; chips to filter, the list ending in "Nothing else
+  waits on you";
+- beside it, the organisation's measures against target (else its figures at a glance), and its systems, each with how
+  it stands; until it is set up, the steps that set it up, the next one marked;
+- Pick up where you left off: one row of cards (Most used, Recent questions and work, Apps, Dashboard), as many as fit,
+  the last opening the rest; each page card with that page's own icon.
+It fills the window on a wide screen and flows on a narrow one; it was checked light, dark, on a phone, and in an
+organisation part-way through setting up.
+
+**Across the client:**
+- A page under its area's tabs no longer runs 40px under the status line (shell: the page region under the tabs).
+- A skill's procedure, and Studio's text widget, are drawn as documents (components/markdown.component.tsx; the parser in
+  utils/markdown.util.ts builds React elements, never HTML).
+- A value naming another record is named by it where the model links the two kinds and the record can be read
+  (hooks/reference.hook.ts): approvals and change previews show "Northgate Metals", the code beside it.
+- Types of one name say which system each comes from (hooks/typeSource.hook.ts): Explore, its rail, Search, Analysis;
+  "Comes from" names the systems; the organisation model's list says each link from its side ("Customer has sales
+  orders").
+- Runs of one skill are told apart by what they were given (runLabel: "Unit ADIU-7 · Build 26"); items are coloured
+  figures; a run's flags have a key, decided cells a tick, and a row left out shows no marks.
+- An expired Ask answer is read again as it comes into view, unmetered, rather than standing blank.
+- An object's page: its parts as a section bar marking the one in view; where each value comes from said quietly.
+- Plain names: Explore, Organisation model, Apps and tools, automations (not service principals); the Estate map's
+  health in words; app and skill states as people say them; the Purges page says why it is empty.
+- Evidence files are named by the work and its values, not an id; a connector's singular names follow the deriver's
+  rules ("Batch", not "Batche").
+- Question suggestions never add up a price per unit as spend, and ask about the supplier, not its id.
+- Routes added by the Work and personal-model programmes now have their homes; the Lens routes, createSkill and
+  readObjectChanges say why no page calls them.
+
+Not done: two types of one name in the organisation model's own list are told apart by their API names; an organisation
+whose names were derived before the singular fix keeps "Batche" until renamed; a finished job older than a day is still
+"Something you asked Silo to work on has finished" (the jobs list covers the last day).
+
 ## Next
 
 1. Findings: what to do next on each one, and fixing it from there.

@@ -137,7 +137,7 @@ export function Purges() {
   const people = useDirectory();
   const { lookup } = useVocabulary();
   const [params, set] = useParams();
-  const { silo, picker } = useSiloChoice();
+  const { silo, picker, none } = useSiloChoice();
   const [requesting, setRequesting] = useState(false);
   const purges = useQuery('listPurges', silo === undefined ? null : { params: { siloId: silo.id }, query: {} });
   const openId = idFrom(params.get('purge'));
@@ -160,7 +160,12 @@ export function Purges() {
               ]} />
             )}
           </QueryView>
-        ) : null}
+        ) : !none ? null : (
+          // UI polish, 8 Dec 2026: with no Silo, the page stood empty under its title.
+          <EmptyState icon="siloes" title="No Silo to purge from" action={<LinkButton href="/siloes/overview/" icon="siloes">Siloes</LinkButton>}>
+            Purges delete what a Silo keeps. Your organisation keeps nothing in a Silo yet, so there is nothing to purge.
+          </EmptyState>
+        )}
       </div>
       {silo !== undefined && openId !== undefined ? <PurgeDetail siloId={silo.id} purgeId={openId} onClose={() => set({ purge: undefined })} /> : null}
       {requesting && silo !== undefined ? <PurgeDialog silo={silo} onClose={() => setRequesting(false)} /> : null}

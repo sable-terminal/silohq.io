@@ -475,7 +475,7 @@ function WidgetEditor({ def, widget, onChange, onDone, onRemove }: {
                 grid: [grid[0], grid[1], Math.min(Math.max(grid[2], 4), 13 - grid[0]), Math.max(grid[3], 3)],
               })}
               options={metrics.map((m) => ({ value: m.id, label: m.displayName }))}
-              hint={metrics.length === 0 ? 'Metrics defined on the model (Ontology, Metrics) can be shown here too.' : 'One of your organisation\'s metrics, with its target, worked out for whoever opens the app.'} />
+              hint={metrics.length === 0 ? 'Metrics defined on the model (Organisation model, Metrics) can be shown here too.' : 'One of your organisation\'s metrics, with its target, worked out for whoever opens the app.'} />
             {widget.metricId === undefined ? (
               <>
                 <SelectField label="Measure" value={widget.aggregate} onChange={(e) => patch({ aggregate: e.target.value, ...(e.target.value === 'count' ? { property: undefined } : {}) })} options={AGGREGATES} />

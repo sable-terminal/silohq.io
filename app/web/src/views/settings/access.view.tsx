@@ -46,10 +46,10 @@ const AREA: Record<string, string> = {
   fleet: 'Releases', function: 'Functions', gov: 'Lineage', graph: 'Dependency graph', iam: 'Audit log', industrial: 'Industrial systems',
   key: 'Encryption keys', lens: 'Your own model', lineage: 'Lineage', live: 'Live state', marking: 'Markings and clearances', member: 'People',
   model: 'Models', mutation: 'Changes to connected systems', notebook: 'Notebooks', oauth_client: 'Connections', object: 'Objects',
-  object_set: 'Saved sets', ontology: 'Ontology', operator_access: 'Silo staff access', org: 'Organisation', outcome: 'Scenarios', payment: 'Billing',
+  object_set: 'Saved sets', ontology: 'Organisation model', operator_access: 'Silo staff access', org: 'Organisation', outcome: 'Scenarios', payment: 'Billing',
   pipeline: 'Pipelines', platform: 'Audit log', process: 'Processes', purpose: 'Purposes', query: 'Querying', recognition: 'Findings',
-  report: 'Reports', resolution: 'Ontology', scenario: 'Scenarios', scope: 'Scopes', scope_type: 'Scopes', seat: 'Seats', service_principal: 'Automations',
-  session: 'People', silo: 'Siloes', simulation: 'Scenarios', state_rule: 'Ontology', stream: 'Change streams', tokens: 'Billing',
+  report: 'Reports', resolution: 'Organisation model', scenario: 'Scenarios', scope: 'Scopes', scope_type: 'Scopes', seat: 'Seats', service_principal: 'Automations',
+  session: 'People', silo: 'Siloes', simulation: 'Scenarios', state_rule: 'Organisation model', stream: 'Change streams', tokens: 'Billing',
   warehouse: 'Warehouse', webhook: 'Connections', workbook: 'Workbooks', workspace: 'Ask',
 };
 /** A permission's description without the spec's chapter references, which mean nothing to the person choosing. */

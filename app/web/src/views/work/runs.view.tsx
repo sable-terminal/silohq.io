@@ -24,7 +24,7 @@ import { useParams } from '../../hooks/params.hook.ts';
 import { stageWords } from '../../shell/jobs.shell.tsx';
 import { hrefWith } from '../../utils/href.util.ts';
 import { useDownload } from '../files/fileDetail.view.tsx';
-import { base64Of, provenanceWords, type SkillDef } from './kit.view.ts';
+import { base64Of, provenanceWords, runLabel, type SkillDef } from './kit.view.ts';
 import styles from './work.view.module.css';
 
 export const runHref = (runId: string) => hrefWith('/work/runs/', { run: runId });
@@ -58,9 +58,22 @@ function YourWork() {
         </EmptyState>}>
         {() => (
           <DataTable label="Your work" rows={rows} rowKey={(r) => r.id} rowHref={(r) => runHref(r.id)} columns={[
-            { id: 'skill', header: 'Work', primary: true, cell: (r) => `${r.skillName} (version ${r.skillVersion})` },
+            // UI polish, 8 Dec 2026: runs of one skill told apart by what each was given ("Unit 7 · Build 2").
+            { id: 'skill', header: 'Work', primary: true, cell: (r) => (
+              <span className={styles.twoLine}>
+                <span>{r.skillName}</span>
+                <span className={styles.muted}>{[runLabel(r), `version ${r.skillVersion}`].filter(Boolean).join(' · ')}</span>
+              </span>
+            ) },
             { id: 'state', header: 'State', cell: (r) => <Badge tone={STATE[r.state]!.tone}>{r.state === 'working' && r.stage !== null ? stageWords(r.stage) ?? 'Working' : STATE[r.state]!.label}</Badge> },
-            { id: 'items', header: 'Items', cell: (r) => (r.counts === null ? '—' : `${r.counts.items}: ${r.counts.ok} clear, ${r.counts.flagged} flagged${r.counts.open > 0 ? `, ${r.counts.open} open` : ''}`) },
+            { id: 'items', header: 'Items', cell: (r) => (r.counts === null ? '—' : (
+              <span className={styles.tally}>
+                <span>{r.counts.items} items</span>
+                <span data-tone="ok">{r.counts.ok} clear</span>
+                {r.counts.flagged > 0 ? <span data-tone="warn">{r.counts.flagged} flagged</span> : null}
+                {r.counts.open > 0 ? <span data-tone="danger">{r.counts.open} open</span> : null}
+              </span>
+            )) },
             { id: 'when', header: 'Started', width: 'sm', sortValue: (r) => r.createdAt, cell: (r) => <Time value={r.createdAt} /> },
           ]} />
         )}
@@ -182,7 +195,7 @@ function RunPage({ runId }: { runId: string }) {
   const settles = run.state === 'review' && !testing;
   return (
     <Page title={run.skillName} documentTitle={run.skillName} width="full" crumbs={[{ label: 'Work' }, { label: 'Your work', href: '/work/runs/' }]}
-      meta={<span className={styles.row}><Badge tone={STATE[run.state]!.tone}>{STATE[run.state]!.label}</Badge><span className={styles.muted}>Version {run.skillVersion} · started <Time value={run.createdAt} /></span></span>}
+      meta={<span className={styles.row}><Badge tone={STATE[run.state]!.tone}>{STATE[run.state]!.label}</Badge><span className={styles.muted}>{runLabel(run) !== undefined ? `${runLabel(run)} · ` : ''}Version {run.skillVersion} · started <Time value={run.createdAt} /></span></span>}
       actions={!testing && (run.state === 'review' || run.state === 'produced') ? <Button icon="check" onClick={() => setKeeping(true)}>Keep as a test case</Button> : undefined}>
       {testing ? (
         <Banner tone="info" title={`A test of version ${run.skillVersion}`} action={<LinkButton size="sm" href={hrefWith('/work/skills/', { skill: run.skillId, tab: 'tests' })}>The skill's test cases</LinkButton>}>
@@ -196,9 +209,16 @@ function RunPage({ runId }: { runId: string }) {
         <>
           <div className={styles.counts} role="group" aria-label="What it found">
             <span><strong className={styles.figure}>{evidence.counts.items}</strong> items</span>
-            <span><strong className={styles.figure}>{evidence.counts.ok}</strong> clear</span>
-            <span><strong className={styles.figure}>{evidence.counts.flagged}</strong> flagged</span>
-            <span><strong className={styles.figure}>{evidence.counts.open}</strong> still open</span>
+            <span data-tone="ok"><strong className={styles.figure}>{evidence.counts.ok}</strong> clear</span>
+            <span data-tone={evidence.counts.flagged > 0 ? 'warn' : undefined}><strong className={styles.figure}>{evidence.counts.flagged}</strong> flagged</span>
+            <span data-tone={evidence.counts.open > 0 ? 'danger' : undefined}><strong className={styles.figure}>{evidence.counts.open}</strong> still open</span>
+            {/* UI polish, 8 Dec 2026: what each mark in the table means, beside the figures. */}
+            <span className={styles.legend} aria-hidden="true">
+              <span data-mark="block">Blocks the work</span>
+              <span data-mark="review">For review</span>
+              <span data-mark="decided">Decided</span>
+              <span data-mark="queued">Your decision, to apply</span>
+            </span>
           </div>
           {evidence.flags.length > 0 ? (
             <Section title="About the work as a whole">
@@ -223,7 +243,7 @@ function RunPage({ runId }: { runId: string }) {
                     const reviewing = flags.some((x) => open(x) && x.severity === 'review');
                     const queued = pending.some((p) => p.item === it.index && p.field === f.key);
                     return (
-                      <td key={f.key} data-state={queued ? 'queued' : blocking ? 'block' : reviewing ? 'review' : flags.length > 0 ? 'decided' : undefined}>
+                      <td key={f.key} data-state={queued ? 'queued' : it.excluded ? undefined : blocking ? 'block' : reviewing ? 'review' : flags.length > 0 ? 'decided' : undefined}>
                         <button type="button" className={styles.cell} onClick={() => setFocus({ item: it.index, field: f.key })} title={v === undefined ? '' : `${provenanceWords(v.source)}${flags.length > 0 ? `\n${flags.map((x) => x.message).join('\n')}` : ''}`}>
                           {v === undefined ? '—' : shown(v.value)}
                         </button>

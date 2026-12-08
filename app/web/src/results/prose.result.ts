@@ -174,6 +174,6 @@ export function contextOf(result: Result, names: Names): string[] {
   const unchecked = Object.entries(result.coverage.unchecked).filter(([, n]) => n > 0);
   if (unchecked.length > 0) out.push(`${list(unchecked.map(([api, n]) => `${plural(n, 'value')} of ${humanise(api).toLowerCase()}`))} could not be asked of any system: unknown, not empty.`);
   if (result.reduced) out.push('Some values are not visible to you, so they are masked or left out.');
-  if (result.branch !== undefined) out.push(`Computed against a ${result.branch.kind} branch of the ontology, not main.`);
+  if (result.branch !== undefined) out.push(`Computed against a ${result.branch.kind} branch of the organisation model, not main.`);
   return out;
 }

@@ -100,7 +100,9 @@ function Frame({ children }: { children: ReactNode }) {
     return (
       <div className={styles.frame}>
         <main id="main" className={styles.main} tabIndex={-1}>
-          <Boundary what="This page" resetKey={pathname}>{children}</Boundary>
+          <div className={styles.content}>
+            <Boundary what="This page" resetKey={pathname}>{children}</Boundary>
+          </div>
         </main>
         <SearchPalette />
       </div>
@@ -122,7 +124,10 @@ function Frame({ children }: { children: ReactNode }) {
         <div className={styles.row} ref={row}>
           <main id="main" className={styles.main} tabIndex={-1}>
             <AreaTabs />
-            <Boundary what="This page" resetKey={pathname}>{children}</Boundary>
+            {/* The page takes what the area's tabs leave, so a page the window's height never scrolls by the tabs' height. */}
+            <div className={styles.content}>
+              <Boundary what="This page" resetKey={pathname}>{children}</Boundary>
+            </div>
           </main>
           <Boundary what="The page beside">
             <SplitPane row={row} />

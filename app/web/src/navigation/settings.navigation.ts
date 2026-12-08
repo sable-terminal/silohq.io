@@ -9,7 +9,7 @@ export const SETTINGS: readonly SettingsGroup[] = [
     items: [
       {
         id: 'profile', label: 'Name and logo', href: '/settings/profile/', icon: 'building', purpose: 'How your organisation appears in Silo.',
-        does: ['Set the logo'], keywords: ['branding', 'logo'], routes: ['setOrganisationLogo'],
+        does: ['Set the logo'], keywords: ['branding', 'logo'], routes: ['renameOrganisation', 'setOrganisationLogo'],
       },
       {
         id: 'calendar', label: 'Calendar', href: '/settings/calendar/', icon: 'calendar', purpose: 'Working days and hours that Crons, schedules and lead times use.',
@@ -81,7 +81,7 @@ export const SETTINGS: readonly SettingsGroup[] = [
       {
         id: 'markings', label: 'Markings and clearances', href: '/settings/markings/', icon: 'shield', purpose: 'Who may see marked data.',
         does: ['Create and retire markings', 'Apply markings to resources', 'Grant and revoke clearances'], keywords: ['classification', 'clearance', 'mandatory access'],
-        routes: ['listMarkings', 'createMarking', 'retireMarking', 'applyMarking', 'listResourceMarkings', 'listClearances', 'grantClearance', 'revokeClearance'],
+        routes: ['getClearanceRule', 'setClearanceRule', 'approveClearance', 'listMarkings', 'createMarking', 'retireMarking', 'applyMarking', 'listResourceMarkings', 'listClearances', 'grantClearance', 'revokeClearance'],
       },
       {
         id: 'declassifiers', label: 'Declassifiers', href: '/settings/declassifiers/', icon: 'key', purpose: 'Who may remove a marking.',

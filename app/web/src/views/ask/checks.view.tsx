@@ -41,7 +41,7 @@ export function KeepAsCheck({ threadId, sequence }: { threadId: string; sequence
   return (
     <span>
       <Button size="sm" variant="ghost" icon="check" pending={keep.pending} blocked={keep.blocked} disabled={keep.data !== undefined}
-        onClick={() => void keep.run({ body: { threadId, sequence } }).then((r) => r.ok && say('Kept as a check: run your checks in Ask after the AI model or the ontology changes'))}>
+        onClick={() => void keep.run({ body: { threadId, sequence } }).then((r) => r.ok && say('Kept as a check: run your checks in Ask after the AI model or the organisation model changes'))}>
         {keep.data !== undefined ? 'Kept as a check' : 'Keep as a check'}
       </Button>
       {keep.error !== undefined ? <ErrorMessage error={keep.error} /> : null}

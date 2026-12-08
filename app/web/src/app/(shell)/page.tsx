@@ -1,7 +1,7 @@
 'use client';
 
-import { Briefing } from '../../views/home/briefing.view.tsx';
+import { Home } from '../../views/home/home.view.tsx';
 
 export default function HomePage() {
-  return <Briefing />;
+  return <Home />;
 }

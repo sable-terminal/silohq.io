@@ -371,7 +371,7 @@ function InsertRange({ sheetId, anchor, existing, onInsert, onClose }: {
             setSetId(e.target.value);
             setChosen([]);
           }} options={(sets.data?.objectSets ?? []).map((s) => ({ value: s.id, label: s.name }))}
-          hint={sets.data !== undefined && sets.data.objectSets.length === 0 ? 'Save an object set in Explorer first.' : undefined} />
+          hint={sets.data !== undefined && sets.data.objectSets.length === 0 ? 'Save an object set in Explore first.' : undefined} />
         {type !== undefined ? (
           <fieldset className={styles.fieldset}>
             <legend>Columns</legend>

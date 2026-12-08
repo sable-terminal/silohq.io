@@ -106,7 +106,7 @@ describe('the web client in a browser', { skip }, () => {
     await nav.getByRole('link', { name: 'Home', exact: true }).waitFor();
     // Home first (Silo opens there), then Ask; one entry an area: its sections are tabs along the top of its pages.
     const areas = await nav.getByRole('link').evaluateAll((all) => all.map((el) => el.textContent?.trim() ?? '').filter((t) => t !== ''));
-    assert.deepEqual(areas.filter((a) => a !== 'Silo'), ['Home', 'Ask', 'Explore', 'Findings', 'Approvals', 'Scenarios', 'Canvas', 'Connections', 'Organisation model', 'Apps and tools', 'Governance', 'Files']);
+    assert.deepEqual(areas.filter((a) => a !== 'Silo'), ['Home', 'Ask', 'Explore', 'Findings', 'Work', 'Approvals', 'Scenarios', 'Canvas', 'Connections', 'Organisation model', 'Apps and tools', 'Governance', 'Files']);
     assert.equal(await nav.getByText('Siloes', { exact: true }).count(), 0, 'Siloes is absent until a Silo is enabled');
     assert.equal(await nav.getByRole('link', { name: 'Connections', exact: true }).getAttribute('aria-current'), 'page', 'the area is marked');
     assert.equal(await page.getByRole('navigation', { name: 'Connections sections' }).getByRole('link', { name: 'Connections', exact: true }).getAttribute('aria-current'), 'page', 'the section is marked');
@@ -187,12 +187,13 @@ describe('the web client in a browser', { skip }, () => {
     await page.waitForURL(/\/sign-in\//);
     await signIn(page, 'root@acme.example');
     await page.getByRole('heading', { name: /^Good (morning|afternoon|evening), Root$/ }).waitFor();
-    await page.getByText('You are all caught up').waitFor();
-    // D302: the organisation panel and a box to ask Silo above (searching is the header's); the sections below.
+    await page.getByText(/^(Nothing waits on you|Welcome to Silo)/).first().waitFor();
+    // Home, rebuilt 8 Dec 2026: a box to ask Silo (searching is the header's); what needs the person beside the organisation
+    // (its setup steps until it is set up, then its measures or figures) and its systems; then where they left off.
     await page.getByRole('textbox', { name: 'Ask Silo a question' }).waitFor();
-    await page.getByRole('heading', { name: 'Your organisation at a glance' }).waitFor();
-    // D333: what needs the person is one inbox; quick access a launcher of Tools, Apps or Dashboard.
-    await page.getByText(/nothing waits on you/).waitFor();
+    // An organisation not yet set up, with nothing waiting: its steps are the main part, its figures beside them.
+    await page.getByRole('heading', { name: /^(Needs you|Set up Silo)/ }).first().waitFor();
+    await page.getByRole('heading', { name: /^(Your organisation at a glance|Measures|Set up Silo)$/ }).first().waitFor();
     assert.equal(await page.getByText(/Could not read/).count(), 0, 'every source answered');
     // Where the person left off: their recent questions, apps and dashboard (the areas are the sidebar's alone).
     const quick = page.getByRole('tablist', { name: 'Continue where you left off' });

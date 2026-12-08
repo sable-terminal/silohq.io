@@ -3,7 +3,7 @@
 
 import assert from 'node:assert/strict';
 import { describe, test } from 'node:test';
-import { describedFromAsk, repeatedWork } from '../src/views/work/kit.view.ts';
+import { describedFromAsk, repeatedWork, runLabel } from '../src/views/work/kit.view.ts';
 
 describe('work kept and noticed', () => {
   test('an Ask conversation becomes the start of a skill\'s description: its questions, in order, as asked', () => {
@@ -66,5 +66,13 @@ describe('app widget settings (B4)', () => {
     assert.equal(thresholdTone(7, { direction: 'below', warn: 5 }), undefined);
     const g = (n: number) => ({ measures: { m: n } });
     assert.deepEqual(topGroups([g(1), g(9), g(4), g(7)], 2), { kept: [g(9), g(7)], left: 2 });
+  });
+});
+
+describe('a run told from another of its skill (UI polish)', () => {
+  test('by the first two values it was given, else its files, else nothing', () => {
+    assert.equal(runLabel({ inputs: { unit: { value: 'ADIU-7' }, buildNumber: { value: 26 }, chair: { value: 'Sam' } } }), 'Unit ADIU-7 · Build number 26');
+    assert.equal(runLabel({ inputs: { sheet: { fileId: '0', name: 'production.csv' }, empty: { value: '' } } }), 'production.csv');
+    assert.equal(runLabel({ inputs: { sheet: { fileId: '0', name: null } } }), undefined);
   });
 });

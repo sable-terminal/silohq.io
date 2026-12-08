@@ -1,0 +1,1192 @@
+/* Home (rebuilt 8 Dec 2026). Neutral surfaces, the one accent, colour only for status; figures, codes and ages in mono.
+   On a wide, tall enough window the page is the window's height and its lists scroll inside their cards. */
+
+.home {
+  position: relative;
+  isolation: isolate;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: auto auto minmax(0, 1fr) auto;
+  gap: 18px;
+  min-height: 100%;
+  padding: 22px 28px 24px;
+}
+
+/* A faint grid under the greeting, fading out, and the accent's glow at its corner: depth, not decoration. */
+.home::before {
+  content: "";
+  position: absolute;
+  inset: 0 0 auto;
+  z-index: -1;
+  height: 300px;
+  background:
+    radial-gradient(760px 240px at 8% -60px, color-mix(in srgb, var(--accent) 10%, transparent), transparent 72%),
+    linear-gradient(to right, color-mix(in srgb, var(--border) 70%, transparent) 1px, transparent 1px) 0 0 / 32px 32px,
+    linear-gradient(to bottom, color-mix(in srgb, var(--border) 70%, transparent) 1px, transparent 1px) 0 0 / 32px 32px;
+  -webkit-mask-image: linear-gradient(to bottom, #000 0%, transparent 100%);
+  mask-image: linear-gradient(to bottom, #000 0%, transparent 100%);
+  pointer-events: none;
+}
+
+@media (min-width: 1100px) and (min-height: 700px) {
+  .home {
+    height: 100%;
+  }
+
+  .main,
+  .side,
+  .needs {
+    min-height: 0;
+  }
+}
+
+/* ------------------------------------------------------------------ the greeting */
+
+.hero {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 16px 24px;
+}
+
+.heroText {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.overline {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  color: var(--text-muted);
+  font-family: var(--font-mono);
+  font-size: 11px;
+  letter-spacing: 0.08em;
+  line-height: 16px;
+  text-transform: uppercase;
+}
+
+.greeting {
+  margin-top: 6px;
+  font-size: 30px;
+  font-weight: var(--weight-strong);
+  letter-spacing: -0.025em;
+  line-height: 36px;
+}
+
+.summary {
+  max-width: 880px;
+  margin-top: 6px;
+  color: color-mix(in srgb, var(--text) 82%, var(--bg));
+  font-size: 15px;
+  line-height: 22px;
+}
+
+.summary strong {
+  font-weight: var(--weight-strong);
+  font-variant-numeric: tabular-nums;
+}
+
+.summary strong[data-tone="accent"] {
+  color: var(--accent);
+}
+
+.summary strong[data-tone="warn"] {
+  color: var(--warn);
+}
+
+.summary strong[data-tone="danger"] {
+  color: var(--danger);
+}
+
+/* How the systems stand: a quiet pill, its dot breathing while all is well. */
+.live {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 8px;
+  height: 30px;
+  padding: 0 12px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: var(--surface-raised);
+  box-shadow: 0 1px 2px rgb(23 23 23 / 0.05);
+  color: var(--text);
+  font-size: 12.5px;
+  font-weight: var(--weight-medium);
+  text-decoration: none;
+  white-space: nowrap;
+  transition: border-color var(--transition);
+}
+
+.live:hover {
+  border-color: var(--border-strong);
+}
+
+.pulse {
+  position: relative;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--ok);
+}
+
+.live[data-tone="warn"] .pulse {
+  background: var(--warn);
+}
+
+.live[data-tone="danger"] .pulse {
+  background: var(--danger);
+}
+
+.live[data-tone="ok"] .pulse::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: 50%;
+  background: var(--ok);
+  animation: breathe 2.4s ease-out infinite;
+}
+
+@keyframes breathe {
+  0% { opacity: 0.55; transform: scale(1); }
+  70%, 100% { opacity: 0; transform: scale(2.6); }
+}
+
+.liveWhen {
+  padding-left: 8px;
+  border-left: 1px solid var(--border);
+  color: var(--text-muted);
+  font-weight: normal;
+}
+
+/* ------------------------------------------------------------------ asking */
+
+.askBlock {
+  display: grid;
+  gap: 10px;
+  min-width: 0;
+}
+
+.ask {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  height: 54px;
+  padding: 0 8px 0 12px;
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  background: var(--surface-raised);
+  box-shadow: 0 1px 2px rgb(23 23 23 / 0.04), 0 10px 28px -16px rgb(23 23 23 / 0.22);
+  transition: border-color var(--transition), box-shadow var(--transition);
+}
+
+.ask:hover {
+  border-color: var(--border-strong);
+}
+
+.ask:focus-within {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 4px color-mix(in srgb, var(--accent) 16%, transparent), 0 10px 28px -16px rgb(23 23 23 / 0.22);
+}
+
+.askMark {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  border-radius: 9px;
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+
+.askInput {
+  flex: 1;
+  min-width: 0;
+  height: 100%;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  font-size: 15px;
+}
+
+/* The bar shows the focus (its ring), so the box inside it does not draw a second. */
+.askInput:focus-visible {
+  outline: none;
+}
+
+.askInput::placeholder {
+  color: var(--text-muted);
+}
+
+.askKey {
+  flex: none;
+  padding: 1px 6px;
+  border: 1px solid var(--border);
+  border-radius: 5px;
+  background: var(--surface);
+  color: var(--text-muted);
+  font-size: 12px;
+}
+
+.askButton {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 6px;
+  height: 38px;
+  padding: 0 16px;
+  border: 0;
+  border-radius: 10px;
+  background: var(--accent);
+  color: var(--accent-text);
+  font-weight: var(--weight-strong);
+  cursor: pointer;
+  transition: background var(--transition);
+}
+
+.askButton:hover {
+  background: var(--accent-hover);
+}
+
+.tries {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  overflow: hidden;
+}
+
+.triesLabel {
+  flex: none;
+  color: var(--text-muted);
+  font-family: var(--font-mono);
+  font-size: 11px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.try {
+  flex: 0 1 auto;
+  min-width: 0;
+  max-width: 440px;
+  height: 28px;
+  padding: 0 12px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: var(--surface-raised);
+  color: var(--text);
+  font-size: 12.5px;
+  cursor: pointer;
+  transition: border-color var(--transition), color var(--transition);
+}
+
+.try span {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.try:hover {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+
+/* ------------------------------------------------------------------ the two columns */
+
+.main {
+  display: grid;
+  grid-template-columns: minmax(0, 1.65fr) minmax(320px, 1fr);
+  gap: 16px;
+}
+
+.side {
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr);
+  gap: 16px;
+  min-width: 0;
+}
+
+.card {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--surface-raised);
+  box-shadow: 0 1px 2px rgb(23 23 23 / 0.04);
+  overflow: hidden;
+}
+
+.cardHead {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  min-height: 46px;
+  padding: 0 16px;
+}
+
+.cardTitle {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 13.5px;
+  font-weight: var(--weight-strong);
+  letter-spacing: -0.005em;
+}
+
+.count {
+  display: inline-grid;
+  place-items: center;
+  min-width: 20px;
+  height: 18px;
+  padding: 0 6px;
+  border-radius: 999px;
+  background: var(--surface-sunken);
+  color: var(--text-muted);
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-weight: var(--weight-medium);
+}
+
+.cardNote {
+  color: var(--text-muted);
+  font-size: 12px;
+  text-align: right;
+}
+
+.cardAction {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  color: var(--accent);
+  font-size: 12.5px;
+  font-weight: var(--weight-medium);
+  text-decoration: none;
+}
+
+.cardAction:hover {
+  text-decoration: underline;
+}
+
+.cardBody {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow: auto;
+  border-top: 1px solid var(--border);
+}
+
+.cardFoot {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  min-height: 38px;
+  padding: 0 16px;
+  border-top: 1px solid var(--border);
+  background: var(--surface);
+  font-size: 12px;
+}
+
+.unread {
+  color: var(--warn);
+}
+
+.footLinks {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 14px;
+}
+
+.footLinks a {
+  color: var(--text-muted);
+  text-decoration: none;
+}
+
+.footLinks a:hover {
+  color: var(--accent);
+  text-decoration: underline;
+}
+
+.quiet {
+  padding: 14px 16px;
+  color: var(--text-muted);
+  font-size: 12.5px;
+}
+
+.mono {
+  color: var(--text);
+  font-family: var(--font-mono);
+  font-size: 0.95em;
+  font-variant-numeric: tabular-nums;
+}
+
+.problem {
+  color: var(--warn);
+  font-family: var(--font-sans);
+  font-size: 12px;
+}
+
+/* While Home reads what waits, its cards stand as quiet shapes, never as the wrong content. */
+.placeholder {
+  min-height: 160px;
+  background: linear-gradient(100deg, var(--surface-raised) 30%, var(--surface) 50%, var(--surface-raised) 70%) 0 0 / 300% 100%;
+  animation: shimmer 1.6s ease-in-out infinite;
+}
+
+@keyframes shimmer {
+  from { background-position: 100% 0; }
+  to { background-position: 0 0; }
+}
+
+/* ------------------------------------------------------------------ needs you */
+
+.chips {
+  display: flex;
+  flex: none;
+  flex-wrap: wrap;
+  gap: 6px;
+  padding: 0 16px 10px;
+}
+
+.chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 26px;
+  padding: 0 10px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: transparent;
+  color: var(--text-muted);
+  font-size: 12px;
+  cursor: pointer;
+  transition: border-color var(--transition), color var(--transition);
+}
+
+.chip:hover {
+  border-color: var(--border-strong);
+  color: var(--text);
+}
+
+.chip span {
+  font-family: var(--font-mono);
+  font-size: 11px;
+}
+
+.chip[aria-pressed="true"] {
+  border-color: var(--text);
+  background: var(--text);
+  color: var(--bg);
+}
+
+.items {
+  display: flex;
+  flex-direction: column;
+  min-height: 100%;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+/* The list's end, taking the rest of the card: where little waits, the card says so rather than standing empty. */
+.itemsEnd {
+  display: flex;
+  flex: 1 0 auto;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-height: 52px;
+  padding: 12px 16px;
+  color: var(--text-muted);
+  font-size: 12.5px;
+}
+
+.item {
+  display: grid;
+  grid-template-columns: 30px minmax(0, 1fr) auto auto;
+  align-items: center;
+  gap: 12px;
+  min-height: 58px;
+  padding: 9px 16px;
+  border-bottom: 1px solid var(--border);
+  transition: background var(--transition);
+}
+
+.item:hover {
+  background: var(--surface);
+}
+
+.glyph {
+  display: grid;
+  place-items: center;
+  width: 30px;
+  height: 30px;
+  border-radius: 8px;
+  background: var(--surface-sunken);
+  color: var(--text-muted);
+}
+
+.glyph[data-tone="accent"] {
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+
+.glyph[data-tone="warn"] {
+  background: var(--warn-soft);
+  color: var(--warn);
+}
+
+.glyph[data-tone="danger"] {
+  background: var(--danger-soft);
+  color: var(--danger);
+}
+
+.glyph[data-tone="ok"] {
+  background: var(--ok-soft);
+  color: var(--ok);
+}
+
+.itemText {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.itemTitle,
+.itemMeta {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.itemTitle {
+  color: var(--text);
+  font-size: 13.5px;
+  font-weight: var(--weight-medium);
+  text-decoration: none;
+}
+
+.itemTitle:hover {
+  color: var(--accent);
+}
+
+.itemMeta {
+  color: var(--text-muted);
+  font-size: 12px;
+}
+
+.soon {
+  color: var(--warn);
+}
+
+.change {
+  color: var(--text);
+  font-variant-numeric: tabular-nums;
+}
+
+.itemAge {
+  color: var(--text-muted);
+  font-family: var(--font-mono);
+  font-size: 11.5px;
+  white-space: nowrap;
+}
+
+.clear {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  height: 100%;
+  min-height: 180px;
+  padding: 24px;
+  text-align: center;
+}
+
+.clearMark {
+  display: grid;
+  place-items: center;
+  width: 42px;
+  height: 42px;
+  margin-bottom: 4px;
+  border-radius: 50%;
+  background: var(--ok-soft);
+  color: var(--ok);
+}
+
+.clearTitle {
+  font-size: 15px;
+  font-weight: var(--weight-strong);
+}
+
+.clearCopy {
+  max-width: 440px;
+  color: var(--text-muted);
+  font-size: 12.5px;
+}
+
+/* ------------------------------------------------------------------ measures and figures */
+
+.measures {
+  margin: 0;
+  padding: 0;
+  border-top: 1px solid var(--border);
+  list-style: none;
+}
+
+.measure {
+  display: grid;
+  grid-template-areas: "name value" "target value";
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 2px 12px;
+  padding: 10px 16px;
+  border-bottom: 1px solid var(--border);
+  color: var(--text);
+  text-decoration: none;
+  transition: background var(--transition);
+}
+
+.measure:hover {
+  background: var(--surface);
+}
+
+.measureName {
+  grid-area: name;
+  overflow: hidden;
+  font-size: 13px;
+  font-weight: var(--weight-medium);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.measureValue {
+  grid-area: value;
+  align-self: center;
+  font-family: var(--font-mono);
+  font-size: 18px;
+  font-variant-numeric: tabular-nums;
+  font-weight: var(--weight-medium);
+}
+
+.measureTarget {
+  grid-area: target;
+  color: var(--text-muted);
+  font-size: 11.5px;
+}
+
+.measureTarget[data-tone="warn"] {
+  color: var(--warn);
+}
+
+.measureTarget[data-tone="ok"] {
+  color: var(--ok);
+}
+
+.glance {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 1px;
+  margin: 0;
+  border-top: 1px solid var(--border);
+  background: var(--border);
+}
+
+.glance[data-count="1"],
+.glance[data-count="3"] > :last-child {
+  grid-column: 1 / -1;
+}
+
+.glanceCell {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 12px 16px;
+  background: var(--surface-raised);
+  color: var(--text);
+  text-decoration: none;
+  transition: background var(--transition);
+}
+
+.glanceCell:hover {
+  background: var(--surface);
+}
+
+.glanceCell dt {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--text-muted);
+  font-size: 12px;
+}
+
+.glanceValue {
+  margin: 0;
+  font-family: var(--font-mono);
+  font-size: 26px;
+  font-variant-numeric: tabular-nums;
+  font-weight: var(--weight-medium);
+  line-height: 32px;
+}
+
+.glanceDetail {
+  margin: 0;
+  color: var(--text-muted);
+  font-size: 12px;
+}
+
+/* ------------------------------------------------------------------ systems */
+
+.systemList {
+  margin: 0;
+  padding: 4px 0;
+  list-style: none;
+}
+
+.system {
+  display: grid;
+  grid-template-columns: 8px minmax(0, 1fr) auto auto;
+  align-items: center;
+  gap: 10px;
+  height: 38px;
+  padding: 0 16px;
+  color: var(--text);
+  text-decoration: none;
+  transition: background var(--transition);
+}
+
+.system:hover {
+  background: var(--surface);
+}
+
+.dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--border-strong);
+}
+
+.dot[data-tone="ok"] {
+  background: var(--ok);
+  box-shadow: 0 0 0 3px var(--ok-soft);
+}
+
+.dot[data-tone="warn"] {
+  background: var(--warn);
+  box-shadow: 0 0 0 3px var(--warn-soft);
+}
+
+.dot[data-tone="danger"] {
+  background: var(--danger);
+  box-shadow: 0 0 0 3px var(--danger-soft);
+}
+
+.systemName {
+  overflow: hidden;
+  font-size: 13px;
+  font-weight: var(--weight-medium);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.systemWhat {
+  color: var(--text-muted);
+  font-size: 11.5px;
+  white-space: nowrap;
+}
+
+.systemState {
+  min-width: 64px;
+  color: var(--text-muted);
+  font-family: var(--font-mono);
+  font-size: 11.5px;
+  text-align: right;
+  white-space: nowrap;
+}
+
+.systemState[data-tone="danger"] {
+  color: var(--danger);
+}
+
+.systemState[data-tone="warn"] {
+  color: var(--warn);
+}
+
+.ghost {
+  padding: 8px 0;
+}
+
+.ghostRow {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  height: 34px;
+  padding: 0 16px;
+  color: var(--text-muted);
+  font-size: 13px;
+  opacity: 0.6;
+}
+
+/* ------------------------------------------------------------------ setting up */
+
+.progress {
+  display: grid;
+  grid-auto-columns: 1fr;
+  grid-auto-flow: column;
+  gap: 4px;
+  padding: 0 16px 12px;
+}
+
+.progress span {
+  height: 4px;
+  border-radius: 2px;
+  background: var(--surface-sunken);
+}
+
+.progress span[data-done] {
+  background: var(--accent);
+}
+
+.steps {
+  flex: 1 1 auto;
+  min-height: 0;
+  margin: 0;
+  padding: 0;
+  overflow: auto;
+  border-top: 1px solid var(--border);
+  list-style: none;
+}
+
+.step {
+  display: grid;
+  grid-template-columns: 26px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 4px 12px;
+  padding: 9px 16px;
+  border-bottom: 1px solid var(--border);
+}
+
+/* Beside the list, a step's words sit under its title and button, the full width. */
+.setup .stepText {
+  display: contents;
+}
+
+.setup .stepMark,
+.setup .stepTitle,
+.stepAction {
+  grid-row: 1;
+}
+
+.stepAction {
+  grid-column: 3;
+}
+
+.setup .stepCopy {
+  grid-row: 2;
+  grid-column: 2 / -1;
+}
+
+.setupLarge .step {
+  gap: 16px;
+  padding: 18px 20px;
+}
+
+.step[data-state="next"] {
+  background: linear-gradient(to right, var(--accent-soft), transparent 70%);
+}
+
+.stepMark {
+  display: grid;
+  place-items: center;
+  width: 26px;
+  height: 26px;
+  border: 1px solid var(--border-strong);
+  border-radius: 50%;
+  color: var(--text-muted);
+  font-family: var(--font-mono);
+  font-size: 12px;
+}
+
+.step[data-state="done"] .stepMark {
+  border-color: var(--ok);
+  background: var(--ok);
+  color: var(--bg);
+}
+
+.step[data-state="next"] .stepMark {
+  border-color: var(--accent);
+  background: var(--accent);
+  color: var(--accent-text);
+}
+
+.stepText {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.stepTitle {
+  font-size: 13.5px;
+  font-weight: var(--weight-strong);
+}
+
+.step[data-state="done"] .stepTitle {
+  color: var(--text-muted);
+  font-weight: var(--weight-medium);
+}
+
+.stepCopy {
+  color: var(--text-muted);
+  font-size: 12.5px;
+}
+
+.setupLarge .stepTitle {
+  font-size: 14.5px;
+}
+
+.setupLarge .stepCopy {
+  font-size: 13px;
+}
+
+/* ------------------------------------------------------------------ pick up where you left off */
+
+.resume {
+  display: grid;
+  gap: 10px;
+  min-width: 0;
+}
+
+.resumeHead {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.sectionLabel {
+  color: var(--text-muted);
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-weight: var(--weight-medium);
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.switch {
+  display: inline-flex;
+  padding: 2px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--surface);
+}
+
+.switchButton {
+  height: 26px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--text-muted);
+  font-size: 12px;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.switchButton:hover {
+  color: var(--text);
+}
+
+.switchButton[aria-selected="true"] {
+  background: var(--surface-raised);
+  box-shadow: 0 1px 2px rgb(23 23 23 / 0.1);
+  color: var(--text);
+  font-weight: var(--weight-medium);
+}
+
+.resumeBody {
+  min-width: 0;
+  min-height: 68px;
+}
+
+.cards {
+  display: flex;
+  gap: 12px;
+  margin: 0;
+  padding: 0 0 2px;
+  overflow-x: auto;
+  list-style: none;
+  scrollbar-width: thin;
+}
+
+.cards > li {
+  flex: 1 0 220px;
+  max-width: 300px;
+}
+
+.resumeCard {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  height: 66px;
+  padding: 0 14px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--surface-raised);
+  color: var(--text);
+  text-decoration: none;
+  transition: border-color var(--transition), box-shadow var(--transition);
+}
+
+.resumeCard:hover {
+  border-color: var(--border-strong);
+  box-shadow: 0 6px 16px -8px rgb(23 23 23 / 0.22);
+}
+
+.resumeIcon {
+  position: relative;
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 34px;
+  height: 34px;
+  border-radius: 9px;
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+
+.star {
+  position: absolute;
+  top: -4px;
+  right: -4px;
+  display: grid;
+  place-items: center;
+  width: 15px;
+  height: 15px;
+  border: 2px solid var(--surface-raised);
+  border-radius: 50%;
+  background: var(--warn);
+  color: var(--bg);
+}
+
+.resumeText {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.resumeName,
+.resumeLine {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.resumeName {
+  font-size: 13px;
+  font-weight: var(--weight-medium);
+}
+
+.resumeLine {
+  color: var(--text-muted);
+  font-size: 11.5px;
+}
+
+.resumeMore {
+  justify-content: space-between;
+  color: var(--accent);
+}
+
+.resumeNothing {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  min-height: 66px;
+  padding: 10px 16px;
+  border: 1px dashed var(--border-strong);
+  border-radius: 10px;
+  color: var(--text-muted);
+  font-size: 13px;
+}
+
+/* ------------------------------------------------------------------ narrower windows: it flows */
+
+@media (max-width: 1099px) {
+  .main {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .needs .cardBody {
+    max-height: 460px;
+  }
+}
+
+@media (max-width: 720px) {
+  .home {
+    gap: 14px;
+    padding: 16px;
+  }
+
+  .hero {
+    flex-direction: column;
+    align-items: flex-start;
+  }
+
+  .greeting {
+    font-size: 24px;
+    line-height: 30px;
+  }
+
+  .summary {
+    font-size: 14px;
+  }
+
+  .ask {
+    height: 50px;
+    padding-left: 8px;
+  }
+
+  .askKey,
+  .itemAge,
+  .systemWhat {
+    display: none;
+  }
+
+  .askInput {
+    font-size: 14px;
+  }
+
+  .item {
+    grid-template-columns: 30px minmax(0, 1fr) auto;
+  }
+
+  .tries {
+    overflow-x: auto;
+    scrollbar-width: none;
+  }
+
+  .try {
+    flex: none;
+    max-width: 280px;
+  }
+
+  .resumeHead {
+    flex-direction: column;
+    align-items: flex-start;
+  }
+
+  .resumeNothing {
+    flex-direction: column;
+    align-items: flex-start;
+  }
+}

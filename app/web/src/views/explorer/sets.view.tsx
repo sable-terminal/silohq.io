@@ -144,7 +144,7 @@ export function ObjectSets() {
   usePageContext({ scope: open === undefined ? { kind: 'page', page: 'explorer' } : { kind: 'object_set', objectSetId: open.id }, scopeLabel: open?.name ?? 'Object sets' });
   return (
     <Page title="Object sets" description="Sets of objects saved by their definition, ready to reuse in apps, Crons and views. Each is read again, as the reader, whenever it is used."
-      crumbs={[{ label: 'Explorer', href: '/explorer/types/' }]}
+      crumbs={[{ label: 'Explore', href: '/explorer/types/' }]}
       actions={<Link href="/explorer/types/">Make one in Object types</Link>}>
       <QueryView query={sets} what="Object sets" isEmpty={(d) => d.objectSets.length === 0}
         empty={<Tutorial of="explorer.sets" icon="table" title="No object sets yet" action={<Link href="/explorer/types/">Open Object types</Link>}>

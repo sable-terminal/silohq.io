@@ -29,6 +29,7 @@ import { useDirectory } from '../../hooks/directory.hook.ts';
 import { useParams } from '../../hooks/params.hook.ts';
 import { useRefreshWhile } from '../../hooks/refresh.hook.ts';
 import { useVocabulary } from '../../hooks/vocabulary.hook.ts';
+import { referenceOf, useReferenceTitle } from '../../hooks/reference.hook.ts';
 import { approvalHref, objectHref } from '../../navigation/links.navigation.ts';
 import { usePageContext, useWorkspace } from '../../shell/context.shell.tsx';
 import { formatNumber, plural } from '../../utils/format.util.ts';
@@ -57,6 +58,15 @@ const RUNNING: readonly Status[] = ['executing', 'canary', 'approved'];
 /** Walkthrough, 6 Dec 2026: the table said "update partial" and "supplier_id"; each change and field in words. */
 const CHANGE_WORDS: Record<string, string> = { create: 'Create', update_partial: 'Change', update_full: 'Replace', delete: 'Remove', upsert: 'Create or change', custom: 'Run' };
 
+/** A value as written, and, where it names another record the reader may see, that record's name before it. */
+function Named({ objectTypeId, row, value }: { objectTypeId: string; row: { field: string | null; connectionId: string }; value: unknown }) {
+  const { data: vocabulary } = useVocabulary();
+  const reference = row.field === null ? undefined : referenceOf(vocabulary, objectTypeId, row.field);
+  const title = useReferenceTitle(reference, row.connectionId, value);
+  if (title === undefined) return <span className={styles.mono}>{show(value)}</span>;
+  return <span>{title} <span className={[styles.mono, styles.muted].join(' ')}>{show(value)}</span></span>;
+}
+
 /** Exactly what a change writes: each record's field, before and after, and what else it reaches. */
 export function ChangePreview({ mutation: m, showUndo = true }: { mutation: Mutation; showUndo?: boolean }) {
   const { data: vocabulary } = useVocabulary();
@@ -69,11 +79,11 @@ export function ChangePreview({ mutation: m, showUndo = true }: { mutation: Muta
       {p.undo !== undefined && showUndo ? <UndoNotice undo={p.undo} /> : null}
       {p.nonAtomic ? <Banner tone="warn">It writes to more than one system: if one fails, the others may already have applied.</Banner> : null}
       <DataTable label="What it writes" rows={p.rows.slice(0, 200)} rowKey={(r) => `${r.objectId}:${r.field ?? ''}:${r.connectionId}`} dense columns={[
-        { id: 'record', header: 'Record', primary: true, cell: (r) => <Link href={objectHref({ objectTypeId: m.objectTypeId, objectId: r.objectId }) as never}><span className={styles.mono}>{r.entityReference}</span></Link> },
+        { id: 'record', header: 'Record', primary: true, cell: (r) => <Link href={objectHref({ objectTypeId: m.objectTypeId, objectId: r.objectId }) as never} className={styles.nowrap}><span className={styles.mono}>{r.entityReference}</span></Link> },
         { id: 'op', header: 'Change', width: 'sm', cell: (r) => CHANGE_WORDS[r.operation] ?? r.operation.replaceAll('_', ' ') },
-        { id: 'field', header: 'Field', width: 'md', cell: (r) => (r.field === null ? '—' : fieldName(r.field)) },
-        { id: 'before', header: 'Before', cell: (r) => (r.priorAbsent ? <span className={styles.muted}>none</span> : <span className={styles.mono}>{show(r.prior)}</span>) },
-        { id: 'after', header: 'After', cell: (r) => (r.proposedAbsent ? <span className={styles.muted}>removed</span> : r.proposedUnknown ? <span className={styles.muted}>decided by the system</span> : <span className={styles.mono}>{show(r.proposed)}</span>) },
+        { id: 'field', header: 'Field', width: 'md', cell: (r) => (r.field === null ? '—' : referenceOf(vocabulary, m.objectTypeId, r.field)?.label ?? fieldName(r.field)) },
+        { id: 'before', header: 'Before', cell: (r) => (r.priorAbsent ? <span className={styles.muted}>none</span> : <Named objectTypeId={m.objectTypeId} row={r} value={r.prior} />) },
+        { id: 'after', header: 'After', cell: (r) => (r.proposedAbsent ? <span className={styles.muted}>removed</span> : r.proposedUnknown ? <span className={styles.muted}>decided by the system</span> : <Named objectTypeId={m.objectTypeId} row={r} value={r.proposed} />) },
       ]} />
       {p.rows.length > 200 ? <p className={styles.muted}>The first 200 of {formatNumber(p.rows.length)} shown.</p> : null}
       {p.excluded.length > 0 ? <p className={styles.muted}>Left out: {p.excluded.map((x) => `${x.reference} (${x.reason.replaceAll('_', ' ')})`).join('; ')}.</p> : null}

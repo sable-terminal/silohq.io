@@ -1018,6 +1018,10 @@ const SPENT_ON = /(purchase|order|payment|transaction|expense|receipt|invoice|bi
 const WHO_PAID = /(paid_to|payee|merchant|vendor|supplier|seller|shop|store|retailer|company|customer|account|counterparty|category)/i;
 /** D405: a number named for money, where the type says no currency. */
 const MONEY_NAMED = /(^|_)(amount|total|price|cost|paid|value|fee|spend|spent|revenue)(_|$)/i;
+/** UI polish, 8 Dec 2026: a price per unit is never added up as if it were spend ("total unit cost"). */
+const PER_UNIT = /(^|_)(unit|per|price|rate)(_|$)|(unit|per)[A-Z]/;
+/** A name's closing key word ("Supplier Id"): the question asks about the supplier, not its id. */
+const KEY_WORD = /\s*\b(id|ref|reference|code|key|number|no)$/i;
 /** D405: how long the values behind a suggestion are waited for. */
 const SUGGEST_WAIT_MS = 6_000;
 
@@ -1044,7 +1048,7 @@ export async function suggestFirstQuestions(deps: CompileDeps, ctx: HandlerConte
     const view = (id: string) => full?.properties.find((q) => q.identityId === id);
     // Held by the system, never computed (an AI function's amount is read by the AI for every record: never for a suggestion).
     const amount = t.properties.find((p) => p.effect === 'allow' && (p.dataType === 'decimal' || p.dataType === 'integer') && view(p.identityId)?.computedFunctionVersionId == null
-      && (moneyOf(view(p.identityId)?.typeParams as Record<string, unknown> | undefined) !== undefined || MONEY_NAMED.test(p.apiName)));
+      && !PER_UNIT.test(p.apiName) && (moneyOf(view(p.identityId)?.typeParams as Record<string, unknown> | undefined) !== undefined || MONEY_NAMED.test(p.apiName)));
     if (amount === undefined) return [];
     const texts = t.properties.filter((p) => p.effect === 'allow' && p.dataType === 'string' && !/(currency|ccy)/i.test(p.apiName) && view(p.identityId)?.computedFunctionVersionId == null);
     // Who was paid, by name; else the title, where it names (an identifier names nothing to ask about).
@@ -1076,7 +1080,7 @@ export async function suggestFirstQuestions(deps: CompileDeps, ctx: HandlerConte
       if (names[1] !== undefined && names[2] !== undefined) {
         fromData.push({ text: spent ? `How much was spent at ${names[1]} and ${names[2]}?` : `What is the total ${total} for ${names[1]} and ${names[2]}?`, objectTypeId: t.id, basis: 'from_data', ...why(t) });
       }
-      fromNames.push({ text: spent ? `Where has the most been spent?` : `Which ${who.displayName.toLowerCase()} has the highest total ${total}?`, objectTypeId: t.id, basis: 'from_names', ...why(t) });
+      fromNames.push({ text: spent ? `Where has the most been spent?` : `Which ${who.displayName.replace(KEY_WORD, '').toLowerCase()} has the highest total ${total}?`, objectTypeId: t.id, basis: 'from_names', ...why(t) });
     }
     if (t.defaultTimeField !== null) {
       fromNames.push({ text: spent ? 'How much was spent each month?' : `What was the total ${total} each month?`, objectTypeId: t.id, basis: 'from_names', ...why(t) });

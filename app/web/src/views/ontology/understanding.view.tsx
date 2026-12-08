@@ -37,7 +37,7 @@ export function OrganisationUnderstanding() {
   const [acrossOnly, setAcrossOnly] = useState(true);
   const map = useMemo(() => (ontology.data === undefined ? undefined : mapOf(ontology.data)), [ontology.data]);
   const page = (body: React.ReactNode) => (
-    <Page title="What Silo understands" crumbs={[{ label: 'Ontology' }]}
+    <Page title="What Silo understands" crumbs={[{ label: 'Organisation model' }]}
       description="Every connected system: what Silo made of it, how much of it Silo understands and how it knows, and how the systems connect.">
       {body}
     </Page>

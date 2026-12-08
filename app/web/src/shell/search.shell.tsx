@@ -210,13 +210,13 @@ function Palette({ initial }: { initial: string }) {
       for (const t of vocabulary?.objectTypes ?? []) {
         if (typeIds.size < 5 && matches(words, t.displayName, t.pluralName, t.apiName)) {
           typeIds.add(t.id);
-          list.push({ key: `t:${t.id}`, group: 'Object types', icon: 'table', label: t.displayName, detail: 'Open in Explorer', href: typeHref(t.id) });
+          list.push({ key: `t:${t.id}`, group: 'Object types', icon: 'table', label: t.displayName, detail: 'Open in Explore', href: typeHref(t.id) });
         }
       }
       for (const h of types.data?.hits ?? []) {
         if (typeIds.has(h.id)) continue;
         typeIds.add(h.id);
-        list.push({ key: `t:${h.id}`, group: 'Object types', icon: 'table', label: h.displayName, detail: 'Open in Explorer', href: typeHref(h.id) });
+        list.push({ key: `t:${h.id}`, group: 'Object types', icon: 'table', label: h.displayName, detail: 'Open in Explore', href: typeHref(h.id) });
       }
       const saved = (rows: readonly { id: string; name: string; archived: boolean }[], group: string, icon: IconName, href: (id: string) => string) => {
         for (const row of rows) {

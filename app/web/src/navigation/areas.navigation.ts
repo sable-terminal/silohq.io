@@ -24,7 +24,7 @@ export const AREAS: readonly Area[] = [
         purpose: 'Questions in plain language, answered with where every figure came from.',
         does: ['Ask, clarify and follow up', 'Answers as prose, a view or data', 'Work on an answer beside the conversation: a table, chart or document, every version kept', 'Rename, archive and rescope threads'],
         keywords: ['question', 'chat', 'natural language', 'ai'],
-        routes: ['listAskThreads', 'createAskThread', 'readAskThread', 'askQuestion', 'startAskTurn', 'retryPendingAskTurn', 'discardPendingAskTurn', 'readAskProgress', 'rerunAskTurn', 'draftAskTable', 'listAskBehind', 'readQuestionSuggestions',
+        routes: ['shareAskThread', 'listAskThreadShares', 'revokeAskThreadShare', 'listSharedAskThreads', 'readSharedAskThread', 'runSharedAskTurn', 'listAskThreads', 'createAskThread', 'readAskThread', 'askQuestion', 'startAskTurn', 'retryPendingAskTurn', 'discardPendingAskTurn', 'readAskProgress', 'rerunAskTurn', 'draftAskTable', 'listAskBehind', 'readQuestionSuggestions',
           'keepAskCheck', 'listAskChecks', 'removeAskCheck', 'runAskChecks', 'renameAskThread', 'archiveAskThread', 'scopeAskThread',
           'listAskArtifacts', 'readAskArtifact', 'makeAskArtifact', 'editAskArtifact', 'showAskArtifactVersion', 'keepAskArtifact', 'readAskReplayMarkings', 'keepAskReplay',
           'compileQuestion', 'readCompiledPlan', 'readResult', 'readResultPage', 'narrateResult'],
@@ -54,7 +54,7 @@ export const AREAS: readonly Area[] = [
         purpose: 'Browse every kind of object your systems hold and open any one of them.',
         does: ['Browse types by interface', 'Narrow a type with facets and ranges', 'Open an object: each system\'s values, disagreements, links, Actions, timeline and findings', 'Propose an Action on an object'],
         keywords: ['objects', 'records', 'browse', 'object view', 'actions'],
-        routes: ['readVocabulary', 'runStructuredPlan', 'readObjectView', 'readSeries', 'resolveActionTargets', 'proposeMutation', 'listObjectFindings'],
+        routes: ['readObjectHistory', 'readVocabulary', 'runStructuredPlan', 'readObjectView', 'readSeries', 'resolveActionTargets', 'proposeMutation', 'listObjectFindings'],
       },
       {
         id: 'search', label: 'Search', href: '/explorer/search/', icon: 'search', sidebar: false,
@@ -102,14 +102,14 @@ export const AREAS: readonly Area[] = [
         purpose: 'Work you do with Silo: each run of a skill, every value it found with where it came from, what it flagged, and what it produced.',
         does: ['Start work from a skill and attach what it starts from', 'Settle what is flagged', 'Produce the deliverables'],
         keywords: ['job', 'task', 'run', 'deliverable', 'spreadsheet', 'document'],
-        routes: ['listWorkRuns', 'getWorkRun', 'startWorkRun', 'decideWorkRun', 'produceWorkRun'],
+        routes: ['keepRunAsTest', 'publishWorkRun', 'listWorkRuns', 'getWorkRun', 'startWorkRun', 'decideWorkRun', 'produceWorkRun'],
       },
       {
         id: 'skills', label: 'Skills', href: '/work/skills/', icon: 'sparkle',
         purpose: 'How work is done here: each skill\'s procedure and exact deliverables, its versions and who approved them.',
         does: ['Describe a piece of work and let Silo write the skill', 'Try a draft, then have someone else approve it', 'Keep templates with a skill'],
         keywords: ['procedure', 'sop', 'template', 'skill', 'process'],
-        routes: ['listSkills', 'getSkill', 'getSkillVersion', 'createSkill', 'saveSkillDraft', 'submitSkillVersion', 'decideSkillVersion', 'draftSkill', 'addSkillFile', 'listSkillFiles'],
+        routes: ['askToChangeSkill', 'listSkillTests', 'runSkillTests', 'listSkills', 'getSkill', 'getSkillVersion', 'createSkill', 'saveSkillDraft', 'submitSkillVersion', 'decideSkillVersion', 'draftSkill', 'addSkillFile', 'listSkillFiles'],
       },
     ],
   },
@@ -381,7 +381,7 @@ export const AREAS: readonly Area[] = [
         purpose: 'Operational apps built from widgets over your objects.',
         does: ['Build apps from widgets over object sets', 'Branch, review, release and roll back', 'Start from templates; review apps inherited from your scopes', 'Copy, share, publish to a scope, export and import packages'],
         keywords: ['application', 'workshop', 'widgets', 'release', 'branch'],
-        routes: ['listApps', 'getApp', 'createApp', 'saveAppDraft', 'previewApp', 'openApp', 'copyApp', 'archiveApp', 'shareApp', 'listAppShares', 'revokeAppShare',
+        routes: ['draftApp', 'listAppDrafting', 'askToChangeApp', 'undoAppDrafting', 'renderAppPiece', 'listApps', 'getApp', 'createApp', 'saveAppDraft', 'previewApp', 'openApp', 'copyApp', 'archiveApp', 'shareApp', 'listAppShares', 'revokeAppShare',
           'submitAppForReview', 'approveAppVersion', 'returnAppVersion', 'getAppVersion', 'compareAppVersions', 'rollbackApp', 'publishAppToScope', 'withdrawAppPublication',
           'listInheritedApps', 'reviewInheritedApp', 'listAppTemplates', 'evaluateAppExpressions', 'runAppVariable', 'exportAppPackage', 'importAppPackage',
           'listAppBranches', 'openAppBranch', 'saveAppBranchDraft', 'mergeAppBranch', 'abandonAppBranch', 'listAppReleases', 'promoteAppRelease', 'rollBackAppRelease', 'listAppPublications'],
@@ -623,6 +623,6 @@ export const AREAS: readonly Area[] = [
  */
 export const AREA_GROUPS: readonly { id: string; label?: string; areas: readonly string[] }[] = [
   { id: 'start', areas: ['home', 'ask'] },
-  { id: 'work', label: 'Workspace', areas: ['work', 'explorer', 'findings', 'approvals', 'scenarios', 'clones'] },
+  { id: 'work', label: 'Workspace', areas: ['explorer', 'findings', 'work', 'approvals', 'scenarios', 'clones'] },
   { id: 'platform', label: 'Manage Silo', areas: ['connect', 'ontology', 'studio', 'governance', 'files', 'siloes'] },
 ];

@@ -12,11 +12,11 @@
 
 import { AddAsCheck } from '../ontology/evals.view.tsx';
 import Link from 'next/link';
-import { useState, type FormEvent } from 'react';
+import { useEffect, useState, type FormEvent } from 'react';
 import type { Input, Output } from '../../api/client.api.ts';
 import { Badge, Marking } from '../../components/badge.component.tsx';
 import { Banner } from '../../components/banner.component.tsx';
-import { Button } from '../../components/button.component.tsx';
+import { Button, LinkButton } from '../../components/button.component.tsx';
 import { Checkbox, FormActions, SelectField, TextField } from '../../components/field.component.tsx';
 import { Page } from '../../components/page.component.tsx';
 import { RefusalNotice } from '../../components/refusal.component.tsx';
@@ -375,6 +375,30 @@ function Favourite({ view }: { view: View }) {
 
 // ----------------------------------------------------------------------------- the page
 
+/** The page's parts, the one in view marked as the page scrolls. */
+function SectionNav({ ids }: { ids: readonly (readonly [string, string])[] }) {
+  const [current, setCurrent] = useState<string | undefined>(ids[0]?.[0]);
+  const key = ids.map(([id]) => id).join(',');
+  useEffect(() => {
+    const seen = new Map<string, boolean>();
+    const watch = new IntersectionObserver((entries) => {
+      for (const e of entries) seen.set(e.target.id, e.isIntersecting);
+      const first = key.split(',').find((id) => seen.get(id) === true);
+      if (first !== undefined) setCurrent(first);
+    }, { rootMargin: '-56px 0px -55% 0px' });
+    for (const id of key.split(',')) {
+      const el = document.getElementById(id);
+      if (el !== null) watch.observe(el);
+    }
+    return () => watch.disconnect();
+  }, [key]);
+  return (
+    <nav className={styles.sectionNav} aria-label="On this page">
+      {ids.map(([id, label]) => <a key={id} href={`#${id}`} aria-current={current === id ? 'true' : undefined} onClick={() => setCurrent(id)}>{label}</a>)}
+    </nav>
+  );
+}
+
 const SECTIONS = [['properties', 'Properties'], ['series', 'Series'], ['links', 'Links'], ['actions', 'Actions'], ['timeline', 'Timeline'], ['findings', 'Findings'], ['scenarios', 'Scenarios'], ['media', 'Media']] as const;
 
 function ObjectBody({ view }: { view: View }) {
@@ -392,7 +416,7 @@ function ObjectBody({ view }: { view: View }) {
     status: `Read live from ${plural(view.references.length, 'system')}${view.incomplete.length > 0 ? `, ${view.incomplete.length} did not answer` : ''}`,
   });
   return (
-    <Page title={title} crumbs={[{ label: 'Explorer', href: '/explorer/types/' }, { label: lookup?.typeName(view.objectTypeId, true) ?? 'Objects', href: typeHref(view.objectTypeId) }]}
+    <Page title={title} crumbs={[{ label: 'Explore', href: '/explorer/types/' }, { label: lookup?.typeName(view.objectTypeId, true) ?? 'Objects', href: typeHref(view.objectTypeId) }]}
       meta={(
         <>
           {view.markings.map((m) => <Marking key={m.id}>{m.name}</Marking>)}
@@ -400,16 +424,14 @@ function ObjectBody({ view }: { view: View }) {
         </>
       )}
       actions={<><Favourite view={view} /><Button icon="ask" onClick={() => workspace.setPreferences({ askPanelOpen: true })}>Ask about it</Button>
-        <Link href={hrefWith('/clones/canvas/', { type: view.objectTypeId, object: view.id }) as never}>Show on the canvas</Link></>}>
+        <LinkButton icon="clones" variant="ghost" href={hrefWith('/clones/canvas/', { type: view.objectTypeId, object: view.id })}>Show on the canvas</LinkButton></>}>
       {view.unmatched ? <Banner tone="info">This record stood alone: its match key was not complete, so it was not joined to records in other systems.</Banner> : null}
       {view.incomplete.length > 0 ? (
         <Banner tone="warn" title="Not everything answered">
           {view.incomplete.map((i) => `${i.sourceObject} (${humanise(i.reason)})`).join('; ')}: what is shown may not be all of it.
         </Banner>
       ) : null}
-      <nav className={styles.sectionNav} aria-label="On this page">
-        {SECTIONS.filter(([id]) => id !== 'series' || seriesProperties(view).length > 0).map(([id, label]) => <a key={id} href={`#${id}`}>{label}</a>)}
-      </nav>
+      <SectionNav ids={SECTIONS.filter(([id]) => id !== 'series' || seriesProperties(view).length > 0)} />
       <section id="properties" className={styles.block} aria-labelledby="properties-title">
         <h2 id="properties-title" className={styles.blockTitle}>Properties</h2>
         <div className={styles.tableWrap}>

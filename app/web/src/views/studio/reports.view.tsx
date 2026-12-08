@@ -217,7 +217,7 @@ function AddBlock({ onAdd }: { onAdd: (b: Block) => void }) {
     <div className={styles.row} role="group" aria-label="Add a block">
       <Button icon="plus" onClick={() => onAdd({ id: newId('heading'), kind: 'heading', text: 'Heading', level: 2 })}>Heading</Button>
       <Button icon="plus" onClick={() => onAdd({ id: newId('text'), kind: 'text', text: '' })}>Text</Button>
-      <Button icon="plus" blocked={firstSet === undefined ? 'Save an object set in Explorer first' : undefined}
+      <Button icon="plus" blocked={firstSet === undefined ? 'Save an object set in Explore first' : undefined}
         onClick={() => firstSet !== undefined && onAdd({ id: newId('objects'), kind: 'objects', objectSetId: firstSet.id, propertyIds: [], limit: 50 })}>Objects</Button>
       <Button icon="plus" blocked={firstWorkbook === undefined ? 'Make a workbook first' : undefined}
         onClick={() => firstWorkbook !== undefined && onAdd({ id: newId('workbook'), kind: 'workbook', workbookId: firstWorkbook.id, sheetId: 'sheet-1', range: 'A1:B5', header: true })}>Workbook figures</Button>

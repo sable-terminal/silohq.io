@@ -31,6 +31,7 @@ import { useToast } from '../../components/toast.component.tsx';
 import { useMutation, useQuery } from '../../data/query.data.ts';
 import { useParams } from '../../hooks/params.hook.ts';
 import { titleOf, useUnseenTypes, useVocabulary, type ObjectType, type Property, type Vocabulary } from '../../hooks/vocabulary.hook.ts';
+import { useTypeSources } from '../../hooks/typeSource.hook.ts';
 import { objectHref, typeHref } from '../../navigation/links.navigation.ts';
 import { usePageContext, useWorkspace } from '../../shell/context.shell.tsx';
 import { formatNumber, plural } from '../../utils/format.util.ts';
@@ -79,8 +80,6 @@ function linkedNames(type: ObjectType, vocabulary: Vocabulary): string[] {
   return [...names].sort((a, b) => a.localeCompare(b));
 }
 
-const SOURCE: Record<ObjectType['resolutionClass'], string> = { resolvable: 'Merged across systems', single_source: 'From one system' };
-
 // ----------------------------------------------------------------------------- the rail and the overview
 
 /** A type's count, as its row and the rail show it. */
@@ -108,6 +107,7 @@ function ExplorerRail({ vocabulary, typeId, setId }: { vocabulary: Vocabulary; t
   const types = firstByUse(vocabulary.objectTypes.filter(matches).sort((a, b) => a.pluralName.localeCompare(b.pluralName)), (t) => t.id, usedTypes);
   const saved = firstByUse((sets.data?.objectSets ?? []).filter((x) => words === '' || x.name.toLowerCase().includes(words)), (x) => x.id, usedSets);
   const firstTypes = types.filter((t) => typeUse.has(t.id)).length;
+  const sources = useTypeSources(vocabulary);
   return (
     <nav className={styles.rail} aria-label="Your data">
       <div className={styles.railTop}>
@@ -121,7 +121,10 @@ function ExplorerRail({ vocabulary, typeId, setId }: { vocabulary: Vocabulary; t
             <li key={t.id}>
               <Link href={typeHref(t.id) as never} className={styles.railItem} aria-current={t.id === typeId ? 'page' : undefined}
                 title={typeUse.has(t.id) ? `First: ${whyFirst(typeUse.get(t.id)!, t.pluralName)}` : undefined}>
-                <span className={styles.railName}>{t.pluralName}</span>
+                <span className={styles.railName}>
+                  {t.pluralName}
+                  {sources.sameNamed(t) ? <span className={styles.railSource}>{sources.sourcesOf(t)}</span> : null}
+                </span>
                 <span className={styles.railCount}><CountText type={t} vocabulary={vocabulary} /></span>
               </Link>
             </li>
@@ -150,6 +153,7 @@ function ExplorerRail({ vocabulary, typeId, setId }: { vocabulary: Vocabulary; t
 function Overview({ vocabulary }: { vocabulary: Vocabulary }) {
   // Their own model, stage 4: those they use most first, each saying why; the rest by name.
   const { learning } = useLearning();
+  const sources = useTypeSources(vocabulary);
   if (vocabulary.objectTypes.length === 0) return <Start />;
   const used = learnedOf(learning, 'object_type');
   const use = new Map(used.map((u) => [u.elementId, u]));
@@ -158,13 +162,13 @@ function Overview({ vocabulary }: { vocabulary: Vocabulary }) {
     <DataTable label="Object types" rows={rows} rowKey={(t) => t.id} rowHref={(t) => typeHref(t.id)} columns={[
       { id: 'type', header: 'Type', primary: true, width: 'lg', cell: (t) => (
         <span className={styles.overviewName}>
-          {t.pluralName}
+          {sources.nameOf(t)}
           {use.has(t.id) ? <span className={styles.firstWhy}>First: {whyFirst(use.get(t.id)!, t.pluralName).replace(/^You/, 'you')}</span> : null}
           {t.description !== null ? <span className={styles.muted}>{t.description}</span> : null}
         </span>
       ) },
       { id: 'count', header: 'Objects', width: 'sm', align: 'end', cell: (t) => <CountText type={t} vocabulary={vocabulary} /> },
-      { id: 'from', header: 'Comes from', width: 'md', cell: (t) => SOURCE[t.resolutionClass] },
+      { id: 'from', header: 'Comes from', width: 'md', cell: (t) => sources.sourcesOf(t) },
       { id: 'links', header: 'Linked to', cell: (t) => linkedNames(t, vocabulary).join(', ') || '—' },
     ]} />
   );
@@ -542,6 +546,7 @@ function TypeExplorer({ type, vocabulary, filters, sort, q, selected }: {
   };
   const previewTitle = selected === undefined ? undefined
     : (chosenTitle?.id === selected ? chosenTitle.text : undefined) ?? titleText(answer?.page.objects.find((o) => o.id === selected)) ?? type.displayName;
+  const sources = useTypeSources(vocabulary);
   usePageContext({
     scope: { kind: 'page', page: 'explorer' }, scopeLabel: type.pluralName,
     status: answer === undefined ? undefined : `${formatNumber(answer.population)} ${answer.population === 1 ? type.displayName.toLowerCase() : type.pluralName.toLowerCase()}`,
@@ -552,7 +557,7 @@ function TypeExplorer({ type, vocabulary, filters, sort, q, selected }: {
         <>
           <span className={styles.factFigure}>{answer === undefined ? '…' : formatNumber(answer.population)}</span>
           {` ${answer?.population === 1 ? type.displayName.toLowerCase() : type.pluralName.toLowerCase()}${applied.length > 0 || (searchable && q !== '') ? ' match' : ''}`}
-          {` · ${SOURCE[type.resolutionClass]}`}
+          {` · ${/^(From|Merged)/.test(sources.sourcesOf(type)) ? sources.sourcesOf(type) : `From ${sources.sourcesOf(type)}`}`}
           {links.length > 0 ? ` · Linked to ${links.join(', ')}` : ''}
           {answer !== undefined && answer.coverage.unmatched > 0 ? ` · ${plural(answer.coverage.unmatched, 'record')} stood alone for want of a match key` : ''}
           {/* Every adaptation says why: the name is theirs, and the organisation's is beside it. */}
@@ -622,7 +627,7 @@ function TypeExplorer({ type, vocabulary, filters, sort, q, selected }: {
 
 const REFUSED: Record<string, string> = {
   bound_exceeded: 'it holds more objects than the bounds allow; narrow its filters', capability_missing: 'a source it reads cannot answer it',
-  unsupported: 'this kind of set cannot be run yet', invalid_manifest: 'the ontology changed since it was saved, and it no longer fits', unavailable: 'a source it reads did not answer',
+  unsupported: 'this kind of set cannot be run yet', invalid_manifest: 'the organisation model changed since it was saved, and it no longer fits', unavailable: 'a source it reads did not answer',
 };
 
 function SavedSet({ viewId, vocabulary }: { viewId: string; vocabulary: Vocabulary }) {

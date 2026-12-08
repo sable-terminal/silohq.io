@@ -5,7 +5,7 @@
 // ran. Each tile is the view's archetype, rendered smaller; below that archetype's minimum legible
 // size, or where it would not be legible at all, a one-row, one-measure answer is a figure and any
 // other a table, said on the tile and recorded (dashboard_tile_fallback). Tiles move with
-// their arrow buttons (the keyboard's way). A dashboard is personal; one for a team is a Studio app.
+// their arrow buttons (the keyboard's way). A dashboard is personal; one for a team is an app.
 
 import Link from 'next/link';
 import type { Output } from '../../api/client.api.ts';
@@ -32,7 +32,7 @@ import { useAction } from '../../hooks/action.hook.ts';
 type Tile = Output<'readDashboard'>['tiles'][number];
 
 const REFUSED: Record<string, string> = {
-  bound_exceeded: 'it reads more than a view may', capability_missing: 'a system it needs cannot answer it', invalid_manifest: 'the ontology changed under it',
+  bound_exceeded: 'it reads more than a view may', capability_missing: 'a system it needs cannot answer it', invalid_manifest: 'the organisation model changed under it',
   unavailable: 'a system it reads is unavailable', unsupported: 'it is not supported',
 };
 
@@ -74,7 +74,7 @@ export function Dashboard() {
   return (
     <AskFrame place="dashboard">
       <section className={askStyles.main} aria-label="Your dashboard">
-        <Page title="Dashboard" description="Your favourited saved views, run again each time you open them. A dashboard is yours; one for a team is a Studio app." width="full"
+        <Page title="Dashboard" description="Your favourited saved views, run again each time you open them. A dashboard is yours; one for a team is an app." width="full"
           actions={<Button icon="download" blocked={exportIt.blocked} disabled={(dashboard.data?.tiles.length ?? 0) === 0} onClick={() => setExporting(true)}>Export</Button>}>
           {exporting ? <DocumentExportDialog what="your dashboard" pending={exportIt.pending} blocked={exportIt.blocked} error={exportIt.error} onClose={() => setExporting(false)}
             onExport={async (format) => { const r = await exportIt.run({ body: { format } }); if (r.ok) say(`Saved to Files as ${r.data.file.name}`); return r.ok; }} /> : null}
@@ -82,7 +82,7 @@ export function Dashboard() {
           {remove.error !== undefined ? <ErrorMessage error={remove.error} /> : null}
           <QueryView query={dashboard} what="Your dashboard" isEmpty={(d) => d.tiles.length === 0}
             empty={<Tutorial of="ask.dashboard" icon="chart" title="Your dashboard is empty" action={<Link href="/ask/views/">Your saved views</Link>}>
-              Favourite a saved view in Explorer or Ask to add it here.
+              Favourite a saved view in Explore or Ask to add it here.
             </Tutorial>}>
             {(d) => (
               <div className={grid.grid}>
