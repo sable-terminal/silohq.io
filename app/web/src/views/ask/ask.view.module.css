@@ -1599,3 +1599,29 @@ details.inspectorSection > summary {
   display: grid;
   gap: 8px;
 }
+
+/* WS3: the changes proposed from a turn, each as it stands now. */
+.keptChanges {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: 4px 0 8px;
+  padding: 0;
+  list-style: none;
+}
+
+.keptChange {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 10px;
+  padding: 8px 12px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--surface-raised);
+  font-size: var(--text-sm);
+}
+
+.keptChange > svg {
+  color: var(--ok);
+}

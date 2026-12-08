@@ -58,6 +58,7 @@ import type { QuestionVault } from './questionVault.service.ts';
 import {
   appendAsked, describeOps, madeAt, makeForTurn, openFor, openThingOf, prepareEdit, prepareForAnswer, prepareReplace, replaced, type PreparedChange,
 } from './artifacts.service.ts';
+import { changesAt } from './changes.service.ts';
 
 
 /** A thread's name until a person names it or its first answer does (D377). */
@@ -288,6 +289,8 @@ function turnViewOf(turn: AskTurn, extra: {
   said?: { question: string | null; reply: string | null } | undefined;
   /** D418, D419: what Ask made or changed at each turn, by sequence. */
   made?: ReadonlyMap<number, { artifactId: string; version: number; change: 'made' | 'asked' }> | undefined;
+  /** WS3: changes proposed from each turn's answer, by sequence. */
+  changes?: ReadonlyMap<number, { mutationId: string; proposedAt: string }[]> | undefined;
 } = {}): TurnView {
   const operations = turn.outcome === 'answer' && turn.manifestId !== null ? extra.chains?.get(turn.manifestId) : undefined;
   const proposed = turn.proposal as ({ kind?: string } & Record<string, unknown>) | null;
@@ -310,6 +313,7 @@ function turnViewOf(turn: AskTurn, extra: {
     questionRetained: turn.question !== null, createdAt: turn.createdAt,
     question: extra.said?.question ?? null, reply: extra.said?.reply ?? null,
     made: extra.made?.get(turn.sequence) ?? null,
+    changes: extra.changes?.get(turn.sequence) ?? [],
   };
 }
 
@@ -450,15 +454,15 @@ export async function getThread(deps: AskDeps, ctx: Context, threadId: string): 
     const thread = await ownThread(db, me, threadId, false);
     const turns = await askTurnRepo.listForThread(db, thread.id);
     const chains = await chainsOf(db, turns);
-    return { thread, turns, chains, made: await madeAt(db, thread.id), waiting: await waitingIn(deps, db, me, thread.id) };
-  }, { readOnly: true }).then(async ({ thread, turns, chains, made, waiting }) => {
+    return { thread, turns, chains, made: await madeAt(db, thread.id), changes: await changesAt(db, thread.id), waiting: await waitingIn(deps, db, me, thread.id) };
+  }, { readOnly: true }).then(async ({ thread, turns, chains, made, changes, waiting }) => {
     const opened = await said(deps, me.organisationId, turns);
     // Background work: what each recent answer said once, and the question still waiting, opened for its asker.
     const kept = await keptReplies(deps, me.organisationId, turns);
     const [question] = waiting === null ? [null] : await deps.vault.open(me.organisationId, [{ turnId: waiting.pending.id, column: 'question', sealed: waiting.pending.question }]);
     return {
       thread: { ...threadViewOf(thread), ...(waiting !== null && active(waiting.job) ? { answering: true } : {}) },
-      turns: turns.map((t) => ({ ...turnViewOf(t, { chains, said: opened.get(t.id), made }), ...kept.get(t.id) })),
+      turns: turns.map((t) => ({ ...turnViewOf(t, { chains, said: opened.get(t.id), made, changes }), ...kept.get(t.id) })),
       pending: waiting === null ? null : pendingViewOf(waiting.pending, question ?? null, waiting.job),
     };
   });
@@ -1125,10 +1129,10 @@ export async function readTurn(deps: AskDeps, ctx: Context, threadId: string, se
     const thread = await ownThread(db, me, threadId, false);
     const turn = await askTurnRepo.findBySequence(db, thread.id, sequence);
     if (!turn) throw new AppError('not_found', 'no such turn', { code: 'ask.turn_not_found' });
-    return { thread, turn, chains: await chainsOf(db, [turn]), made: await madeAt(db, thread.id) };
-  }, { readOnly: true }).then(async ({ thread, turn, chains, made }) => {
+    return { thread, turn, chains: await chainsOf(db, [turn]), made: await madeAt(db, thread.id), changes: await changesAt(db, thread.id) };
+  }, { readOnly: true }).then(async ({ thread, turn, chains, made, changes }) => {
     const opened = await said(deps, me.organisationId, [turn]);
-    return { thread: threadViewOf(thread), turn: turnViewOf(turn, { chains, said: opened.get(turn.id), made }) };
+    return { thread: threadViewOf(thread), turn: turnViewOf(turn, { chains, said: opened.get(turn.id), made, changes }) };
   });
 }
 

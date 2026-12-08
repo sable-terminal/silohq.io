@@ -29,6 +29,7 @@ import { describedFromAsk, handedOver } from '../work/kit.view.ts';
 import { composeFromAsk } from './workspace.view.ts';
 import { SharedThread, ShareThread } from './shared.view.tsx';
 import { appEditorHref } from '../../navigation/links.navigation.ts';
+import { openBeside } from '../../shell/split.shell.tsx';
 import { AskInspector } from './inspector.view.tsx';
 import styles from './ask.view.module.css';
 import { useAction } from '../../hooks/action.hook.ts';
@@ -216,7 +217,11 @@ function ThreadHeader({ threadId, title, scope, archived, onArchived }: { thread
           blocked: rescope.blocked, onSelect: () => void rescope.run({ params: { threadId }, body: { scope: null } }) },
         { label: 'Compose a board from it', icon: 'studio', description: 'Silo lays out what you asked here as a live board: its figures, records, links and Actions', disabled: questions.length === 0, blocked: compose.blocked,
           onSelect: () => void compose.run({ body: { description: composeFromAsk(title ?? 'Thread', questions), effort: 'medium' } }).then((r) => {
-            if (r.ok) router.push(appEditorHref(r.data.app.id) as never);
+            // WS2, closed 8 Dec 2026: the board opens beside the thread (the split screen), not in place of it.
+            if (r.ok) {
+              openBeside(appEditorHref(r.data.app.id));
+              say('Silo is laying out the board beside this thread');
+            }
           }) },
         { label: 'Share', icon: 'share', description: 'Named colleagues see your questions and each answer worked out again for them', onSelect: () => setSharing(true) },
         { label: 'Keep it live', icon: 'eye', description: 'Silo runs its answers again on a schedule and tells you on Home when one changes', disabled: answers.length === 0, onSelect: () => setLive(true) },

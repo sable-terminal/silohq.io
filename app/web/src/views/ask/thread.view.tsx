@@ -42,6 +42,7 @@ import { ScenarioInThread, WhatIf } from './simulate.view.tsx';
 import { HowRead, Marked } from '../files/fileText.view.tsx';
 import { keepDraftNotes } from '../studio/tableDraft.view.ts';
 import { KeepAsCheck } from './checks.view.tsx';
+import { STATUS as CHANGE_STATUS } from '../governance/changes.view.tsx';
 import styles from './ask.view.module.css';
 import { EffortSlider, useEffort, type Effort } from './effort.view.tsx';
 
@@ -474,7 +475,8 @@ function TurnView({ threadId, turn, onChoose, busy, latest, earlierResult = null
             {turn.proposal.genericEdit ? 'No confirmed Action fits: it would be a governed edit.' : `It fits ${turn.proposal.candidates.map((c) => c.displayName).join(' or ')}.`}{' '}
             Nothing changes until it is proposed and approved.
           </p>
-          {!turn.proposal.genericEdit && turn.proposal.candidates.length > 0 ? <ProposeHere candidates={turn.proposal.candidates} resultRef={turn.resultRef ?? earlierResult} /> : null}
+          {turn.changes.length > 0 ? <KeptChanges changes={turn.changes} /> : null}
+          {!turn.proposal.genericEdit && turn.proposal.candidates.length > 0 ? <ProposeHere candidates={turn.proposal.candidates} resultRef={turn.resultRef ?? earlierResult} threadId={threadId} sequence={turn.sequence} /> : null}
         </div>
       ) : null}
       {turn.cron !== null ? (
@@ -863,7 +865,37 @@ export type { Thread, Turn };
  * found (the whole answer on one page; more, and it says so); proposed as the person, and its outcome shown here: what it
  * would change, its approval, and once approved, what was written.
  */
-function ProposeHere({ candidates, resultRef }: { candidates: { actionTypeId: string; displayName: string }[]; resultRef: string | null }) {
+/**
+ * The changes proposed from this turn (WS3, kept 8 Dec 2026), each as it stands now, read as the person from Changes: so
+ * the thread shows what was proposed, and whether it was approved and done, after they leave and come back.
+ */
+function KeptChanges({ changes }: { changes: readonly { mutationId: string; proposedAt: string }[] }) {
+  return (
+    <ul className={styles.keptChanges} aria-label="Changes proposed here">
+      {changes.map((c) => <KeptChange key={c.mutationId} mutationId={c.mutationId} proposedAt={c.proposedAt} />)}
+    </ul>
+  );
+}
+
+function KeptChange({ mutationId, proposedAt }: { mutationId: string; proposedAt: string }) {
+  const read = useQuery('getMutation', { params: { mutationId } }, { staleMs: 30_000, refreshMs: 60_000 });
+  const m = read.data;
+  const status = m === undefined ? undefined : CHANGE_STATUS[m.status];
+  return (
+    <li className={styles.keptChange}>
+      <Icon name="check" size={14} />
+      <span>
+        Proposed <Time value={proposedAt} />
+        {m !== undefined ? <> for {m.rowCount === 1 && m.preview?.rows[0] !== undefined ? <span className={styles.mono}>{m.preview.rows[0].entityReference}</span> : `${m.rowCount} records`}</> : null}
+      </span>
+      {status !== undefined ? <Badge tone={status.tone}>{status.label}</Badge> : read.status === 'error' ? <span className={styles.muted}>could not be read</span> : null}
+      <Link href={hrefWith('/governance/changes/', { change: mutationId }) as never}>Open the change</Link>
+    </li>
+  );
+}
+
+function ProposeHere({ candidates, resultRef, threadId, sequence }: { candidates: { actionTypeId: string; displayName: string }[]; resultRef: string | null; threadId: string; sequence: number }) {
+  const keep = useMutation('keepAskTurnChange', { invalidates: ['readAskThread'] });
   const [chosen, setChosen] = useState(candidates.length === 1 ? candidates[0]!.actionTypeId : '');
   const type = useQuery('getActionType', chosen === '' ? null : { params: { actionTypeId: chosen } });
   const result = useQuery('readResult', resultRef === null ? null : { params: { queryId: resultRef } }, { staleMs: 10 * 60_000 });
@@ -883,7 +915,8 @@ function ProposeHere({ candidates, resultRef }: { candidates: { actionTypeId: st
           : current != null && type.data !== undefined ? (
             <>
               <p>For the {targets.length === 1 ? 'record' : `${targets.length} records`} the answer found.</p>
-              <ActionForm target={targets} action={{
+              {keep.error !== undefined ? <ErrorMessage error={keep.error} /> : null}
+              <ActionForm target={targets} onProposed={(mutationId) => void keep.run({ params: { threadId, sequence }, body: { mutationId } })} action={{
                 actionTypeId: type.data.id, apiName: type.data.apiName, displayName: type.data.displayName, version: type.data.version, riskClass: current.riskClass,
                 physical: false, revertBehaviour: current.revertBehaviour, target: null, state: 'available', criterion: null, parameters: current.parameters,
               } as never} />

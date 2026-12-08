@@ -18,7 +18,7 @@ import { createExport, downloadFile, previewExportMarkings } from '../../contrac
 import { getManifest } from '../../contracts/ontology/manifest.contract.ts';
 import { listDirectory } from '../../contracts/policy/admin.contract.ts';
 import type { NodeRef, Relation } from '../../contracts/lineage/lineage.contract.ts';
-import { checkSkill, compareEvidence, evaluate, fillingOf, ready, type Decision, type Difference, type Evidence, type FoundRecord, type Scalar, type Table } from './workEngine.service.ts';
+import { checkSkill, compareEvidence, evaluate, fillingOf, ready, type Decision, type Difference, type Evidence, type Found, type FoundRecord, type Scalar, type Table } from './workEngine.service.ts';
 import { skillDefinition, type SkillDefinition, type SkillFinding } from '../../contracts/workspace/skill.contract.ts';
 import type { SkillFileView, SkillVersionView, SkillView, WorkRunView } from '../../contracts/workspace/work.contract.ts';
 import { inTransaction, type Queryable } from '../../infra/postgres.infra.ts';
@@ -518,7 +518,9 @@ function finder(deps: WorkspaceDeps, ctx: Context, lineage: Map<string, { node: 
     const match = prop(request.property);
     if (match === undefined) throw new AppError('conflict', `${request.objectType} has no ${request.property} now`, { code: 'workspace.work_property_gone' });
     const select = [...new Set([request.property, ...request.read])].map(prop).filter((p) => p !== undefined).map((p) => ({ node: 0, property: p.identityId }));
-    const out = new Map<string, FoundRecord[]>();
+    const out: Found = new Map<string, FoundRecord[]>();
+    // Left out because their systems disagree on the property matched (8 Dec 2026): said, not taken for none.
+    let leftOut = 0;
     // At most a thousand keys a plan.
     for (let at = 0; at < request.keys.length; at += 1_000) {
       const keys = request.keys.slice(at, at + 1_000);
@@ -531,6 +533,7 @@ function finder(deps: WorkspaceDeps, ctx: Context, lineage: Map<string, { node: 
       if (answer.outcome !== 'answer') {
         throw new AppError('conflict', `${request.objectType} records could not be read: ${answer.outcome === 'refusal' ? answer.refusal.reason : 'not answered'}`, { code: 'workspace.work_records_refused' });
       }
+      leftOut += answer.result.coverage.excludedByDispute;
       const objects = [...answer.result.page.objects];
       for (let page = 1; page < answer.result.page.count; page += 1) objects.push(...(await deps.services.call(readResultPage, { params: { queryId: answer.result.queryId, page } }, options(ctx))).objects);
       for (const column of answer.result.lineage) {
@@ -546,7 +549,9 @@ function finder(deps: WorkspaceDeps, ctx: Context, lineage: Map<string, { node: 
         out.set(String(key), [...(out.get(String(key)) ?? []), record]);
       }
     }
-    return out;
+    // The properties its systems are matched on: what a lookup can match on instead, where the systems agree.
+    const agreedOn = type.matchKeys.flatMap((k) => type.properties.filter((p) => p.identityId === k.propertyIdentityId).map((p) => p.apiName));
+    return Object.assign(out, { leftOutForDispute: leftOut, agreedOn });
   };
 }
 

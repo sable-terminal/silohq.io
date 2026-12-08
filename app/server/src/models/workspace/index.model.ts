@@ -21,6 +21,7 @@ export * from './askPendingTurn.model.ts';
 export * from './askThread.model.ts';
 export * from './askThreadShare.model.ts';
 export * from './askTurn.model.ts';
+export * from './askTurnChange.model.ts';
 export * from './askWebPolicy.model.ts';
 export * from './dashboardTile.model.ts';
 export * from './favourite.model.ts';

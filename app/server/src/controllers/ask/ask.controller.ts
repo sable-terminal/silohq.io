@@ -2,6 +2,8 @@
 
 import { listAskThreadShares, listSharedAskThreads, readSharedAskThread, revokeAskThreadShare, runSharedAskTurn, shareAskThread } from '../../contracts/ask/share.contract.ts';
 import * as sharing from '../../services/ask/shares.service.ts';
+import * as changes from '../../services/ask/changes.service.ts';
+import type { keepAskTurnChange } from '../../contracts/ask/thread.contract.ts';
 import type {
   archiveThread, askQuestion, createThread, getThread, listThreads, renameThread, readAskProgress, readAskWebPolicy, rerunTurn, draftTurnTable, listTurnBehind, setAskWebPolicy, setAskWebScopePolicy, widenThreadScope,
   discardPendingAskTurn, retryPendingAskTurn, startAskTurn,
@@ -28,6 +30,7 @@ export function askController(deps: AskDeps) {
     } satisfies RouteHandlers<typeof renameThread>,
     archiveThread: { handle: (input, ctx) => asking.archiveThread(deps, ctx, input.params.threadId) } satisfies RouteHandlers<typeof archiveThread>,
     shareAskThread: { handle: (input, ctx) => sharing.shareThread(deps, ctx, input.params.threadId, input.body.membershipId) } satisfies RouteHandlers<typeof shareAskThread>,
+    keepAskTurnChange: { handle: (input, ctx) => changes.keepTurnChange(deps, ctx, input.params.threadId, input.params.sequence, input.body.mutationId) } satisfies RouteHandlers<typeof keepAskTurnChange>,
     listAskThreadShares: { handle: async (input, ctx) => ({ shares: await sharing.listShares(deps, ctx, input.params.threadId) }) } satisfies RouteHandlers<typeof listAskThreadShares>,
     revokeAskThreadShare: { handle: (input, ctx) => sharing.revokeShare(deps, ctx, input.params.shareId) } satisfies RouteHandlers<typeof revokeAskThreadShare>,
     listSharedAskThreads: { handle: async (_input, ctx) => ({ threads: await sharing.listSharedWithMe(deps, ctx) }) } satisfies RouteHandlers<typeof listSharedAskThreads>,

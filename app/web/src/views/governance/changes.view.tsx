@@ -42,7 +42,7 @@ type Mutation = Output<'getMutation'>;
 type Status = Mutation['status'];
 type Revert = Output<'getRevert'>;
 
-const STATUS: Record<Status, { label: string; tone: 'ok' | 'warn' | 'danger' | 'neutral' | 'info' }> = {
+export const STATUS: Record<Status, { label: string; tone: 'ok' | 'warn' | 'danger' | 'neutral' | 'info' }> = {
   previewed: { label: 'Previewed, not proposed', tone: 'neutral' }, awaiting_approval: { label: 'Waiting for approval', tone: 'warn' }, approved: { label: 'Approved, not yet run', tone: 'info' },
   canary: { label: 'Sample written: waiting to confirm the rest', tone: 'warn' }, executing: { label: 'Running', tone: 'info' }, completed: { label: 'Done and verified', tone: 'ok' },
   completed_with_divergence: { label: 'Done; some records read back differently', tone: 'warn' }, partially_failed: { label: 'Partly failed', tone: 'danger' }, failed: { label: 'Failed', tone: 'danger' },

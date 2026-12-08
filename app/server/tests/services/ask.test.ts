@@ -5,6 +5,10 @@
 
 import { listAskThreadShares, listSharedAskThreads, readSharedAskThread, revokeAskThreadShare, shareAskThread } from '../../src/contracts/ask/share.contract.ts';
 import assert from 'node:assert/strict';
+import { createServer } from 'node:http';
+import type { AddressInfo } from 'node:net';
+import { mutationView } from '../../src/contracts/actions/mutation.contract.ts';
+import { keepAskTurnChange } from '../../src/contracts/ask/thread.contract.ts';
 import { after, before, describe, test } from 'node:test';
 import {
   archiveThread, askQuestion, createThread, getThread, listThreads, readAskProgress, renameThread, rerunTurn, widenThreadScope,
@@ -36,14 +40,35 @@ const ask = (who: Signed, threadId: string,
   body: { question: string; clarification?: { sequence: number; optionId: string }; rephrases?: { sequence: number }; advanced?: boolean; effort?: 'low' | 'medium' | 'high' },
   key = keyed()) => cell.call(askQuestion, { params: { threadId }, body }, who, key);
 
+/** WS3: the changes the stand-in actions service knows, by id, each with its proposer's membership. */
+const changes = new Map<string, string>();
+const actions = createServer((req, res) => {
+  const id = /^\/v1\/mutations\/([0-9a-f-]{36})$/.exec(req.url ?? '')?.[1];
+  const proposer = id === undefined ? undefined : changes.get(id);
+  if (proposer === undefined) {
+    res.writeHead(404, { 'content-type': 'application/json' }).end(JSON.stringify({ error: { category: 'not_found', code: 'actions.mutation_not_found', message: 'no such change', retryable: false } }));
+    return;
+  }
+  const now = new Date().toISOString();
+  res.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify(mutationView.parse({
+    id, status: 'awaiting_approval', origin: 'action', actionTypeVersionId: uuidv7(), genericEdit: false, dryRun: false, dryRunReceiptId: null,
+    objectTypeId: uuidv7(), riskClass: 'data', rowCount: 1, resolutionPolicy: 'strict', proposerMembershipId: proposer, executionSeparated: false,
+    refusedStage: null, refusalReason: null, diffHash: null, createdAt: now, previewedAt: now, completedAt: null, expiresAt: null,
+    undo: { status: 'possible', confirmRequired: false, confirmed: false }, preview: null, chain: null, executions: [],
+    verification: { verified: 0, diverged: 0, failed: 0 }, canaryEvidence: null, receiptId: null, revertId: null, promotion: null,
+  })));
+});
+
 before(async () => {
-  cell = await startWorkspaceCell();
+  await new Promise<void>((resolve) => { actions.listen(0, '127.0.0.1', () => resolve()); });
+  cell = await startWorkspaceCell({ actionsUrl: `http://127.0.0.1:${(actions.address() as AddressInfo).port}` });
   alice = await cell.join('alice@acme.example', 'Member');
   bob = await cell.join('bob@acme.example', 'Member');
 });
 
 after(async () => {
   await cell?.close();
+  actions.close();
 });
 
 describe('threads (spec 36.8)', () => {
@@ -434,6 +459,31 @@ describe('proposing an Action (spec 36.4, 42.9)', () => {
     const event = (await cell.events('ask_action_proposed')).at(-1)!;
     assert.deepEqual([event.detail['candidates'], event.detail['generic_edit'], event.detail['operation']], [1, false, 'create']);
     assert.ok(!JSON.stringify(event).includes('paid'));
+  });
+
+  test('a change proposed from the thread is kept with the turn: listed with it after leaving, only the proposer\'s own (WS3)', async () => {
+    const thread = await newThread(alice);
+    cell.engine.next = () => ({ outcome: 'intent', intent: intent(), compileClass: 'standard', tokensCharged: 1, rephraseUncharged: false });
+    const out = await propose(thread.id, 'Mark these paid');
+    cell.engine.next = () => 'plan';
+    const mine = uuidv7();
+    const theirs = uuidv7();
+    changes.set(mine, alice.membershipId);
+    changes.set(theirs, bob.membershipId);
+    const kept = await cell.call(keepAskTurnChange, { params: { threadId: thread.id, sequence: out.turn.sequence }, body: { mutationId: mine } }, alice);
+    assert.equal(kept.mutationId, mine);
+    const again = await cell.call(keepAskTurnChange, { params: { threadId: thread.id, sequence: out.turn.sequence }, body: { mutationId: mine } }, alice);
+    assert.equal(again.proposedAt, kept.proposedAt, 'kept once');
+    const read = (await cell.call(getThread, { params: { threadId: thread.id } }, alice)).turns.find((t) => t.sequence === out.turn.sequence)!;
+    assert.deepEqual(read.changes, [{ mutationId: mine, proposedAt: kept.proposedAt }]);
+    await assert.rejects(cell.call(keepAskTurnChange, { params: { threadId: thread.id, sequence: out.turn.sequence }, body: { mutationId: theirs } }, alice),
+      { code: 'ask.change_not_yours' });
+    await assert.rejects(cell.call(keepAskTurnChange, { params: { threadId: thread.id, sequence: out.turn.sequence }, body: { mutationId: uuidv7() } }, alice),
+      { code: 'actions.mutation_not_found' });
+    // Only the thread's owner keeps one, with their own thread.
+    changes.set(uuidv7(), bob.membershipId);
+    await assert.rejects(cell.call(keepAskTurnChange, { params: { threadId: thread.id, sequence: out.turn.sequence }, body: { mutationId: theirs } }, bob),
+      { code: 'ask.thread_not_found' });
   });
 
   test('where no Action type fits, the draft is the generic governed edit', async () => {

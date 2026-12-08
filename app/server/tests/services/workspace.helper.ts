@@ -175,7 +175,7 @@ export const documents = {
   },
 };
 
-export async function startWorkspaceCell(options: { edge?: boolean } = {}): Promise<WorkspaceCell> {
+export async function startWorkspaceCell(options: { edge?: boolean; actionsUrl?: string } = {}): Promise<WorkspaceCell> {
   const h = await createHarness();
   const migrate = await h.connect('test_migrate');
   const app = await h.connect('test_app');
@@ -240,6 +240,8 @@ export async function startWorkspaceCell(options: { edge?: boolean } = {}): Prom
   const ask = await runProcess([createAskService({ engine, webSearch: web, documents })], env('ask', 'test_app', {
     SERVICE_URL_POLICY: policyUrl, SERVICE_URL_CREDENTIAL: `http://127.0.0.1:${credential.port}`, SERVICE_URL_LINEAGE: `http://127.0.0.1:${lineage.port}`,
     SERVICE_URL_SIMULATION: `http://127.0.0.1:${simulation.port}`,
+    // A stand-in for the actions service where a test needs Ask to read a change (WS3).
+    ...(options.actionsUrl === undefined ? {} : { SERVICE_URL_ACTIONS: options.actionsUrl }),
   }), { logger: quiet });
   processes.push(ask, lineage, simulation, workspace, siloes, auth, policy, credential);
   const urls = {

@@ -27,6 +27,7 @@ const IN_PLACE: Readonly<Record<string, string>> = {
   'views/account/profile.view.tsx change': 'the form says the password was changed',
   'views/account/security.view.tsx startKey': 'the browser asks for the security key next',
   'views/ask/dashboard.view.tsx move': 'the tile moves',
+  'views/ask/thread.view.tsx keep': 'the change proposed is listed above the form, with how it stands (WS3)',
   // Proposing from a person's own model: one dialog runs whichever of the four it is, then says it was proposed.
   'views/account/sharing.view.tsx metric': 'the dialog says it was proposed to the organisation, then closes',
   'views/account/sharing.view.tsx calculation': 'the dialog says it was proposed to the organisation, then closes',

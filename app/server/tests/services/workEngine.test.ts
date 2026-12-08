@@ -168,6 +168,16 @@ describe('a run worked out', () => {
     assert.deepEqual(e.counts, { items: 4, ok: 1, flagged: 3, open: 4 });
   });
 
+  test('nothing found where some records\' systems disagree on the key is said so, never taken for "none" (8 Dec 2026)', async () => {
+    // The finder left out records whose systems disagree on batch_no: one of them may be the batch.
+    const disputed: FindRecords = async (request) => Object.assign(await find(request), request.objectType === 'batch' ? { leftOutForDispute: 2, agreedOn: ['batch_no', 'serial'] } : {});
+    const e = await evaluate(def, { tables, values: { board_no: 'PCB-42' } }, disputed, undefined, [], { by: 'A. Engineer' });
+    assert.deepEqual(e.items[2]!.values['lot']!.flags.map((f) => [f.code, f.severity, f.message]), [['not_found', 'block',
+      'no batch with batch_no B24099 that its systems agree on; 2 batch records\' systems disagree on batch_no, and one may be it: match on serial instead, or set the values here']]);
+    // Where none is left out, none is none.
+    assert.deepEqual(e.items[1]!.values['lat']!.flags.map((f) => f.message), ['no test with lot L-902']);
+  });
+
   test('a reference without the columns it is compared on is said once, never every item flagged as missing from it', async () => {
     const wrong = new Map(tables);
     wrong.set('as_designed', table('dcl.xlsx', ['Markings: none'], []));

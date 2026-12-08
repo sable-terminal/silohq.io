@@ -191,11 +191,13 @@ export function ProposalOutcome({ proposal: proposed }: { proposal: Proposal }) 
 /** An Action's form over one object's record; proposed through the mutation path, with what it would change shown. Studio's Action widgets use it too. */
 export function ActionForm({ action, target, onProposed, stage }: {
   /** One record, or (WS3: a change asked for in Ask) every record an answer found. */
-  action: ObjectViewAction; target: { connectionId: string; reference: string } | readonly { connectionId: string; reference: string }[]; onProposed?: (() => void) | undefined;
+  action: ObjectViewAction; target: { connectionId: string; reference: string } | readonly { connectionId: string; reference: string }[];
+  /** Told the change proposed, by its id (WS3 keeps it with the Ask turn). */
+  onProposed?: ((mutationId: string) => void) | undefined;
   /** Stage it in a scenario branch instead of proposing it (39.8): the same fields, nothing written. */
   stage?: { label: string; pending: boolean; error: unknown; blocked?: Blocked | undefined; run: (parameters: Record<string, unknown>) => void } | undefined;
 }) {
-  const propose = useMutation('proposeMutation', { invalidates: ['listMutations', 'listApprovalInbox'], onSuccess: () => onProposed?.() });
+  const propose = useMutation('proposeMutation', { invalidates: ['listMutations', 'listApprovalInbox'], onSuccess: (m) => onProposed?.(m.id) });
   const [text, setText] = useState<Record<string, string>>({});
   const [checks, setChecks] = useState<Record<string, boolean>>({});
   const submit = (event: FormEvent) => {

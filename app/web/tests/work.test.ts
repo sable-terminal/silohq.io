@@ -6,7 +6,7 @@
 import assert from 'node:assert/strict';
 import { after, before, beforeEach, describe, test } from 'node:test';
 import type { Browser, Page } from 'playwright-core';
-import { createSkill, decideSkillVersion, submitSkillVersion } from '../../server/src/contracts/workspace/work.contract.ts';
+import { createSkill, decideSkillVersion, getWorkRun, startWorkRun, submitSkillVersion } from '../../server/src/contracts/workspace/work.contract.ts';
 import { skillDefinition } from '../../server/src/contracts/workspace/skill.contract.ts';
 import { service as compileService } from '../../server/src/routes/compile/index.route.ts';
 import { createFilesService } from '../../server/src/routes/files/index.route.ts';
@@ -30,7 +30,7 @@ let skillId: string;
 let timesheetId: string;
 const problems: string[] = [];
 
-/** A job with no lookup: a timesheet checked by the person's own rules (lookups are tested end to end in the server's skills tests). */
+/** A job with no lookup: a timesheet checked by the person's own rules. Lookups have their own test below. */
 const timesheet = skillDefinition.parse({
   schemaVersion: '1',
   inputs: [{ kind: 'table', key: 'sheet', label: 'Timesheet', required: true, columns: [
@@ -158,6 +158,26 @@ describe('Work in a browser', { skip }, () => {
     await page.goto(`${origin}/work/skills/?skill=${timesheetId}&tab=tests`);
     await main().getByText('A week with a long day').waitFor();
     await main().getByText('Not run on it yet').waitFor();
+    assert.deepEqual(problems, []);
+  });
+
+  test('records looked up as the person: found where the systems agree; where they disagree on the key, said so, never "none"', async () => {
+    // The recognition cell's suppliers come from two systems that disagree on the first five's names (8 Dec 2026: why a
+    // list of those once found nothing). Foxtrot and Golf they agree on; Acme they do not.
+    const csv = 'Supplier\nFoxtrot\nGolf\nAcme\n';
+    const started = await r.gateway.call(startWorkRun, { body: { skillId, inputs: { list: { upload: { name: 'suppliers.csv', contentBase64: Buffer.from(csv).toString('base64') } } } } }, r.keyed(r.root));
+    for (let i = 0; i < 120; i += 1) {
+      const got = await r.gateway.call(getWorkRun, { params: { runId: started.id } }, r.cell.as(r.root));
+      if (got.run.state !== 'queued' && got.run.state !== 'working') break;
+      await new Promise((resolve) => { setTimeout(resolve, 250); });
+    }
+    await page.goto(`${origin}/work/runs/?run=${started.id}`);
+    const table = page.getByRole('table', { name: 'Every value of every item, with what is flagged' });
+    const row = (name: string) => table.getByRole('row').filter({ has: page.getByRole('rowheader', { name }) });
+    await row('Foxtrot').getByText('north', { exact: true }).waitFor();
+    await row('Golf').getByText('west', { exact: true }).waitFor();
+    await row('Acme').getByRole('button').nth(2).click();
+    await page.getByRole('dialog').getByText(/systems disagree on name, and one may be it: match on registration instead/).first().waitFor();
     assert.deepEqual(problems, []);
   });
 

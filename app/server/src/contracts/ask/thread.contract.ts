@@ -125,6 +125,8 @@ export const turnView = z.object({
   tool: z.enum(ASK_TOOLS),
   /** D418, D419: what this turn made (a new answer's artifact) or changed (a version of an open one), and the version. */
   made: z.object({ artifactId: z.uuid(), version: z.int(), change: z.enum(['made', 'asked']) }).nullable(),
+  /** Changes proposed from this turn's answer (WS3, kept 8 Dec 2026), by reference: each read as the reader from Changes. */
+  changes: z.array(z.object({ mutationId: z.uuid(), proposedAt: z.string() })).default([]),
   /** D386: the asker's own message, opened for them alone; null where it is not kept. */
   question: recordValue(z.string()).nullable(),
   /** D386: what Silo's AI said back, for a reply: never read from the organisation's systems. */
@@ -475,4 +477,15 @@ export const rerunTurn = defineContract({
     incompleteSources: z.array(z.string()).max(50),
     ranAt: z.string(),
   }),
+});
+
+/**
+ * A change proposed from a turn's answer, kept with the turn (WS3, 8 Dec 2026), so the thread shows it and how it stands
+ * after the person leaves. Only the thread's owner keeps one, and only a change they proposed.
+ */
+export const keepAskTurnChange = defineContract({
+  service: 'ask', name: 'keepAskTurnChange', method: 'POST', path: '/v1/ask/threads/:threadId/turns/:sequence/changes', callers: ['gateway'],
+  context: 'organisation', idempotency: 'none', params: z.strictObject({ threadId: z.uuid(), sequence: z.coerce.number().int().min(1) }),
+  body: z.strictObject({ mutationId: z.uuid() }),
+  response: z.object({ mutationId: z.uuid(), proposedAt: z.string() }), status: 201,
 });

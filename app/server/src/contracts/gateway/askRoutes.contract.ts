@@ -191,6 +191,13 @@ export const keepAskReplay = definePublicRoute({
   call: (input) => ({ params: input.params, body: input.body }), reply: (output) => output,
 });
 
+// WS3: a change proposed from a turn's answer, kept with the turn so the thread shows it and how it stands.
+export const keepAskTurnChange = definePublicRoute({
+  name: 'keepAskTurnChange', method: 'POST', path: '/ask/threads/:threadId/turns/:sequence/changes', session: 'complete', ownRecords: true,
+  params: th.keepAskTurnChange.params, body: th.keepAskTurnChange.body, response: th.keepAskTurnChange.response, status: 201, forwards: th.keepAskTurnChange,
+  call: (input) => ({ params: input.params, body: input.body }), reply: (output) => output,
+});
+
 // Shared workspaces (WS5): the owner shares and revokes; a colleague reads it and runs its answers as themselves.
 export const shareAskThread = definePublicRoute({
   name: 'shareAskThread', method: 'POST', path: '/ask/threads/:threadId/shares', session: 'complete', ownRecords: true,
@@ -223,7 +230,7 @@ export const runSharedAskTurn = definePublicRoute({
 });
 
 export const ASK_ROUTES = [
-  shareAskThread, listAskThreadShares, revokeAskThreadShare, listSharedAskThreads, readSharedAskThread, runSharedAskTurn,
+  keepAskTurnChange, shareAskThread, listAskThreadShares, revokeAskThreadShare, listSharedAskThreads, readSharedAskThread, runSharedAskTurn,
   createAskThread, listAskThreads, readAskThread, renameAskThread, archiveAskThread, scopeAskThread, askQuestion, startAskTurn, retryPendingAskTurn, discardPendingAskTurn, readAskProgress, rerunAskTurn, draftAskTable, listAskBehind, readAskWebPolicy, setAskWebPolicy,
   setAskWebScopePolicy, keepAskCheck, listAskChecks, removeAskCheck, runAskChecks,
   listAskArtifacts, readAskArtifact, makeAskArtifact, editAskArtifact, showAskArtifactVersion, keepAskArtifact, readAskReplayMarkings, keepAskReplay,

@@ -353,6 +353,7 @@ export const ROUTES = {
   keepAskArtifact: { method: 'POST', path: '/api/v1/ask/artifacts/:artifactId/report', keyed: true, session: 'complete', access: 'own', writes: true },
   keepAskCheck: { method: 'POST', path: '/api/v1/ask/checks', keyed: false, session: 'complete', access: { permission: 'query.compile' }, writes: true },
   keepAskReplay: { method: 'POST', path: '/api/v1/ask/artifacts/:artifactId/replays', keyed: true, session: 'complete', access: { permission: 'file.export' }, writes: true },
+  keepAskTurnChange: { method: 'POST', path: '/api/v1/ask/threads/:threadId/turns/:sequence/changes', keyed: false, session: 'complete', access: 'own', writes: true },
   keepRunAsTest: { method: 'POST', path: '/api/v1/work-runs/:runId/test-case', keyed: false, session: 'complete', access: { permission: 'skill.save' }, writes: true },
   keepTextFinding: { method: 'POST', path: '/api/v1/text-findings/:findingId/kept', keyed: true, session: 'complete', access: { permission: 'pipeline.save' }, writes: true, timeoutMs: 120000 },
   linkMediaItem: { method: 'POST', path: '/api/v1/media-sets/:mediaSetId/items/:itemId/links', keyed: false, session: 'complete', access: 'own', writes: true },
@@ -1311,6 +1312,7 @@ export interface Routes {
   keepAskArtifact: typeof m4.keepAskArtifact;
   keepAskCheck: typeof m4.keepAskCheck;
   keepAskReplay: typeof m4.keepAskReplay;
+  keepAskTurnChange: typeof m4.keepAskTurnChange;
   keepRunAsTest: typeof m38.keepRunAsTest;
   keepTextFinding: typeof m39.keepTextFinding;
   linkMediaItem: typeof m13.linkMediaItem;

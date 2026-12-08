@@ -11694,6 +11694,34 @@ grant select, insert, update on workspace.ask_thread_shares to silo_app;
 grant select on workspace.ask_thread_shares to silo_report;
 
 -- ---------------------------------------------------------------------------
+-- workspace.ask_turn_changes (8 Dec 2026, closing WS3's gap): a change proposed from an Ask thread, kept with the turn
+-- whose answer found its records, so the thread shows it and how it stands after the person leaves. A reference to the
+-- change only: what it writes, and its state, are read from the actions service as the reader.
+create table workspace.ask_turn_changes (
+  id                uuid primary key,
+  organisation_id   uuid not null references iam.organisations (id),
+  thread_id         uuid not null,
+  -- The turn by its place in the thread (turns are partitioned by time; other tables name them so too).
+  turn_sequence     integer not null check (turn_sequence >= 1),
+  mutation_id       uuid not null,
+  proposed_by       uuid not null,
+  created_at        timestamptz not null default now(),
+  unique (organisation_id, id),
+  unique (organisation_id, thread_id, turn_sequence, mutation_id),
+  foreign key (organisation_id, thread_id) references workspace.ask_threads (organisation_id, id),
+  foreign key (organisation_id, proposed_by) references iam.memberships (organisation_id, id)
+);
+comment on table workspace.ask_turn_changes is
+  'A change proposed from an Ask thread, by reference, kept with the turn whose answer found its records.';
+create index ask_turn_changes_thread on workspace.ask_turn_changes (organisation_id, thread_id, created_at);
+create index ask_turn_changes_proposed_by on workspace.ask_turn_changes (organisation_id, proposed_by);
+select platform.enable_tenant_rls('workspace.ask_turn_changes');
+create trigger ask_turn_changes_frozen before update on workspace.ask_turn_changes
+  for each row execute function platform.freeze_columns('id', 'organisation_id', 'thread_id', 'turn_sequence', 'mutation_id', 'proposed_by', 'created_at');
+grant select, insert on workspace.ask_turn_changes to silo_app;
+grant select on workspace.ask_turn_changes to silo_report;
+
+-- ---------------------------------------------------------------------------
 -- workspace.text_findings (D400)
 -- What a system's text holds that people total or list (purchases, invoices, bookings), found by Silo's AI reading a
 -- sample of one object type's text as the person it was found for, and what became of it: kept as a table (a pipeline

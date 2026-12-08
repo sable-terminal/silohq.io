@@ -52,8 +52,14 @@ export interface FoundRecord {
   id: string; values: Record<string, unknown>; withheld: readonly string[];
   records: readonly { connectionId: string; sourceObject: string; reference: string }[];
 }
+/**
+ * What a lookup found: by key, and (8 Dec 2026) how many records were left out because their systems disagree on the
+ * property matched (Silo never chooses between them, so one of those may be the record), with the properties their
+ * systems match on, to match on instead.
+ */
+export type Found = Map<string, FoundRecord[]> & { leftOutForDispute?: number; agreedOn?: readonly string[] };
 /** Records of a type whose property is one of the keys, by key (the caller finds them as the person). */
-export type FindRecords = (request: { objectType: string; property: string; keys: readonly string[]; read: readonly string[] }) => Promise<Map<string, FoundRecord[]>>;
+export type FindRecords = (request: { objectType: string; property: string; keys: readonly string[]; read: readonly string[] }) => Promise<Found>;
 /** Silo's AI reading a value from a text, as told; null where it found none. */
 export type ReadText = (request: { text: string; instruction: string; type: FieldType }) => Promise<{ value: Scalar; callId: string | null }>;
 
@@ -277,7 +283,7 @@ export async function evaluate(def: SkillDefinition, given: { tables: ReadonlyMa
     if (done !== undefined) return done;
     const [first, ...rest] = l.match;
     const keys = [...new Set(items.map((it) => it.values[first!.field]).filter((v) => okOf(v) && v!.value !== null).map((v) => String(v!.value)))];
-    const found = keys.length === 0 ? new Map<string, FoundRecord[]>() : await find({ objectType: l.objectType, property: first!.property, keys, read: propertiesOf(l) });
+    const found: Found = keys.length === 0 ? new Map<string, FoundRecord[]>() : await find({ objectType: l.objectType, property: first!.property, keys, read: propertiesOf(l) });
     const out = new Map<number, LookupResult>();
     for (const it of items) {
       const keyValues = l.match.map((m) => it.values[m.field]);
@@ -296,7 +302,12 @@ export async function evaluate(def: SkillDefinition, given: { tables: ReadonlyMa
         continue;
       }
       if (candidates.length === 0) {
-        out.set(it.index, { candidates, flags: [flag('not_found', `no ${l.objectType} with ${keysSaid}`, 'block')] });
+        // Where some records' systems disagree on the property matched, nothing found is not "none": one of those may be it.
+        const disputed = found.leftOutForDispute ?? 0;
+        const instead = (found.agreedOn ?? []).filter((p) => p !== first!.property);
+        out.set(it.index, { candidates, flags: [flag('not_found', disputed === 0 ? `no ${l.objectType} with ${keysSaid}`
+          : `no ${l.objectType} with ${keysSaid} that its systems agree on; ${disputed} ${l.objectType} record${disputed === 1 ? '\'s' : 's\''} systems disagree on ${first!.property}, and one may be it`
+            + `${instead.length > 0 ? `: match on ${instead.join(' or ')} instead, or set the values here` : ': set the values here'}`, 'block')] });
         continue;
       }
       if (candidates.length === 1) {
