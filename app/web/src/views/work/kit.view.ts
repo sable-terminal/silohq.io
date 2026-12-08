@@ -68,3 +68,35 @@ export function provenanceWords(p: { kind: string; [k: string]: unknown }): stri
 
 /** Files attached to a skill Silo is writing, kept in this tab for its first try (never stored). */
 export const attachedSamples = new Map<string, File>();
+
+/**
+ * A description handed to the New skill dialog from elsewhere in this tab (an Ask conversation's own questions, to keep
+ * as a skill): held in memory once, never stored or put in an address (a question is a record value).
+ */
+export const handedOver: { description?: string } = {};
+
+/** An Ask conversation's questions, as the start of a skill's description in the person's own words. */
+export function describedFromAsk(title: string, questions: readonly string[]): string {
+  const asked = questions.map((q) => q.trim()).filter((q) => q !== '');
+  return [`This is work I did in Ask ("${title}"). These are the steps as I asked them:`, ...asked.map((q, i) => `${i + 1}. ${q}`), '',
+    'Turn it into a skill that does this the same way each time: what it starts from, what it looks up, what it checks and what it hands over.'].join('\n').slice(0, 8_000);
+}
+
+/**
+ * Work started again and again in Ask: conversations whose names are the same once figures, dates and punctuation are set
+ * aside, three or more in the last 90 days, most first. Read from the person's own list of conversations.
+ */
+export function repeatedWork(threads: readonly { title: string; lastActivityAt: string }[], now = Date.now()): { title: string; count: number }[] {
+  const MONTHS = /\b(jan(uary)?|feb(ruary)?|mar(ch)?|apr(il)?|may|june?|july?|aug(ust)?|sep(t(ember)?)?|oct(ober)?|nov(ember)?|dec(ember)?|mon(day)?|tue(sday)?|wed(nesday)?|thu(rsday)?|fri(day)?|sat(urday)?|sun(day)?|today|yesterday|this|last|next|week|month)\b/g;
+  const key = (t: string) => t.toLowerCase().replace(/[0-9]+/g, ' ').replace(MONTHS, ' ').replace(/[^a-z]+/g, ' ').trim().replace(/\s+/g, ' ');
+  const groups = new Map<string, { title: string; count: number }>();
+  for (const t of threads) {
+    if (now - Date.parse(t.lastActivityAt) > 90 * 86_400_000) continue;
+    const k = key(t.title);
+    if (k.split(' ').length < 2) continue;
+    const g = groups.get(k);
+    if (g === undefined) groups.set(k, { title: t.title, count: 1 });
+    else g.count += 1;
+  }
+  return [...groups.values()].filter((g) => g.count >= 3).sort((a, b) => b.count - a.count);
+}

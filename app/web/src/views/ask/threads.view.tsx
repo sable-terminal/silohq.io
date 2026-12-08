@@ -25,6 +25,7 @@ import type { Effort } from './effort.view.tsx';
 import { ArtifactPane } from './artifact.view.tsx';
 import { AskReadiness } from './readiness.view.tsx';
 import { AskFrame } from './frame.view.tsx';
+import { describedFromAsk, handedOver } from '../work/kit.view.ts';
 import { AskInspector } from './inspector.view.tsx';
 import styles from './ask.view.module.css';
 import { useAction } from '../../hooks/action.hook.ts';
@@ -172,6 +173,9 @@ function ThreadHeader({ threadId, title, scope, archived, onArchived }: { thread
   const say = useToast();
   const rescope = useAction('scopeAskThread', { failures: 'toast', said: 'This thread now asks about everything' });
   const archive = useMutation('archiveAskThread');
+  const router = useRouter();
+  const read = useQuery('readAskThread', { params: { threadId } });
+  const questions = (read.data?.turns ?? []).flatMap((t) => (t.question === null ? [] : [t.question]));
   const [renaming, setRenaming] = useState(false);
   const [archiving, setArchiving] = useState(false);
   const [name, setName] = useState(title ?? '');
@@ -193,6 +197,11 @@ function ThreadHeader({ threadId, title, scope, archived, onArchived }: { thread
         { label: 'Rename', icon: 'edit', onSelect: () => setRenaming(true), blocked: rename.blocked },
         { label: 'Ask about everything', icon: 'globe', description: 'Remove the scope; widening is recorded on the thread', disabled: scope === null,
           blocked: rescope.blocked, onSelect: () => void rescope.run({ params: { threadId }, body: { scope: null } }) },
+        { label: 'Keep as a skill', icon: 'sparkle', description: 'Silo writes a skill from what you asked here, to do it the same way each time', disabled: questions.length === 0,
+          onSelect: () => {
+            handedOver.description = describedFromAsk(title ?? 'Thread', questions);
+            router.push('/work/skills/?new=1' as never);
+          } },
         { separator: true },
         { label: 'Archive', icon: 'trash', tone: 'danger', disabled: archived, blocked: archive.blocked, onSelect: () => setArchiving(true) },
       ]} renderTrigger={(props) => <IconButton {...props} label="Thread actions" icon="more" />} />

@@ -28,7 +28,7 @@ import { hrefWith } from '../../utils/href.util.ts';
 import { isActive, stageWords, useJobFor, useWhenDone } from '../../shell/jobs.shell.tsx';
 import { EffortSlider, useEffort } from '../ask/effort.view.tsx';
 import { StartWork } from './runs.view.tsx';
-import { attachedSamples, base64Of, sourceWords, type SkillDef } from './kit.view.ts';
+import { attachedSamples, base64Of, handedOver, repeatedWork, sourceWords, type SkillDef } from './kit.view.ts';
 import styles from './work.view.module.css';
 
 export const skillHref = (skillId: string) => hrefWith('/work/skills/', { skill: skillId });
@@ -43,9 +43,21 @@ function Library() {
   const [params, set] = useParams();
   const list = useQuery('listSkills', { query: {} });
   const skills = list.data?.skills ?? [];
+  // Work started again and again in Ask: offered as a skill, so it is done the same way each time.
+  const threads = useQuery('listAskThreads', { query: { archived: 'false', limit: 200 } }, { staleMs: 60_000 });
+  const repeated = repeatedWork(threads.data?.threads ?? []).filter((r) => !skills.some((s) => s.name.toLowerCase() === r.title.toLowerCase()))[0];
   return (
     <Page title="Skills" description="How work is done here. Describe a piece of work and Silo writes the skill; it is tried, then approved by someone who did not write it, before anyone relies on it."
       actions={<Button variant="primary" icon="sparkle" onClick={() => set({ new: '1' })}>New skill</Button>}>
+      {repeated !== undefined ? (
+        <Banner tone="info" title="You do this often"
+          action={<Button size="sm" icon="sparkle" onClick={() => {
+            handedOver.description = `In Ask I keep starting the same piece of work: "${repeated.title}" (${repeated.count} times in the last 90 days). Turn it into a skill that does it the same way each time: what it starts from, what it looks up, what it checks and what it hands over.`;
+            set({ new: '1' });
+          }}>Keep it as a skill</Button>}>
+          You have started {repeated.count} conversations in Ask like &ldquo;{repeated.title}&rdquo; in the last 90 days. As a skill it is done the same way each time, every value traced, and checked before anyone relies on it.
+        </Banner>
+      ) : null}
       <QueryView query={list} what="Skills" isEmpty={() => skills.length === 0}
         empty={<EmptyState icon="sparkle" title="No skills yet" action={<Button variant="primary" icon="sparkle" onClick={() => set({ new: '1' })}>New skill</Button>}>
           Describe a piece of work you do (where it starts, what you look up, what you check, what you hand over), attach a sample and your templates, and Silo writes the skill.
@@ -73,7 +85,12 @@ function Library() {
 function NewSkill({ onClose }: { onClose: () => void }) {
   const router = useRouter();
   const draft = useMutation('draftSkill', { invalidates: ['listSkills', 'listMyBackgroundJobs'] });
-  const [description, setDescription] = useState('');
+  // Handed over from an Ask conversation in this tab: taken once.
+  const [description, setDescription] = useState(() => {
+    const given = handedOver.description ?? '';
+    delete handedOver.description;
+    return given;
+  });
   const [name, setName] = useState('');
   const [sample, setSample] = useState<File | undefined>();
   const [templates, setTemplates] = useState<File[]>([]);
