@@ -150,6 +150,7 @@ function Clearances() {
           onChange={(on) => void setRule.run({ body: { secondPerson: on } }).then((r) => r.ok && say(on
             ? 'Each clearance now waits for a second person to approve it.' : 'Clearances now take effect when granted, with no second person.'))} />
       ) : null}
+      {setRule.error !== undefined ? <ErrorMessage error={setRule.error} /> : null}
       <form className={styles.rowEnd} aria-label="Grant a clearance" onSubmit={async (e) => {
         e.preventDefault();
         const [kind, id] = holder.split(':') as ['membership' | 'service_principal', string];

@@ -141,3 +141,16 @@ What the walk found and fixed:
 - An item's drawer can accept the flags on its values.
 - In the minutes, each finding is named by what raised it, and a record a person chose is listed with why.
 
+## Browser tests (app/web/tests/work.test.ts)
+
+- **A skill's page.** How it works, field by field; its versions; its test cases.
+- **The work done on a timesheet,** a job with no lookup, checked by the person's own rules:
+  - a long day is accepted with why;
+  - a value that breaks a rule is set by a person;
+  - the check that depends on it asks again, and is settled;
+  - the work is produced, then kept as a test case.
+- **A change asked of Silo,** with the stand-in model: made as a new draft, the version in use staying in use.
+
+Lookups are covered end to end by the server's skills tests and the 4100 walks: the browser test cell's supplier lookup
+found no records, which was not looked into.
+
