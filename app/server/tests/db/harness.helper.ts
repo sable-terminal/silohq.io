@@ -213,6 +213,10 @@ async function copyRows(from: string, to: string): Promise<CarryReport> {
     for (const q of sequences) {
       await target.query(`select setval('"${q.schema}"."${q.seq}"', greatest((select coalesce(max("${q.col}"), 0) from "${q.schema}"."${q.tab}"), 1))`);
     }
+    // Each organisation's system roles given what their definitions now hold (a permission added since: skills, 8 Dec 2026).
+    if ((await target.query<{ there: string | null }>("select to_regproc('iam.top_up_system_roles')::text as there")).rows[0]?.there != null) {
+      await target.query('select iam.top_up_system_roles()');
+    }
     return report;
   } finally {
     await source.end();

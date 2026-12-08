@@ -29,6 +29,15 @@ export const askTurnRepo = {
     return findRow(db, askTurnTable, key);
   },
 
+  /** What each thread holds, counted by tool and outcome (workspaces, 8 Dec 2026): references and counts only. */
+  async contentsOf(db: Queryable, threadIds: readonly string[]): Promise<{ threadId: string; tool: string; outcome: string; n: number }[]> {
+    if (threadIds.length === 0) return [];
+    const { rows } = await db.query(
+      `select thread_id as "threadId", tool, outcome, count(*)::int as n from workspace.ask_turns
+       where thread_id = any($1::uuid[]) group by thread_id, tool, outcome`, [threadIds]);
+    return rows as { threadId: string; tool: string; outcome: string; n: number }[];
+  },
+
   /** A thread's turns in order. */
   async listForThread(db: Queryable, threadId: string): Promise<AskTurn[]> {
     const { rows } = await db.query(

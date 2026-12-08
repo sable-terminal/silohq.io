@@ -64,6 +64,8 @@ export const storedExportSource = z.discriminatedUnion('kind', [
   z.strictObject({ kind: z.literal('file_conversion'), fileId: z.uuid() }),
   /** D422: what Ask made, played over time and kept as a video: only from Ask. */
   z.strictObject({ kind: z.literal('ask_artifact'), artifactId: z.uuid() }),
+  /** A skill's run (8 Dec 2026): its evidence, or a deliverable it produced: only from workspace. */
+  z.strictObject({ kind: z.literal('work_run'), workRunId: z.uuid() }),
   /** A person's dashboard as a document (D358): only from workspace, for the exporter's own dashboard. */
   z.strictObject({ kind: z.literal('dashboard'), membershipId: z.uuid() }),
 ]);
@@ -222,7 +224,8 @@ export const getFile = defineContract({
 
 /** The document itself, after the access and marking checks of spec 41.3. */
 export const downloadFile = defineContract({
-  service: 'files', name: 'downloadFile', method: 'GET', path: '/v1/files/:fileId/content', callers: CALLERS,
+  service: 'files', name: 'downloadFile', method: 'GET', path: '/v1/files/:fileId/content', // The workspace reads, as the person, what they give a skill's run (8 Dec 2026): the same access and marking checks.
+  callers: [...CALLERS, 'workspace'],
   context: 'organisation', idempotency: 'none', params: byFile,
   response: z.object({ name: z.string(), contentType: z.string(), size: z.int(), content: recordValue(z.base64()) }),
 });

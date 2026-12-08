@@ -1329,6 +1329,8 @@ insert into iam.permissions (id, category, scopeable, description) values
   ('report.save', 'standard', true, 'Creating, saving and sharing reports: documents with live tables and workbook figures (D233)'),
   ('process.save', 'standard', true, 'Creating, saving and sharing process analyses: process mining over events and captured changes (D234)'),
   ('pipeline.save', 'standard', true, 'Creating, previewing and running data pipelines into Import Siloes (D235)'),
+  ('skill.save', 'standard', true, 'Writing, trying and running skills: how a piece of work is done, kept and versioned, run under each person''s own access (8 Dec 2026)'),
+  ('skill.approve', 'standard', true, 'Approving a version of a skill so people run it, never one''s own (8 Dec 2026)'),
   ('model.save', 'standard', true, 'Creating, training, publishing and sharing machine learning models over object sets (D240)'),
   ('notebook.save', 'standard', true, 'Creating, saving and sharing notebooks: cells of objects, compiled questions, transforms, statistics and charts, run for whoever opens them (D239)'),
   ('ai_agent.save', 'standard', true, 'Creating, saving and sharing AI agents: a brief, the object types it works with and the Ask tools it may use; it answers in Ask under each person''s own access (D236)'),
@@ -1457,17 +1459,37 @@ insert into iam.permissions (id, category, scopeable, description) values
 --   the only one holding actuation.approve. Never granted by default (20.8): not even Super
 --   admin holds it, though a super admin may assign it. A physical connection is enabled only
 --   once someone holds it, so two-person physical approval (47.2) can always be met.
+-- The permissions each system role holds by its definition (8 Dec 2026: one list, read when an organisation's roles
+-- are seeded and when a kept organisation's roles are topped up after its data is carried over to a newer schema).
+create function iam.system_role_permissions(p_role text) returns text[]
+language plpgsql immutable
+set search_path = pg_catalog
+as $$
+declare
+  v_member text[] := array['query.compile', 'mutation.propose', 'object_set.save', 'canvas.save', 'canvas.share', 'clone.view', 'ontology.view', 'lineage.view', 'file.export', 'file.share', 'automation.create', 'connection.create', 'connector.build', 'lens.share', 'recognition.run', 'org.residency.view', 'app.create', 'app.share', 'workbook.save', 'report.save', 'process.save', 'pipeline.save', 'ai_agent.save', 'notebook.save', 'model.save', 'member.own_data', 'skill.save'];
+begin
+  return case p_role
+    when 'Member' then v_member
+    when 'Admin' then array['scope.manage', 'admin.delegate', 'member.invite', 'member.suspend', 'session.revoke', 'service_principal.manage', 'connection.grant', 'connection.manage', 'connection.credential.rotate', 'connection.reconnect', 'connector.verify', 'connector.heal_review', 'connector.enable_writes', 'connector.edit', 'agent.view', 'agent.enrol', 'agent.manage', 'automation.manage', 'app.manage', 'audit.read', 'estate.view', 'file.delete', 'file.manage', 'discovery.authorise', 'discovery.review', 'seat.allocate', 'silo.create', 'silo.import', 'silo.manage', 'stream.enable', 'stream.manage', 'scope.sharing.narrow', 'recognition.configure', 'marking.manage', 'member.model_read', 'skill.approve'] || v_member
+    when 'Security reviewer' then array['audit.read', 'audit.export', 'lineage.read', 'lineage.view', 'fde.view']
+    when 'Billing' then array['billing.manage', 'billing.view', 'tokens.purchase', 'seat.allocate', 'seat.release']
+    when 'Physical operations' then array['actuation.approve']
+    else array[]::text[]
+  end;
+end
+$$;
+
 create function iam.seed_system_roles(p_organisation_id uuid) returns void
 language plpgsql
 security definer
 set search_path = pg_catalog
 as $$
 declare
-  v_member      text[] := array['query.compile', 'mutation.propose', 'object_set.save', 'canvas.save', 'canvas.share', 'clone.view', 'ontology.view', 'lineage.view', 'file.export', 'file.share', 'automation.create', 'connection.create', 'connector.build', 'lens.share', 'recognition.run', 'org.residency.view', 'app.create', 'app.share', 'workbook.save', 'report.save', 'process.save', 'pipeline.save', 'ai_agent.save', 'notebook.save', 'model.save', 'member.own_data'];
-  v_admin       text[] := array['scope.manage', 'admin.delegate', 'member.invite', 'member.suspend', 'session.revoke', 'service_principal.manage', 'connection.grant', 'connection.manage', 'connection.credential.rotate', 'connection.reconnect', 'connector.verify', 'connector.heal_review', 'connector.enable_writes', 'connector.edit', 'agent.view', 'agent.enrol', 'agent.manage', 'automation.manage', 'app.manage', 'audit.read', 'estate.view', 'file.delete', 'file.manage', 'discovery.authorise', 'discovery.review', 'seat.allocate', 'silo.create', 'silo.import', 'silo.manage', 'stream.enable', 'stream.manage', 'scope.sharing.narrow', 'recognition.configure', 'marking.manage', 'member.model_read'] || v_member;
-  v_reviewer    text[] := array['audit.read', 'audit.export', 'lineage.read', 'lineage.view', 'fde.view'];
-  v_billing     text[] := array['billing.manage', 'billing.view', 'tokens.purchase', 'seat.allocate', 'seat.release'];
-  v_physical    text[] := array['actuation.approve'];
+  v_member      text[] := iam.system_role_permissions('Member');
+  v_admin       text[] := iam.system_role_permissions('Admin');
+  v_reviewer    text[] := iam.system_role_permissions('Security reviewer');
+  v_billing     text[] := iam.system_role_permissions('Billing');
+  v_physical    text[] := iam.system_role_permissions('Physical operations');
   v_super       uuid := platform.uuid_v7();
   v_admin_role  uuid := platform.uuid_v7();
   v_member_role uuid := platform.uuid_v7();
@@ -1494,6 +1516,27 @@ begin
     (p_organisation_id, v_super, v_super), (p_organisation_id, v_super, v_admin_role), (p_organisation_id, v_super, v_member_role),
     (p_organisation_id, v_super, v_reviewer_role), (p_organisation_id, v_super, v_billing_role), (p_organisation_id, v_super, v_physical_role),
     (p_organisation_id, v_admin_role, v_admin_role), (p_organisation_id, v_admin_role, v_member_role);
+end
+$$;
+
+-- A kept organisation's system roles given the permissions their definitions now hold (8 Dec 2026): run once a kept
+-- Silo's data has been carried over to a newer schema (npm run try), never taking a permission away.
+create function iam.top_up_system_roles() returns integer
+language plpgsql
+security definer
+set search_path = pg_catalog
+as $$
+declare
+  v_added integer;
+begin
+  insert into iam.role_permissions (organisation_id, role_id, permission_id)
+  select r.organisation_id, r.id, p.id from iam.roles r
+    join iam.permissions p on (r.name = 'Super admin' and p.category <> 'silo_staff' and p.id <> 'actuation.approve')
+      or p.id = any (iam.system_role_permissions(r.name))
+   where r.system_role
+  on conflict do nothing;
+  get diagnostics v_added = row_count;
+  return v_added;
 end
 $$;
 
@@ -10860,6 +10903,7 @@ create trigger app_drafting_frozen before update on workspace.app_drafting
 grant select, insert, update on workspace.app_drafting to silo_app;
 grant select on workspace.app_drafting to silo_report;
 
+
 -- ---------------------------------------------------------------------------
 -- workspace.favourites: a preference nothing references. Unfavourite is a delete.
 create table workspace.favourites (
@@ -11392,6 +11436,163 @@ create trigger ask_artifact_versions_purge_only before update on workspace.ask_a
 grant select, insert on workspace.ask_artifact_versions to silo_app;
 grant select (id, organisation_id, artifact_id, version, parent_version, made_by, turn_sequence, change, created_at)
   on workspace.ask_artifact_versions to silo_report;
+
+-- ---------------------------------------------------------------------------
+-- workspace.skills, workspace.skill_versions, workspace.work_runs, workspace.work_decisions (8 Dec 2026): how a piece of
+-- work is done, kept and versioned, and each time it is done (docs/siloWorkProgramme.doc.md). A version's procedure is
+-- words for people and Silo's AI; its definition is what the engine runs: names and rules, never a record. A run keeps
+-- references (the files given, the evidence and deliverables in Files) and counts; the values it found are in its
+-- evidence file, governed as every export is. A decision is a person's: their value, their note.
+create table workspace.skills (
+  id                  uuid primary key,
+  organisation_id     uuid not null references iam.organisations (id),
+  owner_membership_id uuid not null,
+  name                text not null check (length(btrim(name)) between 1 and 200),
+  description         text check (description is null or length(description) <= 1000),
+  approved_version    integer check (approved_version >= 1),
+  origin              text not null check (origin in ('person', 'silo', 'run', 'import')),
+  created_at          timestamptz not null default now(),
+  updated_at          timestamptz not null default now(),
+  archived_at         timestamptz,
+  lock_version        integer not null default 1,
+  unique (organisation_id, id),
+  foreign key (organisation_id, owner_membership_id) references iam.memberships (organisation_id, id)
+);
+comment on table workspace.skills is
+  'A way of doing a piece of work, kept: its versions, the one approved, and where it came from (a person, Silo, a run, an import).';
+create index skills_organisation on workspace.skills (organisation_id, updated_at desc) where archived_at is null;
+select platform.add_updated_at_trigger('workspace.skills');
+select platform.enable_tenant_rls('workspace.skills');
+create trigger skills_frozen before update on workspace.skills
+  for each row execute function platform.freeze_columns('id', 'organisation_id', 'origin', 'created_at');
+grant select, insert, update on workspace.skills to silo_app;
+grant select on workspace.skills to silo_report;
+
+create table workspace.skill_versions (
+  id              uuid primary key,
+  organisation_id uuid not null references iam.organisations (id),
+  skill_id        uuid not null,
+  version         integer not null check (version >= 1),
+  state           text not null default 'draft' check (state in ('draft', 'review', 'approved', 'returned', 'superseded')),
+  procedure       text not null default '' check (length(procedure) <= 100000),
+  definition      jsonb not null,
+  findings        jsonb not null default '[]',
+  origin          text not null check (origin in ('person', 'silo', 'run', 'import', 'improvement')),
+  based_on        integer check (based_on >= 1),
+  change_note     text check (change_note is null or length(change_note) <= 2000),
+  authored_by     uuid not null,
+  reviewed_by     uuid,
+  reviewed_at     timestamptz,
+  created_at      timestamptz not null default now(),
+  lock_version    integer not null default 1,
+  unique (organisation_id, id),
+  unique (organisation_id, skill_id, version),
+  foreign key (organisation_id, skill_id) references workspace.skills (organisation_id, id),
+  foreign key (organisation_id, authored_by) references iam.memberships (organisation_id, id),
+  foreign key (organisation_id, reviewed_by) references iam.memberships (organisation_id, id),
+  -- Nobody approves their own version.
+  check (reviewed_by is null or reviewed_by <> authored_by),
+  check ((reviewed_by is null) = (reviewed_at is null))
+);
+comment on table workspace.skill_versions is
+  'A version of a skill: its procedure in words and its definition (names and rules, never a record). Approved, it never changes.';
+create unique index skill_versions_one_open on workspace.skill_versions (organisation_id, skill_id)
+  where state in ('draft', 'review', 'returned');
+select platform.enable_tenant_rls('workspace.skill_versions');
+create trigger skill_versions_frozen before update on workspace.skill_versions
+  for each row execute function platform.freeze_columns('id', 'organisation_id', 'skill_id', 'version', 'origin', 'authored_by', 'created_at');
+grant select, insert, update on workspace.skill_versions to silo_app;
+grant select on workspace.skill_versions to silo_report;
+
+-- A skill's own files (8 Dec 2026): the organisation's templates and references a version names, kept with the skill
+-- so it travels whole (exported and imported as a folder). Never changed; a new file for a changed template.
+create table workspace.skill_files (
+  id              uuid primary key,
+  organisation_id uuid not null references iam.organisations (id),
+  skill_id        uuid not null,
+  name            text not null check (length(btrim(name)) between 1 and 200),
+  content_type    text not null check (length(content_type) <= 200),
+  bytes           bytea not null check (octet_length(bytes) between 1 and 10485760),
+  sha256          text not null check (sha256 ~ '^[0-9a-f]{64}$'),
+  created_by      uuid not null,
+  created_at      timestamptz not null default now(),
+  unique (organisation_id, id),
+  foreign key (organisation_id, skill_id) references workspace.skills (organisation_id, id),
+  foreign key (organisation_id, created_by) references iam.memberships (organisation_id, id)
+);
+comment on table workspace.skill_files is
+  'A template or reference a skill names (the organisation''s own document, not a record), kept with it. Never changed.';
+create index skill_files_skill on workspace.skill_files (organisation_id, skill_id);
+create index skill_files_created_by on workspace.skill_files (organisation_id, created_by);
+select platform.enable_tenant_rls('workspace.skill_files');
+create trigger skill_files_no_update before update on workspace.skill_files
+  for each row execute function platform.reject_ledger_change('strict');
+grant select, insert on workspace.skill_files to silo_app;
+grant select (id, organisation_id, skill_id, name, content_type, sha256, created_by, created_at) on workspace.skill_files to silo_report;
+
+create table workspace.work_runs (
+  id                   uuid primary key,
+  organisation_id      uuid not null references iam.organisations (id),
+  owner_membership_id  uuid not null,
+  skill_id             uuid not null,
+  skill_version        integer not null check (skill_version >= 1),
+  thread_id            uuid,
+  inputs               jsonb not null default '{}',
+  state                text not null default 'queued'
+                       check (state in ('queued', 'working', 'review', 'produced', 'failed', 'cancelled')),
+  job_id               uuid,
+  evidence_file_id     uuid,
+  deliverable_file_ids jsonb not null default '[]',
+  counts               jsonb not null default '{}',
+  failure_code         text,
+  failure_message      text check (failure_message is null or length(failure_message) <= 500),
+  created_at           timestamptz not null default now(),
+  finished_at          timestamptz,
+  produced_at          timestamptz,
+  lock_version         integer not null default 1,
+  unique (organisation_id, id),
+  foreign key (organisation_id, owner_membership_id) references iam.memberships (organisation_id, id),
+  foreign key (organisation_id, skill_id) references workspace.skills (organisation_id, id),
+  foreign key (organisation_id, thread_id) references workspace.ask_threads (organisation_id, id)
+);
+comment on table workspace.work_runs is
+  'A skill done once: the files and values given (references and the person''s own words), its evidence and deliverables in Files, counts.';
+comment on column workspace.work_runs.inputs is
+  'By input key: a file in Files (its id) for a table or a document, or the person''s own value. Never a record read from a system.';
+create index work_runs_mine on workspace.work_runs (organisation_id, owner_membership_id, created_at desc);
+create index work_runs_skill on workspace.work_runs (organisation_id, skill_id, created_at desc);
+create index work_runs_thread on workspace.work_runs (organisation_id, thread_id) where thread_id is not null;
+select platform.enable_tenant_rls('workspace.work_runs');
+create trigger work_runs_frozen before update on workspace.work_runs
+  for each row execute function platform.freeze_columns('id', 'organisation_id', 'owner_membership_id', 'skill_id', 'skill_version', 'created_at');
+grant select, insert, update on workspace.work_runs to silo_app;
+grant select on workspace.work_runs to silo_report;
+
+create table workspace.work_decisions (
+  id              uuid primary key,
+  organisation_id uuid not null references iam.organisations (id),
+  run_id          uuid not null,
+  item            integer not null check (item >= -1),
+  field           text check (field is null or length(field) <= 80),
+  decision        text not null check (decision in ('confirm', 'set', 'exclude', 'choose')),
+  value           jsonb,
+  note            text check (note is null or length(note) <= 1000),
+  decided_by      uuid not null,
+  decided_at      timestamptz not null default now(),
+  unique (organisation_id, id),
+  foreign key (organisation_id, run_id) references workspace.work_runs (organisation_id, id),
+  foreign key (organisation_id, decided_by) references iam.memberships (organisation_id, id)
+);
+comment on table workspace.work_decisions is
+  'A person''s decision on what a run flagged: a value set, a record chosen, a flag accepted or an item left out. Kept, never changed.';
+create index work_decisions_run on workspace.work_decisions (organisation_id, run_id, decided_at);
+select platform.enable_tenant_rls('workspace.work_decisions');
+create trigger work_decisions_no_update before update on workspace.work_decisions
+  for each row execute function platform.reject_ledger_change('strict');
+create trigger work_decisions_no_delete before delete on workspace.work_decisions
+  for each row execute function platform.reject_ledger_change('strict');
+grant select, insert on workspace.work_decisions to silo_app;
+grant select on workspace.work_decisions to silo_report;
 
 -- ---------------------------------------------------------------------------
 -- workspace.text_findings (D400)
@@ -14773,6 +14974,8 @@ create table files.file_provenance (
   source_dashboard_membership_id uuid,
   -- What Ask made, played over time and kept as a video (D422).
   source_ask_artifact_id   uuid,
+  -- A skill's run: its evidence or a deliverable (8 Dec 2026).
+  source_work_run_id       uuid,
   source_kind              text not null generated always as (
                              case
                                when source_saved_view_id is not null then 'view'
@@ -14791,10 +14994,11 @@ create table files.file_provenance (
                                when source_file_id is not null then 'file_conversion'
                                when source_dashboard_membership_id is not null then 'dashboard'
                                when source_ask_artifact_id is not null then 'ask_artifact'
+                               when source_work_run_id is not null then 'work_run'
                              end) stored
                              check (source_kind in ('view', 'finding', 'ranking', 'receipt', 'scenario_run',
                                                     'cron_report', 'canvas_view', 'lineage', 'app_package', 'workbook', 'report',
-                                                    'process_analysis', 'notebook', 'file_conversion', 'dashboard', 'ask_artifact')),
+                                                    'process_analysis', 'notebook', 'file_conversion', 'dashboard', 'ask_artifact', 'work_run')),
   run_reference            uuid,
   produced_at              timestamptz not null,
   primary key (organisation_id, file_id),
@@ -14821,7 +15025,9 @@ create table files.file_provenance (
                       source_simulation_run_id, source_automation_run_id, source_canvas_view_id,
                       source_lineage_node_id, source_app_version_id, source_workbook_id, source_report_id,
                       source_process_analysis_id, source_notebook_id, source_file_id, source_dashboard_membership_id,
-                      source_ask_artifact_id) = 1)
+                      source_ask_artifact_id, source_work_run_id) = 1),
+  constraint file_provenance_source_work_run_fkey
+    foreign key (organisation_id, source_work_run_id) references workspace.work_runs (organisation_id, id)
 );
 comment on table files.file_provenance is
   'Which source and run produced a file, when; kept after the source is removed.';
@@ -14853,6 +15059,8 @@ create index file_provenance_process_analysis on files.file_provenance (organisa
   where source_process_analysis_id is not null;
 create index file_provenance_notebook on files.file_provenance (organisation_id, source_notebook_id)
   where source_notebook_id is not null;
+create index file_provenance_work_run on files.file_provenance (organisation_id, source_work_run_id)
+  where source_work_run_id is not null;
 -- D422: a replay of what Ask made, kept as a video.
 alter table files.file_provenance
   add constraint file_provenance_source_ask_artifact_fkey

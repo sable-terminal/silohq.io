@@ -42,6 +42,10 @@ export const WORKSPACE_EVENTS = [
   'function_eval_created', 'function_eval_case_added', 'function_eval_case_removed', 'function_eval_run', 'function_eval_archived',
   // Shell (33.11)
   'terminology_skin_set', 'terminology_skin_superseded', 'ask_scope_widened', 'palette_command_run',
+  // Skills and their runs (8 Dec 2026): a skill made, a version saved, submitted, approved or returned; a run started,
+  // decided on and produced.
+  'skill_created', 'skill_version_saved', 'skill_version_submitted', 'skill_version_approved', 'skill_version_returned',
+  'work_run_started', 'work_run_decided', 'work_run_produced',
 ] as const;
 export type WorkspaceEventName = (typeof WORKSPACE_EVENTS)[number];
 

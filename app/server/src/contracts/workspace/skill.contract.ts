@@ -111,8 +111,9 @@ export const deliverableValue = z.strictObject({
 export const skillDeliverable = z.strictObject({
   key, name: label, kind: z.enum(['spreadsheet', 'document']),
   /**
-   * The person's own Word or Excel template (a file in Files): {{items.<field>}} in a repeated row,
-   * {{flags.<item_label|field|message>}} for what was flagged, {{<value>}} for a one-value placeholder. Absent, a
+   * The person's own Word or Excel template (one of the skill's own files): {{items.<field>}} in a repeated row,
+   * {{flags.<item_label|field|message|decision>}} for what was flagged, {{<value>}} for a one-value placeholder, and
+   * {{markings}} where what it holds is marked (a template with no place for them is refused when it would be). Absent, a
    * spreadsheet of the columns named, one row per item.
    */
   template: z.uuid().optional(),

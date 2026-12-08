@@ -48,4 +48,15 @@ export const askArtifactRepo = {
   ): Promise<AskArtifact | undefined> {
     return updateRow(db, askArtifactTable, { id }, changes);
   },
+
+  /** The version shown of each thing Ask made in these threads: its outline (references, no words), and whether it was kept. */
+  async shownIn(db: Queryable, threadIds: readonly string[]): Promise<{ threadId: string; outline: unknown; kept: boolean }[]> {
+    if (threadIds.length === 0) return [];
+    const { rows } = await db.query(
+      `select a.thread_id as "threadId", v.outline, (a.kept_report_id is not null or a.kept_workbook_id is not null or a.kept_notebook_id is not null) as kept
+       from workspace.ask_artifacts a join workspace.ask_artifact_versions v
+         on v.organisation_id = a.organisation_id and v.artifact_id = a.id and v.version = a.current_version
+       where a.thread_id = any($1::uuid[])`, [threadIds]);
+    return rows as { threadId: string; outline: unknown; kept: boolean }[];
+  },
 };

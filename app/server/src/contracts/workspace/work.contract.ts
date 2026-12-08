@@ -1,0 +1,195 @@
+// Skills and their runs (8 Dec 2026; docs/siloWorkProgramme.doc.md J2, J3): the organisation's library of ways to do a
+// piece of work, each versioned and approved by someone who did not write it; and each time one is done, run as the
+// person who runs it, its evidence (every value with where it came from and what is flagged) kept in Files, people's
+// decisions on what is flagged, and the deliverables produced once nothing is open.
+
+import { z } from 'zod';
+import { defineContract } from '../endpoint.contract.ts';
+import { recordValue } from '../../utils/recordValue.util.ts';
+import { skillDefinition, skillFinding } from './skill.contract.ts';
+
+const CALLERS = ['gateway'] as const;
+const scalar = z.union([z.string().max(2_000), z.number(), z.boolean(), z.null()]);
+
+export const skillView = z.object({
+  id: z.uuid(), name: z.string(), description: z.string().nullable(), ownerMembershipId: z.uuid(),
+  origin: z.enum(['person', 'silo', 'run', 'import']),
+  /** The version people run; null until one is approved. */
+  approvedVersion: z.int().nullable(),
+  /** The version being worked on, where there is one. */
+  open: z.object({ version: z.int(), state: z.enum(['draft', 'review', 'returned']), findings: z.int() }).nullable(),
+  createdAt: z.string(), updatedAt: z.string(), lockVersion: z.int(),
+});
+export type SkillView = z.infer<typeof skillView>;
+
+export const skillVersionView = z.object({
+  id: z.uuid(), skillId: z.uuid(), version: z.int(), state: z.enum(['draft', 'review', 'approved', 'returned', 'superseded']),
+  /** SKILL.md: the procedure in words. */
+  procedure: z.string(),
+  definition: z.record(z.string(), z.json()),
+  findings: z.array(skillFinding),
+  origin: z.enum(['person', 'silo', 'run', 'import', 'improvement']),
+  basedOn: z.int().nullable(), changeNote: z.string().nullable(),
+  authoredBy: z.uuid(), reviewedBy: z.uuid().nullable(), reviewedAt: z.string().nullable(), createdAt: z.string(), lockVersion: z.int(),
+});
+export type SkillVersionView = z.infer<typeof skillVersionView>;
+
+const skillParams = z.strictObject({ skillId: z.uuid() });
+const versionParams = z.strictObject({ skillId: z.uuid(), version: z.coerce.number().int().min(1) });
+const draftBody = z.strictObject({
+  procedure: z.string().max(100_000),
+  /** As written: saved with what is wrong with it, and refused for review until it is right. */
+  definition: z.record(z.string(), z.json()),
+  changeNote: z.string().trim().max(2_000).optional(),
+});
+
+export const listSkills = defineContract({
+  service: 'workspace', name: 'listSkills', method: 'GET', path: '/v1/skills', callers: CALLERS,
+  context: 'organisation', idempotency: 'none',
+  query: z.strictObject({ limit: z.coerce.number().int().min(1).max(500).default(200) }),
+  response: z.object({ skills: z.array(skillView) }),
+});
+
+export const getSkill = defineContract({
+  service: 'workspace', name: 'getSkill', method: 'GET', path: '/v1/skills/:skillId', callers: CALLERS,
+  context: 'organisation', idempotency: 'none', params: skillParams,
+  response: z.object({ skill: skillView, versions: z.array(skillVersionView.omit({ procedure: true, definition: true })) }),
+});
+
+export const getSkillVersion = defineContract({
+  service: 'workspace', name: 'getSkillVersion', method: 'GET', path: '/v1/skills/:skillId/versions/:version', callers: CALLERS,
+  context: 'organisation', idempotency: 'none', params: versionParams, response: skillVersionView,
+});
+
+export const createSkill = defineContract({
+  service: 'workspace', name: 'createSkill', method: 'POST', path: '/v1/skills', callers: CALLERS,
+  context: 'organisation', idempotency: 'keyed',
+  body: draftBody.extend({ name: z.string().trim().min(1).max(200), description: z.string().trim().max(1_000).optional() }),
+  response: z.object({ skill: skillView, version: skillVersionView }), status: 201,
+  maxBodyBytes: 1024 * 1024,
+});
+
+/** The version being worked on saved; after an approval, a new version from it. */
+export const saveSkillDraft = defineContract({
+  service: 'workspace', name: 'saveSkillDraft', method: 'PUT', path: '/v1/skills/:skillId/draft', callers: CALLERS,
+  context: 'organisation', idempotency: 'none', params: skillParams,
+  body: draftBody.extend({ lockVersion: z.int().min(1).optional() }),
+  response: skillVersionView, maxBodyBytes: 1024 * 1024,
+});
+
+export const submitSkillVersion = defineContract({
+  service: 'workspace', name: 'submitSkillVersion', method: 'POST', path: '/v1/skills/:skillId/versions/:version/submission', callers: CALLERS,
+  context: 'organisation', idempotency: 'none', params: versionParams, body: z.strictObject({ lockVersion: z.int().min(1) }), response: skillVersionView,
+});
+
+/** Approved by someone who did not write it: the version people run from now; the one before is kept. */
+export const decideSkillVersion = defineContract({
+  service: 'workspace', name: 'decideSkillVersion', method: 'POST', path: '/v1/skills/:skillId/versions/:version/decision', callers: CALLERS,
+  context: 'organisation', idempotency: 'none', params: versionParams,
+  body: z.strictObject({ decision: z.enum(['approve', 'return']), lockVersion: z.int().min(1) }), response: skillVersionView,
+});
+
+/** A template or reference kept with a skill; for a Word or Excel file, what it asks for. */
+export const skillFileView = z.object({
+  id: z.uuid(), name: z.string(), contentType: z.string(), createdAt: z.string(),
+  fields: z.object({ kind: z.enum(['docx', 'xlsx']), values: z.array(z.string()), lists: z.record(z.string(), z.array(z.string())) }).nullable(),
+});
+export type SkillFileView = z.infer<typeof skillFileView>;
+
+export const addSkillFile = defineContract({
+  service: 'workspace', name: 'addSkillFile', method: 'POST', path: '/v1/skills/:skillId/files', callers: CALLERS,
+  context: 'organisation', idempotency: 'none', params: skillParams,
+  body: z.strictObject({ name: z.string().trim().min(1).max(200), contentBase64: z.base64().min(4).max(14_000_000) }),
+  response: skillFileView, status: 201, maxBodyBytes: 14_100_000,
+});
+
+export const listSkillFiles = defineContract({
+  service: 'workspace', name: 'listSkillFiles', method: 'GET', path: '/v1/skills/:skillId/files', callers: CALLERS,
+  context: 'organisation', idempotency: 'none', params: skillParams,
+  response: z.object({ files: z.array(skillFileView) }),
+});
+
+// ----------------------------------------------------------------------------- runs
+
+export const WORK_RUN_STATES = ['queued', 'working', 'review', 'produced', 'failed', 'cancelled'] as const;
+
+export const workRunView = z.object({
+  id: z.uuid(), skillId: z.uuid(), skillName: z.string(), skillVersion: z.int(), threadId: z.uuid().nullable(),
+  state: z.enum(WORK_RUN_STATES),
+  /** How far it has got while working. */
+  stage: z.string().nullable(),
+  inputs: z.record(z.string(), z.union([z.strictObject({ fileId: z.uuid(), name: z.string().nullable() }), z.strictObject({ value: scalar })])),
+  counts: z.object({ items: z.int(), ok: z.int(), flagged: z.int(), open: z.int() }).nullable(),
+  evidenceFileId: z.uuid().nullable(),
+  deliverables: z.array(z.object({ key: z.string(), name: z.string(), fileId: z.uuid() })),
+  failureMessage: z.string().nullable(),
+  createdAt: z.string(), finishedAt: z.string().nullable(), producedAt: z.string().nullable(), lockVersion: z.int(),
+});
+export type WorkRunView = z.infer<typeof workRunView>;
+
+const runParams = z.strictObject({ runId: z.uuid() });
+
+export const startWorkRun = defineContract({
+  service: 'workspace', name: 'startWorkRun', method: 'POST', path: '/v1/work-runs', callers: CALLERS,
+  context: 'organisation', idempotency: 'keyed',
+  body: z.strictObject({
+    skillId: z.uuid(),
+    /** An approved version; or, for its author or a reviewer trying it, the version being worked on. Absent: the approved one. */
+    version: z.int().min(1).optional(),
+    /**
+     * By input key: a file in Files, a spreadsheet or document given now (kept in Files with the run: record values), or a
+     * value.
+     */
+    inputs: z.record(z.string().regex(/^[a-z][a-z0-9_]{0,63}$/), z.union([
+      z.strictObject({ fileId: z.uuid() }), z.strictObject({ upload: z.strictObject({ name: z.string().trim().min(1).max(200), contentBase64: recordValue(z.base64().min(4).max(5_000_000)) }) }),
+      z.strictObject({ value: scalar }),
+    ])),
+    threadId: z.uuid().optional(),
+  }),
+  response: workRunView, status: 201, maxBodyBytes: 16 * 1024 * 1024,
+});
+
+export const listWorkRuns = defineContract({
+  service: 'workspace', name: 'listWorkRuns', method: 'GET', path: '/v1/work-runs', callers: CALLERS,
+  context: 'organisation', idempotency: 'none',
+  query: z.strictObject({ limit: z.coerce.number().int().min(1).max(200).default(50) }),
+  response: z.object({ runs: z.array(workRunView) }),
+});
+
+/** A run, with its evidence as it was worked out (record values, read for the person from Files) and the decisions made. */
+export const getWorkRun = defineContract({
+  service: 'workspace', name: 'getWorkRun', method: 'GET', path: '/v1/work-runs/:runId', callers: CALLERS,
+  context: 'organisation', idempotency: 'none', params: runParams,
+  response: z.object({
+    run: workRunView,
+    evidence: recordValue(z.record(z.string(), z.json())).nullable(),
+    decisions: z.array(z.object({ item: z.int(), field: z.string().nullable(), decision: z.enum(['confirm', 'set', 'exclude', 'choose']), value: z.json().nullable(), note: z.string().nullable(), decidedBy: z.uuid(), decidedAt: z.string() })),
+  }),
+});
+
+/** People's decisions on what is flagged, recorded; the run worked out again with them. */
+export const decideWorkRun = defineContract({
+  service: 'workspace', name: 'decideWorkRun', method: 'POST', path: '/v1/work-runs/:runId/decisions', callers: CALLERS,
+  context: 'organisation', idempotency: 'none', params: runParams,
+  body: z.strictObject({
+    decisions: z.array(z.strictObject({
+      item: z.int().min(-1), field: z.string().max(80).nullable(), decision: z.enum(['confirm', 'set', 'exclude', 'choose']),
+      value: scalar.optional(), note: z.string().trim().max(1_000).optional(),
+    })).min(1).max(500),
+    lockVersion: z.int().min(1),
+  }),
+  response: workRunView,
+});
+
+/** The deliverables produced, once nothing is open: each filled from the settled values, in Files. */
+export const produceWorkRun = defineContract({
+  service: 'workspace', name: 'produceWorkRun', method: 'POST', path: '/v1/work-runs/:runId/production', callers: CALLERS,
+  context: 'organisation', idempotency: 'none', params: runParams,
+  body: z.strictObject({
+    /** What a person enters for each deliverable's one-value placeholders that a person gives, by key. */
+    entered: z.record(z.string().regex(/^[a-z][a-z0-9_]{0,63}$/), scalar).default({}),
+    lockVersion: z.int().min(1),
+  }),
+  response: workRunView,
+  timeoutMs: 120_000,
+});

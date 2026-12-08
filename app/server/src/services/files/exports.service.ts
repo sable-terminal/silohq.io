@@ -79,7 +79,7 @@ export async function createExportFile(deps: FilesDeps, ctx: Context & Pick<Hand
     throw new AppError('forbidden', 'an app package is exported through Studio', { code: 'files.app_package_source_refused' });
   }
   if ((input.source.kind === 'workbook' || input.source.kind === 'report' || input.source.kind === 'process_analysis' || input.source.kind === 'notebook'
-    || input.source.kind === 'dashboard') && ctx.caller !== 'workspace') {
+    || input.source.kind === 'dashboard' || input.source.kind === 'work_run') && ctx.caller !== 'workspace') {
     throw new AppError('forbidden', 'a workbook is exported through its workbook', { code: 'files.workbook_source_refused' });
   }
   if (input.source.kind === 'dashboard' && input.source.membershipId !== actor.membershipId) {
@@ -150,6 +150,7 @@ export async function createExportFile(deps: FilesDeps, ctx: Context & Pick<Hand
         sourceFileId: input.source.kind === 'file_conversion' ? input.source.fileId : null,
         sourceDashboardMembershipId: input.source.kind === 'dashboard' ? input.source.membershipId : null,
         sourceAskArtifactId: input.source.kind === 'ask_artifact' ? input.source.artifactId : null,
+        sourceWorkRunId: input.source.kind === 'work_run' ? input.source.workRunId : null,
         sourceFindingId: null, sourceDetectorRunId: null, sourceReceiptId: null, sourceSimulationRunId: null,
         runReference: input.runReference ?? null, producedAt: new Date(now).toISOString(),
       });

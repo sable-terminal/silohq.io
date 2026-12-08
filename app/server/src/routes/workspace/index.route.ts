@@ -3,6 +3,9 @@
 // sharing policy, re-run under the opener's own access, favourited onto a dashboard, and
 // transferred to the admin above a removed member.
 
+import * as wk from '../../contracts/workspace/work.contract.ts';
+import { workController } from '../../controllers/workspace/work.controller.ts';
+import { workRunJob } from '../../services/workspace/skills.service.ts';
 import { cancelBackgroundJob, listMyBackgroundJobs, readBackgroundJob } from '../../contracts/workspace/backgroundJob.contract.ts';
 import { recordWorkspaceInteraction } from '../../contracts/workspace/interaction.contract.ts';
 import {
@@ -72,17 +75,24 @@ export function createWorkspaceService(options: WorkspaceOptions = {}) {
       };
       // Background work (4 Dec 2026): what a system's text holds found and kept after the request returns, as whoever asked.
       const jobs = jobWorker({ databases: deps.databases, services: deps.services, logger: deps.logger }, {
-        service: 'workspace', handlers: [...textFindingJobs(workspace), ...ownDocumentJobs(workspace), trainingJob(workspace), evalRunJob(workspace), exportJob(workspace)], concurrency: 4,
+        service: 'workspace', handlers: [...textFindingJobs(workspace), ...ownDocumentJobs(workspace), trainingJob(workspace), evalRunJob(workspace), exportJob(workspace), workRunJob(workspace)], concurrency: 4,
       });
       workspace.wake = () => jobs.wake();
       const c = workspaceController(workspace);
       const metrology = metrologyController(workspace);
+      // Skills and their runs (8 Dec 2026).
+      const work = workController(workspace);
       const workers = [jobs, ...(options.sweep === false ? []
         : [pipelineDueWorker(workspace, { tickMs: options.sweepTickMs ?? 15_000, batch: 20, concurrency: 2, now: options.now ?? Date.now })])];
       return {
         workers,
         routes: [
           route(recordWorkspaceInteraction, c.recordWorkspaceInteraction),
+          route(wk.listSkills, work.listSkills), route(wk.getSkill, work.getSkill), route(wk.getSkillVersion, work.getSkillVersion), route(wk.createSkill, work.createSkill),
+          route(wk.saveSkillDraft, work.saveSkillDraft), route(wk.submitSkillVersion, work.submitSkillVersion), route(wk.decideSkillVersion, work.decideSkillVersion),
+          route(wk.addSkillFile, work.addSkillFile), route(wk.listSkillFiles, work.listSkillFiles),
+          route(wk.startWorkRun, work.startWorkRun), route(wk.listWorkRuns, work.listWorkRuns), route(wk.getWorkRun, work.getWorkRun),
+          route(wk.decideWorkRun, work.decideWorkRun), route(wk.produceWorkRun, work.produceWorkRun),
           route(wb.createWorkbook, c.createWorkbook), route(wb.listWorkbooks, c.listWorkbooks), route(wb.getWorkbook, c.getWorkbook),
           route(wb.saveWorkbook, c.saveWorkbook), route(wb.readWorkbookRanges, c.readWorkbookRanges), route(wb.copyWorkbook, c.copyWorkbook), route(wb.writeAskWorkbook, c.writeAskWorkbook),
           route(wb.archiveWorkbook, c.archiveWorkbook), route(wb.shareWorkbook, c.shareWorkbook), route(wb.revokeWorkbookShare, c.revokeWorkbookShare),

@@ -39,7 +39,8 @@ import type * as m34 from '../../../server/src/contracts/gateway/studioRoutes.co
 import type * as m35 from '../../../server/src/contracts/gateway/supportRoutes.contract.ts';
 import type * as m36 from '../../../server/src/contracts/gateway/tenancyRoutes.contract.ts';
 import type * as m37 from '../../../server/src/contracts/gateway/warehouseRoutes.contract.ts';
-import type * as m38 from '../../../server/src/contracts/gateway/workspaceRoutes.contract.ts';
+import type * as m38 from '../../../server/src/contracts/gateway/workRoutes.contract.ts';
+import type * as m39 from '../../../server/src/contracts/gateway/workspaceRoutes.contract.ts';
 
 export const ROUTES = {
   abandonAppBranch: { method: 'POST', path: '/api/v1/studio/apps/:appId/branches/:branchId/abandon', keyed: false, session: 'complete', access: 'own', writes: true },
@@ -62,6 +63,7 @@ export const ROUTES = {
   addMySet: { method: 'PUT', path: '/api/v1/my-model/sets', keyed: false, session: 'complete', access: 'own', writes: true },
   addScopeMember: { method: 'POST', path: '/api/v1/admin/scope-memberships', keyed: false, session: 'complete', access: { permission: 'scope.manage' }, writes: true },
   addShortcut: { method: 'POST', path: '/api/v1/workspace/shortcuts', keyed: false, session: 'complete', access: 'own', writes: true },
+  addSkillFile: { method: 'POST', path: '/api/v1/skills/:skillId/files', keyed: false, session: 'complete', access: { permission: 'skill.save' }, writes: true },
   allocateSeatPool: { method: 'POST', path: '/api/v1/seats/pools', keyed: false, session: 'complete', access: 'service', writes: true },
   allowPersonalProvider: { method: 'PUT', path: '/api/v1/personal-providers/:slug', keyed: false, session: 'complete', access: { permission: 'connection.manage' }, writes: true },
   anchorAssetModelNodes: { method: 'POST', path: '/api/v1/canvas/asset-models/:assetModelId/node-anchors', keyed: false, session: 'complete', access: { permission: 'asset.upload' }, writes: true },
@@ -195,6 +197,7 @@ export const ROUTES = {
   createServicePrincipal: { method: 'POST', path: '/api/v1/governance/service-principals', keyed: false, session: 'complete', access: { permission: 'service_principal.manage' }, writes: true },
   createSiloSource: { method: 'POST', path: '/api/v1/import-siloes/:siloId/sources', keyed: false, session: 'complete', access: { permission: 'silo.import' }, writes: true },
   createSimulationBranch: { method: 'POST', path: '/api/v1/simulation/branches', keyed: false, session: 'complete', access: { permission: 'scenario.stage' }, writes: true },
+  createSkill: { method: 'POST', path: '/api/v1/skills', keyed: true, session: 'complete', access: { permission: 'skill.save' }, writes: true },
   createWarehouse: { method: 'POST', path: '/api/v1/warehouses', keyed: true, session: 'complete', access: { permission: 'silo.create' }, writes: true },
   createWorkbook: { method: 'POST', path: '/api/v1/workbooks', keyed: true, session: 'complete', access: { permission: 'workbook.save' }, writes: true },
   createWorkspaceAnalysis: { method: 'POST', path: '/api/v1/workspace/analyses', keyed: false, session: 'complete', access: { permission: 'ontology.view' }, writes: true },
@@ -207,6 +210,8 @@ export const ROUTES = {
   decideHealProposal: { method: 'POST', path: '/api/v1/connect/heal-proposals/:proposalId/decision', keyed: false, session: 'complete', access: { permission: 'connector.heal_review' }, writes: true },
   decideOperatorAccessSession: { method: 'POST', path: '/api/v1/operator-access/sessions/:sessionId/decision', keyed: false, session: 'complete', access: { permission: 'org.operator_access.approve' }, writes: true },
   decideRevertConflicts: { method: 'POST', path: '/api/v1/actions/reverts/:revertId/decisions', keyed: false, session: 'complete', access: { permission: 'mutation.revert' }, writes: true },
+  decideSkillVersion: { method: 'POST', path: '/api/v1/skills/:skillId/versions/:version/decision', keyed: false, session: 'complete', access: { permission: 'skill.approve' }, writes: true },
+  decideWorkRun: { method: 'POST', path: '/api/v1/work-runs/:runId/decisions', keyed: false, session: 'complete', access: { permission: 'skill.save' }, writes: true },
   declareFieldAuthority: { method: 'POST', path: '/api/v1/resolution/authorities', keyed: true, session: 'complete', access: { permission: 'authority.declare' }, writes: true },
   declarePurpose: { method: 'POST', path: '/api/v1/purpose-sessions', keyed: false, session: 'complete', access: 'own', writes: true },
   declareWritablePoint: { method: 'POST', path: '/api/v1/connect/connections/:connectionId/writable-points', keyed: false, session: 'complete', access: 'service', writes: true },
@@ -320,10 +325,13 @@ export const ROUTES = {
   getSiloesSetting: { method: 'GET', path: '/api/v1/siloes/setting', keyed: false, session: 'complete', access: { permission: 'silo.manage' }, writes: false },
   getSiloesWeb: { method: 'GET', path: '/api/v1/siloes/web', keyed: false, session: 'complete', access: { permission: 'silo.manage' }, writes: false },
   getSiloExtraction: { method: 'GET', path: '/api/v1/import-siloes/:siloId/extractions/:extractionId', keyed: false, session: 'complete', access: { permission: 'silo.import' }, writes: false },
+  getSkill: { method: 'GET', path: '/api/v1/skills/:skillId', keyed: false, session: 'complete', access: { permission: 'skill.save' }, writes: false },
+  getSkillVersion: { method: 'GET', path: '/api/v1/skills/:skillId/versions/:version', keyed: false, session: 'complete', access: { permission: 'skill.save' }, writes: false },
   getTenantMigration: { method: 'GET', path: '/api/v1/tenant-migrations/:migrationId', keyed: false, session: 'complete', access: { permission: 'org.residency.view' }, writes: false },
   getUseCase: { method: 'GET', path: '/api/v1/fde/use-cases/:useCaseId', keyed: false, session: 'complete', access: { permission: 'fde.view' }, writes: false },
   getWarehouse: { method: 'GET', path: '/api/v1/warehouses/current', keyed: false, session: 'complete', access: { permission: 'silo.manage' }, writes: false },
   getWorkbook: { method: 'GET', path: '/api/v1/workbooks/:workbookId', keyed: false, session: 'complete', access: 'own', writes: false },
+  getWorkRun: { method: 'GET', path: '/api/v1/work-runs/:runId', keyed: false, session: 'complete', access: 'own', writes: false },
   getWriteClassStatus: { method: 'GET', path: '/api/v1/connect/connections/:connectionId/write-class', keyed: false, session: 'complete', access: { permission: 'connector.verify' }, writes: false },
   giveMySource: { method: 'POST', path: '/api/v1/my-model/sources/:sourceId/gift', keyed: false, session: 'complete', access: 'own', writes: true },
   grantClearance: { method: 'POST', path: '/api/v1/governance/clearances', keyed: false, session: 'complete', access: { permission: 'clearance.grant' }, writes: true },
@@ -500,6 +508,8 @@ export const ROUTES = {
   listSimulationRuns: { method: 'GET', path: '/api/v1/simulation/scenarios/:scenarioId/runs', keyed: false, session: 'complete', access: 'own', writes: false },
   listSimulationScenarios: { method: 'GET', path: '/api/v1/simulation/scenarios', keyed: false, session: 'complete', access: 'own', writes: false },
   listSimulationScenarioShares: { method: 'GET', path: '/api/v1/simulation/scenarios/:scenarioId/shares', keyed: false, session: 'complete', access: 'service', writes: false },
+  listSkillFiles: { method: 'GET', path: '/api/v1/skills/:skillId/files', keyed: false, session: 'complete', access: { permission: 'skill.save' }, writes: false },
+  listSkills: { method: 'GET', path: '/api/v1/skills', keyed: false, session: 'complete', access: { permission: 'skill.save' }, writes: false },
   listSpatialAssets: { method: 'GET', path: '/api/v1/canvas/spatial-assets', keyed: false, session: 'complete', access: { permission: 'clone.view' }, writes: false },
   listSpatialPlanEntities: { method: 'GET', path: '/api/v1/canvas/spatial-plans/:planId/entities', keyed: false, session: 'complete', access: { permission: 'clone.view' }, writes: false },
   listStalenessThresholds: { method: 'GET', path: '/api/v1/clones/staleness', keyed: false, session: 'complete', access: { permission: 'clone.view' }, writes: false },
@@ -515,6 +525,7 @@ export const ROUTES = {
   listWebhookDeliveries: { method: 'GET', path: '/api/v1/actions/mutations/:mutationId/webhook-deliveries', keyed: false, session: 'complete', access: { permission: 'mutation.propose' }, writes: false },
   listWorkbooks: { method: 'GET', path: '/api/v1/workbooks', keyed: false, session: 'complete', access: 'own', writes: false },
   listWorkbookShares: { method: 'GET', path: '/api/v1/workbooks/:workbookId/shares', keyed: false, session: 'complete', access: 'own', writes: false },
+  listWorkRuns: { method: 'GET', path: '/api/v1/work-runs', keyed: false, session: 'complete', access: 'own', writes: false },
   listWorkspaceViews: { method: 'GET', path: '/api/v1/workspace/views', keyed: false, session: 'complete', access: 'own', writes: false },
   listWorkspaceViewShares: { method: 'GET', path: '/api/v1/workspace/views/:viewId/shares', keyed: false, session: 'complete', access: 'own', writes: false },
   listWritablePoints: { method: 'GET', path: '/api/v1/connect/connections/:connectionId/writable-points', keyed: false, session: 'complete', access: { permission: 'connection.create' }, writes: false },
@@ -555,6 +566,7 @@ export const ROUTES = {
   previewPurge: { method: 'POST', path: '/api/v1/siloes/:siloId/purge-previews', keyed: false, session: 'complete', access: { permission: 'silo.purge' }, writes: false },
   previewResolutionProposal: { method: 'POST', path: '/api/v1/resolution/proposals/:proposalId/preview', keyed: false, session: 'complete', access: { permission: 'ontology.view' }, writes: false },
   probeBuild: { method: 'POST', path: '/api/v1/connect/builds/:connectionId/probes', keyed: true, session: 'complete', access: { permission: 'connector.build' }, writes: true },
+  produceWorkRun: { method: 'POST', path: '/api/v1/work-runs/:runId/production', keyed: false, session: 'complete', access: { permission: 'skill.save' }, writes: true, timeoutMs: 120000 },
   profileOntologyConnection: { method: 'POST', path: '/api/v1/ontology/connections/:connectionId/profiles', keyed: false, session: 'complete', access: { permission: 'ontology.propose' }, writes: true },
   promoteAppRelease: { method: 'POST', path: '/api/v1/studio/apps/:appId/releases/:releaseId/promote', keyed: false, session: 'complete', access: { permission: 'app.publish' }, writes: true },
   promoteSimulationBranch: { method: 'POST', path: '/api/v1/simulation/branches/:branchId/promotions', keyed: true, session: 'complete', access: { permission: 'scenario.promote' }, writes: true },
@@ -825,6 +837,7 @@ export const ROUTES = {
   saveProcess: { method: 'PUT', path: '/api/v1/processes/:processId', keyed: false, session: 'complete', access: { permission: 'process.save' }, writes: true },
   saveReport: { method: 'PUT', path: '/api/v1/reports/:reportId', keyed: false, session: 'complete', access: { permission: 'report.save' }, writes: true },
   saveSimulationScenario: { method: 'POST', path: '/api/v1/simulation/scenarios', keyed: false, session: 'complete', access: { permission: 'simulation.run' }, writes: true },
+  saveSkillDraft: { method: 'PUT', path: '/api/v1/skills/:skillId/draft', keyed: false, session: 'complete', access: { permission: 'skill.save' }, writes: true },
   saveWorkbook: { method: 'PUT', path: '/api/v1/workbooks/:workbookId', keyed: false, session: 'complete', access: { permission: 'workbook.save' }, writes: true },
   saveWorkspaceView: { method: 'POST', path: '/api/v1/workspace/views', keyed: true, session: 'complete', access: { permission: 'query.compile' }, writes: true },
   scopeAskThread: { method: 'PUT', path: '/api/v1/ask/threads/:threadId/scope', keyed: false, session: 'complete', access: 'own', writes: true },
@@ -932,10 +945,12 @@ export const ROUTES = {
   startSsoLink: { method: 'POST', path: '/api/v1/sso/link', keyed: false, session: 'complete', access: 'own', writes: true },
   startTextFindings: { method: 'POST', path: '/api/v1/connections/:connectionId/text-finding-jobs', keyed: false, session: 'complete', access: { permission: 'query.compile' }, writes: true },
   startTotpEnrolment: { method: 'POST', path: '/api/v1/mfa/totp', keyed: false, session: 'mfa_pending', access: 'open', writes: false },
+  startWorkRun: { method: 'POST', path: '/api/v1/work-runs', keyed: true, session: 'complete', access: { permission: 'skill.save' }, writes: true },
   stopEngagement: { method: 'POST', path: '/api/v1/fde/engagements/:engagementId/stop', keyed: false, session: 'complete', access: { permission: 'fde.stop' }, writes: true },
   submitAppForReview: { method: 'POST', path: '/api/v1/studio/apps/:appId/versions/:version/submit', keyed: false, session: 'complete', access: 'own', writes: true },
   submitEnterpriseEnquiry: { method: 'POST', path: '/api/v1/enterprise-enquiries', keyed: false, session: 'none', access: 'open', writes: false },
   submitOntologyProposal: { method: 'POST', path: '/api/v1/ontology/branches/:branchId/proposals', keyed: true, session: 'complete', access: { permission: 'ontology.propose' }, writes: true },
+  submitSkillVersion: { method: 'POST', path: '/api/v1/skills/:skillId/versions/:version/submission', keyed: false, session: 'complete', access: { permission: 'skill.save' }, writes: true },
   supersedeApprovalPolicy: { method: 'POST', path: '/api/v1/actions/approval-policies/:policyId/supersede', keyed: false, session: 'complete', access: { permission: 'mutation.policy' }, writes: true },
   supersedeTerminologySkin: { method: 'POST', path: '/api/v1/workspace/terminology-skins/:skinId/supersede', keyed: false, session: 'complete', access: { permission: 'org.terminology.manage' }, writes: true },
   suspendMember: { method: 'POST', path: '/api/v1/admin/members/:membershipId/suspend', keyed: false, session: 'complete', access: { permission: 'member.suspend' }, writes: true },
@@ -985,17 +1000,18 @@ export interface Routes {
   acknowledgeNotification: typeof m18.acknowledgeNotification;
   addCaptureType: typeof m30.addCaptureType;
   addDomain: typeof m32.addOrganisationDomain;
-  addFavourite: typeof m38.addFavourite;
+  addFavourite: typeof m39.addFavourite;
   addFdeSystem: typeof m12.addFdeSystem;
-  addFunctionEvalCase: typeof m38.addFunctionEvalCase;
+  addFunctionEvalCase: typeof m39.addFunctionEvalCase;
   addIndexType: typeof m19.addIndexTypeRoute;
   addMediaItem: typeof m13.addMediaItem;
-  addMyFile: typeof m38.addMyFile;
+  addMyFile: typeof m39.addMyFile;
   addMySet: typeof m22.addMySet;
   addScopeMember: typeof m3.addScopeMember;
-  addShortcut: typeof m38.addShortcut;
+  addShortcut: typeof m39.addShortcut;
+  addSkillFile: typeof m38.addSkillFile;
   allocateSeatPool: typeof m27.allocateSeatPool;
-  allowPersonalProvider: typeof m38.allowPersonalProvider;
+  allowPersonalProvider: typeof m39.allowPersonalProvider;
   anchorAssetModelNodes: typeof m8.anchorAssetModelNodes;
   anchorSpatialPlanEntities: typeof m8.anchorSpatialPlanEntities;
   answerConnectionSetupQuestion: typeof m20.answerConnectionSetupQuestion;
@@ -1011,24 +1027,24 @@ export interface Routes {
   approveOntologyProposal: typeof m20.approveOntologyProposal;
   approvePurposeDefinition: typeof m3.approvePurposeDefinition;
   approvePurposeSession: typeof m3.approvePurposeSession;
-  archiveAiAgent: typeof m38.archiveAiAgent;
+  archiveAiAgent: typeof m39.archiveAiAgent;
   archiveApp: typeof m34.archiveApp;
   archiveAskThread: typeof m4.archiveAskThread;
   archiveCanvasView: typeof m8.archiveCanvasView;
   archiveClauseLibrary: typeof m23.archiveClauseLibrary;
-  archiveFunctionEval: typeof m38.archiveFunctionEval;
-  archiveMeasurementPlan: typeof m38.archiveMeasurementPlan;
+  archiveFunctionEval: typeof m39.archiveFunctionEval;
+  archiveMeasurementPlan: typeof m39.archiveMeasurementPlan;
   archiveMediaSet: typeof m13.archiveMediaSet;
-  archiveMlModel: typeof m38.archiveMlModel;
-  archiveNotebook: typeof m38.archiveNotebook;
+  archiveMlModel: typeof m39.archiveMlModel;
+  archiveNotebook: typeof m39.archiveNotebook;
   archiveOntologyObjectSet: typeof m20.archiveOntologyObjectSet;
-  archivePipeline: typeof m38.archivePipeline;
-  archiveProcess: typeof m38.archiveProcess;
-  archiveReport: typeof m38.archiveReport;
+  archivePipeline: typeof m39.archivePipeline;
+  archiveProcess: typeof m39.archiveProcess;
+  archiveReport: typeof m39.archiveReport;
   archiveScope: typeof m3.archiveScope;
-  archiveWorkbook: typeof m38.archiveWorkbook;
-  archiveWorkspaceView: typeof m38.archiveWorkspaceView;
-  askNotebookQuestion: typeof m38.askNotebookQuestion;
+  archiveWorkbook: typeof m39.archiveWorkbook;
+  archiveWorkspaceView: typeof m39.archiveWorkspaceView;
+  askNotebookQuestion: typeof m39.askNotebookQuestion;
   askQuestion: typeof m4.askQuestion;
   askToChangeApp: typeof m34.askToChangeApp;
   assignFdeEngineer: typeof m12.assignFdeEngineer;
@@ -1079,19 +1095,19 @@ export interface Routes {
   confirmStateRule: typeof m8.confirmStateRule;
   confirmTotpEnrolment: typeof m28.confirmTotpEnrolment;
   convertDraft: typeof m7.convertDraft;
-  copyAiAgent: typeof m38.copyAiAgent;
+  copyAiAgent: typeof m39.copyAiAgent;
   copyApp: typeof m34.copyApp;
-  copyNotebook: typeof m38.copyNotebook;
-  copyProcess: typeof m38.copyProcess;
+  copyNotebook: typeof m39.copyNotebook;
+  copyProcess: typeof m39.copyProcess;
   copyRecognitionLens: typeof m23.copyRecognitionLens;
-  copyReport: typeof m38.copyReport;
+  copyReport: typeof m39.copyReport;
   copySharedElement: typeof m22.copySharedElement;
   copySimulationScenario: typeof m31.copySimulationScenario;
-  copyWorkbook: typeof m38.copyWorkbook;
-  copyWorkspaceView: typeof m38.copyWorkspaceView;
+  copyWorkbook: typeof m39.copyWorkbook;
+  copyWorkspaceView: typeof m39.copyWorkspaceView;
   createActionEventSubscription: typeof m2.createActionEventSubscription;
   createAgentPool: typeof m10.createAgentPool;
-  createAiAgent: typeof m38.createAiAgent;
+  createAiAgent: typeof m39.createAiAgent;
   createApp: typeof m34.createApp;
   createApprovalPolicy: typeof m2.createApprovalPolicy;
   createAskThread: typeof m4.createAskThread;
@@ -1102,23 +1118,23 @@ export interface Routes {
   createCron: typeof m25.createCron;
   createFieldPolicy: typeof m3.createFieldPolicy;
   createFolder: typeof m13.createFolder;
-  createFunctionEval: typeof m38.createFunctionEval;
+  createFunctionEval: typeof m39.createFunctionEval;
   createImportSilo: typeof m30.createImportSilo;
   createIndustrialEndpoint: typeof m10.createIndustrialEndpoint;
   createInvitation: typeof m1.createInvitation;
   createManifestVersion: typeof m9.createManifestVersion;
   createMarking: typeof m3.createMarking;
-  createMeasurementPlan: typeof m38.createMeasurementPlan;
+  createMeasurementPlan: typeof m39.createMeasurementPlan;
   createMediaSet: typeof m13.createMediaSet;
-  createMlModel: typeof m38.createMlModel;
-  createNotebook: typeof m38.createNotebook;
+  createMlModel: typeof m39.createMlModel;
+  createNotebook: typeof m39.createNotebook;
   createObjectIndex: typeof m19.createObjectIndexRoute;
   createObjectViewLayout: typeof m34.createObjectViewLayout;
-  createPipeline: typeof m38.createPipeline;
-  createProcess: typeof m38.createProcess;
+  createPipeline: typeof m39.createPipeline;
+  createProcess: typeof m39.createProcess;
   createPurposeDefinition: typeof m3.createPurposeDefinition;
   createRecognitionLens: typeof m23.createRecognitionLens;
-  createReport: typeof m38.createReport;
+  createReport: typeof m39.createReport;
   createRole: typeof m3.createRole;
   createScimGroupMapping: typeof m32.mapProvisionedGroup;
   createScope: typeof m3.createScope;
@@ -1127,11 +1143,12 @@ export interface Routes {
   createServicePrincipal: typeof m3.createServicePrincipal;
   createSiloSource: typeof m30.createSiloSource;
   createSimulationBranch: typeof m31.createSimulationBranch;
+  createSkill: typeof m38.createSkill;
   createWarehouse: typeof m37.createWarehouseRoute;
-  createWorkbook: typeof m38.createWorkbook;
-  createWorkspaceAnalysis: typeof m38.createWorkspaceAnalysis;
-  createWorkspaceAnalysisFromAppChart: typeof m38.createWorkspaceAnalysisFromAppChart;
-  createWorkspaceAnalysisFromTurn: typeof m38.createWorkspaceAnalysisFromTurn;
+  createWorkbook: typeof m39.createWorkbook;
+  createWorkspaceAnalysis: typeof m39.createWorkspaceAnalysis;
+  createWorkspaceAnalysisFromAppChart: typeof m39.createWorkspaceAnalysisFromAppChart;
+  createWorkspaceAnalysisFromTurn: typeof m39.createWorkspaceAnalysisFromTurn;
   currentSession: typeof m28.currentSession;
   decideAllowlistRequest: typeof m2.decideAllowlistRequest;
   decideApproval: typeof m2.decideApproval;
@@ -1139,10 +1156,12 @@ export interface Routes {
   decideHealProposal: typeof m17.decideHealProposal;
   decideOperatorAccessSession: typeof m21.decideOperatorAccessSession;
   decideRevertConflicts: typeof m2.decideRevertConflicts;
+  decideSkillVersion: typeof m38.decideSkillVersion;
+  decideWorkRun: typeof m38.decideWorkRun;
   declareFieldAuthority: typeof m24.declareFieldAuthority;
   declarePurpose: typeof m14.declarePurpose;
   declareWritablePoint: typeof m10.declareWritablePoint;
-  declineTextFinding: typeof m38.declineTextFinding;
+  declineTextFinding: typeof m39.declineTextFinding;
   deleteCron: typeof m25.deleteCron;
   deleteFile: typeof m13.deleteFile;
   deprecateOntologyElement: typeof m20.deprecateOntologyElement;
@@ -1174,24 +1193,24 @@ export interface Routes {
   explainScreeningFinding: typeof m23.explainScreeningFinding;
   exportAppPackage: typeof m34.exportAppPackage;
   exportCanvasView: typeof m8.exportCanvasView;
-  exportDashboard: typeof m38.exportDashboard;
+  exportDashboard: typeof m39.exportDashboard;
   exportLineageGraph: typeof m16.exportLineageGraph;
   exportMediaItem: typeof m13.exportMediaItem;
-  exportNotebook: typeof m38.exportNotebook;
-  exportProcess: typeof m38.exportProcess;
-  exportReport: typeof m38.exportReport;
+  exportNotebook: typeof m39.exportNotebook;
+  exportProcess: typeof m39.exportProcess;
+  exportReport: typeof m39.exportReport;
   exportToFiles: typeof m13.exportToFiles;
   exportWarehouse: typeof m37.exportWarehouseRoute;
-  exportWorkbook: typeof m38.exportWorkbook;
+  exportWorkbook: typeof m39.exportWorkbook;
   favouriteCanvasView: typeof m8.favouriteCanvasView;
-  favouriteWorkspaceView: typeof m38.favouriteWorkspaceView;
+  favouriteWorkspaceView: typeof m39.favouriteWorkspaceView;
   fileDownloadLink: typeof m13.fileDownloadLink;
-  findTextTables: typeof m38.findTextTables;
-  followResource: typeof m38.followResource;
+  findTextTables: typeof m39.findTextTables;
+  followResource: typeof m39.followResource;
   getActionSettings: typeof m2.getActionSettings;
   getActionType: typeof m2.getActionType;
   getActiveStateRules: typeof m8.getActiveStateRules;
-  getAiAgent: typeof m38.getAiAgent;
+  getAiAgent: typeof m39.getAiAgent;
   getApp: typeof m34.getApp;
   getApprovalChain: typeof m2.getApprovalChain;
   getAppVersion: typeof m34.getAppVersion;
@@ -1213,37 +1232,37 @@ export interface Routes {
   getFdeProposal: typeof m12.getFdeProposal;
   getFileText: typeof m13.getFileText;
   getFinding: typeof m11.getFinding;
-  getFunctionEval: typeof m38.getFunctionEval;
-  getFunctionEvalRun: typeof m38.getFunctionEvalRun;
+  getFunctionEval: typeof m39.getFunctionEval;
+  getFunctionEvalRun: typeof m39.getFunctionEvalRun;
   getHandover: typeof m12.getHandover;
   getHealProposal: typeof m17.getHealProposal;
   getInferenceSettings: typeof m3.getInferenceSettings;
-  getMeasurementPlan: typeof m38.getMeasurementPlan;
+  getMeasurementPlan: typeof m39.getMeasurementPlan;
   getMediaItemDicom: typeof m13.getMediaItemDicom;
   getMediaItemPoints: typeof m13.getMediaItemPoints;
   getMediaItemRaster: typeof m13.getMediaItemRaster;
   getMediaItemText: typeof m13.getMediaItemText;
   getMediaSet: typeof m13.getMediaSet;
-  getMlModel: typeof m38.getMlModel;
-  getMlModelVersion: typeof m38.getMlModelVersion;
+  getMlModel: typeof m39.getMlModel;
+  getMlModelVersion: typeof m39.getMlModelVersion;
   getMutation: typeof m2.getMutation;
-  getNotebook: typeof m38.getNotebook;
+  getNotebook: typeof m39.getNotebook;
   getOAuthReadiness: typeof m10.getOAuthReadinessRoute;
   getObjectIndex: typeof m19.getObjectIndexRoute;
   getObjectViewLayout: typeof m34.getObjectViewLayout;
   getOperatorAccessPolicy: typeof m21.getOperatorAccessPolicy;
   getOperatorAccessSession: typeof m21.getOperatorAccessSession;
   getOrgExport: typeof m36.getOrgExport;
-  getPipeline: typeof m38.getPipeline;
-  getPipelineRun: typeof m38.getPipelineRun;
+  getPipeline: typeof m39.getPipeline;
+  getPipelineRun: typeof m39.getPipelineRun;
   getPrecomputedLayout: typeof m8.getPrecomputedLayout;
-  getProcess: typeof m38.getProcess;
+  getProcess: typeof m39.getProcess;
   getPurge: typeof m30.getPurge;
   getReceipt: typeof m2.getReceipt;
   getReceiptPurge: typeof m2.getReceiptPurge;
   getRecheck: typeof m17.getRecheck;
   getRenderJob: typeof m8.getRenderJob;
-  getReport: typeof m38.getReport;
+  getReport: typeof m39.getReport;
   getResidency: typeof m36.getResidency;
   getRevert: typeof m2.getRevert;
   getScanAuthorisation: typeof m11.getScanAuthorisation;
@@ -1252,12 +1271,15 @@ export interface Routes {
   getSiloesSetting: typeof m30.getSiloesSetting;
   getSiloesWeb: typeof m30.getSiloesWeb;
   getSiloExtraction: typeof m30.getSiloExtraction;
+  getSkill: typeof m38.getSkill;
+  getSkillVersion: typeof m38.getSkillVersion;
   getTenantMigration: typeof m36.getTenantMigration;
   getUseCase: typeof m12.getUseCase;
   getWarehouse: typeof m37.getWarehouseRoute;
-  getWorkbook: typeof m38.getWorkbook;
+  getWorkbook: typeof m39.getWorkbook;
+  getWorkRun: typeof m38.getWorkRun;
   getWriteClassStatus: typeof m2.getWriteClassStatus;
-  giveMySource: typeof m38.giveMySource;
+  giveMySource: typeof m39.giveMySource;
   grantClearance: typeof m3.grantClearance;
   grantConnection: typeof m14.grantConnectionRoute;
   grantDeclassifier: typeof m3.grantDeclassifier;
@@ -1275,14 +1297,14 @@ export interface Routes {
   keepAskArtifact: typeof m4.keepAskArtifact;
   keepAskCheck: typeof m4.keepAskCheck;
   keepAskReplay: typeof m4.keepAskReplay;
-  keepTextFinding: typeof m38.keepTextFinding;
+  keepTextFinding: typeof m39.keepTextFinding;
   linkMediaItem: typeof m13.linkMediaItem;
   listActionEventSubscriptions: typeof m2.listActionEventSubscriptions;
   listActionTypes: typeof m2.listActionTypes;
   listAgentPools: typeof m10.listAgentPools;
   listAgentReleases: typeof m10.listAgentReleases;
-  listAiAgents: typeof m38.listAiAgents;
-  listAiAgentShares: typeof m38.listAiAgentShares;
+  listAiAgents: typeof m39.listAiAgents;
+  listAiAgentShares: typeof m39.listAiAgentShares;
   listAllowlist: typeof m2.listAllowlist;
   listAppBranches: typeof m34.listAppBranches;
   listAppDrafting: typeof m34.listAppDrafting;
@@ -1321,7 +1343,7 @@ export interface Routes {
   listDomains: typeof m32.listOrganisationDomains;
   listEngagements: typeof m12.listEngagements;
   listEstateSnapshots: typeof m8.listEstateSnapshots;
-  listFavourites: typeof m38.listFavourites;
+  listFavourites: typeof m39.listFavourites;
   listFdeEscalations: typeof m12.listFdeEscalations;
   listFdeProposals: typeof m12.listFdeProposals;
   listFdeSessions: typeof m12.listFdeSessions;
@@ -1333,37 +1355,37 @@ export interface Routes {
   listFileShares: typeof m13.listFileShares;
   listFindings: typeof m11.listFindings;
   listFolders: typeof m13.listFolders;
-  listFollows: typeof m38.listFollows;
-  listFunctionEvals: typeof m38.listFunctionEvals;
+  listFollows: typeof m39.listFollows;
+  listFunctionEvals: typeof m39.listFunctionEvals;
   listHealProposals: typeof m17.listHealProposals;
   listIdentities: typeof m0.listIdentities;
   listIdentityProviders: typeof m32.listProviders;
   listIndustrialEndpoints: typeof m10.listIndustrialEndpoints;
   listInheritedApps: typeof m34.listInheritedApps;
-  listInheritedViews: typeof m38.listInheritedViews;
+  listInheritedViews: typeof m39.listInheritedViews;
   listInvitations: typeof m1.listInvitations;
   listMarkings: typeof m14.listMarkings;
-  listMeasurementPlans: typeof m38.listMeasurementPlans;
-  listMeasurementRuns: typeof m38.listMeasurementRuns;
+  listMeasurementPlans: typeof m39.listMeasurementPlans;
+  listMeasurementRuns: typeof m39.listMeasurementRuns;
   listMediaItems: typeof m13.listMediaItems;
   listMediaSets: typeof m13.listMediaSets;
   listMediaSetShares: typeof m13.listMediaSetShares;
   listMediaSyncs: typeof m13.listMediaSyncs;
   listMembers: typeof m3.listMembers;
   listMfaFactors: typeof m0.listMfaFactors;
-  listMlModels: typeof m38.listMlModels;
-  listMlModelShares: typeof m38.listMlModelShares;
-  listMlModelVersions: typeof m38.listMlModelVersions;
+  listMlModels: typeof m39.listMlModels;
+  listMlModelShares: typeof m39.listMlModelShares;
+  listMlModelVersions: typeof m39.listMlModelVersions;
   listMutations: typeof m2.listMutations;
   listMyBackgroundJobs: typeof m15.listMyBackgroundJobs;
   listMyMemberships: typeof m0.listMyMemberships;
-  listMyOwnableConnections: typeof m38.listMyOwnableConnections;
+  listMyOwnableConnections: typeof m39.listMyOwnableConnections;
   listMyPermittedScopes: typeof m0.listMyPermittedScopes;
   listMyShares: typeof m22.listMyShares;
-  listMySources: typeof m38.listMySources;
+  listMySources: typeof m39.listMySources;
   listMyUseCaseQuestions: typeof m12.listMyUseCaseQuestions;
-  listNotebooks: typeof m38.listNotebooks;
-  listNotebookShares: typeof m38.listNotebookShares;
+  listNotebooks: typeof m39.listNotebooks;
+  listNotebookShares: typeof m39.listNotebookShares;
   listNotifications: typeof m18.listNotifications;
   listOAuthClients: typeof m9.listOAuthClients;
   listObjectCommits: typeof m2.listObjectCommits;
@@ -1383,13 +1405,13 @@ export interface Routes {
   listOrphanedGrants: typeof m3.listOrphanedGrants;
   listOutboundWebhooks: typeof m10.listOutboundWebhooks;
   listPartitionSeals: typeof m5.listPartitionSeals;
-  listPersonalProviders: typeof m38.listPersonalProviders;
-  listPipelineRuns: typeof m38.listPipelineRuns;
-  listPipelines: typeof m38.listPipelines;
+  listPersonalProviders: typeof m39.listPersonalProviders;
+  listPipelineRuns: typeof m39.listPipelineRuns;
+  listPipelines: typeof m39.listPipelines;
   listPrebuiltDefinitions: typeof m30.listPrebuiltDefinitions;
   listPrivateLinks: typeof m10.listPrivateLinksRoute;
-  listProcesses: typeof m38.listProcesses;
-  listProcessShares: typeof m38.listProcessShares;
+  listProcesses: typeof m39.listProcesses;
+  listProcessShares: typeof m39.listProcessShares;
   listPurges: typeof m30.listPurges;
   listPurposeDefinitions: typeof m14.listPurposeDefinitions;
   listPurposeEligibility: typeof m3.listPurposeEligibility;
@@ -1403,8 +1425,8 @@ export interface Routes {
   listRecognitionLenses: typeof m23.listRecognitionLenses;
   listRecognitionLensShares: typeof m23.listRecognitionLensShares;
   listRecognitionOutcomes: typeof m23.listRecognitionOutcomes;
-  listReports: typeof m38.listReports;
-  listReportShares: typeof m38.listReportShares;
+  listReports: typeof m39.listReports;
+  listReportShares: typeof m39.listReportShares;
   listResolutionProposals: typeof m24.listResolutionProposals;
   listResourceMarkings: typeof m14.listResourceMarkings;
   listRoleAssignments: typeof m3.listRoleAssignments;
@@ -1420,7 +1442,7 @@ export interface Routes {
   listSeats: typeof m27.listSeats;
   listServicePrincipals: typeof m14.listServicePrincipals;
   listSharedRecognitionLenses: typeof m23.listSharedRecognitionLenses;
-  listShortcuts: typeof m38.listShortcuts;
+  listShortcuts: typeof m39.listShortcuts;
   listSiloCharges: typeof m6.listSiloCharges;
   listSiloDefinitions: typeof m30.listSiloDefinitions;
   listSiloes: typeof m30.listSiloes;
@@ -1432,34 +1454,37 @@ export interface Routes {
   listSimulationRuns: typeof m31.listSimulationRuns;
   listSimulationScenarios: typeof m31.listSimulationScenarios;
   listSimulationScenarioShares: typeof m31.listSimulationScenarioShares;
+  listSkillFiles: typeof m38.listSkillFiles;
+  listSkills: typeof m38.listSkills;
   listSpatialAssets: typeof m8.listSpatialAssets;
   listSpatialPlanEntities: typeof m8.listSpatialPlanEntities;
   listStalenessThresholds: typeof m8.listStalenessThresholds;
   listStateRules: typeof m8.listStateRules;
   listSupportTickets: typeof m35.listSupportTickets;
   listTenantMigrations: typeof m36.listTenantMigrations;
-  listTerminologySkins: typeof m38.listTerminologySkins;
-  listTextFindings: typeof m38.listTextFindings;
+  listTerminologySkins: typeof m39.listTerminologySkins;
+  listTextFindings: typeof m39.listTextFindings;
   listTokenLedger: typeof m6.listTokenLedger;
   listUseCases: typeof m12.listUseCases;
   listVirtualMediaItems: typeof m13.listVirtualMediaItems;
   listWarehouseSqlGrants: typeof m37.listWarehouseSqlGrantsRoute;
   listWebhookDeliveries: typeof m2.listWebhookDeliveries;
-  listWorkbooks: typeof m38.listWorkbooks;
-  listWorkbookShares: typeof m38.listWorkbookShares;
-  listWorkspaceViews: typeof m38.listWorkspaceViews;
-  listWorkspaceViewShares: typeof m38.listWorkspaceViewShares;
+  listWorkbooks: typeof m39.listWorkbooks;
+  listWorkbookShares: typeof m39.listWorkbookShares;
+  listWorkRuns: typeof m38.listWorkRuns;
+  listWorkspaceViews: typeof m39.listWorkspaceViews;
+  listWorkspaceViewShares: typeof m39.listWorkspaceViewShares;
   listWritablePoints: typeof m10.listWritablePoints;
   makeAskArtifact: typeof m4.makeAskArtifact;
-  makeConnectionMine: typeof m38.makeConnectionMine;
-  makePipelineTable: typeof m38.makePipelineTable;
+  makeConnectionMine: typeof m39.makeConnectionMine;
+  makePipelineTable: typeof m39.makePipelineTable;
   mapTilesSource: typeof m13.mapTilesSource;
-  markHomeSeen: typeof m38.markHomeSeen;
+  markHomeSeen: typeof m39.markHomeSeen;
   markNotificationRead: typeof m18.markNotificationRead;
   measureOntologyMetrics: typeof m22.measureOntologyMetrics;
   mergeAppBranch: typeof m34.mergeAppBranch;
   mergeOntologyProposal: typeof m20.mergeOntologyProposal;
-  moveDashboardTile: typeof m38.moveDashboardTile;
+  moveDashboardTile: typeof m39.moveDashboardTile;
   nameFdeEngagementOwner: typeof m12.nameFdeEngagementOwner;
   narrateResult: typeof m22.narrateResult;
   observeSimulationLeadTimes: typeof m31.observeSimulationLeadTimes;
@@ -1473,20 +1498,21 @@ export interface Routes {
   openRecognitionLens: typeof m23.openRecognitionLens;
   openSimulationBranch: typeof m31.openSimulationBranch;
   openVirtualMediaItem: typeof m13.openVirtualMediaItem;
-  openWorkspaceView: typeof m38.openWorkspaceView;
+  openWorkspaceView: typeof m39.openWorkspaceView;
   pauseCron: typeof m25.pauseCron;
   pauseEngagement: typeof m12.pauseEngagement;
   pauseStream: typeof m33.pauseStream;
   placeOnAssetModel: typeof m8.placeOnAssetModel;
   placeOnSpatialPlan: typeof m8.placeOnSpatialPlan;
   precomputeLayout: typeof m8.precomputeLayout;
-  predictMlModel: typeof m38.predictMlModel;
+  predictMlModel: typeof m39.predictMlModel;
   previewApp: typeof m34.previewApp;
   previewBuild: typeof m7.previewBuild;
-  previewPipeline: typeof m38.previewPipeline;
+  previewPipeline: typeof m39.previewPipeline;
   previewPurge: typeof m30.previewPurge;
   previewResolutionProposal: typeof m24.previewResolutionProposal;
   probeBuild: typeof m7.probeBuild;
+  produceWorkRun: typeof m38.produceWorkRun;
   profileOntologyConnection: typeof m20.profileOntologyConnection;
   promoteAppRelease: typeof m34.promoteAppRelease;
   promoteSimulationBranch: typeof m31.promoteSimulationBranch;
@@ -1503,7 +1529,7 @@ export interface Routes {
   publishActionTypeVersion: typeof m2.publishActionTypeVersion;
   publishAppToScope: typeof m34.publishAppToScope;
   publishDraft: typeof m7.publishDraft;
-  publishMlModelVersion: typeof m38.publishMlModelVersion;
+  publishMlModelVersion: typeof m39.publishMlModelVersion;
   publishSiloDefinition: typeof m30.publishSiloDefinition;
   purchase: typeof m6.purchase;
   purgeAssetModel: typeof m8.purgeAssetModel;
@@ -1527,7 +1553,7 @@ export interface Routes {
   readAuditChain: typeof m5.readAuditChain;
   readBackgroundJob: typeof m15.readBackgroundJob;
   readBilling: typeof m6.readBilling;
-  readBriefing: typeof m38.readBriefing;
+  readBriefing: typeof m39.readBriefing;
   readCompiledPlan: typeof m22.readCompiledPlan;
   readConnectionInference: typeof m7.readConnectionInference;
   readConnectorShare: typeof m9.readConnectorShare;
@@ -1535,7 +1561,7 @@ export interface Routes {
   readContracts: typeof m6.readContracts;
   readContractUsage: typeof m6.readContractUsage;
   readCron: typeof m25.readCron;
-  readDashboard: typeof m38.readDashboard;
+  readDashboard: typeof m39.readDashboard;
   readDeclassification: typeof m14.readDeclassification;
   readDirectory: typeof m0.readDirectory;
   readEngagementCost: typeof m6.readEngagementCost;
@@ -1544,7 +1570,7 @@ export interface Routes {
   readLatestSimulationRun: typeof m31.readLatestSimulationRun;
   readLineage: typeof m16.readLineage;
   readMapTile: typeof m13.readMapTile;
-  readMeasurementView: typeof m38.readMeasurementView;
+  readMeasurementView: typeof m39.readMeasurementView;
   readMediaItemElevation: typeof m13.readMediaItemElevation;
   readMediaItemFrame: typeof m13.readMediaItemFrame;
   readMediaItemTile: typeof m13.readMediaItemTile;
@@ -1568,20 +1594,20 @@ export interface Routes {
   readOwnAllowance: typeof m6.readOwnAllowance;
   readOwnProfile: typeof m0.readOwnProfile;
   readPlanRoom: typeof m9.readPlanRoom;
-  readPreferences: typeof m38.readPreferences;
-  readProcessAnalysis: typeof m38.readProcessAnalysis;
+  readPreferences: typeof m39.readPreferences;
+  readProcessAnalysis: typeof m39.readProcessAnalysis;
   readQuestionSuggestions: typeof m22.readQuestionSuggestions;
-  readRail: typeof m38.readRail;
+  readRail: typeof m39.readRail;
   readRecognitionFinding: typeof m23.readRecognitionFinding;
   readRecognitionRun: typeof m23.readRecognitionRun;
-  readReportBlocks: typeof m38.readReportBlocks;
+  readReportBlocks: typeof m39.readReportBlocks;
   readResolutionProposal: typeof m24.readResolutionProposal;
   readResolutionRun: typeof m24.readResolutionRun;
   readResult: typeof m22.readResult;
   readResultPage: typeof m22.readResultPage;
   readSeries: typeof m22.readSeries;
   readSeriesSiloTotals: typeof m30.readSeriesSiloTotals;
-  readSharingPolicy: typeof m38.readSharingPolicy;
+  readSharingPolicy: typeof m39.readSharingPolicy;
   readSignInRules: typeof m32.readSignInRules;
   readSiloFileWith: typeof m30.readSiloFileWith;
   readSimulationBranch: typeof m31.readSimulationBranch;
@@ -1593,8 +1619,8 @@ export interface Routes {
   readViewPreference: typeof m8.readViewPreference;
   readVocabulary: typeof m22.readVocabulary;
   readWebPushKey: typeof m18.readWebPushKey;
-  readWorkbookRanges: typeof m38.readWorkbookRanges;
-  readWorkspaceAnalysis: typeof m38.readWorkspaceAnalysis;
+  readWorkbookRanges: typeof m39.readWorkbookRanges;
+  readWorkspaceAnalysis: typeof m39.readWorkspaceAnalysis;
   rebaseOntologyBranch: typeof m20.rebaseOntologyBranch;
   rebuildConnection: typeof m7.rebuildConnection;
   rebuildIndexType: typeof m19.rebuildIndexTypeRoute;
@@ -1604,7 +1630,7 @@ export interface Routes {
   recordMyUses: typeof m22.recordMyUses;
   recordRecognitionLensDisposition: typeof m23.recordRecognitionLensDisposition;
   recordRenderSelection: typeof m8.recordRenderSelection;
-  recordWorkspaceInteraction: typeof m38.recordWorkspaceInteraction;
+  recordWorkspaceInteraction: typeof m39.recordWorkspaceInteraction;
   registerAssetModel: typeof m8.registerAssetModel;
   registerOAuthClient: typeof m9.registerOAuthClient;
   registerOutboundWebhook: typeof m10.registerOutboundWebhook;
@@ -1619,9 +1645,9 @@ export interface Routes {
   removeAskCheck: typeof m4.removeAskCheck;
   removeCaptureType: typeof m30.removeCaptureType;
   removeDomain: typeof m32.removeOrganisationDomain;
-  removeFavourite: typeof m38.removeFavourite;
+  removeFavourite: typeof m39.removeFavourite;
   removeFdeEngineer: typeof m12.removeFdeEngineer;
-  removeFunctionEvalCase: typeof m38.removeFunctionEvalCase;
+  removeFunctionEvalCase: typeof m39.removeFunctionEvalCase;
   removeIndexType: typeof m19.removeIndexTypeRoute;
   removeMediaItem: typeof m13.removeMediaItem;
   removeMediaSync: typeof m13.removeMediaSync;
@@ -1633,21 +1659,21 @@ export interface Routes {
   removeMyName: typeof m22.removeMyName;
   removeMySet: typeof m22.removeMySet;
   removeMyShare: typeof m22.removeMyShare;
-  removeMySource: typeof m38.removeMySource;
+  removeMySource: typeof m39.removeMySource;
   removeOntologyFieldAlias: typeof m20.removeOntologyFieldAlias;
-  removePipelineSchedule: typeof m38.removePipelineSchedule;
+  removePipelineSchedule: typeof m39.removePipelineSchedule;
   removePrincipalRole: typeof m14.removePrincipalRole;
   removePushDevice: typeof m18.removePushDevice;
   removeScimGroupMapping: typeof m32.unmapProvisionedGroup;
   removeScopeMember: typeof m3.removeScopeMember;
-  removeShortcut: typeof m38.removeShortcut;
+  removeShortcut: typeof m39.removeShortcut;
   removeSpatialAnchor: typeof m8.removeSpatialAnchor;
   renameAskThread: typeof m4.renameAskThread;
   renameConnection: typeof m10.renameConnectionRoute;
   renameOrganisation: typeof m3.renameOrganisation;
-  renameWorkspaceView: typeof m38.renameWorkspaceView;
+  renameWorkspaceView: typeof m39.renameWorkspaceView;
   renderAppPiece: typeof m34.renderAppPiece;
-  replaceMyFile: typeof m38.replaceMyFile;
+  replaceMyFile: typeof m39.replaceMyFile;
   replyToSupportTicket: typeof m35.replyToSupportTicket;
   requestAllowlistEntry: typeof m2.requestAllowlistEntry;
   requestDeclassification: typeof m14.requestDeclassification;
@@ -1670,7 +1696,7 @@ export interface Routes {
   restageSimulationAction: typeof m31.restageSimulationAction;
   resumeCron: typeof m25.resumeCron;
   resumeEngagement: typeof m12.resumeEngagement;
-  resumePipelineSchedule: typeof m38.resumePipelineSchedule;
+  resumePipelineSchedule: typeof m39.resumePipelineSchedule;
   resumeStream: typeof m33.resumeStream;
   retireActionType: typeof m2.retireActionType;
   retireFieldPolicy: typeof m3.retireFieldPolicy;
@@ -1686,13 +1712,13 @@ export interface Routes {
   revertDeclassification: typeof m14.revertDeclassification;
   reviewFinding: typeof m11.reviewFinding;
   reviewInheritedApp: typeof m34.reviewInheritedApp;
-  reviewInheritedView: typeof m38.reviewInheritedView;
+  reviewInheritedView: typeof m39.reviewInheritedView;
   reviewLineageAccess: typeof m16.reviewLineageAccess;
   reviewLineageDownstream: typeof m16.reviewLineageDownstream;
   reviewLineageUpstream: typeof m16.reviewLineageUpstream;
   reviseSimulationEdge: typeof m31.reviseSimulationEdge;
   revokeAgent: typeof m10.revokeAgent;
-  revokeAiAgentShare: typeof m38.revokeAiAgentShare;
+  revokeAiAgentShare: typeof m39.revokeAiAgentShare;
   revokeAppShare: typeof m34.revokeAppShare;
   revokeCanvasViewShare: typeof m8.revokeCanvasViewShare;
   revokeClearance: typeof m3.revokeClearance;
@@ -1703,62 +1729,63 @@ export interface Routes {
   revokeFileShare: typeof m13.revokeFileShare;
   revokeInvitation: typeof m1.revokeInvitation;
   revokeMediaSetShare: typeof m13.revokeMediaSetShare;
-  revokeMlModelShare: typeof m38.revokeMlModelShare;
-  revokeNotebookShare: typeof m38.revokeNotebookShare;
+  revokeMlModelShare: typeof m39.revokeMlModelShare;
+  revokeNotebookShare: typeof m39.revokeNotebookShare;
   revokeOAuthClient: typeof m9.revokeOAuthClient;
   revokeOperatorAccessSession: typeof m21.revokeOperatorAccessSession;
   revokeOutboundWebhook: typeof m10.revokeOutboundWebhook;
-  revokeProcessShare: typeof m38.revokeProcessShare;
+  revokeProcessShare: typeof m39.revokeProcessShare;
   revokePurposeEligibility: typeof m3.revokePurposeEligibility;
   revokeRecognitionLensShare: typeof m23.revokeRecognitionLensShare;
   revokeRecognitionOutcome: typeof m23.revokeRecognitionOutcome;
-  revokeReportShare: typeof m38.revokeReportShare;
+  revokeReportShare: typeof m39.revokeReportShare;
   revokeRole: typeof m3.revokeRole;
   revokeScanAuthorisation: typeof m11.revokeScanAuthorisation;
   revokeScimToken: typeof m32.revokeProvisioningToken;
   revokeServicePrincipal: typeof m3.revokeServicePrincipal;
   revokeSimulationScenarioShare: typeof m31.revokeSimulationScenarioShare;
   revokeWarehouseSqlAccess: typeof m37.revokeWarehouseSqlAccessRoute;
-  revokeWorkbookShare: typeof m38.revokeWorkbookShare;
-  revokeWorkspaceViewShare: typeof m38.revokeWorkspaceViewShare;
+  revokeWorkbookShare: typeof m39.revokeWorkbookShare;
+  revokeWorkspaceViewShare: typeof m39.revokeWorkspaceViewShare;
   rollbackApp: typeof m34.rollbackApp;
   rollBackAppRelease: typeof m34.rollBackAppRelease;
   rotateWebhookSecret: typeof m33.rotateWebhookSecret;
   runAppVariable: typeof m34.runAppVariable;
   runAskChecks: typeof m4.runAskChecks;
   runCronNow: typeof m25.runCronNow;
-  runFunctionEval: typeof m38.runFunctionEval;
-  runMeasurement: typeof m38.runMeasurement;
+  runFunctionEval: typeof m39.runFunctionEval;
+  runMeasurement: typeof m39.runMeasurement;
   runMediaSyncNow: typeof m13.runMediaSyncNow;
   runNamedPlan: typeof m22.runNamedPlan;
-  runNotebook: typeof m38.runNotebook;
+  runNotebook: typeof m39.runNotebook;
   runOntologyObjectSet: typeof m20.runOntologyObjectSet;
-  runPipeline: typeof m38.runPipeline;
+  runPipeline: typeof m39.runPipeline;
   runRecognitionDetectors: typeof m23.runRecognitionDetectors;
   runRecognitionScan: typeof m23.runRecognitionScan;
   runSimulationScenario: typeof m31.runSimulationScenario;
   runStructuredPlan: typeof m22.runStructuredPlan;
-  runWorkspaceAnalysis: typeof m38.runWorkspaceAnalysis;
-  runWorkspaceView: typeof m38.runWorkspaceView;
+  runWorkspaceAnalysis: typeof m39.runWorkspaceAnalysis;
+  runWorkspaceView: typeof m39.runWorkspaceView;
   runWriteClass: typeof m2.runWriteClass;
-  saveAiAgent: typeof m38.saveAiAgent;
+  saveAiAgent: typeof m39.saveAiAgent;
   saveAppBranchDraft: typeof m34.saveAppBranchDraft;
   saveAppDraft: typeof m34.saveAppDraft;
   saveCanvasView: typeof m8.saveCanvasView;
   saveClauseLibrary: typeof m23.saveClauseLibrary;
-  saveMeasurementPlan: typeof m38.saveMeasurementPlan;
+  saveMeasurementPlan: typeof m39.saveMeasurementPlan;
   saveMediaSet: typeof m13.saveMediaSet;
-  saveMlModel: typeof m38.saveMlModel;
+  saveMlModel: typeof m39.saveMlModel;
   saveMyCalculation: typeof m22.saveMyCalculation;
   saveMyMetric: typeof m22.saveMyMetric;
-  saveNotebook: typeof m38.saveNotebook;
+  saveNotebook: typeof m39.saveNotebook;
   saveOntologyObjectSet: typeof m20.saveOntologyObjectSet;
-  savePipeline: typeof m38.savePipeline;
-  saveProcess: typeof m38.saveProcess;
-  saveReport: typeof m38.saveReport;
+  savePipeline: typeof m39.savePipeline;
+  saveProcess: typeof m39.saveProcess;
+  saveReport: typeof m39.saveReport;
   saveSimulationScenario: typeof m31.saveSimulationScenario;
-  saveWorkbook: typeof m38.saveWorkbook;
-  saveWorkspaceView: typeof m38.saveWorkspaceView;
+  saveSkillDraft: typeof m38.saveSkillDraft;
+  saveWorkbook: typeof m39.saveWorkbook;
+  saveWorkspaceView: typeof m39.saveWorkspaceView;
   scopeAskThread: typeof m4.scopeAskThread;
   searchFileText: typeof m13.searchFileText;
   searchObjects: typeof m26.searchObjects;
@@ -1797,43 +1824,43 @@ export interface Routes {
   setOperatorAccessPolicy: typeof m21.setOperatorAccessPolicy;
   setOrganisationCalendar: typeof m22.setOrganisationCalendarRoute;
   setOrganisationLogo: typeof m13.setOrganisationLogo;
-  setOrganisationSharingPolicy: typeof m38.setOrganisationSharingPolicy;
+  setOrganisationSharingPolicy: typeof m39.setOrganisationSharingPolicy;
   setPhysicalDryRun: typeof m2.setPhysicalDryRun;
-  setPipelineSchedule: typeof m38.setPipelineSchedule;
+  setPipelineSchedule: typeof m39.setPipelineSchedule;
   setPolicyFloor: typeof m2.setPolicyFloor;
   setPollingFallback: typeof m33.setPollingFallback;
   setPurposeDefinitionStatus: typeof m3.setPurposeDefinitionStatus;
   setRolePermissions: typeof m3.setRolePermissions;
-  setScopeSharingPolicy: typeof m38.setScopeSharingPolicy;
+  setScopeSharingPolicy: typeof m39.setScopeSharingPolicy;
   setSignInRules: typeof m32.setSignInRules;
   setSiloesEnabled: typeof m30.setSiloesEnabled;
   setSpatialAnchor: typeof m8.setSpatialAnchor;
   setStalenessThreshold: typeof m8.setStalenessThreshold;
-  setTerminologySkin: typeof m38.setTerminologySkin;
+  setTerminologySkin: typeof m39.setTerminologySkin;
   setViewPreference: typeof m8.setViewPreference;
   setWritablePointTestSafe: typeof m10.setWritablePointTestSafe;
-  shareAiAgent: typeof m38.shareAiAgent;
+  shareAiAgent: typeof m39.shareAiAgent;
   shareApp: typeof m34.shareApp;
   shareCanvasView: typeof m8.shareCanvasView;
   shareCron: typeof m25.shareCron;
   shareFile: typeof m13.shareFile;
   shareMediaSet: typeof m13.shareMediaSet;
-  shareMlModel: typeof m38.shareMlModel;
+  shareMlModel: typeof m39.shareMlModel;
   shareMyElement: typeof m22.shareMyElement;
-  shareMySource: typeof m38.shareMySource;
-  shareNotebook: typeof m38.shareNotebook;
-  shareProcess: typeof m38.shareProcess;
+  shareMySource: typeof m39.shareMySource;
+  shareNotebook: typeof m39.shareNotebook;
+  shareProcess: typeof m39.shareProcess;
   shareRecognitionLens: typeof m23.shareRecognitionLens;
-  shareReport: typeof m38.shareReport;
+  shareReport: typeof m39.shareReport;
   shareSimulationScenario: typeof m31.shareSimulationScenario;
-  shareWorkbook: typeof m38.shareWorkbook;
-  shareWorkspaceView: typeof m38.shareWorkspaceView;
+  shareWorkbook: typeof m39.shareWorkbook;
+  shareWorkspaceView: typeof m39.shareWorkspaceView;
   showAskArtifactVersion: typeof m4.showAskArtifactVersion;
   signIn: typeof m28.signIn;
   signInOptions: typeof m32.signInOptions;
   signOut: typeof m28.signOut;
   signOutWithProvider: typeof m28.signOutWithProvider;
-  stagePipelinePlan: typeof m38.stagePipelinePlan;
+  stagePipelinePlan: typeof m39.stagePipelinePlan;
   stageSimulationAction: typeof m31.stageSimulationAction;
   startAskTurn: typeof m4.startAskTurn;
   startAssetModelRegistration: typeof m8.startAssetModelRegistration;
@@ -1845,10 +1872,10 @@ export interface Routes {
   startEngagement: typeof m12.startEngagement;
   startExportToFiles: typeof m13.startExportToFiles;
   startFdeSession: typeof m12.startFdeSession;
-  startFunctionEvalRun: typeof m38.startFunctionEvalRun;
-  startKeepTextFinding: typeof m38.startKeepTextFinding;
+  startFunctionEvalRun: typeof m39.startFunctionEvalRun;
+  startKeepTextFinding: typeof m39.startKeepTextFinding;
   startMediaSyncRun: typeof m13.startMediaSyncRun;
-  startMlTraining: typeof m38.startMlTraining;
+  startMlTraining: typeof m39.startMlTraining;
   startOAuthFlow: typeof m10.startOAuthFlowRoute;
   startOntologyDerivation: typeof m20.startOntologyDerivation;
   startPilot: typeof m6.startPilot;
@@ -1862,35 +1889,37 @@ export interface Routes {
   startSignup: typeof m29.startSignup;
   startSpatialPlanRegistration: typeof m8.startSpatialPlanRegistration;
   startSsoLink: typeof m32.startSsoLink;
-  startTextFindings: typeof m38.startTextFindings;
+  startTextFindings: typeof m39.startTextFindings;
   startTotpEnrolment: typeof m28.startTotpEnrolment;
+  startWorkRun: typeof m38.startWorkRun;
   stopEngagement: typeof m12.stopEngagement;
   submitAppForReview: typeof m34.submitAppForReview;
   submitEnterpriseEnquiry: typeof m29.submitEnterpriseEnquiry;
   submitOntologyProposal: typeof m20.submitOntologyProposal;
+  submitSkillVersion: typeof m38.submitSkillVersion;
   supersedeApprovalPolicy: typeof m2.supersedeApprovalPolicy;
-  supersedeTerminologySkin: typeof m38.supersedeTerminologySkin;
+  supersedeTerminologySkin: typeof m39.supersedeTerminologySkin;
   suspendMember: typeof m3.suspendMember;
   switchMembership: typeof m0.switchMembership;
   syncWarehouse: typeof m37.syncWarehouseRoute;
   takeEstateSnapshot: typeof m8.takeEstateSnapshot;
-  trainMlModel: typeof m38.trainMlModel;
+  trainMlModel: typeof m39.trainMlModel;
   tryDraft: typeof m7.tryDraft;
   unassignSeat: typeof m27.unassignSeat;
   undoAppDrafting: typeof m34.undoAppDrafting;
   unfavouriteCanvasView: typeof m8.unfavouriteCanvasView;
-  unfavouriteWorkspaceView: typeof m38.unfavouriteWorkspaceView;
-  unfollowResource: typeof m38.unfollowResource;
+  unfavouriteWorkspaceView: typeof m39.unfavouriteWorkspaceView;
+  unfollowResource: typeof m39.unfollowResource;
   unlinkIdentity: typeof m0.unlinkIdentity;
   unlinkMediaItem: typeof m13.unlinkMediaItem;
-  unshareMySource: typeof m38.unshareMySource;
+  unshareMySource: typeof m39.unshareMySource;
   updateCanvasView: typeof m8.updateCanvasView;
   updateFile: typeof m13.updateFile;
   updateFolder: typeof m13.updateFolder;
-  updatePreferences: typeof m38.updatePreferences;
+  updatePreferences: typeof m39.updatePreferences;
   updateRecognitionLens: typeof m23.updateRecognitionLens;
   updateScope: typeof m3.updateScope;
-  updateShortcut: typeof m38.updateShortcut;
+  updateShortcut: typeof m39.updateShortcut;
   uploadSiloFile: typeof m30.uploadSiloFile;
   uploadToFiles: typeof m13.uploadToFiles;
   validateDraft: typeof m7.validateDraft;

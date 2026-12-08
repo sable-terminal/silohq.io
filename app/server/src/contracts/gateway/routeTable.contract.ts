@@ -12,6 +12,7 @@ import {
 } from './billingRoutes.contract.ts';
 import { CLONE_ROUTES } from './cloneRoutes.contract.ts';
 import { STUDIO_ROUTES } from './studioRoutes.contract.ts';
+import { WORK_ROUTES } from './workRoutes.contract.ts';
 import { BUILDER_ROUTES } from './builderRoutes.contract.ts';
 import { CONNECT_ROUTES } from './connectRoutes.contract.ts';
 import { DISCOVERY_ROUTES } from './discoveryRoutes.contract.ts';
@@ -77,6 +78,7 @@ export const PUBLIC_ROUTES: readonly PublicRoute[] = [
   ...ACTION_ROUTES,
   ...CLONE_ROUTES,
   ...STUDIO_ROUTES,
+  ...WORK_ROUTES,
   ...RECOGNITION_ROUTES,
   ...SIMULATION_ROUTES,
   ...ACCOUNT_ROUTES,
