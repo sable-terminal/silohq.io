@@ -30,6 +30,14 @@ export const workRunRepo = {
     return rows as WorkRun[];
   },
 
+  /** Work done in each of these Ask threads (WS1: a run belongs in a workspace). */
+  async countForThreads(db: Queryable, threadIds: readonly string[]): Promise<{ threadId: string; n: number }[]> {
+    if (threadIds.length === 0) return [];
+    const { rows } = await db.query(
+      `select thread_id as "threadId", count(*)::int as n from workspace.work_runs where thread_id = any($1::uuid[]) and purpose = 'work' group by thread_id`, [threadIds]);
+    return rows as { threadId: string; n: number }[];
+  },
+
   /** How many times a skill's work has been done (its test runs not counted). */
   async countForSkill(db: Queryable, skillId: string): Promise<number> {
     const { rows } = await db.query(`select count(*)::int as n from workspace.work_runs where skill_id = $1 and purpose = 'work'`, [skillId]);

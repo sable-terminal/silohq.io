@@ -5,6 +5,7 @@
 // checks they keep. The rail can be hidden to give the conversation the width; it steps aside on its own while something
 // Ask made is open beside the conversation.
 
+import { workspaceWords, type ThreadWorkspace } from './workspace.view.ts';
 import Link from 'next/link';
 import { useEffect, useState, type ReactNode } from 'react';
 import { Button, IconButton, LinkButton } from '../../components/button.component.tsx';
@@ -20,7 +21,7 @@ import styles from './ask.view.module.css';
 
 export type AskPlace = 'threads' | 'views' | 'dashboard';
 
-type ThreadRow = { id: string; title: string; opening?: string | null | undefined; lastActivityAt: string; turnCount: number; aiAgentId: string | null; answering?: boolean | undefined };
+type ThreadRow = { id: string; title: string; opening?: string | null | undefined; lastActivityAt: string; turnCount: number; aiAgentId: string | null; answering?: boolean | undefined; workspace?: ThreadWorkspace | undefined };
 
 /** Threads by how recently they were used, newest first: today, the last seven days, older. */
 export function groupByAge<T extends ThreadRow>(threads: readonly T[]): { label: string; threads: T[] }[] {
@@ -91,8 +92,11 @@ function AskRail({ place, threadId, onHide }: { place: AskPlace; threadId: strin
                     {g.threads.map((t) => (
                       <li key={t.id}>
                         <Link href={threadHref(t.id) as never} className={styles.threadLink} aria-current={t.id === threadId ? 'page' : undefined}
-                          title={`${t.opening ?? t.title} · ${t.turnCount === 1 ? '1 turn' : `${t.turnCount} turns`}${t.aiAgentId !== null ? ' · AI agent' : ''}`}>
-                          <span className={styles.threadTitle}>{t.opening ?? t.title}</span>
+                          title={`${t.opening ?? t.title} · ${t.workspace === undefined ? (t.turnCount === 1 ? '1 turn' : `${t.turnCount} turns`) : workspaceWords(t.workspace)}${t.aiAgentId !== null ? ' · AI agent' : ''}`}>
+                          <span className={styles.threadText}>
+                            <span className={styles.threadTitle}>{t.opening ?? t.title}</span>
+                            {t.workspace !== undefined && t.workspace.kind !== 'conversation' ? <span className={styles.threadKind}>{workspaceWords(t.workspace)}</span> : null}
+                          </span>
                           {t.answering === true ? <span className={styles.threadAnswering} title="Silo is answering a question here"><Spinner size={12} /><span className="visually-hidden">Being answered</span></span> : null}
                           {t.aiAgentId !== null ? <Icon name="agent" size={13} /> : null}
                         </Link>

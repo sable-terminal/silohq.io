@@ -38,7 +38,7 @@ import type { AskThread } from '../../models/workspace/askThread.model.ts';
 import type { AskTurn } from '../../models/workspace/askTurn.model.ts';
 import { compiledManifestRepo, objectSetRepo } from '../../repos/ontology/index.repo.ts';
 import { outboxRepo } from '../../repos/platform/index.repo.ts';
-import { aiAgentRepo, analysisStepRepo, askCheckRepo, askCheckRunRepo, askPendingTurnRepo, askThreadRepo, askTurnRepo, askWebPolicyRepo } from '../../repos/workspace/index.repo.ts';
+import { aiAgentRepo, analysisStepRepo, askArtifactRepo, askCheckRepo, askCheckRunRepo, askPendingTurnRepo, askThreadRepo, askTurnRepo, askWebPolicyRepo, workRunRepo } from '../../repos/workspace/index.repo.ts';
 import { backgroundJobRepo } from '../../repos/platform/index.repo.ts';
 import type { AskPendingTurn } from '../../models/workspace/askPendingTurn.model.ts';
 import type { BackgroundJob } from '../../models/platform/backgroundJob.model.ts';
@@ -402,12 +402,16 @@ export async function readThread(deps: AskDeps, ctx: Context, threadId: string):
 export async function listThreads(deps: AskDeps, ctx: Context, input: { search?: string | undefined; archived: boolean; limit: number })
   : Promise<ThreadView[]> {
   const me = member(ctx);
-  const { threads, firsts, answering } = await inTransaction(deps.databases.pool('control'), me.request, async (db) => {
+  const { threads, firsts, answering, contents } = await inTransaction(deps.databases.pool('control'), me.request, async (db) => {
     const owned = await askThreadRepo.listOwned(db, me.membershipId, input);
     // A thread no answer named is listed by its first question, opened for its owner here and never kept opened.
     const unnamed = owned.filter((t) => t.title === NEW_THREAD && t.lastSequence > 0);
     const found = await Promise.all(unnamed.map((t) => askTurnRepo.findBySequence(db, t.id, 1)));
-    return { threads: owned, firsts: found.filter((t): t is AskTurn => t !== undefined), answering: await askPendingTurnRepo.answering(db, owned.map((t) => t.id)) };
+    const ids = owned.map((t) => t.id);
+    return {
+      threads: owned, firsts: found.filter((t): t is AskTurn => t !== undefined), answering: await askPendingTurnRepo.answering(db, ids),
+      contents: { turns: await askTurnRepo.contentsOf(db, ids), artifacts: await askArtifactRepo.shownIn(db, ids), work: await workRunRepo.countForThreads(db, ids) },
+    };
   }, { readOnly: true });
   const opened = firsts.length === 0 ? new Map<string, { question: string | null }>() : await said(deps, me.organisationId, firsts);
   const openingOf = new Map(firsts.map((t) => [t.threadId, opened.get(t.id)?.question ?? null]));
@@ -416,8 +420,28 @@ export async function listThreads(deps: AskDeps, ctx: Context, input: { search?:
     return {
       ...threadViewOf(t), ...(answering.has(t.id) ? { answering: true } : {}),
       ...(opening == null ? {} : { opening: opening.length > 80 ? `${opening.slice(0, 79).trimEnd()}…` : opening }),
+      workspace: workspaceOf(t.id, contents),
     };
   });
+}
+
+/** WS1: a thread as a workspace, by what it holds: counts, never values, and its kind from them. */
+export function workspaceOf(threadId: string, contents: {
+  turns: readonly { threadId: string; tool: string; outcome: string; n: number }[];
+  artifacts: readonly { threadId: string; outline: unknown; kept: boolean }[]; work: readonly { threadId: string; n: number }[];
+}): NonNullable<ThreadView['workspace']> {
+  const turns = contents.turns.filter((x) => x.threadId === threadId);
+  const sum = (f: (x: (typeof turns)[number]) => boolean) => turns.filter(f).reduce((n, x) => n + x.n, 0);
+  const artifacts = contents.artifacts.filter((a) => a.threadId === threadId);
+  const documents = artifacts.filter((a) => ((a.outline as { blocks?: { kind: string }[] } | null)?.blocks ?? []).some((b) => b.kind === 'text')).length;
+  const out = {
+    answers: sum((x) => x.outcome === 'answer'), findings: sum((x) => x.tool === 'explain_finding'), scenarios: sum((x) => x.tool === 'start_scenario'),
+    proposals: sum((x) => x.outcome === 'proposal'), documents, kept: artifacts.filter((a) => a.kept).length,
+    work: contents.work.find((x) => x.threadId === threadId)?.n ?? 0,
+  };
+  const kind = out.proposals > 0 ? 'action' as const : out.scenarios > 0 ? 'simulation' as const : out.work > 0 ? 'work' as const
+    : out.documents + out.kept > 0 ? 'report' as const : out.findings > 0 ? 'investigation' as const : out.answers > 0 ? 'analysis' as const : 'conversation' as const;
+  return { kind, ...out };
 }
 
 export async function getThread(deps: AskDeps, ctx: Context, threadId: string): Promise<{ thread: ThreadView; turns: TurnView[]; pending: PendingTurnView | null }> {

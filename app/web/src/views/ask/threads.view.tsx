@@ -26,6 +26,8 @@ import { ArtifactPane } from './artifact.view.tsx';
 import { AskReadiness } from './readiness.view.tsx';
 import { AskFrame } from './frame.view.tsx';
 import { describedFromAsk, handedOver } from '../work/kit.view.ts';
+import { composeFromAsk } from './workspace.view.ts';
+import { appEditorHref } from '../../navigation/links.navigation.ts';
 import { AskInspector } from './inspector.view.tsx';
 import styles from './ask.view.module.css';
 import { useAction } from '../../hooks/action.hook.ts';
@@ -175,6 +177,7 @@ function ThreadHeader({ threadId, title, scope, archived, onArchived }: { thread
   const archive = useMutation('archiveAskThread');
   const router = useRouter();
   const read = useQuery('readAskThread', { params: { threadId } });
+  const compose = useMutation('draftApp', { invalidates: ['listApps', 'listMyBackgroundJobs'] });
   const questions = (read.data?.turns ?? []).flatMap((t) => (t.question === null ? [] : [t.question]));
   const [renaming, setRenaming] = useState(false);
   const [archiving, setArchiving] = useState(false);
@@ -197,6 +200,10 @@ function ThreadHeader({ threadId, title, scope, archived, onArchived }: { thread
         { label: 'Rename', icon: 'edit', onSelect: () => setRenaming(true), blocked: rename.blocked },
         { label: 'Ask about everything', icon: 'globe', description: 'Remove the scope; widening is recorded on the thread', disabled: scope === null,
           blocked: rescope.blocked, onSelect: () => void rescope.run({ params: { threadId }, body: { scope: null } }) },
+        { label: 'Compose a board from it', icon: 'studio', description: 'Silo lays out what you asked here as a live board: its figures, records, links and Actions', disabled: questions.length === 0, blocked: compose.blocked,
+          onSelect: () => void compose.run({ body: { description: composeFromAsk(title ?? 'Thread', questions), effort: 'medium' } }).then((r) => {
+            if (r.ok) router.push(appEditorHref(r.data.app.id) as never);
+          }) },
         { label: 'Keep as a skill', icon: 'sparkle', description: 'Silo writes a skill from what you asked here, to do it the same way each time', disabled: questions.length === 0,
           onSelect: () => {
             handedOver.description = describedFromAsk(title ?? 'Thread', questions);
@@ -223,6 +230,7 @@ function ThreadHeader({ threadId, title, scope, archived, onArchived }: { thread
         </form>
       </Dialog>
       {rescope.error !== undefined ? <ErrorMessage error={rescope.error} /> : null}
+      {compose.error !== undefined ? <ErrorMessage error={compose.error} /> : null}
       <ConfirmDialog open={archiving} onClose={() => setArchiving(false)} title="Archive this thread?" confirmLabel="Archive"
         onConfirm={async () => {
           const outcome = await archive.run({ params: { threadId } });

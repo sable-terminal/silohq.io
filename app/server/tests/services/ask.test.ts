@@ -379,6 +379,9 @@ describe('a conversation (D386)', () => {
       assert.deepEqual([listed.title, listed.opening], ['New thread', 'hi']);
       const next = await ask(alice, thread.id, { question: 'How many open deals?' });
       assert.equal(next.turn.outcome, 'answer');
+      // WS1: listed as a workspace by what it holds, counts only.
+      const asWorkspace = (await cell.call(listThreads, { query: {} }, alice)).threads.find((t) => t.id === thread.id)!.workspace;
+      assert.deepEqual([asWorkspace?.kind, asWorkspace?.answers], ['analysis', 1]);
       assert.deepEqual(cell.engine.compiles.at(-1)!.request.conversation, [
         { by: 'person', text: 'hi' }, { by: 'silo', text: 'Hi! Ask me about your deals:\n\nhow many are open, by region.' },
       ]);

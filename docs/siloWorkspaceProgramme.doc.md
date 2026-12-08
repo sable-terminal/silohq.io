@@ -10,8 +10,8 @@ entry point to an intelligent workspace". In short:
   looks, and governance decides what is permitted.
 - **What is kept:** a workspace is a record of what someone accomplished, not of what they said.
 
-This document maps that direction onto what Silo already has and proposes the stages that close the gap. Nothing here
-is built yet.
+This document maps that direction onto what Silo already has and the stages that close the gap. He approved them on
+8 December 2026 ("yes close the gaps"); where each stands is under "Built".
 
 ## What already exists
 
@@ -51,3 +51,18 @@ is built yet.
 | WS6 | **Monitoring workspaces.** A workspace kept live: refreshed on a schedule, watched by Crons, shown on Home when it changes. |
 
 Recommended order: WS1, then WS2, which carries most of the value; WS3 and WS4 together; then WS5 and WS6.
+
+## Built
+
+- **WS1 (8 Dec).** Each thread in its owner's list is a workspace, named by what it holds:
+  - its counts: answers, findings explained, scenarios, changes proposed, documents, answers kept, and skill work done
+    in it;
+  - its kind, from the strongest of these: action, simulation, work, report, investigation, analysis or conversation;
+  - in the rail, under its name, for example "Investigation · 4 findings".
+
+  Counts only, never values.
+- **WS2 (8 Dec), as a first step.** "Compose a board from it" on a thread hands what was asked, in order, to the AI
+  app builder. The builder composes a live board from its closed catalogue, in names, validated, every figure a live read,
+  and it opens in the editor, where it is changed by asking. Not yet: the composition shown beside the conversation in the
+  thread itself.
+

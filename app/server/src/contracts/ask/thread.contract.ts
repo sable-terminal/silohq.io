@@ -62,6 +62,15 @@ export const threadView = z.object({
    * answer): its first question, opened for its owner and cut short. Never stored opened.
    */
   opening: z.string().nullable().optional(),
+  /**
+   * WS1 (8 Dec 2026), in the owner's list: the thread as a workspace, by what it holds (counts, never values), and its
+   * kind from them: action (a change proposed), simulation (a scenario run), work (a skill's work done in it), report (an
+   * answer kept as a document), investigation (a finding explained), analysis (answers), or conversation.
+   */
+  workspace: z.object({
+    kind: z.enum(['action', 'simulation', 'work', 'report', 'investigation', 'analysis', 'conversation']),
+    answers: z.int(), findings: z.int(), scenarios: z.int(), proposals: z.int(), documents: z.int(), kept: z.int(), work: z.int(),
+  }).optional(),
 });
 export type ThreadView = z.infer<typeof threadView>;
 
