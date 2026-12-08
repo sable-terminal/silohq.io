@@ -1587,3 +1587,15 @@
   flex: none;
   color: var(--accent);
 }
+
+/* WS4: a layer folded away until it is wanted. */
+details.inspectorSection > summary {
+  cursor: pointer;
+  list-style: revert;
+}
+
+/* WS3: a change proposed in place, under the turn that drafted it. */
+.stack {
+  display: grid;
+  gap: 8px;
+}

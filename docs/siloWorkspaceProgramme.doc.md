@@ -65,4 +65,15 @@ Recommended order: WS1, then WS2, which carries most of the value; WS3 and WS4 t
   app builder. The builder composes a live board from its closed catalogue, in names, validated, every figure a live read,
   and it opens in the editor, where it is changed by asking. Not yet: the composition shown beside the conversation in the
   thread itself.
+- **WS3 (8 Dec), in part.** A change asked for in Ask is proposed in the thread itself. The Action's own form is shown
+  over every record the latest answer found, and is proposed as the person. Its outcome (what it would change, its
+  approval, and what was written) is shown in place. Where the answer is longer than a page, it says so and points to
+  Explorer. Not yet: the outcome kept with the thread after the page is left (it is in Changes and Approvals).
+- **WS4 (8 Dec).** The inspector has two layers, folded until opened:
+  - "Your access": the answer is read as the person; it says how many values a field policy masked or redacted for
+    them, and that what they may not see is left out and never named.
+  - "When it was worked out": when, whether from a recent run or read from the systems then, from the Object Index or
+    the Warehouse as of when, and on which branch.
+
+  Related entities were already there ("What it connects").
 

@@ -32,6 +32,16 @@ function Section({ title, children }: { title: string; children: React.ReactNode
   );
 }
 
+/** WS4: a layer folded away until it is wanted. */
+function Layer({ title, children }: { title: string; children: React.ReactNode }) {
+  return (
+    <details className={styles.inspectorSection}>
+      <summary className={styles.inspectorTitle}>{title}</summary>
+      {children}
+    </details>
+  );
+}
+
 export function AskInspector({ threadId, sequence, onClose }: { threadId: string; sequence: number; onClose: () => void }) {
   const thread = useQuery('readAskThread', { params: { threadId } });
   const turn = thread.data?.turns.find((t) => t.sequence === sequence);
@@ -101,6 +111,29 @@ export function AskInspector({ threadId, sequence, onClose }: { threadId: string
               {plan.data !== undefined ? <PlanWords plan={plan.data.plan} /> : plan.status === 'error' ? <ErrorMessage error={plan.error} /> : <Loading label="Reading the plan" block={false} />}
             </Section>
           ) : null}
+          {result.data !== undefined ? (() => {
+            const r = result.data;
+            const masked = r.lineage.reduce((n, l) => n + l.coverage.masked, 0);
+            const redacted = r.lineage.reduce((n, l) => n + l.coverage.redacted, 0);
+            const index = r.lineage.find((l) => l.servedBy !== undefined)?.servedBy ?? r.lineage.find((l) => l.narrowedBy !== undefined)?.narrowedBy;
+            return (
+              <>
+                <Layer title="Your access">
+                  <p>Read as you: only the systems, records and fields you may see.{r.reduced ? '' : ' Nothing in it was masked or redacted for you.'}</p>
+                  {r.reduced ? <p className={styles.inspectorWarn}>Your access changed it: {masked > 0 ? plural(masked, 'value') + ' masked' : ''}{masked > 0 && redacted > 0 ? ' and ' : ''}{redacted > 0 ? plural(redacted, 'value') + ' redacted' : ''}{masked + redacted === 0 ? 'some values were masked or redacted' : ''} by a field policy.</p> : null}
+                  <p className={styles.muted}>What you may not see at all is left out and never named, so someone with other access may see more.</p>
+                </Layer>
+                <Layer title="When it was worked out">
+                  <dl className={styles.inspectorFacts}>
+                    <dt>Worked out</dt><dd><Time value={r.computedAt} exact /></dd>
+                    <dt>How</dt><dd>{r.cached ? 'From a recent run of the same question' : 'Read from the systems then'}</dd>
+                    {index !== undefined ? <><dt>Objects from</dt><dd>{'kind' in index && index.kind === 'warehouse' ? 'The Warehouse' : 'The Object Index'}, as of <Time value={index.asOf} exact /></dd></> : null}
+                    {r.branch !== undefined ? <><dt>Model</dt><dd>A {r.branch.kind} branch, not the main model</dd></> : null}
+                  </dl>
+                </Layer>
+              </>
+            );
+          })() : null}
           <Section title="Details">
             <dl className={styles.inspectorFacts}>
               <dt>Asked</dt><dd><Time value={turn.createdAt} exact /></dd>

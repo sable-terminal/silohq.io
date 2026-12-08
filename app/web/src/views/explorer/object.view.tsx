@@ -190,7 +190,8 @@ export function ProposalOutcome({ proposal: proposed }: { proposal: Proposal }) 
 
 /** An Action's form over one object's record; proposed through the mutation path, with what it would change shown. Studio's Action widgets use it too. */
 export function ActionForm({ action, target, onProposed, stage }: {
-  action: ObjectViewAction; target: { connectionId: string; reference: string }; onProposed?: (() => void) | undefined;
+  /** One record, or (WS3: a change asked for in Ask) every record an answer found. */
+  action: ObjectViewAction; target: { connectionId: string; reference: string } | readonly { connectionId: string; reference: string }[]; onProposed?: (() => void) | undefined;
   /** Stage it in a scenario branch instead of proposing it (39.8): the same fields, nothing written. */
   stage?: { label: string; pending: boolean; error: unknown; blocked?: Blocked | undefined; run: (parameters: Record<string, unknown>) => void } | undefined;
 }) {
@@ -208,7 +209,7 @@ export function ActionForm({ action, target, onProposed, stage }: {
       stage.run(parameters);
       return;
     }
-    const body: NonNullable<Input<'proposeMutation'>['body']> = { actionTypeId: action.actionTypeId, parameters: parameters as never, objects: [target] };
+    const body: NonNullable<Input<'proposeMutation'>['body']> = { actionTypeId: action.actionTypeId, parameters: parameters as never, objects: Array.isArray(target) ? [...target] : [target as { connectionId: string; reference: string }] };
     void propose.run({ body });
   };
   return (

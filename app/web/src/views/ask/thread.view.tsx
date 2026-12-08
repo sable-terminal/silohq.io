@@ -34,6 +34,8 @@ import { hrefWith } from '../../utils/href.util.ts';
 import { formatNumber, plural } from '../../utils/format.util.ts';
 import { OPERATION_LABEL } from '../explorer/chain.view.ts';
 import { StartAnalysis } from '../explorer/start.view.tsx';
+import { SelectField } from '../../components/field.component.tsx';
+import { ActionForm } from '../explorer/object.view.tsx';
 import { PlanWords } from './plan.view.tsx';
 import { ScenarioInThread, WhatIf } from './simulate.view.tsx';
 import { HowRead, Marked } from '../files/fileText.view.tsx';
@@ -386,7 +388,11 @@ function RunPipeline({ pipelineId, name }: { pipelineId: string; name: string })
   );
 }
 
-function TurnView({ threadId, turn, onChoose, busy, latest }: { threadId: string; turn: Turn; onChoose: (optionId: string) => void; busy: boolean; latest: boolean }) {
+function TurnView({ threadId, turn, onChoose, busy, latest, earlierResult = null }: {
+  threadId: string; turn: Turn; onChoose: (optionId: string) => void; busy: boolean; latest: boolean;
+  /** WS3: the latest answer before this turn, whose records a change asked for here is proposed for. */
+  earlierResult?: string | null;
+}) {
   const { lookup } = useVocabulary();
   const pane = useContext(PaneContext);
   return (
@@ -438,6 +444,7 @@ function TurnView({ threadId, turn, onChoose, busy, latest }: { threadId: string
             {turn.proposal.genericEdit ? 'No confirmed Action fits: it would be a governed edit.' : `It fits ${turn.proposal.candidates.map((c) => c.displayName).join(' or ')}.`}{' '}
             Nothing changes until it is proposed and approved.
           </p>
+          {!turn.proposal.genericEdit && turn.proposal.candidates.length > 0 ? <ProposeHere candidates={turn.proposal.candidates} resultRef={turn.resultRef ?? earlierResult} /> : null}
         </div>
       ) : null}
       {turn.cron !== null ? (
@@ -786,6 +793,7 @@ export function ThreadView({ threadId, compact = false, artifactId, onOpenArtifa
             {t.turns.map((turn, i) => (
               <li key={turn.id}>
                 <TurnView threadId={threadId} turn={turn} busy={ask.pending || answering} latest={i === t.turns.length - 1 && waiting === null}
+                  earlierResult={t.turns.slice(0, i).reverse().find((x) => x.resultRef !== null)?.resultRef ?? null}
                   onChoose={(optionId) => void send({ question: 'Use this', clarification: { sequence: turn.sequence, optionId } })} />
               </li>
             ))}
@@ -819,3 +827,38 @@ export function ThreadView({ threadId, compact = false, artifactId, onOpenArtifa
 }
 
 export type { Thread, Turn };
+
+/**
+ * WS3 (8 Dec 2026): a change asked for in Ask, proposed in place. The Action's own form over every record the answer
+ * found (the whole answer on one page; more, and it says so); proposed as the person, and its outcome shown here: what it
+ * would change, its approval, and once approved, what was written.
+ */
+function ProposeHere({ candidates, resultRef }: { candidates: { actionTypeId: string; displayName: string }[]; resultRef: string | null }) {
+  const [chosen, setChosen] = useState(candidates.length === 1 ? candidates[0]!.actionTypeId : '');
+  const type = useQuery('getActionType', chosen === '' ? null : { params: { actionTypeId: chosen } });
+  const result = useQuery('readResult', resultRef === null ? null : { params: { queryId: resultRef } }, { staleMs: 10 * 60_000 });
+  if (resultRef === null) return <p className={styles.muted}>Ask for the records first: the change is proposed for the records an answer finds.</p>;
+  const objects = result.data?.page.objects ?? [];
+  const targets = objects.flatMap((o) => (o.records ?? []).slice(0, 1).map((r) => ({ connectionId: r.connectionId, reference: r.reference })));
+  const whole = result.data !== undefined && result.data.total <= objects.length;
+  const current = type.data?.current;
+  return (
+    <div className={styles.stack}>
+      {candidates.length > 1 ? (
+        <SelectField label="Which Action?" value={chosen} placeholder="Choose" onChange={(e) => setChosen(e.target.value)}
+          options={candidates.map((c) => ({ value: c.actionTypeId, label: c.displayName }))} />
+      ) : null}
+      {result.data === undefined ? null : !whole ? <p className={styles.muted}>The answer has {result.data.total} records, more than one page: open them in Explorer to propose the change for all of them.</p>
+        : targets.length === 0 ? <p className={styles.muted}>None of the records the answer found is in a system that can be written to.</p>
+          : current != null && type.data !== undefined ? (
+            <>
+              <p>For the {targets.length === 1 ? 'record' : `${targets.length} records`} the answer found.</p>
+              <ActionForm target={targets} action={{
+                actionTypeId: type.data.id, apiName: type.data.apiName, displayName: type.data.displayName, version: type.data.version, riskClass: current.riskClass,
+                physical: false, revertBehaviour: current.revertBehaviour, target: null, state: 'available', criterion: null, parameters: current.parameters,
+              } as never} />
+            </>
+          ) : null}
+    </div>
+  );
+}
