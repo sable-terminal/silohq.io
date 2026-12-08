@@ -1,0 +1,64 @@
+# Silo does the work (8 December 2026)
+
+Tommy, 8 December 2026: "i want people to literally be able to do there jobs in silo too … without designing for a
+specific job role"; "if silo could also create its own skills too"; "not as simple as just skills and this specific
+job, it should be able to do all of this for any job, it needs to be able to do it with no error, allowing users to
+define the exact outputs needed".
+
+His own example (made synthetic here): every batch he takes a production spreadsheet and looks each batch up in the
+ERP. He builds an as-built list giving, for each component:
+
+- component number;
+- PAD number;
+- issue, generic and detail specifications, and variant;
+- the tests done (LAT, RVT, DPA);
+- batch, lot and date code.
+
+He checks it against the as-designed list, writes board minutes in a set Word template, and uploads the documents to
+the PLM system. This programme is not built for that job. The job is the first test of a general engine; at least one
+unrelated job is a second.
+
+## What "no error" means, exactly
+
+No AI can promise a perfect result, and Silo never claims to. What Silo guarantees is that **no value is ever silently
+unverified**:
+
+- **Every value in a deliverable is one of three things:**
+  - read from a named source, with that source kept (a cell of an input file, a field of a record, a page of a
+    document, a rule over other values);
+  - entered by a person, who is named;
+  - flagged, with why.
+- **Every value is checked against the person's own rules for that field.** A value read by AI from a document's text
+  is marked as read by AI and must pass a check or be confirmed by a person.
+- **Missing is said, never filled.** No value is guessed or carried over from a similar record.
+- **Nothing is published without approval.** A deliverable is published only when nothing in it is flagged and an
+  authorised person has approved it. Publishing goes to a system through that system's Actions, verified and undoable
+  as every write is.
+- **A skill is tested before it is trusted.** Each version is tested against cases with known answers before it is
+  approved, and again whenever it changes.
+
+## The parts
+
+| Part | What it is |
+|---|---|
+| **Deliverable** | What the person needs, defined exactly: a spreadsheet, a document from their own template, records written to a system, or files placed in one. Each field states its type, where its value must come from, whether it is required, and the rules it must pass. Silo can propose one from a template and a description; the person confirms every field. |
+| **Template engine** | Fills the person's own Word or Excel template exactly: placeholders replaced, a marked table row repeated for each item, formatting untouched. Deterministic: no AI touches the file. |
+| **Skill** | How a piece of work is done, kept and versioned: `SKILL.md` (the procedure in words), and alongside it the inputs, the capabilities it may use (types it reads, Actions it may take), its deliverables, its checks (rules across values, such as as-built against as-designed), its templates and its tests. Exported and imported as a folder. Isolated to its organisation. |
+| **Work engine** | Runs a skill in a workspace, in stages: gather the inputs, find every value with where it came from, check every rule, produce the deliverables, list what is flagged, wait for review, publish. A long run is a background job and can be left and resumed. |
+| **Skill generation** | Where no skill covers the work, Silo drafts one from the request, the attached files and templates, and what it can reach. It dry-runs it on the inputs it was given and asks the person what it cannot settle. Once they confirm, it is kept as version 1 for review. It also offers to keep a finished piece of work as a skill, and notices work done repeatedly. It drafts skills from procedures and SOPs it is given, and combines existing skills. |
+| **Evolution** | A correction made in review, a changed template or a better way is proposed as a new version. It is tested against the skill's cases, reviewed and approved; an approved version never changes. Every version is kept and can be put back. |
+| **Governance** | A skill never grants itself a permission. It reads only what the person running it may read, and acts only through Actions they may submit. Generated code runs only in the sandbox. Approval of a skill and of each publication is by authorised people, and the author never approves their own (as for apps). |
+
+## Stages
+
+| Stage | What |
+|---|---|
+| J1 | Deliverables and the template engine: the specification, fields and source rules, Word and Excel templates filled exactly, proposed from a template, tested on files. |
+| J2 | Skills: the format (`SKILL.md` and its parts), the library, versions, review and approval, export and import as a folder. |
+| J3 | The work engine: a run in a workspace (stages, every value with its source and status, checks, flagged items, review decisions, deliverables produced, publishing through Actions). |
+| J4 | Skill generation: drafted from a request and its files, dry-run, questions, confirmed; "keep this as a skill"; noticed from repeated work; drafted from procedures; composed from skills. |
+| J5 | Tests and evolution: cases per skill, run on every version; corrections proposed as new versions. |
+| J6 | Workspaces (docs/siloWorkspaceProgramme.doc.md WS1–WS6) as where all of this is done. |
+| J7 | References: an aerospace configuration control job end to end (synthetic systems, records and templates), and an unrelated job (a finance reconciliation) to prove it is general. |
+
+Nothing from Airbus is used: the systems, records, procedures and templates of the reference are invented.
