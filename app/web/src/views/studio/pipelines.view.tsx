@@ -75,7 +75,7 @@ function RunRedirect({ runId }: { runId: string }) {
   useEffect(() => {
     if (read.data !== undefined) router.replace(pipelineHref(read.data.pipelineId, { tab: 'runs', run: read.data.id }) as never);
   }, [read.data, router]);
-  return <Page title="Pipeline run" crumbs={[{ label: 'Studio' }, { label: 'Pipelines', href: '/studio/pipelines/' }]}><QueryView query={read} what="The run">{() => <Loading label="Opening its pipeline" />}</QueryView></Page>;
+  return <Page title="Pipeline run" crumbs={[{ label: 'Apps and tools' }, { label: 'Pipelines', href: '/studio/pipelines/' }]}><QueryView query={read} what="The run">{() => <Loading label="Opening its pipeline" />}</QueryView></Page>;
 }
 
 function scheduleText(s: Pipeline['schedule']): string {
@@ -92,7 +92,7 @@ function PipelineDirectory() {
   usePageContext({ scope: { kind: 'page', page: 'studio' }, scopeLabel: 'Pipelines' });
   return (
     <Page title="Pipelines" description="Clean, join and reshape object sets, and write the result into an Import Silo, where it is data like any other."
-      crumbs={[{ label: 'Studio' }]}
+      crumbs={[{ label: 'Apps and tools' }]}
       actions={<Button variant="primary" icon="plus" blocked={create.blocked} onClick={() => set({ new: '1' })}>New pipeline</Button>}>
       <Tabs label="Which pipelines" tabs={[{ id: 'active', label: 'Active' }, { id: 'archived', label: 'Archived' }]} current={tab} onChange={setTab} />
       <TabPanel id={tab}>
@@ -214,7 +214,7 @@ function PipelineEditor({ pipelineId }: { pipelineId: string }) {
   const { data: vocabulary } = useVocabulary();
   usePageContext({ scope: { kind: 'page', page: 'studio' }, scopeLabel: p?.name ?? 'a pipeline' });
   if (p === undefined || draft.doc === undefined) {
-    return <Page title="Pipeline" crumbs={[{ label: 'Studio' }, { label: 'Pipelines', href: '/studio/pipelines/' }]}><QueryView query={read} what="The pipeline">{() => null}</QueryView></Page>;
+    return <Page title="Pipeline" crumbs={[{ label: 'Apps and tools' }, { label: 'Pipelines', href: '/studio/pipelines/' }]}><QueryView query={read} what="The pipeline">{() => null}</QueryView></Page>;
   }
   const doc = draft.doc;
   const archived = p.archivedAt !== null;
@@ -237,7 +237,7 @@ function PipelineEditor({ pipelineId }: { pipelineId: string }) {
   const runBlocked = archived ? 'Archived' : draft.edited ? 'Save it first' : doc.output === undefined ? 'Choose where it writes first, or keep it as a table' : run.blocked;
   const columnsOut = columnsThrough(inputColumns(doc.inputs[0]?.id ?? ''), doc.steps, inputColumns).at(-1);
   return (
-    <Page title={p.name} documentTitle={p.name} width="full" crumbs={[{ label: 'Studio' }, { label: 'Pipelines', href: '/studio/pipelines/' }]}
+    <Page title={p.name} documentTitle={p.name} width="full" crumbs={[{ label: 'Apps and tools' }, { label: 'Pipelines', href: '/studio/pipelines/' }]}
       meta={<span className={styles.row}>{archived ? <Badge>Archived</Badge> : null}<span className={styles.muted}>{scheduleText(p.schedule)}</span>{draft.edited ? <Badge tone="warn">Unsaved changes</Badge> : null}</span>}
       actions={
         <div className={styles.row}>

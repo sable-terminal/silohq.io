@@ -425,7 +425,7 @@ export function BuildPage({ connectionId }: { connectionId: string }) {
   const connector = useQuery('getConnector', read.data === undefined ? null : { params: { connectorId: read.data.connectorId } });
   usePageContext({ scope: { kind: 'page', page: 'connect' }, scopeLabel: connector.data?.name ?? 'A connector build' });
   return (
-    <Page title={connector.data?.name ?? 'Connector build'} crumbs={[{ label: 'Connect' }, { label: 'Connector builder', href: '/connect/builder/' }]}
+    <Page title={connector.data?.name ?? 'Connector build'} crumbs={[{ label: 'Connections' }, { label: 'Connector builder', href: '/connect/builder/' }]}
       actions={read.data === undefined ? undefined : <>
         <LinkButton href={connectionHref(connectionId)}>Its connection</LinkButton>
         <LinkButton href={hrefWith('/connect/builder/', { edit: read.data.connectorId, connection: connectionId })} icon="edit">Edit the connector</LinkButton>

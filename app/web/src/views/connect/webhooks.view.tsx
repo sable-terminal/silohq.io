@@ -293,7 +293,7 @@ export function Webhooks() {
   const [tab, setTab] = useTab(tabs);
   return (
     <Page title="Webhooks" description="What Silo sends to other systems: governed changes as they complete, and the posts Actions make."
-      crumbs={[{ label: 'Connect' }]}>
+      crumbs={[{ label: 'Connections' }]}>
       <Tabs label="Webhooks" tabs={tabs} current={tab} onChange={setTab} />
       <TabPanel id={tab}>{tab === 'events' ? <EventsOut /> : <ActionTargets />}</TabPanel>
     </Page>

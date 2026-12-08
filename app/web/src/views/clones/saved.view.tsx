@@ -131,7 +131,7 @@ export function SavedCanvases() {
   const blocked = useBlocked('saveCanvasView');
   usePageContext({ scope: { kind: 'page', page: 'clones' }, scopeLabel: 'Saved canvases' });
   return (
-    <Page title="Saved canvases" description="Live pictures of object sets, each opened under the viewer's own access." crumbs={[{ label: 'Clones' }]}
+    <Page title="Saved canvases" description="Live pictures of object sets, each opened under the viewer's own access." crumbs={[{ label: 'Canvas' }]}
       actions={<Button variant="primary" icon="plus" blocked={blocked} onClick={() => set({ new: '1' })}>New canvas</Button>}>
       <Toolbar>
         <SelectField label="Which" hideLabel value={filter} onChange={(e) => set({ filter: e.target.value === 'mine' ? undefined : e.target.value })}
@@ -156,7 +156,7 @@ export function CanvasPlace() {
   usePageContext(viewId === null ? { scope: { kind: 'page', page: 'clones' }, scopeLabel: 'the Clone Canvas' } : {});
   if (viewId !== null) return /^[0-9a-f-]{36}$/.test(viewId) ? <Canvas key={viewId} canvasViewId={viewId} /> : <Page title="Canvas"><EmptyState icon="clones" title="This address does not name a canvas" /></Page>;
   return (
-    <Page title="Canvas" description="Open a canvas to see a set of objects live." crumbs={[{ label: 'Clones' }]}
+    <Page title="Canvas" description="Open a canvas to see a set of objects live." crumbs={[{ label: 'Canvas' }]}
       actions={<><LinkButton href="/clones/saved/">Every canvas</LinkButton><Button variant="primary" icon="plus" blocked={blocked} onClick={() => set({ new: '1' })}>New canvas</Button></>}>
       <QueryView query={favourites} what="Favourites" isEmpty={(d) => d.views.length === 0} empty={null}>
         {(d) => <CanvasTable views={d.views} label="Favourite canvases" />}

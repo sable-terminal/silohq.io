@@ -164,7 +164,7 @@ export function OAuthApps() {
   usePageContext({ scope: { kind: 'page', page: 'connect' }, scopeLabel: 'OAuth apps' });
   return (
     <Page title="OAuth apps" description="The apps your organisation made at providers such as Google or Microsoft, which Silo signs in through. Silo uses its own only for connectors in its catalogue."
-      crumbs={[{ label: 'Connect' }]}
+      crumbs={[{ label: 'Connections' }]}
       actions={<>
         <Button icon="search" blocked={discoverBlocked} onClick={() => set({ discover: '1' })}>Look up a provider</Button>
         <Button variant="primary" icon="plus" blocked={registerBlocked} onClick={() => set({ new: '1' })}>Register an app</Button>

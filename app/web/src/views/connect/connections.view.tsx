@@ -82,7 +82,7 @@ function ConnectionList() {
 
   return (
     <Page title="Connections" description="Every system Silo reads and writes: where each stands, its health, and how its changes reach Silo."
-      crumbs={[{ label: 'Connect' }]}
+      crumbs={[{ label: 'Connections' }]}
       actions={create === undefined
         ? <LinkButton href="/connect/connections/?new=1" variant="primary" icon="plus">New connection</LinkButton>
         : <Button variant="primary" icon="plus" blocked={create}>New connection</Button>}>

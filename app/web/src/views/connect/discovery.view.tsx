@@ -363,7 +363,7 @@ export function Discovery() {
   const off = settings.data !== undefined && !settings.data.enabled;
   return (
     <Page title="Discovery" description="A Silo Agent finds the systems on your network and reads their structure, never their data. Each scan is authorised and approved on its own."
-      crumbs={[{ label: 'Connect' }]}>
+      crumbs={[{ label: 'Connections' }]}>
       {off ? (
         <EmptyState icon="search" title="Discovery is off" action={<LinkButton href="/settings/discovery/" icon="settings">Discovery settings</LinkButton>}>
           While it is off nothing can be scanned or reviewed. A super admin switches it on in Settings.{settings.data?.disabledAt != null ? <> Switched off <Time value={settings.data.disabledAt} />.</> : null}

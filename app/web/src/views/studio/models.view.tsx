@@ -158,13 +158,13 @@ function ModelEditor({ mlModelId }: { mlModelId: string }) {
   const m = read.data;
   usePageContext({ scope: { kind: 'page', page: 'studio' }, scopeLabel: m?.name ?? 'a model' });
   if (m === undefined) {
-    return <Page title="Model" crumbs={[{ label: 'Studio' }, { label: 'ML models', href: '/studio/models/' }]}><QueryView query={read} what="The model">{() => null}</QueryView></Page>;
+    return <Page title="Model" crumbs={[{ label: 'Apps and tools' }, { label: 'ML models', href: '/studio/models/' }]}><QueryView query={read} what="The model">{() => null}</QueryView></Page>;
   }
   const owner = m.access === 'owner';
   const archived = m.archivedAt !== null;
   const editable = owner && !archived;
   return (
-    <Page title={m.name} documentTitle={m.name} crumbs={[{ label: 'Studio' }, { label: 'ML models', href: '/studio/models/' }]} description={m.description || undefined}
+    <Page title={m.name} documentTitle={m.name} crumbs={[{ label: 'Apps and tools' }, { label: 'ML models', href: '/studio/models/' }]} description={m.description || undefined}
       meta={<span className={styles.row}>{archived ? <Badge>Archived</Badge> : null}{!owner ? <Badge tone="info">{HELD[m.access]}</Badge> : null}{m.publishedVersionId === null ? <Badge>Not published</Badge> : <Badge tone="ok">Published</Badge>}</span>}
       actions={
         <div className={styles.row}>

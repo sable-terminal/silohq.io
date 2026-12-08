@@ -97,3 +97,21 @@ Walked on 4100 (8 Dec), with the built-in synthetic acme organisation:
   themselves is refused the same way.
 - Fixed on the way: the share list no longer offers the owner themselves.
 
+## Gaps closed (8 Dec 2026, "okay close gaps")
+
+- **WS3, kept.** A change proposed from a thread is kept with the turn that asked for it (workspace.ask_turn_changes, by
+  reference) and listed there with how it stands, after the person leaves; only the thread's owner keeps one, and only a
+  change they proposed. Walked live, which found two faults, both fixed: the draft named its property "a property you
+  cannot see" (it names properties by API name), and no answer's records could be proposed for (Ask's answers carry
+  object ids; each record's system and reference are now read from its own page first).
+- **WS2, beside.** A board composed from a thread opens beside it in the split screen, the thread still in view. Walked.
+- **WS5, re-run as a colleague.** Walked with acme's people: refused before access ("the plan names an object type that
+  is not available to you"), answered for them once granted read on the systems it reads.
+- **Lookups.** The browser cell's suppliers come from two systems that disagree on the first five names; a match on a
+  disputed name finds nothing, and said "no supplier with name Acme" as if there were none. It now says the systems
+  disagree on that property and names a key they agree on. The browser Work test looks suppliers up.
+- **Publishing a deliverable.** A produced file reaches an Action by its name (tested); its content travels the same way.
+
+Not closed: uploading the board minutes into the invented PLM was not walked live. Publishing needs a skill version
+approved by a second person; the Harbour test organisation has one, invitations cannot be accepted on a local Silo
+(their emails go nowhere), and acme's plan does not build connectors.

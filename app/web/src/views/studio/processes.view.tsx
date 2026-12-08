@@ -179,13 +179,13 @@ function ProcessEditor({ processId }: { processId: string }) {
   const p = read.data;
   usePageContext({ scope: { kind: 'page', page: 'studio' }, scopeLabel: p?.name ?? 'an analysis' });
   if (p === undefined) {
-    return <Page title="Analysis" crumbs={[{ label: 'Studio' }, { label: 'Processes', href: '/studio/processes/' }]}><QueryView query={read} what="The analysis">{() => null}</QueryView></Page>;
+    return <Page title="Analysis" crumbs={[{ label: 'Apps and tools' }, { label: 'Processes', href: '/studio/processes/' }]}><QueryView query={read} what="The analysis">{() => null}</QueryView></Page>;
   }
   const owner = p.access === 'owner';
   const archived = p.archivedAt !== null;
   const editable = owner && !archived;
   return (
-    <Page title={p.name} documentTitle={p.name} width="full" crumbs={[{ label: 'Studio' }, { label: 'Processes', href: '/studio/processes/' }]}
+    <Page title={p.name} documentTitle={p.name} width="full" crumbs={[{ label: 'Apps and tools' }, { label: 'Processes', href: '/studio/processes/' }]}
       meta={<span className={styles.row}>{archived ? <Badge>Archived</Badge> : null}{!owner ? <Badge tone="info">{HELD[p.access]}</Badge> : null}</span>}
       actions={
         <div className={styles.row}>

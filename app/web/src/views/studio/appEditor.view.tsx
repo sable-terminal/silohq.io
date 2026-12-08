@@ -84,7 +84,7 @@ export function AppEditor({ appId }: { appId: string }) {
     ? [{ id: 'design', label: 'Design' }, { id: 'versions', label: 'Versions' }]
     : [{ id: 'design', label: 'Design' }, { id: 'versions', label: 'Versions' }, { id: 'branches', label: 'Branches' }, { id: 'release', label: 'Release' }];
   const [tab, setTab] = useTab(tabs);
-  const crumbs = [{ label: 'Studio' }, layout ? { label: 'Object view layouts', href: '/studio/layouts/' } : { label: 'Apps', href: '/studio/apps/' }];
+  const crumbs = [{ label: 'Apps and tools' }, layout ? { label: 'Object view layouts', href: '/studio/layouts/' } : { label: 'Apps', href: '/studio/apps/' }];
 
   if (app === undefined) {
     return <Page title="App" crumbs={crumbs}><QueryView query={read} what="The app">{() => null}</QueryView></Page>;

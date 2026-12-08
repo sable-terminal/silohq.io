@@ -206,7 +206,7 @@ export function StateRules() {
   const tabs: readonly TabDef<'rules' | 'staleness'>[] = [{ id: 'rules', label: 'Rules' }, { id: 'staleness', label: 'Staleness' }];
   const [tab, setTab] = useTab(tabs);
   return (
-    <Page title="State rules" description="How each clone's state is decided from its live values: normal, warning or failed; unknown and stale where it cannot tell." crumbs={[{ label: 'Clones' }]}>
+    <Page title="State rules" description="How each clone's state is decided from its live values: normal, warning or failed; unknown and stale where it cannot tell." crumbs={[{ label: 'Canvas' }]}>
       <Tabs label="State rules" tabs={tabs} current={tab} onChange={setTab} />
       <TabPanel id={tab}>
         {tab === 'rules' ? (

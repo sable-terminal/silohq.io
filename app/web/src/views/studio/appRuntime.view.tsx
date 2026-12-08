@@ -41,7 +41,7 @@ export function AppRuntime({ appId, version }: { appId: string; version: number 
   usePageContext({ scope: { kind: 'app', appId }, scopeLabel: opened.data?.app.name ?? 'this app' });
   if (opened.data === undefined) {
     return (
-      <Page title="App" crumbs={[{ label: 'Studio' }, { label: 'Apps', href: '/studio/apps/' }]}>
+      <Page title="App" crumbs={[{ label: 'Apps and tools' }, { label: 'Apps', href: '/studio/apps/' }]}>
         <QueryView query={opened} what="The app">{() => null}</QueryView>
       </Page>
     );
@@ -137,7 +137,7 @@ function OpenApp({ opened, version }: { opened: Opened; version: number | undefi
     <RuntimeContext.Provider value={runtime}>
       <Page title={opened.app.name} documentTitle={opened.app.name} width="full"
         description={opened.app.description ?? undefined}
-        crumbs={[{ label: 'Studio' }, { label: 'Apps', href: '/studio/apps/' }]}
+        crumbs={[{ label: 'Apps and tools' }, { label: 'Apps', href: '/studio/apps/' }]}
         meta={version !== undefined ? <Badge tone="warn">Preview of draft {version}</Badge> : opened.app.generatedBy === 'ai_fde' ? <Badge tone="info">Proposed by the AI FDE</Badge> : undefined}
         actions={
           <div className={styles.row}>

@@ -112,7 +112,7 @@ function ReportEditor({ reportId }: { reportId: string }) {
   usePageContext({ scope: { kind: 'page', page: 'studio' }, scopeLabel: r?.name ?? 'a report' });
 
   if (r === undefined || draft.doc === undefined) {
-    return <Page title="Report" crumbs={[{ label: 'Studio' }, { label: 'Reports', href: '/studio/reports/' }]}><QueryView query={read} what="The report">{() => null}</QueryView></Page>;
+    return <Page title="Report" crumbs={[{ label: 'Apps and tools' }, { label: 'Reports', href: '/studio/reports/' }]}><QueryView query={read} what="The report">{() => null}</QueryView></Page>;
   }
   const blocks = draft.doc.blocks;
   const owner = r.access === 'owner';
@@ -134,7 +134,7 @@ function ReportEditor({ reportId }: { reportId: string }) {
     return true;
   };
   return (
-    <Page title={r.name} documentTitle={r.name} crumbs={[{ label: 'Studio' }, { label: 'Reports', href: '/studio/reports/' }]}
+    <Page title={r.name} documentTitle={r.name} crumbs={[{ label: 'Apps and tools' }, { label: 'Reports', href: '/studio/reports/' }]}
       meta={<span className={styles.row}>
         {archived ? <Badge>Archived</Badge> : null}{!owner ? <Badge tone="info">{HELD[r.access]}</Badge> : null}{draft.edited ? <Badge tone="warn">Unsaved changes</Badge> : null}
         {blocksRead.data !== undefined ? <span className={styles.muted}>Figures read <Time value={blocksRead.data.computedAt} /></span> : null}

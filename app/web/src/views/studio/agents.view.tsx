@@ -99,7 +99,7 @@ function AgentEditor({ aiAgentId }: { aiAgentId: string }) {
   }, [a, edited, base]);
   usePageContext({ scope: { kind: 'page', page: 'studio' }, scopeLabel: a?.name ?? 'an AI agent' });
   if (a === undefined || draft === undefined) {
-    return <Page title="AI agent" crumbs={[{ label: 'Studio' }, { label: 'AI agents', href: '/studio/agents/' }]}><QueryView query={read} what="The AI agent">{() => null}</QueryView></Page>;
+    return <Page title="AI agent" crumbs={[{ label: 'Apps and tools' }, { label: 'AI agents', href: '/studio/agents/' }]}><QueryView query={read} what="The AI agent">{() => null}</QueryView></Page>;
   }
   const owner = a.access === 'owner';
   const archived = a.archivedAt !== null;
@@ -112,7 +112,7 @@ function AgentEditor({ aiAgentId }: { aiAgentId: string }) {
     : 'This looks like it holds a record value, such as an email address or an account number. A brief goes to a model with every question, so the cell refuses one: describe the value instead.';
   const stale = edited && base !== undefined && a.lockVersion > base;
   return (
-    <Page title={a.name} documentTitle={a.name} crumbs={[{ label: 'Studio' }, { label: 'AI agents', href: '/studio/agents/' }]}
+    <Page title={a.name} documentTitle={a.name} crumbs={[{ label: 'Apps and tools' }, { label: 'AI agents', href: '/studio/agents/' }]}
       description="It answers in Ask under the permissions of whoever asks it: it sees only what they may see, and proposes nothing that is done without a person."
       meta={<span className={styles.row}>{archived ? <Badge>Archived</Badge> : null}{!owner ? <Badge tone="info">{HELD[a.access]}</Badge> : null}{edited ? <Badge tone="warn">Unsaved changes</Badge> : null}</span>}
       actions={

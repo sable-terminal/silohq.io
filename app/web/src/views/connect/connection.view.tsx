@@ -559,7 +559,7 @@ export function ConnectionPage({ connectionId }: { connectionId: string }) {
   if (connection === undefined) {
     if (read.status === 'error') {
       return (
-        <Page title="Connection" crumbs={[{ label: 'Connect' }, { label: 'Connections', href: '/connect/connections/' }]}>
+        <Page title="Connection" crumbs={[{ label: 'Connections' }, { label: 'Connections', href: '/connect/connections/' }]}>
           {isApiError(read.error) && read.error.status === 404
             ? <EmptyState icon="plug" title="No such connection" action={<Link href="/connect/connections/">Back to Connections</Link>}>It may have been removed, or you may not see it.</EmptyState>
             : <ErrorState error={read.error} what="The connection" onRetry={read.refetch} />}
@@ -570,7 +570,7 @@ export function ConnectionPage({ connectionId }: { connectionId: string }) {
   }
 
   return (
-    <Page title={connection.name} crumbs={[{ label: 'Connect' }, { label: 'Connections', href: '/connect/connections/' }]}
+    <Page title={connection.name} crumbs={[{ label: 'Connections' }, { label: 'Connections', href: '/connect/connections/' }]}
       meta={<span className={styles.row}>
         <Badge tone={STATUS[connection.status].tone}>{STATUS[connection.status].label}</Badge>
         <span>{connection.provider}</span>

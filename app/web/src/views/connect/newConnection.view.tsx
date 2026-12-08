@@ -160,7 +160,7 @@ export function NewConnection() {
   return (
     <Page title={connectorId === undefined ? 'New connection' : `Connect ${entry.data?.name ?? 'a system'}`} width={connectorId === undefined ? 'wide' : 'narrow'}
       description={connectorId === undefined ? 'Pick the system to connect. Silo reads it where it is, as the person asking, without copying it.' : undefined}
-      crumbs={[{ label: 'Connect' }, { label: 'Connections', href: '/connect/connections/' }]}>
+      crumbs={[{ label: 'Connections' }, { label: 'Connections', href: '/connect/connections/' }]}>
       <PlanRoomNotice need="connection" />
       {entry.data?.trustTier === 'shared' ? (
         <Banner tone="warn" title="Built by another organisation">

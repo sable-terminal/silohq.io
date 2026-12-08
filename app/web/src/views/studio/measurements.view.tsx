@@ -334,7 +334,7 @@ export function Measurements() {
   const [open, setOpen] = useState<string | undefined>();
   usePageContext({ scope: { kind: 'page', page: 'studio' }, scopeLabel: 'Measurements' });
   return (
-    <Page title="Measurements" crumbs={[{ label: 'Studio' }]}
+    <Page title="Measurements" crumbs={[{ label: 'Apps and tools' }]}
       description="Scans of parts measured against their design: each feature against its tolerances, or mating parts' gaps and shims at each fastener. Results are written to an Import Silo as rows."
       actions={<Button variant="primary" icon="plus" onClick={() => setEditing('new')}>New measurement plan</Button>}>
       <QueryView query={plans} what="Measurement plans" isEmpty={(d) => d.plans.length === 0}

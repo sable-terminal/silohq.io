@@ -96,10 +96,10 @@ export function Canvas({ canvasViewId }: { canvasViewId: string }) {
       }
     })();
   }, [canvasViewId, api]);
-  if (problem !== undefined) return <Page title="Canvas" crumbs={[{ label: 'Clones' }, { label: 'Saved canvases', href: '/clones/saved/' }]}><Banner tone="danger" title="Not opened">{problem}</Banner></Page>;
+  if (problem !== undefined) return <Page title="Canvas" crumbs={[{ label: 'Canvas' }, { label: 'Saved canvases', href: '/clones/saved/' }]}><Banner tone="danger" title="Not opened">{problem}</Banner></Page>;
   if (opened === undefined || manifest === undefined || config === undefined || assets === undefined) return <Loading label="Opening the canvas" />;
   if (opened.objectTypeId === null || opened.view.objectSetId === null) {
-    return <Page title={opened.view.name} crumbs={[{ label: 'Clones' }]}><Banner tone="info">This canvas is over the estate. <Link href="/clones/estate/">Open the estate map</Link></Banner></Page>;
+    return <Page title={opened.view.name} crumbs={[{ label: 'Canvas' }]}><Banner tone="info">This canvas is over the estate. <Link href="/clones/estate/">Open the estate map</Link></Banner></Page>;
   }
   return <OpenCanvas key={config?.id ?? 'none'} opened={opened} manifest={manifest} config={config} assets={assets} onConfig={setConfig} />;
 }
@@ -563,7 +563,7 @@ function OpenCanvas({ opened, manifest, config, assets, onConfig }: { opened: Op
   const togglePin = (id: string) => setPins((p) => (p.includes(id) ? p.filter((x) => x !== id) : [...p, id].slice(0, 200)));
   return (
     <Page title={<>{view.name} <span className={css.muted}>({members.length.toLocaleString('en-GB')} {type.pluralName.toLowerCase()})</span></>} documentTitle={view.name} width="full"
-      crumbs={[{ label: 'Clones' }, { label: 'Saved canvases', href: '/clones/saved/' }]}
+      crumbs={[{ label: 'Canvas' }, { label: 'Saved canvases', href: '/clones/saved/' }]}
       actions={<>
         <SaveView opened={opened} kind={kind} camera={camera} planId={kind === 'spatial_plan' ? plan?.id : undefined} assetModelId={kind === 'spatial_3d' ? model?.id : undefined} scenarioId={scenarioId} stateFilter={stateFilter} pins={pins} links={linksOn} depth={focus ? depth : undefined} />
         <ExportView canvasViewId={view.id} image={imageSource} model={view.layoutKind === 'spatial_3d' && view.assetModelId !== null} />

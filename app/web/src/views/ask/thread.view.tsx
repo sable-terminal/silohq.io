@@ -9,7 +9,7 @@
 
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { createContext, useContext, useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
+import { createContext, useCallback, useContext, useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import type { Input, Output } from '../../api/client.api.ts';
 import { Badge } from '../../components/badge.component.tsx';
 import { Banner } from '../../components/banner.component.tsx';
@@ -32,7 +32,7 @@ import type { TableChoice } from '../../components/result.component.tsx';
 import artifactStyles from './artifact.view.module.css';
 import { AskNext } from '../../results/narrative.result.tsx';
 import { hrefWith } from '../../utils/href.util.ts';
-import { formatNumber, plural } from '../../utils/format.util.ts';
+import { formatNumber, humanise, plural } from '../../utils/format.util.ts';
 import { OPERATION_LABEL } from '../explorer/chain.view.ts';
 import { StartAnalysis } from '../explorer/start.view.tsx';
 import { SelectField } from '../../components/field.component.tsx';
@@ -470,7 +470,11 @@ function TurnView({ threadId, turn, onChoose, busy, latest, earlierResult = null
       {turn.proposal !== null ? (
         <div className={styles.draft}>
           <p><strong>A change to {lookup?.typeName(turn.proposal.objectTypeId, true) ?? 'objects'}</strong>: {turn.proposal.operation}
-            {turn.proposal.properties.length > 0 ? ` ${turn.proposal.properties.map((p) => lookup?.propertyName(p) ?? p).join(', ')}` : ''}.</p>
+            {turn.proposal.properties.length > 0 ? ` ${turn.proposal.properties.map((p) => {
+              // The draft names its properties by API name (walked 8 Dec 2026: it read "a property you cannot see").
+              const named = lookup?.types.get(turn.proposal!.objectTypeId)?.properties.find((x) => x.apiName === p || x.identityId === p);
+              return (named?.displayName ?? humanise(p)).toLowerCase();
+            }).join(', ')}` : ''}.</p>
           <p className={styles.muted}>
             {turn.proposal.genericEdit ? 'No confirmed Action fits: it would be a governed edit.' : `It fits ${turn.proposal.candidates.map((c) => c.displayName).join(' or ')}.`}{' '}
             Nothing changes until it is proposed and approved.
@@ -894,23 +898,49 @@ function KeptChange({ mutationId, proposedAt }: { mutationId: string; proposedAt
   );
 }
 
+/** One record of an answer, read for the system it is kept in and its reference there: what a change is proposed for. */
+function TargetReader({ objectTypeId, objectId, onRead }: {
+  objectTypeId: string; objectId: string; onRead: (id: string, ref: { connectionId: string; reference: string } | null) => void;
+}) {
+  const view = useQuery('readObjectView', { body: { objectTypeId, object: { objectId } } }, { staleMs: 5 * 60_000 });
+  useEffect(() => {
+    if (view.data === undefined && view.status !== 'error') return;
+    const ref = view.data?.outcome === 'object' ? view.data.view.references[0] : undefined;
+    onRead(objectId, ref === undefined ? null : { connectionId: ref.connectionId, reference: ref.reference });
+  }, [view.data, view.status, objectId, onRead]);
+  return null;
+}
+
 function ProposeHere({ candidates, resultRef, threadId, sequence }: { candidates: { actionTypeId: string; displayName: string }[]; resultRef: string | null; threadId: string; sequence: number }) {
   const keep = useMutation('keepAskTurnChange', { invalidates: ['readAskThread'] });
   const [chosen, setChosen] = useState(candidates.length === 1 ? candidates[0]!.actionTypeId : '');
   const type = useQuery('getActionType', chosen === '' ? null : { params: { actionTypeId: chosen } });
   const result = useQuery('readResult', resultRef === null ? null : { params: { queryId: resultRef } }, { staleMs: 10 * 60_000 });
+  const [read, setRead] = useState<ReadonlyMap<string, { connectionId: string; reference: string } | null>>(new Map());
+  const onRead = useCallback((id: string, ref: { connectionId: string; reference: string } | null) => {
+    setRead((was) => (was.has(id) ? was : new Map(was).set(id, ref)));
+  }, []);
   if (resultRef === null) return <p className={styles.muted}>Ask for the records first: the change is proposed for the records an answer finds.</p>;
   const objects = result.data?.page.objects ?? [];
-  const targets = objects.flatMap((o) => (o.records ?? []).slice(0, 1).map((r) => ({ connectionId: r.connectionId, reference: r.reference })));
+  // Each record by its system's reference: carried by the answer where it was run with them, else read from the record's
+  // own page (Ask's answers carry object ids). 8 Dec 2026, walked live: without this no answer's records could be changed.
+  const unread = objects.filter((o) => (o.records ?? []).length === 0 && !read.has(o.id));
+  const targets = unread.length > 0 ? [] : objects.flatMap((o) => {
+    const r = (o.records ?? [])[0];
+    if (r !== undefined) return [{ connectionId: r.connectionId, reference: r.reference }];
+    const got = read.get(o.id);
+    return got === null || got === undefined ? [] : [got];
+  });
   const whole = result.data !== undefined && result.data.total <= objects.length;
   const current = type.data?.current;
   return (
     <div className={styles.stack}>
+      {unread.slice(0, 200).map((o) => <TargetReader key={o.id} objectTypeId={o.objectTypeId} objectId={o.id} onRead={onRead} />)}
       {candidates.length > 1 ? (
         <SelectField label="Which Action?" value={chosen} placeholder="Choose" onChange={(e) => setChosen(e.target.value)}
           options={candidates.map((c) => ({ value: c.actionTypeId, label: c.displayName }))} />
       ) : null}
-      {result.data === undefined ? null : !whole ? <p className={styles.muted}>The answer has {result.data.total} records, more than one page: open them in Explore to propose the change for all of them.</p>
+      {result.data === undefined ? null : whole && unread.length > 0 ? <p className={styles.muted}>Reading where each record is kept…</p> : !whole ? <p className={styles.muted}>The answer has {result.data.total} records, more than one page: open them in Explore to propose the change for all of them.</p>
         : targets.length === 0 ? <p className={styles.muted}>None of the records the answer found is in a system that can be written to.</p>
           : current != null && type.data !== undefined ? (
             <>

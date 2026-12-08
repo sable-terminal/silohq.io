@@ -142,7 +142,7 @@ function NotebookEditor({ notebookId }: { notebookId: string }) {
   }, [loaded, notebookId]);
 
   if (n === undefined || draft.doc === undefined) {
-    return <Page title="Notebook" crumbs={[{ label: 'Studio' }, { label: 'Notebooks', href: '/studio/notebooks/' }]}><QueryView query={read} what="The notebook">{() => null}</QueryView></Page>;
+    return <Page title="Notebook" crumbs={[{ label: 'Apps and tools' }, { label: 'Notebooks', href: '/studio/notebooks/' }]}><QueryView query={read} what="The notebook">{() => null}</QueryView></Page>;
   }
   const doc = draft.doc;
   const owner = n.access === 'owner';
@@ -165,7 +165,7 @@ function NotebookEditor({ notebookId }: { notebookId: string }) {
   const outputs = run.data?.outputs;
   const columns = tableColumns(doc, outputs, (id) => apiNames.get(id));
   return (
-    <Page title={n.name} documentTitle={n.name} crumbs={[{ label: 'Studio' }, { label: 'Notebooks', href: '/studio/notebooks/' }]}
+    <Page title={n.name} documentTitle={n.name} crumbs={[{ label: 'Apps and tools' }, { label: 'Notebooks', href: '/studio/notebooks/' }]}
       description="Run for whoever opens it, under their own access: nothing it reads is kept."
       meta={<span className={styles.row}>
         {archived ? <Badge>Archived</Badge> : null}{!owner ? <Badge tone="info">{HELD[n.access]}</Badge> : null}{draft.edited ? <Badge tone="warn">Unsaved changes</Badge> : null}

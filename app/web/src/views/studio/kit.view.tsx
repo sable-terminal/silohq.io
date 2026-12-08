@@ -167,7 +167,7 @@ export function Directory<T, R extends Row>({ title, description, what, icon, fi
 /** An address that names nothing of its kind. */
 export function NotFound({ title, what, icon, href }: { title: string; what: string; icon: IconName; href: string }) {
   return (
-    <Page title={title} crumbs={[{ label: 'Studio' }]}>
+    <Page title={title} crumbs={[{ label: 'Apps and tools' }]}>
       <EmptyState icon={icon} title={`This address does not name ${what}`} action={<LinkButton href={href}>All {title.toLowerCase()}</LinkButton>}>Check the link you followed.</EmptyState>
     </Page>
   );

@@ -783,14 +783,14 @@ function EngagementPage({ engagementId }: { engagementId: string }) {
   ];
   const [tab, setTab] = useTab(tabs);
   if (e === undefined) {
-    return <Page title="AI FDE engagement" crumbs={[{ label: 'Connect' }, { label: 'AI FDE', href: '/connect/fde/' }]}>
+    return <Page title="AI FDE engagement" crumbs={[{ label: 'Connections' }, { label: 'AI FDE', href: '/connect/fde/' }]}>
       {read.status === 'error' ? <ErrorMessage error={read.error} onRetry={read.refetch} /> : <Loading label="Reading the engagement" />}
     </Page>;
   }
   const live = e.status === 'active' || e.status === 'paused';
   const error = pause.error ?? resume.error;
   return (
-    <Page title={e.name} crumbs={[{ label: 'Connect' }, { label: 'AI FDE', href: '/connect/fde/' }]}
+    <Page title={e.name} crumbs={[{ label: 'Connections' }, { label: 'AI FDE', href: '/connect/fde/' }]}
       meta={<span className={styles.row}><Badge tone={STATUS[e.status].tone}>{STATUS[e.status].label}</Badge><span>Stage {e.currentStage}</span></span>}
       actions={live ? (
         <>
@@ -854,7 +854,7 @@ function EngagementList() {
   usePageContext({ scope: { kind: 'page', page: 'connect' }, scopeLabel: 'AI FDE' });
   return (
     <Page title="AI FDE" description="The AI forward-deployed engineer: from connected systems to a confirmed organisation model, governed Actions and working apps. It proposes; your people confirm."
-      crumbs={[{ label: 'Connect' }]}
+      crumbs={[{ label: 'Connections' }]}
       actions={<Button variant="primary" icon="plus" blocked={blocked} onClick={() => set({ new: '1' })}>Start an engagement</Button>}>
       <MyQuestions />
       <QueryView query={list} what="Engagements" isEmpty={(d) => d.engagements.length === 0}

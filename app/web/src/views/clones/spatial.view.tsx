@@ -282,7 +282,7 @@ export function Spatial() {
   const register = params.get('new') as 'plan' | 'model' | null;
   const anchorName = (a: Anchor, d: Assets) => (a.planId !== null ? d.plans.find((p) => p.id === a.planId)?.name : d.models.find((m) => m.id === a.assetModelId)?.name) ?? '—';
   return (
-    <Page title="Site plans and models" description="Drawings and 3D models of where things stand, that canvases lay clones on." crumbs={[{ label: 'Clones' }]}
+    <Page title="Site plans and models" description="Drawings and 3D models of where things stand, that canvases lay clones on." crumbs={[{ label: 'Canvas' }]}
       actions={<>
         <Button icon="plus" blocked={planBlocked} onClick={() => set({ new: 'plan' })}>Register a plan</Button>
         <Button icon="plus" blocked={permits('startAssetModelRegistration')} onClick={() => set({ new: 'model' })}>Register a model</Button>

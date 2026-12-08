@@ -127,7 +127,7 @@ function WorkbookEditor({ workbookId }: { workbookId: string }) {
     : recalculate(doc.sheets.map((s) => ({ name: s.name, cells: s.cells })), today, overlay.values)), [doc, overlay, today]);
 
   if (w === undefined || doc === undefined || overlay === undefined) {
-    return <Page title="Workbook" crumbs={[{ label: 'Studio' }, { label: 'Workbooks', href: '/studio/workbooks/' }]}><QueryView query={read} what="The workbook">{() => null}</QueryView></Page>;
+    return <Page title="Workbook" crumbs={[{ label: 'Apps and tools' }, { label: 'Workbooks', href: '/studio/workbooks/' }]}><QueryView query={read} what="The workbook">{() => null}</QueryView></Page>;
   }
   const owner = w.access === 'owner';
   const archived = w.archivedAt !== null;
@@ -197,7 +197,7 @@ function WorkbookEditor({ workbookId }: { workbookId: string }) {
   const refused = (ranges.data?.ranges ?? []).filter((r) => r.refused !== null);
   const truncated = (ranges.data?.ranges ?? []).filter((r) => r.truncated);
   return (
-    <Page title={w.name} documentTitle={w.name} width="full" crumbs={[{ label: 'Studio' }, { label: 'Workbooks', href: '/studio/workbooks/' }]}
+    <Page title={w.name} documentTitle={w.name} width="full" crumbs={[{ label: 'Apps and tools' }, { label: 'Workbooks', href: '/studio/workbooks/' }]}
       meta={<span className={styles.row}>{archived ? <Badge>Archived</Badge> : null}{!owner ? <Badge tone="info">{HELD[w.access]}</Badge> : null}{dirty ? <Badge tone="warn">Unsaved changes</Badge> : null}</span>}
       actions={
         <div className={styles.row}>

@@ -73,7 +73,7 @@ export function Apps() {
 
 function NotAnApp() {
   return (
-    <Page title="Apps" crumbs={[{ label: 'Studio' }]}>
+    <Page title="Apps" crumbs={[{ label: 'Apps and tools' }]}>
       <EmptyState icon="studio" title="This address does not name an app" action={<LinkButton href="/studio/apps/">All apps</LinkButton>}>Check the link you followed.</EmptyState>
     </Page>
   );
@@ -106,7 +106,7 @@ function Directory() {
 
   return (
     <Page title="Apps" description="Operational apps over your objects. Each runs under the permissions of whoever opens it."
-      crumbs={[{ label: 'Studio' }]}
+      crumbs={[{ label: 'Apps and tools' }]}
       actions={
         <div className={styles.row}>
           <Button icon="upload" onClick={() => set({ import: '1' })}>Import a package</Button>

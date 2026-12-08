@@ -252,7 +252,7 @@ function Editor({ connectorId }: { connectorId: string }) {
   const error = validate.error ?? publish.error ?? save.error;
 
   return (
-    <Page title={connector.data?.name ?? 'Connector'} width="full" crumbs={[{ label: 'Connect' }, { label: 'Connector builder', href: '/connect/builder/' }]}
+    <Page title={connector.data?.name ?? 'Connector'} width="full" crumbs={[{ label: 'Connections' }, { label: 'Connector builder', href: '/connect/builder/' }]}
       meta={latest !== undefined ? <span className={styles.row}><span>Latest version {latest.version}</span><Time value={latest.createdAt} /></span> : <span>No version yet</span>}
       actions={<>
         <Button icon="upload" onClick={() => setImporting(true)}>Start from a description</Button>
@@ -342,7 +342,7 @@ function ConnectorList() {
   const sandboxOf = (c: Connector) => (connections.data?.connections ?? []).find((x) => x.connectorId === c.id && (x.status === 'draft' || x.status === 'probing'));
   return (
     <Page title="Connector code" description="For developers: write and fix connectors as code, try them against a test connection, and publish their versions. To connect a system, use Connections, where Silo writes its connector for you."
-      crumbs={[{ label: 'Connect' }]}
+      crumbs={[{ label: 'Connections' }]}
       actions={<Button variant="primary" icon="plus" blocked={blocked} onClick={() => set({ new: '1' })}>New connector</Button>}>
       <QueryView query={list} what="Connectors" isEmpty={() => own.length === 0}
         empty={<Tutorial of="connect.builder" icon="edit" title="No connector of your own yet" action={<Button variant="primary" blocked={blocked} onClick={() => set({ new: '1' })}>Write one</Button>}>

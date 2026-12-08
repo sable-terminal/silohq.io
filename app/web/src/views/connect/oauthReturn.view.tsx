@@ -54,7 +54,7 @@ export function OAuthReturn() {
   }, [api, router, say]);
 
   return (
-    <Page title="Signing in to the system" crumbs={[{ label: 'Connect' }, { label: 'Connections', href: '/connect/connections/' }]}>
+    <Page title="Signing in to the system" crumbs={[{ label: 'Connections' }, { label: 'Connections', href: '/connect/connections/' }]}>
       {outcome === undefined ? <Loading label="Finishing the sign-in" /> : outcome.ok ? (
         <EmptyState icon="check" title="Signed in"
           action={<LinkButton href={hrefWith('/connect/connections/', { connection: outcome.data.connectionId, tab: 'setup' })} variant="primary">Back to the connection</LinkButton>}>

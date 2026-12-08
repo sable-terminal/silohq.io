@@ -42,7 +42,7 @@ export function Layouts() {
   if (edit !== null) {
     const id = idFrom(edit);
     return id === undefined ? (
-      <Page title="Object view layouts" crumbs={[{ label: 'Studio' }]}>
+      <Page title="Object view layouts" crumbs={[{ label: 'Apps and tools' }]}>
         <EmptyState icon="panelRight" title="This address does not name a layout" action={<LinkButton href="/studio/layouts/">All layouts</LinkButton>}>Check the link you followed.</EmptyState>
       </Page>
     ) : <AppEditor key={id} appId={id} />;
@@ -66,7 +66,7 @@ function Directory() {
 
   return (
     <Page title="Object view layouts" description="How an object's page is laid out for your organisation. Every type has a generated layout; a custom one replaces it once it is approved."
-      crumbs={[{ label: 'Studio' }]}
+      crumbs={[{ label: 'Apps and tools' }]}
       actions={<Button variant="primary" icon="plus" blocked={create.blocked} onClick={() => set({ new: '1' })}>New layout</Button>}>
       {named !== null && inForce.data !== undefined ? (
         flagged === undefined

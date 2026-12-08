@@ -243,5 +243,36 @@ describe('skills composed, and results published to a system', () => {
       if (i === 99) assert.fail(`still ${again.run.published[0]!.status}`);
     }
   });
+
+  test('a deliverable published by what it is: the file produced, by its name, into the Action (8 Dec 2026)', async () => {
+    const type = invoiceType(f.manifest);
+    const created = await f.gateway.call(proposeActionType, { body: { apiName: 'file_note', displayName: 'File a note', owningScopeId: f.cell.scopes['engineering']! } }, f.keyed(f.root));
+    await f.gateway.call(publishActionTypeVersion, { params: { actionTypeId: created.id }, body: {
+      ontologyVersionId: f.manifest.version.id, objectTypeId: type, properties: ['status'], parameters: [{ name: 'note', type: 'string', required: true }],
+      rules: [{ kind: 'set_property', property: 'status', value: { parameter: 'note' } }], permittedConnections: [f.crm],
+    } }, f.keyed(f.root));
+    const filing = structuredClone(definition);
+    filing.publish = [{ key: 'file', label: 'File the reconciliation', actionType: 'file_note', target: 'inv', parameters: { note: { kind: 'deliverable', deliverable: 'reconciliation', part: 'name' } } }];
+    const made = await f.gateway.call(createSkill, { body: { name: 'Remittance, filed', procedure: '# Reconcile and file', definition: filing as never } }, f.keyed(f.member));
+    assert.deepEqual(made.version.findings, []);
+    const sent = await f.gateway.call(submitSkillVersion, { params: { skillId: made.skill.id, version: 1 }, body: { lockVersion: made.version.lockVersion } }, f.cell.as(f.member));
+    await f.gateway.call(decideSkillVersion, { params: { skillId: made.skill.id, version: 1 }, body: { decision: 'approve', lockVersion: sent.lockVersion } }, f.cell.as(f.root));
+    const started = await f.gateway.call(startWorkRun, {
+      body: { skillId: made.skill.id, inputs: { remittance: { upload: { name: 'remittance.csv', contentBase64: Buffer.from('Invoice,Paid\ni1,120\n').toString('base64') } }, payer: { value: 'Acme Ltd' } } },
+    }, f.keyed(f.member));
+    const ready = await waitFor(started.id, 'review');
+    const produced = await f.gateway.call(produceWorkRun, { params: { runId: started.id }, body: { lockVersion: ready.run.lockVersion } }, f.cell.as(f.member));
+    const published = await f.gateway.call(publishWorkRun, { params: { runId: started.id }, body: { lockVersion: produced.lockVersion } }, f.cell.as(f.member));
+    const p = published.published[0]!;
+    assert.equal(p.reason, null, JSON.stringify(p));
+    let m = await f.gateway.call(getMutation, { params: { mutationId: p.mutationId! } }, f.cell.as(f.member));
+    for (let i = 0; i < 100 && m.preview === null; i += 1) {
+      await sleep(100);
+      m = await f.gateway.call(getMutation, { params: { mutationId: p.mutationId! } }, f.cell.as(f.member));
+    }
+    // What it proposes to write is the deliverable as produced, by its name in Files.
+    const name = produced.deliverables.find((d) => d.key === 'reconciliation')!.name;
+    assert.deepEqual(m.preview!.rows.filter((r) => r.field !== null).map((r) => r.proposed), [name]);
+  });
 });
 

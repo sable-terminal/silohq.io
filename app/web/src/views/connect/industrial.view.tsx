@@ -475,7 +475,7 @@ export function Industrial() {
   const [tab, setTab] = useTab(tabs);
   return (
     <Page title="Industrial" description="OPC UA servers and MQTT brokers reached through your Silo Agents, and exactly what Silo may change on them."
-      crumbs={[{ label: 'Connect' }]}>
+      crumbs={[{ label: 'Connections' }]}>
       <QueryView query={list} what="Connections" isEmpty={() => candidates.length === 0}
         empty={<EmptyState icon="building" title="No connection runs through a Silo Agent">Plant systems are reached through an agent inside your network. Create a connection on an agent pool first.</EmptyState>}>
         {() => (connection === undefined ? null : (
