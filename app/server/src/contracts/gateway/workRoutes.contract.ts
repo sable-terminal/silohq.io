@@ -38,6 +38,11 @@ export const decideSkillVersion = definePublicRoute({
   params: wk.decideSkillVersion.params, body: wk.decideSkillVersion.body, response: wk.decideSkillVersion.response, forwards: wk.decideSkillVersion,
   call: (input) => ({ params: input.params, body: input.body }), reply: (output) => output,
 });
+export const draftSkill = definePublicRoute({
+  name: 'draftSkill', method: 'POST', path: '/skill-drafts', session: 'complete', permission: save,
+  body: wk.draftSkill.body, response: wk.draftSkill.response, status: 201, forwards: wk.draftSkill, maxBodyBytes: 40 * 1024 * 1024,
+  call: (input) => ({ body: input.body }), reply: (output) => output,
+});
 export const addSkillFile = definePublicRoute({
   name: 'addSkillFile', method: 'POST', path: '/skills/:skillId/files', session: 'complete', permission: save,
   params: wk.addSkillFile.params, body: wk.addSkillFile.body, response: wk.addSkillFile.response, status: 201, forwards: wk.addSkillFile,
@@ -71,6 +76,6 @@ export const produceWorkRun = definePublicRoute({
 });
 
 export const WORK_ROUTES: readonly PublicRoute[] = [
-  listSkills, getSkill, getSkillVersion, createSkill, saveSkillDraft, submitSkillVersion, decideSkillVersion, addSkillFile, listSkillFiles,
+  listSkills, getSkill, getSkillVersion, createSkill, saveSkillDraft, submitSkillVersion, decideSkillVersion, draftSkill, addSkillFile, listSkillFiles,
   startWorkRun, listWorkRuns, getWorkRun, decideWorkRun, produceWorkRun,
 ];

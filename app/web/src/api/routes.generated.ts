@@ -233,6 +233,7 @@ export const ROUTES = {
   draftAskTable: { method: 'POST', path: '/api/v1/ask/threads/:threadId/turns/:sequence/table-drafts', keyed: false, session: 'complete', access: 'own', writes: true },
   draftConnector: { method: 'POST', path: '/api/v1/connect/builds', keyed: true, session: 'complete', access: { permission: 'connector.build' }, writes: true, timeoutMs: 270000 },
   draftSiloDefinition: { method: 'POST', path: '/api/v1/import-siloes/:siloId/definition-drafts', keyed: false, session: 'complete', access: { permission: 'silo.manage' }, writes: true },
+  draftSkill: { method: 'POST', path: '/api/v1/skill-drafts', keyed: false, session: 'complete', access: { permission: 'skill.save' }, writes: true },
   dropChangeCapture: { method: 'POST', path: '/api/v1/connect/connections/:connectionId/stream/capture/drop', keyed: false, session: 'complete', access: { permission: 'stream.manage' }, writes: true },
   editAskArtifact: { method: 'POST', path: '/api/v1/ask/artifacts/:artifactId/versions', keyed: false, session: 'complete', access: 'own', writes: true },
   enableStream: { method: 'POST', path: '/api/v1/connect/connections/:connectionId/stream', keyed: false, session: 'complete', access: { permission: 'stream.enable' }, writes: true },
@@ -1179,6 +1180,7 @@ export interface Routes {
   draftAskTable: typeof m4.draftAskTable;
   draftConnector: typeof m7.draftConnector;
   draftSiloDefinition: typeof m30.draftSiloDefinition;
+  draftSkill: typeof m38.draftSkill;
   dropChangeCapture: typeof m33.dropChangeCapture;
   editAskArtifact: typeof m4.editAskArtifact;
   enableStream: typeof m33.enableStream;

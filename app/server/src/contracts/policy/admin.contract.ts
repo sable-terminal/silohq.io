@@ -230,7 +230,8 @@ export const listMembers = defineContract({
  * only: no address, no role, no grant.
  */
 export const listDirectory = defineContract({
-  service: 'policy', name: 'listDirectory', method: 'GET', path: '/v1/directory', callers: ['gateway'],
+  // workspace: the name of the person who prepared a piece of work, printed where its template says (8 Dec 2026).
+  service: 'policy', name: 'listDirectory', method: 'GET', path: '/v1/directory', callers: ['gateway', 'workspace'],
   context: 'organisation', idempotency: 'none',
   response: z.object({
     members: z.array(z.object({ membershipId: z.uuid(), displayName: z.string(), status: z.enum(['invited', 'active', 'suspended', 'removed']) })),

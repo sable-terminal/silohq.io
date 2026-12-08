@@ -51,14 +51,25 @@ unverified**:
 
 ## Stages
 
-| Stage | What |
-|---|---|
-| J1 | Deliverables and the template engine: the specification, fields and source rules, Word and Excel templates filled exactly, proposed from a template, tested on files. |
-| J2 | Skills: the format (`SKILL.md` and its parts), the library, versions, review and approval, export and import as a folder. |
-| J3 | The work engine: a run in a workspace (stages, every value with its source and status, checks, flagged items, review decisions, deliverables produced, publishing through Actions). |
-| J4 | Skill generation: drafted from a request and its files, dry-run, questions, confirmed; "keep this as a skill"; noticed from repeated work; drafted from procedures; composed from skills. |
-| J5 | Tests and evolution: cases per skill, run on every version; corrections proposed as new versions. |
-| J6 | Workspaces (docs/siloWorkspaceProgramme.doc.md WS1–WS6) as where all of this is done. |
-| J7 | References: an aerospace configuration control job end to end (synthetic systems, records and templates), and an unrelated job (a finance reconciliation) to prove it is general. |
+| Stage | What | State |
+|---|---|---|
+| J1 | Deliverables and the template engine: the specification, fields and source rules, Word and Excel templates filled exactly, proposed from a template, tested on files. | Done |
+| J2 | Skills: the format (`SKILL.md` and its parts), the library, versions, review and approval (never by the author), templates kept with the skill. | Done; export and import as a folder to come |
+| J3 | The work engine: a run (stages, every value with its source and status, checks, flagged items, review decisions, deliverables produced into Files with their markings). | Done; publishing to a system through Actions to come |
+| J4 | Skill generation: drafted from a description, a sample's headers, templates and procedures; tried at once on the sample; questions and assumptions written into its procedure. | Done; "keep this as a skill", noticing repeated work and composing skills to come |
+| J5 | Tests and evolution: cases per skill, run on every version; corrections proposed as new versions. | Next |
+| J6 | Workspaces (docs/siloWorkspaceProgramme.doc.md WS1–WS6) as where all of this is done. | Next |
+| J7 | References: an aerospace configuration control job end to end (synthetic systems, records and templates), and unrelated jobs to prove it is general. | The engine's own test is a configuration control job; a remittance reconciliation runs end to end in the service tests; on 4100 Silo wrote a goods received note skill from a description and a Word template and it ran |
 
 Nothing from Airbus is used: the systems, records, procedures and templates of the reference are invented.
+
+## Where it stands (8 December 2026)
+
+On the 4100 test Silo, with Claude:
+
+- **Writing the skill.** Silo wrote a "goods received note" skill from a paragraph, a sample CSV and a Word template in
+  33 seconds. It found each purchase order in the ERP, then its supplier and part by their keys.
+- **The first try.** It started on the sample and finished in 2 seconds: 4 lines, 2 clear, 1 short delivery flagged for
+  review, and 1 unknown order flagged with nothing guessed.
+- **Settling and producing.** In the browser, the short delivery was accepted with a reason and the unknown order left
+  out. The note was then produced in the person's own template: the included lines, and every decision with its reason.

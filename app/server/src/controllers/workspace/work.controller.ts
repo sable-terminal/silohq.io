@@ -1,12 +1,13 @@
 // Skills and their runs (8 Dec 2026): contracts to the services, nothing more.
 
 import type {
-  addSkillFile, listSkillFiles, createSkill, decideSkillVersion, decideWorkRun, getSkill, getSkillVersion, getWorkRun, listSkills, listWorkRuns, produceWorkRun, saveSkillDraft,
+  addSkillFile, listSkillFiles, createSkill, draftSkill, decideSkillVersion, decideWorkRun, getSkill, getSkillVersion, getWorkRun, listSkills, listWorkRuns, produceWorkRun, saveSkillDraft,
   startWorkRun, submitSkillVersion,
 } from '../../contracts/workspace/work.contract.ts';
 import type { RouteHandlers } from '../../infra/http.infra.ts';
 import type { WorkspaceDeps } from '../../services/workspace/deps.service.ts';
 import * as skills from '../../services/workspace/skills.service.ts';
+import { draftSkill as draft } from '../../services/workspace/skillDrafting.service.ts';
 
 export function workController(deps: WorkspaceDeps) {
   return {
@@ -28,6 +29,7 @@ export function workController(deps: WorkspaceDeps) {
     decideSkillVersion: {
       handle: (input, ctx) => skills.decideSkillVersion(deps, ctx, input.params.skillId, input.params.version, input.body.decision, input.body.lockVersion),
     } satisfies RouteHandlers<typeof decideSkillVersion>,
+    draftSkill: { handle: (input, ctx) => draft(deps, ctx, input.body) } satisfies RouteHandlers<typeof draftSkill>,
     addSkillFile: { handle: (input, ctx) => skills.addSkillFile(deps, ctx, input.params.skillId, input.body) } satisfies RouteHandlers<typeof addSkillFile>,
     listSkillFiles: { handle: async (input, ctx) => ({ files: await skills.listSkillFiles(deps, ctx, input.params.skillId) }) } satisfies RouteHandlers<typeof listSkillFiles>,
     startWorkRun: {

@@ -94,6 +94,26 @@ export const AREAS: readonly Area[] = [
     ],
   },
   {
+    // Doing the work (8 Dec 2026, docs/siloWorkProgramme.doc.md): a person's work done with Silo from a skill, and the skills.
+    id: 'work', label: 'Work', icon: 'work', href: '/work/runs/', tip: 'Do a piece of work with Silo, from what you give it to what you hand over',
+    sections: [
+      {
+        id: 'runs', label: 'Your work', href: '/work/runs/', icon: 'work',
+        purpose: 'Work you do with Silo: each run of a skill, every value it found with where it came from, what it flagged, and what it produced.',
+        does: ['Start work from a skill and attach what it starts from', 'Settle what is flagged', 'Produce the deliverables'],
+        keywords: ['job', 'task', 'run', 'deliverable', 'spreadsheet', 'document'],
+        routes: ['listWorkRuns', 'getWorkRun', 'startWorkRun', 'decideWorkRun', 'produceWorkRun'],
+      },
+      {
+        id: 'skills', label: 'Skills', href: '/work/skills/', icon: 'sparkle',
+        purpose: 'How work is done here: each skill\'s procedure and exact deliverables, its versions and who approved them.',
+        does: ['Describe a piece of work and let Silo write the skill', 'Try a draft, then have someone else approve it', 'Keep templates with a skill'],
+        keywords: ['procedure', 'sop', 'template', 'skill', 'process'],
+        routes: ['listSkills', 'getSkill', 'getSkillVersion', 'createSkill', 'saveSkillDraft', 'submitSkillVersion', 'decideSkillVersion', 'draftSkill', 'addSkillFile', 'listSkillFiles'],
+      },
+    ],
+  },
+  {
     id: 'approvals', label: 'Approvals', icon: 'check', href: '/governance/approvals/', tip: 'Changes waiting for a decision before anything is written',
     sections: [
       {
@@ -603,6 +623,6 @@ export const AREAS: readonly Area[] = [
  */
 export const AREA_GROUPS: readonly { id: string; label?: string; areas: readonly string[] }[] = [
   { id: 'start', areas: ['home', 'ask'] },
-  { id: 'work', label: 'Workspace', areas: ['explorer', 'findings', 'approvals', 'scenarios', 'clones'] },
+  { id: 'work', label: 'Workspace', areas: ['work', 'explorer', 'findings', 'approvals', 'scenarios', 'clones'] },
   { id: 'platform', label: 'Manage Silo', areas: ['connect', 'ontology', 'studio', 'governance', 'files', 'siloes'] },
 ];

@@ -66,7 +66,7 @@ const chargeBody = z.strictObject({
 
 export const charge = defineContract({
   service: 'metering', name: 'charge', method: 'POST', path: '/v1/charges',
-  callers: ['compile', 'simulation', 'fde-orchestrator', 'connector-builder', 'connector-maintenance', 'siloes-import', 'model-gateway', 'studio'],
+  callers: ['compile', 'simulation', 'fde-orchestrator', 'connector-builder', 'connector-maintenance', 'siloes-import', 'model-gateway', 'studio', 'workspace'],
   // The person's request (membership), or the AI FDE's (service principal, with an engagement).
   context: 'organisation', idempotency: 'keyed',
   body: chargeBody,

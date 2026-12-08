@@ -109,6 +109,26 @@ export const listSkillFiles = defineContract({
   response: z.object({ files: z.array(skillFileView) }),
 });
 
+/**
+ * A skill Silo writes (8 Dec 2026, J4): the person's words and what they have (a sample of the spreadsheet the work
+ * starts from, read for its columns only; their templates and procedures, kept with the skill). Made now, completed in
+ * the background (job skill_draft), a draft for them to try and someone else to approve.
+ */
+export const draftSkill = defineContract({
+  service: 'workspace', name: 'draftSkill', method: 'POST', path: '/v1/skill-drafts', callers: CALLERS,
+  context: 'organisation', idempotency: 'none',
+  body: z.strictObject({
+    description: z.string().trim().min(10).max(8_000),
+    name: z.string().trim().min(1).max(200).optional(),
+    effort: z.enum(['low', 'medium', 'high']).default('medium'),
+    files: z.array(z.strictObject({
+      name: z.string().trim().min(1).max(200), role: z.enum(['sample', 'template', 'reference']),
+      contentBase64: recordValue(z.base64().min(4).max(14_000_000)),
+    })).max(10).default([]),
+  }),
+  response: z.object({ skill: skillView, jobId: z.uuid() }), status: 201, maxBodyBytes: 40 * 1024 * 1024,
+});
+
 // ----------------------------------------------------------------------------- runs
 
 export const WORK_RUN_STATES = ['queued', 'working', 'review', 'produced', 'failed', 'cancelled'] as const;

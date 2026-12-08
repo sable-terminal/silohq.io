@@ -14,6 +14,7 @@ import { getVocabulary } from '../../contracts/compile/compile.contract.ts';
 import { readResultPage, runPlan } from '../../contracts/executor/result.contract.ts';
 import { createExport, downloadFile, previewExportMarkings } from '../../contracts/files/file.contract.ts';
 import { getManifest } from '../../contracts/ontology/manifest.contract.ts';
+import { listDirectory } from '../../contracts/policy/admin.contract.ts';
 import type { NodeRef, Relation } from '../../contracts/lineage/lineage.contract.ts';
 import { checkSkill, evaluate, fillingOf, type Decision, type Evidence, type FoundRecord, type Scalar, type Table } from './workEngine.service.ts';
 import { skillDefinition, type SkillDefinition, type SkillFinding } from '../../contracts/workspace/skill.contract.ts';
@@ -80,7 +81,7 @@ function runView(r: WorkRun, skillName: string, stage: string | null): WorkRunVi
 // ----------------------------------------------------------------------------- checking a definition
 
 /** What is wrong with a definition: its shape, its own references, and the names it gives the organisation's model. */
-async function findingsOf(deps: WorkspaceDeps, ctx: Context, raw: Record<string, unknown>): Promise<SkillFinding[]> {
+export async function findingsOfSkill(deps: WorkspaceDeps, ctx: Context, raw: Record<string, unknown>): Promise<SkillFinding[]> {
   const parsed = skillDefinition.safeParse(raw);
   if (!parsed.success) return parsed.error.issues.slice(0, 50).map((i) => ({ path: i.path.map(String).join('.') || '(root)', message: i.message }));
   const findings = checkSkill(parsed.data);
@@ -154,7 +155,7 @@ export async function createSkill(deps: WorkspaceDeps, ctx: Context, input: Skil
   origin: 'person' | 'silo' | 'run' | 'import' = 'person'): Promise<{ skill: SkillView; version: SkillVersionView }> {
   const me = member(ctx);
   await demand(deps, ctx, { permission: 'skill.save' });
-  const findings = await findingsOf(deps, ctx, input.definition);
+  const findings = await findingsOfSkill(deps, ctx, input.definition);
   return inTransaction(deps.databases.pool('control'), me.request, async (db) => {
     const skill = await skillRepo.insert(db, {
       id: uuidv7(), organisationId: me.organisationId, ownerMembershipId: me.membershipId, name: input.name, description: input.description ?? null, origin,
@@ -173,7 +174,7 @@ export async function saveSkillDraft(deps: WorkspaceDeps, ctx: Context, skillId:
   origin: 'person' | 'silo' | 'run' | 'improvement' = 'person'): Promise<SkillVersionView> {
   const me = member(ctx);
   await demand(deps, ctx, { permission: 'skill.save' });
-  const findings = await findingsOf(deps, ctx, input.definition);
+  const findings = await findingsOfSkill(deps, ctx, input.definition);
   return inTransaction(deps.databases.pool('control'), me.request, async (db) => {
     const skill = await load(db, skillId);
     if (skill.ownerMembershipId !== me.membershipId) throw new AppError('forbidden', 'only its owner changes a skill: make a copy of your own', { code: 'workspace.skill_not_owner' });
@@ -205,7 +206,7 @@ export async function submitSkillVersion(deps: WorkspaceDeps, ctx: Context, skil
   await demand(deps, ctx, { permission: 'skill.save' });
   const current = await getSkillVersion(deps, ctx, skillId, version);
   // Checked again now: the model may have moved since it was saved.
-  const findings = await findingsOf(deps, ctx, current.definition);
+  const findings = await findingsOfSkill(deps, ctx, current.definition);
   return inTransaction(deps.databases.pool('control'), me.request, async (db) => {
     await load(db, skillId);
     const open = await skillVersionRepo.openForUpdate(db, skillId);
@@ -590,9 +591,10 @@ export async function produceWorkRun(deps: WorkspaceDeps, ctx: Context, runId: s
   // The markings the evidence carries travel on every deliverable, printed where its template says ({{markings}}).
   const known = await carried(deps, ctx, runId, lineage, []);
   const markingText = known.markings.map((m) => m.name).join(', ');
+  const preparedBy = (await deps.services.call(listDirectory, {}, options(ctx))).members.find((m) => m.membershipId === me.membershipId)?.displayName ?? 'Unknown';
   const made: { key: string; name: string; fileId: string }[] = [];
   for (const d of def.deliverables) {
-    const filling = fillingOf(def, evidence, { today: isoToday(), preparedBy: me.membershipId, skill: skill.name, version: version.version }, given, input.entered, d);
+    const filling = fillingOf(def, evidence, { today: isoToday(), preparedBy, skill: skill.name, version: version.version }, given, input.entered, d);
     filling.values['markings'] = markingText;
     let bytes: Buffer;
     let contentType: string;

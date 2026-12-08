@@ -333,7 +333,8 @@ export async function evaluate(def: SkillDefinition, given: { tables: ReadonlyMa
         } else if (s.kind === 'constant') {
           found = { value: s.value, source: { kind: 'constant' }, flags: [] };
         } else if (s.kind === 'person') {
-          found = { value: null, source: { kind: 'none' }, flags: [flag('person_needed', 'a person enters this when they review it', 'block')] };
+          // Required, a person enters it before anything is produced; optional, they may.
+          found = { value: null, source: { kind: 'none' }, flags: f.required ? [flag('person_needed', 'a person enters this when they review it', 'block')] : [] };
         } else if (s.kind === 'rule') {
           const needed = needs(f, matchesOf(def)).filter((n) => !okOf(it.values[n]));
           if (needed.length > 0) found = { value: null, source: { kind: 'rule', cel: s.cel }, flags: [flag('blocked_by', `not worked out: ${needed.join(', ')} ${needed.length > 1 ? 'are' : 'is'} not settled`)] };
@@ -474,11 +475,23 @@ export function fillingOf(def: SkillDefinition, evidence: Evidence, facts: { tod
   const decision = (f: Flag) => (f.decided === undefined ? 'open' : f.decided.decision === 'set' ? `set by a person${f.decided.note === null ? '' : `: ${f.decided.note}`}`
     : f.decided.decision === 'exclude' ? `left out${f.decided.note === null ? '' : `: ${f.decided.note}`}` : `accepted${f.decided.note === null ? '' : `: ${f.decided.note}`}`);
   const labelOf = (k: string) => def.fields.find((f) => f.key === k)?.label ?? k;
+  // What was flagged, each said once: what followed from another flag (not looked up, not worked out) is left out, and an
+  // item left out is one line, its first cause.
+  const causes = (it: Item) => [
+    ...it.flags.map((f) => ({ field: '', f })),
+    ...Object.entries(it.values).flatMap(([k, v]) => v.flags.filter((f) => f.code !== 'blocked_by').map((f) => ({ field: labelOf(k), f }))),
+  ];
   const flags = [
-    ...evidence.items.flatMap((it) => [
-      ...it.flags.map((f) => ({ item_label: it.label, field: '', message: f.message, decision: decision(f) })),
-      ...Object.entries(it.values).flatMap(([k, v]) => v.flags.map((f) => ({ item_label: it.label, field: labelOf(k), message: f.message, decision: decision(f) }))),
-    ]),
+    ...evidence.items.flatMap((it) => {
+      const all = causes(it);
+      if (it.excluded) {
+        const first = all[0];
+        return first === undefined ? [] : [{ item_label: it.label, field: first.field, message: first.f.message, decision: decision(first.f) }];
+      }
+      // One message said for several fields from one record (none found) is said once.
+      const said = new Set<string>();
+      return all.filter(({ f }) => (said.has(f.message) ? false : (said.add(f.message), true))).map(({ field, f }) => ({ item_label: it.label, field, message: f.message, decision: decision(f) }));
+    }),
     ...evidence.flags.map((f) => ({ item_label: '', field: '', message: f.message, decision: decision(f) })),
   ];
   const values: Record<string, Scalar> = {};

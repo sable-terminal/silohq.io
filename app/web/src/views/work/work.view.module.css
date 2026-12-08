@@ -1,0 +1,36 @@
+/* Work (8 Dec 2026): skills and the work done with them. No style attributes (CSP). */
+
+.stack { display: flex; flex-direction: column; gap: 16px; }
+.stackTight { display: flex; flex-direction: column; gap: 4px; }
+.row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.muted { color: var(--text-muted); }
+.mono { font-family: var(--font-mono); font-size: 12px; }
+.form { display: flex; flex-direction: column; gap: 14px; }
+.plainList { margin: 0; padding-left: 18px; display: flex; flex-direction: column; gap: 6px; }
+
+.procedure { white-space: pre-wrap; line-height: 1.55; max-width: 80ch; }
+
+.code textarea { font-family: var(--font-mono); font-size: 12px; line-height: 1.5; white-space: pre; overflow-x: auto; tab-size: 2; }
+
+/* What a run found, in figures. */
+.counts { display: flex; flex-wrap: wrap; gap: 24px; padding: 12px 16px; border: 1px solid var(--border); border-radius: var(--radius-large); background: var(--surface-raised); }
+.figure { font-family: var(--font-mono); font-size: 20px; margin-right: 6px; }
+
+/* Every value of every item: a flagged cell marked by why, the source on hover and on opening it. */
+.evidenceWrap { overflow: auto; border: 1px solid var(--border); border-radius: var(--radius-large); max-height: 70vh; }
+.evidence { border-collapse: separate; border-spacing: 0; width: max-content; min-width: 100%; font-size: 13px; }
+.evidence th, .evidence td { padding: 0; border-bottom: 1px solid var(--border); text-align: left; vertical-align: top; }
+.evidence thead th { position: sticky; top: 0; z-index: 1; background: var(--surface); padding: 8px 10px; font-weight: 600; white-space: nowrap; }
+.evidence tbody th { position: sticky; left: 0; background: var(--surface-raised); padding: 8px 10px; font-weight: 600; white-space: nowrap; }
+.cell { display: block; width: 100%; min-height: 34px; padding: 8px 10px; border: 0; background: transparent; color: inherit; font: inherit; text-align: left; cursor: pointer; font-variant-numeric: tabular-nums; }
+.cell:hover { background: color-mix(in srgb, var(--focus) 6%, transparent); }
+.cell:focus-visible { outline: 2px solid var(--focus); outline-offset: -2px; }
+.evidence td[data-state='block'] { background: color-mix(in srgb, var(--danger) 12%, transparent); box-shadow: inset 3px 0 0 var(--danger); }
+.evidence td[data-state='review'] { background: color-mix(in srgb, var(--warn) 12%, transparent); box-shadow: inset 3px 0 0 var(--warn); }
+.evidence td[data-state='decided'] { box-shadow: inset 3px 0 0 var(--ok); }
+.evidence td[data-state='queued'] { box-shadow: inset 3px 0 0 var(--focus); }
+.excluded { opacity: 0.55; }
+
+/* An item with anything still open: its name marked, so it is seen without scrolling to the column that flags it. */
+.evidence tbody th[data-state='open'] { box-shadow: inset 3px 0 0 var(--warn); }
+.evidence tbody th .cell { font-weight: 600; }

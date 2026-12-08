@@ -9,6 +9,8 @@ import { Profile } from './account/profile.view.tsx';
 import { Security } from './account/security.view.tsx';
 import { Dashboard } from './ask/dashboard.view.tsx';
 import { Threads } from './ask/threads.view.tsx';
+import { Runs } from './work/runs.view.tsx';
+import { Skills } from './work/skills.view.tsx';
 import { EstateMap } from './clones/estate.view.tsx';
 import { CanvasPlace, SavedCanvases } from './clones/saved.view.tsx';
 import { Spatial } from './clones/spatial.view.tsx';
@@ -129,6 +131,8 @@ export const VIEWS: Readonly<Record<string, ComponentType>> = {
   '/siloes/warehouse/': WarehousePage,
   '/siloes/purges/': Purges,
   '/siloes/charges/': Charges,
+  '/work/runs/': Runs,
+  '/work/skills/': Skills,
   '/scenarios/list/': Scenarios,
   '/scenarios/branches/': ScenarioBranches,
   '/scenarios/graph/': Graph,
