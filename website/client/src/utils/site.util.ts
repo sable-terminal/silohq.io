@@ -1,6 +1,8 @@
 // The site's facts and its map, in one place. Anything a founder must confirm before the site is published is marked
 // "To confirm" (and listed in docs/siloWebsite.doc.md).
 
+import { INDUSTRIES, industryHref } from '../content/industries.content.ts';
+
 export const SITE = {
   name: 'Silo',
   company: 'Silo Technologies Ltd',
@@ -30,6 +32,8 @@ export interface NavGroup {
   label: string;
   href: string;
   links: readonly NavLink[];
+  /** A long menu is laid out in two columns. */
+  columns?: 2;
 }
 
 /** The header's menus and the footer's columns: every page and section the site has, and nothing it does not. */
@@ -49,15 +53,10 @@ export const NAV: readonly NavGroup[] = [
   {
     label: 'Solutions',
     href: '/solutions',
+    columns: 2,
     links: [
-      { href: '/solutions', label: 'Overview', hint: 'Where Silo fits, by sector' },
-      { href: '/solutions#operations', label: 'Enterprise operations' },
-      { href: '/solutions#manufacturing', label: 'Manufacturing' },
-      { href: '/solutions#engineering', label: 'Engineering' },
-      { href: '/solutions#logistics', label: 'Logistics' },
-      { href: '/solutions#construction', label: 'Construction' },
-      { href: '/solutions#energy', label: 'Energy and utilities' },
-      { href: '/solutions#defence', label: 'Defence' },
+      { href: '/solutions', label: 'All industries', hint: 'One platform, adapted to yours' },
+      ...INDUSTRIES.map((i) => ({ href: industryHref(i.slug), label: i.name })),
     ],
   },
   {
@@ -82,7 +81,7 @@ export const NAV: readonly NavGroup[] = [
 ];
 
 /** Every page, for the sitemap. */
-export const PAGES = ['/', '/platform', '/solutions', '/security', '/company', '/contact', '/privacy'] as const;
+export const PAGES: readonly string[] = ['/', '/platform', '/solutions', ...INDUSTRIES.map((i) => industryHref(i.slug)), '/security', '/company', '/contact', '/privacy'];
 
 /** The site's one call to action. */
 export const DEMO_HREF = '/contact';

@@ -1,0 +1,121 @@
+.card {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 10px 10px 24px;
+  border: 1px solid var(--border);
+  border-radius: 20px;
+  background: var(--bg);
+  transition: border-color 0.2s ease, box-shadow 0.2s ease, transform 0.2s ease;
+}
+
+.card:hover {
+  border-color: var(--border-strong);
+  box-shadow: var(--shadow);
+}
+
+.card:focus-within {
+  outline: 2px solid var(--violet);
+  outline-offset: 2px;
+}
+
+/* The visual: the industry's hue, a fine dotted grid, its icon, and a few of its kinds of system. */
+.visual {
+  position: relative;
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 12px;
+  height: 132px;
+  margin-bottom: 8px;
+  padding: 16px;
+  overflow: hidden;
+  border-radius: 14px;
+  background:
+    radial-gradient(circle at 1px 1px, color-mix(in srgb, var(--hue-fg) 16%, transparent) 1px, transparent 0) 0 0 / 16px 16px,
+    var(--hue-tile);
+}
+
+.icon {
+  display: grid;
+  place-items: center;
+  width: 52px;
+  height: 52px;
+  border-radius: 14px;
+  background: var(--bg);
+  color: var(--hue-fg);
+  box-shadow: 0 1px 2px rgb(20 20 22 / 6%);
+}
+
+.systems {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.systems li {
+  padding: 3px 10px;
+  border: 1px solid color-mix(in srgb, var(--hue-fg) 18%, transparent);
+  border-radius: 999px;
+  background: rgb(255 255 255 / 80%);
+  color: var(--hue-fg);
+  font-size: 12px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.name {
+  margin: 0;
+  padding: 0 14px;
+  font-size: 20px;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+}
+
+.link {
+  color: var(--ink);
+}
+
+.link:focus-visible {
+  outline: none;
+}
+
+/* The heading's link covers the card. */
+.link::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: 20px;
+}
+
+.text {
+  margin: 0;
+  padding: 0 14px;
+  color: var(--text-muted);
+  font-size: 15.5px;
+  line-height: 1.55;
+}
+
+.more {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: auto;
+  padding: 6px 14px 0;
+  color: var(--violet);
+  font-size: 14.5px;
+  font-weight: 600;
+}
+
+.more svg {
+  transition: transform 0.2s ease;
+}
+
+.card:hover .more svg {
+  transform: translateX(3px);
+}

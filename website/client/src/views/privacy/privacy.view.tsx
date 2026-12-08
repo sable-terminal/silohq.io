@@ -14,7 +14,7 @@ export function Privacy() {
           <div className={p.headInner}>
             <p className={p.badge}><span className={p.badgeDot} aria-hidden="true" />Privacy</p>
             <h1 className={p.h1}>Privacy notice</h1>
-            <p className={p.lead}>How this website handles what you send us. Last updated 6 December 2026.</p>
+            <p className={p.lead}>How this website handles what you send us. Last updated 8 December 2026.</p>
           </div>
         </div>
       </header>
@@ -30,7 +30,7 @@ export function Privacy() {
             </p>
 
             <h2>What we collect</h2>
-            <p>When you send an enquiry, we keep what you enter: your name, work email, organisation, role if you give it, what you would like to talk about, your message if you write one, and when it arrived.</p>
+            <p>When you send an enquiry, we keep what you enter: your name, work email, organisation, role if you give it, what you would like to talk about, your industry if you choose one (it is chosen for you when you start from one of our industry pages, and you can change it), your message if you write one, and when it arrived.</p>
             <p>Your IP address is used briefly to limit how many enquiries can be sent from one place. It is not kept with your enquiry.</p>
 
             <h2>Why we use it</h2>

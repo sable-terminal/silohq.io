@@ -66,6 +66,23 @@ describe('enquiries', () => {
     assert.match(sent[0]!.text, new RegExp(`Reference: ${reference}`));
   });
 
+  test('the industry it came from is kept and told; none given is kept as none', async () => {
+    const res = await post({ ...valid, email: 'ana@harbour.example', industry: 'aerospace-defence' });
+    assert.equal(res.status, 201);
+    const { reference } = (await res.json()) as { reference: string };
+    await settle();
+    const kept = (await repo.recent(10)).find((e) => referenceOf(e.id) === reference)!;
+    assert.equal(kept.industry, 'aerospace-defence');
+    assert.match(sent.at(-1)!.text, /Industry: aerospace-defence/);
+    const none = (await (await post({ ...valid, email: 'lee@harbour.example', industry: '' })).json()) as { reference: string };
+    const plain = (await repo.recent(10)).find((e) => referenceOf(e.id) === none.reference)!;
+    assert.equal(plain.industry, null);
+    const odd = await post({ ...valid, email: 'kim@harbour.example', industry: 'Aerospace <b>' });
+    assert.equal(odd.status, 400);
+    const body = (await odd.json()) as { error: { fields: { field: string }[] } };
+    assert.deepEqual(body.error.fields.map((f) => f.field), ['industry']);
+  });
+
   test('each field at fault is named, and nothing is kept', async () => {
     const before = (await repo.recent(100)).length;
     const res = await post({ name: '', email: 'not an address', company: 'X', interest: 'lunch' });

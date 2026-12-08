@@ -129,6 +129,24 @@
   height: 12px;
 }
 
+.dropdownWide {
+  min-width: 480px;
+}
+
+.dropdownWide ul {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  column-gap: 4px;
+}
+
+/* The first link (the overview) spans both columns, over the rest. */
+.dropdownWide li:first-child {
+  grid-column: 1 / -1;
+  margin-bottom: 4px;
+  padding-bottom: 4px;
+  border-bottom: 1px solid var(--border);
+}
+
 .dropdownLink {
   display: grid;
   gap: 1px;

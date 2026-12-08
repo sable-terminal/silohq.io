@@ -11,6 +11,8 @@ export interface Enquiry {
   role: string;
   interest: Interest;
   message: string;
+  /** The industry the person came from or chose (an industry page's name in the address), or empty. */
+  industry: string;
   /** The hidden field people leave empty. */
   website: string;
 }

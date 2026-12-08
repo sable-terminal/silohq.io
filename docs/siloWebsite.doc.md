@@ -42,7 +42,12 @@ Standing, as the brief defines it:
 | Roles and scopes; field policies, markings and clearances | Security | Built |
 | Hosted by Silo in the UK (London); dedicated environment; your own cloud; on your premises | Architecture, security | UK hosting built (GCP europe-west2). The other three are built as one codebase but not yet deployed for a customer |
 | Data read in place; a copy kept only where switched on | Home, security | Built |
-| What each of six teams can do, and the seven sector examples of work | Home, solutions | Illustrative (the sector examples labelled on the solutions page) |
+| What each of six teams can do | Home | Illustrative |
+| Nine industry pages: challenges, use cases, scenarios, value, roles (content/industries.content.ts) | Solutions | Illustrative, labelled on each page ("illustrative applications… none describes a customer deployment"; each conceptual scenario "not a product screen or a customer deployment"). Every "How Silo supports it" uses only the built capabilities above |
+| Logistics scenario shown in real screens | Solutions | Real Silo screens; synthetic company and data (Northgate Metals), each screen's caption saying what it shows |
+| Aerospace scenario "run in Silo": skill written, 10 positions checked, 5 flagged, both documents produced | Solutions | Built: the configuration control reference walked on 4100 (docs/siloWorkProgramme.doc.md), invented company and templates |
+| Plant data read through the Silo Agent; writes to operational systems only as enabled, approved actions | Solutions (energy) | Built, not yet proven outside (the agent writes OPC UA and MQTT only on a signed grant) |
+| Measures of value per industry | Solutions | Measures to agree, never results: "Silo publishes no results until a customer has measured them" |
 | The product screens (Northgate Metals, Harbour Engineering, SO-4821, PO-1182) | Home, platform | Real Silo screens; synthetic company and data (captioned on every screen) |
 
 Nothing on the site claims a customer, a result, a figure, a testimonial, a logo or a certification.
@@ -55,6 +60,29 @@ page gives each sector an example of work instead of a question; the closing car
 Three changes to the founders' wording keep it exact: the scenario shows the path by which each object is affected
 (not "how each is impacted"); the cross-system tile shows a trace, not a chat; and the questions-answered section's
 answers, which the rewrite left open, say only what is built.
+
+## Solutions and industries (8 Dec 2026)
+
+The founders' brief "Solutions and Industry Pages": the value calculator is removed; /solutions is a library of nine
+industries, each with its own page at /solutions/<industry> from one typed entry in
+`website/client/src/content/industries.content.ts` (a tenth is one more entry). The enquiry form takes the industry a
+person came from (`/contact?industry=<slug>`, or chosen), kept as `enquiries.industry` (migration 0002) and named in
+the team's email, so enquiries can be counted by industry; the privacy notice says so.
+
+For the founders to verify before these pages go live:
+- Each industry's use cases and scenario: plausible for that industry's buyers, and nothing in them beyond what Silo
+  does (the wording is checked against the claims table above, but the industry framing is ours).
+- The boundary statements, which say what Silo does not do: aerospace (never approves airworthiness, qualification,
+  dispositions or certification), financial services (no investment advice, lending or credit decisions), energy
+  (never acts on its own on plant or safety-critical equipment), life sciences (not validated for GxP use; not a
+  medical device or clinical decision support), public sector (no decisions about individuals' eligibility, benefits,
+  policing or access to services).
+- Absent claims, on purpose: no certification, accreditation, government framework, GxP validation, suitability for
+  classified environments, named vendor integration, customer or figure.
+- Imagery: no industry photography is used. The brief allows "a suitable visual": each industry has its own icon,
+  hue and diagrams instead. Licensed photography, if wanted, is still to choose.
+- Real screens exist only for the logistics scenario. The aerospace scenario could show real screens of the
+  configuration control run (invented company) once captured; the other seven are conceptual views, labelled.
 
 ## Published (8 Dec 2026)
 

@@ -4,12 +4,19 @@
 // said beside the field or above the button, and a way to reach us another way. On success, a reference to quote.
 
 import Link from 'next/link';
-import { useRef, useState, type FormEvent } from 'react';
+import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { sendEnquiry, type Enquiry, type EnquiryOutcome, type Interest } from '../../api/enquiries.api.ts';
+import { INDUSTRIES } from '../../content/industries.content.ts';
 import { SITE } from '../../utils/site.util.ts';
 import f from './enquiryForm.view.module.css';
 
-const EMPTY: Enquiry = { name: '', email: '', company: '', role: '', interest: 'demonstration', message: '', website: '' };
+const EMPTY: Enquiry = { name: '', email: '', company: '', role: '', interest: 'demonstration', message: '', industry: '', website: '' };
+
+/** The industries a person may choose, and one for any other; kept with the enquiry so enquiries can be counted by it. */
+const INDUSTRY_CHOICES: readonly { value: string; label: string }[] = [
+  ...INDUSTRIES.map((i) => ({ value: i.slug, label: i.name })),
+  { value: 'another', label: 'Another industry' },
+];
 
 const INTERESTS: readonly { value: Interest; label: string }[] = [
   { value: 'demonstration', label: 'A demonstration' },
@@ -23,6 +30,12 @@ export function EnquiryForm() {
   const [outcome, setOutcome] = useState<EnquiryOutcome | undefined>(undefined);
   const status = useRef<HTMLDivElement | null>(null);
 
+  // Started from an industry's page (/contact?industry=…): that industry is chosen for them, and they may change it.
+  useEffect(() => {
+    const from = new URLSearchParams(window.location.search).get('industry');
+    if (from !== null && INDUSTRY_CHOICES.some((c) => c.value === from)) setValues((v) => ({ ...v, industry: from }));
+  }, []);
+
   const set = (field: keyof Enquiry) => (event: { target: { value: string } }) => setValues({ ...values, [field]: event.target.value });
   const fieldError = (field: keyof Enquiry) => (outcome?.kind === 'invalid' ? outcome.fields[field] : undefined);
 
@@ -33,7 +46,7 @@ export function EnquiryForm() {
     const result = await sendEnquiry(values);
     setSending(false);
     setOutcome(result);
-    if (result.kind === 'sent') setValues(EMPTY);
+    if (result.kind === 'sent') setValues({ ...EMPTY, industry: values.industry });
     requestAnimationFrame(() => status.current?.focus());
   };
 
@@ -72,6 +85,16 @@ export function EnquiryForm() {
         {field('role', 'Role', { autoComplete: 'organization-title', required: false })}
       </div>
 
+      <div className={f.field}>
+        <label htmlFor="enquiry-industry" className={f.label}>Industry<span className={f.optional}> (optional)</span></label>
+        <select id="enquiry-industry" name="industry" value={values.industry} onChange={set('industry')} className={[f.input, f.select].join(' ')}
+          aria-invalid={fieldError('industry') !== undefined}>
+          <option value="">Choose an industry</option>
+          {INDUSTRY_CHOICES.map((c) => <option key={c.value} value={c.value}>{c.label}</option>)}
+        </select>
+        {fieldError('industry') !== undefined ? <p className={f.error}>{fieldError('industry')}</p> : null}
+      </div>
+
       <fieldset className={f.fieldset}>
         <legend className={f.label}>What would you like to talk about?</legend>
         <div className={f.choices}>
@@ -86,7 +109,7 @@ export function EnquiryForm() {
       </fieldset>
 
       <div className={f.field}>
-        <label htmlFor="enquiry-message" className={f.label}>What would you like Silo to help with?<span className={f.optional}> (optional)</span></label>
+        <label htmlFor="enquiry-message" className={f.label}>What operational challenge would you like to explore with Silo?<span className={f.optional}> (optional)</span></label>
         <textarea id="enquiry-message" name="message" rows={5} maxLength={4000} value={values.message} onChange={set('message')} className={f.input}
           aria-invalid={fieldError('message') !== undefined} />
         {fieldError('message') !== undefined ? <p className={f.error}>{fieldError('message')}</p> : null}

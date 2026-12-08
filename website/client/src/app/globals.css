@@ -182,3 +182,14 @@ svg {
   white-space: nowrap;
   border: 0;
 }
+
+/* Each industry's hue (content/industries.content.ts): a soft ground, a strong line and a tile, set by [data-hue]. */
+[data-hue="steel"] { --hue-fg: #3f5568; --hue-bg: #e9eef3; --hue-tile: #f1f4f7; }
+[data-hue="indigo"] { --hue-fg: #3f3fb5; --hue-bg: #e9e9fb; --hue-tile: #f1f1fc; }
+[data-hue="blue"] { --hue-fg: #2457d6; --hue-bg: #e7eefd; --hue-tile: #eff4fe; }
+[data-hue="green"] { --hue-fg: #15803d; --hue-bg: #e3f5ea; --hue-tile: #eff8f2; }
+[data-hue="amber"] { --hue-fg: #b45309; --hue-bg: #fcefd6; --hue-tile: #fdf6e8; }
+[data-hue="teal"] { --hue-fg: #0f766e; --hue-bg: #dff4f1; --hue-tile: #eef8f6; }
+[data-hue="orange"] { --hue-fg: #c2410c; --hue-bg: #fde9dc; --hue-tile: #fdf2ea; }
+[data-hue="rose"] { --hue-fg: #be123c; --hue-bg: #fde7ea; --hue-tile: #fdf0f2; }
+[data-hue="violet"] { --hue-fg: #6d28d9; --hue-bg: #efe8fd; --hue-tile: #f5f1fe; }

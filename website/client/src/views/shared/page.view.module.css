@@ -71,6 +71,13 @@
   box-shadow: 0 0 0 3px rgb(109 40 217 / 18%);
 }
 
+.ctaRow {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  margin-top: 6px;
+}
+
 .h1 {
   font-size: clamp(40px, 5.4vw, 68px);
   font-weight: 700;

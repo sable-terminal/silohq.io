@@ -1,11 +1,13 @@
 import type { Metadata } from 'next';
 import { Solutions } from '../../views/solutions/solutions.view.tsx';
 
+const description = 'Silo is one platform that adapts to your organisation. Explore how it supports manufacturing, aerospace and defence, logistics, financial services, energy, life sciences, construction, retail and the public sector.';
+
 export const metadata: Metadata = {
-  title: 'Solutions',
-  description: 'Silo across enterprise operations, manufacturing, engineering, logistics, construction, energy and defence: the work that crosses your systems, done with control.',
+  title: 'Solutions by industry',
+  description,
   alternates: { canonical: '/solutions' },
-  openGraph: { title: 'Solutions · Silo', description: 'Silo across enterprise operations, manufacturing, engineering, logistics, construction, energy and defence: the work that crosses your systems, done with control.', url: '/solutions', images: '/opengraph-image' },
+  openGraph: { title: 'Solutions by industry · Silo', description, url: '/solutions', images: '/opengraph-image' },
 };
 
 export default function Page() {

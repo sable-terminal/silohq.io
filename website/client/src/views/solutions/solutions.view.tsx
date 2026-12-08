@@ -1,82 +1,102 @@
-// Solutions, by sector: the situation, a piece of work Silo could carry out there, and the systems it crosses. The work
-// illustrates what Silo is built to do (skills, scenarios and governed actions); none is a customer result.
+// Solutions: the library of industries (8 Dec 2026, the founders' brief). Silo is one platform that adapts to each
+// organisation, never a set of industry editions: the page says so first, then shows the industries, then what they all
+// share. Each industry's own page is views/solutions/industry.view.tsx, from content/industries.content.ts.
 
+import { LinkButton } from '../../components/button.component.tsx';
+import { Icon, type IconName } from '../../components/icon.component.tsx';
+import { INDUSTRIES } from '../../content/industries.content.ts';
+import { AdaptDiagram } from '../../diagrams/adapt.diagram.tsx';
+import { DEMO_HREF } from '../../utils/site.util.ts';
 import { Closing } from '../shared/closing.view.tsx';
 import { PageHead } from '../shared/pageParts.view.tsx';
-import { ValueCalculator } from './valueCalculator.view.tsx';
+import { IndustryCard } from './industryCard.view.tsx';
 import p from '../shared/page.view.module.css';
 import s from './solutions.view.module.css';
 
-const SECTORS = [
-  {
-    id: 'operations', name: 'Enterprise operations',
-    situation: 'Orders, suppliers, people and costs live in different systems, owned by different teams.',
-    work: 'Reconcile supplier remittances against open invoices, and flag every line that does not match.',
-    across: 'ERP, CRM, finance, procurement, documents',
-  },
-  {
-    id: 'manufacturing', name: 'Manufacturing',
-    situation: 'Production depends on parts, suppliers, machines and people, each tracked somewhere else.',
-    work: 'Find the orders a stopped line puts at risk, and propose a response for approval.',
-    across: 'ERP, production and quality systems, maintenance, plant data',
-  },
-  {
-    id: 'engineering', name: 'Engineering',
-    situation: 'Assets, designs, maintenance and changes are recorded in separate tools.',
-    work: 'Check each build against its as-designed configuration, and prepare the board’s minutes in your own template.',
-    across: 'Asset registers, maintenance systems, drawings and documents',
-  },
-  {
-    id: 'logistics', name: 'Logistics',
-    situation: 'Shipments, carriers, warehouses and customer promises move faster than reports.',
-    work: 'Check goods received against their purchase orders, and produce the note with short deliveries flagged.',
-    across: 'Warehouse and transport systems, ERP, carrier APIs, EDI',
-  },
-  {
-    id: 'construction', name: 'Construction',
-    situation: 'Projects run on programmes, subcontractors, materials and documents spread across firms and tools.',
-    work: 'Find the work packages a late delivery reaches, and prepare the revised orders for approval.',
-    across: 'Project controls, procurement, cost systems, document management',
-  },
-  {
-    id: 'energy', name: 'Energy and utilities',
-    situation: 'Networks, assets, field work and customers each have their own systems, and outages cross all of them.',
-    work: 'Find the customers an asset failure reaches, and prepare the work orders for approval.',
-    across: 'Asset management, work management, readings from equipment, CRM',
-  },
-  {
-    id: 'defence', name: 'Defence',
-    situation: 'Readiness depends on equipment, people, supply and information held in separate, often sensitive, systems.',
-    work: 'Prepare a readiness return from equipment, spares and people records, with every figure sourced.',
-    across: 'Equipment, spares and supply, maintenance, people and clearances',
-  },
-] as const;
+const CAPABILITIES: readonly { icon: IconName; title: string; text: string }[] = [
+  { icon: 'plug', title: 'Connect your systems', text: 'Bring intelligence across existing applications without replacing them.' },
+  { icon: 'network', title: 'Understand your organisation', text: 'Discover relationships, dependencies and operational context.' },
+  { icon: 'search', title: 'Solve complex problems', text: 'Investigate issues that extend beyond individual systems.' },
+  { icon: 'branch', title: 'Explore possible outcomes', text: 'Understand the potential consequences of decisions before committing.' },
+  { icon: 'workflow', title: 'Support real business processes', text: 'Bring intelligence into the workflows and tasks your people perform.' },
+  { icon: 'shield', title: 'Act with control', text: 'Translate decisions into governed, traceable execution.' },
+];
 
 export function Solutions() {
   return (
     <main id="main">
-      <PageHead eyebrow="Solutions" title={<>Wherever work crosses systems, <span className={p.accent}>Silo connects it.</span></>}
-        lead="Every sector runs on systems that were never designed to work together. Silo connects them as they are, so the work that crosses them can be done." />
+      <PageHead eyebrow="Solutions" title={<>One platform. <span className={p.accent}>Endless applications.</span></>}
+        lead="Every organisation operates differently. But the challenges of fragmented information, disconnected systems and complex operational processes are universal.">
+        <p className={p.lead}>Silo adapts to your organisation, bringing intelligence and controlled execution to the work your people already do.</p>
+        <div className={p.ctaRow}>
+          <LinkButton href={DEMO_HREF} arrow>Book a demonstration</LinkButton>
+          <LinkButton href="#industries" variant="secondary">Explore industries</LinkButton>
+        </div>
+      </PageHead>
 
-      <section className={p.section} aria-label="Sectors">
+      <section className={p.section} aria-labelledby="adapt-title">
         <div className={p.container}>
-          <ul className={s.sectors}>
-            {SECTORS.map((sector) => (
-              <li key={sector.id} id={sector.id} className={p.card}>
-                <h2 className={s.name}>{sector.name}</h2>
-                <p className={p.small}>{sector.situation}</p>
-                <p className={s.work}><span className={p.cardLabel}>For example</span> {sector.work}</p>
-                <p className={s.across}><span className={p.cardLabel}>Across</span> {sector.across}</p>
-              </li>
-            ))}
-          </ul>
-          <p className={s.note}>The examples show the kind of work Silo is built to do, not results from a customer.</p>
+          <div className={s.adapt}>
+            <div className={p.splitText}>
+              <p className={p.eyebrow}>Built to adapt</p>
+              <h2 id="adapt-title" className={p.h2}>Your industry is unique. <span className={p.accent}>Your intelligence platform doesn’t need to be.</span></h2>
+              <p className={p.text}>Silo isn’t built around a single industry, department or predefined business process.</p>
+              <p className={p.text}>It connects to your existing systems, develops an understanding of your organisation and adapts its capabilities to the problems your people need to solve.</p>
+              <p className={p.text}>Whether you’re managing a production facility, coordinating a global supply chain or delivering public services, Silo brings the same connected intelligence to your operational environment.</p>
+              <p className={s.statement}>One platform. Your systems. Your processes. Your organisation.</p>
+            </div>
+            <AdaptDiagram />
+          </div>
         </div>
       </section>
 
-      <ValueCalculator />
+      <section id="industries" className={[p.section, p.tinted].join(' ')} aria-labelledby="industries-title">
+        <div className={p.container}>
+          <div className={s.centerHead}>
+            <p className={p.eyebrow}>Explore by industry</p>
+            <h2 id="industries-title" className={p.h2}>Intelligence built around your world.</h2>
+            <p className={p.lead}>Discover how Silo can support the challenges, decisions and processes that shape your industry.</p>
+          </div>
+          <ul className={s.library}>
+            {INDUSTRIES.map((industry) => <li key={industry.slug}><IndustryCard industry={industry} /></li>)}
+          </ul>
+        </div>
+      </section>
 
-      <Closing />
+      <section className={p.section} aria-labelledby="shared-title">
+        <div className={p.container}>
+          <div className={s.centerHead}>
+            <p className={p.eyebrow}>The same platform</p>
+            <h2 id="shared-title" className={p.h2}>Different industries. <span className={p.accent}>Shared capabilities.</span></h2>
+            <p className={p.lead}>Every industry benefits from the same underlying platform: the same connections, understanding, reasoning, simulation and governed execution, adapted to the organisation using it.</p>
+          </div>
+          <ul className={s.capabilities}>
+            {CAPABILITIES.map((c) => (
+              <li key={c.title} className={s.capability}>
+                <span className={s.capabilityIcon}><Icon name={c.icon} size={18} /></span>
+                <h3 className={s.capabilityTitle}>{c.title}</h3>
+                <p className={p.text}>{c.text}</p>
+              </li>
+            ))}
+          </ul>
+        </div>
+      </section>
+
+      <section className={s.beyondWrap} aria-labelledby="beyond-title">
+        <div className={p.container}>
+          <div className={s.beyond}>
+            <div>
+              <h2 id="beyond-title" className={p.h2}>Don’t see your industry?</h2>
+              <p className={p.text}>Silo isn’t limited to the industries shown here. Its capabilities are designed to adapt to your systems, organisational structure and operational challenges.</p>
+              <p className={p.text}>If your organisation relies on multiple systems, complex information and interconnected decisions, Silo could help.</p>
+            </div>
+            <LinkButton href="/contact?industry=another" variant="secondary" arrow>Discuss your organisation</LinkButton>
+          </div>
+        </div>
+      </section>
+
+      <Closing title="Discover what Silo could do for your organisation."
+        lead="Start with a real operational challenge. Explore how connected intelligence could change the way your organisation approaches it." />
     </main>
   );
 }

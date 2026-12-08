@@ -1,52 +1,126 @@
-.sectors {
+/* The Solutions library: the adapting platform beside its diagram, the industries as cards, what they share, and the
+   way in for an industry not listed. */
+
+.adapt {
   display: grid;
-  grid-template-columns: repeat(3, 1fr);
-  gap: 16px;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: 64px;
+  align-items: center;
 }
 
-.name {
-  font-size: 21px;
-  font-weight: 700;
-  letter-spacing: -0.025em;
+.statement {
+  margin-top: 6px;
   color: var(--ink);
+  font-size: 19px;
+  font-weight: 700;
+  letter-spacing: -0.015em;
 }
 
-.work {
+.centerHead {
   display: flex;
   flex-direction: column;
-  gap: 6px;
-  margin-top: auto;
-  padding-top: 14px;
-  border-top: 1px solid var(--border);
-  font-size: 16.5px;
-  font-weight: 600;
-  line-height: 1.45;
-  letter-spacing: -0.01em;
-  color: var(--violet-deep);
+  align-items: center;
+  gap: 16px;
+  max-width: 760px;
+  margin: 0 auto 48px;
+  text-align: center;
 }
 
-.across {
+.library {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 18px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.library > li {
+  display: flex;
+}
+
+.library > li > * {
+  flex: 1;
+}
+
+.capabilities {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 32px 40px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.capability {
   display: flex;
   flex-direction: column;
-  gap: 4px;
-  font-size: 14px;
-  color: var(--text-muted);
+  gap: 8px;
 }
 
-.note {
-  margin-top: 28px;
-  font-size: 14px;
-  color: var(--text-faint);
+.capabilityIcon {
+  display: grid;
+  place-items: center;
+  width: 42px;
+  height: 42px;
+  margin-bottom: 6px;
+  border-radius: 12px;
+  background: var(--violet-soft);
+  color: var(--violet);
 }
 
-@media (max-width: 920px) {
-  .sectors {
-    grid-template-columns: 1fr 1fr;
+.capabilityTitle {
+  margin: 0;
+  font-size: 19px;
+  font-weight: 700;
+  letter-spacing: -0.015em;
+}
+
+.beyondWrap {
+  padding: 0 0 24px;
+}
+
+.beyond {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 40px;
+  padding: 40px 44px;
+  border: 1px solid var(--border);
+  border-radius: 22px;
+  background:
+    radial-gradient(circle at 1px 1px, rgb(20 20 22 / 6%) 1px, transparent 0) 0 0 / 22px 22px,
+    var(--tint);
+}
+
+.beyond > div {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  max-width: 680px;
+}
+
+@media (max-width: 1000px) {
+  .adapt {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 40px;
+  }
+
+  .library,
+  .capabilities {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 }
 
 @media (max-width: 640px) {
-  .sectors {
-    grid-template-columns: 1fr;
+  .library,
+  .capabilities {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .beyond {
+    flex-direction: column;
+    align-items: flex-start;
+    padding: 28px 22px;
   }
 }

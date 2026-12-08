@@ -11,6 +11,7 @@ import { LinkButton } from '../../components/button.component.tsx';
 import { Icon, type IconName } from '../../components/icon.component.tsx';
 import { ProductShot } from '../../components/productShot.component.tsx';
 import { DEMO_HREF, SITE } from '../../utils/site.util.ts';
+import { SECURITY_POINTS } from '../../content/principles.content.ts';
 import { Closing } from '../shared/closing.view.tsx';
 import { Walkthrough } from './walkthrough.view.tsx';
 import act from '../../../public/product/act.png';
@@ -300,15 +301,6 @@ function Everyone() {
 
 // ------------------------------------------------------------------------------------------------ 07 trust
 
-export const SECURITY_POINTS = [
-  ['Permission-aware intelligence', 'Intelligence operates within the access permissions of the individual.'],
-  ['Source evidence and lineage', 'Trace information back to its originating system and when it was retrieved.'],
-  ['Policy-controlled execution', 'Actions operate within defined organisational rules and controls.'],
-  ['Human approval workflows', 'Decisions requiring approval remain with the people you authorise.'],
-  ['Read-in-place architecture', 'Your data stays in your existing systems unless you choose to retain a copy.'],
-  ['Action verification', 'Supported write operations are validated, with verification and reversal where available.'],
-  ['Accountability and auditability', 'A tamper-evident record of who initiated, approved and executed each action.'],
-] as const;
 
 function Security() {
   return (

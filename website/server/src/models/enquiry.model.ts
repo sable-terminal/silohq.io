@@ -11,6 +11,8 @@ export interface Enquiry {
   role: string | null;
   interest: Interest;
   message: string | null;
+  /** The industry it came from, as the site names it (such as "manufacturing"); null when none was given. */
+  industry: string | null;
   notifiedAt: string | null;
   notifyAttempts: number;
   lastError: string | null;

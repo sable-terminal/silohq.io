@@ -12,6 +12,9 @@ export const enquiryRequest = z.strictObject({
   role: text(200).optional().transform((v) => (v === undefined || v === '' ? null : v)),
   interest: z.enum(['demonstration', 'pilot', 'other'], 'Choose what you would like to talk about.'),
   message: text(4000).optional().transform((v) => (v === undefined || v === '' ? null : v)),
+  /** The industry the person started from or chose: a page's name in the site's address, such as "manufacturing". */
+  industry: z.union([z.literal(''), z.string().max(60).regex(/^[a-z]+(?:-[a-z]+)*$/, 'Choose an industry from the list.')])
+    .optional().transform((v) => (v === undefined || v === '' ? null : v)),
   /** Left empty by people; a form-filling program fills it, and its enquiry is quietly dropped. */
   website: z.string().max(500).optional(),
 });

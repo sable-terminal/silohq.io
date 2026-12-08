@@ -44,6 +44,7 @@ export function createEnquiryService(deps: EnquiryDeps) {
           `Email: ${enquiry.email}`,
           `Organisation: ${enquiry.company}`,
           `Role: ${enquiry.role ?? 'not given'}`,
+          `Industry: ${enquiry.industry ?? 'not given'}`,
           `Received: ${enquiry.receivedAt}`,
           `Reference: ${referenceOf(enquiry.id)}`,
           '',
@@ -71,9 +72,9 @@ export function createEnquiryService(deps: EnquiryDeps) {
       const id = randomUUID();
       await deps.repo.insert({
         id, receivedAt: now().toISOString(), name: input.name, email: input.email, company: input.company, role: input.role,
-        interest: input.interest, message: input.message,
+        interest: input.interest, message: input.message, industry: input.industry,
       });
-      log('info', 'enquiry.received', { reference: referenceOf(id), interest: input.interest });
+      log('info', 'enquiry.received', { reference: referenceOf(id), interest: input.interest, industry: input.industry });
       const kept = (await deps.repo.find(id))!;
       void notify(kept);
       return { reference: referenceOf(id) };

@@ -15,6 +15,7 @@ export interface NewEnquiry {
   role: string | null;
   interest: Interest;
   message: string | null;
+  industry: string | null;
 }
 
 export interface EnquiryRepo {
@@ -32,7 +33,7 @@ export interface EnquiryRepo {
 const rows = (list: unknown[]): Enquiry[] => list.map((r) => enquiryRow.parse(r));
 
 const SQL = {
-  insert: 'insert into enquiries (id, received_at, name, email, company, role, interest, message) values (?, ?, ?, ?, ?, ?, ?, ?)',
+  insert: 'insert into enquiries (id, received_at, name, email, company, role, interest, message, industry) values (?, ?, ?, ?, ?, ?, ?, ?, ?)',
   byId: 'select * from enquiries where id = ?',
   pending: 'select * from enquiries where notified_at is null and notify_attempts < ? and received_at <= ? order by received_at limit ?',
   notified: 'update enquiries set notified_at = ?, notify_attempts = notify_attempts + 1, last_error = null where id = ?',
@@ -51,7 +52,7 @@ export function createEnquiryRepo(db: Database): EnquiryRepo {
   const s = Object.fromEntries(Object.entries(SQL).map(([k, sql]) => [k, db.prepare(sql)])) as Record<keyof typeof SQL, ReturnType<Database['prepare']>>;
   return {
     async insert(e) {
-      s.insert.run(e.id, e.receivedAt, e.name, e.email, e.company, e.role, e.interest, e.message);
+      s.insert.run(e.id, e.receivedAt, e.name, e.email, e.company, e.role, e.interest, e.message, e.industry);
     },
     async find(id) {
       const row = s.byId.get(id);
@@ -79,7 +80,7 @@ export function createPostgresEnquiryRepo(pool: Pool): EnquiryRepo {
   const q = async (sql: keyof typeof SQL, values: unknown[]) => (await pool.query(numbered(SQL[sql]), values)).rows as unknown[];
   return {
     async insert(e) {
-      await q('insert', [e.id, e.receivedAt, e.name, e.email, e.company, e.role, e.interest, e.message]);
+      await q('insert', [e.id, e.receivedAt, e.name, e.email, e.company, e.role, e.interest, e.message, e.industry]);
     },
     async find(id) {
       const [row] = await q('byId', [id]);

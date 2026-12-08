@@ -83,7 +83,7 @@ export function Header() {
                     {group.label}
                     <svg className={styles.chevron} viewBox="0 0 12 12" aria-hidden="true"><path d="M3 4.5 6 7.5 9 4.5" /></svg>
                   </button>
-                  <div id={id} className={styles.dropdown} hidden={!open}>
+                  <div id={id} className={[styles.dropdown, group.columns === 2 ? styles.dropdownWide : ''].join(' ')} hidden={!open}>
                     <ul>
                       {group.links.map((link) => (
                         <li key={link.href}>

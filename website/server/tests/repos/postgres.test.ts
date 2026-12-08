@@ -49,9 +49,9 @@ after(async () => {
 test('kept, found, counted by address, pending until told, then told', async (t) => {
   if (!reachable) return t.skip('no Postgres to test against');
   const id = randomUUID();
-  await repo.insert({ id, receivedAt: '2026-12-08T10:00:00.000Z', name: 'Sam Patel', email: 'Sam@Harbour.example', company: 'Harbour Engineering', role: null, interest: 'pilot', message: 'Hello' });
+  await repo.insert({ id, receivedAt: '2026-12-08T10:00:00.000Z', name: 'Sam Patel', email: 'Sam@Harbour.example', company: 'Harbour Engineering', role: null, interest: 'pilot', message: 'Hello', industry: 'manufacturing' });
   const kept = await repo.find(id);
-  assert.deepEqual([kept?.name, kept?.role, kept?.interest, kept?.notifyAttempts, kept?.notifiedAt], ['Sam Patel', null, 'pilot', 0, null]);
+  assert.deepEqual([kept?.name, kept?.role, kept?.interest, kept?.industry, kept?.notifyAttempts, kept?.notifiedAt], ['Sam Patel', null, 'pilot', 'manufacturing', 0, null]);
   assert.equal(await repo.countFromEmailSince('sam@harbour.example', '2026-12-08T09:00:00.000Z'), 1, 'an address counted whatever its case');
   assert.equal(await repo.countFromEmailSince('sam@harbour.example', '2026-12-08T11:00:00.000Z'), 0);
   assert.deepEqual((await repo.pendingNotification(20, '2026-12-08T10:05:00.000Z', 10)).map((e) => e.id), [id]);
@@ -61,5 +61,5 @@ test('kept, found, counted by address, pending until told, then told', async (t)
   assert.deepEqual((await repo.pendingNotification(20, '2026-12-08T10:10:00.000Z', 10)), []);
   assert.deepEqual((await repo.recent(5)).map((e) => [e.id, e.notifiedAt, e.notifyAttempts]), [[id, '2026-12-08T10:06:00.000Z', 2]]);
   const { rows } = await pool.query('select count(*)::int as n from schema_migrations');
-  assert.equal(rows[0].n, 1, 'each migration applied once');
+  assert.equal(rows[0].n, 2, 'each migration applied once');
 });
