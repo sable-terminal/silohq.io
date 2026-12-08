@@ -56,7 +56,7 @@ const KINDS: Record<string, { what: string; place?: (j: Job) => string | undefin
   // Apps drafted by Silo's AI (8 Dec 2026): it opens in the app's editor.
   app_draft: { what: 'An app Silo is drafting', place: (j) => (typeof j.subject['appId'] === 'string' ? appEditorHref(j.subject['appId']) : undefined) },
   // Work (8 Dec 2026): a skill Silo is writing, and a piece of work being done.
-  skill_draft: { what: 'A skill Silo is writing', place: (j) => (typeof j.subject['skillId'] === 'string' ? hrefWith('/work/skills/', { skill: j.subject['skillId'] }) : undefined) },
+  skill_draft: { what: 'A skill Silo is writing or changing', place: (j) => (typeof j.subject['skillId'] === 'string' ? hrefWith('/work/skills/', { skill: j.subject['skillId'] }) : undefined) },
   work_run: { what: 'Work Silo is doing', place: (j) => (typeof j.subject['runId'] === 'string' ? hrefWith('/work/runs/', { run: j.subject['runId'] }) : undefined) },
   // Analysis (4 Dec 2026).
   simulation_run: { what: 'A scenario run', place: (j) => (typeof j.subject['scenarioId'] === 'string' ? scenarioHref(j.subject['scenarioId']) : undefined) },

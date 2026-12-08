@@ -16,7 +16,7 @@ import { createExport, downloadFile, previewExportMarkings } from '../../contrac
 import { getManifest } from '../../contracts/ontology/manifest.contract.ts';
 import { listDirectory } from '../../contracts/policy/admin.contract.ts';
 import type { NodeRef, Relation } from '../../contracts/lineage/lineage.contract.ts';
-import { checkSkill, evaluate, fillingOf, type Decision, type Evidence, type FoundRecord, type Scalar, type Table } from './workEngine.service.ts';
+import { checkSkill, compareEvidence, evaluate, fillingOf, type Decision, type Difference, type Evidence, type FoundRecord, type Scalar, type Table } from './workEngine.service.ts';
 import { skillDefinition, type SkillDefinition, type SkillFinding } from '../../contracts/workspace/skill.contract.ts';
 import type { SkillFileView, SkillVersionView, SkillView, WorkRunView } from '../../contracts/workspace/work.contract.ts';
 import { inTransaction, type Queryable } from '../../infra/postgres.infra.ts';
@@ -24,7 +24,7 @@ import type { Skill } from '../../models/workspace/skill.model.ts';
 import type { SkillVersion } from '../../models/workspace/skillVersion.model.ts';
 import type { WorkRun } from '../../models/workspace/workRun.model.ts';
 import { backgroundJobRepo } from '../../repos/platform/backgroundJob.repo.ts';
-import { skillFileRepo, skillRepo, skillVersionRepo, workDecisionRepo, workRunRepo } from '../../repos/workspace/index.repo.ts';
+import { skillFileRepo, skillRepo, skillTestRepo, skillTestResultRepo, skillVersionRepo, workDecisionRepo, workRunRepo } from '../../repos/workspace/index.repo.ts';
 import { sha256 } from '../../utils/crypto.util.ts';
 import { parseDelimited } from '../../utils/delimited.util.ts';
 import { AppError, isAppError } from '../../utils/errors.util.ts';
@@ -70,7 +70,7 @@ type GivenInputs = Record<string, { fileId: string } | { upload: { name: string;
 function runView(r: WorkRun, skillName: string, stage: string | null): WorkRunView {
   const counts = r.counts as Partial<Evidence['counts']>;
   return {
-    id: r.id, skillId: r.skillId, skillName, skillVersion: r.skillVersion, threadId: r.threadId, state: r.state, stage,
+    id: r.id, skillId: r.skillId, skillName, skillVersion: r.skillVersion, threadId: r.threadId, purpose: r.purpose, state: r.state, stage,
     inputs: Object.fromEntries(Object.entries(r.inputs as RunInputs).map(([k, v]) => [k, 'fileId' in v ? { fileId: v.fileId, name: v.name ?? null } : { value: v.value }])),
     counts: counts.items === undefined ? null : counts as Evidence['counts'],
     evidenceFileId: r.evidenceFileId, deliverables: r.deliverableFileIds as WorkRunView['deliverables'], failureMessage: r.failureMessage,
@@ -134,6 +134,7 @@ export async function getSkill(deps: WorkspaceDeps, ctx: Context, skillId: strin
     return {
       skill: skillView(skill, versions.find((v) => ['draft', 'review', 'returned'].includes(v.state))),
       versions: versions.map((v) => { const { procedure: _p, definition: _d, ...rest } = versionView(v); return rest; }),
+      usage: { runs: await workRunRepo.countForSkill(db, skillId), decisions: await workDecisionRepo.summaryForSkill(db, skillId) },
     };
   }, { readOnly: true });
 }
@@ -188,12 +189,13 @@ export async function saveSkillDraft(deps: WorkspaceDeps, ctx: Context, skillId:
         procedure: input.procedure, definition: input.definition as never, findings: findings as never, changeNote: input.changeNote ?? open.changeNote, lockVersion: open.lockVersion + 1,
       }))!;
     } else {
+      // A returned version is set aside first: one version is open at a time.
+      if (open?.state === 'returned') await skillVersionRepo.update(db, open.id, { state: 'superseded', lockVersion: open.lockVersion + 1 });
       saved = await skillVersionRepo.insert(db, {
         id: uuidv7(), organisationId: me.organisationId, skillId, version: await skillVersionRepo.nextVersion(db, skillId), procedure: input.procedure,
         definition: input.definition as never, findings: findings as never, origin: open?.state === 'returned' ? open.origin : skill.approvedVersion === null ? 'person' : origin === 'person' ? 'improvement' : origin,
         basedOn: skill.approvedVersion, changeNote: input.changeNote ?? null, authoredBy: me.membershipId,
       });
-      if (open?.state === 'returned') await skillVersionRepo.update(db, open.id, { state: 'superseded', lockVersion: open.lockVersion + 1 });
     }
     await skillRepo.update(db, skillId, { lockVersion: skill.lockVersion + 1 });
     await recordEvent(db, me, ctx.correlationId, { event: 'skill_version_saved', resource: { type: 'skill', id: skillId }, detail: { version: saved.version, findings: findings.length } });
@@ -220,6 +222,10 @@ export async function submitSkillVersion(deps: WorkspaceDeps, ctx: Context, skil
     const row = (await skillVersionRepo.update(db, open.id, { state: 'review', findings: [] as never, lockVersion: open.lockVersion + 1 }))!;
     await recordEvent(db, me, ctx.correlationId, { event: 'skill_version_submitted', resource: { type: 'skill', id: skillId }, detail: { version } });
     return versionView(row);
+  }).then(async (view) => {
+    // Every case with known answers run on the version now: it is approved only once each passes.
+    await runSkillTests(deps, ctx, skillId, version);
+    return view;
   });
 }
 
@@ -234,6 +240,16 @@ export async function decideSkillVersion(deps: WorkspaceDeps, ctx: Context, skil
     if (open === undefined || open.version !== version || open.state !== 'review') throw new AppError('conflict', 'only a version in review is decided', { code: 'workspace.skill_not_in_review' });
     if (open.lockVersion !== lockVersion) throw stale();
     if (open.authoredBy === me.membershipId) throw new AppError('forbidden', 'a version is approved by someone who did not write it', { code: 'workspace.skill_own_version' });
+    if (decision === 'approve') {
+      // Its cases with known answers: each run on this version, and each passed.
+      const tests = await skillTestRepo.listForSkill(db, skillId);
+      const results = await skillTestResultRepo.listForVersion(db, skillId, version);
+      const latest = (testId: string) => results.find((r) => r.testId === testId);
+      const running = tests.filter((t) => latest(t.id)?.state === 'running' || latest(t.id) === undefined);
+      const failing = tests.filter((t) => latest(t.id)?.state === 'failed' || latest(t.id)?.state === 'error');
+      if (failing.length > 0) throw new AppError('conflict', `${failing.length} of its test cases ${failing.length === 1 ? 'fails' : 'fail'} on this version: return it, or change it until they pass`, { code: 'workspace.skill_tests_fail' });
+      if (running.length > 0) throw new AppError('conflict', 'its test cases are still running on this version: approve it once they pass', { code: 'workspace.skill_tests_running' });
+    }
     const now = new Date().toISOString();
     const row = (await skillVersionRepo.update(db, open.id, { state: decision === 'approve' ? 'approved' : 'returned', reviewedBy: me.membershipId, reviewedAt: now, lockVersion: open.lockVersion + 1 }))!;
     if (decision === 'approve') {
@@ -351,6 +367,8 @@ export async function startWorkRun(deps: WorkspaceDeps, ctx: Context, input: { s
   return view;
 }
 
+const testRunOnly = () => new AppError('conflict', 'a run on a test case is compared with its known answers, never settled or produced', { code: 'workspace.test_run' });
+
 async function ownRun(db: Queryable, me: Member, runId: string, lock: boolean): Promise<WorkRun> {
   const run = lock ? await workRunRepo.findForUpdate(db, runId) : await workRunRepo.findById(db, runId);
   if (run === undefined || run.ownerMembershipId !== me.membershipId) throw runNotFound();
@@ -396,6 +414,7 @@ export async function decideWorkRun(deps: WorkspaceDeps, ctx: Context, runId: st
   const view = await inTransaction(deps.databases.pool('control'), me.request, async (db) => {
     const run = await ownRun(db, me, runId, true);
     if (run.lockVersion !== input.lockVersion) throw stale();
+    if (run.purpose === 'test') throw testRunOnly();
     if (run.state !== 'review') throw new AppError('conflict', run.state === 'produced' ? 'its deliverables are made: start a new run to change them' : 'it is still being worked out', { code: 'workspace.work_run_not_in_review' });
     for (const d of input.decisions) {
       if ((d.decision === 'set' || d.decision === 'choose') && d.value === undefined) throw new AppError('validation', `${d.decision} needs a value`, { code: 'workspace.work_decision_value' });
@@ -550,12 +569,20 @@ export function workRunJob(deps: WorkspaceDeps): JobHandler {
             lockVersion: r.lockVersion + 1, inputs: Object.fromEntries(Object.entries(loaded.run.inputs as RunInputs).map(([k, v]) => [k, v])) as never,
           });
         });
+        // A test case's run: its answers compared with the case's known answers, never produced.
+        if (loaded.run.purpose === 'test') await judgeTest(deps, ctx, runId, evidence);
         return { runId, items: evidence.counts.items, open: evidence.counts.open };
       } catch (error) {
         const message = isAppError(error) && ['validation', 'conflict', 'forbidden', 'not_found', 'bounds', 'unavailable', 'source_unreachable'].includes(error.category)
           ? error.message : 'Something went wrong while Silo worked it out. Try again.';
         if (!isAppError(error)) deps.logger.failure('a work run failed', error, { event: 'workspace.work_run_failed' });
         await fail(me.request, runId, isAppError(error) ? error.code : 'workspace.work_run_failed', message);
+        if (loaded.run.purpose === 'test') {
+          await inTransaction(pool, me.request, async (db) => {
+            const result = await skillTestResultRepo.findByRun(db, runId);
+            if (result?.state === 'running') await skillTestResultRepo.update(db, result.id, { state: 'error', failureCode: isAppError(error) ? error.code : 'workspace.work_run_failed', finishedAt: new Date().toISOString() });
+          });
+        }
         throw new AppError('conflict', message, { code: 'workspace.work_run_failed' });
       }
     },
@@ -577,6 +604,7 @@ export async function produceWorkRun(deps: WorkspaceDeps, ctx: Context, runId: s
     return { run: r, version: (await skillVersionRepo.findVersion(db, r.skillId, r.skillVersion))!, skill: (await skillRepo.findById(db, r.skillId))! };
   }, { readOnly: true });
   if (run.lockVersion !== input.lockVersion) throw stale();
+  if (run.purpose === 'test') throw testRunOnly();
   if (run.state !== 'review' || run.evidenceFileId === null) throw new AppError('conflict', 'it is not ready to produce', { code: 'workspace.work_run_not_in_review' });
   const def = skillDefinition.parse(version.definition);
   const stored = JSON.parse(Buffer.from((await deps.services.call(downloadFile, { params: { fileId: run.evidenceFileId } }, options(ctx))).content, 'base64').toString('utf8')) as { evidence: Evidence };
@@ -626,4 +654,93 @@ export async function produceWorkRun(deps: WorkspaceDeps, ctx: Context, runId: s
     await recordEvent(db, me, ctx.correlationId, { event: 'work_run_produced', resource: { type: 'work_run', id: runId }, detail: { deliverables: made.length } });
     return runView(updated, skill.name, null);
   });
+}
+
+// ----------------------------------------------------------------------------- test cases (J5)
+
+export interface SkillTestView {
+  id: string; name: string; sourceRunId: string; createdBy: string; createdAt: string;
+  /** On the version asked about: its latest result, or none yet. */
+  result: { state: 'running' | 'passed' | 'failed' | 'error'; differences: Difference[]; failureCode: string | null; runId: string; finishedAt: string | null } | null;
+}
+
+/** A run a person settled, kept as a case with known answers: its inputs, and its evidence as what the skill must find again. */
+export async function keepRunAsTest(deps: WorkspaceDeps, ctx: Context, runId: string, name: string): Promise<SkillTestView> {
+  const me = member(ctx);
+  await demand(deps, ctx, { permission: 'skill.save' });
+  return inTransaction(deps.databases.pool('control'), me.request, async (db) => {
+    const run = await ownRun(db, me, runId, false);
+    if (run.purpose !== 'work' || (run.state !== 'review' && run.state !== 'produced') || run.evidenceFileId === null) {
+      throw new AppError('conflict', 'a case is kept from work that has been worked out', { code: 'workspace.test_from_unfinished' });
+    }
+    const row = await skillTestRepo.insert(db, {
+      id: uuidv7(), organisationId: me.organisationId, skillId: run.skillId, name, sourceRunId: run.id, inputs: run.inputs as never,
+      expectedFileId: run.evidenceFileId, createdBy: me.membershipId,
+    });
+    return { id: row.id, name: row.name, sourceRunId: row.sourceRunId, createdBy: row.createdBy, createdAt: row.createdAt, result: null };
+  });
+}
+
+export async function listSkillTests(deps: WorkspaceDeps, ctx: Context, skillId: string, version: number): Promise<SkillTestView[]> {
+  const me = member(ctx);
+  await demand(deps, ctx, { permission: 'skill.save' });
+  return inTransaction(deps.databases.pool('control'), me.request, async (db) => {
+    await load(db, skillId);
+    const results = await skillTestResultRepo.listForVersion(db, skillId, version);
+    return (await skillTestRepo.listForSkill(db, skillId)).map((t) => {
+      const r = results.find((x) => x.testId === t.id);
+      return {
+        id: t.id, name: t.name, sourceRunId: t.sourceRunId, createdBy: t.createdBy, createdAt: t.createdAt,
+        result: r === undefined ? null : { state: r.state, differences: r.differences as unknown as Difference[], failureCode: r.failureCode, runId: r.runId, finishedAt: r.finishedAt },
+      };
+    });
+  }, { readOnly: true });
+}
+
+/** Every case run on a version, as the person asking (each a run of its own, never produced). */
+export async function runSkillTests(deps: WorkspaceDeps, ctx: Context, skillId: string, version: number): Promise<number> {
+  const me = member(ctx);
+  const started = await inTransaction(deps.databases.pool('control'), me.request, async (db) => {
+    await load(db, skillId);
+    const v = await skillVersionRepo.findVersion(db, skillId, version);
+    if (v === undefined) throw new AppError('not_found', 'no such version', { code: 'workspace.skill_version_not_found' });
+    let n = 0;
+    for (const t of await skillTestRepo.listForSkill(db, skillId)) {
+      const id = uuidv7();
+      const job = await enqueueJob(db, me.request, { kind: WORK_RUN_JOB, service: 'workspace', subject: { runId: id } });
+      await workRunRepo.insert(db, {
+        id, organisationId: me.organisationId, ownerMembershipId: me.membershipId, skillId, skillVersion: version, purpose: 'test', inputs: t.inputs as never, jobId: job.id,
+      });
+      await skillTestResultRepo.insert(db, { id: uuidv7(), organisationId: me.organisationId, testId: t.id, skillId, skillVersion: version, runId: id });
+      n += 1;
+    }
+    return n;
+  });
+  if (started > 0) deps.wake?.();
+  return started;
+}
+
+/** A test run's answers against its case's known answers. */
+async function judgeTest(deps: WorkspaceDeps, ctx: Context, runId: string, actual: Evidence): Promise<void> {
+  const me = member(ctx);
+  const pool = deps.databases.pool('control');
+  const test = await inTransaction(pool, me.request, async (db) => {
+    const result = await skillTestResultRepo.findByRun(db, runId);
+    return result === undefined ? undefined : { result, test: (await skillTestRepo.findById(db, result.testId))! };
+  });
+  if (test === undefined) return;
+  let state: 'passed' | 'failed' | 'error';
+  let differences: Difference[] = [];
+  let failureCode: string | null = null;
+  try {
+    const file = await deps.services.call(downloadFile, { params: { fileId: test.test.expectedFileId } }, options(ctx));
+    const expected = (JSON.parse(Buffer.from(file.content, 'base64').toString('utf8')) as { evidence: Evidence }).evidence;
+    differences = compareEvidence(expected, actual);
+    state = differences.length === 0 ? 'passed' : 'failed';
+  } catch (error) {
+    // The known answers could not be read by the person running the case (a file they cannot open): said, never passed.
+    state = 'error';
+    failureCode = isAppError(error) ? error.code : 'workspace.test_expected_unreadable';
+  }
+  await inTransaction(pool, me.request, (db) => skillTestResultRepo.update(db, test.result.id, { state, differences: differences.slice(0, 500) as never, failureCode, finishedAt: new Date().toISOString() }));
 }

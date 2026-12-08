@@ -13,11 +13,11 @@ import { getVocabulary, type Effort } from '../../contracts/compile/compile.cont
 import { charge } from '../../contracts/metering/charge.contract.ts';
 import { callModel, outputSpec, parseOutput } from '../../contracts/model-gateway/call.contract.ts';
 import { skillDefinition, type FieldType } from '../../contracts/workspace/skill.contract.ts';
-import type { SkillView } from '../../contracts/workspace/work.contract.ts';
+import type { SkillVersionView, SkillView } from '../../contracts/workspace/work.contract.ts';
 import { inTransaction } from '../../infra/postgres.infra.ts';
-import { skillFileRepo, skillRepo, skillVersionRepo } from '../../repos/workspace/index.repo.ts';
+import { skillFileRepo, skillRepo, skillVersionRepo, workDecisionRepo } from '../../repos/workspace/index.repo.ts';
 import { parseDelimited } from '../../utils/delimited.util.ts';
-import { isAppError } from '../../utils/errors.util.ts';
+import { AppError, isAppError } from '../../utils/errors.util.ts';
 import { readTemplate } from '../../utils/officeTemplate.util.ts';
 import { enqueueJob, type JobHandler } from '../jobs/jobs.service.ts';
 import { parseWorkbook } from '../siloes-import/workbook.service.ts';
@@ -82,6 +82,33 @@ export async function draftSkill(deps: WorkspaceDeps, ctx: Context, input: Draft
   return { skill: made.skill, jobId };
 }
 
+/**
+ * A change asked for in words (J5, evolution). The new draft is made now from the version being worked on, or the one in
+ * use: the request kept as its change note (a job's subject names records, never words). Silo rewrites it in the
+ * background with what people decided in review; it is tested on the skill's cases and approved by someone else.
+ */
+export async function askToChangeSkill(deps: WorkspaceDeps, ctx: Context, skillId: string, input: { request: string; effort: Effort }): Promise<{ version: SkillVersionView; jobId: string }> {
+  const me = member(ctx);
+  await demand(deps, ctx, { permission: 'skill.save' });
+  const base = await inTransaction(deps.databases.pool('control'), me.request, async (db) => {
+    const skill = await skillRepo.findById(db, skillId);
+    if (skill === undefined) throw new AppError('not_found', 'no such skill', { code: 'workspace.skill_not_found' });
+    const versions = await skillVersionRepo.listForSkill(db, skillId);
+    if (versions.some((v) => v.state === 'review')) throw new AppError('conflict', 'a version is in review: it is approved or returned first', { code: 'workspace.skill_in_review' });
+    return versions.find((v) => v.state === 'draft') ?? versions.find((v) => v.state === 'returned') ?? versions.find((v) => v.version === skill.approvedVersion) ?? versions.at(-1);
+  }, { readOnly: true });
+  if (base === undefined) throw new AppError('not_found', 'no such skill', { code: 'workspace.skill_not_found' });
+  const version = await saveSkillDraft(deps, ctx, skillId, {
+    procedure: base.procedure, definition: base.definition as never, changeNote: input.request,
+    ...(base.state === 'draft' ? { lockVersion: base.lockVersion } : {}),
+  });
+  const jobId = await inTransaction(deps.databases.pool('control'), me.request, async (db) => (await enqueueJob(db, me.request, {
+    kind: SKILL_DRAFT_JOB, service: 'workspace', subject: { skillId, effort: input.effort, named: true, change: version.version },
+  })).id);
+  deps.wake?.();
+  return { version, jobId };
+}
+
 // ----------------------------------------------------------------------------- the model
 
 const INSTRUCTIONS = [
@@ -124,6 +151,18 @@ const INSTRUCTIONS = [
   '- questions: what the person must confirm or answer before this is relied on (at most 10, plain sentences). assumptions: what you decided.',
 ].join('\n');
 
+/** For a change: what is asked of a skill that exists and is relied on. */
+const CHANGE_INSTRUCTIONS = [
+  'This skill exists and people rely on it. The documentation gives it as it is ("The skill as it is"), what the person asks to change',
+  '("Asked"), and what people decided in review when they ran it ("Decided in review": how often a field\'s value was set by a person,',
+  'accepted as flagged, or an item left out; and the asker\'s own reasons). Answer the whole skill with the change made:',
+  '- Change only what is asked, and what the decisions show is wrong where the request asks for that. Keep every other input, column, key,',
+  '  field, lookup, check and deliverable exactly as it is: its test cases and templates depend on the keys.',
+  '- A field people set by hand again and again usually reads the wrong source or needs a rule; a flag people accept again and again usually',
+  '  checks the wrong thing. Never make a check pass by removing it unless asked: a check that flagged something is how a person knew.',
+  '- procedure: the whole SKILL.md as it now reads. questions and assumptions: about this change only.',
+].join('\n');
+
 const draftAnswer = z.object({
   name: z.string().trim().min(1).max(200),
   description: z.string().trim().max(1_000),
@@ -146,14 +185,17 @@ export function skillDraftJob(deps: WorkspaceDeps): JobHandler {
   return {
     kind: SKILL_DRAFT_JOB,
     async run(job) {
-      const { skillId, effort, named } = job.job.subject as { skillId: string; effort: Effort; named: boolean };
+      const { skillId, effort, named, change } = job.job.subject as { skillId: string; effort: Effort; named: boolean; change?: number };
       const ctx: Context = { request: job.ctx.request, correlationId: job.ctx.correlationId, caller: 'workspace' };
       const me = member(ctx);
       const options = { request: ctx.request, correlationId: ctx.correlationId };
       await job.stage('reading_model');
-      const { version, files } = await inTransaction(pool, me.request, async (db) => ({
-        version: (await skillVersionRepo.findVersion(db, skillId, 1))!, files: await skillFileRepo.listForSkill(db, skillId),
+      const { version, files, decided, notes } = await inTransaction(pool, me.request, async (db) => ({
+        version: (await skillVersionRepo.findVersion(db, skillId, change ?? 1))!, files: await skillFileRepo.listForSkill(db, skillId),
+        decided: change === undefined ? [] : await workDecisionRepo.summaryForSkill(db, skillId),
+        notes: change === undefined ? [] : await workDecisionRepo.notesForSkill(db, skillId, me.membershipId, 30),
       }), { readOnly: true });
+      if (change !== undefined && version.state !== 'draft') return { skillId, version: version.version, findings: 0 };
       const vocabulary = await deps.services.call(getVocabulary, { query: {} }, options);
       const typeName = new Map(vocabulary.objectTypes.map((t) => [t.id, t.apiName]));
       const modelVocabulary = {
@@ -173,8 +215,15 @@ export function skillDraftJob(deps: WorkspaceDeps): JobHandler {
       });
       const references = files.filter((f) => /^text\//.test(f.contentType)).map((f) => ({ title: `Procedure: ${f.name}`.slice(0, 200), text: f.bytes.toString('utf8').slice(0, 20_000) }));
       const documentation = [
-        { title: 'As described', text: version.procedure.slice(0, 20_000) },
-        { title: 'The seeded definition', text: JSON.stringify(version.definition).slice(0, 20_000) },
+        ...(change === undefined ? [
+          { title: 'As described', text: version.procedure.slice(0, 20_000) },
+          { title: 'The seeded definition', text: JSON.stringify(version.definition).slice(0, 20_000) },
+        ] : [
+          { title: 'Asked', text: (version.changeNote ?? '').slice(0, 4_000) },
+          { title: 'The skill as it is: SKILL.md', text: version.procedure.slice(0, 20_000) },
+          { title: 'The skill as it is: definition', text: JSON.stringify(version.definition).slice(0, 20_000) },
+          { title: 'Decided in review', text: JSON.stringify({ counts: decided.slice(0, 100), yourReasons: notes.map((n) => ({ ...n, note: n.note.slice(0, 300) })) }).slice(0, 20_000) },
+        ]),
         ...templates.map((t) => ({ title: `Template: ${t.name}`, text: JSON.stringify({ id: t.id, file: t.name, kind: t.fields.kind, values: t.fields.values, lists: t.fields.lists }) })),
         ...references,
       ].slice(0, 100);
@@ -182,8 +231,8 @@ export function skillDraftJob(deps: WorkspaceDeps): JobHandler {
       const role = effort === 'low' ? 'compile' as const : 'compile_advanced' as const;
       const ask = async (correction: string | undefined): Promise<DraftAnswer> => {
         const body = {
-          role, instructions: `${INSTRUCTIONS}${correction === undefined ? '' : `\n\nYour previous answer was not right: ${correction}\nAnswer again, whole, corrected.`}`,
-          vocabulary: { ...modelVocabulary, documentation }, question: 'Complete this skill so Silo can do the work exactly.',
+          role, instructions: `${INSTRUCTIONS}${change === undefined ? '' : `\n\n${CHANGE_INSTRUCTIONS}`}${correction === undefined ? '' : `\n\nYour previous answer was not right: ${correction}\nAnswer again, whole, corrected.`}`,
+          vocabulary: { ...modelVocabulary, documentation }, question: change === undefined ? 'Complete this skill so Silo can do the work exactly.' : 'Make the change asked for, and answer the whole skill.',
           output: withoutDefaults(outputSpec('skill_draft', draftAnswer)), ...(effort === 'medium' ? {} : { effort }),
         };
         let result;
@@ -222,7 +271,10 @@ export function skillDraftJob(deps: WorkspaceDeps): JobHandler {
       await job.stage('saving');
       const said = (title: string, lines: readonly string[]) => (lines.length === 0 ? '' : `\n\n## ${title}\n\n${lines.map((l) => `- ${l}`).join('\n')}`);
       const procedure = `${answer.procedure}${said('Questions for you before this is relied on', answer.questions)}${said('What Silo assumed', answer.assumptions)}`;
-      const saved = await saveSkillDraft(deps, ctx, skillId, { procedure, definition: def as never, changeNote: 'Drafted by Silo from the description, the templates and the sample given' }, 'silo');
+      const saved = await saveSkillDraft(deps, ctx, skillId, {
+        procedure, definition: def as never,
+        changeNote: change === undefined ? 'Drafted by Silo from the description, the templates and the sample given' : `${version.changeNote ?? 'Changed as asked'} (changed by Silo)`.slice(0, 2_000),
+      }, change === undefined ? 'silo' : 'improvement');
       if (!named) {
         await inTransaction(pool, me.request, async (db) => {
           const skill = (await skillRepo.findForUpdate(db, skillId))!;

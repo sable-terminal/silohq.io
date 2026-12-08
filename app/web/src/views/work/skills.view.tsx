@@ -10,7 +10,7 @@ import { useRouter } from 'next/navigation';
 import { useEffect, useState } from 'react';
 import { Badge } from '../../components/badge.component.tsx';
 import { Banner } from '../../components/banner.component.tsx';
-import { Button } from '../../components/button.component.tsx';
+import { Button, LinkButton } from '../../components/button.component.tsx';
 import { Dialog } from '../../components/dialog.component.tsx';
 import { FileField, FormActions, TextArea, TextField } from '../../components/field.component.tsx';
 import { Page, Panel, Section } from '../../components/page.component.tsx';
@@ -117,8 +117,10 @@ function NewSkill({ onClose }: { onClose: () => void }) {
   );
 }
 
-type Tab = 'how' | 'versions' | 'files' | 'definition';
-const TABS: TabDef<Tab>[] = [{ id: 'how', label: 'How it works' }, { id: 'versions', label: 'Versions' }, { id: 'files', label: 'Files' }, { id: 'definition', label: 'Definition' }];
+type Tab = 'how' | 'versions' | 'tests' | 'files' | 'definition';
+const TABS: TabDef<Tab>[] = [
+  { id: 'how', label: 'How it works' }, { id: 'versions', label: 'Versions' }, { id: 'tests', label: 'Test cases' }, { id: 'files', label: 'Files' }, { id: 'definition', label: 'Definition' },
+];
 
 function SkillPage({ skillId }: { skillId: string }) {
   const say = useToast();
@@ -133,6 +135,7 @@ function SkillPage({ skillId }: { skillId: string }) {
   const version = useQuery('getSkillVersion', shown === undefined ? null : { params: { skillId, version: shown } });
   const [tab, setTab] = useTab(TABS);
   const [trying, setTrying] = useState(false);
+  const [changing, setChanging] = useState<string | undefined>();
   const submit = useMutation('submitSkillVersion', { invalidates: ['getSkill', 'getSkillVersion', 'listSkills'] });
   const decide = useMutation('decideSkillVersion', { invalidates: ['getSkill', 'getSkillVersion', 'listSkills'] });
   // A skill Silo has just written from a sample in this tab: offered a first try on it at once.
@@ -143,6 +146,11 @@ function SkillPage({ skillId }: { skillId: string }) {
   if (skill === undefined) return <Page title="Skill" crumbs={[{ label: 'Work' }, { label: 'Skills', href: '/work/skills/' }]}><QueryView query={read} what="The skill">{() => null}</QueryView></Page>;
   const v = version.data;
   const def = v?.definition as unknown as SkillDef | undefined;
+  const changeMode = job !== undefined && typeof job.subject['change'] === 'number';
+  // Values people set by hand, again and again: the skill reads the wrong place, or needs a rule.
+  const usage = read.data?.usage;
+  const corrected = (usage?.decisions ?? []).filter((d) => d.decision === 'set' && d.field !== null && d.runs >= 2);
+  const fieldLabel = (key: string | null) => def?.fields?.find((f) => f.key === key)?.label ?? key ?? 'an item';
   return (
     <Page title={skill.name} description={skill.description ?? undefined} crumbs={[{ label: 'Work' }, { label: 'Skills', href: '/work/skills/' }]}
       meta={<span className={styles.row}>
@@ -150,15 +158,26 @@ function SkillPage({ skillId }: { skillId: string }) {
         {skill.approvedVersion !== null ? <Badge tone="ok">Version {skill.approvedVersion} in use</Badge> : <Badge tone="neutral">Not approved yet</Badge>}
         {skill.open !== null ? <Badge tone={skill.open.state === 'review' ? 'warn' : 'neutral'}>Version {skill.open.version} {skill.open.state === 'review' ? 'in review' : skill.open.state}</Badge> : null}
       </span>}
-      actions={<Button variant="primary" icon="play" disabled={writing || def === undefined || (v?.findings.length ?? 1) > 0} onClick={() => setTrying(true)}>
-        {skill.approvedVersion !== null && v?.state === 'approved' ? 'Do this work' : 'Try it'}
-      </Button>}>
+      actions={<span className={styles.row}>
+        <Button icon="sparkle" disabled={writing || skill.open?.state === 'review'} onClick={() => setChanging('')}>Ask for a change</Button>
+        <Button variant="primary" icon="play" disabled={writing || def === undefined || (v?.findings.length ?? 1) > 0} onClick={() => setTrying(true)}>
+          {skill.approvedVersion !== null && v?.state === 'approved' ? 'Do this work' : 'Try it'}
+        </Button>
+      </span>}>
       {writing ? (
-        <Banner tone="info" title="Silo is writing this skill">
+        <Banner tone="info" title={changeMode ? 'Silo is making the change you asked for' : 'Silo is writing this skill'}>
           <span className={styles.row} role="status"><Spinner /> {stageWords(job!.stage) ?? 'Working'}</span>
-          <p className={styles.muted}>It reads your description, your templates and the names in your organisation model. You can leave this page: Silo tells you when it is done.</p>
+          <p className={styles.muted}>{changeMode
+            ? 'It reads the skill as it is, what you asked, and what people decided when they reviewed its work. The change becomes a new draft version: tested on the skill\u2019s cases and approved by someone else before it is used.'
+            : 'It reads your description, your templates and the names in your organisation model.'} You can leave this page: Silo tells you when it is done.</p>
         </Banner>
-      ) : job?.status === 'failed' ? <Banner tone="warn" title="Silo could not write the skill">{job.failureMessage ?? 'Try again.'}</Banner> : null}
+      ) : job?.status === 'failed' ? <Banner tone="warn" title={changeMode ? 'Silo could not make the change' : 'Silo could not write the skill'}>{job.failureMessage ?? 'Try again.'}</Banner> : null}
+      {!writing && corrected.length > 0 && skill.open?.state !== 'review' ? (
+        <Banner tone="info" title="People correct some of its values by hand"
+          action={<Button size="sm" icon="sparkle" onClick={() => setChanging(`People keep setting ${corrected.slice(0, 3).map((d) => fieldLabel(d.field)).join(', ')} by hand when they review this work. Work out from what they decided why the skill gets ${corrected.length === 1 ? 'it' : 'them'} wrong, and fix where ${corrected.length === 1 ? 'it comes' : 'they come'} from or the rules ${corrected.length === 1 ? 'it' : 'they'} must pass.`)}>Ask Silo to improve it</Button>}>
+          {corrected.slice(0, 4).map((d) => `${fieldLabel(d.field)}: set by a person in ${d.runs} of ${usage!.runs} pieces of work`).join('; ')}.
+        </Banner>
+      ) : null}
       {v !== undefined && v.findings.length > 0 && !writing ? (
         <Banner tone="warn" title={`${v.findings.length} ${v.findings.length === 1 ? 'thing' : 'things'} to fix before it can be tried`}>
           <ul className={styles.plainList}>{v.findings.map((f, i) => <li key={i}><span className={styles.mono}>{f.path}</span>: {f.message}</li>)}</ul>
@@ -176,7 +195,7 @@ function SkillPage({ skillId }: { skillId: string }) {
               { id: 'reviewed', header: 'Approved by', cell: (x) => (x.reviewedBy === null ? '—' : people.nameOf(x.reviewedBy)) },
               { id: 'act', header: <span className="visually-hidden">Act</span>, align: 'end', cell: (x) => (
                 x.state === 'draft' ? <Button size="sm" pending={submit.pending} disabled={x.findings.length > 0}
-                  onClick={() => void submit.run({ params: { skillId, version: x.version }, body: { lockVersion: x.lockVersion } }).then((r) => r.ok && say('Sent for review: someone else approves it'))}>Send for review</Button>
+                  onClick={() => void submit.run({ params: { skillId, version: x.version }, body: { lockVersion: x.lockVersion } }).then((r) => r.ok && say('Sent for review: its test cases run now, and someone else approves it once they pass'))}>Send for review</Button>
                   : x.state === 'review' ? (
                     <span className={styles.row}>
                       <Button size="sm" variant="primary" pending={decide.pending} blocked={decide.blocked}
@@ -187,10 +206,12 @@ function SkillPage({ skillId }: { skillId: string }) {
                   ) : null
               ) },
             ]} />
-          ) : tab === 'files' ? <SkillFiles skillId={skillId} /> : <DefinitionEditor skillId={skillId} version={v} />}
+          ) : tab === 'tests' ? (v === undefined ? <QueryView query={version} what="The version">{() => null}</QueryView> : <SkillTests skillId={skillId} version={v.version} def={def} />)
+          : tab === 'files' ? <SkillFiles skillId={skillId} /> : <DefinitionEditor skillId={skillId} version={v} />}
       </TabPanel>
       {submit.error !== undefined ? <ErrorMessage error={submit.error} /> : null}
       {decide.error !== undefined ? <ErrorMessage error={decide.error} /> : null}
+      {changing !== undefined ? <AskForChange skillId={skillId} initial={changing} onClose={() => setChanging(undefined)} /> : null}
       {trying && def !== undefined && v !== undefined ? (
         <StartWork skillId={skillId} version={v.version} def={def} sample={attachedSamples.get(skillId)} onClose={() => {
           setTrying(false);
@@ -198,6 +219,31 @@ function SkillPage({ skillId }: { skillId: string }) {
         }} />
       ) : null}
     </Page>
+  );
+}
+
+/** A change asked for in words: Silo rewrites the skill as a new draft version, tested and approved as any other. */
+function AskForChange({ skillId, initial, onClose }: { skillId: string; initial: string; onClose: () => void }) {
+  const say = useToast();
+  const ask = useMutation('askToChangeSkill', { invalidates: ['getSkill', 'getSkillVersion', 'listSkills', 'listMyBackgroundJobs'] });
+  const [request, setRequest] = useState(initial);
+  const [effort, setEffort] = useEffort();
+  return (
+    <Dialog open onClose={onClose} title="Ask for a change" size="md" busy={ask.pending}>
+      <form className={styles.form} onSubmit={(e) => {
+        e.preventDefault();
+        void ask.run({ params: { skillId }, body: { request: request.trim(), effort } }).then((r) => {
+          if (r.ok) { say(`Silo is changing it: version ${r.data.version.version}, a draft`); onClose(); }
+        });
+      }}>
+        <TextArea label="What should change?" rows={6} required value={request} onChange={(e) => setRequest(e.target.value)}
+          hint="In your own words: a value it should read from somewhere else, a check it should make, a column to add, a template that changed. Silo keeps everything else as it is." />
+        <p className={styles.muted}>The change becomes a new draft version. The version in use stays in use until the new one passes the skill&rsquo;s test cases and someone else approves it.</p>
+        <EffortSlider value={effort} onChange={setEffort} />
+        {ask.error !== undefined ? <ErrorMessage error={ask.error} /> : null}
+        <FormActions><Button onClick={onClose}>Cancel</Button><Button type="submit" variant="primary" icon="sparkle" pending={ask.pending} disabled={request.trim().length < 5}>Make the change</Button></FormActions>
+      </form>
+    </Dialog>
   );
 }
 
@@ -235,6 +281,66 @@ function HowItWorks({ procedure, def }: { procedure: string; def: SkillDef | und
           <ul className={styles.plainList}>{def!.deliverables!.map((d) => <li key={d.key}><strong>{d.name}</strong> <span className={styles.muted}>{d.template !== undefined ? 'in your template' : `a spreadsheet of ${(d.columns ?? []).length} columns`}</span></li>)}</ul>
         </Section>
       ) : null}
+    </div>
+  );
+}
+
+const DIFFERENCE: Record<string, string> = {
+  value: 'a different value', flagged: 'flagged now, clear in the case', unflagged: 'no longer flagged for a person',
+  missing_item: 'the item is missing', extra_item: 'an item the case does not have',
+};
+const FAILURE: Record<string, string> = {
+  'files.cannot_open': 'you cannot open one of its files (they belong to whoever kept the case): ask them to run the cases',
+  'files.not_found': 'one of its files is no longer in Files',
+};
+
+/** The skill's cases with known answers, and how the version shown answered each: approved only once every one passes. */
+function SkillTests({ skillId, version, def }: { skillId: string; version: number; def: SkillDef | undefined }) {
+  const say = useToast();
+  const list = useQuery('listSkillTests', { params: { skillId, version } });
+  const running = (list.data?.tests ?? []).some((t) => t.result?.state === 'running');
+  useQuery('listSkillTests', running ? { params: { skillId, version } } : null, { refreshMs: 1_500 });
+  const rerun = useMutation('runSkillTests', { invalidates: ['listSkillTests'] });
+  const label = (key: string | null) => (key === null ? 'the item' : def?.fields?.find((f) => f.key === key)?.label ?? key);
+  return (
+    <div className={styles.stack}>
+      <p className={styles.muted}>
+        A test case is a piece of work someone settled and kept, with its answers. Each new version is run on every case when it is sent for review, and is approved only if it answers each the same way:
+        the same values, and the same things flagged for a person. Keep one from a finished piece of work with “Keep as a test case”.
+      </p>
+      <QueryView query={list} what="Test cases" isEmpty={(d) => d.tests.length === 0}
+        empty={<EmptyState icon="check" title="No test cases yet">Open a piece of work done with this skill and choose “Keep as a test case”: its answers become what every later version must give.</EmptyState>}>
+        {(d) => (
+          <>
+            <DataTable label="Test cases" rows={d.tests} rowKey={(t) => t.id} columns={[
+              { id: 'name', header: 'Case', primary: true, cell: (t) => (
+                <span className={styles.stackTight}>{t.name}<span className={styles.muted}>Kept <Time value={t.createdAt} /></span></span>
+              ) },
+              { id: 'result', header: `On version ${version}`, cell: (t) => (t.result === null ? <span className={styles.muted}>Not run on it yet</span>
+                : t.result.state === 'running' ? <span className={styles.row} role="status"><Spinner /> Running</span>
+                  : t.result.state === 'passed' ? <Badge tone="ok">Passed</Badge>
+                    : t.result.state === 'failed' ? <Badge tone="danger">{`${t.result.differences.length} ${t.result.differences.length === 1 ? 'difference' : 'differences'}`}</Badge>
+                      : <Badge tone="warn">Could not run</Badge>) },
+              { id: 'why', header: 'Where it differs', cell: (t) => (t.result === null || t.result.state === 'passed' || t.result.state === 'running' ? '—'
+                : t.result.state === 'error' ? (FAILURE[t.result.failureCode ?? ''] ?? 'it could not finish: open the run to see why')
+                  : (
+                    <ul className={styles.plainList}>{t.result.differences.slice(0, 8).map((x, i) => (
+                      <li key={i}>{x.item >= 0 ? `Item ${x.item + 1}` : 'A new item'}{x.kind === 'value' || x.kind === 'flagged' || x.kind === 'unflagged' ? `, ${label(x.field)}` : ''}: {DIFFERENCE[x.kind]}</li>
+                    ))}{t.result.differences.length > 8 ? <li className={styles.muted}>and {t.result.differences.length - 8} more</li> : null}</ul>
+                  )) },
+              { id: 'run', header: <span className="visually-hidden">Open</span>, align: 'end', cell: (t) => (t.result === null ? null
+                : <LinkButton size="sm" href={hrefWith('/work/runs/', { run: t.result.runId })}>Open the run</LinkButton>) },
+            ]} />
+            <div className={styles.row}>
+              <Button icon="play" pending={rerun.pending} blocked={rerun.blocked} disabled={running}
+                onClick={() => void rerun.run({ params: { skillId, version }, body: {} }).then((r) => r.ok && say(`Running ${r.data.started} ${r.data.started === 1 ? 'case' : 'cases'} on version ${version}`))}>
+                Run the cases on version {version}
+              </Button>
+            </div>
+          </>
+        )}
+      </QueryView>
+      {rerun.error !== undefined ? <ErrorMessage error={rerun.error} /> : null}
     </div>
   );
 }

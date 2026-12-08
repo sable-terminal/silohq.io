@@ -101,6 +101,7 @@ export const ROUTES = {
   askNotebookQuestion: { method: 'POST', path: '/api/v1/notebooks/:notebookId/questions', keyed: true, session: 'complete', access: { permission: 'query.compile' }, writes: true },
   askQuestion: { method: 'POST', path: '/api/v1/ask/threads/:threadId/turns', keyed: true, session: 'complete', access: { permission: 'query.compile' }, writes: true, timeoutMs: 270000 },
   askToChangeApp: { method: 'POST', path: '/api/v1/studio/apps/:appId/drafting', keyed: false, session: 'complete', access: 'own', writes: true },
+  askToChangeSkill: { method: 'POST', path: '/api/v1/skills/:skillId/change-requests', keyed: false, session: 'complete', access: { permission: 'skill.save' }, writes: true },
   assignFdeEngineer: { method: 'PUT', path: '/api/v1/fde/engagements/:engagementId/engineer', keyed: false, session: 'complete', access: { permission: 'fde.engage' }, writes: true },
   assignFdeProposals: { method: 'POST', path: '/api/v1/fde/engagements/:engagementId/assignments', keyed: false, session: 'complete', access: 'service', writes: true },
   assignSeat: { method: 'POST', path: '/api/v1/seats/assignments', keyed: false, session: 'complete', access: { permission: 'seat.allocate' }, writes: true },
@@ -352,6 +353,7 @@ export const ROUTES = {
   keepAskArtifact: { method: 'POST', path: '/api/v1/ask/artifacts/:artifactId/report', keyed: true, session: 'complete', access: 'own', writes: true },
   keepAskCheck: { method: 'POST', path: '/api/v1/ask/checks', keyed: false, session: 'complete', access: { permission: 'query.compile' }, writes: true },
   keepAskReplay: { method: 'POST', path: '/api/v1/ask/artifacts/:artifactId/replays', keyed: true, session: 'complete', access: { permission: 'file.export' }, writes: true },
+  keepRunAsTest: { method: 'POST', path: '/api/v1/work-runs/:runId/test-case', keyed: false, session: 'complete', access: { permission: 'skill.save' }, writes: true },
   keepTextFinding: { method: 'POST', path: '/api/v1/text-findings/:findingId/kept', keyed: true, session: 'complete', access: { permission: 'pipeline.save' }, writes: true, timeoutMs: 120000 },
   linkMediaItem: { method: 'POST', path: '/api/v1/media-sets/:mediaSetId/items/:itemId/links', keyed: false, session: 'complete', access: 'own', writes: true },
   listActionEventSubscriptions: { method: 'GET', path: '/api/v1/actions/event-subscriptions', keyed: false, session: 'complete', access: { permission: 'action.define' }, writes: false },
@@ -511,6 +513,7 @@ export const ROUTES = {
   listSimulationScenarioShares: { method: 'GET', path: '/api/v1/simulation/scenarios/:scenarioId/shares', keyed: false, session: 'complete', access: 'service', writes: false },
   listSkillFiles: { method: 'GET', path: '/api/v1/skills/:skillId/files', keyed: false, session: 'complete', access: { permission: 'skill.save' }, writes: false },
   listSkills: { method: 'GET', path: '/api/v1/skills', keyed: false, session: 'complete', access: { permission: 'skill.save' }, writes: false },
+  listSkillTests: { method: 'GET', path: '/api/v1/skills/:skillId/versions/:version/tests', keyed: false, session: 'complete', access: { permission: 'skill.save' }, writes: false },
   listSpatialAssets: { method: 'GET', path: '/api/v1/canvas/spatial-assets', keyed: false, session: 'complete', access: { permission: 'clone.view' }, writes: false },
   listSpatialPlanEntities: { method: 'GET', path: '/api/v1/canvas/spatial-plans/:planId/entities', keyed: false, session: 'complete', access: { permission: 'clone.view' }, writes: false },
   listStalenessThresholds: { method: 'GET', path: '/api/v1/clones/staleness', keyed: false, session: 'complete', access: { permission: 'clone.view' }, writes: false },
@@ -818,6 +821,7 @@ export const ROUTES = {
   runRecognitionDetectors: { method: 'POST', path: '/api/v1/recognition/runs', keyed: false, session: 'complete', access: { permission: 'recognition.run' }, writes: true },
   runRecognitionScan: { method: 'POST', path: '/api/v1/recognition/scan', keyed: false, session: 'complete', access: { permission: 'recognition.run' }, writes: true, timeoutMs: 270000 },
   runSimulationScenario: { method: 'POST', path: '/api/v1/simulation/scenarios/:scenarioId/runs', keyed: true, session: 'complete', access: { permission: 'simulation.run' }, writes: true, timeoutMs: 270000 },
+  runSkillTests: { method: 'POST', path: '/api/v1/skills/:skillId/versions/:version/test-runs', keyed: false, session: 'complete', access: { permission: 'skill.save' }, writes: true },
   runStructuredPlan: { method: 'POST', path: '/api/v1/plans', keyed: false, session: 'complete', access: { permission: 'ontology.view' }, writes: false, timeoutMs: 190000 },
   runWorkspaceAnalysis: { method: 'POST', path: '/api/v1/workspace/analyses/:manifestId/runs', keyed: false, session: 'complete', access: { permission: 'ontology.view' }, writes: false },
   runWorkspaceView: { method: 'POST', path: '/api/v1/workspace/views/:viewId/runs', keyed: false, session: 'complete', access: 'own', writes: false },
@@ -1048,6 +1052,7 @@ export interface Routes {
   askNotebookQuestion: typeof m39.askNotebookQuestion;
   askQuestion: typeof m4.askQuestion;
   askToChangeApp: typeof m34.askToChangeApp;
+  askToChangeSkill: typeof m38.askToChangeSkill;
   assignFdeEngineer: typeof m12.assignFdeEngineer;
   assignFdeProposals: typeof m12.assignFdeProposals;
   assignSeat: typeof m27.assignSeat;
@@ -1299,6 +1304,7 @@ export interface Routes {
   keepAskArtifact: typeof m4.keepAskArtifact;
   keepAskCheck: typeof m4.keepAskCheck;
   keepAskReplay: typeof m4.keepAskReplay;
+  keepRunAsTest: typeof m38.keepRunAsTest;
   keepTextFinding: typeof m39.keepTextFinding;
   linkMediaItem: typeof m13.linkMediaItem;
   listActionEventSubscriptions: typeof m2.listActionEventSubscriptions;
@@ -1458,6 +1464,7 @@ export interface Routes {
   listSimulationScenarioShares: typeof m31.listSimulationScenarioShares;
   listSkillFiles: typeof m38.listSkillFiles;
   listSkills: typeof m38.listSkills;
+  listSkillTests: typeof m38.listSkillTests;
   listSpatialAssets: typeof m8.listSpatialAssets;
   listSpatialPlanEntities: typeof m8.listSpatialPlanEntities;
   listStalenessThresholds: typeof m8.listStalenessThresholds;
@@ -1765,6 +1772,7 @@ export interface Routes {
   runRecognitionDetectors: typeof m23.runRecognitionDetectors;
   runRecognitionScan: typeof m23.runRecognitionScan;
   runSimulationScenario: typeof m31.runSimulationScenario;
+  runSkillTests: typeof m38.runSkillTests;
   runStructuredPlan: typeof m22.runStructuredPlan;
   runWorkspaceAnalysis: typeof m39.runWorkspaceAnalysis;
   runWorkspaceView: typeof m39.runWorkspaceView;

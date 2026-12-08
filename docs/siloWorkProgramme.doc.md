@@ -57,11 +57,30 @@ unverified**:
 | J2 | Skills: the format (`SKILL.md` and its parts), the library, versions, review and approval (never by the author), templates kept with the skill. | Done; export and import as a folder to come |
 | J3 | The work engine: a run (stages, every value with its source and status, checks, flagged items, review decisions, deliverables produced into Files with their markings). | Done; publishing to a system through Actions to come |
 | J4 | Skill generation: drafted from a description, a sample's headers, templates and procedures; tried at once on the sample; questions and assumptions written into its procedure. | Done; "keep this as a skill", noticing repeated work and composing skills to come |
-| J5 | Tests and evolution: cases per skill, run on every version; corrections proposed as new versions. | Next |
+| J5 | Tests and evolution: cases per skill, run on every version; corrections proposed as new versions. | Done: a settled piece of work is kept as a test case; every version sent for review runs on each case, and is approved only once each passes (the same values, the same things flagged for a person, the same items). A change is asked for in words and Silo makes it as a new draft from the skill as it is, with what people decided in review; the skill page shows values people keep setting by hand and offers to improve it |
 | J6 | Workspaces (docs/siloWorkspaceProgramme.doc.md WS1–WS6) as where all of this is done. | Next |
 | J7 | References: an aerospace configuration control job end to end (synthetic systems, records and templates), and unrelated jobs to prove it is general. | The engine's own test is a configuration control job; a remittance reconciliation runs end to end in the service tests; on 4100 Silo wrote a goods received note skill from a description and a Word template and it ran |
 
 Nothing from Airbus is used: the systems, records, procedures and templates of the reference are invented.
+
+## Test cases and changes (J5)
+
+- **A test case** is a piece of work someone settled and kept ("Keep as a test case" on the run). Its inputs are the
+  run's own (files stay in Files, with their markings); its known answers are the run's evidence as settled.
+- **Every version sent for review is run on every case**, as the person who sent it, each as a run of its own that is
+  never settled or produced. A version passes a case when it gives:
+  - the same value for every value the skill found itself;
+  - the same value, or a flag for a person, where a person set or accepted it;
+  - the same item-level flags (none lost, none new), and the same items.
+  A difference is reported by item position and field, never by value.
+- **Approval waits for the cases.** A version is approved only once every case has passed on it. A case whose files
+  the person running it cannot open is reported as not run, never as passed.
+- **Changing a skill by asking.** The person says what should change. A new draft version is made at once, the request
+  kept as its change note (never in the job's subject); Silo rewrites it in the background from the skill as it is and
+  what people decided in review (counts by field for everyone's work, reasons only from the asker's own). It is then
+  tested and approved as any version; the version in use stays in use until then.
+- **Improvement offered.** Where people set the same field by hand in two or more pieces of work, the skill page says so
+  and offers to ask Silo to improve it.
 
 ## Where it stands (8 December 2026)
 

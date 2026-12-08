@@ -2,12 +2,12 @@
 
 import type {
   addSkillFile, listSkillFiles, createSkill, draftSkill, decideSkillVersion, decideWorkRun, getSkill, getSkillVersion, getWorkRun, listSkills, listWorkRuns, produceWorkRun, saveSkillDraft,
-  startWorkRun, submitSkillVersion,
+  startWorkRun, submitSkillVersion, keepRunAsTest, listSkillTests, runSkillTests, askToChangeSkill,
 } from '../../contracts/workspace/work.contract.ts';
 import type { RouteHandlers } from '../../infra/http.infra.ts';
 import type { WorkspaceDeps } from '../../services/workspace/deps.service.ts';
 import * as skills from '../../services/workspace/skills.service.ts';
-import { draftSkill as draft } from '../../services/workspace/skillDrafting.service.ts';
+import { askToChangeSkill as askToChange, draftSkill as draft } from '../../services/workspace/skillDrafting.service.ts';
 
 export function workController(deps: WorkspaceDeps) {
   return {
@@ -41,5 +41,9 @@ export function workController(deps: WorkspaceDeps) {
     getWorkRun: { handle: (input, ctx) => skills.getWorkRun(deps, ctx, input.params.runId) as never } satisfies RouteHandlers<typeof getWorkRun>,
     decideWorkRun: { handle: (input, ctx) => skills.decideWorkRun(deps, ctx, input.params.runId, input.body) } satisfies RouteHandlers<typeof decideWorkRun>,
     produceWorkRun: { handle: (input, ctx) => skills.produceWorkRun(deps, ctx, input.params.runId, input.body) } satisfies RouteHandlers<typeof produceWorkRun>,
+    keepRunAsTest: { handle: (input, ctx) => skills.keepRunAsTest(deps, ctx, input.params.runId, input.body.name) } satisfies RouteHandlers<typeof keepRunAsTest>,
+    listSkillTests: { handle: async (input, ctx) => ({ tests: await skills.listSkillTests(deps, ctx, input.params.skillId, input.params.version) }) } satisfies RouteHandlers<typeof listSkillTests>,
+    askToChangeSkill: { handle: (input, ctx) => askToChange(deps, ctx, input.params.skillId, input.body) } satisfies RouteHandlers<typeof askToChangeSkill>,
+    runSkillTests: { handle: async (input, ctx) => ({ started: await skills.runSkillTests(deps, ctx, input.params.skillId, input.params.version) }) } satisfies RouteHandlers<typeof runSkillTests>,
   };
 }

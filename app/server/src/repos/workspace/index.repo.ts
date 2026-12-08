@@ -49,6 +49,8 @@ export * from './scopeSharingPolicy.repo.ts';
 export * from './shortcut.repo.ts';
 export * from './skill.repo.ts';
 export * from './skillFile.repo.ts';
+export * from './skillTest.repo.ts';
+export * from './skillTestResult.repo.ts';
 export * from './skillVersion.repo.ts';
 export * from './terminologySkin.repo.ts';
 export * from './textFinding.repo.ts';

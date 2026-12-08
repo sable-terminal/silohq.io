@@ -506,3 +506,55 @@ export function fillingOf(def: SkillDefinition, evidence: Evidence, facts: { tod
 
 /** Whether the run may be produced: nothing open, and every value a person enters entered. */
 export const ready = (evidence: Evidence): boolean => evidence.counts.open === 0;
+
+// ----------------------------------------------------------------------------- a version tested on a case (J5)
+
+/** Where a version's answer on a case differs from the case's known answers: by the expected item's position and the field's key. */
+export interface Difference { item: number; field: string | null; kind: 'value' | 'flagged' | 'unflagged' | 'missing_item' | 'extra_item' }
+
+const same = (a: Scalar, b: Scalar): boolean => (typeof a === 'number' && typeof b === 'number' ? Math.abs(a - b) < 1e-9 : a === b);
+
+/**
+ * A version's run on a case against the case's known answers (the kept run, as people settled it). It must never give a
+ * different answer silently:
+ * - a value the skill found itself in the case is found again, the same, and not newly flagged;
+ * - a value a person set or accepted is found the same, or is flagged for a person again (never a different value unflagged);
+ * - an item a check or lookup flagged is flagged for the same reasons again, and nothing clear is newly flagged;
+ * - the same items, matched by what names them.
+ */
+export function compareEvidence(expected: Evidence, actual: Evidence): Difference[] {
+  const out: Difference[] = [];
+  const key = (label: string) => label.trim().toLowerCase();
+  const byLabel = new Map(actual.items.map((it) => [key(it.label), it]));
+  const seen = new Set<string>();
+  for (const e of expected.items) {
+    if (e.excluded) continue;
+    const a = byLabel.get(key(e.label));
+    if (a === undefined) {
+      out.push({ item: e.index, field: null, kind: 'missing_item' });
+      continue;
+    }
+    seen.add(key(e.label));
+    // The item's own flags (checks, lookups) by reason: none lost, none new.
+    const count = (flags: readonly Flag[]) => flags.reduce((m, x) => m.set(x.code, (m.get(x.code) ?? 0) + 1), new Map<string, number>());
+    const was = count(e.flags);
+    const now = count(a.flags);
+    if ([...was].some(([code, n]) => (now.get(code) ?? 0) < n)) out.push({ item: e.index, field: null, kind: 'unflagged' });
+    if ([...now].some(([code, n]) => (was.get(code) ?? 0) < n)) out.push({ item: e.index, field: null, kind: 'flagged' });
+    for (const [field, ev] of Object.entries(e.values)) {
+      const av = a.values[field];
+      if (av === undefined) {
+        out.push({ item: e.index, field, kind: 'value' });
+        continue;
+      }
+      const aOpen = av.flags.some((f) => f.decided === undefined);
+      const settledByPerson = ev.source.kind === 'person' || ev.flags.length > 0;
+      if (settledByPerson) {
+        if (!aOpen && !same(av.value, ev.value)) out.push({ item: e.index, field, kind: 'value' });
+      } else if (aOpen) out.push({ item: e.index, field, kind: 'flagged' });
+      else if (!same(av.value, ev.value)) out.push({ item: e.index, field, kind: 'value' });
+    }
+  }
+  for (const a of actual.items) if (!seen.has(key(a.label)) && !expected.items.some((e) => e.excluded && key(e.label) === key(a.label))) out.push({ item: -1, field: null, kind: 'extra_item' });
+  return out;
+}

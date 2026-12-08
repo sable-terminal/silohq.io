@@ -75,7 +75,27 @@ export const produceWorkRun = definePublicRoute({
   call: (input) => ({ params: input.params, body: input.body }), reply: (output) => output,
 });
 
+export const keepRunAsTest = definePublicRoute({
+  name: 'keepRunAsTest', method: 'POST', path: '/work-runs/:runId/test-case', session: 'complete', permission: save,
+  params: wk.keepRunAsTest.params, body: wk.keepRunAsTest.body, response: wk.keepRunAsTest.response, status: 201, forwards: wk.keepRunAsTest,
+  call: (input) => ({ params: input.params, body: input.body }), reply: (output) => output,
+});
+export const listSkillTests = definePublicRoute({
+  name: 'listSkillTests', method: 'GET', path: '/skills/:skillId/versions/:version/tests', session: 'complete', permission: save,
+  params: wk.listSkillTests.params, response: wk.listSkillTests.response, forwards: wk.listSkillTests, call: (input) => ({ params: input.params }), reply: (output) => output,
+});
+export const runSkillTests = definePublicRoute({
+  name: 'runSkillTests', method: 'POST', path: '/skills/:skillId/versions/:version/test-runs', session: 'complete', permission: save,
+  params: wk.runSkillTests.params, body: wk.runSkillTests.body, response: wk.runSkillTests.response, forwards: wk.runSkillTests,
+  call: (input) => ({ params: input.params, body: input.body }), reply: (output) => output,
+});
+export const askToChangeSkill = definePublicRoute({
+  name: 'askToChangeSkill', method: 'POST', path: '/skills/:skillId/change-requests', session: 'complete', permission: save,
+  params: wk.askToChangeSkill.params, body: wk.askToChangeSkill.body, response: wk.askToChangeSkill.response, status: 201, forwards: wk.askToChangeSkill,
+  call: (input) => ({ params: input.params, body: input.body }), reply: (output) => output,
+});
+
 export const WORK_ROUTES: readonly PublicRoute[] = [
   listSkills, getSkill, getSkillVersion, createSkill, saveSkillDraft, submitSkillVersion, decideSkillVersion, draftSkill, addSkillFile, listSkillFiles,
-  startWorkRun, listWorkRuns, getWorkRun, decideWorkRun, produceWorkRun,
+  startWorkRun, listWorkRuns, getWorkRun, decideWorkRun, produceWorkRun, keepRunAsTest, listSkillTests, runSkillTests, askToChangeSkill,
 ];

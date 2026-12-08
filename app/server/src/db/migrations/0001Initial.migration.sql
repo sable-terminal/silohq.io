@@ -11537,6 +11537,8 @@ create table workspace.work_runs (
   skill_id             uuid not null,
   skill_version        integer not null check (skill_version >= 1),
   thread_id            uuid,
+  -- work: a person's; test: a skill's test case run again on a version (its answers compared, never produced).
+  purpose              text not null default 'work' check (purpose in ('work', 'test')),
   inputs               jsonb not null default '{}',
   state                text not null default 'queued'
                        check (state in ('queued', 'working', 'review', 'produced', 'failed', 'cancelled')),
@@ -11593,6 +11595,71 @@ create trigger work_decisions_no_delete before delete on workspace.work_decision
   for each row execute function platform.reject_ledger_change('strict');
 grant select, insert on workspace.work_decisions to silo_app;
 grant select on workspace.work_decisions to silo_report;
+
+-- workspace.skill_tests, workspace.skill_test_results (8 Dec 2026, J5): a skill's cases with known answers. A case is a
+-- run a person kept: its inputs (references and their own values) and its evidence as the expected answers (a file in
+-- Files, never copied). Each version is run on every case before it can be approved; a result says which item and field
+-- differ, by position and key, never by value.
+create table workspace.skill_tests (
+  id                 uuid primary key,
+  organisation_id    uuid not null references iam.organisations (id),
+  skill_id           uuid not null,
+  name               text not null check (length(btrim(name)) between 1 and 200),
+  source_run_id      uuid not null,
+  inputs             jsonb not null,
+  expected_file_id   uuid not null,
+  created_by         uuid not null,
+  created_at         timestamptz not null default now(),
+  archived_at        timestamptz,
+  unique (organisation_id, id),
+  foreign key (organisation_id, skill_id) references workspace.skills (organisation_id, id),
+  foreign key (organisation_id, source_run_id) references workspace.work_runs (organisation_id, id),
+  foreign key (organisation_id, created_by) references iam.memberships (organisation_id, id)
+);
+comment on table workspace.skill_tests is
+  'A case with known answers for a skill: a kept run''s inputs and its evidence (in Files) as what the skill must find again.';
+create index skill_tests_skill on workspace.skill_tests (organisation_id, skill_id) where archived_at is null;
+create index skill_tests_source_run on workspace.skill_tests (organisation_id, source_run_id);
+create index skill_tests_created_by on workspace.skill_tests (organisation_id, created_by);
+select platform.enable_tenant_rls('workspace.skill_tests');
+create trigger skill_tests_frozen before update on workspace.skill_tests
+  for each row execute function platform.freeze_columns('id', 'organisation_id', 'skill_id', 'source_run_id', 'inputs', 'expected_file_id', 'created_by', 'created_at');
+grant select, insert, update on workspace.skill_tests to silo_app;
+grant select on workspace.skill_tests to silo_report;
+
+create table workspace.skill_test_results (
+  id              uuid primary key,
+  organisation_id uuid not null references iam.organisations (id),
+  test_id         uuid not null,
+  skill_id        uuid not null,
+  skill_version   integer not null check (skill_version >= 1),
+  run_id          uuid not null,
+  state           text not null default 'running' check (state in ('running', 'passed', 'failed', 'error')),
+  differences     jsonb not null default '[]',
+  failure_code    text check (failure_code ~ '^[a-z][a-z0-9_.]{2,80}$'),
+  created_at      timestamptz not null default now(),
+  finished_at     timestamptz,
+  unique (organisation_id, id),
+  check ((state = 'error') = (failure_code is not null)),
+  foreign key (organisation_id, test_id) references workspace.skill_tests (organisation_id, id),
+  foreign key (organisation_id, skill_id) references workspace.skills (organisation_id, id),
+  foreign key (organisation_id, run_id) references workspace.work_runs (organisation_id, id),
+  check ((state = 'running') = (finished_at is null))
+);
+comment on table workspace.skill_test_results is
+  'A version run on a case: passed, failed with the items and fields that differ (by position and key, never a value), or could not run.';
+comment on column workspace.skill_test_results.differences is
+  'Each difference by the expected item''s position, the field''s key and what differed (value, flags, an item missing or extra).';
+comment on column workspace.skill_test_results.failure_code is
+  'Why the case could not run on the version (an error code, such as a file the person running it cannot open).';
+create index skill_test_results_version on workspace.skill_test_results (organisation_id, skill_id, skill_version, created_at desc);
+create index skill_test_results_test on workspace.skill_test_results (organisation_id, test_id);
+create index skill_test_results_run on workspace.skill_test_results (organisation_id, run_id);
+select platform.enable_tenant_rls('workspace.skill_test_results');
+create trigger skill_test_results_frozen before update on workspace.skill_test_results
+  for each row execute function platform.freeze_columns('id', 'organisation_id', 'test_id', 'skill_id', 'skill_version', 'run_id', 'created_at');
+grant select, insert, update on workspace.skill_test_results to silo_app;
+grant select on workspace.skill_test_results to silo_report;
 
 -- ---------------------------------------------------------------------------
 -- workspace.text_findings (D400)

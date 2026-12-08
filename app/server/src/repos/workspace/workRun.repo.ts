@@ -26,8 +26,14 @@ export const workRunRepo = {
 
   async listMine(db: Queryable, membershipId: string, limit: number): Promise<WorkRun[]> {
     const { rows } = await db.query(
-      `select ${workRunTable.select} from workspace.work_runs where owner_membership_id = $1 order by created_at desc, id desc limit $2`, [membershipId, limit]);
+      `select ${workRunTable.select} from workspace.work_runs where owner_membership_id = $1 and purpose = 'work' order by created_at desc, id desc limit $2`, [membershipId, limit]);
     return rows as WorkRun[];
+  },
+
+  /** How many times a skill's work has been done (its test runs not counted). */
+  async countForSkill(db: Queryable, skillId: string): Promise<number> {
+    const { rows } = await db.query(`select count(*)::int as n from workspace.work_runs where skill_id = $1 and purpose = 'work'`, [skillId]);
+    return (rows[0] as { n: number }).n;
   },
 
   async findForUpdate(db: Queryable, id: string): Promise<WorkRun | undefined> {

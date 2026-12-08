@@ -53,7 +53,14 @@ export const listSkills = defineContract({
 export const getSkill = defineContract({
   service: 'workspace', name: 'getSkill', method: 'GET', path: '/v1/skills/:skillId', callers: CALLERS,
   context: 'organisation', idempotency: 'none', params: skillParams,
-  response: z.object({ skill: skillView, versions: z.array(skillVersionView.omit({ procedure: true, definition: true })) }),
+  response: z.object({
+    skill: skillView, versions: z.array(skillVersionView.omit({ procedure: true, definition: true })),
+    /** How it is used: its work done, and what people decided in review, by field and decision (counts, never values). */
+    usage: z.object({
+      runs: z.int(),
+      decisions: z.array(z.object({ field: z.string().nullable(), decision: z.enum(['confirm', 'set', 'exclude', 'choose']), count: z.int(), runs: z.int() })),
+    }),
+  }),
 });
 
 export const getSkillVersion = defineContract({
@@ -129,12 +136,26 @@ export const draftSkill = defineContract({
   response: z.object({ skill: skillView, jobId: z.uuid() }), status: 201, maxBodyBytes: 40 * 1024 * 1024,
 });
 
+/**
+ * A change asked for in words (J5, evolution): a new draft version from the one in use (or the draft being worked on),
+ * the request kept as its change note, rewritten by Silo in the background (job skill_draft) with what people decided in
+ * review. Tested on the skill's cases and approved by someone else, as any version.
+ */
+export const askToChangeSkill = defineContract({
+  service: 'workspace', name: 'askToChangeSkill', method: 'POST', path: '/v1/skills/:skillId/change-requests', callers: CALLERS,
+  context: 'organisation', idempotency: 'none', params: skillParams,
+  body: z.strictObject({ request: z.string().trim().min(5).max(4_000), effort: z.enum(['low', 'medium', 'high']).default('medium') }),
+  response: z.object({ version: skillVersionView, jobId: z.uuid() }), status: 201,
+});
+
 // ----------------------------------------------------------------------------- runs
 
 export const WORK_RUN_STATES = ['queued', 'working', 'review', 'produced', 'failed', 'cancelled'] as const;
 
 export const workRunView = z.object({
   id: z.uuid(), skillId: z.uuid(), skillName: z.string(), skillVersion: z.int(), threadId: z.uuid().nullable(),
+  /** test: a version run on one of the skill's cases, compared with its known answers and never produced. */
+  purpose: z.enum(['work', 'test']),
   state: z.enum(WORK_RUN_STATES),
   /** How far it has got while working. */
   stage: z.string().nullable(),
@@ -212,4 +233,42 @@ export const produceWorkRun = defineContract({
   }),
   response: workRunView,
   timeoutMs: 120_000,
+});
+
+// ----------------------------------------------------------------------------- test cases (J5)
+
+/** Where a version's answer differs from a case's known answer: by the item's position and the field's key, never by value. */
+export const testDifference = z.object({
+  item: z.int(), field: z.string().nullable(), kind: z.enum(['value', 'flagged', 'unflagged', 'missing_item', 'extra_item']),
+});
+
+export const skillTestView = z.object({
+  id: z.uuid(), name: z.string(), sourceRunId: z.uuid(), createdBy: z.uuid(), createdAt: z.string(),
+  /** On the version asked about: its latest result, or null if it has not been run on it. */
+  result: z.object({
+    state: z.enum(['running', 'passed', 'failed', 'error']), differences: z.array(testDifference),
+    failureCode: z.string().nullable(), runId: z.uuid(), finishedAt: z.string().nullable(),
+  }).nullable(),
+});
+export type SkillTestView = z.infer<typeof skillTestView>;
+
+/** A piece of work the person settled, kept as a case with known answers for the skill's every later version. */
+export const keepRunAsTest = defineContract({
+  service: 'workspace', name: 'keepRunAsTest', method: 'POST', path: '/v1/work-runs/:runId/test-case', callers: CALLERS,
+  context: 'organisation', idempotency: 'none', params: runParams,
+  body: z.strictObject({ name: z.string().trim().min(1).max(200) }),
+  response: skillTestView, status: 201,
+});
+
+export const listSkillTests = defineContract({
+  service: 'workspace', name: 'listSkillTests', method: 'GET', path: '/v1/skills/:skillId/versions/:version/tests', callers: CALLERS,
+  context: 'organisation', idempotency: 'none', params: versionParams,
+  response: z.object({ tests: z.array(skillTestView) }),
+});
+
+/** Every case run on a version again (each a run of its own, never produced), as the person asking. */
+export const runSkillTests = defineContract({
+  service: 'workspace', name: 'runSkillTests', method: 'POST', path: '/v1/skills/:skillId/versions/:version/test-runs', callers: CALLERS,
+  context: 'organisation', idempotency: 'none', params: versionParams, body: z.strictObject({}),
+  response: z.object({ started: z.int() }),
 });

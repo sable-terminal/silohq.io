@@ -8,7 +8,8 @@ import assert from 'node:assert/strict';
 import { after, before, describe, test } from 'node:test';
 import { downloadFile } from '../../src/contracts/files/file.contract.ts';
 import {
-  createSkill, decideSkillVersion, decideWorkRun, getSkill, getWorkRun, produceWorkRun, startWorkRun, submitSkillVersion,
+  createSkill, decideSkillVersion, decideWorkRun, getSkill, getWorkRun, keepRunAsTest, listSkillTests, produceWorkRun, saveSkillDraft, startWorkRun,
+  submitSkillVersion,
 } from '../../src/contracts/workspace/work.contract.ts';
 import type { SkillDefinitionInput } from '../../src/contracts/workspace/skill.contract.ts';
 import { parseWorkbook } from '../../src/services/siloes-import/workbook.service.ts';
@@ -56,6 +57,7 @@ const waitFor = async (runId: string, state: string) => {
 
 describe('a skill written, approved by someone else, run and produced', () => {
   let skillId: string;
+  let settledRunId: string;
 
   test('written by a member; its author cannot approve it, someone else does', async () => {
     const made = await f.gateway.call(createSkill, { body: { name: 'Remittance reconciliation', procedure: '# Reconcile a remittance\n\nEach line against its invoice.', definition: definition as never } }, f.keyed(f.member));
@@ -98,11 +100,55 @@ describe('a skill written, approved by someone else, run and produced', () => {
 
     const produced = await f.gateway.call(produceWorkRun, { params: { runId: started.id }, body: { lockVersion: settled.run.lockVersion } }, f.cell.as(f.member));
     assert.equal(produced.state, 'produced');
+    settledRunId = started.id;
     assert.deepEqual(produced.deliverables.map((d) => d.name), ['Reconciliation']);
     const file = await f.gateway.call(downloadFile, { params: { fileId: produced.deliverables[0]!.fileId } }, f.cell.as(f.member));
     const book = parseWorkbook(Buffer.from(file.content, 'base64'));
     // The first sheet is the markings; the reconciliation follows it, the excluded line left out.
     assert.match(book.header[0]!, /^Markings: /);
     assert.ok(file.name === 'Reconciliation.xlsx');
+  });
+
+  const resultsOn = async (version: number) => {
+    for (let i = 0; i < 150; i += 1) {
+      const read = await f.gateway.call(listSkillTests, { params: { skillId, version } }, f.cell.as(f.member));
+      if (read.tests.every((t) => t.result !== null && t.result.state !== 'running')) return read.tests;
+      await sleep(200);
+    }
+    throw new Error(`the cases did not finish on version ${version}`);
+  };
+
+  test('kept as a case: a version that answers differently fails it and is not approved; one that answers the same passes', async () => {
+    const kept = await f.gateway.call(keepRunAsTest, { params: { runId: settledRunId }, body: { name: 'Acme, part payment' } }, f.cell.as(f.member));
+    assert.equal(kept.result, null);
+
+    // Version 2 works the difference out the other way round: the line paid in full is the same, the part payment is not.
+    const wrong = structuredClone(definition);
+    wrong.fields = wrong.fields.map((x) => x.key === 'difference' ? { ...x, source: { kind: 'rule', cel: 'item.paid - item.total' } } : x);
+    const v2 = await f.gateway.call(saveSkillDraft, { params: { skillId }, body: { procedure: '# Reconcile a remittance', definition: wrong as never, changeNote: 'Owed the other way' } }, f.cell.as(f.member));
+    assert.equal(v2.version, 2);
+    const submitted = await f.gateway.call(submitSkillVersion, { params: { skillId, version: 2 }, body: { lockVersion: v2.lockVersion } }, f.cell.as(f.member));
+    const failed = await resultsOn(2);
+    assert.equal(failed[0]!.result!.state, 'failed');
+    assert.deepEqual(failed[0]!.result!.differences, [{ item: 1, field: 'difference', kind: 'value' }]);
+    await assert.rejects(f.gateway.call(decideSkillVersion, { params: { skillId, version: 2 }, body: { decision: 'approve', lockVersion: submitted.lockVersion } }, f.cell.as(f.root)),
+      { code: 'workspace.skill_tests_fail' });
+    await f.gateway.call(decideSkillVersion, { params: { skillId, version: 2 }, body: { decision: 'return', lockVersion: submitted.lockVersion } }, f.cell.as(f.root));
+
+    // Version 3 drops the check that flagged the part payment: a flag lost is a difference too.
+    const unchecked = structuredClone(definition);
+    unchecked.checks = [];
+    const v3 = await f.gateway.call(saveSkillDraft, { params: { skillId }, body: { procedure: '# Reconcile a remittance', definition: unchecked as never } }, f.cell.as(f.member));
+    const s3 = await f.gateway.call(submitSkillVersion, { params: { skillId, version: v3.version }, body: { lockVersion: v3.lockVersion } }, f.cell.as(f.member));
+    assert.deepEqual((await resultsOn(v3.version))[0]!.result!.differences, [{ item: 1, field: null, kind: 'unflagged' }]);
+    await f.gateway.call(decideSkillVersion, { params: { skillId, version: v3.version }, body: { decision: 'return', lockVersion: s3.lockVersion } }, f.cell.as(f.root));
+
+    // Version 4 says it more clearly and answers the same: it passes, and is approved.
+    const v4 = await f.gateway.call(saveSkillDraft, { params: { skillId }, body: { procedure: '# Reconcile a remittance\n\nEach line against its invoice; what is still owed.', definition: definition as never } }, f.cell.as(f.member));
+    const s4 = await f.gateway.call(submitSkillVersion, { params: { skillId, version: v4.version }, body: { lockVersion: v4.lockVersion } }, f.cell.as(f.member));
+    const passed = await resultsOn(v4.version);
+    assert.deepEqual(passed.map((t) => [t.name, t.result!.state]), [['Acme, part payment', 'passed']]);
+    const approved = await f.gateway.call(decideSkillVersion, { params: { skillId, version: v4.version }, body: { decision: 'approve', lockVersion: s4.lockVersion } }, f.cell.as(f.root));
+    assert.equal(approved.state, 'approved');
   });
 });

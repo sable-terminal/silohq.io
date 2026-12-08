@@ -13,6 +13,7 @@ const columns = {
   skillId: column.uuid(),
   skillVersion: column.int4({ gte: 1 }),
   threadId: column.uuid().nullable(),
+  purpose: z.enum(['work', 'test']),
   inputs: column.json(),
   state: z.enum(['queued', 'working', 'review', 'produced', 'failed', 'cancelled']),
   jobId: column.uuid().nullable(),
@@ -38,6 +39,7 @@ export const newWorkRunSchema = z.strictObject({
   skillId: columns.skillId,
   skillVersion: columns.skillVersion,
   threadId: columns.threadId.exactOptional(),
+  purpose: columns.purpose.exactOptional(),
   inputs: columns.inputs.exactOptional(),
   state: columns.state.exactOptional(),
   jobId: columns.jobId.exactOptional(),
@@ -55,6 +57,7 @@ export const newWorkRunSchema = z.strictObject({
 /** What a service may change. Unknown properties are refused. */
 export const workRunChangesSchema = z.strictObject({
   threadId: columns.threadId.exactOptional(),
+  purpose: columns.purpose.exactOptional(),
   inputs: columns.inputs.exactOptional(),
   state: columns.state.exactOptional(),
   jobId: columns.jobId.exactOptional(),

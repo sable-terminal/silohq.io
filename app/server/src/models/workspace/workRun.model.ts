@@ -14,6 +14,7 @@ export interface WorkRun {
   skillId: string;
   skillVersion: number;
   threadId: string | null;
+  purpose: 'work' | 'test';
   /**
    * By input key: a file in Files (its id) for a table or a document, or the person's own value.
    * Never a record read from a system.
@@ -40,6 +41,7 @@ export interface NewWorkRun {
   skillId: string;
   skillVersion: number;
   threadId?: string | null;
+  purpose?: 'work' | 'test';
   inputs?: JsonValue;
   state?: 'queued' | 'working' | 'review' | 'produced' | 'failed' | 'cancelled';
   jobId?: string | null;
@@ -57,6 +59,7 @@ export interface NewWorkRun {
 /** What a service may change. Keys, frozen columns and timestamps never change. */
 export type WorkRunChanges = Partial<Pick<WorkRun,
   'threadId'
+  | 'purpose'
   | 'inputs'
   | 'state'
   | 'jobId'
@@ -81,6 +84,7 @@ export const workRunTable: TableSpec<WorkRun> = {
     skillId: '"skill_id"',
     skillVersion: '"skill_version"',
     threadId: '"thread_id"',
+    purpose: '"purpose"',
     inputs: '"inputs"',
     state: '"state"',
     jobId: '"job_id"',
@@ -102,6 +106,7 @@ export const workRunTable: TableSpec<WorkRun> = {
     '"skill_id" as "skillId"',
     '"skill_version" as "skillVersion"',
     '"thread_id" as "threadId"',
+    '"purpose"',
     '"inputs"',
     '"state"',
     '"job_id" as "jobId"',

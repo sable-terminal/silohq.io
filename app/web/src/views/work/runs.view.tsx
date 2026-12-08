@@ -9,7 +9,7 @@ import { useRouter } from 'next/navigation';
 import { useMemo, useState } from 'react';
 import { Badge } from '../../components/badge.component.tsx';
 import { Banner } from '../../components/banner.component.tsx';
-import { Button } from '../../components/button.component.tsx';
+import { Button, LinkButton } from '../../components/button.component.tsx';
 import { Dialog } from '../../components/dialog.component.tsx';
 import { FileField, FormActions, SelectField, TextField } from '../../components/field.component.tsx';
 import { Page, Section } from '../../components/page.component.tsx';
@@ -148,14 +148,24 @@ function RunPage({ runId }: { runId: string }) {
   const [pending, setPending] = useState<Pending[]>([]);
   const [focus, setFocus] = useState<{ item: number; field: string | null } | undefined>();
   const [entered, setEntered] = useState<Record<string, string>>({});
+  const [keeping, setKeeping] = useState(false);
   const fields = def?.fields ?? [];
   const asked = (def?.deliverables ?? []).flatMap((d) => (d.values ?? []).filter((v) => v.from.kind === 'person').map((v) => ({ key: v.key, label: v.from.label ?? v.key })));
 
   if (run === undefined) return <Page title="Work" crumbs={[{ label: 'Work' }, { label: 'Your work', href: '/work/runs/' }]}><QueryView query={read} what="The work">{() => null}</QueryView></Page>;
   const queue = (p: Pending) => setPending((all) => [...all.filter((x) => !(x.item === p.item && x.field === p.field)), p]);
+  const testing = run.purpose === 'test';
+  const settles = run.state === 'review' && !testing;
   return (
     <Page title={run.skillName} documentTitle={run.skillName} width="full" crumbs={[{ label: 'Work' }, { label: 'Your work', href: '/work/runs/' }]}
-      meta={<span className={styles.row}><Badge tone={STATE[run.state]!.tone}>{STATE[run.state]!.label}</Badge><span className={styles.muted}>Version {run.skillVersion} · started <Time value={run.createdAt} /></span></span>}>
+      meta={<span className={styles.row}><Badge tone={STATE[run.state]!.tone}>{STATE[run.state]!.label}</Badge><span className={styles.muted}>Version {run.skillVersion} · started <Time value={run.createdAt} /></span></span>}
+      actions={!testing && (run.state === 'review' || run.state === 'produced') ? <Button icon="check" onClick={() => setKeeping(true)}>Keep as a test case</Button> : undefined}>
+      {testing ? (
+        <Banner tone="info" title={`A test of version ${run.skillVersion}`} action={<LinkButton size="sm" href={hrefWith('/work/skills/', { skill: run.skillId, tab: 'tests' })}>The skill's test cases</LinkButton>}>
+          Version {run.skillVersion} run on one of the skill's test cases and compared with its known answers. It is never settled or produced.
+        </Banner>
+      ) : null}
+      {keeping ? <KeepAsTest runId={run.id} skillName={run.skillName} onClose={() => setKeeping(false)} /> : null}
       {busy ? <Banner tone="info" title="Silo is doing the work"><span className={styles.row} role="status"><Spinner /> {stageWords(run.stage) ?? 'Working'}</span></Banner> : null}
       {run.state === 'failed' ? <Banner tone="warn" title="It could not finish">{run.failureMessage ?? 'Try again.'}</Banner> : null}
       {evidence !== undefined ? (
@@ -169,7 +179,7 @@ function RunPage({ runId }: { runId: string }) {
           {evidence.flags.length > 0 ? (
             <Section title="About the work as a whole">
               <ul className={styles.plainList}>{evidence.flags.map((f, i) => (
-                <li key={i} className={styles.row}>{f.message} {open(f) ? (run.state === 'review' ? <Button size="sm" onClick={() => queue({ item: -1, field: String(i), decision: 'confirm' })}>Accept</Button> : null) : <Badge tone="ok">Accepted</Badge>}</li>
+                <li key={i} className={styles.row}>{f.message} {open(f) ? (settles ? <Button size="sm" onClick={() => queue({ item: -1, field: String(i), decision: 'confirm' })}>Accept</Button> : null) : <Badge tone="ok">Accepted</Badge>}</li>
               ))}</ul>
             </Section>
           ) : null}
@@ -203,8 +213,8 @@ function RunPage({ runId }: { runId: string }) {
               ))}</tbody>
             </table>
           </div>
-          {focus !== undefined ? <Decide evidence={evidence} fields={fields} focus={focus} editable={run.state === 'review'} onQueue={queue} onClose={() => setFocus(undefined)} /> : null}
-          {run.state === 'review' && pending.length > 0 ? (
+          {focus !== undefined ? <Decide evidence={evidence} fields={fields} focus={focus} editable={settles} onQueue={queue} onClose={() => setFocus(undefined)} /> : null}
+          {settles && pending.length > 0 ? (
             <Banner tone="info" title={`${pending.length} ${pending.length === 1 ? 'decision' : 'decisions'} to apply`}
               action={<span className={styles.row}>
                 <Button size="sm" onClick={() => setPending([])}>Discard</Button>
@@ -215,7 +225,7 @@ function RunPage({ runId }: { runId: string }) {
               Silo works the run out again with them, so what depends on a value you set follows it.
             </Banner>
           ) : null}
-          {run.state === 'review' ? (
+          {settles ? (
             <Section title="Produce the deliverables">
               {evidence.counts.open > 0 ? <p className={styles.muted}>{evidence.counts.open} {evidence.counts.open === 1 ? 'item is' : 'items are'} still open: settle {evidence.counts.open === 1 ? 'it' : 'them'} first. Click a marked value to see why and decide.</p> : (
                 <form className={styles.form} onSubmit={(e) => {
@@ -240,6 +250,28 @@ function RunPage({ runId }: { runId: string }) {
       {decide.error !== undefined ? <ErrorMessage error={decide.error} /> : null}
       {produce.error !== undefined ? <ErrorMessage error={produce.error} /> : null}
     </Page>
+  );
+}
+
+/** A settled piece of work kept as a case with known answers: every later version of the skill is run on it before approval. */
+function KeepAsTest({ runId, skillName, onClose }: { runId: string; skillName: string; onClose: () => void }) {
+  const say = useToast();
+  const keep = useMutation('keepRunAsTest', { invalidates: ['listSkillTests'] });
+  const [name, setName] = useState(`${skillName}, ${new Date().toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' })}`);
+  return (
+    <Dialog open onClose={onClose} title="Keep as a test case" size="sm">
+      <form className={styles.form} onSubmit={(e) => {
+        e.preventDefault();
+        void keep.run({ params: { runId }, body: { name: name.trim() } }).then((r) => {
+          if (r.ok) { say('Kept: every new version of the skill is tested on it before it is approved'); onClose(); }
+        });
+      }}>
+        <p className={styles.muted}>What it started from, and the answers as you settled them, become a case every new version of this skill must answer the same way: the same values, and the same things flagged for a person. A version that answers differently is not approved.</p>
+        <TextField label="Name" required value={name} onChange={(e) => setName(e.target.value)} />
+        {keep.error !== undefined ? <ErrorMessage error={keep.error} /> : null}
+        <FormActions><Button onClick={onClose}>Cancel</Button><Button type="submit" variant="primary" pending={keep.pending} disabled={name.trim() === ''}>Keep it</Button></FormActions>
+      </form>
+    </Dialog>
   );
 }
 

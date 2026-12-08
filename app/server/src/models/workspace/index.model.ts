@@ -49,6 +49,8 @@ export * from './scopeSharingPolicy.model.ts';
 export * from './shortcut.model.ts';
 export * from './skill.model.ts';
 export * from './skillFile.model.ts';
+export * from './skillTest.model.ts';
+export * from './skillTestResult.model.ts';
 export * from './skillVersion.model.ts';
 export * from './terminologySkin.model.ts';
 export * from './textFinding.model.ts';
