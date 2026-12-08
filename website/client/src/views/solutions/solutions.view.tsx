@@ -3,6 +3,7 @@
 
 import { Closing } from '../shared/closing.view.tsx';
 import { PageHead } from '../shared/pageParts.view.tsx';
+import { ValueCalculator } from './valueCalculator.view.tsx';
 import p from '../shared/page.view.module.css';
 import s from './solutions.view.module.css';
 
@@ -72,6 +73,8 @@ export function Solutions() {
           <p className={s.note}>The questions are examples of what Silo is built to answer, not results from a customer.</p>
         </div>
       </section>
+
+      <ValueCalculator />
 
       <Closing />
     </main>
