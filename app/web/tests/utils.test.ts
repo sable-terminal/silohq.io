@@ -9,6 +9,7 @@ import { formatBytes, formatDuration, formatRelative, humanise, plural } from '.
 import { hrefWith, safeNext, signInHref } from '../src/utils/href.util.ts';
 import { placement } from '../src/utils/position.util.ts';
 import { slugOf } from '../src/utils/slug.util.ts';
+import { betterSingular, singularOf } from '../src/utils/singular.util.ts';
 
 const viewport = { width: 1000, height: 800 };
 
@@ -88,5 +89,18 @@ describe('values in free text', async () => {
     ];
     for (const text of samples) assert.deepEqual(valuesIn(text).sort(), [...findValuePatterns(text)].sort(), text);
     assert.deepEqual(valuesIn('The connection 01a20e94-3c00-732b-b1b9-c39a97b2468d fails'), [], 'an id is a reference, not a value');
+  });
+});
+
+describe('one-of names (UI polish, 8 Dec 2026)', () => {
+  test('a plural to its one-of name, as the deriver makes it', () => {
+    assert.deepEqual(['Batches', 'Categories', 'Statuses', 'Addresses', 'Boxes', 'Orders', 'Analysis'].map(singularOf),
+      ['Batch', 'Category', 'Status', 'Address', 'Box', 'Order', 'Analysis']);
+  });
+  test('a name made by dropping the plural\'s last letter is offered a better one; a chosen name is left alone', () => {
+    assert.equal(betterSingular('Batche', 'Batches'), 'Batch');
+    assert.equal(betterSingular('Categorie', 'Categories'), 'Category');
+    assert.equal(betterSingular('Order', 'Orders'), undefined);
+    assert.equal(betterSingular('Batch record', 'Batches'), undefined);
   });
 });

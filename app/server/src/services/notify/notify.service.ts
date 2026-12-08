@@ -296,7 +296,7 @@ export function createNotify(deps: NotifyDeps) {
     },
 
     async read(organisationId: string, membershipId: string, id: string): Promise<Notification> {
-      const row = await inTransaction(control, { organisationId, membershipId }, (db) => notificationRepo.findById(db, id), { readOnly: true });
+      const row = await inTransaction(control, { organisationId, membershipId }, (db) => notificationRepo.findWithJobKind(db, id), { readOnly: true });
       if (row === undefined || row.recipientMembershipId !== membershipId) throw notYours();
       return row;
     },

@@ -84,7 +84,7 @@ const singular = (display: string): string => lastWord(display, (w) => {
   if (UNCOUNTED.has(lower) || IRREGULAR[lower] !== undefined) return w;
   if (ONE_OF[lower] !== undefined) return likeCase(w, ONE_OF[lower]!);
   return /[^aeiou]ies$/i.test(w) ? `${w.slice(0, -3)}y`
-    : /(ss|us|is)$/i.test(w) ? w : /(sses|ches|shes|xes|zes)$/i.test(w) ? w.slice(0, -2) : /s$/i.test(w) ? w.slice(0, -1) : w;
+    : /(ss|us|is)$/i.test(w) ? w : /(sses|ches|shes|xes|zes|uses)$/i.test(w) ? w.slice(0, -2) : /s$/i.test(w) ? w.slice(0, -1) : w;
 });
 
 function freeName(base: string, taken: Set<string>): string {

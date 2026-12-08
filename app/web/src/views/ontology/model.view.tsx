@@ -28,6 +28,9 @@ import { connectionHref, typeHref } from '../../navigation/links.navigation.ts';
 import { usePageContext } from '../../shell/context.shell.tsx';
 import { plural } from '../../utils/format.util.ts';
 import { hrefWith } from '../../utils/href.util.ts';
+import { useVocabulary } from '../../hooks/vocabulary.hook.ts';
+import { useTypeSources } from '../../hooks/typeSource.hook.ts';
+import { betterSingular } from '../../utils/singular.util.ts';
 import { FunctionEvaluations } from './evals.view.tsx';
 import { apiNameOf, CARDINALITY, DATA_TYPE, DATA_TYPES, ELEMENT_STATUS, KIND, type DataType, type ElementKind, type LinkType, type Manifest, type ObjectType } from './words.view.ts';
 import styles from './ontology.view.module.css';
@@ -43,13 +46,13 @@ type NewKind = 'object-type' | 'link-type' | 'interface' | 'shared-property' | '
 
 const NEW_KIND: Record<NewKind, ElementKind> = { 'object-type': 'object_type', 'link-type': 'link_type', interface: 'interface', 'shared-property': 'shared_property', function: 'function' };
 
-export function elementsOf(m: Manifest): Element[] {
+export function elementsOf(m: Manifest, sourceOf: (typeId: string) => string | undefined = () => undefined): Element[] {
   // UI polish, 8 Dec 2026: a link said from its side ("Customer has sales orders"), so two links named alike are told apart;
-  // two types of one name told apart by their API names.
+  // two types of one name told apart by the systems they come from, else their API names.
   const typeName = (id: string) => m.objectTypes.find((t) => t.id === id)?.displayName ?? 'A type';
   const shared = (name: string) => m.objectTypes.filter((t) => t.displayName === name).length > 1;
   return [
-    ...m.objectTypes.map((t) => ({ kind: 'object_type' as const, id: t.id, apiName: t.apiName, name: shared(t.displayName) ? `${t.displayName} (${t.apiName})` : t.displayName, status: t.status, replacedById: t.replacedById, retireAfter: t.retireAfter })),
+    ...m.objectTypes.map((t) => ({ kind: 'object_type' as const, id: t.id, apiName: t.apiName, name: shared(t.displayName) ? `${t.displayName} · ${sourceOf(t.id) ?? t.apiName}` : t.displayName, status: t.status, replacedById: t.replacedById, retireAfter: t.retireAfter })),
     ...m.linkTypes.map((l) => ({ kind: 'link_type' as const, id: l.id, apiName: l.apiName, name: `${typeName(l.fromTypeId)} ${l.forwardName}`, status: l.status, replacedById: l.replacedById, retireAfter: l.retireAfter })),
     ...m.sharedProperties.map((p) => ({ kind: 'shared_property' as const, id: p.id, apiName: p.apiName, name: p.displayName, status: p.status, replacedById: p.replacedById, retireAfter: p.retireAfter })),
     ...m.interfaces.map((i) => ({ kind: 'interface' as const, id: i.id, apiName: i.apiName, name: i.displayName, status: i.status, replacedById: i.replacedById, retireAfter: i.retireAfter })),
@@ -297,14 +300,15 @@ function FieldSuggestions({ id, connectionIds }: { id: string; connectionIds: re
   return <datalist id={id}>{(profiles.data?.profiles ?? []).map((p) => <option key={`${p.sourceObject}.${p.fieldPath}`} value={p.fieldPath}>{p.sourceObject}</option>)}</datalist>;
 }
 
-function ObjectTypeEditor({ branchId, headVersionId, manifest, type, open, onClose }: { branchId: string; headVersionId: string | null; manifest: Manifest; type: ObjectType | undefined; open: boolean; onClose: () => void }) {
+function ObjectTypeEditor({ branchId, headVersionId, manifest, type, open, onClose, rename }: { branchId: string; headVersionId: string | null; manifest: Manifest; type: ObjectType | undefined; open: boolean; onClose: () => void; rename?: string | undefined }) {
   const say = useToast();
   const [, set] = useParams();
   const connections = useConnections();
   const initial = useMemo(() => draftOf(type, manifest), [type, manifest]);
   const put = useMutation('putOntologyObjectType', { invalidates: ['readOntology', 'readOntologyBranch', 'readOntologyBranchChanges'] });
   const [apiName, setApiName] = useState(initial.apiName);
-  const [body, setBody] = useState(initial.body);
+  // A name to check, offered from the model's page ("Batch" for "Batche"): the editor opens with it, to save or change.
+  const [body, setBody] = useState(rename === undefined ? initial.body : { ...initial.body, displayName: rename });
   const [rows, setRows] = useState<PropertyRow[]>(initial.rows);
   const suggestions = `fields-${branchId}`;
   const names = rows.map((r) => r.apiName).filter(Boolean);
@@ -319,7 +323,7 @@ function ObjectTypeEditor({ branchId, headVersionId, manifest, type, open, onClo
     if (r.ok) {
       say(`${r.data.element.displayName} saved on the branch`);
       onClose();
-      set({ element: r.data.element.id, edit: undefined, new: undefined });
+      set({ element: r.data.element.id, edit: undefined, new: undefined, rename: undefined });
     }
   };
   return (
@@ -843,7 +847,14 @@ export function Model() {
   const [deprecating, setDeprecating] = useState(false);
   const [retiring, setRetiring] = useState(false);
   const manifest = read.data;
-  const elements = useMemo(() => (manifest === undefined ? [] : elementsOf(manifest)), [manifest]);
+  const { data: vocabulary } = useVocabulary();
+  const sources = useTypeSources(vocabulary);
+  const sourceOf = (typeId: string) => {
+    const t = vocabulary?.objectTypes.find((x) => x.id === typeId);
+    const said = t === undefined ? undefined : sources.sourcesOf(t);
+    return said === undefined || /^(From|Merged)/.test(said) ? undefined : said;
+  };
+  const elements = manifest === undefined ? [] : elementsOf(manifest, sourceOf);
   const chosen = elements.find((e) => e.id === params.get('element'));
   const newKind = params.get('new') as NewKind | null;
   const editing = params.get('edit') !== null && chosen !== undefined;
@@ -855,7 +866,13 @@ export function Model() {
   }
   const q = filter.trim().toLowerCase();
   const head = branch.data?.headVersionId ?? null;
-  const close = () => set({ new: undefined, edit: undefined });
+  const close = () => set({ new: undefined, edit: undefined, rename: undefined });
+  // UI polish, 8 Dec 2026: one-of names made by dropping the plural's last letter ("Batche"), each offered a better one,
+  // changed on a branch and merged as any change to the model is.
+  const toCheck = manifest.objectTypes.filter((t) => t.status !== 'retired').flatMap((t) => {
+    const better = betterSingular(t.displayName, t.pluralName);
+    return better === undefined ? [] : [{ type: t, better }];
+  });
   return (
     <Page title="Types and links" width="full" crumbs={[{ label: 'Organisation model' }]}
       description={branchId === undefined ? `The kinds of things your organisation works with, such as suppliers and orders, and how they link. Every question, app and Action uses this model (version ${manifest.version.sequence}).` : undefined}
@@ -873,6 +890,18 @@ export function Model() {
             {branch.data.behindMain ? ' Main has moved on since it was opened: rebase it before proposing.' : ''}
           </Banner>
         )
+      ) : null}
+      {toCheck.length > 0 && !(editing && params.get('rename') !== null) ? (
+        <Banner tone="info" title={toCheck.length === 1 ? 'A name to check' : `${toCheck.length} names to check`}>
+          <ul className={styles.plainList}>
+            {toCheck.map(({ type, better }) => (
+              <li key={type.id} className={styles.row}>
+                <span>One of {type.pluralName} is called <strong>{type.displayName}</strong>; <strong>{better}</strong> reads better.</span>
+                <Button size="sm" icon="edit" blocked={permits('putOntologyObjectType')} onClick={() => set({ element: type.id, edit: '1', rename: better })}>Rename to {better}</Button>
+              </li>
+            ))}
+          </ul>
+        </Banner>
       ) : null}
       {elements.length === 0 && branchId === undefined && !filter ? (
         <Tutorial of="ontology.model" icon="ontology" title="The model is empty">
@@ -924,11 +953,12 @@ export function Model() {
         </div>
       </div>
       )}
-      {newKind !== null && !onBranch ? <ChooseBranchDialog open onClose={close} /> : null}
+      {(newKind !== null || editing) && !onBranch ? <ChooseBranchDialog open onClose={close} /> : null}
       {onBranch && branchId !== undefined ? (
         <>
           {newKind === 'object-type' || (editing && chosen?.kind === 'object_type')
-            ? <ObjectTypeEditor branchId={branchId} headVersionId={head} manifest={manifest} type={newKind === 'object-type' ? undefined : manifest.objectTypes.find((t) => t.id === chosen?.id)} open onClose={close} /> : null}
+            ? <ObjectTypeEditor branchId={branchId} headVersionId={head} manifest={manifest} type={newKind === 'object-type' ? undefined : manifest.objectTypes.find((t) => t.id === chosen?.id)} open onClose={close}
+              rename={newKind === 'object-type' ? undefined : params.get('rename') ?? undefined} /> : null}
           {newKind === 'link-type' || (editing && chosen?.kind === 'link_type')
             ? <LinkTypeEditor branchId={branchId} headVersionId={head} manifest={manifest} link={newKind === 'link-type' ? undefined : manifest.linkTypes.find((l) => l.id === chosen?.id)} open onClose={close} /> : null}
           {newKind === 'shared-property' || (editing && chosen?.kind === 'shared_property')

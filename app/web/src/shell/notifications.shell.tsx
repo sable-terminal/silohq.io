@@ -23,6 +23,22 @@ import { useAction } from '../hooks/action.hook.ts';
 
 type Notification = Output<'listNotifications'>['notifications'][number];
 
+/** A finished background job, said as what it was (the notice alone says only that something finished: UI polish, 8 Dec 2026). */
+export const FINISHED: Record<string, string> = {
+  ask_turn: 'Silo answered your question', ask_checks: 'Silo finished checking your kept answers',
+  app_draft: 'Silo finished drafting an app', skill_draft: 'Silo finished writing a skill', work_run: 'Silo finished working out your work',
+  connector_draft: 'Silo finished writing a connector', connector_build: 'Silo finished building a connection',
+  connector_probe: 'Silo finished reading and testing a new connection', connector_rebuild: 'Silo finished reading a connection again',
+  connector_carry_on: 'Silo finished a connection whose tests passed', connector_recheck: 'Silo finished re-checking a connection',
+  connector_heal_apply: 'Silo finished testing and applying a repair', conformance_run: 'Silo finished testing a connection',
+  schema_inference: 'Silo finished working out what a test connection holds', text_findings: 'Silo finished reading what a system\u2019s text holds',
+  text_finding_keep: 'Silo kept a table found in a system\u2019s text', ml_training: 'Silo finished training a model',
+  function_eval_run: 'Silo finished checking an AI function', media_sync_run: 'Silo finished a media sync',
+  spatial_plan_register: 'Silo finished preparing a site plan', asset_model_register: 'Silo finished preparing a 3D model',
+  export_render: 'Your export is in Files', simulation_run: 'A scenario run finished',
+  recognition_scan: 'Silo\u2019s scan finished', recognition_associations: 'Silo finished working out which findings occur together',
+};
+
 /** What a notification says, where it is dealt with, and its icon. */
 export function describe(n: Notification): { text: string; href: string; icon: IconName } {
   switch (n.kind) {
@@ -42,15 +58,10 @@ export function describe(n: Notification): { text: string; href: string; icon: I
     case 'support_replied': return { text: 'Silo support replied to your ticket', href: hrefWith('/support/', { ticket: n.supportTicketId }), icon: 'ticket' };
     case 'use_case_question': return { text: 'The AI FDE has a question for you about a use case', href: hrefWith('/connect/fde/', { question: n.useCaseQuestionId }), icon: 'sparkle' };
     // Background work (4 Dec 2026): it opens where the result is.
-    case 'job_finished': return { text: 'Something you asked Silo to work on has finished', href: hrefWith('/notifications/', { job: n.backgroundJobId }), icon: 'success' };
+    // 8 Dec 2026: what finished, by the job's kind, whatever the notice's age.
+    case 'job_finished': return { text: (n.jobKind == null ? undefined : FINISHED[n.jobKind]) ?? 'Something you asked Silo to work on has finished', href: hrefWith('/notifications/', { job: n.backgroundJobId }), icon: 'success' };
   }
 }
-
-/** A finished background job, said as what it was (the notice alone says only that something finished: UI polish, 8 Dec 2026). */
-export const FINISHED: Record<string, string> = {
-  ask_turn: 'Silo answered your question', app_draft: 'Silo finished drafting an app', skill_draft: 'Silo finished writing a skill',
-  work_run: 'Silo finished working out your work', connector_build: 'Silo finished building a connection',
-};
 
 /** describe, with a finished job said as what it was and opened where its result is, where the person's recent jobs say. */
 export function useDescribe(): (n: Notification) => { text: string; href: string; icon: IconName } {

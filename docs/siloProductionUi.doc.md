@@ -259,9 +259,17 @@ organisation part-way through setting up.
 - Routes added by the Work and personal-model programmes now have their homes; the Lens routes, createSkill and
   readObjectChanges say why no page calls them.
 
-Not done: two types of one name in the organisation model's own list are told apart by their API names; an organisation
-whose names were derived before the singular fix keeps "Batche" until renamed; a finished job older than a day is still
-"Something you asked Silo to work on has finished" (the jobs list covers the last day).
+Closed the same day ("okay close gaps"):
+- The organisation model's own list names two types of one name by their systems ("Part · ERP", "Part · Kestrel PLM").
+- A one-of name made by dropping the plural's last letter ("Batche" for "Batches") is offered a better one on the model's
+  page ("Rename to Batch"); the rename is made on a branch and merged as any change to the model is
+  (utils/singular.util.ts, which also learned "-uses": "Statuses" is "Status"; the deriver and connector builder too).
+- A finished job's notice says what finished whatever its age: the notification carries its job's kind, read with it
+  (notificationRepo JOB_KIND), and every kind of job has its words.
+- Approvals that failed to load now and then on a local Silo: two local Silos and a test suite went past Postgres's 100
+  connections (local Silos connect directly, about sixty services with pools of ten), and a service refused one said
+  "could not be reached". The local database allows 500 from its next start (docker-compose.yml); production queues in
+  pgbouncer.
 
 ## Next
 

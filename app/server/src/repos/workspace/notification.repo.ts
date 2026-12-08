@@ -11,6 +11,9 @@ import {
   type NotificationChanges,
 } from '../../models/workspace/notification.model.ts';
 
+/** For a finished job's notice, the kind of work the job was (the notice names only the job): one value, never its content. */
+const JOB_KIND = `(select j.kind from platform.background_jobs j where j.organisation_id = n.organisation_id and j.id = n.background_job_id) as "jobKind"`;
+
 export const notificationRepo = {
   insert(db: Queryable, row: NewNotification): Promise<Notification> {
     return insertRow(db, notificationTable, row);
@@ -18,6 +21,12 @@ export const notificationRepo = {
 
   findById(db: Queryable, id: Notification['id']): Promise<Notification | undefined> {
     return findRow(db, notificationTable, { id });
+  },
+
+  /** One notification with what its finished job was, for the page an emailed or pushed link opens. */
+  async findWithJobKind(db: Queryable, id: Notification['id']): Promise<(Notification & { jobKind: string | null }) | undefined> {
+    const { rows } = await db.query(`select ${notificationTable.select}, ${JOB_KIND} from workspace.notifications n where id = $1`, [id]);
+    return rows[0] as (Notification & { jobKind: string | null }) | undefined;
   },
 
   update(
@@ -67,14 +76,14 @@ export const notificationRepo = {
   /** A recipient's items, newest first. Keyset on (created_at, id). */
   async listForRecipient(db: Queryable, filter: {
     organisationId: string; membershipId: string; unread: boolean; before?: { createdAt: string; id: string } | undefined; limit: number;
-  }): Promise<Notification[]> {
+  }): Promise<(Notification & { jobKind: string | null })[]> {
     const { rows } = await db.query(
-      `select ${notificationTable.select} from workspace.notifications
+      `select ${notificationTable.select}, ${JOB_KIND} from workspace.notifications n
        where organisation_id = $1 and recipient_membership_id = $2 and ($3::boolean is false or read_at is null)
          and ($4::timestamptz is null or (created_at, id) < ($4::timestamptz, $5::uuid))
        order by created_at desc, id desc limit $6`,
       [filter.organisationId, filter.membershipId, filter.unread, filter.before?.createdAt ?? null, filter.before?.id ?? null, filter.limit]);
-    return rows as Notification[];
+    return rows as (Notification & { jobKind: string | null })[];
   },
 
   /** Sets read_at once, for the recipient only. Undefined when the item is not theirs. */

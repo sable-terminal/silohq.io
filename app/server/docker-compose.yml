@@ -21,7 +21,10 @@ services:
     # change capture tests (spec 10.4: a customer's Postgres publishes through pgoutput).
     # A slot a killed test leaves behind keeps every byte of WAL after it: capped at 2 GB,
     # past which the slot is lost rather than the disk filled (it once held 26 GB).
-    command: ["postgres", "-c", "max_locks_per_transaction=1024", "-c", "wal_level=logical", "-c", "max_replication_slots=20", "-c", "max_wal_senders=20", "-c", "max_slot_wal_keep_size=2GB"]
+    # Local Silos (npm run try) connect to db directly, not through pgbouncer, about sixty services each with a pool of
+    # ten: two Silos and a test suite at once went past the default 100 connections, and a service refused a connection
+    # answered "could not be reached" (8 Dec 2026). Room for that; production queues in pgbouncer instead.
+    command: ["postgres", "-c", "max_connections=500", "-c", "max_locks_per_transaction=1024", "-c", "wal_level=logical", "-c", "max_replication_slots=20", "-c", "max_wal_senders=20", "-c", "max_slot_wal_keep_size=2GB"]
     environment:
       POSTGRES_USER: postgres
       POSTGRES_PASSWORD: postgres

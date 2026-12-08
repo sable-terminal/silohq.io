@@ -206,14 +206,18 @@ describe('in-product items (design: workspace.notifications)', () => {
     try {
       await admin.query('begin');
       await admin.query('set local session_replication_role = replica');
-      for (const [name, kind, column, due] of [
-        ['finding', 'finding_new', 'finding_id', null],
-        ['escalation', 'cron_escalate', 'automation_run_action_id', new Date(Date.now() + 3_600_000).toISOString()],
+      // A finished background job's notice, its job planted beside it (8 Dec 2026: the notice says what kind of work it was).
+      ids['job'] = uuidv7();
+      await admin.query(`insert into platform.background_jobs (id, organisation_id, kind, service, status, started_at, finished_at, result) values ($1, $2, 'skill_draft', 'workspace', 'succeeded', now(), now(), '{}')`, [ids['job'], org]);
+      for (const [name, kind, column, due, source] of [
+        ['finding', 'finding_new', 'finding_id', null, uuidv7()],
+        ['escalation', 'cron_escalate', 'automation_run_action_id', new Date(Date.now() + 3_600_000).toISOString(), uuidv7()],
+        ['finished', 'job_finished', 'background_job_id', null, ids['job']],
       ] as const) {
         ids[name] = uuidv7();
         await admin.query(
           `insert into workspace.notifications (id, organisation_id, recipient_membership_id, ${column}, kind, delivered_at, acknowledge_due_at)
-           values ($1, $2, $3, $4, $5, now(), $6)`, [ids[name], org, rootMembership, uuidv7(), kind, due]);
+           values ($1, $2, $3, $4, $5, now(), $6)`, [ids[name], org, rootMembership, source, kind, due]);
       }
       await admin.query('commit');
     } finally {
@@ -223,7 +227,12 @@ describe('in-product items (design: workspace.notifications)', () => {
 
   test('the recipient lists, reads and acknowledges their items', async () => {
     const all = await gateway.call(listNotifications, { query: {} }, as());
-    assert.equal(all.notifications.length, 2);
+    assert.equal(all.notifications.length, 3);
+    // A finished job's notice says what kind of work it was, read with it; others name none.
+    assert.equal(all.notifications.find((n) => n.id === ids['finished'])?.jobKind, 'skill_draft');
+    assert.equal(all.notifications.find((n) => n.id === ids['finding'])?.jobKind, null);
+    assert.equal((await gateway.call(readNotification, { params: { notificationId: ids['finished']! } }, as())).notification.jobKind, 'skill_draft');
+    await gateway.call(markNotificationRead, { params: { notificationId: ids['finished']! } }, as());
     const read = await gateway.call(markNotificationRead, { params: { notificationId: ids['finding']! } }, as());
     assert.ok(read.notification.readAt);
     const again = await gateway.call(markNotificationRead, { params: { notificationId: ids['finding']! } }, as());

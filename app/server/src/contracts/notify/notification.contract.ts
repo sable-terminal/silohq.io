@@ -33,7 +33,8 @@ export const NOTIFICATION_KINDS = [
   'job_finished',
 ] as const;
 
-export const notificationView = notificationSchema;
+/** jobKind: for a finished job, what kind of work it was, so the notice can say what finished whatever its age (8 Dec 2026). */
+export const notificationView = notificationSchema.extend({ jobKind: z.string().nullable().optional() });
 export type NotificationView = z.infer<typeof notificationView>;
 
 /** Exactly one source, and the one the kind requires. */
