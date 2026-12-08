@@ -11,6 +11,7 @@ import * as transfer from '../studio/transfer.contract.ts';
 import * as ap from '../studio/app.contract.ts';
 import * as ly from '../studio/layout.contract.ts';
 import * as dr from '../studio/drafting.contract.ts';
+import * as pc from '../studio/piece.contract.ts';
 import { definePublicRoute, type PublicRoute } from './publicRoute.contract.ts';
 
 const publish = { permission: 'app.publish' };
@@ -82,6 +83,13 @@ export const undoAppDrafting = definePublicRoute({
     name: 'undoAppDrafting', method: 'POST', path: '/studio/apps/:appId/drafting/:draftingId/undo', session: 'complete', ownRecords: true,
     params: dr.undoAppDrafting.params, body: dr.undoAppDrafting.body, response: dr.undoAppDrafting.response, forwards: dr.undoAppDrafting,
     call: (input) => ({ params: input.params, body: input.body }), reply: (output) => output,
+  });
+
+// A custom piece drawn for whoever opens the app (studio decides per app): it reads, never writes.
+export const renderAppPiece = definePublicRoute({
+    name: 'renderAppPiece', reads: true, method: 'POST', path: '/studio/apps/:appId/pieces/:widgetId', session: 'complete', ownRecords: true,
+    params: pc.renderAppPiece.params, body: pc.renderAppPiece.body, response: pc.renderAppPiece.response, forwards: pc.renderAppPiece,
+    maxBodyBytes: 4 * 1024 * 1024, call: (input) => ({ params: input.params, body: input.body }), reply: (output) => output,
   });
 
 export const listApps = definePublicRoute({
@@ -293,5 +301,5 @@ export const STUDIO_ROUTES: readonly PublicRoute[] = [
   listAppPublications,
   withdrawAppPublication,
   listAppTemplates,
-  draftApp, askToChangeApp, listAppDrafting, undoAppDrafting,
+  draftApp, askToChangeApp, listAppDrafting, undoAppDrafting, renderAppPiece,
 ];

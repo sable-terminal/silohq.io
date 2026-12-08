@@ -8,6 +8,7 @@ import assert from 'node:assert/strict';
 import { after, before, describe, test } from 'node:test';
 import { getApp, getAppVersion } from '../../src/contracts/studio/app.contract.ts';
 import { askToChangeApp, draftApp, listAppDrafting, undoAppDrafting, type AppDraftingView } from '../../src/contracts/studio/drafting.contract.ts';
+import { renderAppPiece } from '../../src/contracts/studio/piece.contract.ts';
 import { service as compileService } from '../../src/routes/compile/index.route.ts';
 import { service as studioService } from '../../src/routes/studio/index.route.ts';
 import { sleep } from '../../src/utils/time.util.ts';
@@ -112,5 +113,21 @@ describe('an app from a description', () => {
       { code: 'studio.version_stale' });
     await assert.rejects(r.gateway.call(askToChangeApp, { params: { appId }, body: { request: 'Make it a map', effort: 'low', lockVersion: draft.lockVersion } }, r.cell.as(r.viewer)),
       { code: 'studio.app_not_found' });
+  });
+
+  test('a custom piece is drawn in the sandbox for an editor previewing its draft, said where it fails, and for no one else', async () => {
+    const input = {
+      sources: { suppliers: { columns: [{ name: 'name', label: 'Name', type: 'string' }], rows: [{ id: 's1', values: { name: 'One' } }], total: 1 } },
+      selection: {}, actions: [], size: { width: 400, height: 200 }, theme: 'dark' as const,
+    };
+    const code = 'function main(data: any) { return { html: `<ul>${data.sources.suppliers.rows.map((r: any) => `<li data-select="${r.id}">${data.theme}</li>`).join("")}</ul>`, css: "li { color: var(--accent); }" }; }';
+    const drawn = await r.gateway.call(renderAppPiece, { params: { appId, widgetId: 'cards' }, body: { version: 1, code, input } }, r.cell.as(r.root));
+    assert.deepEqual(drawn, { outcome: 'drawn', html: '<ul><li data-select="s1">dark</li></ul>', css: 'li { color: var(--accent); }', log: '' });
+    const wrong = await r.gateway.call(renderAppPiece, { params: { appId, widgetId: 'cards' }, body: { version: 1, code: 'function main() { return 4; }', input } }, r.cell.as(r.root));
+    assert.equal(wrong.outcome, 'failed');
+    assert.match((wrong as { message: string }).message, /must return \{ html, css \}/);
+    // The saved draft has no piece of that id; and someone who may not edit it previews nothing.
+    await assert.rejects(r.gateway.call(renderAppPiece, { params: { appId, widgetId: 'cards' }, body: { version: 1, input } }, r.cell.as(r.root)), { code: 'studio.piece_not_found' });
+    await assert.rejects(r.gateway.call(renderAppPiece, { params: { appId, widgetId: 'cards' }, body: { version: 1, code, input } }, r.cell.as(r.viewer)), { code: 'studio.app_not_found' });
   });
 });

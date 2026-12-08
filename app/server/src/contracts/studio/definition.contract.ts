@@ -10,9 +10,12 @@
 // (services/studio/validator.service.ts) checks references, kinds, the grid and the event
 // graph, and refuses rather than repairs.
 //
-// There is no code widget, script, iframe or user JavaScript (35.4): logic is an ontology
-// Function, and inline logic only a CEL predicate on an event condition or a visibility
-// rule, over the app's variables.
+// No script runs in an app's page (35.4): logic is an ontology Function, and inline logic only
+// a CEL predicate on an event condition or a visibility rule, over the app's variables. A
+// custom piece (8 Dec 2026, amending 35.4) is code, but it never runs in the page: Studio runs
+// it in the sandbox (utils/sandbox.util.ts: no network, no host, bounded) over the rows the
+// viewer may see, and the page shows the HTML it returns, cleaned, in a frame where no script
+// runs. It reads and picks; it never writes.
 
 import { z } from 'zod';
 import { ARCHETYPES, CANVAS_LAYOUTS } from '../canvas-layout/layout.contract.ts';
@@ -55,8 +58,11 @@ const emits = z.strictObject({ selectionChanged: variableName }).partial().optio
 
 export const WIDGET_KINDS = [
   'objectTable', 'objectList', 'propertyList', 'objectViewEmbed', 'canvasEmbed', 'chart', 'metric', 'filterControls', 'actionForm',
-  'actionButton', 'askPanel', 'approvalInbox', 'scenarioControl', 'map', 'timeline', 'markdown',
+  'actionButton', 'askPanel', 'approvalInbox', 'scenarioControl', 'map', 'timeline', 'markdown', 'custom',
 ] as const;
+
+/** A custom piece's code, at most (characters). */
+export const MAX_PIECE_CODE = 64_000;
 
 export const widget = z.discriminatedUnion('kind', [
   z.strictObject({ ...base, kind: z.literal('objectTable'), source: variableName, columns: ids(30).min(1), emits }),
@@ -97,6 +103,19 @@ export const widget = z.discriminatedUnion('kind', [
   z.strictObject({ ...base, kind: z.literal('timeline'), source: variableName }),
   /** Static text; interpolation inserts skin labels and counts, never property values: {{label:<objectTypeId>}}, {{count:<variable>}}. */
   z.strictObject({ ...base, kind: z.literal('markdown'), text: z.string().max(4_000) }),
+  /**
+   * A custom piece (8 Dec 2026): what no other kind shows, drawn by code its author or Silo's AI wrote. TypeScript
+   * defining main(data), which returns { html, css }: run by Studio in the sandbox over the rows of its sources the
+   * viewer may see (the properties named, read for them), and shown cleaned in a frame where no script runs. An element
+   * marked data-select picks a record into emits; data-action opens one of its Actions' own form for a record.
+   */
+  z.strictObject({
+    ...base, kind: z.literal('custom'),
+    sources: z.array(z.strictObject({ variable: variableName, properties: ids(30) })).min(1).max(4),
+    actions: ids(10).default([]),
+    code: z.string().min(1).max(MAX_PIECE_CODE),
+    emits,
+  }),
 ]);
 export type AppWidget = z.infer<typeof widget>;
 
@@ -104,7 +123,7 @@ export type AppWidget = z.infer<typeof widget>;
 export const WIDGET_EVENTS: Readonly<Record<AppWidget['kind'], readonly string[]>> = {
   objectTable: ['selectionChanged'], objectList: ['selectionChanged'], propertyList: [], objectViewEmbed: [], canvasEmbed: ['selectionChanged'],
   chart: ['elementSelected'], metric: [], filterControls: ['changed'], actionForm: ['submitted'], actionButton: ['clicked'], askPanel: [],
-  approvalInbox: ['decided'], scenarioControl: ['changed'], map: ['selectionChanged'], timeline: [], markdown: [],
+  approvalInbox: ['decided'], scenarioControl: ['changed'], map: ['selectionChanged'], timeline: [], markdown: [], custom: ['selectionChanged'],
 };
 
 /** The closed set of effects (35.2). An event cannot call an endpoint. */

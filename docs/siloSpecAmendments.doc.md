@@ -991,3 +991,30 @@ Tommy, 3 December: "once these are done we need to deepen the ontology". The pro
     `/api/v1/developer/typescript-sdk`. It holds the client's id and secret and runs as a local MCP server over stdio.
   - **Expiry:** an API client made in Settings › Automations names its expiry (ninety days by default), as 60.4
     requires.
+
+## The AI app builder (8 Dec 2026)
+
+Tommy: "app builder would be better if it was an ai builder which creates a draft and you can edit it later allow for
+more powerful and customisable pieces". The programme is docs/siloAppBuilder.doc.md.
+
+- **Apps drafted by Silo's AI**: amends 35.7 and 62.1.
+  - **What it does:** a person describes an app, or a change to the draft they have. Studio's worker drafts it as
+    them, from their own vocabulary in names, and saves it as the draft under the lock they read.
+  - **What the model is told:** names only (the person's vocabulary, confirmed Action types, the organisation's
+    metrics), and the app as it stands for a change.
+  - **Models and charging:** Studio may use the compile and compile_advanced roles, and is charged as Ask is.
+  - **Review:** a draft goes to review as any other does.
+  - **Undo:** a change can be undone while nobody has saved since.
+  - **Generated apps:** `apps.generated_by` takes `ai_builder`.
+- **Custom pieces**: amends 35.4 and 35.5.
+  - **What one is:** an app widget whose drawing is code, `main(data)` in TypeScript returning HTML and CSS.
+  - **Where the code runs:** never in the page. Studio runs it in the sandbox (D323: QuickJS in WebAssembly, no network,
+    no host, 3 seconds, 64 MB) over the rows its sources hold as the viewer may see them.
+  - **How it is shown:** the page cleans the HTML (allowed elements and attributes only) and shows it in a frame
+    sandboxed without scripts. The frame's own policy runs no script and loads nothing but data: images and Silo's own
+    fonts.
+  - **What it can do:** a click picks one of the rows it was given, or opens one of its declared Actions in Silo's own
+    form. It never writes.
+  - **Review:** it is reviewed with its app before anyone else runs it.
+- **Filters read today**: amends 21.13. An object set's filter may read `today`, the date in UTC as text, beside
+  `now`.

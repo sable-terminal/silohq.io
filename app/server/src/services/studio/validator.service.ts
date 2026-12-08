@@ -170,6 +170,27 @@ export function validate(raw: unknown, manifest: OntologyManifest | undefined, a
           emitsOf(t, w.emits);
           break;
         }
+        case 'custom': {
+          // Its sources and what it reads of each, its Actions declared, and a pick of one of its sources' types.
+          const seen = new Set<string>();
+          const types = w.sources.map((s, k) => {
+            if (seen.has(s.variable)) find(`${path}.sources.${k}.variable`, 'duplicate_source', `${s.variable} is read twice`);
+            seen.add(s.variable);
+            const t = needVariable(`${path}.sources.${k}.variable`, s.variable, ['objectSet', 'selection'], w.id);
+            s.properties.forEach((c, j) => needProperty(`${path}.sources.${k}.properties.${j}`, t, c, w.id));
+            return t;
+          });
+          w.actions.forEach((a, k) => {
+            if (!def.actions.includes(a)) find(`${path}.actions.${k}`, 'action_undeclared', 'the app does not declare this Action type');
+            else use('actionType', a, w.id);
+          });
+          const target = w.emits?.selectionChanged;
+          if (target !== undefined) {
+            const emitted = needVariable(`${path}.emits.selectionChanged`, target, ['selection']);
+            if (emitted !== undefined && !types.includes(emitted)) find(`${path}.emits.selectionChanged`, 'selection_type', 'the selection is of none of its sources\' types');
+          }
+          break;
+        }
         case 'objectList': {
           const t = needVariable(`${path}.source`, w.source, ['objectSet'], w.id);
           w.properties.forEach((c, k) => needProperty(`${path}.properties.${k}`, t, c, w.id));

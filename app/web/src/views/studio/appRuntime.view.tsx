@@ -27,6 +27,7 @@ import { plural } from '../../utils/format.util.ts';
 import { AskPanel, CanvasEmbed, MapWidget, ScenarioControl } from './embeds.view.tsx';
 import grid from './grid.view.module.css';
 import { NameDialog } from './kit.view.tsx';
+import { CustomPiece } from './piece.view.tsx';
 import { RuntimeContext, useExpressions, valuesOf, type AppDefinition, type AppWidget, type Narrowing, type Runtime, type Scalar } from './runtime.view.ts';
 import styles from './studio.view.module.css';
 import {
@@ -124,6 +125,7 @@ function OpenApp({ opened, version }: { opened: Opened; version: number | undefi
     setParameter: (name, value) => setParameters((p) => ({ ...p, [name]: value })),
     setNarrowing: (target, n) => setNarrowingState((s) => ({ ...s, [target]: n })),
     emit,
+    openAction: (actionTypeId, objectTypeId, objectId) => setForm({ actionTypeId, objectTypeId, objectId }),
   };
 
   const current = definition.pages.find((p) => p.id === pageParam) ?? definition.pages[0];
@@ -212,6 +214,7 @@ export function Widget({ w, disabled }: { w: AppWidget; disabled: string | undef
     case 'scenarioControl': return <ScenarioControl w={w} />;
     case 'map': return <MapWidget w={w} />;
     case 'askPanel': return <AskPanel w={w} />;
+    case 'custom': return <CustomPiece w={w} />;
     default: return <UnknownWidget kind={(w as { kind: string }).kind} />;
   }
 }

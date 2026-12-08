@@ -41,6 +41,10 @@ export interface Runtime {
   setParameter: (name: string, value: Scalar) => void;
   setNarrowing: (target: string, n: Narrowing) => void;
   emit: (widget: AppWidget, event: string, selection?: readonly string[]) => void;
+  /** Silo's own form of an Action for a record (a custom piece's data-action); absent where nothing opens (the editor). */
+  openAction: (actionTypeId: string, objectTypeId: string | undefined, objectId: string) => void;
+  /** The editor's live page: a custom piece is drawn from the code being changed, not yet saved. */
+  editing?: boolean;
 }
 
 export const RuntimeContext = createContext<Runtime | undefined>(undefined);
@@ -54,12 +58,13 @@ export function useRuntime(): Runtime {
 const PAGE_LIMIT = 200;
 
 /** One object set variable's whole answer for the viewer, read again when the parameters change or the widget is refreshed. */
-export function useRows(source: string, select: readonly string[], refresh = 0): Rows {
+export function useRows(source: string, select: readonly string[], refresh = 0, skip = false): Rows {
   const { api } = useData();
   const r = useRuntime();
   const [rows, setRows] = useState<Rows>({ state: 'loading' });
   const key = JSON.stringify([r.appId, source, [...select].sort(), r.parameters, r.version, refresh]);
   useEffect(() => {
+    if (skip) return;
     let live = true;
     setRows({ state: 'loading' });
     void (async () => {
@@ -88,7 +93,7 @@ export function useRows(source: string, select: readonly string[], refresh = 0):
       live = false;
     };
     // The key carries every input.
-  }, [key, api]);
+  }, [key, api, skip]);
   return useMemo(() => narrow(rows, r.narrowing[source]), [rows, r.narrowing, source]);
 }
 

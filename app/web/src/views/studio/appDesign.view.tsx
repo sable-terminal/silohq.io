@@ -40,6 +40,45 @@ const CANVAS_LAYOUTS = [
 ];
 const NAME = /^[a-z][A-Za-z0-9_]{0,39}$/;
 
+/** A new custom piece's code: cards of its first source's rows, each picking its record. Changed by hand or by asking Silo. */
+export const STARTER_PIECE = `// A custom piece: main(data) returns the HTML and CSS it shows. It runs on Silo's server in a sandbox,
+// with no network and no browser, over the rows each viewer may see; no script runs in what it returns.
+// data.sources.<variable> = { columns: [{ name, label, type }], rows: [{ id, values }], total }
+// data-select="<row id>" picks a row; data-action="<action name>" data-id="<row id>" opens an Action's form.
+
+function esc(value: unknown): string {
+  return String(value ?? '\u2014').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]!);
+}
+
+function main(data: any) {
+  const source: any = Object.values(data.sources)[0];
+  if (source === undefined) return { html: '<p>No source chosen.</p>', css: '' };
+  const cards = source.rows.map((row: any) =>
+    \`<button class="card" data-select="\${esc(row.id)}">\${source.columns.map((c: any) =>
+      \`<span><b>\${esc(c.label)}</b> \${esc(row.values[c.name])}</span>\`).join('')}</button>\`).join('');
+  return {
+    html: \`<div class="cards">\${cards}</div>\`,
+    css: \`.cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(180px, 1fr)); gap: 8px; padding: 2px; }
+.card { display: flex; flex-direction: column; gap: 2px; text-align: left; border: 1px solid var(--border); border-radius: 6px;
+  padding: 8px; background: var(--surface-raised); color: var(--text); }
+.card:hover { border-color: var(--accent); }
+b { color: var(--text-muted); font-weight: 500; margin-right: 4px; }\`,
+  };
+}
+`;
+
+/** The Action types an app uses (its buttons and forms, its pieces' Actions, its events), declared as the validator asks. */
+export function declareActions(def: AppDefinition): AppDefinition {
+  const used = new Set<string>();
+  for (const w of def.pages.flatMap((p) => p.widgets)) {
+    if ((w.kind === 'actionButton' || w.kind === 'actionForm') && w.actionTypeId !== '') used.add(w.actionTypeId);
+    if (w.kind === 'custom') for (const a of w.actions) used.add(a);
+  }
+  for (const e of def.events) for (const f of e.effects) if (f.kind === 'openActionForm' && f.actionTypeId !== '') used.add(f.actionTypeId);
+  const actions = [...used];
+  return actions.length === def.actions.length && actions.every((a) => def.actions.includes(a)) ? def : { ...def, actions };
+}
+
 export const blankDefinition = (sequence: number): AppDefinition => ({
   schemaVersion: '1', ontologyVersion: sequence, variables: {}, pages: [{ id: 'home', title: 'Home', widgets: [] }], events: [], functions: [], actions: [],
 });
@@ -67,6 +106,7 @@ function newWidget(kind: Kind, id: string, at: Rect, def: AppDefinition): AppWid
     map: { id, grid, kind, source: set, geoPropertyId: '' },
     canvasEmbed: { id, grid, kind, source: set, layout: 'graph_force' },
     scenarioControl: { id, grid, kind, variable: first('scenario') },
+    custom: { id, grid, kind, sources: set === '' ? [] : [{ variable: set, properties: [] }], actions: [], code: STARTER_PIECE },
   };
   return widgets[kind] as AppWidget;
 }
@@ -328,6 +368,49 @@ function PropertyChecks({ legend, properties, chosen, max, onChange }: {
   );
 }
 
+/**
+ * A custom piece's settings: what it reads (up to four sets or selections, each with the properties it is given), the
+ * Actions it may open, where a pick goes, and its code. Its code runs on Silo's server in the sandbox, never here.
+ */
+function PieceSettings({ def, widget, onChange }: { def: AppDefinition; widget: Extract<AppWidget, { kind: 'custom' }>; onChange: (w: AppWidget) => void }) {
+  const { data: vocabulary } = useVocabulary();
+  const actionTypes = useQuery('listActionTypes', { query: { status: 'confirmed' } });
+  const readable = Object.entries(def.variables).filter(([, v]) => v.kind === 'objectSet' || v.kind === 'selection');
+  const typeOf = (name: string) => {
+    const v = def.variables[name];
+    return v !== undefined && 'objectTypeId' in v ? vocabulary?.objectTypes.find((t) => t.id === v.objectTypeId) : undefined;
+  };
+  const types = new Set(widget.sources.map((s) => (def.variables[s.variable] as { objectTypeId?: string } | undefined)?.objectTypeId).filter(Boolean));
+  const setSources = (sources: typeof widget.sources) => onChange({ ...widget, sources });
+  return (
+    <div className={styles.stack}>
+      {widget.sources.map((s, i) => (
+        <fieldset key={i} className={styles.fieldset}>
+          <legend>Reads {widget.sources.length > 1 ? i + 1 : ''}</legend>
+          <div className={styles.row}>
+            <SelectField label="Variable" value={s.variable} placeholder="Choose a variable"
+              onChange={(e) => setSources(widget.sources.map((x, j) => (j === i ? { variable: e.target.value, properties: [] } : x)))}
+              options={readable.map(([n]) => ({ value: n, label: n }))} />
+            {widget.sources.length > 1 ? <IconButton size="sm" icon="trash" label={`Stop reading ${s.variable}`} onClick={() => setSources(widget.sources.filter((_x, j) => j !== i))} /> : null}
+          </div>
+          <PropertyChecks legend="Given its" properties={typeOf(s.variable)?.properties ?? []} chosen={s.properties} max={30}
+            onChange={(properties) => setSources(widget.sources.map((x, j) => (j === i ? { ...x, properties } : x)))} />
+        </fieldset>
+      ))}
+      {widget.sources.length < 4 ? <Button size="sm" icon="plus" disabled={readable.length === 0} onClick={() => setSources([...widget.sources, { variable: readable[0]?.[0] ?? '', properties: [] }])}>Read another</Button> : null}
+      <SelectField label="Picking a record puts it in" value={widget.emits?.selectionChanged ?? ''} placeholder="Nothing"
+        onChange={(e) => onChange({ ...widget, emits: e.target.value === '' ? undefined : { selectionChanged: e.target.value } })}
+        options={Object.entries(def.variables).filter(([, v]) => v.kind === 'selection' && types.has(v.objectTypeId)).map(([n]) => ({ value: n, label: n }))} />
+      <PropertyChecks legend="Actions it may open" max={10}
+        properties={(actionTypes.data?.actionTypes ?? []).filter((a) => a.current !== null && types.has(a.current.objectTypeId)).map((a) => ({ identityId: a.id, displayName: a.displayName }))}
+        chosen={widget.actions} onChange={(actions) => onChange({ ...widget, actions })} />
+      <TextArea label="Code" className={styles.code} rows={18} spellCheck={false} value={widget.code} maxLength={64_000}
+        onChange={(e) => onChange({ ...widget, code: e.target.value })}
+        hint="TypeScript: main(data) returns { html, css }. It runs on Silo's server in a sandbox, with no network, over the rows each viewer may see; no script runs in what it returns. The page shows it as you type." />
+    </div>
+  );
+}
+
 function WidgetEditor({ def, widget, onChange, onDone, onRemove }: {
   def: AppDefinition; widget: AppWidget; onChange: (w: AppWidget) => void; onDone: () => void; onRemove: () => void;
 }) {
@@ -428,6 +511,7 @@ function WidgetEditor({ def, widget, onChange, onDone, onRemove }: {
         ) : null}
         {widget.kind === 'map' ? <SelectField label="Where" value={widget.geoPropertyId} placeholder="Choose a property" onChange={(e) => patch({ geoPropertyId: e.target.value })} options={propertyOptions} /> : null}
       </div>
+      {widget.kind === 'custom' ? <PieceSettings def={def} widget={widget} onChange={(next) => onChange(next)} /> : null}
       {widget.kind === 'objectTable' ? <PropertyChecks legend="Columns" properties={props} chosen={widget.columns} max={30} onChange={(columns) => patch({ columns })} /> : null}
       {widget.kind === 'objectList' ? <PropertyChecks legend="Properties" properties={props} chosen={widget.properties} max={4} onChange={(properties) => patch({ properties })} /> : null}
       {widget.kind === 'propertyList' ? <PropertyChecks legend="Properties" properties={props} chosen={widget.properties} max={50} onChange={(properties) => patch({ properties })} /> : null}

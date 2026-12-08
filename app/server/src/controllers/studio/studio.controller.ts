@@ -23,6 +23,8 @@ import * as sharing from '../../services/studio/sharing.service.ts';
 import { TEMPLATE_CATALOGUE } from '../../services/studio/templates.service.ts';
 import type { askToChangeApp, draftApp, listAppDrafting, undoAppDrafting } from '../../contracts/studio/drafting.contract.ts';
 import * as drafting from '../../services/studio/drafting.service.ts';
+import type { renderAppPiece } from '../../contracts/studio/piece.contract.ts';
+import { renderPiece } from '../../services/studio/pieces.service.ts';
 
 export function studioController(deps: StudioDeps) {
   /** A keyed create's replay: the app as created, with its first draft. */
@@ -59,6 +61,10 @@ export function studioController(deps: StudioDeps) {
     undoAppDrafting: {
       handle: (input, ctx) => drafting.undo(deps, ctx, input.params.appId, input.params.draftingId),
     } satisfies RouteHandlers<typeof undoAppDrafting>,
+    // A custom piece drawn by its code in the sandbox, over the viewer's rows (8 Dec 2026).
+    renderAppPiece: {
+      handle: (input, ctx) => renderPiece(deps, ctx, input.params.appId, input.params.widgetId, input.body),
+    } satisfies RouteHandlers<typeof renderAppPiece>,
     getApp: { handle: (input, ctx) => apps.read(deps, ctx, input.params.appId) } satisfies RouteHandlers<typeof getApp>,
     getAppVersion: {
       handle: (input, ctx) => apps.readVersion(deps, ctx, input.params.appId, input.params.version),

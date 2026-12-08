@@ -35,7 +35,7 @@ import { appHref } from '../../navigation/links.navigation.ts';
 import { usePageContext } from '../../shell/context.shell.tsx';
 import { plural } from '../../utils/format.util.ts';
 import { hrefWith } from '../../utils/href.util.ts';
-import { blankDefinition, DefinitionEditor } from './appDesign.view.tsx';
+import { blankDefinition, declareActions, DefinitionEditor } from './appDesign.view.tsx';
 import { DraftingPanel, useDrafting } from './drafting.view.tsx';
 import { NameDialog, sharesFor } from './kit.view.tsx';
 import type { AppDefinition } from './runtime.view.ts';
@@ -218,9 +218,11 @@ function Design({ app, open, branchId, head, canEdit, layout, published }: {
   const stale = loaded !== undefined && loaded.lockVersion !== d.lockVersion;
   /** Saved: the draft's lock after it, or undefined where it was refused. */
   const save = async (): Promise<number | undefined> => {
+    // The Actions its widgets use, declared as the validator asks.
+    const declared = declareActions(def);
     const r = branchId !== undefined
-      ? await saveBranch.run({ params: { appId, branchId }, body: { definition: def as never, lockVersion: loaded?.lockVersion ?? d.lockVersion } })
-      : await saveMain.run({ params: { appId }, body: { definition: { ...def, ontologyVersion: head ?? def.ontologyVersion } as never, lockVersion: loaded?.lockVersion ?? d.lockVersion } });
+      ? await saveBranch.run({ params: { appId, branchId }, body: { definition: declared as never, lockVersion: loaded?.lockVersion ?? d.lockVersion } })
+      : await saveMain.run({ params: { appId }, body: { definition: { ...declared, ontologyVersion: head ?? declared.ontologyVersion } as never, lockVersion: loaded?.lockVersion ?? d.lockVersion } });
     if (!r.ok) return undefined;
     setDirty(false);
     setLoaded(undefined);

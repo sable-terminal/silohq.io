@@ -270,6 +270,13 @@ export function resolveNamed(named: NamedApp, lookup: Lookup, ontologyVersion: n
           });
           return [{ ...base, kind: 'markdown', text }];
         }
+        case 'custom': {
+          // Each source's properties on its own type; its Actions declared; a pick of the first source's type.
+          const sources = nw.sources.map((s, k) => ({ variable: s.variable, properties: properties(sourceType(s.variable), s.properties, `${where}.sources.${k}.properties`) }));
+          const ids = (nw.actions ?? []).map((a) => actionOf(a, where)).filter((x): x is string => x !== undefined);
+          const picks = nw.selects === undefined ? {} : { emits: { selectionChanged: selection(nw.selects, sourceType(nw.sources[0]?.variable))! } };
+          return [{ ...base, kind: 'custom', sources, actions: ids, code: nw.code, ...picks }];
+        }
       }
     }),
   }));
@@ -300,7 +307,7 @@ export function resolveNamed(named: NamedApp, lookup: Lookup, ontologyVersion: n
 /** The fewest rows a widget of a kind needs to show what it shows, a title above it where it has one. */
 const MIN_ROWS: Readonly<Record<AppWidget['kind'], number>> = {
   objectTable: 4, objectList: 4, propertyList: 3, objectViewEmbed: 4, canvasEmbed: 4, chart: 4, metric: 2, filterControls: 1, actionForm: 4,
-  actionButton: 1, askPanel: 4, approvalInbox: 3, scenarioControl: 1, map: 4, timeline: 3, markdown: 1,
+  actionButton: 1, askPanel: 4, approvalInbox: 3, scenarioControl: 1, map: 4, timeline: 3, markdown: 1, custom: 3,
 };
 
 /**
@@ -412,6 +419,10 @@ export function nameDefinition(def: AppDefinition, lookup: Lookup): { named: Nam
         case 'map': return { ...base, kind: 'map', source: x.source, location: propertyName(x.geoPropertyId) };
         case 'markdown': return {
           ...base, kind: 'markdown', text: x.text.replace(/\{\{label:([0-9a-f-]{36})\}\}/g, (_m, id: string) => `{{label:${typeName(id)}}}`),
+        };
+        case 'custom': return {
+          ...base, kind: 'custom', sources: x.sources.map((s) => ({ variable: s.variable, properties: s.properties.map(propertyName) })),
+          ...(x.actions.length === 0 ? {} : { actions: x.actions.map(actionName) }), ...selects, code: x.code,
         };
       }
     }),

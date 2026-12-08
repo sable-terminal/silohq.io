@@ -94,6 +94,33 @@ export function pagePolicy(hashes: { scripts: string[]; styles: string[] }, conn
   ].join('; ');
 }
 
+/** The page a custom piece is shown in (8 Dec 2026): framed by Silo's own pages only. */
+export const PIECE_FRAME = '/piece/index.html';
+
+/**
+ * The piece frame's own policy: no script of any kind (the frame is sandboxed without scripts too), nothing loaded
+ * from anywhere else (no fetch, no image but data:, no frame; Silo's own fonts from this origin), its inline styles only. A piece's HTML is cleaned
+ * before it is put there; this is what holds if the cleaning ever missed something.
+ */
+export function piecePolicy(): string {
+  return [
+    "default-src 'none'",
+    "script-src 'none'",
+    "style-src 'unsafe-inline'",
+    'img-src data:',
+    // Silo's own fonts, from this origin: nothing leaves by them.
+    "font-src 'self'",
+    "connect-src 'none'",
+    "media-src 'none'",
+    "frame-src 'none'",
+    "worker-src 'none'",
+    "object-src 'none'",
+    "base-uri 'none'",
+    "form-action 'none'",
+    "frame-ancestors 'self'",
+  ].join('; ');
+}
+
 /**
  * A script's own policy. A page's script ignores it, but a dedicated worker takes the policy of
  * the script it runs from (the canvas lays out in one, 29.8): it may load its chunks from this
@@ -146,7 +173,7 @@ export async function loadWebClient(root: string, options: { connectOrigins?: re
       contentType,
       etag: `"${sha256(body).slice(0, 27)}"`,
       immutable: urlPath.startsWith('/_next/static/'),
-      csp: html ? pagePolicy(inlineHashes(body.toString('utf8')), options.connectOrigins ?? [])
+      csp: urlPath === PIECE_FRAME ? piecePolicy() : html ? pagePolicy(inlineHashes(body.toString('utf8')), options.connectOrigins ?? [])
         : extension === '.js' || extension === '.mjs' ? workerPolicy(options.connectOrigins ?? []) : undefined,
     });
   }

@@ -464,3 +464,47 @@
   justify-content: space-between;
   gap: 12px;
 }
+
+/* A custom piece (8 Dec 2026): Studio's drawing of it, in a frame where no script runs, filling its cell. */
+.piece {
+  position: relative;
+  height: 100%;
+  min-height: 96px;
+}
+
+.pieceFrame {
+  display: block;
+  width: 100%;
+  height: 100%;
+  min-height: 96px;
+  border: 0;
+  background: transparent;
+}
+
+.pieceStatus {
+  position: absolute;
+  inset-block-start: 4px;
+  inset-inline-end: 4px;
+}
+
+.pieceLog {
+  max-height: 160px;
+  overflow: auto;
+  margin: 0;
+  padding: 8px;
+  border-radius: var(--radius);
+  background: var(--surface-sunken, var(--surface));
+  font-family: var(--font-mono);
+  font-size: 12px;
+  white-space: pre-wrap;
+}
+
+/* Code, as a person edits it: monospace, no wrapping of long lines. */
+.code textarea {
+  font-family: var(--font-mono);
+  font-size: 12px;
+  line-height: 1.5;
+  white-space: pre;
+  overflow-x: auto;
+  tab-size: 2;
+}

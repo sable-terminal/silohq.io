@@ -89,7 +89,8 @@ describe('Studio in a browser (spec 35)', { skip }, () => {
       // One session works through every Studio tool in two minutes, far faster than a person: the per-session limit is
       // raised here, as for the accessibility walk (it is tested in the gateway's own suite).
       { definition: createGatewayService(), name: 'gateway', env: { ...gateway.env, GATEWAY_REQUESTS_PER_SESSION: '100000' } },
-    ]);
+    // Apps drafted by Silo's AI (8 Dec 2026): the stand-in model answers Studio as a cell's models would.
+    ], { standInRoles: ['compile', 'compile_advanced'] });
     browser = await launch();
     page = await open(browser, problems);
     await page.goto(`${origin}/studio/apps/`);
@@ -118,6 +119,8 @@ describe('Studio in a browser (spec 35)', { skip }, () => {
     // An empty directory offers the same action again in its empty state.
     await page.getByRole('button', { name: button }).first().click();
     const dialog = page.getByRole('dialog', { name: button });
+    // A new app starts from a description unless a blank page is chosen (8 Dec 2026).
+    if (button === 'New app') await dialog.getByRole('radio', { name: 'A blank page' }).check();
     await dialog.getByLabel('Name', { exact: true }).fill(name);
     await dialog.getByRole('button', { name: make }).click();
   };
@@ -823,6 +826,55 @@ describe('Studio in a browser (spec 35)', { skip }, () => {
     await shown.getByText('8.3%', { exact: true }).waitFor();
     await shown.getByText('Off target (at least 50%)', { exact: true }).waitFor();
     await shot(page, 'studio-metric');
+    assert.deepEqual(problems, []);
+  });
+
+  test('an app described in words: drafted by Silo\'s AI while the editor shows it, its custom piece drawn and picking, changed by asking and undone', async () => {
+    // A custom piece's code, as the AI would write it: a card for each supplier, picking it.
+    const cards = 'function main(data: any) { const s = data.sources.suppliers; const esc = (v: unknown) => String(v ?? "").replace(/[&<>"]/g, (c) => "&#" + c.charCodeAt(0) + ";"); '
+      + 'return { html: s.rows.map((r: any) => `<button class="card" data-select="${esc(r.id)}">${esc(r.values.name)} <b>${esc(r.values.rating)}</b></button>`).join(""), css: ".card { color: var(--accent); }" }; }';
+    const app = (extra: unknown[] = []) => ({
+      variables: [{ name: 'suppliers', kind: 'objectSet', objectType: 'supplier' }],
+      pages: [{ id: 'board', title: 'Suppliers', widgets: [
+        { id: 'how_many', kind: 'metric', grid: [1, 1, 3, 2], title: 'Suppliers', source: 'suppliers', aggregate: 'count' },
+        { id: 'cards', kind: 'custom', grid: [1, 3, 8, 6], title: 'Supplier cards', sources: [{ variable: 'suppliers', properties: ['name', 'rating'] }], selects: 'picked', code: cards },
+        { id: 'detail', kind: 'propertyList', grid: [9, 3, 4, 6], title: 'Picked supplier', source: 'picked', properties: ['name', 'rating'] },
+        ...extra,
+      ] }],
+      events: [],
+    });
+    r.modelReplies.push({ name: 'Supplier board', description: 'Every supplier as a card, with the picked one beside them.', app: app(), assumptions: ['Every supplier is shown, not only the best rated.'], notDone: [] });
+    await page.goto(`${origin}/studio/apps/`);
+    await page.getByRole('button', { name: 'New app' }).first().click();
+    const dialog = page.getByRole('dialog', { name: 'New app' });
+    await dialog.getByLabel('What should the app do?').fill('A board of our suppliers, a card for each with its rating, and the picked one\'s details beside them');
+    await dialog.getByRole('button', { name: 'Draft the app' }).click();
+    await page.waitForURL(/\/studio\/apps\/\?edit=/);
+    await page.getByText('Silo drafted this app').waitFor({ timeout: 60_000 });
+    await page.getByRole('heading', { name: 'Supplier board', level: 1 }).waitFor();
+    await page.getByText('What Silo assumed (1)').click();
+    await page.getByText('Every supplier is shown, not only the best rated.').waitFor();
+    await shot(page, 'studio-drafted');
+
+    // Previewed: the piece drawn by its code on the server, shown where no script runs, and a card picks its supplier.
+    await page.getByRole('link', { name: 'Preview draft 1' }).click();
+    const piece = page.frameLocator('iframe[title="Supplier cards"]');
+    await piece.locator('[data-select]').first().waitFor({ timeout: 30_000 });
+    assert.equal(await page.locator('iframe[title="Supplier cards"]').getAttribute('sandbox'), 'allow-same-origin');
+    await piece.locator('[data-select]').first().click();
+    await section('Picked supplier').getByText('Rating').waitFor();
+    await shot(page, 'studio-piece');
+
+    // Changed by asking, and undone.
+    r.modelReplies.push({ name: 'Supplier board', description: '', app: app([{ id: 'intro', kind: 'markdown', grid: [4, 1, 9, 2], title: 'About', text: '## {{count:suppliers}} suppliers' }]), assumptions: [], notDone: [] });
+    await page.getByRole('link', { name: 'Edit' }).click();
+    await page.getByRole('textbox', { name: 'Ask Silo to change it' }).fill('Add a heading saying how many suppliers there are');
+    await page.getByRole('button', { name: 'Change it' }).click();
+    await page.getByText('Silo changed the draft as you asked').waitFor({ timeout: 60_000 });
+    await frame('Text').waitFor();
+    await page.getByRole('button', { name: 'Undo this change' }).click();
+    await toast('Undone: the draft is as it was').waitFor();
+    await frame('Text').waitFor({ state: 'detached' });
     assert.deepEqual(problems, []);
   });
 

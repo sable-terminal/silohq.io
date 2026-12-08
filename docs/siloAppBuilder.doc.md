@@ -10,8 +10,8 @@ Studio's apps were built by hand: a template bound to a type, or a blank page an
 |---|---|---|
 | B1 | **Describe it, get a draft.** "New app" opens on a box asking what the app should do. Silo's AI drafts it in the background from the person's own organisation model and the widget catalogue; the editor opens at once and shows it being built. | Done |
 | B2 | **Change it by asking.** A box above the editor takes the next change in the person's words ("add a map of depots", "show overdue orders first"). Each change is made to the draft as last saved, says what the AI assumed and could not do, and can be undone. | Done |
-| B3 | **Custom pieces.** A widget whose look and behaviour are code the AI writes (or the author edits by hand), for what the catalogue cannot show. | Next |
-| B4 | **More settings on the standard pieces.** Titles (done in B1), sorting, colour rules for rows, number formats, thresholds on metrics, top N on charts. | Next |
+| B3 | **Custom pieces.** A widget whose look is code the AI writes (or the author edits by hand), for what the catalogue cannot show. | Done |
+| B4 | **More settings on the standard pieces.** Done: titles; tables and lists show a linked record's name in place of its key, and values formatted by type. Next: sorting, colour rules for rows, number formats, thresholds on metrics, top N on charts. | Part done |
 
 ## How a draft is made (B1, B2)
 
@@ -26,7 +26,30 @@ Studio's apps were built by hand: a template bound to a type, or a blank page an
 
 It never guesses how a system writes a value. A property's words are used only where the organisation listed them (an enum's declared meanings, D409) or the person wrote them in their request. Where it would need a word it does not know ("which status means open"), it puts that property among the filter controls so people pick from the values their records hold, and says so. Filters may read `today`, the date in UTC as text, so `object.due_date < today` is "due before today" (added to every object set filter, 8 Dec 2026).
 
+## Custom pieces (B3)
+
+- A piece is TypeScript defining `main(data)`, which returns `{ html, css }`. `data` holds:
+  - each source's rows, the values the viewer may see, a linked record's key as its name;
+  - what is picked;
+  - its Actions, by name;
+  - its size and theme.
+- **Where the code runs:** never in the page. Studio runs it in the sandbox (`utils/sandbox.util.ts`: QuickJS compiled
+  to WebAssembly, its own worker, no network, no host, 3 seconds, 64 MB).
+- **How it is shown:** the page cleans the HTML it returns (allowed elements and attributes only) and writes it into a
+  frame sandboxed without scripts (`/piece/`). The gateway gives that frame its own policy: no script, no fetch, no
+  image but data:, no frame, Silo's own fonts only, inline styles only.
+- **Interaction:**
+  - `data-select` picks one of the rows it was given;
+  - `data-action` opens one of its declared Actions in Silo's own form;
+  - it never writes.
+- **Checked on 4100 with a hostile piece:** it tried scripts, outside images, CSS url(), @import, fonts, links, forms,
+  frames, meta refresh, prefetch, object and embed. No request left the page, no script ran, and no dialog opened.
+- **Review:** a piece is reviewed with its app (another person approves a version before it is published).
+- **Editing:** an editor previewing a draft sends code not yet saved; it runs as theirs, over their own rows.
+
 ## Known gaps
 
-- A table shows a record's own fields only: a purchase order's supplier shows as its id, not the supplier's name. Linked columns need the executor to read through a link for each row.
+- A table shows a record's own fields. A linked record's key shows as that record's name where Silo knows the link
+  (D388), but other fields of a linked record need the executor to read through the link for each row.
 - A layout (object view) and a branch's draft are changed by hand only.
+- No organisation switch yet to turn custom pieces off: an organisation that wants none relies on review.

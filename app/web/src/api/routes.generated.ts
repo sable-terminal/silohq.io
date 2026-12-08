@@ -714,6 +714,7 @@ export const ROUTES = {
   renameConnection: { method: 'PATCH', path: '/api/v1/connect/connections/:connectionId', keyed: false, session: 'complete', access: 'service', writes: true },
   renameOrganisation: { method: 'PUT', path: '/api/v1/admin/organisation/name', keyed: false, session: 'complete', access: { permission: 'org.logo.manage' }, writes: true },
   renameWorkspaceView: { method: 'PATCH', path: '/api/v1/workspace/views/:viewId', keyed: false, session: 'complete', access: 'own', writes: true },
+  renderAppPiece: { method: 'POST', path: '/api/v1/studio/apps/:appId/pieces/:widgetId', keyed: false, session: 'complete', access: 'own', writes: false, timeoutMs: 20000 },
   replaceMyFile: { method: 'PUT', path: '/api/v1/my-model/sources/:sourceId/file', keyed: true, session: 'complete', access: 'own', writes: true, timeoutMs: 120000 },
   replyToSupportTicket: { method: 'POST', path: '/api/v1/support/tickets/:ticketId/messages', keyed: false, session: 'complete', access: 'service', writes: true },
   requestAllowlistEntry: { method: 'POST', path: '/api/v1/actions/connections/:connectionId/actuation-allowlist/requests', keyed: false, session: 'complete', access: 'service', writes: true },
@@ -1645,6 +1646,7 @@ export interface Routes {
   renameConnection: typeof m10.renameConnectionRoute;
   renameOrganisation: typeof m3.renameOrganisation;
   renameWorkspaceView: typeof m38.renameWorkspaceView;
+  renderAppPiece: typeof m34.renderAppPiece;
   replaceMyFile: typeof m38.replaceMyFile;
   replyToSupportTicket: typeof m35.replyToSupportTicket;
   requestAllowlistEntry: typeof m2.requestAllowlistEntry;

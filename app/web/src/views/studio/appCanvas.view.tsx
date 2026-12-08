@@ -65,7 +65,7 @@ export function AppCanvas({ appId, version, def, saved, page, readOnly, selected
     appId, version, definition: def, parameters, selections: {}, narrowing: {},
     visible: () => true, refreshOf: () => 0,
     setParameter: (name, value) => setParameters((p) => ({ ...p, [name]: value })),
-    setNarrowing: () => undefined, emit: () => undefined,
+    setNarrowing: () => undefined, emit: () => undefined, openAction: () => undefined, editing: true,
   }), [appId, version, def, parameters]);
   const [drag, setDrag] = useState<{ id: string; rect: Rect } | undefined>();
   const [said, say] = useState('');

@@ -24,13 +24,14 @@ export const KINDS: readonly { kind: Kind; label: string; hint: string; icon: Ic
   { kind: 'map', label: 'Map', hint: 'A set where its objects are', icon: 'map', size: [6, 8] },
   { kind: 'canvasEmbed', label: 'Clone Canvas', hint: 'A set as live clones', icon: 'clones', size: [12, 8] },
   { kind: 'scenarioControl', label: 'Scenario control', hint: 'Choose a scenario branch', icon: 'scenarios', size: [4, 2] },
+  { kind: 'custom', label: 'Custom piece', hint: 'Drawn by code you or Silo write, for what nothing else shows', icon: 'code', size: [6, 6] },
 ];
 
 /** Each kind's events, as the definition allows them (definition.contract.ts WIDGET_EVENTS; a test keeps the two the same). */
 export const WIDGET_EVENTS: Readonly<Record<Kind, readonly string[]>> = {
   objectTable: ['selectionChanged'], objectList: ['selectionChanged'], propertyList: [], objectViewEmbed: [], canvasEmbed: ['selectionChanged'],
   chart: ['elementSelected'], metric: [], filterControls: ['changed'], actionForm: ['submitted'], actionButton: ['clicked'], askPanel: [],
-  approvalInbox: ['decided'], scenarioControl: ['changed'], map: ['selectionChanged'], timeline: [], markdown: [],
+  approvalInbox: ['decided'], scenarioControl: ['changed'], map: ['selectionChanged'], timeline: [], markdown: [], custom: ['selectionChanged'],
 };
 
 /** An event as a sentence ends: "When the table …". */
@@ -50,5 +51,6 @@ export function summaryOf(w: AppWidget): string {
   if ('source' in w) return w.source ?? '';
   if ('target' in w) return w.target;
   if (w.kind === 'scenarioControl') return w.variable;
+  if (w.kind === 'custom') return w.sources.map((s) => s.variable).join(', ');
   return '';
 }

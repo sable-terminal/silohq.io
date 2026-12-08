@@ -42,6 +42,7 @@ function boundProperties(w: AppWidget): string[] {
     case 'chart': return [...(w.measure.property === undefined ? [] : [w.measure.property]), ...(w.groupBy === undefined ? [] : [w.groupBy])];
     case 'metric': return w.property === undefined ? [] : [w.property];
     case 'map': return [w.geoPropertyId];
+    case 'custom': return w.sources.flatMap((s) => s.properties);
     default: return [];
   }
 }
@@ -115,7 +116,7 @@ export async function renderFor(deps: StudioDeps, ctx: Context, def: AppDefiniti
         set('unavailable', `unavailable since ontology version ${main.version.sequence}`);
         return w;
       }
-      const source = 'source' in w ? w.source : 'target' in w ? w.target : undefined;
+      const source = 'source' in w ? w.source : 'target' in w ? w.target : w.kind === 'custom' ? w.sources.find((s) => !variableVisible(s.variable))?.variable : undefined;
       if (source !== undefined && !variableVisible(source)) {
         set('unavailable', 'not visible to you');
         return w;
@@ -143,6 +144,11 @@ export async function renderFor(deps: StudioDeps, ctx: Context, def: AppDefiniti
       if (w.kind === 'objectList') {
         set('reduced', 'part of it is not visible to you');
         return { ...w, properties: w.properties.filter((p) => visibleProperty.has(p)) };
+      }
+      if (w.kind === 'custom') {
+        // It draws what it is given: a property withheld from the viewer is not read for it.
+        set('reduced', 'part of it is not visible to you');
+        return { ...w, sources: w.sources.map((s) => ({ ...s, properties: s.properties.filter((p) => visibleProperty.has(p)) })) };
       }
       if (w.kind === 'filterControls') {
         set('reduced', 'part of it is not visible to you');

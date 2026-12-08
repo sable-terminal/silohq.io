@@ -16,6 +16,7 @@ import { useVocabulary } from '../../hooks/vocabulary.hook.ts';
 import { groupedResult } from '../../results/grouped.result.ts';
 import { ResultView } from '../../results/result.result.tsx';
 import { formatNumber, plural } from '../../utils/format.util.ts';
+import { columnValue, type ShownColumn } from '../../utils/value.util.ts';
 import { ActionForm, ObjectPanel } from '../explorer/object.view.tsx';
 import { StartAnalysis } from '../explorer/start.view.tsx';
 import { metricValue, targetWords } from '../ontology/metricWords.view.ts';
@@ -23,12 +24,13 @@ import { ApprovalInbox as Inbox } from '../governance/approvals.view.tsx';
 import { labelOf, useRows, useRuntime, useSelected, type Of, type ResultObject, type Rows } from './runtime.view.ts';
 import styles from './studio.view.module.css';
 
-function Value({ o, apiName }: { o: ResultObject; apiName: string | undefined }) {
+/** A value as the app shows it: formatted by its type, a linked record's key as that record's name (D388), an amount in its currency. */
+function Value({ o, apiName, column }: { o: ResultObject; apiName: string | undefined; column?: ShownColumn | undefined }) {
   if (apiName === undefined) return <span className={styles.muted}>—</span>;
   if (o.disputed.includes(apiName)) return <span className={styles.muted}>Systems disagree</span>;
   if (o.masked.includes(apiName) || o.redacted.includes(apiName)) return <span className={styles.muted}>Not visible to you</span>;
   const v = o.values[apiName];
-  return v === null || v === undefined ? <span className={styles.muted}>—</span> : <>{typeof v === 'object' ? JSON.stringify(v) : String(v)}</>;
+  return v === null || v === undefined ? <span className={styles.muted}>—</span> : <>{typeof v === 'object' ? JSON.stringify(v) : columnValue(column, v, o.values)}</>;
 }
 
 /** Why a widget's set has no answer: still reading, refused at a bound, or failed. */
@@ -40,6 +42,7 @@ export function Unanswered({ rows }: { rows: Exclude<Rows, { state: 'answer' }> 
 
 const apiOf = (rows: Extract<Rows, { state: 'answer' }>, identityId: string | undefined) =>
   identityId === undefined ? undefined : rows.columns.find((c) => c.property === identityId)?.apiName;
+const columnOf = (rows: Extract<Rows, { state: 'answer' }>, identityId: string) => rows.columns.find((c) => c.property === identityId);
 
 export function ObjectTable({ w }: { w: Of<'objectTable'> }) {
   const r = useRuntime();
@@ -57,8 +60,8 @@ export function ObjectTable({ w }: { w: Of<'objectTable'> }) {
           <tr key={o.id} aria-selected={into === undefined ? undefined : picked.has(o.id)} className={picked.has(o.id) ? styles.picked : undefined}>
             {w.columns.map((c, i) => (
               <td key={c}>{i === 0 && into !== undefined
-                ? <button type="button" className={styles.rowButton} onClick={() => r.emit(w, 'selectionChanged', [o.id])}><Value o={o} apiName={apiOf(rows, c)} /></button>
-                : <Value o={o} apiName={apiOf(rows, c)} />}</td>
+                ? <button type="button" className={styles.rowButton} onClick={() => r.emit(w, 'selectionChanged', [o.id])}><Value o={o} apiName={apiOf(rows, c)} column={columnOf(rows, c)} /></button>
+                : <Value o={o} apiName={apiOf(rows, c)} column={columnOf(rows, c)} />}</td>
             ))}
           </tr>
         ))}</tbody>
@@ -84,7 +87,7 @@ export function ObjectList({ w }: { w: Of<'objectList'> }) {
           ? <button type="button" className={styles.rowButton} aria-pressed={picked.has(o.id)} onClick={() => r.emit(w, 'selectionChanged', [o.id])}><Value o={o} apiName={title} /></button>
           : <strong><Value o={o} apiName={title} /></strong>}
         {w.properties.length > 0 ? (
-          <dl className={styles.facts}>{w.properties.map((p) => <Fragment key={p}><dt>{lookup?.propertyName(p) ?? 'Withheld'}</dt><dd><Value o={o} apiName={apiOf(rows, p)} /></dd></Fragment>)}</dl>
+          <dl className={styles.facts}>{w.properties.map((p) => <Fragment key={p}><dt>{lookup?.propertyName(p) ?? 'Withheld'}</dt><dd><Value o={o} apiName={apiOf(rows, p)} column={columnOf(rows, p)} /></dd></Fragment>)}</dl>
         ) : null}
       </li>
     ))}</ul>

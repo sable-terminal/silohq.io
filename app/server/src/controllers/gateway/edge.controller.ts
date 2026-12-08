@@ -85,7 +85,11 @@ function webClient(client: WebClient): RequestHandler {
     if (file.csp !== undefined) res.setHeader('content-security-policy', file.csp);
     // A page may be framed by Silo's own pages (the split screen, D346), and by no other site;
     // the API and every other file keep DENY from the security headers.
-    if (file.contentType.startsWith('text/html')) res.setHeader('x-frame-options', 'SAMEORIGIN');
+    if (file.contentType.startsWith('text/html')) {
+      res.setHeader('x-frame-options', 'SAMEORIGIN');
+      // No name looked up ahead of a link (a custom piece's frame, 8 Dec 2026, above all): nothing leaves by DNS.
+      res.setHeader('x-dns-prefetch-control', 'off');
+    }
     if (status === 200 && req.headers['if-none-match'] === file.etag) {
       res.status(304).end();
       return;

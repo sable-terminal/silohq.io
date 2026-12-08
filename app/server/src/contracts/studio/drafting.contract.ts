@@ -15,7 +15,7 @@ import { ARCHETYPES, CANVAS_LAYOUTS } from '../canvas-layout/layout.contract.ts'
 import { EFFORTS } from '../compile/compile.contract.ts';
 import { defineContract } from '../endpoint.contract.ts';
 import { appVersionView, appView } from './app.contract.ts';
-import { gridPlacement } from './definition.contract.ts';
+import { gridPlacement, MAX_PIECE_CODE } from './definition.contract.ts';
 
 // ----------------------------------------------------------------------------- an app in names
 
@@ -64,6 +64,11 @@ export const namedWidget = z.discriminatedUnion('kind', [
   w('map', { source: variableName, location: name }),
   w('timeline', { source: variableName }),
   w('markdown', { text: z.string().max(4_000) }),
+  /** A custom piece: TypeScript main(data) returning { html, css }, over its sources' rows (definition.contract.ts). */
+  w('custom', {
+    sources: z.array(z.strictObject({ variable: variableName, properties: names(30) })).min(1).max(4),
+    actions: names(10).optional(), selects: variableName.optional(), code: z.string().min(1).max(MAX_PIECE_CODE),
+  }),
 ]);
 export type NamedWidget = z.infer<typeof namedWidget>;
 

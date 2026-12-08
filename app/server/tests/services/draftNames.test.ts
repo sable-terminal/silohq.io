@@ -174,4 +174,25 @@ describe('an app in names, found again', () => {
       ['wide', [10, 3, 3, 4]],
     ]);
   });
+
+  test('a custom piece in names: what each source reads found on its own type, its Actions declared, its pick of its type', () => {
+    const piece = namedApp.parse({
+      variables: [{ name: 'vehicles', kind: 'objectSet', objectType: 'vehicle' }],
+      pages: [{ id: 'p', title: 'P', widgets: [{
+        id: 'grid', kind: 'custom', grid: [1, 1, 12, 6], title: 'Readiness', sources: [{ variable: 'vehicles', properties: ['registration', 'Status'] }],
+        actions: ['set_vehicle_status'], selects: 'picked', code: 'function main(data: any) { return { html: "", css: "" }; }',
+      }] }], events: [],
+    });
+    const { definition, problems } = resolveNamed(piece, lookup, 7);
+    assert.deepEqual(problems, []);
+    assert.deepEqual(definition.pages[0]!.widgets[0], {
+      id: 'grid', grid: [1, 1, 12, 6], title: 'Readiness', kind: 'custom', sources: [{ variable: 'vehicles', properties: [REG, STATUS] }],
+      actions: [ACT], code: 'function main(data: any) { return { html: "", css: "" }; }', emits: { selectionChanged: 'picked' },
+    });
+    assert.deepEqual(definition.actions, [ACT]);
+    assert.deepEqual(validate(definition, manifest, facts).findings, []);
+    // Named again for a change, as it was.
+    const { named, hidden } = nameDefinition(definition, lookup);
+    assert.deepEqual(resolveNamed(namedApp.parse(named), lookup, 7, hidden).definition, definition);
+  });
 });
