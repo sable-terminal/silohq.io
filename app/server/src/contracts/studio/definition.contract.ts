@@ -65,7 +65,17 @@ export const WIDGET_KINDS = [
 export const MAX_PIECE_CODE = 64_000;
 
 export const widget = z.discriminatedUnion('kind', [
-  z.strictObject({ ...base, kind: z.literal('objectTable'), source: variableName, columns: ids(30).min(1), emits }),
+  z.strictObject({
+    ...base, kind: z.literal('objectTable'), source: variableName, columns: ids(30).min(1), emits,
+    /** B4 (8 Dec 2026): the order it opens in, by one of its columns; the viewer may sort it another way. */
+    sort: z.strictObject({ property: z.uuid(), direction: z.enum(['asc', 'desc']) }).optional(),
+    /** B4: a row coloured where one of its values meets a rule (the first rule met wins), saying why on the row. */
+    rowRules: z.array(z.strictObject({
+      property: z.uuid(), op: z.enum(['eq', 'neq', 'gt', 'gte', 'lt', 'lte', 'contains']),
+      value: z.union([z.string().max(200), z.number(), z.boolean()]), tone: z.enum(['danger', 'warn', 'ok', 'info']),
+      label: z.string().trim().min(1).max(60).optional(),
+    })).max(10).optional(),
+  }),
   z.strictObject({ ...base, kind: z.literal('objectList'), source: variableName, properties: ids(4), emits }),
   z.strictObject({ ...base, kind: z.literal('propertyList'), source: variableName, properties: ids(50).min(1) }),
   z.strictObject({ ...base, kind: z.literal('objectViewEmbed'), source: variableName }),
@@ -76,6 +86,8 @@ export const widget = z.discriminatedUnion('kind', [
     groupBy: z.uuid().optional(),
     /** The author's override of the archetype chosen by structure (31.4), recorded. */
     archetype: z.enum(ARCHETYPES).optional(),
+    /** B4: only the N largest groups by its measure, the rest said and not drawn. */
+    topN: z.int().min(1).max(50).optional(),
   }),
   /**
    * One number: a measure of a set, or (D423) one of the organisation's metrics, defined once on the ontology and worked
@@ -85,6 +97,11 @@ export const widget = z.discriminatedUnion('kind', [
     ...base, kind: z.literal('metric'), source: variableName.optional(),
     aggregate: z.enum(['count', 'sum', 'avg', 'min', 'max']), property: z.uuid().optional(), functionId: z.uuid().optional(),
     metricId: z.uuid().optional(),
+    /** B4: how the number is written: a plain number, whole, pounds, or a percentage (of 100); decimals shown. */
+    format: z.enum(['number', 'integer', 'money', 'percent']).optional(),
+    decimals: z.int().min(0).max(4).optional(),
+    /** B4: where it is coloured: warn and danger at or beyond each figure, above or below as the author says. */
+    thresholds: z.strictObject({ direction: z.enum(['above', 'below']), warn: z.number().optional(), danger: z.number().optional() }).optional(),
   }),
   z.strictObject({ ...base, kind: z.literal('filterControls'), target: variableName, facets: ids(20), search: z.boolean().default(false), period: z.uuid().optional() }),
   z.strictObject({ ...base, kind: z.literal('actionForm'), actionTypeId: z.uuid(), params: z.record(z.string(), variableName).default({}) }),

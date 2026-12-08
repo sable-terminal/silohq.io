@@ -80,6 +80,22 @@ describe('the validator (spec 35.1, 35.2)', () => {
     assert.deepEqual([...out.references.function.get(FN)!], ['risk']);
   });
 
+  test('B4: a table sorted and coloured by its own columns, a chart\'s top groups, a metric\'s format and thresholds in order', () => {
+    const raw = good();
+    const table = raw.pages[0]!.widgets[0] as Record<string, unknown>;
+    table['sort'] = { property: PRESSURE, direction: 'desc' };
+    table['rowRules'] = [{ property: PRESSURE, op: 'gt', value: 8, tone: 'danger', label: 'Over pressure' }];
+    const metric = raw.pages[0]!.widgets[2] as Record<string, unknown>;
+    metric['format'] = 'number';
+    metric['decimals'] = 1;
+    metric['thresholds'] = { direction: 'above', warn: 6, danger: 8 };
+    assert.deepEqual(codes(raw), []);
+    table['sort'] = { property: SERVICED, direction: 'asc' };
+    table['rowRules'] = [{ property: SERVICED, op: 'lt', value: '2026-01-01', tone: 'warn' }];
+    metric['thresholds'] = { direction: 'above', warn: 8, danger: 6 };
+    assert.deepEqual(codes(raw).sort(), ['pages.0.widgets.0.rowRules.0.property:rule_column', 'pages.0.widgets.0.sort.property:sort_column', 'pages.0.widgets.2.thresholds:thresholds_order']);
+  });
+
   test('D395: an Ask panel may name the AI agent it asks; an agent named by anything but an id is a finding', () => {
     const raw = good();
     (raw.pages[0]!.widgets as unknown[]).push({ id: 'ask', kind: 'askPanel', scope: ['pumps'], aiAgentId: u(77), grid: [1, 14, 12, 3] });

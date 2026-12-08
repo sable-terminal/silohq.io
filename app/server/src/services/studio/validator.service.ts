@@ -167,6 +167,11 @@ export function validate(raw: unknown, manifest: OntologyManifest | undefined, a
         case 'objectTable': {
           const t = needVariable(`${path}.source`, w.source, ['objectSet'], w.id);
           w.columns.forEach((c, k) => needProperty(`${path}.columns.${k}`, t, c, w.id));
+          // Sorted and coloured by its own columns only: what it shows is what it is ordered and coloured by.
+          if (w.sort !== undefined && !w.columns.includes(w.sort.property)) find(`${path}.sort.property`, 'sort_column', 'it is sorted by one of its own columns');
+          (w.rowRules ?? []).forEach((rule, k) => {
+            if (!w.columns.includes(rule.property)) find(`${path}.rowRules.${k}.property`, 'rule_column', 'a row is coloured by one of its own columns');
+          });
           emitsOf(t, w.emits);
           break;
         }
@@ -217,6 +222,11 @@ export function validate(raw: unknown, manifest: OntologyManifest | undefined, a
           break;
         }
         case 'metric': {
+          // B4: danger lies beyond warn, in the direction the author gave.
+          const th = w.thresholds;
+          if (th !== undefined && th.warn !== undefined && th.danger !== undefined && (th.direction === 'above' ? th.danger < th.warn : th.danger > th.warn)) {
+            find(`${path}.thresholds`, 'thresholds_order', `danger is ${th.direction === 'above' ? 'at or above' : 'at or below'} warn`);
+          }
           // D423: one of the organisation's metrics, or a measure of a set; never both.
           if (w.metricId !== undefined) {
             if (w.source !== undefined || w.property !== undefined || w.functionId !== undefined) {

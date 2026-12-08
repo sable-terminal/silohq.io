@@ -48,3 +48,23 @@ describe('a conversation composed into a board (WS2)', () => {
     assert.ok(composeFromAsk('Long', Array.from({ length: 100 }, (_, i) => `Question number ${i} about something long enough to fill the space quickly`)).length <= 2_000);
   });
 });
+
+describe('app widget settings (B4)', () => {
+  test('rows coloured by the first rule met, sorted with values that are not there last, metrics written and toned, top groups', async () => {
+    const { meets, rowRule, sortRows, metricText, thresholdTone, topGroups } = await import('../src/views/studio/widgetRules.view.ts');
+    assert.equal(meets({ property: 'p', op: 'gt', value: 8, tone: 'danger' }, '9.5'), true);
+    assert.equal(meets({ property: 'p', op: 'gt', value: 8, tone: 'danger' }, null), false);
+    assert.equal(meets({ property: 'p', op: 'eq', value: 'Late', tone: 'warn' }, 'late'), true);
+    assert.equal(meets({ property: 'p', op: 'contains', value: 'hold', tone: 'warn' }, 'On hold'), true);
+    assert.equal(rowRule([{ property: 'a', op: 'lt', value: 0, tone: 'danger' }, { property: 'a', op: 'lt', value: 10, tone: 'warn' }], () => 5)?.tone, 'warn');
+    assert.deepEqual(sortRows([{ v: 2 }, { v: null }, { v: 10 }], (r) => r.v, 'desc').map((r) => r.v), [10, 2, null]);
+    assert.equal(metricText(1234.5, 'money', undefined), '£1,235');
+    assert.equal(metricText(12.345, 'percent', 1), '12.3%');
+    assert.equal(metricText(7.25, 'integer', 2), '7');
+    assert.equal(thresholdTone(9, { direction: 'above', warn: 6, danger: 8 }), 'danger');
+    assert.equal(thresholdTone(3, { direction: 'below', warn: 5 }), 'warn');
+    assert.equal(thresholdTone(7, { direction: 'below', warn: 5 }), undefined);
+    const g = (n: number) => ({ measures: { m: n } });
+    assert.deepEqual(topGroups([g(1), g(9), g(4), g(7)], 2), { kept: [g(9), g(7)], left: 2 });
+  });
+});

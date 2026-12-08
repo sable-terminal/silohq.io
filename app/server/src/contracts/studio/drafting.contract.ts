@@ -48,13 +48,25 @@ const w = <K extends string, S extends z.ZodRawShape>(kind: K, shape: S) => z.st
 
 /** A widget, named: each binds variables by name and properties by their names on the source's type. */
 export const namedWidget = z.discriminatedUnion('kind', [
-  w('objectTable', { source: variableName, columns: names(30).min(1), selects: variableName.optional() }),
+  w('objectTable', {
+    source: variableName, columns: names(30).min(1), selects: variableName.optional(),
+    /** B4: the order it opens in and rows coloured by rules, both over its own columns, by name. */
+    sort: z.strictObject({ column: name, direction: z.enum(['asc', 'desc']) }).optional(),
+    rowRules: z.array(z.strictObject({
+      column: name, op: z.enum(['eq', 'neq', 'gt', 'gte', 'lt', 'lte', 'contains']), value: z.union([z.string().max(200), z.number(), z.boolean()]),
+      tone: z.enum(['danger', 'warn', 'ok', 'info']), label: z.string().trim().min(1).max(60).optional(),
+    })).max(10).optional(),
+  }),
   w('objectList', { source: variableName, properties: names(4), selects: variableName.optional() }),
   w('propertyList', { source: variableName, properties: names(50).min(1) }),
   w('objectViewEmbed', { source: variableName }),
   w('canvasEmbed', { source: variableName, layout: z.enum(CANVAS_LAYOUTS), selects: variableName.optional() }),
-  w('chart', { source: variableName, aggregate: z.enum(AGGREGATES), measure: name.optional(), groupBy: name.optional(), archetype: z.enum(ARCHETYPES).optional() }),
-  w('metric', { source: variableName.optional(), aggregate: z.enum(AGGREGATES), measure: name.optional(), metric: name.optional() }),
+  w('chart', { source: variableName, aggregate: z.enum(AGGREGATES), measure: name.optional(), groupBy: name.optional(), archetype: z.enum(ARCHETYPES).optional(), topN: z.int().min(1).max(50).optional() }),
+  w('metric', {
+    source: variableName.optional(), aggregate: z.enum(AGGREGATES), measure: name.optional(), metric: name.optional(),
+    format: z.enum(['number', 'integer', 'money', 'percent']).optional(), decimals: z.int().min(0).max(4).optional(),
+    thresholds: z.strictObject({ direction: z.enum(['above', 'below']), warn: z.number().optional(), danger: z.number().optional() }).optional(),
+  }),
   w('filterControls', { target: variableName, facets: names(20), search: z.boolean(), period: name.optional() }),
   w('actionForm', { action: name, target: variableName.optional() }),
   w('actionButton', { action: name, target: variableName.optional(), label: words(60) }),

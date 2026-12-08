@@ -508,3 +508,13 @@
   overflow-x: auto;
   tab-size: 2;
 }
+
+/* B4: a row coloured by its rule, with the rule's words; a metric past its thresholds. */
+.dataTable tr[data-tone="danger"] td { background: var(--danger-soft, rgb(220 38 38 / 8%)); }
+.dataTable tr[data-tone="warn"] td { background: var(--warn-soft, rgb(217 119 6 / 10%)); }
+.dataTable tr[data-tone="ok"] td { background: var(--ok-soft, rgb(22 163 74 / 8%)); }
+.dataTable tr[data-tone="info"] td { background: var(--info-soft, rgb(37 99 235 / 8%)); }
+.ruleLabel { margin-left: 8px; font-size: var(--text-xs); color: var(--text-muted); }
+.metric[data-tone="danger"] .metricValue { color: var(--danger, #b42318); }
+.metric[data-tone="warn"] .metricValue { color: var(--warn, #b45309); }
+.metricTone { margin: 0; font-size: var(--text-xs); color: var(--text-muted); }

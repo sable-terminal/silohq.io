@@ -513,6 +513,13 @@ function WidgetEditor({ def, widget, onChange, onDone, onRemove }: {
       </div>
       {widget.kind === 'custom' ? <PieceSettings def={def} widget={widget} onChange={(next) => onChange(next)} /> : null}
       {widget.kind === 'objectTable' ? <PropertyChecks legend="Columns" properties={props} chosen={widget.columns} max={30} onChange={(columns) => patch({ columns })} /> : null}
+      {widget.kind === 'objectTable' ? <TableSettings widget={widget} names={(id) => props.find((p) => p.identityId === id)?.displayName ?? id} onChange={(next) => patch(next)} /> : null}
+      {widget.kind === 'metric' && widget.metricId === undefined ? <MetricSettings widget={widget} onChange={(next) => patch(next)} /> : null}
+      {widget.kind === 'chart' ? (
+        <TextField label="Largest groups only (optional)" type="number" min={1} max={50} value={widget.topN ?? ''} placeholder="All groups"
+          hint="Draws only this many groups, the largest by the measure; the chart says how many it leaves out."
+          onChange={(e) => patch({ topN: e.target.value === '' ? undefined : Math.min(50, Math.max(1, Number(e.target.value) || 1)) })} />
+      ) : null}
       {widget.kind === 'objectList' ? <PropertyChecks legend="Properties" properties={props} chosen={widget.properties} max={4} onChange={(properties) => patch({ properties })} /> : null}
       {widget.kind === 'propertyList' ? <PropertyChecks legend="Properties" properties={props} chosen={widget.properties} max={50} onChange={(properties) => patch({ properties })} /> : null}
       {widget.kind === 'filterControls' ? (
@@ -542,3 +549,65 @@ function WidgetEditor({ def, widget, onChange, onDone, onRemove }: {
   );
 }
 
+
+type TableWidget = Extract<AppWidget, { kind: 'objectTable' }>;
+type MetricWidget = Extract<AppWidget, { kind: 'metric' }>;
+const OPS: { value: NonNullable<TableWidget['rowRules']>[number]['op']; label: string }[] = [
+  { value: 'eq', label: 'is' }, { value: 'neq', label: 'is not' }, { value: 'gt', label: 'is more than' }, { value: 'gte', label: 'is at least' },
+  { value: 'lt', label: 'is less than' }, { value: 'lte', label: 'is at most' }, { value: 'contains', label: 'contains' },
+];
+const TONES: { value: 'danger' | 'warn' | 'ok' | 'info'; label: string }[] = [{ value: 'danger', label: 'Red' }, { value: 'warn', label: 'Amber' }, { value: 'ok', label: 'Green' }, { value: 'info', label: 'Blue' }];
+
+/** B4: the order a table opens in, and rows coloured by rules over its own columns (each with the words shown on the row). */
+function TableSettings({ widget, names, onChange }: { widget: TableWidget; names: (id: string) => string; onChange: (next: Partial<TableWidget>) => void }) {
+  const columns = widget.columns.map((c) => ({ value: c, label: names(c) }));
+  const rules = widget.rowRules ?? [];
+  const setRule = (i: number, next: Partial<(typeof rules)[number]>) => onChange({ rowRules: rules.map((r, j) => (j === i ? { ...r, ...next } : r)) });
+  return (
+    <fieldset className={styles.fieldset}>
+      <legend>Order and colours</legend>
+      <div className={styles.narrowFields}>
+        <SelectField label="Sorted by" value={widget.sort?.property ?? ''} placeholder="As read" options={columns}
+          onChange={(e) => onChange({ sort: e.target.value === '' ? undefined : { property: e.target.value, direction: widget.sort?.direction ?? 'desc' } })} />
+        <SelectField label="Direction" value={widget.sort?.direction ?? 'desc'} disabled={widget.sort === undefined}
+          options={[{ value: 'desc', label: 'Largest first' }, { value: 'asc', label: 'Smallest first' }]}
+          onChange={(e) => widget.sort !== undefined && onChange({ sort: { ...widget.sort, direction: e.target.value as 'asc' | 'desc' } })} />
+      </div>
+      {rules.map((r, i) => (
+        <div key={i} className={styles.narrowFields}>
+          <SelectField label="Where" value={r.property} options={columns} onChange={(e) => setRule(i, { property: e.target.value })} />
+          <SelectField label="Rule" value={r.op} options={OPS} onChange={(e) => setRule(i, { op: e.target.value as typeof r.op })} />
+          <TextField label="Value" value={String(r.value)} onChange={(e) => setRule(i, { value: e.target.value.trim() !== '' && Number.isFinite(Number(e.target.value)) ? Number(e.target.value) : e.target.value })} />
+          <SelectField label="Colour" value={r.tone} options={TONES} onChange={(e) => setRule(i, { tone: e.target.value as typeof r.tone })} />
+          <TextField label="Says" value={r.label ?? ''} placeholder="Over pressure" maxLength={60} onChange={(e) => setRule(i, { label: e.target.value.trim() === '' ? undefined : e.target.value })} />
+          <Button size="sm" variant="ghost" icon="trash" onClick={() => onChange({ rowRules: rules.filter((_, j) => j !== i) })}>Remove</Button>
+        </div>
+      ))}
+      <Button size="sm" icon="plus" disabled={columns.length === 0 || rules.length >= 10}
+        onClick={() => onChange({ rowRules: [...rules, { property: widget.columns[0]!, op: 'gt', value: 0, tone: 'warn' }] })}>Colour rows by a rule</Button>
+    </fieldset>
+  );
+}
+
+/** B4: how a measure is written, and where it is coloured. */
+function MetricSettings({ widget, onChange }: { widget: MetricWidget; onChange: (next: Partial<MetricWidget>) => void }) {
+  const num = (v: string) => (v.trim() === '' || !Number.isFinite(Number(v)) ? undefined : Number(v));
+  const t = widget.thresholds;
+  return (
+    <fieldset className={styles.fieldset}>
+      <legend>Format and thresholds</legend>
+      <div className={styles.narrowFields}>
+        <SelectField label="Written as" value={widget.format ?? 'number'} onChange={(e) => onChange({ format: e.target.value as MetricWidget['format'] })}
+          options={[{ value: 'number', label: 'A number' }, { value: 'integer', label: 'A whole number' }, { value: 'money', label: 'Pounds' }, { value: 'percent', label: 'A percentage' }]} />
+        <TextField label="Decimals" type="number" min={0} max={4} value={widget.decimals ?? ''} placeholder="As needed"
+          onChange={(e) => onChange({ decimals: e.target.value === '' ? undefined : Math.min(4, Math.max(0, Number(e.target.value) || 0)) })} />
+      </div>
+      <div className={styles.narrowFields}>
+        <SelectField label="Coloured when" value={t?.direction ?? ''} placeholder="Never" options={[{ value: 'above', label: 'At or above' }, { value: 'below', label: 'At or below' }]}
+          onChange={(e) => onChange({ thresholds: e.target.value === '' ? undefined : { ...(t ?? {}), direction: e.target.value as 'above' | 'below' } })} />
+        <TextField label="Amber at" value={t?.warn ?? ''} disabled={t === undefined} onChange={(e) => t !== undefined && onChange({ thresholds: { ...t, warn: num(e.target.value) } })} />
+        <TextField label="Red at" value={t?.danger ?? ''} disabled={t === undefined} onChange={(e) => t !== undefined && onChange({ thresholds: { ...t, danger: num(e.target.value) } })} />
+      </div>
+    </fieldset>
+  );
+}

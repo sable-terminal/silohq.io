@@ -208,8 +208,17 @@ export function resolveNamed(named: NamedApp, lookup: Lookup, ontologyVersion: n
       const type = sourceType('source' in nw ? nw.source : 'target' in nw && typeof nw.target === 'string' ? nw.target : undefined);
       const emits = (into: string | undefined) => (into === undefined ? {} : { emits: { selectionChanged: selection(into, type)! } });
       switch (nw.kind) {
-        case 'objectTable':
-          return [{ ...base, kind: 'objectTable', source: nw.source, columns: properties(type, nw.columns, `${where}.columns`), ...emits(nw.selects) }];
+        case 'objectTable': {
+          const sort = nw.sort === undefined ? undefined : propertyOf(type, nw.sort.column, `${where}.sort`);
+          const rules = (nw.rowRules ?? []).flatMap((r, k) => {
+            const property = propertyOf(type, r.column, `${where}.rowRules.${k}`);
+            return property === undefined ? [] : [{ property, op: r.op, value: r.value, tone: r.tone, ...(r.label === undefined ? {} : { label: r.label }) }];
+          });
+          return [{
+            ...base, kind: 'objectTable', source: nw.source, columns: properties(type, nw.columns, `${where}.columns`), ...emits(nw.selects),
+            ...(sort === undefined ? {} : { sort: { property: sort, direction: nw.sort!.direction } }), ...(rules.length === 0 ? {} : { rowRules: rules }),
+          }];
+        }
         case 'objectList':
           return [{ ...base, kind: 'objectList', source: nw.source, properties: properties(type, nw.properties, `${where}.properties`), ...emits(nw.selects) }];
         case 'propertyList':
@@ -226,6 +235,7 @@ export function resolveNamed(named: NamedApp, lookup: Lookup, ontologyVersion: n
           return [{
             ...base, kind: 'chart', source: nw.source, measure: { aggregate: nw.aggregate, ...(measure === undefined ? {} : { property: measure }) },
             ...(groupBy === undefined ? {} : { groupBy }), ...(nw.archetype === undefined ? {} : { archetype: nw.archetype }),
+            ...(nw.topN === undefined ? {} : { topN: nw.topN }),
           }];
         }
         case 'metric': {
@@ -235,7 +245,11 @@ export function resolveNamed(named: NamedApp, lookup: Lookup, ontologyVersion: n
             else return [{ ...base, kind: 'metric', aggregate: nw.aggregate, metricId: m }];
           }
           const property = nw.measure === undefined ? undefined : propertyOf(type, nw.measure, `${where}.measure`);
-          return [{ ...base, kind: 'metric', ...(nw.source === undefined ? {} : { source: nw.source }), aggregate: nw.aggregate, ...(property === undefined ? {} : { property }) }];
+          return [{
+            ...base, kind: 'metric', ...(nw.source === undefined ? {} : { source: nw.source }), aggregate: nw.aggregate, ...(property === undefined ? {} : { property }),
+            ...(nw.format === undefined ? {} : { format: nw.format }), ...(nw.decimals === undefined ? {} : { decimals: nw.decimals }),
+            ...(nw.thresholds === undefined ? {} : { thresholds: nw.thresholds }),
+          }];
         }
         case 'filterControls': {
           const period = nw.period === undefined ? undefined : propertyOf(type, nw.period, `${where}.period`);
@@ -385,7 +399,11 @@ export function nameDefinition(def: AppDefinition, lookup: Lookup): { named: Nam
       const base = { id: x.id, grid: x.grid, ...(x.title === undefined ? {} : { title: x.title }) };
       const selects = 'emits' in x && x.emits?.selectionChanged !== undefined ? { selects: x.emits.selectionChanged } : {};
       switch (x.kind) {
-        case 'objectTable': return { ...base, kind: 'objectTable', source: x.source, columns: x.columns.map(propertyName), ...selects };
+        case 'objectTable': return {
+          ...base, kind: 'objectTable', source: x.source, columns: x.columns.map(propertyName), ...selects,
+          ...(x.sort === undefined ? {} : { sort: { column: propertyName(x.sort.property), direction: x.sort.direction } }),
+          ...(x.rowRules === undefined ? {} : { rowRules: x.rowRules.map((r) => ({ column: propertyName(r.property), op: r.op, value: r.value, tone: r.tone, ...(r.label === undefined ? {} : { label: r.label }) })) }),
+        };
         case 'objectList': return { ...base, kind: 'objectList', source: x.source, properties: x.properties.map(propertyName), ...selects };
         case 'propertyList': return { ...base, kind: 'propertyList', source: x.source, properties: x.properties.map(propertyName) };
         case 'objectViewEmbed': return { ...base, kind: 'objectViewEmbed', source: x.source };
@@ -395,11 +413,14 @@ export function nameDefinition(def: AppDefinition, lookup: Lookup): { named: Nam
           ...base, kind: 'chart', source: x.source, aggregate: x.measure.aggregate,
           ...(x.measure.property === undefined ? {} : { measure: propertyName(x.measure.property) }),
           ...(x.groupBy === undefined ? {} : { groupBy: propertyName(x.groupBy) }), ...(x.archetype === undefined ? {} : { archetype: x.archetype }),
+          ...(x.topN === undefined ? {} : { topN: x.topN }),
         };
         case 'metric': return {
           ...base, kind: 'metric', aggregate: x.aggregate, ...(x.source === undefined ? {} : { source: x.source }),
           ...(x.property === undefined ? {} : { measure: propertyName(x.property) }),
           ...(x.metricId === undefined ? {} : { metric: metrics.get(x.metricId)?.apiName ?? token(x.metricId) }),
+          ...(x.format === undefined ? {} : { format: x.format }), ...(x.decimals === undefined ? {} : { decimals: x.decimals }),
+          ...(x.thresholds === undefined ? {} : { thresholds: x.thresholds }),
         };
         case 'filterControls': return {
           ...base, kind: 'filterControls', target: x.target, facets: x.facets.map(propertyName), search: x.search,

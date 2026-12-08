@@ -22,6 +22,7 @@ import { StartAnalysis } from '../explorer/start.view.tsx';
 import { metricValue, targetWords } from '../ontology/metricWords.view.ts';
 import { ApprovalInbox as Inbox } from '../governance/approvals.view.tsx';
 import { labelOf, useRows, useRuntime, useSelected, type Of, type ResultObject, type Rows } from './runtime.view.ts';
+import { metricText, rowRule, sortRows, thresholdTone, topGroups } from './widgetRules.view.ts';
 import styles from './studio.view.module.css';
 
 /** A value as the app shows it: formatted by its type, a linked record's key as that record's name (D388), an amount in its currency. */
@@ -51,20 +52,30 @@ export function ObjectTable({ w }: { w: Of<'objectTable'> }) {
   if (rows.state !== 'answer') return <Unanswered rows={rows} />;
   const into = w.emits?.selectionChanged;
   const picked = new Set(into === undefined ? [] : r.selections[into] ?? []);
+  // B4: the order it opens in, and each row's colour from the first rule it meets (said on the row, never colour alone).
+  const valueOf = (o: ResultObject, property: string) => { const api = apiOf(rows, property); return api === undefined ? null : o.values[api]; };
+  const ordered = w.sort === undefined ? rows.objects : sortRows(rows.objects, (o) => valueOf(o, w.sort!.property), w.sort.direction);
+  const partial = w.sort !== undefined && rows.total > rows.objects.length;
   return (
     <div className={styles.tableWrap}>
       <table className={styles.dataTable}>
-        <caption className={styles.muted}>{plural(rows.total, 'object')}{rows.reduced ? '; some values are not visible to you' : ''}</caption>
-        <thead><tr>{w.columns.map((c) => <th key={c} scope="col">{lookup?.propertyName(c) ?? rows.columns.find((x) => x.property === c)?.displayName ?? 'Withheld'}</th>)}</tr></thead>
-        <tbody>{rows.objects.map((o) => (
-          <tr key={o.id} aria-selected={into === undefined ? undefined : picked.has(o.id)} className={picked.has(o.id) ? styles.picked : undefined}>
+        <caption className={styles.muted}>{plural(rows.total, 'object')}{rows.reduced ? '; some values are not visible to you' : ''}{partial ? `; the first ${rows.objects.length} sorted` : ''}</caption>
+        <thead><tr>{w.columns.map((c) => (
+          <th key={c} scope="col" aria-sort={w.sort?.property === c ? (w.sort.direction === 'asc' ? 'ascending' : 'descending') : undefined}>{lookup?.propertyName(c) ?? rows.columns.find((x) => x.property === c)?.displayName ?? 'Withheld'}</th>
+        ))}</tr></thead>
+        <tbody>{ordered.map((o) => {
+          const rule = rowRule(w.rowRules, (p) => valueOf(o, p));
+          return (
+          <tr key={o.id} aria-selected={into === undefined ? undefined : picked.has(o.id)} className={picked.has(o.id) ? styles.picked : undefined}
+            data-tone={rule?.tone} title={rule?.label}>
             {w.columns.map((c, i) => (
               <td key={c}>{i === 0 && into !== undefined
                 ? <button type="button" className={styles.rowButton} onClick={() => r.emit(w, 'selectionChanged', [o.id])}><Value o={o} apiName={apiOf(rows, c)} column={columnOf(rows, c)} /></button>
-                : <Value o={o} apiName={apiOf(rows, c)} column={columnOf(rows, c)} />}</td>
+                : <Value o={o} apiName={apiOf(rows, c)} column={columnOf(rows, c)} />}{i === 0 && rule?.label !== undefined ? <span className={styles.ruleLabel}>{rule.label}</span> : null}</td>
             ))}
           </tr>
-        ))}</tbody>
+          );
+        })}</tbody>
       </table>
     </div>
   );
@@ -174,9 +185,11 @@ function SetMetric({ w }: { w: Of<'metric'> }) {
   const apiName = apiOf(rows, w.property);
   const value = aggregate(rows, w.aggregate, apiName);
   const disputed = apiName === undefined ? 0 : rows.objects.filter((o) => o.disputed.includes(apiName)).length;
+  const tone = value === undefined ? undefined : thresholdTone(value, w.thresholds);
   return (
-    <figure className={styles.metric}>
-      <p className={styles.metricValue}>{value === undefined ? '—' : formatNumber(value, 2)}</p>
+    <figure className={styles.metric} data-tone={tone}>
+      <p className={styles.metricValue}>{value === undefined ? '—' : w.format === undefined && w.decimals === undefined ? formatNumber(value, 2) : metricText(value, w.format, w.decimals)}</p>
+      {tone !== undefined ? <p className={styles.metricTone}>{tone === 'danger' ? 'Past its danger level' : 'Past its warning level'}</p> : null}
       <figcaption className={styles.muted}>
         {w.aggregate === 'count' ? 'objects' : `${AGGREGATE[w.aggregate].toLowerCase()} of ${lookup?.propertyName(w.property ?? '') ?? 'a property'}`}
         {disputed > 0 ? `; ${plural(disputed, 'disputed value')} left out` : ''}
@@ -205,9 +218,13 @@ export function Chart({ w }: { w: Of<'chart'> }) {
     const name = lookup?.propertyName(grouped.property) ?? 'a property';
     return <p className={styles.muted} role="status">Not shown: {name} is not visible to you, and this chart {grouped.withheld === 'group' ? 'groups by it' : 'measures it'}.</p>;
   }
+  // B4: only its largest groups, the rest said.
+  const top = topGroups(grouped.result.page.groups, w.topN);
+  const shown = top.left === 0 ? grouped.result : { ...grouped.result, page: { ...grouped.result.page, groups: top.kept } };
   return (
     <div className={styles.chart}>
-      <ResultView result={grouped.result} label="Chart" archetype={w.archetype} representation="view"
+      {top.left > 0 ? <p className={styles.muted}>The {top.kept.length} largest of {top.kept.length + top.left} groups</p> : null}
+      <ResultView result={shown} label="Chart" archetype={w.archetype} representation="view"
         onSelect={(picked) => { if (picked !== undefined) r.emit(w, 'elementSelected'); }} />
       <AnalyseChart w={w} />
     </div>

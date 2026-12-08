@@ -11,7 +11,7 @@ Studio's apps were built by hand: a template bound to a type, or a blank page an
 | B1 | **Describe it, get a draft.** "New app" opens on a box asking what the app should do. Silo's AI drafts it in the background from the person's own organisation model and the widget catalogue; the editor opens at once and shows it being built. | Done |
 | B2 | **Change it by asking.** A box above the editor takes the next change in the person's words ("add a map of depots", "show overdue orders first"). Each change is made to the draft as last saved, says what the AI assumed and could not do, and can be undone. | Done |
 | B3 | **Custom pieces.** A widget whose look is code the AI writes (or the author edits by hand), for what the catalogue cannot show. | Done |
-| B4 | **More settings on the standard pieces.** Done: titles; tables and lists show a linked record's name in place of its key, and values formatted by type. Next: sorting, colour rules for rows, number formats, thresholds on metrics, top N on charts. | Part done |
+| B4 | **More settings on the standard pieces.** Titles; a linked record's name in place of its key; values formatted by type. Tables open sorted by one of their columns and colour rows by up to ten rules over their own columns, each saying why on the row (the first rule met wins; a value that is not there meets none). Metrics are written as a number, whole number, pounds or a percentage, with decimals, and coloured amber or red at or beyond thresholds the author gives. Charts can draw only their largest groups, saying how many are left out. Set in the editor's side panel or by asking the AI builder, and checked by the validator. | Done |
 
 ## How a draft is made (B1, B2)
 
