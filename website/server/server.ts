@@ -39,14 +39,19 @@ try {
   const c = config.consultations;
   const consultations = createConsultationService({
     repo: store.consultations,
-    scheduler: c.provider === undefined ? undefined : createCalcomScheduler({ ...c.provider, durationMinutes: DURATION_MINUTES }),
+    hosts: c.hosts.map((h) => ({
+      key: h.key,
+      scheduler: createCalcomScheduler({ apiUrl: c.apiUrl, appUrl: c.appUrl, apiKey: h.apiKey, eventTypeId: h.eventTypeId, durationMinutes: DURATION_MINUTES }),
+    })),
     mailer,
     notifyTo: c.notifyTo,
     webhookSecret: c.webhookSecret,
     rules: { days: c.days, timeZone: c.timeZone, weeksAhead: c.weeksAhead },
   });
-  if (c.provider === undefined) {
-    log('warn', 'consultation.not_set_up', { message: 'online booking is closed: set CALCOM_API_KEY and CALCOM_EVENT_TYPE_ID' });
+  if (c.hosts.length === 0) {
+    log('warn', 'consultation.not_set_up', { message: 'online booking is closed: set CALCOM_HOSTS' });
+  } else {
+    log('info', 'consultation.hosts', { hosts: c.hosts.map((h) => h.key) });
   }
   const worker = startNotifyWorker([enquiries, consultations]);
   const running = await runProcess(createApp(config, { enquiries, consultations }), config, { handleSignals: true });

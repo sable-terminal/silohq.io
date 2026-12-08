@@ -22,6 +22,7 @@ export interface Consultation {
   endAt: string | null;
   status: ConsultationStatus;
   providerUid: string | null;
+  hostKey: string | null;
   hostName: string | null;
   hostEmail: string | null;
   updatedAt: string;

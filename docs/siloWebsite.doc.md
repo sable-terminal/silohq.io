@@ -90,7 +90,8 @@ Tuesday and Friday only, one per email address, automated confirmations, through
 - `/consultation`;
 - a feature on the home page, and a band on every industry page and the company page;
 - "Free consultation" in the Company menu, the phone menu and the footer.
-Bookings go through Cal.com (website/README.md, "Consultations"); "Book a demo" stays as it was. Not live until Cal.com
+Bookings go through Cal.com on free accounts, one each for Tommy and Chris, shared between them by the website server
+(round robin is a paid Cal.com feature; website/README.md, "Consultations"); "Book a demo" stays as it was. Not live until Cal.com
 is set up; until then the page offers to send the details as an enquiry.
 
 For the founders to confirm before it goes live:
@@ -98,6 +99,8 @@ For the founders to confirm before it goes live:
   entrepreneurship, business growth and operational leadership": the brief's words about the team.
 - "Following your consultation, receive a summary of our findings, recommendations and suggested next steps": a
   promise each consultation must keep.
+- The free plan keeps Cal.com's name on its own pages and emails. Whether a free account's API key is accepted is
+  to be confirmed on the first account (the pricing page is not explicit).
 - Cal.com, a US company, receives each booker's name, email, time zone, organisation and topic. The privacy notice now
   says so, and says the description stays with Silo. Counsel to confirm the transfer terms (Cal.com's DPA).
 - The optional "occasional updates" box is recorded with each booking. There is no mailing list yet: honour it when

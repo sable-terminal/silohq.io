@@ -7,6 +7,20 @@ const optional = z.string().trim().min(1).optional();
 
 const WEEKDAYS = ['mon', 'tue', 'wed', 'thu', 'fri', 'sat', 'sun'] as const;
 
+/** The team's hosts, each with their own (free) Cal.com account: a JSON list, kept as one secret. */
+const calcomHosts = z.string().transform((raw, ctx) => {
+  try {
+    return JSON.parse(raw) as unknown;
+  } catch {
+    ctx.addIssue({ code: 'custom', message: 'JSON: [{"key":"tommy","apiKey":"cal_live_…","eventTypeId":123}, …]' });
+    return z.NEVER;
+  }
+}).pipe(z.array(z.object({
+  key: z.string().regex(/^[a-z][a-z0-9-]{0,39}$/, 'a short lower-case key, such as tommy'),
+  apiKey: z.string().min(1),
+  eventTypeId: z.number().int().positive(),
+})).min(1).refine((hosts) => new Set(hosts.map((h) => h.key)).size === hosts.length, 'each host key once'));
+
 const isTimeZone = (zone: string): boolean => {
   try {
     new Intl.DateTimeFormat('en-GB', { timeZone: zone });
@@ -40,10 +54,11 @@ const environment = z.object({
   ENQUIRY_FROM: z.email().optional(),
   ENQUIRY_TO: z.email().optional(),
 
-  /** Consultations: the scheduling provider (Cal.com). Unset: the booking page says online booking is not open yet. */
-  CALCOM_API_KEY: optional,
-  /** The round-robin team event type consultations are booked into. */
-  CALCOM_EVENT_TYPE_ID: z.coerce.number().int().positive().optional(),
+  /**
+   * Consultations: the hosts and their Cal.com accounts (key, API key, the consultation event type's id), as JSON.
+   * Unset: the booking page says online booking is not open yet.
+   */
+  CALCOM_HOSTS: calcomHosts.optional(),
   CALCOM_API_URL: z.url().default('https://api.cal.com/v2'),
   /** Where a person manages their booking (Cal.com's web app). */
   CALCOM_APP_URL: z.url().default('https://app.cal.com'),
@@ -62,9 +77,6 @@ const environment = z.object({
   CONSULTATION_LIMIT: z.coerce.number().int().min(1).max(100).default(10),
   CONSULTATION_WINDOW_MINUTES: z.coerce.number().int().min(1).max(1_440).default(60),
 }).superRefine((env, ctx) => {
-  if ((env.CALCOM_API_KEY === undefined) !== (env.CALCOM_EVENT_TYPE_ID === undefined)) {
-    ctx.addIssue({ code: 'custom', path: ['CALCOM_EVENT_TYPE_ID'], message: 'CALCOM_API_KEY and CALCOM_EVENT_TYPE_ID come together' });
-  }
   const smtp = env.SMTP_HOST !== undefined;
   for (const name of ['ENQUIRY_FROM', 'ENQUIRY_TO'] as const) {
     if (smtp && env[name] === undefined) ctx.addIssue({ code: 'custom', path: [name], message: 'required when SMTP_HOST is set' });
@@ -90,8 +102,10 @@ export interface Config {
   /** Undefined: enquiries are kept but nobody is told by email. */
   mail: MailConfig | undefined;
   consultations: {
-    /** Undefined: online booking is not set up. */
-    provider: { apiUrl: string; apiKey: string; eventTypeId: number; appUrl: string } | undefined;
+    /** Empty: online booking is not set up. */
+    hosts: { key: string; apiKey: string; eventTypeId: number }[];
+    apiUrl: string;
+    appUrl: string;
     webhookSecret: string | undefined;
     days: string[];
     timeZone: string;
@@ -127,8 +141,9 @@ export function loadConfig(source: Record<string, string | undefined> = process.
       from: env.ENQUIRY_FROM!, to: env.ENQUIRY_TO!,
     },
     consultations: {
-      provider: env.CALCOM_API_KEY === undefined || env.CALCOM_EVENT_TYPE_ID === undefined ? undefined
-        : { apiUrl: env.CALCOM_API_URL, apiKey: env.CALCOM_API_KEY, eventTypeId: env.CALCOM_EVENT_TYPE_ID, appUrl: env.CALCOM_APP_URL },
+      hosts: env.CALCOM_HOSTS ?? [],
+      apiUrl: env.CALCOM_API_URL,
+      appUrl: env.CALCOM_APP_URL,
       webhookSecret: env.CALCOM_WEBHOOK_SECRET,
       days: env.CONSULTATION_DAYS,
       timeZone: env.CONSULTATION_TIME_ZONE,

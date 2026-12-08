@@ -74,7 +74,7 @@ test('consultations: one per address at a time, whatever its case; cancelled fre
   const first = randomUUID();
   assert.equal(await consultations.reserve(one(first, 'sam@harbour.example')), true);
   assert.equal(await consultations.reserve(one(randomUUID(), 'SAM@Harbour.example')), false, 'the same address, held');
-  await consultations.confirm(first, { providerUid: 'uid-1', startAt: '2026-12-14T10:00:00.000Z', endAt: '2026-12-14T10:30:00.000Z', status: 'booked', hostName: 'Chris', hostEmail: 'chris@silo.example', at });
+  await consultations.confirm(first, { providerUid: 'uid-1', hostKey: 'chris', startAt: '2026-12-14T10:00:00.000Z', endAt: '2026-12-14T10:30:00.000Z', status: 'booked', hostName: 'Chris', hostEmail: 'chris@silo.example', at });
   assert.equal((await consultations.find(first))?.marketingConsent, true);
   assert.equal(await consultations.rescheduleByUid('uid-1', 'uid-2', '2026-12-15T10:00:00.000Z', '2026-12-15T10:30:00.000Z', at), true);
   assert.deepEqual([(await consultations.findByUid('uid-2'))?.status, (await consultations.findByUid('uid-2'))?.startAt], ['rescheduled', '2026-12-15T10:00:00.000Z']);

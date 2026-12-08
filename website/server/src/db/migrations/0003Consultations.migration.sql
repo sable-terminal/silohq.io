@@ -22,6 +22,8 @@ create table consultations (
   -- provider took it but has not confirmed it; cancelled: no longer happening.
   status             text not null check (status in ('reserving', 'booked', 'rescheduled', 'unconfirmed', 'cancelled')),
   provider_uid       text,
+  -- Which of the team's hosts it is with (their key in CALCOM_HOSTS), for sharing consultations between them.
+  host_key           text check (host_key is null or length(host_key) <= 40),
   host_name          text,
   host_email         text,
   updated_at         text not null,

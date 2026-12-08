@@ -21,6 +21,7 @@ export const consultationRow = z.object({
   end_at: z.string().nullable(),
   status: z.enum(['reserving', 'booked', 'rescheduled', 'unconfirmed', 'cancelled']),
   provider_uid: z.string().nullable(),
+  host_key: z.string().nullable(),
   host_name: z.string().nullable(),
   host_email: z.string().nullable(),
   updated_at: z.string(),
@@ -31,6 +32,6 @@ export const consultationRow = z.object({
   id: r.id, receivedAt: r.received_at, name: r.name, email: r.email, company: r.company, jobTitle: r.job_title, topic: r.topic,
   message: r.message, industry: r.industry, originPage: r.origin_page, campaign: r.campaign, marketingConsent: r.marketing_consent === 1,
   attendeeTimeZone: r.attendee_time_zone, startAt: r.start_at, endAt: r.end_at, status: r.status, providerUid: r.provider_uid,
-  hostName: r.host_name, hostEmail: r.host_email, updatedAt: r.updated_at, notifiedAt: r.notified_at, notifyAttempts: r.notify_attempts,
+  hostKey: r.host_key, hostName: r.host_name, hostEmail: r.host_email, updatedAt: r.updated_at, notifiedAt: r.notified_at, notifyAttempts: r.notify_attempts,
   lastError: r.last_error,
 }));

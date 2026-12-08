@@ -25,6 +25,7 @@ export interface NewConsultation {
 
 export interface Confirmed {
   providerUid: string;
+  hostKey: string;
   startAt: string;
   endAt: string;
   status: 'booked' | 'unconfirmed';
@@ -44,6 +45,8 @@ export interface ConsultationRepo {
   /** True where a consultation had that booking. */
   cancelByUid(uid: string, at: string): Promise<boolean>;
   rescheduleByUid(previousUid: string, uid: string, startAt: string, endAt: string, at: string): Promise<boolean>;
+  /** Consultations with a host, not cancelled, received since a time: how consultations are shared between hosts. */
+  countForHostSince(hostKey: string, since: string): Promise<number>;
   /** Taken by the provider, not yet told to the team, under the attempt limit, received no later than `before`. */
   pendingNotification(maxAttempts: number, before: string, limit: number): Promise<Consultation[]>;
   markNotified(id: string, at: string): Promise<void>;
@@ -60,7 +63,8 @@ const isTaken = (error: unknown): boolean =>
 const SQL = {
   reserve: `insert into consultations (id, received_at, name, email, company, job_title, topic, message, industry, origin_page, campaign,
     marketing_consent, attendee_time_zone, start_at, status, updated_at) values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'reserving', ?)`,
-  confirm: 'update consultations set provider_uid = ?, start_at = ?, end_at = ?, status = ?, host_name = ?, host_email = ?, updated_at = ? where id = ?',
+  confirm: 'update consultations set provider_uid = ?, host_key = ?, start_at = ?, end_at = ?, status = ?, host_name = ?, host_email = ?, updated_at = ? where id = ?',
+  forHost: "select count(*) as n from consultations where host_key = ? and status <> 'cancelled' and received_at >= ?",
   release: "delete from consultations where id = ? and status = 'reserving'",
   byId: 'select * from consultations where id = ?',
   byUid: 'select * from consultations where provider_uid = ?',
@@ -80,7 +84,7 @@ const numbered = (sql: string): string => {
 
 const reserveValues = (c: NewConsultation) => [c.id, c.receivedAt, c.name, c.email, c.company, c.jobTitle, c.topic, c.message, c.industry,
   c.originPage, c.campaign, c.marketingConsent ? 1 : 0, c.attendeeTimeZone, c.startAt, c.receivedAt];
-const confirmValues = (id: string, b: Confirmed) => [b.providerUid, b.startAt, b.endAt, b.status, b.hostName, b.hostEmail, b.at, id];
+const confirmValues = (id: string, b: Confirmed) => [b.providerUid, b.hostKey, b.startAt, b.endAt, b.status, b.hostName, b.hostEmail, b.at, id];
 
 export function createConsultationRepo(db: Database): ConsultationRepo {
   const s = Object.fromEntries(Object.entries(SQL).map(([k, sql]) => [k, db.prepare(sql)])) as Record<keyof typeof SQL, ReturnType<Database['prepare']>>;
@@ -106,6 +110,7 @@ export function createConsultationRepo(db: Database): ConsultationRepo {
     },
     async cancelByUid(uid, at) { return Number(s.cancel.run(at, uid).changes) > 0; },
     async rescheduleByUid(previousUid, uid, startAt, endAt, at) { return Number(s.reschedule.run(uid, startAt, endAt, at, previousUid).changes) > 0; },
+    async countForHostSince(hostKey, since) { return Number((s.forHost.get(hostKey, since) as { n: number }).n); },
     async pendingNotification(maxAttempts, before, limit) { return rows(s.pending.all(maxAttempts, before, limit)); },
     async markNotified(id, at) { s.notified.run(at, id); },
     async markFailed(id, kind) { s.failed.run(kind.slice(0, 200), id); },
@@ -137,6 +142,7 @@ export function createPostgresConsultationRepo(pool: Pool): ConsultationRepo {
     },
     async cancelByUid(uid, at) { return ((await q('cancel', [at, uid])).rowCount ?? 0) > 0; },
     async rescheduleByUid(previousUid, uid, startAt, endAt, at) { return ((await q('reschedule', [uid, startAt, endAt, at, previousUid])).rowCount ?? 0) > 0; },
+    async countForHostSince(hostKey, since) { return Number(((await q('forHost', [hostKey, since])).rows[0] as { n: string | number }).n); },
     async pendingNotification(maxAttempts, before, limit) { return rows((await q('pending', [maxAttempts, before, limit])).rows); },
     async markNotified(id, at) { await q('notified', [at, id]); },
     async markFailed(id, kind) { await q('failed', [kind.slice(0, 200), id]); },

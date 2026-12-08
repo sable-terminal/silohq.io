@@ -1,5 +1,8 @@
 // Complimentary consultations (8 Dec 2026): the times that can be booked, and booking one. The scheduling provider owns
-// availability, invitations and reminders; this service holds the website's own rules around it:
+// each host's availability, invitations and reminders. Each host has their own free Cal.com account (round robin is a
+// paid Cal.com feature), so the sharing is done here: the times offered are those any host is free for, and a booking
+// goes to a host free at that time who has had the fewest consultations lately (another, if the provider refuses it).
+// This service also holds the website's own rules:
 //   - only the days the team offers (Monday, Tuesday and Friday, in London, by default), whatever the provider offers;
 //   - one consultation per email address at a time (the table's unique index; a cancelled one frees the address);
 //   - success only once the provider has taken the booking, and its own word for whether it is confirmed.
@@ -27,10 +30,19 @@ export interface ConsultationRules {
   weeksAhead: number;
 }
 
+/** One of the team's hosts: their key (as CALCOM_HOSTS names them) and their own account at the provider. */
+export interface Host {
+  key: string;
+  scheduler: Scheduler;
+}
+
+/** How far back consultations are counted when sharing them between hosts. */
+const SHARING_DAYS = 30;
+
 export interface ConsultationDeps {
   repo: ConsultationRepo;
-  /** Undefined: online booking is not set up; the endpoints say so, and nothing is offered. */
-  scheduler: Scheduler | undefined;
+  /** None: online booking is not set up; the endpoints say so, and nothing is offered. */
+  hosts: readonly Host[];
   mailer: Mailer | undefined;
   notifyTo: string | undefined;
   /** The webhook's shared secret; undefined: the provider's events are not taken. */
@@ -55,26 +67,50 @@ export function createConsultationService(deps: ConsultationDeps) {
   const now = deps.now ?? (() => new Date());
   const cache = new Map<string, { at: number; slots: Slot[] }>();
 
-  /** The provider's slots between two days, kept for a minute, then only those on the days offered and still ahead. */
-  async function offered(from: string, to: string): Promise<Slot[]> {
-    const scheduler = deps.scheduler;
-    if (scheduler === undefined) throw notSetUp();
-    const key = `${from}|${to}`;
+  /** One host's slots between two days, kept for a minute; undefined where their account could not be read. */
+  async function hostSlots(host: Host, from: string, to: string): Promise<Slot[] | undefined> {
+    const key = `${host.key}|${from}|${to}`;
     const kept = cache.get(key);
-    let slots: Slot[];
-    if (kept !== undefined && now().getTime() - kept.at < SLOTS_CACHE_MS) slots = kept.slots;
-    else {
-      try {
-        slots = await scheduler.slots(`${from}T00:00:00.000Z`, `${to}T23:59:59.999Z`);
-      } catch (error) {
-        log('warn', 'consultation.slots_failed', describeError(error));
-        throw new AppError('unavailable', 'available times could not be read just now: please try again shortly', 'consultation.provider_failed');
-      }
+    if (kept !== undefined && now().getTime() - kept.at < SLOTS_CACHE_MS) return kept.slots;
+    try {
+      const slots = await host.scheduler.slots(`${from}T00:00:00.000Z`, `${to}T23:59:59.999Z`);
       cache.set(key, { at: now().getTime(), slots });
-      if (cache.size > 100) cache.clear();
+      if (cache.size > 200) cache.clear();
+      return slots;
+    } catch (error) {
+      log('warn', 'consultation.slots_failed', { host: host.key, ...describeError(error) });
+      return undefined;
+    }
+  }
+
+  /**
+   * The times any host is free for between two days, each with the hosts free then: only on the days offered and still
+   * ahead. One host's account failing leaves the others' times; all failing says so.
+   */
+  async function offered(from: string, to: string): Promise<{ slot: Slot; hosts: Host[] }[]> {
+    if (deps.hosts.length === 0) throw notSetUp();
+    const read = await Promise.all(deps.hosts.map((h) => hostSlots(h, from, to)));
+    if (read.every((r) => r === undefined)) {
+      throw new AppError('unavailable', 'available times could not be read just now: please try again shortly', 'consultation.provider_failed');
     }
     const after = now().toISOString();
-    return slots.filter((s) => s.start > after && deps.rules.days.includes(weekdayIn(s.start, deps.rules.timeZone)));
+    const byStart = new Map<string, { slot: Slot; hosts: Host[] }>();
+    read.forEach((slots, i) => {
+      for (const slot of slots ?? []) {
+        if (slot.start <= after || !deps.rules.days.includes(weekdayIn(slot.start, deps.rules.timeZone))) continue;
+        const entry = byStart.get(slot.start) ?? { slot, hosts: [] };
+        entry.hosts.push(deps.hosts[i]!);
+        byStart.set(slot.start, entry);
+      }
+    });
+    return [...byStart.values()].sort((a, b) => a.slot.start.localeCompare(b.slot.start));
+  }
+
+  /** The hosts free at a time, fewest consultations lately first (in the order CALCOM_HOSTS lists them, where equal). */
+  async function inTurn(hosts: Host[]): Promise<Host[]> {
+    const since = new Date(now().getTime() - SHARING_DAYS * 86_400_000).toISOString();
+    const counted = await Promise.all(hosts.map(async (h) => ({ h, n: await deps.repo.countForHostSince(h.key, since) })));
+    return counted.sort((a, b) => a.n - b.n || deps.hosts.indexOf(a.h) - deps.hosts.indexOf(b.h)).map((c) => c.h);
   }
 
   /** The window that may be booked: from today, for the weeks ahead the team offers. */
@@ -129,7 +165,7 @@ export function createConsultationService(deps: ConsultationDeps) {
       const { first, last } = window();
       const from = query.from !== undefined && query.from > first ? query.from : first;
       const to = query.to !== undefined && query.to < last ? query.to : last;
-      const slots = from > to ? [] : await offered(from, to);
+      const slots = from > to ? [] : (await offered(from, to)).map((o) => o.slot);
       return { timeZone: deps.rules.timeZone, durationMinutes: DURATION_MINUTES, days: [...deps.rules.days], slots };
     },
 
@@ -137,8 +173,7 @@ export function createConsultationService(deps: ConsultationDeps) {
       if (input.website !== undefined && input.website.trim() !== '') {
         throw new AppError('validation', 'some of the details need another look', 'consultation.invalid');
       }
-      const scheduler = deps.scheduler;
-      if (scheduler === undefined) throw notSetUp();
+      if (deps.hosts.length === 0) throw notSetUp();
 
       const start = new Date(input.start).toISOString();
       const { first, last } = window();
@@ -146,9 +181,9 @@ export function createConsultationService(deps: ConsultationDeps) {
       const badTime = (message: string) => new AppError('validation', message, 'consultation.time_not_offered', [{ field: 'start', message }]);
       if (start <= now().toISOString() || day > last) throw badTime('Choose one of the times shown.');
       if (!deps.rules.days.includes(weekdayIn(start, deps.rules.timeZone))) throw badTime('Consultations are held on the days shown only.');
-      // Still offered by the provider: the day's slots, read again.
-      const offeredNow = await offered(day < first ? first : day, day);
-      if (!offeredNow.some((s) => s.start === start)) {
+      // Still offered by the provider: the day's slots, read again, with the hosts free then.
+      const match = (await offered(day < first ? first : day, day)).find((o) => o.slot.start === start);
+      if (match === undefined) {
         throw new AppError('conflict', 'that time is no longer available: please choose another', 'consultation.slot_unavailable');
       }
 
@@ -166,33 +201,44 @@ export function createConsultationService(deps: ConsultationDeps) {
           [{ field: 'email', message: 'This email address already has a consultation booked. To change its time, use the link in your confirmation email.' }]);
       }
 
-      let booking;
-      try {
-        booking = await scheduler.book({
-          start, name: input.name, email: input.email, timeZone: input.timeZone,
-          metadata: { reference: referenceOf(id), topic: input.topic, organisation: input.company.slice(0, 200) },
-        });
-      } catch (error) {
+      // The host free then with the fewest consultations lately; the next, if the provider refuses or fails.
+      let booked: { host: Host; booking: Awaited<ReturnType<Scheduler['book']>> } | undefined;
+      let failed = false;
+      for (const host of await inTurn(match.hosts)) {
+        try {
+          const booking = await host.scheduler.book({
+            start, name: input.name, email: input.email, timeZone: input.timeZone,
+            metadata: { reference: referenceOf(id), topic: input.topic, organisation: input.company.slice(0, 200) },
+          });
+          booked = { host, booking };
+          break;
+        } catch (error) {
+          if (error instanceof SchedulerError && error.kind === 'rejected') {
+            log('info', 'consultation.provider_refused', { reference: referenceOf(id), host: host.key, status: error.status });
+          } else {
+            failed = true;
+            log('warn', 'consultation.provider_failed', { reference: referenceOf(id), host: host.key, ...describeError(error) });
+          }
+        }
+      }
+      if (booked === undefined) {
         await deps.repo.release(id);
         cache.clear();
-        if (error instanceof SchedulerError && error.kind === 'rejected') {
-          log('info', 'consultation.provider_refused', { reference: referenceOf(id), status: error.status });
-          throw new AppError('conflict', 'that time is no longer available: please choose another', 'consultation.slot_unavailable');
-        }
-        log('warn', 'consultation.provider_failed', { reference: referenceOf(id), ...describeError(error) });
+        if (!failed) throw new AppError('conflict', 'that time is no longer available: please choose another', 'consultation.slot_unavailable');
         throw new AppError('unavailable', 'your consultation could not be booked just now: please try again shortly', 'consultation.provider_failed');
       }
+      const { host, booking } = booked;
 
       const confirmed = booking.status.toLowerCase() === 'accepted';
       await deps.repo.confirm(id, {
-        providerUid: booking.uid, startAt: booking.start, endAt: booking.end, status: confirmed ? 'booked' : 'unconfirmed',
+        providerUid: booking.uid, hostKey: host.key, startAt: booking.start, endAt: booking.end, status: confirmed ? 'booked' : 'unconfirmed',
         hostName: booking.host?.name ?? null, hostEmail: booking.host?.email ?? null, at: now().toISOString(),
       });
       cache.clear();
-      log('info', 'consultation.booked', { reference: referenceOf(id), confirmed, topic: input.topic, industry: input.industry });
+      log('info', 'consultation.booked', { reference: referenceOf(id), host: host.key, confirmed, topic: input.topic, industry: input.industry });
       const kept = (await deps.repo.find(id))!;
       void notify(kept);
-      const links = scheduler.links(booking.uid);
+      const links = host.scheduler.links(booking.uid);
       return {
         reference: referenceOf(id), confirmed, start: booking.start, end: booking.end, durationMinutes: DURATION_MINUTES,
         host: booking.host?.name ?? null, invitationTo: input.email, rescheduleUrl: links.reschedule, cancelUrl: links.cancel,

@@ -11,18 +11,23 @@ test('defaults where nothing is set: enquiries kept, nobody emailed', () => {
     enquiries: { dbPath: 'data/enquiries.sqlite', databaseUrl: undefined, limit: 5, windowMinutes: 60 },
     mail: undefined,
     consultations: {
-      provider: undefined, webhookSecret: undefined, days: ['mon', 'tue', 'fri'], timeZone: 'Europe/London', weeksAhead: 4,
+      hosts: [], apiUrl: 'https://api.cal.com/v2', appUrl: 'https://app.cal.com', webhookSecret: undefined, days: ['mon', 'tue', 'fri'], timeZone: 'Europe/London', weeksAhead: 4,
       notifyTo: undefined, limit: 10, windowMinutes: 60,
     },
   });
 });
 
-test('consultations: the provider needs both its key and its event type; days and time zone are checked', () => {
-  assert.throws(() => loadConfig({ CALCOM_API_KEY: 'cal_live_x' }), /CALCOM_EVENT_TYPE_ID/);
+test('consultations: each host with a key, an API key and an event type; days and time zone are checked', () => {
+  assert.throws(() => loadConfig({ CALCOM_HOSTS: 'not json' }), /CALCOM_HOSTS/);
+  assert.throws(() => loadConfig({ CALCOM_HOSTS: '[{"key":"Tommy","apiKey":"k","eventTypeId":1}]' }), /CALCOM_HOSTS/);
+  assert.throws(() => loadConfig({ CALCOM_HOSTS: '[{"key":"tommy","apiKey":"k","eventTypeId":1},{"key":"tommy","apiKey":"j","eventTypeId":2}]' }), /each host key once/);
   assert.throws(() => loadConfig({ CONSULTATION_DAYS: 'mon,funday' }), /CONSULTATION_DAYS/);
   assert.throws(() => loadConfig({ CONSULTATION_TIME_ZONE: 'Mars/Olympus' }), /CONSULTATION_TIME_ZONE/);
-  const c = loadConfig({ CALCOM_API_KEY: 'cal_live_x', CALCOM_EVENT_TYPE_ID: '42', ENQUIRY_TO: 'team@silo.example', CONSULTATION_DAYS: 'Mon, Fri' }).consultations;
-  assert.deepEqual([c.provider?.eventTypeId, c.provider?.apiUrl, c.days, c.notifyTo], [42, 'https://api.cal.com/v2', ['mon', 'fri'], 'team@silo.example']);
+  const c = loadConfig({
+    CALCOM_HOSTS: '[{"key":"tommy","apiKey":"cal_live_a","eventTypeId":41},{"key":"chris","apiKey":"cal_live_b","eventTypeId":42}]',
+    ENQUIRY_TO: 'team@silo.example', CONSULTATION_DAYS: 'Mon, Fri',
+  }).consultations;
+  assert.deepEqual([c.hosts.map((h) => `${h.key}:${h.eventTypeId}`), c.apiUrl, c.days, c.notifyTo], [['tommy:41', 'chris:42'], 'https://api.cal.com/v2', ['mon', 'fri'], 'team@silo.example']);
 });
 
 test('a bad value is refused by its name, never its value', () => {

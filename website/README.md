@@ -43,50 +43,68 @@ latest enquiries from a machine that can reach the database, run `npm run enquir
 
 ## Consultations
 
-The complimentary consultation (`/consultation`, 8 Dec 2026) is booked through Cal.com. Cal.com does the scheduling:
-availability, round robin between the hosts, calendar conflicts, buffers, the video link, the calendar invitation, and
-the confirmation and reminder emails. The website server (`server/src/infra/scheduler.infra.ts`) reads its times and
-makes the booking through Cal.com's API v2. It also holds the site's own rules:
+The complimentary consultation (`/consultation`, 8 Dec 2026) is booked through Cal.com, on free accounts: Tommy and
+Chris each have their own (Cal.com's round robin needs its paid Teams plan, so the sharing is done here instead).
 
-- only Monday, Tuesday and Friday in London (`CONSULTATION_DAYS`, `CONSULTATION_TIME_ZONE`), whatever Cal.com offers;
+Cal.com does the scheduling for each host:
+- their availability and calendar conflicts, with buffers and notice;
+- the Google Meet link and the calendar invitation;
+- the confirmation and reminder emails, and the reschedule and cancel pages.
+
+The website server (`server/src/infra/scheduler.infra.ts`) reads each host's times and books through Cal.com's API v2.
+It also holds the site's own rules:
+- the times offered are those either host is free for, only on Monday, Tuesday and Friday in London
+  (`CONSULTATION_DAYS`, `CONSULTATION_TIME_ZONE`), whatever Cal.com offers;
+- a booking goes to a host free at that time who has had the fewest consultations in the last 30 days (the first
+  listed, where equal); if Cal.com refuses it for one, the other is tried;
 - one consultation per email address at a time, held in the database before Cal.com is asked (a cancelled one frees
   the address);
 - a booking is shown as made only once Cal.com has taken it.
 
-Each booking is kept in the `consultations` table, with its topic, description, industry, origin page and campaign
-tags, and emailed to `CONSULTATION_TO`, copying the host Cal.com assigned. What the person writes about their challenge
-stays with us; Cal.com receives only their name, email, time zone, organisation and topic.
+Each booking is kept in the `consultations` table, with its host, topic, description, industry, origin page and
+campaign tags. It is emailed to `CONSULTATION_TO`, copying its host; `npm run consultations` in `server/` lists them.
+What the person writes about their challenge stays with us: Cal.com receives only their name, email, time zone,
+organisation and topic.
 
-Setting it up (once):
+Setting it up (once, for each of Tommy and Chris; Nick is not a host):
 
-1. **Cal.com.** Create a team on the Teams plan; round robin needs it ($12 per user per month billed yearly, read
-   8 Dec 2026). Add Tommy and Chris as members. Nick is not a host.
-2. **Calendars.** Each host connects their Google calendar (for conflicts) and sets Google Meet, or Cal Video, as the
-   default video link.
-3. **Availability.** Each host's schedule: Monday, Tuesday and Friday, with their working hours in Europe/London.
-4. **The event type.** A team event type, "Complimentary consultation":
-   - round robin across Tommy and Chris; 30 minutes; the video link as its location;
+1. **Account.** Sign up at cal.com on the free plan with your work Google account.
+2. **Calendars.** Connect your Google calendar, for conflicts, and set Google Meet (or Cal Video) as the default video
+   link.
+3. **Availability.** A schedule for consultations: Monday, Tuesday and Friday, with your working hours in Europe/London.
+4. **The event type.** "Complimentary consultation":
+   - 30 minutes, with the video link as its location and the schedule above;
    - a buffer before and after, minimum notice, and booking limits as you choose;
    - under Limits, "Limit number of upcoming bookings per booker" set to 1;
-   - hidden from the team's public page, so bookings come through silohq.io;
+   - hidden from your public page, so bookings come through silohq.io;
    - not "requires confirmation".
    Its id is the number in its address in Cal.com (`/event-types/<id>`).
 5. **Reminders.** In Workflows, an email reminder to the attendee before the event (for example 24 hours). Cal.com's
    confirmation emails are on by default.
-6. **API key.** Settings → Developer → API keys: create a live key and keep it in Secret Manager as
-   `silo-calcom-api-key`.
-7. **Webhook.** On the team, add a webhook:
+6. **API key.** Settings → Developer → API keys: create a live key.
+7. **Webhook.** Settings → Developer → Webhooks:
    - subscriber URL `https://silohq.io/api/v1/consultations/events`;
    - triggers `BOOKING_CANCELLED` and `BOOKING_RESCHEDULED`;
-   - a secret, kept in Secret Manager as `silo-calcom-webhook-secret`.
-8. **The API service.** Give `silo-website-api` these settings:
-   - `CALCOM_EVENT_TYPE_ID`, and `CONSULTATION_TO` (the commercial team's address);
-   - the two secrets, as `CALCOM_API_KEY` and `CALCOM_WEBHOOK_SECRET`.
+   - the same secret on both accounts.
+
+Then, for the API service:
+
+8. Keep both accounts in one Secret Manager secret, `silo-calcom-hosts`, as
+   `[{"key":"tommy","apiKey":"cal_live_…","eventTypeId":…},{"key":"chris","apiKey":"cal_live_…","eventTypeId":…}]`.
+   Keep the webhook secret as `silo-calcom-webhook-secret`.
+9. Give `silo-website-api`:
+   - `CALCOM_HOSTS` and `CALCOM_WEBHOOK_SECRET` from those secrets;
+   - `CONSULTATION_TO`: the commercial team's address.
    Deploy the API before the site.
-9. **The first live booking.** Check three things:
-   - the reschedule and cancel links on the confirmation match those in Cal.com's email (`CALCOM_APP_URL`);
-   - a cancellation in Cal.com marks the booking cancelled (`npm run consultations` in `server/` lists them);
-   - the team's email arrives.
+10. **The first live booking.** Check four things:
+    - the reschedule and cancel links on the confirmation match those in Cal.com's email (`CALCOM_APP_URL`);
+    - a cancellation in Cal.com shows as cancelled in `npm run consultations`;
+    - the team's email arrives;
+    - the free plan's API answers. Cal.com's pricing page lists the API under no plan, but mentions "Custom APIs"
+      among Teams features: if a free key is refused, say so before anything else is changed.
+
+The free plan keeps Cal.com's name on its own pages and emails (the reschedule and cancel pages, the confirmation),
+not on silohq.io.
 
 Until the key and event type are set, the page says online booking is not open yet, and offers to send the details as
 an enquiry instead. No times are invented.
