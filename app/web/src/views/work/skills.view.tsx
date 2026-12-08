@@ -281,6 +281,13 @@ function HowItWorks({ procedure, def }: { procedure: string; def: SkillDef | und
           <ul className={styles.plainList}>{def!.deliverables!.map((d) => <li key={d.key}><strong>{d.name}</strong> <span className={styles.muted}>{d.template !== undefined ? 'in your template' : `a spreadsheet of ${(d.columns ?? []).length} columns`}</span></li>)}</ul>
         </Section>
       ) : null}
+      {(def?.publish ?? []).length > 0 ? (
+        <Section title="Where it publishes">
+          <ul className={styles.plainList}>{def!.publish!.map((p) => (
+            <li key={p.key}><strong>{p.label}</strong> <span className={styles.muted}>through the Action {p.actionType}, {p.per === 'work' ? 'once for the whole piece of work' : 'for each item kept'}{p.target !== undefined ? `, changing the record ${def!.lookups?.find((l) => l.key === p.target)?.label ?? p.target}` : ''}; proposed as the person and approved as that Action requires, once the work is produced</span></li>
+          ))}</ul>
+        </Section>
+      ) : null}
     </div>
   );
 }

@@ -10,13 +10,15 @@
 // Files as a governed export. People's decisions are recorded and the run is worked out again with them. Once nothing is
 // open, its deliverables are produced into Files from the settled values: the person's own templates filled exactly.
 
+import { listActionTypes } from '../../contracts/actions/actionType.contract.ts';
+import { getMutation, proposeMutation, TERMINAL_STATUSES } from '../../contracts/actions/mutation.contract.ts';
 import { getVocabulary } from '../../contracts/compile/compile.contract.ts';
 import { readResultPage, runPlan } from '../../contracts/executor/result.contract.ts';
 import { createExport, downloadFile, previewExportMarkings } from '../../contracts/files/file.contract.ts';
 import { getManifest } from '../../contracts/ontology/manifest.contract.ts';
 import { listDirectory } from '../../contracts/policy/admin.contract.ts';
 import type { NodeRef, Relation } from '../../contracts/lineage/lineage.contract.ts';
-import { checkSkill, compareEvidence, evaluate, fillingOf, type Decision, type Difference, type Evidence, type FoundRecord, type Scalar, type Table } from './workEngine.service.ts';
+import { checkSkill, compareEvidence, evaluate, fillingOf, ready, type Decision, type Difference, type Evidence, type FoundRecord, type Scalar, type Table } from './workEngine.service.ts';
 import { skillDefinition, type SkillDefinition, type SkillFinding } from '../../contracts/workspace/skill.contract.ts';
 import type { SkillFileView, SkillVersionView, SkillView, WorkRunView } from '../../contracts/workspace/work.contract.ts';
 import { inTransaction, type Queryable } from '../../infra/postgres.infra.ts';
@@ -64,17 +66,22 @@ function versionView(v: SkillVersion): SkillVersionView {
   };
 }
 
-type RunInputs = Record<string, { fileId: string; name?: string | null } | { value: Scalar }>;
-type GivenInputs = Record<string, { fileId: string } | { upload: { name: string; contentBase64: string } } | { value: Scalar }>;
+/** A file input, or another piece of work's settled items (fromRun: its evidence, read by the fields it was given as). */
+type FileInput = { fileId: string; name?: string | null; fromRun?: string; columns?: { key: string; label: string }[] };
+type RunInputs = Record<string, FileInput | { value: Scalar }>;
+type GivenInputs = Record<string, { fileId: string } | { upload: { name: string; contentBase64: string } } | { value: Scalar } | { fromRun: string }>;
+/** What was proposed to a system once the work was produced: references and codes, never a value. */
+type Published = { step: string; item: number; mutationId: string | null; status: string; reason: string | null };
 
 function runView(r: WorkRun, skillName: string, stage: string | null): WorkRunView {
   const counts = r.counts as Partial<Evidence['counts']>;
   return {
     id: r.id, skillId: r.skillId, skillName, skillVersion: r.skillVersion, threadId: r.threadId, purpose: r.purpose, state: r.state, stage,
-    inputs: Object.fromEntries(Object.entries(r.inputs as RunInputs).map(([k, v]) => [k, 'fileId' in v ? { fileId: v.fileId, name: v.name ?? null } : { value: v.value }])),
+    inputs: Object.fromEntries(Object.entries(r.inputs as RunInputs).map(([k, v]) => [k, 'fileId' in v ? { fileId: v.fileId, name: v.name ?? null, ...(v.fromRun === undefined ? {} : { fromRun: v.fromRun }) } : { value: v.value }])),
     counts: counts.items === undefined ? null : counts as Evidence['counts'],
     evidenceFileId: r.evidenceFileId, deliverables: r.deliverableFileIds as WorkRunView['deliverables'], failureMessage: r.failureMessage,
     createdAt: r.createdAt, finishedAt: r.finishedAt, producedAt: r.producedAt, lockVersion: r.lockVersion,
+    published: r.published as Published[], publishedAt: r.publishedAt,
   };
 }
 
@@ -101,6 +108,24 @@ export async function findingsOfSkill(deps: WorkspaceDeps, ctx: Context, raw: Re
       }
     });
   });
+  // Publishing: each step through a confirmed Action type, its parameters the type's own, its required ones given, and
+  // the record it changes of the type the Action changes.
+  if (parsed.data.publish.length > 0) {
+    const types = (await deps.services.call(listActionTypes, { query: { status: 'confirmed', limit: 500 } }, options(ctx))).actionTypes;
+    parsed.data.publish.forEach((p, i) => {
+      const type = types.find((t) => t.apiName === p.actionType);
+      if (type?.current === undefined || type.current === null) {
+        findings.push({ path: `publish.${i}.actionType`, message: `there is no confirmed Action type called ${p.actionType}` });
+        return;
+      }
+      const params = type.current.parameters;
+      for (const name of Object.keys(p.parameters)) if (!params.some((x) => x.name === name)) findings.push({ path: `publish.${i}.parameters.${name}`, message: `${p.actionType} has no parameter called ${name}` });
+      for (const x of params) if (x.required && x.default === undefined && p.parameters[x.name] === undefined) findings.push({ path: `publish.${i}.parameters`, message: `${p.actionType} needs ${x.name}` });
+      const lookup = parsed.data.lookups.find((l) => l.key === p.target);
+      const lookupType = lookup === undefined ? undefined : vocabulary.objectTypes.find((t) => t.apiName === lookup.objectType);
+      if (lookupType !== undefined && lookupType.id !== type.current.objectTypeId) findings.push({ path: `publish.${i}.target`, message: `${p.actionType} does not change a ${lookup!.objectType}` });
+    });
+  }
   return findings;
 }
 
@@ -336,13 +361,33 @@ export async function startWorkRun(deps: WorkspaceDeps, ctx: Context, input: { s
         continue;
       }
       if ((i.kind === 'value') !== ('value' in given)) throw new AppError('validation', `${i.label} is ${i.kind === 'value' ? 'a value' : 'a file'}`, { code: 'workspace.work_input_kind', details: { input: i.key } });
+      if ('fromRun' in given && i.kind !== 'table') throw new AppError('validation', `${i.label} is not a table: finished work gives a table`, { code: 'workspace.work_input_kind', details: { input: i.key } });
+    }
+    // Finished work given as a table (skills composed): the person's own, produced, read by the fields it was given as.
+    const resolved: RunInputs = {};
+    for (const [k, given] of Object.entries(input.inputs)) {
+      if ('upload' in given) continue;
+      if (!('fromRun' in given)) {
+        resolved[k] = given;
+        continue;
+      }
+      const earlier = await workRunRepo.findById(db, given.fromRun);
+      if (earlier === undefined || earlier.ownerMembershipId !== me.membershipId || earlier.purpose !== 'work') throw runNotFound();
+      if (earlier.state !== 'produced' || earlier.evidenceFileId === null) {
+        throw new AppError('conflict', 'finished work is given once it is produced: settle it and produce it first', { code: 'workspace.work_input_unfinished', details: { input: k } });
+      }
+      const earlierDef = skillDefinition.parse((await skillVersionRepo.findVersion(db, earlier.skillId, earlier.skillVersion))!.definition);
+      resolved[k] = {
+        fileId: earlier.evidenceFileId, name: (await skillRepo.findById(db, earlier.skillId))?.name ?? 'Finished work', fromRun: earlier.id,
+        columns: earlierDef.fields.map((f) => ({ key: f.key, label: f.label })),
+      };
     }
     const id = uuidv7();
     const uploads = Object.values(input.inputs).some((v) => 'upload' in v);
     const job = uploads ? undefined : await enqueueJob(db, me.request, { kind: WORK_RUN_JOB, service: 'workspace', subject: { runId: id } });
     const run = await workRunRepo.insert(db, {
       id, organisationId: me.organisationId, ownerMembershipId: me.membershipId, skillId: skill.id, skillVersion: version.version,
-      threadId: input.threadId ?? null, inputs: Object.fromEntries(Object.entries(input.inputs).filter(([, v]) => !('upload' in v))) as never, jobId: job?.id ?? null,
+      threadId: input.threadId ?? null, inputs: resolved as never, jobId: job?.id ?? null,
     });
     await recordEvent(db, me, ctx.correlationId, { event: 'work_run_started', resource: { type: 'work_run', id }, detail: { skill_id: skill.id, version: version.version } });
     return runView(run, skill.name, null);
@@ -399,8 +444,10 @@ export async function getWorkRun(deps: WorkspaceDeps, ctx: Context, runId: strin
     const file = await deps.services.call(downloadFile, { params: { fileId: run.evidenceFileId } }, options(ctx));
     evidence = JSON.parse(Buffer.from(file.content, 'base64').toString('utf8')) as Record<string, unknown>;
   }
+  const view = runView(run, name, stage);
+  if (view.published.length > 0) view.published = await publishedNow(deps, ctx, view.published);
   return {
-    run: runView(run, name, stage), evidence,
+    run: view, evidence,
     decisions: decisions.map((d) => ({ item: d.item, field: d.field, decision: d.decision, value: (d.value ?? null) as never, note: d.note, decidedBy: d.decidedBy, decidedAt: d.decidedAt })),
   };
 }
@@ -445,6 +492,15 @@ function tableOf(name: string, contentType: string, bytes: Buffer): Table {
     return { name, header: parsed.header, rows: parsed.rows, dateSystem: 1900 };
   }
   throw new AppError('validation', `${name} is not a spreadsheet or CSV file Silo reads`, { code: 'workspace.work_input_unreadable' });
+}
+
+/** Another piece of work's settled items as a table: a row for each item kept, a column for each of its fields, by its label. */
+export function tableOfWork(name: string, columns: readonly { key: string; label: string }[], evidence: Evidence): Table {
+  const text = (v: Scalar | undefined): string => (v === null || v === undefined ? '' : typeof v === 'boolean' ? (v ? 'yes' : 'no') : String(v));
+  return {
+    name, header: columns.map((c) => c.label), dateSystem: 1900,
+    rows: evidence.items.filter((it) => !it.excluded).map((it) => Object.fromEntries(columns.map((c) => [c.label, text(it.values[c.key]?.value)]))),
+  };
 }
 
 /**
@@ -498,8 +554,9 @@ type Lineage = readonly { node: NodeRef; relation: Relation }[];
 
 /** What a file made from these inputs carries: lineage nodes to name, and the markings they bring. */
 async function carried(deps: WorkspaceDeps, ctx: Context, runId: string, lineage: Lineage, inputFiles: readonly string[]) {
-  const inputs = lineage.length > 0 ? [...lineage] : inputFiles.length > 0
-    ? inputFiles.map((id) => ({ node: { kind: 'export' as const, refId: id, version: '1' }, relation: 'exported_from' as const }))
+  // Every record read and every file given: what it was made from carries its markings, whichever it was.
+  const fromFiles = inputFiles.map((id) => ({ node: { kind: 'export' as const, refId: id, version: '1' }, relation: 'exported_from' as const }));
+  const inputs = lineage.length + fromFiles.length > 0 ? [...lineage, ...fromFiles]
     : [{ node: { kind: 'export' as const, refId: runId, version: '1' }, relation: 'exported_from' as const }];
   const { markings } = await deps.services.call(previewExportMarkings, { body: { inputs: inputs as never } }, options(ctx));
   return { inputs, markings };
@@ -554,7 +611,8 @@ export function workRunJob(deps: WorkspaceDeps): JobHandler {
           if (input?.kind !== 'table') continue;
           const file = await deps.services.call(downloadFile, { params: { fileId: given.fileId } }, options(ctx));
           files.push(given.fileId);
-          tables.set(k, tableOf(file.name, file.contentType, Buffer.from(file.content, 'base64')));
+          tables.set(k, given.fromRun === undefined ? tableOf(file.name, file.contentType, Buffer.from(file.content, 'base64'))
+            : tableOfWork(given.name ?? 'Finished work', given.columns ?? [], (JSON.parse(Buffer.from(file.content, 'base64').toString('utf8')) as { evidence: Evidence }).evidence));
         }
         await job.stage('finding_records');
         const lineage = new Map<string, { node: NodeRef; relation: Relation }>();
@@ -743,4 +801,113 @@ async function judgeTest(deps: WorkspaceDeps, ctx: Context, runId: string, actua
     failureCode = isAppError(error) ? error.code : 'workspace.test_expected_unreadable';
   }
   await inTransaction(pool, me.request, (db) => skillTestResultRepo.update(db, test.result.id, { state, differences: differences.slice(0, 500) as never, failureCode, finishedAt: new Date().toISOString() }));
+}
+
+// ----------------------------------------------------------------------------- publishing (J3)
+
+/**
+ * Once the work is produced with an approved version: each publishing step proposed through its Action type, as the
+ * person, for each item kept (or once for the whole piece of work). Each is governed as every Action is (the type's
+ * policy and approvals, verification, undo); nothing is written here. What was proposed is kept on the run.
+ */
+export async function publishWorkRun(deps: WorkspaceDeps, ctx: Context, runId: string, input: { lockVersion: number }): Promise<WorkRunView> {
+  const me = member(ctx);
+  await demand(deps, ctx, { permission: 'skill.save' });
+  const pool = deps.databases.pool('control');
+  const { run, version, skill } = await inTransaction(pool, me.request, async (db) => {
+    const r = await ownRun(db, me, runId, false);
+    return { run: r, version: (await skillVersionRepo.findVersion(db, r.skillId, r.skillVersion))!, skill: (await skillRepo.findById(db, r.skillId))! };
+  }, { readOnly: true });
+  if (run.lockVersion !== input.lockVersion) throw stale();
+  if (run.purpose === 'test') throw testRunOnly();
+  if (run.state !== 'produced' || run.evidenceFileId === null) throw new AppError('conflict', 'it is published once its deliverables are produced', { code: 'workspace.publish_not_produced' });
+  if ((run.published as Published[]).length > 0) throw new AppError('conflict', 'it has been published: see what was proposed', { code: 'workspace.published_already' });
+  if (version.reviewedBy === null || (version.state !== 'approved' && version.state !== 'superseded')) {
+    throw new AppError('conflict', 'only work done with an approved version is published: a version being tried publishes nothing', { code: 'workspace.publish_unapproved' });
+  }
+  const def = skillDefinition.parse(version.definition);
+  if (def.publish.length === 0) throw new AppError('conflict', 'this skill publishes nothing', { code: 'workspace.publish_none' });
+  const evidenceFile = await deps.services.call(downloadFile, { params: { fileId: run.evidenceFileId } }, options(ctx));
+  const evidence = (JSON.parse(Buffer.from(evidenceFile.content, 'base64').toString('utf8')) as { evidence: Evidence }).evidence;
+  if (!ready(evidence)) throw new AppError('conflict', 'something in it is still open', { code: 'workspace.work_run_open' });
+
+  const types = (await deps.services.call(listActionTypes, { query: { status: 'confirmed', limit: 500 } }, options(ctx))).actionTypes;
+  const given = Object.fromEntries(Object.entries(run.inputs as RunInputs).flatMap(([k, v]) => ('value' in v ? [[k, v.value]] : [])));
+  const produced = run.deliverableFileIds as { key: string; name: string; fileId: string }[];
+  const files = new Map<string, { name: string; content: string }>();
+  const deliverable = async (key: string, part: 'content' | 'name'): Promise<string | null> => {
+    const d = produced.find((x) => x.key === key);
+    if (d === undefined) return null;
+    if (part === 'name') return d.name;
+    if (!files.has(key)) {
+      const f = await deps.services.call(downloadFile, { params: { fileId: d.fileId } }, options(ctx));
+      files.set(key, { name: f.name, content: f.content });
+    }
+    return files.get(key)!.content;
+  };
+  const out: Published[] = [];
+  for (const step of def.publish) {
+    const type = types.find((t) => t.apiName === step.actionType);
+    const targets = step.per === 'work' ? [undefined] : evidence.items.filter((it) => !it.excluded);
+    for (const it of targets) {
+      const at = { step: step.key, item: it?.index ?? -1 };
+      if (type === undefined) {
+        out.push({ ...at, mutationId: null, status: 'refused', reason: 'workspace.publish_type_gone' });
+        continue;
+      }
+      const parameters: Record<string, string | number | boolean> = {};
+      for (const [name, s] of Object.entries(step.parameters)) {
+        const v = s.kind === 'field' ? it?.values[s.field]?.value ?? null : s.kind === 'value' ? given[s.input] ?? null : s.kind === 'constant' ? s.value : await deliverable(s.deliverable, s.part);
+        if (v !== null) parameters[name] = v;
+      }
+      // The record it changes: the one the lookup found, by its source records (read by a field from it).
+      const found = step.target === undefined || it === undefined ? undefined : def.fields
+        .filter((f) => f.source.kind === 'record' && f.source.lookup === step.target)
+        .map((f) => it.values[f.key]?.source).find((s) => s?.kind === 'record' && s.records.length > 0);
+      const references = found?.kind === 'record' ? found.records.map((r) => ({ connectionId: r.connectionId, reference: r.reference })) : [];
+      if (step.target !== undefined && references.length === 0) {
+        out.push({ ...at, mutationId: null, status: 'refused', reason: 'workspace.publish_no_record' });
+        continue;
+      }
+      try {
+        const m = await deps.services.call(proposeMutation, {
+          body: { actionTypeId: type.id, parameters, objects: references, intent: `${skill.name}: ${step.label}${it === undefined ? '' : ` for ${it.label}`}`.slice(0, 4_000) },
+        }, { ...options(ctx), idempotencyKey: `work.${runId}.publish.${step.key}.${at.item}` });
+        out.push({ ...at, mutationId: m.id, status: m.status, reason: m.status === 'refused' ? (m.refusedStage ?? 'refused') : null });
+      } catch (error) {
+        out.push({ ...at, mutationId: null, status: 'refused', reason: isAppError(error) ? error.code : 'workspace.publish_failed' });
+      }
+    }
+  }
+  return inTransaction(pool, me.request, async (db) => {
+    const r = (await workRunRepo.findForUpdate(db, runId))!;
+    if ((r.published as Published[]).length > 0) throw new AppError('conflict', 'it has been published: see what was proposed', { code: 'workspace.published_already' });
+    const saved = (await workRunRepo.update(db, runId, { published: out as never, publishedAt: new Date().toISOString(), lockVersion: r.lockVersion + 1 }))!;
+    await recordEvent(db, me, ctx.correlationId, {
+      event: 'work_run_published', resource: { type: 'work_run', id: runId },
+      detail: { proposed: out.filter((p) => p.mutationId !== null).length, refused: out.filter((p) => p.mutationId === null).length },
+    });
+    return runView(saved, skill.name, null);
+  });
+}
+
+/** What was proposed, its states read again now (the run keeps them as they were when proposed). */
+async function publishedNow(deps: WorkspaceDeps, ctx: Context, published: Published[]): Promise<Published[]> {
+  const terminal = new Set<string>(TERMINAL_STATUSES);
+  let read = 0;
+  const out: Published[] = [];
+  for (const p of published) {
+    if (p.mutationId === null || terminal.has(p.status) || read >= 50) {
+      out.push(p);
+      continue;
+    }
+    read += 1;
+    try {
+      const m = await deps.services.call(getMutation, { params: { mutationId: p.mutationId } }, options(ctx));
+      out.push({ ...p, status: m.status });
+    } catch {
+      out.push(p);
+    }
+  }
+  return out;
 }

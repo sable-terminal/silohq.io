@@ -25,6 +25,8 @@ const columns = {
   createdAt: column.timestamptz(),
   finishedAt: column.timestamptz().nullable(),
   producedAt: column.timestamptz().nullable(),
+  published: column.json(),
+  publishedAt: column.timestamptz().nullable(),
   lockVersion: column.int4(),
 };
 
@@ -51,6 +53,8 @@ export const newWorkRunSchema = z.strictObject({
   createdAt: columns.createdAt.exactOptional(),
   finishedAt: columns.finishedAt.exactOptional(),
   producedAt: columns.producedAt.exactOptional(),
+  published: columns.published.exactOptional(),
+  publishedAt: columns.publishedAt.exactOptional(),
   lockVersion: columns.lockVersion.exactOptional(),
 }) satisfies z.ZodType<NewWorkRun>;
 
@@ -68,5 +72,7 @@ export const workRunChangesSchema = z.strictObject({
   failureMessage: columns.failureMessage.exactOptional(),
   finishedAt: columns.finishedAt.exactOptional(),
   producedAt: columns.producedAt.exactOptional(),
+  published: columns.published.exactOptional(),
+  publishedAt: columns.publishedAt.exactOptional(),
   lockVersion: columns.lockVersion.exactOptional(),
 }) satisfies z.ZodType<WorkRunChanges>;

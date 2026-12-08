@@ -89,16 +89,21 @@ export function StartWork({ skillId, version, def, sample, onClose }: { skillId:
   const firstTable = def.inputs.find((i) => i.kind === 'table')?.key;
   const [files, setFiles] = useState<Record<string, File | undefined>>(firstTable !== undefined && sample !== undefined ? { [firstTable]: sample } : {});
   const [values, setValues] = useState<Record<string, string>>({});
-  const missing = def.inputs.filter((i) => i.required && (i.kind === 'value' ? (values[i.key] ?? '').trim() === '' : files[i.key] === undefined));
+  // Skills composed: a table input may be a piece of work the person finished with another skill.
+  const [fromRun, setFromRun] = useState<Record<string, string>>({});
+  const finished = (useQuery('listWorkRuns', { query: {} }).data?.runs ?? []).filter((r) => r.state === 'produced' && r.skillId !== skillId);
+  const missing = def.inputs.filter((i) => i.required && (i.kind === 'value' ? (values[i.key] ?? '').trim() === '' : files[i.key] === undefined && (fromRun[i.key] ?? '') === ''));
   return (
     <Dialog open onClose={onClose} title="Start the work" size="md" busy={start.pending} description="Silo reads what you give it as you, finds every value it needs, and shows you what it found and what it could not settle.">
       <form className={styles.form} onSubmit={async (e) => {
         e.preventDefault();
-        const inputs: Record<string, { upload: { name: string; contentBase64: string } } | { value: string | number | boolean | null }> = {};
+        const inputs: Record<string, { upload: { name: string; contentBase64: string } } | { value: string | number | boolean | null } | { fromRun: string }> = {};
         for (const i of def.inputs) {
           if (i.kind === 'value') {
             const raw = (values[i.key] ?? '').trim();
             if (raw !== '') inputs[i.key] = { value: i.type === 'number' ? Number(raw) : i.type === 'boolean' ? raw === 'yes' : raw };
+          } else if ((fromRun[i.key] ?? '') !== '') {
+            inputs[i.key] = { fromRun: fromRun[i.key]! };
           } else if (files[i.key] !== undefined) {
             inputs[i.key] = { upload: { name: files[i.key]!.name, contentBase64: await base64Of(files[i.key]!) } };
           }
@@ -111,8 +116,15 @@ export function StartWork({ skillId, version, def, sample, onClose }: { skillId:
             ? <SelectField key={i.key} label={i.label} required={i.required} value={values[i.key] ?? ''} placeholder="Choose" onChange={(e) => setValues({ ...values, [i.key]: e.target.value })} options={i.options.map((o) => ({ value: o, label: o }))} />
             : <TextField key={i.key} label={i.label} required={i.required} type={i.type === 'number' ? 'number' : i.type === 'date' ? 'date' : 'text'} value={values[i.key] ?? ''} onChange={(e) => setValues({ ...values, [i.key]: e.target.value })} />
         ) : (
-          <FileField key={i.key} label={i.label} required={i.required && files[i.key] === undefined} accept={i.kind === 'table' ? '.xlsx,.csv,.tsv' : undefined} onFiles={(f) => setFiles({ ...files, [i.key]: f[0] })}
-            hint={files[i.key] !== undefined ? `Attached: ${files[i.key]!.name}` : i.kind === 'table' ? `A spreadsheet with ${i.columns.map((c) => `"${c.header}"`).join(', ')}` : undefined} />
+          <div key={i.key} className={styles.stackTight}>
+            <FileField label={i.label} required={i.required && files[i.key] === undefined && (fromRun[i.key] ?? '') === ''} accept={i.kind === 'table' ? '.xlsx,.csv,.tsv' : undefined} onFiles={(f) => setFiles({ ...files, [i.key]: f[0] })}
+              hint={files[i.key] !== undefined ? `Attached: ${files[i.key]!.name}` : i.kind === 'table' ? `A spreadsheet with ${i.columns.map((c) => `"${c.header}"`).join(', ')}` : undefined} />
+            {i.kind === 'table' && finished.length > 0 ? (
+              <SelectField label={`Or use work you finished, for ${i.label}`} value={fromRun[i.key] ?? ''} placeholder="Not this time" onChange={(e) => setFromRun({ ...fromRun, [i.key]: e.target.value })}
+                hint="Its items, each value by the name it had there; what was left out stays out."
+                options={[{ value: '', label: 'Not this time' }, ...finished.map((r) => ({ value: r.id, label: `${r.skillName}, ${new Date(r.createdAt).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' })}${r.counts === null ? '' : ` (${r.counts.items} items)`}` }))]} />
+            ) : null}
+          </div>
         )))}
         {start.error !== undefined ? <ErrorMessage error={start.error} /> : null}
         <FormActions>
@@ -123,6 +135,16 @@ export function StartWork({ skillId, version, def, sample, onClose }: { skillId:
     </Dialog>
   );
 }
+
+const PUBLISHED: Record<string, string> = {
+  previewed: 'Proposed', awaiting_approval: 'Waiting for approval', approved: 'Approved', canary: 'Trying a sample', executing: 'Being written',
+  completed: 'Written', completed_with_divergence: 'Written, some differ', partially_failed: 'Partly written', failed: 'Failed', refused: 'Refused',
+  rejected: 'Rejected', expired: 'Expired',
+};
+const REFUSED: Record<string, string> = {
+  policy_gate: 'you may not write through this system', 'workspace.publish_type_gone': 'its Action type is no longer confirmed',
+  'workspace.publish_no_record': 'the record it changes was not found', resolve: 'the record could not be found in the system',
+};
 
 type Flag = { code: string; message: string; severity: 'block' | 'review'; decided?: { decision: string; note: string | null } };
 type Found = { value: string | number | boolean | null; source: { kind: string; [k: string]: unknown }; flags: Flag[] };
@@ -144,6 +166,7 @@ function RunPage({ runId }: { runId: string }) {
   const evidence = (read.data?.evidence as { evidence?: Evidence } | null)?.evidence;
   const decide = useMutation('decideWorkRun', { invalidates: ['getWorkRun', 'listWorkRuns'] });
   const produce = useMutation('produceWorkRun', { invalidates: ['getWorkRun', 'listWorkRuns'] });
+  const publish = useMutation('publishWorkRun', { invalidates: ['getWorkRun', 'listWorkRuns'] });
   const { download, pending: downloading } = useDownload();
   const [pending, setPending] = useState<Pending[]>([]);
   const [focus, setFocus] = useState<{ item: number; field: string | null } | undefined>();
@@ -238,6 +261,28 @@ function RunPage({ runId }: { runId: string }) {
               )}
             </Section>
           ) : null}
+          {!testing && run.state === 'produced' && (def?.publish ?? []).length > 0 ? (
+            <Section title="Publish to systems">
+              {run.published.length === 0 ? (
+                <div className={styles.stack}>
+                  <ul className={styles.plainList}>{def!.publish!.map((p) => (
+                    <li key={p.key}><strong>{p.label}</strong> <span className={styles.muted}>through the Action {p.actionType}, {p.per === 'work' ? 'once for the whole piece of work' : `for each of the ${evidence.items.filter((it) => !it.excluded).length} items kept`}</span></li>
+                  ))}</ul>
+                  <p className={styles.muted}>Each is proposed as you, and goes through its Action&rsquo;s own approvals before anything is written. You can follow and undo each one under Changes.</p>
+                  <div className={styles.row}><Button variant="primary" icon="send" pending={publish.pending} blocked={publish.blocked}
+                    onClick={() => void publish.run({ params: { runId }, body: { lockVersion: run.lockVersion } }).then((r) => r.ok && say(`Proposed: ${r.data.published.filter((p) => p.mutationId !== null).length} of ${r.data.published.length}`))}>Publish</Button></div>
+                </div>
+              ) : (
+                <DataTable label="What was proposed" rows={run.published} rowKey={(p) => `${p.step}.${p.item}`} columns={[
+                  { id: 'step', header: 'Step', primary: true, cell: (p) => def?.publish?.find((x) => x.key === p.step)?.label ?? p.step },
+                  { id: 'item', header: 'Item', cell: (p) => (p.item < 0 ? 'The whole piece of work' : evidence.items[p.item]?.label ?? `Item ${p.item + 1}`) },
+                  { id: 'state', header: 'State', cell: (p) => <Badge tone={p.mutationId === null || ['refused', 'rejected', 'failed', 'expired', 'partially_failed'].includes(p.status) ? 'danger' : p.status === 'completed' ? 'ok' : 'warn'}>{PUBLISHED[p.status] ?? p.status}</Badge> },
+                  { id: 'why', header: 'Why not', cell: (p) => (p.reason === null ? '—' : REFUSED[p.reason] ?? p.reason) },
+                  { id: 'open', header: <span className="visually-hidden">Open</span>, align: 'end', cell: (p) => (p.mutationId === null ? null : <LinkButton size="sm" href={hrefWith('/governance/changes/', { change: p.mutationId })}>Open the change</LinkButton>) },
+                ]} />
+              )}
+            </Section>
+          ) : null}
           {run.deliverables.length > 0 ? (
             <Section title="What it produced">
               <ul className={styles.plainList}>{run.deliverables.map((d) => (
@@ -249,6 +294,7 @@ function RunPage({ runId }: { runId: string }) {
       ) : null}
       {decide.error !== undefined ? <ErrorMessage error={decide.error} /> : null}
       {produce.error !== undefined ? <ErrorMessage error={produce.error} /> : null}
+      {publish.error !== undefined ? <ErrorMessage error={publish.error} /> : null}
     </Page>
   );
 }

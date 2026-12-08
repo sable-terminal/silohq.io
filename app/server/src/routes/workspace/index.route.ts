@@ -94,7 +94,7 @@ export function createWorkspaceService(options: WorkspaceOptions = {}) {
           route(wk.draftSkill, work.draftSkill), route(wk.addSkillFile, work.addSkillFile), route(wk.listSkillFiles, work.listSkillFiles),
           route(wk.startWorkRun, work.startWorkRun), route(wk.listWorkRuns, work.listWorkRuns), route(wk.getWorkRun, work.getWorkRun),
           route(wk.decideWorkRun, work.decideWorkRun), route(wk.produceWorkRun, work.produceWorkRun),
-          route(wk.keepRunAsTest, work.keepRunAsTest), route(wk.listSkillTests, work.listSkillTests), route(wk.runSkillTests, work.runSkillTests), route(wk.askToChangeSkill, work.askToChangeSkill),
+          route(wk.keepRunAsTest, work.keepRunAsTest), route(wk.listSkillTests, work.listSkillTests), route(wk.runSkillTests, work.runSkillTests), route(wk.askToChangeSkill, work.askToChangeSkill), route(wk.publishWorkRun, work.publishWorkRun),
           route(wb.createWorkbook, c.createWorkbook), route(wb.listWorkbooks, c.listWorkbooks), route(wb.getWorkbook, c.getWorkbook),
           route(wb.saveWorkbook, c.saveWorkbook), route(wb.readWorkbookRanges, c.readWorkbookRanges), route(wb.copyWorkbook, c.copyWorkbook), route(wb.writeAskWorkbook, c.writeAskWorkbook),
           route(wb.archiveWorkbook, c.archiveWorkbook), route(wb.shareWorkbook, c.shareWorkbook), route(wb.revokeWorkbookShare, c.revokeWorkbookShare),

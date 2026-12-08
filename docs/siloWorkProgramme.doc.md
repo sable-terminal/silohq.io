@@ -55,7 +55,7 @@ unverified**:
 |---|---|---|
 | J1 | Deliverables and the template engine: the specification, fields and source rules, Word and Excel templates filled exactly, proposed from a template, tested on files. | Done |
 | J2 | Skills: the format (`SKILL.md` and its parts), the library, versions, review and approval (never by the author), templates kept with the skill. | Done; export and import as a folder to come |
-| J3 | The work engine: a run (stages, every value with its source and status, checks, flagged items, review decisions, deliverables produced into Files with their markings). | Done; publishing to a system through Actions to come |
+| J3 | The work engine: a run (stages, every value with its source and status, checks, flagged items, review decisions, deliverables produced into Files with their markings). | Done, with publishing: once produced with an approved version, each publishing step is proposed through one of the organisation's Action types as the person, and approved and verified as that Action requires |
 | J4 | Skill generation: drafted from a description, a sample's headers, templates and procedures; tried at once on the sample; questions and assumptions written into its procedure. | Done; "keep this as a skill", noticing repeated work and composing skills to come |
 | J5 | Tests and evolution: cases per skill, run on every version; corrections proposed as new versions. | Done: a settled piece of work is kept as a test case; every version sent for review runs on each case, and is approved only once each passes (the same values, the same things flagged for a person, the same items). A change is asked for in words and Silo makes it as a new draft from the skill as it is, with what people decided in review; the skill page shows values people keep setting by hand and offers to improve it |
 | J6 | Workspaces (docs/siloWorkspaceProgramme.doc.md WS1–WS6) as where all of this is done. | Next |
@@ -81,6 +81,21 @@ Nothing from Airbus is used: the systems, records, procedures and templates of t
   tested and approved as any version; the version in use stays in use until then.
 - **Improvement offered.** Where people set the same field by hand in two or more pieces of work, the skill page says so
   and offers to ask Silo to improve it.
+
+## Composing and publishing
+
+- **Composed.** A table input can be given as a piece of work the person finished with another skill (produced): its
+  kept items, each value by its field's label there; what was left out stays out. Its evidence is the input file, so the
+  markings of everything it was made from carry on.
+- **Published.** A skill may end by putting results into a system: each step names an Action type (confirmed in the
+  organisation), runs per item (changing the record a lookup found, or creating) or once for the work, and fills the
+  Action's parameters from a field, a value given, a constant, or a deliverable (its name, or its bytes as base64 for an
+  Action that sends a document). Publishing happens once, after the work is produced with an approved version; each
+  Action is proposed as the person and goes through its own policy gate, approvals, verification and undo. What was
+  proposed is kept on the run by step and item (references and codes, never values), its state read again when the run
+  is opened. A definition naming an Action type, parameter or target that does not fit is found before it can run.
+- Silo's skill writer is given the organisation's Action types (names, the type each changes, parameters) and never
+  invents one.
 
 ## Where it stands (8 December 2026)
 

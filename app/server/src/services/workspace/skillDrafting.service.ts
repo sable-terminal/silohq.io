@@ -9,6 +9,7 @@
 // anyone relies on it. It never grants itself anything: it runs as whoever runs it.
 
 import { z } from 'zod';
+import { listActionTypes } from '../../contracts/actions/actionType.contract.ts';
 import { getVocabulary, type Effort } from '../../contracts/compile/compile.contract.ts';
 import { charge } from '../../contracts/metering/charge.contract.ts';
 import { callModel, outputSpec, parseOutput } from '../../contracts/model-gateway/call.contract.ts';
@@ -135,6 +136,11 @@ const INSTRUCTIONS = [
   '  keys, so name fields to match the placeholders; one-value placeholders are values: value (an input), person (entered when produced), fact',
   '  (today, items, flagged, decided, prepared_by, skill, version) or constant. {{markings}} is always filled. Without a template: a spreadsheet',
   '  with the columns named.',
+  '- publish: only where the work ends by putting results into a system (a status set on each record, a document uploaded), a step',
+  '  through one of the organisation\'s Action types ("Action types" in the documentation, exactly as named): per item (target: the lookup',
+  '  whose record it changes; absent when it creates) or once for the work; parameters from a field, a value input, a constant, or a',
+  '  deliverable (part content: its bytes as base64; name: its file name). Never invent an Action type: where none fits, leave publish',
+  '  empty and say in questions what the person would need. Publishing is proposed as the person and approved as each Action requires.',
   '',
   'Rules:',
   '- Use only object types and properties the vocabulary lists, exactly as written. Where the work needs data no connected system holds, make',
@@ -214,6 +220,11 @@ export function skillDraftJob(deps: WorkspaceDeps): JobHandler {
         }
       });
       const references = files.filter((f) => /^text\//.test(f.contentType)).map((f) => ({ title: `Procedure: ${f.name}`.slice(0, 200), text: f.bytes.toString('utf8').slice(0, 20_000) }));
+      // The Action types results may be published through: names, the type each changes and its parameters (never a value).
+      // Unreachable, the skill is written without publishing (it can be asked for later), never with an Action type guessed.
+      const actionTypes = (await deps.services.call(listActionTypes, { query: { status: 'confirmed', limit: 200 } }, options).catch(() => ({ actionTypes: [] }))).actionTypes
+        .filter((t) => t.current !== null && !t.isSystem)
+        .map((t) => ({ name: t.apiName, displayName: t.displayName, changes: typeName.get(t.current!.objectTypeId) ?? null, parameters: t.current!.parameters.map((x) => ({ name: x.name, type: x.type, required: x.required && x.default === undefined })) }));
       const documentation = [
         ...(change === undefined ? [
           { title: 'As described', text: version.procedure.slice(0, 20_000) },
@@ -225,6 +236,7 @@ export function skillDraftJob(deps: WorkspaceDeps): JobHandler {
           { title: 'Decided in review', text: JSON.stringify({ counts: decided.slice(0, 100), yourReasons: notes.map((n) => ({ ...n, note: n.note.slice(0, 300) })) }).slice(0, 20_000) },
         ]),
         ...templates.map((t) => ({ title: `Template: ${t.name}`, text: JSON.stringify({ id: t.id, file: t.name, kind: t.fields.kind, values: t.fields.values, lists: t.fields.lists }) })),
+        ...(actionTypes.length === 0 ? [] : [{ title: 'Action types', text: JSON.stringify(actionTypes).slice(0, 20_000) }]),
         ...references,
       ].slice(0, 100);
 

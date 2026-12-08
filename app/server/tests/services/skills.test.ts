@@ -6,19 +6,28 @@
 
 import assert from 'node:assert/strict';
 import { after, before, describe, test } from 'node:test';
+import { proposeActionType, publishActionTypeVersion } from '../../src/contracts/actions/actionType.contract.ts';
+import { getMutation } from '../../src/contracts/actions/mutation.contract.ts';
+import { decideApproval } from '../../src/contracts/approvals/approval.contract.ts';
 import { downloadFile } from '../../src/contracts/files/file.contract.ts';
+import { grantConnection, revokeConnectionGrant } from '../../src/contracts/policy/governance.contract.ts';
 import {
   createSkill, decideSkillVersion, decideWorkRun, getSkill, getWorkRun, keepRunAsTest, listSkillTests, produceWorkRun, saveSkillDraft, startWorkRun,
-  submitSkillVersion,
+  submitSkillVersion, publishWorkRun,
 } from '../../src/contracts/workspace/work.contract.ts';
 import type { SkillDefinitionInput } from '../../src/contracts/workspace/skill.contract.ts';
 import { parseWorkbook } from '../../src/services/siloes-import/workbook.service.ts';
 import { sleep } from '../../src/utils/time.util.ts';
-import { createFilesCell, type FilesCell } from './scheduler.helper.ts';
+import type { Signed } from './connect.helper.ts';
+import { createFilesCell, INVOICES, invoiceType, type FilesCell } from './scheduler.helper.ts';
 
 let f: FilesCell;
+let approver: Signed;
 before(async () => {
-  f = await createFilesCell();
+  f = await createFilesCell({ writes: true });
+  approver = await f.cell.member('approver2@acme.example', 'Super admin');
+  // An approver reads every field in the diff (44.2).
+  await f.gateway.call(grantConnection, { body: { connectionId: f.crm, grantee: { kind: 'membership', id: approver.membershipId }, access: 'read' } }, f.cell.as(f.root));
 });
 after(async () => {
   await f?.close();
@@ -55,9 +64,10 @@ const waitFor = async (runId: string, state: string) => {
   throw new Error(`the run did not reach ${state}`);
 };
 
+let settledRunId: string;
+
 describe('a skill written, approved by someone else, run and produced', () => {
   let skillId: string;
-  let settledRunId: string;
 
   test('written by a member; its author cannot approve it, someone else does', async () => {
     const made = await f.gateway.call(createSkill, { body: { name: 'Remittance reconciliation', procedure: '# Reconcile a remittance\n\nEach line against its invoice.', definition: definition as never } }, f.keyed(f.member));
@@ -152,3 +162,86 @@ describe('a skill written, approved by someone else, run and produced', () => {
     assert.equal(approved.state, 'approved');
   });
 });
+
+describe('skills composed, and results published to a system', () => {
+  test('one piece of work given as another skill\'s table: its kept items, by its fields\' labels, with where they came from', async () => {
+    const summary: SkillDefinitionInput = {
+      schemaVersion: '1',
+      inputs: [{ kind: 'table', key: 'lines', label: 'Reconciled lines', required: true, columns: [
+        { key: 'invoice', header: 'Invoice', type: 'text', required: true }, { key: 'owed', header: 'Still owed', type: 'number', required: true },
+      ] }],
+      items: { from: 'lines', label: 'invoice' },
+      fields: [
+        { key: 'invoice', label: 'Invoice', type: 'text', required: true, source: { kind: 'column', column: 'invoice' } },
+        { key: 'owed', label: 'Owed', type: 'number', required: true, source: { kind: 'column', column: 'owed' } },
+      ],
+      deliverables: [{ key: 'chase', name: 'Chase list', kind: 'spreadsheet', columns: ['invoice', 'owed'] }],
+    };
+    const made = await f.gateway.call(createSkill, { body: { name: 'Chase list', procedure: '# Chase list', definition: summary as never } }, f.keyed(f.member));
+    const v = await f.gateway.call(submitSkillVersion, { params: { skillId: made.skill.id, version: 1 }, body: { lockVersion: made.version.lockVersion } }, f.cell.as(f.member));
+    await f.gateway.call(decideSkillVersion, { params: { skillId: made.skill.id, version: 1 }, body: { decision: 'approve', lockVersion: v.lockVersion } }, f.cell.as(f.root));
+    // Work not yet produced is refused; the remittance produced above is taken.
+    const started = await f.gateway.call(startWorkRun, { body: { skillId: made.skill.id, inputs: { lines: { fromRun: settledRunId } } } }, f.keyed(f.member));
+    assert.equal(started.inputs['lines'] !== undefined && 'fromRun' in started.inputs['lines'] ? started.inputs['lines'].fromRun : null, settledRunId);
+    const read = await waitFor(started.id, 'review');
+    const items = (read.evidence as { evidence: { items: { label: string; values: Record<string, { value: unknown; source: { kind: string } }> }[] } }).evidence.items;
+    // The line left out of the remittance is not carried; what was owed comes from it, column by column.
+    assert.deepEqual(items.map((i) => [i.label, i.values['owed']!.value]), [['i1', 0], ['i3', 50]]);
+    assert.equal(items[0]!.values['owed']!.source.kind, 'column');
+  });
+
+  test('published through an Action type once produced with an approved version: proposed as the person, approved by someone else, written', async () => {
+    const type = invoiceType(f.manifest);
+    const created = await f.gateway.call(proposeActionType, { body: { apiName: 'mark_invoice', displayName: 'Mark invoice', owningScopeId: f.cell.scopes['engineering']! } }, f.keyed(f.root));
+    await f.gateway.call(publishActionTypeVersion, { params: { actionTypeId: created.id }, body: {
+      ontologyVersionId: f.manifest.version.id, objectTypeId: type, properties: ['status'], parameters: [{ name: 'to', type: 'string', required: true }],
+      rules: [{ kind: 'set_property', property: 'status', value: { parameter: 'to' } }], permittedConnections: [f.crm],
+    } }, f.keyed(f.root));
+    // The member who publishes may write through the connection; their read grant alone is refused at the policy gate.
+    await f.gateway.call(revokeConnectionGrant, { params: { grantId: f.memberGrantId } }, f.cell.as(f.root));
+    f.memberGrantId = (await f.gateway.call(grantConnection, { body: { connectionId: f.crm, grantee: { kind: 'membership', id: f.member.membershipId }, access: 'write' } }, f.cell.as(f.root))).id;
+    const publishing = structuredClone(definition);
+    publishing.publish = [{ key: 'mark', label: 'Mark as reconciled', actionType: 'mark_invoice', target: 'inv', parameters: { to: { kind: 'constant', value: 'reconciled' } } }];
+    // A parameter the type does not have is found before it is ever run.
+    const wrong = structuredClone(publishing);
+    wrong.publish![0]!.parameters = { colour: { kind: 'constant', value: 'red' } };
+    const refused = await f.gateway.call(createSkill, { body: { name: 'Wrong', procedure: '# Wrong', definition: wrong as never } }, f.keyed(f.member));
+    assert.deepEqual(refused.version.findings.map((x) => x.message).sort(), ['mark_invoice has no parameter called colour', 'mark_invoice needs to']);
+
+    const made = await f.gateway.call(createSkill, { body: { name: 'Remittance, marked', procedure: '# Reconcile and mark', definition: publishing as never } }, f.keyed(f.member));
+    assert.deepEqual(made.version.findings, []);
+    const sent = await f.gateway.call(submitSkillVersion, { params: { skillId: made.skill.id, version: 1 }, body: { lockVersion: made.version.lockVersion } }, f.cell.as(f.member));
+    await f.gateway.call(decideSkillVersion, { params: { skillId: made.skill.id, version: 1 }, body: { decision: 'approve', lockVersion: sent.lockVersion } }, f.cell.as(f.root));
+    const started = await f.gateway.call(startWorkRun, {
+      body: { skillId: made.skill.id, inputs: { remittance: { upload: { name: 'remittance.csv', contentBase64: Buffer.from('Invoice,Paid\ni1,120\n').toString('base64') } }, payer: { value: 'Acme Ltd' } } },
+    }, f.keyed(f.member));
+    const ready = await waitFor(started.id, 'review');
+    // Not before it is produced.
+    await assert.rejects(f.gateway.call(publishWorkRun, { params: { runId: started.id }, body: { lockVersion: ready.run.lockVersion } }, f.cell.as(f.member)), { code: 'workspace.publish_not_produced' });
+    const produced = await f.gateway.call(produceWorkRun, { params: { runId: started.id }, body: { lockVersion: ready.run.lockVersion } }, f.cell.as(f.member));
+    const published = await f.gateway.call(publishWorkRun, { params: { runId: started.id }, body: { lockVersion: produced.lockVersion } }, f.cell.as(f.member));
+    assert.equal(published.published.length, 1);
+    const p = published.published[0]!;
+    assert.deepEqual([p.step, p.item, p.reason], ['mark', 0, null], JSON.stringify(p));
+    assert.equal(INVOICES.find((i) => i.id === 'i1')!.status, 'open', 'nothing written before it is approved');
+    // Once only.
+    await assert.rejects(f.gateway.call(publishWorkRun, { params: { runId: started.id }, body: { lockVersion: published.lockVersion } }, f.cell.as(f.member)), { code: 'workspace.published_already' });
+    let m = await f.gateway.call(getMutation, { params: { mutationId: p.mutationId! } }, f.cell.as(f.member));
+    for (let i = 0; i < 100 && m.chain === null && m.status !== 'awaiting_approval'; i += 1) {
+      await sleep(100);
+      m = await f.gateway.call(getMutation, { params: { mutationId: p.mutationId! } }, f.cell.as(f.member));
+    }
+    assert.equal(m.status, 'awaiting_approval', JSON.stringify([m.status, m.refusalReason]));
+    await f.gateway.call(decideApproval, { params: { chainId: m.chain!.id }, body: { decision: 'approved', diffHash: m.diffHash! } }, f.cell.as(approver));
+    for (let i = 0; i < 150 && INVOICES.find((x) => x.id === 'i1')!.status !== 'reconciled'; i += 1) await sleep(100);
+    assert.equal(INVOICES.find((x) => x.id === 'i1')!.status, 'reconciled');
+    // The run reads its proposal's state again.
+    for (let i = 0; i < 100; i += 1) {
+      const again = await f.gateway.call(getWorkRun, { params: { runId: started.id } }, f.cell.as(f.member));
+      if (again.run.published[0]!.status === 'completed') break;
+      await sleep(100);
+      if (i === 99) assert.fail(`still ${again.run.published[0]!.status}`);
+    }
+  });
+});
+

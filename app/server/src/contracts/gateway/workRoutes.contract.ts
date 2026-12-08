@@ -94,8 +94,13 @@ export const askToChangeSkill = definePublicRoute({
   params: wk.askToChangeSkill.params, body: wk.askToChangeSkill.body, response: wk.askToChangeSkill.response, status: 201, forwards: wk.askToChangeSkill,
   call: (input) => ({ params: input.params, body: input.body }), reply: (output) => output,
 });
+export const publishWorkRun = definePublicRoute({
+  name: 'publishWorkRun', method: 'POST', path: '/work-runs/:runId/publication', session: 'complete', permission: save,
+  params: wk.publishWorkRun.params, body: wk.publishWorkRun.body, response: wk.publishWorkRun.response, forwards: wk.publishWorkRun,
+  call: (input) => ({ params: input.params, body: input.body }), reply: (output) => output,
+});
 
 export const WORK_ROUTES: readonly PublicRoute[] = [
   listSkills, getSkill, getSkillVersion, createSkill, saveSkillDraft, submitSkillVersion, decideSkillVersion, draftSkill, addSkillFile, listSkillFiles,
-  startWorkRun, listWorkRuns, getWorkRun, decideWorkRun, produceWorkRun, keepRunAsTest, listSkillTests, runSkillTests, askToChangeSkill,
+  startWorkRun, listWorkRuns, getWorkRun, decideWorkRun, produceWorkRun, keepRunAsTest, listSkillTests, runSkillTests, askToChangeSkill, publishWorkRun,
 ];

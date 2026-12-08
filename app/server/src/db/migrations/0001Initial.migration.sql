@@ -11551,6 +11551,8 @@ create table workspace.work_runs (
   created_at           timestamptz not null default now(),
   finished_at          timestamptz,
   produced_at          timestamptz,
+  published            jsonb not null default '[]',
+  published_at         timestamptz,
   lock_version         integer not null default 1,
   unique (organisation_id, id),
   foreign key (organisation_id, owner_membership_id) references iam.memberships (organisation_id, id),
@@ -11559,6 +11561,8 @@ create table workspace.work_runs (
 );
 comment on table workspace.work_runs is
   'A skill done once: the files and values given (references and the person''s own words), its evidence and deliverables in Files, counts.';
+comment on column workspace.work_runs.published is
+  'What was proposed to systems once the work was produced: each step, item, the Action proposed (its mutation) and its state, or why it was refused. References and codes, never a value.';
 comment on column workspace.work_runs.inputs is
   'By input key: a file in Files (its id) for a table or a document, or the person''s own value. Never a record read from a system.';
 create index work_runs_mine on workspace.work_runs (organisation_id, owner_membership_id, created_at desc);

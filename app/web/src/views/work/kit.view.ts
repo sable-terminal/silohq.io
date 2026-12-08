@@ -13,6 +13,7 @@ export type SkillDef = {
   checks?: { key: string; label: string; cel: string; message: string; severity: string }[];
   comparison?: { label: string; against: string; on: { field: string; column: string }[]; compare: { field: string; column: string }[] };
   deliverables?: { key: string; name: string; kind: string; template?: string; columns?: string[]; values?: { key: string; from: { kind: string; label?: string; input?: string; fact?: string } }[] }[];
+  publish?: { key: string; label: string; actionType: string; per?: 'item' | 'work'; target?: string; parameters?: Record<string, { kind: string }> }[];
 };
 
 export type Run = Output<'getWorkRun'>['run'];

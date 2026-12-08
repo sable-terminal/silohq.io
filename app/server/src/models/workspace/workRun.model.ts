@@ -30,6 +30,12 @@ export interface WorkRun {
   createdAt: string;
   finishedAt: string | null;
   producedAt: string | null;
+  /**
+   * What was proposed to systems once the work was produced: each step, item, the Action proposed
+   * (its mutation) and its state, or why it was refused. References and codes, never a value.
+   */
+  published: JsonValue;
+  publishedAt: string | null;
   lockVersion: number;
 }
 
@@ -53,6 +59,8 @@ export interface NewWorkRun {
   createdAt?: string;
   finishedAt?: string | null;
   producedAt?: string | null;
+  published?: JsonValue;
+  publishedAt?: string | null;
   lockVersion?: number;
 }
 
@@ -70,6 +78,8 @@ export type WorkRunChanges = Partial<Pick<WorkRun,
   | 'failureMessage'
   | 'finishedAt'
   | 'producedAt'
+  | 'published'
+  | 'publishedAt'
   | 'lockVersion'>>;
 
 export type WorkRunPrimaryKey = Pick<WorkRun, 'id'>;
@@ -96,9 +106,11 @@ export const workRunTable: TableSpec<WorkRun> = {
     createdAt: '"created_at"',
     finishedAt: '"finished_at"',
     producedAt: '"produced_at"',
+    published: '"published"',
+    publishedAt: '"published_at"',
     lockVersion: '"lock_version"',
   },
-  json: ['inputs', 'deliverableFileIds', 'counts'],
+  json: ['inputs', 'deliverableFileIds', 'counts', 'published'],
   select: [
     '"id"',
     '"organisation_id" as "organisationId"',
@@ -118,6 +130,8 @@ export const workRunTable: TableSpec<WorkRun> = {
     '"created_at" as "createdAt"',
     '"finished_at" as "finishedAt"',
     '"produced_at" as "producedAt"',
+    '"published"',
+    '"published_at" as "publishedAt"',
     '"lock_version" as "lockVersion"',
   ].join(', '),
 };

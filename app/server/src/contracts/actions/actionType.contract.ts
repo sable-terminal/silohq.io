@@ -228,7 +228,7 @@ export const getActionType = defineContract({
 export const listActionTypes = defineContract({
   service: 'actions', name: 'listActionTypes', method: 'GET', path: '/v1/action-types',
   // The executor: the object view's Actions section (34.5).
-  callers: [...CALLERS, 'compile', 'ask', 'studio', 'executor'],
+  callers: [...CALLERS, 'compile', 'ask', 'studio', 'executor', 'workspace'],
   context: 'organisation', idempotency: 'none',
   query: z.strictObject({
     status: z.enum(['proposed', 'confirmed', 'blocked', 'retired', 'rejected']).optional(),

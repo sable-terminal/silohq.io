@@ -589,6 +589,7 @@ export const ROUTES = {
   publishDraft: { method: 'POST', path: '/api/v1/connect/builder/publications', keyed: true, session: 'complete', access: { permission: 'connector.build' }, writes: true },
   publishMlModelVersion: { method: 'POST', path: '/api/v1/ml-models/:mlModelId/versions/:versionId/publication', keyed: false, session: 'complete', access: { permission: 'model.save' }, writes: true },
   publishSiloDefinition: { method: 'POST', path: '/api/v1/import-siloes/:siloId/definitions', keyed: false, session: 'complete', access: { permission: 'silo.manage' }, writes: true },
+  publishWorkRun: { method: 'POST', path: '/api/v1/work-runs/:runId/publication', keyed: false, session: 'complete', access: { permission: 'skill.save' }, writes: true, timeoutMs: 270000 },
   purchase: { method: 'POST', path: '/api/v1/purchases', keyed: true, session: 'complete', access: { permission: 'tokens.purchase' }, writes: true },
   purgeAssetModel: { method: 'POST', path: '/api/v1/canvas/asset-models/:assetModelId/purge', keyed: false, session: 'complete', access: { permission: 'silo.purge' }, writes: true },
   purgeSpatialPlan: { method: 'POST', path: '/api/v1/canvas/spatial-plans/:planId/purge', keyed: false, session: 'complete', access: { permission: 'silo.purge' }, writes: true },
@@ -1540,6 +1541,7 @@ export interface Routes {
   publishDraft: typeof m7.publishDraft;
   publishMlModelVersion: typeof m39.publishMlModelVersion;
   publishSiloDefinition: typeof m30.publishSiloDefinition;
+  publishWorkRun: typeof m38.publishWorkRun;
   purchase: typeof m6.purchase;
   purgeAssetModel: typeof m8.purgeAssetModel;
   purgeSpatialPlan: typeof m8.purgeSpatialPlan;

@@ -159,12 +159,16 @@ export const workRunView = z.object({
   state: z.enum(WORK_RUN_STATES),
   /** How far it has got while working. */
   stage: z.string().nullable(),
-  inputs: z.record(z.string(), z.union([z.strictObject({ fileId: z.uuid(), name: z.string().nullable() }), z.strictObject({ value: scalar })])),
+  /** fromRun: another piece of work's settled items given as the table (skills composed); its evidence is the file. */
+  inputs: z.record(z.string(), z.union([z.strictObject({ fileId: z.uuid(), name: z.string().nullable(), fromRun: z.uuid().optional() }), z.strictObject({ value: scalar })])),
   counts: z.object({ items: z.int(), ok: z.int(), flagged: z.int(), open: z.int() }).nullable(),
   evidenceFileId: z.uuid().nullable(),
   deliverables: z.array(z.object({ key: z.string(), name: z.string(), fileId: z.uuid() })),
   failureMessage: z.string().nullable(),
   createdAt: z.string(), finishedAt: z.string().nullable(), producedAt: z.string().nullable(), lockVersion: z.int(),
+  /** What was proposed to systems through Actions once it was produced: by step and item (-1: the whole piece of work). */
+  published: z.array(z.object({ step: z.string(), item: z.int(), mutationId: z.uuid().nullable(), status: z.string(), reason: z.string().nullable() })),
+  publishedAt: z.string().nullable(),
 });
 export type WorkRunView = z.infer<typeof workRunView>;
 
@@ -184,6 +188,8 @@ export const startWorkRun = defineContract({
     inputs: z.record(z.string().regex(/^[a-z][a-z0-9_]{0,63}$/), z.union([
       z.strictObject({ fileId: z.uuid() }), z.strictObject({ upload: z.strictObject({ name: z.string().trim().min(1).max(200), contentBase64: recordValue(z.base64().min(4).max(5_000_000)) }) }),
       z.strictObject({ value: scalar }),
+      /** A table input given as another piece of work the person finished (produced): its items, by its fields' labels. */
+      z.strictObject({ fromRun: z.uuid() }),
     ])),
     threadId: z.uuid().optional(),
   }),
@@ -271,4 +277,14 @@ export const runSkillTests = defineContract({
   service: 'workspace', name: 'runSkillTests', method: 'POST', path: '/v1/skills/:skillId/versions/:version/test-runs', callers: CALLERS,
   context: 'organisation', idempotency: 'none', params: versionParams, body: z.strictObject({}),
   response: z.object({ started: z.int() }),
+});
+
+/**
+ * The results proposed to systems through the skill's Action types, once produced with an approved version: each as the
+ * person, governed as any Action is. Once only; what was proposed is kept on the run.
+ */
+export const publishWorkRun = defineContract({
+  service: 'workspace', name: 'publishWorkRun', method: 'POST', path: '/v1/work-runs/:runId/publication', callers: CALLERS,
+  context: 'organisation', idempotency: 'none', params: runParams, body: z.strictObject({ lockVersion: z.int().min(1) }),
+  response: workRunView, timeoutMs: 270_000,
 });

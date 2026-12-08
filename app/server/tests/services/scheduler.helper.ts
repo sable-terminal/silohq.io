@@ -152,8 +152,12 @@ export async function createFilesCell(extra: { files?: Record<string, string>; w
   }
   await cell.start(createFilesService(), 'files', 'test_app', { ...s3Env, HTTP_MAX_BODY_BYTES: String(8 * 1024 * 1024), ...extra.files });
   await cell.start(renderService, 'render', 'test_app');
+  // Actions and approvals start later (the scheduler calls them): their ports are chosen now, so workspace, which
+  // proposes a skill's results through Actions (J3 publishing), knows where they will be.
+  const [actionsPort, approvalsPort] = [await freePort(), await freePort()];
   // Workspace files a workbook's export (D232): it starts after Files.
-  await cell.start(createWorkspaceService(extra.workspace ?? {}), 'workspace', 'test_app');
+  await cell.start(createWorkspaceService(extra.workspace ?? {}), 'workspace', 'test_app',
+    extra.writes ? { SERVICE_URL_ACTIONS: `http://127.0.0.1:${actionsPort}` } : {});
   // canvas-layout calls the executor and files: it starts after them.
   // With Siloes, canvas-layout reads plans from the same store (D355: a drawing plan exported on its drawing).
   if (extra.canvas) {
@@ -164,7 +168,6 @@ export async function createFilesCell(extra: { files?: Record<string, string>; w
   }
   // The scheduler calls actions (a Cron that mutates): actions start first.
   if (extra.writes) {
-    const [actionsPort, approvalsPort] = [await freePort(), await freePort()];
     await cell.start(createActionsService({ sweep: false }), 'actions', 'test_app', { HTTP_PORT: String(actionsPort), SERVICE_URL_APPROVALS: `http://127.0.0.1:${approvalsPort}` });
     await cell.start(approvalsService, 'approvals', 'test_app', { HTTP_PORT: String(approvalsPort) });
   }

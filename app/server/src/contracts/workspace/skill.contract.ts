@@ -122,6 +122,33 @@ export const skillDeliverable = z.strictObject({
 });
 export type SkillDeliverable = z.infer<typeof skillDeliverable>;
 
+/**
+ * Where a published Action's parameter comes from: a field of the item, a value the person gave, a constant, or a
+ * deliverable produced (its name, or its bytes as base64 for an Action type that sends a document to a system).
+ */
+export const publishParameter = z.discriminatedUnion('kind', [
+  z.strictObject({ kind: z.literal('field'), field: key }),
+  z.strictObject({ kind: z.literal('value'), input: key }),
+  z.strictObject({ kind: z.literal('constant'), value: z.union([z.string().max(2_000), z.number(), z.boolean()]) }),
+  z.strictObject({ kind: z.literal('deliverable'), deliverable: key, part: z.enum(['content', 'name']) }),
+]);
+
+/**
+ * Results published to a system through one of the organisation's Action types, once the work is produced: proposed as
+ * the person, each governed as any Action is (its policy, approvals, verification and undo). Never run unapproved.
+ */
+export const skillPublish = z.strictObject({
+  key, label,
+  /** The Action type by its API name: confirmed in the organisation. */
+  actionType: z.string().regex(/^[a-z][a-z0-9_]*(\.[a-z][a-z0-9_]*)*$/).max(120),
+  /** item: one Action for each item kept; work: one for the whole piece of work. */
+  per: z.enum(['item', 'work']).default('item'),
+  /** The record the Action changes: the one this lookup found for the item. Absent: the Action creates. */
+  target: key.optional(),
+  parameters: z.record(z.string().regex(/^[a-z][a-z0-9_]{0,62}$/), publishParameter).default({}),
+});
+export type SkillPublish = z.infer<typeof skillPublish>;
+
 export const skillDefinition = z.strictObject({
   schemaVersion: z.literal(SKILL_SCHEMA_VERSION),
   inputs: z.array(skillInput).min(1).max(20),
@@ -132,6 +159,7 @@ export const skillDefinition = z.strictObject({
   checks: z.array(skillCheck).max(50).default([]),
   comparison: skillComparison.optional(),
   deliverables: z.array(skillDeliverable).min(1).max(10),
+  publish: z.array(skillPublish).max(10).default([]),
 });
 export type SkillDefinition = z.infer<typeof skillDefinition>;
 export type SkillDefinitionInput = z.input<typeof skillDefinition>;

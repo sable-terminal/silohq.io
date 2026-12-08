@@ -2,7 +2,7 @@
 
 import type {
   addSkillFile, listSkillFiles, createSkill, draftSkill, decideSkillVersion, decideWorkRun, getSkill, getSkillVersion, getWorkRun, listSkills, listWorkRuns, produceWorkRun, saveSkillDraft,
-  startWorkRun, submitSkillVersion, keepRunAsTest, listSkillTests, runSkillTests, askToChangeSkill,
+  startWorkRun, submitSkillVersion, keepRunAsTest, listSkillTests, runSkillTests, askToChangeSkill, publishWorkRun,
 } from '../../contracts/workspace/work.contract.ts';
 import type { RouteHandlers } from '../../infra/http.infra.ts';
 import type { WorkspaceDeps } from '../../services/workspace/deps.service.ts';
@@ -43,6 +43,7 @@ export function workController(deps: WorkspaceDeps) {
     produceWorkRun: { handle: (input, ctx) => skills.produceWorkRun(deps, ctx, input.params.runId, input.body) } satisfies RouteHandlers<typeof produceWorkRun>,
     keepRunAsTest: { handle: (input, ctx) => skills.keepRunAsTest(deps, ctx, input.params.runId, input.body.name) } satisfies RouteHandlers<typeof keepRunAsTest>,
     listSkillTests: { handle: async (input, ctx) => ({ tests: await skills.listSkillTests(deps, ctx, input.params.skillId, input.params.version) }) } satisfies RouteHandlers<typeof listSkillTests>,
+    publishWorkRun: { handle: (input, ctx) => skills.publishWorkRun(deps, ctx, input.params.runId, input.body) } satisfies RouteHandlers<typeof publishWorkRun>,
     askToChangeSkill: { handle: (input, ctx) => askToChange(deps, ctx, input.params.skillId, input.body) } satisfies RouteHandlers<typeof askToChangeSkill>,
     runSkillTests: { handle: async (input, ctx) => ({ started: await skills.runSkillTests(deps, ctx, input.params.skillId, input.params.version) }) } satisfies RouteHandlers<typeof runSkillTests>,
   };

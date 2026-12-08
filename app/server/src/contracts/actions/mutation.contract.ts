@@ -250,7 +250,7 @@ const mutationId = z.strictObject({ mutationId: z.uuid() });
 
 export const proposeMutation = defineContract({
   service: 'actions', name: 'proposeMutation', method: 'POST', path: '/v1/mutations',
-  callers: ['gateway', 'ask', 'scheduler', 'studio', 'simulation'],
+  callers: ['gateway', 'ask', 'scheduler', 'studio', 'simulation', 'workspace'],
   context: 'organisation', idempotency: 'keyed',
   // A value read by an AI function or computed by code (D392, D394) is worked out for every target before it is proposed.
   timeoutMs: 270_000,
@@ -352,7 +352,7 @@ export const listRecentWrites = defineContract({
 
 export const getMutation = defineContract({
   service: 'actions', name: 'getMutation', method: 'GET', path: '/v1/mutations/:mutationId',
-  callers: ['gateway', 'approvals', 'revert', 'ask', 'studio'],
+  callers: ['gateway', 'approvals', 'revert', 'ask', 'studio', 'workspace'],
   context: 'organisation', idempotency: 'none',
   params: mutationId,
   response: mutationView,

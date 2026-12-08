@@ -45,7 +45,7 @@ export const WORKSPACE_EVENTS = [
   // Skills and their runs (8 Dec 2026): a skill made, a version saved, submitted, approved or returned; a run started,
   // decided on and produced.
   'skill_created', 'skill_version_saved', 'skill_version_submitted', 'skill_version_approved', 'skill_version_returned',
-  'work_run_started', 'work_run_decided', 'work_run_produced',
+  'work_run_started', 'work_run_decided', 'work_run_produced', 'work_run_published',
 ] as const;
 export type WorkspaceEventName = (typeof WORKSPACE_EVENTS)[number];
 

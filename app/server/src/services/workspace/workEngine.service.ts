@@ -112,6 +112,22 @@ export function checkSkill(def: SkillDefinition): SkillFinding[] {
     if (d.template === undefined && (d.columns ?? []).length === 0) find(`deliverables.${i}`, 'a deliverable without a template names the fields it holds');
     for (const v of d.values) if (v.from.kind === 'value' && inputs.get(v.from.input)?.kind !== 'value') find(`deliverables.${i}.values`, `${v.from.input} is not a value the person gives`);
   });
+  if (new Set(def.publish.map((p) => p.key)).size !== def.publish.length) find('publish', 'two publishing steps have the same key');
+  def.publish.forEach((p, i) => {
+    if (p.target !== undefined) {
+      if (p.per === 'work') find(`publish.${i}.target`, 'an Action for the whole piece of work changes no one item\'s record');
+      else if (!def.lookups.some((l) => l.key === p.target)) find(`publish.${i}.target`, `${p.target} is not one of the lookups`);
+      // The record is known by the values read from it: one field at least reads it.
+      else if (!def.fields.some((f) => f.source.kind === 'record' && f.source.lookup === p.target)) find(`publish.${i}.target`, `no field reads from ${p.target}, so its record is not known`);
+    }
+    for (const [name, s] of Object.entries(p.parameters)) {
+      const at = `publish.${i}.parameters.${name}`;
+      if (s.kind === 'field' && p.per === 'work') find(at, 'an Action for the whole piece of work reads no one item\'s field');
+      else if (s.kind === 'field' && !fields.has(s.field)) find(at, `${s.field} is not one of the fields`);
+      if (s.kind === 'value' && inputs.get(s.input)?.kind !== 'value') find(at, `${s.input} is not a value the person gives`);
+      if (s.kind === 'deliverable' && !def.deliverables.some((d) => d.key === s.deliverable)) find(at, `${s.deliverable} is not one of the deliverables`);
+    }
+  });
   return out;
 }
 
