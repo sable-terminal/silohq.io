@@ -37,6 +37,8 @@
   --bg: #ffffff;
   --surface: #f7f7f9;
   --surface-sunken: #f1f0f5;
+  /* The grey of a band between white sections (the Gro site's, cooled to Silo's neutrals). */
+  --tint: #f4f4f7;
   --border: #e7e6ec;
   --border-strong: #d8d7df;
 

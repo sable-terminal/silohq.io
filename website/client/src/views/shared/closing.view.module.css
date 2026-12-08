@@ -1,5 +1,7 @@
+/* The closing card, after the Gro site's: the accent as a gradient, a few soft shapes, white words and one button. */
+
 .wrap {
-  padding: 24px 0 120px;
+  padding: 32px 0 112px;
 }
 
 .container {
@@ -12,69 +14,76 @@
   position: relative;
   overflow: hidden;
   border-radius: 28px;
-  background: var(--ink);
+  background: linear-gradient(135deg, #7c3aed 0%, #6d28d9 45%, #4c1d95 100%);
   color: #fff;
 }
 
-.glow {
+.disc,
+.ring,
+.spark {
   position: absolute;
-  inset: 0;
-  background:
-    radial-gradient(45% 60% at 50% 0%, rgb(109 40 217 / 45%), transparent 70%),
-    radial-gradient(30% 40% at 90% 100%, rgb(167 139 250 / 16%), transparent 70%);
   pointer-events: none;
+}
+
+.disc {
+  top: -70px;
+  left: -60px;
+  width: 220px;
+  height: 220px;
+  border-radius: 50%;
+  background: rgb(255 255 255 / 10%);
+}
+
+.ring {
+  right: -70px;
+  bottom: -110px;
+  width: 280px;
+  height: 280px;
+  border: 34px solid rgb(255 255 255 / 9%);
+  border-radius: 50%;
+}
+
+.spark {
+  top: 56px;
+  right: 120px;
+  width: 26px;
+  height: 26px;
+  border-radius: 6px 50% 6px 50%;
+  background: rgb(255 255 255 / 28%);
+  transform: rotate(18deg);
 }
 
 .inner {
   position: relative;
-  padding: 96px 64px 72px;
   display: flex;
   flex-direction: column;
   align-items: center;
+  padding: 72px 48px 64px;
   text-align: center;
 }
 
 .title {
-  max-width: 820px;
-  font-size: clamp(32px, 4.4vw, 52px);
-  font-weight: 720;
-  line-height: 1.05;
-  letter-spacing: -0.04em;
+  max-width: 760px;
+  margin: 0;
+  font-size: clamp(30px, 3.8vw, 44px);
+  font-weight: 700;
+  letter-spacing: -0.03em;
+  line-height: 1.1;
   text-wrap: balance;
 }
 
-.accent {
-  color: var(--violet-light);
-}
-
 .lead {
-  margin: 24px 0 36px;
-  max-width: 620px;
+  max-width: 560px;
+  margin: 18px 0 30px;
+  color: rgb(255 255 255 / 80%);
   font-size: 18px;
-  line-height: 1.6;
-  color: rgb(255 255 255 / 70%);
+  line-height: 1.55;
 }
 
 .partners {
-  margin-top: 20px;
-  font-family: var(--mono);
-  font-feature-settings: normal;
-  font-size: 13px;
-  color: rgb(255 255 255 / 62%);
-}
-
-.tagline {
-  margin-top: 72px;
-  font-size: clamp(30px, 5vw, 64px);
-  font-weight: 750;
-  letter-spacing: -0.05em;
-  line-height: 1.05;
-  /* The gradient is painted only within the box: room below for the tails of g and y. */
-  padding-bottom: 0.16em;
-  background: linear-gradient(90deg, #fff, var(--violet-light));
-  -webkit-background-clip: text;
-  background-clip: text;
-  color: transparent;
+  margin: 18px 0 0;
+  color: rgb(255 255 255 / 72%);
+  font-size: 14px;
 }
 
 @media (max-width: 640px) {
@@ -90,7 +99,7 @@
     padding: 56px 20px 48px;
   }
 
-  .tagline {
-    margin-top: 48px;
+  .spark {
+    display: none;
   }
 }

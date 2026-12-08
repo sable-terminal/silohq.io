@@ -8,7 +8,7 @@ export function PageHead({ eyebrow, title, lead, children }: { eyebrow: string; 
     <header className={p.head}>
       <div className={p.container}>
         <div className={p.headInner}>
-          <p className={p.eyebrow}>{eyebrow}</p>
+          <p className={p.badge}><span className={p.badgeDot} aria-hidden="true" />{eyebrow}</p>
           <h1 className={p.h1}>{title}</h1>
           <p className={p.lead}>{lead}</p>
           {children}

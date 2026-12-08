@@ -1,4 +1,5 @@
-// The site's footer: the wordmark and tagline, every part of the site, and the company behind it.
+// The site's footer, dark as the Gro site's: the wordmark, the brand line and what Silo is; every part of the site; the
+// company behind it.
 
 import Link from 'next/link';
 import { Wordmark } from '../components/wordmark.component.tsx';
@@ -12,6 +13,7 @@ export function Footer() {
         <div className={styles.brand}>
           <Wordmark className={styles.wordmark} label="Silo" />
           <p className={styles.tagline}>{SITE.tagline}</p>
+          <p className={styles.about}>{SITE.description}</p>
         </div>
         <div className={styles.columns}>
           {NAV.map((group) => (

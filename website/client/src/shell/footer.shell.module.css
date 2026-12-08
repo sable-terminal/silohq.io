@@ -1,31 +1,43 @@
+/* The footer, dark as the Gro site's: near-black, white headings, grey links, the company's details at the foot. */
+
 .footer {
-  border-top: 1px solid var(--border);
-  background: var(--bg);
+  background: var(--ink);
+  color: var(--on-dark);
   font-size: 14px;
 }
 
 .inner {
+  display: grid;
+  grid-template-columns: 1.1fr 2.4fr;
+  gap: 48px;
   max-width: var(--max);
   margin: 0 auto;
   padding: 64px var(--gutter) 48px;
-  display: grid;
-  grid-template-columns: 1fr 2.4fr;
-  gap: 48px;
 }
 
 .brand {
   display: grid;
   align-content: start;
-  gap: 14px;
-  color: var(--ink);
+  gap: 12px;
+  color: #fff;
 }
 
 .wordmark {
-  font-size: 26px;
+  font-size: 28px;
 }
 
 .tagline {
-  color: var(--text-muted);
+  margin: 4px 0 0;
+  font-size: 20px;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+}
+
+.about {
+  max-width: 320px;
+  margin: 0;
+  color: var(--on-dark-muted);
+  line-height: 1.55;
 }
 
 .columns {
@@ -35,37 +47,46 @@
 }
 
 .heading {
-  font-family: var(--mono);
-  font-feature-settings: normal;
-  font-size: 12px;
-  letter-spacing: 0.06em;
-  text-transform: uppercase;
-  color: var(--text-faint);
-  margin-bottom: 12px;
+  margin-bottom: 14px;
+  color: #fff;
+  font-size: 14px;
+  font-weight: 650;
+}
+
+.column ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
 }
 
 .column li + li {
-  margin-top: 8px;
+  margin-top: 10px;
 }
 
 .link {
-  color: var(--text-muted);
+  color: var(--on-dark-muted);
 }
 
 .link:hover {
-  color: var(--text);
+  color: #fff;
 }
 
 .base {
-  width: min(calc(var(--max) - 2 * var(--gutter)), calc(100% - 2 * var(--gutter)));
-  margin: 0 auto;
-  padding: 20px 0 32px;
-  border-top: 1px solid var(--border);
   display: flex;
   flex-wrap: wrap;
   justify-content: space-between;
   gap: 12px 32px;
-  color: var(--text-faint);
+  width: min(calc(var(--max) - 2 * var(--gutter)), calc(100% - 2 * var(--gutter)));
+  margin: 0 auto;
+  padding: 22px 0 36px;
+  border-top: 1px solid var(--on-dark-line);
+  color: rgb(255 255 255 / 52%);
+  font-size: 13px;
+  line-height: 1.6;
+}
+
+.base p {
+  margin: 0;
 }
 
 .baseLinks {

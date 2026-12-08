@@ -1,0 +1,214 @@
+/* The walk through: steps down the left with a line beside them, the screen pinned on the right. */
+
+.walk {
+  display: grid;
+  grid-template-columns: minmax(0, 0.85fr) minmax(0, 1.15fr);
+  gap: 64px;
+  margin-top: 56px;
+}
+
+.steps {
+  margin: 0;
+  padding: 0 0 0 28px;
+  border-left: 2px solid var(--border);
+  list-style: none;
+}
+
+.step {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  min-height: 72vh;
+  padding: 24px 0;
+}
+
+.step::before {
+  content: "";
+  position: absolute;
+  top: 30%;
+  bottom: 30%;
+  left: -30px;
+  width: 2px;
+  border-radius: 2px;
+  background: transparent;
+  transition: background 0.3s ease;
+}
+
+.step[data-current]::before {
+  background: var(--violet);
+}
+
+.count {
+  margin: 0 0 10px;
+  color: var(--text-faint);
+  font-size: 15px;
+  font-weight: 600;
+}
+
+.n {
+  color: var(--violet);
+  font-size: 30px;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+}
+
+.title {
+  margin: 0;
+  font-size: 32px;
+  font-weight: 700;
+  letter-spacing: -0.025em;
+  line-height: 1.1;
+  color: var(--text-faint);
+  transition: color 0.3s ease;
+}
+
+.step[data-current] .title {
+  color: var(--text);
+}
+
+.text {
+  max-width: 400px;
+  margin: 14px 0 0;
+  color: var(--text-muted);
+  font-size: 17px;
+  line-height: 1.55;
+}
+
+.story {
+  max-width: 400px;
+  margin: 14px 0 0;
+  padding-left: 14px;
+  border-left: 2px solid var(--violet-line);
+  color: var(--text-muted);
+  font-size: 15px;
+  line-height: 1.55;
+}
+
+.aside {
+  position: relative;
+}
+
+.sticky {
+  position: sticky;
+  top: calc(var(--header) + 48px);
+  display: grid;
+  gap: 16px;
+}
+
+.stack {
+  display: grid;
+}
+
+.layer {
+  grid-area: 1 / 1;
+  opacity: 0;
+  transform: translateY(12px) scale(0.985);
+  transition: opacity 0.4s ease, transform 0.4s ease;
+}
+
+.layer[data-current] {
+  opacity: 1;
+  transform: none;
+}
+
+.frame {
+  border: 1px solid var(--border);
+  border-radius: 16px;
+  overflow: hidden;
+  background: var(--bg);
+  box-shadow: var(--shadow-lg);
+}
+
+.chrome {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+  height: 30px;
+  padding: 0 14px;
+  border-bottom: 1px solid var(--border);
+  background: var(--surface);
+}
+
+.chrome span {
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  background: var(--border-strong);
+}
+
+.image {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+
+.dots {
+  display: flex;
+  justify-content: center;
+  gap: 6px;
+}
+
+.dots span {
+  width: 6px;
+  height: 6px;
+  border-radius: 999px;
+  background: var(--border-strong);
+  transition: width 0.3s ease, background 0.3s ease;
+}
+
+.dots span[data-current] {
+  width: 22px;
+  background: var(--violet);
+}
+
+.source {
+  margin: 0;
+  color: var(--text-faint);
+  font-size: 12.5px;
+  text-align: center;
+}
+
+/* Each step's own screen: only on a narrow screen. */
+.inline {
+  display: none;
+}
+
+@media (max-width: 960px) {
+  .walk {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 0;
+    margin-top: 40px;
+  }
+
+  .aside {
+    display: none;
+  }
+
+  .inline {
+    display: block;
+    margin-top: 24px;
+  }
+
+  .step {
+    min-height: 0;
+    padding: 28px 0;
+  }
+
+  .step::before {
+    display: none;
+  }
+
+  .title {
+    color: var(--text);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .layer,
+  .title,
+  .dots span,
+  .step::before {
+    transition: none;
+  }
+}

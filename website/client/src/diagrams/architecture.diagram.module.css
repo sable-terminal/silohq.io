@@ -31,10 +31,8 @@
 }
 
 .layerName {
-  font-family: var(--mono);
-  font-feature-settings: normal;
   font-size: 12px;
-  font-weight: 500;
+  font-weight: 600;
   letter-spacing: 0.06em;
   text-transform: uppercase;
   color: var(--text-faint);

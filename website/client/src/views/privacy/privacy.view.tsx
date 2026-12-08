@@ -12,7 +12,7 @@ export function Privacy() {
       <header className={p.head}>
         <div className={[p.container, p.narrow].join(' ')}>
           <div className={p.headInner}>
-            <p className={p.eyebrow}>Privacy</p>
+            <p className={p.badge}><span className={p.badgeDot} aria-hidden="true" />Privacy</p>
             <h1 className={p.h1}>Privacy notice</h1>
             <p className={p.lead}>How this website handles what you send us. Last updated 6 December 2026.</p>
           </div>

@@ -6,10 +6,28 @@
 
 .frame {
   border: 1px solid var(--border);
-  border-radius: var(--radius-lg);
+  border-radius: 16px;
   overflow: hidden;
   background: var(--bg);
   box-shadow: var(--shadow-frame);
+}
+
+/* The window's bar: three dots, as a browser's. */
+.chrome {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+  height: 30px;
+  padding: 0 14px;
+  border-bottom: 1px solid var(--border);
+  background: var(--surface);
+}
+
+.chrome span {
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  background: var(--border-strong);
 }
 
 .image {
@@ -27,8 +45,6 @@
 }
 
 .source {
-  font-family: var(--mono);
-  font-feature-settings: normal;
-  font-size: 12px;
+  font-size: 12.5px;
   color: var(--text-faint);
 }

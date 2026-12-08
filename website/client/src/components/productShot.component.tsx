@@ -17,6 +17,8 @@ export function ProductShot({ image, alt, caption, sizes, priority = false }: {
   return (
     <figure className={styles.figure}>
       <div className={styles.frame}>
+        {/* A browser's window, as Silo is used: in the browser. */}
+        <div className={styles.chrome} aria-hidden="true"><span /><span /><span /></div>
         <Image src={image} alt={alt} sizes={sizes} priority={priority} placeholder="blur" className={styles.image} />
       </div>
       <figcaption className={styles.caption}>

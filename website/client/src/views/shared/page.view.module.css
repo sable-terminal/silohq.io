@@ -1,6 +1,6 @@
 /*
- * The inner pages' building blocks, in the home page's style: a page head with the hero's glow, sections, cards and
- * ticked lists. Each page keeps to a few of these, so nothing is crowded.
+ * The inner pages' building blocks, in the home page's style (after the Gro site, 8 Dec 2026): a page head with the
+ * hero's wash and a pill, grey bands, soft cards and ticked lists. Each page keeps to a few of these.
  */
 
 .container {
@@ -15,12 +15,22 @@
 
 .head {
   position: relative;
-  padding: 88px 0 80px;
+  isolation: isolate;
+  padding: 72px 0 24px;
   overflow: hidden;
+}
+
+/* The home hero's wash: a soft glow of the accent and a fine dotted grid, fading into the page. */
+.head::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: -1;
   background:
-    radial-gradient(55% 70% at 80% 10%, rgb(167 139 250 / 20%), transparent 70%),
-    radial-gradient(40% 50% at 5% 100%, rgb(109 40 217 / 6%), transparent 70%);
-  border-bottom: 1px solid var(--border);
+    radial-gradient(700px 420px at 78% 20%, rgb(109 40 217 / 9%), transparent 70%),
+    radial-gradient(circle at 1px 1px, rgb(20 20 22 / 7%) 1px, transparent 0) 0 0 / 22px 22px;
+  -webkit-mask-image: linear-gradient(to bottom, #000 55%, transparent);
+  mask-image: linear-gradient(to bottom, #000 55%, transparent);
 }
 
 .headInner {
@@ -33,36 +43,55 @@
 }
 
 .eyebrow {
-  font-family: var(--mono);
-  font-feature-settings: normal;
-  font-size: 12px;
-  font-weight: 500;
-  letter-spacing: 0.1em;
+  font-size: 13px;
+  font-weight: 600;
+  letter-spacing: 0.08em;
   text-transform: uppercase;
   color: var(--violet);
 }
 
-.h1 {
-  font-size: clamp(40px, 5.4vw, 64px);
-  font-weight: 750;
-  line-height: 1.02;
-  letter-spacing: -0.045em;
-  color: var(--ink);
-  text-wrap: balance;
+.badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 4px 12px;
+  border: 1px solid var(--violet-line);
+  border-radius: 999px;
+  background: var(--violet-soft);
+  color: var(--violet-deep);
+  font-size: 13px;
+  font-weight: 600;
 }
 
-.h2 {
-  font-size: clamp(30px, 3.6vw, 42px);
-  font-weight: 720;
-  line-height: 1.08;
+.badgeDot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--violet);
+  box-shadow: 0 0 0 3px rgb(109 40 217 / 18%);
+}
+
+.h1 {
+  font-size: clamp(40px, 5.4vw, 68px);
+  font-weight: 700;
+  line-height: 1.02;
   letter-spacing: -0.035em;
   color: var(--ink);
   text-wrap: balance;
 }
 
+.h2 {
+  font-size: clamp(30px, 3.6vw, 40px);
+  font-weight: 700;
+  line-height: 1.1;
+  letter-spacing: -0.025em;
+  color: var(--ink);
+  text-wrap: balance;
+}
+
 .h3 {
-  font-size: 19px;
-  font-weight: 650;
+  font-size: 20px;
+  font-weight: 700;
   letter-spacing: -0.02em;
   color: var(--ink);
 }
@@ -72,8 +101,8 @@
 }
 
 .lead {
-  font-size: clamp(17px, 1.6vw, 20px);
-  line-height: 1.6;
+  font-size: 18px;
+  line-height: 1.55;
   color: var(--text-muted);
   text-wrap: pretty;
 }
@@ -95,9 +124,7 @@
 }
 
 .tinted {
-  background: var(--surface);
-  border-top: 1px solid var(--border);
-  border-bottom: 1px solid var(--border);
+  background: var(--tint);
 }
 
 .sectionHead {
@@ -136,15 +163,20 @@
   flex-direction: column;
   gap: 10px;
   padding: 26px;
-  border-radius: var(--radius-lg);
-  background: #fff;
+  border-radius: 20px;
+  background: var(--bg);
   border: 1px solid var(--border);
+  transition: border-color 0.2s ease, box-shadow 0.2s ease;
+}
+
+.card:hover {
+  border-color: var(--border-strong);
+  box-shadow: var(--shadow);
 }
 
 .cardLabel {
-  font-family: var(--mono);
-  font-feature-settings: normal;
   font-size: 12px;
+  font-weight: 600;
   letter-spacing: 0.08em;
   text-transform: uppercase;
   color: var(--text-faint);
@@ -192,8 +224,6 @@
 
 .details summary::after {
   content: " +";
-  font-family: var(--mono);
-  font-feature-settings: normal;
 }
 
 .details[open] summary::after {
@@ -244,7 +274,7 @@
 
 @media (max-width: 920px) {
   .head {
-    padding: 64px 0 56px;
+    padding: 56px 0 16px;
   }
 
   .section {
@@ -263,7 +293,7 @@
 
 @media (max-width: 640px) {
   .head {
-    padding: 44px 0 44px;
+    padding: 40px 0 8px;
   }
 
   .section {
