@@ -1057,3 +1057,17 @@ more powerful and customisable pieces". The programme is docs/siloAppBuilder.doc
   API description file may be given on the list itself. A connection whose newest re-check found it
   unhealthy is listed as needing attention, and nothing is done about it until a person chooses.
 
+## Ways of signing in (D430, 2026-12-10)
+
+- **The manifest**: amends 14.1 and 15.1. A manifest may list every way its system offers to sign in
+  (`authOptions`, two to six), each with a name, a label, a sentence on what it takes, its auth and
+  its steps outside Silo. Its `auth` and `connectGuide` are the first way's. Only for a system reached
+  over HTTP from the cell; every way's strategy must be one its protocol's engine runs.
+- **The connection**: amends 14.7. A connection keeps the way its person chose
+  (`connect.connections.auth_option`); none is chosen for them. Until one is, it takes no secrets and
+  starts no sign-in. It signs in, reads, writes and is tested by the way chosen. Whoever may give it
+  its secrets chooses; choosing another way revokes every credential it has, and
+  `connection_auth_option_chosen` records it, from and to.
+- **Writing**: amends 16.3. The writer gives every way the documentation gives, by the scope names it
+  gives now, and the steps for each way that needs them.
+

@@ -874,6 +874,7 @@ export const ROUTES = {
   setClearanceRule: { method: 'PUT', path: '/api/v1/governance/clearance-rule', keyed: false, session: 'complete', access: { permission: 'clearance.grant' }, writes: true },
   setCloneLayout: { method: 'PUT', path: '/api/v1/clones/layouts/:objectTypeId', keyed: false, session: 'complete', access: { permission: 'ontology.manage' }, writes: true },
   setConnectionAiText: { method: 'PUT', path: '/api/v1/connect/connections/:connectionId/ai-text', keyed: false, session: 'complete', access: 'service', writes: true },
+  setConnectionAuthOption: { method: 'PUT', path: '/api/v1/connect/connections/:connectionId/auth-option', keyed: false, session: 'complete', access: 'service', writes: true },
   setConnectionDraftReview: { method: 'PUT', path: '/api/v1/connect/connections/:connectionId/draft-review', keyed: false, session: 'complete', access: 'service', writes: true },
   setConnectionParameters: { method: 'PUT', path: '/api/v1/connect/connections/:connectionId/parameters', keyed: false, session: 'complete', access: 'service', writes: true },
   setConnectionPolicyAuthority: { method: 'PUT', path: '/api/v1/connect/connections/:connectionId/policy-authority', keyed: false, session: 'complete', access: 'service', writes: true },
@@ -1838,6 +1839,7 @@ export interface Routes {
   setClearanceRule: typeof m3.setClearanceRule;
   setCloneLayout: typeof m8.setCloneLayout;
   setConnectionAiText: typeof m10.setConnectionAiTextRoute;
+  setConnectionAuthOption: typeof m10.setConnectionAuthOptionRoute;
   setConnectionDraftReview: typeof m10.setConnectionDraftReviewRoute;
   setConnectionParameters: typeof m10.setConnectionParametersRoute;
   setConnectionPolicyAuthority: typeof m10.setConnectionPolicyAuthorityRoute;

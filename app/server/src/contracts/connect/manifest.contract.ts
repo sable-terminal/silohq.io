@@ -1150,6 +1150,24 @@ export const connectGuide = z.strictObject({
 });
 export type ConnectGuide = z.infer<typeof connectGuide>;
 
+/**
+ * D430: one of the ways a system offers to sign in (an app signed in to with OAuth, a token pasted, a service account).
+ * A connector lists every way its documentation gives, and the person connecting chooses one for each connection: none
+ * is chosen for them. Each says in a sentence what it takes, and has its own steps outside Silo.
+ */
+export const authOption = z.strictObject({
+  name,
+  label,
+  /** What it takes, read before choosing: "Make an app in HubSpot once; each person then signs in with their account." */
+  about: z.string().trim().min(1).max(300),
+  auth,
+  connectGuide: connectGuide.optional(),
+});
+export type AuthOption = z.infer<typeof authOption>;
+
+/** D430: the protocols a connection may choose its way of signing in for: those reached over HTTP. */
+export const AUTH_OPTION_PROTOCOLS: readonly Protocol[] = ['rest', 'graphql', 'soap', 'odata'];
+
 export const manifestSchema = z.strictObject({
   schemaVersion: z.literal(MANIFEST_SCHEMA_VERSION),
   identity,
@@ -1165,7 +1183,30 @@ export const manifestSchema = z.strictObject({
   changeStream: changeStream.optional(),
   /** D367: what the person does outside Silo before connecting. */
   connectGuide: connectGuide.optional(),
+  /**
+   * D430: every way the system offers to sign in, where it offers more than one. A connection runs the one its person
+   * chose (connect.connections.auth_option; manifestForConnection). auth and connectGuide above are the first way's, so
+   * whatever reads a manifest without a connection reads a whole one.
+   */
+  authOptions: z.array(authOption).min(2).max(6).optional(),
 }).superRefine((m, ctx) => {
+  if (m.authOptions !== undefined) {
+    if (!AUTH_OPTION_PROTOCOLS.includes(m.protocol.kind) || m.transport.viaAgent) {
+      ctx.addIssue({ code: 'custom', path: ['authOptions'], message: 'a choice of sign-in is for a system reached over HTTP from the cell' });
+    }
+    const names = new Set<string>();
+    m.authOptions.forEach((o, i) => {
+      if (names.has(o.name)) ctx.addIssue({ code: 'custom', path: ['authOptions', i, 'name'], message: 'ways of signing in have names of their own' });
+      names.add(o.name);
+    });
+    const first = m.authOptions[0]!;
+    if (JSON.stringify(first.auth) !== JSON.stringify(m.auth)) {
+      ctx.addIssue({ code: 'custom', path: ['auth'], message: 'auth is the first way of signing in\'s' });
+    }
+    if (JSON.stringify(first.connectGuide ?? null) !== JSON.stringify(m.connectGuide ?? null)) {
+      ctx.addIssue({ code: 'custom', path: ['connectGuide'], message: 'connectGuide is the first way of signing in\'s' });
+    }
+  }
   // SFTP: an sftp host, a pinned host key, a username with a password or a private key; files read, and (D350) dropped.
   const sftp = m.protocol.kind === 'sftp';
   if (m.transport.baseUrl !== undefined && m.transport.baseUrl.startsWith('sftp://') !== sftp) {
@@ -1607,6 +1648,30 @@ export type Manifest = z.output<typeof manifestSchema>;
 export type ManifestInput = z.input<typeof manifestSchema>;
 
 /**
+ * D430: the manifest a connection runs, given the way of signing in its person chose (connect.connections.auth_option):
+ * that way's auth and steps in place of the first's. Every service that signs in, reads, writes or tests a connection
+ * reads its manifest through this (tests/architecture/authOptions.test.ts). A manifest offering one way, or a connection
+ * that has not chosen, is the manifest as written; so is one naming a way the version no longer has, which
+ * chosenAuthOption reports as not chosen, so the person is asked again.
+ */
+export function manifestForConnection(m: Manifest, authOption: string | null): Manifest {
+  const chosen = chosenAuthOption(m, authOption);
+  if (chosen === undefined) return m;
+  const { connectGuide: _first, ...rest } = m;
+  return chosen.connectGuide === undefined ? { ...rest, auth: chosen.auth } : { ...rest, auth: chosen.auth, connectGuide: chosen.connectGuide };
+}
+
+/** D430: the way of signing in a connection chose, where its manifest offers that way; otherwise undefined. */
+export function chosenAuthOption(m: Manifest, authOption: string | null): AuthOption | undefined {
+  return authOption === null ? undefined : m.authOptions?.find((o) => o.name === authOption);
+}
+
+/** D430: whether a connection must still choose how to sign in: its manifest offers ways and it has none of them. */
+export function needsAuthOption(m: Manifest, authOption: string | null): boolean {
+  return m.authOptions !== undefined && chosenAuthOption(m, authOption) === undefined;
+}
+
+/**
  * The tables a manifest streams by change data capture: each such object's SQL table, its
  * schema as the manifest names it (undefined where unqualified). A binary log carries every
  * table of the server, so a binlog capture reads these, and only these, by schema and name.
@@ -1657,6 +1722,12 @@ export function manifestExpressions(m: Manifest): ManifestExpression[] {
   };
   cel('auth.sign', m.auth.sign, 'auth.sign');
   cel('auth.jwt', m.auth.jwt?.claims, 'auth.jwt.claims');
+  // D430: the other ways of signing in (the first is auth itself).
+  (m.authOptions ?? []).forEach((o, i) => {
+    if (i === 0) return;
+    cel('auth.sign', o.auth.sign, `authOptions.${i}.auth.sign`);
+    cel('auth.jwt', o.auth.jwt?.claims, `authOptions.${i}.auth.jwt.claims`);
+  });
   m.errors.classify.forEach((rule, i) => {
     cel('errors.when', rule.when, `errors.classify.${i}.when`);
     cel('errors.retryAfter', rule.retryAfter, `errors.classify.${i}.retryAfter`);

@@ -147,12 +147,12 @@ function modelAnswer(body: string): unknown {
     return { steps: [{ title: 'Create an API key', detail: 'Open "Settings", then "Developer", and click "New key".', url: `${tasks.url}/guides/api-keys` },
       { title: 'Remembered', detail: 'A step citing a page it was not given keeps no address.', url: 'https://elsewhere.example/old-console' }], source: `${tasks.url}/guides/api-keys`, missing: null };
   }
-  const answer = (manifest: unknown, connectGuide: unknown = null) => ({ manifest, maker: 'Example Tasks Ltd', connectGuide, read: [], cannot: [] });
+  const answer = (manifest: unknown, guide: object | null = null) => ({ manifest, maker: 'Example Tasks Ltd', connectGuides: guide === null ? [] : [{ way: 'sign_in', ...guide }], read: [], cannot: [] });
   if (body.includes('What Silo found when it read it')) return answer(FIXED);
   if (body.includes('The checks it failed')) return answer(WRONG, GUIDE);
   if (body.includes('TASKS REFERENCE')) return answer(INVALID);
-  if (body.includes('Nothing here can be connected')) return { manifest: null, maker: null, connectGuide: null, read: [], cannot: [{ what: 'a streaming socket', why: 'its records arrive only over a WebSocket' }] };
-  return { manifest: null, maker: null, connectGuide: null, read: [`${tasks.url}/docs/reference`], cannot: [] };
+  if (body.includes('Nothing here can be connected')) return { manifest: null, maker: null, connectGuides: [], read: [], cannot: [{ what: 'a streaming socket', why: 'its records arrive only over a WebSocket' }] };
+  return { manifest: null, maker: null, connectGuides: [], read: [`${tasks.url}/docs/reference`], cannot: [] };
 }
 
 let ledger: { server: Server; url: string };

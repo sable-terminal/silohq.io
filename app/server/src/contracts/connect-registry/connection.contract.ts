@@ -21,7 +21,7 @@ export const connectionView = connectionSchema.pick({
   id: true, connectorId: true, manifestId: true, name: true, provider: true, trustTier: true, owningScopeId: true,
   owningMembershipId: true, policyAuthority: true, draftsNeedSecondReviewer: true, draftsReviewSetBy: true, draftsReviewSetAt: true,
   aiReadsText: true, aiReadsTextSetBy: true, aiReadsTextSetAt: true,
-  signIn: true, signInSetBy: true, signInSetAt: true, status: true, writesEnabled: true, agentPoolId: true, credentialCustody: true, createdAt: true,
+  signIn: true, signInSetBy: true, signInSetAt: true, authOption: true, authOptionSetBy: true, authOptionSetAt: true, status: true, writesEnabled: true, agentPoolId: true, credentialCustody: true, createdAt: true,
   lastHealthyAt: true, haltedReason: true, haltedAt: true, revokedAt: true, version: true,
 }).extend({ parameters: connectionParameters });
 export type ConnectionView = z.infer<typeof connectionView>;
@@ -173,6 +173,20 @@ export const setConnectionSignIn = defineContract({
   callers: CALLERS, context: 'organisation', idempotency: 'none',
   params: connectionId,
   body: z.strictObject({ mode: z.enum(['shared', 'per_person']), version: z.int().min(1) }),
+  response: connectionView,
+});
+
+/**
+ * D430: how this connection signs in, of the ways its system offers (its manifest's authOptions), chosen by the person
+ * connecting it; never chosen for them. Whoever may give the connection its secrets chooses (its maker while it is a
+ * draft, else its owner or connection.credential.rotate). Choosing another way revokes every credential it has, which
+ * belonged to the other way.
+ */
+export const setConnectionAuthOption = defineContract({
+  service: 'connect-registry', name: 'setConnectionAuthOption', method: 'PUT', path: '/v1/connections/:connectionId/auth-option',
+  callers: CALLERS, context: 'organisation', idempotency: 'none',
+  params: connectionId,
+  body: z.strictObject({ authOption: z.string().regex(/^[a-z][a-z0-9_]{0,62}$/), version: z.int().min(1) }),
   response: connectionView,
 });
 

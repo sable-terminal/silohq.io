@@ -36,7 +36,7 @@ import { applyTestedConnectionVersion } from '../../contracts/connect-registry/d
 import { findTextTables } from '../../contracts/workspace/textFinding.contract.ts';
 import { deriveAndApply } from '../../contracts/ontology/proposal.contract.ts';
 import { getConformanceRun, listConformanceRuns, startConformanceRun, type ConformanceRunView, type ConformanceTest } from '../../contracts/conformance/conformance.contract.ts';
-import { chainPlaceholders, connectGuide, MANIFEST_SCHEMA_VERSION, manifestSchema, type Manifest, type RestSource } from '../../contracts/connect/manifest.contract.ts';
+import { chainPlaceholders, connectGuide, MANIFEST_SCHEMA_VERSION, manifestSchema, type ConnectGuide, type Manifest, type RestSource } from '../../contracts/connect/manifest.contract.ts';
 import {
   mappingProposal, type BuildStage, type BuildView, type Documentation, type MappingProposal,
 } from '../../contracts/connector-builder/build.contract.ts';
@@ -268,6 +268,31 @@ function signInRefused(failure: { reason: string; status?: number | undefined })
   return failure.status === 401 || failure.status === 403 || /(^|[._])(auth|unauthori[sz]ed|forbidden|credentials?|sign_in|token_(invalid|expired)|401|403)/.test(failure.reason);
 }
 
+/** D430: how a manifest signs in, whole: its first way, that way's steps, and every way it offers. */
+function signInOf(m: Manifest): Pick<Manifest, 'auth'> & Partial<Pick<Manifest, 'connectGuide' | 'authOptions'>> {
+  return { auth: m.auth, ...(m.connectGuide === undefined ? {} : { connectGuide: m.connectGuide }), ...(m.authOptions === undefined ? {} : { authOptions: m.authOptions }) };
+}
+
+/** D430: a manifest without its sign-in (its ways and their steps), for another's to take their place whole. */
+function withoutSignIn<M extends Partial<Pick<Manifest, 'connectGuide' | 'authOptions'>>>(m: M): Omit<M, 'connectGuide' | 'authOptions'> {
+  const { connectGuide: _guide, authOptions: _ways, ...rest } = m;
+  return rest;
+}
+
+/**
+ * A correction's steps outside Silo: its own, else those the version before had (an answer need not repeat them); for
+ * each way of signing in by name (D430).
+ */
+function keptGuides(fixed: Manifest, current: Manifest): Partial<Pick<Manifest, 'connectGuide' | 'authOptions'>> {
+  const before = new Map((current.authOptions ?? []).map((o) => [o.name, o.connectGuide]));
+  const ways = fixed.authOptions?.map((o) => {
+    const guide = o.connectGuide ?? before.get(o.name);
+    return guide === undefined ? o : { ...o, connectGuide: guide };
+  });
+  const guide = ways?.[0]?.connectGuide ?? fixed.connectGuide ?? (fixed.authOptions === undefined ? current.connectGuide : undefined);
+  return { ...(guide === undefined ? {} : { connectGuide: guide }), ...(ways === undefined ? {} : { authOptions: ways }) };
+}
+
 /** The parse an earlier build stage recorded, or a refusal: the build was never drafted here. */
 function parseOf(rows: readonly ProbeRun[]): ParseFindings {
   const parse = [...rows].reverse().find((r) => r.stage === 'parse' && r.status === 'completed');
@@ -497,8 +522,7 @@ export function createConnectorBuilder(deps: BuilderDeps) {
       deps.logger.warn('the OpenAPI description no longer compiles; the rebuild reads the first draft', { event: 'build.recompile_failed', resourceId: connection.id, errorCode: error.code });
       return;
     }
-    const kept = { ...compiled.document, identity: live.manifest.identity, auth: live.manifest.auth, transport: live.manifest.transport,
-      ...(live.manifest.connectGuide === undefined ? {} : { connectGuide: live.manifest.connectGuide }) } as Manifest;
+    const kept = { ...withoutSignIn(compiled.document as Manifest), identity: live.manifest.identity, transport: live.manifest.transport, ...signInOf(live.manifest) } as Manifest;
     const { manifest, issues } = fullIssues(kept);
     if (manifest === undefined) {
       deps.logger.warn('the recompiled connector did not hold together; the rebuild reads the first draft', { event: 'build.recompile_invalid', resourceId: connection.id, errorCode: issues[0]?.code ?? 'invalid' });
@@ -528,8 +552,7 @@ export function createConnectorBuilder(deps: BuilderDeps) {
     const out = await writeChecked(ctx, { name: live.manifest.identity.name, provider: live.manifest.identity.provider, baseUrl: live.manifest.transport.baseUrl ?? undefined },
       found.documentation);
     if (out.manifest === undefined) return;
-    const kept = { ...out.manifest, identity: live.manifest.identity, auth: live.manifest.auth, transport: live.manifest.transport,
-      ...(live.manifest.connectGuide === undefined ? {} : { connectGuide: live.manifest.connectGuide }) } as Manifest;
+    const kept = { ...withoutSignIn(out.manifest), identity: live.manifest.identity, transport: live.manifest.transport, ...signInOf(live.manifest) } as Manifest;
     const { manifest, issues } = fullIssues(kept);
     if (manifest === undefined) {
       deps.logger.warn('the rewritten connector did not hold together; the rebuild reads the first one', { event: 'build.rewrite_invalid', resourceId: connection.id, errorCode: issues[0]?.code ?? 'invalid' });
@@ -898,16 +921,27 @@ export function createConnectorBuilder(deps: BuilderDeps) {
    * where they gave one, and no writes (adding a write is a person's). Checked as the registry
    * checks a save: the schema, every expression compiled for its block, the protocol's rules.
    */
-  function prepare(written: WrittenManifest, input: { name: string; provider: string; baseUrl?: string | undefined }, guide: Written['connectGuide'] = null,
+  function prepare(written: WrittenManifest, input: { name: string; provider: string; baseUrl?: string | undefined }, guides: Written['connectGuides'] = [],
     salvage = false)
     : { manifest: Manifest; salvaged?: number } | { issues: string[] } {
     const { document: doc, issues: shapeIssues } = toManifestDocument(written, { name: input.name, provider: input.provider, version: RELEASE });
     if (shapeIssues.length > 0) return { issues: shapeIssues };
     if (input.baseUrl !== undefined) doc['transport'] = { viaAgent: false, baseUrl: input.baseUrl };
-    // D367: the connect guide, its own key in the answer; a step's address kept only where it is an https page.
-    const steps = (guide?.steps ?? []).filter((g) => g.title.trim() !== '' && g.detail.trim() !== '').slice(0, 12)
-      .map((g) => ({ title: g.title.trim().slice(0, 200), detail: g.detail.trim().slice(0, 2_000), ...(g.url !== null && /^https:\/\/[^\s]+$/.test(g.url) && URL.canParse(g.url) && g.url.length <= 2_000 ? { url: g.url } : {}) }));
-    if (steps.length > 0) doc['connectGuide'] = { steps, ...(guide?.source != null && URL.canParse(guide.source) ? { source: guide.source } : {}) };
+    // D367: the connect guide, its own key in the answer; a step's address kept only where it is an https page. D430: each
+    // way of signing in its own, by name (a single way's guide whatever it names).
+    const guideOf = (way: string, only: boolean) => {
+      const guide = guides.find((g) => g.way.trim() === way) ?? (only ? guides[0] : undefined);
+      const steps = (guide?.steps ?? []).filter((g) => g.title.trim() !== '' && g.detail.trim() !== '').slice(0, 12)
+        .map((g) => ({ title: g.title.trim().slice(0, 200), detail: g.detail.trim().slice(0, 2_000), ...(g.url !== null && /^https:\/\/[^\s]+$/.test(g.url) && URL.canParse(g.url) && g.url.length <= 2_000 ? { url: g.url } : {}) }));
+      return steps.length === 0 ? undefined : { steps, ...(guide?.source != null && URL.canParse(guide.source) ? { source: guide.source } : {}) };
+    };
+    const options = doc['authOptions'] as Record<string, unknown>[] | undefined;
+    for (const o of options ?? []) {
+      const guide = guideOf(String(o['name']), false);
+      if (guide !== undefined) o['connectGuide'] = guide;
+    }
+    const first = options === undefined ? guideOf(written.auth[0]!.name.trim(), true) : options[0]!['connectGuide'];
+    if (first !== undefined) doc['connectGuide'] = first;
     let { manifest, issues } = fullIssues(doc);
     // D371: once its corrections are spent, what still fails in an optional part (a filter or sort
     // the system would do, a rule naming an error, a link between objects) is left out, and the
@@ -937,7 +971,7 @@ export function createConnectorBuilder(deps: BuilderDeps) {
     const maker = (w: Written) => input.provider ?? (w.maker?.trim() || input.name);
     const salvage = async (round: number) => {
       if (last === undefined || last.written.manifest === null) return undefined;
-      const kept = prepare(last.written.manifest, { ...input, provider: maker(last.written) }, last.written.connectGuide, true);
+      const kept = prepare(last.written.manifest, { ...input, provider: maker(last.written) }, last.written.connectGuides, true);
       if (!('manifest' in kept)) return undefined;
       await say(`Left out ${kept.salvaged === 1 ? 'a part' : `${kept.salvaged ?? 0} parts`} it could not get right (filtering or error rules the system would do); Silo does those itself`);
       return { manifest: kept.manifest, written: last.written, checkRounds: round };
@@ -973,7 +1007,7 @@ export function createConnectorBuilder(deps: BuilderDeps) {
       }
       if (written.manifest === null) return { manifest: undefined, written, checkRounds: round };
       // The maker the person named, else as the documentation names it (D368).
-      const prepared = prepare(written.manifest, { ...input, provider: maker(written) }, written.connectGuide);
+      const prepared = prepare(written.manifest, { ...input, provider: maker(written) }, written.connectGuides);
       if ('manifest' in prepared) return { manifest: prepared.manifest, written, checkRounds: round };
       last = { written, issues: prepared.issues };
       if (round < CHECK_ROUNDS) await say(`It fails ${prepared.issues.length === 1 ? 'a check' : `${prepared.issues.length} checks`}; asking for a correction (${prepared.issues[0]!.slice(0, 160)})`);
@@ -990,8 +1024,9 @@ export function createConnectorBuilder(deps: BuilderDeps) {
     }
   }
 
-  /** D364: the origins a manifest sends requests and sign-in to, for the person to check before giving a secret. */
-  const hostsOf = (manifest: Manifest): string[] => [...new Set([manifest.transport.baseUrl, ...Object.values(manifest.auth.endpoints ?? {})]
+  /** D364: the origins a manifest sends requests and sign-in to, for the person to check before giving a secret (D430: by any way it offers). */
+  const hostsOf = (manifest: Manifest): string[] => [...new Set([manifest.transport.baseUrl,
+    ...[manifest.auth, ...(manifest.authOptions ?? []).map((o) => o.auth)].flatMap((a) => Object.values(a.endpoints ?? {}))]
     .flatMap((u) => { try { return u === undefined ? [] : [new URL(u.replaceAll(/\{params\.[a-z0-9_]+\}/g, 'tenant')).origin]; } catch { return []; } }))];
 
   /**
@@ -1070,7 +1105,9 @@ export function createConnectorBuilder(deps: BuilderDeps) {
    * connector stays, and so does it on any failure here: a guide never stops a draft.
    */
   async function guideFromSetupPages(ctx: Context, system: string, manifest: Manifest, pages: readonly ReadPage[], say: Say): Promise<Manifest> {
-    if (manifest.auth.strategy === 'none' || manifest.transport.viaAgent) return manifest;
+    // D430: each way of signing in its own steps, from the same pages.
+    const ways = manifest.authOptions ?? [{ name: 'sign_in', label: 'Sign in', about: '', auth: manifest.auth, ...(manifest.connectGuide === undefined ? {} : { connectGuide: manifest.connectGuide }) }];
+    if (ways.every((w) => w.auth.strategy === 'none') || manifest.transport.viaAgent) return manifest;
     const byUrl = new Map(pages.map((p) => [p.url, p]));
     const score = new Map<string, number>();
     const consider = (url: string) => {
@@ -1117,51 +1154,62 @@ export function createConnectorBuilder(deps: BuilderDeps) {
     const onward = [...new Set(got.flatMap((p) => p.links))].filter((u) => !seen.has(u) && SETUP_PATH.test(new URL(u).pathname));
     await readAll([...onward.filter((u) => STRONG_SETUP.test(new URL(u).pathname)), ...onward.filter((u) => !STRONG_SETUP.test(new URL(u).pathname))]);
     if (got.length === 0) return manifest;
-    try {
-      const auth = manifest.auth;
-      const signsIn = [
-        `It signs in by ${auth.strategy.replaceAll('_', ' ')}.`,
-        auth.scopes !== undefined && auth.scopes.length > 0 ? `The scopes it asks for: ${auth.scopes.join(' ')}.` : '',
-        auth.endpoints?.authorise !== undefined ? `The person signs in at ${auth.endpoints.authorise}.` : '',
-        auth.fields.length > 0 ? `What the person gives Silo: ${auth.fields.map((f) => f.label).join(', ')}.` : '',
-      ].filter(Boolean).join('\n');
-      // Within the model gateway's request bound: the surest pages first, each cut to a length, until the budget is spent.
-      const given: ReadPage[] = [];
-      let budget = GUIDE_CHARS;
-      for (const p of [...got].sort((a, b) => Number(STRONG_SETUP.test(new URL(b.url).pathname)) - Number(STRONG_SETUP.test(new URL(a.url).pathname)))) {
-        // Its links to other sites, by their words: where a step is done (a provider's console page).
-        const away = p.away.length === 0 ? '' : `\n\nLinks on this page to where things are done: ${p.away.map((a) => `"${a.text}" ${a.url}`).join('; ')}`;
-        const room = Math.min(GUIDE_PAGE_CHARS, budget);
-        if (room < 500) break;
-        const text = (p.text.slice(0, room) + away).slice(0, room + 4_000);
-        given.push({ ...p, text });
-        budget -= text.length;
-      }
-      if (given.length === 0) return manifest;
-      const guide = await writeGuide(deps.services, call(ctx), { system, provider, signsIn, documentation: packed(given) });
-      // A step links to a page it was given, or to where one of them says the step is done.
-      const cited = new Set([...given.map((p) => p.url), ...given.flatMap((p) => p.away.map((a) => a.url))]);
-      const steps = guide.steps.filter((g) => g.title.trim() !== '' && g.detail.trim() !== '').slice(0, 12).map((g) => {
-        // As given (a console link keeps the query that names the API), else without its query.
-        const exact = g.url?.trim();
-        const url = exact !== undefined && cited.has(exact) ? exact : exact?.replace(/[?#].*$/, '');
-        return { title: g.title.trim().slice(0, 200), detail: g.detail.trim().slice(0, 2_000), ...(url !== undefined && cited.has(url) && url.startsWith('https://') ? { url } : {}) };
-      });
-      if (steps.length === 0) {
-        await say(`Its setup pages did not say what to do at ${provider}${guide.missing !== null ? ` (${guide.missing.slice(0, 200)})` : ''}; keeping the steps written with the connector`);
-        return manifest;
-      }
-      const source = guide.source?.replace(/[?#].*$/, '');
-      const parsed = connectGuide.safeParse({ steps, ...(source !== undefined && cited.has(source) ? { source } : {}) });
-      if (!parsed.success) return manifest;
-      await say(`Wrote ${steps.length === 1 ? 'the step' : `${steps.length} steps`} you take at ${provider}, each from its setup pages (${got.length} read)`);
-      return { ...manifest, connectGuide: parsed.data };
-    } catch (error) {
-      if (!isAppError(error)) throw error;
-      deps.logger.failure('the guide from setup pages was not written', error, { event: 'build.guide_failed' });
-      await say(`Could not write the steps from ${provider}'s setup pages; keeping the ones written with the connector`);
-      return manifest;
+    // Within the model gateway's request bound: the surest pages first, each cut to a length, until the budget is spent.
+    const given: ReadPage[] = [];
+    let budget = GUIDE_CHARS;
+    for (const p of [...got].sort((a, b) => Number(STRONG_SETUP.test(new URL(b.url).pathname)) - Number(STRONG_SETUP.test(new URL(a.url).pathname)))) {
+      // Its links to other sites, by their words: where a step is done (a provider's console page).
+      const away = p.away.length === 0 ? '' : `\n\nLinks on this page to where things are done: ${p.away.map((a) => `"${a.text}" ${a.url}`).join('; ')}`;
+      const room = Math.min(GUIDE_PAGE_CHARS, budget);
+      if (room < 500) break;
+      const text = (p.text.slice(0, room) + away).slice(0, room + 4_000);
+      given.push({ ...p, text });
+      budget -= text.length;
     }
+    if (given.length === 0) return manifest;
+    // A step links to a page it was given, or to where one of them says the step is done.
+    const cited = new Set([...given.map((p) => p.url), ...given.flatMap((p) => p.away.map((a) => a.url))]);
+    const several = ways.length > 1;
+    const written = await Promise.all(ways.map(async (way): Promise<ConnectGuide | undefined> => {
+      if (way.auth.strategy === 'none') return undefined;
+      const named = several ? ` (${way.label})` : '';
+      try {
+        const auth = way.auth;
+        const signsIn = [
+          several ? `The way of signing in these steps are for: ${way.label}. ${way.about}` : '',
+          `It signs in by ${auth.strategy.replaceAll('_', ' ')}.`,
+          auth.scopes !== undefined && auth.scopes.length > 0 ? `The scopes it asks for: ${auth.scopes.join(' ')}.` : '',
+          auth.endpoints?.authorise !== undefined ? `The person signs in at ${auth.endpoints.authorise}.` : '',
+          auth.fields.length > 0 ? `What the person gives Silo: ${auth.fields.map((f) => f.label).join(', ')}.` : '',
+        ].filter(Boolean).join('\n');
+        const guide = await writeGuide(deps.services, call(ctx), { system, provider, signsIn, documentation: packed(given) });
+        const steps = guide.steps.filter((g) => g.title.trim() !== '' && g.detail.trim() !== '').slice(0, 12).map((g) => {
+          // As given (a console link keeps the query that names the API), else without its query.
+          const exact = g.url?.trim();
+          const url = exact !== undefined && cited.has(exact) ? exact : exact?.replace(/[?#].*$/, '');
+          return { title: g.title.trim().slice(0, 200), detail: g.detail.trim().slice(0, 2_000), ...(url !== undefined && cited.has(url) && url.startsWith('https://') ? { url } : {}) };
+        });
+        if (steps.length === 0) {
+          await say(`Its setup pages did not say what to do at ${provider}${named}${guide.missing !== null ? ` (${guide.missing.slice(0, 200)})` : ''}; keeping the steps written with the connector`);
+          return undefined;
+        }
+        const source = guide.source?.replace(/[?#].*$/, '');
+        const parsed = connectGuide.safeParse({ steps, ...(source !== undefined && cited.has(source) ? { source } : {}) });
+        if (!parsed.success) return undefined;
+        await say(`Wrote ${steps.length === 1 ? 'the step' : `${steps.length} steps`} you take at ${provider}${named}, each from its setup pages (${got.length} read)`);
+        return parsed.data;
+      } catch (error) {
+        if (!isAppError(error)) throw error;
+        deps.logger.failure('the guide from setup pages was not written', error, { event: 'build.guide_failed' });
+        await say(`Could not write the steps from ${provider}'s setup pages${named}; keeping the ones written with the connector`);
+        return undefined;
+      }
+    }));
+    if (written.every((g) => g === undefined)) return manifest;
+    if (manifest.authOptions === undefined) return { ...manifest, connectGuide: written[0]! };
+    const options = manifest.authOptions.map((o, i) => (written[i] === undefined ? o : { ...o, connectGuide: written[i]! }));
+    const firstGuide = options[0]!.connectGuide;
+    return { ...withoutSignIn(manifest), auth: manifest.auth, authOptions: options, ...(firstGuide === undefined ? {} : { connectGuide: firstGuide }) };
   }
 
   /**
@@ -1348,7 +1396,8 @@ export function createConnectorBuilder(deps: BuilderDeps) {
         documentation, { manifest: JSON.stringify(toWritten(current.manifest)), heading: tests.length > 0 ? 'What its tests found' : 'What Silo found when it read it', found });
       // A correction that changes nothing is not tried: the same connector fails the same way.
       if (fixed.manifest !== undefined && JSON.stringify(fixed.manifest.objects) === JSON.stringify(current.manifest.objects)
-        && JSON.stringify(fixed.manifest.auth) === JSON.stringify(current.manifest.auth) && fixed.manifest.transport.baseUrl === current.manifest.transport.baseUrl) {
+        && JSON.stringify([fixed.manifest.auth, fixed.manifest.authOptions?.map((o) => o.auth) ?? null]) === JSON.stringify([current.manifest.auth, current.manifest.authOptions?.map((o) => o.auth) ?? null])
+        && fixed.manifest.transport.baseUrl === current.manifest.transport.baseUrl) {
         deps.logger.info('a correction changed nothing; not tried again', { event: 'build.repair_unchanged', resourceId: connectionId });
         if (alone.length > 0) await saveAndFollow(ctx, connectionId, connection.connectorId, current.manifest, derivedKey(key, `restored-r${round}`));
         return undefined;
@@ -1359,8 +1408,8 @@ export function createConnectorBuilder(deps: BuilderDeps) {
         // An object the correction kept by name keeps the name people were shown for it, where the correction gave none.
         const labels = new Map(current.manifest.objects.flatMap((o) => (o.label === undefined ? [] : [[o.name, o.label] as const])));
         const labelled = { ...fixed.manifest, objects: fixed.manifest.objects.map((o) => (o.label === undefined && labels.has(o.name) ? { ...o, label: labels.get(o.name)! } : o)) };
-        const kept = { ...labelled, ...(fixed.manifest.connectGuide === undefined && current.manifest.connectGuide !== undefined ? { connectGuide: current.manifest.connectGuide } : {}) };
-        const manifest = moved ? { ...kept, transport: current.manifest.transport, auth: current.manifest.auth } : kept;
+        const kept = { ...labelled, ...keptGuides(fixed.manifest, current.manifest) };
+        const manifest = moved ? { ...withoutSignIn(kept), transport: current.manifest.transport, ...signInOf(current.manifest) } : kept;
         return await saveAndFollow(ctx, connectionId, connection.connectorId, manifest, derivedKey(key, `repaired-r${round}`));
       }
     } catch (error) {

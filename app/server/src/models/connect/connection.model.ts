@@ -35,6 +35,14 @@ export interface Connection {
   signIn: 'shared' | 'per_person';
   signInSetBy: string | null;
   signInSetAt: string | null;
+  /**
+   * D430: the way of signing in this connection's person chose, by name, from its manifest's
+   * authOptions; null until chosen. Changing it revokes every credential the connection has, which
+   * belonged to the other way.
+   */
+  authOption: string | null;
+  authOptionSetBy: string | null;
+  authOptionSetAt: string | null;
   status: 'draft' | 'probing' | 'verified' | 'active' | 'halted' | 'revoked';
   /** True only after the write-verify-undo conformance class passes (17.1). */
   writesEnabled: boolean;
@@ -90,6 +98,9 @@ export interface NewConnection {
   signIn?: 'shared' | 'per_person';
   signInSetBy?: string | null;
   signInSetAt?: string | null;
+  authOption?: string | null;
+  authOptionSetBy?: string | null;
+  authOptionSetAt?: string | null;
   status?: 'draft' | 'probing' | 'verified' | 'active' | 'halted' | 'revoked';
   writesEnabled?: boolean;
   maxPhysicalWritesPerMinute?: number | null;
@@ -129,6 +140,9 @@ export type ConnectionChanges = Partial<Pick<Connection,
   | 'signIn'
   | 'signInSetBy'
   | 'signInSetAt'
+  | 'authOption'
+  | 'authOptionSetBy'
+  | 'authOptionSetAt'
   | 'status'
   | 'writesEnabled'
   | 'maxPhysicalWritesPerMinute'
@@ -171,6 +185,9 @@ export const connectionTable: TableSpec<Connection> = {
     signIn: '"sign_in"',
     signInSetBy: '"sign_in_set_by"',
     signInSetAt: '"sign_in_set_at"',
+    authOption: '"auth_option"',
+    authOptionSetBy: '"auth_option_set_by"',
+    authOptionSetAt: '"auth_option_set_at"',
     status: '"status"',
     writesEnabled: '"writes_enabled"',
     maxPhysicalWritesPerMinute: '"max_physical_writes_per_minute"',
@@ -212,6 +229,9 @@ export const connectionTable: TableSpec<Connection> = {
     '"sign_in" as "signIn"',
     '"sign_in_set_by" as "signInSetBy"',
     '"sign_in_set_at" as "signInSetAt"',
+    '"auth_option" as "authOption"',
+    '"auth_option_set_by" as "authOptionSetBy"',
+    '"auth_option_set_at" as "authOptionSetAt"',
     '"status"',
     '"writes_enabled" as "writesEnabled"',
     '"max_physical_writes_per_minute" as "maxPhysicalWritesPerMinute"',

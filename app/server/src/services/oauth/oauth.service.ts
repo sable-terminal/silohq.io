@@ -17,7 +17,7 @@
 
 import { discoverOAuthMetadata, registerOAuthDynamicClient, revokeOAuthClientSecret, type OAuthMetadata } from '../../contracts/credential/oauthCredential.contract.ts';
 import { exchangeAuthorisationCode, refreshAccessToken, sealOAuthVerifier, storeOAuthClientSecret, type OAuthClientRef } from '../../contracts/credential/oauthCredential.contract.ts';
-import { manifestSchema, type Manifest } from '../../contracts/connect/manifest.contract.ts';
+import { manifestForConnection, manifestSchema, needsAuthOption, type Manifest } from '../../contracts/connect/manifest.contract.ts';
 import { authorise } from '../../contracts/policy/decision.contract.ts';
 import type { ConnectConfig } from '../../config/connect.config.ts';
 import type { HandlerContext } from '../../infra/http.infra.ts';
@@ -65,7 +65,7 @@ async function loadConnection(deps: OAuthDeps, request: RequestContext, connecti
     if (!connection) throw new AppError('not_found', 'no such connection', { code: 'connection.not_found' });
     const row = await connectorManifestRepo.findById(db, connection.manifestId);
     if (!row) throw new AppError('integrity', 'the connection names a missing manifest', { code: 'connection.manifest_missing' });
-    return { connection, manifest: manifestSchema.parse(row.document) };
+    return { connection, manifest: manifestForConnection(manifestSchema.parse(row.document), connection.authOption) };
   }, { readOnly: true });
 }
 
@@ -215,6 +215,8 @@ export async function readiness(deps: OAuthDeps, ctx: Context, connectionId: str
     refreshFailures: Math.max(0, ...held.map((m) => m.refreshFailureCount ?? 0)),
   };
   const base = { redirectUri: redirectUri(deps), tokenOrigin: origin ?? null, credentials, signIn: connection.signIn, peopleSignedIn: people };
+  // D430: until the person chooses how it signs in, it signs in no way yet.
+  if (needsAuthOption(manifest, connection.authOption)) return { signsIn: false, client: 'none', ...base, tokenOrigin: null };
   if (auth.strategy !== 'oauth2_code' && auth.strategy !== 'oauth2_code_pkce') return { signsIn: false, client: 'none', ...base };
   const own = await inTransaction(control, ctx.request, async (db) => {
     if (await oauthClientRepo.activeForConnector(db, connection.connectorId)) return 'connector' as const;
@@ -234,6 +236,10 @@ export async function startFlow(deps: OAuthDeps, ctx: Context, connectionId: str
     throw new AppError('forbidden', 'an OAuth flow is started by a signed-in member', { code: 'oauth.member_required' });
   }
   const { connection, manifest } = await loadConnection(deps, ctx.request, connectionId);
+  // D430: a system offering several ways to sign in is signed in to the way its person chose, once they have.
+  if (needsAuthOption(manifest, connection.authOption)) {
+    throw new AppError('conflict', 'choose how this connection signs in first', { code: 'connection.auth_option_needed' });
+  }
   const { auth } = manifest;
   if (auth.strategy !== 'oauth2_code' && auth.strategy !== 'oauth2_code_pkce') {
     throw new AppError('validation', 'the connection does not use an authorisation code strategy', { code: 'oauth.strategy' });

@@ -40,6 +40,7 @@ import { settingUp, SetupSteps } from './setupSteps.view.tsx';
 import { SetupQuestions } from './setupQuestions.view.tsx';
 import { Understanding } from './understanding.view.tsx';
 import { SettingsForm } from './settings.view.tsx';
+import { chosenWay, ChooseSignIn, needsWay, wayOf } from './signInWays.view.tsx';
 import { hrefWith } from '../../utils/href.util.ts';
 import { typeHref } from '../../navigation/links.navigation.ts';
 import { goToSignIn } from '../../utils/signInReturn.util.ts';
@@ -296,7 +297,8 @@ function Overview({ connection, setup }: { connection: Connection; setup: Setup 
           ['Status', <Badge key="s" tone={STATUS[connection.status].tone}>{STATUS[connection.status].label}</Badge>],
           ['Last healthy', connection.lastHealthyAt === null ? 'Not yet' : <Time key="h" value={connection.lastHealthyAt} />],
           ['Writes', connection.writesEnabled ? 'Enabled: governed Actions may change records here' : 'Read only'],
-          ['Sign-in', setup === undefined ? '—' : AUTH[setup.auth.strategy]],
+          ['Sign-in', setup === undefined ? '—' : needsWay(setup, connection) ? 'Not chosen yet: in Settings and credentials'
+            : chosenWay(setup, connection) !== undefined ? `${chosenWay(setup, connection)!.label} (${AUTH[wayOf(setup, connection).auth.strategy]})` : AUTH[setup.auth.strategy]],
           ['Owned by', people.scopeName(connection.owningScopeId)],
           ['Created by', people.nameOf(connection.owningMembershipId)],
           connection.agentPoolId !== null ? ['Reached through', <Link key="a" href="/connect/agents/">the Silo Agent{connection.credentialCustody === 'agent' ? ', which keeps its login on the agent\'s host' : ''}</Link>] : null,
@@ -447,8 +449,24 @@ function FoundKinds({ finding: f, records, onKept }: { finding: TextFinding; rec
   );
 }
 
-/** A connection's credentials or sign-in; onSaved, where it is filled in elsewhere (D428: a list of systems tests one once its keys are in). */
+/**
+ * A connection's credentials or sign-in; onSaved, where it is filled in elsewhere (D428: a list of systems tests one once its
+ * keys are in). D430: where its system offers several ways to sign in, the person chooses one first, and the form is that way's.
+ */
 export function CredentialsForm({ connection, setup, onSaved }: { connection: Connection; setup: Setup; onSaved?: (() => void) | undefined }) {
+  if (setup.authOptions === null || connection.credentialCustody === 'agent') return <WayCredentials connection={connection} setup={setup} onSaved={onSaved} />;
+  const way = chosenWay(setup, connection);
+  return (
+    <>
+      <Section title="How it signs in">
+        <ChooseSignIn connection={connection} setup={setup} />
+      </Section>
+      {way !== undefined ? <WayCredentials key={way.name} connection={connection} setup={wayOf(setup, connection)} onSaved={onSaved} /> : null}
+    </>
+  );
+}
+
+function WayCredentials({ connection, setup, onSaved }: { connection: Connection; setup: Setup; onSaved?: (() => void) | undefined }) {
   const say = useToast();
   const save = useMutation('setConnectionSecrets');
   const oauth = useMutation('startOAuthFlow');

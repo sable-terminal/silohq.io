@@ -9,6 +9,7 @@ import assert from 'node:assert/strict';
 import { createServer, type Server } from 'node:http';
 import { after, before, beforeEach, describe, test } from 'node:test';
 import type { Browser, Page } from 'playwright-core';
+import { createConnection } from '../../server/src/contracts/connect-registry/connection.contract.ts';
 import { createConnector, createManifestVersion } from '../../server/src/contracts/connect-registry/connector.contract.ts';
 import { createActionsService } from '../../server/src/routes/actions/index.route.ts';
 import { service as catalogueService } from '../../server/src/routes/catalogue/index.route.ts';
@@ -24,6 +25,7 @@ import { buildExport, gatewayAt, launch, open, shot, signIn, skip } from './brow
 
 let cell: ConnectCell;
 let api: Server;
+let baseUrl: string;
 let browser: Browser;
 let origin: string;
 let page: Page;
@@ -42,7 +44,7 @@ describe('Connect in a browser (spec 33.3)', { skip }, () => {
       res.end(JSON.stringify({ results: [{ id: 'c1', properties: { email: 'a@x.test', first: 'Ada', last: 'L', score: 3 } }], next: null }));
     });
     await new Promise<void>((resolve) => api.listen(0, '127.0.0.1', resolve));
-    const baseUrl = `http://127.0.0.1:${(api.address() as { port: number }).port}`;
+    baseUrl = `http://127.0.0.1:${(api.address() as { port: number }).port}`;
 
     cell = await createConnectCell();
     await cell.start(createConnectRuntimeService(), 'connect-runtime', 'test_app');
@@ -176,6 +178,56 @@ describe('Connect in a browser (spec 33.3)', { skip }, () => {
     await pool.getByRole('button', { name: 'Close' }).click();
     const row = page.getByRole('table', { name: 'Agent pools' }).getByRole('row').filter({ hasText: 'Factory floor' });
     assert.match(await row.innerText(), /Too few/);
+    assert.deepEqual(problems, []);
+  });
+
+  test('D430: a system offering two ways to sign in shows both, none chosen; the way chosen is the form, and another asks first', async () => {
+    const root = await cell.signIn('root@acme.example');
+    const gateway = cell.client('gateway');
+    const token = { strategy: 'bearer', fields: [{ name: 'token', kind: 'secret', label: 'Access token', role: 'token' }] };
+    const key = { strategy: 'api_key', fields: [{ name: 'api_key', kind: 'secret', label: 'API key', role: 'api_key', location: 'header', key: 'x-api-key' }] };
+    const connector = await gateway.call(createConnector, { body: { slug: 'two-way-crm', name: 'Two-way CRM', provider: 'Example', sourceRoute: 'visual' } },
+      { ...cell.as(root), idempotencyKey: uuidv7() });
+    await gateway.call(createManifestVersion, { params: { connectorId: connector.id }, body: { document: {
+      ...restManifest({ baseUrl, auth: token }),
+      connectGuide: { steps: [{ title: 'Make a token', detail: 'In "Settings", under "Tokens", make one that reads contacts.' }] },
+      authOptions: [
+        { name: 'access_token', label: 'Paste an access token', about: 'Make a token in its settings and paste it; quickest.', auth: token,
+          connectGuide: { steps: [{ title: 'Make a token', detail: 'In "Settings", under "Tokens", make one that reads contacts.' }] } },
+        { name: 'api_key', label: 'Use an API key', about: 'An administrator makes a key for the whole account.', auth: key },
+      ],
+    } as never } }, { ...cell.as(root), idempotencyKey: uuidv7() });
+    const connection = await gateway.call(createConnection, { body: { connectorId: connector.id, name: 'Two-way CRM', owningScopeId: cell.scopes['engineering']! } },
+      { ...cell.as(root), idempotencyKey: uuidv7() });
+
+    await page.goto(`${origin}/connect/connections/?connection=${connection.id}&tab=setup`);
+    const ways = page.getByRole('list', { name: 'Ways to sign in to Example' });
+    await ways.waitFor();
+    assert.deepEqual(await ways.getByRole('heading').allInnerTexts(), ['Paste an access token', 'Use an API key']);
+    assert.equal(await page.getByLabel('Access token', { exact: true }).count(), 0, 'nothing asked for until a way is chosen');
+    assert.equal(await page.getByLabel('API key', { exact: true }).count(), 0);
+    await shot(page, 'connect-sign-in-ways');
+
+    await ways.getByRole('listitem').filter({ hasText: 'Paste an access token' }).getByRole('button', { name: 'Use this way' }).click();
+    await page.getByText('Two-way CRM signs in this way now: Paste an access token').waitFor();
+    await page.getByRole('list', { name: 'Steps' }).getByText('1. Make a token').waitFor();
+    assert.equal(await page.getByLabel('Access token', { exact: true }).getAttribute('type'), 'password');
+    await page.getByLabel('Access token', { exact: true }).fill('tok_browser_5678');
+    await page.getByRole('button', { name: 'Save credentials' }).click();
+    await page.getByText('Sealed; ends 5678').waitFor();
+
+    await page.getByRole('button', { name: 'Choose another way' }).click();
+    await page.getByRole('list', { name: 'Ways to sign in to Example' }).getByRole('listitem').filter({ hasText: 'Use an API key' }).getByRole('button', { name: 'Use this way' }).click();
+    const confirm = page.getByRole('dialog', { name: 'Sign in by "Use an API key" instead?' });
+    await confirm.getByText(/is removed/).waitFor();
+    await confirm.getByRole('button', { name: 'Change how it signs in' }).click();
+    await confirm.waitFor({ state: 'hidden' });
+    await page.getByText('Two-way CRM signs in this way now: Use an API key').waitFor();
+    assert.equal(await page.getByLabel('API key', { exact: true }).getAttribute('type'), 'password');
+    assert.equal(await page.getByLabel('Access token', { exact: true }).count(), 0, 'the other way\'s field is gone');
+    assert.equal(await page.getByText(/Sealed; ends/).count(), 0, 'what was given for it was removed');
+    await page.getByRole('tab', { name: 'Overview' }).click();
+    await page.getByRole('list', { name: 'Setting up Two-way CRM' }).getByText('Use an API key. An administrator makes a key for the whole account.').waitFor();
     assert.deepEqual(problems, []);
   });
 

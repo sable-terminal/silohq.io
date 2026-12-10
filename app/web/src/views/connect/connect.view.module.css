@@ -149,3 +149,34 @@
 .disclosure[open] summary {
   margin-bottom: 8px;
 }
+
+/* D430: the ways a system offers to sign in, side by side; none is chosen until the person chooses. */
+.ways {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+  gap: 12px;
+  margin: 12px 0;
+  padding: 0;
+  list-style: none;
+}
+
+.way {
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 14px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--surface);
+}
+
+.way p {
+  margin: 4px 0 0;
+}
+
+.wayLabel {
+  margin: 0;
+  font-size: var(--text-md);
+  font-weight: var(--weight-strong);
+}

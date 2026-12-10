@@ -2,9 +2,7 @@
 // sources in order of preference, and the webhook block. A manifest version is immutable
 // once used, so parsed manifests are kept by version id.
 
-import {
-  manifestSchema, type ChangeSourceKind, type ChangeStreamObject, type Manifest, type ManifestObject,
-} from '../../contracts/connect/manifest.contract.ts';
+import { manifestForConnection, manifestSchema, type ChangeSourceKind, type ChangeStreamObject, type Manifest, type ManifestObject } from '../../contracts/connect/manifest.contract.ts';
 import { inTransaction, type Databases, type RequestContext } from '../../infra/postgres.infra.ts';
 import type { Connection } from '../../models/connect/connection.model.ts';
 import { connectionRepo, connectorManifestRepo } from '../../repos/connect/index.repo.ts';
@@ -41,7 +39,7 @@ export function createSourceCatalogue(databases: Databases) {
           if (manifests.size >= MAX_CACHED) manifests.delete(manifests.keys().next().value!);
           manifests.set(connection.manifestId, manifest);
         }
-        return { connection, manifest };
+        return { connection, manifest: manifestForConnection(manifest, connection.authOption) };
       }, { readOnly: true });
       const streamed = new Map<string, StreamedObject>();
       for (const stream of manifest.changeStream?.objects ?? []) {

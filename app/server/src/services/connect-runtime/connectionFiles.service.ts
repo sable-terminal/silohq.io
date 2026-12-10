@@ -6,7 +6,7 @@
 import type { z } from 'zod';
 import type { readConnectionFiles as contract } from '../../contracts/connect-runtime/files.contract.ts';
 import { sendAuthorisedRequest, sendSftpRequest, type EgressResponse, type PreparedRequest } from '../../contracts/credential/connectionCredential.contract.ts';
-import { manifestSchema, type Manifest } from '../../contracts/connect/manifest.contract.ts';
+import { manifestForConnection, manifestSchema, type Manifest } from '../../contracts/connect/manifest.contract.ts';
 import { refreshConnectionToken } from '../../contracts/oauth/oauth.contract.ts';
 import { parametersOf } from '../../contracts/connect/parameters.contract.ts';
 import { inTransaction } from '../../infra/postgres.infra.ts';
@@ -30,7 +30,7 @@ export async function readConnectionFiles(deps: RuntimeDeps, caller: Caller, inp
   if (connection.status !== 'active') {
     throw new AppError('conflict', `a ${connection.status} connection does not answer`, { code: 'connection.not_active', details: { status: connection.status } });
   }
-  const manifest = manifestSchema.parse(manifestRow.document);
+  const manifest = manifestForConnection(manifestSchema.parse(manifestRow.document), connection.authOption);
   const operation = input.operation;
   if (operation.kind === 'content') return restContent(deps, caller, { connection, manifest, operation });
   if (manifest.protocol.kind !== 'sftp' && manifest.protocol.kind !== 'file_share') {

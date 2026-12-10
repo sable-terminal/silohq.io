@@ -148,13 +148,13 @@ function modelAnswer(body: string): unknown {
     const address = at < 0 ? undefined : /\[(http:\/\/127\.0\.0\.1:\d+\/docs\/#part-\d+)\]/.exec(body.slice(at))?.[1];
     return { signIn: [], addresses: [], paging: [], errors: [], lists: address === undefined ? [] : [{ records: 'stations', method: 'GET', path: '/api/stations', note: null, at: [address] }] };
   }
-  const answer = (manifest: unknown, maker: string) => ({ manifest: toWritten(manifestSchema.parse(manifest)), maker, connectGuide: null, read: [], cannot: [] });
+  const answer = (manifest: unknown, maker: string) => ({ manifest: toWritten(manifestSchema.parse(manifest)), maker, connectGuides: [], read: [], cannot: [] });
   if (body.includes('What the documentation holds') && body.includes('BIG LIST SECTION')) return answer(bigManifest(), 'Example Big Ltd');
   // Paging by a parameter the system ignores, until its tests' findings are given.
   if (body.includes('WEATHER REFERENCE')) return answer(weatherManifest(body.includes('What its tests found') ? 'page' : 'pg'), 'Example Weather Ltd');
   // An answer out of shape first, until it is told why.
   if (body.includes('TASKS REFERENCE')) return body.includes('Why your last answer was refused') || body.includes('What Silo found') ? answer(taskManifest(), 'Example Tasks Ltd') : { manifest: 'not a manifest' };
-  return { manifest: null, maker: null, connectGuide: null, read: [], cannot: [{ what: 'everything', why: 'no documentation was given' }] };
+  return { manifest: null, maker: null, connectGuides: [], read: [], cannot: [{ what: 'everything', why: 'no documentation was given' }] };
 }
 
 /** The stand-in web search: what a search for a system's documentation finds, recorded. */

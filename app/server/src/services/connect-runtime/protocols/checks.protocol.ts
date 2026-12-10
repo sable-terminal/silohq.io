@@ -56,6 +56,15 @@ export function protocolIssues(manifest: Manifest): ProtocolIssue[] {
       message: `the ${manifest.protocol.kind} engine does not run the ${manifest.auth.strategy} strategy in this release`,
     });
   }
+  // D430: every way of signing in a person may choose is one the engine runs.
+  (manifest.authOptions ?? []).forEach((o, i) => {
+    if (i > 0 && !STRATEGIES[manifest.protocol.kind].includes(o.auth.strategy)) {
+      issues.push({
+        path: `authOptions.${i}.auth.strategy`, code: 'manifest.strategy_unsupported',
+        message: `the ${manifest.protocol.kind} engine does not run the ${o.auth.strategy} strategy in this release`,
+      });
+    }
+  });
   if (manifest.protocol.kind === 'sql') issues.push(...sqlChecks(manifest));
   if (manifest.protocol.kind === 'graphql') issues.push(...graphqlChecks(manifest));
   if (manifest.protocol.kind === 'soap') issues.push(...soapChecks(manifest));

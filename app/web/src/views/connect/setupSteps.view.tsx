@@ -21,6 +21,7 @@ import { useRefreshWhile } from '../../hooks/refresh.hook.ts';
 import { hrefWith } from '../../utils/href.util.ts';
 import { BuildSteps } from './build.view.tsx';
 import { TEST_CLASS, type Connection } from './words.view.ts';
+import { chosenWay, needsWay, wayOf } from './signInWays.view.tsx';
 
 type Setup = Output<'getConnectorSetup'>;
 
@@ -83,6 +84,14 @@ export function SetupSteps({ connection, setup }: { connection: Connection; setu
       : { id: 'settings', title: 'Settings', state: 'done', detail: 'Its settings are in.' });
   }
 
+  // D430: where the system offers several ways to sign in, the person chooses one before anything is given for it.
+  const choosing = setup !== undefined && needsWay(setup, connection);
+  if (setup !== undefined && setup.authOptions !== null) {
+    const way = chosenWay(setup, connection);
+    mark(way === undefined
+      ? { id: 'way', title: 'How it signs in', state: before() ? 'todo' : 'waiting', detail: `${provider} offers ${setup.authOptions.length} ways to sign in. Choose the one that suits you.`, action: <Button onClick={() => toTab('setup')}>Choose</Button> }
+      : { id: 'way', title: 'How it signs in', state: 'done', detail: `${way.label}. ${way.about}` });
+  }
   const r = readiness.data;
   if (r?.signsIn === true) {
     mark(r.client === 'none' ? {
@@ -95,7 +104,7 @@ export function SetupSteps({ connection, setup }: { connection: Connection; setu
     });
   }
 
-  const auth = setup?.auth.strategy;
+  const auth = setup === undefined || choosing ? undefined : wayOf(setup, connection).auth.strategy;
   const oauth = r?.signsIn === true;
   if (auth !== undefined && auth !== 'none') {
     if (connection.credentialCustody === 'agent') {

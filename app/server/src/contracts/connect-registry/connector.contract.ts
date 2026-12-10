@@ -100,6 +100,16 @@ export const getOwnManifestDocument = defineContract({
   response: manifestVersionView.extend({ document: z.record(z.string(), z.json()) }),
 });
 
+const setupAuth = z.object({
+  strategy: z.enum(AUTH_STRATEGIES),
+  fields: z.array(z.object({ name: z.string(), kind: z.enum(['secret', 'public']), label: z.string(), role: z.string() })),
+});
+const setupSignIn = z.object({ tokenOrigin: z.string(), scopes: z.array(z.string()) }).nullable();
+const setupGuide = z.object({
+  steps: z.array(z.object({ title: z.string(), detail: z.string(), url: z.string().nullable() })),
+  source: z.string().nullable(),
+}).nullable();
+
 /**
  * What a person fills in to connect with a connector version (spec 14.9; W7): the parameters it
  * declares and the auth fields its strategy takes, by name, kind and label, never a value; the
@@ -113,10 +123,7 @@ export const connectorSetupView = z.object({
   protocol: z.string(),
   viaAgent: z.boolean(),
   params: z.array(z.object({ name: z.string(), label: z.string(), required: z.boolean(), pattern: z.string().nullable() })),
-  auth: z.object({
-    strategy: z.enum(AUTH_STRATEGIES),
-    fields: z.array(z.object({ name: z.string(), kind: z.enum(['secret', 'public']), label: z.string(), role: z.string() })),
-  }),
+  auth: setupAuth,
   /**
    * Walkthrough, 6 Dec 2026: with each one's fields (name and type) and the writes it declares, by kind alone, so the
    * write test offers only what applies and a person picks a field rather than writing JSON.
@@ -127,12 +134,16 @@ export const connectorSetupView = z.object({
     writes: z.array(z.enum(['create', 'update', 'delete'])),
   })),
   /** D367: an OAuth sign-in's server (its token endpoint's origin) and scopes, for registering an application for it. */
-  signIn: z.object({ tokenOrigin: z.string(), scopes: z.array(z.string()) }).nullable(),
+  signIn: setupSignIn,
   /** D367: what the person does outside Silo before connecting, from the documentation; its {silo.*} values filled in where shown. */
-  guide: z.object({
-    steps: z.array(z.object({ title: z.string(), detail: z.string(), url: z.string().nullable() })),
-    source: z.string().nullable(),
-  }).nullable(),
+  guide: setupGuide,
+  /**
+   * D430: where the system offers several ways of signing in, each with what it takes, its fields, its sign-in and its
+   * steps, for the person to choose one (auth, signIn and guide above are the first's); null where it offers one.
+   */
+  authOptions: z.array(z.object({
+    name: z.string(), label: z.string(), about: z.string(), auth: setupAuth, signIn: setupSignIn, guide: setupGuide,
+  })).nullable(),
 });
 export type ConnectorSetupView = z.infer<typeof connectorSetupView>;
 

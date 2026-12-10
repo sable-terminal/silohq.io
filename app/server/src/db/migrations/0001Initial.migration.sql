@@ -5582,6 +5582,11 @@ create table connect.connections (
   sign_in                        text not null default 'shared' check (sign_in in ('shared', 'per_person')),
   sign_in_set_by                 uuid,
   sign_in_set_at                 timestamptz,
+  -- D430: of the ways the connector's system offers to sign in (its manifest's authOptions), the one this connection's
+  -- person chose; null until they choose, and always null for a connector offering one way. Nothing is chosen for them.
+  auth_option                    text check (auth_option is null or auth_option ~ '^[a-z][a-z0-9_]{0,62}$'),
+  auth_option_set_by             uuid,
+  auth_option_set_at             timestamptz,
   status                         text not null default 'draft'
                                    check (status in ('draft', 'probing', 'verified', 'active', 'halted', 'revoked')),
   writes_enabled                 boolean not null default false,
@@ -5610,6 +5615,7 @@ create table connect.connections (
   foreign key (organisation_id, policy_authority_set_by) references iam.memberships (organisation_id, id),
   foreign key (organisation_id, drafts_review_set_by) references iam.memberships (organisation_id, id),
   foreign key (organisation_id, sign_in_set_by) references iam.memberships (organisation_id, id),
+  foreign key (organisation_id, auth_option_set_by) references iam.memberships (organisation_id, id),
   foreign key (organisation_id, created_by) references iam.memberships (organisation_id, id),
   constraint connections_created_by_service_principal_fkey
     foreign key (organisation_id, created_by_service_principal_id) references iam.service_principals (organisation_id, id),
@@ -5617,6 +5623,7 @@ create table connect.connections (
   -- A person, or an AI FDE's Integration principal drafting a connector (51.4), whose owner owns the connection.
   check (num_nonnulls(created_by, created_by_service_principal_id) = 1),
   check (credential_custody = 'cell' or agent_pool_id is not null),
+  check (auth_option is null or auth_option_set_at is not null),
   check ((policy_authority = 'delegated') = (policy_authority_granted_to is not null)),
   check (policy_authority = 'owner_set'
          or (policy_authority_set_by is not null and policy_authority_set_at is not null)),
@@ -5638,6 +5645,9 @@ comment on column connect.connections.writes_enabled is
 comment on column connect.connections.max_physical_writes_per_minute is
   'Physical write rate limit, enforced by actions and by the agent (spec 47.5, 47.7).';
 comment on column connect.connections.physical_webhook is 'Webhook actions on this connection are physical (spec 47.7).';
+comment on column connect.connections.auth_option is
+  'D430: the way of signing in this connection''s person chose, by name, from its manifest''s authOptions; null until '
+  'chosen. Changing it revokes every credential the connection has, which belonged to the other way.';
 comment on column connect.connections.parameters is
   'The manifest''s declared connection parameters (a tenant subdomain, a region): public, never secret. Secrets '
   'are sealed in connect.connection_credentials.';

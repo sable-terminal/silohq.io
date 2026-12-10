@@ -12,7 +12,7 @@ import { sendAuthorisedRequest, sendSftpRequest } from '../../contracts/credenti
 import {
   OBSERVE_DEPTH, OBSERVE_MAX_PATHS, OBSERVED_KINDS, type Observation, type ObservedField, type ObservedKind,
 } from '../../contracts/connect-runtime/observe.contract.ts';
-import { manifestSchema, type ManifestField } from '../../contracts/connect/manifest.contract.ts';
+import { manifestForConnection, manifestSchema, type ManifestField } from '../../contracts/connect/manifest.contract.ts';
 import { parametersOf } from '../../contracts/connect/parameters.contract.ts';
 import { refreshConnectionToken } from '../../contracts/oauth/oauth.contract.ts';
 import { inTransaction, type RequestContext } from '../../infra/postgres.infra.ts';
@@ -127,7 +127,7 @@ export async function observeObject(deps: RuntimeDeps, caller: Caller, input: { 
   if (connection.status === 'revoked') throw new AppError('forbidden', 'the connection is revoked', { code: 'connection.revoked' });
   if (connection.status === 'halted') throw new AppError('forbidden', 'the connection is halted and serves nothing', { code: 'connection.halted' });
 
-  const manifest = manifestSchema.parse(manifestRow.document);
+  const manifest = manifestForConnection(manifestSchema.parse(manifestRow.document), connection.authOption);
   const object = manifest.objects.find((o) => o.name === input.object);
   if (object === undefined) {
     throw new AppError('not_found', `the manifest declares no object ${input.object}`, { code: 'connect.object_unknown', details: { object: input.object } });

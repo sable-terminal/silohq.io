@@ -3,6 +3,10 @@
 // escaped twice. Maps become lists of name and value (no open-ended object), anything optional is
 // null, and a request body is JSON text. toManifestDocument turns it into the manifest Silo checks
 // and keeps; toWritten turns a manifest back, for a later round's "the manifest you wrote".
+//
+// D430: auth is a list, every way the documentation gives to sign in, each named and said in a
+// sentence; where there are several, the manifest offers them all (authOptions) and the person
+// chooses one for each connection.
 
 import { z } from 'zod';
 import { AUTH_STRATEGIES, FIELD_TYPES, FILTER_OPS, type Manifest } from '../../contracts/connect/manifest.contract.ts';
@@ -23,7 +27,11 @@ const paging = z.strictObject({ next: text(4_000), maxPages: z.int().min(1).max(
 export const writtenManifest = z.strictObject({
   baseUrl: text(500),
   params: z.array(z.strictObject({ name: text(63), label: text(200), required: z.boolean() })).max(20),
-  auth: z.strictObject({
+  auth: z.array(z.strictObject({
+    /** D430: the way's name, lower snake case ("oauth_app", "access_token"), its label and what it takes. */
+    name: text(63),
+    label: text(200),
+    about: text(300),
     strategy: z.enum(AUTH_STRATEGIES),
     fields: z.array(z.strictObject({
       name: text(63), kind: z.enum(['secret', 'public']), label: text(200),
@@ -40,7 +48,7 @@ export const writtenManifest = z.strictObject({
     sign: text(4_000).nullable(),
     /** strategy jwt_bearer: grant or assertion, and CEL giving the claims. */
     jwt: z.strictObject({ use: z.enum(['assertion', 'grant']), claims: text(4_000) }).nullable(),
-  }),
+  })).min(1).max(6),
   objects: z.array(z.strictObject({
     name: text(63),
     label: text(200).nullable(),
@@ -97,6 +105,23 @@ function toRequest(r: z.infer<typeof request>): Record<string, unknown> | { inva
   return { method: r.method, path: r.path, query: map(r.query), headers: map(r.headers), ...(body === undefined ? {} : { body }) };
 }
 
+type WrittenAuth = WrittenManifest['auth'][number];
+
+/** One way of signing in as the manifest holds it. */
+function authOf(a: WrittenAuth): Record<string, unknown> {
+  const endpoints = Object.fromEntries(([['authorise', a.authorise], ['token', a.token], ['revoke', a.revoke]] as const).filter(([, v]) => v !== null && v !== ''));
+  return {
+    strategy: a.strategy,
+    fields: a.fields.map((f) => ({ name: f.name, kind: f.kind, label: f.label, role: f.role, location: f.location, ...(f.key === null ? {} : { key: f.key }), ...(f.prefix === null ? {} : { prefix: f.prefix }) })),
+    ...(Object.keys(endpoints).length === 0 ? {} : { endpoints }),
+    scopes: a.scopes,
+    clientAuthentication: a.clientAuthentication,
+    ...(a.refreshTokens ? { refresh: { mode: 'refresh_token' } } : {}),
+    ...(a.sign === null ? {} : { sign: { cel: a.sign } }),
+    ...(a.jwt === null ? {} : { jwt: { use: a.jwt.use, claims: { cel: a.jwt.claims } } }),
+  };
+}
+
 /** The manifest Silo checks, from what the model wrote; a body that is not JSON is named for the next round. */
 export function toManifestDocument(w: WrittenManifest, identity: { name: string; provider: string; version: string }): { document: Record<string, unknown>; issues: string[] } {
   const issues: string[] = [];
@@ -108,23 +133,16 @@ export function toManifestDocument(w: WrittenManifest, identity: { name: string;
     }
     return out;
   };
-  const endpoints = Object.fromEntries(([['authorise', w.auth.authorise], ['token', w.auth.token], ['revoke', w.auth.revoke]] as const).filter(([, v]) => v !== null && v !== ''));
+  const ways = w.auth.map((a) => ({ name: a.name, label: a.label, about: a.about, auth: authOf(a) }));
   const document: Record<string, unknown> = {
     schemaVersion: '1',
     identity,
     transport: { viaAgent: false, baseUrl: w.baseUrl },
     protocol: { kind: 'rest' },
     params: w.params,
-    auth: {
-      strategy: w.auth.strategy,
-      fields: w.auth.fields.map((f) => ({ name: f.name, kind: f.kind, label: f.label, role: f.role, location: f.location, ...(f.key === null ? {} : { key: f.key }), ...(f.prefix === null ? {} : { prefix: f.prefix }) })),
-      ...(Object.keys(endpoints).length === 0 ? {} : { endpoints }),
-      scopes: w.auth.scopes,
-      clientAuthentication: w.auth.clientAuthentication,
-      ...(w.auth.refreshTokens ? { refresh: { mode: 'refresh_token' } } : {}),
-      ...(w.auth.sign === null ? {} : { sign: { cel: w.auth.sign } }),
-      ...(w.auth.jwt === null ? {} : { jwt: { use: w.auth.jwt.use, claims: { cel: w.auth.jwt.claims } } }),
-    },
+    auth: ways[0]!.auth,
+    // D430: several ways, all offered; the first is auth itself, so a reader knowing no choice reads a whole manifest.
+    ...(ways.length > 1 ? { authOptions: ways } : {}),
     objects: w.objects.map((o, i) => ({
       name: o.name,
       ...(o.label === null ? {} : { label: o.label }),
@@ -177,13 +195,14 @@ export function toWritten(m: Manifest): WrittenManifest {
   return {
     baseUrl: m.transport.baseUrl ?? '',
     params: m.params.map((p) => ({ name: p.name, label: p.label, required: p.required })),
-    auth: {
-      strategy: m.auth.strategy,
-      fields: m.auth.fields.map((f) => ({ name: f.name, kind: f.kind, label: f.label, role: f.role, location: f.location, key: f.key ?? null, prefix: f.prefix ?? null })),
-      authorise: m.auth.endpoints?.authorise ?? null, token: m.auth.endpoints?.token ?? null, revoke: m.auth.endpoints?.revoke ?? null,
-      scopes: m.auth.scopes, clientAuthentication: m.auth.clientAuthentication, refreshTokens: m.auth.refresh?.mode === 'refresh_token',
-      sign: m.auth.sign?.cel ?? null, jwt: m.auth.jwt === undefined ? null : { use: m.auth.jwt.use, claims: m.auth.jwt.claims.cel },
-    },
+    auth: (m.authOptions ?? [{ name: 'sign_in', label: 'Sign in', about: '', auth: m.auth }]).map((o) => ({
+      name: o.name, label: o.label, about: o.about,
+      strategy: o.auth.strategy,
+      fields: o.auth.fields.map((f) => ({ name: f.name, kind: f.kind, label: f.label, role: f.role, location: f.location, key: f.key ?? null, prefix: f.prefix ?? null })),
+      authorise: o.auth.endpoints?.authorise ?? null, token: o.auth.endpoints?.token ?? null, revoke: o.auth.endpoints?.revoke ?? null,
+      scopes: o.auth.scopes, clientAuthentication: o.auth.clientAuthentication, refreshTokens: o.auth.refresh?.mode === 'refresh_token',
+      sign: o.auth.sign?.cel ?? null, jwt: o.auth.jwt === undefined ? null : { use: o.auth.jwt.use, claims: o.auth.jwt.claims.cel },
+    })),
     objects: m.objects.flatMap((o) => {
       if (o.source.kind !== 'rest') return [];
       const s = o.source;

@@ -25,7 +25,7 @@
 import { noteUnwrap } from './unwrapRate.service.ts';
 import { withHeader } from './wsSecurity.service.ts';
 import type { EgressResponse, PreparedRequest } from '../../contracts/credential/connectionCredential.contract.ts';
-import { manifestSchema, OAUTH_STRATEGIES, type Manifest } from '../../contracts/connect/manifest.contract.ts';
+import { manifestForConnection, manifestSchema, needsAuthOption, OAUTH_STRATEGIES, type Manifest } from '../../contracts/connect/manifest.contract.ts';
 import { parametersOf } from '../../contracts/connect/parameters.contract.ts';
 import type { ServiceName } from '../../config/service.config.ts';
 import type { Egress } from '../../infra/egress.infra.ts';
@@ -130,11 +130,14 @@ export function createConnectionCredentials(deps: ConnectionCredentialDeps) {
       if (!row) throw new AppError('integrity', 'the connection names a missing manifest', { code: 'connection.manifest_missing' });
       const whose = reason === 'shared' ? null : whoseSignIn(connection, caller, reason);
       return {
-        connection, manifest: manifestSchema.parse(row.document), rows: await connectionCredentialRepo.liveForConnection(db, connectionId, whose),
+        connection, manifest: manifestForConnection(manifestSchema.parse(row.document), connection.authOption), rows: await connectionCredentialRepo.liveForConnection(db, connectionId, whose),
         privateLinks: await privateLinkRepo.liveNetworks(db), whose,
       };
     }, { readOnly: true });
   }
+
+  /** D430: a system offering several ways to sign in takes secrets for the one its person chose, once they have. */
+  const chooseFirst = (): AppError => new AppError('conflict', 'choose how this connection signs in before giving it keys', { code: 'connection.auth_option_needed' });
 
   /** D376: a person who has not signed in to a connection that reads each person's own account, told how. */
   const signInYourself = (connection: Connection): AppError => new AppError('unauthenticated',
@@ -204,6 +207,7 @@ export function createConnectionCredentials(deps: ConnectionCredentialDeps) {
     async store(caller: Caller, connectionId: string, values: Record<string, string>) {
       const loaded = await load(caller, connectionId);
       if (loaded.connection.status === 'revoked') throw new AppError('conflict', 'a revoked connection takes no new secrets', { code: 'connection.revoked' });
+      if (needsAuthOption(loaded.manifest, loaded.connection.authOption)) throw chooseFirst();
       const kinds = declaredKinds(loaded.manifest);
       for (const name of Object.keys(values)) {
         if (loaded.manifest.params.some((p) => p.name === name)) {

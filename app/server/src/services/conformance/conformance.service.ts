@@ -23,7 +23,7 @@ import { readObject } from '../../contracts/connect-runtime/read.contract.ts';
 import {
   gateOf, SUITE_VERSION, type ConformanceRunView, type ConformanceTest, type RunnableClass,
 } from '../../contracts/conformance/conformance.contract.ts';
-import { manifestSchema, type Manifest } from '../../contracts/connect/manifest.contract.ts';
+import { manifestForConnection, manifestSchema, type Manifest } from '../../contracts/connect/manifest.contract.ts';
 import { authorise } from '../../contracts/policy/decision.contract.ts';
 import type { HandlerContext } from '../../infra/http.infra.ts';
 import type { Logger } from '../../infra/logger.infra.ts';
@@ -289,7 +289,7 @@ export function createConformance(deps: ConformanceDeps) {
         const connector = await connectorRepo.findById(db, connection.connectorId);
         if (!manifestRow || !connector) throw new AppError('integrity', 'the connection names a missing connector or manifest', { code: 'connection.manifest_missing' });
         if (connector.sourceRoute === 'silo') throw siloStore();
-        const manifest = manifestSchema.parse(manifestRow.document);
+        const manifest = manifestForConnection(manifestSchema.parse(manifestRow.document), connection.authOption);
         const object = manifest.objects.find((o) => o.name === input.object);
         if (object === undefined) throw new AppError('validation', 'the connector has no such object', { code: 'step.object_unknown' });
         if (!manifest.changeStream?.objects.some((o) => o.object === input.object)) {
@@ -345,11 +345,14 @@ export function createConformance(deps: ConformanceDeps) {
           const ctx: Context = { request: job.ctx.request, correlationId: job.ctx.correlationId };
           const found = await inTransaction(control, ctx.request, async (db) => {
             const run = await conformanceRunRepo.findById(db, runId);
-            return run === undefined || run.completedAt !== null ? undefined : { run, manifestRow: await connectorManifestRepo.findById(db, run.manifestId) };
+            return run === undefined || run.completedAt !== null ? undefined
+              : { run, manifestRow: await connectorManifestRepo.findById(db, run.manifestId), connection: await connectionRepo.findById(db, run.connectionId) };
           }, { readOnly: true });
           if (found === undefined) return { runId };
           if (found.manifestRow === undefined) throw new AppError('integrity', 'the run names a missing manifest', { code: 'connection.manifest_missing' });
-          await perform(ctx, found.run, manifestSchema.parse(found.manifestRow.document), found.run.classesRun as RunnableClass[], sandboxed, job.signal);
+          // D430: tested with the way of signing in the connection chose.
+          const manifest = manifestForConnection(manifestSchema.parse(found.manifestRow.document), found.connection?.authOption ?? null);
+          await perform(ctx, found.run, manifest, found.run.classesRun as RunnableClass[], sandboxed, job.signal);
           return { runId };
         },
         async ended(job, _end, ctx) {

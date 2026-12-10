@@ -14,7 +14,7 @@ import type { KeyObject } from 'node:crypto';
 import type { EgressResponse, PreparedRequest } from '../../contracts/credential/connectionCredential.contract.ts';
 import { sendAuthorisedRequest, sendSftpRequest } from '../../contracts/credential/connectionCredential.contract.ts';
 import { gateOf } from '../../contracts/conformance/conformance.contract.ts';
-import { manifestSchema, type ManifestField } from '../../contracts/connect/manifest.contract.ts';
+import { manifestForConnection, manifestSchema, type ManifestField } from '../../contracts/connect/manifest.contract.ts';
 import { parametersOf } from '../../contracts/connect/parameters.contract.ts';
 import type { PlanStep, PushdownSplit } from '../../contracts/connect/step.contract.ts';
 import { refreshConnectionToken } from '../../contracts/oauth/oauth.contract.ts';
@@ -120,7 +120,7 @@ export async function readObject(deps: RuntimeDeps, caller: Caller, input: ReadI
     });
   }
 
-  const declared = manifestSchema.parse(manifestRow.document);
+  const declared = manifestForConnection(manifestSchema.parse(manifestRow.document), connection.authOption);
   const manifest = conformed === undefined ? declared : withoutFailing(declared, gateOf(conformed).failingOperators);
   const object = objectOf(manifest, input.step.object);
   const split = splitPushdown(manifest, object, input.step);

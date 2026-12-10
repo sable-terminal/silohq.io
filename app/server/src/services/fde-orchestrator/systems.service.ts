@@ -12,7 +12,7 @@
 
 import type { SystemView } from '../../contracts/fde-orchestrator/engagement.contract.ts';
 import type { Documentation } from '../../contracts/connector-builder/build.contract.ts';
-import { manifestSchema } from '../../contracts/connect/manifest.contract.ts';
+import { manifestForConnection, manifestSchema } from '../../contracts/connect/manifest.contract.ts';
 import { inTransaction, type Queryable } from '../../infra/postgres.infra.ts';
 import type { FdeEngagementSystem } from '../../models/fde/index.model.ts';
 import { connectionCredentialRepo, connectionRepo, connectorManifestRepo } from '../../repos/connect/index.repo.ts';
@@ -41,7 +41,7 @@ export async function awaitingCredential(db: Queryable, connectionId: string): P
   const connection = await connectionRepo.findById(db, connectionId);
   const manifest = connection === undefined ? undefined : await connectorManifestRepo.findById(db, connection.manifestId);
   const parsed = manifest === undefined ? undefined : manifestSchema.safeParse(manifest.document);
-  return parsed?.success === true && parsed.data.auth.strategy !== 'none';
+  return parsed?.success === true && manifestForConnection(parsed.data, connection?.authOption ?? null).auth.strategy !== 'none';
 }
 
 const view = async (db: Queryable, s: FdeEngagementSystem): Promise<SystemView> => ({

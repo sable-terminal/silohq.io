@@ -28,6 +28,7 @@ import { humanise, plural } from '../../utils/format.util.ts';
 import { hrefWith } from '../../utils/href.util.ts';
 import { goToSignIn } from '../../utils/signInReturn.util.ts';
 import { ApplicationSetup } from './beforeConnect.view.tsx';
+import { chosenWay, ChooseSignIn, needsWay, wayOf } from './signInWays.view.tsx';
 import { Rows, SandboxSecrets } from './buildParts.view.tsx';
 import { sayReason } from './testReasons.view.ts';
 import { SettingsForm } from './settings.view.tsx';
@@ -187,7 +188,9 @@ export function BuildSteps({ connectionId }: { connectionId: string }) {
 
   if (b === undefined) return read.status === 'error' ? <ErrorMessage error={read.error} onRetry={read.refetch} /> : <Loading label="Reading where it stands" />;
 
-  const s = setup.data;
+  // D430: where the system offers several ways to sign in, the way the person chose, once they have.
+  const choosing = setup.data !== undefined && connection.data !== undefined && needsWay(setup.data, connection.data);
+  const s = setup.data === undefined || connection.data === undefined ? setup.data : wayOf(setup.data, connection.data);
   const r = readiness.data;
   const view = attemptOf(b.stages, b.running);
   const lastIndex = (stage: Stage['stage']) => view.map((x) => x.stage).lastIndexOf(stage);
@@ -220,7 +223,16 @@ export function BuildSteps({ connectionId }: { connectionId: string }) {
     detail: s === undefined ? undefined : `It reads ${s.objects.map((o) => o.label ?? o.name).join(', ')} from ${provider}. More about it below.`,
   });
 
-  const oauth = s !== undefined && SIGN_IN.has(s.auth.strategy);
+  if (setup.data?.authOptions != null && connection.data !== undefined) {
+    const way = chosenWay(setup.data, connection.data);
+    steps.push({
+      id: 'way', title: 'How it signs in', state: way !== undefined ? 'done' : before() ? 'todo' : 'waiting',
+      detail: way !== undefined ? undefined : `${provider} offers ${setup.data.authOptions.length} ways to sign in. Choose the one that suits you.`,
+      body: <ChooseSignIn connection={connection.data} setup={setup.data} />,
+    });
+  }
+
+  const oauth = !choosing && s !== undefined && SIGN_IN.has(s.auth.strategy);
   if (oauth && r !== undefined) {
     steps.push(r.client === 'none' ? {
       id: 'app', title: `Sign-in app at ${provider}`, state: 'todo',
@@ -242,7 +254,7 @@ export function BuildSteps({ connectionId }: { connectionId: string }) {
     });
   }
 
-  if (s !== undefined && s.auth.strategy !== 'none') {
+  if (!choosing && s !== undefined && s.auth.strategy !== 'none') {
     const held = r?.credentials.fields ?? 0;
     const ready = before();
     if (oauth) {

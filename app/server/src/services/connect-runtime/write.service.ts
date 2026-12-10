@@ -22,7 +22,7 @@ import { graphqlWrite } from './protocols/graphql/write.protocol.ts';
 import type { EgressResponse, PreparedRequest } from '../../contracts/credential/connectionCredential.contract.ts';
 import { sendAuthorisedRequest, sendSftpRequest } from '../../contracts/credential/connectionCredential.contract.ts';
 import type { WriteOperation, WriteResult } from '../../contracts/connect-runtime/write.contract.ts';
-import { manifestSchema, SFTP_HOST_KEY_PARAMETER, type Manifest, type ManifestObject } from '../../contracts/connect/manifest.contract.ts';
+import { manifestForConnection, manifestSchema, SFTP_HOST_KEY_PARAMETER, type Manifest, type ManifestObject } from '../../contracts/connect/manifest.contract.ts';
 import { parametersOf } from '../../contracts/connect/parameters.contract.ts';
 import type { PlanStep } from '../../contracts/connect/step.contract.ts';
 import { refreshConnectionToken } from '../../contracts/oauth/oauth.contract.ts';
@@ -79,7 +79,7 @@ async function load(deps: RuntimeDeps, caller: Caller, connectionId: string, san
   if (sandbox ? connection.status === 'draft' : connection.status !== 'active') {
     throw new AppError('conflict', `a ${connection.status} connection does not take writes`, { code: 'connection.not_active', details: { status: connection.status } });
   }
-  return { connection, manifest: manifestSchema.parse(row.document), manifestRowId: row.id, firstUsed: row.firstUsedAt !== null || row.organisationId === null };
+  return { connection, manifest: manifestForConnection(manifestSchema.parse(row.document), connection.authOption), manifestRowId: row.id, firstUsed: row.firstUsedAt !== null || row.organisationId === null };
 }
 
 /** An industrial connection's active broker or server (20.7), as a read reaches it. */

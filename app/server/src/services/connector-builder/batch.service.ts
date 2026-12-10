@@ -28,7 +28,7 @@ import { fetchDocument } from '../../contracts/credential/documentFetch.contract
 import { changeConnectionStatus, createConnection, getConnection, listConnections, type ConnectionView } from '../../contracts/connect-registry/connection.contract.ts';
 import { getManifestVersion } from '../../contracts/connect-registry/connector.contract.ts';
 import { getConformanceRun, startConformanceRun, type ConformanceRunView } from '../../contracts/conformance/conformance.contract.ts';
-import { manifestSchema } from '../../contracts/connect/manifest.contract.ts';
+import { manifestForConnection, manifestSchema, needsAuthOption } from '../../contracts/connect/manifest.contract.ts';
 import { batchOption, type BatchItemView, type BatchOption, type BatchView } from '../../contracts/connector-builder/batch.contract.ts';
 import { deriveAndApply } from '../../contracts/ontology/proposal.contract.ts';
 import type { HandlerContext } from '../../infra/http.infra.ts';
@@ -360,7 +360,10 @@ export function createConnectorBatches(deps: BatchDeps) {
   /** Step 4: a system that needs nothing from the person (no sign-in, no setting missing) is tested at once. */
   async function testIfReady(ctx: Context, item: ConnectorBatchItem, connection: ConnectionView): Promise<void> {
     const version = await deps.services.call(getManifestVersion, { params: { connectorId: connection.connectorId, versionId: connection.manifestId } }, call(ctx));
-    const manifest = manifestSchema.parse(version.document);
+    const written = manifestSchema.parse(version.document);
+    // D430: a system offering several ways to sign in waits for the person to choose one.
+    if (needsAuthOption(written, connection.authOption)) return;
+    const manifest = manifestForConnection(written, connection.authOption);
     const used = usedParameters(manifest as never);
     const missing = manifest.params.filter((p) => p.required && used.has(p.name) && (connection.parameters[p.name] ?? '').trim() === '');
     if (manifest.auth.strategy !== 'none' || missing.length > 0 || manifest.transport.viaAgent) return;

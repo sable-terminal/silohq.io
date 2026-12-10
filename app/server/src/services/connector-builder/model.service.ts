@@ -25,11 +25,15 @@ export const writtenSchema = z.strictObject({
   // (Vertex AI does not hold a model to a list's length: vertexSchema). Trimmed where used.
   /** D368: the company that makes the system, as the documentation names it. */
   maker: z.string().max(2_000).nullable(),
-  /** D367: what the person does outside Silo first; its own key, typed, so it never unbalances the manifest's text. */
-  connectGuide: z.strictObject({
+  /**
+   * D367: what the person does outside Silo first; its own key, typed, so it never unbalances the manifest's text. D430:
+   * one for each way of signing in that needs steps outside Silo, way naming it.
+   */
+  connectGuides: z.array(z.strictObject({
+    way: z.string().max(200),
     steps: z.array(z.strictObject({ title: z.string().max(2_000), detail: z.string().max(20_000), url: z.string().max(4_000).nullable() })),
     source: z.string().max(4_000).nullable(),
-  }).nullable(),
+  })),
   read: z.array(z.string().max(4_000)),
   cannot: z.array(z.strictObject({ what: z.string().max(2_000), why: z.string().max(8_000) })),
 });

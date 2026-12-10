@@ -22,7 +22,7 @@ import { enqueueJob, type JobHandler } from '../jobs/jobs.service.ts';
 import { getConformanceRun, startConformanceRun, type ConformanceRunView } from '../../contracts/conformance/conformance.contract.ts';
 import { observeObject } from '../../contracts/connect-runtime/observe.contract.ts';
 import type { Drift, RecheckTrigger, RecheckView } from '../../contracts/connector-maintenance/maintenance.contract.ts';
-import { manifestSchema, type Manifest } from '../../contracts/connect/manifest.contract.ts';
+import { manifestForConnection, manifestSchema, type Manifest } from '../../contracts/connect/manifest.contract.ts';
 import { lockKeys } from '../../infra/keyspaces.infra.ts';
 import { inTransaction } from '../../infra/postgres.infra.ts';
 import type { Connection } from '../../models/connect/connection.model.ts';
@@ -125,7 +125,7 @@ export function createRechecks(deps: MaintenanceDeps, heals: Heals) {
     };
     try {
       const { manifest, baselineRun } = await inTransaction(control, ctx.request, async (db) => ({
-        manifest: manifestSchema.parse((await connectorManifestRepo.findById(db, connection.manifestId))!.document),
+        manifest: manifestForConnection(manifestSchema.parse((await connectorManifestRepo.findById(db, connection.manifestId))!.document), connection.authOption),
         baselineRun: await probeRunRepo.latestCompletedRecheck(db, connection.id),
       }), { readOnly: true });
       const baseline = new Map((baselineRun === undefined ? [] : findingsOf(baselineRun).objects).map((o) => [o.object, o]));

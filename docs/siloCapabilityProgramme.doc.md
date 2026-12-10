@@ -369,8 +369,34 @@ request.
     read it. Walked on 4100: the flood-monitoring API failed its first tests, was corrected from what
     they found and went live; Stripe's reference (250 pages, 362 parts, 69 lists found) was written
     from its address alone, reading its charges, customers, refunds, payouts and more.
+52. **D430 Ways of signing in, the person's choice** (done, 10 December 2026). Tommy: "we should
+    let users choose how they want to do it not default them to one". A connector lists every way
+    its system's documentation gives to sign in (an app signed in to with OAuth, an access token or
+    API key made in the system's settings, a service account), each named, labelled and said in a
+    sentence, with its own steps outside Silo (`authOptions`; the first is the manifest's `auth`, so
+    whatever reads a manifest without a connection reads a whole one). The connection keeps the way
+    its person chose (`connect.connections.auth_option`); nothing is chosen for them. Settings and
+    credentials, the builder and a list's Needs your input show the ways side by side, each with
+    what it asks for; until one is chosen no keys are taken and no sign-in starts. The form, the
+    steps, the OAuth app and every read, write and test are then that way's (`manifestForConnection`,
+    held to by tests/architecture/authOptions.test.ts). Choosing another way asks first and revokes
+    what was given for the one before. The writer is told to give every way the documentation gives,
+    by the scope names it gives now; the steps from a provider's setup pages are written for each way.
+    A choice is for systems reached over HTTP from the cell: through the Silo Agent a system has one
+    login.
 
 ## Tommy's decisions (10 December 2026)
+
+- Ways of signing in: "for keys like hubspot you can do the personal access key for your own account
+  or the oauth through the cli, we should let users choose how they want to do it not default them
+  to one" (D430).
+- A connector that no longer works is recognised and changed by Silo itself: "silo needs to be able
+  to recognise what doesnt work anymore and change it dynamically so every connector works after
+  test" (D431).
+- Setting up at the provider for the person: "literally just into the users enviroment, create what
+  they need and then drop it": a throwaway environment for one person's request, the provider's own
+  tool installed in it, deleted when done (D432, D433). Never on an air-gapped install ("we obvs
+  wouldnt do that on an airgapped deployment"); the person never needs Docker.
 
 - Large documentation: segment it; scan the whole to work out what is needed, then pull parts in
   as they are needed (D429).

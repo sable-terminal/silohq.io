@@ -26,7 +26,7 @@ import { z } from 'zod';
 import type { ConnectionView, CONNECTION_MOVES } from '../../contracts/connect-registry/connection.contract.ts';
 import type { ConnectorSetupView, ConnectorView, ManifestVersionView } from '../../contracts/connect-registry/connector.contract.ts';
 import { gateOf } from '../../contracts/conformance/conformance.contract.ts';
-import { manifestSchema, OAUTH_STRATEGIES, type Manifest } from '../../contracts/connect/manifest.contract.ts';
+import { chosenAuthOption, manifestForConnection, manifestSchema, OAUTH_STRATEGIES, type Manifest } from '../../contracts/connect/manifest.contract.ts';
 import { parametersOf, type ConnectionParameters } from '../../contracts/connect/parameters.contract.ts';
 import { revokeConnectionCredentials, storeConnectionCredentials } from '../../contracts/credential/connectionCredential.contract.ts';
 import { authorise } from '../../contracts/policy/decision.contract.ts';
@@ -123,7 +123,8 @@ export const connectionView = (c: Connection): ConnectionView => ({
   owningScopeId: c.owningScopeId, owningMembershipId: c.owningMembershipId, policyAuthority: c.policyAuthority,
   draftsNeedSecondReviewer: c.draftsNeedSecondReviewer, draftsReviewSetBy: c.draftsReviewSetBy, draftsReviewSetAt: c.draftsReviewSetAt,
   aiReadsText: c.aiReadsText, aiReadsTextSetBy: c.aiReadsTextSetBy, aiReadsTextSetAt: c.aiReadsTextSetAt,
-  signIn: c.signIn, signInSetBy: c.signInSetBy, signInSetAt: c.signInSetAt, status: c.status,
+  signIn: c.signIn, signInSetBy: c.signInSetBy, signInSetAt: c.signInSetAt, authOption: c.authOption, authOptionSetBy: c.authOptionSetBy,
+  authOptionSetAt: c.authOptionSetAt, status: c.status,
   writesEnabled: c.writesEnabled, agentPoolId: c.agentPoolId, credentialCustody: c.credentialCustody, createdAt: c.createdAt, lastHealthyAt: c.lastHealthyAt,
   haltedReason: c.haltedReason, haltedAt: c.haltedAt, revokedAt: c.revokedAt, version: c.version,
   parameters: parametersOf(c.parameters),
@@ -296,25 +297,33 @@ export async function getConnectorSetup(deps: RegistryDeps, ctx: Context, connec
       connectorId, manifestId: row.id, version: row.version, protocol: m.protocol.kind, viaAgent: m.transport.viaAgent,
       // A setting nothing in the connector reads is never asked for.
       params: m.params.filter((p) => usedParameters(m as never).has(p.name)).map((p) => ({ name: p.name, label: p.label, required: p.required, pattern: p.pattern ?? null })),
-      auth: { strategy: m.auth.strategy, fields: m.auth.fields.map((f) => ({ name: f.name, kind: f.kind, label: f.label, role: f.role })) },
       objects: m.objects.map((o) => ({
         name: o.name, label: o.label ?? null, identifier: o.identifier, fields: o.fields.map((f) => ({ name: f.name, type: f.type })),
         writes: ([['create', o.writes?.create ?? o.writes?.upsert], ['update', o.writes?.update ?? o.writes?.updateFull ?? o.writes?.upsert], ['delete', o.writes?.delete]] as const)
           .filter(([, declared]) => declared !== undefined).map(([kind]) => kind),
       })),
-      signIn: tokenOrigin(m) === undefined ? null : { tokenOrigin: tokenOrigin(m)!, scopes: m.auth.scopes },
-      guide: m.connectGuide === undefined ? null : {
-        steps: m.connectGuide.steps.map((s) => ({ title: s.title, detail: s.detail, url: s.url ?? null })), source: m.connectGuide.source ?? null,
-      },
+      ...signInSetup(m.auth, m.connectGuide),
+      // D430: every way the system offers, each with what it takes, its fields, its sign-in and its steps; none chosen here.
+      authOptions: m.authOptions === undefined ? null : m.authOptions.map((o) => ({ name: o.name, label: o.label, about: o.about, ...signInSetup(o.auth, o.connectGuide) })),
     };
   }, { readOnly: true });
 }
 
-/** D367: the origin of an OAuth manifest's token endpoint, the server an application is registered with. */
-function tokenOrigin(m: Manifest): string | undefined {
-  if (!(OAUTH_STRATEGIES as readonly string[]).includes(m.auth.strategy) || m.auth.endpoints?.token === undefined) return undefined;
+/** A way of signing in as the setup form shows it: its fields, its OAuth server and scopes, and its steps outside Silo. */
+function signInSetup(auth: Manifest['auth'], guide: Manifest['connectGuide']): Pick<ConnectorSetupView, 'auth' | 'signIn' | 'guide'> {
+  const origin = tokenOrigin(auth);
+  return {
+    auth: { strategy: auth.strategy, fields: auth.fields.map((f) => ({ name: f.name, kind: f.kind, label: f.label, role: f.role })) },
+    signIn: origin === undefined ? null : { tokenOrigin: origin, scopes: auth.scopes },
+    guide: guide === undefined ? null : { steps: guide.steps.map((s) => ({ title: s.title, detail: s.detail, url: s.url ?? null })), source: guide.source ?? null },
+  };
+}
+
+/** D367: the origin of an OAuth sign-in's token endpoint, the server an application is registered with. */
+function tokenOrigin(auth: Manifest['auth']): string | undefined {
+  if (!(OAUTH_STRATEGIES as readonly string[]).includes(auth.strategy) || auth.endpoints?.token === undefined) return undefined;
   try {
-    return new URL(m.auth.endpoints.token).origin;
+    return new URL(auth.endpoints.token).origin;
   } catch {
     return undefined;
   }
@@ -436,12 +445,17 @@ export async function renameConnection(deps: RegistryDeps, ctx: Context, connect
   });
 }
 
-/** The connection's manifest, parsed. */
-async function manifestOf(deps: RegistryDeps, ctx: Context, connection: Connection): Promise<Manifest> {
+/** The connection's manifest, parsed, as written: every way of signing in it offers. */
+async function writtenManifestOf(deps: RegistryDeps, ctx: Context, connection: Connection): Promise<Manifest> {
   const row = await inTransaction(deps.databases.pool('control'), ctx.request, (db) => connectorManifestRepo.findById(db, connection.manifestId),
     { readOnly: true });
   if (!row) throw new AppError('integrity', 'the connection names a missing manifest', { code: 'connection.manifest_missing' });
   return manifestSchema.parse(row.document);
+}
+
+/** The connection's manifest, parsed, signing in the way it chose (D430). */
+async function manifestOf(deps: RegistryDeps, ctx: Context, connection: Connection): Promise<Manifest> {
+  return manifestForConnection(await writtenManifestOf(deps, ctx, connection), connection.authOption);
 }
 
 const sameParameters = (a: ConnectionParameters, b: ConnectionParameters): boolean =>
@@ -611,6 +625,45 @@ export async function setSignIn(deps: RegistryDeps, ctx: Context, connectionId: 
     await recordConnectEvent(db, {
       organisationId, correlationId: ctx.correlationId, event: 'connection_sign_in_changed', membershipId, resourceType: 'connection', resourceId: connectionId,
       detail: { from: connection.signIn, to: input.mode },
+    });
+    return connectionView(updated);
+  });
+}
+
+/**
+ * D430: how a connection signs in, of the ways its system offers, chosen by the person connecting it: whoever may give it
+ * its secrets (its maker while it is a draft, else its owner or connection.credential.rotate). Choosing another way than
+ * the one it signs in by revokes every credential it has, which belonged to that way; connection_auth_option_chosen
+ * records it, from and to.
+ */
+export async function setAuthOption(deps: RegistryDeps, ctx: Context, connectionId: string, input: { authOption: string; version: number }): Promise<ConnectionView> {
+  const { organisationId, membershipId } = actor(ctx);
+  const connection = await loadConnection(deps, ctx, connectionId);
+  if (connection.status === 'revoked') throw new AppError('conflict', 'a revoked connection takes no changes', { code: 'connection.revoked' });
+  if (!(connection.status === 'draft' && connection.createdBy === membershipId)) {
+    await requireOwnerOr(deps, ctx, connection, 'connection.credential.rotate');
+  }
+  const written = await writtenManifestOf(deps, ctx, connection);
+  const chosen = written.authOptions?.find((o) => o.name === input.authOption);
+  if (chosen === undefined) {
+    throw new AppError('validation', written.authOptions === undefined ? 'this system signs in one way only' : 'the system offers no such way of signing in', {
+      code: 'connection.auth_option_unknown', details: { offered: (written.authOptions ?? []).map((o) => o.name).join(',').slice(0, 200) },
+    });
+  }
+  // The way it signed in by until now: the one chosen, else the first (a connection made before its system offered a choice).
+  const before = chosenAuthOption(written, connection.authOption)?.name ?? null;
+  if (before === input.authOption) return connectionView(connection);
+  if ((before ?? written.authOptions![0]!.name) !== input.authOption) {
+    await deps.services.call(revokeConnectionCredentials, { body: { connectionId } }, { request: ctx.request, correlationId: ctx.correlationId });
+  }
+  return inTransaction(deps.databases.pool('control'), ctx.request, async (db) => {
+    const updated = await connectionRepo.updateAtVersion(db, connectionId, input.version, {
+      authOption: input.authOption, authOptionSetBy: membershipId, authOptionSetAt: new Date().toISOString(),
+    });
+    if (!updated) throw stale();
+    await recordConnectEvent(db, {
+      organisationId, correlationId: ctx.correlationId, event: 'connection_auth_option_chosen', membershipId, resourceType: 'connection', resourceId: connectionId,
+      detail: { from: before ?? 'none', to: input.authOption },
     });
     return connectionView(updated);
   });
