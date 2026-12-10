@@ -325,6 +325,7 @@ export const ROUTES = {
   getRevert: { method: 'GET', path: '/api/v1/actions/reverts/:revertId', keyed: false, session: 'complete', access: { permission: 'mutation.revert' }, writes: false },
   getScanAuthorisation: { method: 'GET', path: '/api/v1/discovery/authorisations/:authorisationId', keyed: false, session: 'complete', access: { permission: 'discovery.authorise' }, writes: false },
   getScanRun: { method: 'GET', path: '/api/v1/discovery/runs/:runId', keyed: false, session: 'complete', access: { permission: 'discovery.authorise' }, writes: false },
+  getSetupEnvironment: { method: 'GET', path: '/api/v1/connect/setup-environment', keyed: false, session: 'complete', access: 'service', writes: false },
   getSilo: { method: 'GET', path: '/api/v1/siloes/:siloId', keyed: false, session: 'complete', access: { permission: 'silo.manage' }, writes: false },
   getSiloesSetting: { method: 'GET', path: '/api/v1/siloes/setting', keyed: false, session: 'complete', access: { permission: 'silo.manage' }, writes: false },
   getSiloesWeb: { method: 'GET', path: '/api/v1/siloes/web', keyed: false, session: 'complete', access: { permission: 'silo.manage' }, writes: false },
@@ -590,6 +591,7 @@ export const ROUTES = {
   proposeResolutionSplit: { method: 'POST', path: '/api/v1/resolution/split-proposals', keyed: true, session: 'complete', access: { permission: 'ontology.propose' }, writes: true },
   proposeSimulationEdge: { method: 'POST', path: '/api/v1/simulation/edges', keyed: false, session: 'complete', access: { permission: 'graph.propose' }, writes: true },
   proposeStateRule: { method: 'POST', path: '/api/v1/clones/state-rules', keyed: true, session: 'complete', access: { permission: 'state_rule.manage' }, writes: true },
+  provisionConnection: { method: 'POST', path: '/api/v1/connect/builds/:connectionId/provisions', keyed: false, session: 'complete', access: 'service', writes: true },
   publishActionTypeVersion: { method: 'POST', path: '/api/v1/actions/types/:actionTypeId/versions', keyed: true, session: 'complete', access: { permission: 'action.define' }, writes: true },
   publishAppToScope: { method: 'POST', path: '/api/v1/studio/apps/:appId/publications', keyed: false, session: 'complete', access: { permission: 'app.publish' }, writes: true },
   publishDraft: { method: 'POST', path: '/api/v1/connect/builder/publications', keyed: true, session: 'complete', access: { permission: 'connector.build' }, writes: true },
@@ -1291,6 +1293,7 @@ export interface Routes {
   getRevert: typeof m2.getRevert;
   getScanAuthorisation: typeof m11.getScanAuthorisation;
   getScanRun: typeof m11.getScanRun;
+  getSetupEnvironment: typeof m7.getSetupEnvironment;
   getSilo: typeof m30.getSilo;
   getSiloesSetting: typeof m30.getSiloesSetting;
   getSiloesWeb: typeof m30.getSiloesWeb;
@@ -1556,6 +1559,7 @@ export interface Routes {
   proposeResolutionSplit: typeof m24.proposeResolutionSplit;
   proposeSimulationEdge: typeof m31.proposeSimulationEdge;
   proposeStateRule: typeof m8.proposeStateRule;
+  provisionConnection: typeof m7.provisionConnection;
   publishActionTypeVersion: typeof m2.publishActionTypeVersion;
   publishAppToScope: typeof m34.publishAppToScope;
   publishDraft: typeof m7.publishDraft;

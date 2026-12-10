@@ -4,7 +4,8 @@
 // connect.probe_runs; the person confirms, and a holder of connector.verify verifies.
 
 import {
-  confirmBuild, draftConnector, getBuild, getConnectorDraft, previewBuild, probeBuild, rebuildConnection, repairSignIn, startConnectorDraft,
+  confirmBuild, draftConnector, getBuild, getConnectorDraft, getSetupEnvironment, previewBuild, probeBuild, provisionConnection, rebuildConnection, repairSignIn,
+  startConnectorDraft,
 } from '../../contracts/connector-builder/build.contract.ts';
 import {
   changeConnectorBatchItem, getConnectorBatch, listConnectorBatches, startConnectorBatch, testConnectorBatch,
@@ -39,6 +40,7 @@ export function createConnectorBuilderService(options: ConnectorBuilderOptions =
       const builder = createConnectorBuilder({
         databases: deps.databases, services: deps.services, logger: deps.logger, data: deps.redis.data!, wake: () => worker?.wake(),
         setup: options.setup ?? cellSetup?.environment,
+        ...(deps.config.setup === undefined ? {} : { setupTimeoutMs: deps.config.setup.timeoutSeconds * 1000 }),
       });
       // D428: several systems at once, the builder writing and testing each.
       const batches = createConnectorBatches({
@@ -53,7 +55,8 @@ export function createConnectorBuilderService(options: ConnectorBuilderOptions =
       return {
         routes: [
           route(draftConnector, c.draftConnector), route(startConnectorDraft, c.startConnectorDraft), route(getConnectorDraft, c.getConnectorDraft),
-          route(probeBuild, c.probeBuild), route(rebuildConnection, c.rebuildConnection), route(repairSignIn, c.repairSignIn), route(getBuild, c.getBuild),
+          route(probeBuild, c.probeBuild), route(rebuildConnection, c.rebuildConnection), route(repairSignIn, c.repairSignIn),
+          route(provisionConnection, c.provisionConnection), route(getSetupEnvironment, c.getSetupEnvironment), route(getBuild, c.getBuild),
           route(previewBuild, c.previewBuild), route(confirmBuild, c.confirmBuild),
           route(startConnectorBatch, b.startConnectorBatch), route(listConnectorBatches, b.listConnectorBatches),
           route(getConnectorBatch, b.getConnectorBatch), route(changeConnectorBatchItem, b.changeConnectorBatchItem),

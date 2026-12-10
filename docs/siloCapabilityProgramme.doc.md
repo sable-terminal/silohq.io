@@ -421,6 +421,25 @@ request.
     runs it on Kubernetes with the image pinned by digest. The person never needs Docker: it runs
     where Silo runs. Tested with a fake Kubernetes API, and in Docker for real: a tool installed from
     a registry through the proxy, its steps run with the credential, nothing left after.
+55. **D433 "Set it up for me"** (done, 10 December 2026). Tommy: "if users have to create a key
+    through a cli could we do that on our end if the user wanted to? like literally plug in the CLI
+    and create a key for them if they selected that option". A way of signing in may say how Silo
+    makes what it needs at the provider with the provider's own tool (`auth.provision`): the tool
+    from npm at a pinned version, what the person gives it to act for them (each passed as an
+    environment variable), the provider's hosts, its steps (the tool's arguments or a file written
+    for it, with Silo's return address, the scopes and a name filled in), what Silo keeps from what
+    the steps print (a key into the connection's credentials; an app's client ID and secret
+    registered as the organisation's app for the connector), and what the tool cannot give back,
+    asked of the person last with where to find it. The writer writes these from the
+    documentation where the provider's tool is on npm. On Settings and credentials, where the cell
+    runs such tools, "Let Silo set it up at <provider>" asks for the tool's own key and runs it in
+    the throwaway environment (D432) as a background job. The person's value is sealed by the
+    credential service at once, held sealed in redis-data for that job alone (minutes) and taken
+    once; neither it nor what the tool made is in the job's record. A step the provider refuses for
+    the connector's fault (a scope it no longer has) is corrected from the documentation where Silo
+    wrote the connector (D431) and run again, once; anything else is said as the provider said it.
+    HubSpot's tool, as found on 10 December, makes and deploys an app but never prints its secret,
+    so its secret is asked last.
 
 ## Tommy's decisions (10 December 2026)
 

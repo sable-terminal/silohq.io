@@ -48,6 +48,17 @@ export const writtenManifest = z.strictObject({
     sign: text(4_000).nullable(),
     /** strategy jwt_bearer: grant or assertion, and CEL giving the claims. */
     jwt: z.strictObject({ use: z.enum(['assertion', 'grant']), claims: text(4_000) }).nullable(),
+    /** D433: how Silo makes what this way needs at the provider with its own command-line tool, or null. */
+    provision: z.strictObject({
+      tool: z.strictObject({ package: text(214), version: text(64), bin: text(64) }),
+      signIn: z.array(z.strictObject({ name: text(63), label: text(200), env: text(64), hint: text(500).nullable() })).max(4),
+      hosts: z.array(text(253)).max(10),
+      steps: z.array(z.strictObject({
+        kind: z.enum(['run', 'file']), argv: z.array(text(1_000)).max(40), cwd: text(200).nullable(), path: text(200).nullable(), text: text(64_000).nullable(),
+      })).max(12),
+      results: z.array(z.strictObject({ into: z.enum(['field', 'client_id', 'client_secret']), field: text(63).nullable(), step: z.int().min(0).max(11), path: text(200) })).max(6),
+      ask: z.array(z.strictObject({ into: z.enum(['field', 'client_id', 'client_secret']), field: text(63).nullable(), where: text(500) })).max(4),
+    }).nullable(),
   })).min(1).max(6),
   objects: z.array(z.strictObject({
     name: text(63),
@@ -119,6 +130,19 @@ function authOf(a: WrittenAuth): Record<string, unknown> {
     ...(a.refreshTokens ? { refresh: { mode: 'refresh_token' } } : {}),
     ...(a.sign === null ? {} : { sign: { cel: a.sign } }),
     ...(a.jwt === null ? {} : { jwt: { use: a.jwt.use, claims: { cel: a.jwt.claims } } }),
+    ...(a.provision === null ? {} : { provision: provisionOf(a.provision) }),
+  };
+}
+
+/** D433: the setup steps as the manifest holds them. */
+function provisionOf(p: NonNullable<WrittenAuth['provision']>): Record<string, unknown> {
+  return {
+    tool: p.tool,
+    signIn: p.signIn.map((f) => ({ name: f.name, label: f.label, env: f.env, ...(f.hint === null ? {} : { hint: f.hint }) })),
+    hosts: p.hosts,
+    steps: p.steps.map((x) => (x.kind === 'file' ? { kind: 'file', path: x.path ?? '', text: x.text ?? '' } : { kind: 'run', argv: x.argv, ...(x.cwd === null ? {} : { cwd: x.cwd }) })),
+    results: p.results.map((r) => ({ into: r.into, ...(r.field === null ? {} : { field: r.field }), from: { step: r.step, path: r.path } })),
+    ask: p.ask.map((r) => ({ into: r.into, ...(r.field === null ? {} : { field: r.field }), where: r.where })),
   };
 }
 
@@ -202,6 +226,15 @@ export function toWritten(m: Manifest): WrittenManifest {
       authorise: o.auth.endpoints?.authorise ?? null, token: o.auth.endpoints?.token ?? null, revoke: o.auth.endpoints?.revoke ?? null,
       scopes: o.auth.scopes, clientAuthentication: o.auth.clientAuthentication, refreshTokens: o.auth.refresh?.mode === 'refresh_token',
       sign: o.auth.sign?.cel ?? null, jwt: o.auth.jwt === undefined ? null : { use: o.auth.jwt.use, claims: o.auth.jwt.claims.cel },
+      provision: o.auth.provision === undefined ? null : {
+        tool: o.auth.provision.tool,
+        signIn: o.auth.provision.signIn.map((f) => ({ name: f.name, label: f.label, env: f.env, hint: f.hint ?? null })),
+        hosts: o.auth.provision.hosts,
+        steps: o.auth.provision.steps.map((x) => (x.kind === 'file' ? { kind: 'file' as const, argv: [], cwd: null, path: x.path, text: x.text }
+          : { kind: 'run' as const, argv: x.argv, cwd: x.cwd ?? null, path: null, text: null })),
+        results: o.auth.provision.results.map((r) => ({ into: r.into, field: r.field ?? null, step: r.from.step, path: r.from.path })),
+        ask: o.auth.provision.ask.map((r) => ({ into: r.into, field: r.field ?? null, where: r.where })),
+      },
     })),
     objects: m.objects.flatMap((o) => {
       if (o.source.kind !== 'rest') return [];

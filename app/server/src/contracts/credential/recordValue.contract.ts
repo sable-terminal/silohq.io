@@ -27,6 +27,8 @@ export const RECORD_VALUE_CALLERS = [
   'actions', 'approvals', 'revert', 'compile', 'ask', 'scheduler', 'siloes-capture', 'siloes-import', 'simulation', 'org-export', 'notify',
   // workspace: a trained model (D240), whose encoder holds the categories it learnt.
   'workspace',
+  // connector-builder: what a person gives a provider's own tool, sealed for the one job that runs it (D433).
+  'connector-builder',
 ] as const;
 
 /** The table and the row's natural key, as strings: the associated data. */

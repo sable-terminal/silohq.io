@@ -310,9 +310,15 @@ export async function getConnectorSetup(deps: RegistryDeps, ctx: Context, connec
 }
 
 /** A way of signing in as the setup form shows it: its fields, its OAuth server and scopes, and its steps outside Silo. */
-function signInSetup(auth: Manifest['auth'], guide: Manifest['connectGuide']): Pick<ConnectorSetupView, 'auth' | 'signIn' | 'guide'> {
+function signInSetup(auth: Manifest['auth'], guide: Manifest['connectGuide']): Pick<ConnectorSetupView, 'auth' | 'signIn' | 'guide' | 'setUp'> {
   const origin = tokenOrigin(auth);
+  const p = auth.provision;
   return {
+    setUp: p === undefined ? null : {
+      tool: `${p.tool.package} ${p.tool.version}`,
+      signIn: p.signIn.map((f) => ({ name: f.name, label: f.label, hint: f.hint ?? null })),
+      ask: p.ask.map((a) => ({ into: a.into, field: a.field ?? null, where: a.where })),
+    },
     auth: { strategy: auth.strategy, fields: auth.fields.map((f) => ({ name: f.name, kind: f.kind, label: f.label, role: f.role })) },
     signIn: origin === undefined ? null : { tokenOrigin: origin, scopes: auth.scopes },
     guide: guide === undefined ? null : { steps: guide.steps.map((s) => ({ title: s.title, detail: s.detail, url: s.url ?? null })), source: guide.source ?? null },

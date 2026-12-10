@@ -30,13 +30,15 @@ import { isDescription, readPage, recognise, sectionOf, segmentsOf, WELL_KNOWN, 
 import { asPages, contentsText, mapText, pointedAt, scanDocumentation, type DocumentationMap } from './scan.service.ts';
 import { planGates, requireBuilder } from '../billing/planGates.service.ts';
 import { readObject } from '../../contracts/connect-runtime/read.contract.ts';
-import { changeConnectionStatus, getConnection, type ConnectionView } from '../../contracts/connect-registry/connection.contract.ts';
+import { changeConnectionStatus, getConnection, setConnectionSecrets, type ConnectionView } from '../../contracts/connect-registry/connection.contract.ts';
+import { getOAuthReadiness, registerOAuthClient } from '../../contracts/oauth/oauth.contract.ts';
+import { openRecordValues, sealRecordValues } from '../../contracts/credential/recordValue.contract.ts';
 import { createConnector, getManifestVersion } from '../../contracts/connect-registry/connector.contract.ts';
 import { applyTestedConnectionVersion } from '../../contracts/connect-registry/draft.contract.ts';
 import { findTextTables } from '../../contracts/workspace/textFinding.contract.ts';
 import { deriveAndApply } from '../../contracts/ontology/proposal.contract.ts';
 import { getConformanceRun, listConformanceRuns, startConformanceRun, type ConformanceRunView, type ConformanceTest } from '../../contracts/conformance/conformance.contract.ts';
-import { chainPlaceholders, chosenAuthOption, connectGuide, MANIFEST_SCHEMA_VERSION, manifestSchema, type ConnectGuide, type Manifest, type RestSource } from '../../contracts/connect/manifest.contract.ts';
+import { chainPlaceholders, chosenAuthOption, connectGuide, manifestForConnection, needsAuthOption, MANIFEST_SCHEMA_VERSION, manifestSchema, type ConnectGuide, type Manifest, type RestSource } from '../../contracts/connect/manifest.contract.ts';
 import {
   mappingProposal, type BuildStage, type BuildView, type Documentation, type MappingProposal,
 } from '../../contracts/connector-builder/build.contract.ts';
@@ -44,7 +46,7 @@ import { charge } from '../../contracts/metering/charge.contract.ts';
 import { authorise } from '../../contracts/policy/decision.contract.ts';
 import { inferConnection, type InferredObject } from '../../contracts/schema-inference/inference.contract.ts';
 import type { HandlerContext } from '../../infra/http.infra.ts';
-import { connectorDraftKeys } from '../../infra/keyspaces.infra.ts';
+import { connectorDraftKeys, connectorSetupKeys } from '../../infra/keyspaces.infra.ts';
 import type { RedisStore } from '../../infra/redis.infra.ts';
 import type { Logger } from '../../infra/logger.infra.ts';
 import { inTransaction, type Databases } from '../../infra/postgres.infra.ts';
@@ -55,7 +57,7 @@ import { backgroundJobRepo } from '../../repos/platform/index.repo.ts';
 import { enqueueJob, type JobHandler } from '../jobs/jobs.service.ts';
 import { AppError, ContractViolation, isAppError } from '../../utils/errors.util.ts';
 import { uuidv7 } from '../../utils/id.util.ts';
-import type { SetupEnvironment } from '../../infra/setupEnvironment.infra.ts';
+import type { SetupEnvironment, SetupPlan } from '../../infra/setupEnvironment.infra.ts';
 import { PERSON_FIX, providerWords, signInFault } from '../../utils/signInFault.util.ts';
 import { sleep } from '../../utils/time.util.ts';
 import { recordConnectEvent } from '../connect-registry/connectEvents.service.ts';
@@ -82,6 +84,8 @@ export interface BuilderDeps {
   maxRounds?: number;
   /** D432: the throwaway environment a provider's own tool runs in (D433); undefined where the cell has none. */
   setup?: SetupEnvironment | undefined;
+  /** D433: how long a provider's tool may run; the cell's setting. */
+  setupTimeoutMs?: number;
   /** How long to wait for a conformance run. */
   conformanceWaitMs?: number;
   /** Background work (4 Dec 2026): looks for builder jobs now (this service's worker), after one is recorded. */
@@ -99,6 +103,8 @@ export const BUILDER_JOBS = {
   batch: 'connector_batch', batchItem: 'connector_batch_item', batchTest: 'connector_batch_test',
   // D431: a sign-in the system refused for the connector's fault, corrected from its documentation.
   signInRepair: 'connector_sign_in_repair',
+  // D433: what a way of signing in needs, made at the provider with its own tool.
+  signInSetup: 'connector_sign_in_setup',
 } as const;
 /** What is building a connection: a probe, a rebuild, a carry-on, or a list's test of it (D428). */
 const BUILD_JOBS = [BUILDER_JOBS.probe, BUILDER_JOBS.rebuild, BUILDER_JOBS.carryOn, BUILDER_JOBS.batchTest];
@@ -298,6 +304,39 @@ function signInChanges(before: Manifest['auth'], after: Manifest['auth']): strin
   if (JSON.stringify(before.fields) !== JSON.stringify(after.fields)) out.push('it asks for corrected keys');
   return out.length > 0 ? out : ['how it signs in is corrected'];
 }
+
+/** D433: the last JSON value a step printed (a tool printing progress, then its answer). */
+function printedJson(stdout: string): unknown {
+  const text = stdout.trim();
+  try {
+    return JSON.parse(text);
+  } catch {
+    // The last line, or the last block from a line that opens one, that is JSON.
+    const lines = text.split('\n');
+    for (let i = lines.length - 1; i >= 0; i--) {
+      if (!/^\s*[[{]/.test(lines[i]!)) continue;
+      try {
+        return JSON.parse(lines.slice(i).join('\n'));
+      } catch {
+        continue;
+      }
+    }
+    return undefined;
+  }
+}
+
+/** D433: the value at a dot path in what a step printed, where it is text or a number. */
+function printedAt(printed: unknown, path: string): string | undefined {
+  let at: unknown = printed;
+  for (const part of path.split('.')) {
+    if (at === null || typeof at !== 'object') return undefined;
+    at = (at as Record<string, unknown>)[part];
+  }
+  return typeof at === 'string' && at !== '' ? at : typeof at === 'number' ? String(at) : undefined;
+}
+
+/** D433: a name for what is made at the provider, from the connection's name. */
+const madeName = (name: string): string => name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 40) || 'silo';
 
 /** D430: how a manifest signs in, whole: its first way, that way's steps, and every way it offers. */
 function signInOf(m: Manifest): Pick<Manifest, 'auth'> & Partial<Pick<Manifest, 'connectGuide' | 'authOptions'>> {
@@ -1389,6 +1428,81 @@ export function createConnectorBuilder(deps: BuilderDeps) {
   }
 
   /**
+   * D433: what the chosen way of signing in needs, made at the provider with its own tool in a throwaway environment
+   * (D432). Its steps are filled in (Silo's return address, the scopes, a name) and run with the person's values as the
+   * tool's environment. What they print is read for what the connector says Silo keeps: a key into the connection's
+   * credentials, an app's ID and secret registered as the organisation's app for this connector; none of it is returned or
+   * recorded. A step the provider refused for the connector's fault (a scope it no longer has) is corrected from the
+   * documentation where Silo wrote the connector (D431), and run again, once; anything else is said to the person.
+   */
+  async function setUp(ctx: Call, connection: ConnectionView, values: Readonly<Record<string, string>>, key: string, signal: AbortSignal)
+    : Promise<{ outcome: 'made' | 'failed'; made: string[]; ask: { into: string; field: string | null; where: string }[]; clientId: string | null; said: string | null; fix: string | null }> {
+    const failed = (said: string | null, fix: string | null) => ({ outcome: 'failed' as const, made: [], ask: [], clientId: null, said, fix });
+    for (let round = 0; ; round++) {
+      const live = await manifestOf(ctx, await deps.services.call(getConnection, { params: { connectionId: connection.id } }, ctx));
+      const way = manifestForConnection(live.manifest, connection.authOption).auth;
+      const p = way.provision;
+      if (p === undefined || deps.setup === undefined) return failed(null, 'This connector no longer says how to set it up at the provider.');
+      const signsIn = way.strategy === 'oauth2_code' || way.strategy === 'oauth2_code_pkce';
+      const redirect = signsIn ? (await deps.services.call(getOAuthReadiness, { params: { connectionId: connection.id } }, ctx)).redirectUri : '';
+      const fill = (t: string) => t.replaceAll('{silo.redirectUri}', redirect).replaceAll('{silo.scopesJson}', JSON.stringify(way.scopes))
+        .replaceAll('{silo.scopes}', way.scopes.join(' ')).replaceAll('{silo.name}', madeName(connection.name));
+      const plan: SetupPlan = {
+        tool: { registry: 'npm', ...p.tool },
+        steps: p.steps.map((x) => (x.kind === 'file' ? { kind: 'file' as const, path: x.path, text: fill(x.text) } : { kind: 'run' as const, argv: x.argv.map(fill), cwd: x.cwd })),
+        env: Object.fromEntries(p.signIn.map((f) => [f.env, values[f.name] ?? ''])),
+        hosts: p.hosts, timeoutMs: deps.setupTimeoutMs ?? 300_000,
+      };
+      const result = await deps.setup.run(plan, signal);
+      if (result.ended === 'timed_out') return failed(null, `${connection.provider}'s tool did not finish in time. Try again; if it stops again, set it up by the steps shown.`);
+      if (result.ended === 'cancelled') return failed(null, 'Stopped before it finished.');
+      if (result.ended === 'install_failed') {
+        return failed(providerWords(result.install?.stderr ?? '') ?? null, `${connection.provider}'s tool (${p.tool.package} ${p.tool.version}) could not be installed. Set it up by the steps shown, and raise a ticket so the connector is corrected.`);
+      }
+      if (result.ended === 'step_failed') {
+        const last = result.steps.at(-1)!;
+        const said = providerWords(printedJson(last.stdout) ?? (last.stderr.trim() || last.stdout)) ?? null;
+        const fault = signInFault({ said: said ?? undefined, asked: way.scopes });
+        // Only a connector Silo wrote is corrected; one it did not write is a ticket's.
+        const written = (await rowsOf(ctx, connection.id)).some((r) => r.stage === 'parse' && r.status === 'completed' && (r.findings as Partial<ParseFindings> | null)?.model === true);
+        if (fault.whose === 'connector' && round === 0 && said !== null && written) {
+          const out = await correctSignIn(ctx, connection, { said }, derivedKey(key, `setup-${round}`));
+          if (out.corrected) continue;
+        }
+        return failed(said, fault.whose === 'person' ? PERSON_FIX[fault.why as keyof typeof PERSON_FIX]
+          : `${connection.provider} refused what the connector asked its tool to make, and Silo could not correct it: raise a ticket with what it said.`);
+      }
+      // Done: what Silo keeps, read from what the steps printed; never returned, never recorded.
+      const printed = result.steps.map((x) => printedJson(x.stdout));
+      const fields: Record<string, string> = {};
+      let clientId: string | undefined;
+      let clientSecret: string | undefined;
+      for (const r of p.results) {
+        const value = printedAt(printed[r.from.step], r.from.path);
+        if (value === undefined) continue;
+        if (r.into === 'field' && r.field !== undefined) fields[r.field] = value;
+        if (r.into === 'client_id') clientId = value;
+        if (r.into === 'client_secret') clientSecret = value;
+      }
+      const made: string[] = [];
+      if (Object.keys(fields).length > 0) {
+        await deps.services.call(setConnectionSecrets, { params: { connectionId: connection.id }, body: { values: fields } }, ctx);
+        made.push(...way.fields.filter((f) => fields[f.name] !== undefined).map((f) => `${f.label}, sealed`));
+      }
+      if (clientId !== undefined && clientSecret !== undefined) {
+        await deps.services.call(registerOAuthClient, { body: { connectorId: connection.connectorId, clientId, clientSecret } },
+          { ...ctx, idempotencyKey: derivedKey(key, 'app') });
+        made.push(`an app at ${connection.provider}, its client ID and secret given to Silo`);
+      } else if (clientId !== undefined) {
+        made.push(`an app at ${connection.provider} (client ID ${clientId})`);
+      }
+      const asked = p.ask.filter((a) => !(a.into === 'client_id' && clientId !== undefined) && !(a.into === 'client_secret' && clientSecret !== undefined)
+        && !(a.into === 'field' && a.field !== undefined && fields[a.field] !== undefined));
+      return { outcome: 'made', made, ask: asked.map((a) => ({ into: a.into, field: a.field ?? null, where: a.where })), clientId: clientSecret === undefined ? clientId ?? null : null, said: null, fix: null };
+    }
+  }
+
+  /**
    * D431 (Tommy: "silo needs to be able to recognise what doesnt work anymore and change it dynamically"): a sign-in the
    * system refused for the connector's fault, corrected from its documentation. The writer is given what the system said,
    * the scopes it asked for and the parts of the documentation on signing in, and corrects how it signs in; only the
@@ -1749,6 +1863,49 @@ export function createConnectorBuilder(deps: BuilderDeps) {
       return view(ctx, connection);
     },
 
+    /** D432: whether this Silo runs providers' own tools for people, and where. */
+    setupEnvironment(): { available: boolean; where: 'docker' | 'kubernetes' | null } {
+      return { available: deps.setup !== undefined, where: deps.setup?.kind ?? null };
+    },
+
+    /**
+     * D433, "Set it up for me": what the connection's way of signing in needs, made at the provider with its own tool, as
+     * a background job as whoever asked. The person's values for the tool are sealed at once by the credential service and
+     * held, sealed, for that job alone (minutes), never in its record; the job takes them once.
+     */
+    async provision(ctx: Context, connectionId: string, values: Readonly<Record<string, string>>): Promise<{ jobId: string }> {
+      if (deps.setup === undefined || deps.data === undefined) {
+        throw new AppError('unavailable', 'this Silo does not run providers\' own tools: set it up at the provider by the steps shown', { code: 'setup.unavailable' });
+      }
+      const connection = await load(ctx, connectionId);
+      if (connection.status === 'revoked') throw new AppError('conflict', 'a revoked connection takes no changes', { code: 'connection.revoked' });
+      const live = await manifestOf(ctx, connection);
+      if (needsAuthOption(live.manifest, connection.authOption)) {
+        throw new AppError('conflict', 'choose how this connection signs in first', { code: 'connection.auth_option_needed' });
+      }
+      const p = manifestForConnection(live.manifest, connection.authOption).auth.provision;
+      if (p === undefined) throw new AppError('conflict', 'this way of signing in is set up at the provider by the steps shown', { code: 'setup.not_offered' });
+      const unknown = Object.keys(values).filter((k) => !p.signIn.some((f) => f.name === k));
+      const missing = p.signIn.filter((f) => (values[f.name] ?? '').trim() === '').map((f) => f.label);
+      if (unknown.length > 0 || missing.length > 0) {
+        throw new AppError('validation', missing.length > 0 ? `give ${missing.join(', ')}` : 'the tool takes no such value', {
+          code: 'setup.values_invalid', details: { missing: missing.join(', ').slice(0, 200), unknown: unknown.join(',').slice(0, 200) },
+        });
+      }
+      const ref = uuidv7();
+      const binding = { table: 'connect.connections', id: connectionId, setup: ref };
+      const sealed = await deps.services.call(sealRecordValues, {
+        body: { items: [{ binding, value: Buffer.from(JSON.stringify(values), 'utf8').toString('base64') }] },
+      }, call(ctx));
+      const organisationId = ctx.request.organisationId!;
+      await deps.data.put(connectorSetupKeys, connectorSetupKeys.key(organisationId, { ref }), { sealed: sealed.items[0]!, membershipId: ctx.request.membershipId ?? '' });
+      const job = await inTransaction(control, ctx.request, (db) => enqueueJob(db, ctx.request, {
+        kind: BUILDER_JOBS.signInSetup, service: 'connector-builder', subject: { connectionId, ref },
+      }));
+      deps.wake?.();
+      return { jobId: job.id };
+    },
+
     /**
      * D431: a sign-in the system refused, read for whose it is to put right. The connector's, on a connector Silo wrote
      * whose connection is still being set up, is corrected in the background as whoever asked (connector_sign_in_repair);
@@ -1948,6 +2105,31 @@ export function createConnectorBuilder(deps: BuilderDeps) {
               await record(call(ctx), connection.id, connection.manifestId, 'probe', 'failed', { signIn: { said: subject.said } }, { code: 'build.sign_in_uncorrected' });
             }
             return { connectionId: subject.connectionId, corrected: out.corrected, changes: out.changes.join('; ').slice(0, 1_000) };
+          },
+        },
+        {
+          kind: BUILDER_JOBS.signInSetup,
+          async run(run) {
+            const ctx = asCall(run);
+            const subject = run.job.subject as { connectionId: string; ref: string };
+            const connection = await load(ctx, subject.connectionId, 'member_or_principal');
+            // The person's values, taken once: read, removed, opened by the credential service, held only while the tool runs.
+            const where = connectorSetupKeys.key(ctx.request.organisationId!, { ref: subject.ref });
+            const held = await deps.data?.read(connectorSetupKeys, where);
+            await deps.data?.remove(connectorSetupKeys, where);
+            if (held === undefined || held.membershipId !== (ctx.request.membershipId ?? '')) {
+              throw new AppError('conflict', 'what was given for the tool is no longer held: give it again', { code: 'setup.values_gone' });
+            }
+            const opened = await deps.services.call(openRecordValues, {
+              body: { items: [{ binding: { table: 'connect.connections', id: subject.connectionId, setup: subject.ref }, sealed: held.sealed }] },
+            }, call(ctx));
+            const values = JSON.parse(Buffer.from(opened.items[0]!, 'base64').toString('utf8')) as Record<string, string>;
+            await run.stage('setting_up');
+            const out = await setUp(call(ctx), connection, values, run.job.id, run.signal);
+            return {
+              connectionId: subject.connectionId, outcome: out.outcome, made: out.made.join('; ').slice(0, 1_000),
+              ask: JSON.stringify(out.ask).slice(0, 2_000), clientId: out.clientId ?? '', said: out.said ?? '', fix: out.fix ?? '',
+            };
           },
         },
         {

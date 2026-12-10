@@ -206,6 +206,29 @@ export const repairSignIn = defineContract({
   maxBodyBytes: 4_096,
 });
 
+/**
+ * D433, "Set it up for me": Silo makes what the connection's way of signing in needs at the provider (an app, a key) with
+ * the provider's own tool, in a throwaway environment (D432), as a background job as whoever asked. values: what the
+ * person gives the tool to act for them, by the names the connector's setup steps give; sealed at once, held for the job
+ * alone, never kept. Read the job to follow it; what is still the person's to give is in its result.
+ */
+export const provisionConnection = defineContract({
+  service: 'connector-builder', name: 'provisionConnection', method: 'POST', path: '/v1/connector-builds/:connectionId/provisions', callers: CALLERS,
+  context: 'organisation', idempotency: 'none',
+  params: connectionId,
+  body: z.strictObject({ values: z.record(z.string().regex(/^[a-z][a-z0-9_]{0,62}$/), z.string().min(1).max(4_096)) }),
+  response: z.object({ jobId: z.uuid() }),
+  status: 202,
+  maxBodyBytes: 32 * 1024,
+});
+
+/** D432: whether this Silo runs providers' own tools for people (never on an air-gapped install), and where. */
+export const getSetupEnvironment = defineContract({
+  service: 'connector-builder', name: 'getSetupEnvironment', method: 'GET', path: '/v1/setup-environment', callers: CALLERS,
+  context: 'organisation', idempotency: 'none',
+  response: z.object({ available: z.boolean(), where: z.enum(['docker', 'kubernetes']).nullable() }),
+});
+
 export const getBuild = defineContract({
   service: 'connector-builder', name: 'getBuild', method: 'GET', path: '/v1/connector-builds/:connectionId', callers: [...CALLERS, 'fde-orchestrator'],
   context: 'organisation', idempotency: 'none',

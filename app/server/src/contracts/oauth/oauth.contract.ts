@@ -14,7 +14,8 @@ import { defineContract } from '../endpoint.contract.ts';
  * return address the provider must allow. What the connect page shows before Sign in.
  */
 export const getOAuthReadiness = defineContract({
-  service: 'oauth', name: 'getOAuthReadiness', method: 'GET', path: '/v1/oauth/readiness/:connectionId', callers: ['gateway'],
+  // connector-builder: Silo's return address, written into an app its tool makes (D433).
+  service: 'oauth', name: 'getOAuthReadiness', method: 'GET', path: '/v1/oauth/readiness/:connectionId', callers: ['gateway', 'connector-builder'],
   context: 'organisation', idempotency: 'none',
   params: z.strictObject({ connectionId: z.uuid() }),
   response: z.object({
@@ -80,7 +81,8 @@ const registeredClient = z.object({
 });
 
 export const registerOAuthClient = defineContract({
-  service: 'oauth', name: 'registerOAuthClient', method: 'POST', path: '/v1/oauth/clients', callers: ['gateway'],
+  // connector-builder: an app its tool made, with the ID and secret the tool printed (D433).
+  service: 'oauth', name: 'registerOAuthClient', method: 'POST', path: '/v1/oauth/clients', callers: ['gateway', 'connector-builder'],
   context: 'organisation', idempotency: 'keyed',
   body: z.strictObject({
     /** One connector's client; or (D365) tokenEndpoint: every connector signing in at that endpoint's origin. */

@@ -254,6 +254,54 @@ const oauthEndpoints = z.strictObject({
   metadata: z.url({ protocol: /^https?$/ }).optional(),
 });
 
+const ENV_NAME = /^[A-Z][A-Z0-9_]{0,63}$/;
+const HOST_NAME = /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)+$/;
+/** A place in a step's printed JSON: a dot path (data.app.clientId, apps.0.id). */
+const printedPath = z.string().regex(/^[A-Za-z0-9_$-]+(?:\.[A-Za-z0-9_$-]+){0,9}$/);
+
+/**
+ * D433: how Silo makes what this way of signing in needs at the provider, for the person, with the provider's own
+ * command-line tool, in a throwaway environment (D432): the tool (from npm, its version pinned), what the person gives it
+ * to act for them, the provider's hosts it reaches, its steps (the tool's arguments, never a shell, or a file written for
+ * it), what Silo keeps from what they print, and what the tool cannot give back, asked of the person last. In arguments
+ * and files, {silo.redirectUri}, {silo.scopes} (space separated), {silo.scopesJson} (a JSON list) and {silo.name} (the
+ * connection's name, in lower case with hyphens) are filled in. The person's own values reach the tool as environment
+ * variables, never in an argument or a file.
+ */
+const provision = z.strictObject({
+  tool: z.strictObject({
+    package: z.string().regex(/^(?:@[a-z0-9][a-z0-9._-]*\/)?[a-z0-9][a-z0-9._-]{0,213}$/),
+    version: z.string().regex(/^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?$/, 'a pinned version (1.2.3)'),
+    bin: z.string().regex(/^[a-z0-9][a-z0-9._-]{0,63}$/),
+  }),
+  /** What the person gives the tool so it acts for them (its own sign-in), each passed to it as an environment variable. */
+  signIn: z.array(z.strictObject({
+    name, label, env: z.string().regex(ENV_NAME),
+    /** Where the person makes it, in a sentence. */
+    hint: z.string().trim().min(1).max(500).optional(),
+  })).max(4).default([]),
+  /** The provider's hosts the tool reaches (npm's registry is added). */
+  hosts: z.array(z.string().regex(HOST_NAME)).min(1).max(10),
+  steps: z.array(z.discriminatedUnion('kind', [
+    z.strictObject({
+      kind: z.literal('run'), argv: z.array(z.string().max(1_000)).min(1).max(40),
+      /** A folder within the run's folder that the step runs in (one an earlier step made). */
+      cwd: z.string().max(200).optional(),
+    }),
+    z.strictObject({ kind: z.literal('file'), path: z.string().min(1).max(200), text: z.string().max(64_000) }),
+  ])).min(1).max(12),
+  /** What Silo keeps: a value from a step's printed JSON, into one of this way's fields or the app's client ID or secret. */
+  results: z.array(z.strictObject({
+    into: z.enum(['field', 'client_id', 'client_secret']), field: name.optional(),
+    from: z.strictObject({ step: z.int().min(0).max(11), path: printedPath }),
+  })).max(6).default([]),
+  /** What the tool cannot give back (a secret it never prints), asked of the person last, with where they find it. */
+  ask: z.array(z.strictObject({
+    into: z.enum(['field', 'client_id', 'client_secret']), field: name.optional(), where: z.string().trim().min(1).max(500),
+  })).max(4).default([]),
+});
+export type Provision = z.infer<typeof provision>;
+
 const auth = z.strictObject({
   strategy: z.enum(AUTH_STRATEGIES),
   fields: z.array(authField).max(20).default([]),
@@ -293,7 +341,30 @@ const auth = z.strictObject({
     /** Headers sent beside an assertion (a provider's statement of which kind of token it is). */
     headers: z.record(headerName, z.string().min(1).max(200)).default({}),
   }).optional(),
+  /** D433: how Silo makes what this way needs at the provider, with its own tool, for the person who asks it to. */
+  provision: provision.optional(),
 }).superRefine((a, ctx) => {
+  if (a.provision !== undefined) {
+    const fields = new Set(a.fields.map((f) => f.name));
+    const app = a.strategy === 'oauth2_code' || a.strategy === 'oauth2_code_pkce' || a.strategy === 'oauth2_client_credentials';
+    [...a.provision.results.map((r) => ['results', r] as const), ...a.provision.ask.map((r) => ['ask', r] as const)].forEach(([list, r], i) => {
+      if (r.into === 'field' && (r.field === undefined || !fields.has(r.field))) {
+        ctx.addIssue({ code: 'custom', path: ['provision', list, i, 'field'], message: 'names one of this way\'s fields' });
+      }
+      if (r.into !== 'field' && !app) ctx.addIssue({ code: 'custom', path: ['provision', list, i, 'into'], message: 'a client ID or secret is an app\'s: an OAuth way\'s' });
+    });
+    a.provision.results.forEach((r, i) => {
+      if (r.from.step >= a.provision!.steps.length) ctx.addIssue({ code: 'custom', path: ['provision', 'results', i, 'from', 'step'], message: 'one of its steps' });
+    });
+    for (const step of a.provision.steps) {
+      const where = step.kind === 'file' ? step.path : step.cwd ?? '.';
+      if (where.startsWith('/') || where.split('/').includes('..')) ctx.addIssue({ code: 'custom', path: ['provision', 'steps'], message: 'within the run\'s folder' });
+    }
+    const envs = a.provision.signIn.map((f) => f.env);
+    if (new Set(envs).size !== envs.length || envs.some((e) => e.startsWith('SILO_') || /PROXY|^PATH$|^HOME$|^NODE_|^NPM_CONFIG/.test(e))) {
+      ctx.addIssue({ code: 'custom', path: ['provision', 'signIn'], message: 'each its own variable, none of the environment\'s own' });
+    }
+  }
   if ((a.strategy === 'jwt_bearer') !== (a.jwt !== undefined)) {
     ctx.addIssue({ code: 'custom', path: ['jwt'], message: 'jwt is given exactly when the strategy is jwt_bearer' });
   }

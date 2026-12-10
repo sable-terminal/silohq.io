@@ -9,7 +9,11 @@ import { useState } from 'react';
 import type { Output } from '../../api/client.api.ts';
 import { Button } from '../../components/button.component.tsx';
 import { ConfirmDialog, Dialog } from '../../components/dialog.component.tsx';
-import { FormActions, TextArea } from '../../components/field.component.tsx';
+import { FormActions, TextArea, TextField } from '../../components/field.component.tsx';
+import { CopyButton } from '../../components/copy.component.tsx';
+import { Panel } from '../../components/page.component.tsx';
+import { useQuery } from '../../data/query.data.ts';
+import { isActive, useJobFor } from '../../shell/jobs.shell.tsx';
 import { ErrorMessage } from '../../components/states.component.tsx';
 import { useToast } from '../../components/toast.component.tsx';
 import { useMutation } from '../../data/query.data.ts';
@@ -34,7 +38,7 @@ export function needsWay(setup: Setup, connection: Pick<Connection, 'authOption'
 /** The setup form as the connection signs in: the way it chose, in place of the first. */
 export function wayOf(setup: Setup, connection: Pick<Connection, 'authOption'>): Setup {
   const way = chosenWay(setup, connection);
-  return way === undefined ? setup : { ...setup, auth: way.auth, signIn: way.signIn, guide: way.guide };
+  return way === undefined ? setup : { ...setup, auth: way.auth, signIn: way.signIn, guide: way.guide, setUp: way.setUp };
 }
 
 /** What a way asks of the person, in a line. */
@@ -140,6 +144,83 @@ export function SignInRefused({ connection }: { connection: Connection }) {
         </FormActions>
       </Dialog>
     </>
+  );
+}
+
+/**
+ * D433, "Set it up for me": where the connector says how, Silo makes what this way needs at the provider with the
+ * provider's own tool, in a throwaway space it deletes after; the person gives the tool only what lets it act for them.
+ * Shown only where this Silo runs such tools (never on an air-gapped install). What the tool cannot give back is asked
+ * last, saying where it is.
+ */
+export function SetItUp({ connection, setup }: { connection: Connection; setup: Setup }) {
+  const say = useToast();
+  const where = useQuery('getSetupEnvironment', {}, { staleMs: 10 * 60_000 });
+  const start = useMutation('provisionConnection', { invalidates: ['listMyBackgroundJobs'] });
+  const job = useJobFor('connector_sign_in_setup', 'connectionId', connection.id);
+  const [values, setValues] = useState<Record<string, string>>({});
+  const offer = setup.setUp;
+  if (offer === null || where.data?.available !== true) return null;
+  const working = job !== undefined && isActive(job);
+  const result = (job?.status === 'succeeded' ? job.result : undefined) as Record<string, unknown> | undefined | null;
+  const text = (v: unknown) => (typeof v === 'string' && v !== '' ? v : undefined);
+  const asked = (() => {
+    try {
+      return JSON.parse(text(result?.['ask']) ?? '[]') as { into: string; field: string | null; where: string }[];
+    } catch {
+      return [];
+    }
+  })();
+  const run = async () => {
+    const r = await start.run({ params: { connectionId: connection.id }, body: { values } });
+    if (r.ok) {
+      setValues({});
+      say(`Silo is setting it up at ${connection.provider}. You can leave this page: you are told when it is done.`);
+    }
+  };
+  const ready = offer.signIn.every((f) => (values[f.name] ?? '').trim() !== '');
+  return (
+    <Panel>
+      <h3 className={styles.subheading}>Let Silo set it up at {connection.provider}</h3>
+      <p className={styles.muted}>
+        Silo runs {connection.provider}&rsquo;s own tool ({offer.tool}) for you in a space made for this and deleted after, makes what this way
+        needs, and keeps it sealed. {offer.signIn.length > 0 ? 'The tool needs this to act for you; Silo uses it once and never keeps it.' : ''}
+      </p>
+      {working ? <p className={styles.muted} role="status">Setting it up at {connection.provider}&hellip;</p> : null}
+      {result !== undefined && result !== null && result['outcome'] === 'made' ? (
+        <div className={styles.stack} role="status">
+          <p>Made at {connection.provider}: {text(result['made']) ?? 'what this way needs'}.</p>
+          {text(result['clientId']) !== undefined ? (
+            <div className={styles.secret}>
+              <span className={styles.secretLabel}>Its client ID</span>
+              <code className={styles.mono}>{text(result['clientId'])}</code>
+              <CopyButton value={text(result['clientId'])!} label="Copy the client ID" />
+            </div>
+          ) : null}
+          {asked.length > 0 ? (
+            <ul className={styles.plainList} aria-label="Still needed from you">
+              {asked.map((a, i) => <li key={i}>{a.into === 'client_secret' ? 'The app\'s client secret' : a.into === 'client_id' ? 'The app\'s client ID' : a.field}: {a.where}</li>)}
+            </ul>
+          ) : null}
+        </div>
+      ) : null}
+      {result !== undefined && result !== null && result['outcome'] === 'failed' ? (
+        <p className={styles.muted} role="alert">{text(result['said']) !== undefined ? <>{connection.provider} said: &ldquo;{text(result['said'])}&rdquo;. </> : null}{text(result['fix'])}</p>
+      ) : null}
+      {job?.status === 'failed' || job?.status === 'interrupted' ? <p className={styles.muted} role="alert">It stopped before it finished: {job.failureMessage ?? 'try again'}.</p> : null}
+      {!working ? (
+        <div className={styles.form}>
+          {offer.signIn.map((f) => (
+            <TextField key={f.name} label={f.label} type="password" autoComplete="new-password" spellCheck={false} value={values[f.name] ?? ''}
+              onChange={(e) => setValues({ ...values, [f.name]: e.target.value })} hint={f.hint ?? undefined} />
+          ))}
+          {start.error !== undefined ? <ErrorMessage error={start.error} /> : null}
+          <FormActions>
+            <Button variant="primary" pending={start.pending} blocked={start.blocked} disabled={!ready} onClick={() => void run()}>Set it up for me</Button>
+          </FormActions>
+        </div>
+      ) : null}
+    </Panel>
   );
 }
 

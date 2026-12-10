@@ -1094,3 +1094,15 @@ more powerful and customisable pieces". The programme is docs/siloAppBuilder.doc
   it on Kubernetes (hardened pod, network policy to the proxy alone); it is never run on an
   air-gapped install.
 
+## "Set it up for me" (D433, 2026-12-10)
+
+- **The manifest**: amends 14.1 and 15.1. A way of signing in may carry `provision`: how Silo makes
+  what it needs at the provider with the provider's own command-line tool (npm, a pinned version),
+  in the setup environment (D432). Its steps are arguments or files, never a shell; the person's
+  values reach the tool only as environment variables; what is kept is read from the steps' printed
+  JSON into the way's fields or the organisation's app for the connector; what the tool cannot give
+  back is asked of the person last.
+- **The person's values**: sealed by the credential service when given, held sealed for the one job
+  that runs the tool (at most 30 minutes) and taken once. Never in a job's record, a log or an
+  event; nor is anything the tool made.
+

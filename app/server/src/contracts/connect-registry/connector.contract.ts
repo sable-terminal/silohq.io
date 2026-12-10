@@ -105,6 +105,12 @@ const setupAuth = z.object({
   fields: z.array(z.object({ name: z.string(), kind: z.enum(['secret', 'public']), label: z.string(), role: z.string() })),
 });
 const setupSignIn = z.object({ tokenOrigin: z.string(), scopes: z.array(z.string()) }).nullable();
+/** D433: what Silo can make at the provider for the person with its own tool: what the tool needs from them, and what is asked last. */
+const setupProvision = z.object({
+  tool: z.string(),
+  signIn: z.array(z.object({ name: z.string(), label: z.string(), hint: z.string().nullable() })),
+  ask: z.array(z.object({ into: z.enum(['field', 'client_id', 'client_secret']), field: z.string().nullable(), where: z.string() })),
+}).nullable();
 const setupGuide = z.object({
   steps: z.array(z.object({ title: z.string(), detail: z.string(), url: z.string().nullable() })),
   source: z.string().nullable(),
@@ -142,8 +148,10 @@ export const connectorSetupView = z.object({
    * steps, for the person to choose one (auth, signIn and guide above are the first's); null where it offers one.
    */
   authOptions: z.array(z.object({
-    name: z.string(), label: z.string(), about: z.string(), auth: setupAuth, signIn: setupSignIn, guide: setupGuide,
+    name: z.string(), label: z.string(), about: z.string(), auth: setupAuth, signIn: setupSignIn, guide: setupGuide, setUp: setupProvision,
   })).nullable(),
+  /** D433: what Silo can make at the provider for the person (the first way's); null where it cannot. */
+  setUp: setupProvision,
 });
 export type ConnectorSetupView = z.infer<typeof connectorSetupView>;
 

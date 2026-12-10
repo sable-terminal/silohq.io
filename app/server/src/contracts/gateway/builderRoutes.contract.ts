@@ -9,7 +9,7 @@
 
 import {
   confirmBuild as confirm, draftConnector as draft, getBuild as get, getConnectorDraft as readDraft, previewBuild as preview, probeBuild as probe,
-  rebuildConnection as rebuild, repairSignIn,
+  getSetupEnvironment as setupEnvironment, provisionConnection as provisioning, rebuildConnection as rebuild, repairSignIn,
   startConnectorDraft as startDraft,
 } from '../connector-builder/build.contract.ts';
 import {
@@ -50,6 +50,23 @@ export const reportSignInRefusal = definePublicRoute({
   name: 'reportSignInRefusal', method: 'POST', path: '/connect/builds/:connectionId/sign-in-repairs', session: 'complete', permission: build,
   params: repairSignIn.params, body: z.strictObject({ said: z.string().trim().min(1).max(2_000) }), response: repairSignIn.response, status: 202,
   forwards: repairSignIn, call: (input) => ({ params: input.params, body: { said: input.body.said, source: 'person' as const } }), reply: (output) => output,
+});
+
+/**
+ * D433: "Set it up for me". The values are a person's credential for the provider's own tool: sealed at once by the
+ * builder, never kept. Whoever may build the connection asks (its owner, or connection.manage where it is owned).
+ */
+export const provisionConnection = definePublicRoute({
+  name: 'provisionConnection', method: 'POST', path: '/connect/builds/:connectionId/provisions', session: 'complete',
+  decidedByService: 'connector-builder: the connection\'s owner, or connection.manage where it is owned (D433)',
+  params: provisioning.params, body: provisioning.body, response: provisioning.response, status: 202,
+  forwards: provisioning, call: (input) => ({ params: input.params, body: input.body }), reply: (output) => output,
+});
+
+export const getSetupEnvironment = definePublicRoute({
+  name: 'getSetupEnvironment', method: 'GET', path: '/connect/setup-environment', session: 'complete',
+  decidedByService: 'connector-builder: whether this Silo runs providers\' own tools, to anyone signed in (D432)',
+  response: setupEnvironment.response, forwards: setupEnvironment, call: () => ({}), reply: (output) => output,
 });
 
 /** D378: "Read it again" on a connection in use. */
@@ -184,7 +201,7 @@ export const testConnectorBatch = definePublicRoute({
 });
 
 export const BUILDER_ROUTES = [
-  draftConnector, startConnectorDraft, getConnectorDraft, probeBuild, rebuildConnection, reportSignInRefusal, getBuild, previewBuild, confirmBuild, validateDraft, convertDraft, importDraft, tryDraft, publishDraft, setBuildSecrets,
+  draftConnector, startConnectorDraft, getConnectorDraft, probeBuild, rebuildConnection, reportSignInRefusal, provisionConnection, getSetupEnvironment, getBuild, previewBuild, confirmBuild, validateDraft, convertDraft, importDraft, tryDraft, publishDraft, setBuildSecrets,
   inferConnection, startConnectionInference, readConnectionInference, listConnectorVersions, getConnectorDocument,
   startConnectorBatch, listConnectorBatches, getConnectorBatch, changeConnectorBatchItem, testConnectorBatch,
 ] as const;

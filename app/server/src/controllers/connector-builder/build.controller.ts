@@ -1,7 +1,8 @@
 // connector-builder's endpoints: parsed input to the AI builder and back.
 
 import type {
-  confirmBuild, draftConnector, getBuild, getConnectorDraft, previewBuild, probeBuild, rebuildConnection, repairSignIn, startConnectorDraft,
+  confirmBuild, draftConnector, getBuild, getConnectorDraft, getSetupEnvironment, previewBuild, probeBuild, provisionConnection, rebuildConnection, repairSignIn,
+  startConnectorDraft,
 } from '../../contracts/connector-builder/build.contract.ts';
 import type { RouteHandlers } from '../../infra/http.infra.ts';
 import type { ConnectorBuilder } from '../../services/connector-builder/builder.service.ts';
@@ -36,6 +37,12 @@ export function buildController(builder: ConnectorBuilder) {
     repairSignIn: {
       handle: ({ params, body }, ctx) => builder.repairSignIn(ctx, params.connectionId, body),
     } satisfies RouteHandlers<typeof repairSignIn>,
+    provisionConnection: {
+      handle: ({ params, body }, ctx) => builder.provision(ctx, params.connectionId, body.values),
+    } satisfies RouteHandlers<typeof provisionConnection>,
+    getSetupEnvironment: {
+      handle: async () => builder.setupEnvironment(),
+    } satisfies RouteHandlers<typeof getSetupEnvironment>,
     getBuild: {
       handle: ({ params }, ctx) => builder.get(ctx, params.connectionId),
     } satisfies RouteHandlers<typeof getBuild>,

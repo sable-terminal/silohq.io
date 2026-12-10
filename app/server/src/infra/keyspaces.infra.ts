@@ -239,6 +239,21 @@ export const connectorDraftKeys = defineKeyspace({
 });
 
 /**
+ * D433: what a person gave a provider's own tool to act for them (its access key), sealed by the credential service under
+ * the organisation's data key, held for the one job that runs the tool and taken by it (read, then removed). Never the
+ * value itself, and never in the job's record. Written and read by connector-builder. Not in the design doc's tables.
+ */
+export const connectorSetupKeys = defineKeyspace({
+  pattern: 'csetup:{org}:<ref>',
+  instance: 'data',
+  kind: 'value',
+  values: false,
+  schema: z.object({ sealed: z.string().max(64 * 1024), membershipId: z.string() }),
+  ttlSeconds: { max: 30 * MINUTE, default: 15 * MINUTE },
+  maxBytes: 96 * KB,
+});
+
+/**
  * D413: what the model planned for a question asked on its own (no thread before it), keyed by a hash of all it was
  * shown (the question, the vocabulary, the instructions, today), so the same question asked again is planned the same
  * way and gives the same answer; any change to the model's world makes a new key. The question's own words may hold a
