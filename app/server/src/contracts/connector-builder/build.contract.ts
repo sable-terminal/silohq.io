@@ -178,6 +178,34 @@ export const rebuildConnection = defineContract({
   status: 202,
 });
 
+/**
+ * D431: a sign-in the system refused. Whose it is to put right is read from what the system said: the connector's (a
+ * scope it no longer has, or one a request needed that it did not ask for) is corrected from the connector's
+ * documentation in the background, as whoever asked, on a connector Silo wrote whose connection is still being set up;
+ * the person's is said to them, with what to change. The person is told when to sign in again.
+ */
+export const repairSignIn = defineContract({
+  service: 'connector-builder', name: 'repairSignIn', method: 'POST', path: '/v1/connector-builds/:connectionId/sign-in-repairs', callers: [...CALLERS, 'oauth'],
+  context: 'organisation', idempotency: 'none',
+  params: connectionId,
+  body: z.strictObject({
+    /** What the system said, as Silo kept it or as the person saw it; kept short, never a secret. */
+    said: z.string().trim().min(1).max(2_000),
+    /** The OAuth error code it gave, where it gave one. */
+    error: z.string().regex(/^[a-z_]{1,40}$/).optional(),
+    /** Where it was refused: at the provider's sign-in page, its token endpoint, a read, or as the person saw it. */
+    source: z.enum(['authorise', 'token', 'read', 'person']),
+  }),
+  response: z.object({
+    /** repairing: Silo is correcting the connector; person: it is the person's to change; not_ours: a connector Silo did not write; in_use: a live connection. */
+    outcome: z.enum(['repairing', 'person', 'not_ours', 'in_use']),
+    /** What the person does, in a sentence; null while Silo corrects it. */
+    fix: z.string().nullable(),
+  }),
+  status: 202,
+  maxBodyBytes: 4_096,
+});
+
 export const getBuild = defineContract({
   service: 'connector-builder', name: 'getBuild', method: 'GET', path: '/v1/connector-builds/:connectionId', callers: [...CALLERS, 'fde-orchestrator'],
   context: 'organisation', idempotency: 'none',

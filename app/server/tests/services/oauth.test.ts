@@ -266,6 +266,33 @@ describe('the authorisation code flow (spec 15.3)', () => {
     await assert.rejects(gateway.call(completeOAuthFlow, { body: { state, error: 'access_denied' } }, { request: { userId: rootUser, sessionId: root.sessionId } }),
       { code: 'oauth.provider_error' });
   });
+
+  test('D431: a refusal is read for whose it is: the person told what to change; the connector\'s said as the system said it', async () => {
+    const refusal = async (body: { error: string; errorDescription?: string }) => {
+      const { state } = await consent(connectionId);
+      try {
+        await gateway.call(completeOAuthFlow, { body: { state, ...body } }, { request: { userId: rootUser, sessionId: root.sessionId } });
+      } catch (error) {
+        return error as { code: string; message: string; details: Record<string, unknown> };
+      }
+      throw new Error('not refused');
+    };
+    const declined = await refusal({ error: 'access_denied', errorDescription: 'The user denied the request' });
+    assert.deepEqual([declined.code, declined.details['why'], declined.details['said']], ['oauth.provider_error', 'declined', 'The user denied the request']);
+    assert.match(declined.message, /allow it/);
+    const app = await refusal({ error: 'invalid_request', errorDescription: 'redirect_uri does not match the registered redirect URL' });
+    assert.deepEqual([app.code, app.details['why']], ['oauth.provider_error', 'redirect']);
+    // A scope the system no longer has is the connector's. This connector was not written by Silo (and the builder is not
+    // running here), so nothing is corrected: the person is told it is a ticket's, with what the system said.
+    const retired = await refusal({ error: 'invalid_scope', errorDescription: 'The scope contacts.read has been replaced by more specific scopes and is no longer available.' });
+    assert.deepEqual([retired.code, retired.details['why'], retired.details['repairing']], ['oauth.connector_refused', 'scope', false]);
+    assert.equal(retired.details['said'], 'The scope contacts.read has been replaced by more specific scopes and is no longer available.');
+    assert.match(retired.message, /ticket/);
+    const recorded = (await cell.migrate.query(
+      `select payload->'detail' as d from platform.outbox where organisation_id = $1 and payload->>'event' = 'oauth_flow_completed' order by seq desc limit 3`, [cell.org]))
+      .rows.map((r) => [r.d.fault, r.d.repairing]);
+    assert.deepEqual(recorded, [['scope', false], ['redirect', false], ['declined', false]]);
+  });
 });
 
 describe('Silo-registered clients (spec 15.4, 15.5)', () => {

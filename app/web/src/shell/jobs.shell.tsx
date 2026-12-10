@@ -36,6 +36,8 @@ const KINDS: Record<string, { what: string; place?: (j: Job) => string | undefin
   connector_probe: { what: 'Reading and testing a new connection', place: (j) => connectionPlace(j.subject['connectionId']) },
   connector_rebuild: { what: 'Reading a connection again', place: (j) => connectionPlace(j.subject['connectionId']) },
   connector_carry_on: { what: 'Finishing a connection whose tests passed', place: (j) => connectionPlace(j.subject['connectionId']) },
+  // D431: a sign-in the system refused for the connector's fault, corrected from its documentation.
+  connector_sign_in_repair: { what: 'Correcting how a connection signs in', place: (j) => connectionPlace(j.subject['connectionId']) },
   // D428: several systems at once: each opens on the list, where every system says what it needs.
   connector_batch: { what: 'Finding and connecting the systems you listed', place: (j) => batchPlace(j.subject['batchId']) },
   connector_batch_item: { what: 'Finding and connecting a system on your list', place: (j) => batchPlace(j.subject['batchId']) },

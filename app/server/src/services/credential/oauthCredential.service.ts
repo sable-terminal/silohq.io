@@ -24,6 +24,7 @@ import { AppError } from '../../utils/errors.util.ts';
 import { uuidv7 } from '../../utils/id.util.ts';
 import { recordConnectEvent } from '../connect-registry/connectEvents.service.ts';
 import type { Caller, ConnectionCredentials } from './connectionCredential.service.ts';
+import { providerWords } from '../../utils/signInFault.util.ts';
 
 export interface OAuthCredentialDeps {
   keys: KeyRing;
@@ -120,7 +121,11 @@ export function createOAuthCredentials(deps: OAuthCredentialDeps) {
       const error = typeof (parsed as { error?: unknown })?.error === 'string' ? (parsed as { error: string }).error : '';
       const code = /^[a-z_]{1,40}$/.test(error) ? error : 'unknown';
       if (response.status === 400 || response.status === 401) {
-        throw new AppError('unauthenticated', 'the provider refused the grant; reconnect the connection', { code: 'oauth.grant_refused', details: { error: code } });
+        // D431: with what it said, kept short and safe, for whose it is to put right (a scope it no longer has is the connector's).
+        const said = providerWords(parsed);
+        throw new AppError('unauthenticated', 'the provider refused the grant; reconnect the connection', {
+          code: 'oauth.grant_refused', details: { error: code, ...(said === undefined ? {} : { said }) },
+        });
       }
       throw new AppError('upstream', 'the provider\'s token endpoint failed', { code: 'oauth.token_endpoint_failed', details: { status: response.status } });
     }

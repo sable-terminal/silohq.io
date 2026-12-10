@@ -9,7 +9,7 @@
 
 import {
   confirmBuild as confirm, draftConnector as draft, getBuild as get, getConnectorDraft as readDraft, previewBuild as preview, probeBuild as probe,
-  rebuildConnection as rebuild,
+  rebuildConnection as rebuild, repairSignIn,
   startConnectorDraft as startDraft,
 } from '../connector-builder/build.contract.ts';
 import {
@@ -43,6 +43,13 @@ export const getConnectorDraft = definePublicRoute({
   name: 'getConnectorDraft', method: 'GET', path: '/connect/drafts/:draftId', session: 'complete', permission: build,
   params: readDraft.params, response: readDraft.response,
   forwards: readDraft, call: (input) => ({ params: input.params }), reply: (output) => output,
+});
+
+/** D431: what the provider's sign-in page said when it refused, as the person saw it (a provider that never returns to Silo). */
+export const reportSignInRefusal = definePublicRoute({
+  name: 'reportSignInRefusal', method: 'POST', path: '/connect/builds/:connectionId/sign-in-repairs', session: 'complete', permission: build,
+  params: repairSignIn.params, body: z.strictObject({ said: z.string().trim().min(1).max(2_000) }), response: repairSignIn.response, status: 202,
+  forwards: repairSignIn, call: (input) => ({ params: input.params, body: { said: input.body.said, source: 'person' as const } }), reply: (output) => output,
 });
 
 /** D378: "Read it again" on a connection in use. */
@@ -177,7 +184,7 @@ export const testConnectorBatch = definePublicRoute({
 });
 
 export const BUILDER_ROUTES = [
-  draftConnector, startConnectorDraft, getConnectorDraft, probeBuild, rebuildConnection, getBuild, previewBuild, confirmBuild, validateDraft, convertDraft, importDraft, tryDraft, publishDraft, setBuildSecrets,
+  draftConnector, startConnectorDraft, getConnectorDraft, probeBuild, rebuildConnection, reportSignInRefusal, getBuild, previewBuild, confirmBuild, validateDraft, convertDraft, importDraft, tryDraft, publishDraft, setBuildSecrets,
   inferConnection, startConnectionInference, readConnectionInference, listConnectorVersions, getConnectorDocument,
   startConnectorBatch, listConnectorBatches, getConnectorBatch, changeConnectorBatchItem, testConnectorBatch,
 ] as const;

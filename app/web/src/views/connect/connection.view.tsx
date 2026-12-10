@@ -40,7 +40,7 @@ import { settingUp, SetupSteps } from './setupSteps.view.tsx';
 import { SetupQuestions } from './setupQuestions.view.tsx';
 import { Understanding } from './understanding.view.tsx';
 import { SettingsForm } from './settings.view.tsx';
-import { chosenWay, ChooseSignIn, needsWay, wayOf } from './signInWays.view.tsx';
+import { chosenWay, ChooseSignIn, needsWay, SignInRefused, wayOf } from './signInWays.view.tsx';
 import { hrefWith } from '../../utils/href.util.ts';
 import { typeHref } from '../../navigation/links.navigation.ts';
 import { goToSignIn } from '../../utils/signInReturn.util.ts';
@@ -526,7 +526,10 @@ function WayCredentials({ connection, setup, onSaved }: { connection: Connection
                   : `Renewing the sign-in failed, so Silo cannot read ${connection.provider} until someone signs in again.`)
                 : (own ? `You have not signed in to your own ${connection.provider} account yet, so it reads nothing for you. You are sent to ${connection.provider} to allow access, then brought back here.`
                   : `You are sent to ${connection.provider} to allow access, then brought back here. Silo keeps the sign-in sealed.`)}</p>
-              <Button variant="primary" icon="external" pending={oauth.pending} blocked={oauth.blocked} onClick={() => void signIn()}>{own ? `Sign in with your ${connection.provider} account` : `Sign in to ${connection.provider}`}</Button>
+              <div className={styles.row}>
+                <Button variant="primary" icon="external" pending={oauth.pending} blocked={oauth.blocked} onClick={() => void signIn()}>{own ? `Sign in with your ${connection.provider} account` : `Sign in to ${connection.provider}`}</Button>
+                <SignInRefused connection={connection} />
+              </div>
             </div>
           )}
           {oauth.error !== undefined ? <ErrorMessage error={oauth.error} /> : null}

@@ -45,7 +45,9 @@ export interface Page { title: string; text: string }
 export interface Feedback {
   manifest: string;
   /** D429: a refused answer (out of shape, or cut off) and what the tests found are said as such, never asked again blind. */
-  heading: 'The checks it failed' | 'What Silo found when it read it' | 'What its tests found' | 'Why your last answer was refused';
+  heading: 'The checks it failed' | 'What Silo found when it read it' | 'What its tests found' | 'Why your last answer was refused'
+    // D431: a sign-in the system refused, in its own words.
+    | 'What the system said when signing in';
   found: string[];
 }
 

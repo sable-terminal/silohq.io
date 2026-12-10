@@ -39,6 +39,7 @@ import {
   checkDeadline, classify, coerce, getPath, limited, rowsBound, SourceError, withRetries, type ErrorInput, type ProtocolEngine, type ReadContext, type Row,
 } from '../../engine.service.ts';
 import { decodeFeed, isFeed } from './feed.protocol.ts';
+import { providerWords } from '../../../../utils/signInFault.util.ts';
 
 /** HTTP's own meanings, after the manifest's rules (spec 14.5 errors.defaults: http_standard). */
 const RATE_LIMIT_WORDS = /rate[\s_-]?limit|ratelimit|quota exceeded|too many requests/i;
@@ -373,7 +374,9 @@ export async function sendOnce(ctx: ReadContext, request: Request, options: { fi
       await ctx.refresh();
       continue;
     }
-    throw new SourceError(error.meaning, { status: response.status }, error.retryAfterMs);
+    // D431: a refused sign-in carries what the system said, kept short and safe, for whose it is to put right.
+    const said = error.meaning === 'auth' ? providerWords(body ?? text) : undefined;
+    throw new SourceError(error.meaning, { status: response.status, ...(said === undefined ? {} : { said }) }, error.retryAfterMs);
   }
 }
 

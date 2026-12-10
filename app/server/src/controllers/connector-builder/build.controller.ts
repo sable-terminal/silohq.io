@@ -1,7 +1,7 @@
 // connector-builder's endpoints: parsed input to the AI builder and back.
 
 import type {
-  confirmBuild, draftConnector, getBuild, getConnectorDraft, previewBuild, probeBuild, rebuildConnection, startConnectorDraft,
+  confirmBuild, draftConnector, getBuild, getConnectorDraft, previewBuild, probeBuild, rebuildConnection, repairSignIn, startConnectorDraft,
 } from '../../contracts/connector-builder/build.contract.ts';
 import type { RouteHandlers } from '../../infra/http.infra.ts';
 import type { ConnectorBuilder } from '../../services/connector-builder/builder.service.ts';
@@ -33,6 +33,9 @@ export function buildController(builder: ConnectorBuilder) {
       resultRef: (out) => out.connectionId,
       replay: (ref, ctx) => builder.get(ctx, ref!),
     } satisfies RouteHandlers<typeof rebuildConnection>,
+    repairSignIn: {
+      handle: ({ params, body }, ctx) => builder.repairSignIn(ctx, params.connectionId, body),
+    } satisfies RouteHandlers<typeof repairSignIn>,
     getBuild: {
       handle: ({ params }, ctx) => builder.get(ctx, params.connectionId),
     } satisfies RouteHandlers<typeof getBuild>,

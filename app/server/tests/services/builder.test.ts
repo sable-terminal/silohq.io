@@ -24,7 +24,7 @@ import { after, before, describe, test } from 'node:test';
 import { readObject } from '../../src/contracts/connect-runtime/read.contract.ts';
 import { createConnection, getConnection, setConnectionSecrets } from '../../src/contracts/connect-registry/connection.contract.ts';
 import { createConnector, createManifestVersion, getConnectorSetup, getManifestVersion } from '../../src/contracts/connect-registry/connector.contract.ts';
-import { confirmBuild, draftConnector, getBuild, getConnectorDraft, previewBuild, probeBuild, rebuildConnection, startConnectorDraft, type BuildView } from '../../src/contracts/connector-builder/build.contract.ts';
+import { confirmBuild, draftConnector, getBuild, getConnectorDraft, previewBuild, probeBuild, rebuildConnection, repairSignIn, startConnectorDraft, type BuildView } from '../../src/contracts/connector-builder/build.contract.ts';
 import { manifestSchema, type Manifest } from '../../src/contracts/connect/manifest.contract.ts';
 import { getManifest as getOntologyManifest } from '../../src/contracts/ontology/manifest.contract.ts';
 import { getConformanceRun, startConformanceRun } from '../../src/contracts/conformance/conformance.contract.ts';
@@ -148,6 +148,10 @@ function modelAnswer(body: string): unknown {
       { title: 'Remembered', detail: 'A step citing a page it was not given keeps no address.', url: 'https://elsewhere.example/old-console' }], source: `${tasks.url}/guides/api-keys`, missing: null };
   }
   const answer = (manifest: unknown, guide: object | null = null) => ({ manifest, maker: 'Example Tasks Ltd', connectGuides: guide === null ? [] : [{ way: 'sign_in', ...guide }], read: [], cannot: [] });
+  // D431: a refused sign-in, corrected from the documentation: the header the key goes in.
+  if (body.includes('What the system said when signing in')) {
+    return answer({ ...FIXED, auth: FIXED.auth.map((a) => ({ ...a, fields: a.fields.map((f) => ({ ...f, key: 'X-Tasks-Key' })) })) });
+  }
   if (body.includes('What Silo found when it read it')) return answer(FIXED);
   if (body.includes('The checks it failed')) return answer(WRONG, GUIDE);
   if (body.includes('TASKS REFERENCE')) return answer(INVALID);
@@ -699,6 +703,32 @@ describe('from pasted documentation, the model writing the manifest (Tasks; D364
   test('someone else\'s build is theirs: refused without connection.manage where it is owned', async () => {
     const other = await cell.member('other@acme.example', 'Member', 'sales');
     await assert.rejects(gateway().call(getBuild, { params: { connectionId: build.connectionId } }, cell.as(other)), { code: 'build.not_permitted' });
+  });
+
+  test('D431: a sign-in refused for the connector\'s fault is corrected from its documentation; the person\'s is said back to them', async () => {
+    const person = await gateway().call(repairSignIn, { params: { connectionId: build.connectionId }, body: { said: 'The user denied the request.', source: 'person' } },
+      cell.as(member));
+    assert.equal(person.outcome, 'person');
+    assert.match(person.fix ?? '', /allow it/);
+    const before = await currentManifest(build.connectionId, member);
+    const asked = modelRequests.length;
+    const out = await gateway().call(repairSignIn, {
+      params: { connectionId: build.connectionId }, body: { said: 'The scope tasks.read is no longer available: send the key as X-Tasks-Key.', source: 'person' },
+    }, cell.as(member));
+    assert.deepEqual(out, { outcome: 'repairing', fix: null });
+    let after = before;
+    for (let i = 0; i < 600 && JSON.stringify(after.auth) === JSON.stringify(before.auth); i++) {
+      await sleep(100);
+      after = await currentManifest(build.connectionId, member);
+    }
+    assert.equal(after.auth.fields[0]?.key, 'X-Tasks-Key', 'how it signs in is corrected');
+    assert.deepEqual(after.objects, before.objects, 'nothing else changes');
+    assert.ok(modelRequests.slice(asked).some((r) => r.includes('What the system said when signing in') && r.includes('The scope tasks.read is no longer available')),
+      'the writer is told what the system said');
+    const view = await gateway().call(getBuild, { params: { connectionId: build.connectionId } }, cell.as(member));
+    const last = view.stages.at(-1)!;
+    assert.deepEqual([last.stage, last.status, (last.errors as { code: string }).code], ['probe', 'failed', 'build.sign_in_corrected']);
+    assert.deepEqual((last.findings as { signIn: { changes: string[] } }).signIn.changes, ['it asks for corrected keys']);
   });
 
   test('D368: from an address, every page of its section is read and the connector written in the background, each step said; the maker as the documentation names it', async () => {

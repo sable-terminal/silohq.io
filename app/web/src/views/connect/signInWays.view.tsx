@@ -8,7 +8,8 @@
 import { useState } from 'react';
 import type { Output } from '../../api/client.api.ts';
 import { Button } from '../../components/button.component.tsx';
-import { ConfirmDialog } from '../../components/dialog.component.tsx';
+import { ConfirmDialog, Dialog } from '../../components/dialog.component.tsx';
+import { FormActions, TextArea } from '../../components/field.component.tsx';
 import { ErrorMessage } from '../../components/states.component.tsx';
 import { useToast } from '../../components/toast.component.tsx';
 import { useMutation } from '../../data/query.data.ts';
@@ -103,3 +104,42 @@ export function ChooseSignIn({ connection, setup, onChosen }: { connection: Conn
     </>
   );
 }
+
+/**
+ * D431: a provider whose sign-in page refused and never sent the person back to Silo (a scope it no longer has, say): the
+ * person says what the page showed, and Silo reads whose it is to put right. The connector's, where Silo wrote it, Silo
+ * corrects and says when to sign in again; the person's is said back to them with what to change.
+ */
+export function SignInRefused({ connection }: { connection: Connection }) {
+  const say = useToast();
+  const report = useMutation('reportSignInRefusal', { invalidates: ['getBuild', 'listMyBackgroundJobs'] });
+  const [open, setOpen] = useState(false);
+  const [said, setSaid] = useState('');
+  const [answer, setAnswer] = useState<string | undefined>(undefined);
+  const send = async () => {
+    const r = await report.run({ params: { connectionId: connection.id }, body: { said } });
+    if (!r.ok) return;
+    if (r.data.outcome === 'repairing') {
+      say(`Silo is correcting how ${connection.name} signs in. It tells you when to sign in again.`);
+      setOpen(false);
+      setSaid('');
+    } else {
+      setAnswer(r.data.fix ?? undefined);
+    }
+  };
+  return (
+    <>
+      <Button variant="ghost" size="sm" onClick={() => { setAnswer(undefined); setOpen(true); }}>{connection.provider} showed an error instead?</Button>
+      <Dialog open={open} onClose={() => setOpen(false)} title={`What did ${connection.provider} say?`}
+        description={`Copy the message ${connection.provider} showed when it refused, and Silo works out what to change: its own connector, or something at ${connection.provider}.`}>
+        <TextArea label="What it said" rows={4} value={said} onChange={(e) => setSaid(e.target.value)} hint="Leave out anything private: Silo needs only the message." />
+        {answer !== undefined ? <p className={styles.muted} role="status">{answer}</p> : null}
+        {report.error !== undefined ? <ErrorMessage error={report.error} /> : null}
+        <FormActions>
+          <Button variant="primary" pending={report.pending} blocked={report.blocked} disabled={said.trim() === ''} onClick={() => void send()}>Work out what to change</Button>
+        </FormActions>
+      </Dialog>
+    </>
+  );
+}
+

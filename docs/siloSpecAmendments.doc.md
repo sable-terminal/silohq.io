@@ -1071,3 +1071,17 @@ more powerful and customisable pieces". The programme is docs/siloAppBuilder.doc
 - **Writing**: amends 16.3. The writer gives every way the documentation gives, by the scope names it
   gives now, and the steps for each way that needs them.
 
+## A refused sign-in, read and corrected (D431, 2026-12-10)
+
+- **What the system said**: amends 15.3 and 14.5. A refused sign-in keeps what the system said
+  (the OAuth error and its description, a token endpoint's error, a refused read's reply), at most
+  400 characters, with any long opaque run and any value pattern removed. It is shown to the person
+  and given to the writer; it is never a secret or a record value.
+- **Whose it is**: a scope the system no longer has or never had, or one a request needed that the
+  connector did not ask for, is the connector's; anything else is the person's, said to them with
+  what to change. `oauth_flow_completed` records the closed-set reason.
+- **Correcting**: amends 16.3. On a connector Silo wrote whose connection is still being set up,
+  the connector's fault is corrected from its documentation as a background job, the refused way's
+  sign-in only; never to a host the person was not shown. The person is told what changed and signs
+  in again. A connection in use, or a connector Silo did not write, is told to raise a ticket.
+

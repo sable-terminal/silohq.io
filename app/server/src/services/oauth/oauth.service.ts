@@ -35,6 +35,8 @@ import { AppError, isAppError } from '../../utils/errors.util.ts';
 import { uuidv7 } from '../../utils/id.util.ts';
 import { sleep } from '../../utils/time.util.ts';
 import { recordConnectEvent } from '../connect-registry/connectEvents.service.ts';
+import { repairSignIn } from '../../contracts/connector-builder/build.contract.ts';
+import { PERSON_FIX, providerWords, signInFault } from '../../utils/signInFault.util.ts';
 
 export interface OAuthDeps {
   databases: Databases;
@@ -287,7 +289,7 @@ export async function startFlow(deps: OAuthDeps, ctx: Context, connectionId: str
   return { authorisationUrl: url.toString(), expiresAt };
 }
 
-export async function completeFlow(deps: OAuthDeps, ctx: Context, input: { state: string; code?: string | undefined; error?: string | undefined })
+export async function completeFlow(deps: OAuthDeps, ctx: Context, input: { state: string; code?: string | undefined; error?: string | undefined; errorDescription?: string | undefined })
   : Promise<{ organisationId: string; connectionId: string; grantedScopes: string[] }> {
   const invalid = new AppError('unauthenticated', 'this sign-in link is not valid; start connecting again', { code: 'oauth.state_invalid' });
   const stateHash = sha256(input.state);
@@ -301,23 +303,67 @@ export async function completeFlow(deps: OAuthDeps, ctx: Context, input: { state
     (db) => oauthPendingFlowRepo.findByKey(db, { organisationId: consumed.organisationId, stateHash }), { readOnly: true });
   if (!flow) throw invalid;
   const request: RequestContext = { organisationId: flow.organisationId, membershipId: flow.membershipId, sessionId: flow.sessionId };
+  const { manifest } = await loadConnection(deps, request, flow.connectionId);
   if (input.error !== undefined || input.code === undefined) {
     const error = /^[a-z_]{1,40}$/.test(input.error ?? '') ? input.error! : 'unknown';
-    await event(deps, request, ctx.correlationId, 'oauth_flow_completed', 'connection', flow.connectionId, { outcome: 'provider_error', error });
-    throw new AppError('forbidden', 'the provider did not authorise the connection', { code: 'oauth.provider_error', details: { error } });
+    throw await refused(deps, request, ctx.correlationId, flow.connectionId, {
+      error, said: providerWords({ error_description: input.errorDescription, error: input.error }), source: 'authorise', asked: manifest.auth.scopes,
+    });
   }
-  const { manifest } = await loadConnection(deps, request, flow.connectionId);
   const client = await resolveClient(deps, request, flow.connectorId, manifest.auth);
-  const result = await deps.services.call(exchangeAuthorisationCode, {
-    body: {
-      connectionId: flow.connectionId, code: input.code, redirectUri: redirectUri(deps), stateHash: stateHash.toString('hex'),
-      verifierSealed: flow.pkceVerifierSealed === null ? null : flow.pkceVerifierSealed.toString('base64'), client,
-    },
-  }, { request, correlationId: ctx.correlationId });
+  let result;
+  try {
+    result = await deps.services.call(exchangeAuthorisationCode, {
+      body: {
+        connectionId: flow.connectionId, code: input.code, redirectUri: redirectUri(deps), stateHash: stateHash.toString('hex'),
+        verifierSealed: flow.pkceVerifierSealed === null ? null : flow.pkceVerifierSealed.toString('base64'), client,
+      },
+    }, { request, correlationId: ctx.correlationId });
+  } catch (e) {
+    // D431: a token endpoint that refused the grant, read for whose it is to put right.
+    if (!isAppError(e) || e.code !== 'oauth.grant_refused') throw e;
+    const error = typeof e.details['error'] === 'string' && /^[a-z_]{1,40}$/.test(e.details['error']) ? e.details['error'] : 'unknown';
+    throw await refused(deps, request, ctx.correlationId, flow.connectionId, {
+      error, said: typeof e.details['said'] === 'string' ? e.details['said'] : undefined, source: 'token', asked: manifest.auth.scopes,
+    });
+  }
   await event(deps, request, ctx.correlationId, 'oauth_flow_completed', 'connection', flow.connectionId, {
     outcome: 'connected', scopes: result.grantedScopes.length,
   });
   return { organisationId: flow.organisationId, connectionId: flow.connectionId, grantedScopes: result.grantedScopes };
+}
+
+/**
+ * D431: a sign-in the provider refused, read for whose it is to put right. The connector's (a scope the system no longer
+ * has, say) goes to the builder, which corrects a connector Silo wrote while its connection is being set up; the person's
+ * is said to them, with what to change. Recorded either way, with the closed-set reason.
+ */
+async function refused(deps: OAuthDeps, request: RequestContext, correlationId: string, connectionId: string, input: {
+  error: string; said: string | undefined; source: 'authorise' | 'token'; asked: readonly string[];
+}): Promise<AppError> {
+  const fault = signInFault({ error: input.error, said: input.said, asked: input.asked });
+  let repair: { outcome: string; fix: string | null } | undefined;
+  if (fault.whose === 'connector') {
+    try {
+      repair = await deps.services.call(repairSignIn, {
+        params: { connectionId },
+        body: { said: input.said ?? input.error, ...(input.error === 'unknown' ? {} : { error: input.error }), source: input.source },
+      }, { request, correlationId });
+    } catch (error) {
+      if (!isAppError(error)) throw error;
+      repair = undefined;
+    }
+  }
+  const repairing = repair?.outcome === 'repairing';
+  await event(deps, request, correlationId, 'oauth_flow_completed', 'connection', connectionId, {
+    outcome: 'provider_error', error: input.error, fault: fault.why, repairing,
+  });
+  const details = { error: input.error, why: fault.why, connectionId, repairing, ...(input.said === undefined ? {} : { said: input.said }) };
+  if (fault.whose === 'connector') {
+    return new AppError('forbidden', repairing ? 'Silo is correcting how this connector signs in; it tells you when to sign in again'
+      : repair?.fix ?? 'The connector asks for something the system refused: raise a ticket with what it said', { code: 'oauth.connector_refused', details });
+  }
+  return new AppError('forbidden', PERSON_FIX[fault.why as keyof typeof PERSON_FIX], { code: 'oauth.provider_error', details });
 }
 
 export async function refreshToken(deps: OAuthDeps, ctx: Context, connectionId: string): Promise<{ expiresAt: string | null }> {

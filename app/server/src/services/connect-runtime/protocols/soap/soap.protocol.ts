@@ -24,6 +24,7 @@ import { expandPath } from '../graphql/graphql.protocol.ts';
 import { recordsAt } from '../graphql/query.protocol.ts';
 import { httpStandard } from '../rest/rest.protocol.ts';
 import { buildEnvelope, faultOf, framing, readEnvelope, type SoapVersion } from './envelope.protocol.ts';
+import { providerWords } from '../../../../utils/signInFault.util.ts';
 
 /** 401, 403 and 429 by HTTP; then a Fault by its code; then HTTP's meaning. */
 export function soapStandard(input: ErrorInput): ErrorMeaning | undefined {
@@ -80,7 +81,9 @@ export async function sendOnce(ctx: ReadContext, version: SoapVersion, source: P
       await ctx.refresh();
       continue;
     }
-    throw new SourceError(error.meaning, { status: response.status }, error.retryAfterMs);
+    // D431: a refused sign-in carries what the system said, kept short and safe, for whose it is to put right.
+    const said = error.meaning === 'auth' ? providerWords(response.body) : undefined;
+    throw new SourceError(error.meaning, { status: response.status, ...(said === undefined ? {} : { said }) }, error.retryAfterMs);
   }
 }
 

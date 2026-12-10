@@ -8,7 +8,7 @@
 
 import { useRouter } from 'next/navigation';
 import { useEffect, useRef, useState } from 'react';
-import type { Output } from '../../api/client.api.ts';
+import { isApiError, type Output } from '../../api/client.api.ts';
 import { LinkButton } from '../../components/button.component.tsx';
 import { Page } from '../../components/page.component.tsx';
 import { EmptyState, ErrorState, Loading } from '../../components/states.component.tsx';
@@ -18,6 +18,33 @@ import { hrefWith } from '../../utils/href.util.ts';
 import { takeSignInReturn } from '../../utils/signInReturn.util.ts';
 
 type Outcome = { ok: true; data: Output<'completeOAuthFlow'> } | { ok: false; error: unknown } | { ok: false; missing: true };
+
+/**
+ * D431: a sign-in the system refused: what it said, and whose it is to put right. The connector's (a scope it no longer
+ * has, say) Silo corrects where it wrote the connector; the person's (declined, the app's ID or return address) is said
+ * to them with what to change.
+ */
+function refusalOf(error: unknown): { connectionId: string | undefined; said: string | undefined; repairing: boolean; connector: boolean; fix: string } | undefined {
+  if (!isApiError(error) || (error.code !== 'oauth.connector_refused' && error.code !== 'oauth.provider_error')) return undefined;
+  const text = (v: unknown) => (typeof v === 'string' && v !== '' ? v : undefined);
+  return {
+    connectionId: text(error.details['connectionId']), said: text(error.details['said']), repairing: error.details['repairing'] === true,
+    connector: error.code === 'oauth.connector_refused', fix: error.message,
+  };
+}
+
+function Refused({ refusal }: { refusal: NonNullable<ReturnType<typeof refusalOf>> }) {
+  const back = refusal.connectionId === undefined ? '/connect/connections/' : hrefWith('/connect/connections/', { connection: refusal.connectionId, tab: 'setup' });
+  return (
+    <EmptyState icon={refusal.repairing ? 'refresh' : 'warning'} title={refusal.repairing ? 'Silo is correcting how it signs in' : 'The system refused the sign-in'}
+      action={<LinkButton href={back} variant="primary">Back to the connection</LinkButton>}>
+      {refusal.said !== undefined ? <>It said: &ldquo;{refusal.said}&rdquo;. </> : null}
+      {refusal.repairing
+        ? 'That is the connector\u2019s to put right, not yours: Silo is correcting it from the system\u2019s documentation, and tells you when to sign in again.'
+        : refusal.fix}
+    </EmptyState>
+  );
+}
 
 export function OAuthReturn() {
   const { api } = useData();
@@ -33,6 +60,8 @@ export function OAuthReturn() {
     const state = params.get('state');
     const code = params.get('code');
     const error = params.get('error');
+    // D431: what the provider said, for Silo to tell whose a refusal is to put right.
+    const description = params.get('error_description');
     // The code is single use and a credential while it lives: it leaves the address and the history at once.
     window.history.replaceState(null, '', window.location.pathname);
     if (state === null) {
@@ -40,7 +69,7 @@ export function OAuthReturn() {
       return;
     }
     const back = takeSignInReturn();
-    api.call('completeOAuthFlow', { body: { state, ...(code === null ? {} : { code }), ...(error === null ? {} : { error: error.slice(0, 200) }) } }).then(
+    api.call('completeOAuthFlow', { body: { state, ...(code === null ? {} : { code }), ...(error === null ? {} : { error: error.slice(0, 200) }), ...(description === null ? {} : { errorDescription: description.slice(0, 2_000) }) } }).then(
       (data) => {
         if (back === undefined) {
           setOutcome({ ok: true, data });
@@ -64,7 +93,7 @@ export function OAuthReturn() {
         <EmptyState icon="warning" title="Nothing to finish" action={<LinkButton href="/connect/connections/" icon="plug">Connections</LinkButton>}>
           This address carries no sign-in. Start again from the connection's Settings and credentials.
         </EmptyState>
-      ) : (
+      ) : refusalOf(outcome.error) !== undefined ? <Refused refusal={refusalOf(outcome.error)!} /> : (
         <ErrorState error={outcome.error} what="The sign-in" />
       )}
     </Page>

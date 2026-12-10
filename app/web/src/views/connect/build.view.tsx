@@ -28,7 +28,7 @@ import { humanise, plural } from '../../utils/format.util.ts';
 import { hrefWith } from '../../utils/href.util.ts';
 import { goToSignIn } from '../../utils/signInReturn.util.ts';
 import { ApplicationSetup } from './beforeConnect.view.tsx';
-import { chosenWay, ChooseSignIn, needsWay, wayOf } from './signInWays.view.tsx';
+import { chosenWay, ChooseSignIn, needsWay, SignInRefused, wayOf } from './signInWays.view.tsx';
 import { Rows, SandboxSecrets } from './buildParts.view.tsx';
 import { sayReason } from './testReasons.view.ts';
 import { SettingsForm } from './settings.view.tsx';
@@ -56,6 +56,16 @@ function stopped(stage: Stage | undefined, provider: string): string {
   if (code === 'build.probe_empty') return `None of its objects could be read from ${provider}.`;
   if (code === 'build.conformance_timeout') return 'Its tests did not finish in time.';
   if (code === 'build.running') return 'It is already being read.';
+  // D431: a refused sign-in, said as the system said it; corrected by Silo where it was the connector's to put right.
+  const findings = (stage?.findings ?? null) as { signIn?: { said?: string; changes?: string[] }; dropped?: { said?: string }[] } | null;
+  if (code === 'build.sign_in_corrected') {
+    const changes = findings?.signIn?.changes ?? [];
+    return `${provider} refused how Silo asked to sign in${findings?.signIn?.said !== undefined ? ` ("${findings.signIn.said}")` : ''}. Silo corrected it from ${provider}'s documentation${changes.length > 0 ? `: ${changes.join('; ')}` : ''}. Sign in again, then read it again.`;
+  }
+  if (code === 'build.sign_in_refused') {
+    const said = findings?.dropped?.find((d) => d.said !== undefined)?.said;
+    return `${provider} refused the keys or sign-in given${said !== undefined ? `: "${said}"` : ''}. Check them at ${provider}, give them again, then read it again.`;
+  }
   const said = sayReason('failed', `error:${code}`);
   return said.fix !== undefined ? `${said.says}. ${said.fix}` : `It stopped (${code.replaceAll('_', ' ')}). Try again; if it stops again, contact support.`;
 }
@@ -264,7 +274,12 @@ export function BuildSteps({ connectionId }: { connectionId: string }) {
       } : {
         id: 'signed-in', title: `Signed in to ${provider}`, state: held > 0 ? 'failed' : ready ? 'todo' : 'waiting',
         detail: held > 0 ? `Renewing the sign-in failed. Sign in to ${provider} again.` : `You go to ${provider} to allow access, then come back here.`,
-        action: ready ? <Button variant="primary" icon="external" pending={signIn.pending} blocked={signIn.blocked} onClick={() => void startSignIn()}>Sign in to {provider}</Button> : undefined,
+        action: ready ? (
+          <span className={styles.row}>
+            <Button variant="primary" icon="external" pending={signIn.pending} blocked={signIn.blocked} onClick={() => void startSignIn()}>Sign in to {provider}</Button>
+            {connection.data !== undefined ? <SignInRefused connection={connection.data} /> : null}
+          </span>
+        ) : undefined,
         body: signIn.error !== undefined ? <ErrorMessage error={signIn.error} /> : undefined,
       });
     } else {

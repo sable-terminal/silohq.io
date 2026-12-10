@@ -384,6 +384,27 @@ request.
     by the scope names it gives now; the steps from a provider's setup pages are written for each way.
     A choice is for systems reached over HTTP from the cell: through the Silo Agent a system has one
     login.
+53. **D431 A refused sign-in is read, and the connector's fault corrected** (done, 10 December
+    2026). Tommy: "silo needs to be able to recognise what doesnt work anymore and change it
+    dynamically so every connector works after test". When a system refuses a sign-in, what it
+    said is kept, short and with anything that could be a secret or a value removed
+    (`providerWords`): the provider's sign-in page's error and description, its token endpoint's,
+    and a refused read's reply (REST, GraphQL and SOAP engines). Whose it is to put right is read
+    from that (`signInFault`): a scope the system no longer has or never had, or one a request
+    needed that the connector did not ask for, is the connector's; declining, wrong keys, the app's
+    ID or secret, or the app lacking Silo's return address is the person's. The person's is said
+    to them with what to change. The connector's, on a connector Silo wrote whose connection is
+    still being set up, is corrected in the background (`connector_sign_in_repair`): the writer is
+    given what the system said, the scopes that way asks for and the documentation's parts on
+    signing in, and only that way's sign-in is taken from its answer. A correction that changes
+    nothing, or would send the person or their secrets to a host they were not shown, is not taken.
+    The connection moves to the corrected version, and its build says what changed and that the
+    person signs in again. Reading a new connection whose every object is refused for the
+    connector's fault is corrected the same way. A provider whose page refuses and never returns
+    to Silo: the person pastes what it said ("Example showed an error instead?") and Silo reads it
+    the same way. Not done: a connection already in use is told to raise a ticket rather than
+    corrected (its version moves only through a reviewed repair), and a catalogue connector is a
+    ticket's.
 
 ## Tommy's decisions (10 December 2026)
 

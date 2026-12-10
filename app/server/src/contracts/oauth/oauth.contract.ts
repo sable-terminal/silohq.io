@@ -49,6 +49,8 @@ export const completeOAuthFlow = defineContract({
     code: z.string().min(1).max(4_096).optional(),
     /** The provider's error code, when the person declined or the provider failed. */
     error: z.string().max(200).optional(),
+    /** D431: what the provider said about it (its error_description), for Silo to tell whose it is to put right. */
+    errorDescription: z.string().max(2_000).optional(),
   }),
   response: z.object({
     organisationId: z.uuid(),

@@ -33,6 +33,7 @@ export const FINISHED: Record<string, string> = {
   connector_batch_test: 'Silo has done what it can with the systems you listed',
   connector_probe: 'Silo finished reading and testing a new connection', connector_rebuild: 'Silo finished reading a connection again',
   connector_carry_on: 'Silo finished a connection whose tests passed', connector_recheck: 'Silo finished re-checking a connection',
+  connector_sign_in_repair: 'Silo looked into a refused sign-in: see what to do next',
   connector_heal_apply: 'Silo finished testing and applying a repair', conformance_run: 'Silo finished testing a connection',
   schema_inference: 'Silo finished working out what a test connection holds', text_findings: 'Silo finished reading what a system\u2019s text holds',
   text_finding_keep: 'Silo kept a table found in a system\u2019s text', ml_training: 'Silo finished training a model',

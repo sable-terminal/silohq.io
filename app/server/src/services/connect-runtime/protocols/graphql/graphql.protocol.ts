@@ -20,6 +20,7 @@ import {
 } from '../../engine.service.ts';
 import { httpStandard } from '../rest/rest.protocol.ts';
 import { buildQuery, recordsAt } from './query.protocol.ts';
+import { providerWords } from '../../../../utils/signInFault.util.ts';
 
 // Extensions codes in common use across GraphQL servers, and the GraphQL over HTTP draft's.
 const CODES: Readonly<Record<string, ErrorMeaning>> = {
@@ -96,7 +97,9 @@ export async function sendOnce(ctx: ReadContext, path: string, query: string, va
       await ctx.refresh();
       continue;
     }
-    throw new SourceError(error.meaning, { status: response.status }, error.retryAfterMs);
+    // D431: a refused sign-in carries what the system said, kept short and safe, for whose it is to put right.
+    const said = error.meaning === 'auth' ? providerWords(body ?? response.body) : undefined;
+    throw new SourceError(error.meaning, { status: response.status, ...(said === undefined ? {} : { said }) }, error.retryAfterMs);
   }
 }
 

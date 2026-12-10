@@ -741,6 +741,7 @@ export const ROUTES = {
   renderAppPiece: { method: 'POST', path: '/api/v1/studio/apps/:appId/pieces/:widgetId', keyed: false, session: 'complete', access: 'own', writes: false, timeoutMs: 20000 },
   replaceMyFile: { method: 'PUT', path: '/api/v1/my-model/sources/:sourceId/file', keyed: true, session: 'complete', access: 'own', writes: true, timeoutMs: 120000 },
   replyToSupportTicket: { method: 'POST', path: '/api/v1/support/tickets/:ticketId/messages', keyed: false, session: 'complete', access: 'service', writes: true },
+  reportSignInRefusal: { method: 'POST', path: '/api/v1/connect/builds/:connectionId/sign-in-repairs', keyed: false, session: 'complete', access: { permission: 'connector.build' }, writes: true },
   requestAllowlistEntry: { method: 'POST', path: '/api/v1/actions/connections/:connectionId/actuation-allowlist/requests', keyed: false, session: 'complete', access: 'service', writes: true },
   requestDeclassification: { method: 'POST', path: '/api/v1/governance/declassifications', keyed: false, session: 'complete', access: { permission: 'marking.declassify' }, writes: true },
   requestOrgExport: { method: 'POST', path: '/api/v1/org-exports', keyed: false, session: 'complete', access: { permission: 'org.export' }, writes: true },
@@ -1706,6 +1707,7 @@ export interface Routes {
   renderAppPiece: typeof m34.renderAppPiece;
   replaceMyFile: typeof m39.replaceMyFile;
   replyToSupportTicket: typeof m35.replyToSupportTicket;
+  reportSignInRefusal: typeof m7.reportSignInRefusal;
   requestAllowlistEntry: typeof m2.requestAllowlistEntry;
   requestDeclassification: typeof m14.requestDeclassification;
   requestOrgExport: typeof m36.requestOrgExport;

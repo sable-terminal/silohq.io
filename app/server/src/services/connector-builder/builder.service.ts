@@ -36,7 +36,7 @@ import { applyTestedConnectionVersion } from '../../contracts/connect-registry/d
 import { findTextTables } from '../../contracts/workspace/textFinding.contract.ts';
 import { deriveAndApply } from '../../contracts/ontology/proposal.contract.ts';
 import { getConformanceRun, listConformanceRuns, startConformanceRun, type ConformanceRunView, type ConformanceTest } from '../../contracts/conformance/conformance.contract.ts';
-import { chainPlaceholders, connectGuide, MANIFEST_SCHEMA_VERSION, manifestSchema, type ConnectGuide, type Manifest, type RestSource } from '../../contracts/connect/manifest.contract.ts';
+import { chainPlaceholders, chosenAuthOption, connectGuide, MANIFEST_SCHEMA_VERSION, manifestSchema, type ConnectGuide, type Manifest, type RestSource } from '../../contracts/connect/manifest.contract.ts';
 import {
   mappingProposal, type BuildStage, type BuildView, type Documentation, type MappingProposal,
 } from '../../contracts/connector-builder/build.contract.ts';
@@ -55,6 +55,7 @@ import { backgroundJobRepo } from '../../repos/platform/index.repo.ts';
 import { enqueueJob, type JobHandler } from '../jobs/jobs.service.ts';
 import { AppError, ContractViolation, isAppError } from '../../utils/errors.util.ts';
 import { uuidv7 } from '../../utils/id.util.ts';
+import { PERSON_FIX, providerWords, signInFault } from '../../utils/signInFault.util.ts';
 import { sleep } from '../../utils/time.util.ts';
 import { recordConnectEvent } from '../connect-registry/connectEvents.service.ts';
 import { rawObject } from '../schema-inference/probeManifest.service.ts';
@@ -93,6 +94,8 @@ export const BUILDER_JOBS = {
   draft: 'connector_draft', probe: 'connector_probe', rebuild: 'connector_rebuild', carryOn: 'connector_carry_on',
   // D428, several systems at once (batch.service.ts): a list's first pass, one system found and written again, one tested.
   batch: 'connector_batch', batchItem: 'connector_batch_item', batchTest: 'connector_batch_test',
+  // D431: a sign-in the system refused for the connector's fault, corrected from its documentation.
+  signInRepair: 'connector_sign_in_repair',
 } as const;
 /** What is building a connection: a probe, a rebuild, a carry-on, or a list's test of it (D428). */
 const BUILD_JOBS = [BUILDER_JOBS.probe, BUILDER_JOBS.rebuild, BUILDER_JOBS.carryOn, BUILDER_JOBS.batchTest];
@@ -266,6 +269,31 @@ const member = (ctx: Context | Call): string => {
  */
 function signInRefused(failure: { reason: string; status?: number | undefined }): boolean {
   return failure.status === 401 || failure.status === 403 || /(^|[._])(auth|unauthori[sz]ed|forbidden|credentials?|sign_in|token_(invalid|expired)|401|403)/.test(failure.reason);
+}
+
+/** D431: the origins a way of signing in sends the person and their secrets to. */
+const authOrigins = (auth: Manifest['auth']): string[] => Object.values(auth.endpoints ?? {}).flatMap((u) => {
+  try {
+    return u === undefined ? [] : [new URL(u).origin];
+  } catch {
+    return [];
+  }
+});
+
+/** D431: what a correction changed in how a way signs in, in words a person reads. */
+function signInChanges(before: Manifest['auth'], after: Manifest['auth']): string[] {
+  const out: string[] = [];
+  const added = after.scopes.filter((x) => !before.scopes.includes(x));
+  const removed = before.scopes.filter((x) => !after.scopes.includes(x));
+  if (added.length > 0 && removed.length > 0) out.push(`it asks for ${added.join(', ')} in place of ${removed.join(', ')}`);
+  else if (added.length > 0) out.push(`it also asks for ${added.join(', ')}`);
+  else if (removed.length > 0) out.push(`it no longer asks for ${removed.join(', ')}`);
+  if (before.endpoints?.authorise !== after.endpoints?.authorise) out.push('it signs in at a corrected address');
+  if (before.endpoints?.token !== after.endpoints?.token) out.push('it fetches its token from a corrected address');
+  if (before.clientAuthentication !== after.clientAuthentication) out.push('the app proves itself in the way the system expects');
+  if (before.strategy !== after.strategy) out.push(`it signs in by ${after.strategy.replaceAll('_', ' ')}`);
+  if (JSON.stringify(before.fields) !== JSON.stringify(after.fields)) out.push('it asks for corrected keys');
+  return out.length > 0 ? out : ['how it signs in is corrected'];
 }
 
 /** D430: how a manifest signs in, whole: its first way, that way's steps, and every way it offers. */
@@ -706,7 +734,7 @@ export function createConnectorBuilder(deps: BuilderDeps) {
     try {
       const readAll = async (manifest: Manifest) => {
         const observed: InferredObject[] = [];
-        const dropped: { object: string; reason: string; status?: number }[] = [];
+        const dropped: { object: string; reason: string; status?: number; said?: string }[] = [];
         const probed: { object: string; sampled: number; filled: Record<string, number> }[] = [];
         // Objects the system would not give yet (it said to slow down, or held the request): not
         // the connector's fault, so tried again once, slower, and if still refused kept, not
@@ -729,7 +757,9 @@ export function createConnectorBuilder(deps: BuilderDeps) {
               continue;
             }
             const status = Number(error.details['status']);
-            dropped.push({ object: o.name, reason: error.code, ...(Number.isInteger(status) && status > 0 ? { status } : {}) });
+            // D431: what the system said when it refused the sign-in, kept short and safe.
+            const said = typeof error.details['said'] === 'string' ? error.details['said'] : undefined;
+            dropped.push({ object: o.name, reason: error.code, ...(Number.isInteger(status) && status > 0 ? { status } : {}), ...(said === undefined ? {} : { said }) });
           }
         }
         for (const o of later) {
@@ -773,6 +803,14 @@ export function createConnectorBuilder(deps: BuilderDeps) {
       if (probed.length === 0) {
         // D429: every object refused for its sign-in: the keys or sign-in given are wrong, which only the person can change.
         const refused = dropped.length > 0 && dropped.every(signInRefused);
+        // D431: unless what the system said makes it the connector's (a scope it needed and was not asked for, one it no
+        // longer has): then it is corrected, and the person signs in again.
+        const chosenWay = chosenAuthOption(current.manifest, connection.authOption)?.auth ?? current.manifest.auth;
+        const blamed = refused ? dropped.find((d) => d.said !== undefined && signInFault({ said: d.said, status: d.status, asked: chosenWay.scopes }).whose === 'connector') : undefined;
+        if (blamed !== undefined && parse.written !== undefined) {
+          const out = await correctSignIn(ctx, connection, { said: blamed.said! }, derivedKey(key, 'probe'));
+          if (out.corrected) return;
+        }
         await record(ctx, connectionId, current.id, 'probe', 'failed', { dropped, slow, described: true, rounds },
           { code: refused ? 'build.sign_in_refused' : 'build.probe_empty', failures: [...dropped, ...slow] });
         return;
@@ -1348,6 +1386,50 @@ export function createConnectorBuilder(deps: BuilderDeps) {
   }
 
   /**
+   * D431 (Tommy: "silo needs to be able to recognise what doesnt work anymore and change it dynamically"): a sign-in the
+   * system refused for the connector's fault, corrected from its documentation. The writer is given what the system said,
+   * the scopes it asked for and the parts of the documentation on signing in, and corrects how it signs in; only the
+   * refused way's sign-in is taken from its answer, everything else stays. A correction that changes nothing, or that would
+   * send the person or their secrets to a host they were not shown, is not taken. The connection moves to the corrected
+   * version, and its build says what changed and that the person signs in again.
+   */
+  async function correctSignIn(ctx: Call, connection: ConnectionView, input: { said: string; error?: string | undefined }, key: string)
+    : Promise<{ corrected: boolean; changes: string[] }> {
+    const parse = parseOf(await rowsOf(ctx, connection.id));
+    const current = await manifestOf(ctx, connection);
+    const chosen = chosenAuthOption(current.manifest, connection.authOption);
+    const before = chosen?.auth ?? current.manifest.auth;
+    const provider = current.manifest.identity.provider;
+    const documentation = await documentationFor(ctx, parse, []);
+    const fixed = await writeChecked(ctx, { name: current.manifest.identity.name, provider }, documentation, {
+      manifest: JSON.stringify(toWritten(current.manifest)),
+      heading: 'What the system said when signing in',
+      found: [
+        `${provider} refused the sign-in${chosen !== undefined ? ` by "${chosen.label}" (${chosen.name})` : ''}${input.error !== undefined ? `, with the error ${input.error}` : ''}. It said: "${input.said}"`,
+        `The scopes that way asks for: ${before.scopes.length > 0 ? before.scopes.join(' ') : 'none'}.`,
+        'Correct how that way signs in, from the documentation: its scopes by the names the documentation gives now, the addresses it signs in at, how the app proves itself. Change nothing else.',
+      ],
+    });
+    if (fixed.manifest === undefined) return { corrected: false, changes: [] };
+    const ways = fixed.manifest.authOptions;
+    const after = chosen !== undefined
+      ? ways?.find((o) => o.name === chosen.name)?.auth ?? (ways === undefined ? fixed.manifest.auth : undefined)
+      : ways?.find((o) => o.auth.strategy === before.strategy)?.auth ?? fixed.manifest.auth;
+    if (after === undefined || JSON.stringify(after) === JSON.stringify(before)) return { corrected: false, changes: [] };
+    // The person was shown where they sign in and where their secrets go: a correction never moves that to another host.
+    const shown = new Set([...authOrigins(before), ...hostsOf(current.manifest)]);
+    if (authOrigins(after).some((o) => !shown.has(o))) return { corrected: false, changes: [] };
+    const changes = signInChanges(before, after);
+    const next: Manifest = current.manifest.authOptions === undefined ? { ...current.manifest, auth: after } : (() => {
+      const options = current.manifest.authOptions.map((o) => (o.name === (chosen?.name ?? current.manifest.authOptions![0]!.name) ? { ...o, auth: after } : o));
+      return { ...current.manifest, authOptions: options, auth: options[0]!.auth };
+    })();
+    const saved = await saveAndFollow(ctx, connection.id, connection.connectorId, next, derivedKey(key, 'sign-in'));
+    await record(ctx, connection.id, saved.id, 'probe', 'failed', { signIn: { said: input.said, changes } }, { code: 'build.sign_in_corrected' });
+    return { corrected: true, changes };
+  }
+
+  /**
    * D364: a written manifest corrected from what reading it found: each object refused (its code
    * and status) or empty, and, for those whose first request stands alone, where that response's
    * records sit and their fields' names and types (a raw read through schema-inference, counts
@@ -1355,7 +1437,7 @@ export function createConnectorBuilder(deps: BuilderDeps) {
    */
   async function repair(ctx: Call, connectionId: string, connection: ConnectionView, current: { id: string; version: string; manifest: Manifest },
     parse: ParseFindings, read: {
-      dropped: { object: string; reason: string; status?: number }[]; empty: string[]; sparse: { object: string; sampled: number; unfilled: string[] }[];
+      dropped: { object: string; reason: string; status?: number; said?: string }[]; empty: string[]; sparse: { object: string; sampled: number; unfilled: string[] }[];
       /** D429: the tests that failed, each its class, object and reason (codes and counts). */
       tests?: readonly ConformanceTest[];
     },
@@ -1664,6 +1746,36 @@ export function createConnectorBuilder(deps: BuilderDeps) {
       return view(ctx, connection);
     },
 
+    /**
+     * D431: a sign-in the system refused, read for whose it is to put right. The connector's, on a connector Silo wrote
+     * whose connection is still being set up, is corrected in the background as whoever asked (connector_sign_in_repair);
+     * the person's is said to them with what to change. A connector Silo did not write is a ticket's; a connection in use
+     * is told so (its sign-in is corrected while it is being set up).
+     */
+    async repairSignIn(ctx: Context, connectionId: string, input: { said: string; error?: string | undefined; source: 'authorise' | 'token' | 'read' | 'person' })
+      : Promise<{ outcome: 'repairing' | 'person' | 'not_ours' | 'in_use'; fix: string | null }> {
+      const connection = await load(ctx, connectionId, 'member_or_principal');
+      const live = await manifestOf(ctx, connection);
+      const way = chosenAuthOption(live.manifest, connection.authOption)?.auth ?? live.manifest.auth;
+      // What a person pasted is kept as what a system says is: short, and nothing that could be a secret or a value.
+      const said = providerWords(input.said) ?? 'It refused the sign-in.';
+      const fault = signInFault({ error: input.error, said, asked: way.scopes });
+      if (fault.whose === 'person') return { outcome: 'person', fix: PERSON_FIX[fault.why as keyof typeof PERSON_FIX] };
+      if (connection.status !== 'draft' && connection.status !== 'probing') {
+        return { outcome: 'in_use', fix: `${connection.provider} refused how this connector asks to sign in. It is in use, so Silo has not changed it: raise a ticket with what ${connection.provider} said, and it is corrected for you.` };
+      }
+      const written = (await rowsOf(ctx, connectionId)).some((r) => r.stage === 'parse' && r.status === 'completed' && (r.findings as Partial<ParseFindings> | null)?.model === true);
+      if (!written) {
+        return { outcome: 'not_ours', fix: `${connection.provider} refused how this connector asks to sign in, and Silo did not write it: raise a ticket with what ${connection.provider} said.` };
+      }
+      await inTransaction(control, ctx.request, (db) => enqueueJob(db, ctx.request, {
+        kind: BUILDER_JOBS.signInRepair, service: 'connector-builder',
+        subject: { connectionId, said, ...(input.error === undefined ? {} : { error: input.error }), source: input.source },
+      }));
+      deps.wake?.();
+      return { outcome: 'repairing', fix: null };
+    },
+
     async get(ctx: Context, connectionId: string): Promise<BuildView> {
       const connection = await load(ctx, connectionId, 'member_or_principal');
       await carryOnIfPassed(ctx, connection);
@@ -1818,6 +1930,21 @@ export function createConnectorBuilder(deps: BuilderDeps) {
               rebuilds.delete(connectionId);
             }
             return { connectionId };
+          },
+        },
+        {
+          kind: BUILDER_JOBS.signInRepair,
+          async run(run) {
+            const ctx = asCall(run);
+            const subject = run.job.subject as { connectionId: string; said: string; error?: string };
+            const connection = await load(ctx, subject.connectionId, 'member_or_principal');
+            await run.stage('correcting');
+            const out = await correctSignIn(call(ctx), connection, { said: subject.said, ...(subject.error === undefined ? {} : { error: subject.error }) }, run.job.id);
+            // Nothing in the documentation to correct it by: said to the person, with what the system said, for a ticket.
+            if (!out.corrected) {
+              await record(call(ctx), connection.id, connection.manifestId, 'probe', 'failed', { signIn: { said: subject.said } }, { code: 'build.sign_in_uncorrected' });
+            }
+            return { connectionId: subject.connectionId, corrected: out.corrected, changes: out.changes.join('; ').slice(0, 1_000) };
           },
         },
         {
