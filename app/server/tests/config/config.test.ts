@@ -124,6 +124,21 @@ describe('configuration', () => {
     assert.equal(loadConfig({ ...sovereign, DURABLE_BUS: 'jetstream', NATS_LIVE_URL: 'nats://nats:4222' }).kms?.provider, 'vault_transit');
   });
 
+  test('D432: the setup environment is off unless configured, never on an air-gapped install, and on Kubernetes with a pinned image in production', () => {
+    assert.equal(loadConfig(base).setup, undefined);
+    const local = loadConfig({ ...base, SETUP_ENVIRONMENT: 'docker', SETUP_ALLOW_PRIVATE: 'true' }).setup;
+    assert.deepEqual([local?.kind, local?.proxyHost, local?.image], ['docker', 'host.docker.internal', 'node:24-bookworm-slim']);
+    assert.deepEqual(problemsOf({ ...base, SETUP_ENVIRONMENT: 'kubernetes', SETUP_PROXY_HOST: '10.0.0.5', SILO_AIR_GAPPED: 'true' })
+      .filter((p) => p.startsWith('SETUP_')), ['SETUP_ENVIRONMENT: an air-gapped install runs no setup environment (D432)']);
+    const production = { SILO_ENV: 'production', SILO_RELEASE: 'r1', PG_SSL: 'verify-full', SERVICE_TLS_CERT_FILE: file('cert', 'c'), KMS_PROVIDER: 'gcp_kms', KMS_LOCAL_KEY: undefined };
+    assert.deepEqual(problemsOf({ ...base, ...production, SETUP_ENVIRONMENT: 'docker', SETUP_ALLOW_PRIVATE: 'true' }).filter((p) => p.startsWith('SETUP_')), [
+      'SETUP_ENVIRONMENT: production runs setup environments on Kubernetes, not Docker', 'SETUP_IMAGE: production pins the image by its digest',
+      'SETUP_ALLOW_PRIVATE: development only',
+    ]);
+    assert.deepEqual(problemsOf({ ...base, ...production, SETUP_ENVIRONMENT: 'kubernetes', SETUP_PROXY_HOST: '10.0.0.5', SETUP_RUNTIME_CLASS: 'gvisor',
+      SETUP_IMAGE: `node@sha256:${'a'.repeat(64)}` }).filter((p) => p.startsWith('SETUP_')), []);
+  });
+
   test('the sovereign cell\'s HSM is a Thales Luna, its partition named by label (D206)', () => {
     const production = { SILO_ENV: 'production', SILO_RELEASE: 'r1', PG_SSL: 'verify-full', SERVICE_TLS_CERT_FILE: file('cert', 'c') };
     const hsm = { KMS_PROVIDER: 'pkcs11_hsm', VAULT_ADDR: undefined, VAULT_TOKEN: undefined, PKCS11_MODULE_PATH: '/usr/safenet/lunaclient/lib/libCryptoki2_64.so', PKCS11_PIN: 'pin' };

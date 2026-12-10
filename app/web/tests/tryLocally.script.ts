@@ -37,7 +37,7 @@
 // sign-up's checkout or pilot does not start; an Enterprise enquiry is received. Siloes start switched off, as for any organisation; an admin switches them on. It needs the local stack running
 // (`npm run db:up` and `npm run infra:up` in app/server).
 
-import { execFile } from 'node:child_process';
+import { execFile, spawnSync } from 'node:child_process';
 import { generateKeyPairSync, randomBytes } from 'node:crypto';
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -102,6 +102,8 @@ const accounts = process.env['SILO_TRY_NO_ACCOUNTS'] === '1' ? [] : readAccounts
 
 const port = Number(process.env['PORT'] ?? 4000);
 const origin = `http://localhost:${port}`;
+/** D432: Docker on this machine, for the setup environment a provider's own tool runs in. */
+const dockerHere = spawnSync('docker', ['version', '--format', '{{.Server.Version}}'], { stdio: 'ignore' }).status === 0;
 // Each service on a fixed port, so every one knows every other's address from the start, as in a cell (a Silo on 4000 takes 20000 on, one on 4100 21000 on).
 const portBase = 20_000 + (port % 4_000) * 10;
 
@@ -286,7 +288,8 @@ const r = await startRecognitionCell([
   { definition: createOAuthService(), name: 'oauth', env: { OAUTH_REDIRECT_URI: `${origin}/connect/oauth/` } },
   { definition: inferenceService, name: 'schema-inference' },
   { definition: conformanceService, name: 'conformance' },
-  { definition: builderService, name: 'connector-builder', env: { HTTP_REQUEST_TIMEOUT_MS: '300000' } },
+  // D432: a provider's own tool runs in a throwaway Docker container on this machine, where Docker is here (it is for the database).
+  { definition: builderService, name: 'connector-builder', env: { HTTP_REQUEST_TIMEOUT_MS: '300000', ...(dockerHere ? { SETUP_ENVIRONMENT: 'docker' } : {}) } },
   // Writing a connector by hand, and a build's credentials (setBuildSecrets).
   { definition: visualBuilderService, name: 'visual-builder' },
   // A connection's Health (its weekly re-checks and the repairs they propose) and its Change stream.

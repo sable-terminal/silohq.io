@@ -32,6 +32,7 @@ import { loadNotifyConfig, type NotifyConfig } from './notify.config.ts';
 import { loadModelConfig, type ModelConfig } from './model.config.ts';
 import { loadPaymentsConfig, type PaymentsConfig } from './payments.config.ts';
 import { loadWebSearchConfig, type WebSearchConfig } from './webSearch.config.ts';
+import { loadSetupConfig, type SetupConfig } from './setup.config.ts';
 import { loadPostgresConfig, type PostgresConfig } from './postgres.config.ts';
 import { loadRedisConfig, type RedisConfig } from './redis.config.ts';
 import { loadSecurityConfig, type SecurityConfig } from './security.config.ts';
@@ -66,6 +67,8 @@ export interface Config {
   payments: PaymentsConfig | undefined;
   /** Ask's web context provider (36.7); undefined where none is configured. */
   webSearch: WebSearchConfig | undefined;
+  /** D432: the throwaway environment a provider's own tool runs in, to set up what a connection needs; off unless configured. */
+  setup: SetupConfig | undefined;
   /** Compile's narrowing of a large vocabulary (decision 2026-11-15). */
   compile: CompileConfig;
   /** The change-stream class's waits (decision 2026-11-15). */
@@ -122,6 +125,7 @@ export function loadConfig(env: Env = process.env): Config {
   const model = loadModelConfig(env, problems);
   const payments = loadPaymentsConfig(env, problems);
   const webSearch = loadWebSearchConfig(env, problems, cell?.buildTarget === 'sovereign');
+  const setup = loadSetupConfig(env, problems, cell === undefined ? undefined : { airGapped: cell.airGapped, production: service?.environment === 'production' });
   const compile = loadCompileConfig(env, problems) ?? { narrowTypes: 20, keepPlans: true };
   const conformance = loadConformanceConfig(env, problems) ?? { streamWaitMs: 120_000, streamPollMs: 2_000 };
   const telemetry = loadTelemetryConfig(env, problems);
@@ -149,7 +153,7 @@ export function loadConfig(env: Env = process.env): Config {
   }
   const config: Config = {
     environment: service.environment, service: service.service, hosted: service.hosted, release: service.release, cell, http, postgres,
-    redis, bus, kms, objectStorage, bigQuery, model, payments, webSearch, compile, conformance, telemetry, security, gateway, globalTier, executorBounds, limits: LIMITS,
+    redis, bus, kms, objectStorage, bigQuery, model, payments, webSearch, setup, compile, conformance, telemetry, security, gateway, globalTier, executorBounds, limits: LIMITS,
     notify, maintenance, catalogue,
     // When undefined their problems are listed and the load is refused below.
     scheduler: scheduler ?? { tickMs: 15_000, batch: 50, minIntervalMinutes: 15, concurrency: 4 },

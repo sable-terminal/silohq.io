@@ -1085,3 +1085,12 @@ more powerful and customisable pieces". The programme is docs/siloAppBuilder.doc
   sign-in only; never to a host the person was not shown. The person is told what changed and signs
   in again. A connection in use, or a connector Silo did not write, is told to raise a ticket.
 
+## A throwaway setup environment (D432, 2026-12-10)
+
+- **New**: amends 16 and 10. A cell may run, for one person's request, a provider's own command-line
+  tool (from npm, at a pinned version) in an environment made for that request and deleted when it
+  ends. It is given the person's credential for the tool for that run only, and reaches only its
+  registry and the provider, through the cell's allowlisting proxy. Hosted and self-managed cells run
+  it on Kubernetes (hardened pod, network policy to the proxy alone); it is never run on an
+  air-gapped install.
+

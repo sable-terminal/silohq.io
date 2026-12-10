@@ -1,6 +1,7 @@
 // The cell's Kubernetes API (spec 6.3: a cell is Kubernetes in three zones), as the cell's
 // Fleet agent uses it to apply a release (spec 11.1 to 11.3): read and patch Deployments, run
-// the migration Job, keep its own state in a ConfigMap. Plain HTTPS to the API server, no
+// the migration Job, keep its own state in a ConfigMap; and (D432) as the connector builder runs a
+// throwaway setup pod, reading its log. Plain HTTPS to the API server, no
 // client library: in a pod, the service account's token (read afresh each call, as the
 // kubelet rotates it), the cluster's CA and the pod's namespace; elsewhere a URL, with a
 // token file and a CA file if it needs them (http only on the loopback, outside production).
@@ -35,6 +36,8 @@ export interface KubernetesClient {
   /** PUT the whole object; 'conflict' if it changed since it was read (its resourceVersion). */
   replace<T>(path: string, body: unknown): Promise<T | 'conflict'>;
   delete(path: string): Promise<void>;
+  /** D432: a GET answered with text (a pod's log); undefined if it is absent. */
+  text(path: string): Promise<string | undefined>;
 }
 
 export function createKubernetesClient(settings: KubernetesSettings): KubernetesClient {
@@ -47,7 +50,7 @@ export function createKubernetesClient(settings: KubernetesSettings): Kubernetes
   const ca = caFile === undefined ? undefined : readFileSync(caFile, 'utf8');
   const namespace = settings.namespace ?? (inCluster ? readFileSync(`${IN_CLUSTER}/namespace`, 'utf8').trim() : 'default');
 
-  function call(method: string, path: string, body?: unknown, contentType = 'application/json'): Promise<{ status: number; body: unknown }> {
+  function call(method: string, path: string, body?: unknown, contentType = 'application/json'): Promise<{ status: number; body: unknown; text: string }> {
     const url = new URL(path, base);
     const token = tokenFile === undefined ? undefined : readFileSync(tokenFile, 'utf8').trim();
     const payload = body === undefined ? undefined : Buffer.from(JSON.stringify(body), 'utf8');
@@ -79,7 +82,7 @@ export function createKubernetesClient(settings: KubernetesSettings): Kubernetes
           } catch {
             parsed = undefined;
           }
-          resolve({ status: response.statusCode ?? 0, body: parsed });
+          resolve({ status: response.statusCode ?? 0, body: parsed, text });
         });
         response.on('error', reject);
       });
@@ -122,6 +125,12 @@ export function createKubernetesClient(settings: KubernetesSettings): Kubernetes
     async delete(path: string) {
       const answer = await call('DELETE', path);
       if (answer.status !== 404 && (answer.status < 200 || answer.status > 299)) throw refused('DELETE', path, answer.status);
+    },
+    async text(path: string) {
+      const answer = await call('GET', path);
+      if (answer.status === 404) return undefined;
+      if (answer.status < 200 || answer.status > 299) throw refused('GET', path, answer.status);
+      return answer.text;
     },
   };
 }

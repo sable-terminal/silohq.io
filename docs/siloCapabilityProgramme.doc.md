@@ -405,6 +405,22 @@ request.
     the same way. Not done: a connection already in use is told to raise a ticket rather than
     corrected (its version moves only through a reviewed repair), and a catalogue connector is a
     ticket's.
+54. **D432 A throwaway setup environment** (done, 10 December 2026). Tommy: "literally just into
+    the users enviroment, create what they need and then drop it", and "we obvs wouldnt do that on
+    an airgapped deployment". For one person's request, a provider's own command-line tool is
+    installed from npm at the version the connector pins and its steps run, each the tool's own
+    arguments (never a shell) or a file written for it; what each printed is read back, bounded;
+    then everything is deleted, however it ended. The person's credential for the tool is given as
+    environment variables for that run only. Its only way out is the connector builder's proxy:
+    tunnels to the run's allowed hosts (the registry and the provider) on 443, with the run's own
+    credential, refused once the run ends. On hosted and self-managed cells it is a Kubernetes pod in
+    a namespace whose network policy lets it reach only the proxy, hardened (no service account
+    token, not root, read-only root, no capabilities, a deadline, a sandboxed runtime where the cell
+    names one), its Secret and pod deleted after. On npm run try it is a Docker container, pointed at
+    the proxy but not held to it. Off unless configured; refused on an air-gapped install; production
+    runs it on Kubernetes with the image pinned by digest. The person never needs Docker: it runs
+    where Silo runs. Tested with a fake Kubernetes API, and in Docker for real: a tool installed from
+    a registry through the proxy, its steps run with the credential, nothing left after.
 
 ## Tommy's decisions (10 December 2026)
 

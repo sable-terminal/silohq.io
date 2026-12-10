@@ -17,10 +17,13 @@ import { jobWorker, type JobWorker } from '../../services/jobs/jobs.service.ts';
 import { createConnectorBuilder } from '../../services/connector-builder/builder.service.ts';
 import { createConnectorBatches } from '../../services/connector-builder/batch.service.ts';
 import { createWebSearch, type WebSearch } from '../../infra/webSearch.infra.ts';
+import { createSetupEnvironment, type SetupEnvironment } from '../../infra/setupEnvironment.infra.ts';
 
 export interface ConnectorBuilderOptions {
   /** D428: the web search a list's systems are looked for with; by default the cell's own, where it has one. */
   webSearch?: WebSearch | undefined;
+  /** D432: the setup environment a provider's own tool runs in; by default the cell's own, where it has one. */
+  setup?: SetupEnvironment | undefined;
 }
 
 export function createConnectorBuilderService(options: ConnectorBuilderOptions = {}) {
@@ -31,8 +34,11 @@ export function createConnectorBuilderService(options: ConnectorBuilderOptions =
     create(deps) {
       // Background work (4 Dec 2026): drafts, probes, rebuilds and carry-ons run by this service's worker as whoever asked.
       let worker: JobWorker | undefined;
+      // D432: the throwaway environment, never on an air-gapped install (its configuration refuses one).
+      const cellSetup = options.setup === undefined && deps.config.setup !== undefined ? createSetupEnvironment(deps.config.setup) : undefined;
       const builder = createConnectorBuilder({
         databases: deps.databases, services: deps.services, logger: deps.logger, data: deps.redis.data!, wake: () => worker?.wake(),
+        setup: options.setup ?? cellSetup?.environment,
       });
       // D428: several systems at once, the builder writing and testing each.
       const batches = createConnectorBatches({
@@ -54,7 +60,10 @@ export function createConnectorBuilderService(options: ConnectorBuilderOptions =
           route(testConnectorBatch, b.testConnectorBatch),
         ],
         workers: [worker],
-        close: () => builder.close(),
+        close: async () => {
+          await builder.close();
+          await cellSetup?.close();
+        },
       };
     },
   });

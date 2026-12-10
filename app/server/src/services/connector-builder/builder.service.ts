@@ -55,6 +55,7 @@ import { backgroundJobRepo } from '../../repos/platform/index.repo.ts';
 import { enqueueJob, type JobHandler } from '../jobs/jobs.service.ts';
 import { AppError, ContractViolation, isAppError } from '../../utils/errors.util.ts';
 import { uuidv7 } from '../../utils/id.util.ts';
+import type { SetupEnvironment } from '../../infra/setupEnvironment.infra.ts';
 import { PERSON_FIX, providerWords, signInFault } from '../../utils/signInFault.util.ts';
 import { sleep } from '../../utils/time.util.ts';
 import { recordConnectEvent } from '../connect-registry/connectEvents.service.ts';
@@ -79,6 +80,8 @@ export interface BuilderDeps {
   data?: RedisStore | undefined;
   /** Further model rounds for objects the source did not know (spec 16.3 reconcile). */
   maxRounds?: number;
+  /** D432: the throwaway environment a provider's own tool runs in (D433); undefined where the cell has none. */
+  setup?: SetupEnvironment | undefined;
   /** How long to wait for a conformance run. */
   conformanceWaitMs?: number;
   /** Background work (4 Dec 2026): looks for builder jobs now (this service's worker), after one is recorded. */
