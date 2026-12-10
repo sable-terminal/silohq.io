@@ -1,15 +1,17 @@
-/* The window's height and no more: only the main column (and panels within it) scroll, never the window. Placed
-   (position: relative) so that whatever is placed absolutely within it with nothing placed between (a screen
-   reader's hidden label, .visually-hidden, far down a long page) is placed within the frame and clipped by it:
-   placed within the window instead, it made the window taller than the frame, and the whole frame scrolled away
-   past its foot (Notifications, 10 Dec 2026). The frame starts where the window does and is its size, so anything
-   placed by offsets sits where it did. */
+/* The window's height and no more: only the main column (and panels within it) scroll, never the window and never
+   the frame. What a screen reader reads but the eye does not (.visually-hidden: a hidden label, the file input under
+   a file field) is placed absolutely, at the foot of a long page as anywhere. Placed within the window, it made the
+   window taller than the frame, so the window scrolled the whole frame away past its foot (Notifications); placed
+   within a frame that hides what overflows, it made the frame scrollable, and focusing a hidden file input slid the
+   whole frame up to show it (a connection list, 10 Dec 2026). So the frame clips what overflows and is no scroller
+   at all (overflow: clip; hidden where a browser lacks it), and the main column places what is within it (below). */
 .frame {
   position: relative;
   display: flex;
   height: 100vh;
   height: 100dvh;
   overflow: hidden;
+  overflow: clip;
   background: var(--bg);
 }
 
@@ -26,7 +28,11 @@
   min-height: 0;
 }
 
+/* Placed (position: relative), so what is placed absolutely within the page with nothing placed between (a hidden
+   label, a hidden file input) scrolls with the page, and focusing it scrolls this column to it, never the frame.
+   Nothing within a page is placed by offsets against the frame (every page checked, 10 Dec 2026), so nothing moves. */
 .main {
+  position: relative;
   display: flex;
   flex: 1;
   flex-direction: column;

@@ -382,13 +382,16 @@ describe('the web client in a browser', { skip }, () => {
     await page.waitForURL(/\/sign-in\//);
     await signIn(page, 'sam@acme.example');
     await page.waitForURL(`${origin}/notifications/`);
-    // The window never scrolls, however long the page: only its column does. A screen reader's hidden label far down
-    // a long page once made the window taller than the frame, and the whole frame scrolled away past its foot.
+    // Neither the window nor the frame ever scrolls, however long the page: only its column does. What a screen reader
+    // reads but the eye does not, far down a long page, once made the window taller than the frame (the whole frame
+    // scrolled away past its foot); then made the frame scrollable (focusing a hidden file input slid it all up).
     await page.locator('main').getByRole('heading', { level: 1 }).waitFor();
     const past = await page.evaluate(() => {
       const main = document.getElementById('main')!;
-      // A long block (its own height: the column is a flex column, where it would otherwise shrink to fit), with the
-      // label at its foot, as a hidden label sits in the last row of a long list.
+      const around: Element[] = [];
+      for (let a = main.parentElement; a !== null; a = a.parentElement) around.push(a);
+      // A long block (its own height: the column is a flex column, where it would otherwise shrink to fit), with a
+      // hidden label and a hidden file input at its foot, as they sit in the last row of a long list.
       const long = document.createElement('div');
       long.style.flex = 'none';
       const rows = document.createElement('div');
@@ -396,14 +399,28 @@ describe('the web client in a browser', { skip }, () => {
       const label = document.createElement('span');
       label.className = 'visually-hidden';
       label.textContent = 'Far down';
-      long.append(rows, label);
+      const input = document.createElement('input');
+      input.type = 'file';
+      input.className = 'visually-hidden';
+      input.setAttribute('aria-label', 'A file far down');
+      long.append(rows, label, input);
       main.append(long);
       const root = document.scrollingElement!;
-      const over = { down: root.scrollHeight - root.clientHeight, across: root.scrollWidth - root.clientWidth, column: main.scrollHeight > main.clientHeight };
+      const over = {
+        down: root.scrollHeight - root.clientHeight, across: root.scrollWidth - root.clientWidth,
+        column: main.scrollHeight > main.clientHeight,
+        // What holds the column (the frame and its rows) is never a scroller, not even a hidden one.
+        scrollersAround: around.filter((a) => a !== document.documentElement && /(auto|scroll|hidden)/.test(getComputedStyle(a).overflowY)).length,
+        focused: { aroundScrolled: 0, column: false },
+      };
+      input.focus();
+      over.focused = { aroundScrolled: around.filter((a) => a.scrollTop !== 0).length, column: main.scrollTop > 0 };
       long.remove();
+      main.scrollTop = 0;
       return over;
     });
-    assert.deepEqual(past, { down: 0, across: 0, column: true }, 'the column scrolls, the window does not');
+    assert.deepEqual(past, { down: 0, across: 0, column: true, scrollersAround: 0, focused: { aroundScrolled: 0, column: true } },
+      'the column scrolls, to a hidden field focused far down it too; the window and the frame never do');
     const rail = page.getByRole('navigation', { name: 'Your shortcuts' });
     await rail.getByRole('button', { name: 'Keep this page as a shortcut' }).click();
     const keep = page.getByRole('dialog', { name: 'Keep this page as a shortcut' });
