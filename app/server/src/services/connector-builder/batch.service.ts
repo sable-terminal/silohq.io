@@ -228,7 +228,7 @@ export function createConnectorBatches(deps: BatchDeps) {
   /** Whether an address answers: read (a document Silo reads), answered (the site is there), or silent (no answer at all). */
   async function reach(ctx: Context, url: string): Promise<'read' | 'answered' | 'silent'> {
     try {
-      const got = await deps.services.call(fetchDocument, { body: { url } }, call(ctx));
+      const got = await deps.services.call(fetchDocument, { body: { url, prefer: 'page' } }, call(ctx));
       return got.outcome === 'fetched' ? 'read' : 'answered';
     } catch (error) {
       // The site answered and would not give a page (403, 500): it is there.

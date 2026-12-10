@@ -10,6 +10,14 @@
 // - Nowhere Thing: nothing known, no site: the person is told to raise a ticket.
 // - The same name twice is one system. The list is its typer's own. Its work tells them once, when the last of it ends.
 // - The person gives documentation for one Silo could not find documentation for; and takes another off the list.
+// D429:
+// - Weather Feed's first connector pages with a parameter the system ignores, so its pagination tests fail: Silo tells
+//   the model what the tests found and it corrects the paging; tested again, it passes.
+// - Task Tracker's first answer is out of shape: the model is told where, never asked again blind.
+// - Task Tracker given a wrong key: every read refused for its sign-in, said as such, never sent to be "corrected".
+// - Big Reference documents its API on one page too large to give at once: read in parts, every part scanned, the
+//   writer given the map and the parts it points to. Its site answers a request for JSON first with an internal tree,
+//   so documentation is asked for as a page.
 
 import assert from 'node:assert/strict';
 import { mkdtempSync, writeFileSync } from 'node:fs';
@@ -21,6 +29,7 @@ import { setTimeout as sleep } from 'node:timers/promises';
 import { after, before, describe, test } from 'node:test';
 import { getConnection, setConnectionSecrets } from '../../src/contracts/connect-registry/connection.contract.ts';
 import { createConnector, createManifestVersion } from '../../src/contracts/connect-registry/connector.contract.ts';
+import { getBuild } from '../../src/contracts/connector-builder/build.contract.ts';
 import { manifestSchema } from '../../src/contracts/connect/manifest.contract.ts';
 import {
   changeConnectorBatchItem, getConnectorBatch, listConnectorBatches, startConnectorBatch, testConnectorBatch, type BatchView,
@@ -40,6 +49,9 @@ import { service as inferenceService } from '../../src/routes/schema-inference/i
 import { namesOf } from '../../src/services/connector-builder/batch.service.ts';
 import { onMakersSite, optionsOf, registrable } from '../../src/services/connector-builder/finder.service.ts';
 import { toWritten } from '../../src/services/connector-builder/writtenManifest.service.ts';
+import { readPage, segmentsOf } from '../../src/services/connector-builder/documentation.service.ts';
+import { within } from '../../src/services/connector-builder/model.service.ts';
+import { samePath } from '../../src/services/connector-builder/scan.service.ts';
 import { inTx, uuidv7 } from '../db/harness.helper.ts';
 import { createConnectCell, restManifest, type ConnectCell, type Signed } from './connect.helper.ts';
 
@@ -65,19 +77,38 @@ const TASKS = Array.from({ length: 5 }, (_, i) => ({ id: 50 + i, title: `Task ${
 const page = (title: string, marker: string, text: string) => `<html><head><title>${title}</title></head><body><main><h1>${marker}</h1><p>${text}</p></main></body></html>`;
 
 let weather: { server: Server; url: string };
+let big: { server: Server; url: string };
+const modelRequests: string[] = [];
 let tasks: { server: Server; url: string };
 let model: { server: Server; url: string };
 const searched: string[] = [];
 const PAGING = { next: { cel: 'response.body.page < response.body.total_pages ? {"query": {"page": string(int(response.body.page) + 1)}} : stop()' }, maxPages: 100 };
 
-const weatherManifest = () => manifestSchema.parse({
+const weatherManifest = (pageParam = 'page') => manifestSchema.parse({
   schemaVersion: '1', identity: { name: 'Weather Feed', provider: 'Example Weather Ltd', version: '0.1.0' },
   transport: { viaAgent: false, baseUrl: weather.url }, protocol: { kind: 'rest' }, auth: { strategy: 'none', fields: [] },
   objects: [{
     name: 'readings', identifier: ['id'], fields: [{ name: 'id', type: 'integer' }, { name: 'station', type: 'string' }, { name: 'celsius', type: 'integer' }],
-    source: { kind: 'rest', request: { method: 'GET', path: '/api/readings', query: { per_page: '3' } }, records: { jsonata: 'items' }, paging: PAGING },
+    source: {
+      kind: 'rest', request: { method: 'GET', path: '/api/readings', query: { per_page: '3' } }, records: { jsonata: 'items' },
+      paging: { ...PAGING, next: { cel: PAGING.next.cel.replace('{"page"', `{"${pageParam}"`) } },
+    },
   }],
 });
+const bigManifest = () => manifestSchema.parse({
+  schemaVersion: '1', identity: { name: 'Big Reference', provider: 'Example Big Ltd', version: '0.1.0' },
+  transport: { viaAgent: false, baseUrl: big.url }, protocol: { kind: 'rest' }, auth: { strategy: 'none', fields: [] },
+  objects: [{
+    name: 'stations', identifier: ['id'], fields: [{ name: 'id', type: 'integer' }, { name: 'label', type: 'string' }],
+    source: { kind: 'rest', request: { method: 'GET', path: '/api/stations', query: { per_page: '3' } }, records: { jsonata: 'items' }, paging: PAGING },
+  }],
+});
+
+/** Big Reference's one page: sixty sections of words, one of them the endpoint that lists stations. */
+const BIG_SECTIONS = Array.from({ length: 60 }, (_, i) => (i === 41
+  ? '<h2>Stations</h2><p>BIG LIST SECTION. GET /api/stations lists stations in items, a page at a time with page and per_page.</p>'
+  : `<h2>Topic ${i + 1}</h2><p>${'This part of the reference explains a concept in many words and gives no endpoint at all. '.repeat(34)}</p>`));
+const BIG_PAGE = `<html><head><title>Big API</title></head><body><main><h1>Big API reference</h1>${BIG_SECTIONS.join('')}</main></body></html>`;
 const taskManifest = () => manifestSchema.parse({
   schemaVersion: '1', identity: { name: 'Task Tracker', provider: 'Example Tasks Ltd', version: '0.1.0' },
   transport: { viaAgent: false, baseUrl: tasks.url }, protocol: { kind: 'rest' },
@@ -92,6 +123,7 @@ const taskManifest = () => manifestSchema.parse({
 function systemsFor(name: string): unknown[] {
   switch (name) {
     case 'Weather Feed': return [{ system: 'Weather Feed', maker: 'Example Weather Ltd', website: weather.url, documentation: `${weather.url}/docs/`, catalogue: null, about: null }];
+    case 'Big Reference': return [{ system: 'Big Reference', maker: 'Example Big Ltd', website: big.url, documentation: `${big.url}/docs/`, catalogue: null, about: null }];
     case 'Task Tracker': return [{ system: 'Task Tracker', maker: 'Example Tasks Ltd', website: tasks.url, documentation: `${tasks.url}/docs/`, catalogue: null, about: null }];
     case 'Twin': return [
       { system: 'Twin Ledger', maker: 'Twin Ledger Ltd', website: 'https://twin-ledger.example', documentation: null, catalogue: 1, about: 'Accounts' },
@@ -108,9 +140,19 @@ function modelAnswer(body: string): unknown {
   if (body.includes('Write the steps outside Silo')) {
     return { steps: [{ title: 'Create an API key', detail: 'In Settings, create a key.', url: null }], source: null, missing: null };
   }
+  // D429: a part of a large documentation scanned: the list noted, pointing at the part that holds it.
+  if (body.includes('You scan one part')) {
+    // The vocabulary is canonical JSON: each part's text comes before its title, which carries its address.
+    const at = body.indexOf('BIG LIST SECTION');
+    const address = at < 0 ? undefined : /\[(http:\/\/127\.0\.0\.1:\d+\/docs\/#part-\d+)\]/.exec(body.slice(at))?.[1];
+    return { signIn: [], addresses: [], paging: [], errors: [], lists: address === undefined ? [] : [{ records: 'stations', method: 'GET', path: '/api/stations', note: null, at: [address] }] };
+  }
   const answer = (manifest: unknown, maker: string) => ({ manifest: toWritten(manifestSchema.parse(manifest)), maker, connectGuide: null, read: [], cannot: [] });
-  if (body.includes('WEATHER REFERENCE')) return answer(weatherManifest(), 'Example Weather Ltd');
-  if (body.includes('TASKS REFERENCE')) return answer(taskManifest(), 'Example Tasks Ltd');
+  if (body.includes('What the documentation holds') && body.includes('BIG LIST SECTION')) return answer(bigManifest(), 'Example Big Ltd');
+  // Paging by a parameter the system ignores, until its tests' findings are given.
+  if (body.includes('WEATHER REFERENCE')) return answer(weatherManifest(body.includes('What its tests found') ? 'page' : 'pg'), 'Example Weather Ltd');
+  // An answer out of shape first, until it is told why.
+  if (body.includes('TASKS REFERENCE')) return body.includes('Why your last answer was refused') || body.includes('What Silo found') ? answer(taskManifest(), 'Example Tasks Ltd') : { manifest: 'not a manifest' };
   return { manifest: null, maker: null, connectGuide: null, read: [], cannot: [{ what: 'everything', why: 'no documentation was given' }] };
 }
 
@@ -133,6 +175,13 @@ before(async () => {
     if (url.pathname === '/api/readings') return numberedPage(READINGS, url);
     return [404, { error: 'not found' }];
   });
+  big = await serve((req, url) => {
+    // As some documentation sites do: asked for JSON first, the page's own internal tree, not the page people read.
+    if (url.pathname === '/docs/' && /^application\/json/.test(req.headers.accept ?? '')) return [200, { article: { content: { children: ['not the page'] } } }];
+    if (url.pathname === '/docs/') return [200, BIG_PAGE, 'text/html'];
+    if (url.pathname === '/api/stations') return numberedPage(Array.from({ length: 5 }, (_, i) => ({ id: i + 1, label: `Station ${i + 1}` })), url);
+    return [404, { error: 'not found' }];
+  });
   tasks = await serve((req, url) => {
     if (url.pathname === '/docs/') return [200, page('Tasks API', 'TASKS REFERENCE', 'Every request carries your API key in X-Api-Key. GET /api/tasks lists tasks in items.'), 'text/html'];
     if (url.pathname === '/') return [200, page('Example Tasks', 'Home', 'We make things.'), 'text/html'];
@@ -145,6 +194,7 @@ before(async () => {
     req.on('data', (c: Buffer) => chunks.push(c));
     req.on('end', () => {
       const body = Buffer.concat(chunks).toString('utf8');
+      modelRequests.push(body);
       res.setHeader('content-type', 'application/json');
       res.end(JSON.stringify({
         model: 'open-weights-test', choices: [{ index: 0, message: { role: 'assistant', content: JSON.stringify(modelAnswer(body)) }, finish_reason: 'stop' }],
@@ -196,7 +246,7 @@ before(async () => {
 
 after(async () => {
   await cell?.close();
-  for (const s of [weather, tasks, model]) s?.server.close();
+  for (const s of [weather, tasks, model, big]) s?.server.close();
 });
 
 const gateway = () => cell.client('gateway');
@@ -219,6 +269,33 @@ async function noticesFor(membershipId: string): Promise<number> {
       where n.recipient_membership_id = $1 and n.kind = 'job_finished' and j.kind like 'connector_batch%'`, [membershipId]));
   return (rows[0] as { n: number }).n;
 }
+
+describe('documentation in parts, in memory (D429)', () => {
+  test('a page cut a heading at a time, each part under the headings above it; small parts read with the next, long ones cut', () => {
+    const html = `<main><h1>API</h1><p>${'Intro words. '.repeat(200)}</p><h2>Customers</h2><p>${'About customers. '.repeat(200)}</p>`
+      + `<h3>List customers</h3><p>GET /v1/customers</p><h2>Orders</h2><p>${'Order words here. '.repeat(1_500)}</p></main>`;
+    const page = readPage(`<html><head><title>Ref</title></head><body>${html}</body></html>`, 'text/html', 'https://dev.example.com/ref');
+    const parts = segmentsOf(page);
+    assert.deepEqual(parts.map((x) => x.heading), ['API', 'API › Customers', 'API › Orders', 'API › Orders (continued)', 'API › Orders (continued)']);
+    assert.ok(parts[1]!.text.includes('GET /v1/customers'), 'a small part is read with the one before it');
+    assert.deepEqual(parts.map((x) => x.address), [1, 2, 3, 4, 5].map((n) => `https://dev.example.com/ref#part-${n}`));
+    assert.ok(parts.every((x) => x.text.length <= 12_000));
+  });
+
+  test('a documented path and a request path are the same endpoint, placeholders and a base path aside', () => {
+    assert.equal(samePath('/v1/customers/{id}', '/v1/customers/:id'), true);
+    assert.equal(samePath('https://api.example.com/v1/customers', '/customers'), true);
+    assert.equal(samePath('/v1/customer_orders', '/orders'), false);
+    assert.equal(samePath('/v1/customers', '/customers'), true);
+    assert.equal(samePath('/v1/customers', '/orders'), false);
+    assert.equal(samePath('', '/orders'), false);
+  });
+
+  test('pages kept within a number of bytes: the last that does not fit cut to what does', () => {
+    const kept = within([{ title: 'a', text: 'x'.repeat(5_000) }, { title: 'b', text: 'y'.repeat(5_000) }, { title: 'c', text: 'z'.repeat(5_000) }], 8_000);
+    assert.deepEqual(kept.map((p) => [p.title, p.text.length]), [['a', 5_000], ['b', 2_998]]);
+  });
+});
 
 describe('names and addresses, in memory', () => {
   test('a list\'s names each once, case aside, in the order typed; blanks dropped', () => {
@@ -284,6 +361,15 @@ describe('several systems at once (D428)', () => {
     assert.deepEqual([nowhere.status, nowhere.reachable], ['documentation', false], 'nothing to go on and no site: raise a ticket');
 
     assert.ok(searched.includes('Weather Feed API documentation'), 'the web searched for each one\'s documentation');
+    // D429: its failing pagination tests investigated: the model told what they found, and its correction tested again.
+    const fixRequest = modelRequests.find((r) => r.includes('WEATHER REFERENCE') && r.includes('What its tests found'));
+    assert.ok(fixRequest !== undefined && fixRequest.includes('max_pages'), 'the failed tests\' findings went to the model');
+    const weatherBuild = await gateway().call(getBuild, { params: { connectionId: weatherItem.connectionId! } }, cell.as(root));
+    assert.ok(weatherBuild.stages.some((x) => x.stage === 'conform' && x.status === 'failed' && (x.findings as { correcting?: boolean } | null)?.correcting === true));
+    assert.deepEqual([weatherBuild.stages.at(-1)?.stage, weatherBuild.stages.at(-1)?.status], ['verify', 'completed']);
+    // D429: an answer out of shape is never asked for again blind.
+    assert.ok(modelRequests.some((r) => r.includes('TASKS REFERENCE') && r.includes('Why your last answer was refused') && r.includes('not in the shape')),
+      'told why its answer was refused');
     assert.equal(await noticesFor(root.membershipId), 1, 'one notice for the whole list, when the last of its work ended');
     const listed = await gateway().call(listConnectorBatches, { query: { limit: 10 } }, cell.as(root));
     assert.deepEqual(listed.batches.find((x) => x.id === batchId), {
@@ -303,10 +389,18 @@ describe('several systems at once (D428)', () => {
     assert.equal(await noticesFor(root.membershipId), 2);
   });
 
-  test('a system waiting for its key is tested once the key is given, then confirmed and activated', async () => {
+  test('a wrong key is said to be refused, never sent to be corrected; the right one tested, confirmed and activated', async () => {
     const before = byName(await gateway().call(getConnectorBatch, { params: { batchId } }, cell.as(root)), 'Task Tracker');
-    await gateway().call(setConnectionSecrets, { params: { connectionId: before.connectionId! }, body: { values: { api_key: 'key_tasks' } } }, cell.as(root));
+    await gateway().call(setConnectionSecrets, { params: { connectionId: before.connectionId! }, body: { values: { api_key: 'key_wrong' } } }, cell.as(root));
+    const asked = modelRequests.length;
     await gateway().call(testConnectorBatch, { params: { batchId }, body: { itemIds: [before.id] } }, { ...cell.as(root), idempotencyKey: uuidv7() });
+    const refused = byName(await settled(batchId, root), 'Task Tracker');
+    assert.equal(refused.status, 'failed', JSON.stringify(refused));
+    assert.equal(refused.failure?.code, 'build.sign_in_refused');
+    assert.match(refused.failure?.message ?? '', /refused the keys/);
+    assert.equal(modelRequests.slice(asked).filter((r) => r.includes('TASKS REFERENCE')).length, 0, 'a refused sign-in is the person\'s to put right: no correction asked for');
+    await gateway().call(setConnectionSecrets, { params: { connectionId: before.connectionId! }, body: { values: { api_key: 'key_tasks' } } }, cell.as(root));
+    await gateway().call(changeConnectorBatchItem, { params: { batchId, itemId: before.id }, body: { change: 'retry' } }, { ...cell.as(root), idempotencyKey: uuidv7() });
     const b = await settled(batchId, root);
     const after = byName(b, 'Task Tracker');
     assert.equal(after.status, 'connected', JSON.stringify(after));
@@ -326,6 +420,25 @@ describe('several systems at once (D428)', () => {
     await assert.rejects(
       gateway().call(changeConnectorBatchItem, { params: { batchId, itemId: nowhere.id }, body: { change: 'retry' } }, { ...cell.as(root), idempotencyKey: uuidv7() }),
       { code: 'batch.item_not_found' }, 'a system taken off the list is not there to act on');
+  });
+
+  test('D429: documentation too large to give at once is read in parts: every part scanned, the writer given the map and the parts it points to', async () => {
+    const asked = modelRequests.length;
+    const started = await gateway().call(startConnectorBatch, { body: { names: ['Big Reference'], owningScopeId: cell.scopes['engineering']!, finish: true } },
+      { ...cell.as(root), idempotencyKey: uuidv7() });
+    const b = await settled(started.id, root);
+    const item = byName(b, 'Big Reference');
+    assert.equal(item.status, 'connected', JSON.stringify(item));
+    const sent = modelRequests.slice(asked);
+    assert.ok(sent.filter((r) => r.includes('You scan one part')).length >= 2, 'scanned a group of parts at a time');
+    const writer = sent.find((r) => r.includes('What the documentation holds'));
+    assert.ok(writer !== undefined && writer.includes('BIG LIST SECTION') && writer.includes('GET /api/stations: stations'), 'the map and the part it points to');
+    assert.ok(Buffer.byteLength(writer, 'utf8') < 256 * 1024, 'within what one request carries');
+    const build = await gateway().call(getBuild, { params: { connectionId: item.connectionId! } }, cell.as(root));
+    const parse = build.stages.find((x) => x.stage === 'parse')!.findings as { written: { section: { whole: boolean; parts?: number }; map?: { lists: unknown[] } } };
+    assert.equal(parse.written.section.whole, false);
+    assert.ok((parse.written.section.parts ?? 0) > 10, JSON.stringify(parse.written.section));
+    assert.equal(parse.written.map?.lists.length, 1);
   });
 
   test('a list is its typer\'s own: another member finds no such list', async () => {

@@ -143,7 +143,7 @@ export const service = defineService({
         route(refreshAccessToken, oauth.refresh), route(storeOAuthClientSecret, oauth.storeClientSecret),
         route(revokeOAuthClientSecret, oauth.revokeClientSecret),
         route(discoverOAuthMetadata, oauth.discover), route(registerOAuthDynamicClient, oauth.registerDynamic),
-        route(fetchDocument, { handle: ({ body }) => fetchPublicDocument(egress, body.url) }),
+        route(fetchDocument, { handle: ({ body }) => fetchPublicDocument(egress, body.url, body.prefer) }),
         route(storeIdentityProvider, idp.store), route(readIdentityProvider, idp.read),
         route(startFederatedSignIn, idp.start), route(completeFederatedSignIn, idp.complete),
         route(readServiceProviderMetadata, idp.metadata), route(startSamlLogout, idp.logoutStart), route(receiveSamlLogout, idp.logoutReceive),

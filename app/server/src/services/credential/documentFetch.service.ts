@@ -22,14 +22,20 @@ function waitFor(retryAfter: string | undefined, attempt: number): number {
 }
 const TEXT = /^(text\/|application\/(json|xml|yaml|x-yaml|graphql|[a-z.+-]*\+(json|xml)))/i;
 
-export async function fetchPublicDocument(egress: Egress, url: string)
+/** What is asked for first (D429): a description file, or a documentation page. */
+const ACCEPT = {
+  description: 'application/json, application/yaml, application/xml, text/html, text/plain;q=0.9, */*;q=0.1',
+  page: 'text/html, text/markdown;q=0.95, application/json;q=0.9, application/yaml;q=0.9, application/xml;q=0.9, text/plain;q=0.8, */*;q=0.1',
+} as const;
+
+export async function fetchPublicDocument(egress: Egress, url: string, prefer: keyof typeof ACCEPT = 'description')
   : Promise<{ outcome: 'fetched'; url: string; contentType: string; text: string } | { outcome: 'absent'; status: number }> {
   let at = new URL(url);
   for (let hop = 0; hop <= REDIRECTS; hop += 1) {
     let response;
     for (let attempt = 0; ; attempt += 1) {
       try {
-        response = await egress.send({ url: at, method: 'GET', headers: { accept: 'application/json, application/yaml, application/xml, text/html, text/plain;q=0.9, */*;q=0.1' }, timeoutMs: 15_000 });
+        response = await egress.send({ url: at, method: 'GET', headers: { accept: ACCEPT[prefer] }, timeoutMs: 15_000 });
       } catch (error) {
         if (isAppError(error) && error.code === 'egress.response_too_large') return { outcome: 'absent', status: 413 };
         throw error;

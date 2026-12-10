@@ -349,8 +349,33 @@ request.
     Walking it on real systems found a builder bug, fixed for every connector it writes: it sent
     up to 600,000 characters of documentation, and the model gateway refuses a request over 256 KB,
     so a large API reference failed to draft at all; what one request carries now stays within it.
+51. **D429 Large documentation in parts, and failures investigated** (done, 10 December 2026).
+    Tommy: "if documentation is too big why cant we sgement it. it scans to define what it needs
+    across the full documentation and then pulls in what it needs and when", and "if a test fails it
+    needs to automatically investigate why and make fixes". Documentation is read a heading at a time
+    (each part addressed on its page). Where it is too large to give at once, every part is scanned,
+    several groups at once, for how the system signs in, its addresses, paging, errors and each list
+    of records, each note pointing at its parts; the writer is given that map, the parts it points to
+    and a contents of every part, and asks for any other part by its address. A reference page whose
+    own links sit beneath it is read as its own section, not its whole site's. When reading an object
+    or a test fails, what failed (each test's class, object and reason) goes to the model with the
+    parts the map gives for those objects; its correction is tested again. A round that fails the same
+    way, or a correction that changes nothing, ends it; a refused sign-in is said to be the person's to
+    put right (`build.sign_in_refused`) and never sent to be corrected. An answer out of shape is
+    never asked for again blind: the model is told where it left the shape, or that it was cut off,
+    and when the corrections are spent the last draft that failed only its checks is kept, less what
+    it could not get right. Documentation pages are asked for as pages (HTML, then Markdown): a site
+    that answers a request for JSON first with its own internal tree (Stripe's did) is read as people
+    read it. Walked on 4100: the flood-monitoring API failed its first tests, was corrected from what
+    they found and went live; Stripe's reference (250 pages, 362 parts, 69 lists found) was written
+    from its address alone, reading its charges, customers, refunds, payouts and more.
 
 ## Tommy's decisions (10 December 2026)
+
+- Large documentation: segment it; scan the whole to work out what is needed, then pull parts in
+  as they are needed (D429).
+- A failed test is investigated and fixed automatically, never the same test tried again and again
+  (D429).
 
 - Several systems at once: "type in a list of apps silo will then build everything on a background
   job then alert you when its done. and ask you for your api keys client stuff for oauth and it goes

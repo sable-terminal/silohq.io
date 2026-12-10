@@ -1040,3 +1040,16 @@ more powerful and customisable pieces". The programme is docs/siloAppBuilder.doc
 - **Telling**: amends 7.5 (background work). A list's jobs tell the person once, when the last of
   the list's work ends, not once a system.
 
+## Documentation in parts, and failures investigated (D429, 2026-12-10)
+
+- **Reading documentation**: amends 16.3 (parse). Documentation is read a heading at a time, each
+  part addressed on its page. Where it does not fit one request to the model, every part is scanned
+  first (several requests at once) and the writer is given a map of the whole with the parts it
+  points to; any other part is asked for by its address. What one request carries stays within the
+  model gateway's request bound.
+- **Correcting**: amends 16.3 (reconcile, conform). A failed read or a failed conformance test is
+  investigated: what failed, with the documentation's parts for those objects, goes to the model,
+  and its correction is tested again, a few rounds at most. A round that fails the same way, or a
+  correction that changes nothing, ends it. A failure that is the system refusing the sign-in is
+  never sent to be corrected: the build stops, saying the keys or sign-in were refused.
+

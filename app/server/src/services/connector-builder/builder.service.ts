@@ -26,7 +26,8 @@
 // Who may: the sandbox's owner, or connection.manage where it is owned.
 
 import { fetchDocument } from '../../contracts/credential/documentFetch.contract.ts';
-import { isDescription, readPage, recognise, sectionOf, WELL_KNOWN, type ReadPage } from './documentation.service.ts';
+import { isDescription, readPage, recognise, sectionOf, segmentsOf, WELL_KNOWN, type ReadPage, type Segment } from './documentation.service.ts';
+import { asPages, contentsText, mapText, pointedAt, scanDocumentation, type DocumentationMap } from './scan.service.ts';
 import { planGates, requireBuilder } from '../billing/planGates.service.ts';
 import { readObject } from '../../contracts/connect-runtime/read.contract.ts';
 import { changeConnectionStatus, getConnection, type ConnectionView } from '../../contracts/connect-registry/connection.contract.ts';
@@ -34,7 +35,7 @@ import { createConnector, getManifestVersion } from '../../contracts/connect-reg
 import { applyTestedConnectionVersion } from '../../contracts/connect-registry/draft.contract.ts';
 import { findTextTables } from '../../contracts/workspace/textFinding.contract.ts';
 import { deriveAndApply } from '../../contracts/ontology/proposal.contract.ts';
-import { getConformanceRun, listConformanceRuns, startConformanceRun, type ConformanceRunView } from '../../contracts/conformance/conformance.contract.ts';
+import { getConformanceRun, listConformanceRuns, startConformanceRun, type ConformanceRunView, type ConformanceTest } from '../../contracts/conformance/conformance.contract.ts';
 import { chainPlaceholders, connectGuide, MANIFEST_SCHEMA_VERSION, manifestSchema, type Manifest, type RestSource } from '../../contracts/connect/manifest.contract.ts';
 import {
   mappingProposal, type BuildStage, type BuildView, type Documentation, type MappingProposal,
@@ -60,7 +61,7 @@ import { rawObject } from '../schema-inference/probeManifest.service.ts';
 import { fullIssues } from '../visual-builder/draft.service.ts';
 import { derivedKey, sandboxOn, saveVersion, toProbing, type Call, type SandboxSpec } from '../visual-builder/versions.service.ts';
 import { compileDraft, draftSchema, type Draft } from './draft.service.ts';
-import { pagesOf, writeGuide, writeManifest, MAX_PAGES, type Feedback, type Page, type Written } from './model.service.ts';
+import { pagesOf, within, writeGuide, writeManifest, MAX_PAGES, type Feedback, type Page, type Written } from './model.service.ts';
 import { toManifestDocument, toWritten, type WrittenManifest } from './writtenManifest.service.ts';
 import { draftFromOpenApi, parseOpenApi } from './openapi.service.ts';
 import { importGraphql, importWsdl } from '../visual-builder/import.service.ts';
@@ -128,8 +129,10 @@ interface ParseFindings {
 }
 
 interface WrittenFindings {
-  /** D368: the documentation's section, read whole: its address, how many pages, and whether all of them were given to the model. */
-  section?: { address: string; pages: number; whole: boolean } | undefined;
+  /** D368: the documentation's section, read whole: its address, how many pages, and whether all of them were given to the model; D429: in how many parts it was read, where it was. */
+  section?: { address: string; pages: number; whole: boolean; parts?: number } | undefined;
+  /** D429: the map of documentation read in parts, which a correction pulls the parts for what failed from. */
+  map?: DocumentationMap | undefined;
   read: { url: string; outcome: 'read' | 'absent' | 'refused' }[];
   checkRounds: number;
   cannot: Written['cannot'];
@@ -176,10 +179,6 @@ function packed(pages: readonly ReadPage[]): Page[] {
   flush();
   return out;
 }
-
-/** D368: every page of a section by title, address and headings: what the model chooses further pages from. */
-const contents = (pages: readonly ReadPage[]): Page[] =>
-  pagesOf('Contents of the documentation', pages.map((p) => `${p.title} | ${p.url} | ${p.headings.slice(0, 12).join('; ')}`).join('\n'));
 
 const charsOf = (pages: readonly Page[]): number => pages.reduce((n, p) => n + p.text.length, 0);
 
@@ -260,6 +259,14 @@ const member = (ctx: Context | Call): string => {
   if (ctx.request.membershipId === undefined) throw new AppError('forbidden', 'connectors are built by a member', { code: 'build.member_required' });
   return ctx.request.membershipId;
 };
+
+/**
+ * D429: whether a read or test failed because the system refused the sign-in (the keys, token or sign-in given): the
+ * person's to put right, so never sent to the model to correct.
+ */
+function signInRefused(failure: { reason: string; status?: number | undefined }): boolean {
+  return failure.status === 401 || failure.status === 403 || /(^|[._])(auth|unauthori[sz]ed|forbidden|credentials?|sign_in|token_(invalid|expired)|401|403)/.test(failure.reason);
+}
 
 /** The parse an earlier build stage recorded, or a refusal: the build was never drafted here. */
 function parseOf(rows: readonly ProbeRun[]): ParseFindings {
@@ -716,8 +723,11 @@ export function createConnectorBuilder(deps: BuilderDeps) {
         return { observed, dropped, probed, slow };
       };
       let { observed, dropped, probed, slow } = await readAll(current.manifest);
-      // D364: a manifest the model wrote is corrected from what reading it found, a few rounds at most.
+      // D364: a manifest the model wrote is corrected from what reading it found, a few rounds at most. D429: never the same
+      // failure twice (a round that leaves the same objects failing the same way ends it), and never a refused sign-in,
+      // which is the person's to put right, not the connector's.
       let rounds = 0;
+      let failedBefore = '';
       for (;;) {
         const empty = probed.filter((p) => p.sampled === 0).map((p) => p.object);
         // An object most of whose fields were empty in every record read is reading from the wrong place (a list of identifiers, say).
@@ -726,6 +736,10 @@ export function createConnectorBuilder(deps: BuilderDeps) {
           return p.sampled > 0 && unfilled.length >= 2 && unfilled.length * 2 >= Object.keys(p.filled).length ? [{ object: p.object, sampled: p.sampled, unfilled }] : [];
         });
         if (parse.written === undefined || (dropped.length === 0 && empty.length === 0 && sparse.length === 0) || rounds >= maxRounds || signal.aborted) break;
+        if (probed.length === 0 && dropped.length > 0 && dropped.every(signInRefused)) break;
+        const failing = JSON.stringify([dropped.map((d) => `${d.object}:${d.reason}:${d.status ?? ''}`).sort(), [...empty].sort(), sparse.map((x) => `${x.object}:${x.unfilled.length}`).sort()]);
+        if (failing === failedBefore) break;
+        failedBefore = failing;
         await record(ctx, connectionId, current.id, 'probe', 'completed', { objects: probed, dropped, empty, sparse, slow, described: true, round: rounds + 1, correcting: true }, null);
         rounds += 1;
         const corrected = await repair(ctx, connectionId, connection, current, parse, { dropped, empty, sparse }, key, rounds);
@@ -734,7 +748,10 @@ export function createConnectorBuilder(deps: BuilderDeps) {
         ({ observed, dropped, probed, slow } = await readAll(current.manifest));
       }
       if (probed.length === 0) {
-        await record(ctx, connectionId, current.id, 'probe', 'failed', { dropped, slow, described: true, rounds }, { code: 'build.probe_empty', failures: [...dropped, ...slow] });
+        // D429: every object refused for its sign-in: the keys or sign-in given are wrong, which only the person can change.
+        const refused = dropped.length > 0 && dropped.every(signInRefused);
+        await record(ctx, connectionId, current.id, 'probe', 'failed', { dropped, slow, described: true, rounds },
+          { code: refused ? 'build.sign_in_refused' : 'build.probe_empty', failures: [...dropped, ...slow] });
         return;
       }
       await record(ctx, connectionId, current.id, 'probe', 'completed', { objects: probed, dropped, slow, described: true, rounds }, null);
@@ -773,9 +790,32 @@ export function createConnectorBuilder(deps: BuilderDeps) {
         run = await waitForRun(ctx, (await deps.services.call(startConformanceRun, { body: { connectionId, trigger: 'build', ...sandboxed(connectionId) } },
           { ...ctx, idempotencyKey: derivedKey(key, 'conform2') })).id, signal);
       }
-      const conform = { runId: run.id, verified: run.gate.verified, passed: run.passedCount, failed: run.failedCount, failedClasses: run.gate.failedClasses, removed };
+      // D429 (Tommy: "if a test fails it needs to automatically investigate why and make fixes"): the tests that still
+      // fail go to the model with what each found and the documentation's parts for those objects; its correction is
+      // tested again. A round that fails the same tests the same way, or changes nothing, ends it; so does a refused
+      // sign-in, which is the person's to put right. Never the same test run again on the same connector.
+      let fixes = 0;
+      let testsFailedBefore = '';
+      while (!run.gate.verified && parse.written !== undefined && fixes < maxRounds && !signal.aborted) {
+        const failing = run.tests.filter((t) => t.outcome === 'failed' && t.class !== 'filter_pushdown' && t.id !== 'suite.completed');
+        const signature = failing.map((t) => `${t.id}:${t.reason ?? ''}`).sort().join('|');
+        if (failing.length === 0 || signature === testsFailedBefore || failing.every((t) => signInRefused({ reason: t.reason ?? '' }))) break;
+        testsFailedBefore = signature;
+        fixes += 1;
+        await record(ctx, connectionId, current.id, 'conform', 'failed', {
+          runId: run.id, verified: false, passed: run.passedCount, failed: run.failedCount, failedClasses: run.gate.failedClasses, removed, correcting: true, round: fixes,
+        }, { code: 'build.conformance_failed', classes: run.gate.failedClasses });
+        const corrected = await repair(ctx, connectionId, connection, current, parse, { dropped: [], empty: [], sparse: [], tests: failing }, key, 10 + fixes);
+        if (corrected === undefined) break;
+        current = corrected;
+        run = await waitForRun(ctx, (await deps.services.call(startConformanceRun, { body: { connectionId, trigger: 'build', ...sandboxed(connectionId) } },
+          { ...ctx, idempotencyKey: derivedKey(key, `conform-fix${fixes}`) })).id, signal);
+      }
+      const conform = { runId: run.id, verified: run.gate.verified, passed: run.passedCount, failed: run.failedCount, failedClasses: run.gate.failedClasses, removed, fixes };
       if (!run.gate.verified) {
-        await record(ctx, connectionId, current.id, 'conform', 'failed', conform, { code: 'build.conformance_failed', classes: run.gate.failedClasses });
+        const refused = run.tests.some((t) => t.outcome === 'failed') && run.tests.filter((t) => t.outcome === 'failed' && t.class !== 'filter_pushdown')
+          .every((t) => signInRefused({ reason: t.reason ?? '' }));
+        await record(ctx, connectionId, current.id, 'conform', 'failed', conform, { code: refused ? 'build.sign_in_refused' : 'build.conformance_failed', classes: run.gate.failedClasses });
         return;
       }
       await record(ctx, connectionId, current.id, 'conform', 'completed', conform, null);
@@ -891,28 +931,56 @@ export function createConnectorBuilder(deps: BuilderDeps) {
     feedback?: Feedback, say: Say = silent)
     : Promise<{ manifest: Manifest | undefined; written: Written; checkRounds: number }> {
     let told = feedback;
+    // D429: the last manifest it wrote that failed only its checks: kept, its failing optional parts left out, when the
+    // corrections are spent, rather than nothing (an answer refused for its shape is never all there is).
+    let last: { written: Written; issues: string[] } | undefined;
+    const maker = (w: Written) => input.provider ?? (w.maker?.trim() || input.name);
+    const salvage = async (round: number) => {
+      if (last === undefined || last.written.manifest === null) return undefined;
+      const kept = prepare(last.written.manifest, { ...input, provider: maker(last.written) }, last.written.connectGuide, true);
+      if (!('manifest' in kept)) return undefined;
+      await say(`Left out ${kept.salvaged === 1 ? 'a part' : `${kept.salvaged ?? 0} parts`} it could not get right (filtering or error rules the system would do); Silo does those itself`);
+      return { manifest: kept.manifest, written: last.written, checkRounds: round };
+    };
     for (let round = 0; ; round++) {
       let written: Written;
       try {
         ({ written } = await writeManifest(deps.services, call(ctx), { system: input.name, documentation, feedback: told }));
       } catch (error) {
-        // An answer cut short or out of shape is asked for again, as a failed check is.
-        if (!isAppError(error) || error.code !== 'model.output_invalid' || round >= CHECK_ROUNDS) throw error;
-        await say(error.details['finish'] === 'length' ? 'Its answer was cut off before the end; asking again' : 'Its answer was not in the shape asked for; asking again');
+        if (!isAppError(error) || error.code !== 'model.output_invalid') throw error;
+        if (round >= CHECK_ROUNDS) {
+          const kept = await salvage(round);
+          if (kept !== undefined) return kept;
+          throw error;
+        }
+        // D429: never asked again blind: it is told why its answer was refused (where it left the shape, or that it was
+        // cut off), with what it was told before.
+        const cut = error.details['finish'] === 'length';
+        const where = String(error.details['first'] ?? '').slice(0, 200);
+        await say(cut ? 'Its answer was cut off before the end; asking for a shorter one' : `Its answer was not in the shape asked for${where !== '' ? ` (at ${where})` : ''}; telling it where, and asking again`);
+        told = {
+          manifest: last?.written.manifest != null ? JSON.stringify(last.written.manifest) : feedback?.manifest ?? '',
+          heading: 'Why your last answer was refused',
+          found: [
+            cut ? 'It was cut off before the end. Write the connector again, shorter: the most important objects first, fewer fields each, no notes.'
+              : `It was not in the shape your answer's schema gives${where !== '' ? `; the first place it left it: ${where}` : ''}. Answer again in exactly that shape.`,
+            ...(last?.issues ?? []).map((i) => `The manifest before it also failed this check: ${i}`),
+            // What it was asked to correct in the first place stays in front of it.
+            ...(feedback === undefined ? [] : [`What you were asked to correct (${feedback.heading.toLowerCase()}):`, ...feedback.found]),
+          ],
+        };
         continue;
       }
       if (written.manifest === null) return { manifest: undefined, written, checkRounds: round };
       // The maker the person named, else as the documentation names it (D368).
-      const prepared = prepare(written.manifest, { ...input, provider: input.provider ?? (written.maker?.trim() || input.name) }, written.connectGuide);
+      const prepared = prepare(written.manifest, { ...input, provider: maker(written) }, written.connectGuide);
       if ('manifest' in prepared) return { manifest: prepared.manifest, written, checkRounds: round };
+      last = { written, issues: prepared.issues };
       if (round < CHECK_ROUNDS) await say(`It fails ${prepared.issues.length === 1 ? 'a check' : `${prepared.issues.length} checks`}; asking for a correction (${prepared.issues[0]!.slice(0, 160)})`);
       if (round >= CHECK_ROUNDS) {
         // D371: its optional parts that still fail are left out, rather than the connector refused.
-        const kept = prepare(written.manifest, { ...input, provider: input.provider ?? (written.maker?.trim() || input.name) }, written.connectGuide, true);
-        if ('manifest' in kept) {
-          await say(`Left out ${kept.salvaged === 1 ? 'a part' : `${kept.salvaged} parts`} it could not get right (filtering or error rules the system would do); Silo does those itself`);
-          return { manifest: kept.manifest, written, checkRounds: round };
-        }
+        const kept = await salvage(round);
+        if (kept !== undefined) return kept;
         // The checks it still fails, by manifest path: what the person, or the next build, needs to see. No value is in them.
         throw new AppError('validation', `the written connector still fails ${prepared.issues.length === 1 ? 'a check' : `${prepared.issues.length} checks`}: ${prepared.issues.slice(0, 3).join('; ').slice(0, 600)}`, {
           code: 'build.written_invalid', details: { stage: 'parse', issues: prepared.issues.length, failed: prepared.issues.slice(0, 10).join('\n').slice(0, 2_000) },
@@ -932,7 +1000,10 @@ export function createConnectorBuilder(deps: BuilderDeps) {
    * SECTION_PAGES. Each page's main content, headings and links (documentation.service readPage).
    */
   async function readSection(ctx: Context, first: ReadPage, say: Say): Promise<{ address: string; pages: ReadPage[] }> {
-    const address = sectionOf(first.url);
+    // D429: a page whose own links sit beneath it (a reference at /api linking /api/customers, /api/orders…) is its own
+    // section, not its site's (which would read the guides, the blog and the rest before the reference).
+    const own = `${first.url.replace(/\/+$/, '')}/`;
+    const address = first.links.filter((l) => l.startsWith(own)).length >= 3 ? own : sectionOf(first.url);
     const seen = new Set<string>([first.url]);
     const queue: string[] = [];
     const add = (links: readonly string[]) => {
@@ -951,7 +1022,7 @@ export function createConnectorBuilder(deps: BuilderDeps) {
     const refused: string[] = [];
     const fetchPage = async (url: string) => {
       try {
-        const r = await deps.services.call(fetchDocument, { body: { url } }, call(ctx));
+        const r = await deps.services.call(fetchDocument, { body: { url, prefer: 'page' } }, call(ctx));
         return r.outcome === 'fetched' ? readPage(r.text, r.contentType, r.url) : undefined;
       } catch (error) {
         if (!isAppError(error)) throw error;
@@ -1023,7 +1094,7 @@ export function createConnectorBuilder(deps: BuilderDeps) {
       const known = byUrl.get(url);
       if (known !== undefined) return known;
       try {
-        const r = await deps.services.call(fetchDocument, { body: { url } }, call(ctx));
+        const r = await deps.services.call(fetchDocument, { body: { url, prefer: 'page' } }, call(ctx));
         return r.outcome === 'fetched' ? readPage(r.text, r.contentType, r.url) : undefined;
       } catch (error) {
         if (!isAppError(error)) throw error;
@@ -1094,11 +1165,29 @@ export function createConnectorBuilder(deps: BuilderDeps) {
   }
 
   /**
+   * D429: documentation read in parts, for the writer: the map of the whole, the parts it asked for (newest first), the
+   * parts the map points to (signing in, addresses, paging, errors, then each list, or the objects in focus), and a
+   * contents of every part; each within its share of what one request carries.
+   */
+  function fromParts(map: DocumentationMap, segments: readonly Segment[], asked: readonly Segment[] = [], focus?: readonly { name: string; path: string }[]): Page[] {
+    const byAddress = new Map(segments.map((x) => [x.address, x]));
+    const pointed = pointedAt(map, focus).flatMap((a) => (asked.some((x) => x.address === a) ? [] : byAddress.get(a) ?? []));
+    return [
+      ...within(pagesOf('What the documentation holds', mapText(map)), 40_000),
+      ...within(asPages([...asked, ...pointed]), 105_000),
+      ...within(pagesOf('Contents of the documentation, a part at a time', contentsText(segments)), 30_000),
+    ];
+  }
+
+  /**
    * D364: the manifest written from documentation. D368: a section read whole is given to the
    * model whole where it fits (WHOLE_CHARS), else its contents and the page given, and the pages
-   * the model asks for from the contents; pasted text as it is. The model may ask for further
-   * pages (at most READ_ROUNDS times); nothing written, and nothing more to read, is refused,
-   * saying what cannot be connected.
+   * the model asks for from the contents; pasted text as it is. D429: where even that is too large
+   * (a reference of one long page, or a large section), it is read in parts: every part scanned,
+   * and the writer given the map, the parts it points to and the contents of every part, asking
+   * for any other part by its address. The model may ask for further pages or parts (at most
+   * READ_ROUNDS times); nothing written, and nothing more to read, is refused, saying what cannot
+   * be connected.
    */
   async function writeFromDocumentation(ctx: Context, input: { name: string; provider?: string | undefined; baseUrl?: string | undefined },
     source: { pasted: { title: string; text: string } } | { section: { address: string; pages: ReadPage[] } }, say: Say = silent)
@@ -1106,6 +1195,8 @@ export function createConnectorBuilder(deps: BuilderDeps) {
     let documentation: Page[];
     let section: WrittenFindings['section'];
     const known = new Map<string, ReadPage>();
+    // D429: documentation read in parts: the parts by address, the map of the whole, and the parts the writer asked for.
+    let parts: { segments: Segment[]; map: DocumentationMap; asked: Segment[] } | undefined;
     if ('pasted' in source) {
       documentation = pagesOf(source.pasted.title, source.pasted.text);
     } else {
@@ -1113,9 +1204,17 @@ export function createConnectorBuilder(deps: BuilderDeps) {
       for (const p of pages) known.set(p.url, p);
       const whole = packed(pages);
       const fits = charsOf(whole) <= WHOLE_CHARS;
-      documentation = fits ? whole : [...contents(pages), ...packed([pages[0]!])];
-      section = { address, pages: pages.length, whole: fits };
-      if (!fits) await say(`That is more than the model reads at once: giving it the contents of all ${pages.length} pages, to choose the ones it needs`);
+      if (fits) {
+        documentation = whole;
+      } else {
+        // D429 (it was D368's contents and the pages the model chose from their titles alone): every part scanned, so the
+        // writer chooses from what the whole documentation says, not from its headings.
+        const segments = pages.flatMap(segmentsOf);
+        const { map } = await scanDocumentation(deps.services, call(ctx), { system: input.name, segments, say });
+        parts = { segments, map, asked: [] };
+        documentation = fromParts(map, segments);
+      }
+      section = { address, pages: pages.length, whole: fits, ...(parts === undefined ? {} : { parts: parts.segments.length }) };
     }
     const read: WrittenFindings['read'] = [];
     for (let reads = 0; ; reads++) {
@@ -1127,38 +1226,77 @@ export function createConnectorBuilder(deps: BuilderDeps) {
         await say(`Written: ${m.objects.map((o) => o.name).join(', ')}; it signs in by ${m.auth.strategy.replaceAll('_', ' ')} at ${hostsOf(m).join(', ')}`);
         return {
           manifest: m, maker: m.identity.provider, documentation,
-          findings: { ...(section === undefined ? {} : { section }), read, checkRounds: out.checkRounds, cannot: out.written.cannot, hosts: hostsOf(m) },
+          findings: {
+            ...(section === undefined ? {} : { section }), read, checkRounds: out.checkRounds, cannot: out.written.cannot, hosts: hostsOf(m),
+            ...(parts === undefined ? {} : { map: parts.map }),
+          },
         };
       }
       const asked = out.written.read.filter((url) => !read.some((r) => r.url === url));
-      if (asked.length === 0 || reads >= READ_ROUNDS || charsOf(documentation) >= WHOLE_CHARS) {
+      // Read in parts, what was given is rebuilt around what it asks for, so asking is never stopped by what it holds already.
+      if (asked.length === 0 || reads >= READ_ROUNDS || (parts === undefined && charsOf(documentation) >= WHOLE_CHARS)) {
         const cannot = out.written.cannot.map((c) => `${c.what}: ${c.why}`).join('; ');
         throw new AppError('validation', cannot === '' ? 'no connector could be written from this documentation: give the system\'s API reference'
           : `Silo cannot connect this system yet: ${cannot.slice(0, 600)}`, { code: 'build.cannot_connect', details: { stage: 'parse', cannot: cannot.slice(0, 1_000) } });
       }
       await say(`It asked to read ${asked.length} more ${asked.length === 1 ? 'page' : 'pages'}: ${asked.slice(0, 4).join(', ')}${asked.length > 4 ? '…' : ''}`);
       for (const url of asked) {
+        // D429: a part, by its address.
+        const part = parts?.segments.find((x) => x.address === url.trim());
+        if (part !== undefined && parts !== undefined) {
+          parts.asked = [part, ...parts.asked.filter((x) => x.address !== part.address)];
+          read.push({ url, outcome: 'read' });
+          continue;
+        }
         const page = known.get(url.replace(/[?#].*$/, ''));
         if (page !== undefined) {
-          documentation = [...documentation, ...packed([page])];
+          if (parts !== undefined) parts.asked = [...segmentsOf(page).slice(0, 6), ...parts.asked];
+          else documentation = [...documentation, ...packed([page])];
           read.push({ url, outcome: 'read' });
           continue;
         }
         try {
-          const got = await deps.services.call(fetchDocument, { body: { url } }, call(ctx));
+          const got = await deps.services.call(fetchDocument, { body: { url, prefer: 'page' } }, call(ctx));
           if (got.outcome === 'absent') {
             read.push({ url, outcome: 'absent' });
             continue;
           }
-          documentation = [...documentation, ...packed([readPage(got.text, got.contentType, got.url)])];
+          const fetched = readPage(got.text, got.contentType, got.url);
+          if (parts !== undefined) parts.asked = [...segmentsOf(fetched).slice(0, 6), ...parts.asked];
+          else documentation = [...documentation, ...packed([fetched])];
           read.push({ url, outcome: 'read' });
         } catch (error) {
           if (!isAppError(error)) throw error;
           read.push({ url, outcome: 'refused' });
         }
       }
-      documentation = documentation.slice(0, MAX_PAGES);
+      documentation = parts === undefined ? documentation.slice(0, MAX_PAGES) : fromParts(parts.map, parts.segments, parts.asked);
     }
+  }
+
+  /**
+   * D429: the documentation a correction is written from: where it was read in parts, the parts the map gives for the
+   * objects that failed (and for signing in, paging and errors), read again from the site, before what was given at first;
+   * otherwise what was given at first, which was the whole of it.
+   */
+  async function documentationFor(ctx: Call, parse: ParseFindings, objects: readonly { name: string; path: string }[]): Promise<Page[]> {
+    const given = parse.documentation ?? [];
+    const map = parse.written?.map;
+    if (map === undefined) return given;
+    const wanted = pointedAt(map, objects);
+    const pagesWanted = [...new Set(wanted.map((a) => a.replace(/#.*$/, '')))].slice(0, 4);
+    const found: Segment[] = [];
+    for (const url of pagesWanted) {
+      try {
+        const got = await deps.services.call(fetchDocument, { body: { url, prefer: 'page' } }, ctx);
+        if (got.outcome === 'fetched') found.push(...segmentsOf(readPage(got.text, got.contentType, got.url)).filter((x) => wanted.includes(x.address)));
+      } catch (error) {
+        if (!isAppError(error)) throw error;
+      }
+    }
+    // The parts for what failed first: within what one request carries, they are what is kept.
+    const focused = found.sort((a, b) => wanted.indexOf(a.address) - wanted.indexOf(b.address));
+    return [...within(pagesOf('What the documentation holds', mapText(map)), 40_000), ...within(asPages(focused), 110_000), ...given];
   }
 
   /**
@@ -1168,15 +1306,24 @@ export function createConnectorBuilder(deps: BuilderDeps) {
    * and names only). The sandbox is left on the corrected version, or put back on the one read.
    */
   async function repair(ctx: Call, connectionId: string, connection: ConnectionView, current: { id: string; version: string; manifest: Manifest },
-    parse: ParseFindings, read: { dropped: { object: string; reason: string; status?: number }[]; empty: string[]; sparse: { object: string; sampled: number; unfilled: string[] }[] },
+    parse: ParseFindings, read: {
+      dropped: { object: string; reason: string; status?: number }[]; empty: string[]; sparse: { object: string; sampled: number; unfilled: string[] }[];
+      /** D429: the tests that failed, each its class, object and reason (codes and counts). */
+      tests?: readonly ConformanceTest[];
+    },
     key: string, round: number)
     : Promise<{ id: string; version: string; manifest: Manifest } | undefined> {
-    const told = new Set([...read.dropped.map((d) => d.object), ...read.empty, ...read.sparse.map((s) => s.object)]);
+    const tests = read.tests ?? [];
+    const told = new Set([...read.dropped.map((d) => d.object), ...read.empty, ...read.sparse.map((s) => s.object), ...tests.flatMap((t) => (t.object === null ? [] : [t.object]))]);
     const found = [
       ...read.dropped.map((d) => `${d.object}: refused, ${d.reason}${d.status === undefined ? '' : ` (HTTP ${d.status})`}`),
       ...read.empty.map((o) => `${o}: read, and gave no records`),
       ...read.sparse.map((s) => `${s.object}: read ${s.sampled} records, and these fields were empty in every one: ${s.unfilled.slice(0, FIELDS_TOLD).join(', ')}`),
+      ...tests.map((t) => `${t.object ?? 'the connection'}: its ${t.class.replace('_', ' ')} test ${t.id} failed${t.reason === null ? '' : `: ${t.reason}`}`),
     ];
+    // An object whose test failed for all of them (an error test, say) points at every object's documentation.
+    const focus = current.manifest.objects.filter((o) => told.has(o.name) || (tests.length > 0 && tests.every((t) => t.object === null)))
+      .map((o) => ({ name: o.name, path: o.source.kind === 'rest' ? o.source.request.path : o.name }));
     const alone = current.manifest.objects.filter((o) => told.has(o.name) && o.source.kind === 'rest' && o.source.setup.length === 0
       && chainPlaceholders(o.source.request.path).length === 0);
     try {
@@ -1195,8 +1342,17 @@ export function createConnectorBuilder(deps: BuilderDeps) {
         }
         for (const f of out.failures) found.push(`${f.object}: its first request alone is refused, ${f.code}`);
       }
+      // D429: the documentation's parts for what failed, pulled in for the correction where it was read in parts.
+      const documentation = await documentationFor(ctx, parse, focus);
       const fixed = await writeChecked(ctx, { name: current.manifest.identity.name, provider: current.manifest.identity.provider },
-        parse.documentation ?? [], { manifest: JSON.stringify(toWritten(current.manifest)), heading: 'What Silo found when it read it', found });
+        documentation, { manifest: JSON.stringify(toWritten(current.manifest)), heading: tests.length > 0 ? 'What its tests found' : 'What Silo found when it read it', found });
+      // A correction that changes nothing is not tried: the same connector fails the same way.
+      if (fixed.manifest !== undefined && JSON.stringify(fixed.manifest.objects) === JSON.stringify(current.manifest.objects)
+        && JSON.stringify(fixed.manifest.auth) === JSON.stringify(current.manifest.auth) && fixed.manifest.transport.baseUrl === current.manifest.transport.baseUrl) {
+        deps.logger.info('a correction changed nothing; not tried again', { event: 'build.repair_unchanged', resourceId: connectionId });
+        if (alone.length > 0) await saveAndFollow(ctx, connectionId, connection.connectorId, current.manifest, derivedKey(key, `restored-r${round}`));
+        return undefined;
+      }
       if (fixed.manifest !== undefined) {
         // A correction may change a base path or a scope, never where a secret goes: the hosts the person was shown stay.
         const moved = hostsOf(fixed.manifest).some((h) => !hostsOf(current.manifest).includes(h));
@@ -1223,7 +1379,8 @@ export function createConnectorBuilder(deps: BuilderDeps) {
   async function resolveDocumentation(ctx: Context, given: Documentation, baseUrl: string | undefined, say: Say = silent)
     : Promise<{ documentation: Exclude<Documentation, { kind: 'url' | 'base_url' }>; fetched?: { input: 'url' | 'base_url'; url: string; truncated: boolean }; page?: ReadPage }> {
     if (given.kind !== 'url' && given.kind !== 'base_url') return { documentation: given };
-    const read = (url: string) => deps.services.call(fetchDocument, { body: { url } }, call(ctx));
+    // D429: an address a person gave is read as a page (a description file is one whatever is asked for); a well-known address as a description.
+    const read = (url: string, prefer: 'page' | 'description' = 'page') => deps.services.call(fetchDocument, { body: { url, prefer } }, call(ctx));
     if (given.kind === 'url') {
       await say(`Reading ${given.url}`);
       const got = await read(given.url);
@@ -1238,7 +1395,7 @@ export function createConnectorBuilder(deps: BuilderDeps) {
     if (baseUrl === undefined) throw new AppError('validation', 'a base URL alone needs the base URL', { code: 'build.base_url_required', details: { stage: 'parse' } });
     for (const path of WELL_KNOWN) {
       const url = path.startsWith('?') ? `${baseUrl.replace(/\/$/, '')}${path}` : `${baseUrl.replace(/\/$/, '')}${path}`;
-      const got = await read(url).catch(() => undefined);
+      const got = await read(url, 'description').catch(() => undefined);
       if (got === undefined || got.outcome === 'absent') continue;
       const recognised = recognise(got.text, got.contentType, got.url);
       if (isDescription(recognised.documentation)) return { documentation: recognised.documentation, fetched: { input: 'base_url', url: got.url, truncated: false } };

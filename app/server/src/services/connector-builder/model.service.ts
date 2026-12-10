@@ -38,7 +38,12 @@ export type Written = z.infer<typeof writtenSchema>;
 export interface Page { title: string; text: string }
 
 /** What a later round adds: the manifest written last and what Silo found, as lines. */
-export interface Feedback { manifest: string; heading: 'The checks it failed' | 'What Silo found when it read it'; found: string[] }
+export interface Feedback {
+  manifest: string;
+  /** D429: a refused answer (out of shape, or cut off) and what the tests found are said as such, never asked again blind. */
+  heading: 'The checks it failed' | 'What Silo found when it read it' | 'What its tests found' | 'Why your last answer was refused';
+  found: string[];
+}
 
 const PAGE_CHARS = 20_000;
 /** Documentation the model is sent at most, in pages. */
@@ -65,7 +70,7 @@ export function within(pages: readonly Page[], budget: number): Page[] {
       continue;
     }
     if (left > 2_000) {
-      let text = p.text.slice(0, left);
+      let text = p.text.slice(0, Math.max(0, left - Buffer.byteLength(p.title, 'utf8')));
       while (text !== '' && bytesOf({ title: p.title, text }) > left) text = text.slice(0, Math.floor(text.length * 0.9));
       if (text !== '') out.push({ title: p.title, text });
     }

@@ -56,6 +56,11 @@ export interface ReadPage {
   links: string[];
   /** D371: links to other sites with their words ("Go to Branding", into a provider's console), https only, each once: where a setup step is done. */
   away: { text: string; url: string }[];
+  /**
+   * D429: the main content a heading at a time (h1 to h4), each part under the headings above it, so documentation too
+   * large to give at once is read a part at a time (segmentsOf). Absent, the page is one part.
+   */
+  parts?: { heading: string; text: string }[];
 }
 
 const ENTITIES: Readonly<Record<string, string>> = { '&nbsp;': ' ', '&lt;': '<', '&gt;': '>', '&quot;': '"', '&#39;': "'", '&apos;': "'", '&amp;': '&' };
@@ -73,7 +78,21 @@ const asText = (html: string): string => decode(html.replace(/<(script|style|nav
  */
 export function readPage(body: string, contentType: string, url: string): ReadPage {
   const html = contentType.includes('html') || /<html/i.test(body.slice(0, 2_000));
-  if (!html) return { url, title: new URL(url).pathname, text: body.trim(), headings: [], links: [], away: [] };
+  if (!html) {
+    const text = body.trim();
+    // D429: Markdown's own links ([words](address)), on the page's host, so a site that answers in Markdown is read as a section too.
+    const origin = new URL(url);
+    const links = [...new Set([...text.matchAll(/\]\(([^)\s]+)\)/g)].flatMap((m) => {
+      try {
+        const to = new URL(m[1]!, url);
+        return to.host === origin.host && (to.protocol === 'https:' || to.protocol === 'http:') ? [`${to.origin}${to.pathname}`] : [];
+      } catch {
+        return [];
+      }
+    }))];
+    const headings = [...text.matchAll(/^#{1,3}\s+(.+)$/gm)].map((m) => m[1]!.trim()).slice(0, 40);
+    return { url, title: headings[0]?.slice(0, 200) ?? origin.pathname, text, headings, links, away: [], parts: markdownParts(text) };
+  }
   const host = new URL(url).host;
   const links = [...new Set([...body.matchAll(/<a\s[^>]*?href\s*=\s*["']([^"'#]+)/gi)].flatMap((m) => {
     try {
@@ -96,7 +115,81 @@ export function readPage(body: string, contentType: string, url: string): ReadPa
   }
   const headings = [...main.matchAll(/<h([1-3])[^>]*>([\s\S]*?)<\/h\1>/gi)].map((m) => asText(m[2]!).replace(/\s+/g, ' ')).filter((h) => h !== '').slice(0, 40);
   const title = decode(/<title[^>]*>([^<]{1,200})<\/title>/i.exec(body)?.[1]?.trim() ?? '') || host;
-  return { url, title: title.slice(0, 200), text: asText(main), headings, links, away: [...away].map(([to, text]) => ({ text, url: to })) };
+  return { url, title: title.slice(0, 200), text: asText(main), headings, links, away: [...away].map(([to, text]) => ({ text, url: to })), parts: htmlParts(main) };
+}
+
+// ----------------------------------------------------------------------------- D429: large documentation, a part at a time
+
+/** A part of a page as the builder reads it when documentation is too large to give at once: its address and heading. */
+export interface Segment { address: string; page: string; heading: string; text: string }
+
+/** A part's text at most; a longer one is cut at line ends into several. */
+const SEGMENT_CHARS = 12_000;
+/** A part shorter than this is read with the part beside it (an endpoint under its resource, a heading over its subheadings). */
+const SMALL_PART = 1_500;
+
+/** The headings above each part, outermost first, as a reader sees them: "Customers › List all customers". */
+function withPath(pieces: readonly { level: number; heading: string; text: string }[]): { heading: string; text: string }[] {
+  const path: { level: number; heading: string }[] = [];
+  return pieces.map((p) => {
+    if (p.heading !== '') {
+      while (path.length > 0 && path.at(-1)!.level >= p.level) path.pop();
+      path.push({ level: p.level, heading: p.heading });
+    }
+    return { heading: path.map((x) => x.heading).join(' › ').slice(0, 300), text: p.text };
+  });
+}
+
+/** An HTML page's main content cut before each heading, h1 to h4. */
+export function htmlParts(main: string): { heading: string; text: string }[] {
+  const pieces = main.split(/(?=<h[1-4][\s>])/i).map((piece) => {
+    const m = /^<h([1-4])[^>]*>([\s\S]*?)<\/h\1>/i.exec(piece);
+    return { level: m === null ? 9 : Number(m[1]), heading: m === null ? '' : asText(m[2]!).replace(/\s+/g, ' '), text: asText(piece) };
+  }).filter((p) => p.text !== '');
+  return withPath(pieces);
+}
+
+/** Plain or Markdown text cut before each heading line (# to ####). */
+export function markdownParts(text: string): { heading: string; text: string }[] {
+  const pieces = text.split(/(?=^#{1,4}\s)/m).map((piece) => {
+    const m = /^(#{1,4})\s+(.+)$/m.exec(piece);
+    return { level: m === null || piece.indexOf(m[0]) !== 0 ? 9 : m[1]!.length, heading: m === null || piece.indexOf(m[0]) !== 0 ? '' : m[2]!.trim(), text: piece.trim() };
+  }).filter((p) => p.text !== '');
+  return withPath(pieces);
+}
+
+/**
+ * A page's parts, each addressed on the page (#part-1, #part-2…), small ones read with the next and long ones cut at line
+ * ends, so a reference of any size is read in parts the model can ask for by address.
+ */
+export function segmentsOf(page: ReadPage): Segment[] {
+  const parts = page.parts !== undefined && page.parts.length > 0 ? page.parts : [{ heading: page.title, text: page.text }];
+  // A small part is read with the one before it (a short endpoint under its resource), or, first of all, with the one after.
+  const merged: { heading: string; text: string }[] = [];
+  for (const p of parts) {
+    const last = merged.at(-1);
+    if (last !== undefined && (p.text.length < SMALL_PART || last.text.length < SMALL_PART) && last.text.length + p.text.length <= SEGMENT_CHARS) {
+      last.text = `${last.text}\n${p.text}`;
+      continue;
+    }
+    merged.push({ ...p });
+  }
+  const out: Segment[] = [];
+  for (const p of merged) {
+    let rest = p.text;
+    let n = 0;
+    while (rest !== '') {
+      let cut = rest.length <= SEGMENT_CHARS ? rest.length : rest.lastIndexOf('\n', SEGMENT_CHARS);
+      if (cut < SEGMENT_CHARS / 2) cut = Math.min(rest.length, SEGMENT_CHARS);
+      out.push({
+        address: `${page.url}#part-${out.length + 1}`, page: page.url,
+        heading: `${p.heading || page.title}${n > 0 ? ` (continued)` : ''}`.slice(0, 300), text: rest.slice(0, cut).trim(),
+      });
+      rest = rest.slice(cut).trimStart();
+      n += 1;
+    }
+  }
+  return out.filter((x) => x.text !== '');
 }
 
 /**

@@ -11,7 +11,15 @@ export const MAX_DOCUMENT_BYTES = 2 * 1024 * 1024;
 export const fetchDocument = defineContract({
   service: 'credential', name: 'fetchDocument', method: 'POST', path: '/v1/documents/fetches', callers: ['connector-builder'],
   context: 'organisation', idempotency: 'none',
-  body: z.strictObject({ url: z.url({ protocol: /^https?$/ }).max(2_000) }),
+  body: z.strictObject({
+    url: z.url({ protocol: /^https?$/ }).max(2_000),
+    /**
+     * D429: what to ask the site for first: a description file (JSON, YAML, XML: the default, for a system's well-known
+     * addresses), or a documentation page (HTML, then Markdown), which a site that answers both ways would otherwise give
+     * as its own internal JSON rather than the page people read.
+     */
+    prefer: z.enum(['description', 'page']).optional(),
+  }),
   response: z.discriminatedUnion('outcome', [
     z.object({ outcome: z.literal('fetched'), url: z.string(), contentType: z.string(), text: z.string() }),
     /** Not there (404, 410), or not a document Silo reads (too large, not text). */
