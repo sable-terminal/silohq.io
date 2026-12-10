@@ -382,6 +382,28 @@ describe('the web client in a browser', { skip }, () => {
     await page.waitForURL(/\/sign-in\//);
     await signIn(page, 'sam@acme.example');
     await page.waitForURL(`${origin}/notifications/`);
+    // The window never scrolls, however long the page: only its column does. A screen reader's hidden label far down
+    // a long page once made the window taller than the frame, and the whole frame scrolled away past its foot.
+    await page.locator('main').getByRole('heading', { level: 1 }).waitFor();
+    const past = await page.evaluate(() => {
+      const main = document.getElementById('main')!;
+      // A long block (its own height: the column is a flex column, where it would otherwise shrink to fit), with the
+      // label at its foot, as a hidden label sits in the last row of a long list.
+      const long = document.createElement('div');
+      long.style.flex = 'none';
+      const rows = document.createElement('div');
+      rows.style.height = '4000px';
+      const label = document.createElement('span');
+      label.className = 'visually-hidden';
+      label.textContent = 'Far down';
+      long.append(rows, label);
+      main.append(long);
+      const root = document.scrollingElement!;
+      const over = { down: root.scrollHeight - root.clientHeight, across: root.scrollWidth - root.clientWidth, column: main.scrollHeight > main.clientHeight };
+      long.remove();
+      return over;
+    });
+    assert.deepEqual(past, { down: 0, across: 0, column: true }, 'the column scrolls, the window does not');
     const rail = page.getByRole('navigation', { name: 'Your shortcuts' });
     await rail.getByRole('button', { name: 'Keep this page as a shortcut' }).click();
     const keep = page.getByRole('dialog', { name: 'Keep this page as a shortcut' });

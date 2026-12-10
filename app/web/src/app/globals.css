@@ -220,6 +220,9 @@ body {
   margin: 0;
   padding: 0;
   height: 100%;
+  /* The window never bounces past its top or foot (a trackpad's overscroll): the workspace scrolls inside its main
+     column, and the window stays put. Sideways is left alone, so a two-finger swipe still goes back and forward. */
+  overscroll-behavior-y: none;
 }
 
 body {

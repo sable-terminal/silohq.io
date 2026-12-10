@@ -1,4 +1,11 @@
+/* The window's height and no more: only the main column (and panels within it) scroll, never the window. Placed
+   (position: relative) so that whatever is placed absolutely within it with nothing placed between (a screen
+   reader's hidden label, .visually-hidden, far down a long page) is placed within the frame and clipped by it:
+   placed within the window instead, it made the window taller than the frame, and the whole frame scrolled away
+   past its foot (Notifications, 10 Dec 2026). The frame starts where the window does and is its size, so anything
+   placed by offsets sits where it did. */
 .frame {
+  position: relative;
   display: flex;
   height: 100vh;
   height: 100dvh;
