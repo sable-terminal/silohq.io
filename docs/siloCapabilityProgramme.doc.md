@@ -331,6 +331,37 @@ request.
 49. **D368 Reading the documentation whole** (done). Every page of the documentation's section read
     and given to the model (or its contents, when too large); drafting in the background, saying what
     it does; the maker read from the documentation; a scope made where the first connection needs it.
+50. **D428 Several systems at once** (done, 10 December 2026). The person types a list of systems
+    in Connections (Connect several). For each name Silo looks in the catalogue, searches the web
+    for its API documentation where the cell searches, and asks the model which system the name
+    means: one goes on; several wait for the person to choose; none, with no site that answers,
+    tells the person to raise a ticket (the ticket filled in). A catalogue connector becomes a
+    connection of it (or is said to be connected already); any other is written from documentation
+    on its maker's own site (the same registrable domain as the website named for it). Then it
+    waits for its settings and keys or sign-in, given on the list's own page; saving the keys tests
+    it, and one that needs nothing is tested at once. Where the list says so, a connection that
+    passes is confirmed (every proposed object accepted, as the person who typed the list) and
+    activated; whoever may not do either leaves it to be confirmed. The work is background jobs
+    (the list's first pass, several systems at once; one system again; one tested), and the person
+    is told once, when the last of a list's work ends. `connect.connector_batches` and
+    `connect.connector_batch_items`; `connector_batch_started` in the audit log. Documentation the
+    model names off the maker's own site is offered to the person to read, never read alone.
+    Walking it on real systems found a builder bug, fixed for every connector it writes: it sent
+    up to 600,000 characters of documentation, and the model gateway refuses a request over 256 KB,
+    so a large API reference failed to draft at all; what one request carries now stays within it.
+
+## Tommy's decisions (10 December 2026)
+
+- Several systems at once: "type in a list of apps silo will then build everything on a background
+  job then alert you when its done. and ask you for your api keys client stuff for oauth and it goes
+  and finds its own documentation."
+- A name that could mean more than one system: "just ask the user".
+- No documentation: "if it literally has no context and cant ping the site tell the user to raise a
+  ticket for this one."
+- Cost: "we are high ticket ai cost shouldnt be an issue": no estimate or cap before a list starts;
+  the first pass works on several systems at once.
+- Safety as before: documentation found on the web is trusted only on the maker's own site; reads
+  are approved by the live test; anything that writes waits for a person.
 
 ## Tommy's decisions (30 November 2026)
 

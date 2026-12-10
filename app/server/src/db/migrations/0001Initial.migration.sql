@@ -7043,6 +7043,85 @@ create trigger connector_draft_requests_frozen before update on connect.connecto
     'documentation_title', 'documentation', 'base_url', 'sandbox_name', 'owning_scope_id', 'parameters', 'background_job_id',
     'requested_by', 'created_at');
 
+-- ---------------------------------------------------------------------------
+-- connect.connector_batches (D428, 10 Dec 2026)
+-- Several systems connected at once: the person types a list of names; Silo finds each one's
+-- documentation (the catalogue first, then the system's own site), writes its connector, asks
+-- for what only the person can give (which product a name means, its keys or sign-in), tests
+-- each as its keys arrive and, where asked, confirms and activates it. The list belongs to the
+-- member who typed it. Names of systems only: never a record, never a secret.
+create table connect.connector_batches (
+  id               uuid primary key,
+  organisation_id  uuid not null references iam.organisations (id),
+  owning_scope_id  uuid not null,
+  -- Whether a connection that passes its tests is confirmed and activated without asking again.
+  finish           boolean not null,
+  requested_by     uuid not null,
+  created_at       timestamptz not null default now(),
+  unique (organisation_id, id),
+  foreign key (organisation_id, owning_scope_id) references iam.scopes (organisation_id, id),
+  foreign key (organisation_id, requested_by) references iam.memberships (organisation_id, id)
+);
+comment on table connect.connector_batches is
+  'Several systems connected at once (D428): the list a member typed, the team that owns the connections, and whether tested ones are finished.';
+create index connector_batches_scope on connect.connector_batches (organisation_id, owning_scope_id);
+create index connector_batches_requester on connect.connector_batches (organisation_id, requested_by, created_at desc);
+select platform.enable_tenant_rls('connect.connector_batches');
+grant select, insert on connect.connector_batches to silo_app;
+create trigger connector_batches_frozen before update on connect.connector_batches
+  for each row execute function platform.freeze_columns('id', 'organisation_id', 'owning_scope_id', 'finish', 'requested_by', 'created_at');
+
+-- connect.connector_batch_items (D428): each name on the list, where it has got.
+-- finding: looking for the system and its documentation; choosing: the name means more than one
+-- system, and the person picks; documentation: no documentation Silo can read was found (reachable
+-- says whether the system's site answered at all: when it did not, the person is told to raise a
+-- ticket); writing: its connector being written; waiting: written, waiting for its settings, keys
+-- or sign-in; testing: being read and tested; review: tested, waiting for someone to confirm it;
+-- connected: confirmed (and, where the list asked, active); failed: stopped, saying why; removed:
+-- taken off the list. Options are the systems a name could mean, as found: names and addresses only.
+create table connect.connector_batch_items (
+  id                uuid primary key,
+  organisation_id   uuid not null references iam.organisations (id),
+  batch_id          uuid not null,
+  position          smallint not null check (position between 0 and 49),
+  asked             text not null check (char_length(btrim(asked)) between 1 and 200),
+  status            text not null default 'finding'
+                      check (status in ('finding', 'choosing', 'documentation', 'writing', 'waiting', 'testing', 'review',
+                                        'connected', 'failed', 'removed')),
+  system_name       text check (system_name is null or char_length(btrim(system_name)) between 1 and 200),
+  maker             text check (maker is null or char_length(btrim(maker)) between 1 and 200),
+  website           text check (website is null or char_length(website) <= 500),
+  documentation_url text check (documentation_url is null or char_length(documentation_url) <= 2000),
+  options           jsonb not null default '[]'
+                      check (jsonb_typeof(options) = 'array' and octet_length(options::text) <= 16384),
+  reachable         boolean,
+  progress          text check (progress is null or char_length(progress) <= 600),
+  connector_id      uuid,
+  connection_id     uuid,
+  ticket_id         uuid,
+  failure_code      text check (failure_code is null or failure_code ~ '^[a-z][a-z0-9_.]{2,80}$'),
+  failure_message   text check (failure_message is null or char_length(failure_message) <= 1000),
+  created_at        timestamptz not null default now(),
+  updated_at        timestamptz not null default now(),
+  unique (organisation_id, id),
+  unique (organisation_id, batch_id, position),
+  foreign key (organisation_id, batch_id) references connect.connector_batches (organisation_id, id),
+  foreign key (organisation_id, connector_id) references connect.connectors (organisation_id, id),
+  foreign key (organisation_id, connection_id) references connect.connections (organisation_id, id),
+  foreign key (organisation_id, ticket_id) references platform.support_tickets (organisation_id, id),
+  check ((status = 'failed') = (failure_code is not null))
+);
+comment on table connect.connector_batch_items is
+  'Each system on a list connected at once (D428): the name as typed, what Silo found, and where it has got. Names and addresses only.';
+create index connector_batch_items_connector on connect.connector_batch_items (organisation_id, connector_id) where connector_id is not null;
+create index connector_batch_items_connection on connect.connector_batch_items (organisation_id, connection_id) where connection_id is not null;
+create index connector_batch_items_ticket on connect.connector_batch_items (organisation_id, ticket_id) where ticket_id is not null;
+select platform.add_updated_at_trigger('connect.connector_batch_items');
+select platform.enable_tenant_rls('connect.connector_batch_items');
+grant select, insert, update on connect.connector_batch_items to silo_app;
+create trigger connector_batch_items_frozen before update on connect.connector_batch_items
+  for each row execute function platform.freeze_columns('id', 'organisation_id', 'batch_id', 'position', 'asked', 'created_at');
+
 
 -- ===========================================================================
 -- connect.discovery_run_hosts: each host a run contacted or reported, once (ch 19.3: the

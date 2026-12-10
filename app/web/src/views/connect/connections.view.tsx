@@ -2,8 +2,9 @@
 
 // Connections (spec 14.7): every system Silo reads and writes, where each stands, and what
 // waits on a person (a repair to review, a halted connection). One opens to its page
-// (?connection=); "New connection" opens the catalogue (?new=1). The organisation's private
-// network links, which connections reach their systems over, are listed beneath.
+// (?connection=); "New connection" opens the catalogue (?new=1); "Connect several" a list of
+// systems typed at once (?several=1), each list followed on its own page (?batch=, D428). The
+// organisation's private network links, which connections reach their systems over, are listed beneath.
 
 import { useMemo } from 'react';
 import { Badge } from '../../components/badge.component.tsx';
@@ -24,6 +25,7 @@ import { usePageContext } from '../../shell/context.shell.tsx';
 import { plural } from '../../utils/format.util.ts';
 import { ConnectionPage } from './connection.view.tsx';
 import { NewConnection } from './newConnection.view.tsx';
+import { BatchesUnderway, BatchPage, SeveralSystems } from './several.view.tsx';
 import { STATUS, type ConnectionStatus } from './words.view.ts';
 import styles from './connect.view.module.css';
 import { Tutorial } from '../tutorial.view.tsx';
@@ -84,8 +86,12 @@ function ConnectionList() {
     <Page title="Connections" description="Every system Silo reads and writes: where each stands, its health, and how its changes reach Silo."
       crumbs={[{ label: 'Connections' }]}
       actions={create === undefined
-        ? <LinkButton href="/connect/connections/?new=1" variant="primary" icon="plus">New connection</LinkButton>
+        ? <>
+          <LinkButton href="/connect/connections/?several=1" icon="plug">Connect several</LinkButton>
+          <LinkButton href="/connect/connections/?new=1" variant="primary" icon="plus">New connection</LinkButton>
+        </>
         : <Button variant="primary" icon="plus" blocked={create}>New connection</Button>}>
+      <BatchesUnderway />
       {halted > 0 || repairCount > 0 ? (
         <Banner tone="warn" title="Waiting on a person"
           action={filter !== 'attention' ? <Button size="sm" onClick={() => set({ status: 'attention' })}>Show them</Button> : undefined}>
@@ -129,6 +135,9 @@ export function Connections() {
   const [params] = useParams();
   const id = params.get('connection');
   if (id !== null) return <ConnectionPage key={id} connectionId={id} />;
+  const batch = params.get('batch');
+  if (batch !== null) return <BatchPage key={batch} batchId={batch} />;
+  if (params.get('several') !== null) return <SeveralSystems />;
   if (params.get('new') !== null) return <NewConnection />;
   return <ConnectionList />;
 }

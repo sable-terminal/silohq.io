@@ -6,32 +6,58 @@
 import {
   confirmBuild, draftConnector, getBuild, getConnectorDraft, previewBuild, probeBuild, rebuildConnection, startConnectorDraft,
 } from '../../contracts/connector-builder/build.contract.ts';
+import {
+  changeConnectorBatchItem, getConnectorBatch, listConnectorBatches, startConnectorBatch, testConnectorBatch,
+} from '../../contracts/connector-builder/batch.contract.ts';
+import { batchController } from '../../controllers/connector-builder/batch.controller.ts';
 import { buildController } from '../../controllers/connector-builder/build.controller.ts';
 import { route } from '../../infra/http.infra.ts';
 import { defineService } from '../../infra/service.infra.ts';
 import { jobWorker, type JobWorker } from '../../services/jobs/jobs.service.ts';
 import { createConnectorBuilder } from '../../services/connector-builder/builder.service.ts';
+import { createConnectorBatches } from '../../services/connector-builder/batch.service.ts';
+import { createWebSearch, type WebSearch } from '../../infra/webSearch.infra.ts';
 
-export const service = defineService({
-  name: 'connector-builder',
-  // redis-data holds the idempotency keys of drafts, probes and confirmations, and (D368) drafts written in the background.
-  needs: { postgres: ['control'], redis: ['data'] },
-  create(deps) {
-    // Background work (4 Dec 2026): drafts, probes, rebuilds and carry-ons run by this service's worker as whoever asked.
-    let worker: JobWorker | undefined;
-    const builder = createConnectorBuilder({
-      databases: deps.databases, services: deps.services, logger: deps.logger, data: deps.redis.data!, wake: () => worker?.wake(),
-    });
-    worker = jobWorker({ databases: deps.databases, services: deps.services, logger: deps.logger }, { service: 'connector-builder', handlers: builder.jobs(), concurrency: 4 });
-    const c = buildController(builder);
-    return {
-      routes: [
-        route(draftConnector, c.draftConnector), route(startConnectorDraft, c.startConnectorDraft), route(getConnectorDraft, c.getConnectorDraft),
-        route(probeBuild, c.probeBuild), route(rebuildConnection, c.rebuildConnection), route(getBuild, c.getBuild),
-        route(previewBuild, c.previewBuild), route(confirmBuild, c.confirmBuild),
-      ],
-      workers: [worker],
-      close: () => builder.close(),
-    };
-  },
-});
+export interface ConnectorBuilderOptions {
+  /** D428: the web search a list's systems are looked for with; by default the cell's own, where it has one. */
+  webSearch?: WebSearch | undefined;
+}
+
+export function createConnectorBuilderService(options: ConnectorBuilderOptions = {}) {
+  return defineService({
+    name: 'connector-builder',
+    // redis-data holds the idempotency keys of drafts, probes and confirmations, and (D368) drafts written in the background.
+    needs: { postgres: ['control'], redis: ['data'] },
+    create(deps) {
+      // Background work (4 Dec 2026): drafts, probes, rebuilds and carry-ons run by this service's worker as whoever asked.
+      let worker: JobWorker | undefined;
+      const builder = createConnectorBuilder({
+        databases: deps.databases, services: deps.services, logger: deps.logger, data: deps.redis.data!, wake: () => worker?.wake(),
+      });
+      // D428: several systems at once, the builder writing and testing each.
+      const batches = createConnectorBatches({
+        databases: deps.databases, services: deps.services, logger: deps.logger, builder, wake: () => worker?.wake(),
+        webSearch: options.webSearch ?? (deps.config.webSearch === undefined ? undefined : createWebSearch(deps.config.webSearch)),
+      });
+      // D428: a list's systems are written and tested at once, so the worker runs more than one person's draft at a time.
+      worker = jobWorker({ databases: deps.databases, services: deps.services, logger: deps.logger },
+        { service: 'connector-builder', handlers: [...builder.jobs(), ...batches.jobs()], concurrency: 8 });
+      const c = buildController(builder);
+      const b = batchController(batches);
+      return {
+        routes: [
+          route(draftConnector, c.draftConnector), route(startConnectorDraft, c.startConnectorDraft), route(getConnectorDraft, c.getConnectorDraft),
+          route(probeBuild, c.probeBuild), route(rebuildConnection, c.rebuildConnection), route(getBuild, c.getBuild),
+          route(previewBuild, c.previewBuild), route(confirmBuild, c.confirmBuild),
+          route(startConnectorBatch, b.startConnectorBatch), route(listConnectorBatches, b.listConnectorBatches),
+          route(getConnectorBatch, b.getConnectorBatch), route(changeConnectorBatchItem, b.changeConnectorBatchItem),
+          route(testConnectorBatch, b.testConnectorBatch),
+        ],
+        workers: [worker],
+        close: () => builder.close(),
+      };
+    },
+  });
+}
+
+export const service = createConnectorBuilderService();

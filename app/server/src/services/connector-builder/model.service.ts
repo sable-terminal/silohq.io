@@ -43,6 +43,36 @@ export interface Feedback { manifest: string; heading: 'The checks it failed' | 
 const PAGE_CHARS = 20_000;
 /** Documentation the model is sent at most, in pages. */
 export const MAX_PAGES = 40;
+/**
+ * D428: what one request may carry of documentation and of what Silo found, in bytes, so that with the instructions and
+ * the answer's schema it stays within the model gateway's request bound (256 KB unless a cell sets more). Documentation
+ * beyond it was refused whole by the gateway (a large API's reference, read whole, failed to draft at all).
+ */
+export const REQUEST_TEXT_BYTES = 180_000;
+const FEEDBACK_BYTES = 60_000;
+
+const bytesOf = (p: Page): number => Buffer.byteLength(p.text, 'utf8') + Buffer.byteLength(p.title, 'utf8');
+
+/** Pages in order up to a number of bytes: the last that does not fit cut to what does, the rest left out. */
+export function within(pages: readonly Page[], budget: number): Page[] {
+  const out: Page[] = [];
+  let left = budget;
+  for (const p of pages) {
+    const size = bytesOf(p);
+    if (size <= left) {
+      out.push(p);
+      left -= size;
+      continue;
+    }
+    if (left > 2_000) {
+      let text = p.text.slice(0, left);
+      while (text !== '' && bytesOf({ title: p.title, text }) > left) text = text.slice(0, Math.floor(text.length * 0.9));
+      if (text !== '') out.push({ title: p.title, text });
+    }
+    break;
+  }
+  return out;
+}
 
 /** Text as pages of at most 20,000 characters, each titled, example values set aside. */
 export function pagesOf(title: string, text: string): Page[] {
@@ -57,10 +87,11 @@ export function pagesOf(title: string, text: string): Page[] {
 
 export async function writeManifest(services: ServiceClient, call: Call, input: { system: string; documentation: readonly Page[]; feedback?: Feedback | undefined })
   : Promise<{ written: Written; callId: string; tokens: number }> {
-  const feedback = input.feedback === undefined ? [] : [
+  const feedback = input.feedback === undefined ? [] : within([
     ...pagesOf('The manifest you wrote', input.feedback.manifest),
     ...pagesOf(input.feedback.heading, input.feedback.found.join('\n')),
-  ];
+  ], FEEDBACK_BYTES);
+  const documentation = within(input.documentation.slice(0, MAX_PAGES), REQUEST_TEXT_BYTES - feedback.reduce((n, p) => n + bytesOf(p), 0));
   const question = input.feedback === undefined
     ? `Write the manifest for ${input.system.slice(0, 200)}.`
     : `Correct the manifest you wrote for ${input.system.slice(0, 200)}: ${input.feedback.heading.toLowerCase()} is given.`;
@@ -68,7 +99,7 @@ export async function writeManifest(services: ServiceClient, call: Call, input: 
     body: {
       role: 'connector_generation',
       instructions: WRITE_INSTRUCTIONS,
-      vocabulary: { documentation: [...input.documentation.slice(0, MAX_PAGES), ...feedback].slice(0, 100) },
+      vocabulary: { documentation: [...documentation, ...feedback].slice(0, 100) },
       question,
       // No bound of its own: a manifest is as long as the system needs, up to the route's.
       output: outputSpec('connector_manifest', writtenSchema),
@@ -102,7 +133,7 @@ export async function writeGuide(services: ServiceClient, call: Call, input: {
     body: {
       role: 'connector_generation',
       instructions: GUIDE_INSTRUCTIONS,
-      vocabulary: { documentation: [...input.documentation.slice(0, MAX_PAGES), ...pagesOf('What the connector needs', input.signsIn)].slice(0, 100) },
+      vocabulary: { documentation: within([...pagesOf('What the connector needs', input.signsIn), ...input.documentation.slice(0, MAX_PAGES)], REQUEST_TEXT_BYTES).slice(0, 100) },
       question: `Write the steps outside Silo that a person takes at ${input.provider.slice(0, 200)} so that Silo can connect to ${input.system.slice(0, 200)}, from the setup pages given.`,
       output: outputSpec('connect_guide', guideSchema),
     },

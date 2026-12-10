@@ -1018,3 +1018,25 @@ more powerful and customisable pieces". The programme is docs/siloAppBuilder.doc
   - **Review:** it is reviewed with its app before anyone else runs it.
 - **Filters read today**: amends 21.13. An object set's filter may read `today`, the date in UTC as text, beside
   `now`.
+
+## Several systems at once (D428, 2026-12-10)
+
+- **A list of systems**: amends 16.3 (the AI route's inputs). Besides documentation, an address or a
+  description, the route takes a list of up to 50 systems' names. Each is found, written and tested
+  as one connector is, in the background, as the person who typed the list.
+- **Finding documentation**: amends 16.3 and 36.7. Where the cell searches the web (never the
+  sovereign build), the builder sends a search for each name's API documentation, the name alone,
+  and gives the model the results with the catalogue's matching connectors. The model names the
+  system, its maker, the maker's website and its documentation; documentation is used only on the
+  maker's own site (the same registrable domain). A cell without web search works from the catalogue
+  and the model alone.
+- **Asking**: a name that means more than one system waits for the person to choose. One with no
+  documentation Silo can read asks for its address; where nothing is known and no site answers, the
+  person is told to raise a ticket.
+- **Finishing**: amends 16.6. A list may say that each system passing its tests is confirmed (every
+  proposed object accepted, the person who typed the list recorded as deciding) and activated. The
+  registry's own rules still decide: without connector.verify, or the right to activate, it waits to
+  be confirmed.
+- **Telling**: amends 7.5 (background work). A list's jobs tell the person once, when the last of
+  the list's work ends, not once a system.
+

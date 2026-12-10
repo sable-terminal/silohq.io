@@ -12,6 +12,8 @@ export * from './conformanceRun.repo.ts';
 export * from './connection.repo.ts';
 export * from './connectionCredential.repo.ts';
 export * from './connector.repo.ts';
+export * from './connectorBatch.repo.ts';
+export * from './connectorBatchItem.repo.ts';
 export * from './connectorDraftRequest.repo.ts';
 export * from './connectorManifest.repo.ts';
 export * from './discoveryAuthorisation.repo.ts';

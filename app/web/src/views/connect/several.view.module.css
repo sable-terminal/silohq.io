@@ -1,0 +1,79 @@
+/* Several systems at once (D428): one row a system, its state beside its name and what it needs beneath. */
+
+.items {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.item {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 16px 18px;
+  border-top: 1px solid var(--border);
+}
+
+.item:first-child {
+  border-top: 0;
+}
+
+.removed {
+  opacity: 0.6;
+}
+
+.head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 8px 16px;
+}
+
+.title {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.title h3 {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+/* A field with the button that sends it, side by side; the button drops beneath on a narrow screen. */
+.inline {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 8px 12px;
+}
+
+.inline > :first-child {
+  flex: 1 1 320px;
+  min-width: 0;
+}
+
+/* Its settings and keys, set off from the rows around them. */
+.needs {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  padding: 14px 16px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-small);
+  background: var(--surface-sunken);
+}
+
+.failure {
+  margin: 0;
+  color: var(--danger);
+  font-size: var(--text-sm);
+}
+
+.lists {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}

@@ -115,6 +115,7 @@ export const ROUTES = {
   cancelBackgroundJob: { method: 'POST', path: '/api/v1/background-jobs/:jobId/cancellation', keyed: false, session: 'complete', access: 'own', writes: true },
   changeCaptureProperties: { method: 'POST', path: '/api/v1/siloes/:siloId/types/:objectTypeId/properties', keyed: false, session: 'complete', access: { permission: 'silo.manage' }, writes: true },
   changeConnectionStatus: { method: 'POST', path: '/api/v1/connect/connections/:connectionId/status', keyed: false, session: 'complete', access: 'service', writes: true },
+  changeConnectorBatchItem: { method: 'POST', path: '/api/v1/connect/batches/:batchId/items/:itemId/changes', keyed: true, session: 'complete', access: { permission: 'connector.build' }, writes: true },
   changeIndexProperties: { method: 'POST', path: '/api/v1/object-indexes/:siloId/types/:definitionId/properties', keyed: false, session: 'complete', access: { permission: 'silo.manage' }, writes: true },
   changeOwnPassword: { method: 'POST', path: '/api/v1/password', keyed: false, session: 'complete', access: 'own', writes: true },
   changeRetention: { method: 'POST', path: '/api/v1/siloes/:siloId/retention', keyed: false, session: 'complete', access: { permission: 'silo.manage' }, writes: true },
@@ -278,6 +279,7 @@ export const ROUTES = {
   getConformanceRun: { method: 'GET', path: '/api/v1/connect/conformance-runs/:runId', keyed: false, session: 'complete', access: 'service', writes: false },
   getConnection: { method: 'GET', path: '/api/v1/connect/connections/:connectionId', keyed: false, session: 'complete', access: { permission: 'connection.create' }, writes: false },
   getConnector: { method: 'GET', path: '/api/v1/connect/connectors/:connectorId', keyed: false, session: 'complete', access: { permission: 'connection.create' }, writes: false },
+  getConnectorBatch: { method: 'GET', path: '/api/v1/connect/batches/:batchId', keyed: false, session: 'complete', access: { permission: 'connector.build' }, writes: false },
   getConnectorDocument: { method: 'GET', path: '/api/v1/connect/connectors/:connectorId/versions/:versionId/document', keyed: false, session: 'complete', access: { permission: 'connector.build' }, writes: false },
   getConnectorDraft: { method: 'GET', path: '/api/v1/connect/drafts/:draftId', keyed: false, session: 'complete', access: { permission: 'connector.build' }, writes: false },
   getConnectorSetup: { method: 'GET', path: '/api/v1/connect/connectors/:connectorId/setup', keyed: false, session: 'complete', access: { permission: 'connection.create' }, writes: false },
@@ -391,6 +393,7 @@ export const ROUTES = {
   listConnectionGrants: { method: 'GET', path: '/api/v1/governance/connection-grants', keyed: false, session: 'complete', access: 'service', writes: false },
   listConnections: { method: 'GET', path: '/api/v1/connect/connections', keyed: false, session: 'complete', access: { permission: 'connection.create' }, writes: false },
   listConnectionSetupQuestions: { method: 'GET', path: '/api/v1/ontology/connections/:connectionId/questions', keyed: false, session: 'complete', access: { permission: 'ontology.propose' }, writes: false, timeoutMs: 150000 },
+  listConnectorBatches: { method: 'GET', path: '/api/v1/connect/batches', keyed: false, session: 'complete', access: { permission: 'connector.build' }, writes: false },
   listConnectors: { method: 'GET', path: '/api/v1/connect/connectors', keyed: false, session: 'complete', access: { permission: 'connection.create' }, writes: false },
   listConnectorVersions: { method: 'GET', path: '/api/v1/connect/connectors/:connectorId/versions', keyed: false, session: 'complete', access: { permission: 'connector.build' }, writes: false },
   listCredentialUnwraps: { method: 'GET', path: '/api/v1/audit/credential-unwraps', keyed: false, session: 'complete', access: { permission: 'audit.read' }, writes: false },
@@ -935,6 +938,7 @@ export const ROUTES = {
   startCheckout: { method: 'POST', path: '/api/v1/billing/checkout', keyed: true, session: 'complete', access: { permission: 'billing.manage' }, writes: true },
   startConformanceRun: { method: 'POST', path: '/api/v1/connect/conformance-runs', keyed: true, session: 'complete', access: 'service', writes: true },
   startConnectionInference: { method: 'POST', path: '/api/v1/connect/connections/:connectionId/inference-jobs', keyed: false, session: 'complete', access: { permission: 'connector.build' }, writes: true },
+  startConnectorBatch: { method: 'POST', path: '/api/v1/connect/batches', keyed: true, session: 'complete', access: { permission: 'connector.build' }, writes: true },
   startConnectorDraft: { method: 'POST', path: '/api/v1/connect/drafts', keyed: true, session: 'complete', access: { permission: 'connector.build' }, writes: true },
   startEngagement: { method: 'POST', path: '/api/v1/fde/engagements', keyed: true, session: 'complete', access: { permission: 'fde.engage' }, writes: true },
   startExportToFiles: { method: 'POST', path: '/api/v1/export-jobs', keyed: false, session: 'complete', access: { permission: 'file.export' }, writes: true },
@@ -970,6 +974,7 @@ export const ROUTES = {
   switchMembership: { method: 'POST', path: '/api/v1/session/membership', keyed: false, session: 'mfa_pending', access: 'open', writes: false },
   syncWarehouse: { method: 'POST', path: '/api/v1/warehouses/:warehouseId/syncs', keyed: false, session: 'complete', access: { permission: 'silo.manage' }, writes: true },
   takeEstateSnapshot: { method: 'POST', path: '/api/v1/estate/snapshots', keyed: false, session: 'complete', access: { permission: 'estate.view' }, writes: true },
+  testConnectorBatch: { method: 'POST', path: '/api/v1/connect/batches/:batchId/tests', keyed: true, session: 'complete', access: { permission: 'connector.build' }, writes: true },
   trainMlModel: { method: 'POST', path: '/api/v1/ml-models/:mlModelId/versions', keyed: true, session: 'complete', access: { permission: 'model.save' }, writes: true, timeoutMs: 180000 },
   tryDraft: { method: 'POST', path: '/api/v1/connect/builder/tries', keyed: true, session: 'complete', access: { permission: 'connector.build' }, writes: true },
   unassignSeat: { method: 'POST', path: '/api/v1/seats/:seatId/unassign', keyed: false, session: 'complete', access: 'service', writes: true },
@@ -1074,6 +1079,7 @@ export interface Routes {
   cancelBackgroundJob: typeof m15.cancelBackgroundJob;
   changeCaptureProperties: typeof m30.changeCaptureProperties;
   changeConnectionStatus: typeof m10.changeConnectionStatusRoute;
+  changeConnectorBatchItem: typeof m7.changeConnectorBatchItem;
   changeIndexProperties: typeof m19.changeIndexPropertiesRoute;
   changeOwnPassword: typeof m32.changeOwnPassword;
   changeRetention: typeof m30.changeRetention;
@@ -1237,6 +1243,7 @@ export interface Routes {
   getConformanceRun: typeof m10.getConformanceRunRoute;
   getConnection: typeof m10.getConnectionRoute;
   getConnector: typeof m10.getConnectorRoute;
+  getConnectorBatch: typeof m7.getConnectorBatch;
   getConnectorDocument: typeof m7.getConnectorDocument;
   getConnectorDraft: typeof m7.getConnectorDraft;
   getConnectorSetup: typeof m10.getConnectorSetupRoute;
@@ -1350,6 +1357,7 @@ export interface Routes {
   listConnectionGrants: typeof m14.listConnectionGrants;
   listConnections: typeof m10.listConnectionsRoute;
   listConnectionSetupQuestions: typeof m20.listConnectionSetupQuestions;
+  listConnectorBatches: typeof m7.listConnectorBatches;
   listConnectors: typeof m10.listConnectorsRoute;
   listConnectorVersions: typeof m7.listConnectorVersions;
   listCredentialUnwraps: typeof m5.listCredentialUnwraps;
@@ -1894,6 +1902,7 @@ export interface Routes {
   startCheckout: typeof m6.startCheckout;
   startConformanceRun: typeof m10.startConformanceRunRoute;
   startConnectionInference: typeof m7.startConnectionInference;
+  startConnectorBatch: typeof m7.startConnectorBatch;
   startConnectorDraft: typeof m7.startConnectorDraft;
   startEngagement: typeof m12.startEngagement;
   startExportToFiles: typeof m13.startExportToFiles;
@@ -1929,6 +1938,7 @@ export interface Routes {
   switchMembership: typeof m0.switchMembership;
   syncWarehouse: typeof m37.syncWarehouseRoute;
   takeEstateSnapshot: typeof m8.takeEstateSnapshot;
+  testConnectorBatch: typeof m7.testConnectorBatch;
   trainMlModel: typeof m39.trainMlModel;
   tryDraft: typeof m7.tryDraft;
   unassignSeat: typeof m27.unassignSeat;

@@ -28,6 +28,9 @@ export const FINISHED: Record<string, string> = {
   ask_turn: 'Silo answered your question', ask_checks: 'Silo finished checking your kept answers',
   app_draft: 'Silo finished drafting an app', skill_draft: 'Silo finished writing a skill', work_run: 'Silo finished working out your work',
   connector_draft: 'Silo finished writing a connector', connector_build: 'Silo finished building a connection',
+  // D428: told once a list, when the last of its work ends.
+  connector_batch: 'Silo has done what it can with the systems you listed', connector_batch_item: 'Silo has done what it can with the systems you listed',
+  connector_batch_test: 'Silo has done what it can with the systems you listed',
   connector_probe: 'Silo finished reading and testing a new connection', connector_rebuild: 'Silo finished reading a connection again',
   connector_carry_on: 'Silo finished a connection whose tests passed', connector_recheck: 'Silo finished re-checking a connection',
   connector_heal_apply: 'Silo finished testing and applying a repair', conformance_run: 'Silo finished testing a connection',

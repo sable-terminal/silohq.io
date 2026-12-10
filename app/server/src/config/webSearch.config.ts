@@ -1,6 +1,8 @@
-// Ask's web search provider (spec 36.7; decision 2026-11-14): Brave Search, off unless
+// The web search provider (spec 36.7; decision 2026-11-14): Brave Search, off unless
 // configured, and refused in the sovereign build (no UK-resident provider is configured
-// there). The API key is a secret: from a file in production, like every other.
+// there). Ask uses it for outside context; the connector builder (D428) to find a listed
+// system's API documentation, sending only the system's name. The API key is a secret: from
+// a file in production, like every other.
 
 import { z } from 'zod';
 import { parseSection, read, readSecret, zBool, zPositiveInt, type Env } from './env.config.ts';

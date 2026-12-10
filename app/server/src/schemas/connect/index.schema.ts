@@ -12,6 +12,8 @@ export * from './conformanceRun.schema.ts';
 export * from './connection.schema.ts';
 export * from './connectionCredential.schema.ts';
 export * from './connector.schema.ts';
+export * from './connectorBatch.schema.ts';
+export * from './connectorBatchItem.schema.ts';
 export * from './connectorDraftRequest.schema.ts';
 export * from './connectorManifest.schema.ts';
 export * from './discoveryAuthorisation.schema.ts';

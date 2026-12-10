@@ -38,6 +38,8 @@ export const CONNECT_EVENTS = [
   // spec 16.3, 16.6: the build routes
   'connector_build_started', 'connector_build_stage_failed', 'probe_started', 'probe_completed', 'probe_failed', 'mapping_confirmed',
   'connection_version_changed',
+  // D428: several systems asked for at once (how many, and whether the web was searched for their documentation).
+  'connector_batch_started',
   // private links (decision 2026-11-09; not in spec chapter 77)
   'private_link_added', 'private_link_removed',
   // outbound webhook targets (spec 20.8; revoked is recorded too, D64)
@@ -67,7 +69,7 @@ export const connectEventSchema = z.strictObject({
     servicePrincipalId: z.uuid().nullable(),
     resourceType: z.enum([
       'connector', 'manifest', 'connection', 'credential', 'oauth_client', 'conformance_run', 'private_link',
-      'agent_pool', 'agent',
+      'agent_pool', 'agent', 'connector_batch',
     ]),
     resourceId: z.uuid(),
     /** Identifiers, closed-set reasons and counts only. */

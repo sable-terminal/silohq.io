@@ -27,7 +27,7 @@ import styles from './tickets.view.module.css';
 import { useAction } from '../../hooks/action.hook.ts';
 
 type Ticket = Output<'listSupportTickets'>['tickets'][number];
-type Category = NonNullable<Input<'raiseSupportTicket'>['body']>['category'];
+export type Category = NonNullable<Input<'raiseSupportTicket'>['body']>['category'];
 type Severity = NonNullable<NonNullable<Input<'raiseSupportTicket'>['body']>['severity']>;
 
 export const STATUS: Record<Ticket['status'], { label: string; tone: Tone }> = {
@@ -86,19 +86,21 @@ export function TicketList({ onOpen, onNew, current }: { onOpen: (ticketId: stri
   );
 }
 
-export function NewTicket({ correlationId, route, onRaised, onCancel }: {
+export function NewTicket({ correlationId, route, onRaised, onCancel, initial }: {
   correlationId?: string | undefined;
   route?: string | undefined;
   onRaised: (ticketId: string) => void;
   onCancel: () => void;
+  /** What it is about, filled in where the page raising it knows (D428: a system Silo could not connect alone). */
+  initial?: { subject: string; body: string; category: Category } | undefined;
 }) {
   const pathname = usePathname();
   const where = placeOf(pathname);
   const raise = useAction('raiseSupportTicket', { said: 'Ticket raised' });
-  const [subject, setSubject] = useState('');
-  const [category, setCategory] = useState<Category>(correlationId === undefined ? 'question' : 'problem');
+  const [subject, setSubject] = useState(initial?.subject ?? '');
+  const [category, setCategory] = useState<Category>(initial?.category ?? (correlationId === undefined ? 'question' : 'problem'));
   const [severity, setSeverity] = useState<Severity>('normal');
-  const [body, setBody] = useState('');
+  const [body, setBody] = useState(initial?.body ?? '');
   const [withPage, setWithPage] = useState(true);
   const warning = valueWarning(`${subject}\n${body}`);
   const place = withPage && /^\/[a-z0-9/_-]{0,199}$/.test(pathname) ? pathname : undefined;

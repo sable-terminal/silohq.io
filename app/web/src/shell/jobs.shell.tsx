@@ -36,6 +36,10 @@ const KINDS: Record<string, { what: string; place?: (j: Job) => string | undefin
   connector_probe: { what: 'Reading and testing a new connection', place: (j) => connectionPlace(j.subject['connectionId']) },
   connector_rebuild: { what: 'Reading a connection again', place: (j) => connectionPlace(j.subject['connectionId']) },
   connector_carry_on: { what: 'Finishing a connection whose tests passed', place: (j) => connectionPlace(j.subject['connectionId']) },
+  // D428: several systems at once: each opens on the list, where every system says what it needs.
+  connector_batch: { what: 'Finding and connecting the systems you listed', place: (j) => batchPlace(j.subject['batchId']) },
+  connector_batch_item: { what: 'Finding and connecting a system on your list', place: (j) => batchPlace(j.subject['batchId']) },
+  connector_batch_test: { what: 'Testing a system on your list', place: (j) => batchPlace(j.subject['batchId']) },
   text_findings: { what: 'Reading what a system\u2019s text holds', place: (j) => connectionPlace(j.subject['connectionId']) },
   text_finding_keep: { what: 'Keeping a table found in a system\u2019s text', place: (j) => connectionPlace(j.subject['connectionId']) },
   schema_inference: { what: 'Working out what a test connection holds', place: (j) => connectionPlace(j.subject['connectionId']) },
@@ -64,6 +68,11 @@ const KINDS: Record<string, { what: string; place?: (j: Job) => string | undefin
   recognition_associations: { what: 'Working out which findings occur together', place: () => hrefWith('/explorer/findings/', { tab: 'associations' }) },
 };
 
+/** A list of systems connected at once (D428), where a job names one. */
+function batchPlace(id: unknown): string | undefined {
+  return typeof id === 'string' ? hrefWith('/connect/connections/', { batch: id }) : undefined;
+}
+
 /** A connection's own page, where a job names one. */
 function connectionPlace(id: unknown): string | undefined {
   return typeof id === 'string' ? hrefWith('/connect/connections/', { connection: id }) : undefined;
@@ -77,6 +86,7 @@ export const jobPlace = (j: Job): string | undefined => KINDS[j.kind]?.place?.(j
 /** How far a job has got, as its stages say it. */
 const STAGES: Record<string, string> = {
   context: 'Reading the conversation', planning: 'Working out how to answer', reading: 'Reading your systems', web: 'Searching the web',
+  finding: 'Finding each system and writing its connector', testing: 'Testing it',
   documents: 'Reading your documents', recording: 'Writing it up',
   reading_model: 'Reading your organisation model', drafting: 'Drafting the app', checking: 'Checking the draft', correcting: 'Correcting the draft',
   saving: 'Saving the draft',

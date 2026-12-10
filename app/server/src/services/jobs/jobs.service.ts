@@ -127,8 +127,12 @@ export interface JobHandler {
   run(run: JobRun): Promise<JobReferences>;
   /** After it failed, was interrupted or was cancelled: the record it fills says so (a turn that will not be answered). */
   ended?(job: BackgroundJob, end: JobEnd, ctx: { request: RequestContext; correlationId: string }): Promise<void>;
-  /** Whether its end tells the asker (default yes), or, for one job, as its subject says (a run started by hand). */
-  readonly notify?: boolean | ((job: BackgroundJob) => boolean);
+  /**
+   * Whether its end tells the asker (default yes), or, for one job, as its subject says (a run started by hand); asked once
+   * its end is recorded, so it may look at what else is still to finish (D428: several systems, told once, when the last of
+   * their work ends).
+   */
+  readonly notify?: boolean | ((job: BackgroundJob) => boolean | Promise<boolean>);
 }
 
 export interface JobWorkerOptions {
@@ -186,8 +190,15 @@ export function jobWorker(deps: { databases: Databases; services: ServiceClient;
 
   /** Tells the asker their job ended, unless its handler says not to; a notification that cannot be raised is logged, never fatal. */
   const tell = async (job: BackgroundJob, handler: JobHandler | undefined) => {
-    const notify = typeof handler?.notify === 'function' ? handler.notify(job) : handler?.notify !== false;
-    if (!notify || job.requestedBy === null) return;
+    if (job.requestedBy === null) return;
+    let notify: boolean;
+    try {
+      notify = typeof handler?.notify === 'function' ? await handler.notify(job) : handler?.notify !== false;
+    } catch (error) {
+      deps.logger.failure('whether to tell the asker could not be worked out; they are told', error, { event: 'jobs.notify_unknown' });
+      notify = true;
+    }
+    if (!notify) return;
     await deps.services.call(raiseNotification, { body: { recipientMembershipId: job.requestedBy, kind: 'job_finished', source: { backgroundJobId: job.id } } },
       { request: own(job.organisationId), correlationId: job.id })
       .catch((error: unknown) => deps.logger.failure('the asker could not be told a job ended', error, { event: 'jobs.notify_failed' }));

@@ -447,7 +447,8 @@ function FoundKinds({ finding: f, records, onKept }: { finding: TextFinding; rec
   );
 }
 
-function CredentialsForm({ connection, setup }: { connection: Connection; setup: Setup }) {
+/** A connection's credentials or sign-in; onSaved, where it is filled in elsewhere (D428: a list of systems tests one once its keys are in). */
+export function CredentialsForm({ connection, setup, onSaved }: { connection: Connection; setup: Setup; onSaved?: (() => void) | undefined }) {
   const say = useToast();
   const save = useMutation('setConnectionSecrets');
   const oauth = useMutation('startOAuthFlow');
@@ -478,6 +479,7 @@ function CredentialsForm({ connection, setup }: { connection: Connection; setup:
       setSealed(r.data.fields);
       setValues({});
       say('Credentials sealed. Silo never shows a secret again.');
+      onSaved?.();
     }
   };
   const signIn = async () => {

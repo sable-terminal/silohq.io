@@ -88,8 +88,13 @@ export interface BuilderDeps {
  * as whoever asked: a draft written from documentation the model reads (D368), a probe (probe, reconcile, conform,
  * propose), a connection read again (D378), and a build carried on once its tests have passed.
  */
-export const BUILDER_JOBS = { draft: 'connector_draft', probe: 'connector_probe', rebuild: 'connector_rebuild', carryOn: 'connector_carry_on' } as const;
-const BUILD_JOBS = [BUILDER_JOBS.probe, BUILDER_JOBS.rebuild, BUILDER_JOBS.carryOn];
+export const BUILDER_JOBS = {
+  draft: 'connector_draft', probe: 'connector_probe', rebuild: 'connector_rebuild', carryOn: 'connector_carry_on',
+  // D428, several systems at once (batch.service.ts): a list's first pass, one system found and written again, one tested.
+  batch: 'connector_batch', batchItem: 'connector_batch_item', batchTest: 'connector_batch_test',
+} as const;
+/** What is building a connection: a probe, a rebuild, a carry-on, or a list's test of it (D428). */
+const BUILD_JOBS = [BUILDER_JOBS.probe, BUILDER_JOBS.rebuild, BUILDER_JOBS.carryOn, BUILDER_JOBS.batchTest];
 
 type Context = Pick<HandlerContext, 'request' | 'correlationId' | 'idempotencyKey'>;
 
@@ -142,10 +147,11 @@ const SLOW_RETRY_PAUSE_MS = 5_000;
 const SECTION_PAGES = 250;
 // Pages read at once: few enough that a documentation site's rate limit is rarely reached.
 const SECTION_WIDTH = 3;
-const WHOLE_CHARS = 600_000;
+// What the model is given whole: within what one request carries (REQUEST_TEXT_BYTES, D428), less room for a page it asks for.
+const WHOLE_CHARS = 150_000;
 
 /** D368: something said to the person following a draft, as it happens. */
-type Say = (text: string) => Promise<void>;
+export type Say = (text: string) => Promise<void>;
 const silent: Say = async () => undefined;
 
 /** D368: pages as the model is given them: each its title, address and text, several to an entry. */
@@ -216,7 +222,8 @@ export function withoutFailingOptions(doc: Record<string, unknown>, paths: reado
 
 /** D371: setup pages read at most for a guide, the first found and those they link to; and what of them the model is given, the surest first. */
 const GUIDE_PAGES = 14;
-const GUIDE_CHARS = 300_000;
+// Within what one request carries (D428); writeGuide keeps to it whatever it is given.
+const GUIDE_CHARS = 150_000;
 const GUIDE_PAGE_CHARS = 40_000;
 const CHECK_ROUNDS = 2;
 /** D364: fields described to the model per object it is told about. */
@@ -265,6 +272,11 @@ function parseOf(rows: readonly ProbeRun[]): ParseFindings {
   }
   return { ...(found as ParseFindings), draft: draft.data };
 }
+
+/** What a draft is written from: the system's names, its documentation, and the sandbox connection to make. */
+export type DraftInput = {
+  name: string; slug: string; provider?: string | undefined; documentation: Documentation; baseUrl?: string | undefined; sandbox: SandboxSpec;
+};
 
 export function createConnectorBuilder(deps: BuilderDeps) {
   const control = deps.databases.pool('control');
@@ -1236,10 +1248,6 @@ export function createConnectorBuilder(deps: BuilderDeps) {
     });
   }
 
-  type DraftInput = {
-    name: string; slug: string; provider?: string | undefined; documentation: Documentation; baseUrl?: string | undefined; sandbox: SandboxSpec;
-  };
-
   type DraftState = { membershipId: string; status: 'writing' | 'done' | 'failed'; lines: { at: string; text: string }[]; connectionId: string | null;
     error: { code: string; message: string } | null; jobId?: string | undefined };
   /** A draft's state as its page follows it (D368), as kept, or afresh where it has gone. */
@@ -1333,6 +1341,23 @@ export function createConnectorBuilder(deps: BuilderDeps) {
 
   return {
     draft: (ctx: Context, input: DraftInput) => draftOne(ctx, input),
+
+    /** D428: a draft written now, in a list's job, each step said as it goes. */
+    draftNow: (ctx: Context, input: DraftInput, say: Say) => draftOne(ctx, input, say),
+
+    /** D428: probe, reconcile, conform and propose now, in a list's job, as whoever asked. */
+    async testNow(ctx: Context, connectionId: string, signal: AbortSignal): Promise<BuildView> {
+      const connection = await load(ctx, connectionId, 'member_or_principal');
+      parseOf(await rowsOf(ctx, connectionId));
+      await pipeline(call(ctx), connectionId, ctx.idempotencyKey!, signal);
+      return view(ctx, await deps.services.call(getConnection, { params: { connectionId: connection.id } }, call(ctx)));
+    },
+
+    /** D428: whether Silo wrote this connection's connector from documentation (its build is here), rather than the catalogue. */
+    async written(ctx: Context, connectionId: string): Promise<boolean> {
+      return (await rowsOf(ctx, connectionId)).some((r) => r.stage === 'parse' && r.status === 'completed');
+    },
+
 
     /**
      * D368: a draft written in the background: answered at once with its id; each step said in

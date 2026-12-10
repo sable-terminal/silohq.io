@@ -12,6 +12,10 @@ import {
   rebuildConnection as rebuild,
   startConnectorDraft as startDraft,
 } from '../connector-builder/build.contract.ts';
+import {
+  changeConnectorBatchItem as changeBatchItem, getConnectorBatch as readBatch, listConnectorBatches as listBatches,
+  startConnectorBatch as startBatch, testConnectorBatch as testBatch,
+} from '../connector-builder/batch.contract.ts';
 import { getOwnManifestDocument as ownDocument, listManifestVersions as versions } from '../connect-registry/connector.contract.ts';
 import { inferConnection as infer, startConnectionInference as startInfer, readConnectionInference as readInfer } from '../schema-inference/inference.contract.ts';
 import {
@@ -140,7 +144,40 @@ export const getConnectorDocument = definePublicRoute({
   params: ownDocument.params, response: ownDocument.response, forwards: ownDocument, call: (input) => ({ params: input.params }), reply: (output) => output,
 });
 
+// D428: several systems at once. The list is its typer's own; the registry decides each connection as for one.
+
+export const startConnectorBatch = definePublicRoute({
+  name: 'startConnectorBatch', method: 'POST', path: '/connect/batches', session: 'complete', permission: build,
+  body: startBatch.body, response: startBatch.response, status: 202,
+  forwards: startBatch, call: (input) => ({ body: input.body }), reply: (output) => output,
+});
+
+export const listConnectorBatches = definePublicRoute({
+  name: 'listConnectorBatches', method: 'GET', path: '/connect/batches', session: 'complete', permission: build,
+  query: listBatches.query, response: listBatches.response,
+  forwards: listBatches, call: (input) => ({ query: input.query }), reply: (output) => output,
+});
+
+export const getConnectorBatch = definePublicRoute({
+  name: 'getConnectorBatch', method: 'GET', path: '/connect/batches/:batchId', session: 'complete', permission: build,
+  params: readBatch.params, response: readBatch.response,
+  forwards: readBatch, call: (input) => ({ params: input.params }), reply: (output) => output,
+});
+
+export const changeConnectorBatchItem = definePublicRoute({
+  name: 'changeConnectorBatchItem', method: 'POST', path: '/connect/batches/:batchId/items/:itemId/changes', session: 'complete', permission: build,
+  params: changeBatchItem.params, body: changeBatchItem.body, response: changeBatchItem.response,
+  forwards: changeBatchItem, call: (input) => ({ params: input.params, body: input.body }), reply: (output) => output,
+});
+
+export const testConnectorBatch = definePublicRoute({
+  name: 'testConnectorBatch', method: 'POST', path: '/connect/batches/:batchId/tests', session: 'complete', permission: build,
+  params: testBatch.params, body: testBatch.body, response: testBatch.response, status: 202,
+  forwards: testBatch, call: (input) => ({ params: input.params, body: input.body }), reply: (output) => output,
+});
+
 export const BUILDER_ROUTES = [
   draftConnector, startConnectorDraft, getConnectorDraft, probeBuild, rebuildConnection, getBuild, previewBuild, confirmBuild, validateDraft, convertDraft, importDraft, tryDraft, publishDraft, setBuildSecrets,
   inferConnection, startConnectionInference, readConnectionInference, listConnectorVersions, getConnectorDocument,
+  startConnectorBatch, listConnectorBatches, getConnectorBatch, changeConnectorBatchItem, testConnectorBatch,
 ] as const;
