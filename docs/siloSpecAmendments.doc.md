@@ -1052,4 +1052,8 @@ more powerful and customisable pieces". The programme is docs/siloAppBuilder.doc
   and its correction is tested again, a few rounds at most. A round that fails the same way, or a
   correction that changes nothing, ends it. A failure that is the system refusing the sign-in is
   never sent to be corrected: the build stops, saying the keys or sign-in were refused.
+- **Issues flagged, last, with what is needed** (10 December 2026): amends 14.7 and 16.3. A system
+  Silo cannot connect alone is flagged and listed after the rest, saying what would unblock it; its
+  API description file may be given on the list itself. A connection whose newest re-check found it
+  unhealthy is listed as needing attention, and nothing is done about it until a person chooses.
 

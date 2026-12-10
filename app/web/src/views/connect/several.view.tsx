@@ -10,7 +10,9 @@
 //   where Silo has nothing to go on and the system's site does not answer;
 // - give its settings and keys, or sign in, here on the page; saving its keys tests it;
 // - confirm it, where it passed its tests and the list asked to check each first, or the person may not confirm.
-// Every action says how it went.
+// Every action says how it went. What Silo cannot do alone is flagged and listed last, under what it needs from the person
+// (10 Dec 2026: "just flag them and build them last, and ask for users input on whats needed"): which system a name
+// means, its documentation or its API description file, a ticket, or a step that failed.
 
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
@@ -20,8 +22,8 @@ import { Badge, type Tone } from '../../components/badge.component.tsx';
 import { Banner } from '../../components/banner.component.tsx';
 import { Button, LinkButton } from '../../components/button.component.tsx';
 import { Dialog } from '../../components/dialog.component.tsx';
-import { Checkbox, fieldError, FormActions, RadioGroup, TextArea, TextField } from '../../components/field.component.tsx';
-import { Page, Panel } from '../../components/page.component.tsx';
+import { Checkbox, fieldError, FileField, FormActions, RadioGroup, TextArea, TextField } from '../../components/field.component.tsx';
+import { Page, Panel, Section } from '../../components/page.component.tsx';
 import { Spinner } from '../../components/spinner.component.tsx';
 import { EmptyState, ErrorMessage, ErrorState, Loading } from '../../components/states.component.tsx';
 import { useQuery } from '../../data/query.data.ts';
@@ -63,6 +65,10 @@ const STATE: Record<Status, { label: string; tone: Tone }> = {
 };
 const BUSY = new Set<Status>(['finding', 'writing', 'testing']);
 const ON_YOU = new Set<Status>(['choosing', 'documentation', 'waiting', 'review', 'failed']);
+/** Flagged: what Silo cannot do alone, listed last with what it needs (keys and sign-in are the usual way, not a problem). */
+const FLAGGED = new Set<Status>(['choosing', 'documentation', 'review', 'failed']);
+/** An API description file at most, as the server takes it. */
+const MOST_DESCRIPTION_BYTES = 2 * 1024 * 1024;
 
 /** The names typed: one a line (or separated by commas), each once, blanks dropped. */
 export function namesIn(text: string): string[] {
@@ -172,6 +178,7 @@ function BatchItem({ batch, item }: { batch: Batch; item: Item }) {
       switch (input.body.change) {
         case 'choose': return `Connecting ${item.options[input.body.option]?.system ?? 'the one you chose'}`;
         case 'documentation': return `Reading the documentation you gave for ${nameOf(item)}`;
+        case 'description': return `${nameOf(item)} written from the API description you gave`;
         case 'test': return `Testing ${nameOf(item)}: it reads a little of each object`;
         case 'retry': return `Trying ${nameOf(item)} again`;
         case 'ticket': return 'Ticket raised: Silo support will reply in Support';
@@ -201,6 +208,23 @@ function BatchItem({ batch, item }: { batch: Batch; item: Item }) {
       <Button type="submit" variant={item.reachable === false ? 'secondary' : 'primary'} pending={change.pending} blocked={change.blocked} disabled={docs.trim() === ''}>Read it</Button>
     </form>
   );
+  // 10 Dec 2026: what the person can give where Silo could not read the documentation: the API description file itself.
+  const [fileError, setFileError] = useState<string | undefined>(undefined);
+  const giveFile = async (files: File[]) => {
+    const file = files[0];
+    setFileError(undefined);
+    if (file === undefined) return;
+    if (file.size > MOST_DESCRIPTION_BYTES) {
+      setFileError('That file is larger than 2 MB, more than an API description is.');
+      return;
+    }
+    await act({ change: 'description', text: await file.text() });
+  };
+  const giveDescription = (
+    <FileField label="Or its API description file" accept=".json,.yaml,.yml,.wsdl,.xml,application/json,application/yaml,text/yaml,application/xml"
+      hint="An OpenAPI or Swagger file (JSON or YAML), or a WSDL: from its developer portal, or ask its developers. Silo writes the connector from it at once."
+      error={fileError ?? fieldError(change.error, 'text')} onFiles={(files) => void giveFile(files)} />
+  );
   const ticket = item.ticketId !== null
     ? <span className={styles.muted}>Ticket raised. <Link href={hrefWith('/support/', { ticket: item.ticketId })}>See the replies in Support</Link>.</span>
     : <Button variant={item.reachable === false ? 'primary' : 'secondary'} icon="ticket" onClick={() => setTicketing(true)}>Raise a ticket</Button>;
@@ -229,17 +253,16 @@ function BatchItem({ batch, item }: { batch: Batch; item: Item }) {
           <p className={styles.muted}>Silo has nothing to go on for this one, and no site for it answered. Raise a ticket and Silo&apos;s team will connect it with you.</p>
           <div className={styles.row}>{ticket}</div>
           <details className={styles.disclosure}>
-            <summary>Have the address of its API documentation?</summary>
+            <summary>Have its API documentation, or its API description file?</summary>
             {giveDocs}
+            {giveDescription}
           </details>
         </div>
       ) : (
         <div className={styles.stack}>
-          {suggested === null ? (
-            <p className={styles.muted}>Give the address of its API documentation, and Silo writes its connector from it.{item.website !== null ? ` Its site is ${hostOf(item.website)}.` : ''}</p>
-          ) : null}
           {giveDocs}
-          <div className={styles.row}><span className={styles.muted}>No documentation to hand?</span>{ticket}</div>
+          {suggested === null ? giveDescription : null}
+          <div className={styles.row}><span className={styles.muted}>Neither to hand?</span>{ticket}</div>
         </div>
       );
       break;
@@ -273,7 +296,7 @@ function BatchItem({ batch, item }: { batch: Batch; item: Item }) {
             {item.connectionId !== null ? <LinkButton href={hrefWith('/connect/connections/', { connection: item.connectionId, tab: 'setup' })}>Open it</LinkButton>
               : <Button variant="ghost" onClick={() => setGiving(!giving)}>Give its documentation instead</Button>}
           </div>
-          {giving && item.connectionId === null ? giveDocs : null}
+          {giving && item.connectionId === null ? <>{giveDocs}{giveDescription}</> : null}
         </div>
       );
       break;
@@ -330,7 +353,10 @@ export function BatchPage({ batchId }: { batchId: string }) {
   const busy = live.filter((i) => BUSY.has(i.status)).length;
   const onYou = live.filter((i) => ON_YOU.has(i.status)).length;
   const connected = live.filter((i) => i.status === 'connected').length;
-  const ordered = [...b.items.filter((i) => i.status !== 'removed'), ...b.items.filter((i) => i.status === 'removed')];
+  // What Silo is doing or has done first; what it needs the person for after (flagged); what was taken off last.
+  const going = live.filter((i) => !FLAGGED.has(i.status));
+  const flagged = live.filter((i) => FLAGGED.has(i.status));
+  const removed = b.items.filter((i) => i.status === 'removed');
   const waiting = live.filter((i) => i.status === 'waiting' && i.connectionId !== null);
 
   return (
@@ -351,7 +377,7 @@ export function BatchPage({ batchId }: { batchId: string }) {
           {busy > 0 ? (
             <Banner tone="info" title={`Silo is working on ${plural(busy, 'system')}`}>
               You can leave this page: Silo carries on, and tells you in your notifications when it has done all it can.
-              {onYou > 0 ? ` Meanwhile ${plural(onYou, 'system needs', 'systems need')} you below.` : ''}
+              {flagged.length > 0 ? ` ${plural(flagged.length, 'system needs', 'systems need')} your input: they are listed last, each saying what it needs.` : ''}
             </Banner>
           ) : onYou > 0 ? (
             <Banner tone="warn" title={`${plural(onYou, 'system needs', 'systems need')} you`}>
@@ -360,11 +386,28 @@ export function BatchPage({ batchId }: { batchId: string }) {
           ) : connected === live.length ? (
             <Banner tone="ok" title="All connected">People can query each one, and Ask can answer from them.</Banner>
           ) : null}
-          <Panel padded={false}>
-            <ul className={own.items} aria-label="The systems on the list">
-              {ordered.map((i) => <BatchItem key={i.id} batch={b} item={i} />)}
-            </ul>
-          </Panel>
+          {going.length > 0 ? (
+            <Panel padded={false}>
+              <ul className={own.items} aria-label="The systems Silo is connecting">
+                {going.map((i) => <BatchItem key={i.id} batch={b} item={i} />)}
+              </ul>
+            </Panel>
+          ) : null}
+          {flagged.length > 0 ? (
+            <Section title="Needs your input" description="Silo could not connect these alone. It connects everything else first; each of these says what it needs from you.">
+              <Panel padded={false}>
+                <ul className={own.items} aria-label="The systems that need your input">
+                  {flagged.map((i) => <BatchItem key={i.id} batch={b} item={i} />)}
+                </ul>
+              </Panel>
+            </Section>
+          ) : null}
+          {removed.length > 0 ? (
+            <details className={styles.disclosure}>
+              <summary>{plural(removed.length, 'system')} taken off the list</summary>
+              <ul className={own.items}>{removed.map((i) => <BatchItem key={i.id} batch={b} item={i} />)}</ul>
+            </details>
+          ) : null}
         </>
       )}
     </Page>

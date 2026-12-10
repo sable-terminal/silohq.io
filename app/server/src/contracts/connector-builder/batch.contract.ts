@@ -113,7 +113,7 @@ export const getConnectorBatch = defineContract({
 
 /**
  * What the person does for one system on the list: chooses which system its name means; gives its documentation's
- * address; tests it once its keys are in; tries a step again that failed; notes the ticket raised for it; or takes it off.
+ * address, or its API description file; tests it once its keys are in; tries a step again that failed; notes the ticket raised for it; or takes it off.
  */
 export const changeConnectorBatchItem = defineContract({
   service: 'connector-builder', name: 'changeConnectorBatchItem', method: 'POST', path: '/v1/connector-batches/:batchId/items/:itemId/changes',
@@ -123,13 +123,15 @@ export const changeConnectorBatchItem = defineContract({
   body: z.discriminatedUnion('change', [
     z.strictObject({ change: z.literal('choose'), option: z.int().min(0).max(9) }),
     z.strictObject({ change: z.literal('documentation'), url: z.url({ protocol: /^https?$/ }).max(2_000) }),
+    /** 10 Dec 2026: the system's API description file (OpenAPI or Swagger, or a WSDL), given by the person where Silo could not read its documentation. */
+    z.strictObject({ change: z.literal('description'), text: z.string().min(1).max(2 * 1024 * 1024) }),
     z.strictObject({ change: z.literal('test') }),
     z.strictObject({ change: z.literal('retry') }),
     z.strictObject({ change: z.literal('ticket'), ticketId: z.uuid() }),
     z.strictObject({ change: z.literal('remove') }),
   ]),
   response: batchView,
-  maxBodyBytes: 4_096,
+  maxBodyBytes: 2 * 1024 * 1024 + 4_096,
 });
 
 /** Tests every system on the list that is waiting and has what it needs (or the ones named). */

@@ -9,7 +9,7 @@ import { useState } from 'react';
 import type { Output } from '../../api/client.api.ts';
 import { Badge, Status } from '../../components/badge.component.tsx';
 import { Banner } from '../../components/banner.component.tsx';
-import { Button } from '../../components/button.component.tsx';
+import { Button, LinkButton } from '../../components/button.component.tsx';
 import { ConfirmDialog, Dialog } from '../../components/dialog.component.tsx';
 import { Panel, Properties, Section } from '../../components/page.component.tsx';
 import { QueryView } from '../../components/query.component.tsx';
@@ -142,6 +142,36 @@ function ProposalDetail({ proposalId, onClose }: { proposalId: string; onClose: 
   );
 }
 
+/**
+ * 10 Dec 2026 ("flag them… and ask for users input on whats needed"): a connection whose last check found it unhealthy is
+ * flagged here with what can be done, and nothing is done until a person says. One Silo wrote from documentation can be
+ * investigated and fixed by Silo (read again, a corrected version tested, switched to only if it passes); a catalogue
+ * connector is Silo's team's to fix, so the person is offered a ticket.
+ */
+function FailingChecks({ connection, latest }: { connection: Connection; latest: Recheck }) {
+  const say = useToast();
+  const setup = useQuery('getConnectorSetup', { params: { connectorId: connection.connectorId }, query: { manifestId: connection.manifestId } }, { staleMs: 10 * 60_000 });
+  const rebuild = useMutation('rebuildConnection', { invalidates: ['getBuild', 'listRechecks'] });
+  if (setup.data === undefined) return null;
+  const written = /-draft\.\d+$/.test(setup.data.version);
+  const failed = latest.objects.filter((o) => !o.observable).map((o) => o.object);
+  return (
+    <Banner tone="warn" title="Its last check found problems"
+      action={written ? (
+        <Button variant="primary" icon="refresh" pending={rebuild.pending} blocked={rebuild.blocked} onClick={async () => {
+          const r = await rebuild.run({ params: { connectionId: connection.id } });
+          if (r.ok) say(`Silo is investigating ${connection.name}: it stays live, and switches only to a version that passes its tests`);
+        }}>Let Silo investigate and fix it</Button>
+      ) : <LinkButton href="/support/?new=1" icon="ticket">Raise a ticket</LinkButton>}>
+      {failed.length > 0 ? `${failed.join(', ')} could not be read. ` : 'Its tests did not all pass. '}
+      {written
+        ? 'Silo wrote this connector from the system\'s documentation, so it can work out what failed, correct the connector and test it again. Nothing changes until you say.'
+        : 'Its connector comes from Silo\'s catalogue, so Silo\'s team fixes it: raise a ticket saying it is failing its checks.'}
+      {rebuild.error !== undefined ? <ErrorMessage error={rebuild.error} /> : null}
+    </Banner>
+  );
+}
+
 export function Health({ connection }: { connection: Connection }) {
   const say = useToast();
   const [recheckId, setRecheck] = useParam('recheck');
@@ -152,10 +182,13 @@ export function Health({ connection }: { connection: Connection }) {
   const reviewBlocked = useBlocked('listHealProposals');
   useRefreshWhile((rechecks.data?.rechecks ?? []).some((r) => r.status === 'running'), rechecks.refetch);
   const waiting = (proposals.data?.proposals ?? []).filter((p) => p.disposition === 'awaiting_review');
+  const latest = rechecks.data?.rechecks[0];
+  const unhealthy = latest !== undefined && latest.status === 'completed' && !latest.healthy && !latest.halted && waiting.length === 0;
   const href = (extra: Record<string, string>) => hrefWith('/connect/connections/', { connection: connection.id, tab: 'health', ...extra });
 
   return (
     <div className={styles.stack} data-grow-host="">
+      {unhealthy && connection.status !== 'revoked' ? <FailingChecks connection={connection} latest={latest} /> : null}
       <Panel>
         <div className={styles.next}>
           <div>

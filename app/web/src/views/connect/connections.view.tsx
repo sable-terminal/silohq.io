@@ -74,13 +74,15 @@ function ConnectionList() {
     const q = text.trim().toLowerCase();
     return (list.data?.connections ?? []).filter((c) => {
       if (q !== '' && !c.name.toLowerCase().includes(q) && !c.provider.toLowerCase().includes(q)) return false;
-      if (filter === 'attention') return c.status === 'halted' || repairs.has(c.id);
+      if (filter === 'attention') return c.status === 'halted' || repairs.has(c.id) || c.checksFailing;
       if (filter === '') return c.status !== 'revoked';
       return c.status === filter;
     });
   }, [list.data, text, filter, repairs]);
   const halted = (list.data?.connections ?? []).filter((c) => c.status === 'halted').length;
   const repairCount = waiting.data?.proposals.length ?? 0;
+  // Flagged for a person (10 Dec 2026): its last check found it unhealthy; its Health tab asks what to do.
+  const failing = (list.data?.connections ?? []).filter((c) => c.checksFailing && c.status !== 'halted').length;
 
   return (
     <Page title="Connections" description="Every system Silo reads and writes: where each stands, its health, and how its changes reach Silo."
@@ -92,10 +94,11 @@ function ConnectionList() {
         </>
         : <Button variant="primary" icon="plus" blocked={create}>New connection</Button>}>
       <BatchesUnderway />
-      {halted > 0 || repairCount > 0 ? (
+      {halted > 0 || repairCount > 0 || failing > 0 ? (
         <Banner tone="warn" title="Waiting on a person"
           action={filter !== 'attention' ? <Button size="sm" onClick={() => set({ status: 'attention' })}>Show them</Button> : undefined}>
-          {[halted > 0 ? `${plural(halted, 'connection')} halted` : '', repairCount > 0 ? `${plural(repairCount, 'repair')} to review` : ''].filter(Boolean).join('; ')}.
+          {[halted > 0 ? `${plural(halted, 'connection')} halted` : '', repairCount > 0 ? `${plural(repairCount, 'repair')} to review` : '',
+            failing > 0 ? `${plural(failing, 'connection')} failing ${failing === 1 ? 'its' : 'their'} checks` : ''].filter(Boolean).join('; ')}.
         </Banner>
       ) : null}
       <Toolbar>
@@ -118,6 +121,7 @@ function ConnectionList() {
               <span className={styles.row}>
                 <Badge tone={STATUS[c.status].tone}>{STATUS[c.status].label}</Badge>
                 {repairs.has(c.id) ? <Badge tone="warn" icon="warning">{plural(repairs.get(c.id)!, 'repair')}</Badge> : null}
+                {c.checksFailing ? <Badge tone="warn" icon="warning">Checks failing</Badge> : null}
               </span>
             ) },
             { id: 'writes', header: 'Writes', width: 'sm', cell: (c) => (c.writesEnabled ? <Badge tone="accent">Enabled</Badge> : 'Read only') },

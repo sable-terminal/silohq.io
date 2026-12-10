@@ -79,7 +79,15 @@ export const listConnections = defineContract({
   service: 'connect-registry', name: 'listConnections', method: 'GET', path: '/v1/connections', callers: [...CALLERS, 'canvas-layout', 'fde-orchestrator'],
   context: 'organisation', idempotency: 'none',
   query: z.strictObject({ limit: z.coerce.number().int().min(1).max(500).default(100) }),
-  response: z.object({ connections: z.array(connectionView) }),
+  response: z.object({
+    connections: z.array(connectionView.extend({
+      /**
+       * Its newest re-check finished and found it unhealthy, with nothing repaired: flagged for a person, who decides what
+       * is done (10 Dec 2026: "flag them… and ask for users input on whats needed"), never fixed unattended.
+       */
+      checksFailing: z.boolean(),
+    })),
+  }),
 });
 
 export const getConnection = defineContract({

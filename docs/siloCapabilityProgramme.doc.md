@@ -376,6 +376,13 @@ request.
   as they are needed (D429).
 - A failed test is investigated and fixed automatically, never the same test tried again and again
   (D429).
+- Issues: "just flag them and build them last, and ask for users input on whats needed". On a
+  list, what Silo cannot connect alone is listed last under Needs your input, each saying exactly
+  what it needs (for a site that refuses automated readers: its API description file, which the
+  person can give there and then, or an address Silo can read). A live connection whose last check
+  found it unhealthy is flagged in Connections; its Health tab offers to let Silo investigate and
+  fix it (one Silo wrote) or a ticket (a catalogue connector). Nothing is worked around or fixed
+  unattended.
 
 - Several systems at once: "type in a list of apps silo will then build everything on a background
   job then alert you when its done. and ask you for your api keys client stuff for oauth and it goes

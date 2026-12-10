@@ -51,6 +51,7 @@ import { enqueueJob, type JobHandler, type JobReferences, type JobRun } from '..
 import { derivedKey, type Call } from '../visual-builder/versions.service.ts';
 import { BUILDER_JOBS, type ConnectorBuilder } from './builder.service.ts';
 import { findSystems } from './finder.service.ts';
+import { recognise } from './documentation.service.ts';
 
 type Context = Pick<HandlerContext, 'request' | 'correlationId' | 'idempotencyKey'>;
 
@@ -226,14 +227,33 @@ export function createConnectorBatches(deps: BatchDeps) {
   }
 
   /** Whether an address answers: read (a document Silo reads), answered (the site is there), or silent (no answer at all). */
-  async function reach(ctx: Context, url: string): Promise<'read' | 'answered' | 'silent'> {
+  async function reach(ctx: Context, url: string): Promise<{ outcome: 'read' | 'answered' | 'silent'; status?: number }> {
     try {
       const got = await deps.services.call(fetchDocument, { body: { url, prefer: 'page' } }, call(ctx));
-      return got.outcome === 'fetched' ? 'read' : 'answered';
+      return got.outcome === 'fetched' ? { outcome: 'read' } : { outcome: 'answered', status: got.status };
     } catch (error) {
       // The site answered and would not give a page (403, 500): it is there.
-      return isAppError(error) && error.code === 'document.unreadable' ? 'answered' : 'silent';
+      if (isAppError(error) && error.code === 'document.unreadable') {
+        const status = Number(error.details['status']);
+        return { outcome: 'answered', ...(Number.isInteger(status) ? { status } : {}) };
+      }
+      return { outcome: 'silent' };
     }
+  }
+
+  /**
+   * 10 Dec 2026 ("flag them and build them last, and ask for users input on whats needed"): what Silo needs from the person
+   * to connect a system it found no documentation it can read for, said for why: a site that refuses automated readers,
+   * an address with nothing there, or none known at all.
+   */
+  function documentationAsk(name: string, tried: { url: string; status?: number | undefined } | undefined): string {
+    const what = 'its API description file (OpenAPI or Swagger, from its developer portal or its developers), or the address of API documentation Silo can read';
+    if (tried === undefined) return `Silo found ${name} but no address for its API documentation. To connect it, Silo needs ${what}.`;
+    if (tried.status === 401 || tried.status === 403 || tried.status === 429) {
+      return `${name}'s developer site (${hostOf(tried.url)}) does not let Silo read it. To connect it, Silo needs ${what}.`;
+    }
+    if (tried.status === 404 || tried.status === 410) return `Nothing is at the address Silo found for ${name}'s API documentation (${hostOf(tried.url)}). To connect it, Silo needs ${what}.`;
+    return `Silo could not read ${name}'s API documentation at ${hostOf(tried.url)}. To connect it, Silo needs ${what}.`;
   }
 
   /** Step 1: what the name means; one system goes on at once, several wait for the person, none asks for documentation. */
@@ -270,12 +290,15 @@ export function createConnectorBatches(deps: BatchDeps) {
       await fromCatalogue(ctx, batch, at, option.connectorId);
       return;
     }
+    let tried: { url: string; status?: number | undefined } | undefined;
     if (option.documentation !== null) {
       await say(ctx, item.id)(`Checking its documentation answers: ${option.documentation}`);
-      if (await reach(ctx, option.documentation) === 'read') {
+      const reached = await reach(ctx, option.documentation);
+      if (reached.outcome === 'read') {
         await write(ctx, batch, at, option.documentation);
         return;
       }
+      if (reached.outcome === 'answered') tried = { url: option.documentation, status: reached.status };
     }
     // Documentation off the maker's own site: offered to the person to read if it is theirs; never read by Silo alone.
     if (option.suggested != null) {
@@ -285,16 +308,16 @@ export function createConnectorBatches(deps: BatchDeps) {
       });
       return;
     }
-    await noDocumentation(ctx, at);
+    await noDocumentation(ctx, at, tried);
   }
 
-  /** No documentation Silo can read: whether its site answers says what the person does next. */
-  async function noDocumentation(ctx: Context, item: ConnectorBatchItem): Promise<void> {
-    const reachable = item.website !== null && await reach(ctx, item.website) !== 'silent';
+  /** No documentation Silo can read: flagged, with what it needs from the person; whether its site answers says whether to raise a ticket. */
+  async function noDocumentation(ctx: Context, item: ConnectorBatchItem, tried?: { url: string; status?: number | undefined }): Promise<void> {
+    const reachable = tried !== undefined || (item.website !== null && (await reach(ctx, item.website)).outcome !== 'silent');
     const name = item.systemName ?? item.asked;
     await set(ctx, item.id, {
       status: 'documentation', reachable, documentationUrl: null,
-      progress: reachable ? `Silo found ${name}, but not API documentation it can read.` : `Silo found nothing it can read about ${name}, and its site does not answer.`,
+      progress: reachable ? documentationAsk(name, tried) : `Silo found nothing it can read about ${name}, and its site does not answer.`,
     });
   }
 
@@ -547,9 +570,9 @@ export function createConnectorBatches(deps: BatchDeps) {
     },
 
     async change(ctx: Context, batchId: string, itemId: string, change:
-      | { change: 'choose'; option: number } | { change: 'documentation'; url: string } | { change: 'test' } | { change: 'retry' }
+      | { change: 'choose'; option: number } | { change: 'documentation'; url: string } | { change: 'description'; text: string } | { change: 'test' } | { change: 'retry' }
       | { change: 'ticket'; ticketId: string } | { change: 'remove' }): Promise<BatchView> {
-      const { items } = await mine(ctx, batchId);
+      const { batch, items } = await mine(ctx, batchId);
       const item = items.find((i) => i.id === itemId);
       if (item === undefined || item.status === 'removed') throw itemNotFound();
       const refuse = (message: string, code: string) => new AppError('conflict', message, { code, details: { status: item.status } });
@@ -570,6 +593,33 @@ export function createConnectorBatches(deps: BatchDeps) {
           await notBusy();
           await set(ctx, itemId, { status: 'writing', documentationUrl: change.url, progress: 'Reading the documentation you gave' });
           await queue(ctx, BUILDER_JOBS.batchItem, { batchId, itemId, documentation: true });
+          break;
+        }
+        case 'description': {
+          if (item.connectionId !== null) throw refuse('its connector is written already: change it on its page', 'batch.already_written');
+          await notBusy();
+          const { documentation } = recognise(change.text, '', 'https://description.invalid/');
+          if (documentation.kind !== 'openapi' && documentation.kind !== 'wsdl') {
+            throw new AppError('validation', 'that is not an API description Silo can read: give an OpenAPI or Swagger file (JSON or YAML), or a WSDL', {
+              code: 'batch.description_kind', details: { field: 'text' },
+            });
+          }
+          // Compiled without a model, in a moment: written now, as the person waits.
+          const name = item.systemName ?? item.asked;
+          await set(ctx, itemId, { status: 'writing', documentationUrl: null, progress: 'Reading the API description you gave' });
+          try {
+            const built = await deps.builder.draftNow({ ...ctx, idempotencyKey: derivedKey(itemId, `description.${createHash('sha256').update(change.text).digest('hex').slice(0, 24)}`) }, {
+              name, slug: `${slugOf(name)}-${itemId.slice(-6)}`, ...(item.maker === null ? {} : { provider: item.maker }), documentation,
+              sandbox: { name, owningScopeId: batch.owningScopeId },
+            }, say(ctx, itemId));
+            const written = await set(ctx, itemId, {
+              status: 'waiting', connectorId: built.connectorId, connectionId: built.connectionId,
+              progress: 'Written from the API description you gave: waiting for what only you can give.',
+            });
+            if (written !== undefined) await testIfReady(ctx, written, await deps.services.call(getConnection, { params: { connectionId: built.connectionId } }, call(ctx)));
+          } catch (error) {
+            await failed(ctx, itemId, error, 'Silo could not write a connector from that file. Check it is the system\'s API description, then give it again.');
+          }
           break;
         }
         case 'test': {

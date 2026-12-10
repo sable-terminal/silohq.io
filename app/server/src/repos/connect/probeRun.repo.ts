@@ -32,6 +32,18 @@ export const probeRunRepo = {
     return rows as ProbeRun[];
   },
 
+  /** Of these connections, those whose newest re-check finished and found them unhealthy (connections listed for a person). */
+  async failingChecks(db: Queryable, connectionIds: readonly string[]): Promise<Set<string>> {
+    if (connectionIds.length === 0) return new Set();
+    const { rows } = await db.query(
+      `select connection_id from (
+         select distinct on (connection_id) connection_id, status, findings
+           from connect.probe_runs where stage = 'recheck' and connection_id = any($1)
+          order by connection_id, started_at desc, id desc) latest
+        where status = 'completed' and (findings ->> 'healthy') = 'false'`, [connectionIds]);
+    return new Set(rows.map((r) => (r as { connection_id: string }).connection_id));
+  },
+
   /** The newest completed re-check: the baseline a rename is judged against. */
   async latestCompletedRecheck(db: Queryable, connectionId: string): Promise<ProbeRun | undefined> {
     const { rows } = await db.query(

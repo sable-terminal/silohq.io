@@ -37,7 +37,7 @@ import type { ServiceClient } from '../../infra/serviceClient.infra.ts';
 import type { Connection } from '../../models/connect/connection.model.ts';
 import type { Connector } from '../../models/connect/connector.model.ts';
 import type { ConnectorManifest } from '../../models/connect/connectorManifest.model.ts';
-import { conformanceRunRepo, connectionCredentialRepo, connectionRepo, connectorManifestRepo, connectorRepo } from '../../repos/connect/index.repo.ts';
+import { conformanceRunRepo, connectionCredentialRepo, connectionRepo, connectorManifestRepo, connectorRepo, probeRunRepo } from '../../repos/connect/index.repo.ts';
 import { membershipRepo, roleAssignmentRepo, servicePrincipalRepo } from '../../repos/iam/index.repo.ts';
 import { canonicalJsonBytes } from '../../utils/canonicalJson.util.ts';
 import { sha256 } from '../../utils/crypto.util.ts';
@@ -409,9 +409,13 @@ export async function getConnection(deps: RegistryDeps, ctx: Context, connection
   return connectionView(await loadConnection(deps, ctx, connectionId));
 }
 
-export async function listConnections(deps: RegistryDeps, ctx: Context, limit: number): Promise<ConnectionView[]> {
-  return inTransaction(deps.databases.pool('control'), ctx.request, async (db) => (await connectionRepo.list(db, limit)).map(connectionView),
-    { readOnly: true });
+export async function listConnections(deps: RegistryDeps, ctx: Context, limit: number): Promise<(ConnectionView & { checksFailing: boolean })[]> {
+  return inTransaction(deps.databases.pool('control'), ctx.request, async (db) => {
+    const rows = await connectionRepo.list(db, limit);
+    // Flagged for a person (10 Dec 2026): its newest re-check found it unhealthy.
+    const failing = await probeRunRepo.failingChecks(db, rows.filter((r) => r.status === 'active' || r.status === 'verified').map((r) => r.id));
+    return rows.map((r) => ({ ...connectionView(r), checksFailing: failing.has(r.id) }));
+  }, { readOnly: true });
 }
 
 const stale = () => new AppError('conflict', 'the connection changed since you read it; read it again', { code: 'connection.version_stale' });

@@ -20,14 +20,14 @@
 //   so documentation is asked for as a page.
 
 import assert from 'node:assert/strict';
-import { mkdtempSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { createServer, type IncomingMessage, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { after, before, describe, test } from 'node:test';
-import { getConnection, setConnectionSecrets } from '../../src/contracts/connect-registry/connection.contract.ts';
+import { getConnection, listConnections, setConnectionSecrets } from '../../src/contracts/connect-registry/connection.contract.ts';
 import { createConnector, createManifestVersion } from '../../src/contracts/connect-registry/connector.contract.ts';
 import { getBuild } from '../../src/contracts/connector-builder/build.contract.ts';
 import { manifestSchema } from '../../src/contracts/connect/manifest.contract.ts';
@@ -123,6 +123,7 @@ const taskManifest = () => manifestSchema.parse({
 function systemsFor(name: string): unknown[] {
   switch (name) {
     case 'Weather Feed': return [{ system: 'Weather Feed', maker: 'Example Weather Ltd', website: weather.url, documentation: `${weather.url}/docs/`, catalogue: null, about: null }];
+    case 'Locked Docs': return [{ system: 'Locked Docs', maker: 'Example Locked Ltd', website: big.url, documentation: `${big.url}/locked/docs`, catalogue: null, about: null }];
     case 'Big Reference': return [{ system: 'Big Reference', maker: 'Example Big Ltd', website: big.url, documentation: `${big.url}/docs/`, catalogue: null, about: null }];
     case 'Task Tracker': return [{ system: 'Task Tracker', maker: 'Example Tasks Ltd', website: tasks.url, documentation: `${tasks.url}/docs/`, catalogue: null, about: null }];
     case 'Twin': return [
@@ -179,6 +180,8 @@ before(async () => {
     // As some documentation sites do: asked for JSON first, the page's own internal tree, not the page people read.
     if (url.pathname === '/docs/' && /^application\/json/.test(req.headers.accept ?? '')) return [200, { article: { content: { children: ['not the page'] } } }];
     if (url.pathname === '/docs/') return [200, BIG_PAGE, 'text/html'];
+    // A developer site that refuses automated readers.
+    if (url.pathname === '/locked/docs') return [403, { error: 'forbidden' }];
     if (url.pathname === '/api/stations') return numberedPage(Array.from({ length: 5 }, (_, i) => ({ id: i + 1, label: `Station ${i + 1}` })), url);
     return [404, { error: 'not found' }];
   });
@@ -439,6 +442,34 @@ describe('several systems at once (D428)', () => {
     assert.equal(parse.written.section.whole, false);
     assert.ok((parse.written.section.parts ?? 0) > 10, JSON.stringify(parse.written.section));
     assert.equal(parse.written.map?.lists.length, 1);
+  });
+
+  test('10 Dec 2026: a site that refuses Silo is flagged with what Silo needs; the API description file given, it is written at once', async () => {
+    const started = await gateway().call(startConnectorBatch, { body: { names: ['Locked Docs'], owningScopeId: cell.scopes['engineering']!, finish: true } },
+      { ...cell.as(root), idempotencyKey: uuidv7() });
+    const flagged = byName(await settled(started.id, root), 'Locked Docs');
+    assert.deepEqual([flagged.status, flagged.reachable], ['documentation', true]);
+    assert.match(flagged.progress ?? '', /developer site \(127\.0\.0\.1:\d+\) does not let Silo read it\. To connect it, Silo needs its API description file/);
+    await assert.rejects(gateway().call(changeConnectorBatchItem, { params: { batchId: started.id, itemId: flagged.id }, body: { change: 'description', text: 'not a description' } },
+      { ...cell.as(root), idempotencyKey: uuidv7() }), { code: 'batch.description_kind' });
+    const description = readFileSync(path.join(import.meta.dirname, '..', 'fixtures', 'connectors', 'ledger.openapi.json'), 'utf8');
+    const after = await gateway().call(changeConnectorBatchItem, { params: { batchId: started.id, itemId: flagged.id }, body: { change: 'description', text: description } },
+      { ...cell.as(root), idempotencyKey: uuidv7() });
+    const written = byName(after, 'Locked Docs');
+    assert.equal(written.status, 'waiting', JSON.stringify(written));
+    assert.ok(written.connectionId !== null, 'written from the file at once, waiting for its key');
+  });
+
+  test('10 Dec 2026: a live connection whose last check found it unhealthy is flagged for a person, never fixed unattended', async () => {
+    const b = await gateway().call(getConnectorBatch, { params: { batchId } }, cell.as(root));
+    const live = byName(b, 'Weather Feed');
+    const listed = async () => (await gateway().call(listConnections, { query: { limit: 500 } }, cell.as(root))).connections.find((c) => c.id === live.connectionId)!;
+    assert.equal((await listed()).checksFailing, false);
+    await inTx(cell.app, { orgId: cell.org }, () => cell.app.query(
+      `insert into connect.probe_runs (id, organisation_id, connection_id, manifest_id, stage, status, completed_at, findings)
+       select $1, organisation_id, id, manifest_id, 'recheck', 'completed', now(), '{"healthy": false}'::jsonb from connect.connections where id = $2`,
+      [uuidv7(), live.connectionId]));
+    assert.equal((await listed()).checksFailing, true);
   });
 
   test('a list is its typer\'s own: another member finds no such list', async () => {
