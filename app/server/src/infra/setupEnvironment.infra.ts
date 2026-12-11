@@ -30,6 +30,12 @@ export interface SetupPlan {
   /** The provider's hosts it may reach; the registry's are added. */
   hosts: readonly string[];
   timeoutMs: number;
+  /**
+   * D433: the tool describing itself, for the connector's writer: no credential and no files, each step (its help) run
+   * however the one before ended and within 30 seconds, then its executables and the environment variables its own
+   * packages read (the package, and those in its npm scope).
+   */
+  describe?: boolean;
 }
 
 export interface SetupStepResult { exitCode: number; stdout: string; stderr: string }
@@ -40,10 +46,14 @@ export interface SetupResult {
   steps: SetupStepResult[];
   /** Hosts the run tried to reach and was refused. */
   refused: string[];
+  /** D433: what a tool said of itself, where it was asked to describe itself and was installed. */
+  described?: { bins: string[]; variables: string[] };
 }
 
 export interface SetupEnvironment {
   readonly kind: 'docker' | 'kubernetes';
+  /** Where its tools are installed from (npm's registry unless a development one is set): the writer checks a tool there (D433). */
+  readonly registry?: string;
   run(plan: SetupPlan, signal?: AbortSignal): Promise<SetupResult>;
 }
 
@@ -54,6 +64,7 @@ export interface SetupEgress {
 }
 
 export const NPM_REGISTRY_HOSTS = ['registry.npmjs.org'] as const;
+export const NPM_REGISTRY = 'https://registry.npmjs.org';
 const MARKER = '@@silo-setup-result@@';
 const OUTPUT_BOUND = 64 * 1024;
 const NAME = /^[a-z0-9@/._-]{1,214}$/;
@@ -66,6 +77,7 @@ export function checkPlan(plan: SetupPlan): void {
   if (!NAME.test(plan.tool.package) || !/^[a-z0-9._-]{1,64}$/.test(plan.tool.bin)) throw bad('the tool is not a package name');
   if (!VERSION.test(plan.tool.version)) throw bad('the tool\'s version is not pinned');
   if (plan.steps.length === 0 || plan.steps.length > 20) throw bad('one to twenty steps');
+  if (plan.describe === true && (Object.keys(plan.env).length > 0 || plan.steps.some((x) => x.kind !== 'run'))) throw bad('a tool describes itself with no credential and no files');
   for (const name of Object.keys(plan.env)) if (!ENV_NAME.test(name) || name.startsWith('SILO_') || /PROXY|^PATH$|^HOME$|^NODE_|^NPM_CONFIG/.test(name)) throw bad(`the variable ${name}`);
   for (const step of plan.steps) {
     const where = step.kind === 'file' ? step.path : step.cwd ?? '.';
@@ -105,9 +117,41 @@ if (install.status === 0) {
     }
     const cwd = path.resolve(project, step.cwd || '.');
     if (cwd !== project && !cwd.startsWith(project + path.sep)) { out.steps.push({ exitCode: -1, stdout: '', stderr: 'a folder outside the project' }); break; }
-    const r = spawnSync(bin, step.argv, { cwd, env: process.env, maxBuffer: 16 * 1024 * 1024, stdio: ['ignore', 'pipe', 'pipe'] });
+    const r = spawnSync(bin, step.argv, { cwd, env: process.env, maxBuffer: 16 * 1024 * 1024, stdio: ['ignore', 'pipe', 'pipe'], ...(plan.describe ? { timeout: 30000 } : {}) });
     out.steps.push({ exitCode: r.status === null ? -1 : r.status, stdout: bound(r.stdout), stderr: bound(r.stderr) });
-    if (r.status !== 0) break;
+    if (r.status !== 0 && !plan.describe) break;
+  }
+  if (plan.describe) {
+    // Its executables, and the variables its own packages read: the package, and those in its npm scope where it has one.
+    const modules = path.join(work, 'tool', 'node_modules');
+    const own = JSON.parse(fs.readFileSync(path.join(modules, plan.tool.package, 'package.json'), 'utf8'));
+    const bins = typeof own.bin === 'string' ? [plan.tool.package.split('/').pop()] : Object.keys(own.bin || {});
+    const scope = plan.tool.package.startsWith('@') ? plan.tool.package.split('/')[0] : null;
+    const READS = [/process\\.env\\.([A-Z][A-Z0-9_]{1,63})\\b/g, /process\\.env\\[\\s*['"\\x60]([A-Z][A-Z0-9_]{1,63})['"\\x60]\\s*\\]/g,
+      /process\\.env\\[\\s*[A-Za-z_$][\\w$]*\\.([A-Z][A-Z0-9_]{1,63})\\s*\\]/g];
+    const variables = new Set();
+    let files = 0;
+    const walk = (dir) => {
+      let entries = [];
+      try { entries = fs.readdirSync(dir, { withFileTypes: true }); } catch { return; }
+      for (const e of entries) {
+        if (files >= 20000) return;
+        const at = path.join(dir, e.name);
+        if (e.isSymbolicLink()) continue;
+        if (e.isDirectory()) {
+          if (e.name !== 'node_modules') { walk(at); continue; }
+          if (scope !== null) walk(path.join(at, scope));
+          continue;
+        }
+        if (!/\\.(c|m)?js$/.test(e.name)) continue;
+        files++;
+        let text = '';
+        try { if (fs.statSync(at).size <= 4 * 1024 * 1024) text = fs.readFileSync(at, 'utf8'); } catch { continue; }
+        for (const re of READS) for (const m of text.matchAll(re)) variables.add(m[1]);
+      }
+    };
+    walk(scope === null ? path.join(modules, plan.tool.package) : path.join(modules, scope));
+    out.described = { bins, variables: [...variables].sort().slice(0, 300) };
   }
 }
 process.stdout.write('\\n${MARKER}' + JSON.stringify(out) + '\\n');
@@ -121,7 +165,7 @@ function runEnv(plan: SetupPlan, proxy: string, registry: string | undefined): R
     HTTPS_PROXY: proxy, HTTP_PROXY: proxy, https_proxy: proxy, http_proxy: proxy, NO_PROXY: '', no_proxy: '',
     npm_config_proxy: proxy, npm_config_https_proxy: proxy, NODE_USE_ENV_PROXY: '1',
     ...(registry === undefined ? {} : { npm_config_registry: registry }),
-    SILO_SETUP_PLAN: JSON.stringify({ tool: plan.tool, steps: plan.steps }),
+    SILO_SETUP_PLAN: JSON.stringify({ tool: plan.tool, steps: plan.steps, describe: plan.describe === true }),
   };
 }
 
@@ -129,10 +173,14 @@ function runEnv(plan: SetupPlan, proxy: string, registry: string | undefined): R
 function resultOf(stdout: string, ended: SetupResult['ended'] | undefined, refused: string[]): SetupResult {
   const at = stdout.lastIndexOf(MARKER);
   if (at < 0 || ended === 'timed_out' || ended === 'cancelled') return { ended: ended ?? 'install_failed', install: null, steps: [], refused };
-  const parsed = JSON.parse(stdout.slice(at + MARKER.length).trim()) as Pick<SetupResult, 'install' | 'steps'>;
+  const parsed = JSON.parse(stdout.slice(at + MARKER.length).trim()) as Pick<SetupResult, 'install' | 'steps' | 'described'>;
   const installed = parsed.install?.exitCode === 0;
-  const failed = parsed.steps.some((s) => s.exitCode !== 0);
-  return { ended: !installed ? 'install_failed' : failed ? 'step_failed' : 'done', install: parsed.install, steps: parsed.steps, refused };
+  // A tool describing itself has ended well once it is installed and described, whatever its help commands returned.
+  const failed = parsed.described === undefined && parsed.steps.some((s) => s.exitCode !== 0);
+  return {
+    ended: !installed ? 'install_failed' : failed ? 'step_failed' : 'done', install: parsed.install, steps: parsed.steps, refused,
+    ...(parsed.described === undefined ? {} : { described: { bins: parsed.described.bins.slice(0, 20), variables: parsed.described.variables.slice(0, 300) } }),
+  };
 }
 
 export interface DockerSetupSettings {
@@ -150,6 +198,7 @@ export interface DockerSetupSettings {
 export function dockerSetupEnvironment(settings: DockerSetupSettings, egress: SetupEgress): SetupEnvironment {
   return {
     kind: 'docker',
+    registry: settings.registry ?? NPM_REGISTRY,
     async run(plan, signal) {
       checkPlan(plan);
       const id = randomBytes(8).toString('hex');
@@ -216,6 +265,7 @@ export function kubernetesSetupEnvironment(settings: KubernetesSetupSettings, ku
   const ns = kube.namespace;
   return {
     kind: 'kubernetes',
+    registry: NPM_REGISTRY,
     async run(plan, signal) {
       checkPlan(plan);
       const id = randomBytes(8).toString('hex');

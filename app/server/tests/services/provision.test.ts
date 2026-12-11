@@ -143,6 +143,16 @@ describe('set it up for me', () => {
     assert.match(job.result['fix']!, /ticket/);
   });
 
+  test('a tool printing JSON as asked says on its errors what failed: that is what is said', async () => {
+    const { connectionId } = await connectionWith(APP);
+    answer = () => ({ ended: 'step_failed', install: { exitCode: 0, stderr: '' }, refused: [],
+      steps: [{ exitCode: 1, stdout: '{"buildId": 1, "deployId": 1}', stderr: '✖ ERROR The scope deals.read isn\'t available to this app.' }] });
+    const { jobId } = await gateway.call(provisionConnection, { params: { connectionId }, body: { values: { personal_key: 'pk' } } }, cell.as(root));
+    const job = await jobOf(jobId);
+    assert.equal(job.result['outcome'], 'failed');
+    assert.match(job.result['said']!, /The scope deals\.read isn't available to this app\./);
+  });
+
   test('the tool\'s own values are asked for by name; none taken that it does not read', async () => {
     const { connectionId } = await connectionWith(KEYED);
     await assert.rejects(gateway.call(provisionConnection, { params: { connectionId }, body: { values: {} } }, cell.as(root)), { code: 'setup.values_invalid' });

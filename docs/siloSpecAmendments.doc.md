@@ -1105,4 +1105,26 @@ more powerful and customisable pieces". The programme is docs/siloAppBuilder.doc
 - **The person's values**: sealed by the credential service when given, held sealed for the one job
   that runs the tool (at most 30 minutes) and taken once. Never in a job's record, a log or an
   event; nor is anything the tool made.
+- **Where the steps come from** (11 December 2026, found walking HubSpot): an API reference rarely
+  says how to make an app with the provider's tool, so after the sign-in guides the builder follows
+  the links from the documentation and setup pages to the tool's own pages (an address naming a CLI,
+  a command line or its commands) and on to those about running it unattended (continuous
+  integration, environment variables). Where those pages say to install an npm package, the tool
+  describes itself: installed at its current version in the setup environment with no credential,
+  its help for the commands the pages run, its executables, and the environment variables its own
+  packages read (HubSpot's pages never say which variables its CLI signs in from; its code does).
+  The writer is given these, may ask once for pages they link to, and writes the steps from them
+  alone.
+- **What is kept**: steps only where the package, every flag and every variable appear in those
+  pages or the tool's own description, every host is on one of the provider's own domains (those it
+  is read at and signs in at), and the tool is at npm with that executable. The version kept is the
+  one npm has when the connector is written, never one the writer gave. A way with no scopes of its
+  own (a token the tool makes) is made with the scopes the other ways ask for.
+- **When a run fails**: the tool's errors are read before what it printed as JSON. A scope the
+  provider no longer has is corrected in the way the scopes belong to and the run made again (D431);
+  a host the tool may not reach, or a failure that says nothing of signing in, goes back to the
+  writer with the steps and what happened, corrected from the same pages read again and run again;
+  at most two corrections a run. Keys the provider did not take, and a scope it has but withholds
+  from this app until asked ("contact support to request access"), are the person's: said as the
+  provider said them, with what to do, never worked around.
 

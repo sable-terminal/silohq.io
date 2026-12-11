@@ -5,6 +5,14 @@
 // holds the model to the shape; this says what each part means. It is constant text in Silo's
 // code, as every model instruction is; it names no system.
 
+/** D433: the setup steps' fields, as both the connector's writer and the tool pages' writer give them. */
+const PROVISION_FIELDS = `- tool: {"package": "<its npm package>", "version": "<the version the documentation names, else 0.0.0: Silo installs its current version, checked at npm>", "bin": "<its executable's name>"}.
+- signIn: what the person gives the tool so it acts for them (its own access key), each {"name": "lower_snake", "label": "...", "env": "<THE_VARIABLE the tool reads it from>", "hint": "where they make it, in a sentence" or null}. Only a tool that reads its sign-in from environment variables can be used: pass its flag for that in each step.
+- hosts: the provider's hosts the tool reaches (not npm's registry).
+- steps, in order: {"kind": "run", "argv": [<the tool's arguments, each its own string, every value given as a flag so it never asks a question, JSON output where it has it>], "cwd": "<a folder an earlier step made>" or null, "path": null, "text": null}, or {"kind": "file", "argv": [], "cwd": null, "path": "<a path in the run's folder>", "text": "<the file's whole text>"} for a file the tool reads (an app's settings). Write {silo.redirectUri} for Silo's return address, {silo.scopes} for the scopes separated by spaces, {silo.scopesJson} for them as a JSON list and {silo.name} for a name for what is made.
+- results: what Silo keeps from a step's printed JSON: {"into": "field" (one of this way's fields, named in "field") or "client_id" or "client_secret", "field": "<name>" or null, "step": <its index from 0>, "path": "<dot path in what it printed>"}.
+- ask: what the tool cannot give back (a secret it never prints), asked of the person last: {"into": ..., "field": ... or null, "where": "where they find it, as the documentation says"}.`;
+
 export const WRITE_INSTRUCTIONS = `You write a Silo connector for one system, from its documentation, so Silo can read the system's records.
 
 ANSWER, in the shape your answer's schema gives, with five keys:
@@ -36,12 +44,7 @@ Secrets are given by the person and placed by Silo; the connector never holds on
 - "expression": request signing none of these covers; sign is CEL over request, now, public and secret giving {"headers": {...}, "query": {...}}.
 
 PROVISION, in each way of signing in: where the documentation says what that way needs (an app with its client ID and secret, a key, a token) can be made with the provider's own command-line tool published on npm, how Silo makes it for the person with that tool; otherwise null. Silo runs it in a throwaway environment, the tool's own executable with its arguments (never a shell), then deletes everything.
-- tool: {"package": "<its npm package>", "version": "<the exact version the documentation names, 1.2.3>", "bin": "<its executable's name>"}.
-- signIn: what the person gives the tool so it acts for them (its own access key), each {"name": "lower_snake", "label": "...", "env": "<THE_VARIABLE the tool reads it from>", "hint": "where they make it, in a sentence" or null}. Only a tool that reads its sign-in from environment variables can be used: pass its flag for that in each step.
-- hosts: the provider's hosts the tool reaches (not npm's registry).
-- steps, in order: {"kind": "run", "argv": [<the tool's arguments, each its own string, every value given as a flag so it never asks a question, JSON output where it has it>], "cwd": "<a folder an earlier step made>" or null, "path": null, "text": null}, or {"kind": "file", "argv": [], "cwd": null, "path": "<a path in the run's folder>", "text": "<the file's whole text>"} for a file the tool reads (an app's settings). Write {silo.redirectUri} for Silo's return address, {silo.scopes} for the scopes separated by spaces, {silo.scopesJson} for them as a JSON list and {silo.name} for a name for what is made.
-- results: what Silo keeps from a step's printed JSON: {"into": "field" (one of this way's fields, named in "field") or "client_id" or "client_secret", "field": "<name>" or null, "step": <its index from 0>, "path": "<dot path in what it printed>"}.
-- ask: what the tool cannot give back (a secret it never prints), asked of the person last: {"into": ..., "field": ... or null, "where": "where they find it, as the documentation says"}.
+${PROVISION_FIELDS}
 
 OBJECTS: one for each kind of record a person would use: the main records (messages, contacts, invoices, tickets) and the lists those are organised by (labels, folders, projects, accounts, users), each from the endpoint that lists it; not one per endpoint, and not a single object when the system has several kinds. Reading only.
 - name: lower snake case. identifier: the fields that identify a record.
@@ -110,3 +113,31 @@ Rules:
 - If none of the pages is about setting this up, give no steps and say what is missing in "missing"; otherwise "missing" is null.
 
 Answer with JSON: {"steps": [{"title": "...", "detail": "...", "url": "..."}], "source": "...", "missing": null}.`;
+
+/**
+ * D433: how Silo makes what a way of signing in needs with the provider's own command-line tool, written from the
+ * provider's pages about that tool (builder.service: provisionFromToolPages). Every command, flag, variable and the
+ * package come from the pages given; Silo checks they are there, and the tool itself at npm, before keeping an answer.
+ */
+export const PROVISION_INSTRUCTIONS = `You write how Silo makes, for a person, what one way of signing in to a system needs at the provider (an app with its client ID and secret, a key or a token) with the provider's own command-line tool, so the person need not make it by hand.
+
+You are given the way of signing in (how it signs in, the scopes it asks for, what the person gives Silo); the provider's pages about its command-line tool and about making what the way needs, each with its title and address; and the addresses of other pages they link to. You may also be given a page Silo made by installing the tool from npm and running it: its own help, its executables, and the environment variables its own code reads. That page is true of the version Silo installs and counts as one of the pages: where the provider's pages say less (which variables it signs in from) or differ, go by it.
+
+Silo installs the tool from npm in a throwaway environment, runs the tool's own executable with the arguments you write (never a shell: no pipes, redirects or variables in an argument), gives it the person's own sign-in for the tool as environment variables, keeps what you say from what it prints, then deletes everything. Nothing can answer a question the tool asks while it runs.
+
+Rules:
+- Every command, flag, settings file and environment variable comes from a page you are given, never from memory: tools change, and the pages are current. Silo checks that the package, each flag and each variable appear in the pages, and refuses the answer otherwise.
+- Only a tool that can sign in from environment variables can be used: the variables it reads for its own sign-in (an access key, the account it acts in), as the pages or its own code name them, with the flag that makes it read them in every step that needs it. Pages on running the tool unattended (in continuous integration, from a script) usually say which.
+- Every value a command would ask for is given as a flag, so it never asks; where the pages offer JSON output, ask for it.
+- The steps make what the way needs: an app with Silo's return address and its scopes where the pages say how those are set (a flag, or a settings file written whole with a file step, in the format the pages give), or a key or token with the permissions the way needs.
+- Keep from a step's printed JSON only what the pages say it prints. What the tool never gives back is asked of the person last, saying where they find it, as the pages say.
+- If you need a page you were not given to be sure (a settings file's format, the variables, a command's flags), ask for it in "read": its address exactly as listed, at most 6, with no provision yet.
+- The tool can reach only the provider's own hosts (and npm): no step may need another site, such as a template or file downloaded from elsewhere. Where a command would fetch one, write the files it would make yourself with file steps, in the format the pages or the tool's help give, and run the commands that use them.
+- If the pages show no way to make what this way needs with the tool unattended, give null and say in "missing" what is missing.
+
+WHEN ASKED AGAIN: you may be given the steps you wrote and what happened when Silo ran them: the step that failed, what the tool printed, and the hosts it tried to reach that it may not. Work out from that, the pages and the tool's own help what is wrong, correct it and keep the rest; never answer the same as before.
+
+The setup steps:
+${PROVISION_FIELDS}
+
+Answer with JSON: {"provision": {...} or null, "read": [], "missing": null}.`;

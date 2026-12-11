@@ -62,6 +62,14 @@ function stopped(stage: Stage | undefined, provider: string): string {
     const changes = findings?.signIn?.changes ?? [];
     return `${provider} refused how Silo asked to sign in${findings?.signIn?.said !== undefined ? ` ("${findings.signIn.said}")` : ''}. Silo corrected it from ${provider}'s documentation${changes.length > 0 ? `: ${changes.join('; ')}` : ''}. Sign in again, then read it again.`;
   }
+  // D433: setup steps a run showed wrong, corrected from the provider's pages and run again in the same setup.
+  if (code === 'build.setup_corrected') {
+    const setup = (stage?.findings ?? null) as { setup?: { said?: string | null; outside?: string[] } } | null;
+    const outside = setup?.setup?.outside ?? [];
+    const why = outside.length > 0 ? `its tool needed ${outside.join(', ')}, which Silo does not let it reach`
+      : setup?.setup?.said != null ? `its tool said "${setup.setup.said}"` : 'a step of its tool failed';
+    return `Setting it up at ${provider} stopped: ${why}. Silo corrected the steps from ${provider}'s pages and ran them again.`;
+  }
   if (code === 'build.sign_in_refused') {
     const said = findings?.dropped?.find((d) => d.said !== undefined)?.said;
     return `${provider} refused the keys or sign-in given${said !== undefined ? `: "${said}"` : ''}. Check them at ${provider}, give them again, then read it again.`;

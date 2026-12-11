@@ -14,8 +14,8 @@ import { callModel, outputSpec, parseOutput } from '../../contracts/model-gatewa
 import type { ServiceClient } from '../../infra/serviceClient.infra.ts';
 import { withoutValuePatterns } from '../../utils/redaction.util.ts';
 import type { Call } from '../visual-builder/versions.service.ts';
-import { GUIDE_INSTRUCTIONS, WRITE_INSTRUCTIONS } from './manifestGuide.service.ts';
-import { writtenManifest } from './writtenManifest.service.ts';
+import { GUIDE_INSTRUCTIONS, PROVISION_INSTRUCTIONS, WRITE_INSTRUCTIONS } from './manifestGuide.service.ts';
+import { writtenManifest, writtenProvision } from './writtenManifest.service.ts';
 
 /** What the model answers. No defaults: an output schema may not carry one (spec 62.3). */
 export const writtenSchema = z.strictObject({
@@ -151,4 +151,42 @@ export async function writeGuide(services: ServiceClient, call: Call, input: {
   }, { ...call, timeoutMs: 120_000 });
   const parsed = parseOutput(guideSchema, result.output);
   return { ...parsed, steps: parsed.steps.slice(0, 12) };
+}
+
+/** D433: the setup steps for one way of signing in, from the provider's pages about its tool; pages to read first; or what is missing. */
+export const provisionAnswerSchema = z.strictObject({
+  provision: writtenProvision.nullable(),
+  read: z.array(z.string().max(4_000)),
+  missing: z.string().max(4_000).nullable(),
+});
+export type ProvisionAnswer = z.infer<typeof provisionAnswerSchema>;
+
+/**
+ * D433: how Silo makes what one way of signing in needs with the provider's own command-line tool, written from the
+ * provider's pages about the tool only, given with the way and the addresses of pages they link to (which it may ask for).
+ */
+export async function writeProvision(services: ServiceClient, call: Call, input: {
+  system: string; provider: string; way: string; documentation: readonly Page[]; links: readonly string[];
+  /** The steps written before, as JSON, and what happened when Silo ran them. */
+  correction?: { steps: string; happened: readonly string[] } | undefined;
+}): Promise<ProvisionAnswer> {
+  const listed = input.links.length === 0 ? [] : pagesOf('Other pages they link to', input.links.slice(0, 300).join('\n'));
+  const correction = input.correction === undefined ? [] : within([
+    ...pagesOf('The steps you wrote', input.correction.steps),
+    ...pagesOf('What happened when Silo ran them', input.correction.happened.join('\n')),
+  ], FEEDBACK_BYTES);
+  const result = await services.call(callModel, {
+    body: {
+      role: 'connector_generation',
+      instructions: PROVISION_INSTRUCTIONS,
+      vocabulary: { documentation: [...within([...pagesOf('The way of signing in', input.way), ...input.documentation.slice(0, MAX_PAGES), ...listed],
+        REQUEST_TEXT_BYTES - correction.reduce((n, p) => n + bytesOf(p), 0)), ...correction].slice(0, 100) },
+      question: input.correction === undefined
+        ? `Write how Silo sets up this way of signing in to ${input.system.slice(0, 200)} at ${input.provider.slice(0, 200)} with its own command-line tool, from the pages given.`
+        : `Correct how Silo sets up this way of signing in to ${input.system.slice(0, 200)} at ${input.provider.slice(0, 200)} with its own command-line tool: what happened when Silo ran your steps is given.`,
+      output: outputSpec('connector_provision', provisionAnswerSchema),
+    },
+  }, { ...call, timeoutMs: 180_000 });
+  const parsed = parseOutput(provisionAnswerSchema, result.output);
+  return { ...parsed, read: parsed.read.slice(0, 6) };
 }

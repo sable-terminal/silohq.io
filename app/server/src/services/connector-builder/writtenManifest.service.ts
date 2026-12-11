@@ -24,6 +24,19 @@ const request = z.strictObject({
 });
 const paging = z.strictObject({ next: text(4_000), maxPages: z.int().min(1).max(10_000) });
 
+/** D433: how Silo makes what a way of signing in needs at the provider with the provider's own command-line tool. */
+export const writtenProvision = z.strictObject({
+  tool: z.strictObject({ package: text(214), version: text(64), bin: text(64) }),
+  signIn: z.array(z.strictObject({ name: text(63), label: text(200), env: text(64), hint: text(500).nullable() })).max(4),
+  hosts: z.array(text(253)).max(10),
+  steps: z.array(z.strictObject({
+    kind: z.enum(['run', 'file']), argv: z.array(text(1_000)).max(40), cwd: text(200).nullable(), path: text(200).nullable(), text: text(64_000).nullable(),
+  })).max(12),
+  results: z.array(z.strictObject({ into: z.enum(['field', 'client_id', 'client_secret']), field: text(63).nullable(), step: z.int().min(0).max(11), path: text(200) })).max(6),
+  ask: z.array(z.strictObject({ into: z.enum(['field', 'client_id', 'client_secret']), field: text(63).nullable(), where: text(500) })).max(4),
+});
+export type WrittenProvision = z.infer<typeof writtenProvision>;
+
 export const writtenManifest = z.strictObject({
   baseUrl: text(500),
   params: z.array(z.strictObject({ name: text(63), label: text(200), required: z.boolean() })).max(20),
@@ -49,16 +62,7 @@ export const writtenManifest = z.strictObject({
     /** strategy jwt_bearer: grant or assertion, and CEL giving the claims. */
     jwt: z.strictObject({ use: z.enum(['assertion', 'grant']), claims: text(4_000) }).nullable(),
     /** D433: how Silo makes what this way needs at the provider with its own command-line tool, or null. */
-    provision: z.strictObject({
-      tool: z.strictObject({ package: text(214), version: text(64), bin: text(64) }),
-      signIn: z.array(z.strictObject({ name: text(63), label: text(200), env: text(64), hint: text(500).nullable() })).max(4),
-      hosts: z.array(text(253)).max(10),
-      steps: z.array(z.strictObject({
-        kind: z.enum(['run', 'file']), argv: z.array(text(1_000)).max(40), cwd: text(200).nullable(), path: text(200).nullable(), text: text(64_000).nullable(),
-      })).max(12),
-      results: z.array(z.strictObject({ into: z.enum(['field', 'client_id', 'client_secret']), field: text(63).nullable(), step: z.int().min(0).max(11), path: text(200) })).max(6),
-      ask: z.array(z.strictObject({ into: z.enum(['field', 'client_id', 'client_secret']), field: text(63).nullable(), where: text(500) })).max(4),
-    }).nullable(),
+    provision: writtenProvision.nullable(),
   })).min(1).max(6),
   objects: z.array(z.strictObject({
     name: text(63),
@@ -135,7 +139,7 @@ function authOf(a: WrittenAuth): Record<string, unknown> {
 }
 
 /** D433: the setup steps as the manifest holds them. */
-function provisionOf(p: NonNullable<WrittenAuth['provision']>): Record<string, unknown> {
+export function provisionOf(p: WrittenProvision): Record<string, unknown> {
   return {
     tool: p.tool,
     signIn: p.signIn.map((f) => ({ name: f.name, label: f.label, env: f.env, ...(f.hint === null ? {} : { hint: f.hint }) })),

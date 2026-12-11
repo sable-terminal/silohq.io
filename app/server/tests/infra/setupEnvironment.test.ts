@@ -197,6 +197,16 @@ console.log(JSON.stringify({ args: process.argv.slice(2), key: process.env.EXAMP
     assert.equal(spawnSync('docker', ['ps', '-a', '--filter', 'name=silo-setup-', '--format', '{{.Names}}'], { encoding: 'utf8' }).stdout.trim(), '', 'no container left');
   });
 
+  test('D433: a tool describing itself: its help run however each ends, then its executables and the variables its code reads', async () => {
+    const plan: SetupPlan = { tool: { registry: 'npm', package: 'example-cli', version: '1.0.0', bin: 'excli' },
+      steps: [{ kind: 'run', argv: ['fail'] }, { kind: 'run', argv: ['--help'] }], env: {}, hosts: [], timeoutMs: 240_000, describe: true };
+    assert.throws(() => checkPlan({ ...plan, env: { EXAMPLE_KEY: 'k' } }), { code: 'setup.plan_invalid' }, 'never with a credential');
+    const out = await environment().run(plan);
+    assert.equal(out.ended, 'done', JSON.stringify(out));
+    assert.deepEqual(out.steps.map((s) => s.exitCode), [3, 0], 'a help that fails does not stop the next');
+    assert.deepEqual(out.described, { bins: ['excli'], variables: ['EXAMPLE_KEY'] });
+  });
+
   test('a step that fails stops the run, and what it said comes back', async () => {
     const out = await environment().run({
       tool: { registry: 'npm', package: 'example-cli', version: '1.0.0', bin: 'excli' },

@@ -38,7 +38,7 @@ import { applyTestedConnectionVersion } from '../../contracts/connect-registry/d
 import { findTextTables } from '../../contracts/workspace/textFinding.contract.ts';
 import { deriveAndApply } from '../../contracts/ontology/proposal.contract.ts';
 import { getConformanceRun, listConformanceRuns, startConformanceRun, type ConformanceRunView, type ConformanceTest } from '../../contracts/conformance/conformance.contract.ts';
-import { chainPlaceholders, chosenAuthOption, connectGuide, manifestForConnection, needsAuthOption, MANIFEST_SCHEMA_VERSION, manifestSchema, type ConnectGuide, type Manifest, type RestSource } from '../../contracts/connect/manifest.contract.ts';
+import { chainPlaceholders, chosenAuthOption, connectGuide, manifestForConnection, needsAuthOption, MANIFEST_SCHEMA_VERSION, manifestSchema, type ConnectGuide, type Manifest, type Provision, type RestSource } from '../../contracts/connect/manifest.contract.ts';
 import {
   mappingProposal, type BuildStage, type BuildView, type Documentation, type MappingProposal,
 } from '../../contracts/connector-builder/build.contract.ts';
@@ -57,7 +57,7 @@ import { backgroundJobRepo } from '../../repos/platform/index.repo.ts';
 import { enqueueJob, type JobHandler } from '../jobs/jobs.service.ts';
 import { AppError, ContractViolation, isAppError } from '../../utils/errors.util.ts';
 import { uuidv7 } from '../../utils/id.util.ts';
-import type { SetupEnvironment, SetupPlan } from '../../infra/setupEnvironment.infra.ts';
+import { NPM_REGISTRY, type SetupEnvironment, type SetupPlan } from '../../infra/setupEnvironment.infra.ts';
 import { PERSON_FIX, providerWords, signInFault } from '../../utils/signInFault.util.ts';
 import { sleep } from '../../utils/time.util.ts';
 import { recordConnectEvent } from '../connect-registry/connectEvents.service.ts';
@@ -65,8 +65,8 @@ import { rawObject } from '../schema-inference/probeManifest.service.ts';
 import { fullIssues } from '../visual-builder/draft.service.ts';
 import { derivedKey, sandboxOn, saveVersion, toProbing, type Call, type SandboxSpec } from '../visual-builder/versions.service.ts';
 import { compileDraft, draftSchema, type Draft } from './draft.service.ts';
-import { pagesOf, within, writeGuide, writeManifest, MAX_PAGES, type Feedback, type Page, type Written } from './model.service.ts';
-import { toManifestDocument, toWritten, type WrittenManifest } from './writtenManifest.service.ts';
+import { pagesOf, within, writeGuide, writeManifest, writeProvision, MAX_PAGES, type Feedback, type Page, type Written } from './model.service.ts';
+import { provisionOf, toManifestDocument, toWritten, type WrittenManifest } from './writtenManifest.service.ts';
 import { draftFromOpenApi, parseOpenApi } from './openapi.service.ts';
 import { importGraphql, importWsdl } from '../visual-builder/import.service.ts';
 import { importOdataMetadata } from '../visual-builder/odataImport.service.ts';
@@ -150,6 +150,8 @@ interface WrittenFindings {
   cannot: Written['cannot'];
   /** The origins requests and sign-in go to: what the person checks before giving a secret. */
   hosts: string[];
+  /** D433: the provider's pages its setup steps were written from, which a correction after a failed run reads again. */
+  tool?: { pages: string[] } | undefined;
 }
 
 /** D364: rounds of pages the model may ask to read, and of corrections to a manifest failing its checks. */
@@ -236,6 +238,89 @@ const GUIDE_PAGES = 14;
 // Within what one request carries (D428); writeGuide keeps to it whatever it is given.
 const GUIDE_CHARS = 150_000;
 const GUIDE_PAGE_CHARS = 40_000;
+/**
+ * D433: a provider's command-line tool's pages, by their addresses (a CLI, a command line, its commands), and pages on
+ * running it unattended (continuous integration, environment variables), where a tool's own variables are named.
+ */
+const TOOL_PATH = /(^|[/_-])(cli|command[-_]?line|commands)([/_.-]|$)/i;
+const UNATTENDED_PATH = /(github[-_]actions|continuous[-_]integration|(^|[/_-])ci([/_-]|$)|environment[-_]variables)/i;
+/** D433: tool pages read for the setup steps at most, those pointing to them given too, and pages the writer may ask for, once. */
+const TOOL_PAGES = 10;
+const TOOL_POINTING = 4;
+const TOOL_ASKED = 6;
+/** D433: corrections of setup steps or their sign-in in one run of "Set it up for me", each run again after. */
+const SETUP_CORRECTIONS = 2;
+/** D433: what a tool can make for a way of signing in, by the field it fills. */
+const MADE_ROLES: ReadonlySet<string> = new Set(['token', 'api_key', 'client_id', 'client_secret', 'private_key']);
+const NPM_PACKAGE = /^(?:@[a-z0-9][a-z0-9._-]*\/)?[a-z0-9][a-z0-9._-]{0,213}$/;
+const SEMVER = /^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?$/;
+
+/**
+ * D433: the scopes what a way needs is made with: its own, or for a way with none of its own (a token made with the
+ * provider's tool), those the system's other ways ask for, which read the same records.
+ */
+export function scopesToMake(manifest: Manifest, way: Manifest['auth']): string[] {
+  if (way.scopes.length > 0) return way.scopes;
+  return [...new Set((manifest.authOptions ?? []).flatMap((o) => o.auth.scopes))];
+}
+
+/** D433: the address a tool's own description is given as (never read again: it is made afresh). */
+const NPM_PAGE = 'https://www.npmjs.com/package/';
+
+/** D433: pages as the setup steps' writer is given them: each cut to a length, until what one request carries is spent. */
+function budgetedPages(given: readonly ReadPage[]): ReadPage[] {
+  const out: ReadPage[] = [];
+  let budget = GUIDE_CHARS;
+  for (const p of given) {
+    const room = Math.min(GUIDE_PAGE_CHARS, budget);
+    if (room < 500) break;
+    out.push({ ...p, text: p.text.slice(0, room) });
+    budget -= Math.min(p.text.length, room);
+  }
+  return out;
+}
+
+/** D433: the domain a host belongs to (api.acme.com, acme.com; app.acme.co.uk, acme.co.uk); an address is its own. */
+export function registrableDomain(host: string): string {
+  const h = host.toLowerCase().replace(/\.$/, '');
+  if (/^\d+(\.\d+){3}$/.test(h) || h.includes(':')) return h;
+  const labels = h.split('.');
+  if (labels.length <= 2) return h;
+  const [second, top] = labels.slice(-2) as [string, string];
+  // A country's second level (co.uk, com.au, co.jp): the name is the label before it.
+  return top.length === 2 && second.length <= 3 ? labels.slice(-3).join('.') : `${second}.${top}`;
+}
+
+/** D433: the npm packages pages say to install ("npm install -g @acme/cli"), the most named first. */
+export function packagesNamedIn(texts: readonly string[]): string[] {
+  const count = new Map<string, number>();
+  const said = /\b(?:npm (?:install|i|add)|yarn (?:global )?add|pnpm (?:add|install))((?:\s+--?[a-z][a-z-]*)*)\s+(@?[a-z0-9][a-z0-9._-]*(?:\/[a-z0-9][a-z0-9._-]*)?)(?:@[\w.-]+)?/g;
+  for (const text of texts) {
+    for (const m of text.matchAll(said)) {
+      // A sentence's full stop is not the name's ("run npm install -g @acme/cli.").
+      const name = m[2]!.replace(/[._-]+$/, '');
+      if (NPM_PACKAGE.test(name)) count.set(name, (count.get(name) ?? 0) + 1);
+    }
+  }
+  return [...count].sort((a, b) => b[1] - a[1]).map(([name]) => name);
+}
+
+/** D433: the commands pages run with a tool's executable ("acme apps create"), each to its second word, the most run first. */
+export function commandsNamedIn(texts: readonly string[], bin: string): string[][] {
+  const count = new Map<string, number>();
+  const escaped = bin.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const run = new RegExp(`(?:^|[\\s\`$>(])${escaped}((?: [a-z][a-z0-9-]*){1,2})`, 'g');
+  for (const text of texts) {
+    for (const m of text.matchAll(run)) {
+      const words = m[1]!.trim().split(' ');
+      for (let n = 1; n <= words.length; n++) {
+        const command = words.slice(0, n).join(' ');
+        count.set(command, (count.get(command) ?? 0) + 1);
+      }
+    }
+  }
+  return [...count].sort((a, b) => b[1] - a[1]).map(([c]) => c.split(' '));
+}
 const CHECK_ROUNDS = 2;
 /** D364: fields described to the model per object it is told about. */
 const FIELDS_TOLD = 80;
@@ -1184,10 +1269,10 @@ export function createConnectorBuilder(deps: BuilderDeps) {
    * address. Where none is found, or the model writes none, the guide written with the
    * connector stays, and so does it on any failure here: a guide never stops a draft.
    */
-  async function guideFromSetupPages(ctx: Context, system: string, manifest: Manifest, pages: readonly ReadPage[], say: Say): Promise<Manifest> {
+  async function guideFromSetupPages(ctx: Context, system: string, manifest: Manifest, pages: readonly ReadPage[], say: Say): Promise<{ manifest: Manifest; pages: ReadPage[] }> {
     // D430: each way of signing in its own steps, from the same pages.
     const ways = manifest.authOptions ?? [{ name: 'sign_in', label: 'Sign in', about: '', auth: manifest.auth, ...(manifest.connectGuide === undefined ? {} : { connectGuide: manifest.connectGuide }) }];
-    if (ways.every((w) => w.auth.strategy === 'none') || manifest.transport.viaAgent) return manifest;
+    if (ways.every((w) => w.auth.strategy === 'none') || manifest.transport.viaAgent) return { manifest, pages: [] };
     const byUrl = new Map(pages.map((p) => [p.url, p]));
     const score = new Map<string, number>();
     const consider = (url: string) => {
@@ -1205,19 +1290,9 @@ export function createConnectorBuilder(deps: BuilderDeps) {
       consider(p.url);
       for (const link of p.links) consider(link);
     }
-    if (score.size === 0) return manifest;
+    if (score.size === 0) return { manifest, pages: [] };
     const provider = manifest.identity.provider;
-    const fetchPage = async (url: string): Promise<ReadPage | undefined> => {
-      const known = byUrl.get(url);
-      if (known !== undefined) return known;
-      try {
-        const r = await deps.services.call(fetchDocument, { body: { url, prefer: 'page' } }, call(ctx));
-        return r.outcome === 'fetched' ? readPage(r.text, r.contentType, r.url) : undefined;
-      } catch (error) {
-        if (!isAppError(error)) throw error;
-        return undefined;
-      }
-    };
+    const fetchPage = async (url: string): Promise<ReadPage | undefined> => byUrl.get(url) ?? pageAt(ctx, url);
     const seen = new Set<string>();
     const got: ReadPage[] = [];
     const readAll = async (urls: readonly string[]) => {
@@ -1233,7 +1308,7 @@ export function createConnectorBuilder(deps: BuilderDeps) {
     // The setup pages they lead on to (a page on credentials links to the one on the consent screen first, say), the surest first.
     const onward = [...new Set(got.flatMap((p) => p.links))].filter((u) => !seen.has(u) && SETUP_PATH.test(new URL(u).pathname));
     await readAll([...onward.filter((u) => STRONG_SETUP.test(new URL(u).pathname)), ...onward.filter((u) => !STRONG_SETUP.test(new URL(u).pathname))]);
-    if (got.length === 0) return manifest;
+    if (got.length === 0) return { manifest, pages: got };
     // Within the model gateway's request bound: the surest pages first, each cut to a length, until the budget is spent.
     const given: ReadPage[] = [];
     let budget = GUIDE_CHARS;
@@ -1246,7 +1321,7 @@ export function createConnectorBuilder(deps: BuilderDeps) {
       given.push({ ...p, text });
       budget -= text.length;
     }
-    if (given.length === 0) return manifest;
+    if (given.length === 0) return { manifest, pages: got };
     // A step links to a page it was given, or to where one of them says the step is done.
     const cited = new Set([...given.map((p) => p.url), ...given.flatMap((p) => p.away.map((a) => a.url))]);
     const several = ways.length > 1;
@@ -1285,11 +1360,273 @@ export function createConnectorBuilder(deps: BuilderDeps) {
         return undefined;
       }
     }));
-    if (written.every((g) => g === undefined)) return manifest;
-    if (manifest.authOptions === undefined) return { ...manifest, connectGuide: written[0]! };
+    if (written.every((g) => g === undefined)) return { manifest, pages: got };
+    if (manifest.authOptions === undefined) return { manifest: { ...manifest, connectGuide: written[0]! }, pages: got };
     const options = manifest.authOptions.map((o, i) => (written[i] === undefined ? o : { ...o, connectGuide: written[i]! }));
     const firstGuide = options[0]!.connectGuide;
-    return { ...withoutSignIn(manifest), auth: manifest.auth, authOptions: options, ...(firstGuide === undefined ? {} : { connectGuide: firstGuide }) };
+    return { manifest: { ...withoutSignIn(manifest), auth: manifest.auth, authOptions: options, ...(firstGuide === undefined ? {} : { connectGuide: firstGuide }) }, pages: got };
+  }
+
+  /** A page by its address, read through the cell's egress; undefined where it is not there or not a page. */
+  async function pageAt(c: Call, url: string): Promise<ReadPage | undefined> {
+    try {
+      const r = await deps.services.call(fetchDocument, { body: { url, prefer: 'page' } }, c);
+      return r.outcome === 'fetched' ? readPage(r.text, r.contentType, r.url) : undefined;
+    } catch (error) {
+      if (!isAppError(error)) throw error;
+      return undefined;
+    }
+  }
+
+  /** D433: a tool's current version at the registry the setup environment installs from, and its executables. */
+  async function npmLatest(c: Call, pkg: string): Promise<{ version: string; bins: string[] } | undefined> {
+    if (!NPM_PACKAGE.test(pkg)) return undefined;
+    const registry = (deps.setup?.registry ?? NPM_REGISTRY).replace(/\/+$/, '');
+    try {
+      const r = await deps.services.call(fetchDocument, { body: { url: `${registry}/${pkg}/latest` } }, c);
+      if (r.outcome !== 'fetched') return undefined;
+      const at = JSON.parse(r.text) as { name?: unknown; version?: unknown; bin?: unknown };
+      if (at.name !== pkg || typeof at.version !== 'string' || !SEMVER.test(at.version)) return undefined;
+      const bins = typeof at.bin === 'string' ? [pkg.split('/').at(-1)!] : at.bin !== null && typeof at.bin === 'object' ? Object.keys(at.bin) : [];
+      return { version: at.version, bins };
+    } catch (error) {
+      if (!isAppError(error) && !(error instanceof SyntaxError)) throw error;
+      return undefined;
+    }
+  }
+
+  /**
+   * D433: the tool as it says itself, where pages leave something unsaid (the variables it reads, a flag): installed at
+   * its current version in the setup environment with no credential, its help for itself and for the commands its pages
+   * run, then its executables and the environment variables its own packages read. As a page, for the writer and for the
+   * check; undefined where it cannot be installed or run.
+   */
+  async function toolSaid(c: Call, pkg: string, pages: readonly ReadPage[], say: Say): Promise<ReadPage | undefined> {
+    if (deps.setup === undefined) return undefined;
+    const at = await npmLatest(c, pkg);
+    if (at === undefined || at.bins.length === 0) return undefined;
+    const texts = pages.map((p) => p.text);
+    // The executable its pages run most.
+    const bin = [...at.bins].sort((a, b) => commandsNamedIn(texts, b).length - commandsNamedIn(texts, a).length)[0]!;
+    const commands = commandsNamedIn(texts, bin).slice(0, 12);
+    await say(`Installing ${pkg} ${at.version} in a space made for it, to read what it says of itself`);
+    let result;
+    try {
+      result = await deps.setup.run({
+        tool: { registry: 'npm', package: pkg, version: at.version, bin },
+        steps: [['--help'], ...commands].map((x) => ({ kind: 'run' as const, argv: x[0] === '--help' ? x : [...x, '--help'] })),
+        env: {}, hosts: [], timeoutMs: Math.min(deps.setupTimeoutMs ?? 300_000, 600_000), describe: true,
+      });
+    } catch (error) {
+      deps.logger.failure('the tool could not describe itself', error, { event: 'build.tool_described' });
+      return undefined;
+    }
+    if (result.ended !== 'done' || result.described === undefined) return undefined;
+    const helps = result.steps.map((step, i) => {
+      const argv = i === 0 ? ['--help'] : [...commands[i - 1]!, '--help'];
+      return `$ ${bin} ${argv.join(' ')}\n${`${step.stdout}\n${step.stderr}`.trim().slice(0, 6_000)}`;
+    });
+    const text = [
+      `Silo installed ${pkg} ${at.version} from npm and ran it; this is what that version says of itself.`,
+      `Its executables: ${result.described.bins.join(', ')}.`,
+      `Environment variables its own code reads: ${result.described.variables.join(', ') || 'none found'}.`,
+      ...helps,
+    ].join('\n\n').slice(0, GUIDE_PAGE_CHARS);
+    return { url: `${NPM_PAGE}${pkg}/v/${at.version}`, title: `${pkg} ${at.version}, as it describes itself`, text, headings: [], links: [], away: [] };
+  }
+
+  /** D433: the provider's own hosts: those it reads at and signs in at, in any way of signing in. */
+  function providerHostsOf(manifest: Manifest): string[] {
+    const urls = [manifest.transport.baseUrl, ...[manifest.auth, ...(manifest.authOptions ?? []).map((o) => o.auth)]
+      .flatMap((a) => [a.endpoints?.token, a.endpoints?.authorise])];
+    return [...new Set(urls.flatMap((u) => {
+      try {
+        return u === undefined ? [] : [new URL(u).hostname];
+      } catch {
+        return [];
+      }
+    }))];
+  }
+
+  /**
+   * D433: setup steps as Silo keeps them, or why not: the package, every flag and every variable in the words given (the
+   * pages and what the tool says of itself); every host the provider's own (the tool may reach nothing else); and the
+   * tool at npm with that executable, pinned to its current version there, with the provider's hosts.
+   */
+  async function checkedSteps(c: Call, manifest: Manifest, p: Provision, words: string): Promise<{ provision: Provision } | { why: string }> {
+    const flags = [...new Set(p.steps.flatMap((x) => (x.kind === 'run' ? x.argv.map((a) => /^--[A-Za-z0-9][A-Za-z0-9-]*/.exec(a)?.[0]) : [])))]
+      .filter((f): f is string => f !== undefined);
+    const absent = [
+      ...(words.includes(p.tool.package) ? [] : [`its package ${p.tool.package}`]),
+      ...p.signIn.filter((v) => !words.includes(v.env)).map((v) => `the variable ${v.env}`),
+      ...flags.filter((f) => !words.includes(f)).map((f) => `the flag ${f}`),
+    ];
+    if (absent.length > 0) return { why: `${absent.slice(0, 6).join(', ')} ${absent.length === 1 ? 'is' : 'are'} not in its pages` };
+    const own = providerHostsOf(manifest);
+    const domains = new Set(own.map(registrableDomain));
+    const foreign = p.hosts.filter((h) => !domains.has(registrableDomain(h)));
+    if (foreign.length > 0) return { why: `it would reach ${foreign.join(', ')}, which ${foreign.length === 1 ? 'is' : 'are'} not ${manifest.identity.provider}'s` };
+    const at = await npmLatest(c, p.tool.package);
+    if (at === undefined) return { why: `${p.tool.package} was not found at npm` };
+    if (!at.bins.includes(p.tool.bin)) return { why: `${p.tool.package} has no executable named ${p.tool.bin}` };
+    return { provision: { ...p, tool: { ...p.tool, version: at.version }, hosts: [...new Set([...p.hosts, ...own])].slice(0, 10) } };
+  }
+
+  /** D433: what the setup steps' writer is told of a way of signing in. */
+  function wayTold(manifest: Manifest, way: { label: string; about: string; auth: Manifest['auth'] }, several: boolean): string {
+    const auth = way.auth;
+    const borrowed = scopesToMake(manifest, auth);
+    return [
+      several ? `The way of signing in: ${way.label}. ${way.about}` : '',
+      `It signs in by ${auth.strategy.replaceAll('_', ' ')}.`,
+      auth.scopes.length > 0 ? `The scopes it asks for: ${auth.scopes.join(' ')}.`
+        : borrowed.length > 0 ? `It has no scopes of its own; what it makes is given the scopes the other ways ask for, which Silo fills in for {silo.scopes}: ${borrowed.join(' ')}.` : '',
+      auth.endpoints?.authorise !== undefined ? `The person signs in at ${auth.endpoints.authorise}; the app's return address is Silo's.` : '',
+      auth.fields.length > 0 ? `What the person gives Silo: ${auth.fields.map((f) => `${f.label} (${f.name})`).join(', ')}.` : '',
+      `${manifest.identity.provider}'s own hosts, the only ones the tool may reach besides npm: ${providerHostsOf(manifest).join(', ')} (and others on their domains).`,
+    ].filter(Boolean).join('\n');
+  }
+
+  /**
+   * D433: the setup steps for one way, written from the pages given (the writer may ask for some it was offered, once),
+   * and checked; or why there are none. A correction gives the steps written before and what happened when Silo ran
+   * them. The pages used are returned, for a later correction to read again.
+   */
+  async function stepsFor(c: Call, input: {
+    system: string; manifest: Manifest; way: { label: string; about: string; auth: Manifest['auth'] }; several: boolean; pages: readonly ReadPage[];
+    say: Say; correction?: { steps: Provision; happened: string[] } | undefined;
+  }): Promise<{ provision?: Provision; why?: string; used: string[] }> {
+    const provider = input.manifest.identity.provider;
+    const named = input.several ? ` "${input.way.label}"` : ' signing in';
+    let given = [...input.pages];
+    for (let round = 0; ; round++) {
+      const offered = new Set([...new Set(given.flatMap((p) => p.links))].filter((u) => !given.some((g) => g.url === u)));
+      const answer = await writeProvision(deps.services, c, {
+        system: input.system, provider, way: wayTold(input.manifest, input.way, input.several), documentation: packed(budgetedPages(given)), links: [...offered],
+        ...(input.correction === undefined ? {} : { correction: { steps: JSON.stringify(input.correction.steps), happened: input.correction.happened } }),
+      });
+      const used = given.map((p) => p.url).filter((u) => !u.startsWith(NPM_PAGE));
+      if (answer.provision !== null) {
+        const out = await checkedSteps(c, input.manifest, provisionOf(answer.provision) as unknown as Provision, given.map((p) => p.text).join('\n'));
+        return 'provision' in out ? { provision: out.provision, used } : { why: out.why, used };
+      }
+      const asked = answer.read.map((u) => u.trim()).filter((u) => offered.has(u)).slice(0, TOOL_ASKED);
+      if (round > 0 || asked.length === 0) return { why: answer.missing?.slice(0, 300) ?? 'its pages do not say how', used };
+      await input.say(`To set up${named} at ${provider}, it asked to read ${asked.length} more ${asked.length === 1 ? 'page' : 'pages'}: ${asked.slice(0, 3).join(', ')}${asked.length > 3 ? '…' : ''}`);
+      const more = (await Promise.all(asked.map((u) => pageAt(c, u)))).filter((p): p is ReadPage => p !== undefined);
+      given = [...more, ...given];
+    }
+  }
+
+  /**
+   * D433: how Silo makes what each way of signing in needs with the provider's own command-line tool ("Set it up for
+   * me"), where the cell runs tools (D432). The documentation and the setup pages lead to the tool's pages (an address
+   * naming a CLI, a command line or its commands), and those to pages on running it unattended (continuous integration,
+   * environment variables); where they say to install a package, the tool describes itself too (toolSaid). The writer
+   * is given them with the addresses they link to, may ask for some once, and writes the steps from them alone; they are
+   * kept only as checkedSteps allows, and so are the steps the connector's own writer gave, against its documentation.
+   * Nothing here stops a draft: a way is left without steps, and that said, on any failure. The pages used are returned,
+   * so a correction after a failed run reads them again.
+   */
+  async function provisionFromToolPages(ctx: Context, system: string, manifest: Manifest, pages: readonly ReadPage[], documentation: string,
+    say: Say): Promise<{ manifest: Manifest; toolPages: string[] }> {
+    const c = call(ctx);
+    const ways = manifest.authOptions ?? [{ name: 'sign_in', label: 'Sign in', about: '', auth: manifest.auth }];
+    const provider = manifest.identity.provider;
+    const several = (manifest.authOptions?.length ?? 0) > 1;
+    const wanted = (a: Manifest['auth']) => a.provision === undefined && (a.strategy === 'oauth2_code'
+      || a.fields.some((f) => f.kind === 'secret' && f.role !== undefined && MADE_ROLES.has(f.role)));
+    const writing = deps.setup !== undefined && !manifest.transport.viaAgent && ways.some((w) => wanted(w.auth));
+    if (!writing && ways.every((w) => w.auth.provision === undefined)) return { manifest, toolPages: [] };
+    const onPath = (re: RegExp) => (u: string) => {
+      try {
+        return re.test(new URL(u).pathname);
+      } catch {
+        return false;
+      }
+    };
+    const isTool = onPath(TOOL_PATH);
+    const isUnattended = onPath(UNATTENDED_PATH);
+
+    // The pages that point to the tool (setup pages saying to use it), the tool's pages, then those on running it unattended.
+    let tool: ReadPage[] = [];
+    if (writing) {
+      const pointing = pages.filter((p) => p.links.some(isTool)).slice(0, TOOL_POINTING);
+      const seeds = [...new Set(pointing.flatMap((p) => p.links.filter(isTool)))];
+      if (seeds.length > 0) {
+        await say(`Reading ${provider}'s pages on its command-line tool, to see whether Silo can set up signing in there for you`);
+        const seen = new Set(pointing.map((p) => p.url));
+        const read: ReadPage[] = [];
+        const readAll = async (urls: readonly string[]) => {
+          for (let i = 0; i < urls.length && read.length < TOOL_PAGES; i += SECTION_WIDTH) {
+            const batch = urls.slice(i, i + SECTION_WIDTH).filter((u) => !seen.has(u));
+            for (const u of batch) seen.add(u);
+            for (const page of await Promise.all(batch.map((u) => pageAt(c, u)))) if (page !== undefined && read.length < TOOL_PAGES) read.push(page);
+          }
+        };
+        // Link by link from the tool's first pages, those on running it unattended first at each step.
+        for (let next = seeds.slice(0, TOOL_POINTING); next.length > 0 && read.length < TOOL_PAGES;) {
+          const from = read.length;
+          await readAll(next);
+          const onward = [...new Set(read.slice(from).flatMap((p) => p.links))].filter((u) => !seen.has(u));
+          next = [...onward.filter(isUnattended), ...onward.filter((u) => isTool(u) && !isUnattended(u))];
+        }
+        tool = [...pointing, ...read];
+        // What the pages leave unsaid, the tool says itself: the package they say to install, at npm.
+        for (const pkg of packagesNamedIn(tool.map((p) => p.text)).slice(0, 2)) {
+          const self = await toolSaid(c, pkg, tool, say);
+          if (self === undefined) continue;
+          tool = [self, ...tool];
+          break;
+        }
+      }
+    }
+
+    const used = new Set<string>();
+    const auths = await Promise.all(ways.map(async (way): Promise<Manifest['auth']> => {
+      const named = several ? ` "${way.label}"` : ' signing in';
+      const without = (why: string) => {
+        const { provision: _dropped, ...rest } = way.auth;
+        return say(`Silo cannot set up${named} at ${provider} with its tool: ${why}`).then(() => rest);
+      };
+      // The connector's own writer's steps, against the documentation it wrote from.
+      if (way.auth.provision !== undefined) {
+        const out = await checkedSteps(c, manifest, way.auth.provision, `${documentation}\n${pages.map((p) => p.text).join('\n')}`);
+        return 'provision' in out ? { ...way.auth, provision: out.provision } : without(out.why);
+      }
+      if (!writing || tool.length === 0 || !wanted(way.auth)) return way.auth;
+      try {
+        const out = await stepsFor(c, { system, manifest, way, several, pages: tool, say });
+        for (const u of out.used) used.add(u);
+        if (out.provision === undefined) return without(out.why ?? 'its pages do not say how');
+        return { ...way.auth, provision: out.provision };
+      } catch (error) {
+        if (!isAppError(error)) throw error;
+        deps.logger.failure('the setup steps were not written', error, { event: 'build.provision_failed' });
+        await say(`Could not write how Silo sets up${named} at ${provider} with its tool`);
+        return way.auth;
+      }
+    }));
+
+    // Each way's steps kept only where the whole manifest holds with them.
+    let next = manifest;
+    for (const [i, auth] of auths.entries()) {
+      const way = ways[i]!;
+      if (auth === way.auth) continue;
+      const candidate: Manifest = manifest.authOptions === undefined ? { ...next, auth }
+        : { ...next, authOptions: next.authOptions!.map((o, k) => (k === i ? { ...o, auth } : o)), ...(i === 0 ? { auth } : {}) };
+      const parsed = manifestSchema.safeParse(candidate);
+      const named = several ? ` "${way.label}"` : ' signing in';
+      if (!parsed.success) {
+        await say(`Silo cannot set up${named} at ${provider} with its tool: its steps do not hold (${parsed.error.issues[0]?.path.join('.')}: ${parsed.error.issues[0]?.message})`);
+        continue;
+      }
+      next = parsed.data;
+      if (auth.provision !== undefined) {
+        await say(`Silo can set up${named} at ${provider} for you, with its own tool ${auth.provision.tool.package} ${auth.provision.tool.version}`);
+      }
+    }
+    return { manifest: next, toolPages: [...used].slice(0, TOOL_PAGES + TOOL_POINTING + TOOL_ASKED) };
   }
 
   /**
@@ -1350,12 +1687,16 @@ export function createConnectorBuilder(deps: BuilderDeps) {
       const out = await writeChecked(ctx, input, documentation, undefined, say);
       if (out.manifest !== undefined) {
         // D371: what the person does at the provider first, from its own setup pages.
-        const m = 'section' in source ? await guideFromSetupPages(ctx, input.name, out.manifest, [...known.values()], say) : out.manifest;
+        const guided = 'section' in source ? await guideFromSetupPages(ctx, input.name, out.manifest, [...known.values()], say) : { manifest: out.manifest, pages: [] };
+        // D433: how Silo sets each way up at the provider with its own tool, where its pages say how.
+        const provisioned = await provisionFromToolPages(ctx, input.name, guided.manifest, [...known.values(), ...guided.pages], documentation.map((p) => p.text).join('\n'), say);
+        const m = provisioned.manifest;
         await say(`Written: ${m.objects.map((o) => o.name).join(', ')}; it signs in by ${m.auth.strategy.replaceAll('_', ' ')} at ${hostsOf(m).join(', ')}`);
         return {
           manifest: m, maker: m.identity.provider, documentation,
           findings: {
             ...(section === undefined ? {} : { section }), read, checkRounds: out.checkRounds, cannot: out.written.cannot, hosts: hostsOf(m),
+            ...(provisioned.toolPages.length === 0 ? {} : { tool: { pages: provisioned.toolPages } }),
             ...(parts === undefined ? {} : { map: parts.map }),
           },
         };
@@ -1445,8 +1786,9 @@ export function createConnectorBuilder(deps: BuilderDeps) {
       if (p === undefined || deps.setup === undefined) return failed(null, 'This connector no longer says how to set it up at the provider.');
       const signsIn = way.strategy === 'oauth2_code' || way.strategy === 'oauth2_code_pkce';
       const redirect = signsIn ? (await deps.services.call(getOAuthReadiness, { params: { connectionId: connection.id } }, ctx)).redirectUri : '';
-      const fill = (t: string) => t.replaceAll('{silo.redirectUri}', redirect).replaceAll('{silo.scopesJson}', JSON.stringify(way.scopes))
-        .replaceAll('{silo.scopes}', way.scopes.join(' ')).replaceAll('{silo.name}', madeName(connection.name));
+      const scopes = scopesToMake(live.manifest, way);
+      const fill = (t: string) => t.replaceAll('{silo.redirectUri}', redirect).replaceAll('{silo.scopesJson}', JSON.stringify(scopes))
+        .replaceAll('{silo.scopes}', scopes.join(' ')).replaceAll('{silo.name}', madeName(connection.name));
       const plan: SetupPlan = {
         tool: { registry: 'npm', ...p.tool },
         steps: p.steps.map((x) => (x.kind === 'file' ? { kind: 'file' as const, path: x.path, text: fill(x.text) } : { kind: 'run' as const, argv: x.argv.map(fill), cwd: x.cwd })),
@@ -1460,14 +1802,35 @@ export function createConnectorBuilder(deps: BuilderDeps) {
         return failed(providerWords(result.install?.stderr ?? '') ?? null, `${connection.provider}'s tool (${p.tool.package} ${p.tool.version}) could not be installed. Set it up by the steps shown, and raise a ticket so the connector is corrected.`);
       }
       if (result.ended === 'step_failed') {
-        const last = result.steps.at(-1)!;
-        const said = providerWords(printedJson(last.stdout) ?? (last.stderr.trim() || last.stdout)) ?? null;
-        const fault = signInFault({ said: said ?? undefined, asked: way.scopes });
+        const at = result.steps.length - 1;
+        const last = result.steps[at]!;
+        // What it said on failing: its errors first (a tool printing JSON as asked still says what failed on stderr), else what it printed.
+        const said = providerWords(last.stderr.trim()) ?? providerWords(printedJson(last.stdout) ?? last.stdout) ?? null;
+        // A host the tool tried to reach that it may not, or a failure that says nothing of signing in, is its steps'.
+        const outside = result.refused;
+        const fault = signInFault({ said: said ?? undefined, asked: scopes });
+        const theSteps = outside.length > 0 || fault.why === 'unknown';
         // Only a connector Silo wrote is corrected; one it did not write is a ticket's.
         const written = (await rowsOf(ctx, connection.id)).some((r) => r.stage === 'parse' && r.status === 'completed' && (r.findings as Partial<ParseFindings> | null)?.model === true);
-        if (fault.whose === 'connector' && round === 0 && said !== null && written) {
-          const out = await correctSignIn(ctx, connection, { said }, derivedKey(key, `setup-${round}`));
-          if (out.corrected) continue;
+        if (round < SETUP_CORRECTIONS && written && (said !== null || outside.length > 0)) {
+          if (theSteps) {
+            const step = p.steps[at];
+            const out = await correctSetup(ctx, connection, {
+              said, outside, step: at, argv: step?.kind === 'run' ? step.argv : [], printed: `${last.stdout}\n${last.stderr}`,
+            }, derivedKey(key, `setup-steps-${round}`));
+            if (out.corrected) continue;
+          } else if (fault.whose === 'connector') {
+            // Scopes borrowed from another way (scopesToMake) are corrected where they are that way's.
+            const owner = way.scopes.length > 0 ? undefined : live.manifest.authOptions?.find((o) => o.auth.scopes.length > 0)?.name;
+            const out = await correctSignIn(ctx, connection, { said: said!, way: owner }, derivedKey(key, `setup-${round}`));
+            if (out.corrected) continue;
+          }
+        }
+        if (outside.length > 0) {
+          return failed(said, `${connection.provider}'s tool needed to reach ${outside.join(', ')}, which ${outside.length === 1 ? 'is' : 'are'} not ${connection.provider}'s, so Silo did not let it, and could not change the steps to do without. Set it up by the steps shown, and raise a ticket so the connector is corrected.`);
+        }
+        if (theSteps) {
+          return failed(said, `${connection.provider}'s tool stopped at step ${at + 1} of setting it up, and Silo could not correct the steps. Set it up by the steps shown, and raise a ticket with what it said.`);
         }
         return failed(said, fault.whose === 'person' ? PERSON_FIX[fault.why as keyof typeof PERSON_FIX]
           : `${connection.provider} refused what the connector asked its tool to make, and Silo could not correct it: raise a ticket with what it said.`);
@@ -1503,6 +1866,55 @@ export function createConnectorBuilder(deps: BuilderDeps) {
   }
 
   /**
+   * D433 with D431: setup steps a run showed wrong (a host the tool may not reach, or a step that failed saying nothing of
+   * signing in), corrected from the pages they were written from, read again, and what the tool says of itself; the
+   * writer is given the steps and what happened. Kept only as checkedSteps allows and only where they changed; the
+   * connection moves to the corrected version, and its build says so.
+   */
+  async function correctSetup(ctx: Call, connection: ConnectionView,
+    failure: { said: string | null; outside: readonly string[]; step: number; argv: readonly string[]; printed: string }, key: string)
+    : Promise<{ corrected: boolean }> {
+    const parse = parseOf(await rowsOf(ctx, connection.id));
+    const current = await manifestOf(ctx, connection);
+    const chosen = chosenAuthOption(current.manifest, connection.authOption);
+    const way = chosen ?? { name: 'sign_in', label: 'Sign in', about: '', auth: current.manifest.auth };
+    const before = way.auth.provision;
+    if (before === undefined) return { corrected: false };
+    const urls = parse.written?.tool?.pages ?? [];
+    const read = (await Promise.all(urls.map((u) => pageAt(ctx, u)))).filter((p): p is ReadPage => p !== undefined);
+    const self = await toolSaid(ctx, before.tool.package, read, async () => undefined);
+    const pages = self === undefined ? read : [self, ...read];
+    if (pages.length === 0) return { corrected: false };
+    const happened = [
+      `Step ${failure.step + 1} failed${failure.argv.length > 0 ? `: ${before.tool.bin} ${failure.argv.join(' ')}` : ''}.`,
+      ...(failure.outside.length > 0 ? [`The tool tried to reach ${failure.outside.join(', ')}, which it may not: only ${current.manifest.identity.provider}'s own hosts and npm.`] : []),
+      ...(failure.said === null ? [] : [`What it said: ${failure.said}`]),
+      `What it printed, its end: ${providerWords(failure.printed.slice(-4_000)) ?? ''}`,
+    ];
+    let out;
+    try {
+      out = await stepsFor(ctx, {
+        system: current.manifest.identity.name, manifest: current.manifest, way, several: (current.manifest.authOptions?.length ?? 0) > 1, pages,
+        say: async () => undefined, correction: { steps: before, happened },
+      });
+    } catch (error) {
+      if (!isAppError(error)) throw error;
+      deps.logger.failure('the setup steps were not corrected', error, { event: 'build.setup_correction_failed' });
+      return { corrected: false };
+    }
+    if (out.provision === undefined || JSON.stringify(out.provision) === JSON.stringify(before)) return { corrected: false };
+    const auth = { ...way.auth, provision: out.provision };
+    const next: Manifest = current.manifest.authOptions === undefined ? { ...current.manifest, auth } : (() => {
+      const options = current.manifest.authOptions.map((o) => (o.name === way.name ? { ...o, auth } : o));
+      return { ...current.manifest, authOptions: options, auth: options[0]!.auth };
+    })();
+    if (!manifestSchema.safeParse(next).success) return { corrected: false };
+    const saved = await saveAndFollow(ctx, connection.id, connection.connectorId, next, derivedKey(key, 'steps'));
+    await record(ctx, connection.id, saved.id, 'probe', 'failed', { setup: { said: failure.said, outside: failure.outside, step: failure.step } }, { code: 'build.setup_corrected' });
+    return { corrected: true };
+  }
+
+  /**
    * D431 (Tommy: "silo needs to be able to recognise what doesnt work anymore and change it dynamically"): a sign-in the
    * system refused for the connector's fault, corrected from its documentation. The writer is given what the system said,
    * the scopes it asked for and the parts of the documentation on signing in, and corrects how it signs in; only the
@@ -1510,11 +1922,12 @@ export function createConnectorBuilder(deps: BuilderDeps) {
    * send the person or their secrets to a host they were not shown, is not taken. The connection moves to the corrected
    * version, and its build says what changed and that the person signs in again.
    */
-  async function correctSignIn(ctx: Call, connection: ConnectionView, input: { said: string; error?: string | undefined }, key: string)
+  async function correctSignIn(ctx: Call, connection: ConnectionView, input: { said: string; error?: string | undefined; way?: string | undefined }, key: string)
     : Promise<{ corrected: boolean; changes: string[] }> {
     const parse = parseOf(await rowsOf(ctx, connection.id));
     const current = await manifestOf(ctx, connection);
-    const chosen = chosenAuthOption(current.manifest, connection.authOption);
+    // D433: a way that borrowed another's scopes (a token made with the provider's tool) has that way corrected.
+    const chosen = input.way !== undefined ? current.manifest.authOptions?.find((o) => o.name === input.way) : chosenAuthOption(current.manifest, connection.authOption);
     const before = chosen?.auth ?? current.manifest.auth;
     const provider = current.manifest.identity.provider;
     const documentation = await documentationFor(ctx, parse, []);
@@ -1529,9 +1942,11 @@ export function createConnectorBuilder(deps: BuilderDeps) {
     });
     if (fixed.manifest === undefined) return { corrected: false, changes: [] };
     const ways = fixed.manifest.authOptions;
-    const after = chosen !== undefined
+    const answered = chosen !== undefined
       ? ways?.find((o) => o.name === chosen.name)?.auth ?? (ways === undefined ? fixed.manifest.auth : undefined)
       : ways?.find((o) => o.auth.strategy === before.strategy)?.auth ?? fixed.manifest.auth;
+    // D433: the setup steps are the tool's, not the sign-in's (they fill in the corrected scopes and address): kept as they were.
+    const after = answered === undefined || before.provision === undefined ? answered : { ...answered, provision: before.provision };
     if (after === undefined || JSON.stringify(after) === JSON.stringify(before)) return { corrected: false, changes: [] };
     // The person was shown where they sign in and where their secrets go: a correction never moves that to another host.
     const shown = new Set([...authOrigins(before), ...hostsOf(current.manifest)]);

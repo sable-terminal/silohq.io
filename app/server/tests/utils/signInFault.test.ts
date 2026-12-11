@@ -35,5 +35,14 @@ test('whose it is: a scope the system no longer has, or one it needed and was no
   assert.deepEqual(signInFault({ error: 'invalid_request', said: 'redirect_uri does not match the registered value' }), { whose: 'person', why: 'redirect' });
   assert.deepEqual(signInFault({ error: 'invalid_grant' }), { whose: 'person', why: 'grant' });
   assert.deepEqual(signInFault({ status: 401, said: 'Bad token' }), { whose: 'person', why: 'keys' });
+  assert.deepEqual(signInFault({ said: 'ERROR The scope crm.objects.emails.read isn\'t available to this app. If your app needs it, contact support to request access.' }),
+    { whose: 'person', why: 'restricted' }, 'there, but not for this app until the system allows it: the person asks, never a correction');
+  assert.deepEqual(signInFault({ said: 'The scope reports.read isn\'t valid.' }), { whose: 'connector', why: 'scope' });
+  // D433: a provider's tool signing in with keys the system did not take, as the tool says it.
+  assert.deepEqual(signInFault({ said: 'ERROR The request was unauthorized. Generate a new refresh token and try again.' }), { whose: 'person', why: 'keys' });
+  assert.deepEqual(signInFault({ said: 'The API key is invalid.' }), { whose: 'person', why: 'keys' });
+  assert.deepEqual(signInFault({ said: 'Error: invalid token' }), { whose: 'person', why: 'keys' });
+  assert.deepEqual(signInFault({ said: 'Failed to establish tunnel to templates.example:443: HTTP/1.1 403 Forbidden' }), { whose: 'person', why: 'unknown' },
+    'nothing of signing in');
   assert.deepEqual(signInFault({}), { whose: 'person', why: 'unknown' });
 });

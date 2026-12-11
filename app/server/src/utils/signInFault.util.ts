@@ -48,6 +48,8 @@ export const SIGN_IN_FAULTS = {
   scope: 'connector', authorise: 'connector',
   // The person's: said to them.
   declined: 'person', keys: 'person', app: 'person', redirect: 'person', grant: 'person', unknown: 'person',
+  // A scope the system has, that it does not let this app or account have until asked (it says to ask it for access).
+  restricted: 'person',
 } as const;
 export type SignInFaultWhy = keyof typeof SIGN_IN_FAULTS;
 export interface SignInFault { whose: 'connector' | 'person'; why: SignInFaultWhy }
@@ -56,9 +58,12 @@ const fault = (why: SignInFaultWhy): SignInFault => ({ whose: SIGN_IN_FAULTS[why
 
 // A scope the system says it does not have (unknown, invalid, retired, replaced), or one a request needed that the
 // connector did not ask for. A dot with no space after it is inside a name (tasks.read), not the end of a sentence.
-const SCOPE_WRONG = /\bscopes?\b(?:[^.]|\.(?=\S)){0,80}\b(invalid|unknown|not (?:valid|recogni[sz]ed|available|supported|exist)|no longer|replaced|retired|deprecated|has been removed|does not exist|mismatch)|\b(invalid|unknown|mismatch(?:ed)?)\b(?:[^.]|\.(?=\S)){0,60}\bscopes?\b/i;
+const SCOPE_WRONG = /\bscopes?\b(?:[^.]|\.(?=\S)){0,80}\b(invalid|unknown|(?:not|isn['’]t|aren['’]t|wasn['’]t|doesn['’]t|don['’]t) (?:valid|recogni[sz]ed|available|supported|exist)|no longer|replaced|retired|deprecated|has been removed|does not exist|mismatch)|\b(invalid|unknown|mismatch(?:ed)?)\b(?:[^.]|\.(?=\S)){0,60}\bscopes?\b/i;
 const SCOPE_MISSING = /\b(missing|insufficient|required|not granted|lacks?)[ _-]*(granular[ _-]*)?scopes?\b|\bscopes?\b(?:[^.]|\.(?=\S)){0,60}\b(required|missing|not (?:been )?granted|insufficient)/i;
 const REDIRECT = /redirect[ _-]?ur[il]|return address|callback url/i;
+// A scope there, but not for this app or account until the system's people allow it.
+const SCOPE_RESTRICTED = /\bscopes?\b(?:[^.]|\.(?=\S)){0,120}\b(?:(?:isn['’]t|is not|not) available to (?:this|your) (?:app|application|account|portal)|request access|requires? (?:approval|special access))|\bscopes?\b(?:[^.]|\.(?=\S)){0,160}[.!]\s*[^.]{0,80}\bcontact\b[^.]{0,40}\bsupport\b[^.]{0,40}\baccess\b/i;
+const KEYS_REFUSED = /\b(unauthori[sz]ed|unauthenticated|not authenticated|authentication failed|invalid (?:api[ _-]?)?(?:key|token|credentials?)|(?:key|token) (?:is )?(?:invalid|expired|revoked|malformed))\b/i;
 
 /**
  * Whose a refused sign-in is to put right, from the OAuth error code where there is one, what the system said, and the
@@ -72,6 +77,7 @@ export function signInFault(input: { error?: string | undefined; said?: string |
   if (error === 'invalid_client') return fault('app');
   if (error === 'unauthorized_client') return fault('app');
   if (error === 'redirect_uri_mismatch' || REDIRECT.test(said)) return fault('redirect');
+  if (SCOPE_RESTRICTED.test(said)) return fault('restricted');
   if (error === 'invalid_scope' || SCOPE_WRONG.test(said)) return fault('scope');
   if (error === 'unsupported_response_type') return fault('authorise');
   if (SCOPE_MISSING.test(said)) {
@@ -83,7 +89,8 @@ export function signInFault(input: { error?: string | undefined; said?: string |
   // As a person or a page says it: they declined, or cancelled, at the provider.
   if (/\b(denied|declined|cancell?ed) (the|this|your) (request|sign-?in|access|authori[sz]ation)\b|\bdid not (allow|authori[sz]e)\b|\bdeclined\b/i.test(said)) return fault('declined');
   if (error === 'invalid_grant') return fault('grant');
-  if (input.status === 401) return fault('keys');
+  // Keys the system did not take, as it says it (a tool signing in with them: "The request was unauthorized").
+  if (input.status === 401 || KEYS_REFUSED.test(said)) return fault('keys');
   return fault('unknown');
 }
 
@@ -95,4 +102,5 @@ export const PERSON_FIX: Readonly<Record<Exclude<SignInFaultWhy, 'scope' | 'auth
   redirect: 'The app at the provider does not have Silo\'s return address. Add the return address shown to the app, then sign in again.',
   grant: 'The sign-in expired or was used already. Sign in again.',
   unknown: 'The provider refused the sign-in. Sign in again; if it is refused again, check the app or keys at the provider.',
+  restricted: 'The provider does not let this app have a scope Silo asks for until it allows it, as it says. Ask the provider for access to that scope; if you would rather connect without it, raise a ticket.',
 };
