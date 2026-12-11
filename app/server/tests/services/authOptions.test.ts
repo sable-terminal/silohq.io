@@ -43,14 +43,28 @@ describe('the manifest', () => {
     assert.equal(needsAuthOption(m, null), true, 'not chosen');
     assert.equal(needsAuthOption(m, 'gone'), true, 'a way the version no longer has is asked again');
     assert.equal(needsAuthOption(m, 'access_token'), false);
-    const chosen = manifestForConnection(m, 'access_token');
+    const way = (authOption: string | null) => ({ authOption, scopesLeftOut: [] });
+    const chosen = manifestForConnection(m, way('access_token'));
     assert.equal(chosen.auth.strategy, 'bearer');
     assert.equal(chosen.connectGuide?.steps[0]?.title, 'Make a token', 'its own steps');
-    assert.equal(manifestForConnection(m, 'oauth_app').connectGuide, undefined, 'a way with no steps shows none');
+    assert.equal(manifestForConnection(m, way('oauth_app')).connectGuide, undefined, 'a way with no steps shows none');
+    assert.equal(manifestForConnection(m, way(null)), m);
     assert.equal(manifestForConnection(m, null), m);
     assert.equal(chosenAuthOption(m, 'oauth_app')?.label, 'Sign in by oauth_app');
     const single = manifestSchema.parse(restManifest({ baseUrl: 'https://api.crm.example' }));
     assert.equal(needsAuthOption(single, null), false, 'a system signing in one way needs no choice');
+  });
+
+  test('D434: a connection asks for none of the scopes it connects without, by any way', () => {
+    const m = manifestSchema.parse(offering('https://api.crm.example', [
+      { name: 'oauth_app', auth: { ...APP, scopes: ['contacts.read', 'emails.read'] } }, { name: 'access_token', auth: TOKEN },
+    ]));
+    const without = manifestForConnection(m, { authOption: 'oauth_app', scopesLeftOut: ['emails.read'] });
+    assert.deepEqual(without.auth.scopes, ['contacts.read']);
+    assert.deepEqual(without.authOptions?.map((o) => o.auth.scopes), [['contacts.read'], []], 'a way borrowing them borrows none either');
+    assert.deepEqual(manifestForConnection(m, { authOption: null, scopesLeftOut: ['emails.read'] }).auth.scopes, ['contacts.read'], 'not chosen yet: the first way, without it');
+    assert.deepEqual(manifestForConnection(m, { authOption: 'oauth_app', scopesLeftOut: [] }).auth.scopes, ['contacts.read', 'emails.read']);
+    assert.deepEqual(m.auth.scopes, ['contacts.read', 'emails.read'], 'the connector itself is unchanged');
   });
 
   test('refused: auth not the first way, ways sharing a name, a choice through the Silo Agent, and one way alone', () => {

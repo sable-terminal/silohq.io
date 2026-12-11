@@ -130,7 +130,7 @@ export function createConnectionCredentials(deps: ConnectionCredentialDeps) {
       if (!row) throw new AppError('integrity', 'the connection names a missing manifest', { code: 'connection.manifest_missing' });
       const whose = reason === 'shared' ? null : whoseSignIn(connection, caller, reason);
       return {
-        connection, manifest: manifestForConnection(manifestSchema.parse(row.document), connection.authOption), rows: await connectionCredentialRepo.liveForConnection(db, connectionId, whose),
+        connection, manifest: manifestForConnection(manifestSchema.parse(row.document), connection), rows: await connectionCredentialRepo.liveForConnection(db, connectionId, whose),
         privateLinks: await privateLinkRepo.liveNetworks(db), whose,
       };
     }, { readOnly: true });

@@ -20,7 +20,7 @@ import * as ind from '../connect-registry/industrial.contract.ts';
 import * as wp from '../connect-registry/writablePoint.contract.ts';
 import { getConformanceRun, listConformanceRuns, startConformanceRun } from '../conformance/conformance.contract.ts';
 import {
-  changeConnectionStatus, setConnectionAiText, setConnectionDraftReview, setConnectionPolicyAuthority, setConnectionSignIn, setConnectionAuthOption, getConnection, listConnections, renameConnection, setConnectionParameters, setConnectionSecrets,
+  changeConnectionStatus, setConnectionAiText, setConnectionDraftReview, setConnectionPolicyAuthority, setConnectionSignIn, setConnectionAuthOption, setConnectionScopesLeftOut, getConnection, listConnections, renameConnection, setConnectionParameters, setConnectionSecrets,
 } from '../connect-registry/connection.contract.ts';
 import { getConnector, getConnectorSetup, listConnectors } from '../connect-registry/connector.contract.ts';
 import { listPrivateLinks } from '../connect-registry/privateLink.contract.ts';
@@ -230,6 +230,13 @@ export const setConnectionAuthOptionRoute = definePublicRoute({
     forwards: setConnectionAuthOption, call: (i) => ({ params: i.params, body: i.body }), reply: (o) => o,
   });
 
+export const setConnectionScopesLeftOutRoute = definePublicRoute({
+    name: 'setConnectionScopesLeftOut', method: 'PUT', path: '/connect/connections/:connectionId/scopes-left-out', session: 'complete',
+    decidedByService: 'connect-registry: whoever may give the connection its secrets (its maker while a draft, else its owner or connection.credential.rotate) (D434)',
+    params: setConnectionScopesLeftOut.params, body: setConnectionScopesLeftOut.body, response: setConnectionScopesLeftOut.response,
+    forwards: setConnectionScopesLeftOut, call: (i) => ({ params: i.params, body: i.body }), reply: (o) => o,
+  });
+
 export const setConnectionPolicyAuthorityRoute = definePublicRoute({
     name: 'setConnectionPolicyAuthority', method: 'PUT', path: '/connect/connections/:connectionId/policy-authority', session: 'complete',
     decidedByService: 'connect-registry checks connection.policy_authority organisation-wide: a super admin\'s decision (14.7, 44.4)',
@@ -293,7 +300,7 @@ export const listPrivateLinksRoute = definePublicRoute({
   });
 
 export const CONNECTION_ROUTES = [
-  setConnectionPolicyAuthorityRoute, setConnectionDraftReviewRoute, setConnectionAiTextRoute, setConnectionSignInRoute, setConnectionAuthOptionRoute,
+  setConnectionPolicyAuthorityRoute, setConnectionDraftReviewRoute, setConnectionAiTextRoute, setConnectionSignInRoute, setConnectionAuthOptionRoute, setConnectionScopesLeftOutRoute,
   createAgentPool,
   listAgentPools,
   issueAgentEnrolmentToken,

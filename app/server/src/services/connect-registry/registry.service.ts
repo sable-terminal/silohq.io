@@ -124,7 +124,8 @@ export const connectionView = (c: Connection): ConnectionView => ({
   draftsNeedSecondReviewer: c.draftsNeedSecondReviewer, draftsReviewSetBy: c.draftsReviewSetBy, draftsReviewSetAt: c.draftsReviewSetAt,
   aiReadsText: c.aiReadsText, aiReadsTextSetBy: c.aiReadsTextSetBy, aiReadsTextSetAt: c.aiReadsTextSetAt,
   signIn: c.signIn, signInSetBy: c.signInSetBy, signInSetAt: c.signInSetAt, authOption: c.authOption, authOptionSetBy: c.authOptionSetBy,
-  authOptionSetAt: c.authOptionSetAt, status: c.status,
+  authOptionSetAt: c.authOptionSetAt,
+  scopesLeftOut: c.scopesLeftOut, scopesLeftOutSetBy: c.scopesLeftOutSetBy, scopesLeftOutSetAt: c.scopesLeftOutSetAt, status: c.status,
   writesEnabled: c.writesEnabled, agentPoolId: c.agentPoolId, credentialCustody: c.credentialCustody, createdAt: c.createdAt, lastHealthyAt: c.lastHealthyAt,
   haltedReason: c.haltedReason, haltedAt: c.haltedAt, revokedAt: c.revokedAt, version: c.version,
   parameters: parametersOf(c.parameters),
@@ -461,7 +462,7 @@ async function writtenManifestOf(deps: RegistryDeps, ctx: Context, connection: C
 
 /** The connection's manifest, parsed, signing in the way it chose (D430). */
 async function manifestOf(deps: RegistryDeps, ctx: Context, connection: Connection): Promise<Manifest> {
-  return manifestForConnection(await writtenManifestOf(deps, ctx, connection), connection.authOption);
+  return manifestForConnection(await writtenManifestOf(deps, ctx, connection), connection);
 }
 
 const sameParameters = (a: ConnectionParameters, b: ConnectionParameters): boolean =>
@@ -670,6 +671,42 @@ export async function setAuthOption(deps: RegistryDeps, ctx: Context, connection
     await recordConnectEvent(db, {
       organisationId, correlationId: ctx.correlationId, event: 'connection_auth_option_chosen', membershipId, resourceType: 'connection', resourceId: connectionId,
       detail: { from: before ?? 'none', to: input.authOption },
+    });
+    return connectionView(updated);
+  });
+}
+
+/**
+ * D434: the scopes a connection connects without, which its system withholds from its app or account until it allows
+ * them: decided by whoever may give it its secrets (as D430). Each newly left out is one its connector asks for, by some
+ * way of signing in; one already left out may stay, or be asked for again, whatever the connector now says. Nothing it
+ * signed in with is revoked: what it holds already keeps what it was granted. connection_scopes_left_out records it,
+ * from and to.
+ */
+export async function setScopesLeftOut(deps: RegistryDeps, ctx: Context, connectionId: string, input: { scopes: string[]; version: number }): Promise<ConnectionView> {
+  const { organisationId, membershipId } = actor(ctx);
+  const connection = await loadConnection(deps, ctx, connectionId);
+  if (connection.status === 'revoked') throw new AppError('conflict', 'a revoked connection takes no changes', { code: 'connection.revoked' });
+  if (!(connection.status === 'draft' && connection.createdBy === membershipId)) {
+    await requireOwnerOr(deps, ctx, connection, 'connection.credential.rotate');
+  }
+  const written = await writtenManifestOf(deps, ctx, connection);
+  const asked = new Set([written.auth, ...(written.authOptions ?? []).map((o) => o.auth)].flatMap((a) => a.scopes));
+  const next = [...new Set(input.scopes)].sort();
+  const unknown = next.filter((s) => !asked.has(s) && !connection.scopesLeftOut.includes(s));
+  if (unknown.length > 0) {
+    throw new AppError('validation', 'the connector asks for no such scope', { code: 'connection.scope_unknown', details: { scopes: unknown.join(' ').slice(0, 200) } });
+  }
+  const before = [...connection.scopesLeftOut].sort();
+  if (JSON.stringify(before) === JSON.stringify(next)) return connectionView(connection);
+  return inTransaction(deps.databases.pool('control'), ctx.request, async (db) => {
+    const updated = await connectionRepo.updateAtVersion(db, connectionId, input.version, {
+      scopesLeftOut: next, scopesLeftOutSetBy: membershipId, scopesLeftOutSetAt: new Date().toISOString(),
+    });
+    if (!updated) throw stale();
+    await recordConnectEvent(db, {
+      organisationId, correlationId: ctx.correlationId, event: 'connection_scopes_left_out', membershipId, resourceType: 'connection', resourceId: connectionId,
+      detail: { from: before.join(' ').slice(0, 1_000) || 'none', to: next.join(' ').slice(0, 1_000) || 'none' },
     });
     return connectionView(updated);
   });

@@ -58,7 +58,7 @@ import { enqueueJob, type JobHandler } from '../jobs/jobs.service.ts';
 import { AppError, ContractViolation, isAppError } from '../../utils/errors.util.ts';
 import { uuidv7 } from '../../utils/id.util.ts';
 import { NPM_REGISTRY, type SetupEnvironment, type SetupPlan } from '../../infra/setupEnvironment.infra.ts';
-import { PERSON_FIX, providerWords, signInFault } from '../../utils/signInFault.util.ts';
+import { PERSON_FIX, providerWords, scopesNamed, signInFault, withheldFix } from '../../utils/signInFault.util.ts';
 import { sleep } from '../../utils/time.util.ts';
 import { recordConnectEvent } from '../connect-registry/connectEvents.service.ts';
 import { rawObject } from '../schema-inference/probeManifest.service.ts';
@@ -361,6 +361,9 @@ const member = (ctx: Context | Call): string => {
  * D429: whether a read or test failed because the system refused the sign-in (the keys, token or sign-in given): the
  * person's to put right, so never sent to the model to correct.
  */
+/** D434: a probe's reason for an object it left out because it needs a scope its connection connects without. */
+const SCOPE_LEFT_OUT = 'scope_left_out';
+
 function signInRefused(failure: { reason: string; status?: number | undefined }): boolean {
   return failure.status === 401 || failure.status === 403 || /(^|[._])(auth|unauthori[sz]ed|forbidden|credentials?|sign_in|token_(invalid|expired)|401|403)/.test(failure.reason);
 }
@@ -795,7 +798,8 @@ export function createConnectorBuilder(deps: BuilderDeps) {
         } catch (error) {
           if (!isAppError(error)) throw error;
           unreadable.push(o.name);
-          dropped.push({ object: o.name, reason: error.code });
+          const said = typeof error.details['said'] === 'string' ? error.details['said'] : '';
+          dropped.push({ object: o.name, reason: scopesNamed(said, connection.scopesLeftOut).length > 0 ? SCOPE_LEFT_OUT : error.code });
         }
       }
       if (unreadable.length > 0) {
@@ -861,7 +865,8 @@ export function createConnectorBuilder(deps: BuilderDeps) {
     try {
       const readAll = async (manifest: Manifest) => {
         const observed: InferredObject[] = [];
-        const dropped: { object: string; reason: string; status?: number; said?: string }[] = [];
+        // D434: reason scope_left_out, with the scopes: it needs one the connection connects without, as its person chose.
+        const dropped: { object: string; reason: string; status?: number; said?: string; scopes?: string[] }[] = [];
         const probed: { object: string; sampled: number; filled: Record<string, number> }[] = [];
         // Objects the system would not give yet (it said to slow down, or held the request): not
         // the connector's fault, so tried again once, slower, and if still refused kept, not
@@ -886,7 +891,11 @@ export function createConnectorBuilder(deps: BuilderDeps) {
             const status = Number(error.details['status']);
             // D431: what the system said when it refused the sign-in, kept short and safe.
             const said = typeof error.details['said'] === 'string' ? error.details['said'] : undefined;
-            dropped.push({ object: o.name, reason: error.code, ...(Number.isInteger(status) && status > 0 ? { status } : {}), ...(said === undefined ? {} : { said }) });
+            const needs = said === undefined ? [] : scopesNamed(said, connection.scopesLeftOut);
+            dropped.push({
+              object: o.name, reason: needs.length > 0 ? SCOPE_LEFT_OUT : error.code, ...(Number.isInteger(status) && status > 0 ? { status } : {}),
+              ...(said === undefined ? {} : { said }), ...(needs.length > 0 ? { scopes: needs } : {}),
+            });
           }
         }
         for (const o of later) {
@@ -915,31 +924,34 @@ export function createConnectorBuilder(deps: BuilderDeps) {
           const unfilled = Object.entries(p.filled).filter(([, n]) => n === 0).map(([f]) => f);
           return p.sampled > 0 && unfilled.length >= 2 && unfilled.length * 2 >= Object.keys(p.filled).length ? [{ object: p.object, sampled: p.sampled, unfilled }] : [];
         });
-        if (parse.written === undefined || (dropped.length === 0 && empty.length === 0 && sparse.length === 0) || rounds >= maxRounds || signal.aborted) break;
-        if (probed.length === 0 && dropped.length > 0 && dropped.every(signInRefused)) break;
+        // Left out by the person's choice (D434): not the connector's to correct.
+        const toCorrect = dropped.filter((d) => d.reason !== SCOPE_LEFT_OUT);
+        if (parse.written === undefined || (toCorrect.length === 0 && empty.length === 0 && sparse.length === 0) || rounds >= maxRounds || signal.aborted) break;
+        if (probed.length === 0 && toCorrect.length > 0 && toCorrect.every(signInRefused)) break;
         const failing = JSON.stringify([dropped.map((d) => `${d.object}:${d.reason}:${d.status ?? ''}`).sort(), [...empty].sort(), sparse.map((x) => `${x.object}:${x.unfilled.length}`).sort()]);
         if (failing === failedBefore) break;
         failedBefore = failing;
         await record(ctx, connectionId, current.id, 'probe', 'completed', { objects: probed, dropped, empty, sparse, slow, described: true, round: rounds + 1, correcting: true }, null);
         rounds += 1;
-        const corrected = await repair(ctx, connectionId, connection, current, parse, { dropped, empty, sparse }, key, rounds);
+        const corrected = await repair(ctx, connectionId, connection, current, parse, { dropped: toCorrect, empty, sparse }, key, rounds);
         if (corrected === undefined) break;
         current = corrected;
         ({ observed, dropped, probed, slow } = await readAll(current.manifest));
       }
       if (probed.length === 0) {
         // D429: every object refused for its sign-in: the keys or sign-in given are wrong, which only the person can change.
-        const refused = dropped.length > 0 && dropped.every(signInRefused);
+        const toCorrect = dropped.filter((d) => d.reason !== SCOPE_LEFT_OUT);
+        const refused = toCorrect.length > 0 && toCorrect.every(signInRefused);
         // D431: unless what the system said makes it the connector's (a scope it needed and was not asked for, one it no
         // longer has): then it is corrected, and the person signs in again.
-        const chosenWay = chosenAuthOption(current.manifest, connection.authOption)?.auth ?? current.manifest.auth;
-        const blamed = refused ? dropped.find((d) => d.said !== undefined && signInFault({ said: d.said, status: d.status, asked: chosenWay.scopes }).whose === 'connector') : undefined;
+        const chosenWay = manifestForConnection(current.manifest, connection).auth;
+        const blamed = refused ? toCorrect.find((d) => d.said !== undefined && signInFault({ said: d.said, status: d.status, asked: chosenWay.scopes }).whose === 'connector') : undefined;
         if (blamed !== undefined && parse.written !== undefined) {
           const out = await correctSignIn(ctx, connection, { said: blamed.said! }, derivedKey(key, 'probe'));
           if (out.corrected) return;
         }
         await record(ctx, connectionId, current.id, 'probe', 'failed', { dropped, slow, described: true, rounds },
-          { code: refused ? 'build.sign_in_refused' : 'build.probe_empty', failures: [...dropped, ...slow] });
+          { code: refused ? 'build.sign_in_refused' : toCorrect.length === 0 && dropped.length > 0 ? 'build.all_left_out' : 'build.probe_empty', failures: [...dropped, ...slow] });
         return;
       }
       await record(ctx, connectionId, current.id, 'probe', 'completed', { objects: probed, dropped, slow, described: true, rounds }, null);
@@ -1774,19 +1786,23 @@ export function createConnectorBuilder(deps: BuilderDeps) {
    * tool's environment. What they print is read for what the connector says Silo keeps: a key into the connection's
    * credentials, an app's ID and secret registered as the organisation's app for this connector; none of it is returned or
    * recorded. A step the provider refused for the connector's fault (a scope it no longer has) is corrected from the
-   * documentation where Silo wrote the connector (D431), and run again, once; anything else is said to the person.
+   * documentation where Silo wrote the connector (D431), and run again, once; anything else is said to the person. A
+   * scope the provider withholds until it allows it, named, is given back (withheld) for the person to choose to set it
+   * up without (D434); the scopes the connection connects without already are never asked for.
    */
   async function setUp(ctx: Call, connection: ConnectionView, values: Readonly<Record<string, string>>, key: string, signal: AbortSignal)
-    : Promise<{ outcome: 'made' | 'failed'; made: string[]; ask: { into: string; field: string | null; where: string }[]; clientId: string | null; said: string | null; fix: string | null }> {
-    const failed = (said: string | null, fix: string | null) => ({ outcome: 'failed' as const, made: [], ask: [], clientId: null, said, fix });
+    : Promise<{ outcome: 'made' | 'failed'; made: string[]; ask: { into: string; field: string | null; where: string }[]; clientId: string | null; said: string | null; fix: string | null; withheld: string[] }> {
+    const failed = (said: string | null, fix: string | null, withheld: string[] = []) => ({ outcome: 'failed' as const, made: [], ask: [], clientId: null, said, fix, withheld });
     for (let round = 0; ; round++) {
-      const live = await manifestOf(ctx, await deps.services.call(getConnection, { params: { connectionId: connection.id } }, ctx));
-      const way = manifestForConnection(live.manifest, connection.authOption).auth;
+      const now = await deps.services.call(getConnection, { params: { connectionId: connection.id } }, ctx);
+      const live = await manifestOf(ctx, now);
+      const asRun = manifestForConnection(live.manifest, now);
+      const way = asRun.auth;
       const p = way.provision;
       if (p === undefined || deps.setup === undefined) return failed(null, 'This connector no longer says how to set it up at the provider.');
       const signsIn = way.strategy === 'oauth2_code' || way.strategy === 'oauth2_code_pkce';
       const redirect = signsIn ? (await deps.services.call(getOAuthReadiness, { params: { connectionId: connection.id } }, ctx)).redirectUri : '';
-      const scopes = scopesToMake(live.manifest, way);
+      const scopes = scopesToMake(asRun, way);
       const fill = (t: string) => t.replaceAll('{silo.redirectUri}', redirect).replaceAll('{silo.scopesJson}', JSON.stringify(scopes))
         .replaceAll('{silo.scopes}', scopes.join(' ')).replaceAll('{silo.name}', madeName(connection.name));
       const plan: SetupPlan = {
@@ -1821,7 +1837,7 @@ export function createConnectorBuilder(deps: BuilderDeps) {
             if (out.corrected) continue;
           } else if (fault.whose === 'connector') {
             // Scopes borrowed from another way (scopesToMake) are corrected where they are that way's.
-            const owner = way.scopes.length > 0 ? undefined : live.manifest.authOptions?.find((o) => o.auth.scopes.length > 0)?.name;
+            const owner = way.scopes.length > 0 ? undefined : asRun.authOptions?.find((o) => o.auth.scopes.length > 0)?.name;
             const out = await correctSignIn(ctx, connection, { said: said!, way: owner }, derivedKey(key, `setup-${round}`));
             if (out.corrected) continue;
           }
@@ -1832,6 +1848,9 @@ export function createConnectorBuilder(deps: BuilderDeps) {
         if (theSteps) {
           return failed(said, `${connection.provider}'s tool stopped at step ${at + 1} of setting it up, and Silo could not correct the steps. Set it up by the steps shown, and raise a ticket with what it said.`);
         }
+        // D434: a scope it withholds until it allows it, named: the person's to ask it for, or to set it up without.
+        const withheld = fault.why === 'restricted' && said !== null ? scopesNamed(said, scopes) : [];
+        if (withheld.length > 0) return failed(said, withheldFix(connection.provider, withheld, 'set it up'), withheld);
         return failed(said, fault.whose === 'person' ? PERSON_FIX[fault.why as keyof typeof PERSON_FIX]
           : `${connection.provider} refused what the connector asked its tool to make, and Silo could not correct it: raise a ticket with what it said.`);
       }
@@ -1861,7 +1880,7 @@ export function createConnectorBuilder(deps: BuilderDeps) {
       }
       const asked = p.ask.filter((a) => !(a.into === 'client_id' && clientId !== undefined) && !(a.into === 'client_secret' && clientSecret !== undefined)
         && !(a.into === 'field' && a.field !== undefined && fields[a.field] !== undefined));
-      return { outcome: 'made', made, ask: asked.map((a) => ({ into: a.into, field: a.field ?? null, where: a.where })), clientId: clientSecret === undefined ? clientId ?? null : null, said: null, fix: null };
+      return { outcome: 'made', made, ask: asked.map((a) => ({ into: a.into, field: a.field ?? null, where: a.where })), clientId: clientSecret === undefined ? clientId ?? null : null, said: null, fix: null, withheld: [] };
     }
   }
 
@@ -2298,7 +2317,7 @@ export function createConnectorBuilder(deps: BuilderDeps) {
       if (needsAuthOption(live.manifest, connection.authOption)) {
         throw new AppError('conflict', 'choose how this connection signs in first', { code: 'connection.auth_option_needed' });
       }
-      const p = manifestForConnection(live.manifest, connection.authOption).auth.provision;
+      const p = manifestForConnection(live.manifest, connection).auth.provision;
       if (p === undefined) throw new AppError('conflict', 'this way of signing in is set up at the provider by the steps shown', { code: 'setup.not_offered' });
       const unknown = Object.keys(values).filter((k) => !p.signIn.some((f) => f.name === k));
       const missing = p.signIn.filter((f) => (values[f.name] ?? '').trim() === '').map((f) => f.label);
@@ -2328,27 +2347,34 @@ export function createConnectorBuilder(deps: BuilderDeps) {
      * is told so (its sign-in is corrected while it is being set up).
      */
     async repairSignIn(ctx: Context, connectionId: string, input: { said: string; error?: string | undefined; source: 'authorise' | 'token' | 'read' | 'person' })
-      : Promise<{ outcome: 'repairing' | 'person' | 'not_ours' | 'in_use'; fix: string | null }> {
+      : Promise<{ outcome: 'repairing' | 'person' | 'not_ours' | 'in_use'; fix: string | null; withheld: string[] }> {
       const connection = await load(ctx, connectionId, 'member_or_principal');
       const live = await manifestOf(ctx, connection);
-      const way = chosenAuthOption(live.manifest, connection.authOption)?.auth ?? live.manifest.auth;
+      const way = manifestForConnection(live.manifest, connection).auth;
       // What a person pasted is kept as what a system says is: short, and nothing that could be a secret or a value.
       const said = providerWords(input.said) ?? 'It refused the sign-in.';
+      // D434: a scope the connection connects without, which it named: what needed it is left out, by the person's choice.
+      const leftOut = scopesNamed(said, connection.scopesLeftOut);
+      if (leftOut.length > 0) {
+        return { outcome: 'person', withheld: [], fix: `That needs ${leftOut.join(', ')}, which this connection connects without, as you chose, so Silo leaves out what needs it. Once ${connection.provider} allows it, ask for it again on the connection's setup.` };
+      }
       const fault = signInFault({ error: input.error, said, asked: way.scopes });
-      if (fault.whose === 'person') return { outcome: 'person', fix: PERSON_FIX[fault.why as keyof typeof PERSON_FIX] };
+      const withheld = fault.why === 'restricted' ? scopesNamed(said, way.scopes) : [];
+      if (withheld.length > 0) return { outcome: 'person', fix: withheldFix(connection.provider, withheld, 'sign in'), withheld };
+      if (fault.whose === 'person') return { outcome: 'person', fix: PERSON_FIX[fault.why as keyof typeof PERSON_FIX], withheld: [] };
       if (connection.status !== 'draft' && connection.status !== 'probing') {
-        return { outcome: 'in_use', fix: `${connection.provider} refused how this connector asks to sign in. It is in use, so Silo has not changed it: raise a ticket with what ${connection.provider} said, and it is corrected for you.` };
+        return { outcome: 'in_use', withheld: [], fix: `${connection.provider} refused how this connector asks to sign in. It is in use, so Silo has not changed it: raise a ticket with what ${connection.provider} said, and it is corrected for you.` };
       }
       const written = (await rowsOf(ctx, connectionId)).some((r) => r.stage === 'parse' && r.status === 'completed' && (r.findings as Partial<ParseFindings> | null)?.model === true);
       if (!written) {
-        return { outcome: 'not_ours', fix: `${connection.provider} refused how this connector asks to sign in, and Silo did not write it: raise a ticket with what ${connection.provider} said.` };
+        return { outcome: 'not_ours', withheld: [], fix: `${connection.provider} refused how this connector asks to sign in, and Silo did not write it: raise a ticket with what ${connection.provider} said.` };
       }
       await inTransaction(control, ctx.request, (db) => enqueueJob(db, ctx.request, {
         kind: BUILDER_JOBS.signInRepair, service: 'connector-builder',
         subject: { connectionId, said, ...(input.error === undefined ? {} : { error: input.error }), source: input.source },
       }));
       deps.wake?.();
-      return { outcome: 'repairing', fix: null };
+      return { outcome: 'repairing', fix: null, withheld: [] };
     },
 
     async get(ctx: Context, connectionId: string): Promise<BuildView> {
@@ -2544,6 +2570,7 @@ export function createConnectorBuilder(deps: BuilderDeps) {
             return {
               connectionId: subject.connectionId, outcome: out.outcome, made: out.made.join('; ').slice(0, 1_000),
               ask: JSON.stringify(out.ask).slice(0, 2_000), clientId: out.clientId ?? '', said: out.said ?? '', fix: out.fix ?? '',
+              withheld: out.withheld.join(' ').slice(0, 2_000),
             };
           },
         },

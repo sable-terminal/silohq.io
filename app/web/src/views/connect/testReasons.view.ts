@@ -31,6 +31,11 @@ const ERRORS: Readonly<Record<string, SaidReason>> = {
     says: 'Its paging did not stop within the pages the connector allows',
     fix: 'The connector\'s rule for the next page never says there are no more. ' + BUILDER,
   },
+  // D434: left out as its person chose, so not a fault.
+  scope_left_out: {
+    says: 'It needs a scope this connection connects without, as you chose',
+    fix: 'Once the provider allows that scope, press Ask for it again in Settings and credentials, sign in or set it up again, then press Read it again.',
+  },
   'source.auth': {
     says: 'The system refused the sign-in',
     fix: 'Sign in again, or give its credentials again, in Settings and credentials.',

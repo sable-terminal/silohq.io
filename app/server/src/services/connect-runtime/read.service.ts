@@ -120,7 +120,7 @@ export async function readObject(deps: RuntimeDeps, caller: Caller, input: ReadI
     });
   }
 
-  const declared = manifestForConnection(manifestSchema.parse(manifestRow.document), connection.authOption);
+  const declared = manifestForConnection(manifestSchema.parse(manifestRow.document), connection);
   const manifest = conformed === undefined ? declared : withoutFailing(declared, gateOf(conformed).failingOperators);
   const object = objectOf(manifest, input.step.object);
   const split = splitPushdown(manifest, object, input.step);

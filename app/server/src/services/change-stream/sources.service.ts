@@ -39,7 +39,7 @@ export function createSourceCatalogue(databases: Databases) {
           if (manifests.size >= MAX_CACHED) manifests.delete(manifests.keys().next().value!);
           manifests.set(connection.manifestId, manifest);
         }
-        return { connection, manifest: manifestForConnection(manifest, connection.authOption) };
+        return { connection, manifest: manifestForConnection(manifest, connection) };
       }, { readOnly: true });
       const streamed = new Map<string, StreamedObject>();
       for (const stream of manifest.changeStream?.objects ?? []) {

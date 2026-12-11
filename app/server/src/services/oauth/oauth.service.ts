@@ -36,7 +36,7 @@ import { uuidv7 } from '../../utils/id.util.ts';
 import { sleep } from '../../utils/time.util.ts';
 import { recordConnectEvent } from '../connect-registry/connectEvents.service.ts';
 import { repairSignIn } from '../../contracts/connector-builder/build.contract.ts';
-import { PERSON_FIX, providerWords, signInFault } from '../../utils/signInFault.util.ts';
+import { PERSON_FIX, providerWords, scopesNamed, signInFault, withheldFix } from '../../utils/signInFault.util.ts';
 
 export interface OAuthDeps {
   databases: Databases;
@@ -67,7 +67,7 @@ async function loadConnection(deps: OAuthDeps, request: RequestContext, connecti
     if (!connection) throw new AppError('not_found', 'no such connection', { code: 'connection.not_found' });
     const row = await connectorManifestRepo.findById(db, connection.manifestId);
     if (!row) throw new AppError('integrity', 'the connection names a missing manifest', { code: 'connection.manifest_missing' });
-    return { connection, manifest: manifestForConnection(manifestSchema.parse(row.document), connection.authOption) };
+    return { connection, manifest: manifestForConnection(manifestSchema.parse(row.document), connection) };
   }, { readOnly: true });
 }
 
@@ -307,7 +307,7 @@ export async function completeFlow(deps: OAuthDeps, ctx: Context, input: { state
   if (input.error !== undefined || input.code === undefined) {
     const error = /^[a-z_]{1,40}$/.test(input.error ?? '') ? input.error! : 'unknown';
     throw await refused(deps, request, ctx.correlationId, flow.connectionId, {
-      error, said: providerWords({ error_description: input.errorDescription, error: input.error }), source: 'authorise', asked: manifest.auth.scopes,
+      error, said: providerWords({ error_description: input.errorDescription, error: input.error }), source: 'authorise', asked: manifest.auth.scopes, provider: manifest.identity.provider,
     });
   }
   const client = await resolveClient(deps, request, flow.connectorId, manifest.auth);
@@ -324,7 +324,7 @@ export async function completeFlow(deps: OAuthDeps, ctx: Context, input: { state
     if (!isAppError(e) || e.code !== 'oauth.grant_refused') throw e;
     const error = typeof e.details['error'] === 'string' && /^[a-z_]{1,40}$/.test(e.details['error']) ? e.details['error'] : 'unknown';
     throw await refused(deps, request, ctx.correlationId, flow.connectionId, {
-      error, said: typeof e.details['said'] === 'string' ? e.details['said'] : undefined, source: 'token', asked: manifest.auth.scopes,
+      error, said: typeof e.details['said'] === 'string' ? e.details['said'] : undefined, source: 'token', asked: manifest.auth.scopes, provider: manifest.identity.provider,
     });
   }
   await event(deps, request, ctx.correlationId, 'oauth_flow_completed', 'connection', flow.connectionId, {
@@ -339,7 +339,7 @@ export async function completeFlow(deps: OAuthDeps, ctx: Context, input: { state
  * is said to them, with what to change. Recorded either way, with the closed-set reason.
  */
 async function refused(deps: OAuthDeps, request: RequestContext, correlationId: string, connectionId: string, input: {
-  error: string; said: string | undefined; source: 'authorise' | 'token'; asked: readonly string[];
+  error: string; said: string | undefined; source: 'authorise' | 'token'; asked: readonly string[]; provider: string;
 }): Promise<AppError> {
   const fault = signInFault({ error: input.error, said: input.said, asked: input.asked });
   let repair: { outcome: string; fix: string | null } | undefined;
@@ -362,6 +362,11 @@ async function refused(deps: OAuthDeps, request: RequestContext, correlationId: 
   if (fault.whose === 'connector') {
     return new AppError('forbidden', repairing ? 'Silo is correcting how this connector signs in; it tells you when to sign in again'
       : repair?.fix ?? 'The connector asks for something the system refused: raise a ticket with what it said', { code: 'oauth.connector_refused', details });
+  }
+  // D434: a scope it withholds until it allows it, named: the person may ask it for access, or sign in without it.
+  const withheld = fault.why === 'restricted' && input.said !== undefined ? scopesNamed(input.said, input.asked) : [];
+  if (withheld.length > 0) {
+    return new AppError('forbidden', withheldFix(input.provider, withheld, 'sign in'), { code: 'oauth.provider_error', details: { ...details, withheld: withheld.join(' ') } });
   }
   return new AppError('forbidden', PERSON_FIX[fault.why as keyof typeof PERSON_FIX], { code: 'oauth.provider_error', details });
 }

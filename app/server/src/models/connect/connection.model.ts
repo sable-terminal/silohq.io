@@ -43,6 +43,15 @@ export interface Connection {
   authOption: string | null;
   authOptionSetBy: string | null;
   authOptionSetAt: string | null;
+  /**
+   * D434: scopes the system withholds from this connection's app or account until it allows them
+   * (it said so, setting up or signing in), which the person chose to connect without.
+   * manifestForConnection removes them from every way of signing in, so they are never asked for;
+   * records that need them are left out by the test and named. Emptied to ask for them again.
+   */
+  scopesLeftOut: string[];
+  scopesLeftOutSetBy: string | null;
+  scopesLeftOutSetAt: string | null;
   status: 'draft' | 'probing' | 'verified' | 'active' | 'halted' | 'revoked';
   /** True only after the write-verify-undo conformance class passes (17.1). */
   writesEnabled: boolean;
@@ -101,6 +110,9 @@ export interface NewConnection {
   authOption?: string | null;
   authOptionSetBy?: string | null;
   authOptionSetAt?: string | null;
+  scopesLeftOut?: string[];
+  scopesLeftOutSetBy?: string | null;
+  scopesLeftOutSetAt?: string | null;
   status?: 'draft' | 'probing' | 'verified' | 'active' | 'halted' | 'revoked';
   writesEnabled?: boolean;
   maxPhysicalWritesPerMinute?: number | null;
@@ -143,6 +155,9 @@ export type ConnectionChanges = Partial<Pick<Connection,
   | 'authOption'
   | 'authOptionSetBy'
   | 'authOptionSetAt'
+  | 'scopesLeftOut'
+  | 'scopesLeftOutSetBy'
+  | 'scopesLeftOutSetAt'
   | 'status'
   | 'writesEnabled'
   | 'maxPhysicalWritesPerMinute'
@@ -188,6 +203,9 @@ export const connectionTable: TableSpec<Connection> = {
     authOption: '"auth_option"',
     authOptionSetBy: '"auth_option_set_by"',
     authOptionSetAt: '"auth_option_set_at"',
+    scopesLeftOut: '"scopes_left_out"',
+    scopesLeftOutSetBy: '"scopes_left_out_set_by"',
+    scopesLeftOutSetAt: '"scopes_left_out_set_at"',
     status: '"status"',
     writesEnabled: '"writes_enabled"',
     maxPhysicalWritesPerMinute: '"max_physical_writes_per_minute"',
@@ -232,6 +250,9 @@ export const connectionTable: TableSpec<Connection> = {
     '"auth_option" as "authOption"',
     '"auth_option_set_by" as "authOptionSetBy"',
     '"auth_option_set_at" as "authOptionSetAt"',
+    '"scopes_left_out" as "scopesLeftOut"',
+    '"scopes_left_out_set_by" as "scopesLeftOutSetBy"',
+    '"scopes_left_out_set_at" as "scopesLeftOutSetAt"',
     '"status"',
     '"writes_enabled" as "writesEnabled"',
     '"max_physical_writes_per_minute" as "maxPhysicalWritesPerMinute"',

@@ -289,7 +289,7 @@ export function createConformance(deps: ConformanceDeps) {
         const connector = await connectorRepo.findById(db, connection.connectorId);
         if (!manifestRow || !connector) throw new AppError('integrity', 'the connection names a missing connector or manifest', { code: 'connection.manifest_missing' });
         if (connector.sourceRoute === 'silo') throw siloStore();
-        const manifest = manifestForConnection(manifestSchema.parse(manifestRow.document), connection.authOption);
+        const manifest = manifestForConnection(manifestSchema.parse(manifestRow.document), connection);
         const object = manifest.objects.find((o) => o.name === input.object);
         if (object === undefined) throw new AppError('validation', 'the connector has no such object', { code: 'step.object_unknown' });
         if (!manifest.changeStream?.objects.some((o) => o.object === input.object)) {
@@ -351,7 +351,7 @@ export function createConformance(deps: ConformanceDeps) {
           if (found === undefined) return { runId };
           if (found.manifestRow === undefined) throw new AppError('integrity', 'the run names a missing manifest', { code: 'connection.manifest_missing' });
           // D430: tested with the way of signing in the connection chose.
-          const manifest = manifestForConnection(manifestSchema.parse(found.manifestRow.document), found.connection?.authOption ?? null);
+          const manifest = manifestForConnection(manifestSchema.parse(found.manifestRow.document), found.connection ?? null);
           await perform(ctx, found.run, manifest, found.run.classesRun as RunnableClass[], sandboxed, job.signal);
           return { runId };
         },

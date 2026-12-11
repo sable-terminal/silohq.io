@@ -125,7 +125,7 @@ export function createRechecks(deps: MaintenanceDeps, heals: Heals) {
     };
     try {
       const { manifest, baselineRun } = await inTransaction(control, ctx.request, async (db) => ({
-        manifest: manifestForConnection(manifestSchema.parse((await connectorManifestRepo.findById(db, connection.manifestId))!.document), connection.authOption),
+        manifest: manifestForConnection(manifestSchema.parse((await connectorManifestRepo.findById(db, connection.manifestId))!.document), connection),
         baselineRun: await probeRunRepo.latestCompletedRecheck(db, connection.id),
       }), { readOnly: true });
       const baseline = new Map((baselineRun === undefined ? [] : findingsOf(baselineRun).objects).map((o) => [o.object, o]));

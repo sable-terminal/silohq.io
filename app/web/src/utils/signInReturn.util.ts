@@ -5,10 +5,10 @@
 
 const KEY = 'silo.oauth.return';
 
-/** Sends the person to the provider's sign-in, remembering this page to come back to. */
-export function goToSignIn(authorisationUrl: string): void {
+/** Sends the person to the provider's sign-in, remembering this page (or the one given) to come back to. */
+export function goToSignIn(authorisationUrl: string, back?: string): void {
   try {
-    window.sessionStorage.setItem(KEY, `${window.location.pathname}${window.location.search}`);
+    window.sessionStorage.setItem(KEY, back ?? `${window.location.pathname}${window.location.search}`);
   } catch {
     // Not kept: the return page offers the connection instead.
   }

@@ -363,7 +363,7 @@ export function createConnectorBatches(deps: BatchDeps) {
     const written = manifestSchema.parse(version.document);
     // D430: a system offering several ways to sign in waits for the person to choose one.
     if (needsAuthOption(written, connection.authOption)) return;
-    const manifest = manifestForConnection(written, connection.authOption);
+    const manifest = manifestForConnection(written, connection);
     const used = usedParameters(manifest as never);
     const missing = manifest.params.filter((p) => p.required && used.has(p.name) && (connection.parameters[p.name] ?? '').trim() === '');
     if (manifest.auth.strategy !== 'none' || missing.length > 0 || manifest.transport.viaAgent) return;

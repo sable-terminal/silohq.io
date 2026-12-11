@@ -21,7 +21,8 @@ export const connectionView = connectionSchema.pick({
   id: true, connectorId: true, manifestId: true, name: true, provider: true, trustTier: true, owningScopeId: true,
   owningMembershipId: true, policyAuthority: true, draftsNeedSecondReviewer: true, draftsReviewSetBy: true, draftsReviewSetAt: true,
   aiReadsText: true, aiReadsTextSetBy: true, aiReadsTextSetAt: true,
-  signIn: true, signInSetBy: true, signInSetAt: true, authOption: true, authOptionSetBy: true, authOptionSetAt: true, status: true, writesEnabled: true, agentPoolId: true, credentialCustody: true, createdAt: true,
+  signIn: true, signInSetBy: true, signInSetAt: true, authOption: true, authOptionSetBy: true, authOptionSetAt: true,
+  scopesLeftOut: true, scopesLeftOutSetBy: true, scopesLeftOutSetAt: true, status: true, writesEnabled: true, agentPoolId: true, credentialCustody: true, createdAt: true,
   lastHealthyAt: true, haltedReason: true, haltedAt: true, revokedAt: true, version: true,
 }).extend({ parameters: connectionParameters });
 export type ConnectionView = z.infer<typeof connectionView>;
@@ -187,6 +188,20 @@ export const setConnectionAuthOption = defineContract({
   callers: CALLERS, context: 'organisation', idempotency: 'none',
   params: connectionId,
   body: z.strictObject({ authOption: z.string().regex(/^[a-z][a-z0-9_]{0,62}$/), version: z.int().min(1) }),
+  response: connectionView,
+});
+
+/**
+ * D434: the scopes this connection connects without, which its system withholds from its app or account until it allows
+ * them (it said so, setting up or signing in): never asked for when it signs in or is set up, and the records that need
+ * them are left out by its test and named. The whole list, so an empty one asks for them all again. Whoever may give the
+ * connection its secrets decides (as D430); each scope left out is one its connector asks for.
+ */
+export const setConnectionScopesLeftOut = defineContract({
+  service: 'connect-registry', name: 'setConnectionScopesLeftOut', method: 'PUT', path: '/v1/connections/:connectionId/scopes-left-out',
+  callers: CALLERS, context: 'organisation', idempotency: 'none',
+  params: connectionId,
+  body: z.strictObject({ scopes: z.array(z.string().trim().min(1).max(200)).max(20), version: z.int().min(1) }),
   response: connectionView,
 });
 

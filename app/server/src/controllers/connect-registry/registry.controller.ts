@@ -9,7 +9,7 @@ import * as points from '../../services/connect-registry/writablePoints.service.
 import * as industrial from '../../services/connect-registry/industrial.service.ts';
 import type {
   changeConnectionStatus, createConnection, getPlanRoom, getConnection, listConnections, renameConnection, setConnectionParameters, setConnectionSecrets,
-  setConnectionPolicyAuthority, setConnectionDraftReview, setConnectionSignIn, setConnectionAuthOption, setConnectionAiText,
+  setConnectionPolicyAuthority, setConnectionDraftReview, setConnectionSignIn, setConnectionAuthOption, setConnectionScopesLeftOut, setConnectionAiText,
 } from '../../contracts/connect-registry/connection.contract.ts';
 import type {
   createConnector, createManifestVersion, getConnector, getConnectorSetup, getManifestVersion, getOwnManifestDocument, listConnectors, listManifestVersions,
@@ -111,6 +111,9 @@ export function registryController(deps: RegistryDeps) {
     setConnectionAuthOption: {
       handle: ({ params, body }, ctx) => registry.setAuthOption(deps, ctx, params.connectionId, body),
     } satisfies RouteHandlers<typeof setConnectionAuthOption>,
+    setConnectionScopesLeftOut: {
+      handle: ({ params, body }, ctx) => registry.setScopesLeftOut(deps, ctx, params.connectionId, body),
+    } satisfies RouteHandlers<typeof setConnectionScopesLeftOut>,
     setConnectionDraftReview: {
       handle: ({ params, body }, ctx) => registry.setDraftReview(deps, ctx, params.connectionId, body),
     } satisfies RouteHandlers<typeof setConnectionDraftReview>,

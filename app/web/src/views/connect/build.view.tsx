@@ -54,6 +54,7 @@ function stopped(stage: Stage | undefined, provider: string): string {
   const errors = (stage?.errors ?? null) as { code?: string } | null;
   const code = errors?.code ?? 'build.internal';
   if (code === 'build.probe_empty') return `None of its objects could be read from ${provider}.`;
+  if (code === 'build.all_left_out') return `Everything it reads needs a scope this connection connects without, as you chose. Once ${provider} allows it, press Ask for it again in Settings and credentials, then sign in or set it up again.`;
   if (code === 'build.conformance_timeout') return 'Its tests did not finish in time.';
   if (code === 'build.running') return 'It is already being read.';
   // D431: a refused sign-in, said as the system said it; corrected by Silo where it was the connector's to put right.

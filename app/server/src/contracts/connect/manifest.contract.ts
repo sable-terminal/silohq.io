@@ -1720,16 +1720,34 @@ export type ManifestInput = z.input<typeof manifestSchema>;
 
 /**
  * D430: the manifest a connection runs, given the way of signing in its person chose (connect.connections.auth_option):
- * that way's auth and steps in place of the first's. Every service that signs in, reads, writes or tests a connection
+ * that way's auth and steps in place of the first's; and (D434) asking for none of the scopes it connects without. Every service that signs in, reads, writes or tests a connection
  * reads its manifest through this (tests/architecture/authOptions.test.ts). A manifest offering one way, or a connection
  * that has not chosen, is the manifest as written; so is one naming a way the version no longer has, which
  * chosenAuthOption reports as not chosen, so the person is asked again.
  */
-export function manifestForConnection(m: Manifest, authOption: string | null): Manifest {
-  const chosen = chosenAuthOption(m, authOption);
-  if (chosen === undefined) return m;
-  const { connectGuide: _first, ...rest } = m;
+export function manifestForConnection(m: Manifest, connection: ConnectionChoices | null): Manifest {
+  const kept = withoutScopes(m, connection?.scopesLeftOut ?? []);
+  const chosen = chosenAuthOption(kept, connection?.authOption ?? null);
+  if (chosen === undefined) return kept;
+  const { connectGuide: _first, ...rest } = kept;
   return chosen.connectGuide === undefined ? { ...rest, auth: chosen.auth } : { ...rest, auth: chosen.auth, connectGuide: chosen.connectGuide };
+}
+
+/**
+ * What a connection's person chose of how it signs in (connect.connections): the way (D430), and the scopes it connects
+ * without, which its system withholds (D434).
+ */
+export interface ConnectionChoices { readonly authOption: string | null; readonly scopesLeftOut: readonly string[] }
+
+/** D434: a manifest none of whose ways of signing in asks for these scopes. */
+export function withoutScopes(m: Manifest, leftOut: readonly string[]): Manifest {
+  if (leftOut.length === 0) return m;
+  const out = new Set(leftOut);
+  const keep = (a: Manifest['auth']): Manifest['auth'] => (a.scopes.some((s) => out.has(s)) ? { ...a, scopes: a.scopes.filter((s) => !out.has(s)) } : a);
+  return {
+    ...m, auth: keep(m.auth),
+    ...(m.authOptions === undefined ? {} : { authOptions: m.authOptions.map((o) => ({ ...o, auth: keep(o.auth) })) }),
+  };
 }
 
 /** D430: the way of signing in a connection chose, where its manifest offers that way; otherwise undefined. */

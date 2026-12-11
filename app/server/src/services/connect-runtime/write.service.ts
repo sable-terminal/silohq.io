@@ -79,7 +79,7 @@ async function load(deps: RuntimeDeps, caller: Caller, connectionId: string, san
   if (sandbox ? connection.status === 'draft' : connection.status !== 'active') {
     throw new AppError('conflict', `a ${connection.status} connection does not take writes`, { code: 'connection.not_active', details: { status: connection.status } });
   }
-  return { connection, manifest: manifestForConnection(manifestSchema.parse(row.document), connection.authOption), manifestRowId: row.id, firstUsed: row.firstUsedAt !== null || row.organisationId === null };
+  return { connection, manifest: manifestForConnection(manifestSchema.parse(row.document), connection), manifestRowId: row.id, firstUsed: row.firstUsedAt !== null || row.organisationId === null };
 }
 
 /** An industrial connection's active broker or server (20.7), as a read reaches it. */

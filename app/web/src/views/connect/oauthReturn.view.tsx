@@ -9,13 +9,13 @@
 import { useRouter } from 'next/navigation';
 import { useEffect, useRef, useState } from 'react';
 import { isApiError, type Output } from '../../api/client.api.ts';
-import { LinkButton } from '../../components/button.component.tsx';
+import { Button, LinkButton } from '../../components/button.component.tsx';
 import { Page } from '../../components/page.component.tsx';
-import { EmptyState, ErrorState, Loading } from '../../components/states.component.tsx';
+import { EmptyState, ErrorMessage, ErrorState, Loading } from '../../components/states.component.tsx';
 import { useToast } from '../../components/toast.component.tsx';
-import { useData } from '../../data/query.data.ts';
+import { useData, useMutation, useQuery } from '../../data/query.data.ts';
 import { hrefWith } from '../../utils/href.util.ts';
-import { takeSignInReturn } from '../../utils/signInReturn.util.ts';
+import { goToSignIn, takeSignInReturn } from '../../utils/signInReturn.util.ts';
 
 type Outcome = { ok: true; data: Output<'completeOAuthFlow'> } | { ok: false; error: unknown } | { ok: false; missing: true };
 
@@ -24,24 +24,43 @@ type Outcome = { ok: true; data: Output<'completeOAuthFlow'> } | { ok: false; er
  * has, say) Silo corrects where it wrote the connector; the person's (declined, the app's ID or return address) is said
  * to them with what to change.
  */
-function refusalOf(error: unknown): { connectionId: string | undefined; said: string | undefined; repairing: boolean; connector: boolean; fix: string } | undefined {
+function refusalOf(error: unknown): { connectionId: string | undefined; said: string | undefined; repairing: boolean; connector: boolean; fix: string; withheld: string[] } | undefined {
   if (!isApiError(error) || (error.code !== 'oauth.connector_refused' && error.code !== 'oauth.provider_error')) return undefined;
   const text = (v: unknown) => (typeof v === 'string' && v !== '' ? v : undefined);
   return {
     connectionId: text(error.details['connectionId']), said: text(error.details['said']), repairing: error.details['repairing'] === true,
     connector: error.code === 'oauth.connector_refused', fix: error.message,
+    // D434: scopes the system withholds from this app until it allows them, as it named them.
+    withheld: (text(error.details['withheld']) ?? '').split(' ').filter((s) => s !== ''),
   };
 }
 
 function Refused({ refusal }: { refusal: NonNullable<ReturnType<typeof refusalOf>> }) {
   const back = refusal.connectionId === undefined ? '/connect/connections/' : hrefWith('/connect/connections/', { connection: refusal.connectionId, tab: 'setup' });
+  // D434: a scope it withholds, named: the person may sign in again at once without it, the records that need it left out.
+  const offer = refusal.withheld.length > 0 && refusal.connectionId !== undefined;
+  const connection = useQuery('getConnection', offer ? { params: { connectionId: refusal.connectionId! } } : null);
+  const leaveOut = useMutation('setConnectionScopesLeftOut', { invalidates: ['getConnection', 'listConnections', 'getOAuthReadiness'] });
+  const start = useMutation('startOAuthFlow');
+  const without = async () => {
+    const c = connection.data;
+    if (c === undefined) return;
+    const l = await leaveOut.run({ params: { connectionId: c.id }, body: { scopes: [...new Set([...c.scopesLeftOut, ...refusal.withheld])], version: c.version } });
+    if (!l.ok) return;
+    const r = await start.run({ body: { connectionId: c.id } });
+    if (r.ok) goToSignIn(r.data.authorisationUrl, back);
+  };
   return (
     <EmptyState icon={refusal.repairing ? 'refresh' : 'warning'} title={refusal.repairing ? 'Silo is correcting how it signs in' : 'The system refused the sign-in'}
-      action={<LinkButton href={back} variant="primary">Back to the connection</LinkButton>}>
+      action={offer && connection.data !== undefined
+        ? <Button variant="primary" icon="external" pending={leaveOut.pending || start.pending} blocked={leaveOut.blocked || start.blocked} onClick={() => void without()}>Sign in without {refusal.withheld.join(', ')}</Button>
+        : <LinkButton href={back} variant="primary">Back to the connection</LinkButton>}
+      secondary={offer && connection.data !== undefined ? <LinkButton href={back}>Back to the connection</LinkButton> : undefined}>
       {refusal.said !== undefined ? <>It said: &ldquo;{refusal.said}&rdquo;. </> : null}
       {refusal.repairing
         ? 'That is the connector\u2019s to put right, not yours: Silo is correcting it from the system\u2019s documentation, and tells you when to sign in again.'
         : refusal.fix}
+      {leaveOut.error !== undefined ? <ErrorMessage error={leaveOut.error} /> : start.error !== undefined ? <ErrorMessage error={start.error} /> : null}
     </EmptyState>
   );
 }

@@ -1128,3 +1128,31 @@ more powerful and customisable pieces". The programme is docs/siloAppBuilder.doc
   from this app until asked ("contact support to request access"), are the person's: said as the
   provider said them, with what to do, never worked around.
 
+
+## Connecting without a scope the provider withholds (D434, 2026-12-11)
+
+Tommy, 11 December 2026, after the HubSpot walk stopped at "crm.objects.emails.read isn't available to this app":
+"yes set it up without".
+
+- **The choice**: amends 14.1 and 15.1. Where a provider says, setting up (D433) or signing in, that it
+  will not let this app have a scope Silo asks for until it allows it, and names the scope, the
+  person is told so and offered to connect without it: "Set it up without crm.objects.emails.read"
+  beside the setup form, "Sign in without it" where they report what a sign-in page showed. Nothing
+  is left out unless they choose it; where the provider names no scope, they are told to ask it for
+  access, or to raise a ticket naming the scope.
+- **Where it is kept**: on the connection, not the connector (`connect.connections.scopes_left_out`,
+  who chose it and when; `connection_scopes_left_out` records from and to). It is this account's
+  app that the provider holds the scope back from, and a connector may be shared (D406). Only a
+  scope the connector asks for may be left out; whoever may give the connection its secrets decides
+  (as D430). Nothing it already signed in with is revoked.
+- **What it changes**: every service reads a connection's manifest through `manifestForConnection`,
+  which now asks, by every way of signing in, for none of the scopes left out: the sign-in page, the
+  steps the setup tool runs, the scopes shown in the guide. A correction (D431, D364) that adds the
+  scope back changes nothing the connection asks for.
+- **The records that need it**: left out by the read that follows, as any object that cannot be
+  read is, and named with why (reason `scope_left_out`, the scopes). They are never sent to the
+  writer to be corrected, and a refusal naming a scope left out is never the connector's to correct.
+  Silo does not guess beforehand which objects need it: the read names them.
+- **Asking for it again**: the connection's setup says what it connects without, with "Ask for it
+  again". Once emptied the scope is asked for from the next sign-in or setup; reading it again
+  (Read it again) brings back what needs it.

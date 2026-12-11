@@ -881,6 +881,7 @@ export const ROUTES = {
   setConnectionDraftReview: { method: 'PUT', path: '/api/v1/connect/connections/:connectionId/draft-review', keyed: false, session: 'complete', access: 'service', writes: true },
   setConnectionParameters: { method: 'PUT', path: '/api/v1/connect/connections/:connectionId/parameters', keyed: false, session: 'complete', access: 'service', writes: true },
   setConnectionPolicyAuthority: { method: 'PUT', path: '/api/v1/connect/connections/:connectionId/policy-authority', keyed: false, session: 'complete', access: 'service', writes: true },
+  setConnectionScopesLeftOut: { method: 'PUT', path: '/api/v1/connect/connections/:connectionId/scopes-left-out', keyed: false, session: 'complete', access: 'service', writes: true },
   setConnectionSecrets: { method: 'POST', path: '/api/v1/connect/connections/:connectionId/secrets', keyed: false, session: 'complete', access: 'service', writes: true },
   setConnectionSignIn: { method: 'PUT', path: '/api/v1/connect/connections/:connectionId/sign-in', keyed: false, session: 'complete', access: 'service', writes: true },
   setConnectionWrites: { method: 'PUT', path: '/api/v1/connect/connections/:connectionId/writes', keyed: false, session: 'complete', access: { permission: 'connector.enable_writes' }, writes: true },
@@ -1849,6 +1850,7 @@ export interface Routes {
   setConnectionDraftReview: typeof m10.setConnectionDraftReviewRoute;
   setConnectionParameters: typeof m10.setConnectionParametersRoute;
   setConnectionPolicyAuthority: typeof m10.setConnectionPolicyAuthorityRoute;
+  setConnectionScopesLeftOut: typeof m10.setConnectionScopesLeftOutRoute;
   setConnectionSecrets: typeof m10.setConnectionSecretsRoute;
   setConnectionSignIn: typeof m10.setConnectionSignInRoute;
   setConnectionWrites: typeof m2.setConnectionWrites;

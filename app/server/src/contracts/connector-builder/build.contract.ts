@@ -201,6 +201,8 @@ export const repairSignIn = defineContract({
     outcome: z.enum(['repairing', 'person', 'not_ours', 'in_use']),
     /** What the person does, in a sentence; null while Silo corrects it. */
     fix: z.string().nullable(),
+    /** D434: scopes the system withholds until it allows them, as it named them: the person may sign in without them. */
+    withheld: z.array(z.string()).max(20),
   }),
   status: 202,
   maxBodyBytes: 4_096,

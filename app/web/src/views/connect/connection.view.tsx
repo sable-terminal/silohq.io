@@ -40,7 +40,7 @@ import { settingUp, SetupSteps } from './setupSteps.view.tsx';
 import { SetupQuestions } from './setupQuestions.view.tsx';
 import { Understanding } from './understanding.view.tsx';
 import { SettingsForm } from './settings.view.tsx';
-import { chosenWay, ChooseSignIn, needsWay, SetItUp, SignInRefused, wayOf } from './signInWays.view.tsx';
+import { chosenWay, ChooseSignIn, needsWay, ScopesLeftOut, SetItUp, SignInRefused, wayOf } from './signInWays.view.tsx';
 import { hrefWith } from '../../utils/href.util.ts';
 import { typeHref } from '../../navigation/links.navigation.ts';
 import { goToSignIn } from '../../utils/signInReturn.util.ts';
@@ -454,7 +454,7 @@ function FoundKinds({ finding: f, records, onKept }: { finding: TextFinding; rec
  * keys are in). D430: where its system offers several ways to sign in, the person chooses one first, and the form is that way's.
  */
 export function CredentialsForm({ connection, setup, onSaved }: { connection: Connection; setup: Setup; onSaved?: (() => void) | undefined }) {
-  if (setup.authOptions === null || connection.credentialCustody === 'agent') return <WayCredentials connection={connection} setup={setup} onSaved={onSaved} />;
+  if (setup.authOptions === null || connection.credentialCustody === 'agent') return <WayCredentials connection={connection} setup={wayOf(setup, connection)} onSaved={onSaved} />;
   const way = chosenWay(setup, connection);
   return (
     <>
@@ -508,6 +508,7 @@ function WayCredentials({ connection, setup, onSaved }: { connection: Connection
     <Section title={own ? 'Your own sign-in' : 'Credentials'} description={own
       ? `Each person reads ${connection.provider} through their own account, so what you give here is yours: nobody else reads through it. Sealed when saved; Silo never shows a secret again.`
       : `${AUTH[setup.auth.strategy]}. Sealed when saved: Silo shows only the last four characters of a secret, never the secret.`}>
+      <ScopesLeftOut connection={connection} />
       {signedIn !== 'yes' ? <SetItUp connection={connection} setup={setup} /> : null}
       {signedIn !== 'yes' ? <BeforeYouConnect connectionId={connection.id} setup={setup} /> : null}
       {OAUTH_SIGN_IN.has(setup.auth.strategy) ? (

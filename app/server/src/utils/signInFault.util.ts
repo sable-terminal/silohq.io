@@ -94,6 +94,15 @@ export function signInFault(input: { error?: string | undefined; said?: string |
   return fault('unknown');
 }
 
+/**
+ * D434: which of the scopes asked for what a system said names, as whole words (crm.objects.emails.read, not a part of a
+ * longer name): the ones a refusal is about, such as a scope it withholds.
+ */
+export function scopesNamed(said: string, asked: readonly string[]): string[] {
+  const words = new Set(said.split(/[\s"'“”‘’`,;()[\]{}<>]+/).map((w) => w.replace(/[.:!?]+$/, '')).filter((w) => w !== ''));
+  return [...new Set(asked)].filter((s) => words.has(s));
+}
+
 /** What the person is told a refusal of theirs needs, in a sentence. */
 export const PERSON_FIX: Readonly<Record<Exclude<SignInFaultWhy, 'scope' | 'authorise'>, string>> = {
   declined: 'Access was not allowed at the provider. Sign in again and allow it.',
@@ -102,5 +111,14 @@ export const PERSON_FIX: Readonly<Record<Exclude<SignInFaultWhy, 'scope' | 'auth
   redirect: 'The app at the provider does not have Silo\'s return address. Add the return address shown to the app, then sign in again.',
   grant: 'The sign-in expired or was used already. Sign in again.',
   unknown: 'The provider refused the sign-in. Sign in again; if it is refused again, check the app or keys at the provider.',
-  restricted: 'The provider does not let this app have a scope Silo asks for until it allows it, as it says. Ask the provider for access to that scope; if you would rather connect without it, raise a ticket.',
+  restricted: 'The provider does not let this app have a scope Silo asks for until it allows it, as it says, and did not say which. Ask the provider for access to it; to connect without it, raise a ticket naming the scope.',
 };
+
+/**
+ * D434: what the person is told of scopes a system withholds that it named: ask it for them, or connect without them,
+ * leaving out the records that need them (the person chooses; setScopesLeftOut).
+ */
+export function withheldFix(provider: string, scopes: readonly string[], connecting: 'set it up' | 'sign in'): string {
+  const them = scopes.length === 1 ? 'it' : 'them';
+  return `${provider} does not let this app have ${scopes.join(', ')} until it allows ${them}. Ask ${provider} for access to ${them}, or ${connecting} without ${them}: Silo then leaves out the records that need ${them}, and its test names them.`;
+}

@@ -5587,6 +5587,13 @@ create table connect.connections (
   auth_option                    text check (auth_option is null or auth_option ~ '^[a-z][a-z0-9_]{0,62}$'),
   auth_option_set_by             uuid,
   auth_option_set_at             timestamptz,
+  -- D434: scopes the system withholds from this connection's app or account until it allows them, which its person chose
+  -- to connect without: never asked for when it signs in or is set up, and what needs them is left out and named.
+  scopes_left_out                text[] not null default '{}'
+                                   check (cardinality(scopes_left_out) <= 20
+                                          and octet_length(array_to_string(scopes_left_out, ' ')) <= 4000),
+  scopes_left_out_set_by         uuid,
+  scopes_left_out_set_at         timestamptz,
   status                         text not null default 'draft'
                                    check (status in ('draft', 'probing', 'verified', 'active', 'halted', 'revoked')),
   writes_enabled                 boolean not null default false,
@@ -5616,6 +5623,7 @@ create table connect.connections (
   foreign key (organisation_id, drafts_review_set_by) references iam.memberships (organisation_id, id),
   foreign key (organisation_id, sign_in_set_by) references iam.memberships (organisation_id, id),
   foreign key (organisation_id, auth_option_set_by) references iam.memberships (organisation_id, id),
+  foreign key (organisation_id, scopes_left_out_set_by) references iam.memberships (organisation_id, id),
   foreign key (organisation_id, created_by) references iam.memberships (organisation_id, id),
   constraint connections_created_by_service_principal_fkey
     foreign key (organisation_id, created_by_service_principal_id) references iam.service_principals (organisation_id, id),
@@ -5624,6 +5632,7 @@ create table connect.connections (
   check (num_nonnulls(created_by, created_by_service_principal_id) = 1),
   check (credential_custody = 'cell' or agent_pool_id is not null),
   check (auth_option is null or auth_option_set_at is not null),
+  check (cardinality(scopes_left_out) = 0 or scopes_left_out_set_at is not null),
   check ((policy_authority = 'delegated') = (policy_authority_granted_to is not null)),
   check (policy_authority = 'owner_set'
          or (policy_authority_set_by is not null and policy_authority_set_at is not null)),
@@ -5648,6 +5657,11 @@ comment on column connect.connections.physical_webhook is 'Webhook actions on th
 comment on column connect.connections.auth_option is
   'D430: the way of signing in this connection''s person chose, by name, from its manifest''s authOptions; null until '
   'chosen. Changing it revokes every credential the connection has, which belonged to the other way.';
+comment on column connect.connections.scopes_left_out is
+  'D434: scopes the system withholds from this connection''s app or account until it allows them (it said so, setting '
+  'up or signing in), which the person chose to connect without. manifestForConnection removes them from every way of '
+  'signing in, so they are never asked for; records that need them are left out by the test and named. Emptied to ask '
+  'for them again.';
 comment on column connect.connections.parameters is
   'The manifest''s declared connection parameters (a tenant subdomain, a region): public, never secret. Secrets '
   'are sealed in connect.connection_credentials.';

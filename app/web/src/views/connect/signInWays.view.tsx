@@ -35,10 +35,15 @@ export function needsWay(setup: Setup, connection: Pick<Connection, 'authOption'
   return setup.authOptions !== null && chosenWay(setup, connection) === undefined;
 }
 
-/** The setup form as the connection signs in: the way it chose, in place of the first. */
-export function wayOf(setup: Setup, connection: Pick<Connection, 'authOption'>): Setup {
+/**
+ * The setup form as the connection signs in: the way it chose, in place of the first; and (D434) asking for none of the
+ * scopes it connects without.
+ */
+export function wayOf(setup: Setup, connection: Pick<Connection, 'authOption' | 'scopesLeftOut'>): Setup {
   const way = chosenWay(setup, connection);
-  return way === undefined ? setup : { ...setup, auth: way.auth, signIn: way.signIn, guide: way.guide, setUp: way.setUp };
+  const as = way === undefined ? setup : { ...setup, auth: way.auth, signIn: way.signIn, guide: way.guide, setUp: way.setUp };
+  const out = new Set(connection.scopesLeftOut);
+  return as.signIn === null || !as.signIn.scopes.some((s) => out.has(s)) ? as : { ...as, signIn: { ...as.signIn, scopes: as.signIn.scopes.filter((s) => !out.has(s)) } };
 }
 
 /** What a way asks of the person, in a line. */
@@ -117,9 +122,11 @@ export function ChooseSignIn({ connection, setup, onChosen }: { connection: Conn
 export function SignInRefused({ connection }: { connection: Connection }) {
   const say = useToast();
   const report = useMutation('reportSignInRefusal', { invalidates: ['getBuild', 'listMyBackgroundJobs'] });
+  const leaveOut = useMutation('setConnectionScopesLeftOut', { invalidates: LEFT_OUT_READS });
   const [open, setOpen] = useState(false);
   const [said, setSaid] = useState('');
   const [answer, setAnswer] = useState<string | undefined>(undefined);
+  const [withheld, setWithheld] = useState<string[]>([]);
   const send = async () => {
     const r = await report.run({ params: { connectionId: connection.id }, body: { said } });
     if (!r.ok) return;
@@ -129,18 +136,32 @@ export function SignInRefused({ connection }: { connection: Connection }) {
       setSaid('');
     } else {
       setAnswer(r.data.fix ?? undefined);
+      setWithheld(r.data.withheld);
     }
+  };
+  // D434: a scope the provider withholds, named: signing in without it, the records that need it left out.
+  const without = async () => {
+    const r = await leaveOut.run({ params: { connectionId: connection.id }, body: { scopes: [...connection.scopesLeftOut, ...withheld], version: connection.version } });
+    if (!r.ok) return;
+    say(`Silo no longer asks ${connection.provider} for ${withheld.join(', ')}. Sign in again.`);
+    setOpen(false);
+    setSaid('');
+    setWithheld([]);
   };
   return (
     <>
-      <Button variant="ghost" size="sm" onClick={() => { setAnswer(undefined); setOpen(true); }}>{connection.provider} showed an error instead?</Button>
+      <Button variant="ghost" size="sm" onClick={() => { setAnswer(undefined); setWithheld([]); setOpen(true); }}>{connection.provider} showed an error instead?</Button>
       <Dialog open={open} onClose={() => setOpen(false)} title={`What did ${connection.provider} say?`}
         description={`Copy the message ${connection.provider} showed when it refused, and Silo works out what to change: its own connector, or something at ${connection.provider}.`}>
         <TextArea label="What it said" rows={4} value={said} onChange={(e) => setSaid(e.target.value)} hint="Leave out anything private: Silo needs only the message." />
         {answer !== undefined ? <p className={styles.muted} role="status">{answer}</p> : null}
         {report.error !== undefined ? <ErrorMessage error={report.error} /> : null}
+        {leaveOut.error !== undefined ? <ErrorMessage error={leaveOut.error} /> : null}
         <FormActions>
-          <Button variant="primary" pending={report.pending} blocked={report.blocked} disabled={said.trim() === ''} onClick={() => void send()}>Work out what to change</Button>
+          {withheld.length > 0 ? (
+            <Button variant="primary" pending={leaveOut.pending} blocked={leaveOut.blocked} onClick={() => void without()}>Sign in without {withheld.join(', ')}</Button>
+          ) : null}
+          <Button variant={withheld.length > 0 ? 'secondary' : 'primary'} pending={report.pending} blocked={report.blocked} disabled={said.trim() === ''} onClick={() => void send()}>Work out what to change</Button>
         </FormActions>
       </Dialog>
     </>
@@ -157,6 +178,7 @@ export function SetItUp({ connection, setup }: { connection: Connection; setup: 
   const say = useToast();
   const where = useQuery('getSetupEnvironment', {}, { staleMs: 10 * 60_000 });
   const start = useMutation('provisionConnection', { invalidates: ['listMyBackgroundJobs'] });
+  const leaveOut = useMutation('setConnectionScopesLeftOut', { invalidates: LEFT_OUT_READS });
   const job = useJobFor('connector_sign_in_setup', 'connectionId', connection.id);
   const [values, setValues] = useState<Record<string, string>>({});
   const offer = setup.setUp;
@@ -171,11 +193,17 @@ export function SetItUp({ connection, setup }: { connection: Connection; setup: 
       return [];
     }
   })();
-  const run = async () => {
+  // D434: scopes the provider said it withholds until it allows them, which the connection does not do without yet.
+  const withheld = result?.['outcome'] === 'failed' ? (text(result['withheld']) ?? '').split(' ').filter((s) => s !== '' && !connection.scopesLeftOut.includes(s)) : [];
+  const run = async (without: string[]) => {
+    if (without.length > 0) {
+      const l = await leaveOut.run({ params: { connectionId: connection.id }, body: { scopes: [...connection.scopesLeftOut, ...without], version: connection.version } });
+      if (!l.ok) return;
+    }
     const r = await start.run({ params: { connectionId: connection.id }, body: { values } });
     if (r.ok) {
       setValues({});
-      say(`Silo is setting it up at ${connection.provider}. You can leave this page: you are told when it is done.`);
+      say(`Silo is setting it up at ${connection.provider}${without.length > 0 ? ` without ${without.join(', ')}` : ''}. You can leave this page: you are told when it is done.`);
     }
   };
   const ready = offer.signIn.every((f) => (values[f.name] ?? '').trim() !== '');
@@ -214,9 +242,16 @@ export function SetItUp({ connection, setup }: { connection: Connection; setup: 
             <TextField key={f.name} label={f.label} type="password" autoComplete="new-password" spellCheck={false} value={values[f.name] ?? ''}
               onChange={(e) => setValues({ ...values, [f.name]: e.target.value })} hint={f.hint ?? undefined} />
           ))}
+          {withheld.length > 0 ? (
+            <p className={styles.muted}>To set it up without {withheld.length === 1 ? 'it' : 'them'}, give the tool what it needs again: Silo never keeps it.</p>
+          ) : null}
+          {leaveOut.error !== undefined ? <ErrorMessage error={leaveOut.error} /> : null}
           {start.error !== undefined ? <ErrorMessage error={start.error} /> : null}
           <FormActions>
-            <Button variant="primary" pending={start.pending} blocked={start.blocked} disabled={!ready} onClick={() => void run()}>Set it up for me</Button>
+            {withheld.length > 0 ? (
+              <Button variant="primary" pending={leaveOut.pending || start.pending} blocked={leaveOut.blocked || start.blocked} disabled={!ready} onClick={() => void run(withheld)}>Set it up without {withheld.join(', ')}</Button>
+            ) : null}
+            <Button variant={withheld.length > 0 ? 'secondary' : 'primary'} pending={withheld.length === 0 && start.pending} blocked={start.blocked} disabled={!ready} onClick={() => void run([])}>{withheld.length > 0 ? 'Try again' : 'Set it up for me'}</Button>
           </FormActions>
         </div>
       ) : null}
@@ -224,3 +259,35 @@ export function SetItUp({ connection, setup }: { connection: Connection; setup: 
   );
 }
 
+// What changes when the scopes a connection connects without change: the connection, and the form drawn from it.
+const LEFT_OUT_READS = ['getConnection', 'listConnections', 'getOAuthReadiness'] as const;
+
+/**
+ * D434: the scopes this connection connects without, which its provider withholds from its app until it allows them, as
+ * its person chose: never asked for, and the records that need them left out. Asked for again once the provider allows.
+ */
+export function ScopesLeftOut({ connection }: { connection: Connection }) {
+  const say = useToast();
+  const change = useMutation('setConnectionScopesLeftOut', { invalidates: LEFT_OUT_READS });
+  const scopes = connection.scopesLeftOut;
+  if (scopes.length === 0) return null;
+  const them = scopes.length === 1 ? 'it' : 'them';
+  const again = async () => {
+    const r = await change.run({ params: { connectionId: connection.id }, body: { scopes: [], version: connection.version } });
+    if (r.ok) say(`Silo asks ${connection.provider} for ${scopes.join(', ')} again from the next time it signs in or is set up.`);
+  };
+  return (
+    <Panel>
+      <h3 className={styles.subheading}>Connected without {scopes.join(', ')}</h3>
+      <p className={styles.muted}>
+        {connection.provider} said it does not let this app have {scopes.length === 1 ? 'this scope' : 'these scopes'} until it allows {them}, so, as you chose,
+        Silo does not ask for {them} and leaves out the records that need {them}. Once {connection.provider} allows {them}, ask for {them} again, sign in or set it
+        up again, then press Read it again on the connection&rsquo;s Overview.
+      </p>
+      {change.error !== undefined ? <ErrorMessage error={change.error} /> : null}
+      <FormActions>
+        <Button pending={change.pending} blocked={change.blocked} onClick={() => void again()}>Ask for {them} again</Button>
+      </FormActions>
+    </Panel>
+  );
+}

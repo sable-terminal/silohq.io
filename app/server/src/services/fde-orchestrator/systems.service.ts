@@ -41,7 +41,7 @@ export async function awaitingCredential(db: Queryable, connectionId: string): P
   const connection = await connectionRepo.findById(db, connectionId);
   const manifest = connection === undefined ? undefined : await connectorManifestRepo.findById(db, connection.manifestId);
   const parsed = manifest === undefined ? undefined : manifestSchema.safeParse(manifest.document);
-  return parsed?.success === true && manifestForConnection(parsed.data, connection?.authOption ?? null).auth.strategy !== 'none';
+  return parsed?.success === true && manifestForConnection(parsed.data, connection ?? null).auth.strategy !== 'none';
 }
 
 const view = async (db: Queryable, s: FdeEngagementSystem): Promise<SystemView> => ({

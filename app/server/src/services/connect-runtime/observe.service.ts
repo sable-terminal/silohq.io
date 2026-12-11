@@ -127,7 +127,7 @@ export async function observeObject(deps: RuntimeDeps, caller: Caller, input: { 
   if (connection.status === 'revoked') throw new AppError('forbidden', 'the connection is revoked', { code: 'connection.revoked' });
   if (connection.status === 'halted') throw new AppError('forbidden', 'the connection is halted and serves nothing', { code: 'connection.halted' });
 
-  const manifest = manifestForConnection(manifestSchema.parse(manifestRow.document), connection.authOption);
+  const manifest = manifestForConnection(manifestSchema.parse(manifestRow.document), connection);
   const object = manifest.objects.find((o) => o.name === input.object);
   if (object === undefined) {
     throw new AppError('not_found', `the manifest declares no object ${input.object}`, { code: 'connect.object_unknown', details: { object: input.object } });

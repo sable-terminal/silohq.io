@@ -161,6 +161,7 @@ function modelAnswer(body: string): unknown {
 
 let ledger: { server: Server; url: string };
 let tasks: { server: Server; url: string };
+let withholdTasks = false;
 let model: { server: Server; url: string };
 const modelRequests: string[] = [];
 const charges: unknown[] = [];
@@ -188,7 +189,12 @@ before(async () => {
       siteRead.push(url.pathname);
       return [200, SITE[url.pathname]!, 'text/html'];
     }
-    if (req.headers['x-api-key'] !== 'key_tasks') return [401, { error: 'unauthorised' }];
+    // The key as written, or in the header D431's correction sends it in.
+    if (req.headers['x-api-key'] !== 'key_tasks' && req.headers['x-tasks-key'] !== 'key_tasks') return [401, { error: 'unauthorised' }];
+    // D434: a scope the system withholds from this app, as HubSpot says it.
+    if (withholdTasks && url.pathname === '/api/tasks') {
+      return [403, { status: 'error', message: 'This app hasn\'t been granted all required scopes to make this call.', requiredGranularScopes: ['tasks.read'] }];
+    }
     if (url.pathname === '/api/projects') return numberedPage(PROJECTS, url);
     if (url.pathname === '/api/tasks') return numberedPage(TASKS, url);
     return [404, { error: 'not found' }];
@@ -715,7 +721,7 @@ describe('from pasted documentation, the model writing the manifest (Tasks; D364
     const out = await gateway().call(repairSignIn, {
       params: { connectionId: build.connectionId }, body: { said: 'The scope tasks.read is no longer available: send the key as X-Tasks-Key.', source: 'person' },
     }, cell.as(member));
-    assert.deepEqual(out, { outcome: 'repairing', fix: null });
+    assert.deepEqual(out, { outcome: 'repairing', fix: null, withheld: [] });
     let after = before;
     for (let i = 0; i < 600 && JSON.stringify(after.auth) === JSON.stringify(before.auth); i++) {
       await sleep(100);
@@ -729,6 +735,28 @@ describe('from pasted documentation, the model writing the manifest (Tasks; D364
     const last = view.stages.at(-1)!;
     assert.deepEqual([last.stage, last.status, (last.errors as { code: string }).code], ['probe', 'failed', 'build.sign_in_corrected']);
     assert.deepEqual((last.findings as { signIn: { changes: string[] } }).signIn.changes, ['it asks for corrected keys']);
+  });
+
+  test('D434: what needs a scope the connection connects without is left out by its read and named, never sent to be corrected', async () => {
+    // The person chose to connect without tasks.read, which the system withholds (kept as setConnectionScopesLeftOut keeps it).
+    await cell.migrate.query(`update connect.connections set scopes_left_out = '{tasks.read}', scopes_left_out_set_by = $2, scopes_left_out_set_at = now() where id = $1`,
+      [build.connectionId, member.membershipId]);
+    withholdTasks = true;
+    try {
+      const asked = modelRequests.length;
+      const stages = (await gateway().call(getBuild, { params: { connectionId: build.connectionId } }, cell.as(member))).stages.length;
+      await gateway().call(probeBuild, { params: { connectionId: build.connectionId } }, { ...cell.as(member), idempotencyKey: uuidv7() });
+      const view = await settled(build.connectionId, member);
+      const probe = view.stages.slice(stages).find((s) => s.stage === 'probe')!;
+      assert.equal(probe.status, 'completed', JSON.stringify(probe.errors));
+      assert.deepEqual((probe.findings as { dropped: { object: string; reason: string; scopes?: string[] }[] }).dropped.map((d) => [d.object, d.reason, d.scopes]),
+        [['tasks', 'scope_left_out', ['tasks.read']]]);
+      assert.equal(modelRequests.slice(asked).some((r) => r.includes('What Silo found when it read it') || r.includes('What the system said when signing in')), false,
+        'neither the connector nor its sign-in is corrected for it');
+      assert.deepEqual((await currentManifest(build.connectionId, member)).objects.map((o) => o.name), ['projects'], 'left out of what it reads');
+    } finally {
+      withholdTasks = false;
+    }
   });
 
   test('D368: from an address, every page of its section is read and the connector written in the background, each step said; the maker as the documentation names it', async () => {

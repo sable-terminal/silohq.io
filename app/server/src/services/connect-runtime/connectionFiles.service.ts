@@ -30,7 +30,7 @@ export async function readConnectionFiles(deps: RuntimeDeps, caller: Caller, inp
   if (connection.status !== 'active') {
     throw new AppError('conflict', `a ${connection.status} connection does not answer`, { code: 'connection.not_active', details: { status: connection.status } });
   }
-  const manifest = manifestForConnection(manifestSchema.parse(manifestRow.document), connection.authOption);
+  const manifest = manifestForConnection(manifestSchema.parse(manifestRow.document), connection);
   const operation = input.operation;
   if (operation.kind === 'content') return restContent(deps, caller, { connection, manifest, operation });
   if (manifest.protocol.kind !== 'sftp' && manifest.protocol.kind !== 'file_share') {

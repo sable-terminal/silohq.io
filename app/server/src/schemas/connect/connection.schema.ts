@@ -32,6 +32,9 @@ const columns = {
   authOption: column.text({ pattern: /^[a-z][a-z0-9_]{0,62}$/su }).nullable(),
   authOptionSetBy: column.uuid().nullable(),
   authOptionSetAt: column.timestamptz().nullable(),
+  scopesLeftOut: column.array(column.text(), { maxItems: 20 }),
+  scopesLeftOutSetBy: column.uuid().nullable(),
+  scopesLeftOutSetAt: column.timestamptz().nullable(),
   status: z.enum(['draft', 'probing', 'verified', 'active', 'halted', 'revoked']),
   writesEnabled: column.bool(),
   maxPhysicalWritesPerMinute: column.int4({ gt: 0 }).nullable(),
@@ -80,6 +83,9 @@ export const newConnectionSchema = z.strictObject({
   authOption: columns.authOption.exactOptional(),
   authOptionSetBy: columns.authOptionSetBy.exactOptional(),
   authOptionSetAt: columns.authOptionSetAt.exactOptional(),
+  scopesLeftOut: columns.scopesLeftOut.exactOptional(),
+  scopesLeftOutSetBy: columns.scopesLeftOutSetBy.exactOptional(),
+  scopesLeftOutSetAt: columns.scopesLeftOutSetAt.exactOptional(),
   status: columns.status.exactOptional(),
   writesEnabled: columns.writesEnabled.exactOptional(),
   maxPhysicalWritesPerMinute: columns.maxPhysicalWritesPerMinute.exactOptional(),
@@ -122,6 +128,9 @@ export const connectionChangesSchema = z.strictObject({
   authOption: columns.authOption.exactOptional(),
   authOptionSetBy: columns.authOptionSetBy.exactOptional(),
   authOptionSetAt: columns.authOptionSetAt.exactOptional(),
+  scopesLeftOut: columns.scopesLeftOut.exactOptional(),
+  scopesLeftOutSetBy: columns.scopesLeftOutSetBy.exactOptional(),
+  scopesLeftOutSetAt: columns.scopesLeftOutSetAt.exactOptional(),
   status: columns.status.exactOptional(),
   writesEnabled: columns.writesEnabled.exactOptional(),
   maxPhysicalWritesPerMinute: columns.maxPhysicalWritesPerMinute.exactOptional(),
@@ -136,3 +145,6 @@ export const connectionChangesSchema = z.strictObject({
   parameters: columns.parameters.exactOptional(),
   version: columns.version.exactOptional(),
 }) satisfies z.ZodType<ConnectionChanges>;
+
+// Checked by the database only (no Zod translation):
+// - scopes_left_out: CHECK (((cardinality(scopes_left_out) <= 20) AND (octet_length(array_to_string(scopes_left_out, ' '::text)) <= 4000)))

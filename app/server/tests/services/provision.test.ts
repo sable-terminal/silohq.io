@@ -6,7 +6,7 @@
 import assert from 'node:assert/strict';
 import { after, before, describe, test } from 'node:test';
 import { manifestSchema } from '../../src/contracts/connect/manifest.contract.ts';
-import { createConnection } from '../../src/contracts/connect-registry/connection.contract.ts';
+import { createConnection, getConnection, setConnectionScopesLeftOut } from '../../src/contracts/connect-registry/connection.contract.ts';
 import { createConnector, createManifestVersion, getConnectorSetup } from '../../src/contracts/connect-registry/connector.contract.ts';
 import { getSetupEnvironment, provisionConnection } from '../../src/contracts/connector-builder/build.contract.ts';
 import type { ServiceClient } from '../../src/infra/serviceClient.infra.ts';
@@ -161,5 +161,34 @@ describe('set it up for me', () => {
     const plain = await connectionWith({ strategy: 'bearer', fields: [{ name: 'token', kind: 'secret', label: 'Token', role: 'token' }] });
     await assert.rejects(gateway.call(provisionConnection, { params: { connectionId: plain.connectionId }, body: { values: { personal_key: 'pk' } } }, cell.as(root)),
       { code: 'setup.not_offered' });
+  });
+
+  test('D434: a scope the provider withholds, named, is given back to choose; left out, it is never asked for; asked for again', async () => {
+    const { connectionId } = await connectionWith(APP);
+    answer = () => ({ ended: 'step_failed', install: { exitCode: 0, stderr: '' }, refused: [],
+      steps: [{ exitCode: 1, stdout: '', stderr: '✖ ERROR The scope deals.read isn\'t available to this app. If your app needs it, contact Example support to request access.' }] });
+    const first = await jobOf((await gateway.call(provisionConnection, { params: { connectionId }, body: { values: { personal_key: 'pk' } } }, cell.as(root))).jobId);
+    assert.equal(first.result['outcome'], 'failed');
+    assert.equal(first.result['withheld'], 'deals.read');
+    assert.match(first.result['fix']!, /^Example does not let this app have deals\.read until it allows it\. Ask Example for access to it, or set it up without it/);
+
+    const version = async () => (await gateway.call(getConnection, { params: { connectionId } }, cell.as(root))).version;
+    const leaveOut = async (scopes: string[]) => gateway.call(setConnectionScopesLeftOut, { params: { connectionId }, body: { scopes, version: await version() } }, cell.as(root));
+    await assert.rejects(leaveOut(['tickets.read']), { code: 'connection.scope_unknown' }, 'only a scope the connector asks for');
+    assert.deepEqual((await leaveOut(['deals.read'])).scopesLeftOut, ['deals.read']);
+
+    answer = () => done('{"app": {"clientId": "cid-43"}}');
+    const second = await jobOf((await gateway.call(provisionConnection, { params: { connectionId }, body: { values: { personal_key: 'pk' } } }, cell.as(root))).jobId);
+    assert.equal(second.result['outcome'], 'made', second.failure_message ?? '');
+    assert.deepEqual(runs.at(-1)!.steps, [{ kind: 'run', argv: ['app', 'create', '--redirect', 'https://cell.example/connect/oauth/', '--scopes', 'contacts.read', '--json'], cwd: undefined }],
+      'set up without it');
+
+    assert.deepEqual((await leaveOut([])).scopesLeftOut, [], 'asked for again');
+    await jobOf((await gateway.call(provisionConnection, { params: { connectionId }, body: { values: { personal_key: 'pk' } } }, cell.as(root))).jobId);
+    assert.deepEqual(runs.at(-1)!.steps[0], { kind: 'run', argv: ['app', 'create', '--redirect', 'https://cell.example/connect/oauth/', '--scopes', 'contacts.read deals.read', '--json'], cwd: undefined });
+
+    const events = (await cell.migrate.query(`select payload from platform.outbox where organisation_id = $1 and payload->>'event' = 'connection_scopes_left_out' order by seq`, [cell.org]))
+      .rows.map((r) => r.payload as { detail: Record<string, string> }).filter((p) => JSON.stringify(p).includes(connectionId)).map((p) => p.detail);
+    assert.deepEqual(events.map((d) => [d['from'], d['to']]), [['none', 'deals.read'], ['deals.read', 'none']]);
   });
 });

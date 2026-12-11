@@ -2,7 +2,7 @@
 
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { providerWords, signInFault } from '../../src/utils/signInFault.util.ts';
+import { providerWords, scopesNamed, signInFault, withheldFix } from '../../src/utils/signInFault.util.ts';
 
 test('the words kept: an OAuth description, a message, a list of errors; short, and nothing that could be a secret or a value', () => {
   assert.equal(providerWords({ error: 'invalid_scope', error_description: 'The scope tickets has been replaced by more specific scopes.' }),
@@ -45,4 +45,16 @@ test('whose it is: a scope the system no longer has, or one it needed and was no
   assert.deepEqual(signInFault({ said: 'Failed to establish tunnel to templates.example:443: HTTP/1.1 403 Forbidden' }), { whose: 'person', why: 'unknown' },
     'nothing of signing in');
   assert.deepEqual(signInFault({}), { whose: 'person', why: 'unknown' });
+});
+
+test('D434: the scopes asked for that a refusal names, as whole names; what the person is told of ones withheld', () => {
+  const asked = ['crm.objects.emails', 'crm.objects.emails.read', 'crm.objects.contacts.read'];
+  assert.deepEqual(scopesNamed('✖ ERROR The scope crm.objects.emails.read isn\'t available to this app.', asked), ['crm.objects.emails.read'],
+    'its full stop is not part of it, and a shorter name inside it is not named');
+  assert.deepEqual(scopesNamed('This app hasn\'t been granted all required scopes to make this call. (scopes: crm.objects.contacts.read)', asked), ['crm.objects.contacts.read']);
+  assert.deepEqual(scopesNamed('The scope "crm.objects.emails" requires approval', asked), ['crm.objects.emails']);
+  assert.deepEqual(scopesNamed('This scope requires approval', asked), [], 'not named');
+  assert.equal(withheldFix('HubSpot', ['crm.objects.emails.read'], 'set it up'),
+    'HubSpot does not let this app have crm.objects.emails.read until it allows it. Ask HubSpot for access to it, or set it up without it: Silo then leaves out the records that need it, and its test names them.');
+  assert.match(withheldFix('HubSpot', ['a.read', 'b.read'], 'sign in'), /a\.read, b\.read until it allows them\. Ask HubSpot for access to them, or sign in without them/);
 });
