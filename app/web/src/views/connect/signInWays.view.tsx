@@ -217,7 +217,7 @@ export function SetItUp({ connection, setup }: { connection: Connection; setup: 
       {working ? <p className={styles.muted} role="status">Setting it up at {connection.provider}&hellip;</p> : null}
       {result !== undefined && result !== null && result['outcome'] === 'made' ? (
         <div className={styles.stack} role="status">
-          <p>Made at {connection.provider}: {text(result['made']) ?? 'what this way needs'}.</p>
+          <p>{text(result['made']) !== undefined ? `Made at ${connection.provider}: ${text(result['made'])}.` : `Set up at ${connection.provider}.`}{asked.length > 0 ? ' Still needed from you:' : ''}</p>
           {text(result['clientId']) !== undefined ? (
             <div className={styles.secret}>
               <span className={styles.secretLabel}>Its client ID</span>
@@ -227,7 +227,7 @@ export function SetItUp({ connection, setup }: { connection: Connection; setup: 
           ) : null}
           {asked.length > 0 ? (
             <ul className={styles.plainList} aria-label="Still needed from you">
-              {asked.map((a, i) => <li key={i}>{a.into === 'client_secret' ? 'The app\'s client secret' : a.into === 'client_id' ? 'The app\'s client ID' : a.field}: {a.where}</li>)}
+              {asked.map((a, i) => <li key={i}><strong>{a.into === 'client_secret' ? 'The app\'s client secret' : a.into === 'client_id' ? 'The app\'s client ID' : setup.auth.fields.find((f) => f.name === a.field)?.label ?? a.field}</strong>: {a.where}</li>)}
             </ul>
           ) : null}
         </div>
