@@ -138,6 +138,8 @@ export const connectorSetupView = z.object({
     name: z.string(), label: z.string().nullable(), identifier: z.array(z.string()),
     fields: z.array(z.object({ name: z.string(), type: z.enum(FIELD_TYPES) })),
     writes: z.array(z.enum(['create', 'update', 'delete'])),
+    /** D439: its bulk interface, many records to a request or import jobs; null where it declares none. */
+    bulk: z.enum(['batch', 'job']).nullable(),
   })),
   /** D367: an OAuth sign-in's server (its token endpoint's origin) and scopes, for registering an application for it. */
   signIn: setupSignIn,

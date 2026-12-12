@@ -14,8 +14,8 @@ import { callModel, outputSpec, parseOutput } from '../../contracts/model-gatewa
 import type { ServiceClient } from '../../infra/serviceClient.infra.ts';
 import { withoutValuePatterns } from '../../utils/redaction.util.ts';
 import type { Call } from '../visual-builder/versions.service.ts';
-import { GUIDE_INSTRUCTIONS, PROVISION_INSTRUCTIONS, WRITE_INSTRUCTIONS } from './manifestGuide.service.ts';
-import { writtenManifest, writtenProvision } from './writtenManifest.service.ts';
+import { BULK_INSTRUCTIONS, GUIDE_INSTRUCTIONS, PROVISION_INSTRUCTIONS, WRITE_INSTRUCTIONS } from './manifestGuide.service.ts';
+import { writtenBulk, writtenManifest, writtenProvision } from './writtenManifest.service.ts';
 
 /** What the model answers. No defaults: an output schema may not carry one (spec 62.3). */
 export const writtenSchema = z.strictObject({
@@ -195,5 +195,34 @@ export async function writeProvision(services: ServiceClient, call: Call, input:
     },
   }, { ...call, timeoutMs: 180_000 });
   const parsed = parseOutput(provisionAnswerSchema, result.output);
+  return { ...parsed, read: parsed.read.slice(0, 6) };
+}
+
+/** D439: each object's bulk interface, from the system's pages about it; pages to read first; or what is missing. */
+export const bulkAnswerSchema = z.strictObject({
+  bulk: z.array(writtenBulk).max(50),
+  read: z.array(z.string().max(4_000)),
+  missing: z.string().max(4_000).nullable(),
+});
+export type BulkAnswer = z.infer<typeof bulkAnswerSchema>;
+
+/**
+ * D439: how Silo writes each object's records many at a time through the system's own bulk interface, written from the
+ * system's pages only, given with the objects (their fields and where each sits) and the addresses the pages link to.
+ */
+export async function writeBulk(services: ServiceClient, call: Call, input: {
+  system: string; provider: string; objects: string; documentation: readonly Page[]; links: readonly string[];
+}): Promise<BulkAnswer> {
+  const listed = input.links.length === 0 ? [] : pagesOf('Other pages they link to', input.links.slice(0, 300).join('\n'));
+  const result = await services.call(callModel, {
+    body: {
+      role: 'connector_generation',
+      instructions: BULK_INSTRUCTIONS,
+      vocabulary: { documentation: within([...pagesOf('The connector\'s objects', input.objects), ...input.documentation.slice(0, MAX_PAGES), ...listed], REQUEST_TEXT_BYTES).slice(0, 100) },
+      question: `Write how Silo writes many records at a time to ${input.system.slice(0, 200)} at ${input.provider.slice(0, 200)} through its own bulk interface, from the pages given.`,
+      output: outputSpec('connector_bulk', bulkAnswerSchema),
+    },
+  }, { ...call, timeoutMs: 180_000 });
+  const parsed = parseOutput(bulkAnswerSchema, result.output);
   return { ...parsed, read: parsed.read.slice(0, 6) };
 }

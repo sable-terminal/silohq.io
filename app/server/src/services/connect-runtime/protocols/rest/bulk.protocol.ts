@@ -101,14 +101,16 @@ export async function bulkBatch(ctx: ReadContext, bulk: BulkWrite, operation: Bu
 export function uploadText(object: ManifestObject, upload: NonNullable<BulkWrite['job']>['upload'], records: readonly BulkRecord[]): string {
   const given = new Set(records.flatMap((r) => Object.keys(r.values)));
   const columns = upload.columns ?? [...object.fields.map((f) => f.name).filter((n) => given.has(n)), ...[...given].filter((n) => !object.fields.some((f) => f.name === n))];
+  // D439: each field under the system's own name for it, where the declaration gives one.
+  const named = (c: string) => upload.names?.[c] ?? c;
   if (upload.format === 'ndjson') {
-    return records.map((r) => JSON.stringify({ [upload.ref]: r.ref, ...Object.fromEntries(columns.map((c) => [c, r.values[c] ?? null])) })).join('\n') + '\n';
+    return records.map((r) => JSON.stringify({ [upload.ref]: r.ref, ...Object.fromEntries(columns.map((c) => [named(c), r.values[c] ?? null])) })).join('\n') + '\n';
   }
   const cell = (v: unknown): string => {
     const s = v === null || v === undefined ? '' : typeof v === 'object' ? JSON.stringify(v) : String(v);
     return /[",\r\n]/.test(s) || s !== s.trim() ? `"${s.replaceAll('"', '""')}"` : s;
   };
-  return [[upload.ref, ...columns].map(cell).join(','), ...records.map((r) => [r.ref, ...columns.map((c) => r.values[c])].map(cell).join(','))].join('\n') + '\n';
+  return [[upload.ref, ...columns.map(named)].map(cell).join(','), ...records.map((r) => [r.ref, ...columns.map((c) => r.values[c])].map(cell).join(','))].join('\n') + '\n';
 }
 
 /** A job started: created, its records uploaded, closed. Its id, for checking and reading it later. */

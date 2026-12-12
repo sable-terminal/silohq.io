@@ -5,7 +5,7 @@
 // reason code; a step that cannot run (the object does not declare the operation) is not
 // applicable, never passed.
 
-import { prepareWrites, readRecords, writeRecords, type WriteResult } from '../../contracts/connect-runtime/write.contract.ts';
+import { bulkWrite, prepareWrites, readRecords, writeRecords, type WriteResult } from '../../contracts/connect-runtime/write.contract.ts';
 import { signSandboxWriteGrant } from '../../contracts/actions/grant.contract.ts';
 import type { ConformanceTest } from '../../contracts/conformance/conformance.contract.ts';
 import { SUITE_VERSION } from '../../contracts/conformance/conformance.contract.ts';
@@ -140,6 +140,46 @@ export function createWriteClass(deps: { databases: Databases; services: Service
             started = performance.now();
             const deleted = await write({ operation: 'delete', identifier: created.identifier });
             record('undo', deleted.outcome === 'applied' && await readBack(created.identifier, []) === null ? 'passed' : 'failed', started, deleted.error?.code ?? null);
+          }
+          // D439: a bulk interface is used by a load only once the same record has been written through it, read back and removed.
+          const bulk = object.writes.bulk;
+          if (bulk !== undefined && bulk.operations.includes('create')) {
+            const started = performance.now();
+            const ref = `wt${uuidv7().slice(-12)}`;
+            const target = { connectionId, object: object.name };
+            const opts = { ...options(ctx), timeoutMs: 260_000 };
+            let outcome: { outcome: string; identifier: string | null; error: string | null } | undefined;
+            try {
+              if (bulk.batch !== undefined) {
+                outcome = (await deps.services.call(bulkWrite, { body: { step: 'batch', ...target, operation: 'create', records: [{ ref, values: input.create as never }] } }, opts))
+                  .outcomes.find((o) => o.ref === ref);
+              } else {
+                const job = (await deps.services.call(bulkWrite, { body: { step: 'start', ...target, operation: 'create', records: [{ ref, values: input.create as never }] } }, opts)).job!;
+                // A one-record job is waited on for at most two minutes here; a slower system is tried again later.
+                const interval = (bulk.job!.wait.intervalSeconds ?? 5) * 1000;
+                for (let waited = 0; ; waited += interval) {
+                  const state = (await deps.services.call(bulkWrite, { body: { step: 'check', ...target, job } }, opts)).state;
+                  if (state !== 'running') break;
+                  if (waited >= 120_000) throw new AppError('timeout', 'the import job did not finish in time', { code: 'bulk.job_slow' });
+                  await new Promise((resolve) => setTimeout(resolve, interval));
+                }
+                outcome = (await deps.services.call(bulkWrite, { body: { step: 'results', ...target, job } }, opts)).outcomes.find((o) => o.ref === ref);
+              }
+            } catch (error) {
+              if (!(error instanceof AppError)) throw error;
+              record('bulk_create', 'failed', started, error.code);
+              outcome = undefined;
+            }
+            if (outcome !== undefined) {
+              if (outcome.outcome !== 'applied' || outcome.identifier === null) {
+                record('bulk_create', 'failed', started, outcome.error === null ? 'no_identifier' : 'refused');
+              } else {
+                record('bulk_create', matches(await readBack(outcome.identifier, Object.keys(input.create)), input.create) ? 'passed' : 'failed', started, null);
+                const undoStarted = performance.now();
+                const removed = await write({ operation: 'delete', identifier: outcome.identifier });
+                record('bulk_undo', removed.outcome === 'applied' && await readBack(outcome.identifier, []) === null ? 'passed' : 'failed', undoStarted, removed.error?.code ?? null);
+              }
+            }
           }
         }
       } else if (object.writes?.update === undefined) {

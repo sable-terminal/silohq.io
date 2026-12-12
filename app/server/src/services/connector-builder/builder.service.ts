@@ -65,8 +65,8 @@ import { rawObject } from '../schema-inference/probeManifest.service.ts';
 import { fullIssues } from '../visual-builder/draft.service.ts';
 import { derivedKey, sandboxOn, saveVersion, toProbing, type Call, type SandboxSpec } from '../visual-builder/versions.service.ts';
 import { compileDraft, draftSchema, type Draft } from './draft.service.ts';
-import { pagesOf, within, writeGuide, writeManifest, writeProvision, MAX_PAGES, type Feedback, type Page, type Written } from './model.service.ts';
-import { provisionOf, toManifestDocument, toWritten, type WrittenManifest } from './writtenManifest.service.ts';
+import { pagesOf, within, writeBulk, writeGuide, writeManifest, writeProvision, MAX_PAGES, type Feedback, type Page, type Written } from './model.service.ts';
+import { bulkOf, provisionOf, toManifestDocument, toWritten, type WrittenManifest } from './writtenManifest.service.ts';
 import { draftFromOpenApi, parseOpenApi } from './openapi.service.ts';
 import { importGraphql, importWsdl } from '../visual-builder/import.service.ts';
 import { importOdataMetadata } from '../visual-builder/odataImport.service.ts';
@@ -246,6 +246,11 @@ const TOOL_PATH = /(^|[/_-])(cli|command[-_]?line|commands)([/_.-]|$)/i;
 const UNATTENDED_PATH = /(github[-_]actions|continuous[-_]integration|(^|[/_-])ci([/_-]|$)|environment[-_]variables)/i;
 /** D433: tool pages read for the setup steps at most, those pointing to them given too, and pages the writer may ask for, once. */
 const TOOL_PAGES = 10;
+/** D439: pages about a bulk interface, by their addresses, and the words that say a page holds one. */
+const BULK_PATH = /(bulk|batch|import|ingest|async|mass[-_]|multiple|upsert)/i;
+const BULK_WORDS = /\b(bulk|batch(es)?|import (job|api)|ingest|create ?multiple|upsert ?multiple|mass (create|insert))\b/i;
+const BULK_PAGES = 8;
+const BULK_ASKED = 6;
 const TOOL_POINTING = 4;
 const TOOL_ASKED = 6;
 /** D433: corrections of setup steps or their sign-in in one run of "Set it up for me", each run again after. */
@@ -734,12 +739,23 @@ export function createConnectorBuilder(deps: BuilderDeps) {
     const out = await writeChecked(ctx, { name: live.manifest.identity.name, provider: live.manifest.identity.provider, baseUrl: live.manifest.transport.baseUrl ?? undefined },
       found.documentation);
     if (out.manifest === undefined) return;
-    const kept = { ...withoutSignIn(out.manifest), identity: live.manifest.identity, transport: live.manifest.transport, ...signInOf(live.manifest) } as Manifest;
-    const { manifest, issues } = fullIssues(kept);
-    if (manifest === undefined) {
-      deps.logger.warn('the rewritten connector did not hold together; the rebuild reads the first one', { event: 'build.rewrite_invalid', resourceId: connection.id, errorCode: issues[0]?.code ?? 'invalid' });
+    // What it writes is kept for each object still read (a person's writes, a bulk interface): a rebuild rewrites reads.
+    const liveWrites = new Map(live.manifest.objects.flatMap((o) => (o.writes === undefined ? [] : [[o.name, o.writes] as const])));
+    const rewritten = withoutSignIn(out.manifest);
+    const kept = {
+      ...rewritten, objects: rewritten.objects.map((o) => (o.writes === undefined && liveWrites.has(o.name) ? { ...o, writes: liveWrites.get(o.name)! } : o)),
+      identity: live.manifest.identity, transport: live.manifest.transport, ...signInOf(live.manifest),
+    } as Manifest;
+    const checked = fullIssues(kept);
+    if (checked.manifest === undefined) {
+      deps.logger.warn('the rewritten connector did not hold together; the rebuild reads the first one', { event: 'build.rewrite_invalid', resourceId: connection.id, errorCode: checked.issues[0]?.code ?? 'invalid' });
       return;
     }
+    // D439: how Silo loads into it in bulk, where its documentation says how (its first page read again for its links).
+    const home = found.written?.section?.address === undefined ? undefined : await pageAt(call(ctx), found.written.section.address);
+    const pages: ReadPage[] = [...(home === undefined ? [] : [home]),
+      ...found.documentation.map((p) => ({ url: '', title: p.title, text: p.text, headings: [], links: [], away: [] }))];
+    const manifest = (await bulkFromPages(ctx, live.manifest.identity.name, checked.manifest, pages, silent)).manifest;
     const saved = await saveVersion(deps.services, ctx, connection.connectorId, manifest, derivedKey(key, 'rewritten'), 'draft');
     const outcome = await deps.services.call(charge, {
       body: { operation: 'connector_generation', correlationId: connection.connectorId, connectorManifestId: saved.id },
@@ -1710,6 +1726,94 @@ export function createConnectorBuilder(deps: BuilderDeps) {
   }
 
   /**
+   * D439: how each object's records are written many at a time through the system's own bulk interface, from its pages
+   * (those whose addresses or words say bulk, batch or import, read from the documentation's links, and the
+   * documentation itself where it says so). The writer may ask for a page it was offered, once. An entry is kept only
+   * where every word of each path it names is in the pages, and the whole manifest holds with it (its expressions
+   * compiled): the writer never adds a host, a secret or a path from memory. Nothing here stops a draft. A bulk interface
+   * kept is used by a load only once the connection's write test has written, read back and removed a record through it.
+   */
+  async function bulkFromPages(ctx: Context | Call, system: string, manifest: Manifest, known: readonly ReadPage[], say: Say)
+    : Promise<{ manifest: Manifest; pages: string[] }> {
+    if (manifest.protocol.kind !== 'rest' || manifest.transport.viaAgent) return { manifest, pages: [] };
+    const objects = manifest.objects.filter((o) => o.source.kind === 'rest' && o.writes?.bulk === undefined && o.writes?.risk !== 'physical');
+    if (objects.length === 0) return { manifest, pages: [] };
+    const c = call(ctx);
+    const provider = manifest.identity.provider;
+    const onPath = (u: string) => {
+      try {
+        return BULK_PATH.test(new URL(u).pathname);
+      } catch {
+        return false;
+      }
+    };
+    const seen = new Set(known.map((p) => p.url));
+    const candidates = [...new Set(known.flatMap((p) => p.links))].filter((u) => !seen.has(u) && onPath(u)).slice(0, BULK_PAGES);
+    const read = (await Promise.all(candidates.map((u) => pageAt(c, u)))).filter((p): p is ReadPage => p !== undefined);
+    const about = [...read, ...known.filter((p) => onPath(p.url) || BULK_WORDS.test(p.text))];
+    if (about.length === 0) {
+      await say(`${provider}'s documentation shows no bulk interface: a load writes its records one at a time`);
+      return { manifest, pages: [] };
+    }
+    await say(`Reading ${provider}'s pages on writing many records at once, to load into it in bulk`);
+    const objectsText = objects.map((o) => {
+      const list = o.source.kind === 'rest' ? `${o.source.request.method} ${o.source.request.path}` : '';
+      return `${o.name}${o.label === undefined ? '' : ` (${o.label})`}, listed by ${list}; identified by ${o.identifier.join(', ')}; fields: ${o.fields.map((f) => `${f.name} (${f.type}${f.path !== undefined && f.path !== f.name ? `, at ${f.path}` : ''})`).join('; ')}`;
+    }).join('\n');
+    let given = [...about];
+    let answer: Awaited<ReturnType<typeof writeBulk>> | undefined;
+    for (let round = 0; round < 2; round++) {
+      const offered = new Set([...new Set(given.flatMap((p) => p.links))].filter((u) => !given.some((g) => g.url === u)));
+      try {
+        answer = await writeBulk(deps.services, c, { system, provider, objects: objectsText, documentation: packed(budgetedPages(given)), links: [...offered] });
+      } catch (error) {
+        if (!isAppError(error)) throw error;
+        deps.logger.failure('the bulk interface was not written', error, { event: 'build.bulk_failed' });
+        await say(`Could not write how Silo loads into ${provider} in bulk; a load writes its records one at a time`);
+        return { manifest, pages: given.map((p) => p.url) };
+      }
+      const asked = answer.read.map((u) => u.trim()).filter((u) => offered.has(u)).slice(0, BULK_ASKED);
+      if (answer.bulk.length > 0 || asked.length === 0 || round > 0) break;
+      await say(`To write ${provider}'s bulk interface, it asked to read ${asked.length} more ${asked.length === 1 ? 'page' : 'pages'}`);
+      given = [...(await Promise.all(asked.map((u) => pageAt(c, u)))).filter((p): p is ReadPage => p !== undefined), ...given];
+    }
+    if (answer === undefined || answer.bulk.length === 0) {
+      await say(`Silo found no bulk interface at ${provider}${answer?.missing ? `: ${answer.missing.slice(0, 200)}` : ''}; a load writes its records one at a time`);
+      return { manifest, pages: given.map((p) => p.url) };
+    }
+    // Every word of a path must be in the pages (a placeholder, or a version such as v60.0, aside).
+    const words = new Set(given.flatMap((p) => [p.text, ...p.links].join(' ').toLowerCase().split(/[^a-z0-9_.-]+/)).filter(Boolean));
+    const pathWords = (path: string) => path.split('/').filter((x) => x !== '' && !/^\{.*\}$/.test(x) && !/^v?\d+(\.\d+)*$/i.test(x) && !/^v\d/i.test(x))
+      .flatMap((x) => x.toLowerCase().split(/[^a-z0-9_.-]+/)).filter(Boolean);
+    let next = manifest;
+    for (const entry of answer.bulk) {
+      const index = next.objects.findIndex((o) => o.name === entry.object);
+      const object = next.objects[index];
+      if (object === undefined || !objects.some((o) => o.name === entry.object)) continue;
+      const bulk = bulkOf(entry);
+      const requests = [entry.batch?.request, entry.job?.create.request, entry.job?.upload.request, entry.job?.close?.request, entry.job?.wait.request,
+        ...(entry.job?.results.map((r) => r.request) ?? [])].filter((r): r is NonNullable<typeof r> => r !== undefined && r !== null);
+      const absent = requests.flatMap((r) => pathWords(r.path)).filter((w) => !words.has(w));
+      if (absent.length > 0) {
+        await say(`Silo did not keep the bulk interface written for ${object.label ?? object.name}: ${[...new Set(absent)].slice(0, 4).join(', ')} ${new Set(absent).size === 1 ? 'is' : 'are'} not in ${provider}'s pages`);
+        continue;
+      }
+      const writes = { ...(object.writes ?? { custom: [], risk: 'standard', bounds: { maxRows: 1_000 } }), bulk };
+      const candidate = { ...next, objects: next.objects.map((o, k) => (k === index ? { ...o, writes } : o)) };
+      const checked = fullIssues(candidate);
+      if (checked.manifest === undefined) {
+        const issue = checked.issues.find((i) => i.path.includes('bulk')) ?? checked.issues[0];
+        await say(`Silo did not keep the bulk interface written for ${object.label ?? object.name}: it does not hold (${issue?.path ?? ''}: ${issue?.message ?? 'invalid'})`);
+        continue;
+      }
+      next = checked.manifest;
+      const size = entry.size.toLocaleString('en-GB');
+      await say(`Silo can load ${object.label ?? object.name} into ${provider} in bulk: ${entry.batch !== null ? `up to ${size} records to a request` : `import jobs of up to ${size} records`}, once a write test has tried it`);
+    }
+    return { manifest: next, pages: given.map((p) => p.url) };
+  }
+
+  /**
    * D429: documentation read in parts, for the writer: the map of the whole, the parts it asked for (newest first), the
    * parts the map points to (signing in, addresses, paging, errors, then each list, or the objects in focus), and a
    * contents of every part; each within its share of what one request carries.
@@ -1770,13 +1874,16 @@ export function createConnectorBuilder(deps: BuilderDeps) {
         const guided = 'section' in source ? await guideFromSetupPages(ctx, input.name, out.manifest, [...known.values()], say) : { manifest: out.manifest, pages: [] };
         // D433: how Silo sets each way up at the provider with its own tool, where its pages say how.
         const provisioned = await provisionFromToolPages(ctx, input.name, guided.manifest, [...known.values(), ...guided.pages], documentation.map((p) => p.text).join('\n'), say);
-        const m = provisioned.manifest;
+        // D439: how Silo loads into it in bulk, where its pages say how.
+        const bulked = 'section' in source ? await bulkFromPages(ctx, input.name, provisioned.manifest, [...known.values()], say) : { manifest: provisioned.manifest, pages: [] };
+        const m = bulked.manifest;
         await say(`Written: ${m.objects.map((o) => o.name).join(', ')}; it signs in by ${m.auth.strategy.replaceAll('_', ' ')} at ${hostsOf(m).join(', ')}`);
         return {
           manifest: m, maker: m.identity.provider, documentation,
           findings: {
             ...(section === undefined ? {} : { section }), read, checkRounds: out.checkRounds, cannot: out.written.cannot, hosts: hostsOf(m),
             ...(provisioned.toolPages.length === 0 ? {} : { tool: { pages: provisioned.toolPages } }),
+            ...(bulked.pages.length === 0 ? {} : { bulk: { pages: bulked.pages.slice(0, BULK_PAGES + BULK_ASKED) } }),
             ...(parts === undefined ? {} : { map: parts.map }),
           },
         };

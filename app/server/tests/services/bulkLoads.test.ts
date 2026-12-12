@@ -22,6 +22,8 @@ import { createMigrationCheck, getMigrationCheckRun } from '../../src/contracts/
 import type { ServiceClient } from '../../src/infra/serviceClient.infra.ts';
 import { createActionsService } from '../../src/routes/actions/index.route.ts';
 import { service as approvalsService } from '../../src/routes/approvals/index.route.ts';
+import { service as conformanceService } from '../../src/routes/conformance/index.route.ts';
+import { runWriteClass } from '../../src/contracts/conformance/writeClass.contract.ts';
 import { createConnectRuntimeService } from '../../src/routes/connect-runtime/index.route.ts';
 import { service as resolutionService } from '../../src/routes/resolution/index.route.ts';
 import { mapRecord } from '../../src/services/actions/bulkLoads.service.ts';
@@ -145,6 +147,19 @@ before(async () => {
       };
       if (url.pathname === '/crm/customers' && req.method === 'GET') return list(CRM, 'cust_no');
       if (url.pathname === '/erp/customers' && req.method === 'GET') return list([...ERP.values()], 'legacy_id');
+      if (url.pathname === '/erp/customers' && req.method === 'POST') {
+        const body = JSON.parse(raw) as Rec;
+        const id = `e${ERP.size + 1}`;
+        ERP.set(String(body['legacy_id']), { id, ...body });
+        return reply(201, { id });
+      }
+      const one = /^\/erp\/customers\/(e\d+)$/.exec(url.pathname);
+      if (one !== null && req.method === 'DELETE') {
+        const found = [...ERP.entries()].find(([, r]) => r['id'] === one[1]);
+        if (found === undefined) return reply(404, {});
+        ERP.delete(found[0]);
+        return reply(204, '');
+      }
       if (url.pathname === '/erp/customers/batch' && req.method === 'POST') {
         const body = JSON.parse(raw) as { inputs: { ref: string; properties: Rec }[] };
         const results: unknown[] = [];
@@ -192,6 +207,8 @@ before(async () => {
   cell = await createConnectCell();
   await cell.start(createConnectRuntimeService(), 'connect-runtime', 'test_app');
   await cell.start(resolutionService, 'resolution', 'test_app');
+  // D439: the write test, which tries a bulk interface before a load may use it.
+  await cell.start(conformanceService, 'conformance', 'test_app');
   // actions and approvals call each other: each is told the other's address.
   const [actionsPort, approvalsPort] = [await freePort(), await freePort()];
   await cell.start(createActionsService({ sweep: false }), 'actions', 'test_app', { HTTP_PORT: String(actionsPort), SERVICE_URL_APPROVALS: `http://127.0.0.1:${approvalsPort}` });
@@ -210,12 +227,13 @@ before(async () => {
     name: 'customers', identifier: ['id'], fields: erpFields,
     source: { kind: 'rest', request: { method: 'GET', path: '/erp/customers', query: {} }, records: { jsonata: 'results' } }, pushdown: keyed_read('legacy_id', 'id'),
     writes: {
-      create: { request: { method: 'POST', path: '/erp/customers', query: {}, headers: {} } },
+      create: { request: { method: 'POST', path: '/erp/customers', query: {}, headers: {} }, result: { jsonata: 'id' } },
+      delete: { request: { method: 'DELETE', path: '/erp/customers/{identifier}', query: {}, headers: {} } },
       bulk: {
         operations: ['create'], size: 1_000,
         batch: {
           request: { method: 'POST', path: '/erp/customers/batch', query: {}, headers: {} },
-          body: { jsonata: '{"inputs": $records.{"ref": ref, "properties": values}}' },
+          body: { jsonata: '{"inputs": [$records.{"ref": ref, "properties": values}]}' },
           result: { jsonata: '[results.{"ref": ref, "id": id}, errors.{"ref": ref, "error": message}]' },
         },
       },
@@ -243,6 +261,7 @@ before(async () => {
       bounds: { maxRows: 1_000 },
     },
   }, true);
+  await cell.passBulkWriteTest(sf, 'contacts');
   plain = await connection('plain-crm', {
     name: 'customers', identifier: ['id'], fields: FIELDS(['id', 'name', 'email']),
     source: { kind: 'rest', request: { method: 'GET', path: '/plain/customers', query: {} }, records: { jsonata: 'results' } },
@@ -272,6 +291,16 @@ test('a load into a new ERP: counted, approved by two people (never the asker), 
     from: [{ label: 'Old CRM', connectionId: crm, object: 'customers', key: 'cust_no', keyPrefix: 'A-' }],
     to: { label: 'New ERP', connectionId: erp, object: 'customers', key: 'legacy_id' },
   } } }, keyed(root));
+  // Its bulk interface is used only once the write test has written, read back and removed a record through it.
+  assert.equal((await gateway.call(previewBulkLoad, { body: { definition: ERP_DEFINITION() } }, cell.as(root))).via, 'writes');
+  const tested = await gateway.call(runWriteClass, { params: { connectionId: erp }, body: {
+    object: 'customers', create: { legacy_id: 'WT-1', name: 'Write test', email: 'wt@x.test', balance: 1, status: 'Open', source: 'test' },
+  } }, cell.as(root));
+  assert.deepEqual(tested.tests.map((t) => [t.id, t.outcome]), [
+    ['write_verify_undo.create.customers', 'passed'], ['write_verify_undo.update.customers', 'not_applicable'], ['write_verify_undo.undo.customers', 'passed'],
+    ['write_verify_undo.bulk_create.customers', 'passed'], ['write_verify_undo.bulk_undo.customers', 'passed'],
+  ]);
+  assert.equal(ERP.size, 0, 'the test records removed');
   const preview = await gateway.call(previewBulkLoad, { body: { definition: ERP_DEFINITION() } }, cell.as(root));
   assert.equal(preview.via, 'batch');
   assert.deepEqual(preview.records[0], { identifier: 'c1', values: { legacy_id: 'A-000001', name: 'Customer 1', email: 'c1@x.test', balance: 0, status: 'Open', source: 'crm-migration' } });

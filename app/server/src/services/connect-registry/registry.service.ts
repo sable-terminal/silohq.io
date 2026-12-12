@@ -315,6 +315,7 @@ export async function getConnectorSetup(deps: RegistryDeps, ctx: Context, connec
         name: o.name, label: o.label ?? null, identifier: o.identifier, fields: o.fields.map((f) => ({ name: f.name, type: f.type })),
         writes: ([['create', o.writes?.create ?? o.writes?.upsert], ['update', o.writes?.update ?? o.writes?.updateFull ?? o.writes?.upsert], ['delete', o.writes?.delete]] as const)
           .filter(([, declared]) => declared !== undefined).map(([kind]) => kind),
+        bulk: o.writes?.bulk === undefined ? null : o.writes.bulk.batch !== undefined ? 'batch' as const : 'job' as const,
       })),
       ...signInSetup(shown, shown.auth, shown.connectGuide),
       // D430: every way the system offers, each with what it takes, its fields, its sign-in and its steps; none chosen here.

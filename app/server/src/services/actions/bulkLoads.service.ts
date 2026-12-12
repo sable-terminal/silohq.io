@@ -26,6 +26,7 @@ import type { BulkLoad } from '../../models/action/bulkLoad.model.ts';
 import {
   approvalChainConnectionRepo, approvalChainRepo, approvalPolicyRepo, approvalStepRepo, bulkLoadOutcomeRepo, bulkLoadRepo, policyFloorRepo,
 } from '../../repos/action/index.repo.ts';
+import { conformanceRunRepo } from '../../repos/connect/index.repo.ts';
 import { resourceMarkingRepo } from '../../repos/gov/index.repo.ts';
 import { backgroundJobRepo } from '../../repos/platform/backgroundJob.repo.ts';
 import { canonicalJson } from '../../utils/canonicalJson.util.ts';
@@ -144,11 +145,20 @@ export function createBulkLoads(deps: WriteBackDeps & { wake?: () => void }): Bu
     d.mapping.forEach((m, i) => {
       if (!targetObject.fields.some((x) => x.name === m.to)) throw invalid(`mapping.${i}.to`, `${d.to.label} has no field "${m.to}" in ${d.to.object}`, 'load.field_unknown');
     });
-    // How the target takes them: its bulk interface where it declares one for the operation, else its ordinary writes.
+    // How the target takes them: its bulk interface where it declares one for the operation and its write test has
+    // written, read back and removed a record through it on this version (D439); else its ordinary writes.
     const bulk = targetObject.writes?.bulk;
-    const via: Via = bulk !== undefined && bulk.operations.includes(d.operation) ? (bulk.batch !== undefined ? 'batch' : 'job') : 'writes';
+    const declared = bulk !== undefined && bulk.operations.includes(d.operation);
+    const tested = declared && await inTransaction(pool(), ctx.request, async (db) => {
+      const run = await conformanceRunRepo.latestWriteClass(db, d.to.connectionId, target.connection.manifestId);
+      const tests = (Array.isArray(run?.results) ? run.results : []) as { id?: string; outcome?: string }[];
+      return tests.some((t) => t.id === `write_verify_undo.bulk_create.${targetObject.name}` && t.outcome === 'passed');
+    }, { readOnly: true });
+    const via: Via = tested ? (bulk!.batch !== undefined ? 'batch' : 'job') : 'writes';
     if (via === 'writes' && targetObject.writes?.[d.operation] === undefined) {
-      throw invalid('operation', `${d.to.label} does not ${d.operation} ${d.to.object}`, 'load.target_cannot_write');
+      throw declared
+        ? invalid('to', `${d.to.label}'s bulk interface has not passed its write test yet: run the write test on ${d.to.label}, then ask again`, 'load.bulk_untested')
+        : invalid('operation', `${d.to.label} does not ${d.operation} ${d.to.object}`, 'load.target_cannot_write');
     }
     if (targetObject.writes?.risk === 'physical') throw invalid('to', 'a physical system is never loaded in bulk (47.7)', 'load.physical');
     const targetId = targetObject.identifier.length === 1 ? targetObject.identifier[0]! : undefined;

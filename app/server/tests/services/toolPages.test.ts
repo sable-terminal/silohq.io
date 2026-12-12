@@ -44,7 +44,10 @@ const page = (title: string, body: string) => `<html><head><title>${title}</titl
 // The provider's site: its API reference leads to a setup page, that to its tool's pages, and those to running the tool in
 // continuous integration (where its variables are named) and to the app's settings file (which the writer asks for).
 const SITE: Record<string, string> = {
-  '/docs/api/': page('CRM API REFERENCE', '<p>Requests carry a bearer token.</p><a href="/docs/api/contacts">Contacts</a> <a href="/guides/oauth">OAuth</a>'),
+  '/docs/api/': page('CRM API REFERENCE', '<p>Requests carry a bearer token.</p><a href="/docs/api/contacts">Contacts</a> <a href="/guides/oauth">OAuth</a> <a href="/docs/api/batch">Batch create</a>'),
+  // D439: its bulk interface, a batch request.
+  '/docs/api/batch': page('Batch create contacts', `<p>POST /v1/contacts/batch/create creates up to 100 contacts at once. Send {"inputs": [{"properties": {...}, "objectWriteTraceId": "..."}]}.
+The response lists results, each with its objectWriteTraceId and id, and errors with theirs.</p>`),
   '/docs/api/contacts': page('Contacts', '<p>GET /v1/contacts lists contacts in results.</p>'),
   '/guides/oauth': page('Working with OAuth', '<p>Create an app with the Example CLI, then copy its client ID and secret from its "Auth" tab.</p><a href="/tooling/cli/app-commands">App commands</a>'),
   '/tooling/cli/app-commands': page('App commands', `<p>excli app create creates an app from app.json in the folder given by --dir.</p>
@@ -83,7 +86,19 @@ const TOKEN_STEPS = {
   ask: [],
 };
 const modelRequests: string[] = [];
+/** D439: the batch the bulk writer writes from the pages; for "Bad", a path no page gives. */
+const BULK = (path: string) => ({
+  object: 'contacts', operations: ['create'], size: 100, job: null,
+  batch: {
+    request: { method: 'POST', path, query: [], headers: [] },
+    body: '{"inputs": [$records.{"objectWriteTraceId": ref, "properties": values}]}',
+    result: '[results.{"ref": objectWriteTraceId, "id": id}, errors.{"ref": objectWriteTraceId, "error": message}]',
+  },
+});
 function modelAnswer(body: string, site: string): unknown {
+  if (body.includes('writes many records at a time')) {
+    return { bulk: [BULK(body.includes('to Bad CRM') ? '/v1/contacts/bulk-import' : '/v1/contacts/batch/create')], read: [], missing: null };
+  }
   if (body.includes('Silo sets up this way of signing in') && body.includes('to Steady CRM')) {
     if (body.includes('Steps that set up another way of signing in')) return { provision: STEPS('--json', false), read: [], missing: null };
     if (body.includes('Sign in by access_token')) return { provision: TOKEN_STEPS, read: [], missing: null };
@@ -242,6 +257,12 @@ test('the tool\'s pages read, one asked for; the steps kept, pinned at npm; the 
   const setupView = await gateway().call(getConnectorSetup, { params: { connectorId }, query: {} }, cell.as(root));
   assert.deepEqual(setupView.authOptions?.map((o) => o.setUp?.tool ?? null), ['@example/cli 2.3.4', null], '"Set it up for me" offered for the app');
   assert.deepEqual(setupView.authOptions?.map((o) => o.cannotSetUp), [null, 'The tool makes apps, not tokens.'], 'and why not for the token');
+  // D439: its bulk interface, written from its batch page, kept; used once a write test has tried it.
+  assert.ok(said.includes('Reading Example\'s pages on writing many records at once, to load into it in bulk'), said.join(' | '));
+  assert.ok(said.includes('Silo can load contacts into Example in bulk: up to 100 records to a request, once a write test has tried it'), said.join(' | '));
+  const bulk = manifest.objects.find((o) => o.name === 'contacts')!.writes?.bulk;
+  assert.deepEqual([bulk?.size, bulk?.operations, bulk?.batch?.request.path], [100, ['create'], '/v1/contacts/batch/create']);
+  assert.equal(manifest.objects.find((o) => o.name === 'contacts')!.writes?.create, undefined, 'no ordinary write of its own: adding one is a person\'s');
   const asked = modelRequests.filter((r) => r.includes('Write how Silo sets up this way of signing in'));
   assert.ok(asked.some((r) => r.includes('Environment variables its own code reads: EXAMPLE_PERSONAL_KEY, NODE_ENV') && r.includes(`${site.url}/apps/settings-file`)),
     'given what the tool says of itself and the addresses to ask for');
@@ -253,6 +274,8 @@ test('steps naming a flag no page gives are refused, said; the connector is stil
   assert.ok(manifest.authOptions!.every((o) => o.auth.provision === undefined));
   assert.deepEqual(manifest.authOptions!.map((o) => o.auth.cannotSetUp), ['The flag --quiet is not in its pages.', 'The tool makes apps, not tokens.'], 'each says why');
   assert.ok(!modelRequests.some((r) => r.includes('to Bad CRM') && r.includes('Steps that set up another way of signing in')), 'no second look with nothing set up');
+  assert.ok(said.includes('Silo did not keep the bulk interface written for contacts: bulk-import is not in Example\'s pages'), said.join(' | '));
+  assert.equal(manifest.objects[0]?.writes?.bulk, undefined);
   assert.equal(manifest.objects[0]?.name, 'contacts');
 });
 

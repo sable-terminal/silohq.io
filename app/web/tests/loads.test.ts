@@ -126,13 +126,15 @@ describe('Bulk loads in a browser (D438)', { skip }, () => {
         create: { request: { method: 'POST', path: '/new', query: {}, headers: {} } },
         bulk: {
           operations: ['create'], size: 50,
-          batch: { request: { method: 'POST', path: '/new/batch', query: {}, headers: {} }, body: { jsonata: '{"inputs": $records.{"ref": ref, "properties": values}}' },
+          batch: { request: { method: 'POST', path: '/new/batch', query: {}, headers: {} }, body: { jsonata: '{"inputs": [$records.{"ref": ref, "properties": values}]}' },
             result: { jsonata: '[results.{"ref": ref, "id": id}, errors.{"ref": ref, "error": message}]' } },
         },
         bounds: { maxRows: 1_000 },
       },
     });
     await inTx(cell.app, { orgId: cell.org }, () => cell.app.query('update connect.connections set writes_enabled = true where id = $1', [newErp]));
+    // As its write test, which tried its bulk interface (D439).
+    await cell.passBulkWriteTest(newErp, 'customers');
     const made = await gateway.call(createBulkLoad, { body: { name: 'Customers into the ERP', definition: {
       from: { label: 'Old CRM', connectionId: oldCrm, object: 'customers', key: 'cust_no' }, to: { label: 'New ERP', connectionId: newErp, object: 'customers' },
       operation: 'create', mapping: [{ to: 'legacy_id', template: 'A-{cust_no}' }, { to: 'name', from: 'name' }, { to: 'email', from: 'email' }],

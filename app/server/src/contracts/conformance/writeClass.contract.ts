@@ -33,6 +33,8 @@ const connectionId = z.strictObject({ connectionId: z.uuid() });
 export const runWriteClass = defineContract({
   service: 'conformance', name: 'runWriteClass', method: 'POST', path: '/v1/connections/:connectionId/write-class', callers: ['gateway'],
   context: 'organisation', idempotency: 'none',
+  // D439: a bulk interface's own test may wait on a one-record import job.
+  timeoutMs: 270_000,
   params: connectionId,
   body: z.strictObject({
     object: name,

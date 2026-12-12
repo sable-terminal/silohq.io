@@ -231,7 +231,8 @@ function WriteTestDialog({ connection, setup, open, onClose }: { connection: Con
   const modes = [
     ...(chosen?.writes.includes('update') ? [{ value: 'update' as const, label: 'Change a record, then restore it', hint: 'Silo changes one field of a record you name, checks it, then puts it back. Name one that is safe to touch.' }] : []),
     ...(chosen?.writes.includes('create') && chosen.writes.includes('delete')
-      ? [{ value: 'create' as const, label: 'Create a test record, then remove it', hint: 'Silo creates the record you describe, checks it, then removes it.' }] : []),
+      ? [{ value: 'create' as const, label: 'Create a test record, then remove it', hint: `Silo creates the record you describe, checks it, then removes it.${chosen.bulk !== null
+        ? ' Then it does the same through its bulk interface, so bulk loads can use it.' : ''}` }] : []),
   ];
   const [picked, setMode] = useState<'create' | 'update' | undefined>();
   const mode = modes.find((m) => m.value === picked)?.value ?? modes[0]?.value;
@@ -252,7 +253,8 @@ function WriteTestDialog({ connection, setup, open, onClose }: { connection: Con
       body: mode === 'create'
         ? { object, create: create.value as never, ...(valueOk ? { update: { [field]: typed() } as never } : {}) }
         : { object, identifier: identifier.trim(), update: { [field]: typed() } as never },
-    }, { timeoutMs: 120_000 });
+    // D439: trying a bulk interface may wait on a one-record import job.
+    }, { timeoutMs: 270_000 });
   };
   const identifierField = chosen?.identifier.length === 1 ? chosen.identifier[0] : undefined;
   const result = write.data;

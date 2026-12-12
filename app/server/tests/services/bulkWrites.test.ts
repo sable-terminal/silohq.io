@@ -55,7 +55,7 @@ const BATCH = {
   operations: ['create', 'upsert'], size: 100,
   batch: {
     request: { method: 'POST', path: '/customers/batch', query: {}, headers: {} },
-    body: { jsonata: '{"inputs": $records.{"ref": ref, "properties": values}, "mode": $operation}' },
+    body: { jsonata: '{"inputs": [$records.{"ref": ref, "properties": values}], "mode": $operation}' },
     result: { jsonata: '[results.{"ref": ref, "id": id}, errors.{"ref": ref, "error": message}]' },
   },
 };

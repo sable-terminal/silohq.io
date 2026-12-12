@@ -89,6 +89,8 @@ export interface ConnectCell {
    * real one).
    */
   passConformance(connectionId: string): Promise<void>;
+  /** D439: records a write test that passed for the object's bulk interface on the connection's current version. */
+  passBulkWriteTest(connectionId: string, object: string): Promise<void>;
   /** Starts another service in this cell. */
   start(definition: ServiceDefinition, service: ServiceName, login: 'test_app' | 'test_credential' | 'test_billing', extra?: Record<string, string>): Promise<RunningProcess>;
   close(): Promise<void>;
@@ -206,6 +208,20 @@ export async function createConnectCell(options: {
 
   return {
     h, migrate, app, credential: credentialDb, org, roles, scopes, ports, client, signIn, as, start: start as ConnectCell['start'],
+    async passBulkWriteTest(connectionId, object) {
+      // D439: as a write test that wrote, read back and removed a record through the object's bulk interface.
+      await inTx(app, { orgId: org }, async () => {
+        const { rows } = await app.query('select manifest_id from connect.connections where id = $1', [connectionId]);
+        const passed = ['create', 'undo', 'bulk_create', 'bulk_undo'].map((step) => ({
+          id: `write_verify_undo.${step}.${object}`, class: 'write_verify_undo', object, outcome: 'passed', durationMs: 0, reason: null, operator: null,
+        }));
+        await app.query(
+          `insert into connect.conformance_runs (id, organisation_id, connection_id, manifest_id, suite_version, trigger, route, classes_run,
+             results, passed_count, completed_at)
+           values ($1, $2, $3, $4, 'fixture', 'manual', 'ai', '{write_verify_undo}', $5, 4, now())`,
+          [uuidv7(), org, connectionId, rows[0].manifest_id, JSON.stringify(passed)]);
+      });
+    },
     async passConformance(connectionId) {
       await inTx(app, { orgId: org }, async () => {
         const { rows } = await app.query('select manifest_id from connect.connections where id = $1', [connectionId]);

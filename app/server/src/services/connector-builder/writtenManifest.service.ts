@@ -37,6 +37,53 @@ export const writtenProvision = z.strictObject({
 });
 export type WrittenProvision = z.infer<typeof writtenProvision>;
 
+/**
+ * D439: how an object's records are written many at a time through the system's own bulk interface (manifest
+ * writes.bulk), as the bulk writer writes it: every key present, null where it does not apply, expressions as text.
+ */
+const bulkRequest = z.strictObject({ method: z.enum(['GET', 'POST', 'PUT', 'PATCH', 'DELETE']), path: text(2_048), query: pairs, headers: pairs });
+export const writtenBulk = z.strictObject({
+  object: text(63),
+  operations: z.array(z.enum(['create', 'upsert', 'update'])).max(3),
+  size: z.int().min(2).max(150_000),
+  batch: z.strictObject({ request: bulkRequest, body: text(8_000), result: text(8_000) }).nullable(),
+  job: z.strictObject({
+    create: z.strictObject({ request: bulkRequest, body: text(8_000).nullable(), id: text(2_000) }),
+    upload: z.strictObject({
+      request: bulkRequest, format: z.enum(['csv', 'ndjson']), ref: text(63),
+      /** A field's column as the system names it, where not the field's own name. */
+      names: z.array(z.strictObject({ field: text(63), column: text(200) })).max(500),
+    }),
+    close: z.strictObject({ request: bulkRequest, body: text(8_000).nullable() }).nullable(),
+    wait: z.strictObject({ request: bulkRequest, done: text(2_000), failed: text(2_000).nullable(), intervalSeconds: z.int().min(1).max(300) }),
+    results: z.array(z.strictObject({ request: bulkRequest, format: z.enum(['csv', 'json']), records: text(8_000) })).max(4),
+  }).nullable(),
+});
+export type WrittenBulk = z.infer<typeof writtenBulk>;
+
+/** D439: a bulk write as the manifest holds it, from what the bulk writer wrote. */
+export function bulkOf(b: WrittenBulk): Record<string, unknown> {
+  const req = (r: z.infer<typeof bulkRequest>) => ({ method: r.method, path: r.path, query: map(r.query), headers: map(r.headers) });
+  const body = (t: string | null) => (t === null || t.trim() === '' ? {} : { body: jsonata(t) });
+  return {
+    operations: b.operations, size: b.size,
+    ...(b.batch !== null ? { batch: { request: req(b.batch.request), body: jsonata(b.batch.body), result: jsonata(b.batch.result) } } : {}),
+    ...(b.job !== null ? {
+      job: {
+        create: { request: req(b.job.create.request), ...body(b.job.create.body), id: jsonata(b.job.create.id) },
+        upload: {
+          request: req(b.job.upload.request), format: b.job.upload.format, ref: b.job.upload.ref,
+          ...(b.job.upload.names.length === 0 ? {} : { names: Object.fromEntries(b.job.upload.names.map((n) => [n.field, n.column])) }),
+        },
+        ...(b.job.close === null ? {} : { close: { request: req(b.job.close.request), ...body(b.job.close.body) } }),
+        wait: { request: req(b.job.wait.request), done: { cel: b.job.wait.done }, ...(b.job.wait.failed === null || b.job.wait.failed.trim() === '' ? {} : { failed: { cel: b.job.wait.failed } }),
+          intervalSeconds: b.job.wait.intervalSeconds },
+        results: b.job.results.map((r) => ({ request: req(r.request), format: r.format, records: jsonata(r.records) })),
+      },
+    } : {}),
+  };
+}
+
 export const writtenManifest = z.strictObject({
   baseUrl: text(500),
   params: z.array(z.strictObject({ name: text(63), label: text(200), required: z.boolean() })).max(20),

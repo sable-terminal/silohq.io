@@ -148,6 +148,12 @@ const TEST_NAME: Readonly<Record<string, string>> = {
   'error.not_found': 'An unknown identifier is said as not found',
   'error.rate_limit': 'Being told to slow down is understood',
   'suite.completed': 'The run finished',
+  'write_verify_undo.create': 'Writes a test record and reads it back',
+  'write_verify_undo.update': 'Changes it and reads it back',
+  'write_verify_undo.undo': 'Takes the change back',
+  'write_verify_undo.message': 'Sends a training message',
+  'write_verify_undo.bulk_create': 'Writes a test record through its bulk interface and reads it back',
+  'write_verify_undo.bulk_undo': 'Removes the record the bulk interface wrote',
 };
 
 /** A test's name in the person's words, or its code where it has none. */

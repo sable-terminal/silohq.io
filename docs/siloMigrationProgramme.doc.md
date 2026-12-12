@@ -85,7 +85,7 @@ system, and every system Silo connects gains them through its manifest.
 - **Budgets**: a call waits up to four minutes; the bulk expressions may take 10 seconds and 5 million steps (a page's
   are 100 ms), since one reshapes every record of a batch or a job.
 - **SQL** loads through its ordinary writes, up to a thousand rows a transaction, under the grants actions signs.
-- **Not yet**: the AI connector writer does not write `writes.bulk`; it is declared by hand or in Connector code.
+- **Written by Silo's AI (D439, 12 Dec)**: see below.
 
 ## D438 as built
 
@@ -108,3 +108,25 @@ system, and every system Silo connects gains them through its manifest.
   person who asked, and the page links to what arrived.
 - **Not yet**: withdrawing what a load created (where the target deletes); loading only what a check found missing;
   matching through resolution rather than a key.
+
+## D439: Silo's AI writes the bulk interface
+
+Tommy, 12 December 2026: "it should do this now" (that the AI writing connectors adds the bulk interface).
+
+- **When**: every connector the AI writes from documentation, after its reads, guides and setup steps; and a rebuild
+  (Read it again) of one it wrote, which now also keeps each object's writes (a person's, a bulk interface) rather than
+  dropping them.
+- **From what**: the documentation's pages whose addresses or words say bulk, batch or import, and those they link to
+  (the writer may ask for one more it was offered). A system whose pages show none is said so, and loads write its
+  records one at a time.
+- **Checked before kept**: every word of every path it names must be in those pages (placeholders and versions aside),
+  and the whole manifest must hold with it, its expressions compiled. No host, secret or path from memory.
+- **Only a bulk interface**: the AI still adds no ordinary write (adding one stays a person's), so its bulk interface
+  sits beside the writes a person or an OpenAPI description gives.
+- **Tried before used**: the write test, given a test record, now also writes it through the object's bulk interface,
+  reads it back and removes it (`bulk_create`, `bulk_undo`). A load uses a bulk interface only where the target's latest
+  write test on its current version passed `bulk_create`; otherwise its ordinary writes, or it is refused saying the
+  bulk interface needs its write test.
+- **Found on the way**: JSONata gives a single record's list as one object, not a list; the writer is told to bracket
+  lists, and a one-record write test would catch one that is not.
+- **An upload's columns** can be named as the system names them (`upload.names`).

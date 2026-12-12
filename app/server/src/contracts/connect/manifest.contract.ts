@@ -988,6 +988,8 @@ export const bulkWrite = z.strictObject({
       ref: z.string().regex(/^[A-Za-z_][A-Za-z0-9_]{0,62}$/).default('silo_ref'),
       /** csv: the columns, in order, each a field of the object's values (default: every field given). */
       columns: z.array(z.string().regex(/^[A-Za-z_][A-Za-z0-9_]{0,62}$/)).max(500).optional(),
+      /** D439: a field's column (CSV) or key (lines of JSON) as the system names it, where it is not the field's own name. */
+      names: z.record(z.string().regex(/^[A-Za-z_][A-Za-z0-9_]{0,62}$/), z.string().min(1).max(200)).optional(),
     }),
     close: bulkRequest.optional(),
     wait: z.strictObject({

@@ -143,3 +143,26 @@ The setup steps:
 ${PROVISION_FIELDS}
 
 Answer with JSON: {"provision": {...} or null, "read": [], "missing": null}.`;
+
+/**
+ * D439: how Silo writes an object's records many at a time through the system's own bulk interface (batch endpoints, an
+ * import or bulk job API), written from the system's pages about it (builder.service: bulkFromPages). Every request and
+ * path comes from a page given; Silo checks the paths are there before keeping an answer, and a bulk interface is used
+ * only once a connection's write test has written, read back and removed a record through it.
+ */
+export const BULK_INSTRUCTIONS = `You write how Silo writes many records at a time to a system through the system's own bulk interface, so that thousands or millions of records can be loaded into it (a company moving into the system), from the system's pages about that interface.
+
+You are given the connector's objects (each a kind of record, with its fields as Silo names them and the path each sits at in the system's records), and the system's pages: its API reference and any pages about batch, bulk or import APIs, each with its title and address, and the addresses of other pages they link to.
+
+For each object the pages show a bulk interface for (one that creates, or creates or updates, many records of that kind in one request or one job), write one entry. Leave out an object the pages show none for: never write one from memory. A system usually has one of two kinds:
+
+- batch: many records in one request (a "batch create" endpoint taking a list). request: its method and path on the connector's base URL (a path beginning with /, the same base the connector reads from), with query and headers as lists of name and value. body: JSONata over $records, the records in order, each {"ref": Silo's reference, "identifier": the record's identifier for an upsert or update, or null, "values": {field: value} by Silo's field names}, and $operation ("create", "upsert" or "update"), giving the request's JSON body in the system's own names: where a field's path differs from its name, the body puts its value at the path (values.contact_email under "email", say). Put each record's ref where the system echoes it back if it does (a client reference, an external id); otherwise the system answers in the order sent. result: JSONata over the response's JSON body ($) giving one entry per record, [{"ref": ..., "id": the identifier the system gave it, "error": the system's reason or null}], by the ref the system echoed, or in the order sent where it echoes none. Include the records the system refused, with their reasons.
+- job: an import job the system runs: create (request, body: JSONata over $object and $operation giving the job's JSON body, or null; id: JSONata over the response's body giving the job's identifier), upload (request with {job} in its path for the job's identifier; format "csv" or "ndjson"; ref: the column Silo puts its reference in, which the system's results must pass back: use a column the pages say the results keep, or "silo_ref" where results keep every column given; names: a field's column as the system names it, where it is not the field's own name), close (the request that tells the system the upload is complete, or null where there is none), wait (request reading the job; done: CEL over status and body, true once the job has finished, well or not; failed: CEL true where the job as a whole failed, or null; intervalSeconds: how often to look), results (one or more requests reading the job's outcomes, each "csv" or "json", records: JSONata over the parsed results, CSV rows as objects by their header, giving [{"ref": ..., "id": ..., "error": ... or null}]).
+
+operations: only what the pages say the interface does ("create"; "upsert" where it creates or updates by an identifier; "update"). size: the most records the pages say one request or one job takes (never more; where they say none, 100 for a batch, 10,000 for a job).
+A list in JSONata stays a list only in brackets: write [$records.{...}], never $records.{...} alone, which gives one object, not a list, for a single record (Silo tests a bulk interface with one record).
+Every method, path, parameter and header comes from a page you are given, exactly as it is written there, with the system's own placeholders replaced: {job} for a job's identifier, {params.name} for a connection's setting the connector already declares. Silo checks every path's words appear in the pages and refuses an entry otherwise. Never a host: paths only. Never a secret: Silo signs every request as the connector signs its reads.
+If you need a page you were not given to be sure (a results format, the upload's content type), ask for it in "read": its address exactly as listed, at most 6, with no entries yet.
+If the pages show no bulk interface for any object, give no entries and say in "missing", in one everyday sentence, what is missing.
+
+Answer with JSON: {"bulk": [...], "read": [], "missing": null}.`;

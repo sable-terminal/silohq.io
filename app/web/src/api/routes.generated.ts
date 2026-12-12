@@ -853,7 +853,7 @@ export const ROUTES = {
   runStructuredPlan: { method: 'POST', path: '/api/v1/plans', keyed: false, session: 'complete', access: { permission: 'ontology.view' }, writes: false, timeoutMs: 190000 },
   runWorkspaceAnalysis: { method: 'POST', path: '/api/v1/workspace/analyses/:manifestId/runs', keyed: false, session: 'complete', access: { permission: 'ontology.view' }, writes: false },
   runWorkspaceView: { method: 'POST', path: '/api/v1/workspace/views/:viewId/runs', keyed: false, session: 'complete', access: 'own', writes: false },
-  runWriteClass: { method: 'POST', path: '/api/v1/connect/connections/:connectionId/write-class', keyed: false, session: 'complete', access: { permission: 'connector.verify' }, writes: true },
+  runWriteClass: { method: 'POST', path: '/api/v1/connect/connections/:connectionId/write-class', keyed: false, session: 'complete', access: { permission: 'connector.verify' }, writes: true, timeoutMs: 270000 },
   saveAiAgent: { method: 'PUT', path: '/api/v1/ai-agents/:aiAgentId', keyed: false, session: 'complete', access: { permission: 'ai_agent.save' }, writes: true },
   saveAppBranchDraft: { method: 'PUT', path: '/api/v1/studio/apps/:appId/branches/:branchId/draft', keyed: false, session: 'complete', access: 'own', writes: true },
   saveAppDraft: { method: 'PUT', path: '/api/v1/studio/apps/:appId/draft', keyed: false, session: 'complete', access: 'own', writes: true },
