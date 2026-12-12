@@ -1329,6 +1329,7 @@ insert into iam.permissions (id, category, scopeable, description) values
   ('report.save', 'standard', true, 'Creating, saving and sharing reports: documents with live tables and workbook figures (D233)'),
   ('process.save', 'standard', true, 'Creating, saving and sharing process analyses: process mining over events and captured changes (D234)'),
   ('pipeline.save', 'standard', true, 'Creating, previewing and running data pipelines into Import Siloes (D235)'),
+  ('migration.check', 'standard', true, 'Creating and running migration checks: counts, totals and differences between systems (D436). The holder must hold read grants on every connection a check compares.'),
   ('skill.save', 'standard', true, 'Writing, trying and running skills: how a piece of work is done, kept and versioned, run under each person''s own access (8 Dec 2026)'),
   ('skill.approve', 'standard', true, 'Approving a version of a skill so people run it, never one''s own (8 Dec 2026)'),
   ('model.save', 'standard', true, 'Creating, training, publishing and sharing machine learning models over object sets (D240)'),
@@ -1466,7 +1467,7 @@ language plpgsql immutable
 set search_path = pg_catalog
 as $$
 declare
-  v_member text[] := array['query.compile', 'mutation.propose', 'object_set.save', 'canvas.save', 'canvas.share', 'clone.view', 'ontology.view', 'lineage.view', 'file.export', 'file.share', 'automation.create', 'connection.create', 'connector.build', 'lens.share', 'recognition.run', 'org.residency.view', 'app.create', 'app.share', 'workbook.save', 'report.save', 'process.save', 'pipeline.save', 'ai_agent.save', 'notebook.save', 'model.save', 'member.own_data', 'skill.save'];
+  v_member text[] := array['query.compile', 'mutation.propose', 'object_set.save', 'canvas.save', 'canvas.share', 'clone.view', 'ontology.view', 'lineage.view', 'file.export', 'file.share', 'automation.create', 'connection.create', 'connector.build', 'lens.share', 'recognition.run', 'org.residency.view', 'app.create', 'app.share', 'workbook.save', 'report.save', 'process.save', 'pipeline.save', 'migration.check', 'ai_agent.save', 'notebook.save', 'model.save', 'member.own_data', 'skill.save'];
 begin
   return case p_role
     when 'Member' then v_member
@@ -9154,6 +9155,119 @@ $$;
 -- only by remapping. Nothing else changes.
 grant select, insert, update (last_seen_at, superseded_at) on ontology.match_keys to silo_app;
 grant select on ontology.match_keys to silo_report;
+
+-- D436: migration checks (docs/siloMigrationProgramme.doc.md): whether what the old systems hold arrived in the new
+-- one, and arrived right. Each side is a connection's object as that system holds it, by its own field names. The
+-- definition names connections, objects and fields, and the person's own words for what to compare (a filter's value,
+-- a value map's codes); never a record read from a system.
+create table ontology.migration_checks (
+  id               uuid primary key,
+  organisation_id  uuid not null references iam.organisations (id),
+  name             text not null check (char_length(btrim(name)) between 1 and 200),
+  definition       jsonb not null check (jsonb_typeof(definition) = 'object' and octet_length(definition::text) <= 65536),
+  -- Every connection the definition names: access to all of them is checked before the check is shown or run.
+  connection_ids   uuid[] not null check (cardinality(connection_ids) between 1 and 11),
+  created_by       uuid not null,
+  version          integer not null default 1 check (version >= 1),
+  created_at       timestamptz not null default now(),
+  updated_at       timestamptz not null default now(),
+  unique (organisation_id, id),
+  foreign key (organisation_id, created_by) references iam.memberships (organisation_id, id)
+);
+comment on table ontology.migration_checks is
+  'A migration check (D436): old systems and the new one, how a record finds its match, the totals and fields compared.';
+create index migration_checks_created on ontology.migration_checks (organisation_id, created_at desc);
+create index migration_checks_connections on ontology.migration_checks using gin (connection_ids);
+select platform.add_updated_at_trigger('ontology.migration_checks');
+select platform.enable_tenant_rls('ontology.migration_checks');
+create trigger migration_checks_frozen before update on ontology.migration_checks
+  for each row execute function platform.freeze_columns('id', 'organisation_id', 'created_by', 'created_at');
+grant select, insert, update, delete on ontology.migration_checks to silo_app;
+
+-- A check run (D436), done as a background job by the person who asked. result: each side's counts, totals per
+-- group (the systems' own codes, a currency or a status, as an aggregate shows them), how far each side was read and
+-- why not further, and how many differences of each kind; never a record's identifier or value.
+create table ontology.migration_check_runs (
+  id                uuid primary key,
+  organisation_id   uuid not null references iam.organisations (id),
+  check_id          uuid not null,
+  check_version     integer not null check (check_version >= 1),
+  -- The definition as it ran: the check may change after.
+  definition        jsonb not null check (jsonb_typeof(definition) = 'object' and octet_length(definition::text) <= 65536),
+  requested_by      uuid not null,
+  background_job_id uuid,
+  status            text not null default 'queued' check (status in ('queued', 'running', 'completed', 'failed', 'cancelled')),
+  stage             text check (stage is null or stage ~ '^[a-z][a-z0-9_]{1,40}$'),
+  result            jsonb check (result is null or (jsonb_typeof(result) = 'object' and octet_length(result::text) <= 262144)),
+  differences_found bigint not null default 0 check (differences_found >= 0),
+  differences_kept  integer not null default 0 check (differences_kept between 0 and 100000),
+  failure_code      text check (failure_code is null or failure_code ~ '^[a-z][a-z0-9_.]{2,80}$'),
+  queued_at         timestamptz not null default now(),
+  started_at        timestamptz,
+  finished_at       timestamptz,
+  unique (organisation_id, id),
+  foreign key (organisation_id, check_id) references ontology.migration_checks (organisation_id, id) on delete cascade,
+  foreign key (organisation_id, requested_by) references iam.memberships (organisation_id, id),
+  foreign key (organisation_id, background_job_id) references platform.background_jobs (organisation_id, id),
+  check ((status in ('completed', 'failed', 'cancelled')) = (finished_at is not null)),
+  check ((status = 'failed') = (failure_code is not null)),
+  check (status <> 'completed' or result is not null),
+  check (differences_kept <= differences_found)
+);
+comment on table ontology.migration_check_runs is
+  'One run of a migration check (D436): counts, totals and how many differences, by kind. Figures and codes only.';
+create index migration_check_runs_check on ontology.migration_check_runs (organisation_id, check_id, queued_at desc);
+create index migration_check_runs_job on ontology.migration_check_runs (organisation_id, background_job_id)
+  where background_job_id is not null;
+select platform.enable_tenant_rls('ontology.migration_check_runs');
+create trigger migration_check_runs_frozen before update on ontology.migration_check_runs
+  for each row execute function platform.freeze_columns('id', 'organisation_id', 'check_id', 'check_version', 'definition',
+    'requested_by', 'queued_at');
+grant select, insert, update, delete on ontology.migration_check_runs to silo_app;
+
+-- The records a run found different (D436), at most 100,000 a run: each by its identifier in its own system, and,
+-- for one that arrived with a different value, its match's identifier in the new system and the fields that differ.
+-- Never a value: those are read from both systems when a person opens the difference, as that person.
+create table ontology.migration_check_differences (
+  organisation_id uuid not null references iam.organisations (id),
+  run_id          uuid not null,
+  seq             integer not null check (seq between 0 and 99999),
+  -- only_old: in an old system, not the new one; only_new: in the new one, from no old one; different: arrived with a
+  -- different value; duplicate: two records of one system share a key.
+  kind            text not null check (kind in ('only_old', 'only_new', 'different', 'duplicate')),
+  -- An old system by its position in the definition, or the new system (-1).
+  side            smallint not null check (side between -1 and 9),
+  identifier      text not null check (char_length(identifier) between 1 and 500),
+  matched         text check (matched is null or char_length(matched) between 1 and 500),
+  fields          text[] not null default '{}' check (cardinality(fields) <= 20),
+  primary key (organisation_id, run_id, seq),
+  foreign key (organisation_id, run_id) references ontology.migration_check_runs (organisation_id, id) on delete cascade,
+  check ((kind = 'different') = (matched is not null)),
+  check (kind = 'different' or cardinality(fields) = 0),
+  check (kind <> 'only_new' or side = -1)
+);
+comment on table ontology.migration_check_differences is
+  'Records a migration check run found different (D436): identifiers and field names, never a value.';
+create index migration_check_differences_kind on ontology.migration_check_differences (organisation_id, run_id, kind, seq);
+select platform.enable_tenant_rls('ontology.migration_check_differences');
+grant select, insert, delete on ontology.migration_check_differences to silo_app;
+
+-- What a running check compares (D436), held for the run alone and deleted when it ends: each record's key (hashed:
+-- SHA-256 of the key as compared), its identifier, and a hash of each compared field's value (8 bytes each). Unlogged:
+-- nothing here outlives the run that wrote it.
+create unlogged table ontology.migration_check_keys (
+  organisation_id uuid not null references iam.organisations (id),
+  run_id          uuid not null,
+  side            smallint not null check (side between -1 and 9),
+  key_hash        bytea not null check (octet_length(key_hash) = 32),
+  identifier      text not null check (char_length(identifier) between 1 and 500),
+  value_hashes    bytea not null check (octet_length(value_hashes) <= 160),
+  primary key (organisation_id, run_id, side, key_hash, identifier)
+);
+comment on table ontology.migration_check_keys is
+  'A running migration check''s keys, identifiers and value hashes (D436); deleted when the run ends.';
+select platform.enable_tenant_rls('ontology.migration_check_keys');
+grant select, insert, delete on ontology.migration_check_keys to silo_app;
 
 create table ontology.object_redirects (
   id                     uuid primary key,

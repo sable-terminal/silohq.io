@@ -11,5 +11,7 @@ export const RESOLUTION_EVENTS = [
   'object_merged_redirect',
   // A resolution run over a type's contributing objects (index and analysis)
   'resolution_run_started', 'resolution_run_completed',
+  // D436: migration checks
+  'migration_check_created', 'migration_check_changed', 'migration_check_deleted', 'migration_check_run_started', 'migration_check_run_completed',
 ] as const;
 export type ResolutionEventName = (typeof RESOLUTION_EVENTS)[number];

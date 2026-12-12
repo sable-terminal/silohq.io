@@ -5,6 +5,7 @@
 // every connection involved, and refuses a proposer confirming their own proposal.
 
 import * as au from '../resolution/authority.contract.ts';
+import * as mc from '../resolution/migrationCheck.contract.ts';
 import * as pr from '../resolution/proposal.contract.ts';
 import { definePublicRoute } from './publicRoute.contract.ts';
 
@@ -88,7 +89,75 @@ export const listFieldAuthorities = definePublicRoute({
   call: (input) => ({ query: input.query }), reply: (output) => output,
 });
 
+// D436: migration checks. The service decides again, and checks the person may read every system a check compares
+// and every field it reads in full.
+const checking = { permission: 'migration.check' };
+
+export const createMigrationCheck = definePublicRoute({
+  name: 'createMigrationCheck', method: 'POST', path: '/migration-checks', session: 'complete', permission: checking,
+  body: mc.createMigrationCheck.body, response: mc.createMigrationCheck.response, status: 201, forwards: mc.createMigrationCheck,
+  call: (input) => ({ body: input.body }), reply: (output) => output,
+});
+
+export const listMigrationChecks = definePublicRoute({
+  name: 'listMigrationChecks', method: 'GET', path: '/migration-checks', session: 'complete', permission: checking,
+  response: mc.listMigrationChecks.response, forwards: mc.listMigrationChecks,
+  call: () => ({}), reply: (output) => output,
+});
+
+export const getMigrationCheck = definePublicRoute({
+  name: 'getMigrationCheck', method: 'GET', path: '/migration-checks/:checkId', session: 'complete', permission: checking,
+  params: mc.getMigrationCheck.params, response: mc.getMigrationCheck.response, forwards: mc.getMigrationCheck,
+  call: (input) => ({ params: input.params }), reply: (output) => output,
+});
+
+export const updateMigrationCheck = definePublicRoute({
+  name: 'updateMigrationCheck', method: 'PUT', path: '/migration-checks/:checkId', session: 'complete', permission: checking,
+  params: mc.updateMigrationCheck.params, body: mc.updateMigrationCheck.body, response: mc.updateMigrationCheck.response, forwards: mc.updateMigrationCheck,
+  call: (input) => ({ params: input.params, body: input.body }), reply: (output) => output,
+});
+
+export const deleteMigrationCheck = definePublicRoute({
+  name: 'deleteMigrationCheck', method: 'DELETE', path: '/migration-checks/:checkId', session: 'complete', permission: checking,
+  params: mc.deleteMigrationCheck.params, response: mc.deleteMigrationCheck.response, forwards: mc.deleteMigrationCheck,
+  call: (input) => ({ params: input.params }), reply: (output) => output,
+});
+
+export const runMigrationCheck = definePublicRoute({
+  name: 'runMigrationCheck', method: 'POST', path: '/migration-checks/:checkId/runs', session: 'complete', permission: checking,
+  params: mc.runMigrationCheck.params, response: mc.runMigrationCheck.response, status: 202, forwards: mc.runMigrationCheck,
+  call: (input) => ({ params: input.params }), reply: (output) => output,
+});
+
+export const listMigrationCheckRuns = definePublicRoute({
+  name: 'listMigrationCheckRuns', method: 'GET', path: '/migration-checks/:checkId/runs', session: 'complete', permission: checking,
+  params: mc.listMigrationCheckRuns.params, response: mc.listMigrationCheckRuns.response, forwards: mc.listMigrationCheckRuns,
+  call: (input) => ({ params: input.params }), reply: (output) => output,
+});
+
+export const getMigrationCheckRun = definePublicRoute({
+  name: 'getMigrationCheckRun', method: 'GET', path: '/migration-check-runs/:runId', session: 'complete', permission: checking,
+  params: mc.getMigrationCheckRun.params, response: mc.getMigrationCheckRun.response, forwards: mc.getMigrationCheckRun,
+  call: (input) => ({ params: input.params }), reply: (output) => output,
+});
+
+export const listMigrationCheckDifferences = definePublicRoute({
+  name: 'listMigrationCheckDifferences', method: 'GET', path: '/migration-check-runs/:runId/differences', session: 'complete', permission: checking,
+  params: mc.listMigrationCheckDifferences.params, query: mc.listMigrationCheckDifferences.query, response: mc.listMigrationCheckDifferences.response,
+  forwards: mc.listMigrationCheckDifferences,
+  call: (input) => ({ params: input.params, query: input.query }), reply: (output) => output,
+});
+
+export const readMigrationCheckDifference = definePublicRoute({
+  name: 'readMigrationCheckDifference', reads: true, method: 'POST', path: '/migration-check-runs/:runId/differences/:seq/values', session: 'complete',
+  permission: checking,
+  params: mc.readMigrationCheckDifference.params, response: mc.readMigrationCheckDifference.response, forwards: mc.readMigrationCheckDifference,
+  call: (input) => ({ params: input.params }), reply: (output) => output,
+});
+
 export const RESOLUTION_ROUTES = [
   startResolutionRun, readResolutionRun, listResolutionProposals, readResolutionProposal, previewResolutionProposal, proposeResolutionPairs,
   proposeResolutionSplit, confirmResolutionProposal, rejectResolutionProposal, declareFieldAuthority, revokeFieldAuthority, listFieldAuthorities,
+  createMigrationCheck, listMigrationChecks, getMigrationCheck, updateMigrationCheck, deleteMigrationCheck, runMigrationCheck, listMigrationCheckRuns,
+  getMigrationCheckRun, listMigrationCheckDifferences, readMigrationCheckDifference,
 ] as const;

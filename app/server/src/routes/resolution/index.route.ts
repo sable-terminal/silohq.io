@@ -11,6 +11,12 @@ import {
   proposeSplit, rejectResolutionProposal, startResolutionRun,
 } from '../../contracts/resolution/proposal.contract.ts';
 import { checkSourcePartition, resolveRecords } from '../../contracts/resolution/resolve.contract.ts';
+import {
+  createMigrationCheck, deleteMigrationCheck, getMigrationCheck, getMigrationCheckRun, listMigrationCheckDifferences, listMigrationCheckRuns,
+  listMigrationChecks, readMigrationCheckDifference, runMigrationCheck, updateMigrationCheck,
+} from '../../contracts/resolution/migrationCheck.contract.ts';
+import { jobWorker, type JobWorker } from '../../services/jobs/jobs.service.ts';
+import { createMigrationChecks } from '../../services/resolution/migrationChecks.service.ts';
 import { resolutionController } from '../../controllers/resolution/resolution.controller.ts';
 import { route } from '../../infra/http.infra.ts';
 import { defineService } from '../../infra/service.infra.ts';
@@ -30,7 +36,11 @@ export const service = defineService({
       maxRowsPerRead: deps.config.executorBounds.maxRowsPerSourceStep,
     };
     const runs = createRuns(resolution);
-    const c = resolutionController(resolution, { runs, proposals: createProposals(resolution, runs), authorities: createAuthorities(resolution) });
+    // D436: a migration check runs as a background job, as the person who asked; two at once per replica.
+    let worker: JobWorker | undefined;
+    const checks = createMigrationChecks({ ...resolution, wake: () => worker?.wake() });
+    worker = jobWorker({ databases: deps.databases, services: deps.services, logger: deps.logger }, { service: 'resolution', handlers: [checks.job()], concurrency: 2 });
+    const c = resolutionController(resolution, { runs, proposals: createProposals(resolution, runs), authorities: createAuthorities(resolution), checks });
     return {
       routes: [
         route(resolveRecords, c.resolveRecords), route(checkSourcePartition, c.checkSourcePartition),
@@ -40,8 +50,12 @@ export const service = defineService({
         route(confirmResolutionProposal, c.confirmResolutionProposal), route(rejectResolutionProposal, c.rejectResolutionProposal),
         route(declareFieldAuthority, c.declareFieldAuthority), route(revokeFieldAuthority, c.revokeFieldAuthority),
         route(listFieldAuthorities, c.listFieldAuthorities),
+        route(createMigrationCheck, c.createMigrationCheck), route(listMigrationChecks, c.listMigrationChecks), route(getMigrationCheck, c.getMigrationCheck),
+        route(updateMigrationCheck, c.updateMigrationCheck), route(deleteMigrationCheck, c.deleteMigrationCheck), route(runMigrationCheck, c.runMigrationCheck),
+        route(listMigrationCheckRuns, c.listMigrationCheckRuns), route(getMigrationCheckRun, c.getMigrationCheckRun),
+        route(listMigrationCheckDifferences, c.listMigrationCheckDifferences), route(readMigrationCheckDifference, c.readMigrationCheckDifference),
       ],
-      workers: [runsWorker(runs)],
+      workers: [runsWorker(runs), worker],
     };
   },
 });

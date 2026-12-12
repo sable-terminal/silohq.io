@@ -1,0 +1,72 @@
+# Silo migration programme: check and load (D436 to D438)
+
+Tommy, 12 December 2026, asked how a company going through a merger would move millions of records from many systems
+into one, and told what Silo lacked for it:
+
+> add these There's no ready-made reconciliation report comparing counts and totals between the old systems and the
+> new one. Silo writes through each system's normal interface, at the rate that system allows. I found no code using
+> the bulk loaders that ERPs and CRMs provide, so loading millions of rows through Silo would be slow.
+
+## What a migration needs from Silo
+
+A merger keeps its old systems while it moves to one: Silo already connects them all, maps them to one model and finds
+the same customer or supplier in each. Two building blocks were missing, and both are general: nothing here names a
+system, and every system Silo connects gains them through its manifest.
+
+1. **Checking a move (D436)**: whether everything in the old systems arrived in the new one, and arrived right. Counts
+   and totals on each side, per group (currency, status), and record by record: in the old system and not the new one,
+   in the new one and from no old one, and arrived with a different value.
+2. **Loading in bulk (D437, D438)**: writing a whole system's records into another through the target's own bulk
+   interface (many records a request, or an import job it runs), at the size of a merger: millions, resumable,
+   approved once as a whole, every record's outcome kept, and checked by D436 when it ends.
+
+## Principles
+
+- **The systems' own records, side by side.** A check compares each system's records as that system holds them
+  (its connection's object, by its own field names), not the merged objects of the ontology, where a customer in both
+  systems is one object. A side reads as the person who runs the check, and only a person who may read every side runs
+  it.
+- **Counted where the data is.** Counts and totals are asked of each system (its own aggregate, through the manifest's
+  pushdown); where a system cannot count, Silo counts what it reads within the engine's bound, and says when it cannot.
+  Records are compared page by page, each page asked of the system by its key, so no system is read whole at once.
+- **Bounded, never truncated.** What cannot be read whole is said, with why; a check never reports a partial count as
+  the count.
+- **What Silo keeps.** Keys and figures, never record values (as resolution keeps keyed hashes, spec 23.3). A check
+  keeps its counts and totals, and the differences it found as the identifiers of the records that differ and the
+  names of the fields that differ (up to 100,000 a run, the newest five runs a check), readable by whoever may read
+  every side, deleted with the check. A difference's values are read from both systems when a person opens it, as
+  that person. During a run Silo holds each record's key and identifier and hashes of the values it compares, and
+  drops them when the run ends.
+- **A load is one governed write.** Approved as a whole under the target connection's approval policy (a new approval
+  subject, `bulk_load`, by its row count and risk), recorded, stoppable, resumable, and every record's outcome kept
+  (its new identifier, or why it failed). What it created can be withdrawn where the target deletes.
+- **Each stage ships with its pages**, usable by someone who has never done a migration (docs/siloUiWalkthrough
+  standard): what to choose, what happens next, what went wrong and what to do.
+
+## Stages
+
+| Stage | What | Status |
+|---|---|---|
+| D436 | Migration checks: the definition (old systems, new system, how a record finds its match, totals, fields compared), runs as background jobs, the report and its differences, a page | Built 12 Dec: resolution service (`migrationChecks.service.ts`), `migration.check` (members), Connections, Migration checks; tests/services/migrationChecks.test.ts, app/web/tests/migration.test.ts |
+| D437 | Bulk writes in a manifest: `writes.bulk`, many records a request (`batch`) or an import job (`job`: create, upload, close, wait, results), for REST; SQL writes many rows a statement; each record's outcome read back | — |
+| D438 | Load runs: from a system's records (or a pipeline's output) into another's, by a field mapping, create or upsert; approved as a whole (`bulk_load`), checkpointed, rate-limited by the target, failures kept and tried again, withdrawn where it can be, then the migration check run; a page | — |
+
+## D436 as built
+
+- **Where**: the resolution service (it reads keys across systems as the person asking already), tables
+  `ontology.migration_checks`, `migration_check_runs`, `migration_check_differences` and, for a run alone,
+  `migration_check_keys` (unlogged, deleted as the run ends). Permission `migration.check`, held by members; a check is
+  seen, run and opened only by someone who may read every system it compares and every field it reads in full (a field
+  policy that masks, redacts or denies one refuses the check, since the check would show it). Only its maker changes or
+  deletes it.
+- **Counting**: one aggregate read per side (count, and the sum of each total, grouped where asked), computed by the
+  system where its manifest pushes aggregates down and by connect-runtime otherwise, within the engine's bound
+  (`connect.rows_per_source_step` beyond it: said as "holds more records than Silo reads at once").
+- **Reading**: in key order, 10,000 records a request (halved where a response would pass its bound), each request from
+  the last key read (`gte`, records held once by identifier); records with no key counted apart. At most 10 million a
+  system; a system that cannot be read whole stops record-by-record comparison for the run, which says why.
+- **Comparing**: in Postgres, by hash (nested loops off, for the run's transaction: the keys are written moments before
+  and have no statistics), with a 20-minute statement bound. Measured: 12,000 records a side compared in about 0.2 s.
+- **Matching**: by key, with a prefix per old system. Where the new system holds one record for several old ones (two
+  companies' records of one customer merged), only the one whose key it keeps is matched; the others show as not in
+  the new system. Matching through resolution (the same Silo object) would follow.

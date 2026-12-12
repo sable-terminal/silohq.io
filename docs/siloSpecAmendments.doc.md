@@ -1182,3 +1182,13 @@ for one in another, with no reason): "yeah work through each". None is HubSpot's
   way still without steps keeps why (`cannotSetUp` on the way, an everyday sentence; never beside steps), kept
   through corrections as steps are, and the connection says it where "Set it up for me" would be: "Silo cannot set
   this way up for you with HubSpot's own tool. … Follow the steps below instead."
+
+
+## Migration checks (D436, 2026-12-12)
+
+Tommy, 12 December 2026, on a merger moving millions of records into one system: "add these There's no ready-made
+reconciliation report comparing counts and totals between the old systems and the new one." Programme and design:
+docs/siloMigrationProgramme.doc.md. A new permission (`migration.check`, members), a new section (Connections, Migration
+checks) and new audit events (`migration_check_created`, `_changed`, `_deleted`, `_run_started`, `_run_completed`:
+references and counts only). Silo keeps a check's figures and the identifiers and field names of what differs, never a
+record value; values are read live, as the person, when a difference is opened.

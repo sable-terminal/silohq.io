@@ -1,0 +1,20 @@
+/* Migration checks (D436): a figure or field chosen in each old system, side by side. */
+.perSide {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(14rem, 1fr));
+  gap: var(--space-3);
+}
+
+/* A record's identifier that opens its values. */
+.link {
+  background: none;
+  border: 0;
+  padding: 0;
+  color: var(--accent);
+  cursor: pointer;
+  text-align: start;
+}
+
+.link:hover {
+  text-decoration: underline;
+}

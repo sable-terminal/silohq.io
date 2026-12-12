@@ -182,6 +182,7 @@ export const ROUTES = {
   createMarking: { method: 'POST', path: '/api/v1/governance/markings', keyed: false, session: 'complete', access: { permission: 'marking.manage' }, writes: true },
   createMeasurementPlan: { method: 'POST', path: '/api/v1/measurement-plans', keyed: true, session: 'complete', access: { permission: 'pipeline.save' }, writes: true },
   createMediaSet: { method: 'POST', path: '/api/v1/media-sets', keyed: true, session: 'complete', access: { permission: 'file.upload' }, writes: true },
+  createMigrationCheck: { method: 'POST', path: '/api/v1/migration-checks', keyed: true, session: 'complete', access: { permission: 'migration.check' }, writes: true },
   createMlModel: { method: 'POST', path: '/api/v1/ml-models', keyed: true, session: 'complete', access: { permission: 'model.save' }, writes: true },
   createNotebook: { method: 'POST', path: '/api/v1/notebooks', keyed: true, session: 'complete', access: { permission: 'notebook.save' }, writes: true },
   createObjectIndex: { method: 'POST', path: '/api/v1/object-indexes', keyed: true, session: 'complete', access: { permission: 'silo.create' }, writes: true },
@@ -220,6 +221,7 @@ export const ROUTES = {
   declineTextFinding: { method: 'POST', path: '/api/v1/text-findings/:findingId/declined', keyed: false, session: 'complete', access: { permission: 'query.compile' }, writes: true },
   deleteCron: { method: 'DELETE', path: '/api/v1/crons/:cronId', keyed: false, session: 'complete', access: 'own', writes: true },
   deleteFile: { method: 'DELETE', path: '/api/v1/files/:fileId', keyed: false, session: 'complete', access: 'own', writes: true },
+  deleteMigrationCheck: { method: 'DELETE', path: '/api/v1/migration-checks/:checkId', keyed: false, session: 'complete', access: { permission: 'migration.check' }, writes: true },
   deprecateOntologyElement: { method: 'POST', path: '/api/v1/ontology/elements/:kind/:elementId/deprecation', keyed: false, session: 'complete', access: { permission: 'ontology.manage' }, writes: true },
   deriveAndApplyOntology: { method: 'POST', path: '/api/v1/ontology/automatic-derivations', keyed: false, session: 'complete', access: { permission: 'ontology.propose' }, writes: true },
   deriveSimulationEdges: { method: 'POST', path: '/api/v1/simulation/edges/derivations', keyed: false, session: 'complete', access: { permission: 'graph.propose' }, writes: true },
@@ -301,6 +303,8 @@ export const ROUTES = {
   getMediaItemRaster: { method: 'GET', path: '/api/v1/media-sets/:mediaSetId/items/:itemId/raster', keyed: false, session: 'complete', access: 'own', writes: false },
   getMediaItemText: { method: 'GET', path: '/api/v1/media-sets/:mediaSetId/items/:itemId/text', keyed: false, session: 'complete', access: 'own', writes: false },
   getMediaSet: { method: 'GET', path: '/api/v1/media-sets/:mediaSetId', keyed: false, session: 'complete', access: 'own', writes: false },
+  getMigrationCheck: { method: 'GET', path: '/api/v1/migration-checks/:checkId', keyed: false, session: 'complete', access: { permission: 'migration.check' }, writes: false },
+  getMigrationCheckRun: { method: 'GET', path: '/api/v1/migration-check-runs/:runId', keyed: false, session: 'complete', access: { permission: 'migration.check' }, writes: false },
   getMlModel: { method: 'GET', path: '/api/v1/ml-models/:mlModelId', keyed: false, session: 'complete', access: 'own', writes: false },
   getMlModelVersion: { method: 'GET', path: '/api/v1/ml-models/:mlModelId/versions/:versionId', keyed: false, session: 'complete', access: 'own', writes: false },
   getMutation: { method: 'GET', path: '/api/v1/actions/mutations/:mutationId', keyed: false, session: 'complete', access: { permission: 'mutation.propose' }, writes: false },
@@ -436,6 +440,9 @@ export const ROUTES = {
   listMediaSyncs: { method: 'GET', path: '/api/v1/media-sets/:mediaSetId/syncs', keyed: false, session: 'complete', access: 'own', writes: false },
   listMembers: { method: 'GET', path: '/api/v1/admin/members', keyed: false, session: 'complete', access: { permission: 'member.invite' }, writes: false },
   listMfaFactors: { method: 'GET', path: '/api/v1/mfa/factors', keyed: false, session: 'mfa_pending', access: 'open', writes: false },
+  listMigrationCheckDifferences: { method: 'GET', path: '/api/v1/migration-check-runs/:runId/differences', keyed: false, session: 'complete', access: { permission: 'migration.check' }, writes: false },
+  listMigrationCheckRuns: { method: 'GET', path: '/api/v1/migration-checks/:checkId/runs', keyed: false, session: 'complete', access: { permission: 'migration.check' }, writes: false },
+  listMigrationChecks: { method: 'GET', path: '/api/v1/migration-checks', keyed: false, session: 'complete', access: { permission: 'migration.check' }, writes: false },
   listMlModels: { method: 'GET', path: '/api/v1/ml-models', keyed: false, session: 'complete', access: 'own', writes: false },
   listMlModelShares: { method: 'GET', path: '/api/v1/ml-models/:mlModelId/shares', keyed: false, session: 'complete', access: 'own', writes: false },
   listMlModelVersions: { method: 'GET', path: '/api/v1/ml-models/:mlModelId/versions', keyed: false, session: 'complete', access: 'own', writes: false },
@@ -643,6 +650,7 @@ export const ROUTES = {
   readMediaItemTile: { method: 'GET', path: '/api/v1/media-sets/:mediaSetId/items/:itemId/tiles/:z/:x/:y', keyed: false, session: 'complete', access: 'own', writes: false },
   readMemberAllowance: { method: 'GET', path: '/api/v1/members/:membershipId/allowance', keyed: false, session: 'complete', access: { permission: 'billing.view' }, writes: false },
   readMemberModel: { method: 'POST', path: '/api/v1/admin/members/:membershipId/model-reads', keyed: false, session: 'complete', access: 'service', writes: true },
+  readMigrationCheckDifference: { method: 'POST', path: '/api/v1/migration-check-runs/:runId/differences/:seq/values', keyed: false, session: 'complete', access: { permission: 'migration.check' }, writes: false },
   readMyLearning: { method: 'GET', path: '/api/v1/my-model/learning', keyed: false, session: 'complete', access: 'own', writes: false },
   readMyModel: { method: 'GET', path: '/api/v1/my-model', keyed: false, session: 'complete', access: 'own', writes: false },
   readMyPermissions: { method: 'GET', path: '/api/v1/session/permissions', keyed: false, session: 'complete', access: 'own', writes: false },
@@ -826,6 +834,7 @@ export const ROUTES = {
   runFunctionEval: { method: 'POST', path: '/api/v1/function-evals/:evalId/runs', keyed: false, session: 'complete', access: { permission: 'ontology.branch' }, writes: true, timeoutMs: 270000 },
   runMeasurement: { method: 'POST', path: '/api/v1/measurement-plans/:planId/runs', keyed: true, session: 'complete', access: 'own', writes: true },
   runMediaSyncNow: { method: 'POST', path: '/api/v1/media-sets/:mediaSetId/syncs/:syncId/runs', keyed: false, session: 'complete', access: 'own', writes: true, timeoutMs: 270000 },
+  runMigrationCheck: { method: 'POST', path: '/api/v1/migration-checks/:checkId/runs', keyed: true, session: 'complete', access: { permission: 'migration.check' }, writes: true },
   runNamedPlan: { method: 'POST', path: '/api/v1/plans/named', keyed: false, session: 'complete', access: { permission: 'ontology.view' }, writes: false, timeoutMs: 190000 },
   runNotebook: { method: 'POST', path: '/api/v1/notebooks/:notebookId/runs', keyed: false, session: 'complete', access: 'own', writes: false },
   runOntologyObjectSet: { method: 'POST', path: '/api/v1/ontology/object-sets/:objectSetId/runs', keyed: false, session: 'complete', access: { permission: 'ontology.view' }, writes: false, timeoutMs: 130000 },
@@ -993,6 +1002,7 @@ export const ROUTES = {
   updateCanvasView: { method: 'PUT', path: '/api/v1/canvas/views/:canvasViewId', keyed: false, session: 'complete', access: 'own', writes: true },
   updateFile: { method: 'PATCH', path: '/api/v1/files/:fileId', keyed: false, session: 'complete', access: 'own', writes: true },
   updateFolder: { method: 'PATCH', path: '/api/v1/folders/:folderId', keyed: false, session: 'complete', access: 'own', writes: true },
+  updateMigrationCheck: { method: 'PUT', path: '/api/v1/migration-checks/:checkId', keyed: false, session: 'complete', access: { permission: 'migration.check' }, writes: true },
   updatePreferences: { method: 'PATCH', path: '/api/v1/workspace/preferences', keyed: false, session: 'complete', access: 'own', writes: true },
   updateRecognitionLens: { method: 'PATCH', path: '/api/v1/recognition/lenses/:lensId', keyed: false, session: 'complete', access: 'own', writes: true },
   updateScope: { method: 'PATCH', path: '/api/v1/admin/scopes/:scopeId', keyed: false, session: 'complete', access: { permission: 'scope.manage' }, writes: true },
@@ -1151,6 +1161,7 @@ export interface Routes {
   createMarking: typeof m3.createMarking;
   createMeasurementPlan: typeof m39.createMeasurementPlan;
   createMediaSet: typeof m13.createMediaSet;
+  createMigrationCheck: typeof m24.createMigrationCheck;
   createMlModel: typeof m39.createMlModel;
   createNotebook: typeof m39.createNotebook;
   createObjectIndex: typeof m19.createObjectIndexRoute;
@@ -1189,6 +1200,7 @@ export interface Routes {
   declineTextFinding: typeof m39.declineTextFinding;
   deleteCron: typeof m25.deleteCron;
   deleteFile: typeof m13.deleteFile;
+  deleteMigrationCheck: typeof m24.deleteMigrationCheck;
   deprecateOntologyElement: typeof m20.deprecateOntologyElement;
   deriveAndApplyOntology: typeof m20.deriveAndApplyOntology;
   deriveSimulationEdges: typeof m31.deriveSimulationEdges;
@@ -1270,6 +1282,8 @@ export interface Routes {
   getMediaItemRaster: typeof m13.getMediaItemRaster;
   getMediaItemText: typeof m13.getMediaItemText;
   getMediaSet: typeof m13.getMediaSet;
+  getMigrationCheck: typeof m24.getMigrationCheck;
+  getMigrationCheckRun: typeof m24.getMigrationCheckRun;
   getMlModel: typeof m39.getMlModel;
   getMlModelVersion: typeof m39.getMlModelVersion;
   getMutation: typeof m2.getMutation;
@@ -1405,6 +1419,9 @@ export interface Routes {
   listMediaSyncs: typeof m13.listMediaSyncs;
   listMembers: typeof m3.listMembers;
   listMfaFactors: typeof m0.listMfaFactors;
+  listMigrationCheckDifferences: typeof m24.listMigrationCheckDifferences;
+  listMigrationCheckRuns: typeof m24.listMigrationCheckRuns;
+  listMigrationChecks: typeof m24.listMigrationChecks;
   listMlModels: typeof m39.listMlModels;
   listMlModelShares: typeof m39.listMlModelShares;
   listMlModelVersions: typeof m39.listMlModelVersions;
@@ -1612,6 +1629,7 @@ export interface Routes {
   readMediaItemTile: typeof m13.readMediaItemTile;
   readMemberAllowance: typeof m6.readMemberAllowance;
   readMemberModel: typeof m22.readMemberModel;
+  readMigrationCheckDifference: typeof m24.readMigrationCheckDifference;
   readMyLearning: typeof m22.readMyLearning;
   readMyModel: typeof m22.readMyModel;
   readMyPermissions: typeof m0.readMyPermissions;
@@ -1795,6 +1813,7 @@ export interface Routes {
   runFunctionEval: typeof m39.runFunctionEval;
   runMeasurement: typeof m39.runMeasurement;
   runMediaSyncNow: typeof m13.runMediaSyncNow;
+  runMigrationCheck: typeof m24.runMigrationCheck;
   runNamedPlan: typeof m22.runNamedPlan;
   runNotebook: typeof m39.runNotebook;
   runOntologyObjectSet: typeof m20.runOntologyObjectSet;
@@ -1962,6 +1981,7 @@ export interface Routes {
   updateCanvasView: typeof m8.updateCanvasView;
   updateFile: typeof m13.updateFile;
   updateFolder: typeof m13.updateFolder;
+  updateMigrationCheck: typeof m24.updateMigrationCheck;
   updatePreferences: typeof m39.updatePreferences;
   updateRecognitionLens: typeof m23.updateRecognitionLens;
   updateScope: typeof m3.updateScope;

@@ -11,6 +11,11 @@ import type {
   proposeSplit, rejectResolutionProposal, startResolutionRun,
 } from '../../contracts/resolution/proposal.contract.ts';
 import type { checkSourcePartition, resolveRecords } from '../../contracts/resolution/resolve.contract.ts';
+import type {
+  createMigrationCheck, deleteMigrationCheck, getMigrationCheck, getMigrationCheckRun, listMigrationCheckDifferences, listMigrationCheckRuns,
+  listMigrationChecks, readMigrationCheckDifference, runMigrationCheck, updateMigrationCheck,
+} from '../../contracts/resolution/migrationCheck.contract.ts';
+import type { MigrationChecks } from '../../services/resolution/migrationChecks.service.ts';
 import { inTransaction } from '../../infra/postgres.infra.ts';
 import { matchKeyRepo } from '../../repos/ontology/index.repo.ts';
 import type { HandlerContext, RouteHandlers } from '../../infra/http.infra.ts';
@@ -20,8 +25,8 @@ import type { Proposals } from '../../services/resolution/proposals.service.ts';
 import { resolveRecords as resolve } from '../../services/resolution/resolve.service.ts';
 import type { Runs } from '../../services/resolution/runs.service.ts';
 
-export function resolutionController(deps: ResolutionDeps, parts: { runs: Runs; proposals: Proposals; authorities: Authorities }) {
-  const { runs, proposals, authorities } = parts;
+export function resolutionController(deps: ResolutionDeps, parts: { runs: Runs; proposals: Proposals; authorities: Authorities; checks: MigrationChecks }) {
+  const { runs, proposals, authorities, checks } = parts;
   const viewing = async (ctx: HandlerContext) => {
     if (ctx.caller === 'gateway') await demand(deps, ctx, 'ontology.view');
   };
@@ -29,6 +34,45 @@ export function resolutionController(deps: ResolutionDeps, parts: { runs: Runs; 
     resolveRecords: {
       handle: ({ body }, ctx) => resolve(deps, ctx, body),
     } satisfies RouteHandlers<typeof resolveRecords>,
+
+    // D436: migration checks; the service decides migration.check and every system's access itself.
+    createMigrationCheck: {
+      handle: ({ body }, ctx) => checks.create(ctx, body),
+      resultRef: (out) => out.id,
+      replay: (ref, ctx) => checks.get(ctx, ref!),
+    } satisfies RouteHandlers<typeof createMigrationCheck>,
+    listMigrationChecks: {
+      handle: async (_input, ctx) => ({ checks: await checks.list(ctx) }),
+    } satisfies RouteHandlers<typeof listMigrationChecks>,
+    getMigrationCheck: {
+      handle: ({ params }, ctx) => checks.get(ctx, params.checkId),
+    } satisfies RouteHandlers<typeof getMigrationCheck>,
+    updateMigrationCheck: {
+      handle: ({ params, body }, ctx) => checks.update(ctx, params.checkId, body),
+    } satisfies RouteHandlers<typeof updateMigrationCheck>,
+    deleteMigrationCheck: {
+      async handle({ params }, ctx) {
+        await checks.remove(ctx, params.checkId);
+        return { deleted: true as const };
+      },
+    } satisfies RouteHandlers<typeof deleteMigrationCheck>,
+    runMigrationCheck: {
+      handle: ({ params }, ctx) => checks.run(ctx, params.checkId),
+      resultRef: (out) => out.id,
+      replay: (ref, ctx) => checks.getRun(ctx, ref!),
+    } satisfies RouteHandlers<typeof runMigrationCheck>,
+    listMigrationCheckRuns: {
+      handle: async ({ params }, ctx) => ({ runs: await checks.runs(ctx, params.checkId) }),
+    } satisfies RouteHandlers<typeof listMigrationCheckRuns>,
+    getMigrationCheckRun: {
+      handle: ({ params }, ctx) => checks.getRun(ctx, params.runId),
+    } satisfies RouteHandlers<typeof getMigrationCheckRun>,
+    listMigrationCheckDifferences: {
+      handle: ({ params, query }, ctx) => checks.differences(ctx, params.runId, query),
+    } satisfies RouteHandlers<typeof listMigrationCheckDifferences>,
+    readMigrationCheckDifference: {
+      handle: ({ params }, ctx) => checks.values(ctx, params.runId, params.seq),
+    } satisfies RouteHandlers<typeof readMigrationCheckDifference>,
     checkSourcePartition: {
       handle: async ({ params }, ctx) => ({
         overlapping: await inTransaction(deps.databases.pool('control'), ctx.request, (db) => matchKeyRepo.overlapsSources(db, params.objectTypeId), { readOnly: true }),

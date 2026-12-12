@@ -220,6 +220,15 @@ export const AREAS: readonly Area[] = [
           'grantConnection', 'listConnectionGrants', 'revokeConnectionGrant', 'listPrivateLinks', 'runWriteClass', 'getWriteClassStatus', 'setConnectionWrites'],
       },
       {
+        id: 'migration', label: 'Migration checks', href: '/connect/migration/', icon: 'check',
+        purpose: 'Check that what your old systems hold arrived in the new one, and arrived right.',
+        does: ['Name the old systems and the new one, and how a record finds its match', 'Count and add up both sides, per currency or status',
+          'Find what did not arrive, what arrived from nowhere and what arrived different', 'Open a difference to see both systems\' values'],
+        keywords: ['migration', 'merger', 'reconciliation', 'reconcile', 'data move', 'cutover', 'counts', 'totals', 'old system', 'new system'],
+        routes: ['listMigrationChecks', 'getMigrationCheck', 'createMigrationCheck', 'updateMigrationCheck', 'deleteMigrationCheck', 'runMigrationCheck',
+          'listMigrationCheckRuns', 'getMigrationCheckRun', 'listMigrationCheckDifferences', 'readMigrationCheckDifference'],
+      },
+      {
         id: 'builder', label: 'Connector code', href: '/connect/builder/', icon: 'edit', sidebar: false,
         purpose: 'For developers: write and fix connectors as code, try them and publish their versions.',
         does: ['Write a connector in code', 'Fix a connector Silo wrote', 'Try it against a test connection', 'Publish a version'],
