@@ -1747,10 +1747,27 @@ export function createConnectorBuilder(deps: BuilderDeps) {
         return false;
       }
     };
+    // The pages that fit best first: about one of the connector's own kinds of record (contacts, in a path), and about
+    // creating many (batch, bulk, import; create, upsert). A large reference links to every kind's batch pages: those of
+    // kinds the connector does not read would crowd out its own (a walk of HubSpot's, 12 Dec 2026).
+    const stems = objects.flatMap((o) => [o.name, ...(o.label === undefined ? [] : [o.label])])
+      .map((n) => n.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/ies$/, 'y').replace(/s$/, '')).filter((n) => n.length >= 3);
+    const fit = (url: string, text = '') => {
+      let path = '';
+      try {
+        path = new URL(url).pathname.toLowerCase();
+      } catch {
+        path = '';
+      }
+      return (stems.some((stem) => path.includes(stem)) ? 4 : 0) + (BULK_PATH.test(path) ? 2 : 0) + (/(create|upsert|insert)/.test(path) ? 1 : 0)
+        + (BULK_WORDS.test(text.slice(0, 20_000)) ? 1 : 0) + (stems.some((stem) => text.slice(0, 20_000).toLowerCase().includes(stem)) ? 1 : 0);
+    };
+    const byFit = <T,>(items: readonly T[], score: (x: T) => number) => [...items].map((x, i) => ({ x, i, n: score(x) }))
+      .sort((a, b) => b.n - a.n || a.i - b.i).map((e) => e.x);
     const seen = new Set(known.map((p) => p.url));
-    const candidates = [...new Set(known.flatMap((p) => p.links))].filter((u) => !seen.has(u) && onPath(u)).slice(0, BULK_PAGES);
+    const candidates = byFit([...new Set(known.flatMap((p) => p.links))].filter((u) => !seen.has(u) && onPath(u)), (u) => fit(u)).slice(0, BULK_PAGES);
     const read = (await Promise.all(candidates.map((u) => pageAt(c, u)))).filter((p): p is ReadPage => p !== undefined);
-    const about = [...read, ...known.filter((p) => onPath(p.url) || BULK_WORDS.test(p.text))];
+    const about = byFit([...read, ...known.filter((p) => onPath(p.url) || BULK_WORDS.test(p.text))], (p) => fit(p.url, p.text));
     if (about.length === 0) {
       await say(`${provider}'s documentation shows no bulk interface: a load writes its records one at a time`);
       return { manifest, pages: [] };
@@ -1775,7 +1792,7 @@ export function createConnectorBuilder(deps: BuilderDeps) {
       const asked = answer.read.map((u) => u.trim()).filter((u) => offered.has(u)).slice(0, BULK_ASKED);
       if (answer.bulk.length > 0 || asked.length === 0 || round > 0) break;
       await say(`To write ${provider}'s bulk interface, it asked to read ${asked.length} more ${asked.length === 1 ? 'page' : 'pages'}`);
-      given = [...(await Promise.all(asked.map((u) => pageAt(c, u)))).filter((p): p is ReadPage => p !== undefined), ...given];
+      given = byFit([...(await Promise.all(asked.map((u) => pageAt(c, u)))).filter((p): p is ReadPage => p !== undefined), ...given], (p) => fit(p.url, p.text));
     }
     if (answer === undefined || answer.bulk.length === 0) {
       await say(`Silo found no bulk interface at ${provider}${answer?.missing ? `: ${answer.missing.slice(0, 200)}` : ''}; a load writes its records one at a time`);

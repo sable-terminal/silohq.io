@@ -44,9 +44,13 @@ const page = (title: string, body: string) => `<html><head><title>${title}</titl
 // The provider's site: its API reference leads to a setup page, that to its tool's pages, and those to running the tool in
 // continuous integration (where its variables are named) and to the app's settings file (which the writer asks for).
 const SITE: Record<string, string> = {
-  '/docs/api/': page('CRM API REFERENCE', '<p>Requests carry a bearer token.</p><a href="/docs/api/contacts">Contacts</a> <a href="/guides/oauth">OAuth</a> <a href="/docs/api/batch">Batch create</a>'),
-  // D439: its bulk interface, a batch request.
-  '/docs/api/batch': page('Batch create contacts', `<p>POST /v1/contacts/batch/create creates up to 100 contacts at once. Send {"inputs": [{"properties": {...}, "objectWriteTraceId": "..."}]}.
+  // D439: its bulk interface, a batch request, linked after long batch pages of kinds of record it does not read, which
+  // must not crowd it out (as HubSpot's reference does).
+  '/docs/api/': page('CRM API REFERENCE', `<p>Requests carry a bearer token.</p><a href="/docs/api/contacts">Contacts</a> <a href="/guides/oauth">OAuth</a>
+${[1, 2, 3, 4, 5].map((i) => `<a href="/reference/widgets${i}/batch/create">Batch create widgets ${i}</a>`).join(' ')} <a href="/docs/api/contacts/batch">Batch create contacts</a>`),
+  ...Object.fromEntries([1, 2, 3, 4, 5].map((i) => [`/reference/widgets${i}/batch/create`,
+    page(`Batch create widgets ${i}`, `<p>POST /v1/widgets${i}/batch/create. ${'Each batch holds widgets. '.repeat(2_000)}</p>`)])),
+  '/docs/api/contacts/batch': page('Batch create contacts', `<p>POST /v1/contacts/batch/create creates up to 100 contacts at once. Send {"inputs": [{"properties": {...}, "objectWriteTraceId": "..."}]}.
 The response lists results, each with its objectWriteTraceId and id, and errors with theirs.</p>`),
   '/docs/api/contacts': page('Contacts', '<p>GET /v1/contacts lists contacts in results.</p>'),
   '/guides/oauth': page('Working with OAuth', '<p>Create an app with the Example CLI, then copy its client ID and secret from its "Auth" tab.</p><a href="/tooling/cli/app-commands">App commands</a>'),
@@ -260,6 +264,8 @@ test('the tool\'s pages read, one asked for; the steps kept, pinned at npm; the 
   // D439: its bulk interface, written from its batch page, kept; used once a write test has tried it.
   assert.ok(said.includes('Reading Example\'s pages on writing many records at once, to load into it in bulk'), said.join(' | '));
   assert.ok(said.includes('Silo can load contacts into Example in bulk: up to 100 records to a request, once a write test has tried it'), said.join(' | '));
+  assert.ok(modelRequests.some((r) => r.includes('writes many records at a time') && r.includes('Batch create contacts')),
+    'its own kind\'s batch page given first, not crowded out by the long pages of other kinds');
   const bulk = manifest.objects.find((o) => o.name === 'contacts')!.writes?.bulk;
   assert.deepEqual([bulk?.size, bulk?.operations, bulk?.batch?.request.path], [100, ['create'], '/v1/contacts/batch/create']);
   assert.equal(manifest.objects.find((o) => o.name === 'contacts')!.writes?.create, undefined, 'no ordinary write of its own: adding one is a person\'s');
