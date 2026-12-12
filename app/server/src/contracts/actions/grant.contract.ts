@@ -30,7 +30,7 @@ export const executionGrant = z.strictObject({
   organisationId: z.uuid(),
   /** The Action carried out: a mutation, or a conformance run's write class. */
   actionId: z.uuid(),
-  actionKind: z.enum(['mutation', 'conformance_write_class']),
+  actionKind: z.enum(['mutation', 'conformance_write_class', 'bulk_load']),
   connectionId: z.uuid(),
   /** The target: the source object, and how many statements the plan runs on it. */
   object: name,

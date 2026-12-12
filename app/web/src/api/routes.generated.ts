@@ -113,6 +113,7 @@ export const ROUTES = {
   buildUseCase: { method: 'POST', path: '/api/v1/fde/use-cases/:useCaseId/builds', keyed: false, session: 'complete', access: 'service', writes: true },
   buySeats: { method: 'POST', path: '/api/v1/billing/seats', keyed: true, session: 'complete', access: { permission: 'billing.manage' }, writes: true },
   cancelBackgroundJob: { method: 'POST', path: '/api/v1/background-jobs/:jobId/cancellation', keyed: false, session: 'complete', access: 'own', writes: true },
+  cancelBulkLoad: { method: 'POST', path: '/api/v1/actions/bulk-loads/:loadId/cancel', keyed: false, session: 'complete', access: { permission: 'mutation.propose' }, writes: true },
   changeCaptureProperties: { method: 'POST', path: '/api/v1/siloes/:siloId/types/:objectTypeId/properties', keyed: false, session: 'complete', access: { permission: 'silo.manage' }, writes: true },
   changeConnectionStatus: { method: 'POST', path: '/api/v1/connect/connections/:connectionId/status', keyed: false, session: 'complete', access: 'service', writes: true },
   changeConnectorBatchItem: { method: 'POST', path: '/api/v1/connect/batches/:batchId/items/:itemId/changes', keyed: true, session: 'complete', access: { permission: 'connector.build' }, writes: true },
@@ -167,6 +168,7 @@ export const ROUTES = {
   createApp: { method: 'POST', path: '/api/v1/studio/apps', keyed: true, session: 'complete', access: { permission: 'app.create' }, writes: true },
   createApprovalPolicy: { method: 'POST', path: '/api/v1/actions/approval-policies', keyed: false, session: 'complete', access: { permission: 'mutation.policy' }, writes: true },
   createAskThread: { method: 'POST', path: '/api/v1/ask/threads', keyed: true, session: 'complete', access: { permission: 'query.compile' }, writes: true },
+  createBulkLoad: { method: 'POST', path: '/api/v1/actions/bulk-loads', keyed: true, session: 'complete', access: { permission: 'mutation.propose' }, writes: true },
   createCaptureSilo: { method: 'POST', path: '/api/v1/siloes/capture', keyed: true, session: 'complete', access: { permission: 'silo.create' }, writes: true },
   createClauseLibrary: { method: 'POST', path: '/api/v1/recognition/clause-libraries', keyed: false, session: 'complete', access: { permission: 'recognition.configure' }, writes: true },
   createConnection: { method: 'POST', path: '/api/v1/connect/connections', keyed: true, session: 'complete', access: { permission: 'connection.create' }, writes: true },
@@ -274,6 +276,7 @@ export const ROUTES = {
   getApprovalChain: { method: 'GET', path: '/api/v1/actions/approvals/:chainId', keyed: false, session: 'complete', access: { permission: 'mutation.approve' }, writes: false },
   getAppVersion: { method: 'GET', path: '/api/v1/studio/apps/:appId/versions/:version', keyed: false, session: 'complete', access: 'own', writes: false },
   getBuild: { method: 'GET', path: '/api/v1/connect/builds/:connectionId', keyed: false, session: 'complete', access: { permission: 'connector.build' }, writes: false },
+  getBulkLoad: { method: 'GET', path: '/api/v1/actions/bulk-loads/:loadId', keyed: false, session: 'complete', access: { permission: 'mutation.propose' }, writes: false },
   getChangePolicy: { method: 'GET', path: '/api/v1/admin/change-policy', keyed: false, session: 'complete', access: { permission: 'ontology.view' }, writes: false },
   getClauseLibrary: { method: 'GET', path: '/api/v1/recognition/clause-libraries/:libraryId', keyed: false, session: 'complete', access: { permission: 'recognition.configure' }, writes: false },
   getClearanceRule: { method: 'GET', path: '/api/v1/governance/clearance-rule', keyed: false, session: 'complete', access: { permission: 'clearance.grant' }, writes: false },
@@ -387,6 +390,8 @@ export const ROUTES = {
   listAskThreadShares: { method: 'GET', path: '/api/v1/ask/threads/:threadId/shares', keyed: false, session: 'complete', access: 'own', writes: false },
   listAuditEvents: { method: 'GET', path: '/api/v1/audit/events', keyed: false, session: 'complete', access: { permission: 'audit.read' }, writes: false },
   listAuthEvents: { method: 'GET', path: '/api/v1/audit/auth-events', keyed: false, session: 'complete', access: { permission: 'audit.read' }, writes: false },
+  listBulkLoadOutcomes: { method: 'GET', path: '/api/v1/actions/bulk-loads/:loadId/outcomes', keyed: false, session: 'complete', access: { permission: 'mutation.propose' }, writes: false },
+  listBulkLoads: { method: 'GET', path: '/api/v1/actions/bulk-loads', keyed: false, session: 'complete', access: { permission: 'mutation.propose' }, writes: false },
   listCanvasViews: { method: 'GET', path: '/api/v1/canvas/views', keyed: false, session: 'complete', access: 'own', writes: false },
   listCanvasViewShares: { method: 'GET', path: '/api/v1/canvas/views/:canvasViewId/shares', keyed: false, session: 'complete', access: 'own', writes: false },
   listCaptureLedger: { method: 'GET', path: '/api/v1/siloes/:siloId/action-ledger', keyed: false, session: 'complete', access: { permission: 'silo.manage' }, writes: false },
@@ -580,6 +585,7 @@ export const ROUTES = {
   predictMlModel: { method: 'POST', path: '/api/v1/ml-models/:mlModelId/predictions', keyed: false, session: 'complete', access: 'own', writes: false, timeoutMs: 120000 },
   previewApp: { method: 'POST', path: '/api/v1/studio/app-previews', keyed: false, session: 'complete', access: { permission: 'app.create' }, writes: false },
   previewBuild: { method: 'POST', path: '/api/v1/connect/builds/:connectionId/previews', keyed: false, session: 'complete', access: { permission: 'connector.build' }, writes: false },
+  previewBulkLoad: { method: 'POST', path: '/api/v1/actions/bulk-loads/previews', keyed: false, session: 'complete', access: { permission: 'mutation.propose' }, writes: false },
   previewPipeline: { method: 'POST', path: '/api/v1/pipelines/:pipelineId/previews', keyed: false, session: 'complete', access: 'own', writes: false, timeoutMs: 270000 },
   previewPurge: { method: 'POST', path: '/api/v1/siloes/:siloId/purge-previews', keyed: false, session: 'complete', access: { permission: 'silo.purge' }, writes: false },
   previewResolutionProposal: { method: 'POST', path: '/api/v1/resolution/proposals/:proposalId/preview', keyed: false, session: 'complete', access: { permission: 'ontology.view' }, writes: false },
@@ -948,6 +954,7 @@ export const ROUTES = {
   stageSimulationAction: { method: 'POST', path: '/api/v1/simulation/branches/:branchId/staged-actions', keyed: true, session: 'complete', access: { permission: 'scenario.stage' }, writes: true },
   startAskTurn: { method: 'POST', path: '/api/v1/ask/threads/:threadId/pending-turn', keyed: true, session: 'complete', access: { permission: 'query.compile' }, writes: true },
   startAssetModelRegistration: { method: 'POST', path: '/api/v1/canvas/asset-model-jobs', keyed: false, session: 'complete', access: { permission: 'asset.upload' }, writes: true },
+  startBulkLoad: { method: 'POST', path: '/api/v1/actions/bulk-loads/:loadId/start', keyed: false, session: 'complete', access: { permission: 'mutation.propose' }, writes: true },
   startChangeStreamClass: { method: 'POST', path: '/api/v1/connect/connections/:connectionId/change-stream-class', keyed: true, session: 'complete', access: 'service', writes: true },
   startCheckout: { method: 'POST', path: '/api/v1/billing/checkout', keyed: true, session: 'complete', access: { permission: 'billing.manage' }, writes: true },
   startConformanceRun: { method: 'POST', path: '/api/v1/connect/conformance-runs', keyed: true, session: 'complete', access: 'service', writes: true },
@@ -1092,6 +1099,7 @@ export interface Routes {
   buildUseCase: typeof m12.buildUseCase;
   buySeats: typeof m6.buySeats;
   cancelBackgroundJob: typeof m15.cancelBackgroundJob;
+  cancelBulkLoad: typeof m2.cancelBulkLoad;
   changeCaptureProperties: typeof m30.changeCaptureProperties;
   changeConnectionStatus: typeof m10.changeConnectionStatusRoute;
   changeConnectorBatchItem: typeof m7.changeConnectorBatchItem;
@@ -1146,6 +1154,7 @@ export interface Routes {
   createApp: typeof m34.createApp;
   createApprovalPolicy: typeof m2.createApprovalPolicy;
   createAskThread: typeof m4.createAskThread;
+  createBulkLoad: typeof m2.createBulkLoad;
   createCaptureSilo: typeof m30.createCaptureSilo;
   createClauseLibrary: typeof m23.createClauseLibrary;
   createConnection: typeof m9.createConnection;
@@ -1253,6 +1262,7 @@ export interface Routes {
   getApprovalChain: typeof m2.getApprovalChain;
   getAppVersion: typeof m34.getAppVersion;
   getBuild: typeof m7.getBuild;
+  getBulkLoad: typeof m2.getBulkLoad;
   getChangePolicy: typeof m3.getChangePolicy;
   getClauseLibrary: typeof m23.getClauseLibrary;
   getClearanceRule: typeof m14.getClearanceRule;
@@ -1366,6 +1376,8 @@ export interface Routes {
   listAskThreadShares: typeof m4.listAskThreadShares;
   listAuditEvents: typeof m5.listAuditEvents;
   listAuthEvents: typeof m5.listAuthEvents;
+  listBulkLoadOutcomes: typeof m2.listBulkLoadOutcomes;
+  listBulkLoads: typeof m2.listBulkLoads;
   listCanvasViews: typeof m8.listCanvasViews;
   listCanvasViewShares: typeof m8.listCanvasViewShares;
   listCaptureLedger: typeof m30.listCaptureLedger;
@@ -1559,6 +1571,7 @@ export interface Routes {
   predictMlModel: typeof m39.predictMlModel;
   previewApp: typeof m34.previewApp;
   previewBuild: typeof m7.previewBuild;
+  previewBulkLoad: typeof m2.previewBulkLoad;
   previewPipeline: typeof m39.previewPipeline;
   previewPurge: typeof m30.previewPurge;
   previewResolutionProposal: typeof m24.previewResolutionProposal;
@@ -1927,6 +1940,7 @@ export interface Routes {
   stageSimulationAction: typeof m31.stageSimulationAction;
   startAskTurn: typeof m4.startAskTurn;
   startAssetModelRegistration: typeof m8.startAssetModelRegistration;
+  startBulkLoad: typeof m2.startBulkLoad;
   startChangeStreamClass: typeof m10.startChangeStreamClassRoute;
   startCheckout: typeof m6.startCheckout;
   startConformanceRun: typeof m10.startConformanceRunRoute;

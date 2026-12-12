@@ -35,6 +35,10 @@ import { createReceiptPurges, replayReceiptValues } from '../../services/actions
 import { replayReceiptPurges } from '../../contracts/platform/purgeLedger.contract.ts';
 import { receiptPurgesWorker } from '../../workers/actions/receiptPurges.worker.ts';
 import { decideAllowlistRequest, listAllowlist, removeAllowlistEntry, requestAllowlistEntry } from '../../contracts/actions/allowlist.contract.ts';
+import { cancelBulkLoad, createBulkLoad, getBulkLoad, listBulkLoadOutcomes, listBulkLoads, previewBulkLoad, startBulkLoad } from '../../contracts/actions/bulkLoad.contract.ts';
+import { createBulkLoads } from '../../services/actions/bulkLoads.service.ts';
+import { jobWorker, type JobWorker } from '../../services/jobs/jobs.service.ts';
+import { bulkLoadsWorker } from '../../workers/actions/bulkLoads.worker.ts';
 import { allowlistController } from '../../controllers/actions/allowlist.controller.ts';
 import { createAllowlist } from '../../services/actions/allowlist.service.ts';
 
@@ -55,6 +59,8 @@ export interface ActionsOptions {
 
 /** How often interrupted executions are recovered and expired canaries finished. */
 const SWEEP_MS = 60_000;
+/** How often loads waiting on approval are looked at (D438): a person who approves expects it to start soon. */
+const APPROVAL_WATCH_MS = 10_000;
 /** With the sweeps off (tests), an approved receipt purge still runs: its watcher looks this often. */
 const PURGE_WATCH_MS_TESTS = 1_000;
 
@@ -80,6 +86,10 @@ export function createActionsService(options: ActionsOptions = {}): ServiceDefin
       const receipts = createReceipts(base);
       const subscriptions = createEventSubscriptions(base);
       const receiptPurges = createReceiptPurges(base, options.now);
+      // D438: a bulk load counts, waits for approval and runs on this service's background jobs, as the person who asked.
+      let loadJobs: JobWorker | undefined;
+      const loads = createBulkLoads({ ...base, wake: () => loadJobs?.wake() });
+      loadJobs = jobWorker({ databases: deps.databases, services: deps.services, logger: deps.logger }, { service: 'actions', handlers: [loads.job()], concurrency: 2 });
       const c = actionsController(base, {
         actionTypes, proposals, execution, receipts, subscriptions, cronMutations: createCronMutations(base, proposals), settings: createActionSettings(base),
       });
@@ -96,6 +106,13 @@ export function createActionsService(options: ActionsOptions = {}): ServiceDefin
           route(signSandboxWriteGrant, grantController(base)), route(signWebhookGrant, webhookGrantController(base)),
           route(listWebhookDeliveries, { handle: (input, ctx) => listDeliveries(base, ctx, input.params.mutationId) }),
           ...receiptPurgeRoutes(receiptPurgeController(receiptPurges)),
+          route(createBulkLoad, { handle: ({ body }, ctx) => loads.create(ctx, body), resultRef: (out) => out.id, replay: (ref, ctx) => loads.get(ctx, ref!) }),
+          route(previewBulkLoad, { handle: async ({ body }, ctx) => (await loads.preview(ctx, body.definition)) as never }),
+          route(listBulkLoads, { handle: async (_input, ctx) => ({ loads: await loads.list(ctx) }) }),
+          route(getBulkLoad, { handle: ({ params }, ctx) => loads.get(ctx, params.loadId) }),
+          route(startBulkLoad, { handle: ({ params }, ctx) => loads.start(ctx, params.loadId) }),
+          route(cancelBulkLoad, { handle: ({ params }, ctx) => loads.cancel(ctx, params.loadId) }),
+          route(listBulkLoadOutcomes, { handle: ({ params, query }, ctx) => loads.outcomes(ctx, params.loadId, query) }),
           // After a restore, before traffic (8.2, 12.5; D251).
           route(replayReceiptPurges, { handle: (input) => replayReceiptValues(base, input.body.entries) }),
           // The actuation allow-list (47.4), signed with the control plane's key, the one grants are.
@@ -109,6 +126,8 @@ export function createActionsService(options: ActionsOptions = {}): ServiceDefin
           receiptPurgesWorker(receiptPurges, options.sweep === false ? PURGE_WATCH_MS_TESTS : SWEEP_MS, options.sweep !== false, deps.logger),
           // Ledger copies owed (48.2) always advance, as purges do.
           ledgerCopiesWorker(execution, options.sweep === false ? PURGE_WATCH_MS_TESTS : SWEEP_MS, deps.logger),
+          // D438: approved loads start as their chains decide, and run on the jobs.
+          bulkLoadsWorker(loads, options.sweep === false ? PURGE_WATCH_MS_TESTS : APPROVAL_WATCH_MS, deps.logger), loadJobs,
         ],
         close: () => execution.close(),
       };

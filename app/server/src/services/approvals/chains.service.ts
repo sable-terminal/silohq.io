@@ -46,15 +46,9 @@ import {
   accessOf, callOptions, clearedFor, memberOf, permitted, readConnections, type Context, type WriteBackDeps,
 } from '../actions/deps.service.ts';
 import { recordActionEvent, recordMutationStage } from '../actions/events.service.ts';
-import { allocateSlots, resolvePolicies, strictness, type PolicyRow, type ValueConditionOutcome } from './resolution.service.ts';
+import { allocateSlots, policyRow, resolvePolicies, strictness, type PolicyRow, type ValueConditionOutcome } from './resolution.service.ts';
 import { readConditions, storedConditions } from './snapshot.service.ts';
 
-const policyRow = (p: ApprovalPolicy): PolicyRow => ({
-  id: p.id, connectionId: p.connectionId, scopeId: p.scopeId, approvalsRequired: p.approvalsRequired, approverQualification: p.approverQualification,
-  qualifyingRoleId: p.qualifyingRoleId, requiresAdmin: p.requiresAdmin, selfApprovalPermitted: p.selfApprovalPermitted, sequential: p.sequential,
-  rowThreshold: p.rowThreshold, riskClassCondition: p.riskClassCondition, markingCondition: p.markingCondition, valueCondition: p.valueCondition,
-  expiryHours: p.expiryHours,
-});
 
 interface Snapshot {
   /** As stored: snake_case keys (snapshot.service.ts). */
@@ -99,7 +93,7 @@ async function standingCovers(db: Queryable, authoriser: string, needed: readonl
 async function chainView(db: Queryable, chain: ApprovalChain): Promise<ChainView> {
   const snapshot = chain.policySnapshot as unknown as Snapshot;
   const steps = await approvalStepRepo.listByChain(db, chain.id);
-  const subjectId = (chain.mutationId ?? chain.purgeRequestId ?? chain.discoveryAuthorisationId ?? chain.declassificationId ?? chain.receiptPurgeId)!;
+  const subjectId = (chain.mutationId ?? chain.purgeRequestId ?? chain.discoveryAuthorisationId ?? chain.declassificationId ?? chain.receiptPurgeId ?? chain.bulkLoadId)!;
   const siloId = chain.purgeRequestId === null ? null : (await purgeRequestRepo.findById(db, chain.purgeRequestId))?.siloId ?? null;
   return {
     id: chain.id, subjectKind: chain.subjectKind, subject: { kind: chain.subjectKind, id: subjectId, siloId }, mutationId: chain.mutationId, requesterMembershipId: chain.requesterMembershipId,
@@ -190,6 +184,8 @@ export function createChains(deps: WriteBackDeps) {
     }
     // A purge's chain (spec 70.3; written by siloes-capture with its request): its approver
     // is someone who could have asked for the wipe themselves.
+    // A bulk load's chain (D438; written by actions with its load) names its target connection: its approver holds
+    // mutation.approve there, as for any change to it, checked below with the connections.
     if ((chain.subjectKind === 'purge' || chain.subjectKind === 'receipt_purge') && !await permitted(deps, ctx, 'silo.purge')) {
       throw new AppError('forbidden', 'you need silo.purge to approve a wipe', { code: 'approval.not_permitted' });
     }

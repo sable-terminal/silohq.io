@@ -17575,12 +17575,14 @@ grant select (id, organisation_id, mutation_id, target_id, blast_radius_result_i
 create table action.approval_chains (
   id                         uuid primary key,
   organisation_id            uuid not null references iam.organisations (id),
-  subject_kind               text not null check (subject_kind in ('mutation', 'purge', 'discovery_scan', 'declassification', 'receipt_purge')),
+  subject_kind               text not null check (subject_kind in ('mutation', 'purge', 'discovery_scan', 'declassification', 'receipt_purge', 'bulk_load')),
   mutation_id                uuid,
   purge_request_id           uuid,
   discovery_authorisation_id uuid,
   declassification_id        uuid,
   receipt_purge_id           uuid,
+  -- D438: a bulk load, approved as one write of all its records.
+  bulk_load_id               uuid,
   requester_membership_id    uuid not null,
   risk_class                 text check (risk_class in ('data', 'bulk', 'external', 'physical')),
   policy_snapshot            jsonb not null
@@ -17605,7 +17607,8 @@ create table action.approval_chains (
     foreign key (organisation_id, requester_membership_id) references iam.memberships (organisation_id, id),
   constraint approval_chains_declassification_fkey
     foreign key (organisation_id, declassification_id) references gov.marking_declassifications (organisation_id, id),
-  check (num_nonnulls(mutation_id, purge_request_id, discovery_authorisation_id, declassification_id, receipt_purge_id) = 1),
+  check (num_nonnulls(mutation_id, purge_request_id, discovery_authorisation_id, declassification_id, receipt_purge_id, bulk_load_id) = 1),
+  check ((subject_kind = 'bulk_load') = (bulk_load_id is not null)),
   check ((subject_kind = 'declassification') = (declassification_id is not null)),
   check ((subject_kind = 'receipt_purge') = (receipt_purge_id is not null)),
   check ((subject_kind = 'mutation') = (mutation_id is not null)),
@@ -17619,7 +17622,7 @@ create table action.approval_chains (
   check ((status = 'pending') = (closed_at is null))
 );
 comment on table action.approval_chains is
-  'One approval chain per approvable subject (mutation, Silo purge, discovery scan, declassification, receipt purge) with its immutable snapshot (ch 44).';
+  'One approval chain per approvable subject (mutation, Silo purge, discovery scan, declassification, receipt purge, bulk load) with its immutable snapshot (ch 44).';
 comment on column action.approval_chains.policy_snapshot is
   'Immutable. Resolved policy ids, floor ids, any override, the Action type policy, the risk class and physical '
   'floors, and "conditions": the union as [{id, count, qualification, qualifying_role_id, '
@@ -17651,6 +17654,10 @@ create unique index approval_chains_open_receipt_purge on action.approval_chains
   where status = 'pending' and receipt_purge_id is not null;
 create index approval_chains_receipt_purge on action.approval_chains (organisation_id, receipt_purge_id)
   where receipt_purge_id is not null;
+create unique index approval_chains_open_bulk_load on action.approval_chains (organisation_id, bulk_load_id)
+  where status = 'pending' and bulk_load_id is not null;
+create index approval_chains_bulk_load on action.approval_chains (organisation_id, bulk_load_id)
+  where bulk_load_id is not null;
 create index approval_chains_declassification on action.approval_chains (organisation_id, declassification_id)
   where declassification_id is not null;
 create index approval_chains_expiry on action.approval_chains (organisation_id, expires_at)
@@ -19025,6 +19032,103 @@ select platform.add_updated_at_trigger('action.receipt_purges');
 select platform.enable_tenant_rls('action.receipt_purges');
 grant select, insert, update on action.receipt_purges to silo_app;
 grant select on action.receipt_purges to silo_report;
+
+-- ---------------------------------------------------------------------------
+-- action.bulk_loads (D438; docs/siloMigrationProgramme.doc.md)
+-- A load: one system's records into another's, by a field mapping, created or upserted, through the target's bulk
+-- interface (D437) where it has one and its ordinary writes where not. Counted, then approved as one write of all its
+-- records under the target connection's policy (a chain whose subject is the load), then run as a background job as the
+-- person who asked, which keeps where it has got (cursor: the last key loaded, and a job the target is running) so it
+-- carries on after a restart without sending anything twice. A migration check named runs when it ends.
+create table action.bulk_loads (
+  id                   uuid primary key,
+  organisation_id      uuid not null references iam.organisations (id),
+  name                 text not null check (char_length(btrim(name)) between 1 and 200),
+  definition           jsonb not null check (jsonb_typeof(definition) = 'object' and octet_length(definition::text) <= 65536),
+  source_connection_id uuid not null,
+  target_connection_id uuid not null,
+  check_id             uuid,
+  requested_by         uuid not null,
+  status               text not null default 'counting'
+                         check (status in ('counting', 'awaiting_approval', 'approved', 'running', 'completed', 'failed', 'cancelled', 'rejected')),
+  stage                text check (stage is null or stage ~ '^[a-z][a-z0-9_]{1,40}$'),
+  records_counted      bigint check (records_counted >= 0),
+  approval_chain_id    uuid,
+  background_job_id    uuid,
+  -- Where it has got: the last key loaded, and a job the target is running (its id, and the references it holds).
+  cursor               jsonb check (cursor is null or (jsonb_typeof(cursor) = 'object' and octet_length(cursor::text) <= 8388608)),
+  -- Counts only: read, sent, applied, failed, unknown.
+  progress             jsonb not null default '{}'::jsonb check (jsonb_typeof(progress) = 'object' and octet_length(progress::text) <= 4096),
+  outcomes_kept        integer not null default 0 check (outcomes_kept between 0 and 100000),
+  failure_code         text check (failure_code is null or failure_code ~ '^[a-z][a-z0-9_.]{2,80}$'),
+  check_run_id         uuid,
+  started_at           timestamptz,
+  finished_at          timestamptz,
+  created_at           timestamptz not null default now(),
+  updated_at           timestamptz not null default now(),
+  unique (organisation_id, id),
+  constraint bulk_loads_source_fkey foreign key (organisation_id, source_connection_id) references connect.connections (organisation_id, id),
+  constraint bulk_loads_target_fkey foreign key (organisation_id, target_connection_id) references connect.connections (organisation_id, id),
+  constraint bulk_loads_check_fkey foreign key (organisation_id, check_id) references ontology.migration_checks (organisation_id, id)
+    on delete set null (check_id),
+  constraint bulk_loads_requested_by_fkey foreign key (organisation_id, requested_by) references iam.memberships (organisation_id, id),
+  constraint bulk_loads_approval_chain_fkey foreign key (organisation_id, approval_chain_id) references action.approval_chains (organisation_id, id),
+  constraint bulk_loads_job_fkey foreign key (organisation_id, background_job_id) references platform.background_jobs (organisation_id, id),
+  constraint bulk_loads_check_run_fkey foreign key (organisation_id, check_run_id) references ontology.migration_check_runs (organisation_id, id)
+    on delete set null (check_run_id),
+  check (source_connection_id <> target_connection_id),
+  check ((status in ('completed', 'failed', 'cancelled', 'rejected')) = (finished_at is not null)),
+  check ((status = 'failed') = (failure_code is not null))
+);
+comment on table action.bulk_loads is
+  'A bulk load (D438): one system''s records into another''s, approved as one write; where it has got, and counts.';
+create index bulk_loads_created on action.bulk_loads (organisation_id, created_at desc);
+create index bulk_loads_open on action.bulk_loads (organisation_id, status) where status in ('counting', 'awaiting_approval', 'approved', 'running');
+create index bulk_loads_source on action.bulk_loads (organisation_id, source_connection_id);
+create index bulk_loads_target on action.bulk_loads (organisation_id, target_connection_id);
+create index bulk_loads_check on action.bulk_loads (organisation_id, check_id) where check_id is not null;
+create index bulk_loads_approval_chain on action.bulk_loads (organisation_id, approval_chain_id) where approval_chain_id is not null;
+create index bulk_loads_job on action.bulk_loads (organisation_id, background_job_id) where background_job_id is not null;
+create index bulk_loads_check_run on action.bulk_loads (organisation_id, check_run_id) where check_run_id is not null;
+select platform.add_updated_at_trigger('action.bulk_loads');
+select platform.enable_tenant_rls('action.bulk_loads');
+create trigger bulk_loads_frozen before update on action.bulk_loads
+  for each row execute function platform.freeze_columns('id', 'organisation_id', 'definition', 'source_connection_id', 'target_connection_id',
+    'requested_by', 'created_at');
+grant select, insert, update, delete on action.bulk_loads to silo_app;
+
+-- The records a load did not write for certain (D438), at most 100,000 a load: each by its identifier in the system
+-- it was read from, failed (with the target system's reason, which may quote a value, as a receipt keeps values) or
+-- unknown (the target never said). Deleted with the load.
+create table action.bulk_load_outcomes (
+  organisation_id uuid not null references iam.organisations (id),
+  load_id         uuid not null,
+  seq             integer not null check (seq between 0 and 99999),
+  outcome         text not null check (outcome in ('failed', 'unknown')),
+  identifier      text not null check (char_length(identifier) between 1 and 500),
+  reason          text check (reason is null or char_length(reason) <= 500),
+  primary key (organisation_id, load_id, seq),
+  foreign key (organisation_id, load_id) references action.bulk_loads (organisation_id, id) on delete cascade
+);
+comment on table action.bulk_load_outcomes is
+  'Records a bulk load did not write for certain (D438): failed with the target''s reason, or unknown.';
+create index bulk_load_outcomes_kind on action.bulk_load_outcomes (organisation_id, load_id, outcome, seq);
+select platform.enable_tenant_rls('action.bulk_load_outcomes');
+grant select, insert, delete on action.bulk_load_outcomes to silo_app;
+
+-- Loads waiting on their approval chain, across the cell, for the watcher that moves them on (D438). Identifiers only.
+create function action.bulk_loads_awaiting(p_limit integer)
+  returns table (organisation_id uuid, id uuid)
+language sql stable security definer
+set search_path = pg_catalog
+as $$
+  select l.organisation_id, l.id from action.bulk_loads l
+  where l.status = 'awaiting_approval'
+  order by l.created_at, l.id
+  limit least(greatest(p_limit, 1), 1000)
+$$;
+revoke all on function action.bulk_loads_awaiting(integer) from public;
+grant execute on function action.bulk_loads_awaiting(integer) to silo_app;
 
 -- ---------------------------------------------------------------------------
 -- action.ledger_copies
@@ -22494,6 +22598,10 @@ alter table action.approval_chains
 alter table action.approval_chains
   add constraint approval_chains_receipt_purge_fkey
     foreign key (organisation_id, receipt_purge_id) references action.receipt_purges (organisation_id, id);
+-- A bulk load's chain points at its load likewise (D438).
+alter table action.approval_chains
+  add constraint approval_chains_bulk_load_fkey
+    foreign key (organisation_id, bulk_load_id) references action.bulk_loads (organisation_id, id);
 
 -- Stated exception to indexing rule 1 on the commit ledger: scenarios are never
 -- deleted, and every read goes through mutation_id or object_id.

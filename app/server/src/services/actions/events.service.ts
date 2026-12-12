@@ -22,7 +22,9 @@ export interface ActionEventInput {
   service: WriteBackService;
   resource: {
     type: 'action_type' | 'mutation' | 'approval_chain' | 'approval_policy' | 'receipt' | 'revert' | 'connection' | 'action_event_subscription' | 'organisation'
-      | 'allowlist_entry';
+      | 'allowlist_entry'
+      // D438
+      | 'bulk_load';
     id: string;
   };
   scopeId?: string | null | undefined;

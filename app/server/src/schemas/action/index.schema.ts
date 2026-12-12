@@ -14,6 +14,8 @@ export * from './approvalChainConnection.schema.ts';
 export * from './approvalPolicy.schema.ts';
 export * from './approvalStep.schema.ts';
 export * from './blastRadiusResult.schema.ts';
+export * from './bulkLoad.schema.ts';
+export * from './bulkLoadOutcome.schema.ts';
 export * from './idRemapping.schema.ts';
 export * from './ledgerCopy.schema.ts';
 export * from './mutation.schema.ts';

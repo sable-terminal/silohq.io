@@ -40,14 +40,14 @@ export type ChainCondition = z.infer<typeof chainCondition>;
 
 export const chainView = z.object({
   id: z.uuid(),
-  subjectKind: z.enum(['mutation', 'purge', 'discovery_scan', 'declassification', 'receipt_purge']),
+  subjectKind: z.enum(['mutation', 'purge', 'discovery_scan', 'declassification', 'receipt_purge', 'bulk_load']),
   /**
    * What is approved, to open it and read the hash a decision quotes (D264): the change, the
    * Silo purge (with its Silo, which reading it needs), the discovery authorisation, the
    * declassification or the receipt purge.
    */
   subject: z.object({
-    kind: z.enum(['mutation', 'purge', 'discovery_scan', 'declassification', 'receipt_purge']),
+    kind: z.enum(['mutation', 'purge', 'discovery_scan', 'declassification', 'receipt_purge', 'bulk_load']),
     id: z.uuid(),
     siloId: z.uuid().nullable(),
   }),

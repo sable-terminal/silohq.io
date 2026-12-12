@@ -40,6 +40,9 @@ export const ACTION_EVENTS = [
   'writes_enabled', 'writes_disabled',
   // Receipt purge is a wipe (65.3, 70.8): asked, approved or rejected, completed with its counts
   'purge_requested', 'purge_approved', 'purge_rejected', 'purge_completed',
+  // D438: a bulk load, asked (counted, waiting for approval), approved or rejected, run, and how it ended, with counts
+  'bulk_load_requested', 'bulk_load_approved', 'bulk_load_rejected', 'bulk_load_started', 'bulk_load_completed', 'bulk_load_failed',
+  'bulk_load_cancelled',
   // Outbound Action events (48.4)
   'action_event_subscription_created', 'action_event_subscription_paused', 'action_event_delivered', 'action_event_dead_lettered',
   // Real-world actuation (47.8); requested and rejected added (D189), read with added

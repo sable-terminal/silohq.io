@@ -243,7 +243,8 @@ export const deleteMigrationCheck = defineContract({
 
 /** Runs a check now, as a background job: the run answers at once, queued. */
 export const runMigrationCheck = defineContract({
-  service: 'resolution', name: 'runMigrationCheck', method: 'POST', path: '/v1/migration-checks/:checkId/runs', callers: CALLERS,
+  // actions: a bulk load runs the check it names when it ends (D438), as the person who asked for the load.
+  service: 'resolution', name: 'runMigrationCheck', method: 'POST', path: '/v1/migration-checks/:checkId/runs', callers: [...CALLERS, 'actions'],
   context: 'organisation', idempotency: 'keyed',
   params: checkId,
   response: migrationCheckRunView,

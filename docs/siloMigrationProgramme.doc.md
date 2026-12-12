@@ -49,7 +49,7 @@ system, and every system Silo connects gains them through its manifest.
 |---|---|---|
 | D436 | Migration checks: the definition (old systems, new system, how a record finds its match, totals, fields compared), runs as background jobs, the report and its differences, a page | Built 12 Dec: resolution service (`migrationChecks.service.ts`), `migration.check` (members), Connections, Migration checks; tests/services/migrationChecks.test.ts, app/web/tests/migration.test.ts |
 | D437 | Bulk writes in a manifest: `writes.bulk`, many records a request (`batch`) or an import job (`job`: create, upload, close, wait, results), for REST; SQL loads through its ordinary writes a transaction at a time; each record's outcome read back | Built 12 Dec: connect-runtime `bulkWrite` (steps batch, start, check, results), the credential service's plain bodies (CSV, lines of JSON); tests/services/bulkWrites.test.ts |
-| D438 | Load runs: from a system's records (or a pipeline's output) into another's, by a field mapping, create or upsert; approved as a whole (`bulk_load`), checkpointed, rate-limited by the target, failures kept and tried again, withdrawn where it can be, then the migration check run; a page | — |
+| D438 | Load runs: from a system's records into another's, by a field mapping, create or upsert; approved as a whole (`bulk_load`), checkpointed, rate-limited by the target, failures kept, then the migration check run; a page | Built 12 Dec: actions service (`bulkLoads.service.ts`), the approval subject `bulk_load`, Connections, Bulk loads; tests/services/bulkLoads.test.ts, app/web/tests/loads.test.ts |
 
 ## D436 as built
 
@@ -86,3 +86,25 @@ system, and every system Silo connects gains them through its manifest.
   are 100 ms), since one reshapes every record of a batch or a job.
 - **SQL** loads through its ordinary writes, up to a thousand rows a transaction, under the grants actions signs.
 - **Not yet**: the AI connector writer does not write `writes.bulk`; it is declared by hand or in Connector code.
+
+## D438 as built
+
+- **Made, counted, approved, started**: a load is checked against both systems as the person asking (the source read
+  and every field it reads in full, the target written, its writes earned, mutation.propose there), counted on a
+  background job, and given an approval chain whose subject is the load (`bulk_load`), resolved under the target
+  connection's policy as a change of that many records (its floors; with no policy the bulk guardrails, two approvers
+  at 100 records or more), decided by people holding mutation.approve on the target, never the asker, on the hash of
+  the load as counted. Approved, a person starts it from its page (the asker, or one holding mutation.execute there):
+  members act only within a live session, and an approval can come days later, so the load runs in the starter's.
+- **Running**: the source read in key order, a page at a time (records with no key are counted and not loaded),
+  each record mapped (a field, a fixed value, or a pattern such as `A-{cust_no}`, with old codes mapped), and sent
+  through the target's batch or import job (D437), or its ordinary writes: a SQL target a transaction of up to a
+  thousand rows under a grant signed for exactly its statements (`actionKind: bulk_load`), a REST target without a bulk
+  interface 200 at a time. After each page it keeps the last key sent and the records of that key already sent, and a
+  job the target is still running, so carrying on after a stop (a session that ended, a lost worker) sends nothing
+  twice. A record the target never answered is unknown, kept, and never sent again blindly.
+- **Kept**: counts, and up to 100,000 records not written for certain with the target's reason (which may quote a
+  value, as a receipt keeps values; deleted with the load). A migration check it names runs when it ends, as the
+  person who asked, and the page links to what arrived.
+- **Not yet**: withdrawing what a load created (where the target deletes); loading only what a check found missing;
+  matching through resolution rather than a key.

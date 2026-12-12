@@ -229,6 +229,14 @@ export const AREAS: readonly Area[] = [
           'listMigrationCheckRuns', 'getMigrationCheckRun', 'listMigrationCheckDifferences', 'readMigrationCheckDifference'],
       },
       {
+        id: 'loads', label: 'Bulk loads', href: '/connect/loads/', icon: 'upload',
+        purpose: 'Move one system\'s records into another\'s, thousands or millions at a time.',
+        does: ['Name where records come from and go, and how each field is filled', 'Preview the first records', 'Approved once, run in the background',
+          'Carry on after a stop, sending nothing twice', 'See and download the records not written'],
+        keywords: ['bulk load', 'import', 'migration', 'merger', 'load data', 'move records', 'data transfer', 'cutover'],
+        routes: ['listBulkLoads', 'getBulkLoad', 'createBulkLoad', 'previewBulkLoad', 'startBulkLoad', 'cancelBulkLoad', 'listBulkLoadOutcomes'],
+      },
+      {
         id: 'builder', label: 'Connector code', href: '/connect/builder/', icon: 'edit', sidebar: false,
         purpose: 'For developers: write and fix connectors as code, try them and publish their versions.',
         does: ['Write a connector in code', 'Fix a connector Silo wrote', 'Try it against a test connection', 'Publish a version'],

@@ -56,6 +56,14 @@ export interface ValueConditionOutcome {
 export const valueConditionApplies = (p: Pick<PolicyRow, 'id' | 'valueCondition'>, outcome: ValueConditionOutcome | undefined): boolean =>
   p.valueCondition === null || outcome === undefined || !outcome.evaluated.has(p.id) || outcome.met.has(p.id);
 
+/** A live policy as resolution reads it (D438: shared with the actions service's bulk loads). */
+export const policyRow = (p: Omit<PolicyRow, 'approverQualification'> & { approverQualification: Qualification }): PolicyRow => ({
+  id: p.id, connectionId: p.connectionId, scopeId: p.scopeId, approvalsRequired: p.approvalsRequired, approverQualification: p.approverQualification,
+  qualifyingRoleId: p.qualifyingRoleId, requiresAdmin: p.requiresAdmin, selfApprovalPermitted: p.selfApprovalPermitted, sequential: p.sequential,
+  rowThreshold: p.rowThreshold, riskClassCondition: p.riskClassCondition, markingCondition: p.markingCondition, valueCondition: p.valueCondition,
+  expiryHours: p.expiryHours,
+});
+
 export interface FloorRow {
   id: string;
   connectionId: string | null;

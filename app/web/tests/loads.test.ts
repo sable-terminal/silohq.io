@@ -1,0 +1,214 @@
+// Bulk loads in a real browser (D438): a load asked for and approved by two other people, started by the person who
+// asked from its page, run to the end with the records the new system refused listed with its reasons; the list shows
+// it; the form names systems, records and fields, and previews the first records without writing them. No script or
+// style is blocked anywhere.
+
+import assert from 'node:assert/strict';
+import { createServer, type Server } from 'node:http';
+import { setTimeout as sleep } from 'node:timers/promises';
+import { after, before, beforeEach, describe, test } from 'node:test';
+import type { Browser, Page } from 'playwright-core';
+import { createBulkLoad, getBulkLoad } from '../../server/src/contracts/actions/bulkLoad.contract.ts';
+import { decideApproval } from '../../server/src/contracts/approvals/approval.contract.ts';
+import { changeConnectionStatus, createConnection, setConnectionSecrets } from '../../server/src/contracts/connect-registry/connection.contract.ts';
+import { createConnector, createManifestVersion } from '../../server/src/contracts/connect-registry/connector.contract.ts';
+import { grantConnection } from '../../server/src/contracts/policy/governance.contract.ts';
+import { createActionsService } from '../../server/src/routes/actions/index.route.ts';
+import { service as approvalsService } from '../../server/src/routes/approvals/index.route.ts';
+import { service as catalogueService } from '../../server/src/routes/catalogue/index.route.ts';
+import { service as conformanceService } from '../../server/src/routes/conformance/index.route.ts';
+import { createConnectRuntimeService } from '../../server/src/routes/connect-runtime/index.route.ts';
+import { createGatewayService } from '../../server/src/routes/gateway/index.route.ts';
+import { createOAuthService } from '../../server/src/routes/oauth/index.route.ts';
+import { service as resolutionService } from '../../server/src/routes/resolution/index.route.ts';
+import { createSiloesCaptureService } from '../../server/src/routes/siloes-capture/index.route.ts';
+import { createWorkspaceService } from '../../server/src/routes/workspace/index.route.ts';
+import { inTx, uuidv7 } from '../../server/tests/db/harness.helper.ts';
+import { createConnectCell, doc, type ConnectCell, type Signed } from '../../server/tests/services/connect.helper.ts';
+import { freePort } from '../../server/tests/services/writeback.helper.ts';
+import { buildExport, gatewayAt, launch, open, shot, signIn, skip } from './browser.helper.ts';
+
+type Rec = Record<string, string | number | null>;
+const OLD: Rec[] = Array.from({ length: 120 }, (_, k) => ({ id: `o${k + 1}`, cust_no: String(k + 1).padStart(4, '0'), name: `Customer ${k + 1}`, email: (k + 1) % 50 === 0 ? 'none' : `c${k + 1}@x.test` }));
+const NEW: Rec[] = [];
+
+let cell: ConnectCell;
+let api: Server;
+let baseUrl: string;
+let browser: Browser;
+let origin: string;
+let page: Page;
+let root: Signed;
+let loadId: string;
+const problems: string[] = [];
+
+async function connection(slug: string, object: Record<string, unknown>): Promise<string> {
+  const gateway = cell.client('gateway');
+  const connector = await gateway.call(createConnector, { body: { slug, name: slug, provider: 'Example', sourceRoute: 'visual' } }, { ...cell.as(root), idempotencyKey: uuidv7() });
+  await gateway.call(createManifestVersion, { params: { connectorId: connector.id }, body: { document: doc({
+    schemaVersion: '1', identity: { name: slug, provider: 'Example', version: '1.0.0' }, transport: { viaAgent: false, baseUrl }, protocol: { kind: 'rest' }, params: [],
+    auth: { strategy: 'bearer', fields: [{ name: 'token', kind: 'secret', label: 'API token', role: 'token' }] }, objects: [object],
+  }) } }, { ...cell.as(root), idempotencyKey: uuidv7() });
+  let c = await gateway.call(createConnection, { body: { connectorId: connector.id, name: slug, owningScopeId: cell.scopes['engineering']! } }, { ...cell.as(root), idempotencyKey: uuidv7() });
+  await gateway.call(setConnectionSecrets, { params: { connectionId: c.id }, body: { values: { token: 'tok_valid' } } }, cell.as(root));
+  for (const move of ['probe', 'confirm', 'activate'] as const) {
+    if (move === 'confirm') await cell.passConformance(c.id);
+    c = await gateway.call(changeConnectionStatus, { params: { connectionId: c.id }, body: { move, version: c.version } }, cell.as(root));
+  }
+  return c.id;
+}
+
+describe('Bulk loads in a browser (D438)', { skip }, () => {
+  before(async () => {
+    await buildExport();
+    const gw = await gatewayAt();
+    origin = gw.origin;
+    api = createServer((req, res) => {
+      const chunks: Buffer[] = [];
+      req.on('data', (c: Buffer) => chunks.push(c));
+      req.on('end', () => {
+        const url = new URL(req.url!, 'http://x');
+        res.setHeader('content-type', 'application/json');
+        if (req.headers.authorization !== 'Bearer tok_valid') { res.statusCode = 401; res.end('{}'); return; }
+        if (url.pathname === '/old' && req.method === 'GET') {
+          let rows = OLD;
+          const limit = url.searchParams.get('limit');
+          if (limit !== null) rows = rows.slice(0, Number(limit));
+          res.end(JSON.stringify({ results: rows }));
+          return;
+        }
+        if (url.pathname === '/new' && req.method === 'GET') { res.end(JSON.stringify({ results: NEW })); return; }
+        if (url.pathname === '/new/batch' && req.method === 'POST') {
+          const body = JSON.parse(Buffer.concat(chunks).toString('utf8')) as { inputs: { ref: string; properties: Rec }[] };
+          const results: unknown[] = [];
+          const errors: unknown[] = [];
+          for (const input of body.inputs) {
+            if (!String(input.properties['email']).includes('@')) errors.push({ ref: input.ref, message: 'INVALID_EMAIL: email is not an address' });
+            else { NEW.push({ id: `n${NEW.length + 1}`, ...input.properties }); results.push({ ref: input.ref, id: `n${NEW.length}` }); }
+          }
+          res.statusCode = 207;
+          res.end(JSON.stringify({ results, errors }));
+          return;
+        }
+        res.statusCode = 404;
+        res.end('{}');
+      });
+    });
+    await new Promise<void>((resolve) => api.listen(0, '127.0.0.1', resolve));
+    baseUrl = `http://127.0.0.1:${(api.address() as { port: number }).port}`;
+
+    cell = await createConnectCell();
+    await cell.start(createConnectRuntimeService(), 'connect-runtime', 'test_app');
+    await cell.start(resolutionService, 'resolution', 'test_app');
+    await cell.start(conformanceService, 'conformance', 'test_app');
+    await cell.start(createOAuthService(), 'oauth', 'test_app', { OAUTH_REDIRECT_URI: 'http://127.0.0.1/connect/oauth/' });
+    await cell.start(catalogueService, 'catalogue', 'test_app', { CATALOGUE_DATABASE_URL: cell.h.url('test_migrate') });
+    const [actionsPort, approvalsPort] = [await freePort(), await freePort()];
+    await cell.start(createActionsService({ sweep: false }), 'actions', 'test_app', { HTTP_PORT: String(actionsPort), SERVICE_URL_APPROVALS: `http://127.0.0.1:${approvalsPort}` });
+    await cell.start(approvalsService, 'approvals', 'test_app', { HTTP_PORT: String(approvalsPort), SERVICE_URL_ACTIONS: `http://127.0.0.1:${actionsPort}` });
+    await cell.start(createSiloesCaptureService({ schedule: false }), 'siloes-capture', 'test_app',
+      { SILOES_POSTGRES_PRICE_PER_GIB_MONTH: '0.20', SILOES_STORAGE_PRICE_PER_GIB_MONTH: '0.02' });
+    await cell.start(createWorkspaceService(), 'workspace', 'test_app');
+    await cell.start(createGatewayService(), 'gateway', 'test_app', gw.env);
+    root = await cell.signIn('root@acme.example');
+    const gateway = cell.client('gateway');
+
+    const oldCrm = await connection('old-crm', {
+      name: 'customers', label: 'Customers', identifier: ['id'],
+      fields: [{ name: 'id', type: 'string' }, { name: 'cust_no', type: 'string' }, { name: 'name', type: 'string' }, { name: 'email', type: 'string' }],
+      source: { kind: 'rest', request: { method: 'GET', path: '/old', query: {} }, records: { jsonata: 'results' } },
+    });
+    const newErp = await connection('new-erp', {
+      name: 'customers', label: 'Customers', identifier: ['id'],
+      fields: [{ name: 'id', type: 'string' }, { name: 'legacy_id', type: 'string' }, { name: 'name', type: 'string' }, { name: 'email', type: 'string' }],
+      source: { kind: 'rest', request: { method: 'GET', path: '/new', query: {} }, records: { jsonata: 'results' } },
+      writes: {
+        create: { request: { method: 'POST', path: '/new', query: {}, headers: {} } },
+        bulk: {
+          operations: ['create'], size: 50,
+          batch: { request: { method: 'POST', path: '/new/batch', query: {}, headers: {} }, body: { jsonata: '{"inputs": $records.{"ref": ref, "properties": values}}' },
+            result: { jsonata: '[results.{"ref": ref, "id": id}, errors.{"ref": ref, "error": message}]' } },
+        },
+        bounds: { maxRows: 1_000 },
+      },
+    });
+    await inTx(cell.app, { orgId: cell.org }, () => cell.app.query('update connect.connections set writes_enabled = true where id = $1', [newErp]));
+    const made = await gateway.call(createBulkLoad, { body: { name: 'Customers into the ERP', definition: {
+      from: { label: 'Old CRM', connectionId: oldCrm, object: 'customers', key: 'cust_no' }, to: { label: 'New ERP', connectionId: newErp, object: 'customers' },
+      operation: 'create', mapping: [{ to: 'legacy_id', template: 'A-{cust_no}' }, { to: 'name', from: 'name' }, { to: 'email', from: 'email' }],
+    } } }, { ...cell.as(root), idempotencyKey: uuidv7() });
+    loadId = made.id;
+    let load = made;
+    for (let i = 0; i < 300 && load.status !== 'awaiting_approval'; i++) {
+      await sleep(100);
+      load = await gateway.call(getBulkLoad, { params: { loadId } }, cell.as(root));
+    }
+    for (const email of ['approver@acme.example', 'second@acme.example']) {
+      const who = await cell.member(email, 'Super admin');
+      for (const id of [oldCrm, newErp]) await gateway.call(grantConnection, { body: { connectionId: id, grantee: { kind: 'membership', id: who.membershipId }, access: 'read' } },
+        { ...cell.as(root), idempotencyKey: uuidv7() });
+      await gateway.call(decideApproval, { params: { chainId: load.approvalChainId! }, body: { decision: 'approved', diffHash: load.documentHash! } }, cell.as(who));
+    }
+
+    browser = await launch();
+    page = await open(browser, problems);
+    await page.goto(`${origin}/connect/loads/`);
+    await page.waitForURL(/\/sign-in\//);
+    await signIn(page, 'root@acme.example');
+    await page.waitForURL(`${origin}/connect/loads/`);
+  });
+
+  beforeEach(() => {
+    problems.length = 0;
+  });
+
+  after(async () => {
+    await browser?.close();
+    await cell?.close();
+    await new Promise((resolve) => api?.close(resolve));
+  });
+
+  test('an approved load started from its page, run to the end, the records it could not write listed with why', async () => {
+    const row = page.getByRole('table', { name: 'Bulk loads' }).getByRole('row').filter({ hasText: 'Customers into the ERP' });
+    await row.waitFor();
+    await row.getByText('Approved: ready to start').waitFor({ timeout: 30_000 });
+    await shot(page, 'loads-list');
+    await row.getByRole('link').first().click();
+    await page.getByRole('heading', { level: 1, name: 'Customers into the ERP' }).waitFor();
+    await page.getByRole('button', { name: 'Start the load' }).click();
+    await page.getByText('Done, with records not written').waitFor({ timeout: 60_000 });
+    assert.equal(NEW.length, 118);
+    const notWritten = page.getByRole('table', { name: 'Records not written' });
+    await notWritten.waitFor();
+    assert.match(await notWritten.getByRole('row').filter({ hasText: 'o50' }).innerText(), /Failed[\s\S]*INVALID_EMAIL/);
+    await shot(page, 'loads-done');
+    assert.deepEqual(problems, []);
+  });
+
+  test('the form: systems, records and fields by name, and the first records previewed without writing them', async () => {
+    await page.goto(`${origin}/connect/loads/?new=1`);
+    const form = page.getByRole('dialog', { name: 'New bulk load' });
+    await form.waitFor();
+    await form.getByLabel('Name', { exact: true }).fill('Again');
+    const [fromConnection, toConnection] = [form.getByLabel('Connection').nth(0), form.getByLabel('Connection').nth(1)];
+    await fromConnection.locator('option', { hasText: 'old-crm' }).waitFor({ state: 'attached' });
+    await fromConnection.selectOption({ label: 'old-crm (Example)' });
+    await form.getByLabel('Records').nth(0).locator('option', { hasText: 'Customers' }).waitFor({ state: 'attached' });
+    await form.getByLabel('Records').nth(0).selectOption({ label: 'Customers' });
+    await form.getByLabel('Read in order of').locator('option', { hasText: 'cust_no' }).waitFor({ state: 'attached' });
+    await form.getByLabel('Read in order of').selectOption({ label: 'cust_no' });
+    await toConnection.selectOption({ label: 'new-erp (Example)' });
+    await form.getByLabel('Records').nth(1).locator('option', { hasText: 'Customers' }).waitFor({ state: 'attached' });
+    await form.getByLabel('Records').nth(1).selectOption({ label: 'Customers' });
+    await form.getByRole('button', { name: 'Fill those with the same name' }).click();
+    const before = NEW.length;
+    await form.getByRole('button', { name: 'Preview the first records' }).click();
+    const preview = form.getByRole('table', { name: 'Preview' });
+    await preview.waitFor();
+    assert.match(await preview.innerText(), /Customer 1\b/);
+    assert.equal(NEW.length, before, 'a preview writes nothing');
+    await shot(page, 'loads-form');
+    await form.getByRole('button', { name: 'Cancel' }).click();
+    assert.deepEqual(problems, []);
+  });
+});

@@ -5,17 +5,18 @@ import type { JsonValue, TableSpec } from '../table.model.ts';
 
 /**
  * One approval chain per approvable subject (mutation, Silo purge, discovery scan,
- * declassification, receipt purge) with its immutable snapshot (ch 44).
+ * declassification, receipt purge, bulk load) with its immutable snapshot (ch 44).
  */
 export interface ApprovalChain {
   id: string;
   organisationId: string;
-  subjectKind: 'mutation' | 'purge' | 'discovery_scan' | 'declassification' | 'receipt_purge';
+  subjectKind: 'mutation' | 'purge' | 'discovery_scan' | 'declassification' | 'receipt_purge' | 'bulk_load';
   mutationId: string | null;
   purgeRequestId: string | null;
   discoveryAuthorisationId: string | null;
   declassificationId: string | null;
   receiptPurgeId: string | null;
+  bulkLoadId: string | null;
   /** The proposer (for a Cron run, the authorising person), purge requester or scan requester. */
   requesterMembershipId: string;
   riskClass: 'data' | 'bulk' | 'external' | 'physical' | null;
@@ -43,12 +44,13 @@ export interface ApprovalChain {
 export interface NewApprovalChain {
   id: string;
   organisationId: string;
-  subjectKind: 'mutation' | 'purge' | 'discovery_scan' | 'declassification' | 'receipt_purge';
+  subjectKind: 'mutation' | 'purge' | 'discovery_scan' | 'declassification' | 'receipt_purge' | 'bulk_load';
   mutationId?: string | null;
   purgeRequestId?: string | null;
   discoveryAuthorisationId?: string | null;
   declassificationId?: string | null;
   receiptPurgeId?: string | null;
+  bulkLoadId?: string | null;
   requesterMembershipId: string;
   riskClass?: 'data' | 'bulk' | 'external' | 'physical' | null;
   policySnapshot: JsonValue;
@@ -81,6 +83,7 @@ export const approvalChainTable: TableSpec<ApprovalChain> = {
     discoveryAuthorisationId: '"discovery_authorisation_id"',
     declassificationId: '"declassification_id"',
     receiptPurgeId: '"receipt_purge_id"',
+    bulkLoadId: '"bulk_load_id"',
     requesterMembershipId: '"requester_membership_id"',
     riskClass: '"risk_class"',
     policySnapshot: '"policy_snapshot"',
@@ -105,6 +108,7 @@ export const approvalChainTable: TableSpec<ApprovalChain> = {
     '"discovery_authorisation_id" as "discoveryAuthorisationId"',
     '"declassification_id" as "declassificationId"',
     '"receipt_purge_id" as "receiptPurgeId"',
+    '"bulk_load_id" as "bulkLoadId"',
     '"requester_membership_id" as "requesterMembershipId"',
     '"risk_class" as "riskClass"',
     '"policy_snapshot" as "policySnapshot"',

@@ -20,6 +20,7 @@ import { Builder } from './connect/builder.view.tsx';
 import { Connections } from './connect/connections.view.tsx';
 import { Discovery } from './connect/discovery.view.tsx';
 import { MigrationChecks } from './connect/migration.view.tsx';
+import { BulkLoads } from './connect/loads.view.tsx';
 import { Fde } from './connect/fde.view.tsx';
 import { Industrial } from './connect/industrial.view.tsx';
 import { OAuthApps } from './connect/oauthApps.view.tsx';
@@ -101,6 +102,7 @@ export const VIEWS: Readonly<Record<string, ComponentType>> = {
   '/connect/industrial/': Industrial,
   '/connect/discovery/': Discovery,
   '/connect/migration/': MigrationChecks,
+  '/connect/loads/': BulkLoads,
   '/connect/builder/': Builder,
   '/connect/fde/': Fde,
   '/ontology/model/': Model,

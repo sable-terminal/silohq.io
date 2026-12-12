@@ -29,6 +29,7 @@ import {
 import {
   decideAllowlistRequest as decideAllowlist, listAllowlist as allowlist, removeAllowlistEntry as removeAllowlist, requestAllowlistEntry as requestAllowlist,
 } from '../actions/allowlist.contract.ts';
+import * as bl from '../actions/bulkLoad.contract.ts';
 import { definePublicRoute, type PublicRoute } from './publicRoute.contract.ts';
 
 const forward = <T>(input: T) => input;
@@ -290,7 +291,47 @@ export const setPhysicalDryRun = definePublicRoute({
   body: physicalDryRunSetting.body, response: physicalDryRunSetting.response, forwards: physicalDryRunSetting, call: (input) => ({ body: input.body }), reply: forward,
 });
 
+// D438: bulk loads. The service decides again: the source read, the target written, mutation.propose there.
+const loading = { permission: 'mutation.propose' };
+
+export const createBulkLoad = definePublicRoute({
+  name: 'createBulkLoad', method: 'POST', path: '/actions/bulk-loads', session: 'complete', permission: loading,
+  body: bl.createBulkLoad.body, response: bl.createBulkLoad.response, status: 202, forwards: bl.createBulkLoad, call: (input) => ({ body: input.body }), reply: forward,
+});
+
+export const previewBulkLoad = definePublicRoute({
+  name: 'previewBulkLoad', reads: true, method: 'POST', path: '/actions/bulk-loads/previews', session: 'complete', permission: loading,
+  body: bl.previewBulkLoad.body, response: bl.previewBulkLoad.response, forwards: bl.previewBulkLoad, call: (input) => ({ body: input.body }), reply: forward,
+});
+
+export const listBulkLoads = definePublicRoute({
+  name: 'listBulkLoads', method: 'GET', path: '/actions/bulk-loads', session: 'complete', permission: loading,
+  response: bl.listBulkLoads.response, forwards: bl.listBulkLoads, call: () => ({}), reply: forward,
+});
+
+export const getBulkLoad = definePublicRoute({
+  name: 'getBulkLoad', method: 'GET', path: '/actions/bulk-loads/:loadId', session: 'complete', permission: loading,
+  params: bl.getBulkLoad.params, response: bl.getBulkLoad.response, forwards: bl.getBulkLoad, call: (input) => ({ params: input.params }), reply: forward,
+});
+
+export const startBulkLoad = definePublicRoute({
+  name: 'startBulkLoad', method: 'POST', path: '/actions/bulk-loads/:loadId/start', session: 'complete', permission: loading,
+  params: bl.startBulkLoad.params, response: bl.startBulkLoad.response, forwards: bl.startBulkLoad, call: (input) => ({ params: input.params }), reply: forward,
+});
+
+export const cancelBulkLoad = definePublicRoute({
+  name: 'cancelBulkLoad', method: 'POST', path: '/actions/bulk-loads/:loadId/cancel', session: 'complete', permission: loading,
+  params: bl.cancelBulkLoad.params, response: bl.cancelBulkLoad.response, forwards: bl.cancelBulkLoad, call: (input) => ({ params: input.params }), reply: forward,
+});
+
+export const listBulkLoadOutcomes = definePublicRoute({
+  name: 'listBulkLoadOutcomes', method: 'GET', path: '/actions/bulk-loads/:loadId/outcomes', session: 'complete', permission: loading,
+  params: bl.listBulkLoadOutcomes.params, query: bl.listBulkLoadOutcomes.query, response: bl.listBulkLoadOutcomes.response, forwards: bl.listBulkLoadOutcomes,
+  call: (input) => ({ params: input.params, query: input.query }), reply: forward,
+});
+
 export const ACTION_ROUTES: readonly PublicRoute[] = [
+  createBulkLoad, previewBulkLoad, listBulkLoads, getBulkLoad, startBulkLoad, cancelBulkLoad, listBulkLoadOutcomes,
   rejectActionType,
   listActionTypes, getActionType, proposeActionType, publishActionTypeVersion, retireActionType,
   proposeMutation, listMutations, getMutation, executeMutation, confirmMutationUndo, confirmMutationCanary, getReceipt, listObjectCommits,

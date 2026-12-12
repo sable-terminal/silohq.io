@@ -126,7 +126,7 @@ export const briefingView = z.object({
   generatedAt: z.string(),
   approvals: section(z.object({
     chainId: z.uuid(),
-    subjectKind: z.enum(['mutation', 'purge', 'discovery_scan', 'declassification', 'receipt_purge']),
+    subjectKind: z.enum(['mutation', 'purge', 'discovery_scan', 'declassification', 'receipt_purge', 'bulk_load']),
     riskClass: z.enum(['data', 'bulk', 'external', 'physical']).nullable(),
     createdAt: z.string(), expiresAt: z.string(), approvalsRequired: z.int(), approvalsReceived: z.int(),
   })),

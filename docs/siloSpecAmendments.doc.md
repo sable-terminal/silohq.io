@@ -1192,3 +1192,14 @@ docs/siloMigrationProgramme.doc.md. A new permission (`migration.check`, members
 checks) and new audit events (`migration_check_created`, `_changed`, `_deleted`, `_run_started`, `_run_completed`:
 references and counts only). Silo keeps a check's figures and the identifiers and field names of what differs, never a
 record value; values are read live, as the person, when a difference is opened.
+
+
+## Bulk writes and bulk loads (D437, D438, 2026-12-12)
+
+Tommy, 12 December 2026: "Silo writes through each system's normal interface, at the rate that system allows. I found
+no code using the bulk loaders that ERPs and CRMs provide, so loading millions of rows through Silo would be slow. add
+these". Design: docs/siloMigrationProgramme.doc.md. Amends 14.4 and 42.5 (a manifest's `writes.bulk`: a batch, or an
+import job), 44 (a new approval subject, `bulk_load`, resolved under the target connection's policy as a change of
+that many records), 10.4 (an execution grant may name `bulk_load`), and adds Connections, Bulk loads, and the events
+`bulk_load_requested`, `_approved`, `_rejected`, `_started`, `_completed`, `_failed`, `_cancelled` (counts and codes
+only). A load runs in the session of the person who starts it, after approval, and carries on from where it got.

@@ -45,6 +45,7 @@ type Chain = Output<'getApprovalChain'>;
 
 const SUBJECT: Record<Chain['subjectKind'], string> = {
   mutation: 'A change', purge: 'A Silo purge', receipt_purge: 'A receipt purge', declassification: 'A declassification', discovery_scan: 'A discovery scan',
+  bulk_load: 'A bulk load',
 };
 const STATUS: Record<Chain['status'], { label: string; tone: 'ok' | 'warn' | 'danger' | 'neutral' }> = {
   pending: { label: 'Waiting', tone: 'warn' }, approved: { label: 'Approved', tone: 'ok' }, rejected: { label: 'Rejected', tone: 'danger' }, expired: { label: 'Expired', tone: 'neutral' },
@@ -61,6 +62,7 @@ const QUALIFICATION: Record<Chain['conditions'][number]['qualification'], string
 /** What a chain's fixed condition is for (a purge, a scan…), by its name. */
 const CONDITION_FOR: Record<string, string> = {
   purge: 'the purge', declassification: 'the declassification', receipt_purge: 'the receipt purge', discovery_scan: 'the discovery scan',
+  bulk_load: 'the bulk load',
 };
 
 /** A step's rule in words: who qualifies, and what it is for (the connection, the Action type's policy, Silo's minimum). Never its id. */
@@ -123,6 +125,7 @@ function useSubject(chain: Chain): { hash: string | null | undefined; body: Reac
   const declass = useQuery('readDeclassification', s.kind === 'declassification' ? { params: { declassificationId: s.id } } : null);
   const receiptPurge = useQuery('getReceiptPurge', s.kind === 'receipt_purge' ? { params: { purgeId: s.id } } : null);
   const purge = useQuery('getPurge', s.kind === 'purge' && s.siloId !== null ? { params: { siloId: s.siloId, purgeId: s.id } } : null);
+  const load = useQuery('getBulkLoad', s.kind === 'bulk_load' ? { params: { loadId: s.id } } : null);
   if (s.kind === 'mutation') {
     const m = mutation.data;
     return { hash: m?.diffHash, error: mutation.error, ...(m === undefined ? {} : { undo: m.undo }), body: m === undefined ? <Loading label="Reading the change" block={false} /> : (
@@ -150,6 +153,21 @@ function useSubject(chain: Chain): { hash: string | null | undefined; body: Reac
         ['Taken off', humanise(d.resource.type)], ['Why', d.justification], ['People gaining access', formatNumber(d.preview.readersGainingAccess)],
         ['Downstream losing it', d.applyDownstream ? formatNumber(d.preview.downstreamLosing) : 'Not applied downstream'],
       ]} />
+    ) };
+  }
+  if (s.kind === 'bulk_load') {
+    // D438: one write of every record a load moves, read as the approver: from where, into where, how many, how each field is filled.
+    const l = load.data;
+    return { hash: l?.documentHash, error: load.error, body: l === undefined ? <Loading label="Reading the load" block={false} /> : (
+      <div className={styles.stack} data-grow-host="">
+        <Properties columns={1} items={[
+          ['Moves', `${l.recordsCounted === null ? 'Its' : formatNumber(l.recordsCounted)} records from ${l.definition.from.label} into ${l.definition.to.label}`],
+          ['Writes them', `${l.definition.operation === 'upsert' ? 'Created or updated' : 'Created'}, ${l.via === 'batch' ? 'many to a request' : l.via === 'job' ? 'by import jobs the system runs' : 'one at a time'}`],
+          ['Each record', l.definition.mapping.map((m) => `${m.to} ${m.from !== undefined ? `from ${m.from}` : m.template !== undefined ? `as ${m.template}` : `set to ${String(m.value)}`}`).join('; ')],
+          ['Document hash', <span key="h" className={styles.mono}>{l.documentHash}</span>],
+        ]} />
+        <p><Link href={hrefWith('/connect/loads/', { load: l.id })}>Open the load</Link></p>
+      </div>
     ) };
   }
   if (s.kind === 'receipt_purge') {
