@@ -130,3 +130,8 @@ Tommy, 12 December 2026: "it should do this now" (that the AI writing connectors
 - **Found on the way**: JSONata gives a single record's list as one object, not a list; the writer is told to bracket
   lists, and a one-record write test would catch one that is not.
 - **An upload's columns** can be named as the system names them (`upload.names`).
+- **Walked on HubSpot's own reference (12 Dec, test Silo, no HubSpot account)**: the first run found none, because
+  the reference links to every kind of record's batch pages and those of other kinds were read first. Pages are now
+  ranked by fit (the connector's own kind in the address first, then bulk and create words). The second run wrote
+  Contacts' batch create, `POST /crm/v3/objects/contacts/batch/create`, up to 100 records a request. Not yet tried by
+  a write test against a live HubSpot account.
