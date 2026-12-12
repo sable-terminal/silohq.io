@@ -39,7 +39,7 @@ import { agentEndpoint } from '../../workers/connect-runtime/agentEndpoint.worke
 import { observeObject } from '../../contracts/connect-runtime/observe.contract.ts';
 import { profileObject } from '../../contracts/connect-runtime/profile.contract.ts';
 import { readObject } from '../../contracts/connect-runtime/read.contract.ts';
-import { readRecords, prepareWrites, writeRecords } from '../../contracts/connect-runtime/write.contract.ts';
+import { bulkWrite, readRecords, prepareWrites, writeRecords } from '../../contracts/connect-runtime/write.contract.ts';
 import { observeController } from '../../controllers/connect-runtime/observe.controller.ts';
 import { profileController } from '../../controllers/connect-runtime/profile.controller.ts';
 import { readController } from '../../controllers/connect-runtime/read.controller.ts';
@@ -190,7 +190,7 @@ export function createConnectRuntimeService(options: {
       const writes = writeController(runtime);
       return {
         routes: [
-          route(readObject, read), route(writeRecords, writes.write), route(prepareWrites, writes.prepare), route(readRecords, writes.read),
+          route(readObject, read), route(writeRecords, writes.write), route(prepareWrites, writes.prepare), route(readRecords, writes.read), route(bulkWrite, writes.bulk),
           // A connection's files (D312), for the files service's media set syncs.
           route(readConnectionFiles, {
             handle: ({ body }, ctx) => connectionFiles(runtime, { request: ctx.request, correlationId: ctx.correlationId, signal: ctx.signal }, body),

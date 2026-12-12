@@ -960,6 +960,55 @@ const customAction = z.strictObject({
 });
 export type CustomAction = z.infer<typeof customAction>;
 
+/**
+ * D437 (docs/siloMigrationProgramme.doc.md): records written many at a time, through the system's own bulk interface, for
+ * a load of thousands or millions (D438). REST only; a SQL object loads through its ordinary writes, a transaction of up
+ * to a thousand rows at a time. Records are given with a reference of Silo's (ref), so each one's outcome is known.
+ * - batch: many records in one request. body is JSONata over $records ([{ref, identifier, values}], in order), $operation
+ *   and $params; result is JSONata over the response ($, with $headers and $records) giving each record's outcome,
+ *   [{ref, id, error}] (error null where it was written), or one entry a record in the order sent.
+ * - job: an import job the system runs: created (its id read with id), the records uploaded as CSV or lines of JSON with
+ *   a column for Silo's reference, closed, waited on (done, failed: CEL over the response's status and body), then each
+ *   outcome read from the results requests (JSONata over the parsed rows giving [{ref, id, error}]). {job} in a path or
+ *   a body stands for the job's id.
+ */
+export const BULK_OPERATIONS = ['create', 'upsert', 'update'] as const;
+const bulkRequest = z.strictObject({ request: requestTemplate, body: jsonataExpression.optional() });
+export const bulkWrite = z.strictObject({
+  operations: z.array(z.enum(BULK_OPERATIONS)).min(1).max(3),
+  /** At most this many records in one request (batch) or one job. */
+  size: z.int().min(2).max(150_000),
+  batch: z.strictObject({ request: requestTemplate, body: jsonataExpression, result: jsonataExpression }).optional(),
+  job: z.strictObject({
+    create: bulkRequest.extend({ id: jsonataExpression }),
+    upload: z.strictObject({
+      request: requestTemplate,
+      format: z.enum(['csv', 'ndjson']),
+      /** The column (CSV) or key (lines of JSON) holding Silo's reference for each record. */
+      ref: z.string().regex(/^[A-Za-z_][A-Za-z0-9_]{0,62}$/).default('silo_ref'),
+      /** csv: the columns, in order, each a field of the object's values (default: every field given). */
+      columns: z.array(z.string().regex(/^[A-Za-z_][A-Za-z0-9_]{0,62}$/)).max(500).optional(),
+    }),
+    close: bulkRequest.optional(),
+    wait: z.strictObject({
+      request: requestTemplate,
+      /** CEL over status and body: true once the job has finished, well or not. */
+      done: celExpression,
+      /** CEL over status and body: true where the job as a whole failed (none of its outcomes can be trusted). */
+      failed: celExpression.optional(),
+      intervalSeconds: z.int().min(1).max(300).default(5),
+      maxAttempts: z.int().min(1).max(5_000).default(720),
+    }),
+    results: z.array(z.strictObject({
+      request: requestTemplate,
+      format: z.enum(['csv', 'json']),
+      /** JSONata over the parsed results ($: CSV rows as objects by header, or the JSON body): [{ref, id, error}]. */
+      records: jsonataExpression,
+    })).min(1).max(4),
+  }).optional(),
+}).refine((b) => (b.batch === undefined) !== (b.job === undefined), 'a bulk write is a batch or a job, exactly one');
+export type BulkWrite = z.infer<typeof bulkWrite>;
+
 const writes = z.strictObject({
   create: restWrite.optional(),
   /** A partial update: only the fields written are sent. */
@@ -995,6 +1044,8 @@ const writes = z.strictObject({
     usage: z.enum(['P', 'T']).default('P'),
     segments: jsonataExpression,
   }).optional(),
+  /** D437: records written many at a time through the system's bulk interface (REST). */
+  bulk: bulkWrite.optional(),
   /** physical: a write that moves something in the world (spec 47.7). */
   risk: z.enum(['standard', 'physical']).default('standard'),
   bounds: z.strictObject({
@@ -1330,6 +1381,12 @@ export const manifestSchema = z.strictObject({
   if (m.auth.strategy === 'ws_security' && m.protocol.kind !== 'soap') {
     ctx.addIssue({ code: 'custom', path: ['auth', 'strategy'], message: 'WS-Security is SOAP\'s: it travels in the envelope' });
   }
+  // D437: bulk writes are REST requests; a SQL object loads through its ordinary writes, a transaction at a time.
+  m.objects.forEach((o, i) => {
+    if (o.writes?.bulk !== undefined && m.protocol.kind !== 'rest') {
+      ctx.addIssue({ code: 'custom', path: ['objects', i, 'writes', 'bulk'], message: 'bulk writes are a REST system\'s: other systems load through their ordinary writes' });
+    }
+  });
   // OPC UA (20.3): the agent's plugin; each field a browse path or the instance's own name or node; reads only until physical writes.
   if (m.protocol.kind === 'opc_ua') {
     if (!m.transport.viaAgent) ctx.addIssue({ code: 'custom', path: ['transport', 'viaAgent'], message: 'OPC UA runs in the Silo Agent' });
@@ -1833,6 +1890,8 @@ export const EXPRESSION_BLOCKS = [
   'source.hl7',
   // D362: a chained request's change, a setup step's value and readiness, and a record's merge.
   'chain.patch', 'chain.value', 'chain.until', 'chain.merge',
+  // D437: a bulk write's request body, what is read from a response (outcomes, a job's id), and whether a job is done.
+  'bulk.body', 'bulk.result', 'bulk.wait',
 ] as const;
 export type ExpressionBlock = (typeof EXPRESSION_BLOCKS)[number];
 
@@ -1887,6 +1946,19 @@ export function manifestExpressions(m: Manifest): ManifestExpression[] {
       jsonata('write.result', w?.result, `${at}.writes.${op}.result`);
     }
     cel('write.valueCheck', o.writes?.bounds.valueCheck, `${at}.writes.bounds.valueCheck`);
+    const bulk = o.writes?.bulk;
+    if (bulk?.batch !== undefined) {
+      jsonata('bulk.body', bulk.batch.body, `${at}.writes.bulk.batch.body`);
+      jsonata('bulk.result', bulk.batch.result, `${at}.writes.bulk.batch.result`);
+    }
+    if (bulk?.job !== undefined) {
+      jsonata('bulk.body', bulk.job.create.body, `${at}.writes.bulk.job.create.body`);
+      jsonata('bulk.result', bulk.job.create.id, `${at}.writes.bulk.job.create.id`);
+      jsonata('bulk.body', bulk.job.close?.body, `${at}.writes.bulk.job.close.body`);
+      cel('bulk.wait', bulk.job.wait.done, `${at}.writes.bulk.job.wait.done`);
+      cel('bulk.wait', bulk.job.wait.failed, `${at}.writes.bulk.job.wait.failed`);
+      bulk.job.results.forEach((r, j) => jsonata('bulk.result', r.records, `${at}.writes.bulk.job.results.${j}.records`));
+    }
   });
   if (m.changeStream !== undefined) {
     cel('change.verify', m.changeStream.webhook?.verify, 'changeStream.webhook.verify');

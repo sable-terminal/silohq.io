@@ -14,6 +14,8 @@ import { all, SRC } from './source.helper.ts';
 const NOT_WIRED = 'its intended caller does not call it yet';
 
 export const KNOWN_UNREACHABLE: Readonly<Record<string, string>> = {
+  // D437 ahead of D438: the load runs that call it (docs/siloMigrationProgramme.doc.md) follow; until then its tests call it.
+  'connect-runtime.bulkWrite': 'load runs (D438) call it; built in the next stage',
   // The PNG renderer (headless Chromium drawing the web client's components) is deferred until the web client exists (D88).
   'expression-evaluator.evaluateExpression': 'its callers evaluate in process today',
   'expression-evaluator.validateExpression': 'its callers validate in process today',

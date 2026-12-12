@@ -66,6 +66,8 @@ export interface Request {
   query: Record<string, string>;
   headers: Record<string, string>;
   body: unknown;
+  /** D437: a plain body instead of JSON (an import job's CSV). */
+  text?: NonNullable<PreparedRequest['text']> | undefined;
 }
 
 /** D362: what a chained request's path may also name: the setup steps' values, and the record an each step asks about. */
@@ -332,7 +334,7 @@ export async function sendOnce(ctx: ReadContext, request: Request, options: { fi
   : Promise<{ status: number; headers: Record<string, string>; body: unknown; bytes?: Buffer }> {
   const prepared: PreparedRequest = {
     method: request.method, path: request.path, query: request.query, headers: request.headers,
-    ...(request.body === undefined ? {} : { body: request.body as never }),
+    ...(request.text !== undefined ? { text: request.text } : request.body === undefined ? {} : { body: request.body as never }),
     // A file (D306): its bytes come back whole, decoded by the feed reader, not parsed as JSON here.
     ...(options.file === true ? { binary: true as const } : {}),
   };

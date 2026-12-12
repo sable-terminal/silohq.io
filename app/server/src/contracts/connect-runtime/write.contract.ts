@@ -17,7 +17,7 @@
 
 import { z } from 'zod';
 import { signedExecutionGrant } from '../actions/grant.contract.ts';
-import { ERROR_MEANINGS } from '../connect/manifest.contract.ts';
+import { BULK_OPERATIONS, ERROR_MEANINGS } from '../connect/manifest.contract.ts';
 import { defineContract } from '../endpoint.contract.ts';
 
 const name = z.string().regex(/^[a-z][a-z0-9_]{0,62}$/);
@@ -152,4 +152,57 @@ export const prepareWrites = defineContract({
     payloadSha256: z.string().regex(/^[0-9a-f]{64}$/).optional(),
   }),
   maxBodyBytes: 4 * 1024 * 1024,
+});
+
+/** D437: a record of a bulk write, with Silo's reference for it (each outcome answers to it). */
+export const bulkRecord = z.strictObject({
+  ref: z.string().min(1).max(100),
+  /** An upsert's or an update's record; a create's where the system takes one. */
+  identifier: z.string().min(1).max(500).optional(),
+  values: values.default({}),
+});
+export type BulkRecordInput = z.input<typeof bulkRecord>;
+
+export const bulkOutcome = z.object({
+  ref: z.string(),
+  /** unknown: the system never said (a batch that failed after it may have been taken, a job's record it did not report). */
+  outcome: z.enum(['applied', 'failed', 'unknown']),
+  identifier: z.string().nullable(),
+  /** The system's reason (kept short), or Silo's code. A record value may be in it: never logged. */
+  error: z.string().nullable(),
+});
+export type BulkOutcomeView = z.infer<typeof bulkOutcome>;
+
+const bulkTarget = { connectionId: z.uuid(), object: name };
+const bulkRecords = z.array(bulkRecord).min(1).max(150_000);
+
+/**
+ * D437: records written many at a time through the system's bulk interface (manifest writes.bulk), for a load (D438).
+ * The same checks as writeRecords first (the connection active and its writes earned, the object's bulk write
+ * declaring the operation, the records within its size, every field the object's, the value check), then:
+ * - batch: the records in the batch requests, each record's outcome returned;
+ * - start: an import job created, its records uploaded and the job closed; its id returned;
+ * - check: where the job has got (running, done, failed);
+ * - results: the outcomes the job reports, by reference (a record it does not name is not returned).
+ * Never sent again blindly: a step that failed after the system may have taken it is the load's to read back.
+ */
+export const bulkWrite = defineContract({
+  service: 'connect-runtime', name: 'bulkWrite', method: 'POST', path: '/v1/bulk-writes',
+  callers: ['actions', 'conformance'],
+  // Each record carries the load's own reference; the load decides what is sent again.
+  context: 'organisation', idempotency: 'none',
+  timeoutMs: 260_000,
+  body: z.discriminatedUnion('step', [
+    z.strictObject({ step: z.literal('batch'), ...bulkTarget, operation: z.enum(BULK_OPERATIONS), records: bulkRecords }),
+    z.strictObject({ step: z.literal('start'), ...bulkTarget, operation: z.enum(BULK_OPERATIONS), records: bulkRecords }),
+    z.strictObject({ step: z.literal('check'), ...bulkTarget, job: z.string().min(1).max(200) }),
+    z.strictObject({ step: z.literal('results'), ...bulkTarget, job: z.string().min(1).max(200) }),
+  ]),
+  response: z.object({
+    job: z.string().nullable(),
+    state: z.enum(['running', 'done', 'failed']).nullable(),
+    outcomes: z.array(bulkOutcome),
+    connectorVersion: z.string(),
+  }),
+  maxBodyBytes: 64 * 1024 * 1024,
 });

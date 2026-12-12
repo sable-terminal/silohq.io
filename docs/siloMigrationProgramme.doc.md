@@ -48,7 +48,7 @@ system, and every system Silo connects gains them through its manifest.
 | Stage | What | Status |
 |---|---|---|
 | D436 | Migration checks: the definition (old systems, new system, how a record finds its match, totals, fields compared), runs as background jobs, the report and its differences, a page | Built 12 Dec: resolution service (`migrationChecks.service.ts`), `migration.check` (members), Connections, Migration checks; tests/services/migrationChecks.test.ts, app/web/tests/migration.test.ts |
-| D437 | Bulk writes in a manifest: `writes.bulk`, many records a request (`batch`) or an import job (`job`: create, upload, close, wait, results), for REST; SQL writes many rows a statement; each record's outcome read back | — |
+| D437 | Bulk writes in a manifest: `writes.bulk`, many records a request (`batch`) or an import job (`job`: create, upload, close, wait, results), for REST; SQL loads through its ordinary writes a transaction at a time; each record's outcome read back | Built 12 Dec: connect-runtime `bulkWrite` (steps batch, start, check, results), the credential service's plain bodies (CSV, lines of JSON); tests/services/bulkWrites.test.ts |
 | D438 | Load runs: from a system's records (or a pipeline's output) into another's, by a field mapping, create or upsert; approved as a whole (`bulk_load`), checkpointed, rate-limited by the target, failures kept and tried again, withdrawn where it can be, then the migration check run; a page | — |
 
 ## D436 as built
@@ -70,3 +70,19 @@ system, and every system Silo connects gains them through its manifest.
 - **Matching**: by key, with a prefix per old system. Where the new system holds one record for several old ones (two
   companies' records of one customer merged), only the one whose key it keeps is matched; the others show as not in
   the new system. Matching through resolution (the same Silo object) would follow.
+
+## D437 as built
+
+- **Declared, never written per system**: `writes.bulk` on a REST object, a batch or a job. Silo's reference (`ref`)
+  travels with each record (in the batch body, or as a column of the upload) and each outcome is read back by it:
+  applied with the system's identifier, failed with its reason, or unknown where the system never said.
+- **A job's steps are separate calls** (start, check, results), so a load waiting on a long job keeps the job's id and
+  carries on after a restart, never uploading twice.
+- **Never sent again blindly**: a batch the system refused for now (429) is sent again; one that failed after the
+  system may have taken it leaves its records unknown, for the load to read back before trying them again.
+- **Checks first**, as every write: the connection active with writes earned, the operation declared, the records
+  within the declared size, every field the object's, the manifest's value check (a record it refuses is not sent).
+- **Budgets**: a call waits up to four minutes; the bulk expressions may take 10 seconds and 5 million steps (a page's
+  are 100 ms), since one reshapes every record of a batch or a job.
+- **SQL** loads through its ordinary writes, up to a thousand rows a transaction, under the grants actions signs.
+- **Not yet**: the AI connector writer does not write `writes.bulk`; it is declared by hand or in Connector code.

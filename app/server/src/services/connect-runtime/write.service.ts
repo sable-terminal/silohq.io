@@ -52,7 +52,7 @@ import type { RuntimeDeps } from './read.service.ts';
 import type { SignedExecutionGrant } from '../../contracts/actions/grant.contract.ts';
 import { statementsDigest, verifyExecutionGrant } from '../actions/grants.service.ts';
 
-interface Caller {
+export interface Caller {
   caller: ServiceName;
   request: RequestContext;
   correlationId: string;
@@ -63,7 +63,7 @@ type Reason = 'mutation' | 'read_back' | 'probe';
 
 const MANIFEST_OP = { create: 'create', update_full: 'updateFull', update_partial: 'update', delete: 'delete', upsert: 'upsert', custom: 'custom' } as const;
 
-async function load(deps: RuntimeDeps, caller: Caller, connectionId: string, sandbox: boolean)
+export async function load(deps: RuntimeDeps, caller: Caller, connectionId: string, sandbox: boolean)
   : Promise<{ connection: Connection; manifest: Manifest; manifestRowId: string; firstUsed: boolean }> {
   if (sandbox && caller.caller !== 'conformance') {
     throw new AppError('forbidden', 'only the conformance write class writes before writes are enabled', { code: 'write.sandbox_refused' });
@@ -93,7 +93,7 @@ async function withIndustrial(deps: RuntimeDeps, caller: Caller, connection: Con
   return ctx;
 }
 
-function contextFor(deps: RuntimeDeps, caller: Caller, connection: Connection, manifest: Manifest, reason: Reason): ReadContext {
+export function contextFor(deps: RuntimeDeps, caller: Caller, connection: Connection, manifest: Manifest, reason: Reason): ReadContext {
   const options = { request: caller.request, correlationId: caller.correlationId };
   const timeout = AbortSignal.timeout(deps.bounds.wallTimeMs);
   return {

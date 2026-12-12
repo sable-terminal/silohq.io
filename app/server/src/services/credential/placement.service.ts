@@ -112,7 +112,8 @@ export async function place(auth: ManifestAuth, values: OpenedValues, request: P
         if (v === undefined) continue;
         (field.kind === 'secret' ? secret : pub)[field.name] = v.toString('utf8');
       }
-      const body = request.xml !== undefined ? request.xml.text : request.body === undefined ? '' : JSON.stringify(request.body);
+      const body = request.xml !== undefined ? request.xml.text : request.text !== undefined ? request.text.text
+        : request.body === undefined ? '' : JSON.stringify(request.body);
       const signed = await compileExpression('auth.sign', 'cel', auth.sign!.cel).evaluate({
         request: {
           method: request.method, path: request.path, query: request.query, headers: request.headers,

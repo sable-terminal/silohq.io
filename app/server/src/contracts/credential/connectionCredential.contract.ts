@@ -37,6 +37,9 @@ export const revokeConnectionCredentials = defineContract({
 
 const headerName = z.string().regex(/^[A-Za-z0-9!#$%&'*+.^_`|~-]{1,100}$/);
 
+/** D437: the largest plain body a request carries (an import job's upload). */
+export const PLAIN_BODY_CHARS = 24 * 1024 * 1024;
+
 /** A prepared request: a path on the manifest's base URL, never a host. */
 export const preparedRequest = z.strictObject({
   method: z.enum(['GET', 'POST', 'PUT', 'PATCH', 'DELETE']),
@@ -52,7 +55,12 @@ export const preparedRequest = z.strictObject({
     text: z.string().max(1_048_576),
     contentType: z.string().regex(/^(text\/xml; charset=utf-8|application\/soap\+xml; charset=utf-8(; action="[^"\r\n\\]{0,500}")?)$/),
   }).optional(),
-}).refine((r) => r.body === undefined || r.xml === undefined, 'a request has one body');
+  /** D437: a plain body instead (the CSV or lines of JSON an import job takes): its text, sent as is, with its content type. */
+  text: z.strictObject({
+    text: z.string().max(PLAIN_BODY_CHARS),
+    contentType: z.enum(['text/csv; charset=utf-8', 'text/csv', 'application/x-ndjson', 'text/plain; charset=utf-8']),
+  }).optional(),
+}).refine((r) => [r.body, r.xml, r.text].filter((b) => b !== undefined).length <= 1, 'a request has one body');
 export type PreparedRequest = z.infer<typeof preparedRequest>;
 
 export const egressResponse = z.object({
@@ -83,7 +91,7 @@ export const sendAuthorisedRequest = defineContract({
     invalidCredentials: z.literal(true).optional(),
   }),
   response: egressResponse,
-  maxBodyBytes: 1024 * 1024,
+  maxBodyBytes: PLAIN_BODY_CHARS + 1024 * 1024,
 });
 
 /**

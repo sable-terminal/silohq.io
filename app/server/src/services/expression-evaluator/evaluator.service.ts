@@ -47,6 +47,8 @@ type Block = CelBlock | JsonataBlock;
 const KB = 1024;
 const CEL_DEFAULT = { steps: 10_000, timeMs: 10 } as const;
 const JSONATA_DEFAULT = { steps: 10_000, timeMs: 10, maxOutputBytes: 256 * KB } as const;
+/** D437: a bulk write's body or results, every record of a batch or a job at once. */
+const BULK_BUDGET = { steps: 5_000_000, timeMs: 10_000, maxOutputBytes: 128 * KB * KB } as const;
 
 /** What a change stream's decode gives: deltas naming the object, the entity and what changed (spec 18.2). */
 export const changeDeltas = z.array(z.strictObject({
@@ -119,6 +121,13 @@ export const BLOCKS: Readonly<Record<ExpressionBlock, Block>> = {
   'write.body': { language: 'jsonata', bindings: ['identifier', 'params'], result: z.json(), ...JSONATA_DEFAULT },
   'write.result': { language: 'jsonata', bindings: ['headers'], result: z.json(), ...JSONATA_DEFAULT },
   'write.valueCheck': { language: 'cel', inputs: { values: 'dyn', prior: 'dyn' }, result: z.boolean(), ...CEL_DEFAULT },
+  // D437: a bulk write's request body over its records ($records, the input), the operation, the job and the params; what
+  // a response gives (outcomes, a job's id: the input, with $headers, $records and $job); whether a job is done.
+  // A batch's body and a job's results reshape every record of a load step in one evaluation (a job holds up to 150,000):
+  // a load's budget, not a page's.
+  'bulk.body': { language: 'jsonata', bindings: ['records', 'operation', 'params', 'object', 'job'], result: z.json(), ...BULK_BUDGET },
+  'bulk.result': { language: 'jsonata', bindings: ['headers', 'records', 'job'], result: z.json(), ...BULK_BUDGET },
+  'bulk.wait': { language: 'cel', inputs: { status: 'int', body: 'dyn' }, result: z.boolean(), ...CEL_DEFAULT },
   // Change streams (spec 18.2, 18.6, 18.8). verify holds a secret, so like auth.sign it is
   // evaluated by the credential service only, which compares the two signatures in
   // constant time; signedAt is epoch seconds, for replay protection.
