@@ -149,6 +149,10 @@ into a connector it wrote can pass its write test). Spec amendment: docs/siloSpe
 - **Write scopes**: written per way of signing in, only those the pages name; asked for only by a connection allowed to
   write (Tests, Writes: "Allowed to write to …"), which is then told to sign in again, or give a new token, so the
   system grants them. The write test waits until it is allowed where the system needs a write scope.
-- **Tested against stand-ins only**: a fake provider's pages and a fake model (tests/services/toolPages.test.ts), the
-  scopes through "Set it up for me" (provision.test.ts) and the page in a browser (app/web/tests/loads.test.ts). Not yet
-  walked on a real provider's documentation.
+- **Tested**: a fake provider's pages and a fake model (tests/services/toolPages.test.ts), the scopes through "Set it up
+  for me" (provision.test.ts) and the page in a browser (app/web/tests/loads.test.ts).
+- **Walked on HubSpot's own reference (12 Dec, test Silo, no HubSpot account)**: from its contacts reference it wrote
+  create `POST /crm/v3/objects/contacts`, change `PATCH /crm/v3/objects/contacts/{identifier}` and remove
+  `DELETE /crm/v3/objects/contacts/{identifier}`, each body putting values under `properties` by HubSpot's names
+  (firstname, lastname, mobilephone), and the write scope `crm.objects.contacts.write` beside the read one; then the
+  batch create (D439). Not yet tried by a write test against a live HubSpot account.
