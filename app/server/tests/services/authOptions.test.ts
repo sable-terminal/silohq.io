@@ -6,7 +6,7 @@ import assert from 'node:assert/strict';
 import { createServer, type Server } from 'node:http';
 import { after, before, describe, test } from 'node:test';
 import {
-  chosenAuthOption, manifestExpressions, manifestForConnection, manifestSchema, needsAuthOption,
+  chosenAuthOption, manifestExpressions, manifestForConnection, manifestSchema, needsAuthOption, scopesToMake, writeScopesToMake,
 } from '../../src/contracts/connect/manifest.contract.ts';
 import { readObject } from '../../src/contracts/connect-runtime/read.contract.ts';
 import {
@@ -43,7 +43,7 @@ describe('the manifest', () => {
     assert.equal(needsAuthOption(m, null), true, 'not chosen');
     assert.equal(needsAuthOption(m, 'gone'), true, 'a way the version no longer has is asked again');
     assert.equal(needsAuthOption(m, 'access_token'), false);
-    const way = (authOption: string | null) => ({ authOption, scopesLeftOut: [] });
+    const way = (authOption: string | null) => ({ authOption, scopesLeftOut: [], writeAccess: false });
     const chosen = manifestForConnection(m, way('access_token'));
     assert.equal(chosen.auth.strategy, 'bearer');
     assert.equal(chosen.connectGuide?.steps[0]?.title, 'Make a token', 'its own steps');
@@ -59,12 +59,31 @@ describe('the manifest', () => {
     const m = manifestSchema.parse(offering('https://api.crm.example', [
       { name: 'oauth_app', auth: { ...APP, scopes: ['contacts.read', 'emails.read'] } }, { name: 'access_token', auth: TOKEN },
     ]));
-    const without = manifestForConnection(m, { authOption: 'oauth_app', scopesLeftOut: ['emails.read'] });
+    const without = manifestForConnection(m, { authOption: 'oauth_app', scopesLeftOut: ['emails.read'], writeAccess: false });
     assert.deepEqual(without.auth.scopes, ['contacts.read']);
     assert.deepEqual(without.authOptions?.map((o) => o.auth.scopes), [['contacts.read'], []], 'a way borrowing them borrows none either');
-    assert.deepEqual(manifestForConnection(m, { authOption: null, scopesLeftOut: ['emails.read'] }).auth.scopes, ['contacts.read'], 'not chosen yet: the first way, without it');
-    assert.deepEqual(manifestForConnection(m, { authOption: 'oauth_app', scopesLeftOut: [] }).auth.scopes, ['contacts.read', 'emails.read']);
+    assert.deepEqual(manifestForConnection(m, { authOption: null, scopesLeftOut: ['emails.read'], writeAccess: false }).auth.scopes, ['contacts.read'], 'not chosen yet: the first way, without it');
+    assert.deepEqual(manifestForConnection(m, { authOption: 'oauth_app', scopesLeftOut: [], writeAccess: false }).auth.scopes, ['contacts.read', 'emails.read']);
     assert.deepEqual(m.auth.scopes, ['contacts.read', 'emails.read'], 'the connector itself is unchanged');
+  });
+
+  test('D440: a connection allowed to write asks for the write scopes too, by every way; one that reads asks for the read ones alone', () => {
+    const m = manifestSchema.parse(offering('https://api.crm.example', [
+      { name: 'oauth_app', auth: { ...APP, scopes: ['contacts.read'], writeScopes: ['contacts.write'] } }, { name: 'access_token', auth: TOKEN },
+    ]));
+    const reads = manifestForConnection(m, { authOption: 'oauth_app', scopesLeftOut: [], writeAccess: false });
+    assert.deepEqual(reads.auth.scopes, ['contacts.read'], 'reading asks for no write scope');
+    const writes = manifestForConnection(m, { authOption: 'oauth_app', scopesLeftOut: [], writeAccess: true });
+    assert.deepEqual(writes.auth.scopes, ['contacts.read', 'contacts.write']);
+    assert.deepEqual(writes.auth.writeScopes, [], 'asked for once, with the rest');
+    assert.deepEqual(scopesToMake(writes, writes.authOptions![1]!.auth), ['contacts.read', 'contacts.write'], 'a token made at the provider is given them too');
+    assert.deepEqual(writeScopesToMake(m, m.authOptions![1]!.auth), ['contacts.write'], 'a way asking none borrows the others\' write scopes');
+    assert.deepEqual(manifestForConnection(m, { authOption: 'oauth_app', scopesLeftOut: ['contacts.write'], writeAccess: true }).auth.scopes, ['contacts.read'],
+      'one the system withholds is still left out');
+    const issue = manifestSchema.safeParse(offering('https://api.crm.example', [
+      { name: 'oauth_app', auth: { ...APP, scopes: ['contacts.read'], writeScopes: ['contacts.read'] } }, { name: 'access_token', auth: TOKEN },
+    ])).error?.issues.map((i) => i.message) ?? [];
+    assert.ok(issue.some((i) => i.includes('only writing needs')), 'a write scope is not one reading asks for already');
   });
 
   test('refused: auth not the first way, ways sharing a name, a choice through the Silo Agent, and one way alone', () => {

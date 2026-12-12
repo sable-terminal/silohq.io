@@ -899,6 +899,7 @@ export const ROUTES = {
   setConnectionScopesLeftOut: { method: 'PUT', path: '/api/v1/connect/connections/:connectionId/scopes-left-out', keyed: false, session: 'complete', access: 'service', writes: true },
   setConnectionSecrets: { method: 'POST', path: '/api/v1/connect/connections/:connectionId/secrets', keyed: false, session: 'complete', access: 'service', writes: true },
   setConnectionSignIn: { method: 'PUT', path: '/api/v1/connect/connections/:connectionId/sign-in', keyed: false, session: 'complete', access: 'service', writes: true },
+  setConnectionWriteAccess: { method: 'PUT', path: '/api/v1/connect/connections/:connectionId/write-access', keyed: false, session: 'complete', access: 'service', writes: true },
   setConnectionWrites: { method: 'PUT', path: '/api/v1/connect/connections/:connectionId/writes', keyed: false, session: 'complete', access: { permission: 'connector.enable_writes' }, writes: true },
   setConnectorSharing: { method: 'PUT', path: '/api/v1/connect/sharing', keyed: false, session: 'complete', access: { permission: 'connection.policy_authority' }, writes: true },
   setDiscoveryEnabled: { method: 'PUT', path: '/api/v1/discovery/settings', keyed: false, session: 'complete', access: { permission: 'discovery.manage' }, writes: true },
@@ -1885,6 +1886,7 @@ export interface Routes {
   setConnectionScopesLeftOut: typeof m10.setConnectionScopesLeftOutRoute;
   setConnectionSecrets: typeof m10.setConnectionSecretsRoute;
   setConnectionSignIn: typeof m10.setConnectionSignInRoute;
+  setConnectionWriteAccess: typeof m10.setConnectionWriteAccessRoute;
   setConnectionWrites: typeof m2.setConnectionWrites;
   setConnectorSharing: typeof m9.setConnectorSharingRoute;
   setDiscoveryEnabled: typeof m11.setDiscoveryEnabled;

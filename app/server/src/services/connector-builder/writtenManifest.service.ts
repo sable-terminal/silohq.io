@@ -84,6 +84,34 @@ export function bulkOf(b: WrittenBulk): Record<string, unknown> {
   };
 }
 
+/**
+ * D440: how an object's records are created, changed and removed one at a time (manifest writes.create, update,
+ * updateFull, delete), as the writes writer writes them from the system's pages: every key present, null where the pages
+ * show none, expressions as text.
+ */
+const writeRequest = z.strictObject({ method: z.enum(['POST', 'PUT', 'PATCH', 'DELETE']), path: text(2_048), query: pairs, headers: pairs });
+export const writtenWrites = z.strictObject({
+  object: text(63),
+  /** The request creating one record; body: JSONata over its values giving the request's JSON body; result: JSONata over the response giving its identifier. */
+  create: z.strictObject({ request: writeRequest, body: text(8_000).nullable(), result: text(2_000).nullable() }).nullable(),
+  /** The request changing one record ({identifier} in its path); full where the system replaces the whole record with what is sent. */
+  update: z.strictObject({ request: writeRequest, body: text(8_000).nullable(), full: z.boolean() }).nullable(),
+  /** The request removing one record ({identifier} in its path). */
+  delete: z.strictObject({ request: writeRequest }).nullable(),
+});
+export type WrittenWrites = z.infer<typeof writtenWrites>;
+
+/** D440: an object's writes as the manifest holds them, from what the writes writer wrote (only those it wrote). */
+export function objectWritesOf(w: WrittenWrites): Record<string, unknown> {
+  const req = (r: z.infer<typeof writeRequest>) => ({ method: r.method, path: r.path, query: map(r.query), headers: map(r.headers) });
+  const body = (t: string | null) => (t === null || t.trim() === '' ? {} : { body: jsonata(t) });
+  return {
+    ...(w.create === null ? {} : { create: { request: req(w.create.request), ...body(w.create.body), ...(w.create.result === null || w.create.result.trim() === '' ? {} : { result: jsonata(w.create.result) }) } }),
+    ...(w.update === null ? {} : { [w.update.full ? 'updateFull' : 'update']: { request: req(w.update.request), ...body(w.update.body) } }),
+    ...(w.delete === null ? {} : { delete: { request: req(w.delete.request) } }),
+  };
+}
+
 export const writtenManifest = z.strictObject({
   baseUrl: text(500),
   params: z.array(z.strictObject({ name: text(63), label: text(200), required: z.boolean() })).max(20),

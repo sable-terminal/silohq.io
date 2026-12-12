@@ -144,7 +144,7 @@ describe('connectors and manifest versions (spec 14.3, 14.8)', () => {
       // Walkthrough, 6 Dec 2026: each object's identifier, fields and the writes it declares (none here), for the write test.
       objects: [{ name: 'contacts', label: null, identifier: ['id'], fields: [{ name: 'id', type: 'string' }, { name: 'email', type: 'string' }, { name: 'name', type: 'string' }, { name: 'score', type: 'integer' }], writes: [], bulk: null }],
       // D367: no sign-in at a provider, no scopes to allow there, and no guide written for it.
-      signIn: null, scopes: [], guide: null,
+      signIn: null, scopes: [], writeScopes: [], guide: null,
       // D430: one way of signing in, so no choice. D433: nothing Silo can make at the provider for the person.
       authOptions: null, setUp: null, cannotSetUp: null,
     });

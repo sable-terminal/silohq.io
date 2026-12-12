@@ -137,7 +137,7 @@ function fieldNames(fields: DraftObject['fields']): Map<number, string> {
 }
 
 /** The most records one governed write may change through a connector Silo wrote; an admin may raise it in the builder. */
-const WRITE_MAX_ROWS = 100;
+export const WRITE_MAX_ROWS = 100;
 
 /**
  * Walkthrough, 6 Dec 2026: the writes a draft declares, as manifest writes. Each sends the values written; where Silo

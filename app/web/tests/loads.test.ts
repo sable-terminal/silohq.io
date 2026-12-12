@@ -187,6 +187,36 @@ describe('Bulk loads in a browser (D438)', { skip }, () => {
     assert.deepEqual(problems, []);
   });
 
+  test('D440: a connection whose system needs a write scope is allowed to write before its write test, and told to sign in again', async () => {
+    const gateway = cell.client('gateway');
+    const connector = await gateway.call(createConnector, { body: { slug: 'scoped-crm', name: 'scoped-crm', provider: 'Example', sourceRoute: 'visual' } },
+      { ...cell.as(root), idempotencyKey: uuidv7() });
+    await gateway.call(createManifestVersion, { params: { connectorId: connector.id }, body: { document: doc({
+      schemaVersion: '1', identity: { name: 'scoped-crm', provider: 'Example', version: '1.0.0' }, transport: { viaAgent: false, baseUrl }, protocol: { kind: 'rest' }, params: [],
+      auth: { strategy: 'bearer', fields: [{ name: 'token', kind: 'secret', label: 'API token', role: 'token' }], scopes: ['customers.read'], writeScopes: ['customers.write'] },
+      objects: [{
+        name: 'customers', label: 'Customers', identifier: ['id'], fields: [{ name: 'id', type: 'string' }, { name: 'email', type: 'string' }],
+        source: { kind: 'rest', request: { method: 'GET', path: '/new', query: {} }, records: { jsonata: 'results' } },
+        writes: { create: { request: { method: 'POST', path: '/new', query: {}, headers: {} } }, delete: { request: { method: 'DELETE', path: '/new/{identifier}', query: {}, headers: {} } }, bounds: { maxRows: 10 } },
+      }],
+    }) } }, { ...cell.as(root), idempotencyKey: uuidv7() });
+    const made = await gateway.call(createConnection, { body: { connectorId: connector.id, name: 'scoped-crm', owningScopeId: cell.scopes['engineering']! } }, { ...cell.as(root), idempotencyKey: uuidv7() });
+    await page.goto(`${origin}/connect/connections/?connection=${made.id}&tab=tests`);
+    const allowed = page.getByRole('switch', { name: 'Allowed to write to Example' });
+    await allowed.waitFor();
+    assert.equal(await allowed.getAttribute('aria-checked'), 'false');
+    await page.getByText('It asks only for what reading needs. To write, Example must also allow customers.write.').waitFor();
+    assert.equal(await page.getByRole('button', { name: 'Run the write test' }).getAttribute('aria-disabled'), 'true', 'its write test waits for it');
+    await allowed.click();
+    await page.getByText('Sign in again so Example allows customers.write').first().waitFor();
+    assert.equal(await allowed.getAttribute('aria-checked'), 'true');
+    assert.equal(await page.getByRole('button', { name: 'Run the write test' }).getAttribute('aria-disabled'), null);
+    const row = await inTx(cell.app, { orgId: cell.org }, async () => (await cell.app.query('select write_access, writes_enabled from connect.connections where id = $1', [made.id])).rows[0]);
+    assert.deepEqual([row.write_access, row.writes_enabled], [true, false], 'allowed to write; no write enabled');
+    await shot(page, 'connection-write-access');
+    assert.deepEqual(problems, []);
+  });
+
   test('the form: systems, records and fields by name, and the first records previewed without writing them', async () => {
     await page.goto(`${origin}/connect/loads/?new=1`);
     const form = page.getByRole('dialog', { name: 'New bulk load' });

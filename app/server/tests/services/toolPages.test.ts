@@ -52,7 +52,11 @@ ${[1, 2, 3, 4, 5].map((i) => `<a href="/reference/widgets${i}/batch/create">Batc
     page(`Batch create widgets ${i}`, `<p>POST /v1/widgets${i}/batch/create. ${'Each batch holds widgets. '.repeat(2_000)}</p>`)])),
   '/docs/api/contacts/batch': page('Batch create contacts', `<p>POST /v1/contacts/batch/create creates up to 100 contacts at once. Send {"inputs": [{"properties": {...}, "objectWriteTraceId": "..."}]}.
 The response lists results, each with its objectWriteTraceId and id, and errors with theirs.</p>`),
-  '/docs/api/contacts': page('Contacts', '<p>GET /v1/contacts lists contacts in results.</p>'),
+  // D440: its ordinary writes, one linked from outside the reference's section (read by following the link), and its scopes.
+  '/docs/api/contacts': page('Contacts', `<p>GET /v1/contacts lists contacts in results. PATCH /v1/contacts/{contactId} changes the properties sent;
+DELETE /v1/contacts/{contactId} removes one.</p><a href="/reference/contacts/create">Create a contact</a> <a href="/docs/api/scopes">Scopes</a>`),
+  '/reference/contacts/create': page('Create a contact', '<p>POST /v1/contacts creates a contact from {"properties": {...}} and answers with its id.</p>'),
+  '/docs/api/scopes': page('Scopes', '<p>contacts.read reads contacts and deals.read reads deals; contacts.write creates, changes and removes contacts.</p>'),
   '/guides/oauth': page('Working with OAuth', '<p>Create an app with the Example CLI, then copy its client ID and secret from its "Auth" tab.</p><a href="/tooling/cli/app-commands">App commands</a>'),
   '/tooling/cli/app-commands': page('App commands', `<p>excli app create creates an app from app.json in the folder given by --dir.</p>
 <p>Flags: --dir The app's folder. --json Print the app as JSON: {"app": {"clientId": "..."}}. --use-env Read the account from environment variables.</p>
@@ -99,7 +103,18 @@ const BULK = (path: string) => ({
     result: '[results.{"ref": objectWriteTraceId, "id": id}, errors.{"ref": objectWriteTraceId, "error": message}]',
   },
 });
+/** D440: the writes the writes writer writes from the pages, with a scope the pages name and one they do not; for "Bad", a path no page gives. */
+const WRITES = (create: string) => ({
+  writes: [{
+    object: 'contacts',
+    create: { request: { method: 'POST', path: create, query: [], headers: [] }, body: '{"properties": {"email": email, "score": score}}', result: 'id' },
+    update: { request: { method: 'PATCH', path: '/v1/contacts/{identifier}', query: [], headers: [] }, body: '{"properties": {"email": email, "score": score}}', full: false },
+    delete: { request: { method: 'DELETE', path: '/v1/contacts/{identifier}', query: [], headers: [] } },
+  }],
+  scopes: [{ way: 'oauth_app', scopes: ['contacts.write', 'contacts.admin'] }], read: [], missing: null,
+});
 function modelAnswer(body: string, site: string): unknown {
+  if (body.includes('creates, changes and removes records of')) return WRITES(body.includes('of Bad CRM') ? '/v1/contacts/import-one' : '/v1/contacts');
   if (body.includes('writes many records at a time')) {
     return { bulk: [BULK(body.includes('to Bad CRM') ? '/v1/contacts/bulk-import' : '/v1/contacts/batch/create')], read: [], missing: null };
   }
@@ -268,7 +283,21 @@ test('the tool\'s pages read, one asked for; the steps kept, pinned at npm; the 
     'its own kind\'s batch page given first, not crowded out by the long pages of other kinds');
   const bulk = manifest.objects.find((o) => o.name === 'contacts')!.writes?.bulk;
   assert.deepEqual([bulk?.size, bulk?.operations, bulk?.batch?.request.path], [100, ['create'], '/v1/contacts/batch/create']);
-  assert.equal(manifest.objects.find((o) => o.name === 'contacts')!.writes?.create, undefined, 'no ordinary write of its own: adding one is a person\'s');
+  // D440: its ordinary writes, from the pages, one read by following a link; the write scope the pages name, asked for only
+  // by a connection allowed to write; one they do not name left out, said.
+  assert.ok(said.includes('Reading Example\'s pages on creating, changing and removing its records'), said.join(' | '));
+  assert.ok(siteRead.includes('/reference/contacts/create'), 'the create page, linked from the reference, read');
+  assert.ok(said.includes('Silo can create, change and remove contacts in Example, once a write test has tried it and writes are enabled'), said.join(' | '));
+  const writes = manifest.objects.find((o) => o.name === 'contacts')!.writes!;
+  assert.deepEqual([writes.create?.request.method, writes.create?.request.path, writes.update?.request.path, writes.delete?.request.method, writes.delete?.request.path],
+    ['POST', '/v1/contacts', '/v1/contacts/{identifier}', 'DELETE', '/v1/contacts/{identifier}']);
+  assert.equal(writes.create?.body?.jsonata, '{"properties": {"email": email, "score": score}}', 'its values put where the system keeps them');
+  assert.deepEqual([writes.bounds.maxRows, writes.risk], [100, 'standard']);
+  assert.ok(said.includes('Silo left out contacts.admin: not named in Example\'s pages'), said.join(' | '));
+  assert.deepEqual(manifest.authOptions!.map((o) => o.auth.writeScopes), [['contacts.write'], []]);
+  assert.deepEqual(manifest.auth.scopes, ['contacts.read', 'deals.read'], 'reading asks for the read scopes alone');
+  assert.ok(said.includes('To write, Example must also allow contacts.write: a connection asks for it once it is allowed to write'), said.join(' | '));
+  assert.deepEqual(setupView.authOptions?.map((o) => o.writeScopes), [['contacts.write'], ['contacts.write']], 'the token is made with it too, borrowed');
   const asked = modelRequests.filter((r) => r.includes('Write how Silo sets up this way of signing in'));
   assert.ok(asked.some((r) => r.includes('Environment variables its own code reads: EXAMPLE_PERSONAL_KEY, NODE_ENV') && r.includes(`${site.url}/apps/settings-file`)),
     'given what the tool says of itself and the addresses to ask for');
@@ -281,6 +310,9 @@ test('steps naming a flag no page gives are refused, said; the connector is stil
   assert.deepEqual(manifest.authOptions!.map((o) => o.auth.cannotSetUp), ['The flag --quiet is not in its pages.', 'The tool makes apps, not tokens.'], 'each says why');
   assert.ok(!modelRequests.some((r) => r.includes('to Bad CRM') && r.includes('Steps that set up another way of signing in')), 'no second look with nothing set up');
   assert.ok(said.includes('Silo did not keep the bulk interface written for contacts: bulk-import is not in Example\'s pages'), said.join(' | '));
+  assert.ok(said.includes('Silo did not keep how it writes contacts: import-one is not in Example\'s pages'), said.join(' | '));
+  assert.equal(manifest.objects[0]?.writes?.create, undefined);
+  assert.deepEqual(manifest.authOptions!.map((o) => o.auth.writeScopes), [[], []], 'no scope for writes it did not keep');
   assert.equal(manifest.objects[0]?.writes?.bulk, undefined);
   assert.equal(manifest.objects[0]?.name, 'contacts');
 });

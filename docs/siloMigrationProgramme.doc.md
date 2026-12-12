@@ -135,3 +135,20 @@ Tommy, 12 December 2026: "it should do this now" (that the AI writing connectors
   ranked by fit (the connector's own kind in the address first, then bulk and create words). The second run wrote
   Contacts' batch create, `POST /crm/v3/objects/contacts/batch/create`, up to 100 records a request. Not yet tried by
   a write test against a live HubSpot account.
+
+## D440: Silo's AI writes the ordinary writes too, and the scopes they need
+
+Tommy, 12 December 2026: "yes" (that the AI also writes each kind of record's create, change and remove, so a load
+into a connector it wrote can pass its write test). Spec amendment: docs/siloSpecAmendments.doc.md (D439, D440).
+
+- **When and from what**: as D439, just before it: every connector written from documentation, and "Read it again"
+  for records that have no writes. The pages are the documentation's own about each kind of record and those they link
+  to whose addresses name one or say create, update or delete (batch pages are the bulk interface's, ranked last).
+- **Checked before kept**: every path's words in the pages; a create names no record, a change or removal names one
+  (`{identifier}`); the manifest holds with it. At most 100 records a write (an admin may raise it).
+- **Write scopes**: written per way of signing in, only those the pages name; asked for only by a connection allowed to
+  write (Tests, Writes: "Allowed to write to …"), which is then told to sign in again, or give a new token, so the
+  system grants them. The write test waits until it is allowed where the system needs a write scope.
+- **Tested against stand-ins only**: a fake provider's pages and a fake model (tests/services/toolPages.test.ts), the
+  scopes through "Set it up for me" (provision.test.ts) and the page in a browser (app/web/tests/loads.test.ts). Not yet
+  walked on a real provider's documentation.

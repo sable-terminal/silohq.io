@@ -5595,6 +5595,10 @@ create table connect.connections (
                                           and octet_length(array_to_string(scopes_left_out, ' ')) <= 4000),
   scopes_left_out_set_by         uuid,
   scopes_left_out_set_at         timestamptz,
+  -- D440: whether this connection is allowed to write, so asks for its connector's write scopes as well as its read ones.
+  write_access                   boolean not null default false,
+  write_access_set_by            uuid,
+  write_access_set_at            timestamptz,
   status                         text not null default 'draft'
                                    check (status in ('draft', 'probing', 'verified', 'active', 'halted', 'revoked')),
   writes_enabled                 boolean not null default false,
@@ -5625,6 +5629,7 @@ create table connect.connections (
   foreign key (organisation_id, sign_in_set_by) references iam.memberships (organisation_id, id),
   foreign key (organisation_id, auth_option_set_by) references iam.memberships (organisation_id, id),
   foreign key (organisation_id, scopes_left_out_set_by) references iam.memberships (organisation_id, id),
+  foreign key (organisation_id, write_access_set_by) references iam.memberships (organisation_id, id),
   foreign key (organisation_id, created_by) references iam.memberships (organisation_id, id),
   constraint connections_created_by_service_principal_fkey
     foreign key (organisation_id, created_by_service_principal_id) references iam.service_principals (organisation_id, id),
@@ -5634,6 +5639,7 @@ create table connect.connections (
   check (credential_custody = 'cell' or agent_pool_id is not null),
   check (auth_option is null or auth_option_set_at is not null),
   check (cardinality(scopes_left_out) = 0 or scopes_left_out_set_at is not null),
+  check (not write_access or write_access_set_at is not null),
   check ((policy_authority = 'delegated') = (policy_authority_granted_to is not null)),
   check (policy_authority = 'owner_set'
          or (policy_authority_set_by is not null and policy_authority_set_at is not null)),
@@ -5663,6 +5669,11 @@ comment on column connect.connections.scopes_left_out is
   'up or signing in), which the person chose to connect without. manifestForConnection removes them from every way of '
   'signing in, so they are never asked for; records that need them are left out by the test and named. Emptied to ask '
   'for them again.';
+comment on column connect.connections.write_access is
+  'D440: whether this connection is allowed to write: manifestForConnection then has every way of signing in ask for its '
+  'write scopes (the manifest''s auth.writeScopes) as well as its read ones, so the system grants them when the '
+  'connection signs in again or is given a new secret. Off, it asks for the read scopes alone. Writes are still enabled '
+  'only after the write test passes (writes_enabled); turning this off disables them.';
 comment on column connect.connections.parameters is
   'The manifest''s declared connection parameters (a tenant subdomain, a region): public, never secret. Secrets '
   'are sealed in connect.connection_credentials.';

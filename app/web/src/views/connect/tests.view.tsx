@@ -25,6 +25,7 @@ import { useParam } from '../../hooks/params.hook.ts';
 import { useRefreshWhile } from '../../hooks/refresh.hook.ts';
 import { formatDuration, humanise, plural } from '../../utils/format.util.ts';
 import { hrefWith } from '../../utils/href.util.ts';
+import { wayOf } from './signInWays.view.tsx';
 import { sayReason, testName } from './testReasons.view.ts';
 import { TEST_CLASS, TRIGGER, type Connection, type TestClass } from './words.view.ts';
 import styles from './connect.view.module.css';
@@ -310,6 +311,37 @@ function WriteTestDialog({ connection, setup, open, onClose }: { connection: Con
   );
 }
 
+/**
+ * D440: whether the connection is allowed to write, where writing needs scopes reading does not: allowed, it asks the
+ * system for them too the next time it signs in or is given a secret. Nothing is written until the write test passes and
+ * writes are enabled.
+ */
+function WriteAccess({ connection, writeScopes, tested }: { connection: Connection; writeScopes: readonly string[]; tested: boolean }) {
+  const say = useToast();
+  const allow = useMutation('setConnectionWriteAccess', { invalidates: ['getConnection', 'listConnections', 'getWriteClassStatus', 'getOAuthReadiness'] });
+  const named = writeScopes.join(', ');
+  const them = writeScopes.length === 1 ? 'it' : 'them';
+  return (
+    <div className={styles.stack} data-grow-host="">
+      <Switch label={`Allowed to write to ${connection.provider}`} checked={connection.writeAccess} blocked={allow.blocked}
+        hint={connection.writeAccess
+          ? `It asks ${connection.provider} for ${named} as well as what reading needs.`
+          : `It asks only for what reading needs. To write, ${connection.provider} must also allow ${named}.`}
+        onChange={async (allowed) => {
+          const r = await allow.run({ params: { connectionId: connection.id }, body: { allowed, version: connection.version } });
+          if (r.ok) say(allowed ? `Allowed: sign in again so ${connection.provider} grants ${named}` : 'Read only: it asks for what reading needs alone, and writes are disabled');
+        }} />
+      {connection.writeAccess && !tested ? (
+        <Banner tone="info" title={`Sign in again so ${connection.provider} allows ${named}`}>
+          Until it does, {connection.provider} refuses Silo's writes. Sign in again, or give a new token made with {them} too, under{' '}
+          <a href={hrefWith('/connect/connections/', { connection: connection.id, tab: 'setup' })}>Setup</a>; then run the write test.
+        </Banner>
+      ) : null}
+      {allow.error !== undefined ? <ErrorMessage error={allow.error} /> : null}
+    </div>
+  );
+}
+
 function Writes({ connection, setup }: { connection: Connection; setup: Setup | undefined }) {
   const say = useToast();
   const status = useQuery('getWriteClassStatus', { params: { connectionId: connection.id } });
@@ -318,14 +350,18 @@ function Writes({ connection, setup }: { connection: Connection; setup: Setup | 
   const [testing, setTesting] = useState(false);
   const s = status.data;
   const canEnable = s?.run?.passed === true;
+  // D440: the scopes only writing needs, by the way the connection signs in; asked for once it is allowed to write.
+  const writeScopes = setup === undefined ? [] : wayOf(setup, { ...connection, writeAccess: false }).writeScopes;
+  const mustAllow = writeScopes.length > 0 && !connection.writeAccess ? `Allow it to write to ${connection.provider} first, then sign in again.` : undefined;
   return (
     <Section title="Writes" description="Governed Actions change records in the system only once its connector has passed the write test on this connection, and someone who may has enabled writes."
       actions={setup !== undefined && setup.objects.length > 0 && connection.status !== 'revoked'
-        ? <Button icon="play" blocked={writeBlocked} onClick={() => setTesting(true)}>Run the write test</Button> : undefined}>
+        ? <Button icon="play" blocked={writeBlocked ?? mustAllow} onClick={() => setTesting(true)}>Run the write test</Button> : undefined}>
       <QueryView query={status} what="Its write test">
         {(d) => (
           <Panel>
             <div className={styles.stack} data-grow-host="">
+              {writeScopes.length > 0 && connection.status !== 'revoked' ? <WriteAccess connection={connection} writeScopes={writeScopes} tested={d.run?.passed === true} /> : null}
               <Properties items={[
                 ['Last write test', d.run === null ? 'None on this connector version' : <span key="r" className={styles.row}>
                   <Badge tone={d.run.passed ? 'ok' : 'danger'}>{d.run.passed ? 'Passed' : 'Did not pass'}</Badge>

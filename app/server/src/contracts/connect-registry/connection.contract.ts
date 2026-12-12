@@ -22,7 +22,7 @@ export const connectionView = connectionSchema.pick({
   owningMembershipId: true, policyAuthority: true, draftsNeedSecondReviewer: true, draftsReviewSetBy: true, draftsReviewSetAt: true,
   aiReadsText: true, aiReadsTextSetBy: true, aiReadsTextSetAt: true,
   signIn: true, signInSetBy: true, signInSetAt: true, authOption: true, authOptionSetBy: true, authOptionSetAt: true,
-  scopesLeftOut: true, scopesLeftOutSetBy: true, scopesLeftOutSetAt: true, status: true, writesEnabled: true, agentPoolId: true, credentialCustody: true, createdAt: true,
+  scopesLeftOut: true, scopesLeftOutSetBy: true, scopesLeftOutSetAt: true, writeAccess: true, writeAccessSetBy: true, writeAccessSetAt: true, status: true, writesEnabled: true, agentPoolId: true, credentialCustody: true, createdAt: true,
   lastHealthyAt: true, haltedReason: true, haltedAt: true, revokedAt: true, version: true,
 }).extend({ parameters: connectionParameters });
 export type ConnectionView = z.infer<typeof connectionView>;
@@ -202,6 +202,19 @@ export const setConnectionScopesLeftOut = defineContract({
   callers: CALLERS, context: 'organisation', idempotency: 'none',
   params: connectionId,
   body: z.strictObject({ scopes: z.array(z.string().trim().min(1).max(200)).max(20), version: z.int().min(1) }),
+  response: connectionView,
+});
+
+/**
+ * D440: whether this connection is allowed to write, so asks for its connector's write scopes as well as its read ones
+ * when it next signs in or is given a secret. Whoever may give the connection its secrets decides (as D430). Allowing it
+ * enables no write: writes are enabled only after the write test passes. Stopping it disables writes.
+ */
+export const setConnectionWriteAccess = defineContract({
+  service: 'connect-registry', name: 'setConnectionWriteAccess', method: 'PUT', path: '/v1/connections/:connectionId/write-access',
+  callers: CALLERS, context: 'organisation', idempotency: 'none',
+  params: connectionId,
+  body: z.strictObject({ allowed: z.boolean(), version: z.int().min(1) }),
   response: connectionView,
 });
 

@@ -111,6 +111,8 @@ export function BeforeYouConnect({ connectionId, setup }: { connectionId: string
   }
   if (setup.guide === null && !needsApplication) return null;
   const scopes = setup.scopes.join(' ');
+  // D440: the scopes only writing needs, which this connection does not ask for yet: allowed now, a token made now needs no remaking to write.
+  const writing = setup.writeScopes.filter((s) => !setup.scopes.includes(s)).join(' ');
   const fill = (text: string) => text.replaceAll('{silo.redirectUri}', ready?.redirectUri ?? 'the return address below').replaceAll('{silo.scopes}', scopes || 'the scopes it needs');
   return (
     <Section title="Before you connect" description={needsApplication
@@ -130,6 +132,7 @@ export function BeforeYouConnect({ connectionId, setup }: { connectionId: string
         ) : <Banner tone="info" title="No guide was written for this system">Register an application with the provider, entering the return address below, then give its client ID and secret here.</Banner>}
         {setup.guide?.source != null ? <p className={styles.muted}>From <a href={setup.guide.source} target="_blank" rel="noreferrer noopener">the system's documentation</a>.</p> : null}
         {!needsApplication && scopes !== '' ? <Value label="Scopes to allow" value={scopes} /> : null}
+        {writing !== '' ? <Value label="For Silo to write as well, also allow" value={writing} /> : null}
         {needsApplication ? (
           <>
             <Value label="Return address" value={ready!.redirectUri} />

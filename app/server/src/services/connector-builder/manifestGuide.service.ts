@@ -166,3 +166,30 @@ If you need a page you were not given to be sure (a results format, the upload's
 If the pages show no bulk interface for any object, give no entries and say in "missing", in one everyday sentence, what is missing.
 
 Answer with JSON: {"bulk": [...], "read": [], "missing": null}.`;
+
+/**
+ * D440: how Silo creates, changes and removes a system's records one at a time, written from the system's pages
+ * (builder.service: writesFromPages), with the scopes writing needs beyond reading. Every request and path comes from a
+ * page given, and every scope is named in one; Silo checks before keeping an answer. Nothing is written through them
+ * until the connection's write test passes and someone enables writes; a connection asks for the write scopes only once
+ * it is allowed to write.
+ */
+export const WRITES_INSTRUCTIONS = `You write how Silo creates, changes and removes a system's records one at a time, from the system's pages, so people can act on the system from Silo. Every write is governed: nothing is written until the connection's write test has created, read back and removed a test record, and someone has enabled writes; every change is approved as the organisation requires.
+
+You are given the connector's objects (each a kind of record: how it is listed, its identifier, and its fields as Silo names them with the path each sits at in the system's records), the ways the connector signs in (each by name, how, and the scopes it asks for to read), and the system's pages: its API reference and pages about each kind of record, each with its title and address, and the addresses of other pages they link to.
+
+For each object the pages show a way to create, change or remove one record of that kind, write one entry with each of create, update and delete the pages show, null for one they do not. Leave out an object the pages show none for: never write one from memory.
+
+- create: request: the method and path that creates one record (a path on the connector's base URL, beginning with /, never a host), with query and headers as lists of name and value. body: JSONata over the record's values ($, an object by Silo's field names, holding only the fields given) giving the request's JSON body in the system's own shape: where a field's path differs from its name, its value goes at the path (first_name under properties.firstname, say); leave out fields the system sets itself (its identifier, when it was created or changed). null where the values go as they are. result: JSONata over the response's JSON body ($, with $headers) giving the new record's identifier, or null where it sits at the identifier field's own path in the response.
+- update: request with {identifier} in its path for the record's identifier; body as create's, over the fields being changed ($, only those; $identifier the record's); full: true where the system replaces the whole record with what is sent (a PUT that clears what is not sent), false where it changes only what is sent.
+- delete: request with {identifier} in its path. Where the system archives a record instead of deleting it, that request is its delete.
+
+A field not given stays out of the body: JSONata leaves out a key whose value is missing, so write {"email": email}, never a default.
+Every method, path, parameter and header comes from a page you are given, exactly as written there, with the system's own placeholders replaced: {identifier} for the record's identifier, {params.name} for a connection's setting the connector already declares. Silo checks every path's words appear in the pages and refuses an entry otherwise. Never a secret: Silo signs every request as the connector signs its reads.
+
+scopes: for each way that asks for scopes, by its name, the scopes writing the objects you wrote needs that reading does not (a contacts write scope beside the read one, say), exactly as the pages name them now. Never a scope the pages do not name, nor one they say is replaced; none where writing needs no other.
+
+If you need a page you were not given to be sure (an object's create request, the scopes), ask for it in "read": its address exactly as listed, at most 6, with no entries yet.
+If the pages show no way to write any object, give no entries and say in "missing", in one everyday sentence, what is missing.
+
+Answer with JSON: {"writes": [...], "scopes": [], "read": [], "missing": null}.`;

@@ -26,7 +26,7 @@ import { z } from 'zod';
 import type { ConnectionView, CONNECTION_MOVES } from '../../contracts/connect-registry/connection.contract.ts';
 import type { ConnectorSetupView, ConnectorView, ManifestVersionView } from '../../contracts/connect-registry/connector.contract.ts';
 import { gateOf } from '../../contracts/conformance/conformance.contract.ts';
-import { chosenAuthOption, manifestForConnection, manifestSchema, OAUTH_STRATEGIES, scopesToMake, withGuideScopes, type Manifest } from '../../contracts/connect/manifest.contract.ts';
+import { chosenAuthOption, manifestForConnection, manifestSchema, OAUTH_STRATEGIES, scopesToMake, withGuideScopes, writeScopesToMake, type Manifest } from '../../contracts/connect/manifest.contract.ts';
 import { parametersOf, type ConnectionParameters } from '../../contracts/connect/parameters.contract.ts';
 import { revokeConnectionCredentials, storeConnectionCredentials } from '../../contracts/credential/connectionCredential.contract.ts';
 import { authorise } from '../../contracts/policy/decision.contract.ts';
@@ -125,7 +125,8 @@ export const connectionView = (c: Connection): ConnectionView => ({
   aiReadsText: c.aiReadsText, aiReadsTextSetBy: c.aiReadsTextSetBy, aiReadsTextSetAt: c.aiReadsTextSetAt,
   signIn: c.signIn, signInSetBy: c.signInSetBy, signInSetAt: c.signInSetAt, authOption: c.authOption, authOptionSetBy: c.authOptionSetBy,
   authOptionSetAt: c.authOptionSetAt,
-  scopesLeftOut: c.scopesLeftOut, scopesLeftOutSetBy: c.scopesLeftOutSetBy, scopesLeftOutSetAt: c.scopesLeftOutSetAt, status: c.status,
+  scopesLeftOut: c.scopesLeftOut, scopesLeftOutSetBy: c.scopesLeftOutSetBy, scopesLeftOutSetAt: c.scopesLeftOutSetAt,
+  writeAccess: c.writeAccess, writeAccessSetBy: c.writeAccessSetBy, writeAccessSetAt: c.writeAccessSetAt, status: c.status,
   writesEnabled: c.writesEnabled, agentPoolId: c.agentPoolId, credentialCustody: c.credentialCustody, createdAt: c.createdAt, lastHealthyAt: c.lastHealthyAt,
   haltedReason: c.haltedReason, haltedAt: c.haltedAt, revokedAt: c.revokedAt, version: c.version,
   parameters: parametersOf(c.parameters),
@@ -330,7 +331,7 @@ export async function getConnectorSetup(deps: RegistryDeps, ctx: Context, connec
  * provider (its own, or those the other ways ask for where it asks none), and its steps outside Silo.
  */
 function signInSetup(m: Manifest, auth: Manifest['auth'], guide: Manifest['connectGuide'])
-  : Pick<ConnectorSetupView, 'auth' | 'signIn' | 'scopes' | 'guide' | 'setUp' | 'cannotSetUp'> {
+  : Pick<ConnectorSetupView, 'auth' | 'signIn' | 'scopes' | 'writeScopes' | 'guide' | 'setUp' | 'cannotSetUp'> {
   const origin = tokenOrigin(auth);
   const p = auth.provision;
   return {
@@ -342,6 +343,7 @@ function signInSetup(m: Manifest, auth: Manifest['auth'], guide: Manifest['conne
     auth: { strategy: auth.strategy, fields: auth.fields.map((f) => ({ name: f.name, kind: f.kind, label: f.label, role: f.role })) },
     signIn: origin === undefined ? null : { tokenOrigin: origin, scopes: auth.scopes },
     scopes: scopesToMake(m, auth),
+    writeScopes: writeScopesToMake(m, auth),
     cannotSetUp: auth.cannotSetUp ?? null,
     guide: guide === undefined ? null : { steps: guide.steps.map((s) => ({ title: s.title, detail: s.detail, url: s.url ?? null })), source: guide.source ?? null },
   };
@@ -712,7 +714,7 @@ export async function setScopesLeftOut(deps: RegistryDeps, ctx: Context, connect
     await requireOwnerOr(deps, ctx, connection, 'connection.credential.rotate');
   }
   const written = await writtenManifestOf(deps, ctx, connection);
-  const asked = new Set([written.auth, ...(written.authOptions ?? []).map((o) => o.auth)].flatMap((a) => a.scopes));
+  const asked = new Set([written.auth, ...(written.authOptions ?? []).map((o) => o.auth)].flatMap((a) => [...a.scopes, ...a.writeScopes]));
   const next = [...new Set(input.scopes)].sort();
   const unknown = next.filter((s) => !asked.has(s) && !connection.scopesLeftOut.includes(s));
   if (unknown.length > 0) {
@@ -728,6 +730,39 @@ export async function setScopesLeftOut(deps: RegistryDeps, ctx: Context, connect
     await recordConnectEvent(db, {
       organisationId, correlationId: ctx.correlationId, event: 'connection_scopes_left_out', membershipId, resourceType: 'connection', resourceId: connectionId,
       detail: { from: before.join(' ').slice(0, 1_000) || 'none', to: next.join(' ').slice(0, 1_000) || 'none' },
+    });
+    return connectionView(updated);
+  });
+}
+
+/**
+ * D440: whether a connection is allowed to write, so asks for its connector's write scopes too (manifestForConnection):
+ * decided by whoever may give it its secrets (as D430). Only a connector some way of whose asks for write scopes has any
+ * to allow. Allowing enables no write (the write test still earns that); stopping disables writes, which the system would
+ * refuse without the scopes. Nothing signed in already is revoked: the scopes are asked for when it next signs in.
+ * connection_write_access records it, from and to.
+ */
+export async function setWriteAccess(deps: RegistryDeps, ctx: Context, connectionId: string, input: { allowed: boolean; version: number }): Promise<ConnectionView> {
+  const { organisationId, membershipId } = actor(ctx);
+  const connection = await loadConnection(deps, ctx, connectionId);
+  if (connection.status === 'revoked') throw new AppError('conflict', 'a revoked connection takes no changes', { code: 'connection.revoked' });
+  if (!(connection.status === 'draft' && connection.createdBy === membershipId)) {
+    await requireOwnerOr(deps, ctx, connection, 'connection.credential.rotate');
+  }
+  if (connection.writeAccess === input.allowed) return connectionView(connection);
+  const written = await writtenManifestOf(deps, ctx, connection);
+  if (input.allowed && [written.auth, ...(written.authOptions ?? []).map((o) => o.auth)].every((a) => a.writeScopes.length === 0)) {
+    throw new AppError('validation', 'its connector asks for no scopes to write: nothing more is allowed for writing', { code: 'connection.no_write_scopes' });
+  }
+  return inTransaction(deps.databases.pool('control'), ctx.request, async (db) => {
+    const updated = await connectionRepo.updateAtVersion(db, connectionId, input.version, {
+      writeAccess: input.allowed, writeAccessSetBy: membershipId, writeAccessSetAt: new Date().toISOString(),
+      ...(input.allowed ? {} : { writesEnabled: false }),
+    });
+    if (!updated) throw stale();
+    await recordConnectEvent(db, {
+      organisationId, correlationId: ctx.correlationId, event: 'connection_write_access', membershipId, resourceType: 'connection', resourceId: connectionId,
+      detail: { from: connection.writeAccess ? 'allowed' : 'read_only', to: input.allowed ? 'allowed' : 'read_only', writes: connection.writesEnabled && !input.allowed ? 'disabled' : 'unchanged' },
     });
     return connectionView(updated);
   });

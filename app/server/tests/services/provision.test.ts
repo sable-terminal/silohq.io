@@ -6,7 +6,7 @@
 import assert from 'node:assert/strict';
 import { after, before, describe, test } from 'node:test';
 import { manifestSchema } from '../../src/contracts/connect/manifest.contract.ts';
-import { createConnection, getConnection, setConnectionScopesLeftOut } from '../../src/contracts/connect-registry/connection.contract.ts';
+import { createConnection, getConnection, setConnectionScopesLeftOut, setConnectionWriteAccess } from '../../src/contracts/connect-registry/connection.contract.ts';
 import { createConnector, createManifestVersion, getConnectorSetup } from '../../src/contracts/connect-registry/connector.contract.ts';
 import { getSetupEnvironment, provisionConnection } from '../../src/contracts/connector-builder/build.contract.ts';
 import type { ServiceClient } from '../../src/infra/serviceClient.infra.ts';
@@ -190,5 +190,31 @@ describe('set it up for me', () => {
     const events = (await cell.migrate.query(`select payload from platform.outbox where organisation_id = $1 and payload->>'event' = 'connection_scopes_left_out' order by seq`, [cell.org]))
       .rows.map((r) => r.payload as { detail: Record<string, string> }).filter((p) => JSON.stringify(p).includes(connectionId)).map((p) => p.detail);
     assert.deepEqual(events.map((d) => [d['from'], d['to']]), [['none', 'deals.read'], ['deals.read', 'none']]);
+  });
+  test('D440: a connection allowed to write asks for the write scopes too when it is set up again; one that reads, the read ones alone', async () => {
+    const { connectionId, connectorId } = await connectionWith({ ...APP, writeScopes: ['contacts.write'] });
+    const setupView = await gateway.call(getConnectorSetup, { params: { connectorId }, query: {} }, cell.as(root));
+    assert.deepEqual([setupView.scopes, setupView.writeScopes], [['contacts.read', 'deals.read'], ['contacts.write']], 'the setup says which writing needs');
+    answer = () => done('{"app": {"clientId": "cid-50"}}');
+    const made = async () => {
+      await jobOf((await gateway.call(provisionConnection, { params: { connectionId }, body: { values: { personal_key: 'pk' } } }, cell.as(root))).jobId);
+      return (runs.at(-1)!.steps[0] as { argv: string[] }).argv.at(-2);
+    };
+    assert.equal(await made(), 'contacts.read deals.read', 'reading asks for no write scope');
+
+    const version = async () => (await gateway.call(getConnection, { params: { connectionId } }, cell.as(root))).version;
+    const allow = async (allowed: boolean) => gateway.call(setConnectionWriteAccess, { params: { connectionId }, body: { allowed, version: await version() } }, cell.as(root));
+    const allowed = await allow(true);
+    assert.deepEqual([allowed.writeAccess, allowed.writesEnabled], [true, false], 'allowed to write, no write enabled: the write test earns that');
+    assert.equal(await made(), 'contacts.read deals.read contacts.write', 'set up again, asking for it');
+    assert.equal((await allow(false)).writeAccess, false);
+    assert.equal(await made(), 'contacts.read deals.read', 'and no longer');
+
+    const reads = await connectionWith(APP);
+    await assert.rejects(gateway.call(setConnectionWriteAccess, { params: { connectionId: reads.connectionId }, body: { allowed: true, version: 1 } }, cell.as(root)),
+      { code: 'connection.no_write_scopes' }, 'nothing to allow where writing needs no scope of its own');
+    const events = (await cell.migrate.query(`select payload from platform.outbox where organisation_id = $1 and payload->>'event' = 'connection_write_access' order by seq`, [cell.org]))
+      .rows.map((r) => r.payload as { detail: Record<string, string> }).filter((p) => JSON.stringify(p).includes(connectionId)).map((p) => p.detail);
+    assert.deepEqual(events.map((d) => [d['from'], d['to']]), [['read_only', 'allowed'], ['allowed', 'read_only']]);
   });
 });

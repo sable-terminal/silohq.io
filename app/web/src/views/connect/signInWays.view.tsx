@@ -36,13 +36,16 @@ export function needsWay(setup: Setup, connection: Pick<Connection, 'authOption'
 }
 
 /**
- * The setup form as the connection signs in: the way it chose, in place of the first; and (D434) asking for none of the
- * scopes it connects without.
+ * The setup form as the connection signs in: the way it chose, in place of the first; (D440) asking for the write scopes
+ * too where it is allowed to write; and (D434) asking for none of the scopes it connects without.
  */
-export function wayOf(setup: Setup, connection: Pick<Connection, 'authOption' | 'scopesLeftOut'>): Setup {
+export function wayOf(setup: Setup, connection: Pick<Connection, 'authOption' | 'scopesLeftOut' | 'writeAccess'>): Setup {
   const way = chosenWay(setup, connection);
-  const as = way === undefined ? setup
-    : { ...setup, auth: way.auth, signIn: way.signIn, scopes: way.scopes, guide: way.guide, setUp: way.setUp, cannotSetUp: way.cannotSetUp };
+  const chosen = way === undefined ? setup
+    : { ...setup, auth: way.auth, signIn: way.signIn, scopes: way.scopes, writeScopes: way.writeScopes, guide: way.guide, setUp: way.setUp, cannotSetUp: way.cannotSetUp };
+  const also = (scopes: readonly string[]) => [...scopes, ...chosen.writeScopes.filter((s) => !scopes.includes(s))];
+  const as = !connection.writeAccess || chosen.writeScopes.length === 0 ? chosen
+    : { ...chosen, scopes: also(chosen.scopes), signIn: chosen.signIn === null ? null : { ...chosen.signIn, scopes: also(chosen.signIn.scopes) } };
   const out = new Set(connection.scopesLeftOut);
   if (out.size === 0) return as;
   const kept = (scopes: readonly string[]) => scopes.filter((s) => !out.has(s));

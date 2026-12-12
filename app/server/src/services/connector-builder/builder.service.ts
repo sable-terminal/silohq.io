@@ -64,9 +64,9 @@ import { recordConnectEvent } from '../connect-registry/connectEvents.service.ts
 import { rawObject } from '../schema-inference/probeManifest.service.ts';
 import { fullIssues } from '../visual-builder/draft.service.ts';
 import { derivedKey, sandboxOn, saveVersion, toProbing, type Call, type SandboxSpec } from '../visual-builder/versions.service.ts';
-import { compileDraft, draftSchema, type Draft } from './draft.service.ts';
-import { pagesOf, within, writeBulk, writeGuide, writeManifest, writeProvision, MAX_PAGES, type Feedback, type Page, type Written } from './model.service.ts';
-import { bulkOf, provisionOf, toManifestDocument, toWritten, type WrittenManifest } from './writtenManifest.service.ts';
+import { compileDraft, draftSchema, WRITE_MAX_ROWS, type Draft } from './draft.service.ts';
+import { pagesOf, within, writeBulk, writeGuide, writeManifest, writeProvision, writeWrites, MAX_PAGES, type Feedback, type Page, type Written } from './model.service.ts';
+import { bulkOf, objectWritesOf, provisionOf, toManifestDocument, toWritten, type WrittenManifest } from './writtenManifest.service.ts';
 import { draftFromOpenApi, parseOpenApi } from './openapi.service.ts';
 import { importGraphql, importWsdl } from '../visual-builder/import.service.ts';
 import { importOdataMetadata } from '../visual-builder/odataImport.service.ts';
@@ -152,6 +152,10 @@ interface WrittenFindings {
   hosts: string[];
   /** D433: the provider's pages its setup steps were written from, which a correction after a failed run reads again. */
   tool?: { pages: string[] } | undefined;
+  /** D440: the pages its writes were written from. */
+  writes?: { pages: string[] } | undefined;
+  /** D439: the pages its bulk interface was written from. */
+  bulk?: { pages: string[] } | undefined;
 }
 
 /** D364: rounds of pages the model may ask to read, and of corrections to a manifest failing its checks. */
@@ -251,6 +255,44 @@ const BULK_PATH = /(bulk|batch|import|ingest|async|mass[-_]|multiple|upsert)/i;
 const BULK_WORDS = /\b(bulk|batch(es)?|import (job|api)|ingest|create ?multiple|upsert ?multiple|mass (create|insert))\b/i;
 const BULK_PAGES = 8;
 const BULK_ASKED = 6;
+/** D440: pages about writing one record, by their addresses, and the words that say a page shows how. */
+const WRITE_PATH = /(create|update|delete|archive|remove|patch|(^|[/_-])(post|put)([/_.-]|$))/i;
+const WRITE_WORDS = /\b(POST|PUT|PATCH|DELETE)\s+\/|\b(create|update|delete|archive)s? (an?|the|one)\b/i;
+const WRITE_PAGES = 8;
+const WRITE_ASKED = 6;
+
+/** D439, D440: the stems of objects' names and labels (contact for contacts), which a page about them names. */
+function stemsOf(objects: readonly ManifestObject[]): string[] {
+  return [...new Set(objects.flatMap((o) => [o.name, ...(o.label === undefined ? [] : [o.label])])
+    .map((n) => n.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/ies$/, 'y').replace(/s$/, '')).filter((n) => n.length >= 3))];
+}
+function pathOf(url: string): string {
+  try {
+    return new URL(url).pathname.toLowerCase();
+  } catch {
+    return '';
+  }
+}
+/** Highest score first; ties in the order given. */
+function byFit<T>(items: readonly T[], score: (x: T) => number): T[] {
+  return [...items].map((x, i) => ({ x, i, n: score(x) })).sort((a, b) => b.n - a.n || a.i - b.i).map((e) => e.x);
+}
+/** D439, D440: every word the pages and their links hold, which a request's path must be made of. */
+function wordsOf(pages: readonly ReadPage[]): Set<string> {
+  return new Set(pages.flatMap((p) => [p.text, ...p.links].join(' ').toLowerCase().split(/[^a-z0-9_.-]+/)).filter(Boolean));
+}
+/** The words of a request path the pages must hold (a placeholder, or a version such as v60.0, aside). */
+function pathWords(path: string): string[] {
+  return path.split('/').filter((x) => x !== '' && !/^\{.*\}$/.test(x) && !/^v?\d+(\.\d+)*$/i.test(x) && !/^v\d/i.test(x))
+    .flatMap((x) => x.toLowerCase().split(/[^a-z0-9_.-]+/)).filter(Boolean);
+}
+/** The connector's objects as a writer is told them: how each is listed, its identifier and its fields, each where it sits. */
+function objectsText(objects: readonly ManifestObject[]): string {
+  return objects.map((o) => {
+    const list = o.source.kind === 'rest' ? `${o.source.request.method} ${o.source.request.path}` : '';
+    return `${o.name}${o.label === undefined ? '' : ` (${o.label})`}, listed by ${list}; identified by ${o.identifier.join(', ')}; fields: ${o.fields.map((f) => `${f.name} (${f.type}${f.path !== undefined && f.path !== f.name ? `, at ${f.path}` : ''})`).join('; ')}`;
+  }).join('\n');
+}
 const TOOL_POINTING = 4;
 const TOOL_ASKED = 6;
 /** D433: corrections of setup steps or their sign-in in one run of "Set it up for me", each run again after. */
@@ -751,11 +793,13 @@ export function createConnectorBuilder(deps: BuilderDeps) {
       deps.logger.warn('the rewritten connector did not hold together; the rebuild reads the first one', { event: 'build.rewrite_invalid', resourceId: connection.id, errorCode: checked.issues[0]?.code ?? 'invalid' });
       return;
     }
-    // D439: how Silo loads into it in bulk, where its documentation says how (its first page read again for its links).
+    // D440, D439: how Silo writes its records, one at a time and in bulk, where its documentation says how (its first page
+    // read again for its links). An object whose writes were kept keeps them.
     const home = found.written?.section?.address === undefined ? undefined : await pageAt(call(ctx), found.written.section.address);
     const pages: ReadPage[] = [...(home === undefined ? [] : [home]),
       ...found.documentation.map((p) => ({ url: '', title: p.title, text: p.text, headings: [], links: [], away: [] }))];
-    const manifest = (await bulkFromPages(ctx, live.manifest.identity.name, checked.manifest, pages, silent)).manifest;
+    const writable = (await writesFromPages(ctx, live.manifest.identity.name, checked.manifest, pages, silent)).manifest;
+    const manifest = (await bulkFromPages(ctx, live.manifest.identity.name, writable, pages, silent)).manifest;
     const saved = await saveVersion(deps.services, ctx, connection.connectorId, manifest, derivedKey(key, 'rewritten'), 'draft');
     const outcome = await deps.services.call(charge, {
       body: { operation: 'connector_generation', correlationId: connection.connectorId, connectorManifestId: saved.id },
@@ -1135,7 +1179,7 @@ export function createConnectorBuilder(deps: BuilderDeps) {
 
   /**
    * D364: the model's manifest as Silo will hold it: the identity the person gave, their base URL
-   * where they gave one, and no writes (adding a write is a person's). Checked as the registry
+   * where they gave one, and no writes (D440: those are written after, from the pages about them). Checked as the registry
    * checks a save: the schema, every expression compiled for its block, the protocol's rules.
    */
   function prepare(written: WrittenManifest, input: { name: string; provider: string; baseUrl?: string | undefined }, guides: Written['connectGuides'] = [],
@@ -1726,6 +1770,126 @@ export function createConnectorBuilder(deps: BuilderDeps) {
   }
 
   /**
+   * D440: how each object's records are created, changed and removed one at a time, and the scopes writing needs beyond
+   * reading, from the system's pages: those of its documentation about each kind of record, and those they link to whose
+   * addresses name one or say create, update or delete. The writer may ask for a page it was offered, once. An entry is
+   * kept only where every word of each path it names is in the pages, a create names no record while a change or removal
+   * names one ({identifier}), and the whole manifest holds with it; a scope only where the pages name it. An object a
+   * person or a description gave writes keeps them. Nothing here stops a draft, and nothing is written through what is
+   * kept until the connection's write test passes and someone enables writes; a connection asks for the write scopes only
+   * once it is allowed to write.
+   */
+  async function writesFromPages(ctx: Context | Call, system: string, manifest: Manifest, known: readonly ReadPage[], say: Say)
+    : Promise<{ manifest: Manifest; pages: string[] }> {
+    if (manifest.protocol.kind !== 'rest') return { manifest, pages: [] };
+    const writable = (o: ManifestObject) => o.source.kind === 'rest' && o.writes?.risk !== 'physical' && o.writes?.create === undefined
+      && o.writes?.update === undefined && o.writes?.updateFull === undefined && o.writes?.delete === undefined && o.writes?.upsert === undefined;
+    const objects = manifest.objects.filter(writable);
+    if (objects.length === 0) return { manifest, pages: [] };
+    const c = call(ctx);
+    const provider = manifest.identity.provider;
+    // The pages that fit best first: about one of the connector's kinds of record, and about writing one (not many: a
+    // batch page is the bulk interface's).
+    const stems = stemsOf(objects);
+    const fit = (url: string, text = '') => {
+      const path = pathOf(url);
+      const head = text.slice(0, 20_000);
+      return (stems.some((stem) => path.includes(stem)) ? 4 : 0) + (WRITE_PATH.test(path) ? 2 : 0) + (BULK_PATH.test(path) ? -3 : 0)
+        + (WRITE_WORDS.test(head) ? 1 : 0) + (stems.some((stem) => head.toLowerCase().includes(stem)) ? 1 : 0);
+    };
+    const seen = new Set(known.map((p) => p.url));
+    const onPath = (u: string) => {
+      const path = pathOf(u);
+      return (stems.some((stem) => path.includes(stem)) || WRITE_PATH.test(path)) && !BULK_PATH.test(path);
+    };
+    const candidates = byFit([...new Set(known.flatMap((p) => p.links))].filter((u) => !seen.has(u) && onPath(u)), (u) => fit(u)).slice(0, WRITE_PAGES);
+    const read = (await Promise.all(candidates.map((u) => pageAt(c, u)))).filter((p): p is ReadPage => p !== undefined);
+    const about = byFit([...read, ...known.filter((p) => fit(p.url, p.text) > 0)], (p) => fit(p.url, p.text));
+    if (about.length === 0) {
+      await say(`${provider}'s documentation shows no way to create, change or remove its records: the connector reads only`);
+      return { manifest, pages: [] };
+    }
+    await say(`Reading ${provider}'s pages on creating, changing and removing its records`);
+    const ways = (manifest.authOptions ?? [{ name: 'default', auth: manifest.auth }]).map((w) => `${w.name}: ${w.auth.strategy.replaceAll('_', ' ')}; `
+      + `reads with ${w.auth.scopes.length === 0 ? 'no scopes' : `the scopes ${w.auth.scopes.join(' ')}`}`).join('\n');
+    let given = [...about];
+    let answer: Awaited<ReturnType<typeof writeWrites>> | undefined;
+    for (let round = 0; round < 2; round++) {
+      const offered = new Set([...new Set(given.flatMap((p) => p.links))].filter((u) => !given.some((g) => g.url === u)));
+      try {
+        answer = await writeWrites(deps.services, c, { system, provider, objects: objectsText(objects), ways, documentation: packed(budgetedPages(given)), links: [...offered] });
+      } catch (error) {
+        if (!isAppError(error)) throw error;
+        deps.logger.failure('the writes were not written', error, { event: 'build.writes_failed' });
+        await say(`Could not write how Silo creates, changes and removes ${provider}'s records: the connector reads only`);
+        return { manifest, pages: given.map((p) => p.url) };
+      }
+      const asked = answer.read.map((u) => u.trim()).filter((u) => offered.has(u)).slice(0, WRITE_ASKED);
+      if (answer.writes.length > 0 || asked.length === 0 || round > 0) break;
+      await say(`To write how Silo changes ${provider}'s records, it asked to read ${asked.length} more ${asked.length === 1 ? 'page' : 'pages'}`);
+      given = byFit([...(await Promise.all(asked.map((u) => pageAt(c, u)))).filter((p): p is ReadPage => p !== undefined), ...given], (p) => fit(p.url, p.text));
+    }
+    if (answer === undefined || answer.writes.length === 0) {
+      await say(`Silo found no way to create, change or remove ${provider}'s records${answer?.missing ? `: ${answer.missing.slice(0, 200)}` : ''}; the connector reads only`);
+      return { manifest, pages: given.map((p) => p.url) };
+    }
+    const words = wordsOf(given);
+    let next = manifest;
+    const wrote: string[] = [];
+    for (const entry of answer.writes) {
+      const index = next.objects.findIndex((o) => o.name === entry.object);
+      const object = next.objects[index];
+      if (object === undefined || !objects.some((o) => o.name === entry.object) || wrote.includes(entry.object)) continue;
+      const named = object.label ?? object.name;
+      const requests = [entry.create?.request, entry.update?.request, entry.delete?.request].filter((r): r is NonNullable<typeof r> => r !== undefined && r !== null);
+      if (requests.length === 0) continue;
+      const absent = [...new Set(requests.flatMap((r) => pathWords(r.path)).filter((w) => !words.has(w)))];
+      if (absent.length > 0) {
+        await say(`Silo did not keep how it writes ${named}: ${absent.slice(0, 4).join(', ')} ${absent.length === 1 ? 'is' : 'are'} not in ${provider}'s pages`);
+        continue;
+      }
+      if ((entry.create !== null && entry.create.request.path.includes('{identifier}'))
+        || [entry.update, entry.delete].some((w) => w !== null && !w.request.path.includes('{identifier}'))) {
+        await say(`Silo did not keep how it writes ${named}: a create names no record, and a change or removal names the one it changes`);
+        continue;
+      }
+      const writes = { ...(object.writes ?? { custom: [], risk: 'standard', bounds: { maxRows: WRITE_MAX_ROWS } }), ...objectWritesOf(entry) };
+      const checked = fullIssues({ ...next, objects: next.objects.map((o, k) => (k === index ? { ...o, writes } : o)) });
+      if (checked.manifest === undefined) {
+        const issue = checked.issues.find((i) => i.path.includes('writes')) ?? checked.issues[0];
+        await say(`Silo did not keep how it writes ${named}: it does not hold (${issue?.path ?? ''}: ${issue?.message ?? 'invalid'})`);
+        continue;
+      }
+      next = checked.manifest;
+      wrote.push(entry.object);
+      const can = [entry.create === null ? undefined : 'create', entry.update === null ? undefined : 'change', entry.delete === null ? undefined : 'remove']
+        .filter((v): v is string => v !== undefined);
+      await say(`Silo can ${can.length === 1 ? can[0] : `${can.slice(0, -1).join(', ')} and ${can.at(-1)}`} ${named} in ${provider}, once a write test has tried it and writes are enabled`);
+    }
+    // The scopes writing needs, each named in the pages, for each way by its name: asked for only by a connection allowed to write.
+    if (wrote.length > 0 && answer.scopes.length > 0) {
+      const text = [...known, ...given].map((p) => p.text).join('\n');
+      const asks = (auth: Manifest['auth'], name: string): Manifest['auth'] => {
+        const wanted = answer.scopes.filter((x) => x.way.trim() === name || (manifest.authOptions === undefined && answer.scopes.length === 1)).flatMap((x) => x.scopes)
+          .map((x) => x.trim()).filter((x) => x !== '' && !auth.scopes.includes(x));
+        const kept = [...new Set([...auth.writeScopes, ...wanted.filter((x) => text.includes(x))])].slice(0, 50);
+        return kept.length === auth.writeScopes.length ? auth : { ...auth, writeScopes: kept };
+      };
+      const options = next.authOptions?.map((o) => ({ ...o, auth: asks(o.auth, o.name) }));
+      const scoped = { ...next, auth: options?.[0]?.auth ?? asks(next.auth, 'default'), ...(options === undefined ? {} : { authOptions: options }) };
+      const checked = fullIssues(scoped);
+      const unnamed = [...new Set(answer.scopes.flatMap((x) => x.scopes).map((x) => x.trim()).filter((x) => x !== '' && !text.includes(x)))];
+      if (unnamed.length > 0) await say(`Silo left out ${unnamed.slice(0, 4).join(', ')}: not named in ${provider}'s pages`);
+      if (checked.manifest !== undefined) {
+        next = checked.manifest;
+        const all = [...new Set([next.auth, ...(next.authOptions ?? []).map((o) => o.auth)].flatMap((a) => a.writeScopes))];
+        if (all.length > 0) await say(`To write, ${provider} must also allow ${all.join(', ')}: a connection asks for ${all.length === 1 ? 'it' : 'them'} once it is allowed to write`);
+      }
+    }
+    return { manifest: next, pages: given.map((p) => p.url) };
+  }
+
+  /**
    * D439: how each object's records are written many at a time through the system's own bulk interface, from its pages
    * (those whose addresses or words say bulk, batch or import, read from the documentation's links, and the
    * documentation itself where it says so). The writer may ask for a page it was offered, once. An entry is kept only
@@ -1750,20 +1914,12 @@ export function createConnectorBuilder(deps: BuilderDeps) {
     // The pages that fit best first: about one of the connector's own kinds of record (contacts, in a path), and about
     // creating many (batch, bulk, import; create, upsert). A large reference links to every kind's batch pages: those of
     // kinds the connector does not read would crowd out its own (a walk of HubSpot's, 12 Dec 2026).
-    const stems = objects.flatMap((o) => [o.name, ...(o.label === undefined ? [] : [o.label])])
-      .map((n) => n.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/ies$/, 'y').replace(/s$/, '')).filter((n) => n.length >= 3);
+    const stems = stemsOf(objects);
     const fit = (url: string, text = '') => {
-      let path = '';
-      try {
-        path = new URL(url).pathname.toLowerCase();
-      } catch {
-        path = '';
-      }
+      const path = pathOf(url);
       return (stems.some((stem) => path.includes(stem)) ? 4 : 0) + (BULK_PATH.test(path) ? 2 : 0) + (/(create|upsert|insert)/.test(path) ? 1 : 0)
         + (BULK_WORDS.test(text.slice(0, 20_000)) ? 1 : 0) + (stems.some((stem) => text.slice(0, 20_000).toLowerCase().includes(stem)) ? 1 : 0);
     };
-    const byFit = <T,>(items: readonly T[], score: (x: T) => number) => [...items].map((x, i) => ({ x, i, n: score(x) }))
-      .sort((a, b) => b.n - a.n || a.i - b.i).map((e) => e.x);
     const seen = new Set(known.map((p) => p.url));
     const candidates = byFit([...new Set(known.flatMap((p) => p.links))].filter((u) => !seen.has(u) && onPath(u)), (u) => fit(u)).slice(0, BULK_PAGES);
     const read = (await Promise.all(candidates.map((u) => pageAt(c, u)))).filter((p): p is ReadPage => p !== undefined);
@@ -1773,16 +1929,12 @@ export function createConnectorBuilder(deps: BuilderDeps) {
       return { manifest, pages: [] };
     }
     await say(`Reading ${provider}'s pages on writing many records at once, to load into it in bulk`);
-    const objectsText = objects.map((o) => {
-      const list = o.source.kind === 'rest' ? `${o.source.request.method} ${o.source.request.path}` : '';
-      return `${o.name}${o.label === undefined ? '' : ` (${o.label})`}, listed by ${list}; identified by ${o.identifier.join(', ')}; fields: ${o.fields.map((f) => `${f.name} (${f.type}${f.path !== undefined && f.path !== f.name ? `, at ${f.path}` : ''})`).join('; ')}`;
-    }).join('\n');
     let given = [...about];
     let answer: Awaited<ReturnType<typeof writeBulk>> | undefined;
     for (let round = 0; round < 2; round++) {
       const offered = new Set([...new Set(given.flatMap((p) => p.links))].filter((u) => !given.some((g) => g.url === u)));
       try {
-        answer = await writeBulk(deps.services, c, { system, provider, objects: objectsText, documentation: packed(budgetedPages(given)), links: [...offered] });
+        answer = await writeBulk(deps.services, c, { system, provider, objects: objectsText(objects), documentation: packed(budgetedPages(given)), links: [...offered] });
       } catch (error) {
         if (!isAppError(error)) throw error;
         deps.logger.failure('the bulk interface was not written', error, { event: 'build.bulk_failed' });
@@ -1799,9 +1951,7 @@ export function createConnectorBuilder(deps: BuilderDeps) {
       return { manifest, pages: given.map((p) => p.url) };
     }
     // Every word of a path must be in the pages (a placeholder, or a version such as v60.0, aside).
-    const words = new Set(given.flatMap((p) => [p.text, ...p.links].join(' ').toLowerCase().split(/[^a-z0-9_.-]+/)).filter(Boolean));
-    const pathWords = (path: string) => path.split('/').filter((x) => x !== '' && !/^\{.*\}$/.test(x) && !/^v?\d+(\.\d+)*$/i.test(x) && !/^v\d/i.test(x))
-      .flatMap((x) => x.toLowerCase().split(/[^a-z0-9_.-]+/)).filter(Boolean);
+    const words = wordsOf(given);
     let next = manifest;
     for (const entry of answer.bulk) {
       const index = next.objects.findIndex((o) => o.name === entry.object);
@@ -1815,7 +1965,7 @@ export function createConnectorBuilder(deps: BuilderDeps) {
         await say(`Silo did not keep the bulk interface written for ${object.label ?? object.name}: ${[...new Set(absent)].slice(0, 4).join(', ')} ${new Set(absent).size === 1 ? 'is' : 'are'} not in ${provider}'s pages`);
         continue;
       }
-      const writes = { ...(object.writes ?? { custom: [], risk: 'standard', bounds: { maxRows: 1_000 } }), bulk };
+      const writes = { ...(object.writes ?? { custom: [], risk: 'standard', bounds: { maxRows: WRITE_MAX_ROWS } }), bulk };
       const candidate = { ...next, objects: next.objects.map((o, k) => (k === index ? { ...o, writes } : o)) };
       const checked = fullIssues(candidate);
       if (checked.manifest === undefined) {
@@ -1891,8 +2041,11 @@ export function createConnectorBuilder(deps: BuilderDeps) {
         const guided = 'section' in source ? await guideFromSetupPages(ctx, input.name, out.manifest, [...known.values()], say) : { manifest: out.manifest, pages: [] };
         // D433: how Silo sets each way up at the provider with its own tool, where its pages say how.
         const provisioned = await provisionFromToolPages(ctx, input.name, guided.manifest, [...known.values(), ...guided.pages], documentation.map((p) => p.text).join('\n'), say);
+        // D440: how Silo creates, changes and removes its records, and the scopes that needs, where its pages say how.
+        const written = 'section' in source ? await writesFromPages(ctx, input.name, provisioned.manifest, [...known.values(), ...guided.pages], say)
+          : { manifest: provisioned.manifest, pages: [] };
         // D439: how Silo loads into it in bulk, where its pages say how.
-        const bulked = 'section' in source ? await bulkFromPages(ctx, input.name, provisioned.manifest, [...known.values()], say) : { manifest: provisioned.manifest, pages: [] };
+        const bulked = 'section' in source ? await bulkFromPages(ctx, input.name, written.manifest, [...known.values()], say) : { manifest: written.manifest, pages: [] };
         const m = bulked.manifest;
         await say(`Written: ${m.objects.map((o) => o.name).join(', ')}; it signs in by ${m.auth.strategy.replaceAll('_', ' ')} at ${hostsOf(m).join(', ')}`);
         return {
@@ -1900,6 +2053,7 @@ export function createConnectorBuilder(deps: BuilderDeps) {
           findings: {
             ...(section === undefined ? {} : { section }), read, checkRounds: out.checkRounds, cannot: out.written.cannot, hosts: hostsOf(m),
             ...(provisioned.toolPages.length === 0 ? {} : { tool: { pages: provisioned.toolPages } }),
+            ...(written.pages.length === 0 ? {} : { writes: { pages: written.pages.slice(0, WRITE_PAGES + WRITE_ASKED) } }),
             ...(bulked.pages.length === 0 ? {} : { bulk: { pages: bulked.pages.slice(0, BULK_PAGES + BULK_ASKED) } }),
             ...(parts === undefined ? {} : { map: parts.map }),
           },

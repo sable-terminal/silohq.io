@@ -308,6 +308,11 @@ const auth = z.strictObject({
   fields: z.array(authField).max(20).default([]),
   endpoints: oauthEndpoints.optional(),
   scopes: z.array(z.string().min(1).max(200)).max(100).default([]),
+  /**
+   * D440: the scopes only writing needs (creating, changing or removing records), asked for only by a connection allowed
+   * to write (connect.connections.write_access): a connection that reads asks for the read scopes alone.
+   */
+  writeScopes: z.array(z.string().min(1).max(200)).max(50).default([]),
   scopeSeparator: z.enum([' ', ',']).default(' '),
   /** How the client authenticates at the token endpoint (RFC 6749 2.3.1). */
   clientAuthentication: z.enum(['client_secret_basic', 'client_secret_post']).default('client_secret_basic'),
@@ -354,6 +359,9 @@ const auth = z.strictObject({
   if (a.provision !== undefined && a.cannotSetUp !== undefined) {
     ctx.addIssue({ code: 'custom', path: ['cannotSetUp'], message: 'a way Silo can set up has no reason it cannot' });
   }
+  a.writeScopes.forEach((s, i) => {
+    if (a.scopes.includes(s)) ctx.addIssue({ code: 'custom', path: ['writeScopes', i], message: 'a scope reading asks for already: write scopes are those only writing needs' });
+  });
   if (a.provision !== undefined) {
     const fields = new Set(a.fields.map((f) => f.name));
     const app = a.strategy === 'oauth2_code' || a.strategy === 'oauth2_code_pkce' || a.strategy === 'oauth2_client_credentials';
@@ -1795,7 +1803,7 @@ export type ManifestInput = z.input<typeof manifestSchema>;
  * chosenAuthOption reports as not chosen, so the person is asked again.
  */
 export function manifestForConnection(m: Manifest, connection: ConnectionChoices | null): Manifest {
-  const kept = withoutScopes(m, connection?.scopesLeftOut ?? []);
+  const kept = withoutScopes(connection?.writeAccess === true ? withWriteScopes(m) : m, connection?.scopesLeftOut ?? []);
   const chosen = chosenAuthOption(kept, connection?.authOption ?? null);
   if (chosen === undefined) return kept;
   const { connectGuide: _first, ...rest } = kept;
@@ -1803,10 +1811,17 @@ export function manifestForConnection(m: Manifest, connection: ConnectionChoices
 }
 
 /**
- * What a connection's person chose of how it signs in (connect.connections): the way (D430), and the scopes it connects
- * without, which its system withholds (D434).
+ * What a connection's person chose of how it signs in (connect.connections): the way (D430), the scopes it connects
+ * without, which its system withholds (D434), and whether it is allowed to write, so asks for the write scopes too (D440).
  */
-export interface ConnectionChoices { readonly authOption: string | null; readonly scopesLeftOut: readonly string[] }
+export interface ConnectionChoices { readonly authOption: string | null; readonly scopesLeftOut: readonly string[]; readonly writeAccess: boolean }
+
+/** D440: a manifest each of whose ways of signing in asks for its write scopes as well as its read ones. */
+export function withWriteScopes(m: Manifest): Manifest {
+  const asks = (a: Manifest['auth']): Manifest['auth'] => (a.writeScopes.length === 0 ? a
+    : { ...a, scopes: [...a.scopes, ...a.writeScopes.filter((s) => !a.scopes.includes(s))], writeScopes: [] });
+  return { ...m, auth: asks(m.auth), ...(m.authOptions === undefined ? {} : { authOptions: m.authOptions.map((o) => ({ ...o, auth: asks(o.auth) })) }) };
+}
 
 /** D434: a manifest none of whose ways of signing in asks for these scopes. */
 export function withoutScopes(m: Manifest, leftOut: readonly string[]): Manifest {
@@ -1828,14 +1843,22 @@ export function scopesToMake(manifest: Manifest, way: Manifest['auth']): string[
   return [...new Set((manifest.authOptions ?? []).flatMap((o) => o.auth.scopes))];
 }
 
+/** D440: the scopes a way allows at the provider only for writing: its own, or, where it asks none at all, the other ways'. */
+export function writeScopesToMake(manifest: Manifest, way: Manifest['auth']): string[] {
+  if (way.scopes.length > 0 || way.writeScopes.length > 0) return way.writeScopes;
+  const reads = new Set(scopesToMake(manifest, way));
+  return [...new Set((manifest.authOptions ?? []).flatMap((o) => o.auth.writeScopes))].filter((s) => !reads.has(s));
+}
+
 /**
  * Each way's connect guide with the scopes it spells out put back as {silo.scopes} (guideScopes.util), so what it tells
  * a person to allow follows the scopes as they are now, for every connector. also: scopes a guide may still name that
  * the manifest no longer asks for (those a correction replaced).
  */
 export function withGuideScopes(m: Manifest, also: readonly string[] = []): Manifest {
+  // D440: a guide naming write scopes too has them put back as the placeholder, which a connection allowed to write fills with them.
   const fixed = (guide: ConnectGuide, auth: Manifest['auth']): ConnectGuide => ({
-    ...guide, steps: stepsWithScopesPlaceholder(guide.steps, scopesToMake(m, auth), also),
+    ...guide, steps: stepsWithScopesPlaceholder(guide.steps, scopesToMake(m, auth), [...also, ...auth.writeScopes]),
   });
   return {
     ...m,

@@ -14,8 +14,8 @@ import { callModel, outputSpec, parseOutput } from '../../contracts/model-gatewa
 import type { ServiceClient } from '../../infra/serviceClient.infra.ts';
 import { withoutValuePatterns } from '../../utils/redaction.util.ts';
 import type { Call } from '../visual-builder/versions.service.ts';
-import { BULK_INSTRUCTIONS, GUIDE_INSTRUCTIONS, PROVISION_INSTRUCTIONS, WRITE_INSTRUCTIONS } from './manifestGuide.service.ts';
-import { writtenBulk, writtenManifest, writtenProvision } from './writtenManifest.service.ts';
+import { BULK_INSTRUCTIONS, GUIDE_INSTRUCTIONS, PROVISION_INSTRUCTIONS, WRITE_INSTRUCTIONS, WRITES_INSTRUCTIONS } from './manifestGuide.service.ts';
+import { writtenBulk, writtenManifest, writtenProvision, writtenWrites } from './writtenManifest.service.ts';
 
 /** What the model answers. No defaults: an output schema may not carry one (spec 62.3). */
 export const writtenSchema = z.strictObject({
@@ -224,5 +224,36 @@ export async function writeBulk(services: ServiceClient, call: Call, input: {
     },
   }, { ...call, timeoutMs: 180_000 });
   const parsed = parseOutput(bulkAnswerSchema, result.output);
+  return { ...parsed, read: parsed.read.slice(0, 6) };
+}
+
+/** D440: each object's writes and the scopes writing needs, from the system's pages; pages to read first; or what is missing. */
+export const writesAnswerSchema = z.strictObject({
+  writes: z.array(writtenWrites).max(50),
+  scopes: z.array(z.strictObject({ way: z.string().max(63), scopes: z.array(z.string().max(200)).max(50) })).max(10),
+  read: z.array(z.string().max(4_000)),
+  missing: z.string().max(4_000).nullable(),
+});
+export type WritesAnswer = z.infer<typeof writesAnswerSchema>;
+
+/**
+ * D440: how Silo creates, changes and removes each object's records, and the scopes writing needs, written from the
+ * system's pages only, given with the objects, the ways it signs in and the addresses the pages link to.
+ */
+export async function writeWrites(services: ServiceClient, call: Call, input: {
+  system: string; provider: string; objects: string; ways: string; documentation: readonly Page[]; links: readonly string[];
+}): Promise<WritesAnswer> {
+  const listed = input.links.length === 0 ? [] : pagesOf('Other pages they link to', input.links.slice(0, 300).join('\n'));
+  const result = await services.call(callModel, {
+    body: {
+      role: 'connector_generation',
+      instructions: WRITES_INSTRUCTIONS,
+      vocabulary: { documentation: within([...pagesOf('The connector\'s objects', input.objects), ...pagesOf('How it signs in', input.ways),
+        ...input.documentation.slice(0, MAX_PAGES), ...listed], REQUEST_TEXT_BYTES).slice(0, 100) },
+      question: `Write how Silo creates, changes and removes records of ${input.system.slice(0, 200)} at ${input.provider.slice(0, 200)}, and the scopes writing needs, from the pages given.`,
+      output: outputSpec('connector_writes', writesAnswerSchema),
+    },
+  }, { ...call, timeoutMs: 180_000 });
+  const parsed = parseOutput(writesAnswerSchema, result.output);
   return { ...parsed, read: parsed.read.slice(0, 6) };
 }

@@ -1203,3 +1203,25 @@ import job), 44 (a new approval subject, `bulk_load`, resolved under the target 
 that many records), 10.4 (an execution grant may name `bulk_load`), and adds Connections, Bulk loads, and the events
 `bulk_load_requested`, `_approved`, `_rejected`, `_started`, `_completed`, `_failed`, `_cancelled` (counts and codes
 only). A load runs in the session of the person who starts it, after approval, and carries on from where it got.
+
+
+## Silo's AI writes a connector's writes, and the scopes they need (D439, D440, 2026-12-12)
+
+Tommy, 12 December 2026: "it should do this now" (that the AI writing connectors adds a connector's bulk interface,
+D439), then, on its ordinary writes: "yes". Amends D364, which took out every write the model offered ("adding a write
+is a person's"), and 14.4 and 15 (scopes).
+
+- **What is written**: for a connector written from documentation, after its reads, guides and setup steps, each kind of
+  record's create, change and remove requests (D440) and its bulk interface (D439), from the documentation's pages
+  about them and pages they link to. An entry is kept only where every word of each path is in the pages, a create
+  names no record while a change or removal names one, and the whole manifest holds with it. "Read it again" writes them
+  for records that have none; writes a person or an OpenAPI description gave are kept.
+- **Write scopes**: each way of signing in may carry `writeScopes`, the scopes only writing needs, each one the pages
+  name (others are left out and said). A connection asks for them only once it is allowed to write
+  (`connect.connections.write_access`, set by whoever may give it its secrets; event `connection_write_access`):
+  `manifestForConnection` adds them to every way's scopes, so signing in, "Set it up for me" and the guides follow.
+  Otherwise a connection asks for what reading needs alone. Stopping it disables writes.
+- **Unchanged**: nothing is written through any of this until the connection's write test has created, read back and
+  removed a test record (and, for a bulk interface, done the same through it) and someone has enabled writes; every
+  change is approved under the connection's policy; an AI-written connector's writes change at most 100 records at a
+  time unless an admin raises it.

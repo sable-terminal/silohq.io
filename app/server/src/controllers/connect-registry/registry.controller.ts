@@ -9,7 +9,7 @@ import * as points from '../../services/connect-registry/writablePoints.service.
 import * as industrial from '../../services/connect-registry/industrial.service.ts';
 import type {
   changeConnectionStatus, createConnection, getPlanRoom, getConnection, listConnections, renameConnection, setConnectionParameters, setConnectionSecrets,
-  setConnectionPolicyAuthority, setConnectionDraftReview, setConnectionSignIn, setConnectionAuthOption, setConnectionScopesLeftOut, setConnectionAiText,
+  setConnectionPolicyAuthority, setConnectionDraftReview, setConnectionSignIn, setConnectionAuthOption, setConnectionScopesLeftOut, setConnectionWriteAccess, setConnectionAiText,
 } from '../../contracts/connect-registry/connection.contract.ts';
 import type {
   createConnector, createManifestVersion, getConnector, getConnectorSetup, getManifestVersion, getOwnManifestDocument, listConnectors, listManifestVersions,
@@ -114,6 +114,9 @@ export function registryController(deps: RegistryDeps) {
     setConnectionScopesLeftOut: {
       handle: ({ params, body }, ctx) => registry.setScopesLeftOut(deps, ctx, params.connectionId, body),
     } satisfies RouteHandlers<typeof setConnectionScopesLeftOut>,
+    setConnectionWriteAccess: {
+      handle: ({ params, body }, ctx) => registry.setWriteAccess(deps, ctx, params.connectionId, body),
+    } satisfies RouteHandlers<typeof setConnectionWriteAccess>,
     setConnectionDraftReview: {
       handle: ({ params, body }, ctx) => registry.setDraftReview(deps, ctx, params.connectionId, body),
     } satisfies RouteHandlers<typeof setConnectionDraftReview>,

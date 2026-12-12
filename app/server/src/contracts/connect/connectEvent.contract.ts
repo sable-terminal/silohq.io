@@ -29,6 +29,8 @@ export const CONNECT_EVENTS = [
   'connection_auth_option_chosen',
   // D434: scopes a connection connects without, which its system withholds, from and to.
   'connection_scopes_left_out',
+  // D440: whether a connection is allowed to write (asks for its write scopes), from and to.
+  'connection_write_access',
   'connection_halted', 'connection_resumed', 'connection_revoked', 'connection_parameters_changed',
   // spec 15.6 and 61.9 (credential_unwrapped is the iam.credential_unwraps ledger itself)
   'credential_sealed', 'credential_rotated', 'credential_revoked', 'oauth_flow_started', 'oauth_flow_completed', 'oauth_flow_expired', 'oauth_scope_missing',

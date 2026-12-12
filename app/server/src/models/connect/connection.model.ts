@@ -52,6 +52,16 @@ export interface Connection {
   scopesLeftOut: string[];
   scopesLeftOutSetBy: string | null;
   scopesLeftOutSetAt: string | null;
+  /**
+   * D440: whether this connection is allowed to write: manifestForConnection then has every way of
+   * signing in ask for its write scopes (the manifest's auth.writeScopes) as well as its read ones,
+   * so the system grants them when the connection signs in again or is given a new secret. Off, it
+   * asks for the read scopes alone. Writes are still enabled only after the write test passes
+   * (writes_enabled); turning this off disables them.
+   */
+  writeAccess: boolean;
+  writeAccessSetBy: string | null;
+  writeAccessSetAt: string | null;
   status: 'draft' | 'probing' | 'verified' | 'active' | 'halted' | 'revoked';
   /** True only after the write-verify-undo conformance class passes (17.1). */
   writesEnabled: boolean;
@@ -113,6 +123,9 @@ export interface NewConnection {
   scopesLeftOut?: string[];
   scopesLeftOutSetBy?: string | null;
   scopesLeftOutSetAt?: string | null;
+  writeAccess?: boolean;
+  writeAccessSetBy?: string | null;
+  writeAccessSetAt?: string | null;
   status?: 'draft' | 'probing' | 'verified' | 'active' | 'halted' | 'revoked';
   writesEnabled?: boolean;
   maxPhysicalWritesPerMinute?: number | null;
@@ -158,6 +171,9 @@ export type ConnectionChanges = Partial<Pick<Connection,
   | 'scopesLeftOut'
   | 'scopesLeftOutSetBy'
   | 'scopesLeftOutSetAt'
+  | 'writeAccess'
+  | 'writeAccessSetBy'
+  | 'writeAccessSetAt'
   | 'status'
   | 'writesEnabled'
   | 'maxPhysicalWritesPerMinute'
@@ -206,6 +222,9 @@ export const connectionTable: TableSpec<Connection> = {
     scopesLeftOut: '"scopes_left_out"',
     scopesLeftOutSetBy: '"scopes_left_out_set_by"',
     scopesLeftOutSetAt: '"scopes_left_out_set_at"',
+    writeAccess: '"write_access"',
+    writeAccessSetBy: '"write_access_set_by"',
+    writeAccessSetAt: '"write_access_set_at"',
     status: '"status"',
     writesEnabled: '"writes_enabled"',
     maxPhysicalWritesPerMinute: '"max_physical_writes_per_minute"',
@@ -253,6 +272,9 @@ export const connectionTable: TableSpec<Connection> = {
     '"scopes_left_out" as "scopesLeftOut"',
     '"scopes_left_out_set_by" as "scopesLeftOutSetBy"',
     '"scopes_left_out_set_at" as "scopesLeftOutSetAt"',
+    '"write_access" as "writeAccess"',
+    '"write_access_set_by" as "writeAccessSetBy"',
+    '"write_access_set_at" as "writeAccessSetAt"',
     '"status"',
     '"writes_enabled" as "writesEnabled"',
     '"max_physical_writes_per_minute" as "maxPhysicalWritesPerMinute"',

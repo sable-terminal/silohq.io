@@ -148,6 +148,11 @@ export const connectorSetupView = z.object({
    * none (a token whose permissions are chosen in the provider's settings), those the other ways ask for.
    */
   scopes: z.array(z.string()),
+  /**
+   * D440: the scopes allowed at the provider only for writing, asked for once a connection is allowed to write (its
+   * own, or the other ways' where it asks none); empty where writing needs none of its own.
+   */
+  writeScopes: z.array(z.string()),
   /** D367: what the person does outside Silo before connecting, from the documentation; its {silo.*} values filled in where shown. */
   guide: setupGuide,
   /**
@@ -155,7 +160,8 @@ export const connectorSetupView = z.object({
    * steps, for the person to choose one (auth, signIn and guide above are the first's); null where it offers one.
    */
   authOptions: z.array(z.object({
-    name: z.string(), label: z.string(), about: z.string(), auth: setupAuth, signIn: setupSignIn, scopes: z.array(z.string()), guide: setupGuide, setUp: setupProvision,
+    name: z.string(), label: z.string(), about: z.string(), auth: setupAuth, signIn: setupSignIn, scopes: z.array(z.string()), writeScopes: z.array(z.string()),
+    guide: setupGuide, setUp: setupProvision,
     cannotSetUp: z.string().nullable(),
   })).nullable(),
   /** D433: what Silo can make at the provider for the person (the first way's); null where it cannot. */
