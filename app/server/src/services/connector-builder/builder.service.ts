@@ -38,7 +38,7 @@ import { applyTestedConnectionVersion } from '../../contracts/connect-registry/d
 import { findTextTables } from '../../contracts/workspace/textFinding.contract.ts';
 import { deriveAndApply } from '../../contracts/ontology/proposal.contract.ts';
 import { getConformanceRun, listConformanceRuns, startConformanceRun, type ConformanceRunView, type ConformanceTest } from '../../contracts/conformance/conformance.contract.ts';
-import { chainPlaceholders, chosenAuthOption, connectGuide, manifestForConnection, needsAuthOption, MANIFEST_SCHEMA_VERSION, manifestSchema, type ConnectGuide, type Manifest, type Provision, type RestSource } from '../../contracts/connect/manifest.contract.ts';
+import { chainPlaceholders, chosenAuthOption, connectGuide, manifestForConnection, needsAuthOption, MANIFEST_SCHEMA_VERSION, manifestSchema, scopesToMake, type ConnectGuide, type Manifest, type Provision, type RestSource } from '../../contracts/connect/manifest.contract.ts';
 import {
   mappingProposal, type BuildStage, type BuildView, type Documentation, type MappingProposal,
 } from '../../contracts/connector-builder/build.contract.ts';
@@ -255,13 +255,15 @@ const MADE_ROLES: ReadonlySet<string> = new Set(['token', 'api_key', 'client_id'
 const NPM_PACKAGE = /^(?:@[a-z0-9][a-z0-9._-]*\/)?[a-z0-9][a-z0-9._-]{0,213}$/;
 const SEMVER = /^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?$/;
 
-/**
- * D433: the scopes what a way needs is made with: its own, or for a way with none of its own (a token made with the
- * provider's tool), those the system's other ways ask for, which read the same records.
- */
-export function scopesToMake(manifest: Manifest, way: Manifest['auth']): string[] {
-  if (way.scopes.length > 0) return way.scopes;
-  return [...new Set((manifest.authOptions ?? []).flatMap((o) => o.auth.scopes))];
+/** D433: why a way has no setup steps where its writer said nothing more. */
+const NO_STEPS = 'its pages do not show how its tool makes what this way needs';
+
+/** A way's reason for no "Set it up for me", as the person reads it beside the way: a sentence, within its bound. */
+function plainReason(why: string): string {
+  const said = why.trim().replace(/\s+/g, ' ');
+  const sentence = said.charAt(0).toUpperCase() + said.slice(1);
+  const ended = /[.!?]$/.test(sentence) ? sentence : `${sentence}.`;
+  return ended.length <= 300 ? ended : `${ended.slice(0, 299).replace(/\s+\S*$/, '')}…`;
 }
 
 /** D433: the address a tool's own description is given as (never read again: it is made afresh). */
@@ -449,6 +451,28 @@ function keptGuides(fixed: Manifest, current: Manifest): Partial<Pick<Manifest, 
   });
   const guide = ways?.[0]?.connectGuide ?? fixed.connectGuide ?? (fixed.authOptions === undefined ? current.connectGuide : undefined);
   return { ...(guide === undefined ? {} : { connectGuide: guide }), ...(ways === undefined ? {} : { authOptions: ways }) };
+}
+
+/**
+ * A way's setup steps as they were before a correction (they are the tool's, not the sign-in's, and fill in the corrected
+ * scopes and address), or why it has none where the correction gave no steps.
+ */
+function setUpKept(after: Manifest['auth'], before: Manifest['auth']): Manifest['auth'] {
+  const { cannotSetUp: _why, ...rest } = after;
+  if (before.provision !== undefined) return { ...rest, provision: before.provision };
+  if (after.provision !== undefined || before.cannotSetUp === undefined) return after;
+  return { ...after, cannotSetUp: before.cannotSetUp };
+}
+
+/** A correction's ways with their setup steps, or why they have none, from the version before, by name (D430). */
+function keptSetUp(fixed: Manifest, current: Manifest): Manifest {
+  const before = new Map((current.authOptions ?? []).map((o) => [o.name, o.auth]));
+  if (fixed.authOptions === undefined) return current.authOptions === undefined ? { ...fixed, auth: setUpKept(fixed.auth, current.auth) } : fixed;
+  const options = fixed.authOptions.map((o) => {
+    const was = before.get(o.name);
+    return was === undefined ? o : { ...o, auth: setUpKept(o.auth, was) };
+  });
+  return { ...fixed, authOptions: options, auth: options[0]!.auth };
 }
 
 /** The parse an earlier build stage recorded, or a refusal: the build was never drafted here. */
@@ -1342,10 +1366,12 @@ export function createConnectorBuilder(deps: BuilderDeps) {
       const named = several ? ` (${way.label})` : '';
       try {
         const auth = way.auth;
+        const borrowed = scopesToMake(manifest, auth);
         const signsIn = [
           several ? `The way of signing in these steps are for: ${way.label}. ${way.about}` : '',
           `It signs in by ${auth.strategy.replaceAll('_', ' ')}.`,
-          auth.scopes !== undefined && auth.scopes.length > 0 ? `The scopes it asks for: ${auth.scopes.join(' ')}.` : '',
+          auth.scopes.length > 0 ? `The scopes it asks for: ${auth.scopes.join(' ')}; write {silo.scopes} for them.`
+            : borrowed.length > 0 ? `It asks no scopes itself: what the person makes at the provider for it is given the scopes the other ways ask for, which Silo fills in for {silo.scopes}: ${borrowed.join(' ')}.` : '',
           auth.endpoints?.authorise !== undefined ? `The person signs in at ${auth.endpoints.authorise}.` : '',
           auth.fields.length > 0 ? `What the person gives Silo: ${auth.fields.map((f) => f.label).join(', ')}.` : '',
         ].filter(Boolean).join('\n');
@@ -1507,6 +1533,8 @@ export function createConnectorBuilder(deps: BuilderDeps) {
   async function stepsFor(c: Call, input: {
     system: string; manifest: Manifest; way: { label: string; about: string; auth: Manifest['auth'] }; several: boolean; pages: readonly ReadPage[];
     say: Say; correction?: { steps: Provision; happened: string[] } | undefined;
+    /** Steps that set up another of the system's ways with the same tool, for a second look at a way declined. */
+    alongside?: { label: string; steps: Provision } | undefined;
   }): Promise<{ provision?: Provision; why?: string; used: string[] }> {
     const provider = input.manifest.identity.provider;
     const named = input.several ? ` "${input.way.label}"` : ' signing in';
@@ -1516,6 +1544,7 @@ export function createConnectorBuilder(deps: BuilderDeps) {
       const answer = await writeProvision(deps.services, c, {
         system: input.system, provider, way: wayTold(input.manifest, input.way, input.several), documentation: packed(budgetedPages(given)), links: [...offered],
         ...(input.correction === undefined ? {} : { correction: { steps: JSON.stringify(input.correction.steps), happened: input.correction.happened } }),
+        ...(input.alongside === undefined ? {} : { alongside: { way: input.alongside.label, steps: JSON.stringify(input.alongside.steps) } }),
       });
       const used = given.map((p) => p.url).filter((u) => !u.startsWith(NPM_PAGE));
       if (answer.provision !== null) {
@@ -1523,7 +1552,7 @@ export function createConnectorBuilder(deps: BuilderDeps) {
         return 'provision' in out ? { provision: out.provision, used } : { why: out.why, used };
       }
       const asked = answer.read.map((u) => u.trim()).filter((u) => offered.has(u)).slice(0, TOOL_ASKED);
-      if (round > 0 || asked.length === 0) return { why: answer.missing?.slice(0, 300) ?? 'its pages do not say how', used };
+      if (round > 0 || asked.length === 0) return { why: answer.missing?.trim().slice(0, 300) || NO_STEPS, used };
       await input.say(`To set up${named} at ${provider}, it asked to read ${asked.length} more ${asked.length === 1 ? 'page' : 'pages'}: ${asked.slice(0, 3).join(', ')}${asked.length > 3 ? '…' : ''}`);
       const more = (await Promise.all(asked.map((u) => pageAt(c, u)))).filter((p): p is ReadPage => p !== undefined);
       given = [...more, ...given];
@@ -1546,8 +1575,9 @@ export function createConnectorBuilder(deps: BuilderDeps) {
     const ways = manifest.authOptions ?? [{ name: 'sign_in', label: 'Sign in', about: '', auth: manifest.auth }];
     const provider = manifest.identity.provider;
     const several = (manifest.authOptions?.length ?? 0) > 1;
-    const wanted = (a: Manifest['auth']) => a.provision === undefined && (a.strategy === 'oauth2_code'
-      || a.fields.some((f) => f.kind === 'secret' && f.role !== undefined && MADE_ROLES.has(f.role)));
+    // A way something is made at the provider for: an app (its client ID and secret), or a key or token.
+    const makes = (a: Manifest['auth']) => a.strategy === 'oauth2_code' || a.fields.some((f) => f.kind === 'secret' && f.role !== undefined && MADE_ROLES.has(f.role));
+    const wanted = (a: Manifest['auth']) => a.provision === undefined && makes(a);
     const writing = deps.setup !== undefined && !manifest.transport.viaAgent && ways.some((w) => wanted(w.auth));
     if (!writing && ways.every((w) => w.auth.provision === undefined)) return { manifest, toolPages: [] };
     const onPath = (re: RegExp) => (u: string) => {
@@ -1595,23 +1625,29 @@ export function createConnectorBuilder(deps: BuilderDeps) {
     }
 
     const used = new Set<string>();
-    const auths = await Promise.all(ways.map(async (way): Promise<Manifest['auth']> => {
+    // Why a way that something is made for has no steps: kept with the way (cannotSetUp), and said once all are known.
+    const whyNot = new Map<number, string>();
+    const bare = (a: Manifest['auth']): Manifest['auth'] => {
+      const { provision: _steps, cannotSetUp: _why, ...rest } = a;
+      return rest;
+    };
+    const auths: Manifest['auth'][] = await Promise.all(ways.map(async (way, i): Promise<Manifest['auth']> => {
       const named = several ? ` "${way.label}"` : ' signing in';
       const without = (why: string) => {
-        const { provision: _dropped, ...rest } = way.auth;
-        return say(`Silo cannot set up${named} at ${provider} with its tool: ${why}`).then(() => rest);
+        whyNot.set(i, why);
+        return bare(way.auth);
       };
       // The connector's own writer's steps, against the documentation it wrote from.
       if (way.auth.provision !== undefined) {
         const out = await checkedSteps(c, manifest, way.auth.provision, `${documentation}\n${pages.map((p) => p.text).join('\n')}`);
-        return 'provision' in out ? { ...way.auth, provision: out.provision } : without(out.why);
+        return 'provision' in out ? { ...bare(way.auth), provision: out.provision } : without(out.why);
       }
       if (!writing || tool.length === 0 || !wanted(way.auth)) return way.auth;
       try {
         const out = await stepsFor(c, { system, manifest, way, several, pages: tool, say });
         for (const u of out.used) used.add(u);
-        if (out.provision === undefined) return without(out.why ?? 'its pages do not say how');
-        return { ...way.auth, provision: out.provision };
+        if (out.provision === undefined) return without(out.why ?? NO_STEPS);
+        return { ...bare(way.auth), provision: out.provision };
       } catch (error) {
         if (!isAppError(error)) throw error;
         deps.logger.failure('the setup steps were not written', error, { event: 'build.provision_failed' });
@@ -1620,22 +1656,54 @@ export function createConnectorBuilder(deps: BuilderDeps) {
       }
     }));
 
-    // Each way's steps kept only where the whole manifest holds with them.
+    // A way declined while another was set up from the same pages is looked at once more, given the steps that worked:
+    // whether a writer finds a way's steps should not depend on the run.
+    const example = auths.findIndex((a) => a.provision !== undefined);
+    if (writing && tool.length > 0 && example >= 0) {
+      for (const i of [...whyNot.keys()]) {
+        const way = ways[i]!;
+        if (!makes(way.auth)) continue;
+        try {
+          const out = await stepsFor(c, {
+            system, manifest, way: { ...way, auth: bare(way.auth) }, several, pages: tool, say, alongside: { label: ways[example]!.label, steps: auths[example]!.provision! },
+          });
+          for (const u of out.used) used.add(u);
+          if (out.provision === undefined) {
+            whyNot.set(i, out.why ?? whyNot.get(i)!);
+          } else {
+            whyNot.delete(i);
+            auths[i] = { ...bare(way.auth), provision: out.provision };
+          }
+        } catch (error) {
+          if (!isAppError(error)) throw error;
+          deps.logger.failure('the setup steps were not written on a second look', error, { event: 'build.provision_failed' });
+        }
+      }
+    }
+
+    // Each way's steps kept only where the whole manifest holds with them; a way left without says why.
     let next = manifest;
-    for (const [i, auth] of auths.entries()) {
+    const withAuth = (m: Manifest, i: number, auth: Manifest['auth']): Manifest => (m.authOptions === undefined ? { ...m, auth }
+      : { ...m, authOptions: m.authOptions.map((o, k) => (k === i ? { ...o, auth } : o)), ...(i === 0 ? { auth } : {}) });
+    for (const [i, found] of auths.entries()) {
       const way = ways[i]!;
+      const why = whyNot.get(i);
+      const auth = why === undefined ? found : { ...found, cannotSetUp: plainReason(why) };
       if (auth === way.auth) continue;
-      const candidate: Manifest = manifest.authOptions === undefined ? { ...next, auth }
-        : { ...next, authOptions: next.authOptions!.map((o, k) => (k === i ? { ...o, auth } : o)), ...(i === 0 ? { auth } : {}) };
-      const parsed = manifestSchema.safeParse(candidate);
       const named = several ? ` "${way.label}"` : ' signing in';
+      const parsed = manifestSchema.safeParse(withAuth(next, i, auth));
       if (!parsed.success) {
-        await say(`Silo cannot set up${named} at ${provider} with its tool: its steps do not hold (${parsed.error.issues[0]?.path.join('.')}: ${parsed.error.issues[0]?.message})`);
+        const held = `its steps do not hold (${parsed.error.issues[0]?.path.join('.')}: ${parsed.error.issues[0]?.message})`;
+        await say(`Silo cannot set up${named} at ${provider} with its tool: ${held}`);
+        const instead = manifestSchema.safeParse(withAuth(next, i, { ...bare(way.auth), cannotSetUp: plainReason(NO_STEPS) }));
+        if (instead.success) next = instead.data;
         continue;
       }
       next = parsed.data;
       if (auth.provision !== undefined) {
         await say(`Silo can set up${named} at ${provider} for you, with its own tool ${auth.provision.tool.package} ${auth.provision.tool.version}`);
+      } else if (why !== undefined) {
+        await say(`Silo cannot set up${named} at ${provider} with its tool: ${why}`);
       }
     }
     return { manifest: next, toolPages: [...used].slice(0, TOOL_PAGES + TOOL_POINTING + TOOL_ASKED) };
@@ -1964,8 +2032,9 @@ export function createConnectorBuilder(deps: BuilderDeps) {
     const answered = chosen !== undefined
       ? ways?.find((o) => o.name === chosen.name)?.auth ?? (ways === undefined ? fixed.manifest.auth : undefined)
       : ways?.find((o) => o.auth.strategy === before.strategy)?.auth ?? fixed.manifest.auth;
-    // D433: the setup steps are the tool's, not the sign-in's (they fill in the corrected scopes and address): kept as they were.
-    const after = answered === undefined || before.provision === undefined ? answered : { ...answered, provision: before.provision };
+    // D433: the setup steps are the tool's, not the sign-in's (they fill in the corrected scopes and address): kept as they
+    // were; so is why there are none.
+    const after = answered === undefined ? undefined : setUpKept(answered, before);
     if (after === undefined || JSON.stringify(after) === JSON.stringify(before)) return { corrected: false, changes: [] };
     // The person was shown where they sign in and where their secrets go: a correction never moves that to another host.
     const shown = new Set([...authOrigins(before), ...hostsOf(current.manifest)]);
@@ -2041,7 +2110,7 @@ export function createConnectorBuilder(deps: BuilderDeps) {
         // An object the correction kept by name keeps the name people were shown for it, where the correction gave none.
         const labels = new Map(current.manifest.objects.flatMap((o) => (o.label === undefined ? [] : [[o.name, o.label] as const])));
         const labelled = { ...fixed.manifest, objects: fixed.manifest.objects.map((o) => (o.label === undefined && labels.has(o.name) ? { ...o, label: labels.get(o.name)! } : o)) };
-        const kept = { ...labelled, ...keptGuides(fixed.manifest, current.manifest) };
+        const kept = keptSetUp({ ...labelled, ...keptGuides(fixed.manifest, current.manifest) }, current.manifest);
         const manifest = moved ? { ...withoutSignIn(kept), transport: current.manifest.transport, ...signInOf(current.manifest) } : kept;
         return await saveAndFollow(ctx, connectionId, connection.connectorId, manifest, derivedKey(key, `repaired-r${round}`));
       }

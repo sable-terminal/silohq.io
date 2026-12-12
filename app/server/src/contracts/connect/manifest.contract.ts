@@ -25,6 +25,7 @@
 // that fails is refused, never repaired (spec 14.2).
 
 import { z } from 'zod';
+import { stepsWithScopesPlaceholder } from '../../utils/guideScopes.util.ts';
 import { JWT_ALGORITHMS } from '../../utils/jwt.util.ts';
 
 export const MANIFEST_SCHEMA_VERSION = '1';
@@ -343,7 +344,16 @@ const auth = z.strictObject({
   }).optional(),
   /** D433: how Silo makes what this way needs at the provider, with its own tool, for the person who asks it to. */
   provision: provision.optional(),
+  /**
+   * Why Silo cannot make what this way needs with the provider's tool, where it can for another of the system's ways or
+   * the tool's pages were read and gave no steps for this one: shown beside the way, so a way without "Set it up for me"
+   * says why. Never beside steps.
+   */
+  cannotSetUp: z.string().trim().min(1).max(300).optional(),
 }).superRefine((a, ctx) => {
+  if (a.provision !== undefined && a.cannotSetUp !== undefined) {
+    ctx.addIssue({ code: 'custom', path: ['cannotSetUp'], message: 'a way Silo can set up has no reason it cannot' });
+  }
   if (a.provision !== undefined) {
     const fields = new Set(a.fields.map((f) => f.name));
     const app = a.strategy === 'oauth2_code' || a.strategy === 'oauth2_code_pkce' || a.strategy === 'oauth2_client_credentials';
@@ -1747,6 +1757,31 @@ export function withoutScopes(m: Manifest, leftOut: readonly string[]): Manifest
   return {
     ...m, auth: keep(m.auth),
     ...(m.authOptions === undefined ? {} : { authOptions: m.authOptions.map((o) => ({ ...o, auth: keep(o.auth) })) }),
+  };
+}
+
+/**
+ * D433: the scopes allowed at the provider for a way of signing in: its own, or, where it asks none (a token made in the
+ * provider's settings is given its permissions there), those the other ways ask for.
+ */
+export function scopesToMake(manifest: Manifest, way: Manifest['auth']): string[] {
+  if (way.scopes.length > 0) return way.scopes;
+  return [...new Set((manifest.authOptions ?? []).flatMap((o) => o.auth.scopes))];
+}
+
+/**
+ * Each way's connect guide with the scopes it spells out put back as {silo.scopes} (guideScopes.util), so what it tells
+ * a person to allow follows the scopes as they are now, for every connector. also: scopes a guide may still name that
+ * the manifest no longer asks for (those a correction replaced).
+ */
+export function withGuideScopes(m: Manifest, also: readonly string[] = []): Manifest {
+  const fixed = (guide: ConnectGuide, auth: Manifest['auth']): ConnectGuide => ({
+    ...guide, steps: stepsWithScopesPlaceholder(guide.steps, scopesToMake(m, auth), also),
+  });
+  return {
+    ...m,
+    ...(m.connectGuide === undefined ? {} : { connectGuide: fixed(m.connectGuide, m.auth) }),
+    ...(m.authOptions === undefined ? {} : { authOptions: m.authOptions.map((o) => (o.connectGuide === undefined ? o : { ...o, connectGuide: fixed(o.connectGuide, o.auth) })) }),
   };
 }
 

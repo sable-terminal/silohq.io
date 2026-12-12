@@ -26,7 +26,7 @@ import { z } from 'zod';
 import type { ConnectionView, CONNECTION_MOVES } from '../../contracts/connect-registry/connection.contract.ts';
 import type { ConnectorSetupView, ConnectorView, ManifestVersionView } from '../../contracts/connect-registry/connector.contract.ts';
 import { gateOf } from '../../contracts/conformance/conformance.contract.ts';
-import { chosenAuthOption, manifestForConnection, manifestSchema, OAUTH_STRATEGIES, type Manifest } from '../../contracts/connect/manifest.contract.ts';
+import { chosenAuthOption, manifestForConnection, manifestSchema, OAUTH_STRATEGIES, scopesToMake, withGuideScopes, type Manifest } from '../../contracts/connect/manifest.contract.ts';
 import { parametersOf, type ConnectionParameters } from '../../contracts/connect/parameters.contract.ts';
 import { revokeConnectionCredentials, storeConnectionCredentials } from '../../contracts/credential/connectionCredential.contract.ts';
 import { authorise } from '../../contracts/policy/decision.contract.ts';
@@ -222,7 +222,11 @@ export async function createManifestVersion(deps: RegistryDeps, ctx: Context, co
   }
   await demand(deps, ctx, current === undefined || author ? 'connector.build' : 'connector.edit');
 
-  const { manifest, expressionIssues } = validateManifest(input.document);
+  const validated = validateManifest(input.document);
+  const { expressionIssues } = validated;
+  // The scopes each guide spells out put back as {silo.scopes}, for every connector however it was written; those the
+  // version before asked for included, so a scope a correction replaced is not left in the text.
+  const manifest = withGuideScopes(validated.manifest, current === undefined ? [] : scopesAskedIn(current.document));
   if (expressionIssues.length > 0) {
     // Spec 14.10: a rejected expression is an audit event, recorded though nothing is saved.
     await inTransaction(control, ctx.request, (db) => recordConnectEvent(db, {
@@ -253,6 +257,13 @@ export async function createManifestVersion(deps: RegistryDeps, ctx: Context, co
     });
     return manifestView(row);
   });
+}
+
+/** Every scope a stored manifest's ways ask for; none where it no longer reads as a manifest. */
+function scopesAskedIn(document: unknown): string[] {
+  const parsed = manifestSchema.safeParse(document);
+  if (!parsed.success) return [];
+  return [...new Set([parsed.data.auth, ...(parsed.data.authOptions ?? []).map((o) => o.auth)].flatMap((a) => a.scopes))];
 }
 
 export async function listManifestVersions(deps: RegistryDeps, ctx: Context, connectorId: string): Promise<ManifestVersionView[]> {
@@ -294,6 +305,8 @@ export async function getConnectorSetup(deps: RegistryDeps, ctx: Context, connec
     const row = manifestId === undefined ? await connectorManifestRepo.current(db, connectorId) : await connectorManifestRepo.findById(db, manifestId);
     if (!row || row.connectorId !== connectorId) throw new AppError('not_found', 'the connector has no such version', { code: 'connector.no_version' });
     const m = manifestSchema.parse(row.document);
+    // A version saved before guides were held to {silo.scopes} (or a catalogue one) shown as if it had been.
+    const shown = withGuideScopes(m);
     return {
       connectorId, manifestId: row.id, version: row.version, protocol: m.protocol.kind, viaAgent: m.transport.viaAgent,
       // A setting nothing in the connector reads is never asked for.
@@ -303,15 +316,20 @@ export async function getConnectorSetup(deps: RegistryDeps, ctx: Context, connec
         writes: ([['create', o.writes?.create ?? o.writes?.upsert], ['update', o.writes?.update ?? o.writes?.updateFull ?? o.writes?.upsert], ['delete', o.writes?.delete]] as const)
           .filter(([, declared]) => declared !== undefined).map(([kind]) => kind),
       })),
-      ...signInSetup(m.auth, m.connectGuide),
+      ...signInSetup(shown, shown.auth, shown.connectGuide),
       // D430: every way the system offers, each with what it takes, its fields, its sign-in and its steps; none chosen here.
-      authOptions: m.authOptions === undefined ? null : m.authOptions.map((o) => ({ name: o.name, label: o.label, about: o.about, ...signInSetup(o.auth, o.connectGuide) })),
+      authOptions: shown.authOptions === undefined ? null
+        : shown.authOptions.map((o) => ({ name: o.name, label: o.label, about: o.about, ...signInSetup(shown, o.auth, o.connectGuide) })),
     };
   }, { readOnly: true });
 }
 
-/** A way of signing in as the setup form shows it: its fields, its OAuth server and scopes, and its steps outside Silo. */
-function signInSetup(auth: Manifest['auth'], guide: Manifest['connectGuide']): Pick<ConnectorSetupView, 'auth' | 'signIn' | 'guide' | 'setUp'> {
+/**
+ * A way of signing in as the setup form shows it: its fields, its OAuth server and scopes, the scopes allowed at the
+ * provider (its own, or those the other ways ask for where it asks none), and its steps outside Silo.
+ */
+function signInSetup(m: Manifest, auth: Manifest['auth'], guide: Manifest['connectGuide'])
+  : Pick<ConnectorSetupView, 'auth' | 'signIn' | 'scopes' | 'guide' | 'setUp' | 'cannotSetUp'> {
   const origin = tokenOrigin(auth);
   const p = auth.provision;
   return {
@@ -322,6 +340,8 @@ function signInSetup(auth: Manifest['auth'], guide: Manifest['connectGuide']): P
     },
     auth: { strategy: auth.strategy, fields: auth.fields.map((f) => ({ name: f.name, kind: f.kind, label: f.label, role: f.role })) },
     signIn: origin === undefined ? null : { tokenOrigin: origin, scopes: auth.scopes },
+    scopes: scopesToMake(m, auth),
+    cannotSetUp: auth.cannotSetUp ?? null,
     guide: guide === undefined ? null : { steps: guide.steps.map((s) => ({ title: s.title, detail: s.detail, url: s.url ?? null })), source: guide.source ?? null },
   };
 }

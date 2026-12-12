@@ -143,10 +143,10 @@ describe('connectors and manifest versions (spec 14.3, 14.8)', () => {
       auth: { strategy: 'bearer', fields: [{ name: 'token', kind: 'secret', label: 'API token', role: 'token' }] },
       // Walkthrough, 6 Dec 2026: each object's identifier, fields and the writes it declares (none here), for the write test.
       objects: [{ name: 'contacts', label: null, identifier: ['id'], fields: [{ name: 'id', type: 'string' }, { name: 'email', type: 'string' }, { name: 'name', type: 'string' }, { name: 'score', type: 'integer' }], writes: [] }],
-      // D367: no sign-in at a provider, and no guide written for it.
-      signIn: null, guide: null,
+      // D367: no sign-in at a provider, no scopes to allow there, and no guide written for it.
+      signIn: null, scopes: [], guide: null,
       // D430: one way of signing in, so no choice. D433: nothing Silo can make at the provider for the person.
-      authOptions: null, setUp: null,
+      authOptions: null, setUp: null, cannotSetUp: null,
     });
     assert.equal((await gateway.call(getConnectorSetup, { params: { connectorId }, query: { manifestId: v1.id } }, cell.as(member))).version, '1.0.0');
     await assert.rejects(gateway.call(getConnectorSetup, { params: { connectorId }, query: { manifestId: uuidv7() } }, cell.as(member)), { code: 'connector.no_version' });
@@ -163,6 +163,35 @@ describe('connectors and manifest versions (spec 14.3, 14.8)', () => {
       { ...cell.as(root), idempotencyKey: uuidv7() }), { code: 'connector.catalogue_immutable' });
     // Its manifest stays with the services: the builder opens only the organisation's own (D262).
     await assert.rejects(gateway.call(getOwnManifestDocument, { params: { connectorId: id, versionId: uuidv7() } }, cell.as(root)), { code: 'connector.not_own' });
+  });
+
+  test('a guide that spells out its scopes is saved naming {silo.scopes}, a scope the version before asked for included; a token way is shown the scopes it is given', async () => {
+    const id = await newConnector(member, `guided-${uuidv7().slice(-12)}`);
+    const app = { strategy: 'oauth2_code', fields: [], endpoints: { authorise: 'https://app.example/oauth/authorize', token: 'https://api.example/oauth/token' } };
+    const token = { strategy: 'bearer', fields: [{ name: 'token', kind: 'secret', label: 'Access token', role: 'token' }] };
+    const step = (detail: string) => ({ steps: [{ title: 'Choose the scopes', detail }] });
+    const versioned = (version: string, scopes: string[]) => doc({
+      ...restManifest({ baseUrl, version, auth: { ...app, scopes } }),
+      connectGuide: step('Tick "tickets", "crm.objects.contacts.read".'),
+      authOptions: [
+        { name: 'oauth_app', label: 'Sign in with an app', about: 'Make an app once.', auth: { ...app, scopes }, connectGuide: step('Tick "tickets", "crm.objects.contacts.read".') },
+        { name: 'access_token', label: 'Paste a token', about: 'Make a token.', auth: token, connectGuide: step('Under Scopes, tick tickets and crm.objects.contacts.read, then enter your email.') },
+      ],
+    });
+    const read = async (versionId: string) => {
+      const version = await gateway.call(getManifestVersion, { params: { connectorId: id, versionId } }, cell.as(member));
+      return (version.document['authOptions'] as { connectGuide: { steps: { detail: string }[] } }[]).map((o) => o.connectGuide.steps[0]!.detail);
+    };
+    const v1 = await gateway.call(createManifestVersion, { params: { connectorId: id }, body: { document: versioned('1.0.0', ['tickets', 'crm.objects.contacts.read']) } },
+      { ...cell.as(member), idempotencyKey: uuidv7() });
+    assert.deepEqual(await read(v1.id), ['Tick {silo.scopes}.', 'Under Scopes, tick {silo.scopes}, then enter your email.'], 'the token way\'s are those the app asks');
+    // A correction replaced the retired scope; the guide written before it still names it.
+    const v2 = await gateway.call(createManifestVersion, { params: { connectorId: id }, body: { document: versioned('1.1.0', ['crm.objects.tickets.read', 'crm.objects.contacts.read']) } },
+      { ...cell.as(member), idempotencyKey: uuidv7() });
+    assert.deepEqual(await read(v2.id), ['Tick {silo.scopes}.', 'Under Scopes, tick {silo.scopes}, then enter your email.']);
+    const setup = await gateway.call(getConnectorSetup, { params: { connectorId: id }, query: {} }, cell.as(member));
+    assert.deepEqual(setup.authOptions?.map((o) => o.scopes), [['crm.objects.tickets.read', 'crm.objects.contacts.read'], ['crm.objects.tickets.read', 'crm.objects.contacts.read']]);
+    assert.deepEqual(setup.authOptions?.map((o) => o.signIn?.scopes ?? null), [['crm.objects.tickets.read', 'crm.objects.contacts.read'], null], 'only the app signs in at the provider');
   });
 });
 

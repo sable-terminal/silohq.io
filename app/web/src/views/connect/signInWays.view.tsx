@@ -41,9 +41,12 @@ export function needsWay(setup: Setup, connection: Pick<Connection, 'authOption'
  */
 export function wayOf(setup: Setup, connection: Pick<Connection, 'authOption' | 'scopesLeftOut'>): Setup {
   const way = chosenWay(setup, connection);
-  const as = way === undefined ? setup : { ...setup, auth: way.auth, signIn: way.signIn, guide: way.guide, setUp: way.setUp };
+  const as = way === undefined ? setup
+    : { ...setup, auth: way.auth, signIn: way.signIn, scopes: way.scopes, guide: way.guide, setUp: way.setUp, cannotSetUp: way.cannotSetUp };
   const out = new Set(connection.scopesLeftOut);
-  return as.signIn === null || !as.signIn.scopes.some((s) => out.has(s)) ? as : { ...as, signIn: { ...as.signIn, scopes: as.signIn.scopes.filter((s) => !out.has(s)) } };
+  if (out.size === 0) return as;
+  const kept = (scopes: readonly string[]) => scopes.filter((s) => !out.has(s));
+  return { ...as, scopes: kept(as.scopes), signIn: as.signIn === null ? null : { ...as.signIn, scopes: kept(as.signIn.scopes) } };
 }
 
 /** What a way asks of the person, in a line. */
@@ -182,7 +185,13 @@ export function SetItUp({ connection, setup }: { connection: Connection; setup: 
   const job = useJobFor('connector_sign_in_setup', 'connectionId', connection.id);
   const [values, setValues] = useState<Record<string, string>>({});
   const offer = setup.setUp;
-  if (offer === null || where.data?.available !== true) return null;
+  if (where.data?.available !== true) return null;
+  if (offer === null) {
+    // A way Silo cannot set up, where it can another or read the tool's pages for this one, says why.
+    return setup.cannotSetUp === null ? null : (
+      <p className={styles.muted}>Silo cannot set this way up for you with {connection.provider}&rsquo;s own tool. {setup.cannotSetUp}{setup.guide !== null ? ' Follow the steps below instead.' : ''}</p>
+    );
+  }
   const working = job !== undefined && isActive(job);
   const result = (job?.status === 'succeeded' ? job.result : undefined) as Record<string, unknown> | undefined | null;
   const text = (v: unknown) => (typeof v === 'string' && v !== '' ? v : undefined);

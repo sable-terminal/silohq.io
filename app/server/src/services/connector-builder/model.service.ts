@@ -169,21 +169,28 @@ export async function writeProvision(services: ServiceClient, call: Call, input:
   system: string; provider: string; way: string; documentation: readonly Page[]; links: readonly string[];
   /** The steps written before, as JSON, and what happened when Silo ran them. */
   correction?: { steps: string; happened: readonly string[] } | undefined;
+  /** Steps, as JSON, that set up another of the system's ways with the same pages: for a second look at one declined. */
+  alongside?: { way: string; steps: string } | undefined;
 }): Promise<ProvisionAnswer> {
   const listed = input.links.length === 0 ? [] : pagesOf('Other pages they link to', input.links.slice(0, 300).join('\n'));
   const correction = input.correction === undefined ? [] : within([
     ...pagesOf('The steps you wrote', input.correction.steps),
     ...pagesOf('What happened when Silo ran them', input.correction.happened.join('\n')),
   ], FEEDBACK_BYTES);
+  const alongside = input.alongside === undefined || input.correction !== undefined ? [] : within(
+    pagesOf(`Steps that set up another way of signing in, ${input.alongside.way.slice(0, 200)}, with the same tool`, input.alongside.steps), FEEDBACK_BYTES);
+  const fed = [...correction, ...alongside];
   const result = await services.call(callModel, {
     body: {
       role: 'connector_generation',
       instructions: PROVISION_INSTRUCTIONS,
       vocabulary: { documentation: [...within([...pagesOf('The way of signing in', input.way), ...input.documentation.slice(0, MAX_PAGES), ...listed],
-        REQUEST_TEXT_BYTES - correction.reduce((n, p) => n + bytesOf(p), 0)), ...correction].slice(0, 100) },
-      question: input.correction === undefined
-        ? `Write how Silo sets up this way of signing in to ${input.system.slice(0, 200)} at ${input.provider.slice(0, 200)} with its own command-line tool, from the pages given.`
-        : `Correct how Silo sets up this way of signing in to ${input.system.slice(0, 200)} at ${input.provider.slice(0, 200)} with its own command-line tool: what happened when Silo ran your steps is given.`,
+        REQUEST_TEXT_BYTES - fed.reduce((n, p) => n + bytesOf(p), 0)), ...fed].slice(0, 100) },
+      question: input.correction !== undefined
+        ? `Correct how Silo sets up this way of signing in to ${input.system.slice(0, 200)} at ${input.provider.slice(0, 200)} with its own command-line tool: what happened when Silo ran your steps is given.`
+        : input.alongside !== undefined
+          ? `Write how Silo sets up this way of signing in to ${input.system.slice(0, 200)} at ${input.provider.slice(0, 200)} with its own command-line tool, from the pages given. The same tool sets up another of its ways by the steps given: use what applies to this way, or say in "missing" exactly what the pages lack for this way.`
+          : `Write how Silo sets up this way of signing in to ${input.system.slice(0, 200)} at ${input.provider.slice(0, 200)} with its own command-line tool, from the pages given.`,
       output: outputSpec('connector_provision', provisionAnswerSchema),
     },
   }, { ...call, timeoutMs: 180_000 });

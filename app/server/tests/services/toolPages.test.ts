@@ -17,7 +17,7 @@ import { setTimeout as sleep } from 'node:timers/promises';
 import { after, before, test } from 'node:test';
 import { getConnection, setConnectionAuthOption } from '../../src/contracts/connect-registry/connection.contract.ts';
 import { getConnectorSetup, getManifestVersion } from '../../src/contracts/connect-registry/connector.contract.ts';
-import { manifestSchema, type Manifest } from '../../src/contracts/connect/manifest.contract.ts';
+import { manifestSchema, scopesToMake, type Manifest } from '../../src/contracts/connect/manifest.contract.ts';
 import { getBuild, getConnectorDraft, provisionConnection, startConnectorDraft } from '../../src/contracts/connector-builder/build.contract.ts';
 import { charge } from '../../src/contracts/metering/charge.contract.ts';
 import { route } from '../../src/infra/http.infra.ts';
@@ -29,7 +29,7 @@ import { createOAuthService } from '../../src/routes/oauth/index.route.ts';
 import { service as modelGatewayService } from '../../src/routes/model-gateway/index.route.ts';
 import { service as ontologyService } from '../../src/routes/ontology/index.route.ts';
 import { service as inferenceService } from '../../src/routes/schema-inference/index.route.ts';
-import { commandsNamedIn, packagesNamedIn, scopesToMake } from '../../src/services/connector-builder/builder.service.ts';
+import { commandsNamedIn, packagesNamedIn } from '../../src/services/connector-builder/builder.service.ts';
 import { toWritten } from '../../src/services/connector-builder/writtenManifest.service.ts';
 import { uuidv7 } from '../db/harness.helper.ts';
 import { createConnectCell, doc, restManifest, type ConnectCell, type Signed } from './connect.helper.ts';
@@ -72,8 +72,27 @@ const STEPS = (flag: string, init: boolean) => ({
   results: [{ into: 'client_id', field: null, step: init ? 2 : 1, path: 'app.clientId' }],
   ask: [{ into: 'client_secret', field: null, where: 'In Example, open the app, then its "Auth" tab.' }],
 });
+// A token the tool makes, for the system named "Steady": its writer sets up the token first, declines the app at first,
+// and writes the app's steps on a second look, given the token's.
+const TOKEN_STEPS = {
+  tool: { package: '@example/cli', version: '0.0.0', bin: 'excli' },
+  signIn: [{ name: 'personal_key', label: 'Your Example personal key', env: 'EXAMPLE_PERSONAL_KEY', hint: 'Under Settings, Keys.' }],
+  hosts: ['api.crm.example'],
+  steps: [{ kind: 'run', argv: ['token', 'create', '--json', '--use-env'], cwd: null, path: null, text: null }],
+  results: [{ into: 'field', field: 'token', step: 0, path: 'token' }],
+  ask: [],
+};
 const modelRequests: string[] = [];
 function modelAnswer(body: string, site: string): unknown {
+  if (body.includes('Silo sets up this way of signing in') && body.includes('to Steady CRM')) {
+    if (body.includes('Steps that set up another way of signing in')) return { provision: STEPS('--json', false), read: [], missing: null };
+    if (body.includes('Sign in by access_token')) return { provision: TOKEN_STEPS, read: [], missing: null };
+    return { provision: null, read: [], missing: null };
+  }
+  // The guide's writer for "Steady" spells the scopes out.
+  if (body.includes('Write the steps outside Silo') && body.includes('Steady CRM')) {
+    return { steps: [{ title: 'Allow the scopes', detail: 'Tick contacts.read and deals.read.', url: null }], source: null, missing: null };
+  }
   if (body.includes('Silo sets up this way of signing in')) {
     if (body.includes('Sign in by access_token')) return { provision: null, read: [], missing: 'The tool makes apps, not tokens.' };
     if (!body.includes('APP SETTINGS FORMAT')) return { provision: null, read: [`${site}/apps/settings-file`, 'https://elsewhere.example/not-offered'], missing: null };
@@ -215,8 +234,14 @@ test('the tool\'s pages read, one asked for; the steps kept, pinned at npm; the 
   assert.deepEqual(app.hosts, ['api.crm.example', 'app.crm.example'], 'with the provider\'s own hosts');
   assert.equal(manifest.auth.provision?.tool.version, '2.3.4', 'the manifest\'s auth is its first way');
   assert.equal(manifest.authOptions!.find((o) => o.name === 'access_token')!.auth.provision, undefined);
+  // Declined while the app was set up from the same pages, the token way is looked at once more, given the app's steps;
+  // still declined, it keeps why, shown beside it.
+  assert.ok(modelRequests.some((r) => r.includes('to Example CRM') && r.includes('Sign in by access_token') && r.includes('Steps that set up another way of signing in, Sign in by oauth_app')));
+  assert.equal(manifest.authOptions!.find((o) => o.name === 'access_token')!.auth.cannotSetUp, 'The tool makes apps, not tokens.');
+  assert.equal(manifest.authOptions!.find((o) => o.name === 'oauth_app')!.auth.cannotSetUp, undefined);
   const setupView = await gateway().call(getConnectorSetup, { params: { connectorId }, query: {} }, cell.as(root));
   assert.deepEqual(setupView.authOptions?.map((o) => o.setUp?.tool ?? null), ['@example/cli 2.3.4', null], '"Set it up for me" offered for the app');
+  assert.deepEqual(setupView.authOptions?.map((o) => o.cannotSetUp), [null, 'The tool makes apps, not tokens.'], 'and why not for the token');
   const asked = modelRequests.filter((r) => r.includes('Write how Silo sets up this way of signing in'));
   assert.ok(asked.some((r) => r.includes('Environment variables its own code reads: EXAMPLE_PERSONAL_KEY, NODE_ENV') && r.includes(`${site.url}/apps/settings-file`)),
     'given what the tool says of itself and the addresses to ask for');
@@ -226,7 +251,26 @@ test('steps naming a flag no page gives are refused, said; the connector is stil
   const { said, manifest } = await drafted('Bad CRM');
   assert.ok(said.includes('Silo cannot set up "Sign in by oauth_app" at Example with its tool: the flag --quiet is not in its pages'), said.join(' | '));
   assert.ok(manifest.authOptions!.every((o) => o.auth.provision === undefined));
+  assert.deepEqual(manifest.authOptions!.map((o) => o.auth.cannotSetUp), ['The flag --quiet is not in its pages.', 'The tool makes apps, not tokens.'], 'each says why');
+  assert.ok(!modelRequests.some((r) => r.includes('to Bad CRM') && r.includes('Steps that set up another way of signing in')), 'no second look with nothing set up');
   assert.equal(manifest.objects[0]?.name, 'contacts');
+});
+
+test('a way declined while another was set up from the same pages is looked at again, given those steps; a guide\'s scopes kept as {silo.scopes}', async () => {
+  const { said, manifest, connectorId } = await drafted('Steady CRM');
+  const ways = new Map(manifest.authOptions!.map((o) => [o.name, o.auth]));
+  assert.deepEqual(ways.get('access_token')!.provision?.steps.map((x) => (x.kind === 'run' ? x.argv.join(' ') : x.kind)), ['token create --json --use-env']);
+  assert.deepEqual(ways.get('oauth_app')!.provision?.steps.map((x) => (x.kind === 'run' ? x.argv.join(' ') : x.kind)), ['file', 'app create --dir app --json --use-env'],
+    'written on the second look');
+  assert.ok([...ways.values()].every((a) => a.cannotSetUp === undefined));
+  assert.ok(said.includes('Silo can set up "Sign in by oauth_app" at Example for you, with its own tool @example/cli 2.3.4'), said.join(' | '));
+  assert.ok(!said.some((t) => t.startsWith('Silo cannot set up')), 'nothing said of a way it then set up');
+  // The guides: the scopes spelled out put back, for the token too, which is given the app's; its writer told so.
+  assert.deepEqual(manifest.authOptions!.map((o) => o.connectGuide?.steps[0]?.detail), ['Tick {silo.scopes}.', 'Tick {silo.scopes}.']);
+  assert.ok(modelRequests.some((r) => r.includes('Steady CRM') && r.includes('Write the steps outside Silo') && r.includes('It asks no scopes itself')
+    && r.includes('contacts.read deals.read')));
+  const setupView = await gateway().call(getConnectorSetup, { params: { connectorId }, query: {} }, cell.as(root));
+  assert.deepEqual(setupView.authOptions?.map((o) => o.scopes), [['contacts.read', 'deals.read'], ['contacts.read', 'deals.read']]);
 });
 
 test('what pages say to install, and the commands they run with its executable', () => {

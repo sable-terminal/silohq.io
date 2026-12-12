@@ -141,6 +141,11 @@ export const connectorSetupView = z.object({
   })),
   /** D367: an OAuth sign-in's server (its token endpoint's origin) and scopes, for registering an application for it. */
   signIn: setupSignIn,
+  /**
+   * The scopes allowed at the provider for this way, which its guide's {silo.scopes} stands for: its own, or where it asks
+   * none (a token whose permissions are chosen in the provider's settings), those the other ways ask for.
+   */
+  scopes: z.array(z.string()),
   /** D367: what the person does outside Silo before connecting, from the documentation; its {silo.*} values filled in where shown. */
   guide: setupGuide,
   /**
@@ -148,10 +153,13 @@ export const connectorSetupView = z.object({
    * steps, for the person to choose one (auth, signIn and guide above are the first's); null where it offers one.
    */
   authOptions: z.array(z.object({
-    name: z.string(), label: z.string(), about: z.string(), auth: setupAuth, signIn: setupSignIn, guide: setupGuide, setUp: setupProvision,
+    name: z.string(), label: z.string(), about: z.string(), auth: setupAuth, signIn: setupSignIn, scopes: z.array(z.string()), guide: setupGuide, setUp: setupProvision,
+    cannotSetUp: z.string().nullable(),
   })).nullable(),
   /** D433: what Silo can make at the provider for the person (the first way's); null where it cannot. */
   setUp: setupProvision,
+  /** Why Silo cannot make it (the first way's), where it can for another way or read the tool's pages and found no steps; else null. */
+  cannotSetUp: z.string().nullable(),
 });
 export type ConnectorSetupView = z.infer<typeof connectorSetupView>;
 

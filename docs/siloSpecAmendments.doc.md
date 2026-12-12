@@ -1156,3 +1156,29 @@ Tommy, 11 December 2026, after the HubSpot walk stopped at "crm.objects.emails.r
 - **Asking for it again**: the connection's setup says what it connects without, with "Ask for it
   again". Once emptied the scope is asked for from the next sign-in or setup; reading it again
   (Read it again) brings back what needs it.
+
+
+## Connect guides and "Set it up for me", the same for every connector (D435, 2026-12-12)
+
+Tommy, 12 December 2026, on the three faults the HubSpot walk left (scopes written out in its guide, a step saying the
+return address "must start with https" beside `http://localhost`, and setup steps written for both ways in one run and
+for one in another, with no reason): "yeah work through each". None is HubSpot's alone; each is fixed for every connector.
+
+- **A guide's scopes**: amends 14.9 (D367, D371). A guide names the scopes to allow as `{silo.scopes}`, filled in
+  where it is shown with those the connection asks for now: after a correction, and without those it connects
+  without (D434). The writers were told so already; now whatever they write is held to it. Each version saved
+  (`createManifestVersion`, however it was written) has the scopes its guides list put back as the placeholder, those
+  the version before asked for included, so a retired scope is not left in the text; a version saved before is shown
+  the same way. Only a list is put back (two or more, written as a list, at least one plainly a scope's name) or the
+  one scope a connector asks for: a word that is also a scope ("oauth", "email") in a sentence is left alone.
+- **The scopes a way is given**: the setup view gives each way of signing in the scopes allowed at the provider
+  (`scopes`): its own, or for a way that asks none (a token made in the provider's settings), those the other ways
+  ask for. Its guide's writer is told them; the page fills the placeholder with them and shows them as "Scopes to
+  allow".
+- **The return address**: the guides' writers leave out what a page says the address must be (https, localhost):
+  Silo shows its own beside the steps.
+- **Setup steps for each way**: amends D433. Where Silo sets up one way with the provider's tool and its writer
+  declined another from the same pages, the declined way is asked about once more, given the steps that worked. A
+  way still without steps keeps why (`cannotSetUp` on the way, an everyday sentence; never beside steps), kept
+  through corrections as steps are, and the connection says it where "Set it up for me" would be: "Silo cannot set
+  this way up for you with HubSpot's own tool. … Follow the steps below instead."

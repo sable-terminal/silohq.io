@@ -76,15 +76,15 @@ function RegisterApplication({ tokenOrigin }: { tokenOrigin: string }) {
  * application's client ID and secret. In a build's steps, and in Before you connect.
  */
 export function ApplicationSetup({ setup, readiness }: { setup: Setup; readiness: Output<'getOAuthReadiness'> }) {
-  const scopes = setup.signIn?.scopes.join(' ') ?? '';
-  const fill = (text: string) => text.replaceAll('{silo.redirectUri}', readiness.redirectUri).replaceAll('{silo.scopes}', scopes || 'the scopes below');
+  const scopes = setup.scopes.join(' ');
+  const fill = (text: string) => text.replaceAll('{silo.redirectUri}', readiness.redirectUri).replaceAll('{silo.scopes}', scopes || 'the scopes it needs');
   return (
     <div className={styles.stack} data-grow-host="">
       {setup.guide !== null ? (
         <ol className={styles.plainList} aria-label="Steps at the provider">
           {setup.guide.steps.map((step, i) => (
             <li key={i}>
-              <strong>{i + 1}. {step.title}</strong>
+              <strong>{i + 1}. {fill(step.title)}</strong>
               <p>{fill(step.detail)}</p>
               {step.url !== null ? <a href={step.url} target="_blank" rel="noreferrer noopener">Open {new URL(step.url).host}</a> : null}
             </li>
@@ -110,8 +110,8 @@ export function BeforeYouConnect({ connectionId, setup }: { connectionId: string
     return <p className={styles.muted}>It signs in with {WHOSE[ready!.client]}: nothing to set up first.</p>;
   }
   if (setup.guide === null && !needsApplication) return null;
-  const scopes = setup.signIn?.scopes.join(' ') ?? '';
-  const fill = (text: string) => text.replaceAll('{silo.redirectUri}', ready?.redirectUri ?? 'the return address below').replaceAll('{silo.scopes}', scopes || 'the scopes below');
+  const scopes = setup.scopes.join(' ');
+  const fill = (text: string) => text.replaceAll('{silo.redirectUri}', ready?.redirectUri ?? 'the return address below').replaceAll('{silo.scopes}', scopes || 'the scopes it needs');
   return (
     <Section title="Before you connect" description={needsApplication
       ? 'Register an application with the provider for your organisation, then give its client ID and secret here. Silo uses its own applications only for connectors in its catalogue.'
@@ -121,7 +121,7 @@ export function BeforeYouConnect({ connectionId, setup }: { connectionId: string
           <ol className={styles.plainList} aria-label="Steps">
             {setup.guide.steps.map((step, i) => (
               <li key={i}>
-                <strong>{i + 1}. {step.title}</strong>
+                <strong>{i + 1}. {fill(step.title)}</strong>
                 <p>{fill(step.detail)}</p>
                 {step.url !== null ? <a href={step.url} target="_blank" rel="noreferrer noopener">Open {new URL(step.url).host}</a> : null}
               </li>
@@ -129,6 +129,7 @@ export function BeforeYouConnect({ connectionId, setup }: { connectionId: string
           </ol>
         ) : <Banner tone="info" title="No guide was written for this system">Register an application with the provider, entering the return address below, then give its client ID and secret here.</Banner>}
         {setup.guide?.source != null ? <p className={styles.muted}>From <a href={setup.guide.source} target="_blank" rel="noreferrer noopener">the system's documentation</a>.</p> : null}
+        {!needsApplication && scopes !== '' ? <Value label="Scopes to allow" value={scopes} /> : null}
         {needsApplication ? (
           <>
             <Value label="Return address" value={ready!.redirectUri} />
