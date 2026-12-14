@@ -10,6 +10,8 @@ import { createServer, type Server } from 'node:http';
 import { after, before, describe, test } from 'node:test';
 import { createPrivateKey } from 'node:crypto';
 import { prepareWrites, writeRecords } from '../../src/contracts/connect-runtime/write.contract.ts';
+import { getConnectorSetup } from '../../src/contracts/connect-registry/connector.contract.ts';
+import { getConnection } from '../../src/contracts/connect-registry/connection.contract.ts';
 import { createGrantSigner } from '../../src/services/actions/grants.service.ts';
 import { inTx, uuidv7 } from '../db/harness.helper.ts';
 import { hasGo, startAgentSource, type AgentSource } from './agentSource.helper.ts';
@@ -188,6 +190,16 @@ describe('screen scraping through the Silo Agent (D327)', { skip: !hasGo || brow
     assert.deepEqual([missing!.outcome, missing!.error, missing!.browser], ['failed', { meaning: 'not_found', code: 'browser.http_status' }, { part: 'steps', step: 0, reason: 'http_status', status: 404 }]);
     assert.equal(after!.outcome, 'not_attempted');
     assert.equal(ORDERS[0]!.total, '£1,234.50');
+  });
+
+  test('the connection\'s page has its steps, which hold no login', async () => {
+    const gateway = source.cell.client('gateway');
+    const connection = await gateway.call(getConnection, { params: { connectionId: source.cellHeld } }, source.cell.as(source.root));
+    const setup = await gateway.call(getConnectorSetup, { params: { connectorId: connection.connectorId }, query: { manifestId: connection.manifestId } }, source.cell.as(source.root));
+    assert.equal(setup.browser?.signIn.length, 5);
+    assert.deepEqual(setup.browser?.objects.map((o) => [o.name, o.steps.length, o.record?.length, o.writes.map((w) => w.operation)]), [['orders', 2, 6, ['create', 'update']]]);
+    assert.ok(!JSON.stringify(setup).includes('ledger-secret'));
+    assert.deepEqual(setup.params.map((p) => p.name), ['branch'], 'a parameter the steps fill in is asked for');
   });
 
   test('a login the system does not accept fails at the sign-in step that checks it', async () => {

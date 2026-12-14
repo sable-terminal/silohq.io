@@ -34,6 +34,7 @@ import { hrefWith } from '../../utils/href.util.ts';
 import { useOwningScope } from './owningScope.view.tsx';
 import { NewConnectorDialog } from './newConnector.view.tsx';
 import { Rows, SandboxSecrets } from './buildParts.view.tsx';
+import { RecordingDialog, sayBrowserFailure } from './recording.view.tsx';
 import styles from './connect.view.module.css';
 import { Tutorial } from '../tutorial.view.tsx';
 
@@ -183,6 +184,8 @@ function Editor({ connectorId }: { connectorId: string }) {
   const [step, setStep] = useState<Step | ''>('');
   const [object, setObject] = useState('');
   const [importing, setImporting] = useState(false);
+  const [recording, setRecording] = useState(false);
+  const [poolId, setPoolId] = useState('');
   const [parsed, setParsed] = useState<Doc | undefined>(undefined);
   usePageContext({ scope: { kind: 'page', page: 'connect' }, scopeLabel: connector.data?.name ?? 'Connector editor' });
 
@@ -211,6 +214,9 @@ function Editor({ connectorId }: { connectorId: string }) {
   };
   const objects = Array.isArray(parsed?.['objects']) ? (parsed['objects'] as { name?: unknown }[]).map((o) => String(o.name ?? '')).filter(Boolean) : [];
   const authFields = (((parsed?.['auth'] as { fields?: unknown } | undefined)?.fields) ?? []) as { name: string; kind: string; label: string }[];
+  // A connector reached through the Silo Agent (a browser connector, D327) tries its reads through one of the organisation's pools.
+  const viaAgent = (parsed?.['transport'] as { viaAgent?: unknown } | undefined)?.viaAgent === true;
+  const pools = useQuery('listAgentPools', viaAgent && sandboxId === undefined ? {} : null);
 
   const check = async () => {
     const doc = await toDocument();
@@ -228,7 +234,7 @@ function Editor({ connectorId }: { connectorId: string }) {
     if (sandboxId === undefined && scope === undefined) return;
     const r = await attempt.run({
       body: { connectorId, document: doc as never, object, limit: 10, ...(sandboxId !== undefined ? { connectionId: sandboxId }
-        : { connection: { name: `${connector.data?.name ?? 'Connector'} (test)`, owningScopeId: scope! } }) },
+        : { connection: { name: `${connector.data?.name ?? 'Connector'} (test)`, owningScopeId: scope!, ...(viaAgent && poolId !== '' ? { agentPoolId: poolId } : {}) } }) },
     }, { timeoutMs: 120_000 });
     if (r.ok && sandboxId === undefined) set({ connection: r.data.connection.id });
   };
@@ -256,6 +262,7 @@ function Editor({ connectorId }: { connectorId: string }) {
       meta={latest !== undefined ? <span className={styles.row}><span>Latest version {latest.version}</span><Time value={latest.createdAt} /></span> : <span>No version yet</span>}
       actions={<>
         <Button icon="upload" onClick={() => setImporting(true)}>Start from a description</Button>
+        <Button icon="upload" disabled={yaml === undefined} onClick={() => setRecording(true)}>Start from a recording</Button>
         <Button pending={save.pending} blocked={save.blocked} disabled={yaml === undefined} onClick={() => void saveVersion()}>Save as a version</Button>
         <Button variant="primary" pending={publish.pending} blocked={publish.blocked ?? (sandboxId === undefined ? 'Try it once first: that makes its sandbox connection' : undefined)}
           disabled={yaml === undefined} onClick={() => void publishIt()}>Publish</Button>
@@ -280,15 +287,21 @@ function Editor({ connectorId }: { connectorId: string }) {
               <SelectField label="Test connection" value={sandboxId ?? ''} onChange={(e) => set({ connection: e.target.value })}
                 placeholder={sandboxes.length === 0 ? 'Made on the first try' : undefined} options={sandboxes.map((c) => ({ value: c.id, label: `${c.name} (${c.status})` }))} />
               {sandboxId === undefined ? owning.field : null}
+              {sandboxId === undefined && viaAgent ? (
+                <SelectField label="Silo Agent" value={poolId} onChange={(e) => setPoolId(e.target.value)} required
+                  placeholder={(pools.data?.pools.length ?? 0) === 0 ? 'No agent yet: set one up in Agents' : 'The agent that reaches it'}
+                  options={(pools.data?.pools ?? []).map((p) => ({ value: p.id, label: p.name }))} />
+              ) : null}
               <SelectField label="Object" value={object} onChange={(e) => setObject(e.target.value)} placeholder={objects.length === 0 ? 'Check the manifest to list its objects' : 'Choose an object'}
                 options={objects.map((o) => ({ value: o, label: o }))} />
               <FormActions><Button variant="primary" icon="play" pending={attempt.pending || owning.pending} blocked={attempt.blocked}
-                disabled={object === '' || yaml === undefined || (sandboxId === undefined && !owning.ready)} onClick={() => void tryIt()}>Try it</Button></FormActions>
+                disabled={object === '' || yaml === undefined || (sandboxId === undefined && (!owning.ready || (viaAgent && poolId === '')))} onClick={() => void tryIt()}>Try it</Button></FormActions>
             </div>
             {attempt.error !== undefined ? <ErrorMessage error={attempt.error} /> : null}
             {tried !== undefined ? (
               tried.outcome === 'refused' ? (
-                <Banner tone="warn" title="The system refused the read">{tried.failure?.meaning ?? tried.failure?.code ?? 'It gave no reason.'}</Banner>
+                <Banner tone="warn" title="The system refused the read">{tried.failure?.browser !== undefined ? sayBrowserFailure(tried.failure.browser)
+                  : tried.failure?.meaning ?? tried.failure?.code ?? 'It gave no reason.'}</Banner>
               ) : (
                 <>
                   <p className={styles.muted}>Draft {tried.manifest.version}: {plural(tried.rows.length, 'row')}{tried.stats !== null ? ` from ${plural(tried.stats.pages, 'page')}, ${tried.stats.typeMismatches} type mismatches, ${tried.stats.retries} retries` : ''}.</p>
@@ -320,6 +333,11 @@ function Editor({ connectorId }: { connectorId: string }) {
           </Section>
         </div>
       </div>
+      {recording ? <RecordingDialog open onClose={() => setRecording(false)} document={parsed} onDone={(doc) => {
+        setParsed(doc);
+        setNotes(['From the recording: check its steps, then try it']);
+        void api.call('convertDraft', { body: { to: 'yaml', document: doc as never } }).then((r) => setYaml(r.yaml ?? JSON.stringify(doc, null, 2)), () => setYaml(JSON.stringify(doc, null, 2)));
+      }} /> : null}
       {importing ? <ImportDialog open onClose={() => setImporting(false)} onImported={(doc, n) => {
         setNotes(n);
         setParsed(doc);

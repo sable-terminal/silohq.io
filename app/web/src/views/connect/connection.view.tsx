@@ -44,13 +44,14 @@ import { chosenWay, ChooseSignIn, needsWay, ScopesLeftOut, SetItUp, SignInRefuse
 import { hrefWith } from '../../utils/href.util.ts';
 import { typeHref } from '../../navigation/links.navigation.ts';
 import { goToSignIn } from '../../utils/signInReturn.util.ts';
+import { BrowserStepsTab } from './browserSteps.view.tsx';
 import styles from './connect.view.module.css';
 
 /** What a type's text was found to hold (D400). */
 type TextFinding = Output<'listTextFindings'>['findings'][number];
 
 type Setup = Output<'getConnectorSetup'>;
-type TabId = 'overview' | 'setup' | 'tests' | 'health' | 'stream' | 'access';
+type TabId = 'overview' | 'setup' | 'steps' | 'tests' | 'health' | 'stream' | 'access';
 
 const OAUTH_SIGN_IN = new Set<Setup['auth']['strategy']>(['oauth2_code', 'oauth2_code_pkce']);
 
@@ -574,6 +575,8 @@ export function ConnectionPage({ connectionId }: { connectionId: string }) {
   const tabs: readonly TabDef<TabId>[] = [
     { id: 'overview', label: 'Overview' },
     { id: 'setup', label: 'Settings and credentials', disabled: revoked ? 'A revoked connection keeps no settings or credentials' : undefined },
+    // D327: a browser connection's recorded steps.
+    ...(setup.data?.browser != null ? [{ id: 'steps' as const, label: 'Steps' }] : []),
     { id: 'tests', label: 'Tests and writes' },
     { id: 'health', label: 'Health', count: waiting.data !== undefined && waiting.data.proposals.length > 0 ? waiting.data.proposals.length : undefined },
     { id: 'stream', label: 'Change stream', disabled: permits('readStream')?.message },
@@ -622,6 +625,9 @@ export function ConnectionPage({ connectionId }: { connectionId: string }) {
               <CredentialsForm connection={connection} setup={setup.data} />
             </div>
           )) : null}
+        {tab === 'steps' && setup.data?.browser != null ? (
+          <BrowserStepsTab steps={setup.data.browser} connectorId={connection.connectorId} ownConnector={connection.trustTier === 'private'} />
+        ) : null}
         {tab === 'tests' ? <Tests connection={connection} setup={setup.data} /> : null}
         {tab === 'health' ? <Health connection={connection} /> : null}
         {tab === 'stream' ? <Stream connection={connection} /> : null}

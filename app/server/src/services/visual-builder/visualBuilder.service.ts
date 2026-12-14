@@ -69,12 +69,16 @@ export function createVisualBuilder(deps: VisualBuilderDeps) {
       });
     });
     let read: Awaited<ReturnType<typeof readOnce>> | undefined;
-    let failure: { code: string; meaning: string | null } | null = null;
+    let failure: TryOutput['failure'] = null;
     try {
       read = await readOnce(ctx, connectionId, object, limit);
     } catch (error) {
       if (!isAppError(error)) throw error;
-      failure = { code: error.code, meaning: typeof error.details['meaning'] === 'string' ? error.details['meaning'] : null };
+      const d = error.details;
+      // D327: a browser step's failure says which step, in the sign-in or the object's, and why.
+      const browser = (d['part'] === 'sign_in' || d['part'] === 'steps') && typeof d['step'] === 'number' && typeof d['reason'] === 'string'
+        ? { part: d['part'] as 'sign_in' | 'steps', step: d['step'], reason: d['reason'].slice(0, 40), ...(typeof d['status'] === 'number' ? { status: d['status'] } : {}) } : undefined;
+      failure = { code: error.code, meaning: typeof d['meaning'] === 'string' ? d['meaning'] : null, ...(browser === undefined ? {} : { browser }) };
     }
     await inTransaction(control, ctx.request, async (db) => {
       await probeRunRepo.update(db, probeRunId, {

@@ -137,8 +137,11 @@ export const tryDraft = defineContract({
     rows: z.array(z.record(z.string(), z.json())).max(50),
     stats: z.object({ pages: z.number().int(), sourceRows: z.number().int(), typeMismatches: z.number().int(), retries: z.number().int() }).nullable(),
     pushdown: pushdownSplit.nullable(),
-    /** The source's refusal, by code and meaning. */
-    failure: z.object({ code: z.string(), meaning: z.string().nullable() }).nullable(),
+    /** The source's refusal, by code and meaning; D327, a browser connector's: the step it stopped at (sign-in or the object's) and why. */
+    failure: z.object({
+      code: z.string(), meaning: z.string().nullable(),
+      browser: z.object({ part: z.enum(['sign_in', 'steps']), step: z.int().min(0), reason: z.string().max(40), status: z.int().optional() }).optional(),
+    }).nullable(),
   }),
   maxBodyBytes: 2 * 1024 * 1024,
 });

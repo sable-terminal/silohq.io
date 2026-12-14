@@ -146,7 +146,7 @@ describe('connectors and manifest versions (spec 14.3, 14.8)', () => {
       // D367: no sign-in at a provider, no scopes to allow there, and no guide written for it.
       signIn: null, scopes: [], writeScopes: [], guide: null,
       // D430: one way of signing in, so no choice. D433: nothing Silo can make at the provider for the person.
-      authOptions: null, setUp: null, cannotSetUp: null,
+      authOptions: null, setUp: null, cannotSetUp: null, browser: null,
     });
     assert.equal((await gateway.call(getConnectorSetup, { params: { connectorId }, query: { manifestId: v1.id } }, cell.as(member))).version, '1.0.0');
     await assert.rejects(gateway.call(getConnectorSetup, { params: { connectorId }, query: { manifestId: uuidv7() } }, cell.as(member)), { code: 'connector.no_version' });

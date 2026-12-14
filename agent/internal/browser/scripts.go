@@ -97,7 +97,7 @@ const targetScript = `(H, a) => {
 
 // fillScript readies a field to be typed into: focused, and its value cleared through the
 // element's own setter so a page's framework sees the change. A field typed text into cannot be
-// (a date, a range) is set directly instead, and never with a login.
+// (a date, a range) is set directly instead, and never with a login; a list's option is chosen.
 const fillScript = `(H, a) => {
   const s = H.scope(a.frame);
   if (s && s.bad) return { state: 'invalid' };
@@ -120,6 +120,18 @@ const fillScript = `(H, a) => {
     return { state: 'ready', mode: 'type' };
   }
   const tag = el.tagName.toLowerCase();
+  // A list, as a recording types its choice: the option of that value, or of that label.
+  if (tag === 'select') {
+    if (a.secret) return { state: 'not_editable' };
+    const options = Array.from(el.options);
+    let i = options.findIndex((o) => o.value === a.value);
+    if (i < 0) i = options.findIndex((o) => H.lower(o.text) === H.lower(a.value));
+    if (i < 0) return { state: 'option_missing' };
+    el.selectedIndex = i;
+    el.dispatchEvent(new Event('input', { bubbles: true }));
+    el.dispatchEvent(new Event('change', { bubbles: true }));
+    return { state: 'done' };
+  }
   if (tag !== 'input' && tag !== 'textarea') return { state: 'not_editable' };
   const type = (el.type || '').toLowerCase();
   if (['file', 'checkbox', 'radio', 'submit', 'button', 'image', 'reset', 'hidden'].includes(type)) return { state: 'not_editable' };

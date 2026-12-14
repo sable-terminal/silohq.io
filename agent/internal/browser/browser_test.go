@@ -120,6 +120,9 @@ func (l *legacy) handler() http.Handler {
 		page(w, `<h1 id="number">SO-`+id+`</h1><form method="post"><input name="total" id="total" value="`+total+`">
 			<button id="save" onclick="return confirm('Save it?')">Save</button></form>`)
 	})
+	mux.HandleFunc("/choose", func(w http.ResponseWriter, r *http.Request) {
+		page(w, `<select id="region" onchange="document.getElementById('out').textContent = this.value"><option value="n">North</option><option value="s">South</option></select><p id="out"></p>`)
+	})
 	mux.HandleFunc("/search", func(w http.ResponseWriter, r *http.Request) {
 		if r.Method == http.MethodPost {
 			l.posts.Add(1)
@@ -465,5 +468,26 @@ func TestStepsAreChecked(t *testing.T) {
 	}
 	if Validate([]Step{{Do: "table", Selector: "t", Columns: map[string]Column{"a": {Column: "A"}}}}, false) == nil {
 		t.Fatal("a sign-in read records")
+	}
+}
+
+func TestAFillChoosesAListsOptionByValueOrLabel(t *testing.T) {
+	h := newHarness(t)
+	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+	defer cancel()
+	s := h.open(ctx)
+	s.SetPhase(PhaseRead)
+	if err := s.Run(ctx, []Step{
+		{Do: "goto", URL: h.base + "/choose"},
+		{Do: "fill", Selector: "#region", Value: str("South")},
+		{Do: "expect", Selector: "#out", Text: "s"},
+		{Do: "fill", Selector: "#region", Value: str("n")},
+		{Do: "expect", Selector: "#out", Text: "n"},
+	}, 0, func([]map[string]any) bool { return true }); err != nil {
+		t.Fatal(err)
+	}
+	err := s.Run(ctx, []Step{{Do: "fill", Selector: "#region", Value: str("West"), TimeoutMs: 300}}, 0, func([]map[string]any) bool { return true })
+	if f, ok := err.(*Failure); !ok || f.Reason != ReasonOption {
+		t.Fatalf("got %v", err)
 	}
 }

@@ -2,6 +2,7 @@
 // A tenant creates private connectors only; global catalogue rows arrive by Fleet release
 // or the Silo promotion review (catalogue reference rule, design doc).
 
+import { browserStep } from '../connect/browserSteps.contract.ts';
 import { z } from 'zod';
 import { connectorSchema } from '../../schemas/connect/connector.schema.ts';
 import { AUTH_STRATEGIES, FIELD_TYPES } from '../connect/manifest.contract.ts';
@@ -168,6 +169,17 @@ export const connectorSetupView = z.object({
   setUp: setupProvision,
   /** Why Silo cannot make it (the first way's), where it can for another way or read the tool's pages and found no steps; else null. */
   cannotSetUp: z.string().nullable(),
+  /**
+   * D327: a browser connector's steps, as its connection's page shows them: the sign-in's, and each object's (its read,
+   * its record's page, its writes). They hold no login: a step names the login's username or password, never its value.
+   */
+  browser: z.object({
+    signIn: z.array(browserStep),
+    objects: z.array(z.object({
+      name: z.string(), steps: z.array(browserStep), record: z.array(browserStep).nullable(),
+      writes: z.array(z.object({ operation: z.string(), steps: z.array(browserStep) })),
+    })),
+  }).nullable(),
 });
 export type ConnectorSetupView = z.infer<typeof connectorSetupView>;
 

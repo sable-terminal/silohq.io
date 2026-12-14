@@ -180,3 +180,21 @@
   font-size: var(--text-md);
   font-weight: var(--weight-strong);
 }
+
+/* D327: a recording's steps, each in plain words, with what a typed step types beside it. */
+.recordedSteps {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 0;
+  padding-left: 20px;
+  font-size: var(--text-sm);
+}
+
+.recordedSteps > li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}

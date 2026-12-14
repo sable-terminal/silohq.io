@@ -298,7 +298,7 @@ export async function getOwnManifestDocument(deps: RegistryDeps, ctx: Context, c
   }, { readOnly: true });
 }
 
-/** The version's setup form (W7): declared parameters, auth fields and objects; never a value, never the manifest. */
+/** The version's setup form (W7): declared parameters, auth fields and objects (and D327, a browser connector's steps); never a value, never the manifest. */
 export async function getConnectorSetup(deps: RegistryDeps, ctx: Context, connectorId: string, manifestId: string | undefined): Promise<ConnectorSetupView> {
   return inTransaction(deps.databases.pool('control'), ctx.request, async (db) => {
     const connector = await connectorRepo.findById(db, connectorId);
@@ -322,6 +322,20 @@ export async function getConnectorSetup(deps: RegistryDeps, ctx: Context, connec
       // D430: every way the system offers, each with what it takes, its fields, its sign-in and its steps; none chosen here.
       authOptions: shown.authOptions === undefined ? null
         : shown.authOptions.map((o) => ({ name: o.name, label: o.label, about: o.about, ...signInSetup(shown, o.auth, o.connectGuide) })),
+      // D327: a browser connector's steps, for its connection's page.
+      browser: m.protocol.kind !== 'browser' ? null : {
+        signIn: m.protocol.signIn,
+        objects: m.objects.flatMap((o) => (o.source.kind !== 'browser' ? [] : [{
+          name: o.name, steps: o.source.steps, record: o.source.record ?? null,
+          writes: [
+            ...(['create', 'update', 'updateFull', 'delete', 'upsert'] as const).flatMap((op) => {
+              const steps = o.writes?.[op]?.browser;
+              return steps === undefined ? [] : [{ operation: op, steps }];
+            }),
+            ...(o.writes?.custom ?? []).flatMap((c) => (c.browser === undefined ? [] : [{ operation: c.label ?? c.name, steps: c.browser }])),
+          ],
+        }])),
+      },
     };
   }, { readOnly: true });
 }
