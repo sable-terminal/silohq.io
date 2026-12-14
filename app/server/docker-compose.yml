@@ -13,6 +13,9 @@
 # pubsub     The Pub/Sub emulator: the commercial cell's bus-durable.
 # gcs        fake-gcs-server: the commercial cell's Cloud Storage.
 #            Cloud KMS has no emulator; its tests run in CI on main only.
+# s3auth     SeaweedFS with an identity, so every request's signature is checked: a customer's own
+#            bucket a Silo's files are kept in (D326).                  npm run stores:up
+# azurite    Azurite: a customer's own Azure Blob Storage (D326).       npm run stores:up
 services:
   db:
     image: pgvector/pgvector:pg16
@@ -160,6 +163,30 @@ services:
       interval: 2s
       timeout: 3s
       retries: 30
+
+  # Customers' own stores a Silo's files are kept in (D326), for those tests only: started on request
+  # (npm run stores:up). SeaweedFS with an identity checks every request's AWS Signature Version 4 as
+  # S3 does; Azurite checks Azure's Shared Key. Their credentials are for local use only.
+  s3auth:
+    profiles: ["stores"]
+    image: chrislusf/seaweedfs:4.50
+    command: ["server", "-s3", "-s3.config=/etc/seaweedfs/s3.json", "-dir=/data", "-volume.max=0", "-master.volumeSizeLimitMB=64"]
+    volumes:
+      - ./seaweedfs/s3.json:/etc/seaweedfs/s3.json:ro
+    ports:
+      - "127.0.0.1:58334:8333"
+    healthcheck:
+      test: ["CMD-SHELL", "wget -q -S -O /dev/null http://127.0.0.1:8333/ 2>&1 | grep -q 'HTTP/'"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+
+  azurite:
+    profiles: ["stores"]
+    image: mcr.microsoft.com/azure-storage/azurite:3.35.0
+    command: ["azurite-blob", "--blobHost", "0.0.0.0", "--blobPort", "10000", "--loose"]
+    ports:
+      - "127.0.0.1:50000:10000"
 
   # Customer databases the Silo Agent reaches (its other dialects), for the agent's tests only:
   # started on request (npm run sources:up), never with the rest. Change data capture reads the

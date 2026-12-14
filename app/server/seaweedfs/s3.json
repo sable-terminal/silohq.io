@@ -1,0 +1,9 @@
+{
+  "identities": [
+    {
+      "name": "silo",
+      "credentials": [{ "accessKey": "silo-local-access", "secretKey": "silo-local-secret-for-tests-only" }],
+      "actions": ["Admin", "Read", "Write", "List", "Tagging"]
+    }
+  ]
+}

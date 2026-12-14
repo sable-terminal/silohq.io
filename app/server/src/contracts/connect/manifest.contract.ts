@@ -1094,7 +1094,8 @@ const object = z.strictObject({
     /**
      * D326: a Silo's files may be kept here. The request writing one file whole at {identifier} (a
      * bucket's PUT, an upload endpoint), its bytes the body; {identifier} may also stand in a query
-     * value (an upload naming the object). Over any file of that name.
+     * value (an upload naming the object). Over any file of that name. In put, remove and content,
+     * {path} is the file's name with its slashes kept, each part encoded (S3's and Azure's paths).
      */
     put: requestTemplate.refine((r) => (r.method === 'PUT' || r.method === 'POST') && r.body === undefined, 'a file is put with a PUT or POST, its bytes the body').optional(),
     /** D326: the request removing one file. */

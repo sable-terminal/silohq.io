@@ -114,10 +114,13 @@ export async function place(auth: ManifestAuth, values: OpenedValues, request: P
       }
       const body = request.xml !== undefined ? request.xml.text : request.text !== undefined ? request.text.text
         : request.bytes !== undefined ? Buffer.from(request.bytes.base64, 'base64') : request.body === undefined ? '' : JSON.stringify(request.body);
+      // The content type the request is sent with (D326: Azure's Shared Key signs it, and the body's length).
+      const contentType = request.xml !== undefined ? request.xml.contentType : request.text !== undefined ? request.text.contentType
+        : request.bytes !== undefined ? request.bytes.contentType : request.body === undefined ? '' : 'application/json';
       const signed = await compileExpression('auth.sign', 'cel', auth.sign!.cel).evaluate({
         request: {
           method: request.method, path: request.path, query: request.query, headers: request.headers,
-          body_sha256: sha256(body).toString('hex'),
+          body_sha256: sha256(body).toString('hex'), body_length: Buffer.byteLength(body), content_type: contentType,
         },
         public: pub, secret,
       }, now) as { headers?: Record<string, string>; query?: Record<string, string> };

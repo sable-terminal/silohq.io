@@ -13,6 +13,7 @@
     "db:down": "docker compose down",
     "infra:up": "docker compose up -d --wait redis nats vault s3 pubsub gcs",
     "sources:up": "docker compose --profile sources up -d --wait mysql mssql oracle",
+    "stores:up": "docker compose --profile stores up -d --wait s3auth azurite",
     "db:bootstrap": "node src/db/scripts/bootstrapLocal.script.ts",
     "db:migrate": "node src/db/scripts/migrate.script.ts cell",
     "db:migrate:directory": "node src/db/scripts/migrate.script.ts directory",

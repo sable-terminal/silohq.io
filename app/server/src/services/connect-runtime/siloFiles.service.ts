@@ -76,7 +76,10 @@ function bucketStore(deps: RuntimeDeps, caller: Caller, connection: Connection, 
   };
   const requestOf = (template: NonNullable<typeof files.put>, identifier: string): Pick<PreparedRequest, 'method' | 'path' | 'query' | 'headers'> => ({
     method: template.method,
-    path: expandPath(template.path, params).replace(/\{identifier\}/g, () => encodeURIComponent(identifier)),
+    // {identifier}: the file's name as one encoded segment (Google Cloud Storage's JSON API); {path}: its parts
+    // encoded, the slashes kept (S3 and Azure, whose signatures are over the path as the store reads it).
+    path: expandPath(template.path, params).replace(/\{identifier\}/g, () => encodeURIComponent(identifier))
+      .replace(/\{path\}/g, () => identifier.split('/').map((part) => encodeURIComponent(part)).join('/')),
     query: Object.fromEntries(Object.entries(template.query).map(([k, v]) => [k, String(v).replace(/\{identifier\}/g, () => identifier)])),
     headers: Object.fromEntries(Object.entries(template.headers).map(([k, v]) => [k.toLowerCase(), v])),
   });
