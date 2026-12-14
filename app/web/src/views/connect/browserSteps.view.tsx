@@ -17,15 +17,50 @@ type Step = Steps['signIn'][number];
 
 const OPERATION: Record<string, string> = { create: 'Making a record', update: 'Changing a record', updateFull: 'Replacing a record', delete: 'Removing a record', upsert: 'Making or changing a record' };
 
+const PLACEHOLDER = /\{(params|values|identifier|filter|sort)(?:\.([A-Za-z_][A-Za-z0-9_]{0,62})(?:\.([a-z_]{2,12}))?)?\}/g;
+const FILTER: Record<string, (field: string) => string> = {
+  eq: (f) => `the ${f} asked for`, ne: (f) => `the ${f} to leave out`,
+  lt: (f) => `the ${f} the records should be below`, lte: (f) => `the highest ${f} asked for`,
+  gt: (f) => `the ${f} the records should be above`, gte: (f) => `the lowest ${f} asked for`,
+  contains: (f) => `the text ${f} should contain`, starts_with: (f) => `the text ${f} should start with`,
+};
+
+/** What a placeholder is filled in with, in plain words. */
+function sayPlaceholder(scope: string, name: string | undefined, op: string | undefined): string {
+  switch (scope) {
+    case 'params': return `the ${name ?? ''} setting`;
+    case 'values': return `the record's ${name ?? ''}`;
+    case 'identifier': return "the record's identifier";
+    case 'filter': return FILTER[op ?? '']?.(name ?? '') ?? `the ${name ?? ''} asked for`;
+    default: return `the order by ${name ?? ''}`;
+  }
+}
+
+/** A step's text with what each of its placeholders is filled in with, if it has any. */
+function filled(text: string): string {
+  const said = [...new Set([...text.matchAll(PLACEHOLDER)].map((m) => sayPlaceholder(m[1] ?? '', m[2], m[3])))];
+  return said.length === 0 ? '' : `, filling in ${said.length === 1 ? said[0] : `${said.slice(0, -1).join(', ')} and ${said[said.length - 1]}`}`;
+}
+
+/** A value a step types or chooses: what fills it in, when it is one placeholder; else the value quoted. */
+function sayValue(value: string): { said: string; filling: string } {
+  const whole = new RegExp(`^${PLACEHOLDER.source}$`).exec(value);
+  return whole !== null ? { said: sayPlaceholder(whole[1] ?? '', whole[2], whole[3]), filling: '' } : { said: `"${value}"`, filling: filled(value) };
+}
+
 /** A step as a person reads it. */
 export function sayStep(step: Step): string {
   const inFrame = 'frame' in step && step.frame !== undefined ? ` in the frame ${Array.isArray(step.frame) ? step.frame.join(' › ') : step.frame}` : '';
   const where = ('selector' in step && step.selector !== undefined ? step.text !== undefined ? `"${step.text}" (${step.selector})` : step.selector : '') + inFrame;
   switch (step.do) {
-    case 'goto': return `Open ${step.url}`;
-    case 'fill': return step.login !== undefined ? `Type the login's ${step.login === 'username' ? 'user name' : step.login === 'otp' ? 'one-time code' : 'password'} into ${where}` : `Type "${step.value ?? ''}" into ${where}`;
+    case 'goto': return `Open ${step.url}${filled(step.url)}`;
+    case 'fill': {
+      if (step.login !== undefined) return `Type the login's ${step.login === 'username' ? 'user name' : step.login === 'otp' ? 'one-time code' : 'password'} into ${where}`;
+      const v = sayValue(step.value ?? '');
+      return `Type ${v.said} into ${where}${v.filling}`;
+    }
     case 'click': return `Click ${where}`;
-    case 'select': return `Choose "${step.label ?? step.value ?? ''}" in ${where}`;
+    case 'select': { const v = sayValue(step.label ?? step.value ?? ''); return `Choose ${v.said} in ${where}${v.filling}`; }
     case 'check': return `${step.checked === true ? 'Tick' : step.checked === false ? 'Clear' : `Set (${String(step.checked)})`} ${where}`;
     case 'press': return `Press ${step.key}`;
     case 'wait': return step.gone === true ? `Wait until ${where || `"${step.text ?? ''}"`} has gone` : `Wait for ${where || `"${step.text ?? ''}"`}`;

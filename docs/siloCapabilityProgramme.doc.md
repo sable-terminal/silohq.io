@@ -618,7 +618,8 @@ manifest, versioned and approved with it. Nothing in Silo knows a system: the st
 - **The login stays sealed.** It is sealed to the agent for each piece of work, opened into locked
   memory and typed from there (or given to an HTTP login, once per origin); never put in a script,
   read back or returned. The steps name the login's username or password, never its value.
-- **Nothing else leaves.** No screenshots, no downloads, a fresh profile each run (removed after),
+- **Nothing else leaves.** No screenshots, no downloads but the one export a read's step asks for
+  (ENG-601), a fresh profile each run (removed after),
   dialogs dismissed unless a step accepts them. A failure is reported as the step (in the sign-in or
   the object's steps) and why: not found, what it expected did not show, the system's HTTP status, a
   page outside the connection's addresses, a form a read would send. Never the page's text.
@@ -626,11 +627,34 @@ manifest, versioned and approved with it. Nothing in Silo knows a system: the st
   cell reads them as figures, dates and booleans, a field's format saying what the text leaves open
   (a date's order, a decimal comma).
 
-Limits, stated as they are: a live read is bounded by the step's wall time (60 seconds by default),
-so a large system is copied by a Silo; frames from another origin, windows a page opens, file
-uploads and downloads, and one-time codes from an authenticator are not supported; screen scraping
-runs on Linux and macOS agent hosts, not yet Windows; the systemd drop-in it needs has not yet been
-run on a systemd host.
+The limits first stated, then fixed the same day (Tommy: "fix the limits first"), each its own ENG
+item under ENG-363:
+
+- Frames from another site, and framesets (ENG-599): a step names its frame as a chain; a frame in a
+  process of its own is guarded as the page is and takes its own input. Built (6833722f).
+- Windows a page opens (ENG-600): held, guarded, used by a window step; one that closes itself
+  returns the steps to the first. Built (6833722f).
+- Files (ENG-601): a write uploads (2 MB, on its grant); a read downloads the one file an export
+  gives (up to 200 MB), read as CSV or JSON Lines. Built (6833722f).
+- One-time codes (ENG-602): a login may carry an authenticator secret, sealed with the password; the
+  agent types the TOTP code (RFC 6238). Codes by text or email, and push approvals, are not covered.
+  Built (6833722f).
+- Large systems (ENG-603): steps carry a read's filters and sort ({filter.<field>.<op>}, {sort.<field>},
+  written as the page writes them) and its limit, so live questions and a Silo's watermark polls read
+  part by part. A read that cannot be narrowed is still bounded by the step's wall time. Built (7a39fc98).
+- Windows agent hosts (ENG-604): the browser started with the pipe in the C runtime's inheritance
+  block, in a job object. Built and vetted; to be run on a Windows host at commissioning (45263f36).
+- The systemd drop-in (ENG-605): proven under systemd with the agent's own hardening; its two
+  settings each found needed (45263f36).
+- Silo writes a browser connector itself (ENG-606): Connect a system, "Only its web pages": the
+  agent outlines the pages; Silo writes the sign-in and each table's read from their structure, with
+  no model, then reads, tests and proposes it as any connector. Writes from pages are still recorded
+  (fa43b244).
+- The recording dialog and the Steps tab walked in a browser (ENG-607): a Chrome Recorder export put
+  into a connector in a real browser, the login's typed values never leaving the page or reaching the
+  manifest; a browser connection's Steps tab read with its sign-in, one-time code, table, downloaded
+  export and writes in plain words, and what fills in an address or a form said beside it ("filling
+  in the branch setting, the lowest placed asked for and the order by placed"). Built.
 
 The stages, each its own ENG item under ENG-363:
 
@@ -652,7 +676,7 @@ The stages, each its own ENG item under ENG-363:
    the manifest as the sign-in or an object's read from a table whose columns they name; a new connector
    becomes a browser connector reached through the agent. Try it runs it through a chosen agent and names
    the step a read stopped at. A browser connection's page has a Steps tab, in plain words. A fill chooses a
-   list's option, as the Recorder records it. Not built: Silo's AI writing a browser connector's steps (it
-   cannot see pages behind the customer's firewall), so the route is the developers'.
+   list's option, as the Recorder records it. Silo writing a browser connector's steps itself came after,
+   from the pages its agent outlines (ENG-606).
 5. Docs (ENG-598): the agent's README (its `browser` setting, `browserReadsPost`, the systemd drop-in, what
    it never does), a spec amendment, the service catalogue and the connectivity architecture.

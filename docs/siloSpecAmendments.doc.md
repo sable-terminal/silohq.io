@@ -1262,10 +1262,15 @@ follows connections-are-data (14.5): the steps are the manifest's, versioned and
   connection's reads post forms (`browserReadsPost`). Writes (45.2) run only on the execution grant for
   exactly their steps; each must see the system's confirmation, and Actions reads the record back.
 - **The login (10.7)**: a username and password, sealed to the agent for each piece of work and typed from
-  locked memory; the steps name it, never hold it. No screenshots, no downloads, a fresh profile each run.
+  locked memory; the steps name it, never hold it. No screenshots, no downloads but the one export a read's
+  step asks for, a fresh profile each run.
 - **Where a step fails**: reported as its place (the sign-in's or the object's) and why, never the page's text.
 - **Recording**: a session recorded in Chrome's Recorder (DevTools) is imported in the connector builder, in
   the person's own browser; the login's typed values are dropped, never sent.
-- **Not covered**: frames from another origin, windows a page opens, file uploads and downloads, one-time
-  codes from an authenticator; Windows agent hosts; a live read is bounded by the step's wall time, so a
-  large system is copied by a Silo.
+- **Also covered (the limits first stated, fixed 14 December, ENG-599 to ENG-607)**: frames of another
+  origin and framesets; windows a page opens; a write's file uploads and a read's downloaded export;
+  one-time codes from an authenticator secret sealed with the login; reads narrowed at the source by the
+  steps (filters, sort, limit), so a Silo copies a large system part by part; Windows agent hosts (built,
+  to be run at commissioning); Silo writing a browser connector from the pages it sees through the agent.
+- **Not covered**: codes sent by text or email, and push approvals; writes written from pages (they are
+  recorded); a read the system cannot narrow is bounded by the step's wall time.

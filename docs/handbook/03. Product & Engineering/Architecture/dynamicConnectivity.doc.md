@@ -61,6 +61,7 @@ its OData, SOAP or REST interfaces, or its database.
 | Several at once | A list of system names: Silo finds each one's documentation, writes, asks for keys, tests, and sends one notice (D428) |
 | By hand | The visual builder, with a live test panel |
 | Email fallback | Forwarded notifications, for systems with no API |
+| Its web pages | For a system with only web pages: its address and the Silo Agent on its network; the agent outlines its pages and Silo writes the sign-in and each list's read from their structure, with no model (D327) |
 | A browser recording | For a system with only web pages: a session recorded in Chrome's Recorder, imported in the builder (the login's typed values dropped in the person's own browser), with the table its records are in (D327) |
 
 After the reads, the builder writes from the provider's own pages:
