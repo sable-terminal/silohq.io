@@ -109,6 +109,8 @@ export async function createConnectCell(options: {
   keep?: { name: string; reuse: boolean };
   /** Secrets kept with them, so what they sealed and signed still opens. */
   keys?: CellKeys;
+  /** The credential process's own settings beyond the cell's (D326: a larger request body, for a Silo's kept files). */
+  credentialEnv?: Record<string, string>;
 } = {})
   : Promise<ConnectCell> {
   const h = await createHarness(options.keep === undefined ? {} : { keep: options.keep });
@@ -177,7 +179,9 @@ export async function createConnectCell(options: {
   };
 
   try {
-    await start(credentialService, 'credential', 'test_credential', { KMS_PROVIDER: 'local', KMS_LOCAL_KEY: options.keys?.kmsLocalKey ?? randomBytes(32).toString('base64') });
+    await start(credentialService, 'credential', 'test_credential', {
+      KMS_PROVIDER: 'local', KMS_LOCAL_KEY: options.keys?.kmsLocalKey ?? randomBytes(32).toString('base64'), ...options.credentialEnv,
+    });
     await start(policyService, 'policy', 'test_app');
     for (const e of options.early ?? []) await start(e.definition, e.name, e.login ?? 'test_app', e.extra);
     await start(createAuthService({

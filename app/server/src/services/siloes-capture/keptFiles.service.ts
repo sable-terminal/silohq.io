@@ -32,8 +32,12 @@ export const remoteSiloFiles = (services: ServiceClient): RunSiloFiles => (organ
 
 const UUID = '[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}';
 const SILO_KEY = new RegExp(`^org/(${UUID})/(silo|series)/(${UUID})(?:/(.*))?$`);
-/** The largest file written in pieces (openUpload) for a kept Silo: as large as one kept file. */
-const MAX_BUFFERED = 48 * 1024 * 1024;
+/** Above this a kept Silo's file is written in parts, and read in ranges where one reply cannot carry it. */
+const ONE_REQUEST_BYTES = 32 * 1024 * 1024;
+/** A range read of a large file: well inside one reply. */
+const RANGE_BYTES = 16 * 1024 * 1024;
+/** What says a file was too large to read in one reply: the reply's bound, or the store's own. */
+const TOO_LARGE = new Set(['bound.response_bytes', 'sftp.file_too_large', 'storage.too_large']);
 
 interface Parsed { organisationId: string; family: 'silo' | 'series'; siloId: string; rest: string }
 
@@ -73,7 +77,49 @@ export function keptFilesStore(inner: ObjectStore, deps: { databases: Databases;
   };
   const put = async (p: Parsed, body: Buffer, contentType: string): Promise<void> => {
     if (p.rest === '') throw new TypeError('a kept Silo\'s file is named within the Silo');
-    answer(await run(p, { op: 'put', path: pathOf(p), contentType, contentBase64: body.toString('base64') }), 'put');
+    if (body.length <= ONE_REQUEST_BYTES) {
+      answer(await run(p, { op: 'put', path: pathOf(p), contentType, contentBase64: body.toString('base64') }), 'put');
+      return;
+    }
+    const upload = await parted(p, contentType);
+    try {
+      for (let at = 0; at < body.length; at += upload.partBytes) await upload.send(body.subarray(at, at + upload.partBytes));
+      await upload.finish();
+    } catch (error) {
+      await upload.abort();
+      throw error;
+    }
+  };
+  /** A file written in parts: begun, each part sent in order, finished with the parts' receipts or abandoned. */
+  const parted = async (p: Parsed, contentType: string) => {
+    const path = pathOf(p);
+    const started = answer(await run(p, { op: 'put_start', path, contentType }), 'put_start');
+    const parts: { part: number; receipt: string | null }[] = [];
+    return {
+      partBytes: Math.min(started.partBytes, ONE_REQUEST_BYTES),
+      async send(chunk: Buffer) {
+        const part = parts.length + 1;
+        const sent = answer(await run(p, { op: 'put_part', path, upload: started.upload, part, contentBase64: chunk.toString('base64') }), 'put_part');
+        parts.push({ part, receipt: sent.receipt });
+      },
+      async finish() {
+        answer(await run(p, { op: 'put_finish', path, upload: started.upload, contentType, parts }), 'put_finish');
+      },
+      async abort() {
+        await run(p, { op: 'put_abort', path, upload: started.upload }).catch(() => undefined);
+      },
+    };
+  };
+  /** A file too large for one reply, read in ranges. */
+  const ranged = async (p: Parsed): Promise<Buffer> => {
+    const size = answer(await run(p, { op: 'head', path: pathOf(p) }), 'head').bytes;
+    if (size === null) throw new AppError('not_found', 'object not found', { code: 'storage.not_found' });
+    const chunks: Buffer[] = [];
+    for (let start = 0; start < size; start += RANGE_BYTES) {
+      const end = Math.min(size, start + RANGE_BYTES) - 1;
+      chunks.push(Buffer.from(answer(await run(p, { op: 'get_range', path: pathOf(p), start, end }), 'get_range').contentBase64, 'base64'));
+    }
+    return Buffer.concat(chunks);
   };
   const store: ObjectStore = {
     async put(bucket, key, body, contentType) {
@@ -83,28 +129,54 @@ export function keptFilesStore(inner: ObjectStore, deps: { databases: Databases;
     async openUpload(bucket, key, contentType): Promise<ObjectUpload> {
       const p = await routed(bucket, key);
       if (p === undefined) return inner.openUpload(bucket, key, contentType);
-      // Written whole when finished: the organisation's store takes a file in one request.
-      const chunks: Buffer[] = [];
+      // Held until it is larger than one request takes, then sent in parts as it comes.
+      let held: Buffer[] = [];
+      let heldBytes = 0;
       let bytes = 0;
+      let upload: Awaited<ReturnType<typeof parted>> | undefined;
+      const drain = async (all: boolean) => {
+        const joined = Buffer.concat(held);
+        let at = 0;
+        while (joined.length - at >= upload!.partBytes || (all && at < joined.length)) {
+          await upload!.send(joined.subarray(at, at + upload!.partBytes));
+          at += upload!.partBytes;
+        }
+        held = at >= joined.length ? [] : [joined.subarray(at)];
+        heldBytes = joined.length - Math.min(at, joined.length);
+      };
       return {
         async write(chunk) {
           bytes += chunk.length;
-          if (bytes > MAX_BUFFERED) throw new AppError('bounds', 'a file kept in your own store is at most 48 MiB', { code: 'silo_files.too_large', details: { limit: MAX_BUFFERED } });
-          chunks.push(chunk);
+          held.push(chunk);
+          heldBytes += chunk.length;
+          if (upload === undefined && heldBytes > ONE_REQUEST_BYTES) upload = await parted(p, contentType);
+          if (upload !== undefined) await drain(false);
         },
         async finish() {
-          await put(p, Buffer.concat(chunks), contentType);
+          if (upload === undefined) {
+            await put(p, Buffer.concat(held), contentType);
+          } else {
+            await drain(true);
+            await upload.finish();
+          }
           return { bytes };
         },
         async abort() {
-          chunks.length = 0;
+          held = [];
+          await upload?.abort();
         },
       };
     },
     async get(bucket, key) {
       const p = await routed(bucket, key);
       if (p === undefined) return inner.get(bucket, key);
-      return Buffer.from(answer(await run(p, { op: 'get', path: pathOf(p) }), 'get').contentBase64, 'base64');
+      try {
+        return Buffer.from(answer(await run(p, { op: 'get', path: pathOf(p) }), 'get').contentBase64, 'base64');
+      } catch (error) {
+        // Too large for one reply: read in ranges.
+        if (!TOO_LARGE.has(String((error as { code?: unknown }).code))) throw error;
+        return ranged(p);
+      }
     },
     async getRange(bucket, key, start, end) {
       const p = await routed(bucket, key);

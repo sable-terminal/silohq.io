@@ -6,7 +6,8 @@
 // to be processed; a series Silo's files go to the SFTP server and are read back from there.
 
 import assert from 'node:assert/strict';
-import { createHash, createHmac } from 'node:crypto';
+import { createHash, createHmac, randomBytes } from 'node:crypto';
+import pg from 'pg';
 import { createServer as createHttpServer, type Server as HttpServer } from 'node:http';
 import { after, before, describe, test } from 'node:test';
 import ssh2, { type Connection, type ParsedKey, type Server } from 'ssh2';
@@ -20,6 +21,8 @@ import { createConnectRuntimeService } from '../../src/routes/connect-runtime/in
 import { createImportLoaderService } from '../../src/routes/import-loader/index.route.ts';
 import { createSiloesImportService } from '../../src/routes/siloes-import/index.route.ts';
 import { hostKeyFingerprint } from '../../src/services/credential/sftp.service.ts';
+import { keptFilesStore, remoteSiloFiles } from '../../src/services/siloes-capture/keptFiles.service.ts';
+import type { ObjectKey } from '../../src/infra/objectStorage.infra.ts';
 import { inTx, uuidv7 } from '../db/harness.helper.ts';
 import { S3_SIGV4 } from '../fixtures/s3SigV4.fixture.ts';
 import { createConnectCell, doc, type ConnectCell, type Signed } from './connect.helper.ts';
@@ -246,8 +249,10 @@ before(async () => {
     BIGQUERY_PROJECT_ID: 'silo-test-proj', BIGQUERY_LOCATION: 'europe-west2', IMPORT_LOADER_MAX_ROWS: '100', SILOES_IMPORT_PROCESS_SECONDS: '1',
     SILOES_POSTGRES_PRICE_PER_GIB_MONTH: '0.20', SILOES_STORAGE_PRICE_PER_GIB_MONTH: '0.02',
   };
-  cell = await createConnectCell();
-  await cell.start(createConnectRuntimeService(), 'connect-runtime', 'test_app', env);
+  // A Silo's kept files cross connect-runtime and the credential service: both take bodies as large as a part (operations doc).
+  const bodies = { HTTP_MAX_BODY_BYTES: String(64 * 1024 * 1024) };
+  cell = await createConnectCell({ credentialEnv: bodies });
+  await cell.start(createConnectRuntimeService(), 'connect-runtime', 'test_app', { ...env, ...bodies });
   await cell.start(createImportLoaderService({ bigQuery: bq }), 'import-loader', 'test_app', env);
   await cell.start(createSiloesImportService({ store: memory }), 'siloes-import', 'test_app', env);
   root = await cell.signIn('root@acme.example');
@@ -357,5 +362,35 @@ describe('a Silo\'s files kept in the organisation\'s own bucket or file server 
       body: { connectionId, reason: 'query', step: { object: 'points', filters: [{ field: 'series', op: 'eq', value: 'north' }, { field: 'at', op: 'gte', value: '2026-12-14T00:00:00.000Z' }] } },
     }, cell.as(root));
     assert.deepEqual(read.rows.map((r) => r['value']).sort((a, b) => Number(a) - Number(b)), [10, 11, 12, 13, 14, 15]);
+  });
+
+  test('a file larger than one request goes in parts and comes back in ranges, through the Silo store every service uses', async () => {
+    const siloId = uuidv7();
+    await sql(`insert into siloes.siloes (id, organisation_id, kind, name, purpose, retention_days, location, status, store_ref, created_by,
+                                          files_connection_id, files_folder, store_acknowledged_by, store_acknowledged_at)
+               values ($1, $2, 'import', 'Large files', 'Large files', 30, 'europe-west2', 'provisioning', 'imp_x', $3, $4, 'silo/big', $3, now())`,
+    [siloId, cell.org, root.membershipId, fileServer]);
+    const pool = new pg.Pool({ connectionString: cell.h.url('test_app') });
+    try {
+      const store = keptFilesStore(memory, { databases: { pool: () => pool } as never, run: remoteSiloFiles(cell.client('siloes-import')) });
+      const key = `org/${cell.org}/silo/${siloId}/files/large` as ObjectKey;
+      const large = randomBytes(50 * 1024 * 1024 + 7);
+      await store.put('siloes', key, large, 'application/octet-stream');
+      const held = SFTP_FILES.get(`/home/silo/big/silo_${tail(siloId)}/files~large`);
+      assert.ok(held !== undefined && held.equals(large), 'written whole on the server, from its parts');
+      assert.ok(![...SFTP_FILES.keys()].some((p) => p.endsWith('.silo-part')), 'nothing half written is left');
+      assert.ok((await store.get('siloes', key)).equals(large), 'read back in ranges: more than one reply carries');
+      assert.deepEqual(await store.head('siloes', key), { bytes: large.length, contentType: undefined });
+
+      // Streamed: held until larger than one request, then sent as it comes.
+      const streamed = `org/${cell.org}/silo/${siloId}/files/streamed` as ObjectKey;
+      const upload = await store.openUpload('siloes', streamed, 'application/octet-stream');
+      for (let at = 0; at < large.length; at += 5 * 1024 * 1024) await upload.write(large.subarray(at, at + 5 * 1024 * 1024));
+      assert.deepEqual(await upload.finish(), { bytes: large.length });
+      assert.ok(SFTP_FILES.get(`/home/silo/big/silo_${tail(siloId)}/files~streamed`)?.equals(large), 'the stream is the file');
+      assert.ok(![...memory.objects.keys()].some((k) => k.includes(siloId)), 'nothing of it in Silo\'s storage');
+    } finally {
+      await pool.end();
+    }
   });
 });

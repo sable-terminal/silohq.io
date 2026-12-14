@@ -5,8 +5,8 @@
 // the Range header, the x-ms- headers in order and the resource, the account first.
 //
 // The x-ms- headers a request may carry are this manifest's own (x-ms-blob-type on a put), so they
-// are written in their sorted order here; so are the query parameters a request may carry (comp,
-// prefix, restype). Checked against Azurite (tests/services/siloFilesStores.test.ts).
+// are written in their sorted order here; so are the query parameters a request may carry (blockid,
+// comp, prefix, restype). Checked against Azurite (tests/services/siloFilesStores.test.ts).
 
 export const AZURE_SHARED_KEY = [
   'cel.bind(date, http_date(now),',
@@ -14,6 +14,7 @@ export const AZURE_SHARED_KEY = [
   ' cel.bind(headers, ("x-ms-blob-type" in request.headers ? "x-ms-blob-type:" + request.headers["x-ms-blob-type"] + "\\n" : "")',
   '   + "x-ms-date:" + date + "\\n" + "x-ms-version:" + version,',
   ' cel.bind(resource, "/" + public.account + request.path',
+  '   + ("blockid" in request.query ? "\\nblockid:" + request.query["blockid"] : "")',
   '   + ("comp" in request.query ? "\\ncomp:" + request.query["comp"] : "")',
   '   + ("prefix" in request.query ? "\\nprefix:" + request.query["prefix"] : "")',
   '   + ("restype" in request.query ? "\\nrestype:" + request.query["restype"] : ""),',

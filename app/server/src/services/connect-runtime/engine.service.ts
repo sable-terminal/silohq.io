@@ -105,7 +105,8 @@ export function filesFor(input: {
   return async (operation) => {
     if (operation.kind === 'write' || operation.kind === 'remove') return agentFileWrite(input, operation);
     // D326: a Silo's own files are kept on an SFTP server the cell reaches itself; the agent's file work never writes over a file.
-    if (operation.kind === 'replace' || operation.kind === 'unlink' || (operation.kind === 'read' && operation.range !== undefined)) {
+    if (operation.kind === 'replace' || operation.kind === 'unlink' || operation.kind === 'part' || operation.kind === 'commit'
+      || (operation.kind === 'read' && operation.range !== undefined)) {
       throw new AppError('validation', 'a Silo\'s files are kept on an SFTP server the cell reaches itself, not through a Silo Agent or on a file share', {
         code: 'silo_files.not_through_agent',
       });

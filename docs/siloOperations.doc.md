@@ -193,6 +193,11 @@ Results go to sovereign customers as a standing report, and to Enterprise custom
 
   A change delivery over its quota is refused whole, so a provider retries its webhook and the
   agent keeps the changes in its spool.
+- **Request bodies.** A process takes request bodies up to `HTTP_MAX_BODY_BYTES` (1 MiB by default,
+  at most 64 MiB); an endpoint may only lower it. Processes that take large bodies raise it in their own
+  settings: files, siloes-import, and (D326, a Silo's files kept in the customer's own store) both
+  connect-runtime and credential, to 64 MiB, so a file or a part of up to 32 MiB crosses them. Without
+  it, a kept file over about 700 KB is refused as `bound.request_body_bytes`.
 - **Capacity.** Each cell tracks organisations, connections, agents, WebSockets, live objects,
   executor concurrency, model tokens and pg-control size weekly. At 75% of tested capacity a
   capacity action opens. Tested capacity comes from load tests in a dedicated load cell before

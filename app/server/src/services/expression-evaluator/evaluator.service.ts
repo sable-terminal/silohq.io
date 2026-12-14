@@ -128,6 +128,10 @@ export const BLOCKS: Readonly<Record<ExpressionBlock, Block>> = {
   'bulk.body': { language: 'jsonata', bindings: ['records', 'operation', 'params', 'object', 'job'], result: z.json(), ...BULK_BUDGET },
   'bulk.result': { language: 'jsonata', bindings: ['headers', 'records', 'job'], result: z.json(), ...BULK_BUDGET },
   'bulk.wait': { language: 'cel', inputs: { status: 'int', body: 'dyn' }, result: z.boolean(), ...CEL_DEFAULT },
+  // D326: a file written in parts: the upload's id from the reply that began it (the input, with $headers), and the body
+  // that finishes it, written from its parts ($parts: part, block, receipt; $upload).
+  'files.upload': { language: 'jsonata', bindings: ['headers'], result: z.string().min(1).max(2_048), ...JSONATA_DEFAULT },
+  'files.finish': { language: 'jsonata', bindings: ['parts', 'upload'], result: z.string().min(1).max(4 * 1024 * 1024), ...BULK_BUDGET },
   // Change streams (spec 18.2, 18.6, 18.8). verify holds a secret, so like auth.sign it is
   // evaluated by the credential service only, which compares the two signatures in
   // constant time; signedAt is epoch seconds, for replay protection.

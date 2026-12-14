@@ -77,6 +77,27 @@ const xml = new XMLParser({
   trimValues: true, processEntities: true, htmlEntities: false, ignoreDeclaration: true, ignorePiTags: true,
 });
 
+/**
+ * D326: a reply's body as an expression reads it: XML parsed as feeds are (never with a DOCTYPE),
+ * JSON parsed, anything else its text.
+ */
+export function replyTree(text: string): unknown {
+  const trimmed = text.trim();
+  if (trimmed.startsWith('<')) {
+    if (/<!DOCTYPE|<!ENTITY/i.test(trimmed)) throw refuse('feed_xml_doctype');
+    try {
+      return xml.parse(trimmed);
+    } catch {
+      throw refuse('feed_xml_unreadable');
+    }
+  }
+  try {
+    return trimmed === '' ? null : JSON.parse(trimmed);
+  } catch {
+    return text;
+  }
+}
+
 /** The body decoded into what the records expression reads (see the header). */
 export async function decodeFeed(source: RestSource, body: Buffer): Promise<unknown> {
   const bytes = await unpack(source, body);

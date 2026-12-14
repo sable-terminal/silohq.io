@@ -125,6 +125,10 @@ export function createSftpMediator(deps: { credentials: ConnectionCredentials; t
             // D326: a Silo's own files, kept on the server.
             if (operation.kind === 'replace') return replaceFile(sftp, target.basePath, operation.directory, path, Buffer.from(operation.contentBase64, 'base64'));
             if (operation.kind === 'unlink') return unlinkFile(sftp, path);
+            if (operation.kind === 'part') {
+              return writePart(sftp, target.basePath, operation.directory, path, operation.offset, operation.first, Buffer.from(operation.contentBase64, 'base64'));
+            }
+            if (operation.kind === 'commit') return commitParts(sftp, path);
             if (operation.range !== undefined) return readRange(sftp, path, operation.range, operation.maxBytes);
             const size = await new Promise<number>((resolve, reject) =>
               sftp.stat(path, (error, attrs) => (error ? reject(new AppError('not_found', 'the file is not on the server', { code: 'source.not_found' })) : resolve(attrs.size))));
@@ -250,6 +254,33 @@ async function replaceFile(sftp: Sftp, basePath: string, directory: string, path
     stream.once('close', () => resolve());
     stream.end(content);
   });
+  await renameOver(sftp, part, path);
+  return { kind: 'replace' as const, size: content.length, sha256: sha256Hex(content) };
+}
+
+/** D326: one part of a large file written at its offset beside the file; the first begins it afresh, folders made. */
+async function writePart(sftp: Sftp, basePath: string, directory: string, path: string, offset: number, first: boolean, content: Buffer) {
+  if (first) await makeFolders(sftp, basePath, directory);
+  await new Promise<void>((resolve, reject) => {
+    const stream = sftp.createWriteStream(`${path}.silo-part`, { flags: first ? 'w' : 'r+', start: offset });
+    stream.once('error', () => reject(sourceError('a part could not be written', 'sftp.write_failed', true)));
+    stream.once('close', () => resolve());
+    stream.end(content);
+  });
+  return { kind: 'part' as const, size: content.length };
+}
+
+/** D326: a file written in parts put in place, as a whole file is. */
+async function commitParts(sftp: Sftp, path: string) {
+  const part = `${path}.silo-part`;
+  const size = await new Promise<number>((resolve, reject) =>
+    sftp.stat(part, (error, attrs) => (error ? reject(new AppError('not_found', 'no parts were written for that file', { code: 'source.not_found' })) : resolve(attrs.size))));
+  await renameOver(sftp, part, path);
+  return { kind: 'commit' as const, size };
+}
+
+/** The part file renamed over the file: POSIX rename where the server has it (OpenSSH), otherwise the old file removed first. */
+async function renameOver(sftp: Sftp, part: string, path: string): Promise<void> {
   const renamed = (error: Error | null | undefined, resolve: () => void, reject: (e: unknown) => void) =>
     (error ? reject(sourceError('the file could not be put in place', 'sftp.write_failed', true)) : resolve());
   await new Promise<void>((resolve, reject) => {
@@ -264,7 +295,6 @@ async function replaceFile(sftp: Sftp, basePath: string, directory: string, path
     }
     sftp.unlink(path, () => sftp.rename(part, path, (error) => renamed(error, resolve, reject)));
   });
-  return { kind: 'replace' as const, size: content.length, sha256: sha256Hex(content) };
 }
 
 /** D326: a Silo's file removed whatever it holds; gone already is said. */

@@ -69,6 +69,17 @@ const MANIFESTS = {
         name: 'key', size: 'size', modifiedAt: 'modified', ranges: true,
         content: { method: 'GET', path: `/${bucket}/{path}` }, put: { method: 'PUT', path: `/${bucket}/{path}` }, remove: { method: 'DELETE', path: `/${bucket}/{path}` },
         link: { sign: { cel: S3_PRESIGN } },
+        // S3's multipart upload: begun, each part's ETag kept, finished with the list of parts.
+        parts: {
+          size: 8 * 1024 * 1024,
+          start: { request: { method: 'POST', path: `/${bucket}/{path}`, query: { uploads: '' } }, upload: { jsonata: 'InitiateMultipartUploadResult.UploadId' } },
+          part: { request: { method: 'PUT', path: `/${bucket}/{path}`, query: { partNumber: '{part}', uploadId: '{upload}' } }, receipt: { header: 'etag' } },
+          finish: {
+            request: { method: 'POST', path: `/${bucket}/{path}`, query: { uploadId: '{upload}' } }, contentType: 'application/xml',
+            body: { jsonata: '"<CompleteMultipartUpload>" & $join($parts.("<Part><PartNumber>" & part & "</PartNumber><ETag>" & receipt & "</ETag></Part>")) & "</CompleteMultipartUpload>"' },
+          },
+          abort: { method: 'DELETE', path: `/${bucket}/{path}`, query: { uploadId: '{upload}' } },
+        },
       },
     }],
   }),
@@ -110,6 +121,15 @@ const MANIFESTS = {
         put: { method: 'PUT', path: `/${AZURE.account}/${bucket}/{path}`, headers: { 'x-ms-blob-type': 'BlockBlob' } },
         remove: { method: 'DELETE', path: `/${AZURE.account}/${bucket}/{path}` },
         link: { sign: { cel: AZURE_SAS } },
+        // Azure's blocks: each put by its id, then the list of blocks committed.
+        parts: {
+          size: 8 * 1024 * 1024,
+          part: { request: { method: 'PUT', path: `/${AZURE.account}/${bucket}/{path}`, query: { comp: 'block', blockid: '{block}' } } },
+          finish: {
+            request: { method: 'PUT', path: `/${AZURE.account}/${bucket}/{path}`, query: { comp: 'blocklist' } }, contentType: 'application/xml',
+            body: { jsonata: '"<?xml version=\\"1.0\\" encoding=\\"utf-8\\"?><BlockList>" & $join($parts.("<Latest>" & block & "</Latest>")) & "</BlockList>"' },
+          },
+        },
       },
     }],
   }),
@@ -138,8 +158,10 @@ before(async () => {
   s3.destroy();
   assert.equal((await fetch(`${GCS}/storage/v1/b?project=silo-test`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ name: bucket }) })).status, 200);
   assert.equal((await azure('PUT', `/${AZURE.account}/${bucket}`, { restype: 'container' })).status, 201);
-  cell = await createConnectCell();
-  await cell.start(createConnectRuntimeService(), 'connect-runtime', 'test_app');
+  // A Silo's kept files cross connect-runtime and the credential service: both take bodies as large as a part (operations doc).
+  const bodies = { HTTP_MAX_BODY_BYTES: String(64 * 1024 * 1024) };
+  cell = await createConnectCell({ credentialEnv: bodies });
+  await cell.start(createConnectRuntimeService(), 'connect-runtime', 'test_app', bodies);
   root = await cell.signIn('root@acme.example');
   connections.s3 = await activeConnection(MANIFESTS.s3(), { access_key_id: S3.access, region: S3.region, host: S3.host, secret_access_key: S3.secret });
   connections.gcs = await activeConnection(MANIFESTS.gcs(), {});
@@ -197,6 +219,30 @@ describe('a Silo\'s files kept in real stores: S3, Cloud Storage and Azure Blob 
       assert.deepEqual(await op({ op: 'delete', path }), { op: 'delete', removed: true });
       assert.deepEqual(await op({ op: 'head', path }), { op: 'head', bytes: null });
       await assert.rejects(op({ op: 'get', path }), { code: 'storage.not_found' });
+
+      // A file in parts: begun, three parts sent, finished; then read whole and in part.
+      const large = randomBytes(20 * 1024 * 1024 + 12_345);
+      const big = `files/${uuidv7()}`;
+      if (store === 'gcs') {
+        // Its manifest says no way to write in parts: said so, and nothing is begun.
+        await assert.rejects(op({ op: 'put_start', path: big, contentType: 'application/octet-stream' }), { code: 'silo_files.no_parts' });
+        return;
+      }
+      const started = await op({ op: 'put_start', path: big, contentType: 'application/octet-stream' });
+      assert.ok(started.op === 'put_start' && started.partBytes === 8 * 1024 * 1024);
+      const receipts: { part: number; receipt: string | null }[] = [];
+      for (let at = 0, part = 1; at < large.length; at += started.partBytes, part += 1) {
+        const sent = await op({ op: 'put_part', path: big, upload: started.upload, part, contentBase64: large.subarray(at, at + started.partBytes).toString('base64') });
+        receipts.push({ part, receipt: sent.op === 'put_part' ? sent.receipt : null });
+      }
+      assert.equal(receipts.length, 3);
+      const finished = await op({ op: 'put_finish', path: big, upload: started.upload, contentType: 'application/octet-stream', parts: receipts });
+      assert.deepEqual(finished, { op: 'put_finish', bytes: large.length });
+      const back = await op({ op: 'get', path: big });
+      assert.ok(back.op === 'get' && Buffer.from(back.contentBase64, 'base64').equals(large), 'the parts make the file');
+      const tail = await op({ op: 'get_range', path: big, start: large.length - 100, end: large.length - 1 });
+      assert.ok(tail.op === 'get_range' && Buffer.from(tail.contentBase64, 'base64').equals(large.subarray(large.length - 100)));
+      await op({ op: 'delete', path: big });
     });
   }
 });

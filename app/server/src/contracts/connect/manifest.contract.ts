@@ -1108,6 +1108,22 @@ const object = z.strictObject({
      * service alone, as auth.sign is, with request.seconds how long the link lasts (at most maxSeconds).
      */
     link: z.strictObject({ sign: celExpression, maxSeconds: z.int().min(60).max(604_800).default(3_600) }).optional(),
+    /**
+     * D326: a large file written in parts (S3's multipart upload, which Google Cloud Storage's XML API
+     * shares; Azure's blocks). start begins one, its upload id read from the reply by an expression
+     * (absent where none is needed); each part is a request whose body is the part's bytes, with
+     * {upload}, {part} (from 1) and {block} (a fixed-width id, base64) in its path or query, its receipt
+     * read from a header (S3's ETag); finish sends a body an expression writes from the parts
+     * ($parts: part, block, receipt; $upload), and abort abandons one.
+     */
+    parts: z.strictObject({
+      /** Bytes in every part but the last (S3 takes 5 MiB at the least). */
+      size: z.int().min(1024 * 1024).max(32 * 1024 * 1024).default(16 * 1024 * 1024),
+      start: z.strictObject({ request: requestTemplate, upload: jsonataExpression }).optional(),
+      part: z.strictObject({ request: requestTemplate, receipt: z.strictObject({ header: z.string().regex(/^[A-Za-z0-9-]{1,100}$/) }).optional() }),
+      finish: z.strictObject({ request: requestTemplate, body: jsonataExpression, contentType: z.enum(['application/xml', 'text/plain; charset=utf-8']) }),
+      abort: requestTemplate.optional(),
+    }).optional(),
   }).optional(),
   relationships: z.array(z.strictObject({
     field: name,
@@ -1635,6 +1651,9 @@ export const manifestSchema = z.strictObject({
       if ((o.files.put === undefined) !== (o.files.remove === undefined)) {
         ctx.addIssue({ code: 'custom', path: at('files'), message: 'a place a Silo\'s files are kept both puts and removes them' });
       }
+      if (o.files.parts !== undefined && o.files.put === undefined) {
+        ctx.addIssue({ code: 'custom', path: at('files', 'parts'), message: 'a file is written in parts where it is also put whole' });
+      }
       if (o.files.link !== undefined && m.auth.strategy !== 'expression') {
         ctx.addIssue({ code: 'custom', path: at('files', 'link'), message: 'a read link is signed by an expression, with the expression strategy\'s fields' });
       }
@@ -1946,6 +1965,8 @@ export const EXPRESSION_BLOCKS = [
   'chain.patch', 'chain.value', 'chain.until', 'chain.merge',
   // D437: a bulk write's request body, what is read from a response (outcomes, a job's id), and whether a job is done.
   'bulk.body', 'bulk.result', 'bulk.wait',
+  // D326: a file written in parts: its upload's id from the reply that began it, and the body that finishes it.
+  'files.upload', 'files.finish',
 ] as const;
 export type ExpressionBlock = (typeof EXPRESSION_BLOCKS)[number];
 
@@ -1991,8 +2012,10 @@ export function manifestExpressions(m: Manifest): ManifestExpression[] {
     if (o.source.kind === 'mqtt') jsonata('source.decode', o.source.decode, `${at}.source.decode`);
     if (o.source.kind === 'hl7v2') jsonata('source.hl7', o.source.decode, `${at}.source.decode`);
     o.writes?.custom.forEach((c, j) => jsonata('write.body', c.body, `${at}.writes.custom.${j}.body`));
-    // D326: a read link is signed as a request is, by the credential service alone.
+    // D326: a read link is signed as a request is, by the credential service alone; a file in parts, read and written.
     cel('auth.sign', o.files?.link?.sign, `${at}.files.link.sign`);
+    jsonata('files.upload', o.files?.parts?.start?.upload, `${at}.files.parts.start.upload`);
+    jsonata('files.finish', o.files?.parts?.finish.body, `${at}.files.parts.finish.body`);
     o.pushdown.filters.forEach((f, j) => cel('pushdown.filter', f.patch, `${at}.pushdown.filters.${j}.patch`));
     o.pushdown.sort.forEach((s, j) => cel('pushdown.sort', s.patch, `${at}.pushdown.sort.${j}.patch`));
     cel('pushdown.limit', o.pushdown.limit?.patch, `${at}.pushdown.limit.patch`);

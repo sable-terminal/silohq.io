@@ -28,6 +28,8 @@ import { siloRepo } from '../../repos/siloes/index.repo.ts';
 import { AppError, isAppError } from '../../utils/errors.util.ts';
 import { SourceError } from './engine.service.ts';
 import { expandPath } from './protocols/rest/rest.protocol.ts';
+import { replyTree } from './protocols/rest/feed.protocol.ts';
+import { compileExpression } from '../expression-evaluator/evaluator.service.ts';
 import { readObject, type RuntimeDeps } from './read.service.ts';
 import { load, type Caller } from './write.service.ts';
 
@@ -42,7 +44,19 @@ interface FilesStore {
   list(prefix: string, limit: number): Promise<string[]>;
   /** A short-lived link to read one file, where the store signs them. */
   link(path: string, seconds: number): Promise<{ url: string; expiresAt: string }>;
+  /** A file too large for one request, in parts: begun (with how large each part is but the last), sent, finished or abandoned. */
+  start(path: string, contentType: string): Promise<{ upload: string; partBytes: number }>;
+  part(path: string, upload: string, part: number, bytes: Buffer): Promise<string | null>;
+  finish(path: string, upload: string, parts: { part: number; receipt: string | null }[], contentType: string): Promise<number>;
+  abort(path: string, upload: string): Promise<boolean>;
 }
+
+const noParts = (): AppError => new AppError('bounds',
+  'this file is too large to write in one request, and the store\'s connection says no way to write one in parts (files.parts)', { code: 'silo_files.no_parts' });
+/** Azure's block ids are base64 of strings all the same length. */
+const blockOf = (part: number): string => Buffer.from(`silo-part-${String(part).padStart(6, '0')}`, 'utf8').toString('base64');
+/** The size of each part an SFTP server takes. */
+const SFTP_PART_BYTES = 16 * 1024 * 1024;
 
 const noLink = (): AppError =>
   new AppError('unavailable', 'this store signs no read links: the file opens in the reply', { code: 'silo_files.no_link' });
@@ -134,7 +148,51 @@ function bucketStore(deps: RuntimeDeps, caller: Caller, connection: Connection, 
       return deps.services.call(signConnectionLink, { body: { connectionId: connection.id, object: object.name, identifier: at(path), seconds } },
         { request: caller.request, correlationId: caller.correlationId, signal: caller.signal });
     },
+    async start(path) {
+      const parts = files.parts;
+      if (parts === undefined) throw noParts();
+      if (parts.start === undefined) return { upload: 'blocks', partBytes: parts.size };
+      const base = requestOf(parts.start.request, at(path));
+      const response = await send('mutation', base);
+      if (response.status < 200 || response.status >= 300) throw failedWith(response.status);
+      const upload = await compileExpression('files.upload', 'jsonata', parts.start.upload.jsonata)
+        .evaluate({ input: replyTree(bytesOf(response).toString('utf8')), headers: response.headers }, new Date());
+      return { upload: String(upload), partBytes: parts.size };
+    },
+    async part(path, upload, part, bytes) {
+      const parts = files.parts;
+      if (parts === undefined) throw noParts();
+      const base = withUpload(requestOf(parts.part.request, at(path)), upload, part);
+      const response = await send('mutation', { ...base, bytes: { base64: bytes.toString('base64'), contentType: 'application/octet-stream' } });
+      if (response.status < 200 || response.status >= 300) throw failedWith(response.status);
+      const header = parts.part.receipt?.header.toLowerCase();
+      return header === undefined ? null : response.headers[header] ?? null;
+    },
+    async finish(path, upload, done) {
+      const parts = files.parts;
+      if (parts === undefined) throw noParts();
+      const body = await compileExpression('files.finish', 'jsonata', parts.finish.body.jsonata).evaluate({
+        input: null, parts: [...done].sort((a, b) => a.part - b.part).map((p) => ({ part: p.part, block: blockOf(p.part), receipt: p.receipt })), upload,
+      }, new Date()) as string;
+      const base = withUpload(requestOf(parts.finish.request, at(path)), upload, 0);
+      const response = await send('mutation', { ...base, text: { text: body, contentType: parts.finish.contentType } });
+      if (response.status < 200 || response.status >= 300) throw failedWith(response.status);
+      return (await list(path, 10_000)).find((f) => f.path === path)?.size ?? 0;
+    },
+    async abort(path, upload) {
+      const parts = files.parts;
+      if (parts?.abort === undefined) return false;
+      const response = await send('mutation', withUpload(requestOf(parts.abort, at(path)), upload, 0));
+      return response.status >= 200 && response.status < 300;
+    },
   };
+}
+
+/** {upload}, {part} and {block} in a part request's path and query. */
+function withUpload<T extends Pick<PreparedRequest, 'path' | 'query'>>(request: T, upload: string, part: number): T {
+  const fill = (text: string, encode: boolean) => text.replace(/\{upload\}/g, () => (encode ? encodeURIComponent(upload) : upload))
+    .replace(/\{part\}/g, () => String(part)).replace(/\{block\}/g, () => (encode ? encodeURIComponent(blockOf(part)) : blockOf(part)));
+  return { ...request, path: fill(request.path, true), query: Object.fromEntries(Object.entries(request.query).map(([k, v]) => [k, fill(v, false)])) };
 }
 
 /** Between a path's parts on an SFTP server, where the Silo's files are one folder: never in a part. */
@@ -190,6 +248,20 @@ function sftpStore(deps: RuntimeDeps, caller: Caller, connection: Connection, ma
     },
     // An SFTP server serves no links.
     link: async () => { throw noLink(); },
+    // Parts written at their offsets beside the file, then put in place.
+    start: async () => ({ upload: 'sftp', partBytes: SFTP_PART_BYTES }),
+    async part(path, _upload, part, bytes) {
+      await call('mutation', { kind: 'part', directory: root, name: flat(path), offset: (part - 1) * SFTP_PART_BYTES, first: part === 1, contentBase64: bytes.toString('base64') });
+      return null;
+    },
+    async finish(path) {
+      const out = await call('mutation', { kind: 'commit', directory: root, name: flat(path) });
+      return out.kind === 'commit' ? out.size : 0;
+    },
+    async abort(path) {
+      const out = await call('mutation', { kind: 'unlink', directory: root, name: `${flat(path)}.silo-part` });
+      return out.kind === 'unlink' && out.outcome === 'removed';
+    },
   };
 }
 
@@ -218,7 +290,7 @@ export async function runSiloFiles(deps: RuntimeDeps, caller: Caller, siloId: st
     throw new AppError('conflict', 'the Silo is disabled', { code: 'silo_files.silo_disabled' });
   }
   const { connection, manifest } = await load(deps, caller, silo.filesConnectionId, false);
-  if (operation.op === 'put') {
+  if (operation.op === 'put' || operation.op === 'put_start' || operation.op === 'put_part' || operation.op === 'put_finish') {
     if (silo.status === 'purging' || silo.status === 'disabled') throw new AppError('conflict', 'the Silo is being purged', { code: 'silo_files.silo_purging' });
     if (!connection.writesEnabled) {
       throw new AppError('forbidden', 'the store\'s connection has not earned writes: its write class has not passed (spec 17.1)', { code: 'write.not_enabled' });
@@ -236,6 +308,10 @@ export async function runSiloFiles(deps: RuntimeDeps, caller: Caller, siloId: st
     case 'delete': return { op: 'delete', removed: await store.delete(operation.path) };
     case 'list': return { op: 'list', paths: await store.list(operation.prefix, operation.limit) };
     case 'link': return { op: 'link', ...await store.link(operation.path, operation.seconds) };
+    case 'put_start': return { op: 'put_start', ...await store.start(operation.path, operation.contentType) };
+    case 'put_part': return { op: 'put_part', receipt: await store.part(operation.path, operation.upload, operation.part, Buffer.from(operation.contentBase64, 'base64')) };
+    case 'put_finish': return { op: 'put_finish', bytes: await store.finish(operation.path, operation.upload, operation.parts, operation.contentType) };
+    case 'put_abort': return { op: 'put_abort', abandoned: await store.abort(operation.path, operation.upload) };
   }
 }
 

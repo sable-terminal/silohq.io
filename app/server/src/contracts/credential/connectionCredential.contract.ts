@@ -61,7 +61,8 @@ export const preparedRequest = z.strictObject({
   /** D437: a plain body instead (the CSV or lines of JSON an import job takes): its text, sent as is, with its content type. */
   text: z.strictObject({
     text: z.string().max(PLAIN_BODY_CHARS),
-    contentType: z.enum(['text/csv; charset=utf-8', 'text/csv', 'application/x-ndjson', 'text/plain; charset=utf-8']),
+    // D326: application/xml finishes a file written in parts (S3's list of parts, Azure's list of blocks).
+    contentType: z.enum(['text/csv; charset=utf-8', 'text/csv', 'application/x-ndjson', 'text/plain; charset=utf-8', 'application/xml']),
   }).optional(),
   /** D326: a file's bytes instead (a file of a Silo kept in a bucket), sent as they are, with their content type. */
   bytes: z.strictObject({
@@ -168,8 +169,10 @@ export const sealAgentCredentials = defineContract({
 export const SFTP_MAX_LIST_ENTRIES = 10_000;
 /** The largest file a write drops (D350): 10 MiB. */
 export const SFTP_MAX_WRITE_BYTES = 10 * 1024 * 1024;
-/** D326: the largest file of a Silo kept on the server (a Silo's file, a series' file): 48 MiB. */
+/** D326: the largest file of a Silo kept on the server written in one request: 48 MiB; a larger one goes in parts. */
 export const SFTP_MAX_REPLACE_BYTES = 48 * 1024 * 1024;
+/** D326: the largest part of a file written in parts. */
+export const SFTP_MAX_PART_BYTES = 32 * 1024 * 1024;
 const sftpDirectory = z.string().min(1).max(500).regex(/^(?!.*(^|\/)\.\.(\/|$))[A-Za-z0-9._ -]+(\/[A-Za-z0-9._ -]+)*$/);
 const sftpName = z.string().min(1).max(255).regex(/^[^/\\\u0000]+$/).refine((n) => n !== '.' && n !== '..');
 export const sendSftpRequest = defineContract({
@@ -198,6 +201,16 @@ export const sendSftpRequest = defineContract({
       z.strictObject({ kind: z.literal('replace'), directory: sftpDirectory, name: sftpName, contentBase64: z.base64().max(Math.ceil(SFTP_MAX_REPLACE_BYTES / 3) * 4) }),
       /** D326: a file of a Silo kept on the server removed, whatever it holds; gone already is said. */
       z.strictObject({ kind: z.literal('unlink'), directory: sftpDirectory, name: sftpName }),
+      /**
+       * D326: one part of a large file, written at its offset beside the file (the first part begins it,
+       * its folders made where missing); commit puts it in place.
+       */
+      z.strictObject({
+        kind: z.literal('part'), directory: sftpDirectory, name: sftpName, offset: z.int().min(0), first: z.boolean(),
+        contentBase64: z.base64().max(Math.ceil(SFTP_MAX_PART_BYTES / 3) * 4),
+      }),
+      /** D326: a file written in parts put in place, over any of that name. */
+      z.strictObject({ kind: z.literal('commit'), directory: sftpDirectory, name: sftpName }),
     ]),
   }),
   response: z.discriminatedUnion('kind', [
@@ -208,6 +221,8 @@ export const sendSftpRequest = defineContract({
     z.object({ kind: z.literal('remove'), outcome: z.enum(['removed', 'gone', 'changed']) }),
     z.object({ kind: z.literal('replace'), size: z.int().min(0), sha256: z.string() }),
     z.object({ kind: z.literal('unlink'), outcome: z.enum(['removed', 'gone']) }),
+    z.object({ kind: z.literal('part'), size: z.int().min(0) }),
+    z.object({ kind: z.literal('commit'), size: z.int().min(0) }),
   ]),
   maxBodyBytes: 72 * 1024 * 1024,
 });

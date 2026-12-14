@@ -15,8 +15,10 @@ import { z } from 'zod';
 import { recordValue } from '../../utils/recordValue.util.ts';
 import { defineContract } from '../endpoint.contract.ts';
 
-/** The largest file of a Silo kept in a customer's store: 48 MiB, above the import bound. */
+/** The largest file of a Silo kept in a customer's store sent or read in one request: 48 MiB; a larger one goes in parts. */
 export const SILO_FILE_MAX_BYTES = 48 * 1024 * 1024;
+/** The largest part of a file written in parts, and of a range read. */
+export const SILO_FILE_PART_MAX_BYTES = 32 * 1024 * 1024;
 const base64Of = (bytes: number) => z.base64().max(Math.ceil(bytes / 3) * 4);
 
 /** A path within the Silo, as its object keys have it: identifier parts. */
@@ -40,6 +42,20 @@ export const siloFileOperation = z.discriminatedUnion('op', [
   z.strictObject({ op: z.literal('list'), prefix: z.union([z.literal(''), siloFilePath]), limit: z.int().min(1).max(10_000) }),
   /** A short-lived link to read one file, where the store signs them (its manifest's files.link). */
   z.strictObject({ op: z.literal('link'), path: siloFilePath, seconds: z.int().min(60).max(604_800) }),
+  /**
+   * A file too large for one request, written in parts: begun (the store says how large each part is
+   * but the last), each part sent in order from 1, then finished with the parts' receipts, or abandoned.
+   */
+  z.strictObject({ op: z.literal('put_start'), path: siloFilePath, contentType: z.string().min(3).max(200) }),
+  z.strictObject({
+    op: z.literal('put_part'), path: siloFilePath, upload: z.string().min(1).max(2_048), part: z.int().min(1).max(10_000),
+    contentBase64: recordValue(base64Of(SILO_FILE_PART_MAX_BYTES)),
+  }),
+  z.strictObject({
+    op: z.literal('put_finish'), path: siloFilePath, upload: z.string().min(1).max(2_048), contentType: z.string().min(3).max(200),
+    parts: z.array(z.strictObject({ part: z.int().min(1).max(10_000), receipt: z.string().max(1_024).nullable() })).min(1).max(10_000),
+  }),
+  z.strictObject({ op: z.literal('put_abort'), path: siloFilePath, upload: z.string().min(1).max(2_048) }),
 ]);
 export type SiloFileOperation = z.output<typeof siloFileOperation>;
 
@@ -52,6 +68,10 @@ export const siloFileAnswer = z.discriminatedUnion('op', [
   z.object({ op: z.literal('delete'), removed: z.boolean() }),
   z.object({ op: z.literal('list'), paths: z.array(z.string()) }),
   z.object({ op: z.literal('link'), url: z.string(), expiresAt: z.string() }),
+  z.object({ op: z.literal('put_start'), upload: z.string(), partBytes: z.int().min(1) }),
+  z.object({ op: z.literal('put_part'), receipt: z.string().nullable() }),
+  z.object({ op: z.literal('put_finish'), bytes: z.int().min(0) }),
+  z.object({ op: z.literal('put_abort'), abandoned: z.boolean() }),
 ]);
 export type SiloFileAnswer = z.output<typeof siloFileAnswer>;
 
