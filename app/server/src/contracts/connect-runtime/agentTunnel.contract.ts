@@ -15,6 +15,7 @@
 //
 // Frames are newline-delimited JSON, one object per line, at most MAX_FRAME_BYTES each.
 
+import { BROWSER_STEP_REASONS, BROWSER_UNAVAILABLE } from '../connect/browserSteps.contract.ts';
 import { z } from 'zod';
 import { semver } from '../fleet-control/release.contract.ts';
 import { recordValue } from '../../utils/recordValue.util.ts';
@@ -47,7 +48,9 @@ export type HeartbeatFrame = z.infer<typeof heartbeatFrame>;
 
 export const WORK_KINDS = ['ping', 'sql.read', 'sql.transaction', 'discovery.scan', 'http.send', 'mqtt.snapshot', 'opcua.read', 'opcua.history', 'opcua.probe', 'opcua.write', 'opcua.call', 'mqtt.publish', 'files.list', 'files.read', 'sftp.list', 'sftp.read', 'mllp.send',
   // D350: files dropped and withdrawn, on their grant.
-  'files.write', 'sftp.write'] as const;
+  'files.write', 'sftp.write',
+  // D327: a recorded browser session's reads, and its writes on their grant.
+  'browser.run'] as const;
 
 /**
  * Why an agent did not take the login the cell sealed for a piece of work (spec 10.7): it has no
@@ -190,16 +193,21 @@ export const resultFrame = z.discriminatedUnion('type', [
     type: z.literal('error'),
     /** source_unreachable, timeout, bounds, integrity, or the source's own refusal. */
     category: z.enum(['source_unreachable', 'timeout', 'bounds', 'integrity', 'source_refused', 'row_count_mismatch', 'grant_refused',
-      'login_refused', 'target_refused', 'actuation_refused', 'internal']),
+      'login_refused', 'target_refused', 'actuation_refused', 'internal',
+      // D327: a browser session's step did not do what it says: which (index), and why (reason).
+      'step_failed']),
     /**
      * grant_refused: why the agent refused the write's execution grant (spec 10.4); login_refused:
      * why it did not take the sealed login or key (spec 10.7); source_refused: why an industrial server refused (20.2, 20.3).
      */
-    reason: z.union([z.enum(GRANT_REFUSALS), z.enum(LOGIN_REFUSALS), z.enum(SOURCE_REFUSALS), z.enum(ACTUATION_REFUSALS)]).optional(),
+    reason: z.union([z.enum(GRANT_REFUSALS), z.enum(LOGIN_REFUSALS), z.enum(SOURCE_REFUSALS), z.enum(ACTUATION_REFUSALS),
+      z.enum(BROWSER_STEP_REASONS), z.enum(BROWSER_UNAVAILABLE)]).optional(),
     /** The source's SQLSTATE, never its message text. */
     sqlstate: z.string().regex(/^[0-9A-Z]{5}$/).optional(),
     index: z.int().min(0).optional(),
     rows: z.int().min(0).optional(),
+    /** step_failed with reason http_status: the system's answer. */
+    httpStatus: z.int().min(100).max(599).optional(),
   }),
   // discovery.scan: what the scan did, as it goes, then its end (contracts/discovery/scan.contract.ts).
   scanProbe, scanFinding, scanEnd,

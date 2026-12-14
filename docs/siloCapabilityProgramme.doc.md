@@ -586,3 +586,61 @@ hold the Action ledger there, or a kept Warehouse may (one of them). The page sa
 Silo Agent" and, without Silo's BigQuery, offers the Warehouse only the organisation's own store. Proven
 by running the kept-Warehouse suite with connect-runtime and the Warehouse services as the sovereign
 build.
+
+## D327: screen scraping (from 14 December 2026)
+
+Tommy: "add screen scraping for worst case" (28 November); built from ENG-363 on 14 December. For a
+system with no API, database or file to read or write, and only then: its own web pages, used as a
+person uses them, by a recorded browser session the Silo Agent runs on the customer's network.
+
+**A protocol like any other, so a connection is data.** A browser connection's manifest names the
+system's web address, the steps that sign in, and for each object the steps that read its records
+(a page's table, its repeated elements, or single values) and, optionally, those that read one record
+by its identifier; a write's steps fill and submit the system's own forms. The steps are kept in the
+manifest, versioned and approved with it. Nothing in Silo knows a system: the steps do.
+
+- **The browser is the customer's.** The agent's owner installs a Chromium-based browser on its host
+  (Chrome, Chromium or Edge, updated as the host updates) and names it in the agent's configuration;
+  without it no session runs. The agent drives it headless over the DevTools protocol on a pipe (its
+  descriptors 3 and 4), never a debugging port another process could reach, with no library: the
+  agent speaks the protocol itself.
+- **Where it may go.** Only the origins the connection names, each on a host the agent's owner
+  allows (`targets`). Two guards that do not depend on each other: the browser's resolver knows only
+  those hosts (pinned to the address the agent checked where a host is allowed by its network, every
+  other name and address not found, no proxy), and every request the page, its frames and its
+  workers make is held and checked before it goes. WebSocket, WebTransport, WebRTC, service and
+  shared workers are off; a window a page opens is closed before it loads.
+- **A read cannot write.** After its sign-in, a read sends only GET requests: a form that would post
+  is refused and the step fails as read-only, unless the agent's owner lets that connection's reads
+  post forms (for systems whose every page is a form posted back). A write runs only on the
+  execution grant actions signs for exactly its steps, and each write's expect steps must see the
+  system's own confirmation; the record is then read back and compared, as for any connector.
+- **The login stays sealed.** It is sealed to the agent for each piece of work, opened into locked
+  memory and typed from there (or given to an HTTP login, once per origin); never put in a script,
+  read back or returned. The steps name the login's username or password, never its value.
+- **Nothing else leaves.** No screenshots, no downloads, a fresh profile each run (removed after),
+  dialogs dismissed unless a step accepts them. A failure is reported as the step (in the sign-in or
+  the object's steps) and why: not found, what it expected did not show, the system's HTTP status, a
+  page outside the connection's addresses, a form a read would send. Never the page's text.
+- **Values as people read them.** A page shows "£1,234.50", "(20.00)", "14/12/2026" and "Yes"; the
+  cell reads them as figures, dates and booleans, a field's format saying what the text leaves open
+  (a date's order, a decimal comma).
+
+Limits, stated as they are: a live read is bounded by the step's wall time (60 seconds by default),
+so a large system is copied by a Silo; frames from another origin, windows a page opens, file
+uploads and downloads, and one-time codes from an authenticator are not supported; screen scraping
+runs on Linux and macOS agent hosts, not yet Windows; the systemd drop-in it needs has not yet been
+run on a systemd host.
+
+The stages, each its own ENG item under ENG-363:
+
+1. The agent runs a recorded browser session (ENG-594). Built 14 December (a40660ad): `browser.run`,
+   the guards above, the steps (goto, fill, click, select, check, press, wait, expect, dialog, table
+   and list with next pages, read), proven on Chrome (macOS) and Chromium (Debian, its sandbox on, as
+   an unprivileged user) against a small system served in the tests.
+2. A browser connection's reads (ENG-595): the manifest's protocol, steps and checks at save, the
+   read engine through the agent, a record by its identifier from its own page, values typed.
+3. Writes, on a grant, verified (ENG-596).
+4. Recording a session, and trying it (ENG-597): a recording made in Chrome's own Recorder imported
+   into steps, the login's typed values dropped; the connection's page shows the steps and runs them.
+5. Docs and the setup guide (ENG-598).

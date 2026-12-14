@@ -3,6 +3,7 @@
 // the registry runs these at save, beside the schema and the expression checks.
 
 import type { AuthStrategy, Manifest } from '../../../contracts/connect/manifest.contract.ts';
+import { browserChecks } from './browser/checks.protocol.ts';
 import { graphqlChecks } from './graphql/checks.protocol.ts';
 import { odataChecks } from './odata/checks.protocol.ts';
 import { soapChecks } from './soap/checks.protocol.ts';
@@ -46,6 +47,8 @@ const STRATEGIES: Readonly<Record<Manifest['protocol']['kind'], readonly AuthStr
   mqtt: ['none', 'username_password'],
   // The server's user login, sealed to the agent for one piece of work; anonymous otherwise.
   opc_ua: ['none', 'username_password'],
+  // D327: the system's own sign-in, a username and a password sealed to the agent and typed there; or none.
+  browser: ['none', 'username_password'],
 };
 
 export function protocolIssues(manifest: Manifest): ProtocolIssue[] {
@@ -69,5 +72,6 @@ export function protocolIssues(manifest: Manifest): ProtocolIssue[] {
   if (manifest.protocol.kind === 'graphql') issues.push(...graphqlChecks(manifest));
   if (manifest.protocol.kind === 'soap') issues.push(...soapChecks(manifest));
   if (manifest.protocol.kind === 'odata') issues.push(...odataChecks(manifest));
+  if (manifest.protocol.kind === 'browser') issues.push(...browserChecks(manifest));
   return issues;
 }

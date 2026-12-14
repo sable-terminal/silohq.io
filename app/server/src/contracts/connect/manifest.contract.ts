@@ -24,6 +24,7 @@
 // the block they sit in (services/expression-evaluator); a manifest with an expression
 // that fails is refused, never repaired (spec 14.2).
 
+import { browserProtocol, browserSource } from './browserSteps.contract.ts';
 import { z } from 'zod';
 import { stepsWithScopesPlaceholder } from '../../utils/guideScopes.util.ts';
 import { JWT_ALGORITHMS } from '../../utils/jwt.util.ts';
@@ -31,7 +32,7 @@ import { JWT_ALGORITHMS } from '../../utils/jwt.util.ts';
 export const MANIFEST_SCHEMA_VERSION = '1';
 
 /** Protocols with an engine. Each has its own module under services/connect-runtime/protocols. */
-export const PROTOCOLS = ['rest', 'graphql', 'soap', 'sql', 'odata', 'sap_rfc', 'sftp', 'file_share', 'email', 'mqtt', 'opc_ua', 'bigquery', 'hl7v2', 'series'] as const;
+export const PROTOCOLS = ['rest', 'graphql', 'soap', 'sql', 'odata', 'sap_rfc', 'sftp', 'file_share', 'email', 'mqtt', 'opc_ua', 'bigquery', 'hl7v2', 'series', 'browser'] as const;
 export type Protocol = (typeof PROTOCOLS)[number];
 
 /** How a secret reaches a request (spec 15.1). Named canonicalisations are expressions here. */
@@ -225,6 +226,8 @@ const seriesProtocol = z.strictObject({ kind: z.literal('series') });
 const protocol = z.discriminatedUnion('kind', [
   restProtocol, sqlProtocol, graphqlProtocol, soapProtocol, odataProtocol, emailProtocol, sftpProtocol, fileShareProtocol, mqttProtocol, opcUaProtocol,
   hl7v2Protocol, seriesProtocol,
+  // D327, screen scraping: a recorded browser session the Silo Agent runs (browserSteps.contract.ts).
+  browserProtocol,
 ]);
 
 /** The connection parameter pinning an SFTP server: its host key's SHA-256, as OpenSSH prints it ("SHA256:" and base64). */
@@ -1083,7 +1086,7 @@ const object = z.strictObject({
   uniqueKeys: z.array(z.array(name).min(1).max(16)).max(50).optional(),
   fields: z.array(field).min(1).max(2_000),
   source: z.discriminatedUnion('kind', [restSource, sqlSource, graphqlSource, soapSource, odataSource, emailSource, sftpSource, fileShareSource, mqttSource, opcUaSource, opcUaHistorySource, seriesSource,
-    hl7v2Source]),
+    hl7v2Source, browserSource]),
   pushdown: pushdown.default({ filters: [], sort: [] }),
   writes: writes.optional(),
   /**
@@ -1553,6 +1556,13 @@ export const manifestSchema = z.strictObject({
         });
       }
     });
+  }
+  // D327: a browser session runs in the Silo Agent, against the system's own web pages.
+  if (m.protocol.kind === 'browser') {
+    if (!m.transport.viaAgent) ctx.addIssue({ code: 'custom', path: ['transport', 'viaAgent'], message: 'a browser session runs in the Silo Agent, inside the customer\'s network' });
+    if (m.transport.baseUrl === undefined || !/^https?:\/\//.test(m.transport.baseUrl)) {
+      ctx.addIssue({ code: 'custom', path: ['transport', 'baseUrl'], message: 'a browser connection names its system\'s web address: http(s)://host, and an optional path' });
+    }
   }
   if (m.protocol.kind === 'email' && m.changeStream?.email === undefined) {
     ctx.addIssue({ code: 'custom', path: ['changeStream', 'email'], message: 'an email connection declares how its notifications are read' });

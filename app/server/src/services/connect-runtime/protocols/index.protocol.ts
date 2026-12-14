@@ -3,6 +3,7 @@
 
 import type { Manifest } from '../../../contracts/connect/manifest.contract.ts';
 import type { ProtocolEngine } from '../engine.service.ts';
+import { browserEngine } from './browser/browser.protocol.ts';
 import { graphqlEngine } from './graphql/graphql.protocol.ts';
 import { AppError } from '../../../utils/errors.util.ts';
 import { odataEngine } from './odata/odata.protocol.ts';
@@ -30,6 +31,8 @@ export const ENGINES: Readonly<Record<Manifest['protocol']['kind'], ProtocolEngi
   opc_ua: opcUaEngine,
   // A series Silo (D311): Silo's own files of points, with roll-ups, read in the cell.
   series: seriesEngine,
+  // D327, screen scraping: a recorded browser session the Silo Agent runs; the cell types what it reads.
+  browser: browserEngine,
   // HL7 v2 (D308): records arrive only in a feed's messages, received by the agent; read live, or through Capture.
   hl7v2: {
     read: async () => {

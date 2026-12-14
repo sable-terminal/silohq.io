@@ -339,6 +339,87 @@ export interface AgentOpcUaHistory extends AgentOpcUaServer {
   maxValues: number;
 }
 
+/** D327: one step of a browser session, its values filled in by the cell (never the login). */
+export type AgentBrowserStep = Record<string, unknown>;
+
+/**
+ * D327: a recorded browser session's read: the connection's sign-in steps, then an object's, in
+ * the browser the agent's owner installed, reaching only the origins named; records come back as
+ * the page shows them (text), at most maxRows.
+ */
+export interface AgentBrowserRun {
+  organisationId: string;
+  connectionId: string;
+  agentPoolId: string;
+  origins: string[];
+  signIn: AgentBrowserStep[];
+  steps: AgentBrowserStep[];
+  maxRows: number;
+  timeoutMs: number;
+  signal: AbortSignal;
+  login?: AgentLogin;
+  sealLogin: boolean;
+}
+
+/** D327: a browser session's write: its statements (the sign-in's first), each a record's steps, on their grant. */
+export interface AgentBrowserStatement { key: string; signIn?: true; steps: AgentBrowserStep[] }
+export interface AgentBrowserWrite extends Omit<AgentBrowserRun, 'signIn' | 'steps' | 'maxRows'> {
+  statements: AgentBrowserStatement[];
+  grant?: SignedExecutionGrant | undefined;
+}
+/** A record's outcome: applied (with what its steps read back), failed at a step, or not attempted after one failed. */
+export interface AgentBrowserResult {
+  key: string;
+  outcome: 'applied' | 'failed' | 'not_attempted';
+  index?: number;
+  reason?: string;
+  httpStatus?: number;
+  values?: Record<string, unknown>;
+}
+
+const STEP_FAILURES: Record<string, string> = {
+  not_found: 'did not find its element', not_visible: 'found its element, never shown', disabled: 'found its element, never enabled',
+  covered: 'found its element under another', not_editable: 'found an element that takes no typing', option_missing: 'found no such option',
+  not_checked: 'could not tick or clear the box', column_missing: 'found no column of that header', selector: 'has a selector that is not valid CSS',
+  expectation: 'did not see what it expects', page_unchanged: 'clicked to the next page, and the records did not change',
+  too_large: 'read a value over the bound', crashed: 'found the page crashed',
+};
+
+/**
+ * D327: a browser step's failure as the agent reports it (its index among every step sent, the
+ * sign-in's first, and why), told as the person who recorded the steps would look for it: the
+ * step's place, and what it met. Never the page's text.
+ */
+export function browserStepError(reason: string, index: number, signIn: number, httpStatus?: number): AppError {
+  const part = index < signIn ? 'sign_in' : 'steps';
+  const step = part === 'sign_in' ? index : index - signIn;
+  const at = part === 'sign_in' ? `sign-in step ${step + 1}` : `step ${step + 1}`;
+  const details = { step, part, reason, ...(httpStatus === undefined ? {} : { status: httpStatus }) };
+  switch (reason) {
+    case 'http_status':
+      if (httpStatus === 401 || httpStatus === 403) {
+        return new AppError('unauthenticated', `the system refused the connection's login at ${at} (HTTP ${httpStatus})`, { code: 'source.auth', details });
+      }
+      return new AppError(httpStatus === 404 ? 'not_found' : 'upstream', `the system answered HTTP ${httpStatus ?? ''} at ${at}`, { code: 'browser.http_status', details });
+    case 'login':
+      return new AppError('unauthenticated', `the system asked for its login again at ${at}: it does not accept the connection's login`, { code: 'source.auth', details });
+    case 'blocked':
+      return new AppError('forbidden', `${at} went to a page outside the connection's addresses: name its origin in the manifest, and its host in the agent's targets`, {
+        code: 'browser.blocked', details,
+      });
+    case 'read_only':
+      return new AppError('forbidden', `${at} would send a form, which a read never does: where this system's pages are forms posted back, the agent's owner sets browserReadsPost for this connection`, {
+        code: 'browser.read_only', details,
+      });
+    case 'navigation':
+      return new AppError('source_unreachable', `the page at ${at} did not load`, { code: 'browser.navigation', details });
+    case 'timeout':
+      return new AppError('timeout', `${at} was still waiting when the time ran out`, { code: 'browser.timeout', details, retryable: true });
+    default:
+      return new AppError('upstream', `${at} ${STEP_FAILURES[reason] ?? 'failed'}: the page is not as the steps expect`, { code: `browser.${reason}`, details });
+  }
+}
+
 export interface AgentChannel {
   query(input: AgentQuery): Promise<AgentRows>;
   /** MQTT reads; absent on a channel without the plugin. */
@@ -373,6 +454,10 @@ export interface AgentChannel {
   filesWrite?(input: AgentFilesWrite): Promise<AgentFileWriteResult[]>;
   /** D350: files dropped and withdrawn on an SFTP server through the agent, on their grant. */
   sftpWrite?(input: AgentSftpWrite): Promise<AgentFileWriteResult[]>;
+  /** D327: a recorded browser session's read; absent on a channel without it. */
+  browser?(input: AgentBrowserRun): Promise<{ rows: Record<string, unknown>[]; truncated: boolean }>;
+  /** D327: a recorded browser session's write, on its grant. */
+  browserWrite?(input: AgentBrowserWrite): Promise<AgentBrowserResult[]>;
 }
 
 /** The channel for one request: every read and write through it names who asks and why. */
@@ -391,6 +476,8 @@ export function withLogin(channel: AgentChannel, login: AgentLogin): AgentChanne
   const files = channel.files?.bind(channel);
   const sftp = channel.sftp?.bind(channel);
   const sftpWrite = channel.sftpWrite?.bind(channel);
+  const browser = channel.browser?.bind(channel);
+  const browserWrite = channel.browserWrite?.bind(channel);
   return {
     query: (input) => read({ ...input, login }),
     ...(opcua === undefined ? {} : { opcua: (input: AgentOpcUaRead) => opcua({ ...input, login }) }),
@@ -409,6 +496,8 @@ export function withLogin(channel: AgentChannel, login: AgentLogin): AgentChanne
     ...(channel.http === undefined ? {} : { http: channel.http.bind(channel) }),
     // MLLP carries no login: the receiver is reached as the agent's owner allows.
     ...(channel.mllpSend === undefined ? {} : { mllpSend: channel.mllpSend.bind(channel) }),
+    ...(browser === undefined ? {} : { browser: (input: AgentBrowserRun) => browser({ ...input, login }) }),
+    ...(browserWrite === undefined ? {} : { browserWrite: (input: AgentBrowserWrite) => browserWrite({ ...input, login }) }),
   };
 }
 
@@ -747,6 +836,46 @@ export function tunnelChannel(tunnels: AgentTunnels): AgentChannel {
       }
       throw new AppError('source_unreachable', 'the agent ended without an answer', { code: 'agent.answer_broken' });
     },
+    async browser(input) {
+      const rows: Record<string, unknown>[] = [];
+      for await (const frame of tunnels.dispatch({
+        organisationId: input.organisationId, poolId: input.agentPoolId, kind: 'browser.run', timeoutMs: input.timeoutMs, signal: input.signal,
+        payload: { connectionId: input.connectionId, origins: input.origins, signIn: input.signIn, steps: input.steps, maxRows: input.maxRows },
+        ...(input.login === undefined || !input.sealLogin ? {} : { seal: { connectionId: input.connectionId, ...input.login } }),
+      })) {
+        if (frame.type === 'rows') rows.push(...frame.rows);
+        if (frame.type === 'error') throw browserFailure(frame, input.signIn.length);
+        if (frame.type === 'done') return { rows, truncated: frame.truncated };
+      }
+      throw new AppError('source_unreachable', 'the agent ended without an answer', { code: 'agent.answer_broken' });
+    },
+    async browserWrite(input) {
+      const results: AgentBrowserResult[] = [];
+      const signIn = input.statements[0]?.signIn === true ? input.statements[0].steps.length : 0;
+      for await (const frame of tunnels.dispatch({
+        organisationId: input.organisationId, poolId: input.agentPoolId, kind: 'browser.run', timeoutMs: input.timeoutMs, signal: input.signal,
+        payload: { connectionId: input.connectionId, origins: input.origins, statements: input.statements, ...(input.grant === undefined ? {} : { grant: input.grant }) },
+        ...(input.login === undefined || !input.sealLogin ? {} : { seal: { connectionId: input.connectionId, ...input.login } }),
+      })) {
+        if (frame.type === 'rows') {
+          for (const r of frame.rows) {
+            const outcome = r['outcome'];
+            if (typeof r['key'] !== 'string' || (outcome !== 'applied' && outcome !== 'failed' && outcome !== 'not_attempted')) {
+              throw new AppError('integrity', 'the agent answered a browser write it was not asked', { code: 'agent.answer_broken' });
+            }
+            results.push({
+              key: r['key'], outcome,
+              ...(typeof r['index'] === 'number' ? { index: r['index'] } : {}), ...(typeof r['reason'] === 'string' ? { reason: r['reason'].slice(0, 40) } : {}),
+              ...(typeof r['httpStatus'] === 'number' ? { httpStatus: r['httpStatus'] } : {}),
+              ...(r['values'] !== null && typeof r['values'] === 'object' && !Array.isArray(r['values']) ? { values: r['values'] as Record<string, unknown> } : {}),
+            });
+          }
+        }
+        if (frame.type === 'error') throw browserFailure(frame, signIn);
+        if (frame.type === 'done') return results;
+      }
+      throw new AppError('source_unreachable', 'the agent ended without an answer', { code: 'agent.answer_broken' });
+    },
     async files(input) {
       const op = input.operation;
       return fileFrames(tunnels.dispatch({
@@ -784,6 +913,30 @@ export function tunnelChannel(tunnels: AgentTunnels): AgentChannel {
   };
 }
 
+/** D327: a browser session's refusal: a step's failure, no browser on the agent's host, or a host it may not reach. */
+function browserFailure(frame: Extract<ResultFrame, { type: 'error' }>, signIn: number): AppError {
+  if (frame.category === 'step_failed') return browserStepError(frame.reason ?? 'failed', frame.index ?? 0, signIn, frame.httpStatus);
+  if (frame.category === 'source_unreachable' && frame.reason === 'no_browser') {
+    return new AppError('source_unreachable', 'the connection\'s Silo Agent has no browser to run the session in: its host\'s owner names one in the agent\'s configuration (browser.executable)', {
+      code: 'browser.no_browser',
+    });
+  }
+  if (frame.category === 'source_unreachable' && frame.reason === 'browser_failed') {
+    return new AppError('source_unreachable', 'the browser on the agent\'s host would not start: see the agent\'s log on that host', { code: 'browser.failed' });
+  }
+  if (frame.category === 'target_refused') {
+    return new AppError('forbidden', 'the agent\'s host does not let it reach this system: its owner adds the host to targets in the agent\'s configuration', { code: 'agent.target_refused' });
+  }
+  if (frame.category === 'grant_refused') {
+    return new AppError('forbidden', 'the agent refused the write: its execution grant does not hold', { code: 'agent.write_grant_refused', details: { reason: frame.reason ?? 'unsigned' } });
+  }
+  if (frame.category === 'login_refused') {
+    return new AppError('unauthenticated', 'the agent did not take the connection\'s login', { code: 'agent.login_refused', details: { reason: frame.reason ?? 'sealing' } });
+  }
+  if (frame.category === 'timeout') return new AppError('timeout', 'the browser session took longer than it may', { code: 'browser.timeout', retryable: true });
+  return new AppError('source_unreachable', 'the agent could not run the browser session', { code: `agent.${frame.category}` });
+}
+
 /** A read's payload: the whole file within maxBytes, or (D326) a range of it as an offset and length. */
 function readOf(op: Extract<AgentFiles['operation'], { kind: 'read' }>): Record<string, unknown> {
   return op.range === undefined ? { name: op.name, maxBytes: op.maxBytes }
@@ -791,6 +944,12 @@ function readOf(op: Extract<AgentFiles['operation'], { kind: 'read' }>): Record<
 }
 
 export const NO_AGENT_TUNNEL: AgentChannel = {
+  async browser() {
+    throw new AppError('source_unreachable', 'no Silo Agent of the connection\'s pool is connected', { code: 'agent.unavailable' });
+  },
+  async browserWrite() {
+    throw new AppError('source_unreachable', 'no Silo Agent of the connection\'s pool is connected', { code: 'agent.unavailable' });
+  },
   async sftp() {
     throw new AppError('source_unreachable', 'no Silo Agent of the connection\'s pool is connected', { code: 'agent.unavailable' });
   },
