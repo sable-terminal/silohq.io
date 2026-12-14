@@ -31,6 +31,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strconv"
 	"strings"
 	"sync"
@@ -123,13 +124,14 @@ type Runner struct {
 // NewRunner checks the browser is there to start.
 func NewRunner(o Options) (*Runner, error) {
 	if !supported {
-		return nil, errors.New("browser sessions run on Linux and macOS hosts only, for now")
+		return nil, errors.New("browser sessions do not run on this platform")
 	}
 	if !filepath.IsAbs(o.Executable) {
 		return nil, errors.New("browser.executable is the browser's absolute path")
 	}
 	info, err := os.Stat(o.Executable)
-	if err != nil || info.IsDir() || info.Mode()&0o111 == 0 {
+	// Windows has no execute bit: there a program is a file.
+	if err != nil || info.IsDir() || (runtime.GOOS != "windows" && info.Mode()&0o111 == 0) {
 		return nil, fmt.Errorf("browser.executable is not a program this agent can run: %s", o.Executable)
 	}
 	if o.MaxSessions < 1 {
@@ -1265,7 +1267,9 @@ func hostForRule(addr string) string {
 // browserEnv is what the browser is given of the agent's environment: nothing that could carry a secret.
 func browserEnv() []string {
 	var env []string
-	for _, k := range []string{"PATH", "HOME", "USER", "LANG", "LC_ALL", "TZ", "TMPDIR", "XDG_RUNTIME_DIR"} {
+	for _, k := range []string{"PATH", "HOME", "USER", "LANG", "LC_ALL", "TZ", "TMPDIR", "XDG_RUNTIME_DIR",
+		// What a browser needs on Windows to start at all.
+		"SYSTEMROOT", "SYSTEMDRIVE", "WINDIR", "TEMP", "TMP", "USERPROFILE", "LOCALAPPDATA", "APPDATA", "PROGRAMDATA", "PROGRAMFILES", "PROGRAMFILES(X86)", "COMMONPROGRAMFILES"} {
 		if v, ok := os.LookupEnv(k); ok {
 			env = append(env, k+"="+v)
 		}

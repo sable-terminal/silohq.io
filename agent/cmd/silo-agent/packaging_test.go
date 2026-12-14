@@ -26,8 +26,8 @@ func TestTheSystemdUnitKeepsTheAgentsGuarantees(t *testing.T) {
 	}
 }
 
-// The browser drop-in (D327) gives back only what the browser needs: compiled JavaScript, its
-// sandbox's namespaces and netlink; everything else the unit sets stays.
+// The browser drop-in (D327) gives back only what the browser needs: compiled JavaScript and its
+// sandbox's namespaces (each found needed under systemd, ENG-605); everything else the unit sets stays.
 func TestTheBrowserDropInGivesBackOnlyWhatTheBrowserNeeds(t *testing.T) {
 	raw, err := os.ReadFile("../../packaging/silo-agent-browser.conf")
 	if err != nil {
@@ -39,7 +39,7 @@ func TestTheBrowserDropInGivesBackOnlyWhatTheBrowserNeeds(t *testing.T) {
 			settings = append(settings, line)
 		}
 	}
-	want := []string{"[Service]", "MemoryDenyWriteExecute=false", "RestrictNamespaces=user pid net", "RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX AF_NETLINK"}
+	want := []string{"[Service]", "MemoryDenyWriteExecute=false", "RestrictNamespaces=user pid net"}
 	if strings.Join(settings, "\n") != strings.Join(want, "\n") {
 		t.Fatalf("the drop-in sets %q", settings)
 	}
