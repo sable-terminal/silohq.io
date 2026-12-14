@@ -93,10 +93,10 @@ export const createImportSilo = definePublicRoute({
     body: im.createImportSilo.body, response: im.createImportSilo.response, status: 201, forwards: im.createImportSilo, call: (i) => ({ body: i.body }), reply: (o) => o,
   });
 
-/** D326: the store check before an Import Silo is kept in the organisation's own database or warehouse. */
-export const checkImportStore = definePublicRoute({
-    name: 'checkImportStore', method: 'POST', path: '/import-siloes/store-checks', session: 'complete', permission: perm('silo.enable'),
-    body: im.checkImportStore.body, response: im.checkImportStore.response, forwards: im.checkImportStore, call: (i) => ({ body: i.body }), reply: (o) => o,
+/** D326: the store checks before a Silo is kept in the organisation's own stores. */
+export const checkSiloStores = definePublicRoute({
+    name: 'checkSiloStores', method: 'POST', path: '/siloes/store-checks', session: 'complete', permission: perm('silo.enable'),
+    body: im.checkSiloStores.body, response: im.checkSiloStores.response, forwards: im.checkSiloStores, call: (i) => ({ body: i.body }), reply: (o) => o,
   });
 
 /** D311: a series Silo, its points appended, and what it holds in counts. */
@@ -239,7 +239,7 @@ const routes = [
   getPurge,
   listPurges,
   createImportSilo,
-  checkImportStore,
+  checkSiloStores,
   createSeriesSilo,
   appendSeriesPoints,
   readSeriesSiloTotals,

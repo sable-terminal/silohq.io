@@ -21,9 +21,10 @@ import { canonicalJson } from '../../utils/canonicalJson.util.ts';
 import { charge } from '../../contracts/metering/charge.contract.ts';
 import { registerSiloSource } from '../../contracts/connect-registry/siloSource.contract.ts';
 import { checkSiloStore } from '../../contracts/connect-runtime/siloStore.contract.ts';
+import { checkSiloFiles } from '../../contracts/connect-runtime/siloFiles.contract.ts';
 import { confirmImportValues } from '../../contracts/import-loader/load.contract.ts';
 import { resolveAccess } from '../../contracts/policy/decision.contract.ts';
-import { definitionDocument, type DefinitionDocument, type FileView } from '../../contracts/siloes/import.contract.ts';
+import { definitionDocument, type DefinitionDocument, type FileView, type KeptInChoice } from '../../contracts/siloes/import.contract.ts';
 import type { SiloView } from '../../contracts/siloes/siloes.contract.ts';
 import { idTail } from '../../infra/bigquery.infra.ts';
 import type { Logger } from '../../infra/logger.infra.ts';
@@ -143,65 +144,95 @@ export async function releaseOwnSilo(deps: ImportDeps, ctx: Context, siloId: str
 
 export async function createImportSilo(deps: ImportDeps, ctx: Context, input: {
   name: string; purpose: string; retentionDays: number; personal?: boolean | undefined;
-  keptIn?: { connectionId: string; schema: string } | undefined; storeAcknowledged?: true | undefined;
+  keptIn?: KeptInChoice | undefined; storeAcknowledged?: true | undefined;
 }): Promise<SiloView> {
   await requireSiloes(deps, ctx);
   const creator = person(ctx);
   // Their own model, stage 5: a Silo of the person's own is made under member.own_data, theirs to use alone.
   await demand(deps, ctx, input.personal === true ? 'member.own_data' : 'silo.create', NOT_PERMITTED);
-  // D326: kept in the organisation's own store, chosen by someone who may switch Siloes on, its disclosure accepted, its check passed.
-  let kept: { connectionId: string; schema: string; dialect: string } | undefined;
-  if (input.keptIn !== undefined) {
-    if (input.personal === true) throw new AppError('validation', 'a Silo of your own is kept in Silo\'s storage', { code: 'import.kept_personal' });
-    if (input.storeAcknowledged !== true) {
-      throw new AppError('validation', 'keeping a Silo in your own store needs its disclosure accepted', { code: 'import.store_not_acknowledged' });
-    }
-    await demand(deps, ctx, 'silo.enable', NOT_PERMITTED);
-    const check = await deps.services.call(checkSiloStore, { body: input.keptIn }, { request: ctx.request, correlationId: ctx.correlationId });
-    const failed = check.steps.find((st) => !st.ok);
-    if (!check.ok || check.dialect === null || failed !== undefined) {
-      throw new AppError('validation', `the store check failed${failed === undefined ? '' : ` at ${failed.step}: ${failed.problem ?? 'refused'}`}`, {
-        code: 'import.store_check_failed', details: { step: failed?.step ?? 'connection', reason: failed?.code ?? 'refused' },
-      });
-    }
-    kept = { ...input.keptIn, dialect: check.dialect };
+  if (input.keptIn !== undefined && input.personal === true) {
+    throw new AppError('validation', 'a Silo of your own is kept in Silo\'s storage', { code: 'import.kept_personal' });
   }
+  // D326: kept in the organisation's own stores, chosen by someone who may switch Siloes on, the disclosure accepted, each store checked.
+  const kept = input.keptIn === undefined ? undefined : await chosenStores(deps, ctx, input.keptIn, input.storeAcknowledged);
   const organisationId = ctx.request.organisationId!;
   const id = uuidv7();
-  const at = new Date(deps.now()).toISOString();
   await inTransaction(deps.databases.pool('control'), ctx.request, async (db) => {
     // Provisioning until a Silo source connection lets the federated engine plan against it (66.5).
     await siloRepo.insert(db, {
       id, organisationId, kind: 'import', name: input.name, purpose: input.purpose, retentionDays: input.retentionDays, location: deps.location,
-      status: 'provisioning', storeRef: kept === undefined ? importDatasetOf(organisationId, id) : kept.schema, createdBy: creator,
-      ownerMembershipId: input.personal === true ? creator : null,
-      ...(kept === undefined ? {} : {
-        rowsConnectionId: kept.connectionId, rowsSchema: kept.schema, rowsDialect: kept.dialect as never, storeAcknowledgedBy: creator, storeAcknowledgedAt: at,
-      }),
+      status: 'provisioning', storeRef: kept?.columns.rowsSchema ?? importDatasetOf(organisationId, id), createdBy: creator,
+      ownerMembershipId: input.personal === true ? creator : null, ...(kept?.columns ?? {}),
     });
     await recordEvent(db, ctx.request, ctx.correlationId, {
       event: 'silo_created', resource: { type: 'silo', id },
-      detail: {
-        kind: 'import', retention_days: input.retentionDays, personal: input.personal === true,
-        ...(kept === undefined ? {} : { kept_in: 'customer_store', rows_connection_id: kept.connectionId, rows_schema: kept.schema, rows_dialect: kept.dialect }),
-      }, service: 'siloes-import',
+      detail: { kind: 'import', retention_days: input.retentionDays, personal: input.personal === true, ...(kept?.detail ?? {}) }, service: 'siloes-import',
     });
-    if (kept !== undefined) {
-      // Read first by a reviewer: who accepted that the store's administrators can read what the Silo keeps there, and when.
-      await recordEvent(db, ctx.request, ctx.correlationId, {
-        event: 'silo_store_acknowledged', resource: { type: 'silo', id }, detail: { rows_connection_id: kept.connectionId, rows_schema: kept.schema }, service: 'siloes-import',
-      });
-    }
+    if (kept !== undefined) await recordStoreAcknowledged(db, ctx, id, kept.detail);
   }).catch(nameTaken);
   return loadSiloView(deps, ctx, id);
 }
 
-/** D326: the store check, step by step, and what keeping a Silo there means; for someone who may switch Siloes on. */
-export async function checkImportStore(deps: ImportDeps, ctx: Context, input: { connectionId: string; schema: string }) {
+/** D326: what is recorded of the organisation's own stores a Silo is kept in: ids and names, never a value. */
+export interface ChosenStores {
+  columns: {
+    rowsConnectionId?: string; rowsSchema?: string; rowsDialect?: never;
+    filesConnectionId?: string; filesFolder?: string;
+    storeAcknowledgedBy: string; storeAcknowledgedAt: string;
+  };
+  detail: Record<string, string>;
+}
+
+/**
+ * D326: the organisation's own stores chosen for a Silo, each checked as the person choosing them,
+ * who must hold silo.enable and have accepted the store disclosure. A store whose check fails stops
+ * it, saying the step and what the system said.
+ */
+export async function chosenStores(deps: ImportDeps, ctx: Context, keptIn: KeptInChoice, acknowledged: true | undefined): Promise<ChosenStores> {
+  if (acknowledged !== true) throw new AppError('validation', 'keeping a Silo in your own store needs its disclosure accepted', { code: 'import.store_not_acknowledged' });
+  await demand(deps, ctx, 'silo.enable', NOT_PERMITTED);
+  const checked = await checkStores(deps, ctx, keptIn);
+  const failed = [...(checked.rows?.steps ?? []), ...(checked.files?.steps ?? [])].find((st) => !st.ok);
+  if (!checked.ok || failed !== undefined) {
+    throw new AppError('validation', `the store check failed${failed === undefined ? '' : ` at ${failed.step}: ${failed.problem ?? 'refused'}`}`, {
+      code: 'import.store_check_failed', details: { step: failed?.step ?? 'connection', reason: failed?.code ?? 'refused' },
+    });
+  }
+  const columns: ChosenStores['columns'] = { storeAcknowledgedBy: person(ctx), storeAcknowledgedAt: new Date(deps.now()).toISOString() };
+  const detail: Record<string, string> = { kept_in: 'customer_store' };
+  if (keptIn.rows !== undefined) {
+    Object.assign(columns, { rowsConnectionId: keptIn.rows.connectionId, rowsSchema: keptIn.rows.schema, rowsDialect: checked.rows!.dialect as never });
+    Object.assign(detail, { rows_connection_id: keptIn.rows.connectionId, rows_schema: keptIn.rows.schema, rows_dialect: checked.rows!.dialect! });
+  }
+  if (keptIn.files !== undefined) {
+    Object.assign(columns, { filesConnectionId: keptIn.files.connectionId, filesFolder: keptIn.files.folder });
+    Object.assign(detail, { files_connection_id: keptIn.files.connectionId, files_folder: keptIn.files.folder, files_store: checked.files!.store! });
+  }
+  return { columns, detail };
+}
+
+/** Read first by a reviewer: who accepted that the store's administrators can read what the Silo keeps there, and when. */
+export async function recordStoreAcknowledged(db: Queryable, ctx: Context, siloId: string, detail: Record<string, string>): Promise<void> {
+  await recordEvent(db, ctx.request, ctx.correlationId, {
+    event: 'silo_store_acknowledged', resource: { type: 'silo', id: siloId }, detail, service: 'siloes-import',
+  });
+}
+
+/** Each store chosen, checked as the person choosing it. */
+async function checkStores(deps: ImportDeps, ctx: Context, keptIn: KeptInChoice) {
+  const options = { request: ctx.request, correlationId: ctx.correlationId };
+  const [rows, files] = await Promise.all([
+    keptIn.rows === undefined ? null : deps.services.call(checkSiloStore, { body: keptIn.rows }, options),
+    keptIn.files === undefined ? null : deps.services.call(checkSiloFiles, { body: keptIn.files }, options),
+  ]);
+  return { ok: (rows?.ok ?? true) && (files?.ok ?? true), rows, files };
+}
+
+/** D326: the store checks, step by step, and what keeping a Silo there means; for someone who may switch Siloes on. */
+export async function checkSiloStores(deps: ImportDeps, ctx: Context, keptIn: KeptInChoice) {
   await requireSiloes(deps, ctx);
   await demand(deps, ctx, 'silo.enable', NOT_PERMITTED);
-  const check = await deps.services.call(checkSiloStore, { body: input }, { request: ctx.request, correlationId: ctx.correlationId });
-  return { ...check, disclosure: STORE_DISCLOSURE };
+  return { ...await checkStores(deps, ctx, keptIn), disclosure: STORE_DISCLOSURE };
 }
 
 export async function acknowledgeCarveout(deps: ImportDeps, ctx: Context, siloId: string)

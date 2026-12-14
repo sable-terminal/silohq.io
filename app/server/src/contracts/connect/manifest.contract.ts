@@ -1091,6 +1091,16 @@ const object = z.strictObject({
   files: z.strictObject({
     name, size: name, modifiedAt: name, checksum: name.optional(),
     content: requestTemplate.refine((r) => r.method === 'GET' && r.body === undefined, 'a file is fetched with a GET'),
+    /**
+     * D326: a Silo's files may be kept here. The request writing one file whole at {identifier} (a
+     * bucket's PUT, an upload endpoint), its bytes the body; {identifier} may also stand in a query
+     * value (an upload naming the object). Over any file of that name.
+     */
+    put: requestTemplate.refine((r) => (r.method === 'PUT' || r.method === 'POST') && r.body === undefined, 'a file is put with a PUT or POST, its bytes the body').optional(),
+    /** D326: the request removing one file. */
+    remove: requestTemplate.refine((r) => r.method === 'DELETE' && r.body === undefined, 'a file is removed with a DELETE').optional(),
+    /** D326: the content request honours a Range header (bytes=start-end), so a large file is read in parts. */
+    ranges: z.boolean().optional(),
   }).optional(),
   relationships: z.array(z.strictObject({
     field: name,
@@ -1613,7 +1623,11 @@ export const manifestSchema = z.strictObject({
     }
     if (o.files !== undefined) {
       if (m.protocol.kind !== 'rest') ctx.addIssue({ code: 'custom', path: at('files'), message: 'a REST object lists files' });
-      for (const [key, value] of Object.entries(o.files)) if (key !== 'content' && typeof value === 'string') declared(['files', key], value);
+      for (const [key, value] of Object.entries(o.files)) if (key !== 'content' && key !== 'put' && key !== 'remove' && typeof value === 'string') declared(['files', key], value);
+      // D326: a store of a Silo's files lists them by a prefix of their names, and puts and removes them.
+      if ((o.files.put === undefined) !== (o.files.remove === undefined)) {
+        ctx.addIssue({ code: 'custom', path: at('files'), message: 'a place a Silo\'s files are kept both puts and removes them' });
+      }
       if (o.identifier.length !== 1) ctx.addIssue({ code: 'custom', path: at('identifier'), message: 'a file is fetched by one identifier' });
     }
     if (m.protocol.kind !== 'sql' && m.protocol.kind !== 'series' && o.pushdown.aggregates !== undefined) {

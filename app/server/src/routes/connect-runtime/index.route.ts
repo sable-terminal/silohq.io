@@ -42,6 +42,8 @@ import { readObject } from '../../contracts/connect-runtime/read.contract.ts';
 import { bulkWrite, readRecords, prepareWrites, writeRecords } from '../../contracts/connect-runtime/write.contract.ts';
 import { checkSiloStore, runSiloStore } from '../../contracts/connect-runtime/siloStore.contract.ts';
 import { siloStoreController } from '../../controllers/connect-runtime/siloStore.controller.ts';
+import { checkSiloFiles, runSiloFiles } from '../../contracts/connect-runtime/siloFiles.contract.ts';
+import { siloFilesController } from '../../controllers/connect-runtime/siloFiles.controller.ts';
 import { observeController } from '../../controllers/connect-runtime/observe.controller.ts';
 import { profileController } from '../../controllers/connect-runtime/profile.controller.ts';
 import { readController } from '../../controllers/connect-runtime/read.controller.ts';
@@ -56,6 +58,10 @@ import { createSiloStore, NO_SILO_STORE, type SiloStoreChannel } from '../../ser
 import { createSeriesStore, NO_SERIES_STORE, type SeriesStoreChannel } from '../../services/connect-runtime/seriesStore.service.ts';
 import { readConnectionFiles } from '../../contracts/connect-runtime/files.contract.ts';
 import { readConnectionFiles as connectionFiles } from '../../services/connect-runtime/connectionFiles.service.ts';
+import { keptFilesStore, type RunSiloFiles } from '../../services/siloes-capture/keptFiles.service.ts';
+import { runSiloFiles as runSiloFilesHere } from '../../services/connect-runtime/siloFiles.service.ts';
+import { randomUUID } from 'node:crypto';
+import type { RuntimeDeps } from '../../services/connect-runtime/read.service.ts';
 
 export function createConnectRuntimeService(options: {
   agent?: AgentChannel; siloStore?: SiloStoreChannel; seriesStore?: SeriesStoreChannel;
@@ -181,21 +187,30 @@ export function createConnectRuntimeService(options: {
         ? createBigQueryAdapter({ projectId: deps.config.bigQuery.projectId, location: deps.config.bigQuery.location }) : undefined;
       const siloStore = options.siloStore ?? (bigQuery === undefined ? NO_SILO_STORE : createSiloStore(bigQuery, deps.config.bigQuery!.projectId));
       // A series Silo's files (D311): the siloes bucket, on every build that has object storage, sovereign too.
+      // D326: a series Silo's files kept in the organisation's own store are read there, by this service itself.
+      let runtimeOf: RuntimeDeps | undefined;
+      const inProcess: RunSiloFiles = (organisationId, siloId, operation) => runSiloFilesHere(runtimeOf!, {
+        caller: 'connect-runtime', request: { organisationId }, correlationId: randomUUID(), signal: AbortSignal.timeout(260_000),
+      }, siloId, operation);
       const seriesStore = options.seriesStore
-        ?? (deps.config.objectStorage?.siloesBucket === undefined ? NO_SERIES_STORE : createSeriesStore(await createObjectStore(deps.config.objectStorage)));
+        ?? (deps.config.objectStorage?.siloesBucket === undefined ? NO_SERIES_STORE
+          : createSeriesStore(keptFilesStore(await createObjectStore(deps.config.objectStorage), { databases: deps.databases, run: inProcess })));
       const runtime = {
         databases: deps.databases, services: deps.services, agent: options.agent ?? (tunnels ? tunnelChannel(tunnels) : NO_AGENT_TUNNEL), siloStore, seriesStore,
         bounds: deps.config.executorBounds, grantKey: connect.executionGrantPublicKey,
       };
+      runtimeOf = runtime;
       const read = readController(runtime);
       // The write path of approved mutations, and the record reads around it (spec 45.2).
       const writes = writeController(runtime);
       // D326: a Silo kept in the customer's own database or warehouse.
       const siloStores = siloStoreController(runtime);
+      // D326 stage 2: a Silo's files kept in the customer's own bucket or SFTP server.
+      const siloFiles = siloFilesController(runtime);
       return {
         routes: [
           route(readObject, read), route(writeRecords, writes.write), route(prepareWrites, writes.prepare), route(readRecords, writes.read), route(bulkWrite, writes.bulk),
-          route(runSiloStore, siloStores.run), route(checkSiloStore, siloStores.check),
+          route(runSiloStore, siloStores.run), route(checkSiloStore, siloStores.check), route(runSiloFiles, siloFiles.run), route(checkSiloFiles, siloFiles.check),
           // A connection's files (D312), for the files service's media set syncs.
           route(readConnectionFiles, {
             handle: ({ body }, ctx) => connectionFiles(runtime, { request: ctx.request, correlationId: ctx.correlationId, signal: ctx.signal }, body),

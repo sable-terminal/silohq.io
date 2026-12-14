@@ -13,6 +13,7 @@ import { createObjectStore, type ObjectStore } from '../../infra/objectStorage.i
 import { defineService } from '../../infra/service.infra.ts';
 import { AppError } from '../../utils/errors.util.ts';
 import { siloesWorkers } from '../../workers/siloes-capture/siloes.worker.ts';
+import { keptFilesStore, remoteSiloFiles } from '../../services/siloes-capture/keptFiles.service.ts';
 
 export function createSiloesCaptureService(options: { store?: ObjectStore; schedule?: boolean; now?: () => number } = {}) {
   return defineService({
@@ -24,7 +25,9 @@ export function createSiloesCaptureService(options: { store?: ObjectStore; sched
         throw new AppError('configuration', 'Capture metering needs the region\'s Postgres price', { code: 'config.siloes_prices' });
       }
       const storage = deps.config.objectStorage;
-      const store = options.store ?? (storage?.siloesBucket === undefined ? undefined : await createObjectStore(storage));
+      const own = options.store ?? (storage?.siloesBucket === undefined ? undefined : await createObjectStore(storage));
+      // D326: a purge or a retention sweep reaches a Silo's files where the organisation keeps them.
+      const store = own === undefined ? undefined : keptFilesStore(own, { databases: deps.databases, run: remoteSiloFiles(deps.services) });
       const shared = {
         databases: deps.databases, services: deps.services, logger: deps.logger, redis: deps.redis.data!, store,
         location: deps.config.bigQuery?.location ?? cellLocation(deps.config.cell.id, deps.config.cell.residency), now: options.now ?? Date.now,

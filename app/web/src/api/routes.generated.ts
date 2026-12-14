@@ -121,7 +121,7 @@ export const ROUTES = {
   changeOwnPassword: { method: 'POST', path: '/api/v1/password', keyed: false, session: 'complete', access: 'own', writes: true },
   changeRetention: { method: 'POST', path: '/api/v1/siloes/:siloId/retention', keyed: false, session: 'complete', access: { permission: 'silo.manage' }, writes: true },
   changeSubscription: { method: 'PUT', path: '/api/v1/billing/subscription/allowances', keyed: true, session: 'complete', access: { permission: 'billing.manage' }, writes: true },
-  checkImportStore: { method: 'POST', path: '/api/v1/import-siloes/store-checks', keyed: false, session: 'complete', access: { permission: 'silo.enable' }, writes: true, timeoutMs: 270000 },
+  checkSiloStores: { method: 'POST', path: '/api/v1/siloes/store-checks', keyed: false, session: 'complete', access: { permission: 'silo.enable' }, writes: true, timeoutMs: 270000 },
   closeEngagement: { method: 'POST', path: '/api/v1/fde/engagements/:engagementId/close', keyed: false, session: 'complete', access: { permission: 'fde.engage' }, writes: true },
   closeSimulationBranch: { method: 'POST', path: '/api/v1/simulation/branches/:branchId/closure', keyed: false, session: 'complete', access: { permission: 'scenario.stage' }, writes: true },
   closeSupportTicket: { method: 'POST', path: '/api/v1/support/tickets/:ticketId/close', keyed: false, session: 'complete', access: 'service', writes: true },
@@ -1109,7 +1109,7 @@ export interface Routes {
   changeOwnPassword: typeof m32.changeOwnPassword;
   changeRetention: typeof m30.changeRetention;
   changeSubscription: typeof m6.changeSubscription;
-  checkImportStore: typeof m30.checkImportStore;
+  checkSiloStores: typeof m30.checkSiloStores;
   closeEngagement: typeof m12.closeEngagement;
   closeSimulationBranch: typeof m31.closeSimulationBranch;
   closeSupportTicket: typeof m35.closeSupportTicket;

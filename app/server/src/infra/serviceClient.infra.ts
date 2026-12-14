@@ -41,6 +41,8 @@ export interface CallOptions {
    * service's own name, and the scheme must be the service's.
    */
   replicaUrl?: string;
+  /** A larger reply than the client's own bound, for a call whose answer is a file's bytes (D326). */
+  maxResponseBytes?: number;
 }
 
 export interface ServiceClient {
@@ -99,7 +101,7 @@ export function createServiceClient(options: ServiceClientOptions): ServiceClien
   };
 
   const send = (url: URL, method: string, headers: Record<string, string>, body: Buffer | undefined, signal: AbortSignal,
-    servername?: string): Promise<Reply> => new Promise((resolve, reject) => {
+    servername?: string, bound = maxResponseBytes): Promise<Reply> => new Promise((resolve, reject) => {
     const secure = url.protocol === 'https:';
     if (secure && tls === undefined) {
       reject(new AppError('configuration', 'calling over https needs this service\'s certificate', { code: 'config.http.tls' }));
@@ -113,9 +115,9 @@ export function createServiceClient(options: ServiceClientOptions): ServiceClien
       let size = 0;
       res.on('data', (chunk: Buffer) => {
         size += chunk.length;
-        if (size > maxResponseBytes) {
-          req.destroy(new AppError('bounds', `refused: the response exceeded ${maxResponseBytes} bytes`, {
-            code: 'bound.response_bytes', details: { limit: maxResponseBytes }, retryable: false,
+        if (size > bound) {
+          req.destroy(new AppError('bounds', `refused: the response exceeded ${bound} bytes`, {
+            code: 'bound.response_bytes', details: { limit: bound }, retryable: false,
           }));
           return;
         }
@@ -186,7 +188,7 @@ export function createServiceClient(options: ServiceClientOptions): ServiceClien
         const signal = callOptions.signal ? AbortSignal.any([callOptions.signal, AbortSignal.timeout(timeoutMs)]) : AbortSignal.timeout(timeoutMs);
         let reply: Reply;
         try {
-          reply = await send(url, contract.method, headers, body, signal, destination.servername);
+          reply = await send(url, contract.method, headers, body, signal, destination.servername, callOptions.maxResponseBytes ?? maxResponseBytes);
         } catch (error) {
           if (isAppError(error)) throw error;
           if (signal.aborted && callOptions.signal?.aborted !== true) {

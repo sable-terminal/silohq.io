@@ -17,7 +17,8 @@ export const readConnectionFiles = defineContract({
   body: z.strictObject({
     connectionId: z.uuid(),
     operation: z.union([
-      sendSftpRequest.body.shape.operation,
+      // A media set sync reads: a folder's entries, or one file's bytes. Writing is a write's (D350), and a kept Silo's (D326).
+      sendSftpRequest.body.shape.operation.refine((o) => o.kind === 'list' || o.kind === 'read', 'files are listed or read here'),
       /** D312: one file's bytes from a REST object that lists files (a cloud drive, a bucket), by its identifier, through the object's content request. */
       z.strictObject({
         kind: z.literal('content'), object: z.string().regex(/^[a-z][a-z0-9_]{0,62}$/), identifier: z.string().min(1).max(1_024),

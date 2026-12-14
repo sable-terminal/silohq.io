@@ -1,0 +1,297 @@
+// D326 stage 2: a Silo's files kept in a folder of the customer's own bucket or SFTP server
+// (contracts/connect-runtime/siloFiles.contract.ts), and the check run before one is chosen.
+//
+// - A bucket is a REST connection whose manifest has an object listing files that also declares
+//   how one is put and removed (files.put, files.remove; files.ranges where its content request
+//   takes a Range header): S3 and S3-compatible stores signed by their expression, Azure Blob
+//   Storage, Google Cloud Storage. A file is the object at <folder>/silo_<12 hex>/<path>; the
+//   listing is the object's own read, filtered by that prefix (pushed down where the manifest says).
+// - An SFTP server the cell reaches itself: the Silo's files in one folder, <folder>/silo_<12 hex>,
+//   each named by its path with "~" between the parts (a path's parts never hold one), so the
+//   Silo's whole holding is one listing. Written whole beside the file and renamed over it.
+// Both go out as any request of the connection does: the credential service places the login,
+// and the private link reaches what is not public. Through a Silo Agent (a file share, or SFTP
+// the agent reaches) a Silo's files are not kept: the agent's file work never writes over a file.
+//
+// A file's bytes are record values in flight: never logged, never in an error.
+
+import { randomBytes } from 'node:crypto';
+import type { z } from 'zod';
+import type { FilesCheckStep, SiloFileAnswer, SiloFileOperation } from '../../contracts/connect-runtime/siloFiles.contract.ts';
+import { SILO_FILE_MAX_BYTES, SILO_FILE_REPLY_BYTES } from '../../contracts/connect-runtime/siloFiles.contract.ts';
+import { sendAuthorisedRequest, sendSftpRequest, type EgressResponse, type PreparedRequest } from '../../contracts/credential/connectionCredential.contract.ts';
+import type { ErrorMeaning, Manifest, ManifestObject } from '../../contracts/connect/manifest.contract.ts';
+import { parametersOf } from '../../contracts/connect/parameters.contract.ts';
+import { inTransaction } from '../../infra/postgres.infra.ts';
+import type { Connection } from '../../models/connect/connection.model.ts';
+import { siloRepo } from '../../repos/siloes/index.repo.ts';
+import { AppError, isAppError } from '../../utils/errors.util.ts';
+import { SourceError } from './engine.service.ts';
+import { expandPath } from './protocols/rest/rest.protocol.ts';
+import { readObject, type RuntimeDeps } from './read.service.ts';
+import { load, type Caller } from './write.service.ts';
+
+/** A store of a Silo's files: paths within the Silo, bytes in and out. */
+interface FilesStore {
+  kind: 'bucket' | 'sftp';
+  put(path: string, bytes: Buffer, contentType: string): Promise<number>;
+  get(path: string): Promise<Buffer>;
+  getRange(path: string, start: number, end: number): Promise<Buffer>;
+  head(path: string): Promise<number | undefined>;
+  delete(path: string): Promise<boolean>;
+  list(prefix: string, limit: number): Promise<string[]>;
+}
+
+const notFound = (): AppError => new AppError('not_found', 'object not found', { code: 'storage.not_found' });
+
+/** What a status said, as the engines say it. */
+function failedWith(status: number): SourceError {
+  const meaning: ErrorMeaning = status === 401 || status === 403 ? 'auth' : status === 404 ? 'not_found' : status === 409 || status === 412 ? 'conflict'
+    : status === 413 ? 'bounds' : status === 429 ? 'rate_limit' : status >= 400 && status < 500 ? 'validation' : 'upstream';
+  return new SourceError(meaning, { status });
+}
+
+/** The connection's object that lists files and declares how one is put and removed. */
+function filesObject(manifest: Manifest): ManifestObject & { files: NonNullable<ManifestObject['files']> } {
+  const object = manifest.protocol.kind === 'rest' ? manifest.objects.find((o) => o.files?.put !== undefined && o.files.remove !== undefined) : undefined;
+  if (object === undefined) {
+    throw new AppError('validation', 'files are kept in a bucket whose connection says how a file is put and removed, or on an SFTP server', {
+      code: 'silo_files.not_a_store',
+    });
+  }
+  return object as never;
+}
+
+/** A bucket, through the connection's manifest. */
+function bucketStore(deps: RuntimeDeps, caller: Caller, connection: Connection, manifest: Manifest, root: string): FilesStore {
+  const object = filesObject(manifest);
+  const files = object.files;
+  const params = parametersOf(connection.parameters);
+  const options = (reason: 'query' | 'mutation') => ({
+    request: caller.request, correlationId: caller.correlationId, signal: caller.signal, maxResponseBytes: SILO_FILE_REPLY_BYTES, reason,
+  });
+  const send = async (reason: 'query' | 'mutation', request: PreparedRequest): Promise<EgressResponse> => {
+    const { reason: why, ...call } = options(reason);
+    return deps.services.call(sendAuthorisedRequest, { body: { connectionId: connection.id, reason: why, request } }, call);
+  };
+  const requestOf = (template: NonNullable<typeof files.put>, identifier: string): Pick<PreparedRequest, 'method' | 'path' | 'query' | 'headers'> => ({
+    method: template.method,
+    path: expandPath(template.path, params).replace(/\{identifier\}/g, () => encodeURIComponent(identifier)),
+    query: Object.fromEntries(Object.entries(template.query).map(([k, v]) => [k, String(v).replace(/\{identifier\}/g, () => identifier)])),
+    headers: Object.fromEntries(Object.entries(template.headers).map(([k, v]) => [k.toLowerCase(), v])),
+  });
+  const at = (path: string): string => `${root}/${path}`;
+  const bytesOf = (response: EgressResponse): Buffer => Buffer.from(response.body, response.encoding === 'base64' ? 'base64' : 'utf8');
+  const read = async (path: string, range?: { start: number; end: number }): Promise<Buffer> => {
+    const base = requestOf(files.content, at(path));
+    const response = await send('query', { ...base, binary: true, headers: { ...base.headers, ...(range === undefined ? {} : { range: `bytes=${range.start}-${range.end}` }) } });
+    if (response.status === 404) throw notFound();
+    if (response.status === 416) return Buffer.alloc(0);
+    if (response.status < 200 || response.status >= 300) throw failedWith(response.status);
+    const bytes = bytesOf(response);
+    // A store that sent the whole file for a range: the range taken from it.
+    return range !== undefined && response.status === 200 ? bytes.subarray(range.start, range.end + 1) : bytes;
+  };
+  const list = async (prefix: string, limit: number): Promise<{ path: string; size: number }[]> => {
+    const wanted = at(prefix);
+    const out = await readObject(deps, caller, {
+      connectionId: connection.id, reason: 'query',
+      step: { object: object.name, fields: [files.name, files.size], filters: [{ field: files.name, op: 'starts_with', value: wanted }], sort: [] },
+    });
+    return out.rows.map((r) => ({ name: String(r[files.name] ?? ''), size: Number(r[files.size] ?? 0) }))
+      .filter((r) => r.name.startsWith(`${root}/`) && r.name.startsWith(wanted))
+      .slice(0, limit).map((r) => ({ path: r.name.slice(root.length + 1), size: r.size }));
+  };
+  return {
+    kind: 'bucket',
+    async put(path, bytes, contentType) {
+      const response = await send('mutation', { ...requestOf(files.put!, at(path)), bytes: { base64: bytes.toString('base64'), contentType } });
+      if (response.status < 200 || response.status >= 300) throw failedWith(response.status);
+      return bytes.length;
+    },
+    get: (path) => read(path),
+    getRange: (path, start, end) => (files.ranges === true ? read(path, { start, end }) : read(path).then((b) => b.subarray(start, end + 1))),
+    async head(path) {
+      return (await list(path, 10_000)).find((f) => f.path === path)?.size;
+    },
+    async delete(path) {
+      const response = await send('mutation', requestOf(files.remove!, at(path)));
+      if (response.status === 404) return false;
+      if (response.status < 200 || response.status >= 300) throw failedWith(response.status);
+      return true;
+    },
+    list: async (prefix, limit) => (await list(prefix, limit)).map((f) => f.path),
+  };
+}
+
+/** Between a path's parts on an SFTP server, where the Silo's files are one folder: never in a part. */
+const SEPARATOR = '~';
+const flat = (path: string): string => path.replaceAll('/', SEPARATOR);
+const unflat = (name: string): string => name.replaceAll(SEPARATOR, '/');
+
+/** An SFTP server the cell reaches itself, through the credential service. */
+function sftpStore(deps: RuntimeDeps, caller: Caller, connection: Connection, manifest: Manifest, root: string): FilesStore {
+  if (manifest.transport.viaAgent) {
+    throw new AppError('validation', 'a Silo\'s files are kept on an SFTP server the cell reaches itself, not through a Silo Agent', { code: 'silo_files.not_through_agent' });
+  }
+  const call = (reason: 'query' | 'mutation', operation: z.input<typeof sendSftpRequest.body>['operation']) =>
+    deps.services.call(sendSftpRequest, { body: { connectionId: connection.id, reason, operation } },
+      { request: caller.request, correlationId: caller.correlationId, signal: caller.signal, maxResponseBytes: SILO_FILE_REPLY_BYTES });
+  const entries = async (): Promise<{ name: string; size: number }[]> => {
+    try {
+      const out = await call('query', { kind: 'list', directory: root });
+      return out.kind === 'list' ? out.entries : [];
+    } catch (error) {
+      // No folder yet: nothing kept.
+      if (isAppError(error) && error.category === 'not_found') return [];
+      throw error;
+    }
+  };
+  const read = async (path: string, range?: { start: number; end: number }): Promise<Buffer> => {
+    try {
+      const out = await call('query', { kind: 'read', directory: root, name: flat(path), maxBytes: SILO_FILE_MAX_BYTES, ...(range === undefined ? {} : { range }) });
+      return out.kind === 'read' ? Buffer.from(out.contentBase64, 'base64') : Buffer.alloc(0);
+    } catch (error) {
+      if (isAppError(error) && error.category === 'not_found') throw notFound();
+      throw error;
+    }
+  };
+  return {
+    kind: 'sftp',
+    async put(path, bytes) {
+      const out = await call('mutation', { kind: 'replace', directory: root, name: flat(path), contentBase64: bytes.toString('base64') });
+      return out.kind === 'replace' ? out.size : bytes.length;
+    },
+    get: (path) => read(path),
+    getRange: (path, start, end) => read(path, { start, end }),
+    async head(path) {
+      return (await entries()).find((e) => e.name === flat(path))?.size;
+    },
+    async delete(path) {
+      const out = await call('mutation', { kind: 'unlink', directory: root, name: flat(path) });
+      return out.kind === 'unlink' && out.outcome === 'removed';
+    },
+    async list(prefix, limit) {
+      const wanted = flat(prefix);
+      return (await entries()).filter((e) => e.name.startsWith(wanted) && !e.name.endsWith('.silo-part')).slice(0, limit).map((e) => unflat(e.name));
+    },
+  };
+}
+
+function storeOf(deps: RuntimeDeps, caller: Caller, connection: Connection, manifest: Manifest, root: string): FilesStore {
+  if (manifest.transport.store !== undefined) {
+    throw new AppError('validation', 'a Silo\'s files are kept in one of your own systems, never in another Silo', { code: 'silo_files.store_is_silo' });
+  }
+  if (manifest.protocol.kind === 'sftp') return sftpStore(deps, caller, connection, manifest, root);
+  if (manifest.protocol.kind === 'rest') return bucketStore(deps, caller, connection, manifest, root);
+  if (manifest.protocol.kind === 'file_share') {
+    throw new AppError('validation', 'a Silo\'s files are not kept on a file share: the Silo Agent never writes over a file there', { code: 'silo_files.not_through_agent' });
+  }
+  throw new AppError('validation', 'files are kept in a bucket or on an SFTP server', { code: 'silo_files.not_a_store' });
+}
+
+/** The Silo's own folder in the store: its files never meet another Silo's. */
+const siloRoot = (folder: string, siloId: string): string => `${folder}/silo_${siloId.replaceAll('-', '').slice(-12)}`;
+
+export async function runSiloFiles(deps: RuntimeDeps, caller: Caller, siloId: string, operation: SiloFileOperation): Promise<SiloFileAnswer> {
+  const silo = await inTransaction(deps.databases.pool('control'), caller.request, (db) => siloRepo.findById(db, siloId), { readOnly: true });
+  if (silo === undefined) throw new AppError('not_found', 'no such Silo', { code: 'silo.not_found' });
+  if (silo.filesConnectionId === null || silo.filesFolder === null) {
+    throw new AppError('validation', 'the Silo\'s files are kept in Silo\'s own storage', { code: 'silo_files.not_kept' });
+  }
+  if (silo.status === 'disabled' && operation.op !== 'list' && operation.op !== 'delete' && operation.op !== 'head') {
+    throw new AppError('conflict', 'the Silo is disabled', { code: 'silo_files.silo_disabled' });
+  }
+  const { connection, manifest } = await load(deps, caller, silo.filesConnectionId, false);
+  if (operation.op === 'put') {
+    if (silo.status === 'purging' || silo.status === 'disabled') throw new AppError('conflict', 'the Silo is being purged', { code: 'silo_files.silo_purging' });
+    if (!connection.writesEnabled) {
+      throw new AppError('forbidden', 'the store\'s connection has not earned writes: its write class has not passed (spec 17.1)', { code: 'write.not_enabled' });
+    }
+  }
+  const store = storeOf(deps, caller, connection, manifest, siloRoot(silo.filesFolder, silo.id));
+  switch (operation.op) {
+    case 'put': {
+      const bytes = Buffer.from(operation.contentBase64, 'base64');
+      return { op: 'put', bytes: await store.put(operation.path, bytes, operation.contentType) };
+    }
+    case 'get': return { op: 'get', contentBase64: (await store.get(operation.path)).toString('base64') };
+    case 'get_range': return { op: 'get_range', contentBase64: (await store.getRange(operation.path, operation.start, operation.end)).toString('base64') };
+    case 'head': return { op: 'head', bytes: (await store.head(operation.path)) ?? null };
+    case 'delete': return { op: 'delete', removed: await store.delete(operation.path) };
+    case 'list': return { op: 'list', paths: await store.list(operation.prefix, operation.limit) };
+  }
+}
+
+type CheckStep = { step: FilesCheckStep; ok: boolean; problem: string | null; code: string | null };
+
+/** What the system said, in words for the person. */
+function problemOf(error: unknown): { problem: string; code: string } {
+  if (error instanceof SourceError) {
+    const said: Record<string, string> = {
+      auth: 'the system refused Silo\'s login, or the login may not do this there',
+      not_found: 'the folder or bucket was not found',
+      validation: 'the system refused the request',
+      conflict: 'the system refused it as a conflict',
+      bounds: 'the system refused it as too large',
+      rate_limit: 'the system asked Silo to slow down',
+      upstream: 'the system did not answer',
+    };
+    return { problem: said[error.meaning] ?? 'the system refused it', code: error.code };
+  }
+  if (isAppError(error)) return { problem: error.message, code: error.code };
+  return { problem: 'something went wrong', code: 'silo_files.failed' };
+}
+
+/**
+ * Before a Silo's files are kept in a store, as the person choosing it: a live connection that has
+ * earned writes and keeps files; then a scratch file put in the folder, read back, found by
+ * listing and removed. A failed step stops the check, and the scratch file is removed if it was put.
+ */
+export async function checkSiloFiles(deps: RuntimeDeps, caller: Caller, input: { connectionId: string; folder: string })
+  : Promise<{ ok: boolean; store: 'bucket' | 'sftp' | null; steps: CheckStep[] }> {
+  let store: FilesStore;
+  try {
+    const { connection, manifest } = await load(deps, caller, input.connectionId, false);
+    if (connection.status !== 'active') throw new AppError('conflict', `the connection is ${connection.status}, not active`, { code: 'connection.not_active' });
+    if (!connection.writesEnabled) throw new AppError('forbidden', 'the connection has not earned writes: run its write tests first', { code: 'write.not_enabled' });
+    store = storeOf(deps, caller, connection, manifest, input.folder);
+  } catch (error) {
+    if (!isAppError(error)) throw error;
+    return { ok: false, store: null, steps: [{ step: 'connection', ok: false, ...problemOf(error) }] };
+  }
+  const steps: CheckStep[] = [{ step: 'connection', ok: true, problem: null, code: null }];
+  const name = `silo_check_${randomBytes(8).toString('hex')}`;
+  const content = Buffer.from(`Silo store check ${name}`, 'utf8');
+  let put = false;
+  const attempt = async (step: FilesCheckStep, work: () => Promise<void>): Promise<boolean> => {
+    try {
+      await work();
+      steps.push({ step, ok: true, problem: null, code: null });
+      return true;
+    } catch (error) {
+      steps.push({ step, ok: false, ...problemOf(error) });
+      return false;
+    }
+  };
+  const ok = await attempt('put_file', async () => {
+    await store.put(name, content, 'text/plain');
+    put = true;
+  })
+    && await attempt('read_back', async () => {
+      if (!(await store.get(name)).equals(content)) throw new AppError('integrity', 'the file read back is not the file put', { code: 'silo_files.read_back_differs' });
+    })
+    && await attempt('list', async () => {
+      if (!(await store.list(name, 10)).includes(name)) {
+        throw new AppError('integrity', 'the file put is not found by listing the folder: the connection must filter its file listing by a name prefix', {
+          code: 'silo_files.list_misses',
+        });
+      }
+    })
+    && await attempt('remove_file', async () => {
+      if (!await store.delete(name)) throw new AppError('integrity', 'the file put was not there to remove', { code: 'silo_files.remove_missed' });
+      put = false;
+    });
+  if (put) await store.delete(name).catch(() => false);
+  return { ok, store: store.kind, steps };
+}

@@ -19,6 +19,18 @@ import { defineContract } from '../endpoint.contract.ts';
 import { importFieldName } from '../import-loader/load.contract.ts';
 import { siloView } from './siloes.contract.ts';
 import { STORE_CHECK_STEPS, storeSchema } from '../connect-runtime/siloStore.contract.ts';
+import { FILES_CHECK_STEPS, siloFilesFolder } from '../connect-runtime/siloFiles.contract.ts';
+
+/**
+ * D326: where the organisation keeps a Silo's copy, chosen when it is made: its rows in a schema of
+ * one of their database or warehouse connections, its files in a folder of one of their bucket or
+ * SFTP connections.
+ */
+export const keptInChoice = z.strictObject({
+  rows: z.strictObject({ connectionId: z.uuid(), schema: storeSchema }).optional(),
+  files: z.strictObject({ connectionId: z.uuid(), folder: siloFilesFolder }).optional(),
+}).refine((k) => k.rows !== undefined || k.files !== undefined, 'name where the rows or the files are kept');
+export type KeptInChoice = z.output<typeof keptInChoice>;
 
 const instant = z.string();
 const siloParams = z.strictObject({ siloId: z.uuid() });
@@ -141,12 +153,13 @@ export const createImportSilo = defineContract({
     /** Their own model, stage 5: a Silo of the caller's own (member.own_data), used by them alone. */
     personal: z.boolean().optional(),
     /**
-     * D326: the rows kept in the organisation's own database or warehouse, in a schema Silo's login
-     * may create tables in. Chosen now and never changed; checked before the Silo is made; needs
-     * silo.enable and the store disclosure accepted.
+     * D326: where the organisation keeps the Silo's copy: its rows in a schema of one of their database or
+     * warehouse connections, its files in a folder of one of their bucket or SFTP connections, or both.
+     * Chosen now and never changed; checked before the Silo is made; needs silo.enable and the store
+     * disclosure accepted.
      */
-    keptIn: z.strictObject({ connectionId: z.uuid(), schema: storeSchema }).optional(),
-    /** D326: the store disclosure (checkImportStore gives it) accepted by the person choosing the store. */
+    keptIn: keptInChoice.optional(),
+    /** D326: the store disclosure (checkSiloStores gives it) accepted by the person choosing the store. */
     storeAcknowledged: z.literal(true).optional(),
   }).refine((b) => b.keptIn === undefined || b.storeAcknowledged === true, { message: 'keeping a Silo in your own store needs its disclosure accepted', path: ['storeAcknowledged'] })
     .refine((b) => b.keptIn === undefined || b.personal !== true, { message: 'a Silo of your own is kept in Silo\'s storage', path: ['keptIn'] }),
@@ -154,20 +167,27 @@ export const createImportSilo = defineContract({
 });
 
 /**
- * D326: before an Import Silo is kept in one of the organisation's own databases or warehouses: a
- * scratch table made in the schema, a row written, read back and deleted, and the table dropped,
- * step by step, with the disclosure the person accepts when they choose it (silo.enable).
+ * D326: before a Silo is kept in the organisation's own stores, each one chosen is checked step by
+ * step: for rows, a scratch table made in the schema, a row written, read back and removed, and the
+ * table dropped; for files, a scratch file put in the folder, read back, listed and removed. With
+ * the disclosure the person accepts when they choose them (silo.enable).
  */
-export const checkImportStore = defineContract({
-  service: 'siloes-import', name: 'checkImportStore', method: 'POST', path: '/v1/import-siloes/store-checks',
+export const checkSiloStores = defineContract({
+  service: 'siloes-import', name: 'checkSiloStores', method: 'POST', path: '/v1/silo-store-checks',
   callers: ['gateway'],
   context: 'organisation', idempotency: 'none',
   timeoutMs: 270_000,
-  body: z.strictObject({ connectionId: z.uuid(), schema: storeSchema }),
+  body: keptInChoice,
   response: z.object({
     ok: z.boolean(),
-    dialect: z.string().nullable(),
-    steps: z.array(z.object({ step: z.enum(STORE_CHECK_STEPS), ok: z.boolean(), problem: z.string().nullable(), code: z.string().nullable() })),
+    rows: z.object({
+      ok: z.boolean(), dialect: z.string().nullable(),
+      steps: z.array(z.object({ step: z.enum(STORE_CHECK_STEPS), ok: z.boolean(), problem: z.string().nullable(), code: z.string().nullable() })),
+    }).nullable(),
+    files: z.object({
+      ok: z.boolean(), store: z.enum(['bucket', 'sftp']).nullable(),
+      steps: z.array(z.object({ step: z.enum(FILES_CHECK_STEPS), ok: z.boolean(), problem: z.string().nullable(), code: z.string().nullable() })),
+    }).nullable(),
     /** What keeping a Silo there means, accepted when it is made. */
     disclosure: z.string(),
   }),

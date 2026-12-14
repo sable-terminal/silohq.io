@@ -146,10 +146,13 @@ function kindDisclosure(silo: Silo, nominations: { objectTypeId: string; propert
         + `for ${window}. Nothing else from your systems is kept. Nothing is kept the first time an object is seen: changes are kept from the `
         + 'second sighting. You can delete it at any time.';
     case 'import':
-      if (silo.rowsConnectionId !== null) {
-        // D326: the rows in the customer's own database or warehouse.
-        return `Silo will keep the files you import in Google Cloud Storage, ${silo.location}, and the rows read from them in your own `
-          + `database or warehouse, in the schema ${silo.rowsSchema!}, for ${window}. Whoever runs that store can read those rows `
+      if (silo.rowsConnectionId !== null || silo.filesConnectionId !== null) {
+        // D326: the rows, the files or both in the organisation's own stores.
+        const files = silo.filesConnectionId === null ? `the files you import in Google Cloud Storage, ${silo.location}`
+          : `the files you import in your own bucket or file server, in the folder ${silo.filesFolder!}`;
+        const rows = silo.rowsConnectionId === null ? `the rows read from them in BigQuery, ${silo.location}`
+          : `the rows read from them in your own database or warehouse, in the schema ${silo.rowsSchema!}`;
+        return `Silo will keep ${files}, and ${rows}, for ${window}. Whoever runs your own store can read what Silo keeps there `
           + 'outside Silo\'s markings and permissions. '
           + (documents
             ? 'No model reads tabular files. The text of documents you import is sent to a language model to read it, through a zero-retention '
@@ -173,6 +176,12 @@ function kindDisclosure(silo: Silo, nominations: { objectTypeId: string; propert
         + `keep the current state and change history of ${held(nominations, manifest)} in it, updated from your systems, for ${window}. It is `
         + 'encrypted with a key used only for your organisation. You can take it with you or delete it at any time.';
     case 'series':
+      if (silo.filesConnectionId !== null) {
+        // D326: the series' files in the organisation's own bucket or file server.
+        return `Silo will keep copies of the series you send it (a time and a value for each point), as files in your own bucket or file server, `
+          + `in the folder ${silo.filesFolder!}, for ${window}, with hourly and daily summaries of them so long ranges read quickly. Whoever runs that `
+          + 'store can read them outside Silo\'s markings and permissions. No model reads them. You can delete them at any time: Silo removes what it wrote there.';
+      }
       return `Silo will keep copies of the series you send it (a time and a value for each point), as files in object storage, ${silo.location}, `
         + `for ${window}, with hourly and daily summaries of them so long ranges read quickly. No model reads them. You can delete them at any time.`;
   }

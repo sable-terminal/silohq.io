@@ -29,7 +29,8 @@ import { instantOf, type Point } from '../../utils/timeSeries.util.ts';
 import { loadSilo, loadSiloView, open, person, requireSiloes, type Context } from '../siloes-capture/deps.service.ts';
 import { nameTaken } from '../siloes-capture/siloes.service.ts';
 import { demand, recordEvent } from '../warehouse-schema/warehouse.service.ts';
-import { NOT_PERMITTED, type ImportDeps } from './import.service.ts';
+import { chosenStores, NOT_PERMITTED, recordStoreAcknowledged, type ImportDeps } from './import.service.ts';
+import type { KeptInChoice } from '../../contracts/siloes/import.contract.ts';
 
 /** The manifest a series Silo answers through. */
 export function seriesManifestOf(silo: { id: string; name: string }): Record<string, unknown> {
@@ -71,20 +72,25 @@ async function answerAsSource(deps: ImportDeps, ctx: Context, silo: Silo): Promi
   });
 }
 
-export async function createSeriesSilo(deps: ImportDeps, ctx: Context, input: { name: string; purpose: string; retentionDays: number }): Promise<SiloView> {
+export async function createSeriesSilo(deps: ImportDeps, ctx: Context, input: {
+  name: string; purpose: string; retentionDays: number; keptIn?: { files: NonNullable<KeptInChoice['files']> } | undefined; storeAcknowledged?: true | undefined;
+}): Promise<SiloView> {
   await requireSiloes(deps, ctx);
   const creator = person(ctx);
   await demand(deps, ctx, 'silo.create', NOT_PERMITTED);
+  // D326: the series' files kept in the organisation's own bucket or SFTP server, checked first.
+  const kept = input.keptIn === undefined ? undefined : await chosenStores(deps, ctx, input.keptIn, input.storeAcknowledged);
   const organisationId = ctx.request.organisationId!;
   const id = uuidv7();
   const silo = await inTransaction(deps.databases.pool('control'), ctx.request, async (db) => {
     const row = await siloRepo.insert(db, {
       id, organisationId, kind: 'series', name: input.name, purpose: input.purpose, retentionDays: input.retentionDays, location: deps.location,
-      status: 'provisioning', storeRef: seriesPrefix(organisationId, id), createdBy: creator,
+      status: 'provisioning', storeRef: seriesPrefix(organisationId, id), createdBy: creator, ...(kept?.columns ?? {}),
     });
     await recordEvent(db, ctx.request, ctx.correlationId, {
-      event: 'silo_created', resource: { type: 'silo', id }, detail: { kind: 'series', retention_days: input.retentionDays }, service: 'siloes-import',
+      event: 'silo_created', resource: { type: 'silo', id }, detail: { kind: 'series', retention_days: input.retentionDays, ...(kept?.detail ?? {}) }, service: 'siloes-import',
     });
+    if (kept !== undefined) await recordStoreAcknowledged(db, ctx, id, kept.detail);
     return row;
   }).catch(nameTaken);
   await answerAsSource(deps, ctx, silo);

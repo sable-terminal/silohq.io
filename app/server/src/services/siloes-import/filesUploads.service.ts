@@ -112,8 +112,13 @@ export async function openMediaUpload(deps: ImportDeps, ctx: Context, siloFileId
   const size = Number(file.sizeBytes);
   const key = file.objectStoreKey as ObjectKey;
   if ((link || size > INLINE_READ_BYTES) && deps.store.signRead !== undefined) {
-    const signed = await deps.store.signRead('siloes', key, TRANSFER_SECONDS);
-    return { kind: 'link' as const, contentType: file.contentType, url: signed.url, expiresAt: signed.expiresAt };
+    try {
+      const signed = await deps.store.signRead('siloes', key, TRANSFER_SECONDS);
+      return { kind: 'link' as const, contentType: file.contentType, url: signed.url, expiresAt: signed.expiresAt };
+    } catch (error) {
+      // D326: a file kept in the organisation's own store is opened in the reply, as far as one reply goes.
+      if ((error as { code?: unknown }).code !== 'import.signed_read_unavailable') throw error;
+    }
   }
   if (size > INLINE_READ_BYTES) {
     throw new AppError('unavailable', 'this cell\'s storage does not sign reads, and the file is too large for one reply', { code: 'import.signed_read_unavailable' });

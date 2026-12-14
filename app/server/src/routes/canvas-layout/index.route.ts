@@ -28,6 +28,7 @@ import { canvasLayoutController } from '../../controllers/canvas-layout/canvasLa
 import { createObjectStore, type ObjectStore } from '../../infra/objectStorage.infra.ts';
 import { route } from '../../infra/http.infra.ts';
 import { defineService } from '../../infra/service.infra.ts';
+import { keptFilesStore, remoteSiloFiles } from '../../services/siloes-capture/keptFiles.service.ts';
 
 export function createCanvasLayoutService(options: { store?: ObjectStore } = {}) {
   return defineService({
@@ -37,7 +38,9 @@ export function createCanvasLayoutService(options: { store?: ObjectStore } = {})
   async create(deps) {
     // The Silo store: plans and models are read from their Silo files, and a model's checked copy kept beside them (D208).
     const storage = deps.config.objectStorage;
-    const store = options.store ?? (storage?.siloesBucket === undefined ? undefined : await createObjectStore(storage));
+    const own = options.store ?? (storage?.siloesBucket === undefined ? undefined : await createObjectStore(storage));
+    // D326: plans and models of a Silo kept in the organisation's own store are read and kept there.
+    const store = own === undefined ? undefined : keptFilesStore(own, { databases: deps.databases, run: remoteSiloFiles(deps.services) });
     // Background work (4 Dec 2026): plans and models read and drawn by this service's worker as whoever registered them.
     let jobs: JobWorker | undefined;
     const spatialDeps: SpatialDeps = { databases: deps.databases, services: deps.services, state: deps.redis.state!, logger: deps.logger, store, wake: () => jobs?.wake() };

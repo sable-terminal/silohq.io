@@ -478,6 +478,8 @@ export async function meterImportFiles(deps: ImportDeps & { intervalSeconds: num
   for (const s of siloes) {
     const scope = { organisationId: s.organisationId };
     const silo = (await inTransaction(pool, scope, (db) => siloRepo.findById(db, s.id), { readOnly: true }))!;
+    // D326: files the organisation keeps in its own store are theirs to pay for, not Silo's to meter.
+    if (silo.filesConnectionId !== null) continue;
     measured += (await measureStore(deps, s.organisationId, {
       silo, store: 'gcs', pricePerGibMonth: deps.pricePerGibMonth, pricePerTib: '0',
       bytesHeld: async () => BigInt(await inTransaction(pool, scope, (db) => siloFileRepo.bytesHeld(db, s.id), { readOnly: true })),

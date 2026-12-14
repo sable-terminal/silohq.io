@@ -11,7 +11,7 @@ import { checkSiloStore, runSiloStore } from '../../src/contracts/connect-runtim
 import { registerSiloSource } from '../../src/contracts/connect-registry/siloSource.contract.ts';
 import { readObject } from '../../src/contracts/connect-runtime/read.contract.ts';
 import { confirmImportValues, dropImportDataset, keptTableOf, loadImportRows, purgeImportFile } from '../../src/contracts/import-loader/load.contract.ts';
-import { checkImportStore, createImportSilo, createSource, listFiles, publishDefinition, uploadFile } from '../../src/contracts/siloes/import.contract.ts';
+import { checkSiloStores, createImportSilo, createSource, listFiles, publishDefinition, uploadFile } from '../../src/contracts/siloes/import.contract.ts';
 import { createActionsService } from '../../src/routes/actions/index.route.ts';
 import { createImportLoaderService } from '../../src/routes/import-loader/index.route.ts';
 import { createSiloesImportService } from '../../src/routes/siloes-import/index.route.ts';
@@ -199,16 +199,18 @@ describe('making a Silo kept in the organisation\'s own database, and importing 
   const csv = 'Receipt,Supplier,Amount,Date\nREC-1,Acme Ltd,120.50,2026-10-01\nREC-2,Brill plc,99,2026-10-02\nREC-3,Cobalt,,2026-10-03\n';
 
   test('the store is checked, the disclosure accepted by someone who may switch Siloes on, and both recorded', async () => {
-    const checked = await gateway().call(checkImportStore, { body: { connectionId: wb.sqlConnection, schema: SCHEMA } }, wb.cell.as(wb.root));
+    const checked = await gateway().call(checkSiloStores, { body: { rows: { connectionId: wb.sqlConnection, schema: SCHEMA } } }, wb.cell.as(wb.root));
     assert.equal(checked.ok, true);
+    assert.equal(checked.rows?.dialect, 'postgres');
+    assert.equal(checked.files, null);
     assert.match(checked.disclosure, /whoever runs that store, and anyone they let in, can read everything it holds there/);
-    await assert.rejects(gateway().call(createImportSilo, { body: { ...kept, keptIn: { connectionId: wb.sqlConnection, schema: SCHEMA } } }, keyed()));
+    await assert.rejects(gateway().call(createImportSilo, { body: { ...kept, keptIn: { rows: { connectionId: wb.sqlConnection, schema: SCHEMA } } } }, keyed()));
     const member = await wb.cell.member('importer@acme.example', 'Member');
     await assert.rejects(gateway().call(createImportSilo, {
-      body: { ...kept, keptIn: { connectionId: wb.sqlConnection, schema: SCHEMA }, storeAcknowledged: true },
+      body: { ...kept, keptIn: { rows: { connectionId: wb.sqlConnection, schema: SCHEMA } }, storeAcknowledged: true },
     }, keyed(member)), { code: 'import.not_permitted' });
     await assert.rejects(gateway().call(createImportSilo, {
-      body: { ...kept, keptIn: { connectionId: wb.sqlConnection, schema: 'no_such_schema' }, storeAcknowledged: true },
+      body: { ...kept, keptIn: { rows: { connectionId: wb.sqlConnection, schema: 'no_such_schema' } }, storeAcknowledged: true },
     }, keyed()), (error: { code: string; details: Record<string, unknown> }) => {
       assert.equal(error.code, 'import.store_check_failed');
       assert.equal(error.details['step'], 'create_table');
@@ -218,7 +220,7 @@ describe('making a Silo kept in the organisation\'s own database, and importing 
 
   test('a CSV imported into it lands in the organisation\'s own table, and the Silo reads it from there', async () => {
     const silo = await gateway().call(createImportSilo, {
-      body: { ...kept, keptIn: { connectionId: wb.sqlConnection, schema: SCHEMA }, storeAcknowledged: true },
+      body: { ...kept, keptIn: { rows: { connectionId: wb.sqlConnection, schema: SCHEMA } }, storeAcknowledged: true },
     }, keyed());
     assert.deepEqual(silo.keptIn?.rows, { connectionId: wb.sqlConnection, schema: SCHEMA, dialect: 'postgres' });
     assert.equal(silo.keptIn?.acknowledgedBy, wb.root.membershipId);

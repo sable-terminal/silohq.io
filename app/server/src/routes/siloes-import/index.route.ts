@@ -17,6 +17,7 @@ import { createObjectStore, type ObjectStore } from '../../infra/objectStorage.i
 import { defineService } from '../../infra/service.infra.ts';
 import { AppError } from '../../utils/errors.util.ts';
 import { importWorkers } from '../../workers/siloes-import/import.worker.ts';
+import { keptFilesStore, remoteSiloFiles } from '../../services/siloes-capture/keptFiles.service.ts';
 
 /**
  * schedule: false runs no worker (tests drive them); 'files' runs only what reads stored files
@@ -36,7 +37,8 @@ export function createSiloesImportService(options: { store?: ObjectStore; schedu
       if (options.store === undefined && storage?.siloesBucket === undefined) {
         throw new AppError('configuration', 'Import needs the siloes bucket (OBJECT_BUCKET_SILOES)', { code: 'config.siloes_storage' });
       }
-      const store = options.store ?? await createObjectStore(storage!);
+      // D326: a Silo's files kept in the organisation's own bucket or SFTP server are sent there, through connect-runtime.
+      const store = keptFilesStore(options.store ?? await createObjectStore(storage!), { databases: deps.databases, run: remoteSiloFiles(deps.services) });
       const shared = {
         databases: deps.databases, services: deps.services, logger: deps.logger, store,
         location: deps.config.bigQuery?.location ?? cellLocation(deps.config.cell.id, deps.config.cell.residency),
@@ -57,7 +59,7 @@ export function createSiloesImportService(options: { store?: ObjectStore; schedu
           route(c.rebuildImportSilo, h.rebuildImportSilo), route(c.listFiles, h.listFiles), route(c.readFileWith, h.readFileWith), route(c.getExtraction, h.getExtraction), route(c.readRecordExtractions, h.readRecordExtractions), route(c.listExtractions, h.listExtractions),
           route(c.confirmExtraction, h.confirmExtraction), route(c.storeFilesUpload, h.storeFilesUpload), route(c.readFilesUpload, h.readFilesUpload), route(c.getFilesUpload, h.getFilesUpload),
           route(c.beginFilesUpload, h.beginFilesUpload), route(c.completeFilesUpload, h.completeFilesUpload), route(c.signFilesUploadRead, h.signFilesUploadRead),
-          route(c.checkFilesSilo, h.checkFilesSilo), route(c.openMediaUpload, h.openMediaUpload), route(c.checkImportStore, h.checkImportStore),
+          route(c.checkFilesSilo, h.checkFilesSilo), route(c.openMediaUpload, h.openMediaUpload), route(c.checkSiloStores, h.checkSiloStores),
           // D311: series Siloes.
           route(se.createSeriesSilo, series.createSeriesSilo), route(se.appendSeriesPoints, series.appendSeriesPoints),
           route(se.readSeriesSiloTotals, series.readSeriesSiloTotals),

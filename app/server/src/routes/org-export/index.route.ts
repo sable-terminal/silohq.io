@@ -11,6 +11,7 @@ import { createExports } from '../../services/org-export/exports.service.ts';
 import type { OrgExportDeps } from '../../services/org-export/families.service.ts';
 import { AppError } from '../../utils/errors.util.ts';
 import { exportWorker } from '../../workers/org-export/export.worker.ts';
+import { keptFilesStore, remoteSiloFiles } from '../../services/siloes-capture/keptFiles.service.ts';
 
 export function createOrgExportService(options: { now?: () => Date; objects?: OrgExportDeps['objects'] } = {}): ServiceDefinition {
   return defineService({
@@ -22,7 +23,8 @@ export function createOrgExportService(options: { now?: () => Date; objects?: Or
       }
       const exports = createExports({
         databases: deps.databases, services: deps.services, logger: deps.logger,
-        objects: options.objects ?? await createObjectStore(deps.config.objectStorage!),
+        // D326: a Silo's files kept in the organisation's own store are exported from there.
+        objects: keptFilesStore(options.objects ?? await createObjectStore(deps.config.objectStorage!), { databases: deps.databases, run: remoteSiloFiles(deps.services) }),
         maxArtefactBytes: deps.config.tenantMigrations.exportMaxBytes, ...(options.now ? { now: options.now } : {}),
       });
       const c = exportController(exports);

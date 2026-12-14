@@ -15,7 +15,7 @@ import { AppError } from '../../utils/errors.util.ts';
 type Name = 'createImportSilo' | 'releaseOwnSilo' | 'acknowledgeCarveout' | 'publishDefinition' | 'draftDefinition' | 'listDefinitions' | 'listPrebuiltDefinitions' | 'createSource' | 'listSources' | 'uploadFile' | 'beginUpload'
   | 'completeUpload' | 'listFiles' | 'readFileWith' | 'storeFilesUpload' | 'readFilesUpload' | 'getFilesUpload'
   | 'beginFilesUpload' | 'completeFilesUpload' | 'signFilesUploadRead' | 'checkFilesSilo' | 'openMediaUpload'
-  | 'getExtraction' | 'listExtractions' | 'confirmExtraction' | 'readRecordExtractions' | 'rebuildImportSilo' | 'checkImportStore';
+  | 'getExtraction' | 'listExtractions' | 'confirmExtraction' | 'readRecordExtractions' | 'rebuildImportSilo' | 'checkSiloStores';
 
 export function importController(deps: imports.ImportDeps): { [K in Name]: RouteHandlers<(typeof c)[K]> } {
   return {
@@ -25,8 +25,8 @@ export function importController(deps: imports.ImportDeps): { [K in Name]: Route
       replay: (ref, ctx) => loadSiloView(deps, ctx, ref!),
     },
     acknowledgeCarveout: { handle: (input, ctx) => imports.acknowledgeCarveout(deps, ctx, input.params.siloId) },
-    // D326: the store check before a Silo is kept in the organisation's own database or warehouse.
-    checkImportStore: { handle: (input, ctx) => imports.checkImportStore(deps, ctx, input.body) },
+    // D326: the store checks before a Silo is kept in the organisation's own stores.
+    checkSiloStores: { handle: (input, ctx) => imports.checkSiloStores(deps, ctx, input.body) },
     releaseOwnSilo: { handle: (input, ctx) => imports.releaseOwnSilo(deps, ctx, input.params.siloId) },
     publishDefinition: { handle: (input, ctx) => imports.publishDefinition(deps, ctx, input.params.siloId, input.body) },
     draftDefinition: { handle: (input, ctx) => imports.draftDefinition(deps, ctx, input.params.siloId, input.body.fileId) },

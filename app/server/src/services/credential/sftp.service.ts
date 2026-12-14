@@ -21,7 +21,7 @@ import ssh2, { type SFTPWrapper } from 'ssh2';
 import type { z } from 'zod';
 import { SFTP_HOST_KEY_PARAMETER } from '../../contracts/connect/manifest.contract.ts';
 import { parametersOf } from '../../contracts/connect/parameters.contract.ts';
-import { SFTP_MAX_LIST_ENTRIES, SFTP_MAX_WRITE_BYTES, type sendSftpRequest } from '../../contracts/credential/connectionCredential.contract.ts';
+import { SFTP_MAX_LIST_ENTRIES, SFTP_MAX_REPLACE_BYTES, SFTP_MAX_WRITE_BYTES, type sendSftpRequest } from '../../contracts/credential/connectionCredential.contract.ts';
 import type { TcpEgress } from '../../infra/egress.infra.ts';
 import { zeroise } from '../../utils/crypto.util.ts';
 import { AppError } from '../../utils/errors.util.ts';
@@ -122,6 +122,10 @@ export function createSftpMediator(deps: { credentials: ConnectionCredentials; t
             const path = `${directory}/${operation.name}`;
             if (operation.kind === 'write') return writeFile(sftp, path, Buffer.from(operation.contentBase64, 'base64'));
             if (operation.kind === 'remove') return removeFile(sftp, path, operation.sha256, operation.maxBytes);
+            // D326: a Silo's own files, kept on the server.
+            if (operation.kind === 'replace') return replaceFile(sftp, target.basePath, operation.directory, path, Buffer.from(operation.contentBase64, 'base64'));
+            if (operation.kind === 'unlink') return unlinkFile(sftp, path);
+            if (operation.range !== undefined) return readRange(sftp, path, operation.range, operation.maxBytes);
             const size = await new Promise<number>((resolve, reject) =>
               sftp.stat(path, (error, attrs) => (error ? reject(new AppError('not_found', 'the file is not on the server', { code: 'source.not_found' })) : resolve(attrs.size))));
             if (size > operation.maxBytes) {
@@ -213,6 +217,82 @@ async function removeFile(sftp: Sftp, path: string, sha256: string, maxBytes: nu
   if (sha256Hex(held) !== sha256) return { kind: 'remove' as const, outcome: 'changed' as const };
   await new Promise<void>((resolve, reject) => sftp.unlink(path, (error) => (error ? reject(sourceError('the file could not be removed', 'sftp.remove_failed', true)) : resolve())));
   return { kind: 'remove' as const, outcome: 'removed' as const };
+}
+
+/** D326: the folders of a path under the base path made where missing, one at a time (an existing one is left as it is). */
+async function makeFolders(sftp: Sftp, basePath: string, directory: string): Promise<void> {
+  let at = basePath;
+  for (const part of directory.split('/')) {
+    at = `${at}/${part}`;
+    const there = await new Promise<boolean>((resolve) => sftp.stat(at, (error) => resolve(!error)));
+    if (there) continue;
+    await new Promise<void>((resolve, reject) => sftp.mkdir(at, (error) => {
+      if (!error) return resolve();
+      // Made meanwhile by another write: as good as made here.
+      sftp.stat(at, (again) => (again ? reject(sourceError('a folder could not be made', 'sftp.mkdir_failed', true)) : resolve()));
+    }));
+  }
+}
+
+/**
+ * D326: a Silo's file written whole beside the path and renamed over it, so a reader never sees half
+ * a file: POSIX rename where the server has it (OpenSSH), otherwise the old file removed first.
+ */
+async function replaceFile(sftp: Sftp, basePath: string, directory: string, path: string, content: Buffer) {
+  if (content.length > SFTP_MAX_REPLACE_BYTES) {
+    throw new AppError('bounds', `a file kept on the server is at most ${SFTP_MAX_REPLACE_BYTES} bytes`, { code: 'sftp.file_too_large', details: { limit: SFTP_MAX_REPLACE_BYTES } });
+  }
+  await makeFolders(sftp, basePath, directory);
+  const part = `${path}.silo-part`;
+  await new Promise<void>((resolve, reject) => {
+    const stream = sftp.createWriteStream(part, { flags: 'w' });
+    stream.once('error', () => reject(sourceError('the file could not be written', 'sftp.write_failed', true)));
+    stream.once('close', () => resolve());
+    stream.end(content);
+  });
+  const renamed = (error: Error | null | undefined, resolve: () => void, reject: (e: unknown) => void) =>
+    (error ? reject(sourceError('the file could not be put in place', 'sftp.write_failed', true)) : resolve());
+  await new Promise<void>((resolve, reject) => {
+    const posix = (sftp as unknown as { ext_openssh_rename?: (a: string, b: string, cb: (e?: Error | null) => void) => void }).ext_openssh_rename;
+    if (posix !== undefined) {
+      try {
+        posix.call(sftp, part, path, (error) => renamed(error, resolve, reject));
+        return;
+      } catch {
+        // The server does not offer it: remove and rename below.
+      }
+    }
+    sftp.unlink(path, () => sftp.rename(part, path, (error) => renamed(error, resolve, reject)));
+  });
+  return { kind: 'replace' as const, size: content.length, sha256: sha256Hex(content) };
+}
+
+/** D326: a Silo's file removed whatever it holds; gone already is said. */
+async function unlinkFile(sftp: Sftp, path: string) {
+  const there = await new Promise<boolean>((resolve) => sftp.stat(path, (error) => resolve(!error)));
+  if (!there) return { kind: 'unlink' as const, outcome: 'gone' as const };
+  await new Promise<void>((resolve, reject) => sftp.unlink(path, (error) => (error ? reject(sourceError('the file could not be removed', 'sftp.remove_failed', true)) : resolve())));
+  return { kind: 'unlink' as const, outcome: 'removed' as const };
+}
+
+/** D326: bytes start to end inclusive of a file, for one read in parts. */
+async function readRange(sftp: Sftp, path: string, range: { start: number; end: number }, maxBytes: number) {
+  const size = await new Promise<number>((resolve, reject) =>
+    sftp.stat(path, (error, attrs) => (error ? reject(new AppError('not_found', 'the file is not on the server', { code: 'source.not_found' })) : resolve(attrs.size))));
+  const end = Math.min(range.end, size - 1);
+  if (end - range.start + 1 > maxBytes) {
+    throw new AppError('bounds', `the range is larger than ${maxBytes} bytes`, { code: 'sftp.file_too_large', details: { limit: maxBytes } });
+  }
+  if (range.start >= size) return { kind: 'read' as const, size: 0, contentBase64: '' };
+  const chunks: Buffer[] = [];
+  await new Promise<void>((resolve, reject) => {
+    const stream = sftp.createReadStream(path, { start: range.start, end });
+    stream.on('data', (chunk: Buffer) => chunks.push(chunk));
+    stream.once('end', () => resolve());
+    stream.once('error', () => reject(sourceError('the file could not be read', 'sftp.read_failed', true)));
+  });
+  const content = Buffer.concat(chunks);
+  return { kind: 'read' as const, size: content.length, contentBase64: content.toString('base64') };
 }
 
 export type SftpMediator = ReturnType<typeof createSftpMediator>;

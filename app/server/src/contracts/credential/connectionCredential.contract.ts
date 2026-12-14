@@ -41,6 +41,9 @@ const headerName = z.string().regex(/^[A-Za-z0-9!#$%&'*+.^_`|~-]{1,100}$/);
 export const PLAIN_BODY_CHARS = 24 * 1024 * 1024;
 
 /** A prepared request: a path on the manifest's base URL, never a host. */
+/** D326: the largest file sent as a request's body (a file of a Silo kept in a bucket): 48 MiB. */
+export const MAX_FILE_BODY_BYTES = 48 * 1024 * 1024;
+
 export const preparedRequest = z.strictObject({
   method: z.enum(['GET', 'POST', 'PUT', 'PATCH', 'DELETE']),
   path: z.string().max(4_096).regex(/^\/[^\s]*$/),
@@ -60,7 +63,12 @@ export const preparedRequest = z.strictObject({
     text: z.string().max(PLAIN_BODY_CHARS),
     contentType: z.enum(['text/csv; charset=utf-8', 'text/csv', 'application/x-ndjson', 'text/plain; charset=utf-8']),
   }).optional(),
-}).refine((r) => [r.body, r.xml, r.text].filter((b) => b !== undefined).length <= 1, 'a request has one body');
+  /** D326: a file's bytes instead (a file of a Silo kept in a bucket), sent as they are, with their content type. */
+  bytes: z.strictObject({
+    base64: z.base64().max(Math.ceil(MAX_FILE_BODY_BYTES / 3) * 4),
+    contentType: z.string().min(3).max(200).regex(/^[a-z0-9!#$&^_.+-]+\/[a-z0-9!#$&^_.+-]+$/i),
+  }).optional(),
+}).refine((r) => [r.body, r.xml, r.text, r.bytes].filter((b) => b !== undefined).length <= 1, 'a request has one body');
 export type PreparedRequest = z.infer<typeof preparedRequest>;
 
 export const egressResponse = z.object({
@@ -91,7 +99,8 @@ export const sendAuthorisedRequest = defineContract({
     invalidCredentials: z.literal(true).optional(),
   }),
   response: egressResponse,
-  maxBodyBytes: PLAIN_BODY_CHARS + 1024 * 1024,
+  // The largest body: a file's bytes as base64 (D326), or a plain text body, and the request around it.
+  maxBodyBytes: Math.max(PLAIN_BODY_CHARS, Math.ceil(MAX_FILE_BODY_BYTES / 3) * 4) + 1024 * 1024,
 });
 
 /**
@@ -140,6 +149,8 @@ export const sealAgentCredentials = defineContract({
 export const SFTP_MAX_LIST_ENTRIES = 10_000;
 /** The largest file a write drops (D350): 10 MiB. */
 export const SFTP_MAX_WRITE_BYTES = 10 * 1024 * 1024;
+/** D326: the largest file of a Silo kept on the server (a Silo's file, a series' file): 48 MiB. */
+export const SFTP_MAX_REPLACE_BYTES = 48 * 1024 * 1024;
 const sftpDirectory = z.string().min(1).max(500).regex(/^(?!.*(^|\/)\.\.(\/|$))[A-Za-z0-9._ -]+(\/[A-Za-z0-9._ -]+)*$/);
 const sftpName = z.string().min(1).max(255).regex(/^[^/\\\u0000]+$/).refine((n) => n !== '.' && n !== '..');
 export const sendSftpRequest = defineContract({
@@ -152,11 +163,22 @@ export const sendSftpRequest = defineContract({
     operation: z.discriminatedUnion('kind', [
       /** Under the connection's base path; relative segments, never "..". */
       z.strictObject({ kind: z.literal('list'), directory: sftpDirectory }),
-      z.strictObject({ kind: z.literal('read'), directory: sftpDirectory, name: sftpName, maxBytes: z.int().min(1).max(100 * 1024 * 1024) }),
+      z.strictObject({
+        kind: z.literal('read'), directory: sftpDirectory, name: sftpName, maxBytes: z.int().min(1).max(100 * 1024 * 1024),
+        /** D326: bytes start to end inclusive, for a large file read in parts. */
+        range: z.strictObject({ start: z.int().min(0), end: z.int().min(0) }).refine((r) => r.end >= r.start, 'a range ends after it starts').optional(),
+      }),
       /** D350: a new file, whole; never over another file. */
       z.strictObject({ kind: z.literal('write'), directory: sftpDirectory, name: sftpName, contentBase64: z.base64().max(Math.ceil(SFTP_MAX_WRITE_BYTES / 3) * 4) }),
       /** D350: a file removed only while it holds exactly the bytes whose SHA-256 is given. */
       z.strictObject({ kind: z.literal('remove'), directory: sftpDirectory, name: sftpName, sha256: z.string().regex(/^[0-9a-f]{64}$/), maxBytes: z.int().min(1).max(100 * 1024 * 1024) }),
+      /**
+       * D326: a file of a Silo kept on the server, written whole over any of that name (written beside it,
+       * then renamed over it), its folders made where missing. Only for a Silo's own folder: connect-runtime asks.
+       */
+      z.strictObject({ kind: z.literal('replace'), directory: sftpDirectory, name: sftpName, contentBase64: z.base64().max(Math.ceil(SFTP_MAX_REPLACE_BYTES / 3) * 4) }),
+      /** D326: a file of a Silo kept on the server removed, whatever it holds; gone already is said. */
+      z.strictObject({ kind: z.literal('unlink'), directory: sftpDirectory, name: sftpName }),
     ]),
   }),
   response: z.discriminatedUnion('kind', [
@@ -165,6 +187,8 @@ export const sendSftpRequest = defineContract({
     /** As read back from the server once written; existed: the same bytes were there already (a retried write). */
     z.object({ kind: z.literal('write'), size: z.int().min(0), sha256: z.string(), existed: z.boolean() }),
     z.object({ kind: z.literal('remove'), outcome: z.enum(['removed', 'gone', 'changed']) }),
+    z.object({ kind: z.literal('replace'), size: z.int().min(0), sha256: z.string() }),
+    z.object({ kind: z.literal('unlink'), outcome: z.enum(['removed', 'gone']) }),
   ]),
-  maxBodyBytes: 15 * 1024 * 1024,
+  maxBodyBytes: 72 * 1024 * 1024,
 });

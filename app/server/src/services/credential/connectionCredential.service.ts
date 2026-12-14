@@ -385,9 +385,11 @@ export function createConnectionCredentials(deps: ConnectionCredentialDeps) {
         for (const [k, v] of Object.entries(placed.query)) url.searchParams.set(k, v);
         const envelope = request.xml === undefined ? undefined
           : placed.soapHeader === undefined ? request.xml.text : withHeader(request.xml.text, placed.soapHeader);
-        const body = envelope ?? request.text?.text ?? (request.body === undefined ? undefined : JSON.stringify(request.body));
+        // D326: a file's bytes go as they are.
+        const body: string | Buffer | undefined = envelope ?? request.text?.text
+          ?? (request.bytes !== undefined ? Buffer.from(request.bytes.base64, 'base64') : request.body === undefined ? undefined : JSON.stringify(request.body));
         const contentType = request.xml !== undefined ? request.xml.contentType : request.text !== undefined ? request.text.contentType
-          : body === undefined ? undefined : 'application/json';
+          : request.bytes !== undefined ? request.bytes.contentType : body === undefined ? undefined : 'application/json';
         const result = await deps.egress.send({
           url, method: request.method, body, minTlsVersion: manifest.transport.tls?.minVersion,
           // A read waits less on one request than a write may: a request a busy system holds is

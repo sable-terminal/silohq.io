@@ -16,6 +16,7 @@ import { z } from 'zod';
 import { recordValue } from '../../utils/recordValue.util.ts';
 import { defineContract } from '../endpoint.contract.ts';
 import { siloView } from './siloes.contract.ts';
+import { keptInChoice } from './import.contract.ts';
 
 /** Points one append carries. */
 export const SERIES_APPEND_MAX_POINTS = 100_000;
@@ -26,7 +27,13 @@ export const createSeriesSilo = defineContract({
   service: 'siloes-import', name: 'createSeriesSilo', method: 'POST', path: '/v1/series-siloes',
   callers: ['gateway'],
   context: 'organisation', idempotency: 'keyed',
-  body: z.strictObject({ name: z.string().trim().min(1).max(200), purpose: z.string().trim().min(1).max(2000), retentionDays: z.int().min(1).max(36_500) }),
+  body: z.strictObject({
+    name: z.string().trim().min(1).max(200), purpose: z.string().trim().min(1).max(2000), retentionDays: z.int().min(1).max(36_500),
+    /** D326: the series' files kept in a folder of one of the organisation's own bucket or SFTP connections; silo.enable. */
+    keptIn: z.strictObject({ files: keptInChoice.shape.files.unwrap() }).optional(),
+    /** D326: the store disclosure accepted by the person choosing the store. */
+    storeAcknowledged: z.literal(true).optional(),
+  }).refine((b) => b.keptIn === undefined || b.storeAcknowledged === true, { message: 'keeping a Silo in your own store needs its disclosure accepted', path: ['storeAcknowledged'] }),
   response: siloView, status: 201,
 });
 

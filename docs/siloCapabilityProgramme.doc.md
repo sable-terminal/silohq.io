@@ -543,9 +543,11 @@ The stages, each its own ENG item under ENG-362:
 
 1. Rows in a database or warehouse (ENG-584): the store's statements per dialect, run through the agent on a
    store grant or over the statement API; the Import loader writing through it; the Silo's source read
-   from it; the store check; purge and retention.
+   from it; the store check; purge and retention. Built 14 December (99f3f61c).
 2. Files in a bucket or file store (ENG-585): every file of a Silo, and a series Silo's files, through the
-   connection.
+   connection. Built 14 December: buckets by their manifests (put, remove and ranged reads declared) and
+   SFTP servers the cell reaches; not file shares or SFTP through the agent, whose file work never writes
+   over a file (an agent release would be needed).
 3. Import rows in a lake as Parquet (ENG-586).
 4. The Warehouse kept in the customer's own warehouse (ENG-587).
 5. The Siloes page: where a Silo is kept, the check, the acknowledgement, and the setup guide
