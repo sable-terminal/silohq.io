@@ -564,9 +564,8 @@ The stages, each its own ENG item under ENG-362:
    over one read of at most 100,000 rows with the engine's dispute rules, and declined past it, so the
    question is answered live. Direct SQL access, hand-over and export are the customer's own in their
    store, and refused saying so; purging drops the tables Silo made there and leaves the schema. A cell
-   without BigQuery now runs the Warehouse services and makes only kept Warehouses; the sovereign build
-   still leaves the Warehouse out (6.5). Proven against Postgres through the agent; the other dialects'
-   statements are proven as rendered.
+   without BigQuery now runs the Warehouse services and makes only kept Warehouses. Proven against
+   Postgres through the agent; the other dialects' statements are proven as rendered.
 5. The Siloes page: where a Silo is kept, the check, the acknowledgement, and the setup guide
    (ENG-588). Built 14 December: making an Import or series Silo, or the Warehouse, offers Silo's storage
    (the usual choice) or the organisation's own store; the connected systems offered are those live and
@@ -575,3 +574,15 @@ The stages, each its own ENG item under ENG-362:
    both. A short guide says how to get a schema or folder ready. A Silo's page says where it is kept and
    who accepted it, when; its card says "your own store". Capture and the Object Index stay in Silo's
    storage, and the form offers them nothing else.
+
+Then, Tommy, 14 December: "let a soverign build store on site" (ENG-593, amending 6.5 and 69.18). The
+sovereign build carries the Warehouse services, kept only in the organisation's own store; Silo's
+BigQuery stays out of it. In that build every copy kept in the customer's store is on site: a database
+(Postgres, MySQL, SQL Server, Oracle), a file share, or an SFTP server, each reached through the
+organisation's Silo Agent. A cloud warehouse (Snowflake, Databricks, BigQuery), a bucket, or an SFTP
+server the cell reaches itself is refused when the store is checked and on every write, saying why;
+reading and removing are never refused, so a purge always reaches what is there. A Capture Silo may still
+hold the Action ledger there, or a kept Warehouse may (one of them). The page says "on site, through your
+Silo Agent" and, without Silo's BigQuery, offers the Warehouse only the organisation's own store. Proven
+by running the kept-Warehouse suite with connect-runtime and the Warehouse services as the sovereign
+build.

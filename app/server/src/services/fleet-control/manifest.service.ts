@@ -7,12 +7,11 @@ import type { ServiceName } from '../../config/service.config.ts';
 import type { ReleaseManifest } from '../../contracts/fleet-control/release.contract.ts';
 import { AppError } from '../../utils/errors.util.ts';
 
-// Compiled out of the sovereign build outright (spec 6.5; Warehouse "is never available
-// in the sovereign cell", chapter 69.18; billing per the catalogue). Others are compiled
-// out by capability, which the capability check covers.
-export const SOVEREIGN_EXCLUDED_SERVICES: readonly ServiceName[] = [
-  'discovery', 'billing', 'warehouse-provisioner', 'warehouse-schema', 'warehouse-sync', 'warehouse-reconcile', 'warehouse-access',
-];
+// Compiled out of the sovereign build outright (spec 6.5; billing per the catalogue). Others
+// are compiled out by capability, which the capability check covers. The Warehouse services
+// are carried: a sovereign Warehouse is kept only in the organisation's own store on site
+// (ENG-593, amending 69.18), never in BigQuery, which the build leaves out.
+export const SOVEREIGN_EXCLUDED_SERVICES: readonly ServiceName[] = ['discovery', 'billing'];
 
 const invalid = (reason: string, message: string): AppError =>
   new AppError('validation', message, { code: 'fleet.manifest_invalid', details: { reason } });

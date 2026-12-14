@@ -189,6 +189,17 @@ describe('configuration', () => {
     assert.ok(problemsOf({ ...sovereign, SILO_BUILD_TARGET: 'commercial' }).some((p) => p.startsWith('SILO_BUILD_TARGET:')));
   });
 
+  test('the sovereign build carries the Warehouse, kept on site, never Silo\'s BigQuery (ENG-593)', () => {
+    const warehouse = { ...sovereign, SILO_SERVICE: 'warehouse-provisioner', SILO_APPROVED_CAPABILITIES: 'siloes_capture,siloes_import,object_index,warehouse' };
+    const config = loadConfig(warehouse);
+    assert.ok(config.cell.capabilities.has('warehouse'));
+    assert.equal(config.bigQuery, undefined);
+    assert.deepEqual(problemsOf({ ...warehouse, BIGQUERY_PROJECT_ID: 'silo-uk-sov-1', BIGQUERY_LOCATION: 'europe-west2' })
+      .filter((p) => p.startsWith('BIGQUERY')), ['BIGQUERY_PROJECT_ID: BigQuery is not in this build (spec 6.5)']);
+    assert.ok(problemsOf({ ...warehouse, SILO_APPROVED_CAPABILITIES: 'warehouse,bigquery' })
+      .some((p) => p === 'SILO_APPROVED_CAPABILITIES: bigquery is not in the sovereign build'));
+  });
+
   test('model routes must be zero-retention and stay in the residency (spec 7.8, 62.7)', () => {
     const routes = file('routes.json', JSON.stringify([
       { role: 'compile', provider: 'vertex_ai', endpoint: 'https://europe-west2-aiplatform.googleapis.com', model: 'm', region: 'europe-west2', zeroRetention: true },

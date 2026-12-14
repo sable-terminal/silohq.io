@@ -31,8 +31,10 @@ export function createSiloesCaptureService(options: { store?: ObjectStore; sched
       const shared = {
         databases: deps.databases, services: deps.services, logger: deps.logger, redis: deps.redis.data!, store,
         location: deps.config.bigQuery?.location ?? cellLocation(deps.config.cell.id, deps.config.cell.residency), now: options.now ?? Date.now,
-        // No Warehouse in this cell (the sovereign build): its Capture Siloes hold the Action ledger (48.2; D205).
-        ledgerInCapture: !deps.config.cell.capabilities.has('warehouse'),
+        // No Warehouse of Silo's own in this cell (no BigQuery, as in the sovereign build): a Capture Silo may hold the
+        // Action ledger (48.2; D205), or a Warehouse the organisation keeps in its own store (ENG-593), one of them.
+        ledgerInCapture: !deps.config.cell.capabilities.has('bigquery'),
+        stores: { onSiteOnly: deps.config.cell.buildTarget === 'sovereign', siloWarehouse: deps.config.bigQuery !== undefined },
       };
       const h = siloesController(shared);
       return {

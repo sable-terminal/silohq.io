@@ -23,12 +23,14 @@ export const CAPABILITIES = [
 ] as const;
 export type Capability = (typeof CAPABILITIES)[number];
 
-// What each build target may carry. Sovereign: agent discovery, BigQuery, GCS, Warehouse,
-// Vertex AI, Cloud KMS, Stripe and telemetry export are compiled out; Siloes and the
-// email fallback only where a UK-resident store or mail relay is configured.
+// What each build target may carry. Sovereign: agent discovery, BigQuery, GCS, Vertex AI,
+// Cloud KMS, Stripe and telemetry export are compiled out; Siloes and the email fallback only
+// where a UK-resident store or mail relay is configured. The Warehouse is carried, but never
+// in Silo's BigQuery: only in the organisation's own store on site, reached through its Silo
+// Agent (ENG-593, amending 6.5 and 69.18).
 export const BUILD_CAPABILITIES: Record<(typeof BUILD_TARGETS)[number], readonly Capability[]> = {
   commercial: CAPABILITIES,
-  sovereign: ['siloes_capture', 'siloes_import', 'object_index', 'email_fallback'],
+  sovereign: ['siloes_capture', 'siloes_import', 'object_index', 'warehouse', 'email_fallback'],
 };
 
 const schema = z.object({

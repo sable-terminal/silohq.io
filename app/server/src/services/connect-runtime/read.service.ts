@@ -44,6 +44,11 @@ export interface RuntimeDeps {
   bounds: Pick<ExecutorBounds, 'maxRowsPerSourceStep' | 'wallTimeMs'>;
   /** The key execution grants are checked against before a write leaves the cell (spec 10.4). */
   grantKey?: KeyObject | undefined;
+  /**
+   * ENG-593: the sovereign build keeps a Silo's copies only on site, in a store reached through the
+   * organisation's Silo Agent: never a cloud warehouse, a bucket, or an SFTP server the cell reaches itself.
+   */
+  onSiteOnly?: boolean | undefined;
 }
 
 export interface ReadInput {

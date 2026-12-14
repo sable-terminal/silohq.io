@@ -198,6 +198,8 @@ export function createConnectRuntimeService(options: {
       const runtime = {
         databases: deps.databases, services: deps.services, agent: options.agent ?? (tunnels ? tunnelChannel(tunnels) : NO_AGENT_TUNNEL), siloStore, seriesStore,
         bounds: deps.config.executorBounds, grantKey: connect.executionGrantPublicKey,
+        // ENG-593: the sovereign build keeps a Silo's copies only on site, through the organisation's Silo Agent.
+        onSiteOnly: deps.config.cell.buildTarget === 'sovereign',
       };
       runtimeOf = runtime;
       const read = readController(runtime);

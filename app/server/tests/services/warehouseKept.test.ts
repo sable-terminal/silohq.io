@@ -1,6 +1,7 @@
 // D326 (ENG-587): the Warehouse kept in the organisation's own database instead of Silo's BigQuery
-// (docs/siloCapabilityProgramme.doc.md, "D326: copies where the customer keeps them"). The cell has
-// no BigQuery at all. The store is a Postgres connection reached through the Silo Agent (a fake agent
+// (docs/siloCapabilityProgramme.doc.md, "D326: copies where the customer keeps them"). The cell is the
+// sovereign build (ENG-593): no BigQuery at all, and connect-runtime keeps copies only on site, so a
+// cloud store is refused. The store is a Postgres connection reached through the Silo Agent (a fake agent
 // running each statement in a throwaway database, as the write-back tests do); actions signs each
 // call's grant. The Warehouse is made there, backfilled through the federated engine, changed at
 // the source, read as of an instant, aggregated, reconciled, written by observations and the Action
@@ -16,7 +17,10 @@ import { sweepWarehouse } from '../../src/contracts/warehouse/retention.contract
 import {
   createWarehouse, getWarehouse, purgeActionLedgerValues, reconcileWarehouse, setActionLedger, syncWarehouse, writeActionLedger, type WarehouseView,
 } from '../../src/contracts/warehouse/warehouse.contract.ts';
-import { keptTableName } from '../../src/contracts/connect-runtime/siloStore.contract.ts';
+import { checkSiloFiles } from '../../src/contracts/connect-runtime/siloFiles.contract.ts';
+import { checkSiloStore, keptTableName } from '../../src/contracts/connect-runtime/siloStore.contract.ts';
+import { getSiloesSetting } from '../../src/contracts/siloes/siloes.contract.ts';
+import { createSiloesCaptureService } from '../../src/routes/siloes-capture/index.route.ts';
 import { createActionsService } from '../../src/routes/actions/index.route.ts';
 import { service as executorService } from '../../src/routes/executor/index.route.ts';
 import { service as plannerService } from '../../src/routes/planner/index.route.ts';
@@ -32,6 +36,8 @@ import { createWritebackCell, type WritebackCell } from './writeback.helper.ts';
 
 let wb: WritebackCell;
 let manifest: OntologyManifest;
+/** The sovereign build, carrying the Warehouse (ENG-593); its cell kind stays the test cell's. */
+const SOVEREIGN = { SILO_BUILD_TARGET: 'sovereign', SILO_APPROVED_CAPABILITIES: 'siloes_capture,siloes_import,object_index,warehouse' };
 let warehouse: WarehouseView;
 const SCHEMA = 'silo_warehouse';
 
@@ -69,13 +75,15 @@ before(async () => {
   wb = await createWritebackCell({
     // actions before connect-runtime, which asks it for each call's grant.
     early: [{ definition: createActionsService({ sweep: false }), name: 'actions' }],
+    runtimeEnv: SOVEREIGN,
     start: async (cell) => {
       await cell.start(pushdownService, 'pushdown-compiler', 'test_app');
       await cell.start(resolutionService, 'resolution', 'test_app');
       await cell.start(plannerService, 'planner', 'test_app');
       await cell.start(executorService, 'executor', 'test_app');
       // No BIGQUERY_* at all: a cell without Silo's BigQuery keeps Warehouses only in the organisation's own store.
-      const env = { WAREHOUSE_BATCH_ROWS: '4' };
+      const env = { WAREHOUSE_BATCH_ROWS: '4', ...SOVEREIGN };
+      await cell.start(createSiloesCaptureService({ schedule: false }), 'siloes-capture', 'test_app', { SILOES_POSTGRES_PRICE_PER_GIB_MONTH: '0.20', ...SOVEREIGN });
       await cell.start(createWarehouseSchemaService(), 'warehouse-schema', 'test_app', env);
       await cell.start(createWarehouseSyncService({ schedule: false }), 'warehouse-sync', 'test_app', env);
       await cell.start(createWarehouseReconcileService({ schedule: false }), 'warehouse-reconcile', 'test_app', env);
@@ -99,8 +107,11 @@ const keyed = () => ({ ...wb.cell.as(wb.root), idempotencyKey: uuidv7() });
 
 describe('the Warehouse kept in the organisation\'s own database (D326, ENG-587)', () => {
   test('without Silo\'s BigQuery, only a Warehouse kept in the organisation\'s store is made; its disclosure must be accepted', async () => {
+    // The page offers only the organisation's own store, on site (ENG-593).
+    const setting = await wb.gateway.call(getSiloesSetting, {}, wb.cell.as(wb.root));
+    assert.deepEqual(setting.stores, { onSiteOnly: true, siloWarehouse: false });
     await assert.rejects(wb.gateway.call(createWarehouse, { body: { purpose: 'Order history', retentionDays: 365, objectTypes: nominated() } }, keyed()),
-      { code: 'config.bigquery_missing' });
+      { code: 'warehouse.store_required' });
     await assert.rejects(wb.gateway.call(createWarehouse, {
       body: { purpose: 'Order history', retentionDays: 365, objectTypes: nominated(), keptIn: { connectionId: wb.sqlConnection, schema: SCHEMA } },
     }, keyed()), { code: 'warehouse.store_not_acknowledged' });
@@ -109,6 +120,18 @@ describe('the Warehouse kept in the organisation\'s own database (D326, ENG-587)
       body: { purpose: 'Order history', retentionDays: 365, objectTypes: nominated(), keptIn: { connectionId: wb.sqlConnection, schema: 'no_such_schema' }, storeAcknowledged: true },
     }, keyed()), (error: { code?: string; message?: string }) => error.code === 'warehouse.store_check_failed' && /create_table/.test(error.message ?? ''));
     assert.deepEqual(await customerTables(), [], 'the check leaves nothing behind');
+  });
+
+  test('the sovereign build keeps copies only on site: a store the cell reaches itself is refused before anything is put there (ENG-593)', async () => {
+    await wb.enableWrites(wb.restConnection);
+    const checked = await wb.cell.client('siloes-import').call(checkSiloFiles, { body: { connectionId: wb.restConnection, folder: 'silo' } }, wb.cell.as(wb.root));
+    assert.equal(checked.ok, false);
+    assert.deepEqual(checked.steps.map((s) => [s.step, s.ok, s.code]), [['connection', false, 'silo_files.not_on_site']]);
+    assert.match(checked.steps[0]!.problem ?? '', /on site only/);
+    // A database reached through the Silo Agent is on site: its check runs every step.
+    const onSite = await wb.cell.client('warehouse-provisioner').call(checkSiloStore, { body: { connectionId: wb.sqlConnection, schema: SCHEMA } }, wb.cell.as(wb.root));
+    assert.equal(onSite.ok, true, JSON.stringify(onSite.steps));
+    assert.deepEqual(await customerTables(), []);
   });
 
   test('provisioning makes its tables there and backfills them; no project, dataset or key of Silo\'s', async () => {

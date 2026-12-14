@@ -101,7 +101,10 @@ export async function createWarehouse(deps: ProvisionerDeps, ctx: Context, input
   const organisationId = ctx.request.organisationId!;
   await demand(deps, ctx, 'silo.create');
   // In Silo's BigQuery unless kept in the organisation's own store: a cell without BigQuery makes only the latter.
-  if (input.keptIn === undefined) bigQueryOf(deps);
+  // A cell without Silo's BigQuery (the sovereign build) keeps a Warehouse only in the organisation's own store (ENG-593).
+  if (input.keptIn === undefined && deps.bigQuery === undefined) {
+    throw new AppError('validation', 'this Silo keeps a Warehouse only in your own store: choose where it is kept', { code: 'warehouse.store_required' });
+  }
   const pool = deps.databases.pool('control');
   const existing = await inTransaction(pool, ctx.request, (db) => warehouseProjectRepo.findByOrganisationId(db, organisationId), { readOnly: true });
   if (existing !== undefined && existing.status !== 'purged') {

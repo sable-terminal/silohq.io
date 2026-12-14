@@ -250,6 +250,8 @@ export async function createWritebackCell(options: {
   start?: (cell: ConnectCell) => Promise<void>; blast?: boolean; custom?: boolean; dated?: boolean;
   /** Services started before connect-runtime, so it can call them (D326: actions, which signs a Silo store's grants). */
   early?: NonNullable<Parameters<typeof createConnectCell>[0]>['early'];
+  /** connect-runtime's own configuration on top of the cell's (ENG-593: the sovereign build). */
+  runtimeEnv?: Record<string, string>;
   /** Sources that take only full updates and upserts (spec 42.5, 48.1). */
   replace?: boolean;
   /** A contacts source that declares no create (D347: its deletes cannot be undone). */
@@ -451,7 +453,7 @@ export async function createWritebackCell(options: {
       await cell.start(createNotifyService({ sweep: false, mailer: { async send(m) { mail.push(m); }, close() {} } }), 'notify', 'test_app',
         { SMTP_HOST: '127.0.0.1', SMTP_PORT: '1', SMTP_TLS: 'none', NOTIFY_LINK_BASE_URL: 'http://app.test/' });
     }
-    await cell.start(createConnectRuntimeService({ agent }), 'connect-runtime', 'test_app');
+    await cell.start(createConnectRuntimeService({ agent }), 'connect-runtime', 'test_app', options.runtimeEnv);
     await cell.start(ontologyService, 'ontology', 'test_app');
     await options.start?.(cell);
   } catch (error) {

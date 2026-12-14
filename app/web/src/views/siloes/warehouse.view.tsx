@@ -42,11 +42,14 @@ const STATUS: Record<Warehouse['status'], { label: string; tone: 'ok' | 'info' |
 
 export function WarehousePage() {
   const read = useQuery('getWarehouse', {});
+  // ENG-593: where this cell keeps a Warehouse (the sovereign build: only the organisation's own store, on site).
+  const stores = useQuery('getSiloesSetting', {}, { staleMs: 60_000 }).data?.stores;
   useRefreshWhile(read.data?.status === 'provisioning' || read.data?.status === 'backfilling', read.refetch, 5000);
   usePageContext({ scope: { kind: 'page', page: 'siloes' }, scopeLabel: 'Warehouse' });
   const absent = read.error !== undefined && isApiError(read.error) && read.error.code === 'warehouse.not_found';
   return (
-    <Page title="Warehouse" description="A copy of the types you nominate, kept in step with their systems, in Silo's BigQuery or your own warehouse, for analysis in the tools you already use."
+    <Page title="Warehouse" description={`A copy of the types you nominate, kept in step with their systems, ${stores?.siloWarehouse === false
+      ? (stores.onSiteOnly ? 'in your own database on site' : 'in your own database or warehouse') : 'in Silo\'s BigQuery or your own warehouse'}, for analysis in the tools you already use.`}
       crumbs={[{ label: 'Siloes', href: '/siloes/overview/' }]}>
       {absent ? <CreateWarehouse /> : read.data === undefined ? (read.status === 'error' ? <ErrorState error={read.error} what="The Warehouse" onRetry={read.refetch} /> : <Loading label="Reading the Warehouse" />)
         : <WarehouseBody w={read.data} />}

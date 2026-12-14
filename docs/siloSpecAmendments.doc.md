@@ -1225,3 +1225,22 @@ is a person's"), and 14.4 and 15 (scopes).
   removed a test record (and, for a bulk interface, done the same through it) and someone has enabled writes; every
   change is approved under the connection's policy; an AI-written connector's writes change at most 100 records at a
   time unless an admin raises it.
+
+## A sovereign Warehouse kept on site (ENG-593, 2026-12-14)
+
+Tommy, 14 December 2026: "let a soverign build store on site". Amends 6.5 (what the sovereign build compiles
+out) and 69.18 (the Warehouse "is never available in the sovereign cell"); follows D326 (copies where the
+customer keeps them).
+
+- **The Warehouse in the sovereign build**: carried, but only kept in the organisation's own store. Silo's
+  BigQuery stays compiled out, so the sovereign cell never has a Warehouse of Silo's own; its releases carry
+  the Warehouse services and the `warehouse` capability, never `bigquery`.
+- **On site only**: in the sovereign build every copy kept in the customer's store (Import rows, a lake,
+  files, a series Silo's files, the Warehouse) is on site: a database, file share or SFTP server reached
+  through the organisation's Silo Agent. A cloud warehouse, a bucket, or a server the cell reaches itself is
+  refused when the store is checked and on every write. Reading and removing are never refused, so a purge
+  or retention sweep always reaches what is there.
+- **The Action ledger** (48.2): in a cell without Silo's BigQuery, a Capture Silo may still hold it (D205),
+  or a Warehouse kept in the organisation's own store may; one Silo holds it.
+- **Unchanged**: choosing a store still needs `silo.enable`, a passing store check and the store disclosure
+  accepted; direct SQL access, hand-over and export of a kept Warehouse are refused, as anywhere.

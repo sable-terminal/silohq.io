@@ -167,7 +167,7 @@ BigQuery does five jobs. A customer's own BigQuery is a source and write-back ta
 
 | Service | Responsibility |
 |---|---|
-| `warehouse-provisioner` | Creates the per-organisation Google Cloud project, the London dataset and its encryption key, and grants access to service accounts only. Each step is recorded, can be retried, and leaves nothing half-built. |
+| `warehouse-provisioner` | Creates the per-organisation Google Cloud project, the London dataset and its encryption key, and grants access to service accounts only; for a Warehouse kept in the organisation's own store (D326; the only kind in the sovereign build, on site, ENG-593), only its tables. Each step is recorded, can be retried, and leaves nothing half-built. |
 | `warehouse-schema` | Turns the ontology into tables (current state, history, links, Action ledger). When the ontology changes it adds columns, versions any type change rather than rewriting history, and records every change. |
 | `warehouse-sync` | Rate-limited backfill on creation, then change-stream writes and scheduled watermark queries, through the BigQuery Storage Write API with exactly-once writes and batching. |
 | `warehouse-reconcile` | Compares row counts and a sample of keys against the sources on a schedule, resyncs drift, and marks stale tables so they are never shown as current. |

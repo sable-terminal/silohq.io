@@ -28,9 +28,17 @@ export interface SiloesDeps {
   /** The cell's region: where Postgres Capture data sits. */
   location: string;
   now: () => number;
-  /** The cell has no Warehouse (the sovereign build): a Capture Silo holds the Action ledger (48.2; D205). */
+  /** The cell has no Warehouse of Silo's own (no BigQuery, as in the sovereign build): a Capture Silo may hold the Action ledger (48.2; D205). */
   ledgerInCapture?: boolean;
+  /** Where this cell lets a Silo be kept (D326; ENG-593). Absent: anywhere, and Silo's own Warehouse. */
+  stores?: SiloStores;
 }
+
+/**
+ * Where this cell lets a Silo be kept: onSiteOnly (the sovereign build) only in the organisation's own
+ * store on site, reached through its Silo Agent; siloWarehouse where Silo's own BigQuery can hold a Warehouse.
+ */
+export interface SiloStores { onSiteOnly: boolean; siloWarehouse: boolean }
 
 export type Context = Pick<HandlerContext, 'request' | 'correlationId'>;
 

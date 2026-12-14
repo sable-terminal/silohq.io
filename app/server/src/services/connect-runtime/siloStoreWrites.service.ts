@@ -18,6 +18,7 @@ import type { Connection } from '../../models/connect/connection.model.ts';
 import { siloRepo } from '../../repos/siloes/index.repo.ts';
 import { AppError, isAppError } from '../../utils/errors.util.ts';
 import { uuidv7 } from '../../utils/id.util.ts';
+import { requireOnSite } from './keptOnSite.service.ts';
 import { statementsDigest, verifyExecutionGrant } from '../actions/grants.service.ts';
 import { SourceError, type ReadContext } from './engine.service.ts';
 import { checkStore, problemOf, readOperation, runOperations, storeDialectOf, type Authorise } from './protocols/sql/storeRun.protocol.ts';
@@ -72,6 +73,8 @@ export async function runSiloStore(deps: RuntimeDeps, caller: Caller, siloId: st
     throw new AppError('forbidden', 'the store\'s connection has not earned writes: its write class has not passed (spec 17.1)', { code: 'write.not_enabled' });
   }
   const ctx = contextFor(deps, caller, connection, manifest, 'mutation');
+  // Removing what Silo put there is never refused, so a purge always reaches it (ENG-593).
+  if (adding) requireOnSite(deps, manifest, 'rows');
   try {
     return await runOperations(ctx, silo.rowsSchema!, operations, authoriser(deps, caller, connection, silo.rowsSchema!, { siloId }));
   } catch (error) {
@@ -113,6 +116,7 @@ export async function checkSiloStore(deps: RuntimeDeps, caller: Caller, input: {
     connection = loaded.connection;
     ctx = contextFor(deps, caller, connection, loaded.manifest, 'mutation');
     dialect = storeDialectOf(ctx);
+    requireOnSite(deps, loaded.manifest, 'rows');
     if (connection.status !== 'active') throw new AppError('conflict', `the connection is ${connection.status}, not active`, { code: 'connection.not_active' });
     if (!connection.writesEnabled) {
       throw new AppError('forbidden', 'the connection has not earned writes: run its write tests first', { code: 'write.not_enabled' });

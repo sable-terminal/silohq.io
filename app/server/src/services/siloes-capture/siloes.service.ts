@@ -10,16 +10,16 @@ import { uuidv7 } from '../../utils/id.util.ts';
 import { demand, recordEvent } from '../warehouse-schema/warehouse.service.ts';
 import {
   CAPTURE_STORE, cleared, ENABLE_DISCLOSURE, loadSilo, loadSiloView, open, person, readManifest, requireSiloes, siloesEnabled, siloView,
-  type Context, type SiloesDeps,
+  type Context, type SiloesDeps, type SiloStores,
 } from './deps.service.ts';
 
 const NOT_PERMITTED = 'siloes.not_permitted';
 
 // ----------------------------------------------------------------------------- the switch
 
-export async function getSetting(deps: SiloesDeps, ctx: Context): Promise<{ enabled: boolean; disclosure: string }> {
+export async function getSetting(deps: SiloesDeps, ctx: Context): Promise<{ enabled: boolean; disclosure: string; stores: SiloStores }> {
   const enabled = await inTransaction(deps.databases.pool('control'), ctx.request, (db) => siloesEnabled(db, ctx.request.organisationId!), { readOnly: true });
-  return { enabled, disclosure: ENABLE_DISCLOSURE };
+  return { enabled, disclosure: ENABLE_DISCLOSURE, stores: deps.stores ?? { onSiteOnly: false, siloWarehouse: true } };
 }
 
 /** silo.enable, super admin only. Off only once every Silo is disabled and purged (70.4). */

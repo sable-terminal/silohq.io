@@ -1,6 +1,8 @@
 // The Action ledger in a Capture Silo (spec 48.2, 66.4, 70; D205): where the cell has no
-// Warehouse (the sovereign build compiles it out), "the ledger requires a configured UK-resident
-// store", and the organisation's Capture Silo is that store: the cell's own Postgres.
+// Warehouse of Silo's own (no BigQuery, as in the sovereign build), "the ledger requires a
+// configured UK-resident store", and the organisation's Capture Silo is that store: the cell's own
+// Postgres. A Warehouse the organisation keeps in its own store may hold it instead (ENG-593);
+// one Silo holds it either way.
 //
 // - The switch, as the Warehouse's (warehouse-schema/ledger.service.ts): silo.enable, a person,
 //   the disclosure acknowledged to turn it on, off by default. One Silo holds an organisation's
@@ -36,7 +38,7 @@ export const CAPTURE_LEDGER_DISCLOSURE = 'Switching the Action ledger on keeps a
 const binding = (organisationId: string, ledgerId: string, column: Column): ValueBinding =>
   ({ table: 'siloes.action_ledger', organisation_id: organisationId, ledger_id: ledgerId, column });
 
-/** Where the cell has no Warehouse, a Capture Silo holds the ledger; elsewhere the Warehouse does. */
+/** Where the cell has no Warehouse of Silo's own, a Capture Silo may hold the ledger; elsewhere the Warehouse does. */
 const heldHere = (deps: Pick<SiloesDeps, 'ledgerInCapture'>): boolean => deps.ledgerInCapture === true;
 
 export async function setCaptureActionLedger(deps: SiloesDeps, ctx: Context, siloId: string, mode: Mode, acknowledged: boolean)

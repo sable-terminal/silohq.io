@@ -39,6 +39,7 @@ import { HOST_KEY, sftpTarget } from '../../utils/sftpTarget.util.ts';
 import { statementsDigest, verifyExecutionGrant } from '../actions/grants.service.ts';
 import type { AgentFileStatement, AgentFileWriteResult } from './agent.service.ts';
 import { fileShareRoot } from './engine.service.ts';
+import { requireOnSite } from './keptOnSite.service.ts';
 
 /** A store of a Silo's files: paths within the Silo, bytes in and out. */
 interface FilesStore {
@@ -384,12 +385,15 @@ function agentStore(deps: RuntimeDeps, caller: Caller, connection: Connection, m
 /** What a write through the agent is authorised by: the Silo and its files folder, or a check of one. */
 interface GrantFor { folder: string; authority: { siloId: string } | { checkId: string } }
 
+/** ENG-592: a file share, or SFTP the agent reaches: through the Silo Agent. */
+const throughAgent = (manifest: Manifest): boolean =>
+  manifest.protocol.kind === 'file_share' || (manifest.protocol.kind === 'sftp' && manifest.transport.viaAgent === true);
+
 function storeOf(deps: RuntimeDeps, caller: Caller, connection: Connection, manifest: Manifest, root: string, grantFor: GrantFor): FilesStore {
   if (manifest.transport.store !== undefined) {
     throw new AppError('validation', 'a Silo\'s files are kept in one of your own systems, never in another Silo', { code: 'silo_files.store_is_silo' });
   }
-  // ENG-592: a file share, or SFTP the agent reaches, through the Silo Agent.
-  if (manifest.protocol.kind === 'file_share' || (manifest.protocol.kind === 'sftp' && manifest.transport.viaAgent)) {
+  if (throughAgent(manifest)) {
     return agentStore(deps, caller, connection, manifest, root, grantFor);
   }
   if (manifest.protocol.kind === 'sftp') return sftpStore(deps, caller, connection, manifest, root);
@@ -415,6 +419,7 @@ export async function runSiloFiles(deps: RuntimeDeps, caller: Caller, siloId: st
     if (!connection.writesEnabled) {
       throw new AppError('forbidden', 'the store\'s connection has not earned writes: its write class has not passed (spec 17.1)', { code: 'write.not_enabled' });
     }
+    requireOnSite(deps, manifest, 'files');
   }
   const store = storeOf(deps, caller, connection, manifest, siloRoot(silo.filesFolder, silo.id), { folder: silo.filesFolder, authority: { siloId: silo.id } });
   switch (operation.op) {
@@ -467,6 +472,7 @@ export async function checkSiloFiles(deps: RuntimeDeps, caller: Caller, input: {
     const { connection, manifest } = await load(deps, caller, input.connectionId, false);
     if (connection.status !== 'active') throw new AppError('conflict', `the connection is ${connection.status}, not active`, { code: 'connection.not_active' });
     if (!connection.writesEnabled) throw new AppError('forbidden', 'the connection has not earned writes: run its write tests first', { code: 'write.not_enabled' });
+    requireOnSite(deps, manifest, 'files');
     // A Silo-named folder of its own, as a Silo's files are kept in (the agent writes nowhere else).
     store = storeOf(deps, caller, connection, manifest, `${input.folder}/silo_check`, { folder: input.folder, authority: { checkId: randomUUID() } });
   } catch (error) {

@@ -108,7 +108,16 @@ export const getSiloesSetting = defineContract({
   // The workspace asks whether the rail shows Siloes (spec 33.3).
   callers: ['gateway', 'workspace'],
   context: 'organisation', idempotency: 'none',
-  response: z.object({ enabled: z.boolean(), disclosure: z.string() }),
+  response: z.object({
+    enabled: z.boolean(),
+    disclosure: z.string(),
+    /**
+     * Where this cell lets a Silo be kept (D326; ENG-593): onSiteOnly (the sovereign build), only in the
+     * organisation's own store on site, reached through its Silo Agent; siloWarehouse, whether Silo's own
+     * BigQuery can hold a Warehouse (without it, a Warehouse is kept only in the organisation's own store).
+     */
+    stores: z.object({ onSiteOnly: z.boolean(), siloWarehouse: z.boolean() }),
+  }),
 });
 
 export const setSiloesEnabled = defineContract({
