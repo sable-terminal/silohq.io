@@ -91,3 +91,10 @@ func CanLock() bool {
 // DisableCoreDumps keeps a crash from writing the process's memory to disk (spec 10.8: "Crash
 // dumps are disabled"), where the host allows it.
 func DisableCoreDumps() error { return memcall.DisableCoreDumps() }
+
+// NewScratch maps room for n bytes off the heap, as a password is held: for a message that must
+// carry a secret (a browser session's typed login, D327), built in place and wiped after.
+func NewScratch(n int) (*Secret, error) { return newSecret(n) }
+
+// Keep trims the scratch to its first n bytes; the rest of its pages stay wiped.
+func (s *Secret) Keep(n int) { s.keep(n) }

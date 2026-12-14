@@ -329,6 +329,15 @@ const (
 	// ActuationRefused: a physical webhook this agent's signed allow-list does not let it send now (47.4, 47.5);
 	// Reason is not_listed, kind, interval or rate.
 	ActuationRefused = "actuation_refused"
+	// StepFailed: a browser session's step did not do what it says (D327); Reason says why, Index which.
+	StepFailed = "step_failed"
+)
+
+// Reasons a browser session could not run (source_unreachable, D327): the owner configured no
+// browser on this host, or it would not start.
+const (
+	RefusedNoBrowser     = "no_browser"
+	RefusedBrowserFailed = "browser_failed"
 )
 
 // Reasons a source_refused error gives (industrial plugins): the server refused the login, does
@@ -396,9 +405,11 @@ type Error struct {
 	SQLState string `json:"sqlstate,omitempty"`
 	// Reason says why a write's grant was refused (grant_refused).
 	Reason string `json:"reason,omitempty"`
-	// Index and Rows say which statement changed how many rows (row_count_mismatch).
-	Index *int `json:"index,omitempty"`
-	Rows  *int `json:"rows,omitempty"`
+	// Index and Rows say which statement changed how many rows (row_count_mismatch); Index, which
+	// step of a browser session failed (step_failed), with the system's HTTP status where it answered one.
+	Index      *int `json:"index,omitempty"`
+	Rows       *int `json:"rows,omitempty"`
+	HTTPStatus *int `json:"httpStatus,omitempty"`
 }
 
 func NewHeartbeat(version string, activeCalls int, cdcSlots, cdcSpooled []string, discoveryDisabled bool) Heartbeat {

@@ -33,6 +33,20 @@ type Connection struct {
 	ReplicationDSNFile string `json:"replicationDsnFile,omitempty"`
 	// HL7 is an HL7 v2 feed this agent receives for the connection over MLLP (D308).
 	HL7 *HL7Listen `json:"hl7,omitempty"`
+	// BrowserReadsPost lets the connection's browser reads post forms after signing in (D327): for a
+	// system whose pages and search are forms posted back. Otherwise a read sends only GETs.
+	BrowserReadsPost bool `json:"browserReadsPost,omitempty"`
+}
+
+// Browser is the browser recorded sessions run in (D327, screen scraping): the Chromium-based
+// browser installed on this host. The host's owner names it; without it no session runs.
+type Browser struct {
+	// Executable is its absolute path: /usr/bin/chromium, /opt/google/chrome/chrome, msedge...
+	Executable string `json:"executable"`
+	// MaxSessions bounds the sessions at once (default 2, at most 8): each is a browser of its own.
+	MaxSessions int `json:"maxSessions,omitempty"`
+	// NoSandbox runs it without its own sandbox: only where the agent runs in a container that is itself the sandbox.
+	NoSandbox bool `json:"noSandbox,omitempty"`
 }
 
 // HL7Listen is where an HL7 v2 feed is received, and from whom (D308). The host's owner decides
@@ -104,6 +118,13 @@ type Config struct {
 	SpoolMaxDays int                   `json:"spoolMaxDays,omitempty"`
 	AirGapped    bool                  `json:"airGapped,omitempty"`
 	Connections  map[string]Connection `json:"connections,omitempty"`
+	// Browser runs recorded browser sessions (D327). None: no session runs.
+	Browser *Browser `json:"browser,omitempty"`
+}
+
+// BrowserReadsPost says whether the owner lets a connection's browser reads post forms (D327).
+func (c *Config) BrowserReadsPost(connectionID string) bool {
+	return c.Connections[connectionID].BrowserReadsPost
 }
 
 // Load reads and checks the file.
@@ -200,6 +221,17 @@ func (c *Config) check() error {
 	}
 	if _, err := login.ParseTargets(c.Targets); err != nil {
 		return fmt.Errorf("targets: %w", err)
+	}
+	if c.Browser != nil {
+		if !filepath.IsAbs(c.Browser.Executable) {
+			return errors.New("browser.executable is the browser's absolute path")
+		}
+		if c.Browser.MaxSessions == 0 {
+			c.Browser.MaxSessions = 2
+		}
+		if c.Browser.MaxSessions < 1 || c.Browser.MaxSessions > 8 {
+			return errors.New("browser.maxSessions is 1 to 8")
+		}
 	}
 	if len(c.FileRoots) > 100 {
 		return errors.New("fileRoots names at most 100 directories")

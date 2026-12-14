@@ -1,0 +1,469 @@
+package browser
+
+// These run the host's own browser against a small system served here: SILO_TEST_BROWSER names it,
+// or the usual Chrome on macOS and Chromium on Linux; without one they are skipped.
+
+import (
+	"context"
+	"fmt"
+	"net"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"runtime"
+	"strconv"
+	"strings"
+	"sync"
+	"sync/atomic"
+	"testing"
+	"time"
+
+	"silohq.io/agent/internal/login"
+)
+
+func testBrowser(t *testing.T) string {
+	t.Helper()
+	candidates := []string{os.Getenv("SILO_TEST_BROWSER")}
+	if runtime.GOOS == "darwin" {
+		candidates = append(candidates, "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome")
+	} else {
+		candidates = append(candidates, "/usr/bin/chromium", "/usr/bin/chromium-browser", "/usr/bin/google-chrome")
+	}
+	for _, c := range candidates {
+		if c == "" {
+			continue
+		}
+		if info, err := os.Stat(c); err == nil && !info.IsDir() {
+			return c
+		}
+	}
+	t.Skip("no browser on this host (set SILO_TEST_BROWSER)")
+	return ""
+}
+
+// legacy is a small system with no API: a login form, a paged table of orders, an order's page
+// with a form, and pages that try to reach elsewhere.
+type legacy struct {
+	mu        sync.Mutex
+	totals    map[string]string
+	posts     atomic.Int32
+	elsewhere atomic.Int32
+	other     string // an origin the run is not given
+}
+
+func (l *legacy) handler() http.Handler {
+	mux := http.NewServeMux()
+	signedIn := func(r *http.Request) bool {
+		c, err := r.Cookie("session")
+		return err == nil && c.Value == "ok"
+	}
+	page := func(w http.ResponseWriter, body string) {
+		w.Header().Set("Content-Type", "text/html; charset=utf-8")
+		fmt.Fprintf(w, "<!doctype html><html><body>%s</body></html>", body)
+	}
+	mux.HandleFunc("/login", func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodPost {
+			l.posts.Add(1)
+			_ = r.ParseForm()
+			if r.Form.Get("user") == "clerk" && r.Form.Get("pass") == `p"a\ss wörd` {
+				http.SetCookie(w, &http.Cookie{Name: "session", Value: "ok", Path: "/"})
+				http.Redirect(w, r, "/orders", http.StatusSeeOther)
+				return
+			}
+			page(w, `<p class="error">Wrong user name or password</p>`)
+			return
+		}
+		page(w, `<form method="post" action="/login"><label>User <input id="user" name="user"></label>
+			<label>Password <input id="pass" name="pass" type="password"></label><button type="submit">Sign in</button></form>`)
+	})
+	mux.HandleFunc("/orders", func(w http.ResponseWriter, r *http.Request) {
+		if !signedIn(r) {
+			http.Redirect(w, r, "/login", http.StatusSeeOther)
+			return
+		}
+		n, _ := strconv.Atoi(r.URL.Query().Get("page"))
+		if n < 1 {
+			n = 1
+		}
+		var rows strings.Builder
+		l.mu.Lock()
+		for i := (n-1)*3 + 1; i <= n*3 && i <= 6; i++ {
+			id := strconv.Itoa(i)
+			fmt.Fprintf(&rows, `<tr><td><a href="/order/%s">SO-%s</a></td><td colspan="2">Customer %s</td><td>%s</td></tr>`, id, id, id, l.totals[id])
+		}
+		l.mu.Unlock()
+		next := `<span class="next disabled">Next</span>`
+		if n < 2 {
+			next = fmt.Sprintf(`<a class="next" href="/orders?page=%d">Next</a>`, n+1)
+		}
+		page(w, `<h1>Orders</h1><table id="orders"><thead><tr><th>Order No</th><th colspan="2">Customer</th><th>Total</th></tr></thead>
+			<tbody>`+rows.String()+`</tbody><tfoot><tr><td colspan="4">Page `+strconv.Itoa(n)+`</td></tr></tfoot></table>`+next)
+	})
+	mux.HandleFunc("/order/", func(w http.ResponseWriter, r *http.Request) {
+		if !signedIn(r) {
+			http.Redirect(w, r, "/login", http.StatusSeeOther)
+			return
+		}
+		id := strings.TrimPrefix(r.URL.Path, "/order/")
+		if r.Method == http.MethodPost {
+			l.posts.Add(1)
+			_ = r.ParseForm()
+			l.mu.Lock()
+			l.totals[id] = r.Form.Get("total")
+			l.mu.Unlock()
+			page(w, `<p id="flash">Saved</p>`)
+			return
+		}
+		l.mu.Lock()
+		total := l.totals[id]
+		l.mu.Unlock()
+		page(w, `<h1 id="number">SO-`+id+`</h1><form method="post"><input name="total" id="total" value="`+total+`">
+			<button id="save" onclick="return confirm('Save it?')">Save</button></form>`)
+	})
+	mux.HandleFunc("/search", func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodPost {
+			l.posts.Add(1)
+		}
+		page(w, `<form method="post"><input id="q" name="q"><button type="submit">Search</button></form><table id="results"><tr><th>Name</th></tr></table>`)
+	})
+	mux.HandleFunc("/exfil", func(w http.ResponseWriter, r *http.Request) {
+		page(w, `<p id="out">waiting</p><img src="`+l.other+`/pixel.gif"><script>
+			let ws = typeof WebSocket;
+			fetch('`+l.other+`/steal').catch(() => {}).finally(() => { document.getElementById('out').textContent = 'done ' + ws; });
+		</script>`)
+	})
+	mux.HandleFunc("/framed", func(w http.ResponseWriter, r *http.Request) {
+		page(w, `<p id="out">waiting</p><iframe id="f" src="`+r.URL.Query().Get("src")+`" onload="document.getElementById('out').textContent = 'framed'"></iframe>`)
+	})
+	mux.HandleFunc("/away", func(w http.ResponseWriter, r *http.Request) {
+		http.Redirect(w, r, l.other+"/landing", http.StatusFound)
+	})
+	mux.HandleFunc("/worker", func(w http.ResponseWriter, r *http.Request) {
+		page(w, `<p id="out">waiting</p><script>
+			const w = new Worker('/w.js');
+			w.onmessage = (e) => { document.getElementById('out').textContent = 'worker ' + e.data; };
+		</script>`)
+	})
+	mux.HandleFunc("/w.js", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "text/javascript")
+		fmt.Fprintf(w, `fetch('/search', { method: 'POST', body: 'q=x' }).catch(() => {}).finally(() =>
+			fetch('%s/from-worker').then(() => postMessage('reached'), () => postMessage('ran ' + typeof WebSocket)));`, l.other)
+	})
+	mux.HandleFunc("/basic", func(w http.ResponseWriter, r *http.Request) {
+		u, p, ok := r.BasicAuth()
+		if !ok || u != "clerk" || p != `p"a\ss wörd` {
+			w.Header().Set("WWW-Authenticate", `Basic realm="ledger"`)
+			w.WriteHeader(http.StatusUnauthorized)
+			return
+		}
+		page(w, `<p id="hello">Welcome</p>`)
+	})
+	mux.HandleFunc("/missing", func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusNotFound)
+	})
+	return mux
+}
+
+type harness struct {
+	t      *testing.T
+	runner *Runner
+	sys    *legacy
+	base   string
+	origin Origin
+}
+
+func newHarness(t *testing.T) *harness {
+	t.Helper()
+	exe := testBrowser(t)
+	other := httptest.NewServer(nil)
+	sys := &legacy{totals: map[string]string{"1": "10.00", "2": "20.00", "3": "30.00", "4": "40.00", "5": "50.00", "6": "60.00"}}
+	other.Config.Handler = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { sys.elsewhere.Add(1) })
+	t.Cleanup(other.Close)
+	sys.other = other.URL
+	srv := httptest.NewServer(sys.handler())
+	t.Cleanup(srv.Close)
+	runner, err := NewRunner(Options{Executable: exe, ProfileRoot: t.TempDir(), MaxSessions: 2})
+	if err != nil {
+		t.Fatal(err)
+	}
+	o, ok := ParseOrigin(srv.URL)
+	if !ok {
+		t.Fatal("origin")
+	}
+	return &harness{t: t, runner: runner, sys: sys, base: srv.URL, origin: o}
+}
+
+func testLogin(t *testing.T) *login.Login {
+	t.Helper()
+	password := []byte(`p"a\ss wörd`)
+	secret, err := login.NewScratch(len(password))
+	if err != nil {
+		t.Fatal(err)
+	}
+	copy(secret.Bytes(), password)
+	l := &login.Login{User: "clerk", Password: secret}
+	t.Cleanup(l.Zero)
+	return l
+}
+
+func str(s string) *string { return &s }
+
+func (h *harness) open(ctx context.Context, origins ...Origin) *Session {
+	h.t.Helper()
+	if len(origins) == 0 {
+		origins = []Origin{h.origin}
+	}
+	s, err := h.runner.Open(ctx, origins, testLogin(h.t))
+	if err != nil {
+		h.t.Fatal(err)
+	}
+	h.t.Cleanup(s.Close)
+	return s
+}
+
+func (h *harness) signIn(ctx context.Context, s *Session) {
+	h.t.Helper()
+	s.SetPhase(PhaseSignIn)
+	steps := []Step{
+		{Do: "goto", URL: h.base + "/login"},
+		{Do: "fill", Selector: "#user", Login: "username"},
+		{Do: "fill", Selector: "#pass", Login: "password"},
+		{Do: "click", Selector: "button", Text: "Sign in"},
+		{Do: "expect", Selector: "h1", Text: "Orders"},
+	}
+	if err := Validate(steps, false); err != nil {
+		h.t.Fatal(err)
+	}
+	if err := s.Run(ctx, steps, 0, func([]map[string]any) bool { return true }); err != nil {
+		h.t.Fatalf("sign in: %v", err)
+	}
+}
+
+func collect(rows *[]map[string]any) Output {
+	return func(batch []map[string]any) bool {
+		*rows = append(*rows, batch...)
+		return true
+	}
+}
+
+func TestReadsAPagedTableAfterSigningIn(t *testing.T) {
+	h := newHarness(t)
+	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+	defer cancel()
+	s := h.open(ctx)
+	h.signIn(ctx, s)
+	s.SetPhase(PhaseRead)
+	var rows []map[string]any
+	steps := []Step{
+		{Do: "goto", URL: h.base + "/orders"},
+		{Do: "read", Selector: "h1", Field: "heading"},
+		{Do: "table", Selector: "#orders", Columns: map[string]Column{
+			"number": {Column: "Order No"}, "customer": {Column: "customer"}, "total": {Column: "#4"}, "link": {Column: "Order No", Attribute: "href"},
+		}, Next: &Next{Selector: "a.next"}},
+	}
+	if err := Validate(steps, true); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Run(ctx, steps, 5, collect(&rows)); err != nil {
+		t.Fatal(err)
+	}
+	if len(rows) != 6 {
+		t.Fatalf("rows: %v", rows)
+	}
+	if rows[0]["number"] != "SO-1" || rows[0]["customer"] != "Customer 1" || rows[0]["total"] != "10.00" || rows[5]["number"] != "SO-6" ||
+		rows[0]["link"] != h.base+"/order/1" || rows[3]["heading"] != "Orders" {
+		t.Fatalf("rows: %v", rows)
+	}
+	if h.sys.posts.Load() != 1 {
+		t.Fatalf("posts: %d", h.sys.posts.Load())
+	}
+}
+
+func TestAWriteFillsAFormAndExpectsItsAnswer(t *testing.T) {
+	h := newHarness(t)
+	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+	defer cancel()
+	s := h.open(ctx)
+	h.signIn(ctx, s)
+	s.SetPhase(PhaseWrite)
+	steps := []Step{
+		{Do: "goto", URL: h.base + "/order/2"},
+		{Do: "fill", Selector: "#total", Value: str("99.50")},
+		{Do: "dialog", Answer: "accept"},
+		{Do: "click", Selector: "#save"},
+		{Do: "expect", Selector: "#flash", Text: "saved"},
+	}
+	if err := s.Run(ctx, steps, 0, func([]map[string]any) bool { return true }); err != nil {
+		t.Fatal(err)
+	}
+	h.sys.mu.Lock()
+	got := h.sys.totals["2"]
+	h.sys.mu.Unlock()
+	if got != "99.50" {
+		t.Fatalf("total %q", got)
+	}
+	// A dismissed confirm sends nothing; the expect step says so.
+	s.setAccept(false)
+	err := s.Run(ctx, []Step{
+		{Do: "goto", URL: h.base + "/order/3"},
+		{Do: "fill", Selector: "#total", Value: str("1.00")},
+		{Do: "click", Selector: "#save"},
+		{Do: "expect", Selector: "#flash", Text: "saved", TimeoutMs: 1500},
+	}, 0, func([]map[string]any) bool { return true })
+	if f, ok := err.(*Failure); !ok || f.Index != 3 || f.Reason != ReasonExpectation {
+		t.Fatalf("dismissed: %v", err)
+	}
+	if _, _, dialogs := s.Counts(); dialogs != 2 {
+		t.Fatalf("dialogs %d", dialogs)
+	}
+}
+
+func TestAReadCannotSendAForm(t *testing.T) {
+	h := newHarness(t)
+	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+	defer cancel()
+	s := h.open(ctx)
+	s.SetPhase(PhaseRead)
+	err := s.Run(ctx, []Step{
+		{Do: "goto", URL: h.base + "/search"},
+		{Do: "fill", Selector: "#q", Value: str("bolts")},
+		{Do: "click", Selector: "button"},
+	}, 0, func([]map[string]any) bool { return true })
+	if f, ok := err.(*Failure); !ok || f.Reason != ReasonReadOnly || f.Index != 2 {
+		t.Fatalf("got %v", err)
+	}
+	if h.sys.posts.Load() != 0 {
+		t.Fatal("the form was sent")
+	}
+}
+
+func TestNothingReachesAnOriginTheRunWasNotGiven(t *testing.T) {
+	h := newHarness(t)
+	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+	defer cancel()
+	s := h.open(ctx)
+	s.SetPhase(PhaseRead)
+	if err := s.Run(ctx, []Step{
+		{Do: "goto", URL: h.base + "/exfil"},
+		{Do: "expect", Selector: "#out", Text: "done undefined"},
+		{Do: "goto", URL: h.base + "/worker"},
+		{Do: "expect", Selector: "#out", Text: "worker ran undefined"},
+	}, 0, func([]map[string]any) bool { return true }); err != nil {
+		t.Fatal(err)
+	}
+	// A page of an origin not given, directly or by a redirect.
+	for _, target := range []string{h.sys.other + "/", h.base + "/away"} {
+		err := s.Run(ctx, []Step{{Do: "goto", URL: target}}, 0, func([]map[string]any) bool { return true })
+		if f, ok := err.(*Failure); !ok || f.Reason != ReasonBlocked {
+			t.Fatalf("%s: %v", target, err)
+		}
+	}
+	if n := h.sys.elsewhere.Load(); n != 0 {
+		t.Fatalf("%d requests reached elsewhere", n)
+	}
+	// The worker's post, in a read, was refused by its page's checks.
+	if n := h.sys.posts.Load(); n != 0 {
+		t.Fatalf("%d posts reached the system", n)
+	}
+	if blocked, writes, _ := s.Counts(); blocked < 4 || writes != 1 {
+		t.Fatalf("blocked %d, writes %d", blocked, writes)
+	}
+}
+
+func TestAHostByNameIsPinnedAndAFrameIsGuarded(t *testing.T) {
+	h := newHarness(t)
+	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+	defer cancel()
+	_, port, _ := net.SplitHostPort(strings.TrimPrefix(h.base, "http://"))
+	named := Origin{Scheme: "http", Host: "ledger.test", Port: h.origin.Port, Addrs: []string{"127.0.0.1"}}
+	s := h.open(ctx, h.origin, named)
+	s.SetPhase(PhaseRead)
+	if err := s.Run(ctx, []Step{
+		{Do: "goto", URL: "http://ledger.test:" + port + "/exfil"},
+		{Do: "expect", Selector: "#out", Text: "done undefined"},
+	}, 0, func([]map[string]any) bool { return true }); err != nil {
+		t.Fatal(err)
+	}
+	// A frame from the other origin given, in its own process: guarded as the page is.
+	if err := s.Run(ctx, []Step{
+		{Do: "goto", URL: h.base + "/framed?src=" + "http://ledger.test:" + port + "/exfil"},
+		{Do: "expect", Selector: "#out", Text: "framed"},
+		{Do: "wait", Text: "never shows", TimeoutMs: 1000, Gone: true},
+	}, 0, func([]map[string]any) bool { return true }); err != nil {
+		t.Fatal(err)
+	}
+	if blocked, _, _ := s.Counts(); blocked < 4 {
+		t.Fatalf("blocked %d", blocked)
+	}
+	// Another name for the same machine, not given: the resolver does not know it.
+	err := s.Run(ctx, []Step{{Do: "goto", URL: "http://elsewhere.test:" + port + "/exfil"}}, 0, func([]map[string]any) bool { return true })
+	if f, ok := err.(*Failure); !ok || f.Reason != ReasonBlocked {
+		t.Fatalf("got %v", err)
+	}
+	if n := h.sys.elsewhere.Load(); n != 0 {
+		t.Fatalf("%d requests reached elsewhere", n)
+	}
+}
+
+func TestAnHTTPLoginIsAnsweredOnceFromTheLogin(t *testing.T) {
+	h := newHarness(t)
+	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+	defer cancel()
+	s := h.open(ctx)
+	s.SetPhase(PhaseRead)
+	var rows []map[string]any
+	if err := s.Run(ctx, []Step{
+		{Do: "goto", URL: h.base + "/basic"},
+		{Do: "read", Selector: "#hello", Field: "greeting"},
+	}, 0, collect(&rows)); err != nil {
+		t.Fatal(err)
+	}
+	if len(rows) != 1 || rows[0]["greeting"] != "Welcome" {
+		t.Fatalf("rows %v", rows)
+	}
+	err := s.Run(ctx, []Step{{Do: "goto", URL: h.base + "/missing"}}, 0, func([]map[string]any) bool { return true })
+	if f, ok := err.(*Failure); !ok || f.Reason != ReasonHTTPStatus || f.Status != 404 {
+		t.Fatalf("got %v", err)
+	}
+}
+
+func TestAMissingElementFailsAtItsStep(t *testing.T) {
+	h := newHarness(t)
+	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+	defer cancel()
+	s := h.open(ctx)
+	s.SetPhase(PhaseRead)
+	cases := []struct {
+		step   Step
+		reason string
+	}{
+		{Step{Do: "click", Selector: "#nowhere", TimeoutMs: 500}, ReasonNotFound},
+		{Step{Do: "click", Selector: "a[", TimeoutMs: 500}, ReasonSelector},
+		{Step{Do: "table", Selector: "table", Columns: map[string]Column{"x": {Column: "No such column"}}, TimeoutMs: 500}, ReasonColumn},
+	}
+	for _, c := range cases {
+		err := s.Run(ctx, []Step{{Do: "goto", URL: h.base + "/search"}, c.step}, 10, func([]map[string]any) bool { return true })
+		if f, ok := err.(*Failure); !ok || f.Index != 11 || f.Reason != c.reason {
+			t.Fatalf("%s: %v", c.step.Do, err)
+		}
+	}
+}
+
+func TestStepsAreChecked(t *testing.T) {
+	for _, bad := range [][]Step{
+		{{Do: "fill", Selector: "#a"}},
+		{{Do: "fill", Selector: "#a", Value: str("x"), Login: "password"}},
+		{{Do: "fill", Selector: "#a", Login: "token"}},
+		{{Do: "press", Key: "F12"}},
+		{{Do: "table", Selector: "t", Columns: map[string]Column{"bad name": {Column: "A"}}}},
+		{{Do: "table", Selector: "t", Columns: map[string]Column{"a": {Column: "#0"}}}},
+		{{Do: "eval", Selector: "x"}},
+	} {
+		if Validate(bad, true) == nil {
+			t.Fatalf("accepted %+v", bad)
+		}
+	}
+	if Validate([]Step{{Do: "table", Selector: "t", Columns: map[string]Column{"a": {Column: "A"}}}}, false) == nil {
+		t.Fatal("a sign-in read records")
+	}
+}

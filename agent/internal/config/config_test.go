@@ -96,3 +96,29 @@ func TestAnHL7ListenerIsTheOwnersToConfigure(t *testing.T) {
 		}
 	}
 }
+
+// Screen scraping (D327) is the owner's to turn on: the browser by its absolute path, a few
+// sessions at once, and which connections' reads may post forms.
+func TestTheBrowserIsTheOwnersToName(t *testing.T) {
+	on := strings.Replace(good, `"name":"plant-a"`, `"name":"plant-a","browser":{"executable":"/usr/bin/chromium"}`, 1)
+	on = strings.Replace(on, `"dsn":"postgres://ro:secret@db:5432/erp"`, `"dsn":"postgres://ro:secret@db:5432/erp","browserReadsPost":true`, 1)
+	c, err := Load(write(t, on, 0o600))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if c.Browser == nil || c.Browser.MaxSessions != 2 || c.Browser.NoSandbox || !c.BrowserReadsPost("0190f4b2-0000-7000-8000-000000000001") || c.BrowserReadsPost("other") {
+		t.Fatalf("browser: %+v", c.Browser)
+	}
+	if c, _ := Load(write(t, good, 0o600)); c.Browser != nil {
+		t.Fatal("a browser without the owner naming one")
+	}
+	for name, body := range map[string]string{
+		"a relative browser": strings.Replace(good, `"name":"plant-a"`, `"name":"plant-a","browser":{"executable":"chromium"}`, 1),
+		"too many sessions":  strings.Replace(good, `"name":"plant-a"`, `"name":"plant-a","browser":{"executable":"/usr/bin/chromium","maxSessions":9}`, 1),
+		"an unknown setting": strings.Replace(good, `"name":"plant-a"`, `"name":"plant-a","browser":{"executable":"/usr/bin/chromium","port":9222}`, 1),
+	} {
+		if _, err := Load(write(t, body, 0o600)); err == nil {
+			t.Errorf("%s: accepted", name)
+		}
+	}
+}

@@ -35,6 +35,7 @@ import (
 	"time"
 
 	"silohq.io/agent/internal/actuation"
+	"silohq.io/agent/internal/browser"
 	"silohq.io/agent/internal/config"
 	"silohq.io/agent/internal/grant"
 	"silohq.io/agent/internal/identity"
@@ -291,6 +292,19 @@ func run(parent context.Context, logger *slog.Logger, args []string) error {
 		webhooks.Roots = roots
 		hl7Senders.Roots = roots
 	}
+	// Screen scraping (D327): recorded browser sessions, in the browser the owner installed and named.
+	var browserRunner *browser.Runner
+	if c.Browser != nil {
+		browserRunner, err = browser.NewRunner(browser.Options{
+			Executable: c.Browser.Executable, ProfileRoot: filepath.Join(c.StateDir, "browser"), NoSandbox: c.Browser.NoSandbox, MaxSessions: c.Browser.MaxSessions,
+		})
+		if err != nil {
+			return err
+		}
+	}
+	browsers := work.NewBrowser(browserRunner, logins, targets)
+	browsers.Grants = grants
+	browsers.ReadsPost = c.BrowserReadsPost
 	s.Heartbeat = *heartbeat
 	s.Handlers = map[string]tunnel.Handler{
 		"ping": func(_ context.Context, _ json.RawMessage, emit func(any) error) error {
@@ -323,6 +337,8 @@ func run(parent context.Context, logger *slog.Logger, args []string) error {
 		// Files written (D350): a file dropped or withdrawn, on its grant.
 		"files.write": files.Write,
 		"sftp.write":  sftpServers.Write,
+		// Screen scraping (D327): a recorded browser session's reads, and its writes on their grant.
+		"browser.run": browsers.Run,
 	}
 	// Discovery (spec 10.5), where this build has it and the host has not switched it off.
 	scans, err := newDiscovery(c, id, logger, servers, brokers)
