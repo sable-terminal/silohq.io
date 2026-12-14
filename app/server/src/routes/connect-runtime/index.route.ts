@@ -40,7 +40,7 @@ import { observeObject } from '../../contracts/connect-runtime/observe.contract.
 import { profileObject } from '../../contracts/connect-runtime/profile.contract.ts';
 import { readObject } from '../../contracts/connect-runtime/read.contract.ts';
 import { bulkWrite, readRecords, prepareWrites, writeRecords } from '../../contracts/connect-runtime/write.contract.ts';
-import { checkSiloStore, runSiloStore } from '../../contracts/connect-runtime/siloStore.contract.ts';
+import { checkSiloStore, readSiloStore, runSiloStore } from '../../contracts/connect-runtime/siloStore.contract.ts';
 import { siloStoreController } from '../../controllers/connect-runtime/siloStore.controller.ts';
 import { checkSiloFiles, runSiloFiles } from '../../contracts/connect-runtime/siloFiles.contract.ts';
 import { siloFilesController } from '../../controllers/connect-runtime/siloFiles.controller.ts';
@@ -210,7 +210,7 @@ export function createConnectRuntimeService(options: {
       return {
         routes: [
           route(readObject, read), route(writeRecords, writes.write), route(prepareWrites, writes.prepare), route(readRecords, writes.read), route(bulkWrite, writes.bulk),
-          route(runSiloStore, siloStores.run), route(checkSiloStore, siloStores.check), route(runSiloFiles, siloFiles.run), route(checkSiloFiles, siloFiles.check),
+          route(runSiloStore, siloStores.run), route(readSiloStore, siloStores.read), route(checkSiloStore, siloStores.check), route(runSiloFiles, siloFiles.run), route(checkSiloFiles, siloFiles.check),
           // A connection's files (D312), for the files service's media set syncs.
           route(readConnectionFiles, {
             handle: ({ body }, ctx) => connectionFiles(runtime, { request: ctx.request, correlationId: ctx.correlationId, signal: ctx.signal }, body),

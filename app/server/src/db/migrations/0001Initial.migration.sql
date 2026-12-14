@@ -20326,7 +20326,8 @@ create table siloes.store_tables (
   organisation_id uuid not null references iam.organisations (id),
   silo_id         uuid not null,
   -- The object's table as Silo's own storage names it (obj__<object>): the key the loader and the Silo's source use.
-  object_table    text not null check (object_table ~ '^obj__[a-z0-9_]{1,59}$'),
+  -- A Warehouse's table (wh__<table>, ENG-587): its table as the Warehouse names it.
+  object_table    text not null check (object_table ~ '^obj__[a-z0-9_]{1,59}$' or object_table ~ '^wh__[a-z0-9_]{1,124}$'),
   -- The table in the customer's schema, as Silo made it.
   table_name      text not null check (table_name ~ '^[a-z][a-z0-9_]{0,127}$'),
   -- [{"name": a field or system column, "column": its column in the customer's table, "type": its Import column type}]
@@ -20596,10 +20597,11 @@ create table siloes.warehouse_projects (
   organisation_id   uuid not null unique references iam.organisations (id),
   silo_id           uuid not null,
   silo_kind         text not null default 'warehouse' check (silo_kind = 'warehouse'),
-  gcp_project_id    text not null unique,
+  -- Null where the Warehouse is kept in the organisation's own store (D326, ENG-587): no project or key of Silo's.
+  gcp_project_id    text unique,
   dataset           text not null,
   location          text not null,
-  kms_key_ref       text not null,
+  kms_key_ref       text,
   provisioning_step text not null default 'none'
                       check (provisioning_step in ('none', 'project_created', 'dataset_created', 'key_bound',
                                                    'access_granted', 'tables_created', 'backfill_started')),
@@ -20622,10 +20624,12 @@ create table siloes.warehouse_projects (
     foreign key (organisation_id, service_principal_id) references iam.service_principals (organisation_id, id),
   check (status <> 'failed' or failed_step is not null),
   check (status <> 'handed_over' or handed_over_at is not null),
-  check (status <> 'purged' or purged_at is not null)
+  check (status <> 'purged' or purged_at is not null),
+  constraint warehouse_projects_kept check ((gcp_project_id is null) = (kms_key_ref is null))
 );
 comment on table siloes.warehouse_projects is
-  'The dedicated cloud project and dataset of an organisation''s Warehouse, with provisioning state.';
+  'The dedicated cloud project and dataset of an organisation''s Warehouse, with provisioning state; or, kept in the '
+  'organisation''s own store (its Silo names the connection), the schema there and no project or key.';
 comment on column siloes.warehouse_projects.kms_key_ref is 'KMS key resource name. A reference, never key material.';
 comment on column siloes.warehouse_projects.provisioning_step is 'Last completed provisioning step.';
 comment on column siloes.warehouse_projects.failed_step is 'The step that failed, never a value.';

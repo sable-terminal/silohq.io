@@ -3,17 +3,21 @@
 
 import type { TableSpec } from '../table.model.ts';
 
-/** The dedicated cloud project and dataset of an organisation's Warehouse, with provisioning state. */
+/**
+ * The dedicated cloud project and dataset of an organisation's Warehouse, with provisioning state;
+ * or, kept in the organisation's own store (its Silo names the connection), the schema there and no
+ * project or key.
+ */
 export interface WarehouseProject {
   id: string;
   organisationId: string;
   siloId: string;
   siloKind: 'warehouse';
-  gcpProjectId: string;
+  gcpProjectId: string | null;
   dataset: string;
   location: string;
   /** KMS key resource name. A reference, never key material. */
-  kmsKeyRef: string;
+  kmsKeyRef: string | null;
   /** Last completed provisioning step. */
   provisioningStep:
     | 'none'
@@ -46,10 +50,10 @@ export interface NewWarehouseProject {
   organisationId: string;
   siloId: string;
   siloKind?: 'warehouse';
-  gcpProjectId: string;
+  gcpProjectId?: string | null;
   dataset: string;
   location: string;
-  kmsKeyRef: string;
+  kmsKeyRef?: string | null;
   provisioningStep?:
     | 'none'
     | 'project_created'

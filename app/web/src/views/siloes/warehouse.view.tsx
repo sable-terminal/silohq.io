@@ -107,7 +107,7 @@ function WarehouseBody({ w }: { w: Warehouse }) {
         <Properties items={[
           ['State', <Badge key="s" tone={STATUS[w.status].tone}>{STATUS[w.status].label}</Badge>],
           ['For', w.purpose],
-          ['Where', `${w.location}; project ${w.projectId}, dataset ${w.dataset}`],
+          ['Where', w.keptIn === null ? `${w.location}; project ${w.projectId ?? '—'}, dataset ${w.dataset}` : `Your own store, schema ${w.keptIn.schema}`],
           ['Kept for', plural(w.retentionDays, 'day')],
           ['Copies', w.nominations.map((n) => `${lookup?.typeName(n.objectTypeId, true) ?? 'a type'} (${n.properties.join(', ')})`).join('; ')],
           ['Made', <Time key="m" value={w.createdAt} exact />],
@@ -125,9 +125,9 @@ function WarehouseBody({ w }: { w: Warehouse }) {
         <div className={styles.row}>
           <Button icon="refresh" pending={sync.pending} blocked={sync.blocked} onClick={() => void sync.run({ params: { warehouseId: w.id }, body: { mode: 'scheduled' } }).then((r) => r.ok && say('Syncing'))}>Sync now</Button>
           <Button pending={reconcile.pending} blocked={reconcile.blocked} onClick={() => void reconcile.run({ params: { warehouseId: w.id } })}>Check it against its systems</Button>
-          <Button icon="download" pending={exportIt.pending} blocked={exportIt.blocked} onClick={() => void exportIt.run({ params: { warehouseId: w.id } }).then((r) => r.ok && say('Exported, with its schema and lineage'))}>Export</Button>
+          {w.keptIn === null ? <Button icon="download" pending={exportIt.pending} blocked={exportIt.blocked} onClick={() => void exportIt.run({ params: { warehouseId: w.id } }).then((r) => r.ok && say('Exported, with its schema and lineage'))}>Export</Button> : null}
           <Button onClick={() => setDialog('ledger')}>Action ledger</Button>
-          <Button variant="danger" onClick={() => setDialog('handover')}>Hand over…</Button>
+          {w.keptIn === null ? <Button variant="danger" onClick={() => setDialog('handover')}>Hand over…</Button> : null}
         </div>
       ) : null}
       {reconcile.data !== undefined ? (
@@ -158,7 +158,7 @@ function WarehouseBody({ w }: { w: Warehouse }) {
           ]} />
         )}
       </Section>
-      {live ? <SqlAccess warehouseId={w.id} /> : null}
+      {live && w.keptIn === null ? <SqlAccess warehouseId={w.id} /> : null}
       {dialog === 'ledger' ? <LedgerDialog w={w} onClose={() => setDialog(undefined)} /> : null}
       {dialog === 'handover' ? <HandOver w={w} onClose={() => setDialog(undefined)} /> : null}
     </div>

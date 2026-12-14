@@ -375,13 +375,13 @@ function crossChecks(c: Config, problems: string[], emulators: Env): void {
     conformance: [[c.postgres.controlUrl, 'PG_CONTROL_URL'], [c.redis.data, 'REDIS_DATA_URL']],
     'connector-maintenance': [[c.postgres.controlUrl, 'PG_CONTROL_URL'], [c.redis.data, 'REDIS_DATA_URL']],
     discovery: [[c.postgres.controlUrl, 'PG_CONTROL_URL'], [c.redis.data, 'REDIS_DATA_URL']],
-    // The Warehouse (spec 69): Silo's own BigQuery, through infra/bigquery.infra.ts.
-    'warehouse-provisioner': [[c.postgres.controlUrl, 'PG_CONTROL_URL'], [c.redis.data, 'REDIS_DATA_URL'],
-      [c.bigQuery?.projectId, 'BIGQUERY_PROJECT_ID']],
-    'warehouse-schema': [[c.postgres.controlUrl, 'PG_CONTROL_URL'], [c.bigQuery?.projectId, 'BIGQUERY_PROJECT_ID']],
-    'warehouse-sync': [[c.postgres.controlUrl, 'PG_CONTROL_URL'], [c.bigQuery?.projectId, 'BIGQUERY_PROJECT_ID']],
-    'warehouse-reconcile': [[c.postgres.controlUrl, 'PG_CONTROL_URL'], [c.bigQuery?.projectId, 'BIGQUERY_PROJECT_ID']],
-    'warehouse-access': [[c.postgres.controlUrl, 'PG_CONTROL_URL'], [c.bigQuery?.projectId, 'BIGQUERY_PROJECT_ID']],
+    // The Warehouse (spec 69): Silo's own BigQuery, through infra/bigquery.infra.ts, where the cell has it; without it,
+    // only a Warehouse kept in the organisation's own store (D326), reached through connect-runtime.
+    'warehouse-provisioner': [[c.postgres.controlUrl, 'PG_CONTROL_URL'], [c.redis.data, 'REDIS_DATA_URL']],
+    'warehouse-schema': [[c.postgres.controlUrl, 'PG_CONTROL_URL']],
+    'warehouse-sync': [[c.postgres.controlUrl, 'PG_CONTROL_URL']],
+    'warehouse-reconcile': [[c.postgres.controlUrl, 'PG_CONTROL_URL']],
+    'warehouse-access': [[c.postgres.controlUrl, 'PG_CONTROL_URL']],
     // Siloes (spec 67, 68): redis-data holds the capture queue and idempotency keys; Import files live in object storage.
     'siloes-capture': [[c.postgres.controlUrl, 'PG_CONTROL_URL'], [c.redis.data, 'REDIS_DATA_URL'],
       [c.siloes.postgresPricePerGibMonth, 'SILOES_POSTGRES_PRICE_PER_GIB_MONTH']],

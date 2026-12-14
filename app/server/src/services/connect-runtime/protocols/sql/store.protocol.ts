@@ -23,8 +23,13 @@
 // Statements are kept small enough for every dialect: at most 1,000 rows an insert (SQL Server's
 // limit) and as many values as the dialect binds safely, and row references 900 to a list (Oracle
 // takes 1,000 in an IN list, SQL Server 2,100 parameters in a statement).
+//
+// The Warehouse kept in a customer's store (ENG-587) adds rows deleted and updated by condition, a
+// table emptied, columns retired, and reads: rows by condition in an order, at most a limit, and
+// counts. A read gives each value back as its column type says, whatever the system keeps
+// (storeValueFrom): JSON is read as its text, so a JSON string is never mistaken for JSON.
 
-import type { StoreColumn, StoreColumnType, StoreOperation } from '../../../../contracts/connect-runtime/siloStore.contract.ts';
+import type { StoreColumn, StoreColumnType, StoreCondition, StoreOperation, StoreRead } from '../../../../contracts/connect-runtime/siloStore.contract.ts';
 import type { FieldType } from '../../../../contracts/connect/manifest.contract.ts';
 import { AppError } from '../../../../utils/errors.util.ts';
 import { ident, render, sql, STATEMENT_API_DIALECTS, type Dialect, type RenderedSql, type SqlFragment } from '../../../../utils/sqlBuilder.util.ts';
@@ -156,6 +161,23 @@ function table(schema: string, name: string): SqlFragment {
   return sql`${ident(schema, name)}`;
 }
 
+/** One condition on a column, its values bound and cast as the column's type. JSON is never compared. */
+function conditionOf(dialect: Dialect, condition: StoreCondition): SqlFragment {
+  const column = sql`${ident(condition.column)}`;
+  if (!('type' in condition)) return condition.test === 'is_null' ? sql`${column} is null` : sql`${column} is not null`;
+  if (condition.type === 'json') {
+    throw new AppError('validation', `${condition.column} holds JSON, which is not compared`, { code: 'silo_store.json_condition', details: { column: condition.column } });
+  }
+  const typed = { name: condition.column, type: condition.type };
+  if ('values' in condition) return sql`${column} in (${sql.join(condition.values.map((v) => valueOf(dialect, typed, v)), sql`, `)})`;
+  const op = { eq: sql`=`, lt: sql`<`, lte: sql`<=`, gt: sql`>`, gte: sql`>=` }[condition.test];
+  return sql`${column} ${op} ${valueOf(dialect, typed, condition.value)}`;
+}
+
+function whereOf(dialect: Dialect, conditions: readonly StoreCondition[]): SqlFragment {
+  return conditions.length === 0 ? sql`` : sql` where ${sql.join(conditions.map((c) => conditionOf(dialect, c)), sql` and `)}`;
+}
+
 function columnDefinition(dialect: Dialect, column: StoreColumn): SqlFragment {
   const type = COLUMN_TYPE[dialect][column.type];
   return column.required ? sql`${ident(column.name)} ${type} not null` : sql`${ident(column.name)} ${type}`;
@@ -244,7 +266,12 @@ export function storeStatementsOf(dialect: Dialect, schema: string, op: StoreOpe
     case 'create_table': {
       const columns = sql.join(op.columns.map((c) => columnDefinition(dialect, c)), sql`, `);
       // SQL Server and Oracle before 23c make no table "if not exists": the cell's record of tables decides instead.
-      return [dialect === 'sqlserver' || dialect === 'oracle' ? sql`create table ${target} (${columns})` : sql`create table if not exists ${target} (${columns})`];
+      if (dialect === 'sqlserver' || dialect === 'oracle') return [sql`create table ${target} (${columns})`];
+      // Delta drops a column only with column mapping by name, which a retired Warehouse column needs (70.1).
+      if (dialect === 'databricks') {
+        return [sql`create table if not exists ${target} (${columns}) tblproperties ('delta.columnMapping.mode' = 'name', 'delta.minReaderVersion' = '2', 'delta.minWriterVersion' = '5')`];
+      }
+      return [sql`create table if not exists ${target} (${columns})`];
     }
     case 'add_columns': {
       const each = op.columns.map((c) => columnDefinition(dialect, { ...c, required: false }));
@@ -276,6 +303,120 @@ export function storeStatementsOf(dialect: Dialect, schema: string, op: StoreOpe
     case 'drop_table':
       // Oracle's PURGE skips its recycle bin, so a purge leaves nothing behind there (70.2).
       return [dialect === 'oracle' ? sql`drop table ${target} purge` : sql`drop table if exists ${target}`];
+    case 'delete_rows':
+      return [sql`delete from ${target}${whereOf(dialect, op.where)}`];
+    case 'clear_table':
+      return [sql`delete from ${target}`];
+    case 'update_rows': {
+      const set = op.set.map((s) => sql`${ident(s.column)} = ${valueOf(dialect, { name: s.column, type: s.type }, s.value)}`);
+      return [sql`update ${target} set ${sql.join(set, sql`, `)}${whereOf(dialect, op.where)}`];
+    }
+    case 'drop_columns': {
+      const names = op.columns.map((c) => sql`${ident(c)}`);
+      switch (dialect) {
+        case 'oracle': return [sql`alter table ${target} drop (${sql.join(names, sql`, `)})`];
+        case 'sqlserver': case 'snowflake': return [sql`alter table ${target} drop column ${sql.join(names, sql`, `)}`];
+        case 'databricks': return [sql`alter table ${target} drop columns (${sql.join(names, sql`, `)})`];
+        case 'mysql': return [sql`alter table ${target} ${sql.join(names.map((n) => sql`drop column ${n}`), sql`, `)}`];
+        default: return [sql`alter table ${target} ${sql.join(names.map((n) => sql`drop column if exists ${n}`), sql`, `)}`];
+      }
+    }
+  }
+}
+
+/** A JSON column read as its text, so the value comes back as the JSON it holds whatever the driver makes of it. */
+function readColumn(dialect: Dialect, column: StoreColumn): SqlFragment {
+  const name = sql`${ident(column.name)}`;
+  if (column.type !== 'json') return sql`${name} as ${ident(column.name)}`;
+  switch (dialect) {
+    case 'postgres': return sql`cast(${name} as text) as ${ident(column.name)}`;
+    case 'mysql': return sql`cast(${name} as char) as ${ident(column.name)}`;
+    case 'snowflake': return sql`to_json(${name}) as ${ident(column.name)}`;
+    case 'bigquery': return sql`to_json_string(${name}) as ${ident(column.name)}`;
+    default: return sql`${name} as ${ident(column.name)}`;
+  }
+}
+
+/** A read of one of Silo's tables: rows by condition in an order, at most the limit; or a count, aliased n. */
+export function storeReadStatement(dialect: Dialect, schema: string, read: StoreRead): RenderedSql {
+  const target = table(schema, read.table);
+  if (read.op === 'count_rows') {
+    const counted = read.distinct === undefined ? sql`count(*)` : sql`count(distinct ${ident(read.distinct)})`;
+    return render(sql`select ${counted} as ${ident('n')} from ${target}`, dialect);
+  }
+  const columns = sql.join(read.columns.map((c) => readColumn(dialect, c)), sql`, `);
+  const where = whereOf(dialect, read.where);
+  const order = read.orderBy.length === 0 ? sql``
+    : sql` order by ${sql.join(read.orderBy.map((o) => (o.descending ? sql`${ident(o.column)} desc` : sql`${ident(o.column)} asc`)), sql`, `)}`;
+  switch (dialect) {
+    case 'sqlserver': return render(sql`select top (${read.limit}) ${columns} from ${target}${where}${order}`, dialect);
+    case 'oracle': return render(sql`select ${columns} from ${target}${where}${order} fetch first ${read.limit} rows only`, dialect);
+    default: return render(sql`select ${columns} from ${target}${where}${order} limit ${read.limit}`, dialect);
+  }
+}
+
+const DECIMAL_READ = /^-?\d+(\.\d+)?$/;
+
+/** Digits without trailing zeros after the point: 12.500000000 reads as 12.5, 3.000 as 3. */
+function decimalText(text: string): string {
+  if (!text.includes('.')) return text;
+  return text.replace(/0+$/, '').replace(/\.$/, '');
+}
+
+/**
+ * A value read back as its column type gives it, whatever the system kept: databases without a
+ * boolean keep 1 or 0, Oracle's date carries midnight, numbers may arrive as text, an instant in
+ * any offset; JSON as its text. A value that is not of the type is refused, by column.
+ */
+export function storeValueFrom(column: Pick<StoreColumn, 'name' | 'type'>, raw: unknown): unknown {
+  if (raw === null || raw === undefined) return null;
+  const refuse = (): never => {
+    throw new AppError('integrity', `${column.name} read back as something other than a ${column.type}`, {
+      code: 'silo_store.read_type', details: { column: column.name, type: column.type },
+    });
+  };
+  switch (column.type) {
+    case 'string':
+      return typeof raw === 'string' ? raw : typeof raw === 'number' || typeof raw === 'boolean' ? String(raw) : refuse();
+    case 'integer': {
+      const n = typeof raw === 'number' ? raw : typeof raw === 'string' && /^-?\d+$/.test(raw.trim()) ? Number(raw.trim()) : NaN;
+      return Number.isInteger(n) ? n : refuse();
+    }
+    case 'decimal': {
+      const text = typeof raw === 'number' && Number.isFinite(raw) ? String(raw) : typeof raw === 'string' ? raw.trim() : '';
+      return DECIMAL_READ.test(text) ? decimalText(text) : refuse();
+    }
+    case 'boolean':
+      if (typeof raw === 'boolean') return raw;
+      if (raw === 1 || raw === '1' || raw === 'true') return true;
+      if (raw === 0 || raw === '0' || raw === 'false') return false;
+      return refuse();
+    case 'date': {
+      // A driver that decodes a date gives it at midnight UTC.
+      if (raw instanceof Date) return Number.isFinite(raw.getTime()) ? raw.toISOString().slice(0, 10) : refuse();
+      if (typeof raw !== 'string') return refuse();
+      if (/^\d{4}-\d{2}-\d{2}$/.test(raw)) return raw;
+      // A date kept with a time (Oracle's DATE) at midnight.
+      const ms = Date.parse(raw);
+      return Number.isFinite(ms) ? new Date(ms).toISOString().slice(0, 10) : refuse();
+    }
+    case 'timestamp': {
+      if (raw instanceof Date) return Number.isFinite(raw.getTime()) ? raw.toISOString() : refuse();
+      if (typeof raw !== 'string') return refuse();
+      // A time without a zone was written as UTC (MySQL's datetime, Databricks's timestamp).
+      const text = raw.trim().replace(' ', 'T');
+      const zoned = /(?:[zZ]|[+-]\d{2}:?\d{2})$/.test(text) ? text : `${text}Z`;
+      const ms = Date.parse(zoned);
+      return Number.isFinite(ms) ? new Date(ms).toISOString() : refuse();
+    }
+    case 'json': {
+      if (typeof raw !== 'string') return raw;
+      try {
+        return JSON.parse(raw) as unknown;
+      } catch {
+        return refuse();
+      }
+    }
   }
 }
 

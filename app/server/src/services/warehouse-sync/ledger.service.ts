@@ -7,8 +7,8 @@
 import type { LedgerRow } from '../../contracts/warehouse/warehouse.contract.ts';
 import { inTransaction } from '../../infra/postgres.infra.ts';
 import { siloRepo, warehouseProjectRepo, warehouseTableRepo } from '../../repos/siloes/index.repo.ts';
-import { datasetOf, ledgerMode, recordEvent, type Context, type WarehouseDeps } from '../warehouse-schema/warehouse.service.ts';
-import { clearLedgerValues, LEDGER_TABLE, mergeLedger } from '../warehouse-schema/generator/warehouse.generator.ts';
+import { ledgerMode, recordEvent, warehouseStore, type Context, type WarehouseDeps } from '../warehouse-schema/warehouse.service.ts';
+import { LEDGER_TABLE } from '../warehouse-schema/generator/warehouse.generator.ts';
 
 const BATCH = 1_000;
 
@@ -37,14 +37,9 @@ export async function writeLedger(deps: WarehouseDeps, ctx: Context, receiptId: 
     proposer: r.proposer, approvers: r.approvers, self_approved: r.selfApproved, origin: r.origin, outcome: r.outcome,
     reverts_mutation_id: r.revertsMutationId, proposed_at: r.proposedAt, executed_at: r.executedAt, _marking_ids: r.markingIds,
   }));
-  const ref = datasetOf(project);
+  const store = warehouseStore(deps, ctx, project, { service: 'warehouse-sync', purpose: 'warehouse_sync', silo: project.siloId });
   let written = 0;
-  for (let i = 0; i < out.length; i += BATCH) {
-    const result = await deps.bigQuery.run(ref, mergeLedger(ref, out.slice(i, i + BATCH)), {
-      labels: { organisation: organisationId, service: 'warehouse-sync', purpose: 'warehouse_sync', silo: project.siloId },
-    });
-    written += result.affectedRows ?? 0;
-  }
+  for (let i = 0; i < out.length; i += BATCH) written += await store.mergeLedger(out.slice(i, i + BATCH));
   await inTransaction(pool, ctx.request, async (db) => {
     await warehouseTableRepo.update(db, table.id, { rowCount: String(Number(table.rowCount) + written), lastSyncedAt: new Date().toISOString() });
     await recordEvent(db, ctx.request, ctx.correlationId, {
@@ -71,13 +66,9 @@ export async function purgeLedgerValues(deps: WarehouseDeps, ctx: Context, recei
     return { project, table, mode: silo === undefined ? 'off' as const : ledgerMode(silo) };
   }, { readOnly: true });
   if (project === undefined || table === undefined || mode !== 'values' || project.status === 'purged' || project.status === 'handed_over') return { rows: 0, mode };
-  const ref = datasetOf(project);
-  const labels = { labels: { organisation: organisationId, service: 'warehouse-sync', purpose: 'warehouse_sync' as const, silo: project.siloId } };
+  const store = warehouseStore(deps, ctx, project, { service: 'warehouse-sync', purpose: 'warehouse_sync', silo: project.siloId });
   let rows = 0;
-  for (const column of ['prior_values', 'new_values'] as const) {
-    const result = await deps.bigQuery.run(ref, clearLedgerValues(ref, column, [...receiptIds]), labels);
-    rows = Math.max(rows, result.affectedRows ?? 0);
-  }
+  for (const column of ['prior_values', 'new_values'] as const) rows = Math.max(rows, await store.clearLedgerValues(column, receiptIds));
   await inTransaction(pool, ctx.request, (db) => recordEvent(db, ctx.request, ctx.correlationId, {
     event: 'ledger_purged', resource: { type: 'warehouse', id: project.id }, detail: { reason: 'receipt_purge', receipts: receiptIds.length, rows, receipts_kept: true },
     service: 'warehouse-sync',

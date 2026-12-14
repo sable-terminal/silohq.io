@@ -15,8 +15,7 @@ import { siloObjectTypeRepo, warehouseProjectRepo, warehouseSyncRunRepo, warehou
 import { AppError, isAppError } from '../../utils/errors.util.ts';
 import { uuidv7 } from '../../utils/id.util.ts';
 import { requireSiloes } from '../siloes-capture/deps.service.ts';
-import { countRows, presentKeys, ID_COLUMN } from '../warehouse-schema/generator/warehouse.generator.ts';
-import { asWarehouse, datasetOf, demand, readManifest, recordEvent, type Context, type WarehouseDeps } from '../warehouse-schema/warehouse.service.ts';
+import { asWarehouse, demand, readManifest, recordEvent, warehouseStore, type Context, type WarehouseDeps } from '../warehouse-schema/warehouse.service.ts';
 
 export interface TableReconciliation {
   tableId: string;
@@ -49,8 +48,7 @@ export async function reconcile(deps: WarehouseDeps, ctx: Context, warehouseId: 
 
   const principal = asWarehouse(project, ctx.correlationId);
   const call = { request: principal.request, correlationId: ctx.correlationId };
-  const ref = datasetOf(project);
-  const options = { labels: { organisation: project.organisationId, service: 'warehouse-reconcile', purpose: 'warehouse_reconcile' as const } };
+  const store = warehouseStore(deps, principal, project, { service: 'warehouse-reconcile', purpose: 'warehouse_reconcile' });
   const manifest = await readManifest(deps, principal);
   const out: TableReconciliation[] = [];
   const drifted: string[] = [];
@@ -66,10 +64,8 @@ export async function reconcile(deps: WarehouseDeps, ctx: Context, warehouseId: 
         throw new AppError('bounds', 'the federated engine refused the read', { code: 'warehouse.read_refused', details: { reason: outcome.refusal.code } });
       }
       const sample = outcome.result.page.objects.slice(0, deps.config.reconcileSample).map((o) => o.id);
-      const counted = await deps.bigQuery.run(ref, countRows(ref, table.tableName), options);
-      const tableCount = Number(counted.rows[0]?.['n'] ?? 0);
-      const present = sample.length === 0 ? new Set<string>()
-        : new Set((await deps.bigQuery.run(ref, presentKeys(ref, table.tableName, sample), options)).rows.map((r) => String(r[ID_COLUMN.name])));
+      const tableCount = (await store.countRows(table.tableName)).n;
+      const present = sample.length === 0 ? new Set<string>() : await store.presentKeys(table.tableName, sample);
       const missing = sample.filter((id) => !present.has(id)).length;
       const sourceCount = outcome.result.population;
       const inStep = sourceCount === tableCount && missing === 0;

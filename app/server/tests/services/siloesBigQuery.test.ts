@@ -649,7 +649,7 @@ describe('Warehouse direct access and exit (spec 69.16, 69.17)', () => {
     const moved = await gateway.call(handOverWarehouse, { params: { warehouseId: warehouse.id }, body: { destination: 'organizations/123456789' } },
       rc.cell.as(rc.root));
     assert.equal(moved.status, 'handed_over');
-    assert.equal(bq.moved.get(warehouse.projectId), 'organizations/123456789');
+    assert.equal(bq.moved.get(warehouse.projectId!), 'organizations/123456789');
     assert.ok(!bq.access.some((a) => WRITERS.includes(a.member)), 'Silo\'s writers leave');
     const after = await gateway.call(getWarehouse, {}, rc.cell.as(rc.root));
     assert.equal(after.status, 'handed_over');

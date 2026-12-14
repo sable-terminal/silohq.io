@@ -10,8 +10,9 @@
 // Values are record values in flight: never logged, never in an error.
 
 import { randomBytes } from 'node:crypto';
+import type { z } from 'zod';
 import { signSiloStoreGrant } from '../../contracts/actions/grant.contract.ts';
-import type { StoreCheckStep, StoreOperation } from '../../contracts/connect-runtime/siloStore.contract.ts';
+import type { StoreCheckStep, StoreOperation, StoreRead } from '../../contracts/connect-runtime/siloStore.contract.ts';
 import { inTransaction } from '../../infra/postgres.infra.ts';
 import type { Connection } from '../../models/connect/connection.model.ts';
 import { siloRepo } from '../../repos/siloes/index.repo.ts';
@@ -19,7 +20,7 @@ import { AppError, isAppError } from '../../utils/errors.util.ts';
 import { uuidv7 } from '../../utils/id.util.ts';
 import { statementsDigest, verifyExecutionGrant } from '../actions/grants.service.ts';
 import { SourceError, type ReadContext } from './engine.service.ts';
-import { checkStore, problemOf, runOperations, storeDialectOf, type Authorise } from './protocols/sql/storeRun.protocol.ts';
+import { checkStore, problemOf, readOperation, runOperations, storeDialectOf, type Authorise } from './protocols/sql/storeRun.protocol.ts';
 import type { RuntimeDeps } from './read.service.ts';
 import { contextFor, load, type Caller } from './write.service.ts';
 
@@ -43,26 +44,53 @@ function storeFailed(error: unknown): AppError {
   return new AppError('upstream', `the store refused it: ${problem}`, { code: 'silo_store.refused', details: { reason: code }, cause: error });
 }
 
-/** Operations that add to the store need a connection that has earned writes; removing what Silo put there does not. */
+/**
+ * Operations that add to the store need a connection that has earned writes; removing what Silo put
+ * there does not (an update that only clears values removes).
+ */
 const ADDS: ReadonlySet<StoreOperation['op']> = new Set(['create_table', 'add_columns', 'insert_rows', 'set_certain']);
+const adds = (op: StoreOperation): boolean => ADDS.has(op.op) || (op.op === 'update_rows' && op.set.some((s) => s.value !== null));
 
-export async function runSiloStore(deps: RuntimeDeps, caller: Caller, siloId: string, operations: StoreOperation[])
-  : Promise<{ results: { affected: number | null }[]; transactional: boolean }> {
+/** The Silo and its store: the connection and schema chosen when it was made. */
+async function keptSilo(deps: RuntimeDeps, caller: Caller, siloId: string) {
   const silo = await inTransaction(deps.databases.pool('control'), caller.request, (db) => siloRepo.findById(db, siloId), { readOnly: true });
   if (silo === undefined) throw new AppError('not_found', 'no such Silo', { code: 'silo.not_found' });
   if (silo.rowsConnectionId === null || silo.rowsSchema === null) {
     throw new AppError('validation', 'the Silo is kept in Silo\'s own storage', { code: 'silo_store.not_kept' });
   }
+  return { silo, schema: silo.rowsSchema, connectionId: silo.rowsConnectionId };
+}
+
+export async function runSiloStore(deps: RuntimeDeps, caller: Caller, siloId: string, operations: StoreOperation[])
+  : Promise<{ results: { affected: number | null }[]; transactional: boolean }> {
+  const { silo } = await keptSilo(deps, caller, siloId);
   if (silo.status === 'disabled') throw new AppError('conflict', 'the Silo is disabled', { code: 'silo_store.silo_disabled' });
-  const { connection, manifest } = await load(deps, caller, silo.rowsConnectionId, false);
-  const adds = operations.some((op) => ADDS.has(op.op));
-  if (adds && silo.status === 'purging') throw new AppError('conflict', 'the Silo is being purged', { code: 'silo_store.silo_purging' });
-  if (adds && !connection.writesEnabled) {
+  const { connection, manifest } = await load(deps, caller, silo.rowsConnectionId!, false);
+  const adding = operations.some(adds);
+  if (adding && silo.status === 'purging') throw new AppError('conflict', 'the Silo is being purged', { code: 'silo_store.silo_purging' });
+  if (adding && !connection.writesEnabled) {
     throw new AppError('forbidden', 'the store\'s connection has not earned writes: its write class has not passed (spec 17.1)', { code: 'write.not_enabled' });
   }
   const ctx = contextFor(deps, caller, connection, manifest, 'mutation');
   try {
-    return await runOperations(ctx, silo.rowsSchema, operations, authoriser(deps, caller, connection, silo.rowsSchema, { siloId }));
+    return await runOperations(ctx, silo.rowsSchema!, operations, authoriser(deps, caller, connection, silo.rowsSchema!, { siloId }));
+  } catch (error) {
+    throw storeFailed(error);
+  }
+}
+
+/**
+ * A read of the Silo's own tables in its store (the Warehouse kept there): reads need no grant,
+ * as a connection's reads never do, and go as the store's ordinary queries go.
+ */
+export async function readSiloStore(deps: RuntimeDeps, caller: Caller, siloId: string, read: StoreRead)
+  : Promise<{ rows: Record<string, z.core.util.JSONType>[]; count: number | null }> {
+  const { schema, connectionId } = await keptSilo(deps, caller, siloId);
+  const { connection, manifest } = await load(deps, caller, connectionId, false);
+  const ctx = contextFor(deps, caller, connection, manifest, 'query');
+  try {
+    // Every value read back is JSON: text, a number, a boolean, or the JSON a column held.
+    return await readOperation(ctx, schema, read) as { rows: Record<string, z.core.util.JSONType>[]; count: number | null };
   } catch (error) {
     throw storeFailed(error);
   }

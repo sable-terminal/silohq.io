@@ -6,7 +6,7 @@ import { reconcileController } from '../../controllers/warehouse-reconcile/recon
 import type { BigQueryAdapter } from '../../infra/bigquery.infra.ts';
 import { route } from '../../infra/http.infra.ts';
 import { defineService } from '../../infra/service.infra.ts';
-import { bigQueryFrom } from '../../services/warehouse-schema/warehouse.service.ts';
+import { warehouseBigQueryFrom } from '../../services/warehouse-schema/warehouse.service.ts';
 import { scheduledReconcileWorker } from '../../workers/warehouse-reconcile/scheduled.worker.ts';
 
 export function createWarehouseReconcileService(options: { bigQuery?: BigQueryAdapter; schedule?: boolean } = {}) {
@@ -14,13 +14,13 @@ export function createWarehouseReconcileService(options: { bigQuery?: BigQueryAd
     name: 'warehouse-reconcile',
     needs: { postgres: ['control'] },
     create(deps) {
-      const bigQuery = options.bigQuery ?? bigQueryFrom(deps.config);
+      const bigQuery = options.bigQuery ?? warehouseBigQueryFrom(deps.config);
       const shared = { databases: deps.databases, services: deps.services, logger: deps.logger, bigQuery, config: deps.config.warehouse };
       const c = reconcileController(shared);
       return {
         routes: [route(reconcileWarehouse, c.reconcileWarehouse)],
         workers: options.schedule === false ? [] : [scheduledReconcileWorker(shared)],
-        close: async () => { if (options.bigQuery === undefined) await bigQuery.close(); },
+        close: async () => { if (options.bigQuery === undefined) await bigQuery?.close(); },
       };
     },
   });

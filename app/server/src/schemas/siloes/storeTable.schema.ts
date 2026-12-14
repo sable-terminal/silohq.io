@@ -10,7 +10,7 @@ const columns = {
   id: column.uuid(),
   organisationId: column.uuid(),
   siloId: column.uuid(),
-  objectTable: column.text({ pattern: /^obj__[a-z0-9_]{1,59}$/su }),
+  objectTable: column.text(),
   tableName: column.text({ pattern: /^[a-z][a-z0-9_]{0,127}$/su }),
   columns: column.json({ type: 'array' }),
   createdAt: column.timestamptz(),
@@ -44,4 +44,5 @@ export const storeTableChangesSchema = z.strictObject({
 }) satisfies z.ZodType<StoreTableChanges>;
 
 // Checked by the database only (no Zod translation):
+// - object_table: CHECK (((object_table ~ '^obj__[a-z0-9_]{1,59}$'::text) OR (object_table ~ '^wh__[a-z0-9_]{1,124}$'::text)))
 // - columns: CHECK (((jsonb_typeof(columns) = 'array'::text) AND ((jsonb_array_length(columns) >= 1) AND (jsonb_array_length(columns) <= 2000))))

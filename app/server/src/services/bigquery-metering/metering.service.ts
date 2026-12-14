@@ -89,6 +89,8 @@ async function targetOf(deps: MeteringDeps, db: Queryable, silo: Silo): Promise<
   if (silo.kind === 'warehouse') {
     const project = await warehouseProjectRepo.findByOrganisationId(db, silo.organisationId);
     if (project === undefined || project.siloId !== silo.id || project.status === 'purged' || project.status === 'handed_over') return undefined;
+    // Kept in the organisation's own store: no project of Silo's (its Silo names the store, above).
+    if (project.gcpProjectId === null) return undefined;
     return {
       silo, store: 'bigquery', dataset: { projectId: project.gcpProjectId, dataset: project.dataset }, jobProject: project.gcpProjectId,
       isMine: () => true,

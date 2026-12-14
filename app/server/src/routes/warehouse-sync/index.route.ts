@@ -7,7 +7,7 @@ import { syncController } from '../../controllers/warehouse-sync/sync.controller
 import type { BigQueryAdapter } from '../../infra/bigquery.infra.ts';
 import { route } from '../../infra/http.infra.ts';
 import { defineService } from '../../infra/service.infra.ts';
-import { bigQueryFrom } from '../../services/warehouse-schema/warehouse.service.ts';
+import { warehouseBigQueryFrom } from '../../services/warehouse-schema/warehouse.service.ts';
 import { scheduledSyncWorker } from '../../workers/warehouse-sync/scheduled.worker.ts';
 
 export function createWarehouseSyncService(options: { bigQuery?: BigQueryAdapter; schedule?: boolean } = {}) {
@@ -15,7 +15,7 @@ export function createWarehouseSyncService(options: { bigQuery?: BigQueryAdapter
     name: 'warehouse-sync',
     needs: { postgres: ['control'] },
     create(deps) {
-      const bigQuery = options.bigQuery ?? bigQueryFrom(deps.config);
+      const bigQuery = options.bigQuery ?? warehouseBigQueryFrom(deps.config);
       const shared = { databases: deps.databases, services: deps.services, logger: deps.logger, bigQuery, config: deps.config.warehouse };
       const c = syncController(shared);
       return {
@@ -25,7 +25,7 @@ export function createWarehouseSyncService(options: { bigQuery?: BigQueryAdapter
           route(applyWarehouseObservations, c.applyWarehouseObservations),
         ],
         workers: options.schedule === false ? [] : [scheduledSyncWorker(shared)],
-        close: async () => { if (options.bigQuery === undefined) await bigQuery.close(); },
+        close: async () => { if (options.bigQuery === undefined) await bigQuery?.close(); },
       };
     },
   });

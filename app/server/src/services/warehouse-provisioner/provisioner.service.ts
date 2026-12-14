@@ -19,6 +19,12 @@
 // The Silo stays 'provisioning' while the federated engine cannot yet route questions to
 // the Warehouse (spec 69.16 needs a query connection); the project's own status says whether
 // it is built and synchronised.
+//
+// D326 (ENG-587): kept in the organisation's own database or warehouse instead, chosen by someone
+// who may switch Siloes on (silo.enable), the store disclosure accepted and the store checked as
+// them (a scratch table made, written, read back and dropped). There is no project, dataset, key
+// or access of Silo's to make: provisioning makes the tables in the chosen schema and backfills
+// them, through the store's own connection.
 
 import { createServicePrincipal, grantConnection } from '../../contracts/policy/governance.contract.ts';
 import {
@@ -33,15 +39,23 @@ import { uuidv7 } from '../../utils/id.util.ts';
 import { writeLineage } from '../lineage/writer.service.ts';
 import { requireSiloes } from '../siloes-capture/deps.service.ts';
 import { nominatedProperties } from '../warehouse-schema/schema.service.ts';
+import { checkSiloStore } from '../../contracts/connect-runtime/siloStore.contract.ts';
+import { isKept } from '../warehouse-schema/store.service.ts';
 import {
-  asWarehouse, datasetOf, demand, loadView, readManifest, recordEvent, warehouseView, type Context, type WarehouseDeps,
+  asWarehouse, bigQueryOf, datasetOf, demand, loadView, readManifest, recordEvent, warehouseView, type Context, type WarehouseDeps,
 } from '../warehouse-schema/warehouse.service.ts';
 
 export interface ProvisionerDeps extends WarehouseDeps {
   cellId: string;
   /** The cell's siloes project: where Warehouse keys live. */
   keyProjectId: string;
+  /** The cell's location, for a Warehouse kept in the organisation's own store where the cell has no BigQuery. */
+  location: string;
+  now: () => number;
 }
+
+/** The steps of a Warehouse kept in the organisation's own store: no project, dataset, key or access of Silo's. */
+const KEPT_STEPS: readonly ProvisioningStep[] = ['tables_created', 'backfill_started'];
 
 const DATASET = 'silo_warehouse';
 const KEY_RING = 'silo-warehouse';
@@ -54,12 +68,40 @@ function person(ctx: Context): string {
   return ctx.request.membershipId;
 }
 
-export async function createWarehouse(deps: ProvisionerDeps, ctx: Context, input: { purpose: string; retentionDays: number; objectTypes: Nomination[] })
-  : Promise<WarehouseView> {
+/**
+ * D326: the organisation's own store chosen for the Warehouse, checked as the person choosing it, who
+ * must hold silo.enable and have accepted the store disclosure. A failed step stops it, saying the
+ * step and what the system said.
+ */
+async function chosenStore(deps: ProvisionerDeps, ctx: Context, keptIn: { connectionId: string; schema: string }, acknowledged: true | undefined)
+  : Promise<{ dialect: string; detail: Record<string, string> }> {
+  if (acknowledged !== true) {
+    throw new AppError('validation', 'keeping the Warehouse in your own store needs its disclosure accepted', { code: 'warehouse.store_not_acknowledged' });
+  }
+  await demand(deps, ctx, 'silo.enable');
+  const checked = await deps.services.call(checkSiloStore, { body: keptIn }, { request: ctx.request, correlationId: ctx.correlationId });
+  const failed = checked.steps.find((st) => !st.ok);
+  if (!checked.ok || failed !== undefined || checked.dialect === null) {
+    throw new AppError('validation', `the store check failed${failed === undefined ? '' : ` at ${failed.step}: ${failed.problem ?? 'refused'}`}`, {
+      code: 'warehouse.store_check_failed', details: { step: failed?.step ?? 'connection', reason: failed?.code ?? 'refused' },
+    });
+  }
+  return {
+    dialect: checked.dialect,
+    detail: { kept_in: 'customer_store', rows_connection_id: keptIn.connectionId, rows_schema: keptIn.schema, rows_dialect: checked.dialect },
+  };
+}
+
+export async function createWarehouse(deps: ProvisionerDeps, ctx: Context, input: {
+  purpose: string; retentionDays: number; objectTypes: Nomination[];
+  keptIn?: { connectionId: string; schema: string } | undefined; storeAcknowledged?: true | undefined;
+}): Promise<WarehouseView> {
   await requireSiloes(deps, ctx);
   const creator = person(ctx);
   const organisationId = ctx.request.organisationId!;
   await demand(deps, ctx, 'silo.create');
+  // In Silo's BigQuery unless kept in the organisation's own store: a cell without BigQuery makes only the latter.
+  if (input.keptIn === undefined) bigQueryOf(deps);
   const pool = deps.databases.pool('control');
   const existing = await inTransaction(pool, ctx.request, (db) => warehouseProjectRepo.findByOrganisationId(db, organisationId), { readOnly: true });
   if (existing !== undefined && existing.status !== 'purged') {
@@ -82,6 +124,8 @@ export async function createWarehouse(deps: ProvisionerDeps, ctx: Context, input
     inputs.push({ objectTypeId: type.id, typeVersionId: type.typeVersionId });
   }
 
+  const kept = input.keptIn === undefined ? undefined : await chosenStore(deps, ctx, input.keptIn, input.storeAcknowledged);
+
   // The principal the Warehouse acts as, granted what it reads, in the creator's authority.
   const call = { request: ctx.request, correlationId: ctx.correlationId };
   const principal = await deps.services.call(createServicePrincipal, { body: { kind: 'automation', name: 'Warehouse' } }, call);
@@ -93,23 +137,35 @@ export async function createWarehouse(deps: ProvisionerDeps, ctx: Context, input
 
   const siloId = uuidv7();
   const projectId = uuidv7();
-  const gcpProjectId = `silo-${cellCode(deps.cellId)}-${idTail(organisationId, 12)}`;
-  const location = deps.bigQuery.location;
+  const location = deps.bigQuery?.location ?? deps.location;
   const project = await inTransaction(pool, ctx.request, async (db) => {
     await siloRepo.insert(db, {
       id: siloId, organisationId, kind: 'warehouse', name: 'Warehouse', purpose: input.purpose, retentionDays: input.retentionDays,
-      location, status: 'provisioning', storeRef: DATASET, createdBy: creator,
+      location, status: 'provisioning', storeRef: input.keptIn?.schema ?? DATASET, createdBy: creator,
+      ...(input.keptIn === undefined || kept === undefined ? {} : {
+        rowsConnectionId: input.keptIn.connectionId, rowsSchema: input.keptIn.schema, rowsDialect: kept.dialect,
+        storeAcknowledgedBy: creator, storeAcknowledgedAt: new Date(deps.now()).toISOString(),
+      }),
     });
     for (const n of input.objectTypes) {
       await siloObjectTypeRepo.insert(db, {
         id: uuidv7(), organisationId, siloId, objectTypeId: n.objectTypeId, nominatedProperties: n.properties, addedBy: creator,
       });
     }
-    const row = await warehouseProjectRepo.insert(db, {
-      id: projectId, organisationId, siloId, gcpProjectId, dataset: DATASET, location,
+    const row = await warehouseProjectRepo.insert(db, input.keptIn === undefined ? {
+      id: projectId, organisationId, siloId, gcpProjectId: `silo-${cellCode(deps.cellId)}-${idTail(organisationId, 12)}`, dataset: DATASET, location,
       kmsKeyRef: `projects/${deps.keyProjectId}/locations/${location}/keyRings/${KEY_RING}/cryptoKeys/${keyName(organisationId)}`,
       servicePrincipalId: principal.id, createdBy: creator,
+    } : {
+      id: projectId, organisationId, siloId, gcpProjectId: null, dataset: input.keptIn.schema, location, kmsKeyRef: null,
+      servicePrincipalId: principal.id, createdBy: creator,
     });
+    if (kept !== undefined) {
+      // Read first by a reviewer: who accepted that the store's administrators can read what the Warehouse keeps there, and when.
+      await recordEvent(db, ctx.request, ctx.correlationId, {
+        event: 'silo_store_acknowledged', resource: { type: 'silo', id: siloId }, detail: kept.detail, service: 'warehouse-provisioner',
+      });
+    }
     await writeLineage(db, { organisationId, createdBy: { membershipId: creator } }, {
       artefact: { kind: 'silo', refId: siloId, version: '1' },
       inputs: inputs.map((i) => ({ node: { kind: 'object_type_version', refId: i.objectTypeId, version: i.typeVersionId }, relation: 'derives' })),
@@ -153,30 +209,40 @@ function startProvisioning(deps: ProvisionerDeps, project: WarehouseProject, cor
 export async function provision(deps: ProvisionerDeps, project: WarehouseProject, correlationId: string): Promise<void> {
   const ctx = asWarehouse(project, correlationId);
   const pool = deps.databases.pool('control');
-  const ref = datasetOf(project);
   const labels = { organisation: labelValue(project.organisationId), service: 'warehouse-provisioner' };
   const call = { request: ctx.request, correlationId };
+  // Silo's own project, dataset, key and access: a Warehouse kept in the organisation's store has none.
+  const cloud = () => ({ bigQuery: bigQueryOf(deps), ref: datasetOf(project), gcpProjectId: project.gcpProjectId! });
   const steps: Record<ProvisioningStep, () => Promise<void>> = {
-    project_created: async () => { await deps.bigQuery.ensureProject({ projectId: project.gcpProjectId, displayName: 'Silo warehouse', labels }); },
-    dataset_created: async () => { await deps.bigQuery.ensureDataset(ref, { labels }); },
+    project_created: async () => {
+      const { bigQuery, gcpProjectId } = cloud();
+      await bigQuery.ensureProject({ projectId: gcpProjectId, displayName: 'Silo warehouse', labels });
+    },
+    dataset_created: async () => {
+      const { bigQuery, ref } = cloud();
+      await bigQuery.ensureDataset(ref, { labels });
+    },
     key_bound: async () => {
-      const key = await deps.bigQuery.ensureKey({ keyRing: KEY_RING, key: keyName(project.organisationId), rotationDays: 90 });
-      await deps.bigQuery.setDatasetKey(ref, key.keyRef);
+      const { bigQuery, ref } = cloud();
+      const key = await bigQuery.ensureKey({ keyRing: KEY_RING, key: keyName(project.organisationId), rotationDays: 90 });
+      await bigQuery.setDatasetKey(ref, key.keyRef);
       if (key.keyRef !== project.kmsKeyRef) {
         await inTransaction(pool, ctx.request, (db) => warehouseProjectRepo.update(db, project.id, { kmsKeyRef: key.keyRef }));
       }
     },
     access_granted: async () => {
+      const { bigQuery, ref, gcpProjectId } = cloud();
       for (const member of deps.config.writerMembers) {
-        await deps.bigQuery.grantDatasetAccess(ref, member, 'writer');
-        await deps.bigQuery.grantJobUser(project.gcpProjectId, member);
+        await bigQuery.grantDatasetAccess(ref, member, 'writer');
+        await bigQuery.grantJobUser(gcpProjectId, member);
       }
     },
     tables_created: async () => { await deps.services.call(applyWarehouseSchema, { params: { warehouseId: project.id } }, call); },
     backfill_started: async () => { await deps.services.call(syncWarehouse, { params: { warehouseId: project.id }, body: { mode: 'backfill' } }, call); },
   };
-  const from = project.provisioningStep === 'none' ? 0 : PROVISIONING_STEPS.indexOf(project.provisioningStep) + 1;
-  for (const step of PROVISIONING_STEPS.slice(from)) {
+  const order = isKept(project) ? KEPT_STEPS : PROVISIONING_STEPS;
+  const from = project.provisioningStep === 'none' ? 0 : order.indexOf(project.provisioningStep) + 1;
+  for (const step of order.slice(from)) {
     try {
       // The backfill reports itself done: the project must be backfilling before it starts.
       if (step === 'backfill_started') {
@@ -208,23 +274,28 @@ export async function adoptWarehouse(deps: ProvisionerDeps, ctx: Context, wareho
   const project = await inTransaction(deps.databases.pool('control'), ctx.request, (db) => warehouseProjectRepo.findById(db, warehouseId), { readOnly: true });
   if (project === undefined) throw new AppError('not_found', 'no such Warehouse', { code: 'warehouse.not_found' });
   if (project.status === 'purged' || project.status === 'handed_over') return { granted: 0 };
-  const ref = datasetOf(project);
-  for (const member of deps.config.writerMembers) {
-    await deps.bigQuery.grantDatasetAccess(ref, member, 'writer');
-    await deps.bigQuery.grantJobUser(project.gcpProjectId, member);
+  // Kept in the organisation's own store, the Warehouse is reached through its connection: there is nothing of Silo's to grant.
+  if (!isKept(project)) {
+    const bigQuery = bigQueryOf(deps);
+    const ref = datasetOf(project);
+    for (const member of deps.config.writerMembers) {
+      await bigQuery.grantDatasetAccess(ref, member, 'writer');
+      await bigQuery.grantJobUser(project.gcpProjectId!, member);
+    }
   }
   // The sources were left halted for re-authorisation: the sync catches up when they answer, and is retried on schedule.
   await deps.services.call(syncWarehouse, { params: { warehouseId }, body: { mode: 'scheduled' } }, { request: asWarehouse(project, ctx.correlationId).request, correlationId: ctx.correlationId })
     .catch((error: unknown) => deps.logger.failure('the adopted Warehouse could not sync yet; its schedule tries again', error, { event: 'warehouse.adopt_sync_deferred', organisationId: project.organisationId }));
-  return { granted: deps.config.writerMembers.length };
+  return { granted: isKept(project) ? 0 : deps.config.writerMembers.length };
 }
 
 /** This cell's writers off a Warehouse the organisation took with it (6.4; D212): the project stays the organisation's. */
 export async function releaseWarehouse(deps: ProvisionerDeps, ctx: Context, warehouseId: string): Promise<{ revoked: number }> {
   const project = await inTransaction(deps.databases.pool('control'), ctx.request, (db) => warehouseProjectRepo.findById(db, warehouseId), { readOnly: true });
   if (project === undefined) throw new AppError('not_found', 'no such Warehouse', { code: 'warehouse.not_found' });
-  if (project.status === 'purged') return { revoked: 0 };
+  if (project.status === 'purged' || isKept(project)) return { revoked: 0 };
+  const bigQuery = bigQueryOf(deps);
   const ref = datasetOf(project);
-  for (const member of deps.config.writerMembers) await deps.bigQuery.revokeDatasetAccess(ref, member);
+  for (const member of deps.config.writerMembers) await bigQuery.revokeDatasetAccess(ref, member);
   return { revoked: deps.config.writerMembers.length };
 }

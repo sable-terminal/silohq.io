@@ -18,7 +18,6 @@ import { createHash } from 'node:crypto';
 import { readResultPage, runPlan, type ResultObject } from '../../contracts/executor/result.contract.ts';
 import { PLAN_SCHEMA_VERSION } from '../../contracts/planner/plan.contract.ts';
 import { applyWarehouseSchema } from '../../contracts/warehouse/warehouse.contract.ts';
-import type { DatasetRef } from '../../infra/bigquery.infra.ts';
 import { inTransaction } from '../../infra/postgres.infra.ts';
 import type { SiloObjectType, WarehouseProject, WarehouseTable } from '../../models/siloes/index.model.ts';
 import { siloObjectTypeRepo, warehouseProjectRepo, warehouseSyncRunRepo, warehouseTableRepo } from '../../repos/siloes/index.repo.ts';
@@ -26,16 +25,16 @@ import { canonicalJson } from '../../utils/canonicalJson.util.ts';
 import { AppError, isAppError } from '../../utils/errors.util.ts';
 import { uuidv7 } from '../../utils/id.util.ts';
 import {
-  countRows, FIRST_OBSERVED_COLUMN, HASHES_COLUMN, insertHistory, insertLinks, mergeCurrent, propertyColumns, readCurrent, ID_COLUMN, LINEAGE_COLUMNS,
-  truncateTable, type Column,
-  type ColumnType,
+  FIRST_OBSERVED_COLUMN, HASHES_COLUMN, propertyColumns, ID_COLUMN, LINEAGE_COLUMNS, type Column, type ColumnType,
 } from '../warehouse-schema/generator/warehouse.generator.ts';
 import { nominatedProperties, type NominatedProperty } from '../warehouse-schema/schema.service.ts';
 import {
-  asWarehouse, columnFor, datasetOf, existingColumns, historyTableOf, readManifest, recordEvent, type Context, type WarehouseDeps,
+  asWarehouse, columnFor, columnsIn, historyTableOf, readManifest, recordEvent, warehouseStore, type Context, type WarehouseDeps,
 } from '../warehouse-schema/warehouse.service.ts';
 
 export type SyncMode = 'backfill' | 'scheduled' | 'reconcile';
+
+const SYNC_LABELS = { service: 'warehouse-sync', purpose: 'warehouse_sync' as const };
 
 interface Target {
   project: WarehouseProject;
@@ -112,18 +111,17 @@ export async function allObjects(deps: Pick<WarehouseDeps, 'services'>, ctx: Con
 async function syncType(deps: WarehouseDeps, ctx: Context, target: Target, runId: string, mode: SyncMode): Promise<void> {
   const pool = deps.databases.pool('control');
   const { project, nomination, table } = target;
-  const ref: DatasetRef = datasetOf(project);
-  const options = { labels: { organisation: project.organisationId, service: 'warehouse-sync', purpose: 'warehouse_sync' as const } };
+  const store = warehouseStore(deps, ctx, project, SYNC_LABELS);
   let rowsWritten = 0;
   let bytesScanned = 0;
   try {
     const manifest = await readManifest(deps, ctx);
     const properties = nominatedProperties(manifest, nomination.objectTypeId, nomination.nominatedProperties);
-    let existing = existingColumns(await deps.bigQuery.getTable({ ...ref, table: table.tableName }));
+    let existing = await columnsIn(store, table.tableName);
     if (properties.some((p) => !columnFor(existing, p.apiName, p.type).exists)) {
       // The ontology moved on since the tables were made: bring them level first (spec 69.14).
       await deps.services.call(applyWarehouseSchema, { params: { warehouseId: project.id } }, { request: ctx.request, correlationId: ctx.correlationId });
-      existing = existingColumns(await deps.bigQuery.getTable({ ...ref, table: table.tableName }));
+      existing = await columnsIn(store, table.tableName);
     }
     const columnOf = new Map(properties.map((p) => [p.apiName, columnFor(existing, p.apiName, p.type).name]));
 
@@ -153,9 +151,8 @@ async function syncType(deps: WarehouseDeps, ctx: Context, target: Target, runId
     ];
     for (let i = 0; i < objects.length; i += deps.config.batchRows) {
       const batch = objects.slice(i, i + deps.config.batchRows);
-      const read = await deps.bigQuery.run(ref, readCurrent(ref, table.tableName, properties.map((p) => columnOf.get(p.apiName)!),
-        batch.map((o) => o.id)), options);
-      bytesScanned += read.bytesProcessed;
+      const read = await store.readCurrent(table.tableName, properties.map((p) => columnOf.get(p.apiName)!), batch.map((o) => o.id));
+      bytesScanned += read.bytes;
       const previous = new Map(read.rows.map((r) => [String(r[ID_COLUMN.name]), r]));
       const rows: Record<string, unknown>[] = [];
       const history: Record<string, unknown>[] = [];
@@ -177,19 +174,15 @@ async function syncType(deps: WarehouseDeps, ctx: Context, target: Target, runId
           _observed_at: observedAt, [HASHES_COLUMN.name]: JSON.stringify(row.hashes), [FIRST_OBSERVED_COLUMN.name]: observedAt,
         });
       }
-      const merged = await deps.bigQuery.run(ref, mergeCurrent(ref, table.tableName, columns, rows), options);
-      bytesScanned += merged.bytesProcessed;
-      if (history.length > 0) {
-        const written = await deps.bigQuery.run(ref, insertHistory(ref, historyTableOf(table.tableName), history), options);
-        bytesScanned += written.bytesProcessed;
-      }
+      bytesScanned += await store.mergeCurrent(table.tableName, columns, rows);
+      if (history.length > 0) bytesScanned += await store.insertHistory(historyTableOf(table.tableName), history);
       rowsWritten += rows.length;
     }
     // The link tables from this type, written whole from the links the engine answers (69.14).
     rowsWritten += await syncLinks(deps, ctx, project, manifest, nomination.objectTypeId, observedAt);
-    const counted = await deps.bigQuery.run(ref, countRows(ref, table.tableName), options);
-    bytesScanned += counted.bytesProcessed;
-    const rowCount = Number(counted.rows[0]?.['n'] ?? 0);
+    const counted = await store.countRows(table.tableName);
+    bytesScanned += counted.bytes;
+    const rowCount = counted.n;
 
     await inTransaction(pool, ctx.request, async (db) => {
       await warehouseSyncRunRepo.update(db, runId, {
@@ -239,8 +232,7 @@ async function syncLinks(deps: WarehouseDeps, ctx: Context, project: WarehousePr
   fromTypeId: string, observedAt: string): Promise<number> {
   const pool = deps.databases.pool('control');
   const tables = await inTransaction(pool, ctx.request, (db) => warehouseTableRepo.listForProject(db, project.id), { readOnly: true });
-  const ref: DatasetRef = datasetOf(project);
-  const options = { labels: { organisation: project.organisationId, service: 'warehouse-sync', purpose: 'warehouse_sync' as const } };
+  const store = warehouseStore(deps, ctx, project, SYNC_LABELS);
   let written = 0;
   for (const t of tables.filter((x) => x.kind === 'link' && x.droppedAt === null && x.linkTypeId !== null)) {
     const link = manifest.linkTypes.find((l) => l.id === t.linkTypeId && l.status === 'active' && l.fromTypeId === fromTypeId);
@@ -266,10 +258,7 @@ async function syncLinks(deps: WarehouseDeps, ctx: Context, project: WarehousePr
       _ontology_version: manifest.version.id, _observed_at: observedAt,
     };
     const rows = objects.flatMap((o) => (o.links['0'] ?? o.links[0] ?? []).map((to: { id: string }) => ({ from_object_id: o.id, to_object_id: to.id, ...lineage })));
-    await deps.bigQuery.run(ref, truncateTable(ref, t.tableName), options);
-    for (let i = 0; i < rows.length; i += deps.config.batchRows) {
-      await deps.bigQuery.run(ref, insertLinks(ref, t.tableName, rows.slice(i, i + deps.config.batchRows)), options);
-    }
+    await store.replaceLinks(t.tableName, rows, deps.config.batchRows);
     await inTransaction(pool, ctx.request, (db) => warehouseTableRepo.update(db, t.id, { lastSyncedAt: observedAt, rowCount: String(rows.length) }));
     written += rows.length;
   }

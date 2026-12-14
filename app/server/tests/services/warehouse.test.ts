@@ -102,7 +102,7 @@ describe('provisioning (spec 69.13)', () => {
     assert.equal(warehouse.provisioningStep, 'backfill_started');
     assert.equal(warehouse.failedStep, null);
     assert.equal(bq.calls.filter((c) => c.method === 'ensureProject').length, projectCalls, 'a retry resumes; it does not redo finished steps');
-    assert.match(warehouse.projectId, /^silo-uklon1-[0-9a-f]{12}$/);
+    assert.match(warehouse.projectId!, /^silo-uklon1-[0-9a-f]{12}$/);
     assert.equal(bq.datasets.get(`${warehouse.projectId}.${warehouse.dataset}`)?.kmsKeyRef?.endsWith(`/keyRings/silo-warehouse/cryptoKeys/wh-${rc.cell.org.replaceAll('-', '').slice(-20)}`), true);
     assert.deepEqual(bq.access.map((a) => a.member).sort(), [...WRITERS].sort(), 'the writer service accounts only, no person');
 

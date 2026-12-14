@@ -9,7 +9,7 @@ import type { BigQueryAdapter } from '../../infra/bigquery.infra.ts';
 import { route } from '../../infra/http.infra.ts';
 import { createObjectStore, type ObjectStore } from '../../infra/objectStorage.infra.ts';
 import { defineService } from '../../infra/service.infra.ts';
-import { bigQueryFrom } from '../../services/warehouse-schema/warehouse.service.ts';
+import { warehouseBigQueryFrom } from '../../services/warehouse-schema/warehouse.service.ts';
 import { markingsWorker } from '../../workers/warehouse-access/markings.worker.ts';
 
 export function createWarehouseAccessService(options: { bigQuery?: BigQueryAdapter; store?: ObjectStore; filesBucket?: string; schedule?: boolean } = {}) {
@@ -17,7 +17,7 @@ export function createWarehouseAccessService(options: { bigQuery?: BigQueryAdapt
     name: 'warehouse-access',
     needs: { postgres: ['control'] },
     async create(deps) {
-      const bigQuery = options.bigQuery ?? bigQueryFrom(deps.config);
+      const bigQuery = options.bigQuery ?? warehouseBigQueryFrom(deps.config);
       const storage = deps.config.objectStorage;
       const store = options.store ?? (storage?.filesBucket === undefined ? undefined : await createObjectStore(storage));
       const shared = {
@@ -32,7 +32,7 @@ export function createWarehouseAccessService(options: { bigQuery?: BigQueryAdapt
           route(purgeWarehouse, c.purgeWarehouse), route(purgeWarehouseType, c.purgeWarehouseType),
         ],
         workers: options.schedule === false ? [] : [markingsWorker(shared)],
-        close: async () => { if (options.bigQuery === undefined) await bigQuery.close(); },
+        close: async () => { if (options.bigQuery === undefined) await bigQuery?.close(); },
       };
     },
   });

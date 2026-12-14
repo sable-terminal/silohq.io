@@ -3,10 +3,10 @@
 
 import { createWarehouse, getWarehouse, retryWarehouseProvisioning, adoptWarehouse, releaseWarehouse } from '../../contracts/warehouse/warehouse.contract.ts';
 import { warehouseController } from '../../controllers/warehouse-provisioner/warehouse.controller.ts';
-import type { BigQueryAdapter } from '../../infra/bigquery.infra.ts';
+import { cellLocation, type BigQueryAdapter } from '../../infra/bigquery.infra.ts';
 import { route } from '../../infra/http.infra.ts';
 import { defineService } from '../../infra/service.infra.ts';
-import { bigQueryFrom } from '../../services/warehouse-schema/warehouse.service.ts';
+import { warehouseBigQueryFrom } from '../../services/warehouse-schema/warehouse.service.ts';
 
 export function createWarehouseProvisionerService(options: { bigQuery?: BigQueryAdapter } = {}) {
   return defineService({
@@ -14,15 +14,16 @@ export function createWarehouseProvisionerService(options: { bigQuery?: BigQuery
     // redis-data: the idempotency keys of "Create warehouse".
     needs: { postgres: ['control'], redis: ['data'] },
     create(deps) {
-      const bigQuery = options.bigQuery ?? bigQueryFrom(deps.config);
+      const bigQuery = options.bigQuery ?? warehouseBigQueryFrom(deps.config);
       const c = warehouseController({
         databases: deps.databases, services: deps.services, logger: deps.logger, bigQuery, config: deps.config.warehouse,
         cellId: deps.config.cell.id, keyProjectId: deps.config.bigQuery?.projectId ?? 'unset',
+        location: deps.config.bigQuery?.location ?? cellLocation(deps.config.cell.id, deps.config.cell.residency), now: () => Date.now(),
       });
       return {
         routes: [route(createWarehouse, c.createWarehouse), route(getWarehouse, c.getWarehouse), route(retryWarehouseProvisioning, c.retryWarehouseProvisioning),
           route(adoptWarehouse, c.adoptWarehouse), route(releaseWarehouse, c.releaseWarehouse)],
-        close: async () => { if (options.bigQuery === undefined) await bigQuery.close(); },
+        close: async () => { if (options.bigQuery === undefined) await bigQuery?.close(); },
       };
     },
   });

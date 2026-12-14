@@ -13,9 +13,20 @@
 // Rows are record values in flight: never logged, never in an error. Errors name a table, a
 // column, an operation's position, never a value.
 
+import { createHash } from 'node:crypto';
 import { z } from 'zod';
 import { recordValue } from '../../utils/recordValue.util.ts';
 import { defineContract } from '../endpoint.contract.ts';
+
+/** At most this long, so a name fits every dialect a Silo may be kept in (Postgres takes 63 bytes). */
+const KEPT_NAME_MAX = 60;
+
+/** A name as Silo makes it in a customer's store: itself, or shortened with a hash where long. */
+export const keptName = (name: string): string => (name.length <= KEPT_NAME_MAX ? name
+  : `${name.slice(0, KEPT_NAME_MAX - 9)}_${createHash('sha256').update(name, 'utf8').digest('hex').slice(0, 8)}`);
+
+/** A Silo's table in the customer's schema: silo_<the Silo's last 12 hex digits>_<name>, so the Siloes kept in one schema never meet. */
+export const keptTableName = (siloId: string, name: string): string => keptName(`silo_${siloId.replaceAll('-', '').slice(-12)}_${name}`);
 
 /** The column types a Silo keeps in a customer's store: an Import field's types, the same everywhere. */
 export const STORE_COLUMN_TYPES = ['string', 'integer', 'decimal', 'boolean', 'date', 'timestamp', 'json'] as const;
@@ -36,6 +47,20 @@ export type StoreColumn = z.output<typeof storeColumn>;
 
 const timestamp = z.iso.datetime({ offset: true });
 const rowRefs = z.array(z.string().min(1).max(256)).max(10_000);
+
+/** Values one list condition carries: inside what every dialect takes in an IN list (Oracle 1,000; SQL Server 2,100 a statement). */
+export const STORE_LIST_MAX = 900;
+
+/**
+ * A condition on one of Silo's columns, its values typed by the column (the Warehouse's reads,
+ * deletes and updates kept in a customer's store): every condition of a list holds.
+ */
+export const storeCondition = z.discriminatedUnion('test', [
+  z.strictObject({ test: z.literal('in'), column: storeName, type: z.enum(STORE_COLUMN_TYPES), values: recordValue(z.array(z.json()).min(1).max(STORE_LIST_MAX)) }),
+  z.strictObject({ test: z.enum(['eq', 'lt', 'lte', 'gt', 'gte']), column: storeName, type: z.enum(STORE_COLUMN_TYPES), value: recordValue(z.json()) }),
+  z.strictObject({ test: z.enum(['is_null', 'not_null']), column: storeName }),
+]);
+export type StoreCondition = z.output<typeof storeCondition>;
 
 /** One of Silo's own operations on one of its tables. */
 export const storeOperation = z.discriminatedUnion('op', [
@@ -60,13 +85,40 @@ export const storeOperation = z.discriminatedUnion('op', [
     op: z.literal('set_certain'), table: storeName, column: storeName, fileId: z.uuid(), receivedAt: timestamp, rowRefs: rowRefs.min(1),
   }),
   z.strictObject({ op: z.literal('drop_table'), table: storeName }),
+  // The Warehouse kept in a customer's store (ENG-587): rows by condition, a table emptied, values set, columns retired.
+  z.strictObject({ op: z.literal('delete_rows'), table: storeName, where: z.array(storeCondition).min(1).max(20) }),
+  z.strictObject({ op: z.literal('clear_table'), table: storeName }),
+  z.strictObject({
+    op: z.literal('update_rows'), table: storeName,
+    set: z.array(z.strictObject({ column: storeName, type: z.enum(STORE_COLUMN_TYPES), value: recordValue(z.json()) })).min(1).max(100),
+    where: z.array(storeCondition).min(1).max(20),
+  }),
+  z.strictObject({ op: z.literal('drop_columns'), table: storeName, columns: z.array(storeName).min(1).max(2_000) }),
 ]);
 export type StoreOperation = z.output<typeof storeOperation>;
 
+/** Rows one read returns at most: a larger answer is refused by its caller, never cut short. */
+export const STORE_READ_MAX_ROWS = 100_000;
+
+/** One of Silo's reads of its own tables in a customer's store: rows by condition, or a count. */
+export const storeRead = z.discriminatedUnion('op', [
+  z.strictObject({
+    op: z.literal('select_rows'), table: storeName,
+    /** The columns read, with their types: each value comes back as the type gives it (contracts below). */
+    columns: z.array(storeColumn).min(1).max(2_000),
+    where: z.array(storeCondition).max(20).default([]),
+    orderBy: z.array(z.strictObject({ column: storeName, descending: z.boolean().default(false) })).max(10).default([]),
+    /** At most this many rows; ask one more than wanted to learn whether there were more. */
+    limit: z.int().min(1).max(STORE_READ_MAX_ROWS),
+  }),
+  z.strictObject({ op: z.literal('count_rows'), table: storeName, distinct: storeName.optional() }),
+]);
+export type StoreRead = z.output<typeof storeRead>;
+
 export const runSiloStore = defineContract({
   service: 'connect-runtime', name: 'runSiloStore', method: 'POST', path: '/v1/silo-stores/:siloId/operations',
-  callers: ['import-loader'],
-  // The loader decides what is sent again: a load replaces a file's rows before it inserts them.
+  callers: ['import-loader', 'warehouse-schema', 'warehouse-sync', 'warehouse-access'],
+  // The caller decides what is sent again: a load replaces a file's rows before it inserts them.
   context: 'organisation', idempotency: 'none',
   timeoutMs: 260_000,
   params: z.strictObject({ siloId: z.uuid() }),
@@ -80,6 +132,30 @@ export const runSiloStore = defineContract({
   maxBodyBytes: 64 * 1024 * 1024,
 });
 
+/**
+ * A read of the Silo's own tables in its store, as the reader's service (the Warehouse kept there):
+ * through the Silo Agent as one query, or over the statement API. Values come back as their column
+ * type gives them, whatever the system keeps: a string; an integer as a number; a decimal as its
+ * digits (text, so none are lost); a boolean; a date as YYYY-MM-DD; a timestamp as an ISO instant
+ * in UTC; JSON as the value it holds.
+ */
+export const readSiloStore = defineContract({
+  service: 'connect-runtime', name: 'readSiloStore', method: 'POST', path: '/v1/silo-stores/:siloId/reads',
+  callers: ['warehouse-schema', 'warehouse-sync', 'warehouse-reconcile'],
+  context: 'organisation', idempotency: 'none',
+  timeoutMs: 260_000,
+  params: z.strictObject({ siloId: z.uuid() }),
+  body: z.strictObject({ read: storeRead }),
+  response: z.object({
+    rows: recordValue(z.array(z.record(z.string(), z.json()))),
+    /** Rows counted (count_rows); null for a select. */
+    count: z.int().min(0).nullable(),
+  }),
+});
+
+/** A read's answer may be large: its caller lifts the client's bound to this (CallOptions.maxResponseBytes). */
+export const STORE_READ_MAX_BYTES = 64 * 1024 * 1024;
+
 /** The steps of a store check, in order: a failure stops it, and the steps after it do not run. */
 export const STORE_CHECK_STEPS = ['connection', 'create_table', 'write_row', 'read_back', 'remove_row', 'drop_table'] as const;
 export type StoreCheckStep = (typeof STORE_CHECK_STEPS)[number];
@@ -91,7 +167,7 @@ export type StoreCheckStep = (typeof STORE_CHECK_STEPS)[number];
  */
 export const checkSiloStore = defineContract({
   service: 'connect-runtime', name: 'checkSiloStore', method: 'POST', path: '/v1/silo-store-checks',
-  callers: ['siloes-import'],
+  callers: ['siloes-import', 'warehouse-provisioner'],
   context: 'organisation', idempotency: 'none',
   timeoutMs: 260_000,
   body: z.strictObject({ connectionId: z.uuid(), schema: storeSchema }),

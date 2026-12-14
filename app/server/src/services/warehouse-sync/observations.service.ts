@@ -4,14 +4,15 @@
 // and lineage, and adds a history row with the previous value as stored.
 
 import type { WarehouseObservation } from '../../contracts/warehouse/observations.contract.ts';
-import type { DatasetRef } from '../../infra/bigquery.infra.ts';
 import { inTransaction } from '../../infra/postgres.infra.ts';
 import { siloObjectTypeRepo, warehouseProjectRepo, warehouseTableRepo } from '../../repos/siloes/index.repo.ts';
 import {
-  FIRST_OBSERVED_COLUMN, HASHES_COLUMN, ID_COLUMN, insertHistory, LINEAGE_COLUMNS, mergeCurrent, propertyColumns, readCurrent, type Column,
+  FIRST_OBSERVED_COLUMN, HASHES_COLUMN, ID_COLUMN, LINEAGE_COLUMNS, propertyColumns, type Column,
 } from '../warehouse-schema/generator/warehouse.generator.ts';
 import { nominatedProperties } from '../warehouse-schema/schema.service.ts';
-import { asWarehouse, columnFor, datasetOf, existingColumns, historyTableOf, readManifest, type Context, type WarehouseDeps } from '../warehouse-schema/warehouse.service.ts';
+import {
+  asWarehouse, columnFor, columnsIn, historyTableOf, readManifest, warehouseStore, type Context, type WarehouseDeps,
+} from '../warehouse-schema/warehouse.service.ts';
 import { bind, hashOf, parseHashes } from './sync.service.ts';
 
 export async function applyObservations(deps: WarehouseDeps, ctx: Context, siloId: string, entries: readonly WarehouseObservation[])
@@ -26,8 +27,7 @@ export async function applyObservations(deps: WarehouseDeps, ctx: Context, siloI
   const { project, nominations, tables } = loaded;
   const principal = asWarehouse(project, ctx.correlationId);
   const manifest = await readManifest(deps, principal);
-  const ref: DatasetRef = datasetOf(project);
-  const options = { labels: { organisation: project.organisationId, service: 'warehouse-sync', purpose: 'warehouse_sync' as const } };
+  const store = warehouseStore(deps, principal, project, { service: 'warehouse-sync', purpose: 'warehouse_sync' });
   let applied = 0;
   let history = 0;
   let skipped = 0;
@@ -39,7 +39,7 @@ export async function applyObservations(deps: WarehouseDeps, ctx: Context, siloI
     const ofType = entries.filter((e) => e.objectTypeId === typeId);
     if (nomination === undefined || table === undefined || type === undefined) { skipped += ofType.length; continue; }
     const properties = nominatedProperties(manifest, typeId, nomination.nominatedProperties);
-    const existing = existingColumns(await deps.bigQuery.getTable({ ...ref, table: table.tableName }));
+    const existing = await columnsIn(store, table.tableName);
     const columnOf = new Map(properties.filter((p) => columnFor(existing, p.apiName, p.type).exists).map((p) => [p.apiName, columnFor(existing, p.apiName, p.type).name]));
 
     // The latest value of each property of each object.
@@ -52,7 +52,7 @@ export async function applyObservations(deps: WarehouseDeps, ctx: Context, siloI
       latest.set(e.objectRef, byProperty);
     }
     if (latest.size === 0) continue;
-    const read = await deps.bigQuery.run(ref, readCurrent(ref, table.tableName, [...columnOf.values()], [...latest.keys()]), options);
+    const read = await store.readCurrent(table.tableName, [...columnOf.values()], [...latest.keys()]);
     const previous = new Map(read.rows.map((r) => [String(r[ID_COLUMN.name]), r]));
     const version = (connectionId: string) => type.contributingObjects.find((c) => c.connectionId === connectionId)?.connectorVersion;
 
@@ -96,8 +96,8 @@ export async function applyObservations(deps: WarehouseDeps, ctx: Context, siloI
       groups.set(signature, group);
       applied += 1;
     }
-    for (const group of groups.values()) await deps.bigQuery.run(ref, mergeCurrent(ref, table.tableName, group.columns, group.rows), options);
-    if (historyRows.length > 0) await deps.bigQuery.run(ref, insertHistory(ref, historyTableOf(table.tableName), historyRows), options);
+    for (const group of groups.values()) await store.mergeCurrent(table.tableName, group.columns, group.rows);
+    if (historyRows.length > 0) await store.insertHistory(historyTableOf(table.tableName), historyRows);
     history += historyRows.length;
   }
   return { applied, history, skipped };

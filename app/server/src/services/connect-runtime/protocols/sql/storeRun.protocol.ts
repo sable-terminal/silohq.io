@@ -8,14 +8,14 @@
 // never by what was sent.
 
 import type { SignedExecutionGrant } from '../../../../contracts/actions/grant.contract.ts';
-import type { StoreCheckStep, StoreColumn, StoreOperation } from '../../../../contracts/connect-runtime/siloStore.contract.ts';
+import type { StoreCheckStep, StoreColumn, StoreOperation, StoreRead } from '../../../../contracts/connect-runtime/siloStore.contract.ts';
 import { AppError, isAppError } from '../../../../utils/errors.util.ts';
 import type { Dialect, RenderedSql } from '../../../../utils/sqlBuilder.util.ts';
 import { SourceSqlError } from '../../agent.service.ts';
 import { SourceError, type ReadContext } from '../../engine.service.ts';
 import { isDialect, isStatementApiDialect } from './checks.protocol.ts';
 import { statementExecute, statementRows } from './statementApi.protocol.ts';
-import { checkReadBack, STORE_DIALECTS, storeStatements } from './store.protocol.ts';
+import { checkReadBack, STORE_DIALECTS, storeReadStatement, storeStatements, storeValueFrom } from './store.protocol.ts';
 
 /** The grant for exactly these statements, as the agent receives them: the caller asks actions and checks it. */
 export type Authorise = (sent: { text: string; values: unknown[] }[]) => Promise<SignedExecutionGrant>;
@@ -106,6 +106,33 @@ export async function runOperations(ctx: ReadContext, schema: string, operations
   return { results, transactional: ran.transactional };
 }
 
+/** A statement's rows: through the agent as one query, or over the statement API; at most maxRows. */
+async function rowsOf(ctx: ReadContext, dialect: Dialect, statement: RenderedSql, maxRows: number): Promise<Record<string, unknown>[]> {
+  if (isStatementApiDialect(dialect)) return (await statementRows(ctx, dialect, statement, maxRows)).rows;
+  return (await ctx.agent.query({
+    organisationId: ctx.connection.organisationId, connectionId: ctx.connection.id, agentPoolId: ctx.connection.agentPoolId!, dialect,
+    statement, maxRows, timeoutMs: Math.max(1, Math.floor(ctx.deadline - performance.now())), signal: ctx.signal,
+  })).rows;
+}
+
+/** A column of a row as the system named it: Silo's names are quoted, but some systems give them back in capitals. */
+const cell = (row: Record<string, unknown>, name: string): unknown => (name in row ? row[name] : row[name.toUpperCase()]);
+
+/** One of Silo's reads of its tables in the schema: each value as its column type gives it (store.protocol.ts storeValueFrom). */
+export async function readOperation(ctx: ReadContext, schema: string, read: StoreRead): Promise<{ rows: Record<string, unknown>[]; count: number | null }> {
+  const dialect = storeDialectOf(ctx);
+  const statement = storeReadStatement(dialect, schema, read);
+  if (read.op === 'count_rows') {
+    const rows = await rowsOf(ctx, dialect, statement, 1);
+    const n = Number(rows[0] === undefined ? Number.NaN : cell(rows[0], 'n'));
+    if (!Number.isInteger(n) || n < 0) throw new AppError('integrity', 'the count read back is not a count', { code: 'silo_store.read_type', details: { column: 'n', type: 'integer' } });
+    return { rows: [], count: n };
+  }
+  const raw = await rowsOf(ctx, dialect, statement, read.limit);
+  const rows = raw.map((row) => Object.fromEntries(read.columns.map((c) => [c.name, storeValueFrom(c, cell(row, c.name))])));
+  return { rows, count: null };
+}
+
 type CheckStep = { step: StoreCheckStep; ok: boolean; problem: string | null; code: string | null };
 
 const CHECK_COLUMNS: StoreColumn[] = [
@@ -146,16 +173,9 @@ export async function checkStore(ctx: ReadContext, schema: string, scratch: { ta
       await once({ op: 'insert_rows', table: scratch.table, columns: CHECK_COLUMNS, rows: [[scratch.rowRef, scratch.fileId, receivedAt, CHECK_VALUE]] });
     })
     && await attempt('read_back', async () => {
-      const statement = checkReadBack(dialect, schema, scratch.table, scratch.rowRef);
-      const rows = isStatementApiDialect(dialect)
-        ? (await statementRows(ctx, dialect, statement, 2)).rows
-        : (await ctx.agent.query({
-          organisationId: ctx.connection.organisationId, connectionId: ctx.connection.id, agentPoolId: ctx.connection.agentPoolId!, dialect,
-          statement, maxRows: 2, timeoutMs: Math.max(1, Math.floor(ctx.deadline - performance.now())), signal: ctx.signal,
-        })).rows;
+      const rows = await rowsOf(ctx, dialect, checkReadBack(dialect, schema, scratch.table, scratch.rowRef), 2);
       const row = rows.length === 1 ? rows[0]! : undefined;
-      // Some databases name an unquoted alias in capitals; Silo's are quoted, but read either.
-      const read = (name: string): unknown => (row === undefined ? undefined : row[name] ?? row[name.toUpperCase()]);
+      const read = (name: string): unknown => (row === undefined ? undefined : cell(row, name));
       if (read('row_ref') !== scratch.rowRef || read('value') !== CHECK_VALUE) {
         throw new AppError('integrity', 'the row read back is not the row written', { code: 'silo_store.read_back_differs' });
       }

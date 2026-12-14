@@ -12,8 +12,8 @@ import { siloRepo, warehouseProjectRepo, warehouseTableRepo } from '../../repos/
 import { AppError } from '../../utils/errors.util.ts';
 import { uuidv7 } from '../../utils/id.util.ts';
 import { requireSiloes } from '../siloes-capture/deps.service.ts';
-import { createTable, LEDGER_COLUMNS, LEDGER_TABLE } from './generator/warehouse.generator.ts';
-import { datasetOf, demand, ledgerMode, readManifest, recordEvent, warehouseView, type Context, type WarehouseDeps } from './warehouse.service.ts';
+import { LEDGER_COLUMNS, LEDGER_TABLE } from './generator/warehouse.generator.ts';
+import { demand, ledgerMode, readManifest, recordEvent, warehouseStore, warehouseView, type Context, type WarehouseDeps } from './warehouse.service.ts';
 
 export const LEDGER_DISCLOSURE = 'Switching the Action ledger on keeps a copy of every executed Action in this Warehouse: one row per object, '
   + 'with the Action type, the people who proposed and approved it, the fields written and the outcome. With values, the copy holds the '
@@ -35,12 +35,11 @@ export async function setActionLedger(deps: WarehouseDeps, ctx: Context, warehou
   if (mode !== 'off' && project.status !== 'active' && project.status !== 'backfilling') {
     throw new AppError('conflict', `a ${project.status} Warehouse takes no ledger`, { code: 'warehouse.not_active' });
   }
-  // The table first: BigQuery is outside the transaction, and creating it twice changes nothing.
+  // The table first: the store is outside the transaction, and creating it twice changes nothing.
   const ontologyVersionId = mode === 'off' ? undefined : (await readManifest(deps, ctx)).version.id;
   if (mode !== 'off') {
-    await deps.bigQuery.run(datasetOf(project), createTable(datasetOf(project), LEDGER_TABLE, LEDGER_COLUMNS), {
-      labels: { organisation: project.organisationId, service: 'warehouse-schema', purpose: 'warehouse_schema', silo: project.siloId },
-    });
+    const store = warehouseStore(deps, ctx, project, { service: 'warehouse-schema', purpose: 'warehouse_schema', silo: project.siloId });
+    if (await store.columns(LEDGER_TABLE) === undefined) await store.createTable(LEDGER_TABLE, LEDGER_COLUMNS);
   }
 
   const view = await inTransaction(pool, ctx.request, async (db) => {

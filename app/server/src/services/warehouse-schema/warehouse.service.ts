@@ -16,7 +16,7 @@ import type { Nomination, WarehouseEventName, WarehouseTableView, WarehouseView 
 import type { WarehouseConfig } from '../../config/warehouse.config.ts';
 import type { Config } from '../../config/index.config.ts';
 import type { ServiceName } from '../../config/service.config.ts';
-import { createBigQueryAdapter, type BigQueryAdapter, type DatasetRef, type TableInfo } from '../../infra/bigquery.infra.ts';
+import { createBigQueryAdapter, type BigQueryAdapter, type DatasetRef, type JobLabels, type TableInfo } from '../../infra/bigquery.infra.ts';
 import type { HandlerContext } from '../../infra/http.infra.ts';
 import type { Logger } from '../../infra/logger.infra.ts';
 import { inTransaction, type Databases, type Queryable, type RequestContext } from '../../infra/postgres.infra.ts';
@@ -27,12 +27,14 @@ import { siloObjectTypeRepo, siloRepo, warehouseSyncRunRepo, warehouseTableRepo 
 import { AppError } from '../../utils/errors.util.ts';
 import { uuidv7 } from '../../utils/id.util.ts';
 import type { ColumnType } from './generator/warehouse.generator.ts';
+import { isKept, storeOf, type WarehouseStore } from './store.service.ts';
 
 export interface WarehouseDeps {
   databases: Databases;
   services: ServiceClient;
   logger: Logger;
-  bigQuery: BigQueryAdapter;
+  /** Silo's BigQuery; undefined on a cell without it, where only a Warehouse kept in the organisation's own store is made (D326). */
+  bigQuery: BigQueryAdapter | undefined;
   config: WarehouseConfig;
 }
 
@@ -46,9 +48,26 @@ export function asWarehouse(project: Pick<WarehouseProject, 'organisationId' | '
   return { request: { organisationId: project.organisationId, servicePrincipalId: project.servicePrincipalId }, correlationId };
 }
 
-export const datasetOf = (project: Pick<WarehouseProject, 'gcpProjectId' | 'dataset'>): DatasetRef => ({
-  projectId: project.gcpProjectId, dataset: project.dataset,
-});
+/** The dataset of a Warehouse in Silo's BigQuery; refused for one kept in the organisation's own store, which has none. */
+export const datasetOf = (project: Pick<WarehouseProject, 'gcpProjectId' | 'dataset'>): DatasetRef => {
+  if (project.gcpProjectId === null) {
+    throw new AppError('integrity', 'the Warehouse is kept in your own store, not Silo\'s BigQuery', { code: 'warehouse.kept_elsewhere' });
+  }
+  return { projectId: project.gcpProjectId, dataset: project.dataset };
+};
+
+/** Silo's BigQuery, which a Warehouse kept there needs; refused where the cell has none. */
+export function bigQueryOf(deps: Pick<WarehouseDeps, 'bigQuery'>): BigQueryAdapter {
+  if (deps.bigQuery === undefined) {
+    throw new AppError('configuration', 'the Warehouse needs BIGQUERY_PROJECT_ID and BIGQUERY_LOCATION', { code: 'config.bigquery_missing' });
+  }
+  return deps.bigQuery;
+}
+
+/** The store a Warehouse service reads and writes the Warehouse's tables in (store.service.ts). */
+export function warehouseStore(deps: WarehouseDeps, ctx: Context, project: WarehouseProject, labels: Omit<JobLabels, 'organisation'>): WarehouseStore {
+  return storeOf(deps, ctx, project, labels);
+}
 
 /** The permission, decided for the caller's actor; a refusal carries the calling service's code. */
 export async function demand(deps: Pick<WarehouseDeps, 'services'>, ctx: Context, permission: string, code = 'warehouse.not_permitted'): Promise<void> {
@@ -93,8 +112,14 @@ export function columnTypeOf(type: string, mode: string): ColumnType | undefined
   return base;
 }
 
+/** A BigQuery table's columns (the Import rows and the Object Index, in Silo's BigQuery). */
 export function existingColumns(info: TableInfo | undefined): Map<string, ColumnType | undefined> {
   return new Map((info?.columns ?? []).map((c) => [c.name, columnTypeOf(c.type, c.mode)]));
+}
+
+/** A Warehouse table's columns as its store gives them, or none where there is no such table. */
+export async function columnsIn(store: WarehouseStore, table: string): Promise<Map<string, ColumnType | undefined>> {
+  return (await store.columns(table)) ?? new Map();
 }
 
 /**
@@ -135,6 +160,10 @@ export async function warehouseView(db: Queryable, project: WarehouseProject): P
     id: project.id, siloId: project.siloId, siloStatus: silo.status, purpose: silo.purpose, retentionDays: silo.retentionDays,
     status: project.status, provisioningStep: project.provisioningStep, failedStep: project.failedStep, location: project.location,
     projectId: project.gcpProjectId, dataset: project.dataset,
+    keptIn: !isKept(project) || silo.rowsConnectionId === null ? null : {
+      connectionId: silo.rowsConnectionId, schema: silo.rowsSchema!, dialect: silo.rowsDialect, acknowledgedBy: silo.storeAcknowledgedBy,
+      acknowledgedAt: silo.storeAcknowledgedAt,
+    },
     nominations: nominations.map((n): Nomination => ({ objectTypeId: n.objectTypeId, properties: n.nominatedProperties })),
     tables: tables.map(tableView), actionLedger: ledgerMode(silo), createdAt: project.createdAt,
   };
@@ -144,7 +173,15 @@ export function loadView(deps: Pick<WarehouseDeps, 'databases'>, request: Reques
   return inTransaction(deps.databases.pool('control'), request, (db) => warehouseView(db, project), { readOnly: true });
 }
 
-/** The BigQuery adapter a Warehouse service runs on, from the cell's configuration. */
+/**
+ * Silo's BigQuery for a Warehouse service, where the cell has it: without it, only a Warehouse kept
+ * in the organisation's own store is made and kept (D326).
+ */
+export function warehouseBigQueryFrom(config: Config): BigQueryAdapter | undefined {
+  return config.bigQuery === undefined ? undefined : bigQueryFrom(config);
+}
+
+/** The BigQuery adapter a service runs on, from the cell's configuration. */
 export function bigQueryFrom(config: Config): BigQueryAdapter {
   if (config.bigQuery === undefined) {
     throw new AppError('configuration', 'the Warehouse needs BIGQUERY_PROJECT_ID and BIGQUERY_LOCATION', { code: 'config.bigquery_missing' });

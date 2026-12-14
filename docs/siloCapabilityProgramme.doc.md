@@ -552,6 +552,20 @@ The stages, each its own ENG item under ENG-362:
 3. Import rows in a lake as Parquet (ENG-586). Built 14 December: one typed Parquet file per source file
    and object beside the Silo's files, read back by Silo with the read's plan computed over them, whole
    files left out by their received time; at most a million rows a read before its plan.
-4. The Warehouse kept in the customer's own warehouse (ENG-587).
+4. The Warehouse kept in the customer's own warehouse (ENG-587). Built 14 December: chosen when the
+   Warehouse is made (the store disclosure accepted by someone who may switch Siloes on, the store
+   checked as them); then no project, dataset or key of Silo's, and provisioning makes the tables in the
+   chosen schema and backfills them. Every Warehouse service reads and writes through one store
+   interface: Silo's BigQuery as before, or Silo's own operations on its tables through connect-runtime,
+   which generates each dialect's statements (rows deleted, updated and read by condition, tables
+   emptied, columns retired, counts). A current row is replaced whole in one call (one transaction
+   through the agent), carrying its first observation and the columns a write does not name; values
+   read back as BigQuery renders them, so history means the same. A large aggregate is counted in Silo
+   over one read of at most 100,000 rows with the engine's dispute rules, and declined past it, so the
+   question is answered live. Direct SQL access, hand-over and export are the customer's own in their
+   store, and refused saying so; purging drops the tables Silo made there and leaves the schema. A cell
+   without BigQuery now runs the Warehouse services and makes only kept Warehouses; the sovereign build
+   still leaves the Warehouse out (6.5). Proven against Postgres through the agent; the other dialects'
+   statements are proven as rendered.
 5. The Siloes page: where a Silo is kept, the check, the acknowledgement, and the setup guide
    (ENG-588).

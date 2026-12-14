@@ -10,16 +10,15 @@
 import type { OntologyManifest } from '../../contracts/ontology/manifest.contract.ts';
 import type { WarehouseTableView } from '../../contracts/warehouse/warehouse.contract.ts';
 import { inTransaction } from '../../infra/postgres.infra.ts';
-import type { WarehouseProject } from '../../models/siloes/index.model.ts';
 import { siloObjectTypeRepo, warehouseProjectRepo, warehouseTableRepo } from '../../repos/siloes/index.repo.ts';
 import { AppError } from '../../utils/errors.util.ts';
 import { uuidv7 } from '../../utils/id.util.ts';
 import {
-  addColumns, COLUMN_TYPE, createTable, FIRST_OBSERVED_COLUMN, HASHES_COLUMN, HISTORY_COLUMNS, ID_COLUMN, LINEAGE_COLUMNS, LINK_COLUMNS, propertyColumns,
+  COLUMN_TYPE, FIRST_OBSERVED_COLUMN, HASHES_COLUMN, HISTORY_COLUMNS, ID_COLUMN, LINEAGE_COLUMNS, LINK_COLUMNS, propertyColumns,
   type Column, type ColumnType,
 } from './generator/warehouse.generator.ts';
 import {
-  columnFor, datasetOf, existingColumns, historyTableOf, linkTableOf, readManifest, recordEvent, warehouseView, type Context,
+  columnFor, columnsIn, historyTableOf, linkTableOf, readManifest, recordEvent, warehouseStore, warehouseView, type Context,
   type WarehouseDeps,
 } from './warehouse.service.ts';
 
@@ -38,7 +37,7 @@ export function nominatedProperties(manifest: OntologyManifest, objectTypeId: st
     .map((p) => ({ apiName: p.apiName, identityId: p.identityId, type: COLUMN_TYPE[p.dataType] }));
 }
 
-const labels = (project: WarehouseProject) => ({ organisation: project.organisationId, service: 'warehouse-schema', purpose: 'warehouse_schema' as const });
+const labels = { service: 'warehouse-schema', purpose: 'warehouse_schema' as const };
 
 export async function applySchema(deps: WarehouseDeps, ctx: Context, warehouseId: string)
   : Promise<{ ontologyVersionId: string; created: string[]; added: string[]; tables: WarehouseTableView[] }> {
@@ -50,23 +49,21 @@ export async function applySchema(deps: WarehouseDeps, ctx: Context, warehouseId
   }, { readOnly: true });
   const { project, nominations } = loaded;
   const manifest = await readManifest(deps, ctx);
-  const ref = datasetOf(project);
-  const options = { labels: labels(project) };
+  const store = warehouseStore(deps, ctx, project, labels);
   const created: string[] = [];
   const added: string[] = [];
   const records: { name: string; kind: 'current' | 'history' | 'link'; objectTypeId: string | null; linkTypeId: string | null; retired?: string[] }[] = [];
 
   const ensure = async (name: string, columns: readonly Column[]): Promise<void> => {
-    const info = await deps.bigQuery.getTable({ ...ref, table: name });
-    if (info === undefined) {
-      await deps.bigQuery.run(ref, createTable(ref, name, columns), options);
+    const existing = await store.columns(name);
+    if (existing === undefined) {
+      await store.createTable(name, columns);
       created.push(name);
       return;
     }
-    const existing = existingColumns(info);
     const missing = columns.filter((c) => !existing.has(c.name));
     if (missing.length > 0) {
-      await deps.bigQuery.run(ref, addColumns(ref, name, missing), options);
+      await store.addColumns(name, missing);
       added.push(...missing.map((c) => `${name}.${c.name}`));
     }
   };
@@ -74,8 +71,7 @@ export async function applySchema(deps: WarehouseDeps, ctx: Context, warehouseId
   for (const n of nominations) {
     const type = manifest.objectTypes.find((t) => t.id === n.objectTypeId && t.status === 'active');
     if (type === undefined) continue;
-    const info = await deps.bigQuery.getTable({ ...ref, table: type.apiName });
-    const existing = existingColumns(info);
+    const existing = await columnsIn(store, type.apiName);
     const valueColumns = nominatedProperties(manifest, type.id, n.nominatedProperties)
       .flatMap((p) => propertyColumns(columnFor(existing, p.apiName, p.type).name, p.type));
     const wanted = [ID_COLUMN, ...valueColumns, ...LINEAGE_COLUMNS, HASHES_COLUMN, FIRST_OBSERVED_COLUMN];

@@ -15,10 +15,17 @@
 // holder of silo.enable, with its own disclosure, off by default; warehouse-schema creates
 // it, and warehouse-sync writes the rows the actions service sends after each receipt.
 //
+// D326 (ENG-587): the Warehouse may be kept in the organisation's own database or warehouse
+// instead (an existing one, on site or in any cloud), chosen when it is made, by someone who may
+// switch Siloes on, its disclosure accepted and the store checked. Then there is no project,
+// dataset or key of Silo's: provisioning makes the tables there and backfills them, and direct
+// SQL access, hand-over and export are the organisation's own, in their store.
+//
 // Nothing here carries a record value, except the ledger's values when the person who
 // switched it on chose them: views are references, counts and times.
 
 import { z } from 'zod';
+import { storeSchema } from '../connect-runtime/siloStore.contract.ts';
 import { apiName } from '../ontology/manifest.contract.ts';
 import { defineContract } from '../endpoint.contract.ts';
 
@@ -71,8 +78,14 @@ export const warehouseView = z.object({
   provisioningStep: z.enum(['none', ...PROVISIONING_STEPS]),
   failedStep: z.string().nullable(),
   location: z.string(),
-  projectId: z.string(),
+  /** Silo's Warehouse project; null where the Warehouse is kept in the organisation's own store. */
+  projectId: z.string().nullable(),
+  /** The dataset in Silo's project, or the schema in the organisation's store. */
   dataset: z.string(),
+  /** D326: kept in the organisation's own database or warehouse, and who accepted what that means; null in Silo's BigQuery. */
+  keptIn: z.object({
+    connectionId: z.uuid(), schema: z.string(), dialect: z.string().nullable(), acknowledgedBy: z.uuid().nullable(), acknowledgedAt: z.string().nullable(),
+  }).nullable(),
   nominations: z.array(nomination),
   tables: z.array(warehouseTableView),
   /** The Action ledger (48.2): off, or on with references only, or with values. */
@@ -91,6 +104,10 @@ export const createWarehouse = defineContract({
     purpose: z.string().trim().min(1).max(500),
     retentionDays: z.int().min(1).max(3_650),
     objectTypes: z.array(nomination).min(1).max(50),
+    /** D326: kept in a schema of one of the organisation's database or warehouse connections, not Silo's BigQuery. */
+    keptIn: z.strictObject({ connectionId: z.uuid(), schema: storeSchema }).optional(),
+    /** The store disclosure (checkSiloStores gives it) accepted by the person choosing the store. */
+    storeAcknowledged: z.literal(true).optional(),
   }),
   response: warehouseView, status: 202,
 });

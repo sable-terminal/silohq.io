@@ -10,6 +10,9 @@
 //   organisation's Warehouse key until the customer re-keys it; that key is not destroyed
 //   by a hand-over.
 // - Export: each table as Parquet into object-files beside schema.json and lineage.json.
+// - D326 (ENG-587): a Warehouse kept in the organisation's own store is already theirs, in their
+//   store: direct SQL access is granted there, by them; hand-over and export have nothing to move
+//   and are refused, saying so. Purging it drops the tables Silo made there; the schema stays.
 
 import type { SqlGrantView } from '../../contracts/warehouse/access.contract.ts';
 import type { WarehouseConfig } from '../../config/warehouse.config.ts';
@@ -23,15 +26,15 @@ import type { WarehouseProject, WarehouseSqlGrant } from '../../models/siloes/in
 import { siloObjectTypeRepo, siloRepo, warehouseProjectRepo, warehouseSqlGrantRepo, warehouseTableRepo } from '../../repos/siloes/index.repo.ts';
 import { AppError } from '../../utils/errors.util.ts';
 import { uuidv7 } from '../../utils/id.util.ts';
-import { truncateTable } from '../warehouse-schema/generator/warehouse.generator.ts';
 import { requireSiloes } from '../siloes-capture/deps.service.ts';
-import { datasetOf, demand, recordEvent } from '../warehouse-schema/warehouse.service.ts';
+import { isKept, storeOf } from '../warehouse-schema/store.service.ts';
+import { bigQueryOf, datasetOf, demand, recordEvent } from '../warehouse-schema/warehouse.service.ts';
 
 export interface AccessDeps {
   databases: Databases;
   services: ServiceClient;
   logger: Logger;
-  bigQuery: BigQueryAdapter;
+  bigQuery: BigQueryAdapter | undefined;
   config: WarehouseConfig;
   /** object-files, for exports; undefined where the cell has no object storage. */
   store: ObjectStore | undefined;
@@ -65,6 +68,13 @@ async function loadProject(db: Queryable, warehouseId: string): Promise<Warehous
   return project;
 }
 
+/** Refused for a Warehouse kept in the organisation's own store: what is asked is theirs to do there. */
+function notKept(project: WarehouseProject, what: string, code: string): void {
+  if (isKept(project)) {
+    throw new AppError('conflict', `this Warehouse is kept in your own store, so ${what}`, { code });
+  }
+}
+
 /** Whether any marking reaches what the Warehouse holds: types, nominated properties, their connections, the Silo. */
 async function marked(db: Queryable, project: WarehouseProject): Promise<{ markings: number; objectTypes: number }> {
   const rows = await siloObjectTypeRepo.markingsOnHeld(db, project.siloId);
@@ -80,6 +90,7 @@ export async function grantSqlAccess(deps: AccessDeps, ctx: Context, warehouseId
   const pool = deps.databases.pool('control');
   const { project, live } = await inTransaction(pool, ctx.request, async (db) => {
     const project = await loadProject(db, warehouseId);
+    notKept(project, 'direct SQL access is granted there, by whoever runs it', 'warehouse.kept_access');
     if (project.status !== 'active') throw new AppError('conflict', 'direct access is granted on an active Warehouse', { code: 'warehouse.not_active' });
     const found = await marked(db, project);
     if (found.markings > 0) {
@@ -94,8 +105,8 @@ export async function grantSqlAccess(deps: AccessDeps, ctx: Context, warehouseId
 
   const member = memberOf(googleIdentity);
   const ref = datasetOf(project);
-  await deps.bigQuery.grantDatasetAccess(ref, member, 'reader');
-  await deps.bigQuery.grantJobUser(project.gcpProjectId, member);
+  await bigQueryOf(deps).grantDatasetAccess(ref, member, 'reader');
+  await bigQueryOf(deps).grantJobUser(project.gcpProjectId!, member);
   try {
     const row = await inTransaction(pool, ctx.request, async (db) => {
       const row = await warehouseSqlGrantRepo.insert(db, {
@@ -118,8 +129,8 @@ export async function grantSqlAccess(deps: AccessDeps, ctx: Context, warehouseId
 }
 
 async function removeAccess(deps: AccessDeps, project: WarehouseProject, member: string): Promise<void> {
-  await deps.bigQuery.revokeDatasetAccess(datasetOf(project), member);
-  await deps.bigQuery.revokeJobUser(project.gcpProjectId, member);
+  await bigQueryOf(deps).revokeDatasetAccess(datasetOf(project), member);
+  await bigQueryOf(deps).revokeJobUser(project.gcpProjectId!, member);
 }
 
 /** Ends a grant: in BigQuery first, then on record. A person names themselves; the system names its reason. */
@@ -183,24 +194,27 @@ export async function handOver(deps: AccessDeps, ctx: Context, warehouseId: stri
   const pool = deps.databases.pool('control');
   const { project, live } = await inTransaction(pool, ctx.request, async (db) => {
     const project = await loadProject(db, warehouseId);
+    notKept(project, 'its tables are already yours there: there is no project to hand over', 'warehouse.kept_hand_over');
     if (project.status === 'handed_over' || project.status === 'purged') {
       throw new AppError('conflict', 'the Warehouse is no longer Silo\'s to hand over', { code: 'warehouse.closed' });
     }
     return { project, live: await warehouseSqlGrantRepo.listForProject(db, project.id, true) };
   }, { readOnly: true });
   for (const grant of live) await endGrant(deps, ctx.request, ctx.correlationId, project, grant, 'handed_over');
+  const bigQuery = bigQueryOf(deps);
   const ref = datasetOf(project);
+  const gcpProjectId = project.gcpProjectId!;
   for (const member of deps.config.writerMembers) {
-    await deps.bigQuery.revokeDatasetAccess(ref, member);
-    await deps.bigQuery.revokeJobUser(project.gcpProjectId, member);
+    await bigQuery.revokeDatasetAccess(ref, member);
+    await bigQuery.revokeJobUser(gcpProjectId, member);
   }
   try {
-    await deps.bigQuery.moveProject(project.gcpProjectId, destination);
+    await bigQuery.moveProject(gcpProjectId, destination);
   } catch (error) {
     // Not moved: Silo's writers come back, so the Warehouse keeps syncing.
     for (const member of deps.config.writerMembers) {
-      await deps.bigQuery.grantDatasetAccess(ref, member, 'writer').catch(() => undefined);
-      await deps.bigQuery.grantJobUser(project.gcpProjectId, member).catch(() => undefined);
+      await bigQuery.grantDatasetAccess(ref, member, 'writer').catch(() => undefined);
+      await bigQuery.grantJobUser(gcpProjectId, member).catch(() => undefined);
     }
     throw error;
   }
@@ -217,7 +231,7 @@ export async function handOver(deps: AccessDeps, ctx: Context, warehouseId: stri
 
 async function waitForJob(deps: AccessDeps, projectId: string, jobId: string): Promise<void> {
   for (let i = 0; i < 360; i += 1) {
-    const status = await deps.bigQuery.jobStatus(projectId, jobId);
+    const status = await bigQueryOf(deps).jobStatus(projectId, jobId);
     if (status.state === 'done') {
       if (status.failed) throw new AppError('upstream', 'an export job failed', { code: 'warehouse.export_failed', details: { reason: status.errorCode ?? 'unknown' } });
       return;
@@ -234,17 +248,18 @@ export async function exportTables(deps: AccessDeps, ctx: Context, warehouseId: 
     await requireSiloes(deps, ctx);
     await demand(deps, ctx, 'silo.manage');
   }
-  if (deps.store === undefined || deps.filesBucket === undefined) {
-    throw new AppError('configuration', 'a Warehouse export needs object storage', { code: 'config.warehouse_export_storage' });
-  }
   const { project, tables, nominations } = await inTransaction(deps.databases.pool('control'), ctx.request, async (db) => {
     const project = await loadProject(db, warehouseId);
+    notKept(project, 'its tables are already in your store: export them from there', 'warehouse.kept_export');
     if (project.status === 'purged') throw new AppError('conflict', 'the Warehouse was purged', { code: 'warehouse.closed' });
     return {
       project, tables: (await warehouseTableRepo.listForProject(db, project.id)).filter((t) => t.droppedAt === null),
       nominations: await siloObjectTypeRepo.listLive(db, project.siloId),
     };
   }, { readOnly: true });
+  if (deps.store === undefined || deps.filesBucket === undefined) {
+    throw new AppError('configuration', 'a Warehouse export needs object storage', { code: 'config.warehouse_export_storage' });
+  }
   const exportId = uuidv7();
   const organisationId = project.organisationId;
   const ref = datasetOf(project);
@@ -254,9 +269,9 @@ export async function exportTables(deps: AccessDeps, ctx: Context, warehouseId: 
   for (const t of tables) {
     const prefix = objectKey.organisation(organisationId, 'exports', exportId, 'warehouse', t.tableName);
     const uri = `gs://${deps.filesBucket}/${prefix}/part-*.parquet`;
-    const { jobId } = await deps.bigQuery.exportTable({ ...ref, table: t.tableName }, { destinationUri: uri, format: 'PARQUET' }, options);
-    await waitForJob(deps, project.gcpProjectId, jobId);
-    schema[t.tableName] = { kind: t.kind, columns: (await deps.bigQuery.getTable({ ...ref, table: t.tableName }))?.columns ?? [] };
+    const { jobId } = await bigQueryOf(deps).exportTable({ ...ref, table: t.tableName }, { destinationUri: uri, format: 'PARQUET' }, options);
+    await waitForJob(deps, project.gcpProjectId!, jobId);
+    schema[t.tableName] = { kind: t.kind, columns: (await bigQueryOf(deps).getTable({ ...ref, table: t.tableName }))?.columns ?? [] };
     out.push({ table: t.tableName, kind: t.kind, uri, jobId });
   }
   const lineage = {
@@ -293,21 +308,29 @@ export async function purgeWarehouse(deps: AccessDeps, ctx: Context, warehouseId
   }, { readOnly: true });
   if (project.status === 'purged') return { dataset: project.dataset, projectDeleted: false, keyDestroyed: false, grantsRevoked: 0, tables: 0 };
   for (const grant of live) await endGrant(deps, ctx.request, ctx.correlationId, project, grant, 'purged');
-  if (project.status !== 'handed_over') {
-    await deps.bigQuery.deleteDataset(datasetOf(project));
+  let projectDeleted = false;
+  let keyDestroyed = false;
+  if (isKept(project)) {
+    // The tables Silo made in the organisation's schema go; the schema, and the store, are theirs.
+    await storeOf(deps, ctx, project, { service: 'warehouse-access', purpose: 'warehouse_sync' }).dropAll();
+  } else {
+    const bigQuery = bigQueryOf(deps);
+    if (project.status !== 'handed_over') await bigQuery.deleteDataset(datasetOf(project));
+    projectDeleted = project.status === 'handed_over' ? false : (await bigQuery.deleteProject(project.gcpProjectId!)).deleted;
+    await bigQuery.destroyKey(project.kmsKeyRef!);
+    keyDestroyed = true;
   }
-  const projectDeleted = project.status === 'handed_over' ? false : (await deps.bigQuery.deleteProject(project.gcpProjectId)).deleted;
-  await deps.bigQuery.destroyKey(project.kmsKeyRef);
   const at = new Date().toISOString();
   await inTransaction(pool, ctx.request, async (db) => {
     for (const t of tables) await warehouseTableRepo.update(db, t.id, { droppedAt: at });
     await warehouseProjectRepo.update(db, project.id, { status: 'purged', purgedAt: at });
     await recordEvent(db, ctx.request, ctx.correlationId, {
       event: 'warehouse_purged', resource: { type: 'warehouse', id: project.id },
-      detail: { dataset: project.dataset, project: project.gcpProjectId, tables: tables.length, grants_revoked: live.length }, service: 'warehouse-access',
+      detail: { dataset: project.dataset, project: project.gcpProjectId, kept: isKept(project), tables: tables.length, grants_revoked: live.length },
+      service: 'warehouse-access',
     });
   });
-  return { dataset: project.dataset, projectDeleted, keyDestroyed: true, grantsRevoked: live.length, tables: tables.length };
+  return { dataset: project.dataset, projectDeleted, keyDestroyed, grantsRevoked: live.length, tables: tables.length };
 }
 
 /** Purge concept (70.2): every row of one object type's current and history tables. */
@@ -317,9 +340,8 @@ export async function purgeWarehouseType(deps: AccessDeps, ctx: Context, warehou
     return { project, tables: (await warehouseTableRepo.listForProject(db, project.id)).filter((t) => t.objectTypeId === objectTypeId && t.droppedAt === null) };
   }, { readOnly: true });
   if (project.status === 'purged' || project.status === 'handed_over') return { tables: 0, rowsDeleted: 0 };
-  const ref = datasetOf(project);
-  const labels = { organisation: project.organisationId, service: 'warehouse-access', purpose: 'warehouse_sync' as const };
+  const store = storeOf(deps, ctx, project, { service: 'warehouse-access', purpose: 'warehouse_sync' });
   let rowsDeleted = 0;
-  for (const t of tables) rowsDeleted += (await deps.bigQuery.run(ref, truncateTable(ref, t.tableName), { labels })).affectedRows ?? 0;
+  for (const t of tables) rowsDeleted += await store.truncate(t.tableName);
   return { tables: tables.length, rowsDeleted };
 }

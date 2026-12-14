@@ -11,7 +11,9 @@
 //   the engine, over a bounded read: the answer is whole or refused.
 // - Aggregate: a large aggregate over current state, computed in BigQuery with the engine's
 //   rules for disputes (aggregateCurrent), so it means what the live answer would; the
-//   answer is as of the watermark, which it states.
+//   answer is as of the watermark, which it states. A Warehouse kept in the organisation's own
+//   store counts it in Silo over one bounded read of the table (keptAggregate.service.ts), and
+//   declines past the bound, so the question is answered live.
 // Answered only where the reader sees the type and every property used in full, their grants
 // reach the type's connections, and they satisfy every marking on what the Warehouse holds of
 // the type (its own, the type's, the properties' and the connections').
@@ -23,9 +25,10 @@ import type { WarehouseProject } from '../../models/siloes/warehouseProject.mode
 import type { WarehouseTable } from '../../models/siloes/warehouseTable.model.ts';
 import { siloObjectTypeRepo, warehouseProjectRepo, warehouseTableRepo } from '../../repos/siloes/index.repo.ts';
 import { compareTyped } from '../executor/values.service.ts';
-import { aggregateCurrent, changesAfter, changesBetween, readAsOfCurrent, type AggregateFn } from './generator/warehouse.generator.ts';
+import type { AggregateFn } from './generator/warehouse.generator.ts';
 import { nominatedProperties } from './schema.service.ts';
-import { columnFor, datasetOf, existingColumns, historyTableOf, readManifest, type Context, type WarehouseDeps } from './warehouse.service.ts';
+import type { WarehouseStore } from './store.service.ts';
+import { columnFor, columnsIn, historyTableOf, readManifest, warehouseStore, type Context, type WarehouseDeps } from './warehouse.service.ts';
 
 export type AsOfOp = 'eq' | 'neq' | 'in' | 'lt' | 'lte' | 'gt' | 'gte' | 'is_null' | 'not_null';
 export type DeclineReason = 'not_held' | 'withheld' | 'no_access' | 'before_history' | 'bounded';
@@ -94,7 +97,10 @@ export function meets(value: unknown, op: AsOfOp, target: unknown, type: DataTyp
   return { eq: c === 0, neq: c !== 0, lt: c < 0, lte: c <= 0, gt: c > 0, gte: c >= 0 }[op];
 }
 
-interface Opened { held: Held; type: ObjectTypeView; manifest: OntologyManifest; byId: Map<string, ObjectTypeView['properties'][number]>; columnOf: Map<string, string> }
+interface Opened {
+  held: Held; type: ObjectTypeView; manifest: OntologyManifest; byId: Map<string, ObjectTypeView['properties'][number]>; columnOf: Map<string, string>;
+  store: WarehouseStore;
+}
 
 /**
  * The type as the Warehouse holds it, for this reader: every property used nominated, and the
@@ -123,16 +129,17 @@ async function open(deps: WarehouseDeps, ctx: Context, objectTypeId: string, use
   if (access.decision !== 'allow' || !visible || markings.some((m) => !access.markings.some((x) => x.id === m && x.satisfied))) return 'withheld';
   if (connections.some((id) => (access.connections.find((c) => c.id === id)?.access ?? 'none') === 'none')) return 'no_access';
 
-  const existing = existingColumns(await deps.bigQuery.getTable({ ...datasetOf(loaded.held.project), table: loaded.held.current.tableName }));
+  const store = warehouseStore(deps, ctx, loaded.held.project, readLabels);
+  const existing = await columnsIn(store, loaded.held.current.tableName);
   const typed = new Map(nominatedProperties(manifest, type.id, used.map((id) => byId.get(id)!.apiName)).map((p) => [p.apiName, p.type]));
   const columnOf = new Map(used.map((id) => {
     const apiName = byId.get(id)!.apiName;
     return [apiName, columnFor(existing, apiName, typed.get(apiName)!).name] as const;
   }));
-  return { held: loaded.held, type, manifest, byId, columnOf };
+  return { held: loaded.held, type, manifest, byId, columnOf, store };
 }
 
-const readOptions = (held: Held) => ({ labels: { organisation: held.project.organisationId, service: 'warehouse-schema', purpose: 'warehouse_read' as const } });
+const readLabels = { service: 'warehouse-schema', purpose: 'warehouse_read' as const };
 
 export async function readWarehouseAsOf(deps: WarehouseDeps, ctx: Context, input: {
   objectTypeId: string; properties: string[]; filters: { property: string; op: AsOfOp; value?: unknown }[]; asOf: string; limit: number;
@@ -140,18 +147,16 @@ export async function readWarehouseAsOf(deps: WarehouseDeps, ctx: Context, input
   const used = [...new Set([...input.properties, ...input.filters.map((f) => f.property)])];
   const opened = await open(deps, ctx, input.objectTypeId, used);
   if (typeof opened === 'string') return { outcome: 'declined', reason: opened };
-  const { byId, columnOf, held } = opened;
+  const { byId, columnOf, held, store } = opened;
   if (Date.parse(input.asOf) < Date.parse(held.history.createdAt)) return { outcome: 'declined', reason: 'before_history' };
-  const ref = datasetOf(held.project);
-  const options = readOptions(held);
-  const current = await deps.bigQuery.run(ref, readAsOfCurrent(ref, held.current.tableName, [...columnOf.values()], input.asOf, input.limit + 1), options);
-  if (current.rows.length > input.limit) return { outcome: 'declined', reason: 'bounded' };
-  const ids = current.rows.map((r) => String(r['silo_object_id']));
-  const later = ids.length === 0 ? { rows: [] as Record<string, unknown>[] }
-    : await deps.bigQuery.run(ref, changesAfter(ref, historyTableOf(held.current.tableName), [...columnOf.keys()], input.asOf, ids), options);
-  const before = new Map(later.rows.map((r) => [`${String(r['silo_object_id'])}\u0000${String(r['property'])}`, parse(r['previous_value'])]));
+  const current = await store.readAsOfCurrent(held.current.tableName, [...columnOf.values()], input.asOf, input.limit + 1);
+  if (current.length > input.limit) return { outcome: 'declined', reason: 'bounded' };
+  const ids = current.map((r) => String(r['silo_object_id']));
+  const later = ids.length === 0 ? [] : await store.changesAfter(historyTableOf(held.current.tableName), [...columnOf.keys()], input.asOf, ids);
+  if (later === undefined) return { outcome: 'declined', reason: 'bounded' };
+  const before = new Map(later.map((r) => [`${String(r['silo_object_id'])}\u0000${String(r['property'])}`, parse(r['previous_value'])]));
 
-  const rows = current.rows.map((r) => {
+  const rows = current.map((r) => {
     const objectId = String(r['silo_object_id']);
     const values: Record<string, unknown> = {};
     const disputed: string[] = [];
@@ -186,16 +191,14 @@ export async function readWarehouseHistory(deps: WarehouseDeps, ctx: Context, in
 }): Promise<HistoryRead> {
   const opened = await open(deps, ctx, input.objectTypeId, input.properties);
   if (typeof opened === 'string') return { outcome: 'declined', reason: opened };
-  const { columnOf, held } = opened;
+  const { columnOf, held, store } = opened;
   if (Date.parse(input.from) < Date.parse(held.history.createdAt)) return { outcome: 'declined', reason: 'before_history' };
   if (input.objectIds.length === 0) return { outcome: 'read', watermark: held.current.lastSyncedAt!, changes: [] };
-  const ref = datasetOf(held.project);
-  const out = await deps.bigQuery.run(ref, changesBetween(ref, historyTableOf(held.current.tableName), [...columnOf.keys()], input.from, input.to,
-    input.objectIds, input.limit + 1), readOptions(held));
-  if (out.rows.length > input.limit) return { outcome: 'declined', reason: 'bounded' };
+  const rows = await store.changesBetween(historyTableOf(held.current.tableName), [...columnOf.keys()], input.from, input.to, input.objectIds, input.limit + 1);
+  if (rows.length > input.limit) return { outcome: 'declined', reason: 'bounded' };
   return {
     outcome: 'read', watermark: held.current.lastSyncedAt!,
-    changes: out.rows.map((r) => ({
+    changes: rows.map((r) => ({
       objectId: String(r['silo_object_id']), property: String(r['property']), at: new Date(String(r['observed_at'])).toISOString(),
       previous: parse(r['previous_value']), value: parse(r['new_value']),
     })),
@@ -247,11 +250,10 @@ export async function aggregateWarehouse(deps: WarehouseDeps, ctx: Context, inpu
   const used = [...new Set([...counted, ...input.filters.map((f) => f.property)])];
   const opened = await open(deps, ctx, input.objectTypeId, used);
   if (typeof opened === 'string') return { outcome: 'declined', reason: opened };
-  const { byId, columnOf, held } = opened;
+  const { byId, columnOf, held, store } = opened;
   const columnFor = (id: string) => columnOf.get(byId.get(id)!.apiName)!;
   const typed = new Map(nominatedProperties(opened.manifest, opened.type.id, used.map((id) => byId.get(id)!.apiName)).map((p) => [p.apiName, p.type]));
-  const ref = datasetOf(held.project);
-  const out = await deps.bigQuery.run(ref, aggregateCurrent(ref, held.current.tableName, {
+  const out = await store.aggregateCurrent(held.current.tableName, {
     groupBy: input.groupBy.map(columnFor),
     measures: near.map((m) => ({ fn: m.fn, column: m.property === undefined ? null : columnFor(m.property) })),
     filters: input.filters.map((f) => ({ column: columnFor(f.property), type: typed.get(byId.get(f.property)!.apiName)!, op: f.op, value: f.value })),
@@ -260,15 +262,17 @@ export async function aggregateWarehouse(deps: WarehouseDeps, ctx: Context, inpu
   }, across === undefined ? undefined : {
     linkTable: across.linkTable, targetTable: across.targetTable, reverse: input.hop!.reverse,
     measures: linked.map((m) => ({ fn: m.fn, column: m.property === undefined ? null : across!.columnFor(m.property) })),
-  }), readOptions(held));
-  if (out.rows.filter((r) => r['_state'] === 'ok').length > input.limit) return { outcome: 'declined', reason: 'bounded' };
+  });
+  // A Warehouse kept in the organisation's store counts over one bounded read: past it, answered live.
+  if (out === undefined) return { outcome: 'declined', reason: 'bounded' };
+  if (out.filter((r) => r['_state'] === 'ok').length > input.limit) return { outcome: 'declined', reason: 'bounded' };
 
   let population = 0;
   let excludedByDispute = 0;
   const values: Record<string, number> = {};
   const disputed: Record<string, number> = {};
   const groups: Extract<AggregateRead, { outcome: 'read' }>['groups'] = [];
-  for (const row of out.rows) {
+  for (const row of out) {
     const objects = Number(row['_rows'] ?? 0);
     if (row['_state'] === 'filter') { excludedByDispute += objects; continue; }
     population += objects;
