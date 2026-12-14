@@ -293,3 +293,104 @@ func failureOf(err error) protocol.Error {
 	}
 	return protocol.NewError(protocol.Internal, "")
 }
+
+// browserOutline is browser.outline's payload (D327, limit 8): the sign-in to run first, if any,
+// then the pages to outline, each a URL of the work's origins.
+type browserOutline struct {
+	ConnectionID string                `json:"connectionId"`
+	Origins      []string              `json:"origins"`
+	SignIn       []web.Step            `json:"signIn"`
+	URLs         []string              `json:"urls"`
+	SampleRows   int                   `json:"sampleRows"`
+	Credential   *protocol.SealedLogin `json:"credential"`
+}
+
+const maxOutlinePages = 30
+
+// Outline is browser.outline: what Silo writes a browser connector's steps from, for a system it has
+// not seen. The sign-in is run as a read's is (its forms posted, at most four); the pages after it
+// are only loaded (GETs), and each comes back as one row: its URL and its outline, or why not.
+func (b *Browser) Outline(ctx context.Context, payload json.RawMessage, emit Emit) error {
+	var w browserOutline
+	if json.Unmarshal(payload, &w) != nil || w.ConnectionID == "" || len(w.Origins) == 0 || len(w.Origins) > maxBrowserOrigins ||
+		len(w.URLs) == 0 || len(w.URLs) > maxOutlinePages || w.SampleRows < 0 || w.SampleRows > 20 || web.Validate(w.SignIn, web.PlaceSignIn) != nil {
+		return emit(protocol.NewError(protocol.Integrity, ""))
+	}
+	if b.runner == nil {
+		return emit(protocol.Error{Type: "error", Category: protocol.SourceUnreachable, Reason: protocol.RefusedNoBrowser})
+	}
+	origins := make([]web.Origin, 0, len(w.Origins))
+	given := map[string]bool{}
+	for _, raw := range w.Origins {
+		o, ok := web.ParseOrigin(raw)
+		if !ok {
+			return emit(protocol.NewError(protocol.Integrity, ""))
+		}
+		addrs, allowed := b.targets.Allow(ctx, o.Host, b.Resolve)
+		if !allowed {
+			return emit(protocol.Error{Type: "error", Category: protocol.TargetRefused, Reason: "target"})
+		}
+		o.Addrs = addrs
+		origins = append(origins, o)
+		given[o.Key()] = true
+	}
+	urls := append([]string{}, w.URLs...)
+	for _, st := range w.SignIn {
+		if st.Do == "goto" {
+			urls = append(urls, st.URL)
+		}
+	}
+	for _, u := range urls {
+		o, ok := web.OriginOfURL(u)
+		if !ok || !given[o.Key()] {
+			return emit(protocol.NewError(protocol.Integrity, ""))
+		}
+	}
+	var opened *login.Login
+	if w.Credential != nil {
+		if b.logins == nil {
+			return emit(refused(login.RefusedNoKey))
+		}
+		l, reason := b.logins.Open(w.Credential, w.ConnectionID, protocol.WorkID(ctx), time.Now())
+		if reason != "" {
+			return emit(refused(reason))
+		}
+		opened = l
+		defer opened.Zero()
+	}
+	s, err := b.runner.Open(ctx, origins, opened)
+	if err != nil {
+		if ctx.Err() != nil {
+			return emit(protocol.NewError(protocol.Timeout, ""))
+		}
+		return emit(protocol.Error{Type: "error", Category: protocol.SourceUnreachable, Reason: protocol.RefusedBrowserFailed})
+	}
+	defer s.Close()
+	s.SetPhase(web.PhaseSignIn)
+	if err := s.Run(ctx, w.SignIn, 0, func([]map[string]any) bool { return true }); err != nil {
+		return emit(failureOf(err))
+	}
+	s.SetPhase(web.PhaseRead)
+	for i, u := range w.URLs {
+		pageCtx, cancel := context.WithTimeout(ctx, 45*time.Second)
+		outline, f := s.Outline(pageCtx, u, w.SampleRows)
+		cancel()
+		row := map[string]any{"index": i, "url": u}
+		if f != nil {
+			failed := map[string]any{"reason": f.Reason}
+			if f.Status != 0 {
+				failed["httpStatus"] = f.Status
+			}
+			row["failure"] = failed
+		} else {
+			row["outline"] = outline
+		}
+		if err := emit(protocol.Rows{Type: "rows", Rows: []map[string]any{row}}); err != nil {
+			return err
+		}
+		if ctx.Err() != nil {
+			break
+		}
+	}
+	return emit(protocol.Done{Type: "done", RowCount: len(w.URLs)})
+}

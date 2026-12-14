@@ -367,6 +367,13 @@ export interface AgentBrowserWrite extends Omit<AgentBrowserRun, 'signIn' | 'ste
   statements: AgentBrowserStatement[];
   grant?: SignedExecutionGrant | undefined;
 }
+/** D327, limit 8: the outline of pages the agent loads after the sign-in given, for Silo to write a connector from. */
+export interface AgentBrowserOutline extends Omit<AgentBrowserRun, 'steps' | 'maxRows'> {
+  urls: string[];
+  sampleRows: number;
+}
+export interface AgentPageOutline { url: string; outline: Record<string, unknown> | null; failure: { reason: string; status?: number } | null }
+
 /** A record's outcome: applied (with what its steps read back), failed at a step, or not attempted after one failed. */
 export interface AgentBrowserResult {
   key: string;
@@ -459,6 +466,8 @@ export interface AgentChannel {
   browser?(input: AgentBrowserRun): Promise<{ rows: Record<string, unknown>[]; truncated: boolean }>;
   /** D327: a recorded browser session's write, on its grant. */
   browserWrite?(input: AgentBrowserWrite): Promise<AgentBrowserResult[]>;
+  /** D327, limit 8: pages outlined after a sign-in. */
+  browserOutline?(input: AgentBrowserOutline): Promise<AgentPageOutline[]>;
 }
 
 /** The channel for one request: every read and write through it names who asks and why. */
@@ -479,6 +488,7 @@ export function withLogin(channel: AgentChannel, login: AgentLogin): AgentChanne
   const sftpWrite = channel.sftpWrite?.bind(channel);
   const browser = channel.browser?.bind(channel);
   const browserWrite = channel.browserWrite?.bind(channel);
+  const browserOutline = channel.browserOutline?.bind(channel);
   return {
     query: (input) => read({ ...input, login }),
     ...(opcua === undefined ? {} : { opcua: (input: AgentOpcUaRead) => opcua({ ...input, login }) }),
@@ -499,6 +509,7 @@ export function withLogin(channel: AgentChannel, login: AgentLogin): AgentChanne
     ...(channel.mllpSend === undefined ? {} : { mllpSend: channel.mllpSend.bind(channel) }),
     ...(browser === undefined ? {} : { browser: (input: AgentBrowserRun) => browser({ ...input, login }) }),
     ...(browserWrite === undefined ? {} : { browserWrite: (input: AgentBrowserWrite) => browserWrite({ ...input, login }) }),
+    ...(browserOutline === undefined ? {} : { browserOutline: (input: AgentBrowserOutline) => browserOutline({ ...input, login }) }),
   };
 }
 
@@ -877,6 +888,28 @@ export function tunnelChannel(tunnels: AgentTunnels): AgentChannel {
       }
       throw new AppError('source_unreachable', 'the agent ended without an answer', { code: 'agent.answer_broken' });
     },
+    async browserOutline(input) {
+      const pages: AgentPageOutline[] = [];
+      for await (const frame of tunnels.dispatch({
+        organisationId: input.organisationId, poolId: input.agentPoolId, kind: 'browser.outline', timeoutMs: input.timeoutMs, signal: input.signal,
+        payload: { connectionId: input.connectionId, origins: input.origins, signIn: input.signIn, urls: input.urls, sampleRows: input.sampleRows },
+        ...(input.login === undefined || !input.sealLogin ? {} : { seal: { connectionId: input.connectionId, ...input.login } }),
+      })) {
+        if (frame.type === 'rows') {
+          for (const r of frame.rows) {
+            const failure = r['failure'] as { reason?: unknown; httpStatus?: unknown } | undefined;
+            pages.push({
+              url: String(r['url']),
+              outline: r['outline'] !== null && typeof r['outline'] === 'object' ? r['outline'] as Record<string, unknown> : null,
+              failure: failure === undefined ? null : { reason: String(failure.reason ?? 'failed').slice(0, 40), ...(typeof failure.httpStatus === 'number' ? { status: failure.httpStatus } : {}) },
+            });
+          }
+        }
+        if (frame.type === 'error') throw browserFailure(frame, input.signIn.length);
+        if (frame.type === 'done') return pages;
+      }
+      throw new AppError('source_unreachable', 'the agent ended without an answer', { code: 'agent.answer_broken' });
+    },
     async files(input) {
       const op = input.operation;
       return fileFrames(tunnels.dispatch({
@@ -945,6 +978,9 @@ function readOf(op: Extract<AgentFiles['operation'], { kind: 'read' }>): Record<
 }
 
 export const NO_AGENT_TUNNEL: AgentChannel = {
+  async browserOutline() {
+    throw new AppError('source_unreachable', 'no Silo Agent of the connection\'s pool is connected', { code: 'agent.unavailable' });
+  },
   async browser() {
     throw new AppError('source_unreachable', 'no Silo Agent of the connection\'s pool is connected', { code: 'agent.unavailable' });
   },

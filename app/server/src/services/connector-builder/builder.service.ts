@@ -71,6 +71,9 @@ import { draftFromOpenApi, parseOpenApi } from './openapi.service.ts';
 import { importGraphql, importWsdl } from '../visual-builder/import.service.ts';
 import { importOdataMetadata } from '../visual-builder/odataImport.service.ts';
 import { draftFromNotifications, type EmailDraftCounts } from './emailDraft.service.ts';
+import { candidatePages, manifestFrom, objectsFrom, pagesStub, signInFrom } from './pages.service.ts';
+import { outlineBrowserPages } from '../../contracts/connect-runtime/browserOutline.contract.ts';
+import type { BrowserStep } from '../../contracts/connect/browserSteps.contract.ts';
 import type { ManifestObject } from '../../contracts/connect/manifest.contract.ts';
 import { proposeMapping, reconcileObject, type ReconcileFindings } from './reconcile.service.ts';
 
@@ -138,6 +141,8 @@ interface ParseFindings {
   fetched?: { input: 'url' | 'base_url'; url: string; truncated: boolean } | undefined;
   /** Walkthrough, 6 Dec 2026: the OpenAPI description itself, so reading it again compiles it with every fix since. */
   description?: string | undefined;
+  /** D327, limit 8: a system's own pages: its address, and once they were seen, what was found there. */
+  pages?: { address: string; explored: boolean; outlined?: number; tables?: number; signIn?: 'form' | 'none'; otp?: boolean } | undefined;
 }
 
 interface WrittenFindings {
@@ -813,6 +818,46 @@ export function createConnectorBuilder(deps: BuilderDeps) {
     if (rebuild !== undefined) rebuild.candidate = saved.id;
   }
 
+  /**
+   * D327, limit 8: the connector written from the system's own pages. The first page outlined as it
+   * comes (its sign-in found there); then, signed in with the login set on the sandbox, the page it
+   * lands on and those its menus lead to; each table there an object (pages.service.ts). Saved as a
+   * version the sandbox moves to; the build then reads, tests and proposes it as any other.
+   */
+  async function explorePages(ctx: Call, connectionId: string, connection: ConnectionView, current: { id: string; version: string; manifest: Manifest },
+    parse: ParseFindings, key: string): Promise<{ id: string; version: string; manifest: Manifest }> {
+    const outline = async (signIn: BrowserStep[], urls: string[]) => (await deps.services.call(outlineBrowserPages, {
+      params: { connectionId }, body: { signIn, urls, sampleRows: 10 },
+    }, { ...ctx, timeoutMs: 270_000 })).pages;
+    const seen = (pages: Awaited<ReturnType<typeof outline>>) => pages.flatMap((p) => (p.outline === null ? [] : [p.outline]));
+    const first = await outline([], ['/']);
+    if (seen(first).length === 0) {
+      throw new AppError('source_unreachable', `the system's address did not load through the agent (${first[0]?.failure?.reason ?? 'no page'})`, {
+        code: 'build.pages_unreachable', details: { reason: first[0]?.failure?.reason ?? 'none' },
+      });
+    }
+    const address = parse.pages!.address;
+    const signIn = signInFrom(seen(first), address);
+    const steps = signIn?.steps ?? [];
+    const landing = seen(await outline(steps, ['/']));
+    const candidates = candidatePages(landing, address);
+    const visited = candidates.length === 0 ? [] : await outline(steps, candidates.map((c) => c.path));
+    const pages = [...landing, ...visited.flatMap((p, i) => (p.outline === null ? [] : [{ ...p.outline, linkText: candidates[i]?.text ?? '' }]))];
+    const { objects, notes } = objectsFrom(pages, address);
+    if (objects.length === 0) {
+      throw new AppError('validation', 'no list of records was found on its pages: record a session in its pages instead (Connector code)', {
+        code: 'build.pages_no_tables', details: { outlined: pages.length },
+      });
+    }
+    const manifest = manifestFrom(current.manifest.identity, address, signIn, objects);
+    const saved = await saveAndFollow(ctx, connectionId, connection.connectorId, manifest, derivedKey(key, 'pages'));
+    await record(ctx, connectionId, saved.id, 'parse', 'completed', {
+      ...parse, objects: objects.length, fields: objects.reduce((n, o) => n + o.fields.length, 0), notes: notes.slice(0, 100),
+      pages: { address: parse.pages!.address, explored: true, outlined: pages.length, tables: objects.length, signIn: signIn === undefined ? 'none' : 'form', otp: signIn?.otp ?? false },
+    }, null);
+    return saved;
+  }
+
   /** Probe, reconcile, conform and propose (spec 16.3), after the reply. */
   async function pipeline(ctx: Call, connectionId: string, key: string, signal: AbortSignal): Promise<void> {
     let stage: BuildStage = 'probe';
@@ -822,7 +867,18 @@ export function createConnectorBuilder(deps: BuilderDeps) {
     const rebuild = rebuilds.get(connectionId);
     let current = rebuild === undefined ? await manifestOf(ctx, connection) : await versionOf(ctx, connection, rebuild.candidate);
     try {
-      const parse = parseOf(await rowsOf(ctx, connectionId));
+      let parse = parseOf(await rowsOf(ctx, connectionId));
+      // D327, limit 8: a system's pages, seen through its agent once its login is set, written into its connector first.
+      if (parse.pages !== undefined && !parse.pages.explored) {
+        try {
+          current = await explorePages(ctx, connectionId, connection, current, parse, key);
+        } catch (error) {
+          if (!isAppError(error)) throw error;
+          await record(ctx, connectionId, current.id, 'probe', 'failed', { pages: true }, { code: error.code, message: error.message.slice(0, 500) });
+          return;
+        }
+        parse = parseOf(await rowsOf(ctx, connectionId));
+      }
       if (parse.described === true && current.manifest.protocol.kind === 'email') {
         await emailPipeline(ctx, connectionId, connection, current, parse.email);
         return;
@@ -2460,7 +2516,14 @@ export function createConnectorBuilder(deps: BuilderDeps) {
       let document: { objects: unknown[] } & Record<string, unknown>;
       let written: Awaited<ReturnType<typeof writeFromDocumentation>> | undefined;
       const model = documentation.kind === 'text';
-      if (documentation.kind === 'text') {
+      if (documentation.kind === 'pages') {
+        // D327, limit 8: a system with only web pages: drafted to be signed in to through its agent, written once its pages are seen.
+        if (input.baseUrl === undefined) throw new AppError('validation', 'a system\'s pages are reached at its address: give it', { code: 'build.base_url_required', details: { stage: 'parse' } });
+        if (input.sandbox.agentPoolId === undefined) {
+          throw new AppError('validation', 'a system\'s pages are reached through a Silo Agent on its network: choose the agent', { code: 'build.agent_required', details: { stage: 'parse' } });
+        }
+        document = pagesStub({ name: input.name, provider: input.provider ?? input.name, version: RELEASE }, input.baseUrl) as never;
+      } else if (documentation.kind === 'text') {
         // D364: documentation for people: the model writes the manifest itself; D368: from the whole section an address is in.
         const source = page === undefined ? { pasted: documentation } : { section: await readSection(ctx, page, say) };
         written = await writeFromDocumentation(ctx, { name: input.name, provider: input.provider, baseUrl: input.baseUrl }, source, say);
@@ -2515,6 +2578,7 @@ export function createConnectorBuilder(deps: BuilderDeps) {
         ...(written === undefined ? {} : { documentation: written.documentation, written: written.findings }),
         ...(fetched === undefined ? {} : { fetched }),
         ...(description === undefined ? {} : { description }),
+        ...(documentation.kind === 'pages' ? { described: true as const, pages: { address: input.baseUrl!, explored: false } } : {}),
       };
       await record(ctx, sandbox.id, saved.id, 'parse', 'completed', findings, null);
       await inTransaction(control, ctx.request, (db) => recordConnectEvent(db, {

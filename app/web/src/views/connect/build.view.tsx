@@ -54,6 +54,11 @@ function stopped(stage: Stage | undefined, provider: string): string {
   const errors = (stage?.errors ?? null) as { code?: string } | null;
   const code = errors?.code ?? 'build.internal';
   if (code === 'build.probe_empty') return `None of its objects could be read from ${provider}.`;
+  // D327: a system's own pages, seen through its Silo Agent.
+  if (code === 'build.pages_unreachable') return `Its address did not load through your Silo Agent. Check the agent is connected, its host has a browser named in its settings, and the address is among its targets.`;
+  if (code === 'build.pages_no_tables') return `No list of records was found on ${provider}'s pages. Record a session in them instead: Connector code, Start from a recording.`;
+  if (code === 'credential.missing') return `Its pages ask for a login: set its user name and password in Settings and credentials, then read it again.`;
+  if (code === 'browser.expectation' || code === 'source.auth') return `${provider} did not accept the login: check its user name and password (and its authenticator secret, if it asks for a code), then read it again.`;
   if (code === 'build.all_left_out') return `Everything it reads needs a scope this connection connects without, as you chose. Once ${provider} allows it, press Ask for it again in Settings and credentials, then sign in or set it up again.`;
   if (code === 'build.conformance_timeout') return 'Its tests did not finish in time.';
   if (code === 'build.running') return 'It is already being read.';

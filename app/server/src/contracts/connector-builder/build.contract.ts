@@ -60,6 +60,11 @@ export const documentation = z.discriminatedUnion('kind', [
   z.strictObject({ kind: z.literal('url'), url: z.url({ protocol: /^https?$/ }).max(2_000) }),
   /** The base URL alone (16.3 input 3): its well-known description addresses are tried; a live credential follows at the probe. */
   z.strictObject({ kind: z.literal('base_url') }),
+  /**
+   * D327, limit 8: a system with only web pages (its base URL, reached through the organisation's Silo Agent, which the
+   * sandbox names): drafted to be signed in to, then written from the pages the agent sees once its login is set.
+   */
+  z.strictObject({ kind: z.literal('pages') }),
 ]);
 export type Documentation = z.infer<typeof documentation>;
 
@@ -117,6 +122,8 @@ export const draftConnector = defineContract({
       name: z.string().trim().min(1).max(200),
       owningScopeId: z.uuid(),
       parameters: z.record(z.string(), z.string().max(1_000)).optional(),
+      /** D327: the Silo Agent pool a system reached through the agent (its web pages) is reached by. */
+      agentPoolId: z.uuid().optional(),
     }),
   }),
   response: buildView,

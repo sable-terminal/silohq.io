@@ -339,6 +339,8 @@ func run(parent context.Context, logger *slog.Logger, args []string) error {
 		"sftp.write":  sftpServers.Write,
 		// Screen scraping (D327): a recorded browser session's reads, and its writes on their grant.
 		"browser.run": browsers.Run,
+		// What Silo writes a browser connector from: the outline of pages the agent reaches (D327).
+		"browser.outline": browsers.Outline,
 	}
 	// Discovery (spec 10.5), where this build has it and the host has not switched it off.
 	scans, err := newDiscovery(c, id, logger, servers, brokers)

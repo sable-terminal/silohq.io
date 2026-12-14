@@ -9,6 +9,17 @@ import { existsSync } from 'node:fs';
 import { createServer, type Server } from 'node:http';
 import { after, before, describe, test } from 'node:test';
 import { createHmac, createPrivateKey } from 'node:crypto';
+import { readObject } from '../../src/contracts/connect-runtime/read.contract.ts';
+import { getManifestVersion } from '../../src/contracts/connect-registry/connector.contract.ts';
+import { draftConnector, getBuild, probeBuild } from '../../src/contracts/connector-builder/build.contract.ts';
+import { manifestSchema } from '../../src/contracts/connect/manifest.contract.ts';
+import { charge } from '../../src/contracts/metering/charge.contract.ts';
+import { route } from '../../src/infra/http.infra.ts';
+import { defineService } from '../../src/infra/service.infra.ts';
+import { service as conformanceService } from '../../src/routes/conformance/index.route.ts';
+import { service as builderService } from '../../src/routes/connector-builder/index.route.ts';
+import { service as ontologyService } from '../../src/routes/ontology/index.route.ts';
+import { service as inferenceService } from '../../src/routes/schema-inference/index.route.ts';
 import { prepareWrites, writeRecords } from '../../src/contracts/connect-runtime/write.contract.ts';
 import { getConnectorSetup } from '../../src/contracts/connect-registry/connector.contract.ts';
 import { getConnection } from '../../src/contracts/connect-registry/connection.contract.ts';
@@ -93,6 +104,14 @@ function serve(): Promise<void> {
       req.on('data', (c: Buffer) => { body += c.toString(); });
       req.on('end', () => then(new URLSearchParams(body)));
     };
+    if (url.pathname === '/app' || url.pathname === '/app/') {
+      res.end(page(`<h1>Ledger</h1><nav><a href="/app/orders?branch=north">Orders</a> <a href="/app/orders/export">Exports</a> <a href="/app/logout">Sign out</a></nav>`));
+      return;
+    }
+    if (url.pathname === '/app/logout') {
+      res.writeHead(303, { 'Set-Cookie': 's=; Path=/; Max-Age=0', Location: '/app/login' }).end();
+      return;
+    }
     if (url.pathname === '/app/orders/export') {
       res.end(page('<a href="/app/orders.csv">Export to CSV</a>'));
       return;
@@ -247,6 +266,64 @@ describe('screen scraping through the Silo Agent (D327)', { skip: !hasGo || brow
       [['orders', 2, 6, ['create', 'update']], ['exports', 2, null, []]]);
     assert.ok(!JSON.stringify(setup).includes('ledger-secret') && !JSON.stringify(setup).includes(OTP_SEED));
     assert.deepEqual(setup.params.map((p) => p.name), ['branch'], 'a parameter the steps fill in is asked for');
+  });
+
+  test('Silo writes the connector from the pages it sees through the agent, then reads it as any other (limit 8)', async () => {
+    const { cell, root } = source;
+    const fakeMetering = defineService({
+      name: 'metering', needs: { redis: ['data'] },
+      create: () => ({
+        routes: [route(charge, {
+          async handle() {
+            return { charged: true as const, transactionId: '1', operation: 'connector_generation' as const, pool: 'tokens' as const, weight: '6', source: 'allowance' as const };
+          },
+          resultRef: () => uuidv7(),
+          async replay() {
+            return { charged: true as const, transactionId: '1', operation: 'connector_generation' as const, pool: 'tokens' as const, weight: '6', source: 'allowance' as const };
+          },
+        })],
+      }),
+    });
+    await cell.start(conformanceService, 'conformance', 'test_app');
+    await cell.start(inferenceService, 'schema-inference', 'test_app');
+    await cell.start(fakeMetering, 'metering', 'test_app', { DURABLE_BUS: 'jetstream', NATS_DURABLE_URL: 'nats://127.0.0.1:1' });
+    await cell.start(ontologyService, 'ontology', 'test_app');
+    await cell.start(builderService, 'connector-builder', 'test_app');
+    const gateway = cell.client('gateway');
+    // A system with only web pages, reached through the organisation's agent.
+    const drafted = await gateway.call(draftConnector, {
+      body: {
+        name: 'Ledger pages', slug: `ledger-pages-${uuidv7().slice(-6)}`, provider: 'Example', baseUrl: base,
+        documentation: { kind: 'pages' }, sandbox: { name: 'Ledger pages', owningScopeId: cell.scopes['engineering']!, agentPoolId: source.poolId },
+      },
+    }, { ...cell.as(root), idempotencyKey: uuidv7() });
+    assert.deepEqual([drafted.stage, drafted.status], ['parse', 'completed']);
+    await gateway.call(setConnectionSecrets, {
+      params: { connectionId: drafted.connectionId }, body: { values: { username: 'clerk', password: 'ledger-secret', otp: OTP_SEED } },
+    }, cell.as(root));
+    await gateway.call(probeBuild, { params: { connectionId: drafted.connectionId } }, { ...cell.as(root), idempotencyKey: uuidv7() });
+    let build = drafted;
+    for (let i = 0; i < 1_800 && (build.running || build.stage === 'parse'); i++) {
+      await new Promise((resolve) => setTimeout(resolve, 100));
+      build = await gateway.call(getBuild, { params: { connectionId: drafted.connectionId } }, cell.as(root));
+    }
+    assert.ok(build.stages.every((st) => st.status !== 'failed'), JSON.stringify(build.stages.map((st) => [st.stage, st.status, st.errors])) + source.logs.slice(-5).join(''));
+    // What Silo wrote: the sign-in from the login form (a one-time code field among its fields), each list an object.
+    const written = await gateway.call(getManifestVersion, { params: { connectorId: build.connectorId, versionId: build.manifest.id } }, cell.as(root));
+    const manifest = manifestSchema.parse(written.document);
+    assert.equal(manifest.protocol.kind, 'browser');
+    const signIn = manifest.protocol.kind === 'browser' ? manifest.protocol.signIn : [];
+    assert.deepEqual(signIn.map((st) => [st.do, 'login' in st ? st.login ?? null : null]),
+      [['goto', null], ['fill', 'username'], ['fill', 'password'], ['fill', 'otp'], ['click', null], ['expect', null]]);
+    const orders = manifest.objects.find((o) => o.fields.some((f) => f.name === 'order_no'))!;
+    assert.deepEqual(orders.fields.map((f) => [f.name, f.type, f.format ?? null]),
+      [['order_no', 'string', null], ['customer', 'string', null], ['total', 'number', null], ['placed', 'date', 'dmy'], ['active', 'boolean', null]]);
+    assert.deepEqual(orders.identifier, ['order_no']);
+    // And reads it, as any connector.
+    const read = await cell.client('executor').call(readObject, {
+      body: { connectionId: drafted.connectionId, reason: 'probe', step: { object: orders.name, fields: ['order_no', 'total', 'placed'], filters: [{ field: 'order_no', op: 'eq', value: 'SO-1' }], sort: [] } },
+    }, cell.as(root));
+    assert.deepEqual((read as { rows: unknown[] }).rows, [{ order_no: 'SO-1', total: 1234.5, placed: '2026-12-14' }]);
   });
 
   test('a login the system does not accept fails at the sign-in step that checks it', async () => {

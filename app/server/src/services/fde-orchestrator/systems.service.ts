@@ -23,7 +23,7 @@ import { uuidv7 } from '../../utils/id.util.ts';
 import { nowOf, recordEvent, type Context, type FdeDeps } from './deps.service.ts';
 import { loadEngagement } from './engagements.service.ts';
 
-export type SystemDocumentation = Exclude<Documentation, { kind: 'email' | 'base_url' }>;
+export type SystemDocumentation = Exclude<Documentation, { kind: 'email' | 'base_url' | 'pages' }>;
 
 /** The documentation as the builder takes it. */
 export function documentationOf(s: FdeEngagementSystem): SystemDocumentation {

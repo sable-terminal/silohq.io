@@ -47,9 +47,9 @@ export const browserStep = z.discriminatedUnion('do', [
   z.strictObject({ do: z.literal('select'), ...at, value: template.optional(), label: template.optional() }),
   z.strictObject({ do: z.literal('check'), ...at, checked: z.union([z.boolean(), template]) }),
   z.strictObject({ do: z.literal('press'), key: z.enum(BROWSER_KEYS), frame: frame.optional(), timeoutMs }),
-  z.strictObject({ do: z.literal('wait'), selector: selector.optional(), frame: selector.optional(), text: narrowing.optional(), gone: z.boolean().optional(), timeoutMs }),
+  z.strictObject({ do: z.literal('wait'), selector: selector.optional(), frame: frame.optional(), text: narrowing.optional(), gone: z.boolean().optional(), timeoutMs }),
   /** It shows now (after waiting): a write's proof that it took, or the run fails. */
-  z.strictObject({ do: z.literal('expect'), selector: selector.optional(), frame: selector.optional(), text: narrowing.optional(), gone: z.boolean().optional(), timeoutMs }),
+  z.strictObject({ do: z.literal('expect'), selector: selector.optional(), frame: frame.optional(), text: narrowing.optional(), gone: z.boolean().optional(), timeoutMs }),
   /** How the dialogs after it are answered (dismissed until a step says accept). */
   z.strictObject({ do: z.literal('dialog'), answer: z.enum(['accept', 'dismiss']) }),
   /** D327, limit 2: the newest window a page opened (waiting for it), or back to the first. A window that closes itself returns to the first. */

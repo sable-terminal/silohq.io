@@ -236,3 +236,37 @@ func TestBrowserWritesOnlyOnItsGrant(t *testing.T) {
 }
 
 func strPtr(s string) *string { return &s }
+
+func TestBrowserOutlinesPagesForSiloToWriteFrom(t *testing.T) {
+	srv, _ := ledgerApp(t)
+	b, sealing := browserHandler(t, "127.0.0.1")
+	// The sign-in page, before anything is known: a form with a password field.
+	out := runWork(t, b.Outline, browserOutline{ConnectionID: testConnID, Origins: []string{srv.URL}, URLs: []string{srv.URL + "/login"}, SampleRows: 3}, newWorkID())
+	page := out[0]["rows"].([]any)[0].(map[string]any)["outline"].(map[string]any)
+	forms := page["forms"].([]any)
+	fields := forms[0].(map[string]any)["fields"].([]any)
+	if len(forms) != 1 || len(fields) != 2 || fields[1].(map[string]any)["type"] != "password" || fields[1].(map[string]any)["selector"] != "#pass" {
+		t.Fatalf("forms %v", forms)
+	}
+	if _, ok := fields[1].(map[string]any)["value"]; ok {
+		t.Fatal("an outline read a field's value")
+	}
+	// Signed in, the orders page: its table, its headers and a few rows.
+	id := newWorkID()
+	out = runWork(t, b.Outline, browserOutline{
+		ConnectionID: testConnID, Origins: []string{srv.URL}, SignIn: signInSteps(srv.URL), URLs: []string{srv.URL + "/orders", srv.URL + "/nowhere"}, SampleRows: 2,
+		Credential: sealSFTP(t, sealing.PublicKey(), map[string]any{"username": "clerk", "password": "s3cret!"}, id),
+	}, id)
+	rows := out[0]["rows"].([]any)
+	table := rows[0].(map[string]any)["outline"].(map[string]any)["tables"].([]any)[0].(map[string]any)
+	if table["selector"] != "#orders" || fmt.Sprint(table["headers"]) != "[Order Total]" || table["rows"] != float64(5) || len(table["sample"].([]any)) != 2 {
+		t.Fatalf("table %v", table)
+	}
+	failed := out[1]["rows"].([]any)[0].(map[string]any)["failure"].(map[string]any)
+	if failed["reason"] != "http_status" || failed["httpStatus"] != float64(404) {
+		t.Fatalf("failure %v", failed)
+	}
+	if out[len(out)-1]["type"] != "done" {
+		t.Fatalf("frames %v", out)
+	}
+}

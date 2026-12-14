@@ -113,8 +113,13 @@ export function NewConnectorDialog({ open, onClose, byHand, codeOnly = false }: 
       case 'email': return { kind, samples: text.split(/\n-{3,}\n/).map((s) => s.trim()).filter(Boolean) };
       case 'url': return { kind, url: url.trim() };
       case 'base_url': return { kind };
+      case 'pages': return { kind };
     }
   };
+  // D327: a system with only web pages is reached through a Silo Agent on its network.
+  const pages = kind === 'pages';
+  const pools = useQuery('listAgentPools', route === 'ai' && pages ? {} : null);
+  const [poolId, setPoolId] = useState('');
   // D368: documentation the model reads (an address, or pasted text) is written in the background, said as it goes.
   const followed = route === 'ai' && (kind === 'url' || kind === 'text');
   const error = route === 'ai' ? (followed ? start.error : draft.error) : create.error;
@@ -131,7 +136,8 @@ export function NewConnectorDialog({ open, onClose, byHand, codeOnly = false }: 
       if (scope === undefined) return;
       const body = {
         name: name.trim(), slug: slugValue, documentation: documentation(),
-        ...(baseUrl.trim() !== '' ? { baseUrl: baseUrl.trim() } : {}), sandbox: { name: name.trim(), owningScopeId: scope },
+        ...(baseUrl.trim() !== '' ? { baseUrl: baseUrl.trim() } : {}),
+        sandbox: { name: name.trim(), owningScopeId: scope, ...(pages && poolId !== '' ? { agentPoolId: poolId } : {}) },
       };
       if (followed) {
         const r = await start.run({ body });
@@ -196,6 +202,16 @@ export function NewConnectorDialog({ open, onClose, byHand, codeOnly = false }: 
             {kind === 'base_url' || kind === 'graphql' || kind === 'odata' ? (
               <TextField label="The system's address" required value={baseUrl} onChange={(e) => setBaseUrl(e.target.value)} placeholder="https://api.example.com" error={fieldError(error, 'baseUrl')} />
             ) : null}
+            {pages ? (
+              <>
+                <TextField label="The address you open it at" required value={baseUrl} onChange={(e) => setBaseUrl(e.target.value)} placeholder="https://erp.example.internal"
+                  hint="As people open it in their browser. Silo reads its pages through your Silo Agent, which signs in with the login you give next." error={fieldError(error, 'baseUrl')} />
+                <SelectField label="Silo Agent" required value={poolId} onChange={(e) => setPoolId(e.target.value)}
+                  placeholder={(pools.data?.pools.length ?? 0) === 0 ? 'No agent yet: set one up in Agents' : 'The agent on its network'}
+                  options={(pools.data?.pools ?? []).map((p) => ({ value: p.id, label: p.name }))}
+                  hint="Its host needs a browser (Chrome, Chromium or Edge) named in the agent's settings, and this system's address among its targets." />
+              </>
+            ) : null}
             {owning.field}
             <details className={styles.disclosure}>
               <summary>Another way to describe it</summary>
@@ -204,8 +220,9 @@ export function NewConnectorDialog({ open, onClose, byHand, codeOnly = false }: 
                   { value: 'url', label: 'The address of its documentation' }, { value: 'text', label: 'Its documentation, pasted' },
                   { value: 'openapi', label: 'An OpenAPI description' }, { value: 'wsdl', label: 'A WSDL (SOAP)' }, { value: 'graphql', label: 'A GraphQL schema' },
                   { value: 'odata', label: 'An OData $metadata document' }, { value: 'email', label: 'Sample emails (a system with no API)' }, { value: 'base_url', label: 'Only its address' },
+                  { value: 'pages', label: 'Only its web pages (no API, database or file)' },
                 ]} />
-                {kind !== 'base_url' && kind !== 'graphql' && kind !== 'odata' ? (
+                {kind !== 'base_url' && kind !== 'graphql' && kind !== 'odata' && !pages ? (
                   <TextField label="The system's address, if the documentation gives none or another" value={baseUrl} onChange={(e) => setBaseUrl(e.target.value)}
                     placeholder="https://api.example.com" error={fieldError(error, 'baseUrl')} />
                 ) : null}
@@ -217,7 +234,8 @@ export function NewConnectorDialog({ open, onClose, byHand, codeOnly = false }: 
         <FormActions>
           <Button onClick={onClose} disabled={pending}>Cancel</Button>
           <Button type="submit" variant="primary" pending={pending} blocked={route === 'ai' ? (followed ? start.blocked : draft.blocked) : create.blocked}
-            disabled={planRefused || name.trim() === '' || (route === 'visual' && provider.trim() === '') || (route === 'ai' && (!owning.ready || (needsText && text.trim() === '') || (kind === 'url' && url.trim() === '')))}>
+            disabled={planRefused || name.trim() === '' || (route === 'visual' && provider.trim() === '')
+              || (route === 'ai' && (!owning.ready || (needsText && text.trim() === '') || (kind === 'url' && url.trim() === '') || (pages && (baseUrl.trim() === '' || poolId === ''))))}>
             {route === 'ai' ? `Connect ${name.trim() || 'it'}` : 'Create and open the editor'}
           </Button>
         </FormActions>

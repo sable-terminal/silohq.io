@@ -20,6 +20,8 @@ import { createAgentAllowlists } from '../../services/connect-runtime/agentAllow
 import { resolvePhysicalTargets } from '../../contracts/connect-runtime/physical.contract.ts';
 import { resolvePhysicalTargets as resolvePhysical } from '../../services/connect-runtime/physicalTargets.service.ts';
 import { probeIndustrialEndpoint } from '../../contracts/connect-runtime/industrialProbe.contract.ts';
+import { outlineBrowserPages } from '../../contracts/connect-runtime/browserOutline.contract.ts';
+import { outlineBrowserPages as outlinePages } from '../../services/connect-runtime/browserOutline.service.ts';
 import { probeIndustrialEndpoint as probeEndpoint } from '../../services/connect-runtime/industrialProbe.service.ts';
 import { relayController } from '../../controllers/connect-runtime/relay.controller.ts';
 import { startDiscoveryScan } from '../../contracts/connect-runtime/discoveryScan.contract.ts';
@@ -220,6 +222,10 @@ export function createConnectRuntimeService(options: {
           // The nodes a physical Action would write, and their values now (47.3, 47.4), asked by actions.
           route(resolvePhysicalTargets, {
             handle: ({ body }, ctx) => resolvePhysical(runtime, { request: ctx.request, correlationId: ctx.correlationId, signal: ctx.signal }, body),
+          }),
+          // D327: pages outlined through a browser connection's agent, for connector-builder to write its connector from.
+          route(outlineBrowserPages, {
+            handle: ({ params, body }, ctx) => outlinePages(runtime, { request: ctx.request, correlationId: ctx.correlationId, signal: ctx.signal }, params.connectionId, body),
           }),
           // An OPC UA endpoint's verification (spec 20.3), asked by connect-registry.
           route(probeIndustrialEndpoint, {
