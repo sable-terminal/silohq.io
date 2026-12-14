@@ -19,10 +19,11 @@ const OPERATION: Record<string, string> = { create: 'Making a record', update: '
 
 /** A step as a person reads it. */
 export function sayStep(step: Step): string {
-  const where = 'selector' in step && step.selector !== undefined ? step.text !== undefined ? `"${step.text}" (${step.selector})` : step.selector : '';
+  const inFrame = 'frame' in step && step.frame !== undefined ? ` in the frame ${Array.isArray(step.frame) ? step.frame.join(' › ') : step.frame}` : '';
+  const where = ('selector' in step && step.selector !== undefined ? step.text !== undefined ? `"${step.text}" (${step.selector})` : step.selector : '') + inFrame;
   switch (step.do) {
     case 'goto': return `Open ${step.url}`;
-    case 'fill': return step.login !== undefined ? `Type the login's ${step.login === 'username' ? 'user name' : 'password'} into ${where}` : `Type "${step.value ?? ''}" into ${where}`;
+    case 'fill': return step.login !== undefined ? `Type the login's ${step.login === 'username' ? 'user name' : step.login === 'otp' ? 'one-time code' : 'password'} into ${where}` : `Type "${step.value ?? ''}" into ${where}`;
     case 'click': return `Click ${where}`;
     case 'select': return `Choose "${step.label ?? step.value ?? ''}" in ${where}`;
     case 'check': return `${step.checked === true ? 'Tick' : step.checked === false ? 'Clear' : `Set (${String(step.checked)})`} ${where}`;
@@ -33,6 +34,9 @@ export function sayStep(step: Step): string {
     case 'table': return `Read the records in the table ${where}: ${Object.entries(step.columns).map(([f, c]) => `${f} from "${c.column}"`).join(', ')}${step.next !== undefined ? `, page after page (${step.next.selector})` : ''}`;
     case 'list': return `Read a record from each ${where}: ${Object.keys(step.fields).join(', ')}${step.next !== undefined ? `, page after page (${step.next.selector})` : ''}`;
     case 'read': return `Read ${step.field} from ${where}`;
+    case 'window': return step.which === 'newest' ? 'Go to the window the page opened' : 'Go back to the first window';
+    case 'upload': return `Put the file ${step.name} in ${where}`;
+    case 'download': return `Download the ${step.format === 'csv' ? 'CSV' : 'JSON Lines'} file ${where} gives, and read its records`;
   }
 }
 

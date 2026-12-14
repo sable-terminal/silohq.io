@@ -94,11 +94,15 @@ func (b *Browser) Run(ctx context.Context, payload json.RawMessage, emit Emit) e
 			return emit(protocol.NewError(protocol.Integrity, ""))
 		}
 		for i, st := range statements {
-			if st.Key == "" || (st.SignIn && i != 0) || web.Validate(st.Steps, !st.SignIn) != nil {
+			place := web.PlaceWrite
+			if st.SignIn {
+				place = web.PlaceSignIn
+			}
+			if st.Key == "" || (st.SignIn && i != 0) || web.Validate(st.Steps, place) != nil {
 				return emit(protocol.NewError(protocol.Integrity, ""))
 			}
 		}
-	} else if web.Validate(w.SignIn, false) != nil || web.Validate(w.Steps, true) != nil || w.MaxRows < 1 {
+	} else if web.Validate(w.SignIn, web.PlaceSignIn) != nil || web.Validate(w.Steps, web.PlaceRead) != nil || w.MaxRows < 1 {
 		return emit(protocol.NewError(protocol.Integrity, ""))
 	}
 	if b.runner == nil {
@@ -191,6 +195,17 @@ func (b *Browser) read(ctx context.Context, s *web.Session, w browserRun, emit E
 	}
 	err := s.Run(ctx, w.Steps, len(w.SignIn), func(rows []map[string]any) bool {
 		for _, row := range rows {
+			// A downloaded file's chunk goes up on its own, and is no record (its step bounds its size).
+			if _, file := row["$file"]; file {
+				if !flush() {
+					return false
+				}
+				sendErr = emit(protocol.Rows{Type: "rows", Rows: []map[string]any{row}})
+				if sendErr != nil {
+					return false
+				}
+				continue
+			}
 			if count == w.MaxRows {
 				truncated = true
 				return false

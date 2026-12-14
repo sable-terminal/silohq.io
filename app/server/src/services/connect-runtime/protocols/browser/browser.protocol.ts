@@ -15,7 +15,8 @@ import type { PushdownSplit } from '../../../../contracts/connect/step.contract.
 import { displayValue } from '../../../../utils/displayValue.util.ts';
 import { AppError } from '../../../../utils/errors.util.ts';
 import type { AgentBrowserStep } from '../../agent.service.ts';
-import { coerce, rowsBound, type ProtocolEngine, type ReadContext, type Row } from '../../engine.service.ts';
+import { coerce, getPath, rowsBound, type ProtocolEngine, type ReadContext, type Row } from '../../engine.service.ts';
+import { parseDelimited } from '../../../../utils/delimited.util.ts';
 
 /** What a step's placeholders are filled from. */
 export interface StepScope {
@@ -70,6 +71,11 @@ export function filledSteps(steps: readonly BrowserStep[], scope: StepScope, bas
     if ((step.do === 'fill' || step.do === 'select') && step.value !== undefined) out['value'] = fill(step.value, scope, false);
     if (step.do === 'select' && step.label !== undefined) out['label'] = fill(step.label, scope, false);
     if ('text' in step && step.text !== undefined) out['text'] = fill(step.text, scope, false);
+    if (step.do === 'upload') {
+      out['name'] = fill(step.name, scope, false);
+      if (step.content !== undefined) out['content'] = fill(step.content, scope, false);
+      if (step.contentBase64 !== undefined) out['contentBase64'] = fill(step.contentBase64, scope, false);
+    }
     if (step.do === 'check' && typeof step.checked === 'string') {
       const v = fill(step.checked, scope, false).trim().toLowerCase();
       if (!['true', 'false', '1', '0', 'yes', 'no'].includes(v)) {
@@ -98,6 +104,42 @@ function lookupOf(object: ManifestObject, source: BrowserSource, native: Pushdow
   return String(only.value);
 }
 
+/** D327, limit 3: a downloaded file, from its chunks in order (a gap or overlap refused), as records. */
+function fileRecords(rows: readonly Record<string, unknown>[], step: Extract<BrowserStep, { do: 'download' }>): Record<string, unknown>[] {
+  const chunks: Buffer[] = [];
+  let at = 0;
+  let name = '';
+  for (const r of rows) {
+    if (typeof r['$file'] !== 'string' || r['$offset'] !== at || typeof r['$data'] !== 'string') {
+      throw new AppError('integrity', 'the agent sent the downloaded file out of order', { code: 'agent.answer_broken' });
+    }
+    name = r['$file'];
+    const chunk = Buffer.from(r['$data'], 'base64');
+    chunks.push(chunk);
+    at += chunk.length;
+  }
+  if (chunks.length === 0) throw new AppError('integrity', 'the agent sent no downloaded file', { code: 'agent.answer_broken' });
+  const bytes = Buffer.concat(chunks);
+  if (step.format === 'csv') {
+    return parseDelimited(bytes, step.delimiter).rows.map((row) => Object.fromEntries(Object.entries(row).map(([k, v]) => [k, v === '' ? null : v])));
+  }
+  const records: Record<string, unknown>[] = [];
+  bytes.toString('utf8').replace(/^\uFEFF/, '').split(/\r?\n/).forEach((line, i) => {
+    if (line.trim() === '') return;
+    let value: unknown;
+    try {
+      value = JSON.parse(line);
+    } catch {
+      value = undefined;
+    }
+    if (value === null || typeof value !== 'object' || Array.isArray(value)) {
+      throw new AppError('validation', `line ${i + 1} of ${name.slice(0, 100)} is not a JSON object`, { code: 'browser.download_line', details: { line: i + 1 } });
+    }
+    records.push(value as Record<string, unknown>);
+  });
+  return records;
+}
+
 /** The session's own bound: the read's time left, at least a second. */
 const timeLeft = (ctx: ReadContext) => Math.max(1_000, Math.floor(ctx.deadline - performance.now()));
 
@@ -120,12 +162,16 @@ export const browserEngine: ProtocolEngine = {
       steps: filledSteps(identifier === undefined ? source.steps : source.record!, { params: ctx.params, identifier }, manifest.transport.baseUrl),
       maxRows: ctx.maxRows + 1, timeoutMs: timeLeft(ctx), signal: ctx.signal, sealLogin: manifest.auth.strategy !== 'none',
     });
-    if (out.truncated || out.rows.length > ctx.maxRows) throw rowsBound(ctx);
+    // A downloaded file: its chunks, in order, then its records as CSV or JSON Lines.
+    const steps = identifier === undefined ? source.steps : source.record!;
+    const download = steps.find((s) => s.do === 'download');
+    const records = download === undefined ? out.rows : fileRecords(out.rows, download);
+    if (out.truncated || records.length > ctx.maxRows) throw rowsBound(ctx);
     ctx.stats.pages += 1;
-    return out.rows.map((record) => {
+    return records.map((record) => {
       ctx.stats.sourceRows += 1;
       const row: Row = {};
-      for (const field of fields) row[field.name] = coerce(displayValue(record[field.path ?? field.name], field.type, field.format), field.type, ctx.stats);
+      for (const field of fields) row[field.name] = coerce(displayValue(download === undefined ? record[field.path ?? field.name] : getPath(record, field.path ?? field.name), field.type, field.format), field.type, ctx.stats);
       return row;
     });
   },

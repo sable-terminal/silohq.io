@@ -3,8 +3,12 @@
 
 const login = {
   strategy: 'username_password',
-  fields: [{ name: 'username', kind: 'public', label: 'User', role: 'username' }, { name: 'password', kind: 'secret', label: 'Password', role: 'password' }],
+  fields: [{ name: 'username', kind: 'public', label: 'User', role: 'username' }, { name: 'password', kind: 'secret', label: 'Password', role: 'password' },
+    { name: 'otp', kind: 'secret', label: 'Authenticator secret', role: 'otp_secret' }],
 };
+
+/** RFC 6238's SHA-1 secret, as an authenticator takes it. */
+export const OTP_SEED = 'GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ';
 
 export const browserManifest = (base: string, overrides: Record<string, unknown> = {}) => ({
   schemaVersion: '1', identity: { name: 'Ledger', provider: 'Example', version: '1.0.0' },
@@ -13,6 +17,7 @@ export const browserManifest = (base: string, overrides: Record<string, unknown>
     kind: 'browser',
     signIn: [
       { do: 'goto', url: '/login' }, { do: 'fill', selector: '#user', login: 'username' }, { do: 'fill', selector: '#pass', login: 'password' },
+      { do: 'fill', selector: '#code', login: 'otp' },
       { do: 'click', selector: 'button', text: 'Sign in' }, { do: 'expect', selector: 'h1', text: 'Orders', timeoutMs: 3000 },
     ],
   },
@@ -57,6 +62,11 @@ export const browserManifest = (base: string, overrides: Record<string, unknown>
       bounds: { maxRows: 10 },
     },
     ...overrides,
+  }, {
+    // The same orders, from the system's own export.
+    name: 'exports', identifier: ['id'],
+    fields: [{ name: 'id', type: 'string', path: 'Order No' }, { name: 'total', type: 'number', path: 'Total' }],
+    source: { kind: 'browser', steps: [{ do: 'goto', url: '/orders/export' }, { do: 'download', selector: 'a', text: 'Export', format: 'csv' }] },
   }],
 });
 

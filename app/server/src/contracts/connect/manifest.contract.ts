@@ -241,7 +241,9 @@ const parameter = z.strictObject({
   pattern: z.string().max(200).optional(),
 });
 
-const FIELD_ROLES = ['username', 'password', 'token', 'api_key', 'client_id', 'client_secret', 'private_key', 'passphrase', 'other'] as const;
+const FIELD_ROLES = ['username', 'password', 'token', 'api_key', 'client_id', 'client_secret', 'private_key', 'passphrase',
+  // D327: an authenticator's secret (its base32 seed, or the otpauth:// URI it is set up from), for a browser login's one-time codes.
+  'otp_secret', 'other'] as const;
 
 const authField = z.strictObject({
   name,

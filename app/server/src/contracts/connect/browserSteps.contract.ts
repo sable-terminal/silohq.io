@@ -20,7 +20,7 @@ export const BROWSER_KEYS = ['Enter', 'Tab', 'Escape', 'Backspace', 'Delete', 'A
 /** Why the agent says a step failed (agent/internal/browser/steps.go). */
 export const BROWSER_STEP_REASONS = ['not_found', 'not_visible', 'disabled', 'covered', 'not_editable', 'option_missing', 'not_checked',
   'column_missing', 'selector', 'expectation', 'navigation', 'http_status', 'blocked', 'read_only', 'login', 'page_unchanged', 'too_large',
-  'crashed', 'timeout'] as const;
+  'crashed', 'timeout', 'not_a_frame', 'no_window', 'window_gone', 'no_download'] as const;
 export type BrowserStepReason = (typeof BROWSER_STEP_REASONS)[number];
 
 /** Why a session could not run at all: the agent's host has no browser, or it would not start. */
@@ -33,22 +33,34 @@ const timeoutMs = z.int().min(100).max(120_000).optional();
 /** Text a step types, chooses or looks for, with placeholders. */
 const template = z.string().max(65_536);
 const narrowing = z.string().min(1).max(1_000);
-const at = { selector, frame: selector.optional(), text: narrowing.optional(), timeoutMs };
+/** The frames an element is in, outermost first: one selector, or a chain (a frameset's frames, a frame of another site's). */
+const frame = z.union([selector, z.array(selector).min(1).max(5)]);
+const at = { selector, frame: frame.optional(), text: narrowing.optional(), timeoutMs };
 const next = z.strictObject({ selector, text: narrowing.optional(), maxPages: z.int().min(1).max(1_000).optional() });
 
 export const browserStep = z.discriminatedUnion('do', [
   /** A page of the connection's: a path under its base URL, or a URL of one of its origins. */
   z.strictObject({ do: z.literal('goto'), url: z.string().min(1).max(8_192), timeoutMs }),
-  z.strictObject({ do: z.literal('fill'), ...at, value: template.optional(), login: z.enum(['username', 'password']).optional() }),
+  /** login: the login's username, password, or (D327, limit 4) the one-time code its authenticator secret gives now. */
+  z.strictObject({ do: z.literal('fill'), ...at, value: template.optional(), login: z.enum(['username', 'password', 'otp']).optional() }),
   z.strictObject({ do: z.literal('click'), ...at }),
   z.strictObject({ do: z.literal('select'), ...at, value: template.optional(), label: template.optional() }),
   z.strictObject({ do: z.literal('check'), ...at, checked: z.union([z.boolean(), template]) }),
-  z.strictObject({ do: z.literal('press'), key: z.enum(BROWSER_KEYS), timeoutMs }),
+  z.strictObject({ do: z.literal('press'), key: z.enum(BROWSER_KEYS), frame: frame.optional(), timeoutMs }),
   z.strictObject({ do: z.literal('wait'), selector: selector.optional(), frame: selector.optional(), text: narrowing.optional(), gone: z.boolean().optional(), timeoutMs }),
   /** It shows now (after waiting): a write's proof that it took, or the run fails. */
   z.strictObject({ do: z.literal('expect'), selector: selector.optional(), frame: selector.optional(), text: narrowing.optional(), gone: z.boolean().optional(), timeoutMs }),
   /** How the dialogs after it are answered (dismissed until a step says accept). */
   z.strictObject({ do: z.literal('dialog'), answer: z.enum(['accept', 'dismiss']) }),
+  /** D327, limit 2: the newest window a page opened (waiting for it), or back to the first. A window that closes itself returns to the first. */
+  z.strictObject({ do: z.literal('window'), which: z.enum(['newest', 'first']), timeoutMs }),
+  /** D327, limit 3, a write's only: a file put in a file field, its content text or base64 ({values.x}), at most 2 MB. */
+  z.strictObject({ do: z.literal('upload'), ...at, name: z.string().min(1).max(200), content: template.optional(), contentBase64: z.string().max(2_900_000).optional() }),
+  /** D327, limit 3, a read's only: the file an export link or button gives, its records read from it as CSV or JSON Lines. */
+  z.strictObject({
+    do: z.literal('download'), ...at, format: z.enum(['csv', 'jsonl']), delimiter: z.enum([',', '\t', ';', '|']).default(','),
+    maxBytes: z.int().min(1).max(200 * 1024 * 1024).optional(),
+  }),
   /** An HTML table's rows: each field from the column its header names (or #n, the nth). */
   z.strictObject({
     do: z.literal('table'), ...at,
@@ -70,6 +82,9 @@ export const browserStep = z.discriminatedUnion('do', [
   if (s.do === 'select' && (s.value === undefined) === (s.label === undefined)) {
     ctx.addIssue({ code: 'custom', path: ['value'], message: 'a select chooses by value or by label' });
   }
+  if (s.do === 'upload' && (s.content === undefined) === (s.contentBase64 === undefined)) {
+    ctx.addIssue({ code: 'custom', path: ['content'], message: 'an upload\'s content is text or base64' });
+  }
   if ((s.do === 'wait' || s.do === 'expect') && s.selector === undefined && s.text === undefined) {
     ctx.addIssue({ code: 'custom', path: ['selector'], message: 'a wait or expect names an element or a text' });
   }
@@ -85,7 +100,7 @@ export type BrowserStep = z.infer<typeof browserStep>;
 export const browserSteps = z.array(browserStep).max(200);
 
 /** The steps that read records. */
-export const EXTRACTING = ['table', 'list', 'read'] as const;
+export const EXTRACTING = ['table', 'list', 'read', 'download'] as const;
 
 /** A browser object's source: the steps reading its records, and those reading one record by its {identifier}. */
 export const browserSource = z.strictObject({
@@ -125,6 +140,11 @@ export function stepTemplates(step: BrowserStep): string[] {
       break;
     case 'check':
       if (typeof step.checked === 'string') out.push(step.checked);
+      break;
+    case 'upload':
+      out.push(step.name);
+      if (step.content !== undefined) out.push(step.content);
+      if (step.contentBase64 !== undefined) out.push(step.contentBase64);
       break;
   }
   if ('text' in step && step.text !== undefined) out.push(step.text);

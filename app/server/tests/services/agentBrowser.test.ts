@@ -8,7 +8,7 @@ import assert from 'node:assert/strict';
 import { existsSync } from 'node:fs';
 import { createServer, type Server } from 'node:http';
 import { after, before, describe, test } from 'node:test';
-import { createPrivateKey } from 'node:crypto';
+import { createHmac, createPrivateKey } from 'node:crypto';
 import { prepareWrites, writeRecords } from '../../src/contracts/connect-runtime/write.contract.ts';
 import { getConnectorSetup } from '../../src/contracts/connect-registry/connector.contract.ts';
 import { getConnection } from '../../src/contracts/connect-registry/connection.contract.ts';
@@ -16,7 +16,8 @@ import { createGrantSigner } from '../../src/services/actions/grants.service.ts'
 import { inTx, uuidv7 } from '../db/harness.helper.ts';
 import { hasGo, startAgentSource, type AgentSource } from './agentSource.helper.ts';
 import { doc, TEST_GRANT_KEYS } from './connect.helper.ts';
-import { browserManifest } from './browser.helper.ts';
+import { browserManifest, OTP_SEED } from './browser.helper.ts';
+import { setConnectionSecrets } from '../../src/contracts/connect-registry/connection.contract.ts';
 
 const BROWSERS = [process.env['SILO_TEST_BROWSER'] ?? '', '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome', '/usr/bin/chromium', '/usr/bin/google-chrome'];
 const browser = BROWSERS.find((b) => b !== '' && existsSync(b));
@@ -27,6 +28,16 @@ const ORDERS = [
   { id: 'SO-3', customer: 'Cobalt', total: '(5.00)', placed: '02/11/2026', active: 'Yes' },
   { id: 'SO-4', customer: 'Dunmore', total: '£310.00', placed: '03/11/2026', active: 'Yes' },
 ];
+
+/** RFC 6238's TOTP, as the system checks a code: SHA-1, six digits, 30 seconds. */
+function totp(seconds: number): string {
+  const key = Buffer.from('12345678901234567890');
+  const counter = Buffer.alloc(8);
+  counter.writeBigUInt64BE(BigInt(Math.floor(seconds / 30)));
+  const mac = createHmac('sha1', key).update(counter).digest();
+  const off = mac[mac.length - 1]! & 0x0f;
+  return String((mac.readUInt32BE(off) & 0x7fffffff) % 1_000_000).padStart(6, '0');
+}
 
 let server: Server;
 let base = '';
@@ -45,7 +56,7 @@ function serve(): Promise<void> {
       req.on('data', (c: Buffer) => { body += c.toString(); });
       req.on('end', () => {
         const form = new URLSearchParams(body);
-        if (form.get('user') === 'clerk' && form.get('pass') === 'ledger-secret') {
+        if (form.get('user') === 'clerk' && form.get('pass') === 'ledger-secret' && [0, -30].some((d) => form.get('code') === totp(Date.now() / 1000 + d))) {
           res.writeHead(303, { 'Set-Cookie': 's=ok; Path=/', Location: '/app/orders?branch=north' }).end();
           return;
         }
@@ -54,7 +65,7 @@ function serve(): Promise<void> {
       return;
     }
     if (url.pathname === '/app/login') {
-      res.end(page('<form method="post"><input id="user" name="user"><input id="pass" name="pass" type="password"><button>Sign in</button></form>'));
+      res.end(page('<form method="post"><input id="user" name="user"><input id="pass" name="pass" type="password"><input id="code" name="code"><button>Sign in</button></form>'));
       return;
     }
     if (!signedIn) {
@@ -74,6 +85,15 @@ function serve(): Promise<void> {
       req.on('data', (c: Buffer) => { body += c.toString(); });
       req.on('end', () => then(new URLSearchParams(body)));
     };
+    if (url.pathname === '/app/orders/export') {
+      res.end(page('<a href="/app/orders.csv">Export to CSV</a>'));
+      return;
+    }
+    if (url.pathname === '/app/orders.csv') {
+      res.writeHead(200, { 'Content-Type': 'text/csv', 'Content-Disposition': 'attachment; filename="orders.csv"' });
+      res.end(`Order No,Total\n${ORDERS.map((o) => `${o.id},"${o.total}"`).join('\n')}\n`);
+      return;
+    }
     if (url.pathname === '/app/orders/new') {
       if (req.method === 'POST') {
         form((f) => {
@@ -122,6 +142,7 @@ describe('screen scraping through the Silo Agent (D327)', { skip: !hasGo || brow
       login: { username: 'clerk', password: 'ledger-secret' },
       agentConfig: { browser: { executable: browser, maxSessions: 2 } },
     });
+    await source.cell.client('gateway').call(setConnectionSecrets, { params: { connectionId: source.cellHeld }, body: { values: { otp: OTP_SEED } } }, source.cell.as(source.root));
   });
 
   after(async () => {
@@ -192,20 +213,26 @@ describe('screen scraping through the Silo Agent (D327)', { skip: !hasGo || brow
     assert.equal(ORDERS[0]!.total, '£1,234.50');
   });
 
+  test('the system\'s own export, downloaded and read as CSV, after a sign-in that typed a one-time code', async () => {
+    const out = await source.read(source.cellHeld, { object: 'exports', fields: ['id', 'total'], filters: [{ field: 'total', op: 'lt', value: 100 }], sort: [{ field: 'id', direction: 'asc' }] });
+    assert.deepEqual((out as { rows: unknown[] }).rows.slice(0, 2), [{ id: 'SO-2', total: 42.5 }, { id: 'SO-3', total: -5 }]);
+  });
+
   test('the connection\'s page has its steps, which hold no login', async () => {
     const gateway = source.cell.client('gateway');
     const connection = await gateway.call(getConnection, { params: { connectionId: source.cellHeld } }, source.cell.as(source.root));
     const setup = await gateway.call(getConnectorSetup, { params: { connectorId: connection.connectorId }, query: { manifestId: connection.manifestId } }, source.cell.as(source.root));
-    assert.equal(setup.browser?.signIn.length, 5);
-    assert.deepEqual(setup.browser?.objects.map((o) => [o.name, o.steps.length, o.record?.length, o.writes.map((w) => w.operation)]), [['orders', 2, 6, ['create', 'update']]]);
-    assert.ok(!JSON.stringify(setup).includes('ledger-secret'));
+    assert.equal(setup.browser?.signIn.length, 6);
+    assert.deepEqual(setup.browser?.objects.map((o) => [o.name, o.steps.length, o.record?.length ?? null, o.writes.map((w) => w.operation)]),
+      [['orders', 2, 6, ['create', 'update']], ['exports', 2, null, []]]);
+    assert.ok(!JSON.stringify(setup).includes('ledger-secret') && !JSON.stringify(setup).includes(OTP_SEED));
     assert.deepEqual(setup.params.map((p) => p.name), ['branch'], 'a parameter the steps fill in is asked for');
   });
 
   test('a login the system does not accept fails at the sign-in step that checks it', async () => {
     await source.setPassword(source.cellHeld, 'not-it');
     await assert.rejects(source.read(source.cellHeld, { object: 'orders', fields: ['id'], filters: [], sort: [] }),
-      (error: { code?: string; details?: Record<string, unknown> }) => error.code === 'browser.expectation' && error.details?.['part'] === 'sign_in' && error.details['step'] === 4);
+      (error: { code?: string; details?: Record<string, unknown> }) => error.code === 'browser.expectation' && error.details?.['part'] === 'sign_in' && error.details['step'] === 5);
     await source.setPassword(source.cellHeld, 'ledger-secret');
   });
 });

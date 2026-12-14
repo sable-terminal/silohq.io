@@ -60,6 +60,9 @@ type Login struct {
 	Password   *Secret
 	PrivateKey *Secret
 	Passphrase *Secret
+	// OTP is an authenticator's secret (D327): a base32 seed, or an otpauth:// URI holding one, for
+	// a browser session's one-time codes.
+	OTP *Secret
 }
 
 // Zero wipes the secrets and returns their pages.
@@ -70,6 +73,7 @@ func (l *Login) Zero() {
 	l.Password.Destroy()
 	l.PrivateKey.Destroy()
 	l.Passphrase.Destroy()
+	l.OTP.Destroy()
 }
 
 // Opener opens logins sealed to this agent's keys.
@@ -201,6 +205,8 @@ type sealedDocument struct {
 	// An SSH key login (SFTP, spec 14.4): the key as PEM, and its passphrase where it has one.
 	PrivateKey json.RawMessage `json:"privateKey"`
 	Passphrase json.RawMessage `json:"passphrase"`
+	// An authenticator's secret, where a browser login has one (D327).
+	OTP json.RawMessage `json:"otp"`
 }
 
 // parse reads the document: nil and true when it has expired inside.
@@ -212,6 +218,7 @@ func parse(plaintext []byte, now time.Time) (*Login, bool) {
 	defer clear(doc.Password)
 	defer clear(doc.PrivateKey)
 	defer clear(doc.Passphrase)
+	defer clear(doc.OTP)
 	if !now.Before(doc.ExpiresAt) {
 		return nil, true
 	}
@@ -240,6 +247,15 @@ func parse(plaintext []byte, now time.Time) (*Login, bool) {
 			return nil, false
 		}
 		login.Password = password
+	}
+	if present(doc.OTP) {
+		otp, ok := unquote(doc.OTP)
+		if !ok {
+			login.Zero()
+			otp.Destroy()
+			return nil, false
+		}
+		login.OTP = otp
 	}
 	if doc.Username != nil {
 		login.User = *doc.Username

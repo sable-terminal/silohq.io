@@ -1,28 +1,34 @@
 package browser
 
-// The steps a run is made of (D327), recorded by a person or written by the AI FDE and kept in
+// The steps a run is made of (D327), recorded by a person or written by Silo's AI and kept in
 // the connection's manifest, versioned and approved with it; the cell fills in their values
 // before it sends them (everything but the login, which only this agent opens).
 //
-//	goto    url                      load a page of the run's origins
-//	fill    selector, value | login  type into a field (login: username or password)
-//	click   selector                 click it, as a person's click is
-//	select  selector, value | label  choose a list's option
-//	check   selector, checked        tick or clear a box
-//	press   key                      Enter, Tab, Escape, the arrows, Page Up and Down...
-//	wait    selector | text, gone    until it shows (or has gone)
-//	expect  selector | text, gone    it shows now (after waiting): a write's proof, or the run fails
-//	dialog  answer                   how the dialogs after it are answered: accept or dismiss
-//	table   selector, columns, next  an HTML table's rows, each field from a column by its header
-//	list    selector, fields, next   repeated elements' records, each field from an element in it
-//	read    selector, field          one value, merged into every record (or the record, alone)
+//	goto     url                      load a page of the run's origins
+//	fill     selector, value | login  type into a field (login: username, password or otp), or choose a list's option
+//	click    selector                 click it, as a person's click is
+//	select   selector, value | label  choose a list's option
+//	check    selector, checked        tick or clear a box
+//	press    key                      Enter, Tab, Escape, the arrows, Page Up and Down...
+//	wait     selector | text, gone    until it shows (or has gone)
+//	expect   selector | text, gone    it shows now (after waiting): a write's proof, or the run fails
+//	dialog   answer                   how the dialogs after it are answered: accept or dismiss
+//	window   which                    the newest window a page opened (waiting for it), or the first
+//	upload   selector, name, content  a file put in a file field (a write's only)
+//	table    selector, columns, next  an HTML table's rows, each field from a column by its header
+//	list     selector, fields, next   repeated elements' records, each field from an element in it
+//	read     selector, field          one value, merged into every record (or the record, alone)
+//	download selector                 the file an export link or button gives (a read's only)
 //
-// selector is CSS; text narrows it to elements whose text contains it; frame names a same-origin
-// frame the selector is in. An action waits until its element is there, visible, enabled and not
-// covered, up to its timeout. A failure is the step's index and a reason, never the page's text.
+// selector is CSS; text narrows it to elements whose text contains it; frame names the frame it is
+// in, a chain of frame selectors from the window's page (a frameset's frames, a frame of another
+// site's). An action waits until its element is there, visible, enabled and not covered, up to its
+// timeout. A failure is the step's index and a reason, never the page's text.
 
 import (
 	"context"
+	"encoding/base64"
+	"encoding/json"
 	"errors"
 	"regexp"
 	"strings"
@@ -41,16 +47,20 @@ const (
 	ReasonNotChecked  = "not_checked"    // the box did not take the state
 	ReasonColumn      = "column_missing" // the table has no column of that header
 	ReasonSelector    = "selector"       // the CSS selector is not valid
+	ReasonNotFrame    = "not_a_frame"    // a frame chain names an element that is not a frame
 	ReasonExpectation = "expectation"    // an expect step's element or text did not show
 	ReasonNavigation  = "navigation"     // the page did not load (the browser's error page)
 	ReasonHTTPStatus  = "http_status"    // the system answered with an HTTP error
 	ReasonBlocked     = "blocked"        // somewhere the run was not given, or a guard not set
 	ReasonReadOnly    = "read_only"      // a read tried to send a form
-	ReasonLogin       = "login"          // the system asked for its HTTP login again
+	ReasonLogin       = "login"          // the system asked for its HTTP login again, or a step needs a part of the login there is none of
 	ReasonUnchanged   = "page_unchanged" // a next page did not change the records
-	ReasonTooLarge    = "too_large"      // a value over the bound
-	ReasonCrashed     = "crashed"        // the page crashed
+	ReasonTooLarge    = "too_large"      // a value, or a file, over the bound
+	ReasonCrashed     = "crashed"        // the page crashed, or its window went
 	ReasonTimeout     = "timeout"        // the run's time ran out
+	ReasonNoWindow    = "no_window"      // no new window opened
+	ReasonWindowGone  = "window_gone"    // the first window has gone
+	ReasonNoDownload  = "no_download"    // the click gave no file, or its download did not finish
 )
 
 // Column is one field's source: a table's column (its header text, or #n) or, in a list, an
@@ -68,56 +78,105 @@ type Next struct {
 	MaxPages int    `json:"maxPages,omitempty"`
 }
 
+// FrameChain is the frames a step's element is in, outermost first: one selector, or a list.
+type FrameChain []string
+
+func (f *FrameChain) UnmarshalJSON(b []byte) error {
+	var one string
+	if json.Unmarshal(b, &one) == nil {
+		if one == "" {
+			*f = nil
+		} else {
+			*f = FrameChain{one}
+		}
+		return nil
+	}
+	var many []string
+	if err := json.Unmarshal(b, &many); err != nil {
+		return errors.New("a frame is a selector, or a list of them")
+	}
+	*f = many
+	return nil
+}
+
 // Step is one step, as the cell sends it.
 type Step struct {
-	Do        string            `json:"do"`
-	URL       string            `json:"url,omitempty"`
-	Selector  string            `json:"selector,omitempty"`
-	Frame     string            `json:"frame,omitempty"`
-	Text      string            `json:"text,omitempty"`
-	Value     *string           `json:"value,omitempty"`
-	Label     string            `json:"label,omitempty"`
-	Login     string            `json:"login,omitempty"`
-	Checked   *bool             `json:"checked,omitempty"`
-	Key       string            `json:"key,omitempty"`
-	Gone      bool              `json:"gone,omitempty"`
-	Answer    string            `json:"answer,omitempty"`
-	Columns   map[string]Column `json:"columns,omitempty"`
-	HeaderRow int               `json:"headerRow,omitempty"`
-	Fields    map[string]Column `json:"fields,omitempty"`
-	Field     string            `json:"field,omitempty"`
-	Attribute string            `json:"attribute,omitempty"`
-	Optional  bool              `json:"optional,omitempty"`
-	Next      *Next             `json:"next,omitempty"`
-	TimeoutMs int               `json:"timeoutMs,omitempty"`
+	Do            string            `json:"do"`
+	URL           string            `json:"url,omitempty"`
+	Selector      string            `json:"selector,omitempty"`
+	Frame         FrameChain        `json:"frame,omitempty"`
+	Text          string            `json:"text,omitempty"`
+	Value         *string           `json:"value,omitempty"`
+	Label         string            `json:"label,omitempty"`
+	Login         string            `json:"login,omitempty"`
+	Checked       *bool             `json:"checked,omitempty"`
+	Key           string            `json:"key,omitempty"`
+	Gone          bool              `json:"gone,omitempty"`
+	Answer        string            `json:"answer,omitempty"`
+	Which         string            `json:"which,omitempty"`
+	Name          string            `json:"name,omitempty"`
+	Content       *string           `json:"content,omitempty"`
+	ContentBase64 *string           `json:"contentBase64,omitempty"`
+	MaxBytes      int64             `json:"maxBytes,omitempty"`
+	Columns       map[string]Column `json:"columns,omitempty"`
+	HeaderRow     int               `json:"headerRow,omitempty"`
+	Fields        map[string]Column `json:"fields,omitempty"`
+	Field         string            `json:"field,omitempty"`
+	Attribute     string            `json:"attribute,omitempty"`
+	Optional      bool              `json:"optional,omitempty"`
+	Next          *Next             `json:"next,omitempty"`
+	TimeoutMs     int               `json:"timeoutMs,omitempty"`
 }
+
+// Place is where steps run: a sign-in's (no records read), a read's, or a granted write's.
+type Place int
+
+const (
+	PlaceSignIn Place = iota
+	PlaceRead
+	PlaceWrite
+)
 
 const (
 	MaxSteps        = 200
 	maxText         = 1_000
 	maxValue        = 65_536
 	maxColumns      = 200
+	maxFrames       = 5
 	defaultTimeout  = 15 * time.Second
 	defaultMaxPages = 50
 	maxPages        = 1_000
+	// MaxUpload bounds a file an upload step puts: within one frame of the tunnel, with the rest of its write.
+	MaxUpload = 2 << 20
+	// A download's bound, by default and at most.
+	defaultMaxDownload = 50 << 20
+	maxDownload        = 200 << 20
+	// FileChunk is how much of a downloaded file goes in one row.
+	FileChunk = 1 << 20
 )
 
 var (
 	fieldName = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]{0,62}$`)
 	attrName  = regexp.MustCompile(`^[A-Za-z_:][-A-Za-z0-9_:.]{0,63}$`)
 	columnRef = regexp.MustCompile(`^#[1-9][0-9]{0,2}$`)
+	fileName  = regexp.MustCompile(`^[^/\\\x00-\x1f:*?"<>|]{1,200}$`)
 )
 
-// Validate checks a run's steps: what each needs and its bounds. extract says whether records may
-// be read (a sign-in's steps may not).
-func Validate(steps []Step, extract bool) error {
+// Validate checks steps for their place: what each needs and its bounds.
+func Validate(steps []Step, place Place) error {
 	if len(steps) > MaxSteps {
 		return errors.New("too many steps")
 	}
 	short := func(s string) bool { return utf8.ValidString(s) && len(s) <= maxText && !strings.ContainsRune(s, 0) }
+	downloads := 0
 	for _, st := range steps {
-		if !short(st.Selector) || !short(st.Frame) || !short(st.Text) || !short(st.Label) {
+		if !short(st.Selector) || !short(st.Text) || !short(st.Label) || len(st.Frame) > maxFrames {
 			return errors.New("a step's selector or text is over the bound")
+		}
+		for _, f := range st.Frame {
+			if f == "" || !short(f) {
+				return errors.New("a frame is a selector")
+			}
 		}
 		if st.Value != nil && (len(*st.Value) > maxValue || !utf8.ValidString(*st.Value)) {
 			return errors.New("a step's value is over the bound")
@@ -134,8 +193,8 @@ func Validate(steps []Step, extract bool) error {
 				return errors.New("goto names a URL")
 			}
 		case "fill":
-			if st.Selector == "" || (st.Value == nil) == (st.Login == "") || (st.Login != "" && st.Login != "username" && st.Login != "password") {
-				return errors.New("fill names a field, and a value or the login's username or password")
+			if st.Selector == "" || (st.Value == nil) == (st.Login == "") || (st.Login != "" && st.Login != "username" && st.Login != "password" && st.Login != "otp") {
+				return errors.New("fill names a field, and a value or the login's username, password or one-time code")
 			}
 		case "click":
 			if st.Selector == "" {
@@ -161,8 +220,30 @@ func Validate(steps []Step, extract bool) error {
 			if st.Answer != "accept" && st.Answer != "dismiss" {
 				return errors.New("dialog answers accept or dismiss")
 			}
+		case "window":
+			if st.Which != "newest" && st.Which != "first" {
+				return errors.New("window is the newest or the first")
+			}
+		case "upload":
+			if place != PlaceWrite {
+				return errors.New("only a write uploads a file")
+			}
+			if st.Selector == "" || !fileName.MatchString(st.Name) || (st.Content == nil) == (st.ContentBase64 == nil) {
+				return errors.New("upload names a file field, a file name, and its content as text or base64")
+			}
+			if _, err := uploadBytes(st); err != nil {
+				return err
+			}
+		case "download":
+			if place != PlaceRead {
+				return errors.New("only a read downloads a file")
+			}
+			downloads++
+			if st.Selector == "" || st.MaxBytes < 0 || st.MaxBytes > maxDownload || downloads > 1 {
+				return errors.New("a read downloads one file, from a link or button, within 200 MB")
+			}
 		case "table", "list", "read":
-			if !extract {
+			if place == PlaceSignIn {
 				return errors.New("a sign-in's steps read no records")
 			}
 			if st.Selector == "" {
@@ -212,6 +293,24 @@ func validateExtract(st Step) error {
 	return nil
 }
 
+// uploadBytes is an upload step's file, within its bound.
+func uploadBytes(st Step) ([]byte, error) {
+	var b []byte
+	if st.Content != nil {
+		b = []byte(*st.Content)
+	} else {
+		d, err := base64.StdEncoding.DecodeString(*st.ContentBase64)
+		if err != nil {
+			return nil, errors.New("an upload's content is base64")
+		}
+		b = d
+	}
+	if len(b) > MaxUpload {
+		return nil, errors.New("an upload is at most 2 MB")
+	}
+	return b, nil
+}
+
 // Failure is a step that did not do what it says.
 type Failure struct {
 	Index  int
@@ -234,6 +333,7 @@ func itoa(n int) string {
 }
 
 // Output receives a run's records as they are read, in batches; false stops the run (enough).
+// A downloaded file comes as rows of its chunks: {"$file": name, "$offset": n, "$data": base64}.
 type Output func(rows []map[string]any) bool
 
 // Run runs steps in order. Records go to out as each page is read; a read step's value is merged
@@ -279,17 +379,37 @@ func timeoutOf(st Step) time.Duration {
 	if st.TimeoutMs > 0 {
 		return time.Duration(st.TimeoutMs) * time.Millisecond
 	}
-	if st.Do == "goto" {
+	switch st.Do {
+	case "goto":
 		return 2 * defaultTimeout
+	case "download":
+		return 4 * defaultTimeout
 	}
 	return defaultTimeout
+}
+
+// in is the frame a step's element is in, waiting for the frame chain to be there.
+func (s *Session) in(ctx context.Context, st Step) (frameCtx, string) {
+	if len(st.Frame) == 0 {
+		return s.top(), ""
+	}
+	var fc frameCtx
+	r := s.poll(ctx, func() (string, bool) {
+		got, reason := s.frameFor(ctx, st.Frame, true)
+		if reason == "" {
+			fc = got
+			return "", true
+		}
+		return reason, reason == ReasonSelector || reason == ReasonNotFrame
+	})
+	return fc, r
 }
 
 // step runs one step: why it failed (""), the HTTP status for http_status, and whether to go on.
 func (s *Session) step(ctx context.Context, st Step, record map[string]any, out Output, listed *bool) (string, int, bool) {
 	switch st.Do {
 	case "goto":
-		m := s.before()
+		m := s.before(s.top())
 		if err := s.navigate(ctx, st.URL); err != nil {
 			return failure(ctx, ReasonNavigation), 0, false
 		}
@@ -298,11 +418,13 @@ func (s *Session) step(ctx context.Context, st Step, record map[string]any, out 
 		}
 		r, status := s.outcome(ctx)
 		return r, status, r == ""
-	case "click":
-		return s.act(ctx, st, false)
 	case "press":
-		m := s.before()
-		if err := s.press(ctx, st.Key); err != nil {
+		fc, r := s.in(ctx, st)
+		if r != "" {
+			return r, 0, false
+		}
+		m := s.before(fc)
+		if err := s.press(ctx, fc.input, st.Key); err != nil {
 			return ReasonCrashed, 0, false
 		}
 		if err := s.settle(ctx, m, 500*time.Millisecond); err != nil {
@@ -310,14 +432,30 @@ func (s *Session) step(ctx context.Context, st Step, record map[string]any, out 
 		}
 		r, status := s.outcome(ctx)
 		return r, status, r == ""
+	case "dialog":
+		s.setAccept(st.Answer == "accept")
+		return "", 0, true
+	case "window":
+		r := s.switchWindow(ctx, st.Which)
+		return r, 0, r == ""
+	}
+	fc, r := s.in(ctx, st)
+	if r != "" {
+		return r, 0, false
+	}
+	switch st.Do {
+	case "click":
+		return s.act(ctx, fc, st, false)
 	case "fill":
-		return s.fill(ctx, st)
+		return s.fill(ctx, fc, st)
+	case "upload":
+		return s.upload(ctx, fc, st)
 	case "select":
 		var res struct {
 			State string `json:"state"`
 		}
 		if r := s.poll(ctx, func() (string, bool) {
-			if err := s.eval(ctx, selectScript, args(st), &res); err != nil {
+			if err := s.evalIn(ctx, fc, selectScript, args(st), &res); err != nil {
 				return evalReason(err), true
 			}
 			return stateReason(res.State)
@@ -330,13 +468,13 @@ func (s *Session) step(ctx context.Context, st Step, record map[string]any, out 
 			State   string `json:"state"`
 			Checked bool   `json:"checked"`
 		}
-		if err := s.eval(ctx, checkedScript, args(st), &res); err == nil && res.State == "done" && res.Checked == *st.Checked {
+		if err := s.evalIn(ctx, fc, checkedScript, args(st), &res); err == nil && res.State == "done" && res.Checked == *st.Checked {
 			return "", 0, true
 		}
-		if r, status, ok := s.act(ctx, st, true); !ok {
+		if r, status, ok := s.act(ctx, fc, st, true); !ok {
 			return r, status, false
 		}
-		if err := s.eval(ctx, checkedScript, args(st), &res); err != nil || res.State != "done" || res.Checked != *st.Checked {
+		if err := s.evalIn(ctx, fc, checkedScript, args(st), &res); err != nil || res.State != "done" || res.Checked != *st.Checked {
 			return ReasonNotChecked, 0, false
 		}
 		return "", 0, true
@@ -346,7 +484,7 @@ func (s *Session) step(ctx context.Context, st Step, record map[string]any, out 
 			Bad   bool `json:"bad"`
 		}
 		r := s.poll(ctx, func() (string, bool) {
-			if err := s.eval(ctx, presentScript, args(st), &res); err != nil {
+			if err := s.evalIn(ctx, fc, presentScript, args(st), &res); err != nil {
 				return evalReason(err), false
 			}
 			if res.Bad {
@@ -361,9 +499,6 @@ func (s *Session) step(ctx context.Context, st Step, record map[string]any, out 
 			r = ReasonExpectation
 		}
 		return r, 0, r == ""
-	case "dialog":
-		s.setAccept(st.Answer == "accept")
-		return "", 0, true
 	case "read":
 		var res struct {
 			Missing bool    `json:"missing"`
@@ -371,7 +506,7 @@ func (s *Session) step(ctx context.Context, st Step, record map[string]any, out 
 			Value   *string `json:"value"`
 		}
 		r := s.poll(ctx, func() (string, bool) {
-			if err := s.eval(ctx, readScript, args(st), &res); err != nil {
+			if err := s.evalIn(ctx, fc, readScript, args(st), &res); err != nil {
 				return evalReason(err), err == errTooLarge
 			}
 			if res.Bad {
@@ -397,13 +532,16 @@ func (s *Session) step(ctx context.Context, st Step, record map[string]any, out 
 		return "", 0, true
 	case "table", "list":
 		*listed = true
-		return s.extract(ctx, st, record, out)
+		return s.extract(ctx, fc, st, record, out)
+	case "download":
+		*listed = true
+		return s.download(ctx, fc, st, out)
 	}
 	return ReasonBlocked, 0, false
 }
 
 // act clicks an element once it can be clicked, then waits for what the click loads.
-func (s *Session) act(ctx context.Context, st Step, label bool) (string, int, bool) {
+func (s *Session) act(ctx context.Context, fc frameCtx, st Step, label bool) (string, int, bool) {
 	var res struct {
 		State string  `json:"state"`
 		X     float64 `json:"x"`
@@ -412,15 +550,24 @@ func (s *Session) act(ctx context.Context, st Step, label bool) (string, int, bo
 	a := args(st)
 	a["viaLabel"] = label
 	if r := s.poll(ctx, func() (string, bool) {
-		if err := s.eval(ctx, targetScript, a, &res); err != nil {
+		if err := s.evalIn(ctx, fc, targetScript, a, &res); err != nil {
 			return evalReason(err), false
 		}
 		return stateReason(res.State)
 	}); r != "" {
 		return r, 0, false
 	}
-	m := s.before()
-	if err := s.click(ctx, res.X, res.Y); err != nil {
+	// Bringing the element into view in its frame can scroll the pages around the frame too: where
+	// the frame's content sits is measured again, as it is now.
+	if len(st.Frame) > 0 {
+		now, reason := s.frameFor(ctx, st.Frame, false)
+		if reason != "" {
+			return reason, 0, false
+		}
+		fc.dx, fc.dy, fc.input = now.dx, now.dy, now.input
+	}
+	m := s.before(fc)
+	if err := s.click(ctx, fc.input, res.X+fc.dx, res.Y+fc.dy); err != nil {
 		return failure(ctx, ReasonCrashed), 0, false
 	}
 	if err := s.settle(ctx, m, 500*time.Millisecond); err != nil {
@@ -430,8 +577,8 @@ func (s *Session) act(ctx context.Context, st Step, label bool) (string, int, bo
 	return r, status, r == ""
 }
 
-// fill types a value, or the login, into a field once it can be typed into.
-func (s *Session) fill(ctx context.Context, st Step) (string, int, bool) {
+// fill types a value, or a part of the login, into a field once it can be typed into.
+func (s *Session) fill(ctx context.Context, fc frameCtx, st Step) (string, int, bool) {
 	var secret []byte
 	value := ""
 	switch st.Login {
@@ -445,6 +592,12 @@ func (s *Session) fill(ctx context.Context, st Step) (string, int, bool) {
 			return ReasonLogin, 0, false
 		}
 		secret = s.login.Password.Bytes()
+	case "otp":
+		code, ok := s.oneTimeCode(time.Now())
+		if !ok {
+			return ReasonLogin, 0, false
+		}
+		value = code
 	default:
 		value = *st.Value
 	}
@@ -458,7 +611,7 @@ func (s *Session) fill(ctx context.Context, st Step) (string, int, bool) {
 		a["value"] = value
 	}
 	if r := s.poll(ctx, func() (string, bool) {
-		if err := s.eval(ctx, fillScript, a, &res); err != nil {
+		if err := s.evalIn(ctx, fc, fillScript, a, &res); err != nil {
 			return evalReason(err), false
 		}
 		return stateReason(res.State)
@@ -470,19 +623,19 @@ func (s *Session) fill(ctx context.Context, st Step) (string, int, bool) {
 	}
 	var err error
 	if secret != nil {
-		err = s.typeSecret(ctx, secret)
+		err = s.typeSecret(ctx, fc.input, secret)
 	} else if value != "" {
-		err = s.typeText(ctx, value)
+		err = s.typeText(ctx, fc.input, value)
 	}
 	if err != nil {
 		return failure(ctx, ReasonCrashed), 0, false
 	}
-	_ = s.eval(ctx, changedScript, nil, nil)
+	_ = s.evalIn(ctx, fc, changedScript, nil, nil)
 	return "", 0, true
 }
 
 // extract reads a table's or list's records, page after page where it has a pager.
-func (s *Session) extract(ctx context.Context, st Step, record map[string]any, out Output) (string, int, bool) {
+func (s *Session) extract(ctx context.Context, fc frameCtx, st Step, record map[string]any, out Output) (string, int, bool) {
 	limit := maxValue
 	pages := defaultMaxPages
 	if st.Next != nil && st.Next.MaxPages > 0 {
@@ -508,7 +661,7 @@ func (s *Session) extract(ctx context.Context, st Step, record map[string]any, o
 			Signature      string           `json:"signature"`
 		}
 		if r := s.poll(ctx, func() (string, bool) {
-			if err := s.eval(ctx, script, a, &res); err != nil {
+			if err := s.evalIn(ctx, fc, script, a, &res); err != nil {
 				return evalReason(err), err == errTooLarge
 			}
 			switch {
@@ -542,11 +695,11 @@ func (s *Session) extract(ctx context.Context, st Step, record map[string]any, o
 		var next struct {
 			Usable bool `json:"usable"`
 		}
-		na := map[string]any{"selector": st.Next.Selector, "text": st.Next.Text, "frame": st.Frame}
-		if err := s.eval(ctx, nextScript, na, &next); err != nil || !next.Usable {
+		na := map[string]any{"selector": st.Next.Selector, "text": st.Next.Text}
+		if err := s.evalIn(ctx, fc, nextScript, na, &next); err != nil || !next.Usable {
 			return "", 0, true
 		}
-		if r, status, ok := s.act(ctx, Step{Do: "click", Selector: st.Next.Selector, Text: st.Next.Text, Frame: st.Frame}, false); !ok {
+		if r, status, ok := s.act(ctx, fc, Step{Do: "click", Selector: st.Next.Selector, Text: st.Next.Text}, false); !ok {
 			return r, status, false
 		}
 		// The next page's records: until the table or list is not the one just read.
@@ -556,7 +709,7 @@ func (s *Session) extract(ctx context.Context, st Step, record map[string]any, o
 				Signature string `json:"signature"`
 				Missing   bool   `json:"missing"`
 			}
-			if err := s.eval(ctx, script, a, &now); err != nil {
+			if err := s.evalIn(ctx, fc, script, a, &now); err != nil {
 				return evalReason(err), false
 			}
 			if !now.Missing && now.Signature != before {
@@ -565,6 +718,90 @@ func (s *Session) extract(ctx context.Context, st Step, record map[string]any, o
 			return ReasonUnchanged, false
 		}); r != "" {
 			return r, 0, false
+		}
+	}
+}
+
+// element is a step's element as an object the browser can be told about (a file field's).
+func (s *Session) element(ctx context.Context, fc frameCtx, st Step) (session, objectID string, err error) {
+	session = s.sessionOf(fc)
+	worldID, err := s.isolatedWorld(ctx, session, fc.frame)
+	if err != nil {
+		return "", "", err
+	}
+	a, _ := json.Marshal(args(st))
+	var obj struct {
+		Result struct {
+			ObjectID string `json:"objectId"`
+		} `json:"result"`
+	}
+	expression := "((H, a) => { const f = H.find(H.scope(), a.selector, a.text); return f.el || null; })((" + prelude + ")(), " + string(a) + ")"
+	if err := s.c.call(ctx, session, "Runtime.evaluate", map[string]any{"expression": expression, "contextId": worldID, "returnByValue": false, "silent": true}, &obj); err != nil {
+		return "", "", err
+	}
+	if obj.Result.ObjectID == "" {
+		return "", "", errors.New("not found")
+	}
+	return session, obj.Result.ObjectID, nil
+}
+
+// upload puts a write's file in a file field: written into the run's own profile (removed with it),
+// and given to the field as a person's choice of it is.
+func (s *Session) upload(ctx context.Context, fc frameCtx, st Step) (string, int, bool) {
+	content, err := uploadBytes(st)
+	if err != nil {
+		return ReasonTooLarge, 0, false
+	}
+	var res struct {
+		State string `json:"state"`
+	}
+	if r := s.poll(ctx, func() (string, bool) {
+		if err := s.evalIn(ctx, fc, fileFieldScript, args(st), &res); err != nil {
+			return evalReason(err), false
+		}
+		return stateReason(res.State)
+	}); r != "" {
+		return r, 0, false
+	}
+	path, err := s.uploadFile(st.Name, content)
+	if err != nil {
+		return ReasonBlocked, 0, false
+	}
+	session, objectID, err := s.element(ctx, fc, st)
+	if err != nil {
+		return ReasonNotFound, 0, false
+	}
+	defer func() { _ = s.c.call(ctx, session, "Runtime.releaseObject", map[string]any{"objectId": objectID}, nil) }()
+	if err := s.c.call(ctx, session, "DOM.setFileInputFiles", map[string]any{"files": []string{path}, "objectId": objectID}, nil); err != nil {
+		return ReasonNotEditable, 0, false
+	}
+	return "", 0, true
+}
+
+// download clicks an export's link or button, and sends the file it gives up as rows of its chunks.
+func (s *Session) download(ctx context.Context, fc frameCtx, st Step, out Output) (string, int, bool) {
+	limit := st.MaxBytes
+	if limit == 0 {
+		limit = defaultMaxDownload
+	}
+	if err := s.startDownloads(ctx, limit); err != nil {
+		return ReasonBlocked, 0, false
+	}
+	defer s.stopDownloads()
+	if r, status, ok := s.act(ctx, fc, Step{Do: "click", Selector: st.Selector, Text: st.Text}, false); !ok {
+		return r, status, false
+	}
+	file, name, r := s.awaitDownload(ctx)
+	if r != "" {
+		return r, 0, false
+	}
+	for offset := 0; ; offset += FileChunk {
+		end := min(offset+FileChunk, len(file))
+		if !out([]map[string]any{{"$file": name, "$offset": offset, "$data": base64.StdEncoding.EncodeToString(file[offset:end])}}) {
+			return "", 0, false
+		}
+		if end == len(file) {
+			return "", 0, true
 		}
 	}
 }
@@ -590,19 +827,6 @@ func (s *Session) poll(ctx context.Context, try func() (string, bool)) string {
 			return last
 		}
 	}
-}
-
-// outcomeNow is a failure the page has already met (crashed, a guard not set), without asking it.
-func (s *Session) outcomeNow() (string, int) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	switch {
-	case s.crashed:
-		return ReasonCrashed, 0
-	case s.broken != "":
-		return ReasonBlocked, 0
-	}
-	return "", 0
 }
 
 // stateReason maps a script's element state to its reason, and whether that is final.
@@ -643,9 +867,10 @@ func failure(ctx context.Context, otherwise string) string {
 	return otherwise
 }
 
-// args are a step's own values as its scripts take them: never a login.
+// args are a step's own values as its scripts take them: never a login, never its frame (the
+// script runs in it).
 func args(st Step) map[string]any {
-	a := map[string]any{"selector": st.Selector, "frame": st.Frame, "text": st.Text, "label": st.Label, "attribute": st.Attribute}
+	a := map[string]any{"selector": st.Selector, "text": st.Text, "label": st.Label, "attribute": st.Attribute}
 	if st.Value != nil {
 		a["value"] = *st.Value
 	}

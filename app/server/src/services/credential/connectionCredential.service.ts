@@ -332,11 +332,13 @@ export function createConnectionCredentials(deps: ConnectionCredentialDeps) {
       const passwordField = sshKey ? undefined : role('password');
       const keyField = sshKey ? role('private_key') : undefined;
       const phraseField = sshKey ? role('passphrase') : undefined;
+      // D327: a browser login's authenticator secret, where it has one, sealed beside the password.
+      const otpField = !sshKey && manifest.protocol.kind === 'browser' ? role('otp_secret') : undefined;
       const secretField = sshKey ? keyField : passwordField;
       if (secretField === undefined) {
         throw new AppError('integrity', `the manifest names no ${sshKey ? 'private key' : 'password'} field for its login`, { code: 'manifest.password_field_missing' });
       }
-      const wanted = new Set([userField, secretField, phraseField].filter((f): f is string => f !== undefined));
+      const wanted = new Set([userField, secretField, phraseField, otpField].filter((f): f is string => f !== undefined));
       const rows = loaded.rows.filter((r) => r.custody === 'cell' && wanted.has(r.fieldName));
       if (!rows.some((r) => r.fieldName === secretField)) {
         throw new AppError('unauthenticated', `the connection has no ${sshKey ? 'private key' : 'password'} yet`, { code: 'credential.missing', details: { field: secretField } });
@@ -356,7 +358,10 @@ export function createConnectionCredentials(deps: ConnectionCredentialDeps) {
             parts.push(Buffer.from(',"password":null,"privateKey":'), jsonString(values.get(keyField!)!), Buffer.from(',"passphrase":'),
               phrase === undefined ? Buffer.from('null') : jsonString(phrase), Buffer.from('}'));
           } else {
-            parts.push(Buffer.from(',"password":'), jsonString(values.get(passwordField!)!), Buffer.from('}'));
+            parts.push(Buffer.from(',"password":'), jsonString(values.get(passwordField!)!));
+            const otp = otpField === undefined ? undefined : values.get(otpField);
+            if (otp !== undefined) parts.push(Buffer.from(',"otp":'), jsonString(otp));
+            parts.push(Buffer.from('}'));
           }
           const plaintext = Buffer.concat(parts);
           try {

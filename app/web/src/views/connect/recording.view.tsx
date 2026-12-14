@@ -41,7 +41,8 @@ const STEP_FAILED: Record<string, string> = {
   expectation: 'did not see what it expects', navigation: 'could not load the page', blocked: 'went to a page outside the connector\'s addresses',
   read_only: 'would have sent a form, which a read never does', login: 'was asked for the login again: it was not accepted',
   page_unchanged: 'clicked to the next page, but the records did not change', too_large: 'read a value over the limit', crashed: 'found the page crashed',
-  timeout: 'was still waiting when the time ran out',
+  timeout: 'was still waiting when the time ran out', not_a_frame: 'names a frame that is not one',
+  no_window: 'waited for a window the page did not open', window_gone: 'found the first window gone', no_download: 'clicked, and no file came',
 };
 
 /** D327: where a browser connector's steps stopped, in plain words. */

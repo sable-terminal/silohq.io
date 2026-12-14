@@ -149,29 +149,45 @@ func NewRunner(o Options) (*Runner, error) {
 	return &Runner{opts: o, slots: make(chan struct{}, o.MaxSessions)}, nil
 }
 
-// Session is one run's browser and page.
+// window is one page of the session's: the first it made, or one a page opened (D327, limit 2).
+type window struct {
+	session, target, mainFrame string
+	closed                     bool
+	// What its document did since the last action began.
+	docStatus  int
+	docBlocked string // "", "blocked" (reach) or "read_only" (a read's form)
+}
+
+// frameCtx is where a step runs: a window's frame (its main frame, or one a frame chain names),
+// the session its documents answer on, and its viewport's place in the window's.
+type frameCtx struct {
+	win   *window
+	frame string
+	// input is the session a person's input to the frame goes to: the window's, or that of the
+	// nearest frame in a process of its own (which takes input in its own coordinates).
+	input  string
+	dx, dy float64
+}
+
+// frameNav counts a frame's navigations: asked for, begun, finished.
+type frameNav struct{ requested, started, stopped int }
+
+type world struct{ id, gen int }
+
+// Session is one run's browser: its windows, their frames, and the guards on them.
 type Session struct {
 	c       *conn
 	proc    *process
 	profile string
 	release func()
-
-	page      string // the page's session id
-	pageID    string // its target id
-	mainFrame string
-	origins   map[string]bool
-	login     *login.Login
+	origins map[string]bool
+	login   *login.Login
 
 	mu   sync.Mutex
 	wake chan struct{}
-	// What the page did since the last action began.
+
 	phase         Phase
 	posts         int
-	navRequested  int
-	navStarted    int
-	navStopped    int
-	docStatus     int
-	docBlocked    string // "", "blocked" (reach) or "read_only" (a read's form)
 	blocked       int
 	blockedWrites int
 	dialogs       int
@@ -180,11 +196,981 @@ type Session struct {
 	authRefused   bool
 	crashed       bool
 	broken        string // a guard that could not be set on a frame or worker: the run fails
-	world         int
-	worldNav      int
-	// The page being made, and the sessions of pages attached as they were made.
+
+	windows []*window
+	active  *window
+	// Every session the run attached (a window's, a frame's, a worker's), by the window it belongs to.
+	sessions map[string]*window
+	// A frame in a process of its own: its session, by its id (its target's).
+	frameSessions map[string]string
+	nav           map[string]*frameNav
+	worlds        map[string]world
+	// Until the first page is made: the target being made, and the sessions of pages attached as they were made.
+	ready    bool
 	creating chan struct{}
+	making   string
 	held     map[string]string
+
+	downloads downloadState
+}
+
+// setUp makes the session's first page and sets every guard before it runs anything.
+func (s *Session) setUp(ctx context.Context) error {
+	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
+	defer cancel()
+	if err := s.c.call(ctx, "", "Browser.setDownloadBehavior", map[string]any{"behavior": "deny", "eventsEnabled": true}, nil); err != nil {
+		return err
+	}
+	// Every top-level target is attached as it is made and held before it runs: the page this
+	// session makes is guarded, then let go; the tab the browser opened as it started, and a worker
+	// outside a page, are closed; once the run has begun, a window a page opens is guarded as the
+	// first was, then let go.
+	if err := s.c.call(ctx, "", "Target.setAutoAttach", map[string]any{"autoAttach": true, "waitForDebuggerOnStart": true, "flatten": true}, nil); err != nil {
+		return err
+	}
+	// A new page's renderer can go as it starts (the browser replacing it): another page, then.
+	var last error
+	for attempt := 0; attempt < 3; attempt++ {
+		if last = s.openPage(ctx); last == nil || ctx.Err() != nil {
+			return last
+		}
+	}
+	return last
+}
+
+// openPage makes the first page, sets its guards while it is held, and lets it run.
+func (s *Session) openPage(ctx context.Context) error {
+	creating := make(chan struct{})
+	s.mu.Lock()
+	s.creating, s.making, s.crashed = creating, "", false
+	s.mu.Unlock()
+	var created struct {
+		TargetID string `json:"targetId"`
+	}
+	err := s.c.call(ctx, "", "Target.createTarget", map[string]any{"url": "about:blank"}, &created)
+	s.mu.Lock()
+	s.making = created.TargetID
+	close(creating)
+	s.mu.Unlock()
+	if err != nil {
+		return err
+	}
+	closeIt := func(err error) error {
+		closeCtx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+		defer cancel()
+		_ = s.c.call(closeCtx, "", "Target.closeTarget", map[string]any{"targetId": created.TargetID}, nil)
+		return err
+	}
+	var session string
+	for {
+		s.mu.Lock()
+		session = s.held[created.TargetID]
+		wake := s.wake
+		s.mu.Unlock()
+		if session != "" {
+			break
+		}
+		select {
+		case <-wake:
+		case <-time.After(50 * time.Millisecond):
+		case <-ctx.Done():
+			return closeIt(ctx.Err())
+		}
+	}
+	w := &window{session: session, target: created.TargetID}
+	s.mu.Lock()
+	s.sessions[session] = w
+	s.active = w
+	s.windows = []*window{w}
+	s.mu.Unlock()
+	if err := s.guardPage(ctx, w); err != nil {
+		return closeIt(err)
+	}
+	// Running: its document answers.
+	var st struct {
+		Ready bool `json:"ready"`
+	}
+	if err := s.evalIn(ctx, s.top(), stateScript, nil, &st); err != nil {
+		return closeIt(err)
+	}
+	if r, _ := s.outcomeNow(); r != "" {
+		return closeIt(errors.New("the page went as it started"))
+	}
+	s.mu.Lock()
+	s.ready = true
+	s.mu.Unlock()
+	return nil
+}
+
+// guardPage sets a held page's guards (its requests checked, its scripts' reach cut, its frames and
+// workers attached as they are made) and lets it run.
+func (s *Session) guardPage(ctx context.Context, w *window) error {
+	for _, st := range []struct {
+		method string
+		params any
+	}{
+		{"Page.enable", nil},
+		{"Network.enable", nil},
+		{"Fetch.enable", map[string]any{"patterns": []map[string]any{{"urlPattern": "*", "requestStage": "Request"}}, "handleAuthRequests": true}},
+		{"Page.addScriptToEvaluateOnNewDocument", map[string]any{"source": guardScript}},
+		{"Target.setAutoAttach", map[string]any{"autoAttach": true, "waitForDebuggerOnStart": true, "flatten": true}},
+	} {
+		if err := s.c.call(ctx, w.session, st.method, st.params, nil); err != nil {
+			return fmt.Errorf("%s: %w", st.method, err)
+		}
+	}
+	var tree struct {
+		FrameTree struct {
+			Frame struct {
+				ID string `json:"id"`
+			} `json:"frame"`
+		} `json:"frameTree"`
+	}
+	if err := s.c.call(ctx, w.session, "Page.getFrameTree", nil, &tree); err != nil {
+		return err
+	}
+	s.mu.Lock()
+	w.mainFrame = tree.FrameTree.Frame.ID
+	s.mu.Unlock()
+	return s.c.call(ctx, w.session, "Runtime.runIfWaitingForDebugger", nil, nil)
+}
+
+// Close ends the browser and removes its profile.
+func (s *Session) Close() {
+	if s.c != nil {
+		ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+		_ = s.c.call(ctx, "", "Browser.close", nil, nil)
+		cancel()
+		s.c.close()
+	}
+	if s.proc != nil {
+		s.proc.end(3 * time.Second)
+	}
+	for i := 0; i < 5; i++ {
+		if os.RemoveAll(s.profile) == nil {
+			break
+		}
+		time.Sleep(200 * time.Millisecond)
+	}
+	s.release()
+}
+
+// Counts says what the guards did, for the log: requests refused for their origin, forms a read
+// was refused, dialogs answered.
+func (s *Session) Counts() (blocked, blockedWrites, dialogs int) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.blocked, s.blockedWrites, s.dialogs
+}
+
+// SetPhase says what the steps that follow may send.
+func (s *Session) SetPhase(p Phase) {
+	s.mu.Lock()
+	s.phase, s.posts = p, 0
+	s.mu.Unlock()
+}
+
+func (s *Session) signal() {
+	close(s.wake)
+	s.wake = make(chan struct{})
+}
+
+func (s *Session) windowOf(session string) *window {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.sessions[session]
+}
+
+func (s *Session) navOf(frame string) *frameNav {
+	n := s.nav[frame]
+	if n == nil {
+		n = &frameNav{}
+		s.nav[frame] = n
+	}
+	return n
+}
+
+// onEvent runs on the reader: it records, and answers the browser only from goroutines of its own.
+func (s *Session) onEvent(ev event) {
+	switch ev.Method {
+	case "Fetch.requestPaused":
+		var p struct {
+			RequestID string `json:"requestId"`
+			Request   struct {
+				URL    string `json:"url"`
+				Method string `json:"method"`
+			} `json:"request"`
+			ResourceType string `json:"resourceType"`
+			FrameID      string `json:"frameId"`
+		}
+		if json.Unmarshal(ev.Params, &p) != nil {
+			return
+		}
+		verdict := s.check(ev.Session, p.Request.URL, p.Request.Method, p.ResourceType == "Document", p.FrameID)
+		go func() {
+			ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+			defer cancel()
+			if verdict == "" {
+				_ = s.c.call(ctx, ev.Session, "Fetch.continueRequest", map[string]any{"requestId": p.RequestID}, nil)
+				return
+			}
+			_ = s.c.call(ctx, ev.Session, "Fetch.failRequest", map[string]any{"requestId": p.RequestID, "errorReason": "BlockedByClient"}, nil)
+		}()
+	case "Fetch.authRequired":
+		var p struct {
+			RequestID     string `json:"requestId"`
+			AuthChallenge struct {
+				Source string `json:"source"`
+				Origin string `json:"origin"`
+			} `json:"authChallenge"`
+		}
+		if json.Unmarshal(ev.Params, &p) != nil {
+			return
+		}
+		go s.answerAuth(ev.Session, p.RequestID, p.AuthChallenge.Source, p.AuthChallenge.Origin)
+	case "Network.responseReceived":
+		var p struct {
+			Type     string `json:"type"`
+			FrameID  string `json:"frameId"`
+			Response struct {
+				Status int `json:"status"`
+			} `json:"response"`
+		}
+		if json.Unmarshal(ev.Params, &p) != nil || p.Type != "Document" {
+			return
+		}
+		s.mu.Lock()
+		if w := s.sessions[ev.Session]; w != nil && w.session == ev.Session && p.FrameID == w.mainFrame {
+			w.docStatus = p.Response.Status
+			s.signal()
+		}
+		s.mu.Unlock()
+	case "Page.frameRequestedNavigation", "Page.frameStartedLoading", "Page.frameStoppedLoading":
+		var p struct {
+			FrameID string `json:"frameId"`
+		}
+		if json.Unmarshal(ev.Params, &p) != nil || p.FrameID == "" {
+			return
+		}
+		s.mu.Lock()
+		n := s.navOf(p.FrameID)
+		switch ev.Method {
+		case "Page.frameRequestedNavigation":
+			n.requested++
+		case "Page.frameStartedLoading":
+			n.started++
+		default:
+			n.stopped++
+		}
+		s.signal()
+		s.mu.Unlock()
+	case "Page.javascriptDialogOpening":
+		// A dialog in any window or frame of the run's, answered as the steps say.
+		s.mu.Lock()
+		accept := s.accept
+		s.dialogs++
+		s.mu.Unlock()
+		go func() {
+			ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+			defer cancel()
+			_ = s.c.call(ctx, ev.Session, "Page.handleJavaScriptDialog", map[string]any{"accept": accept}, nil)
+		}()
+	case "Browser.downloadWillBegin", "Browser.downloadProgress":
+		s.onDownload(ev)
+	case "Target.attachedToTarget":
+		var p struct {
+			SessionID  string `json:"sessionId"`
+			TargetInfo struct {
+				TargetID string `json:"targetId"`
+				Type     string `json:"type"`
+			} `json:"targetInfo"`
+		}
+		if json.Unmarshal(ev.Params, &p) != nil {
+			return
+		}
+		go s.attached(ev.Session, p.SessionID, p.TargetInfo.TargetID, p.TargetInfo.Type)
+	case "Target.detachedFromTarget":
+		var p struct {
+			SessionID string `json:"sessionId"`
+		}
+		if json.Unmarshal(ev.Params, &p) == nil && p.SessionID != "" {
+			s.detached(p.SessionID)
+		}
+	case "Inspector.targetCrashed", "Inspector.detached":
+		s.mu.Lock()
+		if w := s.sessions[ev.Session]; w != nil && w.session == ev.Session && w == s.active {
+			s.crashed = true
+			s.signal()
+		}
+		s.mu.Unlock()
+	}
+}
+
+// detached forgets a session; a window that went is closed, and the steps return to the first.
+func (s *Session) detached(session string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	w := s.sessions[session]
+	delete(s.sessions, session)
+	for frame, fs := range s.frameSessions {
+		if fs == session {
+			delete(s.frameSessions, frame)
+		}
+	}
+	if w == nil || w.session != session {
+		return
+	}
+	w.closed = true
+	if w == s.active {
+		if first := s.windows[0]; first != w && !first.closed {
+			s.active = first
+		} else {
+			s.crashed = true
+		}
+	}
+	s.signal()
+}
+
+// check is a request's verdict: "" to let it go, or why not.
+func (s *Session) check(session, raw, method string, document bool, frame string) string {
+	u, err := url.Parse(raw)
+	verdict := ""
+	if err != nil {
+		verdict = "blocked"
+	} else if o, ok := originOf(u); !ok || !s.origins[o.Key()] {
+		verdict = "blocked"
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if verdict == "" {
+		switch m := strings.ToUpper(method); {
+		case m == "GET" || m == "HEAD" || m == "OPTIONS" || s.phase == PhaseWrite:
+		case s.phase == PhaseSignIn && s.posts < signInPosts:
+			s.posts++
+		default:
+			verdict = "read_only"
+		}
+	}
+	switch verdict {
+	case "blocked":
+		s.blocked++
+	case "read_only":
+		s.blockedWrites++
+	}
+	if w := s.sessions[session]; verdict != "" && document && w != nil && frame == w.mainFrame {
+		w.docBlocked = verdict
+		s.signal()
+	}
+	return verdict
+}
+
+// answerAuth answers a server's HTTP login (Basic, Digest) for an origin of the run with the
+// connection's login, once per origin; a second ask is a refusal of it.
+func (s *Session) answerAuth(session, requestID, source, origin string) {
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	cancelAuth := func() {
+		_ = s.c.call(ctx, session, "Fetch.continueWithAuth", map[string]any{"requestId": requestID, "authChallengeResponse": map[string]any{"response": "CancelAuth"}}, nil)
+	}
+	u, err := url.Parse(origin)
+	o, ok := Origin{}, err == nil
+	if ok {
+		o, ok = originOf(u)
+	}
+	s.mu.Lock()
+	allowed := ok && source == "Server" && s.origins[o.Key()] && s.login != nil && s.login.Password != nil && s.authTried[o.Key()] == 0
+	if ok {
+		s.authTried[o.Key()]++
+	}
+	if !allowed && s.login != nil {
+		s.authRefused = true
+		s.signal()
+	}
+	s.mu.Unlock()
+	if !allowed {
+		cancelAuth()
+		return
+	}
+	user, _ := json.Marshal(s.login.User)
+	_ = s.sendSecret(ctx, session, "Fetch.continueWithAuth",
+		`{"requestId":`+quote(requestID)+`,"authChallengeResponse":{"response":"ProvideCredentials","username":`+string(user)+`,"password":"`, s.login.Password.Bytes(), `"}}`)
+}
+
+// attached guards a target as it is made, before it runs: the first page (openPage), a window a
+// page opened (once the run has begun), a frame in a process of its own, a dedicated worker.
+// Anything else is closed.
+func (s *Session) attached(parent, session, target, kind string) {
+	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+	defer cancel()
+	fail := func(why string) {
+		s.mu.Lock()
+		if s.broken == "" {
+			s.broken = why
+		}
+		s.signal()
+		s.mu.Unlock()
+	}
+	closeTarget := func() { _ = s.c.call(ctx, "", "Target.closeTarget", map[string]any{"targetId": target}, nil) }
+	switch kind {
+	case "page":
+		s.mu.Lock()
+		creating, ready := s.creating, s.ready
+		s.mu.Unlock()
+		if !ready && creating != nil {
+			select {
+			case <-creating:
+			case <-ctx.Done():
+			}
+		}
+		s.mu.Lock()
+		ours := !s.ready && target == s.making
+		if ours {
+			s.held[target] = session
+			s.signal()
+		}
+		ready = s.ready
+		s.mu.Unlock()
+		if ours {
+			return
+		}
+		if !ready {
+			// The tab the browser opened as it started.
+			closeTarget()
+			return
+		}
+		// A window a page of the run's opened: guarded as the first was, then let go.
+		w := &window{session: session, target: target}
+		s.mu.Lock()
+		s.sessions[session] = w
+		s.mu.Unlock()
+		if err := s.guardPage(ctx, w); err != nil {
+			s.mu.Lock()
+			delete(s.sessions, session)
+			s.mu.Unlock()
+			closeTarget()
+			return
+		}
+		s.mu.Lock()
+		s.windows = append(s.windows, w)
+		s.signal()
+		s.mu.Unlock()
+	case "iframe":
+		// A frame in a process of its own (another site's): its target's id is the frame's.
+		s.mu.Lock()
+		owner := s.sessions[parent]
+		if owner != nil {
+			s.sessions[session] = owner
+			s.frameSessions[target] = session
+		}
+		s.mu.Unlock()
+		for _, st := range []struct {
+			method string
+			params any
+		}{
+			{"Page.enable", nil},
+			{"Fetch.enable", map[string]any{"patterns": []map[string]any{{"urlPattern": "*", "requestStage": "Request"}}, "handleAuthRequests": true}},
+			{"Page.addScriptToEvaluateOnNewDocument", map[string]any{"source": guardScript}},
+			{"Target.setAutoAttach", map[string]any{"autoAttach": true, "waitForDebuggerOnStart": true, "flatten": true}},
+		} {
+			if err := s.c.call(ctx, session, st.method, st.params, nil); err != nil {
+				fail("frame")
+				return
+			}
+		}
+		_ = s.c.call(ctx, session, "Runtime.runIfWaitingForDebugger", nil, nil)
+	case "worker":
+		// A dedicated worker's requests go through its page's checks (the browser offers no
+		// interception of its own in a worker); before it runs it loses WebSocket and WebTransport.
+		s.mu.Lock()
+		if owner := s.sessions[parent]; owner != nil {
+			s.sessions[session] = owner
+		}
+		s.mu.Unlock()
+		if err := s.c.call(ctx, session, "Runtime.evaluate", map[string]any{"expression": workerGuard, "silent": true}, nil); err != nil {
+			fail("worker")
+			return
+		}
+		_ = s.c.call(ctx, session, "Runtime.runIfWaitingForDebugger", nil, nil)
+	default:
+		// A service worker, a shared worker: none runs.
+		closeTarget()
+	}
+}
+
+// sendSecret sends one command whose params are prefix, the secret JSON-escaped, then suffix,
+// built in pages outside Go's heap and wiped once written.
+func (s *Session) sendSecret(ctx context.Context, session, method, prefix string, secret []byte, suffix string) error {
+	id := s.c.next.Add(1)
+	head := `{"id":` + strconv.FormatInt(id, 10) + `,"sessionId":` + quote(session) + `,"method":` + quote(method) + `,"params":` + prefix
+	buf, err := login.NewScratch(len(head) + 6*len(secret) + len(suffix) + 2)
+	if err != nil {
+		return err
+	}
+	defer buf.Destroy()
+	b := buf.Bytes()
+	n := copy(b, head)
+	const hex = "0123456789abcdef"
+	for _, c := range secret {
+		switch {
+		case c == '"' || c == '\\':
+			b[n], b[n+1] = '\\', c
+			n += 2
+		case c < 0x20:
+			copy(b[n:], []byte{'\\', 'u', '0', '0', hex[c>>4], hex[c&0xf]})
+			n += 6
+		default:
+			b[n] = c
+			n++
+		}
+	}
+	n += copy(b[n:], suffix+"}")
+	b[n] = 0
+	n++
+	return s.c.roundTrip(ctx, id, b[:n], nil)
+}
+
+func quote(v string) string {
+	b, _ := json.Marshal(v)
+	return string(b)
+}
+
+// top is the active window's main frame.
+func (s *Session) top() frameCtx {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return frameCtx{win: s.active, frame: s.active.mainFrame, input: s.active.session}
+}
+
+// sessionOf is the session a frame's documents answer on now: its own, if it is in a process of
+// its own (which a navigation can change), or its window's.
+func (s *Session) sessionOf(fc frameCtx) string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if fs, ok := s.frameSessions[fc.frame]; ok {
+		return fs
+	}
+	return fc.win.session
+}
+
+// evalIn runs a script in the agent's isolated world of a frame, with the helpers and one argument.
+func (s *Session) evalIn(ctx context.Context, fc frameCtx, script string, arg any, out any) error {
+	a, err := json.Marshal(arg)
+	if err != nil {
+		return err
+	}
+	expression := "((" + script + ")((" + prelude + ")(), " + string(a) + "))"
+	for attempt := 0; ; attempt++ {
+		session := s.sessionOf(fc)
+		world, err := s.isolatedWorld(ctx, session, fc.frame)
+		if err != nil {
+			var refused *cdpError
+			if errors.As(err, &refused) && attempt < 3 {
+				time.Sleep(50 * time.Millisecond)
+				continue
+			}
+			return err
+		}
+		var res struct {
+			Result struct {
+				Value json.RawMessage `json:"value"`
+			} `json:"result"`
+			ExceptionDetails *struct {
+				Exception struct {
+					Description string `json:"description"`
+				} `json:"exception"`
+			} `json:"exceptionDetails"`
+		}
+		err = s.c.call(ctx, session, "Runtime.evaluate", map[string]any{
+			"expression": expression, "contextId": world, "returnByValue": true, "awaitPromise": true, "silent": true,
+		}, &res)
+		var refused *cdpError
+		if errors.As(err, &refused) && attempt < 3 {
+			// The document went (a navigation) between making the world and using it: again.
+			s.forgetWorld(fc.frame)
+			continue
+		}
+		if err != nil {
+			return err
+		}
+		if res.ExceptionDetails != nil {
+			if strings.Contains(res.ExceptionDetails.Exception.Description, "silo:too_large") {
+				return errTooLarge
+			}
+			return errScript
+		}
+		if out == nil {
+			return nil
+		}
+		return json.Unmarshal(res.Result.Value, out)
+	}
+}
+
+// eval runs a script in the active window's main frame.
+func (s *Session) eval(ctx context.Context, script string, arg any, out any) error {
+	return s.evalIn(ctx, s.top(), script, arg, out)
+}
+
+var (
+	errTooLarge = errors.New("a value is over the bound")
+	errScript   = errors.New("a script failed in the page")
+)
+
+// isolatedWorld is the agent's own world in a frame's current document, made once per document.
+func (s *Session) isolatedWorld(ctx context.Context, session, frame string) (int, error) {
+	s.mu.Lock()
+	gen := s.navOf(frame).started
+	if w, ok := s.worlds[frame]; ok && w.gen == gen {
+		s.mu.Unlock()
+		return w.id, nil
+	}
+	s.mu.Unlock()
+	var made struct {
+		ExecutionContextID int `json:"executionContextId"`
+	}
+	if err := s.c.call(ctx, session, "Page.createIsolatedWorld", map[string]any{"frameId": frame, "worldName": "silo"}, &made); err != nil {
+		return 0, err
+	}
+	s.mu.Lock()
+	s.worlds[frame] = world{id: made.ExecutionContextID, gen: gen}
+	s.mu.Unlock()
+	return made.ExecutionContextID, nil
+}
+
+func (s *Session) forgetWorld(frame string) {
+	s.mu.Lock()
+	delete(s.worlds, frame)
+	s.mu.Unlock()
+}
+
+// frameScript finds a frame element in a document, brings it into view, and says where its content
+// starts in that document's viewport.
+const frameScript = `(H, a) => {
+  let el;
+  try { el = document.querySelector(a.selector); } catch (e) { return { state: 'invalid' }; }
+  if (!el) return { state: 'missing' };
+  const tag = el.tagName.toLowerCase();
+  if (tag !== 'iframe' && tag !== 'frame') return { state: 'not_frame' };
+  if (a.scroll) el.scrollIntoView({ block: 'nearest', inline: 'nearest', behavior: 'instant' });
+  const r = el.getBoundingClientRect();
+  const st = el.ownerDocument.defaultView.getComputedStyle(el);
+  return { state: 'ready', x: r.left + el.clientLeft + parseFloat(st.paddingLeft || '0'), y: r.top + el.clientTop + parseFloat(st.paddingTop || '0') };
+}`
+
+// enterFrame is the frame a frame element in fc holds: its id (the document of a frame in another
+// process too), and where its content sits in the window's viewport. "" and a reason while it is not
+// (yet) there.
+func (s *Session) enterFrame(ctx context.Context, fc frameCtx, selector string, scroll bool) (frameCtx, string) {
+	var at struct {
+		State string  `json:"state"`
+		X     float64 `json:"x"`
+		Y     float64 `json:"y"`
+	}
+	if err := s.evalIn(ctx, fc, frameScript, map[string]any{"selector": selector, "scroll": scroll}, &at); err != nil {
+		return frameCtx{}, ReasonNotFound
+	}
+	switch at.State {
+	case "invalid":
+		return frameCtx{}, ReasonSelector
+	case "not_frame":
+		return frameCtx{}, ReasonNotFrame
+	case "missing":
+		return frameCtx{}, ReasonNotFound
+	}
+	// The element itself, to ask the browser which frame it holds.
+	session := s.sessionOf(fc)
+	worldID, err := s.isolatedWorld(ctx, session, fc.frame)
+	if err != nil {
+		return frameCtx{}, ReasonNotFound
+	}
+	var obj struct {
+		Result struct {
+			ObjectID string `json:"objectId"`
+		} `json:"result"`
+	}
+	if err := s.c.call(ctx, session, "Runtime.evaluate", map[string]any{
+		"expression": "document.querySelector(" + quote(selector) + ")", "contextId": worldID, "returnByValue": false, "silent": true,
+	}, &obj); err != nil || obj.Result.ObjectID == "" {
+		return frameCtx{}, ReasonNotFound
+	}
+	defer func() {
+		_ = s.c.call(ctx, session, "Runtime.releaseObject", map[string]any{"objectId": obj.Result.ObjectID}, nil)
+	}()
+	var node struct {
+		Node struct {
+			FrameID string `json:"frameId"`
+		} `json:"node"`
+	}
+	if err := s.c.call(ctx, session, "DOM.describeNode", map[string]any{"objectId": obj.Result.ObjectID}, &node); err != nil || node.Node.FrameID == "" {
+		return frameCtx{}, ReasonNotFound
+	}
+	// A frame in a process of its own takes input itself, in its own coordinates.
+	s.mu.Lock()
+	own, ok := s.frameSessions[node.Node.FrameID]
+	s.mu.Unlock()
+	if ok {
+		return frameCtx{win: fc.win, frame: node.Node.FrameID, input: own}, ""
+	}
+	return frameCtx{win: fc.win, frame: node.Node.FrameID, input: fc.input, dx: fc.dx + at.X, dy: fc.dy + at.Y}, ""
+}
+
+// frameFor is where a step's frame chain leads, from the active window's main frame; scroll brings
+// each frame into view in its parent.
+func (s *Session) frameFor(ctx context.Context, chain []string, scroll bool) (frameCtx, string) {
+	fc := s.top()
+	for _, selector := range chain {
+		next, reason := s.enterFrame(ctx, fc, selector, scroll)
+		if reason != "" {
+			return frameCtx{}, reason
+		}
+		fc = next
+	}
+	return fc, ""
+}
+
+// marks is where navigation stood, in the window's main frame and the frame acted in, before an action.
+type marks struct {
+	win             *window
+	main, frame     frameNav
+	mainID, frameID string
+	windows         int
+}
+
+// before clears what the last action left (its document's status and refusal) and marks where navigation stands.
+func (s *Session) before(fc frameCtx) marks {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	w := fc.win
+	w.docStatus, w.docBlocked = 0, ""
+	return marks{win: w, main: *s.navOf(w.mainFrame), frame: *s.navOf(fc.frame), mainID: w.mainFrame, frameID: fc.frame, windows: len(s.windows)}
+}
+
+// settle waits, after an action, for a navigation it began, in the window's main frame or the frame
+// acted in, to finish loading: one that begins within a moment of the action (longer where the page
+// asked for one), or none. A window the action closed returns to the first, and is settled.
+func (s *Session) settle(ctx context.Context, m marks, wait time.Duration) error {
+	began := time.Now()
+	navigated := ""
+	for {
+		s.mu.Lock()
+		if m.win.closed {
+			s.mu.Unlock()
+			return nil
+		}
+		main, frame := *s.navOf(m.mainID), *s.navOf(m.frameID)
+		requested := main.requested > m.main.requested || frame.requested > m.frame.requested
+		started := main.started > m.main.started || frame.started > m.frame.started
+		loading := main.started > main.stopped || frame.started > frame.stopped
+		blocked := m.win.docBlocked != "" || s.crashed
+		wake := s.wake
+		s.mu.Unlock()
+		if blocked || (started && !loading) {
+			if main.started > m.main.started {
+				navigated = m.mainID
+			} else {
+				navigated = m.frameID
+			}
+			break
+		}
+		if !started {
+			limit := wait
+			if requested {
+				limit += 2 * time.Second
+			}
+			if time.Since(began) > limit {
+				return nil
+			}
+		}
+		select {
+		case <-wake:
+		case <-time.After(50 * time.Millisecond):
+		case <-ctx.Done():
+			return ctx.Err()
+		}
+	}
+	// Loaded: until the document says it is complete.
+	fc := frameCtx{win: m.win, frame: navigated}
+	for {
+		var st struct {
+			Ready bool `json:"ready"`
+			Error bool `json:"error"`
+		}
+		if err := s.evalIn(ctx, fc, stateScript, nil, &st); err == nil && (st.Ready || st.Error) {
+			return nil
+		}
+		s.mu.Lock()
+		closed := m.win.closed
+		s.mu.Unlock()
+		if closed {
+			return nil
+		}
+		select {
+		case <-time.After(50 * time.Millisecond):
+		case <-ctx.Done():
+			return ctx.Err()
+		}
+	}
+}
+
+// outcome says how the document the last action loaded in the active window ended: refused
+// (blocked, read_only), the system's HTTP error, the browser's error page, a refused HTTP login,
+// or well ("").
+func (s *Session) outcome(ctx context.Context) (string, int) {
+	s.mu.Lock()
+	w := s.active
+	blocked, status, crashed, broken, authRefused := w.docBlocked, w.docStatus, s.crashed, s.broken, s.authRefused
+	s.mu.Unlock()
+	switch {
+	case crashed:
+		return ReasonCrashed, 0
+	case broken != "":
+		return ReasonBlocked, 0
+	case blocked != "":
+		return blocked, 0
+	case authRefused:
+		return ReasonLogin, 0
+	case status >= 400:
+		return ReasonHTTPStatus, status
+	}
+	var st struct {
+		Error bool `json:"error"`
+	}
+	if err := s.eval(ctx, stateScript, nil, &st); err == nil && st.Error {
+		return ReasonNavigation, 0
+	}
+	return "", 0
+}
+
+// outcomeNow is a failure the run has already met (crashed, a guard not set), without asking the page.
+func (s *Session) outcomeNow() (string, int) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	switch {
+	case s.crashed:
+		return ReasonCrashed, 0
+	case s.broken != "":
+		return ReasonBlocked, 0
+	}
+	return "", 0
+}
+
+// navigate loads a URL of the run's origins in the active window.
+func (s *Session) navigate(ctx context.Context, raw string) error {
+	var res struct {
+		ErrorText string `json:"errorText"`
+	}
+	return s.c.call(ctx, s.top().win.session, "Page.navigate", map[string]any{"url": raw}, &res)
+}
+
+// click presses and releases the left button at a point, as a person's click is, through the
+// session that takes the frame's input.
+func (s *Session) click(ctx context.Context, session string, x, y float64) error {
+	for _, e := range []map[string]any{
+		{"type": "mouseMoved", "x": x, "y": y},
+		{"type": "mousePressed", "x": x, "y": y, "button": "left", "buttons": 1, "clickCount": 1},
+		{"type": "mouseReleased", "x": x, "y": y, "button": "left", "buttons": 0, "clickCount": 1},
+	} {
+		if err := s.c.call(ctx, session, "Input.dispatchMouseEvent", e, nil); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// keys are the keys a step may press.
+var keys = map[string]struct {
+	code string
+	vk   int
+	text string
+}{
+	"Enter": {"Enter", 13, "\r"}, "Tab": {"Tab", 9, ""}, "Escape": {"Escape", 27, ""}, "Backspace": {"Backspace", 8, ""},
+	"Delete": {"Delete", 46, ""}, "ArrowUp": {"ArrowUp", 38, ""}, "ArrowDown": {"ArrowDown", 40, ""}, "ArrowLeft": {"ArrowLeft", 37, ""},
+	"ArrowRight": {"ArrowRight", 39, ""}, "PageUp": {"PageUp", 33, ""}, "PageDown": {"PageDown", 34, ""}, "Home": {"Home", 36, ""},
+	"End": {"End", 35, ""}, "Space": {"Space", 32, " "},
+}
+
+func (s *Session) press(ctx context.Context, session, key string) error {
+	k := keys[key]
+	name := key
+	if key == "Space" {
+		name = " "
+	}
+	down := map[string]any{"type": "rawKeyDown", "key": name, "code": k.code, "windowsVirtualKeyCode": k.vk, "nativeVirtualKeyCode": k.vk}
+	if k.text != "" {
+		down["type"], down["text"], down["unmodifiedText"] = "keyDown", k.text, k.text
+	}
+	if err := s.c.call(ctx, session, "Input.dispatchKeyEvent", down, nil); err != nil {
+		return err
+	}
+	return s.c.call(ctx, session, "Input.dispatchKeyEvent", map[string]any{"type": "keyUp", "key": name, "code": k.code, "windowsVirtualKeyCode": k.vk, "nativeVirtualKeyCode": k.vk}, nil)
+}
+
+// typeText types text into the focused field, as a keyboard's input is.
+func (s *Session) typeText(ctx context.Context, session, text string) error {
+	return s.c.call(ctx, session, "Input.insertText", map[string]any{"text": text}, nil)
+}
+
+// typeSecret types a secret into the focused field, from its own pages.
+func (s *Session) typeSecret(ctx context.Context, session string, secret []byte) error {
+	return s.sendSecret(ctx, session, "Input.insertText", `{"text":"`, secret, `"}`)
+}
+
+// setAccept says how the dialogs that follow are answered.
+func (s *Session) setAccept(accept bool) {
+	s.mu.Lock()
+	s.accept = accept
+	s.mu.Unlock()
+}
+
+// switchWindow makes the newest window the run's pages opened (waiting for one) or the first the
+// active one.
+func (s *Session) switchWindow(ctx context.Context, which string) string {
+	for {
+		s.mu.Lock()
+		var to *window
+		if which == "first" {
+			to = s.windows[0]
+		} else {
+			for i := len(s.windows) - 1; i > 0; i-- {
+				if !s.windows[i].closed && s.windows[i] != s.active {
+					to = s.windows[i]
+					break
+				}
+			}
+		}
+		if to != nil && !to.closed {
+			s.active = to
+			s.mu.Unlock()
+			// Until its document has loaded.
+			for {
+				var st struct {
+					Ready bool `json:"ready"`
+					Error bool `json:"error"`
+				}
+				if err := s.eval(ctx, stateScript, nil, &st); err == nil && (st.Ready || st.Error) {
+					if st.Error {
+						return ReasonNavigation
+					}
+					return ""
+				}
+				select {
+				case <-time.After(50 * time.Millisecond):
+				case <-ctx.Done():
+					return ReasonTimeout
+				}
+			}
+		}
+		wake := s.wake
+		s.mu.Unlock()
+		if which == "first" {
+			return ReasonWindowGone
+		}
+		select {
+		case <-wake:
+		case <-time.After(50 * time.Millisecond):
+		case <-ctx.Done():
+			return ReasonNoWindow
+		}
+	}
 }
 
 // Open starts a browser for the origins given and readies its page, with every guard set.
@@ -200,7 +1186,9 @@ func (r *Runner) Open(ctx context.Context, origins []Origin, l *login.Login) (*S
 		release()
 		return nil, err
 	}
-	s := &Session{profile: profile, release: release, origins: map[string]bool{}, login: l, wake: make(chan struct{}), authTried: map[string]int{}, held: map[string]string{}}
+	s := &Session{profile: profile, release: release, origins: map[string]bool{}, login: l, wake: make(chan struct{}), authTried: map[string]int{}, held: map[string]string{},
+		sessions: map[string]*window{}, frameSessions: map[string]string{}, nav: map[string]*frameNav{}, worlds: map[string]world{}}
+	s.downloads.dir = filepath.Join(profile, "downloads")
 	for _, o := range origins {
 		s.origins[o.Key()] = true
 	}
@@ -283,679 +1271,4 @@ func browserEnv() []string {
 		}
 	}
 	return env
-}
-
-// setUp makes the session's page and sets every guard before it runs anything.
-func (s *Session) setUp(ctx context.Context) error {
-	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
-	defer cancel()
-	if err := s.c.call(ctx, "", "Browser.setDownloadBehavior", map[string]any{"behavior": "deny"}, nil); err != nil {
-		return err
-	}
-	// Every top-level target is attached as it is made and held before it runs: the page this
-	// session makes is guarded, then let go; any other (the tab the browser opened as it started, a
-	// window the page opens, a worker outside it) is closed.
-	if err := s.c.call(ctx, "", "Target.setAutoAttach", map[string]any{"autoAttach": true, "waitForDebuggerOnStart": true, "flatten": true}, nil); err != nil {
-		return err
-	}
-	// A new page's renderer can go as it starts (the browser replacing it): another page, then.
-	var last error
-	for attempt := 0; attempt < 3; attempt++ {
-		if last = s.openPage(ctx); last == nil || ctx.Err() != nil {
-			return last
-		}
-	}
-	return last
-}
-
-// openPage makes a page, sets its guards while it is held, and lets it run.
-func (s *Session) openPage(ctx context.Context) error {
-	creating := make(chan struct{})
-	s.mu.Lock()
-	s.page, s.pageID, s.mainFrame, s.crashed, s.creating = "", "", "", false, creating
-	s.mu.Unlock()
-	var created struct {
-		TargetID string `json:"targetId"`
-	}
-	err := s.c.call(ctx, "", "Target.createTarget", map[string]any{"url": "about:blank"}, &created)
-	s.mu.Lock()
-	s.pageID = created.TargetID
-	close(creating)
-	s.mu.Unlock()
-	if err != nil {
-		return err
-	}
-	fail := func(err error) error {
-		closeCtx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
-		defer cancel()
-		_ = s.c.call(closeCtx, "", "Target.closeTarget", map[string]any{"targetId": created.TargetID}, nil)
-		return err
-	}
-	// Its session, attached as it was made.
-	for {
-		s.mu.Lock()
-		session, wake := s.held[created.TargetID], s.wake
-		if session != "" {
-			s.page = session
-		}
-		s.mu.Unlock()
-		if session != "" {
-			break
-		}
-		select {
-		case <-wake:
-		case <-time.After(50 * time.Millisecond):
-		case <-ctx.Done():
-			return fail(ctx.Err())
-		}
-	}
-	p := s.pageSession()
-	for _, st := range []struct {
-		method string
-		params any
-	}{
-		{"Page.enable", nil},
-		{"Network.enable", nil},
-		{"Fetch.enable", map[string]any{"patterns": []map[string]any{{"urlPattern": "*", "requestStage": "Request"}}, "handleAuthRequests": true}},
-		{"Page.addScriptToEvaluateOnNewDocument", map[string]any{"source": guardScript}},
-		{"Target.setAutoAttach", map[string]any{"autoAttach": true, "waitForDebuggerOnStart": true, "flatten": true}},
-	} {
-		if err := s.c.call(ctx, p, st.method, st.params, nil); err != nil {
-			return fail(fmt.Errorf("%s: %w", st.method, err))
-		}
-	}
-	var tree struct {
-		FrameTree struct {
-			Frame struct {
-				ID string `json:"id"`
-			} `json:"frame"`
-		} `json:"frameTree"`
-	}
-	if err := s.c.call(ctx, p, "Page.getFrameTree", nil, &tree); err != nil {
-		return fail(err)
-	}
-	s.mu.Lock()
-	s.mainFrame = tree.FrameTree.Frame.ID
-	s.mu.Unlock()
-	if err := s.c.call(ctx, p, "Runtime.runIfWaitingForDebugger", nil, nil); err != nil {
-		return fail(err)
-	}
-	// Running: its document answers.
-	var st struct {
-		Ready bool `json:"ready"`
-	}
-	if err := s.eval(ctx, stateScript, nil, &st); err != nil {
-		return fail(err)
-	}
-	if r, _ := s.outcomeNow(); r != "" {
-		return fail(errors.New("the page went as it started"))
-	}
-	return nil
-}
-
-// Close ends the browser and removes its profile.
-func (s *Session) Close() {
-	if s.c != nil {
-		ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
-		_ = s.c.call(ctx, "", "Browser.close", nil, nil)
-		cancel()
-		s.c.close()
-	}
-	if s.proc != nil {
-		s.proc.end(3 * time.Second)
-	}
-	for i := 0; i < 5; i++ {
-		if os.RemoveAll(s.profile) == nil {
-			break
-		}
-		time.Sleep(200 * time.Millisecond)
-	}
-	s.release()
-}
-
-// Counts says what the guards did, for the log: requests refused for their origin, forms a read
-// was refused, dialogs answered.
-func (s *Session) Counts() (blocked, blockedWrites, dialogs int) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	return s.blocked, s.blockedWrites, s.dialogs
-}
-
-// SetPhase says what the steps that follow may send.
-func (s *Session) SetPhase(p Phase) {
-	s.mu.Lock()
-	s.phase, s.posts = p, 0
-	s.mu.Unlock()
-}
-
-func (s *Session) signal() {
-	close(s.wake)
-	s.wake = make(chan struct{})
-}
-
-// onEvent runs on the reader: it records, and answers the browser only from goroutines of its own.
-func (s *Session) onEvent(ev event) {
-	switch ev.Method {
-	case "Fetch.requestPaused":
-		var p struct {
-			RequestID string `json:"requestId"`
-			Request   struct {
-				URL    string `json:"url"`
-				Method string `json:"method"`
-			} `json:"request"`
-			ResourceType string `json:"resourceType"`
-			FrameID      string `json:"frameId"`
-		}
-		if json.Unmarshal(ev.Params, &p) != nil {
-			return
-		}
-		verdict := s.check(p.Request.URL, p.Request.Method, p.ResourceType == "Document" && p.FrameID == s.mainFrameID())
-		go func() {
-			ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-			defer cancel()
-			if verdict == "" {
-				_ = s.c.call(ctx, ev.Session, "Fetch.continueRequest", map[string]any{"requestId": p.RequestID}, nil)
-				return
-			}
-			_ = s.c.call(ctx, ev.Session, "Fetch.failRequest", map[string]any{"requestId": p.RequestID, "errorReason": "BlockedByClient"}, nil)
-		}()
-	case "Fetch.authRequired":
-		var p struct {
-			RequestID     string `json:"requestId"`
-			AuthChallenge struct {
-				Source string `json:"source"`
-				Origin string `json:"origin"`
-			} `json:"authChallenge"`
-		}
-		if json.Unmarshal(ev.Params, &p) != nil {
-			return
-		}
-		go s.answerAuth(ev.Session, p.RequestID, p.AuthChallenge.Source, p.AuthChallenge.Origin)
-	case "Network.responseReceived":
-		var p struct {
-			Type     string `json:"type"`
-			FrameID  string `json:"frameId"`
-			Response struct {
-				Status int `json:"status"`
-			} `json:"response"`
-		}
-		if json.Unmarshal(ev.Params, &p) == nil && ev.Session == s.pageSession() && p.Type == "Document" && p.FrameID == s.mainFrameID() {
-			s.mu.Lock()
-			s.docStatus = p.Response.Status
-			s.signal()
-			s.mu.Unlock()
-		}
-	case "Page.frameRequestedNavigation", "Page.frameStartedLoading", "Page.frameStoppedLoading":
-		var p struct {
-			FrameID string `json:"frameId"`
-		}
-		if json.Unmarshal(ev.Params, &p) != nil || ev.Session != s.pageSession() || p.FrameID != s.mainFrameID() {
-			return
-		}
-		s.mu.Lock()
-		switch ev.Method {
-		case "Page.frameRequestedNavigation":
-			s.navRequested++
-		case "Page.frameStartedLoading":
-			s.navStarted++
-		default:
-			s.navStopped++
-		}
-		s.signal()
-		s.mu.Unlock()
-	case "Page.javascriptDialogOpening":
-		if ev.Session != s.pageSession() {
-			return
-		}
-		s.mu.Lock()
-		accept := s.accept
-		s.dialogs++
-		s.mu.Unlock()
-		go func() {
-			ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-			defer cancel()
-			_ = s.c.call(ctx, ev.Session, "Page.handleJavaScriptDialog", map[string]any{"accept": accept}, nil)
-		}()
-	case "Target.attachedToTarget":
-		var p struct {
-			SessionID  string `json:"sessionId"`
-			TargetInfo struct {
-				TargetID string `json:"targetId"`
-				Type     string `json:"type"`
-			} `json:"targetInfo"`
-		}
-		if json.Unmarshal(ev.Params, &p) != nil {
-			return
-		}
-		go s.guard(p.SessionID, p.TargetInfo.TargetID, p.TargetInfo.Type)
-	case "Inspector.targetCrashed", "Inspector.detached":
-		if ev.Session != s.pageSession() {
-			return
-		}
-		s.mu.Lock()
-		s.crashed = true
-		s.signal()
-		s.mu.Unlock()
-	case "Target.detachedFromTarget":
-		var p struct {
-			SessionID string `json:"sessionId"`
-		}
-		if json.Unmarshal(ev.Params, &p) == nil && p.SessionID != "" && p.SessionID == s.pageSession() {
-			s.mu.Lock()
-			s.crashed = true
-			s.signal()
-			s.mu.Unlock()
-		}
-	}
-}
-
-func (s *Session) pageSession() string {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	return s.page
-}
-
-func (s *Session) mainFrameID() string {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	return s.mainFrame
-}
-
-// check is a request's verdict: "" to let it go, or why not.
-func (s *Session) check(raw, method string, mainDocument bool) string {
-	u, err := url.Parse(raw)
-	verdict := ""
-	if err != nil {
-		verdict = "blocked"
-	} else if o, ok := originOf(u); !ok || !s.origins[o.Key()] {
-		verdict = "blocked"
-	}
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	if verdict == "" {
-		switch m := strings.ToUpper(method); {
-		case m == "GET" || m == "HEAD" || m == "OPTIONS" || s.phase == PhaseWrite:
-		case s.phase == PhaseSignIn && s.posts < signInPosts:
-			s.posts++
-		default:
-			verdict = "read_only"
-		}
-	}
-	switch verdict {
-	case "blocked":
-		s.blocked++
-	case "read_only":
-		s.blockedWrites++
-	}
-	if verdict != "" && mainDocument {
-		s.docBlocked = verdict
-		s.signal()
-	}
-	return verdict
-}
-
-// answerAuth answers a server's HTTP login (Basic, Digest) for an origin of the run with the
-// connection's login, once per origin; a second ask is a refusal of it.
-func (s *Session) answerAuth(session, requestID, source, origin string) {
-	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-	defer cancel()
-	cancelAuth := func() {
-		_ = s.c.call(ctx, session, "Fetch.continueWithAuth", map[string]any{"requestId": requestID, "authChallengeResponse": map[string]any{"response": "CancelAuth"}}, nil)
-	}
-	u, err := url.Parse(origin)
-	o, ok := Origin{}, err == nil
-	if ok {
-		o, ok = originOf(u)
-	}
-	s.mu.Lock()
-	allowed := ok && source == "Server" && s.origins[o.Key()] && s.login != nil && s.login.Password != nil && s.authTried[o.Key()] == 0
-	if ok {
-		s.authTried[o.Key()]++
-	}
-	if !allowed && s.login != nil {
-		s.authRefused = true
-		s.signal()
-	}
-	s.mu.Unlock()
-	if !allowed {
-		cancelAuth()
-		return
-	}
-	user, _ := json.Marshal(s.login.User)
-	_ = s.sendSecret(ctx, session, "Fetch.continueWithAuth",
-		`{"requestId":`+quote(requestID)+`,"authChallengeResponse":{"response":"ProvideCredentials","username":`+string(user)+`,"password":"`, s.login.Password.Bytes(), `"}}`)
-}
-
-// guard sets a frame's or worker's guards before it runs, and closes what the run does not allow.
-func (s *Session) guard(session, targetID, kind string) {
-	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-	defer cancel()
-	if kind == "page" {
-		// The session's own page, once it knows its id: openPage guards it and lets it run.
-		s.mu.Lock()
-		creating := s.creating
-		s.mu.Unlock()
-		if creating != nil {
-			select {
-			case <-creating:
-			case <-ctx.Done():
-			}
-		}
-		s.mu.Lock()
-		ours := targetID == s.pageID
-		if ours {
-			s.held[targetID] = session
-			s.signal()
-		}
-		s.mu.Unlock()
-		if ours {
-			return
-		}
-	}
-	fail := func(why string) {
-		s.mu.Lock()
-		if s.broken == "" {
-			s.broken = why
-		}
-		s.signal()
-		s.mu.Unlock()
-	}
-	switch kind {
-	case "iframe":
-		for _, st := range []struct {
-			method string
-			params any
-		}{
-			{"Fetch.enable", map[string]any{"patterns": []map[string]any{{"urlPattern": "*", "requestStage": "Request"}}, "handleAuthRequests": true}},
-			{"Page.addScriptToEvaluateOnNewDocument", map[string]any{"source": guardScript}},
-			{"Target.setAutoAttach", map[string]any{"autoAttach": true, "waitForDebuggerOnStart": true, "flatten": true}},
-		} {
-			if err := s.c.call(ctx, session, st.method, st.params, nil); err != nil {
-				fail("frame")
-				return
-			}
-		}
-	case "worker":
-		// A dedicated worker's requests go through its page's checks (the browser offers no
-		// interception of its own in a worker); before it runs it loses WebSocket and WebTransport.
-		if err := s.c.call(ctx, session, "Runtime.evaluate", map[string]any{"expression": workerGuard, "silent": true}, nil); err != nil {
-			fail("worker")
-			return
-		}
-	default:
-		// A window the page opened, a service worker, a shared worker: none runs.
-		_ = s.c.call(ctx, "", "Target.closeTarget", map[string]any{"targetId": targetID}, nil)
-		return
-	}
-	_ = s.c.call(ctx, session, "Runtime.runIfWaitingForDebugger", nil, nil)
-}
-
-// sendSecret sends one command whose params are prefix, the secret JSON-escaped, then suffix,
-// built in pages outside Go's heap and wiped once written.
-func (s *Session) sendSecret(ctx context.Context, session, method, prefix string, secret []byte, suffix string) error {
-	id := s.c.next.Add(1)
-	head := `{"id":` + strconv.FormatInt(id, 10) + `,"sessionId":` + quote(session) + `,"method":` + quote(method) + `,"params":` + prefix
-	buf, err := login.NewScratch(len(head) + 6*len(secret) + len(suffix) + 2)
-	if err != nil {
-		return err
-	}
-	defer buf.Destroy()
-	b := buf.Bytes()
-	n := copy(b, head)
-	const hex = "0123456789abcdef"
-	for _, c := range secret {
-		switch {
-		case c == '"' || c == '\\':
-			b[n], b[n+1] = '\\', c
-			n += 2
-		case c < 0x20:
-			copy(b[n:], []byte{'\\', 'u', '0', '0', hex[c>>4], hex[c&0xf]})
-			n += 6
-		default:
-			b[n] = c
-			n++
-		}
-	}
-	n += copy(b[n:], suffix+"}")
-	b[n] = 0
-	n++
-	return s.c.roundTrip(ctx, id, b[:n], nil)
-}
-
-func quote(v string) string {
-	b, _ := json.Marshal(v)
-	return string(b)
-}
-
-// eval runs a script in the agent's isolated world of the page, with the helpers and one argument.
-func (s *Session) eval(ctx context.Context, script string, arg any, out any) error {
-	a, err := json.Marshal(arg)
-	if err != nil {
-		return err
-	}
-	expression := "((" + script + ")((" + prelude + ")(), " + string(a) + "))"
-	for attempt := 0; ; attempt++ {
-		world, err := s.isolatedWorld(ctx)
-		if err != nil {
-			return err
-		}
-		var res struct {
-			Result struct {
-				Value json.RawMessage `json:"value"`
-			} `json:"result"`
-			ExceptionDetails *struct {
-				Exception struct {
-					Description string `json:"description"`
-				} `json:"exception"`
-			} `json:"exceptionDetails"`
-		}
-		err = s.c.call(ctx, s.pageSession(), "Runtime.evaluate", map[string]any{
-			"expression": expression, "contextId": world, "returnByValue": true, "awaitPromise": true, "silent": true,
-		}, &res)
-		var refused *cdpError
-		if errors.As(err, &refused) && attempt < 3 {
-			// The document went (a navigation) between making the world and using it: again.
-			s.forgetWorld()
-			continue
-		}
-		if err != nil {
-			return err
-		}
-		if res.ExceptionDetails != nil {
-			if strings.Contains(res.ExceptionDetails.Exception.Description, "silo:too_large") {
-				return errTooLarge
-			}
-			return errScript
-		}
-		if out == nil {
-			return nil
-		}
-		return json.Unmarshal(res.Result.Value, out)
-	}
-}
-
-var (
-	errTooLarge = errors.New("a value is over the bound")
-	errScript   = errors.New("a script failed in the page")
-)
-
-// isolatedWorld is the agent's own world in the page's current document, made once per document.
-func (s *Session) isolatedWorld(ctx context.Context) (int, error) {
-	s.mu.Lock()
-	if s.world != 0 && s.worldNav == s.navStarted {
-		w := s.world
-		s.mu.Unlock()
-		return w, nil
-	}
-	nav := s.navStarted
-	s.mu.Unlock()
-	var made struct {
-		ExecutionContextID int `json:"executionContextId"`
-	}
-	if err := s.c.call(ctx, s.pageSession(), "Page.createIsolatedWorld", map[string]any{"frameId": s.mainFrameID(), "worldName": "silo"}, &made); err != nil {
-		return 0, err
-	}
-	s.mu.Lock()
-	s.world, s.worldNav = made.ExecutionContextID, nav
-	s.mu.Unlock()
-	return made.ExecutionContextID, nil
-}
-
-func (s *Session) forgetWorld() {
-	s.mu.Lock()
-	s.world = 0
-	s.mu.Unlock()
-}
-
-// marks is where the page's navigation stood before an action.
-type marks struct{ requested, started int }
-
-// before clears what the last action left (its document's status and refusal) and marks where navigation stands.
-func (s *Session) before() marks {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	s.docStatus, s.docBlocked = 0, ""
-	return marks{s.navRequested, s.navStarted}
-}
-
-// settle waits, after an action, for a navigation it began to finish loading: one that begins
-// within a moment of the action (longer where the page asked for one), or none.
-func (s *Session) settle(ctx context.Context, m marks, wait time.Duration) error {
-	began := time.Now()
-	for {
-		s.mu.Lock()
-		requested := s.navRequested > m.requested
-		started := s.navStarted > m.started
-		loading := s.navStarted > s.navStopped
-		blocked := s.docBlocked != "" || s.crashed
-		wake := s.wake
-		s.mu.Unlock()
-		if blocked || (started && !loading) {
-			break
-		}
-		if !started {
-			limit := wait
-			if requested {
-				limit += 2 * time.Second
-			}
-			if time.Since(began) > limit {
-				return nil
-			}
-		}
-		select {
-		case <-wake:
-		case <-time.After(50 * time.Millisecond):
-		case <-ctx.Done():
-			return ctx.Err()
-		}
-	}
-	// Loaded: until the document says it is complete.
-	for {
-		var st struct {
-			Ready bool `json:"ready"`
-			Error bool `json:"error"`
-		}
-		if err := s.eval(ctx, stateScript, nil, &st); err == nil && (st.Ready || st.Error) {
-			return nil
-		}
-		select {
-		case <-time.After(50 * time.Millisecond):
-		case <-ctx.Done():
-			return ctx.Err()
-		}
-	}
-}
-
-// outcome says how the document the last action loaded ended: refused (blocked, read_only), the
-// system's HTTP error, the browser's error page, a refused HTTP login, or well ("").
-func (s *Session) outcome(ctx context.Context) (string, int) {
-	s.mu.Lock()
-	blocked, status, crashed, broken, authRefused := s.docBlocked, s.docStatus, s.crashed, s.broken, s.authRefused
-	s.mu.Unlock()
-	switch {
-	case crashed:
-		return ReasonCrashed, 0
-	case broken != "":
-		return ReasonBlocked, 0
-	case blocked != "":
-		return blocked, 0
-	case authRefused:
-		return ReasonLogin, 0
-	case status >= 400:
-		return ReasonHTTPStatus, status
-	}
-	var st struct {
-		Error bool `json:"error"`
-	}
-	if err := s.eval(ctx, stateScript, nil, &st); err == nil && st.Error {
-		return ReasonNavigation, 0
-	}
-	return "", 0
-}
-
-// navigate loads a URL of the run's origins in the page.
-func (s *Session) navigate(ctx context.Context, raw string) error {
-	var res struct {
-		ErrorText string `json:"errorText"`
-	}
-	return s.c.call(ctx, s.pageSession(), "Page.navigate", map[string]any{"url": raw}, &res)
-}
-
-// click presses and releases the left button at a point, as a person's click is.
-func (s *Session) click(ctx context.Context, x, y float64) error {
-	for _, e := range []map[string]any{
-		{"type": "mouseMoved", "x": x, "y": y},
-		{"type": "mousePressed", "x": x, "y": y, "button": "left", "buttons": 1, "clickCount": 1},
-		{"type": "mouseReleased", "x": x, "y": y, "button": "left", "buttons": 0, "clickCount": 1},
-	} {
-		if err := s.c.call(ctx, s.pageSession(), "Input.dispatchMouseEvent", e, nil); err != nil {
-			return err
-		}
-	}
-	return nil
-}
-
-// keys are the keys a step may press.
-var keys = map[string]struct {
-	code string
-	vk   int
-	text string
-}{
-	"Enter": {"Enter", 13, "\r"}, "Tab": {"Tab", 9, ""}, "Escape": {"Escape", 27, ""}, "Backspace": {"Backspace", 8, ""},
-	"Delete": {"Delete", 46, ""}, "ArrowUp": {"ArrowUp", 38, ""}, "ArrowDown": {"ArrowDown", 40, ""}, "ArrowLeft": {"ArrowLeft", 37, ""},
-	"ArrowRight": {"ArrowRight", 39, ""}, "PageUp": {"PageUp", 33, ""}, "PageDown": {"PageDown", 34, ""}, "Home": {"Home", 36, ""},
-	"End": {"End", 35, ""}, "Space": {"Space", 32, " "},
-}
-
-func (s *Session) press(ctx context.Context, key string) error {
-	k := keys[key]
-	name := key
-	if key == "Space" {
-		name = " "
-	}
-	down := map[string]any{"type": "rawKeyDown", "key": name, "code": k.code, "windowsVirtualKeyCode": k.vk, "nativeVirtualKeyCode": k.vk}
-	if k.text != "" {
-		down["type"], down["text"], down["unmodifiedText"] = "keyDown", k.text, k.text
-	}
-	if err := s.c.call(ctx, s.pageSession(), "Input.dispatchKeyEvent", down, nil); err != nil {
-		return err
-	}
-	return s.c.call(ctx, s.pageSession(), "Input.dispatchKeyEvent", map[string]any{"type": "keyUp", "key": name, "code": k.code, "windowsVirtualKeyCode": k.vk, "nativeVirtualKeyCode": k.vk}, nil)
-}
-
-// typeText types text into the focused field, as a keyboard's input is.
-func (s *Session) typeText(ctx context.Context, text string) error {
-	return s.c.call(ctx, s.pageSession(), "Input.insertText", map[string]any{"text": text}, nil)
-}
-
-// typeSecret types the login's password into the focused field, from its own pages.
-func (s *Session) typeSecret(ctx context.Context, secret []byte) error {
-	return s.sendSecret(ctx, s.pageSession(), "Input.insertText", `{"text":"`, secret, `"}`)
-}
-
-// setAccept says how the dialogs that follow are answered.
-func (s *Session) setAccept(accept bool) {
-	s.mu.Lock()
-	s.accept = accept
-	s.mu.Unlock()
 }

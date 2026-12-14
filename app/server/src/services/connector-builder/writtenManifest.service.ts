@@ -123,7 +123,7 @@ export const writtenManifest = z.strictObject({
     strategy: z.enum(AUTH_STRATEGIES),
     fields: z.array(z.strictObject({
       name: text(63), kind: z.enum(['secret', 'public']), label: text(200),
-      role: z.enum(['username', 'password', 'token', 'api_key', 'client_id', 'client_secret', 'private_key', 'passphrase', 'other']),
+      role: z.enum(['username', 'password', 'token', 'api_key', 'client_id', 'client_secret', 'private_key', 'passphrase', 'otp_secret', 'other']),
       location: z.enum(['header', 'query', 'none']), key: text(100).nullable(), prefix: text(40).nullable(),
     })).max(20),
     authorise: text(2_000).nullable(),

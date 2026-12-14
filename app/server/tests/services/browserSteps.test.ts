@@ -42,7 +42,7 @@ describe('a browser connection\'s manifest (D327)', () => {
     assert.deepEqual(issuesOf(withSteps([{ do: 'goto', url: '/orders' }, { ...table, columns: { number: { column: 'Order No' } } }])),
       ['browser.field_unread', 'browser.field_unread', 'browser.field_unread', 'browser.field_unread']);
     // A record's steps name it.
-    assert.ok(issuesOf(withSteps([table], [{ do: 'goto', url: '/order' }, ...doc.objects[0]!.source.record.slice(1)])).includes('browser.record_unnamed'));
+    assert.ok(issuesOf(withSteps([table], [{ do: 'goto', url: '/order' }, ...doc.objects[0]!.source.record!.slice(1)])).includes('browser.record_unnamed'));
     // A second origin, named, may be gone to.
     assert.deepEqual(issuesOf({ ...withSteps([{ do: 'goto', url: 'https://sso.corp.example/start' }, table]),
       protocol: { ...doc.protocol, origins: ['https://sso.corp.example'] } }), []);
@@ -101,6 +101,33 @@ describe('a browser connection\'s writes (D327)', () => {
     ] });
     assert.deepEqual(out.map((r) => [r.outcome, r.identifier, r.error?.code ?? null, r.browser?.step ?? null]),
       [['applied', 'SO-9', null, null], ['failed', 'SO-2', 'browser.expectation', 1], ['not_attempted', 'SO-3', null, null]]);
+  });
+});
+
+describe('frames, windows, files and one-time codes (D327 limits)', () => {
+  const base = browserManifest('https://ledger.corp.example');
+  const signIn = (steps: unknown[]) => issuesOf({ ...base, protocol: { kind: 'browser', signIn: steps } });
+  const reads = (steps: unknown[]) => issuesOf({ ...base, objects: [{ ...base.objects[1]!, source: { kind: 'browser', steps } }] });
+
+  test('a frame chain, a window step, and a one-time code typed only where the login holds its secret', () => {
+    assert.deepEqual(signIn([{ do: 'click', selector: '#go', frame: ['frame[name=main]', 'frame[name=body]'] }, { do: 'window', which: 'newest' }]), []);
+    assert.ok(signIn([{ do: 'click', selector: '#go', frame: [] }]).length > 0);
+    assert.ok(signIn([{ do: 'window', which: 'last' }]).length > 0);
+    const noOtp = { ...base, auth: { ...base.auth, fields: base.auth.fields.filter((f) => f.role !== 'otp_secret') } };
+    assert.ok(protocolIssues(manifestSchema.parse(noOtp)).some((i) => i.code === 'browser.otp_undeclared'));
+  });
+
+  test('a read downloads one file and uploads none; a write uploads and downloads none', () => {
+    const download = { do: 'download', selector: 'a', format: 'csv' };
+    const upload = { do: 'upload', selector: '#doc', name: 'a.csv', content: 'x' };
+    assert.deepEqual(reads([{ do: 'goto', url: '/x' }, download]), []);
+    assert.deepEqual(reads([download, download]), ['browser.downloads']);
+    assert.deepEqual(reads([{ do: 'goto', url: '/x' }, download, upload]), ['browser.upload_place']);
+    assert.ok(signIn([download]).includes('browser.sign_in_reads'));
+    const writes = (steps: unknown[]) => issuesOf(browserManifest('https://ledger.corp.example', { writes: { bounds: { maxRows: 10 }, update: { browser: steps } } }));
+    assert.deepEqual(writes([{ do: 'goto', url: '/order/{identifier}' }, { ...upload, content: '{values.total}' }, { do: 'expect', text: 'Saved' }]), []);
+    assert.ok(writes([download, { do: 'expect', text: 'Saved' }]).includes('browser.download_place'));
+    assert.ok(issuesOf(browserManifest('https://ledger.corp.example', { writes: { bounds: { maxRows: 10 }, update: { browser: [{ do: 'upload', selector: '#d', name: 'a', content: 'x', contentBase64: 'eA==' }, { do: 'expect', text: 'x' }] } } })).length > 0);
   });
 });
 

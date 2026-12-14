@@ -304,3 +304,15 @@ const nextScript = `(H, a) => {
 // stateScript is the document's state after an action: whether it has loaded, and whether it is
 // the browser's own error page (a navigation that failed).
 const stateScript = `(H, a) => ({ ready: document.readyState === 'complete', error: location.protocol === 'chrome-error:' })`
+
+// fileFieldScript finds a file field an upload puts a file in: there, a file input, enabled (it may
+// be hidden behind a styled button, as file fields often are).
+const fileFieldScript = `(H, a) => {
+  const f = H.find(H.scope(), a.selector, a.text);
+  if (f.bad) return { state: 'invalid' };
+  const el = f.el;
+  if (!el) return { state: 'missing' };
+  if (el.tagName.toLowerCase() !== 'input' || (el.type || '').toLowerCase() !== 'file') return { state: 'not_editable' };
+  if (el.disabled) return { state: 'disabled' };
+  return { state: 'ready' };
+}`

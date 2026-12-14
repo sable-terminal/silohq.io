@@ -382,7 +382,8 @@ const STEP_FAILURES: Record<string, string> = {
   covered: 'found its element under another', not_editable: 'found an element that takes no typing', option_missing: 'found no such option',
   not_checked: 'could not tick or clear the box', column_missing: 'found no column of that header', selector: 'has a selector that is not valid CSS',
   expectation: 'did not see what it expects', page_unchanged: 'clicked to the next page, and the records did not change',
-  too_large: 'read a value over the bound', crashed: 'found the page crashed',
+  too_large: 'read a value over the bound', crashed: 'found the page crashed', not_a_frame: 'names a frame that is not one',
+  no_window: 'waited for a window the page did not open', window_gone: 'found the first window gone', no_download: 'clicked, and no file came',
 };
 
 /**

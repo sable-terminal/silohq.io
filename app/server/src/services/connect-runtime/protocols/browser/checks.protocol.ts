@@ -41,7 +41,10 @@ export function browserChecks(m: Manifest): ProtocolIssue[] {
     issues.push({ path: 'auth.fields', code: 'browser.login_fields', message: 'a browser login is a username and a secret password' });
   }
 
-  const check = (steps: readonly BrowserStep[], path: string, allowed: readonly Scope[], reads: boolean) => {
+  const check = (steps: readonly BrowserStep[], path: string, allowed: readonly Scope[], reads: boolean, writes = false) => {
+    if (steps.filter((s) => s.do === 'download').length > 1) {
+      issues.push({ path, code: 'browser.downloads', message: 'a read downloads one file' });
+    }
     steps.forEach((step, i) => {
       const at = `${path}.${i}`;
       if (!reads && (EXTRACTING as readonly string[]).includes(step.do)) {
@@ -49,6 +52,15 @@ export function browserChecks(m: Manifest): ProtocolIssue[] {
       }
       if (step.do === 'fill' && step.login !== undefined && !login) {
         issues.push({ path: at, code: 'browser.login_undeclared', message: 'a step types the login, and the connection has none: its auth is username_password' });
+      }
+      if (step.do === 'fill' && step.login === 'otp' && !m.auth.fields.some((f) => f.role === 'otp_secret' && f.kind === 'secret')) {
+        issues.push({ path: at, code: 'browser.otp_undeclared', message: 'a step types a one-time code: the login declares its authenticator secret (a secret field, role otp_secret)' });
+      }
+      if (step.do === 'upload' && !writes) {
+        issues.push({ path: at, code: 'browser.upload_place', message: 'only a write uploads a file' });
+      }
+      if (step.do === 'download' && (!reads || writes)) {
+        issues.push({ path: at, code: 'browser.download_place', message: 'only a read downloads a file' });
       }
       if (step.do === 'goto' && !step.url.startsWith('/')) {
         const origin = originOf(step.url.replace(/\{[^{}]*\}/g, 'x'));
@@ -77,7 +89,9 @@ export function browserChecks(m: Manifest): ProtocolIssue[] {
     const at = `objects.${i}`;
     check(o.source.steps, `${at}.source.steps`, ['params'], true);
     const read = fieldsRead(o.source.steps);
-    if (read.size === 0) issues.push({ path: `${at}.source.steps`, code: 'browser.reads_nothing', message: 'an object\'s steps read its records: a table, a list or a read' });
+    // A downloaded file's columns are its own: its fields are read by their paths from it.
+    const downloaded = o.source.steps.some((s) => s.do === 'download');
+    if (read.size === 0 && !downloaded) issues.push({ path: `${at}.source.steps`, code: 'browser.reads_nothing', message: 'an object\'s steps read its records: a table, a list, a read or a download' });
     const record = o.source.record;
     if (record !== undefined) {
       check(record, `${at}.source.record`, ['params', 'identifier'], true);
@@ -92,6 +106,7 @@ export function browserChecks(m: Manifest): ProtocolIssue[] {
         return;
       }
       const key = f.path ?? f.name;
+      if (downloaded) return;
       if (!read.has(key)) issues.push({ path: `${at}.fields.${j}`, code: 'browser.field_unread', message: `no step reads ${key}` });
       else if (recordRead !== undefined && !recordRead.has(key)) {
         issues.push({ path: `${at}.fields.${j}`, code: 'browser.field_unread', message: `the record's steps do not read ${key}` });
@@ -111,9 +126,9 @@ export function browserChecks(m: Manifest): ProtocolIssue[] {
     const fields = new Set(o.fields.map((f) => f.path ?? f.name));
     const writeSteps = (steps: readonly BrowserStep[] | undefined, path: string, scopes: readonly Scope[]) => {
       if (steps === undefined) return;
-      check(steps, path, scopes, true);
+      check(steps, path, scopes, true, true);
       steps.forEach((s, k) => {
-        if (s.do === 'table' || s.do === 'list') {
+        if (s.do === 'table' || s.do === 'list' || s.do === 'download') {
           issues.push({ path: `${path}.${k}`, code: 'browser.write_reads', message: 'a write reads no table or list: a read step may take a value the system gave' });
         }
         if (s.do === 'read' && !fields.has(s.field)) {
