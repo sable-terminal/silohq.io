@@ -586,9 +586,9 @@ export const AREAS: readonly Area[] = [
       {
         id: 'import', label: 'Import', href: '/siloes/import/', icon: 'upload',
         purpose: 'Files and watched locations read into objects.',
-        does: ['Upload files', 'Draft and publish definitions', 'Confirm extractions; acknowledge the document carve-out'],
-        keywords: ['csv', 'excel', 'pdf', 'extraction', 'sftp'],
-        routes: ['readSiloFileWith', 'createImportSilo', 'createSiloSource', 'listSiloSources', 'beginSiloUpload', 'completeSiloUpload', 'uploadSiloFile', 'listSiloFiles', 'draftSiloDefinition', 'publishSiloDefinition',
+        does: ['Upload files', 'Draft and publish definitions', 'Confirm extractions; acknowledge the document carve-out', 'Keep a Silo in your own store, checked first'],
+        keywords: ['csv', 'excel', 'pdf', 'extraction', 'sftp', 'own store', 'bucket', 'lake'],
+        routes: ['readSiloFileWith', 'createImportSilo', 'checkSiloStores', 'createSiloSource', 'listSiloSources', 'beginSiloUpload', 'completeSiloUpload', 'uploadSiloFile', 'listSiloFiles', 'draftSiloDefinition', 'publishSiloDefinition',
           'listSiloDefinitions', 'listPrebuiltDefinitions', 'listSiloExtractions', 'getSiloExtraction', 'confirmSiloExtraction', 'acknowledgeCarveout'],
       },
       {

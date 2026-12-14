@@ -568,4 +568,10 @@ The stages, each its own ENG item under ENG-362:
    still leaves the Warehouse out (6.5). Proven against Postgres through the agent; the other dialects'
    statements are proven as rendered.
 5. The Siloes page: where a Silo is kept, the check, the acknowledgement, and the setup guide
-   (ENG-588).
+   (ENG-588). Built 14 December: making an Import or series Silo, or the Warehouse, offers Silo's storage
+   (the usual choice) or the organisation's own store; the connected systems offered are those live and
+   past their write tests; the store is checked step by step, each step saying whether it held and what
+   the system said; the disclosure is accepted before anything is made, and the make button waits for
+   both. A short guide says how to get a schema or folder ready. A Silo's page says where it is kept and
+   who accepted it, when; its card says "your own store". Capture and the Object Index stay in Silo's
+   storage, and the form offers them nothing else.

@@ -108,6 +108,17 @@ describe('Siloes, Files and the dashboard in a browser', { skip }, () => {
     const create = page.getByRole('dialog', { name: 'New Silo' });
     await create.getByLabel('Name', { exact: true }).fill('Supplier history');
     await create.getByLabel('What it is for').fill('How ratings change over time');
+    // D326 (ENG-588): an Import Silo may be kept in the organisation's own store, checked before it is made.
+    await create.getByLabel('Kind').selectOption('import');
+    const where = create.getByRole('group', { name: 'Where it is kept' });
+    await where.getByLabel('Your own store').check();
+    await where.getByText('How to get your store ready').waitFor();
+    assert.equal(await where.getByRole('button', { name: 'Check the store' }).isDisabled(), true, 'nothing to check until a store is named');
+    assert.equal(await create.getByRole('button', { name: 'Make the Silo' }).isDisabled(), true, 'not made until its store is checked and accepted');
+    await where.getByLabel('Silo\'s storage', { exact: true }).first().check();
+    assert.equal(await create.getByRole('button', { name: 'Make the Silo' }).isDisabled(), false);
+    await create.getByLabel('Kind').selectOption('capture');
+    assert.equal(await create.getByRole('group', { name: 'Where it is kept' }).count(), 0, 'a Capture Silo stays in the cell');
     await create.getByRole('button', { name: 'Make the Silo' }).click();
     await page.waitForURL(/\/siloes\/capture\/\?silo=/);
     const siloId = new URL(page.url()).searchParams.get('silo')!;
@@ -123,6 +134,7 @@ describe('Siloes, Files and the dashboard in a browser', { skip }, () => {
     const card = page.getByRole('list', { name: 'Siloes' }).getByRole('listitem').filter({ hasText: 'Supplier history' });
     assert.match(await card.innerText(), /Capture[\s\S]*Kept 365 days/);
     await page.goto(`${origin}/siloes/overview/?silo=${siloId}`);
+    await page.getByText('Silo\'s storage', { exact: true }).waitFor();
     await page.getByRole('button', { name: 'Purge…' }).click();
     const purge = page.getByRole('dialog', { name: 'Purge from Supplier history' });
     await purge.getByRole('button', { name: 'Preview the purge' }).click();

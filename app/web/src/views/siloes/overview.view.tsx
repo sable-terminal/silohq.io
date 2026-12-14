@@ -28,6 +28,9 @@ import { hrefWith } from '../../utils/href.util.ts';
 import { idFrom } from '../studio/kit.view.tsx';
 import { PurgeDialog } from './purges.view.tsx';
 import { bytesOf, KIND, STATUS, type Silo, type SiloKind } from './words.view.ts';
+import { keptInWords, StoreChooser, type StoreChoice } from './store.view.tsx';
+import { useConnectionNames } from '../../hooks/connections.hook.ts';
+import { useDirectory } from '../../hooks/directory.hook.ts';
 import styles from './siloes.view.module.css';
 import { Tutorial } from '../tutorial.view.tsx';
 
@@ -101,7 +104,7 @@ function AllSiloes() {
                       <Badge tone={STATUS[s.status].tone}>{STATUS[s.status].label}</Badge>
                     </div>
                     <span>{s.purpose}</span>
-                    <span className={styles.muted}>Kept {plural(s.retentionDays, 'day')} in {s.location}{s.size !== null ? `; ${bytesOf(s.size.bytes)}` : ''}{s.lastUpdatedAt !== null ? '; last updated ' : ''}{s.lastUpdatedAt !== null ? <Time value={s.lastUpdatedAt} /> : null}</span>
+                    <span className={styles.muted}>Kept {plural(s.retentionDays, 'day')} in {s.keptIn !== null ? 'your own store' : s.location}{s.size !== null ? `; ${bytesOf(s.size.bytes)}` : ''}{s.lastUpdatedAt !== null ? '; last updated ' : ''}{s.lastUpdatedAt !== null ? <Time value={s.lastUpdatedAt} /> : null}</span>
                     {s.heldTypeIds.length > 0 ? <span className={styles.muted}>Holds {s.heldTypeIds.map((id) => lookup?.typeName(id, true) ?? 'a type').join(', ')}</span> : null}
                     {links.length > 0 ? (
                       <span className={styles.muted}>Connected to {links.map((l) => `${nameOf(l.from === s.id ? l.to : l.from)} (${l.why.map((w) => (w === 'same_type' ? 'same type' : 'linked types')).join(', ')})`).join('; ')}</span>
@@ -128,15 +131,20 @@ function NewSilo({ onClose }: { onClose: () => void }) {
   const [name, setName] = useState('');
   const [purpose, setPurpose] = useState('');
   const [retention, setRetention] = useState('365');
+  const [store, setStore] = useState<StoreChoice>({ keptIn: undefined, storeAcknowledged: undefined, ready: true });
   const pending = capture.pending || imports.pending || index.pending || series.pending;
   const error = capture.error ?? imports.error ?? index.error ?? series.error;
+  // D326: an Import or series Silo may be kept in the organisation's own store; the others stay in Silo's.
+  const keeps = kind === 'import' || kind === 'series';
   return (
     <Dialog open onClose={onClose} title="New Silo" size="md" busy={pending} description="It keeps only what you choose, where your organisation's cell is, for as long as you say, and can be wiped.">
       <form className={styles.form} onSubmit={async (e) => {
         e.preventDefault();
         const body = { name: name.trim(), purpose: purpose.trim(), retentionDays: Math.max(1, Math.min(36_500, Number(retention) || 365)) };
-        const r = kind === 'capture' ? await capture.run({ body }) : kind === 'import' ? await imports.run({ body })
-          : kind === 'series' ? await series.run({ body }) : await index.run({ body });
+        const kept = keeps && store.keptIn !== undefined ? { keptIn: store.keptIn, storeAcknowledged: store.storeAcknowledged } : {};
+        const r = kind === 'capture' ? await capture.run({ body }) : kind === 'import' ? await imports.run({ body: { ...body, ...kept } })
+          : kind === 'series' ? await series.run({ body: { ...body, ...(kept as { keptIn?: { files: { connectionId: string; folder: string } }; storeAcknowledged?: true }) } })
+            : await index.run({ body });
         if (r.ok) router.push(hrefWith(KIND[kind].href, { silo: r.data.id }) as never);
       }}>
         <SelectField label="Kind" value={kind} onChange={(e) => setKind(e.target.value as typeof kind)}
@@ -145,10 +153,11 @@ function NewSilo({ onClose }: { onClose: () => void }) {
         <TextField label="Name" required maxLength={200} value={name} onChange={(e) => setName(e.target.value)} />
         <TextArea label="What it is for" required rows={2} maxLength={2000} value={purpose} onChange={(e) => setPurpose(e.target.value)} hint="Shown with it everywhere, so everyone knows why it keeps what it keeps." />
         <TextField label="Keep for (days)" required type="number" min={1} max={36_500} value={retention} onChange={(e) => setRetention(e.target.value)} />
+        {keeps ? <StoreChooser key={kind} needs={kind} onChange={setStore} /> : null}
         {error !== undefined ? <ErrorMessage error={error} /> : null}
         <FormActions>
           <Button onClick={onClose}>Cancel</Button>
-          <Button type="submit" variant="primary" pending={pending} disabled={name.trim() === '' || purpose.trim() === ''}>Make the Silo</Button>
+          <Button type="submit" variant="primary" pending={pending} disabled={name.trim() === '' || purpose.trim() === '' || (keeps && !store.ready)}>Make the Silo</Button>
         </FormActions>
       </form>
     </Dialog>
@@ -158,6 +167,8 @@ function NewSilo({ onClose }: { onClose: () => void }) {
 function SiloPage({ siloId }: { siloId: string }) {
   const say = useToast();
   const { lookup } = useVocabulary();
+  const connectionName = useConnectionNames();
+  const people = useDirectory();
   const read = useQuery('getSilo', { params: { siloId } });
   const change = useMutation('changeRetention', { invalidates: ['getSilo', 'listSiloes', 'getSiloesWeb'] });
   const [retention, setRetention] = useState('');
@@ -183,6 +194,8 @@ function SiloPage({ siloId }: { siloId: string }) {
           <Properties items={[
             ['It', KIND[s.kind].what],
             ['Where', s.location],
+            ['Kept in', keptInWords(s.keptIn, connectionName)],
+            s.keptIn !== null ? ['Chosen by', <span key="k">{people.nameOf(s.keptIn.acknowledgedBy)}, who accepted that whoever runs that store can read it, <Time value={s.keptIn.acknowledgedAt} /></span>] : null,
             ['Kept for', plural(s.retentionDays, 'day')],
             ['Size', s.size === null ? 'Not measured yet' : <span key="z">{bytesOf(s.size.bytes)}, measured <Time value={s.size.measuredAt} /></span>],
             ['Made', <Time key="m" value={s.createdAt} exact />],

@@ -6,7 +6,8 @@
 // opened to named Google identities for SQL (each grant revocable, ended for anyone whose marked
 // data it would show); exported with its schema and lineage; reconciled against its systems;
 // handed over to the organisation's own project, which ends Silo's part; and holding the Action
-// ledger on request.
+// ledger on request. D326: kept instead in a schema of the organisation's own database or
+// warehouse, chosen when it is made; then SQL access, export and hand-over are theirs, in their store.
 
 import { useState } from 'react';
 import type { Output } from '../../api/client.api.ts';
@@ -29,6 +30,7 @@ import { useVocabulary } from '../../hooks/vocabulary.hook.ts';
 import { usePageContext } from '../../shell/context.shell.tsx';
 import { formatNumber, humanise, plural } from '../../utils/format.util.ts';
 import styles from './siloes.view.module.css';
+import { StoreChooser, type StoreChoice } from './store.view.tsx';
 import { Tutorial } from '../tutorial.view.tsx';
 
 type Warehouse = Output<'getWarehouse'>;
@@ -44,7 +46,7 @@ export function WarehousePage() {
   usePageContext({ scope: { kind: 'page', page: 'siloes' }, scopeLabel: 'Warehouse' });
   const absent = read.error !== undefined && isApiError(read.error) && read.error.code === 'warehouse.not_found';
   return (
-    <Page title="Warehouse" description="A BigQuery copy of the types you nominate, kept in step with their systems, for analysis in the tools you already use."
+    <Page title="Warehouse" description="A copy of the types you nominate, kept in step with their systems, in Silo's BigQuery or your own warehouse, for analysis in the tools you already use."
       crumbs={[{ label: 'Siloes', href: '/siloes/overview/' }]}>
       {absent ? <CreateWarehouse /> : read.data === undefined ? (read.status === 'error' ? <ErrorState error={read.error} what="The Warehouse" onRetry={read.refetch} /> : <Loading label="Reading the Warehouse" />)
         : <WarehouseBody w={read.data} />}
@@ -59,13 +61,19 @@ function CreateWarehouse() {
   const [purpose, setPurpose] = useState('');
   const [retention, setRetention] = useState('365');
   const [chosen, setChosen] = useState<Record<string, string[]>>({});
+  const [store, setStore] = useState<StoreChoice>({ keptIn: undefined, storeAcknowledged: undefined, ready: true });
   const nominations = Object.entries(chosen).filter(([, p]) => p.length > 0).map(([objectTypeId, properties]) => ({ objectTypeId, properties }));
+  // D326: kept in a schema of the organisation's own database or warehouse, or in Silo's BigQuery.
+  const keptRows = store.keptIn?.rows !== undefined && !('lake' in store.keptIn.rows) ? store.keptIn.rows : undefined;
   return (
     <div className={styles.stack} data-grow-host="">
       <Tutorial of="siloes.warehouse" icon="table" title="No Warehouse yet">Nominate the types and properties to copy; nothing else is ever copied.</Tutorial>
       <form className={styles.form} aria-label="Create the Warehouse" onSubmit={async (e) => {
         e.preventDefault();
-        const r = await create.run({ body: { purpose: purpose.trim(), retentionDays: Math.max(1, Math.min(3650, Number(retention) || 365)), objectTypes: nominations } });
+        const r = await create.run({ body: {
+          purpose: purpose.trim(), retentionDays: Math.max(1, Math.min(3650, Number(retention) || 365)), objectTypes: nominations,
+          ...(keptRows === undefined ? {} : { keptIn: keptRows, storeAcknowledged: store.storeAcknowledged }),
+        } });
         if (r.ok) say('Being set up: each step shows here as it completes');
       }}>
         <TextArea label="What it is for" required rows={2} maxLength={500} value={purpose} onChange={(e) => setPurpose(e.target.value)} />
@@ -82,9 +90,10 @@ function CreateWarehouse() {
             </div>
           ))}</div>
         </fieldset>
+        <StoreChooser needs="warehouse" onChange={setStore} />
         {create.error !== undefined ? <ErrorMessage error={create.error} /> : null}
         <FormActions>
-          <Button type="submit" variant="primary" pending={create.pending} blocked={create.blocked} disabled={purpose.trim() === '' || nominations.length === 0}>Create the Warehouse</Button>
+          <Button type="submit" variant="primary" pending={create.pending} blocked={create.blocked} disabled={purpose.trim() === '' || nominations.length === 0 || !store.ready}>Create the Warehouse</Button>
         </FormActions>
       </form>
     </div>
