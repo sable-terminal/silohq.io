@@ -9,8 +9,8 @@
 import type { ErrorMeaning, FieldType } from '../../../../contracts/connect/manifest.contract.ts';
 import { AppError } from '../../../../utils/errors.util.ts';
 import { SourceSqlError } from '../../agent.service.ts';
-import { checkDeadline, classify, coerce, rowsBound, SourceError, withRetries, type ErrorInput, type ProtocolEngine, type Row } from '../../engine.service.ts';
-import { isDialect } from './checks.protocol.ts';
+import { checkDeadline, classify, coerce, rowsBound, SourceError, withRetries, type ErrorInput, type ProtocolEngine, type ReadContext, type Row } from '../../engine.service.ts';
+import { isDialect, isStatementApiDialect } from './checks.protocol.ts';
 import { selectStatement } from './query.protocol.ts';
 import { statementRows } from './statementApi.protocol.ts';
 
@@ -26,6 +26,22 @@ export function sqlStandard(input: ErrorInput): ErrorMeaning | undefined {
   return 'upstream';
 }
 
+/**
+ * D326: the customer's connection a Silo is kept in, as its own context. It speaks the Silo
+ * source's grammar, and is reached through an agent or a statement API: anything else is refused.
+ */
+async function keptStore(ctx: ReadContext, connectionId: string, dialect: string): Promise<ReadContext> {
+  if (ctx.keptIn === undefined) throw new AppError('integrity', 'this read cannot reach the store the Silo is kept in', { code: 'silo_store.unreachable' });
+  const kept = await ctx.keptIn(connectionId);
+  if (kept.manifest.protocol.kind !== 'sql' || kept.manifest.protocol.dialect !== dialect) {
+    throw new AppError('integrity', 'the Silo\'s source and the store it is kept in speak different grammars', { code: 'silo_store.dialect_differs' });
+  }
+  if (!isStatementApiDialect(dialect) && kept.connection.agentPoolId === null) {
+    throw new AppError('integrity', 'the store a Silo is kept in is reached through its agent, and names none', { code: 'connection.agent_pool_missing' });
+  }
+  return kept;
+}
+
 export const sqlEngine: ProtocolEngine = {
   async read(ctx, object, native, fields) {
     if (ctx.manifest.protocol.kind !== 'sql' || !isDialect(ctx.manifest.protocol.dialect)) {
@@ -38,8 +54,23 @@ export const sqlEngine: ProtocolEngine = {
     const dialect = ctx.manifest.protocol.dialect;
     const fetch = native.limit ?? ctx.maxRows + 1;
     const statement = selectStatement(dialect, object, native, fields, fetch);
+    // D326: a Silo kept in one of the customer's databases or warehouses is read there, as that connection.
+    const kept = store?.connectionId === undefined ? undefined : await keptStore(ctx, store.connectionId, dialect);
     const { rows } = await withRetries(ctx, async () => {
       checkDeadline(ctx);
+      if (kept !== undefined) {
+        if (isStatementApiDialect(dialect)) return statementRows(kept, dialect, statement, fetch);
+        try {
+          return await kept.agent.query({
+            organisationId: kept.connection.organisationId, connectionId: kept.connection.id, agentPoolId: kept.connection.agentPoolId!,
+            dialect, statement, maxRows: fetch, timeoutMs: Math.max(1, Math.floor(ctx.deadline - performance.now())), signal: ctx.signal,
+          });
+        } catch (error) {
+          if (!(error instanceof SourceSqlError)) throw error;
+          const meaning = await classify(kept.manifest, { status: 0, headers: {}, body: null, sqlstate: error.sqlstate }, sqlStandard, ctx.now);
+          throw new SourceError(meaning?.meaning ?? 'upstream', { sqlstate: error.sqlstate }, meaning?.retryAfterMs);
+        }
+      }
       if (store !== undefined) {
         const dataset = object.source.kind === 'sql' ? object.source.schema : undefined;
         if (dataset === undefined) throw new AppError('integrity', 'a Silo object names its dataset', { code: 'manifest.silo_dataset_missing' });

@@ -40,6 +40,8 @@ import { observeObject } from '../../contracts/connect-runtime/observe.contract.
 import { profileObject } from '../../contracts/connect-runtime/profile.contract.ts';
 import { readObject } from '../../contracts/connect-runtime/read.contract.ts';
 import { bulkWrite, readRecords, prepareWrites, writeRecords } from '../../contracts/connect-runtime/write.contract.ts';
+import { checkSiloStore, runSiloStore } from '../../contracts/connect-runtime/siloStore.contract.ts';
+import { siloStoreController } from '../../controllers/connect-runtime/siloStore.controller.ts';
 import { observeController } from '../../controllers/connect-runtime/observe.controller.ts';
 import { profileController } from '../../controllers/connect-runtime/profile.controller.ts';
 import { readController } from '../../controllers/connect-runtime/read.controller.ts';
@@ -188,9 +190,12 @@ export function createConnectRuntimeService(options: {
       const read = readController(runtime);
       // The write path of approved mutations, and the record reads around it (spec 45.2).
       const writes = writeController(runtime);
+      // D326: a Silo kept in the customer's own database or warehouse.
+      const siloStores = siloStoreController(runtime);
       return {
         routes: [
           route(readObject, read), route(writeRecords, writes.write), route(prepareWrites, writes.prepare), route(readRecords, writes.read), route(bulkWrite, writes.bulk),
+          route(runSiloStore, siloStores.run), route(checkSiloStore, siloStores.check),
           // A connection's files (D312), for the files service's media set syncs.
           route(readConnectionFiles, {
             handle: ({ body }, ctx) => connectionFiles(runtime, { request: ctx.request, correlationId: ctx.correlationId, signal: ctx.signal }, body),

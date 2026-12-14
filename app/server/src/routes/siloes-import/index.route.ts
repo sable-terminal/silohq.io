@@ -57,7 +57,7 @@ export function createSiloesImportService(options: { store?: ObjectStore; schedu
           route(c.rebuildImportSilo, h.rebuildImportSilo), route(c.listFiles, h.listFiles), route(c.readFileWith, h.readFileWith), route(c.getExtraction, h.getExtraction), route(c.readRecordExtractions, h.readRecordExtractions), route(c.listExtractions, h.listExtractions),
           route(c.confirmExtraction, h.confirmExtraction), route(c.storeFilesUpload, h.storeFilesUpload), route(c.readFilesUpload, h.readFilesUpload), route(c.getFilesUpload, h.getFilesUpload),
           route(c.beginFilesUpload, h.beginFilesUpload), route(c.completeFilesUpload, h.completeFilesUpload), route(c.signFilesUploadRead, h.signFilesUploadRead),
-          route(c.checkFilesSilo, h.checkFilesSilo), route(c.openMediaUpload, h.openMediaUpload),
+          route(c.checkFilesSilo, h.checkFilesSilo), route(c.openMediaUpload, h.openMediaUpload), route(c.checkImportStore, h.checkImportStore),
           // D311: series Siloes.
           route(se.createSeriesSilo, series.createSeriesSilo), route(se.appendSeriesPoints, series.appendSeriesPoints),
           route(se.readSeriesSiloTotals, series.readSeriesSiloTotals),

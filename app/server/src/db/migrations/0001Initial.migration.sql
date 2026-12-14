@@ -19334,6 +19334,16 @@ create table siloes.siloes (
   action_ledger_include_values boolean,
   service_principal_id         uuid,
   owner_membership_id          uuid,
+  -- D326: a copy the customer keeps. Rows in a schema of one of their database or warehouse connections, files in a
+  -- folder of one of their bucket or file connections; chosen when the Silo is made, never changed. Null: Silo's storage.
+  rows_connection_id           uuid,
+  rows_schema                  text check (rows_schema is null or rows_schema ~ '^[A-Za-z_][A-Za-z0-9_]{0,127}$'),
+  -- The store's grammar, as its check found it (one of the SQL engine's): the Silo's source is read in it.
+  rows_dialect                 text check (rows_dialect is null or rows_dialect ~ '^[a-z][a-z0-9_]{1,30}$'),
+  files_connection_id          uuid,
+  files_folder                 text check (files_folder is null or files_folder ~ '^[A-Za-z0-9_.-]{1,100}(/[A-Za-z0-9_.-]{1,100}){0,7}$'),
+  store_acknowledged_by        uuid,
+  store_acknowledged_at        timestamptz,
   created_by                   uuid not null,
   created_at                   timestamptz not null default now(),
   updated_at                   timestamptz not null default now(),
@@ -19341,6 +19351,22 @@ create table siloes.siloes (
   version                      bigint not null default 1,
   unique (organisation_id, id),
   unique (organisation_id, id, kind),
+  constraint siloes_rows_store_pair
+    check ((rows_connection_id is null) = (rows_schema is null) and (rows_connection_id is null) = (rows_dialect is null)),
+  constraint siloes_files_store_pair
+    check ((files_connection_id is null) = (files_folder is null)),
+  constraint siloes_rows_store_kinds
+    check (rows_connection_id is null or kind in ('import', 'warehouse')),
+  constraint siloes_files_store_kinds
+    check (files_connection_id is null or kind in ('import', 'series')),
+  constraint siloes_store_not_personal
+    check (owner_membership_id is null or (rows_connection_id is null and files_connection_id is null)),
+  constraint siloes_store_acknowledged_pair
+    check ((store_acknowledged_by is null) = (store_acknowledged_at is null)),
+  constraint siloes_store_acknowledged
+    check ((rows_connection_id is null and files_connection_id is null) = (store_acknowledged_at is null)),
+  constraint siloes_store_acknowledged_by_fkey
+    foreign key (organisation_id, store_acknowledged_by) references iam.memberships (organisation_id, id),
   constraint siloes_created_by_fkey
     foreign key (organisation_id, created_by) references iam.memberships (organisation_id, id),
   constraint siloes_owner_fkey
@@ -19380,6 +19406,12 @@ comment on column siloes.siloes.carveout_acknowledged_at is
   'Acceptance of the document-extraction prompt carve-out. Without it no definition may require a model.';
 comment on column siloes.siloes.owner_membership_id is
   'A person''s own Import Silo (their own model, stage 5): used by them under member.own_data, its rows kept to them by their own marking.';
+comment on column siloes.siloes.rows_connection_id is
+  'D326: the customer''s database or warehouse connection the Silo''s rows are kept in, in rows_schema; null where Silo''s storage keeps them.';
+comment on column siloes.siloes.files_connection_id is
+  'D326: the customer''s bucket or file connection the Silo''s files are kept in, under files_folder; null where Silo''s storage keeps them.';
+comment on column siloes.siloes.store_acknowledged_at is
+  'D326: a super admin''s acceptance that whoever runs the customer''s store can read what it holds, outside Silo''s markings.';
 create index siloes_owner on siloes.siloes (organisation_id, owner_membership_id) where owner_membership_id is not null;
 -- A person's own sources (workspace.personal_sources, defined before the Siloes) are kept in their own Import Siloes.
 alter table workspace.personal_sources add constraint personal_sources_silo_fkey
@@ -19393,10 +19425,16 @@ create unique index siloes_one_ledger on siloes.siloes (organisation_id) where a
 create index siloes_active_by_kind on siloes.siloes (organisation_id, kind) where status = 'active';
 create index siloes_source_connection on siloes.siloes (organisation_id, source_connection_id)
   where source_connection_id is not null;
+create index siloes_rows_connection on siloes.siloes (organisation_id, rows_connection_id)
+  where rows_connection_id is not null;
+create index siloes_files_connection on siloes.siloes (organisation_id, files_connection_id)
+  where files_connection_id is not null;
 select platform.add_updated_at_trigger('siloes.siloes');
 select platform.enable_tenant_rls('siloes.siloes');
 create trigger siloes_frozen before update on siloes.siloes
   for each row execute function platform.freeze_columns('id', 'organisation_id', 'kind', 'location',
+                                                         'rows_connection_id', 'rows_schema', 'rows_dialect', 'files_connection_id',
+                                                         'files_folder', 'store_acknowledged_by', 'store_acknowledged_at',
                                                          'created_by', 'created_at');
 
 -- Their own model: a person's own Silo is theirs from the start, and only ever given to the organisation (cleared);
@@ -20273,6 +20311,41 @@ select platform.add_updated_at_trigger('siloes.series_holdings');
 select platform.enable_tenant_rls('siloes.series_holdings');
 
 grant select, insert, update, delete on siloes.series_holdings to silo_app;
+
+-- -----------------------------------------------------------------------------
+-- siloes.store_tables (D326)
+-- -----------------------------------------------------------------------------
+-- The tables Silo made in a customer's own schema for a Silo kept there, with the column each field and system column
+-- is kept in, so nothing depends on reading the customer's catalogue (each database keeps its own differently).
+create table siloes.store_tables (
+  id              uuid primary key,
+  organisation_id uuid not null references iam.organisations (id),
+  silo_id         uuid not null,
+  -- The object's table as Silo's own storage names it (obj__<object>): the key the loader and the Silo's source use.
+  object_table    text not null check (object_table ~ '^obj__[a-z0-9_]{1,59}$'),
+  -- The table in the customer's schema, as Silo made it.
+  table_name      text not null check (table_name ~ '^[a-z][a-z0-9_]{0,127}$'),
+  -- [{"name": a field or system column, "column": its column in the customer's table, "type": its Import column type}]
+  columns         jsonb not null check (jsonb_typeof(columns) = 'array' and jsonb_array_length(columns) between 1 and 2000),
+  created_at      timestamptz not null default now(),
+  updated_at      timestamptz not null default now(),
+  dropped_at      timestamptz,
+  version         bigint not null default 1,
+  unique (organisation_id, id),
+  constraint store_tables_silo_fkey
+    foreign key (organisation_id, silo_id) references siloes.siloes (organisation_id, id)
+);
+comment on table siloes.store_tables is
+  'D326: a table Silo made in a customer''s own schema for a Silo kept there, and the column each field is kept in. Dropped, never deleted.';
+create index store_tables_silo on siloes.store_tables (organisation_id, silo_id);
+create unique index store_tables_live on siloes.store_tables (organisation_id, silo_id, object_table) where dropped_at is null;
+create unique index store_tables_live_name on siloes.store_tables (organisation_id, silo_id, table_name) where dropped_at is null;
+select platform.add_updated_at_trigger('siloes.store_tables');
+select platform.enable_tenant_rls('siloes.store_tables');
+create trigger store_tables_frozen before update on siloes.store_tables
+  for each row execute function platform.freeze_columns('id', 'organisation_id', 'silo_id', 'object_table', 'table_name', 'created_at');
+
+grant select, insert, update on siloes.store_tables to silo_app;
 
 -- -----------------------------------------------------------------------------
 -- siloes.file_texts, siloes.file_text_terms (D313)
@@ -22627,6 +22700,12 @@ comment on constraint action_commits_scenario_fkey on action.action_commits is
 alter table siloes.siloes
   add constraint siloes_source_connection_fkey
     foreign key (organisation_id, source_connection_id) references connect.connections (organisation_id, id);
+alter table siloes.siloes
+  add constraint siloes_rows_connection_fkey
+    foreign key (organisation_id, rows_connection_id) references connect.connections (organisation_id, id);
+alter table siloes.siloes
+  add constraint siloes_files_connection_fkey
+    foreign key (organisation_id, files_connection_id) references connect.connections (organisation_id, id);
 alter table siloes.transitions
   add constraint transitions_connection_fkey
     foreign key (organisation_id, connection_id) references connect.connections (organisation_id, id);

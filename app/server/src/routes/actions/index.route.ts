@@ -2,8 +2,8 @@
 // Approval is the approvals service's; revert is the revert service's. Every source call goes
 // through connect-runtime; record values at rest are sealed through the credential service.
 
-import { signSandboxWriteGrant, signWebhookGrant } from '../../contracts/actions/grant.contract.ts';
-import { grantController, webhookGrantController } from '../../controllers/actions/grant.controller.ts';
+import { signSandboxWriteGrant, signSiloStoreGrant, signWebhookGrant } from '../../contracts/actions/grant.contract.ts';
+import { grantController, siloStoreGrantController, webhookGrantController } from '../../controllers/actions/grant.controller.ts';
 import { listWebhookDeliveries } from '../../contracts/actions/webhookDelivery.contract.ts';
 import { listDeliveries } from '../../services/actions/webhookDeliveries.service.ts';
 import { createGrantSigner } from '../../services/actions/grants.service.ts';
@@ -104,6 +104,7 @@ export function createActionsService(options: ActionsOptions = {}): ServiceDefin
           route(setActionEventSubscriptionStatus, c.setSubscriptionStatus),
           route(getActionSettings, c.getSettings), route(setCanarySample, c.setCanarySample), route(setGenericEdit, c.setGenericEdit), route(setPhysicalDryRun, c.setPhysicalDryRun),
           route(signSandboxWriteGrant, grantController(base)), route(signWebhookGrant, webhookGrantController(base)),
+          route(signSiloStoreGrant, siloStoreGrantController(base)),
           route(listWebhookDeliveries, { handle: (input, ctx) => listDeliveries(base, ctx, input.params.mutationId) }),
           ...receiptPurgeRoutes(receiptPurgeController(receiptPurges)),
           route(createBulkLoad, { handle: ({ body }, ctx) => loads.create(ctx, body), resultRef: (out) => out.id, replay: (ref, ctx) => loads.get(ctx, ref!) }),

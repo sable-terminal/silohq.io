@@ -14,6 +14,7 @@
 // Values are record values in flight: never logged, never on bus-durable, never in an
 // error. Errors name fields and rows by their position, never a value.
 
+import { createHash } from 'node:crypto';
 import { z } from 'zod';
 import { recordValue } from '../../utils/recordValue.util.ts';
 import { defineContract } from '../endpoint.contract.ts';
@@ -27,6 +28,22 @@ export function importTableOf(object: string): string {
   const name = object.toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_+|_+$/g, '');
   return `obj__${name.length === 0 ? 'object' : name}`.slice(0, 64);
 }
+
+/** At most this long, so a name fits every dialect a Silo may be kept in (Postgres takes 63 bytes). */
+const KEPT_NAME_MAX = 60;
+const shortened = (name: string): string => (name.length <= KEPT_NAME_MAX ? name
+  : `${name.slice(0, KEPT_NAME_MAX - 9)}_${createHash('sha256').update(name, 'utf8').digest('hex').slice(0, 8)}`);
+
+/**
+ * D326: an object's table in the customer's schema, for a Silo kept there: silo_<the Silo's last 12
+ * hex digits>_<object>, so the Siloes kept in one schema never meet, shortened with a hash where long.
+ */
+export function keptTableOf(siloId: string, objectTable: string): string {
+  return shortened(`silo_${siloId.replaceAll('-', '').slice(-12)}_${objectTable.replace(/^obj__/, '')}`);
+}
+
+/** D326: a field's or system column's column in the customer's table: its name, shortened with a hash where long. */
+export const keptColumnOf = (name: string): string => shortened(name);
 
 export const importFieldName = z.string().regex(/^[a-z][a-z0-9_]{0,62}$/, 'must be lower-case letters, digits and underscores, starting with a letter')
   .refine((n) => !n.includes('__'), 'a double underscore is reserved for the method and extraction columns');

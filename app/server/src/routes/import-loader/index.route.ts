@@ -19,6 +19,8 @@ export function createImportLoaderService(options: { bigQuery?: BigQueryAdapter 
       const c = loadController({
         databases: deps.databases, logger: deps.logger, bigQuery, projectId: deps.config.bigQuery!.projectId,
         maxRows: deps.config.bigqueryJobs.importMaxRows,
+        // D326: a Silo kept in the customer's own database or warehouse, written through connect-runtime.
+        services: deps.services,
       });
       return {
         routes: [

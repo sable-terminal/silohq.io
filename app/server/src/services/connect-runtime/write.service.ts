@@ -59,7 +59,7 @@ export interface Caller {
   signal: AbortSignal;
 }
 
-type Reason = 'mutation' | 'read_back' | 'probe';
+type Reason = 'mutation' | 'read_back' | 'probe' | 'query';
 
 const MANIFEST_OP = { create: 'create', update_full: 'updateFull', update_partial: 'update', delete: 'delete', upsert: 'upsert', custom: 'custom' } as const;
 
@@ -94,6 +94,7 @@ async function withIndustrial(deps: RuntimeDeps, caller: Caller, connection: Con
 }
 
 export function contextFor(deps: RuntimeDeps, caller: Caller, connection: Connection, manifest: Manifest, reason: Reason): ReadContext {
+  const sftpReason = reason === 'read_back' ? 'query' : reason;
   const options = { request: caller.request, correlationId: caller.correlationId };
   const timeout = AbortSignal.timeout(deps.bounds.wallTimeMs);
   return {
@@ -112,7 +113,7 @@ export function contextFor(deps: RuntimeDeps, caller: Caller, connection: Connec
       manifest, connection: { id: connection.id, organisationId: connection.organisationId, agentPoolId: connection.agentPoolId, parameters: parametersOf(connection.parameters) },
       agent: withLogin(deps.agent, { reason, request: caller.request, correlationId: caller.correlationId }), deadline: performance.now() + deps.bounds.wallTimeMs,
       signal: AbortSignal.any([caller.signal, timeout]),
-      sftp: (operation) => deps.services.call(sendSftpRequest, { body: { connectionId: connection.id, reason: reason === 'read_back' ? 'query' : reason, operation } }, { ...options, signal: caller.signal }),
+      sftp: (operation) => deps.services.call(sendSftpRequest, { body: { connectionId: connection.id, reason: sftpReason, operation } }, { ...options, signal: caller.signal }),
     }),
     refresh: async () => {
       await deps.services.call(refreshConnectionToken, { body: { connectionId: connection.id } }, options);
@@ -122,6 +123,20 @@ export function contextFor(deps: RuntimeDeps, caller: Caller, connection: Connec
     seriesStore: deps.seriesStore,
     stats: { pages: 0, sourceRows: 0, typeMismatches: 0, retries: 0 },
   };
+}
+
+/**
+ * D326: the customer's connection a Silo is kept in, as a context of its own, for the Silo
+ * source's reads: its agent pool or its statement API, its own login. Revoked or halted, it
+ * serves nothing, as for any read.
+ */
+export async function keptContext(deps: RuntimeDeps, caller: Omit<Caller, 'caller'>, connectionId: string): Promise<ReadContext> {
+  const kept = { ...caller, caller: 'connect-runtime' as const };
+  const { connection, manifest } = await load(deps, kept, connectionId, false);
+  if (manifest.protocol.kind !== 'sql' || manifest.transport.store !== undefined) {
+    throw new AppError('integrity', 'a Silo is kept in a database or warehouse connection', { code: 'silo_store.not_a_database' });
+  }
+  return contextFor(deps, kept, connection, manifest, 'query');
 }
 
 function singleIdentifier(object: ManifestObject): string {

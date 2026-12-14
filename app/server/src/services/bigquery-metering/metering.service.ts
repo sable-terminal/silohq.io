@@ -84,6 +84,8 @@ interface Target {
 }
 
 async function targetOf(deps: MeteringDeps, db: Queryable, silo: Silo): Promise<Target | undefined> {
+  // D326: rows the organisation keeps in its own database or warehouse are theirs to pay for, not Silo's to meter.
+  if (silo.rowsConnectionId !== null) return undefined;
   if (silo.kind === 'warehouse') {
     const project = await warehouseProjectRepo.findByOrganisationId(db, silo.organisationId);
     if (project === undefined || project.siloId !== silo.id || project.status === 'purged' || project.status === 'handed_over') return undefined;

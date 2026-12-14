@@ -19,6 +19,7 @@ export * from './siloExtraction.model.ts';
 export * from './siloFile.model.ts';
 export * from './siloObjectType.model.ts';
 export * from './siloSource.model.ts';
+export * from './storeTable.model.ts';
 export * from './transition.model.ts';
 export * from './warehouseProject.model.ts';
 export * from './warehouseSqlGrant.model.ts';

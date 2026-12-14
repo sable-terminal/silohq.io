@@ -18,6 +18,7 @@ import { recordValue } from '../../utils/recordValue.util.ts';
 import { defineContract } from '../endpoint.contract.ts';
 import { importFieldName } from '../import-loader/load.contract.ts';
 import { siloView } from './siloes.contract.ts';
+import { STORE_CHECK_STEPS, storeSchema } from '../connect-runtime/siloStore.contract.ts';
 
 const instant = z.string();
 const siloParams = z.strictObject({ siloId: z.uuid() });
@@ -139,8 +140,37 @@ export const createImportSilo = defineContract({
     name: z.string().trim().min(1).max(200), purpose: z.string().trim().min(1).max(2000), retentionDays: z.int().min(1).max(36_500),
     /** Their own model, stage 5: a Silo of the caller's own (member.own_data), used by them alone. */
     personal: z.boolean().optional(),
-  }),
+    /**
+     * D326: the rows kept in the organisation's own database or warehouse, in a schema Silo's login
+     * may create tables in. Chosen now and never changed; checked before the Silo is made; needs
+     * silo.enable and the store disclosure accepted.
+     */
+    keptIn: z.strictObject({ connectionId: z.uuid(), schema: storeSchema }).optional(),
+    /** D326: the store disclosure (checkImportStore gives it) accepted by the person choosing the store. */
+    storeAcknowledged: z.literal(true).optional(),
+  }).refine((b) => b.keptIn === undefined || b.storeAcknowledged === true, { message: 'keeping a Silo in your own store needs its disclosure accepted', path: ['storeAcknowledged'] })
+    .refine((b) => b.keptIn === undefined || b.personal !== true, { message: 'a Silo of your own is kept in Silo\'s storage', path: ['keptIn'] }),
   response: siloView, status: 201,
+});
+
+/**
+ * D326: before an Import Silo is kept in one of the organisation's own databases or warehouses: a
+ * scratch table made in the schema, a row written, read back and deleted, and the table dropped,
+ * step by step, with the disclosure the person accepts when they choose it (silo.enable).
+ */
+export const checkImportStore = defineContract({
+  service: 'siloes-import', name: 'checkImportStore', method: 'POST', path: '/v1/import-siloes/store-checks',
+  callers: ['gateway'],
+  context: 'organisation', idempotency: 'none',
+  timeoutMs: 270_000,
+  body: z.strictObject({ connectionId: z.uuid(), schema: storeSchema }),
+  response: z.object({
+    ok: z.boolean(),
+    dialect: z.string().nullable(),
+    steps: z.array(z.object({ step: z.enum(STORE_CHECK_STEPS), ok: z.boolean(), problem: z.string().nullable(), code: z.string().nullable() })),
+    /** What keeping a Silo there means, accepted when it is made. */
+    disclosure: z.string(),
+  }),
 });
 
 export const acknowledgeCarveout = defineContract({

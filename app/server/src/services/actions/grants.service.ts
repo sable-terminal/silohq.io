@@ -8,10 +8,11 @@ import {
 import { inTransaction } from '../../infra/postgres.infra.ts';
 import { webhookDeliveryRepo } from '../../repos/action/index.repo.ts';
 import { connectionRepo, webhookEndpointRepo } from '../../repos/connect/index.repo.ts';
+import { siloRepo } from '../../repos/siloes/index.repo.ts';
 import { AppError } from '../../utils/errors.util.ts';
 import { uuidv7 } from '../../utils/id.util.ts';
 import { instructionKeyId, signInstruction, verifyInstruction } from '../../utils/signedInstruction.util.ts';
-import type { Context, WriteBackDeps } from './deps.service.ts';
+import { demand, type Context, type WriteBackDeps } from './deps.service.ts';
 
 /** base64url SHA-256 of a public key's SubjectPublicKeyInfo (DER). */
 export const grantKeyId = instructionKeyId;
@@ -122,5 +123,41 @@ export async function signWebhookGrant(deps: WriteBackDeps, ctx: Context, delive
   return deps.grants.sign({
     organisationId: connection.organisationId, actionId: delivery.mutationId, actionKind: 'mutation', connectionId: connection.id,
     object: 'webhook', statements: 1, payloadSha256,
+  });
+}
+
+/**
+ * D326: a grant for Silo's own statements on the customer's store a Silo is kept in, through the
+ * agent. For a Silo: the connection and schema must be the ones chosen when it was made, and the
+ * Silo not disabled (a purge still drops what it put there). For a store check, before a Silo is
+ * made: someone who holds silo.enable, on a live connection of the organisation that has earned
+ * writes. The statements are connect-runtime's own, generated for Silo's operations; the grant
+ * covers exactly them.
+ */
+export async function signSiloStoreGrant(deps: WriteBackDeps, ctx: Context, input: {
+  connectionId: string; schema: string; siloId?: string | undefined; checkId?: string | undefined; statements: number; payloadSha256: string;
+}): Promise<SignedExecutionGrant> {
+  if (input.checkId !== undefined) await demand(deps, ctx, 'silo.enable', undefined, 'silo_store.check_not_permitted');
+  const { connection, silo } = await inTransaction(deps.databases.pool('control'), ctx.request, async (db) => ({
+    connection: await connectionRepo.findById(db, input.connectionId),
+    silo: input.siloId === undefined ? undefined : await siloRepo.findById(db, input.siloId),
+  }), { readOnly: true });
+  if (connection === undefined) throw new AppError('not_found', 'no such connection', { code: 'connection.not_found' });
+  if (input.siloId !== undefined) {
+    if (silo === undefined) throw new AppError('not_found', 'no such Silo', { code: 'silo.not_found' });
+    if (silo.rowsConnectionId !== input.connectionId || silo.rowsSchema !== input.schema) {
+      throw new AppError('forbidden', 'the Silo is not kept in that store', { code: 'silo_store.not_the_silos' });
+    }
+    if (silo.status === 'disabled') throw new AppError('conflict', 'the Silo is disabled', { code: 'silo_store.silo_disabled' });
+    if (connection.status === 'revoked') throw new AppError('conflict', 'the store\'s connection is revoked', { code: 'connection.not_writable' });
+  } else if (connection.status !== 'active' || !connection.writesEnabled) {
+    throw new AppError('conflict', 'a store is a live connection that has earned writes', { code: 'silo_store.connection_not_writable' });
+  }
+  if (deps.grants?.available !== true) {
+    throw new AppError('configuration', 'this cell has no execution grant key: writes through the Silo Agent cannot be signed', { code: 'write.grant_unavailable' });
+  }
+  return deps.grants.sign({
+    organisationId: connection.organisationId, actionId: input.siloId ?? input.checkId!, actionKind: input.siloId === undefined ? 'silo_store_check' : 'silo_store',
+    connectionId: connection.id, object: 'silo_store', statements: input.statements, payloadSha256: input.payloadSha256,
   });
 }

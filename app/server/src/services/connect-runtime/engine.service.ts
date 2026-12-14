@@ -58,6 +58,11 @@ export interface ReadContext {
   agent: AgentChannel;
   /** Silo's own store (66.5), for a manifest whose transport names it. */
   siloStore: SiloStoreChannel;
+  /**
+   * D326: the customer's connection a Silo is kept in, as a context of its own: a Silo source whose
+   * store names a connection runs its statements there, through that connection's agent or API.
+   */
+  keptIn?: ((connectionId: string) => Promise<ReadContext>) | undefined;
   /** A series Silo's files (D311), for a series manifest. */
   seriesStore: SeriesStoreChannel;
   /**

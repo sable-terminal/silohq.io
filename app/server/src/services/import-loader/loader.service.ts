@@ -12,6 +12,8 @@
 //   replaced, so a file loaded in several parts keeps its other parts.
 // - A field read near or inferred carries its method and extraction id beside the value
 //   (68.4); confirming sets the method to certain in step with silo_extractions.
+// - D326: a Silo kept in the customer's own database or warehouse is written there instead,
+//   through connect-runtime on their connection (keptRows.service.ts); everything else is the same.
 // Values are record values in flight: never logged, never in an error. Errors name fields
 // and rows by position only.
 
@@ -33,6 +35,8 @@ import {
 import { dropTable } from '../warehouse-schema/generator/index.generator.ts';
 import { addColumns, type Column, type ColumnType } from '../warehouse-schema/generator/warehouse.generator.ts';
 import { existingColumns } from '../warehouse-schema/warehouse.service.ts';
+import type { ServiceClient } from '../../infra/serviceClient.infra.ts';
+import { confirmKept, dropAllKept, dropExpiredKept, loadKept, purgeFileKept, purgeObjectKept } from './keptRows.service.ts';
 
 export interface LoaderDeps {
   databases: Databases;
@@ -42,6 +46,16 @@ export interface LoaderDeps {
   projectId: string;
   /** Rows one load may carry (IMPORT_LOADER_MAX_ROWS). */
   maxRows: number;
+  /** D326: connect-runtime, for a Silo kept in the customer's own database or warehouse. */
+  services?: ServiceClient | undefined;
+}
+
+/** D326: a Silo kept in the customer's own database or warehouse is written through connect-runtime. */
+const isKept = (silo: Silo): boolean => silo.rowsConnectionId !== null;
+
+function keptDeps(deps: LoaderDeps): { databases: Databases; services: ServiceClient } {
+  if (deps.services === undefined) throw new AppError('configuration', 'this loader cannot reach a customer\'s store', { code: 'import.kept_unavailable' });
+  return { databases: deps.databases, services: deps.services };
 }
 
 type Context = Pick<HandlerContext, 'request' | 'correlationId' | 'idempotencyKey'>;
@@ -166,6 +180,13 @@ export async function loadRows(deps: LoaderDeps, ctx: Context, input: LoadInput)
     return out;
   });
 
+  // D326: kept in the customer's own database or warehouse.
+  if (isKept(silo)) {
+    return loadKept(keptDeps(deps), ctx, silo, {
+      objectTable: importTableOf(input.object), fileId: input.fileId, receivedAt, definitionVersion: input.definitionVersion, fields: input.fields, rows,
+    });
+  }
+
   // The dataset and the table, brought level with the declared fields.
   await deps.bigQuery.ensureDataset(ref, {
     maxTimeTravelHours: TIME_TRAVEL_HOURS, labels: { organisation: labelValue(silo.organisationId), service: 'import-loader', silo: labelValue(silo.id) },
@@ -223,6 +244,7 @@ export async function purgeFile(deps: LoaderDeps, ctx: Context, input: { siloId:
   : Promise<{ tables: number; rowsDeleted: number }> {
   const { silo, ref } = await importSilo(deps, ctx, input.siloId);
   const receivedAt = canonicalTimestamp(input.receivedAt);
+  if (isKept(silo)) return purgeFileKept(keptDeps(deps), ctx, silo, input.fileId, receivedAt);
   let rowsDeleted = 0;
   const tables = await importTables(deps, ref);
   for (const t of tables) {
@@ -236,6 +258,7 @@ export async function dropExpired(deps: LoaderDeps, ctx: Context, input: { siloI
   : Promise<{ tables: number; rowsDeleted: number }> {
   const { silo, ref } = await importSilo(deps, ctx, input.siloId);
   const before = canonicalTimestamp(input.receivedBefore);
+  if (isKept(silo)) return dropExpiredKept(keptDeps(deps), ctx, silo, before);
   let rowsDeleted = 0;
   const tables = await importTables(deps, ref);
   for (const t of tables) rowsDeleted += (await deps.bigQuery.run(ref, deleteReceivedBefore(ref, t, before), options(silo))).affectedRows ?? 0;
@@ -248,9 +271,12 @@ export async function confirmValues(deps: LoaderDeps, ctx: Context, input: {
 }): Promise<{ rowsUpdated: number }> {
   const { silo, ref } = await importSilo(deps, ctx, input.siloId);
   const tableName = importTableOf(input.object);
-  const columns = existingColumns(await deps.bigQuery.getTable({ ...ref, table: tableName }));
   const byField = new Map<string, string[]>();
   for (const c of input.confirmations) byField.set(c.field, [...(byField.get(c.field) ?? []), c.rowRef]);
+  if (isKept(silo)) {
+    return confirmKept(keptDeps(deps), ctx, silo, { objectTable: tableName, fileId: input.fileId, receivedAt: canonicalTimestamp(input.receivedAt), byField });
+  }
+  const columns = existingColumns(await deps.bigQuery.getTable({ ...ref, table: tableName }));
   for (const field of byField.keys()) {
     if (!columns.has(`${field}__method`)) {
       throw new AppError('validation', `${field} carries no extraction method to confirm`, { code: 'import.not_extracted', details: { field } });
@@ -269,6 +295,7 @@ export async function confirmValues(deps: LoaderDeps, ctx: Context, input: {
 export async function purgeObject(deps: LoaderDeps, ctx: Context, siloId: string, object: string): Promise<{ table: string; rowsDeleted: number; dropped: boolean }> {
   const { silo, ref } = await importSilo(deps, ctx, siloId);
   const table = importTableOf(object);
+  if (isKept(silo)) return purgeObjectKept(keptDeps(deps), ctx, silo, table);
   if (await deps.bigQuery.getDataset(ref) === undefined) return { table, rowsDeleted: 0, dropped: false };
   const info = await deps.bigQuery.getTable({ ...ref, table });
   if (info === undefined) return { table, rowsDeleted: 0, dropped: false };
@@ -278,7 +305,8 @@ export async function purgeObject(deps: LoaderDeps, ctx: Context, siloId: string
 
 /** Purging the Silo: its dataset goes, every table with it. */
 export async function dropDataset(deps: LoaderDeps, ctx: Context, siloId: string): Promise<{ dataset: string; dropped: boolean }> {
-  const { ref } = await importSilo(deps, ctx, siloId);
+  const { silo, ref } = await importSilo(deps, ctx, siloId);
+  if (isKept(silo)) return dropAllKept(keptDeps(deps), ctx, silo);
   const out = await deps.bigQuery.deleteDataset(ref);
   return { dataset: ref.dataset, dropped: out.deleted };
 }

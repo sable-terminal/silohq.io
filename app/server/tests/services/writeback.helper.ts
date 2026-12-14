@@ -248,6 +248,8 @@ export const shipmentsManifest = () => doc({
 
 export async function createWritebackCell(options: {
   start?: (cell: ConnectCell) => Promise<void>; blast?: boolean; custom?: boolean; dated?: boolean;
+  /** Services started before connect-runtime, so it can call them (D326: actions, which signs a Silo store's grants). */
+  early?: NonNullable<Parameters<typeof createConnectCell>[0]>['early'];
   /** Sources that take only full updates and upserts (spec 42.5, 48.1). */
   replace?: boolean;
   /** A contacts source that declares no create (D347: its deletes cannot be undone). */
@@ -441,7 +443,7 @@ export async function createWritebackCell(options: {
     },
   };
 
-  const cell = await createConnectCell();
+  const cell = await createConnectCell(options.early === undefined ? {} : { early: options.early });
   const mail: MailMessage[] = [];
   try {
     // D351: notify before connect-runtime, which sends an email connection's messages through it.

@@ -40,6 +40,25 @@ export interface Silo {
    * rows kept to them by their own marking.
    */
   ownerMembershipId: string | null;
+  /**
+   * D326: the customer's database or warehouse connection the Silo's rows are kept in, in
+   * rows_schema; null where Silo's storage keeps them.
+   */
+  rowsConnectionId: string | null;
+  rowsSchema: string | null;
+  rowsDialect: string | null;
+  /**
+   * D326: the customer's bucket or file connection the Silo's files are kept in, under
+   * files_folder; null where Silo's storage keeps them.
+   */
+  filesConnectionId: string | null;
+  filesFolder: string | null;
+  storeAcknowledgedBy: string | null;
+  /**
+   * D326: a super admin's acceptance that whoever runs the customer's store can read what it holds,
+   * outside Silo's markings.
+   */
+  storeAcknowledgedAt: string | null;
   createdBy: string;
   createdAt: string;
   updatedAt: string;
@@ -65,6 +84,13 @@ export interface NewSilo {
   actionLedgerIncludeValues?: boolean | null;
   servicePrincipalId?: string | null;
   ownerMembershipId?: string | null;
+  rowsConnectionId?: string | null;
+  rowsSchema?: string | null;
+  rowsDialect?: string | null;
+  filesConnectionId?: string | null;
+  filesFolder?: string | null;
+  storeAcknowledgedBy?: string | null;
+  storeAcknowledgedAt?: string | null;
   createdBy: string;
   createdAt?: string;
   updatedAt?: string;
@@ -111,6 +137,13 @@ export const siloTable: TableSpec<Silo> = {
     actionLedgerIncludeValues: '"action_ledger_include_values"',
     servicePrincipalId: '"service_principal_id"',
     ownerMembershipId: '"owner_membership_id"',
+    rowsConnectionId: '"rows_connection_id"',
+    rowsSchema: '"rows_schema"',
+    rowsDialect: '"rows_dialect"',
+    filesConnectionId: '"files_connection_id"',
+    filesFolder: '"files_folder"',
+    storeAcknowledgedBy: '"store_acknowledged_by"',
+    storeAcknowledgedAt: '"store_acknowledged_at"',
     createdBy: '"created_by"',
     createdAt: '"created_at"',
     updatedAt: '"updated_at"',
@@ -135,6 +168,13 @@ export const siloTable: TableSpec<Silo> = {
     '"action_ledger_include_values" as "actionLedgerIncludeValues"',
     '"service_principal_id" as "servicePrincipalId"',
     '"owner_membership_id" as "ownerMembershipId"',
+    '"rows_connection_id" as "rowsConnectionId"',
+    '"rows_schema" as "rowsSchema"',
+    '"rows_dialect" as "rowsDialect"',
+    '"files_connection_id" as "filesConnectionId"',
+    '"files_folder" as "filesFolder"',
+    '"store_acknowledged_by" as "storeAcknowledgedBy"',
+    '"store_acknowledged_at" as "storeAcknowledgedAt"',
     '"created_by" as "createdBy"',
     '"created_at" as "createdAt"',
     '"updated_at" as "updatedAt"',

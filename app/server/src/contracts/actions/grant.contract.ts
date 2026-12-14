@@ -28,9 +28,12 @@ export const executionGrant = z.strictObject({
   version: z.literal(1),
   grantId: z.uuid(),
   organisationId: z.uuid(),
-  /** The Action carried out: a mutation, or a conformance run's write class. */
+  /**
+   * The Action carried out: a mutation, or a conformance run's write class. A Silo's own write to the
+   * customer's store it is kept in (D326) names the Silo; a store check, the check.
+   */
   actionId: z.uuid(),
-  actionKind: z.enum(['mutation', 'conformance_write_class', 'bulk_load']),
+  actionKind: z.enum(['mutation', 'conformance_write_class', 'bulk_load', 'silo_store', 'silo_store_check']),
   connectionId: z.uuid(),
   /** The target: the source object, and how many statements the plan runs on it. */
   object: name,
@@ -85,4 +88,29 @@ export const signWebhookGrant = defineContract({
   body: z.strictObject({ payloadSha256: sha256Hex }),
   response: signedExecutionGrant,
   maxBodyBytes: 256,
+});
+
+/**
+ * D326: Silo's own statements on the customer's store a Silo is kept in, through the Silo Agent.
+ * connect-runtime asks, with the hash of the statements it generated for one call. actions signs a
+ * grant naming the Silo, the store's connection, object "silo_store" and the statements, only
+ * where the connection and schema are the ones chosen for the Silo and the Silo is not disabled.
+ * A store check (before the Silo is made) names the check instead, and signs only for someone
+ * who holds silo.enable, on a live connection that has earned writes.
+ */
+export const signSiloStoreGrant = defineContract({
+  service: 'actions', name: 'signSiloStoreGrant', method: 'POST', path: '/v1/execution-grants/silo-stores',
+  // Not keyed: each grant is single use; a retry asks for another.
+  callers: ['connect-runtime'], context: 'organisation', idempotency: 'none',
+  body: z.strictObject({
+    connectionId: z.uuid(),
+    schema: z.string().regex(/^[A-Za-z_][A-Za-z0-9_]{0,127}$/),
+    /** Exactly one: the Silo written to, or the store check being run. */
+    siloId: z.uuid().optional(),
+    checkId: z.uuid().optional(),
+    statements: z.int().min(1).max(1_000),
+    payloadSha256: sha256Hex,
+  }).refine((b) => (b.siloId === undefined) !== (b.checkId === undefined), 'name the Silo or the check, not both'),
+  response: signedExecutionGrant,
+  maxBodyBytes: 1_024,
 });

@@ -17,5 +17,7 @@ export const SILO_EVENTS = [
   'series_points_appended', 'silo_series_purged',
   // Their own model: a person's own Silo given to the organisation (its owner's marking declassified), no longer theirs alone.
   'silo_released',
+  // D326: a super admin accepted that whoever runs the organisation's own store can read what a Silo keeps there.
+  'silo_store_acknowledged',
 ] as const;
 export type SiloEventName = (typeof SILO_EVENTS)[number];

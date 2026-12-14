@@ -49,6 +49,17 @@ export const siloView = z.object({
   disclosure: z.string(),
   /** Whether this Silo holds the organisation's Action ledger, and with values (48.2; D205). */
   actionLedger: z.enum(['off', 'references', 'values']),
+  /**
+   * D326: where the customer keeps the Silo's copy, chosen when it was made: rows in a schema of one of
+   * their database or warehouse connections, files in a folder of one of their bucket or file
+   * connections, and who acknowledged that the store's administrators can read it. Null: Silo's storage.
+   */
+  keptIn: z.object({
+    rows: z.object({ connectionId: z.uuid(), schema: z.string(), dialect: z.string() }).nullable(),
+    files: z.object({ connectionId: z.uuid(), folder: z.string() }).nullable(),
+    acknowledgedBy: z.uuid(),
+    acknowledgedAt: instant,
+  }).nullable(),
 });
 export type SiloView = z.infer<typeof siloView>;
 

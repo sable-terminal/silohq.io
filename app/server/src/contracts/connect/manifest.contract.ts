@@ -154,9 +154,11 @@ const transport = z.strictObject({
   timeoutMs: z.int().min(100).max(120_000).optional(),
   /**
    * Held in Silo's own store, not a customer system (spec 66.5): an Import Silo's rows, read
-   * by the cell with its own credentials, never through an agent, never written.
+   * by the cell with its own credentials, never through an agent, never written. D326: a Silo
+   * kept in one of the customer's own databases or warehouses names that connection: its rows
+   * are read there, through the connection's own agent or statement API and login.
    */
-  store: z.strictObject({ kind: z.literal('silo'), siloId: z.uuid() }).optional(),
+  store: z.strictObject({ kind: z.literal('silo'), siloId: z.uuid(), connectionId: z.uuid().optional() }).optional(),
 });
 
 const restProtocol = z.strictObject({
@@ -1724,6 +1726,9 @@ export const manifestSchema = z.strictObject({
   if (m.transport.store !== undefined) {
     // An Import Silo's rows are read with SQL; a series Silo's files with the series engine (D311).
     if (m.protocol.kind !== 'sql' && m.protocol.kind !== 'series') ctx.addIssue({ code: 'custom', path: ['protocol'], message: 'a Silo store is read with SQL, or a series Silo\'s by the series engine' });
+    if (m.transport.store.connectionId !== undefined && m.protocol.kind !== 'sql') {
+      ctx.addIssue({ code: 'custom', path: ['transport', 'store', 'connectionId'], message: 'a Silo kept in a customer\'s connection is read with SQL' });
+    }
     if (m.transport.viaAgent) ctx.addIssue({ code: 'custom', path: ['transport', 'viaAgent'], message: 'a Silo store is read in the cell, never through an agent' });
     if (m.auth.strategy !== 'none') ctx.addIssue({ code: 'custom', path: ['auth', 'strategy'], message: 'a Silo store is read with the cell\'s own credentials' });
     if (m.objects.some((o) => o.writes !== undefined)) ctx.addIssue({ code: 'custom', path: ['objects'], message: 'a Silo holds a copy: nothing is written to it' });

@@ -10,7 +10,7 @@
 // never written. Every filter, sort and aggregate is pushed to the store.
 
 import { AGGREGATE_FUNCTIONS, FILTER_OPS, type FieldType } from '../../contracts/connect/manifest.contract.ts';
-import { importTableOf } from '../../contracts/import-loader/load.contract.ts';
+import { importTableOf, keptColumnOf, keptTableOf } from '../../contracts/import-loader/load.contract.ts';
 import type { DefinitionDocument } from '../../contracts/siloes/import.contract.ts';
 
 /** Import field types as manifest field types. */
@@ -24,19 +24,25 @@ const STORE_DIALECT = 'bigquery';
 /** A definition object's name as a manifest object name: lower snake case, as its table is named. */
 export const siloObjectNameOf = (name: string): string => importTableOf(name).replace(/^obj__/, '');
 
-export function siloManifestOf(silo: { id: string; name: string; storeRef: string }, document: DefinitionDocument): Record<string, unknown> {
+export function siloManifestOf(silo: {
+  id: string; name: string; storeRef: string;
+  /** D326: kept in the organisation's own database or warehouse: read there, in its grammar, its tables and columns as Silo named them. */
+  keptIn?: { connectionId: string; schema: string; dialect: string } | undefined;
+}, document: DefinitionDocument): Record<string, unknown> {
+  const kept = silo.keptIn;
+  const columnOf = (name: string): string => (kept === undefined ? name : keptColumnOf(name));
   return {
     schemaVersion: '1',
     identity: { name: `${silo.name} (Silo)`.slice(0, 200), provider: 'Silo', version: '1.0.0' },
-    transport: { viaAgent: false, store: { kind: 'silo', siloId: silo.id } },
-    protocol: { kind: 'sql', dialect: STORE_DIALECT },
+    transport: { viaAgent: false, store: { kind: 'silo', siloId: silo.id, ...(kept === undefined ? {} : { connectionId: kept.connectionId }) } },
+    protocol: { kind: 'sql', dialect: kept?.dialect ?? STORE_DIALECT },
     auth: { strategy: 'none', fields: [] },
     objects: document.objects.map((o) => {
       const fields = [
-        { name: 'row_ref', type: 'string', nullable: false, column: '_row_ref' },
-        { name: 'received_at', type: 'date-time', nullable: false, column: '_received_at' },
+        { name: 'row_ref', type: 'string', nullable: false, column: columnOf('_row_ref') },
+        { name: 'received_at', type: 'date-time', nullable: false, column: columnOf('_received_at') },
         ...o.fields.filter((f) => f.name !== 'row_ref' && f.name !== 'received_at')
-          .map((f) => ({ name: f.name, type: FIELD_TYPE[f.type], nullable: f.name !== o.identifier })),
+          .map((f) => ({ name: f.name, type: FIELD_TYPE[f.type], nullable: f.name !== o.identifier, ...(columnOf(f.name) === f.name ? {} : { column: columnOf(f.name) }) })),
       ];
       const scalar = fields.filter((f) => f.type !== 'json');
       return {
@@ -44,7 +50,9 @@ export function siloManifestOf(silo: { id: string; name: string; storeRef: strin
         label: o.name,
         identifier: [o.identifier ?? 'row_ref'],
         fields,
-        source: { kind: 'sql', schema: silo.storeRef, table: importTableOf(o.name), partitionColumn: '_received_at' },
+        source: kept === undefined
+          ? { kind: 'sql', schema: silo.storeRef, table: importTableOf(o.name), partitionColumn: '_received_at' }
+          : { kind: 'sql', schema: kept.schema, table: keptTableOf(silo.id, importTableOf(o.name)) },
         pushdown: {
           filters: scalar.map((f) => ({ field: f.name, ops: f.type === 'string' ? [...FILTER_OPS] : FILTER_OPS.filter((op) => op !== 'contains' && op !== 'starts_with') })),
           sort: scalar.map((f) => ({ field: f.name })),

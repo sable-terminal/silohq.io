@@ -1,6 +1,8 @@
 // siloes-import (spec 68, 70.7): Import Siloes as people manage them.
 //
-// - Created like any Silo (silo.create), with its dataset name fixed from its ids.
+// - Created like any Silo (silo.create), with its dataset name fixed from its ids. D326: or kept in
+//   the organisation's own database or warehouse, chosen then and never changed, by someone who
+//   holds silo.enable, its disclosure accepted and the store checked first.
 // - The carve-out (68.7, 70.7): a holder of silo.enable acknowledges, once per Silo, that the
 //   text of imported documents goes to a model through a zero-retention endpoint; until then
 //   a definition that needs a model is refused, and tabular import never needs one.
@@ -18,6 +20,7 @@ import { extractDocument } from '../../contracts/model-gateway/extraction.contra
 import { canonicalJson } from '../../utils/canonicalJson.util.ts';
 import { charge } from '../../contracts/metering/charge.contract.ts';
 import { registerSiloSource } from '../../contracts/connect-registry/siloSource.contract.ts';
+import { checkSiloStore } from '../../contracts/connect-runtime/siloStore.contract.ts';
 import { confirmImportValues } from '../../contracts/import-loader/load.contract.ts';
 import { resolveAccess } from '../../contracts/policy/decision.contract.ts';
 import { definitionDocument, type DefinitionDocument, type FileView } from '../../contracts/siloes/import.contract.ts';
@@ -36,7 +39,7 @@ import { pipelineScheduleRepo } from '../../repos/workspace/index.repo.ts';
 import { AppError } from '../../utils/errors.util.ts';
 import { uuidv7 } from '../../utils/id.util.ts';
 import { openValues } from '../siloes-capture/capture.service.ts';
-import { loadSilo, loadSiloView, open, person, requireSiloes, type Context } from '../siloes-capture/deps.service.ts';
+import { loadSilo, loadSiloView, open, person, requireSiloes, STORE_DISCLOSURE, type Context } from '../siloes-capture/deps.service.ts';
 import { nameTaken } from '../siloes-capture/siloes.service.ts';
 import { demand, recordEvent } from '../warehouse-schema/warehouse.service.ts';
 import { siloManifestOf, siloObjectNameOf } from './source.service.ts';
@@ -138,26 +141,67 @@ export async function releaseOwnSilo(deps: ImportDeps, ctx: Context, siloId: str
   });
 }
 
-export async function createImportSilo(deps: ImportDeps, ctx: Context, input: { name: string; purpose: string; retentionDays: number; personal?: boolean | undefined })
-  : Promise<SiloView> {
+export async function createImportSilo(deps: ImportDeps, ctx: Context, input: {
+  name: string; purpose: string; retentionDays: number; personal?: boolean | undefined;
+  keptIn?: { connectionId: string; schema: string } | undefined; storeAcknowledged?: true | undefined;
+}): Promise<SiloView> {
   await requireSiloes(deps, ctx);
   const creator = person(ctx);
   // Their own model, stage 5: a Silo of the person's own is made under member.own_data, theirs to use alone.
   await demand(deps, ctx, input.personal === true ? 'member.own_data' : 'silo.create', NOT_PERMITTED);
+  // D326: kept in the organisation's own store, chosen by someone who may switch Siloes on, its disclosure accepted, its check passed.
+  let kept: { connectionId: string; schema: string; dialect: string } | undefined;
+  if (input.keptIn !== undefined) {
+    if (input.personal === true) throw new AppError('validation', 'a Silo of your own is kept in Silo\'s storage', { code: 'import.kept_personal' });
+    if (input.storeAcknowledged !== true) {
+      throw new AppError('validation', 'keeping a Silo in your own store needs its disclosure accepted', { code: 'import.store_not_acknowledged' });
+    }
+    await demand(deps, ctx, 'silo.enable', NOT_PERMITTED);
+    const check = await deps.services.call(checkSiloStore, { body: input.keptIn }, { request: ctx.request, correlationId: ctx.correlationId });
+    const failed = check.steps.find((st) => !st.ok);
+    if (!check.ok || check.dialect === null || failed !== undefined) {
+      throw new AppError('validation', `the store check failed${failed === undefined ? '' : ` at ${failed.step}: ${failed.problem ?? 'refused'}`}`, {
+        code: 'import.store_check_failed', details: { step: failed?.step ?? 'connection', reason: failed?.code ?? 'refused' },
+      });
+    }
+    kept = { ...input.keptIn, dialect: check.dialect };
+  }
   const organisationId = ctx.request.organisationId!;
   const id = uuidv7();
+  const at = new Date(deps.now()).toISOString();
   await inTransaction(deps.databases.pool('control'), ctx.request, async (db) => {
     // Provisioning until a Silo source connection lets the federated engine plan against it (66.5).
     await siloRepo.insert(db, {
       id, organisationId, kind: 'import', name: input.name, purpose: input.purpose, retentionDays: input.retentionDays, location: deps.location,
-      status: 'provisioning', storeRef: importDatasetOf(organisationId, id), createdBy: creator,
+      status: 'provisioning', storeRef: kept === undefined ? importDatasetOf(organisationId, id) : kept.schema, createdBy: creator,
       ownerMembershipId: input.personal === true ? creator : null,
+      ...(kept === undefined ? {} : {
+        rowsConnectionId: kept.connectionId, rowsSchema: kept.schema, rowsDialect: kept.dialect as never, storeAcknowledgedBy: creator, storeAcknowledgedAt: at,
+      }),
     });
     await recordEvent(db, ctx.request, ctx.correlationId, {
-      event: 'silo_created', resource: { type: 'silo', id }, detail: { kind: 'import', retention_days: input.retentionDays, personal: input.personal === true }, service: 'siloes-import',
+      event: 'silo_created', resource: { type: 'silo', id },
+      detail: {
+        kind: 'import', retention_days: input.retentionDays, personal: input.personal === true,
+        ...(kept === undefined ? {} : { kept_in: 'customer_store', rows_connection_id: kept.connectionId, rows_schema: kept.schema, rows_dialect: kept.dialect }),
+      }, service: 'siloes-import',
     });
+    if (kept !== undefined) {
+      // Read first by a reviewer: who accepted that the store's administrators can read what the Silo keeps there, and when.
+      await recordEvent(db, ctx.request, ctx.correlationId, {
+        event: 'silo_store_acknowledged', resource: { type: 'silo', id }, detail: { rows_connection_id: kept.connectionId, rows_schema: kept.schema }, service: 'siloes-import',
+      });
+    }
   }).catch(nameTaken);
   return loadSiloView(deps, ctx, id);
+}
+
+/** D326: the store check, step by step, and what keeping a Silo there means; for someone who may switch Siloes on. */
+export async function checkImportStore(deps: ImportDeps, ctx: Context, input: { connectionId: string; schema: string }) {
+  await requireSiloes(deps, ctx);
+  await demand(deps, ctx, 'silo.enable', NOT_PERMITTED);
+  const check = await deps.services.call(checkSiloStore, { body: input }, { request: ctx.request, correlationId: ctx.correlationId });
+  return { ...check, disclosure: STORE_DISCLOSURE };
 }
 
 export async function acknowledgeCarveout(deps: ImportDeps, ctx: Context, siloId: string)
@@ -240,9 +284,11 @@ async function answerAsSource(deps: ImportDeps, ctx: Context, siloId: string): P
     return { silo: found, objects: [...byTable.values()], markingIds: (await resourceMarkingRepo.markingsFor(db, 'silo', [siloId])).map((m) => m.markingId) };
   }, { readOnly: true });
   if (objects.length === 0 || silo.storeRef === null) return silo.sourceConnectionId;
+  // D326: a Silo kept in the organisation's own database or warehouse is read there, in its grammar.
+  const keptIn = silo.rowsConnectionId === null ? undefined : { connectionId: silo.rowsConnectionId, schema: silo.rowsSchema!, dialect: silo.rowsDialect! };
   const source = await deps.services.call(registerSiloSource, {
     params: { siloId },
-    body: { name: silo.name, document: siloManifestOf({ id: silo.id, name: silo.name, storeRef: silo.storeRef }, { objects }) as never, markingIds },
+    body: { name: silo.name, document: siloManifestOf({ id: silo.id, name: silo.name, storeRef: silo.storeRef, keptIn }, { objects }) as never, markingIds },
   }, { request: ctx.request, correlationId: ctx.correlationId });
   await inTransaction(pool, ctx.request, async (db) => {
     const fresh = await siloRepo.findById(db, siloId);

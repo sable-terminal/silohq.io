@@ -146,6 +146,17 @@ function kindDisclosure(silo: Silo, nominations: { objectTypeId: string; propert
         + `for ${window}. Nothing else from your systems is kept. Nothing is kept the first time an object is seen: changes are kept from the `
         + 'second sighting. You can delete it at any time.';
     case 'import':
+      if (silo.rowsConnectionId !== null) {
+        // D326: the rows in the customer's own database or warehouse.
+        return `Silo will keep the files you import in Google Cloud Storage, ${silo.location}, and the rows read from them in your own `
+          + `database or warehouse, in the schema ${silo.rowsSchema!}, for ${window}. Whoever runs that store can read those rows `
+          + 'outside Silo\'s markings and permissions. '
+          + (documents
+            ? 'No model reads tabular files. The text of documents you import is sent to a language model to read it, through a zero-retention '
+              + 'endpoint, and is never logged. '
+            : 'No model reads these files. ')
+          + 'You can delete them at any time: Silo removes what it wrote to your store.';
+      }
       return `Silo will keep the files you import and the rows read from them, in Google Cloud Storage and BigQuery, ${silo.location}, for ${window}. `
         + (documents
           ? 'No model reads tabular files. The text of documents you import is sent to a language model to read it, through a zero-retention '
@@ -166,6 +177,14 @@ function kindDisclosure(silo: Silo, nominations: { objectTypeId: string; propert
         + `for ${window}, with hourly and daily summaries of them so long ranges read quickly. No model reads them. You can delete them at any time.`;
   }
 }
+
+/**
+ * D326: what a super admin accepts when a Silo is kept in the organisation's own store, recorded on
+ * the Silo and in the audit log.
+ */
+export const STORE_DISCLOSURE = 'Keeping this Silo in your own store means whoever runs that store, and anyone they let in, can read '
+  + 'everything it holds there, outside Silo\'s markings and permissions. Silo writes there with the connection\'s own login, removes what it '
+  + 'wrote when the Silo or its retention removes it, and never moves it anywhere else.';
 
 /** The switch's own disclosure, shown once at enable (70.6). */
 export const ENABLE_DISCLOSURE = 'Switching Siloes on lets this organisation keep copies of data from its systems in Silo, but only in Siloes '
@@ -193,6 +212,11 @@ export async function siloView(db: Queryable, silo: Silo, manifest: OntologyMani
     objectTypes: nominations.map((n) => ({ objectTypeId: n.objectTypeId, properties: n.properties, addedAt: n.addedAt })),
     size, disclosure: disclosureOf(silo, nominations, manifest, documents),
     actionLedger: silo.actionLedgerEnabledAt === null ? 'off' : silo.actionLedgerIncludeValues === true ? 'values' : 'references',
+    keptIn: silo.storeAcknowledgedAt === null ? null : {
+      rows: silo.rowsConnectionId === null ? null : { connectionId: silo.rowsConnectionId, schema: silo.rowsSchema!, dialect: silo.rowsDialect! },
+      files: silo.filesConnectionId === null ? null : { connectionId: silo.filesConnectionId, folder: silo.filesFolder! },
+      acknowledgedBy: silo.storeAcknowledgedBy!, acknowledgedAt: silo.storeAcknowledgedAt,
+    },
   };
 }
 
