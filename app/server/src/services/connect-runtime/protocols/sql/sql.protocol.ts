@@ -13,6 +13,7 @@ import { checkDeadline, classify, coerce, rowsBound, SourceError, withRetries, t
 import { isDialect, isStatementApiDialect } from './checks.protocol.ts';
 import { selectStatement } from './query.protocol.ts';
 import { statementRows } from './statementApi.protocol.ts';
+import { lakeRows } from './lake.protocol.ts';
 
 /** SQLSTATE classes (ISO 9075 and the common extensions) as meanings. */
 export function sqlStandard(input: ErrorInput): ErrorMeaning | undefined {
@@ -54,9 +55,10 @@ export const sqlEngine: ProtocolEngine = {
     const dialect = ctx.manifest.protocol.dialect;
     const fetch = native.limit ?? ctx.maxRows + 1;
     const statement = selectStatement(dialect, object, native, fields, fetch);
-    // D326: a Silo kept in one of the customer's databases or warehouses is read there, as that connection.
+    // D326: a Silo kept in one of the customer's databases or warehouses is read there, as that connection;
+    // one kept in their lake (stage 3) is read from its Parquet files, its plan computed here.
     const kept = store?.connectionId === undefined ? undefined : await keptStore(ctx, store.connectionId, dialect);
-    const { rows } = await withRetries(ctx, async () => {
+    const { rows } = store?.lake === true ? { rows: await lakeRows(ctx, store.siloId, object, native) } : await withRetries(ctx, async () => {
       checkDeadline(ctx);
       if (kept !== undefined) {
         if (isStatementApiDialect(dialect)) return statementRows(kept, dialect, statement, fetch);

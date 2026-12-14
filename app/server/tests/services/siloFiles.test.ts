@@ -12,6 +12,8 @@ import { createServer as createHttpServer, type Server as HttpServer } from 'nod
 import { after, before, describe, test } from 'node:test';
 import ssh2, { type Connection, type ParsedKey, type Server } from 'ssh2';
 import { checkSiloFiles, runSiloFiles } from '../../src/contracts/connect-runtime/siloFiles.contract.ts';
+import { dropExpiredImportRows, purgeImportFile } from '../../src/contracts/import-loader/load.contract.ts';
+import { readParquet } from '../../src/utils/columnar.util.ts';
 import { readObject } from '../../src/contracts/connect-runtime/read.contract.ts';
 import { changeConnectionStatus, createConnection, setConnectionSecrets } from '../../src/contracts/connect-registry/connection.contract.ts';
 import { createConnector, createManifestVersion } from '../../src/contracts/connect-registry/connector.contract.ts';
@@ -393,4 +395,80 @@ describe('a Silo\'s files kept in the organisation\'s own bucket or file server 
       await pool.end();
     }
   });
+
+  test('an Import Silo\'s rows kept in the lake: typed Parquet beside its files, read back by Silo, purged with the file', async () => {
+    const gateway = cell.client('gateway');
+    const silo = await gateway.call(createImportSilo, {
+      body: {
+        name: 'Receipts in the lake', purpose: 'Receipts', retentionDays: 365,
+        keptIn: { files: { connectionId: bucket, folder: 'lake' }, rows: { lake: true } }, storeAcknowledged: true,
+      },
+    }, keyed());
+    assert.equal(silo.keptIn?.rowsInLake, true);
+    assert.equal(silo.keptIn?.rows, null);
+    assert.match(silo.disclosure, /rows read from them as Parquet files beside them/);
+    const published = await gateway.call(publishDefinition, {
+      params: { siloId: silo.id },
+      body: { route: 'builder', document: { objects: [{ name: 'Receipts', identifier: 'receipt_no', fields: [
+        { name: 'receipt_no', type: 'string', extraction: { kind: 'column', column: 'Receipt' } },
+        { name: 'supplier', type: 'string', extraction: { kind: 'column', column: 'Supplier' } },
+        { name: 'amount', type: 'decimal', extraction: { kind: 'column', column: 'Amount' } },
+        { name: 'units', type: 'integer', extraction: { kind: 'column', column: 'Units' } },
+      ] }] } },
+    }, cell.as(root));
+    const source = (await gateway.call(createSource, { params: { siloId: silo.id }, body: { kind: 'upload', definitionId: published.id } }, cell.as(root))).id;
+    const csv = 'Receipt,Supplier,Amount,Units\nREC-1,Acme,120.50,3\nREC-2,Brill,99,1\nREC-3,Acme,10,2\n';
+    const stored = await gateway.call(uploadFile, {
+      params: { siloId: silo.id, sourceId: source }, body: { filename: 'receipts.csv', contentBase64: Buffer.from(csv).toString('base64') },
+    }, keyed());
+    const end = Date.now() + 30_000;
+    let receivedAt = '';
+    for (;;) {
+      const file = (await gateway.call(listFiles, { params: { siloId: silo.id } }, cell.as(root))).files.find((f) => f.id === stored.id)!;
+      if (file.status !== 'received') {
+        assert.equal(file.status, 'processed', file.errorStage ?? '');
+        receivedAt = file.receivedAt;
+        break;
+      }
+      if (Date.now() > end) throw new Error('timed out waiting for the file to be processed');
+      await new Promise((resolve) => setTimeout(resolve, 200));
+    }
+    const prefix = `lake/silo_${tail(silo.id)}/rows/obj__receipts/`;
+    const keys = [...BUCKET.keys()].filter((k) => k.startsWith(prefix));
+    assert.equal(keys.length, 1, 'one Parquet file for the source file');
+    assert.match(keys[0]!, new RegExp(`/\\d{13}_${stored.id}\\.parquet$`));
+    const parquet = await readParquet(BUCKET.get(keys[0]!)!);
+    const types = Object.fromEntries(parquet.columns.map((c) => [c.name, c.type]));
+    assert.equal(types['units'], 'integer', 'typed as its field');
+    assert.equal(types['_received_at'], 'timestamp');
+    assert.equal(types['amount'], 'string', 'a decimal kept exact, as its text');
+    assert.equal(bq.table('obj__receipts')?.appended.length, 2, 'nothing of it in Silo\'s own BigQuery: the two rows there are the earlier test\'s');
+
+    // Read back by Silo: filtered, and aggregated.
+    const read = await cell.client('executor').call(readObject, {
+      body: { connectionId: published.connectionId!, reason: 'query', step: { object: 'receipts', fields: ['receipt_no', 'amount'], filters: [{ field: 'supplier', op: 'eq', value: 'Acme' }], sort: [{ field: 'receipt_no', direction: 'asc' }] } },
+    }, cell.as(root));
+    assert.deepEqual(read.rows.map((r) => [r['receipt_no'], r['amount']]), [['REC-1', 120.5], ['REC-3', 10]]);
+    const totals = await cell.client('executor').call(readObject, {
+      body: { connectionId: published.connectionId!, reason: 'query', step: { object: 'receipts', aggregate: { groupBy: ['supplier'], measures: [{ fn: 'sum', field: 'units', as: 'units' }] } } },
+    }, cell.as(root));
+    assert.deepEqual(totals.rows.map((r) => [r['supplier'], r['units']]).sort(), [['Acme', 5], ['Brill', 1]]);
+    // Files received after this one cannot hold its rows: a read for them reads no file.
+    const later = await cell.client('executor').call(readObject, {
+      body: { connectionId: published.connectionId!, reason: 'query', step: { object: 'receipts', filters: [{ field: 'received_at', op: 'gt', value: new Date(Date.parse(receivedAt) + 1_000).toISOString() }] } },
+    }, cell.as(root));
+    assert.deepEqual(later.rows, []);
+
+    // Retention finds files past it by the time in their names: none before this one; this one, once past.
+    const sweep = (before: number) => cell.client('siloes-import').call(dropExpiredImportRows, {
+      body: { siloId: silo.id, receivedBefore: new Date(before).toISOString() },
+    }, cell.as(root));
+    assert.deepEqual(await sweep(Date.parse(receivedAt) - 86_400_000), { tables: 0, rowsDeleted: 0 });
+    assert.equal([...BUCKET.keys()].filter((k) => k.startsWith(prefix)).length, 1);
+    const purged = await cell.client('siloes-import').call(purgeImportFile, { params: { fileId: stored.id }, body: { siloId: silo.id, receivedAt } }, cell.as(root));
+    assert.deepEqual(purged, { tables: 1, rowsDeleted: 3 });
+    assert.equal([...BUCKET.keys()].filter((k) => k.startsWith(prefix)).length, 0);
+    assert.deepEqual(await sweep(Date.now() + 86_400_000), { tables: 0, rowsDeleted: 0 }, 'nothing left to sweep');
+  });
 });
+

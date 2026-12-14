@@ -53,6 +53,7 @@ export interface Silo {
    */
   filesConnectionId: string | null;
   filesFolder: string | null;
+  rowsInLake: boolean;
   storeAcknowledgedBy: string | null;
   /**
    * D326: a super admin's acceptance that whoever runs the customer's store can read what it holds,
@@ -89,6 +90,7 @@ export interface NewSilo {
   rowsDialect?: string | null;
   filesConnectionId?: string | null;
   filesFolder?: string | null;
+  rowsInLake?: boolean;
   storeAcknowledgedBy?: string | null;
   storeAcknowledgedAt?: string | null;
   createdBy: string;
@@ -142,6 +144,7 @@ export const siloTable: TableSpec<Silo> = {
     rowsDialect: '"rows_dialect"',
     filesConnectionId: '"files_connection_id"',
     filesFolder: '"files_folder"',
+    rowsInLake: '"rows_in_lake"',
     storeAcknowledgedBy: '"store_acknowledged_by"',
     storeAcknowledgedAt: '"store_acknowledged_at"',
     createdBy: '"created_by"',
@@ -173,6 +176,7 @@ export const siloTable: TableSpec<Silo> = {
     '"rows_dialect" as "rowsDialect"',
     '"files_connection_id" as "filesConnectionId"',
     '"files_folder" as "filesFolder"',
+    '"rows_in_lake" as "rowsInLake"',
     '"store_acknowledged_by" as "storeAcknowledgedBy"',
     '"store_acknowledged_at" as "storeAcknowledgedAt"',
     '"created_by" as "createdBy"',

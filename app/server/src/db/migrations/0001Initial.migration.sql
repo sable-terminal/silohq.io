@@ -19342,6 +19342,8 @@ create table siloes.siloes (
   rows_dialect                 text check (rows_dialect is null or rows_dialect ~ '^[a-z][a-z0-9_]{1,30}$'),
   files_connection_id          uuid,
   files_folder                 text check (files_folder is null or files_folder ~ '^[A-Za-z0-9_.-]{1,100}(/[A-Za-z0-9_.-]{1,100}){0,7}$'),
+  -- D326, stage 3: an Import Silo's rows kept as Parquet in its files store (the customer's lake), read back by Silo itself.
+  rows_in_lake                 boolean not null default false,
   store_acknowledged_by        uuid,
   store_acknowledged_at        timestamptz,
   created_by                   uuid not null,
@@ -19359,6 +19361,8 @@ create table siloes.siloes (
     check (rows_connection_id is null or kind in ('import', 'warehouse')),
   constraint siloes_files_store_kinds
     check (files_connection_id is null or kind in ('import', 'series')),
+  constraint siloes_rows_in_lake
+    check (not rows_in_lake or (kind = 'import' and files_connection_id is not null and rows_connection_id is null)),
   constraint siloes_store_not_personal
     check (owner_membership_id is null or (rows_connection_id is null and files_connection_id is null)),
   constraint siloes_store_acknowledged_pair
@@ -19433,7 +19437,7 @@ select platform.add_updated_at_trigger('siloes.siloes');
 select platform.enable_tenant_rls('siloes.siloes');
 create trigger siloes_frozen before update on siloes.siloes
   for each row execute function platform.freeze_columns('id', 'organisation_id', 'kind', 'location',
-                                                         'rows_connection_id', 'rows_schema', 'rows_dialect', 'files_connection_id',
+                                                         'rows_connection_id', 'rows_schema', 'rows_dialect', 'rows_in_lake', 'files_connection_id',
                                                          'files_folder', 'store_acknowledged_by', 'store_acknowledged_at',
                                                          'created_by', 'created_at');
 

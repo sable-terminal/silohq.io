@@ -82,7 +82,8 @@ export const runSiloFiles = defineContract({
   service: 'connect-runtime', name: 'runSiloFiles', method: 'POST', path: '/v1/silo-files/:siloId',
   // Every service that reads or writes a Silo's own files: imports and their texts, rasters and recordings; purges and
   // retention; site plans and asset models; organisation exports.
-  callers: ['siloes-import', 'siloes-capture', 'canvas-layout', 'org-export'],
+  // D326, stage 3: import-loader, for rows kept in the lake as Parquet.
+  callers: ['siloes-import', 'siloes-capture', 'canvas-layout', 'org-export', 'import-loader'],
   context: 'organisation', idempotency: 'none',
   timeoutMs: 260_000,
   params: z.strictObject({ siloId: z.uuid() }),

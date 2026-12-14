@@ -57,6 +57,8 @@ export const siloView = z.object({
   keptIn: z.object({
     rows: z.object({ connectionId: z.uuid(), schema: z.string(), dialect: z.string() }).nullable(),
     files: z.object({ connectionId: z.uuid(), folder: z.string() }).nullable(),
+    /** Stage 3: the rows are Parquet files in the files store (the customer's lake), read back by Silo itself. */
+    rowsInLake: z.boolean(),
     acknowledgedBy: z.uuid(),
     acknowledgedAt: instant,
   }).nullable(),

@@ -28,13 +28,15 @@ export function siloManifestOf(silo: {
   id: string; name: string; storeRef: string;
   /** D326: kept in the organisation's own database or warehouse: read there, in its grammar, its tables and columns as Silo named them. */
   keptIn?: { connectionId: string; schema: string; dialect: string } | undefined;
+  /** D326, stage 3: the rows are Parquet files in the Silo's files store, read back by Silo itself. */
+  lake?: boolean | undefined;
 }, document: DefinitionDocument): Record<string, unknown> {
   const kept = silo.keptIn;
   const columnOf = (name: string): string => (kept === undefined ? name : keptColumnOf(name));
   return {
     schemaVersion: '1',
     identity: { name: `${silo.name} (Silo)`.slice(0, 200), provider: 'Silo', version: '1.0.0' },
-    transport: { viaAgent: false, store: { kind: 'silo', siloId: silo.id, ...(kept === undefined ? {} : { connectionId: kept.connectionId }) } },
+    transport: { viaAgent: false, store: { kind: 'silo', siloId: silo.id, ...(kept === undefined ? {} : { connectionId: kept.connectionId }), ...(silo.lake === true ? { lake: true } : {}) } },
     protocol: { kind: 'sql', dialect: kept?.dialect ?? STORE_DIALECT },
     auth: { strategy: 'none', fields: [] },
     objects: document.objects.map((o) => {
@@ -50,9 +52,10 @@ export function siloManifestOf(silo: {
         label: o.name,
         identifier: [o.identifier ?? 'row_ref'],
         fields,
-        source: kept === undefined
-          ? { kind: 'sql', schema: silo.storeRef, table: importTableOf(o.name), partitionColumn: '_received_at' }
-          : { kind: 'sql', schema: kept.schema, table: keptTableOf(silo.id, importTableOf(o.name)) },
+        source: silo.lake === true ? { kind: 'sql', schema: 'lake', table: importTableOf(o.name) }
+          : kept === undefined
+            ? { kind: 'sql', schema: silo.storeRef, table: importTableOf(o.name), partitionColumn: '_received_at' }
+            : { kind: 'sql', schema: kept.schema, table: keptTableOf(silo.id, importTableOf(o.name)) },
         pushdown: {
           filters: scalar.map((f) => ({ field: f.name, ops: f.type === 'string' ? [...FILTER_OPS] : FILTER_OPS.filter((op) => op !== 'contains' && op !== 'starts_with') })),
           sort: scalar.map((f) => ({ field: f.name })),

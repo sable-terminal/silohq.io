@@ -63,6 +63,8 @@ export interface ReadContext {
    * store names a connection runs its statements there, through that connection's agent or API.
    */
   keptIn?: ((connectionId: string) => Promise<ReadContext>) | undefined;
+  /** D326, stage 3: a Silo's lake (its files store): its row files listed by prefix and read. */
+  lakeFiles?: ((siloId: string) => { list(prefix: string): Promise<string[]>; get(path: string): Promise<Buffer> }) | undefined;
   /** A series Silo's files (D311), for a series manifest. */
   seriesStore: SeriesStoreChannel;
   /**

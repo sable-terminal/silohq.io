@@ -146,12 +146,13 @@ function kindDisclosure(silo: Silo, nominations: { objectTypeId: string; propert
         + `for ${window}. Nothing else from your systems is kept. Nothing is kept the first time an object is seen: changes are kept from the `
         + 'second sighting. You can delete it at any time.';
     case 'import':
-      if (silo.rowsConnectionId !== null || silo.filesConnectionId !== null) {
+      if (silo.rowsConnectionId !== null || silo.filesConnectionId !== null || silo.rowsInLake) {
         // D326: the rows, the files or both in the organisation's own stores.
         const files = silo.filesConnectionId === null ? `the files you import in Google Cloud Storage, ${silo.location}`
           : `the files you import in your own bucket or file server, in the folder ${silo.filesFolder!}`;
-        const rows = silo.rowsConnectionId === null ? `the rows read from them in BigQuery, ${silo.location}`
-          : `the rows read from them in your own database or warehouse, in the schema ${silo.rowsSchema!}`;
+        const rows = silo.rowsInLake ? 'the rows read from them as Parquet files beside them, in rows/'
+          : silo.rowsConnectionId === null ? `the rows read from them in BigQuery, ${silo.location}`
+            : `the rows read from them in your own database or warehouse, in the schema ${silo.rowsSchema!}`;
         return `Silo will keep ${files}, and ${rows}, for ${window}. Whoever runs your own store can read what Silo keeps there `
           + 'outside Silo\'s markings and permissions. '
           + (documents
@@ -224,6 +225,7 @@ export async function siloView(db: Queryable, silo: Silo, manifest: OntologyMani
     keptIn: silo.storeAcknowledgedAt === null ? null : {
       rows: silo.rowsConnectionId === null ? null : { connectionId: silo.rowsConnectionId, schema: silo.rowsSchema!, dialect: silo.rowsDialect! },
       files: silo.filesConnectionId === null ? null : { connectionId: silo.filesConnectionId, folder: silo.filesFolder! },
+      rowsInLake: silo.rowsInLake,
       acknowledgedBy: silo.storeAcknowledgedBy!, acknowledgedAt: silo.storeAcknowledgedAt,
     },
   };

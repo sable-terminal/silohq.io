@@ -508,3 +508,18 @@ export async function checkSiloFiles(deps: RuntimeDeps, caller: Caller, input: {
   if (put) await store.delete(name).catch(() => false);
   return { ok, store: store.kind, steps };
 }
+
+/** D326, stage 3: a Silo's lake for a read in this service: its row files listed and read, as the Silo's files are. */
+export function lakeFilesOf(deps: RuntimeDeps, caller: Omit<Caller, 'caller'>, siloId: string): { list(prefix: string): Promise<string[]>; get(path: string): Promise<Buffer> } {
+  const here = { ...caller, caller: 'connect-runtime' as const };
+  return {
+    async list(prefix) {
+      const out = await runSiloFiles(deps, here, siloId, { op: 'list', prefix, limit: 10_000 });
+      return out.op === 'list' ? out.paths : [];
+    },
+    async get(path) {
+      const out = await runSiloFiles(deps, here, siloId, { op: 'get', path });
+      return out.op === 'get' ? Buffer.from(out.contentBase64, 'base64') : Buffer.alloc(0);
+    },
+  };
+}

@@ -32,6 +32,7 @@ import type { SeriesStoreChannel } from './seriesStore.service.ts';
 import { applyResidual, checkDeadline, filesFor, SourceError, type FeedValidators, type ReadContext, type ReadStats, type Row } from './engine.service.ts';
 import { ENGINES } from './protocols/index.protocol.ts';
 import { keptContext } from './write.service.ts';
+import { lakeFilesOf } from './siloFiles.service.ts';
 
 export interface RuntimeDeps {
   databases: Databases;
@@ -163,6 +164,7 @@ export async function readObject(deps: RuntimeDeps, caller: Caller, input: ReadI
     siloStore: deps.siloStore,
     // D326: a Silo kept in one of the customer's own databases or warehouses is read there.
     keptIn: (keptId: string) => keptContext(deps, caller, keptId),
+    lakeFiles: (siloId: string) => lakeFilesOf(deps, caller, siloId),
     seriesStore: deps.seriesStore,
     stats: { pages: 0, sourceRows: 0, typeMismatches: 0, retries: 0 },
     ...(input.conditional === undefined ? {} : { conditional: input.conditional }),

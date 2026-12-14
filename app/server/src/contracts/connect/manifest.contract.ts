@@ -158,7 +158,11 @@ const transport = z.strictObject({
    * kept in one of the customer's own databases or warehouses names that connection: its rows
    * are read there, through the connection's own agent or statement API and login.
    */
-  store: z.strictObject({ kind: z.literal('silo'), siloId: z.uuid(), connectionId: z.uuid().optional() }).optional(),
+  store: z.strictObject({
+    kind: z.literal('silo'), siloId: z.uuid(), connectionId: z.uuid().optional(),
+    /** D326, stage 3: the Silo's rows are Parquet files in its files store (the customer's lake), read back by Silo itself. */
+    lake: z.literal(true).optional(),
+  }).optional(),
 });
 
 const restProtocol = z.strictObject({

@@ -176,7 +176,7 @@ export async function createImportSilo(deps: ImportDeps, ctx: Context, input: {
 /** D326: what is recorded of the organisation's own stores a Silo is kept in: ids and names, never a value. */
 export interface ChosenStores {
   columns: {
-    rowsConnectionId?: string; rowsSchema?: string; rowsDialect?: never;
+    rowsConnectionId?: string; rowsSchema?: string; rowsDialect?: never; rowsInLake?: boolean;
     filesConnectionId?: string; filesFolder?: string;
     storeAcknowledgedBy: string; storeAcknowledgedAt: string;
   };
@@ -200,7 +200,11 @@ export async function chosenStores(deps: ImportDeps, ctx: Context, keptIn: KeptI
   }
   const columns: ChosenStores['columns'] = { storeAcknowledgedBy: person(ctx), storeAcknowledgedAt: new Date(deps.now()).toISOString() };
   const detail: Record<string, string> = { kept_in: 'customer_store' };
-  if (keptIn.rows !== undefined) {
+  if (keptIn.rows !== undefined && 'lake' in keptIn.rows) {
+    // Stage 3: the rows as Parquet in the files store, checked with it.
+    Object.assign(columns, { rowsInLake: true });
+    Object.assign(detail, { rows_in: 'lake' });
+  } else if (keptIn.rows !== undefined) {
     Object.assign(columns, { rowsConnectionId: keptIn.rows.connectionId, rowsSchema: keptIn.rows.schema, rowsDialect: checked.rows!.dialect as never });
     Object.assign(detail, { rows_connection_id: keptIn.rows.connectionId, rows_schema: keptIn.rows.schema, rows_dialect: checked.rows!.dialect! });
   }
@@ -222,7 +226,8 @@ export async function recordStoreAcknowledged(db: Queryable, ctx: Context, siloI
 async function checkStores(deps: ImportDeps, ctx: Context, keptIn: KeptInChoice) {
   const options = { request: ctx.request, correlationId: ctx.correlationId };
   const [rows, files] = await Promise.all([
-    keptIn.rows === undefined ? null : deps.services.call(checkSiloStore, { body: keptIn.rows }, options),
+    // Rows in the lake are checked with the files store they are kept in.
+    keptIn.rows === undefined || 'lake' in keptIn.rows ? null : deps.services.call(checkSiloStore, { body: keptIn.rows }, options),
     keptIn.files === undefined ? null : deps.services.call(checkSiloFiles, { body: keptIn.files }, options),
   ]);
   return { ok: (rows?.ok ?? true) && (files?.ok ?? true), rows, files };
@@ -315,11 +320,11 @@ async function answerAsSource(deps: ImportDeps, ctx: Context, siloId: string): P
     return { silo: found, objects: [...byTable.values()], markingIds: (await resourceMarkingRepo.markingsFor(db, 'silo', [siloId])).map((m) => m.markingId) };
   }, { readOnly: true });
   if (objects.length === 0 || silo.storeRef === null) return silo.sourceConnectionId;
-  // D326: a Silo kept in the organisation's own database or warehouse is read there, in its grammar.
+  // D326: a Silo kept in the organisation's own database or warehouse is read there, in its grammar; one kept in their lake, from its files.
   const keptIn = silo.rowsConnectionId === null ? undefined : { connectionId: silo.rowsConnectionId, schema: silo.rowsSchema!, dialect: silo.rowsDialect! };
   const source = await deps.services.call(registerSiloSource, {
     params: { siloId },
-    body: { name: silo.name, document: siloManifestOf({ id: silo.id, name: silo.name, storeRef: silo.storeRef, keptIn }, { objects }) as never, markingIds },
+    body: { name: silo.name, document: siloManifestOf({ id: silo.id, name: silo.name, storeRef: silo.storeRef, keptIn, lake: silo.rowsInLake }, { objects }) as never, markingIds },
   }, { request: ctx.request, correlationId: ctx.correlationId });
   await inTransaction(pool, ctx.request, async (db) => {
     const fresh = await siloRepo.findById(db, siloId);

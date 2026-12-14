@@ -27,9 +27,11 @@ import { FILES_CHECK_STEPS, siloFilesFolder } from '../connect-runtime/siloFiles
  * SFTP connections.
  */
 export const keptInChoice = z.strictObject({
-  rows: z.strictObject({ connectionId: z.uuid(), schema: storeSchema }).optional(),
+  /** In a schema of a database or warehouse connection; or (stage 3) in the lake: Parquet in the files store chosen with it. */
+  rows: z.union([z.strictObject({ connectionId: z.uuid(), schema: storeSchema }), z.strictObject({ lake: z.literal(true) })]).optional(),
   files: z.strictObject({ connectionId: z.uuid(), folder: siloFilesFolder }).optional(),
-}).refine((k) => k.rows !== undefined || k.files !== undefined, 'name where the rows or the files are kept');
+}).refine((k) => k.rows !== undefined || k.files !== undefined, 'name where the rows or the files are kept')
+  .refine((k) => k.rows === undefined || !('lake' in k.rows) || k.files !== undefined, { message: 'rows are kept in the lake chosen for the files', path: ['rows'] });
 export type KeptInChoice = z.output<typeof keptInChoice>;
 
 const instant = z.string();

@@ -549,7 +549,9 @@ The stages, each its own ENG item under ENG-362:
    against SeaweedFS's S3, fake-gcs-server and Azurite; read links the store signs; large files in parts),
    SFTP servers the cell reaches, and file shares and SFTP through the Silo Agent (the agent gained a Silo's
    own folder: replace, parts, unlink, ranged reads; it reaches customers with the next agent release).
-3. Import rows in a lake as Parquet (ENG-586).
+3. Import rows in a lake as Parquet (ENG-586). Built 14 December: one typed Parquet file per source file
+   and object beside the Silo's files, read back by Silo with the read's plan computed over them, whole
+   files left out by their received time; at most a million rows a read before its plan.
 4. The Warehouse kept in the customer's own warehouse (ENG-587).
 5. The Siloes page: where a Silo is kept, the check, the acknowledgement, and the setup guide
    (ENG-588).

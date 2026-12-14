@@ -37,6 +37,7 @@ import { addColumns, type Column, type ColumnType } from '../warehouse-schema/ge
 import { existingColumns } from '../warehouse-schema/warehouse.service.ts';
 import type { ServiceClient } from '../../infra/serviceClient.infra.ts';
 import { confirmKept, dropAllKept, dropExpiredKept, loadKept, purgeFileKept, purgeObjectKept } from './keptRows.service.ts';
+import { confirmLake, dropAllLake, dropExpiredLake, loadLake, purgeFileLake, purgeObjectLake } from './lakeRows.service.ts';
 
 export interface LoaderDeps {
   databases: Databases;
@@ -52,6 +53,8 @@ export interface LoaderDeps {
 
 /** D326: a Silo kept in the customer's own database or warehouse is written through connect-runtime. */
 const isKept = (silo: Silo): boolean => silo.rowsConnectionId !== null;
+/** D326, stage 3: a Silo whose rows are kept in the customer's lake, as Parquet in its files store. */
+const inLake = (silo: Silo): boolean => silo.rowsInLake;
 
 function keptDeps(deps: LoaderDeps): { databases: Databases; services: ServiceClient } {
   if (deps.services === undefined) throw new AppError('configuration', 'this loader cannot reach a customer\'s store', { code: 'import.kept_unavailable' });
@@ -180,11 +183,10 @@ export async function loadRows(deps: LoaderDeps, ctx: Context, input: LoadInput)
     return out;
   });
 
-  // D326: kept in the customer's own database or warehouse.
-  if (isKept(silo)) {
-    return loadKept(keptDeps(deps), ctx, silo, {
-      objectTable: importTableOf(input.object), fileId: input.fileId, receivedAt, definitionVersion: input.definitionVersion, fields: input.fields, rows,
-    });
+  // D326: kept in the customer's own database or warehouse, or in their lake.
+  if (isKept(silo) || inLake(silo)) {
+    const load = { objectTable: importTableOf(input.object), fileId: input.fileId, receivedAt, definitionVersion: input.definitionVersion, fields: input.fields, rows };
+    return inLake(silo) ? loadLake(keptDeps(deps), ctx, silo, load) : loadKept(keptDeps(deps), ctx, silo, load);
   }
 
   // The dataset and the table, brought level with the declared fields.
@@ -244,6 +246,7 @@ export async function purgeFile(deps: LoaderDeps, ctx: Context, input: { siloId:
   : Promise<{ tables: number; rowsDeleted: number }> {
   const { silo, ref } = await importSilo(deps, ctx, input.siloId);
   const receivedAt = canonicalTimestamp(input.receivedAt);
+  if (inLake(silo)) return purgeFileLake(keptDeps(deps), ctx, silo, input.fileId);
   if (isKept(silo)) return purgeFileKept(keptDeps(deps), ctx, silo, input.fileId, receivedAt);
   let rowsDeleted = 0;
   const tables = await importTables(deps, ref);
@@ -258,6 +261,7 @@ export async function dropExpired(deps: LoaderDeps, ctx: Context, input: { siloI
   : Promise<{ tables: number; rowsDeleted: number }> {
   const { silo, ref } = await importSilo(deps, ctx, input.siloId);
   const before = canonicalTimestamp(input.receivedBefore);
+  if (inLake(silo)) return dropExpiredLake(keptDeps(deps), ctx, silo, before);
   if (isKept(silo)) return dropExpiredKept(keptDeps(deps), ctx, silo, before);
   let rowsDeleted = 0;
   const tables = await importTables(deps, ref);
@@ -273,8 +277,9 @@ export async function confirmValues(deps: LoaderDeps, ctx: Context, input: {
   const tableName = importTableOf(input.object);
   const byField = new Map<string, string[]>();
   for (const c of input.confirmations) byField.set(c.field, [...(byField.get(c.field) ?? []), c.rowRef]);
-  if (isKept(silo)) {
-    return confirmKept(keptDeps(deps), ctx, silo, { objectTable: tableName, fileId: input.fileId, receivedAt: canonicalTimestamp(input.receivedAt), byField });
+  if (isKept(silo) || inLake(silo)) {
+    const confirm = { objectTable: tableName, fileId: input.fileId, receivedAt: canonicalTimestamp(input.receivedAt), byField };
+    return inLake(silo) ? confirmLake(keptDeps(deps), ctx, silo, confirm) : confirmKept(keptDeps(deps), ctx, silo, confirm);
   }
   const columns = existingColumns(await deps.bigQuery.getTable({ ...ref, table: tableName }));
   for (const field of byField.keys()) {
@@ -295,6 +300,7 @@ export async function confirmValues(deps: LoaderDeps, ctx: Context, input: {
 export async function purgeObject(deps: LoaderDeps, ctx: Context, siloId: string, object: string): Promise<{ table: string; rowsDeleted: number; dropped: boolean }> {
   const { silo, ref } = await importSilo(deps, ctx, siloId);
   const table = importTableOf(object);
+  if (inLake(silo)) return purgeObjectLake(keptDeps(deps), ctx, silo, table);
   if (isKept(silo)) return purgeObjectKept(keptDeps(deps), ctx, silo, table);
   if (await deps.bigQuery.getDataset(ref) === undefined) return { table, rowsDeleted: 0, dropped: false };
   const info = await deps.bigQuery.getTable({ ...ref, table });
@@ -306,6 +312,7 @@ export async function purgeObject(deps: LoaderDeps, ctx: Context, siloId: string
 /** Purging the Silo: its dataset goes, every table with it. */
 export async function dropDataset(deps: LoaderDeps, ctx: Context, siloId: string): Promise<{ dataset: string; dropped: boolean }> {
   const { silo, ref } = await importSilo(deps, ctx, siloId);
+  if (inLake(silo)) return dropAllLake(keptDeps(deps), ctx, silo);
   if (isKept(silo)) return dropAllKept(keptDeps(deps), ctx, silo);
   const out = await deps.bigQuery.deleteDataset(ref);
   return { dataset: ref.dataset, dropped: out.deleted };
