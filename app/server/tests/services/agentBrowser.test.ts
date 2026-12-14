@@ -43,12 +43,14 @@ let server: Server;
 let base = '';
 let source: AgentSource;
 const hits: string[] = [];
+const queries: URLSearchParams[] = [];
 
 function serve(): Promise<void> {
   const page = (body: string) => `<!doctype html><html><body>${body}</body></html>`;
   server = createServer((req, res) => {
     const url = new URL(req.url ?? '/', 'http://x');
     hits.push(`${req.method} ${url.pathname}`);
+    if (url.pathname === '/app/orders') queries.push(url.searchParams);
     const signedIn = (req.headers.cookie ?? '').includes('s=ok');
     res.setHeader('Content-Type', 'text/html; charset=utf-8');
     if (url.pathname === '/app/login' && req.method === 'POST') {
@@ -74,8 +76,14 @@ function serve(): Promise<void> {
     }
     if (url.pathname === '/app/orders') {
       const n = Number(url.searchParams.get('page') ?? '1');
-      const rows = ORDERS.slice((n - 1) * 2, n * 2).map((o) => `<tr><td><a href="/app/order/${o.id}">${o.id}</a></td><td>${o.customer}</td><td>${o.total}</td><td>${o.placed}</td><td>${o.active}</td></tr>`);
-      const next = n < 2 ? `<a class="next" href="/app/orders?branch=${url.searchParams.get('branch')}&page=${n + 1}">Next</a>` : '';
+      // The system's own search: placed from a day-first date, sorted by when placed.
+      const day = (d: string) => d.split('/').reverse().join('-');
+      const from = url.searchParams.get('placed_from') ?? '';
+      const sort = url.searchParams.get('sort') ?? '';
+      const listed = ORDERS.filter((o) => from === '' || day(o.placed) >= day(from));
+      if (sort !== '') listed.sort((a, b) => (day(a.placed) < day(b.placed) ? -1 : 1) * (sort === 'desc' ? -1 : 1));
+      const rows = listed.slice((n - 1) * 2, n * 2).map((o) => `<tr><td><a href="/app/order/${o.id}">${o.id}</a></td><td>${o.customer}</td><td>${o.total}</td><td>${o.placed}</td><td>${o.active}</td></tr>`);
+      const next = n * 2 < listed.length ? `<a class="next" href="/app/orders?${new URLSearchParams({ ...Object.fromEntries(url.searchParams), page: String(n + 1) })}">Next</a>` : '';
       res.end(page(`<h1>Orders</h1><table id="orders"><thead><tr><th>Order No</th><th>Customer</th><th>Total</th><th>Placed</th><th>Active</th></tr></thead>
         <tbody>${rows.join('')}</tbody></table>${next}`));
       return;
@@ -163,6 +171,18 @@ describe('screen scraping through the Silo Agent (D327)', { skip: !hasGo || brow
     // Signed in once, with the parameter in the page's address; both pages read.
     assert.deepEqual(hits.filter((h) => h.startsWith('POST')), ['POST /app/login']);
     assert.ok(hits.includes('GET /app/orders') && hits.filter((h) => h === 'GET /app/orders').length >= 2);
+  });
+
+  test('a read narrowed at the source: the system\'s own search, the date as the page writes it, sorted there, stopped at its limit', async () => {
+    hits.length = 0;
+    queries.length = 0;
+    const out = await source.read(source.cellHeld, {
+      object: 'orders', fields: ['id', 'placed'], filters: [{ field: 'placed', op: 'gte', value: '2026-11-02' }], sort: [{ field: 'placed', direction: 'asc' }], limit: 2,
+    });
+    assert.deepEqual((out as { rows: unknown[] }).rows, [{ id: 'SO-3', placed: '2026-11-02' }, { id: 'SO-4', placed: '2026-11-03' }]);
+    assert.ok(queries.some((q) => q.get('placed_from') === '02/11/2026' && q.get('sort') === 'asc'), JSON.stringify(queries.map((q) => q.toString())));
+    // One page was enough: the limit stopped it before the pager.
+    assert.equal(queries.filter((q) => q.get('page') !== null).length, 0);
   });
 
   test('one record, by its identifier, from its own page', async () => {

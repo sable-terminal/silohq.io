@@ -124,3 +124,22 @@ function dateTimeOf(text: string, format?: string): string | undefined {
   const [y, mo, d] = date.split('-').map(Number) as [number, number, number];
   return new Date(Date.UTC(y, mo - 1, d, hours, minutes, seconds) - offset * 60_000).toISOString();
 }
+
+/**
+ * D327: a value written as the page writes it, for a search form or a page's address: a date in the
+ * format's order (a date-time with its time, in UTC), a figure with a decimal comma where the format
+ * says so; anything else as text.
+ */
+export function pageText(value: unknown, type: string, format?: string): string {
+  if (value === null || value === undefined) return '';
+  const text = value instanceof Date ? value.toISOString() : String(value);
+  if ((type === 'date' || type === 'date-time') && (format === 'dmy' || format === 'mdy' || format === 'ymd')) {
+    const m = /^(\d{4})-(\d{2})-(\d{2})(?:T(\d{2}):(\d{2}))?/.exec(type === 'date-time' && /T/.test(text) ? new Date(text).toISOString() : text);
+    if (m === null) return text;
+    const [, y, mo, d, hh, mm] = m;
+    const date = format === 'dmy' ? `${d}/${mo}/${y}` : format === 'mdy' ? `${mo}/${d}/${y}` : `${y}-${mo}-${d}`;
+    return type === 'date-time' && hh !== undefined ? `${date} ${hh}:${mm}` : date;
+  }
+  if ((type === 'number' || type === 'integer') && format === 'decimal_comma') return text.replace('.', ',');
+  return text;
+}

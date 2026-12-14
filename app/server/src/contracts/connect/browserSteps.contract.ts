@@ -120,10 +120,20 @@ export const browserProtocol = z.strictObject({
   origins: z.array(origin).max(9).default([]),
 });
 
-/** A placeholder in a step's value: its scope and, for params and values, the name. */
-export function browserPlaceholders(text: string): { scope: 'params' | 'values' | 'identifier'; name: string }[] {
-  return [...text.matchAll(/\{(params|values|identifier)(?:\.([A-Za-z_][A-Za-z0-9_]{0,62}))?\}/g)]
-    .map((m) => ({ scope: m[1] as 'params' | 'values' | 'identifier', name: m[2] ?? '' }));
+/** The filter operators a browser connection's steps can carry ({filter.<field>.<op>}). */
+export const BROWSER_FILTER_OPS = ['eq', 'ne', 'lt', 'lte', 'gt', 'gte', 'contains', 'starts_with'] as const;
+
+export type BrowserScope = 'params' | 'values' | 'identifier' | 'filter' | 'sort';
+
+/** The placeholders a step's value holds. */
+export const BROWSER_PLACEHOLDER = /\{(params|values|identifier|filter|sort)(?:\.([A-Za-z_][A-Za-z0-9_]{0,62}(?:\.[a-z_]{2,12})?))?\}/g;
+
+/**
+ * A placeholder in a step's value: its scope and, for params and values, the name; for filter, the
+ * field and operator ({filter.placed.gte}: name placed.gte), D327 limit 5; for sort, the field.
+ */
+export function browserPlaceholders(text: string): { scope: BrowserScope; name: string }[] {
+  return [...text.matchAll(BROWSER_PLACEHOLDER)].map((m) => ({ scope: m[1] as BrowserScope, name: m[2] ?? '' }));
 }
 
 /** Every text of a step that may carry placeholders. */

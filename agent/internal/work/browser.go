@@ -215,6 +215,11 @@ func (b *Browser) read(ctx context.Context, s *web.Session, w browserRun, emit E
 			if len(pending) == browserBatch && !flush() {
 				return false
 			}
+			// At the bound: enough (a read's limit), or the cell's bound reached; no further page is loaded.
+			if count == w.MaxRows {
+				truncated = true
+				return false
+			}
 		}
 		return true
 	})

@@ -32,7 +32,7 @@ export const browserManifest = (base: string, overrides: Record<string, unknown>
     source: {
       kind: 'browser',
       steps: [
-        { do: 'goto', url: '/orders?branch={params.branch}' },
+        { do: 'goto', url: '/orders?branch={params.branch}&placed_from={filter.placed.gte}&sort={sort.placed}' },
         { do: 'table', selector: '#orders', columns: { number: { column: 'Order No' }, customer: { column: 'Customer' }, total: { column: 'Total' },
           placed: { column: 'Placed' }, active: { column: 'Active' } }, next: { selector: 'a.next' } },
       ],
@@ -42,7 +42,7 @@ export const browserManifest = (base: string, overrides: Record<string, unknown>
         { do: 'read', selector: '#total', field: 'total' }, { do: 'read', selector: '#placed', field: 'placed' }, { do: 'read', selector: '#active', field: 'active' },
       ],
     },
-    pushdown: { filters: [{ field: 'id', ops: ['eq'] }], sort: [] },
+    pushdown: { filters: [{ field: 'id', ops: ['eq'] }, { field: 'placed', ops: ['gte'] }], sort: [{ field: 'placed' }] },
     writes: {
       update: { browser: [
         { do: 'goto', url: '/order/{identifier}/edit' },

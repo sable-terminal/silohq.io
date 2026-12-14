@@ -8,7 +8,7 @@ import { manifestSchema } from '../../src/contracts/connect/manifest.contract.ts
 import { protocolIssues } from '../../src/services/connect-runtime/protocols/checks.protocol.ts';
 import { filledSteps, originsOf } from '../../src/services/connect-runtime/protocols/browser/browser.protocol.ts';
 import { browserStepError } from '../../src/services/connect-runtime/agent.service.ts';
-import { displayValue } from '../../src/utils/displayValue.util.ts';
+import { displayValue, pageText } from '../../src/utils/displayValue.util.ts';
 import { browserManifest } from './browser.helper.ts';
 
 const issuesOf = (doc: unknown) => {
@@ -32,7 +32,7 @@ describe('a browser connection\'s manifest (D327)', () => {
     const doc = browserManifest('https://ledger.corp.example');
     const withSteps = (steps: unknown[], record?: unknown[]) => {
       const o = doc.objects[0]!;
-      return { ...doc, objects: [{ ...o, source: { ...o.source, steps, ...(record === undefined ? {} : { record }) } }] };
+      return { ...doc, objects: [{ ...o, source: { ...o.source, steps, ...(record === undefined ? {} : { record }) }, pushdown: { filters: [{ field: 'id', ops: ['eq'] }], sort: [] } }] };
     };
     const table = { do: 'table', selector: '#orders', columns: { number: { column: 'Order No' }, customer: { column: 'Customer' }, total: { column: 'Total' },
       placed: { column: 'Placed' }, active: { column: 'Active' } } };
@@ -56,8 +56,10 @@ describe('a browser connection\'s manifest (D327)', () => {
       .includes('manifest.strategy_unsupported'));
   });
 
-  test('a read is narrowed at the source only to one record, on its own page', () => {
-    const doc = browserManifest('https://ledger.corp.example', { pushdown: { filters: [{ field: 'total', ops: ['gt'] }], sort: [] } });
+  test('a filter the steps do not carry is not declared as narrowing the source', () => {
+    const doc = browserManifest('https://ledger.corp.example', {
+      pushdown: { filters: [{ field: 'id', ops: ['eq'] }, { field: 'placed', ops: ['gte'] }, { field: 'total', ops: ['gt'] }], sort: [{ field: 'placed' }] },
+    });
     assert.deepEqual(issuesOf(doc), ['browser.pushdown']);
   });
 
@@ -128,6 +130,36 @@ describe('frames, windows, files and one-time codes (D327 limits)', () => {
     assert.deepEqual(writes([{ do: 'goto', url: '/order/{identifier}' }, { ...upload, content: '{values.total}' }, { do: 'expect', text: 'Saved' }]), []);
     assert.ok(writes([download, { do: 'expect', text: 'Saved' }]).includes('browser.download_place'));
     assert.ok(issuesOf(browserManifest('https://ledger.corp.example', { writes: { bounds: { maxRows: 10 }, update: { browser: [{ do: 'upload', selector: '#d', name: 'a', content: 'x', contentBase64: 'eA==' }, { do: 'expect', text: 'x' }] } } })).length > 0);
+  });
+});
+
+describe('reads narrowed at the source (D327, limit 5)', () => {
+  const base = browserManifest('https://ledger.corp.example');
+  const orders = base.objects[0]!;
+  const withRead = (url: string, pushdown: unknown) => issuesOf({ ...base, objects: [{ ...orders, source: { ...orders.source, steps: [{ do: 'goto', url }, orders.source.steps[1]] }, pushdown }] });
+
+  test('each declared filter and sort is carried by the steps, and each carried is declared', () => {
+    assert.deepEqual(withRead('/orders?from={filter.placed.gte}&s={sort.placed}', { filters: [{ field: 'placed', ops: ['gte'] }], sort: [{ field: 'placed' }] }), []);
+    assert.deepEqual(withRead('/orders', { filters: [{ field: 'placed', ops: ['gte'] }], sort: [] }), ['browser.pushdown']);
+    assert.deepEqual(withRead('/orders?from={filter.placed.gt}', { filters: [], sort: [] }), ['browser.pushdown_undeclared']);
+    assert.deepEqual(withRead('/orders?s={sort.placed}', { filters: [], sort: [{ field: 'total' }] }), ['browser.pushdown', 'browser.pushdown_undeclared']);
+    // An identifier read on its record's own page needs no placeholder.
+    assert.deepEqual(withRead('/orders', { filters: [{ field: 'id', ops: ['eq'] }], sort: [] }), []);
+    assert.deepEqual(withRead('/orders', { filters: [{ field: 'placed', ops: ['in'] }], sort: [] }), ['browser.pushdown']);
+  });
+
+  test('a filter\'s value is written as the page writes it', () => {
+    assert.equal(pageText('2026-11-02', 'date', 'dmy'), '02/11/2026');
+    assert.equal(pageText('2026-11-02', 'date', 'mdy'), '11/02/2026');
+    assert.equal(pageText('2026-11-02T09:30:00.000Z', 'date-time', 'dmy'), '02/11/2026 09:30');
+    assert.equal(pageText('2026-11-02', 'date'), '2026-11-02');
+    assert.equal(pageText(1234.5, 'number', 'decimal_comma'), '1234,5');
+    assert.equal(pageText(null, 'string'), '');
+  });
+
+  test('a filter or sort the read does not ask for is left empty', () => {
+    const [step] = filledSteps([{ do: 'goto', url: '/orders?from={filter.placed.gte}&s={sort.placed}' }], { params: {} }, 'https://a.example');
+    assert.equal(step!['url'], 'https://a.example/orders?from=&s=');
   });
 });
 

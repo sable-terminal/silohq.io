@@ -4,11 +4,11 @@
 // identifier too; a write: the record's values), type the login only where the connection has
 // one, and read every field the object declares. A sign-in reads no records.
 
-import { browserPlaceholders, EXTRACTING, stepTemplates, type BrowserStep } from '../../../../contracts/connect/browserSteps.contract.ts';
+import { BROWSER_FILTER_OPS, browserPlaceholders, EXTRACTING, stepTemplates, type BrowserScope, type BrowserStep } from '../../../../contracts/connect/browserSteps.contract.ts';
 import type { Manifest } from '../../../../contracts/connect/manifest.contract.ts';
 import type { ProtocolIssue } from '../checks.protocol.ts';
 
-type Scope = 'params' | 'identifier' | 'values';
+type Scope = BrowserScope;
 
 /** The fields a list of steps reads: a table's columns, a list's fields, a read's field. */
 export function fieldsRead(steps: readonly BrowserStep[]): Set<string> {
@@ -87,7 +87,7 @@ export function browserChecks(m: Manifest): ProtocolIssue[] {
   m.objects.forEach((o, i) => {
     if (o.source.kind !== 'browser') return;
     const at = `objects.${i}`;
-    check(o.source.steps, `${at}.source.steps`, ['params'], true);
+    check(o.source.steps, `${at}.source.steps`, ['params', 'filter', 'sort'], true);
     const read = fieldsRead(o.source.steps);
     // A downloaded file's columns are its own: its fields are read by their paths from it.
     const downloaded = o.source.steps.some((s) => s.do === 'download');
@@ -112,14 +112,35 @@ export function browserChecks(m: Manifest): ProtocolIssue[] {
         issues.push({ path: `${at}.fields.${j}`, code: 'browser.field_unread', message: `the record's steps do not read ${key}` });
       }
     });
-    // At the source, a read is narrowed only to one record, on its record's page.
+    // D327, limit 5: a read narrowed at the source by its steps: each filter and sort the object declares is in them
+    // ({filter.<field>.<op>}, {sort.<field>}), and each they carry is declared. One record by its identifier may be
+    // read on its own page (its record's steps) instead.
     const id = o.identifier.length === 1 ? o.identifier[0] : undefined;
+    const carried = new Set(o.source.steps.flatMap((s) => stepTemplates(s).flatMap((t) => browserPlaceholders(t)))
+      .filter((p) => p.scope === 'filter' || p.scope === 'sort').map((p) => `${p.scope}:${p.name}`));
+    const pathOf = (field: string) => { const f = o.fields.find((x) => x.name === field); return f?.path ?? f?.name ?? field; };
+    const declaredHere = new Set<string>();
     o.pushdown.filters.forEach((f, j) => {
-      if (record === undefined || f.field !== id || f.ops.some((op) => op !== 'eq')) {
-        issues.push({ path: `${at}.pushdown.filters.${j}`, code: 'browser.pushdown', message: 'a browser read is narrowed at the source only to one record by its identifier (eq), where it has a record\'s steps' });
-      }
+      f.ops.forEach((op) => {
+        const key = `filter:${pathOf(f.field)}.${op}`;
+        declaredHere.add(key);
+        if (!(BROWSER_FILTER_OPS as readonly string[]).includes(op)) {
+          issues.push({ path: `${at}.pushdown.filters.${j}`, code: 'browser.pushdown', message: `a page is narrowed by ${BROWSER_FILTER_OPS.join(', ')}` });
+        } else if (!carried.has(key) && !(record !== undefined && f.field === id && op === 'eq')) {
+          issues.push({ path: `${at}.pushdown.filters.${j}`, code: 'browser.pushdown', message: `no step carries {filter.${pathOf(f.field)}.${op}}: the source would not narrow by it` });
+        }
+      });
     });
-    if (o.pushdown.sort.length > 0) issues.push({ path: `${at}.pushdown.sort`, code: 'browser.pushdown', message: 'records are sorted after the source' });
+    o.pushdown.sort.forEach((sort, j) => {
+      const key = `sort:${pathOf(sort.field)}`;
+      declaredHere.add(key);
+      if (!carried.has(key)) issues.push({ path: `${at}.pushdown.sort.${j}`, code: 'browser.pushdown', message: `no step carries {sort.${pathOf(sort.field)}}: the source would not sort by it` });
+    });
+    for (const key of carried) {
+      if (!declaredHere.has(key)) {
+        issues.push({ path: `${at}.source.steps`, code: 'browser.pushdown_undeclared', message: `{${key.replace(':', '.')}} is filled only by a filter or sort the object declares in pushdown` });
+      }
+    }
     // Writes: the system's own forms, filled with the record's values, each seeing its confirmation.
     const writes = o.writes;
     if (writes === undefined) return;

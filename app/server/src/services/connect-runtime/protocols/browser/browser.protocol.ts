@@ -9,10 +9,10 @@
 // - Every other filter, sort and limit is applied after the source (engine.service residual).
 // - More records than the step may read are refused, never truncated.
 
-import type { BrowserSource, BrowserStep } from '../../../../contracts/connect/browserSteps.contract.ts';
+import { BROWSER_PLACEHOLDER, type BrowserSource, type BrowserStep } from '../../../../contracts/connect/browserSteps.contract.ts';
 import type { Manifest, ManifestField, ManifestObject } from '../../../../contracts/connect/manifest.contract.ts';
 import type { PushdownSplit } from '../../../../contracts/connect/step.contract.ts';
-import { displayValue } from '../../../../utils/displayValue.util.ts';
+import { displayValue, pageText } from '../../../../utils/displayValue.util.ts';
 import { AppError } from '../../../../utils/errors.util.ts';
 import type { AgentBrowserStep } from '../../agent.service.ts';
 import { coerce, getPath, rowsBound, type ProtocolEngine, type ReadContext, type Row } from '../../engine.service.ts';
@@ -23,11 +23,15 @@ export interface StepScope {
   params: Record<string, string>;
   identifier?: string | undefined;
   values?: Record<string, unknown> | undefined;
+  /** D327, limit 5: the read's native filters as the page writes them ({filter.<field>.<op>}), and its sort ({sort.<field>}). */
+  filters?: Record<string, string> | undefined;
+  sorts?: Record<string, string> | undefined;
 }
 
-const PLACEHOLDER = /\{(params|values|identifier)(?:\.([A-Za-z_][A-Za-z0-9_]{0,62}))?\}/g;
-
 function placeholderValue(scope: StepScope, kind: string, name: string | undefined): string {
+  // A filter or sort the read does not ask for is left empty: the system's own default.
+  if (kind === 'filter') return scope.filters?.[name ?? ''] ?? '';
+  if (kind === 'sort') return scope.sorts?.[name ?? ''] ?? '';
   if (kind === 'params') {
     const v = scope.params[name ?? ''];
     if (v === undefined) throw new AppError('validation', `the connection has no parameter ${name ?? ''}`, { code: 'browser.param_missing', details: { param: name ?? '' } });
@@ -45,7 +49,7 @@ function placeholderValue(scope: StepScope, kind: string, name: string | undefin
 }
 
 function fill(text: string, scope: StepScope, encode: boolean): string {
-  return text.replace(PLACEHOLDER, (_, kind: string, name: string | undefined) => {
+  return text.replace(BROWSER_PLACEHOLDER, (_, kind: string, name: string | undefined) => {
     const v = placeholderValue(scope, kind, name);
     return encode ? encodeURIComponent(v) : v;
   });
@@ -95,13 +99,29 @@ export function originsOf(manifest: Manifest): string[] {
 
 /** A read naming one record by its identifier, where the object has steps for one: that identifier. */
 function lookupOf(object: ManifestObject, source: BrowserSource, native: PushdownSplit['native']): string | undefined {
-  if (native.filters.length === 0) return undefined;
   const id = object.identifier.length === 1 ? object.identifier[0] : undefined;
-  const only = native.filters[0]!;
-  if (source.record === undefined || native.filters.length !== 1 || only.field !== id || only.op !== 'eq' || only.value === null || typeof only.value === 'object') {
-    throw new AppError('integrity', 'a browser read is filtered at the source only by its identifier, on its record\'s page', { code: 'browser.pushdown_unsupported' });
-  }
+  const only = native.filters[0];
+  if (source.record === undefined || native.filters.length !== 1 || only === undefined || only.field !== id || only.op !== 'eq'
+    || only.value === null || typeof only.value === 'object') return undefined;
   return String(only.value);
+}
+
+/** D327, limit 5: the read's native filters and sort as the page writes them, for the steps' placeholders. */
+function narrowing(object: ManifestObject, native: PushdownSplit['native']): Pick<StepScope, 'filters' | 'sorts'> {
+  const filters: Record<string, string> = {};
+  for (const f of native.filters) {
+    const field = object.fields.find((x) => x.name === f.field);
+    if (field === undefined || f.value === null || typeof f.value === 'object') {
+      throw new AppError('integrity', 'a browser read is narrowed at the source by a field\'s single value', { code: 'browser.pushdown_unsupported' });
+    }
+    filters[`${field.path ?? field.name}.${f.op}`] = pageText(f.value, field.type, field.format);
+  }
+  const sorts: Record<string, string> = {};
+  for (const s of native.sort) {
+    const field = object.fields.find((x) => x.name === s.field);
+    if (field !== undefined) sorts[field.path ?? field.name] = s.direction;
+  }
+  return { filters, sorts };
 }
 
 /** D327, limit 3: a downloaded file, from its chunks in order (a gap or overlap refused), as records. */
@@ -155,18 +175,25 @@ export const browserEngine: ProtocolEngine = {
     if (ctx.connection.agentPoolId === null || run === undefined) {
       throw new AppError('source_unreachable', 'a browser session runs in the connection\'s Silo Agent, and none is set', { code: 'agent.unavailable' });
     }
+    // A limit the source honours (its sort, or none, at the source too): the agent stops there, and that is the answer.
+    const limit = native.limit !== null && native.limit <= ctx.maxRows ? native.limit : null;
     const out = await run({
       organisationId: ctx.connection.organisationId, connectionId: ctx.connection.id, agentPoolId: ctx.connection.agentPoolId,
       origins: originsOf(manifest),
       signIn: filledSteps(manifest.protocol.signIn, { params: ctx.params }, manifest.transport.baseUrl),
-      steps: filledSteps(identifier === undefined ? source.steps : source.record!, { params: ctx.params, identifier }, manifest.transport.baseUrl),
-      maxRows: ctx.maxRows + 1, timeoutMs: timeLeft(ctx), signal: ctx.signal, sealLogin: manifest.auth.strategy !== 'none',
+      steps: filledSteps(identifier === undefined ? source.steps : source.record!,
+        identifier === undefined ? { params: ctx.params, ...narrowing(object, native) } : { params: ctx.params, identifier }, manifest.transport.baseUrl),
+      maxRows: limit ?? ctx.maxRows + 1, timeoutMs: timeLeft(ctx), signal: ctx.signal, sealLogin: manifest.auth.strategy !== 'none',
     });
     // A downloaded file: its chunks, in order, then its records as CSV or JSON Lines.
     const steps = identifier === undefined ? source.steps : source.record!;
     const download = steps.find((s) => s.do === 'download');
     const records = download === undefined ? out.rows : fileRecords(out.rows, download);
-    if (out.truncated || records.length > ctx.maxRows) throw rowsBound(ctx);
+    if (limit !== null) {
+      records.splice(limit);
+    } else if (out.truncated || records.length > ctx.maxRows) {
+      throw rowsBound(ctx);
+    }
     ctx.stats.pages += 1;
     return records.map((record) => {
       ctx.stats.sourceRows += 1;
