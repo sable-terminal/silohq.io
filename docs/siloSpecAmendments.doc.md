@@ -1244,3 +1244,28 @@ customer keeps them).
   or a Warehouse kept in the organisation's own store may; one Silo holds it.
 - **Unchanged**: choosing a store still needs `silo.enable`, a passing store check and the store disclosure
   accepted; direct SQL access, hand-over and export of a kept Warehouse are refused, as anywhere.
+
+## Screen scraping, for a system with no API, database or file (D327, ENG-363, 2026-12-14)
+
+Tommy, 28 November 2026: "add screen scraping for worst case". Adds a protocol to 14.4 (the connectors
+by kind: after email fallback, for a system with nothing else to read) and to 10.4 (what the agent runs);
+follows connections-are-data (14.5): the steps are the manifest's, versioned and approved with it.
+
+- **What it is**: a browser connection's manifest names the system's web address, its sign-in steps and,
+  for each object, the steps that read its records (a table, repeated elements or single values) and,
+  optionally, one record's page; a write's steps fill and submit the system's own forms. The Silo Agent runs
+  them in the Chromium-based browser its host's owner installs and names (configuration `browser`): headless,
+  driven over the DevTools protocol on a pipe, never a debugging port.
+- **Reach (10.7)**: only the origins the manifest names, each on a host within the agent's `targets`; the
+  browser's resolver knows only those hosts, and every request is checked before it goes.
+- **Reads (10.4)**: after signing in, a read sends only GET requests, unless the agent's owner lets the
+  connection's reads post forms (`browserReadsPost`). Writes (45.2) run only on the execution grant for
+  exactly their steps; each must see the system's confirmation, and Actions reads the record back.
+- **The login (10.7)**: a username and password, sealed to the agent for each piece of work and typed from
+  locked memory; the steps name it, never hold it. No screenshots, no downloads, a fresh profile each run.
+- **Where a step fails**: reported as its place (the sign-in's or the object's) and why, never the page's text.
+- **Recording**: a session recorded in Chrome's Recorder (DevTools) is imported in the connector builder, in
+  the person's own browser; the login's typed values are dropped, never sent.
+- **Not covered**: frames from another origin, windows a page opens, file uploads and downloads, one-time
+  codes from an authenticator; Windows agent hosts; a live read is bounded by the step's wall time, so a
+  large system is copied by a Silo.

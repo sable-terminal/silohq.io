@@ -10,7 +10,7 @@ The services the build creates, as agreed on 1 November 2026. This list replaces
 
 Silo builds protocols, not connections to APIs or databases. A connection to a specific system (HubSpot, Sage, a customer's Postgres, their BigQuery) is never code. It is data: a validated manifest describing how to reach that system with one of Silo's protocols. The AI connector builder generates the manifest; the generic engine executes it. Adding a new system never requires a code change.
 
-- **Protocol engines are code.** REST, GraphQL, SOAP, SQL, OData, SAP RFC, SFTP, email, MQTT, OPC UA and BigQuery live in `src/services/connect-runtime/protocols/<protocol>/` (files `<name>.protocol.ts`) and in the agent. Each implements the same interface: discover, read, push down, write, stream.
+- **Protocol engines are code.** REST, GraphQL, SOAP, SQL, OData, SAP RFC, SFTP, email, MQTT, OPC UA, BigQuery and (D327) recorded browser sessions live in `src/services/connect-runtime/protocols/<protocol>/` (files `<name>.protocol.ts`) and in the agent. Each implements the same interface: discover, read, push down, write, stream.
 - **Connections are data.** No file may hold logic for a named provider. "If provider is HubSpot" belongs in the manifest. `tests/architecture/providers.test.ts` fails the build on:
   - a provider or vendor name in code, as a string or a lookup key;
   - a comparison or switch on a provider, vendor, slug or connector field. The only exception is Silo's own deployment adapters (KMS, object storage, bus, model routes), in config and infra.
@@ -49,7 +49,7 @@ Silo builds protocols, not connections to APIs or databases. A connection to a s
 
 | Service | Responsibility |
 |---|---|
-| `silo-agent` | The static binary inside the customer's network. Opens an outbound tunnel, reads databases and industrial systems, runs CDC readers and authorised scans, and refuses anything unsigned. |
+| `silo-agent` | The static binary inside the customer's network. Opens an outbound tunnel, reads databases and industrial systems, runs CDC readers and authorised scans, and refuses anything unsigned. D327: runs recorded browser sessions in the browser its host's owner names, for a system with no API, database or file, reaching only the hosts its owner allows. |
 
 ## Entry and identity
 

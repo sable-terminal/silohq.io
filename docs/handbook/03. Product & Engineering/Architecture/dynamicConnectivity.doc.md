@@ -43,6 +43,11 @@ In `app/server/src/services/connect-runtime/protocols/` and the agent:
 - **MQTT** and **OPC UA** (with history) through the agent, for industrial systems.
 - **HL7 version 2** through the agent, for hospital feeds.
 - **Series**, Silo's own time series.
+- **Recorded browser sessions** through the agent (D327), for the worst case: a system with no API,
+  database or file. The agent runs the connector's steps in the browser its host's owner installs,
+  reaching only the hosts that owner allows; reads send no form after signing in, writes run on their
+  grant and must see the system's confirmation, and the login is typed from sealed memory, never stored
+  in the steps.
 
 The specification also names SAP RFC and IDoc; no engine exists for them. SAP is reached through
 its OData, SOAP or REST interfaces, or its database.
@@ -56,6 +61,7 @@ its OData, SOAP or REST interfaces, or its database.
 | Several at once | A list of system names: Silo finds each one's documentation, writes, asks for keys, tests, and sends one notice (D428) |
 | By hand | The visual builder, with a live test panel |
 | Email fallback | Forwarded notifications, for systems with no API |
+| A browser recording | For a system with only web pages: a session recorded in Chrome's Recorder, imported in the builder (the login's typed values dropped in the person's own browser), with the table its records are in (D327) |
 
 After the reads, the builder writes from the provider's own pages:
 

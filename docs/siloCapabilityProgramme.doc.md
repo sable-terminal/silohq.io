@@ -638,9 +638,21 @@ The stages, each its own ENG item under ENG-363:
    the guards above, the steps (goto, fill, click, select, check, press, wait, expect, dialog, table
    and list with next pages, read), proven on Chrome (macOS) and Chromium (Debian, its sandbox on, as
    an unprivileged user) against a small system served in the tests.
-2. A browser connection's reads (ENG-595): the manifest's protocol, steps and checks at save, the
-   read engine through the agent, a record by its identifier from its own page, values typed.
-3. Writes, on a grant, verified (ENG-596).
-4. Recording a session, and trying it (ENG-597): a recording made in Chrome's own Recorder imported
-   into steps, the login's typed values dropped; the connection's page shows the steps and runs them.
-5. Docs and the setup guide (ENG-598).
+2. A browser connection's reads (ENG-595). Built 14 December (dd04ec56): the manifest's protocol, steps
+   and checks at save (pages only under its address or a named origin, placeholders only where their place
+   has them, every field read), the read engine through the agent, a record by its identifier from its own
+   page, values typed from the text the page shows.
+3. Writes, on a grant, verified (ENG-596). Built 14 December (cf54f3da): create, update, delete, upsert and
+   custom actions as steps, filled with the record's values; the sign-in's and each record's steps are the
+   statements the grant covers; each write must see its confirmation; a read step takes the identifier the
+   system gave a record it made; the first record that fails stops the run, naming its step.
+4. Recording a session, and trying it (ENG-597). Built 14 December: in Connector code (for developers),
+   "Start from a recording" reads a Chrome Recorder export in the person's own browser, maps its steps,
+   replaces and drops what was typed into the login's fields (the person confirms which), and puts them in
+   the manifest as the sign-in or an object's read from a table whose columns they name; a new connector
+   becomes a browser connector reached through the agent. Try it runs it through a chosen agent and names
+   the step a read stopped at. A browser connection's page has a Steps tab, in plain words. A fill chooses a
+   list's option, as the Recorder records it. Not built: Silo's AI writing a browser connector's steps (it
+   cannot see pages behind the customer's firewall), so the route is the developers'.
+5. Docs (ENG-598): the agent's README (its `browser` setting, `browserReadsPost`, the systemd drop-in, what
+   it never does), a spec amendment, the service catalogue and the connectivity architecture.
