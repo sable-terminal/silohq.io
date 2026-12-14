@@ -105,6 +105,28 @@ export function browserChecks(m: Manifest): ProtocolIssue[] {
       }
     });
     if (o.pushdown.sort.length > 0) issues.push({ path: `${at}.pushdown.sort`, code: 'browser.pushdown', message: 'records are sorted after the source' });
+    // Writes: the system's own forms, filled with the record's values, each seeing its confirmation.
+    const writes = o.writes;
+    if (writes === undefined) return;
+    const fields = new Set(o.fields.map((f) => f.path ?? f.name));
+    const writeSteps = (steps: readonly BrowserStep[] | undefined, path: string, scopes: readonly Scope[]) => {
+      if (steps === undefined) return;
+      check(steps, path, scopes, true);
+      steps.forEach((s, k) => {
+        if (s.do === 'table' || s.do === 'list') {
+          issues.push({ path: `${path}.${k}`, code: 'browser.write_reads', message: 'a write reads no table or list: a read step may take a value the system gave' });
+        }
+        if (s.do === 'read' && !fields.has(s.field)) {
+          issues.push({ path: `${path}.${k}`, code: 'browser.write_read_unknown', message: `${s.field} is not a field of the object` });
+        }
+      });
+      if (!steps.some((s) => s.do === 'expect')) {
+        issues.push({ path, code: 'browser.write_unconfirmed', message: 'a write expects the system\'s confirmation: an expect step it must see, or it failed' });
+      }
+    };
+    writeSteps(writes.create?.browser, `${at}.writes.create.browser`, ['params', 'values']);
+    for (const op of ['update', 'updateFull', 'delete', 'upsert'] as const) writeSteps(writes[op]?.browser, `${at}.writes.${op}.browser`, ['params', 'values', 'identifier']);
+    writes.custom.forEach((c, j) => writeSteps(c.browser, `${at}.writes.custom.${j}.browser`, ['params', 'values', 'identifier']));
   });
   return issues;
 }

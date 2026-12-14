@@ -38,6 +38,24 @@ export const browserManifest = (base: string, overrides: Record<string, unknown>
       ],
     },
     pushdown: { filters: [{ field: 'id', ops: ['eq'] }], sort: [] },
+    writes: {
+      update: { browser: [
+        { do: 'goto', url: '/order/{identifier}/edit' },
+        { do: 'fill', selector: '#total', value: '{values.total}' },
+        { do: 'dialog', answer: 'accept' },
+        { do: 'click', selector: 'button', text: 'Save' },
+        { do: 'expect', selector: '#flash', text: 'Saved {identifier}', timeoutMs: 3000 },
+      ] },
+      create: { browser: [
+        { do: 'goto', url: '/orders/new' },
+        { do: 'fill', selector: '#customer', value: '{values.customer}' },
+        { do: 'fill', selector: '#total', value: '{values.total}' },
+        { do: 'click', selector: 'button', text: 'Create' },
+        { do: 'expect', selector: '#flash', text: 'Created', timeoutMs: 3000 },
+        { do: 'read', selector: '#ref', field: 'number' },
+      ] },
+      bounds: { maxRows: 10 },
+    },
     ...overrides,
   }],
 });

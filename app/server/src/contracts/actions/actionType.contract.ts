@@ -111,9 +111,11 @@ export const RISK_CLASSES = ['data', 'external', 'physical'] as const;
  * and methods, MQTT commands (physical, 47.1); and (D348) GraphQL mutations, SOAP operations,
  * OData entity writes (SAP among them) and HL7 v2 messages, whose engines were built and verified
  * through conformance but which no Action could reach; and (D350) files dropped on SFTP servers
- * and file shares; and (D351) messages sent by email.
+ * and file shares; and (D351) messages sent by email; and (D327) a browser connection's forms.
  */
-export const WRITING_PROTOCOLS = ['rest', 'sql', 'opc_ua', 'mqtt', 'graphql', 'soap', 'odata', 'hl7v2', 'sftp', 'file_share', 'email'] as const;
+export const WRITING_PROTOCOLS = ['rest', 'sql', 'opc_ua', 'mqtt', 'graphql', 'soap', 'odata', 'hl7v2', 'sftp', 'file_share', 'email',
+  // D327: a browser connection's steps in the system's own forms, on a grant, each write's confirmation expected and the record read back.
+  'browser'] as const;
 /** Protocols whose writes drop files (D350): verified by the writer's read-back, withdrawn by an undo only while unchanged. */
 export const FILE_PROTOCOLS = ['sftp', 'file_share'] as const;
 /**

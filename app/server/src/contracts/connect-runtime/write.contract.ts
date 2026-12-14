@@ -76,6 +76,8 @@ export const writeResult = z.object({
   file: z.object({ name: z.string().max(255), sha256: z.string(), size: z.int().min(0), removed: z.boolean().optional() }).optional(),
   /** An email sent (D351): the cell's mail relay took it, which does not confirm it was delivered or read. */
   email: z.object({ accepted: z.literal(true) }).optional(),
+  /** D327: where a browser write's steps stopped (the sign-in's, or the record's own), and why; never the page's text. */
+  browser: z.object({ part: z.enum(['sign_in', 'steps']), step: z.int().min(0), reason: z.string().max(40), status: z.int().min(100).max(599).optional() }).optional(),
 });
 export type WriteResult = z.infer<typeof writeResult>;
 

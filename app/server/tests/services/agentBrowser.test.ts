@@ -8,8 +8,12 @@ import assert from 'node:assert/strict';
 import { existsSync } from 'node:fs';
 import { createServer, type Server } from 'node:http';
 import { after, before, describe, test } from 'node:test';
+import { createPrivateKey } from 'node:crypto';
+import { prepareWrites, writeRecords } from '../../src/contracts/connect-runtime/write.contract.ts';
+import { createGrantSigner } from '../../src/services/actions/grants.service.ts';
+import { inTx, uuidv7 } from '../db/harness.helper.ts';
 import { hasGo, startAgentSource, type AgentSource } from './agentSource.helper.ts';
-import { doc } from './connect.helper.ts';
+import { doc, TEST_GRANT_KEYS } from './connect.helper.ts';
 import { browserManifest } from './browser.helper.ts';
 
 const BROWSERS = [process.env['SILO_TEST_BROWSER'] ?? '', '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome', '/usr/bin/chromium', '/usr/bin/google-chrome'];
@@ -61,6 +65,36 @@ function serve(): Promise<void> {
       const next = n < 2 ? `<a class="next" href="/app/orders?branch=${url.searchParams.get('branch')}&page=${n + 1}">Next</a>` : '';
       res.end(page(`<h1>Orders</h1><table id="orders"><thead><tr><th>Order No</th><th>Customer</th><th>Total</th><th>Placed</th><th>Active</th></tr></thead>
         <tbody>${rows.join('')}</tbody></table>${next}`));
+      return;
+    }
+    const form = (then: (fields: URLSearchParams) => void) => {
+      let body = '';
+      req.on('data', (c: Buffer) => { body += c.toString(); });
+      req.on('end', () => then(new URLSearchParams(body)));
+    };
+    if (url.pathname === '/app/orders/new') {
+      if (req.method === 'POST') {
+        form((f) => {
+          const id = `SO-${ORDERS.length + 1}`;
+          ORDERS.push({ id, customer: f.get('customer') ?? '', total: f.get('total') ?? '', placed: '14/12/2026', active: 'Yes' });
+          res.end(page(`<p id="flash">Created</p><p>Your order number is <span id="ref">${id}</span></p>`));
+        });
+        return;
+      }
+      res.end(page('<form method="post"><input id="customer" name="customer"><input id="total" name="total"><button>Create</button></form>'));
+      return;
+    }
+    const edit = /^\/app\/order\/([^/]+)\/edit$/.exec(url.pathname);
+    const editing = edit === null ? undefined : ORDERS.find((o) => o.id === decodeURIComponent(edit[1]!));
+    if (editing !== undefined) {
+      if (req.method === 'POST') {
+        form((f) => {
+          editing.total = f.get('total') ?? editing.total;
+          res.end(page(`<p id="flash">Saved ${editing.id}</p>`));
+        });
+        return;
+      }
+      res.end(page(`<form method="post"><input id="total" name="total" value="${editing.total}"><button onclick="return confirm('Save?')">Save</button></form>`));
       return;
     }
     const one = /^\/app\/order\/([^/]+)$/.exec(url.pathname);
@@ -115,6 +149,45 @@ describe('screen scraping through the Silo Agent (D327)', { skip: !hasGo || brow
     // The orders page only as the sign-in's redirect lands there: the record is read from its own.
     assert.ok(hits.includes('GET /app/order/SO-3'));
     assert.equal(hits.filter((h) => h === 'GET /app/orders').length, 1);
+  });
+
+  test('writes in the system\'s own forms, on their grant, confirmed by the page and read back', async () => {
+    const { cell, root } = source;
+    const connectionId = source.cellHeld;
+    await inTx(cell.app, { orgId: cell.org }, () => cell.app.query('update connect.connections set writes_enabled = true where id = $1', [connectionId]));
+    const actions = cell.client('actions');
+    const signer = createGrantSigner(createPrivateKey(TEST_GRANT_KEYS.privateKey));
+    const run = async (operations: unknown[], sign = true) => {
+      const plan = { connectionId, object: 'orders', operations: operations as never };
+      const prepared = await actions.call(prepareWrites, { body: plan }, cell.as(root));
+      assert.equal(prepared.grantRequired, true);
+      const grant = sign ? signer.sign({
+        organisationId: cell.org, actionId: uuidv7(), actionKind: 'mutation', connectionId, object: 'orders', statements: prepared.statements!, payloadSha256: prepared.payloadSha256!,
+      }) : undefined;
+      return (await actions.call(writeRecords, { body: { ...plan, ...(grant === undefined ? {} : { grant }) } }, cell.as(root))).results;
+    };
+    const update = { key: 'm1:t1', operation: 'update_partial', identifier: 'SO-2', values: { total: 42.5 }, prior: { total: 20 } };
+    hits.length = 0;
+    await assert.rejects(run([update], false), { code: 'write.grant_refused' });
+    assert.deepEqual(hits, [], 'nothing reached the system without its grant');
+    const [saved] = await run([update]);
+    assert.deepEqual([saved!.outcome, saved!.identifier], ['applied', 'SO-2'], source.logs.slice(-5).join(''));
+    const back = await source.read(connectionId, { object: 'orders', fields: ['id', 'total'], filters: [{ field: 'id', op: 'eq', value: 'SO-2' }], sort: [] });
+    assert.deepEqual((back as { rows: unknown[] }).rows, [{ id: 'SO-2', total: 42.5 }]);
+
+    // A record the system makes: its number read from the system's own answer.
+    const [made] = await run([{ key: 'm2:t1', operation: 'create', values: { customer: 'Elm & Co', total: 9 }, prior: null }]);
+    assert.deepEqual([made!.outcome, made!.identifier], ['applied', 'SO-5']);
+    assert.deepEqual(ORDERS.at(-1), { id: 'SO-5', customer: 'Elm & Co', total: '9', placed: '14/12/2026', active: 'Yes' });
+
+    // A record that is not there: that write fails at its step, and the one after it is not attempted.
+    const [missing, after] = await run([
+      { key: 'm3:t1', operation: 'update_partial', identifier: 'SO-404', values: { total: 1 }, prior: { total: 0 } },
+      { key: 'm4:t1', operation: 'update_partial', identifier: 'SO-1', values: { total: 2 }, prior: { total: 0 } },
+    ]);
+    assert.deepEqual([missing!.outcome, missing!.error, missing!.browser], ['failed', { meaning: 'not_found', code: 'browser.http_status' }, { part: 'steps', step: 0, reason: 'http_status', status: 404 }]);
+    assert.equal(after!.outcome, 'not_attempted');
+    assert.equal(ORDERS[0]!.total, '£1,234.50');
   });
 
   test('a login the system does not accept fails at the sign-in step that checks it', async () => {

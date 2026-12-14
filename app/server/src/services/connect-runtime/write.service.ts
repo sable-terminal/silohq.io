@@ -46,6 +46,7 @@ import { sqlStandard } from './protocols/sql/sql.protocol.ts';
 import { typedBinder, writeStatement } from './protocols/sql/write.protocol.ts';
 import { fileError, filePlan, fileResults, fileWrite, type FileAnswer } from './protocols/sftp/write.protocol.ts';
 import { emailMessages, emailResults } from './protocols/email/write.protocol.ts';
+import { browserResults, browserStatements, originsOf } from './protocols/browser/write.protocol.ts';
 import { sendConnectionEmail } from '../../contracts/notify/connectionEmail.contract.ts';
 import { statementExecute } from './protocols/sql/statementApi.protocol.ts';
 import type { RuntimeDeps } from './read.service.ts';
@@ -239,7 +240,8 @@ async function checked(deps: RuntimeDeps, caller: Caller, input: WriteInput) {
       const declared = object.writes.custom.find((c) => c.name === op.customAction);
       const kind = manifest.protocol.kind;
       if (declared === undefined || !(kind === 'rest' ? declared.request !== undefined : kind === 'opc_ua' ? declared.opcua !== undefined
-        : kind === 'hl7v2' ? declared.hl7 !== undefined : kind === 'email' ? declared.email !== undefined : kind === 'mqtt' && declared.mqtt !== undefined)) {
+        : kind === 'hl7v2' ? declared.hl7 !== undefined : kind === 'email' ? declared.email !== undefined
+          : kind === 'browser' ? declared.browser !== undefined : kind === 'mqtt' && declared.mqtt !== undefined)) {
         throw new AppError('validation', `the manifest declares no custom action ${op.customAction ?? ''} on ${object.name}`, {
           code: 'write.operation_undeclared', details: { operation: 'custom' },
         });
@@ -288,6 +290,11 @@ export async function prepareWrites(deps: RuntimeDeps, caller: Caller, input: Wr
   if (manifest.protocol.kind === 'hl7v2') {
     // Messages through the agent (D308): exactly as sent, with their control ids, are what the grant covers.
     const statements = await hl7Statements(ctx, connection, object, input.operations, { at: momentOf(input, ctx), sandbox: input.sandbox === true });
+    return { grantRequired: true, statements: statements.length, payloadSha256: statementsDigest(statements) };
+  }
+  if (manifest.protocol.kind === 'browser') {
+    // D327: a browser session's steps, the sign-in's and each record's, filled in as the agent runs them, are what the grant covers.
+    const statements = browserStatements(ctx, object, singleIdentifier(object), input.operations);
     return { grantRequired: true, statements: statements.length, payloadSha256: statementsDigest(statements) };
   }
   if (throughAgent(manifest)) {
@@ -382,6 +389,8 @@ export async function writeRecords(deps: RuntimeDeps, caller: Caller, input: Wri
     results = throughAgent(manifest)
       ? await agentFileWrite(deps, ctx, connection, manifest, object, idField, input)
       : await fileWrite(ctx, object, idField, input.operations, momentOf(input, ctx));
+  } else if (manifest.protocol.kind === 'browser') {
+    results = await browserWrite(deps, ctx, connection, object, idField, input);
   } else if (manifest.protocol.kind === 'sql' && isStatementApiDialect(manifest.protocol.dialect)) {
     results = await warehouseWrite(ctx, object, idField, manifest.protocol.dialect, input.operations);
   } else {
@@ -438,6 +447,33 @@ async function agentFileWrite(deps: RuntimeDeps, ctx: ReadContext, connection: C
     }
   }
   return fileResults(plan, input.operations, idField, answers);
+}
+
+/**
+ * D327: a browser connection's writes, in the system's own forms, through the agent's browser, on
+ * the grant actions signed for exactly these statements (checked here, and again by the agent).
+ */
+async function browserWrite(deps: RuntimeDeps, ctx: ReadContext, connection: Connection, object: ManifestObject, idField: string,
+  input: WriteInput): Promise<WriteResult[]> {
+  const statements = browserStatements(ctx, object, idField, input.operations);
+  if (deps.grantKey !== undefined) {
+    verifyExecutionGrant(deps.grantKey, input.grant, { organisationId: connection.organisationId, connectionId: connection.id, object: object.name, statements });
+  }
+  const idPath = object.fields.find((f) => f.name === idField)?.path ?? idField;
+  if (connection.agentPoolId === null || ctx.agent.browserWrite === undefined) {
+    throw new AppError('source_unreachable', 'a browser session runs in the connection\'s Silo Agent, and none is set', { code: 'agent.unavailable' });
+  }
+  try {
+    const rows = await ctx.agent.browserWrite({
+      organisationId: connection.organisationId, connectionId: connection.id, agentPoolId: connection.agentPoolId,
+      origins: originsOf(ctx.manifest), statements, grant: input.grant,
+      timeoutMs: Math.max(1_000, Math.floor(ctx.deadline - performance.now())), signal: ctx.signal, sealLogin: ctx.manifest.auth.strategy !== 'none',
+    });
+    return browserResults(statements, input.operations, idField, idPath, { rows });
+  } catch (error) {
+    if (!(error instanceof AppError)) throw error;
+    return browserResults(statements, input.operations, idField, idPath, { refused: error });
+  }
 }
 
 /** The plan's moment: what a statement computed for its grant is computed at again when it is sent. */

@@ -71,6 +71,39 @@ describe('a browser connection\'s manifest (D327)', () => {
   });
 });
 
+describe('a browser connection\'s writes (D327)', () => {
+  const withWrites = (writes: Record<string, unknown>) => browserManifest('https://ledger.corp.example', { writes: { bounds: { maxRows: 10 }, ...writes } });
+  const save = [{ do: 'goto', url: '/order/{identifier}/edit' }, { do: 'fill', selector: '#total', value: '{values.total}' }, { do: 'click', selector: 'button' }];
+
+  test('each write sees the system\'s confirmation, reads no table, and reads only the object\'s fields', () => {
+    assert.deepEqual(issuesOf(withWrites({ update: { browser: save } })), ['browser.write_unconfirmed']);
+    assert.deepEqual(issuesOf(withWrites({ update: { browser: [...save, { do: 'expect', text: 'Saved' }, { do: 'table', selector: 't', columns: { number: { column: 'No' } } }] } })),
+      ['browser.write_reads']);
+    assert.deepEqual(issuesOf(withWrites({ update: { browser: [...save, { do: 'expect', text: 'Saved' }, { do: 'read', selector: '#x', field: 'nope' }] } })),
+      ['browser.write_read_unknown']);
+    // A create has no identifier of its own to fill in.
+    assert.deepEqual(issuesOf(withWrites({ create: { browser: [...save, { do: 'expect', text: 'Saved' }] } })), ['browser.placeholder_scope']);
+  });
+
+  test('a browser write is its steps, and only a browser connection has steps', () => {
+    assert.ok(issuesOf(withWrites({ update: { request: { method: 'POST', path: '/x' } } })).some((m) => String(m).includes('browser')));
+    assert.ok(issuesOf(withWrites({ custom: [{ name: 'close', browser: [...save, { do: 'expect', text: 'Closed' }] }] })).some((m) => String(m).includes('declares the fields it changes')));
+    assert.deepEqual(issuesOf(withWrites({ custom: [{ name: 'close', browser: [...save, { do: 'expect', text: 'Closed' }], changes: ['active'] }] })), []);
+  });
+
+  test('a failed record\'s step is counted within its own steps; a record made takes the identifier its steps read', async () => {
+    const { browserResults } = await import('../../src/services/connect-runtime/protocols/browser/write.protocol.ts');
+    const statements = [{ key: '$sign_in', signIn: true as const, steps: [{}, {}, {}] }, { key: 'a', steps: [{}, {}] }, { key: 'b', steps: [{}, {}, {}] }, { key: 'c', steps: [{}] }];
+    const ops = [{ key: 'a', operation: 'create', values: { total: 1 } }, { key: 'b', operation: 'update_partial', identifier: 'SO-2', values: {} },
+      { key: 'c', operation: 'delete', identifier: 'SO-3', values: {} }];
+    const out = browserResults(statements, ops, 'id', 'number', { rows: [
+      { key: 'a', outcome: 'applied', values: { number: 'SO-9' } }, { key: 'b', outcome: 'failed', index: 6, reason: 'expectation' }, { key: 'c', outcome: 'not_attempted' },
+    ] });
+    assert.deepEqual(out.map((r) => [r.outcome, r.identifier, r.error?.code ?? null, r.browser?.step ?? null]),
+      [['applied', 'SO-9', null, null], ['failed', 'SO-2', 'browser.expectation', 1], ['not_attempted', 'SO-3', null, null]]);
+  });
+});
+
 describe('the steps as the agent gets them', () => {
   test('placeholders are filled, a URL\'s parts encoded, and nothing is left for the agent to fill but the login', () => {
     const steps = filledSteps([
