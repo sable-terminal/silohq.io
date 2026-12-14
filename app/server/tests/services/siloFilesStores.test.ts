@@ -17,7 +17,9 @@ import { changeConnectionStatus, createConnection, setConnectionSecrets } from '
 import { createConnector, createManifestVersion } from '../../src/contracts/connect-registry/connector.contract.ts';
 import { createConnectRuntimeService } from '../../src/routes/connect-runtime/index.route.ts';
 import { inTx, uuidv7 } from '../db/harness.helper.ts';
+import { AZURE_SAS } from '../fixtures/azureSas.fixture.ts';
 import { AZURE_SHARED_KEY } from '../fixtures/azureSharedKey.fixture.ts';
+import { S3_PRESIGN } from '../fixtures/s3Presign.fixture.ts';
 import { S3_SIGV4 } from '../fixtures/s3SigV4.fixture.ts';
 import { createConnectCell, doc, type ConnectCell, type Signed } from './connect.helper.ts';
 
@@ -66,6 +68,7 @@ const MANIFESTS = {
       files: {
         name: 'key', size: 'size', modifiedAt: 'modified', ranges: true,
         content: { method: 'GET', path: `/${bucket}/{path}` }, put: { method: 'PUT', path: `/${bucket}/{path}` }, remove: { method: 'DELETE', path: `/${bucket}/{path}` },
+        link: { sign: { cel: S3_PRESIGN } },
       },
     }],
   }),
@@ -106,6 +109,7 @@ const MANIFESTS = {
         content: { method: 'GET', path: `/${AZURE.account}/${bucket}/{path}` },
         put: { method: 'PUT', path: `/${AZURE.account}/${bucket}/{path}`, headers: { 'x-ms-blob-type': 'BlockBlob' } },
         remove: { method: 'DELETE', path: `/${AZURE.account}/${bucket}/{path}` },
+        link: { sign: { cel: AZURE_SAS } },
       },
     }],
   }),
@@ -170,6 +174,22 @@ describe('a Silo\'s files kept in real stores: S3, Cloud Storage and Azure Blob 
       assert.deepEqual(await op({ op: 'head', path }), { op: 'head', bytes: bytes.length });
       const listed = await op({ op: 'list', prefix: 'files', limit: 100 });
       assert.ok(listed.op === 'list' && listed.paths.includes(path), JSON.stringify(listed));
+      // A read link the store signs: opened as a browser would, with no login; altered, it is refused.
+      if (store === 'gcs') {
+        // Its manifest declares no read link: said so, and the file opens in the reply instead.
+        await assert.rejects(op({ op: 'link', path, seconds: 600 }), { code: 'silo_files.no_link' });
+      }
+      const linked = store === 'gcs' ? undefined : await op({ op: 'link', path, seconds: 600 });
+      if (linked !== undefined) {
+        assert.ok(linked.op === 'link' && Date.parse(linked.expiresAt) > Date.now());
+      const opened = await fetch(linked.op === 'link' ? linked.url : '');
+      assert.equal(opened.status, 200);
+      assert.ok(Buffer.from(await opened.arrayBuffer()).equals(bytes), 'the link reads the file');
+      const forged = new URL(linked.op === 'link' ? linked.url : '');
+      const sigName = store === 's3' ? 'X-Amz-Signature' : 'sig';
+      forged.searchParams.set(sigName, store === 's3' ? '0'.repeat(64) : Buffer.alloc(32).toString('base64'));
+      assert.equal((await fetch(forged)).status, 403, 'an altered link is refused');
+      }
       const again = randomBytes(1_234);
       await op({ op: 'put', path, contentType: 'application/octet-stream', contentBase64: again.toString('base64') });
       const over = await op({ op: 'get', path });

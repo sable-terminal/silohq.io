@@ -19,7 +19,7 @@ import { randomBytes } from 'node:crypto';
 import type { z } from 'zod';
 import type { FilesCheckStep, SiloFileAnswer, SiloFileOperation } from '../../contracts/connect-runtime/siloFiles.contract.ts';
 import { SILO_FILE_MAX_BYTES, SILO_FILE_REPLY_BYTES } from '../../contracts/connect-runtime/siloFiles.contract.ts';
-import { sendAuthorisedRequest, sendSftpRequest, type EgressResponse, type PreparedRequest } from '../../contracts/credential/connectionCredential.contract.ts';
+import { sendAuthorisedRequest, sendSftpRequest, signConnectionLink, type EgressResponse, type PreparedRequest } from '../../contracts/credential/connectionCredential.contract.ts';
 import type { ErrorMeaning, Manifest, ManifestObject } from '../../contracts/connect/manifest.contract.ts';
 import { parametersOf } from '../../contracts/connect/parameters.contract.ts';
 import { inTransaction } from '../../infra/postgres.infra.ts';
@@ -40,7 +40,12 @@ interface FilesStore {
   head(path: string): Promise<number | undefined>;
   delete(path: string): Promise<boolean>;
   list(prefix: string, limit: number): Promise<string[]>;
+  /** A short-lived link to read one file, where the store signs them. */
+  link(path: string, seconds: number): Promise<{ url: string; expiresAt: string }>;
 }
+
+const noLink = (): AppError =>
+  new AppError('unavailable', 'this store signs no read links: the file opens in the reply', { code: 'silo_files.no_link' });
 
 const notFound = (): AppError => new AppError('not_found', 'object not found', { code: 'storage.not_found' });
 
@@ -124,6 +129,11 @@ function bucketStore(deps: RuntimeDeps, caller: Caller, connection: Connection, 
       return true;
     },
     list: async (prefix, limit) => (await list(prefix, limit)).map((f) => f.path),
+    async link(path, seconds) {
+      if (files.link === undefined) throw noLink();
+      return deps.services.call(signConnectionLink, { body: { connectionId: connection.id, object: object.name, identifier: at(path), seconds } },
+        { request: caller.request, correlationId: caller.correlationId, signal: caller.signal });
+    },
   };
 }
 
@@ -178,6 +188,8 @@ function sftpStore(deps: RuntimeDeps, caller: Caller, connection: Connection, ma
       const wanted = flat(prefix);
       return (await entries()).filter((e) => e.name.startsWith(wanted) && !e.name.endsWith('.silo-part')).slice(0, limit).map((e) => unflat(e.name));
     },
+    // An SFTP server serves no links.
+    link: async () => { throw noLink(); },
   };
 }
 
@@ -223,6 +235,7 @@ export async function runSiloFiles(deps: RuntimeDeps, caller: Caller, siloId: st
     case 'head': return { op: 'head', bytes: (await store.head(operation.path)) ?? null };
     case 'delete': return { op: 'delete', removed: await store.delete(operation.path) };
     case 'list': return { op: 'list', paths: await store.list(operation.prefix, operation.limit) };
+    case 'link': return { op: 'link', ...await store.link(operation.path, operation.seconds) };
   }
 }
 

@@ -44,6 +44,7 @@ import { AppError } from '../../utils/errors.util.ts';
 import { uuidv7 } from '../../utils/id.util.ts';
 import { recordConnectEvent } from '../connect-registry/connectEvents.service.ts';
 import { place, type OpenedValues } from './placement.service.ts';
+import { compileExpression } from '../expression-evaluator/evaluator.service.ts';
 
 /** Sends that only read: one request of them waits READ_REQUEST_TIMEOUT_MS unless the connector says otherwise. */
 const READ_REASONS: ReadonlySet<string> = new Set(['query', 'probe', 'read_back', 'change_stream', 'connect']);
@@ -366,6 +367,44 @@ export function createConnectionCredentials(deps: ConnectionCredentialDeps) {
         } finally {
           zeroise(...parts);
         }
+      });
+    },
+
+    /**
+     * D326: a short-lived link to read one file, signed by the manifest's link expression with the
+     * connection's fields in scope; the URL is the content request's, under the connection's base URL.
+     */
+    async link(caller: Caller, connectionId: string, input: { object: string; identifier: string; seconds: number }): Promise<{ url: string; expiresAt: string }> {
+      const loaded = await load(caller, connectionId, 'query');
+      usable(loaded, 'query');
+      const { manifest } = loaded;
+      const object = manifest.objects.find((o) => o.name === input.object);
+      const files = object?.files;
+      if (files?.link === undefined || manifest.auth.strategy !== 'expression' || manifest.transport.baseUrl === undefined || manifest.transport.viaAgent) {
+        throw new AppError('validation', 'the connection signs no read links', { code: 'credential.link_undeclared' });
+      }
+      const seconds = Math.min(input.seconds, files.link.maxSeconds);
+      const params = parametersOf(loaded.connection.parameters);
+      const path = files.content.path.replace(/\{identifier\}/g, () => encodeURIComponent(input.identifier))
+        .replace(/\{path\}/g, () => input.identifier.split('/').map((part) => encodeURIComponent(part)).join('/'));
+      const query = Object.fromEntries(Object.entries(files.content.query).map(([k, v]) => [k, String(v).replace(/\{identifier\}/g, () => input.identifier)]));
+      const base = resolveUrl(manifest.transport.baseUrl, params, { path, query });
+      const kinds = declaredKinds(manifest);
+      const needed = loaded.rows.filter((r) => r.custody === 'cell' && kinds.has(r.fieldName));
+      const now = new Date();
+      return open(caller, needed, 'query', async (values) => {
+        const secret: Record<string, string> = {};
+        const pub: Record<string, string> = {};
+        for (const field of manifest.auth.fields) {
+          const v = values.get(field.name);
+          if (v !== undefined) (field.kind === 'secret' ? secret : pub)[field.name] = v.toString('utf8');
+        }
+        const signed = await compileExpression('auth.sign', 'cel', files.link!.sign.cel).evaluate({
+          request: { method: 'GET', path: base.pathname, query, headers: {}, host: base.host, seconds, body_sha256: '', body_length: 0, content_type: '' },
+          public: pub, secret,
+        }, now) as { query?: Record<string, string> };
+        const url = resolveUrl(manifest.transport.baseUrl!, params, { path, query: { ...query, ...(signed.query ?? {}) } });
+        return { url: url.toString(), expiresAt: new Date(now.getTime() + seconds * 1000).toISOString() };
       });
     },
 

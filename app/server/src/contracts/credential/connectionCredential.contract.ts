@@ -81,6 +81,25 @@ export const egressResponse = z.object({
 });
 export type EgressResponse = z.infer<typeof egressResponse>;
 
+/**
+ * D326: a short-lived link to read one file of a bucket, signed in its query by the expression its
+ * manifest declares (files.link): the content request's URL for the identifier, with the query the
+ * expression gives. The secret stays here; the link carries a signature that lapses after seconds.
+ */
+export const signConnectionLink = defineContract({
+  service: 'credential', name: 'signConnectionLink', method: 'POST', path: '/v1/connection-links',
+  callers: ['connect-runtime'],
+  context: 'organisation', idempotency: 'none',
+  body: z.strictObject({
+    connectionId: z.uuid(),
+    object: z.string().regex(/^[a-z][a-z0-9_]{0,62}$/),
+    identifier: z.string().min(1).max(1_024),
+    seconds: z.int().min(60).max(604_800),
+  }),
+  response: z.object({ url: z.string(), expiresAt: z.string() }),
+  maxBodyBytes: 4 * 1024,
+});
+
 export const sendAuthorisedRequest = defineContract({
   service: 'credential', name: 'sendAuthorisedRequest', method: 'POST', path: '/v1/authorised-requests',
   callers: ['connect-runtime'],

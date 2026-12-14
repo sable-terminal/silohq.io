@@ -1102,6 +1102,12 @@ const object = z.strictObject({
     remove: requestTemplate.refine((r) => r.method === 'DELETE' && r.body === undefined, 'a file is removed with a DELETE').optional(),
     /** D326: the content request honours a Range header (bytes=start-end), so a large file is read in parts. */
     ranges: z.boolean().optional(),
+    /**
+     * D326: a short-lived link to read one file, signed in its query (S3's presigned URL, an Azure SAS):
+     * the content request's URL with the query this expression gives. Evaluated by the credential
+     * service alone, as auth.sign is, with request.seconds how long the link lasts (at most maxSeconds).
+     */
+    link: z.strictObject({ sign: celExpression, maxSeconds: z.int().min(60).max(604_800).default(3_600) }).optional(),
   }).optional(),
   relationships: z.array(z.strictObject({
     field: name,
@@ -1629,6 +1635,9 @@ export const manifestSchema = z.strictObject({
       if ((o.files.put === undefined) !== (o.files.remove === undefined)) {
         ctx.addIssue({ code: 'custom', path: at('files'), message: 'a place a Silo\'s files are kept both puts and removes them' });
       }
+      if (o.files.link !== undefined && m.auth.strategy !== 'expression') {
+        ctx.addIssue({ code: 'custom', path: at('files', 'link'), message: 'a read link is signed by an expression, with the expression strategy\'s fields' });
+      }
       if (o.identifier.length !== 1) ctx.addIssue({ code: 'custom', path: at('identifier'), message: 'a file is fetched by one identifier' });
     }
     if (m.protocol.kind !== 'sql' && m.protocol.kind !== 'series' && o.pushdown.aggregates !== undefined) {
@@ -1982,6 +1991,8 @@ export function manifestExpressions(m: Manifest): ManifestExpression[] {
     if (o.source.kind === 'mqtt') jsonata('source.decode', o.source.decode, `${at}.source.decode`);
     if (o.source.kind === 'hl7v2') jsonata('source.hl7', o.source.decode, `${at}.source.decode`);
     o.writes?.custom.forEach((c, j) => jsonata('write.body', c.body, `${at}.writes.custom.${j}.body`));
+    // D326: a read link is signed as a request is, by the credential service alone.
+    cel('auth.sign', o.files?.link?.sign, `${at}.files.link.sign`);
     o.pushdown.filters.forEach((f, j) => cel('pushdown.filter', f.patch, `${at}.pushdown.filters.${j}.patch`));
     o.pushdown.sort.forEach((s, j) => cel('pushdown.sort', s.patch, `${at}.pushdown.sort.${j}.patch`));
     cel('pushdown.limit', o.pushdown.limit?.patch, `${at}.pushdown.limit.patch`);

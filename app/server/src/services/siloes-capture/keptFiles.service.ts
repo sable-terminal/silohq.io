@@ -10,8 +10,9 @@
 // removed once received: it stays in Silo's storage, where an upload can be signed for it.
 //
 // Where a Silo's files are kept is chosen when it is made and never changes, so it is looked up
-// once a Silo. A file kept in the organisation's own store is never opened by a signed link: the
-// link would have to be signed with their login, which never leaves the credential service.
+// once a Silo. A file kept in the organisation's own store is opened by a link its store signs,
+// where its connection says how (files.link: the credential service signs it, the login never
+// leaves); otherwise it opens in the reply.
 
 import { randomUUID } from 'node:crypto';
 import { runSiloFiles, SILO_FILE_REPLY_BYTES, type SiloFileAnswer, type SiloFileOperation } from '../../contracts/connect-runtime/siloFiles.contract.ts';
@@ -145,14 +146,21 @@ export function keptFilesStore(inner: ObjectStore, deps: { databases: Databases;
       return sign(bucket, key, options);
     };
   }
-  if (inner.signRead !== undefined) {
-    const sign = inner.signRead.bind(inner);
-    store.signRead = async (bucket, key, expiresInSeconds) => {
-      if (await routed(bucket, key) !== undefined) {
-        throw new AppError('unavailable', 'a file kept in your own store is opened in the reply, not by a link', { code: 'import.signed_read_unavailable' });
-      }
-      return sign(bucket, key, expiresInSeconds);
-    };
-  }
+  // A kept file's link is signed by its store, where its connection says how (files.link); otherwise it opens in the reply.
+  const signOwn = inner.signRead?.bind(inner);
+  store.signRead = async (bucket, key, expiresInSeconds) => {
+    const p = await routed(bucket, key);
+    if (p === undefined) {
+      if (signOwn === undefined) throw new AppError('unavailable', 'this cell\'s storage does not sign reads', { code: 'import.signed_read_unavailable' });
+      return signOwn(bucket, key, expiresInSeconds);
+    }
+    try {
+      const out = answer(await run(p, { op: 'link', path: pathOf(p), seconds: Math.max(60, expiresInSeconds) }), 'link');
+      return { url: out.url, expiresAt: out.expiresAt };
+    } catch (error) {
+      if ((error as { code?: unknown }).code !== 'silo_files.no_link') throw error;
+      throw new AppError('unavailable', 'a file kept in your own store is opened in the reply: its store signs no links', { code: 'import.signed_read_unavailable' });
+    }
+  };
   return store;
 }

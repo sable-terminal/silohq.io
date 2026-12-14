@@ -7,7 +7,7 @@ import { fetchDocument } from '../../contracts/credential/documentFetch.contract
 import { fetchPublicDocument } from '../../services/credential/documentFetch.service.ts';
 import { createOutboundWebhookSecret, signOutboundWebhook } from '../../contracts/credential/outboundWebhookSecret.contract.ts';
 import {
-  revokeConnectionCredentials, sealAgentCredentials, sendAuthorisedRequest, sendSftpRequest, storeConnectionCredentials,
+  revokeConnectionCredentials, sealAgentCredentials, sendAuthorisedRequest, sendSftpRequest, signConnectionLink, storeConnectionCredentials,
 } from '../../contracts/credential/connectionCredential.contract.ts';
 import {
   discoverOAuthMetadata, exchangeAuthorisationCode, refreshAccessToken, registerOAuthDynamicClient, revokeOAuthClientSecret, sealOAuthVerifier, storeOAuthClientSecret,
@@ -138,6 +138,7 @@ export const service = defineService({
         route(enrolTotp, totp.enrol), route(verifyTotp, totp.verify),
         route(storeConnectionCredentials, connections.store), route(revokeConnectionCredentials, connections.revoke),
         route(sendAuthorisedRequest, connections.send), route(sendSftpRequest, sftp.request), route(sealAgentCredentials, connections.sealForAgent),
+        route(signConnectionLink, connections.link),
         route(issueOpcUaApplicationCertificate, opcua.issue), route(sealOpcUaApplicationKey, opcua.sealKey),
         route(sealOAuthVerifier, oauth.sealVerifier), route(exchangeAuthorisationCode, oauth.exchange),
         route(refreshAccessToken, oauth.refresh), route(storeOAuthClientSecret, oauth.storeClientSecret),

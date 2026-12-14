@@ -38,6 +38,8 @@ export const siloFileOperation = z.discriminatedUnion('op', [
   z.strictObject({ op: z.literal('delete'), path: siloFilePath }),
   /** Paths under a prefix of the Silo's (empty: every file it keeps), at most limit. */
   z.strictObject({ op: z.literal('list'), prefix: z.union([z.literal(''), siloFilePath]), limit: z.int().min(1).max(10_000) }),
+  /** A short-lived link to read one file, where the store signs them (its manifest's files.link). */
+  z.strictObject({ op: z.literal('link'), path: siloFilePath, seconds: z.int().min(60).max(604_800) }),
 ]);
 export type SiloFileOperation = z.output<typeof siloFileOperation>;
 
@@ -49,6 +51,7 @@ export const siloFileAnswer = z.discriminatedUnion('op', [
   z.object({ op: z.literal('head'), bytes: z.int().min(0).nullable() }),
   z.object({ op: z.literal('delete'), removed: z.boolean() }),
   z.object({ op: z.literal('list'), paths: z.array(z.string()) }),
+  z.object({ op: z.literal('link'), url: z.string(), expiresAt: z.string() }),
 ]);
 export type SiloFileAnswer = z.output<typeof siloFileAnswer>;
 
