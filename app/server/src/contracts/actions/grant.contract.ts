@@ -104,13 +104,16 @@ export const signSiloStoreGrant = defineContract({
   callers: ['connect-runtime'], context: 'organisation', idempotency: 'none',
   body: z.strictObject({
     connectionId: z.uuid(),
-    schema: z.string().regex(/^[A-Za-z_][A-Za-z0-9_]{0,127}$/),
+    /** Exactly one: the schema of a Silo's rows, or (stage 2, through the agent) the folder of its files. */
+    schema: z.string().regex(/^[A-Za-z_][A-Za-z0-9_]{0,127}$/).optional(),
+    folder: z.string().regex(/^[A-Za-z0-9_.-]{1,100}(\/[A-Za-z0-9_.-]{1,100}){0,7}$/).optional(),
     /** Exactly one: the Silo written to, or the store check being run. */
     siloId: z.uuid().optional(),
     checkId: z.uuid().optional(),
     statements: z.int().min(1).max(1_000),
     payloadSha256: sha256Hex,
-  }).refine((b) => (b.siloId === undefined) !== (b.checkId === undefined), 'name the Silo or the check, not both'),
+  }).refine((b) => (b.siloId === undefined) !== (b.checkId === undefined), 'name the Silo or the check, not both')
+    .refine((b) => (b.schema === undefined) !== (b.folder === undefined), 'name the schema or the folder, not both'),
   response: signedExecutionGrant,
   maxBodyBytes: 1_024,
 });

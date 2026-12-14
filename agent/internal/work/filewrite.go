@@ -13,6 +13,13 @@ package work
 //   - A file is removed only while it holds exactly the bytes whose SHA-256 the statement names:
 //     not there is gone, other bytes is changed, and neither is removed.
 //   - A statement's own bytes must match its SHA-256, and are at most MaxWriteBytes.
+//
+// D326: a Silo's files kept on a file share or an SFTP server, in the Silo's own folder (one whose
+// path has a part named silo_...), on the grant actions signs for that Silo's store. There a file is
+// replaced whole (written beside it, then renamed over it), written in parts (each at its offset
+// beside the file, the first beginning it afresh; commit renames it over the file), or unlinked
+// whatever it holds. The folders are made where missing, beneath a root files may be written to.
+// Each part is at most MaxPartBytes, so it fits a work frame.
 
 import (
 	"bytes"
@@ -30,6 +37,9 @@ import (
 // MaxWriteBytes bounds a file written: the cell's own bound, 10 MiB.
 const MaxWriteBytes = 10 << 20
 
+// MaxPartBytes bounds the bytes of one replace or part statement (D326): within a work frame once base64.
+const MaxPartBytes = 2 << 20
+
 // maxFileStatements bounds the statements in one piece of work.
 const maxFileStatements = 100
 
@@ -39,7 +49,10 @@ type fileStatement struct {
 	Directory     string `json:"directory"`
 	Name          string `json:"name"`
 	ContentBase64 string `json:"contentBase64,omitempty"`
-	SHA256        string `json:"sha256"`
+	SHA256        string `json:"sha256,omitempty"`
+	// D326: where a part goes in the file, and whether it begins the file afresh.
+	Offset int64 `json:"offset,omitempty"`
+	First  bool  `json:"first,omitempty"`
 }
 
 // fileStore is where statements are carried out: this host's file system, or an SFTP session.
@@ -51,6 +64,22 @@ type fileStore interface {
 	// read returns a regular file's bytes up to the bound; exists is false where nothing is there.
 	read(path string, max int64) (content []byte, exists bool, err error)
 	remove(path string) error
+	// D326, a Silo's own folder: its folders made where missing; bytes written at an offset of a file (first:
+	// the file begun afresh); a file renamed over any of the other's name; a regular file's size.
+	makeFolders(directory string) *protocol.Error
+	writeAt(path string, offset int64, first bool, content []byte) error
+	renameOver(from, to string) error
+	size(path string) (bytes int64, exists bool, err error)
+}
+
+// siloFolder reports whether a directory is a Silo's own (D326): one of its parts is named silo_...
+func siloFolder(directory string) bool {
+	for _, part := range strings.Split(directory, "/") {
+		if strings.HasPrefix(part, "silo_") && len(part) > len("silo_") {
+			return true
+		}
+	}
+	return false
 }
 
 func sumHex(b []byte) string {
@@ -64,14 +93,29 @@ func decodeFileStatements(raw json.RawMessage) ([]fileStatement, bool) {
 	if json.Unmarshal(raw, &statements) != nil || len(statements) == 0 || len(statements) > maxFileStatements {
 		return nil, false
 	}
+	sum := func(s fileStatement) bool {
+		_, err := hex.DecodeString(s.SHA256)
+		return len(s.SHA256) == 64 && err == nil
+	}
 	for _, s := range statements {
-		if s.ID == "" || (s.Kind != "write" && s.Kind != "remove") || !segments(s.Directory) || !segments(s.Name) || strings.Contains(s.Name, "/") || len(s.SHA256) != 64 {
+		if s.ID == "" || !segments(s.Directory) || !segments(s.Name) || strings.Contains(s.Name, "/") || s.Offset < 0 {
 			return nil, false
 		}
-		if _, err := hex.DecodeString(s.SHA256); err != nil {
-			return nil, false
-		}
-		if (s.Kind == "write") != (s.ContentBase64 != "") {
+		switch s.Kind {
+		case "write", "remove":
+			if !sum(s) || (s.Kind == "write") != (s.ContentBase64 != "") || s.Offset != 0 || s.First {
+				return nil, false
+			}
+		case "replace", "part":
+			// D326: only in a Silo's own folder, with its bytes and their hash; a replace begins at the start.
+			if !siloFolder(s.Directory) || !sum(s) || s.ContentBase64 == "" || (s.Kind == "replace" && (s.Offset != 0 || s.First)) {
+				return nil, false
+			}
+		case "unlink", "commit":
+			if !siloFolder(s.Directory) || s.ContentBase64 != "" || s.Offset != 0 || s.First {
+				return nil, false
+			}
+		default:
 			return nil, false
 		}
 	}
@@ -86,9 +130,62 @@ func runFileStatements(ctx context.Context, store fileStore, statements []fileSt
 		if ctx.Err() != nil {
 			return emit(protocol.NewError(protocol.Timeout, ""))
 		}
+		// D326: a Silo's folders are made before a file is begun in them.
+		if s.Kind == "replace" || (s.Kind == "part" && s.First) {
+			if refused := store.makeFolders(s.Directory); refused != nil {
+				return emit(*refused)
+			}
+		}
 		p, refused := store.path(s.Directory, s.Name)
 		if refused != nil {
 			return emit(*refused)
+		}
+		switch s.Kind {
+		case "unlink":
+			_, exists, err := store.size(p)
+			if err != nil {
+				return emit(refusalOf(err))
+			}
+			if !exists {
+				rows = append(rows, map[string]any{"id": s.ID, "outcome": "gone"})
+				continue
+			}
+			if err := store.remove(p); err != nil {
+				return emit(refusalOf(err))
+			}
+			rows = append(rows, map[string]any{"id": s.ID, "outcome": "removed"})
+			continue
+		case "replace", "part":
+			content, err := base64.StdEncoding.DecodeString(s.ContentBase64)
+			if err != nil || len(content) > MaxPartBytes || sumHex(content) != s.SHA256 {
+				return emit(protocol.NewError(protocol.Integrity, ""))
+			}
+			part := p + ".silo-part"
+			if err := store.writeAt(part, s.Offset, s.Kind == "replace" || s.First, content); err != nil {
+				return emit(refusalOf(err))
+			}
+			if s.Kind == "replace" {
+				if err := store.renameOver(part, p); err != nil {
+					return emit(refusalOf(err))
+				}
+			}
+			rows = append(rows, map[string]any{"id": s.ID, "outcome": "written", "size": len(content), "sha256": s.SHA256})
+			continue
+		case "commit":
+			n, exists, err := store.size(p + ".silo-part")
+			if err != nil {
+				return emit(refusalOf(err))
+			}
+			if !exists {
+				e := protocol.NewError(protocol.SourceRefused, "")
+				e.Reason = protocol.RefusedNotFound
+				return emit(e)
+			}
+			if err := store.renameOver(p+".silo-part", p); err != nil {
+				return emit(refusalOf(err))
+			}
+			rows = append(rows, map[string]any{"id": s.ID, "outcome": "written", "size": n})
+			continue
 		}
 		if s.Kind == "remove" {
 			held, exists, err := store.read(p, MaxWriteBytes)

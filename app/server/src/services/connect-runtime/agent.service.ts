@@ -113,7 +113,9 @@ export interface AgentFiles {
   agentPoolId: string;
   /** The share's root on the agent's host: an absolute path. */
   root: string;
-  operation: { kind: 'list'; directory: string } | { kind: 'read'; directory: string; name: string; maxBytes: number };
+  operation: { kind: 'list'; directory: string }
+    // D326: a range of a large file (bytes start to end inclusive), at most maxBytes.
+    | { kind: 'read'; directory: string; name: string; maxBytes: number; range?: { start: number; end: number } | undefined };
   timeoutMs: number;
   signal: AbortSignal;
 }
@@ -146,11 +148,18 @@ export interface AgentSftp {
  */
 export interface AgentFileStatement {
   id: string;
-  kind: 'write' | 'remove';
+  /**
+   * D350: write (never over another) and remove (only while unchanged). D326, a Silo's own folder (a part
+   * named silo_...): replace (whole, over any of the name), part (at its offset beside the file; first
+   * begins it), commit (the parts put in place) and unlink (whatever it holds).
+   */
+  kind: 'write' | 'remove' | 'replace' | 'part' | 'commit' | 'unlink';
   directory: string;
   name: string;
   contentBase64?: string;
-  sha256: string;
+  sha256?: string;
+  offset?: number;
+  first?: boolean;
 }
 export interface AgentFilesWrite {
   organisationId: string;
@@ -742,7 +751,7 @@ export function tunnelChannel(tunnels: AgentTunnels): AgentChannel {
       const op = input.operation;
       return fileFrames(tunnels.dispatch({
         organisationId: input.organisationId, poolId: input.agentPoolId, kind: op.kind === 'list' ? 'files.list' : 'files.read', timeoutMs: input.timeoutMs, signal: input.signal,
-        payload: { connectionId: input.connectionId, root: input.root, directory: op.directory, ...(op.kind === 'read' ? { name: op.name, maxBytes: op.maxBytes } : {}) },
+        payload: { connectionId: input.connectionId, root: input.root, directory: op.directory, ...(op.kind === 'read' ? readOf(op) : {}) },
       }), op, 'the agent\'s host does not let it read this path: its owner adds the share to fileRoots in the agent\'s configuration');
     },
     async sftp(input) {
@@ -751,7 +760,7 @@ export function tunnelChannel(tunnels: AgentTunnels): AgentChannel {
         organisationId: input.organisationId, poolId: input.agentPoolId, kind: op.kind === 'list' ? 'sftp.list' : 'sftp.read', timeoutMs: input.timeoutMs, signal: input.signal,
         payload: {
           connectionId: input.connectionId, host: input.host, port: input.port, basePath: input.basePath, hostKeySha256: input.hostKeySha256,
-          directory: op.directory, ...(op.kind === 'read' ? { name: op.name, maxBytes: op.maxBytes } : {}),
+          directory: op.directory, ...(op.kind === 'read' ? readOf(op) : {}),
         },
         ...(input.login === undefined ? {} : { seal: { connectionId: input.connectionId, ...input.login } }),
       }), op, 'the agent\'s host does not let it reach this server: its owner adds it to targets in the agent\'s configuration');
@@ -773,6 +782,12 @@ export function tunnelChannel(tunnels: AgentTunnels): AgentChannel {
       }), 'the agent\'s host does not let it reach this server: its owner adds it to targets in the agent\'s configuration');
     },
   };
+}
+
+/** A read's payload: the whole file within maxBytes, or (D326) a range of it as an offset and length. */
+function readOf(op: Extract<AgentFiles['operation'], { kind: 'read' }>): Record<string, unknown> {
+  return op.range === undefined ? { name: op.name, maxBytes: op.maxBytes }
+    : { name: op.name, maxBytes: op.maxBytes, offset: op.range.start, length: op.range.end - op.range.start + 1 };
 }
 
 export const NO_AGENT_TUNNEL: AgentChannel = {

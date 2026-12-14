@@ -106,11 +106,15 @@ export async function startAgentSource(input: {
   custodies?: ('agent' | 'cell')[];
   /** More of the agent's configuration (a file share's fileRoots). */
   agentConfig?: Record<string, unknown>;
+  /** Services started before connect-runtime, so it can call them (D326: actions, which signs a Silo store's grants). */
+  early?: NonNullable<Parameters<typeof createConnectCell>[0]>['early'];
+  /** connect-runtime's and the credential service's own settings beyond the cell's (D326: larger request bodies). */
+  serviceEnv?: Record<string, string>;
 }): Promise<AgentSource> {
   const dir = await mkdtemp(path.join(tmpdir(), `silo-agent-${input.dialect}-`));
   const binary = path.join(dir, 'silo-agent');
   execFileSync('go', ['build', '-trimpath', '-o', binary, './cmd/silo-agent'], { cwd: AGENT_DIR, env: { ...process.env, CGO_ENABLED: '0' }, stdio: 'pipe' });
-  const cell = await createConnectCell();
+  const cell = await createConnectCell({ ...(input.early === undefined ? {} : { early: input.early }), ...(input.serviceEnv === undefined ? {} : { credentialEnv: input.serviceEnv }) });
   const root = await cell.signIn('root@acme.example');
   const ca = await testAgentCa();
   const tls = await testEndpointTls(HOSTNAME);
@@ -121,7 +125,7 @@ export async function startAgentSource(input: {
   await cell.start(createConnectRuntimeService({ onAgentEndpoint: (p) => { port = p; }, onAgentTunnels: (t) => { tunnels = t; }, agentHeartbeatMs: 200 }),
     'connect-runtime', 'test_app', {
       AGENT_ENDPOINT_PORT: '0', AGENT_ENDPOINT_TLS_CERT_FILE: path.join(dir, 'endpoint.pem'), AGENT_ENDPOINT_TLS_KEY: tls.key,
-      AGENT_CA_CERT_FILE: path.join(dir, 'ca.pem'), AGENT_CA_KEY: ca.keyPem,
+      AGENT_CA_CERT_FILE: path.join(dir, 'ca.pem'), AGENT_CA_KEY: ca.keyPem, ...input.serviceEnv,
     });
   await cell.start(pushdownService, 'pushdown-compiler', 'test_app');
   await cell.start(evaluatorService, 'expression-evaluator', 'test_app');

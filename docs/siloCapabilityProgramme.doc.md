@@ -545,9 +545,10 @@ The stages, each its own ENG item under ENG-362:
    store grant or over the statement API; the Import loader writing through it; the Silo's source read
    from it; the store check; purge and retention. Built 14 December (99f3f61c).
 2. Files in a bucket or file store (ENG-585): every file of a Silo, and a series Silo's files, through the
-   connection. Built 14 December: buckets by their manifests (put, remove and ranged reads declared) and
-   SFTP servers the cell reaches; not file shares or SFTP through the agent, whose file work never writes
-   over a file (an agent release would be needed).
+   connection. Built 14 December: buckets by their manifests (put, remove and ranged reads declared, proven
+   against SeaweedFS's S3, fake-gcs-server and Azurite; read links the store signs; large files in parts),
+   SFTP servers the cell reaches, and file shares and SFTP through the Silo Agent (the agent gained a Silo's
+   own folder: replace, parts, unlink, ranged reads; it reaches customers with the next agent release).
 3. Import rows in a lake as Parquet (ENG-586).
 4. The Warehouse kept in the customer's own warehouse (ENG-587).
 5. The Siloes page: where a Silo is kept, the check, the acknowledgement, and the setup guide

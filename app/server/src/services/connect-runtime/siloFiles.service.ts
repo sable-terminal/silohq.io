@@ -10,12 +10,13 @@
 //   each named by its path with "~" between the parts (a path's parts never hold one), so the
 //   Silo's whole holding is one listing. Written whole beside the file and renamed over it.
 // Both go out as any request of the connection does: the credential service places the login,
-// and the private link reaches what is not public. Through a Silo Agent (a file share, or SFTP
-// the agent reaches) a Silo's files are not kept: the agent's file work never writes over a file.
+// and the private link reaches what is not public.
+// - ENG-592: a file share, or an SFTP server the Silo Agent reaches: written through the agent as
+//   statements on a grant actions signs, only in the Silo's own folder, in parts of 2 MiB.
 //
 // A file's bytes are record values in flight: never logged, never in an error.
 
-import { randomBytes } from 'node:crypto';
+import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import type { z } from 'zod';
 import type { FilesCheckStep, SiloFileAnswer, SiloFileOperation } from '../../contracts/connect-runtime/siloFiles.contract.ts';
 import { SILO_FILE_MAX_BYTES, SILO_FILE_REPLY_BYTES } from '../../contracts/connect-runtime/siloFiles.contract.ts';
@@ -31,11 +32,17 @@ import { expandPath } from './protocols/rest/rest.protocol.ts';
 import { replyTree } from './protocols/rest/feed.protocol.ts';
 import { compileExpression } from '../expression-evaluator/evaluator.service.ts';
 import { readObject, type RuntimeDeps } from './read.service.ts';
-import { load, type Caller } from './write.service.ts';
+import { contextFor, load, type Caller } from './write.service.ts';
+import { signSiloStoreGrant } from '../../contracts/actions/grant.contract.ts';
+import { SFTP_HOST_KEY_PARAMETER } from '../../contracts/connect/manifest.contract.ts';
+import { HOST_KEY, sftpTarget } from '../../utils/sftpTarget.util.ts';
+import { statementsDigest, verifyExecutionGrant } from '../actions/grants.service.ts';
+import type { AgentFileStatement, AgentFileWriteResult } from './agent.service.ts';
+import { fileShareRoot } from './engine.service.ts';
 
 /** A store of a Silo's files: paths within the Silo, bytes in and out. */
 interface FilesStore {
-  kind: 'bucket' | 'sftp';
+  kind: 'bucket' | 'sftp' | 'file_share';
   put(path: string, bytes: Buffer, contentType: string): Promise<number>;
   get(path: string): Promise<Buffer>;
   getRange(path: string, start: number, end: number): Promise<Buffer>;
@@ -265,16 +272,129 @@ function sftpStore(deps: RuntimeDeps, caller: Caller, connection: Connection, ma
   };
 }
 
-function storeOf(deps: RuntimeDeps, caller: Caller, connection: Connection, manifest: Manifest, root: string): FilesStore {
+/** The bytes one statement carries through the agent (its MaxPartBytes): a work frame's worth once base64. */
+const AGENT_PART_BYTES = 2 * 1024 * 1024;
+
+/**
+ * ENG-592: a file share, or an SFTP server the Silo Agent reaches, holding a Silo's files: each write a
+ * set of statements on the grant actions signs for exactly them (the Silo's own store and folder, or a
+ * check), carried out by the agent only in a Silo's own folder (a part named silo_...) beneath what its
+ * owner lets it write; reads and listings as the connection's own, through the agent.
+ */
+function agentStore(deps: RuntimeDeps, caller: Caller, connection: Connection, manifest: Manifest, root: string, grantFor: GrantFor): FilesStore {
+  if (connection.agentPoolId === null) {
+    throw new AppError('validation', 'this connection is reached through its Silo Agent, and names none', { code: 'silo_files.no_agent' });
+  }
+  const ctx = contextFor(deps, caller, connection, manifest, 'mutation');
+  const share = manifest.protocol.kind === 'file_share';
+  const write = async (statements: AgentFileStatement[]): Promise<AgentFileWriteResult[]> => {
+    const grant = await deps.services.call(signSiloStoreGrant, {
+      body: { connectionId: connection.id, folder: grantFor.folder, ...grantFor.authority, statements: statements.length, payloadSha256: statementsDigest(statements) },
+    }, { request: caller.request, correlationId: caller.correlationId, signal: caller.signal });
+    // Checked here before it leaves the cell; the agent checks it again.
+    if (deps.grantKey !== undefined) {
+      verifyExecutionGrant(deps.grantKey, grant, { organisationId: connection.organisationId, connectionId: connection.id, object: 'silo_store', statements });
+    }
+    const base = {
+      organisationId: connection.organisationId, connectionId: connection.id, agentPoolId: connection.agentPoolId!, statements, grant,
+      timeoutMs: Math.max(1_000, Math.floor(ctx.deadline - performance.now())), signal: ctx.signal,
+    };
+    if (share) {
+      if (ctx.agent.filesWrite === undefined) throw new AppError('source_unreachable', 'no Silo Agent of the connection\'s pool writes file shares', { code: 'agent.unavailable' });
+      return ctx.agent.filesWrite({ ...base, root: fileShareRoot(manifest.transport.baseUrl!) });
+    }
+    const pinned = ctx.params[SFTP_HOST_KEY_PARAMETER];
+    if (pinned === undefined || !HOST_KEY.test(pinned)) {
+      throw new AppError('validation', `the connection pins no host key: set ${SFTP_HOST_KEY_PARAMETER} to the server's SHA256 fingerprint`, { code: 'sftp.host_key_missing' });
+    }
+    if (ctx.agent.sftpWrite === undefined) throw new AppError('source_unreachable', 'no Silo Agent of the connection\'s pool writes to SFTP servers', { code: 'agent.unavailable' });
+    const target = sftpTarget(manifest.transport.baseUrl!, ctx.params);
+    return ctx.agent.sftpWrite({ ...base, host: target.host, port: target.port, basePath: target.basePath, hostKeySha256: pinned });
+  };
+  const statement = (kind: AgentFileStatement['kind'], name: string, extra: Partial<AgentFileStatement> = {}): AgentFileStatement =>
+    ({ id: randomUUID(), kind, directory: root, name, ...extra });
+  const carrying = (bytes: Buffer) => ({ contentBase64: bytes.toString('base64'), sha256: createHash('sha256').update(bytes).digest('hex') });
+  const entries = async (): Promise<{ name: string; size: number }[]> => {
+    try {
+      const out = await ctx.files({ kind: 'list', directory: root });
+      return out.kind === 'list' ? out.entries : [];
+    } catch (error) {
+      // No folder yet: nothing kept.
+      if (isAppError(error) && error.category === 'not_found') return [];
+      throw error;
+    }
+  };
+  const read = async (path: string, range?: { start: number; end: number }): Promise<Buffer> => {
+    try {
+      const out = await ctx.files({
+        kind: 'read', directory: root, name: flat(path), maxBytes: range === undefined ? SILO_FILE_MAX_BYTES : range.end - range.start + 1, ...(range === undefined ? {} : { range }),
+      });
+      return out.kind === 'read' ? Buffer.from(out.contentBase64, 'base64') : Buffer.alloc(0);
+    } catch (error) {
+      if (isAppError(error) && error.category === 'not_found') throw notFound();
+      throw error;
+    }
+  };
+  const inParts = async (path: string, bytes: Buffer): Promise<void> => {
+    for (let at = 0; at < bytes.length; at += AGENT_PART_BYTES) {
+      await write([statement('part', flat(path), { ...carrying(bytes.subarray(at, at + AGENT_PART_BYTES)), offset: at, first: at === 0 })]);
+    }
+  };
+  return {
+    kind: share ? 'file_share' : 'sftp',
+    async put(path, bytes) {
+      if (bytes.length <= AGENT_PART_BYTES) {
+        await write([statement('replace', flat(path), carrying(bytes))]);
+      } else {
+        await inParts(path, bytes);
+        await write([statement('commit', flat(path))]);
+      }
+      return bytes.length;
+    },
+    get: (path) => read(path),
+    getRange: (path, start, end) => read(path, { start, end }),
+    async head(path) {
+      return (await entries()).find((e) => e.name === flat(path))?.size;
+    },
+    async delete(path) {
+      const out = await write([statement('unlink', flat(path))]);
+      return out[0]?.outcome === 'removed';
+    },
+    async list(prefix, limit) {
+      const wanted = flat(prefix);
+      return (await entries()).filter((e) => e.name.startsWith(wanted) && !e.name.endsWith('.silo-part')).slice(0, limit).map((e) => unflat(e.name));
+    },
+    link: async () => { throw noLink(); },
+    start: async () => ({ upload: 'agent', partBytes: AGENT_PART_BYTES }),
+    async part(path, _upload, part, bytes) {
+      await write([statement('part', flat(path), { ...carrying(bytes), offset: (part - 1) * AGENT_PART_BYTES, first: part === 1 })]);
+      return null;
+    },
+    async finish(path) {
+      const out = await write([statement('commit', flat(path))]);
+      return out[0]?.size ?? 0;
+    },
+    async abort(path) {
+      const out = await write([statement('unlink', `${flat(path)}.silo-part`)]);
+      return out[0]?.outcome === 'removed';
+    },
+  };
+}
+
+/** What a write through the agent is authorised by: the Silo and its files folder, or a check of one. */
+interface GrantFor { folder: string; authority: { siloId: string } | { checkId: string } }
+
+function storeOf(deps: RuntimeDeps, caller: Caller, connection: Connection, manifest: Manifest, root: string, grantFor: GrantFor): FilesStore {
   if (manifest.transport.store !== undefined) {
     throw new AppError('validation', 'a Silo\'s files are kept in one of your own systems, never in another Silo', { code: 'silo_files.store_is_silo' });
   }
+  // ENG-592: a file share, or SFTP the agent reaches, through the Silo Agent.
+  if (manifest.protocol.kind === 'file_share' || (manifest.protocol.kind === 'sftp' && manifest.transport.viaAgent)) {
+    return agentStore(deps, caller, connection, manifest, root, grantFor);
+  }
   if (manifest.protocol.kind === 'sftp') return sftpStore(deps, caller, connection, manifest, root);
   if (manifest.protocol.kind === 'rest') return bucketStore(deps, caller, connection, manifest, root);
-  if (manifest.protocol.kind === 'file_share') {
-    throw new AppError('validation', 'a Silo\'s files are not kept on a file share: the Silo Agent never writes over a file there', { code: 'silo_files.not_through_agent' });
-  }
-  throw new AppError('validation', 'files are kept in a bucket or on an SFTP server', { code: 'silo_files.not_a_store' });
+  throw new AppError('validation', 'files are kept in a bucket, on an SFTP server or on a file share', { code: 'silo_files.not_a_store' });
 }
 
 /** The Silo's own folder in the store: its files never meet another Silo's. */
@@ -296,7 +416,7 @@ export async function runSiloFiles(deps: RuntimeDeps, caller: Caller, siloId: st
       throw new AppError('forbidden', 'the store\'s connection has not earned writes: its write class has not passed (spec 17.1)', { code: 'write.not_enabled' });
     }
   }
-  const store = storeOf(deps, caller, connection, manifest, siloRoot(silo.filesFolder, silo.id));
+  const store = storeOf(deps, caller, connection, manifest, siloRoot(silo.filesFolder, silo.id), { folder: silo.filesFolder, authority: { siloId: silo.id } });
   switch (operation.op) {
     case 'put': {
       const bytes = Buffer.from(operation.contentBase64, 'base64');
@@ -341,13 +461,14 @@ function problemOf(error: unknown): { problem: string; code: string } {
  * listing and removed. A failed step stops the check, and the scratch file is removed if it was put.
  */
 export async function checkSiloFiles(deps: RuntimeDeps, caller: Caller, input: { connectionId: string; folder: string })
-  : Promise<{ ok: boolean; store: 'bucket' | 'sftp' | null; steps: CheckStep[] }> {
+  : Promise<{ ok: boolean; store: 'bucket' | 'sftp' | 'file_share' | null; steps: CheckStep[] }> {
   let store: FilesStore;
   try {
     const { connection, manifest } = await load(deps, caller, input.connectionId, false);
     if (connection.status !== 'active') throw new AppError('conflict', `the connection is ${connection.status}, not active`, { code: 'connection.not_active' });
     if (!connection.writesEnabled) throw new AppError('forbidden', 'the connection has not earned writes: run its write tests first', { code: 'write.not_enabled' });
-    store = storeOf(deps, caller, connection, manifest, input.folder);
+    // A Silo-named folder of its own, as a Silo's files are kept in (the agent writes nowhere else).
+    store = storeOf(deps, caller, connection, manifest, `${input.folder}/silo_check`, { folder: input.folder, authority: { checkId: randomUUID() } });
   } catch (error) {
     if (!isAppError(error)) throw error;
     return { ok: false, store: null, steps: [{ step: 'connection', ok: false, ...problemOf(error) }] };

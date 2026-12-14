@@ -109,7 +109,7 @@ export const checkSiloFiles = defineContract({
   response: z.object({
     ok: z.boolean(),
     /** What kind of store the connection is, where it is one. */
-    store: z.enum(['bucket', 'sftp']).nullable(),
+    store: z.enum(['bucket', 'sftp', 'file_share']).nullable(),
     steps: z.array(z.object({ step: z.enum(FILES_CHECK_STEPS), ok: z.boolean(), problem: z.string().nullable(), code: z.string().nullable() })),
   }),
 });

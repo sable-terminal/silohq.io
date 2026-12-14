@@ -126,6 +126,81 @@ func (localStore) read(path string, max int64) ([]byte, bool, error) {
 
 func (localStore) remove(path string) error { return os.Remove(path) }
 
+// makeFolders makes a Silo's folders where missing (D326): each made only inside a root files may be
+// written beneath, a link followed only where it stays within one.
+func (l localStore) makeFolders(directory string) *protocol.Error {
+	if !filepath.IsAbs(l.root) || len(l.f.writeRoots) == 0 {
+		e := protocol.NewError(protocol.TargetRefused, "")
+		return &e
+	}
+	at := filepath.Clean(l.root)
+	for _, part := range strings.Split(directory, "/") {
+		next := filepath.Join(at, part)
+		if _, err := os.Lstat(next); err == nil {
+			real, err := filepath.EvalSymlinks(next)
+			if err != nil {
+				return refusalOf(err)
+			}
+			at = real
+			continue
+		} else if !errors.Is(err, fs.ErrNotExist) {
+			return refusalOf(err)
+		}
+		parent, err := filepath.EvalSymlinks(at)
+		if err != nil {
+			return refusalOf(err)
+		}
+		allowed := false
+		for _, root := range l.f.writeRoots {
+			if within(root, parent) {
+				allowed = true
+			}
+		}
+		if !allowed {
+			e := protocol.NewError(protocol.TargetRefused, "")
+			return &e
+		}
+		if err := os.Mkdir(next, 0o750); err != nil && !errors.Is(err, fs.ErrExist) {
+			return refusalOf(err)
+		}
+		at = next
+	}
+	return nil
+}
+
+func (localStore) writeAt(path string, offset int64, first bool, content []byte) error {
+	flags := os.O_WRONLY
+	if first {
+		flags |= os.O_CREATE | os.O_TRUNC
+	}
+	file, err := os.OpenFile(path, flags, 0o640)
+	if err != nil {
+		return err
+	}
+	if _, err := file.WriteAt(content, offset); err != nil {
+		_ = file.Close()
+		return err
+	}
+	return syncCloser{file}.Close()
+}
+
+// renameOver puts from in place of to, whatever to held: a rename, never a copy.
+func (localStore) renameOver(from, to string) error { return os.Rename(from, to) }
+
+func (localStore) size(path string) (int64, bool, error) {
+	info, err := os.Lstat(path)
+	if errors.Is(err, fs.ErrNotExist) {
+		return 0, false, nil
+	}
+	if err != nil {
+		return 0, false, err
+	}
+	if !info.Mode().IsRegular() {
+		return 0, false, fs.ErrPermission
+	}
+	return info.Size(), true, nil
+}
+
 type filesWriteWork struct {
 	ConnectionID string          `json:"connectionId"`
 	Root         string          `json:"root"`
@@ -293,7 +368,8 @@ func (f *Files) List(ctx context.Context, payload json.RawMessage, emit Emit) er
 // Read emits the file's bytes as rows of chunks, each with its offset, then done; or one error frame.
 func (f *Files) Read(ctx context.Context, payload json.RawMessage, emit Emit) error {
 	var req protocol.FilesRead
-	if err := json.NewDecoder(bytes.NewReader(payload)).Decode(&req); err != nil || req.MaxBytes <= 0 || !segments(req.Name) || strings.Contains(req.Name, "/") {
+	if err := json.NewDecoder(bytes.NewReader(payload)).Decode(&req); err != nil || req.MaxBytes <= 0 || !segments(req.Name) || strings.Contains(req.Name, "/") ||
+		req.Offset < 0 || req.Length < 0 || req.Length > req.MaxBytes || (req.Offset > 0 && req.Length == 0) {
 		return emit(protocol.NewError(protocol.Integrity, ""))
 	}
 	path, refused := f.resolve(req.Root, req.Directory, req.Name)
@@ -311,11 +387,20 @@ func (f *Files) Read(ctx context.Context, payload json.RawMessage, emit Emit) er
 		e.Reason = protocol.RefusedNotFound
 		return emit(e)
 	}
-	if info.Size() > req.MaxBytes {
-		return emit(protocol.NewError(protocol.Bounds, ""))
+	// D326: a range of a large file, from its offset; otherwise the whole file, within the bound.
+	var reader io.Reader
+	if req.Length > 0 {
+		if _, err := file.Seek(req.Offset, io.SeekStart); err != nil {
+			return emit(*refusalOf(err))
+		}
+		reader = io.LimitReader(file, req.Length)
+	} else {
+		if info.Size() > req.MaxBytes {
+			return emit(protocol.NewError(protocol.Bounds, ""))
+		}
+		// Read to the bound and one byte past it: a file that grew since it was listed is refused, never cut.
+		reader = io.LimitReader(file, req.MaxBytes+1)
 	}
-	// Read to the bound and one byte past it: a file that grew since it was listed is refused, never cut.
-	reader := io.LimitReader(file, req.MaxBytes+1)
 	buf := make([]byte, FileChunk)
 	var offset int64
 	chunks := 0

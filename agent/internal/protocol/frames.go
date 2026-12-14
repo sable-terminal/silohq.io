@@ -210,21 +210,27 @@ type FilesRead struct {
 	FilesList
 	Name     string `json:"name"`
 	MaxBytes int64  `json:"maxBytes"`
+	// D326: Length bytes from Offset only (a large file read in parts), at most MaxBytes; none, the whole file.
+	Offset int64 `json:"offset,omitempty"`
+	Length int64 `json:"length,omitempty"`
 }
 
 // SFTPRequest is the payload of sftp.list and sftp.read work (spec 14.4): a server on the
 // customer's network, pinned by its host key's SHA-256 as OpenSSH prints it, its login sealed
 // for this work; a directory under the base path listed, or one file read up to MaxBytes.
 type SFTPRequest struct {
-	ConnectionID  string       `json:"connectionId"`
-	Host          string       `json:"host"`
-	Port          int          `json:"port"`
-	BasePath      string       `json:"basePath"`
-	HostKeySHA256 string       `json:"hostKeySha256"`
-	Directory     string       `json:"directory"`
-	Name          string       `json:"name,omitempty"`
-	MaxBytes      int64        `json:"maxBytes,omitempty"`
-	Credential    *SealedLogin `json:"credential"`
+	ConnectionID  string `json:"connectionId"`
+	Host          string `json:"host"`
+	Port          int    `json:"port"`
+	BasePath      string `json:"basePath"`
+	HostKeySHA256 string `json:"hostKeySha256"`
+	Directory     string `json:"directory"`
+	Name          string `json:"name,omitempty"`
+	MaxBytes      int64  `json:"maxBytes,omitempty"`
+	// D326: Length bytes from Offset only (a large file read in parts), at most MaxBytes; none, the whole file.
+	Offset     int64        `json:"offset,omitempty"`
+	Length     int64        `json:"length,omitempty"`
+	Credential *SealedLogin `json:"credential"`
 }
 
 // File share refusals (source_refused): the path is not there, or the host does not let the agent read it.

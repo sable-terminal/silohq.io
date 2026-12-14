@@ -104,12 +104,9 @@ export function filesFor(input: {
   if (!throughAgent) return input.sftp;
   return async (operation) => {
     if (operation.kind === 'write' || operation.kind === 'remove') return agentFileWrite(input, operation);
-    // D326: a Silo's own files are kept on an SFTP server the cell reaches itself; the agent's file work never writes over a file.
-    if (operation.kind === 'replace' || operation.kind === 'unlink' || operation.kind === 'part' || operation.kind === 'commit'
-      || (operation.kind === 'read' && operation.range !== undefined)) {
-      throw new AppError('validation', 'a Silo\'s files are kept on an SFTP server the cell reaches itself, not through a Silo Agent or on a file share', {
-        code: 'silo_files.not_through_agent',
-      });
+    // D326: a Silo's own files are written through the agent only as statements on a grant (siloFiles.service), never here.
+    if (operation.kind === 'replace' || operation.kind === 'unlink' || operation.kind === 'part' || operation.kind === 'commit') {
+      throw new AppError('validation', 'a Silo\'s files are written through the agent on a grant, not by a read', { code: 'silo_files.write_needs_grant' });
     }
     const { agentPoolId } = input.connection;
     const timeoutMs = Math.max(1_000, Math.floor(input.deadline - performance.now()));

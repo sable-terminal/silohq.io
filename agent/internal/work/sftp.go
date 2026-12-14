@@ -231,7 +231,8 @@ func (s *SFTP) List(ctx context.Context, payload json.RawMessage, emit Emit) err
 // Read emits the file's bytes as rows of chunks, each with its offset, then done; or one error frame.
 func (s *SFTP) Read(ctx context.Context, payload json.RawMessage, emit Emit) error {
 	req, ok := decodeSFTP(payload)
-	if !ok || req.MaxBytes <= 0 || !segments(req.Name) || strings.Contains(req.Name, "/") {
+	if !ok || req.MaxBytes <= 0 || !segments(req.Name) || strings.Contains(req.Name, "/") ||
+		req.Offset < 0 || req.Length < 0 || req.Length > req.MaxBytes || (req.Offset > 0 && req.Length == 0) {
 		return emit(protocol.NewError(protocol.Integrity, ""))
 	}
 	sess, refusal := s.open(ctx, req)
@@ -248,10 +249,19 @@ func (s *SFTP) Read(ctx context.Context, payload json.RawMessage, emit Emit) err
 	if err != nil || !info.Mode().IsRegular() {
 		return emit(*sourceRefused(protocol.RefusedNotFound))
 	}
-	if info.Size() > req.MaxBytes {
-		return emit(protocol.NewError(protocol.Bounds, ""))
+	// D326: a range of a large file, from its offset; otherwise the whole file, within the bound.
+	var reader io.Reader
+	if req.Length > 0 {
+		if _, err := file.Seek(req.Offset, io.SeekStart); err != nil {
+			return emit(sftpRefusal(err))
+		}
+		reader = io.LimitReader(file, req.Length)
+	} else {
+		if info.Size() > req.MaxBytes {
+			return emit(protocol.NewError(protocol.Bounds, ""))
+		}
+		reader = io.LimitReader(file, req.MaxBytes+1)
 	}
-	reader := io.LimitReader(file, req.MaxBytes+1)
 	buf := make([]byte, FileChunk)
 	var offset int64
 	chunks := 0
@@ -316,6 +326,55 @@ func (s sftpStore) read(p string, max int64) ([]byte, bool, error) {
 }
 
 func (s sftpStore) remove(p string) error { return s.client.Remove(p) }
+
+// makeFolders makes a Silo's folders on the server where missing (D326), under the base path.
+func (s sftpStore) makeFolders(directory string) *protocol.Error {
+	if err := s.client.MkdirAll(path.Join(s.basePath, directory)); err != nil {
+		e := sftpRefusal(err)
+		return &e
+	}
+	return nil
+}
+
+func (s sftpStore) writeAt(p string, offset int64, first bool, content []byte) error {
+	flags := os.O_WRONLY
+	if first {
+		flags |= os.O_CREATE | os.O_TRUNC
+	}
+	file, err := s.client.OpenFile(p, flags)
+	if err != nil {
+		return err
+	}
+	if _, err := file.WriteAt(content, offset); err != nil {
+		_ = file.Close()
+		return err
+	}
+	return file.Close()
+}
+
+// renameOver puts from in place of to: POSIX rename where the server has it (OpenSSH), otherwise to removed first.
+func (s sftpStore) renameOver(from, to string) error {
+	if err := s.client.PosixRename(from, to); err == nil {
+		return nil
+	}
+	_ = s.client.Remove(to)
+	return s.client.Rename(from, to)
+}
+
+func (s sftpStore) size(p string) (int64, bool, error) {
+	info, err := s.client.Lstat(p)
+	if err != nil {
+		var status *sftp.StatusError
+		if errors.Is(err, fs.ErrNotExist) || errors.Is(err, os.ErrNotExist) || errors.As(err, &status) && status.FxCode() == sftp.ErrSSHFxNoSuchFile {
+			return 0, false, nil
+		}
+		return 0, false, err
+	}
+	if !info.Mode().IsRegular() {
+		return 0, false, fs.ErrPermission
+	}
+	return info.Size(), true, nil
+}
 
 type sftpWriteWork struct {
 	protocol.SFTPRequest

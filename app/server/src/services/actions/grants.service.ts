@@ -135,7 +135,8 @@ export async function signWebhookGrant(deps: WriteBackDeps, ctx: Context, delive
  * covers exactly them.
  */
 export async function signSiloStoreGrant(deps: WriteBackDeps, ctx: Context, input: {
-  connectionId: string; schema: string; siloId?: string | undefined; checkId?: string | undefined; statements: number; payloadSha256: string;
+  connectionId: string; schema?: string | undefined; folder?: string | undefined; siloId?: string | undefined; checkId?: string | undefined;
+  statements: number; payloadSha256: string;
 }): Promise<SignedExecutionGrant> {
   if (input.checkId !== undefined) await demand(deps, ctx, 'silo.enable', undefined, 'silo_store.check_not_permitted');
   const { connection, silo } = await inTransaction(deps.databases.pool('control'), ctx.request, async (db) => ({
@@ -145,7 +146,10 @@ export async function signSiloStoreGrant(deps: WriteBackDeps, ctx: Context, inpu
   if (connection === undefined) throw new AppError('not_found', 'no such connection', { code: 'connection.not_found' });
   if (input.siloId !== undefined) {
     if (silo === undefined) throw new AppError('not_found', 'no such Silo', { code: 'silo.not_found' });
-    if (silo.rowsConnectionId !== input.connectionId || silo.rowsSchema !== input.schema) {
+    const rows = input.schema !== undefined && silo.rowsConnectionId === input.connectionId && silo.rowsSchema === input.schema;
+    // Stage 2: a Silo's files on a file share or SFTP server reached through the agent.
+    const files = input.folder !== undefined && silo.filesConnectionId === input.connectionId && silo.filesFolder === input.folder;
+    if (!rows && !files) {
       throw new AppError('forbidden', 'the Silo is not kept in that store', { code: 'silo_store.not_the_silos' });
     }
     if (silo.status === 'disabled') throw new AppError('conflict', 'the Silo is disabled', { code: 'silo_store.silo_disabled' });

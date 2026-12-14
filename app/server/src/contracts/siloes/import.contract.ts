@@ -185,7 +185,7 @@ export const checkSiloStores = defineContract({
       steps: z.array(z.object({ step: z.enum(STORE_CHECK_STEPS), ok: z.boolean(), problem: z.string().nullable(), code: z.string().nullable() })),
     }).nullable(),
     files: z.object({
-      ok: z.boolean(), store: z.enum(['bucket', 'sftp']).nullable(),
+      ok: z.boolean(), store: z.enum(['bucket', 'sftp', 'file_share']).nullable(),
       steps: z.array(z.object({ step: z.enum(FILES_CHECK_STEPS), ok: z.boolean(), problem: z.string().nullable(), code: z.string().nullable() })),
     }).nullable(),
     /** What keeping a Silo there means, accepted when it is made. */
