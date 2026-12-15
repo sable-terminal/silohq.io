@@ -169,6 +169,14 @@ export const pipelineRunView = z.object({
   pipelineVersion: z.int().nullable(),
 });
 
+/** How one code step ran (ENG-624; utils/sandbox.util.ts RunTrace). */
+export const codeRunView = z.object({
+  step: z.int(), backend: z.enum(['webassembly', 'container']), language: z.enum(CODE_LANGUAGES), runtime: z.string(),
+  ms: z.int(), compileMs: z.int().nullable(),
+  attempts: z.array(z.object({ kind: z.enum(['file', 'network', 'process', 'native']), detail: z.string() })),
+});
+export type CodeRunView = z.infer<typeof codeRunView>;
+
 /** What the steps make of the inputs now, as the caller may read them: the columns, the first rows, and where a step failed. */
 export const pipelinePreview = z.object({
   columns: z.array(z.string()),
@@ -191,6 +199,11 @@ export const pipelinePreview = z.object({
   }).nullable().default(null),
   /** D383: AI steps that read only the first rows' text for this preview (a run reads every row): the step, rows read, rows with text. */
   sampled: z.array(z.object({ step: z.int(), read: z.int(), of: z.int() })).default([]),
+  /**
+   * ENG-624: how each code step ran: in the WebAssembly runner or the container tier, on what (the engine, or the toolchain
+   * that compiled it), how long it took (compiling, where this run compiled it), and what it tried to reach outside itself.
+   */
+  codeRuns: z.array(codeRunView).default([]),
 });
 
 const params = z.strictObject({ pipelineId: z.uuid() });

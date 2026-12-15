@@ -55,7 +55,7 @@ import { createRequestSignals, type RequestSignals } from './infra/signals.infra
 import { reportProcessSignals, SIGNAL_REPORTERS } from './contracts/fleet-control/signals.contract.ts';
 import { hostname } from 'node:os';
 import { releaseComputeTier, useComputeTier } from './utils/computeTier.util.ts';
-import { stopSandboxRunner, useSandboxRunner } from './utils/sandbox.util.ts';
+import { onCodeAttempts, stopSandboxRunner, useSandboxRunner } from './utils/sandbox.util.ts';
 import { recordRedactionViolation, type Telemetry } from './infra/telemetry.infra.ts';
 import { jsonBody } from './middleware/body.middleware.ts';
 import { refuseBranchReference } from './middleware/branch.middleware.ts';
@@ -271,6 +271,13 @@ export async function runProcess(definitions: readonly ServiceDefinition[], conf
   // ENG-629: sandboxed code runs on the cell's runner pods, or this process's own child runner outside production.
   useSandboxRunner(config.sandbox.runnerUrl, { childAllowed: config.environment !== 'production' });
   opened.push({ close: async () => stopSandboxRunner() });
+  // Code that tried to reach outside itself (a file, the network, a process, a native library) is refused or harmless
+  // where it runs; each such run is logged, by kind and count only (what it reached for is in the run's own trace).
+  const stopListening = onCodeAttempts((run) => logger.warn('code tried to reach outside its sandbox', {
+    event: 'code.reached_out', reason: [...new Set(run.attempts.map((a) => a.kind))].sort().join(','), resourceType: run.language,
+    outcome: run.backend, count: run.attempts.length,
+  }));
+  opened.push({ close: async () => { stopListening(); } });
   // ENG-624: the container tier, for Python with the approved libraries and compiled languages, where configured.
   if (config.compute !== undefined) {
     useComputeTier(config.compute);

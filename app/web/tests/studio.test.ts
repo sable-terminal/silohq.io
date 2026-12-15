@@ -590,6 +590,40 @@ describe('Studio in a browser (spec 35)', { skip }, () => {
     assert.deepEqual(problems, []);
   });
 
+  test('a pipeline\'s code step (ENG-624): every language offered, each with its own first lines; the preview says where the code ran', async () => {
+    await page.goto(`${origin}/studio/pipelines/`);
+    await page.getByRole('button', { name: 'New pipeline' }).first().click();
+    const pipe = page.getByRole('dialog', { name: 'New pipeline' });
+    await pipe.getByLabel('Name', { exact: true }).first().fill('Supplier code');
+    await pipe.getByLabel('Reads').selectOption({ label: 'All suppliers' });
+    await pipe.getByLabel('Rating rating').check();
+    await pipe.getByRole('button', { name: 'Make the pipeline' }).click();
+    await page.waitForURL(/\/studio\/pipelines\/\?pipeline=/);
+    const steps = section('Steps');
+    await steps.getByLabel('Step', { exact: true }).selectOption({ label: 'Run code' });
+    await steps.getByRole('button', { name: 'Add the step' }).click();
+    const code = steps.getByRole('listitem', { name: 'Step 1: Run code' });
+    const language = code.getByLabel('Language');
+    assert.deepEqual(await language.locator('option').allTextContents(), ['Python', 'TypeScript', 'Rust', 'C', 'C++', 'Go']);
+    await code.getByText(/numpy, SciPy, pandas/).waitFor();
+    await language.selectOption({ label: 'Go' });
+    assert.match(await code.getByLabel('Code', { exact: true }).inputValue(), /^package main\n/);
+    await code.getByText(/Main\(rows\) is given this step/).waitFor();
+    await language.selectOption({ label: 'Python' });
+    await page.getByRole('tab', { name: 'Preview' }).click();
+    await page.getByRole('button', { name: 'Preview it' }).click();
+    await page.getByRole('columnheader', { name: 'rating' }).waitFor();
+    assert.match(await page.locator('[data-code-run="1"]').innerText(), /^Step 1: Python, run in Silo's sandbox \(CPython 3\.12 for WASI\) [\d,.]+ (ms|s) in all\.$/);
+    await shot(page, 'pipeline-code-step');
+    // This Silo has no container tier: Rust is refused, saying so, rather than run elsewhere.
+    await page.getByRole('tab', { name: 'Build' }).click();
+    await language.selectOption({ label: 'Rust' });
+    await page.getByRole('tab', { name: 'Preview' }).click();
+    await page.getByRole('button', { name: /^Preview it/ }).click();
+    await page.getByText(/Code in Rust needs Silo's container tier/).waitFor();
+    assert.deepEqual(problems, []);
+  });
+
   test('a notebook (D239): suppliers read, grouped by region in a transform, summarised and drawn, saved and run', async () => {
     await page.goto(`${origin}/studio/notebooks/`);
     await newThing('New notebook', 'Supplier review', 'Make the notebook');

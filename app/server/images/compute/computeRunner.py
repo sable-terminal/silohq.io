@@ -5,7 +5,8 @@
 #
 # - python (images/compute/python.Dockerfile): runs a Python function, main(input) -> JSON, with the approved
 #   libraries (requirements.lock), each run a fresh interpreter in its own session, under its own memory, CPU and time
-#   limits, its clock the run's moment and its random numbers seeded, as the sandbox's Python is.
+#   limits, its clock starting at the run's moment (to the second, through libfaketime, for every library: pandas'
+#   own clock too) and its random numbers seeded.
 # - toolchains (images/compute/toolchains.Dockerfile): compiles a Rust, C, C++ or Go function to a WASI module that
 #   Silo's WebAssembly runner then runs; the module's stdin is the input, its stdout the answer, its stderr the log.
 #
@@ -45,34 +46,13 @@ LOCK = threading.Lock()
 # ----- Running Python with the libraries -----
 
 PY_RUNNER = r'''
-import sys, json, io, traceback, datetime as _dt, decimal, time as _time, random as _random
+import sys, os, json, io, traceback, datetime as _dt, decimal, random as _random
 _data = json.loads(sys.stdin.buffer.read())
-_now_ms = int(_data['now'])
-_now = _now_ms / 1000.0
-_time.time = lambda: _now
-_time.time_ns = lambda: _now_ms * 1_000_000
-_utc = _dt.timezone.utc
-_RealDateTime, _RealDate = _dt.datetime, _dt.date
-class _SiloDateTime(_dt.datetime):
-    @classmethod
-    def now(cls, tz=None):
-        moment = _dt.datetime.fromtimestamp(_now, _utc)
-        return moment.astimezone(tz) if tz is not None else moment.replace(tzinfo=None)
-    @classmethod
-    def utcnow(cls):
-        return _dt.datetime.fromtimestamp(_now, _utc).replace(tzinfo=None)
-    @classmethod
-    def today(cls):
-        return cls.now()
-class _SiloDate(_dt.date):
-    @classmethod
-    def today(cls):
-        return _dt.datetime.fromtimestamp(_now, _utc).date()
-_dt.datetime = _SiloDateTime
-_dt.date = _SiloDate
+# The clock is set below Python, by libfaketime (FAKETIME, LD_PRELOAD): replacing datetime's classes in Python crashes
+# pandas' compiled code.
 _random.seed(int(_data['seed']))
 def _silo_plain(o):
-    if isinstance(o, (_RealDateTime, _RealDate, _dt.time)):
+    if isinstance(o, (_dt.datetime, _dt.date, _dt.time)):
         return o.isoformat()
     if isinstance(o, decimal.Decimal):
         return float(o)
@@ -85,14 +65,61 @@ def _silo_plain(o):
     if hasattr(o, 'to_dict'):
         return o.to_dict()
     raise TypeError(f"main returned a value of type {type(o).__name__!r}, which JSON cannot hold")
+# What the code tries to reach outside itself (ENG-624): files outside its interpreter, the network, processes, native
+# libraries. Each is still refused or harmless where it runs; it is recorded and reported with the run.
+def _silo_watch():
+    import sys as _s, os as _o
+    seen, attempts = set(), []
+    own = tuple(p.rstrip('/') + '/' for p in set(list(_s.path) + [_s.prefix, _s.base_prefix, _s.exec_prefix]) if p and p.startswith('/'))
+    quiet = ('/usr/', '/lib/', '/lib64/', '/proc/', '/sys/', '/tmp/', '/dev/null', '/dev/urandom', '/etc/ld.so', '/etc/localtime')
+    def note(kind, detail):
+        if (kind, detail) in seen or len(attempts) >= 20:
+            return
+        seen.add((kind, detail))
+        attempts.append({'kind': kind, 'detail': detail[:200]})
+    def hook(event, args):
+        try:
+            if event == 'open':
+                path, mode = args[0], args[1]
+                if not isinstance(path, str):
+                    return
+                path = _o.path.abspath(path)
+                writing = isinstance(mode, str) and any(c in mode for c in 'wax+')
+                if path.startswith('/tmp/'):
+                    return
+                if writing:
+                    note('file', 'write ' + path)
+                elif not path.startswith(own) and not path.startswith(quiet):
+                    note('file', 'read ' + path)
+            elif event == 'socket.__new__':
+                note('network', 'open a socket')
+            elif event in ('socket.connect', 'socket.sendto', 'socket.bind'):
+                note('network', event[7:] + ' ' + repr(args[1]))
+            elif event == 'socket.getaddrinfo':
+                note('network', 'look up ' + str(args[0]))
+            elif event in ('subprocess.Popen', 'os.system', 'os.exec', 'os.posix_spawn', 'os.spawn', 'os.fork', 'os.forkpty'):
+                note('process', event + ' ' + (str(args[0])[:150] if args else ''))
+            elif event == 'ctypes.dlopen':
+                name = args[0]
+                if isinstance(name, str) and not name.startswith(own) and not name.startswith(quiet):
+                    note('native', 'load ' + name)
+        except Exception:
+            pass
+    _s.addaudithook(hook)
+    return attempts
 def _silo():
-    out = sys.stdout
+    # The answer has a descriptor of its own; what the code or its child processes write to standard output goes to
+    # standard error, the log, so nothing can be passed off as the answer.
+    out = os.fdopen(os.dup(1), 'w', encoding='utf-8')
+    os.dup2(2, 1)
     log = io.StringIO()
     sys.stdout = log
     sys.stderr = log
     limit = int(_data['logMax'])
+    attempts = _silo_watch()
     def finish(o):
         text = log.getvalue()
+        o['attempts'] = attempts
         o['log'] = text if len(text) <= limit else text[:limit] + '\n…'
         out.write(json.dumps(o))
         out.flush()
@@ -134,6 +161,7 @@ def _silo():
 _silo()
 '''
 
+FAKETIME_LIBRARY = '/opt/silo/libfaketimeMT.so.1'
 RUN_ENV = {
     'PATH': '/usr/local/bin:/usr/bin:/bin', 'HOME': '/tmp', 'TZ': 'UTC', 'LANG': 'C.UTF-8',
     'PYTHONHASHSEED': '0', 'PYTHONDONTWRITEBYTECODE': '1', 'PYTHONIOENCODING': 'utf-8',
@@ -217,10 +245,15 @@ def run_python(job):
     time_s = int(job['timeMs']) / 1000
     head = json.dumps({'code': job['source'], 'logMax': int(job['logBytes']), 'now': job['now'], 'seed': job['seed']})
     payload = (head[:-1] + ',"input":' + job['input'] + '}').encode('utf-8')
+    env = dict(RUN_ENV)
+    if os.path.exists(FAKETIME_LIBRARY):
+        moment = time.strftime('%Y-%m-%d %H:%M:%S', time.gmtime(int(job['now']) // 1000))
+        # The monotonic clock is offset with it: Debian's build leaves it real by default, which breaks time.sleep.
+        env.update({'LD_PRELOAD': FAKETIME_LIBRARY, 'FAKETIME': f'@{moment}', 'DONT_FAKE_MONOTONIC': '0', 'FAKETIME_DONT_FAKE_MONOTONIC': '0'})
     with tempfile.TemporaryDirectory(prefix='run-', dir='/tmp') as work:
         r = run_process([sys.executable, '-I', '-c', PY_RUNNER], payload, timeout_s=time_s + 0.5, address_bytes=ADDRESS_BASE + memory,
                         cpu_s=int(time_s) + 3, out_cap=int(job['outputBytes']) + int(job['logBytes']) + 4096, err_cap=int(job['logBytes']),
-                        cwd=work, env=RUN_ENV)
+                        cwd=work, env=env)
     trace = {'backend': 'container', 'runtime': f'python {sys.version.split()[0]}', 'ms': r['ms'], 'peakMemoryBytes': r['peakBytes']}
     native_log = r['stderr'][: int(job['logBytes'])]
     if r['ended'] == 'timeout':
@@ -239,15 +272,16 @@ def run_python(job):
                 'message': 'the code ran out of memory' if killed else f"the interpreter stopped before main returned (exit code {r['code']})",
                 'log': native_log, 'trace': trace}
     log = (header.get('log') or '') + (('\n' + native_log) if native_log else '')
+    attempts = header.get('attempts') or []
     if header.get('error') is not None:
-        out = {'ok': False, 'kind': header['error'], 'message': header.get('message', ''), 'log': log, 'trace': trace}
+        out = {'ok': False, 'kind': header['error'], 'message': header.get('message', ''), 'log': log, 'trace': trace, 'attempts': attempts}
         if header.get('line') is not None:
             out['line'] = header['line']
         return out
     body = '' if split < 0 else text[split + 1:]
     if len(body.encode('utf-8')) > int(job['outputBytes']):
         return {'ok': False, 'kind': 'output', 'message': f"main returned more than {int(job['outputBytes']) >> 20} MB", 'log': log, 'trace': trace}
-    return {'ok': True, 'json': body, 'log': log, 'trace': trace}
+    return {'ok': True, 'json': body, 'log': log, 'trace': trace, 'attempts': attempts}
 
 
 # ----- Compiling to WebAssembly -----

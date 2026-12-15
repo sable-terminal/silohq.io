@@ -27,7 +27,7 @@ import { deriveAndApply } from '../../contracts/ontology/proposal.contract.ts';
 import { applyMarking } from '../../contracts/policy/governance.contract.ts';
 import { raiseNotification } from '../../contracts/notify/notification.contract.ts';
 import { resolveAccess } from '../../contracts/policy/decision.contract.ts';
-import { pipelineDocument, stepInputs, type PipelineDocument } from '../../contracts/workspace/pipeline.contract.ts';
+import { pipelineDocument, stepInputs, type CodeRunView, type PipelineDocument } from '../../contracts/workspace/pipeline.contract.ts';
 import { EXTRACT_TYPES } from '../../contracts/planner/plan.contract.ts';
 import { readBranchOverlay, stageAction } from '../../contracts/simulation/branch.contract.ts';
 import { runObjectSet } from '../../contracts/executor/result.contract.ts';
@@ -46,7 +46,7 @@ import { uuidv7 } from '../../utils/id.util.ts';
 import { compileCel } from '../expression-evaluator/cel.service.ts';
 import { checkSchedule, missedBetween, nextOccurrence, parseSchedule, validTimeZone } from '../scheduler/schedule.service.ts';
 import { demand, member, recordEvent, type Context, type Member, type WorkspaceDeps } from './deps.service.ts';
-import { runSandboxed } from '../../utils/sandbox.util.ts';
+import { runSandboxed, type RunTrace } from '../../utils/sandbox.util.ts';
 import { solverFor } from '../../utils/solver.util.ts';
 import { runStepsWith, StepError, type ReadText, type StepTools, toCsv, type Cell, type Compile, type Table } from './pipelineEngine.service.ts';
 import { readRange, typesOf } from './workbooks.service.ts';
@@ -177,6 +177,17 @@ async function stepTools(deps: WorkspaceDeps, ctx: Context, doc: PipelineDocumen
 }
 
 type Keyed = Context & Pick<HandlerContext, 'idempotencyKey'>;
+
+/** ENG-624: how a preview's code steps ran, each step's last run (a what-if preview runs the steps twice). */
+function codeRuns(): { note: (step: number, trace: RunTrace) => void; list: () => CodeRunView[] } {
+  const byStep = new Map<number, CodeRunView>();
+  return {
+    note: (step, trace) => byStep.set(step, {
+      step, backend: trace.backend, language: trace.language, runtime: trace.runtime, ms: trace.ms, compileMs: trace.compileMs ?? null, attempts: trace.attempts,
+    }),
+    list: () => [...byStep.values()].sort((a, b) => a.step - b.step),
+  };
+}
 const notFound = () => new AppError('not_found', 'no such pipeline', { code: 'workspace.pipeline_not_found' });
 const stale = () => new AppError('conflict', 'the pipeline changed since you read it', { code: 'workspace.pipeline_stale' });
 const refuse = (message: string, code: string) => new AppError('validation', message, { code });
@@ -456,11 +467,12 @@ export async function preview(deps: WorkspaceDeps, ctx: Context, id: string, dra
     : await deps.services.call(readBranchOverlay, { params: { branchId } }, { request: ctx.request, correlationId: ctx.correlationId });
   const first = doc.inputs[0]!.id;
   const sampled: Sampled[] = [];
-  const tools = await stepTools(deps, ctx, doc, { pipelineId: id, sampled });
+  const ran = codeRuns();
+  const tools = { ...await stepTools(deps, ctx, doc, { pipelineId: id, sampled }), onCodeRun: ran.note };
   try {
     if (overlay === undefined) {
       const out = await runStepsWith(read.tables, first, doc.steps, compile, tools);
-      return { columns: out.columns, rows: out.rows.slice(0, 100), total: out.rows.length, inputs: read.inputs, failedStep: null, whatIf: null, sampled };
+      return { columns: out.columns, rows: out.rows.slice(0, 100), total: out.rows.length, inputs: read.inputs, failedStep: null, whatIf: null, sampled, codeRuns: ran.list() };
     }
     // The same steps over the inputs now and as the branch would leave them, compared row by row.
     const baseline = await runStepsWith(read.tables, first, doc.steps, compile, tools);
@@ -482,9 +494,10 @@ export async function preview(deps: WorkspaceDeps, ctx: Context, id: string, dra
       },
       // Each step's sampling as the branch's rows had it (the baseline's came first).
       sampled: [...new Map(sampled.map((x) => [x.step, x])).values()],
+      codeRuns: ran.list(),
     };
   } catch (error) {
-    if (error instanceof StepError) return { columns: [], rows: [], total: 0, inputs: read.inputs, failedStep: { step: error.step, message: error.message }, whatIf: null, sampled: [] };
+    if (error instanceof StepError) return { columns: [], rows: [], total: 0, inputs: read.inputs, failedStep: { step: error.step, message: error.message }, whatIf: null, sampled: [], codeRuns: ran.list() };
     throw error;
   }
 }
@@ -494,11 +507,12 @@ export async function previewDocument(deps: WorkspaceDeps, ctx: Context, doc: Pi
   await checkDocument(deps, ctx, doc);
   const read = await readInputs(deps, ctx, doc);
   const sampled: Sampled[] = [];
+  const ran = codeRuns();
   try {
-    const out = await runStepsWith(read.tables, doc.inputs[0]!.id, doc.steps, compile, await stepTools(deps, ctx, doc, { sampled, previewRows }));
-    return { columns: out.columns, rows: out.rows.slice(0, 100), total: out.rows.length, inputs: read.inputs, failedStep: null, whatIf: null, sampled };
+    const out = await runStepsWith(read.tables, doc.inputs[0]!.id, doc.steps, compile, { ...await stepTools(deps, ctx, doc, { sampled, previewRows }), onCodeRun: ran.note });
+    return { columns: out.columns, rows: out.rows.slice(0, 100), total: out.rows.length, inputs: read.inputs, failedStep: null, whatIf: null, sampled, codeRuns: ran.list() };
   } catch (error) {
-    if (error instanceof StepError) return { columns: [], rows: [], total: 0, inputs: read.inputs, failedStep: { step: error.step, message: error.message }, whatIf: null, sampled: [] };
+    if (error instanceof StepError) return { columns: [], rows: [], total: 0, inputs: read.inputs, failedStep: { step: error.step, message: error.message }, whatIf: null, sampled: [], codeRuns: ran.list() };
     throw error;
   }
 }

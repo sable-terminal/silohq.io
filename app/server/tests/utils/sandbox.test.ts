@@ -236,6 +236,15 @@ describe('the runner (ENG-629)', () => {
     }
   });
 
+  test('what Python tries to reach outside itself is recorded with the run, though nothing is there to reach', async () => {
+    const r = await runSandboxed('python', 'import socket\ndef main(x):\n    for f in (lambda: open("/etc/passwd"), lambda: open("/opt/x", "w"), lambda: socket.socket()):\n        try:\n            f()\n        except Exception:\n            pass\n    return 1\n', null);
+    assert.equal(ok(r), 1);
+    assert.equal(r.trace?.backend, 'webassembly');
+    assert.deepEqual(r.trace?.attempts, [{ kind: 'file', detail: 'read /etc/passwd' }, { kind: 'file', detail: 'write /opt/x' }, { kind: 'network', detail: 'open a socket' }]);
+    const plain = await runSandboxed('python', 'import json, statistics, datetime\ndef main(x):\n    return statistics.mean([1, 2, 3])\n', null);
+    assert.deepEqual(plain.trace?.attempts, [], 'the standard library loading is not reaching out');
+  });
+
   test('a runner pod that cannot be reached is the platform\'s failure: it is thrown, not blamed on the code', async () => {
     useSandboxRunner('http://127.0.0.1:9');
     try {

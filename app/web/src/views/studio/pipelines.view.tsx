@@ -39,6 +39,8 @@ import { draftNotes, type TableDraftNotes } from './tableDraft.view.ts';
 import { STEP_LABEL, Steps } from './steps.view.tsx';
 import styles from './studio.view.module.css';
 import { Tutorial } from '../tutorial.view.tsx';
+import { COMPILED_LANGUAGES, LANGUAGE_NAMES } from '../../../../server/src/utils/codeLanguages.util.ts';
+import type { CodeRunView } from '../../../../server/src/contracts/workspace/pipeline.contract.ts';
 
 type Pipeline = Output<'getPipeline'>;
 type Doc = Pipeline['document'];
@@ -547,6 +549,14 @@ function PreviewPanel({ pipelineId, doc, edited }: { pipelineId: string; doc: Do
         <>
           {shown.inputs.filter((i) => i.refused !== null).map((i) => <Banner key={i.id} tone="info" title={`${i.id} was not read for you`}>{i.refused}</Banner>)}
           <p className={styles.muted}>{shown.inputs.map((i) => `${i.id}: ${formatNumber(i.rows)} rows${i.truncated ? ' (cut at its limit)' : ''}${i.withheld > 0 ? `, ${plural(i.withheld, 'column')} withheld` : ''}`).join('; ')}</p>
+          {shown.codeRuns.map((r) => (
+            <p key={`ran-${r.step}`} className={styles.muted} data-code-run={r.step}>{ranWords(r)}</p>
+          ))}
+          {shown.codeRuns.filter((r) => r.attempts.length > 0).map((r) => (
+            <Banner key={`reached-${r.step}`} tone="warn" title={`Step ${r.step}'s code tried to reach outside itself`}>
+              {`It tried to ${r.attempts.map((a) => a.detail).join('; ')}. Nothing of Silo's or yours is there to reach: its sandbox holds none of it, and each attempt is recorded.`}
+            </Banner>
+          ))}
           {shown.sampled.map((x) => (
             <Banner key={x.step} tone="info" title={`Step ${x.step}: Silo's AI has read ${formatNumber(x.read)} of ${plural(x.of, 'row')}`}>
               The other rows&apos; values are empty in this preview, and so is anything worked out from them after it. A run reads every row.
@@ -583,6 +593,17 @@ function PreviewPanel({ pipelineId, doc, edited }: { pipelineId: string; doc: Do
     </div>
   );
 }
+
+const duration = (ms: number): string => (ms < 1_000 ? `${formatNumber(ms)} ms` : `${(ms / 1_000).toFixed(1)} s`);
+
+/** ENG-624: where a code step ran and how long it took, in a sentence. */
+function ranWords(r: CodeRunView): string {
+  const where = r.backend === 'container' ? `in Silo's container tier (${r.runtime})`
+    : COMPILED.has(r.language) ? `compiled to WebAssembly (${r.runtime})` : `in Silo's sandbox (${r.runtime})`;
+  const compiled = r.compileMs !== null ? `, compiled in ${duration(r.compileMs)},` : '';
+  return `Step ${r.step}: ${LANGUAGE_NAMES[r.language]}, run ${where}${compiled} ${duration(r.ms)} in all.`;
+}
+const COMPILED = new Set<string>(COMPILED_LANGUAGES);
 
 /** Its schedule (D241): set, changed, resumed after a pause, or removed; when it runs next. */
 function ScheduleEditor({ pipeline, edited }: { pipeline: Pipeline; edited: boolean }) {

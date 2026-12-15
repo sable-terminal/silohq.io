@@ -111,9 +111,19 @@ The reason: Node is built without V8's own sandbox, so inside a process the only
 - **Python that imports an approved library** (numpy, SciPy, pandas, scikit-learn, statsmodels, OR-Tools, HiGHS, NetworkX, SimPy) runs in the container tier:
   - a fresh CPython for each run, in its own session;
   - limits on memory, CPU and time;
-  - its clock the run's moment (`time.time`, `datetime`'s now and today), and `random` and numpy seeded.
+  - its clock starts at the run's moment, to the second, and runs on (so `time.sleep` works). libfaketime sets it below Python, so every library reads it, pandas included; replacing `datetime`'s classes in Python crashed pandas' compiled code;
+  - `random` and numpy seeded;
+  - what the code or a child process prints goes to its log, never into its answer.
 
-  Other Python still runs in the sandbox runner.
+  Other Python still runs in the sandbox runner, where the clock stands at the run's moment.
+- **What code tries to reach outside itself is recorded.** A Python audit hook in both tiers notes:
+  - reading a file outside the interpreter, or writing outside `/tmp`;
+  - a socket or a name lookup;
+  - starting a process;
+  - loading a native library from outside the interpreter.
+
+  A compiled module's socket calls are noted too, though WASI gives it neither files nor sockets. Each attempt is refused, or harmless where it runs. It is returned in the run's trace and logged by the process as `code.reached_out`, by kind and count only.
+
 - **The images** are in `images/compute/`, built by `npm run compute:images`. Both are pinned by digest and fetch nothing at run time, so they run air-gapped once mirrored.
   - `python.Dockerfile` installs only `requirements.lock`, where every file's hash is checked; `npm run compute:lock` re-resolves it from `requirements.in`.
   - `toolchains.Dockerfile` holds Rust with its crates (`rust/Cargo.lock`), Debian's clang 19 with the WASI libraries, cJSON (checked by hash) and Go, with its standard library prebuilt.
@@ -125,6 +135,20 @@ The reason: Node is built without V8's own sandbox, so inside a process the only
     - Processes sharing one OS process share its containers.
   - **`COMPUTE_TIER=remote`** (a cell): the cell's compute pods, `computeRunner.py --listen 8080`, at `COMPUTE_PYTHON_URL` and `COMPUTE_TOOLCHAIN_URL`. They are isolated as the sandbox runner pods are: their own node pool, gVisor, no token or Secret, ingress only from Silo's services, no egress. Production refuses Docker.
   - **Unset:** such code is refused with the reason, and the person can use another language or no library.
+- **A cell's sandbox objects** (`src/infra/sandboxPods.infra.ts`) are printed as one List by `npm run cell:sandbox-manifests`, for `kubectl apply -f -`, with the three URLs to configure. The images go in `SERVER_IMAGE`, `COMPUTE_PYTHON_IMAGE` and `COMPUTE_TOOLCHAIN_IMAGE`, each refused unless pinned by digest. The objects:
+  - a `silo-sandbox` namespace under the restricted Pod Security standard;
+  - a Deployment and a Service for each of the sandbox runner (`node sandboxRunner.ts --listen 8080`, from the server image), `compute-python` and `compute-toolchains`;
+  - a NetworkPolicy letting in only Silo's services' namespace on port 8080, and letting nothing out (not even DNS).
+
+  Each pod:
+  - runs under `SANDBOX_RUNTIME_CLASS` (`gvisor`, GKE Sandbox's, by default);
+  - has no service account token, no service links, and no Secret, ConfigMap or environment of Silo's;
+  - runs as user 1000 on a read-only root with a bounded `/tmp`, with no capabilities and the runtime's seccomp profile;
+  - is probed at `/healthz`.
+
+  `tests/infra/sandboxPods.test.ts` holds all of this.
+- **An air-gapped cell** mirrors the two compute images with `npm run compute:save`, a `docker save` of both. The archive is loaded or pushed into the cell's own registry, and the manifests name the images by digest. Nothing in the tier reaches out at run time: every Docker run here has `--network none`, and the pods have no egress.
+- **Not yet in a release:** a release names one image per service, and the sandbox runner and compute images are not services. Until Fleet's release format carries them (ENG-630), they are applied with the manifests above, and must be re-applied with each release so the runner matches the server.
 
 ## Auth and credential
 

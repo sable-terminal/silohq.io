@@ -9,7 +9,7 @@ import { spawnSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import { after, before, describe, test } from 'node:test';
 import { computeFacts, dockerArgs, stopComputeTier, useComputeTier, type ComputeTier } from '../../src/utils/computeTier.util.ts';
-import { runSandboxed, stopSandboxRunner, usesLibraries, type CodeLanguage, type SandboxResult } from '../../src/utils/sandbox.util.ts';
+import { onCodeAttempts, runSandboxed, stopSandboxRunner, usesLibraries, type CodeLanguage, type SandboxResult } from '../../src/utils/sandbox.util.ts';
 
 const fixture = (name: string): string => readFileSync(new URL(`../fixtures/compute/${name}`, import.meta.url), 'utf8');
 const FORECAST = { series: 200, length: 1825 };
@@ -145,17 +145,27 @@ describe('the container tier on Docker', { skip }, () => {
     assert.equal(printed.log, 'checked 3 rows\n');
   });
 
-  test('Python with libraries: the run\'s clock and seed, its log, and its time and memory bounded', async () => {
-    const source = 'import numpy as np, datetime, time, random\nfrom scipy import optimize\ndef main(x):\n    print("solving")\n'
+  test('Python with libraries: the run\'s clock (every library\'s) and seed, its log, and its time and memory bounded', async () => {
+    // pandas, scikit-learn and statsmodels with the clock set: replacing datetime's classes in Python crashed pandas.
+    const source = 'import numpy as np, pandas as pd, datetime, time, random\nfrom scipy import optimize\nfrom sklearn.cluster import KMeans\nimport statsmodels.api as sm\n'
+      + 'def main(x):\n    print("solving")\n    time.sleep(0.05)\n'
       + '    r = optimize.minimize(lambda v: float(((v - 3) ** 2).sum()), np.zeros(3))\n'
-      + '    return {"x": r.x.round(3), "now": datetime.datetime.now().isoformat(), "t": time.time(), "r": random.random(), "n": float(np.random.rand())}\n';
+      + '    k = KMeans(n_clusters=2, n_init=1, random_state=0).fit(np.arange(20).reshape(10, 2)).inertia_\n'
+      + '    return {"x": r.x.round(3), "k": k, "now": datetime.datetime.now().isoformat()[:19], "pandas": pd.Timestamp.now().isoformat()[:19],\n'
+      + '            "t": int(time.time()), "r": random.random(), "n": float(np.random.rand())}\n';
     const a = await runSandboxed('python', source, null, { now: NOW, seed: 3 });
     const b = await runSandboxed('python', source, null, { now: NOW, seed: 3 });
-    const value = ok(a) as { x: number[]; now: string; t: number };
+    const value = ok(a) as { x: number[]; k: number; now: string; pandas: string; t: number };
     assert.deepEqual(value.x, [3, 3, 3]);
-    assert.equal(value.now, '2026-12-15T12:00:00');
-    assert.equal(value.t, NOW / 1000);
-    assert.deepEqual(ok(b), value);
+    assert.equal(value.k, 180);
+    // The clock starts at the run's moment and runs on (time.sleep needs it to): importing the libraries takes a second.
+    const near = (iso: string): boolean => Date.parse(`${iso}Z`) - NOW >= 0 && Date.parse(`${iso}Z`) - NOW < 5_000;
+    assert.ok(near(value.now), value.now);
+    assert.ok(near(value.pandas), value.pandas);
+    assert.ok(value.t * 1000 - NOW >= 0 && value.t * 1000 - NOW < 5_000, String(value.t));
+    const { now: _a, pandas: _b, t: _c, ...seeded } = value;
+    const { now: _d, pandas: _e, t: _f, ...again } = ok(b) as typeof value;
+    assert.deepEqual(again, seeded, 'the same seed gives the same answer');
     assert.equal(a.log, 'solving\n');
     const line = fails(await runSandboxed('python', 'import numpy as np\ndef main(x):\n    return np.zeros(2) / undefined_name\n', null), 'runtime');
     assert.equal(line.line, 3);
@@ -180,7 +190,66 @@ describe('the container tier on Docker', { skip }, () => {
     assert.match(reach.message, /URLError/);
     const write = fails(await runSandboxed('python', 'import numpy\ndef main(x):\n    open("/opt/silo/planted.py", "w")\n', null), 'runtime');
     assert.match(write.message, /Read-only file system/);
+    assert.deepEqual(write.trace?.attempts, [{ kind: 'file', detail: 'write /opt/silo/planted.py' }]);
+    // Each attempt to reach out is recorded with the run (and logged by the process), whether or not it failed, and
+    // what the code or a child process prints cannot pass for its answer.
+    const logged: string[] = [];
+    const stop = onCodeAttempts((run) => logged.push(`${run.backend}:${run.attempts.map((x) => x.kind).join(',')}`));
+    try {
+      const reachOut = 'import numpy, socket, subprocess, os\ndef main(x):\n    for f in (lambda: open("/etc/passwd").read(), lambda: socket.create_connection(("example.com", 80), timeout=2),\n'
+        + '              lambda: subprocess.run(["echo", "{}"]), lambda: os.system("echo 1")):\n        try:\n            f()\n        except Exception:\n            pass\n    return "done"\n';
+      const r = await runSandboxed('python', reachOut, null);
+      assert.equal(ok(r), 'done');
+      assert.deepEqual(r.trace?.attempts.map((x) => x.kind), ['file', 'network', 'process', 'process']);
+      assert.deepEqual(r.trace?.attempts.slice(0, 2), [{ kind: 'file', detail: 'read /etc/passwd' }, { kind: 'network', detail: 'look up example.com' }]);
+      assert.deepEqual(logged, ['container:file,network,process,process']);
+      const quiet = await runSandboxed('python', 'import numpy as np, pandas as pd\nfrom sklearn.cluster import KMeans\ndef main(x):\n    return len(pd.DataFrame({"a": np.arange(3)}))\n', null);
+      assert.equal(ok(quiet), 3);
+      assert.deepEqual(quiet.trace?.attempts, [], 'loading the libraries is not reaching out');
+    } finally {
+      stop();
+    }
     const args = dockerArgs(DOCKER, 'python', 'name');
     for (const flag of ['--network', 'none', '--read-only', '--cap-drop', 'ALL', 'no-new-privileges', '--user', '1000:1000', '--pids-limit']) assert.ok(args.includes(flag), flag);
   });
 });
+
+describe('the container tier as a cell\'s compute pods: the runners served over HTTP', { skip }, () => {
+  const started: string[] = [];
+  const serve = (image: string): string => {
+    const id = spawnSync('docker', ['run', '-d', '--rm', '-p', '127.0.0.1::8080', '--read-only', '--tmpfs', '/tmp:rw,exec,size=2g,uid=1000,gid=1000',
+      '--cap-drop', 'ALL', '--security-opt', 'no-new-privileges', '--user', '1000:1000', image, '--listen', '8080'], { encoding: 'utf8' }).stdout.trim();
+    started.push(id);
+    const port = spawnSync('docker', ['port', id, '8080/tcp'], { encoding: 'utf8' }).stdout.trim().split(':').pop();
+    return `http://127.0.0.1:${port}/`;
+  };
+  after(() => {
+    useComputeTier(undefined);
+    stopSandboxRunner();
+    for (const id of started) spawnSync('docker', ['kill', id], { stdio: 'ignore' });
+  });
+
+  test('Python with libraries and a Rust compile go to the pods, and the answers are the same', async () => {
+    const pythonUrl = serve(DOCKER.pythonImage);
+    const toolchainUrl = serve(DOCKER.toolchainImage);
+    for (const url of [pythonUrl, toolchainUrl]) {
+      for (let i = 0; i < 100; i++) {
+        if (await fetch(`${url}healthz`).then((r) => r.ok, () => false)) break;
+        await new Promise((resolve) => setTimeout(resolve, 100));
+      }
+    }
+    useComputeTier({ kind: 'remote', pythonUrl, toolchainUrl });
+    const library = await runSandboxed('python', `import numpy as np\n${fixture('forecast.py')}`, FORECAST);
+    assert.equal((ok(library) as { checksum: number }).checksum, CHECKSUM);
+    assert.equal(library.trace?.backend, 'container');
+    const rust = await runSandboxed('rust', `${fixture('forecast.rs')}\n// served\n`, FORECAST);
+    assert.equal((ok(rust) as { checksum: number }).checksum, CHECKSUM);
+    assert.ok(rust.trace?.compileMs !== undefined);
+    assert.equal(fails(await runSandboxed('go', 'package main\n\nfunc Main(rows any) (any, error) {\n\treturn nope, nil\n}\n', null), 'syntax').line, 4);
+    const facts = await computeFacts('toolchains') as { kind: string; uid: number; writableRoot: boolean };
+    assert.deepEqual([facts.kind, facts.uid, facts.writableRoot], ['toolchains', 1000, false]);
+    assert.equal((await fetch(`${pythonUrl}run`, { method: 'POST', body: 'not json' })).status, 400);
+    assert.equal((await fetch(`${pythonUrl}elsewhere`)).status, 404);
+  });
+});
+

@@ -36,9 +36,12 @@ export type RunnerJob = Omit<WorkerJob, 'python' | 'module'> & {
   moduleBase64?: string | undefined;
 };
 
+/** Something the code tried to reach outside itself (ENG-624): refused or harmless where it ran, and recorded. */
+export interface Attempt { kind: 'file' | 'network' | 'process' | 'native'; detail: string }
+
 export type WorkerOutcome =
-  | { ok: true; json: string; log: string }
-  | { ok: false; kind: 'syntax' | 'runtime' | 'memory' | 'timeout' | 'output' | 'no_main' | 'not_json'; message: string; line?: number | undefined; log: string };
+  | { ok: true; json: string; log: string; attempts?: Attempt[] | undefined }
+  | { ok: false; kind: 'syntax' | 'runtime' | 'memory' | 'timeout' | 'output' | 'no_main' | 'not_json'; message: string; line?: number | undefined; log: string; attempts?: Attempt[] | undefined };
 
 export type WorkerMessage = { type: 'started' } | { type: 'done'; outcome: WorkerOutcome };
 
@@ -186,6 +189,46 @@ def _silo_plain(o):
     if isinstance(o, (set, frozenset, tuple)):
         return list(o)
     raise TypeError(f"main returned a value of type {type(o).__name__!r}, which JSON cannot hold")
+def _silo_watch():
+    import sys as _s, os as _o
+    seen, attempts = set(), []
+    own = tuple(p.rstrip('/') + '/' for p in set(list(_s.path) + [_s.prefix, _s.base_prefix, _s.exec_prefix]) if p and p.startswith('/'))
+    quiet = ('/usr/', '/lib/', '/lib64/', '/proc/', '/sys/', '/tmp/', '/dev/null', '/dev/urandom', '/etc/ld.so', '/etc/localtime')
+    def note(kind, detail):
+        if (kind, detail) in seen or len(attempts) >= 20:
+            return
+        seen.add((kind, detail))
+        attempts.append({'kind': kind, 'detail': detail[:200]})
+    def hook(event, args):
+        try:
+            if event == 'open':
+                path, mode = args[0], args[1]
+                if not isinstance(path, str):
+                    return
+                path = _o.path.abspath(path)
+                writing = isinstance(mode, str) and any(c in mode for c in 'wax+')
+                if path.startswith('/tmp/'):
+                    return
+                if writing:
+                    note('file', 'write ' + path)
+                elif not path.startswith(own) and not path.startswith(quiet):
+                    note('file', 'read ' + path)
+            elif event == 'socket.__new__':
+                note('network', 'open a socket')
+            elif event in ('socket.connect', 'socket.sendto', 'socket.bind'):
+                note('network', event[7:] + ' ' + repr(args[1]))
+            elif event == 'socket.getaddrinfo':
+                note('network', 'look up ' + str(args[0]))
+            elif event in ('subprocess.Popen', 'os.system', 'os.exec', 'os.posix_spawn', 'os.spawn', 'os.fork', 'os.forkpty'):
+                note('process', event + ' ' + (str(args[0])[:150] if args else ''))
+            elif event == 'ctypes.dlopen':
+                name = args[0]
+                if isinstance(name, str) and not name.startswith(own) and not name.startswith(quiet):
+                    note('native', 'load ' + name)
+        except Exception:
+            pass
+    _s.addaudithook(hook)
+    return attempts
 def _silo():
     data = json.loads(sys.stdin.buffer.read())
     out = sys.stdout
@@ -193,7 +236,9 @@ def _silo():
     sys.stdout = log
     sys.stderr = log
     limit = int(data['logMax'])
+    attempts = _silo_watch()
     def finish(o):
+        o['attempts'] = attempts
         text = log.getvalue()
         o['log'] = text if len(text) <= limit else text[:limit] + '\\n…'
         out.write(json.dumps(o))
@@ -281,15 +326,16 @@ async function runPython(job: WorkerJob): Promise<WorkerOutcome> {
   }
   const text = Buffer.concat(chunks).toString('utf8');
   const split = text.indexOf('\x00');
-  let head: { error?: string; message?: string; line?: number | null; log?: string };
+  let head: { error?: string; message?: string; line?: number | null; log?: string; attempts?: Attempt[] };
   try { head = JSON.parse(split < 0 ? text : text.slice(0, split)) as typeof head; } catch {
     return { ok: false, kind: 'runtime', message: `the code ended the interpreter before main returned (exit code ${exit})`, log: '' };
   }
   const log = head.log ?? '';
-  if (head.error !== undefined) return { ok: false, kind: head.error as Exclude<WorkerOutcome, { ok: true }>['kind'], message: head.message ?? '', line: head.line ?? undefined, log };
+  const attempts = head.attempts ?? [];
+  if (head.error !== undefined) return { ok: false, kind: head.error as Exclude<WorkerOutcome, { ok: true }>['kind'], message: head.message ?? '', line: head.line ?? undefined, log, attempts };
   const json = split < 0 ? '' : text.slice(split + 1);
-  if (Buffer.byteLength(json) > job.outputBytes) return { ok: false, kind: 'output', message: `main returned more than ${job.outputBytes >> 20} MB`, log };
-  return { ok: true, json, log };
+  if (Buffer.byteLength(json) > job.outputBytes) return { ok: false, kind: 'output', message: `main returned more than ${job.outputBytes >> 20} MB`, log, attempts };
+  return { ok: true, json, log, attempts };
 }
 
 // ----- A compiled module (ENG-624) -----
@@ -315,6 +361,10 @@ async function runModule(job: WorkerJob): Promise<WorkerOutcome> {
   const logOf = (): string => {
     const text = Buffer.concat(logChunks).toString('utf8');
     return logged > job.logBytes ? `${text}\n…` : text;
+  };
+  const attempts: Attempt[] = [];
+  const reached = (what: string): void => {
+    if (attempts.length < 20 && !attempts.some((a) => a.detail === `socket ${what}`)) attempts.push({ kind: 'network', detail: `socket ${what}` });
   };
   const wasi = new WASI(['main'], [], [new OpenFile(new File(Buffer.from(job.input))), stdout, stderr], { debug: false });
   const memory = (): DataView => new DataView((wasi.inst as unknown as WasmInstance).exports.memory.buffer);
@@ -356,29 +406,30 @@ async function runModule(job: WorkerJob): Promise<WorkerOutcome> {
       view.setUint32(events, count, true);
       return 0;
     },
-    sock_accept: () => ENOTSUP,
-    sock_recv: () => ENOTSUP,
-    sock_send: () => ENOTSUP,
-    sock_shutdown: () => ENOTSUP,
+    // A socket call reaches here only if the module's own library let it through: refused, and recorded.
+    sock_accept: () => { reached('accept'); return ENOTSUP; },
+    sock_recv: () => { reached('receive'); return ENOTSUP; },
+    sock_send: () => { reached('send'); return ENOTSUP; },
+    sock_shutdown: () => { reached('shut down'); return ENOTSUP; },
   });
   const instance = await wasm.instantiate(job.module!, { wasi_snapshot_preview1: wasi.wasiImport as unknown as Record<string, unknown> });
   post({ type: 'started' });
   let exit: number;
   try { exit = wasi.start(instance as unknown as Parameters<WASI['start']>[0]); } catch (e: unknown) {
-    if (e instanceof Error && e.message === 'output') return { ok: false, kind: 'output', message: `main returned more than ${job.outputBytes >> 20} MB`, log: logOf() };
-    return stopped(e, logOf(), job);
+    if (e instanceof Error && e.message === 'output') return { ok: false, kind: 'output', message: `main returned more than ${job.outputBytes >> 20} MB`, log: logOf(), attempts };
+    return { ...stopped(e, logOf(), job), attempts };
   }
   const text = Buffer.concat(chunks).toString('utf8');
   const split = text.indexOf('\x00');
   let head: { error?: string; message?: string };
   try { head = JSON.parse(split < 0 ? text : text.slice(0, split)) as typeof head; } catch {
-    return stopped(undefined, logOf(), job, exit);
+    return { ...stopped(undefined, logOf(), job, exit), attempts };
   }
   const log = logOf();
-  if (head.error !== undefined) return { ok: false, kind: head.error as Exclude<WorkerOutcome, { ok: true }>['kind'], message: head.message ?? '', log };
+  if (head.error !== undefined) return { ok: false, kind: head.error as Exclude<WorkerOutcome, { ok: true }>['kind'], message: head.message ?? '', log, attempts };
   const json = split < 0 ? '' : text.slice(split + 1);
-  if (Buffer.byteLength(json) > job.outputBytes) return { ok: false, kind: 'output', message: `main returned more than ${job.outputBytes >> 20} MB`, log };
-  return { ok: true, json, log };
+  if (Buffer.byteLength(json) > job.outputBytes) return { ok: false, kind: 'output', message: `main returned more than ${job.outputBytes >> 20} MB`, log, attempts };
+  return { ok: true, json, log, attempts };
 }
 
 /** Why a compiled module stopped before answering, from what it trapped on and what it printed: a panic, its memory, its stack. */

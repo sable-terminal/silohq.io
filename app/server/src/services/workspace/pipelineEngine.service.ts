@@ -41,7 +41,7 @@
 //   state it or where the row has no text; a value the AI gives that is not of its type is empty too.
 
 import { readableText } from '../../utils/readableText.util.ts';
-import type { CodeLanguage, RunCode, SandboxResult } from '../../utils/sandbox.util.ts';
+import type { CodeLanguage, RunCode, RunTrace, SandboxResult } from '../../utils/sandbox.util.ts';
 import type { Solve } from '../../utils/solver.util.ts';
 import { COMPILED_LANGUAGES, ENTRY_NAMES } from '../../utils/codeLanguages.util.ts';
 
@@ -83,7 +83,11 @@ export type ReadText = (step: { from: readonly string[]; fields: readonly Extrac
 export type { RunCode, Solve };
 
 /** What the steps that reach outside the table use: the solver (optimise), the sandbox (code) and Silo's AI (extract). */
-export interface StepTools { solve?: Solve | undefined; code?: RunCode | undefined; extract?: ReadText | undefined }
+export interface StepTools {
+  solve?: Solve | undefined; code?: RunCode | undefined; extract?: ReadText | undefined;
+  /** ENG-624: told how each code step ran (where, on what, how long, what it tried to reach), for a preview to show. */
+  onCodeRun?: ((step: number, trace: RunTrace) => void) | undefined;
+}
 
 /** A code step returns at most this many columns. */
 export const MAX_CODE_COLUMNS = 500;
@@ -200,7 +204,7 @@ export async function runStepsWith(inputs: ReadonlyMap<string, Table>, first: st
     const s = steps[i];
     if (s !== undefined && s.op !== 'code' && s.op !== 'extract') continue;
     t = applySteps(t, inputs, steps.slice(from, i), from, compile, tools.solve);
-    if (s?.op === 'code') t = await codeStep(t, s, i + 1, tools.code);
+    if (s?.op === 'code') t = await codeStep(t, s, i + 1, tools.code, tools.onCodeRun);
     else if (s?.op === 'extract') t = await extractStep(t, s, i + 1, tools.extract);
     from = i + 1;
   }
@@ -338,9 +342,10 @@ function codeFailure(r: Extract<SandboxResult, { ok: false }>, seconds: number, 
   return printed === '' ? why : `${why} (it printed last: ${printed.length > 500 ? `…${printed.slice(-500)}` : printed})`;
 }
 
-async function codeStep(t: Table, s: Extract<Step, { op: 'code' }>, step: number, code: RunCode | undefined): Promise<Table> {
+async function codeStep(t: Table, s: Extract<Step, { op: 'code' }>, step: number, code: RunCode | undefined, onRun?: StepTools['onCodeRun']): Promise<Table> {
   if (code === undefined) throw new StepError(step, 'code runs only where its sandbox is available');
   const result = await code(s.language, s.source, t.rows.map((r) => record(t.columns, r)), { limits: { timeMs: s.seconds * 1000 } });
+  if (result.trace !== undefined) onRun?.(step, result.trace);
   if (!result.ok) throw new StepError(step, codeFailure(result, s.seconds, s.language));
   return tableFrom(result.value, step);
 }

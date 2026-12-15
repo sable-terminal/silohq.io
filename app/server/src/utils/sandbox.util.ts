@@ -32,7 +32,8 @@
 //   Go func Main(input any) (any, error) in package main; C cJSON *main(const cJSON *input), with cJSON and
 //   silo_fail; C++ json main(const json &input), with nlohmann's json and silo_fail.
 // - Python that imports an approved library (COMPUTE_LIBRARIES, codeLanguages.util.ts): run in the container tier, a fresh CPython with
-//   the libraries, under the same limits, its clock the run's moment and its random numbers seeded.
+//   the libraries, under the same limits, its clock starting at the run's moment (to the second) and its random numbers seeded.
+// What the code tries to reach outside itself (a file, the network, a process, a native library) is recorded in the trace.
 // Every answer carries a trace: where it ran, on what, and how long it took.
 
 import { fork, type ChildProcess } from 'node:child_process';
@@ -43,7 +44,9 @@ import { fileURLToPath } from 'node:url';
 import { COMPILED_LANGUAGES, LANGUAGE_NAMES, usesLibraries, type CodeLanguage, type CompiledLanguage } from './codeLanguages.util.ts';
 import { compileInContainer, ComputeUnavailable, runInContainer, type CompileOutcome } from './computeTier.util.ts';
 import type { RunnerFacts, RunnerReply, RunnerRequest } from './sandboxRunner.util.ts';
-import type { RunnerJob, WorkerOutcome } from './sandboxWorker.util.ts';
+import type { Attempt, RunnerJob, WorkerOutcome } from './sandboxWorker.util.ts';
+
+export type { Attempt } from './sandboxWorker.util.ts';
 
 export { CODE_LANGUAGES, COMPILED_LANGUAGES, COMPUTE_LIBRARIES, usesLibraries, type CodeLanguage } from './codeLanguages.util.ts';
 
@@ -83,6 +86,18 @@ export interface RunTrace {
   /** The whole run, from handing it over to its answer. */
   ms: number;
   peakMemoryBytes?: number | undefined;
+  /** What the code tried to reach outside itself: refused or harmless where it ran, and recorded (ENG-624). */
+  attempts: Attempt[];
+}
+
+/** Told of every run whose code tried to reach outside itself (the process logs it; utils/sandbox has no logger). */
+export type AttemptListener = (run: { language: CodeLanguage; backend: RunTrace['backend']; attempts: Attempt[] }) => void;
+const attemptListeners = new Set<AttemptListener>();
+
+/** A listener for code reaching out; returns a function that removes it. */
+export function onCodeAttempts(listener: AttemptListener): () => void {
+  attemptListeners.add(listener);
+  return () => attemptListeners.delete(listener);
 }
 
 export type SandboxResult =
@@ -110,20 +125,20 @@ export const runSandboxed: RunCode = async (language, source, input, options = {
       if (!compiled.outcome.ok) {
         // The compiler's first error, at the person's line; what the compiler printed is not the code's log.
         const c = compiled.outcome;
-        return { ok: false, kind: c.kind, message: c.message, line: c.line, log: '', trace: { backend: 'container', language, runtime: `${LANGUAGE_NAMES[language]} toolchain`, ms: elapsed() } };
+        return { ok: false, kind: c.kind, message: c.message, line: c.line, log: '', trace: { backend: 'container', language, runtime: `${LANGUAGE_NAMES[language]} toolchain`, ms: elapsed(), attempts: [] } };
       }
       const module = compiled.outcome;
       outcome = await runInRunner({ ...base, language: 'wasi', source: '', moduleBase64: module.module, lineOffset: module.lineOffset, sourceFile: SOURCE_FILES[language] });
       trace = { backend: 'webassembly', language, runtime: module.toolchain ?? LANGUAGE_NAMES[language], moduleSha256: module.sha256,
-        compileMs: compiled.fresh ? module.trace?.compileMs : undefined, ms: elapsed() };
+        compileMs: compiled.fresh ? module.trace?.compileMs : undefined, ms: elapsed(), attempts: [] };
     } else if (language === 'python' && usesLibraries(source)) {
       const ran = await runInContainer({ ...base, language, source });
       outcome = ran;
       trace = { backend: 'container', language, runtime: `${ran.trace?.runtime ?? 'python'} with the approved libraries`, ms: elapsed(),
-        peakMemoryBytes: ran.trace?.peakMemoryBytes ?? undefined };
+        peakMemoryBytes: ran.trace?.peakMemoryBytes ?? undefined, attempts: [] };
     } else {
       outcome = await runInRunner({ ...base, language, source });
-      trace = { backend: 'webassembly', language, runtime: language === 'python' ? 'CPython 3.12 for WASI' : 'QuickJS', ms: elapsed() };
+      trace = { backend: 'webassembly', language, runtime: language === 'python' ? 'CPython 3.12 for WASI' : 'QuickJS', ms: elapsed(), attempts: [] };
     }
   } catch (error) {
     // The container tier being absent is the code's to work around (no library, another language), so it is said as
@@ -131,6 +146,8 @@ export const runSandboxed: RunCode = async (language, source, input, options = {
     if (error instanceof ComputeUnavailable) return { ok: false, kind: 'runtime', message: error.message, log: '' };
     throw error;
   }
+  trace.attempts = outcome.attempts ?? [];
+  if (trace.attempts.length > 0) for (const listener of attemptListeners) listener({ language, backend: trace.backend, attempts: trace.attempts });
   if (!outcome.ok) return { ok: false, kind: outcome.kind, message: outcome.message, line: outcome.line, log: outcome.log, trace };
   return { ok: true, value: JSON.parse(outcome.json) as unknown, log: outcome.log, trace };
 };
