@@ -217,6 +217,12 @@ const claudeRoute = (role: string, timeoutMs: number, maxOutputTokens: number, e
   auth: { kind: 'api_key_file', file: claudeKeyFile }, timeoutMs, maxOutputTokens, effort,
 });
 const useClaude = claudeKeyFile !== undefined || claudeOnVertex;
+/**
+ * ENG-621: SILO_TRY_FDE=1 runs the AI FDE as a cell does: its orchestrator's passes on (every 5 seconds here), and, with
+ * Claude, its model role on Claude. Off by default: its passes against the stand-in model only add noise to a Silo for
+ * trying pages. The capability tests (tests/capability) need it on.
+ */
+const tryFde = process.env['SILO_TRY_FDE'] === '1';
 // D389: embeddings (search by meaning, a large vocabulary narrowed) on Vertex AI where a project is named: Gemini's
 // embedding model, in London, 1536 dimensions as the cell's vectors are; one text a request.
 const embeddingRoute = vertexProject === undefined ? [] : [{
@@ -241,6 +247,7 @@ const builderModel = selfHostedUrl !== undefined ? [
   claudeRoute('connector_generation', 240_000, 64_000, 'high'), claudeRoute('compile', 120_000, 16_000, process.env['SILO_TRY_CLAUDE_FAST_EFFORT'] ?? 'medium', claudeFastModel),
   claudeRoute('compile_advanced', 180_000, 32_000, 'high'),
   { ...claudeRoute('document_extraction', 180_000, 16_000, 'low', claudeFastModel), documentMediaTypes: ['text/plain', 'application/pdf', 'image/png', 'image/jpeg'] },
+  ...(tryFde ? [claudeRoute('fde', 290_000, 32_000, 'high')] : []),
 ] : vertexProject === undefined ? [] : [
   vertexRoute('connector_generation', 240_000, 65_535), vertexRoute('compile', 120_000, 16_384), vertexRoute('compile_advanced', 120_000, 16_384),
   // D381: values read from records' text (an amount in a receipt email), sent as plain text.
@@ -313,9 +320,9 @@ const r = await startRecognitionCell([
   // The audit log: the relay carries every service's events to the durable bus, audit keeps them.
   { definition: createOutboxRelayService(), name: 'outbox-relay', role: 'test_relay', env: { DURABLE_BUS: 'jetstream', NATS_DURABLE_URL: LOCAL.natsUrl } },
   { definition: createAuditService(), name: 'audit', role: 'test_audit_service', env: { DURABLE_BUS: 'jetstream', NATS_DURABLE_URL: LOCAL.natsUrl } },
-  // Discovery of systems on the network, and the AI FDE (its scheduled passes off: started by hand here).
+  // Discovery of systems on the network, and the AI FDE (its scheduled passes off unless SILO_TRY_FDE=1).
   { definition: createDiscoveryService({ sweep: false }), name: 'discovery' },
-  { definition: createFdeOrchestratorService({ schedule: false }), name: 'fde-orchestrator' },
+  { definition: createFdeOrchestratorService({ schedule: tryFde }), name: 'fde-orchestrator', env: tryFde ? { FDE_TICK_SECONDS: '5' } : {} },
   // An organisation's exit export, into memory.
   { definition: createOrgExportService({ objects: keptStore('exports') }), name: 'org-export', env: { ...s3, OBJECT_BUCKET_FILES: 'silo-test-files' } },
   // Where the organisation's data lives (residency) and moving it to another cell, though there is no other cell here.
