@@ -9,6 +9,7 @@
   },
   "scripts": {
     "start": "node --env-file-if-exists=.env server.ts",
+    "start:sandbox-runner": "node sandboxRunner.ts --listen 8080",
     "db:up": "docker compose up -d --wait db pgbouncer",
     "db:down": "docker compose down",
     "infra:up": "docker compose up -d --wait redis nats vault s3 pubsub gcs",

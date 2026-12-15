@@ -25,6 +25,9 @@
 // can reach (SERVICE_URL_FLEET_CONTROL), they are reported to it every half minute under the
 // process's release, for its release gates.
 //
+// Sandboxed code (ENG-629) goes to the cell's runner pods (SANDBOX_RUNNER_URL), or outside production to a
+// runner this process starts as its own child, stopped with it; never run in this process.
+//
 // Shutdown, on SIGTERM or stop(): readiness fails at once; after drainSeconds the
 // listener closes and in-flight requests get shutdownTimeoutMs to finish; workers are
 // told to stop and awaited; then clients, buses, Redis and the databases close, in that
@@ -51,6 +54,7 @@ import type { ServiceDefinition, ServiceNeeds, Worker } from './infra/service.in
 import { createRequestSignals, type RequestSignals } from './infra/signals.infra.ts';
 import { reportProcessSignals, SIGNAL_REPORTERS } from './contracts/fleet-control/signals.contract.ts';
 import { hostname } from 'node:os';
+import { stopSandboxRunner, useSandboxRunner } from './utils/sandbox.util.ts';
 import { recordRedactionViolation, type Telemetry } from './infra/telemetry.infra.ts';
 import { jsonBody } from './middleware/body.middleware.ts';
 import { refuseBranchReference } from './middleware/branch.middleware.ts';
@@ -262,6 +266,10 @@ export async function runProcess(definitions: readonly ServiceDefinition[], conf
   const closeAll = async (): Promise<void> => {
     for (const resource of opened.reverse()) await resource.close().catch(() => undefined);
   };
+
+  // ENG-629: sandboxed code runs on the cell's runner pods, or this process's own child runner outside production.
+  useSandboxRunner(config.sandbox.runnerUrl, { childAllowed: config.environment !== 'production' });
+  opened.push({ close: async () => stopSandboxRunner() });
 
   try {
     const databases = openDatabases(config.postgres, config.service, union((n) => n.postgres), { logger });

@@ -2,10 +2,16 @@
 // worker thread. What the code may do (compute over its input, print), what it may not (read a
 // file, the environment or the network, run past its time, take more memory than allowed, escape
 // the engine), that the same input always gives the same answer, and that each fault is named.
+// ENG-629: every run is in the sandbox runner, never in this process: a child holding nothing of
+// this process's environment, started again if it stops, or the cell's runner pods over HTTP.
 
 import assert from 'node:assert/strict';
-import { describe, test } from 'node:test';
-import { capMemory, MAX_INPUT_BYTES, runSandboxed, type SandboxResult } from '../../src/utils/sandbox.util.ts';
+import { spawn } from 'node:child_process';
+import { once } from 'node:events';
+import { fileURLToPath } from 'node:url';
+import { after, describe, test } from 'node:test';
+import { capMemory } from '../../src/utils/sandboxHost.util.ts';
+import { MAX_INPUT_BYTES, RUNNER_FLAGS, runSandboxed, sandboxRunnerFacts, stopSandboxRunner, useSandboxRunner, type SandboxResult } from '../../src/utils/sandbox.util.ts';
 
 const ROWS = [{ part: 'A', qty: 3 }, { part: 'B', qty: 5 }];
 const NOW = Date.UTC(2026, 10, 28, 9, 30);
@@ -162,5 +168,80 @@ describe('the boundary', () => {
     assert.deepEqual([...capMemory(bounded, 3)], [0, 0x61, 0x73, 0x6d, 1, 0, 0, 0, 5, 4, 1, 1, 1, 3]);
     assert.throws(() => capMemory(plain, 1), /needs/);
     assert.throws(() => capMemory(Uint8Array.from([0, 0x61, 0x73, 0x6d, 1, 0, 0, 0]), 1), /no memory/);
+  });
+});
+
+describe('the runner (ENG-629)', () => {
+  // What macOS gives every process, whatever its parent passes.
+  const PLATFORM_ONLY = new Set(['__CF_USER_TEXT_ENCODING']);
+  after(() => stopSandboxRunner());
+
+  test('runs happen in another process, given nothing of this one\'s environment, with no network or child processes', async () => {
+    process.env['SILO_TEST_SECRET'] = 'not for the runner';
+    try {
+      assert.equal(ok(await runSandboxed('typescript', 'function main(x) { return x + 1 }', 41)), 42);
+      const facts = await sandboxRunnerFacts();
+      assert.notEqual(facts.pid, process.pid);
+      assert.deepEqual(facts.environment.filter((name) => !PLATFORM_ONLY.has(name)), []);
+      assert.equal(facts.permissionModel, true);
+      assert.notEqual(facts.childProcesses, true);
+      assert.notEqual(facts.network, true);
+    } finally {
+      delete process.env['SILO_TEST_SECRET'];
+    }
+  });
+
+  test('a runner stopped mid-run answers that the sandbox stopped, and the next run starts a fresh one', async () => {
+    const before = (await sandboxRunnerFacts()).pid;
+    const spinning = runSandboxed('python', 'def main(_):\n    while True:\n        pass\n', null, { limits: { timeMs: 30_000 } });
+    await new Promise((resolve) => setTimeout(resolve, 500));
+    stopSandboxRunner();
+    const stopped = fails(await spinning, 'runtime');
+    assert.match(stopped, /sandbox stopped/);
+    assert.equal(ok(await runSandboxed('python', 'def main(x):\n    return x * 2\n', 21)), 42);
+    assert.notEqual((await sandboxRunnerFacts()).pid, before);
+  });
+
+  test('the cell\'s runner pods answer the same runs over HTTP, and refuse what is not a run', async () => {
+    const entry = fileURLToPath(new URL('../../sandboxRunner.ts', import.meta.url));
+    const pod = spawn(process.execPath, [...RUNNER_FLAGS, '--allow-net', entry, '--listen', '0'], { env: {}, stdio: ['ignore', 'ignore', 'pipe'] });
+    try {
+      const [line] = await once(pod.stderr!, 'data') as [Buffer];
+      const port = (JSON.parse(line.toString().split('\n')[0]!) as { port: number }).port;
+      const url = `http://127.0.0.1:${port}`;
+      useSandboxRunner(`${url}/`);
+      assert.equal(ok(await runSandboxed('typescript', 'function main(rows: { qty: number }[]) { return rows.length }', ROWS)), 2);
+      assert.equal(ok(await runSandboxed('python', 'def main(rows):\n    return sum(r["qty"] for r in rows)\n', ROWS)), 8);
+      fails(await runSandboxed('python', 'def main(_):\n    return 1 +\n', null), 'syntax', 2);
+      const facts = await sandboxRunnerFacts();
+      assert.equal(facts.pid, pod.pid);
+      assert.deepEqual(facts.environment.filter((name) => !PLATFORM_ONLY.has(name)), []);
+      assert.equal((await fetch(`${url}/run`, { method: 'POST', body: '{"language":"ruby"}' })).status, 400);
+      assert.equal((await fetch(`${url}/run`, { method: 'POST', body: 'not json' })).status, 400);
+      assert.equal((await fetch(`${url}/elsewhere`)).status, 404);
+      assert.equal((await fetch(`${url}/healthz`)).status, 200);
+    } finally {
+      useSandboxRunner(undefined);
+      pod.kill('SIGKILL');
+    }
+  });
+
+  test('in production a run with no runner configured is refused, never started in a child of the service', async () => {
+    stopSandboxRunner();
+    useSandboxRunner(undefined, { childAllowed: false });
+    try {
+      await assert.rejects(runSandboxed('typescript', 'function main() { return 1 }', null), /no sandbox runner is configured/);
+    } finally {
+      useSandboxRunner(undefined);
+    }
+  });
+
+  test('a runner pod that cannot be reached is the platform\'s failure: it is thrown, not blamed on the code', async () => {
+    useSandboxRunner('http://127.0.0.1:9');
+    try {
+      await assert.rejects(runSandboxed('typescript', 'function main() { return 1 }', null), /could not be reached/);
+    } finally {
+      useSandboxRunner(undefined);
+    }
   });
 });

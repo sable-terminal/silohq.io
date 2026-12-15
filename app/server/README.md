@@ -76,6 +76,24 @@ On SIGTERM:
 
 A failing worker stops the process, so the orchestrator restarts it.
 
+### Sandboxed code runs in the sandbox runner (ENG-629)
+
+A service process never runs sandboxed code itself (D323's TypeScript and Python). It hands each run to the sandbox runner (`sandboxRunner.ts`, `src/utils/sandboxRunner.util.ts`). The runner is a process holding no credentials, no database connection and no secrets, and it runs each piece of code in its own worker thread. `tests/architecture/sandbox.test.ts` keeps it that way: only the runner loads the code that runs code.
+
+The reason: Node is built without V8's own sandbox, so inside a process the only boundary is V8's WebAssembly isolation. See [the runtime investigation](../../docs/siloRuntimeInvestigation.doc.md), "Escape surface".
+
+- **Without `SANDBOX_RUNNER_URL`** (development, tests, npm run try), each process starts its own runner as a child. It is kept warm and started again if it stops.
+  - It is given an empty environment.
+  - It runs under Node's permission model, granting no network, child processes, addons or inspector.
+  - Its main thread can read only the runner's own files and `node_modules`. Node does not hold that file limit inside worker threads, so it is a further layer, not the boundary.
+- **With `SANDBOX_RUNNER_URL`** (a cell), the runs go over HTTP to the cell's runner pods: `node sandboxRunner.ts --listen 8080`, which serves `POST /run`, `GET /healthz` and `GET /facts`. The pods are what isolate it:
+  - their own node pool;
+  - gVisor's runtime class where the cell has one (GKE Sandbox on hosted cells);
+  - no service account token, and no Secret or credential mounted;
+  - not root, a read-only root filesystem, no capabilities, the runtime's seccomp profile;
+  - a NetworkPolicy letting only Silo's service pods reach them on that port, and allowing them no egress.
+- **Production** requires `SANDBOX_RUNNER_URL` for a process hosting actions, revert, connect-runtime, executor, ontology, studio or workspace. A production run with no runner configured is refused, never started in the service's own pod.
+
 ## Auth and credential
 
 - **auth** (`src/routes/auth/index.route.ts`):

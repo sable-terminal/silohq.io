@@ -32,6 +32,7 @@ import { loadNotifyConfig, type NotifyConfig } from './notify.config.ts';
 import { loadModelConfig, type ModelConfig } from './model.config.ts';
 import { loadPaymentsConfig, type PaymentsConfig } from './payments.config.ts';
 import { loadWebSearchConfig, type WebSearchConfig } from './webSearch.config.ts';
+import { loadSandboxConfig, SANDBOX_SERVICES, type SandboxConfig } from './sandbox.config.ts';
 import { loadSetupConfig, type SetupConfig } from './setup.config.ts';
 import { loadPostgresConfig, type PostgresConfig } from './postgres.config.ts';
 import { loadRedisConfig, type RedisConfig } from './redis.config.ts';
@@ -69,6 +70,8 @@ export interface Config {
   webSearch: WebSearchConfig | undefined;
   /** D432: the throwaway environment a provider's own tool runs in, to set up what a connection needs; off unless configured. */
   setup: SetupConfig | undefined;
+  /** ENG-629: where sandboxed code runs; without a runner URL, each process's own child runner (never in production). */
+  sandbox: SandboxConfig;
   /** Compile's narrowing of a large vocabulary (decision 2026-11-15). */
   compile: CompileConfig;
   /** The change-stream class's waits (decision 2026-11-15). */
@@ -126,6 +129,7 @@ export function loadConfig(env: Env = process.env): Config {
   const payments = loadPaymentsConfig(env, problems);
   const webSearch = loadWebSearchConfig(env, problems, cell?.buildTarget === 'sovereign');
   const setup = loadSetupConfig(env, problems, cell === undefined ? undefined : { airGapped: cell.airGapped, production: service?.environment === 'production' });
+  const sandbox = loadSandboxConfig(env, problems);
   const compile = loadCompileConfig(env, problems) ?? { narrowTypes: 20, keepPlans: true };
   const conformance = loadConformanceConfig(env, problems) ?? { streamWaitMs: 120_000, streamPollMs: 2_000 };
   const telemetry = loadTelemetryConfig(env, problems);
@@ -153,7 +157,7 @@ export function loadConfig(env: Env = process.env): Config {
   }
   const config: Config = {
     environment: service.environment, service: service.service, hosted: service.hosted, release: service.release, cell, http, postgres,
-    redis, bus, kms, objectStorage, bigQuery, model, payments, webSearch, setup, compile, conformance, telemetry, security, gateway, globalTier, executorBounds, limits: LIMITS,
+    redis, bus, kms, objectStorage, bigQuery, model, payments, webSearch, setup, sandbox, compile, conformance, telemetry, security, gateway, globalTier, executorBounds, limits: LIMITS,
     notify, maintenance, catalogue,
     // When undefined their problems are listed and the load is refused below.
     scheduler: scheduler ?? { tickMs: 15_000, batch: 50, minIntervalMinutes: 15, concurrency: 4 },
@@ -203,6 +207,9 @@ function crossChecks(c: Config, problems: string[], emulators: Env): void {
   const has = (capability: Capability): boolean => c.cell.capabilities.has(capability);
 
   if (production) {
+    if (c.sandbox.runnerUrl === undefined && c.hosted.some((s) => (SANDBOX_SERVICES as readonly string[]).includes(s))) {
+      problems.push('SANDBOX_RUNNER_URL: production runs sandboxed code on the cell\'s runner pods, never in a service process (ENG-629)');
+    }
     if (c.kms?.provider === 'local') problems.push('KMS_PROVIDER: production refuses a local key (spec 61.1)');
     if (c.kms?.provider === 'vault_transit') {
       problems.push('KMS_PROVIDER: Vault is for development only; production uses Cloud KMS or the UK HSM');

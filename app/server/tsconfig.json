@@ -17,5 +17,5 @@
     "skipLibCheck": true,
     "forceConsistentCasingInFileNames": true
   },
-  "include": ["src/**/*.ts", "tests/**/*.ts", "server.ts"]
+  "include": ["src/**/*.ts", "tests/**/*.ts", "server.ts", "sandboxRunner.ts"]
 }

@@ -95,6 +95,17 @@ describe('configuration', () => {
     }
   });
 
+  test('production runs sandboxed code on the cell\'s runner pods, never in a service process (ENG-629)', () => {
+    const production = { SILO_ENV: 'production', SILO_RELEASE: 'r1', PG_SSL: 'verify-full', SERVICE_TLS_CERT_FILE: file('cert', 'c') };
+    const runner = (env: Env): boolean => problemsOf(env).some((p) => p.startsWith('SANDBOX_RUNNER_URL:'));
+    assert.equal(runner({ ...sovereign, ...production }), true, 'the executor runs code');
+    assert.equal(runner({ ...sovereign, ...production, SANDBOX_RUNNER_URL: 'http://sandbox-runner.silo-sandbox.svc:8080' }), false);
+    assert.equal(runner({ ...base, ...production }), false, 'the credential service runs no code');
+    assert.equal(runner(sovereign), false, 'development starts its own child runner');
+    assert.equal(loadConfig(sovereign).sandbox.runnerUrl, undefined);
+    assert.ok(problemsOf({ ...sovereign, SANDBOX_RUNNER_URL: 'ftp://runner' }).some((p) => p.startsWith('SANDBOX_RUNNER_URL:')));
+  });
+
   test('production agents update through Fleet: the cell serving them has the release key and object-files (spec 10.7)', () => {
     const agents = {
       SILO_ENV: 'production', SILO_RELEASE: 'r1', PG_SSL: 'verify-full', SERVICE_TLS_CERT_FILE: file('cert', 'c'),

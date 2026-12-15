@@ -1,6 +1,7 @@
 // The sandbox's worker thread (D323): one run of sandboxed code, then the thread is ended by the
-// caller. It posts { started } when the code is about to run (the time limit counts from there) and
-// { done, outcome } when it has an answer. See sandbox.util.ts for the boundary each language has.
+// caller, the runner's host (sandboxHost.util.ts). It posts { started } when the code is about to
+// run (the time limit counts from there) and { done, outcome } when it has an answer. See
+// sandbox.util.ts for the boundary each language has.
 
 import { stripTypeScriptTypes } from 'node:module';
 import { parentPort, workerData } from 'node:worker_threads';
@@ -22,6 +23,9 @@ export interface WorkerJob {
   /** CPython, compiled with its memory capped (Python only). */
   python?: WasmModule | undefined;
 }
+
+/** A run as the server hands it to the runner (ENG-629): the runner compiles the engine itself. */
+export type RunnerJob = Omit<WorkerJob, 'python'>;
 
 export type WorkerOutcome =
   | { ok: true; json: string; log: string }
