@@ -4,7 +4,8 @@
 // records come from and go, how each field of the new record is filled, sees the first few as they would be written,
 // and asks for it; Silo counts it and it waits for approval as one write of all its records; approved, they start it,
 // and it runs in the background a page at a time, keeping where it got, the records it could not write, and the
-// migration check it names.
+// migration check it names. ENG-558: a load of only what a check found missing, asked for from the check's report.
+// ENG-557: what a load created, withdrawn (deleted from the new system) by a load of its own, approved and started as any.
 
 import Link from 'next/link';
 import { useEffect, useMemo, useState, type FormEvent } from 'react';
@@ -282,7 +283,8 @@ function Outcomes({ load }: { load: Load }) {
   }
 
   return (
-    <Section title="Records not written for certain" description={`Failed with the new system's reason, or unknown where it never said. ${load.outcomesKept < load.progress.failed + load.progress.unknown ? `The first ${formatNumber(load.outcomesKept)} are kept.` : ''}`}
+    <Section title={load.withdraws !== null ? 'Records not deleted for certain' : 'Records not written for certain'}
+      description={`Failed with the new system's reason, or unknown where it never said. ${load.outcomesKept < load.progress.failed + load.progress.unknown ? `The first ${formatNumber(load.outcomesKept)} are kept.` : ''}`}
       actions={<Button size="sm" icon="download" pending={saving} onClick={() => void download()}>Download as CSV</Button>}>
       {failed !== undefined ? <ErrorMessage error={failed} /> : null}
       <Toolbar>
@@ -293,7 +295,7 @@ function Outcomes({ load }: { load: Load }) {
         {(p) => (
           <>
             <DataTable label="Records not written" rows={p.outcomes} rowKey={(o) => String(o.seq)} columns={[
-              { id: 'record', header: `Record in ${load.definition.from.label}`, primary: true, cell: (o) => <span className={styles.mono}>{o.identifier}</span> },
+              { id: 'record', header: `Record in ${load.withdraws !== null ? load.definition.to.label : load.definition.from.label}`, primary: true, cell: (o) => <span className={styles.mono}>{o.identifier}</span> },
               { id: 'outcome', header: 'Outcome', width: 'sm', cell: (o) => (o.outcome === 'failed' ? <Badge tone="danger">Failed</Badge> : <Badge tone="warn">Unknown</Badge>) },
               { id: 'reason', header: 'Why', cell: (o) => o.reason ?? (o.outcome === 'unknown' ? 'The new system did not say whether it was written' : '—') },
             ]} />
@@ -317,26 +319,41 @@ function LoadPage({ loadId }: { loadId: string }) {
   const load = useQuery('getBulkLoad', { params: { loadId } });
   const start = useMutation('startBulkLoad', { invalidates: ['getBulkLoad', 'listBulkLoads'] });
   const cancel = useMutation('cancelBulkLoad', { invalidates: ['getBulkLoad', 'listBulkLoads'] });
+  const withdraw = useMutation('withdrawBulkLoad', { invalidates: ['getBulkLoad', 'listBulkLoads'] });
   const [stopping, setStopping] = useState(false);
+  const [withdrawing, setWithdrawing] = useState(false);
   useRefreshWhile(load.data !== undefined && isWorking(load.data), load.refetch, 2000);
   if (load.status !== 'success') return <QueryView query={load} what="The bulk load">{() => null}</QueryView>;
   const l = load.data!;
   const mine = l.requestedBy === me;
   const p = l.progress;
   const total = l.recordsCounted;
+  // ENG-557: a withdrawal deletes what its load created; said in its own words throughout.
+  const out = l.withdraws !== null;
+  const written = out ? 'Deleted' : 'Written';
+  const withdrawable = !out && l.definition.operation === 'create' && l.created > 0 && l.withdrawal === null && ['completed', 'cancelled', 'failed'].includes(l.status);
   return (
-    <Page title={l.name} description={`${l.definition.from.label} into ${l.definition.to.label}`} crumbs={[{ label: 'Connections' }, { label: 'Bulk loads', href: HREF }]}
+    <Page title={l.name} crumbs={[{ label: 'Connections' }, { label: 'Bulk loads', href: HREF }]}
+      description={out ? <>Deletes from {l.definition.to.label} what <Link href={hrefWith(HREF, { load: l.withdraws! }) as never}>its load</Link> created there</> : `${l.definition.from.label} into ${l.definition.to.label}`}
       actions={(
         <span className={styles.row}>
           {mine && ['counting', 'awaiting_approval', 'approved', 'running'].includes(l.status) ? <Button variant="ghost" onClick={() => setStopping(true)}>Stop</Button> : null}
-          {l.status === 'approved' || (l.status === 'failed' && l.approvalChainId !== null) ? (
+          {withdrawable ? <Button variant="ghost" icon="undo" onClick={() => setWithdrawing(true)}>Withdraw what it created</Button> : null}
+          {(l.status === 'approved' || (l.status === 'failed' && l.approvalChainId !== null)) && l.withdrawal === null ? (
             <Button variant="primary" icon="play" pending={start.pending} blocked={start.blocked} onClick={async () => {
               const r = await start.run({ params: { loadId } });
               if (r.ok) say('Started: it runs in the background, and you can leave this page.');
-            }}>{l.status === 'failed' ? 'Carry on' : 'Start the load'}</Button>
+            }}>{l.status === 'failed' ? 'Carry on' : out ? 'Start the withdrawal' : 'Start the load'}</Button>
           ) : null}
         </span>
       )}>
+      {l.withdrawal !== null ? (
+        <Banner tone={l.withdrawal.status === 'completed' ? 'ok' : 'info'} title={l.withdrawal.status === 'completed' ? 'Withdrawn' : 'Being withdrawn'}>
+          {l.withdrawal.status === 'completed' ? `What it created was deleted from ${l.definition.to.label}.` : `What it created is being deleted from ${l.definition.to.label}, once approved.`}{' '}
+          <Link href={hrefWith(HREF, { load: l.withdrawal.id }) as never}>Open the withdrawal</Link>
+        </Banner>
+      ) : null}
+      {withdraw.error !== undefined ? <ErrorMessage error={withdraw.error} /> : null}
       {start.error !== undefined ? <ErrorMessage error={start.error} /> : null}
       {l.status === 'counting' ? <Loading label="Counting the records" /> : null}
       {l.status === 'awaiting_approval' ? (
@@ -347,31 +364,48 @@ function LoadPage({ loadId }: { loadId: string }) {
       {l.status === 'approved' ? <Banner tone="info" title="Approved">Start it when you are ready: it runs in the background, a page of records at a time.</Banner> : null}
       {l.status === 'failed' ? <Banner tone="danger" title="It stopped">{stoppedWhy(l.failureCode)}</Banner> : null}
       {l.status === 'rejected' ? <Banner tone="info" title="Rejected">Its approvers rejected it, or its approval expired. Nothing was written.</Banner> : null}
-      {l.status === 'cancelled' ? <Banner tone="info" title="Cancelled">{p.sent > 0 ? `What it wrote before it stopped stays: ${formatNumber(p.applied)} records.` : 'Nothing was written.'}</Banner> : null}
+      {l.status === 'cancelled' ? <Banner tone="info" title="Cancelled">{p.sent > 0 ? `What it ${out ? 'deleted' : 'wrote'} before it stopped stays ${out ? 'deleted' : 'written'}: ${formatNumber(p.applied)} records.` : out ? 'Nothing was deleted.' : 'Nothing was written.'}</Banner> : null}
       {l.status === 'completed' ? (
-        <Banner tone={p.failed + p.unknown === 0 ? 'ok' : 'warn'} title={p.failed + p.unknown === 0 ? 'Every record was written' : 'Done, with records not written'}>
-          {formatNumber(p.applied)} written{p.failed > 0 ? `, ${formatNumber(p.failed)} failed` : ''}{p.unknown > 0 ? `, ${formatNumber(p.unknown)} unknown` : ''}.
+        <Banner tone={p.failed + p.unknown === 0 ? 'ok' : 'warn'}
+          title={p.failed + p.unknown === 0 ? (out ? 'Every record was withdrawn' : 'Every record was written') : (out ? 'Done, with records not deleted' : 'Done, with records not written')}>
+          {formatNumber(p.applied)} {written.toLowerCase()}{p.failed > 0 ? `, ${formatNumber(p.failed)} failed` : ''}{p.unknown > 0 ? `, ${formatNumber(p.unknown)} unknown` : ''}.
           {l.checkRunId !== null && l.definition.checkId !== undefined ? <> <Link href={hrefWith('/connect/migration/', { check: l.definition.checkId, run: l.checkRunId })}>See what arrived</Link></> : null}
         </Banner>
       ) : null}
       <Figures label="Where it has got" items={[
-        ['Records', total === null ? '—' : formatNumber(total)], ['Written', formatNumber(p.applied)], ['Failed', formatNumber(p.failed)], ['Unknown', formatNumber(p.unknown)],
+        ['Records', total === null ? '—' : formatNumber(total)], [written, formatNumber(p.applied)], ['Failed', formatNumber(p.failed)], ['Unknown', formatNumber(p.unknown)],
         ...(l.missing !== null && l.missing.gone > 0 ? [['No longer there', formatNumber(l.missing.gone)] as [string, string]] : []),
       ]} />
       {l.missing !== null && l.missing.gone > 0 ? (
         <p className={styles.muted}>{formatNumber(l.missing.gone)} of the records the check found missing are no longer in {l.definition.from.label}, or its filters leave them out: they were not loaded.</p>
       ) : null}
       {l.missing?.partial === true ? <Banner tone="warn" title="Some missing records were not listed">The check kept only some of what it found. Run it again after this load to find the rest.</Banner> : null}
-      {l.status === 'running' ? <Loading label={`Loading: ${formatNumber(p.sent)} of ${formatNumber(total)} sent`} /> : null}
+      {l.status === 'running' ? <Loading label={out ? `Withdrawing: ${formatNumber(p.sent)} of ${formatNumber(total)} deleted` : `Loading: ${formatNumber(p.sent)} of ${formatNumber(total)} sent`} /> : null}
       <Panel>
         <Properties items={[
-          ['From', l.definition.from.missing !== undefined ? `${l.definition.from.label}: only the records its check found missing` : `${l.definition.from.label}, in order of ${l.definition.from.key}`],
-          ['Into', `${l.definition.to.label}, ${VIA[l.via]}`],
-          ['Each record', l.definition.operation === 'upsert' ? 'Created, or updated where it is already there' : 'Created as new'],
+          ...(out ? [['From', `${l.definition.to.label}: each record its load created there`] as [string, string]] : [
+            ['From', l.definition.from.missing !== undefined ? `${l.definition.from.label}: only the records its check found missing` : `${l.definition.from.label}, in order of ${l.definition.from.key}`] as [string, string],
+            ['Into', `${l.definition.to.label}, ${VIA[l.via]}`] as [string, string],
+          ]),
+          ['Each record', out ? `Deleted from ${l.definition.to.label}, one at a time through its own delete` : l.definition.operation === 'upsert' ? 'Created, or updated where it is already there' : 'Created as new'],
           ['Asked for', <Time key="c" value={l.createdAt} exact />], l.finishedAt !== null ? ['Finished', <Time key="f" value={l.finishedAt} exact />] : null,
         ]} />
       </Panel>
       {p.failed + p.unknown > 0 ? <Outcomes load={l} /> : null}
+      <ConfirmDialog open={withdrawing} onClose={() => setWithdrawing(false)} title={`Withdraw what ${l.name} created?`} confirmLabel="Ask to withdraw it" tone="danger"
+        onConfirm={async () => {
+          const r = await withdraw.run({ params: { loadId } });
+          if (r.ok) {
+            say('Asked for. Silo counts what it created, then the withdrawal waits for approval.');
+            set({ load: r.data.id });
+          }
+          return r;
+        }}>
+        <p>
+          Each of the {formatNumber(l.created)} records it created in {l.definition.to.label} is deleted there, however it has changed since, through{' '}
+          {l.definition.to.label}&apos;s own delete. It is approved as one write, as the load was, and started by a person; nothing is deleted before then.
+        </p>
+      </ConfirmDialog>
       <ConfirmDialog open={stopping} onClose={() => setStopping(false)} title={`Stop ${l.name}?`} confirmLabel="Stop it" tone="danger" onConfirm={async () => {
         const r = await cancel.run({ params: { loadId } });
         if (r.ok) say(r.data.status === 'cancelled' ? 'Stopped' : 'Stopping at the end of the page it is writing');

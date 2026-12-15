@@ -12,7 +12,7 @@ import type { AddressInfo } from 'node:net';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { after, before, test } from 'node:test';
 import {
-  cancelBulkLoad, createBulkLoad, getBulkLoad, listBulkLoadOutcomes, previewBulkLoad, startBulkLoad, type BulkLoadDefinitionInput, type BulkLoadView,
+  cancelBulkLoad, createBulkLoad, getBulkLoad, listBulkLoadOutcomes, previewBulkLoad, startBulkLoad, withdrawBulkLoad, type BulkLoadDefinitionInput, type BulkLoadView,
 } from '../../src/contracts/actions/bulkLoad.contract.ts';
 import { decideApproval, getChain } from '../../src/contracts/approvals/approval.contract.ts';
 import { changeConnectionStatus, createConnection, setConnectionSecrets } from '../../src/contracts/connect-registry/connection.contract.ts';
@@ -56,6 +56,9 @@ let sf: string;
 let plain: string;
 /** The first load's check and the run it made when the load ended (ENG-558 loads what that run found missing). */
 let firstCheck = { checkId: '', runId: '' };
+/** ENG-557: loads later withdrawn: the missing ones loaded into the ERP, and the one into the sales cloud (which does not delete). */
+let missingLoadId = '';
+let jobLoadId = '';
 const keyed = (who: Signed) => ({ ...cell.as(who), idempotencyKey: uuidv7() });
 const FIELDS = (names: string[]) => names.map((name) => ({ name, type: name === 'balance' ? 'number' : 'string' }));
 
@@ -364,6 +367,7 @@ async function missingLoaded(): Promise<void> {
     mapping: [{ to: 'name', from: 'name' }] } } }, keyed(root)), { code: 'load.check_target_differs' }, 'missing from the new ERP, not from another system');
 
   const made = await gateway.call(createBulkLoad, { body: { name: 'The ones the ERP refused', definition: definition() } }, keyed(root));
+  missingLoadId = made.id;
   const waiting = await until(made.id, (l) => l.status === 'awaiting_approval');
   assert.equal(waiting.recordsCounted, 25, 'what the check found missing, not the whole CRM');
   assert.deepEqual(waiting.missing, { gone: 0, partial: false });
@@ -389,6 +393,7 @@ test('a load into a system that runs import jobs: started, waited on, every outc
     to: { label: 'Sales cloud', connectionId: sf, object: 'contacts' }, operation: 'create',
     mapping: [{ to: 'name', from: 'name' }, { to: 'email', from: 'email' }],
   } } }, keyed(root));
+  jobLoadId = made.id;
   const waiting = await until(made.id, (l) => l.status === 'awaiting_approval');
   assert.equal(waiting.via, 'job');
   assert.equal(waiting.recordsCounted, 1_201);
@@ -452,4 +457,32 @@ test('a load into a system with only its ordinary writes; a waiting load stopped
     from: { label: 'Old CRM', connectionId: crm, object: 'customers', key: 'cust_no' }, to: { label: 'Plain CRM', connectionId: plain, object: 'customers' },
     operation: 'create', mapping: [{ to: 'name', from: 'name' }],
   } } }, keyed(root)), { code: 'write.not_enabled' });
+});
+
+test('ENG-557: what a load created, withdrawn: counted, approved as one write, deleted from the new system through its own delete', async () => {
+  const original = await gateway.call(getBulkLoad, { params: { loadId: missingLoadId } }, cell.as(root));
+  assert.equal(original.created, 25, 'each record it created kept by the ERP\'s identifier');
+  assert.equal(original.withdrawal, null);
+  assert.equal(ERP.size, 2_500);
+  const asked = await gateway.call(withdrawBulkLoad, { params: { loadId: missingLoadId } }, keyed(root));
+  assert.deepEqual([asked.withdraws, asked.name, asked.status], [missingLoadId, 'Withdraw: The ones the ERP refused', 'counting']);
+  await assert.rejects(gateway.call(withdrawBulkLoad, { params: { loadId: missingLoadId } }, keyed(root)), { code: 'load.already_withdrawn' });
+  await assert.rejects(gateway.call(withdrawBulkLoad, { params: { loadId: jobLoadId } }, keyed(root)), { code: 'load.target_cannot_delete' },
+    'the sales cloud does not delete: what was loaded there stays');
+
+  const waiting = await until(asked.id, (l) => l.status === 'awaiting_approval');
+  assert.equal(waiting.recordsCounted, 25, 'what its load created, not the source');
+  const chain = await gateway.call(getChain, { params: { chainId: waiting.approvalChainId! } }, cell.as(approver));
+  assert.deepEqual([chain.subjectKind, chain.riskClass], ['bulk_load', 'bulk']);
+  assert.equal(ERP.size, 2_500, 'nothing is deleted before it is approved');
+  await approve(waiting);
+  const done = await until(asked.id, (l) => l.status === 'completed' || l.status === 'failed');
+  assert.equal(done.status, 'completed', String(done.failureCode));
+  assert.deepEqual(done.progress, { read: 25, sent: 25, applied: 25, failed: 0, unknown: 0 });
+  assert.equal(ERP.size, 2_475);
+  assert.equal(ERP.get('A-000100'), undefined, 'the records it created are gone');
+  assert.ok(ERP.get('A-000001') !== undefined, 'the first load\'s records stay');
+  const after = await gateway.call(getBulkLoad, { params: { loadId: missingLoadId } }, cell.as(root));
+  assert.deepEqual(after.withdrawal, { id: asked.id, status: 'completed' });
+  await assert.rejects(gateway.call(startBulkLoad, { params: { loadId: missingLoadId } }, cell.as(root)), { code: 'load.withdrawn' });
 });

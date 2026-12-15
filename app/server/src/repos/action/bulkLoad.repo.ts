@@ -35,6 +35,14 @@ export const bulkLoadRepo = {
   },
 
   /** Loads waiting on their approval chain, across the cell (a definer function: identifiers only). */
+  /** ENG-557: a load's withdrawal, the newest one not rejected or cancelled. */
+  async withdrawalOf(db: Queryable, loadId: string): Promise<BulkLoad | undefined> {
+    const { rows } = await db.query(
+      `select ${bulkLoadTable.select} from action.bulk_loads where withdraws_load_id = $1 and status not in ('rejected', 'cancelled') order by created_at desc limit 1`,
+      [loadId]);
+    return rows[0] as BulkLoad | undefined;
+  },
+
   async awaitingAcrossCell(db: Queryable, limit: number): Promise<{ organisationId: string; id: string }[]> {
     const { rows } = await db.query('select organisation_id as "organisationId", id from action.bulk_loads_awaiting($1)', [limit]);
     return rows as { organisationId: string; id: string }[];

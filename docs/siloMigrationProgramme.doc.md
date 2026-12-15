@@ -106,7 +106,7 @@ system, and every system Silo connects gains them through its manifest.
 - **Kept**: counts, and up to 100,000 records not written for certain with the target's reason (which may quote a
   value, as a receipt keeps values; deleted with the load). A migration check it names runs when it ends, as the
   person who asked, and the page links to what arrived.
-- **Not yet**: withdrawing what a load created (where the target deletes); matching through resolution rather than a key.
+- **Not yet**: matching through resolution rather than a key.
 
 ## Loading only what a check found missing (ENG-558, 15 Dec)
 
@@ -127,6 +127,28 @@ system refused, say) are loaded on their own, once what kept them out is put rig
   than 100,000 differences), that the check should be run again after it.
 - Tests: tests/services/bulkLoads.test.ts (the 25 the ERP refused, put right, loaded on their own; the check then finds
   none missing), app/web/tests/loads.test.ts (from the check's report to the load done, in a browser).
+
+## Withdrawing what a load created (ENG-557, 15 Dec)
+
+A load that went wrong (the wrong field mapped, the wrong records chosen) is taken back out of the new system.
+
+- **Kept as it loads**: a load that creates keeps each record it created by the identifier the new system gave it
+  (`action.bulk_load_created`; identifiers only, deleted with the load), from its batch's answers, its import job's
+  results or its ordinary writes. A record the system created without saying its identifier is counted, not kept. An
+  upsert keeps none: it cannot tell a record it made from one it changed, and withdrawing would delete records that were
+  there before it.
+- **A withdrawal is a load of its own** (`withdrawBulkLoad`; `withdraws_load_id`): asked for from the load's page once it
+  has stopped (done, cancelled or stopped), counted as what it created, approved as one write of that many records under
+  the target's policy (its hash names what it withdraws), started by a person, carried on from the last record deleted.
+  Each record is deleted through the new system's own delete, a page at a time (a SQL target a transaction at a time,
+  under a signed grant); one not deleted for certain is kept with why. Refused where the system does not delete, for an
+  upsert, and while another withdrawal of it is open or done. A load being withdrawn is not carried on.
+- **Said plainly**: the withdrawal's page says "Deletes from the new system what its load created", counts what it
+  deleted, and links to its load; the load's page says it is being withdrawn, or was, and links to the withdrawal. A
+  record deleted is deleted however it has changed since it was loaded; the confirmation says so before it is asked for.
+- Tests: tests/services/bulkLoads.test.ts (the 25 loaded on their own, withdrawn: counted, approved, deleted through the
+  ERP's delete; the sales cloud, which does not delete, refused), app/web/tests/loads.test.ts (from the load's page to
+  the withdrawal done, in a browser).
 
 ## D439: Silo's AI writes the bulk interface
 

@@ -19084,11 +19084,16 @@ create table action.bulk_loads (
   outcomes_kept        integer not null default 0 check (outcomes_kept between 0 and 100000),
   failure_code         text check (failure_code is null or failure_code ~ '^[a-z][a-z0-9_.]{2,80}$'),
   check_run_id         uuid,
+  -- ENG-557: a withdrawal, a load of its own that deletes from the target what that load created (approved, started and
+  -- carried on as any load).
+  withdraws_load_id    uuid,
   started_at           timestamptz,
   finished_at          timestamptz,
   created_at           timestamptz not null default now(),
   updated_at           timestamptz not null default now(),
   unique (organisation_id, id),
+  constraint bulk_loads_withdraws_fkey foreign key (organisation_id, withdraws_load_id) references action.bulk_loads (organisation_id, id),
+  check (withdraws_load_id is null or withdraws_load_id <> id),
   constraint bulk_loads_source_fkey foreign key (organisation_id, source_connection_id) references connect.connections (organisation_id, id),
   constraint bulk_loads_target_fkey foreign key (organisation_id, target_connection_id) references connect.connections (organisation_id, id),
   constraint bulk_loads_check_fkey foreign key (organisation_id, check_id) references ontology.migration_checks (organisation_id, id)
@@ -19112,11 +19117,14 @@ create index bulk_loads_check on action.bulk_loads (organisation_id, check_id) w
 create index bulk_loads_approval_chain on action.bulk_loads (organisation_id, approval_chain_id) where approval_chain_id is not null;
 create index bulk_loads_job on action.bulk_loads (organisation_id, background_job_id) where background_job_id is not null;
 create index bulk_loads_check_run on action.bulk_loads (organisation_id, check_run_id) where check_run_id is not null;
+-- One withdrawal of a load at a time: another only once one was rejected or cancelled.
+create unique index bulk_loads_one_withdrawal on action.bulk_loads (organisation_id, withdraws_load_id)
+  where withdraws_load_id is not null and status not in ('rejected', 'cancelled');
 select platform.add_updated_at_trigger('action.bulk_loads');
 select platform.enable_tenant_rls('action.bulk_loads');
 create trigger bulk_loads_frozen before update on action.bulk_loads
   for each row execute function platform.freeze_columns('id', 'organisation_id', 'definition', 'source_connection_id', 'target_connection_id',
-    'requested_by', 'created_at');
+    'requested_by', 'withdraws_load_id', 'created_at');
 grant select, insert, update, delete on action.bulk_loads to silo_app;
 
 -- The records a load did not write for certain (D438), at most 100,000 a load: each by its identifier in the system
@@ -19137,6 +19145,22 @@ comment on table action.bulk_load_outcomes is
 create index bulk_load_outcomes_kind on action.bulk_load_outcomes (organisation_id, load_id, outcome, seq);
 select platform.enable_tenant_rls('action.bulk_load_outcomes');
 grant select, insert, delete on action.bulk_load_outcomes to silo_app;
+
+-- The records a load created in its target (ENG-557), each by the identifier the target gave it, in the order they were
+-- created: what a withdrawal deletes. Identifiers only, never a value. Kept for a load that creates (an upsert cannot
+-- tell a record it made from one it changed); deleted with the load.
+create table action.bulk_load_created (
+  organisation_id uuid not null references iam.organisations (id),
+  load_id         uuid not null,
+  seq             bigint not null check (seq >= 0),
+  identifier      text not null check (char_length(identifier) between 1 and 500),
+  primary key (organisation_id, load_id, seq),
+  foreign key (organisation_id, load_id) references action.bulk_loads (organisation_id, id) on delete cascade
+);
+comment on table action.bulk_load_created is
+  'Records a bulk load created in its target (ENG-557), by the target''s identifier: what its withdrawal deletes.';
+select platform.enable_tenant_rls('action.bulk_load_created');
+grant select, insert, delete on action.bulk_load_created to silo_app;
 
 -- Loads waiting on their approval chain, across the cell, for the watcher that moves them on (D438). Identifiers only.
 create function action.bulk_loads_awaiting(p_limit integer)

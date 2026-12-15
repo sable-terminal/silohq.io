@@ -324,6 +324,12 @@ export const cancelBulkLoad = definePublicRoute({
   params: bl.cancelBulkLoad.params, response: bl.cancelBulkLoad.response, forwards: bl.cancelBulkLoad, call: (input) => ({ params: input.params }), reply: forward,
 });
 
+export const withdrawBulkLoad = definePublicRoute({
+  name: 'withdrawBulkLoad', method: 'POST', path: '/actions/bulk-loads/:loadId/withdrawal', session: 'complete', permission: loading,
+  params: bl.withdrawBulkLoad.params, response: bl.withdrawBulkLoad.response, status: 202, forwards: bl.withdrawBulkLoad,
+  call: (input) => ({ params: input.params }), reply: forward,
+});
+
 export const listBulkLoadOutcomes = definePublicRoute({
   name: 'listBulkLoadOutcomes', method: 'GET', path: '/actions/bulk-loads/:loadId/outcomes', session: 'complete', permission: loading,
   params: bl.listBulkLoadOutcomes.params, query: bl.listBulkLoadOutcomes.query, response: bl.listBulkLoadOutcomes.response, forwards: bl.listBulkLoadOutcomes,
@@ -331,7 +337,7 @@ export const listBulkLoadOutcomes = definePublicRoute({
 });
 
 export const ACTION_ROUTES: readonly PublicRoute[] = [
-  createBulkLoad, previewBulkLoad, listBulkLoads, getBulkLoad, startBulkLoad, cancelBulkLoad, listBulkLoadOutcomes,
+  createBulkLoad, previewBulkLoad, listBulkLoads, getBulkLoad, startBulkLoad, cancelBulkLoad, withdrawBulkLoad, listBulkLoadOutcomes,
   rejectActionType,
   listActionTypes, getActionType, proposeActionType, publishActionTypeVersion, retireActionType,
   proposeMutation, listMutations, getMutation, executeMutation, confirmMutationUndo, confirmMutationCanary, getReceipt, listObjectCommits,

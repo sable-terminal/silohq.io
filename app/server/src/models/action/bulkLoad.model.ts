@@ -34,6 +34,7 @@ export interface BulkLoad {
   outcomesKept: number;
   failureCode: string | null;
   checkRunId: string | null;
+  withdrawsLoadId: string | null;
   startedAt: string | null;
   finishedAt: string | null;
   createdAt: string;
@@ -68,6 +69,7 @@ export interface NewBulkLoad {
   outcomesKept?: number;
   failureCode?: string | null;
   checkRunId?: string | null;
+  withdrawsLoadId?: string | null;
   startedAt?: string | null;
   finishedAt?: string | null;
   createdAt?: string;
@@ -115,6 +117,7 @@ export const bulkLoadTable: TableSpec<BulkLoad> = {
     outcomesKept: '"outcomes_kept"',
     failureCode: '"failure_code"',
     checkRunId: '"check_run_id"',
+    withdrawsLoadId: '"withdraws_load_id"',
     startedAt: '"started_at"',
     finishedAt: '"finished_at"',
     createdAt: '"created_at"',
@@ -140,6 +143,7 @@ export const bulkLoadTable: TableSpec<BulkLoad> = {
     '"outcomes_kept" as "outcomesKept"',
     '"failure_code" as "failureCode"',
     '"check_run_id" as "checkRunId"',
+    '"withdraws_load_id" as "withdrawsLoadId"',
     '"started_at" as "startedAt"',
     '"finished_at" as "finishedAt"',
     '"created_at" as "createdAt"',

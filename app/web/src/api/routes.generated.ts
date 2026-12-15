@@ -1025,6 +1025,7 @@ export const ROUTES = {
   verifyMfa: { method: 'POST', path: '/api/v1/session/mfa', keyed: false, session: 'mfa_pending', access: 'open', writes: false },
   verifySecurityKeyAssertion: { method: 'POST', path: '/api/v1/session/mfa/webauthn/verify', keyed: false, session: 'mfa_pending', access: 'open', writes: false },
   withdrawAppPublication: { method: 'POST', path: '/api/v1/studio/apps/:appId/publications/:publicationId/withdraw', keyed: false, session: 'complete', access: 'own', writes: true },
+  withdrawBulkLoad: { method: 'POST', path: '/api/v1/actions/bulk-loads/:loadId/withdrawal', keyed: true, session: 'complete', access: { permission: 'mutation.propose' }, writes: true },
   withdrawConnectorShare: { method: 'POST', path: '/api/v1/connect/connectors/:connectorId/share/withdrawal', keyed: false, session: 'complete', access: { permission: 'connection.policy_authority' }, writes: true },
   withdrawFdeSystem: { method: 'DELETE', path: '/api/v1/fde/engagements/:engagementId/systems/:systemId', keyed: false, session: 'complete', access: { permission: 'fde.engage' }, writes: true },
   withdrawOntologyProposal: { method: 'POST', path: '/api/v1/ontology/proposals/:proposalId/withdraw', keyed: false, session: 'complete', access: { permission: 'ontology.propose' }, writes: true },
@@ -2014,6 +2015,7 @@ export interface Routes {
   verifyMfa: typeof m28.verifyMfa;
   verifySecurityKeyAssertion: typeof m32.verifySecurityKeyAssertion;
   withdrawAppPublication: typeof m34.withdrawAppPublication;
+  withdrawBulkLoad: typeof m2.withdrawBulkLoad;
   withdrawConnectorShare: typeof m9.withdrawConnectorShareRoute;
   withdrawFdeSystem: typeof m12.withdrawFdeSystem;
   withdrawOntologyProposal: typeof m20.withdrawOntologyProposal;

@@ -35,7 +35,9 @@ import { createReceiptPurges, replayReceiptValues } from '../../services/actions
 import { replayReceiptPurges } from '../../contracts/platform/purgeLedger.contract.ts';
 import { receiptPurgesWorker } from '../../workers/actions/receiptPurges.worker.ts';
 import { decideAllowlistRequest, listAllowlist, removeAllowlistEntry, requestAllowlistEntry } from '../../contracts/actions/allowlist.contract.ts';
-import { cancelBulkLoad, createBulkLoad, getBulkLoad, listBulkLoadOutcomes, listBulkLoads, previewBulkLoad, startBulkLoad } from '../../contracts/actions/bulkLoad.contract.ts';
+import {
+  cancelBulkLoad, createBulkLoad, getBulkLoad, listBulkLoadOutcomes, listBulkLoads, previewBulkLoad, startBulkLoad, withdrawBulkLoad,
+} from '../../contracts/actions/bulkLoad.contract.ts';
 import { createBulkLoads } from '../../services/actions/bulkLoads.service.ts';
 import { jobWorker, type JobWorker } from '../../services/jobs/jobs.service.ts';
 import { bulkLoadsWorker } from '../../workers/actions/bulkLoads.worker.ts';
@@ -113,6 +115,7 @@ export function createActionsService(options: ActionsOptions = {}): ServiceDefin
           route(getBulkLoad, { handle: ({ params }, ctx) => loads.get(ctx, params.loadId) }),
           route(startBulkLoad, { handle: ({ params }, ctx) => loads.start(ctx, params.loadId) }),
           route(cancelBulkLoad, { handle: ({ params }, ctx) => loads.cancel(ctx, params.loadId) }),
+          route(withdrawBulkLoad, { handle: ({ params }, ctx) => loads.withdraw(ctx, params.loadId), resultRef: (out) => out.id, replay: (ref, ctx) => loads.get(ctx, ref!) }),
           route(listBulkLoadOutcomes, { handle: ({ params, query }, ctx) => loads.outcomes(ctx, params.loadId, query) }),
           // After a restore, before traffic (8.2, 12.5; D251).
           route(replayReceiptPurges, { handle: (input) => replayReceiptValues(base, input.body.entries) }),

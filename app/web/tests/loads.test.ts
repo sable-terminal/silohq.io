@@ -83,6 +83,15 @@ describe('Bulk loads in a browser (D438)', { skip }, () => {
           return;
         }
         if (url.pathname === '/new' && req.method === 'GET') { res.end(JSON.stringify({ results: NEW })); return; }
+        const one = /^\/new\/(n\d+)$/.exec(url.pathname);
+        if (one !== null && req.method === 'DELETE') {
+          const at = NEW.findIndex((r) => r['id'] === one[1]);
+          if (at < 0) { res.statusCode = 404; res.end('{}'); return; }
+          NEW.splice(at, 1);
+          res.statusCode = 204;
+          res.end();
+          return;
+        }
         if (url.pathname === '/new/batch' && req.method === 'POST') {
           const body = JSON.parse(Buffer.concat(chunks).toString('utf8')) as { inputs: { ref: string; properties: Rec }[] };
           const results: unknown[] = [];
@@ -129,6 +138,7 @@ describe('Bulk loads in a browser (D438)', { skip }, () => {
       source: { kind: 'rest', request: { method: 'GET', path: '/new', query: {} }, records: { jsonata: 'results' } },
       writes: {
         create: { request: { method: 'POST', path: '/new', query: {}, headers: {} } },
+        delete: { request: { method: 'DELETE', path: '/new/{identifier}', query: {}, headers: {} } },
         bulk: {
           operations: ['create'], size: 50,
           batch: { request: { method: 'POST', path: '/new/batch', query: {}, headers: {} }, body: { jsonata: '{"inputs": [$records.{"ref": ref, "properties": values}]}' },
@@ -295,6 +305,32 @@ describe('Bulk loads in a browser (D438)', { skip }, () => {
     await page.getByText('Old CRM: only the records its check found missing').waitFor();
     assert.equal(NEW.length, 120);
     await shot(page, 'loads-missing-done');
+    assert.deepEqual(problems, []);
+  });
+
+  test('ENG-557: what a load created, withdrawn from its page: asked for, approved as one write, started, and deleted from the new system', async () => {
+    const gateway = cell.client('gateway');
+    // The page of the load just done (the two the check found missing).
+    await page.getByRole('button', { name: 'Withdraw what it created' }).click();
+    const confirm = page.getByRole('dialog', { name: /^Withdraw what .* created\?$/ });
+    await confirm.getByText(/Each of the 2 records it created in New ERP is deleted there/).waitFor();
+    await confirm.getByRole('button', { name: 'Ask to withdraw it' }).click();
+    await page.getByRole('heading', { level: 1, name: 'Withdraw: What CRM into ERP found missing from Old CRM' }).waitFor();
+    await page.getByText(/Deletes from New ERP what/).waitFor();
+    await page.getByText('Waiting for approval').first().waitFor({ timeout: 30_000 });
+    const asked = await gateway.call(getBulkLoad, { params: { loadId: new URL(page.url()).searchParams.get('load')! } }, cell.as(root));
+    assert.deepEqual([asked.recordsCounted, asked.withdraws !== null], [2, true]);
+    assert.equal(NEW.length, 120, 'nothing deleted before it is approved');
+    for (const who of approvers) {
+      await gateway.call(decideApproval, { params: { chainId: asked.approvalChainId! }, body: { decision: 'approved', diffHash: asked.documentHash! } }, cell.as(who)).catch(() => undefined);
+    }
+    await page.getByRole('button', { name: 'Start the withdrawal' }).click({ timeout: 30_000 });
+    await page.getByText('Every record was withdrawn').waitFor({ timeout: 60_000 });
+    assert.equal(NEW.length, 118, 'the two it created are gone; the first load\'s stay');
+    await shot(page, 'loads-withdrawn');
+    await page.getByRole('link', { name: 'its load' }).click();
+    await page.getByText('Withdrawn', { exact: true }).waitFor();
+    assert.equal(await page.getByRole('button', { name: 'Withdraw what it created' }).count(), 0, 'withdrawn once');
     assert.deepEqual(problems, []);
   });
 });

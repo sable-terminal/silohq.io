@@ -15,6 +15,7 @@ export * from './approvalPolicy.model.ts';
 export * from './approvalStep.model.ts';
 export * from './blastRadiusResult.model.ts';
 export * from './bulkLoad.model.ts';
+export * from './bulkLoadCreated.model.ts';
 export * from './bulkLoadOutcome.model.ts';
 export * from './idRemapping.model.ts';
 export * from './ledgerCopy.model.ts';

@@ -14,6 +14,7 @@
 //   100,000. A migration check named runs when it ends.
 // - ENG-558: a load may take only what a check run found in its source and not in its target, after a first load and a
 //   check, once what stopped those records is put right.
+// - ENG-557: what a load created is kept by the target's identifiers, and withdrawn (deleted there) by a load of its own.
 
 import { z } from 'zod';
 import { stepFilter } from '../connect/step.contract.ts';
@@ -81,6 +82,12 @@ export const bulkLoadView = z.object({
    * filters leave out), and whether the check kept every difference it found (else some missing ones are not listed).
    */
   missing: z.object({ gone: z.number(), partial: z.boolean() }).nullable(),
+  /** ENG-557: the load this one withdraws (it deletes from the target what that one created); null for a load. */
+  withdraws: z.uuid().nullable(),
+  /** ENG-557: records this load created in its target and kept by their identifiers (a load that creates): what a withdrawal deletes. */
+  created: z.number(),
+  /** ENG-557: this load's withdrawal, the newest not rejected or cancelled; null where none was asked for (or in a list). */
+  withdrawal: z.object({ id: z.uuid(), status: z.enum(['counting', 'awaiting_approval', 'approved', 'running', 'completed', 'failed', 'cancelled', 'rejected']) }).nullable(),
   approvalChainId: z.uuid().nullable(),
   /** What an approver approves: the SHA-256 of the load as counted (its id, name, definition and count); null before. */
   documentHash: z.string().nullable(),
@@ -154,6 +161,20 @@ export const cancelBulkLoad = defineContract({
   context: 'organisation', idempotency: 'none',
   params: loadId,
   response: bulkLoadView,
+});
+
+/**
+ * ENG-557: withdraws what a load created: a load of its own, deleting from the target each record the load created there,
+ * by the identifier the target gave it. Counted, approved as one write under the target's policy, started by a person and
+ * carried on from where it got, as any load. Only for a load that created (not one that also updated), finished, whose
+ * target deletes; one withdrawal at a time.
+ */
+export const withdrawBulkLoad = defineContract({
+  service: 'actions', name: 'withdrawBulkLoad', method: 'POST', path: '/v1/bulk-loads/:loadId/withdrawal', callers: CALLERS,
+  context: 'organisation', idempotency: 'keyed',
+  params: loadId,
+  response: bulkLoadView,
+  status: 202,
 });
 
 export const listBulkLoadOutcomes = defineContract({

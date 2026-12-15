@@ -14,6 +14,9 @@
 //   never answered is unknown: kept, never sent again blindly. A migration check named runs when it ends.
 // - ENG-558, only what a check found missing: the run's records in this source and not the target are read by their
 //   identifiers, in the order the check kept them, a page at a time; where it got is the last difference sent.
+// - ENG-557, withdrawn: a load that creates keeps each created record by the identifier the target gave it; a withdrawal is
+//   a load of its own, counted, approved and started as any, that deletes those records through the target's own delete,
+//   a page at a time from the last one deleted.
 
 import { createHash } from 'node:crypto';
 import { readObject } from '../../contracts/connect-runtime/read.contract.ts';
@@ -26,7 +29,7 @@ import { getMigrationCheck, getMigrationCheckRun, listMigrationCheckDifferences,
 import { inTransaction, type RequestContext } from '../../infra/postgres.infra.ts';
 import type { BulkLoad } from '../../models/action/bulkLoad.model.ts';
 import {
-  approvalChainConnectionRepo, approvalChainRepo, approvalPolicyRepo, approvalStepRepo, bulkLoadOutcomeRepo, bulkLoadRepo, policyFloorRepo,
+  approvalChainConnectionRepo, approvalChainRepo, approvalPolicyRepo, approvalStepRepo, bulkLoadCreatedRepo, bulkLoadOutcomeRepo, bulkLoadRepo, policyFloorRepo,
 } from '../../repos/action/index.repo.ts';
 import { conformanceRunRepo } from '../../repos/connect/index.repo.ts';
 import { resourceMarkingRepo } from '../../repos/gov/index.repo.ts';
@@ -48,7 +51,7 @@ const JOB_KIND = 'bulk_load';
 const MAX_AT_KEY = 10_000;
 
 type Via = BulkLoadView['via'];
-type Progress = BulkLoadView['progress'] & { via?: Via; noKey?: number; gone?: number; partial?: boolean };
+type Progress = BulkLoadView['progress'] & { via?: Via; noKey?: number; gone?: number; partial?: boolean; created?: number; unnamed?: number };
 
 /**
  * Where a load has got: the last key loaded and the records of that key already sent, or (a load of what a check found
@@ -91,8 +94,12 @@ export function mapRecord(mapping: readonly LoadMapping[], row: Readonly<Record<
 }
 
 /** The load an approver approves, as counted: its hash, quoted with their decision (D264). */
-export function bulkLoadDocument(l: Pick<BulkLoad, 'id' | 'organisationId' | 'name' | 'definition'>, records: number): Buffer {
-  return createHash('sha256').update(canonicalJson({ load: l.id, organisation: l.organisationId, name: l.name, definition: l.definition, records })).digest();
+export function bulkLoadDocument(l: Pick<BulkLoad, 'id' | 'organisationId' | 'name' | 'definition'> & { withdrawsLoadId?: string | null }, records: number): Buffer {
+  return createHash('sha256').update(canonicalJson({
+    load: l.id, organisation: l.organisationId, name: l.name, definition: l.definition, records,
+    // ENG-557: a withdrawal approves deleting what that load created, never loading.
+    ...(l.withdrawsLoadId === null || l.withdrawsLoadId === undefined ? {} : { withdraws: l.withdrawsLoadId }),
+  })).digest();
 }
 
 /** A record's reference in a bulk write: its identifier where short enough, else a hash of it. */
@@ -107,6 +114,8 @@ export interface BulkLoads {
   get(ctx: Context, loadId: string): Promise<BulkLoadView>;
   start(ctx: Context, loadId: string): Promise<BulkLoadView>;
   cancel(ctx: Context, loadId: string): Promise<BulkLoadView>;
+  /** ENG-557: a withdrawal of what a load created, asked for: a load of its own. */
+  withdraw(ctx: Context & { idempotencyKey?: string | undefined }, loadId: string): Promise<BulkLoadView>;
   outcomes(ctx: Context, loadId: string, query: { outcome?: 'failed' | 'unknown' | undefined; after: number; limit: number })
     : Promise<{ outcomes: { seq: number; outcome: 'failed' | 'unknown'; identifier: string; reason: string | null }[]; next: number | null }>;
   /** The approval watcher: approved loads start; rejected or expired ones end. */
@@ -223,6 +232,32 @@ export function createBulkLoads(deps: WriteBackDeps & { wake?: () => void }): Bu
     return { runId: run.id, side, field, numeric: type === 'number' || type === 'integer', partial: run.differencesFound > run.differencesKept };
   }
 
+  /**
+   * ENG-557: a withdrawal's target, as the person asking: active, its object there and deleting (never a physical system),
+   * and theirs to write. The source is not read.
+   */
+  async function resolveTarget(ctx: Context, d: BulkLoadDefinition): Promise<{ target: Resolved['target']; chunk: number }> {
+    const target = (await readConnections(deps, ctx.request, [d.to.connectionId])).get(d.to.connectionId)!;
+    if (target.connection.status !== 'active') {
+      throw new AppError('conflict', `${target.connection.name} is not active`, { code: 'load.connection_not_active', details: { connectionId: target.connection.id } });
+    }
+    const manifest = manifestForConnection(target.manifest, target.connection);
+    const object = manifest.objects.find((o) => o.name === d.to.object);
+    if (object === undefined) throw new AppError('validation', `${d.to.label} has no "${d.to.object}"`, { code: 'load.object_unknown' });
+    if (object.writes?.delete === undefined) {
+      throw new AppError('validation', `${d.to.label} does not delete ${d.to.object}, so what the load created stays there`, { code: 'load.target_cannot_delete' });
+    }
+    if (object.writes.risk === 'physical') throw new AppError('validation', 'a physical system is never written in bulk (47.7)', { code: 'load.physical' });
+    const access = await deps.services.call(resolveAccess, { body: { connections: [d.to.connectionId] } }, callOptions(ctx));
+    if (access.decision !== 'allow' || access.connections.find((c) => c.id === d.to.connectionId)?.access !== 'write') {
+      throw new AppError('forbidden', `you need to write ${d.to.label} to withdraw what was loaded into it`, { code: 'load.target_access_required' });
+    }
+    const chunk = manifest.protocol.kind === 'sql' ? Math.min(object.writes.bounds.maxRows, 1_000) : Math.min(object.writes.bounds.maxRows, 200);
+    return {
+      target: { connectionId: d.to.connectionId, object, manifest, owningScopeId: target.connection.owningScopeId, writesEnabled: target.connection.writesEnabled }, chunk,
+    };
+  }
+
   /** ENG-558: the next identifiers the check found missing from the source's side, after a difference, at most size. */
   async function missingAfter(ctx: Context, r: Resolved, after: number, size: number): Promise<{ ids: string[]; last: number; done: boolean }> {
     const m = r.missing!;
@@ -260,14 +295,16 @@ export function createBulkLoads(deps: WriteBackDeps & { wake?: () => void }): Bu
   const definitionOf = (l: BulkLoad): BulkLoadDefinition => bulkLoadDefinition.parse(l.definition);
   const progressOf = (l: BulkLoad): Progress => ({ read: 0, sent: 0, applied: 0, failed: 0, unknown: 0, ...(l.progress as Partial<Progress>) });
 
-  function view(l: BulkLoad): BulkLoadView {
+  function view(l: BulkLoad, withdrawal: BulkLoad | undefined = undefined): BulkLoadView {
     const p = progressOf(l);
     return {
+      withdraws: l.withdrawsLoadId, created: p.created ?? 0,
+      withdrawal: withdrawal === undefined ? null : { id: withdrawal.id, status: withdrawal.status },
       id: l.id, name: l.name, definition: definitionOf(l), status: l.status, stage: l.stage, via: p.via ?? 'writes',
       recordsCounted: l.recordsCounted === null ? null : Number(l.recordsCounted),
       progress: { read: p.read, sent: p.sent, applied: p.applied, failed: p.failed, unknown: p.unknown },
       approvalChainId: l.approvalChainId, documentHash: l.recordsCounted === null ? null : bulkLoadDocument(l, Number(l.recordsCounted)).toString('hex'),
-      missing: definitionOf(l).from.missing === undefined ? null : { gone: p.gone ?? 0, partial: p.partial ?? false },
+      missing: l.withdrawsLoadId !== null || definitionOf(l).from.missing === undefined ? null : { gone: p.gone ?? 0, partial: p.partial ?? false },
       outcomesKept: l.outcomesKept, failureCode: l.failureCode, checkRunId: l.checkRunId, requestedBy: l.requestedBy,
       createdAt: l.createdAt, startedAt: l.startedAt, finishedAt: l.finishedAt,
     };
@@ -305,7 +342,10 @@ export function createBulkLoads(deps: WriteBackDeps & { wake?: () => void }): Bu
   async function countAndAsk(run: JobRun, load: BulkLoad): Promise<BulkLoad> {
     const ctx = run.ctx;
     const d = definitionOf(load);
-    const r = await resolve(ctx, d);
+    // ENG-557: a withdrawal counts what its load created; a load, its source.
+    const withdrawing = load.withdrawsLoadId !== null;
+    const r = withdrawing ? undefined : await resolve(ctx, d);
+    const target = r?.target ?? (await resolveTarget(ctx, d)).target;
     await run.stage('counting');
     const count = async (filters: StepFilter[]) => {
       const out = await deps.services.call(readObject, {
@@ -315,7 +355,7 @@ export function createBulkLoads(deps: WriteBackDeps & { wake?: () => void }): Bu
     };
     // ENG-558: what the check found missing from this source, as many as it kept (at most 100,000); else the source's records.
     let missingCount = 0;
-    if (r.missing !== undefined) {
+    if (r?.missing !== undefined) {
       for (let after = -1; ;) {
         const got = await missingAfter(ctx, r, after, 10_000);
         missingCount += got.ids.length;
@@ -323,15 +363,16 @@ export function createBulkLoads(deps: WriteBackDeps & { wake?: () => void }): Bu
         after = got.last;
       }
     }
-    const records = r.missing !== undefined ? missingCount : await count([...d.from.filters, { field: d.from.key, op: 'is_not_null' }]);
-    const noKey = r.missing !== undefined ? 0 : await count([...d.from.filters, { field: d.from.key, op: 'is_null' }]);
+    const records = r === undefined ? await inTransaction(pool(), ctx.request, (db) => bulkLoadCreatedRepo.count(db, load.withdrawsLoadId!), { readOnly: true })
+      : r.missing !== undefined ? missingCount : await count([...d.from.filters, { field: d.from.key, op: 'is_not_null' }]);
+    const noKey = r === undefined || r.missing !== undefined ? 0 : await count([...d.from.filters, { field: d.from.key, op: 'is_null' }]);
     return inTransaction(pool(), ctx.request, async (db) => {
       const live = (await bulkLoadRepo.findById(db, load.id))!;
       if (live.status !== 'counting') return live;
       const [policies, floors, markings] = [await approvalPolicyRepo.listLive(db), await policyFloorRepo.listLive(db),
         await resourceMarkingRepo.markingsFor(db, 'connection', [d.to.connectionId])];
       const resolution = resolvePolicies({
-        connections: [{ id: d.to.connectionId, owningScopeId: r.target.owningScopeId }], policies: policies.map(policyRow),
+        connections: [{ id: d.to.connectionId, owningScopeId: target.owningScopeId }], policies: policies.map(policyRow),
         floors: floors.map((f) => ({ id: f.id, connectionId: f.connectionId, minimumApprovals: f.minimumApprovals, minimumQualification: f.minimumQualification,
           riskClass: f.riskClass, unwaivableMarkings: f.unwaivableMarkings })),
         rowCount: Math.max(records, 1), riskClass: 'bulk', markings: new Set(markings.map((m) => m.markingId)),
@@ -363,9 +404,10 @@ export function createBulkLoads(deps: WriteBackDeps & { wake?: () => void }): Bu
       await approvalChainConnectionRepo.insert(db, { id: uuidv7(), organisationId: load.organisationId, chainId, connectionId: d.to.connectionId });
       const updated = (await bulkLoadRepo.update(db, load.id, {
         status: approved ? 'approved' : 'awaiting_approval', stage: null, recordsCounted: String(records), approvalChainId: chainId,
-        progress: { ...progressOf(live), noKey, ...(r.missing === undefined ? {} : { partial: r.missing.partial }) } as never,
+        progress: { ...progressOf(live), noKey, ...(r?.missing === undefined ? {} : { partial: r.missing.partial }) } as never,
       }))!;
-      await recordActionEvent(db, { ...event(load, ctx.request, ctx.correlationId), event: 'bulk_load_requested', detail: { records, approvals_required: slots.length, via: r.via } });
+      await recordActionEvent(db, { ...event(load, ctx.request, ctx.correlationId), event: 'bulk_load_requested',
+        detail: { records, approvals_required: slots.length, via: r?.via ?? 'writes', ...(withdrawing ? { withdraws: load.withdrawsLoadId } : {}) } });
       return updated;
     });
   }
@@ -391,17 +433,23 @@ export function createBulkLoads(deps: WriteBackDeps & { wake?: () => void }): Bu
     const wait = bulkObject.writes?.bulk?.job?.wait;
 
     /** Keeps outcomes and where it got, in one transaction. */
-    const record = async (outcomes: { identifier: string; outcome: 'applied' | 'failed' | 'unknown'; reason: string | null }[], next: Cursor) => {
+    const record = async (outcomes: { identifier: string; outcome: 'applied' | 'failed' | 'unknown'; reason: string | null; created?: string | null }[], next: Cursor) => {
       const missed = outcomes.filter((o) => o.outcome !== 'applied');
+      // ENG-557: what a load that creates made, by the target's identifiers, for its withdrawal (an upsert's may have been there).
+      const made = d.operation === 'create' ? outcomes.filter((o) => o.outcome === 'applied') : [];
+      const named = made.flatMap((o) => (typeof o.created === 'string' && o.created !== '' ? [o.created.slice(0, 500)] : []));
+      const createdBefore = progress.created ?? 0;
       progress = {
         ...progress, sent: progress.sent + outcomes.length, applied: progress.applied + (outcomes.length - missed.length),
         failed: progress.failed + missed.filter((o) => o.outcome === 'failed').length, unknown: progress.unknown + missed.filter((o) => o.outcome === 'unknown').length,
+        created: createdBefore + named.length, unnamed: (progress.unnamed ?? 0) + (made.length - named.length),
       };
       const room = Math.max(0, MAX_OUTCOMES - kept);
       const keep = missed.slice(0, room).map((o) => ({ outcome: o.outcome as 'failed' | 'unknown', identifier: o.identifier.slice(0, 500), reason: o.reason?.slice(0, 500) ?? null }));
       await inTransaction(pool(), ctx.request, async (db) => {
         const added = await bulkLoadOutcomeRepo.insertMany(db, current.organisationId, current.id, kept, keep);
         kept += added;
+        await bulkLoadCreatedRepo.insertMany(db, current.organisationId, current.id, createdBefore, named);
         await bulkLoadRepo.update(db, current.id, { cursor: next as never, progress: progress as never, outcomesKept: kept });
       });
       cursor = next;
@@ -423,7 +471,7 @@ export function createBulkLoads(deps: WriteBackDeps & { wake?: () => void }): Bu
       const by = new Map(results.outcomes.map((o) => [o.ref, o]));
       await record(pending.refs.map(([ref, identifier]) => {
         const o = by.get(ref);
-        return { identifier, outcome: o?.outcome ?? 'unknown', reason: o?.error ?? null };
+        return { identifier, outcome: o?.outcome ?? 'unknown', reason: o?.error ?? null, created: o?.identifier ?? null };
       }), pending.next ?? { after: pending.after!, atKey: pending.atKey ?? [] });
     };
     if (cursor.pending !== undefined) await finishJob(cursor.pending);
@@ -443,7 +491,9 @@ export function createBulkLoads(deps: WriteBackDeps & { wake?: () => void }): Bu
           body: { step: 'batch', connectionId: d.to.connectionId, object: d.to.object, operation: d.operation, records: records.map(bodyOf) },
         }, { ...callOptions(ctx), timeoutMs: 260_000 });
         const by = new Map(out.outcomes.map((o) => [o.ref, o]));
-        await record(records.map((x) => ({ identifier: x.identifier, outcome: by.get(x.ref)?.outcome ?? 'unknown', reason: by.get(x.ref)?.error ?? null })), next);
+        await record(records.map((x) => ({
+          identifier: x.identifier, outcome: by.get(x.ref)?.outcome ?? 'unknown', reason: by.get(x.ref)?.error ?? null, created: by.get(x.ref)?.identifier ?? null,
+        })), next);
       } else if (r.via === 'job') {
         const started = await deps.services.call(bulkWrite, {
           body: { step: 'start', connectionId: d.to.connectionId, object: d.to.object, operation: d.operation, records: records.map(bodyOf) },
@@ -456,7 +506,7 @@ export function createBulkLoads(deps: WriteBackDeps & { wake?: () => void }): Bu
         await finishJob(pending);
         await run.stage('loading');
       } else {
-        await record(await throughWrites(ctx, current, d, r, records), next);
+        await record(await throughWrites(ctx, current, d, records), next);
       }
     };
 
@@ -515,15 +565,63 @@ export function createBulkLoads(deps: WriteBackDeps & { wake?: () => void }): Bu
     });
   }
 
+  /**
+   * ENG-557: a withdrawal's work, from where it got: the records its load created, a page at a time in the order they were
+   * created, each deleted through the target's own delete; what was not deleted for certain kept with why.
+   */
+  async function withdrawRun(run: JobRun, loaded: BulkLoad): Promise<void> {
+    const ctx = run.ctx;
+    const d = definitionOf(loaded);
+    const t = await resolveTarget(ctx, d);
+    if (!t.target.writesEnabled) throw new AppError('forbidden', `${d.to.label} has not earned writes`, { code: 'write.not_enabled' });
+    let current = loaded;
+    if (current.status === 'approved') {
+      current = await inTransaction(pool(), ctx.request, async (db) => {
+        const l = (await bulkLoadRepo.update(db, loaded.id, { status: 'running', startedAt: loaded.startedAt ?? new Date().toISOString() }))!;
+        await recordActionEvent(db, { ...event(l, ctx.request, ctx.correlationId), event: 'bulk_load_started',
+          detail: { records: Number(l.recordsCounted ?? 0), withdraws: l.withdrawsLoadId } });
+        return l;
+      });
+    }
+    let cursor = (current.cursor ?? {}) as Cursor;
+    let progress = progressOf(current);
+    let kept = current.outcomesKept;
+    await run.stage('withdrawing');
+    for (;;) {
+      run.signal.throwIfAborted();
+      const rows = await inTransaction(pool(), ctx.request, (db) => bulkLoadCreatedRepo.page(db, current.withdrawsLoadId!, cursor.seq ?? -1, t.chunk), { readOnly: true });
+      if (rows.length === 0) break;
+      const outcomes = await throughWrites(ctx, current, d, rows.map((x) => ({ identifier: x.identifier, ref: refOf(x.identifier), values: {}, target: x.identifier })), 'delete');
+      const missed = outcomes.filter((o) => o.outcome !== 'applied');
+      progress = {
+        ...progress, read: progress.read + rows.length, sent: progress.sent + outcomes.length, applied: progress.applied + (outcomes.length - missed.length),
+        failed: progress.failed + missed.filter((o) => o.outcome === 'failed').length, unknown: progress.unknown + missed.filter((o) => o.outcome === 'unknown').length,
+      };
+      const next: Cursor = { seq: Number(rows[rows.length - 1]!.seq) };
+      const keep = missed.slice(0, Math.max(0, MAX_OUTCOMES - kept))
+        .map((o) => ({ outcome: o.outcome as 'failed' | 'unknown', identifier: o.identifier.slice(0, 500), reason: o.reason?.slice(0, 500) ?? null }));
+      await inTransaction(pool(), ctx.request, async (db) => {
+        kept += await bulkLoadOutcomeRepo.insertMany(db, current.organisationId, current.id, kept, keep);
+        await bulkLoadRepo.update(db, current.id, { cursor: next as never, progress: progress as never, outcomesKept: kept });
+      });
+      cursor = next;
+    }
+    await inTransaction(pool(), ctx.request, async (db) => {
+      const l = (await bulkLoadRepo.update(db, current.id, { status: 'completed', stage: null, finishedAt: new Date().toISOString(), cursor: null }))!;
+      await recordActionEvent(db, { ...event(l, ctx.request, ctx.correlationId), event: 'bulk_load_completed',
+        detail: { withdraws: l.withdrawsLoadId, deleted: progress.applied, failed: progress.failed, unknown: progress.unknown } });
+    });
+  }
+
   /** A page through the target's ordinary writes: one plan, a SQL target's in one transaction under a signed grant. */
-  async function throughWrites(ctx: Context, l: BulkLoad, d: BulkLoadDefinition, r: Resolved,
-    records: { identifier: string; ref: string; values: Record<string, unknown>; target?: string }[]) {
+  async function throughWrites(ctx: Context, l: BulkLoad, d: BulkLoadDefinition,
+    records: { identifier: string; ref: string; values: Record<string, unknown>; target?: string }[], operation: 'create' | 'upsert' | 'delete' = d.operation) {
     const keyOf = (ref: string) => `L${createHash('sha256').update(`${l.id}:${ref}`).digest('hex').slice(0, 40)}`;
     const plan = {
       connectionId: d.to.connectionId, object: d.to.object, at: new Date().toISOString(),
       operations: records.map((x) => ({
-        key: keyOf(x.ref), operation: d.operation, values: x.values as never, prior: null,
-        ...(d.operation === 'upsert' ? { identifier: x.target! } : {}),
+        key: keyOf(x.ref), operation, values: (operation === 'delete' ? {} : x.values) as never, prior: null,
+        ...(operation === 'upsert' || operation === 'delete' ? { identifier: x.target! } : {}),
       })),
     };
     try {
@@ -540,7 +638,7 @@ export function createBulkLoads(deps: WriteBackDeps & { wake?: () => void }): Bu
       return records.map((x) => {
         const result = by.get(keyOf(x.ref));
         return { identifier: x.identifier, outcome: result?.outcome === 'applied' ? 'applied' as const : result?.outcome === 'failed' ? 'failed' as const : 'unknown' as const,
-          reason: result?.error?.code ?? null };
+          reason: result?.error?.code ?? null, created: result?.identifier ?? null };
       });
     } catch (error) {
       if (!isAppError(error)) throw error;
@@ -590,11 +688,47 @@ export function createBulkLoads(deps: WriteBackDeps & { wake?: () => void }): Bu
       const access = await deps.services.call(resolveAccess, { body: { connections: [...new Set(loads.flatMap((l) => [l.sourceConnectionId, l.targetConnectionId]))].slice(0, 500) } },
         callOptions(ctx));
       const readable = new Set(access.decision === 'allow' ? access.connections.filter((c) => c.access !== 'none').map((c) => c.id) : []);
-      return loads.filter((l) => readable.has(l.sourceConnectionId) && readable.has(l.targetConnectionId)).map(view);
+      return loads.filter((l) => readable.has(l.sourceConnectionId) && readable.has(l.targetConnectionId)).map((l) => view(l));
     },
 
     async get(ctx, loadId) {
-      return view(await visible(ctx, loadId));
+      const l = await visible(ctx, loadId);
+      const withdrawal = await inTransaction(pool(), ctx.request, (db) => bulkLoadRepo.withdrawalOf(db, loadId), { readOnly: true });
+      return view(l, withdrawal);
+    },
+
+    async withdraw(ctx, loadId) {
+      const { organisationId, membershipId } = memberOf(ctx, 'Withdrawing a bulk load');
+      const original = await visible(ctx, loadId);
+      const d = definitionOf(original);
+      if (original.withdrawsLoadId !== null) throw new AppError('conflict', 'a withdrawal is not itself withdrawn', { code: 'load.not_withdrawable' });
+      if (d.operation !== 'create') {
+        throw new AppError('conflict', 'only a load that created records is withdrawn: an upsert may have changed records that were there before it', { code: 'load.not_withdrawable' });
+      }
+      if (!['completed', 'cancelled', 'failed'].includes(original.status)) {
+        throw new AppError('conflict', 'a load is withdrawn once it has stopped', { code: 'load.still_running', details: { status: original.status } });
+      }
+      const t = await resolveTarget(ctx, d);
+      await demand(deps, ctx, 'mutation.propose', t.target.owningScopeId, 'action.not_permitted');
+      if (!t.target.writesEnabled) throw new AppError('forbidden', `${d.to.label} has not earned writes`, { code: 'write.not_enabled' });
+      const row = await inTransaction(pool(), ctx.request, async (db) => {
+        if (await bulkLoadRepo.withdrawalOf(db, original.id) !== undefined) {
+          throw new AppError('conflict', 'it is being withdrawn already, or was', { code: 'load.already_withdrawn' });
+        }
+        if (await bulkLoadCreatedRepo.count(db, original.id) === 0) {
+          throw new AppError('conflict', 'it created nothing Silo can name in the new system, so there is nothing to withdraw', { code: 'load.nothing_to_withdraw' });
+        }
+        const id = uuidv7();
+        await bulkLoadRepo.insert(db, {
+          id, organisationId, name: `Withdraw: ${original.name}`.slice(0, 200), definition: original.definition, sourceConnectionId: original.sourceConnectionId,
+          targetConnectionId: original.targetConnectionId, checkId: null, requestedBy: membershipId, withdrawsLoadId: original.id,
+          progress: { via: 'writes', read: 0, sent: 0, applied: 0, failed: 0, unknown: 0 } as never,
+        });
+        const job = await enqueueJob(db, ctx.request, { kind: JOB_KIND, service: 'actions', subject: { loadId: id } });
+        return (await bulkLoadRepo.update(db, id, { backgroundJobId: job.id }))!;
+      });
+      deps.wake?.();
+      return view(row);
     },
 
     async start(ctx, loadId) {
@@ -606,6 +740,10 @@ export function createBulkLoads(deps: WriteBackDeps & { wake?: () => void }): Bu
       }
       const started = await inTransaction(pool(), ctx.request, async (db) => {
         const l = (await bulkLoadRepo.findById(db, loadId))!;
+        // ENG-557: a load being withdrawn, or withdrawn, is not carried on.
+        if (l.withdrawsLoadId === null && await bulkLoadRepo.withdrawalOf(db, loadId) !== undefined) {
+          throw new AppError('conflict', 'what it created is being withdrawn: it is not carried on', { code: 'load.withdrawn' });
+        }
         const chain = l.approvalChainId === null ? undefined : await approvalChainRepo.findById(db, l.approvalChainId);
         // An approved load, or one that stopped after approval, from where it got.
         if (!(l.status === 'approved' || (l.status === 'failed' && chain?.status === 'approved'))) {
@@ -682,7 +820,7 @@ export function createBulkLoads(deps: WriteBackDeps & { wake?: () => void }): Bu
           await countAndAsk(run, l);
           return { loadId };
         }
-        if (l.status === 'approved' || l.status === 'running') await load(run, l);
+        if (l.status === 'approved' || l.status === 'running') await (l.withdrawsLoadId !== null ? withdrawRun(run, l) : load(run, l));
         return { loadId };
       },
       async ended(job, end, ctx) {
