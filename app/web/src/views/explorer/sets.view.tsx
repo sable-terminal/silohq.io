@@ -24,6 +24,7 @@ import { useParams } from '../../hooks/params.hook.ts';
 import { useVocabulary, type Lookup } from '../../hooks/vocabulary.hook.ts';
 import { usePageContext, useWorkspace } from '../../shell/context.shell.tsx';
 import { formatNumber, plural } from '../../utils/format.util.ts';
+import { predicateWords } from '../../utils/plan.util.ts';
 import { hrefWith } from '../../utils/href.util.ts';
 import { useState } from 'react';
 import { ResultView } from '../../results/result.result.tsx';
@@ -41,7 +42,9 @@ export function definitionText(set: ObjectSet, lookup: Lookup | undefined, names
   switch (d.kind) {
     case 'filter': {
       const base = 'objectTypeId' in d.base ? lookup?.typeName(d.base.objectTypeId, true) ?? 'objects' : `everything that is ${lookup?.interfaces.get(d.base.interfaceId)?.displayName ?? 'an interface'}`;
-      return d.predicate.cel.trim() === 'true' ? `Every one of ${base}` : `${base} where ${d.predicate.cel}`;
+      const type = 'objectTypeId' in d.base ? lookup?.types.get(d.base.objectTypeId) : undefined;
+      const words = type === undefined ? undefined : predicateWords(type, d.predicate.cel);
+      return d.predicate.cel.trim() === 'true' ? `Every one of ${base}` : `${base} where ${words ?? d.predicate.cel}`;
     }
     case 'traversal': {
       const start = 'objectSetId' in d.start ? `the set ${names(d.start.objectSetId)}` : lookup?.typeName(d.start.objectTypeId, true) ?? 'objects';
@@ -79,7 +82,7 @@ export function SetDetail({ set, onClose, names }: { set: ObjectSet; onClose: ()
         <Panel>
           <Properties items={[
             ['Kind', KIND[set.kind]],
-            ['Definition', <span key="d" className={styles.code}>{definitionText(set, lookup, names)}</span>],
+            ['Holds', <span key="d" className={/\bobject\./.test(definitionText(set, lookup, names)) ? styles.code : undefined}>{definitionText(set, lookup, names)}</span>],
             ['Owner', mine ? 'You' : people.nameOf(set.ownerMembershipId)],
             ['Shared', set.visibility === 'shared' ? 'With the organisation' : 'Private'],
             ['Updated', <Time key="u" value={set.updatedAt} />],
@@ -163,7 +166,7 @@ export function ObjectSets() {
       </QueryView>
       {open !== undefined ? <SetDetail key={open.id} set={open} names={names} onClose={() => set({ set: undefined })} /> : null}
       {openId !== undefined && open === undefined && one.status === 'error' ? <p className={styles.muted}>That set is archived, or you may not see it.</p> : null}
-      <span className="visually-hidden">{formatNumber(all.length)} sets</span>
+      <span className="visually-hidden">{plural(all.length, 'set')}</span>
     </Page>
   );
 }

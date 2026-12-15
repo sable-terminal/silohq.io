@@ -84,7 +84,7 @@ function RebaseDialog({ branch, open, onClose }: { branch: Branch; open: boolean
       <div className={styles.stack} data-grow-host="">
         {conflicts.length > 0 ? (
           <>
-            <Banner tone="warn" title={plural(conflicts.length, 'conflict')}>Both the branch and main changed these. Choose for each.</Banner>
+            <Banner tone="warn" title={plural(conflicts.length, 'conflict')}>Both the branch and the live model changed these. Choose which to keep for each.</Banner>
             {conflicts.map((c) => (
               <RadioGroup key={c.id} name={`conflict-${c.id}`} label={`${KIND[c.kind].one} ${c.apiName}`} value={choices[c.id] ?? 'branch'}
                 onChange={(v) => setChoices({ ...choices, [c.id]: v })} options={[{ value: 'branch', label: 'Keep the branch\'s' }, { value: 'main', label: 'Take main\'s' }]} />
@@ -171,7 +171,7 @@ export function Branches() {
   usePageContext({ scope: { kind: 'page', page: 'ontology' }, scopeLabel: 'Ontology branches' });
   const branchId = params.get('branch');
   return (
-    <Page title="Branches" description="Change the model safely: on a branch from main, proposed for review, merged when approved."
+    <Page title="Branches" description="Change the model safely: on a branch, a copy of the live model, proposed for review and merged when approved."
       crumbs={[{ label: 'Organisation model' }]} actions={<Button variant="primary" icon="plus" blocked={blocked} onClick={() => set({ new: '1' })}>Open a branch</Button>}>
       <Toolbar><Checkbox label="Show closed branches" checked={all} onChange={() => set({ all: all ? undefined : '1' })} /></Toolbar>
       <QueryView query={list} what="Branches" isEmpty={(d) => d.branches.filter((b) => b.kind !== 'main').length === 0}
@@ -191,7 +191,7 @@ export function Branches() {
           event.preventDefault();
           const r = await openBranch.run({ body: { name: name.trim() } });
           if (r.ok) {
-            say('Branch opened from main');
+            say('Branch opened: a copy of the live model to change');
             setName('');
             set({ new: undefined, branch: r.data.id });
           }

@@ -50,7 +50,7 @@ export const TUTORIALS = {
     { icon: 'star', title: 'Save it as a set', copy: 'The set keeps the filters and is read again whenever it is opened, in views, apps and Crons.' },
   ] },
   'explorer.findings': { need: ['types'], steps: [
-    { icon: 'eye', title: 'Configure detectors', copy: 'Choose what Recognition looks for in your data.', link: { label: 'Detectors', href: '/ontology/detectors/' } },
+    { icon: 'eye', title: 'Configure detectors', copy: 'Choose what Silo looks for in your data.', link: { label: 'Detectors', href: '/ontology/detectors/' } },
     { icon: 'sparkle', title: 'Read its findings', copy: 'What a detector notices is ranked here by what matters, with what it references and why.' },
   ] },
   // Clones
@@ -59,7 +59,7 @@ export const TUTORIALS = {
     { icon: 'star', title: 'Save the view', copy: 'Save, favourite or share it; saved views open from here.' },
   ] },
   'clones.estate': { need: ['connection'], steps: [
-    { icon: 'object', title: 'Derive its types', copy: 'What a connection holds becomes object types the estate counts.', link: { label: 'Derive', href: '/ontology/derive/' } },
+    { icon: 'object', title: 'Derive its types', copy: 'What a connection holds becomes object types the estate counts.', link: { label: 'From a system', href: '/ontology/derive/' } },
     { icon: 'clones', title: 'See the estate', copy: 'Every connected system, the types it feeds, the agents that reach it and its change streams, each with its health.' },
   ] },
   'clones.states': { need: ['types'], steps: [
@@ -119,7 +119,7 @@ export const TUTORIALS = {
     { icon: 'chart', title: 'Favourite it', copy: 'A favourited answer becomes a tile on your dashboard.' },
   ] },
   'ask.dashboard': { steps: [
-    { icon: 'star', title: 'Save a view', copy: 'From Ask or Explore.', link: { label: 'Saved views', href: '/ask/views/' } },
+    { icon: 'star', title: 'Save an answer', copy: 'From Ask or Explore.', link: { label: 'Saved answers', href: '/ask/views/' } },
     { icon: 'pin', title: 'Favourite it', copy: 'Each favourited answer appears here as a tile.' },
     { icon: 'chart', title: 'Arrange the tiles', copy: 'See every favourite at once, run again each time.' },
   ] },
@@ -205,7 +205,7 @@ export const TUTORIALS = {
   ] },
   // Ontology
   'ontology.model': { need: ['connection'], steps: [
-    { icon: 'sparkle', title: 'Derive the types', copy: 'Drafted from what a connection holds; you confirm each.', link: { label: 'Derive', href: '/ontology/derive/' } },
+    { icon: 'sparkle', title: 'Derive the types', copy: 'Drafted from what a connection holds; you confirm each.', link: { label: 'From a system', href: '/ontology/derive/' } },
     { icon: 'branch', title: 'Or change it by hand', copy: 'Open a branch with Change the model, and propose what you add.' },
   ] },
   'ontology.actions': { need: ['types'], steps: [
@@ -217,11 +217,11 @@ export const TUTORIALS = {
     { icon: 'eye', title: 'Compare contracts', copy: 'Clause by clause, word by word.' },
   ] },
   'ontology.detectors': { need: ['types'], steps: [
-    { icon: 'eye', title: 'Configure detectors', copy: 'What Recognition looks for.' },
+    { icon: 'eye', title: 'Configure detectors', copy: 'What Silo looks for.' },
     { icon: 'play', title: 'Run them', copy: 'Now, or as they are scheduled; findings appear in Explore.', link: { label: 'Findings', href: '/explorer/findings/' } },
   ] },
   'ontology.versions': { need: ['connection'], steps: [
-    { icon: 'sparkle', title: 'Derive or define types', copy: 'From what a connection holds, or by hand.', link: { label: 'Derive', href: '/ontology/derive/' } },
+    { icon: 'sparkle', title: 'Derive or define types', copy: 'From what a connection holds, or by hand.', link: { label: 'From a system', href: '/ontology/derive/' } },
     { icon: 'check', title: 'Publish the model', copy: 'Every published version is kept here; any can be read, or rolled back to.' },
   ] },
   'ontology.branches': { need: ['types'], steps: [
@@ -237,7 +237,7 @@ export const TUTORIALS = {
     { icon: 'check', title: 'Confirm the decisions', copy: 'The types, properties and links drafted from it.' },
   ] },
   'ontology.aliases': { need: ['connection'], steps: [
-    { icon: 'sparkle', title: 'Profile it', copy: 'Its fields are listed once it is profiled in Derive.', link: { label: 'Derive', href: '/ontology/derive/' } },
+    { icon: 'sparkle', title: 'Profile it', copy: 'Its fields are listed once you look at them under Organisation model › From a system.', link: { label: 'From a system', href: '/ontology/derive/' } },
     { icon: 'edit', title: 'Name its fields', copy: 'Plain names for cryptic fields.' },
   ] },
   // Files

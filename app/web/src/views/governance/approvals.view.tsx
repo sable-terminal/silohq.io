@@ -495,18 +495,21 @@ export function Approvals() {
   }, []);
   // ?all=1 is the address the page had before the queue.
   const view: QueueView = params.get('view') === 'asked' ? 'asked' : params.get('view') === 'all' || params.get('all') === '1' ? 'all' : 'mine';
-  const forMe = useQuery('listApprovalInbox', { query: { limit: 100, forMe: 'true' as const } }, { refreshMs: 60_000 });
-  const every = useQuery('listApprovalInbox', { query: { limit: 100 } }, { refreshMs: 60_000 });
+  // ENG-564: someone who approves nothing still sees what they asked for, and is told plainly why nothing else is here.
+  const approver = usePermit('listApprovalInbox').allowed;
+  const forMe = useQuery('listApprovalInbox', approver === false ? null : { query: { limit: 100, forMe: 'true' as const } }, { refreshMs: 60_000 });
+  const every = useQuery('listApprovalInbox', approver === false ? null : { query: { limit: 100 } }, { refreshMs: 60_000 });
+  const askedFor = useQuery('listMyApprovalRequests', { query: { limit: 100 } }, { refreshMs: 60_000 });
   // Decided here, and gone from "For you" at once, before the list is read again.
   const [decided, setDecided] = useState<ReadonlySet<string>>(() => new Set());
   const me = workspace.session.membershipId;
   const lists: Record<QueueView, Chain[] | undefined> = {
-    mine: forMe.data?.chains.filter((c) => !decided.has(c.id)).sort(byDue),
-    all: every.data?.chains.slice().sort(byDue),
-    asked: every.data?.chains.filter((c) => c.requesterMembershipId === me).sort(byDue),
+    mine: approver === false ? [] : forMe.data?.chains.filter((c) => !decided.has(c.id)).sort(byDue),
+    all: approver === false ? [] : every.data?.chains.slice().sort(byDue),
+    asked: askedFor.data?.chains.filter((c) => c.requesterMembershipId === me).sort(byDue),
   };
   const shown = lists[view];
-  const query = view === 'mine' ? forMe : every;
+  const query = view === 'mine' ? forMe : view === 'all' ? every : askedFor;
   const chosen = params.get('chain') ?? shown?.[0]?.id;
   const order = (shown ?? []).map((c) => c.id).join(' ');
 
@@ -543,7 +546,10 @@ export function Approvals() {
     return () => window.removeEventListener('keydown', onKey);
   }, [order, chosen, pick]);
 
-  const tabs: TabDef<QueueView>[] = [
+  const tabs: TabDef<QueueView>[] = approver === false ? [
+    { id: 'mine', label: 'For you', count: 0 },
+    { id: 'asked', label: 'You asked', count: lists.asked?.length },
+  ] : [
     { id: 'mine', label: 'For you', count: lists.mine?.length },
     { id: 'all', label: 'All waiting', count: lists.all?.length },
     { id: 'asked', label: 'You asked', count: lists.asked?.length },
@@ -566,7 +572,7 @@ export function Approvals() {
         <TabPanel id={view}>
           <div className={q.railList}>
             {shown === undefined ? (query.status === 'error' ? <ErrorMessage error={query.error} onRetry={query.refetch} /> : <Loading label="Reading the approvals" block={false} />) : shown.length === 0 ? (
-              <p className={q.railEmpty}>{EMPTY[view]}</p>
+              <p className={q.railEmpty}>{view === 'mine' && approver === false ? 'Your role does not approve changes.' : EMPTY[view]}</p>
             ) : (
               <ul className={q.items} aria-label="Waiting, soonest to expire first">
                 {shown.map((c) => <QueueItem key={c.id} chain={c} current={c.id === chosen} href={hrefOf(c.id)} />)}
@@ -583,6 +589,13 @@ export function Approvals() {
           <div className={q.clear}>
             <EmptyState icon="check" kind="none" title="Nothing else waits for you">
               You decided {plural(decided.size, 'approval')} here. When another needs you, it is here, and you are told.
+            </EmptyState>
+          </div>
+        ) : view === 'mine' && approver === false ? (
+          <div className={q.clear}>
+            <EmptyState icon="check" kind="none" title="You do not approve changes" action={<Link href="?view=asked">What you asked for</Link>}>
+              Your role does not approve changes, so nothing waits for you here. When you propose a change, it waits for those who
+              approve it under You asked, and you are told when it is decided.
             </EmptyState>
           </div>
         ) : view === 'mine' ? (

@@ -189,7 +189,7 @@ function MemberDrawer({ membershipId, member, onClose }: { membershipId: string;
   const [expires, setExpires] = useState('');
   const roleName = (id: string) => roles.data?.roles.find((r) => r.id === id)?.name ?? 'a role';
   const where = (a: Output<'listRoleAssignments'>['assignments'][number]) => (a.onScopeId !== null ? `in ${scopes.data?.scopes.find((s) => s.id === a.onScopeId)?.name ?? 'a scope'}`
-    : a.onConnectionId !== null ? 'on a connection' : a.onSiloId !== null ? 'on a Silo' : a.onAppId !== null ? 'on an app' : a.onViewId !== null ? 'on a saved view' : a.onObjectTypeId !== null ? 'on a type' : 'everywhere');
+    : a.onConnectionId !== null ? 'on a connection' : a.onSiloId !== null ? 'on a Silo' : a.onAppId !== null ? 'on an app' : a.onViewId !== null ? 'on a saved answer' : a.onObjectTypeId !== null ? 'on a type' : 'everywhere');
   return (
     <Dialog open onClose={onClose} drawer title={member?.displayName ?? 'Member'} description={member?.email}>
       <div className={styles.stack} data-grow-host="">

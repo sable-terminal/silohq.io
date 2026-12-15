@@ -26,7 +26,7 @@ export const GUIDES: readonly Guide[] = [
       'Settings › Scopes: add the kinds of scope you use (Department, Site, Team, Programme) and your teams. Roles are given in a scope and apply beneath it.',
       'Settings › Markings and clearances: if you handle classified or sensitive data, add your classifications (one press adds the UK ones) and clear people for them. Only those cleared see what carries a marking.',
       'Settings › Members and invitations: invite your administrators and team leads, each with a role and a scope. Open invitations are listed there until accepted, and can be withdrawn.',
-      'Connect › Connections: connect your first system, then turn it into object types (see "Connect your first system").',
+      'Connections: connect your first system, then turn it into object types (see "Connect your first system").',
     ],
   },
   {
@@ -36,13 +36,13 @@ export const GUIDES: readonly Guide[] = [
     places: ['/connect/connections/', '/connect/agents/'],
     keywords: ['integration', 'source', 'credentials', 'oauth', 'catalogue', 'api', 'documentation'],
     steps: [
-      'Go to Connect › Connections and press New connection (or + New at the top, then Connection).',
+      'Go to Connections, under Manage Silo in the sidebar, and press New connection (or + New at the top, then Connection).',
       'If the system is in the list, choose it. If not, press "Not listed? Connect it from its documentation", give the system\'s name and the address of its API documentation (the developer reference), and choose the team that owns it. Silo reads the documentation and writes the connector in a minute or two.',
       'The connection\'s page then shows its steps, the next one marked. If the system needs setting up on its side first (an app registered, a key made), the page says how, step by step, with links to the right screens.',
       'Sign in or give its key on Settings and credentials when asked. A super admin decides on Access whether everyone reads through one account or each person through their own (their own mailbox, say).',
       'Press Read: Silo reads a few records of each kind, corrects the connector from what comes back, then tests it. Nothing in the system changes. If a test fails, the test run says what to do; usually Run the tests again, or Read it again.',
-      'Confirm the object types it proposes (what people will call each kind of record, and what tells one apart). The connection then goes live, and Ask, Explorer and apps can use it.',
-      'If the system is inside your own network, set up a Silo Agent first under Connect › Agents, so Silo can reach it without opening your firewall.',
+      'Confirm the object types it proposes (what people will call each kind of record, and what tells one apart). The connection then goes live, and Ask, Explore and apps can use it.',
+      'If the system is inside your own network, set up a Silo Agent first under Connections › Agents, so Silo can reach it without opening your firewall.',
     ],
   },
   {
@@ -56,7 +56,7 @@ export const GUIDES: readonly Guide[] = [
       'Settings › Sign-in and SSO › Sign-in rules: turn on "Everyone must use a second factor". People without one set one up the next time they sign in.',
       'To require your identity provider: add it under Identity providers, turn it on, sign in through it once yourself, then turn on "Everyone must sign in through your identity provider".',
       'Set how long a session may be idle, and how long it may last at all, under Sign-in rules. Yours can only be shorter than Silo\'s; leave them empty to use Silo\'s.',
-      'Every change to these rules is in the audit log under Governance › Audit.',
+      'Every change to these rules is in the audit log under Governance › Audit log.',
     ],
   },
   {
@@ -69,7 +69,7 @@ export const GUIDES: readonly Guide[] = [
       'Press / and type part of a name. Objects matching their title appear first; press Enter to open one.',
       'On the object\'s page, each property shows the value every system holds. Where systems disagree, Silo says so rather than choosing.',
       'Links take you to related objects; the timeline shows what changed, and findings show what Recognition noticed about it.',
-      'To browse a whole type instead, go to Explorer › Object types and narrow it with the facets on the left.',
+      'To browse a whole type instead, go to Explore, choose the type on the left and narrow it with Filter.',
     ],
   },
   {
@@ -79,11 +79,11 @@ export const GUIDES: readonly Guide[] = [
     places: ['/ask/threads/', '/ask/views/', '/ask/dashboard/'],
     keywords: ['ai', 'question', 'natural language', 'answer', 'chat', 'document', 'version', 'undo'],
     steps: [
-      'Open the Ask panel on the right of any page (Ctrl J), or go to Ask › Threads.',
+      'Open the Ask panel on the right of any page (Ctrl J), or go to Ask in the sidebar.',
       'Type your question as you would ask a colleague. A question asked from a page is scoped to what that page shows.',
       'If Silo is not sure what you meant, it asks; choose the option you meant.',
-      'An answer opens beside the conversation. Show it as a summary, a picture or a table, rename it, and add headings and paragraphs of your own. Every change is a new version: Undo and Redo step through them, and the version menu shows any of them again.',
-      'Keep it as a report to share it or export it: its figures stay live for whoever opens it. An answer you want again can also be saved as a view; favourite a saved view to put it on your dashboard.',
+      'An answer is drawn in the conversation as a summary, a picture or a table. Work on it opens it beside the conversation: rename it, and add headings and paragraphs of your own. Every change is a new version: Undo and Redo step through them, and the version menu shows any of them again.',
+      'Keep it as a report to share it or export it: its figures stay live for whoever opens it. An answer you want again can also be saved; favourite a saved answer to put it on your dashboard.',
     ],
   },
   {
@@ -95,19 +95,19 @@ export const GUIDES: readonly Guide[] = [
     steps: [
       'Open the object you want to change and choose the Action from its Actions list.',
       'Fill in the Action\'s form. Silo shows exactly what would change in each system before you submit it.',
-      'Approvers are told; they see the change and its reach under Governance › Approvals.',
+      'Approvers are told; they see the change and its reach under Approvals.',
       'Once approved and carried out, the receipt is under Governance › Changes, where the change can also be reverted.',
     ],
   },
   {
     id: 'watch-with-a-cron',
     title: 'Watch for something with a Cron',
-    summary: 'Run a saved view on a schedule and be told, or act, when its result crosses a line.',
+    summary: 'Run a saved answer on a schedule and be told, or act, when its result crosses a line.',
     places: ['/governance/crons/', '/ask/views/'],
     keywords: ['alert', 'schedule', 'monitor', 'notify', 'automation'],
     steps: [
-      'Save the question you want watched as a view.',
-      'Press + New and choose Cron. Pick the saved view, when it runs, and what counts as the condition being met.',
+      'Save the answer you want watched (Save in Ask, or Save as a set in Explore).',
+      'Press + New and choose Cron. Pick the saved answer, when it runs, and what counts as the condition being met.',
       'Choose what happens: notify people, deliver a report, or propose an Action for someone to approve.',
       'Each run is listed on the Cron; people who follow it see its runs on their Home briefing.',
     ],
@@ -132,10 +132,10 @@ export const GUIDES: readonly Guide[] = [
     places: ['/settings/sso/', '/settings/domains/', '/settings/scim/'],
     keywords: ['saml', 'oidc', 'entra', 'okta', 'google', 'sso', 'scim'],
     steps: [
-      'Verify your email domain under Settings › Organisation › Domains.',
+      'Verify your email domain under Settings › Domains.',
       'Under Settings › Sign-in and SSO, add your identity provider (OIDC or SAML) with the details it gives you, and turn it on.',
       'Sign in through it yourself (your account › Security › Link), then turn on "Everyone must sign in through your identity provider" under Sign-in rules. Silo will not let you require it before you have used it.',
-      'To create and remove people automatically, issue a SCIM token under Settings › People › SCIM provisioning.',
+      'To create and remove people automatically, issue a SCIM token under Settings › People › User provisioning (SCIM).',
     ],
   },
   {

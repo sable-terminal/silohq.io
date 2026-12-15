@@ -73,7 +73,7 @@ function RunDetail({ evalId, runId, titles, onClose }: { evalId: string; runId: 
   const run = useQuery('getFunctionEvalRun', { params: { evalId, runId } });
   return (
     <Dialog open onClose={onClose} title="What Silo's AI read" size="lg"
-      description={run.data === undefined ? undefined : `Version ${run.data.functionVersion}${run.data.branchId === null ? ' on main' : ' on a branch'}${run.data.model !== null ? `, read by ${run.data.model}` : ''}.`}>
+      description={run.data === undefined ? undefined : `Version ${run.data.functionVersion}${run.data.branchId === null ? ' in the live model' : ' on a branch'}${run.data.model !== null ? `, read by ${run.data.model}` : ''}.`}>
       {run.data === undefined ? <Loading label="Reading the run" /> : (
         <DataTable label="Cases" rows={run.data.cases} rowKey={(c) => c.caseId} columns={[
           { id: 'object', header: 'Object', primary: true, cell: (c) => titles.get(c.caseId) ?? 'An object' },
@@ -164,7 +164,7 @@ function Evaluation({ evalId, fn, branchId }: { evalId: string; fn: Fn; branchId
       {data.runs.length > 0 ? (
         <DataTable label="Checks run" rows={data.runs} rowKey={(r) => r.id} columns={[
           { id: 'when', header: 'When', primary: true, cell: (r) => <Time value={r.startedAt} /> },
-          { id: 'version', header: 'Version', cell: (r) => `${r.functionVersion}${r.branchId === null ? ' on main' : ' on a branch'}` },
+          { id: 'version', header: 'Version', cell: (r) => `${r.functionVersion}${r.branchId === null ? ' in the live model' : ' on a branch'}` },
           { id: 'score', header: 'Score', cell: (r) => <span className={styles.row}><RunWords run={r} />{r.drift ? <Badge tone="warn">Answers changed</Badge> : null}</span> },
           { id: 'open', header: <span className="visually-hidden">Open</span>, align: 'end', cell: (r) => (r.status === 'completed' ? <Button variant="ghost" onClick={() => setShown(r.id)}>What it read</Button> : null) },
         ]} />

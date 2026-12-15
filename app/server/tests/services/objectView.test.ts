@@ -49,7 +49,7 @@ describe('the object view (spec 34.2, 34.3)', () => {
     assert.deepEqual(name.readings.map((x) => [x.connectionId, x.fieldPath, x.value]).sort(),
       [[r.crm, 'name', 'Acme Ltd'], [r.erp, 'vendor_name', 'Acme Ltd (erp)']].sort(), 'both values, each with its system');
     assert.ok(name.readings.every((x) => x.connectorVersion.length > 0 && !Number.isNaN(Date.parse(x.readAt)) && x.extraction === null));
-    assert.equal(acme.title, null, 'the title is the name, which is disputed');
+    assert.deepEqual(String(acme.title).split(' / ').sort(), ['Acme Ltd', 'Acme Ltd (erp)'], 'the name is disputed: what each system holds, side by side (ENG-564)');
 
     const registration = property(acme, 'registration');
     assert.deepEqual([registration.state, registration.value, registration.from], ['agreed', 'R01', null]);

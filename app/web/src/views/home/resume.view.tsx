@@ -188,8 +188,8 @@ function Dashboard({ section }: { section: Briefing['dashboard'] }) {
   if (section.status === 'unavailable') return <Nothing>Your dashboard could not be read: {section.reason}</Nothing>;
   if (section.items.length === 0) {
     return (
-      <Nothing action={<LinkButton size="sm" href="/ask/views/" icon="star">Your saved views</LinkButton>}>
-        Nothing on your dashboard. Favourite a saved view in Explore or Ask and it appears here, run again each time you open it.
+      <Nothing action={<LinkButton size="sm" href="/ask/views/" icon="star">Your saved answers</LinkButton>}>
+        Nothing on your dashboard. Favourite a saved answer in Explore or Ask and it appears here, run again each time you open it.
       </Nothing>
     );
   }

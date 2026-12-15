@@ -24,7 +24,7 @@ import { useMutation, usePages, useQuery } from '../../data/query.data.ts';
 import { useDirectory } from '../../hooks/directory.hook.ts';
 import { useParams } from '../../hooks/params.hook.ts';
 import { useWorkspace } from '../../shell/context.shell.tsx';
-import { formatBytes, humanise } from '../../utils/format.util.ts';
+import { formatBytes, humanise, plural } from '../../utils/format.util.ts';
 import { BUSINESS, money as pence, priceOf, type Selection } from '../entry/plans.view.ts';
 import { AllowanceFields, PriceBreakdown, systemsOf, type AllowanceChoice } from '../entry/price.view.tsx';
 import styles from './settings.view.module.css';
@@ -319,7 +319,7 @@ export function Tokens() {
                 { id: 'when', header: 'When', primary: true, cell: (t) => <Time value={t.occurredAt} exact /> },
                 { id: 'who', header: 'Person', cell: (t) => (t.membershipId !== null ? <button type="button" className={styles.linkButton} onClick={() => set({ member: t.membershipId! })}>{people.nameOf(t.membershipId)}</button> : 'Silo, for your organisation') },
                 { id: 'what', header: 'On', cell: (t) => OPERATION[t.operation] },
-                { id: 'weight', header: 'Charged', align: 'end', cell: (t) => `${t.weight} ${t.pool === 'tokens' ? 'tokens' : 'simulations'}` },
+                { id: 'weight', header: 'Charged', align: 'end', cell: (t) => plural(Number(t.weight), t.pool === 'tokens' ? 'token' : 'simulation') },
                 { id: 'from', header: 'From', cell: (t) => humanise(t.source) },
               ]} />
             )}

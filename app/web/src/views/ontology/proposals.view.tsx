@@ -222,7 +222,7 @@ function Review({ proposalId }: { proposalId: string }) {
           ]} />
         )}
       </Section>
-      <Section title="Impact" description={p.impactComputedAt === null ? 'Not worked out yet: it is, when the proposal is submitted.' : <>Against main as it was <Time value={p.impactComputedAt} />, counting what you may not see.</>}>
+      <Section title="Impact" description={p.impactComputedAt === null ? 'Not worked out yet: it is, when the proposal is submitted.' : <>Against the live model as it was <Time value={p.impactComputedAt} />, counting what you may not see.</>}>
         {p.impact === null ? null : (
           <>
             <Properties columns={3} items={(Object.keys(EFFECT) as (keyof typeof EFFECT)[]).map((e) => [EFFECT[e].label, String(p.impact!.byEffect[e] ?? 0)] as const)} />

@@ -24,7 +24,7 @@ import { hrefWith } from '../../utils/href.util.ts';
 import styles from './ontology.view.module.css';
 import { Tutorial } from '../tutorial.view.tsx';
 
-const VERSION_KIND = { change: 'A change', merge: 'A merged proposal', migration: 'A migration', rollback: 'A rollback' } as const;
+const VERSION_KIND = { change: 'A change', merge: 'A merged proposal', migration: 'Set up by Silo', rollback: 'A rollback' } as const;
 
 function VersionDetail({ versionId, sequence, latest, onClose }: { versionId: string; sequence: number; latest: boolean; onClose: () => void }) {
   const say = useToast();
@@ -64,7 +64,7 @@ function VersionDetail({ versionId, sequence, latest, onClose }: { versionId: st
                 <FormActions><Button onClick={() => setRolling(false)}>Cancel</Button><Button type="submit" variant="primary" pending={rollback.pending} blocked={rollback.blocked}>Propose the rollback</Button></FormActions>
               </form>
             ) : <Button blocked={rollback.blocked} onClick={() => setRolling(true)}>Roll back to this version</Button>
-          ) : <p className={styles.muted}>This is main as it stands.</p>}
+          ) : <p className={styles.muted}>This is the live model as it stands.</p>}
         </div>
       )}
     </Dialog>
@@ -78,13 +78,13 @@ export function Versions() {
   const versions = (list.data?.versions ?? []).filter((v) => v.branchKind === 'main');
   const open = versions.find((v) => v.id === params.get('version'));
   return (
-    <Page title="Versions" description="Every version of main, newest first. Questions, receipts and saved answers name the version they used." crumbs={[{ label: 'Organisation model' }]}>
+    <Page title="Versions" description="Every version of the live model, newest first. Questions, receipts and saved answers name the version they used." crumbs={[{ label: 'Organisation model' }]}>
       <QueryView query={list} what="Versions" isEmpty={() => versions.length === 0} empty={<Tutorial of="ontology.versions" icon="clock" title="No version yet">The first comes with the first merged change.</Tutorial>}>
         {() => (
           <DataTable label="Versions" rows={versions} rowKey={(v) => v.id} rowHref={(v) => hrefWith('/ontology/versions/', { version: v.id })} columns={[
             { id: 'seq', header: 'Version', primary: true, sortValue: (v) => v.sequence, cell: (v) => <span className={styles.row}>{v.sequence}{v.id === versions[0]?.id ? <Badge tone="ok">Current</Badge> : null}</span> },
-            { id: 'kind', header: 'Made by', width: 'md', cell: (v) => VERSION_KIND[v.kind] },
-            { id: 'hash', header: 'Content', cell: (v) => <span className={styles.mono}>{v.manifestHash.slice(0, 16)}</span> },
+            { id: 'kind', header: 'How it came about', width: 'md', cell: (v) => VERSION_KIND[v.kind] },
+            { id: 'hash', header: 'Fingerprint', cell: (v) => <span className={styles.mono} title="Identifies exactly what this version holds: two versions with one fingerprint hold the same">{v.manifestHash.slice(0, 16)}</span> },
             { id: 'at', header: 'When', width: 'md', sortValue: (v) => v.createdAt, cell: (v) => <Time value={v.createdAt} exact /> },
           ]} />
         )}

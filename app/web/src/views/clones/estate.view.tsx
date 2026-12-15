@@ -43,7 +43,7 @@ const HEALTH_TONE: Record<NonNullable<EstateNode['health']>, 'ok' | 'warn' | 'da
 const HEALTH_WORDS: Record<NonNullable<EstateNode['health']>, string> = { normal: 'Healthy', warning: 'Warning', failed: 'Failed', stale: 'Not checked lately', unknown: 'Not known yet' };
 const REASON_WORDS: Record<string, string> = { check_overdue: 'Its health check is overdue', never_checked: 'Not checked yet', unreachable: 'Silo cannot reach it', halted: 'Silo stopped reading it' };
 const MISSING: Record<Output<'getEstateMap'>['missing'][number]['kind'], string> = {
-  change_streams: 'Change streams', discovered_systems: 'Systems found by discovery', object_counts: 'Object counts', siloes: 'Siloes', source_structure: 'Source structure',
+  change_streams: 'Change streams', discovered_systems: 'Systems on your network', object_counts: 'How many objects', siloes: 'Siloes', source_structure: 'Inside each system',
 };
 
 function nodeHref(n: EstateNode): string | undefined {

@@ -4,7 +4,7 @@
 
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { columnsOf, facetable, filtersFromParam, filtersToParam, objectsPlan, predicateOf, valuesPlan, type Filter } from '../src/utils/plan.util.ts';
+import { columnsOf, facetable, filtersFromParam, filtersToParam, objectsPlan, predicateOf, predicateWords, valuesPlan, type Filter } from '../src/utils/plan.util.ts';
 import type { ObjectType } from '../src/hooks/vocabulary.hook.ts';
 
 const id = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`;
@@ -43,6 +43,19 @@ test('a facet counts under the other filters, most frequent first', () => {
   assert.deepEqual(plan.aggregate, { groupBy: [{ node: 0, property: id(12) }], measures: [{ fn: 'count', node: 0, as: 'n' }] });
   assert.deepEqual(plan.sort, [{ measure: 'n', direction: 'desc' }]);
   assert.equal(plan.nodes[0]!.filters!.length, 1);
+});
+
+test('a saved set\'s predicate said in words (ENG-564), and anything else left as written', () => {
+  const predicate = predicateOf(supplier, [
+    { property: id(12), op: 'in', values: ['north', 'O"Brien && Co'] }, { property: id(10), op: 'gte', value: 11 }, { property: id(15), op: 'eq', value: true },
+    { property: id(11), op: 'starts_with', value: 'A' }, { property: id(13), op: 'is_not_null' }, { property: id(14), op: 'is_null' },
+  ]);
+  assert.equal(predicateWords(supplier, predicate.cel),
+    'region is north or O"Brien && Co and rating is at least 11 and active is yes and name starts with A and email is filled in and placed is empty');
+  assert.equal(predicateWords(supplier, 'object.region == "north"'), 'region is north');
+  assert.equal(predicateWords(supplier, 'true'), undefined, 'every object: said by the caller');
+  assert.equal(predicateWords(supplier, 'object.region.size() > 2'), undefined, 'written by hand: shown as written');
+  assert.equal(predicateWords(supplier, 'object.nothing == 1'), undefined, 'a property the type does not have');
 });
 
 test('the filters as a saved set\'s predicate, quoting strings safely', () => {

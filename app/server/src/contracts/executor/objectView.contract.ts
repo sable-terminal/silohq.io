@@ -107,7 +107,10 @@ export const objectView = z.object({
   typeVersionId: z.uuid(),
   ontologyVersionId: z.uuid(),
   readAt: z.string(),
-  /** The title property's shown value, where the reader may see it. */
+  /**
+   * The title property's shown value, where the reader may see it; where the systems disagree on it, what each holds,
+   * side by side ("Acme Ltd / Acme Ltd (erp)"), as a table row shows it (ENG-564).
+   */
   title: z.json(),
   markings: z.array(z.object({ id: z.uuid(), name: z.string(), kind: z.enum(['classification', 'compartment', 'purpose']) })),
   binding: z.discriminatedUnion('kind', [

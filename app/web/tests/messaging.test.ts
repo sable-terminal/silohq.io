@@ -50,6 +50,7 @@ const IN_PLACE: Readonly<Record<string, string>> = {
   'views/explorer/types.view.tsx unfollow': 'the button goes back to Follow',
   'views/files/mediaSyncs.view.tsx open': 'the item opens in the viewer',
   'views/siloes/import.view.tsx draft': 'the drafted definition opens for the person to check',
+  'views/siloes/store.view.tsx check': 'each store is checked step by step in place, each step and the whole saying whether it held (D326)',
   'views/studio/embeds.view.tsx create': 'the new branch is chosen in the widget',
   'views/studio/embeds.view.tsx begin': 'the thread opens in the widget',
   'views/studio/measurements.view.tsx source': 'the output shows the Silo source it writes to',

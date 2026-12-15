@@ -79,8 +79,12 @@ describe('Explorer and Cmd-K in a browser', { skip }, () => {
     assert.equal(headers[0], 'Name', 'the title first');
     assert.ok(headers.includes('Registration') && headers.includes('Region'), headers.join(', '));
     await page.getByText(/^1[23] suppliers ·/).waitFor();
-    assert.ok(await table.getByText('Systems disagree').count() >= 5, 'the five names the systems hold differently');
-    assert.equal(await table.getByText('Acme Ltd (erp)').count(), 0, 'a disagreement is never resolved by picking a side');
+    // ENG-564: each such name is what the systems hold, side by side, so the suppliers can be told apart.
+    const disputed = table.locator('[title^="The systems disagree"]');
+    assert.ok(await disputed.count() >= 5, 'the five names the systems hold differently');
+    assert.ok((await disputed.allTextContents()).some((t) => /^Acme Ltd( \(erp\))? \/ Acme Ltd( \(erp\))?$/.test(t.trim())), 'both names shown, neither chosen');
+    assert.equal(await table.getByText('Systems disagree', { exact: true }).count(), 0, 'never a name standing in for the names');
+    assert.equal(await table.getByText('Acme Ltd (erp)', { exact: true }).count(), 0, 'a disagreement is never resolved by picking a side');
     await shot(page, 'explorer-type');
     assert.deepEqual(problems, []);
   });
@@ -141,7 +145,7 @@ describe('Explorer and Cmd-K in a browser', { skip }, () => {
     await saved.click();
     await page.waitForURL(/\/explorer\/(?:[a-z-]+\/)?\?view=/);
     await page.getByRole('heading', { name: 'Northern suppliers' }).waitFor();
-    await page.getByText('Your saved view · read again now, as you').waitFor();
+    await page.getByText('Your saved answer · read again now, as you').waitFor();
     await page.getByRole('list', { name: 'Northern suppliers' }).getByRole('link').nth(3).waitFor();
     assert.equal(await page.getByRole('region', { name: 'Northern suppliers' }).getByRole('link').count(), 4, 'its four members, by title');
 

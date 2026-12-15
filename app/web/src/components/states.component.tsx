@@ -10,6 +10,7 @@
 import Link from 'next/link';
 import { useEffect, useState, type ReactNode } from 'react';
 import { ApiError, isApiError } from '../api/client.api.ts';
+import { notInRole, useQuery } from '../data/query.data.ts';
 import { Button, LinkButton } from './button.component.tsx';
 import { CopyButton } from './copy.component.tsx';
 import { Icon, type IconName } from './icon.component.tsx';
@@ -41,7 +42,7 @@ const SETTINGS: Readonly<Record<string, Explained>> = {
   // Not a setting, but a fact of this Silo the person cannot change by trying again (the UI walkthrough).
   'ask.compile_unavailable': {
     title: 'Ask is not set up in this Silo', icon: 'info', retry: false, support: true,
-    detail: 'It has no language model to turn questions into queries. Explorer, Search, saved views and apps still work; your Silo\'s operator can configure a model for Ask.',
+    detail: 'It has no language model to turn questions into queries. Explore, search, saved answers and apps still work; your Silo\'s operator can configure a model for Ask.',
   },
   'discovery.disabled': {
     title: 'Discovery is off', icon: 'info', retry: false, support: false,
@@ -90,9 +91,22 @@ function SettingState({ said, setting }: { said: Explained; setting: { href: str
   );
 }
 
+/**
+ * A refusal for want of a permission, in the person's words (ENG-564): what the permission lets people do, and that an
+ * administrator can give it, rather than "you do not have permission to do that".
+ */
+function useRefusal(error: unknown): string | undefined {
+  const permission = isApiError(error) && error.kind === 'forbidden' && typeof error.details['permission'] === 'string' ? error.details['permission'] : undefined;
+  const held = useQuery('readMyPermissions', permission === undefined ? null : {}, { staleMs: 5 * 60_000 });
+  if (permission === undefined) return undefined;
+  const entry = held.data?.permissions.find((p) => p.id === permission);
+  return entry === undefined ? `Not in your role. An administrator can give it to you (${permission}).` : notInRole(permission, entry.description);
+}
+
 /** A failure inside a form or beside a control: one line, with the reference. */
 export function ErrorMessage({ error, onRetry }: { error: unknown; onRetry?: (() => void) | undefined }) {
-  const said = explain(error);
+  const refusal = useRefusal(error);
+  const said = refusal === undefined ? explain(error) : { ...explain(error), detail: refusal };
   // How the organisation is set (a whole part switched off), not a fault: said as the page's panel.
   if (said.setting !== undefined) return <SettingState said={said} setting={said.setting} />;
   const ref = error instanceof ApiError ? error.correlationId : undefined;
@@ -111,7 +125,8 @@ export function ErrorMessage({ error, onRetry }: { error: unknown; onRetry?: (()
 
 /** A failure in place of a region's content. */
 export function ErrorState({ error, onRetry, what }: { error: unknown; onRetry?: (() => void) | undefined; what?: string | undefined }) {
-  const said = explain(error);
+  const refusal = useRefusal(error);
+  const said = refusal === undefined ? explain(error) : { ...explain(error), detail: refusal };
   if (said.setting !== undefined) return <SettingState said={said} setting={said.setting} />;
   const ref = error instanceof ApiError ? error.correlationId : undefined;
   const route = error instanceof ApiError ? error.route : undefined;
@@ -121,7 +136,7 @@ export function ErrorState({ error, onRetry, what }: { error: unknown; onRetry?:
         <span className={[styles.blockIcon, styles.blockIconDanger].join(' ')} aria-hidden="true" data-empty-part="icon"><Icon name={said.icon} size={22} /></span>
         <h2 className={styles.blockTitle} data-empty-part="title">{what !== undefined && said.retry ? `${what} could not be loaded` : said.title}</h2>
         <p className={styles.blockDetail} data-empty-part="detail">{said.detail}</p>
-        {ref !== undefined ? <p className={styles.reference}>Reference {ref} <CopyButton value={ref} label="Copy reference" /></p> : null}
+        {ref !== undefined && refusal === undefined ? <p className={styles.reference}>Reference {ref} <CopyButton value={ref} label="Copy reference" /></p> : null}
         <div className={styles.actions}>
           {onRetry !== undefined && said.retry ? <Button onClick={onRetry} icon="refresh">Try again</Button> : null}
           {said.support ? <Button variant="ghost" icon="ticket" onClick={() => contactSupport({ correlationId: ref, route })}>Contact support</Button> : null}

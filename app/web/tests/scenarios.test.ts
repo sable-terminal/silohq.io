@@ -63,7 +63,7 @@ describe('Scenarios in a browser (spec 39)', { skip }, () => {
     await confirm.getByRole('button', { name: 'Confirm' }).click();
     await toast('Confirmed: it is now walked.').waitFor();
     await page.getByRole('tab', { name: 'Confirmed' }).click();
-    await page.getByText('Graph version 1.').waitFor();
+    await page.getByText('Changed once since it was started.').waitFor();
     await page.getByRole('list', { name: 'Dependencies' }).getByRole('listitem').filter({ hasText: /order depends on Supplier/i }).getByRole('button', { name: 'Revise' }).waitFor();
     assert.deepEqual(problems, []);
   });

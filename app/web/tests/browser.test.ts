@@ -480,12 +480,12 @@ describe('the web client in a browser', { skip }, () => {
     const scenarios = nav.locator('[aria-disabled="true"]', { hasText: 'Scenarios' });
     await shot(page, 'member-sidebar');
     assert.equal(await scenarios.count(), 1);
-    assert.match((await scenarios.textContent())!, /Needs the simulation permission class/);
+    assert.match((await scenarios.textContent())!, /Your role does not include Scenarios/);
     await page.getByRole('button', { name: 'New', exact: true }).click();
     const create = page.getByRole('dialog', { name: 'Create' });
     const invitation = create.locator('[aria-disabled="true"]', { hasText: 'Invitation' });
     await invitation.waitFor();
-    assert.match((await invitation.textContent())!, /Needs /);
+    assert.match((await invitation.textContent())!, /Not in your role: /);
     await shot(page, 'member-create');
     assert.deepEqual(problems, []);
     await page.context().close();

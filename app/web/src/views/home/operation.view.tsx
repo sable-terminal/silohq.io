@@ -123,7 +123,7 @@ export function Live({ estate }: { estate: Estate }) {
   const tone = halted > 0 ? 'danger' : held.length === 0 || live < held.length ? 'warn' : 'ok';
   const words = held.length === 0 ? 'No systems connected yet'
     : halted > 0 ? `${count(halted)} of ${count(held.length)} ${held.length === 1 ? 'system' : 'systems'} halted`
-      : live === held.length ? `${held.length === 1 ? 'Your system is' : `All ${count(live)} systems`} live`
+      : live === held.length ? `${held.length === 1 ? 'Your system is' : held.length === 2 ? 'Both systems' : `All ${count(live)} systems`} live`
         : `${count(live)} of ${count(held.length)} systems live`;
   return (
     <Link href="/connect/connections/" className={styles.live} data-tone={tone}>

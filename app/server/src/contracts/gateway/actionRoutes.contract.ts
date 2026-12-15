@@ -8,6 +8,7 @@
 // class's rule is "the connection's owner, or connector.verify"; until the gateway can ask an
 // owner-aware decision it asks connector.verify, and the service applies the rest.
 
+import { z } from 'zod';
 import { getReceiptPurge as receiptPurge, requestReceiptPurge as purgeReceipts } from '../actions/receiptPurge.contract.ts';
 import { listWebhookDeliveries as deliveries } from '../actions/webhookDelivery.contract.ts';
 import { getActionType as type, listActionTypes as types, proposeActionType as proposeType, publishActionTypeVersion as publish, rejectActionType as rejectType, retireActionType as retire } from '../actions/actionType.contract.ts';
@@ -130,8 +131,16 @@ export const listApprovalInbox = definePublicRoute({
   query: inbox.query, response: inbox.response, forwards: inbox, call: (input) => ({ query: input.query }), reply: forward,
 });
 
+/** ENG-564: the changes the member asked to have approved and that still wait, read by anyone who asked, approver or not. */
+export const listMyApprovalRequests = definePublicRoute({
+  name: 'listMyApprovalRequests', method: 'GET', path: '/actions/approvals/asked', session: 'complete', ownRecords: true,
+  query: z.strictObject({ limit: z.coerce.number().int().min(1).max(200).default(100) }), response: inbox.response, forwards: inbox,
+  call: (input) => ({ query: { limit: input.query.limit, forMe: 'false' as const, asked: 'true' as const } }), reply: forward,
+});
+
 export const getApprovalChain = definePublicRoute({
-  name: 'getApprovalChain', method: 'GET', path: '/actions/approvals/:chainId', session: 'complete', permission: { permission: 'mutation.approve' },
+  name: 'getApprovalChain', method: 'GET', path: '/actions/approvals/:chainId', session: 'complete',
+  decidedByService: 'approvals lets the person who asked for the change read it, and anyone holding mutation.approve',
   params: chain.params, response: chain.response, forwards: chain, call: (input) => ({ params: input.params }), reply: forward,
 });
 
@@ -341,7 +350,7 @@ export const ACTION_ROUTES: readonly PublicRoute[] = [
   rejectActionType,
   listActionTypes, getActionType, proposeActionType, publishActionTypeVersion, retireActionType,
   proposeMutation, listMutations, getMutation, executeMutation, confirmMutationUndo, confirmMutationCanary, getReceipt, listObjectCommits,
-  listApprovalInbox, getApprovalChain, decideApproval, createApprovalPolicy, supersedeApprovalPolicy, listApprovalPolicies, setPolicyFloor,
+  listApprovalInbox, listMyApprovalRequests, getApprovalChain, decideApproval, createApprovalPolicy, supersedeApprovalPolicy, listApprovalPolicies, setPolicyFloor,
   requestRevert, getRevert, decideRevertConflicts,
   getWriteClassStatus, runWriteClass, setConnectionWrites,
   createActionEventSubscription, listActionEventSubscriptions, setActionEventSubscriptionStatus,

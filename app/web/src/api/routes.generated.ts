@@ -274,7 +274,7 @@ export const ROUTES = {
   getActiveStateRules: { method: 'POST', path: '/api/v1/clones/state-rules/active', keyed: false, session: 'complete', access: { permission: 'clone.view' }, writes: false },
   getAiAgent: { method: 'GET', path: '/api/v1/ai-agents/:aiAgentId', keyed: false, session: 'complete', access: 'own', writes: false },
   getApp: { method: 'GET', path: '/api/v1/studio/apps/:appId', keyed: false, session: 'complete', access: 'own', writes: false },
-  getApprovalChain: { method: 'GET', path: '/api/v1/actions/approvals/:chainId', keyed: false, session: 'complete', access: { permission: 'mutation.approve' }, writes: false },
+  getApprovalChain: { method: 'GET', path: '/api/v1/actions/approvals/:chainId', keyed: false, session: 'complete', access: 'service', writes: false },
   getAppVersion: { method: 'GET', path: '/api/v1/studio/apps/:appId/versions/:version', keyed: false, session: 'complete', access: 'own', writes: false },
   getBuild: { method: 'GET', path: '/api/v1/connect/builds/:connectionId', keyed: false, session: 'complete', access: { permission: 'connector.build' }, writes: false },
   getBulkLoad: { method: 'GET', path: '/api/v1/actions/bulk-loads/:loadId', keyed: false, session: 'complete', access: { permission: 'mutation.propose' }, writes: false },
@@ -454,6 +454,7 @@ export const ROUTES = {
   listMlModelShares: { method: 'GET', path: '/api/v1/ml-models/:mlModelId/shares', keyed: false, session: 'complete', access: 'own', writes: false },
   listMlModelVersions: { method: 'GET', path: '/api/v1/ml-models/:mlModelId/versions', keyed: false, session: 'complete', access: 'own', writes: false },
   listMutations: { method: 'GET', path: '/api/v1/actions/mutations', keyed: false, session: 'complete', access: { permission: 'mutation.propose' }, writes: false },
+  listMyApprovalRequests: { method: 'GET', path: '/api/v1/actions/approvals/asked', keyed: false, session: 'complete', access: 'own', writes: false },
   listMyBackgroundJobs: { method: 'GET', path: '/api/v1/background-jobs', keyed: false, session: 'complete', access: 'own', writes: false },
   listMyMemberships: { method: 'GET', path: '/api/v1/session/memberships', keyed: false, session: 'mfa_pending', access: 'open', writes: false },
   listMyOwnableConnections: { method: 'GET', path: '/api/v1/my-model/ownable-connections', keyed: false, session: 'complete', access: 'own', writes: false },
@@ -1444,6 +1445,7 @@ export interface Routes {
   listMlModelShares: typeof m39.listMlModelShares;
   listMlModelVersions: typeof m39.listMlModelVersions;
   listMutations: typeof m2.listMutations;
+  listMyApprovalRequests: typeof m2.listMyApprovalRequests;
   listMyBackgroundJobs: typeof m15.listMyBackgroundJobs;
   listMyMemberships: typeof m0.listMyMemberships;
   listMyOwnableConnections: typeof m39.listMyOwnableConnections;

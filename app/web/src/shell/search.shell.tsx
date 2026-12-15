@@ -34,7 +34,7 @@ function commandOf(entry: { key: string; label: string; detail?: string | undefi
   if (entry.key === 'ask') return 'ask';
   if (entry.key.startsWith('o:')) return 'open_object';
   if (entry.key.startsWith('t:')) return 'open_type';
-  if (entry.key.startsWith('Saved view:') || entry.key.startsWith('Saved object set:')) return 'open_view';
+  if (entry.key.startsWith('Saved answer:') || entry.key.startsWith('Saved object set:')) return 'open_view';
   if (entry.key.startsWith('App:')) return 'open_app';
   if (entry.key.startsWith('Scenario:')) return 'open_scenario';
   if (entry.key.startsWith('Ask thread:')) return 'open_thread';
@@ -225,7 +225,7 @@ function Palette({ initial }: { initial: string }) {
       };
       for (const kind of ['object_set', 'other'] as const) {
         saved((views.data?.views ?? []).filter((v) => (v.kind === 'object_set') === (kind === 'object_set')).map((v) => ({ id: v.id, name: v.name, archived: v.archivedAt !== null })),
-          kind === 'object_set' ? 'Saved object set' : 'Saved view', 'star', (id) => viewHref(id, kind));
+          kind === 'object_set' ? 'Saved object set' : 'Saved answer', 'star', (id) => viewHref(id, kind));
       }
       saved((apps.data?.apps ?? []).map((a) => ({ id: a.id, name: a.name, archived: a.archivedAt !== null })), 'App', 'studio', (id) => appHref(id));
       saved((scenarios.data?.scenarios ?? []).map((c) => ({ id: c.id, name: c.name, archived: false })), 'Scenario', 'scenarios', scenarioHref);

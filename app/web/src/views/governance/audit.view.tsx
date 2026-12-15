@@ -26,6 +26,7 @@ import { useParams } from '../../hooks/params.hook.ts';
 import { usePageContext } from '../../shell/context.shell.tsx';
 import { formatNumber, humanise } from '../../utils/format.util.ts';
 import styles from './governance.view.module.css';
+import { actorWords, eventWords, resourceWords } from './auditWords.view.ts';
 
 type AuditEvent = Output<'listAuditEvents'>['events'][number];
 
@@ -35,12 +36,13 @@ const dayEnd = (d: string) => (d === '' ? undefined : new Date(`${d}T23:59:59.99
 function EventDetail({ event, onClose }: { event: AuditEvent; onClose: () => void }) {
   const people = useDirectory();
   return (
-    <Dialog open onClose={onClose} drawer title={humanise(event.event)} description={<Time value={event.occurredAt} exact />}>
+    <Dialog open onClose={onClose} drawer title={eventWords(event.event)} description={<Time value={event.occurredAt} exact />}>
       <div className={styles.stack} data-grow-host="">
         <Properties columns={1} items={[
-          ['By', event.membershipId !== null ? people.nameOf(event.membershipId) : event.servicePrincipalId !== null ? 'An automation' : event.operatorId !== null ? 'Silo staff, under an access session' : event.systemService ?? 'Silo'],
+          ['By', event.membershipId !== null ? people.nameOf(event.membershipId) : event.operatorId !== null ? 'Silo staff, under an access session' : actorWords(event)],
+          ['Recorded as', <span key="e" className={styles.mono}>{event.event}{event.systemService !== null ? ` · ${event.systemService}` : ''}</span>],
           event.subjectMembershipId !== null ? ['About', people.nameOf(event.subjectMembershipId)] : null,
-          event.resourceType !== null ? ['On', <span key="r" className={styles.mono}>{event.resourceType} {event.resourceId ?? ''}</span>] : null,
+          event.resourceType !== null ? ['On', <span key="r">{resourceWords(event.resourceType)}{event.resourceId !== null ? <> <span className={styles.mono}>{event.resourceId}</span></> : null}</span>] : null,
           event.scopeId !== null ? ['Scope', people.scopeName(event.scopeId)] : null,
           event.purposeSessionId !== null ? ['Purpose session', <span key="p" className={styles.mono}>{event.purposeSessionId}</span>] : null,
           ['Reference', <span key="c" className={styles.mono}>{event.correlationId}</span>],
@@ -67,7 +69,7 @@ function Events() {
   // What an event was on, as a person reads it: its kind, and its name where this page can tell it.
   const onWhat = (e: AuditEvent) => {
     if (e.resourceType === null) return '—';
-    const kind = humanise(e.resourceType);
+    const kind = resourceWords(e.resourceType);
     const id = e.resourceId;
     const name = id === null ? undefined : e.resourceType === 'connection' ? connectionName(id)
       : e.resourceType === 'membership' || e.resourceType === 'member' ? people.nameOf(id)
@@ -86,14 +88,14 @@ function Events() {
         <TextField label="Event" value={humanise(event)} onChange={(e) => set({ event: e.target.value.trim().toLowerCase().replace(/[\s-]+/g, '_') })} placeholder="Such as connection granted" spellCheck={false} />
         <SelectField label="Person" value={member} onChange={(e) => set({ member: e.target.value })} placeholder="Anyone"
           options={people.members.map((m) => ({ value: m.membershipId, label: m.displayName }))} />
-        <TextField label="Resource id" value={resource} onChange={(e) => set({ resource: e.target.value.trim() })} spellCheck={false} />
+        <TextField label="On (its id)" value={resource} onChange={(e) => set({ resource: e.target.value.trim() })} spellCheck={false} />
       </Toolbar>
       <PagesView pages={pages} what="Events" isEmpty={(p) => p.every((x) => x.events.length === 0)} empty={<EmptyState icon="document" kind="none" title="No event matches" />}>
         {(p) => (
           <DataTable label="Audit events" rows={p.flatMap((x) => x.events)} rowKey={(e) => e.id} dense columns={[
             { id: 'when', header: 'When', primary: true, cell: (e) => <Button variant="link" size="sm" onClick={() => setOpen(e)}><Time value={e.occurredAt} exact /></Button> },
-            { id: 'event', header: 'Event', cell: (e) => humanise(e.event) },
-            { id: 'who', header: 'By', width: 'md', cell: (e) => (e.membershipId !== null ? people.nameOf(e.membershipId) : e.operatorId !== null ? 'Silo staff' : e.servicePrincipalId !== null ? 'Service principal' : e.systemService ?? 'Silo') },
+            { id: 'event', header: 'Event', cell: (e) => eventWords(e.event) },
+            { id: 'who', header: 'By', width: 'md', cell: (e) => (e.membershipId !== null ? people.nameOf(e.membershipId) : actorWords(e)) },
             { id: 'on', header: 'On', width: 'md', cell: (e) => onWhat(e) },
           ]} />
         )}
@@ -113,7 +115,7 @@ function SignIns() {
           <DataTable label="Sign-in events" rows={p.flatMap((x) => x.events)} rowKey={(e) => e.id} dense columns={[
             { id: 'when', header: 'When', primary: true, cell: (e) => <Time value={e.occurredAt} exact /> },
             { id: 'event', header: 'Event', cell: (e) => humanise(e.event) },
-            { id: 'who', header: 'Who', width: 'md', cell: (e) => (e.membershipId !== null ? people.nameOf(e.membershipId) : e.servicePrincipalId !== null ? 'Service principal' : '—') },
+            { id: 'who', header: 'Who', width: 'md', cell: (e) => (e.membershipId !== null ? people.nameOf(e.membershipId) : e.servicePrincipalId !== null ? 'An automation' : '—') },
             { id: 'detail', header: 'Detail', cell: (e) => <span className={styles.mono}>{JSON.stringify(e.detail).slice(0, 80)}</span> },
           ]} />
         )}
@@ -201,7 +203,7 @@ export function AuditLog() {
   ];
   const [tab, setTab] = useTab(tabs);
   return (
-    <Page title="Audit log" description="Every governed event, who or what did it and to what, on a hash chain no one can rewrite." crumbs={[{ label: 'Governance' }]}>
+    <Page title="Audit log" description="A record of everything done in your organisation: who or what did it, to what, and when. No one can change or remove an entry, Silo included." crumbs={[{ label: 'Governance' }]}>
       <Tabs label="Audit log" tabs={tabs} current={tab} onChange={setTab} />
       <TabPanel id={tab}>
         {tab === 'events' ? <Events /> : null}

@@ -40,7 +40,7 @@ import {
   columnsOf, countPlan, facetable, filtersFromParam, filtersToParam, LISTED, NUMERIC, objectsPlan, predicateOf, rangePlan, TEMPORAL, valuesPlan,
   type Filter, type Sort,
 } from '../../utils/plan.util.ts';
-import { formatValue, stateText, type ValueState } from '../../utils/value.util.ts';
+import { formatValue, heldText, stateText, type ValueState } from '../../utils/value.util.ts';
 import { ObjectPanel } from './object.view.tsx';
 import { SetDetail } from './sets.view.tsx';
 import styles from './types.view.module.css';
@@ -421,14 +421,19 @@ function ObjectTable({ result, sort, onSort, hidden, selected, onSelect }: {
               <tr key={object.id} aria-selected={selected === object.id} className={styles.row} onClick={() => onSelect(object)}>
                 {columns.map((column, i) => {
                   const note = stateText(object.states[column.apiName] as ValueState | undefined);
-                  const text = note ?? formatValue(column.dataType, object.values[column.apiName]);
+                  // Where the systems disagree, what each holds side by side ("Echo / Echo (erp)"), so the row can be told apart;
+                  // a value naming another object, by that object's title (an order's supplier: "Northgate Metals", not "s01").
+                  const held = object.disputed.includes(column.apiName) ? heldText(column.dataType, object.held?.[column.apiName]) : undefined;
+                  const raw = object.values[column.apiName];
+                  const named = typeof raw === 'string' || typeof raw === 'number' ? column.references?.titles[String(raw)] : undefined;
+                  const text = held ?? note ?? named ?? formatValue(column.dataType, raw);
                   return i === 0
                     ? (
-                      <th key={column.apiName} scope="row" className={note === undefined ? undefined : styles.flagged}>
+                      <th key={column.apiName} scope="row" className={note === undefined ? undefined : styles.flagged} title={held === undefined ? undefined : 'The systems disagree: each value is shown, none is chosen'}>
                         <button type="button" className={styles.rowTitle} onClick={(e) => { e.stopPropagation(); onSelect(object); }}>{text}</button>
                       </th>
                     )
-                    : <td key={column.apiName} className={[NUMERIC.has(column.dataType) ? styles.number : '', note === undefined ? '' : styles.flagged].filter(Boolean).join(' ')}>{text}</td>;
+                    : <td key={column.apiName} className={[NUMERIC.has(column.dataType) ? styles.number : '', note === undefined ? '' : styles.flagged].filter(Boolean).join(' ')} title={held === undefined ? undefined : 'The systems disagree: each value is shown, none is chosen'}>{text}</td>;
                 })}
               </tr>
             ))}
@@ -541,8 +546,10 @@ function TypeExplorer({ type, vocabulary, filters, sort, q, selected }: {
   // its title is the one shown in its row when it was chosen, else read from the first page.
   const [chosenTitle, setChosenTitle] = useState<{ id: string; text: string } | undefined>();
   const titleText = (o: ResultObject | undefined): string | undefined => {
-    const v = o === undefined || title === undefined ? undefined : o.values[title.apiName];
-    return v === null || v === undefined ? undefined : String(v);
+    if (o === undefined || title === undefined) return undefined;
+    const held = o.disputed.includes(title.apiName) ? heldText(title.dataType, o.held?.[title.apiName]) : undefined;
+    const v = o.values[title.apiName];
+    return held ?? (v === null || v === undefined ? undefined : String(v));
   };
   const previewTitle = selected === undefined ? undefined
     : (chosenTitle?.id === selected ? chosenTitle.text : undefined) ?? titleText(answer?.page.objects.find((o) => o.id === selected)) ?? type.displayName;
@@ -559,7 +566,7 @@ function TypeExplorer({ type, vocabulary, filters, sort, q, selected }: {
           {` ${answer?.population === 1 ? type.displayName.toLowerCase() : type.pluralName.toLowerCase()}${applied.length > 0 || (searchable && q !== '') ? ' match' : ''}`}
           {` · ${/^(From|Merged)/.test(sources.sourcesOf(type)) ? sources.sourcesOf(type) : `From ${sources.sourcesOf(type)}`}`}
           {links.length > 0 ? ` · Linked to ${links.join(', ')}` : ''}
-          {answer !== undefined && answer.coverage.unmatched > 0 ? ` · ${plural(answer.coverage.unmatched, 'record')} stood alone for want of a match key` : ''}
+          {answer !== undefined && answer.coverage.unmatched > 0 ? ` · ${plural(answer.coverage.unmatched, 'record')} could not be matched across systems` : ''}
           {/* Every adaptation says why: the name is theirs, and the organisation's is beside it. */}
           {type.organisationPluralName !== undefined ? ` · Your name for ${type.organisationPluralName}` : ''}
           {type.ownData !== undefined ? ` · Your own data, from your spreadsheet ${type.ownData}: seen by you alone` : ''}
@@ -650,7 +657,7 @@ function SavedSet({ viewId, vocabulary }: { viewId: string; vocabulary: Vocabula
   };
   return (
     <Page title={view?.name ?? 'Saved object set'} width="full"
-      description={view === undefined ? undefined : `${mine ? 'Your saved view' : 'Shared with you'} · read again now, as you${run?.outcome === 'result' && run.reduced ? ' · part of it is not visible to you' : ''}`}
+      description={view === undefined ? undefined : `${mine ? 'Your saved answer' : 'Shared with you'} · read again now, as you${run?.outcome === 'result' && run.reduced ? ' · part of it is not visible to you' : ''}`}
       actions={!mine && view?.kind === 'object_set' && follows.data !== undefined ? (
         followId === undefined
           ? <Button icon="bell" pending={follow.pending} blocked={follow.blocked} onClick={() => void follow.run({ body: { resourceType: 'view', resourceId: viewId } })}>Follow</Button>
@@ -713,7 +720,7 @@ export function ObjectTypes() {
 }
 
 function OverviewPage({ vocabulary, missing }: { vocabulary: ReturnType<typeof useVocabulary>; missing: boolean }) {
-  usePageContext({ scope: { kind: 'page', page: 'explorer' }, scopeLabel: 'Explorer' });
+  usePageContext({ scope: { kind: 'page', page: 'explorer' }, scopeLabel: 'Explore' });
   const none = vocabulary.data !== undefined && vocabulary.data.objectTypes.length === 0;
   return (
     <Page title="Explore your data" description="Every kind of object your systems hold, read live. Choose one to see its objects, narrow them, and open any one." width="full" fill={none}>

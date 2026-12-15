@@ -162,7 +162,7 @@ export function CanvasPlace() {
         {(d) => <CanvasTable views={d.views} label="Favourite canvases" />}
       </QueryView>
       <QueryView query={recent} what="Canvases" isEmpty={(d) => d.views.length === 0}
-        empty={<Tutorial of="clones.saved" icon="clones" title="No canvas yet" action={<Button variant="primary" blocked={blocked} onClick={() => set({ new: '1' })}>Make one</Button>}>Save an object set in Explore, then draw it here. <Link href="/explorer/types/">Explorer</Link></Tutorial>}>
+        empty={<Tutorial of="clones.saved" icon="clones" title="No canvas yet" action={<Button variant="primary" blocked={blocked} onClick={() => set({ new: '1' })}>Make one</Button>}>Save an object set in Explore, then draw it here. <Link href="/explorer/types/">Open Explore</Link></Tutorial>}>
         {(d) => <CanvasTable views={d.views} label="Canvases" />}
       </QueryView>
       {params.get('new') !== null ? <NewCanvasDialog open onClose={() => set({ new: undefined })} /> : null}

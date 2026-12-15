@@ -74,15 +74,15 @@ export function Dashboard() {
   return (
     <AskFrame place="dashboard">
       <section className={askStyles.main} aria-label="Your dashboard">
-        <Page title="Dashboard" description="Your favourited saved views, run again each time you open them. A dashboard is yours; one for a team is an app." width="full"
+        <Page title="Dashboard" description="Your favourite saved answers, run again each time you open them. A dashboard is yours; one for a team is an app." width="full"
           actions={<Button icon="download" blocked={exportIt.blocked} disabled={(dashboard.data?.tiles.length ?? 0) === 0} onClick={() => setExporting(true)}>Export</Button>}>
           {exporting ? <DocumentExportDialog what="your dashboard" pending={exportIt.pending} blocked={exportIt.blocked} error={exportIt.error} onClose={() => setExporting(false)}
             onExport={async (format) => { const r = await exportIt.run({ body: { format } }); if (r.ok) say(`Saved to Files as ${r.data.file.name}`); return r.ok; }} /> : null}
           {move.error !== undefined ? <ErrorMessage error={move.error} /> : null}
           {remove.error !== undefined ? <ErrorMessage error={remove.error} /> : null}
           <QueryView query={dashboard} what="Your dashboard" isEmpty={(d) => d.tiles.length === 0}
-            empty={<Tutorial of="ask.dashboard" icon="chart" title="Your dashboard is empty" action={<Link href="/ask/views/">Your saved views</Link>}>
-              Favourite a saved view in Explore or Ask to add it here.
+            empty={<Tutorial of="ask.dashboard" icon="chart" title="Your dashboard is empty" action={<Link href="/ask/views/">Your saved answers</Link>}>
+              Favourite a saved answer in Explore or Ask to add it here.
             </Tutorial>}>
             {(d) => (
               <div className={grid.grid}>

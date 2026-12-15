@@ -104,3 +104,17 @@ describe('one-of names (UI polish, 8 Dec 2026)', () => {
     assert.equal(betterSingular('Batch record', 'Batches'), undefined);
   });
 });
+
+describe('the audit log in plain words (ENG-564)', () => {
+  test('events, what they were on and who did them, never the codes or the services\' names', async () => {
+    const { actorWords, eventWords, resourceWords } = await import('../src/views/governance/auditWords.view.ts');
+    assert.equal(eventWords('query_executed'), 'Data read for a question');
+    assert.equal(eventWords('audit_chain_head_published'), 'Audit log sealed for the day');
+    assert.equal(eventWords('ontology_element_retired'), 'Model element retired', 'not listed: spaced out, the machinery\'s words put plainly');
+    assert.equal(eventWords('mutation_reverted'), 'Change reverted');
+    assert.equal(resourceWords('compiled_plan'), 'A question');
+    assert.equal(resourceWords('service_principal'), 'Automation');
+    assert.equal(actorWords({ operatorId: null, servicePrincipalId: null, systemService: 'conformance' }), 'Silo');
+    assert.equal(actorWords({ operatorId: null, servicePrincipalId: 'x', systemService: null }), 'An automation');
+  });
+});

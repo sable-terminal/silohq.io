@@ -117,7 +117,20 @@ async function findRoot(run: Run, node: NodeProgram, ref: ObjectReference): Prom
 function titleOf(program: Program, node: number, object: MergedObject): Json | null {
   const access = program.nodes[node]!.access;
   const title = access.properties.get(access.type.titlePropertyIdentityId);
-  return title === undefined ? null : show(object, title).value;
+  if (title === undefined) return null;
+  const shown = show(object, title);
+  if (!shown.disputed || title.effect === 'redact') return shown.value;
+  // ENG-564: where the systems disagree on its name, what each holds side by side ("Echo / Echo (erp)"), as a table row
+  // shows it, never the type's name standing in for a name that exists; masked where the reader's policy masks it.
+  const held: string[] = [];
+  for (const r of object.records) {
+    const m = title.property.mappings.find((x) => x.connectionId === r.source.connectionId && x.sourceObject === r.source.sourceObject);
+    const value = m === undefined ? undefined : r.row[m.fieldPath];
+    if (value === undefined || value === null || value === '') continue;
+    const said = String(title.effect === 'mask' ? masked(value as Json) : value);
+    if (!held.includes(said)) held.push(said);
+  }
+  return held.length === 0 ? null : held.join(' / ');
 }
 
 /** One link from the root, followed on its own: its count and first objects, or why not. */

@@ -253,13 +253,27 @@ export function createChains(deps: WriteBackDeps) {
   return {
     get: view,
 
-    /** Pending chains, oldest first; for the member, only those with an open step they may decide (spec 33.7). */
-    async inbox(ctx: Context, limit: number, forMe = false): Promise<ChainView[]> {
+    /** A chain as a person reads it (ENG-564): the person who asked for it, or a holder of mutation.approve. */
+    async readAsMember(ctx: Context, chainId: string): Promise<ChainView> {
+      const { membershipId } = memberOf(ctx, 'reading an approval');
+      const chain = await view(ctx, chainId);
+      if (chain.requesterMembershipId !== membershipId && !await permitted(deps, ctx, 'mutation.approve')) {
+        throw new AppError('forbidden', 'an approval is read by the person who asked for it, or by someone who approves changes', { code: 'approval.not_permitted', details: { permission: 'mutation.approve' } });
+      }
+      return chain;
+    },
+
+    /**
+     * Pending chains, oldest first; for the member, only those with an open step they may decide (spec 33.7); or only
+     * those they asked for (ENG-564), which anyone who proposed a change may read, approver or not.
+     */
+    async inbox(ctx: Context, limit: number, forMe = false, asked = false): Promise<ChainView[]> {
       const { membershipId } = memberOf(ctx, 'reading the approvals inbox');
-      const chains = await inTransaction(control, ctx.request, (db) => approvalChainRepo.listPending(db, forMe ? 200 : limit), { readOnly: true });
+      const chains = await inTransaction(control, ctx.request, (db) => approvalChainRepo.listPending(db, forMe || asked ? 200 : limit), { readOnly: true });
       const out: ChainView[] = [];
       for (const chain of chains) {
         if (out.length >= limit) break;
+        if (asked && chain.requesterMembershipId !== membershipId) continue;
         if (await expireIfDue(ctx, chain.id)) continue;
         if (forMe) {
           const loaded = await loadChain(ctx, chain.id);

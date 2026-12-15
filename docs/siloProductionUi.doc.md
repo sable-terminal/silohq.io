@@ -299,6 +299,48 @@ Not changed: a person's own decision on a finding (confirm, defer, dismiss) is s
 later run's finding is undecided again (a dismissed one comes back). The subject now makes carrying it over possible:
 ENG-609.
 
+## Stage 6: every screen as a non-technical person reads it (15 Dec 2026, ENG-564)
+
+Every page of the client (125) was opened on a local test Silo with a test organisation's data, twice: as its
+administrator and as a member with the Member role. Each was screenshotted and its words read; the detail pages a person
+reaches by clicking (a type's table, an object, a connection's six tabs, a model type and link, a saved set, an Ask
+thread, a role, the audit log) were opened the same way. The organisation had two connected systems, five types and no
+findings, so the empty states were read more than full pages.
+
+What a person could not tell apart, or could not do:
+- **Explore's table named a supplier "Systems disagree"** wherever two systems held different names, so four suppliers
+  read alike; Ask's answers already showed both ("Acme Ltd / Acme Ltd (erp)"). The table, its preview, an object's page
+  and the objects a link reaches now say what each system holds, side by side (a disputed title is joined on the
+  server, under the reader's field policy).
+- **A value naming another record was its code in Explore** (an order's supplier "s03"); it is now that record's name,
+  as answers already showed it.
+- **A member's Approvals page was a red "You do not have permission to do that."** Listing approvals needs the
+  approver's permission, so someone who proposes changes but approves none could not see their own requests. A new read
+  (listMyApprovalRequests) gives anyone the changes they asked for; opening one is allowed to its asker or an approver
+  (getApprovalChain is decided by the approvals service). The page says "You do not approve changes" and points to You
+  asked.
+- **Refusals said only "You do not have permission to do that."** A refused page, a disabled button and a greyed tab now
+  say what the permission would let them do and that an administrator can give it: "Not in your role: see Silo Agent
+  pools, their health and versions. An administrator can give it to you (agent.view)." The sidebar likewise ("Your role
+  does not include Scenarios"). A section someone cannot read (Connections' private network links) is left off the page.
+
+Words:
+- **The permission catalogue in plain words**: all 146 descriptions rewritten (the Roles page showed "within the admin's
+  subtree, subject to 56.7", "Part VII permissions", design numbers such as "(D236)").
+- **The audit log**: events, what they were on and who did them said as a person would ("Data read for a question" on
+  "A question" by "Silo", not "Query executed" on "Compiled plan" by "audit"); the code stays in the event's detail.
+- **Old names**: Explorer, Derive, Recognition, "main" (the model's live version), "Saved views" beside "Saved answers"
+  (now saved answers throughout), the help centre's paths ("Ask › Threads", "Connect › Connections").
+- **Sentences**: Home's "Silo is 3 of 4 steps from set up" and "All 2 systems live"; a saved set's filter shown as code
+  (`object.region == "north"`, now "Region is north"); a link type read as "Supplier Orders Order; read back, Order
+  Supplier Supplier" (now "Each supplier links to any number of orders, called Orders; …"); "1 sets", "1 tokens",
+  "0 deliverys"; detector descriptions ("by the modified z-score"); the estate map's gaps ("introspection comes with
+  discovery"); "Graph version 0."; model versions by hash and "A migration".
+
+Not changed: an organisation with findings, AI FDE use cases, approvals and work in progress was not walked this time
+(the test organisation had none); those pages were walked with data in their own browser tests (findingFix, loads,
+migration, work).
+
 ## Next
 
 1. Proposing from the thread (the draft kept on the turn), then comparing responses once the backend can price them.
@@ -306,5 +348,3 @@ ENG-609.
    - the model's proposals, branches and versions as one history;
    - Apps and tools as one library with filters;
    - Files as one list with filters.
-3. A pass through every screen as a non-technical person would use it, with screenshots, fixing wording and empty
-   states.

@@ -137,6 +137,41 @@ export function predicateOf(type: ObjectType, filters: readonly Filter[]): { cel
   return { cel: terms.length === 0 ? 'true' : terms.join(' && '), properties: [...new Set(filters.map((f) => f.property))] };
 }
 
+/**
+ * A saved set's predicate in words ("Region is north and Rating is at least 10"), where it is one predicateOf writes
+ * (each term a property against values, joined by "and"); undefined for anything else, which is shown as written.
+ */
+export function predicateWords(type: Pick<ObjectType, 'properties'>, cel: string): string | undefined {
+  const LIT = String.raw`"(?:[^"\\]|\\.)*"|-?\d+(?:\.\d+)?|true|false`;
+  const TERM = new RegExp(String.raw`^object\.(\w+)(?: in \[((?:${LIT})(?:, (?:${LIT}))*)\]| (==|!=|>=|>|<=|<) (${LIT}|null)|\.(contains|startsWith)\((${LIT})\))(?: && |$)`);
+  const say = (lit: string): string => {
+    const v = JSON.parse(lit) as unknown;
+    return typeof v === 'number' ? v.toLocaleString('en-GB') : typeof v === 'boolean' ? (v ? 'yes' : 'no') : String(v);
+  };
+  const words: string[] = [];
+  let rest = cel.trim();
+  if (rest === 'true') return undefined;
+  while (rest !== '') {
+    const m = TERM.exec(rest);
+    if (m === null) return undefined;
+    const property = type.properties.find((p) => p.apiName === m[1]);
+    if (property === undefined) return undefined;
+    const name = property.displayName;
+    if (m[2] !== undefined) {
+      const values = [...m[2].matchAll(new RegExp(LIT, 'g'))].map((x) => say(x[0]));
+      words.push(values.length === 1 ? `${name} is ${values[0]}` : `${name} is ${values.slice(0, -1).join(', ')} or ${values.at(-1)}`);
+    } else if (m[3] !== undefined) {
+      const op = m[3];
+      if (m[4] === 'null') words.push(`${name} ${op === '==' ? 'is empty' : 'is filled in'}`);
+      else words.push(`${name} ${{ '==': 'is', '!=': 'is not', '>=': 'is at least', '>': 'is more than', '<=': 'is at most', '<': 'is less than' }[op]} ${say(m[4]!)}`);
+    } else {
+      words.push(`${name} ${m[5] === 'contains' ? 'contains' : 'starts with'} ${say(m[6]!)}`);
+    }
+    rest = rest.slice(m[0].length);
+  }
+  return words.join(' and ');
+}
+
 /** Filters kept in the address, so a result can be linked to and reopened. */
 export const filtersToParam = (filters: readonly Filter[]): string => JSON.stringify(filters);
 export function filtersFromParam(text: string | null): Filter[] {

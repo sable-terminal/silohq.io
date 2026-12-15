@@ -78,6 +78,7 @@ function ObjectTypeView({ type, manifest }: { type: ObjectType; manifest: Manife
   const property = (identityId: string | null) => type.properties.find((p) => p.identityId === identityId)?.displayName ?? '—';
   const links = manifest.linkTypes.filter((l) => l.status !== 'retired' && (l.fromTypeId === type.id || l.toTypeId === type.id));
   const typeName = (id: string) => manifest.objectTypes.find((t) => t.id === id)?.displayName ?? 'another type';
+  const pluralOf = (id: string) => manifest.objectTypes.find((t) => t.id === id)?.pluralName ?? 'other types';
   return (
     <div className={styles.stack} data-grow-host="">
       {type.description !== null ? <p>{type.description}</p> : null}
@@ -145,9 +146,15 @@ function MappingIds({ type }: { type: ObjectType }) {
 function LinkTypeView({ link, manifest }: { link: LinkType; manifest: Manifest }) {
   const connections = useConnections();
   const typeName = (id: string) => manifest.objectTypes.find((t) => t.id === id)?.displayName ?? 'another type';
+  const pluralOf = (id: string) => manifest.objectTypes.find((t) => t.id === id)?.pluralName ?? 'other types';
   return (
     <div className={styles.stack} data-grow-host="">
-      <p>{typeName(link.fromTypeId)} <strong>{link.forwardName}</strong> {typeName(link.toTypeId)}; read back, {typeName(link.toTypeId)} <strong>{link.reverseName}</strong> {typeName(link.fromTypeId)}. {CARDINALITY[link.cardinality]}.</p>
+      {/* Said whichever way the link is named (a verb, "supplies", or a noun, "Orders"): each side, how many, and its name. */}
+      <p>
+        Each {typeName(link.fromTypeId).toLowerCase()} links to {link.cardinality === 'one_to_one' ? `one ${typeName(link.toTypeId).toLowerCase()}` : `any number of ${pluralOf(link.toTypeId).toLowerCase()}`},
+        called <strong>{link.forwardName}</strong>; each {typeName(link.toTypeId).toLowerCase()} links to {link.cardinality === 'many_to_many' ? `any number of ${pluralOf(link.fromTypeId).toLowerCase()}` : `one ${typeName(link.fromTypeId).toLowerCase()}`},
+        called <strong>{link.reverseName}</strong>.
+      </p>
       <DataTable label="Routes" rows={link.routes} rowKey={(r) => r.id} columns={[
         { id: 'system', header: 'System', primary: true, cell: (r) => <span className={styles.row}>{connections.nameOf(r.connectionId)}{link.defaultRouteId === r.id ? <Badge>Default</Badge> : null}</span> },
         { id: 'key', header: 'Key', cell: (r) => <span className={styles.mono}>{r.sourceObject}.{r.foreignKeyField} → {r.referencedConnectionId != null ? `${r.referencedObject ?? ''}.${r.referencedField} in ${connections.nameOf(r.referencedConnectionId)}` : r.referencedField}{r.junctionObject !== null ? ` through ${r.junctionObject}` : ''}</span> },
@@ -886,7 +893,7 @@ export function Model() {
         branch.data === undefined ? <Loading label="Reading the branch" block={false} /> : (
           <Banner tone={onBranch ? 'info' : 'warn'} title={`On the branch ${branch.data.name}`}
             action={<span className={styles.row}><Button size="sm" onClick={() => set({ branch: undefined, element: undefined })}>Back to main</Button></span>}>
-            {onBranch ? 'Changes here are saved on the branch; main changes when a proposal from it is merged.' : `It is ${branch.data.status}: nothing more can be saved on it.`}
+            {onBranch ? 'Changes here are saved on the branch; the live model changes when a proposal from it is merged.' : `It is ${branch.data.status}: nothing more can be saved on it.`}
             {branch.data.behindMain ? ' Main has moved on since it was opened: rebase it before proposing.' : ''}
           </Banner>
         )
@@ -937,7 +944,7 @@ export function Model() {
           ) : null}
         </nav>
         <div className={styles.main} data-grow-host="">
-          {chosen === undefined ? <EmptyState icon="ontology" ghost="none" title="Choose an element">Every object type, link type, shared property, interface and function in {branchId === undefined ? 'main' : 'the branch'}.</EmptyState> : (
+          {chosen === undefined ? <EmptyState icon="ontology" ghost="none" title="Choose a type or link">Choose one on the left to see it: every object type, link type, shared property, interface and function in {branchId === undefined ? 'the live model' : 'the branch'}.</EmptyState> : (
             <Section title={<span className={styles.row}>{chosen.name}<Badge tone={ELEMENT_STATUS[chosen.status].tone}>{ELEMENT_STATUS[chosen.status].label}</Badge></span>}
               description={<>{KIND[chosen.kind].one}, <span className={styles.mono}>{chosen.apiName}</span></>}
               actions={onBranch ? <Button icon="edit" onClick={() => set({ edit: '1' })}>Edit</Button> : branchId === undefined && chosen.status !== 'retired' ? (
@@ -977,7 +984,7 @@ export function Model() {
             if (r.ok) say(`${chosen.name} retired from the new version`);
             return r;
           }}>
-          <p>It leaves the vocabulary of the new main version. Earlier versions keep it, so a receipt or a saved answer that used it still reads.</p>
+          <p>It leaves the next version of the live model. Earlier versions keep it, so a receipt or a saved answer that used it still reads.</p>
         </ConfirmDialog>
       ) : null}
     </Page>

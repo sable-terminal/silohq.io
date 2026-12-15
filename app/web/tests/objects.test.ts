@@ -55,7 +55,7 @@ describe('the object view in a browser (spec 34)', { skip }, () => {
     const table = page.getByRole('table', { name: 'Objects' });
     await table.waitFor();
     // A supplier whose name the two systems hold differently: previewed, then opened.
-    const disputedRow = table.getByRole('row').filter({ hasText: 'Systems disagree' }).first();
+    const disputedRow = table.getByRole('row').filter({ has: page.locator('[title^="The systems disagree"]') }).first();
     await disputedRow.click();
     await page.getByRole('complementary', { name: /previewed$/ }).getByRole('link', { name: 'Open', exact: true }).click();
     await page.waitForURL(/\/explorer\/object\/\?type=/);

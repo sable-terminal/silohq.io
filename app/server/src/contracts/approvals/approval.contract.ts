@@ -114,6 +114,8 @@ export const listApprovalInbox = defineContract({
     limit: z.coerce.number().int().min(1).max(200).default(50),
     /** Only chains with an open step the member may decide now: what waits for them. */
     forMe: z.enum(['true', 'false']).default('false'),
+    /** ENG-564: only the pending chains the member asked for, whatever they may approve: what they wait on. */
+    asked: z.enum(['true', 'false']).default('false'),
   }),
   response: z.object({ chains: z.array(chainView) }),
 });

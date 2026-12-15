@@ -222,7 +222,7 @@ function TypeDetectors({ type }: { type: ObjectType }) {
     <div className={styles.stack} data-grow-host="">
       <Panel>
         <div className={styles.next}>
-          <p className={styles.muted}>Recognition runs on its schedule; run it now to see what it finds today. Findings appear in <Link href={hrefWith('/explorer/findings/', { type: type.id })}>Findings</Link>.</p>
+          <p className={styles.muted}>Silo runs these checks on a schedule; run them now to see what they find today. Findings appear in <Link href={hrefWith('/explorer/findings/', { type: type.id })}>Findings</Link>.</p>
           <Button variant="primary" icon="play" pending={run.pending} blocked={run.blocked} onClick={async () => {
             const r = await run.run({ body: { objectTypeId: type.id } }, { timeoutMs: 180_000 });
             if (r.ok) say(`${plural(r.data.runs.reduce((n, x) => n + x.findingsCount, 0), 'finding')} from ${plural(r.data.runs.length, 'detector')}`);
@@ -280,7 +280,7 @@ export function Detectors() {
   const types = (manifest.data?.objectTypes ?? []).filter((t) => t.status !== 'retired');
   const type = types.find((t) => t.id === params.get('type')) ?? types[0];
   return (
-    <Page title="Detectors" description="What recognition looks for in each type's objects. Each finding states what was observed, never a judgement." crumbs={[{ label: 'Organisation model' }]}>
+    <Page title="Detectors" description="What Silo looks for in each type's objects. Each finding states what was observed, never a judgement." crumbs={[{ label: 'Organisation model' }]}>
       <QueryView query={manifest} what="The model" isEmpty={() => types.length === 0} empty={<Tutorial of="ontology.detectors" icon="eye" title="No object type yet">Derive or define types first.</Tutorial>}>
         {() => (type === undefined ? null : (
           <>

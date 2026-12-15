@@ -37,7 +37,7 @@ type GraphNode = Graph['nodes'][number];
 
 const KIND: Record<Kind, string> = {
   connection: 'Connection', connector_version: 'Connector version', source_field: 'Source field', object_type_version: 'Object type', link_type_version: 'Link type',
-  property: 'Property', function_version: 'Function', action_type_version: 'Action type', action: 'Change', receipt: 'Receipt', view: 'Saved view', object_set: 'Object set',
+  property: 'Property', function_version: 'Function', action_type_version: 'Action type', action: 'Change', receipt: 'Receipt', view: 'Saved answer', object_set: 'Object set',
   ask_prompt: 'Ask question', app_version: 'App', workbook: 'Workbook', report: 'Report', notebook: 'Notebook', process_analysis: 'Process analysis', export: 'Export',
   import_file: 'Imported file', silo: 'Silo', finding: 'Finding', scenario: 'Scenario', simulation_result: 'Simulation result',
 };
@@ -159,7 +159,7 @@ export function Lineage() {
     <Page title="Lineage" description="Where anything came from and what depends on it, with the markings each part carries. What you may not see is counted, never shown."
       crumbs={[{ label: 'Governance' }]}>
       <RootPicker key={kind} kind={kind} refId={refId} onPick={(k, r) => set({ kind: k, ref: r, version: undefined })} />
-      {root === null ? <EmptyState icon="branch" ghost="none" title="Choose where to start">Pick a connection, a type, a saved view or anything else, or open Lineage from its own page.</EmptyState> : (
+      {root === null ? <EmptyState icon="branch" ghost="none" title="Choose where to start">Pick a connection, a type, a saved answer or anything else, or open Lineage from its own page.</EmptyState> : (
         <>
           <Tabs label="Lineage" tabs={tabs} current={tab} onChange={setTab} />
           <TabPanel id={tab}>

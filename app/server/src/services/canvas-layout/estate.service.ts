@@ -78,10 +78,10 @@ export async function build(deps: CanvasDeps, ctx: Context): Promise<EstateMap> 
   const nodes: EstateNode[] = [];
   const edges: EstateEdge[] = [];
   const missing: EstateMap['missing'] = [
-    { kind: 'discovered_systems', reason: 'agent discovery has not run for this organisation' },
-    { kind: 'source_structure', reason: 'introspection comes with discovery' },
-    { kind: 'siloes', reason: 'no Silo is enabled for this organisation' },
-    { kind: 'object_counts', reason: 'how many objects each type holds is not counted here' },
+    { kind: 'discovered_systems', reason: 'a Silo Agent has not looked for systems on your network' },
+    { kind: 'source_structure', reason: 'the tables inside each system are shown once a Silo Agent has looked' },
+    { kind: 'siloes', reason: 'your organisation keeps no data in Silo' },
+    { kind: 'object_counts', reason: 'how many objects each type holds is shown in Explore, not here' },
   ];
 
   // Agents: one per enrolment, serving the connections of their pool.

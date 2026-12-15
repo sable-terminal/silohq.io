@@ -403,6 +403,18 @@ function SectionNav({ ids }: { ids: readonly (readonly [string, string])[] }) {
 
 const SECTIONS = [['properties', 'Properties'], ['series', 'Series'], ['links', 'Links'], ['actions', 'Actions'], ['timeline', 'Timeline'], ['findings', 'Findings'], ['scenarios', 'Scenarios'], ['media', 'Media']] as const;
 
+/**
+ * What names an object: its title, or where the systems disagree on it, what each holds side by side ("Echo / Echo
+ * (erp)"), never the type's name in place of a name that exists. Undefined where nothing the reader may see names it.
+ */
+export function objectTitle(view: Pick<View, 'title' | 'properties'>, titleProperty: string | null): string | undefined {
+  if (view.title !== null && view.title !== undefined) return String(view.title);
+  const p = view.properties.find((x) => x.identityId === titleProperty);
+  if (p === undefined || p.state !== 'disputed' || p.effect === 'redact') return undefined;
+  const held = [...new Set(p.readings.map((r) => r.value).filter((v) => v !== null && v !== undefined && v !== '').map((v) => formatValue(p.dataType, v)))];
+  return held.length === 0 ? undefined : held.join(' / ');
+}
+
 function ObjectBody({ view }: { view: View }) {
   const { lookup } = useVocabulary();
   const workspace = useWorkspace();
@@ -411,7 +423,7 @@ function ObjectBody({ view }: { view: View }) {
   const keyValue = primaryKey === null ? undefined : view.properties.find((p) => p.identityId === primaryKey && p.effect === 'allow' && p.value !== null);
   const analyseFrom = keyValue === undefined || !['string', 'number', 'boolean'].includes(typeof keyValue.value) ? undefined
     : JSON.stringify([{ property: primaryKey, op: 'eq', value: keyValue.value }]);
-  const title = view.title === null || view.title === undefined ? lookup?.typeName(view.objectTypeId) ?? 'Object' : String(view.title);
+  const title = objectTitle(view, lookup?.types.get(view.objectTypeId)?.titleProperty ?? null) ?? lookup?.typeName(view.objectTypeId) ?? 'Object';
   usePageContext({
     scope: { kind: 'object', objectTypeId: view.objectTypeId, objectRef: view.id },
     scopeLabel: title,
@@ -453,7 +465,7 @@ function ObjectBody({ view }: { view: View }) {
               <li key={`${l.linkTypeId}:${l.direction}`}>
                 <strong>{l.name}</strong>{' '}
                 {l.refusal !== null ? <span className={styles.muted}>not followed: {l.refusal.reason}</span>
-                  : <span className={styles.muted}>{plural(l.count ?? 0, lookup?.typeName(l.otherTypeId).toLowerCase() ?? 'object')}</span>}
+                  : <span className={styles.muted}>{plural(l.count ?? 0, lookup?.typeName(l.otherTypeId).toLowerCase() ?? 'object', lookup?.typeName(l.otherTypeId, true).toLowerCase() ?? 'objects')}</span>}
                 {analyseFrom !== undefined && l.refusal === null && (l.count ?? 0) > 0 ? (
                   <> <Link href={hrefWith('/explorer/analyses/', { type: view.objectTypeId, f: analyseFrom, follow: l.linkTypeId }) as never}>Analyse these</Link></>
                 ) : null}

@@ -17,7 +17,7 @@ import { SearchInput } from '../../components/search.component.tsx';
 import { EmptyNote, EmptyState } from '../../components/states.component.tsx';
 import { DataTable } from '../../components/table.component.tsx';
 import { Time } from '../../components/time.component.tsx';
-import { useBlocked, useQuery } from '../../data/query.data.ts';
+import { useBlocked, usePermit, useQuery } from '../../data/query.data.ts';
 import { useDirectory } from '../../hooks/directory.hook.ts';
 import { useParams } from '../../hooks/params.hook.ts';
 import { connectionHref } from '../../navigation/links.navigation.ts';
@@ -36,21 +36,20 @@ const STATUS_FILTER: readonly { value: ConnectionStatus | 'attention'; label: st
 ];
 
 function PrivateLinks() {
-  const links = useQuery('listPrivateLinks', { query: {} }, { staleMs: 5 * 60_000 });
+  // Shown only where there are links to show and the person may read them (ENG-564): a section someone cannot use, or
+  // one with nothing in it, is not on the page at all.
+  const permit = usePermit('listPrivateLinks').allowed;
+  const links = useQuery('listPrivateLinks', permit === false ? null : { query: {} }, { staleMs: 5 * 60_000 });
   const live = (links.data?.privateLinks ?? []).filter((l) => l.status === 'active');
-  if (links.data !== undefined && live.length === 0) return null;
+  if (links.data === undefined || live.length === 0) return null;
   return (
     <Section title="Private network links" description="Connections reach systems in your cloud over these links, never the public internet. Silo's operations team adds and removes them on request.">
-      <QueryView query={links} what="Private links">
-        {() => (
-          <DataTable label="Private network links" rows={live} rowKey={(l) => l.id} dense columns={[
-            { id: 'name', header: 'Link', primary: true, cell: (l) => l.name },
-            { id: 'kind', header: 'Kind', width: 'md', cell: (l) => (l.linkKind === 'private_service_connect' ? 'Private Service Connect' : 'VPC peering') },
-            { id: 'network', header: 'Network', cell: (l) => <span className={styles.mono}>{l.network}</span> },
-            { id: 'since', header: 'Since', width: 'sm', cell: (l) => <Time value={l.createdAt} /> },
-          ]} />
-        )}
-      </QueryView>
+      <DataTable label="Private network links" rows={live} rowKey={(l) => l.id} dense columns={[
+        { id: 'name', header: 'Link', primary: true, cell: (l) => l.name },
+        { id: 'kind', header: 'Kind', width: 'md', cell: (l) => (l.linkKind === 'private_service_connect' ? 'Private Service Connect' : 'VPC peering') },
+        { id: 'network', header: 'Network', cell: (l) => <span className={styles.mono}>{l.network}</span> },
+        { id: 'since', header: 'Since', width: 'sm', cell: (l) => <Time value={l.createdAt} /> },
+      ]} />
     </Section>
   );
 }

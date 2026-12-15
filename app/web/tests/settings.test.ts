@@ -156,9 +156,9 @@ describe('Settings in a browser (spec 33.4)', { skip }, () => {
 
   test('the sharing ceiling changed; web context off for the organisation, then in one scope', async () => {
     await nav().getByRole('link', { name: 'Sharing policy' }).click();
-    await page.getByLabel(/^Sharing saved views/).selectOption('explicit_only');
+    await page.getByLabel(/^Sharing saved answers/).selectOption('explicit_only');
     await page.getByText('Saved', { exact: true }).waitFor();
-    assert.equal(await page.getByLabel(/^Sharing saved views/).inputValue(), 'explicit_only');
+    assert.equal(await page.getByLabel(/^Sharing saved answers/).inputValue(), 'explicit_only');
 
     await nav().getByRole('link', { name: 'Ask and the web' }).click();
     const web = page.getByRole('switch', { name: 'Ask may search the web' });

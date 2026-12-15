@@ -205,10 +205,10 @@ function CreateDialog({ open, onClose }: { open: boolean; onClose: () => void })
       description="It runs as its own principal, never with more than you hold; when you lose access, it does too.">
       <form className={styles.form} onSubmit={submit}>
         <TextField label="Name" required value={name} onChange={(e) => setName(e.target.value)} data-autofocus error={fieldError(create.error, 'name')} />
-        <SelectField label="It asks" required value={subject} onChange={(e) => setSubject(e.target.value)} placeholder="Choose a saved view or object set" options={[
-          ...(views.data?.views ?? []).filter((v) => v.archivedAt === null).map((v) => ({ value: `view:${v.id}`, label: `Saved view: ${v.name}` })),
+        <SelectField label="It asks" required value={subject} onChange={(e) => setSubject(e.target.value)} placeholder="Choose a saved answer or object set" options={[
+          ...(views.data?.views ?? []).filter((v) => v.archivedAt === null).map((v) => ({ value: `view:${v.id}`, label: `Saved answer: ${v.name}` })),
           ...(sets.data?.objectSets ?? []).map((s) => ({ value: `set:${s.id}`, label: `Object set: ${s.name}` })),
-        ]} hint="Save a question in Ask or Explorer to use it here." />
+        ]} hint="Save an answer in Ask or Explore to use it here." />
         <Section title="When">
           <RadioGroup name="trigger" label="Runs" value={triggerKind} onChange={setTriggerKind} options={[
             { value: 'schedule', label: 'On a schedule', hint: 'In your organisation\'s time zone.' },
@@ -512,7 +512,7 @@ function CronDetail({ cronId, onClose }: { cronId: string; onClose: () => void }
         {error !== undefined ? <ErrorMessage error={error} /> : null}
         <Properties columns={1} items={[
           ['Owner', people.nameOf(c.ownerMembershipId)],
-          ['Asks', c.savedViewId !== null ? <Link key="v" href={hrefWith('/ask/views/', { view: c.savedViewId })}>Its saved view</Link>
+          ['Asks', c.savedViewId !== null ? <Link key="v" href={hrefWith('/ask/views/', { view: c.savedViewId })}>Its saved answer</Link>
             : c.condition !== null && onlyStandalone(c.condition) ? 'No question: its condition reads what it names' : 'An object set'],
           ['If', conditionText(c.condition, metricName)],
           ['Then', c.actions.map((a) => ACTION[a.kind]).join('; ')],

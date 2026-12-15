@@ -58,7 +58,7 @@ export function Graph() {
   return (
     <Page title="Dependency graph" description="A link says one record points at another; it does not say one waits on the other. Each dependency here is a person's statement of that, and only confirmed dependencies are walked."
       crumbs={[{ label: 'Scenarios', href: '/scenarios/list/' }]}
-      meta={edges.data !== undefined ? <span className={styles.muted}>Graph version {edges.data.graphVersion}.</span> : undefined}
+      meta={edges.data !== undefined && edges.data.graphVersion > 0 ? <span className={styles.muted}>Changed {edges.data.graphVersion === 1 ? "once" : `${edges.data.graphVersion} times`} since it was started.</span> : undefined}
       actions={
         <div className={styles.row}>
           <Button icon="sparkle" pending={derive.pending} blocked={derive.blocked} onClick={() => void derive.run({ body: {} }).then((r) => {

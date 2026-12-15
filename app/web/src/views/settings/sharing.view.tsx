@@ -66,7 +66,7 @@ export function SharingPolicy() {
   const narrowable = useQuery('listMyPermittedScopes', { query: { permission: 'scope.sharing.narrow' } });
   const [narrowing, setNarrowing] = useState<{ scopeId: string; level: Level } | undefined>();
   return (
-    <Page title="Sharing policy" description="What saved views, apps and scenarios may be shared, and with whom. A scope can narrow this for its members, never widen it." crumbs={crumbs} width="narrow"
+    <Page title="Sharing policy" description="What saved answers, apps and scenarios may be shared, and with whom. A scope can narrow this for its members, never widen it." crumbs={crumbs} width="narrow"
       actions={(narrowable.data?.scopes.length ?? 0) > 0 ? <Button onClick={() => setNarrowing({ scopeId: '', level: 'scope_only' })}>Narrow in a scope</Button> : undefined}>
       <QueryView query={read} what="The sharing policy">
         {(p) => (
@@ -74,7 +74,7 @@ export function SharingPolicy() {
             {setOrg.error !== undefined ? <ErrorMessage error={setOrg.error} /> : null}
             <Section title="Your organisation">
               <div className={styles.form}>
-                <SelectField label="Sharing saved views, apps and scenarios" value={p.organisation.viewSharingPolicy} disabled={setOrg.pending || setOrg.blocked !== undefined}
+                <SelectField label="Sharing saved answers, apps and scenarios" value={p.organisation.viewSharingPolicy} disabled={setOrg.pending || setOrg.blocked !== undefined}
                   hint={setOrg.blocked?.message ?? 'A scope can narrow this for its members, never widen it.'}
                   onChange={(e) => void setOrg.run({ body: { viewSharingPolicy: e.target.value as Level, orgWideSharingPermitted: p.organisation.orgWideSharingPermitted } })}
                   options={NARROWER.map((l) => ({ value: l, label: LEVELS[l] }))} />

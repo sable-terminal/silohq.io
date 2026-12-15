@@ -176,7 +176,7 @@ export function useAttention(b: Briefing | undefined): Attention {
     for (const n of same.values()) {
       entries.push({
         key: `n${n.id}`, group: 'updates', icon: 'bell', tone: n.urgent ? 'danger' : 'neutral', at: n.at, weight: n.urgent ? 40 : 5,
-        title: n.text, meta: n.count > 1 ? `Notification, and ${n.count - 1} more like it` : 'Notification', href: n.href, action: 'Open',
+        title: n.text, meta: n.count > 1 ? `${n.count} times` : 'A notification', href: n.href, action: 'Open',
       });
     }
   } else if (notifications.status === 'error') unread.push('notifications');

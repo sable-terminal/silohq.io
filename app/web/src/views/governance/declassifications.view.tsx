@@ -33,7 +33,7 @@ type Declassification = Output<'readDeclassification'>;
 type ResourceType = Input<'requestDeclassification'>['body']['resource']['type'];
 
 const RESOURCE: Record<ResourceType, string> = {
-  object_type: 'Object type', property: 'Property', property_mapping: 'Source field', link_type: 'Link type', connection: 'Connection', view: 'Saved view',
+  object_type: 'Object type', property: 'Property', property_mapping: 'Source field', link_type: 'Link type', connection: 'Connection', view: 'Saved answer',
   app: 'App', action_type: 'Action type', function: 'Function', interface: 'Interface', silo: 'Silo',
 };
 const STATUS: Record<Declassification['status'], { label: string; tone: 'ok' | 'warn' | 'danger' | 'neutral' | 'info' }> = {

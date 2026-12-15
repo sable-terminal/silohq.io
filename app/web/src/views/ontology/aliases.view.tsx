@@ -51,7 +51,7 @@ export function Aliases() {
     <Page title="Field aliases" description="Plain names for a system's cryptic fields, used when types are derived and wherever the field is named." crumbs={[{ label: 'Organisation model' }]}>
       {connections.data !== undefined && live.length === 0 ? (
         <Tutorial of="ontology.aliases" icon="plug" title="No connection yet" action={<LinkButton href="/connect/connections/?new=1" variant="primary" icon="plus">Add a connection</LinkButton>}>
-          A field alias gives a plain name to a connected system's field. Connect a system, profile it in Derive, and its fields are listed here.
+          A field alias gives a plain name to a connected system's field. Connect a system, look at its fields under From a system, and they are listed here.
         </Tutorial>
       ) : null}
       {connections.status === 'error' ? <ErrorMessage error={connections.error} onRetry={connections.refetch} /> : null}
@@ -61,7 +61,7 @@ export function Aliases() {
         <SearchInput label="Find a field" value={params.get('q') ?? ''} onChange={(v) => set({ q: v })} />
       </Toolbar> : null}
       <QueryView query={profiles} what="Fields" isEmpty={() => rows.length === 0}
-        empty={<Tutorial of="ontology.aliases" icon="edit" title="No fields known yet">Profile the connection in Derive to list its fields.</Tutorial>}>
+        empty={<Tutorial of="ontology.aliases" icon="edit" title="No fields known yet">Look at the system's fields under From a system to list them here.</Tutorial>}>
         {() => (
           <DataTable label="Fields" rows={rows} rowKey={(r) => `${r.sourceObject}.${r.fieldPath}`} columns={[
             { id: 'field', header: 'Field', primary: true, sortValue: (r) => `${r.sourceObject}.${r.fieldPath}`, cell: (r) => <span className={styles.mono}>{r.sourceObject !== '' ? `${r.sourceObject}.` : ''}{r.fieldPath}</span> },

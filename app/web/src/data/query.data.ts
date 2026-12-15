@@ -204,6 +204,15 @@ export interface Blocked {
 
 const PERMISSIONS_FRESH_MS = 5 * 60_000;
 
+/**
+ * Why a control is not for this person, in their words (ENG-564): what it would let them do, and that an administrator
+ * can give it; the permission's name last, for the administrator they ask.
+ */
+export function notInRole(permission: string, description: string): string {
+  const what = description.trim().replace(/\.$/, '');
+  return `Not in your role: ${what.charAt(0).toLowerCase()}${what.slice(1)}. An administrator can give it to you (${permission}).`;
+}
+
 /** Whether the person may call a route, before they try: undefined while not yet known. */
 export function usePermit(name: RouteName): { allowed: boolean | undefined; blocked: Blocked | undefined } {
   const permission = permissionOf(name);
@@ -213,7 +222,7 @@ export function usePermit(name: RouteName): { allowed: boolean | undefined; bloc
   const entry = held.data.permissions.find((p) => p.id === permission);
   // A permission the catalogue does not know is the server's to refuse; never guessed here.
   if (entry === undefined || entry.held) return { allowed: true, blocked: undefined };
-  return { allowed: false, blocked: { reason: 'permission', permission, message: `Needs ${permission}: ${entry.description}` } };
+  return { allowed: false, blocked: { reason: 'permission', permission, message: notInRole(permission, entry.description) } };
 }
 
 /** One read of the person's permissions, for a list of controls: why each route would be refused, if it would. */
@@ -229,7 +238,7 @@ export function usePermits(): (name: RouteName) => Blocked | undefined {
       const permission = permissionOf(name);
       const entry = permission === undefined ? undefined : index.get(permission);
       if (permission === undefined || entry === undefined || entry.held) return undefined;
-      return { reason: 'permission' as const, permission, message: `Needs ${permission}: ${entry.description}` };
+      return { reason: 'permission' as const, permission, message: notInRole(permission, entry.description) };
     };
   }, [held.data, status.paused]);
 }

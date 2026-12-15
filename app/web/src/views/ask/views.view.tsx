@@ -69,9 +69,9 @@ function ViewDetail({ viewId, onClose }: { viewId: string; onClose: () => void }
   const [dialog, setDialog] = useState<'rename' | 'copy' | 'share' | 'archive' | undefined>(undefined);
   const [name, setName] = useState('');
   const v = opened.data?.view;
-  usePageContext(v?.objectSetId != null ? { scope: { kind: 'object_set', objectSetId: v.objectSetId }, scopeLabel: v.name } : { scope: { kind: 'page', page: 'ask' }, scopeLabel: v?.name ?? 'Saved views' });
+  usePageContext(v?.objectSetId != null ? { scope: { kind: 'object_set', objectSetId: v.objectSetId }, scopeLabel: v.name } : { scope: { kind: 'page', page: 'ask' }, scopeLabel: v?.name ?? 'Saved answers' });
   return (
-    <Dialog open onClose={onClose} drawer title={v?.name ?? 'Saved view'} description={v === undefined ? undefined : `${KIND[v.kind]} · read again now, as you`}>
+    <Dialog open onClose={onClose} drawer title={v?.name ?? 'Saved answer'} description={v === undefined ? undefined : `${KIND[v.kind]} · read again now, as you`}>
       <QueryView query={opened} what="The view">
         {({ view }) => (
           <div className={styles.thread}>
@@ -194,22 +194,22 @@ export function SavedViews() {
   const views = useQuery('listWorkspaceViews', { query: { set: tab, ...(search === '' ? {} : { search }), limit: 200 } }, { keepPrevious: true });
   const people = useDirectory();
   const viewId = params.get('view') ?? undefined;
-  usePageContext({ scope: { kind: 'page', page: 'ask' }, scopeLabel: 'Saved views' });
+  usePageContext({ scope: { kind: 'page', page: 'ask' }, scopeLabel: 'Saved answers' });
   return (
     <AskFrame place="views">
       <section className={styles.main} aria-label="Saved answers">
         <Page title="Saved answers" description="Answers and object sets kept to run again: each runs again when opened, as whoever opens it, and costs nothing."
           actions={<Link href="/ask/threads/?new=1">Ask a question to save</Link>}>
           <Inherited />
-          <Tabs label="Saved views" tabs={TABS} current={tab} onChange={setTab} />
+          <Tabs label="Saved answers" tabs={TABS} current={tab} onChange={setTab} />
           <TabPanel id={tab}>
-            <Toolbar><SearchInput label="Search saved views" value={search} onChange={setSearch} /></Toolbar>
-            <QueryView query={views} what="Saved views" isEmpty={(d) => d.views.length === 0}
+            <Toolbar><SearchInput label="Search saved answers" value={search} onChange={setSearch} /></Toolbar>
+            <QueryView query={views} what="Saved answers" isEmpty={(d) => d.views.length === 0}
               empty={tab === 'mine'
-                ? <Tutorial of="ask.views" icon="star" title="No saved answers yet">Save an answer from Ask, or a narrowed type from Explorer, to run it again here.</Tutorial>
+                ? <Tutorial of="ask.views" icon="star" title="No saved answers yet">Save an answer from Ask, or a narrowed type from Explore, to run it again here.</Tutorial>
                 : <EmptyState icon="star" title={tab === 'shared' ? 'Nothing shared with you yet' : tab === 'favourited' ? 'Your dashboard is empty' : 'Nothing archived'} />}>
               {(d) => (
-                <DataTable label="Saved views" rows={d.views} rowKey={(v) => v.id} rowHref={(v) => hrefWith('/ask/views/', { view: v.id, ...(tab === 'mine' ? {} : { set: tab }) })} columns={[
+                <DataTable label="Saved answers" rows={d.views} rowKey={(v) => v.id} rowHref={(v) => hrefWith('/ask/views/', { view: v.id, ...(tab === 'mine' ? {} : { set: tab }) })} columns={[
                   { id: 'name', header: 'View', primary: true, sortValue: (v) => v.name, cell: (v) => <>{v.name} {v.favourited ? <Badge tone="accent" icon="star">dashboard</Badge> : null}</> },
                   { id: 'kind', header: 'Kind', width: 'sm', cell: (v) => KIND[v.kind] },
                   { id: 'owner', header: 'Owner', width: 'md', cell: (v) => (v.access === 'owner' ? 'You' : people.nameOf(v.ownerMembershipId)) },

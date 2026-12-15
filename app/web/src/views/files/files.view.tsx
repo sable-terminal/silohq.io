@@ -91,7 +91,7 @@ export function AllFiles() {
       crumbs={folder === undefined ? [{ label: 'Files' }] : [{ label: 'Files', href: '/files/all/' }, { label: 'Folders', href: '/files/folders/' }]}
       actions={
         <div className={styles.row}>
-          <Button icon="download" onClick={() => setDialog('export')}>Export a saved view</Button>
+          <Button icon="download" onClick={() => setDialog('export')}>Export a saved answer</Button>
           <Button variant="primary" icon="upload" onClick={() => setDialog('upload')}>Upload</Button>
         </div>
       }>
@@ -189,7 +189,7 @@ function ExportDialog({ folderId, onClose }: { folderId: string | undefined; onC
   const exportable = (views.data?.views ?? []).filter((v) => v.manifestId !== null && v.archivedAt === null);
   const chosen = exportable.find((v) => v.id === viewId);
   return (
-    <Dialog open onClose={onClose} title="Export a saved view" size="md" busy={exportIt.pending} description="Its answer is read for you now and kept as a file; what you may not see is not in it.">
+    <Dialog open onClose={onClose} title="Export a saved answer" size="md" busy={exportIt.pending} description="Its answer is read for you now and kept as a file; what you may not see is not in it.">
       <form className={styles.form} onSubmit={async (e) => {
         e.preventDefault();
         if (chosen === undefined || chosen.manifestId === null) return;
@@ -199,7 +199,7 @@ function ExportDialog({ folderId, onClose }: { folderId: string | undefined; onC
           onClose();
         }
       }}>
-        <SelectField label="Saved view" required value={viewId} placeholder={views.data === undefined ? 'Listing…' : 'Choose a saved view'} onChange={(e) => {
+        <SelectField label="Saved answer" required value={viewId} placeholder={views.data === undefined ? 'Listing…' : 'Choose a saved answer'} onChange={(e) => {
           setViewId(e.target.value);
           setName(exportable.find((v) => v.id === e.target.value)?.name ?? '');
         }} options={exportable.map((v) => ({ value: v.id, label: v.name }))}
