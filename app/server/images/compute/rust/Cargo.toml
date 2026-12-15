@@ -1,0 +1,14 @@
+# The crates a Rust function run by Silo may use (ENG-624), built once into the toolchain image for wasm32-wasip1.
+# Pinned by Cargo.lock; nothing is fetched when a function is compiled.
+[package]
+name = "silo-rust-crates"
+version = "0.0.0"
+edition = "2021"
+publish = false
+
+[lib]
+path = "lib.rs"
+
+[dependencies]
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"

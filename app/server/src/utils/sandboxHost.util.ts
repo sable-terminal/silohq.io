@@ -3,10 +3,13 @@
 // tests/architecture/sandbox.test.ts holds that. What each language's boundary is: sandbox.util.ts.
 //
 // - Python's engine, CPython for WASI, is compiled once per memory cap and kept: the runner stays warm between runs.
+// - A module compiled from Rust, C, C++ or Go (ENG-624) is compiled for V8 once per module and memory cap, and the
+//   last few are kept by their hash.
 // - Each run is its own worker thread, ended when it answers or at its time limit (counted from when the code starts,
 //   after the engine has loaded), so a run that never yields, or crashes its engine, costs that thread and nothing else.
 // - At most a few run at once; the rest wait.
 
+import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { availableParallelism } from 'node:os';
@@ -32,6 +35,27 @@ function python(memoryBytes: number): Promise<WasmModule> {
     loading.catch(() => pythons.delete(pages));
     pythons.set(pages, loading);
     compiled = loading;
+  }
+  return compiled;
+}
+
+const MODULES_KEPT = 32;
+const modules = new Map<string, Promise<WasmModule>>();
+
+/** A compiled module from its bytes, its memory capped; the last few kept by hash and cap. */
+function compiledModule(base64: string, memoryBytes: number): Promise<WasmModule> {
+  const bytes = Buffer.from(base64, 'base64');
+  const pages = Math.max(1, Math.floor(memoryBytes / PAGE));
+  const key = `${createHash('sha256').update(bytes).digest('hex')}:${pages}`;
+  let compiled = modules.get(key);
+  if (compiled === undefined) {
+    compiled = (async () => wasm.compile(capMemory(bytes, pages)))();
+    compiled.catch(() => modules.delete(key));
+    modules.set(key, compiled);
+    if (modules.size > MODULES_KEPT) modules.delete(modules.keys().next().value!);
+  } else {
+    modules.delete(key);
+    modules.set(key, compiled);
   }
   return compiled;
 }
@@ -97,7 +121,20 @@ async function slot(): Promise<() => void> {
 
 /** One run, in its own worker thread, within its limits. Never throws for the code's own faults. */
 export async function runJob(job: RunnerJob): Promise<WorkerOutcome> {
-  const workerJob: WorkerJob = { ...job, python: job.language === 'python' ? await python(job.memoryBytes) : undefined };
+  const { moduleBase64, ...rest } = job;
+  let module: WasmModule | undefined;
+  if (job.language === 'wasi') {
+    if (moduleBase64 === undefined) return { ok: false, kind: 'runtime', message: 'the run carries no module', log: '' };
+    try {
+      module = await compiledModule(moduleBase64, job.memoryBytes);
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
+      return /needs \d+ bytes of memory/.test(message)
+        ? { ok: false, kind: 'memory', message: `the code ${message.replace(/^the module /, '')}, more than its limit`, log: '' }
+        : { ok: false, kind: 'runtime', message: `the module could not be loaded: ${message}`, log: '' };
+    }
+  }
+  const workerJob: WorkerJob = { ...rest, python: job.language === 'python' ? await python(job.memoryBytes) : undefined, module };
   const release = await slot();
   try {
     return await inWorker(workerJob);

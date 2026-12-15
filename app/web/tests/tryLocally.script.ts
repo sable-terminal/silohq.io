@@ -104,6 +104,15 @@ const port = Number(process.env['PORT'] ?? 4000);
 const origin = `http://localhost:${port}`;
 /** D432: Docker on this machine, for the setup environment a provider's own tool runs in. */
 const dockerHere = spawnSync('docker', ['version', '--format', '{{.Server.Version}}'], { stdio: 'ignore' }).status === 0;
+/**
+ * ENG-624: the container tier on Docker, where its images are built (npm run compute:images in app/server): Python with
+ * the approved libraries, and Rust, C, C++ and Go. One OS process hosts every service here, so the services that run
+ * code share it.
+ */
+const computeImages = ['silo-compute-python:dev', 'silo-compute-toolchains:dev'];
+const computeHere = dockerHere && computeImages.every((image) => spawnSync('docker', ['image', 'inspect', image], { stdio: 'ignore' }).status === 0);
+const computeEnv: Record<string, string> = computeHere ? { COMPUTE_TIER: 'docker' } : {};
+if (dockerHere && !computeHere) console.log('Python with libraries, and Rust, C, C++ and Go, are off: build their images with `npm run compute:images` in app/server.');
 // Each service on a fixed port, so every one knows every other's address from the start, as in a cell (a Silo on 4000 takes 20000 on, one on 4100 21000 on).
 const portBase = 20_000 + (port % 4_000) * 10;
 
@@ -269,9 +278,9 @@ const r = await startRecognitionCell([
   // Import Siloes before Files, which calls it. Files are read into rows as they arrive, and their text, transcripts and map tiles.
   { definition: createSiloesImportService({ store: unsigned(), schedule: 'local' }), name: 'siloes-import', env: { ...s3, ...silo, ...bigQueryEnv, OBJECT_BUCKET_SILOES: 'silo-test-siloes' } },
   { definition: createFilesService({ store: keptStore('files') }), name: 'files', env: { ...s3, OBJECT_BUCKET_FILES: 'silo-test-files' } },
-  { definition: studioService, name: 'studio', env: { REDIS_STATE_URL: `${LOCAL.redisUrl}/2` } },
+  { definition: studioService, name: 'studio', env: { REDIS_STATE_URL: `${LOCAL.redisUrl}/2`, ...computeEnv } },
   { definition: createSiloesCaptureService({ schedule: false }), name: 'siloes-capture', env: silo },
-  { definition: createWorkspaceService(), name: 'workspace' },
+  { definition: createWorkspaceService(), name: 'workspace', env: computeEnv },
   { definition: canvasLayoutService, name: 'canvas-layout', env: { REDIS_STATE_URL: `${LOCAL.redisUrl}/2` } },
   // Ask compiles questions with the model above where a Vertex project is named; without one, questions are refused, as in a cell with no model.
   { definition: createAskService({ ...(builderModel.length === 0 ? { engine: unavailableEngine } : {}), webSearch: { search: async () => [] } }), name: 'ask' },
@@ -296,7 +305,7 @@ const r = await startRecognitionCell([
   { definition: createConnectorMaintenanceService({ weekly: { intervalMs: 3_600_000 } }), name: 'connector-maintenance' },
   { definition: createChangeStreamService(), name: 'change-stream', env: { REDIS_STATE_URL: `${LOCAL.redisUrl}/2`, NATS_LIVE_URL: LOCAL.natsUrl } },
   // Undo, lineage, the expression evaluator, server-side rendering and live object state.
-  { definition: revertService, name: 'revert' },
+  { definition: revertService, name: 'revert', env: computeEnv },
   { definition: createLineageService(), name: 'lineage', env: { REDIS_DATA_URL: `${LOCAL.redisUrl}/1` } },
   { definition: evaluatorService, name: 'expression-evaluator' },
   { definition: renderService, name: 'render' },

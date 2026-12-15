@@ -1,0 +1,11 @@
+# The container tier's approved libraries (ENG-624): numerical, optimisation, simulation and graph work.
+# Resolved, pinned and hashed into requirements.lock by `npm run compute:lock`; the image installs only that.
+numpy
+scipy
+pandas
+scikit-learn
+statsmodels
+ortools
+highspy
+networkx
+simpy

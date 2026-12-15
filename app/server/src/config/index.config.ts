@@ -32,6 +32,7 @@ import { loadNotifyConfig, type NotifyConfig } from './notify.config.ts';
 import { loadModelConfig, type ModelConfig } from './model.config.ts';
 import { loadPaymentsConfig, type PaymentsConfig } from './payments.config.ts';
 import { loadWebSearchConfig, type WebSearchConfig } from './webSearch.config.ts';
+import { loadComputeConfig, type ComputeConfig } from './compute.config.ts';
 import { loadSandboxConfig, SANDBOX_SERVICES, type SandboxConfig } from './sandbox.config.ts';
 import { loadSetupConfig, type SetupConfig } from './setup.config.ts';
 import { loadPostgresConfig, type PostgresConfig } from './postgres.config.ts';
@@ -72,6 +73,8 @@ export interface Config {
   setup: SetupConfig | undefined;
   /** ENG-629: where sandboxed code runs; without a runner URL, each process's own child runner (never in production). */
   sandbox: SandboxConfig;
+  /** ENG-624: the container tier, for Python with the approved libraries and compiled languages; off unless configured. */
+  compute: ComputeConfig | undefined;
   /** Compile's narrowing of a large vocabulary (decision 2026-11-15). */
   compile: CompileConfig;
   /** The change-stream class's waits (decision 2026-11-15). */
@@ -130,6 +133,7 @@ export function loadConfig(env: Env = process.env): Config {
   const webSearch = loadWebSearchConfig(env, problems, cell?.buildTarget === 'sovereign');
   const setup = loadSetupConfig(env, problems, cell === undefined ? undefined : { airGapped: cell.airGapped, production: service?.environment === 'production' });
   const sandbox = loadSandboxConfig(env, problems);
+  const compute = loadComputeConfig(env, problems, service?.environment === 'production');
   const compile = loadCompileConfig(env, problems) ?? { narrowTypes: 20, keepPlans: true };
   const conformance = loadConformanceConfig(env, problems) ?? { streamWaitMs: 120_000, streamPollMs: 2_000 };
   const telemetry = loadTelemetryConfig(env, problems);
@@ -157,7 +161,7 @@ export function loadConfig(env: Env = process.env): Config {
   }
   const config: Config = {
     environment: service.environment, service: service.service, hosted: service.hosted, release: service.release, cell, http, postgres,
-    redis, bus, kms, objectStorage, bigQuery, model, payments, webSearch, setup, sandbox, compile, conformance, telemetry, security, gateway, globalTier, executorBounds, limits: LIMITS,
+    redis, bus, kms, objectStorage, bigQuery, model, payments, webSearch, setup, sandbox, compute, compile, conformance, telemetry, security, gateway, globalTier, executorBounds, limits: LIMITS,
     notify, maintenance, catalogue,
     // When undefined their problems are listed and the load is refused below.
     scheduler: scheduler ?? { tickMs: 15_000, batch: 50, minIntervalMinutes: 15, concurrency: 4 },

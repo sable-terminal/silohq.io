@@ -54,6 +54,7 @@ import type { ServiceDefinition, ServiceNeeds, Worker } from './infra/service.in
 import { createRequestSignals, type RequestSignals } from './infra/signals.infra.ts';
 import { reportProcessSignals, SIGNAL_REPORTERS } from './contracts/fleet-control/signals.contract.ts';
 import { hostname } from 'node:os';
+import { releaseComputeTier, useComputeTier } from './utils/computeTier.util.ts';
 import { stopSandboxRunner, useSandboxRunner } from './utils/sandbox.util.ts';
 import { recordRedactionViolation, type Telemetry } from './infra/telemetry.infra.ts';
 import { jsonBody } from './middleware/body.middleware.ts';
@@ -270,6 +271,11 @@ export async function runProcess(definitions: readonly ServiceDefinition[], conf
   // ENG-629: sandboxed code runs on the cell's runner pods, or this process's own child runner outside production.
   useSandboxRunner(config.sandbox.runnerUrl, { childAllowed: config.environment !== 'production' });
   opened.push({ close: async () => stopSandboxRunner() });
+  // ENG-624: the container tier, for Python with the approved libraries and compiled languages, where configured.
+  if (config.compute !== undefined) {
+    useComputeTier(config.compute);
+    opened.push({ close: async () => releaseComputeTier() });
+  }
 
   try {
     const databases = openDatabases(config.postgres, config.service, union((n) => n.postgres), { logger });

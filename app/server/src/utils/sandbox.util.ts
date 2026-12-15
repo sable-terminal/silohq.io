@@ -24,16 +24,38 @@
 //   time in Python), random numbers come from a seeded generator, and Python's hash seed is fixed.
 // - The contract: the code defines main(input), which returns a JSON value (TypeScript may return
 //   a promise of one). What it prints (console.log, print) is kept as its log, bounded.
+//
+// ENG-624 adds two backends behind the same call, chosen by the code itself:
+// - Rust, C, C++ and Go: compiled to a WASI module by the container tier's toolchains (computeTier.util.ts), once per
+//   source in this process, then run here like the rest, in the WebAssembly runner, under the same limits, clock and
+//   seed. Each language's form of main: Rust fn main(input: Value) -> Value (or a Result of one), with serde_json;
+//   Go func Main(input any) (any, error) in package main; C cJSON *main(const cJSON *input), with cJSON and
+//   silo_fail; C++ json main(const json &input), with nlohmann's json and silo_fail.
+// - Python that imports an approved library (COMPUTE_LIBRARIES): run in the container tier, a fresh CPython with
+//   the libraries, under the same limits, its clock the run's moment and its random numbers seeded.
+// Every answer carries a trace: where it ran, on what, and how long it took.
 
 import { fork, type ChildProcess } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { compileInContainer, ComputeUnavailable, runInContainer, type CompiledLanguage, type CompileOutcome } from './computeTier.util.ts';
 import type { RunnerFacts, RunnerReply, RunnerRequest } from './sandboxRunner.util.ts';
 import type { RunnerJob, WorkerOutcome } from './sandboxWorker.util.ts';
 
-export type CodeLanguage = 'typescript' | 'python';
-export const CODE_LANGUAGES: readonly CodeLanguage[] = ['typescript', 'python'];
+export type CodeLanguage = 'typescript' | 'python' | CompiledLanguage;
+export const CODE_LANGUAGES: readonly CodeLanguage[] = ['typescript', 'python', 'rust', 'c', 'cpp', 'go'];
+export const COMPILED_LANGUAGES: readonly CompiledLanguage[] = ['rust', 'c', 'cpp', 'go'];
+
+/** The approved libraries (images/compute/requirements.in): Python importing any of them runs in the container tier. */
+export const COMPUTE_LIBRARIES = ['numpy', 'scipy', 'pandas', 'sklearn', 'statsmodels', 'ortools', 'highspy', 'networkx', 'simpy'] as const;
+const LIBRARY_IMPORT = new RegExp(`^[ \\t]*(?:from[ \\t]+(?:${COMPUTE_LIBRARIES.join('|')})\\b|import[ \\t]+(?:[\\w.]+(?:[ \\t]+as[ \\t]+\\w+)?[ \\t]*,[ \\t]*)*(?:${COMPUTE_LIBRARIES.join('|')})\\b)`, 'm');
+
+/** Whether Python code imports an approved library, and so runs in the container tier. */
+export function usesLibraries(source: string): boolean {
+  return LIBRARY_IMPORT.test(source);
+}
 
 export interface SandboxLimits {
   /** Heap (TypeScript) or memory (Python), bytes. */
@@ -58,9 +80,24 @@ export interface SandboxOptions {
 }
 
 export type SandboxFailure = Exclude<WorkerOutcome, { ok: true }>['kind'] | 'input';
+
+/** Where a run happened and on what (ENG-624): the WebAssembly runner or the container tier. */
+export interface RunTrace {
+  backend: 'webassembly' | 'container';
+  language: CodeLanguage;
+  /** The engine or interpreter: QuickJS, CPython for WASI, CPython with the libraries; or the module's toolchain. */
+  runtime: string;
+  /** A compiled module's hash, and how long compiling took when this run compiled it. */
+  moduleSha256?: string | undefined;
+  compileMs?: number | undefined;
+  /** The whole run, from handing it over to its answer. */
+  ms: number;
+  peakMemoryBytes?: number | undefined;
+}
+
 export type SandboxResult =
-  | { ok: true; value: unknown; log: string }
-  | { ok: false; kind: SandboxFailure; message: string; line?: number | undefined; log: string };
+  | { ok: true; value: unknown; log: string; trace?: RunTrace | undefined }
+  | { ok: false; kind: SandboxFailure; message: string; line?: number | undefined; log: string; trace?: RunTrace | undefined };
 
 export type RunCode = (language: CodeLanguage, source: string, input: unknown, options?: SandboxOptions) => Promise<SandboxResult>;
 
@@ -69,15 +106,67 @@ export const runSandboxed: RunCode = async (language, source, input, options = {
   const limits = { ...DEFAULT_LIMITS, ...options.limits };
   const json = JSON.stringify(input ?? null);
   if (Buffer.byteLength(json) > MAX_INPUT_BYTES) return { ok: false, kind: 'input', message: `the input is more than ${MAX_INPUT_BYTES >> 20} MB`, log: '' };
-  const job: RunnerJob = {
-    language, source, input: json,
-    memoryBytes: limits.memoryBytes, timeMs: limits.timeMs, outputBytes: limits.outputBytes, logBytes: limits.logBytes,
+  const base = {
+    input: json, memoryBytes: limits.memoryBytes, timeMs: limits.timeMs, outputBytes: limits.outputBytes, logBytes: limits.logBytes,
     now: options.now ?? Date.now(), seed: options.seed ?? 1,
   };
-  const outcome = runnerUrl === undefined ? await local().run(job) : await remoteRun(runnerUrl, job);
-  if (!outcome.ok) return { ok: false, kind: outcome.kind, message: outcome.message, line: outcome.line, log: outcome.log };
-  return { ok: true, value: JSON.parse(outcome.json) as unknown, log: outcome.log };
+  const started = performance.now();
+  const elapsed = (): number => Math.round(performance.now() - started);
+  let outcome: WorkerOutcome;
+  let trace: RunTrace;
+  try {
+    if (isCompiled(language)) {
+      const compiled = await compiledModule(language, source);
+      if (!compiled.outcome.ok) {
+        const c = compiled.outcome;
+        return { ok: false, kind: c.kind, message: c.message, line: c.line, log: c.log, trace: { backend: 'container', language, runtime: `${LANGUAGE_RUNTIME[language]} toolchain`, ms: elapsed() } };
+      }
+      const module = compiled.outcome;
+      outcome = await runInRunner({ ...base, language: 'wasi', source: '', moduleBase64: module.module, lineOffset: module.lineOffset, sourceFile: SOURCE_FILES[language] });
+      trace = { backend: 'webassembly', language, runtime: module.toolchain ?? LANGUAGE_RUNTIME[language], moduleSha256: module.sha256,
+        compileMs: compiled.fresh ? module.trace?.compileMs : undefined, ms: elapsed() };
+    } else if (language === 'python' && usesLibraries(source)) {
+      const ran = await runInContainer({ ...base, language, source });
+      outcome = ran;
+      trace = { backend: 'container', language, runtime: `${ran.trace?.runtime ?? 'python'} with the approved libraries`, ms: elapsed(),
+        peakMemoryBytes: ran.trace?.peakMemoryBytes ?? undefined };
+    } else {
+      outcome = await runInRunner({ ...base, language, source });
+      trace = { backend: 'webassembly', language, runtime: language === 'python' ? 'CPython 3.12 for WASI' : 'QuickJS', ms: elapsed() };
+    }
+  } catch (error) {
+    // The container tier being absent is the code's to work around (no library, another language), so it is said as
+    // a failure of the run; any other fault of the platform is thrown.
+    if (error instanceof ComputeUnavailable) return { ok: false, kind: 'runtime', message: error.message, log: '' };
+    throw error;
+  }
+  if (!outcome.ok) return { ok: false, kind: outcome.kind, message: outcome.message, line: outcome.line, log: outcome.log, trace };
+  return { ok: true, value: JSON.parse(outcome.json) as unknown, log: outcome.log, trace };
 };
+
+function runInRunner(job: RunnerJob): Promise<WorkerOutcome> {
+  return runnerUrl === undefined ? local().run(job) : remoteRun(runnerUrl, job);
+}
+
+// ----- Compiled languages (ENG-624) -----
+
+const isCompiled = (language: CodeLanguage): language is CompiledLanguage => (COMPILED_LANGUAGES as readonly string[]).includes(language);
+const SOURCE_FILES: Record<CompiledLanguage, string> = { rust: 'main.rs', c: 'user.c', cpp: 'user.cpp', go: 'user.go' };
+const LANGUAGE_RUNTIME: Record<CompiledLanguage, string> = { rust: 'Rust', c: 'C', cpp: 'C++', go: 'Go' };
+const MODULES_KEPT = 128;
+const compiledModules = new Map<string, Promise<CompileOutcome>>();
+
+/** A function's module, compiled once per source in this process; a compile that could not happen is not kept. */
+async function compiledModule(language: CompiledLanguage, source: string): Promise<{ outcome: CompileOutcome; fresh: boolean }> {
+  const key = createHash('sha256').update(`${language}\0${source}`).digest('hex');
+  const kept = compiledModules.get(key);
+  if (kept !== undefined) return { outcome: await kept, fresh: false };
+  const compiling = compileInContainer(language, source);
+  compiledModules.set(key, compiling);
+  compiling.catch(() => compiledModules.delete(key));
+  if (compiledModules.size > MODULES_KEPT) compiledModules.delete(compiledModules.keys().next().value!);
+  return { outcome: await compiling, fresh: true };
+}
 
 // ----- Where the runs go -----
 
@@ -128,6 +217,7 @@ class ChildRunner {
   private readonly pending = new Map<number, (reply: RunnerReply | undefined) => void>();
   private next = 1;
   private stopped = false;
+  private readonly ended: () => void;
 
   constructor(onExit: () => void) {
     this.child = fork(RUNNER_ENTRY, ['--ipc'], {
@@ -144,15 +234,15 @@ class ChildRunner {
       this.idle();
       settle?.(reply);
     });
-    const ended = (): void => {
+    this.ended = (): void => {
       if (this.stopped) return;
       this.stopped = true;
       onExit();
       for (const settle of this.pending.values()) settle(undefined);
       this.pending.clear();
     };
-    this.child.on('exit', ended);
-    this.child.on('error', ended);
+    this.child.on('exit', this.ended);
+    this.child.on('error', this.ended);
     // An idle runner keeps nothing alive: this process may end, and the runner ends with it.
     this.child.unref();
     this.idle();
@@ -191,8 +281,10 @@ class ChildRunner {
     return reply.facts;
   }
 
+  /** Stopped at once: runs in flight answer that the sandbox stopped, and the next run starts a fresh runner. */
   stop(): void {
     this.child.kill('SIGKILL');
+    this.ended();
   }
 }
 

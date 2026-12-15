@@ -86,8 +86,10 @@ function body(req: IncomingMessage): Promise<string | undefined> {
 
 function isJob(value: unknown): value is RunnerJob {
   const j = value as Partial<RunnerJob> | null;
-  return typeof j === 'object' && j !== null && (j.language === 'python' || j.language === 'typescript')
+  return typeof j === 'object' && j !== null && (j.language === 'python' || j.language === 'typescript' || j.language === 'wasi')
     && typeof j.source === 'string' && typeof j.input === 'string'
+    && (j.moduleBase64 === undefined || typeof j.moduleBase64 === 'string')
+    && (j.lineOffset === undefined || typeof j.lineOffset === 'number') && (j.sourceFile === undefined || typeof j.sourceFile === 'string')
     && [j.memoryBytes, j.timeMs, j.outputBytes, j.logBytes, j.now, j.seed].every((n) => typeof n === 'number' && Number.isFinite(n));
 }
 

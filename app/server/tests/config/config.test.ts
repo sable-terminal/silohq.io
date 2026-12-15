@@ -106,6 +106,22 @@ describe('configuration', () => {
     assert.ok(problemsOf({ ...sovereign, SANDBOX_RUNNER_URL: 'ftp://runner' }).some((p) => p.startsWith('SANDBOX_RUNNER_URL:')));
   });
 
+  test('the container tier is off unless set, Docker in development, and the cell\'s compute pods in production (ENG-624)', () => {
+    assert.equal(loadConfig(sovereign).compute, undefined);
+    assert.deepEqual(loadConfig({ ...sovereign, COMPUTE_TIER: 'docker' }).compute, {
+      kind: 'docker', docker: 'docker', pythonImage: 'silo-compute-python:dev', toolchainImage: 'silo-compute-toolchains:dev', memoryMib: 4096, cpus: 2,
+    });
+    const compute = (env: Env): string[] => problemsOf(env).filter((p) => p.startsWith('COMPUTE_')).map((p) => p.split(':')[0]!);
+    assert.deepEqual(compute({ ...sovereign, COMPUTE_TIER: 'remote' }), ['COMPUTE_PYTHON_URL', 'COMPUTE_TOOLCHAIN_URL']);
+    const production = { SILO_ENV: 'production', SILO_RELEASE: 'r1', PG_SSL: 'verify-full', SERVICE_TLS_CERT_FILE: file('cert', 'c') };
+    assert.deepEqual(compute({ ...sovereign, ...production, COMPUTE_TIER: 'docker' }), ['COMPUTE_TIER']);
+    assert.deepEqual(compute({
+      ...sovereign, ...production, COMPUTE_TIER: 'remote', COMPUTE_PYTHON_URL: 'http://compute-python.silo-compute.svc:8080',
+      COMPUTE_TOOLCHAIN_URL: 'http://compute-toolchains.silo-compute.svc:8080',
+    }), []);
+    assert.deepEqual(compute({ ...sovereign, COMPUTE_TIER: 'docker', COMPUTE_DOCKER_RUNTIME: 'runsc; rm -rf' }), ['COMPUTE_DOCKER_RUNTIME']);
+  });
+
   test('production agents update through Fleet: the cell serving them has the release key and object-files (spec 10.7)', () => {
     const agents = {
       SILO_ENV: 'production', SILO_RELEASE: 'r1', PG_SSL: 'verify-full', SERVICE_TLS_CERT_FILE: file('cert', 'c'),

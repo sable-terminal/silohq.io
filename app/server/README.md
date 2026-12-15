@@ -94,6 +94,38 @@ The reason: Node is built without V8's own sandbox, so inside a process the only
   - a NetworkPolicy letting only Silo's service pods reach them on that port, and allowing them no egress.
 - **Production** requires `SANDBOX_RUNNER_URL` for a process hosting actions, revert, connect-runtime, executor, ontology, studio or workspace. A production run with no runner configured is refused, never started in the service's own pod.
 
+### Compiled languages and Python with libraries: the container tier (ENG-624)
+
+`runSandboxed` picks the backend from the code itself, and every answer carries a trace: the backend, the runtime or toolchain, a compiled module's hash, and the times.
+
+- **Rust, C, C++ and Go** are compiled to a WASI module by the container tier's toolchains. Each source is compiled once per process, and the module then runs in the sandbox runner like the rest, under the same limits, clock and seed. Each language's form of `main`:
+
+  | Language | Form | To hand |
+  |---|---|---|
+  | Rust | `fn main(input: Value) -> Value`, or a `Result` of one | serde, serde_json |
+  | Go | `func Main(input any) (any, error)` in `package main` | the standard library |
+  | C | `cJSON *main(const cJSON *input)` | cJSON, `silo_fail` |
+  | C++ | `json main(const json &input)`, built without exceptions | nlohmann's json, `silo_fail` |
+
+  A compile error is reported at the person's own line, and so is a Rust or Go panic.
+- **Python that imports an approved library** (numpy, SciPy, pandas, scikit-learn, statsmodels, OR-Tools, HiGHS, NetworkX, SimPy) runs in the container tier:
+  - a fresh CPython for each run, in its own session;
+  - limits on memory, CPU and time;
+  - its clock the run's moment (`time.time`, `datetime`'s now and today), and `random` and numpy seeded.
+
+  Other Python still runs in the sandbox runner.
+- **The images** are in `images/compute/`, built by `npm run compute:images`. Both are pinned by digest and fetch nothing at run time, so they run air-gapped once mirrored.
+  - `python.Dockerfile` installs only `requirements.lock`, where every file's hash is checked; `npm run compute:lock` re-resolves it from `requirements.in`.
+  - `toolchains.Dockerfile` holds Rust with its crates (`rust/Cargo.lock`), Debian's clang 19 with the WASI libraries, cJSON (checked by hash) and Go, with its standard library prebuilt.
+  - Both run `computeRunner.py`.
+- **Where the tier runs:**
+  - **`COMPUTE_TIER=docker`** (npm run try, when the images are built): one long-lived container per image, reached over stdin and stdout.
+    - `--network none`, a read-only root with a writable `/tmp`, user 1000, no capabilities, no new privileges, bounded memory, CPU and processes.
+    - `COMPUTE_DOCKER_RUNTIME=runsc` runs it under gVisor.
+    - Processes sharing one OS process share its containers.
+  - **`COMPUTE_TIER=remote`** (a cell): the cell's compute pods, `computeRunner.py --listen 8080`, at `COMPUTE_PYTHON_URL` and `COMPUTE_TOOLCHAIN_URL`. They are isolated as the sandbox runner pods are: their own node pool, gVisor, no token or Secret, ingress only from Silo's services, no egress. Production refuses Docker.
+  - **Unset:** such code is refused with the reason, and the person can use another language or no library.
+
 ## Auth and credential
 
 - **auth** (`src/routes/auth/index.route.ts`):

@@ -10,6 +10,8 @@
   "scripts": {
     "start": "node --env-file-if-exists=.env server.ts",
     "start:sandbox-runner": "node sandboxRunner.ts --listen 8080",
+    "compute:images": "docker build -t silo-compute-python:dev -f images/compute/python.Dockerfile images/compute && docker build -t silo-compute-toolchains:dev -f images/compute/toolchains.Dockerfile images/compute",
+    "compute:lock": "docker run --rm -v \"$PWD/images/compute:/w\" -w /w python:3.12-slim-bookworm sh -c 'pip install -q --root-user-action=ignore pip-tools && pip-compile -q --generate-hashes --strip-extras --no-header --output-file requirements.lock requirements.in'",
     "db:up": "docker compose up -d --wait db pgbouncer",
     "db:down": "docker compose down",
     "infra:up": "docker compose up -d --wait redis nats vault s3 pubsub gcs",

@@ -10,7 +10,8 @@ import { wasm, type WasmInstance, type WasmModule } from './wasm.util.ts';
 import { newQuickJSWASMModuleFromVariant, shouldInterruptAfterDeadline, type QuickJSContext, type QuickJSHandle } from 'quickjs-emscripten-core';
 
 export interface WorkerJob {
-  language: 'typescript' | 'python';
+  /** 'wasi': a module compiled from Rust, C, C++ or Go by the container tier's toolchains (ENG-624). */
+  language: 'typescript' | 'python' | 'wasi';
   source: string;
   /** The input, as JSON. */
   input: string;
@@ -22,10 +23,18 @@ export interface WorkerJob {
   seed: number;
   /** CPython, compiled with its memory capped (Python only). */
   python?: WasmModule | undefined;
+  /** The compiled module, its memory capped (wasi only). */
+  module?: WasmModule | undefined;
+  /** Where the person's own code starts in the file compiled, and that file's name: a panic's line is mapped back. */
+  lineOffset?: number | undefined;
+  sourceFile?: string | undefined;
 }
 
-/** A run as the server hands it to the runner (ENG-629): the runner compiles the engine itself. */
-export type RunnerJob = Omit<WorkerJob, 'python'>;
+/** A run as the server hands it to the runner (ENG-629): the runner compiles the engine, or the module, itself. */
+export type RunnerJob = Omit<WorkerJob, 'python' | 'module'> & {
+  /** The WASI module's bytes, base64 (wasi only). */
+  moduleBase64?: string | undefined;
+};
 
 export type WorkerOutcome =
   | { ok: true; json: string; log: string }
@@ -283,5 +292,112 @@ async function runPython(job: WorkerJob): Promise<WorkerOutcome> {
   return { ok: true, json, log };
 }
 
+// ----- A compiled module (ENG-624) -----
+
+// Each language's wrapper (images/compute/wrappers) reads the input from stdin and writes the same answer the Python
+// runner does: a header, then NUL and the value's JSON. What the code prints to stderr is its log. Nothing waits:
+// a clock subscription is answered at once and the run's own clock moves on by its timeout.
+async function runModule(job: WorkerJob): Promise<WorkerOutcome> {
+  const chunks: Uint8Array[] = [];
+  let written = 0;
+  const cap = job.outputBytes + 4096;
+  const stdout = new ConsoleStdout((b) => {
+    written += b.byteLength;
+    if (written > cap) throw new Error('output');
+    chunks.push(b.slice());
+  });
+  const logChunks: Uint8Array[] = [];
+  let logged = 0;
+  const stderr = new ConsoleStdout((b) => {
+    if (logged < job.logBytes) logChunks.push(b.slice(0, job.logBytes - logged));
+    logged += b.byteLength;
+  });
+  const logOf = (): string => {
+    const text = Buffer.concat(logChunks).toString('utf8');
+    return logged > job.logBytes ? `${text}\n…` : text;
+  };
+  const wasi = new WASI(['main'], [], [new OpenFile(new File(Buffer.from(job.input))), stdout, stderr], { debug: false });
+  const memory = (): DataView => new DataView((wasi.inst as unknown as WasmInstance).exports.memory.buffer);
+  const realtime = BigInt(Math.trunc(job.now)) * 1_000_000n;
+  let monotonic = 0n;
+  let seed = job.seed | 0;
+  Object.assign(wasi.wasiImport, {
+    clock_time_get(id: number, _precision: bigint, at: number): number { memory().setBigUint64(at, id === 0 ? realtime + monotonic : (monotonic += 1_000n), true); return 0; },
+    random_get(at: number, length: number): number {
+      const bytes = new Uint8Array((wasi.inst as unknown as WasmInstance).exports.memory.buffer, at, length);
+      for (let i = 0; i < length; i++) {
+        seed = (seed + 0x6d2b79f5) | 0;
+        let t = Math.imul(seed ^ (seed >>> 15), 1 | seed);
+        t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+        bytes[i] = (t ^ (t >>> 14)) & 0xff;
+      }
+      return 0;
+    },
+    poll_oneoff(into: number, out: number, count: number, events: number): number {
+      const view = memory();
+      let longest = 0n;
+      for (let i = 0; i < count; i++) {
+        const at = into + i * 48;
+        const tag = view.getUint8(at + 8);
+        if (tag === 0) {
+          const timeout = view.getBigUint64(at + 24, true);
+          const absolute = (view.getUint16(at + 40, true) & 1) === 1;
+          const wait = absolute ? (timeout > monotonic ? timeout - monotonic : 0n) : timeout;
+          if (wait > longest) longest = wait;
+        }
+        const e = out + i * 32;
+        view.setBigUint64(e, view.getBigUint64(at, true), true);
+        view.setUint16(e + 8, 0, true);
+        view.setUint8(e + 10, tag);
+        view.setBigUint64(e + 16, 0n, true);
+        view.setUint16(e + 24, 0, true);
+      }
+      monotonic += longest;
+      view.setUint32(events, count, true);
+      return 0;
+    },
+    sock_accept: () => ENOTSUP,
+    sock_recv: () => ENOTSUP,
+    sock_send: () => ENOTSUP,
+    sock_shutdown: () => ENOTSUP,
+  });
+  const instance = await wasm.instantiate(job.module!, { wasi_snapshot_preview1: wasi.wasiImport as unknown as Record<string, unknown> });
+  post({ type: 'started' });
+  let exit: number;
+  try { exit = wasi.start(instance as unknown as Parameters<WASI['start']>[0]); } catch (e: unknown) {
+    if (e instanceof Error && e.message === 'output') return { ok: false, kind: 'output', message: `main returned more than ${job.outputBytes >> 20} MB`, log: logOf() };
+    return stopped(e, logOf(), job);
+  }
+  const text = Buffer.concat(chunks).toString('utf8');
+  const split = text.indexOf('\x00');
+  let head: { error?: string; message?: string };
+  try { head = JSON.parse(split < 0 ? text : text.slice(0, split)) as typeof head; } catch {
+    return stopped(undefined, logOf(), job, exit);
+  }
+  const log = logOf();
+  if (head.error !== undefined) return { ok: false, kind: head.error as Exclude<WorkerOutcome, { ok: true }>['kind'], message: head.message ?? '', log };
+  const json = split < 0 ? '' : text.slice(split + 1);
+  if (Buffer.byteLength(json) > job.outputBytes) return { ok: false, kind: 'output', message: `main returned more than ${job.outputBytes >> 20} MB`, log };
+  return { ok: true, json, log };
+}
+
+/** Why a compiled module stopped before answering, from what it trapped on and what it printed: a panic, its memory, its stack. */
+function stopped(error: unknown, log: string, job: WorkerJob, exit?: number): WorkerOutcome {
+  const file = job.sourceFile ?? '';
+  const at = file === '' ? null : new RegExp(`${file.replace('.', '\\.')}:(\\d+)`).exec(log);
+  const line = at === null ? undefined : Number(at[1]) - (job.lineOffset ?? 0);
+  const ownLine = line !== undefined && line > 0 ? line : undefined;
+  if (/memory allocation of \d+ bytes failed|out of memory|cannot allocate memory/i.test(log)) return { ok: false, kind: 'memory', message: 'the code ran out of memory', log };
+  if (error instanceof RangeError) return { ok: false, kind: 'runtime', message: 'the code recursed too deeply (stack overflow)', log };
+  const panic = /panicked at [^\n]*:\n([^\n]+)/.exec(log) ?? /^panic: ([^\n]+)/m.exec(log);
+  if (panic !== null) return { ok: false, kind: 'runtime', message: `panic: ${panic[1]}`, line: ownLine, log };
+  if (error instanceof wasm.RuntimeError) {
+    const what = /out of bounds/i.test(error.message) ? 'reached outside its own memory' : /unreachable/i.test(error.message) ? 'aborted' : error.message;
+    return { ok: false, kind: 'runtime', message: `the code stopped: it ${what}`, line: ownLine, log };
+  }
+  if (error !== undefined) return { ok: false, kind: 'runtime', message: `the code stopped: ${String(error)}`, log };
+  return { ok: false, kind: 'runtime', message: `the code ended before it answered (exit code ${exit ?? 'unknown'})`, line: ownLine, log };
+}
+
 const job = workerData as WorkerJob;
-post({ type: 'done', outcome: await (job.language === 'python' ? runPython(job) : runTypeScript(job)) });
+post({ type: 'done', outcome: await (job.language === 'python' ? runPython(job) : job.language === 'wasi' ? runModule(job) : runTypeScript(job)) });

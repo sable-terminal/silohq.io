@@ -1,0 +1,25 @@
+function holtWinters(y: number[], season: number): number {
+  const alpha = 0.3, beta = 0.05, gamma = 0.2;
+  let level = y.slice(0, season).reduce((a, b) => a + b, 0) / season;
+  let trend = (y.slice(season, 2 * season).reduce((a, b) => a + b, 0) - y.slice(0, season).reduce((a, b) => a + b, 0)) / (season * season);
+  const seasonal = y.slice(0, season).map((v) => v - level);
+  for (let t = 0; t < y.length; t++) {
+    const s = seasonal[t % season]!;
+    const prev = level;
+    level = alpha * (y[t]! - s) + (1 - alpha) * (level + trend);
+    trend = beta * (level - prev) + (1 - beta) * trend;
+    seasonal[t % season] = gamma * (y[t]! - level) + (1 - gamma) * s;
+  }
+  let total = 0;
+  for (let h = 0; h < 28; h++) total += level + (h + 1) * trend + seasonal[(y.length + h) % season]!;
+  return total;
+}
+function main(input: { series: number; length: number }) {
+  let total = 0;
+  for (let k = 0; k < input.series; k++) {
+    const y: number[] = [];
+    for (let t = 0; t < input.length; t++) y.push(100 + 10 * Math.sin(2 * Math.PI * t / 7) + 0.05 * t + ((t * 7919 + k * 104729) % 13));
+    total += holtWinters(y, 7);
+  }
+  return { series: input.series, points: input.length, checksum: Math.round(total * 1e6) / 1e6 };
+}
