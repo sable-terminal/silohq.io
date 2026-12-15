@@ -11,7 +11,7 @@ export interface FunctionVersion {
   version: number;
   ontologyVersionId: string;
   expression: string;
-  language: 'typescript' | 'python' | null;
+  language: 'typescript' | 'python' | 'rust' | 'c' | 'cpp' | 'go' | null;
   /**
    * Declared object types, property identity ids, link type ids and parameter types; mirrored into
    * ontology_dependencies.
@@ -34,7 +34,7 @@ export interface NewFunctionVersion {
   version: number;
   ontologyVersionId: string;
   expression: string;
-  language?: 'typescript' | 'python' | null;
+  language?: 'typescript' | 'python' | 'rust' | 'c' | 'cpp' | 'go' | null;
   inputs: JsonValue;
   outputType: JsonValue;
   costLimit: string;

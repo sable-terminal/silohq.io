@@ -12,10 +12,10 @@
 // - none: Python with libraries and compiled languages are refused, saying why.
 
 import { spawn, type ChildProcess } from 'node:child_process';
+import { LANGUAGE_NAMES, type CompiledLanguage } from './codeLanguages.util.ts';
 import type { RunnerJob, WorkerOutcome } from './sandboxWorker.util.ts';
 
 export type ComputeKind = 'python' | 'toolchains';
-export type CompiledLanguage = 'rust' | 'c' | 'cpp' | 'go';
 
 export type ComputeTier =
   | { kind: 'docker'; docker: string; pythonImage: string; toolchainImage: string; runtime?: string | undefined; memoryMib: number; cpus: number }
@@ -90,8 +90,6 @@ export async function computeFacts(kind: ComputeKind): Promise<Record<string, un
   return await container(kind).request('facts', undefined) as Record<string, unknown>;
 }
 
-export const LANGUAGE_NAMES: Record<CompiledLanguage, string> = { rust: 'Rust', c: 'C', cpp: 'C++', go: 'Go' };
-
 function urlOf(kind: ComputeKind): string {
   if (tier?.kind !== 'remote') throw new Error('not a remote tier');
   return (kind === 'python' ? tier.pythonUrl : tier.toolchainUrl).replace(/\/+$/, '');
@@ -151,7 +149,7 @@ class ComputeContainer {
     this.docker = settings.docker;
     // The docker client is given only what it needs to find Docker; nothing reaches the container but the run.
     const env = { PATH: process.env['PATH'] ?? '', ...(process.env['DOCKER_HOST'] ? { DOCKER_HOST: process.env['DOCKER_HOST'] } : {}),
-      ...(process.env['HOME'] ? { HOME: process.env['HOME'] } : {}) };
+      ...(process.env['HOME'] ? { HOME: process.env['HOME'] } : {}) } as unknown as NodeJS.ProcessEnv;
     this.child = spawn(settings.docker, dockerArgs(settings, kind, name), { env, stdio: ['pipe', 'pipe', 'pipe'] });
     this.child.stdout!.setEncoding('utf8');
     this.child.stdout!.on('data', (chunk: string) => {

@@ -17,6 +17,7 @@ import { z } from 'zod';
 import { recordValue } from '../../utils/recordValue.util.ts';
 import { EXTRACT_TYPES } from '../planner/plan.contract.ts';
 import { defineContract } from '../endpoint.contract.ts';
+import { CODE_LANGUAGES } from '../../utils/codeLanguages.util.ts';
 
 const CALLERS = ['gateway'] as const;
 const slug = z.string().regex(/^[a-z][a-z0-9_]{0,30}$/);
@@ -99,11 +100,12 @@ export const pipelineStep = z.discriminatedUnion('op', [
   }).refine((s) => s.type !== 'binary' || (s.lower === undefined && s.upper === undefined), 'a yes-or-no variable has its own bounds')
     .refine((s) => new Set(s.constraints.map((c) => c.name)).size === s.constraints.length, 'each constraint has its own name'),
   /**
-   * Sandboxed code (D323): main(rows) in TypeScript or Python, given the table as row objects and
-   * returning rows, run with no file, network or clock of the host's, within its time limit.
+   * Sandboxed code (D323): main(rows) in any of the code languages (ENG-624: TypeScript, Python, Rust, C, C++, Go;
+   * utils/codeLanguages.util.ts), given the table as row objects and returning rows, run with no file, network or
+   * clock of the host's, within its time limit.
    */
   z.strictObject({
-    op: z.literal('code'), language: z.enum(['typescript', 'python']), source: z.string().min(1).max(100_000),
+    op: z.literal('code'), language: z.enum(CODE_LANGUAGES), source: z.string().min(1).max(100_000),
     seconds: z.int().min(1).max(60).default(10),
   }).refine((s) => s.source.trim() !== '', 'the code is empty'),
   /**

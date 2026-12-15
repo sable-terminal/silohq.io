@@ -47,6 +47,7 @@
 
 import { z } from 'zod';
 import { defineContract } from '../endpoint.contract.ts';
+import { CODE_LANGUAGES } from '../../utils/codeLanguages.util.ts';
 
 export const MANIFEST_SCHEMA_VERSION = '1';
 
@@ -89,8 +90,8 @@ export const ELEMENT_STATUSES = ['proposed', 'active', 'deprecated', 'retired'] 
 export const CARDINALITIES = ['one_to_one', 'one_to_many', 'many_to_many'] as const;
 /** ai (D390): plain-language instructions read by Silo's AI over an object's text properties, its result typed: an AI-backed property. */
 export const FUNCTION_KINDS = ['computed_property', 'validation', 'ranking', 'ai', 'code'] as const;
-/** D392: the languages a code function is written in, run in the cell's sandbox (utils/sandbox.util.ts). */
-export const FUNCTION_CODE_LANGUAGES = ['typescript', 'python'] as const;
+/** D392, ENG-624: the languages a code function is written in (utils/codeLanguages.util.ts), run by utils/sandbox.util.ts. */
+export const FUNCTION_CODE_LANGUAGES = CODE_LANGUAGES;
 /** D390: what an AI function may return: a value read from text. */
 export const AI_FUNCTION_TYPES = ['string', 'integer', 'decimal', 'date', 'boolean'] as const;
 export const RESOLUTION_CLASSES = ['resolvable', 'single_source'] as const;

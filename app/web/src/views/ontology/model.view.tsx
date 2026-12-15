@@ -35,6 +35,7 @@ import { FunctionEvaluations } from './evals.view.tsx';
 import { apiNameOf, CARDINALITY, DATA_TYPE, DATA_TYPES, ELEMENT_STATUS, KIND, type DataType, type ElementKind, type LinkType, type Manifest, type ObjectType } from './words.view.ts';
 import styles from './ontology.view.module.css';
 import { Tutorial } from '../tutorial.view.tsx';
+import { CODE_LANGUAGES, FUNCTION_STARTERS, LANGUAGE_HINTS, LANGUAGE_NAMES, type CodeLanguage } from '../../../../server/src/utils/codeLanguages.util.ts';
 
 type Element = { kind: ElementKind; id: string; apiName: string; name: string; status: keyof typeof ELEMENT_STATUS; replacedById?: string | null | undefined; retireAfter?: string | undefined };
 type TypeBody = Input<'putOntologyObjectType'>['body'];
@@ -193,7 +194,7 @@ function ElementView({ element, manifest, elements, branchId }: { element: Eleme
       {shared !== undefined ? <p>{shared.description ?? 'A property several types share.'} Its type is {DATA_TYPE[shared.dataType].toLowerCase()}.</p> : null}
       {fn !== undefined ? (
         <>
-          <p>{fn.description ?? (fn.kind === 'ai' ? "Read from each object's text by Silo's AI." : fn.kind === 'code' ? `Code in ${fn.version.language === 'python' ? 'Python' : 'TypeScript'}, run sealed off in Silo.` : `A ${fn.kind.replaceAll('_', ' ')} function.`)} Version {fn.version.version}, giving {DATA_TYPE[fn.version.outputType.dataType].toLowerCase()}.</p>
+          <p>{fn.description ?? (fn.kind === 'ai' ? "Read from each object's text by Silo's AI." : fn.kind === 'code' ? `Code in ${LANGUAGE_NAMES[fn.version.language ?? 'typescript']}, run sealed off in Silo.` : `A ${fn.kind.replaceAll('_', ' ')} function.`)} Version {fn.version.version}, giving {DATA_TYPE[fn.version.outputType.dataType].toLowerCase()}.</p>
           <pre className={styles.code}>{fn.version.expression}</pre>
           {fn.kind === 'ai' ? <FunctionEvaluations fn={fn} branchId={branchId} /> : null}
         </>
@@ -424,7 +425,7 @@ function ObjectTypeEditor({ branchId, headVersionId, manifest, type, open, onClo
                       change(r.key, fn === undefined ? { computed: undefined } : { computed: fn.version.id, dataType: fn.version.outputType.dataType as DataType });
                     }} options={[
                       { value: '', label: 'Read from its systems' },
-                      ...computers.map((f) => ({ value: f.version.id, label: `Computed by ${f.apiName.replaceAll('_', ' ')}${f.kind === 'ai' ? " (read by Silo's AI)" : f.kind === 'code' ? ` (${f.version.language === 'python' ? 'Python' : 'TypeScript'})` : ''}` })),
+                      ...computers.map((f) => ({ value: f.version.id, label: `Computed by ${f.apiName.replaceAll('_', ' ')}${f.kind === 'ai' ? " (read by Silo's AI)" : f.kind === 'code' ? ` (${LANGUAGE_NAMES[f.version.language ?? 'typescript']})` : ''}` })),
                       ...(r.computed !== undefined && !computers.some((f) => f.version.id === r.computed) ? [{ value: r.computed, label: 'Computed by a function' }] : []),
                     ]} hint="A function made under Functions gives a value for each object: an expression, code, or text read by Silo's AI." />
                   ) : null}
@@ -662,10 +663,9 @@ const AI_TYPES: readonly DataType[] = ['string', 'integer', 'decimal', 'date', '
 /** The text an AI function may read: written words, at most five fields of one type. */
 const TEXT_TYPES: readonly DataType[] = ['string'];
 /** D392: a code function's first lines, by language: main(items) gives one value for each item. */
-const CODE_START: Record<'typescript' | 'python', string> = {
-  typescript: '// items: one for each object, { object: the properties it reads, by name, params: what an Action gives it }\nfunction main(items) {\n  return items.map((item) => item.object.amount * 2);\n}\n',
-  python: '# items: one for each object, {"object": the properties it reads, by name, "params": what an Action gives it}\ndef main(items):\n    return [item["object"]["amount"] * 2 for item in items]\n',
-};
+const CODE_START: Record<CodeLanguage, string> = FUNCTION_STARTERS;
+/** ENG-624: every code language, the two interpreted first, then those compiled to WebAssembly. */
+const LANGUAGE_OPTIONS = CODE_LANGUAGES.map((value) => ({ value, label: LANGUAGE_NAMES[value] }));
 
 function FunctionEditor({ branchId, headVersionId, manifest, existing, open, onClose }: { branchId: string; headVersionId: string | null; manifest: Manifest; existing: Manifest['functions'][number] | undefined; open: boolean; onClose: () => void }) {
   const say = useToast();
@@ -675,7 +675,7 @@ function FunctionEditor({ branchId, headVersionId, manifest, existing, open, onC
   const [asProperty, setAsProperty] = useState(existing === undefined);
   const [name, setName] = useState(existing?.apiName ?? '');
   const [kind, setKind] = useState<'computed_property' | 'ranking' | 'validation' | 'ai' | 'code'>(existing?.kind ?? 'computed_property');
-  const [language, setLanguage] = useState<'typescript' | 'python'>(existing?.version.language ?? 'typescript');
+  const [language, setLanguage] = useState<CodeLanguage>(existing?.version.language ?? 'typescript');
   const [parameters, setParameters] = useState(Object.entries(existing?.version.inputs.parameters ?? {}).map(([k, t]) => `${k}: ${t}`).join(', '));
   const [description, setDescription] = useState(existing?.description ?? '');
   const [expression, setExpression] = useState(existing?.version.expression ?? '');
@@ -737,7 +737,7 @@ function FunctionEditor({ branchId, headVersionId, manifest, existing, open, onC
             if (next === 'code' && expression.trim() === '') setExpression(CODE_START[language]);
           }} options={[
             { value: 'computed_property', label: 'Computed property' }, { value: 'ranking', label: 'Ranking' }, { value: 'validation', label: 'Validation' },
-            { value: 'ai', label: "Read by Silo's AI" }, { value: 'code', label: 'Code (TypeScript or Python)' },
+            { value: 'ai', label: "Read by Silo's AI" }, { value: 'code', label: 'Code (TypeScript, Python, Rust, C, C++ or Go)' },
           ]} />
           <SelectField label="Gives" value={output} onChange={(e) => setOutput(e.target.value as DataType)} options={(ai ? AI_TYPES : DATA_TYPES).map((d) => ({ value: d, label: DATA_TYPE[d] }))} />
         </div>
@@ -748,9 +748,9 @@ function FunctionEditor({ branchId, headVersionId, manifest, existing, open, onC
               const next = e.target.value as typeof language;
               if (expression === CODE_START[language] || expression.trim() === '') setExpression(CODE_START[next]);
               setLanguage(next);
-            }} options={[{ value: 'typescript', label: 'TypeScript' }, { value: 'python', label: 'Python' }]} />
+            }} options={LANGUAGE_OPTIONS} />
             <TextArea label="Code" required rows={12} spellCheck={false} autoComplete="off" className={styles.code} value={expression} onChange={(e) => setExpression(e.target.value)}
-              hint={language === 'python' ? 'Python 3.12 with its standard library; no packages. No network, no files; the clock is the moment it runs.' : 'Types are removed, not checked. No network, no files; the clock is the moment it runs.'} />
+              hint={`${LANGUAGE_HINTS[language]} No network, no files; the clock is the moment it runs.`} />
             <SelectField label="Type it reads" value={aiType} onChange={(e) => { setAiType(e.target.value); setFields(new Set()); }}
               options={live.map((t) => ({ value: t.apiName, label: t.displayName }))} />
             <fieldset className={styles.choices}>

@@ -161,7 +161,7 @@ const BLOCKS = [
   'traverse: follow parent-to-child links to every level (a bill of materials exploded, or where a part is used).',
   'what_if: the same pipeline over the changes staged in a scenario branch.',
   'optimise: choose values for decisions so constraints hold and an objective is best (scheduling, allocation, staggering, quantities).',
-  'code: a TypeScript or Python function over the rows, for what no other block expresses.',
+  'code: a function over the rows, for what no other block expresses: Python (numpy, SciPy, pandas, scikit-learn, statsmodels, OR-Tools, HiGHS, NetworkX and SimPy to hand), TypeScript, or Rust, C, C++ or Go where speed over many rows matters.',
   'extract: Silo\'s AI reads values from text (an email\'s body, a note, a description) into typed columns: an amount, a date, an order number, a name.',
   'version_match: versions compared as versions and matched against ranges (advisories against deployed software).',
   'action, cron and app: what people then do with the result (Actions staged for approval, a scheduled watch, an app).',

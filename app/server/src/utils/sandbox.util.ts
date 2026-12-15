@@ -31,7 +31,7 @@
 //   seed. Each language's form of main: Rust fn main(input: Value) -> Value (or a Result of one), with serde_json;
 //   Go func Main(input any) (any, error) in package main; C cJSON *main(const cJSON *input), with cJSON and
 //   silo_fail; C++ json main(const json &input), with nlohmann's json and silo_fail.
-// - Python that imports an approved library (COMPUTE_LIBRARIES): run in the container tier, a fresh CPython with
+// - Python that imports an approved library (COMPUTE_LIBRARIES, codeLanguages.util.ts): run in the container tier, a fresh CPython with
 //   the libraries, under the same limits, its clock the run's moment and its random numbers seeded.
 // Every answer carries a trace: where it ran, on what, and how long it took.
 
@@ -40,22 +40,12 @@ import { createHash } from 'node:crypto';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { compileInContainer, ComputeUnavailable, runInContainer, type CompiledLanguage, type CompileOutcome } from './computeTier.util.ts';
+import { COMPILED_LANGUAGES, LANGUAGE_NAMES, usesLibraries, type CodeLanguage, type CompiledLanguage } from './codeLanguages.util.ts';
+import { compileInContainer, ComputeUnavailable, runInContainer, type CompileOutcome } from './computeTier.util.ts';
 import type { RunnerFacts, RunnerReply, RunnerRequest } from './sandboxRunner.util.ts';
 import type { RunnerJob, WorkerOutcome } from './sandboxWorker.util.ts';
 
-export type CodeLanguage = 'typescript' | 'python' | CompiledLanguage;
-export const CODE_LANGUAGES: readonly CodeLanguage[] = ['typescript', 'python', 'rust', 'c', 'cpp', 'go'];
-export const COMPILED_LANGUAGES: readonly CompiledLanguage[] = ['rust', 'c', 'cpp', 'go'];
-
-/** The approved libraries (images/compute/requirements.in): Python importing any of them runs in the container tier. */
-export const COMPUTE_LIBRARIES = ['numpy', 'scipy', 'pandas', 'sklearn', 'statsmodels', 'ortools', 'highspy', 'networkx', 'simpy'] as const;
-const LIBRARY_IMPORT = new RegExp(`^[ \\t]*(?:from[ \\t]+(?:${COMPUTE_LIBRARIES.join('|')})\\b|import[ \\t]+(?:[\\w.]+(?:[ \\t]+as[ \\t]+\\w+)?[ \\t]*,[ \\t]*)*(?:${COMPUTE_LIBRARIES.join('|')})\\b)`, 'm');
-
-/** Whether Python code imports an approved library, and so runs in the container tier. */
-export function usesLibraries(source: string): boolean {
-  return LIBRARY_IMPORT.test(source);
-}
+export { CODE_LANGUAGES, COMPILED_LANGUAGES, COMPUTE_LIBRARIES, usesLibraries, type CodeLanguage } from './codeLanguages.util.ts';
 
 export interface SandboxLimits {
   /** Heap (TypeScript) or memory (Python), bytes. */
@@ -118,12 +108,13 @@ export const runSandboxed: RunCode = async (language, source, input, options = {
     if (isCompiled(language)) {
       const compiled = await compiledModule(language, source);
       if (!compiled.outcome.ok) {
+        // The compiler's first error, at the person's line; what the compiler printed is not the code's log.
         const c = compiled.outcome;
-        return { ok: false, kind: c.kind, message: c.message, line: c.line, log: c.log, trace: { backend: 'container', language, runtime: `${LANGUAGE_RUNTIME[language]} toolchain`, ms: elapsed() } };
+        return { ok: false, kind: c.kind, message: c.message, line: c.line, log: '', trace: { backend: 'container', language, runtime: `${LANGUAGE_NAMES[language]} toolchain`, ms: elapsed() } };
       }
       const module = compiled.outcome;
       outcome = await runInRunner({ ...base, language: 'wasi', source: '', moduleBase64: module.module, lineOffset: module.lineOffset, sourceFile: SOURCE_FILES[language] });
-      trace = { backend: 'webassembly', language, runtime: module.toolchain ?? LANGUAGE_RUNTIME[language], moduleSha256: module.sha256,
+      trace = { backend: 'webassembly', language, runtime: module.toolchain ?? LANGUAGE_NAMES[language], moduleSha256: module.sha256,
         compileMs: compiled.fresh ? module.trace?.compileMs : undefined, ms: elapsed() };
     } else if (language === 'python' && usesLibraries(source)) {
       const ran = await runInContainer({ ...base, language, source });
@@ -152,7 +143,6 @@ function runInRunner(job: RunnerJob): Promise<WorkerOutcome> {
 
 const isCompiled = (language: CodeLanguage): language is CompiledLanguage => (COMPILED_LANGUAGES as readonly string[]).includes(language);
 const SOURCE_FILES: Record<CompiledLanguage, string> = { rust: 'main.rs', c: 'user.c', cpp: 'user.cpp', go: 'user.go' };
-const LANGUAGE_RUNTIME: Record<CompiledLanguage, string> = { rust: 'Rust', c: 'C', cpp: 'C++', go: 'Go' };
 const MODULES_KEPT = 128;
 const compiledModules = new Map<string, Promise<CompileOutcome>>();
 
@@ -223,7 +213,7 @@ class ChildRunner {
     this.child = fork(RUNNER_ENTRY, ['--ipc'], {
       execArgv: [...RUNNER_FLAGS],
       // Nothing of this process's environment: the runner is given no variable, so no secret.
-      env: {},
+      env: {} as NodeJS.ProcessEnv,
       cwd: tmpdir(),
       serialization: 'advanced',
       stdio: ['ignore', 'ignore', 'ignore', 'ipc'],

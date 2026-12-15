@@ -19,6 +19,7 @@ import { columnsThrough, type Columns } from './stepColumns.view.ts';
 import styles from './studio.view.module.css';
 import { EmptyNote } from '../../components/states.component.tsx';
 import { useQuery } from '../../data/query.data.ts';
+import { ENTRY_NAMES, LANGUAGE_HINTS, LANGUAGE_NAMES, STEP_STARTERS } from '../../../../server/src/utils/codeLanguages.util.ts';
 
 export type Step = Output<'getPipeline'>['document']['steps'][number];
 
@@ -31,10 +32,10 @@ export const STEP_LABEL: Record<Step['op'], string> = {
 type Code = Extract<Step, { op: 'code' }>;
 
 /** What a new code step starts with: main passing its rows through, in each language. */
-export const CODE_START: Record<Code['language'], string> = {
-  python: 'def main(rows):\n    # rows: a list of dicts, each a row\'s column values\n    return rows\n',
-  typescript: 'function main(rows: Record<string, unknown>[]) {\n  // rows: each a row\'s column values\n  return rows;\n}\n',
-};
+/** Each language's first lines for a code step (utils/codeLanguages.util.ts, shared with the server's tests). */
+export const CODE_START: Record<Code['language'], string> = STEP_STARTERS;
+/** The languages in the order offered: the two interpreted first, then those compiled to WebAssembly (ENG-624). */
+const LANGUAGE_OPTIONS = (['python', 'typescript', 'rust', 'c', 'cpp', 'go'] as const).map((value) => ({ value, label: LANGUAGE_NAMES[value] }));
 
 export function blankStep(op: Step['op']): Step {
   switch (op) {
@@ -398,23 +399,23 @@ function ExtractEditor({ step, columns, onChange }: { step: Extracting; columns:
   );
 }
 
-/** Code (D323): main(rows) in TypeScript or Python, run in the cell's sandbox. */
+/** Code (D323): main(rows) in TypeScript, Python, Rust, C, C++ or Go (ENG-624), run in the cell's sandbox. */
 function CodeEditor({ step, columns, onChange }: { step: Code; columns: Columns; onChange: (s: Step) => void }) {
   return (
     <div className={styles.stackTight}>
       <p className={styles.muted}>
-        main(rows) is given this step&apos;s rows, each its column values by name, and returns the rows that go on, the same way. It runs sealed off: no files, no network, the clock fixed at the run&apos;s moment.
+        {ENTRY_NAMES[step.language]}(rows) is given this step&apos;s rows, each its column values by name, and returns the rows that go on, the same way. It runs sealed off: no files, no network, the clock fixed at the run&apos;s moment.
         {columns !== undefined && columns.length > 0 ? ` Columns: ${columns.join(', ')}.` : ''}
       </p>
       <div className={styles.fields}>
         <SelectField label="Language" value={step.language} onChange={(e) => {
           const language = e.target.value as Code['language'];
           onChange({ ...step, language, source: step.source === CODE_START[step.language] ? CODE_START[language] : step.source });
-        }} options={[{ value: 'python', label: 'Python' }, { value: 'typescript', label: 'TypeScript' }]} />
+        }} options={LANGUAGE_OPTIONS} />
         <TextField label="Seconds allowed" type="number" min={1} max={60} value={step.seconds} onChange={(e) => onChange({ ...step, seconds: Math.min(60, Math.max(1, Number(e.target.value) || 10)) })} />
       </div>
       <TextArea label="Code" className={styles.code} rows={12} spellCheck={false} autoComplete="off" autoCapitalize="off" autoCorrect="off" value={step.source}
-        hint={step.language === 'python' ? 'Python 3.12 with its standard library; no packages.' : 'Types are removed, not checked; enums and namespaces are not allowed.'}
+        hint={LANGUAGE_HINTS[step.language]}
         onChange={(e) => onChange({ ...step, source: e.target.value })} />
     </div>
   );

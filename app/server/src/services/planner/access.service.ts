@@ -30,6 +30,7 @@ import type { PlanCalculation, Refusal } from '../../contracts/planner/plan.cont
 import { canonicalJsonBytes } from '../../utils/canonicalJson.util.ts';
 import { sha256 } from '../../utils/crypto.util.ts';
 import { callOptions, type PlanCall, type PlannerDeps } from './deps.service.ts';
+import type { CodeLanguage } from '../../utils/codeLanguages.util.ts';
 
 export type ShownEffect = Exclude<FieldEffect, 'deny'>;
 export type LinkRouteView = z.infer<typeof linkRouteView>;
@@ -58,7 +59,7 @@ export interface PropertyAccess {
   /** function (D390): an AI-backed property of the ontology, read for whatever asks; else asked for by this question. */
   extracted?: { find: string; function?: boolean | undefined } | undefined;
   /** D392: computed by a code function, run in the sandbox over every object at once (computed.expression is the code). */
-  sandboxed?: { language: 'typescript' | 'python' } | undefined;
+  sandboxed?: { language: CodeLanguage } | undefined;
 }
 
 export interface TypeAccess {

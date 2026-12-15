@@ -17,7 +17,7 @@ const columns = {
   version: column.int4({ gte: 1 }),
   ontologyVersionId: column.uuid(),
   expression: column.text({ nonBlank: true }),
-  language: z.enum(['typescript', 'python']).nullable(),
+  language: z.enum(['typescript', 'python', 'rust', 'c', 'cpp', 'go']).nullable(),
   inputs: column.json(),
   outputType: column.json(),
   costLimit: column.int8({ gt: 0 }),

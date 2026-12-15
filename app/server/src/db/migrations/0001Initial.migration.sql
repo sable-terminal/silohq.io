@@ -8051,8 +8051,9 @@ create table ontology.function_versions (
   version               integer not null check (version >= 1),
   ontology_version_id   uuid not null,
   expression            text not null check (length(btrim(expression)) > 0),
-  -- D392: a code function's language; its expression is the code. Null for every other kind.
-  language              text check (language is null or language in ('typescript', 'python')),
+  -- D392: a code function's language; its expression is the code. Null for every other kind. ENG-624 added the compiled
+  -- languages (Rust, C, C++, Go), run as WebAssembly.
+  language              text check (language is null or language in ('typescript', 'python', 'rust', 'c', 'cpp', 'go')),
   inputs                jsonb not null,
   output_type           jsonb not null,
   cost_limit            bigint not null check (cost_limit > 0),

@@ -29,8 +29,8 @@
 //   of each key's variable times its coefficient. The variable's value goes into a new column on
 //   every row of its key, and the plan's standing (optimal, or the best found in the time allowed)
 //   into another. A plan no assignment meets, or one with no bound, fails the step and says so.
-// - code (D323): what no closed step expresses, written in TypeScript or Python and run in the
-//   sandbox (utils/sandbox): main(rows) is given the table as a list of row objects (column to
+// - code (D323): what no closed step expresses, written in TypeScript, Python, Rust, C, C++ or Go (ENG-624) and run
+//   in the sandbox (utils/sandbox): main(rows) (Go's Main) is given the table as a list of row objects (column to
 //   value) and returns rows the same way (columns in the order first seen), or { columns, rows }
 //   to name its columns even when it returns no rows. Lists and objects in a value are kept as
 //   JSON, as unnest reads them. Its time limit is the step's; a fault fails the step with the line
@@ -43,6 +43,7 @@
 import { readableText } from '../../utils/readableText.util.ts';
 import type { CodeLanguage, RunCode, SandboxResult } from '../../utils/sandbox.util.ts';
 import type { Solve } from '../../utils/solver.util.ts';
+import { COMPILED_LANGUAGES, ENTRY_NAMES } from '../../utils/codeLanguages.util.ts';
 
 export type Cell = string | number | boolean | null;
 export interface Table { columns: string[]; rows: Cell[][] }
@@ -322,12 +323,13 @@ function applySteps(start: Table, inputs: ReadonlyMap<string, Table>, steps: rea
 
 // ----------------------------------------------------------------------------- code (D323)
 
-function codeFailure(r: Extract<SandboxResult, { ok: false }>, seconds: number): string {
+function codeFailure(r: Extract<SandboxResult, { ok: false }>, seconds: number, language: CodeLanguage): string {
   const at = r.line === undefined ? '' : ` at line ${r.line}`;
-  const why = r.kind === 'syntax' ? `the code does not parse${at}: ${r.message}`
+  const compiled = (COMPILED_LANGUAGES as readonly string[]).includes(language);
+  const why = r.kind === 'syntax' ? `the code does not ${compiled ? 'compile' : 'parse'}${at}: ${r.message}`
     : r.kind === 'timeout' ? `the code ran past its ${seconds} s limit`
       : r.kind === 'memory' ? 'the code ran out of memory'
-        : r.kind === 'no_main' ? 'the code defines no function main(rows)'
+        : r.kind === 'no_main' ? `the code defines no function ${ENTRY_NAMES[language]}(rows)`
           : r.kind === 'not_json' ? `main's result cannot be a table: ${r.message}`
             : r.kind === 'input' ? `the table is too large to give to code: ${r.message}`
               : r.kind === 'output' ? r.message
@@ -339,7 +341,7 @@ function codeFailure(r: Extract<SandboxResult, { ok: false }>, seconds: number):
 async function codeStep(t: Table, s: Extract<Step, { op: 'code' }>, step: number, code: RunCode | undefined): Promise<Table> {
   if (code === undefined) throw new StepError(step, 'code runs only where its sandbox is available');
   const result = await code(s.language, s.source, t.rows.map((r) => record(t.columns, r)), { limits: { timeMs: s.seconds * 1000 } });
-  if (!result.ok) throw new StepError(step, codeFailure(result, s.seconds));
+  if (!result.ok) throw new StepError(step, codeFailure(result, s.seconds, s.language));
   return tableFrom(result.value, step);
 }
 
