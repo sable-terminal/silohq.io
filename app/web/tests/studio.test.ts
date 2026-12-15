@@ -624,6 +624,47 @@ describe('Studio in a browser (spec 35)', { skip }, () => {
     assert.deepEqual(problems, []);
   });
 
+  test('the capability registry (ENG-622): a block found by what it does and tried on values typed in; one written, published once its tests pass, and used as a pipeline\'s step', async () => {
+    await page.goto(`${origin}/studio/blocks/`);
+    await page.getByLabel('Find a block').fill('rows that meet');
+    await page.getByRole('link', { name: /Filter rows/ }).click();
+    await page.getByRole('heading', { name: 'Filter rows' }).waitFor();
+    await page.getByLabel('table (a table)').fill('[{ "part": "A", "units": 1 }, { "part": "B", "units": 5 }]');
+    await page.getByLabel('Its settings').fill('{ "cel": "units > 2" }');
+    await page.getByRole('button', { name: 'Run it' }).click();
+    await page.getByText(/^Ran in Silo's engine/).waitFor();
+    assert.deepEqual(await page.getByRole('table', { name: 'table' }).getByRole('row').allInnerTexts(), ['part\tunits', 'B\t5']);
+
+    await page.goto(`${origin}/studio/blocks/`);
+    await page.getByRole('button', { name: 'New block' }).click();
+    const dialog = page.getByRole('dialog', { name: 'New block' });
+    await dialog.getByLabel('Name', { exact: true }).first().fill('rows_on');
+    await dialog.getByLabel('Title').fill('Rows on');
+    await dialog.getByLabel('What it does').fill('Passes every row on as it is');
+    await dialog.getByRole('button', { name: 'Test and publish' }).click();
+    await page.waitForURL(/\/studio\/blocks\/\?block=rows_on/);
+    await page.getByRole('heading', { name: 'Rows on' }).waitFor();
+    await page.getByText('Last run 1 of 1 passed.').waitFor();
+    await shot(page, 'block-published');
+
+    await page.goto(`${origin}/studio/pipelines/`);
+    await page.getByRole('button', { name: 'New pipeline' }).first().click();
+    const pipe = page.getByRole('dialog', { name: 'New pipeline' });
+    await pipe.getByLabel('Name', { exact: true }).first().fill('Supplier blocks');
+    await pipe.getByLabel('Reads').selectOption({ label: 'All suppliers' });
+    await pipe.getByLabel('Rating rating').check();
+    await pipe.getByRole('button', { name: 'Make the pipeline' }).click();
+    await page.waitForURL(/\/studio\/pipelines\/\?pipeline=/);
+    const steps = section('Steps');
+    await steps.getByLabel('Step', { exact: true }).selectOption({ label: 'Use a block' });
+    await steps.getByRole('button', { name: 'Add the step' }).click();
+    await steps.getByRole('listitem', { name: 'Step 1: Use a block' }).getByLabel('Block').selectOption({ label: 'Rows on (rows_on)' });
+    await page.getByRole('tab', { name: 'Preview' }).click();
+    await page.getByRole('button', { name: 'Preview it' }).click();
+    await page.getByRole('columnheader', { name: 'rating' }).waitFor();
+    assert.deepEqual(problems, []);
+  });
+
   test('a notebook (D239): suppliers read, grouped by region in a transform, summarised and drawn, saved and run', async () => {
     await page.goto(`${origin}/studio/notebooks/`);
     await newThing('New notebook', 'Supplier review', 'Make the notebook');

@@ -28,6 +28,8 @@ export const BUILDING_BLOCKS = [
   'pipeline', 'series', 'window', 'as_of_join', 'traverse', 'what_if', 'optimise', 'code', 'version_match', 'aggregate', 'join', 'action', 'cron', 'app',
   // D383: values read from text by Silo's AI.
   'extract',
+  // ENG-622: one of the organisation's registered blocks, reused.
+  'block',
 ] as const;
 export const ANSWER_KINDS = ['text', 'number', 'choice', 'yes_no'] as const;
 

@@ -44,7 +44,8 @@ export const ROLE_TOOL_PERMISSIONS: Readonly<Record<FdeRole, readonly string[]>>
   integration: ['connector.build', 'connection.create'],
   ontology: ['ontology.view', 'ontology.propose', 'ontology.branch'],
   action: ['ontology.view', 'mutation.propose'],
-  application: ['ontology.view', 'recognition.run', 'app.create'],
+  // ENG-622: block.use, to find the organisation's registered blocks and reuse them in what it builds.
+  application: ['ontology.view', 'recognition.run', 'app.create', 'block.use'],
   simulation: ['ontology.view', 'graph.propose', 'simulation.run'],
   // Re-profiling a connection to see drift (51.11) is ontology.propose; reading profiles, ontology.view.
   reliability: ['connection.create', 'ontology.view', 'ontology.propose'],

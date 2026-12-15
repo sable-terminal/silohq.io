@@ -84,6 +84,7 @@ export const ROUTES = {
   archiveAiAgent: { method: 'POST', path: '/api/v1/ai-agents/:aiAgentId/archive', keyed: false, session: 'complete', access: 'own', writes: true },
   archiveApp: { method: 'POST', path: '/api/v1/studio/apps/:appId/archive', keyed: false, session: 'complete', access: 'own', writes: true },
   archiveAskThread: { method: 'POST', path: '/api/v1/ask/threads/:threadId/archive', keyed: false, session: 'complete', access: 'own', writes: true },
+  archiveBlock: { method: 'POST', path: '/api/v1/blocks/:ref/archive', keyed: false, session: 'complete', access: { permission: 'block.publish' }, writes: true },
   archiveCanvasView: { method: 'POST', path: '/api/v1/canvas/views/:canvasViewId/archive', keyed: false, session: 'complete', access: 'own', writes: true },
   archiveClauseLibrary: { method: 'POST', path: '/api/v1/recognition/clause-libraries/:libraryId/archive', keyed: false, session: 'complete', access: { permission: 'recognition.configure' }, writes: true },
   archiveFunctionEval: { method: 'POST', path: '/api/v1/function-evals/:evalId/archive', keyed: false, session: 'complete', access: 'own', writes: true },
@@ -121,6 +122,7 @@ export const ROUTES = {
   changeOwnPassword: { method: 'POST', path: '/api/v1/password', keyed: false, session: 'complete', access: 'own', writes: true },
   changeRetention: { method: 'POST', path: '/api/v1/siloes/:siloId/retention', keyed: false, session: 'complete', access: { permission: 'silo.manage' }, writes: true },
   changeSubscription: { method: 'PUT', path: '/api/v1/billing/subscription/allowances', keyed: true, session: 'complete', access: { permission: 'billing.manage' }, writes: true },
+  checkComposition: { method: 'POST', path: '/api/v1/block-compositions', keyed: false, session: 'complete', access: { permission: 'block.use' }, writes: false },
   checkSiloStores: { method: 'POST', path: '/api/v1/siloes/store-checks', keyed: false, session: 'complete', access: { permission: 'silo.enable' }, writes: true, timeoutMs: 270000 },
   closeEngagement: { method: 'POST', path: '/api/v1/fde/engagements/:engagementId/close', keyed: false, session: 'complete', access: { permission: 'fde.engage' }, writes: true },
   closeSimulationBranch: { method: 'POST', path: '/api/v1/simulation/branches/:branchId/closure', keyed: false, session: 'complete', access: { permission: 'scenario.stage' }, writes: true },
@@ -276,6 +278,7 @@ export const ROUTES = {
   getApp: { method: 'GET', path: '/api/v1/studio/apps/:appId', keyed: false, session: 'complete', access: 'own', writes: false },
   getApprovalChain: { method: 'GET', path: '/api/v1/actions/approvals/:chainId', keyed: false, session: 'complete', access: 'service', writes: false },
   getAppVersion: { method: 'GET', path: '/api/v1/studio/apps/:appId/versions/:version', keyed: false, session: 'complete', access: 'own', writes: false },
+  getBlock: { method: 'GET', path: '/api/v1/blocks/:ref', keyed: false, session: 'complete', access: { permission: 'block.use' }, writes: false },
   getBuild: { method: 'GET', path: '/api/v1/connect/builds/:connectionId', keyed: false, session: 'complete', access: { permission: 'connector.build' }, writes: false },
   getBulkLoad: { method: 'GET', path: '/api/v1/actions/bulk-loads/:loadId', keyed: false, session: 'complete', access: { permission: 'mutation.propose' }, writes: false },
   getChangePolicy: { method: 'GET', path: '/api/v1/admin/change-policy', keyed: false, session: 'complete', access: { permission: 'ontology.view' }, writes: false },
@@ -612,6 +615,8 @@ export const ROUTES = {
   provisionConnection: { method: 'POST', path: '/api/v1/connect/builds/:connectionId/provisions', keyed: false, session: 'complete', access: 'service', writes: true },
   publishActionTypeVersion: { method: 'POST', path: '/api/v1/actions/types/:actionTypeId/versions', keyed: true, session: 'complete', access: { permission: 'action.define' }, writes: true },
   publishAppToScope: { method: 'POST', path: '/api/v1/studio/apps/:appId/publications', keyed: false, session: 'complete', access: { permission: 'app.publish' }, writes: true },
+  publishBlock: { method: 'POST', path: '/api/v1/blocks', keyed: true, session: 'complete', access: { permission: 'block.publish' }, writes: true },
+  publishBlockVersion: { method: 'POST', path: '/api/v1/blocks/:ref/versions', keyed: true, session: 'complete', access: { permission: 'block.publish' }, writes: true },
   publishDraft: { method: 'POST', path: '/api/v1/connect/builder/publications', keyed: true, session: 'complete', access: { permission: 'connector.build' }, writes: true },
   publishMlModelVersion: { method: 'POST', path: '/api/v1/ml-models/:mlModelId/versions/:versionId/publication', keyed: false, session: 'complete', access: { permission: 'model.save' }, writes: true },
   publishSiloDefinition: { method: 'POST', path: '/api/v1/import-siloes/:siloId/definitions', keyed: false, session: 'complete', access: { permission: 'silo.manage' }, writes: true },
@@ -842,6 +847,7 @@ export const ROUTES = {
   rotateWebhookSecret: { method: 'POST', path: '/api/v1/connect/connections/:connectionId/stream/secret-rotations', keyed: false, session: 'complete', access: { permission: 'stream.manage' }, writes: true },
   runAppVariable: { method: 'POST', path: '/api/v1/studio/apps/:appId/variables/:variable/runs', keyed: false, session: 'complete', access: 'own', writes: false, timeoutMs: 130000 },
   runAskChecks: { method: 'POST', path: '/api/v1/ask/check-runs', keyed: true, session: 'complete', access: { permission: 'query.compile' }, writes: true, timeoutMs: 270000 },
+  runBlock: { method: 'POST', path: '/api/v1/blocks/:ref/runs', keyed: false, session: 'complete', access: { permission: 'block.use' }, writes: true },
   runCronNow: { method: 'POST', path: '/api/v1/crons/:cronId/runs', keyed: false, session: 'complete', access: 'own', writes: true },
   runFunctionEval: { method: 'POST', path: '/api/v1/function-evals/:evalId/runs', keyed: false, session: 'complete', access: { permission: 'ontology.branch' }, writes: true, timeoutMs: 270000 },
   runMeasurement: { method: 'POST', path: '/api/v1/measurement-plans/:planId/runs', keyed: true, session: 'complete', access: 'own', writes: true },
@@ -880,6 +886,7 @@ export const ROUTES = {
   saveWorkbook: { method: 'PUT', path: '/api/v1/workbooks/:workbookId', keyed: false, session: 'complete', access: { permission: 'workbook.save' }, writes: true },
   saveWorkspaceView: { method: 'POST', path: '/api/v1/workspace/views', keyed: true, session: 'complete', access: { permission: 'query.compile' }, writes: true },
   scopeAskThread: { method: 'PUT', path: '/api/v1/ask/threads/:threadId/scope', keyed: false, session: 'complete', access: 'own', writes: true },
+  searchBlocks: { method: 'GET', path: '/api/v1/blocks', keyed: false, session: 'complete', access: { permission: 'block.use' }, writes: false },
   searchFileText: { method: 'GET', path: '/api/v1/file-searches', keyed: false, session: 'complete', access: 'own', writes: false },
   searchObjects: { method: 'POST', path: '/api/v1/search/objects', keyed: false, session: 'complete', access: { permission: 'ontology.view' }, writes: false },
   searchVocabulary: { method: 'POST', path: '/api/v1/search/vocabulary', keyed: false, session: 'complete', access: { permission: 'ontology.view' }, writes: false },
@@ -1002,6 +1009,7 @@ export const ROUTES = {
   switchMembership: { method: 'POST', path: '/api/v1/session/membership', keyed: false, session: 'mfa_pending', access: 'open', writes: false },
   syncWarehouse: { method: 'POST', path: '/api/v1/warehouses/:warehouseId/syncs', keyed: false, session: 'complete', access: { permission: 'silo.manage' }, writes: true },
   takeEstateSnapshot: { method: 'POST', path: '/api/v1/estate/snapshots', keyed: false, session: 'complete', access: { permission: 'estate.view' }, writes: true },
+  testBlock: { method: 'POST', path: '/api/v1/blocks/:ref/test-runs', keyed: false, session: 'complete', access: { permission: 'block.use' }, writes: true },
   testConnectorBatch: { method: 'POST', path: '/api/v1/connect/batches/:batchId/tests', keyed: true, session: 'complete', access: { permission: 'connector.build' }, writes: true },
   trainMlModel: { method: 'POST', path: '/api/v1/ml-models/:mlModelId/versions', keyed: true, session: 'complete', access: { permission: 'model.save' }, writes: true, timeoutMs: 180000 },
   tryDraft: { method: 'POST', path: '/api/v1/connect/builder/tries', keyed: true, session: 'complete', access: { permission: 'connector.build' }, writes: true },
@@ -1078,6 +1086,7 @@ export interface Routes {
   archiveAiAgent: typeof m39.archiveAiAgent;
   archiveApp: typeof m34.archiveApp;
   archiveAskThread: typeof m4.archiveAskThread;
+  archiveBlock: typeof m39.archiveBlock;
   archiveCanvasView: typeof m8.archiveCanvasView;
   archiveClauseLibrary: typeof m23.archiveClauseLibrary;
   archiveFunctionEval: typeof m39.archiveFunctionEval;
@@ -1115,6 +1124,7 @@ export interface Routes {
   changeOwnPassword: typeof m32.changeOwnPassword;
   changeRetention: typeof m30.changeRetention;
   changeSubscription: typeof m6.changeSubscription;
+  checkComposition: typeof m39.checkComposition;
   checkSiloStores: typeof m30.checkSiloStores;
   closeEngagement: typeof m12.closeEngagement;
   closeSimulationBranch: typeof m31.closeSimulationBranch;
@@ -1270,6 +1280,7 @@ export interface Routes {
   getApp: typeof m34.getApp;
   getApprovalChain: typeof m2.getApprovalChain;
   getAppVersion: typeof m34.getAppVersion;
+  getBlock: typeof m39.getBlock;
   getBuild: typeof m7.getBuild;
   getBulkLoad: typeof m2.getBulkLoad;
   getChangePolicy: typeof m3.getChangePolicy;
@@ -1606,6 +1617,8 @@ export interface Routes {
   provisionConnection: typeof m7.provisionConnection;
   publishActionTypeVersion: typeof m2.publishActionTypeVersion;
   publishAppToScope: typeof m34.publishAppToScope;
+  publishBlock: typeof m39.publishBlock;
+  publishBlockVersion: typeof m39.publishBlockVersion;
   publishDraft: typeof m7.publishDraft;
   publishMlModelVersion: typeof m39.publishMlModelVersion;
   publishSiloDefinition: typeof m30.publishSiloDefinition;
@@ -1836,6 +1849,7 @@ export interface Routes {
   rotateWebhookSecret: typeof m33.rotateWebhookSecret;
   runAppVariable: typeof m34.runAppVariable;
   runAskChecks: typeof m4.runAskChecks;
+  runBlock: typeof m39.runBlock;
   runCronNow: typeof m25.runCronNow;
   runFunctionEval: typeof m39.runFunctionEval;
   runMeasurement: typeof m39.runMeasurement;
@@ -1874,6 +1888,7 @@ export interface Routes {
   saveWorkbook: typeof m39.saveWorkbook;
   saveWorkspaceView: typeof m39.saveWorkspaceView;
   scopeAskThread: typeof m4.scopeAskThread;
+  searchBlocks: typeof m39.searchBlocks;
   searchFileText: typeof m13.searchFileText;
   searchObjects: typeof m26.searchObjects;
   searchVocabulary: typeof m26.searchVocabulary;
@@ -1996,6 +2011,7 @@ export interface Routes {
   switchMembership: typeof m0.switchMembership;
   syncWarehouse: typeof m37.syncWarehouseRoute;
   takeEstateSnapshot: typeof m8.takeEstateSnapshot;
+  testBlock: typeof m39.testBlock;
   testConnectorBatch: typeof m7.testConnectorBatch;
   trainMlModel: typeof m39.trainMlModel;
   tryDraft: typeof m7.tryDraft;

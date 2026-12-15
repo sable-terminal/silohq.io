@@ -50,6 +50,7 @@ import { runSandboxed, type RunTrace } from '../../utils/sandbox.util.ts';
 import { solverFor } from '../../utils/solver.util.ts';
 import { runStepsWith, StepError, type ReadText, type StepTools, toCsv, type Cell, type Compile, type Table } from './pipelineEngine.service.ts';
 import { readRange, typesOf } from './workbooks.service.ts';
+import { blockStepRunner } from './registry.service.ts';
 
 /** D383: rows of each AI step a preview has Silo's AI read, at most (a run reads every row); rows sent in one call; calls at once. */
 const PREVIEW_EXTRACT_ROWS = 20;
@@ -173,6 +174,7 @@ async function stepTools(deps: WorkspaceDeps, ctx: Context, doc: PipelineDocumen
   return {
     solve: await solverFor(doc.steps), code: runSandboxed,
     extract: reads ? textReader(deps, ctx, await inputConnections(deps, ctx, doc), reading) : undefined,
+    block: blockStepRunner(deps, ctx),
   };
 }
 
@@ -213,8 +215,8 @@ const runViewOf = (r: PipelineRun) => ({
 });
 const MIN_INTERVAL_MINUTES = 15;
 
-/** CEL over a row's columns, evaluated within bounds, every column typed dyn. */
-const compile: Compile = (expression, columns) => {
+/** CEL over a row's columns, evaluated within bounds, every column typed dyn (the registry's step blocks share it, ENG-622). */
+export const compile: Compile = (expression, columns) => {
   const compiled = compileCel(expression, Object.fromEntries(columns.map((c) => [c, 'dyn' as const])));
   return (row) => compiled.evaluate(row, BOUNDS);
 };
@@ -324,6 +326,22 @@ async function readInputs(deps: WorkspaceDeps, ctx: Context, doc: PipelineDocume
     inputs: doc.inputs.map((input, n) => ({ id: input.id, rows: reads[n]!.rows.length, truncated: reads[n]!.truncated, withheld: reads[n]!.withheld, refused: reads[n]!.refused })),
     lineage: [...new Map(reads.flatMap((r) => r.lineage).map((l) => [`${l.node.kind}${l.node.refId}${l.node.version}`, l])).values()],
   };
+}
+
+/**
+ * ENG-622: one input read as the caller, checked as a pipeline's input is: the registry's silo.integration.read_objects.
+ * A set or type the caller may not see is refused, saying so.
+ */
+export async function readObjects(deps: WorkspaceDeps, ctx: Context, input: PipelineDocument['inputs'][number]): Promise<{ table: Table; refused: string | null }> {
+  const doc = pipelineDocument.parse({ schemaVersion: '1', inputs: [input], steps: [] });
+  try {
+    await checkDocument(deps, ctx, doc);
+  } catch (error) {
+    if (isAppError(error) && error.category === 'validation') return { table: { columns: [], rows: [] }, refused: error.message };
+    throw error;
+  }
+  const read = await readInputs(deps, ctx, doc);
+  return { table: read.tables.get(input.id)!, refused: read.inputs[0]!.refused };
 }
 
 export async function create(deps: WorkspaceDeps, ctx: Context, input: { name: string; document: PipelineDocument }) {
@@ -615,7 +633,7 @@ export async function makeTable(deps: WorkspaceDeps, ctx: Keyed, id: string, inp
   let table: Table;
   try {
     table = await runStepsWith(read.tables, doc.inputs[0]!.id, doc.steps, compile, {
-      solve: await solverFor(doc.steps), code: runSandboxed, extract: async (_step, texts) => texts.map(() => ({})),
+      solve: await solverFor(doc.steps), code: runSandboxed, extract: async (_step, texts) => texts.map(() => ({})), block: blockStepRunner(deps, ctx),
     });
   } catch (error) {
     if (error instanceof StepError) throw refuse(`step ${error.step}: ${error.message}`, 'workspace.pipeline_step_failed');

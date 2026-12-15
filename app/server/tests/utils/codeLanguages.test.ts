@@ -8,7 +8,7 @@ import { after, before, describe, test } from 'node:test';
 import { pipelineStep } from '../../src/contracts/workspace/pipeline.contract.ts';
 import { FUNCTION_CODE_LANGUAGES } from '../../src/contracts/ontology/manifest.contract.ts';
 import { runStepsWith, StepError, type Compile, type Table } from '../../src/services/workspace/pipelineEngine.service.ts';
-import { CODE_LANGUAGES, COMPILED_LANGUAGES, FUNCTION_STARTERS, LANGUAGE_HINTS, LANGUAGE_NAMES, STEP_STARTERS, type CodeLanguage } from '../../src/utils/codeLanguages.util.ts';
+import { BLOCK_STARTERS, CODE_LANGUAGES, COMPILED_LANGUAGES, FUNCTION_STARTERS, LANGUAGE_HINTS, LANGUAGE_NAMES, STEP_STARTERS, type CodeLanguage } from '../../src/utils/codeLanguages.util.ts';
 import { stopComputeTier, useComputeTier } from '../../src/utils/computeTier.util.ts';
 import { runSandboxed, stopSandboxRunner } from '../../src/utils/sandbox.util.ts';
 
@@ -24,7 +24,7 @@ const invoices: Table = { columns: ['id', 'total'], rows: [['i1', 10], ['i2', 30
 test('one list of languages everywhere code is written, each with a name, a hint and two starters', () => {
   assert.deepEqual([...FUNCTION_CODE_LANGUAGES], [...CODE_LANGUAGES]);
   for (const language of CODE_LANGUAGES) {
-    assert.ok(LANGUAGE_NAMES[language] && LANGUAGE_HINTS[language] && STEP_STARTERS[language] && FUNCTION_STARTERS[language], language);
+    assert.ok(LANGUAGE_NAMES[language] && LANGUAGE_HINTS[language] && STEP_STARTERS[language] && FUNCTION_STARTERS[language] && BLOCK_STARTERS[language], language);
     assert.ok(pipelineStep.safeParse({ op: 'code', language, source: STEP_STARTERS[language], seconds: 5 }).success, language);
   }
   assert.equal(pipelineStep.safeParse({ op: 'code', language: 'ruby', source: 'def main(rows) rows end', seconds: 5 }).success, false);
@@ -47,6 +47,9 @@ describe('the starters run as given', () => {
       const fn = await runSandboxed(language, FUNCTION_STARTERS[language], ITEMS);
       assert.ok(fn.ok, fn.ok ? '' : `${language}: ${fn.kind}: ${fn.message}\n${fn.log}`);
       assert.deepEqual(fn.value, [6, 9], language);
+      const block = await runSandboxed(language, BLOCK_STARTERS[language], { table: ROWS, params: {} });
+      assert.ok(block.ok, block.ok ? '' : `${language}: ${block.kind}: ${block.message}\n${block.log}`);
+      assert.deepEqual(block.value, { table: ROWS }, language);
     }
   });
 

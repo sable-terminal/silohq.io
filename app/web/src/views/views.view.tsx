@@ -78,6 +78,7 @@ import { AiAgents } from './studio/agents.view.tsx';
 import { Apps } from './studio/apps.view.tsx';
 import { Layouts } from './studio/layouts.view.tsx';
 import { Models } from './studio/models.view.tsx';
+import { Blocks } from './studio/blocks.view.tsx';
 import { Notebooks } from './studio/notebooks.view.tsx';
 import { Pipelines } from './studio/pipelines.view.tsx';
 import { Measurements } from './studio/measurements.view.tsx';
@@ -150,6 +151,7 @@ export const VIEWS: Readonly<Record<string, ComponentType>> = {
   '/studio/measurements/': Measurements,
   '/studio/agents/': AiAgents,
   '/studio/models/': Models,
+  '/studio/blocks/': Blocks,
   '/studio/layouts/': Layouts,
   '/governance/changes/': Changes,
   '/governance/crons/': Crons,

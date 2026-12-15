@@ -17,6 +17,7 @@ import * as wb from '../workspace/workbook.contract.ts';
 import * as rp from '../workspace/report.contract.ts';
 import * as pr from '../workspace/process.contract.ts';
 import * as pl from '../workspace/pipeline.contract.ts';
+import * as rg from '../workspace/registry.contract.ts';
 import * as ps from '../workspace/personalSource.contract.ts';
 import * as mc from '../workspace/metrology.contract.ts';
 import * as ag from '../workspace/aiAgent.contract.ts';
@@ -478,6 +479,48 @@ export const exportProcess = definePublicRoute({
   name: 'exportProcess', method: 'POST', path: '/processes/:processId/exports', session: 'complete', permission: { permission: 'file.export' },
   params: pr.exportProcess.params, body: pr.exportProcess.body, response: pr.exportProcess.response, status: 201, forwards: pr.exportProcess,
   call: (input) => ({ params: input.params, body: input.body }), reply: (output) => output,
+});
+
+// The capability registry (ENG-622): finding, running and testing blocks needs block.use; publishing them block.publish.
+export const searchBlocks = definePublicRoute({
+  name: 'searchBlocks', method: 'GET', path: '/blocks', session: 'complete', permission: { permission: 'block.use' },
+  query: rg.searchBlocks.query, response: rg.searchBlocks.response, forwards: rg.searchBlocks,
+  call: (input) => ({ query: input.query }), reply: (output) => output,
+});
+export const getBlock = definePublicRoute({
+  name: 'getBlock', method: 'GET', path: '/blocks/:ref', session: 'complete', permission: { permission: 'block.use' },
+  params: rg.getBlock.params, response: rg.getBlock.response, forwards: rg.getBlock,
+  call: (input) => ({ params: input.params }), reply: (output) => output,
+});
+export const publishBlock = definePublicRoute({
+  name: 'publishBlock', method: 'POST', path: '/blocks', session: 'complete', permission: { permission: 'block.publish' },
+  body: rg.publishBlock.body, response: rg.publishBlock.response, status: 201, forwards: rg.publishBlock,
+  call: (input) => ({ body: input.body }), reply: (output) => output,
+});
+export const publishBlockVersion = definePublicRoute({
+  name: 'publishBlockVersion', method: 'POST', path: '/blocks/:ref/versions', session: 'complete', permission: { permission: 'block.publish' },
+  params: rg.publishBlockVersion.params, body: rg.publishBlockVersion.body, response: rg.publishBlockVersion.response, status: 201, forwards: rg.publishBlockVersion,
+  call: (input) => ({ params: input.params, body: input.body }), reply: (output) => output,
+});
+export const archiveBlock = definePublicRoute({
+  name: 'archiveBlock', method: 'POST', path: '/blocks/:ref/archive', session: 'complete', permission: { permission: 'block.publish' },
+  params: rg.archiveBlock.params, response: rg.archiveBlock.response, forwards: rg.archiveBlock,
+  call: (input) => ({ params: input.params }), reply: (output) => output,
+});
+export const runBlock = definePublicRoute({
+  name: 'runBlock', method: 'POST', path: '/blocks/:ref/runs', session: 'complete', permission: { permission: 'block.use' },
+  params: rg.runBlock.params, body: rg.runBlock.body, response: rg.runBlock.response, forwards: rg.runBlock,
+  call: (input) => ({ params: input.params, body: input.body }), reply: (output) => output,
+});
+export const testBlock = definePublicRoute({
+  name: 'testBlock', method: 'POST', path: '/blocks/:ref/test-runs', session: 'complete', permission: { permission: 'block.use' },
+  params: rg.testBlock.params, body: rg.testBlock.body, response: rg.testBlock.response, forwards: rg.testBlock,
+  call: (input) => ({ params: input.params, body: input.body }), reply: (output) => output,
+});
+export const checkComposition = definePublicRoute({
+  name: 'checkComposition', reads: true, method: 'POST', path: '/block-compositions', session: 'complete', permission: { permission: 'block.use' },
+  body: rg.checkComposition.body, response: rg.checkComposition.response, forwards: rg.checkComposition,
+  call: (input) => ({ body: input.body }), reply: (output) => output,
 });
 
 // Data pipelines (D235): the owner's alone; a run writes into an Import Silo as the person (silo.import, decided by siloes-import).
@@ -948,6 +991,7 @@ export const WORKSPACE_ROUTES = [
   createReport, listReports, getReport, saveReport, readReportBlocks, copyReport, archiveReport, shareReport, revokeReportShare, listReportShares, exportReport,
   createProcess, listProcesses, getProcess, saveProcess, readProcessAnalysis, copyProcess, archiveProcess, shareProcess, revokeProcessShare, listProcessShares,
   exportProcess,
+  searchBlocks, getBlock, publishBlock, publishBlockVersion, archiveBlock, runBlock, testBlock, checkComposition,
   createPipeline, listPipelines, getPipeline, savePipeline, listPipelineVersions, getPipelineVersion, restorePipelineVersion, previewPipeline, stagePipelinePlan, runPipeline, makePipelineTable, listPipelineRuns, getPipelineRun, archivePipeline,
   setPipelineSchedule, removePipelineSchedule, resumePipelineSchedule,
   createFunctionEval, listFunctionEvals, getFunctionEval, addFunctionEvalCase, removeFunctionEvalCase, runFunctionEval, startFunctionEvalRun, getFunctionEvalRun, archiveFunctionEval,

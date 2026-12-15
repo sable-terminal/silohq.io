@@ -158,6 +158,29 @@ The reason: Node is built without V8's own sandbox, so inside a process the only
   - The agent's service account needs to patch Deployments and read pods in the sandbox namespace.
   - The manifests above make the objects; releases then move their images.
 
+### The capability registry (ENG-622)
+
+Every block Silo and an organisation can run is found, run, tested and versioned in one way, through the Workspace service (`src/services/workspace/registry.service.ts`; contract `src/contracts/workspace/registry.contract.ts`; Studio's Blocks page).
+
+- **One execution contract** for every block: its inputs and outputs (named ports: a table, a value, objects of a type, JSON), its settings as JSON Schema, what it reads, proposes or writes, its limits (time, memory, output), whether the same inputs give the same outputs, where it runs (Silo's engine, the sandbox, the container tier, a service, the browser) and in what language, what it guarantees and how it fails.
+- **Silo's own blocks are registered over what exists, never rewritten:**
+  - the 17 pipeline steps (`silo.data.filter` … `silo.mathematical.optimise`), run by the pipeline engine exactly as a pipeline runs them, the step's options as the block's settings;
+  - a CEL condition and calculation (`silo.logic.condition`, `silo.mathematical.calculate`);
+  - reading objects (`silo.integration.read_objects`), checked and read as the caller, as a pipeline's input is;
+  - the model's functions (`fn.<apiName>`): code functions run in the sandbox as the model runs them; CEL and AI functions are found here and run where the model works them out;
+  - Action types (`action.<apiName>`): run, an Action is proposed, never executed;
+  - the approved libraries, app widgets, Cron conditions and actions, and scenarios: found here, and said where they run.
+- **The organisation's own blocks** (`workspace.blocks`, `block_versions`, `block_runs`): code in any of the code languages (`main(input)`, given each input by name and `params`; `BLOCK_STARTERS` in `codeLanguages.util.ts`), or a combination of other blocks run step by step. Each version is immutable, with its contract and tests.
+  - A version is published only when its tests pass. A test's tables are compared row by row, columns by name.
+  - A combination is published only when its blocks fit (`checkComposition`): every input wired from something of a type it takes, and no step reading or proposing more than the combination declares. A composition that does not fit is refused before anything runs.
+  - Made by a person: origin `developer` or `composite`; by the AI FDE: `fde`.
+- **Every run is held to the contract.** Inputs that do not fit are refused before it runs; outputs that do not fit, or are larger than the limit, fail it. Runs and test runs are recorded (outcome, timing, trace; never the values) and audited (`block_run`, `block_tested`, `block_published`, `block_version_published`, `block_archived`).
+- **Permissions:** `block.use` to find, run and test blocks; `block.publish` to publish and archive them. Both are in the Member role. The AI FDE's Application principal holds `block.use`.
+- **In pipelines:** a step `{ op: 'block', block, version?, params?, inputs? }` runs a block that takes tables and gives one: the table so far into its first table input, its other tables from the pipeline's inputs named.
+- **The AI FDE** is given the organisation's own blocks (name, purpose, what each takes and gives, its settings) when it plans a use case and when it builds one. A plan may name a block; a build may use one as a step.
+- `tests/services/registry.test.ts` holds this: each family through the registry gives what its own engine gives; compositions refused before they run; a developer's block published, versioned, found, used in a pipeline and by the AI FDE.
+
+
 ## Auth and credential
 
 - **auth** (`src/routes/auth/index.route.ts`):

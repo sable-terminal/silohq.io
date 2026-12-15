@@ -39,6 +39,8 @@
 //   name, given to the injected reader (StepTools.extract), which answers each row's values or
 //   fails the whole step. Each value becomes a column of its type, empty where the text does not
 //   state it or where the row has no text; a value the AI gives that is not of its type is empty too.
+// - block (ENG-622): a block of the capability registry, run by the injected runner (StepTools.block) under its
+//   contract: given the table so far and the other inputs it names, it gives the table from then on.
 
 import { readableText } from '../../utils/readableText.util.ts';
 import type { CodeLanguage, RunCode, RunTrace, SandboxResult } from '../../utils/sandbox.util.ts';
@@ -70,7 +72,8 @@ export type Step =
     seconds: number;
   }
   | { op: 'code'; language: CodeLanguage; source: string; seconds: number }
-  | { op: 'extract'; from: string[]; fields: ExtractField[] };
+  | { op: 'extract'; from: string[]; fields: ExtractField[] }
+  | { op: 'block'; block: string; version?: number | undefined; params?: Record<string, unknown> | undefined; inputs?: Record<string, string> | undefined };
 
 export type ExtractType = 'string' | 'integer' | 'decimal' | 'date' | 'boolean';
 export interface ExtractField { as: string; type: ExtractType; find: string }
@@ -82,9 +85,12 @@ export type ReadText = (step: { from: readonly string[]; fields: readonly Extrac
 
 export type { RunCode, Solve };
 
-/** What the steps that reach outside the table use: the solver (optimise), the sandbox (code) and Silo's AI (extract). */
+/** ENG-622: runs a registry block as a step, given the table so far and the pipeline's inputs; throws why it cannot. */
+export type RunBlock = (step: Extract<Step, { op: 'block' }>, table: Table, inputs: ReadonlyMap<string, Table>) => Promise<Table>;
+
+/** What the steps that reach outside the table use: the solver (optimise), the sandbox (code), Silo's AI (extract) and the registry (block). */
 export interface StepTools {
-  solve?: Solve | undefined; code?: RunCode | undefined; extract?: ReadText | undefined;
+  solve?: Solve | undefined; code?: RunCode | undefined; extract?: ReadText | undefined; block?: RunBlock | undefined;
   /** ENG-624: told how each code step ran (where, on what, how long, what it tried to reach), for a preview to show. */
   onCodeRun?: ((step: number, trace: RunTrace) => void) | undefined;
 }
@@ -202,10 +208,11 @@ export async function runStepsWith(inputs: ReadonlyMap<string, Table>, first: st
   let from = 0;
   for (let i = 0; i <= steps.length; i++) {
     const s = steps[i];
-    if (s !== undefined && s.op !== 'code' && s.op !== 'extract') continue;
+    if (s !== undefined && s.op !== 'code' && s.op !== 'extract' && s.op !== 'block') continue;
     t = applySteps(t, inputs, steps.slice(from, i), from, compile, tools.solve);
     if (s?.op === 'code') t = await codeStep(t, s, i + 1, tools.code, tools.onCodeRun);
     else if (s?.op === 'extract') t = await extractStep(t, s, i + 1, tools.extract);
+    else if (s?.op === 'block') t = await blockStep(t, s, i + 1, inputs, tools.block);
     from = i + 1;
   }
   return t;
@@ -320,9 +327,21 @@ function applySteps(start: Table, inputs: ReadonlyMap<string, Table>, steps: rea
         break;
       case 'code': throw new StepError(step, 'code runs only where its sandbox is available');
       case 'extract': throw new StepError(step, 'Silo\'s AI reads text only where a pipeline runs');
+      case 'block': throw new StepError(step, 'a block runs only where the registry is');
     }
   });
   return t;
+}
+
+async function blockStep(t: Table, s: Extract<Step, { op: 'block' }>, step: number, inputs: ReadonlyMap<string, Table>, run: RunBlock | undefined): Promise<Table> {
+  if (run === undefined) throw new StepError(step, 'a block runs only where the registry is');
+  try {
+    return await run(s, t, inputs);
+  } catch (error) {
+    // The runner says why the block could not run as a StepError; its other faults (a service unreachable) go on as they are.
+    if (error instanceof StepError) throw new StepError(step, error.message);
+    throw error;
+  }
 }
 
 // ----------------------------------------------------------------------------- code (D323)

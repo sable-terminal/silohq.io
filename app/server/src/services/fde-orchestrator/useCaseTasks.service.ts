@@ -42,6 +42,7 @@ import { replayWatch } from '../../contracts/scheduler/cron.contract.ts';
 import { previewApp } from '../../contracts/studio/app.contract.ts';
 import { ANSWER_KINDS, BUILDING_BLOCKS, useCasePlan } from '../../contracts/fde-orchestrator/useCase.contract.ts';
 import { pipelineDocument, pipelineStep, previewPipelineDocument } from '../../contracts/workspace/pipeline.contract.ts';
+import { searchBlocks } from '../../contracts/workspace/registry.contract.ts';
 import type { CallOptions } from '../../infra/serviceClient.infra.ts';
 import { inTransaction, type Queryable } from '../../infra/postgres.infra.ts';
 import type { FdeUseCase, FdeUseCaseQuestion } from '../../models/fde/index.model.ts';
@@ -109,6 +110,32 @@ function vocabularyOf(manifest: Manifest) {
 }
 
 /**
+ * ENG-622: the organisation's own registered blocks a pipeline can use as a step (each takes tables and gives one): its
+ * name, what it is for, what it takes and gives, and its settings, so the AI FDE reuses one rather than writing the same
+ * again. A principal without block.use (an engagement started before the Application role held it) finds none.
+ */
+async function registeredBlocks(r: RoleContext): Promise<{ name: string; purpose: string; takes: string[]; gives: string[]; settings: unknown }[]> {
+  let found;
+  try {
+    found = await r.deps.services.call(searchBlocks, { query: { runnable: 'true' } }, as(r));
+  } catch (error) {
+    if ((error as { category?: string }).category === 'forbidden') return [];
+    throw error;
+  }
+  const port = (p: { name: string; type: { kind: string; columns?: { name: string }[] | undefined } }) =>
+    `${p.name}: a ${p.type.kind}${p.type.kind === 'table' && p.type.columns !== undefined ? ` with columns ${p.type.columns.map((c) => c.name).join(', ')}` : ''}`;
+  return found.blocks
+    .filter((b) => (b.origin === 'developer' || b.origin === 'fde' || b.origin === 'composite')
+      && b.contract.inputs.length > 0 && b.contract.inputs.every((p) => p.type.kind === 'table') && b.contract.outputs.some((p) => p.type.kind === 'table'))
+    .slice(0, 50)
+    .map((b) => ({ name: b.ref, purpose: b.purpose.slice(0, 500), takes: b.contract.inputs.map(port), gives: b.contract.outputs.map(port), settings: b.contract.params }));
+}
+
+const REGISTERED_BLOCKS = 'The organisation\'s registered blocks';
+const blocksDocumentation = (blocks: Awaited<ReturnType<typeof registeredBlocks>>) =>
+  (blocks.length === 0 ? [] : [{ title: REGISTERED_BLOCKS, text: JSON.stringify(blocks).slice(0, 20_000) }]);
+
+/**
  * The output schema with its defaults and examples taken out: the gateway refuses a keyword that
  * carries sample values (they could carry a record value). Defaults still apply when the answer is
  * parsed with the schema itself.
@@ -165,6 +192,7 @@ const BLOCKS = [
   'extract: Silo\'s AI reads values from text (an email\'s body, a note, a description) into typed columns: an amount, a date, an order number, a name.',
   'version_match: versions compared as versions and matched against ranges (advisories against deployed software).',
   'action, cron and app: what people then do with the result (Actions staged for approval, a scheduled watch, an app).',
+  `block: one of the organisation's registered blocks (the documentation entry "${REGISTERED_BLOCKS}", where there is one), reused wherever one does what is needed rather than built again; name it in uses.`,
 ];
 
 const COMPILE_INSTRUCTIONS = [
@@ -188,12 +216,13 @@ const PLAN_OUTPUT = z.object({
   })).max(20),
 });
 
-/** Every name a plan uses, checked: a type, a type's property, or a link the principal can see. */
-export function checkPlan(plan: z.infer<typeof PLAN_OUTPUT>, manifest: Pick<Manifest, 'objectTypes' | 'linkTypes'>): Plan {
+/** Every name a plan uses, checked: a type, a type's property, a link the principal can see, or (ENG-622) a registered block. */
+export function checkPlan(plan: z.infer<typeof PLAN_OUTPUT>, manifest: Pick<Manifest, 'objectTypes' | 'linkTypes'>, registered: ReadonlySet<string> = new Set()): Plan {
   const types = new Map(manifest.objectTypes.map((t) => [t.apiName, new Set(t.properties.map((p) => p.apiName))]));
   const links = new Set(manifest.linkTypes.map((l) => l.apiName));
   const unknown = new Set<string>();
   const known = (name: string): boolean => {
+    if (registered.has(name)) return true;
     const [type, property, ...rest] = name.split('.');
     if (rest.length > 0) return false;
     if (property === undefined) return types.has(type!) || links.has(type!);
@@ -208,10 +237,11 @@ async function compileUseCase(r: RoleContext): Promise<TaskOutcome> {
   const u = await useCaseOf(r);
   if (u.status !== 'compiling') return { proposals: [] };
   const manifest = await readManifest(r);
+  const blocks = await registeredBlocks(r);
   const { output, modelUse } = await ask(r, {
-    instructions: COMPILE_INSTRUCTIONS, question: u.description.slice(0, 2000), documentation: [], manifest, name: 'use_case_plan', schema: PLAN_OUTPUT,
+    instructions: COMPILE_INSTRUCTIONS, question: u.description.slice(0, 2000), documentation: blocksDocumentation(blocks), manifest, name: 'use_case_plan', schema: PLAN_OUTPUT,
   });
-  const plan = checkPlan(output, manifest);
+  const plan = checkPlan(output, manifest, new Set(blocks.map((b) => b.name)));
   await tx(r, async (db) => {
     const fresh = await fdeUseCaseRepo.findForUpdate(db, u.id);
     if (fresh?.status !== 'compiling') return;
@@ -241,6 +271,9 @@ const BUILD_INSTRUCTIONS = [
   'Each pipeline reads one to five inputs: each an object type by name, with the properties it needs by name; an input\'s id is lower snake case.',
   'Columns are the property names; a joined input\'s columns are prefixed with its id and an underscore.',
   'Steps are Silo\'s pipeline steps exactly as the schema gives them. Conditions and expressions are CEL over the columns, with sum, avg, min and max over lists',
+  `A block step runs one of the organisation's registered blocks (the documentation entry "${REGISTERED_BLOCKS}", where there is one): block is its name, params`,
+  'its settings, and inputs names the pipeline input for each table it takes after the first (the table so far goes into its first). Use one wherever it does',
+  'what is needed, rather than writing the same again as code; never name a block that is not listed.',
   'and version_compare, version_in, version_max and version_min (version, range, scheme). A code step\'s source defines main(rows) and returns rows.',
   'An extract step names the text columns Silo\'s AI reads (from) and each value it reads (as, a type, and find: what to read, said plainly, with the',
   'format wanted, such as "the order total in pounds" or "the date the order was placed"). Put it after the filters that keep only the rows it needs.',
@@ -385,6 +418,8 @@ async function buildUseCase(r: RoleContext): Promise<TaskOutcome> {
   // ENG-612: what connected systems hold that no object type reads, by name and structure only, for the types the use case may need.
   const unmodelled = await unmodelledOf(r, manifest);
   if (unmodelled.length > 0) documentation.push({ title: 'Records not yet in the organisation model', text: JSON.stringify(unmodelled.map(sayUnmodelled)).slice(0, 20_000) });
+  // ENG-622: what the organisation has registered, to reuse.
+  documentation.push(...blocksDocumentation(await registeredBlocks(r)));
   let use: ModelUse | undefined;
   const first = await ask(r, { instructions: BUILD_INSTRUCTIONS, question: 'Build this use case.', documentation, manifest, name: 'use_case_build', schema: BUILD_OUTPUT });
   use = sumUse(use, first.modelUse);

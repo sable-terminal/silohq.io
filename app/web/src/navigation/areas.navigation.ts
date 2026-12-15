@@ -445,6 +445,13 @@ export const AREAS: readonly Area[] = [
           'setPipelineSchedule', 'removePipelineSchedule', 'resumePipelineSchedule'],
       },
       {
+        id: 'blocks', label: 'Blocks', href: '/studio/blocks/', icon: 'cube', more: true,
+        purpose: 'Everything Silo and your organisation can run, found by what it does.',
+        does: ['Find a block by what it does, takes and gives', 'Try a block on your own values', 'Publish a block with its tests', 'Use a block in a pipeline'],
+        keywords: ['registry', 'functions', 'library', 'reuse', 'components', 'building blocks'],
+        routes: ['searchBlocks', 'getBlock', 'publishBlock', 'publishBlockVersion', 'archiveBlock', 'runBlock', 'testBlock', 'checkComposition'],
+      },
+      {
         id: 'measurements', label: 'Measurements', href: '/studio/measurements/', icon: 'cube', more: true,
         purpose: 'Scans of parts measured against their design.',
         does: ['Describe a part\'s features, datums and tolerances', 'Measure a scan, see its deviations', 'Mating parts\' gaps and shims'],

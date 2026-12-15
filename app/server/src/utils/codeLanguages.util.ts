@@ -61,3 +61,21 @@ export const FUNCTION_STARTERS: Record<CodeLanguage, string> = {
     + '\tout := []float64{}\n\tlist, _ := items.([]any)\n\tfor _, item := range list {\n\t\tobject, _ := item.(map[string]any)["object"].(map[string]any)\n'
     + '\t\tamount, _ := object["amount"].(float64)\n\t\tout = append(out, amount*2)\n\t}\n\treturn out, nil\n}\n',
 };
+
+/**
+ * A code block of the registry (ENG-622, main(input)): given each of its inputs by name (a table as a list of row objects)
+ * and params (the settings it is run with); returns each of its outputs by name. These starters take a table and give it on.
+ */
+export const BLOCK_STARTERS: Record<CodeLanguage, string> = {
+  python: '# input: each input by name (a table is a list of dicts), and "params": the settings it is run with\ndef main(input):\n    return {"table": input["table"]}\n',
+  typescript: '// input: each input by name (a table is a list of row objects), and params: the settings it is run with\n'
+    + 'function main(input: { table: Record<string, unknown>[]; params: Record<string, unknown> }) {\n  return { table: input.table };\n}\n',
+  rust: '// input: each input by name (a table is an array of row objects), and "params": the settings it is run with\nfn main(input: Value) -> Value {\n'
+    + '    json!({ "table": input["table"].clone() })\n}\n',
+  c: '/* input: each input by name (a table is an array of row objects), and "params": the settings it is run with */\ncJSON *main(const cJSON *input) {\n'
+    + '  cJSON *out = cJSON_CreateObject();\n  cJSON_AddItemToObject(out, "table", cJSON_Duplicate(cJSON_GetObjectItem(input, "table"), 1));\n  return out;\n}\n',
+  cpp: '// input: each input by name (a table is an array of row objects), and "params": the settings it is run with\njson main(const json &input) {\n'
+    + '  return json{{"table", input.value("table", json::array())}};\n}\n',
+  go: 'package main\n\n// input: each input by name (a table is a []any of map[string]any), and "params": the settings it is run with\nfunc Main(input any) (any, error) {\n'
+    + '\tin, _ := input.(map[string]any)\n\treturn map[string]any{"table": in["table"]}, nil\n}\n',
+};

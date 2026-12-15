@@ -1329,6 +1329,8 @@ insert into iam.permissions (id, category, scopeable, description) values
   ('report.save', 'standard', true, 'Create, save and share reports: documents with live tables and workbook figures.'),
   ('process.save', 'standard', true, 'Create, save and share process analyses: how cases really flow, from events and kept changes.'),
   ('pipeline.save', 'standard', true, 'Create, preview and run pipelines that clean and reshape data into an Import Silo.'),
+  ('block.use', 'standard', true, 'Find blocks in the organisation''s registry and run them on data you can read.'),
+  ('block.publish', 'standard', true, 'Add blocks to the organisation''s registry and publish their versions: functions, combinations of blocks, and their tests.'),
   ('migration.check', 'standard', true, 'Create and run migration checks: counts, totals and differences between systems. Needs read access to every connection a check compares.'),
   ('skill.save', 'standard', true, 'Write, try and run skills: how a piece of work is done, run under each person''s own access.'),
   ('skill.approve', 'standard', true, 'Approve a version of a skill so people can run it; never a skill you wrote.'),
@@ -1467,7 +1469,7 @@ language plpgsql immutable
 set search_path = pg_catalog
 as $$
 declare
-  v_member text[] := array['query.compile', 'mutation.propose', 'object_set.save', 'canvas.save', 'canvas.share', 'clone.view', 'ontology.view', 'lineage.view', 'file.export', 'file.share', 'automation.create', 'connection.create', 'connector.build', 'lens.share', 'recognition.run', 'org.residency.view', 'app.create', 'app.share', 'workbook.save', 'report.save', 'process.save', 'pipeline.save', 'migration.check', 'ai_agent.save', 'notebook.save', 'model.save', 'member.own_data', 'skill.save'];
+  v_member text[] := array['query.compile', 'mutation.propose', 'object_set.save', 'canvas.save', 'canvas.share', 'clone.view', 'ontology.view', 'lineage.view', 'file.export', 'file.share', 'automation.create', 'connection.create', 'connector.build', 'lens.share', 'recognition.run', 'org.residency.view', 'app.create', 'app.share', 'workbook.save', 'report.save', 'process.save', 'pipeline.save', 'block.use', 'block.publish', 'migration.check', 'ai_agent.save', 'notebook.save', 'model.save', 'member.own_data', 'skill.save'];
 begin
   return case p_role
     when 'Member' then v_member
@@ -12252,6 +12254,103 @@ select platform.enable_tenant_rls('workspace.pipeline_versions');
 
 grant select, insert on workspace.pipeline_versions to silo_app;
 grant select on workspace.pipeline_versions to silo_report;
+
+-- ---------------------------------------------------------------------------
+-- workspace.blocks (ENG-622)
+-- The organisation's own blocks in the capability registry: written by a person, made by the AI FDE, or combined from
+-- other blocks. Silo's native blocks (pipeline steps, conditions, code functions, Action types, app widgets) are
+-- registered in code over what exists and never copied here. A block's versions are immutable (block_versions) and
+-- every run is kept (block_runs).
+create table workspace.blocks (
+  id              uuid primary key,
+  organisation_id uuid not null references iam.organisations (id),
+  -- How a block is named where it is used (a pipeline step, the AI FDE's plans): fixed once made.
+  name            text not null check (name ~ '^[a-z][a-z0-9_]{1,62}$'),
+  title           text not null check (length(btrim(title)) between 1 and 200),
+  purpose         text not null check (length(btrim(purpose)) between 1 and 2000),
+  origin          text not null check (origin in ('developer', 'fde', 'composite')),
+  family          text not null check (family in ('data', 'mathematical', 'logic', 'process', 'state', 'integration', 'application', 'assurance')),
+  created_by      uuid not null,
+  created_at      timestamptz not null default now(),
+  updated_at      timestamptz not null default now(),
+  archived_at     timestamptz,
+  -- Its latest version (block_versions).
+  version         integer not null default 1 check (version >= 1),
+  unique (organisation_id, id),
+  foreign key (organisation_id, created_by) references iam.memberships (organisation_id, id)
+);
+comment on table workspace.blocks is
+  'The organisation''s own blocks in the capability registry (ENG-622): developer-written, made by the AI FDE, or combined from other blocks. Names, purposes and contracts; no record values.';
+create unique index blocks_name on workspace.blocks (organisation_id, name) where archived_at is null;
+select platform.add_updated_at_trigger('workspace.blocks');
+select platform.enable_tenant_rls('workspace.blocks');
+create trigger blocks_frozen before update on workspace.blocks
+  for each row execute function platform.freeze_columns('id', 'organisation_id', 'name', 'origin', 'created_by', 'created_at');
+
+grant select, insert, update on workspace.blocks to silo_app;
+grant select on workspace.blocks to silo_report;
+
+-- ---------------------------------------------------------------------------
+-- workspace.block_versions (ENG-622)
+-- Each published version of a block, immutable: its execution contract (inputs, outputs, capabilities, limits,
+-- determinism, guarantees, failure behaviour), what it runs (code, or the blocks it combines), and its tests.
+create table workspace.block_versions (
+  organisation_id uuid not null references iam.organisations (id),
+  block_id        uuid not null,
+  version         integer not null check (version >= 1),
+  contract        jsonb not null check (jsonb_typeof(contract) = 'object'),
+  body            jsonb not null check (jsonb_typeof(body) = 'object'),
+  tests           jsonb not null default '[]'::jsonb check (jsonb_typeof(tests) = 'array'),
+  saved_by        uuid not null,
+  saved_at        timestamptz not null default now(),
+  primary key (organisation_id, block_id, version),
+  foreign key (organisation_id, block_id) references workspace.blocks (organisation_id, id),
+  foreign key (organisation_id, saved_by) references iam.memberships (organisation_id, id)
+);
+comment on table workspace.block_versions is
+  'Each published version of a block (ENG-622), immutable: its contract, its code or the blocks it combines, its tests. A test case''s values are the author''s own examples.';
+create index block_versions_saved_by on workspace.block_versions (organisation_id, saved_by);
+select platform.enable_tenant_rls('workspace.block_versions');
+
+grant select, insert on workspace.block_versions to silo_app;
+grant select on workspace.block_versions to silo_report;
+
+-- ---------------------------------------------------------------------------
+-- workspace.block_runs (ENG-622)
+-- Every run of a block through the registry, and every run of its tests: the trace of each (where and on what it ran,
+-- how long, what it tried to reach), counts of rows in and out, never the values.
+create table workspace.block_runs (
+  id              uuid primary key,
+  organisation_id uuid not null references iam.organisations (id),
+  -- The block as it is named: a native block's name (silo.<family>.<name>) or one of the organisation's.
+  block_ref       text not null check (length(block_ref) between 1 and 200),
+  block_id        uuid,
+  version         integer check (version is null or version >= 1),
+  purpose         text not null check (purpose in ('run', 'test')),
+  run_by          uuid not null,
+  started_at      timestamptz not null default now(),
+  ms              integer not null check (ms >= 0),
+  outcome         text not null check (outcome in ('ok', 'failed', 'refused')),
+  failure         text check (failure is null or length(failure) <= 2000),
+  -- A test run's tally.
+  passed          integer check (passed is null or passed >= 0),
+  total           integer check (total is null or total >= 0),
+  trace           jsonb not null default '{}'::jsonb check (jsonb_typeof(trace) = 'object'),
+  unique (organisation_id, id),
+  check ((block_id is null) = (version is null)),
+  check ((purpose = 'test') = (total is not null)),
+  foreign key (organisation_id, block_id, version) references workspace.block_versions (organisation_id, block_id, version),
+  foreign key (organisation_id, run_by) references iam.memberships (organisation_id, id)
+);
+comment on table workspace.block_runs is
+  'Each run of a block through the registry, and of its tests (ENG-622): outcome, timing, trace and counts; no record values.';
+create index block_runs_by_block on workspace.block_runs (organisation_id, block_ref, started_at desc);
+create index block_runs_run_by on workspace.block_runs (organisation_id, run_by);
+create index block_runs_version on workspace.block_runs (organisation_id, block_id, version) where block_id is not null;
+select platform.enable_tenant_rls('workspace.block_runs');
+
+grant select, insert on workspace.block_runs to silo_app;
+grant select on workspace.block_runs to silo_report;
 
 -- ---------------------------------------------------------------------------
 -- workspace.pipeline_runs

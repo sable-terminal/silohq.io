@@ -7,7 +7,7 @@
 // a series adds its period column, a window its results, an as-of join as a join does, a traversal
 // the input's root, node, depth and quantity, an unnest its item column (or none, replacing the
 // list), a union the other input's columns this table lacks. An optimisation adds its decision and
-// the plan's standing; code (D323) makes whatever its main returns, known only once it runs. Where what comes in is not
+// the plan's standing; code (D323) and a registry block (ENG-622) make whatever they return, known only once they run. Where what comes in is not
 // known yet (a question not yet asked, a table not yet run) nothing is guessed: undefined, and the
 // editor lets the name be typed.
 
@@ -46,6 +46,8 @@ export function columnsAfter(step: Step, columns: Columns, inputColumns: (input:
     case 'optimise': return columns === undefined ? undefined : [...columns, step.as, `${step.as}_plan`];
     case 'code': return undefined;
     case 'extract': return columns === undefined ? undefined : [...columns, ...step.fields.map((f) => f.as)];
+    // ENG-622: a block gives what its code or its steps make, known once it runs.
+    case 'block': return undefined;
   }
 }
 

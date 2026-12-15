@@ -6,7 +6,7 @@
 // general steps (D319): spread a range over its periods, rank and running totals, join as of a
 // time, follow links to every level, one row per item of a list, and add another input's rows; a
 // plan chosen by the solver (D322); code (D323), TypeScript or Python run sealed off; and values read
-// from text by Silo's AI (D383, pipelines only). Each step
+// from text by Silo's AI (D383, pipelines only); and a block of the registry (ENG-622). Each step
 // knows the columns it is given (stepColumns.view.ts), so a column is chosen from them; where they
 // are not known yet it is typed. Conditions and expressions are CEL over the columns; the cell
 // checks them, not the browser. Under each step, the columns it makes.
@@ -26,7 +26,7 @@ export type Step = Output<'getPipeline'>['document']['steps'][number];
 export const STEP_LABEL: Record<Step['op'], string> = {
   filter: 'Keep rows where', compute: 'Add a column', select: 'Choose columns', join: 'Join', aggregate: 'Group and measure', dedupe: 'Remove duplicates', sort: 'Sort', limit: 'Keep the first',
   series: 'Spread over periods', window: 'Rank and running totals', as_of_join: 'Join as of a time', traverse: 'Follow links to every level', unnest: 'One row per item',
-  union: 'Add rows from', optimise: 'Choose a plan (optimise)', code: 'Run code', extract: 'Read values from text (AI)',
+  union: 'Add rows from', optimise: 'Choose a plan (optimise)', code: 'Run code', extract: 'Read values from text (AI)', block: 'Use a block',
 };
 
 type Code = Extract<Step, { op: 'code' }>;
@@ -56,6 +56,7 @@ export function blankStep(op: Step['op']): Step {
     case 'optimise': return { op, as: 'chosen', key: [], type: 'binary', objective: { sense: 'minimise', coefficient: '1' }, constraints: [], seconds: 10 };
     case 'code': return { op, language: 'python', source: CODE_START.python, seconds: 10 };
     case 'extract': return { op, from: [], fields: [{ as: 'value', type: 'string', find: '' }] };
+    case 'block': return { op, block: '' };
   }
 }
 
@@ -350,7 +351,56 @@ export function StepEditor({ step, inputs, columns, inputColumns, onChange }: {
       return <CodeEditor step={step} columns={columns} onChange={onChange} />;
     case 'extract':
       return <ExtractEditor step={step} columns={columns} onChange={onChange} />;
+    case 'block':
+      return <BlockStepEditor step={step} inputs={inputs} onChange={onChange} />;
   }
+}
+
+type BlockStep = Extract<Step, { op: 'block' }>;
+
+/** Settings typed as JSON: kept as typed, and passed on only when they read as an object. */
+function JsonSettings({ value, onChange }: { value: Record<string, unknown>; onChange: (v: Record<string, unknown>) => void }) {
+  const [text, setText] = useState(() => JSON.stringify(value, null, 2));
+  const [wrong, setWrong] = useState<string | null>(null);
+  return <TextArea label="Its settings" className={styles.code} rows={6} spellCheck={false} value={text} error={wrong ?? undefined}
+    hint="As JSON: the block's page lists what it takes." onChange={(e) => {
+      setText(e.target.value);
+      try {
+        const v: unknown = JSON.parse(e.target.value === '' ? '{}' : e.target.value);
+        if (v === null || typeof v !== 'object' || Array.isArray(v)) throw new Error('not an object');
+        setWrong(null);
+        onChange(v as Record<string, unknown>);
+      } catch {
+        setWrong('Not yet JSON settings: { "name": value, ... }');
+      }
+    }} />;
+}
+
+/**
+ * ENG-622: a block of the registry as a step: one that takes tables and gives a table. The table so far goes into its
+ * first input; its other tables come from the pipeline's inputs; it runs under its contract, as the person.
+ */
+function BlockStepEditor({ step, inputs, onChange }: { step: BlockStep; inputs: readonly string[]; onChange: (s: Step) => void }) {
+  const found = useQuery('searchBlocks', { query: { runnable: 'true', input: 'table', output: 'table' } });
+  const usable = (found.data?.blocks ?? []).filter((b) => b.contract.inputs.length > 0 && b.contract.inputs.every((p) => p.type.kind === 'table'));
+  const chosen = usable.find((b) => b.ref === step.block);
+  const others = chosen?.contract.inputs.slice(1) ?? [];
+  return (
+    <div className={styles.stackTight}>
+      <p className={styles.muted}>
+        A block from the organisation&apos;s registry: one of Silo&apos;s, or one your organisation published. The rows so far go into it, and what it gives is the table from then on.
+        It runs as you, held to what its contract says it takes and gives.
+      </p>
+      <SelectField label="Block" value={step.block} placeholder={found.status === 'loading' ? 'Finding blocks…' : 'Choose a block'}
+        onChange={(e) => onChange({ op: 'block', block: e.target.value })}
+        options={usable.map((b) => ({ value: b.ref, label: `${b.title} (${b.ref})` }))} hint={chosen?.purpose} />
+      {others.map((p) => (
+        <SelectField key={p.name} label={`Its ${p.name.replaceAll('_', ' ')} from`} value={step.inputs?.[p.name] ?? ''} placeholder="Choose an input"
+          options={inputs.map((i) => ({ value: i, label: i }))} onChange={(e) => onChange({ ...step, inputs: { ...step.inputs, [p.name]: e.target.value } })} />
+      ))}
+      {chosen !== undefined && chosen.contract.params !== null ? <JsonSettings key={chosen.ref} value={step.params ?? {}} onChange={(params) => onChange({ ...step, params })} /> : null}
+    </div>
+  );
 }
 
 type Extracting = Extract<Step, { op: 'extract' }>;

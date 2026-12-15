@@ -285,8 +285,8 @@ And Tommy's requirements on the whole:
 | Workspace | Understand, investigate, compute, simulate and act | Exists for query plans; computation to add (Phase 2) |
 | Studio | Engineer, verify, deploy and extend persistent capabilities | Exists as two generators; to unify (Phase 4) |
 | Intelligence and engineering | Reasoning (Ask, compile), the FDE, the requirements contract, assurance | Ask and the FDE exist; contract and assurance to add (Phase 3) |
-| Capability registry | Every block, whatever made it: discoverable, executable, composable, versioned, testable, governed | To add (Phase 1), wrapping what exists |
-| Execution infrastructure | Execution contract; WebAssembly and container backends; governed query execution; state, events, processes | Functions and queries exist; the rest to add (Phases 1 and 4) |
+| Capability registry | Every block, whatever made it: discoverable, executable, composable, versioned, testable, governed | Built (ENG-622, 15 December 2026), wrapping what exists; the AI FDE finds and uses the organisation's blocks but does not yet publish its own |
+| Execution infrastructure | Execution contract; WebAssembly and container backends; governed query execution; state, events, processes | The execution contract (ENG-622) and both backends (ENG-624, ENG-629) built; state, events and processes to add (Phase 4) |
 | Governance and lifecycle | Permissions, markings, approvals, audit, versions, tests, health, repair, rollback, releases | Governance exists; lifecycle partial (versions Phase 1, the rest Phase 5) |
 | Organisation model | Objects, relationships, Actions, business context, kept up to date on connect | Exists |
 | Connected systems | Read in place; written through governed Actions | Exists |

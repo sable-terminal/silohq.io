@@ -18,6 +18,7 @@ import { recordValue } from '../../utils/recordValue.util.ts';
 import { EXTRACT_TYPES } from '../planner/plan.contract.ts';
 import { defineContract } from '../endpoint.contract.ts';
 import { CODE_LANGUAGES } from '../../utils/codeLanguages.util.ts';
+import { blockRef } from './registry.contract.ts';
 
 const CALLERS = ['gateway'] as const;
 const slug = z.string().regex(/^[a-z][a-z0-9_]{0,30}$/);
@@ -125,11 +126,23 @@ export const pipelineStep = z.discriminatedUnion('op', [
       function: z.strictObject({ apiName: z.string().regex(/^[a-z][a-z0-9_]{0,62}$/), versionId: z.uuid().optional() }).optional(),
     })).min(1).max(5),
   }).refine((s) => new Set(s.fields.map((f) => f.as)).size === s.fields.length, 'each value has its own column'),
+  /**
+   * A block of the capability registry (ENG-622): one of Silo's, a function of the organisation's model, or one of the
+   * organisation's own, at its current version or the one named. The table so far goes into its first table input and its
+   * other table inputs come from the pipeline's inputs named here; its first table output is the table from then on. It
+   * runs under its contract, as the person the pipeline runs as.
+   */
+  z.strictObject({
+    op: z.literal('block'), block: blockRef, version: z.int().min(1).optional(),
+    params: z.record(z.string(), z.unknown()).optional(),
+    inputs: z.record(z.string().regex(/^[a-z][a-z0-9_]{0,62}$/), slug).optional(),
+  }),
 ]);
 
 /** The other inputs a step reads, besides the table it is given: a join's, an as-of join's, a traversal's links, a union's rows. */
 export const stepInputs = (step: z.infer<typeof pipelineStep>): string[] =>
-  step.op === 'join' || step.op === 'as_of_join' || step.op === 'traverse' || step.op === 'union' ? [step.input] : [];
+  step.op === 'join' || step.op === 'as_of_join' || step.op === 'traverse' || step.op === 'union' ? [step.input]
+    : step.op === 'block' ? Object.values(step.inputs ?? {}) : [];
 
 export const pipelineOutput = z.strictObject({
   siloId: z.uuid(), sourceId: z.uuid(), filename: z.string().regex(/^[A-Za-z0-9][A-Za-z0-9 ._-]{0,115}\.csv$/),
