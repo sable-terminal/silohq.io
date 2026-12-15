@@ -12,6 +12,8 @@
 //   restart carries on and nothing is sent twice; a record the target never answered is unknown, never sent again blindly.
 // - Kept: counts, and the records not written for certain (failed with the target's reason, or unknown), at most
 //   100,000. A migration check named runs when it ends.
+// - ENG-558: a load may take only what a check run found in its source and not in its target, after a first load and a
+//   check, once what stopped those records is put right.
 
 import { z } from 'zod';
 import { stepFilter } from '../connect/step.contract.ts';
@@ -44,6 +46,11 @@ export const bulkLoadDefinition = z.strictObject({
     /** The record's own identifier, to name a record that was not written; the key where omitted. */
     identifier: field.optional(),
     filters: z.array(stepFilter).max(10).default([]),
+    /**
+     * ENG-558: only the records a migration check run found in this system and not the new one (this load's target):
+     * read by their identifiers, in the order the check kept them, within the filters above.
+     */
+    missing: z.strictObject({ checkRunId: z.uuid() }).optional(),
   }),
   to: z.strictObject({ label, connectionId: z.uuid(), object: field }),
   operation: z.enum(BULK_LOAD_OPERATIONS),
@@ -69,6 +76,11 @@ export const bulkLoadView = z.object({
   via: z.enum(['batch', 'job', 'writes']),
   recordsCounted: z.number().nullable(),
   progress: z.object({ read: z.number(), sent: z.number(), applied: z.number(), failed: z.number(), unknown: z.number() }),
+  /**
+   * ENG-558, a load of what a check found missing: records the check listed that the system no longer has (or that the
+   * filters leave out), and whether the check kept every difference it found (else some missing ones are not listed).
+   */
+  missing: z.object({ gone: z.number(), partial: z.boolean() }).nullable(),
   approvalChainId: z.uuid().nullable(),
   /** What an approver approves: the SHA-256 of the load as counted (its id, name, definition and count); null before. */
   documentHash: z.string().nullable(),

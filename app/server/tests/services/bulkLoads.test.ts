@@ -18,7 +18,7 @@ import { decideApproval, getChain } from '../../src/contracts/approvals/approval
 import { changeConnectionStatus, createConnection, setConnectionSecrets } from '../../src/contracts/connect-registry/connection.contract.ts';
 import { createConnector, createManifestVersion } from '../../src/contracts/connect-registry/connector.contract.ts';
 import { grantConnection } from '../../src/contracts/policy/governance.contract.ts';
-import { createMigrationCheck, getMigrationCheckRun } from '../../src/contracts/resolution/migrationCheck.contract.ts';
+import { createMigrationCheck, getMigrationCheckRun, listMigrationCheckDifferences } from '../../src/contracts/resolution/migrationCheck.contract.ts';
 import type { ServiceClient } from '../../src/infra/serviceClient.infra.ts';
 import { createActionsService } from '../../src/routes/actions/index.route.ts';
 import { service as approvalsService } from '../../src/routes/approvals/index.route.ts';
@@ -54,6 +54,8 @@ let crm: string;
 let erp: string;
 let sf: string;
 let plain: string;
+/** The first load's check and the run it made when the load ended (ENG-558 loads what that run found missing). */
+let firstCheck = { checkId: '', runId: '' };
 const keyed = (who: Signed) => ({ ...cell.as(who), idempotencyKey: uuidv7() });
 const FIELDS = (names: string[]) => names.map((name) => ({ name, type: name === 'balance' ? 'number' : 'string' }));
 
@@ -338,7 +340,48 @@ test('a load into a new ERP: counted, approved by two people (never the asker), 
   assert.equal(run.status, 'completed', String(run.failureCode));
   assert.equal(run.result!.differences.onlyOld, 25);
   assert.equal(run.result!.differences.onlyNew, 0);
+  firstCheck = { checkId: check.id, runId: run.id };
 });
+
+test('only what the check found missing (ENG-558): put right, the 25 the ERP refused are loaded, and the check then finds none missing', async () => {
+  // Put right in the old CRM for this test only: the later tests load the CRM as it was.
+  const putRight = CRM.filter((c) => c['email'] === 'none');
+  for (const c of putRight) c['email'] = `${String(c['id'])}@x.test`;
+  try {
+    await missingLoaded();
+  } finally {
+    for (const c of putRight) c['email'] = 'none';
+  }
+});
+
+async function missingLoaded(): Promise<void> {
+  const definition = (): BulkLoadDefinitionInput => ({ ...ERP_DEFINITION(), from: { ...ERP_DEFINITION().from, missing: { checkRunId: firstCheck.runId } }, checkId: firstCheck.checkId });
+  const preview = await gateway.call(previewBulkLoad, { body: { definition: definition() } }, cell.as(root));
+  const listed = await gateway.call(listMigrationCheckDifferences, { params: { runId: firstCheck.runId }, query: { kind: 'only_old', after: -1, limit: 5 } }, cell.as(root));
+  assert.deepEqual(preview.records.map((x) => x.identifier), listed.differences.map((x) => x.identifier), 'the records the check found missing, in its order');
+  assert.ok(preview.records.every((x) => /^c\d+00$/.test(x.identifier)));
+  await assert.rejects(gateway.call(createBulkLoad, { body: { name: 'Elsewhere', definition: { ...definition(), to: { label: 'Plain CRM', connectionId: plain, object: 'customers' },
+    mapping: [{ to: 'name', from: 'name' }] } } }, keyed(root)), { code: 'load.check_target_differs' }, 'missing from the new ERP, not from another system');
+
+  const made = await gateway.call(createBulkLoad, { body: { name: 'The ones the ERP refused', definition: definition() } }, keyed(root));
+  const waiting = await until(made.id, (l) => l.status === 'awaiting_approval');
+  assert.equal(waiting.recordsCounted, 25, 'what the check found missing, not the whole CRM');
+  assert.deepEqual(waiting.missing, { gone: 0, partial: false });
+  await approve(waiting);
+  const done = await until(made.id, (l) => l.status === 'completed' || l.status === 'failed');
+  assert.equal(done.status, 'completed', String(done.failureCode));
+  assert.deepEqual(done.progress, { read: 25, sent: 25, applied: 25, failed: 0, unknown: 0 });
+  assert.equal(ERP.size, 2_500);
+  assert.equal(ERP.get('A-000100')?.['email'], 'c100@x.test');
+
+  let run = await gateway.call(getMigrationCheckRun, { params: { runId: done.checkRunId! } }, cell.as(root));
+  for (let i = 0; i < 300 && (run.status === 'queued' || run.status === 'running'); i++) {
+    await sleep(200);
+    run = await gateway.call(getMigrationCheckRun, { params: { runId: done.checkRunId! } }, cell.as(root));
+  }
+  assert.equal(run.status, 'completed', String(run.failureCode));
+  assert.equal(run.result!.differences.onlyOld, 0, 'nothing missing now');
+}
 
 test('a load into a system that runs import jobs: started, waited on, every outcome read back', async () => {
   const made = await gateway.call(createBulkLoad, { body: { name: 'Contacts into the sales cloud', definition: {

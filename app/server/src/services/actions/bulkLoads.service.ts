@@ -12,6 +12,8 @@
 //   a time, through the Silo Agent under a grant signed for exactly its statements). Where it has got is kept after each
 //   page, with a job the target is still running, so a restart carries on and nothing is sent twice. A record the target
 //   never answered is unknown: kept, never sent again blindly. A migration check named runs when it ends.
+// - ENG-558, only what a check found missing: the run's records in this source and not the target are read by their
+//   identifiers, in the order the check kept them, a page at a time; where it got is the last difference sent.
 
 import { createHash } from 'node:crypto';
 import { readObject } from '../../contracts/connect-runtime/read.contract.ts';
@@ -20,7 +22,7 @@ import { manifestForConnection, type Manifest, type ManifestObject } from '../..
 import type { StepFilter } from '../../contracts/connect/step.contract.ts';
 import { bulkLoadDefinition, type BulkLoadDefinition, type BulkLoadView, type LoadMapping } from '../../contracts/actions/bulkLoad.contract.ts';
 import { resolveAccess } from '../../contracts/policy/decision.contract.ts';
-import { runMigrationCheck } from '../../contracts/resolution/migrationCheck.contract.ts';
+import { getMigrationCheck, getMigrationCheckRun, listMigrationCheckDifferences, runMigrationCheck } from '../../contracts/resolution/migrationCheck.contract.ts';
 import { inTransaction, type RequestContext } from '../../infra/postgres.infra.ts';
 import type { BulkLoad } from '../../models/action/bulkLoad.model.ts';
 import {
@@ -46,14 +48,21 @@ const JOB_KIND = 'bulk_load';
 const MAX_AT_KEY = 10_000;
 
 type Via = BulkLoadView['via'];
-type Progress = BulkLoadView['progress'] & { via?: Via; noKey?: number };
+type Progress = BulkLoadView['progress'] & { via?: Via; noKey?: number; gone?: number; partial?: boolean };
 
-/** Where a load has got: the last key loaded, the records of that key already sent, and a job the target still runs. */
+/**
+ * Where a load has got: the last key loaded and the records of that key already sent, or (a load of what a check found
+ * missing) the last of the check's differences sent; and a job the target still runs, with where the load is once it is read.
+ */
 interface Cursor {
   after?: string | number;
   atKey?: string[];
-  pending?: { job: string; refs: [string, string][]; after: string | number; atKey: string[] };
+  seq?: number;
+  pending?: { job: string; refs: [string, string][]; after?: string | number; atKey?: string[]; next?: Omit<Cursor, 'pending'> };
 }
+
+/** Identifiers read at once by a list filter (a step's in takes at most 1,000). */
+const IN_LIST = 1_000;
 
 // ----------------------------------------------------------------------------- mapping
 
@@ -115,6 +124,8 @@ interface Resolved {
   chunk: number;
   /** The target's identifier field, filled by the mapping, for an upsert. */
   targetId: string | undefined;
+  /** ENG-558: the check run whose missing records are loaded, the source's side in it, and the field they are named by. */
+  missing: { runId: string; side: number; field: string; numeric: boolean; partial: boolean } | undefined;
 }
 
 export function createBulkLoads(deps: WriteBackDeps & { wake?: () => void }): BulkLoads {
@@ -138,7 +149,8 @@ export function createBulkLoads(deps: WriteBackDeps & { wake?: () => void }): Bu
     const targetObject = targetManifest.objects.find((o) => o.name === d.to.object);
     if (targetObject === undefined) throw invalid('to.object', `${d.to.label} has no "${d.to.object}"`, 'load.object_unknown');
     const identifier = d.from.identifier ?? (sourceObject.identifier.length === 1 ? sourceObject.identifier[0]! : d.from.key);
-    const reads = [...new Set([d.from.key, identifier, ...mappingReads(d.mapping), ...d.from.filters.map((f) => f.field)])];
+    const missing = d.from.missing === undefined ? undefined : await missingOf(ctx, d, sourceObject);
+    const reads = [...new Set([d.from.key, identifier, ...mappingReads(d.mapping), ...d.from.filters.map((f) => f.field), ...(missing === undefined ? [] : [missing.field])])];
     for (const f of reads) {
       if (!sourceObject.fields.some((x) => x.name === f)) throw invalid('from', `${d.from.label} has no field "${f}" in ${d.from.object}`, 'load.field_unknown');
     }
@@ -185,8 +197,64 @@ export function createBulkLoads(deps: WriteBackDeps & { wake?: () => void }): Bu
     return {
       source: { connectionId: d.from.connectionId, object: sourceObject, owningScopeId: source.connection.owningScopeId },
       target: { connectionId: d.to.connectionId, object: targetObject, manifest: targetManifest, owningScopeId: target.connection.owningScopeId, writesEnabled: target.connection.writesEnabled },
-      identifier, reads, via, chunk, targetId,
+      identifier, reads, via, chunk, targetId, missing,
     };
+  }
+
+  /**
+   * ENG-558: the check run a load takes its missing records from, read as the person asking: finished, of the check as it
+   * is now, with this load's source among its old systems and its target as the new one. Its records are named by the
+   * field the check named them by: the side's identifier, else the object's own single identifier, else the key.
+   */
+  async function missingOf(ctx: Context, d: BulkLoadDefinition, sourceObject: ManifestObject): Promise<NonNullable<Resolved['missing']>> {
+    const fail = (message: string, code: string) => new AppError('validation', message, { code, details: { path: 'definition.from.missing' } });
+    const run = await deps.services.call(getMigrationCheckRun, { params: { runId: d.from.missing!.checkRunId } }, callOptions(ctx));
+    if (run.status !== 'completed') throw fail('the check has not finished that run: load from a run that has', 'load.check_run_not_done');
+    const check = await deps.services.call(getMigrationCheck, { params: { checkId: run.checkId } }, callOptions(ctx));
+    if (check.version !== run.checkVersion) throw fail('the check has changed since that run: run it again, then load from the new run', 'load.check_changed');
+    const side = check.definition.from.findIndex((x) => x.connectionId === d.from.connectionId && x.object === d.from.object);
+    if (side < 0) throw fail(`the check does not compare ${d.from.label}'s ${d.from.object}`, 'load.check_side_unknown');
+    if (check.definition.to.connectionId !== d.to.connectionId || check.definition.to.object !== d.to.object) {
+      throw fail(`the check compares with another system than ${d.to.label}'s ${d.to.object}`, 'load.check_target_differs');
+    }
+    const named = check.definition.from[side]!;
+    const field = named.identifier ?? (sourceObject.identifier.length === 1 ? sourceObject.identifier[0]! : named.key);
+    const type = sourceObject.fields.find((f) => f.name === field)?.type;
+    return { runId: run.id, side, field, numeric: type === 'number' || type === 'integer', partial: run.differencesFound > run.differencesKept };
+  }
+
+  /** ENG-558: the next identifiers the check found missing from the source's side, after a difference, at most size. */
+  async function missingAfter(ctx: Context, r: Resolved, after: number, size: number): Promise<{ ids: string[]; last: number; done: boolean }> {
+    const m = r.missing!;
+    const ids: string[] = [];
+    let last = after;
+    for (;;) {
+      const out = await deps.services.call(listMigrationCheckDifferences, {
+        params: { runId: m.runId }, query: { kind: 'only_old', after: last, limit: 1_000 },
+      }, callOptions(ctx));
+      for (const x of out.differences) {
+        if (ids.length === size) return { ids, last, done: false };
+        last = x.seq;
+        if (x.side === m.side) ids.push(x.identifier);
+      }
+      if (out.next === null) return { ids, last, done: true };
+      if (ids.length === size) return { ids, last, done: false };
+    }
+  }
+
+  /** ENG-558: the source's records by these identifiers, within the load's filters, read a list at a time. */
+  async function byIdentifiers(ctx: Context, d: BulkLoadDefinition, r: Resolved, ids: readonly string[]) {
+    const m = r.missing!;
+    const rows: Record<string, unknown>[] = [];
+    for (let i = 0; i < ids.length; i += IN_LIST) {
+      const list = ids.slice(i, i + IN_LIST).map((id) => (m.numeric && Number.isFinite(Number(id)) ? Number(id) : id));
+      const out = await deps.services.call(readObject, {
+        body: { connectionId: d.from.connectionId, reason: 'query', step: { object: d.from.object, fields: r.reads,
+          filters: [...d.from.filters, { field: m.field, op: 'in', value: list }], limit: list.length } },
+      }, { ...callOptions(ctx), timeoutMs: 125_000 });
+      rows.push(...out.rows);
+    }
+    return rows;
   }
 
   const definitionOf = (l: BulkLoad): BulkLoadDefinition => bulkLoadDefinition.parse(l.definition);
@@ -199,6 +267,7 @@ export function createBulkLoads(deps: WriteBackDeps & { wake?: () => void }): Bu
       recordsCounted: l.recordsCounted === null ? null : Number(l.recordsCounted),
       progress: { read: p.read, sent: p.sent, applied: p.applied, failed: p.failed, unknown: p.unknown },
       approvalChainId: l.approvalChainId, documentHash: l.recordsCounted === null ? null : bulkLoadDocument(l, Number(l.recordsCounted)).toString('hex'),
+      missing: definitionOf(l).from.missing === undefined ? null : { gone: p.gone ?? 0, partial: p.partial ?? false },
       outcomesKept: l.outcomesKept, failureCode: l.failureCode, checkRunId: l.checkRunId, requestedBy: l.requestedBy,
       createdAt: l.createdAt, startedAt: l.startedAt, finishedAt: l.finishedAt,
     };
@@ -244,8 +313,18 @@ export function createBulkLoads(deps: WriteBackDeps & { wake?: () => void }): Bu
       }, { ...callOptions(ctx), timeoutMs: 125_000 });
       return Number(out.rows[0]?.['n'] ?? 0);
     };
-    const records = await count([...d.from.filters, { field: d.from.key, op: 'is_not_null' }]);
-    const noKey = await count([...d.from.filters, { field: d.from.key, op: 'is_null' }]);
+    // ENG-558: what the check found missing from this source, as many as it kept (at most 100,000); else the source's records.
+    let missingCount = 0;
+    if (r.missing !== undefined) {
+      for (let after = -1; ;) {
+        const got = await missingAfter(ctx, r, after, 10_000);
+        missingCount += got.ids.length;
+        if (got.done) break;
+        after = got.last;
+      }
+    }
+    const records = r.missing !== undefined ? missingCount : await count([...d.from.filters, { field: d.from.key, op: 'is_not_null' }]);
+    const noKey = r.missing !== undefined ? 0 : await count([...d.from.filters, { field: d.from.key, op: 'is_null' }]);
     return inTransaction(pool(), ctx.request, async (db) => {
       const live = (await bulkLoadRepo.findById(db, load.id))!;
       if (live.status !== 'counting') return live;
@@ -284,7 +363,7 @@ export function createBulkLoads(deps: WriteBackDeps & { wake?: () => void }): Bu
       await approvalChainConnectionRepo.insert(db, { id: uuidv7(), organisationId: load.organisationId, chainId, connectionId: d.to.connectionId });
       const updated = (await bulkLoadRepo.update(db, load.id, {
         status: approved ? 'approved' : 'awaiting_approval', stage: null, recordsCounted: String(records), approvalChainId: chainId,
-        progress: { ...progressOf(live), noKey } as never,
+        progress: { ...progressOf(live), noKey, ...(r.missing === undefined ? {} : { partial: r.missing.partial }) } as never,
       }))!;
       await recordActionEvent(db, { ...event(load, ctx.request, ctx.correlationId), event: 'bulk_load_requested', detail: { records, approvals_required: slots.length, via: r.via } });
       return updated;
@@ -345,47 +424,32 @@ export function createBulkLoads(deps: WriteBackDeps & { wake?: () => void }): Bu
       await record(pending.refs.map(([ref, identifier]) => {
         const o = by.get(ref);
         return { identifier, outcome: o?.outcome ?? 'unknown', reason: o?.error ?? null };
-      }), { after: pending.after, atKey: pending.atKey });
+      }), pending.next ?? { after: pending.after!, atKey: pending.atKey ?? [] });
     };
     if (cursor.pending !== undefined) await finishJob(cursor.pending);
 
-    await run.stage('loading');
-    for (;;) {
-      run.signal.throwIfAborted();
-      const from = cursor.after;
-      const atKey = new Set(cursor.atKey ?? []);
-      // Asked for a page more than the records already sent at the last key, so a full page is left once they are skipped.
-      const asked = r.chunk + atKey.size;
-      const rows = await page(ctx, d, r, from, asked);
-      const fresh = rows.filter((row) => !(row[d.from.key] === from && atKey.has(text(row[r.identifier]))));
-      if (fresh.length === 0) break;
-      const batch = fresh.slice(0, r.chunk);
-      const last = batch[batch.length - 1]![d.from.key];
-      if (typeof last !== 'string' && typeof last !== 'number') throw new AppError('validation', 'the key is not text or a number', { code: 'load.key_not_orderable' });
-      // Where the next page starts: this page's last key, and every record of that key already sent.
-      const sameKey = [...(last === from ? atKey : []), ...batch.filter((row) => row[d.from.key] === last).map((row) => text(row[r.identifier]))];
-      if (sameKey.length > MAX_AT_KEY) throw new AppError('validation', 'more records share one key than a load can tell apart', { code: 'load.key_shared_too_widely' });
-      const next: Cursor = { after: last, atKey: [...new Set(sameKey)] };
-      progress = { ...progress, read: progress.read + batch.length };
-      const records = batch.map((row) => {
-        const identifier = text(row[r.identifier]) || text(row[d.from.key]);
-        const values = mapRecord(d.mapping, row);
-        return { identifier, ref: refOf(identifier), values, ...(r.targetId !== undefined && d.operation === 'upsert' ? { target: text(values[r.targetId]) } : {}) };
-      });
+    type Outgoing = { identifier: string; ref: string; values: Record<string, unknown>; target?: string };
+    const outgoing = (rows: readonly Record<string, unknown>[]): Outgoing[] => rows.map((row) => {
+      const identifier = text(row[r.identifier]) || text(row[d.from.key]);
+      const values = mapRecord(d.mapping, row);
+      return { identifier, ref: refOf(identifier), values, ...(r.targetId !== undefined && d.operation === 'upsert' ? { target: text(values[r.targetId]) } : {}) };
+    });
+
+    /** A page sent through the target's batch requests, an import job it runs, or its ordinary writes; then where the load is, kept. */
+    const send = async (records: Outgoing[], next: Cursor) => {
+      const bodyOf = (x: Outgoing) => ({ ref: x.ref, values: x.values as never, ...(x.target !== undefined ? { identifier: x.target } : {}) });
       if (r.via === 'batch') {
         const out = await deps.services.call(bulkWrite, {
-          body: { step: 'batch', connectionId: d.to.connectionId, object: d.to.object, operation: d.operation,
-            records: records.map((x) => ({ ref: x.ref, values: x.values as never, ...(x.target !== undefined ? { identifier: x.target } : {}) })) },
+          body: { step: 'batch', connectionId: d.to.connectionId, object: d.to.object, operation: d.operation, records: records.map(bodyOf) },
         }, { ...callOptions(ctx), timeoutMs: 260_000 });
         const by = new Map(out.outcomes.map((o) => [o.ref, o]));
         await record(records.map((x) => ({ identifier: x.identifier, outcome: by.get(x.ref)?.outcome ?? 'unknown', reason: by.get(x.ref)?.error ?? null })), next);
       } else if (r.via === 'job') {
         const started = await deps.services.call(bulkWrite, {
-          body: { step: 'start', connectionId: d.to.connectionId, object: d.to.object, operation: d.operation,
-            records: records.map((x) => ({ ref: x.ref, values: x.values as never, ...(x.target !== undefined ? { identifier: x.target } : {}) })) },
+          body: { step: 'start', connectionId: d.to.connectionId, object: d.to.object, operation: d.operation, records: records.map(bodyOf) },
         }, { ...callOptions(ctx), timeoutMs: 260_000 });
         const refused = new Map(started.outcomes.map((o) => [o.ref, o]));
-        const pending = { job: started.job!, refs: records.filter((x) => !refused.has(x.ref)).map((x): [string, string] => [x.ref, x.identifier]), after: last, atKey: next.atKey! };
+        const pending = { job: started.job!, refs: records.filter((x) => !refused.has(x.ref)).map((x): [string, string] => [x.ref, x.identifier]), next };
         // Kept before waiting: a restart waits on this job, never starts another for these records.
         await record(records.filter((x) => refused.has(x.ref)).map((x) => ({ identifier: x.identifier, outcome: 'failed' as const, reason: refused.get(x.ref)!.error })),
           { ...cursor, pending });
@@ -394,8 +458,42 @@ export function createBulkLoads(deps: WriteBackDeps & { wake?: () => void }): Bu
       } else {
         await record(await throughWrites(ctx, current, d, r, records), next);
       }
-      // The source gave fewer than asked, and every record it gave is sent: it has no more.
-      if (rows.length < asked && fresh.length === batch.length) break;
+    };
+
+    await run.stage('loading');
+    if (r.missing !== undefined) {
+      // ENG-558: the check's missing records, a page of identifiers at a time, from the last difference sent.
+      for (;;) {
+        run.signal.throwIfAborted();
+        const got = await missingAfter(ctx, r, cursor.seq ?? -1, r.chunk);
+        if (got.ids.length === 0) break;
+        const rows = await byIdentifiers(ctx, d, r, got.ids);
+        progress = { ...progress, read: progress.read + rows.length, gone: (progress.gone ?? 0) + Math.max(0, got.ids.length - rows.length) };
+        if (rows.length === 0) await record([], { seq: got.last });
+        else await send(outgoing(rows), { seq: got.last });
+        if (got.done) break;
+      }
+    } else {
+      for (;;) {
+        run.signal.throwIfAborted();
+        const from = cursor.after;
+        const atKey = new Set(cursor.atKey ?? []);
+        // Asked for a page more than the records already sent at the last key, so a full page is left once they are skipped.
+        const asked = r.chunk + atKey.size;
+        const rows = await page(ctx, d, r, from, asked);
+        const fresh = rows.filter((row) => !(row[d.from.key] === from && atKey.has(text(row[r.identifier]))));
+        if (fresh.length === 0) break;
+        const batch = fresh.slice(0, r.chunk);
+        const last = batch[batch.length - 1]![d.from.key];
+        if (typeof last !== 'string' && typeof last !== 'number') throw new AppError('validation', 'the key is not text or a number', { code: 'load.key_not_orderable' });
+        // Where the next page starts: this page's last key, and every record of that key already sent.
+        const sameKey = [...(last === from ? atKey : []), ...batch.filter((row) => row[d.from.key] === last).map((row) => text(row[r.identifier]))];
+        if (sameKey.length > MAX_AT_KEY) throw new AppError('validation', 'more records share one key than a load can tell apart', { code: 'load.key_shared_too_widely' });
+        progress = { ...progress, read: progress.read + batch.length };
+        await send(outgoing(batch), { after: last, atKey: [...new Set(sameKey)] });
+        // The source gave fewer than asked, and every record it gave is sent: it has no more.
+        if (rows.length < asked && fresh.length === batch.length) break;
+      }
     }
     // Done: counted, kept, and the check named, as the person who asked.
     let checkRunId: string | null = null;
@@ -478,7 +576,8 @@ export function createBulkLoads(deps: WriteBackDeps & { wake?: () => void }): Bu
 
     async preview(ctx, definition) {
       const r = await resolve(ctx, definition);
-      const rows = await page(ctx, definition, r, undefined, 5);
+      const rows = r.missing === undefined ? await page(ctx, definition, r, undefined, 5)
+        : await byIdentifiers(ctx, definition, r, (await missingAfter(ctx, r, -1, 5)).ids);
       return {
         via: r.via,
         records: rows.map((row) => ({ identifier: text(row[r.identifier]) || text(row[definition.from.key]), values: mapRecord(definition.mapping, row) as Record<string, never> })),

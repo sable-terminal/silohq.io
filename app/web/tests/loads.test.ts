@@ -13,6 +13,7 @@ import { decideApproval } from '../../server/src/contracts/approvals/approval.co
 import { changeConnectionStatus, createConnection, setConnectionSecrets } from '../../server/src/contracts/connect-registry/connection.contract.ts';
 import { createConnector, createManifestVersion } from '../../server/src/contracts/connect-registry/connector.contract.ts';
 import { grantConnection } from '../../server/src/contracts/policy/governance.contract.ts';
+import { createMigrationCheck, getMigrationCheckRun, runMigrationCheck } from '../../server/src/contracts/resolution/migrationCheck.contract.ts';
 import { createActionsService } from '../../server/src/routes/actions/index.route.ts';
 import { service as approvalsService } from '../../server/src/routes/approvals/index.route.ts';
 import { service as catalogueService } from '../../server/src/routes/catalogue/index.route.ts';
@@ -40,6 +41,10 @@ let origin: string;
 let page: Page;
 let root: Signed;
 let loadId: string;
+let oldCrm: string;
+let newErp: string;
+/** The people who approve loads here (not the person who asks). */
+const approvers: Signed[] = [];
 const problems: string[] = [];
 
 async function connection(slug: string, object: Record<string, unknown>): Promise<string> {
@@ -113,12 +118,12 @@ describe('Bulk loads in a browser (D438)', { skip }, () => {
     root = await cell.signIn('root@acme.example');
     const gateway = cell.client('gateway');
 
-    const oldCrm = await connection('old-crm', {
+    oldCrm = await connection('old-crm', {
       name: 'customers', label: 'Customers', identifier: ['id'],
       fields: [{ name: 'id', type: 'string' }, { name: 'cust_no', type: 'string' }, { name: 'name', type: 'string' }, { name: 'email', type: 'string' }],
       source: { kind: 'rest', request: { method: 'GET', path: '/old', query: {} }, records: { jsonata: 'results' } },
     });
-    const newErp = await connection('new-erp', {
+    newErp = await connection('new-erp', {
       name: 'customers', label: 'Customers', identifier: ['id'],
       fields: [{ name: 'id', type: 'string' }, { name: 'legacy_id', type: 'string' }, { name: 'name', type: 'string' }, { name: 'email', type: 'string' }],
       source: { kind: 'rest', request: { method: 'GET', path: '/new', query: {} }, records: { jsonata: 'results' } },
@@ -147,6 +152,7 @@ describe('Bulk loads in a browser (D438)', { skip }, () => {
     }
     for (const email of ['approver@acme.example', 'second@acme.example']) {
       const who = await cell.member(email, 'Super admin');
+      approvers.push(who);
       for (const id of [oldCrm, newErp]) await gateway.call(grantConnection, { body: { connectionId: id, grantee: { kind: 'membership', id: who.membershipId }, access: 'read' } },
         { ...cell.as(root), idempotencyKey: uuidv7() });
       await gateway.call(decideApproval, { params: { chainId: load.approvalChainId! }, body: { decision: 'approved', diffHash: load.documentHash! } }, cell.as(who));
@@ -241,6 +247,54 @@ describe('Bulk loads in a browser (D438)', { skip }, () => {
     assert.equal(NEW.length, before, 'a preview writes nothing');
     await shot(page, 'loads-form');
     await form.getByRole('button', { name: 'Cancel' }).click();
+    assert.deepEqual(problems, []);
+  });
+
+  test('ENG-558: from a check\'s report, only the records it found missing are loaded, once what kept them out is put right', async () => {
+    const gateway = cell.client('gateway');
+    const check = await gateway.call(createMigrationCheck, { body: { name: 'CRM into ERP', definition: {
+      from: [{ label: 'Old CRM', connectionId: oldCrm, object: 'customers', key: 'cust_no', keyPrefix: 'A-' }],
+      to: { label: 'New ERP', connectionId: newErp, object: 'customers', key: 'legacy_id' },
+    } } }, { ...cell.as(root), idempotencyKey: uuidv7() });
+    let run = await gateway.call(runMigrationCheck, { params: { checkId: check.id } }, { ...cell.as(root), idempotencyKey: uuidv7() });
+    for (let i = 0; i < 300 && (run.status === 'queued' || run.status === 'running'); i++) {
+      await sleep(200);
+      run = await gateway.call(getMigrationCheckRun, { params: { runId: run.id } }, cell.as(root));
+    }
+    assert.equal(run.result?.differences.onlyOld, 2, 'the two the ERP refused');
+    for (const c of OLD) if (c['email'] === 'none') c['email'] = `${String(c['id'])}@x.test`;
+
+    await page.goto(`${origin}/connect/migration/?check=${check.id}&run=${run.id}`);
+    await page.getByText('2 not in New ERP').waitFor();
+    await page.getByRole('link', { name: 'load the missing ones from Old CRM' }).click();
+    const form = page.getByRole('dialog', { name: 'New bulk load' });
+    await form.getByText('Only what the check found missing').waitFor();
+    await form.getByText(/The records CRM into ERP found in Old CRM and not in New ERP/).waitFor();
+    assert.equal(await form.getByLabel('Name', { exact: true }).inputValue(), 'What CRM into ERP found missing from Old CRM');
+    await form.getByLabel('legacy_id').locator('option', { hasText: 'A pattern' }).waitFor({ state: 'attached' });
+    await form.getByLabel('legacy_id').selectOption({ label: 'A pattern' });
+    await form.getByLabel('Pattern').fill('A-{cust_no}');
+    await form.getByRole('button', { name: 'Fill those with the same name' }).click();
+    await form.getByRole('button', { name: 'Preview the first records' }).click();
+    const preview = form.getByRole('table', { name: 'Preview' });
+    await preview.waitFor();
+    assert.deepEqual((await preview.getByRole('row').allInnerTexts()).slice(1).map((r) => r.split(/\s+/)[0]).sort(), ['o100', 'o50'], 'only the missing ones');
+    await shot(page, 'loads-missing-form');
+    await form.getByRole('button', { name: 'Ask for the load' }).click();
+    await page.getByRole('heading', { level: 1, name: 'What CRM into ERP found missing from Old CRM' }).waitFor({ timeout: 15_000 }).catch(async (e: unknown) => {
+      throw new Error(`${String(e)}\n${page.url()}\n${(await page.locator('body').innerText()).slice(0, 2500)}`);
+    });
+    await page.getByText('Waiting for approval').first().waitFor({ timeout: 30_000 });
+    const made = (await gateway.call(getBulkLoad, { params: { loadId: new URL(page.url()).searchParams.get('load')! } }, cell.as(root)));
+    assert.equal(made.recordsCounted, 2);
+    for (const who of approvers) {
+      await gateway.call(decideApproval, { params: { chainId: made.approvalChainId! }, body: { decision: 'approved', diffHash: made.documentHash! } }, cell.as(who)).catch(() => undefined);
+    }
+    await page.getByRole('button', { name: 'Start the load' }).click({ timeout: 30_000 });
+    await page.getByText('Every record was written').waitFor({ timeout: 60_000 });
+    await page.getByText('Old CRM: only the records its check found missing').waitFor();
+    assert.equal(NEW.length, 120);
+    await shot(page, 'loads-missing-done');
     assert.deepEqual(problems, []);
   });
 });

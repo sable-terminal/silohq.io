@@ -8,6 +8,7 @@
 import { useMemo, useState, type FormEvent } from 'react';
 import type { Input, Output } from '../../api/client.api.ts';
 import { Badge, Status } from '../../components/badge.component.tsx';
+import Link from 'next/link';
 import { Banner } from '../../components/banner.component.tsx';
 import { Button } from '../../components/button.component.tsx';
 import { ConfirmDialog, Dialog } from '../../components/dialog.component.tsx';
@@ -471,6 +472,14 @@ function Report({ run, check }: { run: Run; check: Check }) {
           ]} />
           {d.different > 0 ? (
             <p className={styles.muted}>Arrived different, by field: {check.definition.compare.map((c, i) => `${c.label} ${formatNumber(d.byField[i] ?? 0)}`).join(', ')}.</p>
+          ) : null}
+          {d.onlyOld > 0 ? (
+            <Banner tone="info" title={`${formatNumber(d.onlyOld)} not in ${check.definition.to.label}`}>
+              Once what kept them out is put right (a field the new system refused, say), load only those, from the system they are in:{' '}
+              {check.definition.from.map((side, i) => (
+                <span key={i}>{i > 0 ? ', ' : ''}<Link href={hrefWith('/connect/loads/', { new: 1, missingRun: run.id, side: i }) as never}>load the missing ones from {side.label}</Link></span>
+              ))}.
+            </Banner>
           ) : null}
           <Differences run={run} check={check} />
         </>

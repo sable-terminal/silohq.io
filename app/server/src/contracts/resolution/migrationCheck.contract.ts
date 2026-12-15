@@ -18,6 +18,7 @@ import { stepFilter } from '../connect/step.contract.ts';
 import { defineContract } from '../endpoint.contract.ts';
 
 const CALLERS = ['gateway'] as const;
+// ENG-558: a bulk load reads a check run (as its asker) to load only what the run found missing.
 
 /** A field of a connection's object, by the manifest's name. */
 const field = z.string().regex(/^[a-z][a-z0-9_]{0,62}$/, 'a field of the system\'s object');
@@ -220,7 +221,7 @@ export const listMigrationChecks = defineContract({
 });
 
 export const getMigrationCheck = defineContract({
-  service: 'resolution', name: 'getMigrationCheck', method: 'GET', path: '/v1/migration-checks/:checkId', callers: CALLERS,
+  service: 'resolution', name: 'getMigrationCheck', method: 'GET', path: '/v1/migration-checks/:checkId', callers: [...CALLERS, 'actions'],
   context: 'organisation', idempotency: 'none',
   params: checkId,
   response: migrationCheckView,
@@ -259,14 +260,14 @@ export const listMigrationCheckRuns = defineContract({
 });
 
 export const getMigrationCheckRun = defineContract({
-  service: 'resolution', name: 'getMigrationCheckRun', method: 'GET', path: '/v1/migration-check-runs/:runId', callers: CALLERS,
+  service: 'resolution', name: 'getMigrationCheckRun', method: 'GET', path: '/v1/migration-check-runs/:runId', callers: [...CALLERS, 'actions'],
   context: 'organisation', idempotency: 'none',
   params: runId,
   response: migrationCheckRunView,
 });
 
 export const listMigrationCheckDifferences = defineContract({
-  service: 'resolution', name: 'listMigrationCheckDifferences', method: 'GET', path: '/v1/migration-check-runs/:runId/differences', callers: CALLERS,
+  service: 'resolution', name: 'listMigrationCheckDifferences', method: 'GET', path: '/v1/migration-check-runs/:runId/differences', callers: [...CALLERS, 'actions'],
   context: 'organisation', idempotency: 'none',
   params: runId,
   query: z.strictObject({

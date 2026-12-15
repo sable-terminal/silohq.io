@@ -106,8 +106,27 @@ system, and every system Silo connects gains them through its manifest.
 - **Kept**: counts, and up to 100,000 records not written for certain with the target's reason (which may quote a
   value, as a receipt keeps values; deleted with the load). A migration check it names runs when it ends, as the
   person who asked, and the page links to what arrived.
-- **Not yet**: withdrawing what a load created (where the target deletes); loading only what a check found missing;
-  matching through resolution rather than a key.
+- **Not yet**: withdrawing what a load created (where the target deletes); matching through resolution rather than a key.
+
+## Loading only what a check found missing (ENG-558, 15 Dec)
+
+After a first load and its check, the records the check found in an old system and not the new one (the ones the new
+system refused, say) are loaded on their own, once what kept them out is put right, instead of loading everything again.
+
+- **Asked for from the check**: a run's report says how many are not in the new system and offers, for each old system,
+  "load the missing ones from" it. The load's form opens filled in: from that system, into the new one, the same check
+  to run when it ends, and a note that it takes only those. A person fills the fields as for any load.
+- **Checked as the person asking**: the run finished, of the check as it is now (one changed since asks for a new run),
+  with the load's source among its old systems and its target as the new one. The person reads the check's differences
+  as they read any check (every system it compares).
+- **Read by their identifiers**: in the order the check kept them, a page of identifiers at a time (a list filter of up
+  to 1,000, by the field the check named them by), within the load's own filters. Where it has got is the last
+  difference sent, so a restart carries on from there. Counted and approved as their number, not the source's.
+- **Said on its page**: "only the records its check found missing"; records the check listed that the system no longer
+  has (or that the filters leave out) as "No longer there"; and, where the check kept only some of what it found (more
+  than 100,000 differences), that the check should be run again after it.
+- Tests: tests/services/bulkLoads.test.ts (the 25 the ERP refused, put right, loaded on their own; the check then finds
+  none missing), app/web/tests/loads.test.ts (from the check's report to the load done, in a browser).
 
 ## D439: Silo's AI writes the bulk interface
 

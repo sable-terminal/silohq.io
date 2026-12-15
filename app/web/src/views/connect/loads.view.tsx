@@ -7,7 +7,7 @@
 // migration check it names.
 
 import Link from 'next/link';
-import { useMemo, useState, type FormEvent } from 'react';
+import { useEffect, useMemo, useState, type FormEvent } from 'react';
 import type { Input, Output } from '../../api/client.api.ts';
 import { Badge } from '../../components/badge.component.tsx';
 import { Banner } from '../../components/banner.component.tsx';
@@ -69,6 +69,8 @@ interface Draft {
   operation: 'create' | 'upsert';
   fills: Record<string, FieldFill>;
   checkId: string;
+  /** ENG-558: only what this check run found in the source and not the target. */
+  missingRun: string;
 }
 
 const emptyFill = (): FieldFill => ({ fill: 'empty', from: '', value: '', template: '', map: '' });
@@ -77,7 +79,7 @@ const mapOf = (text: string): Record<string, string> => Object.fromEntries(text.
 
 function definitionOf(d: Draft): Definition {
   return {
-    from: { label: d.from.label.trim(), connectionId: d.from.connectionId, object: d.from.object, key: d.from.key },
+    from: { label: d.from.label.trim(), connectionId: d.from.connectionId, object: d.from.object, key: d.from.key, ...(d.missingRun === '' ? {} : { missing: { checkRunId: d.missingRun } }) },
     to: { label: d.to.label.trim(), connectionId: d.to.connectionId, object: d.to.object },
     operation: d.operation,
     mapping: Object.entries(d.fills).filter(([, f]) => f.fill !== 'empty').map(([to, f]) => ({
@@ -103,13 +105,29 @@ function useObjects(connectionId: string, object: string) {
 
 function LoadEditor({ onClose }: { onClose: () => void }) {
   const say = useToast();
-  const [, set] = useParams();
+  const [params, set] = useParams();
   const create = useMutation('createBulkLoad', { invalidates: ['listBulkLoads'] });
   const preview = useMutation('previewBulkLoad');
   const checks = useQuery('listMigrationChecks', {}, { staleMs: 60_000 });
   const [d, setD] = useState<Draft>({
     name: '', from: { label: 'Old system', connectionId: '', object: '', key: '' }, to: { label: 'New system', connectionId: '', object: '' }, operation: 'create', fills: {}, checkId: '',
+    missingRun: '',
   });
+  // ENG-558: asked from a check's report, the load takes what its run found missing: from that system, into the new one.
+  const missingRun = params.get('missingRun');
+  const side = Number(params.get('side') ?? '0');
+  const run = useQuery('getMigrationCheckRun', missingRun === null ? null : { params: { runId: missingRun } });
+  const check = useQuery('getMigrationCheck', run.data === undefined ? null : { params: { checkId: run.data.checkId } });
+  useEffect(() => {
+    const c = check.data;
+    const old = c?.definition.from[side];
+    if (c === undefined || old === undefined || missingRun === null) return;
+    setD((x) => (x.missingRun !== '' ? x : {
+      ...x, name: x.name || `What ${c.name} found missing from ${old.label}`,
+      from: { label: old.label, connectionId: old.connectionId, object: old.object, key: old.key },
+      to: { label: c.definition.to.label, connectionId: c.definition.to.connectionId, object: c.definition.to.object }, checkId: c.id, missingRun,
+    }));
+  }, [check.data, side, missingRun]);
   const from = useObjects(d.from.connectionId, d.from.object);
   const to = useObjects(d.to.connectionId, d.to.object);
   const sourceFields = from.fields.map((f) => ({ value: f.name, label: f.name }));
@@ -131,8 +149,8 @@ function LoadEditor({ onClose }: { onClose: () => void }) {
     const r = await create.run({ body: { name: d.name.trim(), definition: definitionOf(d) } });
     if (r.ok) {
       say('Asked for. Silo counts it, then it waits for approval: you are told on its page.');
-      set({ load: r.data.id, new: undefined });
-      onClose();
+      // One change of the address: the form closes (new) as its load opens; closing it separately would undo the load.
+      set({ load: r.data.id, new: undefined, missingRun: undefined, side: undefined });
     }
   };
 
@@ -141,15 +159,24 @@ function LoadEditor({ onClose }: { onClose: () => void }) {
       description="Name where the records come from and go, and how each field of the new record is filled. Silo counts them, then the load waits for approval as one write of all of them.">
       <form onSubmit={submit} className={styles.form}>
         <TextField label="Name" required maxLength={200} value={d.name} onChange={(e) => setD({ ...d, name: e.target.value })} placeholder="Customers into the new ERP" />
+        {d.missingRun !== '' && check.data !== undefined ? (
+          <Banner tone="info" title="Only what the check found missing"
+            action={<Button size="sm" variant="ghost" onClick={() => setD({ ...d, missingRun: '' })}>Load every record instead</Button>}>
+            The records {check.data.name} found in {d.from.label} and not in {d.to.label}{run.data?.finishedAt ? <>, on its run <Time value={run.data.finishedAt} /></> : null}.
+            They are read by their identifiers, within any filters, and the check runs again when the load ends.
+            {run.data !== undefined && run.data.differencesFound > run.data.differencesKept ? ' The check kept only some of what it found: run it again after this load to find the rest.' : ''}
+          </Banner>
+        ) : null}
+        {missingRun !== null && (run.status === 'error' || check.status === 'error') ? <ErrorMessage error={run.error ?? check.error} /> : null}
         <Section title="From" description="The system the records are read from, in order of a key, a page at a time.">
           <Panel>
             <div className={styles.form}>
               <div className={styles.split}>
                 <SelectField label="Connection" required value={d.from.connectionId} placeholder="Choose a connection"
                   options={from.connections.map((c) => ({ value: c.id, label: `${c.name} (${c.provider})` }))}
-                  onChange={(e) => setD({ ...d, from: { ...d.from, connectionId: e.target.value, object: '', key: '', label: from.connections.find((c) => c.id === e.target.value)?.name ?? d.from.label } })} />
+                  onChange={(e) => setD({ ...d, missingRun: '', from: { ...d.from, connectionId: e.target.value, object: '', key: '', label: from.connections.find((c) => c.id === e.target.value)?.name ?? d.from.label } })} />
                 <SelectField label="Records" required value={d.from.object} placeholder={d.from.connectionId === '' ? 'Choose a connection first' : 'Choose what to load'}
-                  options={from.objects.map((o) => ({ value: o.name, label: o.label ?? o.name }))} onChange={(e) => setD({ ...d, from: { ...d.from, object: e.target.value, key: '' } })} />
+                  options={from.objects.map((o) => ({ value: o.name, label: o.label ?? o.name }))} onChange={(e) => setD({ ...d, missingRun: '', from: { ...d.from, object: e.target.value, key: '' } })} />
               </div>
               <SelectField label="Read in order of" required value={d.from.key} placeholder="Choose a field" options={sourceFields}
                 hint="A field every record has, such as its number: the load keeps the last one it sent, so it can carry on from there." onChange={(e) => setD({ ...d, from: { ...d.from, key: e.target.value } })} />
@@ -329,11 +356,17 @@ function LoadPage({ loadId }: { loadId: string }) {
       ) : null}
       <Figures label="Where it has got" items={[
         ['Records', total === null ? '—' : formatNumber(total)], ['Written', formatNumber(p.applied)], ['Failed', formatNumber(p.failed)], ['Unknown', formatNumber(p.unknown)],
+        ...(l.missing !== null && l.missing.gone > 0 ? [['No longer there', formatNumber(l.missing.gone)] as [string, string]] : []),
       ]} />
+      {l.missing !== null && l.missing.gone > 0 ? (
+        <p className={styles.muted}>{formatNumber(l.missing.gone)} of the records the check found missing are no longer in {l.definition.from.label}, or its filters leave them out: they were not loaded.</p>
+      ) : null}
+      {l.missing?.partial === true ? <Banner tone="warn" title="Some missing records were not listed">The check kept only some of what it found. Run it again after this load to find the rest.</Banner> : null}
       {l.status === 'running' ? <Loading label={`Loading: ${formatNumber(p.sent)} of ${formatNumber(total)} sent`} /> : null}
       <Panel>
         <Properties items={[
-          ['From', `${l.definition.from.label}, in order of ${l.definition.from.key}`], ['Into', `${l.definition.to.label}, ${VIA[l.via]}`],
+          ['From', l.definition.from.missing !== undefined ? `${l.definition.from.label}: only the records its check found missing` : `${l.definition.from.label}, in order of ${l.definition.from.key}`],
+          ['Into', `${l.definition.to.label}, ${VIA[l.via]}`],
           ['Each record', l.definition.operation === 'upsert' ? 'Created, or updated where it is already there' : 'Created as new'],
           ['Asked for', <Time key="c" value={l.createdAt} exact />], l.finishedAt !== null ? ['Finished', <Time key="f" value={l.finishedAt} exact />] : null,
         ]} />
@@ -378,7 +411,7 @@ export function BulkLoads() {
           ]} />
         )}
       </QueryView>
-      {params.get('new') === '1' ? <LoadEditor onClose={() => set({ new: undefined })} /> : null}
+      {params.get('new') === '1' ? <LoadEditor onClose={() => set({ new: undefined, missingRun: undefined, side: undefined })} /> : null}
     </Page>
   );
 }
