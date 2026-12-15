@@ -106,7 +106,8 @@ system, and every system Silo connects gains them through its manifest.
 - **Kept**: counts, and up to 100,000 records not written for certain with the target's reason (which may quote a
   value, as a receipt keeps values; deleted with the load). A migration check it names runs when it ends, as the
   person who asked, and the page links to what arrived.
-- **Not yet**: matching through resolution rather than a key.
+- **Since built**: loading only what a check found missing (ENG-558), withdrawing what a load created (ENG-557), and
+  finding what is already in the new system through the organisation model (ENG-559), below.
 
 ## Loading only what a check found missing (ENG-558, 15 Dec)
 
@@ -197,3 +198,29 @@ into a connector it wrote can pass its write test). Spec amendment: docs/siloSpe
   `DELETE /crm/v3/objects/contacts/{identifier}`, each body putting values under `properties` by HubSpot's names
   (firstname, lastname, mobilephone), and the write scope `crm.objects.contacts.write` beside the read one; then the
   batch create (D439). Not yet tried by a write test against a live HubSpot account.
+
+## Finding what is already there, through the organisation model (ENG-559, 15 Dec)
+
+Two companies' systems hold many of the same customers under different keys. A load from the second must not create a
+customer the new system already holds from the first.
+
+- **Asked for on the form**: for a load that creates, "If it is already in the new system": created anyway (as before),
+  updated there, or left as it is.
+- **The same thing, as Silo already knows it**: an object type of the organisation model that both systems' records
+  belong to (resolvable), each of its match keys mapped in both. Refused, saying why, where there is none, a match key is
+  not read from both, or (to update) the new system does not update.
+- **Read once, as it starts**: the new system's records, in order of their identifier, a page at a time, each resolved by
+  the resolution service (its normalisations and confirmed rules, the entity graph written as for any read) and kept by
+  the Silo object it is (`action.bulk_load_matches`; identifiers only, deleted with the load). A stop before it finishes
+  reads it again. Each page of the old system's records is resolved the same way: a record that is an object the new
+  system holds is updated there (its ordinary partial update, before the page's new records are sent, so a restart
+  updates it again rather than creating it) or left as it is; the rest are created.
+- **Counted apart**: how many the new system held when it started, how many were updated, how many left. Only records
+  it created are kept for a withdrawal: one it updated is never deleted by withdrawing the load.
+- **Limits**: what the new system gains after the load starts is not in its index (a second load reads it again); two
+  records of the old system that are one object, in the same load, are both created; a new system that cannot sort by
+  its identifier is read within the engine's bound, and a load past it stops, saying so. A migration check still matches
+  by key; matching a check's records through the organisation model would follow.
+- Tests: tests/services/bulkLoads.test.ts (nine customers already in the ERP by email updated in place, a new one
+  created, then all ten left; none twice), app/web/tests/loads.test.ts (chosen on the form, left as they were, only what
+  the ERP lacked created, in a browser).

@@ -72,6 +72,8 @@ interface Draft {
   checkId: string;
   /** ENG-558: only what this check run found in the source and not the target. */
   missingRun: string;
+  /** ENG-559: a record already in the new system as the same thing (through the organisation model): updated, left, or created anyway. */
+  match: '' | 'update' | 'skip';
 }
 
 const emptyFill = (): FieldFill => ({ fill: 'empty', from: '', value: '', template: '', map: '' });
@@ -83,6 +85,7 @@ function definitionOf(d: Draft): Definition {
     from: { label: d.from.label.trim(), connectionId: d.from.connectionId, object: d.from.object, key: d.from.key, ...(d.missingRun === '' ? {} : { missing: { checkRunId: d.missingRun } }) },
     to: { label: d.to.label.trim(), connectionId: d.to.connectionId, object: d.to.object },
     operation: d.operation,
+    ...(d.match !== '' && d.operation === 'create' ? { match: { found: d.match } } : {}),
     mapping: Object.entries(d.fills).filter(([, f]) => f.fill !== 'empty').map(([to, f]) => ({
       to, ...(f.fill === 'from' ? { from: f.from } : f.fill === 'template' ? { template: f.template } : { value: f.value }),
       ...(f.fill === 'from' || f.fill === 'template' ? { map: mapOf(f.map) } : {}),
@@ -112,7 +115,7 @@ function LoadEditor({ onClose }: { onClose: () => void }) {
   const checks = useQuery('listMigrationChecks', {}, { staleMs: 60_000 });
   const [d, setD] = useState<Draft>({
     name: '', from: { label: 'Old system', connectionId: '', object: '', key: '' }, to: { label: 'New system', connectionId: '', object: '' }, operation: 'create', fills: {}, checkId: '',
-    missingRun: '',
+    missingRun: '', match: '',
   });
   // ENG-558: asked from a check's report, the load takes what its run found missing: from that system, into the new one.
   const missingRun = params.get('missingRun');
@@ -197,6 +200,11 @@ function LoadEditor({ onClose }: { onClose: () => void }) {
               </div>
               <SelectField label="Each record is" value={d.operation} onChange={(e) => setD({ ...d, operation: e.target.value as Draft['operation'] })}
                 options={[{ value: 'create', label: 'Created as new' }, { value: 'upsert', label: 'Created, or updated where its identifier is already there' }]} />
+              {d.operation === 'create' ? (
+                <SelectField label="If it is already in the new system" value={d.match} onChange={(e) => setD({ ...d, match: e.target.value as Draft['match'] })}
+                  hint="Silo finds the same thing through your organisation model (an object type that holds both systems' records, by its match keys), as Explore does."
+                  options={[{ value: '', label: 'Created anyway' }, { value: 'update', label: 'Updated there' }, { value: 'skip', label: 'Left as it is' }]} />
+              ) : null}
             </div>
           </Panel>
         </Section>
@@ -369,18 +377,23 @@ function LoadPage({ loadId }: { loadId: string }) {
         <Banner tone={p.failed + p.unknown === 0 ? 'ok' : 'warn'}
           title={p.failed + p.unknown === 0 ? (out ? 'Every record was withdrawn' : 'Every record was written') : (out ? 'Done, with records not deleted' : 'Done, with records not written')}>
           {formatNumber(p.applied)} {written.toLowerCase()}{p.failed > 0 ? `, ${formatNumber(p.failed)} failed` : ''}{p.unknown > 0 ? `, ${formatNumber(p.unknown)} unknown` : ''}.
+          {l.matched !== null && l.matched.updated > 0 ? ` ${formatNumber(l.matched.updated)} of them were already there, and updated.` : ''}
+          {l.matched !== null && l.matched.skipped > 0 ? ` ${formatNumber(l.matched.skipped)} were already there, and left as they were.` : ''}
           {l.checkRunId !== null && l.definition.checkId !== undefined ? <> <Link href={hrefWith('/connect/migration/', { check: l.definition.checkId, run: l.checkRunId })}>See what arrived</Link></> : null}
         </Banner>
       ) : null}
       <Figures label="Where it has got" items={[
         ['Records', total === null ? '—' : formatNumber(total)], [written, formatNumber(p.applied)], ['Failed', formatNumber(p.failed)], ['Unknown', formatNumber(p.unknown)],
         ...(l.missing !== null && l.missing.gone > 0 ? [['No longer there', formatNumber(l.missing.gone)] as [string, string]] : []),
+        ...(l.matched !== null ? [[l.definition.match?.found === 'skip' ? 'Already there, left' : 'Already there, updated',
+          formatNumber(l.definition.match?.found === 'skip' ? l.matched.skipped : l.matched.updated)] as [string, string]] : []),
       ]} />
       {l.missing !== null && l.missing.gone > 0 ? (
         <p className={styles.muted}>{formatNumber(l.missing.gone)} of the records the check found missing are no longer in {l.definition.from.label}, or its filters leave them out: they were not loaded.</p>
       ) : null}
       {l.missing?.partial === true ? <Banner tone="warn" title="Some missing records were not listed">The check kept only some of what it found. Run it again after this load to find the rest.</Banner> : null}
-      {l.status === 'running' ? <Loading label={out ? `Withdrawing: ${formatNumber(p.sent)} of ${formatNumber(total)} deleted` : `Loading: ${formatNumber(p.sent)} of ${formatNumber(total)} sent`} /> : null}
+      {l.status === 'running' ? <Loading label={out ? `Withdrawing: ${formatNumber(p.sent)} of ${formatNumber(total)} deleted`
+        : l.stage === 'matching' ? `Reading what is already in ${l.definition.to.label}, to find the same things there` : `Loading: ${formatNumber(p.sent)} of ${formatNumber(total)} sent`} /> : null}
       <Panel>
         <Properties items={[
           ...(out ? [['From', `${l.definition.to.label}: each record its load created there`] as [string, string]] : [
@@ -388,6 +401,7 @@ function LoadPage({ loadId }: { loadId: string }) {
             ['Into', `${l.definition.to.label}, ${VIA[l.via]}`] as [string, string],
           ]),
           ['Each record', out ? `Deleted from ${l.definition.to.label}, one at a time through its own delete` : l.definition.operation === 'upsert' ? 'Created, or updated where it is already there' : 'Created as new'],
+          ...(l.definition.match !== undefined && !out ? [['Already in the new system', `Found through the organisation model, and ${l.definition.match.found === 'update' ? 'updated there' : 'left as it is'}`] as [string, string]] : []),
           ['Asked for', <Time key="c" value={l.createdAt} exact />], l.finishedAt !== null ? ['Finished', <Time key="f" value={l.finishedAt} exact />] : null,
         ]} />
       </Panel>
@@ -404,6 +418,7 @@ function LoadPage({ loadId }: { loadId: string }) {
         <p>
           Each of the {formatNumber(l.created)} records it created in {l.definition.to.label} is deleted there, however it has changed since, through{' '}
           {l.definition.to.label}&apos;s own delete. It is approved as one write, as the load was, and started by a person; nothing is deleted before then.
+          {l.matched !== null && l.matched.updated > 0 ? ` The ${formatNumber(l.matched.updated)} it found already there and updated are not deleted, and stay as updated.` : ''}
         </p>
       </ConfirmDialog>
       <ConfirmDialog open={stopping} onClose={() => setStopping(false)} title={`Stop ${l.name}?`} confirmLabel="Stop it" tone="danger" onConfirm={async () => {

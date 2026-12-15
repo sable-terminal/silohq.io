@@ -19162,6 +19162,22 @@ comment on table action.bulk_load_created is
 select platform.enable_tenant_rls('action.bulk_load_created');
 grant select, insert, delete on action.bulk_load_created to silo_app;
 
+-- ENG-559: a load that matches through resolution, the new system's records by the Silo object each is (as the organisation
+-- model's match keys resolve it), read when the load starts: a record of the old system that is the same object is
+-- updated there, or left as it is, rather than created again. Identifiers only, never a value; deleted with the load.
+create table action.bulk_load_matches (
+  organisation_id uuid not null references iam.organisations (id),
+  load_id         uuid not null,
+  silo_object_id  uuid not null,
+  identifier      text not null check (char_length(identifier) between 1 and 500),
+  primary key (organisation_id, load_id, silo_object_id),
+  foreign key (organisation_id, load_id) references action.bulk_loads (organisation_id, id) on delete cascade
+);
+comment on table action.bulk_load_matches is
+  'A matching bulk load''s target records by Silo object (ENG-559): the identifier to update instead of creating again.';
+select platform.enable_tenant_rls('action.bulk_load_matches');
+grant select, insert, delete on action.bulk_load_matches to silo_app;
+
 -- Loads waiting on their approval chain, across the cell, for the watcher that moves them on (D438). Identifiers only.
 create function action.bulk_loads_awaiting(p_limit integer)
   returns table (organisation_id uuid, id uuid)

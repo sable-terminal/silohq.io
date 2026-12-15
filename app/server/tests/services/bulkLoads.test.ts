@@ -17,6 +17,8 @@ import {
 import { decideApproval, getChain } from '../../src/contracts/approvals/approval.contract.ts';
 import { changeConnectionStatus, createConnection, setConnectionSecrets } from '../../src/contracts/connect-registry/connection.contract.ts';
 import { createConnector, createManifestVersion } from '../../src/contracts/connect-registry/connector.contract.ts';
+import { putObjectType } from '../../src/contracts/ontology/element.contract.ts';
+import { approveProposal, mergeProposal, openBranch, submitProposal } from '../../src/contracts/ontology/proposal.contract.ts';
 import { grantConnection } from '../../src/contracts/policy/governance.contract.ts';
 import { createMigrationCheck, getMigrationCheckRun, listMigrationCheckDifferences } from '../../src/contracts/resolution/migrationCheck.contract.ts';
 import type { ServiceClient } from '../../src/infra/serviceClient.infra.ts';
@@ -25,6 +27,7 @@ import { service as approvalsService } from '../../src/routes/approvals/index.ro
 import { service as conformanceService } from '../../src/routes/conformance/index.route.ts';
 import { runWriteClass } from '../../src/contracts/conformance/writeClass.contract.ts';
 import { createConnectRuntimeService } from '../../src/routes/connect-runtime/index.route.ts';
+import { service as ontologyService } from '../../src/routes/ontology/index.route.ts';
 import { service as resolutionService } from '../../src/routes/resolution/index.route.ts';
 import { mapRecord } from '../../src/services/actions/bulkLoads.service.ts';
 import { parseDelimitedRecords } from '../../src/utils/delimited.util.ts';
@@ -159,6 +162,12 @@ before(async () => {
         return reply(201, { id });
       }
       const one = /^\/erp\/customers\/(e\d+)$/.exec(url.pathname);
+      if (one !== null && req.method === 'PATCH') {
+        const found = [...ERP.values()].find((r) => r['id'] === one[1]);
+        if (found === undefined) return reply(404, {});
+        Object.assign(found, JSON.parse(raw) as Rec);
+        return reply(200, { id: one[1] });
+      }
       if (one !== null && req.method === 'DELETE') {
         const found = [...ERP.entries()].find(([, r]) => r['id'] === one[1]);
         if (found === undefined) return reply(404, {});
@@ -211,6 +220,8 @@ before(async () => {
 
   cell = await createConnectCell();
   await cell.start(createConnectRuntimeService(), 'connect-runtime', 'test_app');
+  // ENG-559: the organisation model a matching load finds the same customer by (before resolution, which reads it).
+  await cell.start(ontologyService, 'ontology', 'test_app');
   await cell.start(resolutionService, 'resolution', 'test_app');
   // D439: the write test, which tries a bulk interface before a load may use it.
   await cell.start(conformanceService, 'conformance', 'test_app');
@@ -233,6 +244,7 @@ before(async () => {
     source: { kind: 'rest', request: { method: 'GET', path: '/erp/customers', query: {} }, records: { jsonata: 'results' } }, pushdown: keyed_read('legacy_id', 'id'),
     writes: {
       create: { request: { method: 'POST', path: '/erp/customers', query: {}, headers: {} }, result: { jsonata: 'id' } },
+      update: { request: { method: 'PATCH', path: '/erp/customers/{identifier}', query: {}, headers: {} } },
       delete: { request: { method: 'DELETE', path: '/erp/customers/{identifier}', query: {}, headers: {} } },
       bulk: {
         operations: ['create'], size: 1_000,
@@ -485,4 +497,58 @@ test('ENG-557: what a load created, withdrawn: counted, approved as one write, d
   const after = await gateway.call(getBulkLoad, { params: { loadId: missingLoadId } }, cell.as(root));
   assert.deepEqual(after.withdrawal, { id: asked.id, status: 'completed' });
   await assert.rejects(gateway.call(startBulkLoad, { params: { loadId: missingLoadId } }, cell.as(root)), { code: 'load.withdrawn' });
+});
+
+test('ENG-559: matched through the organisation model: a customer already in the ERP (by email) is updated there, or left as it is; a new one is created', async () => {
+  // The organisation model: a customer is the same in the old CRM and the new ERP by their email.
+  const branch = await gateway.call(openBranch, { body: { name: 'customers' } }, keyed(approver));
+  const m = (connectionId: string, fieldPath: string) => ({ connectionId, sourceObject: 'customers', fieldPath });
+  await gateway.call(putObjectType, { params: { branchId: branch.id, apiName: 'customer' }, body: {
+    displayName: 'Customer', pluralName: 'Customers',
+    contributingObjects: [{ connectionId: crm, sourceObject: 'customers', identifierFieldPath: 'id' }, { connectionId: erp, sourceObject: 'customers', identifierFieldPath: 'id' }],
+    properties: [
+      { apiName: 'name', displayName: 'Name', dataType: 'string', mappings: [m(crm, 'name'), m(erp, 'name')] },
+      { apiName: 'email', displayName: 'Email', dataType: 'string', mappings: [m(crm, 'email'), m(erp, 'email')] },
+    ],
+    title: 'name', matchKeys: [{ property: 'email', normalisation: 'value.trim()' }],
+  } as never }, keyed(approver));
+  const proposal = await gateway.call(submitProposal, { params: { branchId: branch.id }, body: { title: 'Customers' } }, keyed(approver));
+  await gateway.call(approveProposal, { params: { proposalId: proposal.id }, body: { permission: 'ontology.confirm' } }, cell.as(root));
+  await gateway.call(mergeProposal, { params: { proposalId: proposal.id } }, keyed(root));
+
+  // One customer the ERP has never had; nine it has (loaded earlier, the same email).
+  CRM.push({ id: 'c-new', cust_no: '009999', name: 'Customer New', email: 'new@x.test', balance: 1, status: 'O' });
+  const definition = (found: 'update' | 'skip'): BulkLoadDefinitionInput => ({
+    from: { label: 'Old CRM', connectionId: crm, object: 'customers', key: 'cust_no',
+      filters: [{ field: 'cust_no', op: 'gte', value: '002491' }, { field: 'email', op: 'ne', value: 'none' }] },
+    to: { label: 'New ERP', connectionId: erp, object: 'customers' }, operation: 'create', match: { found },
+    mapping: [{ to: 'legacy_id', template: 'A-{cust_no}' }, { to: 'name', template: 'Renamed {name}' }, { to: 'email', from: 'email' }],
+  });
+  const before = ERP.size;
+  const run = async (found: 'update' | 'skip') => {
+    const made = await gateway.call(createBulkLoad, { body: { name: `Matched, ${found}`, definition: definition(found) } }, keyed(root));
+    const waiting = await until(made.id, (l) => l.status === 'awaiting_approval');
+    assert.equal(waiting.recordsCounted, 10);
+    await approve(waiting);
+    const done = await until(made.id, (l) => l.status === 'completed' || l.status === 'failed');
+    assert.equal(done.status, 'completed', String(done.failureCode));
+    return done;
+  };
+  const updated = await run('update');
+  assert.deepEqual(updated.matched, { indexed: before, updated: 9, skipped: 0 }, 'the ERP read and resolved as it started; the nine found there updated');
+  assert.deepEqual(updated.progress, { read: 10, sent: 10, applied: 10, failed: 0, unknown: 0 });
+  assert.equal(updated.created, 1, 'only the new one is kept as created: a withdrawal never deletes what was there before');
+  assert.equal(ERP.size, before + 1);
+  assert.equal(ERP.get('A-002491')?.['name'], 'Renamed Customer 2491', 'updated in place, not created again');
+  assert.equal(ERP.get('A-009999')?.['email'], 'new@x.test');
+
+  const skipped = await run('skip');
+  assert.deepEqual(skipped.matched, { indexed: before + 1, updated: 0, skipped: 10 }, 'every one of them is there now');
+  assert.equal(skipped.progress.applied, 0);
+  assert.equal(ERP.size, before + 1);
+
+  await assert.rejects(gateway.call(createBulkLoad, { body: { name: 'Nowhere to match', definition: {
+    from: { label: 'Old CRM', connectionId: crm, object: 'customers', key: 'cust_no' }, to: { label: 'Plain CRM', connectionId: plain, object: 'customers' },
+    operation: 'create', match: { found: 'skip' }, mapping: [{ to: 'name', from: 'name' }],
+  } } }, keyed(root)), (e: { code?: string }) => e.code === 'load.no_shared_type' || e.code === 'write.not_enabled');
 });

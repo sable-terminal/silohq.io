@@ -17,6 +17,9 @@
 // - ENG-557, withdrawn: a load that creates keeps each created record by the identifier the target gave it; a withdrawal is
 //   a load of its own, counted, approved and started as any, that deletes those records through the target's own delete,
 //   a page at a time from the last one deleted.
+// - ENG-559, matched through the organisation model: as it starts, the new system's records are read and resolved (an
+//   object type both systems' records belong to, by its match keys) and kept by the Silo object each is; each page of the
+//   old system's records is resolved the same way, and a record already there is updated there, or left as it is.
 
 import { createHash } from 'node:crypto';
 import { readObject } from '../../contracts/connect-runtime/read.contract.ts';
@@ -24,12 +27,15 @@ import { bulkWrite, prepareWrites, writeRecords } from '../../contracts/connect-
 import { manifestForConnection, type Manifest, type ManifestObject } from '../../contracts/connect/manifest.contract.ts';
 import type { StepFilter } from '../../contracts/connect/step.contract.ts';
 import { bulkLoadDefinition, type BulkLoadDefinition, type BulkLoadView, type LoadMapping } from '../../contracts/actions/bulkLoad.contract.ts';
+import { getManifest } from '../../contracts/ontology/manifest.contract.ts';
 import { resolveAccess } from '../../contracts/policy/decision.contract.ts';
+import { resolveRecords } from '../../contracts/resolution/resolve.contract.ts';
 import { getMigrationCheck, getMigrationCheckRun, listMigrationCheckDifferences, runMigrationCheck } from '../../contracts/resolution/migrationCheck.contract.ts';
 import { inTransaction, type RequestContext } from '../../infra/postgres.infra.ts';
 import type { BulkLoad } from '../../models/action/bulkLoad.model.ts';
 import {
-  approvalChainConnectionRepo, approvalChainRepo, approvalPolicyRepo, approvalStepRepo, bulkLoadCreatedRepo, bulkLoadOutcomeRepo, bulkLoadRepo, policyFloorRepo,
+  approvalChainConnectionRepo, approvalChainRepo, approvalPolicyRepo, approvalStepRepo, bulkLoadCreatedRepo, bulkLoadMatchRepo, bulkLoadOutcomeRepo, bulkLoadRepo,
+  policyFloorRepo,
 } from '../../repos/action/index.repo.ts';
 import { conformanceRunRepo } from '../../repos/connect/index.repo.ts';
 import { resourceMarkingRepo } from '../../repos/gov/index.repo.ts';
@@ -51,7 +57,10 @@ const JOB_KIND = 'bulk_load';
 const MAX_AT_KEY = 10_000;
 
 type Via = BulkLoadView['via'];
-type Progress = BulkLoadView['progress'] & { via?: Via; noKey?: number; gone?: number; partial?: boolean; created?: number; unnamed?: number };
+type Progress = BulkLoadView['progress'] & {
+  via?: Via; noKey?: number; gone?: number; partial?: boolean; created?: number; unnamed?: number;
+  indexed?: number; indexDone?: boolean; updated?: number; skipped?: number;
+};
 
 /**
  * Where a load has got: the last key loaded and the records of that key already sent, or (a load of what a check found
@@ -66,6 +75,8 @@ interface Cursor {
 
 /** Identifiers read at once by a list filter (a step's in takes at most 1,000). */
 const IN_LIST = 1_000;
+/** ENG-559: the new system's records read and resolved at once, building a matching load's index (resolution takes 5,000). */
+const INDEX_PAGE = 2_000;
 
 // ----------------------------------------------------------------------------- mapping
 
@@ -135,6 +146,8 @@ interface Resolved {
   targetId: string | undefined;
   /** ENG-558: the check run whose missing records are loaded, the source's side in it, and the field they are named by. */
   missing: { runId: string; side: number; field: string; numeric: boolean; partial: boolean } | undefined;
+  /** ENG-559: the object type both systems' records belong to, its match keys by each system's field, and the target's identifier. */
+  match: { typeId: string; versionId: string; found: 'update' | 'skip'; keys: { identityId: string; source: string; target: string }[]; targetIdentifier: string } | undefined;
 }
 
 export function createBulkLoads(deps: WriteBackDeps & { wake?: () => void }): BulkLoads {
@@ -159,7 +172,9 @@ export function createBulkLoads(deps: WriteBackDeps & { wake?: () => void }): Bu
     if (targetObject === undefined) throw invalid('to.object', `${d.to.label} has no "${d.to.object}"`, 'load.object_unknown');
     const identifier = d.from.identifier ?? (sourceObject.identifier.length === 1 ? sourceObject.identifier[0]! : d.from.key);
     const missing = d.from.missing === undefined ? undefined : await missingOf(ctx, d, sourceObject);
-    const reads = [...new Set([d.from.key, identifier, ...mappingReads(d.mapping), ...d.from.filters.map((f) => f.field), ...(missing === undefined ? [] : [missing.field])])];
+    const match = d.match === undefined ? undefined : await matchOf(ctx, d, sourceObject, targetObject);
+    const reads = [...new Set([d.from.key, identifier, ...mappingReads(d.mapping), ...d.from.filters.map((f) => f.field), ...(missing === undefined ? [] : [missing.field]),
+      ...(match === undefined ? [] : match.keys.map((k) => k.source))])];
     for (const f of reads) {
       if (!sourceObject.fields.some((x) => x.name === f)) throw invalid('from', `${d.from.label} has no field "${f}" in ${d.from.object}`, 'load.field_unknown');
     }
@@ -190,7 +205,9 @@ export function createBulkLoads(deps: WriteBackDeps & { wake?: () => void }): Bu
       : targetManifest.protocol.kind === 'sql' ? Math.min(targetObject.writes!.bounds.maxRows, 1_000) : Math.min(targetObject.writes!.bounds.maxRows, 200);
     // As the person asking: the source read, every field the load reads in full, the target written.
     const access = await deps.services.call(resolveAccess, {
-      body: { connections: [d.from.connectionId, d.to.connectionId], fields: reads.map((path) => ({ connectionId: d.from.connectionId, path })) },
+      body: { connections: [d.from.connectionId, d.to.connectionId], fields: [...reads.map((path) => ({ connectionId: d.from.connectionId, path })),
+        // ENG-559: the new system's match keys and identifier, read to find what is already there.
+        ...(match === undefined ? [] : [...new Set([match.targetIdentifier, ...match.keys.map((k) => k.target)])].map((path) => ({ connectionId: d.to.connectionId, path })))] },
     }, callOptions(ctx));
     const of = (id: string) => access.connections.find((c) => c.id === id)?.access ?? 'none';
     if (access.decision !== 'allow' || of(d.from.connectionId) === 'none') {
@@ -206,8 +223,91 @@ export function createBulkLoads(deps: WriteBackDeps & { wake?: () => void }): Bu
     return {
       source: { connectionId: d.from.connectionId, object: sourceObject, owningScopeId: source.connection.owningScopeId },
       target: { connectionId: d.to.connectionId, object: targetObject, manifest: targetManifest, owningScopeId: target.connection.owningScopeId, writesEnabled: target.connection.writesEnabled },
-      identifier, reads, via, chunk, targetId, missing,
+      identifier, reads, via, chunk, targetId, missing, match,
     };
+  }
+
+  /**
+   * ENG-559: how a load finds what is already in the new system: the object type both systems' records belong to (resolvable,
+   * the organisation's model), each of its match keys mapped in both, and the target's identifier; the target updating where
+   * a record found there is to be updated.
+   */
+  async function matchOf(ctx: Context, d: BulkLoadDefinition, sourceObject: ManifestObject, targetObject: ManifestObject): Promise<NonNullable<Resolved['match']>> {
+    const fail = (message: string, code: string) => new AppError('validation', message, { code, details: { path: 'definition.match' } });
+    const manifest = await deps.services.call(getManifest, { query: {} }, callOptions(ctx));
+    const holds = (t: (typeof manifest.objectTypes)[number], connectionId: string, object: string) =>
+      t.contributingObjects.some((x) => x.connectionId === connectionId && x.sourceObject === object);
+    const type = manifest.objectTypes.find((t) => t.status === 'active' && t.resolutionClass === 'resolvable'
+      && holds(t, d.from.connectionId, d.from.object) && holds(t, d.to.connectionId, d.to.object));
+    if (type === undefined) {
+      throw fail(`no object type in your organisation model holds both ${d.from.label}'s ${d.from.object} and ${d.to.label}'s ${d.to.object}, so Silo cannot tell when a record is already there: add one, or load without matching`,
+        'load.no_shared_type');
+    }
+    if (type.matchKeys.length === 0) throw fail(`${type.displayName} has no match key to find the same thing by`, 'load.no_match_keys');
+    const fieldOf = (identityId: string, connectionId: string, object: string) => type.properties.find((p) => p.identityId === identityId)
+      ?.mappings.find((m) => m.connectionId === connectionId && m.sourceObject === object)?.fieldPath;
+    const keys = type.matchKeys.map((k) => ({
+      identityId: k.propertyIdentityId, source: fieldOf(k.propertyIdentityId, d.from.connectionId, d.from.object), target: fieldOf(k.propertyIdentityId, d.to.connectionId, d.to.object),
+      name: type.properties.find((p) => p.identityId === k.propertyIdentityId)?.displayName ?? 'a match key',
+    }));
+    for (const k of keys) {
+      if (k.source === undefined || k.target === undefined || !sourceObject.fields.some((f) => f.name === k.source) || !targetObject.fields.some((f) => f.name === k.target)) {
+        throw fail(`${type.displayName}'s ${k.name} is not read from both ${d.from.label} and ${d.to.label}, so the same thing cannot be found in both`, 'load.match_key_unmapped');
+      }
+    }
+    if (d.match!.found === 'update' && targetObject.writes?.update === undefined) {
+      throw fail(`${d.to.label} does not update ${d.to.object}: leave what is already there as it is, or load without matching`, 'load.target_cannot_update');
+    }
+    const targetIdentifier = type.contributingObjects.find((x) => x.connectionId === d.to.connectionId && x.sourceObject === d.to.object)!.identifierFieldPath;
+    return {
+      typeId: type.id, versionId: manifest.version.id, found: d.match!.found, targetIdentifier,
+      keys: keys.map((k) => ({ identityId: k.identityId, source: k.source!, target: k.target! })),
+    };
+  }
+
+  /** ENG-559: the Silo object each row is, by the type's match keys, as resolution finds it; undefined where it has no identifier. */
+  async function resolveRows(ctx: Context, m: NonNullable<Resolved['match']>, connectionId: string, object: string, side: 'source' | 'target',
+    rows: readonly { identifier: string; row: Record<string, unknown> }[]): Promise<(string | undefined)[]> {
+    const ids: (string | undefined)[] = new Array<string | undefined>(rows.length).fill(undefined);
+    const usable = rows.map((x, i) => ({ ...x, i })).filter((x) => x.identifier !== '');
+    for (let at = 0; at < usable.length; at += 5_000) {
+      const part = usable.slice(at, at + 5_000);
+      const out = await deps.services.call(resolveRecords, { body: {
+        objectTypeId: m.typeId, ontologyVersionId: m.versionId, properties: m.keys.map((k) => k.identityId),
+        sources: [{ connectionId, sourceObject: object, rows: part.map((x) => ({
+          identifier: x.identifier.slice(0, 1024), values: Object.fromEntries(m.keys.map((k) => [k.identityId, (x.row[k[side]] ?? null) as never])),
+        })) }],
+      } }, { ...callOptions(ctx), timeoutMs: 125_000 });
+      for (const o of out.objects) for (const r of o.rows) ids[part[r.row]!.i] = o.siloObjectId;
+    }
+    return ids;
+  }
+
+  /** ENG-559: the new system read whole, in order of its identifier, and each record kept by the Silo object it is. */
+  async function buildIndex(run: JobRun, l: BulkLoad, d: BulkLoadDefinition, m: NonNullable<Resolved['match']>): Promise<number> {
+    const ctx = run.ctx;
+    await run.stage('matching');
+    await inTransaction(pool(), ctx.request, (db) => bulkLoadMatchRepo.clear(db, l.id));
+    const fields = [...new Set([m.targetIdentifier, ...m.keys.map((k) => k.target)])];
+    let after: string | number | undefined;
+    let indexed = 0;
+    for (;;) {
+      run.signal.throwIfAborted();
+      const out = await deps.services.call(readObject, { body: { connectionId: d.to.connectionId, reason: 'query', step: {
+        object: d.to.object, fields, sort: [{ field: m.targetIdentifier, direction: 'asc' }], limit: INDEX_PAGE,
+        filters: [{ field: m.targetIdentifier, op: 'is_not_null' }, ...(after === undefined ? [] : [{ field: m.targetIdentifier, op: 'gt' as const, value: after }])],
+      } } }, { ...callOptions(ctx), timeoutMs: 125_000 });
+      if (out.rows.length === 0) break;
+      const rows = out.rows.map((row) => ({ identifier: text(row[m.targetIdentifier]), row }));
+      const ids = await resolveRows(ctx, m, d.to.connectionId, d.to.object, 'target', rows);
+      const pairs = rows.flatMap((x, i) => (ids[i] === undefined ? [] : [{ siloObjectId: ids[i]!, identifier: x.identifier.slice(0, 500) }]));
+      indexed += await inTransaction(pool(), ctx.request, (db) => bulkLoadMatchRepo.insertMany(db, l.organisationId, l.id, pairs));
+      const last = out.rows[out.rows.length - 1]![m.targetIdentifier];
+      if (typeof last !== 'string' && typeof last !== 'number') throw new AppError('validation', 'the new system\'s identifier is not text or a number', { code: 'load.key_not_orderable' });
+      after = last;
+      if (out.rows.length < INDEX_PAGE) break;
+    }
+    return indexed;
   }
 
   /**
@@ -305,6 +405,7 @@ export function createBulkLoads(deps: WriteBackDeps & { wake?: () => void }): Bu
       progress: { read: p.read, sent: p.sent, applied: p.applied, failed: p.failed, unknown: p.unknown },
       approvalChainId: l.approvalChainId, documentHash: l.recordsCounted === null ? null : bulkLoadDocument(l, Number(l.recordsCounted)).toString('hex'),
       missing: l.withdrawsLoadId !== null || definitionOf(l).from.missing === undefined ? null : { gone: p.gone ?? 0, partial: p.partial ?? false },
+      matched: l.withdrawsLoadId !== null || definitionOf(l).match === undefined ? null : { indexed: p.indexed ?? 0, updated: p.updated ?? 0, skipped: p.skipped ?? 0 },
       outcomesKept: l.outcomesKept, failureCode: l.failureCode, checkRunId: l.checkRunId, requestedBy: l.requestedBy,
       createdAt: l.createdAt, startedAt: l.startedAt, finishedAt: l.finishedAt,
     };
@@ -433,10 +534,12 @@ export function createBulkLoads(deps: WriteBackDeps & { wake?: () => void }): Bu
     const wait = bulkObject.writes?.bulk?.job?.wait;
 
     /** Keeps outcomes and where it got, in one transaction. */
-    const record = async (outcomes: { identifier: string; outcome: 'applied' | 'failed' | 'unknown'; reason: string | null; created?: string | null }[], next: Cursor) => {
+    const record = async (outcomes: { identifier: string; outcome: 'applied' | 'failed' | 'unknown'; reason: string | null; created?: string | null; updated?: boolean }[],
+      next: Cursor) => {
       const missed = outcomes.filter((o) => o.outcome !== 'applied');
-      // ENG-557: what a load that creates made, by the target's identifiers, for its withdrawal (an upsert's may have been there).
-      const made = d.operation === 'create' ? outcomes.filter((o) => o.outcome === 'applied') : [];
+      // ENG-557: what a load that creates made, by the target's identifiers, for its withdrawal (an upsert's may have been there;
+      // ENG-559: a record found already there and updated is not one it made).
+      const made = d.operation === 'create' ? outcomes.filter((o) => o.outcome === 'applied' && o.updated !== true) : [];
       const named = made.flatMap((o) => (typeof o.created === 'string' && o.created !== '' ? [o.created.slice(0, 500)] : []));
       const createdBefore = progress.created ?? 0;
       progress = {
@@ -475,6 +578,12 @@ export function createBulkLoads(deps: WriteBackDeps & { wake?: () => void }): Bu
       }), pending.next ?? { after: pending.after!, atKey: pending.atKey ?? [] });
     };
     if (cursor.pending !== undefined) await finishJob(cursor.pending);
+    // ENG-559: what is already in the new system, read and resolved once as it starts (again after a stop before it was done).
+    if (r.match !== undefined && progress.indexDone !== true) {
+      const indexed = await buildIndex(run, current, d, r.match);
+      progress = { ...progress, indexed, indexDone: true };
+      await inTransaction(pool(), ctx.request, (db) => bulkLoadRepo.update(db, current.id, { progress: progress as never }));
+    }
 
     type Outgoing = { identifier: string; ref: string; values: Record<string, unknown>; target?: string };
     const outgoing = (rows: readonly Record<string, unknown>[]): Outgoing[] => rows.map((row) => {
@@ -510,6 +619,35 @@ export function createBulkLoads(deps: WriteBackDeps & { wake?: () => void }): Bu
       }
     };
 
+    /**
+     * A page delivered: sent as it is, or (ENG-559) its records resolved first, those already in the new system updated
+     * there or left as they are, and the rest sent to be created.
+     */
+    const deliver = async (rows: readonly Record<string, unknown>[], next: Cursor) => {
+      const m = r.match;
+      if (m === undefined) return send(outgoing(rows), next);
+      const records = outgoing(rows);
+      const ids = await resolveRows(ctx, m, d.from.connectionId, d.from.object, 'source', records.map((x, i) => ({ identifier: x.identifier, row: rows[i]! })));
+      const known = await inTransaction(pool(), ctx.request, (db) => bulkLoadMatchRepo.lookup(db, current.id, ids.filter((x): x is string => x !== undefined)),
+        { readOnly: true });
+      const there: Outgoing[] = [];
+      const fresh: Outgoing[] = [];
+      records.forEach((x, i) => {
+        const target = ids[i] === undefined ? undefined : known.get(ids[i]!);
+        if (target === undefined) fresh.push(x);
+        else there.push({ ...x, target });
+      });
+      if (there.length > 0 && m.found === 'skip') progress = { ...progress, skipped: (progress.skipped ?? 0) + there.length };
+      if (there.length > 0 && m.found === 'update') {
+        const outcomes = await throughWrites(ctx, current, d, there, 'update_partial');
+        progress = { ...progress, updated: (progress.updated ?? 0) + outcomes.filter((o) => o.outcome === 'applied').length };
+        // Kept before the page's new records are sent: a restart updates these again (the same values), never creates them.
+        await record(outcomes.map((o) => ({ ...o, created: null, updated: true })), fresh.length === 0 ? next : cursor);
+      }
+      if (fresh.length > 0) await send(fresh, next);
+      else if (m.found === 'skip' || there.length === 0) await record([], next);
+    };
+
     await run.stage('loading');
     if (r.missing !== undefined) {
       // ENG-558: the check's missing records, a page of identifiers at a time, from the last difference sent.
@@ -520,7 +658,7 @@ export function createBulkLoads(deps: WriteBackDeps & { wake?: () => void }): Bu
         const rows = await byIdentifiers(ctx, d, r, got.ids);
         progress = { ...progress, read: progress.read + rows.length, gone: (progress.gone ?? 0) + Math.max(0, got.ids.length - rows.length) };
         if (rows.length === 0) await record([], { seq: got.last });
-        else await send(outgoing(rows), { seq: got.last });
+        else await deliver(rows, { seq: got.last });
         if (got.done) break;
       }
     } else {
@@ -540,7 +678,7 @@ export function createBulkLoads(deps: WriteBackDeps & { wake?: () => void }): Bu
         const sameKey = [...(last === from ? atKey : []), ...batch.filter((row) => row[d.from.key] === last).map((row) => text(row[r.identifier]))];
         if (sameKey.length > MAX_AT_KEY) throw new AppError('validation', 'more records share one key than a load can tell apart', { code: 'load.key_shared_too_widely' });
         progress = { ...progress, read: progress.read + batch.length };
-        await send(outgoing(batch), { after: last, atKey: [...new Set(sameKey)] });
+        await deliver(batch, { after: last, atKey: [...new Set(sameKey)] });
         // The source gave fewer than asked, and every record it gave is sent: it has no more.
         if (rows.length < asked && fresh.length === batch.length) break;
       }
@@ -615,13 +753,14 @@ export function createBulkLoads(deps: WriteBackDeps & { wake?: () => void }): Bu
 
   /** A page through the target's ordinary writes: one plan, a SQL target's in one transaction under a signed grant. */
   async function throughWrites(ctx: Context, l: BulkLoad, d: BulkLoadDefinition,
-    records: { identifier: string; ref: string; values: Record<string, unknown>; target?: string }[], operation: 'create' | 'upsert' | 'delete' = d.operation) {
+    records: { identifier: string; ref: string; values: Record<string, unknown>; target?: string }[],
+    operation: 'create' | 'upsert' | 'delete' | 'update_partial' = d.operation) {
     const keyOf = (ref: string) => `L${createHash('sha256').update(`${l.id}:${ref}`).digest('hex').slice(0, 40)}`;
     const plan = {
       connectionId: d.to.connectionId, object: d.to.object, at: new Date().toISOString(),
       operations: records.map((x) => ({
         key: keyOf(x.ref), operation, values: (operation === 'delete' ? {} : x.values) as never, prior: null,
-        ...(operation === 'upsert' || operation === 'delete' ? { identifier: x.target! } : {}),
+        ...(operation === 'create' ? {} : { identifier: x.target! }),
       })),
     };
     try {

@@ -15,6 +15,8 @@
 // - ENG-558: a load may take only what a check run found in its source and not in its target, after a first load and a
 //   check, once what stopped those records is put right.
 // - ENG-557: what a load created is kept by the target's identifiers, and withdrawn (deleted there) by a load of its own.
+// - ENG-559: a load that creates may first find, through the organisation model, records already in the new system as the
+//   same thing, and update them there or leave them as they are.
 
 import { z } from 'zod';
 import { stepFilter } from '../connect/step.contract.ts';
@@ -55,12 +57,19 @@ export const bulkLoadDefinition = z.strictObject({
   }),
   to: z.strictObject({ label, connectionId: z.uuid(), object: field }),
   operation: z.enum(BULK_LOAD_OPERATIONS),
+  /**
+   * ENG-559: a record that is already in the new system as the same thing, by the organisation model (an object type both
+   * systems' records belong to, matched by its match keys, as resolution finds the same customer in two systems): updated
+   * there, or left as it is, rather than created again. For a load that creates.
+   */
+  match: z.strictObject({ found: z.enum(['update', 'skip']) }).optional(),
   mapping: z.array(loadMapping).min(1).max(500),
   /** A migration check to run when the load ends. */
   checkId: z.uuid().optional(),
 }).superRefine((d, ctx) => {
   if (new Set(d.mapping.map((m) => m.to)).size !== d.mapping.length) ctx.addIssue({ code: 'custom', path: ['mapping'], message: 'each field of the new record once' });
   if (d.from.connectionId === d.to.connectionId) ctx.addIssue({ code: 'custom', path: ['to', 'connectionId'], message: 'a load moves records into another system' });
+  if (d.match !== undefined && d.operation !== 'create') ctx.addIssue({ code: 'custom', path: ['match'], message: 'matching through the organisation model is for a load that creates' });
 });
 export type BulkLoadDefinition = z.infer<typeof bulkLoadDefinition>;
 export type BulkLoadDefinitionInput = z.input<typeof bulkLoadDefinition>;
@@ -82,6 +91,11 @@ export const bulkLoadView = z.object({
    * filters leave out), and whether the check kept every difference it found (else some missing ones are not listed).
    */
   missing: z.object({ gone: z.number(), partial: z.boolean() }).nullable(),
+  /**
+   * ENG-559, a load that matches through the organisation model: the new system's records read and resolved when it
+   * started (indexed), the old system's records found already there and updated, or left as they were (skipped).
+   */
+  matched: z.object({ indexed: z.number(), updated: z.number(), skipped: z.number() }).nullable(),
   /** ENG-557: the load this one withdraws (it deletes from the target what that one created); null for a load. */
   withdraws: z.uuid().nullable(),
   /** ENG-557: records this load created in its target and kept by their identifiers (a load that creates): what a withdrawal deletes. */

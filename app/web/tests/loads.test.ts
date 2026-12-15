@@ -12,6 +12,8 @@ import { createBulkLoad, getBulkLoad } from '../../server/src/contracts/actions/
 import { decideApproval } from '../../server/src/contracts/approvals/approval.contract.ts';
 import { changeConnectionStatus, createConnection, setConnectionSecrets } from '../../server/src/contracts/connect-registry/connection.contract.ts';
 import { createConnector, createManifestVersion } from '../../server/src/contracts/connect-registry/connector.contract.ts';
+import { putObjectType } from '../../server/src/contracts/ontology/element.contract.ts';
+import { approveProposal, mergeProposal, openBranch, submitProposal } from '../../server/src/contracts/ontology/proposal.contract.ts';
 import { grantConnection } from '../../server/src/contracts/policy/governance.contract.ts';
 import { createMigrationCheck, getMigrationCheckRun, runMigrationCheck } from '../../server/src/contracts/resolution/migrationCheck.contract.ts';
 import { createActionsService } from '../../server/src/routes/actions/index.route.ts';
@@ -21,6 +23,7 @@ import { service as conformanceService } from '../../server/src/routes/conforman
 import { createConnectRuntimeService } from '../../server/src/routes/connect-runtime/index.route.ts';
 import { createGatewayService } from '../../server/src/routes/gateway/index.route.ts';
 import { createOAuthService } from '../../server/src/routes/oauth/index.route.ts';
+import { service as ontologyService } from '../../server/src/routes/ontology/index.route.ts';
 import { service as resolutionService } from '../../server/src/routes/resolution/index.route.ts';
 import { createSiloesCaptureService } from '../../server/src/routes/siloes-capture/index.route.ts';
 import { createWorkspaceService } from '../../server/src/routes/workspace/index.route.ts';
@@ -113,6 +116,8 @@ describe('Bulk loads in a browser (D438)', { skip }, () => {
 
     cell = await createConnectCell();
     await cell.start(createConnectRuntimeService(), 'connect-runtime', 'test_app');
+    // ENG-559: the organisation model a matching load finds the same customer by (before resolution, which reads it).
+    await cell.start(ontologyService, 'ontology', 'test_app');
     await cell.start(resolutionService, 'resolution', 'test_app');
     await cell.start(conformanceService, 'conformance', 'test_app');
     await cell.start(createOAuthService(), 'oauth', 'test_app', { OAUTH_REDIRECT_URI: 'http://127.0.0.1/connect/oauth/' });
@@ -331,6 +336,60 @@ describe('Bulk loads in a browser (D438)', { skip }, () => {
     await page.getByRole('link', { name: 'its load' }).click();
     await page.getByText('Withdrawn', { exact: true }).waitFor();
     assert.equal(await page.getByRole('button', { name: 'Withdraw what it created' }).count(), 0, 'withdrawn once');
+    assert.deepEqual(problems, []);
+  });
+
+  test('ENG-559: what is already in the new system found through the organisation model and left as it is; only what it lacks is created', async () => {
+    const gateway = cell.client('gateway');
+    // A customer is the same in the old CRM and the new ERP by their email.
+    const editor = approvers[0]!;
+    const branch = await gateway.call(openBranch, { body: { name: 'customers' } }, { ...cell.as(editor), idempotencyKey: uuidv7() });
+    const m = (connectionId: string, fieldPath: string) => ({ connectionId, sourceObject: 'customers', fieldPath });
+    await gateway.call(putObjectType, { params: { branchId: branch.id, apiName: 'customer' }, body: {
+      displayName: 'Customer', pluralName: 'Customers',
+      contributingObjects: [{ connectionId: oldCrm, sourceObject: 'customers', identifierFieldPath: 'id' }, { connectionId: newErp, sourceObject: 'customers', identifierFieldPath: 'id' }],
+      properties: [
+        { apiName: 'name', displayName: 'Name', dataType: 'string', mappings: [m(oldCrm, 'name'), m(newErp, 'name')] },
+        { apiName: 'email', displayName: 'Email', dataType: 'string', mappings: [m(oldCrm, 'email'), m(newErp, 'email')] },
+      ],
+      title: 'name', matchKeys: [{ property: 'email', normalisation: 'value.trim()' }],
+    } as never }, { ...cell.as(editor), idempotencyKey: uuidv7() });
+    const proposal = await gateway.call(submitProposal, { params: { branchId: branch.id }, body: { title: 'Customers' } }, { ...cell.as(editor), idempotencyKey: uuidv7() });
+    await gateway.call(approveProposal, { params: { proposalId: proposal.id }, body: { permission: 'ontology.confirm' } }, cell.as(root));
+    await gateway.call(mergeProposal, { params: { proposalId: proposal.id } }, { ...cell.as(root), idempotencyKey: uuidv7() });
+    assert.equal(NEW.length, 118, 'the two the check found missing were withdrawn');
+
+    await page.goto(`${origin}/connect/loads/?new=1`);
+    const form = page.getByRole('dialog', { name: 'New bulk load' });
+    await form.getByLabel('Name', { exact: true }).fill('Every customer, once');
+    await form.getByLabel('Connection').nth(0).locator('option', { hasText: 'old-crm' }).waitFor({ state: 'attached' });
+    await form.getByLabel('Connection').nth(0).selectOption({ label: 'old-crm (Example)' });
+    await form.getByLabel('Records').nth(0).locator('option', { hasText: 'Customers' }).waitFor({ state: 'attached' });
+    await form.getByLabel('Records').nth(0).selectOption({ label: 'Customers' });
+    await form.getByLabel('Read in order of').locator('option', { hasText: 'cust_no' }).waitFor({ state: 'attached' });
+    await form.getByLabel('Read in order of').selectOption({ label: 'cust_no' });
+    await form.getByLabel('Connection').nth(1).selectOption({ label: 'new-erp (Example)' });
+    await form.getByLabel('Records').nth(1).locator('option', { hasText: 'Customers' }).waitFor({ state: 'attached' });
+    await form.getByLabel('Records').nth(1).selectOption({ label: 'Customers' });
+    await form.getByLabel('If it is already in the new system').selectOption({ label: 'Left as it is' });
+    await form.getByLabel('legacy_id').selectOption({ label: 'A pattern' });
+    await form.getByLabel('Pattern').fill('A-{cust_no}');
+    await form.getByRole('button', { name: 'Fill those with the same name' }).click();
+    await shot(page, 'loads-match-form');
+    await form.getByRole('button', { name: 'Ask for the load' }).click();
+    await page.getByRole('heading', { level: 1, name: 'Every customer, once' }).waitFor();
+    await page.getByText('Waiting for approval').first().waitFor({ timeout: 30_000 });
+    const made = await gateway.call(getBulkLoad, { params: { loadId: new URL(page.url()).searchParams.get('load')! } }, cell.as(root));
+    assert.equal(made.recordsCounted, 120);
+    for (const who of approvers) {
+      await gateway.call(decideApproval, { params: { chainId: made.approvalChainId! }, body: { decision: 'approved', diffHash: made.documentHash! } }, cell.as(who)).catch(() => undefined);
+    }
+    await page.getByRole('button', { name: 'Start the load' }).click({ timeout: 30_000 });
+    await page.getByText('118 were already there, and left as they were.', { exact: false }).waitFor({ timeout: 60_000 });
+    await page.getByText('Found through the organisation model, and left as it is').waitFor();
+    assert.equal(NEW.length, 120, 'only the two the ERP lacked were created');
+    assert.equal(NEW.filter((r) => r['legacy_id'] === 'A-0001').length, 1, 'none twice');
+    await shot(page, 'loads-match-done');
     assert.deepEqual(problems, []);
   });
 });
