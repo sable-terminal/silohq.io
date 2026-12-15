@@ -202,8 +202,10 @@ describe('the AI FDE compiles a use case, asking people what it cannot know (D32
     assert.deepEqual([proposal.kind, proposal.requiredPermission, proposal.stageNumber], ['use_case_pipeline', 'pipeline.save', 6]);
     assert.deepEqual(proposal.evidence.map((e) => e.type), ['organisation_statement', 'history']);
     assert.ok(!JSON.stringify(proposal.evidence).includes('cancelled'), 'the people\'s words stay in the use case: the evidence refers to them');
+    assert.equal(u.pieces[0]!.proposalStatus, 'pending');
     const decided = await gateway.call(f.decideProposal, { params: { proposalId }, body: { decision: 'accept' } }, asRoot());
     assert.equal(decided.status, 'accepted');
+    assert.equal((await read()).pieces[0]!.proposalStatus, 'accepted', 'ENG-561: where its proposal stands, read with the use case');
     const pipeline = await gateway.call(getPipeline, { params: { pipelineId: decided.appliedRef! } }, asRoot());
     assert.equal(pipeline.name, 'Units by supplier');
     assert.equal(pipeline.document.inputs[0]!.objectTypeId, r.type('order').id);

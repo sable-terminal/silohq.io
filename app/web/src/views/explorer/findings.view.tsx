@@ -12,7 +12,6 @@
 // each field moved the odds.
 
 import Link from 'next/link';
-import { useRouter } from 'next/navigation';
 import { useCallback, useMemo, useState } from 'react';
 import type { Output } from '../../api/client.api.ts';
 import { Badge, type Tone } from '../../components/badge.component.tsx';
@@ -29,7 +28,10 @@ import { Time } from '../../components/time.component.tsx';
 import { useToast } from '../../components/toast.component.tsx';
 import { useData, useMutation, usePermits, useQuery } from '../../data/query.data.ts';
 import { isActive, useJobFor, useWhenDone } from '../../shell/jobs.shell.tsx';
-import { scanFixDescription, scanQuestion, scanSentence, scanStake, scanSubject } from '../home/scan.view.ts';
+import { nextStepOf } from '../home/fix.view.ts';
+import { scanQuestion, scanSentence, scanStake, scanSubject } from '../home/scan.view.ts';
+import { FindingNextStep, NextStepLink } from './findingFix.view.tsx';
+import { useFindingFixes, useFixReader } from '../../hooks/findingFixes.hook.ts';
 import { useDirectory } from '../../hooks/directory.hook.ts';
 import { useParams } from '../../hooks/params.hook.ts';
 import { useVocabulary, type Lookup } from '../../hooks/vocabulary.hook.ts';
@@ -187,11 +189,19 @@ function FindingDetail({ findingId, onClose }: { findingId: string; onClose: () 
   const scan = scanned.data?.findings.find((x) => x.findingId === findingId);
   const detectors = useQuery('listRecognitionDetectors', scan === undefined ? null : {}, { staleMs: 600_000 });
   const watch = useMutation('createCron', { invalidates: ['listCrons'] });
-  // D416: the fix is built by the AI FDE, as a use case in the organisation's engagement, each piece a proposal a person decides.
-  const router = useRouter();
-  const engagements = useQuery('listEngagements', scan === undefined ? null : {}, { staleMs: 60_000 });
-  const engagement = engagements.data?.engagements.find((e) => e.status === 'active') ?? engagements.data?.engagements.find((e) => e.status === 'paused');
-  const fix = useMutation('describeUseCase', { invalidates: ['listUseCases'] });
+  // D416, ENG-561: the fix is built by the AI FDE, as a use case in the organisation's engagement, each piece a proposal a
+  // person decides; it is followed here, from the finding's next step.
+  const { reader, engagementId, canRead } = useFixReader(scan !== undefined);
+  const fixes = useFindingFixes(scan === undefined ? undefined : [scan], canRead);
+  const startWatching = async (f: Finding) => {
+    const detectorId = detectors.data?.detectors.find((d) => d.key === f.detector)?.id;
+    if (detectorId === undefined || scan === undefined) return;
+    const out = await watch.run({ body: {
+      name: `Watch: ${scanSubject(scan)}, ${scan.detectorName.toLowerCase()}`.slice(0, 200), trigger: { schedule: '0 7 * * *' },
+      condition: { kind: 'finding', operator: 'raised', detectorId, objectTypeId: f.objectTypeId }, actions: [{ kind: 'notify', recipients: [] }],
+    } });
+    if (out.ok) say('Watched: each morning Silo looks again, and tells you on Home while it is still found');
+  };
   return (
     <Dialog open onClose={onClose} drawer title={finding.data === undefined ? 'Finding' : titleOf(finding.data, lookup)} description="A computed fact about your data: never a judgement.">
       <QueryView query={finding} what="The finding">
@@ -202,6 +212,11 @@ function FindingDetail({ findingId, onClose }: { findingId: string; onClose: () 
               <p className={styles.statement}>{scan !== undefined ? scanSentence(scan) : statementOf(f)}</p>
               {scan !== undefined ? <p className={styles.muted}>{scanStake(scan) === undefined ? '' : `${scanStake(scan)!.replace(/^./, (c) => c.toUpperCase())}. `}Found by Silo&rsquo;s scan from what it understood of your systems.</p> : null}
               {!f.current ? <Banner tone="info">A later run no longer raised it{f.supersededAt !== null ? <>, <Time value={f.supersededAt} /></> : null}.</Banner> : null}
+              {scan !== undefined ? (
+                <FindingNextStep findingId={f.id} scan={scan} fix={fixes.get(f.id)} reader={reader} engagementId={engagementId}
+                  onAsk={() => workspace.askAboutPage(scanQuestion(scan))} watching={watch.data !== undefined}
+                  onWatch={detectors.data === undefined || watch.blocked !== undefined ? undefined : () => void startWatching(f)} />
+              ) : null}
               <Panel>
                 <Properties items={[
                   ['Detector', `${humanise(f.detector)} (version ${f.detectorVersion})`],
@@ -263,38 +278,17 @@ function FindingDetail({ findingId, onClose }: { findingId: string; onClose: () 
                   </ul>
                 </Section>
               ) : null}
-              <Section title="From here">
+              <Section title={scan !== undefined ? 'Other ways on' : 'From here'}>
                 <div className={styles.row}>
                   <Button icon="ask" onClick={() => workspace.askAboutPage(scan === undefined ? 'Explain this finding' : scanQuestion(scan))}>Ask about it</Button>
                   {scan !== undefined ? (
-                    <Button blocked={watch.blocked ?? (detectors.data === undefined ? 'Reading the detectors' : undefined)} pending={watch.pending} onClick={async () => {
-                      const detectorId = detectors.data?.detectors.find((d) => d.key === f.detector)?.id;
-                      if (detectorId === undefined) return;
-                      const out = await watch.run({ body: {
-                        name: `Watch: ${scanSubject(scan)}, ${scan.detectorName.toLowerCase()}`.slice(0, 200), trigger: { schedule: '0 7 * * *' },
-                        condition: { kind: 'finding', operator: 'raised', detectorId, objectTypeId: f.objectTypeId }, actions: [{ kind: 'notify', recipients: [] }],
-                      } });
-                      if (out.ok) say('Watched: each morning Silo looks again, and tells you on Home while it is still found');
-                    }}>Watch it</Button>
-                  ) : null}
-                  {scan !== undefined ? (
-                    <Button icon="sparkle" pending={fix.pending}
-                      blocked={fix.blocked ?? (engagements.data === undefined ? (engagements.error !== undefined ? 'Only people who can see the AI FDE can ask it to build a fix' : 'Reading the AI FDE')
-                        : engagement === undefined ? 'The AI FDE builds the fix: start it under Connect, AI FDE' : undefined)}
-                      onClick={async () => {
-                        if (engagement === undefined) return;
-                        const out = await fix.run({ params: { engagementId: engagement.id }, body: { description: scanFixDescription(scan) } });
-                        if (out.ok) {
-                          say('The AI FDE is reading it: its questions, then the app and Actions it proposes, come to the use case');
-                          router.push(hrefWith('/connect/fde/', { engagement: engagement.id, tab: 'usecases', useCase: out.data.id }) as never);
-                        }
-                      }}>Fix it</Button>
+                    <Button blocked={watch.blocked ?? (detectors.data === undefined ? 'Reading the detectors' : undefined)} pending={watch.pending}
+                      disabled={watch.data !== undefined} onClick={() => void startWatching(f)}>{watch.data !== undefined ? 'Watched' : 'Watch it'}</Button>
                   ) : null}
                   <Link href={hrefWith('/scenarios/list/', { new: 1, finding: f.id }) as never}>Open a scenario on its objects</Link>
                   <Link href={objectHref({ objectTypeId: f.objectTypeId, objectId: f.objectIds[0] ?? '' }) as never}>Propose an Action from its first object</Link>
- </div>
+                </div>
                 {watch.error !== undefined ? <ErrorMessage error={watch.error} /> : null}
-                {fix.error !== undefined ? <ErrorMessage error={fix.error} /> : null}
               </Section>
             </div>
           );
@@ -521,6 +515,9 @@ const TABS: TabDef<'found' | 'findings' | 'outcomes' | 'associations'>[] = [
  */
 function FoundList() {
   const found = useQuery('listScanFindings', { query: { limit: 100 } }, { keepPrevious: true, staleMs: 60_000 });
+  // ENG-561: each says its next step: have it fixed, answer what the fix asks, decide it, or fixed.
+  const { reader, canRead } = useFixReader(true);
+  const fixes = useFindingFixes(found.data?.findings, canRead);
   return (
     <QueryView query={found} what="What Silo found" isEmpty={(d) => d.findings.length === 0}
       empty={<EmptyState icon="sparkle" title="Nothing found going wrong">Silo's scan looks for work running late, prices creeping up, failures, overdue records and single sources. Nothing stands out now.</EmptyState>}>
@@ -529,12 +526,14 @@ function FoundList() {
           <ul className={styles.found} aria-label="What Silo found">
             {d.findings.map((f) => {
               const stake = scanStake(f);
+              const step = nextStepOf(fixes.get(f.findingId), reader);
               return (
                 <li key={f.findingId} className={styles.foundRow}>
                   <span className={styles.foundText}>
                     <Link href={findingHref(f.findingId) as never} className={styles.foundSentence}>{scanSentence(f)}</Link>
                     <span className={styles.muted}>{f.detectorName}{stake === undefined ? '' : ` · ${stake}`} · <Time value={f.raisedAt} /></span>
                   </span>
+                  {step.kind !== 'ask' ? <NextStepLink step={step} href={findingHref(f.findingId)} /> : null}
                   <Link href={hrefWith('/ask/threads/', { new: 1, q: scanQuestion(f) }) as never} className={styles.foundAsk}>Ask about it</Link>
                 </li>
               );

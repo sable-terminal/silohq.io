@@ -16,6 +16,8 @@ const columns = {
   plan: column.json({ type: 'object' }),
   build: column.json({ type: 'object' }),
   failure: column.text({ nonBlank: true }).nullable(),
+  findingId: column.uuid().nullable(),
+  findingSubject: column.uuid().nullable(),
   createdAt: column.timestamptz(),
   updatedAt: column.timestamptz(),
 };
@@ -34,6 +36,8 @@ export const newFdeUseCaseSchema = z.strictObject({
   plan: columns.plan.exactOptional(),
   build: columns.build.exactOptional(),
   failure: columns.failure.exactOptional(),
+  findingId: columns.findingId.exactOptional(),
+  findingSubject: columns.findingSubject.exactOptional(),
   createdAt: columns.createdAt.exactOptional(),
   updatedAt: columns.updatedAt.exactOptional(),
 }) satisfies z.ZodType<NewFdeUseCase>;

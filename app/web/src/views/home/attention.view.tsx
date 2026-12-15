@@ -24,6 +24,8 @@ import { useChainSummary } from '../governance/approvals.view.tsx';
 import { metricValue, targetWords } from '../ontology/metricWords.view.ts';
 import { runHref } from '../work/runs.view.tsx';
 import { runLabel } from '../work/kit.view.ts';
+import { useFindingFixes, useFixReader } from '../../hooks/findingFixes.hook.ts';
+import { nextStepOf } from './fix.view.ts';
 import { scanSentence, scanStake } from './scan.view.ts';
 import styles from './home.view.module.css';
 
@@ -89,6 +91,9 @@ export function useAttention(b: Briefing | undefined): Attention {
   const tickets = useQuery('listSupportTickets', { query: { state: 'open', limit: 20 } }, { refreshMs: 120_000, staleMs: 60_000 });
   const connections = useQuery('listConnections', can.connections === true ? { query: { limit: 500 } } : null, { staleMs: 60_000 });
   const scanned = useQuery('listScanFindings', can.scan === true ? { query: { limit: 10 } } : null, { refreshMs: 300_000, staleMs: 120_000 });
+  // ENG-561: each scan finding's next step is its one thing to do: an answer or a decision the fix waits on comes first.
+  const { reader, canRead } = useFixReader(scanned.data !== undefined && scanned.data.findings.length > 0);
+  const fixes = useFindingFixes(scanned.data?.findings, canRead);
   const metrics = useQuery('measureOntologyMetrics', can.measure === true ? { body: {} } : null, { refreshMs: 300_000, staleMs: 120_000 });
   const said = useDescribe();
 
@@ -136,9 +141,12 @@ export function useAttention(b: Briefing | undefined): Attention {
     for (const f of scanned.data.findings) {
       if (entries.some((e) => e.key === `f${f.findingId}`)) continue;
       const stake = scanStake(f);
+      const step = nextStepOf(fixes.get(f.findingId), reader);
+      const waitsOnThem = step.yours && (step.kind === 'answer' || step.kind === 'check' || step.kind === 'decide' || step.kind === 'build');
       entries.push({
-        key: `f${f.findingId}`, group: 'findings', icon: 'sparkle', tone: 'warn', at: f.raisedAt, weight: 30, href: findingHref(f.findingId), action: 'Open',
-        title: scanSentence(f), meta: <>{f.detectorName}{stake !== undefined ? <> · <span className={styles.mono}>{stake}</span></> : null} · found by Silo&apos;s scan</>,
+        key: `f${f.findingId}`, group: 'findings', icon: 'sparkle', tone: step.kind === 'fixed' ? 'ok' : 'warn', at: f.raisedAt,
+        weight: waitsOnThem ? 45 : step.kind === 'fixed' ? 10 : 30, href: findingHref(f.findingId), action: step.yours && step.kind !== 'ask' ? step.label : 'Open',
+        title: scanSentence(f), meta: <>{f.detectorName}{stake !== undefined ? <> · <span className={styles.mono}>{stake}</span></> : null} · {step.yours ? 'found by Silo\'s scan' : step.label}</>,
       });
     }
   } else if (scanned.status === 'error') unread.push('the scan');

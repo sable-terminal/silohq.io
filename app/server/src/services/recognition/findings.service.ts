@@ -332,7 +332,7 @@ export async function listScanFindings(deps: RecognitionDeps, ctx: Context, limi
       const aboutType = about === undefined ? undefined : manifest.objectTypes.find((t) => t.id === about.objectTypeId);
       const groupedBy = f.computation.scan === undefined ? null : type?.properties.find((p) => p.apiName === f.computation.scan!.groupBy)?.displayName ?? null;
       return {
-        findingId: f.id, detector: f.detector, detectorName: names.get(f.detector) ?? f.detector, objectTypeId: f.objectTypeId, objectTypePlural: type?.pluralName ?? 'records',
+        findingId: f.id, subject: f.computation.scan?.subject ?? null, detector: f.detector, detectorName: names.get(f.detector) ?? f.detector, objectTypeId: f.objectTypeId, objectTypePlural: type?.pluralName ?? 'records',
         records: f.objectIds.length,
         about: about === undefined || aboutType === undefined ? null : { ...about, typeName: aboutType.displayName, title: titles.get(about.objectId) ?? null },
         groupedBy: about === undefined ? groupedBy : null, value: f.computation.value, figures: f.computation.scan?.figures ?? {},

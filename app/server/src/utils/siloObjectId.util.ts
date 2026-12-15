@@ -58,3 +58,15 @@ export const sourceIdentifierHash = (connectionId: string, sourceObject: string,
 export function singleSourceObjectId(organisationId: string, objectTypeId: string, connectionId: string, sourceObject: string, identifier: string): string {
   return siloObjectIdOf(organisationId, objectTypeId, [sourceIdentifierHash(connectionId, sourceObject, identifier)]);
 }
+
+/**
+ * ENG-561: what a scan finding is about, the same on every run (a run states its findings afresh, each with a new id): the
+ * detector and the object it names, or, where it names none, its type, the property that grouped its records and the
+ * group's key. A name-based id in the organisation's namespace, as an object's is: never the key itself.
+ */
+export function findingSubject(organisationId: string, detector: string, objectTypeId: string, groupBy: string, aboutObjectId: string | undefined,
+  key: string | undefined): string | undefined {
+  if (aboutObjectId !== undefined) return uuidv5(organisationNamespace(organisationId), `finding:${detector}:${aboutObjectId}`);
+  if (key === undefined) return undefined;
+  return uuidv5(organisationNamespace(organisationId), `finding:${detector}:${objectTypeId}:${groupBy}\u0000${key}`);
+}

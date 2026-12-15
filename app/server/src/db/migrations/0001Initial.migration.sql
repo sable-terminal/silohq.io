@@ -16359,12 +16359,19 @@ create table fde.fde_use_cases (
   plan            jsonb not null default '{}' check (jsonb_typeof(plan) = 'object'),
   build           jsonb not null default '{}' check (jsonb_typeof(build) = 'object'),
   failure         text check (failure is null or length(btrim(failure)) between 1 and 2000),
+  -- ENG-561: the finding a fix was asked for from ("Fix it"), and what it is about: a scan states its findings afresh on
+  -- every run, so the fix is found again by the subject (the same pattern about the same thing), never by the id alone.
+  finding_id      uuid,
+  finding_subject uuid,
   created_at      timestamptz not null default now(),
   updated_at      timestamptz not null default now(),
   unique (organisation_id, id),
   foreign key (organisation_id, engagement_id) references fde.fde_engagements (organisation_id, id),
   constraint fde_use_cases_requested_by_fkey
     foreign key (organisation_id, requested_by) references iam.memberships (organisation_id, id),
+  constraint fde_use_cases_finding_fkey
+    foreign key (organisation_id, finding_id) references recognition.findings (organisation_id, id),
+  constraint fde_use_cases_subject_with_finding check (finding_subject is null or finding_id is not null),
   check ((status = 'failed') = (failure is not null))
 );
 comment on table fde.fde_use_cases is
@@ -16375,8 +16382,12 @@ comment on column fde.fde_use_cases.build is
   'The pieces built and verified: each document, its preview''s counts and the figures put to people.';
 create index fde_use_cases_list on fde.fde_use_cases (organisation_id, engagement_id, created_at desc);
 create index fde_use_cases_requested_by on fde.fde_use_cases (organisation_id, requested_by);
+create index fde_use_cases_finding on fde.fde_use_cases (organisation_id, finding_id) where finding_id is not null;
+create index fde_use_cases_finding_subject on fde.fde_use_cases (organisation_id, finding_subject) where finding_subject is not null;
+comment on column fde.fde_use_cases.finding_subject is
+  'What the finding is about (recognition computation.scan.subject): a derived identifier, never a record value.';
 create trigger fde_use_cases_frozen before update on fde.fde_use_cases
-  for each row execute function platform.freeze_columns('id', 'organisation_id', 'engagement_id', 'requested_by', 'description', 'created_at');
+  for each row execute function platform.freeze_columns('id', 'organisation_id', 'engagement_id', 'requested_by', 'description', 'finding_id', 'finding_subject', 'created_at');
 select platform.add_updated_at_trigger('fde.fde_use_cases');
 select platform.enable_tenant_rls('fde.fde_use_cases');
 

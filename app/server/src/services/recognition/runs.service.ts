@@ -34,7 +34,7 @@ import { deriveHistoryThreshold, drift, isHistory, recurrence, timingDeviation, 
 import { isScan, runScan, type ScanDetector, type ScanRoles } from './scan.service.ts';
 import { lotFieldsOf, reach, reachFinding, reachPlan, readsFor, stepsOf } from './reach.service.ts';
 import type { PopulationObject } from './detectors.service.ts';
-import { identifierText, singleSourceObjectId } from '../../utils/siloObjectId.util.ts';
+import { findingSubject, identifierText, singleSourceObjectId } from '../../utils/siloObjectId.util.ts';
 import { scanSettings } from '../../contracts/recognition/detector.contract.ts';
 
 export interface Plan {
@@ -211,14 +211,19 @@ async function recordScanRun(deps: RecognitionDeps, ctx: Context, who: Actor, pl
   // What each finding is about, where its key is another type's identifier: that object, by its Silo id (an identifier).
   const byId = new Map(population.objects.map((o) => [o.id, o]));
   for (const f of findings) {
-    const scan = f.extra?.['scan'] as { groupBy: string; example: string; about?: unknown } | undefined;
-    if (scan?.about !== undefined) continue;
-    const example = byId.get(scan?.example ?? '');
-    const about = settings.about?.find((a) => name(a.by) === scan?.groupBy);
-    const identifier = about === undefined || example === undefined ? undefined : identifierText(example.values[scan!.groupBy]);
-    if (about !== undefined && identifier !== undefined) {
-      f.extra = { scan: { ...scan, about: { objectTypeId: about.objectTypeId, objectId: singleSourceObjectId(who.organisationId, about.objectTypeId, about.connectionId, about.sourceObject, identifier) } } };
+    let scan = f.extra?.['scan'] as { groupBy: string; example: string; about?: { objectTypeId: string; objectId: string } } | undefined;
+    if (scan === undefined) continue;
+    const example = byId.get(scan.example);
+    const key = example === undefined ? undefined : identifierText(example.values[scan.groupBy]);
+    if (scan.about === undefined) {
+      const about = settings.about?.find((a) => name(a.by) === scan!.groupBy);
+      if (about !== undefined && key !== undefined) {
+        scan = { ...scan, about: { objectTypeId: about.objectTypeId, objectId: singleSourceObjectId(who.organisationId, about.objectTypeId, about.connectionId, about.sourceObject, key) } };
+      }
     }
+    // ENG-561: the same pattern about the same thing on every run, so what was done about it (a fix) is found again.
+    const subject = findingSubject(who.organisationId, plan.detector.key, type.id, scan.groupBy, scan.about?.objectId, key);
+    f.extra = { scan: { ...scan, ...(subject === undefined ? {} : { subject }) } };
   }
   return persistFindingsRun(deps, who, ctx.correlationId, plan, type, startedAt, {
     population: population.objects.length, raise: () => findings, coverage: (properties) => coverageOf(population, properties),

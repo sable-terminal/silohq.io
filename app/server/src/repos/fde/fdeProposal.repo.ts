@@ -28,6 +28,13 @@ export const fdeProposalRepo = {
     return updateRow(db, fdeProposalTable, { id }, changes);
   },
 
+  /** ENG-561: where each of these proposals stands. */
+  async statusesOf(db: Queryable, ids: readonly string[]): Promise<Map<string, FdeProposal['status']>> {
+    if (ids.length === 0) return new Map();
+    const { rows } = await db.query('select id, status from fde.fde_proposals where id = any($1::uuid[])', [ids]);
+    return new Map((rows as { id: string; status: FdeProposal['status'] }[]).map((r) => [r.id, r.status]));
+  },
+
   async listForEngagement(db: Queryable, engagementId: string, filter: { status?: string; kind?: string; assigned?: string } = {}): Promise<FdeProposal[]> {
     const { rows } = await db.query(
       `select ${fdeProposalTable.select} from fde.fde_proposals

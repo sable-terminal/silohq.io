@@ -6,8 +6,10 @@
 // checks each figure with a person before it proposes anything. Questions are answered here, and
 // from Home when one is passed to someone (the notification links to it). D416: a build also makes
 // an app that tracks it and the Actions that fix it; one not proposed says why (its system has not
-// earned writes, say). A finding's "Fix it" starts a use case here.
+// earned writes, say). A finding's "Fix it" starts a use case here; ENG-561: it is followed from the finding too, and
+// links back to it.
 
+import Link from 'next/link';
 import { useState } from 'react';
 import type { Output } from '../../api/client.api.ts';
 import { Badge } from '../../components/badge.component.tsx';
@@ -26,6 +28,7 @@ import { useDirectory } from '../../hooks/directory.hook.ts';
 import { useParams } from '../../hooks/params.hook.ts';
 import { useRefreshWhile } from '../../hooks/refresh.hook.ts';
 import { plural } from '../../utils/format.util.ts';
+import { findingHref } from '../../navigation/links.navigation.ts';
 import { hrefWith } from '../../utils/href.util.ts';
 import styles from './connect.view.module.css';
 import { useAction } from '../../hooks/action.hook.ts';
@@ -49,6 +52,10 @@ const BLOCK: Record<Block, string> = {
 };
 
 const PIECE: Record<UseCase['pieces'][number]['kind'], string> = { pipeline: 'Pipeline', app: 'App', action: 'Action' };
+/** ENG-561: a decided proposal says how it was decided, instead of offering a decision. */
+const DECIDED: Record<string, string> = {
+  accepted: 'Accepted', accepted_edited: 'Accepted with changes', rejected: 'Rejected', superseded: 'Replaced', withdrawn: 'Withdrawn', expired: 'Expired',
+};
 
 const shown = (answer: Question['answer']): string => (answer === null ? '' : answer === true ? 'Yes' : answer === false ? 'No' : String(answer));
 
@@ -56,8 +63,8 @@ const shown = (answer: Question['answer']): string => (answer === null ? '' : an
 export function QuestionCard({ question, description }: { question: Question; description?: string | undefined }) {
   const say = useToast();
   const people = useDirectory();
-  const answer = useMutation('answerUseCaseQuestion', { invalidates: ['getUseCase', 'listUseCases', 'listMyUseCaseQuestions'] });
-  const assign = useMutation('assignUseCaseQuestion', { invalidates: ['getUseCase', 'listMyUseCaseQuestions'] });
+  const answer = useMutation('answerUseCaseQuestion', { invalidates: ['getUseCase', 'listUseCases', 'listMyUseCaseQuestions', 'listFindingFixes'] });
+  const assign = useMutation('assignUseCaseQuestion', { invalidates: ['getUseCase', 'listMyUseCaseQuestions', 'listFindingFixes'] });
   const [text, setText] = useState('');
   const [choice, setChoice] = useState(question.options[0] ?? '');
   const [passing, setPassing] = useState(false);
@@ -125,8 +132,8 @@ export function QuestionCard({ question, description }: { question: Question; de
 function UseCaseDetail({ useCaseId, onProposals }: { useCaseId: string; onProposals: () => void }) {
   const say = useToast();
   const read = useQuery('getUseCase', { params: { useCaseId } });
-  const build = useMutation('buildUseCase', { invalidates: ['getUseCase', 'listUseCases'] });
-  const abandon = useAction('abandonUseCase', { failures: 'toast',  invalidates: ['getUseCase', 'listUseCases'] });
+  const build = useMutation('buildUseCase', { invalidates: ['getUseCase', 'listUseCases', 'listFindingFixes'] });
+  const abandon = useAction('abandonUseCase', { failures: 'toast',  invalidates: ['getUseCase', 'listUseCases', 'listFindingFixes'] });
   useRefreshWhile(read.data !== undefined && WORKING.has(read.data.status), read.refetch, 4000);
   return (
     <QueryView query={read} what="The use case">
@@ -135,7 +142,7 @@ function UseCaseDetail({ useCaseId, onProposals }: { useCaseId: string; onPropos
         const figures = u.questions.filter((q) => q.phase === 'figure');
         return (
           <Section title={<span className={styles.row}>The use case <Badge tone={STATUS[u.status].tone}>{STATUS[u.status].label}</Badge></span>}
-            description={u.description}
+            description={<>{u.description}{u.findingId !== null ? <> <Link href={findingHref(u.findingId) as never}>The finding it fixes</Link></> : null}</>}
             actions={<>
               {u.status === 'ready' ? <Button variant="primary" icon="play" pending={build.pending} blocked={build.blocked} onClick={async () => {
                 const r = await build.run({ params: { useCaseId } });
@@ -175,7 +182,9 @@ function UseCaseDetail({ useCaseId, onProposals }: { useCaseId: string; onPropos
                 { id: 'state', header: 'Checked', width: 'md', cell: (p) => (p.status !== 'verified' ? <Badge tone="danger">{p.kind === 'pipeline' ? 'Failed' : 'Not proposed'}</Badge>
                   : p.kind === 'pipeline' ? <Badge tone="ok">Ran: {plural(p.rows ?? 0, 'row')}</Badge> : <Badge tone="ok">{p.kind === 'app' ? 'Previewed' : 'Checked'}</Badge>) },
                 { id: 'why', header: 'Why not', cell: (p) => <span className={styles.muted}>{p.failure ?? ''}</span> },
-                { id: 'proposal', header: 'Proposal', width: 'sm', cell: (p) => (p.proposalId !== null ? <Button size="sm" variant="ghost" onClick={onProposals}>Decide it</Button> : '') },
+                { id: 'proposal', header: 'Proposal', width: 'sm', cell: (p) => (p.proposalId === null ? ''
+                  : p.proposalStatus === 'pending' || p.proposalStatus === 'deferred' ? <Button size="sm" variant="ghost" onClick={onProposals}>Decide it</Button>
+                    : <span className={styles.muted}>{DECIDED[p.proposalStatus ?? ''] ?? ''}</span>) },
               ]} />
             ) : null}
             {figures.length > 0 ? (

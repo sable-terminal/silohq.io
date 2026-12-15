@@ -34,6 +34,12 @@ export interface FdeUseCase {
    */
   build: JsonValue;
   failure: string | null;
+  findingId: string | null;
+  /**
+   * What the finding is about (recognition computation.scan.subject): a derived identifier, never a
+   * record value.
+   */
+  findingSubject: string | null;
   createdAt: string;
   updatedAt: string;
 }
@@ -58,6 +64,8 @@ export interface NewFdeUseCase {
   plan?: JsonValue;
   build?: JsonValue;
   failure?: string | null;
+  findingId?: string | null;
+  findingSubject?: string | null;
   createdAt?: string;
   updatedAt?: string;
 }
@@ -80,6 +88,8 @@ export const fdeUseCaseTable: TableSpec<FdeUseCase> = {
     plan: '"plan"',
     build: '"build"',
     failure: '"failure"',
+    findingId: '"finding_id"',
+    findingSubject: '"finding_subject"',
     createdAt: '"created_at"',
     updatedAt: '"updated_at"',
   },
@@ -94,6 +104,8 @@ export const fdeUseCaseTable: TableSpec<FdeUseCase> = {
     '"plan"',
     '"build"',
     '"failure"',
+    '"finding_id" as "findingId"',
+    '"finding_subject" as "findingSubject"',
     '"created_at" as "createdAt"',
     '"updated_at" as "updatedAt"',
   ].join(', '),

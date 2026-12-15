@@ -6,10 +6,11 @@
 // reference and count only.
 
 import { raiseNotification } from '../../contracts/notify/notification.contract.ts';
+import { getFinding } from '../../contracts/recognition/finding.contract.ts';
 import type { UseCaseView } from '../../contracts/fde-orchestrator/useCase.contract.ts';
 import { inTransaction, type Queryable } from '../../infra/postgres.infra.ts';
 import type { FdeEngagement, FdeUseCase, FdeUseCaseQuestion } from '../../models/fde/index.model.ts';
-import { fdePrincipalRepo, fdeStageRepo, fdeTaskRepo, fdeUseCaseQuestionRepo, fdeUseCaseRepo } from '../../repos/fde/index.repo.ts';
+import { fdePrincipalRepo, fdeProposalRepo, fdeStageRepo, fdeTaskRepo, fdeUseCaseQuestionRepo, fdeUseCaseRepo } from '../../repos/fde/index.repo.ts';
 import { AppError } from '../../utils/errors.util.ts';
 import { uuidv7 } from '../../utils/id.util.ts';
 import { limitsOf, recordEvent, type Context, type FdeDeps } from './deps.service.ts';
@@ -27,15 +28,19 @@ export function questionView(q: FdeUseCaseQuestion) {
   } as UseCaseView['questions'][number];
 }
 
-export function useCaseView(u: FdeUseCase, questions: FdeUseCaseQuestion[]): UseCaseView {
+const piecesOf = (u: FdeUseCase): Piece[] => (u.build as { pieces?: Piece[] }).pieces ?? [];
+
+/** A use case as people read it; each piece's proposal with where it stands (ENG-561), from statuses read with it. */
+export function useCaseView(u: FdeUseCase, questions: FdeUseCaseQuestion[], statuses: ReadonlyMap<string, string> = new Map()): UseCaseView {
   const plan = u.plan as Partial<NonNullable<UseCaseView['plan']>>;
-  const pieces = ((u.build as { pieces?: Piece[] }).pieces ?? [])
-    .map(({ objectTypeIds: _o, payload: _p, ...p }) => ({ ...p, kind: p.kind ?? 'pipeline', summary: p.summary ?? null }));
+  const pieces = piecesOf(u).map(({ objectTypeIds: _o, payload: _p, ...p }) => ({
+    ...p, kind: p.kind ?? 'pipeline', summary: p.summary ?? null, proposalStatus: p.proposalId == null ? null : statuses.get(p.proposalId) ?? null,
+  }));
   return {
     id: u.id, engagementId: u.engagementId, requestedBy: u.requestedBy, description: u.description, status: u.status, failure: u.failure,
     plan: plan.summary === undefined ? null : { summary: plan.summary, blocks: plan.blocks ?? [], gaps: plan.gaps ?? [] },
     pieces: pieces as UseCaseView['pieces'], questions: questions.filter((q) => q.status !== 'withdrawn').map(questionView),
-    createdAt: u.createdAt, updatedAt: u.updatedAt,
+    findingId: u.findingId, createdAt: u.createdAt, updatedAt: u.updatedAt,
   };
 }
 
@@ -54,7 +59,8 @@ export async function queueUseCaseTask(db: Queryable, e: FdeEngagement, useCaseI
 export function createUseCases(deps: FdeDeps) {
   const pool = deps.databases.pool('control');
   const tx = <T>(ctx: Context, work: (db: Queryable) => Promise<T>) => inTransaction(pool, ctx.request, work);
-  const viewOf = async (db: Queryable, u: FdeUseCase) => useCaseView(u, await fdeUseCaseQuestionRepo.listForUseCase(db, u.id));
+  const viewOf = async (db: Queryable, u: FdeUseCase) => useCaseView(u, await fdeUseCaseQuestionRepo.listForUseCase(db, u.id),
+    await fdeProposalRepo.statusesOf(db, piecesOf(u).map((p) => p.proposalId).filter((id): id is string => typeof id === 'string')));
   const me = (ctx: Context): string => {
     if (ctx.request.membershipId === undefined) throw new AppError('forbidden', 'a person describes and answers a use case', { code: 'fde.not_permitted' });
     return ctx.request.membershipId;
@@ -75,19 +81,40 @@ export function createUseCases(deps: FdeDeps) {
   }
 
   return {
-    async describe(ctx: Context, engagementId: string, description: string): Promise<UseCaseView> {
+    async describe(ctx: Context, engagementId: string, description: string, findingId?: string): Promise<UseCaseView> {
       const membershipId = me(ctx);
       if (!await holds(deps, ctx, 'fde.engage') && !await holds(deps, ctx, 'fde.confirm')) {
         throw new AppError('forbidden', 'describing a use case needs fde.engage or fde.confirm', { code: 'fde.not_permitted' });
       }
+      // ENG-561: a fix asked for from a finding is read as the person (one they may not see is refused as not found), and
+      // kept with what it is about, so the fix is found again when a later run states the finding afresh.
+      const finding = findingId === undefined ? undefined
+        : await deps.services.call(getFinding, { params: { findingId }, query: {} }, { request: ctx.request, correlationId: ctx.correlationId });
       return tx(ctx, async (db) => {
         const e = await loadEngagement(db, engagementId);
-        const u = await fdeUseCaseRepo.insert(db, { id: uuidv7(), organisationId: e.organisationId, engagementId: e.id, requestedBy: membershipId, description, status: 'compiling' });
+        const u = await fdeUseCaseRepo.insert(db, {
+          id: uuidv7(), organisationId: e.organisationId, engagementId: e.id, requestedBy: membershipId, description, status: 'compiling',
+          findingId: finding?.id ?? null, findingSubject: finding?.computation.scan?.subject ?? null,
+        });
         await queue(db, e, u.id, 'compile_use_case');
         await recordEvent(db, { organisationId: e.organisationId, correlationId: ctx.correlationId, event: 'fde_use_case_described', engagementId: e.id,
-          actor: { membershipId }, resource: { type: 'fde_use_case', id: u.id }, detail: { characters: description.length } });
+          actor: { membershipId }, resource: { type: 'fde_use_case', id: u.id }, detail: { characters: description.length, from_finding: finding !== undefined } });
         return viewOf(db, u);
       });
+    },
+
+    /** ENG-561: each finding's fix: by what it is about first (the same from run to run), else by its id; the newest. */
+    async fixes(ctx: Context, findings: readonly { findingId: string; subject: string | null }[]) {
+      return inTransaction(pool, ctx.request, async (db) => {
+        const found = await fdeUseCaseRepo.forFindings(db, findings.map((f) => f.findingId),
+          findings.map((f) => f.subject).filter((s): s is string => s !== null));
+        const out: { findingId: string; useCase: UseCaseView }[] = [];
+        for (const f of findings) {
+          const u = (f.subject === null ? undefined : found.find((x) => x.findingSubject === f.subject)) ?? found.find((x) => x.findingId === f.findingId);
+          if (u !== undefined) out.push({ findingId: f.findingId, useCase: await viewOf(db, u) });
+        }
+        return { fixes: out };
+      }, { readOnly: true });
     },
 
     async list(ctx: Context, engagementId: string) {

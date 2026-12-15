@@ -29,6 +29,15 @@ export const fdeUseCaseRepo = {
     return rows[0] as FdeUseCase | undefined;
   },
 
+  /** ENG-561: use cases asked for from these findings, or about these subjects, none abandoned; newest first. */
+  async forFindings(db: Queryable, findingIds: readonly string[], subjects: readonly string[]): Promise<FdeUseCase[]> {
+    const { rows } = await db.query(
+      `select ${fdeUseCaseTable.select} from fde.fde_use_cases
+        where status <> 'abandoned' and (finding_id = any($1::uuid[]) or finding_subject = any($2::uuid[]))
+        order by created_at desc limit 500`, [findingIds, subjects]);
+    return rows as FdeUseCase[];
+  },
+
   async listForEngagement(db: Queryable, engagementId: string, limit: number): Promise<FdeUseCase[]> {
     const { rows } = await db.query(
       `select ${fdeUseCaseTable.select} from fde.fde_use_cases where engagement_id = $1 order by created_at desc limit $2`, [engagementId, limit]);

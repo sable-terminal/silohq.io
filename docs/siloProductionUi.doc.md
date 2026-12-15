@@ -271,13 +271,40 @@ Closed the same day ("okay close gaps"):
   "could not be reached". The local database allows 500 from its next start (docker-compose.yml); production queues in
   pgbouncer.
 
+## Stage 5: findings carry a next step and are fixed from there (15 Dec 2026, ENG-561)
+
+A finding said what it found, and its drawer offered five ways on, side by side. "Fix it" asked the AI FDE for a fix and
+then took the person to Connect, AI FDE, where the fix was followed; nothing on the finding said a fix had been asked for,
+and a scan states its findings afresh on every run, so the next run's finding had none.
+
+- **Each finding says its next step**, in Findings (What Silo found) and on Home (Needs you): have it fixed; answer the
+  questions the fix waits on (or, someone else's, who it waits on); build it; check the figures it worked out; decide what
+  it proposes; or fixed. The reader's own step is marked; Silo's work and other people's are said quietly. On Home, an
+  answer or a decision a fix waits on comes just after approvals.
+- **The fix is followed in the finding's drawer**: the next step first, with its one button (Have it fixed, Build the fix,
+  Ask about it); then Fixing it: what the AI FDE asks (answered there, or passed to someone who knows), the figures to
+  check, and each piece it proposes in words, accepted, put off or rejected there (with why). "Correct it first" and "All
+  of it, in the AI FDE" lead to the AI FDE's own page, for those who want the whole of it; the other ways on (ask, watch,
+  a scenario, an Action) follow.
+- **A fix stays with its finding**: a scan finding now says what it is about, the same on every run (computation.scan
+  .subject: an identifier derived from the detector and the thing it names, or its group's key, never the value), and a
+  use case asked for from a finding keeps both its id and that subject (fde.fde_use_cases.finding_id, finding_subject).
+  A new read gives each finding its fix (listFindingFixes); a use case's pieces say where their proposals stand, and a
+  use case links back to its finding.
+- **Walked in a browser** (tests/findingFix.test.ts): a plant connected and scanned, one supplier delivering later and
+  later; from Findings the finding said "Next: Have it fixed", and its fix was asked for, its question answered, built,
+  its figure checked and its pipeline accepted, all from the finding, which then said Fixed.
+
+Not changed: a person's own decision on a finding (confirm, defer, dismiss) is still kept on that run's finding, so a
+later run's finding is undecided again (a dismissed one comes back). The subject now makes carrying it over possible:
+ENG-609.
+
 ## Next
 
-1. Findings: what to do next on each one, and fixing it from there.
-2. Proposing from the thread (the draft kept on the turn), then comparing responses once the backend can price them.
-3. Fewer, plainer pages in Manage Silo:
+1. Proposing from the thread (the draft kept on the turn), then comparing responses once the backend can price them.
+2. Fewer, plainer pages in Manage Silo:
    - the model's proposals, branches and versions as one history;
    - Apps and tools as one library with filters;
    - Files as one list with filters.
-4. A pass through every screen as a non-technical person would use it, with screenshots, fixing wording and empty
+3. A pass through every screen as a non-technical person would use it, with screenshots, fixing wording and empty
    states.

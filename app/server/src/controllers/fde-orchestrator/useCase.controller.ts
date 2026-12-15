@@ -9,11 +9,12 @@ import type { UseCases } from '../../services/fde-orchestrator/useCases.service.
 export function useCaseController(useCases: UseCases) {
   return {
     describe: {
-      handle: (input, ctx) => useCases.describe(ctx, input.params.engagementId, input.body.description),
+      handle: (input, ctx) => useCases.describe(ctx, input.params.engagementId, input.body.description, input.body.findingId),
       resultRef: (out) => out.id, replay: (ref, ctx) => useCases.get(ctx, ref!),
     } satisfies RouteHandlers<typeof u.describeUseCase>,
     list: { handle: (input, ctx) => useCases.list(ctx, input.params.engagementId) } satisfies RouteHandlers<typeof u.listUseCases>,
     get: { handle: (input, ctx) => useCases.get(ctx, input.params.useCaseId) } satisfies RouteHandlers<typeof u.getUseCase>,
+    fixes: { handle: (input, ctx) => useCases.fixes(ctx, input.body.findings) } satisfies RouteHandlers<typeof u.listFindingFixes>,
     mine: { handle: (_input, ctx) => useCases.mine(ctx) } satisfies RouteHandlers<typeof u.listMyUseCaseQuestions>,
     answer: { handle: (input, ctx) => useCases.answer(ctx, input.params.questionId, input.body.answer) } satisfies RouteHandlers<typeof u.answerUseCaseQuestion>,
     assign: { handle: (input, ctx) => useCases.assign(ctx, input.params.questionId, input.body.membershipId) } satisfies RouteHandlers<typeof u.assignUseCaseQuestion>,

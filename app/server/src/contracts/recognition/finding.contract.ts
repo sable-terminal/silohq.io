@@ -81,6 +81,12 @@ export const computationView = z.object({
     example: z.uuid(),
     party: z.string().optional(),
     about: z.object({ objectTypeId: z.uuid(), objectId: z.uuid() }).optional(),
+    /**
+     * ENG-561: the same pattern about the same thing, from run to run (a run states its findings afresh, each with a new
+     * id): derived from the detector and what it is about, or the group's key where it is about no other object. An
+     * identifier, never the value it was derived from.
+     */
+    subject: z.uuid().optional(),
     figures: z.record(z.string(), z.number().nullable()),
     /** The currency of the amount at stake, where the records it rests on name one (ISO 4217). */
     currency: z.string().regex(/^[A-Z]{3}$/).optional(),
@@ -157,6 +163,8 @@ export const listFindingsRaisedSince = defineContract({
 /** D414: what the scan found, as the reader may see it: each finding with its pattern, what it is about by name, and its figures. */
 export const scanFindingView = z.object({
   findingId: z.uuid(),
+  /** ENG-561: what it is about, the same from run to run (computation.scan.subject); null for a finding raised before it was kept. */
+  subject: z.uuid().nullable(),
   detector: z.string(),
   detectorName: z.string(),
   objectTypeId: z.uuid(),

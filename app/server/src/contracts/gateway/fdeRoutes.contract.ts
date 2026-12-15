@@ -203,6 +203,11 @@ export const getUseCase = definePublicRoute({
     params: uc.getUseCase.params, response: uc.getUseCase.response, forwards: uc.getUseCase, call: (i) => ({ params: i.params }), reply: (o) => o,
   });
 
+export const listFindingFixes = definePublicRoute({
+    name: 'listFindingFixes', reads: true, method: 'POST', path: '/fde/finding-fixes', session: 'complete', permission: view,
+    body: uc.listFindingFixes.body, response: uc.listFindingFixes.response, forwards: uc.listFindingFixes, call: (i) => ({ body: i.body }), reply: (o) => o,
+  });
+
 export const listMyUseCaseQuestions = definePublicRoute({
     name: 'listMyUseCaseQuestions', method: 'GET', path: '/fde/use-case-questions', session: 'complete', decidedByService: MINE,
     response: uc.listMyUseCaseQuestions.response, forwards: uc.listMyUseCaseQuestions, call: () => ({}), reply: (o) => o,
@@ -264,6 +269,7 @@ export const FDE_ROUTES = [
   describeUseCase,
   listUseCases,
   getUseCase,
+  listFindingFixes,
   listMyUseCaseQuestions,
   answerUseCaseQuestion,
   assignUseCaseQuestion,

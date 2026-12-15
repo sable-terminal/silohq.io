@@ -426,6 +426,7 @@ export const ROUTES = {
   listFieldPolicies: { method: 'GET', path: '/api/v1/governance/field-policies', keyed: false, session: 'complete', access: { permission: 'marking.manage' }, writes: false },
   listFiles: { method: 'GET', path: '/api/v1/files', keyed: false, session: 'complete', access: 'own', writes: false },
   listFileShares: { method: 'GET', path: '/api/v1/files/:fileId/shares', keyed: false, session: 'complete', access: 'own', writes: false },
+  listFindingFixes: { method: 'POST', path: '/api/v1/fde/finding-fixes', keyed: false, session: 'complete', access: { permission: 'fde.view' }, writes: false },
   listFindings: { method: 'GET', path: '/api/v1/discovery/findings', keyed: false, session: 'complete', access: { permission: 'discovery.review' }, writes: false },
   listFolders: { method: 'GET', path: '/api/v1/folders', keyed: false, session: 'complete', access: 'own', writes: false },
   listFollows: { method: 'GET', path: '/api/v1/workspace/follows', keyed: false, session: 'complete', access: 'own', writes: false },
@@ -1414,6 +1415,7 @@ export interface Routes {
   listFieldPolicies: typeof m14.listFieldPolicies;
   listFiles: typeof m13.listFiles;
   listFileShares: typeof m13.listFileShares;
+  listFindingFixes: typeof m12.listFindingFixes;
   listFindings: typeof m11.listFindings;
   listFolders: typeof m13.listFolders;
   listFollows: typeof m39.listFollows;

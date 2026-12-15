@@ -10,16 +10,20 @@ import assert from 'node:assert/strict';
 import { after, before, describe, test } from 'node:test';
 import { changeConnectionStatus, createConnection, setConnectionSecrets } from '../../src/contracts/connect-registry/connection.contract.ts';
 import { createConnector, createManifestVersion } from '../../src/contracts/connect-registry/connector.contract.ts';
+import { startEngagement } from '../../src/contracts/fde-orchestrator/engagement.contract.ts';
+import * as uc from '../../src/contracts/fde-orchestrator/useCase.contract.ts';
+import { listFindingFixes as fixesRoute } from '../../src/contracts/gateway/fdeRoutes.contract.ts';
 import { getManifest } from '../../src/contracts/ontology/manifest.contract.ts';
 import { deriveAndApply } from '../../src/contracts/ontology/proposal.contract.ts';
 import { runScan, startScan } from '../../src/contracts/recognition/detector.contract.ts';
 import { inTx } from '../db/harness.helper.ts';
 import { listFindings, listScanFindings } from '../../src/contracts/recognition/finding.contract.ts';
+import { createFdeOrchestratorService } from '../../src/routes/fde-orchestrator/index.route.ts';
 import { service as recognitionService } from '../../src/routes/recognition/index.route.ts';
 import { reach, reachPlan, type Step } from '../../src/services/recognition/reach.service.ts';
 import { runScan as scanPure } from '../../src/services/recognition/scan.service.ts';
 import { isOpenValue } from '../../src/services/recognition/scanSetup.service.ts';
-import { singleSourceObjectId } from '../../src/utils/siloObjectId.util.ts';
+import { findingSubject, singleSourceObjectId } from '../../src/utils/siloObjectId.util.ts';
 import { uuidv7 } from '../db/harness.helper.ts';
 import { doc } from './connect.helper.ts';
 import { EXTRA_ROWS, startRecognitionCell, type RecognitionCell } from './recognition.helper.ts';
@@ -62,7 +66,11 @@ let r: RecognitionCell;
 let connectionId = '';
 
 before(async () => {
-  r = await startRecognitionCell([{ definition: recognitionService, name: 'recognition' }], { bounds: { EXECUTOR_MAX_ROWS_PER_SOURCE_STEP: '2000', EXECUTOR_MAX_RESULT_ROWS: '5000' } });
+  r = await startRecognitionCell([
+    { definition: recognitionService, name: 'recognition' },
+    // ENG-561: a finding's fix is asked of the AI FDE (its orchestrator not run: a fix is followed, not built, here).
+    { definition: createFdeOrchestratorService({ schedule: false }), name: 'fde-orchestrator' },
+  ], { bounds: { EXECUTOR_MAX_ROWS_PER_SOURCE_STEP: '2000', EXECUTOR_MAX_RESULT_ROWS: '5000' } });
   // Enterprise, as a countersigned contract leaves it: the no-code builder makes the plant's connector.
   const operator = uuidv7();
   const contract = uuidv7();
@@ -165,6 +173,59 @@ describe('the scan (D414)', () => {
     assert.equal(row!.requested_by, r.root.membershipId);
     assert.ok(Number(row!.result!['runs']) > 0, 'its detectors ran');
     await assert.rejects(r.gateway.call(startScan, {}, r.cell.as(r.viewer)), { category: 'forbidden' });
+  });
+});
+
+describe('a finding\'s fix follows it from scan to scan (ENG-561)', () => {
+  const lateFinding = async () => (await r.gateway.call(listScanFindings, { query: { limit: 20 } }, r.cell.as(r.root))).findings.find((x) => x.detector === 'late_against_plan')!;
+  const fixesOf = (findings: { findingId: string; subject: string | null }[]) =>
+    r.gateway.call(uc.listFindingFixes, { body: { findings } }, r.cell.as(r.root));
+  let engagementId = '';
+
+  before(async () => {
+    engagementId = (await r.gateway.call(startEngagement, {
+      body: { name: 'Fixes', goals: 'Fix what the scan finds', engagementClass: 'enterprise', tokenBudget: 100, providerCostBudget: '5.00', rateLimits: { attemptsPerTask: 1 } },
+    }, r.keyed(r.root))).id;
+  });
+
+  test('a scan finding says what it is about, the same on every run: derived from the detector and the thing, never its code', async () => {
+    const manifest = await r.gateway.call(getManifest, { query: {} }, r.cell.as(r.root));
+    const parties = manifest.objectTypes.find((t) => t.contributingObjects.some((c) => c.connectionId === connectionId && c.sourceObject === 'parties'))!;
+    const supplier = singleSourceObjectId(r.cell.org, parties.id, connectionId, 'parties', 'SUP-02');
+    const late = await lateFinding();
+    const stored = (await r.gateway.call(listFindings, { query: { detector: 'late_against_plan' } }, r.cell.as(r.root))).findings[0]!;
+    assert.equal(late.subject, findingSubject(r.cell.org, 'late_against_plan', late.objectTypeId, stored.computation.scan!.groupBy, supplier, 'SUP-02'));
+    assert.equal(stored.computation.scan!.subject, late.subject);
+    assert.ok(!JSON.stringify(stored.computation).includes('SUP-02'), 'an identifier, never the code it was derived from');
+  });
+
+  test('"Fix it" from a finding: the fix is kept with it; the next run states the finding afresh, and the fix is found by what it is about', async () => {
+    const late = await lateFinding();
+    assert.deepEqual((await fixesOf([{ findingId: late.findingId, subject: late.subject }])).fixes, [], 'no fix asked for yet');
+    const asked = await r.gateway.call(uc.describeUseCase, { params: { engagementId }, body: {
+      description: 'Deliveries from this supplier have been running late lately: find out why, and fix it.', findingId: late.findingId,
+    } }, r.keyed(r.root));
+    assert.equal(asked.findingId, late.findingId);
+    const now = await fixesOf([{ findingId: late.findingId, subject: late.subject }]);
+    assert.deepEqual(now.fixes.map((x) => [x.findingId, x.useCase.id, x.useCase.status]), [[late.findingId, asked.id, 'compiling']]);
+
+    await r.gateway.call(runScan, {}, r.keyed(r.root));
+    const again = await lateFinding();
+    assert.notEqual(again.findingId, late.findingId, 'stated afresh');
+    assert.equal(again.subject, late.subject, 'about the same supplier');
+    assert.deepEqual((await fixesOf([{ findingId: again.findingId, subject: again.subject }])).fixes.map((x) => x.useCase.id), [asked.id]);
+    assert.deepEqual((await fixesOf([{ findingId: again.findingId, subject: null }])).fixes, [], 'by its id alone, the new finding has none');
+  });
+
+  test('a finding the person may not read is refused; an abandoned fix is no fix; reading fixes is fde.view\'s', async () => {
+    await assert.rejects(r.gateway.call(uc.describeUseCase, { params: { engagementId }, body: { description: 'Fix a finding that is not there at all.', findingId: uuidv7() } }, r.keyed(r.root)),
+      { category: 'not_found' });
+    const late = await lateFinding();
+    const [fix] = (await fixesOf([{ findingId: late.findingId, subject: late.subject }])).fixes;
+    await r.gateway.call(uc.abandonUseCase, { params: { useCaseId: fix!.useCase.id } }, r.cell.as(r.root));
+    assert.deepEqual((await fixesOf([{ findingId: late.findingId, subject: late.subject }])).fixes, [], 'abandoned: Fix it is offered again');
+    // The gateway checks what one permission states (fixes are the AI FDE's, read as any use case is); it reads nothing.
+    assert.deepEqual([fixesRoute.permission, fixesRoute.writes], [{ permission: 'fde.view' }, false]);
   });
 });
 

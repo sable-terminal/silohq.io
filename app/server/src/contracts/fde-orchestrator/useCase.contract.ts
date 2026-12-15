@@ -18,6 +18,7 @@ import { z } from 'zod';
 import { recordValue } from '../../utils/recordValue.util.ts';
 import { defineContract } from '../endpoint.contract.ts';
 import { pipelineDocument } from '../workspace/pipeline.contract.ts';
+import { PROPOSAL_STATUSES } from './engagement.contract.ts';
 
 const CALLERS = ['gateway'] as const;
 
@@ -75,6 +76,8 @@ export const useCasePiece = z.object({
   rows: z.int().nullable(),
   failure: z.string().nullable(),
   proposalId: z.uuid().nullable(),
+  /** ENG-561: where its proposal stands (decided or not), so what is left to do is said where the fix is followed. */
+  proposalStatus: z.enum(PROPOSAL_STATUSES).nullable(),
   document: pipelineDocument.nullable(),
 });
 
@@ -88,6 +91,8 @@ export const useCaseView = z.object({
   plan: useCasePlan.nullable(),
   pieces: z.array(useCasePiece),
   questions: z.array(useCaseQuestionView),
+  /** ENG-561: the finding it was asked for from ("Fix it"), where it was. */
+  findingId: z.uuid().nullable(),
   createdAt: z.iso.datetime({ offset: true }),
   updatedAt: z.iso.datetime({ offset: true }),
 });
@@ -99,8 +104,24 @@ const questionParam = z.strictObject({ questionId: z.uuid() });
 export const describeUseCase = defineContract({
   service: 'fde-orchestrator', name: 'describeUseCase', method: 'POST', path: '/v1/fde/engagements/:engagementId/use-cases', callers: CALLERS,
   context: 'organisation', idempotency: 'keyed', params: z.strictObject({ engagementId: z.uuid() }),
-  body: z.strictObject({ description: z.string().trim().min(10).max(4_000) }),
+  body: z.strictObject({
+    description: z.string().trim().min(10).max(4_000),
+    /** ENG-561: asked for from a finding ("Fix it"): read as the person (they must see it), and the fix followed from it. */
+    findingId: z.uuid().optional(),
+  }),
   response: useCaseView, status: 201,
+});
+
+/**
+ * ENG-561: the fix each finding has, where one was asked for from it: the latest not abandoned, found by what the finding
+ * is about (the same from run to run, a run stating its findings afresh) or, for one raised before that was kept, its id.
+ */
+export const listFindingFixes = defineContract({
+  service: 'fde-orchestrator', name: 'listFindingFixes', method: 'POST', path: '/v1/fde/finding-fixes', callers: CALLERS,
+  context: 'organisation', idempotency: 'none',
+  body: z.strictObject({ findings: z.array(z.strictObject({ findingId: z.uuid(), subject: z.uuid().nullable() })).min(1).max(100) }),
+  response: z.object({ fixes: z.array(z.object({ findingId: z.uuid(), useCase: useCaseView })) }),
+  maxBodyBytes: 16_384,
 });
 
 export const listUseCases = defineContract({

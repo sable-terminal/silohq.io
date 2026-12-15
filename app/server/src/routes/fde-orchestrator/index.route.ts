@@ -47,7 +47,7 @@ export function createFdeOrchestratorService(options: { now?: () => Date; schedu
           route(c.endSession, h.endSession), route(c.raiseEscalation, h.raise), route(c.resolveEscalation, h.resolve), route(c.listEscalations, h.escalations),
           route(c.listSessions, h.sessions),
           route(c.addEngagementSystem, h.addSystem), route(c.listEngagementSystems, h.systems), route(c.withdrawEngagementSystem, h.withdrawSystem),
-          route(uc.describeUseCase, cases.describe), route(uc.listUseCases, cases.list), route(uc.getUseCase, cases.get),
+          route(uc.describeUseCase, cases.describe), route(uc.listUseCases, cases.list), route(uc.getUseCase, cases.get), route(uc.listFindingFixes, cases.fixes),
           route(uc.listMyUseCaseQuestions, cases.mine), route(uc.answerUseCaseQuestion, cases.answer), route(uc.assignUseCaseQuestion, cases.assign),
           route(uc.buildUseCase, cases.build), route(uc.abandonUseCase, cases.abandon),
         ],
