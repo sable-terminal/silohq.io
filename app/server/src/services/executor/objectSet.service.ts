@@ -31,6 +31,8 @@ export interface SetRunInput {
   useCache: boolean;
   /** Each object's source records (a Cron's mutate action); a set walked over links answers without them. */
   references?: boolean | undefined;
+  /** ENG-611: the set as it stood at an instant, from the Warehouse's history (a filter or explicit set only). */
+  asOf?: string | undefined;
 }
 
 export async function runObjectSet(deps: ExecutorDeps, call: PlanCall & { signal: AbortSignal }, input: SetRunInput): Promise<RunOutcome> {
@@ -51,6 +53,9 @@ export async function runObjectSet(deps: ExecutorDeps, call: PlanCall & { signal
     const ids = new Set(definition.ids);
     test = (_subject, objectId) => ids.has(objectId);
   } else {
+    if (input.asOf !== undefined) {
+      return { outcome: 'refusal', refusal: { code: 'plan.as_of_unsupported', reason: 'a set walked over links, or over an interface, is not answered as it stood at an instant' } };
+    }
     return runWalkedSet(deps, call, definition, { setId: set.id, select: input.select, trigger: input.trigger, useCache: input.useCache, bindings });
   }
   const version = await activeVersion(deps, call);
@@ -59,10 +64,14 @@ export async function runObjectSet(deps: ExecutorDeps, call: PlanCall & { signal
     schemaVersion: PLAN_SCHEMA_VERSION, ontologyVersionId: version.id,
     nodes: [{ objectTypeId: typeId, filters: search === undefined ? [] : [{ property: search.property, op: 'search', value: { param: 'p1' } }] }],
     select: [...new Set([...input.select, ...properties])].map((property) => ({ node: 0, property })),
+    // ENG-611: as it stood at an instant, answered from the Warehouse's history or refused.
+    ...(input.asOf === undefined ? {} : { asOf: { at: { param: 'p2' }, asWritten: 'as it stood then' } }),
   });
-  const hash = createHash('sha256').update(JSON.stringify(Object.keys(bindings).length === 0 ? definition : { definition, bindings })).digest('hex');
+  const keyed = Object.keys(bindings).length === 0 ? definition : { definition, bindings };
+  const hash = createHash('sha256').update(JSON.stringify(input.asOf === undefined ? keyed : { keyed, asOf: input.asOf })).digest('hex');
   return runPlan(deps, call, {
-    plan, parameters: search === undefined ? {} : { p1: search.words }, trigger: input.trigger, useCache: input.useCache, references: input.references === true,
+    plan, parameters: { ...(search === undefined ? {} : { p1: search.words }), ...(input.asOf === undefined ? {} : { p2: input.asOf }) },
+    trigger: input.trigger, useCache: input.useCache, references: input.references === true,
     keep: { hash, properties, test: (subject, objectId) => test(subject, objectId) },
   });
 }

@@ -4,9 +4,11 @@
 // condition.
 
 import {
-  acknowledgeEscalation, listCronShares, listFiredRuns, revokeCronShare, shareCron, createCron, deleteCron, getCron, listCronRuns, listCrons, pauseCron, resumeCron, runCronNow,
+  acknowledgeEscalation, listCronShares, listFiredRuns, revokeCronShare, shareCron, createCron, deleteCron, getCron, listCronRuns, listCrons, pauseCron, replayWatch, resumeCron,
+  runCronNow,
 } from '../../contracts/scheduler/cron.contract.ts';
 import { cronController } from '../../controllers/scheduler/cron.controller.ts';
+import { replayWatch as replay } from '../../services/scheduler/replay.service.ts';
 import { route } from '../../infra/http.infra.ts';
 import { defineService } from '../../infra/service.infra.ts';
 import { dueWorker } from '../../workers/scheduler/due.worker.ts';
@@ -51,6 +53,7 @@ export function createSchedulerService(options: SchedulerOptions = {}) {
           route(resumeCron, c.resumeCron), route(deleteCron, c.deleteCron), route(runCronNow, c.runCronNow), route(listCronRuns, c.listCronRuns),
           route(acknowledgeEscalation, c.acknowledgeEscalation), route(shareCron, c.shareCron), route(revokeCronShare, c.revokeCronShare),
           route(listCronShares, c.listCronShares), route(listFiredRuns, c.listFiredRuns),
+          route(replayWatch, { handle: ({ body }, ctx) => replay(scheduler, ctx, body) }),
         ],
         workers,
       };

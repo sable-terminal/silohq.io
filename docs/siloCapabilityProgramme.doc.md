@@ -81,8 +81,11 @@ connector items (D326, D327). The building blocks:
     then each pipeline proposed with the answers as evidence and saved as the person who accepts
     it. Built since: an app that tracks it and Actions that fix it (D416); a Cron that tells people
     when records meet its conditions, written by Silo from the draft's conditions, counted against
-    the data now and proposed notify-only (ENG-610). Not yet built from a use case: object types and
-    links (the onboarding stages propose those today), and a replay against history (ENG-608).
+    the data now and proposed notify-only (ENG-610), and replayed against the history Silo holds (its
+    set as it stood at the start of each of the last 30 days, read from the Warehouse, the condition
+    judged as a run would: "it would have told you on 4 days"; said, not refused, where no history is
+    held) (ENG-611). Not yet built from a use case: object types and links (the onboarding stages
+    propose those today) (ENG-612).
 
 After the data items (D310 to D318):
 

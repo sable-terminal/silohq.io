@@ -33,6 +33,7 @@ import { z } from 'zod';
 import { recordValue } from '../../utils/recordValue.util.ts';
 import { WINDOW_FUNCTIONS } from '../../utils/timeSeries.util.ts';
 import { defineContract } from '../endpoint.contract.ts';
+import { setDefinition } from '../ontology/objectSet.contract.ts';
 import { RENDER_FORMATS } from '../render/render.contract.ts';
 import { shareGrantee, viewShareView } from '../workspace/sharing.contract.ts';
 
@@ -444,4 +445,30 @@ export const acknowledgeEscalation = defineContract({
   callers: CALLERS, context: 'organisation', idempotency: 'none',
   params: z.strictObject({ runActionId: z.uuid() }),
   response: runActionView,
+});
+
+/**
+ * ENG-611: a watch replayed against history, for the AI FDE before it proposes a Cron: the set as it stood at each instant
+ * (its type read as of then, from the Warehouse's history), and whether a result condition would have been met there, each
+ * instant against the one before, only at instants within the history held (from where it begins to where the Warehouse last
+ * caught up). Read as the caller; nothing is kept. Unavailable, saying why, where none is held.
+ */
+export const replayWatch = defineContract({
+  service: 'scheduler', name: 'replayWatch', method: 'POST', path: '/v1/watch-replays', callers: ['fde-orchestrator'],
+  context: 'organisation', idempotency: 'none',
+  // At most 31 instants, each an executor run within its own bound; the whole within the longest a call may wait.
+  timeoutMs: 270_000,
+  body: z.strictObject({
+    definition: setDefinition,
+    condition: resultCondition,
+    at: z.array(z.iso.datetime({ offset: true })).min(1).max(31),
+  }),
+  response: z.discriminatedUnion('outcome', [
+    z.object({
+      outcome: z.literal('replayed'), points: z.array(z.object({ at: z.string(), records: z.int(), met: z.boolean() })), met: z.int(),
+      /** Instants asked about outside the history held (before it begins, or after the Warehouse last caught up): not replayed. */
+      outside: z.int(), held: z.object({ from: z.string(), to: z.string() }),
+    }),
+    z.object({ outcome: z.literal('unavailable'), code: z.string(), reason: z.string() }),
+  ]),
 });

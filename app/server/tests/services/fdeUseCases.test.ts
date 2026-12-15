@@ -332,6 +332,7 @@ describe('from a use case to an app that tracks it and Actions that fix it (D416
     const built = await readIt();
     assert.equal(built.status, 'presenting', built.failure ?? '');
     assert.deepEqual(built.pieces.map((p) => [p.kind, p.name, p.status, p.rows]), [['cron', 'High ratings in the north', 'verified', 1]], 'Kilo, rated 95 in the north');
+    assert.match(built.pieces[0]!.summary!, /It was not replayed against history: Silo holds none of it to replay it against\.$/, 'ENG-611: no Warehouse here, so said, not refused');
     await step();
     const presented = await readIt();
     assert.equal(presented.status, 'presented', presented.failure ?? '');
@@ -340,6 +341,8 @@ describe('from a use case to an app that tracks it and Actions that fix it (D416
     assert.deepEqual([proposal.kind, proposal.requiredPermission], ['cron_notify', 'automation.create']);
     assert.equal((proposal.payload['objectSet'] as { predicate: { cel: string } }).predicate.cel, 'object.rating > 50 && object.region == "north"');
     assert.match(JSON.stringify(proposal.evidence), /1 suppliers match its conditions now; notify only/);
+    assert.ok(proposal.evidence.some((e) => e.type === 'history' && String(e['detail']).startsWith('not replayed')));
+    assert.equal(proposal.verification['replay'], 'unavailable');
     const decided = await gateway.call(f.decideProposal, { params: { proposalId }, body: { decision: 'accept' } }, asRoot());
     assert.equal(decided.status, 'accepted');
     const { rows } = await r.cell.migrate.query('select automation_id from fde.fde_proposal_targets where proposal_id = $1', [proposalId]);

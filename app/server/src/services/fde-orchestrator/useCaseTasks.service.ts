@@ -37,6 +37,7 @@ import { getManifestVersion } from '../../contracts/connect-registry/connector.c
 import { charge } from '../../contracts/metering/charge.contract.ts';
 import { callModel, outputSpec, parseOutput } from '../../contracts/model-gateway/call.contract.ts';
 import { getManifest, type ObjectTypeView } from '../../contracts/ontology/manifest.contract.ts';
+import { replayWatch } from '../../contracts/scheduler/cron.contract.ts';
 import { previewApp } from '../../contracts/studio/app.contract.ts';
 import { ANSWER_KINDS, BUILDING_BLOCKS, useCasePlan } from '../../contracts/fde-orchestrator/useCase.contract.ts';
 import { pipelineDocument, pipelineStep, previewPipelineDocument } from '../../contracts/workspace/pipeline.contract.ts';
@@ -605,6 +606,34 @@ export function resolveCron(draft: CronDraft, manifest: Pick<Manifest, 'objectTy
   };
 }
 
+/** ENG-611: the days a Cron is replayed over: the start of each of the last 30 days (each the end of the day before), and now. */
+export const REPLAY_DAYS = 30;
+export function replayInstants(now: Date): string[] {
+  const today = Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate());
+  return [...Array.from({ length: REPLAY_DAYS }, (_, k) => new Date(today - (REPLAY_DAYS - 1 - k) * 86_400_000).toISOString()), now.toISOString()];
+}
+
+export type Replay = { outcome: 'replayed'; days: number; met: number } | { outcome: 'unavailable'; reason: string };
+
+/** ENG-611: a Cron replayed against the history Silo holds (the Warehouse's), as the principal: on how many days it would have told people. */
+async function replayOf(r: RoleContext, cron: ResolvedCron): Promise<Replay> {
+  try {
+    const out = await r.deps.services.call(replayWatch, { body: { definition: cron.definition as never, condition: cron.condition, at: replayInstants(new Date()) } }, as(r));
+    if (out.outcome === 'unavailable') return { outcome: 'unavailable', reason: out.reason };
+    // The first instant replayed is a start: a day counts where the Cron's look that morning would have found it (each one after).
+    return { outcome: 'replayed', days: Math.max(0, out.points.length - 1), met: out.points.slice(1).filter((p) => p.met).length };
+  } catch (error) {
+    return { outcome: 'unavailable', reason: (error as Error).message.slice(0, 300) };
+  }
+}
+
+/** A replay in words, after a Cron's summary. */
+export function replaySaid(replay: Replay): string {
+  return replay.outcome === 'replayed'
+    ? ` Replayed over ${replay.days === REPLAY_DAYS ? `the last ${replay.days} days` : `the ${replay.days} ${replay.days === 1 ? 'day' : 'days'} Silo holds history for`}, it would have told you on ${replay.met === 0 ? 'none of them' : `${replay.met} ${replay.met === 1 ? 'day' : 'days'}`}.`
+    : ' It was not replayed against history: Silo holds none of it to replay it against.';
+}
+
 /** ENG-610: a Cron draft resolved, and what it would find now counted as the principal (a pipeline's filter and a count, previewed). */
 async function verifyCron(r: RoleContext, draft: CronDraft, manifest: Manifest): Promise<Piece> {
   const base = { name: draft.name, purpose: draft.purpose, kind: 'cron' as const, proposalId: null, document: null };
@@ -625,7 +654,12 @@ async function verifyCron(r: RoleContext, draft: CronDraft, manifest: Manifest):
   } catch (error) {
     return { ...base, status: 'failed', rows: null, failure: (error as Error).message.slice(0, 500), objectTypeIds: [resolved.objectTypeId], summary: resolved.summary, payload: { draft, fixable: false } };
   }
-  return { ...base, status: 'verified', rows: now, failure: null, objectTypeIds: [resolved.objectTypeId], summary: resolved.summary, payload: { draft, cron: resolved } };
+  // ENG-611: and replayed against the history Silo holds, as evidence (never a gate: where none is held, it says so).
+  const replay = await replayOf(r, resolved);
+  return {
+    ...base, status: 'verified', rows: now, failure: null, objectTypeIds: [resolved.objectTypeId], summary: `${resolved.summary}${replaySaid(replay)}`,
+    payload: { draft, cron: resolved, replay },
+  };
 }
 
 /** The systems the named types are stored on, as the principal reads them; one it cannot read is left out. */
@@ -757,7 +791,7 @@ async function presentUseCase(r: RoleContext): Promise<TaskOutcome> {
       const draft = (piece.payload as { draft: CronDraft }).draft;
       const again = await verifyCron(r, draft, manifest);
       if (again.status !== 'verified') continue;
-      const cron = (again.payload as { cron: ResolvedCron }).cron;
+      const { cron, replay } = again.payload as { cron: ResolvedCron; replay: Replay };
       const type = manifest.objectTypes.find((t) => t.id === cron.objectTypeId)!;
       const connections = [...new Set(type.contributingObjects.map((c) => c.connectionId))];
       const live = await Promise.all(connections.map((connectionId) => r.deps.services.call(getConnection, { params: { connectionId } }, as(r)).then((c) => c.status === 'active', () => false)));
@@ -768,8 +802,14 @@ async function presentUseCase(r: RoleContext): Promise<TaskOutcome> {
           objectSet: cron.definition, objectTypeId: cron.objectTypeId, name: draft.name.slice(0, 200), schedule: cron.schedule, condition: cron.condition, recipients: [],
           useCaseId: u.id, pieceName: piece.name,
         },
-        evidence: [statement, { type: 'probe', detail: `${again.rows ?? 0} ${type.pluralName.toLowerCase()} match its conditions now; notify only, never a mutate action` }],
-        confidence: 0.7, verification: { matching_now: again.rows ?? 0, mode: 'notify', sources_active: connections.length },
+        evidence: [statement, { type: 'probe', detail: `${again.rows ?? 0} ${type.pluralName.toLowerCase()} match its conditions now; notify only, never a mutate action` },
+          // ENG-611: replayed against the history Silo holds.
+          { type: 'history', ...(replay.outcome === 'replayed'
+            ? { days: replay.days, would_have_told: replay.met, detail: `replayed over the last ${replay.days} days: it would have told people on ${replay.met}` }
+            : { detail: `not replayed: ${replay.reason}`.slice(0, 400) }) }],
+        confidence: replay.outcome === 'replayed' ? 0.75 : 0.7,
+        verification: { matching_now: again.rows ?? 0, mode: 'notify', sources_active: connections.length,
+          ...(replay.outcome === 'replayed' ? { replay_days: replay.days, replay_would_have_told: replay.met } : { replay: 'unavailable' }) },
         markings: await markingsOf(r, { connections, objectTypes: [cron.objectTypeId], properties: cron.propertyIds }),
       });
     }

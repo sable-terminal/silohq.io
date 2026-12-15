@@ -329,6 +329,11 @@ export const runObjectSet = defineContract({
     references: z.boolean().default(false),
     purposeSessionIds: z.array(z.uuid()).max(16).optional(),
     useCache: z.boolean().default(true),
+    /**
+     * ENG-611: the set as it stood at an instant (a filter or explicit set: its type read as of then, spec 69.6), answered
+     * from the Warehouse's history or refused; a set walked over links is not answered as of an instant.
+     */
+    asOf: z.iso.datetime({ offset: true }).optional(),
   }).refine((b) => (b.objectSetId === undefined) !== (b.definition === undefined), { message: 'name a saved set or give a definition, exactly one' })
     .refine((b) => b.bindings === undefined || b.definition !== undefined, { path: ['bindings'], message: 'bindings go with a definition given whole' }),
   response: runOutcome,

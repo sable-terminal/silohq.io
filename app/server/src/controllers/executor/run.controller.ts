@@ -37,7 +37,7 @@ export function runController(deps: ExecutorDeps): {
       handle: ({ body }, ctx) => runSet(deps, {
         request: ctx.request, correlationId: ctx.correlationId, signal: ctx.signal, purposeSessionIds: body.purposeSessionIds,
       }, { objectSetId: body.objectSetId, definition: body.definition, bindings: body.bindings, select: body.select, trigger: body.trigger, useCache: body.useCache,
-        references: body.references }),
+        references: body.references, asOf: body.asOf }),
     },
     readObjectView: {
       handle: ({ body }, ctx) => readView(deps, {

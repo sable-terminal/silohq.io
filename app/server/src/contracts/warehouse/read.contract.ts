@@ -18,7 +18,8 @@ const filters = z.array(z.strictObject({
 /** The types the organisation's active Warehouse holds: the properties held, its watermark and how far back its history goes. */
 export const warehouseCoverage = defineContract({
   // buildProgram runs in the planner (explaining) and the executor (running).
-  service: 'warehouse-schema', name: 'warehouseCoverage', method: 'POST', path: '/v1/warehouse-coverage', callers: ['planner', 'executor'],
+  // scheduler: a watch replayed against history only where history is held (ENG-611).
+  service: 'warehouse-schema', name: 'warehouseCoverage', method: 'POST', path: '/v1/warehouse-coverage', callers: ['planner', 'executor', 'scheduler'],
   context: 'organisation', idempotency: 'none',
   body: z.strictObject({ objectTypeIds: z.array(z.uuid()).min(1).max(100), linkTypeIds: z.array(z.uuid()).max(20).optional() }),
   response: z.object({

@@ -31,14 +31,20 @@ import { createWarehouseProvisionerService } from '../../src/routes/warehouse-pr
 import { createWarehouseReconcileService } from '../../src/routes/warehouse-reconcile/index.route.ts';
 import { createWarehouseSchemaService } from '../../src/routes/warehouse-schema/index.route.ts';
 import { createWarehouseSyncService } from '../../src/routes/warehouse-sync/index.route.ts';
+import { replayWatch } from '../../src/contracts/scheduler/cron.contract.ts';
+import { warehouseCoverage } from '../../src/contracts/warehouse/read.contract.ts';
+import { createSchedulerService } from '../../src/routes/scheduler/index.route.ts';
 import { inTx, uuidv7 } from '../db/harness.helper.ts';
-import { createWritebackCell, type WritebackCell } from './writeback.helper.ts';
+import { createWritebackCell, freePort, type WritebackCell } from './writeback.helper.ts';
 
 let wb: WritebackCell;
 let manifest: OntologyManifest;
 /** The sovereign build, carrying the Warehouse (ENG-593); its cell kind stays the test cell's. */
 const SOVEREIGN = { SILO_BUILD_TARGET: 'sovereign', SILO_APPROVED_CAPABILITIES: 'siloes_capture,siloes_import,object_index,warehouse' };
 let warehouse: WarehouseView;
+/** ENG-611: an instant before the source changed, and the change's object, for the replay. */
+let beforeChange = '';
+let schemaPort = 0;
 const SCHEMA = 'silo_warehouse';
 
 const sql = (text: string, values: unknown[] = []) => inTx(wb.cell.app, { orgId: wb.cell.org }, () => wb.cell.app.query(text, values));
@@ -79,12 +85,17 @@ before(async () => {
     start: async (cell) => {
       await cell.start(pushdownService, 'pushdown-compiler', 'test_app');
       await cell.start(resolutionService, 'resolution', 'test_app');
-      await cell.start(plannerService, 'planner', 'test_app');
-      await cell.start(executorService, 'executor', 'test_app');
+      // ENG-611: an as-of plan asks warehouse-schema what history it holds (the planner, and the executor that plans in
+      // process); it starts later, at a port they are told now.
+      schemaPort = await freePort();
+      await cell.start(plannerService, 'planner', 'test_app', { SERVICE_URL_WAREHOUSE_SCHEMA: `http://127.0.0.1:${schemaPort}` });
+      await cell.start(executorService, 'executor', 'test_app', { SERVICE_URL_WAREHOUSE_SCHEMA: `http://127.0.0.1:${schemaPort}` });
+      // ENG-611: the scheduler replays a watch against the history kept here (it runs the set through the executor).
+      await cell.start(createSchedulerService({ sweep: false }), 'scheduler', 'test_app', { SERVICE_URL_WAREHOUSE_SCHEMA: `http://127.0.0.1:${schemaPort}` });
       // No BIGQUERY_* at all: a cell without Silo's BigQuery keeps Warehouses only in the organisation's own store.
       const env = { WAREHOUSE_BATCH_ROWS: '4', ...SOVEREIGN };
       await cell.start(createSiloesCaptureService({ schedule: false }), 'siloes-capture', 'test_app', { SILOES_POSTGRES_PRICE_PER_GIB_MONTH: '0.20', ...SOVEREIGN });
-      await cell.start(createWarehouseSchemaService(), 'warehouse-schema', 'test_app', env);
+      await cell.start(createWarehouseSchemaService(), 'warehouse-schema', 'test_app', { ...env, HTTP_PORT: String(schemaPort) });
       await cell.start(createWarehouseSyncService({ schedule: false }), 'warehouse-sync', 'test_app', env);
       await cell.start(createWarehouseReconcileService({ schedule: false }), 'warehouse-reconcile', 'test_app', env);
       await cell.start(createWarehouseAccessService({ schedule: false }), 'warehouse-access', 'test_app', env);
@@ -165,6 +176,7 @@ describe('the Warehouse kept in the organisation\'s own database (D326, ENG-587)
 
   test('a change at the source becomes history; an as-of read and a history read answer from the organisation\'s store', async () => {
     const before = new Date().toISOString();
+    beforeChange = before;
     await new Promise((resolve) => setTimeout(resolve, 20));
     await wb.customer.query(`update sales.orders set status = 'closed' where id = 3`);
     const sofar = (await runs()).length;
@@ -198,6 +210,27 @@ describe('the Warehouse kept in the organisation\'s own database (D326, ENG-587)
     }, wb.cell.as(wb.root));
     assert.equal(changes.outcome, 'read');
     assert.deepEqual(changes.outcome === 'read' && changes.changes.map((c) => [c.property, c.previous, c.value]), [['status', 'open', 'closed']]);
+  });
+
+  test('ENG-611: a watch replayed against the history kept there: the set as it stood at each instant, and whether its condition would have been met', async () => {
+    const definition = { kind: 'filter' as const, base: { objectTypeId: wb.orderTypeId }, predicate: { cel: 'object.status == "closed"', properties: [property('status')] } };
+    const held = (await wb.cell.client('planner').call(warehouseCoverage, { body: { objectTypeIds: [wb.orderTypeId] } }, wb.cell.as(wb.root))).types[0]!;
+    const caughtUp = held.watermark;
+    const later = new Date(Date.parse(caughtUp) + 3_600_000).toISOString();
+    const fde = wb.cell.client('fde-orchestrator');
+    const any = await fde.call(replayWatch, { body: { definition, condition: { kind: 'result', operator: 'returned_rows' }, at: [later, caughtUp, beforeChange] } }, wb.cell.as(wb.root));
+    assert.deepEqual(any, {
+      outcome: 'replayed', points: [{ at: beforeChange, records: 0, met: false }, { at: caughtUp, records: 1, met: true }], met: 1,
+      outside: 1, held: { from: held.historyFrom, to: held.watermark },
+    }, 'none closed before the change, customer 3 after, oldest first; an hour past where the Warehouse caught up is not replayed');
+    const changed = await fde.call(replayWatch, { body: { definition, condition: { kind: 'result', operator: 'differs_from_previous' }, at: [beforeChange, caughtUp, caughtUp] } },
+      wb.cell.as(wb.root));
+    assert.deepEqual(changed.outcome === 'replayed' && changed.points.map((p) => p.met), [false, true], 'the first has nothing before it; the same instant once');
+    const early = await fde.call(replayWatch, { body: { definition, condition: { kind: 'result', operator: 'returned_rows' }, at: ['2020-01-01T00:00:00Z'] } }, wb.cell.as(wb.root));
+    assert.deepEqual(early.outcome === 'unavailable' && early.code, 'plan.as_of_unavailable', 'before any history is held');
+    const walked = await fde.call(replayWatch, { body: { definition: { kind: 'composite', operation: 'union', operands: [uuidv7(), uuidv7()] },
+      condition: { kind: 'result', operator: 'returned_rows' }, at: [caughtUp] } }, wb.cell.as(wb.root));
+    assert.deepEqual(walked.outcome === 'unavailable' && walked.code, 'plan.as_of_unsupported');
   });
 
   test('a large aggregate is counted over the kept table with the engine\'s rules', async () => {
