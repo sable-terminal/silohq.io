@@ -41,7 +41,7 @@ export function NextStepLink({ step, href }: { step: NextStep; href: string }) {
   );
 }
 
-const PIECE: Record<FindingFix['pieces'][number]['kind'], string> = { pipeline: 'Pipeline', app: 'App', action: 'Action' };
+const PIECE: Record<FindingFix['pieces'][number]['kind'], string> = { pipeline: 'Pipeline', app: 'App', action: 'Action', cron: 'Cron' };
 const DECIDED: Record<string, { label: string; tone: Tone }> = {
   accepted: { label: 'Accepted', tone: 'ok' }, accepted_edited: { label: 'Accepted with changes', tone: 'ok' }, rejected: { label: 'Rejected', tone: 'neutral' },
   deferred: { label: 'Deferred', tone: 'warn' }, superseded: { label: 'Replaced', tone: 'neutral' }, withdrawn: { label: 'Withdrawn', tone: 'neutral' },

@@ -59,7 +59,7 @@ type Document = z.infer<typeof pipelineDocument>;
 
 /** One verified (or failed) piece, as the use case's build holds it. */
 export interface Piece {
-  name: string; purpose: string; kind: 'pipeline' | 'app' | 'action'; status: 'verified' | 'failed'; rows: number | null; failure: string | null;
+  name: string; purpose: string; kind: 'pipeline' | 'app' | 'action' | 'cron'; status: 'verified' | 'failed'; rows: number | null; failure: string | null;
   proposalId: string | null; document: Document | null; objectTypeIds: string[];
   /** An app's or an Action's: what it is, in words; and the model's draft, checked again when it comes to be proposed. */
   summary?: string | null; payload?: Record<string, unknown> | null;
@@ -252,6 +252,10 @@ const BUILD_INSTRUCTIONS = [
   '  fixed value (from: fixed; for a property with listed values, one of them exactly as the vocabulary lists it); and whether the people concerned are',
   '  told. Name it in lower snake case and say it in a few words (put_on_hold, Put on hold). Never an Action that deletes. Every Action is staged for a',
   '  person to approve and can be undone. Follow the answers: where a person said which value means what, or who decides, use exactly that.',
+  'Where the plan has a cron block, or the use case asks to be told when something happens, draft a Cron that tells people:',
+  '- on one object type, the records to watch as conditions on its properties by name (each: equal, not_equal, below, at_most, above or at_least a value;',
+  '  for a property with listed values, one of them exactly as the vocabulary lists it; all must hold), how often to look (daily or weekly), and whether to',
+  '  tell people whenever any record matches (any) or only when the records that match change (changes). A Cron only tells people: it never changes a record.',
 ].join('\n');
 
 const FIGURE = z.object({
@@ -278,17 +282,29 @@ const ACTION = z.object({
   })).min(1).max(10),
   tell: z.boolean(),
 });
+/** ENG-610: a Cron that tells people when records of a type meet conditions on its properties; it never changes a record. */
+const CRON = z.object({
+  name: z.string().min(1).max(200), purpose: z.string().min(1).max(1000), objectType: z.string().min(1).max(200),
+  when: z.array(z.object({
+    property: z.string().min(1).max(200), is: z.enum(['equal', 'not_equal', 'below', 'at_most', 'above', 'at_least']),
+    value: z.union([z.string().min(1).max(200), z.number(), z.boolean()]),
+  })).min(1).max(5),
+  cadence: z.enum(['daily', 'weekly']),
+  tell: z.enum(['any', 'changes']),
+});
 // Each part optional, as the gateway checks the reply against the schema itself (a default is not a schema keyword it keeps).
 const BUILD_OUTPUT = z.object({
   pipelines: z.array(DRAFT).max(5).optional(),
   apps: z.array(APP).max(3).optional(),
   actions: z.array(ACTION).max(3).optional(),
+  crons: z.array(CRON).max(3).optional(),
 });
-type Build = { pipelines: z.infer<typeof DRAFT>[]; apps: z.infer<typeof APP>[]; actions: z.infer<typeof ACTION>[] };
-const whole = (o: z.infer<typeof BUILD_OUTPUT>): Build => ({ pipelines: o.pipelines ?? [], apps: o.apps ?? [], actions: o.actions ?? [] });
+type Build = { pipelines: z.infer<typeof DRAFT>[]; apps: z.infer<typeof APP>[]; actions: z.infer<typeof ACTION>[]; crons: z.infer<typeof CRON>[] };
+const whole = (o: z.infer<typeof BUILD_OUTPUT>): Build => ({ pipelines: o.pipelines ?? [], apps: o.apps ?? [], actions: o.actions ?? [], crons: o.crons ?? [] });
 type Draft = z.infer<typeof DRAFT>;
 export type AppDraft = z.infer<typeof APP>;
 export type ActionDraft = z.infer<typeof ACTION>;
+export type CronDraft = z.infer<typeof CRON>;
 
 /** A draft's inputs resolved by name to the types and properties the principal sees; what it names that is not there, said. */
 export function resolveDraft(draft: Draft, manifest: Pick<Manifest, 'objectTypes'>): { document: Document; objectTypeIds: string[] } | { failure: string } {
@@ -544,6 +560,74 @@ export function resolveApp(draft: AppDraft, manifest: Pick<Manifest, 'objectType
   };
 }
 
+const COMPARE = { equal: '==', not_equal: '!=', below: '<', at_most: '<=', above: '>', at_least: '>=' } as const;
+const SAID = { equal: 'is', not_equal: 'is not', below: 'is below', at_most: 'is at most', above: 'is above', at_least: 'is at least' } as const;
+/** ENG-610: when a Cron looks, in the organisation's time zone: every morning, or Monday mornings (above any plan's minimum interval). */
+export const CRON_CADENCE = { daily: '0 7 * * *', weekly: '0 8 * * 1' } as const;
+
+export interface ResolvedCron {
+  objectTypeId: string;
+  /** The object set it watches: a filter over the type, as saved (CEL over object.<property>). */
+  definition: { kind: 'filter'; base: { objectTypeId: string }; predicate: { cel: string; properties: string[] } };
+  /** The same conditions as a pipeline filter (CEL over the columns), to count what matches now. */
+  filter: string;
+  propertyIds: string[];
+  schedule: string;
+  condition: { kind: 'result'; operator: 'returned_rows' | 'differs_from_previous' };
+  summary: string;
+}
+
+/**
+ * ENG-610: a Cron draft checked (pure): the type and each property it watches are the ontology's, each value one the
+ * property takes (an order only for numbers and dates); its conditions written as Silo writes them, never by the model.
+ */
+export function resolveCron(draft: CronDraft, manifest: Pick<Manifest, 'objectTypes'>): ResolvedCron | Unresolved {
+  const type = manifest.objectTypes.find((t) => t.apiName === draft.objectType && t.status === 'active');
+  if (type === undefined) return { failure: `the Cron ${draft.name} watches ${draft.objectType}, which the ontology does not have`, fixable: true };
+  const parts: { set: string; filter: string; said: string; id: string }[] = [];
+  for (const w of draft.when) {
+    const p = type.properties.find((x) => x.apiName === w.property && x.status === 'active');
+    if (p === undefined) return { failure: `the Cron ${draft.name} watches ${w.property}, which ${type.apiName} does not have`, fixable: true };
+    if (!['equal', 'not_equal'].includes(w.is) && !['integer', 'decimal', 'money', 'date', 'timestamp'].includes(p.dataType)) {
+      return { failure: `${p.apiName} is not a number or a date, so it is equal or not equal to a value, never above or below one`, fixable: true };
+    }
+    const literal = literalFor(p, w.value);
+    if ('failure' in literal) return { failure: literal.failure, fixable: true };
+    parts.push({ set: `object.${p.apiName} ${COMPARE[w.is]} ${literal.cel}`, filter: `${p.apiName} ${COMPARE[w.is]} ${literal.cel}`, said: `${p.displayName.toLowerCase()} ${SAID[w.is]} ${String(w.value)}`, id: p.identityId });
+  }
+  const propertyIds = [...new Set(parts.map((x) => x.id))];
+  return {
+    objectTypeId: type.id, propertyIds, schedule: CRON_CADENCE[draft.cadence], filter: parts.map((x) => x.filter).join(' && '),
+    definition: { kind: 'filter', base: { objectTypeId: type.id }, predicate: { cel: parts.map((x) => x.set).join(' && '), properties: propertyIds } },
+    condition: { kind: 'result', operator: draft.tell === 'any' ? 'returned_rows' : 'differs_from_previous' },
+    summary: `${draft.cadence === 'daily' ? 'Every morning' : 'Every Monday morning'}, looks for ${type.pluralName.toLowerCase()} where ${listing(parts.map((x) => x.said))}, `
+      + `and tells you ${draft.tell === 'any' ? 'when there are any' : 'when they change'}. It never changes a record.`,
+  };
+}
+
+/** ENG-610: a Cron draft resolved, and what it would find now counted as the principal (a pipeline's filter and a count, previewed). */
+async function verifyCron(r: RoleContext, draft: CronDraft, manifest: Manifest): Promise<Piece> {
+  const base = { name: draft.name, purpose: draft.purpose, kind: 'cron' as const, proposalId: null, document: null };
+  const resolved = resolveCron(draft, manifest);
+  if ('failure' in resolved) return { ...base, status: 'failed', rows: null, failure: resolved.failure, objectTypeIds: [], summary: null, payload: { draft, fixable: resolved.fixable } };
+  const document = pipelineDocument.safeParse({ schemaVersion: '1', inputs: [{ id: 'watched', objectTypeId: resolved.objectTypeId, propertyIds: resolved.propertyIds, limit: 50_000 }],
+    steps: [{ op: 'filter', cel: resolved.filter }, { op: 'aggregate', by: [], measures: [{ as: 'records', fn: 'count' }] }] });
+  if (!document.success) return { ...base, status: 'failed', rows: null, failure: 'its conditions could not be written as a filter', objectTypeIds: [resolved.objectTypeId], summary: resolved.summary, payload: { draft, fixable: true } };
+  let now: number | null = null;
+  try {
+    const out = await preview(r, document.data);
+    if (out.failedStep !== null) {
+      return { ...base, status: 'failed', rows: null, failure: `its conditions could not be checked: ${out.failedStep.message}`.slice(0, 500), objectTypeIds: [resolved.objectTypeId], summary: resolved.summary, payload: { draft, fixable: true } };
+    }
+    const refused = out.inputs.find((i) => i.refused !== null);
+    if (refused !== undefined) return { ...base, status: 'failed', rows: null, failure: `the records it watches could not be read: ${refused.refused}`, objectTypeIds: [resolved.objectTypeId], summary: resolved.summary, payload: { draft, fixable: false } };
+    now = Number(out.rows[0]?.[0] ?? 0);
+  } catch (error) {
+    return { ...base, status: 'failed', rows: null, failure: (error as Error).message.slice(0, 500), objectTypeIds: [resolved.objectTypeId], summary: resolved.summary, payload: { draft, fixable: false } };
+  }
+  return { ...base, status: 'verified', rows: now, failure: null, objectTypeIds: [resolved.objectTypeId], summary: resolved.summary, payload: { draft, cron: resolved } };
+}
+
 /** The systems the named types are stored on, as the principal reads them; one it cannot read is left out. */
 async function sourcesFor(r: RoleContext, manifest: Manifest, typeNames: readonly string[]): Promise<ActionSource[]> {
   const out: ActionSource[] = [];
@@ -597,6 +681,7 @@ async function checkAll(r: RoleContext, output: Build, manifest: Manifest): Prom
   const actions = output.actions.map((draft) => ({ draft, out: resolveAction(draft, manifest, sources) }));
   const verifiedActions = new Map(actions.filter((a) => !('failure' in a.out)).map((a) => [a.draft.name, a.draft.objectType]));
   const apps = await Promise.all(output.apps.map((d) => verifyApp(r, d, manifest, verifiedActions)));
+  const crons = await Promise.all(output.crons.map((d) => verifyCron(r, d, manifest)));
   const pieces: Piece[] = [
     ...pipelines.map((c, i): Piece => ({
       name: output.pipelines[i]!.name, purpose: output.pipelines[i]!.purpose, kind: 'pipeline', status: c.status, rows: c.rows, failure: c.failure,
@@ -606,11 +691,12 @@ async function checkAll(r: RoleContext, output: Build, manifest: Manifest): Prom
       ? { name: draft.name, purpose: draft.purpose, kind: 'action', status: 'failed', rows: null, failure: out.failure, proposalId: null, document: null, objectTypeIds: [], summary: null, payload: { draft, fixable: out.fixable } }
       : { name: draft.name, purpose: draft.purpose, kind: 'action', status: 'verified', rows: null, failure: null, proposalId: null, document: null, objectTypeIds: out.objectTypeIds, summary: out.summary, payload: { draft } })),
     ...apps,
+    ...crons,
   ];
   // Names are the pieces' keys: one used twice is told apart by its kind.
   const seen = new Set<string>();
   for (const p of pieces) {
-    if (seen.has(p.name)) p.name = `${p.name} (${p.kind === 'action' ? 'Action' : p.kind})`.slice(0, 200);
+    if (seen.has(p.name)) p.name = `${p.name} (${p.kind === 'action' ? 'Action' : p.kind === 'cron' ? 'Cron' : p.kind})`.slice(0, 200);
     seen.add(p.name);
   }
   const correctable = pieces.some((p) => p.status === 'failed' && (p.kind === 'pipeline' || (p.payload as { fixable?: boolean } | null | undefined)?.fixable === true));
@@ -647,7 +733,7 @@ async function presentUseCase(r: RoleContext): Promise<TaskOutcome> {
   }
   // D416: Actions and apps, each checked again against the ontology and the systems as they are now.
   const statement: Evidence = { type: 'organisation_statement', useCaseId: u.id, questionIds: answered.filter((q) => q.phase === 'before_build').map((q) => q.id), figuresConfirmed: [] };
-  const later = pieces.filter((p) => p.status === 'verified' && (p.kind === 'action' || p.kind === 'app'));
+  const later = pieces.filter((p) => p.status === 'verified' && (p.kind === 'action' || p.kind === 'app' || p.kind === 'cron'));
   if (later.length > 0) {
     const manifest = await readManifest(r);
     const actionDrafts = later.filter((p) => p.kind === 'action').map((p) => (p.payload as { draft: ActionDraft }).draft);
@@ -664,6 +750,27 @@ async function presentUseCase(r: RoleContext): Promise<TaskOutcome> {
         evidence: [statement, { type: 'documentation', detail: `writes earned on ${listing(names)}; every run is staged for approval and can be undone` }],
         confidence: 0.7, verification: { writes_enabled: names.join(', '), properties: out.propertyIds.length, tells: draft.tell },
         markings: await markingsOf(r, { connections: out.connectionIds, objectTypes: out.objectTypeIds, properties: out.propertyIds }),
+      });
+    }
+    // ENG-610: each Cron checked again, and what it would find now counted, over systems still live (51.9).
+    for (const piece of later.filter((p) => p.kind === 'cron')) {
+      const draft = (piece.payload as { draft: CronDraft }).draft;
+      const again = await verifyCron(r, draft, manifest);
+      if (again.status !== 'verified') continue;
+      const cron = (again.payload as { cron: ResolvedCron }).cron;
+      const type = manifest.objectTypes.find((t) => t.id === cron.objectTypeId)!;
+      const connections = [...new Set(type.contributingObjects.map((c) => c.connectionId))];
+      const live = await Promise.all(connections.map((connectionId) => r.deps.services.call(getConnection, { params: { connectionId } }, as(r)).then((c) => c.status === 'active', () => false)));
+      if (live.some((x) => !x)) continue;
+      proposals.push({
+        kind: 'cron_notify',
+        payload: {
+          objectSet: cron.definition, objectTypeId: cron.objectTypeId, name: draft.name.slice(0, 200), schedule: cron.schedule, condition: cron.condition, recipients: [],
+          useCaseId: u.id, pieceName: piece.name,
+        },
+        evidence: [statement, { type: 'probe', detail: `${again.rows ?? 0} ${type.pluralName.toLowerCase()} match its conditions now; notify only, never a mutate action` }],
+        confidence: 0.7, verification: { matching_now: again.rows ?? 0, mode: 'notify', sources_active: connections.length },
+        markings: await markingsOf(r, { connections, objectTypes: [cron.objectTypeId], properties: cron.propertyIds }),
       });
     }
     for (const piece of later.filter((p) => p.kind === 'app')) {

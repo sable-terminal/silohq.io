@@ -124,13 +124,21 @@ export async function applyDecision(deps: FdeDeps, ctx: Context, e: FdeEngagemen
     case 'cron_notify': {
       // Owned by the person who accepted it, so it outlives the engagement (50.10). Notify only:
       // the AI FDE never proposes a mutate action. The view is the person's own; its object set is the subject.
+      // ENG-610: a use case's Cron names its object set by definition, saved now as the person's own.
       if (decision === 'reject') return undefined;
-      const opened = await deps.services.call(openView, { params: { viewId: String(edited['savedViewId']) } }, call);
-      if (opened.view.objectSetId === null) {
-        throw new AppError('conflict', 'the dashboard view no longer names an object set', { code: 'fde.cron_subject_unknown' });
+      let objectSetId: string;
+      if (edited['objectSet'] !== undefined) {
+        objectSetId = (await deps.services.call(saveObjectSet, { body: { name: String(edited['name']), definition: edited['objectSet'] as never } },
+          { ...call, idempotencyKey: `fde.${p.id}.cronset` })).id;
+      } else {
+        const opened = await deps.services.call(openView, { params: { viewId: String(edited['savedViewId']) } }, call);
+        if (opened.view.objectSetId === null) {
+          throw new AppError('conflict', 'the dashboard view no longer names an object set', { code: 'fde.cron_subject_unknown' });
+        }
+        objectSetId = opened.view.objectSetId;
       }
       const cron = await deps.services.call(createCron, { body: {
-        name: String(edited['name']), subject: { objectSetId: opened.view.objectSetId }, trigger: { schedule: String(edited['schedule']) },
+        name: String(edited['name']), subject: { objectSetId }, trigger: { schedule: String(edited['schedule']) },
         condition: edited['condition'] as never, actions: [{ kind: 'notify', recipients: (edited['recipients'] ?? []) as string[] }],
       } }, { ...call, idempotencyKey: `fde.${p.id}.cron` });
       return { column: 'automationId', id: cron.id };

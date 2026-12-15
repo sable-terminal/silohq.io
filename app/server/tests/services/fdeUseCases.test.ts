@@ -15,16 +15,18 @@ import { after, before, describe, test } from 'node:test';
 import * as f from '../../src/contracts/fde-orchestrator/engagement.contract.ts';
 import * as uc from '../../src/contracts/fde-orchestrator/useCase.contract.ts';
 import { listNotifications } from '../../src/contracts/notify/notification.contract.ts';
+import { getCron } from '../../src/contracts/scheduler/cron.contract.ts';
 import { getApp } from '../../src/contracts/studio/app.contract.ts';
 import { getPipeline } from '../../src/contracts/workspace/pipeline.contract.ts';
 import { loadConfig } from '../../src/config/index.config.ts';
 import { openDatabases, type Databases } from '../../src/infra/postgres.infra.ts';
 import { createServiceClient, type ServiceClient } from '../../src/infra/serviceClient.infra.ts';
 import { createFdeOrchestratorService } from '../../src/routes/fde-orchestrator/index.route.ts';
+import { createSchedulerService } from '../../src/routes/scheduler/index.route.ts';
 import { service as studioService } from '../../src/routes/studio/index.route.ts';
 import { createWorkspaceService } from '../../src/routes/workspace/index.route.ts';
 import { createOrchestrator } from '../../src/services/fde-orchestrator/orchestrator.service.ts';
-import { checkPlan, resolveAction, resolveApp, resolveDraft, type ActionSource } from '../../src/services/fde-orchestrator/useCaseTasks.service.ts';
+import { checkPlan, resolveAction, resolveApp, resolveCron, resolveDraft, type ActionSource } from '../../src/services/fde-orchestrator/useCaseTasks.service.ts';
 import { CELL_ID } from '../db/fixtures.helper.ts';
 import { uuidv7 } from '../db/harness.helper.ts';
 import { quiet } from './connect.helper.ts';
@@ -73,6 +75,8 @@ before(async () => {
   r = await startRecognitionCell([
     { definition: createWorkspaceService(), name: 'workspace' },
     { definition: studioService, name: 'studio' },
+    // ENG-610: a use case's Cron, created when its proposal is accepted (before the orchestrator, which calls it).
+    { definition: createSchedulerService(), name: 'scheduler' },
     { definition: createFdeOrchestratorService({ schedule: false }), name: 'fde-orchestrator' },
   ]);
   gateway = r.gateway;
@@ -297,5 +301,51 @@ describe('from a use case to an app that tracks it and Actions that fix it (D416
     const { rows } = await r.cell.migrate.query('select app_id from fde.fde_proposal_targets where proposal_id = $1', [proposalId]);
     const app = await gateway.call(getApp, { params: { appId: rows[0].app_id as string } }, asRoot());
     assert.deepEqual([app.app.name, app.app.generatedBy, app.app.ownerMembershipId], ['Supplier ratings', 'ai_fde', r.root.membershipId]);
+  });
+
+  test('ENG-610: a Cron that tells people, written by Silo from the draft\'s conditions, counted against the data now, proposed notify-only; accepted, it is the person\'s', () => {
+    const cron = (when: unknown) => resolveCron({ name: 'Watch', purpose: 'Tell me', objectType: 'supplier', when, cadence: 'daily', tell: 'any' } as never, r.manifest);
+    const ok = cron([{ property: 'rating', is: 'above', value: 50 }, { property: 'region', is: 'equal', value: 'north' }]);
+    assert.ok(!('failure' in ok), JSON.stringify(ok));
+    assert.equal(ok.definition.predicate.cel, 'object.rating > 50 && object.region == "north"');
+    assert.equal(ok.filter, 'rating > 50 && region == "north"');
+    assert.equal(ok.schedule, '0 7 * * *');
+    assert.deepEqual(ok.condition, { kind: 'result', operator: 'returned_rows' });
+    assert.match(ok.summary, /^Every morning, looks for suppliers where rating is above 50 and region is north, and tells you when there are any\. It never changes a record\.$/);
+    assert.match((cron([{ property: 'region', is: 'above', value: 'north' }]) as { failure: string }).failure, /not a number or a date/);
+    assert.match((cron([{ property: 'rating', is: 'above', value: 'high' }]) as { failure: string }).failure, /is a number/);
+    assert.match((cron([{ property: 'colour', is: 'equal', value: 'red' }]) as { failure: string }).failure, /which supplier does not have/);
+  });
+
+  test('ENG-610: built, the Cron is counted against the data now and proposed straight away; accepted, a notify-only Cron the person owns watches its set', async () => {
+    const described = await gateway.call(uc.describeUseCase, { params: { engagementId }, body: { description: 'Tell me each morning when a supplier in the north is rated above 50.' } }, r.keyed(r.root));
+    r.modelReplies.push({ summary: 'A daily watch on high ratings in the north.', gaps: [], questions: [],
+      blocks: [{ block: 'cron', purpose: 'tell me when one is rated above 50', uses: ['supplier', 'supplier.rating', 'supplier.region'] }] });
+    await step();
+    const id = described.id;
+    const readIt = () => gateway.call(uc.getUseCase, { params: { useCaseId: id } }, asRoot());
+    assert.equal((await readIt()).status, 'ready');
+    await gateway.call(uc.buildUseCase, { params: { useCaseId: id } }, asRoot());
+    r.modelReplies.push({ crons: [{ name: 'High ratings in the north', purpose: 'Tell me when a northern supplier is rated above 50', objectType: 'supplier',
+      when: [{ property: 'rating', is: 'above', value: 50 }, { property: 'region', is: 'equal', value: 'north' }], cadence: 'daily', tell: 'any' }] });
+    await step();
+    const built = await readIt();
+    assert.equal(built.status, 'presenting', built.failure ?? '');
+    assert.deepEqual(built.pieces.map((p) => [p.kind, p.name, p.status, p.rows]), [['cron', 'High ratings in the north', 'verified', 1]], 'Kilo, rated 95 in the north');
+    await step();
+    const presented = await readIt();
+    assert.equal(presented.status, 'presented', presented.failure ?? '');
+    const proposalId = presented.pieces[0]!.proposalId!;
+    const proposal = await gateway.call(f.getProposal, { params: { proposalId } }, asRoot());
+    assert.deepEqual([proposal.kind, proposal.requiredPermission], ['cron_notify', 'automation.create']);
+    assert.equal((proposal.payload['objectSet'] as { predicate: { cel: string } }).predicate.cel, 'object.rating > 50 && object.region == "north"');
+    assert.match(JSON.stringify(proposal.evidence), /1 suppliers match its conditions now; notify only/);
+    const decided = await gateway.call(f.decideProposal, { params: { proposalId }, body: { decision: 'accept' } }, asRoot());
+    assert.equal(decided.status, 'accepted');
+    const { rows } = await r.cell.migrate.query('select automation_id from fde.fde_proposal_targets where proposal_id = $1', [proposalId]);
+    const made = await gateway.call(getCron, { params: { cronId: rows[0].automation_id as string } }, asRoot());
+    assert.deepEqual([made.name, made.ownerMembershipId, made.actions.map((a) => a.kind)], ['High ratings in the north', r.root.membershipId, ['notify']]);
+    assert.deepEqual([made.schedule, made.savedViewId, made.condition?.kind], ['0 7 * * *', null, 'result'], 'every morning, over the set it watches (no saved view)');
+    assert.ok(made.connectionIds.length > 0, 'the systems it reads, so a halted one pauses it');
   });
 });

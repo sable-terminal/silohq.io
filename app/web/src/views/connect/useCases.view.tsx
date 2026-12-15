@@ -6,7 +6,7 @@
 // checks each figure with a person before it proposes anything. Questions are answered here, and
 // from Home when one is passed to someone (the notification links to it). D416: a build also makes
 // an app that tracks it and the Actions that fix it; one not proposed says why (its system has not
-// earned writes, say). A finding's "Fix it" starts a use case here; ENG-561: it is followed from the finding too, and
+// earned writes, say), and (ENG-610) a Cron that tells people, counted against the data now. A finding's "Fix it" starts a use case here; ENG-561: it is followed from the finding too, and
 // links back to it.
 
 import Link from 'next/link';
@@ -51,7 +51,7 @@ const BLOCK: Record<Block, string> = {
   action: 'Action', cron: 'Cron', app: 'App', extract: 'Read values from text (AI)',
 };
 
-const PIECE: Record<UseCase['pieces'][number]['kind'], string> = { pipeline: 'Pipeline', app: 'App', action: 'Action' };
+const PIECE: Record<UseCase['pieces'][number]['kind'], string> = { pipeline: 'Pipeline', app: 'App', action: 'Action', cron: 'Cron' };
 /** ENG-561: a decided proposal says how it was decided, instead of offering a decision. */
 const DECIDED: Record<string, string> = {
   accepted: 'Accepted', accepted_edited: 'Accepted with changes', rejected: 'Rejected', superseded: 'Replaced', withdrawn: 'Withdrawn', expired: 'Expired',
@@ -180,7 +180,8 @@ function UseCaseDetail({ useCaseId, onProposals }: { useCaseId: string; onPropos
                 { id: 'name', header: 'Built', primary: true, cell: (p) => <span className={styles.row}><Badge tone="neutral">{PIECE[p.kind]}</Badge>{p.name}</span> },
                 { id: 'purpose', header: 'For', cell: (p) => <span className={styles.muted}>{p.summary ?? p.purpose}</span> },
                 { id: 'state', header: 'Checked', width: 'md', cell: (p) => (p.status !== 'verified' ? <Badge tone="danger">{p.kind === 'pipeline' ? 'Failed' : 'Not proposed'}</Badge>
-                  : p.kind === 'pipeline' ? <Badge tone="ok">Ran: {plural(p.rows ?? 0, 'row')}</Badge> : <Badge tone="ok">{p.kind === 'app' ? 'Previewed' : 'Checked'}</Badge>) },
+                  : p.kind === 'pipeline' ? <Badge tone="ok">Ran: {plural(p.rows ?? 0, 'row')}</Badge>
+                    : p.kind === 'cron' ? <Badge tone="ok">Matches now: {plural(p.rows ?? 0, 'record')}</Badge> : <Badge tone="ok">{p.kind === 'app' ? 'Previewed' : 'Checked'}</Badge>) },
                 { id: 'why', header: 'Why not', cell: (p) => <span className={styles.muted}>{p.failure ?? ''}</span> },
                 { id: 'proposal', header: 'Proposal', width: 'sm', cell: (p) => (p.proposalId === null ? ''
                   : p.proposalStatus === 'pending' || p.proposalStatus === 'deferred' ? <Button size="sm" variant="ghost" onClick={onProposals}>Decide it</Button>
