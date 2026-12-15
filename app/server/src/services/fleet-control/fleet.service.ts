@@ -395,7 +395,8 @@ export async function createFleet(deps: FleetDeps): Promise<Fleet> {
       if (releaseId === null) return undefined;
       const stored = await requireRelease(db, releaseId);
       const received = await releaseSbomRepo.forRelease(db, releaseId);
-      if (!stored.manifest.images.every((i) => received.some((r) => r.digest === i.sbom.digest))) return undefined;
+      const sboms = [...stored.manifest.images, ...(stored.manifest.components ?? [])].map((i) => i.sbom.digest);
+      if (!sboms.every((digest) => received.some((r) => r.digest === digest))) return undefined;
       return releaseComponentRepo.imageComponents(db, releaseId);
     };
     return sbomDifference(await componentsOf(before), await componentsOf(after));

@@ -19,6 +19,9 @@
 //   service at a time and one zone first (label topology.kubernetes.io/zone), each rolled
 //   until every replica runs the new image and is available, within FLEET_ROLL_TIMEOUT_MINUTES.
 //   fleet-control's own Deployment, which this agent runs in, goes last.
+// - ENG-630: the cell's sandbox first, where the cell has one (FLEET_SANDBOX_NAMESPACE): the compute runners, then the
+//   sandbox runner, each Deployment labelled silo.io/component in that namespace, before the services that call them; a
+//   release that does not carry the sandbox is refused for such a cell. Their pods are judged with the services'.
 // - The connector catalogue's release, where the release carries one (D200), going forward
 //   only: fetched by its digest, checked, and installed by catalogue, which checks its signature
 //   with its own release key and installs nothing it has already.
@@ -51,6 +54,7 @@ import { AppError, isAppError } from '../../utils/errors.util.ts';
 import { sleep } from '../../utils/time.util.ts';
 import { documentDigest, verifyDocument, type TrustedKey } from './signing.service.ts';
 import { judgeGates, type GateSettings, type PodView, type SignalStore } from './cellSignals.service.ts';
+import { SANDBOX_COMPONENTS } from '../../config/sandbox.config.ts';
 
 export const SYNTHETIC_GATES = ['synthetic_question', 'synthetic_subscription', 'synthetic_action', 'synthetic_revert'] as const;
 export type SyntheticGate = (typeof SYNTHETIC_GATES)[number];
@@ -75,6 +79,8 @@ export interface CellReleaseDeps {
     /** <repository>/<service>@sha256:<hex>. */
     imageRepository: string;
     migrationSecret: string;
+    /** ENG-630: the namespace of the cell's sandbox, whose components every release must carry; none if the cell has none. */
+    sandboxNamespace?: string | undefined;
     rollTimeoutMs: number;
     /** How often a roll or the Job is looked at; 5 seconds by default. */
     checkEveryMs?: number;
@@ -126,7 +132,9 @@ export function createCellReleases(deps: CellReleaseDeps) {
   const ns = kube.namespace;
   const checkEvery = deps.settings.checkEveryMs ?? 5_000;
   const maps = `/api/v1/namespaces/${ns}/configmaps`;
-  const deployments = `/apis/apps/v1/namespaces/${ns}/deployments`;
+  const deploymentsIn = (namespace: string) => `/apis/apps/v1/namespaces/${namespace}/deployments`;
+  const deployments = deploymentsIn(ns);
+  const sandbox = deps.settings.sandboxNamespace;
   const jobs = `/apis/batch/v1/namespaces/${ns}/jobs`;
   const image = (service: string, digest: string): string => `${deps.settings.imageRepository}/${service}@${digest}`;
 
@@ -159,6 +167,10 @@ export function createCellReleases(deps: CellReleaseDeps) {
     const unapproved = manifest.capabilities.find((c) => !deps.cell.capabilities.has(c));
     if (unapproved !== undefined) {
       throw new AppError('integrity', `the release needs ${unapproved}, which this cell's build does not approve`, { code: 'fleet.release_capability' });
+    }
+    // ENG-630: a cell with a sandbox runs a release that carries it, so its runner always matches its services.
+    if (sandbox !== undefined && manifest.components === undefined) {
+      throw new AppError('integrity', 'the release does not carry the sandbox this cell runs', { code: 'fleet.release_sandbox_missing' });
     }
     return manifest;
   }
@@ -251,9 +263,15 @@ export function createCellReleases(deps: CellReleaseDeps) {
       && (s.replicas ?? 0) === want && (s.unavailableReplicas ?? 0) === 0;
   };
 
-  /** One service's Deployments onto its image: one zone first, each until every replica runs it and is available. */
-  async function roll(service: string, digest: string, releaseId: string): Promise<number> {
-    const list = await kube.get<{ items: Deployment[] }>(`${deployments}?labelSelector=${encodeURIComponent(`silo.io/service=${service}`)}`);
+  /**
+   * One service's Deployments onto its image: one zone first, each until every replica runs it and is available. A sandbox
+   * component (ENG-630) is rolled the same way in its own namespace, by its silo.io/component label, and is given no
+   * environment: SILO_RELEASE is the services' (the release is on its template's annotation, as theirs).
+   */
+  async function roll(service: string, digest: string, releaseId: string, where: { namespace: string; label: 'silo.io/service' | 'silo.io/component' } = { namespace: ns, label: 'silo.io/service' }): Promise<number> {
+    const deployments = deploymentsIn(where.namespace);
+    const component = where.label === 'silo.io/component';
+    const list = await kube.get<{ items: Deployment[] }>(`${deployments}?labelSelector=${encodeURIComponent(`${where.label}=${service}`)}`);
     const zone = (d: Deployment): string => d.metadata.labels?.['topology.kubernetes.io/zone'] ?? '';
     const items = (list?.items ?? []).sort((a, b) => zone(a).localeCompare(zone(b)) || a.metadata.name.localeCompare(b.metadata.name));
     const wanted = image(service, digest);
@@ -266,7 +284,7 @@ export function createCellReleases(deps: CellReleaseDeps) {
         await kube.patch(path, {
           metadata: { annotations: { 'silo.io/release': releaseId } },
           // SILO_RELEASE: the release the process reports its health signals under.
-          spec: { template: { metadata: { annotations: { 'silo.io/release': releaseId } }, spec: { containers: [{ name: service, image: wanted, env: [{ name: 'SILO_RELEASE', value: releaseId }] }] } } },
+          spec: { template: { metadata: { annotations: { 'silo.io/release': releaseId } }, spec: { containers: [{ name: service, image: wanted, ...(component ? {} : { env: [{ name: 'SILO_RELEASE', value: releaseId }] }) }] } } },
         });
         changed += 1;
       }
@@ -300,10 +318,12 @@ export function createCellReleases(deps: CellReleaseDeps) {
     if (Date.now() - Date.parse(state.at) < deps.gates.windowMs) return 'not_due';
     const fresh = deps.gates.freshMs;
     const pods = await kube.get<{ items: PodView[] }>(`/api/v1/namespaces/${ns}/pods?labelSelector=${encodeURIComponent('silo.io/service')}`);
+    // ENG-630: the sandbox's pods are the release's too: one crash looping fails the gate as a service's would.
+    const sandboxPods = sandbox === undefined ? undefined : await kube.get<{ items: PodView[] }>(`/api/v1/namespaces/${sandbox}/pods?labelSelector=${encodeURIComponent('silo.io/component')}`);
     const judged = judgeGates({
       releaseId: state.releaseId, current: deps.signals.on(state.releaseId, fresh),
       previous: state.previousReleaseId === null ? [] : deps.signals.on(state.previousReleaseId),
-      outboxOldest: deps.signals.gauge('audit_outbox_oldest_seconds', fresh), pods: pods?.items ?? [],
+      outboxOldest: deps.signals.gauge('audit_outbox_oldest_seconds', fresh), pods: [...pods?.items ?? [], ...sandboxPods?.items ?? []],
     }, deps.gates);
     const synthetic = (await deps.synthetic?.(state.releaseId)) ?? {};
     const gates = [...judged, ...SYNTHETIC_GATES.flatMap((gate) => (synthetic[gate] === undefined ? [] : [{ gate, passed: synthetic[gate]! }]))];
@@ -354,6 +374,15 @@ export function createCellReleases(deps: CellReleaseDeps) {
         await documents(manifest, correlationId);
         if (forward) await catalogue(manifest, correlationId);
         let changed = 0;
+        // ENG-630: the sandbox first, the compute runners then the runner (SANDBOX_COMPONENTS' order), before the services
+        // that call them; a cell without a sandbox has nothing to roll for it.
+        if (sandbox !== undefined) {
+          const byName = new Map((manifest.components ?? []).map((c) => [c.component, c.digest]));
+          for (const component of SANDBOX_COMPONENTS) {
+            const digest = byName.get(component);
+            if (digest !== undefined) changed += await roll(component, digest, manifest.releaseId, { namespace: sandbox, label: 'silo.io/component' });
+          }
+        }
         const order = [...manifest.images].sort((a, b) => Number(a.service === SELF) - Number(b.service === SELF));
         for (const { service, digest } of order) {
           // Its own Deployment last: the state is written first, so the agent that comes up on it finds the release applied.

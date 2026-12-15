@@ -13,6 +13,13 @@ const schema = z.object({ runnerUrl: z.url({ protocol: /^https?$/ }).optional() 
 
 export type SandboxConfig = z.output<typeof schema>;
 
+/**
+ * The cell's sandbox (infra/sandboxPods.infra.ts): Deployments that are not services, in their own namespace, each with an
+ * image a release carries (ENG-630), rolled before the services that call them, the compute runners first.
+ */
+export const SANDBOX_COMPONENTS = ['compute-python', 'compute-toolchains', 'sandbox-runner'] as const;
+export type SandboxComponent = (typeof SANDBOX_COMPONENTS)[number];
+
 /** The services whose code paths run sandboxed code: actions (and revert, through it), Connect's REST hooks, the executor, ontology, Studio, the Workspace. */
 export const SANDBOX_SERVICES = ['actions', 'revert', 'connect-runtime', 'executor', 'ontology', 'studio', 'workspace'] as const;
 

@@ -12,6 +12,7 @@
 
 import { z } from 'zod';
 import { BUILD_TARGETS, CAPABILITIES } from '../../config/cell.config.ts';
+import { SANDBOX_COMPONENTS } from '../../config/sandbox.config.ts';
 import { SERVICES } from '../../config/service.config.ts';
 import { defineContract } from '../endpoint.contract.ts';
 
@@ -37,6 +38,12 @@ export const releaseManifest = z.strictObject({
   commercialRelease: releaseIdSchema.optional(),
   cellTemplateVersion: semver,
   images: z.array(z.strictObject({ service: z.enum(SERVICES), digest, sbom })).max(SERVICES.length),
+  /**
+   * ENG-630: the cell's sandbox (ENG-629, ENG-624), images that are not services': the sandbox runner (built from the
+   * server's source) and the two compute runners, each by digest with its SBOM. All of them or none; absent from a
+   * release built before they existed, whose signature is over a manifest without the field.
+   */
+  components: z.array(z.strictObject({ component: z.enum(SANDBOX_COMPONENTS), digest, sbom })).max(SANDBOX_COMPONENTS.length).optional(),
   migrations: z.array(z.strictObject({
     database: z.enum(['cell', 'directory']),
     version: z.string().regex(/^[0-9]{4}$/),

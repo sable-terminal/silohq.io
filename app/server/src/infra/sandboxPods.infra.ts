@@ -3,6 +3,9 @@
 // cell's services reach them at SANDBOX_RUNNER_URL, COMPUTE_PYTHON_URL and COMPUTE_TOOLCHAIN_URL (serviceUrls).
 // Printed by npm run cell:sandbox-manifests, for kubectl apply; tests/infra/sandboxPods.test.ts holds their hardening.
 //
+// A release carries their images (ENG-630: the release manifest's components) and the cell's Fleet agent rolls them,
+// the compute runners first, then the runner, then the services; they are labelled silo.io/component for it.
+//
 // What isolates them, beside what their processes hold (nothing: no credential, no Silo environment):
 // - the sandboxed runtime class (gVisor's, "gvisor" under GKE Sandbox, whose RuntimeClass also places the pods on the
 //   sandbox node pool, away from Silo's services); a self-managed cell names its own, with runsc installed;
@@ -24,8 +27,8 @@ export interface SandboxPodSettings {
   replicas?: Partial<Record<SandboxComponent, number>>;
 }
 
-export const SANDBOX_COMPONENTS = ['sandbox-runner', 'compute-python', 'compute-toolchains'] as const;
-export type SandboxComponent = (typeof SANDBOX_COMPONENTS)[number];
+export { SANDBOX_COMPONENTS, type SandboxComponent } from '../config/sandbox.config.ts';
+import type { SandboxComponent } from '../config/sandbox.config.ts';
 
 const PORT = 8080;
 const DIGEST = /@sha256:[0-9a-f]{64}$/;
@@ -59,7 +62,7 @@ export function sandboxPodObjects(s: SandboxPodSettings): Record<string, unknown
       labels: { 'app.kubernetes.io/managed-by': 'silo', 'pod-security.kubernetes.io/enforce': 'restricted', 'pod-security.kubernetes.io/enforce-version': 'latest' },
     },
   }];
-  for (const c of SANDBOX_COMPONENTS) {
+  for (const c of ['sandbox-runner', 'compute-python', 'compute-toolchains'] as const satisfies readonly SandboxComponent[]) {
     const spec = COMPONENTS[c];
     objects.push({
       apiVersion: 'apps/v1', kind: 'Deployment',

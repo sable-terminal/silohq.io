@@ -25,7 +25,8 @@
 // sovereign cell) the cell runs, checks it, runs its migrations as a Job holding the
 // FLEET_MIGRATION_SECRET it never reads, and rolls the services' images by digest from
 // FLEET_IMAGE_REPOSITORY, one service at a time, one zone first, each within
-// FLEET_ROLL_TIMEOUT_MINUTES.
+// FLEET_ROLL_TIMEOUT_MINUTES. With FLEET_SANDBOX_NAMESPACE, the cell has a sandbox there (ENG-630): a release must carry
+// its components, rolled first; the agent's service account may patch Deployments and read pods in that namespace.
 //
 // Signing in the HSM (spec 11.1) waits on the HSM adapter, as KMS does (spec 6.5, open
 // decision 5); until then production refuses a key file (index.config).
@@ -76,6 +77,7 @@ const fleetSchema = z.object({
   kubernetesNamespace: z.string().regex(/^[a-z0-9]([-a-z0-9]{0,61}[a-z0-9])?$/).optional(),
   imageRepository: z.string().regex(/^[a-z0-9.-]+(:[0-9]+)?(\/[a-z0-9._-]+)+$/, 'a registry path such as europe-west2-docker.pkg.dev/silo/cells').optional(),
   migrationSecret: z.string().regex(/^[a-z0-9]([-a-z0-9]{0,61}[a-z0-9])?$/).default('silo-migrate'),
+  sandboxNamespace: z.string().regex(/^[a-z0-9]([-a-z0-9]{0,61}[a-z0-9])?$/).optional(),
   rollTimeoutMinutes: zPositiveInt(24 * 60).default(15),
   gateWindowMinutes: zPositiveInt(24 * 60).default(15),
   syntheticPort: z.coerce.number().int().min(0).max(65_535).optional(),
@@ -157,6 +159,8 @@ export interface GlobalTierConfig {
     imageRepository: string | undefined;
     /** The Secret holding the migration role's URL, mounted only by the migration Job. */
     migrationSecret: string;
+    /** ENG-630: the namespace of the cell's sandbox (infra/sandboxPods.infra.ts), whose components releases carry; none if it has none. */
+    sandboxNamespace: string | undefined;
     rollTimeoutMinutes: number;
     /** How long a release runs in the cell before its health gates judge it. */
     gateWindowMinutes: number;
@@ -243,6 +247,7 @@ export function loadGlobalTierConfig(env: Env, problems: string[]): GlobalTierCo
     kubernetesNamespace: read(env, 'FLEET_KUBERNETES_NAMESPACE'),
     imageRepository: read(env, 'FLEET_IMAGE_REPOSITORY'),
     migrationSecret: read(env, 'FLEET_MIGRATION_SECRET'),
+    sandboxNamespace: read(env, 'FLEET_SANDBOX_NAMESPACE'),
     rollTimeoutMinutes: read(env, 'FLEET_ROLL_TIMEOUT_MINUTES'),
     gateWindowMinutes: read(env, 'FLEET_GATE_WINDOW_MINUTES'),
     syntheticPort: read(env, 'FLEET_SYNTHETIC_PORT'),
@@ -262,7 +267,7 @@ export function loadGlobalTierConfig(env: Env, problems: string[]): GlobalTierCo
     releasePollMinutes: 'FLEET_RELEASE_POLL_MINUTES', channel: 'FLEET_CHANNEL', kubernetes: 'FLEET_KUBERNETES',
     kubernetesTokenFile: 'FLEET_KUBERNETES_TOKEN_FILE', kubernetesCaFile: 'FLEET_KUBERNETES_CA_FILE',
     kubernetesNamespace: 'FLEET_KUBERNETES_NAMESPACE', imageRepository: 'FLEET_IMAGE_REPOSITORY',
-    migrationSecret: 'FLEET_MIGRATION_SECRET', rollTimeoutMinutes: 'FLEET_ROLL_TIMEOUT_MINUTES', gateWindowMinutes: 'FLEET_GATE_WINDOW_MINUTES',
+    migrationSecret: 'FLEET_MIGRATION_SECRET', sandboxNamespace: 'FLEET_SANDBOX_NAMESPACE', rollTimeoutMinutes: 'FLEET_ROLL_TIMEOUT_MINUTES', gateWindowMinutes: 'FLEET_GATE_WINDOW_MINUTES',
     syntheticPort: 'FLEET_SYNTHETIC_PORT', syntheticHost: 'FLEET_SYNTHETIC_HOST', syntheticUrl: 'FLEET_SYNTHETIC_URL', gatewayUrl: 'FLEET_GATEWAY_URL',
     gatewayOrigin: 'FLEET_GATEWAY_ORIGIN', syntheticMinutes: 'FLEET_SYNTHETIC_MINUTES', cellStatus: 'FLEET_CELL_STATUS',
     reportSeconds: 'FLEET_REPORT_SECONDS',
@@ -305,6 +310,7 @@ export function loadGlobalTierConfig(env: Env, problems: string[]): GlobalTierCo
     fleet: {
       ...fleet, artefactDir: fleet.artefactDir, signingKey, releasePublicKey, sovereignPublicKey, advisoryUrl, channel: fleet.channel, kubernetesTokenFile: fleet.kubernetesTokenFile,
       kubernetesCaFile: fleet.kubernetesCaFile, kubernetesNamespace: fleet.kubernetesNamespace, imageRepository: fleet.imageRepository,
+      sandboxNamespace: fleet.sandboxNamespace,
       syntheticPort: fleet.syntheticPort, syntheticUrl: fleet.syntheticUrl, gatewayUrl: fleet.gatewayUrl,
       gatewayOrigin: fleet.gatewayOrigin ?? (fleet.gatewayUrl === undefined ? undefined : new URL(fleet.gatewayUrl).origin),
     },

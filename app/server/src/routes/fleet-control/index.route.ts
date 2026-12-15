@@ -132,6 +132,7 @@ export function createFleetService(options: FleetServiceOptions = {}): ServiceDe
             ...(options.synthetic ? { synthetic: options.synthetic } : results ? { synthetic: async (releaseId: string) => results.resultsFor(releaseId) } : {}),
             settings: {
               imageRepository: required(settings.imageRepository, 'FLEET_IMAGE_REPOSITORY'), migrationSecret: settings.migrationSecret,
+              ...(settings.sandboxNamespace === undefined ? {} : { sandboxNamespace: settings.sandboxNamespace }),
               rollTimeoutMs: settings.rollTimeoutMinutes * 60_000, ...(options.checkEveryMs ? { checkEveryMs: options.checkEveryMs } : {}),
             },
           });

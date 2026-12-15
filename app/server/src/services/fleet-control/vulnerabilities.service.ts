@@ -73,6 +73,8 @@ const familyOf = (channel: Channel): 'image' | 'agent' | undefined =>
 
 const expectedSboms = (manifest: ReleaseManifest) => [
   ...manifest.images.map((i) => ({ digest: i.sbom.digest, format: i.sbom.format, subject: `image:${i.service}` })),
+  // ENG-630: the sandbox's images are checked as the services' are.
+  ...(manifest.components ?? []).map((c) => ({ digest: c.sbom.digest, format: c.sbom.format, subject: `image:${c.component}` })),
   ...manifest.agentBinaries.map((a) => ({ digest: a.sbom.digest, format: a.sbom.format, subject: `agent:${a.platform}` })),
 ];
 

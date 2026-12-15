@@ -68,5 +68,6 @@ test('images are refused unless pinned by digest; the runners\' addresses are wh
   });
   assert.equal(config.sandbox.runnerUrl, urls.SANDBOX_RUNNER_URL);
   assert.deepEqual(config.compute, { kind: 'remote', pythonUrl: urls.COMPUTE_PYTHON_URL, toolchainUrl: urls.COMPUTE_TOOLCHAIN_URL });
-  assert.deepEqual([...SANDBOX_COMPONENTS], ['sandbox-runner', 'compute-python', 'compute-toolchains']);
+  // The order a release rolls them in (ENG-630): the compute runners, then the runner that calls them.
+  assert.deepEqual([...SANDBOX_COMPONENTS], ['compute-python', 'compute-toolchains', 'sandbox-runner']);
 });

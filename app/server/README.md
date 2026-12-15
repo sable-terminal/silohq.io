@@ -148,7 +148,15 @@ The reason: Node is built without V8's own sandbox, so inside a process the only
 
   `tests/infra/sandboxPods.test.ts` holds all of this.
 - **An air-gapped cell** mirrors the two compute images with `npm run compute:save`, a `docker save` of both. The archive is loaded or pushed into the cell's own registry, and the manifests name the images by digest. Nothing in the tier reaches out at run time: every Docker run here has `--network none`, and the pods have no egress.
-- **Not yet in a release:** a release names one image per service, and the sandbox runner and compute images are not services. Until Fleet's release format carries them (ENG-630), they are applied with the manifests above, and must be re-applied with each release so the runner matches the server.
+- **Releases carry the sandbox** (ENG-630): a release manifest's `components` names the three images by digest, each with its SBOM. A release carries all three or none.
+  - The build pushes them as `<FLEET_IMAGE_REPOSITORY>/<component>`; the runner's is the server image, under that name.
+  - A cell's Fleet agent with `FLEET_SANDBOX_NAMESPACE` rolls them in that namespace by their `silo.io/component` label, before the services that call them: `compute-python`, then `compute-toolchains`, then `sandbox-runner`.
+  - The agent gives them no environment, not even `SILO_RELEASE`; the release is on their pod template's annotation.
+  - It refuses a release that does not carry the sandbox.
+  - A rollback brings them back with the services. A crash-looping sandbox pod fails the release's crash-loop gate.
+  - Their SBOMs are required and checked before stable, as the services' are.
+  - The agent's service account needs to patch Deployments and read pods in the sandbox namespace.
+  - The manifests above make the objects; releases then move their images.
 
 ## Auth and credential
 
@@ -761,7 +769,7 @@ These run outside every cell and hold no customer data.
   - Going forward it runs the migrations as a Job from the release's own image, `node src/db/scripts/migrate.script.ts cell`, with `CELL_MIGRATE_URL` from the Secret `FLEET_MIGRATION_SECRET` (`silo-migrate`, key `url`), which only the Job mounts. `SILO_EXPECTED_MIGRATIONS` makes the script refuse unless the image's files are exactly the release's. Each migration is reported applied. Going back runs none (expand and contract).
   - The release's configuration, flags and model routing (put in fleet-control's store with `npm run fleet:release-document -- <file>` before the release is promoted; a cell channel refuses a release without them) are fetched by digest, checked and kept in the ConfigMaps `silo-release-configuration`, `silo-release-flags` and `silo-release-model-routing` (key `document`), which the services mount.
   - A release may carry the connector catalogue's release (`catalogueDigest`: the signed catalogue release, `{release, signature, keyId}`, put in the store the same way). Going forward the agent fetches it by digest and catalogue installs it, checking its signature with `CATALOGUE_RELEASE_PUBLIC_KEY_FILE`.
-  - The images, `FLEET_IMAGE_REPOSITORY/<service>@sha256:<hex>`, roll over the Deployments labelled `silo.io/service`, one service at a time and one zone first (`topology.kubernetes.io/zone`), each until every replica is updated and available within `FLEET_ROLL_TIMEOUT_MINUTES` (15); fleet-control's own goes last.
+  - The images, `FLEET_IMAGE_REPOSITORY/<service>@sha256:<hex>`, roll over the Deployments labelled `silo.io/service`, one service at a time and one zone first (`topology.kubernetes.io/zone`), each until every replica is updated and available within `FLEET_ROLL_TIMEOUT_MINUTES` (15); fleet-control's own goes last. Where the cell has a sandbox (`FLEET_SANDBOX_NAMESPACE`), its components go first, and a release without them is refused (ENG-630; see "Releases carry the sandbox" above).
   - What the cell runs is kept in the ConfigMap `silo-fleet-state`. A failed Job, a stalled roll or a bad document fails the release: recorded, reported as a failing verdict (the rollout halts and the cell goes back to the release before), and not tried again.
   - Its service account needs, in the cell's namespace: get, list and patch Deployments; create and get Jobs; get, create and patch ConfigMaps; list Pods.
   - Health gates (11.2). Every process in a cell whose Fleet agent it can reach (`SERVICE_URL_FLEET_CONTROL`) reports every half minute what its listener answered since it started (requests, refusals, errors, a latency histogram; counts only) under `SILO_RELEASE`, which the agent sets with each image; the outbox relay adds the backlog's oldest age. The agent keeps the latest of each process in memory, so it runs as one replica.
