@@ -18,7 +18,7 @@ import { Badge, type Tone } from '../../components/badge.component.tsx';
 import { Banner } from '../../components/banner.component.tsx';
 import { Button } from '../../components/button.component.tsx';
 import { Dialog } from '../../components/dialog.component.tsx';
-import { Checkbox, FormActions, SelectField } from '../../components/field.component.tsx';
+import { Checkbox, FormActions, SelectField, TextField } from '../../components/field.component.tsx';
 import { Page, Panel, Properties, Section, Toolbar } from '../../components/page.component.tsx';
 import { QueryView } from '../../components/query.component.tsx';
 import { EmptyNote, EmptyState, ErrorMessage } from '../../components/states.component.tsx';
@@ -29,6 +29,7 @@ import { useToast } from '../../components/toast.component.tsx';
 import { useData, useMutation, usePermits, useQuery } from '../../data/query.data.ts';
 import { isActive, useJobFor, useWhenDone } from '../../shell/jobs.shell.tsx';
 import { nextStepOf } from '../home/fix.view.ts';
+import { backSentence, backShort, COME_BACK, comeBackAt, holdsWords, putOffWords, type ComeBack } from '../home/decision.view.ts';
 import { scanQuestion, scanSentence, scanStake, scanSubject } from '../home/scan.view.ts';
 import { FindingNextStep, NextStepLink } from './findingFix.view.tsx';
 import { useFindingFixes, useFixReader } from '../../hooks/findingFixes.hook.ts';
@@ -48,8 +49,37 @@ type Finding = Output<'readRecognitionFinding'>;
 type Disposition = 'confirmed' | 'deferred' | 'dismissed';
 
 const DISPOSITION: Record<Disposition, { label: string; tone: Tone }> = {
-  confirmed: { label: 'Confirmed', tone: 'ok' }, deferred: { label: 'Deferred', tone: 'warn' }, dismissed: { label: 'Dismissed', tone: 'neutral' },
+  confirmed: { label: 'Confirmed', tone: 'ok' }, deferred: { label: 'Put off', tone: 'warn' }, dismissed: { label: 'Dismissed', tone: 'neutral' },
 };
+/** The button that makes each decision. */
+const DECIDE: Record<Disposition, string> = { confirmed: 'Confirm', deferred: 'Put off', dismissed: 'Dismiss' };
+
+/** ENG-609: when a finding put off comes back, chosen by the person putting it off: a date, sooner if it gets worse, or both. */
+function PutOff({ forWhom, pending, error, onPut, onClose }: {
+  forWhom: 'you' | 'organisation'; pending: boolean; error: unknown;
+  onPut: (when: { until?: string; orWorse?: boolean }) => void; onClose: () => void;
+}) {
+  const [choice, setChoice] = useState<ComeBack>('month');
+  const [date, setDate] = useState('');
+  const [sooner, setSooner] = useState(true);
+  const tomorrow = new Date(Date.now() + 86_400_000).toISOString().slice(0, 10);
+  const until = comeBackAt(choice, date);
+  const ready = choice === 'worse' || until !== undefined;
+  return (
+    <Dialog open onClose={onClose} title={forWhom === 'you' ? 'Put it off for you' : 'Put it off for the organisation'} size="sm" busy={pending}
+      description="It leaves What Silo found and Home until it comes back. A later scan of the same thing keeps it put off until then.">
+      <form className={styles.stack} onSubmit={(e) => { e.preventDefault(); if (ready) onPut(choice === 'worse' ? { orWorse: true } : { until: until!, orWorse: sooner }); }}>
+        <SelectField label="Bring it back" value={choice} onChange={(e) => setChoice(e.target.value as ComeBack)} options={COME_BACK.map((c) => ({ value: c.value, label: c.label }))} />
+        {choice === 'date' ? <TextField label="On" type="date" required min={tomorrow} value={date} onChange={(e) => setDate(e.target.value)} /> : null}
+        {choice !== 'worse' ? (
+          <Checkbox label="Sooner, if it gets worse" hint="If what is at stake grows by more than a quarter." checked={sooner} onChange={(e) => setSooner(e.target.checked)} />
+        ) : <p className={styles.muted}>It comes back only when what is at stake grows by more than a quarter.</p>}
+        {error !== undefined ? <ErrorMessage error={error} /> : null}
+        <FormActions><Button onClick={onClose}>Cancel</Button><Button type="submit" variant="primary" pending={pending} disabled={!ready}>Put it off</Button></FormActions>
+      </form>
+    </Dialog>
+  );
+}
 
 /** What a finding computed, in words: the statistic, its value, against its threshold, over the population. */
 export function statementOf(f: Pick<Finding, 'computation'>): string {
@@ -181,9 +211,12 @@ function FindingDetail({ findingId, onClose }: { findingId: string; onClose: () 
   const finding = useQuery('readRecognitionFinding', { params: { findingId }, query: {} });
   const run = useQuery('readRecognitionRun', finding.data === undefined ? null : { params: { runId: finding.data.runId } });
   // Their own decision (their own model): theirs alone, never counted for the organisation.
-  const mine = useMutation('recordMyFindingDecision', { invalidates: ['listRecognitionFindings', 'readRecognitionFinding', 'listObjectFindings'] });
-  const undo = useMutation('removeMyFindingDecision', { invalidates: ['listRecognitionFindings', 'readRecognitionFinding', 'listObjectFindings'] });
-  const org = useMutation('dispositionRecognitionFinding', { invalidates: ['listRecognitionFindings', 'readRecognitionFinding'] });
+  const mine = useMutation('recordMyFindingDecision', { invalidates: ['listRecognitionFindings', 'readRecognitionFinding', 'listObjectFindings', 'listScanFindings'] });
+  const undo = useMutation('removeMyFindingDecision', { invalidates: ['listRecognitionFindings', 'readRecognitionFinding', 'listObjectFindings', 'listScanFindings'] });
+  const org = useMutation('dispositionRecognitionFinding', { invalidates: ['listRecognitionFindings', 'readRecognitionFinding', 'listScanFindings'] });
+  const people = useDirectory();
+  // ENG-609: putting it off asks when it comes back.
+  const [puttingOff, setPuttingOff] = useState<'you' | 'organisation' | undefined>();
   // D414/D416: a scan finding said in words, watched by a Cron, and asked about with a question of its own.
   const scanned = useQuery('listScanFindings', { query: { limit: 100 } }, { staleMs: 120_000 });
   const scan = scanned.data?.findings.find((x) => x.findingId === findingId);
@@ -212,6 +245,9 @@ function FindingDetail({ findingId, onClose }: { findingId: string; onClose: () 
               <p className={styles.statement}>{scan !== undefined ? scanSentence(scan) : statementOf(f)}</p>
               {scan !== undefined ? <p className={styles.muted}>{scanStake(scan) === undefined ? '' : `${scanStake(scan)!.replace(/^./, (c) => c.toUpperCase())}. `}Found by Silo&rsquo;s scan from what it understood of your systems.</p> : null}
               {!f.current ? <Banner tone="info">A later run no longer raised it{f.supersededAt !== null ? <>, <Time value={f.supersededAt} /></> : null}.</Banner> : null}
+              {f.returned.map((r) => (
+                <Banner key={`${r.forYou}`} tone="warn" title="Back again">{backSentence(r, people.nameOf, { atStake: scan !== undefined && scan.figures['atStake'] != null, currency: scan?.currency ?? null })}</Banner>
+              ))}
               {scan !== undefined ? (
                 <FindingNextStep findingId={f.id} scan={scan} fix={fixes.get(f.id)} reader={reader} engagementId={engagementId}
                   onAsk={() => workspace.askAboutPage(scanQuestion(scan))} watching={watch.data !== undefined}
@@ -235,10 +271,12 @@ function FindingDetail({ findingId, onClose }: { findingId: string; onClose: () 
               <Section title="For you" description="Only you see your decision: a finding you dismiss is hidden from you, and still counts for Crons and for everyone else.">
                 <div className={styles.row}>
                   {f.yourDisposition !== null ? <Badge tone={DISPOSITION[f.yourDisposition].tone}>{DISPOSITION[f.yourDisposition].label}</Badge> : <span className={styles.muted}>Not decided</span>}
+                  {f.yourDisposition !== null && holdsWords(f.yourDisposition, f.yourDecided) !== undefined ? <span className={styles.muted}>{holdsWords(f.yourDisposition, f.yourDecided)}</span> : null}
                   {(['confirmed', 'deferred', 'dismissed'] as const).map((d) => (
-                    <Button key={d} size="sm" disabled={f.yourDisposition === d} blocked={mine.blocked} pending={mine.pending}
-                      onClick={() => void mine.run({ params: { findingId: f.id }, body: { disposition: d } }).then((r) => r.ok && say(`${DISPOSITION[d].label} for you: only you see this`))}>
-                      {d === 'confirmed' ? 'Confirm' : d === 'deferred' ? 'Defer' : 'Dismiss'}
+                    <Button key={d} size="sm" disabled={f.yourDisposition === d && d !== 'deferred'} blocked={mine.blocked} pending={mine.pending}
+                      onClick={() => (d === 'deferred' ? setPuttingOff('you')
+                        : void mine.run({ params: { findingId: f.id }, body: { disposition: d } }).then((r) => r.ok && say(`${DISPOSITION[d].label} for you: only you see this`)))}>
+                      {DECIDE[d]}
                     </Button>
                   ))}
                   {f.yourDisposition !== null ? (
@@ -252,15 +290,37 @@ function FindingDetail({ findingId, onClose }: { findingId: string; onClose: () 
               <Section title="For the organisation" description="Counts toward the detector's threshold for everyone.">
                 <div className={styles.row}>
                   {f.orgDisposition !== null ? <Badge tone={DISPOSITION[f.orgDisposition].tone}>{DISPOSITION[f.orgDisposition].label}</Badge> : <span className={styles.muted}>Not decided</span>}
+                  {f.orgDecided !== null && f.orgDisposition !== null ? (
+                    <span className={styles.muted}>
+                      by {people.nameOf(f.orgDecided.by)}, <Time value={f.orgDecided.at} />{f.orgDecided.carried ? ', kept from an earlier scan' : ''}
+                      {holdsWords(f.orgDisposition, f.orgDecided) !== undefined ? `; ${holdsWords(f.orgDisposition, f.orgDecided)}` : ''}
+                    </span>
+                  ) : null}
                   {(['confirmed', 'deferred', 'dismissed'] as const).map((d) => (
-                    <Button key={d} size="sm" disabled={f.orgDisposition === d} blocked={org.blocked} pending={org.pending}
-                      onClick={() => void org.run({ params: { findingId: f.id }, body: { disposition: d, version: f.version } }).then((r) => {
+                    <Button key={d} size="sm" disabled={f.orgDisposition === d && d !== 'deferred'} blocked={org.blocked} pending={org.pending}
+                      onClick={() => (d === 'deferred' ? setPuttingOff('organisation') : void org.run({ params: { findingId: f.id }, body: { disposition: d, version: f.version } }).then((r) => {
                         if (r.ok) say(r.data.tuned === null ? `${DISPOSITION[d].label} for the organisation` : `${DISPOSITION[d].label}: the threshold moved from ${formatNumber(r.data.tuned.from, 3)} to ${formatNumber(r.data.tuned.to, 3)}`);
-                      })}>
-                      {d === 'confirmed' ? 'Confirm' : d === 'deferred' ? 'Defer' : 'Dismiss'}
+                      }))}>
+                      {DECIDE[d]}
                     </Button>
                   ))}
                 </div>
+                {puttingOff !== undefined ? (
+                  <PutOff forWhom={puttingOff} pending={puttingOff === 'you' ? mine.pending : org.pending} error={puttingOff === 'you' ? mine.error : org.error}
+                    onClose={() => setPuttingOff(undefined)}
+                    onPut={(when) => {
+                      const said = (until: string | null | undefined) => `Put off ${putOffWords({ deferUntil: until ?? null, orWorse: when.orWorse === true })}`;
+                      if (puttingOff === 'you') {
+                        void mine.run({ params: { findingId: f.id }, body: { disposition: 'deferred', ...when } }).then((r) => {
+                          if (r.ok) { setPuttingOff(undefined); say(`${said(r.data.deferUntil)}, for you`); }
+                        });
+                      } else {
+                        void org.run({ params: { findingId: f.id }, body: { disposition: 'deferred', version: f.version, ...when } }).then((r) => {
+                          if (r.ok) { setPuttingOff(undefined); say(`${said(r.data.finding.orgDecided?.deferUntil)}, for the organisation`); }
+                        });
+                      }
+                    }} />
+                ) : null}
                 {org.error !== undefined ? <ErrorMessage error={org.error} onRetry={finding.refetch} /> : null}
               </Section>
               <Section title={`The ${plural(f.objectIds.length, 'object')}`}>
@@ -531,7 +591,8 @@ function FoundList() {
                 <li key={f.findingId} className={styles.foundRow}>
                   <span className={styles.foundText}>
                     <Link href={findingHref(f.findingId) as never} className={styles.foundSentence}>{scanSentence(f)}</Link>
-                    <span className={styles.muted}>{f.detectorName}{stake === undefined ? '' : ` · ${stake}`} · <Time value={f.raisedAt} /></span>
+                    <span className={styles.muted}>{f.detectorName}{stake === undefined ? '' : ` · ${stake}`} · <Time value={f.raisedAt} />
+                      {backShort(f.returned) !== undefined ? <> <Badge tone="warn">{backShort(f.returned)}</Badge></> : null}</span>
                   </span>
                   {step.kind !== 'ask' ? <NextStepLink step={step} href={findingHref(f.findingId)} /> : null}
                   <Link href={hrefWith('/ask/threads/', { new: 1, q: scanQuestion(f) }) as never} className={styles.foundAsk}>Ask about it</Link>

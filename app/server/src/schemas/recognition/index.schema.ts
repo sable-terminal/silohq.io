@@ -14,6 +14,7 @@ export * from './findingConnection.schema.ts';
 export * from './findingLink.schema.ts';
 export * from './findingMarking.schema.ts';
 export * from './findingObject.schema.ts';
+export * from './findingReturn.schema.ts';
 export * from './findingScore.schema.ts';
 export * from './lens.schema.ts';
 export * from './lensDisposition.schema.ts';

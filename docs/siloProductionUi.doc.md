@@ -295,9 +295,24 @@ and a scan states its findings afresh on every run, so the next run's finding ha
   later; from Findings the finding said "Next: Have it fixed", and its fix was asked for, its question answered, built,
   its figure checked and its pipeline accepted, all from the finding, which then said Fixed.
 
-Not changed: a person's own decision on a finding (confirm, defer, dismiss) is still kept on that run's finding, so a
-later run's finding is undecided again (a dismissed one comes back). The subject now makes carrying it over possible:
-ENG-609.
+Not changed then: a decision on a finding (confirm, put off, dismiss) was kept on that run's finding, so a later run's
+finding was undecided again (a dismissed one came back). Closed the same day by ENG-609:
+
+- **Decisions follow the finding from run to run.** Every finding now has a subject (a scan's, or for the other
+  detectors the detector, the type, the properties and the objects it names). When a run raises one about the same thing
+  as an earlier finding, the organisation's decision and each person's own come with it while they hold.
+- **How long each holds** (Tommy, 15 Dec 2026): a confirmation always; a dismissal until the finding gets worse, meaning
+  what is at stake grows by more than a quarter since it was dismissed; a finding put off until the person who put it off
+  said, chosen when they put it off (in a week, 30 days, 90 days, on a date, or only if it gets worse, with "sooner, if it
+  gets worse" on by default). "Defer" is now "Put off", and a finding put off leaves What Silo found and Home until then.
+- **One that comes back says why**, in the list ("Back: it got worse", "Back: its date came"), on Home, and in full in the
+  finding's drawer: "You put it off on 15 Dec 2026 until 22 Dec 2026, or sooner if it got worse. Since then it has grown
+  from 174 to 465, by Silo's measure of its size: more than a quarter, so it is back." It says so on every run until
+  someone decides it again (recognition.finding_returns).
+- **Each decision counts once**: a carried organisation decision names the finding it came from, and a detector's tuning,
+  its usefulness and name screening's learning leave carried copies out.
+- Walked in a browser (tests/findingFix.test.ts): a finding put off for a week from its drawer, kept put off by the next
+  scan, and back, saying why, when its supplier's lateness tripled.
 
 ## Stage 6: every screen as a non-technical person reads it (15 Dec 2026, ENG-564)
 

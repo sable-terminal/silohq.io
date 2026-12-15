@@ -13,6 +13,9 @@ export interface PersonalDisposition {
   findingId: string;
   disposition: 'confirmed' | 'dismissed' | 'deferred';
   recordedAt: string;
+  score: string | null;
+  deferUntil: string | null;
+  deferOrWorse: boolean | null;
 }
 
 /** What a service sets on insert. Optional columns have a default or allow null. */
@@ -22,10 +25,18 @@ export interface NewPersonalDisposition {
   findingId: string;
   disposition: 'confirmed' | 'dismissed' | 'deferred';
   recordedAt: string;
+  score?: string | null;
+  deferUntil?: string | null;
+  deferOrWorse?: boolean | null;
 }
 
 /** What a service may change. Keys, frozen columns and timestamps never change. */
-export type PersonalDispositionChanges = Partial<Pick<PersonalDisposition, 'disposition' | 'recordedAt'>>;
+export type PersonalDispositionChanges = Partial<Pick<PersonalDisposition,
+  'disposition'
+  | 'recordedAt'
+  | 'score'
+  | 'deferUntil'
+  | 'deferOrWorse'>>;
 
 export type PersonalDispositionPrimaryKey = Pick<PersonalDisposition, 'organisationId' | 'membershipId' | 'findingId'>;
 
@@ -38,6 +49,9 @@ export const personalDispositionTable: TableSpec<PersonalDisposition> = {
     findingId: '"finding_id"',
     disposition: '"disposition"',
     recordedAt: '"recorded_at"',
+    score: '"score"',
+    deferUntil: '"defer_until"',
+    deferOrWorse: '"defer_or_worse"',
   },
   json: [],
   select: [
@@ -46,5 +60,8 @@ export const personalDispositionTable: TableSpec<PersonalDisposition> = {
     '"finding_id" as "findingId"',
     '"disposition"',
     '"recorded_at" as "recordedAt"',
+    '"score"',
+    '"defer_until" as "deferUntil"',
+    '"defer_or_worse" as "deferOrWorse"',
   ].join(', '),
 };

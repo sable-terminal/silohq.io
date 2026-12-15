@@ -72,11 +72,29 @@ export const findingRepo = {
   },
 
   /** Optimistic: undefined when the finding moved since it was read. */
-  async dispositionAtVersion(db: Queryable, id: string, version: number, change: { disposition: NonNullable<Finding['orgDisposition']>; by: string; at: string })
-    : Promise<Finding | undefined> {
+  async dispositionAtVersion(db: Queryable, id: string, version: number, change: {
+    disposition: NonNullable<Finding['orgDisposition']>; by: string; at: string;
+    /** ENG-609: what was at stake when decided, and when one put off comes back. */
+    score: number; deferUntil?: string | undefined; orWorse?: boolean | undefined;
+  }): Promise<Finding | undefined> {
+    const deferred = change.disposition === 'deferred';
     const { rows } = await db.query(
-      `update recognition.findings set org_disposition = $3, org_disposition_by = $4, org_disposition_at = $5, version = version + 1
-        where id = $1 and version = $2 returning ${findingTable.select}`, [id, version, change.disposition, change.by, change.at]);
+      `update recognition.findings set org_disposition = $3, org_disposition_by = $4, org_disposition_at = $5, org_disposition_score = $6,
+              org_defer_until = $7, org_defer_or_worse = $8, org_disposition_carried_from = null, version = version + 1
+        where id = $1 and version = $2 returning ${findingTable.select}`,
+      [id, version, change.disposition, change.by, change.at, change.score, deferred ? change.deferUntil ?? null : null, deferred ? change.orWorse === true : null]);
+    return rows[0] as Finding | undefined;
+  },
+
+  /**
+   * ENG-609: the latest finding of a detector on a type about the same thing, raised before a moment (the run raising it
+   * again): the one whose decisions the new finding may carry.
+   */
+  async latestWithSubject(db: Queryable, detectorId: string, objectTypeId: string, subject: string, before: string): Promise<Finding | undefined> {
+    const { rows } = await db.query(
+      `select ${findingTable.select} from recognition.findings
+        where detector_id = $1 and object_type_id = $2 and subject = $3 and raised_at < $4
+        order by raised_at desc limit 1`, [detectorId, objectTypeId, subject, before]);
     return rows[0] as Finding | undefined;
   },
 
@@ -95,6 +113,7 @@ export const findingRepo = {
       `select computation -> 'screening' -> 'levels' as levels, org_disposition = 'confirmed' as confirmed
          from recognition.findings
         where detector_id = $1 and object_type_id = $2 and org_disposition in ('confirmed', 'dismissed')
+          and org_disposition_carried_from is null
           and computation -> 'screening' -> 'levels' is not null
         order by org_disposition_at desc limit $3`, [detectorId, objectTypeId, limit]);
     return rows as { levels: Record<string, string>; confirmed: boolean }[];
@@ -112,6 +131,7 @@ export const findingRepo = {
     return rows as { subject: string; listObjectId: string; levels: string }[];
   },
 
+  /** Each decision once: a decision carried to a later run's finding (ENG-609) is not counted again. */
   async dispositionsSince(db: Queryable, detectorId: string, objectTypeId: string, property: string | null, since: string)
     : Promise<{ confirmed: number; dismissed: number; deferred: number }> {
     const { rows } = await db.query(
@@ -119,7 +139,7 @@ export const findingRepo = {
               count(*) filter (where org_disposition = 'dismissed')::int as dismissed,
               count(*) filter (where org_disposition = 'deferred')::int as deferred
          from recognition.findings
-        where detector_id = $1 and object_type_id = $2 and org_disposition_at > $4
+        where detector_id = $1 and object_type_id = $2 and org_disposition_at > $4 and org_disposition_carried_from is null
           and ($3::text is null or $3 = any(properties))`, [detectorId, objectTypeId, property, since]);
     return rows[0] as { confirmed: number; dismissed: number; deferred: number };
   },

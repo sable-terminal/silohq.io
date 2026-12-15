@@ -23,6 +23,11 @@ export interface Finding {
   orgDisposition: 'confirmed' | 'dismissed' | 'deferred' | null;
   orgDispositionBy: string | null;
   orgDispositionAt: string | null;
+  orgDispositionScore: string | null;
+  orgDeferUntil: string | null;
+  orgDeferOrWorse: boolean | null;
+  orgDispositionCarriedFrom: string | null;
+  subject: string | null;
   /** Set when a later run no longer raises, or re-raises, this finding. Null means current. */
   supersededAt: string | null;
   raisedAt: string;
@@ -44,6 +49,11 @@ export interface NewFinding {
   orgDisposition?: 'confirmed' | 'dismissed' | 'deferred' | null;
   orgDispositionBy?: string | null;
   orgDispositionAt?: string | null;
+  orgDispositionScore?: string | null;
+  orgDeferUntil?: string | null;
+  orgDeferOrWorse?: boolean | null;
+  orgDispositionCarriedFrom?: string | null;
+  subject?: string | null;
   supersededAt?: string | null;
   raisedAt: string;
   version?: number;
@@ -55,6 +65,10 @@ export type FindingChanges = Partial<Pick<Finding,
   'orgDisposition'
   | 'orgDispositionBy'
   | 'orgDispositionAt'
+  | 'orgDispositionScore'
+  | 'orgDeferUntil'
+  | 'orgDeferOrWorse'
+  | 'orgDispositionCarriedFrom'
   | 'supersededAt'
   | 'version'>>;
 
@@ -76,6 +90,11 @@ export const findingTable: TableSpec<Finding> = {
     orgDisposition: '"org_disposition"',
     orgDispositionBy: '"org_disposition_by"',
     orgDispositionAt: '"org_disposition_at"',
+    orgDispositionScore: '"org_disposition_score"',
+    orgDeferUntil: '"org_defer_until"',
+    orgDeferOrWorse: '"org_defer_or_worse"',
+    orgDispositionCarriedFrom: '"org_disposition_carried_from"',
+    subject: '"subject"',
     supersededAt: '"superseded_at"',
     raisedAt: '"raised_at"',
     version: '"version"',
@@ -95,6 +114,11 @@ export const findingTable: TableSpec<Finding> = {
     '"org_disposition" as "orgDisposition"',
     '"org_disposition_by" as "orgDispositionBy"',
     '"org_disposition_at" as "orgDispositionAt"',
+    '"org_disposition_score" as "orgDispositionScore"',
+    '"org_defer_until" as "orgDeferUntil"',
+    '"org_defer_or_worse" as "orgDeferOrWorse"',
+    '"org_disposition_carried_from" as "orgDispositionCarriedFrom"',
+    '"subject"',
     '"superseded_at" as "supersededAt"',
     '"raised_at" as "raisedAt"',
     '"version"',

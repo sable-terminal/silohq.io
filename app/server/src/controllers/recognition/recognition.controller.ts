@@ -91,7 +91,7 @@ export function recognitionController(deps: RecognitionDeps): {
       handle: (input, ctx) => findings.listObjectFindings(deps, ctx, input.params.objectTypeId, input.params.objectId, input.query.lensId),
     },
     dispositionFinding: { handle: (input, ctx) => findings.dispositionFinding(deps, ctx, input.params.findingId, input.body) },
-    recordMyDisposition: { handle: (input, ctx) => findings.recordMyDisposition(deps, ctx, input.params.findingId, input.body.disposition) },
+    recordMyDisposition: { handle: (input, ctx) => findings.recordMyDisposition(deps, ctx, input.params.findingId, input.body) },
     removeMyDisposition: { handle: (input, ctx) => findings.removeMyDisposition(deps, ctx, input.params.findingId) },
     rankFindings: { handle: (input, ctx) => ranking.rankFindings(deps, ctx, input.body) },
     designateOutcome: { handle: (input, ctx) => associations.designateOutcome(deps, ctx, input.body) },

@@ -16,6 +16,9 @@ const columns = {
   findingId: column.uuid(),
   disposition: z.enum(['confirmed', 'dismissed', 'deferred']),
   recordedAt: column.timestamptz(),
+  score: column.numeric().nullable(),
+  deferUntil: column.timestamptz().nullable(),
+  deferOrWorse: column.bool().nullable(),
 };
 
 /** A row as the database returns it. */
@@ -28,10 +31,16 @@ export const newPersonalDispositionSchema = z.strictObject({
   findingId: columns.findingId,
   disposition: columns.disposition,
   recordedAt: columns.recordedAt,
+  score: columns.score.exactOptional(),
+  deferUntil: columns.deferUntil.exactOptional(),
+  deferOrWorse: columns.deferOrWorse.exactOptional(),
 }) satisfies z.ZodType<NewPersonalDisposition>;
 
 /** What a service may change. Unknown properties are refused. */
 export const personalDispositionChangesSchema = z.strictObject({
   disposition: columns.disposition.exactOptional(),
   recordedAt: columns.recordedAt.exactOptional(),
+  score: columns.score.exactOptional(),
+  deferUntil: columns.deferUntil.exactOptional(),
+  deferOrWorse: columns.deferOrWorse.exactOptional(),
 }) satisfies z.ZodType<PersonalDispositionChanges>;

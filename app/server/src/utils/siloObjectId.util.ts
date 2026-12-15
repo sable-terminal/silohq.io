@@ -60,6 +60,16 @@ export function singleSourceObjectId(organisationId: string, objectTypeId: strin
 }
 
 /**
+ * ENG-609: what any other detector's finding is about, the same on every run: the detector, the type, the properties it
+ * examined and the objects it names (an outlier's one object, a duplicate value's group), as a name-based id.
+ */
+export function findingSubjectOf(organisationId: string, detector: string, objectTypeId: string, properties: readonly string[],
+  objectIds: readonly string[]): string {
+  return uuidv5(organisationNamespace(organisationId),
+    `finding:${detector}:${objectTypeId}:${[...properties].sort().join(',')}\u0000${[...objectIds].sort().join(',')}`);
+}
+
+/**
  * ENG-561: what a scan finding is about, the same on every run (a run states its findings afresh, each with a new id): the
  * detector and the object it names, or, where it names none, its type, the property that grouped its records and the
  * group's key. A name-based id in the organisation's namespace, as an object's is: never the key itself.

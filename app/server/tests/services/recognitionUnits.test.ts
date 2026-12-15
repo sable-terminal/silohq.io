@@ -101,3 +101,28 @@ describe('tuning (spec 38.5)', () => {
     assert.equal(tunedThreshold(0.9, { confirmed: 0, dismissed: 5, deferred: 0 }, 1), 1, 'a fill rate never passes 1');
   });
 });
+
+describe('decisions follow the finding (ENG-609)', () => {
+  const now = '2026-12-15T12:00:00.000Z';
+  test('a confirmation always holds; a dismissal until what is at stake grows by more than a quarter', async () => {
+    const { stillHolds, grewWorse } = await import('../../src/services/recognition/decisions.service.ts');
+    assert.deepEqual(stillHolds({ disposition: 'confirmed', score: 10, deferUntil: null, orWorse: null }, 1_000, now), { holds: true });
+    assert.deepEqual(stillHolds({ disposition: 'dismissed', score: 100, deferUntil: null, orWorse: null }, 125, now), { holds: true }, 'a quarter more is not more than a quarter');
+    assert.deepEqual(stillHolds({ disposition: 'dismissed', score: 100, deferUntil: null, orWorse: null }, 126, now), { holds: false, why: 'worse' });
+    assert.deepEqual(stillHolds({ disposition: 'dismissed', score: 100, deferUntil: null, orWorse: null }, 40, now), { holds: true }, 'better: still dismissed');
+    assert.equal(grewWorse(0, 1), true, 'from nothing at stake to something');
+    assert.equal(grewWorse(null, 1_000), false, 'nothing to measure from: it holds');
+  });
+  test('one put off comes back on its date, or sooner if it gets worse where the person said so', async () => {
+    const { stillHolds, putOffNow } = await import('../../src/services/recognition/decisions.service.ts');
+    const until = (iso: string) => ({ disposition: 'deferred' as const, score: 100, deferUntil: iso, orWorse: false });
+    assert.deepEqual(stillHolds(until('2026-12-16T00:00:00.000Z'), 500, now), { holds: true }, 'not sooner unless the person said so');
+    assert.deepEqual(stillHolds(until('2026-12-15T12:00:00.000Z'), 100, now), { holds: false, why: 'due' }, 'its date has come');
+    assert.deepEqual(stillHolds({ ...until('2026-12-31T00:00:00.000Z'), orWorse: true }, 200, now), { holds: false, why: 'worse' });
+    assert.deepEqual(stillHolds({ disposition: 'deferred', score: 100, deferUntil: null, orWorse: true }, 110, now), { holds: true }, 'only if worse, and it is not');
+    assert.equal(putOffNow({ disposition: 'deferred', deferUntil: '2026-12-16T00:00:00.000Z' }, now), true);
+    assert.equal(putOffNow({ disposition: 'deferred', deferUntil: '2026-12-14T00:00:00.000Z' }, now), false, 'its date has come, though no run has raised it again');
+    assert.equal(putOffNow({ disposition: 'deferred', deferUntil: null }, now), true, 'until it gets worse');
+    assert.equal(putOffNow({ disposition: 'dismissed', deferUntil: null }, now), false);
+  });
+});

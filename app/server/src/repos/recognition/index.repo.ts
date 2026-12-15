@@ -14,6 +14,7 @@ export * from './findingConnection.repo.ts';
 export * from './findingLink.repo.ts';
 export * from './findingMarking.repo.ts';
 export * from './findingObject.repo.ts';
+export * from './findingReturn.repo.ts';
 export * from './findingScore.repo.ts';
 export * from './lens.repo.ts';
 export * from './lensDisposition.repo.ts';

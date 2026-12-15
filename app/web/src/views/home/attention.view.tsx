@@ -27,6 +27,7 @@ import { runLabel } from '../work/kit.view.ts';
 import { useFindingFixes, useFixReader } from '../../hooks/findingFixes.hook.ts';
 import { nextStepOf } from './fix.view.ts';
 import { scanSentence, scanStake } from './scan.view.ts';
+import { backShort } from './decision.view.ts';
 import styles from './home.view.module.css';
 
 type Briefing = Output<'readBriefing'>;
@@ -146,7 +147,7 @@ export function useAttention(b: Briefing | undefined): Attention {
       entries.push({
         key: `f${f.findingId}`, group: 'findings', icon: 'sparkle', tone: step.kind === 'fixed' ? 'ok' : 'warn', at: f.raisedAt,
         weight: waitsOnThem ? 45 : step.kind === 'fixed' ? 10 : 30, href: findingHref(f.findingId), action: step.yours && step.kind !== 'ask' ? step.label : 'Open',
-        title: scanSentence(f), meta: <>{f.detectorName}{stake !== undefined ? <> · <span className={styles.mono}>{stake}</span></> : null} · {step.yours ? 'found by Silo\'s scan' : step.label}</>,
+        title: scanSentence(f), meta: <>{f.detectorName}{stake !== undefined ? <> · <span className={styles.mono}>{stake}</span></> : null} · {step.yours ? 'found by Silo\'s scan' : step.label}{backShort(f.returned) !== undefined ? ` · ${backShort(f.returned)}` : ''}</>,
       });
     }
   } else if (scanned.status === 'error') unread.push('the scan');

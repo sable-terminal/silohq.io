@@ -33,16 +33,32 @@ export const personalDispositionRepo = {
     return deleteRow(db, personalDispositionTable, key);
   },
 
-  /** Records a decision; with ifNewer, only over an older one (a Lens carried over never undoes a later decision). */
-  async record(db: Queryable, row: { organisationId: string; membershipId: string; findingId: string; disposition: PersonalDisposition['disposition']; recordedAt: string },
-    ifNewer = false): Promise<PersonalDisposition | undefined> {
+  /**
+   * Records a decision; with ifNewer, only over an older one (a Lens carried over never undoes a later decision). ENG-609:
+   * what was at stake when decided, and when one put off comes back (a date, sooner if it gets worse, or both).
+   */
+  async record(db: Queryable, row: {
+    organisationId: string; membershipId: string; findingId: string; disposition: PersonalDisposition['disposition']; recordedAt: string;
+    score?: number | null | undefined; deferUntil?: string | null | undefined; orWorse?: boolean | null | undefined;
+  }, ifNewer = false): Promise<PersonalDisposition | undefined> {
+    const deferred = row.disposition === 'deferred';
     const { rows } = await db.query(
-      `insert into recognition.personal_dispositions (organisation_id, membership_id, finding_id, disposition, recorded_at)
-       values ($1, $2, $3, $4, $5)
-       on conflict (organisation_id, membership_id, finding_id) do update set disposition = excluded.disposition, recorded_at = excluded.recorded_at
+      `insert into recognition.personal_dispositions (organisation_id, membership_id, finding_id, disposition, recorded_at, score, defer_until, defer_or_worse)
+       values ($1, $2, $3, $4, $5, $6, $7, $8)
+       on conflict (organisation_id, membership_id, finding_id) do update set disposition = excluded.disposition, recorded_at = excluded.recorded_at,
+         score = excluded.score, defer_until = excluded.defer_until, defer_or_worse = excluded.defer_or_worse
        ${ifNewer ? 'where recognition.personal_dispositions.recorded_at < excluded.recorded_at' : ''}
-       returning ${personalDispositionTable.select}`, [row.organisationId, row.membershipId, row.findingId, row.disposition, row.recordedAt]);
+       returning ${personalDispositionTable.select}`,
+      [row.organisationId, row.membershipId, row.findingId, row.disposition, row.recordedAt, row.score ?? null,
+        deferred ? row.deferUntil ?? null : null, deferred ? row.orWorse ?? null : null]);
     return rows[0] as PersonalDisposition | undefined;
+  },
+
+  /** ENG-609: everyone's own decisions on one finding, to carry to the next run's finding about the same thing. */
+  async listForFinding(db: Queryable, findingId: string): Promise<PersonalDisposition[]> {
+    const { rows } = await db.query(
+      `select ${personalDispositionTable.select} from recognition.personal_dispositions where finding_id = $1`, [findingId]);
+    return rows as PersonalDisposition[];
   },
 
   /** A person's decisions on these findings. */

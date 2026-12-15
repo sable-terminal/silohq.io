@@ -72,3 +72,33 @@ describe('a finding\'s next step (ENG-561)', () => {
     assert.deepEqual([stopped.kind, stopped.detail.startsWith('the engagement ran out of budget.')], ['stopped', true]);
   });
 });
+
+describe('decisions on a finding, in words (ENG-609)', () => {
+  test('how one put off comes back, what a decision means from now on, and why one is back', async () => {
+    const { backSentence, backShort, comeBackAt, holdsWords, putOffWords } = await import('../src/views/home/decision.view.ts');
+    assert.equal(putOffWords({ deferUntil: '2027-01-14T00:00:00Z', orWorse: true }), 'until 14 Jan 2027, or sooner if it gets worse');
+    assert.equal(putOffWords({ deferUntil: '2027-01-14T00:00:00Z', orWorse: false }), 'until 14 Jan 2027');
+    assert.equal(putOffWords({ deferUntil: null, orWorse: true }), 'until it gets worse');
+    assert.equal(holdsWords('dismissed', null), 'back only if it gets worse');
+    assert.equal(holdsWords('deferred', { deferUntil: null, orWorse: true }), 'put off until it gets worse');
+    assert.equal(holdsWords('confirmed', null), undefined);
+    const names = (id: string) => (id === 'm1' ? 'Root Admin' : 'someone');
+    const worse = { forYou: false, disposition: 'dismissed' as const, decidedBy: 'm1', decidedAt: '2026-12-03T10:00:00Z', why: 'worse' as const, scoreThen: 12_000, scoreNow: 20_000, deferUntil: null };
+    assert.equal(backSentence(worse, names, { atStake: true, currency: 'GBP' }),
+      'Root Admin, for the organisation, dismissed it on 3 Dec 2026. Since then what is at stake has grown from £12,000 to £20,000: more than a quarter, so it is back.');
+    assert.equal(backSentence({ ...worse, forYou: true, disposition: 'deferred', why: 'due', deferUntil: '2026-12-10T00:00:00Z' }, names, { atStake: true, currency: null }),
+      'You put it off until 10 Dec 2026, and that day has come.');
+    assert.equal(backSentence({ ...worse, forYou: true, disposition: 'deferred', deferUntil: '2026-12-20T00:00:00Z' }, names, { atStake: false, currency: null }),
+      'You put it off on 3 Dec 2026 until 20 Dec 2026, or sooner if it got worse. Since then it has grown from 12,000 to 20,000, by Silo\'s measure of its size: more than a quarter, so it is back.');
+    assert.match(backSentence(worse, names, { atStake: true, currency: null }), /what is at stake has grown from 12,000(\.00)? to 20,000(\.00)?:/, 'an amount with no currency named');
+    assert.equal(backShort([worse]), 'Back: it got worse');
+    assert.equal(backShort([{ ...worse, why: 'due' }]), 'Back: its date came');
+    assert.equal(backShort([]), undefined);
+    const now = Date.parse('2026-12-15T12:00:00Z');
+    assert.equal(comeBackAt('week', '', now), '2026-12-22T12:00:00.000Z');
+    assert.equal(comeBackAt('quarter', '', now), '2027-03-15T12:00:00.000Z');
+    assert.equal(comeBackAt('worse', '', now), undefined);
+    assert.equal(comeBackAt('date', '', now), undefined, 'no date chosen yet');
+    assert.equal(Date.parse(comeBackAt('date', '2027-01-14', now)!), new Date('2027-01-14T00:00:00').getTime(), 'the start of the day chosen, in the person\'s own time');
+  });
+});

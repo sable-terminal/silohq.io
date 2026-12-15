@@ -13530,6 +13530,17 @@ create table recognition.findings (
   org_disposition    text check (org_disposition in ('confirmed', 'dismissed', 'deferred')),
   org_disposition_by uuid,
   org_disposition_at timestamptz,
+  -- ENG-609: the organisation's decision carried from run to run. What was at stake when it was made (a dismissal holds
+  -- until that grows by more than a quarter), and when one put off comes back: on a date, sooner if it gets worse, or both.
+  org_disposition_score numeric,
+  org_defer_until    timestamptz,
+  org_defer_or_worse boolean,
+  -- The finding the decision was carried from, where a person did not make it on this one: a carried decision never
+  -- counts again toward a detector's threshold or its usefulness (38.5), which count each decision once.
+  org_disposition_carried_from uuid,
+  -- ENG-609: what it is about, the same from run to run (computation.scan.subject for a scan's; otherwise the detector,
+  -- the type, the properties and the objects it names): what a decision follows. Null for a finding raised before.
+  subject            uuid,
   superseded_at      timestamptz,
   raised_at          timestamptz not null,
   version            integer not null default 1,
@@ -13537,6 +13548,10 @@ create table recognition.findings (
   unique (organisation_id, id),
   unique (organisation_id, id, detector_id),
   unique (organisation_id, id, object_type_id),
+  constraint findings_deferral_of_deferred
+    check (org_disposition = 'deferred' or (org_defer_until is null and org_defer_or_worse is null)),
+  constraint findings_carried_decision
+    check (org_disposition_carried_from is null or org_disposition is not null),
   constraint findings_detector_run_fkey
     foreign key (organisation_id, detector_run_id, detector_id, object_type_id)
     references recognition.detector_runs (organisation_id, id, detector_id, object_type_id),
@@ -13562,20 +13577,24 @@ create index findings_dispositions on recognition.findings
   (organisation_id, detector_id, object_type_id, org_disposition_at)
   where org_disposition is not null;
 create index findings_by_detector on recognition.findings (organisation_id, detector_id, raised_at desc);
+create index findings_by_subject on recognition.findings (organisation_id, detector_id, object_type_id, subject, raised_at desc)
+  where subject is not null;
 select platform.enable_tenant_rls('recognition.findings');
 select platform.add_updated_at_trigger('recognition.findings');
 
--- After creation only the organisation disposition, superseded_at, version and
--- updated_at change. A Siloes purge never deletes a finding (38.3).
+-- After creation only the organisation disposition (with what was at stake, when one put off comes back and the
+-- finding it was carried from, ENG-609), superseded_at, version and updated_at change. A Siloes purge never deletes a
+-- finding (38.3).
 create trigger findings_frozen before update on recognition.findings
   for each row execute function platform.freeze_columns(
     'id', 'organisation_id', 'detector_run_id', 'detector_id', 'object_type_id', 'object_refs',
-    'properties', 'computation', 'coverage', 'raised_at');
+    'properties', 'computation', 'coverage', 'raised_at', 'subject');
 create trigger findings_no_delete before delete on recognition.findings
   for each row execute function platform.reject_ledger_change('strict');
 
 grant select, insert on recognition.findings to silo_app;
-grant update (org_disposition, org_disposition_by, org_disposition_at, superseded_at, version, updated_at)
+grant update (org_disposition, org_disposition_by, org_disposition_at, org_disposition_score, org_defer_until, org_defer_or_worse,
+  org_disposition_carried_from, superseded_at, version, updated_at)
   on recognition.findings to silo_app;
 grant select on recognition.findings to silo_report;
 
@@ -13911,7 +13930,13 @@ create table recognition.personal_dispositions (
   finding_id      uuid not null,
   disposition     text not null check (disposition in ('confirmed', 'dismissed', 'deferred')),
   recorded_at     timestamptz not null,
+  -- ENG-609: as the organisation's (recognition.findings.org_disposition_score and its deferral), for this person alone.
+  score           numeric,
+  defer_until     timestamptz,
+  defer_or_worse  boolean,
   primary key (organisation_id, membership_id, finding_id),
+  constraint personal_dispositions_deferral_of_deferred
+    check (disposition = 'deferred' or (defer_until is null and defer_or_worse is null)),
   constraint personal_dispositions_membership_fkey
     foreign key (organisation_id, membership_id) references iam.memberships (organisation_id, id),
   constraint personal_dispositions_finding_fkey
@@ -13924,6 +13949,42 @@ select platform.enable_tenant_rls('recognition.personal_dispositions');
 
 grant select, insert, update, delete on recognition.personal_dispositions to silo_app;
 grant select on recognition.personal_dispositions to silo_report;
+
+-- ENG-609: a decision on a finding that no longer held when a later run raised the same thing again, kept with the new
+-- finding so it says why it is back: a dismissal whose finding grew by more than a quarter (worse), or one put off whose
+-- date came (due) or that grew while it was to come back sooner if it did. The organisation's (membership_id null) or one
+-- person's. Carried to the next run's finding until someone decides it again.
+create table recognition.finding_returns (
+  id              uuid primary key,
+  organisation_id uuid not null references iam.organisations (id),
+  finding_id      uuid not null,
+  membership_id   uuid,
+  disposition     text not null check (disposition in ('dismissed', 'deferred')),
+  decided_by      uuid not null,
+  decided_at      timestamptz not null,
+  why             text not null check (why in ('worse', 'due')),
+  score_then      numeric,
+  score_now       numeric not null,
+  defer_until     timestamptz,
+  unique (organisation_id, id),
+  unique nulls not distinct (organisation_id, finding_id, membership_id),
+  constraint finding_returns_finding_fkey
+    foreign key (organisation_id, finding_id) references recognition.findings (organisation_id, id),
+  constraint finding_returns_membership_fkey
+    foreign key (organisation_id, membership_id) references iam.memberships (organisation_id, id),
+  constraint finding_returns_decided_by_fkey
+    foreign key (organisation_id, decided_by) references iam.memberships (organisation_id, id)
+);
+comment on table recognition.finding_returns is
+  'A decision on a finding that lapsed when the same thing was raised again, and why: what it was, who made it and when, the figure then and now. Counts, never record values.';
+comment on constraint finding_returns_finding_fkey on recognition.finding_returns is
+  'lint:no-index served by the unique (organisation_id, finding_id, membership_id)';
+create index finding_returns_membership on recognition.finding_returns (organisation_id, membership_id) where membership_id is not null;
+create index finding_returns_decided_by on recognition.finding_returns (organisation_id, decided_by);
+select platform.enable_tenant_rls('recognition.finding_returns');
+
+grant select, insert on recognition.finding_returns to silo_app;
+grant select on recognition.finding_returns to silo_report;
 
 create table recognition.lens_links (
   organisation_id     uuid not null references iam.organisations (id),

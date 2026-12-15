@@ -26,9 +26,10 @@ import { inTransaction, type Queryable } from '../../infra/postgres.infra.ts';
 import type { Finding } from '../../models/recognition/finding.model.ts';
 import {
   detectorRepo, detectorRunRepo, detectorThresholdRepo, findingConnectionRepo, findingLinkRepo, findingMarkingRepo, findingObjectRepo, findingRepo,
-  findingScoreRepo, lensDispositionRepo, lensRepo, personalDispositionRepo,
+  findingReturnRepo, findingScoreRepo, lensDispositionRepo, lensRepo, personalDispositionRepo,
 } from '../../repos/recognition/index.repo.ts';
 import { carryLenses } from './carry.service.ts';
+import { putOffNow } from './decisions.service.ts';
 import { AppError } from '../../utils/errors.util.ts';
 import { access, demand, member, readManifest, recordEvent, actor, type Context, type RecognitionDeps } from './deps.service.ts';
 import { CEILING, isFederated, PER_PROPERTY, tunedThreshold } from './detectors.service.ts';
@@ -65,11 +66,12 @@ export async function assemble(db: Queryable, findings: readonly Finding[], mani
   : Promise<Assembled[]> {
   const ids = findings.map((f) => f.id);
   const usefulness = await usefulnessOf(db, findings);
-  const [objects, connections, markings, scores, links, runs, registry, lens, mine] = await Promise.all([
+  const [objects, connections, markings, scores, links, runs, registry, lens, mine, returns] = await Promise.all([
     findingObjectRepo.listFor(db, ids), findingConnectionRepo.listFor(db, ids), findingMarkingRepo.listFor(db, ids), findingScoreRepo.listFor(db, ids),
     findingLinkRepo.listFor(db, ids), detectorRunRepo.listByIds(db, [...new Set(findings.map((f) => f.detectorRunId))]), detectorRepo.listActive(db),
     lensId === undefined ? Promise.resolve([]) : lensDispositionRepo.listFor(db, lensId, ids),
     membershipId === undefined ? Promise.resolve([]) : personalDispositionRepo.listFor(db, membershipId, ids),
+    findingReturnRepo.listFor(db, ids, membershipId),
   ]);
   const group = <T extends { findingId: string }>(rows: readonly T[]) => {
     const map = new Map<string, T[]>();
@@ -85,6 +87,13 @@ export async function assemble(db: Queryable, findings: readonly Finding[], mani
     const propertyIds = f.properties.map((name) => type?.properties.find((p) => p.apiName === name)?.identityId ?? '');
     const run = runs.find((r) => r.id === f.detectorRunId);
     const computation = f.computation as FindingView['computation'];
+    const yours = mine.find((d) => d.findingId === f.id);
+    // ENG-609: what came back with it, each only while not decided again (the organisation's, or the reader's own).
+    const returned = returns.filter((r) => r.findingId === f.id && (r.membershipId === null ? f.orgDisposition === null : yours === undefined))
+      .map((r) => ({
+        forYou: r.membershipId !== null, disposition: r.disposition, decidedBy: r.decidedBy, decidedAt: r.decidedAt, why: r.why,
+        scoreThen: r.scoreThen === null ? null : Number(r.scoreThen), scoreNow: Number(r.scoreNow), deferUntil: r.deferUntil,
+      }));
     return {
       finding: f, propertyIds,
       view: {
@@ -95,7 +104,12 @@ export async function assemble(db: Queryable, findings: readonly Finding[], mani
         score: Number(scores.find((s) => s.findingId === f.id)?.score ?? 0),
         links: (linksOf.get(f.id) ?? []).map((l) => ({ findingId: l.linkedFindingId, sharedObjects: l.sharedRefsCount })),
         orgDisposition: f.orgDisposition, lensDisposition: lens.find((d) => d.findingId === f.id)?.disposition ?? null,
-        yourDisposition: mine.find((d) => d.findingId === f.id)?.disposition ?? null,
+        yourDisposition: yours?.disposition ?? null,
+        orgDecided: f.orgDisposition === null || f.orgDispositionBy === null || f.orgDispositionAt === null ? null : {
+          by: f.orgDispositionBy, at: f.orgDispositionAt, deferUntil: f.orgDeferUntil, orWorse: f.orgDeferOrWorse === true, carried: f.orgDispositionCarriedFrom !== null,
+        },
+        yourDecided: yours === undefined ? null : { at: yours.recordedAt, deferUntil: yours.deferUntil, orWorse: yours.deferOrWorse === true },
+        returned,
         usefulness: usefulness.get(`${f.detectorId}/${f.objectTypeId}`) ?? null,
         current: f.supersededAt === null, raisedAt: f.raisedAt, supersededAt: f.supersededAt, version: f.version,
       },
@@ -167,11 +181,13 @@ export async function listFindingsRaisedSince(deps: RecognitionDeps, ctx: Contex
   const who = member(ctx);
   const manifest = await readManifest(deps, ctx);
   const { assembled, names, more } = await inTransaction(deps.databases.pool('control'), who.request, async (db) => {
+    const now = new Date().toISOString();
     const rows = (await findingRepo.list(db, { objectTypeIds: input.objectTypeIds, raisedSince: input.since, includeSuperseded: false, limit: input.limit + 1 }))
-      .filter((f) => f.orgDisposition !== 'dismissed');
+      .filter((f) => f.orgDisposition !== 'dismissed' && !putOffNow({ disposition: f.orgDisposition, deferUntil: f.orgDeferUntil }, now));
     const registry = await detectorRepo.listActive(db);
     return {
-      assembled: (await assemble(db, rows.slice(0, input.limit), manifest, undefined, who.membershipId)).filter((a) => a.view.yourDisposition !== 'dismissed'),
+      assembled: (await assemble(db, rows.slice(0, input.limit), manifest, undefined, who.membershipId))
+        .filter((a) => a.view.yourDisposition !== 'dismissed' && !putOffNow({ disposition: a.view.yourDisposition, deferUntil: a.view.yourDecided?.deferUntil ?? null }, now)),
       names: new Map(registry.map((d) => [d.key, d.name])), more: rows.length > input.limit,
     };
   }, { readOnly: true });
@@ -216,7 +232,8 @@ export async function listObjectFindings(deps: RecognitionDeps, ctx: Context, ob
 }
 
 /** finding.disposition (38.5, 38.11), with the tuning it may cause. */
-export async function dispositionFinding(deps: RecognitionDeps, ctx: Context, findingId: string, input: { disposition: Disposition; version: number })
+export async function dispositionFinding(deps: RecognitionDeps, ctx: Context, findingId: string,
+  input: { disposition: Disposition; version: number; until?: string | undefined; orWorse?: boolean | undefined })
   : Promise<{ finding: FindingView; tuned: { from: number; to: number } | null }> {
   const who = member(ctx);
   // Visible first: a reviewer never dispositions what they cannot see.
@@ -224,8 +241,12 @@ export async function dispositionFinding(deps: RecognitionDeps, ctx: Context, fi
   await demand(deps, ctx, 'finding.disposition', { type: 'object_type', id: seen.objectTypeId });
   const manifest = await readManifest(deps, ctx);
   const at = new Date().toISOString();
+  laterThanNow(input.until, at);
   const { finding, tuned } = await inTransaction(deps.databases.pool('control'), who.request, async (db) => {
-    const updated = await findingRepo.dispositionAtVersion(db, findingId, input.version, { disposition: input.disposition, by: who.membershipId, at });
+    // ENG-609: with what is at stake now, so a dismissal holds until it grows by more than a quarter.
+    const updated = await findingRepo.dispositionAtVersion(db, findingId, input.version, {
+      disposition: input.disposition, by: who.membershipId, at, score: seen.score, deferUntil: input.until, orWorse: input.orWorse,
+    });
     if (updated === undefined) {
       throw new AppError('conflict', 'the finding changed since you read it', { code: 'recognition.finding_stale' });
     }
@@ -281,7 +302,10 @@ export async function listScanFindings(deps: RecognitionDeps, ctx: Context, limi
   let withheld = 0;
   for (const detector of SCAN_DETECTORS.filter((d) => d !== 'single_source')) {
     const out = await listFindings(deps, ctx, { detector, includeSuperseded: false, limit: 100 });
-    found.push(...out.findings.filter((f) => f.orgDisposition !== 'dismissed'));
+    // ENG-609: nor what the organisation or the reader put off, until it comes back.
+    const now = new Date().toISOString();
+    found.push(...out.findings.filter((f) => f.orgDisposition !== 'dismissed' && !putOffNow({ disposition: f.orgDisposition, deferUntil: f.orgDecided?.deferUntil ?? null }, now)
+      && !putOffNow({ disposition: f.yourDisposition, deferUntil: f.yourDecided?.deferUntil ?? null }, now)));
     withheld += out.withheld;
   }
   const atStake = (f: FindingView) => f.computation.scan?.figures['atStake'] ?? f.score;
@@ -332,7 +356,7 @@ export async function listScanFindings(deps: RecognitionDeps, ctx: Context, limi
       const aboutType = about === undefined ? undefined : manifest.objectTypes.find((t) => t.id === about.objectTypeId);
       const groupedBy = f.computation.scan === undefined ? null : type?.properties.find((p) => p.apiName === f.computation.scan!.groupBy)?.displayName ?? null;
       return {
-        findingId: f.id, subject: f.computation.scan?.subject ?? null, detector: f.detector, detectorName: names.get(f.detector) ?? f.detector, objectTypeId: f.objectTypeId, objectTypePlural: type?.pluralName ?? 'records',
+        findingId: f.id, subject: f.computation.scan?.subject ?? null, returned: f.returned, detector: f.detector, detectorName: names.get(f.detector) ?? f.detector, objectTypeId: f.objectTypeId, objectTypePlural: type?.pluralName ?? 'records',
         records: f.objectIds.length,
         about: about === undefined || aboutType === undefined ? null : { ...about, typeName: aboutType.displayName, title: titles.get(about.objectId) ?? null },
         groupedBy: about === undefined ? groupedBy : null, value: f.computation.value, figures: f.computation.scan?.figures ?? {},
@@ -358,17 +382,29 @@ export async function listScanFindings(deps: RecognitionDeps, ctx: Context, limi
  * A person's own decision on a finding they may see (their own model, stage 3): theirs alone, wherever findings are shown
  * to them; a dismissal silences it for them, and none counts toward a threshold. Needs nothing beyond seeing the finding.
  */
-export async function recordMyDisposition(deps: RecognitionDeps, ctx: Context, findingId: string, disposition: Disposition)
-  : Promise<{ findingId: string; disposition: Disposition; recordedAt: string }> {
+export async function recordMyDisposition(deps: RecognitionDeps, ctx: Context, findingId: string,
+  input: { disposition: Disposition; until?: string | undefined; orWorse?: boolean | undefined })
+  : Promise<{ findingId: string; disposition: Disposition; recordedAt: string; deferUntil: string | null; orWorse: boolean }> {
   const who = member(ctx);
   // A finding the person cannot see is not found (38.11).
-  await getFinding(deps, ctx, findingId, undefined);
+  const seen = await getFinding(deps, ctx, findingId, undefined);
+  const at = new Date().toISOString();
+  laterThanNow(input.until, at);
   return inTransaction(deps.databases.pool('control'), who.request, async (db) => {
+    // ENG-609: with what is at stake now, and when one put off comes back.
     const row = (await personalDispositionRepo.record(db, {
-      organisationId: who.organisationId, membershipId: who.membershipId, findingId, disposition, recordedAt: new Date().toISOString(),
+      organisationId: who.organisationId, membershipId: who.membershipId, findingId, disposition: input.disposition, recordedAt: at,
+      score: seen.score, deferUntil: input.until, orWorse: input.disposition === 'deferred' ? input.orWorse === true : undefined,
     }))!;
-    return { findingId, disposition: row.disposition, recordedAt: row.recordedAt };
+    return { findingId, disposition: row.disposition, recordedAt: row.recordedAt, deferUntil: row.deferUntil, orWorse: row.deferOrWorse === true };
   });
+}
+
+/** ENG-609: a finding put off until a moment already past would come straight back: refused, saying so. */
+function laterThanNow(until: string | undefined, now: string): void {
+  if (until !== undefined && Date.parse(until) <= Date.parse(now)) {
+    throw new AppError('validation', 'a finding put off comes back later than now: choose a date to come', { code: 'recognition.defer_in_past' });
+  }
 }
 
 export async function removeMyDisposition(deps: RecognitionDeps, ctx: Context, findingId: string): Promise<{ removed: boolean }> {

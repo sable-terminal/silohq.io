@@ -14,6 +14,7 @@ export * from './findingConnection.model.ts';
 export * from './findingLink.model.ts';
 export * from './findingMarking.model.ts';
 export * from './findingObject.model.ts';
+export * from './findingReturn.model.ts';
 export * from './findingScore.model.ts';
 export * from './lens.model.ts';
 export * from './lensDisposition.model.ts';

@@ -210,4 +210,47 @@ describe('a finding\'s fix, followed from the finding (ENG-561)', { skip }, () =
     await shot(page, 'findings-fixed');
     assert.deepEqual(problems, []);
   });
+
+  test('put off from the finding until a date or sooner if it gets worse: gone until then, kept by the next scan, back when it got worse (ENG-609)', async () => {
+    const lateIn = () => page.getByRole('list', { name: 'What Silo found' }).getByRole('listitem').filter({ hasText: /days late on average lately/ });
+    await lateIn().first().getByRole('link', { name: /days late on average lately/ }).click();
+    const you = drawer().locator('section').filter({ has: page.getByRole('heading', { level: 2, name: 'For you' }) });
+    await you.getByRole('button', { name: 'Put off' }).click();
+    const putOff = page.getByRole('dialog', { name: 'Put it off for you' });
+    await putOff.getByLabel('Bring it back').selectOption('week');
+    assert.equal(await putOff.getByLabel('Sooner, if it gets worse').isChecked(), true, 'sooner if worse, unless the person says not');
+    await shot(page, 'finding-put-off');
+    await putOff.getByRole('button', { name: 'Put it off' }).click();
+    await page.getByText(/^Put off until \d+ \w+ \d{4}, or sooner if it gets worse, for you$/).waitFor();
+    await you.getByText(/^put off until \d+ \w+ \d{4}, or sooner if it gets worse$/).waitFor();
+    await page.keyboard.press('Escape');
+    await lateIn().first().waitFor({ state: 'detached' });
+
+    // The next scan states it afresh: still put off for them.
+    await r.gateway.call(runScan, {}, r.keyed(r.root));
+    await page.reload();
+    await page.getByRole('heading', { level: 1, name: 'Findings' }).waitFor();
+    await page.waitForLoadState('networkidle');
+    assert.equal(await lateIn().count(), 0, 'kept put off by the next scan');
+
+    // Three times as late (this plant names no currency, so its size is how late, on how many): back, saying why.
+    const was = new Map(GOODS.map((g) => [g.id, g.received_on]));
+    for (const g of GOODS) {
+      const late = (Date.parse(g.received_on) - Date.parse(g.promised_on)) / 86_400_000;
+      if (g.party_code === 'SUP-02' && late > 0) g.received_on = new Date(Date.parse(g.promised_on) + late * 3 * 86_400_000).toISOString().slice(0, 10);
+    }
+    try {
+      await r.gateway.call(runScan, {}, r.keyed(r.root));
+      await page.reload();
+      const back = lateIn().first();
+      await back.getByText('Back: it got worse').waitFor();
+      await back.getByRole('link', { name: /days late on average lately/ }).click();
+      await drawer().getByText(/^You put it off on \d+ \w+ \d{4} until \d+ \w+ \d{4}, or sooner if it got worse\. Since then it has grown from [\d,.]+ to [\d,.]+, by Silo's measure of its size: more than a quarter, so it is back\.$/).waitFor();
+      await you.getByText('Not decided').waitFor();
+      await shot(page, 'finding-back-again');
+    } finally {
+      for (const g of GOODS) g.received_on = was.get(g.id)!;
+    }
+    assert.deepEqual(problems, []);
+  });
 });

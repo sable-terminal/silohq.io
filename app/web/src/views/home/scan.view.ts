@@ -42,7 +42,8 @@ export function scanSentence(f: ScanFinding): string {
 }
 
 /** An amount in its currency where the finding names one (GBP 12,120.00 as £12,120.00), else the figure alone. */
-function amount(v: number, currency: string | null): string {
+/** An amount as the scan says it: whole units of its currency, or the figure where there is none. */
+export function amount(v: number, currency: string | null): string {
   if (currency === null) return formatNumber(v, 2);
   try {
     return new Intl.NumberFormat('en-GB', { style: 'currency', currency, maximumFractionDigits: 0 }).format(v);

@@ -17,7 +17,7 @@ import { getManifest } from '../../src/contracts/ontology/manifest.contract.ts';
 import { deriveAndApply } from '../../src/contracts/ontology/proposal.contract.ts';
 import { runScan, startScan } from '../../src/contracts/recognition/detector.contract.ts';
 import { inTx } from '../db/harness.helper.ts';
-import { listFindings, listScanFindings } from '../../src/contracts/recognition/finding.contract.ts';
+import { dispositionFinding, listFindings, listScanFindings, recordMyDisposition } from '../../src/contracts/recognition/finding.contract.ts';
 import { createFdeOrchestratorService } from '../../src/routes/fde-orchestrator/index.route.ts';
 import { service as recognitionService } from '../../src/routes/recognition/index.route.ts';
 import { reach, reachPlan, type Step } from '../../src/services/recognition/reach.service.ts';
@@ -226,6 +226,93 @@ describe('a finding\'s fix follows it from scan to scan (ENG-561)', () => {
     assert.deepEqual((await fixesOf([{ findingId: late.findingId, subject: late.subject }])).fixes, [], 'abandoned: Fix it is offered again');
     // The gateway checks what one permission states (fixes are the AI FDE's, read as any use case is); it reads nothing.
     assert.deepEqual([fixesRoute.permission, fixesRoute.writes], [{ permission: 'fde.view' }, false]);
+  });
+});
+
+describe('decisions follow the finding from scan to scan (ENG-609)', () => {
+  const scanAgain = () => r.gateway.call(runScan, {}, r.keyed(r.root));
+  const shown = async () => (await r.gateway.call(listScanFindings, { query: { limit: 50 } }, r.cell.as(r.root))).findings;
+  const stored = async (detector: string, subject: string) => (await r.gateway.call(listFindings, { query: { detector, includeDismissedByYou: 'true' } }, r.cell.as(r.root)))
+    .findings.find((f) => f.current && f.computation.scan?.subject === subject)!;
+  const subjects: Record<'late' | 'price' | 'fails', string> = { late: '', price: '', fails: '' };
+  const kept = (fs: { subject: string | null }[], subject: string) => fs.some((f) => f.subject === subject);
+
+  before(async () => {
+    const found = await shown();
+    subjects.late = found.find((f) => f.detector === 'late_against_plan')!.subject!;
+    subjects.price = found.find((f) => f.detector === 'price_creep')!.subject!;
+    subjects.fails = found.find((f) => f.detector === 'failure_rate')!.subject!;
+  });
+
+  test('kept from run to run while they hold, yours and the organisation\'s; a carried decision counted once toward tuning', async () => {
+    const late = await stored('late_against_plan', subjects.late);
+    const mine = await r.gateway.call(recordMyDisposition, { params: { findingId: late.id }, body: { disposition: 'dismissed' } }, r.cell.as(r.root));
+    const price = await stored('price_creep', subjects.price);
+    await r.gateway.call(dispositionFinding, { params: { findingId: price.id }, body: { disposition: 'dismissed', version: price.version } }, r.cell.as(r.root));
+    const fails = await stored('failure_rate', subjects.fails);
+    await r.gateway.call(recordMyDisposition, { params: { findingId: fails.id }, body: { disposition: 'deferred', orWorse: true } }, r.cell.as(r.root));
+    const before = await shown();
+    assert.ok(!kept(before, subjects.late) && !kept(before, subjects.price) && !kept(before, subjects.fails), 'dismissed for you, for everyone, and put off for you');
+
+    await scanAgain();
+    const after = await shown();
+    assert.ok(!kept(after, subjects.late) && !kept(after, subjects.price) && !kept(after, subjects.fails), 'still, on the next run\'s findings');
+    const lateAgain = await stored('late_against_plan', subjects.late);
+    assert.notEqual(lateAgain.id, late.id, 'stated afresh');
+    assert.deepEqual([lateAgain.yourDisposition, lateAgain.yourDecided?.at], ['dismissed', mine.recordedAt], 'your dismissal, as and when you made it');
+    const priceAgain = await stored('price_creep', subjects.price);
+    assert.deepEqual([priceAgain.orgDisposition, priceAgain.orgDecided?.by, priceAgain.orgDecided?.carried], ['dismissed', r.root.membershipId, true]);
+    const failsAgain = await stored('failure_rate', subjects.fails);
+    assert.deepEqual([failsAgain.yourDisposition, failsAgain.yourDecided?.deferUntil, failsAgain.yourDecided?.orWorse], ['deferred', null, true]);
+    const { rows: [counted] } = await r.cell.migrate.query(
+      `select count(*)::int as copies, count(*) filter (where org_disposition_carried_from is null)::int as decided
+         from recognition.findings f join recognition.detectors d on d.id = f.detector_id
+        where f.organisation_id = $1 and d.key = 'price_creep' and f.subject = $2 and f.org_disposition = 'dismissed'`, [r.cell.org, subjects.price]);
+    assert.deepEqual(counted, { copies: 2, decided: 1 }, 'one decision, made once: the copy is never counted toward the threshold');
+  });
+
+  test('a dismissal holds until the finding gets worse: what is at stake grown by more than a quarter brings it back, saying why', async () => {
+    const supplier = GOODS.filter((g) => g.party_code === 'SUP-02');
+    for (const g of supplier) g.line_value *= 3;
+    try {
+      const then = await stored('late_against_plan', subjects.late);
+      await scanAgain();
+      const back = (await shown()).find((f) => f.subject === subjects.late);
+      assert.ok(back !== undefined, 'back in what Silo found');
+      assert.equal(back.returned.length, 1);
+      const [came] = back.returned;
+      assert.deepEqual([came!.forYou, came!.disposition, came!.why, came!.decidedBy], [true, 'dismissed', 'worse', r.root.membershipId]);
+      assert.equal(came!.scoreThen, then.score, 'measured from what was at stake when it was dismissed');
+      assert.ok(came!.scoreNow > came!.scoreThen! * 1.25, `${came!.scoreNow} against ${came!.scoreThen}`);
+      assert.equal((await stored('late_against_plan', subjects.late)).yourDisposition, null, 'yours to decide again');
+      await scanAgain();
+      assert.deepEqual((await shown()).find((f) => f.subject === subjects.late)?.returned.map((x) => x.why), ['worse'], 'it says so until decided again');
+      assert.ok(!kept(await shown(), subjects.price), 'the organisation\'s dismissal of another holds');
+    } finally {
+      for (const g of supplier) g.line_value /= 3;
+    }
+  });
+
+  test('one put off comes back on the date chosen, at once, and the next run says why', async () => {
+    const price = await stored('price_creep', subjects.price);
+    const until = new Date(Date.now() + 2_500).toISOString();
+    const decided = await r.gateway.call(dispositionFinding, { params: { findingId: price.id }, body: { disposition: 'deferred', version: price.version, until } }, r.cell.as(r.root));
+    assert.deepEqual([Date.parse(decided.finding.orgDecided!.deferUntil!), decided.finding.orgDecided?.orWorse, decided.finding.orgDecided?.carried],
+      [Date.parse(until), false, false]);
+    assert.ok(!kept(await shown(), subjects.price), 'put off');
+    await new Promise((resolve) => setTimeout(resolve, 3_000));
+    assert.ok(kept(await shown(), subjects.price), 'its date has come: back before any run');
+    await scanAgain();
+    const back = (await shown()).find((f) => f.subject === subjects.price)!;
+    assert.deepEqual(back.returned.map((x) => [x.forYou, x.disposition, x.why]), [[false, 'deferred', 'due']]);
+  });
+
+  test('put off says when it comes back, and only put off says so; never a date already past', async () => {
+    const late = await stored('late_against_plan', subjects.late);
+    await assert.rejects(r.gateway.call(recordMyDisposition, { params: { findingId: late.id }, body: { disposition: 'deferred' } }, r.cell.as(r.root)), { category: 'validation' });
+    await assert.rejects(r.gateway.call(recordMyDisposition, { params: { findingId: late.id }, body: { disposition: 'dismissed', orWorse: true } }, r.cell.as(r.root)), { category: 'validation' });
+    await assert.rejects(r.gateway.call(recordMyDisposition, { params: { findingId: late.id }, body: { disposition: 'deferred', until: '2026-01-01T00:00:00Z' } }, r.cell.as(r.root)),
+      { code: 'recognition.defer_in_past' });
   });
 });
 

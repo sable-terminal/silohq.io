@@ -95,6 +95,34 @@ export const computationView = z.object({
 
 export const coverageView = z.object({ decided: z.int(), disputed: z.int(), empty: z.int(), unchecked: z.int() });
 
+/**
+ * ENG-609: a decision on a finding that no longer held when the same thing was raised again, kept with the new finding
+ * until someone decides it again: the organisation's, or the reader's own (forYou); what it was, who made it and when,
+ * why it is back (it got worse, or the date it was put off until came), and what was at stake then and now.
+ */
+export const returnedView = z.object({
+  forYou: z.boolean(),
+  disposition: z.enum(['dismissed', 'deferred']),
+  decidedBy: z.uuid(),
+  decidedAt: z.string(),
+  why: z.enum(['worse', 'due']),
+  scoreThen: z.number().nullable(),
+  scoreNow: z.number(),
+  deferUntil: z.string().nullable(),
+});
+
+/**
+ * ENG-609: when a finding put off comes back: a date, sooner if it gets worse (what is at stake grows by more than a
+ * quarter), or both. Only a finding put off says so, and it says at least one.
+ */
+const deferral = {
+  until: z.iso.datetime({ offset: true }).optional(),
+  orWorse: z.boolean().optional(),
+};
+const deferralSaid = (b: { disposition: string; until?: string | undefined; orWorse?: boolean | undefined }) =>
+  b.disposition === 'deferred' ? b.until !== undefined || b.orWorse === true : b.until === undefined && b.orWorse === undefined;
+const DEFERRAL_MESSAGE = 'a finding put off says when it comes back (a date, if it gets worse, or both); only one put off says so';
+
 export const findingView = z.object({
   id: z.uuid(),
   detector: z.string(),
@@ -116,6 +144,15 @@ export const findingView = z.object({
   lensDisposition: z.enum(DISPOSITIONS).nullable(),
   /** The reader's own decision (their own model, stage 3): theirs alone, never counted. */
   yourDisposition: z.enum(DISPOSITIONS).nullable(),
+  /**
+   * ENG-609: the organisation's decision: who made it and when, when one put off comes back, and whether it was carried
+   * from an earlier run's finding about the same thing.
+   */
+  orgDecided: z.object({ by: z.uuid(), at: z.string(), deferUntil: z.string().nullable(), orWorse: z.boolean(), carried: z.boolean() }).nullable(),
+  /** ENG-609: the reader's own decision: when it was made, and when one put off comes back. */
+  yourDecided: z.object({ at: z.string(), deferUntil: z.string().nullable(), orWorse: z.boolean() }).nullable(),
+  /** ENG-609: decisions that came back with it, the organisation's and the reader's own, while not decided again. */
+  returned: z.array(returnedView),
   /**
    * Where the organisation turned inference on for findings (D73): the chance a finding of this
    * detector on this type is confirmed rather than dismissed, from the organisation's own
@@ -165,6 +202,8 @@ export const scanFindingView = z.object({
   findingId: z.uuid(),
   /** ENG-561: what it is about, the same from run to run (computation.scan.subject); null for a finding raised before it was kept. */
   subject: z.uuid().nullable(),
+  /** ENG-609: decisions that came back with it (it got worse, or its date came), the organisation's and the reader's. */
+  returned: z.array(returnedView),
   detector: z.string(),
   detectorName: z.string(),
   objectTypeId: z.uuid(),
@@ -300,8 +339,8 @@ export const recordMyDisposition = defineContract({
   service: 'recognition', name: 'recordMyDisposition', method: 'PUT', path: '/v1/recognition/my-dispositions/:findingId',
   callers: ['gateway'], context: 'organisation', idempotency: 'none',
   params: z.strictObject({ findingId: z.uuid() }),
-  body: z.strictObject({ disposition: z.enum(DISPOSITIONS) }),
-  response: z.object({ findingId: z.uuid(), disposition: z.enum(DISPOSITIONS), recordedAt: z.string() }),
+  body: z.strictObject({ disposition: z.enum(DISPOSITIONS), ...deferral }).refine(deferralSaid, { message: DEFERRAL_MESSAGE, path: ['until'] }),
+  response: z.object({ findingId: z.uuid(), disposition: z.enum(DISPOSITIONS), recordedAt: z.string(), deferUntil: z.string().nullable(), orWorse: z.boolean() }),
 });
 
 export const removeMyDisposition = defineContract({
@@ -316,7 +355,7 @@ export const dispositionFinding = defineContract({
   service: 'recognition', name: 'dispositionFinding', method: 'POST', path: '/v1/recognition/findings/:findingId/disposition',
   callers: ['gateway'], context: 'organisation', idempotency: 'none',
   params: z.strictObject({ findingId: z.uuid() }),
-  body: z.strictObject({ disposition: z.enum(DISPOSITIONS), version: z.int().min(1) }),
+  body: z.strictObject({ disposition: z.enum(DISPOSITIONS), version: z.int().min(1), ...deferral }).refine(deferralSaid, { message: DEFERRAL_MESSAGE, path: ['until'] }),
   response: z.object({
     finding: findingView,
     /** The threshold movement this disposition caused, if any. */

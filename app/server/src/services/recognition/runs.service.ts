@@ -34,7 +34,8 @@ import { deriveHistoryThreshold, drift, isHistory, recurrence, timingDeviation, 
 import { isScan, runScan, type ScanDetector, type ScanRoles } from './scan.service.ts';
 import { lotFieldsOf, reach, reachFinding, reachPlan, readsFor, stepsOf } from './reach.service.ts';
 import type { PopulationObject } from './detectors.service.ts';
-import { findingSubject, identifierText, singleSourceObjectId } from '../../utils/siloObjectId.util.ts';
+import { findingSubject, findingSubjectOf, identifierText, singleSourceObjectId } from '../../utils/siloObjectId.util.ts';
+import { carryDecisions } from './decisions.service.ts';
 import { scanSettings } from '../../contracts/recognition/detector.contract.ts';
 
 export interface Plan {
@@ -339,9 +340,12 @@ export async function persistFindingsRun(deps: RecognitionDeps, who: Actor, corr
         const id = uuidv7();
         findingIds.push(id);
         const connections = connectionsOf(type, f.properties);
+        // ENG-609: what it is about, the same from run to run: a scan's own subject, else the detector, type, properties and objects.
+        const scanSubject = (f.extra?.['scan'] as { subject?: string } | undefined)?.subject;
+        const subject = scanSubject ?? findingSubjectOf(who.organisationId, key, type.id, f.properties, f.objectIds);
         await findingRepo.insert(db, {
           id, organisationId: who.organisationId, detectorRunId: inserted.id, detectorId: plan.detector.id, objectTypeId: type.id,
-          objectRefs: { objectIds: f.objectIds }, properties: f.properties,
+          subject, objectRefs: { objectIds: f.objectIds }, properties: f.properties,
           computation: {
             statistic: f.statistic, value: f.value, threshold: f.threshold, comparison: 'ge', population: raising.population, sampleSize: f.sampleSize,
             ...(f.extra ?? {}),
@@ -351,6 +355,8 @@ export async function persistFindingsRun(deps: RecognitionDeps, who: Actor, corr
         await findingObjectRepo.insertMany(db, who.organisationId, f.objectIds.map((objectKey) => ({ findingId: id, objectTypeId: type.id, objectKey })));
         await findingConnectionRepo.insertMany(db, who.organisationId, connections.map((c) => ({ findingId: id, connectionId: c.connectionId })));
         await findingScoreRepo.insert(db, { organisationId: who.organisationId, findingId: id, detectorId: plan.detector.id, score: String(f.score), computedAt: raisedAt });
+        // ENG-609: the decisions on the last finding about the same thing come with it, while they hold.
+        await carryDecisions(db, { id, organisationId: who.organisationId, detectorId: plan.detector.id, objectTypeId: type.id, raisedAt, subject }, f.score);
         // A finding is an artefact: its lineage and inherited markings in this transaction (spec 59.3, 58.6).
         failedArtefact = id;
         const written = await writeLineage(db, lineageActor, {
