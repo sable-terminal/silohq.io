@@ -34,13 +34,13 @@ import { runObjectSet } from '../../contracts/executor/result.contract.ts';
 import { extractRecords } from '../../contracts/model-gateway/extraction.contract.ts';
 import { openRecordValues, sealRecordValues } from '../../contracts/credential/recordValue.contract.ts';
 import type { HandlerContext } from '../../infra/http.infra.ts';
-import { inTransaction } from '../../infra/postgres.infra.ts';
+import { inTransaction, type Queryable } from '../../infra/postgres.infra.ts';
 import type { Pipeline } from '../../models/workspace/pipeline.model.ts';
 import type { PipelineRun } from '../../models/workspace/pipelineRun.model.ts';
 import type { PipelineSchedule } from '../../models/workspace/pipelineSchedule.model.ts';
 import { organisationRepo, servicePrincipalRepo } from '../../repos/iam/index.repo.ts';
 import { resourceMarkingRepo } from '../../repos/gov/index.repo.ts';
-import { pipelineRepo, pipelineRunRepo, pipelineScheduleRepo, pipelineTextReadRepo } from '../../repos/workspace/index.repo.ts';
+import { pipelineRepo, pipelineRunRepo, pipelineScheduleRepo, pipelineTextReadRepo, pipelineVersionRepo } from '../../repos/workspace/index.repo.ts';
 import { AppError, isAppError } from '../../utils/errors.util.ts';
 import { uuidv7 } from '../../utils/id.util.ts';
 import { compileCel } from '../expression-evaluator/cel.service.ts';
@@ -189,7 +189,7 @@ const scheduleViewOf = (s: PipelineSchedule) => ({
 });
 const viewOf = (p: Pipeline, s?: PipelineSchedule | undefined) => ({
   id: p.id, name: p.name, ownerMembershipId: p.ownerMembershipId, document: documentOf(p),
-  createdAt: p.createdAt, updatedAt: p.updatedAt, archivedAt: p.archivedAt, lockVersion: p.lockVersion,
+  createdAt: p.createdAt, updatedAt: p.updatedAt, archivedAt: p.archivedAt, lockVersion: p.lockVersion, version: p.version,
   schedule: s === undefined ? null : scheduleViewOf(s),
 });
 const STOPPED = 'the run stopped: Silo restarted while it ran; run it again';
@@ -198,6 +198,7 @@ const runViewOf = (r: PipelineRun) => ({
   id: r.id, pipelineId: r.pipelineId, ...(r.status === 'running' && Date.parse(r.startedAt) < Date.now() - STALE_RUN_MS
     ? { status: 'failed' as const, failure: STOPPED } : { status: r.status, failure: r.failure }), rows: r.rows, siloFileId: r.siloFileId,
   trigger: (r.startedBy === null ? 'schedule' : 'person') as 'schedule' | 'person', startedBy: r.startedBy, startedAt: r.startedAt, finishedAt: r.finishedAt,
+  pipelineVersion: r.pipelineVersion,
 });
 const MIN_INTERVAL_MINUTES = 15;
 
@@ -206,6 +207,16 @@ const compile: Compile = (expression, columns) => {
   const compiled = compileCel(expression, Object.fromEntries(columns.map((c) => [c, 'dyn' as const])));
   return (row) => compiled.evaluate(row, BOUNDS);
 };
+
+/**
+ * ENG-623: the pipeline's current document kept as its version, where it was made before versions were kept (the
+ * carry-over copies rows and never derives them): written as its owner saved it, when it was last saved.
+ */
+async function ensureVersion(db: Queryable, p: Pipeline): Promise<void> {
+  await pipelineVersionRepo.insertIfAbsent(db, {
+    organisationId: p.organisationId, pipelineId: p.id, version: p.version, name: p.name, document: p.document, savedBy: p.ownerMembershipId, savedAt: p.updatedAt,
+  });
+}
 
 async function owned(deps: WorkspaceDeps, me: Member, id: string): Promise<Pipeline> {
   const p = await inTransaction(deps.databases.pool('control'), me.request, (db) => pipelineRepo.findById(db, id), { readOnly: true });
@@ -310,6 +321,8 @@ export async function create(deps: WorkspaceDeps, ctx: Context, input: { name: s
   await checkDocument(deps, ctx, input.document);
   return inTransaction(deps.databases.pool('control'), me.request, async (db) => {
     const p = await pipelineRepo.insert(db, { id: uuidv7(), organisationId: me.organisationId, ownerMembershipId: me.membershipId, name: input.name, document: input.document as never });
+    // ENG-623: its first version, as made.
+    await pipelineVersionRepo.insert(db, { organisationId: me.organisationId, pipelineId: p.id, version: 1, name: p.name, document: p.document, savedBy: me.membershipId, savedAt: p.createdAt });
     await recordEvent(db, me, ctx.correlationId, { event: 'pipeline_created', resource: { type: 'pipeline', id: p.id }, detail: { inputs: input.document.inputs.length, steps: input.document.steps.length } });
     return viewOf(p);
   });
@@ -333,7 +346,44 @@ export async function get(deps: WorkspaceDeps, ctx: Context, id: string) {
   return viewOf(await owned(deps, me, id), await scheduleOf(deps, me, id));
 }
 
-export async function save(deps: WorkspaceDeps, ctx: Context, id: string, input: { name?: string | undefined; document: PipelineDocument; lockVersion: number }) {
+/** ENG-623: a pipeline's versions, newest first: what each was called, who saved it and when, and which it restored. */
+export async function versions(deps: WorkspaceDeps, ctx: Context, id: string) {
+  const me = member(ctx);
+  const p = await owned(deps, me, id);
+  return inTransaction(deps.databases.pool('control'), me.request, async (db) => {
+    await ensureVersion(db, p);
+    const rows = await pipelineVersionRepo.listFor(db, id);
+    return { versions: rows.map((v) => ({
+      version: v.version, name: v.name, savedBy: v.savedBy, savedAt: v.savedAt, restoredFrom: v.restoredFrom,
+      steps: pipelineDocument.parse(v.document).steps.length, current: v.version === p.version,
+    })) };
+  });
+}
+
+/** ENG-623: one version of a pipeline, its document whole. */
+export async function readVersion(deps: WorkspaceDeps, ctx: Context, id: string, version: number) {
+  const me = member(ctx);
+  const p = await owned(deps, me, id);
+  return inTransaction(deps.databases.pool('control'), me.request, async (db) => {
+    await ensureVersion(db, p);
+    const v = await pipelineVersionRepo.findByKey(db, { organisationId: me.organisationId, pipelineId: id, version });
+    if (v === undefined) throw new AppError('not_found', 'the pipeline has no such version', { code: 'workspace.pipeline_version_not_found' });
+    return { version: v.version, name: v.name, document: pipelineDocument.parse(v.document), savedBy: v.savedBy, savedAt: v.savedAt, restoredFrom: v.restoredFrom, current: v.version === p.version };
+  });
+}
+
+/**
+ * ENG-623: an earlier version restored, as a new version with its document and name: nothing kept is changed, and the
+ * document is checked as any save's is (what it reads may have changed since).
+ */
+export async function restoreVersion(deps: WorkspaceDeps, ctx: Context, id: string, version: number, lockVersion: number) {
+  const earlier = await readVersion(deps, ctx, id, version);
+  if (earlier.current) throw new AppError('conflict', 'that version is the pipeline as it is now', { code: 'workspace.pipeline_version_current' });
+  return save(deps, ctx, id, { name: earlier.name, document: earlier.document, lockVersion }, version);
+}
+
+export async function save(deps: WorkspaceDeps, ctx: Context, id: string, input: { name?: string | undefined; document: PipelineDocument; lockVersion: number },
+  restoredFrom?: number) {
   const me = member(ctx);
   await demand(deps, ctx, { permission: 'pipeline.save' });
   await owned(deps, me, id);
@@ -345,8 +395,18 @@ export async function save(deps: WorkspaceDeps, ctx: Context, id: string, input:
     if (!p || p.ownerMembershipId !== me.membershipId) throw notFound();
     if (p.archivedAt !== null) throw new AppError('conflict', 'an archived pipeline is not edited', { code: 'workspace.pipeline_archived' });
     if (p.lockVersion !== input.lockVersion) throw stale();
-    const saved = (await pipelineRepo.update(db, id, { ...(input.name === undefined ? {} : { name: input.name }), document: input.document as never, lockVersion: p.lockVersion + 1 }))!;
-    await recordEvent(db, me, ctx.correlationId, { event: 'pipeline_saved', resource: { type: 'pipeline', id }, detail: { inputs: input.document.inputs.length, steps: input.document.steps.length } });
+    // ENG-623: each save an immutable version, the one before it kept first where it was made before versions were.
+    await ensureVersion(db, p);
+    const saved = (await pipelineRepo.update(db, id, {
+      ...(input.name === undefined ? {} : { name: input.name }), document: input.document as never, lockVersion: p.lockVersion + 1, version: p.version + 1,
+    }))!;
+    await pipelineVersionRepo.insert(db, {
+      organisationId: me.organisationId, pipelineId: id, version: saved.version, name: saved.name, document: saved.document, savedBy: me.membershipId, savedAt: saved.updatedAt,
+      ...(restoredFrom === undefined ? {} : { restoredFrom }),
+    });
+    await recordEvent(db, me, ctx.correlationId, { event: 'pipeline_saved', resource: { type: 'pipeline', id }, detail: {
+      inputs: input.document.inputs.length, steps: input.document.steps.length, version: saved.version, ...(restoredFrom === undefined ? {} : { restored_from: restoredFrom }),
+    } });
     const s = await pipelineScheduleRepo.findForUpdate(db, id);
     const schedule = s === undefined ? undefined : await pipelineScheduleRepo.update(db, { organisationId: me.organisationId, pipelineId: id }, { connectionIds: connections });
     return viewOf(saved, schedule);
@@ -628,8 +688,10 @@ async function execute(deps: WorkspaceDeps, ctx: Context, p: Pipeline, starter: 
   if (p.archivedAt !== null) throw new AppError('conflict', 'an archived pipeline does not run', { code: 'workspace.pipeline_archived' });
   const started = await inTransaction(deps.databases.pool('control'), ctx.request, async (db) => {
     await pipelineRunRepo.failStale(db, p.id, new Date(Date.now() - STALE_RUN_MS).toISOString(), STOPPED);
+    // ENG-623: a run names the version it ran.
+    await ensureVersion(db, p);
     const r = await pipelineRunRepo.insert(db, {
-      id: uuidv7(), organisationId: p.organisationId, pipelineId: p.id, status: 'running',
+      id: uuidv7(), organisationId: p.organisationId, pipelineId: p.id, status: 'running', pipelineVersion: p.version,
       ...('membershipId' in starter ? { startedBy: starter.membershipId } : { startedByPrincipal: starter.servicePrincipalId }),
     });
     await recordEvent(db, starter, ctx.correlationId, { event: 'pipeline_run_started', resource: { type: 'pipeline', id: p.id }, detail: { run_id: r.id, trigger: 'membershipId' in starter ? 'person' : 'schedule' } });

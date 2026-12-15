@@ -496,6 +496,23 @@ export const getPipeline = definePublicRoute({
   params: pl.getPipeline.params, response: pl.getPipeline.response, forwards: pl.getPipeline,
   call: (input) => ({ params: input.params }), reply: (output) => output,
 });
+/** ENG-623: a pipeline's versions, one of them whole, and an earlier one restored as a new version. */
+export const listPipelineVersions = definePublicRoute({
+  name: 'listPipelineVersions', method: 'GET', path: '/pipelines/:pipelineId/versions', session: 'complete', ownRecords: true,
+  params: pl.listPipelineVersions.params, response: pl.listPipelineVersions.response, forwards: pl.listPipelineVersions,
+  call: (input) => ({ params: input.params }), reply: (output) => output,
+});
+export const getPipelineVersion = definePublicRoute({
+  name: 'getPipelineVersion', method: 'GET', path: '/pipelines/:pipelineId/versions/:version', session: 'complete', ownRecords: true,
+  params: pl.getPipelineVersion.params, response: pl.getPipelineVersion.response, forwards: pl.getPipelineVersion,
+  call: (input) => ({ params: input.params }), reply: (output) => output,
+});
+export const restorePipelineVersion = definePublicRoute({
+  name: 'restorePipelineVersion', method: 'POST', path: '/pipelines/:pipelineId/versions/:version/restoration', session: 'complete',
+  permission: { permission: 'pipeline.save' },
+  params: pl.restorePipelineVersion.params, body: pl.restorePipelineVersion.body, response: pl.restorePipelineVersion.response, forwards: pl.restorePipelineVersion,
+  call: (input) => ({ params: input.params, body: input.body }), reply: (output) => output,
+});
 export const savePipeline = definePublicRoute({
   name: 'savePipeline', method: 'PUT', path: '/pipelines/:pipelineId', session: 'complete', permission: { permission: 'pipeline.save' },
   params: pl.savePipeline.params, body: pl.savePipeline.body, response: pl.savePipeline.response, forwards: pl.savePipeline,
@@ -931,7 +948,7 @@ export const WORKSPACE_ROUTES = [
   createReport, listReports, getReport, saveReport, readReportBlocks, copyReport, archiveReport, shareReport, revokeReportShare, listReportShares, exportReport,
   createProcess, listProcesses, getProcess, saveProcess, readProcessAnalysis, copyProcess, archiveProcess, shareProcess, revokeProcessShare, listProcessShares,
   exportProcess,
-  createPipeline, listPipelines, getPipeline, savePipeline, previewPipeline, stagePipelinePlan, runPipeline, makePipelineTable, listPipelineRuns, getPipelineRun, archivePipeline,
+  createPipeline, listPipelines, getPipeline, savePipeline, listPipelineVersions, getPipelineVersion, restorePipelineVersion, previewPipeline, stagePipelinePlan, runPipeline, makePipelineTable, listPipelineRuns, getPipelineRun, archivePipeline,
   setPipelineSchedule, removePipelineSchedule, resumePipelineSchedule,
   createFunctionEval, listFunctionEvals, getFunctionEval, addFunctionEvalCase, removeFunctionEvalCase, runFunctionEval, startFunctionEvalRun, getFunctionEvalRun, archiveFunctionEval,
   findTextTables, listTextFindings, keepTextFinding, declineTextFinding, startTextFindings, startKeepTextFinding,

@@ -140,6 +140,11 @@ export function workspaceController(deps: WorkspaceDeps) {
     listPipelines: { handle: (input, ctx) => pipelines.list(deps, ctx, input.query.archived, input.query.limit) } satisfies RouteHandlers<typeof pl.listPipelines>,
     getPipeline: { handle: (input, ctx) => pipelines.get(deps, ctx, input.params.pipelineId) } satisfies RouteHandlers<typeof pl.getPipeline>,
     savePipeline: { handle: (input, ctx) => pipelines.save(deps, ctx, input.params.pipelineId, input.body) } satisfies RouteHandlers<typeof pl.savePipeline>,
+    listPipelineVersions: { handle: (input, ctx) => pipelines.versions(deps, ctx, input.params.pipelineId) } satisfies RouteHandlers<typeof pl.listPipelineVersions>,
+    getPipelineVersion: { handle: (input, ctx) => pipelines.readVersion(deps, ctx, input.params.pipelineId, input.params.version) } satisfies RouteHandlers<typeof pl.getPipelineVersion>,
+    restorePipelineVersion: {
+      handle: (input, ctx) => pipelines.restoreVersion(deps, ctx, input.params.pipelineId, input.params.version, input.body.lockVersion),
+    } satisfies RouteHandlers<typeof pl.restorePipelineVersion>,
     previewPipeline: { handle: (input, ctx) => pipelines.preview(deps, ctx, input.params.pipelineId, input.body.document, input.body.branchId) } satisfies RouteHandlers<typeof pl.previewPipeline>,
     previewPipelineDocument: { handle: (input, ctx) => pipelines.previewDocument(deps, ctx, input.body.document) } satisfies RouteHandlers<typeof pl.previewPipelineDocument>,
     stagePipelinePlan: {

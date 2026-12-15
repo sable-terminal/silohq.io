@@ -5,7 +5,6 @@
 import { z } from 'zod';
 import type {
   AutomationAction,
-  AutomationActionChanges,
   NewAutomationAction,
 } from '../../models/automation/automationAction.model.ts';
 import { column } from '../column.schema.ts';
@@ -45,15 +44,3 @@ export const newAutomationActionSchema = z.strictObject({
   createdAt: columns.createdAt.exactOptional(),
   updatedAt: columns.updatedAt.exactOptional(),
 }) satisfies z.ZodType<NewAutomationAction>;
-
-/** What a service may change. Unknown properties are refused. */
-export const automationActionChangesSchema = z.strictObject({
-  kind: columns.kind.exactOptional(),
-  configuration: columns.configuration.exactOptional(),
-  actionTypeId: columns.actionTypeId.exactOptional(),
-  authorisationId: columns.authorisationId.exactOptional(),
-  escalateMembershipId: columns.escalateMembershipId.exactOptional(),
-  escalateScopeId: columns.escalateScopeId.exactOptional(),
-  parameterValues: columns.parameterValues.exactOptional(),
-  sequence: columns.sequence.exactOptional(),
-}) satisfies z.ZodType<AutomationActionChanges>;

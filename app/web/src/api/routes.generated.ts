@@ -321,6 +321,7 @@ export const ROUTES = {
   getOrgExport: { method: 'GET', path: '/api/v1/org-exports/:exportId', keyed: false, session: 'complete', access: { permission: 'org.export' }, writes: false },
   getPipeline: { method: 'GET', path: '/api/v1/pipelines/:pipelineId', keyed: false, session: 'complete', access: 'own', writes: false },
   getPipelineRun: { method: 'GET', path: '/api/v1/pipeline-runs/:runId', keyed: false, session: 'complete', access: 'own', writes: false },
+  getPipelineVersion: { method: 'GET', path: '/api/v1/pipelines/:pipelineId/versions/:version', keyed: false, session: 'complete', access: 'own', writes: false },
   getPrecomputedLayout: { method: 'GET', path: '/api/v1/clones/layouts/precomputed/:precomputationId', keyed: false, session: 'complete', access: { permission: 'clone.view' }, writes: false },
   getProcess: { method: 'GET', path: '/api/v1/processes/:processId', keyed: false, session: 'complete', access: 'own', writes: false },
   getPurge: { method: 'GET', path: '/api/v1/siloes/:siloId/purges/:purgeId', keyed: false, session: 'complete', access: { permission: 'silo.purge' }, writes: false },
@@ -486,6 +487,7 @@ export const ROUTES = {
   listPersonalProviders: { method: 'GET', path: '/api/v1/personal-providers', keyed: false, session: 'complete', access: 'own', writes: false },
   listPipelineRuns: { method: 'GET', path: '/api/v1/pipelines/:pipelineId/runs', keyed: false, session: 'complete', access: 'own', writes: false },
   listPipelines: { method: 'GET', path: '/api/v1/pipelines', keyed: false, session: 'complete', access: 'own', writes: false },
+  listPipelineVersions: { method: 'GET', path: '/api/v1/pipelines/:pipelineId/versions', keyed: false, session: 'complete', access: 'own', writes: false },
   listPrebuiltDefinitions: { method: 'GET', path: '/api/v1/import-definitions/prebuilt', keyed: false, session: 'complete', access: { permission: 'silo.manage' }, writes: false },
   listPrivateLinks: { method: 'GET', path: '/api/v1/connect/private-links', keyed: false, session: 'complete', access: { permission: 'connection.manage' }, writes: false },
   listProcesses: { method: 'GET', path: '/api/v1/processes', keyed: false, session: 'complete', access: 'own', writes: false },
@@ -780,6 +782,7 @@ export const ROUTES = {
   resolveSimulationConflicts: { method: 'POST', path: '/api/v1/simulation/staged-actions/:stagedActionId/resolutions', keyed: false, session: 'complete', access: { permission: 'scenario.stage' }, writes: true },
   respondToRebalancing: { method: 'POST', path: '/api/v1/tenant-migrations/:migrationId/response', keyed: false, session: 'complete', access: { permission: 'org.migration.approve' }, writes: true },
   restageSimulationAction: { method: 'POST', path: '/api/v1/simulation/staged-actions/:stagedActionId/restage', keyed: true, session: 'complete', access: { permission: 'scenario.stage' }, writes: true },
+  restorePipelineVersion: { method: 'POST', path: '/api/v1/pipelines/:pipelineId/versions/:version/restoration', keyed: false, session: 'complete', access: { permission: 'pipeline.save' }, writes: true },
   resumeCron: { method: 'POST', path: '/api/v1/crons/:cronId/resume', keyed: false, session: 'complete', access: 'own', writes: true },
   resumeEngagement: { method: 'POST', path: '/api/v1/fde/engagements/:engagementId/resume', keyed: false, session: 'complete', access: { permission: 'fde.engage' }, writes: true },
   resumePipelineSchedule: { method: 'POST', path: '/api/v1/pipelines/:pipelineId/schedule/resumption', keyed: false, session: 'complete', access: { permission: 'pipeline.save' }, writes: true },
@@ -1312,6 +1315,7 @@ export interface Routes {
   getOrgExport: typeof m36.getOrgExport;
   getPipeline: typeof m39.getPipeline;
   getPipelineRun: typeof m39.getPipelineRun;
+  getPipelineVersion: typeof m39.getPipelineVersion;
   getPrecomputedLayout: typeof m8.getPrecomputedLayout;
   getProcess: typeof m39.getProcess;
   getPurge: typeof m30.getPurge;
@@ -1477,6 +1481,7 @@ export interface Routes {
   listPersonalProviders: typeof m39.listPersonalProviders;
   listPipelineRuns: typeof m39.listPipelineRuns;
   listPipelines: typeof m39.listPipelines;
+  listPipelineVersions: typeof m39.listPipelineVersions;
   listPrebuiltDefinitions: typeof m30.listPrebuiltDefinitions;
   listPrivateLinks: typeof m10.listPrivateLinksRoute;
   listProcesses: typeof m39.listProcesses;
@@ -1771,6 +1776,7 @@ export interface Routes {
   resolveSimulationConflicts: typeof m31.resolveSimulationConflicts;
   respondToRebalancing: typeof m36.respondToRebalancing;
   restageSimulationAction: typeof m31.restageSimulationAction;
+  restorePipelineVersion: typeof m39.restorePipelineVersion;
   resumeCron: typeof m25.resumeCron;
   resumeEngagement: typeof m12.resumeEngagement;
   resumePipelineSchedule: typeof m39.resumePipelineSchedule;

@@ -22,6 +22,7 @@ const columns = {
   startedByPrincipal: column.uuid().nullable(),
   startedAt: column.timestamptz(),
   finishedAt: column.timestamptz().nullable(),
+  pipelineVersion: column.int4({ gte: 1 }).nullable(),
 };
 
 /** A row as the database returns it. */
@@ -40,6 +41,7 @@ export const newPipelineRunSchema = z.strictObject({
   startedByPrincipal: columns.startedByPrincipal.exactOptional(),
   startedAt: columns.startedAt.exactOptional(),
   finishedAt: columns.finishedAt.exactOptional(),
+  pipelineVersion: columns.pipelineVersion.exactOptional(),
 }) satisfies z.ZodType<NewPipelineRun>;
 
 /** What a service may change. Unknown properties are refused. */

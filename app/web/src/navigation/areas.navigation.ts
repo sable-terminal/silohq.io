@@ -441,7 +441,7 @@ export const AREAS: readonly Area[] = [
         purpose: 'Transform data on a schedule.',
         does: ['Build, preview and run', 'Schedule, pause and resume'],
         keywords: ['transform', 'etl', 'schedule', 'pipeline builder'],
-        routes: ['makePipelineTable', 'listPipelines', 'getPipeline', 'createPipeline', 'savePipeline', 'archivePipeline', 'previewPipeline', 'stagePipelinePlan', 'runPipeline', 'listPipelineRuns', 'getPipelineRun',
+        routes: ['makePipelineTable', 'listPipelines', 'getPipeline', 'createPipeline', 'savePipeline', 'listPipelineVersions', 'getPipelineVersion', 'restorePipelineVersion', 'archivePipeline', 'previewPipeline', 'stagePipelinePlan', 'runPipeline', 'listPipelineRuns', 'getPipelineRun',
           'setPipelineSchedule', 'removePipelineSchedule', 'resumePipelineSchedule'],
       },
       {

@@ -153,6 +153,8 @@ export type PipelineScheduleView = z.infer<typeof pipelineScheduleView>;
 export const pipelineView = z.object({
   id: z.uuid(), name: z.string(), ownerMembershipId: z.uuid(), document: pipelineDocument,
   createdAt: z.string(), updatedAt: z.string(), archivedAt: z.string().nullable(), lockVersion: z.int(),
+  /** ENG-623: the version of its document now; each save is an immutable version. */
+  version: z.int().min(1),
   schedule: pipelineScheduleView.nullable(),
 });
 
@@ -161,6 +163,8 @@ export const pipelineRunView = z.object({
   failure: z.string().nullable(),
   /** A person, or the schedule (startedBy then null). */
   trigger: z.enum(['person', 'schedule']), startedBy: z.uuid().nullable(), startedAt: z.string(), finishedAt: z.string().nullable(),
+  /** ENG-623: the version it ran; null for a run from before versions were kept. */
+  pipelineVersion: z.int().nullable(),
 });
 
 /** What the steps make of the inputs now, as the caller may read them: the columns, the first rows, and where a step failed. */
@@ -207,6 +211,31 @@ export const listPipelines = defineContract({
 export const getPipeline = defineContract({
   service: 'workspace', name: 'getPipeline', method: 'GET', path: '/v1/pipelines/:pipelineId', callers: CALLERS,
   context: 'organisation', idempotency: 'none', params, response: pipelineView,
+});
+
+const versionParams = z.strictObject({ pipelineId: z.uuid(), version: z.coerce.number().int().min(1) });
+
+/** ENG-623: a pipeline's versions, newest first. */
+export const listPipelineVersions = defineContract({
+  service: 'workspace', name: 'listPipelineVersions', method: 'GET', path: '/v1/pipelines/:pipelineId/versions', callers: CALLERS,
+  context: 'organisation', idempotency: 'none', params,
+  response: z.object({ versions: z.array(z.object({
+    version: z.int(), name: z.string(), savedBy: z.uuid(), savedAt: z.string(), restoredFrom: z.int().nullable(), steps: z.int(), current: z.boolean(),
+  })) }),
+});
+
+/** ENG-623: one version of a pipeline, its document whole. */
+export const getPipelineVersion = defineContract({
+  service: 'workspace', name: 'getPipelineVersion', method: 'GET', path: '/v1/pipelines/:pipelineId/versions/:version', callers: CALLERS,
+  context: 'organisation', idempotency: 'none', params: versionParams,
+  response: z.object({ version: z.int(), name: z.string(), document: pipelineDocument, savedBy: z.uuid(), savedAt: z.string(), restoredFrom: z.int().nullable(), current: z.boolean() }),
+});
+
+/** ENG-623: an earlier version restored as a new version: nothing kept is changed. */
+export const restorePipelineVersion = defineContract({
+  service: 'workspace', name: 'restorePipelineVersion', method: 'POST', path: '/v1/pipelines/:pipelineId/versions/:version/restoration', callers: CALLERS,
+  context: 'organisation', idempotency: 'none', params: versionParams, body: z.strictObject({ lockVersion: z.int().min(1) }),
+  response: pipelineView,
 });
 
 export const savePipeline = defineContract({

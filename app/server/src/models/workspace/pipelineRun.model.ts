@@ -20,6 +20,7 @@ export interface PipelineRun {
   startedByPrincipal: string | null;
   startedAt: string;
   finishedAt: string | null;
+  pipelineVersion: number | null;
 }
 
 /** What a service sets on insert. Optional columns have a default or allow null. */
@@ -35,6 +36,7 @@ export interface NewPipelineRun {
   startedByPrincipal?: string | null;
   startedAt?: string;
   finishedAt?: string | null;
+  pipelineVersion?: number | null;
 }
 
 /** What a service may change. Keys, frozen columns and timestamps never change. */
@@ -62,6 +64,7 @@ export const pipelineRunTable: TableSpec<PipelineRun> = {
     startedByPrincipal: '"started_by_principal"',
     startedAt: '"started_at"',
     finishedAt: '"finished_at"',
+    pipelineVersion: '"pipeline_version"',
   },
   json: [],
   select: [
@@ -76,5 +79,6 @@ export const pipelineRunTable: TableSpec<PipelineRun> = {
     '"started_by_principal" as "startedByPrincipal"',
     '"started_at" as "startedAt"',
     '"finished_at" as "finishedAt"',
+    '"pipeline_version" as "pipelineVersion"',
   ].join(', '),
 };

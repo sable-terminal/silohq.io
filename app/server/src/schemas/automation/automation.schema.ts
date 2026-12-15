@@ -65,15 +65,8 @@ export const newAutomationSchema = z.strictObject({
 /** What a service may change. Unknown properties are refused. */
 export const automationChangesSchema = z.strictObject({
   ownerMembershipId: columns.ownerMembershipId.exactOptional(),
-  name: columns.name.exactOptional(),
-  savedViewId: columns.savedViewId.exactOptional(),
-  objectSetId: columns.objectSetId.exactOptional(),
-  schedule: columns.schedule.exactOptional(),
-  watch: columns.watch.exactOptional(),
-  timezone: columns.timezone.exactOptional(),
   status: columns.status.exactOptional(),
   pausedReason: columns.pausedReason.exactOptional(),
-  failurePolicy: columns.failurePolicy.exactOptional(),
   nextRunAt: columns.nextRunAt.exactOptional(),
   leaseExpiresAt: columns.leaseExpiresAt.exactOptional(),
   lastRunAt: columns.lastRunAt.exactOptional(),

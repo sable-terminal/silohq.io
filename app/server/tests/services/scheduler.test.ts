@@ -82,6 +82,19 @@ describe('creating a Cron (spec 40.1, 40.6, 40.7)', () => {
     // Gone, so the later tests' clock jumps never make it due (between 07:30 and 09:00 one would).
     await f.gateway.call(deleteCron, { params: { cronId: created.id } }, f.cell.as(f.member));
   });
+
+  test('a Cron is one immutable version (ENG-623): its state moves, its definition never does, even directly', async () => {
+    const created = await cron({
+      name: 'Fixed check', subject: { savedViewId: listView }, trigger: { schedule: '0 9 * * *' }, actions: [{ kind: 'notify' }],
+    });
+    const paused = await f.gateway.call(pauseCron, { params: { cronId: created.id } }, f.cell.as(f.member));
+    assert.equal(paused.status, 'paused', 'its state moves');
+    const tryAs = (sql: string) => inTx(f.cell.app, { orgId: f.cell.org }, () => f.cell.app.query(sql, [created.id]));
+    await assert.rejects(tryAs(`update automation.automations set schedule = '0 10 * * *' where id = $1`), /automation\.automations\.schedule cannot be changed/);
+    await assert.rejects(tryAs(`update automation.automations set name = 'Renamed' where id = $1`), /automation\.automations\.name cannot be changed/);
+    await assert.rejects(tryAs(`update automation.automation_actions set kind = 'report' where automation_id = $1`), /automation\.automation_actions\.kind cannot be changed/);
+    await f.gateway.call(deleteCron, { params: { cronId: created.id } }, f.cell.as(f.member));
+  });
 });
 
 describe('a scheduled run (spec 40.4 to 40.7)', () => {

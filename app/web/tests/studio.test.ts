@@ -524,6 +524,28 @@ describe('Studio in a browser (spec 35)', { skip }, () => {
     assert.deepEqual(problems, []);
   });
 
+  test('a pipeline\'s versions (ENG-623): each save kept as it was, opened to its steps, and an earlier one restored as a new version', async () => {
+    // The pipeline the last test made, its grouping step not yet saved.
+    await page.getByRole('button', { name: 'Save', exact: true }).click();
+    await toast('Saved').waitFor();
+    await page.getByRole('tab', { name: 'Versions' }).click();
+    const versions = page.getByRole('table', { name: 'Versions' });
+    await versions.getByRole('row').filter({ hasText: 'Version 2' }).filter({ hasText: 'Now' }).waitFor();
+    await versions.getByRole('button', { name: 'Version 1' }).click();
+    const first = page.getByRole('dialog', { name: 'Version 1' });
+    assert.equal(await first.getByRole('list', { name: 'Its steps' }).getByRole('listitem').count(), 0, 'as made: no steps yet');
+    await first.getByRole('button', { name: /^Close/ }).click();
+    await versions.getByRole('row').filter({ hasText: 'Version 1' }).getByRole('button', { name: 'Restore' }).click();
+    await page.getByRole('dialog', { name: 'Restore version 1?' }).getByRole('button', { name: 'Restore' }).click();
+    await toast('Version 1 restored, as version 3').waitFor();
+    await versions.getByRole('row').filter({ hasText: 'Version 3' }).filter({ hasText: 'Now' }).filter({ hasText: 'Version 1' }).waitFor();
+    await versions.getByRole('button', { name: 'Version 2' }).click();
+    await page.getByRole('dialog', { name: 'Version 2' }).getByRole('list', { name: 'Its steps' }).getByRole('listitem').filter({ hasText: /^Group and measure/ }).waitFor();
+    await shot(page, 'pipeline-versions');
+    await page.getByRole('dialog', { name: 'Version 2' }).getByRole('button', { name: /^Close/ }).click();
+    assert.deepEqual(problems, []);
+  });
+
   test('a pipeline\'s AI step (D383): Silo\'s AI reads each supplier\'s email into a column, shown in the preview', async () => {
     // The stand-in model reads the first letter of each address it is sent (eleven of twelve have one: two calls).
     for (let i = 0; i < 2; i++) {

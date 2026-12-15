@@ -73,15 +73,8 @@ export interface NewAutomation {
 /** What a service may change. Keys, frozen columns and timestamps never change. */
 export type AutomationChanges = Partial<Pick<Automation,
   'ownerMembershipId'
-  | 'name'
-  | 'savedViewId'
-  | 'objectSetId'
-  | 'schedule'
-  | 'watch'
-  | 'timezone'
   | 'status'
   | 'pausedReason'
-  | 'failurePolicy'
   | 'nextRunAt'
   | 'leaseExpiresAt'
   | 'lastRunAt'

@@ -40,18 +40,6 @@ export interface NewAutomationCondition {
   updatedAt?: string;
 }
 
-/** What a service may change. Keys, frozen columns and timestamps never change. */
-export type AutomationConditionChanges = Partial<Pick<AutomationCondition,
-  'parentConditionId'
-  | 'kind'
-  | 'detectorId'
-  | 'objectTypeId'
-  | 'target'
-  | 'operator'
-  | 'value'
-  | 'combinator'
-  | 'sequence'>>;
-
 export type AutomationConditionPrimaryKey = Pick<AutomationCondition, 'id'>;
 
 export const automationConditionTable: TableSpec<AutomationCondition> = {

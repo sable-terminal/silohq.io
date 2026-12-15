@@ -17,6 +17,7 @@ export interface Pipeline {
   updatedAt: string;
   archivedAt: string | null;
   lockVersion: number;
+  version: number;
 }
 
 /** What a service sets on insert. Optional columns have a default or allow null. */
@@ -30,10 +31,16 @@ export interface NewPipeline {
   updatedAt?: string;
   archivedAt?: string | null;
   lockVersion?: number;
+  version?: number;
 }
 
 /** What a service may change. Keys, frozen columns and timestamps never change. */
-export type PipelineChanges = Partial<Pick<Pipeline, 'name' | 'document' | 'archivedAt' | 'lockVersion'>>;
+export type PipelineChanges = Partial<Pick<Pipeline,
+  'name'
+  | 'document'
+  | 'archivedAt'
+  | 'lockVersion'
+  | 'version'>>;
 
 export type PipelinePrimaryKey = Pick<Pipeline, 'id'>;
 
@@ -50,6 +57,7 @@ export const pipelineTable: TableSpec<Pipeline> = {
     updatedAt: '"updated_at"',
     archivedAt: '"archived_at"',
     lockVersion: '"lock_version"',
+    version: '"version"',
   },
   json: ['document'],
   select: [
@@ -62,5 +70,6 @@ export const pipelineTable: TableSpec<Pipeline> = {
     '"updated_at" as "updatedAt"',
     '"archived_at" as "archivedAt"',
     '"lock_version" as "lockVersion"',
+    '"version"',
   ].join(', '),
 };

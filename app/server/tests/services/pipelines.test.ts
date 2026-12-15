@@ -9,7 +9,10 @@ import { after, before, describe, test } from 'node:test';
 import { saveObjectSet } from '../../src/contracts/ontology/objectSet.contract.ts';
 import { applyMarking, createMarking, grantClearance } from '../../src/contracts/policy/governance.contract.ts';
 import { createImportSilo, createSource, listFiles } from '../../src/contracts/siloes/import.contract.ts';
-import { createPipeline, getPipelineRun, listPipelineRuns, previewPipeline, runPipeline, type PipelineDocument } from '../../src/contracts/workspace/pipeline.contract.ts';
+import {
+  createPipeline, getPipeline, getPipelineRun, getPipelineVersion, listPipelineRuns, listPipelineVersions, previewPipeline, restorePipelineVersion, runPipeline, savePipeline,
+  type PipelineDocument,
+} from '../../src/contracts/workspace/pipeline.contract.ts';
 import { inTx } from '../db/harness.helper.ts';
 import { createFilesCell, invoiceType, type FilesCell } from './scheduler.helper.ts';
 
@@ -144,5 +147,52 @@ describe('data pipelines (D235)', () => {
     assert.equal(run.siloFileId, null);
     const { rows } = await f.cell.migrate.query(`select status from workspace.pipeline_runs where id = $1`, [stale]);
     assert.deepEqual(rows[0], { status: 'failed' }, 'recorded as stopped when the next run started');
+  });
+});
+
+describe('a pipeline\'s versions (ENG-623)', () => {
+  test('every save an immutable version; each run names the version it ran; an earlier version restored as a new one', async () => {
+    const made = await f.gateway.call(createPipeline, { body: { name: 'Versioned', document: doc() } }, f.keyed(f.root));
+    assert.equal(made.version, 1);
+    const first = await f.gateway.call(runPipeline, { params: { pipelineId: made.id } }, f.keyed(f.root));
+    assert.equal(first.pipelineVersion, 1);
+
+    const narrower = { ...doc(), steps: [{ op: 'filter' as const, cel: 'total > 1000' }, ...doc().steps.slice(1)] };
+    const second = await f.gateway.call(savePipeline, { params: { pipelineId: made.id }, body: { document: narrower, lockVersion: made.lockVersion } }, f.cell.as(f.root));
+    const third = await f.gateway.call(savePipeline, { params: { pipelineId: made.id }, body: { name: 'Versioned, renamed', document: narrower, lockVersion: second.lockVersion } }, f.cell.as(f.root));
+    assert.deepEqual([second.version, third.version, third.name], [2, 3, 'Versioned, renamed']);
+    const ran = await f.gateway.call(runPipeline, { params: { pipelineId: made.id } }, f.keyed(f.root));
+    assert.equal(ran.pipelineVersion, 3);
+    assert.notEqual(ran.rows, first.rows, 'the narrower filter ran');
+
+    const listed = (await f.gateway.call(listPipelineVersions, { params: { pipelineId: made.id } }, f.cell.as(f.root))).versions;
+    assert.deepEqual(listed.map((v) => [v.version, v.current, v.savedBy === f.root.membershipId]), [[3, true, true], [2, false, true], [1, false, true]]);
+    const one = await f.gateway.call(getPipelineVersion, { params: { pipelineId: made.id, version: 1 } }, f.cell.as(f.root));
+    assert.deepEqual([one.name, one.document.steps[0]], ['Versioned', { op: 'filter', cel: 'total > 100' }], 'as it was saved, untouched by later saves');
+
+    const restored = await f.gateway.call(restorePipelineVersion, { params: { pipelineId: made.id, version: 1 }, body: { lockVersion: third.lockVersion } }, f.cell.as(f.root));
+    assert.deepEqual([restored.version, restored.name, restored.document.steps[0]], [4, 'Versioned', { op: 'filter', cel: 'total > 100' }]);
+    const fourth = (await f.gateway.call(listPipelineVersions, { params: { pipelineId: made.id } }, f.cell.as(f.root))).versions[0]!;
+    assert.deepEqual([fourth.version, fourth.restoredFrom], [4, 1]);
+    const again = await f.gateway.call(runPipeline, { params: { pipelineId: made.id } }, f.keyed(f.root));
+    assert.deepEqual([again.pipelineVersion, again.rows], [4, first.rows], 'version 1 again, as a new version');
+
+    await assert.rejects(f.gateway.call(restorePipelineVersion, { params: { pipelineId: made.id, version: 4 }, body: { lockVersion: restored.lockVersion } }, f.cell.as(f.root)),
+      { code: 'workspace.pipeline_version_current' });
+    await assert.rejects(f.gateway.call(getPipelineVersion, { params: { pipelineId: made.id, version: 9 } }, f.cell.as(f.root)), { code: 'workspace.pipeline_version_not_found' });
+    await assert.rejects(inTx(f.cell.app, { orgId: f.cell.org }, () => f.cell.app.query(`update workspace.pipeline_versions set name = 'changed' where pipeline_id = $1`, [made.id])),
+      /permission denied/, 'a version is never changed by Silo');
+  });
+
+  test('a pipeline made before versions were kept: its document becomes version 1 when first touched', async () => {
+    const made = await f.gateway.call(createPipeline, { body: { name: 'From before', document: doc() } }, f.keyed(f.root));
+    // As the carry-over leaves one: the pipeline row, and no version rows.
+    await f.cell.migrate.query(`delete from workspace.pipeline_versions where pipeline_id = $1`, [made.id]);
+    const listed = (await f.gateway.call(listPipelineVersions, { params: { pipelineId: made.id } }, f.cell.as(f.root))).versions;
+    assert.deepEqual(listed.map((v) => [v.version, v.name, v.current]), [[1, 'From before', true]]);
+    const current = await f.gateway.call(getPipeline, { params: { pipelineId: made.id } }, f.cell.as(f.root));
+    const saved = await f.gateway.call(savePipeline, { params: { pipelineId: made.id }, body: { document: doc(), lockVersion: current.lockVersion } }, f.cell.as(f.root));
+    assert.equal(saved.version, 2);
+    assert.deepEqual((await f.gateway.call(listPipelineVersions, { params: { pipelineId: made.id } }, f.cell.as(f.root))).versions.map((v) => v.version), [2, 1]);
   });
 });

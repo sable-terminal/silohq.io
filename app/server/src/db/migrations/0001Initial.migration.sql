@@ -12209,6 +12209,8 @@ create table workspace.pipelines (
   updated_at          timestamptz not null default now(),
   archived_at         timestamptz,
   lock_version        integer not null default 1,
+  -- ENG-623: the version of its document now: each save is an immutable version (workspace.pipeline_versions).
+  version             integer not null default 1 check (version >= 1),
   unique (organisation_id, id),
   foreign key (organisation_id, owner_membership_id) references iam.memberships (organisation_id, id)
 );
@@ -12222,6 +12224,33 @@ create trigger pipelines_frozen before update on workspace.pipelines
 
 grant select, insert, update on workspace.pipelines to silo_app;
 grant select on workspace.pipelines to silo_report;
+
+-- ---------------------------------------------------------------------------
+-- workspace.pipeline_versions (ENG-623)
+-- Every saved document of a pipeline, immutable: what a run ran, what assurance verified and what a rollback restores.
+-- A pipeline made before versions were kept has its document written as version 1 the first time it is saved, run or
+-- its versions read (the carry-over copies rows, never derives them).
+create table workspace.pipeline_versions (
+  organisation_id uuid not null references iam.organisations (id),
+  pipeline_id     uuid not null,
+  version         integer not null check (version >= 1),
+  name            text not null check (length(btrim(name)) between 1 and 200),
+  document        jsonb not null check (jsonb_typeof(document) = 'object'),
+  saved_by        uuid not null,
+  saved_at        timestamptz not null default now(),
+  -- Restored from an earlier version: a new version with that one's document.
+  restored_from   integer check (restored_from is null or (restored_from >= 1 and restored_from < version)),
+  primary key (organisation_id, pipeline_id, version),
+  foreign key (organisation_id, pipeline_id) references workspace.pipelines (organisation_id, id),
+  foreign key (organisation_id, saved_by) references iam.memberships (organisation_id, id)
+);
+comment on table workspace.pipeline_versions is
+  'Each saved document of a pipeline, immutable (ENG-623): a run names the version it ran. Steps and references, no record values.';
+create index pipeline_versions_saved_by on workspace.pipeline_versions (organisation_id, saved_by);
+select platform.enable_tenant_rls('workspace.pipeline_versions');
+
+grant select, insert on workspace.pipeline_versions to silo_app;
+grant select on workspace.pipeline_versions to silo_report;
 
 -- ---------------------------------------------------------------------------
 -- workspace.pipeline_runs
@@ -12238,6 +12267,8 @@ create table workspace.pipeline_runs (
   started_by_principal uuid,
   started_at      timestamptz not null default now(),
   finished_at     timestamptz,
+  -- ENG-623: the version of the pipeline it ran; null for a run from before versions were kept.
+  pipeline_version integer check (pipeline_version is null or pipeline_version >= 1),
   unique (organisation_id, id),
   foreign key (organisation_id, pipeline_id) references workspace.pipelines (organisation_id, id),
   foreign key (organisation_id, started_by) references iam.memberships (organisation_id, id),
@@ -12254,7 +12285,7 @@ create index pipeline_runs_started_by on workspace.pipeline_runs (organisation_i
 create index pipeline_runs_started_by_principal on workspace.pipeline_runs (organisation_id, started_by_principal) where started_by_principal is not null;
 select platform.enable_tenant_rls('workspace.pipeline_runs');
 create trigger pipeline_runs_frozen before update on workspace.pipeline_runs
-  for each row execute function platform.freeze_columns('id', 'organisation_id', 'pipeline_id', 'started_by', 'started_by_principal', 'started_at');
+  for each row execute function platform.freeze_columns('id', 'organisation_id', 'pipeline_id', 'started_by', 'started_by_principal', 'started_at', 'pipeline_version');
 
 grant select, insert, update on workspace.pipeline_runs to silo_app;
 grant select on workspace.pipeline_runs to silo_report;
@@ -14589,8 +14620,12 @@ create index automations_saved_view on automation.automations (organisation_id, 
   where saved_view_id is not null;
 create index automations_object_set on automation.automations (organisation_id, object_set_id)
   where object_set_id is not null;
+-- ENG-623: a Cron's definition is fixed when it is made, so a Cron is one immutable version: what it watches, when, and
+-- how it fails never change (a different Cron is made instead), and each run ran exactly the definition it names. Only
+-- its state (status, pausing, the next run, its lease) and its owner move.
 create trigger automations_frozen before update on automation.automations
-  for each row execute function platform.freeze_columns('id', 'organisation_id', 'service_principal_id');
+  for each row execute function platform.freeze_columns('id', 'organisation_id', 'service_principal_id',
+    'name', 'saved_view_id', 'object_set_id', 'schedule', 'watch', 'timezone', 'failure_policy', 'created_at');
 select platform.add_updated_at_trigger('automation.automations');
 select platform.enable_tenant_rls('automation.automations');
 
@@ -14671,7 +14706,8 @@ create index automation_conditions_detector on automation.automation_conditions 
 create index automation_conditions_object_type on automation.automation_conditions (organisation_id, object_type_id)
   where kind = 'finding';
 create trigger automation_conditions_frozen before update on automation.automation_conditions
-  for each row execute function platform.freeze_columns('id', 'organisation_id', 'automation_id');
+  for each row execute function platform.freeze_columns('id', 'organisation_id', 'automation_id',
+    'parent_condition_id', 'kind', 'detector_id', 'object_type_id', 'target', 'operator', 'value', 'combinator', 'sequence', 'created_at');
 select platform.add_updated_at_trigger('automation.automation_conditions');
 select platform.enable_tenant_rls('automation.automation_conditions');
 
@@ -14877,7 +14913,8 @@ create index automation_actions_escalate_membership on automation.automation_act
 create index automation_actions_escalate_scope on automation.automation_actions (organisation_id, escalate_scope_id)
   where escalate_scope_id is not null;
 create trigger automation_actions_frozen before update on automation.automation_actions
-  for each row execute function platform.freeze_columns('id', 'organisation_id', 'automation_id');
+  for each row execute function platform.freeze_columns('id', 'organisation_id', 'automation_id',
+    'kind', 'configuration', 'action_type_id', 'authorisation_id', 'escalate_membership_id', 'escalate_scope_id', 'parameter_values', 'sequence', 'created_at');
 select platform.add_updated_at_trigger('automation.automation_actions');
 select platform.enable_tenant_rls('automation.automation_actions');
 

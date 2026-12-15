@@ -38,17 +38,6 @@ export interface NewAutomationAction {
   updatedAt?: string;
 }
 
-/** What a service may change. Keys, frozen columns and timestamps never change. */
-export type AutomationActionChanges = Partial<Pick<AutomationAction,
-  'kind'
-  | 'configuration'
-  | 'actionTypeId'
-  | 'authorisationId'
-  | 'escalateMembershipId'
-  | 'escalateScopeId'
-  | 'parameterValues'
-  | 'sequence'>>;
-
 export type AutomationActionPrimaryKey = Pick<AutomationAction, 'id'>;
 
 export const automationActionTable: TableSpec<AutomationAction> = {

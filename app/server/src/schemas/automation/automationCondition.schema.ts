@@ -5,7 +5,6 @@
 import { z } from 'zod';
 import type {
   AutomationCondition,
-  AutomationConditionChanges,
   NewAutomationCondition,
 } from '../../models/automation/automationCondition.model.ts';
 import { column } from '../column.schema.ts';
@@ -47,16 +46,3 @@ export const newAutomationConditionSchema = z.strictObject({
   createdAt: columns.createdAt.exactOptional(),
   updatedAt: columns.updatedAt.exactOptional(),
 }) satisfies z.ZodType<NewAutomationCondition>;
-
-/** What a service may change. Unknown properties are refused. */
-export const automationConditionChangesSchema = z.strictObject({
-  parentConditionId: columns.parentConditionId.exactOptional(),
-  kind: columns.kind.exactOptional(),
-  detectorId: columns.detectorId.exactOptional(),
-  objectTypeId: columns.objectTypeId.exactOptional(),
-  target: columns.target.exactOptional(),
-  operator: columns.operator.exactOptional(),
-  value: columns.value.exactOptional(),
-  combinator: columns.combinator.exactOptional(),
-  sequence: columns.sequence.exactOptional(),
-}) satisfies z.ZodType<AutomationConditionChanges>;

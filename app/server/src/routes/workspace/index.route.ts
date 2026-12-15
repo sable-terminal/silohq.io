@@ -112,6 +112,7 @@ export function createWorkspaceService(options: WorkspaceOptions = {}) {
           route(mc.archiveMeasurementPlan, metrology.archiveMeasurementPlan), route(mc.runMeasurement, metrology.runMeasurement),
           route(mc.listMeasurementRuns, metrology.listMeasurementRuns), route(mc.readMeasurementView, metrology.readMeasurementView),
           route(pl.createPipeline, c.createPipeline), route(pl.listPipelines, c.listPipelines), route(pl.getPipeline, c.getPipeline), route(pl.savePipeline, c.savePipeline),
+          route(pl.listPipelineVersions, c.listPipelineVersions), route(pl.getPipelineVersion, c.getPipelineVersion), route(pl.restorePipelineVersion, c.restorePipelineVersion),
           route(pl.previewPipeline, c.previewPipeline), route(pl.previewPipelineDocument, c.previewPipelineDocument), route(pl.stagePipelinePlan, c.stagePipelinePlan), route(pl.runPipeline, c.runPipeline), route(pl.makePipelineTable, c.makePipelineTable), route(pl.listPipelineRuns, c.listPipelineRuns), route(pl.getPipelineRun, c.getPipelineRun),
           route(pl.archivePipeline, c.archivePipeline),
           route(pl.setPipelineSchedule, c.setPipelineSchedule), route(pl.removePipelineSchedule, c.removePipelineSchedule), route(pl.resumePipelineSchedule, c.resumePipelineSchedule),

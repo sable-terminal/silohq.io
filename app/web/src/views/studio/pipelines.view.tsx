@@ -27,6 +27,7 @@ import { Time } from '../../components/time.component.tsx';
 import { useToast } from '../../components/toast.component.tsx';
 import { useMutation, useQuery } from '../../data/query.data.ts';
 import { useRefreshWhile } from '../../hooks/refresh.hook.ts';
+import { useDirectory } from '../../hooks/directory.hook.ts';
 import { useParams } from '../../hooks/params.hook.ts';
 import { useVocabulary } from '../../hooks/vocabulary.hook.ts';
 import { usePageContext } from '../../shell/context.shell.tsx';
@@ -35,7 +36,7 @@ import { hrefWith } from '../../utils/href.util.ts';
 import { idFrom, NameDialog, NotFound, useDraft } from './kit.view.tsx';
 import { columnsThrough, type Columns } from './stepColumns.view.ts';
 import { draftNotes, type TableDraftNotes } from './tableDraft.view.ts';
-import { Steps } from './steps.view.tsx';
+import { STEP_LABEL, Steps } from './steps.view.tsx';
 import styles from './studio.view.module.css';
 import { Tutorial } from '../tutorial.view.tsx';
 
@@ -43,14 +44,14 @@ type Pipeline = Output<'getPipeline'>;
 type Doc = Pipeline['document'];
 type Input = Doc['inputs'][number];
 type Run = Output<'listPipelineRuns'>['runs'][number];
-type Tab = 'build' | 'preview' | 'schedule' | 'runs';
+type Tab = 'build' | 'preview' | 'schedule' | 'runs' | 'versions';
 const pipelineHref = (id: string, extra: Record<string, string | undefined> = {}) => hrefWith('/studio/pipelines/', { pipeline: id, ...extra });
 const INPUT_NAME = /^[a-z][a-z0-9_]{0,30}$/;
 const PRESETS = [
   { value: '0 * * * *', label: 'Every hour' }, { value: '0 6 * * *', label: 'Every day at 06:00' },
   { value: '0 6 * * 1-5', label: 'Weekdays at 06:00' }, { value: '0 6 * * 1', label: 'Mondays at 06:00' },
 ];
-const TABS: TabDef<Tab>[] = [{ id: 'build', label: 'Build' }, { id: 'preview', label: 'Preview' }, { id: 'schedule', label: 'Schedule' }, { id: 'runs', label: 'Runs' }];
+const TABS: TabDef<Tab>[] = [{ id: 'build', label: 'Build' }, { id: 'preview', label: 'Preview' }, { id: 'schedule', label: 'Schedule' }, { id: 'runs', label: 'Runs' }, { id: 'versions', label: 'Versions' }];
 
 /** /studio/pipelines/: the directory, a pipeline open, or a run a notification named. */
 export function Pipelines() {
@@ -289,6 +290,8 @@ function PipelineEditor({ pipelineId }: { pipelineId: string }) {
             </div>
           ) : tab === 'schedule' ? (
             <ScheduleEditor pipeline={p} edited={draft.edited} />
+          ) : tab === 'versions' ? (
+            <Versions pipeline={p} edited={draft.edited} onRestored={(restored) => draft.saved(restored)} />
           ) : (
             <Runs pipelineId={pipelineId} siloId={doc.output?.siloId} />
           )}
@@ -308,6 +311,64 @@ function PipelineEditor({ pipelineId }: { pipelineId: string }) {
           return r;
         }}><p>Its schedule stops. What it already wrote stays in its Silo.</p></ConfirmDialog>
     </Page>
+  );
+}
+
+/** A step said in a line, by the Build tab's own name for it, with the column it makes and the expression it is given. */
+const stepLine = (step: Doc['steps'][number]): string => {
+  const said = step as { op: Doc['steps'][number]['op']; cel?: string; as?: string; language?: string };
+  return [STEP_LABEL[said.op], said.as, said.cel ?? (said.language === undefined ? undefined : `${said.language} code`)].filter(Boolean).join(': ');
+};
+
+/**
+ * ENG-623: every saved version of the pipeline, newest first, each opened to its steps; an earlier one restored as a new
+ * version, so nothing kept is ever changed. A run names the version it ran.
+ */
+function Versions({ pipeline, edited, onRestored }: { pipeline: Pipeline; edited: boolean; onRestored: (restored: Pipeline) => void }) {
+  const say = useToast();
+  const people = useDirectory();
+  const versions = useQuery('listPipelineVersions', { params: { pipelineId: pipeline.id } });
+  const restore = useMutation('restorePipelineVersion', { invalidates: ['getPipeline', 'listPipelines', 'listPipelineVersions'] });
+  const [opened, setOpened] = useState<number | undefined>();
+  const [restoring, setRestoring] = useState<number | undefined>();
+  const one = useQuery('getPipelineVersion', opened === undefined ? null : { params: { pipelineId: pipeline.id, version: opened } });
+  return (
+    <Section title="Versions" description="Each save is kept exactly as it was. A run names the version it ran. Restoring an earlier version saves it again as a new one, so no version is ever changed.">
+      <QueryView query={versions} what="Versions" isEmpty={(d) => d.versions.length === 0} empty={<EmptyNote>No versions yet.</EmptyNote>}>
+        {(d) => (
+          <DataTable label="Versions" rows={d.versions} rowKey={(v) => String(v.version)} columns={[
+            { id: 'version', header: 'Version', primary: true, cell: (v) => (
+              <span className={styles.row}><Button variant="link" size="sm" onClick={() => setOpened(v.version)}>Version {v.version}</Button>{v.current ? <Badge tone="ok">Now</Badge> : null}</span>
+            ) },
+            { id: 'name', header: 'Called', cell: (v) => v.name },
+            { id: 'steps', header: 'Steps', width: 'sm', align: 'end', cell: (v) => formatNumber(v.steps) },
+            { id: 'by', header: 'Saved by', width: 'md', cell: (v) => people.nameOf(v.savedBy) },
+            { id: 'when', header: 'When', width: 'md', cell: (v) => <Time value={v.savedAt} exact /> },
+            { id: 'from', header: 'Restored from', width: 'sm', cell: (v) => (v.restoredFrom === null ? '' : `Version ${v.restoredFrom}`) },
+            { id: 'restore', header: <span className="visually-hidden">Restore</span>, align: 'end', cell: (v) => (v.current ? null : (
+              <Button size="sm" blocked={pipeline.archivedAt !== null ? 'Archived' : edited ? 'Save your changes first' : restore.blocked} onClick={() => setRestoring(v.version)}>Restore</Button>
+            )) },
+          ]} />
+        )}
+      </QueryView>
+      <Dialog open={opened !== undefined} onClose={() => setOpened(undefined)} title={`Version ${opened ?? ''}`} size="md"
+        description={one.data === undefined ? undefined : `${one.data.name} · saved by ${people.nameOf(one.data.savedBy)}`}>
+        {one.data === undefined ? (one.status === 'error' ? <ErrorMessage error={one.error} onRetry={one.refetch} /> : <Loading label="Reading the version" block={false} />) : (
+          <ol aria-label="Its steps">{one.data.document.steps.map((step, i) => <li key={i}>{stepLine(step)}</li>)}</ol>
+        )}
+      </Dialog>
+      <ConfirmDialog open={restoring !== undefined} onClose={() => setRestoring(undefined)} title={`Restore version ${restoring ?? ''}?`} confirmLabel="Restore"
+        onConfirm={async () => {
+          const r = await restore.run({ params: { pipelineId: pipeline.id, version: restoring! }, body: { lockVersion: pipeline.lockVersion } });
+          if (r.ok) {
+            onRestored(r.data);
+            say(`Version ${restoring} restored, as version ${r.data.version}`);
+          }
+          return r;
+        }}>
+        <p>Its steps and name become the pipeline&rsquo;s again, saved as a new version. Every version stays as it was, and its schedule runs the restored steps from its next run.</p>
+      </ConfirmDialog>
+    </Section>
   );
 }
 
@@ -591,6 +652,7 @@ function Runs({ pipelineId, siloId }: { pipelineId: string; siloId: string | und
           <DataTable label="Runs" rows={d.runs} rowKey={(r) => r.id} columns={[
             { id: 'when', header: 'Started', primary: true, cell: (r: Run) => <Time value={r.startedAt} exact /> },
             { id: 'by', header: 'By', width: 'sm', cell: (r: Run) => (r.trigger === 'schedule' ? 'Its schedule' : 'A person') },
+            { id: 'version', header: 'Version', width: 'sm', cell: (r: Run) => (r.pipelineVersion === null ? '—' : `Version ${r.pipelineVersion}`) },
             { id: 'state', header: 'Outcome', cell: (r: Run) => (r.status === 'completed' ? <Badge tone="ok">Wrote {plural(r.rows ?? 0, 'row')}</Badge> : r.status === 'running' ? <Badge tone="info">Running</Badge> : <Badge tone="danger">Failed</Badge>) },
             { id: 'why', header: 'Why it failed', cell: (r: Run) => r.failure ?? '' },
             { id: 'file', header: <span className="visually-hidden">File</span>, align: 'end', cell: (r: Run) => (r.siloFileId === null ? null : <LinkButton size="sm" variant="link" href={hrefWith('/siloes/import/', { silo: siloId, file: r.siloFileId })}>What it wrote</LinkButton>) },

@@ -2,12 +2,12 @@
 // Read by silo_app, silo_report; written by silo_app.
 // Row-level security applies: call it inside inTransaction with the request context.
 // Scaffolded once by npm run db:models; this table's own queries belong here.
+// ENG-623: a Cron's definition is fixed when it is made, so nothing here changes a row.
 
-import { findRow, insertRow, updateRow, type Queryable } from '../base.repo.ts';
+import { findRow, insertRow, type Queryable } from '../base.repo.ts';
 import {
   automationConditionTable,
   type AutomationCondition,
-  type AutomationConditionChanges,
   type NewAutomationCondition,
 } from '../../models/automation/automationCondition.model.ts';
 
@@ -27,13 +27,6 @@ export const automationConditionRepo = {
     return findRow(db, automationConditionTable, key);
   },
 
-  update(
-    db: Queryable,
-    id: AutomationCondition['id'],
-    changes: AutomationConditionChanges,
-  ): Promise<AutomationCondition | undefined> {
-    return updateRow(db, automationConditionTable, { id }, changes);
-  },
 
   /** The Cron's condition tree, parents before children, in sibling order. */
   async listFor(db: Queryable, automationId: string): Promise<AutomationCondition[]> {
