@@ -12,7 +12,10 @@
 
 import assert from 'node:assert/strict';
 import { after, before, describe, test } from 'node:test';
+import { changeConnectionStatus, createConnection, setConnectionSecrets } from '../../src/contracts/connect-registry/connection.contract.ts';
+import { createConnector, createManifestVersion } from '../../src/contracts/connect-registry/connector.contract.ts';
 import * as f from '../../src/contracts/fde-orchestrator/engagement.contract.ts';
+import { getManifest } from '../../src/contracts/ontology/manifest.contract.ts';
 import * as uc from '../../src/contracts/fde-orchestrator/useCase.contract.ts';
 import { listNotifications } from '../../src/contracts/notify/notification.contract.ts';
 import { getCron } from '../../src/contracts/scheduler/cron.contract.ts';
@@ -26,11 +29,13 @@ import { createSchedulerService } from '../../src/routes/scheduler/index.route.t
 import { service as studioService } from '../../src/routes/studio/index.route.ts';
 import { createWorkspaceService } from '../../src/routes/workspace/index.route.ts';
 import { createOrchestrator } from '../../src/services/fde-orchestrator/orchestrator.service.ts';
-import { checkPlan, resolveAction, resolveApp, resolveCron, resolveDraft, type ActionSource } from '../../src/services/fde-orchestrator/useCaseTasks.service.ts';
+import {
+  checkPlan, resolveAction, resolveApp, resolveCron, resolveDraft, resolveModel, type ActionSource, type Unmodelled,
+} from '../../src/services/fde-orchestrator/useCaseTasks.service.ts';
 import { CELL_ID } from '../db/fixtures.helper.ts';
 import { uuidv7 } from '../db/harness.helper.ts';
-import { quiet } from './connect.helper.ts';
-import { startRecognitionCell, type RecognitionCell } from './recognition.helper.ts';
+import { doc, quiet } from './connect.helper.ts';
+import { EXTRA_ROWS, startRecognitionCell, type RecognitionCell } from './recognition.helper.ts';
 
 let r: RecognitionCell;
 let databases: Databases;
@@ -352,3 +357,108 @@ describe('from a use case to an app that tracks it and Actions that fix it (D416
     assert.ok(made.connectionIds.length > 0, 'the systems it reads, so a halted one pauses it');
   });
 });
+
+describe('from a use case to the object types and links it needs (ENG-612)', () => {
+  // A contracts system the organisation model does not read yet: contracts, and their lines (keyed to their contract).
+  EXTRA_ROWS['/v1/contracts'] = [{ id: 'k1', supplier_name: 'Acme Ltd', value: 1200, signed: '2026-01-04' }, { id: 'k2', supplier_name: 'Brill plc', value: 800, signed: '2026-02-11' }];
+  EXTRA_ROWS['/v1/contract_lines'] = [{ id: 'l1', contract_id: 'k1', amount: 700 }, { id: 'l2', contract_id: 'k1', amount: 500 }, { id: 'l3', contract_id: 'k2', amount: 800 }];
+  let contracts = '';
+  const TYPES = [
+    { apiName: 'contract', displayName: 'Contract', pluralName: 'Contracts', system: 'contracts', records: 'contracts',
+      properties: [{ apiName: 'supplier_name', displayName: 'Supplier', field: 'supplier_name' }, { apiName: 'value', displayName: 'Value', field: 'value' }, { apiName: 'signed', displayName: 'Signed', field: 'signed' }],
+      title: 'supplier_name' },
+    { apiName: 'contract_line', displayName: 'Contract line', pluralName: 'Contract lines', system: 'contracts', records: 'contract_lines',
+      properties: [{ apiName: 'line_id', displayName: 'Line', field: 'id' }, { apiName: 'amount', displayName: 'Amount', field: 'amount' }], title: 'line_id' },
+  ];
+  const LINKS = [{ apiName: 'contract_lines', one: 'contract', many: 'contract_line', key: 'contract_id', forwardName: 'Lines', reverseName: 'Contract' }];
+
+  before(async () => {
+    const rest = (path: string) => ({ kind: 'rest', request: { method: 'GET', path, query: {} }, records: { jsonata: 'results' } });
+    const fld = (name: string, type = 'string') => ({ name, type, nullable: true });
+    const connector = await gateway.call(createConnector, { body: { slug: 'contracts', name: 'contracts', provider: 'Example', sourceRoute: 'visual' } }, r.keyed(r.root));
+    await gateway.call(createManifestVersion, { params: { connectorId: connector.id }, body: { document: doc({
+      schemaVersion: '1', identity: { name: 'contracts', provider: 'Example', version: '1.0.0' }, transport: { viaAgent: false, baseUrl: r.apiUrl }, protocol: { kind: 'rest' }, params: [],
+      auth: { strategy: 'bearer', fields: [{ name: 'token', kind: 'secret', label: 'API token', role: 'token' }] },
+      objects: [
+        { name: 'contracts', identifier: ['id'], source: rest('/v1/contracts'), fields: [fld('id'), fld('supplier_name'), fld('value', 'number'), fld('signed', 'date')] },
+        { name: 'contract_lines', identifier: ['id'], source: rest('/v1/contract_lines'), fields: [fld('id'), fld('contract_id'), fld('amount', 'number')],
+          relationships: [{ field: 'contract_id', targetObject: 'contracts', targetField: 'id', kind: 'foreign_key' }] },
+      ],
+    }) } }, r.keyed(r.root));
+    let connection = await gateway.call(createConnection, { body: { connectorId: connector.id, name: 'contracts', owningScopeId: r.cell.scopes['engineering']! } }, r.keyed(r.root));
+    await gateway.call(setConnectionSecrets, { params: { connectionId: connection.id }, body: { values: { token: 'tok_valid' } } }, r.cell.as(r.root));
+    for (const move of ['probe', 'confirm', 'activate'] as const) {
+      if (move === 'confirm') await r.cell.passConformance(connection.id);
+      connection = await gateway.call(changeConnectionStatus, { params: { connectionId: connection.id }, body: { move, version: connection.version } }, r.cell.as(r.root));
+    }
+    contracts = connection.id;
+  });
+
+  test('drafted types and links checked as the model and the systems are (pure): new types, real fields, data types from the fields, links only by declared keys', () => {
+    const unmodelled: Unmodelled[] = [
+      { connectionId: contracts, system: 'contracts', records: 'contracts', identifier: ['id'], fields: [{ name: 'id', type: 'string' }, { name: 'supplier_name', type: 'string' }, { name: 'value', type: 'number' }, { name: 'signed', type: 'date' }], keys: [] },
+      { connectionId: contracts, system: 'contracts', records: 'contract_lines', identifier: ['id'], fields: [{ name: 'id', type: 'string' }, { name: 'contract_id', type: 'string' }, { name: 'amount', type: 'number' }],
+        keys: [{ field: 'contract_id', records: 'contracts', references: 'id' }] },
+    ];
+    const ok = resolveModel(TYPES, LINKS, r.manifest, unmodelled);
+    assert.ok(!('failure' in ok), JSON.stringify(ok));
+    const contract = ok.types[0]!.body as { properties: { apiName: string; dataType: string }[]; primaryKey: string; contributingObjects: unknown[] };
+    assert.deepEqual(contract.properties.map((p) => [p.apiName, p.dataType]), [['contract_id', 'string'], ['supplier_name', 'string'], ['value', 'decimal'], ['signed', 'date']],
+      'the identifier added as its key; data types from the fields, never the model');
+    assert.equal(contract.primaryKey, 'contract_id');
+    assert.deepEqual((ok.types[1]!.body as { primaryKey: string }).primaryKey, 'line_id', 'a drafted property already reading the identifier is the key');
+    assert.deepEqual((ok.links[0]!.body as { from: string; to: string; routes: { foreignKeyField: string; referencedField: string; origin: string }[] }).routes[0],
+      { connectionId: contracts, sourceObject: 'contract_lines', foreignKeyField: 'contract_id', referencedField: 'id', origin: 'declared_fk' });
+    assert.match(ok.summary, /^Adds Contracts \(contracts's contracts\) and Contract lines \(contracts's contract_lines\) to the organisation model, linking contract to its contract lines\./);
+    const fail = (types: unknown, links: unknown = []) => (resolveModel(types as never, links as never, r.manifest, unmodelled) as { failure: string }).failure;
+    assert.match(fail([{ ...TYPES[0], apiName: 'supplier' }]), /already in the organisation model/);
+    assert.match(fail([{ ...TYPES[0], records: 'suppliers' }]), /has no records suppliers/);
+    assert.match(fail([{ ...TYPES[0], properties: [{ apiName: 'x', displayName: 'X', field: 'nope' }], title: 'x' }]), /no field nope/);
+    assert.match(fail(TYPES, [{ ...LINKS[0], key: 'amount' }]), /declare no key amount/);
+  });
+
+  test('built, the model change is checked; presented, the Ontology principal puts it on a branch and proposes it; accepted, it is in the model', async () => {
+    const described = await gateway.call(uc.describeUseCase, { params: { engagementId }, body: { description: 'Track the value of each supplier\'s contracts, line by line.' } }, r.keyed(r.root));
+    const id = described.id;
+    const readIt = () => gateway.call(uc.getUseCase, { params: { useCaseId: id } }, asRoot());
+    r.modelReplies.push({ summary: 'Contracts and their lines, by supplier.', gaps: [{ what: 'contract', why: 'not in the organisation model yet' }], questions: [],
+      blocks: [{ block: 'aggregate', purpose: 'contract value by supplier', uses: [] }] });
+    await step();
+    assert.equal((await readIt()).status, 'ready');
+    await gateway.call(uc.buildUseCase, { params: { useCaseId: id } }, asRoot());
+    const asked = r.modelRequests.length;
+    r.modelReplies.push({ types: TYPES, links: LINKS });
+    await step();
+    const sent = JSON.stringify(r.modelRequests[asked]!.body);
+    assert.ok(sent.includes('Records not yet in the organisation model') && sent.includes('contract_id names contracts.id'), 'the systems\' unmodelled records, by structure');
+    assert.ok(!sent.includes('Acme Ltd') && !sent.includes('1200'), 'never a record value');
+    const built = await readIt();
+    assert.equal(built.status, 'presenting', built.failure ?? '');
+    assert.deepEqual(built.pieces.map((p) => [p.kind, p.name, p.status]), [['model', 'The organisation model', 'verified']]);
+    let u = built;
+    for (let i = 0; i < 4 && u.status !== 'presented'; i++) {
+      await step();
+      u = await readIt();
+    }
+    assert.equal(u.status, 'presented', u.failure ?? '');
+    assert.ok(u.pieces[0]!.proposalId !== null, 'the model piece knows its first proposal');
+    const mine = (await gateway.call(f.listProposals, { params: { engagementId }, query: {} }, asRoot())).proposals.filter((p) => p.payload['useCaseId'] === id);
+    assert.deepEqual(mine.map((p) => [p.kind, p.requiredPermission]).sort(),
+      [['link_type', 'ontology.confirm'], ['object_type', 'ontology.confirm'], ['object_type', 'ontology.confirm']], 'proposed by the Ontology principal, through derivation');
+    assert.equal((await gateway.call(getManifest, { query: {} }, asRoot())).objectTypes.some((t) => t.properties.some((p) => p.apiName === 'supplier_name')), false,
+      'nothing in the model before it is accepted');
+    for (const p of [...mine.filter((x) => x.kind === 'object_type'), ...mine.filter((x) => x.kind === 'link_type')]) {
+      const decided = await gateway.call(f.decideProposal, { params: { proposalId: p.id }, body: { decision: 'accept' } }, asRoot());
+      assert.equal(decided.status, 'accepted', p.kind);
+    }
+    const manifest = await gateway.call(getManifest, { query: {} }, asRoot());
+    const contract = manifest.objectTypes.find((t) => t.contributingObjects.some((c) => c.connectionId === contracts && c.sourceObject === 'contracts'))!;
+    assert.ok(contract !== undefined, 'contracts are a type now');
+    assert.deepEqual(contract.properties.map((p) => [p.apiName, p.dataType]).sort(), [['contract_id', 'string'], ['signed', 'date'], ['supplier_name', 'string'], ['value', 'decimal']],
+      'as the use case drafted it, corrected from the derivation');
+    assert.equal(contract.properties.find((p) => p.identityId === contract.titlePropertyIdentityId)?.apiName, 'supplier_name');
+    const line = manifest.objectTypes.find((t) => t.contributingObjects.some((c) => c.connectionId === contracts && c.sourceObject === 'contract_lines'))!;
+    assert.ok(manifest.linkTypes.some((l) => l.fromTypeId === contract.id && l.toTypeId === line.id), 'a contract linked to its lines');
+  });
+});
+

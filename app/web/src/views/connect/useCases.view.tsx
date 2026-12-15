@@ -51,7 +51,7 @@ const BLOCK: Record<Block, string> = {
   action: 'Action', cron: 'Cron', app: 'App', extract: 'Read values from text (AI)',
 };
 
-const PIECE: Record<UseCase['pieces'][number]['kind'], string> = { pipeline: 'Pipeline', app: 'App', action: 'Action', cron: 'Cron' };
+const PIECE: Record<UseCase['pieces'][number]['kind'], string> = { pipeline: 'Pipeline', app: 'App', action: 'Action', cron: 'Cron', model: 'Organisation model' };
 /** ENG-561: a decided proposal says how it was decided, instead of offering a decision. */
 const DECIDED: Record<string, string> = {
   accepted: 'Accepted', accepted_edited: 'Accepted with changes', rejected: 'Rejected', superseded: 'Replaced', withdrawn: 'Withdrawn', expired: 'Expired',

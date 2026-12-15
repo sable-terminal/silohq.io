@@ -186,7 +186,9 @@ export async function applyDecision(deps: FdeDeps, ctx: Context, e: FdeEngagemen
           .catch(() => undefined);
       }
       const decisionId = String(edited['decisionId']);
-      const edits = edited !== (p.payload as Payload) && JSON.stringify(edited['definition']) !== JSON.stringify((p.payload as Payload)['definition']);
+      // ENG-612: a use case's type or link is the derivation's decision corrected to what the use case drafted: accepted, it is that.
+      const edits = edited['useCaseId'] !== undefined
+        || (edited !== (p.payload as Payload) && JSON.stringify(edited['definition']) !== JSON.stringify((p.payload as Payload)['definition']));
       const action = decision === 'reject' ? { decisionId, action: 'reject' as const }
         : edits ? { decisionId, action: 'correct' as const, ...(p.kind === 'object_type' ? { objectType: edited['definition'] } : { linkType: edited['definition'] }) }
           : { decisionId, action: 'accept' as const };

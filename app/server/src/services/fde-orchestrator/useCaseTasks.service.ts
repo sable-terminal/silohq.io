@@ -32,7 +32,8 @@
 import { z } from 'zod';
 import { versionDefinition, WRITING_PROTOCOLS } from '../../contracts/actions/actionType.contract.ts';
 import { manifestSchema } from '../../contracts/connect/manifest.contract.ts';
-import { getConnection } from '../../contracts/connect-registry/connection.contract.ts';
+import { getConnection, listConnections } from '../../contracts/connect-registry/connection.contract.ts';
+import { startDerivation } from '../../contracts/ontology/proposal.contract.ts';
 import { getManifestVersion } from '../../contracts/connect-registry/connector.contract.ts';
 import { charge } from '../../contracts/metering/charge.contract.ts';
 import { callModel, outputSpec, parseOutput } from '../../contracts/model-gateway/call.contract.ts';
@@ -51,7 +52,7 @@ import type { Evidence, NewProposal } from './proposals.service.ts';
 import { markingsOf, PARAMETER_OF, TaskFailure, type ModelUse, type RoleContext, type TaskOutcome, type WritableSource } from './roles.service.ts';
 import { queueUseCaseTask } from './useCases.service.ts';
 
-export const USE_CASE_TASKS: ReadonlySet<string> = new Set(['compile_use_case', 'build_use_case', 'present_use_case']);
+export const USE_CASE_TASKS: ReadonlySet<string> = new Set(['compile_use_case', 'build_use_case', 'present_use_case', 'propose_use_case_model']);
 export const isUseCaseTask = (kind: string): boolean => USE_CASE_TASKS.has(kind);
 
 type Manifest = Awaited<ReturnType<typeof readManifest>>;
@@ -60,7 +61,7 @@ type Document = z.infer<typeof pipelineDocument>;
 
 /** One verified (or failed) piece, as the use case's build holds it. */
 export interface Piece {
-  name: string; purpose: string; kind: 'pipeline' | 'app' | 'action' | 'cron'; status: 'verified' | 'failed'; rows: number | null; failure: string | null;
+  name: string; purpose: string; kind: 'pipeline' | 'app' | 'action' | 'cron' | 'model'; status: 'verified' | 'failed'; rows: number | null; failure: string | null;
   proposalId: string | null; document: Document | null; objectTypeIds: string[];
   /** An app's or an Action's: what it is, in words; and the model's draft, checked again when it comes to be proposed. */
   summary?: string | null; payload?: Record<string, unknown> | null;
@@ -253,6 +254,11 @@ const BUILD_INSTRUCTIONS = [
   '  fixed value (from: fixed; for a property with listed values, one of them exactly as the vocabulary lists it); and whether the people concerned are',
   '  told. Name it in lower snake case and say it in a few words (put_on_hold, Put on hold). Never an Action that deletes. Every Action is staged for a',
   '  person to approve and can be undone. Follow the answers: where a person said which value means what, or who decides, use exactly that.',
+  'Where the use case needs records a connected system holds that the organisation model does not have yet (the documentation entry "Records not yet in',
+  'the organisation model" lists them, by system and by name), draft the object types for them and the links between them: each type from one system\'s',
+  'records (its system and record names exactly as listed), its properties each from a field by name, its title one of them; each link from the records',
+  'holding a key to the records it names, by a key the system declares (listed as keys). Build nothing else on those types now: once a person accepts them,',
+  'the next build can. Never a type for records the model already has.',
   'Where the plan has a cron block, or the use case asks to be told when something happens, draft a Cron that tells people:',
   '- on one object type, the records to watch as conditions on its properties by name (each: equal, not_equal, below, at_most, above or at_least a value;',
   '  for a property with listed values, one of them exactly as the vocabulary lists it; all must hold), how often to look (daily or weekly), and whether to',
@@ -294,14 +300,35 @@ const CRON = z.object({
   tell: z.enum(['any', 'changes']),
 });
 // Each part optional, as the gateway checks the reply against the schema itself (a default is not a schema keyword it keeps).
+/** ENG-612: an object type for records a system holds that the model lacks, and a link between types by a key a system declares. */
+const MODEL_NAME = z.string().regex(/^[a-z][a-z0-9_]{0,62}$/);
+const TYPE = z.object({
+  apiName: MODEL_NAME, displayName: z.string().min(1).max(200), pluralName: z.string().min(1).max(200),
+  system: z.string().min(1).max(200), records: z.string().min(1).max(200),
+  properties: z.array(z.object({ apiName: MODEL_NAME, displayName: z.string().min(1).max(200), field: z.string().min(1).max(200) })).min(1).max(40),
+  title: MODEL_NAME,
+});
+const LINK = z.object({
+  apiName: MODEL_NAME, one: MODEL_NAME, many: MODEL_NAME, key: z.string().min(1).max(200),
+  forwardName: z.string().min(1).max(100), reverseName: z.string().min(1).max(100),
+});
 const BUILD_OUTPUT = z.object({
   pipelines: z.array(DRAFT).max(5).optional(),
   apps: z.array(APP).max(3).optional(),
   actions: z.array(ACTION).max(3).optional(),
   crons: z.array(CRON).max(3).optional(),
+  types: z.array(TYPE).max(4).optional(),
+  links: z.array(LINK).max(6).optional(),
 });
-type Build = { pipelines: z.infer<typeof DRAFT>[]; apps: z.infer<typeof APP>[]; actions: z.infer<typeof ACTION>[]; crons: z.infer<typeof CRON>[] };
-const whole = (o: z.infer<typeof BUILD_OUTPUT>): Build => ({ pipelines: o.pipelines ?? [], apps: o.apps ?? [], actions: o.actions ?? [], crons: o.crons ?? [] });
+type Build = {
+  pipelines: z.infer<typeof DRAFT>[]; apps: z.infer<typeof APP>[]; actions: z.infer<typeof ACTION>[]; crons: z.infer<typeof CRON>[];
+  types: z.infer<typeof TYPE>[]; links: z.infer<typeof LINK>[];
+};
+const whole = (o: z.infer<typeof BUILD_OUTPUT>): Build => ({
+  pipelines: o.pipelines ?? [], apps: o.apps ?? [], actions: o.actions ?? [], crons: o.crons ?? [], types: o.types ?? [], links: o.links ?? [],
+});
+export type TypeDraft = z.infer<typeof TYPE>;
+export type LinkDraft = z.infer<typeof LINK>;
 type Draft = z.infer<typeof DRAFT>;
 export type AppDraft = z.infer<typeof APP>;
 export type ActionDraft = z.infer<typeof ACTION>;
@@ -355,11 +382,14 @@ async function buildUseCase(r: RoleContext): Promise<TaskOutcome> {
       text: q.phase === 'figure' ? (q.answer === true ? 'They confirmed it.' : `They said it is wrong. In their words: ${answerText(q)}`) : `Answered: ${answerText(q)}`,
     })),
   ];
+  // ENG-612: what connected systems hold that no object type reads, by name and structure only, for the types the use case may need.
+  const unmodelled = await unmodelledOf(r, manifest);
+  if (unmodelled.length > 0) documentation.push({ title: 'Records not yet in the organisation model', text: JSON.stringify(unmodelled.map(sayUnmodelled)).slice(0, 20_000) });
   let use: ModelUse | undefined;
   const first = await ask(r, { instructions: BUILD_INSTRUCTIONS, question: 'Build this use case.', documentation, manifest, name: 'use_case_build', schema: BUILD_OUTPUT });
   use = sumUse(use, first.modelUse);
   let output = whole(first.output);
-  let checked = await checkAll(r, output, manifest);
+  let checked = await checkAll(r, output, manifest, unmodelled);
   if (checked.correctable) {
     // Once, the drafts back to the model with why each failed (51.1: what still fails is reported, not proposed).
     // An Action its system cannot yet write is not the model's to correct: it is reported as it is.
@@ -371,7 +401,7 @@ async function buildUseCase(r: RoleContext): Promise<TaskOutcome> {
     });
     use = sumUse(use, again.modelUse);
     output = whole(again.output);
-    checked = await checkAll(r, output, manifest);
+    checked = await checkAll(r, output, manifest, unmodelled);
   }
   const pieces = checked.pieces;
   // Each figure computed by the pipeline itself, for a person to confirm.
@@ -709,7 +739,7 @@ async function verifyApp(r: RoleContext, draft: AppDraft, manifest: Manifest, ac
 }
 
 /** Everything a build drafted, checked: pipelines run, Actions resolved, apps previewed; whether a failure is the model's to correct. */
-async function checkAll(r: RoleContext, output: Build, manifest: Manifest): Promise<{ pieces: Piece[]; correctable: boolean }> {
+async function checkAll(r: RoleContext, output: Build, manifest: Manifest, unmodelled: readonly Unmodelled[]): Promise<{ pieces: Piece[]; correctable: boolean }> {
   const pipelines = await Promise.all(output.pipelines.map((d) => verify(r, d, manifest)));
   const sources = output.actions.length === 0 ? [] : await sourcesFor(r, manifest, output.actions.map((a) => a.objectType));
   const actions = output.actions.map((draft) => ({ draft, out: resolveAction(draft, manifest, sources) }));
@@ -726,6 +756,8 @@ async function checkAll(r: RoleContext, output: Build, manifest: Manifest): Prom
       : { name: draft.name, purpose: draft.purpose, kind: 'action', status: 'verified', rows: null, failure: null, proposalId: null, document: null, objectTypeIds: out.objectTypeIds, summary: out.summary, payload: { draft } })),
     ...apps,
     ...crons,
+    // ENG-612: the types and links drafted, one piece: the model change a person accepts as one.
+    ...(output.types.length + output.links.length === 0 ? [] : [modelPiece(output.types, output.links, manifest, unmodelled)]),
   ];
   // Names are the pieces' keys: one used twice is told apart by its kind.
   const seen = new Set<string>();
@@ -735,6 +767,196 @@ async function checkAll(r: RoleContext, output: Build, manifest: Manifest): Prom
   }
   const correctable = pieces.some((p) => p.status === 'failed' && (p.kind === 'pipeline' || (p.payload as { fixable?: boolean } | null | undefined)?.fixable === true));
   return { pieces, correctable };
+}
+
+// ----------------------------------------------------------------------------- the organisation model (ENG-612)
+
+/** Records a connected system holds that no object type reads: structure only (its fields, identifier and declared keys). */
+export interface Unmodelled {
+  connectionId: string; system: string; records: string; identifier: string[];
+  fields: { name: string; type: string }[];
+  keys: { field: string; records: string; references: string }[];
+}
+
+const sayUnmodelled = (u: Unmodelled) => ({
+  system: u.system, records: u.records, identifier: u.identifier, fields: u.fields.map((f) => `${f.name} (${f.type})`),
+  keys: u.keys.map((k) => `${k.field} names ${k.records}.${k.references}`),
+});
+
+/** What each active connection the principal reads holds that no type contributes from: names only, never a record. */
+async function unmodelledOf(r: RoleContext, manifest: Manifest): Promise<Unmodelled[]> {
+  const read = new Set(manifest.objectTypes.flatMap((t) => t.contributingObjects.map((c) => `${c.connectionId}\u0000${c.sourceObject}`)));
+  const listed = await r.deps.services.call(listConnections, { query: { limit: 200 } }, as(r)).catch(() => ({ connections: [] as { id: string; status: string }[] }));
+  const out: Unmodelled[] = [];
+  for (const c of listed.connections.filter((x) => x.status === 'active').slice(0, 30)) {
+    const loaded = await loadConnection(r, c.id).catch(() => null);
+    if (loaded === null) continue;
+    for (const o of loaded.document.objects) {
+      if (read.has(`${c.id}\u0000${o.name}`) || out.length >= 20) continue;
+      out.push({
+        connectionId: c.id, system: loaded.connection.name, records: o.name, identifier: [...o.identifier],
+        fields: o.fields.slice(0, 60).map((f) => ({ name: f.name, type: f.type })),
+        keys: (o.relationships ?? []).filter((x) => x.kind === 'foreign_key').map((x) => ({ field: x.field, records: x.targetObject, references: x.targetField })),
+      });
+    }
+  }
+  return out;
+}
+
+/** A property's data type from the field the system declares: never the model's guess. */
+const DATA_TYPE_OF: Record<string, string> = { string: 'string', integer: 'integer', number: 'decimal', boolean: 'boolean', date: 'date', 'date-time': 'timestamp' };
+
+export interface ResolvedModel {
+  types: { apiName: string; body: Record<string, unknown>; connectionId: string }[];
+  links: { apiName: string; body: Record<string, unknown> }[];
+  summary: string;
+}
+
+/**
+ * ENG-612: the types and links drafted, checked (pure): each type new, from records the model lacks, its properties' fields
+ * the system's and their data types the fields'; its identifier held (single-source); each link by a key the system
+ * declares, between types drafted or already in the model. Written as the ontology's definitions, for it to validate.
+ */
+export function resolveModel(types: readonly TypeDraft[], links: readonly LinkDraft[], manifest: Pick<Manifest, 'objectTypes'>, unmodelled: readonly Unmodelled[])
+  : ResolvedModel | Unresolved {
+  const out: ResolvedModel = { types: [], links: [], summary: '' };
+  const made = new Map<string, { draft: TypeDraft; source: Unmodelled }>();
+  for (const t of types) {
+    if (manifest.objectTypes.some((x) => x.apiName === t.apiName)) return { failure: `${t.apiName} is already in the organisation model`, fixable: true };
+    const source = unmodelled.find((u) => u.system === t.system && u.records === t.records);
+    if (source === undefined) return { failure: `${t.system} has no records ${t.records} that the model does not read already`, fixable: true };
+    if (source.identifier.length !== 1) return { failure: `${t.system}'s ${t.records} are not told apart by one field, so they are not made a type here`, fixable: false };
+    const id = source.identifier[0]!;
+    const properties = [];
+    for (const p of t.properties) {
+      const field = source.fields.find((f) => f.name === p.field);
+      if (field === undefined) return { failure: `${t.system}'s ${t.records} have no field ${p.field}`, fixable: true };
+      const dataType = DATA_TYPE_OF[field.type];
+      if (dataType === undefined) return { failure: `${p.field} (${field.type}) is not read as a property here`, fixable: true };
+      properties.push({ apiName: p.apiName, displayName: p.displayName, dataType, mappings: [{ connectionId: source.connectionId, sourceObject: source.records, fieldPath: field.name }] });
+    }
+    if (new Set(properties.map((p) => p.apiName)).size !== properties.length) return { failure: `${t.apiName} names a property twice`, fixable: true };
+    // The identifier is a property (the type's primary key), added where the draft left it out.
+    let key = properties.find((p) => p.mappings[0]!.fieldPath === id);
+    if (key === undefined) {
+      const idField = source.fields.find((f) => f.name === id)!;
+      key = { apiName: properties.some((p) => p.apiName === `${t.apiName}_id`) ? `${t.apiName}_ref` : `${t.apiName}_id`, displayName: 'Reference', dataType: DATA_TYPE_OF[idField.type] ?? 'string',
+        mappings: [{ connectionId: source.connectionId, sourceObject: source.records, fieldPath: id }] };
+      properties.unshift(key);
+    }
+    if (!properties.some((p) => p.apiName === t.title)) return { failure: `${t.apiName}'s title ${t.title} is not one of its properties`, fixable: true };
+    made.set(t.apiName, { draft: t, source });
+    out.types.push({ apiName: t.apiName, connectionId: source.connectionId, body: {
+      displayName: t.displayName, pluralName: t.pluralName, contributingObjects: [{ connectionId: source.connectionId, sourceObject: source.records, identifierFieldPath: id }],
+      properties, primaryKey: key.apiName, title: t.title,
+    } });
+  }
+  for (const l of links) {
+    const many = made.get(l.many);
+    if (many === undefined) return { failure: `the link ${l.apiName} starts from ${l.many}, which is not a type drafted here`, fixable: true };
+    const declared = many.source.keys.find((k) => k.field === l.key);
+    if (declared === undefined) return { failure: `${many.source.system}'s ${many.source.records} declare no key ${l.key}`, fixable: true };
+    const one = made.get(l.one);
+    const existing = manifest.objectTypes.find((x) => x.apiName === l.one);
+    const target = one !== undefined ? one.source.records === declared.records && one.source.connectionId === many.source.connectionId
+      : existing?.contributingObjects.some((c) => c.connectionId === many.source.connectionId && c.sourceObject === declared.records) === true;
+    if (!target) return { failure: `${l.key} names ${declared.records}, which ${l.one} is not read from`, fixable: true };
+    out.links.push({ apiName: l.apiName, body: {
+      forwardName: l.forwardName, reverseName: l.reverseName, from: l.one, to: l.many, cardinality: 'one_to_many',
+      routes: [{ connectionId: many.source.connectionId, sourceObject: many.source.records, foreignKeyField: l.key, referencedField: declared.references, origin: 'declared_fk' }],
+      defaultRoute: 0,
+    } });
+  }
+  const typeWords = types.map((t) => `${t.pluralName} (${t.system}'s ${t.records})`);
+  out.summary = `Adds ${listing(typeWords)} to the organisation model${links.length === 0 ? '' : `, linking ${listing(links.map((l) => `${l.one} to its ${made.get(l.many)?.draft.pluralName.toLowerCase() ?? l.many}`))}`}.`
+    + ' Accepted, the next build can use them.';
+  return out;
+}
+
+/** ENG-612: the model change as one piece: checked now, put on a branch and proposed by the ontology principal when presented. */
+function modelPiece(types: readonly TypeDraft[], links: readonly LinkDraft[], manifest: Manifest, unmodelled: readonly Unmodelled[]): Piece {
+  const base = { name: 'The organisation model', purpose: 'The records this use case needs that the model does not have yet', kind: 'model' as const, rows: null, proposalId: null, document: null };
+  const resolved = resolveModel(types, links, manifest, unmodelled);
+  if ('failure' in resolved) return { ...base, status: 'failed', failure: resolved.failure, objectTypeIds: [], summary: null, payload: { types, links, fixable: resolved.fixable } };
+  return { ...base, status: 'verified', failure: null, objectTypeIds: [], summary: resolved.summary, payload: { types, links } };
+}
+
+/**
+ * ENG-612, as the ontology principal (49.3: types are its to propose, and a service principal proposes through derivation):
+ * the model change checked again against the model and the systems now; each system it reads derived (from its declared
+ * structure), and the derivation's decision for each type and link the use case drafted proposed to people, corrected to
+ * what was drafted (its names, properties and title; a type keeps the name the derivation gave it). Accepted, each is the
+ * decision confirmed and merged as the person deciding, who holds ontology.confirm.
+ */
+async function proposeUseCaseModel(r: RoleContext): Promise<TaskOutcome> {
+  const u = await useCaseOf(r);
+  if (u.status !== 'presenting' && u.status !== 'presented') return { proposals: [] };
+  const piece = ((u.build as { pieces?: Piece[] }).pieces ?? []).find((p) => p.kind === 'model' && p.status === 'verified' && p.proposalId === null);
+  if (piece === undefined) return { proposals: [] };
+  const { types, links } = piece.payload as { types: TypeDraft[]; links: LinkDraft[] };
+  const manifest = await readManifest(r);
+  const resolved = resolveModel(types, links, manifest, await unmodelledOf(r, manifest));
+  const refuse = async (why: string) => {
+    await tx(r, (db) => failModel(db, u.id, why));
+    return { proposals: [] };
+  };
+  if ('failure' in resolved) return refuse(resolved.failure);
+  const derived = new Map<string, Awaited<ReturnType<typeof startDerivation.response.parse>>>();
+  for (const connectionId of [...new Set(resolved.types.map((t) => t.connectionId))]) {
+    derived.set(connectionId, await r.deps.services.call(startDerivation, { body: { connectionId, profile: false, overlap: false } },
+      as(r, { idempotencyKey: `fde.${u.id}.derive.${connectionId}` })));
+  }
+  const questions = await tx(r, (db) => fdeUseCaseQuestionRepo.listForUseCase(db, u.id));
+  const statement: Evidence = { type: 'organisation_statement', useCaseId: u.id, questionIds: questions.filter((q) => q.status === 'answered' && q.phase === 'before_build').map((q) => q.id), figuresConfirmed: [] };
+  const markings = await markingsOf(r, { connections: [...derived.keys()] });
+  const proposals: NewProposal[] = [];
+  const named = new Map<string, string>();
+  for (const t of resolved.types) {
+    const proposal = derived.get(t.connectionId)!;
+    const source = (t.body['contributingObjects'] as { sourceObject: string }[])[0]!.sourceObject;
+    const d = proposal.decisions.find((x) => x.kind === 'object_type' && x.status === 'undecided'
+      && x.definition.contributingObjects.some((c) => c.connectionId === t.connectionId && c.sourceObject === source));
+    if (d === undefined) return refuse(`the organisation model would not draft a type from ${source}: it may be decided already, or not derivable`);
+    named.set(t.apiName, d.apiName);
+    proposals.push({
+      kind: 'object_type', payload: { useCaseId: u.id, pieceName: piece.name, ontologyProposalId: proposal.id, decisionId: d.id, apiName: d.apiName, definition: t.body as never },
+      evidence: [statement, { type: 'documentation', detail: `drafted for the use case from ${source}; derived from the system's declared structure, corrected to the draft` }],
+      confidence: 0.65, verification: { derivation_proposal_id: proposal.id, branch_id: proposal.branchId }, markings,
+    });
+  }
+  for (const l of resolved.links) {
+    const route = (l.body['routes'] as { connectionId: string; sourceObject: string; foreignKeyField: string }[])[0]!;
+    const proposal = derived.get(route.connectionId)!;
+    const d = proposal.decisions.find((x) => x.kind === 'link_type' && x.status === 'undecided'
+      && x.definition.routes.some((rt) => rt.sourceObject === route.sourceObject && rt.foreignKeyField === route.foreignKeyField));
+    if (d === undefined) return refuse(`the organisation model would not draft a link by ${route.sourceObject}.${route.foreignKeyField}`);
+    const from = named.get(String(l.body['from'])) ?? String(l.body['from']);
+    const to = named.get(String(l.body['to'])) ?? String(l.body['to']);
+    proposals.push({
+      kind: 'link_type', payload: { useCaseId: u.id, pieceName: piece.name, ontologyProposalId: proposal.id, decisionId: d.id, apiName: d.apiName, definition: { ...l.body, from, to } as never },
+      evidence: [statement, { type: 'foreign_key', detail: `${route.sourceObject}.${route.foreignKeyField}, a key the system declares` }],
+      confidence: 0.7, verification: { derivation_proposal_id: proposal.id, branch_id: proposal.branchId }, markings,
+    });
+  }
+  return { proposals };
+}
+
+/** ENG-612: the model change could not be proposed: its piece says why; a use case with nothing else to decide stops. */
+async function failModel(db: Queryable, useCaseId: string, why: string): Promise<void> {
+  const u = await fdeUseCaseRepo.findForUpdate(db, useCaseId);
+  if (u === undefined) return;
+  const pieces = ((u.build as { pieces?: Piece[] }).pieces ?? []).map((p) => (p.kind === 'model' ? { ...p, status: 'failed' as const, failure: why } : p));
+  const other = pieces.some((p) => p.kind !== 'model' && p.proposalId !== null);
+  await fdeUseCaseRepo.update(db, useCaseId, { build: { ...(u.build as object), pieces } as never,
+    ...(u.status === 'presenting' ? (other ? { status: 'presented' as const } : { status: 'failed' as const, failure: why.slice(0, 2000) }) : {}) });
+}
+
+/** ENG-612: after the ontology principal's proposal exists: the model piece knows it, and the use case is presented. */
+export async function markModelPresented(db: Queryable, useCaseId: string, proposals: { id: string }[]): Promise<void> {
+  const u = await fdeUseCaseRepo.findForUpdate(db, useCaseId);
+  if (u === undefined || proposals.length === 0) return;
+  const pieces = ((u.build as { pieces?: Piece[] }).pieces ?? []).map((p) => (p.kind === 'model' && p.proposalId === null ? { ...p, proposalId: proposals[0]!.id } : p));
+  await fdeUseCaseRepo.update(db, useCaseId, { build: { ...(u.build as object), pieces } as never, ...(u.status === 'presenting' ? { status: 'presented' as const } : {}) });
 }
 
 // ----------------------------------------------------------------------------- present
@@ -764,6 +986,10 @@ async function presentUseCase(r: RoleContext): Promise<TaskOutcome> {
       evidence, confidence: confirmed.length > 0 ? 0.8 : 0.6, verification: { previewRows: out.total, figuresConfirmed: confirmed.length },
       markings: await markingsOf(r, { objectTypes: piece.objectTypeIds }),
     });
+  }
+  // ENG-612: the model change is the ontology principal's to put on a branch and propose (49.3): queued for it.
+  if (pieces.some((p) => p.kind === 'model' && p.status === 'verified')) {
+    await tx(r, (db) => queueUseCaseTask(db, r.e, u.id, 'propose_use_case_model', 'ontology'));
   }
   // D416: Actions and apps, each checked again against the ontology and the systems as they are now.
   const statement: Evidence = { type: 'organisation_statement', useCaseId: u.id, questionIds: answered.filter((q) => q.phase === 'before_build').map((q) => q.id), figuresConfirmed: [] };
@@ -837,12 +1063,16 @@ export const USE_CASE_TASK_RUNNERS: Readonly<Record<string, (r: RoleContext) => 
   compile_use_case: compileUseCase,
   build_use_case: buildUseCase,
   present_use_case: presentUseCase,
+  propose_use_case_model: proposeUseCaseModel,
 };
 
 /** After present_use_case's proposals exist: each piece knows its proposal, and the use case is presented. */
 export async function markPresented(db: Queryable, useCaseId: string, proposals: { id: string; payload: unknown }[]): Promise<void> {
   const u = await fdeUseCaseRepo.findForUpdate(db, useCaseId);
   if (u === undefined || u.status !== 'presenting') return;
+  // ENG-612: a model change still to be proposed by the ontology principal: presented when it is.
+  const awaitingModel = ((u.build as { pieces?: Piece[] }).pieces ?? []).some((p) => p.kind === 'model' && p.status === 'verified' && p.proposalId === null);
+  if (proposals.length === 0 && awaitingModel) return;
   if (proposals.length === 0) {
     await fdeUseCaseRepo.update(db, useCaseId, { status: 'failed', failure: 'when it came to be proposed, nothing it built held on the data and systems any more: build it again' });
     return;

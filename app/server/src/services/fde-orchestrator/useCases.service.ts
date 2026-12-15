@@ -45,13 +45,15 @@ export function useCaseView(u: FdeUseCase, questions: FdeUseCaseQuestion[], stat
 }
 
 /** The AI FDE's next step on a use case, as the engagement's Application principal, in its current stage. */
-export async function queueUseCaseTask(db: Queryable, e: FdeEngagement, useCaseId: string, kind: 'compile_use_case' | 'build_use_case' | 'present_use_case'): Promise<void> {
+export async function queueUseCaseTask(db: Queryable, e: FdeEngagement, useCaseId: string,
+  kind: 'compile_use_case' | 'build_use_case' | 'present_use_case' | 'propose_use_case_model', role: 'application' | 'ontology' = 'application'): Promise<void> {
   if (e.status !== 'active' && e.status !== 'paused') throw conflict(`the engagement is ${e.status}`, 'fde.not_active');
   const stage = await fdeStageRepo.latest(db, e.id, e.currentStage);
-  const principal = (await fdePrincipalRepo.listForEngagement(db, e.id)).find((p) => p.role === 'application' && p.revokedAt === null);
-  if (stage === undefined || principal === undefined) throw conflict('the engagement has no Application principal to do this', 'fde.no_principal');
+  // ENG-612: a use case's model change is the Ontology principal's (49.3); everything else the Application principal's.
+  const principal = (await fdePrincipalRepo.listForEngagement(db, e.id)).find((p) => p.role === role && p.revokedAt === null);
+  if (stage === undefined || principal === undefined) throw conflict(`the engagement has no ${role === 'ontology' ? 'Ontology' : 'Application'} principal to do this`, 'fde.no_principal');
   await fdeTaskRepo.insert(db, {
-    id: uuidv7(), organisationId: e.organisationId, engagementId: e.id, stageId: stage.id, role: 'application', principalId: principal.id,
+    id: uuidv7(), organisationId: e.organisationId, engagementId: e.id, stageId: stage.id, role, principalId: principal.id,
     connectionId: null, kind, inputRefs: { useCaseId } as never, maxAttempts: limitsOf(e.rateLimits).attemptsPerTask,
   });
 }

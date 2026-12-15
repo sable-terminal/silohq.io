@@ -65,7 +65,7 @@ connector items (D326, D327). The building blocks:
     ">=1.2 <2", "[1.0,2.0)", "^1.2"), as expression functions wherever CEL runs (pipeline steps,
     object set filters, Action rules, Crons), so advisories meet deployed software; the advisory
     checks order Maven, RubyGems and RPM ecosystems too.
-23. **D325 The AI FDE as a use-case compiler** (done for pipelines; the other pieces follow). A person describes a use case in their own words;
+23. **D325 The AI FDE as a use-case compiler** (done: pipelines, then apps, Actions, Crons, a replay and the model). A person describes a use case in their own words;
     the AI FDE breaks it into patterns, checks the connected data can support it and names what
     is missing, and asks the people who know the business what it cannot know ("how is lifetime
     demand worked out?", "is this figure right for last quarter?"), waiting for their answers,
@@ -84,8 +84,12 @@ connector items (D326, D327). The building blocks:
     the data now and proposed notify-only (ENG-610), and replayed against the history Silo holds (its
     set as it stood at the start of each of the last 30 days, read from the Warehouse, the condition
     judged as a run would: "it would have told you on 4 days"; said, not refused, where no history is
-    held) (ENG-611). Not yet built from a use case: object types and links (the onboarding stages
-    propose those today) (ENG-612).
+    held) (ENG-611); and the object types and links it needs for records a connected system holds
+    that the model lacks: drafted from the systems' structure (never a value), checked (fields real,
+    data types from the fields, links only by declared keys), and proposed by the Ontology principal
+    as the derivation's decisions corrected to the draft, each accepted as the person deciding, who
+    holds ontology.confirm (ENG-612). What is built on new types comes in the next build, once they
+    are accepted.
 
 After the data items (D310 to D318):
 

@@ -20,7 +20,7 @@ import { limitsOf, nowOf, recordEvent, type FdeDeps } from './deps.service.ts';
 import { createProposal } from './proposals.service.ts';
 import { planStage, TaskFailure, TASKS, type ModelUse } from './roles.service.ts';
 import { createStages } from './stages.service.ts';
-import { failUseCase, isUseCaseTask, markPresented, USE_CASE_TASK_RUNNERS } from './useCaseTasks.service.ts';
+import { failUseCase, isUseCaseTask, markModelPresented, markPresented, USE_CASE_TASK_RUNNERS } from './useCaseTasks.service.ts';
 
 const refsOf = (task: FdeTask): Record<string, unknown> => (task.inputRefs ?? {}) as Record<string, unknown>;
 
@@ -109,6 +109,7 @@ export function createOrchestrator(deps: FdeDeps) {
         const created = [];
         for (const p of outcome.proposals) created.push(await createProposal(db, e, started, p, task.id));
         if (task.kind === 'present_use_case') await markPresented(db, String(refsOf(task)['useCaseId']), created);
+        if (task.kind === 'propose_use_case_model') await markModelPresented(db, String(refsOf(task)['useCaseId']), created);
         await fdeTaskRepo.update(db, task.id, { status: 'succeeded', completedAt: nowOf(deps).toISOString() });
         await recordEvent(db, { organisationId: e.organisationId, correlationId: task.id, event: 'fde_task_completed', engagementId: e.id,
           actor: { servicePrincipalId: principal.servicePrincipalId }, resource: { type: 'fde_task', id: task.id },

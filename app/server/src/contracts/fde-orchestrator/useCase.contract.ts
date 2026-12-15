@@ -63,8 +63,9 @@ export const useCasePlan = z.object({
  * type, carrying an Action's button once that Action is accepted) and Actions that fix it (properties set, staged for
  * approval, undone like any change). An app or Action is verified as Studio and the Action's checks would take it.
  * ENG-610: and a Cron that tells people when records meet its conditions (notify only), counted against the data now.
+ * ENG-612: and the object types and links for records the model lacks, one change a person accepts as one.
  */
-export const PIECE_KINDS = ['pipeline', 'app', 'action', 'cron'] as const;
+export const PIECE_KINDS = ['pipeline', 'app', 'action', 'cron', 'model'] as const;
 
 export const useCasePiece = z.object({
   name: z.string(),

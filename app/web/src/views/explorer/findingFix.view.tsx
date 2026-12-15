@@ -41,7 +41,7 @@ export function NextStepLink({ step, href }: { step: NextStep; href: string }) {
   );
 }
 
-const PIECE: Record<FindingFix['pieces'][number]['kind'], string> = { pipeline: 'Pipeline', app: 'App', action: 'Action', cron: 'Cron' };
+const PIECE: Record<FindingFix['pieces'][number]['kind'], string> = { pipeline: 'Pipeline', app: 'App', action: 'Action', cron: 'Cron', model: 'Organisation model' };
 const DECIDED: Record<string, { label: string; tone: Tone }> = {
   accepted: { label: 'Accepted', tone: 'ok' }, accepted_edited: { label: 'Accepted with changes', tone: 'ok' }, rejected: { label: 'Rejected', tone: 'neutral' },
   deferred: { label: 'Deferred', tone: 'warn' }, superseded: { label: 'Replaced', tone: 'neutral' }, withdrawn: { label: 'Withdrawn', tone: 'neutral' },
@@ -68,7 +68,12 @@ function FixPiece({ piece, engagementId }: { piece: FindingFix['pieces'][number]
         <span className={styles.row}><Badge tone="neutral">{PIECE[piece.kind]}</Badge><strong>{piece.name}</strong>{state !== undefined ? <Badge tone={state.tone}>{state.label}</Badge> : null}</span>
         <span className={styles.muted}>{piece.failure ?? piece.summary ?? piece.purpose}</span>
       </span>
-      {undecided(piece) ? (
+      {undecided(piece) && piece.kind === 'model' ? (
+        // ENG-612: a model change is a decision per type and link (the organisation model's own), each made where they are listed.
+        <span className={styles.row}>
+          <Link href={hrefWith('/connect/fde/', { engagement: engagementId, tab: 'proposals', status: 'pending' }) as never}>Decide its types and links</Link>
+        </span>
+      ) : undecided(piece) ? (
         <span className={styles.row}>
           <Button size="sm" variant="primary" pending={decide.pending} blocked={decide.blocked}
             onClick={() => void run({ decision: 'accept' }, piece.kind === 'action' ? 'Accepted: the Action can be used, each change staged for approval' : 'Accepted: it is yours now')}>Accept</Button>
