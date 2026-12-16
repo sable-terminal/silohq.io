@@ -36,7 +36,10 @@ To deploy a commit (from `website/`, tagged with its short hash):
 
 Deploy the API first, as above: the server accepts what the previous site sends, but a new site may send what only
 the new server accepts (the industry field, 8 Dec 2026). The API applies its new migrations as it starts. A deploy
-keeps each service's settings. To go back, send traffic to an earlier revision:
+keeps each service's settings, including where its traffic goes: while traffic is pinned to a revision (after going
+back, or once a revision was tagged), a new revision gets none, though the deploy names the pinned one as serving. Send
+it to the latest with `gcloud run services update-traffic silo-website --region europe-west2 --to-latest` and check the
+page itself. To go back, send traffic to an earlier revision:
 `gcloud run services update-traffic silo-website --region europe-west2 --to-revisions <revision>=100`. To read the
 latest enquiries from a machine that can reach the database, run `npm run enquiries` in `server/` with
 `ENQUIRIES_DATABASE_URL` set.
