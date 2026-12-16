@@ -41,6 +41,7 @@ import styles from './studio.view.module.css';
 import { Tutorial } from '../tutorial.view.tsx';
 import { COMPILED_LANGUAGES, LANGUAGE_NAMES } from '../../../../server/src/utils/codeLanguages.util.ts';
 import type { CodeRunView } from '../../../../server/src/contracts/workspace/pipeline.contract.ts';
+import { BuiltFor } from '../connect/requirements.view.tsx';
 
 type Pipeline = Output<'getPipeline'>;
 type Doc = Pipeline['document'];
@@ -293,7 +294,10 @@ function PipelineEditor({ pipelineId }: { pipelineId: string }) {
           ) : tab === 'schedule' ? (
             <ScheduleEditor pipeline={p} edited={draft.edited} />
           ) : tab === 'versions' ? (
-            <Versions pipeline={p} edited={draft.edited} onRestored={(restored) => draft.saved(restored)} />
+            <>
+              <Versions pipeline={p} edited={draft.edited} onRestored={(restored) => draft.saved(restored)} />
+              <BuiltFor artefactKind="pipeline" artefactId={p.id} />
+            </>
           ) : (
             <Runs pipelineId={pipelineId} siloId={doc.output?.siloId} />
           )}

@@ -292,7 +292,10 @@ export const AREAS: readonly Area[] = [
           'nameFdeEngagementOwner', 'addFdeSystem', 'withdrawFdeSystem', 'listFdeSystems', 'listFdeTasks', 'listFdeProposals', 'getFdeProposal', 'decideFdeProposal',
           'acceptFdeProposalGroup', 'assignFdeProposals', 'listFdeEscalations', 'raiseFdeEscalation', 'resolveFdeEscalation', 'assignFdeEngineer', 'removeFdeEngineer',
           'startFdeSession', 'listFdeSessions', 'endFdeSession', 'confirmStageExit', 'getFdeMetrics', 'getHandover', 'acceptHandover', 'readEngagementCost',
-          'describeUseCase', 'listUseCases', 'getUseCase', 'listMyUseCaseQuestions', 'answerUseCaseQuestion', 'assignUseCaseQuestion', 'buildUseCase', 'abandonUseCase'],
+          'describeUseCase', 'listUseCases', 'getUseCase', 'listMyUseCaseQuestions', 'answerUseCaseQuestion', 'assignUseCaseQuestion', 'buildUseCase', 'abandonUseCase',
+          // ENG-626: the requirements contract.
+          'confirmUseCaseRequirements', 'addUseCaseRequirement', 'amendUseCaseRequirement', 'withdrawUseCaseRequirement', 'waiveUseCaseRequirement',
+          'getRequirementTrace', 'listAffectedRequirements'],
       },
     ],
   },

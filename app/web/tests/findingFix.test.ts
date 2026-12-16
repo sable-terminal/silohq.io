@@ -177,6 +177,11 @@ describe('a finding\'s fix, followed from the finding (ENG-561)', { skip }, () =
     await fixing.getByText('Which deliveries count as late?').waitFor();
     await fixing.getByRole('radio', { name: 'More than a week late' }).check();
     await fixing.getByRole('button', { name: 'Answer', exact: true }).click();
+    // ENG-626: what the fix must do (here, the person's own words as its goal), confirmed before anything is built.
+    await stepIs('Confirm what it must do (1)');
+    await fixing.getByText('REQ-001').waitFor();
+    await shot(page, 'finding-fix-requirements');
+    await fixing.getByRole('button', { name: 'Confirm it' }).click();
     await stepIs('Build the fix');
     await shot(page, 'finding-fix-ready');
     assert.deepEqual(problems, []);

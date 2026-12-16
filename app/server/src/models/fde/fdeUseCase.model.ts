@@ -21,6 +21,7 @@ export interface FdeUseCase {
     | 'confirming'
     | 'presenting'
     | 'presented'
+    | 'blocked'
     | 'failed'
     | 'abandoned';
   /**
@@ -40,6 +41,7 @@ export interface FdeUseCase {
    * record value.
    */
   findingSubject: string | null;
+  gateId: string | null;
   createdAt: string;
   updatedAt: string;
 }
@@ -59,6 +61,7 @@ export interface NewFdeUseCase {
     | 'confirming'
     | 'presenting'
     | 'presented'
+    | 'blocked'
     | 'failed'
     | 'abandoned';
   plan?: JsonValue;
@@ -66,12 +69,13 @@ export interface NewFdeUseCase {
   failure?: string | null;
   findingId?: string | null;
   findingSubject?: string | null;
+  gateId?: string | null;
   createdAt?: string;
   updatedAt?: string;
 }
 
 /** What a service may change. Keys, frozen columns and timestamps never change. */
-export type FdeUseCaseChanges = Partial<Pick<FdeUseCase, 'status' | 'plan' | 'build' | 'failure'>>;
+export type FdeUseCaseChanges = Partial<Pick<FdeUseCase, 'status' | 'plan' | 'build' | 'failure' | 'gateId'>>;
 
 export type FdeUseCasePrimaryKey = Pick<FdeUseCase, 'id'>;
 
@@ -90,6 +94,7 @@ export const fdeUseCaseTable: TableSpec<FdeUseCase> = {
     failure: '"failure"',
     findingId: '"finding_id"',
     findingSubject: '"finding_subject"',
+    gateId: '"gate_id"',
     createdAt: '"created_at"',
     updatedAt: '"updated_at"',
   },
@@ -106,6 +111,7 @@ export const fdeUseCaseTable: TableSpec<FdeUseCase> = {
     '"failure"',
     '"finding_id" as "findingId"',
     '"finding_subject" as "findingSubject"',
+    '"gate_id" as "gateId"',
     '"created_at" as "createdAt"',
     '"updated_at" as "updatedAt"',
   ].join(', '),

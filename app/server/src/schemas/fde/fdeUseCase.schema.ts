@@ -12,12 +12,13 @@ const columns = {
   engagementId: column.uuid(),
   requestedBy: column.uuid(),
   description: column.text({ nonBlank: true }),
-  status: z.enum(['compiling', 'asking', 'ready', 'building', 'confirming', 'presenting', 'presented', 'failed', 'abandoned']),
+  status: z.enum(['compiling', 'asking', 'ready', 'building', 'confirming', 'presenting', 'presented', 'blocked', 'failed', 'abandoned']),
   plan: column.json({ type: 'object' }),
   build: column.json({ type: 'object' }),
   failure: column.text({ nonBlank: true }).nullable(),
   findingId: column.uuid().nullable(),
   findingSubject: column.uuid().nullable(),
+  gateId: column.uuid().nullable(),
   createdAt: column.timestamptz(),
   updatedAt: column.timestamptz(),
 };
@@ -38,6 +39,7 @@ export const newFdeUseCaseSchema = z.strictObject({
   failure: columns.failure.exactOptional(),
   findingId: columns.findingId.exactOptional(),
   findingSubject: columns.findingSubject.exactOptional(),
+  gateId: columns.gateId.exactOptional(),
   createdAt: columns.createdAt.exactOptional(),
   updatedAt: columns.updatedAt.exactOptional(),
 }) satisfies z.ZodType<NewFdeUseCase>;
@@ -48,6 +50,7 @@ export const fdeUseCaseChangesSchema = z.strictObject({
   plan: columns.plan.exactOptional(),
   build: columns.build.exactOptional(),
   failure: columns.failure.exactOptional(),
+  gateId: columns.gateId.exactOptional(),
 }) satisfies z.ZodType<FdeUseCaseChanges>;
 
 // Checked by the database only (no Zod translation):

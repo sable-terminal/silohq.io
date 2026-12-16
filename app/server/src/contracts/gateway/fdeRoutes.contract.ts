@@ -235,6 +235,50 @@ export const abandonUseCase = definePublicRoute({
     params: uc.abandonUseCase.params, response: uc.abandonUseCase.response, forwards: uc.abandonUseCase, call: (i) => ({ params: i.params }), reply: (o) => o,
   });
 
+// ENG-626: the requirements contract.
+const CONCERNED = 'fde-orchestrator allows by whose responsibility the requirement touches (decision 5): the business\'s, the person who described the use case or fde.engage; security\'s, fde.requirement_security; administration\'s, fde.requirement_administration; a platform security control, no one';
+
+export const confirmUseCaseRequirements = definePublicRoute({
+    name: 'confirmUseCaseRequirements', method: 'POST', path: '/fde/use-cases/:useCaseId/requirement-confirmations', session: 'complete', decidedByService: STEWARD,
+    params: uc.confirmUseCaseRequirements.params, body: uc.confirmUseCaseRequirements.body, response: uc.confirmUseCaseRequirements.response,
+    forwards: uc.confirmUseCaseRequirements, call: (i) => ({ params: i.params, body: i.body }), reply: (o) => o,
+  });
+
+export const addUseCaseRequirement = definePublicRoute({
+    name: 'addUseCaseRequirement', method: 'POST', path: '/fde/use-cases/:useCaseId/requirements', session: 'complete', decidedByService: STEWARD,
+    params: uc.addUseCaseRequirement.params, body: uc.addUseCaseRequirement.body, response: uc.addUseCaseRequirement.response, status: 201,
+    forwards: uc.addUseCaseRequirement, call: (i) => ({ params: i.params, body: i.body }), reply: (o) => o,
+  });
+
+export const amendUseCaseRequirement = definePublicRoute({
+    name: 'amendUseCaseRequirement', method: 'POST', path: '/fde/requirements/:requirementId/versions', session: 'complete', decidedByService: CONCERNED,
+    params: uc.amendUseCaseRequirement.params, body: uc.amendUseCaseRequirement.body, response: uc.amendUseCaseRequirement.response,
+    forwards: uc.amendUseCaseRequirement, call: (i) => ({ params: i.params, body: i.body }), reply: (o) => o,
+  });
+
+export const withdrawUseCaseRequirement = definePublicRoute({
+    name: 'withdrawUseCaseRequirement', method: 'POST', path: '/fde/requirements/:requirementId/withdrawal', session: 'complete', decidedByService: CONCERNED,
+    params: uc.withdrawUseCaseRequirement.params, body: uc.withdrawUseCaseRequirement.body, response: uc.withdrawUseCaseRequirement.response,
+    forwards: uc.withdrawUseCaseRequirement, call: (i) => ({ params: i.params, body: i.body }), reply: (o) => o,
+  });
+
+export const waiveUseCaseRequirement = definePublicRoute({
+    name: 'waiveUseCaseRequirement', method: 'POST', path: '/fde/requirements/:requirementId/waiver', session: 'complete', decidedByService: CONCERNED,
+    params: uc.waiveUseCaseRequirement.params, body: uc.waiveUseCaseRequirement.body, response: uc.waiveUseCaseRequirement.response,
+    forwards: uc.waiveUseCaseRequirement, call: (i) => ({ params: i.params, body: i.body }), reply: (o) => o,
+  });
+
+export const getRequirementTrace = definePublicRoute({
+    name: 'getRequirementTrace', method: 'GET', path: '/fde/requirements/:requirementId', session: 'complete', permission: view,
+    params: uc.getRequirementTrace.params, response: uc.getRequirementTrace.response, forwards: uc.getRequirementTrace, call: (i) => ({ params: i.params }), reply: (o) => o,
+  });
+
+export const listAffectedRequirements = definePublicRoute({
+    name: 'listAffectedRequirements', method: 'GET', path: '/fde/affected-requirements', session: 'complete', permission: view,
+    query: uc.listAffectedRequirements.query, response: uc.listAffectedRequirements.response, forwards: uc.listAffectedRequirements,
+    call: (i) => ({ query: i.query }), reply: (o) => o,
+  });
+
 export const FDE_ROUTES = [
   startEngagement,
   listEngagements,
@@ -275,4 +319,11 @@ export const FDE_ROUTES = [
   assignUseCaseQuestion,
   buildUseCase,
   abandonUseCase,
+  confirmUseCaseRequirements,
+  addUseCaseRequirement,
+  amendUseCaseRequirement,
+  withdrawUseCaseRequirement,
+  waiveUseCaseRequirement,
+  getRequirementTrace,
+  listAffectedRequirements,
 ] as const;

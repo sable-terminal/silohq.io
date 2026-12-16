@@ -22,6 +22,7 @@ import {
 import { AppError } from '../../utils/errors.util.ts';
 import { uuidv7 } from '../../utils/id.util.ts';
 import { applyDecision, EDITABLE, type Applied, type Decision } from './apply.service.ts';
+import { recordDelivered } from './requirements.service.ts';
 import { nowOf, proposalView, recordEvent, type Context, type FdeDeps } from './deps.service.ts';
 import { holds, loadEngagement } from './engagements.service.ts';
 
@@ -130,9 +131,16 @@ export function createProposals(deps: FdeDeps) {
       });
       if (updated === undefined) throw new AppError('conflict', 'the proposal changed', { code: 'fde.proposal_changed' });
       if (outcome.applied !== undefined) {
+        const { column, id } = outcome.applied;
         await fdeProposalTargetRepo.insert(db, {
-          id: uuidv7(), organisationId: e.organisationId, proposalId: p.id, proposalKind: p.kind, relation: 'applied', [outcome.applied.column]: outcome.applied.id,
+          id: uuidv7(), organisationId: e.organisationId, proposalId: p.id, proposalKind: p.kind, relation: 'applied', [column]: id,
         } as never);
+        // ENG-626: a use case's piece accepted: the artefact version it became is what delivers its requirements.
+        const delivered = await recordDelivered(db, p, outcome.applied);
+        if (delivered > 0) {
+          await recordEvent(db, { organisationId: e.organisationId, correlationId: ctx.correlationId, event: 'fde_requirement_delivered', engagementId: e.id,
+            actor: { membershipId }, resource: { type: 'fde_proposal', id: p.id }, detail: { requirements: delivered, artefact: column } });
+        }
       }
       if (outcome.sessionId !== undefined) {
         const session = await fdeConfirmationSessionRepo.findById(db, outcome.sessionId);

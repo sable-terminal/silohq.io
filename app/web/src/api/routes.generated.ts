@@ -64,8 +64,10 @@ export const ROUTES = {
   addScopeMember: { method: 'POST', path: '/api/v1/admin/scope-memberships', keyed: false, session: 'complete', access: { permission: 'scope.manage' }, writes: true },
   addShortcut: { method: 'POST', path: '/api/v1/workspace/shortcuts', keyed: false, session: 'complete', access: 'own', writes: true },
   addSkillFile: { method: 'POST', path: '/api/v1/skills/:skillId/files', keyed: false, session: 'complete', access: { permission: 'skill.save' }, writes: true },
+  addUseCaseRequirement: { method: 'POST', path: '/api/v1/fde/use-cases/:useCaseId/requirements', keyed: true, session: 'complete', access: 'service', writes: true },
   allocateSeatPool: { method: 'POST', path: '/api/v1/seats/pools', keyed: false, session: 'complete', access: 'service', writes: true },
   allowPersonalProvider: { method: 'PUT', path: '/api/v1/personal-providers/:slug', keyed: false, session: 'complete', access: { permission: 'connection.manage' }, writes: true },
+  amendUseCaseRequirement: { method: 'POST', path: '/api/v1/fde/requirements/:requirementId/versions', keyed: false, session: 'complete', access: 'service', writes: true },
   anchorAssetModelNodes: { method: 'POST', path: '/api/v1/canvas/asset-models/:assetModelId/node-anchors', keyed: false, session: 'complete', access: { permission: 'asset.upload' }, writes: true },
   anchorSpatialPlanEntities: { method: 'POST', path: '/api/v1/canvas/spatial-plans/:planId/entity-anchors', keyed: false, session: 'complete', access: { permission: 'asset.upload' }, writes: true },
   answerConnectionSetupQuestion: { method: 'POST', path: '/api/v1/ontology/connections/:connectionId/questions/:questionId/answers', keyed: true, session: 'complete', access: { permission: 'ontology.confirm' }, writes: true },
@@ -154,6 +156,7 @@ export const ROUTES = {
   confirmStageExit: { method: 'POST', path: '/api/v1/fde/engagements/:engagementId/stages/:stageNumber/exit', keyed: false, session: 'complete', access: { permission: 'fde.engage' }, writes: true },
   confirmStateRule: { method: 'POST', path: '/api/v1/clones/state-rules/:ruleId/confirm', keyed: false, session: 'complete', access: { permission: 'state_rule.manage' }, writes: true },
   confirmTotpEnrolment: { method: 'POST', path: '/api/v1/mfa/totp/confirm', keyed: false, session: 'mfa_pending', access: 'open', writes: false },
+  confirmUseCaseRequirements: { method: 'POST', path: '/api/v1/fde/use-cases/:useCaseId/requirement-confirmations', keyed: false, session: 'complete', access: 'service', writes: true },
   convertDraft: { method: 'POST', path: '/api/v1/connect/builder/conversions', keyed: false, session: 'complete', access: { permission: 'connector.build' }, writes: false },
   copyAiAgent: { method: 'POST', path: '/api/v1/ai-agents/:aiAgentId/copies', keyed: true, session: 'complete', access: { permission: 'ai_agent.save' }, writes: true },
   copyApp: { method: 'POST', path: '/api/v1/studio/apps/:appId/copies', keyed: true, session: 'complete', access: { permission: 'app.create' }, writes: true },
@@ -333,6 +336,7 @@ export const ROUTES = {
   getRecheck: { method: 'GET', path: '/api/v1/connect/rechecks/:recheckId', keyed: false, session: 'complete', access: { permission: 'connector.heal_review' }, writes: false },
   getRenderJob: { method: 'GET', path: '/api/v1/canvas/render-jobs/:jobId', keyed: false, session: 'complete', access: 'own', writes: false },
   getReport: { method: 'GET', path: '/api/v1/reports/:reportId', keyed: false, session: 'complete', access: 'own', writes: false },
+  getRequirementTrace: { method: 'GET', path: '/api/v1/fde/requirements/:requirementId', keyed: false, session: 'complete', access: { permission: 'fde.view' }, writes: false },
   getResidency: { method: 'GET', path: '/api/v1/residency', keyed: false, session: 'complete', access: { permission: 'org.residency.view' }, writes: false },
   getRevert: { method: 'GET', path: '/api/v1/actions/reverts/:revertId', keyed: false, session: 'complete', access: { permission: 'mutation.revert' }, writes: false },
   getScanAuthorisation: { method: 'GET', path: '/api/v1/discovery/authorisations/:authorisationId', keyed: false, session: 'complete', access: { permission: 'discovery.authorise' }, writes: false },
@@ -374,6 +378,7 @@ export const ROUTES = {
   linkMediaItem: { method: 'POST', path: '/api/v1/media-sets/:mediaSetId/items/:itemId/links', keyed: false, session: 'complete', access: 'own', writes: true },
   listActionEventSubscriptions: { method: 'GET', path: '/api/v1/actions/event-subscriptions', keyed: false, session: 'complete', access: { permission: 'action.define' }, writes: false },
   listActionTypes: { method: 'GET', path: '/api/v1/actions/types', keyed: false, session: 'complete', access: { permission: 'ontology.view' }, writes: false },
+  listAffectedRequirements: { method: 'GET', path: '/api/v1/fde/affected-requirements', keyed: false, session: 'complete', access: { permission: 'fde.view' }, writes: false },
   listAgentPools: { method: 'GET', path: '/api/v1/connect/agent-pools', keyed: false, session: 'complete', access: { permission: 'agent.view' }, writes: false },
   listAgentReleases: { method: 'GET', path: '/api/v1/connect/agent-releases', keyed: false, session: 'complete', access: { permission: 'agent.view' }, writes: false },
   listAiAgents: { method: 'GET', path: '/api/v1/ai-agents', keyed: false, session: 'complete', access: 'own', writes: false },
@@ -1037,12 +1042,14 @@ export const ROUTES = {
   verifyIndustrialEndpoint: { method: 'POST', path: '/api/v1/connect/connections/:connectionId/industrial-endpoints/:endpointId/verifications', keyed: false, session: 'complete', access: 'service', writes: true },
   verifyMfa: { method: 'POST', path: '/api/v1/session/mfa', keyed: false, session: 'mfa_pending', access: 'open', writes: false },
   verifySecurityKeyAssertion: { method: 'POST', path: '/api/v1/session/mfa/webauthn/verify', keyed: false, session: 'mfa_pending', access: 'open', writes: false },
+  waiveUseCaseRequirement: { method: 'POST', path: '/api/v1/fde/requirements/:requirementId/waiver', keyed: false, session: 'complete', access: 'service', writes: true },
   withdrawAppPublication: { method: 'POST', path: '/api/v1/studio/apps/:appId/publications/:publicationId/withdraw', keyed: false, session: 'complete', access: 'own', writes: true },
   withdrawBulkLoad: { method: 'POST', path: '/api/v1/actions/bulk-loads/:loadId/withdrawal', keyed: true, session: 'complete', access: { permission: 'mutation.propose' }, writes: true },
   withdrawConnectorShare: { method: 'POST', path: '/api/v1/connect/connectors/:connectorId/share/withdrawal', keyed: false, session: 'complete', access: { permission: 'connection.policy_authority' }, writes: true },
   withdrawFdeSystem: { method: 'DELETE', path: '/api/v1/fde/engagements/:engagementId/systems/:systemId', keyed: false, session: 'complete', access: { permission: 'fde.engage' }, writes: true },
   withdrawOntologyProposal: { method: 'POST', path: '/api/v1/ontology/proposals/:proposalId/withdraw', keyed: false, session: 'complete', access: { permission: 'ontology.propose' }, writes: true },
   withdrawTenantMigration: { method: 'POST', path: '/api/v1/tenant-migrations/:migrationId/withdraw', keyed: false, session: 'complete', access: { permission: 'org.migration.request' }, writes: true },
+  withdrawUseCaseRequirement: { method: 'POST', path: '/api/v1/fde/requirements/:requirementId/withdrawal', keyed: false, session: 'complete', access: 'service', writes: true },
 } as const;
 
 export interface Routes {
@@ -1067,8 +1074,10 @@ export interface Routes {
   addScopeMember: typeof m3.addScopeMember;
   addShortcut: typeof m39.addShortcut;
   addSkillFile: typeof m38.addSkillFile;
+  addUseCaseRequirement: typeof m12.addUseCaseRequirement;
   allocateSeatPool: typeof m27.allocateSeatPool;
   allowPersonalProvider: typeof m39.allowPersonalProvider;
+  amendUseCaseRequirement: typeof m12.amendUseCaseRequirement;
   anchorAssetModelNodes: typeof m8.anchorAssetModelNodes;
   anchorSpatialPlanEntities: typeof m8.anchorSpatialPlanEntities;
   answerConnectionSetupQuestion: typeof m20.answerConnectionSetupQuestion;
@@ -1157,6 +1166,7 @@ export interface Routes {
   confirmStageExit: typeof m12.confirmStageExit;
   confirmStateRule: typeof m8.confirmStateRule;
   confirmTotpEnrolment: typeof m28.confirmTotpEnrolment;
+  confirmUseCaseRequirements: typeof m12.confirmUseCaseRequirements;
   convertDraft: typeof m7.convertDraft;
   copyAiAgent: typeof m39.copyAiAgent;
   copyApp: typeof m34.copyApp;
@@ -1336,6 +1346,7 @@ export interface Routes {
   getRecheck: typeof m17.getRecheck;
   getRenderJob: typeof m8.getRenderJob;
   getReport: typeof m39.getReport;
+  getRequirementTrace: typeof m12.getRequirementTrace;
   getResidency: typeof m36.getResidency;
   getRevert: typeof m2.getRevert;
   getScanAuthorisation: typeof m11.getScanAuthorisation;
@@ -1377,6 +1388,7 @@ export interface Routes {
   linkMediaItem: typeof m13.linkMediaItem;
   listActionEventSubscriptions: typeof m2.listActionEventSubscriptions;
   listActionTypes: typeof m2.listActionTypes;
+  listAffectedRequirements: typeof m12.listAffectedRequirements;
   listAgentPools: typeof m10.listAgentPools;
   listAgentReleases: typeof m10.listAgentReleases;
   listAiAgents: typeof m39.listAiAgents;
@@ -2040,10 +2052,12 @@ export interface Routes {
   verifyIndustrialEndpoint: typeof m10.verifyIndustrialEndpoint;
   verifyMfa: typeof m28.verifyMfa;
   verifySecurityKeyAssertion: typeof m32.verifySecurityKeyAssertion;
+  waiveUseCaseRequirement: typeof m12.waiveUseCaseRequirement;
   withdrawAppPublication: typeof m34.withdrawAppPublication;
   withdrawBulkLoad: typeof m2.withdrawBulkLoad;
   withdrawConnectorShare: typeof m9.withdrawConnectorShareRoute;
   withdrawFdeSystem: typeof m12.withdrawFdeSystem;
   withdrawOntologyProposal: typeof m20.withdrawOntologyProposal;
   withdrawTenantMigration: typeof m36.withdrawTenantMigration;
+  withdrawUseCaseRequirement: typeof m12.withdrawUseCaseRequirement;
 }

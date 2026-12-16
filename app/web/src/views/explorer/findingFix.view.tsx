@@ -20,6 +20,7 @@ import { useToast } from '../../components/toast.component.tsx';
 import { useMutation } from '../../data/query.data.ts';
 import { plural } from '../../utils/format.util.ts';
 import { hrefWith } from '../../utils/href.util.ts';
+import { GateBanner, Requirements } from '../connect/requirements.view.tsx';
 import { QuestionCard } from '../connect/useCases.view.tsx';
 import { nextStepOf, undecided, type FindingFix, type NextKind, type NextStep, type Reader } from '../home/fix.view.ts';
 import { scanFixDescription, type ScanFinding } from '../home/scan.view.ts';
@@ -120,7 +121,7 @@ export function FindingNextStep({ findingId, scan, fix, reader, engagementId, on
   };
   const live = fix !== undefined && fix.status !== 'abandoned';
   const before = live ? fix.questions.filter((q) => q.phase === 'before_build') : [];
-  const figures = live ? fix.questions.filter((q) => q.phase === 'figure' && q.status === 'open') : [];
+  const figures = live ? fix.questions.filter((q) => (q.phase === 'figure' || q.phase === 'acceptance') && q.status === 'open') : [];
   const action = (() => {
     switch (step.kind) {
       case 'fix': return scan === undefined ? null
@@ -130,8 +131,8 @@ export function FindingNextStep({ findingId, scan, fix, reader, engagementId, on
       case 'build': return (
         <Button variant="primary" icon="play" pending={build.pending} blocked={build.blocked} onClick={async () => {
           const r = await build.run({ params: { useCaseId: fix!.id } });
-          if (r.ok) say('Building: it drafts each piece, tries it, and checks its figures with you');
-        }}>Build the fix</Button>);
+          if (r.ok) say('Building: it drafts each piece, tries it, and checks it with you');
+        }}>{fix!.status === 'blocked' ? 'Build it again' : 'Build the fix'}</Button>);
       case 'ask': return <Button variant="primary" icon="ask" onClick={onAsk}>Ask about it</Button>;
       case 'fixed': return onWatch !== undefined && !watching ? <Button onClick={onWatch}>Watch it, in case it comes back</Button> : null;
       default: return null;
@@ -156,12 +157,14 @@ export function FindingNextStep({ findingId, scan, fix, reader, engagementId, on
             }}>Stop it</Button> : null}
           </>}>
           {fix.failure !== null ? <Banner tone="danger" title="It stopped">{fix.failure}</Banner> : null}
+          <GateBanner u={fix} />
           {abandon.error !== undefined ? <ErrorMessage error={abandon.error} /> : null}
           {fix.plan !== null && fix.plan.gaps.length > 0 ? (
             <Banner tone="warn" title="What your systems do not hold">
               <ul className={styles.plainList}>{fix.plan.gaps.map((g, i) => <li key={i}><strong>{g.what}</strong>: {g.why}</li>)}</ul>
             </Banner>
           ) : null}
+          <Requirements u={fix} />
           {before.length > 0 ? (
             <div className={styles.stack}>
               <h3 className={styles.subheading}>What it asks</h3>
@@ -170,7 +173,7 @@ export function FindingNextStep({ findingId, scan, fix, reader, engagementId, on
           ) : null}
           {figures.length > 0 ? (
             <div className={styles.stack}>
-              <h3 className={styles.subheading}>Figures to check</h3>
+              <h3 className={styles.subheading}>Checks before anything is proposed</h3>
               <ol className={styles.plainList}>{figures.map((q) => <QuestionCard key={q.id} question={q} />)}</ol>
             </div>
           ) : null}

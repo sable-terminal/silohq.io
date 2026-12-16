@@ -28,6 +28,13 @@
 // stored on a system that has earned writes and declares an update; never a delete). An Action the system cannot yet
 // write is reported with why, never proposed. With no pipeline to check figures for, what was verified is proposed
 // straight away. An app drafted beside an Action carries its button once that Action is accepted.
+//
+// ENG-626: the requirements contract (requirements.service.ts). A compile also proposes the use case's requirements,
+// each with acceptance criteria, for a person to confirm before anything is built. A build names the requirements each
+// piece delivers; the platform records what it made for each and how each criterion was decided (its own checks, a
+// figure a person confirms, a person saying what was built does it), asking about figures and "does it do this?" in
+// one round. Nothing is proposed until the release gate passes: every mandatory requirement verified in this round,
+// withdrawn or waived; else the use case is blocked, saying by what.
 
 import { z } from 'zod';
 import { versionDefinition, WRITING_PROTOCOLS } from '../../contracts/actions/actionType.contract.ts';
@@ -40,17 +47,20 @@ import { callModel, outputSpec, parseOutput } from '../../contracts/model-gatewa
 import { getManifest, type ObjectTypeView } from '../../contracts/ontology/manifest.contract.ts';
 import { replayWatch } from '../../contracts/scheduler/cron.contract.ts';
 import { previewApp } from '../../contracts/studio/app.contract.ts';
-import { ANSWER_KINDS, BUILDING_BLOCKS, useCasePlan } from '../../contracts/fde-orchestrator/useCase.contract.ts';
+import { acceptanceCriterion, ANSWER_KINDS, BUILDING_BLOCKS, REQUIREMENT_KINDS, REQUIREMENT_PRIORITIES, useCasePlan } from '../../contracts/fde-orchestrator/useCase.contract.ts';
 import { pipelineDocument, pipelineStep, previewPipelineDocument } from '../../contracts/workspace/pipeline.contract.ts';
 import { searchBlocks } from '../../contracts/workspace/registry.contract.ts';
 import type { CallOptions } from '../../infra/serviceClient.infra.ts';
 import { inTransaction, type Queryable } from '../../infra/postgres.infra.ts';
 import type { FdeUseCase, FdeUseCaseQuestion } from '../../models/fde/index.model.ts';
-import { fdeUseCaseQuestionRepo, fdeUseCaseRepo } from '../../repos/fde/index.repo.ts';
+import { fdeRequirementLinkRepo, fdeRequirementRepo, fdeRequirementVersionRepo, fdeUseCaseQuestionRepo, fdeUseCaseRepo } from '../../repos/fde/index.repo.ts';
 import { uuidv7 } from '../../utils/id.util.ts';
 import { asPrincipal, recordEvent } from './deps.service.ts';
 import type { Evidence, NewProposal } from './proposals.service.ts';
 import { markingsOf, PARAMETER_OF, TaskFailure, type ModelUse, type RoleContext, type TaskOutcome, type WritableSource } from './roles.service.ts';
+import {
+  checkRequirements, computeGate, criteriaOf, ensureRequirements, isActive, proposeRequirements, recordBuild, refNumber, refOf, settle,
+} from './requirements.service.ts';
 import { queueUseCaseTask } from './useCases.service.ts';
 
 export const USE_CASE_TASKS: ReadonlySet<string> = new Set(['compile_use_case', 'build_use_case', 'present_use_case', 'propose_use_case_model']);
@@ -204,6 +214,14 @@ const COMPILE_INSTRUCTIONS = [
   'Never assume a business rule, a formula, a threshold, a period or who decides: ask. Each question is for a person who knows the business;',
   'its purpose says what the answer decides in what is built; make it as easy to answer as it can be (a choice, a number or yes or no where you can).',
   'Ask only what the names cannot tell you, and nothing about any record\'s values. At most twenty questions; mark a question not required only when a sensible default exists, and say the default in its purpose.',
+  'Write the requirements: what the use case must do, one requirement each, in the organisation\'s words. Each has a kind (objective: the outcome wanted;',
+  'functional: something it must do; constraint: a limit it must keep; non_functional: how well, how fresh, or who may see it; success_criterion: how the',
+  'person will know it worked), a statement, a source (quoted: in the person\'s own words, with quote their exact words from the question; data: found',
+  'in the vocabulary; assumed: your assumption, said as one), mandatory or optional (mandatory only for what the use case fails without), a concern',
+  '(business; security where it is about who may see or do something, or protecting information; administration where it is about settings, systems',
+  'or roles), and one to five acceptance criteria, each decided by build (Silo\'s own checks of what is built: it runs over the records, validates,',
+  'replays), figure (a person confirms a figure it computes: prefer this where a number shows it) or person (a person says what was built does it).',
+  'Write each criterion so it can be decided. In decidedBy, the numbers (from 1) of your questions whose answers decide it. Always at least one objective.',
 ].join('\n');
 
 const PLAN_OUTPUT = z.object({
@@ -214,6 +232,12 @@ const PLAN_OUTPUT = z.object({
     question: z.string().min(1).max(1000), purpose: z.string().min(1).max(1000), answerKind: z.enum(ANSWER_KINDS),
     options: z.array(z.string().min(1).max(200)).max(20), required: z.boolean(),
   })).max(20),
+  // ENG-626: optional, as the gateway checks the reply against the schema itself; with none, the person's words are the objective.
+  requirements: z.array(z.object({
+    kind: z.enum(REQUIREMENT_KINDS), statement: z.string().min(1).max(2000), source: z.enum(['quoted', 'data', 'assumed']), quote: z.string().max(2000).optional(),
+    priority: z.enum(REQUIREMENT_PRIORITIES), concern: z.enum(['business', 'security', 'administration']),
+    acceptance: z.array(acceptanceCriterion).max(5), decidedBy: z.array(z.int().min(1).max(20)).max(20).optional(),
+  })).max(30).optional(),
 });
 
 /** Every name a plan uses, checked: a type, a type's property, a link the principal can see, or (ENG-622) a registered block. */
@@ -246,16 +270,23 @@ async function compileUseCase(r: RoleContext): Promise<TaskOutcome> {
     const fresh = await fdeUseCaseRepo.findForUpdate(db, u.id);
     if (fresh?.status !== 'compiling') return;
     let ordinal = await fdeUseCaseQuestionRepo.nextOrdinal(db, u.id);
+    const asked: string[] = [];
     for (const q of output.questions) {
       // A choice needs its options; one without becomes free text.
       const kind = q.answerKind === 'choice' && q.options.length < 2 ? 'text' : q.answerKind;
-      await fdeUseCaseQuestionRepo.insert(db, {
+      const made = await fdeUseCaseQuestionRepo.insert(db, {
         id: uuidv7(), organisationId: u.organisationId, useCaseId: u.id, ordinal: ordinal++, phase: 'before_build', askedOf: u.requestedBy,
         question: q.question, purpose: q.purpose, answerKind: kind, options: (kind === 'choice' ? q.options : []) as never, figure: null, required: q.required,
       });
+      asked.push(made.id);
     }
-    const waiting = output.questions.some((q) => q.required);
-    await fdeUseCaseRepo.update(db, u.id, { plan: plan as never, status: waiting ? 'asking' : 'ready' });
+    // ENG-626: the requirements, proposed for the person to confirm: nothing is built until each is confirmed or withdrawn.
+    const requirements = checkRequirements(output.requirements ?? [], u.description);
+    await proposeRequirements(db, u, r.principal, requirements, asked);
+    await fdeUseCaseRepo.update(db, u.id, { plan: plan as never, status: 'asking' });
+    await recordEvent(db, { organisationId: u.organisationId, correlationId: r.task.id, event: 'fde_requirements_proposed', engagementId: r.e.id,
+      actor: { servicePrincipalId: r.principal }, resource: { type: 'fde_use_case', id: u.id },
+      detail: { requirements: requirements.length, mandatory: requirements.filter((x) => x.priority === 'mandatory').length, assumed: requirements.filter((x) => x.source === 'assumed').length } });
     if (output.questions.length > 0) {
       await recordEvent(db, { organisationId: u.organisationId, correlationId: r.task.id, event: 'fde_use_case_question_asked', engagementId: r.e.id,
         actor: { servicePrincipalId: r.principal }, resource: { type: 'fde_use_case', id: u.id }, detail: { questions: output.questions.length, phase: 'before_build' } });
@@ -296,11 +327,18 @@ const BUILD_INSTRUCTIONS = [
   '- on one object type, the records to watch as conditions on its properties by name (each: equal, not_equal, below, at_most, above or at_least a value;',
   '  for a property with listed values, one of them exactly as the vocabulary lists it; all must hold), how often to look (daily or weekly), and whether to',
   '  tell people whenever any record matches (any) or only when the records that match change (changes). A Cron only tells people: it never changes a record.',
+  'The requirements (the documentation entry "The requirements") are what must be delivered. Each pipeline, app, Action and Cron names in implements the',
+  'requirements it delivers (REQ-001 and so on); the types and links, in modelImplements. Every mandatory requirement must be delivered by something you',
+  'draft. Where a requirement has a figure criterion, give its pipeline a figure that decides it, naming the requirement in checks.',
 ].join('\n');
 
 const FIGURE = z.object({
   measure: z.string().min(1).max(300), fn: z.enum(['count', 'sum', 'avg', 'min', 'max']), column: z.string().min(1).max(100).optional(),
+  /** ENG-626: the requirement whose figure criterion it decides. */
+  checks: z.string().max(20).optional(),
 });
+/** ENG-626: the requirements a piece delivers (REQ-001 …). */
+const IMPLEMENTS = z.array(z.string().min(1).max(20)).max(10).optional();
 const DRAFT = z.object({
   name: z.string().min(1).max(200), purpose: z.string().min(1).max(1000),
   inputs: z.array(z.object({
@@ -309,10 +347,12 @@ const DRAFT = z.object({
   })).min(1).max(5),
   steps: z.array(pipelineStep).max(50),
   figures: z.array(FIGURE).max(5),
+  implements: IMPLEMENTS,
 });
 const APP = z.object({
   name: z.string().min(1).max(200), purpose: z.string().min(1).max(1000), objectType: z.string().min(1).max(200),
   columns: z.array(z.string().min(1).max(200)).max(6), measure: z.string().min(1).max(200).optional(), action: z.string().min(1).max(63).optional(),
+  implements: IMPLEMENTS,
 });
 const ACTION = z.object({
   name: z.string().regex(/^[a-z][a-z0-9_]{0,62}$/), displayName: z.string().min(1).max(200), purpose: z.string().min(1).max(1000),
@@ -321,6 +361,7 @@ const ACTION = z.object({
     property: z.string().min(1).max(200), from: z.enum(['person', 'fixed']), value: z.union([z.string().min(1).max(200), z.number(), z.boolean()]).optional(),
   })).min(1).max(10),
   tell: z.boolean(),
+  implements: IMPLEMENTS,
 });
 /** ENG-610: a Cron that tells people when records of a type meet conditions on its properties; it never changes a record. */
 const CRON = z.object({
@@ -331,6 +372,7 @@ const CRON = z.object({
   })).min(1).max(5),
   cadence: z.enum(['daily', 'weekly']),
   tell: z.enum(['any', 'changes']),
+  implements: IMPLEMENTS,
 });
 // Each part optional, as the gateway checks the reply against the schema itself (a default is not a schema keyword it keeps).
 /** ENG-612: an object type for records a system holds that the model lacks, and a link between types by a key a system declares. */
@@ -352,14 +394,40 @@ const BUILD_OUTPUT = z.object({
   crons: z.array(CRON).max(3).optional(),
   types: z.array(TYPE).max(4).optional(),
   links: z.array(LINK).max(6).optional(),
+  modelImplements: IMPLEMENTS,
 });
 type Build = {
   pipelines: z.infer<typeof DRAFT>[]; apps: z.infer<typeof APP>[]; actions: z.infer<typeof ACTION>[]; crons: z.infer<typeof CRON>[];
-  types: z.infer<typeof TYPE>[]; links: z.infer<typeof LINK>[];
+  types: z.infer<typeof TYPE>[]; links: z.infer<typeof LINK>[]; modelImplements: string[];
 };
 const whole = (o: z.infer<typeof BUILD_OUTPUT>): Build => ({
   pipelines: o.pipelines ?? [], apps: o.apps ?? [], actions: o.actions ?? [], crons: o.crons ?? [], types: o.types ?? [], links: o.links ?? [],
+  modelImplements: o.modelImplements ?? [],
 });
+
+/** ENG-626: the requirements each piece names: a pipeline by its place among the drafts, the model by modelImplements, the rest by their drafts. */
+function implementsOf(output: Build, pieces: readonly Piece[]): Map<string, readonly string[]> {
+  const out = new Map<string, readonly string[]>();
+  for (const [i, p] of pieces.entries()) {
+    const named = p.kind === 'pipeline' ? output.pipelines[i]?.implements
+      : p.kind === 'model' ? output.modelImplements
+        : ((p.payload as { draft?: { implements?: string[] } } | null | undefined)?.draft?.implements);
+    out.set(p.name, named ?? []);
+  }
+  return out;
+}
+
+/** The requirements, as the build reads them: each live one, its kind, priority, statement and criteria. */
+async function requirementsDocumentation(r: RoleContext, useCaseId: string): Promise<{ title: string; text: string }> {
+  return tx(r, async (db) => {
+    const latest = new Map((await fdeRequirementVersionRepo.latestForUseCase(db, useCaseId)).map((v) => [v.requirementId, v]));
+    const live = (await fdeRequirementRepo.listForUseCase(db, useCaseId)).filter((x) => isActive(x.status));
+    return { title: 'The requirements', text: JSON.stringify(live.map((x) => {
+      const v = latest.get(x.id)!;
+      return { ref: refOf(x.ref), kind: x.kind, priority: x.priority, statement: v.statement, acceptance: criteriaOf(v).map((c, i) => `${i + 1}. ${c.criterion} (decided by ${c.check})`) };
+    })).slice(0, 20_000) };
+  });
+}
 export type TypeDraft = z.infer<typeof TYPE>;
 export type LinkDraft = z.infer<typeof LINK>;
 type Draft = z.infer<typeof DRAFT>;
@@ -398,17 +466,85 @@ async function figureOf(r: RoleContext, document: Document, figure: z.infer<type
   return out.rows[0]![0] as number | string | boolean | null;
 }
 
+/** ENG-626: a use case made before the contract: its objective proposed for its person to confirm, and it waits for them. */
+async function askFirst(r: RoleContext, u: FdeUseCase): Promise<boolean> {
+  return tx(r, async (db) => {
+    if (await ensureRequirements(db, u, r.principal)) return true;
+    await fdeUseCaseRepo.update(db, u.id, { status: 'asking' });
+    return false;
+  });
+}
+
+/**
+ * The confirming round (ENG-626): each figure put to a person, tied to the requirement criterion it decides (the one it
+ * names, else one its pipeline delivers that a figure decides); and, for each criterion a person decides, "does what
+ * was built do this?", where something was built for it. How many were asked.
+ */
+async function askConfirming(db: Queryable, u: FdeUseCase, round: number, pieces: readonly Piece[],
+  figures: readonly { piece: Piece; measure: string; value: number | string | boolean | null; checks?: string | undefined }[]): Promise<number> {
+  const live = (await fdeRequirementRepo.listForUseCase(db, u.id)).filter((x) => isActive(x.status) && x.status !== 'proposed');
+  const latest = new Map((await fdeRequirementVersionRepo.latestForUseCase(db, u.id)).map((v) => [v.requirementId, v]));
+  const links = (await fdeRequirementLinkRepo.listForUseCase(db, u.id)).filter((l) => l.kind === 'implemented_by' && l.round === round);
+  const used = new Set<string>();
+  const decides = (pieceName: string, checks: string | undefined): { requirementId: string; criterion: number } | null => {
+    const named = checks === undefined ? undefined : refNumber(checks);
+    const candidates = named !== undefined ? live.filter((x) => x.ref === named) : live.filter((x) => links.some((l) => l.requirementId === x.id && l.piece === pieceName));
+    for (const x of candidates) {
+      const i = criteriaOf(latest.get(x.id)!).findIndex((c, n) => c.check === 'figure' && !used.has(`${x.id}:${n + 1}`));
+      if (i >= 0) {
+        used.add(`${x.id}:${i + 1}`);
+        return { requirementId: x.id, criterion: i + 1 };
+      }
+    }
+    return null;
+  };
+  let ordinal = await fdeUseCaseQuestionRepo.nextOrdinal(db, u.id);
+  let asked = 0;
+  for (const f of figures) {
+    const decided = decides(f.piece.name, f.checks);
+    await fdeUseCaseQuestionRepo.insert(db, {
+      id: uuidv7(), organisationId: u.organisationId, useCaseId: u.id, ordinal: ordinal++, phase: 'figure', askedOf: u.requestedBy,
+      question: `${f.piece.name}: Silo works out ${f.measure} as ${f.value === null ? 'nothing (empty)' : String(f.value)}. Is that right?`.slice(0, 1000),
+      purpose: 'Confirming a figure you know is how the pipeline is checked against the business before it is proposed. If it is wrong, say what it should be or how it is worked out.',
+      answerKind: 'yes_no', options: [] as never, figure: { pipeline: f.piece.name, measure: f.measure, value: f.value, round } as never, required: true,
+      round, requirementId: decided?.requirementId ?? null, criterion: decided?.criterion ?? null,
+    });
+    asked++;
+  }
+  const byName = new Map(pieces.map((p) => [p.name, p]));
+  for (const x of live) {
+    const made = [...new Set(links.filter((l) => l.requirementId === x.id).map((l) => l.piece!))].map((n) => byName.get(n)).filter((p): p is Piece => p?.status === 'verified');
+    if (made.length === 0) continue;
+    const v = latest.get(x.id)!;
+    const built = made.map((p) => `${p.name}${p.summary ? ` (${p.summary})` : p.kind === 'pipeline' ? ` (a pipeline giving ${p.rows ?? 0} rows)` : ''}`).join('; ');
+    for (const [i, c] of criteriaOf(v).entries()) {
+      if (c.check !== 'person') continue;
+      await fdeUseCaseQuestionRepo.insert(db, {
+        id: uuidv7(), organisationId: u.organisationId, useCaseId: u.id, ordinal: ordinal++, phase: 'acceptance', askedOf: u.requestedBy,
+        question: `${refOf(x.ref)}: ${c.criterion} Does what Silo built do this?`.slice(0, 1000),
+        purpose: `${v.statement} Built for it: ${built}. If it does not, say what is missing or wrong.`.slice(0, 1000),
+        answerKind: 'yes_no', options: [] as never, figure: null, required: true, round, requirementId: x.id, criterion: i + 1,
+      });
+      asked++;
+    }
+  }
+  return asked;
+}
+
 const answerText = (q: FdeUseCaseQuestion): string => (q.answer === null ? '' : typeof q.answer === 'string' ? q.answer : JSON.stringify(q.answer));
 
 async function buildUseCase(r: RoleContext): Promise<TaskOutcome> {
   const u = await useCaseOf(r);
   if (u.status !== 'building') return { proposals: [] };
+  // ENG-626: a use case made before the contract has its objective put to its person first.
+  if (!await askFirst(r, u)) return { proposals: [] };
   const manifest = await readManifest(r);
   const questions = await tx(r, (db) => fdeUseCaseQuestionRepo.listForUseCase(db, u.id));
   const plan = u.plan as Plan;
   const documentation = [
     { title: 'The use case', text: u.description },
     { title: 'The plan', text: JSON.stringify({ summary: plan.summary, blocks: plan.blocks, gaps: plan.gaps }).slice(0, 20_000) },
+    await requirementsDocumentation(r, u.id),
     // Answers are the people's statements; a figure question's own value never goes to the model, only what the person said of it.
     ...questions.filter((q) => q.status === 'answered').slice(0, 90).map((q) => ({
       title: q.phase === 'figure' ? `A person on the figure "${(q.figure as { measure: string }).measure}"` : `Asked: ${q.question}`.slice(0, 200),
@@ -440,14 +576,14 @@ async function buildUseCase(r: RoleContext): Promise<TaskOutcome> {
   }
   const pieces = checked.pieces;
   // Each figure computed by the pipeline itself, for a person to confirm.
-  const figures: { piece: Piece; measure: string; value: number | string | boolean | null }[] = [];
+  const figures: { piece: Piece; measure: string; value: number | string | boolean | null; checks?: string | undefined }[] = [];
   for (const [i, draft] of output.pipelines.entries()) {
     const piece = pieces[i]!;
     if (piece.status !== 'verified') continue;
     const asked = [];
     for (const f of draft.figures) {
       const value = await figureOf(r, piece.document!, f);
-      if (value !== undefined) asked.push({ piece, measure: f.measure, value });
+      if (value !== undefined) asked.push({ piece, measure: f.measure, value, checks: f.checks });
     }
     figures.push(...(asked.length > 0 ? asked : [{ piece, measure: 'rows it gives', value: piece.rows }]));
   }
@@ -456,8 +592,11 @@ async function buildUseCase(r: RoleContext): Promise<TaskOutcome> {
   await tx(r, async (db) => {
     const fresh = await fdeUseCaseRepo.findForUpdate(db, u.id);
     if (fresh?.status !== 'building') return;
+    // ENG-626: what was made for each requirement, and each criterion Silo's own checks decide.
+    await recordBuild(db, fresh, round, pieces, implementsOf(output, pieces));
     const verified = pieces.filter((p) => p.status === 'verified');
     if (verified.length === 0) {
+      await settle(db, fresh, round, pieces);
       await fdeUseCaseRepo.update(db, u.id, {
         build: { pieces, round } as never, status: 'failed',
         failure: (pieces.length === 0 ? 'the build drafted nothing to build'
@@ -465,25 +604,18 @@ async function buildUseCase(r: RoleContext): Promise<TaskOutcome> {
       });
       return;
     }
-    if (figures.length === 0) {
-      // No pipeline whose figures a person checks: the apps and Actions verified are proposed now (each is decided on its own).
+    const asked = await askConfirming(db, fresh, round, pieces, figures);
+    await settle(db, fresh, round, pieces);
+    if (asked === 0) {
+      // Nothing for a person to check: what was verified goes to the gate now.
       await fdeUseCaseRepo.update(db, u.id, { build: { pieces, round } as never, status: 'presenting' });
       await queueUseCaseTask(db, r.e, u.id, 'present_use_case');
       return;
     }
-    let ordinal = await fdeUseCaseQuestionRepo.nextOrdinal(db, u.id);
-    for (const f of figures) {
-      await fdeUseCaseQuestionRepo.insert(db, {
-        id: uuidv7(), organisationId: u.organisationId, useCaseId: u.id, ordinal: ordinal++, phase: 'figure', askedOf: u.requestedBy,
-        question: `${f.piece.name}: Silo works out ${f.measure} as ${f.value === null ? 'nothing (empty)' : String(f.value)}. Is that right?`,
-        purpose: 'Confirming a figure you know is how the pipeline is checked against the business before it is proposed. If it is wrong, say what it should be or how it is worked out.',
-        answerKind: 'yes_no', options: [] as never, figure: { pipeline: f.piece.name, measure: f.measure, value: f.value, round } as never, required: true,
-      });
-    }
     await fdeUseCaseRepo.update(db, u.id, { build: { pieces, round } as never, status: 'confirming' });
     await recordEvent(db, { organisationId: u.organisationId, correlationId: r.task.id, event: 'fde_use_case_question_asked', engagementId: r.e.id,
       actor: { servicePrincipalId: r.principal }, resource: { type: 'fde_use_case', id: u.id },
-      detail: { questions: figures.length, phase: 'figure', verified: verified.length, failed: pieces.length - verified.length } });
+      detail: { questions: asked, phase: 'figure', verified: verified.length, failed: pieces.length - verified.length } });
   });
   return { proposals: [], modelUse: use };
 }
@@ -999,14 +1131,18 @@ export async function markModelPresented(db: Queryable, useCaseId: string, propo
 async function presentUseCase(r: RoleContext): Promise<TaskOutcome> {
   const u = await useCaseOf(r);
   if (u.status !== 'presenting') return { proposals: [] };
+  if (!await askFirst(r, u)) return { proposals: [] };
   const questions = await tx(r, (db) => fdeUseCaseQuestionRepo.listForUseCase(db, u.id));
   const pieces = ((u.build as { pieces?: Piece[] }).pieces ?? []);
   const proposals: NewProposal[] = [];
+  // ENG-626: the pieces that still hold now, checked again; the rest failed, for the gate.
+  const held = new Set(pieces.filter((p) => p.kind === 'model' && p.status === 'verified').map((p) => p.name));
   const answered = questions.filter((q) => q.status === 'answered');
   for (const piece of pieces.filter((p) => p.status === 'verified' && (p.kind ?? 'pipeline') === 'pipeline' && p.document !== null)) {
     // Run again: what is proposed is what the data supports now.
     const out = await preview(r, piece.document!);
     if (out.failedStep !== null) continue;
+    held.add(piece.name);
     const round = (u.build as { round?: number }).round;
     const confirmed = answered.filter((q) => q.phase === 'figure' && (q.figure as { pipeline: string; round?: number }).pipeline === piece.name
       && (q.figure as { round?: number }).round === round);
@@ -1022,10 +1158,6 @@ async function presentUseCase(r: RoleContext): Promise<TaskOutcome> {
       markings: await markingsOf(r, { objectTypes: piece.objectTypeIds }),
     });
   }
-  // ENG-612: the model change is the ontology principal's to put on a branch and propose (49.3): queued for it.
-  if (pieces.some((p) => p.kind === 'model' && p.status === 'verified')) {
-    await tx(r, (db) => queueUseCaseTask(db, r.e, u.id, 'propose_use_case_model', 'ontology'));
-  }
   // D416: Actions and apps, each checked again against the ontology and the systems as they are now.
   const statement: Evidence = { type: 'organisation_statement', useCaseId: u.id, questionIds: answered.filter((q) => q.phase === 'before_build').map((q) => q.id), figuresConfirmed: [] };
   const later = pieces.filter((p) => p.status === 'verified' && (p.kind === 'action' || p.kind === 'app' || p.kind === 'cron'));
@@ -1038,6 +1170,7 @@ async function presentUseCase(r: RoleContext): Promise<TaskOutcome> {
       const draft = (piece.payload as { draft: ActionDraft }).draft;
       const out = resolveAction(draft, manifest, sources);
       if ('failure' in out) continue;
+      held.add(piece.name);
       proposed.set(draft.name, draft.objectType);
       const names = [...new Set(sources.filter((s) => out.connectionIds.includes(s.connection.id)).map((s) => s.name))];
       proposals.push({
@@ -1057,6 +1190,7 @@ async function presentUseCase(r: RoleContext): Promise<TaskOutcome> {
       const connections = [...new Set(type.contributingObjects.map((c) => c.connectionId))];
       const live = await Promise.all(connections.map((connectionId) => r.deps.services.call(getConnection, { params: { connectionId } }, as(r)).then((c) => c.status === 'active', () => false)));
       if (live.some((x) => !x)) continue;
+      held.add(piece.name);
       proposals.push({
         kind: 'cron_notify',
         payload: {
@@ -1078,6 +1212,7 @@ async function presentUseCase(r: RoleContext): Promise<TaskOutcome> {
       const draft = (piece.payload as { draft: AppDraft }).draft;
       const again = await verifyApp(r, draft, manifest, proposed);
       if (again.status !== 'verified') continue;
+      held.add(piece.name);
       const built = again.payload as { template: string; bindings: Record<string, unknown>; definition: unknown; ontologyVersion: number; actionPiece?: string; widgets: number; available: number; markings: string[] };
       proposals.push({
         kind: 'studio_app',
@@ -1091,7 +1226,26 @@ async function presentUseCase(r: RoleContext): Promise<TaskOutcome> {
       });
     }
   }
-  return { proposals };
+  // ENG-626: the release gate, over the contract as it stands and the pieces as they are now. Refused, nothing is
+  // proposed and the use case is blocked, saying by what.
+  const round = (u.build as { round?: number }).round ?? 1;
+  const now = pieces.map((p): Piece => (p.status === 'verified' && !held.has(p.name)
+    ? { ...p, status: 'failed', failure: 'it no longer held on the data and systems when it came to be proposed' } : p));
+  const passed = await tx(r, async (db) => {
+    const fresh = await fdeUseCaseRepo.findForUpdate(db, u.id);
+    if (fresh?.status !== 'presenting') return false;
+    await recordBuild(db, fresh, round, now, undefined);
+    await settle(db, fresh, round, now);
+    const gate = await computeGate(db, fresh, round, now, (g, blockers) => recordEvent(db, {
+      organisationId: u.organisationId, correlationId: r.task.id, event: 'fde_release_gate_evaluated', engagementId: r.e.id, actor: 'orchestrator',
+      resource: { type: 'fde_use_case', id: u.id }, detail: { outcome: g.outcome, round, blockers },
+    }));
+    if (gate.outcome !== 'passed') return false;
+    // ENG-612: the model change is the ontology principal's to put on a branch and propose (49.3): queued for it.
+    if (pieces.some((p) => p.kind === 'model' && p.status === 'verified')) await queueUseCaseTask(db, r.e, u.id, 'propose_use_case_model', 'ontology');
+    return true;
+  });
+  return { proposals: passed ? proposals : [] };
 }
 
 export const USE_CASE_TASK_RUNNERS: Readonly<Record<string, (r: RoleContext) => Promise<TaskOutcome>>> = {

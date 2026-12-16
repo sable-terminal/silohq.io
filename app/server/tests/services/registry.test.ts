@@ -287,7 +287,11 @@ describe('a developer\'s block, found and used (ENG-622)', () => {
     await step();
     const readIt = () => r.gateway.call(uc.getUseCase, { params: { useCaseId: described.id } }, asRoot());
     const planned = await readIt();
-    assert.equal(planned.status, 'ready', planned.failure ?? '');
+    assert.equal(planned.status, 'asking', planned.failure ?? '');
+    // ENG-626: what it must do, confirmed before it is built.
+    const confirmed = await r.gateway.call(uc.confirmUseCaseRequirements, { params: { useCaseId: described.id },
+      body: { requirements: planned.requirements.map((x) => ({ id: x.id, version: x.version })) } }, asRoot());
+    assert.equal(confirmed.status, 'ready');
     assert.deepEqual(planned.plan!.blocks[1]!.uses, ['units_share'], 'a registered block is a name the plan may use');
     assert.deepEqual(planned.plan!.gaps, []);
     const compileSent = JSON.stringify(r.modelRequests[asked]!.body);

@@ -15,7 +15,7 @@ const columns = {
   organisationId: column.uuid(),
   useCaseId: column.uuid(),
   ordinal: column.int4({ gte: 1, lte: 500 }),
-  phase: z.enum(['before_build', 'figure']),
+  phase: z.enum(['before_build', 'figure', 'acceptance']),
   askedOf: column.uuid(),
   question: column.text({ nonBlank: true }),
   purpose: column.text({ nonBlank: true }),
@@ -27,6 +27,9 @@ const columns = {
   answer: column.json().nullable(),
   answeredBy: column.uuid().nullable(),
   answeredAt: column.timestamptz().nullable(),
+  round: column.int4({ gte: 1 }).nullable(),
+  requirementId: column.uuid().nullable(),
+  criterion: column.int4({ gte: 1, lte: 10 }).nullable(),
   createdAt: column.timestamptz(),
   updatedAt: column.timestamptz(),
 };
@@ -52,6 +55,9 @@ export const newFdeUseCaseQuestionSchema = z.strictObject({
   answer: columns.answer.exactOptional(),
   answeredBy: columns.answeredBy.exactOptional(),
   answeredAt: columns.answeredAt.exactOptional(),
+  round: columns.round.exactOptional(),
+  requirementId: columns.requirementId.exactOptional(),
+  criterion: columns.criterion.exactOptional(),
   createdAt: columns.createdAt.exactOptional(),
   updatedAt: columns.updatedAt.exactOptional(),
 }) satisfies z.ZodType<NewFdeUseCaseQuestion>;

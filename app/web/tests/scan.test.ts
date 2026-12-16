@@ -38,7 +38,7 @@ describe('a finding\'s next step (ENG-561)', () => {
   const piece = (proposalStatus: string | null, status: 'verified' | 'failed' = 'verified') =>
     ({ name: `p${proposalStatus}`, kind: 'action', status, proposalId: proposalStatus === null ? null : 'b0000000-0000-4000-8000-000000000001', proposalStatus }) as unknown as FindingFix['pieces'][number];
   const fix = (status: FindingFix['status'], extra: Partial<FindingFix> = {}): FindingFix =>
-    ({ id: 'c0000000-0000-4000-8000-000000000001', status, requestedBy: me, questions: [], pieces: [], failure: null, ...extra }) as FindingFix;
+    ({ id: 'c0000000-0000-4000-8000-000000000001', status, requestedBy: me, questions: [], pieces: [], requirements: [], gate: null, failure: null, ...extra }) as FindingFix;
 
   test('none yet: have it fixed, if the reader may ask the AI FDE; else ask about it', () => {
     assert.deepEqual([nextStepOf(undefined, reader()).kind, nextStepOf(undefined, reader()).label], ['fix', 'Have it fixed']);
@@ -53,6 +53,13 @@ describe('a finding\'s next step (ENG-561)', () => {
     assert.deepEqual([theirs.kind, theirs.label, theirs.yours], ['wait', 'Waiting for Ben', false]);
     const requester = nextStepOf(fix('asking', { questions: [question('before_build', them)] }), reader());
     assert.equal(requester.kind, 'answer', 'the person who asked for the fix may answer any of its questions');
+    // ENG-626: what the fix must do, confirmed by who asked for it before it is built; a fix held back by the release check says so.
+    const requirement = { id: 'd0000000-0000-4000-8000-000000000001', status: 'proposed' } as unknown as FindingFix['requirements'][number];
+    const toConfirm = nextStepOf(fix('asking', { requirements: [requirement] }), reader());
+    assert.deepEqual([toConfirm.kind, toConfirm.label, toConfirm.yours], ['answer', 'Confirm what it must do (1)', true]);
+    assert.deepEqual(nextStepOf(fix('asking', { requestedBy: them, requirements: [requirement] }), reader()).label, 'Waiting for Ben');
+    assert.deepEqual([nextStepOf(fix('blocked'), reader()).kind, nextStepOf(fix('blocked'), reader()).label], ['build', 'Held back: see why']);
+    assert.equal(nextStepOf(fix('blocked', { requestedBy: them }), reader()).yours, false);
   });
 
   test('built by who asked for it; figures checked; Silo\'s own work said as waiting', () => {

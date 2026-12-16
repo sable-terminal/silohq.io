@@ -28,8 +28,8 @@ import { asPrincipal, type Context, type FdeDeps } from './deps.service.ts';
 
 export type Decision = 'accept' | 'reject' | 'defer';
 
-/** The record an applied proposal created or changed, as its fde_proposal_targets column. */
-export interface Applied { column: string; id: string }
+/** The record an applied proposal created or changed, as its fde_proposal_targets column, and (ENG-626) its version where it has one. */
+export interface Applied { column: string; id: string; version?: number | undefined }
 
 type Payload = Record<string, unknown>;
 
@@ -73,9 +73,9 @@ export async function applyDecision(deps: FdeDeps, ctx: Context, e: FdeEngagemen
       const type = await deps.services.call(proposeActionType, { body: {
         apiName: String(edited['apiName']), displayName: String(edited['displayName']), owningScopeId: String(edited['owningScopeId']),
       } }, { ...call, idempotencyKey: `fde.${p.id}.type` });
-      await deps.services.call(publishActionTypeVersion, { params: { actionTypeId: type.id }, body: edited['definition'] as never },
+      const published = await deps.services.call(publishActionTypeVersion, { params: { actionTypeId: type.id }, body: edited['definition'] as never },
         { ...call, idempotencyKey: `fde.${p.id}.version` });
-      return { column: 'actionTypeId', id: type.id };
+      return { column: 'actionTypeId', id: type.id, version: published.current?.version };
     }
 
     case 'connector_manifest':
@@ -118,7 +118,7 @@ export async function applyDecision(deps: FdeDeps, ctx: Context, e: FdeEngagemen
         name: String(edited['name']), generatedBy: 'ai_fde', template: template === undefined ? undefined as never
           : { name: String(template) as never, bindings: bindings as never },
       } }, { ...call, idempotencyKey: `fde.${p.id}.app` });
-      return { column: 'appId', id: created.app.id };
+      return { column: 'appId', id: created.app.id, version: created.draft.version };
     }
 
     case 'cron_notify': {
@@ -141,7 +141,8 @@ export async function applyDecision(deps: FdeDeps, ctx: Context, e: FdeEngagemen
         name: String(edited['name']), subject: { objectSetId }, trigger: { schedule: String(edited['schedule']) },
         condition: edited['condition'] as never, actions: [{ kind: 'notify', recipients: (edited['recipients'] ?? []) as string[] }],
       } }, { ...call, idempotencyKey: `fde.${p.id}.cron` });
-      return { column: 'automationId', id: cron.id };
+      // A Cron is one version, fixed when it is made (ENG-623).
+      return { column: 'automationId', id: cron.id, version: 1 };
     }
 
     case 'object_view_layout': {
@@ -199,7 +200,8 @@ export async function applyDecision(deps: FdeDeps, ctx: Context, e: FdeEngagemen
       const manifest = await deps.services.call(getManifest, { query: {} }, call);
       const apiName = String(edited['apiName']);
       const made = p.kind === 'object_type' ? manifest.objectTypes.find((t) => t.apiName === apiName) : manifest.linkTypes.find((l) => l.apiName === apiName);
-      return made === undefined ? undefined : { column: p.kind === 'object_type' ? 'objectTypeId' : 'linkTypeId', id: made.id };
+      // Its version: the ontology version it was merged in.
+      return made === undefined ? undefined : { column: p.kind === 'object_type' ? 'objectTypeId' : 'linkTypeId', id: made.id, version: manifest.version.sequence };
     }
 
     case 'resolution_pair': {
@@ -243,7 +245,7 @@ export async function applyDecision(deps: FdeDeps, ctx: Context, e: FdeEngagemen
       if (decision === 'reject') return undefined;
       const created = await deps.services.call(createPipeline, { body: { name: String(edited['name']).slice(0, 200), document: edited['document'] as never } },
         { ...call, idempotencyKey: `fde.${p.id}.pipeline` });
-      return { column: 'pipelineId', id: created.id };
+      return { column: 'pipelineId', id: created.id, version: created.version };
     }
 
     default:

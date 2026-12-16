@@ -19,6 +19,10 @@ export const FDE_EVENTS = [
   // D325: a use case described, a question put to a person and answered, a build asked for, what it built presented, abandoned.
   'fde_use_case_described', 'fde_use_case_question_asked', 'fde_use_case_question_answered', 'fde_use_case_build_requested',
   'fde_use_case_presented', 'fde_use_case_abandoned',
+  // ENG-626: the requirements contract: requirements proposed, confirmed, added, amended, withdrawn and waived; each
+  // release gate the platform computed; and an accepted piece recorded as the artefact version that delivers them.
+  'fde_requirements_proposed', 'fde_requirement_confirmed', 'fde_requirement_added', 'fde_requirement_amended',
+  'fde_requirement_withdrawn', 'fde_requirement_waived', 'fde_release_gate_evaluated', 'fde_requirement_delivered',
 ] as const;
 export type FdeEvent = (typeof FDE_EVENTS)[number];
 

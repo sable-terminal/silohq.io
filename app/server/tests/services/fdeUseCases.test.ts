@@ -9,6 +9,11 @@
 // as its evidence; accepted, it is saved as the person who accepted it. And (D416) what people then do with it: an
 // app that tracks it, previewed in Studio and proposed, and an Action that fixes it, checked as its own checks would
 // take it: one whose system has not earned writes is reported with why, never proposed, and not sent back to the model.
+// ENG-626: the requirements contract: requirements proposed with the plan (a quote the person's words do not hold is an
+// assumption), confirmed by a person before anything is built; a figure tied to the criterion it decides; a mandatory
+// requirement left failed keeps the use case blocked, with nothing proposed, until someone who may waives it; a
+// withdrawal without authority refused; the database's own rules; an accepted piece found again from its artefact, with
+// the checks to run again, after a change months later.
 
 import assert from 'node:assert/strict';
 import { after, before, describe, test } from 'node:test';
@@ -50,6 +55,12 @@ const step = () => orchestrator.step(r.cell.org, engagementId);
 const read = () => gateway.call(uc.getUseCase, { params: { useCaseId } }, asRoot());
 const answer = (questionId: string, value: string | number | boolean, as = asRoot()) =>
   gateway.call(uc.answerUseCaseQuestion, { params: { questionId }, body: { answer: value } }, as);
+/** ENG-626: every requirement still proposed, confirmed as it stands. */
+const confirmAll = async (id: string) => {
+  const u = await gateway.call(uc.getUseCase, { params: { useCaseId: id } }, asRoot());
+  const proposed = u.requirements.filter((x) => x.status === 'proposed');
+  return proposed.length === 0 ? u : gateway.call(uc.confirmUseCaseRequirements, { params: { useCaseId: id }, body: { requirements: proposed.map((x) => ({ id: x.id, version: x.version })) } }, asRoot());
+};
 
 const PLAN = {
   summary: 'Units ordered from each supplier, to plan restocking.',
@@ -61,6 +72,14 @@ const PLAN = {
   questions: [
     { question: 'Which orders count towards a supplier\'s units?', purpose: 'Decides which orders are totalled.', answerKind: 'choice', options: ['Every order', 'Only delivered orders'], required: true },
     { question: 'Below how many units should a supplier be left out?', purpose: 'Leaves out small suppliers; default none.', answerKind: 'number', options: [], required: false },
+  ],
+  requirements: [
+    { kind: 'objective', statement: 'Each supplier\'s units ordered, and its share of all units, to plan restocking', source: 'quoted', quote: 'what share of all  units is that',
+      priority: 'mandatory', concern: 'business', acceptance: [{ criterion: 'The units ordered in all match what the business knows', check: 'figure' }], decidedBy: [1, 2] },
+    { kind: 'constraint', statement: 'Only the orders the business counts are totalled', source: 'assumed', quote: 'ignored for an assumption', priority: 'optional', concern: 'business',
+      acceptance: [], decidedBy: [1] },
+    { kind: 'success_criterion', statement: 'Restocking is planned from it each week', source: 'quoted', quote: 'plan restocking every week', priority: 'optional', concern: 'business',
+      acceptance: [{ criterion: 'The restocking plan uses it', check: 'person' }] },
   ],
 };
 
@@ -143,6 +162,15 @@ describe('the AI FDE compiles a use case, asking people what it cannot know (D32
       ['before_build', 'choice', true, r.root.membershipId], ['before_build', 'number', false, r.root.membershipId],
     ]);
     assert.deepEqual(u.plan!.gaps.map((g) => g.what), ['order.margin'], 'a name the ontology lacks is a gap, never assumed');
+    // ENG-626: the requirements, proposed: a quote the person's words hold stays quoted (spacing aside); one they do not is an assumption.
+    assert.deepEqual(u.requirements.map((x) => [x.ref, x.kind, x.priority, x.source, x.status, x.version]), [
+      ['REQ-001', 'objective', 'mandatory', 'quoted', 'proposed', 1], ['REQ-002', 'constraint', 'optional', 'assumed', 'proposed', 1],
+      ['REQ-003', 'success_criterion', 'optional', 'assumed', 'proposed', 1],
+    ]);
+    assert.equal(u.requirements[0]!.quote, 'what share of all  units is that');
+    assert.equal(u.requirements[1]!.quote, null, 'an assumption carries no quote');
+    assert.deepEqual(u.requirements[1]!.acceptance.map((c) => c.check), ['build'], 'a requirement with no criterion is decided by Silo\'s own checks');
+    assert.deepEqual(u.requirements[0]!.decisions, u.questions.map((q) => q.id), 'it rests on the questions whose answers decide it');
     const sent = r.modelRequests.slice(asked).map((m) => JSON.stringify(m.body));
     assert.equal(sent.length, 1);
     assert.ok(sent[0]!.includes('restocking') && !sent[0]!.includes('Acme') && !sent[0]!.includes('@x.test'), 'the words and the names, never a record value');
@@ -161,8 +189,15 @@ describe('the AI FDE compiles a use case, asking people what it cannot know (D32
     await assert.rejects(answer(number!.id, 'a few', r.cell.as(r.editor)), { code: 'fde.answer_invalid' });
     await assert.rejects(answer(choice!.id, 'Every order', r.cell.as(r.viewer)), (e: { code?: string }) => e.code === 'fde.not_permitted' || e.code === 'gateway.forbidden' || e.code === 'policy.denied');
     await answer(number!.id, 0, r.cell.as(r.editor));
-    const ready = await answer(choice!.id, 'Every order');
+    const answered = await answer(choice!.id, 'Every order');
+    assert.equal(answered.status, 'asking', 'ENG-626: answered, but its requirements are not confirmed yet');
+    await assert.rejects(gateway.call(uc.buildUseCase, { params: { useCaseId } }, asRoot()), { code: 'fde.use_case_not_ready' });
+    const stale = answered.requirements[0]!;
+    await assert.rejects(gateway.call(uc.confirmUseCaseRequirements, { params: { useCaseId }, body: { requirements: [{ id: stale.id, version: stale.version + 1 }] } }, asRoot()),
+      { code: 'fde.requirement_changed' }, 'confirmed only at the version the person read');
+    const ready = await confirmAll(useCaseId);
     assert.equal(ready.status, 'ready');
+    assert.deepEqual(ready.requirements.map((x) => [x.status, x.version]), [['confirmed', 2], ['confirmed', 2], ['confirmed', 2]]);
   });
 
   test('built from the answers: a draft that fails is sent back once and dropped; a figure the pipeline computes is put to a person', async () => {
@@ -180,6 +215,12 @@ describe('the AI FDE compiles a use case, asking people what it cannot know (D32
     const figure = u.questions.find((q) => q.phase === 'figure')!;
     assert.deepEqual(figure.figure, { pipeline: 'Units by supplier', measure: 'the units ordered in all', value: 14 });
     assert.match(figure.question, /as 14\. Is that right\?$/);
+    assert.ok(sent[0]!.includes('The requirements') && sent[0]!.includes('REQ-001'), 'the build reads the requirements');
+    // ENG-626: a piece that names no requirement delivers the objective; its figure decides the objective's figure criterion.
+    assert.deepEqual([figure.requirementId, figure.criterion], [u.requirements[0]!.id, 1]);
+    assert.deepEqual(u.requirements.map((x) => [x.ref, x.status]), [['REQ-001', 'implemented'], ['REQ-002', 'blocked'], ['REQ-003', 'blocked']]);
+    assert.deepEqual(u.requirements[0]!.implementedBy, [{ piece: 'Units by supplier', kind: 'pipeline' }]);
+    assert.match(u.requirements[0]!.reason!, /Criterion 1 is not decided yet: no figure for it has been confirmed/);
   });
 
   test('a figure said to be wrong: back to ready, and the next build hears what was said but never the figure', async () => {
@@ -187,6 +228,8 @@ describe('the AI FDE compiles a use case, asking people what it cannot know (D32
     await assert.rejects(answer(figure.id, false), { code: 'fde.answer_invalid' }, 'a wrong figure is said in words');
     const back = await answer(figure.id, 'Leave out supplier s03: its order was cancelled');
     assert.equal(back.status, 'ready');
+    assert.equal(back.requirements[0]!.status, 'failed', 'ENG-626: the objective\'s criterion was not met');
+    assert.match(back.requirements[0]!.reason!, /Criterion 1 was not met: a person said the figure is wrong/);
     await gateway.call(uc.buildUseCase, { params: { useCaseId } }, asRoot());
     const asked = r.modelRequests.length;
     const corrected = { ...UNITS, steps: [{ op: 'filter', cel: "supplier_id != 's03'" }, ...UNITS.steps] };
@@ -202,10 +245,15 @@ describe('the AI FDE compiles a use case, asking people what it cannot know (D32
 
   test('confirmed: proposed with the answers as its evidence; accepted, it is saved as the person who accepted it', async () => {
     const again = (await read()).questions.find((q) => q.phase === 'figure' && q.status === 'open')!;
-    assert.equal((await answer(again.id, true)).status, 'presenting');
+    const confirmed = await answer(again.id, true);
+    assert.equal(confirmed.status, 'presenting');
+    assert.equal(confirmed.requirements[0]!.status, 'verified');
     await step();
     const u = await read();
     assert.equal(u.status, 'presented', u.failure ?? '');
+    // ENG-626: the gate passed: the objective verified in this round; the optional ones held nothing.
+    assert.equal(u.gate!.outcome, 'passed');
+    assert.deepEqual(u.gate!.blockers, []);
     const proposalId = u.pieces[0]!.proposalId!;
     const proposal = await gateway.call(f.getProposal, { params: { proposalId } }, asRoot());
     assert.deepEqual([proposal.kind, proposal.requiredPermission, proposal.stageNumber], ['use_case_pipeline', 'pipeline.save', 6]);
@@ -219,7 +267,12 @@ describe('the AI FDE compiles a use case, asking people what it cannot know (D32
     assert.equal(pipeline.name, 'Units by supplier');
     assert.equal(pipeline.document.inputs[0]!.objectTypeId, r.type('order').id);
     assert.deepEqual(pipeline.document.steps.map((s) => s.op), ['filter', 'aggregate', 'code', 'sort']);
+    // ENG-626: a change to this pipeline months later finds what it was accepted to deliver, and the checks to run again.
+    const affected = await gateway.call(uc.listAffectedRequirements, { query: { artefactKind: 'pipeline', artefactId: pipeline.id } }, asRoot());
+    assert.deepEqual(affected.requirements.map((a) => [a.requirement.ref, a.useCaseId, a.artefactVersion]), [['REQ-001', useCaseId, pipeline.version]]);
+    assert.deepEqual(affected.requirements[0]!.checks, [{ criterion: 1, statement: 'The units ordered in all match what the business knows', check: 'figure', lastResult: 'passed' }]);
   });
+
 
   test('abandoned while it waits; one that is presented is decided through its proposals instead', async () => {
     await assert.rejects(gateway.call(uc.abandonUseCase, { params: { useCaseId } }, asRoot()), { code: 'fde.use_case_presented' });
@@ -228,6 +281,23 @@ describe('the AI FDE compiles a use case, asking people what it cannot know (D32
     assert.equal(gone.status, 'abandoned');
     await step();
     assert.equal((await gateway.call(uc.getUseCase, { params: { useCaseId: other.id } }, asRoot())).status, 'abandoned', 'its queued compile does nothing');
+  });
+
+  test('ENG-626: a later direction amends a requirement: a new version in the person\'s words, the use case built for it again; its history kept', async () => {
+    const before = await read();
+    const objective = before.requirements[0]!;
+    const amended = await gateway.call(uc.amendUseCaseRequirement, { params: { requirementId: objective.id },
+      body: { version: objective.version, reason: 'Prioritise suppliers by margin as well', statement: 'Each supplier\'s units and share, with the margin it brings' } }, asRoot());
+    assert.equal(amended.status, 'ready', 'presented, then changed: to be built again');
+    const now = amended.requirements[0]!;
+    assert.deepEqual([now.status, now.source, now.quote, now.version], ['confirmed', 'quoted', 'Each supplier\'s units and share, with the margin it brings', objective.version + 1]);
+    const trace = await gateway.call(uc.getRequirementTrace, { params: { requirementId: objective.id } }, asRoot());
+    assert.deepEqual(trace.versions.map((v) => [v.change, v.actor]), [
+      ['proposed', 'fde'], ['confirmed', 'person'], ['implemented', 'platform'], ['failed', 'platform'], ['implemented', 'platform'], ['verified', 'platform'], ['amended', 'person'],
+    ]);
+    assert.ok(trace.links.some((l) => l.kind === 'applied_as' && l.artefactKind === 'pipeline'), 'what delivered it, kept');
+    assert.deepEqual(trace.gates.map((g) => [g.outcome, g.satisfied]), [['passed', true]]);
+    assert.ok(trace.verifications.some((v) => v.method === 'figure' && v.result === 'failed') && trace.verifications.some((v) => v.method === 'figure' && v.result === 'passed'));
   });
 });
 
@@ -275,17 +345,26 @@ describe('from a use case to an app that tracks it and Actions that fix it (D416
     assert.ok('failure' in resolveApp({ ...TRACKER, measure: 'region' }, r.manifest), 'a measure is a number');
   });
 
-  test('built: the app is previewed and proposed straight away (no figure to check); the Action its system cannot write is reported; accepted, the app is the person\'s', async () => {
+  test('built: the app is previewed and the Action its system cannot write is reported; ENG-626: its requirement failed, the gate holds everything back until someone who may waives it', async () => {
     const described = await gateway.call(uc.describeUseCase, { params: { engagementId }, body: { description: 'Track every supplier\'s rating, and let us re-rate one after a review.' } }, r.keyed(r.root));
     r.modelReplies.push({ summary: 'A tracker of supplier ratings, and an Action to re-rate one.', gaps: [], questions: [],
-      blocks: [{ block: 'app', purpose: 'watch ratings', uses: ['supplier', 'supplier.rating'] }, { block: 'action', purpose: 're-rate a supplier', uses: ['supplier.rating'] }] });
+      blocks: [{ block: 'app', purpose: 'watch ratings', uses: ['supplier', 'supplier.rating'] }, { block: 'action', purpose: 're-rate a supplier', uses: ['supplier.rating'] }],
+      requirements: [
+        { kind: 'objective', statement: 'Every supplier\'s rating tracked in one place', source: 'quoted', quote: 'Track every supplier\'s rating', priority: 'mandatory', concern: 'business',
+          acceptance: [{ criterion: 'An app shows each supplier with its rating', check: 'build' }] },
+        { kind: 'functional', statement: 'A supplier re-rated after a review', source: 'quoted', quote: 'let us re-rate one after a review', priority: 'mandatory', concern: 'business',
+          acceptance: [{ criterion: 'An Action sets a supplier\'s rating, staged for approval', check: 'build' }] },
+        { kind: 'non_functional', statement: 'Only people who may see suppliers see their ratings', source: 'assumed', priority: 'optional', concern: 'security',
+          acceptance: [{ criterion: 'The app reads as the person', check: 'build' }] },
+      ] });
     await step();
     const id = described.id;
     const readIt = () => gateway.call(uc.getUseCase, { params: { useCaseId: id } }, asRoot());
-    assert.equal((await readIt()).status, 'ready', 'nothing to ask');
+    assert.equal((await readIt()).status, 'asking', 'nothing to ask, but its requirements to confirm');
+    assert.equal((await confirmAll(id)).status, 'ready');
     await gateway.call(uc.buildUseCase, { params: { useCaseId: id } }, asRoot());
     const asked = r.modelRequests.length;
-    r.modelReplies.push({ apps: [TRACKER], actions: [RATE] });
+    r.modelReplies.push({ apps: [{ ...TRACKER, implements: ['REQ-001', 'REQ-003'] }], actions: [{ ...RATE, implements: ['req 2'] }] });
     await step();
     assert.equal(r.modelRequests.length, asked + 1, 'an Action its system cannot write is not sent back to the model');
     const built = await readIt();
@@ -293,10 +372,39 @@ describe('from a use case to an app that tracks it and Actions that fix it (D416
     assert.deepEqual(built.pieces.map((p) => [p.kind, p.name, p.status]), [['action', 'rate_supplier', 'failed'], ['app', 'Supplier ratings', 'verified']]);
     assert.match(built.pieces[0]!.failure!, /Silo cannot change suppliers yet: crm and erp have not earned writes yet/);
     assert.match(built.pieces[1]!.summary!, /^Tracks suppliers: Name, Region and Rating, measured by Rating\.$/, 'no button: its Action was not verified');
+    assert.deepEqual(built.requirements.map((x) => [x.ref, x.status]), [['REQ-001', 'verified'], ['REQ-002', 'failed'], ['REQ-003', 'verified']]);
+    assert.match(built.requirements[1]!.reason!, /the Action rate_supplier failed \(Silo cannot change suppliers yet/);
+
+    await step();
+    const blocked = await readIt();
+    assert.equal(blocked.status, 'blocked', 'a mandatory requirement failed: nothing is presented as finished');
+    assert.equal(blocked.gate!.outcome, 'refused');
+    assert.deepEqual(blocked.gate!.blockers.map((b) => [b.ref, b.status]), [['REQ-002', 'failed']]);
+    assert.deepEqual(blocked.pieces.map((p) => p.proposalId), [null, null], 'not even the app that works is proposed');
+    const mine = (await gateway.call(f.listProposals, { params: { engagementId }, query: {} }, asRoot())).proposals.filter((p) => p.payload['useCaseId'] === id);
+    assert.deepEqual(mine, []);
+    // The platform's rule, which no principal overrides: presented only with a gate that passed.
+    await assert.rejects(r.cell.migrate.query(`update fde.fde_use_cases set status = 'presented' where id = $1`, [id]), /presented only once its release gate passes/);
+
+    // Decision 5: a business requirement is withdrawn or waived by the use case's owner (a member who is not is refused); a
+    // security one only by someone holding fde.requirement_security; never without a reason.
+    const req2 = blocked.requirements[1]!;
+    await assert.rejects(gateway.call(uc.withdrawUseCaseRequirement, { params: { requirementId: req2.id }, body: { version: req2.version, reason: 'Not needed now' } }, r.cell.as(r.viewer)),
+      (e: { code?: string }) => e.code === 'fde.not_permitted', 'a withdrawal without authority is refused');
+    const req3 = blocked.requirements[2]!;
+    await assert.rejects(gateway.call(uc.withdrawUseCaseRequirement, { params: { requirementId: req3.id }, body: { version: req3.version, reason: 'Covered elsewhere' } }, r.cell.as(r.viewer)),
+      (e: { code?: string; message?: string }) => e.code === 'fde.not_permitted' && /fde\.requirement_security/.test(e.message ?? ''));
+    await assert.rejects(gateway.call(uc.waiveUseCaseRequirement, { params: { requirementId: req3.id }, body: { version: req3.version, reason: 'Covered elsewhere' } }, asRoot()),
+      { code: 'fde.waive_optional' }, 'only a mandatory requirement is waived');
+    const waived = await gateway.call(uc.waiveUseCaseRequirement, { params: { requirementId: req2.id },
+      body: { version: req2.version, reason: 'Re-rating waits until the ERP earns writes; tracking is wanted now' } }, asRoot());
+    assert.equal(waived.status, 'presenting', 'its last blocker waived: to the gate again');
+    assert.deepEqual([waived.requirements[1]!.status, waived.requirements[1]!.reason], ['waived', 'Re-rating waits until the ERP earns writes; tracking is wanted now']);
 
     await step();
     const presented = await readIt();
     assert.equal(presented.status, 'presented', presented.failure ?? '');
+    assert.deepEqual([presented.gate!.outcome, presented.gate!.blockers], ['passed', []]);
     const proposalId = presented.pieces[1]!.proposalId!;
     const proposal = await gateway.call(f.getProposal, { params: { proposalId } }, asRoot());
     assert.equal(proposal.kind, 'studio_app');
@@ -306,6 +414,33 @@ describe('from a use case to an app that tracks it and Actions that fix it (D416
     const { rows } = await r.cell.migrate.query('select app_id from fde.fde_proposal_targets where proposal_id = $1', [proposalId]);
     const app = await gateway.call(getApp, { params: { appId: rows[0].app_id as string } }, asRoot());
     assert.deepEqual([app.app.name, app.app.generatedBy, app.app.ownerMembershipId], ['Supplier ratings', 'ai_fde', r.root.membershipId]);
+    // ENG-626: the app delivers REQ-001 and REQ-003, at the version accepted: a change to it finds them, and the checks to run again.
+    const affected = await gateway.call(uc.listAffectedRequirements, { query: { artefactKind: 'app', artefactId: app.app.id } }, asRoot());
+    assert.deepEqual(affected.requirements.map((a) => [a.requirement.ref, a.artefactVersion, a.checks.map((c) => [c.check, c.lastResult])]),
+      [['REQ-001', 1, [['build', 'passed']]], ['REQ-003', 1, [['build', 'passed']]]]);
+  });
+
+  test('ENG-626: the database holds the contract\'s rules whatever a service does', async () => {
+    const { rows } = await r.cell.migrate.query(
+      `select r.id, r.organisation_id, r.version from fde.fde_requirements r join fde.fde_use_cases u on u.id = r.use_case_id where u.status = 'presented' order by r.created_at limit 1`);
+    const { id, organisation_id: org, version } = rows[0] as { id: string; organisation_id: string; version: number };
+    const insert = (fields: Record<string, unknown>) => r.cell.migrate.query(
+      `insert into fde.fde_requirement_versions (organisation_id, requirement_id, version, kind, priority, concern, status, statement, source, quote, acceptance, change, reason, actor, changed_by, changed_by_principal, round)
+       values ($1, $2, $3, 'objective', $4, $5, $6, 'x', 'assumed', null, $7, $8, $9, $10, $11, $12, $13)`,
+      [org, id, fields['version'] ?? version + 1, fields['priority'] ?? 'mandatory', fields['concern'] ?? 'business', fields['status'], JSON.stringify(fields['acceptance'] ?? [{ criterion: 'x', check: 'build' }]),
+        fields['change'] ?? fields['status'], fields['reason'] ?? null, fields['actor'], fields['changedBy'] ?? null, fields['principal'] ?? null, fields['round'] ?? null]);
+    await assert.rejects(insert({ status: 'verified', actor: 'person', changedBy: r.root.membershipId }), /check constraint/, 'a person never says a requirement is verified');
+    await assert.rejects(insert({ status: 'confirmed', change: 'confirmed', actor: 'platform', round: 1 }), /check constraint/, 'the platform never confirms for a person');
+    await assert.rejects(insert({ status: 'waived', actor: 'person', changedBy: r.root.membershipId }), /check constraint/, 'a waiver has a reason');
+    await assert.rejects(insert({ status: 'waived', concern: 'platform_control', reason: 'x', actor: 'person', changedBy: r.root.membershipId }), /check constraint/,
+      'a platform security control is never waived');
+    await assert.rejects(insert({ status: 'confirmed', actor: 'person', changedBy: r.root.membershipId, acceptance: [] }), /check constraint/, 'every requirement has a criterion');
+    await assert.rejects(insert({ version: version + 2, status: 'confirmed', actor: 'person', changedBy: r.root.membershipId }), /its next version is/, 'versions follow on');
+    await assert.rejects(r.cell.app.query('delete from fde.fde_requirements where id = $1', [id]), /permission denied/, 'a requirement is never deleted');
+    await assert.rejects(r.cell.app.query('update fde.fde_requirement_versions set statement = $2 where requirement_id = $1', [id, 'changed']), /permission denied/,
+      'a version is never changed');
+    await assert.rejects(r.cell.app.query('update fde.fde_requirements set status = $2 where id = $1', [id, 'verified']), /permission denied/,
+      'what a requirement says now changes only by a new version');
   });
 
   test('ENG-610: a Cron that tells people, written by Silo from the draft\'s conditions, counted against the data now, proposed notify-only; accepted, it is the person\'s', () => {
@@ -329,7 +464,8 @@ describe('from a use case to an app that tracks it and Actions that fix it (D416
     await step();
     const id = described.id;
     const readIt = () => gateway.call(uc.getUseCase, { params: { useCaseId: id } }, asRoot());
-    assert.equal((await readIt()).status, 'ready');
+    assert.equal((await readIt()).status, 'asking', 'ENG-626: its objective, the person\'s own words, to confirm');
+    assert.equal((await confirmAll(id)).status, 'ready');
     await gateway.call(uc.buildUseCase, { params: { useCaseId: id } }, asRoot());
     r.modelReplies.push({ crons: [{ name: 'High ratings in the north', purpose: 'Tell me when a northern supplier is rated above 50', objectType: 'supplier',
       when: [{ property: 'rating', is: 'above', value: 50 }, { property: 'region', is: 'equal', value: 'north' }], cadence: 'daily', tell: 'any' }] });
@@ -424,7 +560,8 @@ describe('from a use case to the object types and links it needs (ENG-612)', () 
     r.modelReplies.push({ summary: 'Contracts and their lines, by supplier.', gaps: [{ what: 'contract', why: 'not in the organisation model yet' }], questions: [],
       blocks: [{ block: 'aggregate', purpose: 'contract value by supplier', uses: [] }] });
     await step();
-    assert.equal((await readIt()).status, 'ready');
+    assert.equal((await readIt()).status, 'asking', 'ENG-626: its objective, the person\'s own words, to confirm');
+    assert.equal((await confirmAll(id)).status, 'ready');
     await gateway.call(uc.buildUseCase, { params: { useCaseId: id } }, asRoot());
     const asked = r.modelRequests.length;
     r.modelReplies.push({ types: TYPES, links: LINKS });

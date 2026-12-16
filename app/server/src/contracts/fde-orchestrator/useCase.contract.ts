@@ -13,6 +13,20 @@
 // budget); reading is fde.view; a question is answered by the person it is asked of or by the
 // person who described the use case, who also passes a question to someone who knows, asks for
 // the build and abandons it (as may fde.engage).
+//
+// ENG-626: the requirements contract. Compiling a use case proposes its requirements (REQ-001 …): each an objective,
+// a function, a constraint, a non-functional requirement or a success criterion, in the organisation's words, quoted,
+// found in the data or assumed, mandatory or optional, with acceptance criteria and how each is decided (Silo's own
+// checks of what is built, a figure a person confirms, or a person saying it does this). A person confirms each before
+// anything is built, and may add, amend, withdraw or waive one with a reason; none is ever deleted, and every change is
+// a version. Who may withdraw, waive or change one depends on whose responsibility it touches (decision 5): the
+// business's is the use case's owner's (the person who described it, or fde.engage); security's needs
+// fde.requirement_security; administration's needs fde.requirement_administration; a platform security control is
+// never withdrawn or waived. A build says which requirements each piece delivers, and the platform records what it
+// found (implemented, verified, failed, blocked) round by round. Before anything is proposed, the platform computes the
+// release gate: every mandatory requirement verified in this round, withdrawn or waived, else the use case is blocked
+// and says by what. An accepted piece is recorded as the artefact version that delivers its requirements, so a change
+// months later finds the requirements it affects and the checks to run again.
 
 import { z } from 'zod';
 import { recordValue } from '../../utils/recordValue.util.ts';
@@ -22,7 +36,7 @@ import { PROPOSAL_STATUSES } from './engagement.contract.ts';
 
 const CALLERS = ['gateway'] as const;
 
-export const USE_CASE_STATUSES = ['compiling', 'asking', 'ready', 'building', 'confirming', 'presenting', 'presented', 'failed', 'abandoned'] as const;
+export const USE_CASE_STATUSES = ['compiling', 'asking', 'ready', 'building', 'confirming', 'presenting', 'presented', 'blocked', 'failed', 'abandoned'] as const;
 /** The building blocks a use case is made of: never a feature for one scenario. */
 export const BUILDING_BLOCKS = [
   'pipeline', 'series', 'window', 'as_of_join', 'traverse', 'what_if', 'optimise', 'code', 'version_match', 'aggregate', 'join', 'action', 'cron', 'app',
@@ -33,12 +47,58 @@ export const BUILDING_BLOCKS = [
 ] as const;
 export const ANSWER_KINDS = ['text', 'number', 'choice', 'yes_no'] as const;
 
+export const REQUIREMENT_KINDS = ['objective', 'functional', 'constraint', 'non_functional', 'success_criterion'] as const;
+export const REQUIREMENT_SOURCES = ['quoted', 'data', 'assumed'] as const;
+export const REQUIREMENT_PRIORITIES = ['mandatory', 'optional'] as const;
+export const REQUIREMENT_CONCERNS = ['business', 'security', 'administration', 'platform_control'] as const;
+export const REQUIREMENT_STATUSES = ['proposed', 'confirmed', 'implemented', 'verified', 'blocked', 'failed', 'withdrawn', 'waived'] as const;
+/** How an acceptance criterion is decided: Silo's own checks of what is built, a figure a person confirms, or a person. */
+export const CRITERION_CHECKS = ['build', 'figure', 'person'] as const;
+export const ARTEFACT_KINDS = ['pipeline', 'app', 'action_type', 'cron', 'object_type', 'link_type'] as const;
+
+export const acceptanceCriterion = z.object({ criterion: z.string().trim().min(1).max(500), check: z.enum(CRITERION_CHECKS) });
+
+export const requirementView = z.object({
+  id: z.uuid(),
+  useCaseId: z.uuid(),
+  /** REQ-001. */
+  ref: z.string(),
+  version: z.int(),
+  kind: z.enum(REQUIREMENT_KINDS),
+  statement: z.string(),
+  source: z.enum(REQUIREMENT_SOURCES),
+  /** A quoted requirement's own words, as the person wrote them. */
+  quote: z.string().nullable(),
+  priority: z.enum(REQUIREMENT_PRIORITIES),
+  concern: z.enum(REQUIREMENT_CONCERNS),
+  status: z.enum(REQUIREMENT_STATUSES),
+  /** Why its latest change: a person's reason, or what the platform found. */
+  reason: z.string().nullable(),
+  /** Each criterion, and how it was decided in the latest build round (null: not yet). */
+  acceptance: z.array(acceptanceCriterion.extend({ result: z.enum(['passed', 'failed']).nullable() })),
+  /** The questions whose answers decide it. */
+  decisions: z.array(z.uuid()),
+  /** What the latest build round made for it. */
+  implementedBy: z.array(z.object({ piece: z.string(), kind: z.enum(['pipeline', 'app', 'action', 'cron', 'model']) })),
+  changedAt: z.iso.datetime({ offset: true }),
+});
+export type RequirementView = z.infer<typeof requirementView>;
+
+export const gateView = z.object({
+  id: z.uuid(),
+  round: z.int(),
+  outcome: z.enum(['passed', 'refused']),
+  evaluatedAt: z.iso.datetime({ offset: true }),
+  /** Each mandatory requirement that held it, and why. */
+  blockers: z.array(z.object({ requirementId: z.uuid(), ref: z.string(), status: z.enum(REQUIREMENT_STATUSES), why: z.string() })),
+});
+
 export const useCaseQuestionView = z.object({
   id: z.uuid(),
   useCaseId: z.uuid(),
   ordinal: z.int(),
-  /** Asked before anything is built, or of a figure the build computed. */
-  phase: z.enum(['before_build', 'figure']),
+  /** Asked before anything is built, of a figure the build computed, or (ENG-626) whether what was built does what a requirement says. */
+  phase: z.enum(['before_build', 'figure', 'acceptance']),
   askedOf: z.uuid(),
   question: z.string(),
   /** What the answer decides in what is built. */
@@ -52,6 +112,9 @@ export const useCaseQuestionView = z.object({
   answer: recordValue(z.union([z.string(), z.number(), z.boolean()])).nullable(),
   answeredBy: z.uuid().nullable(),
   answeredAt: z.iso.datetime({ offset: true }).nullable(),
+  /** ENG-626: the requirement (and its criterion, from 1) the answer decides, where it decides one. */
+  requirementId: z.uuid().nullable(),
+  criterion: z.int().nullable(),
 });
 
 export const useCasePlan = z.object({
@@ -95,6 +158,10 @@ export const useCaseView = z.object({
   plan: useCasePlan.nullable(),
   pieces: z.array(useCasePiece),
   questions: z.array(useCaseQuestionView),
+  /** ENG-626: its requirements contract, in number order (withdrawn and waived ones included). */
+  requirements: z.array(requirementView),
+  /** ENG-626: the release gate it was last measured against. */
+  gate: gateView.nullable(),
   /** ENG-561: the finding it was asked for from ("Fix it"), where it was. */
   findingId: z.uuid().nullable(),
   createdAt: z.iso.datetime({ offset: true }),
@@ -173,4 +240,99 @@ export const abandonUseCase = defineContract({
   service: 'fde-orchestrator', name: 'abandonUseCase', method: 'POST', path: '/v1/fde/use-cases/:useCaseId/abandonment', callers: CALLERS,
   context: 'organisation', idempotency: 'none', params: useCaseParam,
   response: useCaseView,
+});
+
+// ----------------------------------------------------------------------------- the requirements contract (ENG-626)
+
+const requirementParam = z.strictObject({ requirementId: z.uuid() });
+const reason = z.string().trim().min(3).max(2_000);
+
+/** Requirements confirmed as they stand, each at the version the person read; a withdrawn or waived one is reinstated. */
+export const confirmUseCaseRequirements = defineContract({
+  service: 'fde-orchestrator', name: 'confirmUseCaseRequirements', method: 'POST', path: '/v1/fde/use-cases/:useCaseId/requirement-confirmations', callers: CALLERS,
+  context: 'organisation', idempotency: 'none', params: useCaseParam,
+  body: z.strictObject({ requirements: z.array(z.strictObject({ id: z.uuid(), version: z.int().min(1) })).min(1).max(100) }),
+  response: useCaseView,
+});
+
+/** A requirement a person adds, in their own words: confirmed as they add it. */
+export const addUseCaseRequirement = defineContract({
+  service: 'fde-orchestrator', name: 'addUseCaseRequirement', method: 'POST', path: '/v1/fde/use-cases/:useCaseId/requirements', callers: CALLERS,
+  context: 'organisation', idempotency: 'keyed', params: useCaseParam,
+  body: z.strictObject({
+    kind: z.enum(REQUIREMENT_KINDS), statement: z.string().trim().min(3).max(2_000), priority: z.enum(REQUIREMENT_PRIORITIES),
+    concern: z.enum(REQUIREMENT_CONCERNS).exclude(['platform_control']), acceptance: z.array(acceptanceCriterion).min(1).max(10),
+  }),
+  response: useCaseView, status: 201,
+});
+
+/** A requirement changed by a person, from the version they read, with why: confirmed as they change it. */
+export const amendUseCaseRequirement = defineContract({
+  service: 'fde-orchestrator', name: 'amendUseCaseRequirement', method: 'POST', path: '/v1/fde/requirements/:requirementId/versions', callers: CALLERS,
+  context: 'organisation', idempotency: 'none', params: requirementParam,
+  body: z.strictObject({
+    version: z.int().min(1), reason,
+    kind: z.enum(REQUIREMENT_KINDS).optional(), statement: z.string().trim().min(3).max(2_000).optional(), priority: z.enum(REQUIREMENT_PRIORITIES).optional(),
+    concern: z.enum(REQUIREMENT_CONCERNS).exclude(['platform_control']).optional(), acceptance: z.array(acceptanceCriterion).min(1).max(10).optional(),
+  }),
+  response: useCaseView,
+});
+
+/** No longer wanted: kept, with the person's reason. */
+export const withdrawUseCaseRequirement = defineContract({
+  service: 'fde-orchestrator', name: 'withdrawUseCaseRequirement', method: 'POST', path: '/v1/fde/requirements/:requirementId/withdrawal', callers: CALLERS,
+  context: 'organisation', idempotency: 'none', params: requirementParam,
+  body: z.strictObject({ version: z.int().min(1), reason }),
+  response: useCaseView,
+});
+
+/** Still wanted, but released without it: a mandatory requirement only, by someone who may, with their reason. */
+export const waiveUseCaseRequirement = defineContract({
+  service: 'fde-orchestrator', name: 'waiveUseCaseRequirement', method: 'POST', path: '/v1/fde/requirements/:requirementId/waiver', callers: CALLERS,
+  context: 'organisation', idempotency: 'none', params: requirementParam,
+  body: z.strictObject({ version: z.int().min(1), reason }),
+  response: useCaseView,
+});
+
+const versionView = z.object({
+  version: z.int(), kind: z.enum(REQUIREMENT_KINDS), statement: z.string(), source: z.enum(REQUIREMENT_SOURCES), quote: z.string().nullable(),
+  priority: z.enum(REQUIREMENT_PRIORITIES), concern: z.enum(REQUIREMENT_CONCERNS), status: z.enum(REQUIREMENT_STATUSES),
+  acceptance: z.array(acceptanceCriterion), change: z.string(), reason: z.string().nullable(), actor: z.enum(['fde', 'person', 'platform']),
+  changedBy: z.uuid().nullable(), round: z.int().nullable(), createdAt: z.iso.datetime({ offset: true }),
+});
+const linkView = z.object({
+  kind: z.enum(['decision', 'implemented_by', 'applied_as']), requirementVersion: z.int(), questionId: z.uuid().nullable(), round: z.int().nullable(),
+  piece: z.string().nullable(), pieceKind: z.string().nullable(), proposalId: z.uuid().nullable(),
+  artefactKind: z.enum(ARTEFACT_KINDS).nullable(), artefactId: z.uuid().nullable(), artefactVersion: z.int().nullable(), createdAt: z.iso.datetime({ offset: true }),
+});
+const verificationView = z.object({
+  id: z.uuid(), requirementVersion: z.int(), criterion: z.int(), method: z.enum(CRITERION_CHECKS), round: z.int(), result: z.enum(['passed', 'failed']),
+  questionId: z.uuid().nullable(), decidedBy: z.uuid().nullable(), recordedAt: z.iso.datetime({ offset: true }),
+});
+
+/** A requirement's whole history: every version, what it rests on and what delivers it, how it was checked, and the gates. */
+export const getRequirementTrace = defineContract({
+  service: 'fde-orchestrator', name: 'getRequirementTrace', method: 'GET', path: '/v1/fde/requirements/:requirementId', callers: CALLERS,
+  context: 'organisation', idempotency: 'none', params: requirementParam,
+  response: z.object({
+    requirement: requirementView, versions: z.array(versionView), links: z.array(linkView), verifications: z.array(verificationView),
+    gates: z.array(z.object({ id: z.uuid(), round: z.int(), outcome: z.enum(['passed', 'refused']), satisfied: z.boolean(), evaluatedAt: z.iso.datetime({ offset: true }) })),
+  }),
+});
+
+/**
+ * What an artefact was accepted to deliver: the requirements it implements, at the version it was accepted at, and the
+ * checks that verified them, to run again after a change.
+ */
+export const listAffectedRequirements = defineContract({
+  service: 'fde-orchestrator', name: 'listAffectedRequirements', method: 'GET', path: '/v1/fde/affected-requirements', callers: CALLERS,
+  context: 'organisation', idempotency: 'none',
+  query: z.strictObject({ artefactKind: z.enum(ARTEFACT_KINDS), artefactId: z.uuid() }),
+  response: z.object({
+    requirements: z.array(z.object({
+      requirement: requirementView, useCaseId: z.uuid(), description: z.string(), artefactVersion: z.int().nullable(),
+      /** The criteria to decide again, and how each was decided when it was accepted. */
+      checks: z.array(z.object({ criterion: z.int(), statement: z.string(), check: z.enum(CRITERION_CHECKS), lastResult: z.enum(['passed', 'failed']).nullable() })),
+    })),
+  }),
 });

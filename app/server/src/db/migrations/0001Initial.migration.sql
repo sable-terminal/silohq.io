@@ -1358,6 +1358,8 @@ insert into iam.permissions (id, category, scopeable, description) values
   ('estate.view', 'standard', true, 'See the Estate map, showing only the connections and markings you may see.'),
   ('fde.confirm', 'standard', true, 'Decide what the AI FDE proposes. Also needs the permission the proposal itself needs, and clearance for its markings.'),
   ('fde.engage', 'standard', true, 'Start an AI FDE engagement, set its goals, budget and limits, pause, resume and close it, and accept its hand-over.'),
+  ('fde.requirement_security', 'standard', true, 'Withdraw, waive or change a requirement of what the AI FDE builds that concerns security: for designated security owners. A platform security control is never waived, by anyone.'),
+  ('fde.requirement_administration', 'standard', true, 'Withdraw, waive or change a requirement of what the AI FDE builds that concerns administration: who may do what, systems and settings.'),
   ('fde.stop', 'standard', true, 'Stop an AI FDE engagement at once.'),
   ('fde.supervise', 'standard', true, 'Run review sessions for the AI FDE, raise and settle escalations, and lower its rate limits. Does not let you decide its proposals.'),
   ('fde.view', 'standard', true, 'See an AI FDE engagement: its stages, tasks, proposals and log.'),
@@ -1473,7 +1475,7 @@ declare
 begin
   return case p_role
     when 'Member' then v_member
-    when 'Admin' then array['scope.manage', 'admin.delegate', 'member.invite', 'member.suspend', 'session.revoke', 'service_principal.manage', 'connection.grant', 'connection.manage', 'connection.credential.rotate', 'connection.reconnect', 'connector.verify', 'connector.heal_review', 'connector.enable_writes', 'connector.edit', 'agent.view', 'agent.enrol', 'agent.manage', 'automation.manage', 'app.manage', 'audit.read', 'estate.view', 'file.delete', 'file.manage', 'discovery.authorise', 'discovery.review', 'seat.allocate', 'silo.create', 'silo.import', 'silo.manage', 'stream.enable', 'stream.manage', 'scope.sharing.narrow', 'recognition.configure', 'marking.manage', 'member.model_read', 'skill.approve'] || v_member
+    when 'Admin' then array['scope.manage', 'admin.delegate', 'member.invite', 'member.suspend', 'session.revoke', 'service_principal.manage', 'connection.grant', 'connection.manage', 'connection.credential.rotate', 'connection.reconnect', 'connector.verify', 'connector.heal_review', 'connector.enable_writes', 'connector.edit', 'agent.view', 'agent.enrol', 'agent.manage', 'automation.manage', 'app.manage', 'audit.read', 'estate.view', 'file.delete', 'file.manage', 'discovery.authorise', 'discovery.review', 'seat.allocate', 'silo.create', 'silo.import', 'silo.manage', 'stream.enable', 'stream.manage', 'scope.sharing.narrow', 'recognition.configure', 'marking.manage', 'member.model_read', 'skill.approve', 'fde.requirement_administration'] || v_member
     when 'Security reviewer' then array['audit.read', 'audit.export', 'lineage.read', 'lineage.view', 'fde.view']
     when 'Billing' then array['billing.manage', 'billing.view', 'tokens.purchase', 'seat.allocate', 'seat.release']
     when 'Physical operations' then array['actuation.approve']
@@ -16561,8 +16563,9 @@ create table fde.fde_use_cases (
   engagement_id   uuid not null,
   requested_by    uuid not null,
   description     text not null check (length(btrim(description)) between 1 and 4000),
+  -- ENG-626: blocked is held by the release gate: a mandatory requirement not verified, withdrawn or waived.
   status          text not null default 'compiling' check (status in (
-                    'compiling', 'asking', 'ready', 'building', 'confirming', 'presenting', 'presented', 'failed', 'abandoned')),
+                    'compiling', 'asking', 'ready', 'building', 'confirming', 'presenting', 'presented', 'blocked', 'failed', 'abandoned')),
   plan            jsonb not null default '{}' check (jsonb_typeof(plan) = 'object'),
   build           jsonb not null default '{}' check (jsonb_typeof(build) = 'object'),
   failure         text check (failure is null or length(btrim(failure)) between 1 and 2000),
@@ -16570,6 +16573,8 @@ create table fde.fde_use_cases (
   -- every run, so the fix is found again by the subject (the same pattern about the same thing), never by the id alone.
   finding_id      uuid,
   finding_subject uuid,
+  -- ENG-626: the release gate it was last measured against (fde.fde_release_gates): presented only once one passed.
+  gate_id         uuid,
   created_at      timestamptz not null default now(),
   updated_at      timestamptz not null default now(),
   unique (organisation_id, id),
@@ -16606,7 +16611,8 @@ create table fde.fde_use_case_questions (
   organisation_id uuid not null references iam.organisations (id),
   use_case_id     uuid not null,
   ordinal         integer not null check (ordinal between 1 and 500),
-  phase           text not null check (phase in ('before_build', 'figure')),
+  -- ENG-626: acceptance asks whether what was built does what a requirement's criterion says.
+  phase           text not null check (phase in ('before_build', 'figure', 'acceptance')),
   asked_of        uuid not null,
   question        text not null check (length(btrim(question)) between 1 and 1000),
   purpose         text not null check (length(btrim(purpose)) between 1 and 1000),
@@ -16618,6 +16624,11 @@ create table fde.fde_use_case_questions (
   answer          jsonb,
   answered_by     uuid,
   answered_at     timestamptz,
+  -- ENG-626: the build round an acceptance question (and, from now, a figure question) belongs to, and the requirement
+  -- and criterion (1-based) its answer decides, where it decides one.
+  round           integer check (round is null or round >= 1),
+  requirement_id  uuid,
+  criterion       integer check (criterion is null or criterion between 1 and 10),
   created_at      timestamptz not null default now(),
   updated_at      timestamptz not null default now(),
   unique (organisation_id, id),
@@ -16629,7 +16640,10 @@ create table fde.fde_use_case_questions (
   constraint fde_use_case_questions_answered_by_fkey
     foreign key (organisation_id, answered_by) references iam.memberships (organisation_id, id),
   check ((phase = 'figure') = (figure is not null)),
-  check (num_nonnulls(answer, answered_by, answered_at) = case when status = 'answered' then 3 else 0 end)
+  check (num_nonnulls(answer, answered_by, answered_at) = case when status = 'answered' then 3 else 0 end),
+  check ((requirement_id is null) = (criterion is null)),
+  check (phase <> 'acceptance' or (round is not null and requirement_id is not null)),
+  check (phase <> 'before_build' or (round is null and requirement_id is null))
 );
 comment on table fde.fde_use_case_questions is
   'What the AI FDE asks a person while it builds a use case (D325): before it builds, and of each figure it computed.';
@@ -16645,7 +16659,8 @@ create index fde_use_case_questions_answered_by on fde.fde_use_case_questions (o
   where answered_by is not null;
 create trigger fde_use_case_questions_frozen before update on fde.fde_use_case_questions
   for each row execute function platform.freeze_columns(
-    'id', 'organisation_id', 'use_case_id', 'ordinal', 'phase', 'question', 'purpose', 'answer_kind', 'options', 'figure', 'created_at');
+    'id', 'organisation_id', 'use_case_id', 'ordinal', 'phase', 'question', 'purpose', 'answer_kind', 'options', 'figure',
+    'round', 'requirement_id', 'criterion', 'created_at');
 select platform.add_updated_at_trigger('fde.fde_use_case_questions');
 select platform.enable_tenant_rls('fde.fde_use_case_questions');
 
@@ -16657,6 +16672,327 @@ alter table workspace.notifications add constraint notifications_use_case_questi
   foreign key (organisation_id, use_case_question_id) references fde.fde_use_case_questions (organisation_id, id);
 comment on constraint notifications_use_case_question_fkey on workspace.notifications is
   'lint:no-index served by notifications_once_use_case_question';
+
+-- ---------------------------------------------------------------------------
+-- The requirements contract (ENG-626): what a use case must do, kept as the source of truth for what is built from it.
+-- Each requirement is an identity (REQ-001 within its use case) whose every change is an immutable version. None is
+-- ever deleted: a person withdraws it, or waives it, with a reason. Who may set which status is held here, not left to
+-- the AI FDE: it only proposes; a person confirms, withdraws or waives; the platform alone records what building and
+-- checking found (implemented, verified, failed, blocked). The release gate is computed from it.
+
+-- Acceptance criteria: one to ten, each a statement and how it is decided: by the platform's own checks of what
+-- implements it (build), by a person confirming a figure it computed (figure), or by a person saying it does this
+-- (person).
+create function fde.acceptance_valid(p jsonb) returns boolean
+language sql
+immutable parallel safe
+set search_path = pg_catalog
+as $$
+  select coalesce(jsonb_typeof(p) = 'array' and jsonb_array_length(p) between 1 and 10
+    and not exists (
+      select 1 from jsonb_array_elements(p) as c (value)
+      where jsonb_typeof(c.value) <> 'object'
+         or jsonb_typeof(c.value -> 'criterion') is distinct from 'string'
+         or length(btrim(c.value ->> 'criterion')) not between 1 and 500
+         or coalesce(c.value ->> 'check', '') not in ('build', 'figure', 'person')
+    ), false)
+$$;
+grant execute on function fde.acceptance_valid(jsonb) to silo_app;
+
+create table fde.fde_requirements (
+  id              uuid primary key,
+  organisation_id uuid not null references iam.organisations (id),
+  use_case_id     uuid not null,
+  -- Its number within the use case: REQ-001.
+  ref             integer not null check (ref between 1 and 999),
+  -- The latest version and what it says, kept by fde.fde_requirement_versions_apply (never written directly).
+  version         integer not null default 0 check (version >= 0),
+  kind            text not null check (kind in ('objective', 'functional', 'constraint', 'non_functional', 'success_criterion')),
+  priority        text not null check (priority in ('mandatory', 'optional')),
+  concern         text not null check (concern in ('business', 'security', 'administration', 'platform_control')),
+  status          text not null check (status in ('proposed', 'confirmed', 'implemented', 'verified', 'blocked', 'failed', 'withdrawn', 'waived')),
+  created_at      timestamptz not null default now(),
+  updated_at      timestamptz not null default now(),
+  unique (organisation_id, id),
+  unique (organisation_id, use_case_id, ref),
+  unique (organisation_id, use_case_id, id),
+  foreign key (organisation_id, use_case_id) references fde.fde_use_cases (organisation_id, id)
+);
+comment on table fde.fde_requirements is
+  'A use case''s requirement (ENG-626): its identity and number, and its latest version''s kind, priority, concern and status. Never deleted.';
+comment on column fde.fde_requirements.concern is
+  'Whose responsibility it touches (decision 5): business (the use case''s owner), security (a designated security owner), administration (an administrator), or a platform security control (never withdrawn or waived).';
+comment on constraint fde_requirements_organisation_id_use_case_id_fkey on fde.fde_requirements is
+  'lint:no-index served by unique (organisation_id, use_case_id, ref)';
+create trigger fde_requirements_frozen before update on fde.fde_requirements
+  for each row execute function platform.freeze_columns('id', 'organisation_id', 'use_case_id', 'ref', 'created_at');
+select platform.add_updated_at_trigger('fde.fde_requirements');
+select platform.enable_tenant_rls('fde.fde_requirements');
+
+-- Inserted at version 0; every change is a version (fde_requirement_versions), which updates this row.
+grant select, insert on fde.fde_requirements to silo_app;
+grant select on fde.fde_requirements to silo_report;
+
+create table fde.fde_requirement_versions (
+  organisation_id      uuid not null references iam.organisations (id),
+  requirement_id       uuid not null,
+  version              integer not null check (version >= 1),
+  kind                 text not null check (kind in ('objective', 'functional', 'constraint', 'non_functional', 'success_criterion')),
+  priority             text not null check (priority in ('mandatory', 'optional')),
+  concern              text not null check (concern in ('business', 'security', 'administration', 'platform_control')),
+  status               text not null check (status in ('proposed', 'confirmed', 'implemented', 'verified', 'blocked', 'failed', 'withdrawn', 'waived')),
+  statement            text not null check (length(btrim(statement)) between 1 and 2000),
+  -- Quoted from the person, found in the data or its documentation, or assumed.
+  source               text not null check (source in ('quoted', 'data', 'assumed')),
+  -- A quoted requirement's own words, as the person wrote them.
+  quote                text check (quote is null or length(btrim(quote)) between 1 and 2000),
+  acceptance           jsonb not null check (fde.acceptance_valid(acceptance)),
+  -- What this version is: proposed by the AI FDE; confirmed, amended, reinstated, withdrawn or waived by a person;
+  -- implemented, verified, failed or blocked as the platform found it.
+  change               text not null check (change in ('proposed', 'confirmed', 'amended', 'reinstated', 'withdrawn', 'waived',
+                                                       'implemented', 'verified', 'failed', 'blocked')),
+  -- Why: a person's reason for an amendment, withdrawal or waiver; what the platform found for failed or blocked.
+  reason               text check (reason is null or length(btrim(reason)) between 1 and 2000),
+  actor                text not null check (actor in ('fde', 'person', 'platform')),
+  changed_by           uuid,
+  changed_by_principal uuid,
+  -- The build round a platform status was found in.
+  round                integer check (round is null or round >= 1),
+  created_at           timestamptz not null default now(),
+  primary key (organisation_id, requirement_id, version),
+  foreign key (organisation_id, requirement_id) references fde.fde_requirements (organisation_id, id),
+  constraint fde_requirement_versions_changed_by_fkey
+    foreign key (organisation_id, changed_by) references iam.memberships (organisation_id, id),
+  constraint fde_requirement_versions_changed_by_principal_fkey
+    foreign key (organisation_id, changed_by_principal) references fde.fde_principals (organisation_id, service_principal_id),
+  check ((source = 'quoted') = (quote is not null)),
+  check ((actor = 'person') = (changed_by is not null)),
+  check ((actor = 'fde') = (changed_by_principal is not null)),
+  check ((actor = 'platform') = (round is not null)),
+  -- The AI FDE only proposes. A person confirms, withdraws or waives. The platform alone says what was found.
+  check (actor <> 'fde' or (status = 'proposed' and change = 'proposed')),
+  check (actor <> 'person' or (status in ('confirmed', 'withdrawn', 'waived') and change in ('confirmed', 'amended', 'reinstated', 'withdrawn', 'waived'))),
+  check (actor <> 'platform' or (status in ('implemented', 'verified', 'failed', 'blocked') and change = status)),
+  check (status not in ('withdrawn', 'waived') or status = change),
+  check (change not in ('amended', 'withdrawn', 'waived', 'failed', 'blocked') or reason is not null),
+  -- Only what must be done is waived; a platform security control is never withdrawn or waived, and is always mandatory.
+  check (status <> 'waived' or priority = 'mandatory'),
+  check (concern <> 'platform_control' or (priority = 'mandatory' and status not in ('withdrawn', 'waived')))
+);
+comment on table fde.fde_requirement_versions is
+  'Every version of a requirement (ENG-626), immutable: what it says, its acceptance criteria, its status and who or what set it. Statements and references; no record values.';
+comment on column fde.fde_requirement_versions.changed_by_principal is
+  'The AI FDE''s principal that proposed it.';
+create index fde_requirement_versions_changed_by on fde.fde_requirement_versions (organisation_id, changed_by) where changed_by is not null;
+create index fde_requirement_versions_changed_by_principal on fde.fde_requirement_versions (organisation_id, changed_by_principal)
+  where changed_by_principal is not null;
+select platform.enable_tenant_rls('fde.fde_requirement_versions');
+
+grant select, insert on fde.fde_requirement_versions to silo_app;
+grant select on fde.fde_requirement_versions to silo_report;
+
+-- A new version is the next one, and becomes what the requirement says now.
+create function fde.fde_requirement_versions_apply() returns trigger
+language plpgsql
+security definer
+set search_path = pg_catalog
+as $$
+declare
+  v_current integer;
+begin
+  select r.version into v_current from fde.fde_requirements r
+    where r.organisation_id = new.organisation_id and r.id = new.requirement_id for update;
+  if v_current is null then
+    raise exception 'no requirement %', new.requirement_id using errcode = 'foreign_key_violation';
+  end if;
+  if new.version <> v_current + 1 then
+    raise exception 'requirement % is at version %; its next version is %', new.requirement_id, v_current, v_current + 1
+      using errcode = 'integrity_constraint_violation';
+  end if;
+  update fde.fde_requirements
+     set version = new.version, kind = new.kind, priority = new.priority, concern = new.concern, status = new.status, updated_at = now()
+   where organisation_id = new.organisation_id and id = new.requirement_id;
+  return new;
+end
+$$;
+create trigger fde_requirement_versions_apply before insert on fde.fde_requirement_versions
+  for each row execute function fde.fde_requirement_versions_apply();
+
+-- What a requirement rests on and what delivers it: the questions whose answers decide it (decision); a piece a build
+-- made for it (implemented_by, in its round); and, once a person accepted that piece's proposal, the artefact it became
+-- and its version (applied_as), which is how a change months later finds the requirements it affects. Facts, kept.
+create table fde.fde_requirement_links (
+  id                  uuid primary key,
+  organisation_id     uuid not null references iam.organisations (id),
+  requirement_id      uuid not null,
+  requirement_version integer not null,
+  kind                text not null check (kind in ('decision', 'implemented_by', 'applied_as')),
+  question_id         uuid,
+  round               integer check (round is null or round >= 1),
+  piece               text check (piece is null or length(btrim(piece)) between 1 and 200),
+  piece_kind          text check (piece_kind is null or piece_kind in ('pipeline', 'app', 'action', 'cron', 'model')),
+  proposal_id         uuid,
+  artefact_kind       text check (artefact_kind is null or artefact_kind in ('pipeline', 'app', 'action_type', 'cron', 'object_type', 'link_type')),
+  artefact_id         uuid,
+  artefact_version    integer check (artefact_version is null or artefact_version >= 1),
+  created_at          timestamptz not null default now(),
+  unique (organisation_id, id),
+  constraint fde_requirement_links_version_fkey
+    foreign key (organisation_id, requirement_id, requirement_version)
+    references fde.fde_requirement_versions (organisation_id, requirement_id, version),
+  constraint fde_requirement_links_question_fkey
+    foreign key (organisation_id, question_id) references fde.fde_use_case_questions (organisation_id, id),
+  constraint fde_requirement_links_proposal_fkey
+    foreign key (organisation_id, proposal_id) references fde.fde_proposals (organisation_id, id),
+  check ((kind = 'decision') = (question_id is not null)),
+  check (kind <> 'implemented_by' or (round is not null and piece is not null and piece_kind is not null)),
+  check ((kind = 'applied_as') = (artefact_kind is not null and artefact_id is not null and proposal_id is not null))
+);
+comment on table fde.fde_requirement_links is
+  'What a requirement rests on (questions answered) and what delivers it (a build''s pieces; the artefacts, by version, they became once accepted) (ENG-626). References only.';
+create index fde_requirement_links_requirement on fde.fde_requirement_links (organisation_id, requirement_id, requirement_version);
+create index fde_requirement_links_question on fde.fde_requirement_links (organisation_id, question_id) where question_id is not null;
+create index fde_requirement_links_proposal on fde.fde_requirement_links (organisation_id, proposal_id) where proposal_id is not null;
+create index fde_requirement_links_artefact on fde.fde_requirement_links (organisation_id, artefact_kind, artefact_id) where kind = 'applied_as';
+select platform.enable_tenant_rls('fde.fde_requirement_links');
+
+grant select, insert on fde.fde_requirement_links to silo_app;
+grant select on fde.fde_requirement_links to silo_report;
+
+-- How each acceptance criterion was decided, round by round, against the requirement's exact version: by the platform's
+-- own checks of what implements it, or by a person's answer (a figure confirmed; "it does this"). Kept.
+create table fde.fde_verifications (
+  id                  uuid primary key,
+  organisation_id     uuid not null references iam.organisations (id),
+  use_case_id         uuid not null,
+  requirement_id      uuid not null,
+  requirement_version integer not null,
+  criterion           integer not null check (criterion between 1 and 10),
+  method              text not null check (method in ('build', 'figure', 'person')),
+  round               integer not null check (round >= 1),
+  result              text not null check (result in ('passed', 'failed')),
+  -- What decided it, by reference: the pieces and their checks, or the question. Never a record value.
+  detail              jsonb not null check (jsonb_typeof(detail) = 'object'),
+  question_id         uuid,
+  decided_by          uuid,
+  recorded_at         timestamptz not null default now(),
+  unique (organisation_id, id),
+  constraint fde_verifications_requirement_fkey
+    foreign key (organisation_id, use_case_id, requirement_id) references fde.fde_requirements (organisation_id, use_case_id, id),
+  constraint fde_verifications_version_fkey
+    foreign key (organisation_id, requirement_id, requirement_version)
+    references fde.fde_requirement_versions (organisation_id, requirement_id, version),
+  constraint fde_verifications_question_fkey
+    foreign key (organisation_id, question_id) references fde.fde_use_case_questions (organisation_id, id),
+  constraint fde_verifications_decided_by_fkey
+    foreign key (organisation_id, decided_by) references iam.memberships (organisation_id, id),
+  check ((method = 'build') = (question_id is null)),
+  check ((method = 'build') = (decided_by is null))
+);
+comment on table fde.fde_verifications is
+  'How each acceptance criterion of a requirement version was decided in a build round (ENG-626): the platform''s checks or a person''s answer. References only.';
+create index fde_verifications_round on fde.fde_verifications (organisation_id, use_case_id, round);
+create index fde_verifications_requirement on fde.fde_verifications (organisation_id, use_case_id, requirement_id);
+create index fde_verifications_version on fde.fde_verifications (organisation_id, requirement_id, requirement_version);
+create index fde_verifications_question on fde.fde_verifications (organisation_id, question_id) where question_id is not null;
+create index fde_verifications_decided_by on fde.fde_verifications (organisation_id, decided_by) where decided_by is not null;
+select platform.enable_tenant_rls('fde.fde_verifications');
+
+grant select, insert on fde.fde_verifications to silo_app;
+grant select on fde.fde_verifications to silo_report;
+
+-- The release gate (ENG-626), computed by the platform over every requirement of a use case at its current version,
+-- with what was built and checked recorded with it. A mandatory requirement satisfies it only if verified in this
+-- round, withdrawn, or waived; blocked, failed, untested or partly implemented holds it. Nothing generated reaches
+-- people as ready without a gate that passed.
+create table fde.fde_release_gates (
+  id              uuid primary key,
+  organisation_id uuid not null references iam.organisations (id),
+  use_case_id     uuid not null,
+  round           integer not null check (round >= 1),
+  outcome         text not null check (outcome in ('passed', 'refused')),
+  -- Each requirement as the gate read it: id, ref, version, priority, status, satisfied, and why not.
+  requirements    jsonb not null check (jsonb_typeof(requirements) = 'array' and jsonb_array_length(requirements) >= 1),
+  -- What was built and checked, exactly: each piece's name, kind, check and a digest of what it is.
+  pieces          jsonb not null check (jsonb_typeof(pieces) = 'array'),
+  verifications   uuid[] not null default '{}',
+  evaluated_at    timestamptz not null default now(),
+  unique (organisation_id, id),
+  unique (organisation_id, use_case_id, id),
+  foreign key (organisation_id, use_case_id) references fde.fde_use_cases (organisation_id, id),
+  -- A mandatory requirement satisfies a gate only verified, withdrawn or waived; a gate passes only if every one does.
+  check (not jsonb_path_exists(requirements,
+    '$[*] ? (@.satisfied == true && @.priority == "mandatory" && !(@.status == "verified" || @.status == "withdrawn" || @.status == "waived"))')),
+  check ((outcome = 'passed') = not jsonb_path_exists(requirements, '$[*] ? (@.priority == "mandatory" && @.satisfied == false)'))
+);
+comment on table fde.fde_release_gates is
+  'Each release gate computed for a use case (ENG-626): every requirement at its version and whether it satisfied the gate, what was built and checked, and the outcome. Kept.';
+create index fde_release_gates_use_case on fde.fde_release_gates (organisation_id, use_case_id, evaluated_at desc);
+select platform.enable_tenant_rls('fde.fde_release_gates');
+
+grant select, insert on fde.fde_release_gates to silo_app;
+grant select on fde.fde_release_gates to silo_report;
+
+-- The gate is over every requirement of its use case, as each stands now, and a verified one was verified in the
+-- gate's own round.
+create function fde.fde_release_gates_check() returns trigger
+language plpgsql
+security definer
+set search_path = pg_catalog
+as $$
+begin
+  if (select count(*) from fde.fde_requirements r where r.organisation_id = new.organisation_id and r.use_case_id = new.use_case_id)
+       <> jsonb_array_length(new.requirements)
+     or exists (
+       select 1 from fde.fde_requirements r
+        where r.organisation_id = new.organisation_id and r.use_case_id = new.use_case_id
+          and not exists (
+            select 1 from jsonb_array_elements(new.requirements) as e (value)
+             where (e.value ->> 'id') = r.id::text and (e.value ->> 'version') = r.version::text
+               and (e.value ->> 'status') = r.status and (e.value ->> 'priority') = r.priority))
+     or exists (
+       select 1 from fde.fde_requirements r
+         join fde.fde_requirement_versions v
+           on v.organisation_id = r.organisation_id and v.requirement_id = r.id and v.version = r.version
+        where r.organisation_id = new.organisation_id and r.use_case_id = new.use_case_id
+          and r.status = 'verified' and v.round is distinct from new.round) then
+    raise exception 'a release gate is computed over every requirement of its use case, as each stands now'
+      using errcode = 'integrity_constraint_violation';
+  end if;
+  return new;
+end
+$$;
+create trigger fde_release_gates_check before insert on fde.fde_release_gates
+  for each row execute function fde.fde_release_gates_check();
+
+alter table fde.fde_use_cases add constraint fde_use_cases_gate_fkey
+  foreign key (organisation_id, id, gate_id) references fde.fde_release_gates (organisation_id, use_case_id, id);
+comment on constraint fde_use_cases_gate_fkey on fde.fde_use_cases is
+  'lint:no-index served by unique (organisation_id, id)';
+
+-- Presented only once a gate passed, in the round being presented: the platform's rule, which no principal overrides.
+create function fde.fde_use_cases_gate_held() returns trigger
+language plpgsql
+set search_path = pg_catalog
+as $$
+declare
+  v_gate fde.fde_release_gates%rowtype;
+begin
+  select g.* into v_gate from fde.fde_release_gates g where g.organisation_id = new.organisation_id and g.id = new.gate_id;
+  if v_gate.id is null or v_gate.outcome <> 'passed' or v_gate.round is distinct from (new.build ->> 'round')::integer then
+    raise exception 'use case % is presented only once its release gate passes', new.id using errcode = 'insufficient_privilege';
+  end if;
+  return new;
+end
+$$;
+create trigger fde_use_cases_gate_held before update on fde.fde_use_cases
+  for each row when (new.status = 'presented' and old.status is distinct from 'presented')
+  execute function fde.fde_use_cases_gate_held();
+
+alter table fde.fde_use_case_questions add constraint fde_use_case_questions_requirement_fkey
+  foreign key (organisation_id, requirement_id) references fde.fde_requirements (organisation_id, id);
+create index fde_use_case_questions_requirement on fde.fde_use_case_questions (organisation_id, requirement_id)
+  where requirement_id is not null;
 
 -- ---------------------------------------------------------------------------
 

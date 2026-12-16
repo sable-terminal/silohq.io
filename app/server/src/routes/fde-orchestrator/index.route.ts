@@ -50,6 +50,10 @@ export function createFdeOrchestratorService(options: { now?: () => Date; schedu
           route(uc.describeUseCase, cases.describe), route(uc.listUseCases, cases.list), route(uc.getUseCase, cases.get), route(uc.listFindingFixes, cases.fixes),
           route(uc.listMyUseCaseQuestions, cases.mine), route(uc.answerUseCaseQuestion, cases.answer), route(uc.assignUseCaseQuestion, cases.assign),
           route(uc.buildUseCase, cases.build), route(uc.abandonUseCase, cases.abandon),
+          route(uc.confirmUseCaseRequirements, cases.confirmRequirements), route(uc.addUseCaseRequirement, cases.addRequirement),
+          route(uc.amendUseCaseRequirement, cases.amendRequirement), route(uc.withdrawUseCaseRequirement, cases.withdrawRequirement),
+          route(uc.waiveUseCaseRequirement, cases.waiveRequirement), route(uc.getRequirementTrace, cases.trace),
+          route(uc.listAffectedRequirements, cases.affected),
         ],
         workers: options.schedule === false ? [] : [orchestratorWorker(createOrchestrator(shared), deps.config.fde.tickSeconds * 1000, deps.logger)],
       };

@@ -197,6 +197,46 @@ A question a query plan cannot answer (an optimisation, a forecast, a simulation
 - **Not yet:** interactive outputs (the component runtime, Phase 4) and "Make this permanent" into Studio (Phase 4).
 - `tests/services/askCompute.test.ts` holds it: an investigation, an optimised allocation, a costed comparison and a forecast, each against an answer worked out by hand from the test cell's records; code that fails, repaired with a value-free hint; a check that never passes, reported and never shown; an infrastructure failure not written again.
 
+### The requirements contract and the release gate (ENG-626)
+
+A use case's requirements are kept as the source of truth for what is built from it, and nothing generated reaches people as finished until the platform has checked it against them.
+
+- **What a requirement is** (`fde.fde_requirements`, every change an immutable `fde.fde_requirement_versions` row):
+  - a number within its use case (REQ-001);
+  - a kind: objective, functional, constraint, non-functional or success criterion;
+  - a statement, and its source: quoted from the person (the quote must be in their own words, else it is marked an assumption), found in the data, or assumed;
+  - mandatory or optional;
+  - whose responsibility it touches: the business, security, administration, or a platform security control;
+  - one to ten acceptance criteria, each decided by Silo's own checks of what is built (`build`), a figure a person confirms (`figure`) or a person saying what was built does it (`person`);
+  - links to the questions it rests on, the pieces each build made for it, and, once accepted, the artefact and version that delivers it (`fde.fde_requirement_links`).
+- **Who sets what, held by the database, not the services:**
+  - the AI FDE only proposes;
+  - a person confirms, withdraws or waives (with a reason);
+  - the platform alone records implemented, verified, failed and blocked, round by round;
+  - a version is never changed, a requirement never deleted, and a platform security control never withdrawn or waived.
+- **Who may withdraw, waive or change one (decision 5):**
+  - the business's: the person who described the use case, or `fde.engage`;
+  - security's: `fde.requirement_security` (a designated security owner; no role has it by default but Super admin);
+  - administration's: `fde.requirement_administration` (the Admin role).
+- **The flow:**
+  - Compiling proposes the requirements with the questions. Nothing is built until every one is confirmed or withdrawn.
+  - A build names the requirements each piece delivers (a piece naming none delivers the objectives). The platform records each `build` criterion and asks, in one round with the figures, "does what Silo built do this?" for each `person` criterion. A figure is tied to the criterion it decides.
+  - Before anything is proposed, the pieces are checked again and the **release gate** is computed (`fde.fde_release_gates`) over every requirement at its current version, with what was built and checked. A mandatory requirement passes it only if verified in this round, withdrawn or waived; blocked, failed, untested or partly delivered holds it.
+  - Refused, nothing is proposed and the use case is **blocked**, naming each blocker. A withdrawal or waiver that clears the last blocker sends it to the gate again; "Build it again" rebuilds.
+  - The database refuses `presented` without a gate that passed in that round.
+- **Traceability:** accepting a piece's proposal records the artefact (pipeline, app, Action type, Cron, object or link type) and its version against the requirements it delivers. `listAffectedRequirements` finds them from the artefact, with each criterion and how it was last decided, so a change months later knows what to check again; a pipeline's Versions tab shows them. `getRequirementTrace` gives a requirement's whole history.
+- **Amending after delivery:** a person changes a requirement (a new version in their words, with why). The use case is ready to build again, and its earlier verification no longer counts for the new version.
+- **Not yet:** an independent assurance FDE and its deterministic runners (ENG-627), and the browser runner (ENG-628). Until then a requirement is verified by Silo's own checks of what was built and by people's answers.
+- `tests/services/fdeUseCases.test.ts` holds it:
+  - requirements proposed (an unsupported quote becomes an assumption) and confirmed only at the version read;
+  - a figure deciding its criterion, said wrong then right;
+  - a mandatory requirement failed, holding back even the piece that works, and presentation refused by the database;
+  - a withdrawal without authority refused, as is one of a security requirement without `fde.requirement_security`, and a waiver of an optional one;
+  - a waiver with a reason releasing it;
+  - the database's own rules;
+  - an accepted pipeline and app found again from the artefact;
+  - an amendment's history.
+
 
 ## Auth and credential
 

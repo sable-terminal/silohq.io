@@ -12,7 +12,7 @@ export interface FdeUseCaseQuestion {
   organisationId: string;
   useCaseId: string;
   ordinal: number;
-  phase: 'before_build' | 'figure';
+  phase: 'before_build' | 'figure' | 'acceptance';
   askedOf: string;
   question: string;
   /** What the answer decides in what is built, shown with the question. */
@@ -30,6 +30,9 @@ export interface FdeUseCaseQuestion {
   answer: JsonValue | null;
   answeredBy: string | null;
   answeredAt: string | null;
+  round: number | null;
+  requirementId: string | null;
+  criterion: number | null;
   createdAt: string;
   updatedAt: string;
 }
@@ -40,7 +43,7 @@ export interface NewFdeUseCaseQuestion {
   organisationId: string;
   useCaseId: string;
   ordinal: number;
-  phase: 'before_build' | 'figure';
+  phase: 'before_build' | 'figure' | 'acceptance';
   askedOf: string;
   question: string;
   purpose: string;
@@ -52,6 +55,9 @@ export interface NewFdeUseCaseQuestion {
   answer?: JsonValue | null;
   answeredBy?: string | null;
   answeredAt?: string | null;
+  round?: number | null;
+  requirementId?: string | null;
+  criterion?: number | null;
   createdAt?: string;
   updatedAt?: string;
 }
@@ -87,6 +93,9 @@ export const fdeUseCaseQuestionTable: TableSpec<FdeUseCaseQuestion> = {
     answer: '"answer"',
     answeredBy: '"answered_by"',
     answeredAt: '"answered_at"',
+    round: '"round"',
+    requirementId: '"requirement_id"',
+    criterion: '"criterion"',
     createdAt: '"created_at"',
     updatedAt: '"updated_at"',
   },
@@ -108,6 +117,9 @@ export const fdeUseCaseQuestionTable: TableSpec<FdeUseCaseQuestion> = {
     '"answer"',
     '"answered_by" as "answeredBy"',
     '"answered_at" as "answeredAt"',
+    '"round"',
+    '"requirement_id" as "requirementId"',
+    '"criterion"',
     '"created_at" as "createdAt"',
     '"updated_at" as "updatedAt"',
   ].join(', '),

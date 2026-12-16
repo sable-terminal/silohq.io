@@ -7,7 +7,8 @@
 // from Home when one is passed to someone (the notification links to it). D416: a build also makes
 // an app that tracks it and the Actions that fix it; one not proposed says why (its system has not
 // earned writes, say), and (ENG-610) a Cron that tells people, counted against the data now. A finding's "Fix it" starts a use case here; ENG-561: it is followed from the finding too, and
-// links back to it.
+// links back to it. ENG-626: what it must do (requirements.view.tsx) is confirmed before it builds, "does it do this?"
+// is asked beside the figures, and a use case held back by the release check says by what.
 
 import Link from 'next/link';
 import { useState } from 'react';
@@ -32,6 +33,7 @@ import { findingHref } from '../../navigation/links.navigation.ts';
 import { hrefWith } from '../../utils/href.util.ts';
 import styles from './connect.view.module.css';
 import { useAction } from '../../hooks/action.hook.ts';
+import { GateBanner, Requirements } from './requirements.view.tsx';
 
 type UseCase = Output<'getUseCase'>;
 type Question = UseCase['questions'][number];
@@ -39,9 +41,10 @@ type Status = UseCase['status'];
 type Block = NonNullable<UseCase['plan']>['blocks'][number]['block'];
 
 const STATUS: Record<Status, { label: string; tone: 'ok' | 'warn' | 'danger' | 'neutral' | 'info' }> = {
-  compiling: { label: 'Reading it', tone: 'info' }, asking: { label: 'Waiting for answers', tone: 'warn' }, ready: { label: 'Ready to build', tone: 'ok' },
-  building: { label: 'Building', tone: 'info' }, confirming: { label: 'Checking figures', tone: 'warn' }, presenting: { label: 'Proposing', tone: 'info' },
-  presented: { label: 'Proposed', tone: 'ok' }, failed: { label: 'Stopped', tone: 'danger' }, abandoned: { label: 'Abandoned', tone: 'neutral' },
+  compiling: { label: 'Reading it', tone: 'info' }, asking: { label: 'Waiting for you', tone: 'warn' }, ready: { label: 'Ready to build', tone: 'ok' },
+  building: { label: 'Building', tone: 'info' }, confirming: { label: 'Checking with you', tone: 'warn' }, presenting: { label: 'Release check', tone: 'info' },
+  presented: { label: 'Proposed', tone: 'ok' }, blocked: { label: 'Held back', tone: 'danger' }, failed: { label: 'Stopped', tone: 'danger' },
+  abandoned: { label: 'Abandoned', tone: 'neutral' },
 };
 const WORKING: ReadonlySet<Status> = new Set(['compiling', 'building', 'presenting']);
 
@@ -87,6 +90,12 @@ export function QuestionCard({ question, description }: { question: Question; de
           <Button variant="primary" pending={answer.pending} blocked={answer.blocked} onClick={() => send(true)}>Yes, that is right</Button>
           <TextField label="No: what it should be, or how it is worked out" hideLabel placeholder="No: what it should be, or how it is worked out" value={text} onChange={(e) => setText(e.target.value)} />
           <Button disabled={text.trim() === ''} pending={answer.pending} blocked={answer.blocked} onClick={() => send(text.trim())}>Say it is wrong</Button>
+        </div>
+      ) : question.phase === 'acceptance' ? (
+        <div className={styles.row}>
+          <Button variant="primary" pending={answer.pending} blocked={answer.blocked} onClick={() => send(true)}>Yes, it does this</Button>
+          <TextField label="No: what is missing or wrong" hideLabel placeholder="No: what is missing or wrong" value={text} onChange={(e) => setText(e.target.value)} />
+          <Button disabled={text.trim() === ''} pending={answer.pending} blocked={answer.blocked} onClick={() => send(text.trim())}>Say it does not</Button>
         </div>
       ) : question.answerKind === 'yes_no' ? (
         <div className={styles.row}>
@@ -139,21 +148,22 @@ function UseCaseDetail({ useCaseId, onProposals }: { useCaseId: string; onPropos
     <QueryView query={read} what="The use case">
       {(u) => {
         const before = u.questions.filter((q) => q.phase === 'before_build');
-        const figures = u.questions.filter((q) => q.phase === 'figure');
+        const figures = u.questions.filter((q) => q.phase === 'figure' || q.phase === 'acceptance');
         return (
           <Section title={<span className={styles.row}>The use case <Badge tone={STATUS[u.status].tone}>{STATUS[u.status].label}</Badge></span>}
             description={<>{u.description}{u.findingId !== null ? <> <Link href={findingHref(u.findingId) as never}>The finding it fixes</Link></> : null}</>}
             actions={<>
-              {u.status === 'ready' ? <Button variant="primary" icon="play" pending={build.pending} blocked={build.blocked} onClick={async () => {
+              {u.status === 'ready' || u.status === 'blocked' ? <Button variant="primary" icon="play" pending={build.pending} blocked={build.blocked} onClick={async () => {
                 const r = await build.run({ params: { useCaseId } });
-                if (r.ok) say('Building: it drafts each piece, runs or previews it, and checks its figures with you');
-              }}>Build it</Button> : null}
+                if (r.ok) say('Building: it drafts each piece, runs or previews it, and checks it with you');
+              }}>{u.status === 'blocked' ? 'Build it again' : 'Build it'}</Button> : null}
               {u.status !== 'presented' && u.status !== 'abandoned' ? <Button variant="ghost" pending={abandon.pending} blocked={abandon.blocked} onClick={async () => {
                 const r = await abandon.run({ params: { useCaseId } });
                 if (r.ok) say('Abandoned');
               }}>Abandon</Button> : null}
             </>}>
             {u.failure !== null ? <Banner tone="danger" title="It stopped">{u.failure}</Banner> : null}
+            <GateBanner u={u} />
             {build.error !== undefined ? <ErrorMessage error={build.error} /> : null}
             {u.plan !== null ? (
               <div className={styles.stackTight}>
@@ -169,6 +179,7 @@ function UseCaseDetail({ useCaseId, onProposals }: { useCaseId: string; onPropos
                 ) : null}
               </div>
             ) : u.status === 'compiling' ? <p className={styles.muted}>The AI FDE is reading it against your ontology.</p> : null}
+            <Requirements u={u} />
             {before.length > 0 ? (
               <div className={styles.stackTight}>
                 <h3 className={styles.subheading}>Questions before it builds</h3>
@@ -190,7 +201,7 @@ function UseCaseDetail({ useCaseId, onProposals }: { useCaseId: string; onPropos
             ) : null}
             {figures.length > 0 ? (
               <div className={styles.stackTight}>
-                <h3 className={styles.subheading}>Figures to check</h3>
+                <h3 className={styles.subheading}>Checks before anything is proposed</h3>
                 <ol className={styles.plainList}>{figures.map((q) => <QuestionCard key={q.id} question={q} />)}</ol>
               </div>
             ) : null}
