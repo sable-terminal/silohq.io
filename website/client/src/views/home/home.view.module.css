@@ -721,6 +721,13 @@
   margin-top: 48px;
 }
 
+/* ENG-632: the company's Cyber Essentials certificate, under the statement. */
+.certification {
+  display: flex;
+  justify-content: center;
+  margin-top: 32px;
+}
+
 /* ------------------------------------------------------------------ questions */
 
 .faqWrap {

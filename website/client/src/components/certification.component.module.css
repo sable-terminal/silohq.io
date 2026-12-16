@@ -1,0 +1,78 @@
+/* The Cyber Essentials badge (the registry's live frame, behind our own link) and the card that says what it is. */
+
+.badge {
+  display: block;
+  flex: none;
+  border-radius: 8px;
+}
+
+:where(.badge):focus-visible {
+  outline: 2px solid var(--violet);
+  outline-offset: 2px;
+}
+
+.frame {
+  display: block;
+  width: 100%;
+  height: 100%;
+  border: 0;
+  pointer-events: none;
+}
+
+.card {
+  display: flex;
+  align-items: center;
+  gap: 20px;
+  max-width: 560px;
+  padding: 16px 24px 16px 16px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--bg);
+  box-shadow: var(--shadow);
+  text-align: left;
+}
+
+.title {
+  margin: 0;
+  color: var(--text);
+  font-size: 16px;
+  font-weight: 650;
+}
+
+.body {
+  margin: 4px 0 8px;
+  color: var(--text-muted);
+  font-size: 14px;
+  line-height: 1.5;
+  text-wrap: pretty;
+}
+
+.link {
+  color: var(--violet);
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.link:hover {
+  color: var(--violet-deep);
+}
+
+.away {
+  font-weight: 400;
+}
+
+.hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+@media (max-width: 520px) {
+  .card {
+    flex-direction: column;
+    align-items: flex-start;
+  }
+}

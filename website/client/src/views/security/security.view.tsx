@@ -1,6 +1,7 @@
 // Security: how Silo keeps control, in four parts. Everything here is built into Silo and tested by us; no
-// certification of the product is claimed (the company's Cyber Essentials badge is in the footer).
+// certification of the product is claimed. The company's own Cyber Essentials certificate is shown in the head (ENG-632).
 
+import { CyberEssentialsCard } from '../../components/certification.component.tsx';
 import { Closing } from '../shared/closing.view.tsx';
 import { PageHead, Ticks } from '../shared/pageParts.view.tsx';
 import p from '../shared/page.view.module.css';
@@ -58,7 +59,9 @@ export function Security() {
   return (
     <main id="main">
       <PageHead eyebrow="Security" title={<>Your information. Your permissions. <span className={p.accent}>Your control.</span></>}
-        lead="Silo is designed around controlled access, traceable information and accountable execution." />
+        lead="Silo is designed around controlled access, traceable information and accountable execution.">
+        <CyberEssentialsCard />
+      </PageHead>
 
       {PARTS.map((part, index) => (
         <section key={part.id} id={part.id} className={[p.section, index % 2 === 1 ? p.tinted : ''].join(' ')} aria-labelledby={`${part.id}-title`}>

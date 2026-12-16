@@ -50,8 +50,9 @@ Standing, as the brief defines it:
 | The product screens (Northgate Metals, Harbour Engineering, SO-4821, PO-1182) | Home, platform | Real Silo screens; synthetic company and data (captioned on every screen) |
 
 Nothing on the site claims a customer, a result, a figure, a testimonial, a logo or a certification, apart from the
-company's Cyber Essentials certificate (16 Dec 2026, ENG-631): the registry's live badge in the footer, linked to the
-registry's page for the certificate, so a visitor can check it is current.
+company's Cyber Essentials certificate (16 Dec 2026, ENG-631, ENG-632): the registry's live badge in the footer, and a
+card saying what it is (on the home page's trust section and the security page's head), each linked to the registry's
+page for the certificate, so a visitor can check it is current.
 
 ## Messaging (8 Dec 2026)
 
@@ -130,10 +131,11 @@ site is hosted (Google Cloud, London) and who sends its email (Resend), for coun
      yet; either agree a process or build a retention job.
    - Where the website and its database are hosted. The notice does not say; add it once decided.
    - The hosting and email providers, which the notice describes but does not name.
-5. **Certifications.** Cyber Essentials is held and its badge is in the footer (16 Dec 2026, ENG-631). The badge is
-   the registry's live widget, shown at 96px inside our own link to the certificate page: the widget's hover tooltip
-   only fits its 300px frame, so the frame takes no pointer. Whether the security page should also say it is still to
-   decide. Add any other certification only once it is held.
+5. **Certifications.** Cyber Essentials is held (16 Dec 2026). Its badge is in the footer (ENG-631), and a card with
+   the badge and what it is sits in the home page's trust section and the security page's head (ENG-632), all from
+   components/certification.component.tsx. The badge is the registry's live widget inside our own link to the
+   certificate page: the widget's hover box only fits a frame of 160px or more, so the frame takes no pointer. Add any
+   other certification only once it is held.
 6. **Pricing.** No price is published. The founding pilot (£7,500 + VAT) and the philosophy "Charge for the scale of
    the intelligence, not the number of people who benefit from it" stay internal until approved.
 7. **Enquiry email.** Set SMTP_* and ENQUIRY_FROM/ENQUIRY_TO on the website server so the team is told of each

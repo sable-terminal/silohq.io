@@ -5,10 +5,11 @@
 // never the point. Every screen is real Silo, showing a synthetic company's data;
 // the deeper detail (architecture, how each part works) is on the platform and security pages, not here. Nothing claims
 // a customer, a result, a figure, a testimonial, a logo or a certification, apart from the company's Cyber Essentials
-// badge in the footer (docs/siloWebsite.doc.md).
+// certificate, in the trust section and the footer (docs/siloWebsite.doc.md).
 
 import Link from 'next/link';
 import { LinkButton } from '../../components/button.component.tsx';
+import { CyberEssentialsCard } from '../../components/certification.component.tsx';
 import { Icon, type IconName } from '../../components/icon.component.tsx';
 import { ProductShot } from '../../components/productShot.component.tsx';
 import { DEMO_HREF, SITE } from '../../utils/site.util.ts';
@@ -326,6 +327,7 @@ function Security() {
         </div>
         <div className={s.controlsWrap}><Controls /></div>
         <p className={s.statementCenter}>Your information. Your permissions. Your control.</p>
+        <div className={s.certification}><CyberEssentialsCard /></div>
       </div>
     </section>
   );
