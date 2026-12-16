@@ -49,7 +49,9 @@ Standing, as the brief defines it:
 | Measures of value per industry | Solutions | Measures to agree, never results: "Silo publishes no results until a customer has measured them" |
 | The product screens (Northgate Metals, Harbour Engineering, SO-4821, PO-1182) | Home, platform | Real Silo screens; synthetic company and data (captioned on every screen) |
 
-Nothing on the site claims a customer, a result, a figure, a testimonial, a logo or a certification.
+Nothing on the site claims a customer, a result, a figure, a testimonial, a logo or a certification, apart from the
+company's Cyber Essentials certificate (16 Dec 2026, ENG-631): the registry's live badge in the footer, linked to the
+registry's page for the certificate, so a visitor can check it is current.
 
 ## Messaging (8 Dec 2026)
 
@@ -76,8 +78,8 @@ For the founders to verify before these pages go live:
   (never acts on its own on plant or safety-critical equipment), life sciences (not validated for GxP use; not a
   medical device or clinical decision support), public sector (no decisions about individuals' eligibility, benefits,
   policing or access to services).
-- Absent claims, on purpose: no certification, accreditation, government framework, GxP validation, suitability for
-  classified environments, named vendor integration, customer or figure.
+- Absent claims, on purpose: no certification beyond the company's Cyber Essentials, no accreditation, government
+  framework, GxP validation, suitability for classified environments, named vendor integration, customer or figure.
 - Imagery: no industry photography is used. The brief allows "a suitable visual": each industry has its own icon,
   hue and diagrams instead. Licensed photography, if wanted, is still to choose.
 - Real screens exist only for the logistics scenario. The aerospace scenario could show real screens of the
@@ -128,8 +130,10 @@ site is hosted (Google Cloud, London) and who sends its email (Resend), for coun
      yet; either agree a process or build a retention job.
    - Where the website and its database are hosted. The notice does not say; add it once decided.
    - The hosting and email providers, which the notice describes but does not name.
-5. **Certifications.** The site claims none, and says nothing about them. Add one to the security page only once it
-   is held.
+5. **Certifications.** Cyber Essentials is held and its badge is in the footer (16 Dec 2026, ENG-631). The badge is
+   the registry's live widget, shown at 96px inside our own link to the certificate page: the widget's hover tooltip
+   only fits its 300px frame, so the frame takes no pointer. Whether the security page should also say it is still to
+   decide. Add any other certification only once it is held.
 6. **Pricing.** No price is published. The founding pilot (£7,500 + VAT) and the philosophy "Charge for the scale of
    the intelligence, not the number of people who benefit from it" stay internal until approved.
 7. **Enquiry email.** Set SMTP_* and ENQUIRY_FROM/ENQUIRY_TO on the website server so the team is told of each

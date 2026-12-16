@@ -19,6 +19,15 @@ export const SITE = {
     number: '16676782',
     office: 'Cell Block Studios College Road, H M Naval Base, Portsmouth, Hampshire, England, PO1 3LJ',
   } as { number: string; office: string } | undefined,
+  /**
+   * The company's Cyber Essentials certificate (issued by The IASME Consortium Ltd), as the certificate registry holds
+   * it: `badge` is the registry's live badge, `certificate` the page that shows whether the certificate is current. The
+   * footer shows the badge; it is the one certification the site claims.
+   */
+  cyberEssentials: {
+    badge: 'https://registry.blockmarktech.com/certificates/186ec73d-e0af-4fca-87f8-87c8556a0afe/widget/?tooltip_position=bottom_left&theme=transparent&hover=t',
+    certificate: 'https://registry.blockmarktech.com/certificates/186ec73d-e0af-4fca-87f8-87c8556a0afe/?source=WEB',
+  } as { badge: string; certificate: string } | undefined,
 } as const;
 
 export interface NavLink {

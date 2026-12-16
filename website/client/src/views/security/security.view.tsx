@@ -1,5 +1,5 @@
 // Security: how Silo keeps control, in four parts. Everything here is built into Silo and tested by us; no
-// certification is claimed.
+// certification of the product is claimed (the company's Cyber Essentials badge is in the footer).
 
 import { Closing } from '../shared/closing.view.tsx';
 import { PageHead, Ticks } from '../shared/pageParts.view.tsx';

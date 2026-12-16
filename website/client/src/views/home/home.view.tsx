@@ -4,7 +4,8 @@
 // The copy is the founders' of 8 Dec 2026: from accessing intelligence to putting it to work, so asking is the way in,
 // never the point. Every screen is real Silo, showing a synthetic company's data;
 // the deeper detail (architecture, how each part works) is on the platform and security pages, not here. Nothing claims
-// a customer, a result, a figure, a testimonial, a logo or a certification (docs/siloWebsite.doc.md).
+// a customer, a result, a figure, a testimonial, a logo or a certification, apart from the company's Cyber Essentials
+// badge in the footer (docs/siloWebsite.doc.md).
 
 import Link from 'next/link';
 import { LinkButton } from '../../components/button.component.tsx';

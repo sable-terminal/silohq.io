@@ -5,8 +5,8 @@
 // Every entry describes possible uses of the one Silo platform, never a customer deployment. "How Silo supports it" uses
 // only what Silo does today: connecting systems, linking records with their sources, scenarios over confirmed
 // dependencies, branches compared before any is proposed, skills that check values and fill templates exactly, and
-// changes as defined actions that wait for approval (docs/siloWebsite.doc.md). No figure, customer, certification,
-// accreditation or vendor integration is claimed. System categories are kinds of system, not products.
+// changes as defined actions that wait for approval (docs/siloWebsite.doc.md). No figure, customer, certification
+// (beyond the company's Cyber Essentials badge in the footer), accreditation or vendor integration is claimed. System categories are kinds of system, not products.
 
 import type { IconName } from '../components/icon.component.tsx';
 
