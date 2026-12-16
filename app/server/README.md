@@ -237,6 +237,45 @@ A use case's requirements are kept as the source of truth for what is built from
   - an accepted pipeline and app found again from the artefact;
   - an amendment's history.
 
+### Independent assurance (ENG-627)
+
+What the AI FDE builds is checked by a second AI that never sees how it was built, and by the platform, before anyone is asked to accept it.
+
+- **The assurance role:** an eighth AI FDE principal per engagement. Engagements started before this one get it the first time they need it.
+  - It may read the organisation model (`ontology.view`) and nothing more.
+  - It proposes nothing: its role has no proposal kinds, so the orchestrator refuses anything it would propose.
+  - It writes only tests and depth reviews. Both tables name an assurance principal through a foreign key that carries the role, so no other principal can write them, and no one can change or delete them.
+- **Before a build** (`assure_use_case`, status `assuring`):
+  - **Depth review**, once per use case: the requirements are reviewed along ten dimensions (functional and operational depth, exception handling, integration, data integrity, user experience, autonomy, resilience, maintainability, business value). What is missing is raised as requirements marked as the independent review's. The use case waits for the owner to confirm or withdraw them.
+  - **Tests**: acceptance tests are written from the person's words, their answers and the confirmed requirements, never from the engineering FDE's plan, drafts or figures. Each is the assurance FDE's own computation of an answer from the records, against one criterion of a requirement at its current wording. A test is kept only if it runs, as the assurance principal, to one value.
+  - **When it is called:** only while the depth review has not run, or while a mandatory requirement has no test.
+  - **When a test goes stale:** a test written before a person said that criterion's figure is wrong no longer counts, and is written again from what they said.
+- **The build** is told which criteria are tested and asks for a figure naming each (`checks: REQ-001#1`). It is never told the test or its answer.
+- **After a build** (`verify_use_case`, status `verifying`): each test's own answer is compared with the build's figure for the same criterion, within its tolerance. The verdict is kept as a verification (`method: test`) against the requirement version and the build round. A failure is classed:
+  - no figure for it: design;
+  - a figure that differs: implementation;
+  - its own computation failed: infrastructure;
+  - it could not read the records: permission.
+- **Repair** (`repair_use_case`, status `repairing`, as the application principal):
+  - Only design and implementation failures go back to the engineering FDE, and only for the failing pipeline. It gets the criterion's words and the class of failure, never the test, its computation or its answer.
+  - The repaired pipeline is checked, its figures worked out again, and every test runs again.
+  - At most `MAX_REPAIRS` (2) a round; the same failure again (same test, class and figure) is a blocker, not a retry.
+  - Then the people's confirming round, as before.
+- **The release gate:** a requirement is verified only when each criterion passes by its own method and every current test of it passes, and at least one check is independent (an assurance test, or a person confirming a figure or what was built). Silo's own checks of what it built are necessary, never enough. A requirement written with no criterion is now decided by a person.
+- **Not yet:**
+  - property, failure-injection, refused-person security, performance and regression tests;
+  - integration on branches and test connections;
+  - operating generated apps in a browser (ENG-628).
+  Known-answer tests against the build's figures are the deterministic tests run today.
+- `tests/services/fdeUseCases.test.ts` holds it:
+  - a shallow contract (no exception handling) flagged and its missing requirement put to the owner;
+  - a test written from the person's words and passing;
+  - after a person's correction, the test written again;
+  - a seeded defect caught by it and repaired, before anyone was asked about the figure;
+  - the engineering FDE's attempt to write a test refused by the database, and a test never changed or deleted;
+  - Silo's own checks alone never verifying a requirement.
+  `tests/services/fde.test.ts` checks the assurance principal's permissions.
+
 
 ## Auth and credential
 

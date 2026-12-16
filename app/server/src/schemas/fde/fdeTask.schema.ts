@@ -11,7 +11,7 @@ const columns = {
   organisationId: column.uuid(),
   engagementId: column.uuid(),
   stageId: column.uuid(),
-  role: z.enum(['survey', 'integration', 'ontology', 'action', 'application', 'simulation', 'reliability']),
+  role: z.enum(['survey', 'integration', 'ontology', 'action', 'application', 'simulation', 'reliability', 'assurance']),
   principalId: column.uuid(),
   connectionId: column.uuid().nullable(),
   kind: column.text({ pattern: /^[a-z][a-z0-9_]*$/su }),

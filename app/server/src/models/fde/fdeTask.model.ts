@@ -9,7 +9,15 @@ export interface FdeTask {
   organisationId: string;
   engagementId: string;
   stageId: string;
-  role: 'survey' | 'integration' | 'ontology' | 'action' | 'application' | 'simulation' | 'reliability';
+  role:
+    | 'survey'
+    | 'integration'
+    | 'ontology'
+    | 'action'
+    | 'application'
+    | 'simulation'
+    | 'reliability'
+    | 'assurance';
   principalId: string;
   /** The source system the task works on, so repeated failure per system is a query. */
   connectionId: string | null;
@@ -48,7 +56,15 @@ export interface NewFdeTask {
   organisationId: string;
   engagementId: string;
   stageId: string;
-  role: 'survey' | 'integration' | 'ontology' | 'action' | 'application' | 'simulation' | 'reliability';
+  role:
+    | 'survey'
+    | 'integration'
+    | 'ontology'
+    | 'action'
+    | 'application'
+    | 'simulation'
+    | 'reliability'
+    | 'assurance';
   principalId: string;
   connectionId?: string | null;
   kind: string;

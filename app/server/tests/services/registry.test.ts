@@ -299,6 +299,8 @@ describe('a developer\'s block, found and used (ENG-622)', () => {
     assert.ok(!compileSent.includes('silo.data.filter'), 'only the organisation\'s own blocks are listed; Silo\'s are its steps already');
 
     await r.gateway.call(uc.buildUseCase, { params: { useCaseId: described.id } }, asRoot());
+    // ENG-627: the assurance FDE first (it finds nothing missing and writes no test), then the build.
+    r.modelReplies.push({ depth: [{ dimension: 'functional_depth', adequate: true, note: 'Each supplier\'s share is what was asked.' }], tests: [] });
     r.modelReplies.push({ pipelines: [{
       name: 'Supplier shares', purpose: 'Each supplier\'s share of all units',
       inputs: [{ id: 'orders', objectType: 'order', properties: ['supplier_id', 'units'] }],
@@ -308,8 +310,11 @@ describe('a developer\'s block, found and used (ENG-622)', () => {
       ],
       figures: [],
     }] });
-    await step();
-    const built = await readIt();
+    let built = await readIt();
+    for (let i = 0; i < 6 && ['assuring', 'building', 'verifying'].includes(built.status); i++) {
+      await step();
+      built = await readIt();
+    }
     assert.notEqual(built.status, 'failed', built.failure ?? '');
     assert.deepEqual(built.pieces.map((p) => [p.name, p.status]), [['Supplier shares', 'verified']]);
     const buildSent = JSON.stringify(r.modelRequests.at(-1)!.body);

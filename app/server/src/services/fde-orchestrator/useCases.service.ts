@@ -23,9 +23,10 @@ import {
 import { AppError } from '../../utils/errors.util.ts';
 import { uuidv7 } from '../../utils/id.util.ts';
 import { limitsOf, recordEvent, type Context, type FdeDeps } from './deps.service.ts';
-import { holds, loadEngagement } from './engagements.service.ts';
+import { createPrincipal, holds, loadEngagement } from './engagements.service.ts';
 import {
-  addVersion, awaitingConfirmation, builtPieces, contractView, criteriaOf, recordAnswer, refOf, requirementViewOf, settle, wouldPass, type Criterion,
+  addVersion, awaitingConfirmation, builtPieces, contractView, criteriaOf, currentTests, raisedByOf, recordAnswer, refOf, requirementViewOf, settle, wouldPass,
+  type Criterion,
 } from './requirements.service.ts';
 import type { Piece } from './useCaseTasks.service.ts';
 
@@ -45,7 +46,7 @@ const piecesOf = (u: FdeUseCase): Piece[] => (u.build as { pieces?: Piece[] }).p
 
 /** A use case as people read it; each piece's proposal with where it stands (ENG-561), from statuses read with it. */
 export function useCaseView(u: FdeUseCase, questions: FdeUseCaseQuestion[], statuses: ReadonlyMap<string, string> = new Map(),
-  contract: Pick<UseCaseView, 'requirements' | 'gate'> = { requirements: [], gate: null }): UseCaseView {
+  contract: Pick<UseCaseView, 'requirements' | 'gate' | 'depth'> = { requirements: [], gate: null, depth: null }): UseCaseView {
   const plan = u.plan as Partial<NonNullable<UseCaseView['plan']>>;
   const pieces = piecesOf(u).map(({ objectTypeIds: _o, payload: _p, ...p }) => ({
     ...p, kind: p.kind ?? 'pipeline', summary: p.summary ?? null, proposalStatus: p.proposalId == null ? null : statuses.get(p.proposalId) ?? null,
@@ -54,19 +55,26 @@ export function useCaseView(u: FdeUseCase, questions: FdeUseCaseQuestion[], stat
     id: u.id, engagementId: u.engagementId, requestedBy: u.requestedBy, description: u.description, status: u.status, failure: u.failure,
     plan: plan.summary === undefined ? null : { summary: plan.summary, blocks: plan.blocks ?? [], gaps: plan.gaps ?? [] },
     pieces: pieces as UseCaseView['pieces'], questions: questions.filter((q) => q.status !== 'withdrawn').map(questionView),
-    requirements: contract.requirements, gate: contract.gate,
+    requirements: contract.requirements, gate: contract.gate, depth: contract.depth,
     findingId: u.findingId, createdAt: u.createdAt, updatedAt: u.updatedAt,
   };
 }
 
-/** The AI FDE's next step on a use case, as the engagement's Application principal, in its current stage. */
+/**
+ * The AI FDE's next step on a use case, in the engagement's current stage: as its Application principal; a model change
+ * as its Ontology principal (ENG-612); assurance as its Assurance principal (ENG-627), made for an engagement started
+ * before there was one.
+ */
 export async function queueUseCaseTask(db: Queryable, e: FdeEngagement, useCaseId: string,
-  kind: 'compile_use_case' | 'build_use_case' | 'present_use_case' | 'propose_use_case_model', role: 'application' | 'ontology' = 'application'): Promise<void> {
+  kind: 'compile_use_case' | 'build_use_case' | 'present_use_case' | 'propose_use_case_model' | 'assure_use_case' | 'verify_use_case' | 'repair_use_case',
+  role: 'application' | 'ontology' | 'assurance' = 'application'): Promise<void> {
   if (e.status !== 'active' && e.status !== 'paused') throw conflict(`the engagement is ${e.status}`, 'fde.not_active');
   const stage = await fdeStageRepo.latest(db, e.id, e.currentStage);
-  // ENG-612: a use case's model change is the Ontology principal's (49.3); everything else the Application principal's.
-  const principal = (await fdePrincipalRepo.listForEngagement(db, e.id)).find((p) => p.role === role && p.revokedAt === null);
-  if (stage === undefined || principal === undefined) throw conflict(`the engagement has no ${role === 'ontology' ? 'Ontology' : 'Application'} principal to do this`, 'fde.no_principal');
+  const live = (await fdePrincipalRepo.listForEngagement(db, e.id)).filter((p) => p.revokedAt === null);
+  const principal = live.find((p) => p.role === role)
+    ?? (role === 'assurance' && live.length > 0 ? await createPrincipal(db, {}, e, 'assurance', e.engagingMembershipId, useCaseId) : undefined);
+  const NAMES = { application: 'Application', ontology: 'Ontology', assurance: 'Assurance' } as const;
+  if (stage === undefined || principal === undefined) throw conflict(`the engagement has no ${NAMES[role]} principal to do this`, 'fde.no_principal');
   await fdeTaskRepo.insert(db, {
     id: uuidv7(), organisationId: e.organisationId, engagementId: e.id, stageId: stage.id, role, principalId: principal.id,
     connectionId: null, kind, inputRefs: { useCaseId } as never, maxAttempts: limitsOf(e.rateLimits).attemptsPerTask,
@@ -309,8 +317,9 @@ export function createUseCases(deps: FdeDeps) {
         }
         await fdeUseCaseQuestionRepo.withdrawOpen(db, u.id, 'figure');
         await fdeUseCaseQuestionRepo.withdrawOpen(db, u.id, 'acceptance');
-        const built = await fdeUseCaseRepo.update(db, u.id, { status: 'building' });
-        await queue(db, await loadEngagement(db, u.engagementId), u.id, 'build_use_case');
+        // ENG-627: the assurance FDE first: the contract's depth, and its tests, before anything is built.
+        const built = await fdeUseCaseRepo.update(db, u.id, { status: 'assuring' });
+        await queue(db, await loadEngagement(db, u.engagementId), u.id, 'assure_use_case', 'assurance');
         await recordEvent(db, { organisationId: u.organisationId, correlationId: ctx.correlationId, event: 'fde_use_case_build_requested', engagementId: u.engagementId,
           actor: { membershipId }, resource: { type: 'fde_use_case', id: u.id } });
         return viewOf(db, built!);
@@ -410,7 +419,7 @@ export function createUseCases(deps: FdeDeps) {
         const gates = await fdeReleaseGateRepo.listForUseCase(db, u.id);
         const round = (u.build as { round?: number }).round;
         return {
-          requirement: requirementViewOf(r, versions.at(-1)!, links, verifications, round),
+          requirement: requirementViewOf(r, versions.at(-1)!, links, verifications, round, await currentTests(db, u.id), (await raisedByOf(db, u)).get(r.id)),
           versions: versions.map((x) => ({
             version: x.version, kind: x.kind, statement: x.statement, source: x.source, quote: x.quote, priority: x.priority, concern: x.concern, status: x.status,
             acceptance: criteriaOf(x), change: x.change, reason: x.reason, actor: x.actor, changedBy: x.changedBy, round: x.round, createdAt: x.createdAt,
@@ -421,7 +430,7 @@ export function createUseCases(deps: FdeDeps) {
           })),
           verifications: verifications.map((x) => ({
             id: x.id, requirementVersion: x.requirementVersion, criterion: x.criterion, method: x.method, round: x.round, result: x.result,
-            questionId: x.questionId, decidedBy: x.decidedBy, recordedAt: x.recordedAt,
+            questionId: x.questionId, decidedBy: x.decidedBy, testId: x.testId, recordedAt: x.recordedAt,
           })),
           gates: gates.map((g) => {
             const entry = (g.requirements as unknown as { id: string; satisfied: boolean }[]).find((e) => e.id === r.id);
@@ -445,7 +454,7 @@ export function createUseCases(deps: FdeDeps) {
           const link = applied.filter((l) => l.requirementId === r.id).at(-1)!;
           const v = versions.at(-1)!;
           out.push({
-            requirement: requirementViewOf(r, v, links, verifications, (u.build as { round?: number }).round),
+            requirement: requirementViewOf(r, v, links, verifications, (u.build as { round?: number }).round, await currentTests(db, u.id), (await raisedByOf(db, u)).get(r.id)),
             useCaseId: u.id, description: u.description, artefactVersion: link.artefactVersion,
             checks: criteriaOf(v).map((c, i) => ({
               criterion: i + 1, statement: c.criterion, check: c.check,

@@ -34,4 +34,25 @@ export const fdeRequirementVersionRepo = {
       `select ${fdeRequirementVersionTable.select} from fde.fde_requirement_versions where requirement_id = $1 order by version`, [requirementId]);
     return rows as FdeRequirementVersion[];
   },
+
+  /**
+   * ENG-627: each requirement's content version: the latest version that set its words and criteria (proposed,
+   * confirmed, amended, reinstated), as against one that only records what the platform found.
+   */
+  async contentVersionsForUseCase(db: Queryable, useCaseId: string): Promise<Map<string, number>> {
+    const { rows } = await db.query(
+      `select requirement_id as "requirementId", max(version) as version from fde.fde_requirement_versions
+        where requirement_id in (select id from fde.fde_requirements where use_case_id = $1)
+          and change in ('proposed', 'confirmed', 'amended', 'reinstated')
+        group by requirement_id`, [useCaseId]);
+    return new Map((rows as { requirementId: string; version: number }[]).map((r) => [r.requirementId, Number(r.version)]));
+  },
+
+  /** ENG-627: each of a use case's requirements as first written, to say who raised it. */
+  async firstForUseCase(db: Queryable, useCaseId: string): Promise<FdeRequirementVersion[]> {
+    const { rows } = await db.query(
+      `select ${fdeRequirementVersionTable.select} from fde.fde_requirement_versions
+        where version = 1 and requirement_id in (select id from fde.fde_requirements where use_case_id = $1)`, [useCaseId]);
+    return rows as FdeRequirementVersion[];
+  },
 };

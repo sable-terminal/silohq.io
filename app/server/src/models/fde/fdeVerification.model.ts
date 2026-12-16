@@ -14,12 +14,13 @@ export interface FdeVerification {
   requirementId: string;
   requirementVersion: number;
   criterion: number;
-  method: 'build' | 'figure' | 'person';
+  method: 'build' | 'figure' | 'person' | 'test';
   round: number;
   result: 'passed' | 'failed';
   detail: JsonValue;
   questionId: string | null;
   decidedBy: string | null;
+  testId: string | null;
   recordedAt: string;
 }
 
@@ -31,12 +32,13 @@ export interface NewFdeVerification {
   requirementId: string;
   requirementVersion: number;
   criterion: number;
-  method: 'build' | 'figure' | 'person';
+  method: 'build' | 'figure' | 'person' | 'test';
   round: number;
   result: 'passed' | 'failed';
   detail: JsonValue;
   questionId?: string | null;
   decidedBy?: string | null;
+  testId?: string | null;
   recordedAt?: string;
 }
 
@@ -58,6 +60,7 @@ export const fdeVerificationTable: TableSpec<FdeVerification> = {
     detail: '"detail"',
     questionId: '"question_id"',
     decidedBy: '"decided_by"',
+    testId: '"test_id"',
     recordedAt: '"recorded_at"',
   },
   json: ['detail'],
@@ -74,6 +77,7 @@ export const fdeVerificationTable: TableSpec<FdeVerification> = {
     '"detail"',
     '"question_id" as "questionId"',
     '"decided_by" as "decidedBy"',
+    '"test_id" as "testId"',
     '"recorded_at" as "recordedAt"',
   ].join(', '),
 };

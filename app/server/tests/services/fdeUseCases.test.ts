@@ -14,6 +14,10 @@
 // requirement left failed keeps the use case blocked, with nothing proposed, until someone who may waives it; a
 // withdrawal without authority refused; the database's own rules; an accepted piece found again from its artefact, with
 // the checks to run again, after a change months later.
+// ENG-627: independent assurance: asked to build, the assurance FDE reviews the contract's depth (a shallow contract is
+// flagged, what it lacks put to the owner before anything is built) and writes its tests from the person's words, never
+// the plan; a build with a seeded defect is caught by its test and only the failing pipeline repaired, before anyone is
+// asked about it; the engineering FDE cannot write, change or delete a test.
 
 import assert from 'node:assert/strict';
 import { after, before, describe, test } from 'node:test';
@@ -55,6 +59,17 @@ const step = () => orchestrator.step(r.cell.org, engagementId);
 const read = () => gateway.call(uc.getUseCase, { params: { useCaseId } }, asRoot());
 const answer = (questionId: string, value: string | number | boolean, as = asRoot()) =>
   gateway.call(uc.answerUseCaseQuestion, { params: { questionId }, body: { answer: value } }, as);
+/** ENG-627: the orchestrator stepped until the use case reaches one of these (its tasks queue one another). */
+const settleTo = async (id: string, ...statuses: string[]) => {
+  for (let i = 0; i < 10; i++) {
+    const u = await gateway.call(uc.getUseCase, { params: { useCaseId: id } }, asRoot());
+    if (statuses.includes(u.status)) return u;
+    await step();
+  }
+  return gateway.call(uc.getUseCase, { params: { useCaseId: id } }, asRoot());
+};
+/** ENG-627: an assurance FDE's reply that finds the contract deep enough and writes no test. */
+const NOTHING_MISSING = { depth: [{ dimension: 'functional_depth', adequate: true, note: 'What was asked for is all there.' }], tests: [] };
 /** ENG-626: every requirement still proposed, confirmed as it stands. */
 const confirmAll = async (id: string) => {
   const u = await gateway.call(uc.getUseCase, { params: { useCaseId: id } }, asRoot());
@@ -94,6 +109,23 @@ const UNITS = {
   figures: [{ measure: 'the units ordered in all', fn: 'sum', column: 'total_units' }],
 };
 const BROKEN = { name: 'Margins', purpose: 'Margin by supplier', inputs: [{ id: 'orders', objectType: 'order', properties: ['margin'] }], steps: [], figures: [] };
+/** ENG-627: the assurance FDE's first reply: the contract reviewed for depth (exception handling found lacking), and its test of the objective. */
+const ASSURE_FIRST = {
+  depth: [
+    { dimension: 'functional_depth', adequate: true, note: 'Each supplier\'s units and share are what was asked.' },
+    { dimension: 'exception_handling', adequate: false, note: 'Nothing says what happens to an order with no supplier.',
+      missing: [{ kind: 'constraint', statement: 'An order with no supplier is reported, never dropped', priority: 'mandatory', concern: 'business',
+        acceptance: [{ criterion: 'Orders with no supplier are shown', check: 'person' }] }] },
+  ],
+  tests: [{ requirement: 'REQ-001', criterion: 1, statement: 'All units ordered, worked out from every order',
+    inputs: [{ id: 'o', objectType: 'order', properties: ['units'] }], steps: [], measure: { fn: 'sum', column: 'units' } }],
+};
+/** ENG-627: after the person said the figure is wrong (s03's order was cancelled), its test written again from their words. */
+const ASSURE_AGAIN = {
+  tests: [{ requirement: 'REQ-001', criterion: 1, statement: 'Units ordered, leaving out the cancelled supplier s03',
+    inputs: [{ id: 'o', objectType: 'order', properties: ['units', 'supplier_id'] }], steps: [{ op: 'filter', cel: "supplier_id != 's03'" }],
+    measure: { fn: 'sum', column: 'units' } }],
+};
 
 before(async () => {
   r = await startRecognitionCell([
@@ -169,7 +201,7 @@ describe('the AI FDE compiles a use case, asking people what it cannot know (D32
     ]);
     assert.equal(u.requirements[0]!.quote, 'what share of all  units is that');
     assert.equal(u.requirements[1]!.quote, null, 'an assumption carries no quote');
-    assert.deepEqual(u.requirements[1]!.acceptance.map((c) => c.check), ['build'], 'a requirement with no criterion is decided by Silo\'s own checks');
+    assert.deepEqual(u.requirements[1]!.acceptance.map((c) => c.check), ['person'], 'ENG-627: a requirement with no criterion is decided by a person');
     assert.deepEqual(u.requirements[0]!.decisions, u.questions.map((q) => q.id), 'it rests on the questions whose answers decide it');
     const sent = r.modelRequests.slice(asked).map((m) => JSON.stringify(m.body));
     assert.equal(sent.length, 1);
@@ -200,15 +232,38 @@ describe('the AI FDE compiles a use case, asking people what it cannot know (D32
     assert.deepEqual(ready.requirements.map((x) => [x.status, x.version]), [['confirmed', 2], ['confirmed', 2], ['confirmed', 2]]);
   });
 
-  test('built from the answers: a draft that fails is sent back once and dropped; a figure the pipeline computes is put to a person', async () => {
+  test('ENG-627: asked to build, the assurance FDE reviews the contract\'s depth first: a shallow one is flagged, what it lacks put to the owner before anything is built', async () => {
+    await gateway.call(uc.buildUseCase, { params: { useCaseId } }, asRoot());
+    assert.equal((await read()).status, 'assuring');
+    const asked = r.modelRequests.length;
+    r.modelReplies.push(ASSURE_FIRST);
+    const u = await settleTo(useCaseId, 'asking', 'building', 'failed');
+    assert.equal(u.status, 'asking', u.failure ?? '');
+    const sent = r.modelRequests.slice(asked).map((m) => JSON.stringify(m.body));
+    assert.equal(sent.length, 1);
+    assert.ok(sent[0]!.includes('exception_handling') && sent[0]!.includes('Every order'), 'the depth review, with the people\'s answers');
+    assert.ok(!sent[0]!.includes('total the units on orders by supplier'), 'never the engineering FDE\'s plan');
+    assert.equal(u.depth!.dimensions.length, 10);
+    assert.deepEqual(u.depth!.dimensions.filter((d) => !d.adequate).map((d) => d.dimension), ['exception_handling'], 'a shallow contract flagged');
+    const raised = u.requirements[3]!;
+    assert.deepEqual([raised.ref, raised.raisedBy, raised.status, raised.source, raised.priority], ['REQ-004', 'assurance', 'proposed', 'assumed', 'mandatory']);
+    assert.deepEqual(u.depth!.raised, ['REQ-004']);
+    assert.deepEqual(u.requirements[0]!.tests.map((t) => [t.criterion, t.statement, t.result]), [[1, 'All units ordered, worked out from every order', null]]);
+    assert.deepEqual(u.requirements.slice(0, 3).map((x) => x.raisedBy), ['engineering', 'engineering', 'engineering']);
+    await assert.rejects(gateway.call(uc.buildUseCase, { params: { useCaseId } }, asRoot()), { code: 'fde.use_case_not_ready' }, 'nothing is built until the owner decides what was raised');
+    const withdrawn = await gateway.call(uc.withdrawUseCaseRequirement, { params: { requirementId: raised.id },
+      body: { version: raised.version, reason: 'Every order has a supplier: the ERP will not save one without' } }, asRoot());
+    assert.equal(withdrawn.status, 'ready');
+  });
+
+  test('built from the answers: a draft that fails is sent back once and dropped; a figure the pipeline computes is tested independently, then put to a person', async () => {
     await gateway.call(uc.buildUseCase, { params: { useCaseId } }, asRoot());
     const asked = r.modelRequests.length;
     r.modelReplies.push({ pipelines: [UNITS, BROKEN] }, { pipelines: [UNITS] });
-    await step();
-    const u = await read();
+    const u = await settleTo(useCaseId, 'confirming', 'repairing', 'blocked', 'failed');
     assert.equal(u.status, 'confirming', u.failure ?? '');
     const sent = r.modelRequests.slice(asked).map((m) => JSON.stringify(m.body));
-    assert.equal(sent.length, 2, 'the drafts, and once more with what failed');
+    assert.equal(sent.length, 2, 'the drafts, and once more with what failed (the assurance FDE is not asked again: its tests stand)');
     assert.ok(sent[0]!.includes('Every order'), 'the answers go with the build');
     assert.ok(sent[1]!.includes('margin, which order does not have'), 'why it failed goes back');
     assert.deepEqual(u.pieces.map((p) => [p.name, p.status, p.rows]), [['Units by supplier', 'verified', 3]]);
@@ -218,9 +273,10 @@ describe('the AI FDE compiles a use case, asking people what it cannot know (D32
     assert.ok(sent[0]!.includes('The requirements') && sent[0]!.includes('REQ-001'), 'the build reads the requirements');
     // ENG-626: a piece that names no requirement delivers the objective; its figure decides the objective's figure criterion.
     assert.deepEqual([figure.requirementId, figure.criterion], [u.requirements[0]!.id, 1]);
-    assert.deepEqual(u.requirements.map((x) => [x.ref, x.status]), [['REQ-001', 'implemented'], ['REQ-002', 'blocked'], ['REQ-003', 'blocked']]);
+    assert.deepEqual(u.requirements.map((x) => [x.ref, x.status]), [['REQ-001', 'implemented'], ['REQ-002', 'blocked'], ['REQ-003', 'blocked'], ['REQ-004', 'withdrawn']]);
     assert.deepEqual(u.requirements[0]!.implementedBy, [{ piece: 'Units by supplier', kind: 'pipeline' }]);
     assert.match(u.requirements[0]!.reason!, /Criterion 1 is not decided yet: no figure for it has been confirmed/);
+    assert.deepEqual(u.requirements[0]!.tests.map((t) => t.result), ['passed'], 'ENG-627: its own answer and the build\'s figure agree');
   });
 
   test('a figure said to be wrong: back to ready, and the next build hears what was said but never the figure', async () => {
@@ -233,14 +289,26 @@ describe('the AI FDE compiles a use case, asking people what it cannot know (D32
     await gateway.call(uc.buildUseCase, { params: { useCaseId } }, asRoot());
     const asked = r.modelRequests.length;
     const corrected = { ...UNITS, steps: [{ op: 'filter', cel: "supplier_id != 's03'" }, ...UNITS.steps] };
-    r.modelReplies.push({ pipelines: [corrected] });
-    await step();
-    const sent = JSON.stringify(r.modelRequests[asked]!.body);
-    assert.ok(sent.includes('cancelled') && !sent.includes('as 14'), 'what the person said, never the value it was shown');
-    const u = await read();
-    assert.equal(u.status, 'confirming');
+    // ENG-627: a seeded defect: the build keeps only the cancelled supplier's orders.
+    const defect = { ...UNITS, steps: [{ op: 'filter', cel: "supplier_id == 's03'" }, ...UNITS.steps] };
+    r.modelReplies.push(ASSURE_AGAIN, { pipelines: [defect] }, { pipelines: [corrected] });
+    const u = await settleTo(useCaseId, 'confirming', 'blocked', 'failed');
+    const sent = r.modelRequests.slice(asked).map((m) => JSON.stringify(m.body));
+    assert.equal(sent.length, 3, 'the assurance FDE again (the person corrected a figure its test decided), the build, and its repair');
+    assert.ok(sent[0]!.includes('cancelled') && !sent[0]!.includes('as 14'), 'the assurance FDE hears what the person said, never the figure');
+    assert.ok(sent[1]!.includes('cancelled') && !sent[1]!.includes('as 14'), 'what the person said, never the value it was shown');
+    // The repair: only the failing pipeline, and why in words; never the test, its computation or its answer.
+    assert.ok(sent[2]!.includes('does not match an independent computation') && sent[2]!.includes('Pipelines to repair') && sent[2]!.includes("supplier_id == 's03'"));
+    assert.ok(!sent[2]!.includes('leaving out the cancelled supplier') && !sent[2]!.includes('All units ordered'), 'never the tests themselves');
+    assert.equal(u.status, 'confirming', u.failure ?? '');
     const again = u.questions.find((q) => q.phase === 'figure' && q.status === 'open')!;
-    assert.equal(again.figure!.value, 12);
+    assert.equal(again.figure!.value, 12, 'repaired before anyone was asked about it');
+    assert.equal(u.questions.filter((q) => q.phase === 'figure' && q.status === 'open').length, 1, 'only the repaired figure is put to the person');
+    assert.deepEqual(u.requirements[0]!.tests.map((t) => [t.statement, t.result]), [['Units ordered, leaving out the cancelled supplier s03', 'passed']],
+      'the test written again from the person\'s correction');
+    const trace = await gateway.call(uc.getRequirementTrace, { params: { requirementId: u.requirements[0]!.id } }, asRoot());
+    assert.deepEqual(trace.verifications.filter((v) => v.method === 'test').map((v) => [v.round, v.result]), [[1, 'passed'], [2, 'failed'], [2, 'passed']],
+      'the defect caught by its test, then repaired');
   });
 
   test('confirmed: proposed with the answers as its evidence; accepted, it is saved as the person who accepted it', async () => {
@@ -271,6 +339,7 @@ describe('the AI FDE compiles a use case, asking people what it cannot know (D32
     const affected = await gateway.call(uc.listAffectedRequirements, { query: { artefactKind: 'pipeline', artefactId: pipeline.id } }, asRoot());
     assert.deepEqual(affected.requirements.map((a) => [a.requirement.ref, a.useCaseId, a.artefactVersion]), [['REQ-001', useCaseId, pipeline.version]]);
     assert.deepEqual(affected.requirements[0]!.checks, [{ criterion: 1, statement: 'The units ordered in all match what the business knows', check: 'figure', lastResult: 'passed' }]);
+    assert.deepEqual(affected.requirements[0]!.requirement.tests.map((t) => t.result), ['passed']);
   });
 
 
@@ -351,7 +420,7 @@ describe('from a use case to an app that tracks it and Actions that fix it (D416
       blocks: [{ block: 'app', purpose: 'watch ratings', uses: ['supplier', 'supplier.rating'] }, { block: 'action', purpose: 're-rate a supplier', uses: ['supplier.rating'] }],
       requirements: [
         { kind: 'objective', statement: 'Every supplier\'s rating tracked in one place', source: 'quoted', quote: 'Track every supplier\'s rating', priority: 'mandatory', concern: 'business',
-          acceptance: [{ criterion: 'An app shows each supplier with its rating', check: 'build' }] },
+          acceptance: [{ criterion: 'An app shows each supplier with its rating.', check: 'person' }] },
         { kind: 'functional', statement: 'A supplier re-rated after a review', source: 'quoted', quote: 'let us re-rate one after a review', priority: 'mandatory', concern: 'business',
           acceptance: [{ criterion: 'An Action sets a supplier\'s rating, staged for approval', check: 'build' }] },
         { kind: 'non_functional', statement: 'Only people who may see suppliers see their ratings', source: 'assumed', priority: 'optional', concern: 'security',
@@ -364,19 +433,22 @@ describe('from a use case to an app that tracks it and Actions that fix it (D416
     assert.equal((await confirmAll(id)).status, 'ready');
     await gateway.call(uc.buildUseCase, { params: { useCaseId: id } }, asRoot());
     const asked = r.modelRequests.length;
-    r.modelReplies.push({ apps: [{ ...TRACKER, implements: ['REQ-001', 'REQ-003'] }], actions: [{ ...RATE, implements: ['req 2'] }] });
-    await step();
-    assert.equal(r.modelRequests.length, asked + 1, 'an Action its system cannot write is not sent back to the model');
-    const built = await readIt();
-    assert.equal(built.status, 'presenting', built.failure ?? '');
+    r.modelReplies.push(NOTHING_MISSING, { apps: [{ ...TRACKER, implements: ['REQ-001', 'REQ-003'] }], actions: [{ ...RATE, implements: ['req 2'] }] });
+    const built = await settleTo(id, 'confirming', 'presenting', 'blocked', 'failed');
+    assert.equal(r.modelRequests.length, asked + 2, 'the assurance FDE, then the build: an Action its system cannot write is not sent back to the model');
+    assert.equal(built.status, 'confirming', built.failure ?? '');
     assert.deepEqual(built.pieces.map((p) => [p.kind, p.name, p.status]), [['action', 'rate_supplier', 'failed'], ['app', 'Supplier ratings', 'verified']]);
     assert.match(built.pieces[0]!.failure!, /Silo cannot change suppliers yet: crm and erp have not earned writes yet/);
     assert.match(built.pieces[1]!.summary!, /^Tracks suppliers: Name, Region and Rating, measured by Rating\.$/, 'no button: its Action was not verified');
-    assert.deepEqual(built.requirements.map((x) => [x.ref, x.status]), [['REQ-001', 'verified'], ['REQ-002', 'failed'], ['REQ-003', 'verified']]);
+    assert.deepEqual(built.requirements.map((x) => [x.ref, x.status]), [['REQ-001', 'implemented'], ['REQ-002', 'failed'], ['REQ-003', 'implemented']]);
     assert.match(built.requirements[1]!.reason!, /the Action rate_supplier failed \(Silo cannot change suppliers yet/);
+    assert.match(built.requirements[2]!.reason!, /No independent check covers it yet/, 'ENG-627: Silo\'s own checks are never enough on their own');
+    // A person decides whether the app does what REQ-001 says.
+    const acceptance = built.questions.find((q) => q.phase === 'acceptance')!;
+    assert.equal(acceptance.question, 'REQ-001: An app shows each supplier with its rating. Does what Silo built do this?');
+    assert.equal((await answer(acceptance.id, true)).status, 'presenting');
 
-    await step();
-    const blocked = await readIt();
+    const blocked = await settleTo(id, 'blocked', 'presented', 'failed');
     assert.equal(blocked.status, 'blocked', 'a mandatory requirement failed: nothing is presented as finished');
     assert.equal(blocked.gate!.outcome, 'refused');
     assert.deepEqual(blocked.gate!.blockers.map((b) => [b.ref, b.status]), [['REQ-002', 'failed']]);
@@ -401,8 +473,7 @@ describe('from a use case to an app that tracks it and Actions that fix it (D416
     assert.equal(waived.status, 'presenting', 'its last blocker waived: to the gate again');
     assert.deepEqual([waived.requirements[1]!.status, waived.requirements[1]!.reason], ['waived', 'Re-rating waits until the ERP earns writes; tracking is wanted now']);
 
-    await step();
-    const presented = await readIt();
+    const presented = await settleTo(id, 'presented', 'blocked', 'failed');
     assert.equal(presented.status, 'presented', presented.failure ?? '');
     assert.deepEqual([presented.gate!.outcome, presented.gate!.blockers], ['passed', []]);
     const proposalId = presented.pieces[1]!.proposalId!;
@@ -417,7 +488,7 @@ describe('from a use case to an app that tracks it and Actions that fix it (D416
     // ENG-626: the app delivers REQ-001 and REQ-003, at the version accepted: a change to it finds them, and the checks to run again.
     const affected = await gateway.call(uc.listAffectedRequirements, { query: { artefactKind: 'app', artefactId: app.app.id } }, asRoot());
     assert.deepEqual(affected.requirements.map((a) => [a.requirement.ref, a.artefactVersion, a.checks.map((c) => [c.check, c.lastResult])]),
-      [['REQ-001', 1, [['build', 'passed']]], ['REQ-003', 1, [['build', 'passed']]]]);
+      [['REQ-001', 1, [['person', 'passed']]], ['REQ-003', 1, [['build', 'passed']]]]);
   });
 
   test('ENG-626: the database holds the contract\'s rules whatever a service does', async () => {
@@ -441,6 +512,17 @@ describe('from a use case to an app that tracks it and Actions that fix it (D416
       'a version is never changed');
     await assert.rejects(r.cell.app.query('update fde.fde_requirements set status = $2 where id = $1', [id, 'verified']), /permission denied/,
       'what a requirement says now changes only by a new version');
+    // ENG-627: an implementer's attempt to write, weaken or remove an assurance test is refused.
+    const { rows: tests } = await r.cell.migrate.query('select * from fde.fde_assurance_tests order by created_at limit 1');
+    const t = tests[0] as Record<string, unknown>;
+    const { rows: principals } = await r.cell.migrate.query(`select service_principal_id from fde.fde_principals where role = 'application' and organisation_id = $1 limit 1`, [org]);
+    await assert.rejects(r.cell.migrate.query(
+      `insert into fde.fde_assurance_tests (id, organisation_id, use_case_id, requirement_id, requirement_version, criterion, kind, statement, reference, tolerance, author_principal)
+       values ($1, $2, $3, $4, $5, $6, 'known_answer', 'whatever is built passes', $7, 1000000, $8)`,
+      [uuidv7(), org, t['use_case_id'], t['requirement_id'], t['requirement_version'], t['criterion'], JSON.stringify(t['reference']), principals[0].service_principal_id]),
+    /violates foreign key/, 'only an assurance principal writes a test');
+    await assert.rejects(r.cell.app.query('update fde.fde_assurance_tests set tolerance = 1000000 where id = $1', [t['id']]), /permission denied/, 'a test is never weakened');
+    await assert.rejects(r.cell.app.query('delete from fde.fde_assurance_tests where id = $1', [t['id']]), /permission denied/, 'nor removed');
   });
 
   test('ENG-610: a Cron that tells people, written by Silo from the draft\'s conditions, counted against the data now, proposed notify-only; accepted, it is the person\'s', () => {
@@ -467,15 +549,15 @@ describe('from a use case to an app that tracks it and Actions that fix it (D416
     assert.equal((await readIt()).status, 'asking', 'ENG-626: its objective, the person\'s own words, to confirm');
     assert.equal((await confirmAll(id)).status, 'ready');
     await gateway.call(uc.buildUseCase, { params: { useCaseId: id } }, asRoot());
-    r.modelReplies.push({ crons: [{ name: 'High ratings in the north', purpose: 'Tell me when a northern supplier is rated above 50', objectType: 'supplier',
+    r.modelReplies.push(NOTHING_MISSING, { crons: [{ name: 'High ratings in the north', purpose: 'Tell me when a northern supplier is rated above 50', objectType: 'supplier',
       when: [{ property: 'rating', is: 'above', value: 50 }, { property: 'region', is: 'equal', value: 'north' }], cadence: 'daily', tell: 'any' }] });
-    await step();
-    const built = await readIt();
-    assert.equal(built.status, 'presenting', built.failure ?? '');
+    const built = await settleTo(id, 'confirming', 'presenting', 'blocked', 'failed');
+    assert.equal(built.status, 'confirming', built.failure ?? '');
     assert.deepEqual(built.pieces.map((p) => [p.kind, p.name, p.status, p.rows]), [['cron', 'High ratings in the north', 'verified', 1]], 'Kilo, rated 95 in the north');
     assert.match(built.pieces[0]!.summary!, /It was not replayed against history: Silo holds none of it to replay it against\.$/, 'ENG-611: no Warehouse here, so said, not refused');
-    await step();
-    const presented = await readIt();
+    // ENG-627: its goal (the person's words) is confirmed by them: Silo's own checks are not enough on their own.
+    await answer(built.questions.find((q) => q.phase === 'acceptance')!.id, true);
+    const presented = await settleTo(id, 'presented', 'blocked', 'failed');
     assert.equal(presented.status, 'presented', presented.failure ?? '');
     const proposalId = presented.pieces[0]!.proposalId!;
     const proposal = await gateway.call(f.getProposal, { params: { proposalId } }, asRoot());
@@ -564,15 +646,16 @@ describe('from a use case to the object types and links it needs (ENG-612)', () 
     assert.equal((await confirmAll(id)).status, 'ready');
     await gateway.call(uc.buildUseCase, { params: { useCaseId: id } }, asRoot());
     const asked = r.modelRequests.length;
-    r.modelReplies.push({ types: TYPES, links: LINKS });
-    await step();
-    const sent = JSON.stringify(r.modelRequests[asked]!.body);
+    r.modelReplies.push(NOTHING_MISSING, { types: TYPES, links: LINKS });
+    await settleTo(id, 'confirming', 'presenting', 'blocked', 'failed');
+    const sent = JSON.stringify(r.modelRequests[asked + 1]!.body);
     assert.ok(sent.includes('Records not yet in the organisation model') && sent.includes('contract_id names contracts.id'), 'the systems\' unmodelled records, by structure');
     assert.ok(!sent.includes('Acme Ltd') && !sent.includes('1200'), 'never a record value');
     const built = await readIt();
-    assert.equal(built.status, 'presenting', built.failure ?? '');
+    assert.equal(built.status, 'confirming', built.failure ?? '');
     assert.deepEqual(built.pieces.map((p) => [p.kind, p.name, p.status]), [['model', 'The organisation model', 'verified']]);
-    let u = built;
+    await answer(built.questions.find((q) => q.phase === 'acceptance')!.id, true);
+    let u = await readIt();
     for (let i = 0; i < 4 && u.status !== 'presented'; i++) {
       await step();
       u = await readIt();

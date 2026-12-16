@@ -11,7 +11,15 @@ export interface FdePrincipal {
   servicePrincipalId: string;
   /** Always fde. Exists so the composite key proves the service principal's kind. */
   principalKind: 'fde';
-  role: 'survey' | 'integration' | 'ontology' | 'action' | 'application' | 'simulation' | 'reliability';
+  role:
+    | 'survey'
+    | 'integration'
+    | 'ontology'
+    | 'action'
+    | 'application'
+    | 'simulation'
+    | 'reliability'
+    | 'assurance';
   /**
    * Chapter 76 permission identifiers the role's tools need, intersected with the ceiling at every
    * call.
@@ -29,7 +37,15 @@ export interface NewFdePrincipal {
   engagementId: string;
   servicePrincipalId: string;
   principalKind?: 'fde';
-  role: 'survey' | 'integration' | 'ontology' | 'action' | 'application' | 'simulation' | 'reliability';
+  role:
+    | 'survey'
+    | 'integration'
+    | 'ontology'
+    | 'action'
+    | 'application'
+    | 'simulation'
+    | 'reliability'
+    | 'assurance';
   toolPermissions: string[];
   createdBy: string;
   createdAt?: string;

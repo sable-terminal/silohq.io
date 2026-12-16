@@ -10,6 +10,7 @@ import type { Browser, Page } from 'playwright-core';
 import { changeConnectionStatus, createConnection, setConnectionSecrets } from '../../server/src/contracts/connect-registry/connection.contract.ts';
 import { createConnector, createManifestVersion } from '../../server/src/contracts/connect-registry/connector.contract.ts';
 import { startEngagement } from '../../server/src/contracts/fde-orchestrator/engagement.contract.ts';
+import { listUseCases } from '../../server/src/contracts/fde-orchestrator/useCase.contract.ts';
 import { getManifest } from '../../server/src/contracts/ontology/manifest.contract.ts';
 import { deriveAndApply } from '../../server/src/contracts/ontology/proposal.contract.ts';
 import { runScan } from '../../server/src/contracts/recognition/detector.contract.ts';
@@ -188,6 +189,8 @@ describe('a finding\'s fix, followed from the finding (ENG-561)', { skip }, () =
   });
 
   test('built from there: the figure it worked out is checked, what it proposes accepted, and the finding is fixed', async () => {
+    // ENG-627: the assurance AI first (it finds nothing missing and writes no test), then the build.
+    r.modelReplies.push({ depth: [{ dimension: 'functional_depth', adequate: true, note: 'The value of late goods by supplier is what was asked.' }], tests: [] });
     r.modelReplies.push({ pipelines: [{
       name: 'Goods value by supplier', purpose: 'The value of goods from each supplier',
       inputs: [{ id: 'goods', objectType: goods.apiName, properties: [goods.party, goods.value] }],
@@ -196,10 +199,22 @@ describe('a finding\'s fix, followed from the finding (ENG-561)', { skip }, () =
     }] });
     await nextStep().getByRole('button', { name: 'Build the fix' }).click();
     await stepIs('Being built');
-    await step();
-    await stepIs('Check 1 figure');
+    // The independent checks written, the build, the independent checks run: the orchestrator stepped until it asks.
+    for (let i = 0; i < 8; i++) {
+      const fix = (await r.gateway.call(listUseCases, { params: { engagementId } }, r.cell.as(r.root))).useCases[0]!;
+      if (['confirming', 'failed', 'blocked', 'asking'].includes(fix.status)) {
+        assert.equal(fix.status, 'confirming', fix.failure ?? JSON.stringify(fix.requirements.map((x) => [x.ref, x.status, x.reason])));
+        break;
+      }
+      await step();
+    }
+    // The figure it worked out, and (its goal being the person's own words) whether what it built does it.
+    await stepIs('Check what it built (2)').catch(async (e: unknown) => {
+      throw new Error(`${String(e)}\n${(await nextStep().innerText().catch(() => '')).slice(0, 500)}\n${(await fixingIt().innerText().catch(() => '')).slice(0, 1500)}`);
+    });
     const fixing = fixingIt();
     await fixing.getByRole('button', { name: 'Yes, that is right' }).click();
+    await fixing.getByRole('button', { name: 'Yes, it does this' }).click();
     await stepIs('Being built');
     await step();
     await stepIs('Decide the fix (1)');

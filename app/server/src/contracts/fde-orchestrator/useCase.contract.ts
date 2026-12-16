@@ -27,6 +27,15 @@
 // release gate: every mandatory requirement verified in this round, withdrawn or waived, else the use case is blocked
 // and says by what. An accepted piece is recorded as the artefact version that delivers its requirements, so a change
 // months later finds the requirements it affects and the checks to run again.
+//
+// ENG-627: independent assurance. Asked to build, the assurance FDE (its own principal, which may only test and record
+// verdicts) first reviews the contract for depth along ten dimensions (what is missing is put to the owner as
+// requirements, before anything is built), then writes acceptance tests from the person's words and the contract,
+// never from what the engineering FDE designs: each its own computation of the answer from the records. After the
+// build, the platform runs them against what was built; a failure is classed by cause, and only the failing piece goes
+// back to the engineering FDE to repair (never the test or its answer), within capped attempts; the same failure twice
+// is a blocker. A requirement is verified only with an independent check passed: an assurance test, or a person's
+// confirmation. No one changes a test.
 
 import { z } from 'zod';
 import { recordValue } from '../../utils/recordValue.util.ts';
@@ -36,7 +45,16 @@ import { PROPOSAL_STATUSES } from './engagement.contract.ts';
 
 const CALLERS = ['gateway'] as const;
 
-export const USE_CASE_STATUSES = ['compiling', 'asking', 'ready', 'building', 'confirming', 'presenting', 'presented', 'blocked', 'failed', 'abandoned'] as const;
+export const USE_CASE_STATUSES = [
+  'compiling', 'asking', 'ready', 'assuring', 'building', 'verifying', 'repairing', 'confirming', 'presenting', 'presented', 'blocked', 'failed', 'abandoned',
+] as const;
+/** ENG-627: the ten dimensions the assurance FDE reviews a contract's depth along. */
+export const DEPTH_DIMENSIONS = [
+  'functional_depth', 'operational_depth', 'exception_handling', 'integration', 'data_integrity', 'user_experience', 'autonomy', 'resilience',
+  'maintainability', 'business_value',
+] as const;
+/** ENG-627: why a check failed, as the repair is decided by it. */
+export const FAILURE_CLASSES = ['understanding', 'design', 'implementation', 'data', 'permission', 'infrastructure'] as const;
 /** The building blocks a use case is made of: never a feature for one scenario. */
 export const BUILDING_BLOCKS = [
   'pipeline', 'series', 'window', 'as_of_join', 'traverse', 'what_if', 'optimise', 'code', 'version_match', 'aggregate', 'join', 'action', 'cron', 'app',
@@ -80,6 +98,10 @@ export const requirementView = z.object({
   decisions: z.array(z.uuid()),
   /** What the latest build round made for it. */
   implementedBy: z.array(z.object({ piece: z.string(), kind: z.enum(['pipeline', 'app', 'action', 'cron', 'model']) })),
+  /** ENG-627: who raised it: the person, the engineering FDE compiling it, or the assurance FDE reviewing its depth. */
+  raisedBy: z.enum(['person', 'engineering', 'assurance']),
+  /** ENG-627: the assurance FDE's tests of it, and their verdicts in the latest build round. */
+  tests: z.array(z.object({ id: z.uuid(), criterion: z.int(), statement: z.string(), result: z.enum(['passed', 'failed']).nullable(), why: z.string().nullable() })),
   changedAt: z.iso.datetime({ offset: true }),
 });
 export type RequirementView = z.infer<typeof requirementView>;
@@ -162,6 +184,12 @@ export const useCaseView = z.object({
   requirements: z.array(requirementView),
   /** ENG-626: the release gate it was last measured against. */
   gate: gateView.nullable(),
+  /** ENG-627: the assurance FDE's review of the contract's depth, and the requirements it raised. */
+  depth: z.object({
+    dimensions: z.array(z.object({ dimension: z.enum(DEPTH_DIMENSIONS), adequate: z.boolean(), note: z.string() })),
+    raised: z.array(z.string()),
+    reviewedAt: z.iso.datetime({ offset: true }),
+  }).nullable(),
   /** ENG-561: the finding it was asked for from ("Fix it"), where it was. */
   findingId: z.uuid().nullable(),
   createdAt: z.iso.datetime({ offset: true }),
@@ -306,8 +334,8 @@ const linkView = z.object({
   artefactKind: z.enum(ARTEFACT_KINDS).nullable(), artefactId: z.uuid().nullable(), artefactVersion: z.int().nullable(), createdAt: z.iso.datetime({ offset: true }),
 });
 const verificationView = z.object({
-  id: z.uuid(), requirementVersion: z.int(), criterion: z.int(), method: z.enum(CRITERION_CHECKS), round: z.int(), result: z.enum(['passed', 'failed']),
-  questionId: z.uuid().nullable(), decidedBy: z.uuid().nullable(), recordedAt: z.iso.datetime({ offset: true }),
+  id: z.uuid(), requirementVersion: z.int(), criterion: z.int(), method: z.enum([...CRITERION_CHECKS, 'test']), round: z.int(), result: z.enum(['passed', 'failed']),
+  questionId: z.uuid().nullable(), decidedBy: z.uuid().nullable(), testId: z.uuid().nullable(), recordedAt: z.iso.datetime({ offset: true }),
 });
 
 /** A requirement's whole history: every version, what it rests on and what delivers it, how it was checked, and the gates. */

@@ -35,6 +35,19 @@
 // figure a person confirms, a person saying what was built does it), asking about figures and "does it do this?" in
 // one round. Nothing is proposed until the release gate passes: every mandatory requirement verified in this round,
 // withdrawn or waived; else the use case is blocked, saying by what.
+//
+// ENG-627: independent assurance, three more tasks.
+// - assure_use_case, as the engagement's Assurance principal (it may only test and record verdicts): the first time,
+//   the contract reviewed for depth along ten dimensions, what is missing raised as requirements for the owner to
+//   confirm before anything is built; then acceptance tests written from the person's words, their answers and the
+//   contract (never the engineering FDE's plan or drafts), each the assurance FDE's own computation of an answer from
+//   the records, checked to run before it is kept.
+// - verify_use_case, as the Assurance principal, after a build: each test run against what was built (its own answer
+//   against the build's figure for the same criterion); a failure classed by cause. A design or implementation failure
+//   goes back to the engineering FDE (repair_use_case) for only the failing piece, without the test or its answer, at
+//   most twice; the same failure again is a blocker. Then the confirming round, as before.
+// - repair_use_case, as the Application principal: the failing pipelines drafted again, under their names, from what
+//   failed (the criterion, and the class of failure), checked, their figures worked out again; then verified again.
 
 import { z } from 'zod';
 import { versionDefinition, WRITING_PROTOCOLS } from '../../contracts/actions/actionType.contract.ts';
@@ -47,23 +60,31 @@ import { callModel, outputSpec, parseOutput } from '../../contracts/model-gatewa
 import { getManifest, type ObjectTypeView } from '../../contracts/ontology/manifest.contract.ts';
 import { replayWatch } from '../../contracts/scheduler/cron.contract.ts';
 import { previewApp } from '../../contracts/studio/app.contract.ts';
-import { acceptanceCriterion, ANSWER_KINDS, BUILDING_BLOCKS, REQUIREMENT_KINDS, REQUIREMENT_PRIORITIES, useCasePlan } from '../../contracts/fde-orchestrator/useCase.contract.ts';
+import {
+  acceptanceCriterion, ANSWER_KINDS, BUILDING_BLOCKS, DEPTH_DIMENSIONS, REQUIREMENT_KINDS, REQUIREMENT_PRIORITIES, useCasePlan,
+} from '../../contracts/fde-orchestrator/useCase.contract.ts';
 import { pipelineDocument, pipelineStep, previewPipelineDocument } from '../../contracts/workspace/pipeline.contract.ts';
 import { searchBlocks } from '../../contracts/workspace/registry.contract.ts';
 import type { CallOptions } from '../../infra/serviceClient.infra.ts';
 import { inTransaction, type Queryable } from '../../infra/postgres.infra.ts';
 import type { FdeUseCase, FdeUseCaseQuestion } from '../../models/fde/index.model.ts';
-import { fdeRequirementLinkRepo, fdeRequirementRepo, fdeRequirementVersionRepo, fdeUseCaseQuestionRepo, fdeUseCaseRepo } from '../../repos/fde/index.repo.ts';
+import {
+  fdeAssuranceTestRepo, fdeDepthReviewRepo, fdeRequirementLinkRepo, fdeRequirementRepo, fdeRequirementVersionRepo, fdeUseCaseQuestionRepo, fdeUseCaseRepo,
+  fdeVerificationRepo,
+} from '../../repos/fde/index.repo.ts';
 import { uuidv7 } from '../../utils/id.util.ts';
 import { asPrincipal, recordEvent } from './deps.service.ts';
 import type { Evidence, NewProposal } from './proposals.service.ts';
 import { markingsOf, PARAMETER_OF, TaskFailure, type ModelUse, type RoleContext, type TaskOutcome, type WritableSource } from './roles.service.ts';
 import {
-  checkRequirements, computeGate, criteriaOf, ensureRequirements, isActive, proposeRequirements, recordBuild, refNumber, refOf, settle,
+  checkRequirements, computeGate, criteriaOf, currentTests, ensureRequirements, isActive, proposeRequirements, recordBuild, refNumber, refOf, settle,
+  type CheckedRequirement,
 } from './requirements.service.ts';
 import { queueUseCaseTask } from './useCases.service.ts';
 
-export const USE_CASE_TASKS: ReadonlySet<string> = new Set(['compile_use_case', 'build_use_case', 'present_use_case', 'propose_use_case_model']);
+export const USE_CASE_TASKS: ReadonlySet<string> = new Set([
+  'compile_use_case', 'build_use_case', 'present_use_case', 'propose_use_case_model', 'assure_use_case', 'verify_use_case', 'repair_use_case',
+]);
 export const isUseCaseTask = (kind: string): boolean => USE_CASE_TASKS.has(kind);
 
 type Manifest = Awaited<ReturnType<typeof readManifest>>;
@@ -417,14 +438,19 @@ function implementsOf(output: Build, pieces: readonly Piece[]): Map<string, read
   return out;
 }
 
-/** The requirements, as the build reads them: each live one, its kind, priority, statement and criteria. */
+/**
+ * The requirements, as the build reads them: each live one, its kind, priority, statement and criteria. ENG-627: a
+ * criterion an independent test checks says so, and asks for the figure it is checked against, never what it should be.
+ */
 async function requirementsDocumentation(r: RoleContext, useCaseId: string): Promise<{ title: string; text: string }> {
   return tx(r, async (db) => {
     const latest = new Map((await fdeRequirementVersionRepo.latestForUseCase(db, useCaseId)).map((v) => [v.requirementId, v]));
     const live = (await fdeRequirementRepo.listForUseCase(db, useCaseId)).filter((x) => isActive(x.status));
+    const tested = new Set((await currentTests(db, useCaseId)).map((t) => `${t.requirementId}:${t.criterion}`));
     return { title: 'The requirements', text: JSON.stringify(live.map((x) => {
       const v = latest.get(x.id)!;
-      return { ref: refOf(x.ref), kind: x.kind, priority: x.priority, statement: v.statement, acceptance: criteriaOf(v).map((c, i) => `${i + 1}. ${c.criterion} (decided by ${c.check})`) };
+      return { ref: refOf(x.ref), kind: x.kind, priority: x.priority, statement: v.statement, acceptance: criteriaOf(v).map((c, i) => `${i + 1}. ${c.criterion} (decided by ${c.check})${
+        tested.has(`${x.id}:${i + 1}`) ? `; an independent test checks a figure for this: give the pipeline that delivers it a figure naming checks ${refOf(x.ref)}#${i + 1}` : ''}`) };
     })).slice(0, 20_000) };
   });
 }
@@ -475,22 +501,40 @@ async function askFirst(r: RoleContext, u: FdeUseCase): Promise<boolean> {
   });
 }
 
+/** ENG-627: a figure the build worked out, and the requirement criterion it decides (where it decides one). */
+export interface BuiltFigure {
+  piece: string; measure: string; value: number | string | boolean | null; checks?: string | undefined; requirementId: string | null; criterion: number | null;
+}
+type RawFigure = Omit<BuiltFigure, 'requirementId' | 'criterion'>;
+
+/** REQ-001, or REQ-001#2 (its second criterion). */
+export const parseChecks = (s: string): { ref: number; criterion?: number } | undefined => {
+  const m = /^\s*REQ[-\s]?0*(\d{1,3})\s*(?:#\s*(\d{1,2}))?\s*$/i.exec(s);
+  return m === null ? undefined : { ref: Number(m[1]), ...(m[2] === undefined ? {} : { criterion: Number(m[2]) }) };
+};
+
 /**
- * The confirming round (ENG-626): each figure put to a person, tied to the requirement criterion it decides (the one it
- * names, else one its pipeline delivers that a figure decides); and, for each criterion a person decides, "does what
- * was built do this?", where something was built for it. How many were asked.
+ * Each figure tied to the criterion it decides: the one it names (REQ-001#2); else, of the requirement it names or
+ * that its pipeline delivers, the first not yet decided that a figure decides or an independent test checks.
  */
-async function askConfirming(db: Queryable, u: FdeUseCase, round: number, pieces: readonly Piece[],
-  figures: readonly { piece: Piece; measure: string; value: number | string | boolean | null; checks?: string | undefined }[]): Promise<number> {
+async function assignFigures(db: Queryable, u: FdeUseCase, round: number, figures: readonly RawFigure[], already: readonly BuiltFigure[] = []): Promise<BuiltFigure[]> {
   const live = (await fdeRequirementRepo.listForUseCase(db, u.id)).filter((x) => isActive(x.status) && x.status !== 'proposed');
   const latest = new Map((await fdeRequirementVersionRepo.latestForUseCase(db, u.id)).map((v) => [v.requirementId, v]));
   const links = (await fdeRequirementLinkRepo.listForUseCase(db, u.id)).filter((l) => l.kind === 'implemented_by' && l.round === round);
-  const used = new Set<string>();
+  const tested = new Set((await currentTests(db, u.id)).map((t) => `${t.requirementId}:${t.criterion}`));
+  const used = new Set(already.filter((f) => f.requirementId !== null).map((f) => `${f.requirementId}:${f.criterion}`));
   const decides = (pieceName: string, checks: string | undefined): { requirementId: string; criterion: number } | null => {
-    const named = checks === undefined ? undefined : refNumber(checks);
-    const candidates = named !== undefined ? live.filter((x) => x.ref === named) : live.filter((x) => links.some((l) => l.requirementId === x.id && l.piece === pieceName));
+    const named = checks === undefined ? undefined : parseChecks(checks);
+    if (named?.criterion !== undefined) {
+      const x = live.find((y) => y.ref === named.ref);
+      if (x !== undefined && named.criterion <= criteriaOf(latest.get(x.id)!).length && !used.has(`${x.id}:${named.criterion}`)) {
+        used.add(`${x.id}:${named.criterion}`);
+        return { requirementId: x.id, criterion: named.criterion };
+      }
+    }
+    const candidates = named !== undefined ? live.filter((x) => x.ref === named.ref) : live.filter((x) => links.some((l) => l.requirementId === x.id && l.piece === pieceName));
     for (const x of candidates) {
-      const i = criteriaOf(latest.get(x.id)!).findIndex((c, n) => c.check === 'figure' && !used.has(`${x.id}:${n + 1}`));
+      const i = criteriaOf(latest.get(x.id)!).findIndex((c, n) => (c.check === 'figure' || tested.has(`${x.id}:${n + 1}`)) && !used.has(`${x.id}:${n + 1}`));
       if (i >= 0) {
         used.add(`${x.id}:${i + 1}`);
         return { requirementId: x.id, criterion: i + 1 };
@@ -498,20 +542,34 @@ async function askConfirming(db: Queryable, u: FdeUseCase, round: number, pieces
     }
     return null;
   };
+  return figures.map((f) => {
+    const decided = decides(f.piece, f.checks);
+    return { ...f, requirementId: decided?.requirementId ?? null, criterion: decided?.criterion ?? null };
+  });
+}
+
+/**
+ * The confirming round (ENG-626): each figure put to a person, tied to the criterion it decides; and, for each criterion
+ * a person decides, "does what was built do this?", where something was built for it. How many were asked.
+ */
+async function askConfirming(db: Queryable, u: FdeUseCase, round: number, pieces: readonly Piece[], figures: readonly BuiltFigure[]): Promise<number> {
+  const live = (await fdeRequirementRepo.listForUseCase(db, u.id)).filter((x) => isActive(x.status) && x.status !== 'proposed');
+  const latest = new Map((await fdeRequirementVersionRepo.latestForUseCase(db, u.id)).map((v) => [v.requirementId, v]));
+  const links = (await fdeRequirementLinkRepo.listForUseCase(db, u.id)).filter((l) => l.kind === 'implemented_by' && l.round === round);
+  const byName = new Map(pieces.map((p) => [p.name, p]));
   let ordinal = await fdeUseCaseQuestionRepo.nextOrdinal(db, u.id);
   let asked = 0;
   for (const f of figures) {
-    const decided = decides(f.piece.name, f.checks);
+    if (byName.get(f.piece)?.status !== 'verified') continue;
     await fdeUseCaseQuestionRepo.insert(db, {
       id: uuidv7(), organisationId: u.organisationId, useCaseId: u.id, ordinal: ordinal++, phase: 'figure', askedOf: u.requestedBy,
-      question: `${f.piece.name}: Silo works out ${f.measure} as ${f.value === null ? 'nothing (empty)' : String(f.value)}. Is that right?`.slice(0, 1000),
+      question: `${f.piece}: Silo works out ${f.measure} as ${f.value === null ? 'nothing (empty)' : String(f.value)}. Is that right?`.slice(0, 1000),
       purpose: 'Confirming a figure you know is how the pipeline is checked against the business before it is proposed. If it is wrong, say what it should be or how it is worked out.',
-      answerKind: 'yes_no', options: [] as never, figure: { pipeline: f.piece.name, measure: f.measure, value: f.value, round } as never, required: true,
-      round, requirementId: decided?.requirementId ?? null, criterion: decided?.criterion ?? null,
+      answerKind: 'yes_no', options: [] as never, figure: { pipeline: f.piece, measure: f.measure, value: f.value, round } as never, required: true,
+      round, requirementId: f.requirementId, criterion: f.criterion,
     });
     asked++;
   }
-  const byName = new Map(pieces.map((p) => [p.name, p]));
   for (const x of live) {
     const made = [...new Set(links.filter((l) => l.requirementId === x.id).map((l) => l.piece!))].map((n) => byName.get(n)).filter((p): p is Piece => p?.status === 'verified');
     if (made.length === 0) continue;
@@ -529,6 +587,32 @@ async function askConfirming(db: Queryable, u: FdeUseCase, round: number, pieces
     }
   }
   return asked;
+}
+
+/** After the independent checks: the confirming round, and what the platform found; to the gate if no one is asked. */
+async function afterChecks(db: Queryable, r: RoleContext, u: FdeUseCase, round: number, pieces: readonly Piece[], figures: readonly BuiltFigure[]): Promise<void> {
+  const asked = await askConfirming(db, u, round, pieces, figures);
+  await settle(db, u, round, pieces);
+  if (asked === 0) {
+    await fdeUseCaseRepo.update(db, u.id, { status: 'presenting' });
+    await queueUseCaseTask(db, r.e, u.id, 'present_use_case');
+    return;
+  }
+  await fdeUseCaseRepo.update(db, u.id, { status: 'confirming' });
+  const verified = pieces.filter((p) => p.status === 'verified').length;
+  await recordEvent(db, { organisationId: u.organisationId, correlationId: r.task.id, event: 'fde_use_case_question_asked', engagementId: r.e.id,
+    actor: { servicePrincipalId: r.principal }, resource: { type: 'fde_use_case', id: u.id },
+    detail: { questions: asked, phase: 'figure', verified, failed: pieces.length - verified } });
+}
+
+/** A pipeline's figures, worked out by the pipeline itself (its row count where it names none). */
+async function figuresOf(r: RoleContext, piece: Piece, draft: Draft): Promise<RawFigure[]> {
+  const asked: RawFigure[] = [];
+  for (const f of draft.figures) {
+    const value = await figureOf(r, piece.document!, f);
+    if (value !== undefined) asked.push({ piece: piece.name, measure: f.measure, value, checks: f.checks });
+  }
+  return asked.length > 0 ? asked : [{ piece: piece.name, measure: 'rows it gives', value: piece.rows }];
 }
 
 const answerText = (q: FdeUseCaseQuestion): string => (q.answer === null ? '' : typeof q.answer === 'string' ? q.answer : JSON.stringify(q.answer));
@@ -575,17 +659,13 @@ async function buildUseCase(r: RoleContext): Promise<TaskOutcome> {
     checked = await checkAll(r, output, manifest, unmodelled);
   }
   const pieces = checked.pieces;
-  // Each figure computed by the pipeline itself, for a person to confirm.
-  const figures: { piece: Piece; measure: string; value: number | string | boolean | null; checks?: string | undefined }[] = [];
+  // Each figure computed by the pipeline itself; ENG-627: each pipeline's draft kept with it, for a repair.
+  const figures: RawFigure[] = [];
   for (const [i, draft] of output.pipelines.entries()) {
     const piece = pieces[i]!;
+    piece.payload = { draft };
     if (piece.status !== 'verified') continue;
-    const asked = [];
-    for (const f of draft.figures) {
-      const value = await figureOf(r, piece.document!, f);
-      if (value !== undefined) asked.push({ piece, measure: f.measure, value, checks: f.checks });
-    }
-    figures.push(...(asked.length > 0 ? asked : [{ piece, measure: 'rows it gives', value: piece.rows }]));
+    figures.push(...await figuresOf(r, piece, draft));
   }
   // Each build is a round: only this round's figures decide whether it is presented.
   const round = ((u.build as { round?: number }).round ?? 0) + 1;
@@ -604,18 +684,298 @@ async function buildUseCase(r: RoleContext): Promise<TaskOutcome> {
       });
       return;
     }
-    const asked = await askConfirming(db, fresh, round, pieces, figures);
-    await settle(db, fresh, round, pieces);
-    if (asked === 0) {
-      // Nothing for a person to check: what was verified goes to the gate now.
-      await fdeUseCaseRepo.update(db, u.id, { build: { pieces, round } as never, status: 'presenting' });
-      await queueUseCaseTask(db, r.e, u.id, 'present_use_case');
+    // ENG-627: the independent tests run on what was built before anyone is asked.
+    const assigned = await assignFigures(db, fresh, round, figures);
+    await fdeUseCaseRepo.update(db, u.id, { build: { pieces, round, figures: assigned, repairs: 0, failures: [] } as never, status: 'verifying' });
+    await queueUseCaseTask(db, r.e, u.id, 'verify_use_case', 'assurance');
+  });
+  return { proposals: [], modelUse: use };
+}
+
+// ----------------------------------------------------------------------------- independent assurance (ENG-627)
+
+/** At most this many repairs in a build round; a repeated identical failure is a blocker before then. */
+export const MAX_REPAIRS = 2;
+
+const ASSURE_INSTRUCTIONS = [
+  'You are Silo\'s assurance engineer, independent of the engineer who builds this use case: you never build anything, and you never see what they build.',
+  'From the person\'s own words (the question), their answers, and the requirements they confirmed (the documentation entry "The requirements"), write',
+  'acceptance tests. Each test is your own computation of an answer from the records, which what is built must then match: for a requirement\'s criterion',
+  'you can test this way, give the requirement (REQ-001), the criterion\'s number, a statement of what it checks in the business\'s words, and the',
+  'computation: inputs (object types and the properties needed, by name, as in a pipeline), steps (Silo\'s pipeline steps exactly as the schema gives',
+  'them) and a measure (count, sum, avg, min or max, of a column; none for a count) giving one value, with a tolerance where rounding may differ (relative',
+  'for a share of the answer). Work it out from what the person said and answered, never from how you imagine it would be built. Only a criterion about',
+  'a figure, a count, a total or a set of records can be tested so; leave the rest, which people check. Never test a requirement marked tested.',
+];
+const DEPTH_INSTRUCTIONS = [
+  'Before anything is built, also review the requirements for depth, along each dimension: functional_depth, operational_depth, exception_handling,',
+  'integration, data_integrity, user_experience, autonomy, resilience, maintainability and business_value. For each, say whether the requirements are deep',
+  'enough there for what the person asked (adequate) and why, in a sentence. Where the use case would fail without something they do not say (what',
+  'happens when a record is missing or wrong, or a system is unavailable; who is told; what must never happen), give up to three missing requirements',
+  'for that dimension, each with its kind, statement, mandatory or optional, concern and acceptance criteria, as the requirements have them. Never add',
+  'what the person would not need.',
+];
+const MISSING = z.object({
+  kind: z.enum(REQUIREMENT_KINDS), statement: z.string().min(1).max(2000), priority: z.enum(REQUIREMENT_PRIORITIES),
+  concern: z.enum(['business', 'security', 'administration']), acceptance: z.array(acceptanceCriterion).max(5),
+});
+const TEST = z.object({
+  requirement: z.string().min(1).max(20), criterion: z.int().min(1).max(10), statement: z.string().min(1).max(1000),
+  inputs: DRAFT.shape.inputs, steps: z.array(pipelineStep).max(30),
+  measure: z.object({ fn: z.enum(['count', 'sum', 'avg', 'min', 'max']), column: z.string().min(1).max(100).optional() }),
+  tolerance: z.number().min(0).optional(), relative: z.boolean().optional(),
+});
+// Each part optional, as the gateway checks the reply against the schema itself.
+const ASSURE_OUTPUT = z.object({
+  depth: z.array(z.object({ dimension: z.enum(DEPTH_DIMENSIONS), adequate: z.boolean(), note: z.string().min(1).max(500), missing: z.array(MISSING).max(3).optional() }))
+    .max(10).optional(),
+  tests: z.array(TEST).max(30).optional(),
+});
+
+/**
+ * The assurance FDE before a build: the contract's depth reviewed once (what is missing raised as requirements for the
+ * owner, and nothing built until they are confirmed or withdrawn), and tests written for every requirement that has
+ * none for its current words. Then the build.
+ */
+async function assureUseCase(r: RoleContext): Promise<TaskOutcome> {
+  const u = await useCaseOf(r);
+  if (u.status !== 'assuring') return { proposals: [] };
+  if (!await askFirst(r, u)) return { proposals: [] };
+  const state = await tx(r, async (db) => ({
+    requirements: await fdeRequirementRepo.listForUseCase(db, u.id),
+    latest: new Map((await fdeRequirementVersionRepo.latestForUseCase(db, u.id)).map((v) => [v.requirementId, v])),
+    tests: await currentTests(db, u.id),
+    reviewed: (await fdeDepthReviewRepo.latestFor(db, u.id)) !== undefined,
+    questions: await fdeUseCaseQuestionRepo.listForUseCase(db, u.id),
+  }));
+  const live = state.requirements.filter((x) => isActive(x.status) && x.status !== 'proposed');
+  const tested = new Set(state.tests.map((t) => t.requirementId));
+  const untested = live.filter((x) => !tested.has(x.id));
+  let use: ModelUse | undefined;
+  // Asked again only while a requirement that must be met has no test for its current words (an optional one is
+  // tested where it can be, when the model is asked anyway).
+  const accepted: { requirementId: string; test: z.infer<typeof TEST>; document: Document }[] = [];
+  const dropped: string[] = [];
+  let depth: z.infer<typeof ASSURE_OUTPUT>['depth'];
+  if (!state.reviewed || untested.some((x) => x.priority === 'mandatory')) {
+    const manifest = await readManifest(r);
+    const documentation = [
+      { title: 'The requirements', text: JSON.stringify(live.map((x) => {
+        const v = state.latest.get(x.id)!;
+        return { ref: refOf(x.ref), kind: x.kind, priority: x.priority, statement: v.statement, tested: tested.has(x.id),
+          acceptance: criteriaOf(v).map((c, i) => `${i + 1}. ${c.criterion}`) };
+      })).slice(0, 20_000) },
+      // The people's own words: their answers before the build, and what they said of a figure they said is wrong (never
+      // the figure itself); never the engineering FDE's plan, drafts or figures.
+      ...state.questions.filter((q) => q.status === 'answered' && (q.phase === 'before_build' || (q.phase === 'figure' && q.answer !== true))).slice(0, 60)
+        .map((q) => (q.phase === 'figure'
+          ? { title: `A person on a figure for "${(q.figure as { measure: string }).measure}"`, text: `They said it is wrong. In their words: ${answerText(q)}` }
+          : { title: `Asked: ${q.question}`.slice(0, 200), text: `Answered: ${answerText(q)}` })),
+    ];
+    const { output, modelUse } = await ask(r, {
+      instructions: [...ASSURE_INSTRUCTIONS, ...(state.reviewed ? [] : DEPTH_INSTRUCTIONS)].join('\n'), question: u.description.slice(0, 2000),
+      documentation, manifest, name: 'use_case_assurance', schema: ASSURE_OUTPUT,
+    });
+    use = modelUse;
+    depth = output.depth;
+    for (const t of output.tests ?? []) {
+      const named = refNumber(t.requirement);
+      const x = untested.find((y) => y.ref === named);
+      const say = (why: string) => dropped.push(`${t.requirement}#${t.criterion}: ${why}`);
+      if (x === undefined) { say('not a requirement without a test'); continue; }
+      if (t.criterion > criteriaOf(state.latest.get(x.id)!).length) { say('no such criterion'); continue; }
+      if (t.measure.fn !== 'count' && t.measure.column === undefined) { say('its measure names no column'); continue; }
+      const resolved = resolveDraft({ name: 'test', purpose: 'test', inputs: t.inputs, steps: t.steps, figures: [] }, manifest);
+      if ('failure' in resolved) { say(resolved.failure); continue; }
+      const measure = { as: 'answer', fn: t.measure.fn, ...(t.measure.fn === 'count' ? {} : { column: t.measure.column }) };
+      const parsed = pipelineDocument.safeParse({ ...resolved.document, steps: [...resolved.document.steps, { op: 'aggregate', by: [], measures: [measure] }] });
+      if (!parsed.success) { say('its computation is not a valid pipeline'); continue; }
+      // A test is kept only if it runs: its own answer, worked out as the Assurance principal.
+      const out = await preview(r, parsed.data).catch(() => undefined);
+      if (out === undefined || out.failedStep !== null || out.rows.length !== 1) { say('its computation does not run to one value'); continue; }
+      accepted.push({ requirementId: x.id, test: t, document: parsed.data });
+    }
+  }
+  await tx(r, async (db) => {
+    const fresh = await fdeUseCaseRepo.findForUpdate(db, u.id);
+    if (fresh?.status !== 'assuring') return;
+    const content = await fdeRequirementVersionRepo.contentVersionsForUseCase(db, u.id);
+    for (const a of accepted) {
+      await fdeAssuranceTestRepo.insert(db, {
+        id: uuidv7(), organisationId: u.organisationId, useCaseId: u.id, requirementId: a.requirementId, requirementVersion: content.get(a.requirementId)!,
+        criterion: a.test.criterion, kind: 'known_answer', statement: a.test.statement, reference: a.document as never,
+        tolerance: String(a.test.tolerance ?? 0), toleranceKind: a.test.relative === true ? 'relative' : 'absolute', authorPrincipal: r.principal,
+      });
+    }
+    let raised: string[] = [];
+    if (!state.reviewed) {
+      const missing: CheckedRequirement[] = (depth ?? []).filter((d) => !d.adequate).flatMap((d) => d.missing ?? []).slice(0, 10).map((m) => ({
+        kind: m.kind, statement: m.statement.trim().slice(0, 2000), source: 'assumed', quote: null, priority: m.priority, concern: m.concern,
+        acceptance: m.acceptance.length > 0 ? m.acceptance : [{ criterion: 'A person confirms what is built does this', check: 'person' }], decidedBy: [],
+      }));
+      raised = (await proposeRequirements(db, fresh, r.principal, missing, [])).map((x) => x.id);
+      const said = new Map((depth ?? []).map((d) => [d.dimension, d]));
+      await fdeDepthReviewRepo.insert(db, {
+        id: uuidv7(), organisationId: u.organisationId, useCaseId: u.id, authorPrincipal: r.principal, raised,
+        dimensions: DEPTH_DIMENSIONS.map((dimension) => {
+          const d = said.get(dimension);
+          return d === undefined ? { dimension, adequate: true, note: 'Nothing missing was found here.' } : { dimension, adequate: d.adequate, note: d.note };
+        }) as never,
+      });
+      await recordEvent(db, { organisationId: u.organisationId, correlationId: r.task.id, event: 'fde_depth_reviewed', engagementId: r.e.id,
+        actor: { servicePrincipalId: r.principal }, resource: { type: 'fde_use_case', id: u.id },
+        detail: { shallow: (depth ?? []).filter((d) => !d.adequate).length, raised: raised.length } });
+    }
+    await recordEvent(db, { organisationId: u.organisationId, correlationId: r.task.id, event: 'fde_assurance_tests_written', engagementId: r.e.id,
+      actor: { servicePrincipalId: r.principal }, resource: { type: 'fde_use_case', id: u.id }, detail: { written: accepted.length, dropped: dropped.length } });
+    if (raised.length > 0) {
+      // What the review found missing is the owner's to confirm or withdraw before anything is built.
+      await fdeUseCaseRepo.update(db, u.id, { status: 'asking' });
       return;
     }
-    await fdeUseCaseRepo.update(db, u.id, { build: { pieces, round } as never, status: 'confirming' });
-    await recordEvent(db, { organisationId: u.organisationId, correlationId: r.task.id, event: 'fde_use_case_question_asked', engagementId: r.e.id,
+    await fdeUseCaseRepo.update(db, u.id, { status: 'building' });
+    await queueUseCaseTask(db, r.e, u.id, 'build_use_case');
+  });
+  return { proposals: [], modelUse: use };
+}
+
+const agrees = (actual: unknown, expected: unknown, tolerance: number, relative: boolean): boolean => {
+  const a = typeof actual === 'string' && actual.trim() !== '' ? Number(actual) : actual;
+  const e = typeof expected === 'string' && expected.trim() !== '' ? Number(expected) : expected;
+  if (typeof a === 'number' && typeof e === 'number' && Number.isFinite(a) && Number.isFinite(e)) {
+    return Math.abs(a - e) <= (relative ? tolerance * Math.abs(e) : tolerance) + 1e-9;
+  }
+  return JSON.stringify(actual) === JSON.stringify(expected);
+};
+
+interface Built { pieces: Piece[]; round: number; figures?: BuiltFigure[]; repairs?: number; failures?: string[]; repairing?: Repairing[] }
+interface Repairing { requirementId: string; criterion: number; class: 'design' | 'implementation'; piece: string | null }
+
+/**
+ * The assurance FDE's tests run on what was built, as the Assurance principal: each its own answer against the build's
+ * figure for the same criterion. A failure is classed; a design or implementation failure not seen before goes back to
+ * be repaired, at most MAX_REPAIRS times in a round. Then the confirming round.
+ */
+async function verifyUseCase(r: RoleContext): Promise<TaskOutcome> {
+  const u = await useCaseOf(r);
+  if (u.status !== 'verifying') return { proposals: [] };
+  const built = u.build as unknown as Built;
+  const figures = built.figures ?? [];
+  const byName = new Map(built.pieces.map((p) => [p.name, p]));
+  const { tests, live } = await tx(r, async (db) => ({
+    tests: await currentTests(db, u.id),
+    live: new Map((await fdeRequirementRepo.listForUseCase(db, u.id)).filter((x) => isActive(x.status) && x.status !== 'proposed').map((x) => [x.id, x])),
+  }));
+  const results: { testId: string; requirementId: string; criterion: number; cls: string | null; expected: unknown; actual: unknown; piece: string | null }[] = [];
+  for (const t of tests) {
+    if (!live.has(t.requirementId)) continue;
+    let cls: string | null = null;
+    let expected: unknown = null;
+    const out = await preview(r, t.reference as unknown as Document).catch(() => undefined);
+    if (out === undefined) cls = 'infrastructure';
+    else if (out.inputs.some((i) => (i as { refused?: unknown }).refused)) cls = 'permission';
+    else if (out.failedStep !== null || out.rows.length !== 1) cls = 'infrastructure';
+    else expected = out.rows[0]![0];
+    const figure = figures.find((f) => f.requirementId === t.requirementId && f.criterion === t.criterion && byName.get(f.piece)?.status === 'verified');
+    if (cls === null && figure === undefined) cls = 'design';
+    else if (cls === null && !agrees(figure!.value, expected, Number(t.tolerance), t.toleranceKind === 'relative')) cls = 'implementation';
+    results.push({ testId: t.id, requirementId: t.requirementId, criterion: t.criterion, cls, expected, actual: figure?.value ?? null, piece: figure?.piece ?? null });
+  }
+  await tx(r, async (db) => {
+    const fresh = await fdeUseCaseRepo.findForUpdate(db, u.id);
+    if (fresh?.status !== 'verifying') return;
+    for (const x of results) {
+      await fdeVerificationRepo.insert(db, {
+        id: uuidv7(), organisationId: u.organisationId, useCaseId: u.id, requirementId: x.requirementId, requirementVersion: live.get(x.requirementId)!.version,
+        criterion: x.criterion, method: 'test', round: built.round, result: x.cls === null ? 'passed' : 'failed',
+        detail: { class: x.cls, expected: x.expected, actual: x.actual, piece: x.piece } as never, questionId: null, decidedBy: null, testId: x.testId,
+      });
+    }
+    await recordEvent(db, { organisationId: u.organisationId, correlationId: r.task.id, event: 'fde_assurance_verified', engagementId: r.e.id,
       actor: { servicePrincipalId: r.principal }, resource: { type: 'fde_use_case', id: u.id },
-      detail: { questions: asked, phase: 'figure', verified: verified.length, failed: pieces.length - verified.length } });
+      detail: { tests: results.length, failed: results.filter((x) => x.cls !== null).length, round: built.round } });
+    // Only what the engineering FDE can mend goes back to it; the same failure again is a blocker, not a retry.
+    const signature = (x: (typeof results)[number]) => `${x.testId}:${x.cls}:${JSON.stringify(x.actual)}`;
+    const failing = results.filter((x) => x.cls === 'design' || x.cls === 'implementation');
+    const seen = new Set(built.failures ?? []);
+    const repairable = failing.filter((x) => !seen.has(signature(x)));
+    const repairs = built.repairs ?? 0;
+    if (repairable.length > 0 && repairs < MAX_REPAIRS) {
+      await fdeUseCaseRepo.update(db, u.id, {
+        status: 'repairing',
+        build: { ...built, repairs: repairs + 1, failures: failing.map(signature),
+          repairing: repairable.map((x): Repairing => ({ requirementId: x.requirementId, criterion: x.criterion, class: x.cls as Repairing['class'], piece: x.piece })) } as never,
+      });
+      await queueUseCaseTask(db, r.e, u.id, 'repair_use_case');
+      await recordEvent(db, { organisationId: u.organisationId, correlationId: r.task.id, event: 'fde_repair_requested', engagementId: r.e.id,
+        actor: { servicePrincipalId: r.principal }, resource: { type: 'fde_use_case', id: u.id }, detail: { failures: repairable.length, attempt: repairs + 1 } });
+      return;
+    }
+    await afterChecks(db, r, fresh, built.round, built.pieces, figures);
+  });
+  return { proposals: [] };
+}
+
+const REPAIR_INSTRUCTIONS = [
+  BUILD_INSTRUCTIONS,
+  'Independent tests of what you built failed (the documentation entry "What failed" says which requirement criteria, and why). Repair only the',
+  'pipelines named under "Pipelines to repair", whose drafts are given: return only those, under the same names, each corrected so it does what the',
+  'person asked and gives the figure named. Change nothing else, and draft nothing else.',
+].join('\n');
+
+/** The engineering FDE repairs only the failing pipelines, from what failed (never the test or its answer); then verified again. */
+async function repairUseCase(r: RoleContext): Promise<TaskOutcome> {
+  const u = await useCaseOf(r);
+  if (u.status !== 'repairing') return { proposals: [] };
+  const built = u.build as unknown as Built;
+  const state = await tx(r, async (db) => ({
+    requirements: await fdeRequirementRepo.listForUseCase(db, u.id),
+    latest: new Map((await fdeRequirementVersionRepo.latestForUseCase(db, u.id)).map((v) => [v.requirementId, v])),
+    links: (await fdeRequirementLinkRepo.listForUseCase(db, u.id)).filter((l) => l.kind === 'implemented_by' && l.round === built.round),
+  }));
+  const byId = new Map(state.requirements.map((x) => [x.id, x]));
+  const failing = new Set<string>();
+  for (const f of built.repairing ?? []) {
+    if (f.piece !== null) failing.add(f.piece);
+    else for (const l of state.links.filter((x) => x.requirementId === f.requirementId && x.pieceKind === 'pipeline')) failing.add(l.piece!);
+  }
+  const pieces = built.pieces.filter((p) => failing.has(p.name) && p.kind === 'pipeline' && (p.payload as { draft?: Draft } | null | undefined)?.draft !== undefined);
+  let use: ModelUse | undefined;
+  const repaired = new Map<string, { piece: Piece; figures: RawFigure[] }>();
+  if (pieces.length > 0) {
+    const manifest = await readManifest(r);
+    const why = (built.repairing ?? []).map((f) => {
+      const x = byId.get(f.requirementId)!;
+      const c = criteriaOf(state.latest.get(x.id)!)[f.criterion - 1];
+      return `${refOf(x.ref)} criterion ${f.criterion} ("${c?.criterion ?? ''}"): ${f.class === 'implementation'
+        ? `${f.piece ?? 'its pipeline'} gives a figure for it that does not match an independent computation from the same records; work out again what the person asked for`
+        : `nothing built gives a figure for it; give the pipeline that delivers it a figure naming checks ${refOf(x.ref)}#${f.criterion}`}`;
+    });
+    const documentation = [
+      { title: 'The use case', text: u.description },
+      await requirementsDocumentation(r, u.id),
+      { title: 'What failed', text: why.join('\n').slice(0, 20_000) },
+      { title: 'Pipelines to repair', text: JSON.stringify(pieces.map((p) => (p.payload as { draft: Draft }).draft)).slice(0, 40_000) },
+    ];
+    const { output, modelUse } = await ask(r, { instructions: REPAIR_INSTRUCTIONS, question: 'Repair what failed.', documentation, manifest, name: 'use_case_build', schema: BUILD_OUTPUT });
+    use = modelUse;
+    for (const draft of whole(output).pipelines) {
+      const was = pieces.find((p) => p.name === draft.name);
+      if (was === undefined || repaired.has(draft.name)) continue;
+      const checked = await verify(r, draft, manifest);
+      const piece: Piece = { ...was, ...checked, payload: { draft } };
+      repaired.set(draft.name, { piece, figures: piece.status === 'verified' ? await figuresOf(r, piece, draft) : [] });
+    }
+  }
+  await tx(r, async (db) => {
+    const fresh = await fdeUseCaseRepo.findForUpdate(db, u.id);
+    if (fresh?.status !== 'repairing') return;
+    const now = built.pieces.map((p) => repaired.get(p.name)?.piece ?? p);
+    const kept = (built.figures ?? []).filter((f) => !repaired.has(f.piece));
+    const again = await assignFigures(db, fresh, built.round, [...repaired.values()].flatMap((x) => x.figures), kept);
+    await recordBuild(db, fresh, built.round, now, undefined);
+    await fdeUseCaseRepo.update(db, u.id, { status: 'verifying', build: { ...built, pieces: now, figures: [...kept, ...again], repairing: [] } as never });
+    await queueUseCaseTask(db, r.e, u.id, 'verify_use_case', 'assurance');
   });
   return { proposals: [], modelUse: use };
 }
@@ -1253,6 +1613,10 @@ export const USE_CASE_TASK_RUNNERS: Readonly<Record<string, (r: RoleContext) => 
   build_use_case: buildUseCase,
   present_use_case: presentUseCase,
   propose_use_case_model: proposeUseCaseModel,
+  // ENG-627.
+  assure_use_case: assureUseCase,
+  verify_use_case: verifyUseCase,
+  repair_use_case: repairUseCase,
 };
 
 /** After present_use_case's proposals exist: each piece knows its proposal, and the use case is presented. */

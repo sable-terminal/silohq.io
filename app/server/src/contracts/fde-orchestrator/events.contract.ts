@@ -23,10 +23,13 @@ export const FDE_EVENTS = [
   // release gate the platform computed; and an accepted piece recorded as the artefact version that delivers them.
   'fde_requirements_proposed', 'fde_requirement_confirmed', 'fde_requirement_added', 'fde_requirement_amended',
   'fde_requirement_withdrawn', 'fde_requirement_waived', 'fde_release_gate_evaluated', 'fde_requirement_delivered',
+  // ENG-627: independent assurance: the contract reviewed for depth, tests written, verdicts recorded, a repair asked for.
+  'fde_depth_reviewed', 'fde_assurance_tests_written', 'fde_assurance_verified', 'fde_repair_requested',
 ] as const;
 export type FdeEvent = (typeof FDE_EVENTS)[number];
 
-export const FDE_ROLES = ['survey', 'integration', 'ontology', 'action', 'application', 'simulation', 'reliability'] as const;
+// ENG-627: assurance, which tests what the others build and records verdicts; never proposes.
+export const FDE_ROLES = ['survey', 'integration', 'ontology', 'action', 'application', 'simulation', 'reliability', 'assurance'] as const;
 export type FdeRole = (typeof FDE_ROLES)[number];
 
 /**
@@ -53,6 +56,8 @@ export const ROLE_TOOL_PERMISSIONS: Readonly<Record<FdeRole, readonly string[]>>
   simulation: ['ontology.view', 'graph.propose', 'simulation.run'],
   // Re-profiling a connection to see drift (51.11) is ontology.propose; reading profiles, ontology.view.
   reliability: ['connection.create', 'ontology.view', 'ontology.propose'],
+  // ENG-627: reads what it needs to compute its own answers, and nothing else.
+  assurance: ['ontology.view'],
 };
 
 export const PROPOSAL_KINDS = [
@@ -72,6 +77,8 @@ export const ROLE_PROPOSAL_KINDS: Readonly<Record<FdeRole, readonly ProposalKind
   application: ['studio_app', 'object_view_layout', 'dashboard', 'cron_notify', 'detector_configuration', 'use_case_pipeline', 'action_type'],
   simulation: ['dependency_edge'],
   reliability: ['heal_review', 'reliability_finding'],
+  // ENG-627: none. It tests and records verdicts; whatever it would propose is refused.
+  assurance: [],
 };
 
 /** 52.2: the existing permission a decider holds besides fde.confirm (chapter 76 identifiers). */

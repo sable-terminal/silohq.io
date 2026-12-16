@@ -12,7 +12,8 @@ import type { ScanFinding } from '../views/home/scan.view.ts';
 import { useDirectory } from './directory.hook.ts';
 import { useRefreshWhile } from './refresh.hook.ts';
 
-const WORKING: ReadonlySet<FindingFix['status']> = new Set(['compiling', 'building', 'presenting']);
+// ENG-627: and while its independent checks are written, run or repaired.
+const WORKING: ReadonlySet<FindingFix['status']> = new Set(['compiling', 'assuring', 'building', 'verifying', 'repairing', 'presenting']);
 
 /** Who is reading, and whether they may have a finding fixed. */
 export function useFixReader(wanted: boolean): { reader: Reader; engagementId: string | undefined; canRead: boolean } {

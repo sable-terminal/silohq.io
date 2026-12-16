@@ -6,15 +6,21 @@
 // gate is over every requirement at its current version; a use case is presented only once a gate passed in the round
 // being presented. This file is the platform's side: requirements proposed from a compile, what a build made for each
 // and how each acceptance criterion was decided, the status that follows, and the gate.
+//
+// ENG-627: a criterion is decided by its own method and by every assurance test written for it (the assurance FDE's
+// own computation of the answer, against the requirement's current words), and a requirement is verified only with at
+// least one independent check passed: an assurance test, or a person's confirmation. Silo's own checks of what it
+// built are necessary, never enough.
 
 import { createHash } from 'node:crypto';
 import type { RequirementView, UseCaseView } from '../../contracts/fde-orchestrator/useCase.contract.ts';
 import type { Queryable } from '../../infra/postgres.infra.ts';
 import type {
-  FdeReleaseGate, FdeRequirement, FdeRequirementLink, FdeRequirementVersion, FdeUseCase, FdeVerification,
+  FdeAssuranceTest, FdeReleaseGate, FdeRequirement, FdeRequirementLink, FdeRequirementVersion, FdeUseCase, FdeVerification,
 } from '../../models/fde/index.model.ts';
 import {
-  fdeReleaseGateRepo, fdeRequirementLinkRepo, fdeRequirementRepo, fdeRequirementVersionRepo, fdeUseCaseRepo, fdeVerificationRepo,
+  fdeAssuranceTestRepo, fdeDepthReviewRepo, fdePrincipalRepo, fdeReleaseGateRepo, fdeRequirementLinkRepo, fdeRequirementRepo,
+  fdeRequirementVersionRepo, fdeUseCaseQuestionRepo, fdeUseCaseRepo, fdeVerificationRepo,
 } from '../../repos/fde/index.repo.ts';
 import { uuidv7 } from '../../utils/id.util.ts';
 import type { Piece } from './useCaseTasks.service.ts';
@@ -32,7 +38,8 @@ export const refNumber = (s: string): number | undefined => {
 };
 export const isActive = (status: Status): boolean => status !== 'withdrawn' && status !== 'waived';
 export const criteriaOf = (v: Pick<Version, 'acceptance'>): Criterion[] => v.acceptance as unknown as Criterion[];
-const DEFAULT_CRITERION: Criterion = { criterion: 'What is built for it runs over the records and passes Silo\'s own checks', check: 'build' };
+// ENG-627: decided by a person, as Silo's own checks of what it built are never enough on their own.
+const DEFAULT_CRITERION: Criterion = { criterion: 'A person confirms what is built does what was asked', check: 'person' };
 const roundOf = (u: FdeUseCase): number | undefined => (u.build as { round?: number }).round;
 const piecesOf = (u: FdeUseCase): Piece[] => (u.build as { pieces?: Piece[] }).pieces ?? [];
 
@@ -183,12 +190,52 @@ export async function recordAnswer(db: Queryable, u: FdeUseCase, q: { id: string
   });
 }
 
-/** Each criterion's latest decision in a round. */
-function decided(verifications: readonly FdeVerification[], requirementId: string): Map<number, FdeVerification> {
-  const out = new Map<number, FdeVerification>();
-  for (const v of verifications) if (v.requirementId === requirementId) out.set(v.criterion, v);
+/**
+ * ENG-627: the assurance tests that apply now: those written for each requirement's current words and criteria, and
+ * since a person last said a figure for that criterion is wrong (what they said is new to the test's author).
+ */
+export async function currentTests(db: Queryable, useCaseId: string): Promise<FdeAssuranceTest[]> {
+  const content = await fdeRequirementVersionRepo.contentVersionsForUseCase(db, useCaseId);
+  const corrected = new Map<string, string>();
+  for (const q of await fdeUseCaseQuestionRepo.listForUseCase(db, useCaseId)) {
+    if (q.phase !== 'figure' || q.status !== 'answered' || q.answer === true || q.requirementId === null || q.answeredAt === null) continue;
+    const key = `${q.requirementId}:${q.criterion}`;
+    if ((corrected.get(key) ?? '') < q.answeredAt) corrected.set(key, q.answeredAt);
+  }
+  return (await fdeAssuranceTestRepo.listForUseCase(db, useCaseId)).filter((t) => content.get(t.requirementId) === t.requirementVersion
+    && Date.parse(t.createdAt) > Date.parse(corrected.get(`${t.requirementId}:${t.criterion}`) ?? '1970-01-01T00:00:00Z'));
+}
+
+/** Each criterion's latest decision by each method (and each assurance test) in a round. */
+function decisionsOf(verifications: readonly FdeVerification[], requirementId: string): Map<string, FdeVerification> {
+  const out = new Map<string, FdeVerification>();
+  for (const v of verifications) if (v.requirementId === requirementId) out.set(`${v.criterion}:${v.method}:${v.testId ?? ''}`, v);
   return out;
 }
+
+type CriterionState = { state: 'passed' | 'failed' | 'waiting'; why: string | null; independent: boolean };
+
+/** A criterion: decided by its own method and by every current assurance test written for it; failed if any said no. */
+function criterionState(c: Criterion, i: number, got: ReadonlyMap<string, FdeVerification>, tests: readonly FdeAssuranceTest[]): CriterionState {
+  const own = got.get(`${i}:${c.check}:`);
+  const mine = tests.filter((t) => t.criterion === i);
+  const verdicts = mine.map((t) => ({ t, v: got.get(`${i}:test:${t.id}`) }));
+  const failedTest = verdicts.find((x) => x.v?.result === 'failed');
+  if (own?.result === 'failed') return { state: 'failed', why: `Criterion ${i} was not met: ${METHOD_FAILED[c.check]}.`, independent: false };
+  if (failedTest !== undefined) {
+    const cls = (failedTest.v!.detail as { class?: string }).class;
+    return { state: 'failed', why: `Criterion ${i} was not met: the independent test "${failedTest.t.statement}" failed${cls ? ` (${CLASS_WORDS[cls] ?? cls})` : ''}.`, independent: false };
+  }
+  if (own === undefined) return { state: 'waiting', why: `Criterion ${i} is not decided yet: ${METHOD_WAITING[c.check]}.`, independent: false };
+  if (verdicts.some((x) => x.v === undefined)) return { state: 'waiting', why: `Criterion ${i} is not decided yet: its independent test has not run.`, independent: false };
+  return { state: 'passed', why: null, independent: c.check !== 'build' || verdicts.length > 0 };
+}
+
+const CLASS_WORDS: Record<string, string> = {
+  understanding: 'what was asked for was understood differently', design: 'what was built gives no figure for it',
+  implementation: 'its figure does not match an independent computation from the same records', data: 'the records it needs could not be read',
+  permission: 'the independent check may not read the records it needs', infrastructure: 'the independent computation could not run',
+};
 
 const PIECE_WORD: Record<Piece['kind'], string> = { pipeline: 'pipeline', app: 'app', action: 'Action', cron: 'Cron', model: 'model change' };
 const METHOD_FAILED: Record<Criterion['check'], string> = {
@@ -207,6 +254,7 @@ export async function settle(db: Queryable, u: FdeUseCase, round: number, pieces
   const { requirements, latest } = await contractOf(db, u.id);
   const links = (await fdeRequirementLinkRepo.listForUseCase(db, u.id)).filter((l) => l.kind === 'implemented_by' && l.round === round);
   const verifications = await fdeVerificationRepo.listForRound(db, u.id, round);
+  const tests = await currentTests(db, u.id);
   const byName = new Map(pieces.map((p) => [p.name, p]));
   for (const r of requirements) {
     if (!isActive(r.status) || r.status === 'proposed') continue;
@@ -222,16 +270,20 @@ export async function settle(db: Queryable, u: FdeUseCase, round: number, pieces
       status = 'failed';
       reason = `${failed.length < made.length ? 'Only partly delivered: ' : ''}${failed.map((p) => `the ${PIECE_WORD[p.kind]} ${p.name} failed${p.failure ? ` (${p.failure})` : ''}`).join('; ')}`;
     } else {
-      const got = decided(verifications, r.id);
-      const criteria = criteriaOf(v);
-      const failed = criteria.map((c, i) => ({ c, i, d: got.get(i + 1) })).filter((x) => x.d?.result === 'failed');
-      const waiting = criteria.map((c, i) => ({ c, i, d: got.get(i + 1) })).filter((x) => x.d === undefined);
+      const got = decisionsOf(verifications, r.id);
+      const states = criteriaOf(v).map((c, i) => criterionState(c, i + 1, got, tests.filter((t) => t.requirementId === r.id)));
+      const failed = states.filter((x) => x.state === 'failed');
+      const waiting = states.filter((x) => x.state === 'waiting');
       if (failed.length > 0) {
         status = 'failed';
-        reason = failed.map((x) => `Criterion ${x.i + 1} was not met: ${METHOD_FAILED[x.c.check]}.`).join(' ');
+        reason = failed.map((x) => x.why).join(' ');
       } else if (waiting.length > 0) {
         status = 'implemented';
-        reason = waiting.map((x) => `Criterion ${x.i + 1} is not decided yet: ${METHOD_WAITING[x.c.check]}.`).join(' ');
+        reason = waiting.map((x) => x.why).join(' ');
+      } else if (!states.some((x) => x.independent)) {
+        // ENG-627: Silo's own checks of what it built are never enough on their own.
+        status = 'implemented';
+        reason = 'No independent check covers it yet: an assurance test, or a person confirming a figure or what was built.';
       } else {
         status = 'verified';
       }
@@ -336,30 +388,61 @@ const gateBlockers = (g: FdeReleaseGate): UseCaseView['gate'] => ({
 });
 
 export function requirementViewOf(r: FdeRequirement, v: Version, links: readonly FdeRequirementLink[], verifications: readonly FdeVerification[],
-  round: number | undefined): RequirementView {
-  const got = round === undefined ? new Map<number, FdeVerification>() : decided(verifications.filter((x) => x.round === round), r.id);
+  round: number | undefined, tests: readonly FdeAssuranceTest[] = [], raisedBy: RequirementView['raisedBy'] = 'engineering',
+  ordinals: ReadonlyMap<string, number> = new Map()): RequirementView {
+  const got = round === undefined ? new Map<string, FdeVerification>() : decisionsOf(verifications.filter((x) => x.round === round), r.id);
   const made = links.filter((l) => l.requirementId === r.id && l.kind === 'implemented_by' && l.round === round);
+  const mine = tests.filter((t) => t.requirementId === r.id);
+  const fresh = r.status !== 'proposed' && r.status !== 'confirmed';
   return {
     id: r.id, useCaseId: r.useCaseId, ref: refOf(r.ref), version: r.version, kind: r.kind, statement: v.statement, source: v.source, quote: v.quote,
-    priority: r.priority, concern: r.concern, status: r.status, reason: v.reason,
-    acceptance: criteriaOf(v).map((c, i) => ({ ...c, result: (r.status === 'proposed' || r.status === 'confirmed') ? null : got.get(i + 1)?.result ?? null })),
-    decisions: links.filter((l) => l.requirementId === r.id && l.kind === 'decision').map((l) => l.questionId!),
+    priority: r.priority, concern: r.concern, status: r.status, reason: v.reason, raisedBy,
+    acceptance: criteriaOf(v).map((c, i) => {
+      if (!fresh) return { ...c, result: null };
+      const s = criterionState(c, i + 1, got, mine);
+      return { ...c, result: s.state === 'waiting' ? null : s.state };
+    }),
+    tests: mine.map((t) => {
+      const verdict = fresh ? got.get(`${t.criterion}:test:${t.id}`) : undefined;
+      const cls = (verdict?.detail as { class?: string } | undefined)?.class;
+      return { id: t.id, criterion: t.criterion, statement: t.statement, result: verdict?.result ?? null, why: verdict?.result === 'failed' && cls ? CLASS_WORDS[cls] ?? cls : null };
+    }),
+    // In the order the questions were asked.
+    decisions: links.filter((l) => l.requirementId === r.id && l.kind === 'decision').map((l) => l.questionId!)
+      .sort((a, b) => (ordinals.get(a) ?? 0) - (ordinals.get(b) ?? 0)),
     implementedBy: [...new Map(made.map((l) => [l.piece!, { piece: l.piece!, kind: l.pieceKind! }])).values()],
     changedAt: v.createdAt,
   };
 }
 
-/** A use case's contract and latest gate, as its view shows them. */
-export async function contractView(db: Queryable, u: FdeUseCase): Promise<Pick<UseCaseView, 'requirements' | 'gate'>> {
+/** ENG-627: who raised each requirement: the person, the engineering FDE (compiling it) or the assurance FDE (its depth review). */
+export async function raisedByOf(db: Queryable, u: FdeUseCase): Promise<Map<string, RequirementView['raisedBy']>> {
+  const assurance = new Set((await fdePrincipalRepo.listForEngagement(db, u.engagementId)).filter((p) => p.role === 'assurance').map((p) => p.servicePrincipalId));
+  return new Map((await fdeRequirementVersionRepo.firstForUseCase(db, u.id)).map((v) => [v.requirementId,
+    v.actor === 'person' ? 'person' : v.changedByPrincipal !== null && assurance.has(v.changedByPrincipal) ? 'assurance' : 'engineering']));
+}
+
+/** A use case's contract, its latest gate and its depth review, as its view shows them. */
+export async function contractView(db: Queryable, u: FdeUseCase): Promise<Pick<UseCaseView, 'requirements' | 'gate' | 'depth'>> {
   const { requirements, latest } = await contractOf(db, u.id);
-  if (requirements.length === 0) return { requirements: [], gate: null };
+  if (requirements.length === 0) return { requirements: [], gate: null, depth: null };
   const round = roundOf(u);
   const links = await fdeRequirementLinkRepo.listForUseCase(db, u.id);
   const verifications = round === undefined ? [] : await fdeVerificationRepo.listForRound(db, u.id, round);
   const gate = u.gateId === null ? undefined : await fdeReleaseGateRepo.findById(db, u.gateId);
+  const tests = await currentTests(db, u.id);
+  const raised = await raisedByOf(db, u);
+  const review = await fdeDepthReviewRepo.latestFor(db, u.id);
+  const refs = new Map(requirements.map((r) => [r.id, refOf(r.ref)]));
+  const ordinals = new Map((await fdeUseCaseQuestionRepo.listForUseCase(db, u.id)).map((q) => [q.id, q.ordinal]));
   return {
-    requirements: requirements.map((r) => requirementViewOf(r, latest.get(r.id)!, links, verifications, round)),
+    requirements: requirements.map((r) => requirementViewOf(r, latest.get(r.id)!, links, verifications, round, tests, raised.get(r.id) ?? 'engineering', ordinals)),
     gate: gate === undefined ? null : gateBlockers(gate),
+    depth: review === undefined ? null : {
+      dimensions: review.dimensions as unknown as NonNullable<UseCaseView['depth']>['dimensions'],
+      raised: review.raised.map((id) => refs.get(id)).filter((x): x is string => x !== undefined),
+      reviewedAt: review.createdAt,
+    },
   };
 }
 

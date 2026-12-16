@@ -13,12 +13,13 @@ const columns = {
   requirementId: column.uuid(),
   requirementVersion: column.int4(),
   criterion: column.int4({ gte: 1, lte: 10 }),
-  method: z.enum(['build', 'figure', 'person']),
+  method: z.enum(['build', 'figure', 'person', 'test']),
   round: column.int4({ gte: 1 }),
   result: z.enum(['passed', 'failed']),
   detail: column.json({ type: 'object' }),
   questionId: column.uuid().nullable(),
   decidedBy: column.uuid().nullable(),
+  testId: column.uuid().nullable(),
   recordedAt: column.timestamptz(),
 };
 
@@ -39,5 +40,6 @@ export const newFdeVerificationSchema = z.strictObject({
   detail: columns.detail,
   questionId: columns.questionId.exactOptional(),
   decidedBy: columns.decidedBy.exactOptional(),
+  testId: columns.testId.exactOptional(),
   recordedAt: columns.recordedAt.exactOptional(),
 }) satisfies z.ZodType<NewFdeVerification>;

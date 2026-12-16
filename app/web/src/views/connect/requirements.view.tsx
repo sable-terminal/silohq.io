@@ -6,6 +6,8 @@
 // check). A requirement is changed, withdrawn or waived with a reason, never deleted; its history is kept and shown.
 // Security and administration requirements are changed only by the people responsible for them. `BuiltFor` shows,
 // on a pipeline or app, the requirements it was accepted to deliver, so a change to it can be checked against them.
+// ENG-627: each requirement's independent tests (written by the assurance AI, never by the one that builds) and their
+// verdicts; what its review of the contract's depth found, and the requirements it raised for the owner to decide.
 
 import { useState } from 'react';
 import type { Output } from '../../api/client.api.ts';
@@ -49,6 +51,28 @@ const CHANGEABLE: ReadonlySet<UseCase['status']> = new Set(['asking', 'ready', '
 const INVALIDATES = ['getUseCase', 'listUseCases', 'listFindingFixes', 'getRequirementTrace', 'listAffectedRequirements'] as const;
 
 /** The release check's outcome, where the use case was held back. */
+const DIMENSION: Record<NonNullable<UseCase['depth']>['dimensions'][number]['dimension'], string> = {
+  functional_depth: 'What it does', operational_depth: 'How it runs day to day', exception_handling: 'When something goes wrong', integration: 'Other systems',
+  data_integrity: 'The data being right', user_experience: 'The people using it', autonomy: 'What it does on its own', resilience: 'Staying up',
+  maintainability: 'Keeping it working', business_value: 'The result for the business',
+};
+
+/** ENG-627: the independent review of whether the requirements go deep enough, and what it raised. */
+export function DepthReview({ u }: { u: UseCase }) {
+  if (u.depth === null) return null;
+  const shallow = u.depth.dimensions.filter((d) => !d.adequate);
+  return (
+    <Banner tone={shallow.length > 0 ? 'warn' : 'info'} title={shallow.length > 0 ? 'The independent review found gaps in what it must do' : 'The independent review found nothing missing'}>
+      {shallow.length > 0 ? (
+        <>
+          <ul className={styles.plainList}>{shallow.map((d) => <li key={d.dimension}><strong>{DIMENSION[d.dimension]}</strong>: {d.note}</li>)}</ul>
+          {u.depth.raised.length > 0 ? <p>It raised {u.depth.raised.join(', ')} below, marked “Raised by the independent review”: confirm each, change it, or withdraw it with your reason.</p> : null}
+        </>
+      ) : <p>It reviewed the requirements on ten points, from what it does to what happens when something goes wrong.</p>}
+    </Banner>
+  );
+}
+
 export function GateBanner({ u }: { u: UseCase }) {
   if (u.gate === null || u.gate.outcome === 'passed' || u.status !== 'blocked') return null;
   return (
@@ -72,8 +96,10 @@ export function Requirements({ u }: { u: UseCase }) {
       <h3 className={styles.subheading}>What it must do</h3>
       <p className={styles.muted}>
         Each requirement says how it is checked. Nothing is built until each is confirmed, and nothing is proposed until every one marked “must” is checked,
-        withdrawn or waived.{u.gate?.outcome === 'passed' ? ' The release check passed for the latest build.' : ''}
+        withdrawn or waived, and each needs an independent check: a test written by a separate assurance AI from your words, or your own
+        confirmation.{u.gate?.outcome === 'passed' ? ' The release check passed for the latest build.' : ''}
       </p>
+      <DepthReview u={u} />
       {proposed.length > 0 && changeable ? (
         <Banner tone="warn" title={`Confirm ${proposed.length === 1 ? 'this requirement' : `these ${proposed.length} requirements`} before it builds`}
           action={<Button variant="primary" pending={confirm.pending} blocked={confirm.blocked} onClick={async () => {
@@ -103,6 +129,7 @@ function RequirementCard({ r, useCaseId, changeable }: { r: Requirement; useCase
         <Badge tone="neutral">{KIND[r.kind]}</Badge>
         <Badge tone={r.priority === 'mandatory' ? 'info' : 'neutral'}>{r.priority === 'mandatory' ? 'Must' : 'Optional'}</Badge>
         {CONCERN[r.concern] !== null ? <Badge tone="warn">{CONCERN[r.concern]}</Badge> : null}
+        {r.raisedBy === 'assurance' ? <Badge tone="warn">Raised by the independent review</Badge> : null}
         <Badge tone={STATUS[r.status].tone}>{STATUS[r.status].label}</Badge>
       </span>
       <span style={live(r) ? undefined : { textDecoration: 'line-through' }}>{r.statement}</span>
@@ -114,6 +141,15 @@ function RequirementCard({ r, useCaseId, changeable }: { r: Requirement; useCase
           {c.result === 'passed' ? <Badge tone="ok">Passed</Badge> : c.result === 'failed' ? <Badge tone="danger">Not met</Badge> : null}
         </li>
       ))}</ul>
+      {r.tests.length > 0 ? (
+        <ul className={styles.plainList} aria-label={`Independent tests of ${r.ref}`}>{r.tests.map((t) => (
+          <li key={t.id} className={styles.row}>
+            <span className={styles.muted}>Independent test of check {t.criterion}:</span><span>{t.statement}</span>
+            {t.result === 'passed' ? <Badge tone="ok">Passed</Badge> : t.result === 'failed' ? <Badge tone="danger">Failed</Badge> : <Badge tone="neutral">Not run yet</Badge>}
+            {t.why !== null ? <span className={styles.muted}>({t.why})</span> : null}
+          </li>
+        ))}</ul>
+      ) : null}
       {r.implementedBy.length > 0 ? <span className={styles.muted}>Built for it: {r.implementedBy.map((p) => p.piece).join(', ')}</span> : null}
       {r.reason !== null && r.status !== 'verified' ? <span className={styles.muted}>{r.status === 'withdrawn' || r.status === 'waived' ? 'Why: ' : ''}{r.reason}</span> : null}
       <span className={styles.row}>
@@ -240,6 +276,7 @@ function AddRequirement({ open, onClose, useCaseId }: { open: boolean; onClose: 
   );
 }
 
+const METHOD: Record<string, string> = { build: 'Silo\'s checks', figure: 'a figure confirmed', person: 'a person\'s confirmation', test: 'an independent test' };
 const CHANGE: Record<string, string> = {
   proposed: 'Proposed by the AI FDE', confirmed: 'Confirmed', amended: 'Changed', reinstated: 'Wanted again', withdrawn: 'Withdrawn', waived: 'Waived',
   implemented: 'Built', verified: 'Checked', failed: 'Not met', blocked: 'Nothing built for it',
@@ -264,6 +301,9 @@ function RequirementHistory({ r, onClose }: { r: Requirement; onClose: () => voi
             ))}</ol>
             {t.links.some((l) => l.kind === 'applied_as') ? (
               <p>Delivered by: {t.links.filter((l) => l.kind === 'applied_as').map((l) => `${l.piece ?? l.artefactKind} (${l.artefactKind?.replace('_', ' ')} version ${l.artefactVersion ?? '?'})`).join(', ')}</p>
+            ) : null}
+            {t.verifications.length > 0 ? (
+              <p className={styles.muted}>Checks: {t.verifications.map((v) => `build ${v.round}, check ${v.criterion} by ${METHOD[v.method] ?? v.method}: ${v.result === 'passed' ? 'passed' : 'not met'}`).join('; ')}</p>
             ) : null}
             {t.gates.length > 0 ? (
               <p className={styles.muted}>Release checks: {t.gates.map((g) => `build ${g.round} ${g.outcome === 'passed' ? 'passed' : 'held back'}${g.satisfied ? '' : ' (this one was not met)'}`).join('; ')}</p>

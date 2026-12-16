@@ -70,6 +70,9 @@ export function nextStepOf(fix: FindingFix | undefined, reader: Reader): NextSte
         ? { kind: 'build', yours: true, label: 'Build the fix', detail: 'Every question is answered. It drafts each piece, tries it, and checks its figures with you before proposing anything.' }
         : { kind: 'wait', yours: false, label: `Ready for ${reader.nameOf(fix.requestedBy)} to build`, detail: 'Every question is answered; the person who asked for the fix builds it.' };
     case 'building':
+    case 'assuring':
+    case 'verifying':
+    case 'repairing':
     case 'presenting':
       return { kind: 'wait', yours: false, label: 'Being built', detail: 'The AI FDE is drafting and trying each piece. Nothing changes in your systems until someone accepts it.' };
     case 'confirming': {

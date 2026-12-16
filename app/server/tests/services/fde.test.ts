@@ -146,9 +146,10 @@ describe('the AI FDE (spec 49 to 54)', () => {
       body: { name: 'Acme deployment', goals: 'See supplier risk and act on late orders', engagementClass: 'enterprise', tokenBudget: 500,
         providerCostBudget: '25.00', rateLimits: { attemptsPerTask: 1 } },
     }, r.keyed(r.root)) as typeof engagement;
-    assert.equal(engagement.principals.length, 7);
+    // ENG-627: an eighth, assurance, which may only test and record verdicts.
+    assert.equal(engagement.principals.length, 8);
     assert.deepEqual(engagement.stages.map((s) => [s.stageNumber, s.status]), [[0, 'running']]);
-    assert.equal((await events('fde_principal_created')).length, 7);
+    assert.equal((await events('fde_principal_created')).length, 8);
 
     const asSurvey = { request: { organisationId: r.cell.org, servicePrincipalId: principalOf('survey') } };
     assert.equal((await services.call(authorise, { body: { permission: 'estate.view' } }, asSurvey)).decision, 'allow', 'a tool permission the administrator holds');
@@ -157,6 +158,13 @@ describe('the AI FDE (spec 49 to 54)', () => {
     assert.equal((await services.call(authorise, { body: { permission: 'connection.grant' } }, asSurvey)).decision, 'deny');
     const ceiling = await events('fde_ceiling_refusal');
     assert.ok(ceiling.length >= 2 && ceiling.every((e) => e.detail['role'] === 'survey'), 'every attempt outside the ceiling is recorded');
+    // ENG-627: the assurance principal reads what it needs to work out its own answers, and nothing more; it proposes nothing.
+    const asAssurance = { request: { organisationId: r.cell.org, servicePrincipalId: principalOf('assurance') } };
+    assert.deepEqual((engagement.principals.find((p) => p.role === 'assurance') as unknown as { toolPermissions: string[] }).toolPermissions, ['ontology.view']);
+    assert.equal((await services.call(authorise, { body: { permission: 'ontology.view' } }, asAssurance)).decision, 'allow');
+    for (const permission of ['pipeline.save', 'app.create', 'mutation.propose', 'ontology.propose']) {
+      assert.equal((await services.call(authorise, { body: { permission } }, asAssurance)).decision, 'deny', permission);
+    }
 
     // 52.1: impossible, not merely refused: a role holding a forbidden permission cannot be put on an FDE principal.
     const { rows: [superAdmin] } = await sql(`select id from iam.roles where organisation_id = $1 and name = 'Super admin'`, [r.cell.org]);

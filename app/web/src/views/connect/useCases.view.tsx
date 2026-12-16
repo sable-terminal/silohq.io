@@ -42,11 +42,14 @@ type Block = NonNullable<UseCase['plan']>['blocks'][number]['block'];
 
 const STATUS: Record<Status, { label: string; tone: 'ok' | 'warn' | 'danger' | 'neutral' | 'info' }> = {
   compiling: { label: 'Reading it', tone: 'info' }, asking: { label: 'Waiting for you', tone: 'warn' }, ready: { label: 'Ready to build', tone: 'ok' },
+  // ENG-627: independent assurance before and after the build.
+  assuring: { label: 'Independent checks being written', tone: 'info' }, verifying: { label: 'Checking it independently', tone: 'info' },
+  repairing: { label: 'Repairing what failed', tone: 'info' },
   building: { label: 'Building', tone: 'info' }, confirming: { label: 'Checking with you', tone: 'warn' }, presenting: { label: 'Release check', tone: 'info' },
   presented: { label: 'Proposed', tone: 'ok' }, blocked: { label: 'Held back', tone: 'danger' }, failed: { label: 'Stopped', tone: 'danger' },
   abandoned: { label: 'Abandoned', tone: 'neutral' },
 };
-const WORKING: ReadonlySet<Status> = new Set(['compiling', 'building', 'presenting']);
+const WORKING: ReadonlySet<Status> = new Set(['compiling', 'assuring', 'building', 'verifying', 'repairing', 'presenting']);
 
 const BLOCK: Record<Block, string> = {
   pipeline: 'Pipeline', series: 'Spread over periods', window: 'Ranks and running totals', as_of_join: 'Join as of a time', traverse: 'Follow links to every level',
@@ -155,7 +158,7 @@ function UseCaseDetail({ useCaseId, onProposals }: { useCaseId: string; onPropos
             actions={<>
               {u.status === 'ready' || u.status === 'blocked' ? <Button variant="primary" icon="play" pending={build.pending} blocked={build.blocked} onClick={async () => {
                 const r = await build.run({ params: { useCaseId } });
-                if (r.ok) say('Building: it drafts each piece, runs or previews it, and checks it with you');
+                if (r.ok) say('Building: independent checks are written first, then each piece is drafted, tried, tested and checked with you');
               }}>{u.status === 'blocked' ? 'Build it again' : 'Build it'}</Button> : null}
               {u.status !== 'presented' && u.status !== 'abandoned' ? <Button variant="ghost" pending={abandon.pending} blocked={abandon.blocked} onClick={async () => {
                 const r = await abandon.run({ params: { useCaseId } });

@@ -12,7 +12,7 @@ const columns = {
   engagementId: column.uuid(),
   requestedBy: column.uuid(),
   description: column.text({ nonBlank: true }),
-  status: z.enum(['compiling', 'asking', 'ready', 'building', 'confirming', 'presenting', 'presented', 'blocked', 'failed', 'abandoned']),
+  status: z.enum(['compiling', 'asking', 'ready', 'assuring', 'building', 'verifying', 'repairing', 'confirming', 'presenting', 'presented', 'blocked', 'failed', 'abandoned']),
   plan: column.json({ type: 'object' }),
   build: column.json({ type: 'object' }),
   failure: column.text({ nonBlank: true }).nullable(),

@@ -16,7 +16,7 @@ const columns = {
   engagementId: column.uuid(),
   servicePrincipalId: column.uuid(),
   principalKind: z.enum(['fde']),
-  role: z.enum(['survey', 'integration', 'ontology', 'action', 'application', 'simulation', 'reliability']),
+  role: z.enum(['survey', 'integration', 'ontology', 'action', 'application', 'simulation', 'reliability', 'assurance']),
   toolPermissions: column.array(column.text()),
   createdBy: column.uuid(),
   createdAt: column.timestamptz(),

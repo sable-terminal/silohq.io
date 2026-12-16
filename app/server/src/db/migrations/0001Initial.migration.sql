@@ -15957,8 +15957,9 @@ create table fde.fde_principals (
   engagement_id        uuid not null,
   service_principal_id uuid not null,
   principal_kind       text not null default 'fde' check (principal_kind = 'fde'),
+  -- ENG-627: assurance tests and records verdicts on what the others build, and proposes nothing.
   role                 text not null check (role in ('survey', 'integration', 'ontology', 'action', 'application',
-                                                     'simulation', 'reliability')),
+                                                     'simulation', 'reliability', 'assurance')),
   tool_permissions     text[] not null,
   created_by           uuid not null,
   created_at           timestamptz not null default now(),
@@ -15966,6 +15967,8 @@ create table fde.fde_principals (
   unique (organisation_id, id),
   unique (organisation_id, engagement_id, id, role),
   unique (organisation_id, service_principal_id),
+  -- ENG-627: what only an assurance principal may write names its principal and role.
+  unique (organisation_id, service_principal_id, role),
   foreign key (organisation_id, engagement_id) references fde.fde_engagements (organisation_id, id),
   constraint fde_principals_service_principal_fkey
     foreign key (organisation_id, service_principal_id, principal_kind)
@@ -16076,7 +16079,7 @@ create table fde.fde_tasks (
   engagement_id          uuid not null,
   stage_id               uuid not null,
   role                   text not null check (role in ('survey', 'integration', 'ontology', 'action', 'application',
-                                                       'simulation', 'reliability')),
+                                                       'simulation', 'reliability', 'assurance')),
   principal_id           uuid not null,
   connection_id          uuid,
   kind                   text not null check (kind ~ '^[a-z][a-z0-9_]*$'),
@@ -16564,8 +16567,11 @@ create table fde.fde_use_cases (
   requested_by    uuid not null,
   description     text not null check (length(btrim(description)) between 1 and 4000),
   -- ENG-626: blocked is held by the release gate: a mandatory requirement not verified, withdrawn or waived.
+  -- ENG-627: assuring (the assurance FDE reviews the contract's depth and writes its tests), verifying (its tests run
+  -- on what was built) and repairing (the engineering FDE repairs only what failed).
   status          text not null default 'compiling' check (status in (
-                    'compiling', 'asking', 'ready', 'building', 'confirming', 'presenting', 'presented', 'blocked', 'failed', 'abandoned')),
+                    'compiling', 'asking', 'ready', 'assuring', 'building', 'verifying', 'repairing', 'confirming', 'presenting', 'presented',
+                    'blocked', 'failed', 'abandoned')),
   plan            jsonb not null default '{}' check (jsonb_typeof(plan) = 'object'),
   build           jsonb not null default '{}' check (jsonb_typeof(build) = 'object'),
   failure         text check (failure is null or length(btrim(failure)) between 1 and 2000),
@@ -16868,13 +16874,16 @@ create table fde.fde_verifications (
   requirement_id      uuid not null,
   requirement_version integer not null,
   criterion           integer not null check (criterion between 1 and 10),
-  method              text not null check (method in ('build', 'figure', 'person')),
+  -- ENG-627: test, an assurance test's verdict, recorded by the platform when it ran.
+  method              text not null check (method in ('build', 'figure', 'person', 'test')),
   round               integer not null check (round >= 1),
   result              text not null check (result in ('passed', 'failed')),
-  -- What decided it, by reference: the pieces and their checks, or the question. Never a record value.
+  -- What decided it, by reference: the pieces and their checks, or the question; for a test, its outcome and the
+  -- failure's class. Never a record value beyond the figures a person is shown.
   detail              jsonb not null check (jsonb_typeof(detail) = 'object'),
   question_id         uuid,
   decided_by          uuid,
+  test_id             uuid,
   recorded_at         timestamptz not null default now(),
   unique (organisation_id, id),
   constraint fde_verifications_requirement_fkey
@@ -16886,8 +16895,9 @@ create table fde.fde_verifications (
     foreign key (organisation_id, question_id) references fde.fde_use_case_questions (organisation_id, id),
   constraint fde_verifications_decided_by_fkey
     foreign key (organisation_id, decided_by) references iam.memberships (organisation_id, id),
-  check ((method = 'build') = (question_id is null)),
-  check ((method = 'build') = (decided_by is null))
+  check ((method in ('build', 'test')) = (question_id is null)),
+  check ((method in ('build', 'test')) = (decided_by is null)),
+  check ((method = 'test') = (test_id is not null))
 );
 comment on table fde.fde_verifications is
   'How each acceptance criterion of a requirement version was decided in a build round (ENG-626): the platform''s checks or a person''s answer. References only.';
@@ -16964,6 +16974,80 @@ end
 $$;
 create trigger fde_release_gates_check before insert on fde.fde_release_gates
   for each row execute function fde.fde_release_gates_check();
+
+-- ---------------------------------------------------------------------------
+-- Independent assurance (ENG-627): the assurance FDE's tests and its review of the contract's depth. What it writes
+-- names an assurance principal (the foreign key holds the role), so the engineering FDE, or anyone else, cannot write
+-- or weaken a test; nothing here is ever changed.
+
+create table fde.fde_assurance_tests (
+  id                  uuid primary key,
+  organisation_id     uuid not null references iam.organisations (id),
+  use_case_id         uuid not null,
+  requirement_id      uuid not null,
+  -- The version of the requirement's words and criteria it was written for: one changed is tested again.
+  requirement_version integer not null,
+  criterion           integer not null check (criterion between 1 and 10),
+  kind                text not null check (kind in ('known_answer')),
+  -- What it checks, in words.
+  statement           text not null check (length(btrim(statement)) between 1 and 1000),
+  -- Its own computation of the answer from the records, independent of what is built: a pipeline document ending in
+  -- one value. References and steps; no record values.
+  reference           jsonb not null check (jsonb_typeof(reference) = 'object'),
+  tolerance           numeric not null default 0 check (tolerance >= 0),
+  tolerance_kind      text not null default 'absolute' check (tolerance_kind in ('absolute', 'relative')),
+  author_principal    uuid not null,
+  author_role         text not null default 'assurance' check (author_role = 'assurance'),
+  created_at          timestamptz not null default now(),
+  unique (organisation_id, id),
+  constraint fde_assurance_tests_requirement_fkey
+    foreign key (organisation_id, use_case_id, requirement_id) references fde.fde_requirements (organisation_id, use_case_id, id),
+  constraint fde_assurance_tests_version_fkey
+    foreign key (organisation_id, requirement_id, requirement_version)
+    references fde.fde_requirement_versions (organisation_id, requirement_id, version),
+  constraint fde_assurance_tests_author_fkey
+    foreign key (organisation_id, author_principal, author_role) references fde.fde_principals (organisation_id, service_principal_id, role)
+);
+comment on table fde.fde_assurance_tests is
+  'An acceptance test the assurance FDE wrote from the person''s words and the contract (ENG-627): its own computation of the answer, against a requirement version''s criterion. Written by an assurance principal only; never changed.';
+create index fde_assurance_tests_use_case on fde.fde_assurance_tests (organisation_id, use_case_id, requirement_id);
+create index fde_assurance_tests_version on fde.fde_assurance_tests (organisation_id, requirement_id, requirement_version);
+create index fde_assurance_tests_author on fde.fde_assurance_tests (organisation_id, author_principal, author_role);
+select platform.enable_tenant_rls('fde.fde_assurance_tests');
+
+grant select, insert on fde.fde_assurance_tests to silo_app;
+grant select on fde.fde_assurance_tests to silo_report;
+
+alter table fde.fde_verifications add constraint fde_verifications_test_fkey
+  foreign key (organisation_id, test_id) references fde.fde_assurance_tests (organisation_id, id);
+create index fde_verifications_test on fde.fde_verifications (organisation_id, test_id) where test_id is not null;
+
+-- The assurance FDE's review of the contract itself, along ten dimensions: what is missing becomes requirements put to
+-- the business owner before anything is built.
+create table fde.fde_depth_reviews (
+  id               uuid primary key,
+  organisation_id  uuid not null references iam.organisations (id),
+  use_case_id      uuid not null,
+  -- Each dimension: whether the contract is deep enough there, and why, in words.
+  dimensions       jsonb not null check (jsonb_typeof(dimensions) = 'array' and jsonb_array_length(dimensions) >= 1),
+  -- The requirements it raised.
+  raised           uuid[] not null default '{}',
+  author_principal uuid not null,
+  author_role      text not null default 'assurance' check (author_role = 'assurance'),
+  created_at       timestamptz not null default now(),
+  unique (organisation_id, id),
+  foreign key (organisation_id, use_case_id) references fde.fde_use_cases (organisation_id, id),
+  constraint fde_depth_reviews_author_fkey
+    foreign key (organisation_id, author_principal, author_role) references fde.fde_principals (organisation_id, service_principal_id, role)
+);
+comment on table fde.fde_depth_reviews is
+  'The assurance FDE''s review of a use case''s contract for depth (ENG-627): functional and operational depth, exceptions, integration, data integrity, user experience, autonomy, resilience, maintainability, business value.';
+create index fde_depth_reviews_use_case on fde.fde_depth_reviews (organisation_id, use_case_id, created_at desc);
+create index fde_depth_reviews_author on fde.fde_depth_reviews (organisation_id, author_principal, author_role);
+select platform.enable_tenant_rls('fde.fde_depth_reviews');
+
+grant select, insert on fde.fde_depth_reviews to silo_app;
+grant select on fde.fde_depth_reviews to silo_report;
 
 alter table fde.fde_use_cases add constraint fde_use_cases_gate_fkey
   foreign key (organisation_id, id, gate_id) references fde.fde_release_gates (organisation_id, use_case_id, id);
