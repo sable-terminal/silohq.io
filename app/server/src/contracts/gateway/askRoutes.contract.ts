@@ -89,6 +89,13 @@ export const rerunAskTurn = definePublicRoute({
   call: (input) => ({ params: input.params }), reply: (output) => output,
 });
 
+/** ENG-625: a computed answer worked out again, as the asker now; no model asked. */
+export const recomputeAskTurn = definePublicRoute({
+  name: 'recomputeAskTurn', method: 'POST', path: '/ask/threads/:threadId/turns/:sequence/computations', session: 'complete', ownRecords: true,
+  params: th.recomputeTurn.params, response: th.recomputeTurn.response, forwards: th.recomputeTurn,
+  call: (input) => ({ params: input.params }), reply: (output) => output,
+});
+
 /** D401: the records behind a figure of an answer, the group's by its key. */
 export const listAskBehind = definePublicRoute({
   name: 'listAskBehind', reads: true, method: 'POST', path: '/ask/threads/:threadId/turns/:sequence/behind', session: 'complete', ownRecords: true,
@@ -231,7 +238,7 @@ export const runSharedAskTurn = definePublicRoute({
 
 export const ASK_ROUTES = [
   keepAskTurnChange, shareAskThread, listAskThreadShares, revokeAskThreadShare, listSharedAskThreads, readSharedAskThread, runSharedAskTurn,
-  createAskThread, listAskThreads, readAskThread, renameAskThread, archiveAskThread, scopeAskThread, askQuestion, startAskTurn, retryPendingAskTurn, discardPendingAskTurn, readAskProgress, rerunAskTurn, draftAskTable, listAskBehind, readAskWebPolicy, setAskWebPolicy,
+  createAskThread, listAskThreads, readAskThread, renameAskThread, archiveAskThread, scopeAskThread, askQuestion, startAskTurn, retryPendingAskTurn, discardPendingAskTurn, readAskProgress, rerunAskTurn, recomputeAskTurn, draftAskTable, listAskBehind, readAskWebPolicy, setAskWebPolicy,
   setAskWebScopePolicy, keepAskCheck, listAskChecks, removeAskCheck, runAskChecks,
   listAskArtifacts, readAskArtifact, makeAskArtifact, editAskArtifact, showAskArtifactVersion, keepAskArtifact, readAskReplayMarkings, keepAskReplay,
 ];

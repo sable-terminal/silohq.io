@@ -11410,8 +11410,13 @@ create table workspace.ask_turns (
   outcome               text not null check (outcome in ('answer', 'refusal', 'clarification', 'proposal', 'reply', 'edit')),
   manifest_id           uuid,
   -- model_unavailable (D387): the AI model could not be reached or refused Silo's credentials.
+  -- computation_failed (ENG-625): a computation that did not pass its checks or could not be repaired: what was tried, said.
   refusal_reason        text check (refusal_reason in ('no_plan', 'bound_exceeded', 'capability_missing',
-                                                       'unsupported', 'daily_limit', 'model_unavailable', 'source_unavailable')),
+                                                       'unsupported', 'daily_limit', 'model_unavailable', 'source_unavailable',
+                                                       'computation_failed')),
+  -- ENG-625: a question worked out by a computation: what it ran (its inputs, steps and code, checks and units), each
+  -- attempt and why one failed, sealed as the question is (the asker's values may be in it). Never its result rows.
+  computation           bytea,
   clarification_options jsonb,
   -- A proposal (42.9): how the change would be made, as references (the Action types that fit,
   -- or the generic edit; the object type, operation and property names). Never the values.
@@ -11440,7 +11445,9 @@ create table workspace.ask_turns (
   check (outcome in ('answer', 'proposal', 'reply', 'edit') or tokens_charged = 0),
   -- D419: an edit's reply is Silo's words for what it changed.
   check (reply is null or outcome in ('reply', 'edit')),
-  check (outcome not in ('reply', 'edit') or reply is not null or question_purged_at is not null)
+  check (outcome not in ('reply', 'edit') or reply is not null or question_purged_at is not null),
+  check (computation is null or outcome in ('answer', 'refusal')),
+  check (refusal_reason is distinct from 'computation_failed' or computation is not null or question_purged_at is not null)
 ) partition by range (created_at);
 comment on table workspace.ask_turns is
   'One Ask question and its outcome. Holds the encrypted question and references, never result rows.';
@@ -11448,6 +11455,8 @@ comment on column workspace.ask_turns.question is
   'Record value: AES-256-GCM under the organisation data key. Never indexed or logged. Null once purged.';
 comment on column workspace.ask_turns.reply is
   'Record value: AES-256-GCM under the organisation data key, as the question. Never indexed or logged. Null once purged.';
+comment on column workspace.ask_turns.computation is
+  'Record value (ENG-625): AES-256-GCM under the organisation data key, as the question. Never indexed or logged. Null once purged.';
 comment on column workspace.ask_turns.clarification_options is 'Vocabulary references offered.';
 comment on column workspace.ask_turns.result_ref is 'Data plane key; expires with its TTL.';
 comment on column workspace.ask_turns.tool is 'The Ask tool used (spec 36.4).';
@@ -11458,15 +11467,15 @@ create index ask_turns_manifest on workspace.ask_turns (organisation_id, manifes
 select platform.enable_tenant_rls('workspace.ask_turns');
 
 -- Update is permitted only to purge the question: question to null and
--- question_purged_at set, the reply (D386) to null with it, nothing else changed.
+-- question_purged_at set, the reply (D386) and the computation (ENG-625) to null with it, nothing else changed.
 create function workspace.ask_turns_purge_only() returns trigger
 language plpgsql
 set search_path = pg_catalog
 as $$
 begin
-  if old.question is null or new.question is not null or new.question_purged_at is null or new.reply is not null
-     or (to_jsonb(new) - array['question', 'question_purged_at', 'reply'])
-        is distinct from (to_jsonb(old) - array['question', 'question_purged_at', 'reply']) then
+  if old.question is null or new.question is not null or new.question_purged_at is null or new.reply is not null or new.computation is not null
+     or (to_jsonb(new) - array['question', 'question_purged_at', 'reply', 'computation'])
+        is distinct from (to_jsonb(old) - array['question', 'question_purged_at', 'reply', 'computation']) then
     raise exception 'workspace.ask_turns is updated only to purge the question'
       using errcode = 'insufficient_privilege';
   end if;

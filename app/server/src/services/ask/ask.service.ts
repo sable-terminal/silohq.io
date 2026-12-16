@@ -27,6 +27,9 @@ import { getFinding } from '../../contracts/recognition/finding.contract.ts';
 import { saveScenario } from '../../contracts/simulation/scenario.contract.ts';
 import type { PendingTurnView, ToolSubject } from '../../contracts/ask/thread.contract.ts';
 import { listPipelines } from '../../contracts/workspace/pipeline.contract.ts';
+import { searchBlocks } from '../../contracts/workspace/registry.contract.ts';
+import { computation as computationSchema, computeDocument, REPAIRABLE, type ComputeOutcome } from '../../contracts/workspace/compute.contract.ts';
+import type { ComputedView } from '../../contracts/ask/thread.contract.ts';
 import type { HandlerContext } from '../../infra/http.infra.ts';
 import { askProgressKeys, askReplyKeys, type ASK_STAGES } from '../../infra/keyspaces.infra.ts';
 import { LIMITS } from '../../config/limits.config.ts';
@@ -53,7 +56,7 @@ import { comparePlans, compileQuestion, draftPlanTable, EFFORTS, runPlanBehind, 
 import { AppError, isAppError } from '../../utils/errors.util.ts';
 import { sha256 } from '../../utils/crypto.util.ts';
 import { uuidv7 } from '../../utils/id.util.ts';
-import type { CompileOutcome, QueryEngine } from '../workspace/queryEngine.service.ts';
+import type { CompileOutcome, CompileRequest, QueryEngine } from '../workspace/queryEngine.service.ts';
 import type { QuestionVault } from './questionVault.service.ts';
 import {
   appendAsked, describeOps, madeAt, makeForTurn, openFor, openThingOf, prepareEdit, prepareForAnswer, prepareReplace, replaced, type PreparedChange,
@@ -285,12 +288,14 @@ function turnViewOf(turn: AskTurn, extra: {
   chains?: ReadonlyMap<string, string[]>;
   /** The reply's document context, with its passages (the turn keeps references only). */
   documents?: DocumentContext | null;
-  /** D386: the asker's message and Silo's reply, opened for them. */
-  said?: { question: string | null; reply: string | null } | undefined;
+  /** D386: the asker's message and Silo's reply (and a computation's, ENG-625), opened for them. */
+  said?: Said | undefined;
   /** D418, D419: what Ask made or changed at each turn, by sequence. */
   made?: ReadonlyMap<number, { artifactId: string; version: number; change: 'made' | 'asked' }> | undefined;
   /** WS3: changes proposed from each turn's answer, by sequence. */
   changes?: ReadonlyMap<number, { mutationId: string; proposedAt: string }[]> | undefined;
+  /** ENG-625: the computation it ran, with its result where it was worked out now. */
+  computation?: ComputedView | null | undefined;
 } = {}): TurnView {
   const operations = turn.outcome === 'answer' && turn.manifestId !== null ? extra.chains?.get(turn.manifestId) : undefined;
   const proposed = turn.proposal as ({ kind?: string } & Record<string, unknown>) | null;
@@ -314,25 +319,44 @@ function turnViewOf(turn: AskTurn, extra: {
     question: extra.said?.question ?? null, reply: extra.said?.reply ?? null,
     made: extra.made?.get(turn.sequence) ?? null,
     changes: extra.changes?.get(turn.sequence) ?? [],
+    computation: extra.computation ?? extra.said?.computation ?? null,
   };
 }
 
 /** D386: each turn's question and reply, opened for its asker (the turns are theirs: ownThread checked). */
-async function said(deps: AskDeps, organisationId: string, turns: readonly AskTurn[]): Promise<Map<string, { question: string | null; reply: string | null }>> {
+async function said(deps: AskDeps, organisationId: string, turns: readonly AskTurn[]): Promise<Map<string, Said>> {
   const opened = await deps.vault.open(organisationId, turns.flatMap((t) => [
     { turnId: t.id, column: 'question' as const, sealed: t.question }, { turnId: t.id, column: 'reply' as const, sealed: t.reply },
+    { turnId: t.id, column: 'computation' as const, sealed: t.computation },
   ]));
-  return new Map(turns.map((t, i) => [t.id, { question: opened[i * 2] ?? null, reply: opened[i * 2 + 1] ?? null }]));
+  return new Map(turns.map((t, i) => [t.id, {
+    question: opened[i * 3] ?? null, reply: opened[i * 3 + 1] ?? null, computation: computedOf(opened[i * 3 + 2] ?? null),
+  }]));
+}
+
+/** D386, ENG-625: what a turn said, opened for its asker: the question, the reply, and a computation's (without its result). */
+interface Said { question: string | null; reply: string | null; computation?: ComputedView | null | undefined }
+
+/** A kept computation, as its view: its result is never kept, so none until it is worked out again. */
+function computedOf(text: string | null): ComputedView | null {
+  if (text === null) return null;
+  try {
+    const { draft: _draft, ...kept } = JSON.parse(text) as KeptComputation;
+    return { ...kept, computation: computationSchema.parse(kept.computation), result: null };
+  } catch {
+    return null;
+  }
 }
 
 /** What a turn said, as the model reads the conversation: the person's words, and Silo's reply or what it did (never a value it read). */
-function conversationOf(turns: readonly AskTurn[], opened: ReadonlyMap<string, { question: string | null; reply: string | null }>): { by: 'person' | 'silo'; text: string }[] {
+function conversationOf(turns: readonly AskTurn[], opened: ReadonlyMap<string, Said>): { by: 'person' | 'silo'; text: string }[] {
   const lines: { by: 'person' | 'silo'; text: string }[] = [];
   for (const t of turns) {
     const o = opened.get(t.id);
     if (o?.question) lines.push({ by: 'person', text: o.question.slice(0, 4_000) });
     const did = t.outcome === 'reply' ? o?.reply ?? null
       : t.outcome === 'edit' ? `(changed what it had made, open beside the conversation: ${o?.reply ?? 'as asked'})`
+      : t.outcome === 'answer' && t.computation !== null ? '(worked it out from the organisation\'s data with a computation, checked before it was shown)'
       : t.outcome === 'answer' ? '(answered it from the organisation\'s data, as its earlier plan in this thread says)'
         : t.outcome === 'clarification' ? '(asked which of several things they meant)'
           : t.outcome === 'proposal' ? '(proposed a change for them to submit)'
@@ -527,6 +551,66 @@ export interface AskInput {
 // A run refused for a reason the asker can act on is a refusal, never an answer without a result (D400: a system unreachable).
 const RUN_REFUSALS = { bound_exceeded: 'bound_exceeded', capability_missing: 'capability_missing', unsupported: 'unsupported', unavailable: 'source_unavailable' } as const;
 
+// ----------------------------------------------------------------------------- computations (ENG-625)
+
+/** Attempts at a computation, at most: the first, and two written again after a failure the model can put right. */
+const MAX_COMPUTE_ATTEMPTS = 3;
+
+/** The organisation's own registered blocks that take tables and give one, for a computation to use; none where the asker may not use blocks. */
+async function blocksFor(deps: AskDeps, caller: { request: Member['request']; correlationId: string }): Promise<NonNullable<CompileRequest['blocks']>> {
+  const found = await deps.services.call(searchBlocks, { query: { runnable: 'true' } }, caller).catch(() => ({ blocks: [] as never[] }));
+  const port = (p: { name: string; type: { kind: string; columns?: { name: string }[] | undefined } }) =>
+    `${p.name}: a ${p.type.kind}${p.type.kind === 'table' && p.type.columns !== undefined ? ` with columns ${p.type.columns.map((c) => c.name).join(', ')}` : ''}`;
+  return found.blocks
+    .filter((b) => (b.origin === 'developer' || b.origin === 'fde' || b.origin === 'composite') && b.contract.inputs.length > 0
+      && b.contract.inputs.every((p) => p.type.kind === 'table') && b.contract.outputs.some((p) => p.type.kind === 'table'))
+    .slice(0, 50)
+    .map((b) => ({ name: b.ref, purpose: b.purpose.slice(0, 500), takes: b.contract.inputs.map(port), gives: b.contract.outputs.map(port), settings: b.contract.params }));
+}
+
+/** What a computed turn keeps, sealed: all of its view but the result, and the model's draft for a repair. */
+type KeptComputation = Omit<ComputedView, 'result'> & { draft: Record<string, unknown> };
+
+const viewOfRun = (purpose: string, c: ComputedView['computation'], attempts: ComputedView['attempts'], ran: ComputeOutcome): ComputedView => ({
+  purpose, computation: c, attempts, checks: ran.checks, inputs: ran.inputs, codeRuns: ran.codeRuns,
+  connectionIds: ran.ok ? ran.connectionIds : [], result: ran.ok ? { columns: ran.columns, rows: ran.rows, total: ran.total, visual: ran.visual } : null,
+});
+const keptOf = (view: ComputedView, draft: Record<string, unknown>): KeptComputation => {
+  const { result: _result, ...rest } = view;
+  return { ...rest, draft };
+};
+
+/**
+ * A question that needs working out (ENG-625): its computation run as the asker and checked; one that fails for a cause
+ * the model can put right (understanding, design, implementation) written again with why, in names and structure only,
+ * at most MAX_COMPUTE_ATTEMPTS in all; one that cannot be put right said as it is. Never shown unless it passed.
+ */
+async function workOut(deps: AskDeps, caller: { request: Member['request']; correlationId: string }, first: Extract<CompileOutcome, { outcome: 'computation' }>,
+  again: (repair: NonNullable<CompileRequest['repair']>) => Promise<CompileOutcome>, at: (stage: AskStage) => Promise<void>)
+  : Promise<{ ok: boolean; view: ComputedView; kept: KeptComputation; tokensCharged: number }> {
+  let current = first;
+  let tokensCharged = first.tokensCharged;
+  const attempts: ComputedView['attempts'] = [];
+  for (let attempt = 1; ; attempt++) {
+    await at('computing');
+    const ran = await deps.services.call(computeDocument, { body: current.computation }, caller);
+    attempts.push({ attempt, ms: ran.ms, failure: ran.ok ? null : { class: ran.failure.class, message: ran.failure.message, step: ran.failure.step } });
+    const view = viewOfRun(current.purpose, current.computation, [...attempts], ran);
+    if (ran.ok) return { ok: true, view, kept: keptOf(view, current.draft), tokensCharged };
+    if (!REPAIRABLE.includes(ran.failure.class) || attempt >= MAX_COMPUTE_ATTEMPTS) return { ok: false, view, kept: keptOf(view, current.draft), tokensCharged };
+    await at('repairing');
+    const next = await again({ draft: current.draft, failure: { class: ran.failure.class, hint: ran.failure.hint.slice(0, 2_000), step: ran.failure.step }, attempt: attempt + 1 });
+    if (next.outcome !== 'computation') {
+      // Not written again (the model unavailable, the budget spent): what was tried is said, and why it stopped.
+      const why = next.outcome === 'refusal' ? `it could not be written again: ${next.narrowing ?? next.reason.replaceAll('_', ' ')}` : 'it could not be written again';
+      const stopped = { ...view, attempts: [...attempts, { attempt: attempt + 1, ms: 0, failure: { class: ran.failure.class, message: why, step: null } }] };
+      return { ok: false, view: stopped, kept: keptOf(stopped, current.draft), tokensCharged };
+    }
+    tokensCharged += next.tokensCharged;
+    current = next;
+  }
+}
+
 export async function ask(deps: AskDeps, ctx: Context, threadId: string, input: AskInput, reserved?: Reserved): Promise<{ thread: ThreadView; turn: TurnView }> {
   if (input.tool === 'start_scenario') return startScenario(deps, ctx, threadId, input as AskInput & { subject: ToolSubject }, reserved);
   if (input.subject !== undefined) return explainOrOpen(deps, ctx, threadId, input as AskInput & { subject: ToolSubject }, reserved);
@@ -598,9 +682,14 @@ export async function ask(deps: AskDeps, ctx: Context, threadId: string, input: 
   await at('planning');
   // D393: the asker's own pipelines, by name, where the message may ask to run one (any trouble reading them leaves none).
   const mayRun = input.tool !== 'find_objects' && (context.aiAgent === undefined || context.aiAgent.tools.includes('run_pipeline'));
-  const pipelines = !mayRun ? [] : await deps.services.call(listPipelines, { query: { archived: false, limit: 100 } }, caller)
-    .then((r) => r.pipelines.map((p) => ({ id: p.id, name: p.name })), () => []);
-  const compiled: CompileOutcome = await deps.engine.compile({
+  // ENG-625: a question may be worked out by a computation (Ask's own answers, not an agent's), with the organisation's blocks.
+  const computes = input.tool === 'answer' && context.aiAgent === undefined;
+  const [pipelines, blocks] = await Promise.all([
+    !mayRun ? [] : deps.services.call(listPipelines, { query: { archived: false, limit: 100 } }, caller)
+      .then((r) => r.pipelines.map((p) => ({ id: p.id, name: p.name })), () => []),
+    computes ? blocksFor(deps, caller) : [],
+  ]);
+  const request: CompileRequest = {
     // D399: the plan only, so it is shown in words while it is read; run below as the asker's question.
     execute: false,
     // The subject tools never reach compile (explainOrOpen); these are the compiled ones.
@@ -614,7 +703,13 @@ export async function ask(deps: AskDeps, ctx: Context, threadId: string, input: 
         actionTypeIds: context.aiAgent.actionTypeIds,
       },
     }),
-  }, caller);
+    ...(computes ? { computes: true, blocks } : {}),
+  };
+  const compiled: CompileOutcome = await deps.engine.compile(request, caller);
+  // ENG-625: worked out, checked, and written again where the model can put it right; its own charge key each time.
+  const computed = compiled.outcome === 'computation'
+    ? await workOut(deps, caller, compiled, (repair) => deps.engine.compile({ ...request, chargeKey: `${chargeKey}.${repair.attempt}`, repair }, caller), at)
+    : undefined;
 
   // A plan runs under the asker's access (unless compile ran it already). A run the engine
   // cannot make now is still an answer: the plan is kept and re-running it later is free.
@@ -646,6 +741,9 @@ export async function ask(deps: AskDeps, ctx: Context, threadId: string, input: 
   const describedEdit = compiled.outcome === 'edit' ? describeOps(compiled.ops) : undefined;
   const sealedEdit = describedEdit !== undefined && sealed !== null
     ? await deps.vault.seal({ organisationId: me.organisationId, threadId, turnId, question: describedEdit, column: 'reply' }) : null;
+  // ENG-625: what a computation ran, sealed as the question is (a build that keeps no questions keeps none).
+  const sealedComputation = computed !== undefined && sealed !== null
+    ? await deps.vault.seal({ organisationId: me.organisationId, threadId, turnId, question: JSON.stringify(computed.kept), column: 'computation' }) : null;
   // D418: an answer opens as a thing of its own beside the conversation, its words sealed before the turn is recorded.
   const artifact = answered && replacing === undefined ? await prepareForAnswer(deps, me, compiled.outcome === 'plan' ? compiled.subject : undefined, input.question) : undefined;
   return inTransaction(pool, me.request, async (db) => {
@@ -715,6 +813,20 @@ export async function ask(deps: AskDeps, ctx: Context, threadId: string, input: 
       });
       await recordEvent(db, me, ctx.correlationId, 'ask_pipeline_run_proposed', resource, { sequence, pipeline_id: compiled.pipeline.id, tokens_charged: compiled.tokensCharged });
       if (compiled.rephraseUncharged) await recordEvent(db, me, ctx.correlationId, 'ask_rephrase_uncharged', resource, { sequence });
+    } else if (compiled.outcome === 'computation') {
+      const done = computed!;
+      // ENG-625: worked out and checked: an answer, its result in the reply only; or what was tried, said plainly.
+      const c = done.view.computation.document;
+      const counts = { sequence, attempts: done.view.attempts.length, inputs: c.inputs.length, steps: c.steps.length, code_steps: c.steps.filter((x) => x.op === 'code').length };
+      if (done.ok) {
+        turn = await askTurnRepo.insert(db, { ...base, outcome: 'answer', tool: answeredWith, tokensCharged: done.tokensCharged, computation: sealedComputation });
+        await recordEvent(db, me, ctx.correlationId, 'ask_computed', resource, { ...counts, checks: done.view.checks.length, tokens_charged: done.tokensCharged });
+      } else {
+        turn = await askTurnRepo.insert(db, { ...base, outcome: 'refusal', refusalReason: 'computation_failed', tool: answeredWith, computation: sealedComputation });
+        await recordEvent(db, me, ctx.correlationId, 'ask_computation_failed', resource, {
+          ...counts, class: done.view.attempts.at(-1)?.failure?.class ?? 'design', tokens_charged_at_compile: done.tokensCharged,
+        });
+      }
     } else if (compiled.outcome === 'edit') {
       // D419: what is open beside the conversation changed as asked: a version made by Ask; nothing read from any system.
       if (change === undefined || change.outline === undefined || context.open === undefined) {
@@ -797,6 +909,7 @@ export async function ask(deps: AskDeps, ctx: Context, threadId: string, input: 
         narrowing, incompleteSources: incomplete, draft, chains: await chainsOf(db, [turn]), ...(cited ? { documents } : {}),
         said: { question: input.question, reply: compiled.outcome === 'reply' ? compiled.text : describedEdit ?? null },
         made: await madeAt(db, thread.id),
+        ...(computed === undefined ? {} : { computation: computed.view }),
       }),
     };
   });
@@ -1041,10 +1154,14 @@ export async function discardTurn(deps: AskDeps, ctx: Context, threadId: string)
   });
 }
 
-/** What a turn says once (why it narrowed, systems not heard from, a drafted change, an explanation, passages), kept while its result is. */
+/**
+ * What a turn says once (why it narrowed, systems not heard from, a drafted change, an explanation, passages, a computed
+ * result: ENG-625), kept while its result is.
+ */
 async function keepReply(deps: AskDeps, organisationId: string, turn: TurnView): Promise<void> {
   if (deps.kept === undefined) return;
   const once = {
+    ...(turn.computation !== null && turn.computation.result !== null ? { computation: turn.computation } : {}),
     ...(turn.narrowing !== null ? { narrowing: turn.narrowing } : {}),
     ...(turn.incompleteSources.length > 0 ? { incompleteSources: turn.incompleteSources } : {}),
     ...(turn.draft !== undefined ? { draft: turn.draft } : {}),
@@ -1167,6 +1284,26 @@ export async function behind(deps: AskDeps, ctx: Context, threadId: string, sequ
   return out.outcome === 'answer'
     ? { resultRef: out.result.queryId, refusal: null }
     : { resultRef: null, refusal: { code: out.refusal.code, reason: out.refusal.reason } };
+}
+
+/** ENG-625: a computed answer worked out again, as the asker now: its computation run and checked as it was; no model asked. */
+export async function recompute(deps: AskDeps, ctx: Context, threadId: string, sequence: number): Promise<{ computation: ComputedView }> {
+  const me = member(ctx);
+  const turn = await inTransaction(deps.databases.pool('control'), me.request, async (db) => {
+    const thread = await ownThread(db, me, threadId, false);
+    return askTurnRepo.findBySequence(db, thread.id, sequence);
+  }, { readOnly: true });
+  if (!turn) throw new AppError('not_found', 'no such turn', { code: 'ask.turn_not_found' });
+  const kept = (await said(deps, me.organisationId, [turn])).get(turn.id)?.computation ?? null;
+  if (turn.outcome !== 'answer' || kept === null) {
+    throw new AppError('conflict', 'only a computed answer kept on its thread is worked out again', { code: 'ask.turn_not_computed' });
+  }
+  const ran = await deps.services.call(computeDocument, { body: kept.computation }, { request: me.request, correlationId: ctx.correlationId });
+  await inTransaction(deps.databases.pool('control'), me.request, (db) => recordEvent(db, me, ctx.correlationId, 'ask_recomputed', { type: 'ask_thread', id: turn.threadId }, {
+    sequence, passed: ran.ok, class: ran.ok ? null : ran.failure.class,
+  }));
+  const failure = ran.ok ? null : { class: ran.failure.class, message: ran.failure.message, step: ran.failure.step };
+  return { computation: viewOfRun(kept.purpose, kept.computation, [{ attempt: 1, ms: ran.ms, failure }], ran) };
 }
 
 export async function rerun(deps: AskDeps, ctx: Context, threadId: string, sequence: number) {

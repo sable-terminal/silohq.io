@@ -180,6 +180,23 @@ Every block Silo and an organisation can run is found, run, tested and versioned
 - **The AI FDE** is given the organisation's own blocks (name, purpose, what each takes and gives, its settings) when it plans a use case and when it builds one. A plan may name a block; a build may use one as a step.
 - `tests/services/registry.test.ts` holds this: each family through the registry gives what its own engine gives; compositions refused before they run; a developer's block published, versioned, found, used in a pipeline and by the AI FDE.
 
+### Ask works things out (ENG-625)
+
+A question a query plan cannot answer (an optimisation, a forecast, a simulation, statistics, a costed comparison, a calculation a plan cannot express) is worked out by a computation, in the thread, without Studio.
+
+- **Two model calls.** Ask's usual compile may answer `compute` with what it needs; only then is the computation written, by the strongest model, with its own instructions (`COMPUTE_INSTRUCTIONS`), so an ordinary question carries none of that schema. The computation names its inputs (object types and properties), its steps (Silo's pipeline steps, code in any code language, the optimiser, the organisation's registered blocks), the checks its result must pass, and each figure's unit. Compile resolves its names over what the asker may see and charges it as an advanced compile.
+- **Run as the asker, checked before it is shown** (`computeDocument`, Workspace, `src/services/workspace/compute.service.ts`): the document checked as a pipeline's is, its inputs read as the asker, its steps run by the pipeline engine, then the result checked:
+  - every figure is a number (no NaN or infinity);
+  - each figure is plausible for its unit (a count whole and never negative, a percentage 0 to 100, a ratio 0 to 1, a date a date);
+  - an optimised plan says whether it is proven optimal or only the best found in its time;
+  - the checks the computation states: a condition every row meets, a total of the result that must equal a total of an input as read, how many rows there should be.
+- **Failures are classed by cause:** understanding, design, implementation, data, permission, infrastructure. The first three are written again by the model, with why, at most three attempts in all. The model is told the class and a hint in names and structure only (the code's line and the kind of error, a check's name and what kind of check failed), never a value read or the figures. Data, permission and infrastructure failures are said as they are. A computation that never passes is a `computation_failed` refusal that says what was tried; nothing is shown as an answer.
+- **Kept as little as possible.** The turn keeps the computation sealed, as the question is (`workspace.ask_turns.computation`, purged with it), never its result rows. "Work it out again" (`recomputeAskTurn`) runs it again as the asker, with no model asked.
+- **Kept as a table without Studio:** from the answer, the computation is saved as the asker's pipeline and made a kept table on a schedule (`createPipeline`, `makePipelineTable`).
+- **A picture, where one says it better:** the computation may carry drawing code, run in the sandbox once the result has passed its checks, given the rows shown. What it returns (HTML with SVG, or `{ html, css }`) is cleaned and drawn as a custom piece's is, in a frame where no script runs and nothing loads. A picture that cannot be drawn is a note, never a failure.
+- **Not yet:** interactive outputs (the component runtime, Phase 4) and "Make this permanent" into Studio (Phase 4).
+- `tests/services/askCompute.test.ts` holds it: an investigation, an optimised allocation, a costed comparison and a forecast, each against an answer worked out by hand from the test cell's records; code that fails, repaired with a value-free hint; a check that never passes, reported and never shown; an infrastructure failure not written again.
+
 
 ## Auth and credential
 

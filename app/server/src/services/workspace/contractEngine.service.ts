@@ -85,6 +85,10 @@ export function createContractEngine(services: ServiceClient): QueryEngine {
           ...(request.rephraseOf === undefined ? {} : { rephraseOf: request.rephraseOf }),
           // D419: what Ask made, open beside the conversation.
           ...(request.open === undefined ? {} : { open: request.open }),
+          // ENG-625: what needs working out, the organisation's blocks to work it out with, and a repair.
+          ...(request.computes === true ? { computes: true } : {}),
+          ...(request.blocks === undefined || request.blocks.length === 0 ? {} : { blocks: request.blocks.slice(0, 50) }),
+          ...(request.repair === undefined ? {} : { repair: request.repair }),
           ...(request.aiAgent === undefined ? {} : { aiAgent: request.aiAgent }),
           ...(request.scope?.kind === 'object' ? { focus: { objectTypeId: request.scope.objectTypeId } } : {}),
           ...(request.chosen !== undefined && chosenAbout !== undefined ? {
@@ -127,6 +131,11 @@ export function createContractEngine(services: ServiceClient): QueryEngine {
           const tokensCharged = out.charge.charged ? Number(out.charge.weight) : 0;
           const rephraseUncharged = !out.charge.charged && out.charge.reason === 'rephrase_window';
           return { outcome: 'pipeline_run', pipeline: out.pipeline, tokensCharged, rephraseUncharged };
+        }
+        case 'computation': {
+          const tokensCharged = out.charge.charged ? Number(out.charge.weight) : 0;
+          const rephraseUncharged = !out.charge.charged && out.charge.reason === 'rephrase_window';
+          return { outcome: 'computation', computation: out.computation, purpose: out.purpose, draft: out.draft, tokensCharged, rephraseUncharged };
         }
         case 'analysis': {
           // A chain answers with its last step (a comparison's first side); it runs again whole, free, and opens in Analysis.

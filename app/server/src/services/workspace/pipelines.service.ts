@@ -241,7 +241,7 @@ async function owned(deps: WorkspaceDeps, me: Member, id: string): Promise<Pipel
  * Inputs over sets and properties the owner may see, joins naming inputs that exist. An AI step's value naming an AI
  * function is filled here with that function's instructions and type (D390): the document is changed in place.
  */
-async function checkDocument(deps: WorkspaceDeps, ctx: Context, doc: PipelineDocument): Promise<void> {
+export async function checkDocument(deps: WorkspaceDeps, ctx: Context, doc: PipelineDocument): Promise<void> {
   const options = { request: ctx.request, correlationId: ctx.correlationId };
   const manifest = await deps.services.call(getManifest, { query: {} }, options);
   for (const input of doc.inputs) {
@@ -304,7 +304,7 @@ const everyOf = (objectTypeId: string, search?: { propertyId: string; words: str
 });
 
 /** Every input read as the caller: its columns named by the properties' API names. */
-async function readInputs(deps: WorkspaceDeps, ctx: Context, doc: PipelineDocument): Promise<Read> {
+export async function readInputs(deps: WorkspaceDeps, ctx: Context, doc: PipelineDocument): Promise<Read> {
   const manifest = await deps.services.call(getManifest, { query: {} }, { request: ctx.request, correlationId: ctx.correlationId });
   const apiName = new Map(manifest.objectTypes.flatMap((t) => t.properties.map((p) => [p.identityId, p.apiName] as const)));
   const types = await typesOf(deps, ctx, doc.inputs.flatMap((i) => (i.objectSetId === undefined ? [] : [i.objectSetId])));

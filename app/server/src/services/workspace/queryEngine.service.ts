@@ -11,6 +11,7 @@
 // unavailableEngine refuses everything (compile unavailable, runs refused as unavailable),
 // so a plan is never half-run where no query path is deployed. Tests give a fake.
 
+import type { Computation, FailureClass } from '../../contracts/workspace/compute.contract.ts';
 import type { EditOp, Effort, OpenThingInput } from '../../contracts/compile/compile.contract.ts';
 import type { ClarificationOption, StoredScope } from '../../contracts/ask/thread.contract.ts';
 import type { KeptStep } from '../../contracts/compile/analysis.contract.ts';
@@ -67,6 +68,11 @@ export interface CompileRequest {
   pipelines?: { id: string; name: string }[] | undefined;
   /** D419: what Ask made, open beside the conversation, as references. */
   open?: OpenThingInput | undefined;
+  /** ENG-625: a question that needs working out may compile to a computation, using these registered blocks. */
+  computes?: boolean | undefined;
+  blocks?: { name: string; purpose: string; takes: string[]; gives: string[]; settings: Record<string, unknown> | null }[] | undefined;
+  /** ENG-625: a computation that failed, written again: its previous draft and why, in names and structure only. */
+  repair?: { draft: Record<string, unknown>; failure: { class: FailureClass; hint: string; step: number | null }; attempt: number } | undefined;
 }
 
 export type CompileOutcome =
@@ -99,6 +105,8 @@ export type CompileOutcome =
   | { outcome: 'schedule'; schedule: CompiledSchedule; compileClass: 'standard' | 'advanced'; tokensCharged: number; rephraseUncharged: boolean }
   /** D393: a pipeline of the asker's the message asks to run; Ask offers it to run. */
   | { outcome: 'pipeline_run'; pipeline: { id: string; name: string }; tokensCharged: number; rephraseUncharged: boolean }
+  /** ENG-625: a question that needs working out: the computation, for Ask to run as the asker, check and repair. */
+  | { outcome: 'computation'; computation: Computation; purpose: string; draft: Record<string, unknown>; tokensCharged: number; rephraseUncharged: boolean }
   | { outcome: 'refusal'; reason: 'no_plan' | 'bound_exceeded' | 'capability_missing' | 'unsupported' | 'daily_limit' | 'model_unavailable' | 'source_unavailable'; narrowing: string | null };
 
 /** A stored plan with the binding of its values (the holder's id: a turn, a view), or a saved object set. */

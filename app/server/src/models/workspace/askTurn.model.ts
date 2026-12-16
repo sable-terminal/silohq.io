@@ -32,7 +32,13 @@ export interface AskTurn {
     | 'daily_limit'
     | 'model_unavailable'
     | 'source_unavailable'
+    | 'computation_failed'
     | null;
+  /**
+   * Record value (ENG-625): AES-256-GCM under the organisation data key, as the question. Never
+   * indexed or logged. Null once purged.
+   */
+  computation: Buffer | null;
   /** Vocabulary references offered. */
   clarificationOptions: JsonValue | null;
   proposal: JsonValue | null;
@@ -67,7 +73,9 @@ export interface NewAskTurn {
     | 'daily_limit'
     | 'model_unavailable'
     | 'source_unavailable'
+    | 'computation_failed'
     | null;
+  computation?: Buffer | null;
   clarificationOptions?: JsonValue | null;
   proposal?: JsonValue | null;
   subject?: JsonValue | null;
@@ -96,6 +104,7 @@ export const askTurnTable: TableSpec<AskTurn> = {
     outcome: '"outcome"',
     manifestId: '"manifest_id"',
     refusalReason: '"refusal_reason"',
+    computation: '"computation"',
     clarificationOptions: '"clarification_options"',
     proposal: '"proposal"',
     subject: '"subject"',
@@ -119,6 +128,7 @@ export const askTurnTable: TableSpec<AskTurn> = {
     '"outcome"',
     '"manifest_id" as "manifestId"',
     '"refusal_reason" as "refusalReason"',
+    '"computation"',
     '"clarification_options" as "clarificationOptions"',
     '"proposal"',
     '"subject"',

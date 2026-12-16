@@ -31,6 +31,7 @@ import { duration } from '../../contracts/simulation/graph.contract.ts';
 import { FAILURE_FORMS, statedFailure } from '../../contracts/simulation/scenario.contract.ts';
 import type { OntologyManifest } from '../../contracts/ontology/manifest.contract.ts';
 import { callModel, outputSpec, parseOutput } from '../../contracts/model-gateway/call.contract.ts';
+import type { Computation } from '../../contracts/workspace/compute.contract.ts';
 import { findValuePatterns } from '../../utils/redaction.util.ts';
 import {
   ADVANCED_HOPS, explainPlan, EXTRACT_TYPES, PLAN_SCHEMA_VERSION, queryPlan, type MeasureFunction, type PlanExplanation, type PlanParameters, type QueryPlan, type Refusal,
@@ -57,7 +58,7 @@ import { activeVersion, manifestOf } from '../planner/manifests.service.ts';
 import { pipelineDocument, type PipelineDocument } from '../../contracts/workspace/pipeline.contract.ts';
 import { localToday } from '../planner/period.service.ts';
 import {
-  CHAIN_INSTRUCTIONS, INSTRUCTIONS, INTENT_INSTRUCTIONS, REPLY_INSTRUCTIONS, replyOutcome, modelOutputSchema, modelOutputWithChainSchema, modelOutputWithIntentAndChainSchema, modelOutputWithIntentSchema,
+  CHAIN_INSTRUCTIONS, COMPUTE_CHOICE_INSTRUCTIONS, COMPUTE_INSTRUCTIONS, computationFrom, modelComputationSchema, type ModelComputation, INSTRUCTIONS, INTENT_INSTRUCTIONS, REPLY_INSTRUCTIONS, replyOutcome, modelOutputSchema, modelOutputWithChainSchema, modelOutputWithIntentAndChainSchema, modelOutputWithIntentSchema,
   modelPlanSchema, planInNames, translate, type ModelOutput, OPEN_INSTRUCTIONS, editProblem, openText, presentationOf, withOpen, type OpenThing,
 } from './modelPlan.service.ts';
 import type { CarriedMetric, EditOp, Effort, OpenThingInput } from '../../contracts/compile/compile.contract.ts';
@@ -291,6 +292,8 @@ async function askModel(deps: CompileDeps, ctx: HandlerContext, question: string
     replies: boolean; conversation: readonly { by: 'person' | 'silo'; text: string }[]; notes: string[]; pipelines?: readonly string[] | undefined;
     /** D419: what Ask made, open beside the conversation (with replies only). */
     open?: OpenThing | undefined;
+    /** ENG-625: a question that needs working out may be answered by a computation (with intents only). */
+    computes?: boolean | undefined;
   } = { replies: false, conversation: [], notes: [] },
   correction?: string,
   /**
@@ -305,7 +308,7 @@ async function askModel(deps: CompileDeps, ctx: HandlerContext, question: string
   // D386: a plan the vocabulary refused goes back once, saying what was refused (names and structure, never a value).
   const corrected = correction === undefined ? '' : `\nYour previous answer to this question was refused: ${correction}. Answer again, corrected: use only the names the vocabulary gives, exactly as written; in sort, name a measure by its "as" under measure, never under property.`;
   const open = talk.replies ? talk.open : undefined;
-  const instructions = `${intents ? INTENT_INSTRUCTIONS : INSTRUCTIONS}${chains ? `\n${CHAIN_INSTRUCTIONS}` : ''}${talk.replies ? `\n${REPLY_INSTRUCTIONS}` : ''}${open !== undefined ? `\n${OPEN_INSTRUCTIONS}` : ''}${corrected}`;
+  const instructions = `${intents ? INTENT_INSTRUCTIONS : INSTRUCTIONS}${intents && talk.computes === true ? `\n${COMPUTE_CHOICE_INSTRUCTIONS}` : ''}${chains ? `\n${CHAIN_INSTRUCTIONS}` : ''}${talk.replies ? `\n${REPLY_INSTRUCTIONS}` : ''}${open !== undefined ? `\n${OPEN_INSTRUCTIONS}` : ''}${corrected}`;
   const organisationId = ctx.request.organisationId!;
   const { organisation, columns } = await inTransaction(deps.databases.pool('control'), ctx.request, async (db) => ({
     organisation: await organisationRepo.findById(db, organisationId),
@@ -430,6 +433,91 @@ async function askModel(deps: CompileDeps, ctx: HandlerContext, question: string
   return { code: 'compile.could_not_compile', reason: 'the question could not be compiled into a plan' };
 }
 
+/** ENG-625: one of the organisation's registered blocks, as a computation is told of it. */
+export interface ComputeBlock { name: string; purpose: string; takes: string[]; gives: string[]; settings: Record<string, unknown> | null }
+
+/**
+ * The computation's output schema with its defaults and examples taken out: the gateway refuses a keyword that carries sample
+ * values (they could carry a record value). Defaults still apply when the answer is parsed with the schema itself.
+ */
+const withoutSamples = <T>(spec: T): T => {
+  const strip = (v: unknown): unknown => (Array.isArray(v) ? v.map(strip)
+    : v !== null && typeof v === 'object' ? Object.fromEntries(Object.entries(v).filter(([k]) => k !== 'default' && k !== 'examples').map(([k, x]) => [k, strip(x)])) : v);
+  return strip(spec) as T;
+};
+const COMPUTATION_OUTPUT = withoutSamples(outputSpec('Computation', modelComputationSchema));
+const NEEDS: Readonly<Record<string, string>> = {
+  optimisation: 'the best choice under constraints (an allocation, a schedule, quantities): use optimise, or OR-Tools or HiGHS in code',
+  forecast: 'what will happen: a forecast from a trend or a model (statsmodels or scikit-learn in code, or a window step for a moving average)',
+  simulation: 'how something behaves under chance: a simulation (SimPy or numpy in code), its seed fixed so it gives the same answer again',
+  statistics: 'statistics: a correlation, a regression, a test or a distribution (SciPy, statsmodels or numpy in code)',
+  comparison: 'options compared side by side, each costed or scored the same way',
+  calculation: 'a calculation across records that a query plan cannot express',
+};
+
+/**
+ * ENG-625: a computation written by the strongest model for a question that needs working out, or written again after a
+ * failure (its previous draft and why, in names and structure only); its names resolved over what the asker may see, a
+ * name the vocabulary does not have sent back once. Never a value read from a system: the vocabulary, the question, the
+ * conversation, the organisation's blocks, and the model's own previous draft.
+ */
+async function writeComputation(deps: CompileDeps, ctx: HandlerContext, input: {
+  question: string; access: ReaderAccess; needs: string | undefined; conversation: readonly { by: 'person' | 'silo'; text: string }[];
+  blocks: readonly ComputeBlock[]; repair?: QuestionInput['repair']; effort: Effort;
+}): Promise<{ computation: Computation; draft: ModelComputation } | Refusal> {
+  const columns = await inTransaction(deps.databases.pool('control'), ctx.request, async (db) =>
+    new Map((await fieldAliasRepo.live(db)).map((a) => [columnKey(a.connectionId, a.fieldPath), a.alias])), { readOnly: true });
+  const documentation = [
+    ...(input.needs === undefined ? [] : [{ title: 'What it needs', text: NEEDS[input.needs] ?? input.needs }]),
+    ...[conversationText(input.conversation)].filter((t): t is string => t !== undefined).map((text) => ({ title: 'Conversation so far', text })),
+    ...(input.blocks.length === 0 ? [] : [{ title: 'The organisation\'s registered blocks', text: JSON.stringify(input.blocks).slice(0, 20_000) }]),
+    ...(input.repair === undefined ? [] : [
+      { title: 'The previous attempt', text: JSON.stringify(input.repair.draft).slice(0, 60_000) },
+      { title: `Why it failed (attempt ${input.repair.attempt - 1}, ${input.repair.failure.class})`,
+        text: `${input.repair.failure.step === null ? '' : `At step ${input.repair.failure.step}: `}${input.repair.failure.hint}` },
+    ]),
+  ];
+  const ask = async (correction?: string): Promise<ModelComputation | Refusal> => {
+    const body = {
+      role: input.effort === 'low' ? 'compile' as const : 'compile_advanced' as const, ...(input.effort === 'medium' ? {} : { effort: input.effort }),
+      vocabulary: { ...modelVocabulary(input.access, columns), ...(documentation.length === 0 ? {} : { documentation }) },
+      question: input.question,
+      instructions: correction === undefined ? COMPUTE_INSTRUCTIONS : `${COMPUTE_INSTRUCTIONS}\nYour previous computation was refused: ${correction}. Write it again, corrected.`,
+      output: COMPUTATION_OUTPUT,
+    };
+    for (const role of body.role === 'compile_advanced' ? ['compile_advanced', 'compile'] as const : ['compile'] as const) {
+      try {
+        const reply = await deps.services.call(callModel, { body: { ...body, role } }, { ...opts(ctx), timeoutMs: 120_000 });
+        return parseOutput(modelComputationSchema, reply.output);
+      } catch (error) {
+        if (!isAppError(error)) throw error;
+        if (error.code === 'model.role_unavailable' && role === 'compile_advanced') continue;
+        if (error.code === 'model.output_invalid') return { code: 'compile.could_not_compile', reason: 'the computation could not be written in the shape Silo runs' };
+        if (error.code === 'model.value_pattern' || error.code === 'model.record_value_field') {
+          return { code: 'compile.question_refused', reason: 'the question contains something that looks like a record value, which is never sent to a model', remedy: 'ask it with the names of what you mean' };
+        }
+        if (error.code === 'model.provider_auth' || error.code === 'model.credentials_unavailable' || ['unavailable', 'upstream', 'timeout', 'bounds'].includes(error.category)) {
+          return { code: 'compile.model_unavailable', reason: 'the model is not available to work the question out just now', remedy: 'try again shortly' };
+        }
+        throw error;
+      }
+    }
+    return { code: 'compile.model_unavailable', reason: 'the model is not available to work the question out just now', remedy: 'try again shortly' };
+  };
+  let draft = await ask();
+  if (isRefusal(draft)) return draft;
+  let resolved = computationFrom(draft, input.access);
+  if ('refusal' in resolved) {
+    // Understanding: a name the vocabulary does not have, sent back once.
+    const again = await ask(resolved.refusal.reason.slice(0, 600));
+    if (isRefusal(again)) return again;
+    draft = again;
+    resolved = computationFrom(draft, input.access);
+    if ('refusal' in resolved) return resolved.refusal;
+  }
+  return { computation: resolved.computation, draft };
+}
+
 export interface QuestionInput {
   question: string;
   ontologyVersionId?: string | undefined;
@@ -452,6 +540,10 @@ export interface QuestionInput {
   pipelines?: readonly { id: string; name: string }[] | undefined;
   /** D419: what Ask made, open beside the conversation, as references. */
   open?: OpenThingInput | undefined;
+  /** ENG-625: a question that needs working out may compile to a computation; the organisation's blocks it may use; a repair. */
+  computes?: boolean | undefined;
+  blocks?: readonly ComputeBlock[] | undefined;
+  repair?: { draft: Record<string, unknown>; failure: { class: string; hint: string; step: number | null }; attempt: number } | undefined;
   chosen?: { about: 'object_type' | 'time_field' | 'route' | 'property'; elementId: string; rejectedIds: string[] } | undefined;
   bindingId?: string | undefined;
   execute: boolean;
@@ -571,6 +663,8 @@ export async function compileQuestion(deps: CompileDeps, ctx: HandlerContext, in
     replies: input.replies === true, conversation: input.conversation ?? [], open: undefined as OpenThing | undefined,
     notes: empty === undefined ? [] : [`There is nothing to ask about yet: ${empty.reason}. To begin, ${empty.remedy}.`],
     pipelines: runnable.map((p) => p.name.trim()),
+    // ENG-625: Ask works out what a plan cannot; an AI agent's thread keeps to its tools.
+    computes: input.computes === true && input.aiAgent === undefined,
   };
   await event('compile_requested', {
     ontology_version_id: versionId, question_length: input.question.length, prior_plans: input.priorPlanIds.length, ai_agent_id: input.aiAgent?.id ?? null,
@@ -655,6 +749,35 @@ export async function compileQuestion(deps: CompileDeps, ctx: HandlerContext, in
     return { outcome: 'edit', ops, charge: charged, compileClass: 'standard' };
   };
 
+  // ENG-625: a question that needs working out: the computation written (or written again after a failure), charged as an
+  // advanced compile, returned for the caller to run as the asker.
+  const computed = async (needs: string | undefined): Promise<CompileOutcome> => {
+    if (!talk.computes) {
+      return refused(input.aiAgent !== undefined
+        ? { code: 'compile.ai_agent_tool', reason: 'this AI agent answers from plans only, and this needs working out', remedy: 'ask it in a thread without the agent' }
+        : { code: 'compile.not_a_question', reason: 'that needs working out beyond a query: ask it in Ask' });
+    }
+    const written = await writeComputation(deps, ctx, {
+      question: input.question, access: narrowing?.access ?? access, needs, conversation: talk.conversation, blocks: input.blocks ?? [], repair: input.repair, effort,
+    });
+    if (isRefusal(written)) return refused(written);
+    const charged = await chargeFor(uuidv7(), 'advanced');
+    if (isRefusal(charged)) return refused(charged);
+    await event('compile_computation_returned', {
+      inputs: written.computation.document.inputs.length, steps: written.computation.document.steps.length, checks: written.computation.checks.length,
+      code: written.computation.document.steps.filter((x) => x.op === 'code').length, attempt: input.repair?.attempt ?? 1,
+    });
+    return {
+      outcome: 'computation', computation: written.computation, purpose: written.draft.purpose, draft: written.draft as unknown as Record<string, unknown>,
+      charge: charged, compileClass: 'advanced',
+    };
+  };
+  // A repair goes straight to writing the computation again: the question was already found to need it.
+  if (input.repair !== undefined) {
+    if (empty !== undefined) return refused(empty);
+    return computed(undefined);
+  }
+
   // Model, then compile's two checks. D399: the fast model first (the strongest at high effort, or for a question worked out
   // in steps); a plan it could not make, or got wrong, goes to the strongest once (not at low effort).
   const firstRole = effort === 'low' ? 'compile' as const : effort === 'high' || input.chains === true ? 'compile_advanced' as const : 'compile' as const;
@@ -733,6 +856,8 @@ export async function compileQuestion(deps: CompileDeps, ctx: HandlerContext, in
     await event('compile_clarification_returned', { about: translated.clarification.about, options: translated.clarification.options.length });
     return { outcome: 'clarification', clarification: translated.clarification };
   }
+  // ENG-625: a question that needs working out.
+  if ('compute' in translated) return computed(translated.compute.needs);
 
   // An AI agent proposes only what its tools allow (D236): refused here, before anything is charged.
   const agentMay = (tool: string) => input.aiAgent === undefined || input.aiAgent.tools.includes(tool);

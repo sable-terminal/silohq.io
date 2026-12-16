@@ -539,7 +539,8 @@ export const viewLastRunKeys = defineKeyspace({
  * to show while it waits. Never the question or anything read; best effort, short-lived. Not in
  * the design doc's tables.
  */
-export const ASK_STAGES = ['context', 'planning', 'reading', 'documents', 'web', 'recording'] as const;
+/** computing and repairing (ENG-625): a computation run and checked, and written again after it failed. */
+export const ASK_STAGES = ['context', 'planning', 'reading', 'computing', 'repairing', 'documents', 'web', 'recording'] as const;
 export const askProgressKeys = defineKeyspace({
   pattern: 'askp:{org}:<membershipId>:<progressId>',
   instance: 'data',

@@ -45,6 +45,7 @@ import { KeepAsCheck } from './checks.view.tsx';
 import { STATUS as CHANGE_STATUS } from '../governance/changes.view.tsx';
 import styles from './ask.view.module.css';
 import { EffortSlider, useEffort, type Effort } from './effort.view.tsx';
+import { ComputationFailed, ComputedAnswer } from './computed.view.tsx';
 
 type Thread = Output<'readAskThread'>;
 type Turn = Thread['turns'][number];
@@ -59,6 +60,7 @@ const REFUSALS: Record<string, string> = {
   daily_limit: 'Your organisation has reached its daily limit for questions.',
   model_unavailable: 'Silo\'s AI model could not be reached, so nothing was asked of it.',
   source_unavailable: 'A system it reads could not be read just now, so there is no answer yet: ask again in a moment. Its connection\'s Health tab says more.',
+  computation_failed: 'Silo could not work that out, so it shows no answer.',
 };
 
 /** Every tool Ask knows, worded: a new one cannot be left out. */
@@ -103,6 +105,8 @@ const STAGE_WORDS: Record<Stage['stage'], { doing: string; done: string }> = {
   context: { doing: 'Reading the thread and checking what you may see', done: 'Read the thread and checked what you may see' },
   planning: { doing: 'Turning your question into a plan', done: 'Turned your question into a plan' },
   reading: { doing: 'Reading your systems, under your access', done: 'Read your systems, under your access' },
+  computing: { doing: 'Working it out, and checking the result', done: 'Worked it out, and checked the result' },
+  repairing: { doing: 'Putting right what did not pass', done: 'Put right what did not pass' },
   documents: { doing: 'Looking through your documents', done: 'Looked through your documents' },
   web: { doing: 'Searching the web', done: 'Searched the web' },
   recording: { doing: 'Writing up the answer', done: 'Wrote up the answer' },
@@ -448,7 +452,9 @@ function TurnView({ threadId, turn, onChoose, busy, latest, earlierResult = null
             ) : null}
           </>
         )) : null}
-      {turn.outcome === 'refusal' ? (
+      {turn.outcome === 'answer' && turn.computation !== null ? <ComputedAnswer threadId={threadId} turn={turn} /> : null}
+      {turn.outcome === 'refusal' && turn.computation !== null ? <ComputationFailed turn={turn} /> : null}
+      {turn.outcome === 'refusal' && turn.computation === null ? (
         <Banner tone="info" title={REFUSALS[turn.refusalReason ?? ''] ?? 'That could not be answered.'}>
           {(() => {
             const said = turn.narrowing ?? advice.get(turn.id) ?? null;

@@ -43,7 +43,7 @@ const ATTRIBUTES = new Set([
 /** A url() is only one of the piece's own SVG references (#id) or an inline image (data:image). */
 const OUTSIDE = /url\(\s*(?!['"]?(#|data:image\/))/i;
 
-function cleanCss(css: string): string {
+export function cleanCss(css: string): string {
   // No @import, no url() to anywhere, no old expression(): the frame's policy refuses them anyway.
   return css.replace(/@import[^;]*;?/gi, '').replace(/url\(\s*(?!['"]?(#|data:image\/))[^)]*\)/gi, 'none').replace(/expression\s*\(/gi, '(').slice(0, 64_000);
 }
@@ -102,7 +102,7 @@ export function cleanHtml(html: string): DocumentFragment {
 const TOKENS = ['--text', '--text-muted', '--bg', '--surface', '--surface-raised', '--border', '--accent', '--ok', '--warn', '--danger'];
 
 /** Silo's look for the frame: its colours and fonts (from this origin), as the page has them now (light or dark). */
-function themeCss(): string {
+export function themeCss(): string {
   const style = getComputedStyle(document.documentElement);
   const value = (name: string) => style.getPropertyValue(name).trim();
   const vars = [...TOKENS.map((t) => `${t}: ${value(t) || 'inherit'};`), `--font: ${value('--font-sans') || 'system-ui, sans-serif'};`, `--mono: ${value('--font-mono') || 'monospace'};`].join(' ');

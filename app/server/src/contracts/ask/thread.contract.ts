@@ -25,6 +25,7 @@ import { defineContract } from '../endpoint.contract.ts';
 import { graphView } from '../lineage/lineage.contract.ts';
 import { findingView } from '../recognition/finding.contract.ts';
 import { backgroundJobView } from '../workspace/backgroundJob.contract.ts';
+import { checkResult, computation, computeOutcome, FAILURE_CLASSES } from '../workspace/compute.contract.ts';
 
 export const RAIL_PAGES = [
   'home', 'explorer', 'clones', 'studio', 'ask', 'scenarios', 'governance', 'connect', 'ontology', 'files', 'siloes',
@@ -102,7 +103,30 @@ const SUBJECTS_OF: Readonly<Record<(typeof SUBJECT_TOOLS)[number], readonly Tool
 };
 /** model_unavailable (D387): the AI model could not be reached, or refused Silo's credentials. */
 // source_unavailable: a system the plan reads could not be read just now (D400): said so, never an empty answer.
-export const REFUSAL_REASONS = ['no_plan', 'bound_exceeded', 'capability_missing', 'unsupported', 'daily_limit', 'model_unavailable', 'source_unavailable'] as const;
+/** computation_failed (ENG-625): a question worked out by a computation that failed its checks or could not be repaired. */
+export const REFUSAL_REASONS = ['no_plan', 'bound_exceeded', 'capability_missing', 'unsupported', 'daily_limit', 'model_unavailable', 'source_unavailable', 'computation_failed'] as const;
+
+const ok = computeOutcome.options[0].shape;
+/**
+ * ENG-625: a question worked out by a computation: what it works out (purpose), what ran (its inputs, steps and code, the
+ * checks it states and each figure's unit), each attempt and why one failed (its class: understanding, design and
+ * implementation are written again; data, permission and infrastructure are said), the checks the last made, where its
+ * figures came from, and its result once worked out (in the reply, or worked out again: never kept). Record values.
+ */
+export const computedView = z.object({
+  purpose: z.string(),
+  computation,
+  attempts: z.array(z.object({
+    attempt: z.int().min(1), ms: z.int(),
+    failure: z.object({ class: z.enum(FAILURE_CLASSES), message: z.string(), step: z.int().nullable() }).nullable(),
+  })),
+  checks: z.array(checkResult),
+  inputs: ok.inputs,
+  codeRuns: ok.codeRuns,
+  connectionIds: z.array(z.uuid()),
+  result: z.object({ columns: ok.columns, rows: ok.rows, total: z.int(), visual: ok.visual.default(null) }).nullable(),
+});
+export type ComputedView = z.infer<typeof computedView>;
 
 /** A candidate offered by a clarification (36.9): a vocabulary element, never a value. */
 export const clarificationOption = z.object({
@@ -198,6 +222,8 @@ export const turnView = z.object({
   }).optional(),
   /** The data plane result; it expires with its TTL, after which re-running is free. */
   resultRef: z.string().nullable(),
+  /** ENG-625: a question worked out by a computation (an answer), or one that could not be (a computation_failed refusal). */
+  computation: recordValue(computedView).nullable().default(null),
   /** Sources that did not answer within bound, by opaque reference. */
   incompleteSources: z.array(z.string()).max(50),
   tokensCharged: z.number().int(),
@@ -434,7 +460,8 @@ export const readAskProgress = defineContract({
   service: 'ask', name: 'readAskProgress', method: 'GET', path: '/v1/ask/progress/:progressId', callers: CALLERS,
   context: 'organisation', idempotency: 'none', params: z.strictObject({ progressId: z.uuid() }),
   response: z.object({
-    stages: z.array(z.object({ stage: z.enum(['context', 'planning', 'reading', 'documents', 'web', 'recording']), at: z.string() })),
+    // ENG-625: computing (a computation run and checked), repairing (written again after it failed).
+    stages: z.array(z.object({ stage: z.enum(['context', 'planning', 'reading', 'computing', 'repairing', 'documents', 'web', 'recording']), at: z.string() })),
     /** D399: the plan, once compiled and while it is read: shown in words as the answer is worked out. */
     planId: z.uuid().optional(),
   }),
@@ -465,6 +492,15 @@ export const listTurnBehind = defineContract({
     refusal: z.object({ code: z.string(), reason: z.string() }).nullable(),
   }),
   timeoutMs: 270_000,
+});
+
+/** ENG-625: a computed answer worked out again, as the asker now: its computation run and checked as it was, no model asked. */
+export const recomputeTurn = defineContract({
+  service: 'ask', name: 'recomputeTurn', method: 'POST', path: '/v1/ask/threads/:threadId/turns/:sequence/computations', callers: CALLERS,
+  context: 'organisation', idempotency: 'none',
+  timeoutMs: 250_000,
+  params: z.strictObject({ threadId: z.uuid(), sequence: z.coerce.number().int().min(1) }),
+  response: z.object({ computation: recordValue(computedView) }),
 });
 
 export const rerunTurn = defineContract({

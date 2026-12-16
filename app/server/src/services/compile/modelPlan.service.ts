@@ -32,6 +32,9 @@ import {
 } from '../../contracts/planner/plan.contract.ts';
 import type { PropertyAccess, ReaderAccess, TypeAccess } from '../planner/access.service.ts';
 import { uuidv5 } from '../../utils/siloObjectId.util.ts';
+import { computeCheck, UNITS, type Computation } from '../../contracts/workspace/compute.contract.ts';
+import { pipelineStep } from '../../contracts/workspace/pipeline.contract.ts';
+import { CODE_LANGUAGES } from '../../utils/codeLanguages.util.ts';
 import { interfaceRoots, metricsOf, routeName } from './vocabulary.service.ts';
 import { modelScheduleSchema, translateSchedule, type TranslatedSchedule } from './schedule.service.ts';
 
@@ -157,6 +160,11 @@ export const modelOutputWithIntentSchema = z.discriminatedUnion('outcome', [
   z.object({ outcome: z.literal('schedule'), schedule: modelScheduleSchema }),
   /** D393: one of the pipelines the person may run, by its name as listed. */
   z.object({ outcome: z.literal('run_pipeline'), pipeline: z.string().min(1).max(200) }),
+  /**
+   * ENG-625: where the caller computes (Ask), a question a plan cannot answer, which needs working out: what kind of
+   * working out. Compile then has the computation written (COMPUTE_INSTRUCTIONS, modelComputationSchema).
+   */
+  z.object({ outcome: z.literal('compute'), needs: z.enum(['optimisation', 'forecast', 'simulation', 'statistics', 'comparison', 'calculation']) }),
 ]);
 /** Where the caller allows a chain too (Ask's harder question, 37.8). */
 export const modelOutputWithChainSchema = z.discriminatedUnion('outcome', [...outcomes, analysisOutcome]);
@@ -306,6 +314,71 @@ export const INTENT_INSTRUCTIONS = [
   'and its name exactly as listed. Never name a pipeline the list does not hold; the person confirms before it runs.',
 ].join('\n');
 
+/** ENG-625: added where the caller computes (Ask): when a question needs working out that no plan can do. */
+export const COMPUTE_CHOICE_INSTRUCTIONS = [
+  'When the question needs working out that a query plan cannot do, answer with outcome compute and what it needs: the best choice under constraints',
+  '(an allocation, a schedule, quantities to order: optimisation), what will happen (a forecast, from a trend or a model: forecast), how a process behaves',
+  'under chance (simulation), statistics (a correlation, a regression, a test, a distribution), a comparison of options costed or scored side by side',
+  '(comparison), or a calculation across records that a plan cannot express (calculation). Wherever a plan answers it, answer with the plan instead.',
+].join('\n');
+
+/** ENG-625: a computation, in the vocabulary's names, as the model writes it; compile resolves its names. */
+export const modelComputationSchema = z.object({
+  /** What it works out, in a sentence a person reads beside the answer. */
+  purpose: z.string().min(1).max(500),
+  inputs: z.array(z.object({
+    id: z.string().regex(/^[a-z][a-z0-9_]{0,30}$/), objectType: z.string().min(1).max(200),
+    properties: z.array(z.string().min(1).max(200)).min(1).max(50), limit: z.int().min(1).max(50_000).optional(),
+  })).min(1).max(5),
+  steps: z.array(pipelineStep).min(1).max(30),
+  checks: z.array(computeCheck).max(10),
+  units: z.array(z.object({ column: z.string().min(1).max(100), unit: z.enum(UNITS) })).max(50),
+  visual: z.object({ language: z.enum(CODE_LANGUAGES), source: z.string().min(1).max(100_000) }).optional(),
+});
+export type ModelComputation = z.infer<typeof modelComputationSchema>;
+
+export const COMPUTE_INSTRUCTIONS = [
+  'Write the computation that answers the question (the documentation says what it needs), to be run at once and shown only if it passes its checks.',
+  'inputs: one to five, each an object type by name, the properties it needs by name, and an id in lower snake case. Columns are the properties\' names',
+  'exactly as the vocabulary writes them; a joined input\'s columns are prefixed with its id and an underscore.',
+  'steps: Silo\'s pipeline steps exactly as the schema gives them. Conditions and expressions are CEL over the columns. Use the plain steps where they suffice',
+  '(filter, compute, join, aggregate, window, series, sort, limit); optimise for a best choice under constraints (one decision per row or per group, its',
+  'bounds, an objective and constraints, solved exactly); code where no step expresses it: main(rows) returning rows, in Python by default (numpy, SciPy,',
+  'pandas, scikit-learn, statsmodels, OR-Tools, HiGHS, NetworkX and SimPy to hand), with no file, network or clock of its own. A block step runs one of',
+  'the organisation\'s registered blocks (the documentation lists them, where there are any): use one wherever it does what is needed.',
+  'Every figure is worked out from the inputs: never write a record\'s value into the steps unless the question gives it.',
+  'checks: what the result must be for it to be right, which Silo verifies before anything is shown: every_row (a CEL condition each row meets: a share',
+  'from 0 to 1, an allocation within its capacity), reconciles (a total of the result equal to a total of an input as read: nothing lost or invented),',
+  'rows (how many rows there should be). State every check the question\'s logic makes possible.',
+  'units: each figure column of the result and its unit (money, count, number, percent, ratio, days, hours, date, text): a percent is 0 to 100, a ratio 0 to 1.',
+  'visual (optional): where a picture says it better than a table (an allocation as bars, a forecast as a line), code whose main(input) is given',
+  '{ columns, rows } (rows as objects) and returns HTML with an SVG drawing, or { html, css }: drawn as it is, where no script runs and nothing loads.',
+  'Where the documentation says a previous attempt failed, read why and its class: understanding (a name the vocabulary does not have: use only its names),',
+  'design (the steps or checks do not hold together: change the approach), implementation (the code failed: fix it). Write the whole computation again.',
+].join('\n');
+
+/** ENG-625: a computation's names resolved over what the reader may see; the first name that is not, said. */
+export function computationFrom(draft: ModelComputation, access: ReaderAccess): { computation: Computation } | { refusal: Refusal } {
+  const inputs = [];
+  for (const i of draft.inputs) {
+    const type = typeByName(access, i.objectType);
+    if (type === undefined) return { refusal: refuse('compile.outside_vocabulary', `the input ${i.id} reads ${i.objectType}, which is not an object type in the vocabulary`) };
+    const propertyIds: string[] = [];
+    for (const name of i.properties) {
+      const p = propertyByName(type, name);
+      if (p === undefined) return { refusal: refuse('compile.outside_vocabulary', `the input ${i.id} reads ${name}, which ${type.type.apiName} does not have`) };
+      propertyIds.push(p.property.identityId);
+    }
+    inputs.push({ id: i.id, objectTypeId: type.type.id, propertyIds, limit: i.limit ?? 10_000 });
+  }
+  return {
+    computation: {
+      document: { schemaVersion: '1', inputs, steps: draft.steps }, checks: draft.checks, units: draft.units,
+      ...(draft.visual === undefined ? {} : { visual: draft.visual }),
+    } as Computation,
+  };
+}
+
 /** Added where a chain may be the answer (Ask's harder question, 37.8). */
 export const CHAIN_INSTRUCTIONS = [
   'When one plan cannot answer the question because it needs steps in sequence (a set narrowed, the objects linked to it followed, grouped, one group taken back to its objects,',
@@ -333,6 +406,8 @@ export type Translated = { plan: QueryPlan; parameters: PlanParameters } | { ref
   | { schedule: TranslatedSchedule }
   /** D393: a pipeline run asked for, by the name the model gave; compile finds it among the person's. */
   | { pipelineRun: { name: string } }
+  /** ENG-625: a question that needs working out; compile has the computation written. */
+  | { compute: { needs: string } }
   /** A chain (37.8): typed steps over ids, values as the chain's parameters. */
   | { chain: { steps: AnalysisStepInput[]; parameters: PlanParameters } };
 
@@ -372,6 +447,7 @@ export function bucketIn(question: string): (typeof CALENDAR_UNITS)[number] | un
 export function translate(output: Exclude<ModelOutput, { outcome: 'reply' } | { outcome: 'edit' }>, access: ReaderAccess, chosen?: Chosen, wording?: string): Translated {
   if (output.outcome === 'intent') return translateIntent(output.intent, access, chosen);
   if (output.outcome === 'run_pipeline') return { pipelineRun: { name: output.pipeline } };
+  if (output.outcome === 'compute') return { compute: { needs: output.needs } };
   if (output.outcome === 'analysis') return translateChain(output.steps, access, chosen);
   if (output.outcome === 'schedule') {
     const translated = translateSchedule(output.schedule);

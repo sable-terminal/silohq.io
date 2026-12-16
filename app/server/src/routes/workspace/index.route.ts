@@ -25,6 +25,7 @@ import * as rp from '../../contracts/workspace/report.contract.ts';
 import * as pr from '../../contracts/workspace/process.contract.ts';
 import * as pl from '../../contracts/workspace/pipeline.contract.ts';
 import * as rg from '../../contracts/workspace/registry.contract.ts';
+import { computeDocument } from '../../contracts/workspace/compute.contract.ts';
 import * as mc from '../../contracts/workspace/metrology.contract.ts';
 import { metrologyController } from '../../controllers/workspace/metrology.controller.ts';
 import * as ag from '../../contracts/workspace/aiAgent.contract.ts';
@@ -115,6 +116,8 @@ export function createWorkspaceService(options: WorkspaceOptions = {}) {
           // ENG-622: the capability registry.
           route(rg.searchBlocks, c.searchBlocks), route(rg.getBlock, c.getBlock), route(rg.publishBlock, c.publishBlock), route(rg.publishBlockVersion, c.publishBlockVersion),
           route(rg.archiveBlock, c.archiveBlock), route(rg.runBlock, c.runBlock), route(rg.testBlock, c.testBlock), route(rg.checkComposition, c.checkComposition),
+          // ENG-625: Ask's computations.
+          route(computeDocument, c.computeDocument),
           route(pl.createPipeline, c.createPipeline), route(pl.listPipelines, c.listPipelines), route(pl.getPipeline, c.getPipeline), route(pl.savePipeline, c.savePipeline),
           route(pl.listPipelineVersions, c.listPipelineVersions), route(pl.getPipelineVersion, c.getPipelineVersion), route(pl.restorePipelineVersion, c.restorePipelineVersion),
           route(pl.previewPipeline, c.previewPipeline), route(pl.previewPipelineDocument, c.previewPipelineDocument), route(pl.stagePipelinePlan, c.stagePipelinePlan), route(pl.runPipeline, c.runPipeline), route(pl.makePipelineTable, c.makePipelineTable), route(pl.listPipelineRuns, c.listPipelineRuns), route(pl.getPipelineRun, c.getPipelineRun),

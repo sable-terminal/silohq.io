@@ -716,6 +716,7 @@ export const ROUTES = {
   rebaseOntologyBranch: { method: 'POST', path: '/api/v1/ontology/branches/:branchId/rebase', keyed: false, session: 'complete', access: { permission: 'ontology.branch' }, writes: true },
   rebuildConnection: { method: 'POST', path: '/api/v1/connect/builds/:connectionId/rebuilds', keyed: true, session: 'complete', access: { permission: 'connector.build' }, writes: true },
   rebuildIndexType: { method: 'POST', path: '/api/v1/object-indexes/:siloId/types/:definitionId/rebuild', keyed: false, session: 'complete', access: { permission: 'silo.manage' }, writes: true },
+  recomputeAskTurn: { method: 'POST', path: '/api/v1/ask/threads/:threadId/turns/:sequence/computations', keyed: false, session: 'complete', access: 'own', writes: true, timeoutMs: 250000 },
   reconcileWarehouse: { method: 'POST', path: '/api/v1/warehouses/:warehouseId/reconciliations', keyed: false, session: 'complete', access: { permission: 'silo.manage' }, writes: true },
   recordCanvasInteraction: { method: 'POST', path: '/api/v1/canvas/interactions', keyed: false, session: 'complete', access: { permission: 'clone.view' }, writes: false },
   recordMyFindingDecision: { method: 'PUT', path: '/api/v1/recognition/my-dispositions/:findingId', keyed: false, session: 'complete', access: 'own', writes: true },
@@ -1718,6 +1719,7 @@ export interface Routes {
   rebaseOntologyBranch: typeof m20.rebaseOntologyBranch;
   rebuildConnection: typeof m7.rebuildConnection;
   rebuildIndexType: typeof m19.rebuildIndexTypeRoute;
+  recomputeAskTurn: typeof m4.recomputeAskTurn;
   reconcileWarehouse: typeof m37.reconcileWarehouseRoute;
   recordCanvasInteraction: typeof m8.recordCanvasInteraction;
   recordMyFindingDecision: typeof m23.recordMyFindingDecision;

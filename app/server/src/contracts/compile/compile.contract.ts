@@ -20,6 +20,7 @@ import { keptStep, stepOutcome } from './analysis.contract.ts';
 import { defineContract } from '../endpoint.contract.ts';
 import { recordValue } from '../../utils/recordValue.util.ts';
 import { pipelineDocument } from '../workspace/pipeline.contract.ts';
+import { computation, FAILURE_CLASSES } from '../workspace/compute.contract.ts';
 import { DATA_TYPES, METRIC_UNITS, metricView } from '../ontology/manifest.contract.ts';
 import { queryResult, RUN_TIMEOUT_MS } from '../executor/result.contract.ts';
 import { clarification, planCalculation, planExplanation, planParameters, queryPlan, refusal } from '../planner/plan.contract.ts';
@@ -158,6 +159,16 @@ export const compileOutcome = z.discriminatedUnion('outcome', [
   /** D419: where something is open, a change to how it is shown or composed, charged as a compile; nothing read. */
   z.object({ outcome: z.literal('edit'), ops: recordValue(z.array(editOp)), charge: charged, compileClass: z.enum(COMPILE_CLASSES) }),
   /**
+   * ENG-625: where the caller computes (Ask), a question that needs working out: the computation written by the model,
+   * its names resolved over what the asker may see, charged as an advanced compile, never run here (the caller runs it
+   * as the asker). The draft is the model's, in names, for a repair; its purpose is said beside the answer. The asker's
+   * values may be in either: record values.
+   */
+  z.object({
+    outcome: z.literal('computation'), computation, purpose: recordValue(z.string()), draft: recordValue(z.record(z.string(), z.unknown())),
+    charge: charged, compileClass: z.enum(COMPILE_CLASSES),
+  }),
+  /**
    * Where the caller allows chains (37.8): the question compiled into a chain of analysis steps,
    * kept as an analysis manifest with its values under the binding, charged once as an advanced
    * compile. With execute, each step run in order: the first refused names itself, nothing after it runs.
@@ -283,9 +294,29 @@ export const compileQuestion = defineContract({
     pipelines: z.array(z.strictObject({ id: z.uuid(), name: z.string().max(200) })).max(100).default([]),
     /** D419: what Ask made that is open beside the conversation, as references; the question may change it. */
     open: openThing.optional(),
+    /** ENG-625: a question that needs working out (an optimisation, a forecast, statistics) may compile to a computation. */
+    computes: z.boolean().default(false),
+    /**
+     * ENG-625: the organisation's own registered blocks a computation may use as steps: names, what each is for, what it
+     * takes and gives, its settings' schema. No values.
+     */
+    blocks: z.array(z.strictObject({
+      name: z.string().max(200), purpose: z.string().max(500), takes: z.array(z.string().max(300)).max(20), gives: z.array(z.string().max(300)).max(20),
+      settings: z.record(z.string(), z.unknown()).nullable(),
+    })).max(50).default([]),
+    /**
+     * ENG-625: a computation that failed, to be written again: the previous draft (the model's own, in names) and why, in
+     * names and structure only (never a value read: a hint, not the person's message). Its attempt, from 2.
+     */
+    repair: z.strictObject({
+      draft: recordValue(z.record(z.string(), z.unknown())),
+      failure: z.strictObject({ class: z.enum(FAILURE_CLASSES), hint: z.string().max(2_000), step: z.int().nullable() }),
+      attempt: z.int().min(2).max(5),
+    }).optional(),
   }),
   response: compileOutcome,
-  maxBodyBytes: 64 * 1024,
+  // ENG-625: a repair carries the computation's draft, its code included.
+  maxBodyBytes: 512 * 1024,
 });
 
 /**

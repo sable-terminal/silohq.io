@@ -19,7 +19,8 @@ import { CODE_LANGUAGES } from '../../utils/codeLanguages.util.ts';
 import { recordValue } from '../../utils/recordValue.util.ts';
 import { defineContract } from '../endpoint.contract.ts';
 
-const CALLERS = ['gateway', 'fde-orchestrator', 'workspace'] as const;
+/** ask (ENG-625): the organisation's blocks, offered to compose a computation with. */
+const CALLERS = ['gateway', 'fde-orchestrator', 'workspace', 'ask'] as const;
 
 export const BLOCK_FAMILIES = ['data', 'mathematical', 'logic', 'process', 'state', 'integration', 'application', 'assurance'] as const;
 export const WORKLOADS = ['function', 'job', 'scheduled', 'event_handler', 'process', 'service', 'component'] as const;

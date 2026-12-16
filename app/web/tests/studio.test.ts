@@ -59,11 +59,14 @@ const asked: CompileRequest[] = [];
 let chainAnswer: Extract<CompileOutcome, { outcome: 'plan' }> | undefined;
 /** D419: what the model would answer about what is open beside the conversation, where a test says. */
 let openReply: ((open: NonNullable<Parameters<QueryEngine['compile']>[0]['open']>) => CompileOutcome) | undefined;
+/** ENG-625: the computation compile would write for a question that needs working out, where a test says. */
+let computeAnswer: Extract<CompileOutcome, { outcome: 'computation' }> | undefined;
 const engine: QueryEngine = {
   ...unavailableEngine,
   async compile(request) {
     asked.push(request);
     if (request.open !== undefined && openReply !== undefined) return openReply(request.open);
+    if (request.computes === true && computeAnswer !== undefined && request.question.includes('worked out')) return computeAnswer;
     if (request.advanced && chainAnswer !== undefined) return chainAnswer;
     return { outcome: 'refusal', reason: 'no_plan', narrowing: 'name the suppliers you mean' };
   },
@@ -750,6 +753,47 @@ describe('Studio in a browser (spec 35)', { skip }, () => {
     const sent = asked.at(-1)!;
     assert.deepEqual([sent.aiAgent?.name, sent.aiAgent?.brief, sent.aiAgent?.objectTypeIds.length, sent.aiAgent?.tools], ['Supplier scout', brief, 1, ['answer']]);
     await shot(page, 'ai-agent-ask');
+    assert.deepEqual(problems, []);
+  });
+
+  test('a question worked out (ENG-625): computed as the asker, its checks and its picture shown; held only as an answer\'s result is', async () => {
+    const draw = 'def main(input):\n    bars = "".join(f\'<rect x="0" y="{i * 20}" width="{r["suppliers"] * 50}" height="16"/>\' for i, r in enumerate(input["rows"]))\n'
+      + '    return f\'<svg viewBox="0 0 300 60">{bars}</svg>\'\n';
+    computeAnswer = {
+      outcome: 'computation', tokensCharged: 2, rephraseUncharged: false, purpose: 'How many suppliers have each rating', draft: {},
+      computation: {
+        document: {
+          schemaVersion: '1', inputs: [{ id: 'suppliers', objectTypeId: r.type('supplier').id, propertyIds: [r.prop('supplier', 'rating')], limit: 10_000 }],
+          steps: [
+            { op: 'filter', cel: 'rating != null && rating < 50' },
+            { op: 'aggregate', by: ['rating'], measures: [{ as: 'suppliers', fn: 'count' }] },
+            { op: 'sort', by: [{ column: 'rating', direction: 'asc' }] },
+          ],
+        },
+        checks: [{ kind: 'rows', name: 'One row for each rating', min: 3, max: 3 }], units: [{ column: 'suppliers', unit: 'count' }],
+        visual: { language: 'python', source: draw },
+      },
+    };
+    const thread = await r.gateway.call(createThread, { body: {} }, r.keyed(r.root));
+    await page.goto(`${origin}/ask/threads/?thread=${thread.id}`);
+    await page.getByLabel('Your question').fill('How many suppliers have each rating, worked out?');
+    await page.getByRole('button', { name: 'Ask', exact: true }).click();
+    const table = page.getByRole('table', { name: 'Worked out for turn 1' });
+    await table.getByRole('row').nth(3).waitFor();
+    await page.getByText('How many suppliers have each rating', { exact: true }).waitFor();
+    assert.deepEqual((await table.getByRole('row').allInnerTexts()).slice(1), ['10\t4', '11\t4', '12\t3']);
+    assert.deepEqual((await table.getByRole('columnheader').allInnerTexts()).map((h) => h.trim()), ['rating', 'suppliers']);
+    await page.getByText('Checked before it was shown: 3 checks passed').waitFor();
+    // Its picture, drawn in the sandbox, shown where no script runs: a bar for each rating.
+    assert.equal(await page.frameLocator('iframe[title="How many suppliers have each rating"]').locator('rect').count(), 3);
+    await page.getByRole('button', { name: 'Keep it as a table' }).waitFor();
+    await page.getByText('How Silo worked it out').click();
+    await page.getByText('Group and measure').waitFor();
+    await shot(page, 'ask-computed');
+    // Its result is held only as long as an answer's result is (then worked out again on asking): read again now, still there.
+    await page.reload();
+    await page.getByRole('table', { name: 'Worked out for turn 1' }).getByRole('row').nth(3).waitFor();
+    computeAnswer = undefined;
     assert.deepEqual(problems, []);
   });
 

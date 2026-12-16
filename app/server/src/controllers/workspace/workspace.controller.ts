@@ -41,6 +41,8 @@ import * as analyses from '../../services/workspace/analyses.service.ts';
 import * as aiAgents from '../../services/workspace/aiAgents.service.ts';
 import * as pipelines from '../../services/workspace/pipelines.service.ts';
 import * as registry from '../../services/workspace/registry.service.ts';
+import * as computing from '../../services/workspace/compute.service.ts';
+import type { computeDocument } from '../../contracts/workspace/compute.contract.ts';
 import type * as rg from '../../contracts/workspace/registry.contract.ts';
 import * as processes from '../../services/workspace/processes.service.ts';
 import * as reports from '../../services/workspace/reports.service.ts';
@@ -150,6 +152,8 @@ export function workspaceController(deps: WorkspaceDeps) {
     runBlock: { handle: (input, ctx) => registry.run(deps, ctx, input.params.ref, input.body) } satisfies RouteHandlers<typeof rg.runBlock>,
     testBlock: { handle: (input, ctx) => registry.test(deps, ctx, input.params.ref, input.body.version) } satisfies RouteHandlers<typeof rg.testBlock>,
     checkComposition: { handle: (input, ctx) => registry.checkComposition(deps, ctx, input.body) } satisfies RouteHandlers<typeof rg.checkComposition>,
+    // ENG-625: a computation worked out on the spot, for Ask, as the asker.
+    computeDocument: { handle: (input, ctx) => computing.computeDocument(deps, ctx, input.body) } satisfies RouteHandlers<typeof computeDocument>,
     // Data pipelines (D235).
     createPipeline: { handle: (input, ctx) => pipelines.create(deps, ctx, input.body), resultRef: (out) => out.id, replay: (ref, ctx) => pipelines.get(deps, ctx, ref!) } satisfies RouteHandlers<typeof pl.createPipeline>,
     listPipelines: { handle: (input, ctx) => pipelines.list(deps, ctx, input.query.archived, input.query.limit) } satisfies RouteHandlers<typeof pl.listPipelines>,

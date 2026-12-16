@@ -5,7 +5,7 @@ import * as sharing from '../../services/ask/shares.service.ts';
 import * as changes from '../../services/ask/changes.service.ts';
 import type { keepAskTurnChange } from '../../contracts/ask/thread.contract.ts';
 import type {
-  archiveThread, askQuestion, createThread, getThread, listThreads, renameThread, readAskProgress, readAskWebPolicy, rerunTurn, draftTurnTable, listTurnBehind, setAskWebPolicy, setAskWebScopePolicy, widenThreadScope,
+  archiveThread, askQuestion, createThread, getThread, listThreads, renameThread, readAskProgress, readAskWebPolicy, rerunTurn, recomputeTurn, draftTurnTable, listTurnBehind, setAskWebPolicy, setAskWebScopePolicy, widenThreadScope,
   discardPendingAskTurn, retryPendingAskTurn, startAskTurn,
 } from '../../contracts/ask/thread.contract.ts';
 import type { keepAskCheck, listAskChecks, removeAskCheck, runAskChecks } from '../../contracts/ask/check.contract.ts';
@@ -62,6 +62,8 @@ export function askController(deps: AskDeps) {
         return asking.readTurn(deps, ctx, threadId!, Number(sequence));
       },
     } satisfies RouteHandlers<typeof askQuestion>,
+    // ENG-625: a computed answer worked out again.
+    recomputeTurn: { handle: (input, ctx) => asking.recompute(deps, ctx, input.params.threadId, input.params.sequence) } satisfies RouteHandlers<typeof recomputeTurn>,
     rerunTurn: {
       handle: (input, ctx) => asking.rerun(deps, ctx, input.params.threadId, input.params.sequence),
     } satisfies RouteHandlers<typeof rerunTurn>,

@@ -17,7 +17,8 @@ import { openRecordValues, sealRecordValues } from '../../contracts/credential/r
 import type { ServiceClient } from '../../infra/serviceClient.infra.ts';
 import { uuidv7 } from '../../utils/id.util.ts';
 
-export type VaultColumn = 'question' | 'reply';
+/** computation (ENG-625): what a computed answer ran, sealed as the question is. */
+export type VaultColumn = 'question' | 'reply' | 'computation';
 
 export interface QuestionVault {
   /** The sealed question (or reply), bound to its turn, or null when questions are not kept. */
