@@ -59,7 +59,8 @@ import { charge } from '../../contracts/metering/charge.contract.ts';
 import { callModel, outputSpec, parseOutput } from '../../contracts/model-gateway/call.contract.ts';
 import { getManifest, type ObjectTypeView } from '../../contracts/ontology/manifest.contract.ts';
 import { replayWatch } from '../../contracts/scheduler/cron.contract.ts';
-import { previewApp } from '../../contracts/studio/app.contract.ts';
+import { archiveAppTestFixture, createAppTestFixture, previewApp } from '../../contracts/studio/app.contract.ts';
+import { appTestStep, type AppTest } from '../../contracts/fde-orchestrator/appTest.contract.ts';
 import {
   acceptanceCriterion, ANSWER_KINDS, BUILDING_BLOCKS, DEPTH_DIMENSIONS, REQUIREMENT_KINDS, REQUIREMENT_PRIORITIES, useCasePlan,
 } from '../../contracts/fde-orchestrator/useCase.contract.ts';
@@ -67,11 +68,15 @@ import { pipelineDocument, pipelineStep, previewPipelineDocument } from '../../c
 import { searchBlocks } from '../../contracts/workspace/registry.contract.ts';
 import type { CallOptions } from '../../infra/serviceClient.infra.ts';
 import { inTransaction, type Queryable } from '../../infra/postgres.infra.ts';
-import type { FdeUseCase, FdeUseCaseQuestion } from '../../models/fde/index.model.ts';
+import type { FdeAssuranceTest, FdeUseCase, FdeUseCaseQuestion, NewFdeBrowserRun } from '../../models/fde/index.model.ts';
 import {
-  fdeAssuranceTestRepo, fdeDepthReviewRepo, fdeRequirementLinkRepo, fdeRequirementRepo, fdeRequirementVersionRepo, fdeUseCaseQuestionRepo, fdeUseCaseRepo,
-  fdeVerificationRepo,
+  fdeAssuranceTestRepo, fdeBrowserRunRepo, fdeDepthReviewRepo, fdeRequirementLinkRepo, fdeRequirementRepo, fdeRequirementVersionRepo, fdeUseCaseQuestionRepo,
+  fdeUseCaseRepo, fdeVerificationRepo,
 } from '../../repos/fde/index.repo.ts';
+import { testMemberRepo } from '../../repos/iam/index.repo.ts';
+import { objectKey } from '../../infra/objectStorage.infra.ts';
+import { sha256 } from '../../utils/crypto.util.ts';
+import { canonicalJsonBytes } from '../../utils/canonicalJson.util.ts';
 import { uuidv7 } from '../../utils/id.util.ts';
 import { asPrincipal, recordEvent } from './deps.service.ts';
 import type { Evidence, NewProposal } from './proposals.service.ts';
@@ -715,6 +720,24 @@ const DEPTH_INSTRUCTIONS = [
   'for that dimension, each with its kind, statement, mandatory or optional, concern and acceptance criteria, as the requirements have them. Never add',
   'what the person would not need.',
 ];
+// ENG-628: where the cell runs a browser, the assurance FDE also writes app tests: an app operated as a person who uses it
+// would, by what they see, and one who must not see it refused.
+const APP_TEST_INSTRUCTIONS = [
+  'This cell can operate an app in a browser as a person would. Where a requirement is met by something a person opens (a list, a dashboard, a',
+  'screen: an app), also write app tests for it: who opens it (one of the organisation\'s roles, by name, from the documentation entry "The roles";',
+  'never one marked as approving), the steps such a person takes there by what they would see (text on the page; a button by its name; a field by',
+  'its label), and what must follow: shown (everything they look for is there) or refused (someone who must not see it is refused). Write a refused',
+  'test only where the person said who must not see it. Never guess how the app is laid out: look for what the person said they need to see.',
+];
+const APP_TEST = z.object({
+  requirement: z.string().min(1).max(20), criterion: z.int().min(1).max(10), statement: z.string().min(1).max(1000),
+  role: z.string().min(1).max(200), steps: z.array(appTestStep).max(20), expect: z.enum(['shown', 'refused']),
+});
+/** An app test as kept (fde_assurance_tests.reference, kind app): who operates it, the steps and what must follow. */
+export interface AppTestReference { role: { id: string; name: string }; label: string; steps: AppTest['steps']; expect: 'shown' | 'refused' }
+/** A role's name as a test identity's label. */
+const labelOf = (role: string): string => `${/^[a-z]/.test(role.toLowerCase()) ? '' : 'r_'}${role.toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_+|_+$/g, '')}`.slice(0, 40) || 'tester';
+
 const MISSING = z.object({
   kind: z.enum(REQUIREMENT_KINDS), statement: z.string().min(1).max(2000), priority: z.enum(REQUIREMENT_PRIORITIES),
   concern: z.enum(['business', 'security', 'administration']), acceptance: z.array(acceptanceCriterion).max(5),
@@ -730,6 +753,7 @@ const ASSURE_OUTPUT = z.object({
   depth: z.array(z.object({ dimension: z.enum(DEPTH_DIMENSIONS), adequate: z.boolean(), note: z.string().min(1).max(500), missing: z.array(MISSING).max(3).optional() }))
     .max(10).optional(),
   tests: z.array(TEST).max(30).optional(),
+  appTests: z.array(APP_TEST).max(20).optional(),
 });
 
 /**
@@ -747,6 +771,8 @@ async function assureUseCase(r: RoleContext): Promise<TaskOutcome> {
     tests: await currentTests(db, u.id),
     reviewed: (await fdeDepthReviewRepo.latestFor(db, u.id)) !== undefined,
     questions: await fdeUseCaseQuestionRepo.listForUseCase(db, u.id),
+    // ENG-628: who an app test may be run as, where the cell runs a browser.
+    roles: r.deps.browser === undefined ? [] : await testMemberRepo.rolesForTests(db),
   }));
   const live = state.requirements.filter((x) => isActive(x.status) && x.status !== 'proposed');
   const tested = new Set(state.tests.map((t) => t.requirementId));
@@ -755,6 +781,8 @@ async function assureUseCase(r: RoleContext): Promise<TaskOutcome> {
   // Asked again only while a requirement that must be met has no test for its current words (an optional one is
   // tested where it can be, when the model is asked anyway).
   const accepted: { requirementId: string; test: z.infer<typeof TEST>; document: Document }[] = [];
+  const acceptedApps: { requirementId: string; test: z.infer<typeof APP_TEST>; reference: AppTestReference }[] = [];
+  const browser = r.deps.browser !== undefined && r.deps.appTests !== undefined;
   const dropped: string[] = [];
   let depth: z.infer<typeof ASSURE_OUTPUT>['depth'];
   if (!state.reviewed || untested.some((x) => x.priority === 'mandatory')) {
@@ -771,10 +799,11 @@ async function assureUseCase(r: RoleContext): Promise<TaskOutcome> {
         .map((q) => (q.phase === 'figure'
           ? { title: `A person on a figure for "${(q.figure as { measure: string }).measure}"`, text: `They said it is wrong. In their words: ${answerText(q)}` }
           : { title: `Asked: ${q.question}`.slice(0, 200), text: `Answered: ${answerText(q)}` })),
+      ...(browser ? [{ title: 'The roles', text: state.roles.map((ro) => `${ro.name}${ro.authorises ? ' (approving: never tested as)' : ''}`).join('\n').slice(0, 4_000) }] : []),
     ];
     const { output, modelUse } = await ask(r, {
-      instructions: [...ASSURE_INSTRUCTIONS, ...(state.reviewed ? [] : DEPTH_INSTRUCTIONS)].join('\n'), question: u.description.slice(0, 2000),
-      documentation, manifest, name: 'use_case_assurance', schema: ASSURE_OUTPUT,
+      instructions: [...ASSURE_INSTRUCTIONS, ...(state.reviewed ? [] : DEPTH_INSTRUCTIONS), ...(browser ? APP_TEST_INSTRUCTIONS : [])].join('\n'),
+      question: u.description.slice(0, 2000), documentation, manifest, name: 'use_case_assurance', schema: ASSURE_OUTPUT,
     });
     use = modelUse;
     depth = output.depth;
@@ -795,6 +824,17 @@ async function assureUseCase(r: RoleContext): Promise<TaskOutcome> {
       if (out === undefined || out.failedStep !== null || out.rows.length !== 1) { say('its computation does not run to one value'); continue; }
       accepted.push({ requirementId: x.id, test: t, document: parsed.data });
     }
+    // ENG-628: app tests, each as a role a test identity may hold; never one that approves.
+    for (const t of browser ? output.appTests ?? [] : []) {
+      const say = (why: string) => dropped.push(`${t.requirement}#${t.criterion} (app): ${why}`);
+      const x = live.find((y) => y.ref === refNumber(t.requirement));
+      if (x === undefined) { say('not a requirement'); continue; }
+      if (t.criterion > criteriaOf(state.latest.get(x.id)!).length) { say('no such criterion'); continue; }
+      const role = state.roles.find((ro) => ro.name.trim().toLowerCase() === t.role.trim().toLowerCase());
+      if (role === undefined) { say(`no role is called "${t.role}"`); continue; }
+      if (role.authorises) { say(`${role.name} approves, and a test identity never holds such a role`); continue; }
+      acceptedApps.push({ requirementId: x.id, test: t, reference: { role: { id: role.id, name: role.name }, label: labelOf(role.name), steps: t.steps, expect: t.expect } });
+    }
   }
   await tx(r, async (db) => {
     const fresh = await fdeUseCaseRepo.findForUpdate(db, u.id);
@@ -805,6 +845,12 @@ async function assureUseCase(r: RoleContext): Promise<TaskOutcome> {
         id: uuidv7(), organisationId: u.organisationId, useCaseId: u.id, requirementId: a.requirementId, requirementVersion: content.get(a.requirementId)!,
         criterion: a.test.criterion, kind: 'known_answer', statement: a.test.statement, reference: a.document as never,
         tolerance: String(a.test.tolerance ?? 0), toleranceKind: a.test.relative === true ? 'relative' : 'absolute', authorPrincipal: r.principal,
+      });
+    }
+    for (const a of acceptedApps) {
+      await fdeAssuranceTestRepo.insert(db, {
+        id: uuidv7(), organisationId: u.organisationId, useCaseId: u.id, requirementId: a.requirementId, requirementVersion: content.get(a.requirementId)!,
+        criterion: a.test.criterion, kind: 'app', statement: a.test.statement, reference: a.reference as never, authorPrincipal: r.principal,
       });
     }
     let raised: string[] = [];
@@ -827,7 +873,8 @@ async function assureUseCase(r: RoleContext): Promise<TaskOutcome> {
         detail: { shallow: (depth ?? []).filter((d) => !d.adequate).length, raised: raised.length } });
     }
     await recordEvent(db, { organisationId: u.organisationId, correlationId: r.task.id, event: 'fde_assurance_tests_written', engagementId: r.e.id,
-      actor: { servicePrincipalId: r.principal }, resource: { type: 'fde_use_case', id: u.id }, detail: { written: accepted.length, dropped: dropped.length } });
+      actor: { servicePrincipalId: r.principal }, resource: { type: 'fde_use_case', id: u.id },
+      detail: { written: accepted.length, app_tests: acceptedApps.length, dropped: dropped.length } });
     if (raised.length > 0) {
       // What the review found missing is the owner's to confirm or withdraw before anything is built.
       await fdeUseCaseRepo.update(db, u.id, { status: 'asking' });
@@ -849,7 +896,120 @@ const agrees = (actual: unknown, expected: unknown, tolerance: number, relative:
 };
 
 interface Built { pieces: Piece[]; round: number; figures?: BuiltFigure[]; repairs?: number; failures?: string[]; repairing?: Repairing[] }
-interface Repairing { requirementId: string; criterion: number; class: 'design' | 'implementation'; piece: string | null }
+/** A failure to repair; why, in words, for an app test's (what operating the app showed). */
+interface Repairing { requirementId: string; criterion: number; class: 'design' | 'implementation'; piece: string | null; why?: string }
+
+interface AppVerdict {
+  testId: string; requirementId: string; criterion: number; cls: string | null; failure: string | null; statement: string; piece: string | null; runId: string | null;
+}
+
+/**
+ * An app test's failure as the builder is told it: what kind of thing went wrong, never what the test looked for or
+ * entered (ENG-627: the builder never sees the test or its answer).
+ */
+const APP_REPAIR_WORDS: Record<string, string> = {
+  not_shown: 'someone who uses it did not find on it what the person said they need to see',
+  not_found: 'something a person needs to use on it is not there',
+  disabled: 'a control a person needs on it cannot be used',
+  page_error: 'the page failed while it was used',
+  no_effect: 'what it submits reaches no Action',
+  wrong_effect: 'what it submits does not carry what was entered',
+  left_app: 'using it took the person away from it',
+};
+
+/** An app test's failure, as the classes every assurance test has: what the builder can mend, and what it cannot. */
+const appClassOf = (failure: string | null): string | null =>
+  failure === null ? null : failure === 'not_refused' ? 'permission' : failure === 'unavailable' ? 'infrastructure' : 'implementation';
+
+/** ENG-628: a run's screenshots and trace kept in the organisation's object storage, under browser-runs/<run>; false where none is. */
+async function keepEvidence(r: RoleContext, runId: string, result: { screenshots: { name: string; bytes: Buffer }[]; trace: Buffer | null }): Promise<boolean> {
+  const objects = r.deps.objects;
+  if (objects === undefined || (result.screenshots.length === 0 && result.trace === null)) return false;
+  try {
+    for (const shot of result.screenshots) await objects.put('files', objectKey.organisation(r.e.organisationId, 'browser-runs', runId, shot.name), shot.bytes, 'image/jpeg');
+    if (result.trace !== null) await objects.put('files', objectKey.organisation(r.e.organisationId, 'browser-runs', runId, 'trace.zip'), result.trace, 'application/zip');
+    return true;
+  } catch (error) {
+    r.deps.logger.failure('an app test\'s evidence could not be kept', error, { event: 'fde.browser_evidence_failed' });
+    return false;
+  }
+}
+
+/**
+ * ENG-628: the assurance FDE's app tests, run in the cell's browser. Each app piece built for a requirement a test is
+ * written for is made as a copy for the test (no one has accepted it yet), operated as test identities holding the
+ * tests' roles, its evidence kept against that exact definition, and the copy archived; the identities end with the run.
+ * A test whose requirement has no app built for it is a design failure; a browser that cannot be had says nothing of the
+ * app (infrastructure).
+ */
+async function appVerdicts(r: RoleContext, u: FdeUseCase, built: Built, tests: readonly FdeAssuranceTest[], live: ReadonlySet<string>)
+  : Promise<{ verdicts: AppVerdict[]; runs: NewFdeBrowserRun[] }> {
+  const mine = tests.filter((t) => t.kind === 'app' && live.has(t.requirementId));
+  const verdicts: AppVerdict[] = [];
+  const runs: NewFdeBrowserRun[] = [];
+  if (mine.length === 0) return { verdicts, runs };
+  const links = await tx(r, (db) => fdeRequirementLinkRepo.listForUseCase(db, u.id));
+  const apps = new Map(built.pieces.filter((p) => p.kind === 'app' && p.status === 'verified').map((p) => [p.name, p]));
+  const byPiece = new Map<string, FdeAssuranceTest[]>();
+  for (const t of mine) {
+    const pieces = links.filter((l) => l.kind === 'implemented_by' && l.round === built.round && l.requirementId === t.requirementId && l.pieceKind === 'app'
+      && l.piece !== null && apps.has(l.piece)).map((l) => l.piece!);
+    if (pieces.length === 0) {
+      verdicts.push({ testId: t.id, requirementId: t.requirementId, criterion: t.criterion, cls: 'design', failure: null, piece: null, runId: null,
+        statement: 'Nothing a person opens was built for it, so the app test had nothing to operate.' });
+      continue;
+    }
+    for (const name of new Set(pieces)) byPiece.set(name, [...(byPiece.get(name) ?? []), t]);
+  }
+  for (const [name, tested] of byPiece) {
+    const definition = (apps.get(name)!.payload as { definition?: Record<string, unknown> } | null)?.definition;
+    const failAll = (cls: string, statement: string) => tested.forEach((t) => verdicts.push({
+      testId: t.id, requirementId: t.requirementId, criterion: t.criterion, cls, failure: null, statement, piece: name, runId: null,
+    }));
+    if (definition === undefined || r.deps.appTests === undefined) {
+      failAll(definition === undefined ? 'design' : 'infrastructure', definition === undefined ? 'What was built has no app to open.' : 'The cell runs no browser to operate the app.');
+      continue;
+    }
+    const started = new Date().toISOString();
+    let fixture: { appId: string; version: number } | undefined;
+    try {
+      try {
+        const made = await r.deps.services.call(createAppTestFixture, { body: { name: `${name} (test)`.slice(0, 200), definition: definition as never, ownerMembershipId: r.e.engagingMembershipId } }, as(r));
+        fixture = { appId: made.appId, version: made.version };
+      } catch (error) {
+        failAll('implementation', `The app does not validate as Studio has it now: ${(error as Error).message}`.slice(0, 1000));
+        continue;
+      }
+      const hash = sha256(canonicalJsonBytes(definition)).toString('hex');
+      const ran = await r.deps.appTests({
+        organisationId: u.organisationId, startedBy: r.e.engagingMembershipId, runId: uuidv7(), app: fixture, correlationId: r.correlationId, minutes: 20,
+        tests: tested.map((t) => {
+          const ref = t.reference as unknown as AppTestReference;
+          return { as: { label: ref.label, roleIds: [ref.role.id] }, steps: ref.steps, expect: { kind: ref.expect } };
+        }),
+      });
+      for (const [i, result] of ran.results.entries()) {
+        const t = tested[i]!;
+        const id = uuidv7();
+        const kept = await keepEvidence(r, id, result);
+        runs.push({
+          id, organisationId: u.organisationId, useCaseId: u.id, testId: t.id, round: built.round, piece: name, appId: fixture.appId, appVersion: fixture.version,
+          definitionHash: hash, identity: result.label, roleIds: result.roleIds, runner: ran.runner,
+          outcome: result.outcome === 'passed' ? 'passed' : result.failureClass === 'unavailable' ? 'unavailable' : 'failed', failureClass: result.failureClass,
+          statement: result.statement.slice(0, 1000), steps: result.steps as never, consoleErrors: result.consoleErrors.slice(0, 50) as never,
+          mutationIds: result.mutationIds, refusedHosts: ran.refusedHosts.slice(0, 50), evidenceKept: kept, startedAt: started,
+        });
+        verdicts.push({ testId: t.id, requirementId: t.requirementId, criterion: t.criterion, cls: appClassOf(result.failureClass), failure: result.failureClass,
+          statement: result.statement, piece: name, runId: id });
+      }
+    } catch (error) {
+      failAll('infrastructure', `The app could not be operated in the cell's browser: ${(error as Error).message}`.slice(0, 1000));
+    } finally {
+      if (fixture !== undefined) await r.deps.services.call(archiveAppTestFixture, { params: { appId: fixture.appId } }, as(r)).catch(() => undefined);
+    }
+  }
+  return { verdicts, runs };
+}
 
 /**
  * The assurance FDE's tests run on what was built, as the Assurance principal: each its own answer against the build's
@@ -866,9 +1026,10 @@ async function verifyUseCase(r: RoleContext): Promise<TaskOutcome> {
     tests: await currentTests(db, u.id),
     live: new Map((await fdeRequirementRepo.listForUseCase(db, u.id)).filter((x) => isActive(x.status) && x.status !== 'proposed').map((x) => [x.id, x])),
   }));
-  const results: { testId: string; requirementId: string; criterion: number; cls: string | null; expected: unknown; actual: unknown; piece: string | null }[] = [];
+  const results: { testId: string; requirementId: string; criterion: number; cls: string | null; expected: unknown; actual: unknown; piece: string | null;
+    app?: { failure: string | null; statement: string; runId: string | null } }[] = [];
   for (const t of tests) {
-    if (!live.has(t.requirementId)) continue;
+    if (!live.has(t.requirementId) || t.kind !== 'known_answer') continue;
     let cls: string | null = null;
     let expected: unknown = null;
     const out = await preview(r, t.reference as unknown as Document).catch(() => undefined);
@@ -881,19 +1042,28 @@ async function verifyUseCase(r: RoleContext): Promise<TaskOutcome> {
     else if (cls === null && !agrees(figure!.value, expected, Number(t.tolerance), t.toleranceKind === 'relative')) cls = 'implementation';
     results.push({ testId: t.id, requirementId: t.requirementId, criterion: t.criterion, cls, expected, actual: figure?.value ?? null, piece: figure?.piece ?? null });
   }
+  // ENG-628: the app tests, in the cell's browser.
+  const operated = await appVerdicts(r, u, built, tests, new Set(live.keys()));
+  for (const v of operated.verdicts) {
+    results.push({ testId: v.testId, requirementId: v.requirementId, criterion: v.criterion, cls: v.cls, expected: null, actual: v.failure, piece: v.piece,
+      app: { failure: v.failure, statement: v.statement, runId: v.runId } });
+  }
   await tx(r, async (db) => {
     const fresh = await fdeUseCaseRepo.findForUpdate(db, u.id);
     if (fresh?.status !== 'verifying') return;
+    for (const run of operated.runs) await fdeBrowserRunRepo.insert(db, run);
     for (const x of results) {
       await fdeVerificationRepo.insert(db, {
         id: uuidv7(), organisationId: u.organisationId, useCaseId: u.id, requirementId: x.requirementId, requirementVersion: live.get(x.requirementId)!.version,
         criterion: x.criterion, method: 'test', round: built.round, result: x.cls === null ? 'passed' : 'failed',
-        detail: { class: x.cls, expected: x.expected, actual: x.actual, piece: x.piece } as never, questionId: null, decidedBy: null, testId: x.testId,
+        detail: (x.app === undefined ? { class: x.cls, expected: x.expected, actual: x.actual, piece: x.piece }
+          : { class: x.cls, piece: x.piece, failure: x.app.failure, statement: x.app.statement, run: x.app.runId }) as never,
+        questionId: null, decidedBy: null, testId: x.testId,
       });
     }
     await recordEvent(db, { organisationId: u.organisationId, correlationId: r.task.id, event: 'fde_assurance_verified', engagementId: r.e.id,
       actor: { servicePrincipalId: r.principal }, resource: { type: 'fde_use_case', id: u.id },
-      detail: { tests: results.length, failed: results.filter((x) => x.cls !== null).length, round: built.round } });
+      detail: { tests: results.length, failed: results.filter((x) => x.cls !== null).length, round: built.round, app_runs: operated.runs.length } });
     // Only what the engineering FDE can mend goes back to it; the same failure again is a blocker, not a retry.
     const signature = (x: (typeof results)[number]) => `${x.testId}:${x.cls}:${JSON.stringify(x.actual)}`;
     const failing = results.filter((x) => x.cls === 'design' || x.cls === 'implementation');
@@ -904,7 +1074,8 @@ async function verifyUseCase(r: RoleContext): Promise<TaskOutcome> {
       await fdeUseCaseRepo.update(db, u.id, {
         status: 'repairing',
         build: { ...built, repairs: repairs + 1, failures: failing.map(signature),
-          repairing: repairable.map((x): Repairing => ({ requirementId: x.requirementId, criterion: x.criterion, class: x.cls as Repairing['class'], piece: x.piece })) } as never,
+          repairing: repairable.map((x): Repairing => ({ requirementId: x.requirementId, criterion: x.criterion, class: x.cls as Repairing['class'], piece: x.piece,
+            ...(x.app === undefined ? {} : { why: APP_REPAIR_WORDS[x.app.failure ?? ''] ?? 'nothing a person opens does what was asked' }) })) } as never,
       });
       await queueUseCaseTask(db, r.e, u.id, 'repair_use_case');
       await recordEvent(db, { organisationId: u.organisationId, correlationId: r.task.id, event: 'fde_repair_requested', engagementId: r.e.id,
@@ -919,8 +1090,9 @@ async function verifyUseCase(r: RoleContext): Promise<TaskOutcome> {
 const REPAIR_INSTRUCTIONS = [
   BUILD_INSTRUCTIONS,
   'Independent tests of what you built failed (the documentation entry "What failed" says which requirement criteria, and why). Repair only the',
-  'pipelines named under "Pipelines to repair", whose drafts are given: return only those, under the same names, each corrected so it does what the',
-  'person asked and gives the figure named. Change nothing else, and draft nothing else.',
+  'pipelines named under "Pipelines to repair" and the apps named under "Apps to repair", whose drafts are given: return only those, under the same',
+  'names, each corrected so it does what the person asked (a pipeline giving the figure named; an app showing a person what they need, as the',
+  'failure says a person did not see it). Change nothing else, and draft nothing else.',
 ].join('\n');
 
 /** The engineering FDE repairs only the failing pipelines, from what failed (never the test or its answer); then verified again. */
@@ -940,13 +1112,18 @@ async function repairUseCase(r: RoleContext): Promise<TaskOutcome> {
     else for (const l of state.links.filter((x) => x.requirementId === f.requirementId && x.pieceKind === 'pipeline')) failing.add(l.piece!);
   }
   const pieces = built.pieces.filter((p) => failing.has(p.name) && p.kind === 'pipeline' && (p.payload as { draft?: Draft } | null | undefined)?.draft !== undefined);
+  // ENG-628: an app an app test operated and found wanting.
+  const appPieces = built.pieces.filter((p) => failing.has(p.name) && p.kind === 'app' && (p.payload as { draft?: AppDraft } | null | undefined)?.draft !== undefined);
   let use: ModelUse | undefined;
   const repaired = new Map<string, { piece: Piece; figures: RawFigure[] }>();
-  if (pieces.length > 0) {
+  if (pieces.length > 0 || appPieces.length > 0) {
     const manifest = await readManifest(r);
     const why = (built.repairing ?? []).map((f) => {
       const x = byId.get(f.requirementId)!;
       const c = criteriaOf(state.latest.get(x.id)!)[f.criterion - 1];
+      if (f.why !== undefined) {
+        return `${refOf(x.ref)} criterion ${f.criterion} ("${c?.criterion ?? ''}"): ${f.piece ?? 'its app'} was opened in a browser as a person would, and: ${f.why}`;
+      }
       return `${refOf(x.ref)} criterion ${f.criterion} ("${c?.criterion ?? ''}"): ${f.class === 'implementation'
         ? `${f.piece ?? 'its pipeline'} gives a figure for it that does not match an independent computation from the same records; work out again what the person asked for`
         : `nothing built gives a figure for it; give the pipeline that delivers it a figure naming checks ${refOf(x.ref)}#${f.criterion}`}`;
@@ -956,6 +1133,7 @@ async function repairUseCase(r: RoleContext): Promise<TaskOutcome> {
       await requirementsDocumentation(r, u.id),
       { title: 'What failed', text: why.join('\n').slice(0, 20_000) },
       { title: 'Pipelines to repair', text: JSON.stringify(pieces.map((p) => (p.payload as { draft: Draft }).draft)).slice(0, 40_000) },
+      ...(appPieces.length === 0 ? [] : [{ title: 'Apps to repair', text: JSON.stringify(appPieces.map((p) => (p.payload as { draft: AppDraft }).draft)).slice(0, 20_000) }]),
     ];
     const { output, modelUse } = await ask(r, { instructions: REPAIR_INSTRUCTIONS, question: 'Repair what failed.', documentation, manifest, name: 'use_case_build', schema: BUILD_OUTPUT });
     use = modelUse;
@@ -965,6 +1143,14 @@ async function repairUseCase(r: RoleContext): Promise<TaskOutcome> {
       const checked = await verify(r, draft, manifest);
       const piece: Piece = { ...was, ...checked, payload: { draft } };
       repaired.set(draft.name, { piece, figures: piece.status === 'verified' ? await figuresOf(r, piece, draft) : [] });
+    }
+    if (appPieces.length > 0) {
+      const actions = new Map(built.pieces.filter((p) => p.kind === 'action' && p.status === 'verified')
+        .map((p) => [p.name, String((p.payload as { draft?: { objectType?: string } } | null)?.draft?.objectType ?? '')]));
+      for (const draft of whole(output).apps) {
+        if (!appPieces.some((p) => p.name === draft.name) || repaired.has(draft.name)) continue;
+        repaired.set(draft.name, { piece: await verifyApp(r, draft, manifest, actions), figures: [] });
+      }
     }
   }
   await tx(r, async (db) => {

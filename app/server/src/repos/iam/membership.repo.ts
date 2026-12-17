@@ -46,7 +46,8 @@ export const membershipRepo = {
   async scimProfiles(db: Queryable, filter: { membershipId?: string; email?: string; externalId?: string }, offset: number, limit: number)
     : Promise<{ total: number; profiles: ScimProfile[] }> {
     const params: unknown[] = [];
-    const terms: string[] = [`m.status <> 'removed'`];
+    // ENG-628: a browser run's test identities are not the organisation's people.
+    const terms: string[] = [`m.status <> 'removed'`, `not exists (select 1 from iam.test_members t where t.organisation_id = m.organisation_id and t.membership_id = m.id)`];
     const add = (sql: string, value: unknown): void => {
       params.push(value);
       terms.push(sql.replace('?', `$${params.length}`));
@@ -70,7 +71,7 @@ export const membershipRepo = {
   async activeEmail(db: Queryable, membershipId: string): Promise<string | undefined> {
     const { rows } = await db.query(
       `select p.email::text as email from iam.member_profiles p join iam.memberships m on m.id = p.membership_id
-        where m.id = $1 and m.status = 'active'`, [membershipId]);
+        where m.id = $1 and m.status = 'active' and not exists (select 1 from iam.test_members t where t.organisation_id = m.organisation_id and t.membership_id = m.id)`, [membershipId]);
     return (rows[0] as { email: string } | undefined)?.email;
   },
 
@@ -109,7 +110,7 @@ export const membershipRepo = {
     return rows.map((row) => (row as { id: string }).id);
   },
 
-  /** Members with the scopes they sit in; within a scope's subtree when one is named. */
+  /** Members with the scopes they sit in; within a scope's subtree when one is named. Never a browser run's test identity (ENG-628). */
   async listWithScopes(db: Queryable, filter: { withinScopeId?: string | undefined; membershipId?: string | undefined; limit: number })
     : Promise<MemberSummary[]> {
     const { rows } = await db.query(
@@ -123,7 +124,8 @@ export const membershipRepo = {
        join iam.member_profiles p on p.membership_id = m.id
        left join iam.scope_memberships sm on sm.organisation_id = m.organisation_id and sm.membership_id = m.id
          and sm.inactive_since is null
-       where ($1::uuid is null or exists (
+       where not exists (select 1 from iam.test_members t where t.organisation_id = m.organisation_id and t.membership_id = m.id)
+         and ($1::uuid is null or exists (
          select 1 from iam.scope_memberships within_sm
          join iam.scopes s on s.organisation_id = within_sm.organisation_id and s.id = within_sm.scope_id
          join iam.scopes anchor on anchor.organisation_id = s.organisation_id and anchor.id = $1
@@ -143,9 +145,9 @@ export const membershipRepo = {
     return rows as never;
   },
 
-  /** The organisation's active memberships, by id. */
+  /** The organisation's active memberships, by id: its people (ENG-628: never a browser run's test identity). */
   async activeIds(db: Queryable): Promise<string[]> {
-    const { rows } = await db.query(`select id from iam.memberships where status = 'active' order by id`);
+    const { rows } = await db.query(`select m.id from iam.memberships m where m.status = 'active' and not exists (select 1 from iam.test_members t where t.organisation_id = m.organisation_id and t.membership_id = m.id) order by m.id`);
     return rows.map((r) => (r as { id: string }).id);
   },
 };

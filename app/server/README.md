@@ -265,8 +265,7 @@ What the AI FDE builds is checked by a second AI that never sees how it was buil
 - **Not yet:**
   - property, failure-injection, refused-person security, performance and regression tests;
   - integration on branches and test connections;
-  - operating generated apps in a browser (ENG-628).
-  Known-answer tests against the build's figures are the deterministic tests run today.
+  Known-answer tests against the build's figures, and app tests in the cell's browser (ENG-628, below), are the tests run today.
 - `tests/services/fdeUseCases.test.ts` holds it:
   - a shallow contract (no exception handling) flagged and its missing requirement put to the owner;
   - a test written from the person's words and passing;
@@ -275,6 +274,42 @@ What the AI FDE builds is checked by a second AI that never sees how it was buil
   - the engineering FDE's attempt to write a test refused by the database, and a test never changed or deleted;
   - Silo's own checks alone never verifying a requirement.
   `tests/services/fde.test.ts` checks the assurance principal's permissions.
+
+### The browser runner (ENG-628)
+
+A browser the cell runs to operate the apps Silo generates as a person would, before anyone is shown them. General: it holds no app's checks.
+
+- **Where it runs** (`infra/browserRunner.infra.ts`, `BROWSER_RUNNER`): Playwright's server over headless Chromium (`images/browser/browserServer.mjs`), the same script everywhere.
+  - `kubernetes` (hosted and self-managed cells, air-gapped included; production uses only this): a pod per run in `BROWSER_NAMESPACE` (`silo-browser`), from `BROWSER_IMAGE` pinned by its digest and mirrored, under `BROWSER_RUNTIME_CLASS`. It is hardened as the setup environment's pods are: no service account token or service links, uid 1000, a read-only root, no capabilities, a deadline. Its settings are in a Secret of its own; both are deleted when the run ends, however it ends. `npm run cell:browser-manifests` prints the namespace (restricted), its network policy (reached only by Silo's services on 3000; reaching only the proxy, on `BROWSER_PROXY_PORT`, with no DNS) and the Role fde-orchestrator's service account needs. `BROWSER_PROXY_HOST` is fde-orchestrator's own pod IP.
+  - `docker` (`npm run try`, where `npm run browser:image` has built `silo-browser:dev`): a container per run, locked down as the setup environment's.
+  - `local` (development and tests): this machine's Chrome (`BROWSER_CHROME_PATH`), started by the same script.
+- **Its only way out:** each run's own address on an allowlisting proxy in fde-orchestrator, allowing `BROWSER_ORIGIN` (the cell's own web client and gateway; `GATEWAY_PUBLIC_ORIGIN` by default) and nothing else. The cell's own host is reached even where it is a private address (self-managed and air-gapped cells); no other private address is. Loopback goes through the proxy too. Silo connects to the browser at a path only the run knows. In a pod, the network policy holds this whatever the page does; in Docker and locally, Chromium is pointed at the proxy but not held to it.
+- **Test identities** (`iam.test_members`; auth's `startTestMembers` and `endTestMembers`): each a member of the organisation for the run (at most an hour), holding the roles under test, with a session minted for the browser alone (`auth_method = 'test'`).
+  - No one can sign in as one: no password, SSO only with no provider, an address at `silo.invalid`.
+  - Kept out of the organisation's people: member lists, SCIM, counts and the directory.
+  - The database refuses one any role that authorises (`iam.reject_authorising_for_test_members`, whichever side changes), so an app is tested with the roles of the people who use it, never one that approves.
+  - It opens only the app version its run names, as a viewer would (a draft included), and nothing else of Studio's.
+  - A proposal one makes stays a preview: actions never sends it for approval, and the database refuses it any other status (`action.mutations_test_member_guard`). Nothing a run does reaches a system.
+  - Ended with the run: sessions revoked, roles revoked, membership removed. Those of a run cut short are ended the next time a run starts in the organisation.
+- **An app test** (`contracts/fde-orchestrator/appTest.contract.ts`; `infra/appTests.infra.ts`): who operates it (a label and roles), the steps a person would take, by what they see (a button by its name, a field by its label, text, inside a custom piece's frame too), and what must follow:
+  - `proposal`: the identity proposed the Action, with what the steps entered. Actions' `listTestProposals` answers whether the values hold it; the values never leave actions.
+  - `refused`: the app does not open for it, or what it would use is blocked, saying why, or Silo refuses what it proposes; and nothing is proposed.
+  - `shown`: everything looked for is there, and nothing is proposed.
+  - A failure is classed: `not_found`, `disabled`, `no_effect`, `wrong_effect`, `not_refused`, `page_error`, `left_app`, `not_shown` or `unavailable` (the browser could not be had, which says nothing of the app). A press that changed nothing on the page is said with the failure that follows it.
+  - Evidence against the exact app version: a screenshot at each step, the console's errors and a Playwright trace.
+- **Run by the assurance FDE** (`services/fde-orchestrator/appTests.service.ts`, `verify_use_case`): where the cell runs a browser, the assurance FDE also writes app tests from the person's words and the organisation's roles (it is told which approve). Verify makes a copy of each app piece built for a tested requirement (`workspace.apps.kind = 'test_fixture'`: owned by the person the use case is for, in no list, reached only by that run's identities, archived with the run). It runs the tests and records each run (`fde.fde_browser_runs`: the definition's SHA-256, who ran it, each step, the outcome). It keeps the screenshots and trace in object storage under `browser-runs/<run>`, and records the verdict as an assurance test's.
+  - A failure the builder can mend goes back for repair as the kind of failure it was, never what the test looked for or entered. An identity that should have been refused and was not is a permission failure, not the builder's to mend.
+  - The requirement shows the app test's latest run, step by step.
+- **Not yet:**
+  - A test identity carries roles only, not a person's own connection grants or scope memberships. An organisation that grants access per person, not by role, will see its app tests fail as `not_shown`.
+  - The app pieces the AI FDE builds before delivery only show, so their tests are `shown` and `refused`; `proposal` is run on apps that carry Actions (the acceptance suite).
+  - Screenshots are kept but not yet shown in the web client.
+  - Regression runs: ENG-633.
+- **Tests:**
+  - `tests/infra/browserRunner.test.ts`: the proxy, the hardened pod and its namespace (a fake API server), and a real run in local Chrome and in Docker.
+  - `tests/db/ledgers.test.ts`: the identities' rules.
+  - `tests/services/fdeUseCases.test.ts`: the assurance FDE's app tests, a copy made and archived, a failure repaired, the runs kept (a stand-in browser).
+  - `app/web/tests/appTests.test.ts` (real browser): a working generated app passes; a broken button is caught; a form that submits but writes nothing is caught; an identity that should be refused sees the refusal.
 
 
 ## Auth and credential

@@ -8,8 +8,10 @@
 // on a pipeline or app, the requirements it was accepted to deliver, so a change to it can be checked against them.
 // ENG-627: each requirement's independent tests (written by the assurance AI, never by the one that builds) and their
 // verdicts; what its review of the contract's depth found, and the requirements it raised for the owner to decide.
+// ENG-628: an app test's latest run in the cell's browser: who it ran as, each step and how it ended, in words.
 
 import { useState } from 'react';
+import { formatRelative } from '../../utils/format.util.ts';
 import type { Output } from '../../api/client.api.ts';
 import { Badge } from '../../components/badge.component.tsx';
 import { Banner } from '../../components/banner.component.tsx';
@@ -143,10 +145,13 @@ function RequirementCard({ r, useCaseId, changeable }: { r: Requirement; useCase
       ))}</ul>
       {r.tests.length > 0 ? (
         <ul className={styles.plainList} aria-label={`Independent tests of ${r.ref}`}>{r.tests.map((t) => (
-          <li key={t.id} className={styles.row}>
-            <span className={styles.muted}>Independent test of check {t.criterion}:</span><span>{t.statement}</span>
-            {t.result === 'passed' ? <Badge tone="ok">Passed</Badge> : t.result === 'failed' ? <Badge tone="danger">Failed</Badge> : <Badge tone="neutral">Not run yet</Badge>}
-            {t.why !== null ? <span className={styles.muted}>({t.why})</span> : null}
+          <li key={t.id} className={styles.stackTight}>
+            <span className={styles.row}>
+              <span className={styles.muted}>{t.kind === 'app' ? `App test of check ${t.criterion}` : `Independent test of check ${t.criterion}`}:</span><span>{t.statement}</span>
+              {t.result === 'passed' ? <Badge tone="ok">Passed</Badge> : t.result === 'failed' ? <Badge tone="danger">Failed</Badge> : <Badge tone="neutral">Not run yet</Badge>}
+              {t.why !== null ? <span className={styles.muted}>({t.why})</span> : null}
+            </span>
+            {t.run !== null ? <AppRun run={t.run} /> : null}
           </li>
         ))}</ul>
       ) : null}
@@ -333,5 +338,30 @@ export function BuiltFor({ artefactKind, artefactId }: { artefactKind: 'pipeline
         </li>
       ))}</ul>
     </Section>
+  );
+}
+
+type Run = NonNullable<Requirement['tests'][number]['run']>;
+const STEP: Record<Run['steps'][number]['outcome'], string> = { done: 'Done', failed: 'Failed', refused: 'Refused', skipped: 'Not reached' };
+
+/** ENG-628: an app test's run in the cell's browser, opened as a test identity: each step a person would take, and how it ended. */
+function AppRun({ run }: { run: Run }) {
+  return (
+    <details>
+      <summary className={styles.muted}>
+        Operated {run.piece} in a browser{run.role === null ? '' : ` as someone with the ${run.role} role`}, {formatRelative(run.at)}: {run.statement}
+      </summary>
+      <ol className={styles.plainList} aria-label="What the test did">{run.steps.map((step, i) => (
+        <li key={i} className={styles.row}>
+          <span>{i + 1}. {step.did}</span>
+          <Badge tone={step.outcome === 'done' ? 'ok' : step.outcome === 'skipped' ? 'neutral' : step.outcome === 'refused' ? 'info' : 'danger'}>{STEP[step.outcome]}</Badge>
+          {step.detail !== null ? <span className={styles.muted}>({step.detail})</span> : null}
+        </li>
+      ))}</ol>
+      <span className={styles.muted}>
+        {run.consoleErrors === 0 ? 'The page reported no errors.' : `The page reported ${run.consoleErrors} error${run.consoleErrors === 1 ? '' : 's'}.`}
+        {' '}{run.evidence ? 'Screenshots of each step and a trace are kept with the run.' : 'No screenshots were kept: this Silo has no file storage for them.'}
+      </span>
+    </details>
   );
 }

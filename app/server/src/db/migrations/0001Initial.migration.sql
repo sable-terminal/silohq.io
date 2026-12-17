@@ -1880,7 +1880,8 @@ create table iam.sessions (
   revoked_at           timestamptz,
   ip_hash              bytea check (ip_hash is null or octet_length(ip_hash) = 32),
   user_agent_hash      bytea check (user_agent_hash is null or octet_length(user_agent_hash) = 32),
-  auth_method          text not null check (auth_method in ('password', 'sso', 'agent', 'synthetic')),
+  -- test: minted for a browser run's test identity (ENG-628; iam.test_members), never signed in.
+  auth_method          text not null check (auth_method in ('password', 'sso', 'agent', 'synthetic', 'test')),
   mfa_satisfied_at     timestamptz,
   -- A SAML sign-in (spec 55.5): the provider, and its session index for single logout. An
   -- identifier at the provider, which signs no one in.
@@ -1942,6 +1943,158 @@ as $$
   select exists (select 1 from iam.sessions s where s.id = p_session_id and s.revoked_at is null and s.expires_at > now())
 $$;
 grant execute on function iam.session_live(uuid) to silo_app;
+
+-- ===========================================================================
+-- Test identities (ENG-628)
+-- ===========================================================================
+
+-- A browser run's test identities: members of the organisation for minutes, each holding the roles under test, so the
+-- cell's browser runner can operate a generated app as such a person would, including one who should be refused. No
+-- one signs in as one: no password, SSO only with no provider, an address at silo.invalid (which receives nothing);
+-- auth mints its session for the run (auth_method test) and it ends with the run. Kept out of the organisation's
+-- people (its lists and counts; the directory never hears of it), never holding a role that authorises
+-- (iam.reject_authorising_for_test_members), and a proposal it makes never leaves its preview
+-- (action.mutations_test_member_guard). Ended with the run, or by maintenance once past expires_at: its sessions
+-- revoked, its roles revoked, its membership removed. app_id and app_version: the one app version it may open as a
+-- viewer would, whatever that version's state (a draft included), and nothing else of Studio's.
+create table iam.test_members (
+  id              uuid primary key,
+  organisation_id uuid not null references iam.organisations (id),
+  membership_id   uuid not null,
+  user_id         uuid not null references iam.users (id),
+  run_id          uuid not null,
+  label           text not null check (label ~ '^[a-z][a-z0-9_]{0,39}$'),
+  app_id          uuid,
+  app_version     integer check (app_version is null or app_version >= 1),
+  started_by      uuid not null,
+  started_at      timestamptz not null default now(),
+  expires_at      timestamptz not null,
+  ended_at        timestamptz,
+  unique (organisation_id, id),
+  unique (organisation_id, membership_id),
+  unique (organisation_id, run_id, label),
+  foreign key (organisation_id, membership_id) references iam.memberships (organisation_id, id),
+  foreign key (organisation_id, started_by) references iam.memberships (organisation_id, id),
+  check ((app_id is null) = (app_version is null)),
+  check (expires_at > started_at and expires_at <= started_at + interval '2 hours'),
+  check (ended_at is null or ended_at >= started_at)
+);
+create index test_members_run on iam.test_members (organisation_id, run_id);
+create index test_members_live on iam.test_members (expires_at) where ended_at is null;
+create index test_members_started_by on iam.test_members (organisation_id, started_by);
+create index test_members_user on iam.test_members (user_id);
+create trigger test_members_frozen before update on iam.test_members
+  for each row execute function platform.freeze_columns(
+    'id', 'organisation_id', 'membership_id', 'user_id', 'run_id', 'label', 'app_id', 'app_version', 'started_by',
+    'started_at', 'expires_at');
+select platform.enable_tenant_rls('iam.test_members');
+revoke all on iam.test_members from public;
+grant select, insert on iam.test_members to silo_auth;
+grant update (ended_at) on iam.test_members to silo_auth;
+grant select on iam.test_members to silo_app, silo_report;
+
+-- Whether a membership is a test identity, for the guards of other schemas (a yes or no only).
+create function iam.is_test_member(p_organisation_id uuid, p_membership_id uuid) returns boolean
+language sql stable security definer
+set search_path = pg_catalog
+as $$
+  select exists (select 1 from iam.test_members t where t.organisation_id = p_organisation_id and t.membership_id = p_membership_id)
+$$;
+revoke all on function iam.is_test_member(uuid, uuid) from public;
+grant execute on function iam.is_test_member(uuid, uuid) to silo_app, silo_auth;
+
+-- Invariant: a test identity never authorises, as a service principal never does (60.6): no role it holds carries a
+-- permission that authorises or is Silo staff's, whichever side changes. Deferred to commit, serialised on the role row.
+create function iam.reject_authorising_for_test_members() returns trigger
+language plpgsql
+security definer
+set search_path = pg_catalog
+as $$
+begin
+  perform 1 from iam.roles r where r.organisation_id = new.organisation_id and r.id = new.role_id for update;
+  if exists (
+    select 1
+    from iam.role_assignments ra
+    join iam.test_members t on t.organisation_id = ra.organisation_id and t.membership_id = ra.membership_id
+    join iam.role_permissions rp on rp.organisation_id = ra.organisation_id and rp.role_id = ra.role_id
+    join iam.permissions p on p.id = rp.permission_id
+    where ra.organisation_id = new.organisation_id
+      and ra.role_id = new.role_id
+      and ra.revoked_at is null
+      and p.category <> 'standard') then
+    raise exception 'a test identity never holds a role that authorises: role % does', new.role_id
+      using errcode = 'insufficient_privilege';
+  end if;
+  return null;
+end
+$$;
+create constraint trigger role_assignments_no_authorising_for_test_members
+  after insert or update on iam.role_assignments
+  deferrable initially deferred
+  for each row execute function iam.reject_authorising_for_test_members();
+create constraint trigger role_permissions_no_authorising_for_test_members
+  after insert or update on iam.role_permissions
+  deferrable initially deferred
+  for each row execute function iam.reject_authorising_for_test_members();
+
+-- A test identity's roles, given by auth for its run alone: its assignments end when the run does, and are given by the
+-- member who started the run whatever roles that member may grant, since they give no one any authority (the
+-- invariant above refuses a role that authorises, and the identity reaches only the app version it was made for).
+create function iam.grant_test_member_roles(p_organisation_id uuid, p_membership_id uuid, p_role_ids uuid[]) returns void
+language plpgsql
+security definer
+set search_path = pg_catalog
+as $$
+declare
+  v_member iam.test_members%rowtype;
+begin
+  select * into v_member from iam.test_members
+   where organisation_id = p_organisation_id and membership_id = p_membership_id and ended_at is null;
+  if not found then
+    raise exception 'only a live test identity is granted so' using errcode = 'insufficient_privilege';
+  end if;
+  if exists (select 1 from iam.role_assignments where organisation_id = p_organisation_id and membership_id = p_membership_id) then
+    raise exception 'a test identity is granted its roles once' using errcode = 'check_violation';
+  end if;
+  insert into iam.role_assignments (id, organisation_id, membership_id, role_id, granted_by, expires_at)
+  select platform.uuid_v7(), p_organisation_id, p_membership_id, r.id, v_member.started_by, v_member.expires_at
+    from iam.roles r
+   where r.organisation_id = p_organisation_id and r.id = any (p_role_ids);
+  if (select count(*) from iam.roles r where r.organisation_id = p_organisation_id and r.id = any (p_role_ids))
+     <> cardinality(array(select distinct unnest(p_role_ids))) then
+    raise exception 'a role named is not the organisation''s' using errcode = 'foreign_key_violation';
+  end if;
+end
+$$;
+revoke all on function iam.grant_test_member_roles(uuid, uuid, uuid[]) from public;
+grant execute on function iam.grant_test_member_roles(uuid, uuid, uuid[]) to silo_auth;
+
+-- A test identity ended, with its run or once past its expiry: its roles revoked by the member who started the run (who
+-- granted them), its membership removed, the end recorded. Its sessions auth revokes beside this (and their hot
+-- copies). Ending one already ended changes nothing.
+create function iam.end_test_member(p_organisation_id uuid, p_membership_id uuid) returns boolean
+language plpgsql
+security definer
+set search_path = pg_catalog
+as $$
+declare
+  v_member iam.test_members%rowtype;
+begin
+  select * into v_member from iam.test_members
+   where organisation_id = p_organisation_id and membership_id = p_membership_id for update;
+  if not found or v_member.ended_at is not null then
+    return false;
+  end if;
+  update iam.role_assignments set revoked_at = now(), revoked_by = v_member.started_by
+   where organisation_id = p_organisation_id and membership_id = p_membership_id and revoked_at is null;
+  update iam.memberships set status = 'removed', removed_at = now()
+   where organisation_id = p_organisation_id and id = p_membership_id and status <> 'removed';
+  update iam.test_members set ended_at = now() where id = v_member.id;
+  return true;
+end
+$$;
+revoke all on function iam.end_test_member(uuid, uuid) from public;
+grant execute on function iam.end_test_member(uuid, uuid) to silo_auth;
 
 -- ===========================================================================
 -- SSO configuration, SSO identity links, SCIM tokens
@@ -10630,7 +10783,9 @@ create table workspace.apps (
   owner_membership_id            uuid not null,
   name                           text not null check (length(btrim(name)) > 0),
   description                    text,
-  kind                           text not null check (kind in ('app', 'object_view_layout')),
+  -- test_fixture (ENG-628): a copy of an app an AI FDE built but no one has yet accepted, made for the cell's browser to
+  -- operate before anyone is shown it, opened only by that run's test identities and archived with the run. In no list.
+  kind                           text not null check (kind in ('app', 'object_view_layout', 'test_fixture')),
   visibility                     text not null default 'private' check (visibility in ('private', 'shared', 'published')),
   current_version_id             uuid,
   generated_by                   text check (generated_by in ('ai_fde', 'ai_builder')),
@@ -16988,11 +17143,13 @@ create table fde.fde_assurance_tests (
   -- The version of the requirement's words and criteria it was written for: one changed is tested again.
   requirement_version integer not null,
   criterion           integer not null check (criterion between 1 and 10),
-  kind                text not null check (kind in ('known_answer')),
+  -- known_answer: its own computation of a figure; app (ENG-628): an app operated in the cell's browser by a test
+  -- identity, steps and what must follow from them (a proposal, a refusal, what is shown).
+  kind                text not null check (kind in ('known_answer', 'app')),
   -- What it checks, in words.
   statement           text not null check (length(btrim(statement)) between 1 and 1000),
   -- Its own computation of the answer from the records, independent of what is built: a pipeline document ending in
-  -- one value. References and steps; no record values.
+  -- one value; for an app test, the piece it operates, who as and the steps. References and steps; no record values.
   reference           jsonb not null check (jsonb_typeof(reference) = 'object'),
   tolerance           numeric not null default 0 check (tolerance >= 0),
   tolerance_kind      text not null default 'absolute' check (tolerance_kind in ('absolute', 'relative')),
@@ -17048,6 +17205,54 @@ select platform.enable_tenant_rls('fde.fde_depth_reviews');
 
 grant select, insert on fde.fde_depth_reviews to silo_app;
 grant select on fde.fde_depth_reviews to silo_report;
+
+-- ENG-628: each run of an app test in the cell's browser: the app version operated (a copy made for the test when the
+-- piece is not yet anyone's), as whom, what each step did, what followed and the evidence kept against that version
+-- (screenshots and a trace in the organisation's object storage, under browser-runs/<id>; the console's errors here,
+-- bounded). unavailable: the browser could not be had, which says nothing of the app.
+create table fde.fde_browser_runs (
+  id               uuid primary key,
+  organisation_id  uuid not null references iam.organisations (id),
+  use_case_id      uuid not null,
+  test_id          uuid not null,
+  round            integer not null check (round >= 1),
+  piece            text not null check (length(piece) between 1 and 200),
+  app_id           uuid,
+  app_version      integer check (app_version is null or app_version >= 1),
+  -- The definition operated, by its SHA-256: the exact version the evidence is against.
+  definition_hash  text check (definition_hash is null or definition_hash ~ '^[0-9a-f]{64}$'),
+  identity         text not null check (identity ~ '^[a-z][a-z0-9_]{0,39}$'),
+  -- The roles it held, by id, for who may see its evidence: those who hold them all, or a super admin.
+  role_ids         uuid[] not null default '{}',
+  runner           text not null check (runner in ('local', 'docker', 'kubernetes')),
+  outcome          text not null check (outcome in ('passed', 'failed', 'unavailable')),
+  failure_class    text check (failure_class in ('not_found', 'disabled', 'no_effect', 'wrong_effect', 'not_refused', 'page_error', 'left_app', 'not_shown', 'unavailable')),
+  statement        text not null check (length(btrim(statement)) between 1 and 1000),
+  -- Each step: what it did, how it ended, in words, and its screenshot's name.
+  steps            jsonb not null default '[]' check (jsonb_typeof(steps) = 'array'),
+  console_errors   jsonb not null default '[]' check (jsonb_typeof(console_errors) = 'array' and jsonb_array_length(console_errors) <= 50),
+  -- The proposals it made, by id: what followed.
+  mutation_ids     uuid[] not null default '{}',
+  -- Hosts the browser tried to reach and was refused.
+  refused_hosts    text[] not null default '{}',
+  evidence_kept    boolean not null default false,
+  started_at       timestamptz not null,
+  ended_at         timestamptz not null default now(),
+  unique (organisation_id, id),
+  foreign key (organisation_id, use_case_id) references fde.fde_use_cases (organisation_id, id),
+  foreign key (organisation_id, test_id) references fde.fde_assurance_tests (organisation_id, id),
+  check ((outcome = 'passed') = (failure_class is null)),
+  check ((app_id is null) = (app_version is null)),
+  check (ended_at >= started_at)
+);
+comment on table fde.fde_browser_runs is
+  'An app test run in the cell''s browser (ENG-628): the exact app version, the test identity, each step, what followed and where the evidence is. References and words; the screenshots are in object storage.';
+create index fde_browser_runs_use_case on fde.fde_browser_runs (organisation_id, use_case_id, round);
+create index fde_browser_runs_test on fde.fde_browser_runs (organisation_id, test_id, ended_at desc);
+select platform.enable_tenant_rls('fde.fde_browser_runs');
+
+grant select, insert on fde.fde_browser_runs to silo_app;
+grant select on fde.fde_browser_runs to silo_report;
 
 alter table fde.fde_use_cases add constraint fde_use_cases_gate_fkey
   foreign key (organisation_id, id, gate_id) references fde.fde_release_gates (organisation_id, use_case_id, id);
@@ -18030,6 +18235,23 @@ end
 $$;
 create trigger mutations_guard before update on action.mutations
   for each row execute function action.mutations_guard();
+
+-- ENG-628: a test identity's proposal never leaves its preview: never sent for approval, never approved, never carried
+-- out, so nothing a browser run does reaches a system. It may be refused or expire, as any preview may.
+create function action.mutations_test_member_guard() returns trigger
+language plpgsql
+set search_path = pg_catalog
+as $$
+begin
+  if new.proposer_membership_id is not null and new.status not in ('previewed', 'refused', 'expired')
+     and iam.is_test_member(new.organisation_id, new.proposer_membership_id) then
+    raise exception 'a test identity''s proposal is never carried out: it stays a preview' using errcode = 'insufficient_privilege';
+  end if;
+  return new;
+end
+$$;
+create trigger mutations_test_member_guard before insert or update of status on action.mutations
+  for each row execute function action.mutations_test_member_guard();
 
 grant select, insert on action.mutations to silo_app;
 grant update (status, refused_stage, refusal_reason, canary_confirmed_by, canary_confirmed_at, completed_at,

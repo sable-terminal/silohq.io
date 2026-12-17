@@ -32,5 +32,6 @@ export * from './servicePrincipal.schema.ts';
 export * from './servicePrincipalRole.schema.ts';
 export * from './session.schema.ts';
 export * from './signup.schema.ts';
+export * from './testMember.schema.ts';
 export * from './user.schema.ts';
 export * from './userIdentity.schema.ts';

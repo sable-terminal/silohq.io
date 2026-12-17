@@ -45,6 +45,18 @@ export const mutationRepo = {
     return rows.map((r: { id: string }) => r.id);
   },
 
+  /** ENG-628: the proposals these members made since a moment, oldest first, each with its Action type: a browser run's effects. */
+  async proposedBy(db: Queryable, membershipIds: readonly string[], since: string, limit: number)
+    : Promise<{ id: string; proposerMembershipId: string; actionTypeId: string; status: Mutation['status']; createdAt: string }[]> {
+    const { rows } = await db.query(
+      `select m.id, m.proposer_membership_id as "proposerMembershipId", v.action_type_id as "actionTypeId", m.status, m.created_at as "createdAt"
+         from action.mutations m
+         join action.action_type_versions v on v.organisation_id = m.organisation_id and v.id = m.action_type_version_id
+        where m.proposer_membership_id = any ($1::uuid[]) and m.created_at >= $2::timestamptz
+        order by m.created_at, m.id limit $3`, [[...membershipIds], since, limit]);
+    return rows as never;
+  },
+
   /** Across organisations: canaries whose chain expired unconfirmed, their sample done (identifiers only). */
   async canariesExpired(db: Queryable, now: string, limit: number): Promise<{ organisationId: string; id: string }[]> {
     const { rows } = await db.query('select organisation_id as "organisationId", id from action.canaries_expired($1::timestamptz, $2)', [now, limit]);

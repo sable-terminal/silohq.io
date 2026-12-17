@@ -16,7 +16,7 @@ export interface Session {
   revokedAt: string | null;
   ipHash: Buffer | null;
   userAgentHash: Buffer | null;
-  authMethod: 'password' | 'sso' | 'agent' | 'synthetic';
+  authMethod: 'password' | 'sso' | 'agent' | 'synthetic' | 'test';
   mfaSatisfiedAt: string | null;
   identityProviderId: string | null;
   ssoSessionIndex: string | null;
@@ -35,7 +35,7 @@ export interface NewSession {
   revokedAt?: string | null;
   ipHash?: Buffer | null;
   userAgentHash?: Buffer | null;
-  authMethod: 'password' | 'sso' | 'agent' | 'synthetic';
+  authMethod: 'password' | 'sso' | 'agent' | 'synthetic' | 'test';
   mfaSatisfiedAt?: string | null;
   identityProviderId?: string | null;
   ssoSessionIndex?: string | null;

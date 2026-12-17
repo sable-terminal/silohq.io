@@ -100,8 +100,20 @@ export const requirementView = z.object({
   implementedBy: z.array(z.object({ piece: z.string(), kind: z.enum(['pipeline', 'app', 'action', 'cron', 'model']) })),
   /** ENG-627: who raised it: the person, the engineering FDE compiling it, or the assurance FDE reviewing its depth. */
   raisedBy: z.enum(['person', 'engineering', 'assurance']),
-  /** ENG-627: the assurance FDE's tests of it, and their verdicts in the latest build round. */
-  tests: z.array(z.object({ id: z.uuid(), criterion: z.int(), statement: z.string(), result: z.enum(['passed', 'failed']).nullable(), why: z.string().nullable() })),
+  /**
+   * ENG-627: the assurance FDE's tests of it, and their verdicts in the latest build round. ENG-628: an app test's latest
+   * run in the cell's browser, in words: who it ran as (a role), each step and how it ended, and whether screenshots and a
+   * trace were kept against the version it operated.
+   */
+  tests: z.array(z.object({
+    id: z.uuid(), criterion: z.int(), statement: z.string(), result: z.enum(['passed', 'failed']).nullable(), why: z.string().nullable(),
+    kind: z.enum(['known_answer', 'app']),
+    run: z.object({
+      outcome: z.enum(['passed', 'failed', 'unavailable']), statement: z.string(), role: z.string().nullable(), piece: z.string(),
+      steps: z.array(z.object({ did: z.string(), outcome: z.enum(['done', 'failed', 'refused', 'skipped']), detail: z.string().nullable() })),
+      consoleErrors: z.int(), evidence: z.boolean(), at: z.iso.datetime({ offset: true }),
+    }).nullable(),
+  })),
   changedAt: z.iso.datetime({ offset: true }),
 });
 export type RequirementView = z.infer<typeof requirementView>;

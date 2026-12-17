@@ -113,6 +113,15 @@ const computeImages = ['silo-compute-python:dev', 'silo-compute-toolchains:dev']
 const computeHere = dockerHere && computeImages.every((image) => spawnSync('docker', ['image', 'inspect', image], { stdio: 'ignore' }).status === 0);
 const computeEnv: Record<string, string> = computeHere ? { COMPUTE_TIER: 'docker' } : {};
 if (dockerHere && !computeHere) console.log('Python with libraries, and Rust, C, C++ and Go, are off: build their images with `npm run compute:images` in app/server.');
+/**
+ * ENG-628: the browser the AI FDE's app tests run in, reaching only this Silo: a container per run where its image is built
+ * (npm run browser:image in app/server), otherwise this machine's Chrome, its traffic held to the same proxy.
+ */
+const browserImageHere = dockerHere && spawnSync('docker', ['image', 'inspect', 'silo-browser:dev'], { stdio: 'ignore' }).status === 0;
+const chromeHere = existsSync('/Applications/Google Chrome.app/Contents/MacOS/Google Chrome');
+const browserEnv: Record<string, string> = browserImageHere ? { BROWSER_RUNNER: 'docker', BROWSER_ORIGIN: origin }
+  : chromeHere ? { BROWSER_RUNNER: 'local', BROWSER_ORIGIN: origin } : {};
+if (!browserImageHere && !chromeHere) console.log('App tests in a browser are off: build the image with `npm run browser:image` in app/server.');
 // Each service on a fixed port, so every one knows every other's address from the start, as in a cell (a Silo on 4000 takes 20000 on, one on 4100 21000 on).
 const portBase = 20_000 + (port % 4_000) * 10;
 
@@ -322,7 +331,9 @@ const r = await startRecognitionCell([
   { definition: createAuditService(), name: 'audit', role: 'test_audit_service', env: { DURABLE_BUS: 'jetstream', NATS_DURABLE_URL: LOCAL.natsUrl } },
   // Discovery of systems on the network, and the AI FDE (its scheduled passes off unless SILO_TRY_FDE=1).
   { definition: createDiscoveryService({ sweep: false }), name: 'discovery' },
-  { definition: createFdeOrchestratorService({ schedule: tryFde }), name: 'fde-orchestrator', env: tryFde ? { FDE_TICK_SECONDS: '5' } : {} },
+  // ENG-628: an app test's screenshots and trace kept beside the rest.
+  { definition: createFdeOrchestratorService({ schedule: tryFde, objects: keptStore('browser-runs') }), name: 'fde-orchestrator',
+    env: { ...(tryFde ? { FDE_TICK_SECONDS: '5' } : {}), ...browserEnv } },
   // An organisation's exit export, into memory.
   { definition: createOrgExportService({ objects: keptStore('exports') }), name: 'org-export', env: { ...s3, OBJECT_BUCKET_FILES: 'silo-test-files' } },
   // Where the organisation's data lives (residency) and moving it to another cell, though there is no other cell here.

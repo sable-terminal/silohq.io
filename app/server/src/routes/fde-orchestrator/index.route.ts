@@ -8,9 +8,12 @@ import { fdeController } from '../../controllers/fde-orchestrator/fde.controller
 import { useCaseController } from '../../controllers/fde-orchestrator/useCase.controller.ts';
 import * as uc from '../../contracts/fde-orchestrator/useCase.contract.ts';
 import { createUseCases } from '../../services/fde-orchestrator/useCases.service.ts';
+import { createBrowserRunner, type BrowserRunner } from '../../infra/browserRunner.infra.ts';
 import { route } from '../../infra/http.infra.ts';
+import { createObjectStore, type ObjectStore } from '../../infra/objectStorage.infra.ts';
 import { defineService, type ServiceDefinition } from '../../infra/service.infra.ts';
-import type { FdeDeps } from '../../services/fde-orchestrator/deps.service.ts';
+import { runAppTests } from '../../services/fde-orchestrator/appTests.service.ts';
+import type { AppTestsRun, FdeDeps } from '../../services/fde-orchestrator/deps.service.ts';
 import { createEngagements } from '../../services/fde-orchestrator/engagements.service.ts';
 import { createMetrics } from '../../services/fde-orchestrator/metrics.service.ts';
 import { createOrchestrator } from '../../services/fde-orchestrator/orchestrator.service.ts';
@@ -20,15 +23,24 @@ import { createStages } from '../../services/fde-orchestrator/stages.service.ts'
 import { createSystems } from '../../services/fde-orchestrator/systems.service.ts';
 import { orchestratorWorker } from '../../workers/fde-orchestrator/orchestrator.worker.ts';
 
-export function createFdeOrchestratorService(options: { now?: () => Date; schedule?: boolean } = {}): ServiceDefinition {
+export function createFdeOrchestratorService(options: {
+  now?: () => Date; schedule?: boolean;
+  /** ENG-628: the browser app tests run in, and how they run; the cell's own by default (BROWSER_RUNNER). */
+  browser?: BrowserRunner; appTests?: AppTestsRun; objects?: ObjectStore;
+} = {}): ServiceDefinition {
   return defineService({
     name: 'fde-orchestrator',
     // redis-data: the idempotency keys of a keyed start.
     needs: { postgres: ['control'], redis: ['data'] },
-    create(deps) {
+    async create(deps) {
+      // ENG-628: the cell's browser, where it runs one, and where an app test's evidence is kept.
+      const browser = options.browser ?? (deps.config.browser === undefined ? undefined : createBrowserRunner(deps.config.browser));
+      const objects = options.objects ?? (deps.config.objectStorage === undefined ? undefined : await createObjectStore(deps.config.objectStorage));
       const shared: FdeDeps = {
         databases: deps.databases, services: deps.services, logger: deps.logger, cellId: deps.config.cell.id,
         providerPrice: deps.config.fde.providerPrice, ...(options.now ? { now: options.now } : {}),
+        browser, objects,
+        appTests: options.appTests ?? (browser === undefined ? undefined : (input) => runAppTests(deps.services, browser, input)),
       };
       const h = fdeController({
         engagements: createEngagements(shared), stages: createStages(shared), proposals: createProposals(shared),
@@ -56,6 +68,10 @@ export function createFdeOrchestratorService(options: { now?: () => Date; schedu
           route(uc.listAffectedRequirements, cases.affected),
         ],
         workers: options.schedule === false ? [] : [orchestratorWorker(createOrchestrator(shared), deps.config.fde.tickSeconds * 1000, deps.logger)],
+        // The browser's proxy, with the service (one it was given is its giver's to close).
+        close: async () => {
+          if (options.browser === undefined) await browser?.close();
+        },
       };
     },
   });

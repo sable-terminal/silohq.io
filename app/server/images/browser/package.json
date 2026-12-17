@@ -1,0 +1,10 @@
+{
+  "name": "@silo/browser-runner",
+  "version": "0.0.0",
+  "private": true,
+  "description": "ENG-628: the browser runner's server (browserServer.mjs), in its image (browser.Dockerfile)",
+  "type": "module",
+  "dependencies": {
+    "playwright-core": "1.64.1"
+  }
+}

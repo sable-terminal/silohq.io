@@ -2,6 +2,7 @@
 // Import repos from here rather than file by file.
 
 export * from './fdeAssuranceTest.repo.ts';
+export * from './fdeBrowserRun.repo.ts';
 export * from './fdeConfirmationParticipant.repo.ts';
 export * from './fdeConfirmationSession.repo.ts';
 export * from './fdeDepthReview.repo.ts';

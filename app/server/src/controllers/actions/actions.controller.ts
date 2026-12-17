@@ -4,8 +4,8 @@ import type {
   getActionType, listActionTypes, proposeActionType, publishActionTypeVersion, rejectActionType, retireActionType,
 } from '../../contracts/actions/actionType.contract.ts';
 import type {
-  checkMutation, confirmCanary, confirmMutationUndo, executeMutation, getMutation, getReceipt, listMutations, listObjectCommits, listRecentWrites, proposeCronMutation,
-  proposeMutation,
+  checkMutation, confirmCanary, confirmMutationUndo, executeMutation, getMutation, getReceipt, listMutations, listObjectCommits, listRecentWrites, listTestProposals,
+  proposeCronMutation, proposeMutation,
 } from '../../contracts/actions/mutation.contract.ts';
 import type { getActionSettings, setCanarySample, setGenericEdit, setPhysicalDryRun } from '../../contracts/actions/settings.contract.ts';
 import type { createCronMutations } from '../../services/actions/cronMutations.service.ts';
@@ -21,7 +21,7 @@ import type {
 } from '../../contracts/actions/actionEvent.contract.ts';
 import { subscriptionViewOf, type EventSubscriptions } from '../../services/actions/eventSubscriptions.service.ts';
 import { actionEventSubscriptionRepo } from '../../repos/action/index.repo.ts';
-import { mutationView } from '../../services/actions/store.service.ts';
+import { mutationView, proposalsBy } from '../../services/actions/store.service.ts';
 import { inTransaction } from '../../infra/postgres.infra.ts';
 import { mutationRepo, mutationTargetRepo } from '../../repos/action/index.repo.ts';
 import { AppError } from '../../utils/errors.util.ts';
@@ -82,6 +82,9 @@ export function actionsController(deps: WriteBackDeps, parts: {
         return { mutations: await Promise.all(ids.map((id) => mutationView(deps, ctx, id, { withPreview: false }))) };
       },
     } satisfies RouteHandlers<typeof listMutations>,
+    testProposals: {
+      handle: async ({ body }, ctx) => ({ proposals: await proposalsBy(deps, ctx, body) }),
+    } satisfies RouteHandlers<typeof listTestProposals>,
     execute: {
       handle: ({ params, body }, ctx) => execution.execute(ctx, ctx.caller, params.mutationId, { confirmIrreversible: body.confirmIrreversible === true }),
     } satisfies RouteHandlers<typeof executeMutation>,

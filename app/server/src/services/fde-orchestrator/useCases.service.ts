@@ -17,7 +17,7 @@ import type { ARTEFACT_KINDS, UseCaseView } from '../../contracts/fde-orchestrat
 import { inTransaction, type Queryable } from '../../infra/postgres.infra.ts';
 import type { FdeEngagement, FdeRequirement, FdeUseCase, FdeUseCaseQuestion } from '../../models/fde/index.model.ts';
 import {
-  fdePrincipalRepo, fdeProposalRepo, fdeReleaseGateRepo, fdeRequirementLinkRepo, fdeRequirementRepo, fdeRequirementVersionRepo, fdeStageRepo, fdeTaskRepo,
+  fdeBrowserRunRepo, fdePrincipalRepo, fdeProposalRepo, fdeReleaseGateRepo, fdeRequirementLinkRepo, fdeRequirementRepo, fdeRequirementVersionRepo, fdeStageRepo, fdeTaskRepo,
   fdeUseCaseQuestionRepo, fdeUseCaseRepo, fdeVerificationRepo,
 } from '../../repos/fde/index.repo.ts';
 import { AppError } from '../../utils/errors.util.ts';
@@ -419,7 +419,8 @@ export function createUseCases(deps: FdeDeps) {
         const gates = await fdeReleaseGateRepo.listForUseCase(db, u.id);
         const round = (u.build as { round?: number }).round;
         return {
-          requirement: requirementViewOf(r, versions.at(-1)!, links, verifications, round, await currentTests(db, u.id), (await raisedByOf(db, u)).get(r.id)),
+          requirement: requirementViewOf(r, versions.at(-1)!, links, verifications, round, await currentTests(db, u.id), (await raisedByOf(db, u)).get(r.id),
+            undefined, await fdeBrowserRunRepo.listForUseCase(db, u.id)),
           versions: versions.map((x) => ({
             version: x.version, kind: x.kind, statement: x.statement, source: x.source, quote: x.quote, priority: x.priority, concern: x.concern, status: x.status,
             acceptance: criteriaOf(x), change: x.change, reason: x.reason, actor: x.actor, changedBy: x.changedBy, round: x.round, createdAt: x.createdAt,
@@ -454,7 +455,8 @@ export function createUseCases(deps: FdeDeps) {
           const link = applied.filter((l) => l.requirementId === r.id).at(-1)!;
           const v = versions.at(-1)!;
           out.push({
-            requirement: requirementViewOf(r, v, links, verifications, (u.build as { round?: number }).round, await currentTests(db, u.id), (await raisedByOf(db, u)).get(r.id)),
+            requirement: requirementViewOf(r, v, links, verifications, (u.build as { round?: number }).round, await currentTests(db, u.id), (await raisedByOf(db, u)).get(r.id),
+              undefined, await fdeBrowserRunRepo.listForUseCase(db, u.id)),
             useCaseId: u.id, description: u.description, artefactVersion: link.artefactVersion,
             checks: criteriaOf(v).map((c, i) => ({
               criterion: i + 1, statement: c.criterion, check: c.check,

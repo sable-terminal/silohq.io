@@ -28,7 +28,7 @@ import { getManifest } from '../../src/contracts/ontology/manifest.contract.ts';
 import * as uc from '../../src/contracts/fde-orchestrator/useCase.contract.ts';
 import { listNotifications } from '../../src/contracts/notify/notification.contract.ts';
 import { getCron } from '../../src/contracts/scheduler/cron.contract.ts';
-import { getApp } from '../../src/contracts/studio/app.contract.ts';
+import { getApp, listApps } from '../../src/contracts/studio/app.contract.ts';
 import { getPipeline } from '../../src/contracts/workspace/pipeline.contract.ts';
 import { loadConfig } from '../../src/config/index.config.ts';
 import { openDatabases, type Databases } from '../../src/infra/postgres.infra.ts';
@@ -38,6 +38,9 @@ import { createSchedulerService } from '../../src/routes/scheduler/index.route.t
 import { service as studioService } from '../../src/routes/studio/index.route.ts';
 import { createWorkspaceService } from '../../src/routes/workspace/index.route.ts';
 import { createOrchestrator } from '../../src/services/fde-orchestrator/orchestrator.service.ts';
+import type { AppTestResult, AppTestsInput } from '../../src/services/fde-orchestrator/appTests.service.ts';
+import type { AppTestsRun } from '../../src/services/fde-orchestrator/deps.service.ts';
+import type { BrowserRunner } from '../../src/infra/browserRunner.infra.ts';
 import {
   checkPlan, resolveAction, resolveApp, resolveCron, resolveDraft, resolveModel, type ActionSource, type Unmodelled,
 } from '../../src/services/fde-orchestrator/useCaseTasks.service.ts';
@@ -45,6 +48,32 @@ import { CELL_ID } from '../db/fixtures.helper.ts';
 import { uuidv7 } from '../db/harness.helper.ts';
 import { doc, quiet } from './connect.helper.ts';
 import { EXTRA_ROWS, startRecognitionCell, type RecognitionCell } from './recognition.helper.ts';
+
+/**
+ * ENG-628: the cell's browser, stood in for (the real one is operated in app/web/tests/appTests.test.ts): each run's
+ * input kept, the copy it was given read as it stood then, and its outcome scripted, passed unless one is queued.
+ */
+const appTestCalls: AppTestsInput[] = [];
+const copiesSeen: { kind: string; archived: boolean; owner: string; generatedBy: string | null }[] = [];
+const scripted: ('passed' | 'not_shown')[] = [];
+const standInBrowser: BrowserRunner = { kind: 'local', origin: 'http://localhost:1', open: () => Promise.reject(new Error('stood in for')), close: async () => undefined };
+const standInAppTests: AppTestsRun = async (input) => {
+  appTestCalls.push(input);
+  const { rows } = await r.cell.migrate.query<{ kind: string; archived_at: string | null; owner_membership_id: string; generated_by: string | null }>(
+    'select kind, archived_at, owner_membership_id, generated_by from workspace.apps where id = $1', [input.app.appId]);
+  copiesSeen.push({ kind: rows[0]!.kind, archived: rows[0]!.archived_at !== null, owner: rows[0]!.owner_membership_id, generatedBy: rows[0]!.generated_by });
+  const outcome = scripted.shift() ?? 'passed';
+  return {
+    runner: 'local', refusedHosts: [],
+    results: input.tests.map((t): AppTestResult => ({
+      label: t.as.label, roleIds: [...t.as.roleIds], outcome: outcome === 'passed' ? 'passed' : 'failed', failureClass: outcome === 'passed' ? null : 'not_shown',
+      statement: outcome === 'passed' ? 'Everything the test looks for is shown, and nothing was proposed.' : '"Supplier 1" is not on the page.',
+      steps: [{ did: 'Opened the app', outcome: 'done', detail: null, screenshot: 'opened.jpg' },
+        { did: 'Looked for "Supplier 1"', outcome: outcome === 'passed' ? 'done' : 'failed', detail: outcome === 'passed' ? null : 'it is not on the page', screenshot: 'step-01.jpg' }],
+      consoleErrors: [], screenshots: [], trace: null, mutationIds: [],
+    })),
+  };
+};
 
 let r: RecognitionCell;
 let databases: Databases;
@@ -156,7 +185,8 @@ before(async () => {
   databases = openDatabases(config.postgres, 'fde-orchestrator', ['control']);
   services = createServiceClient({ caller: 'fde-orchestrator', http: { ...config.http,
     serviceUrls: Object.fromEntries(Object.entries(r.cell.ports).map(([n, p]) => [n, `http://127.0.0.1:${p}`])) } });
-  orchestrator = createOrchestrator({ databases, services, logger: quiet, cellId: CELL_ID, providerPrice: { inputPerMillion: 3, outputPerMillion: 15 } });
+  orchestrator = createOrchestrator({ databases, services, logger: quiet, cellId: CELL_ID, providerPrice: { inputPerMillion: 3, outputPerMillion: 15 },
+    browser: standInBrowser, appTests: standInAppTests });
   await r.cell.migrate.query('update billing.token_balances set purchased_remaining = 1000 where membership_id = $1', [r.root.membershipId]);
   const engagement = await gateway.call(f.startEngagement, {
     body: { name: 'Restocking', goals: 'Plan restocking from orders', engagementClass: 'enterprise', tokenBudget: 500, providerCostBudget: '25.00', rateLimits: { attemptsPerTask: 1 } },
@@ -682,3 +712,78 @@ describe('from a use case to the object types and links it needs (ENG-612)', () 
   });
 });
 
+describe('the assurance FDE operates what is built in the cell\'s browser (ENG-628)', () => {
+  const TRACKER = { name: 'Supplier ratings', purpose: 'Watch every supplier\'s rating', objectType: 'supplier', columns: ['region', 'rating'], measure: 'rating' };
+
+  test('its app tests run against a copy of the app made for them; a failure goes back as the kind of failure it was, is repaired, then passes', async () => {
+    // Last in the file, after many model calls within the minute: the engagement's rate raised for one more use case.
+    await gateway.call(f.setEngagementLimits, { params: { engagementId }, body: { rateLimits: { modelCallsPerMinute: 600 } } }, asRoot());
+    const described = await gateway.call(uc.describeUseCase, { params: { engagementId }, body: { description: 'Show our planners every supplier with its rating.' } }, r.keyed(r.root));
+    r.modelReplies.push({ summary: 'A tracker of supplier ratings for planners.', gaps: [], questions: [],
+      blocks: [{ block: 'app', purpose: 'watch ratings', uses: ['supplier', 'supplier.rating'] }],
+      requirements: [{ kind: 'objective', statement: 'Planners see every supplier with its rating', source: 'quoted', quote: 'Show our planners every supplier with its rating',
+        priority: 'mandatory', concern: 'business', acceptance: [{ criterion: 'An app shows each supplier with its rating.', check: 'person' }] }] });
+    await step();
+    const id = described.id;
+    assert.equal((await confirmAll(id)).status, 'ready');
+    await gateway.call(uc.buildUseCase, { params: { useCaseId: id } }, asRoot());
+    const asked = r.modelRequests.length;
+    r.modelReplies.push(
+      { ...NOTHING_MISSING, appTests: [
+        { requirement: 'REQ-001', criterion: 1, statement: 'A planner opening it sees Supplier 1 among the suppliers', role: 'member',
+          steps: [{ do: 'see', text: 'Supplier 1' }], expect: 'shown' },
+        // Never as a role that approves, and never as one the organisation does not have.
+        { requirement: 'REQ-001', criterion: 1, statement: 'An administrator sees it', role: 'Super admin', steps: [], expect: 'shown' },
+        { requirement: 'REQ-001', criterion: 1, statement: 'A buyer sees it', role: 'Buyer', steps: [], expect: 'shown' },
+      ] },
+      { apps: [{ ...TRACKER, implements: ['REQ-001'] }] },
+      { apps: [{ ...TRACKER, columns: ['region', 'rating', 'email'], implements: ['REQ-001'] }] });
+    scripted.push('not_shown');
+    const before = appTestCalls.length;
+    const built = await settleTo(id, 'confirming', 'presenting', 'blocked', 'failed');
+    assert.equal(built.status, 'confirming', built.failure ?? '');
+
+    // The assurance FDE was told who it may test as, and which roles approve.
+    const assured = JSON.stringify(r.modelRequests[asked]!.body);
+    assert.match(assured, /The roles/);
+    assert.match(assured, /Super admin \(approving: never tested as\)/);
+    const { rows: tests } = await r.cell.migrate.query<{ kind: string; reference: { role: { name: string }; label: string; expect: string } }>(
+      `select kind, reference from fde.fde_assurance_tests where use_case_id = $1`, [id]);
+    assert.deepEqual(tests.map((t) => [t.kind, t.reference.role.name, t.reference.label, t.reference.expect]), [['app', 'Member', 'member', 'shown']]);
+
+    // Run twice: failed, repaired, passed. Each against a copy made for the test: in no one's list, archived after.
+    const runs = appTestCalls.slice(before);
+    assert.equal(runs.length, 2);
+    assert.deepEqual(runs.map((x) => [x.startedBy, x.app.version, x.tests.length, x.tests[0]!.as.label]),
+      [[r.root.membershipId, 1, 1, 'member'], [r.root.membershipId, 1, 1, 'member']]);
+    assert.deepEqual(copiesSeen.slice(-2), [
+      { kind: 'test_fixture', archived: false, owner: r.root.membershipId, generatedBy: 'ai_fde' },
+      { kind: 'test_fixture', archived: false, owner: r.root.membershipId, generatedBy: 'ai_fde' }]);
+    const { rows: copies } = await r.cell.migrate.query<{ archived_at: string | null }>('select archived_at from workspace.apps where id = any($1::uuid[])',
+      [runs.map((x) => x.app.appId)]);
+    assert.ok(copies.length === 2 && copies.every((c) => c.archived_at !== null), 'each copy archived with its run');
+    for (const filter of ['mine', 'archived'] as const) {
+      const listed = await gateway.call(listApps, { query: { filter } }, asRoot());
+      assert.ok(!listed.apps.some((a) => runs.some((x) => x.app.appId === a.id)), `a copy is in no list (${filter})`);
+    }
+
+    // The builder was told what kind of failure it was, never what the test looked for.
+    const repair = r.modelRequests.slice(asked).map((q) => JSON.stringify(q.body)).find((b) => b.includes('Apps to repair'))!;
+    assert.match(repair, /Supplier ratings was opened in a browser as a person would, and: someone who uses it did not find on it what the person said they need to see/);
+    assert.doesNotMatch(repair, /Supplier 1/, 'never what the test looked for');
+
+    // Each run kept against the exact definition it operated.
+    const { rows: kept } = await r.cell.migrate.query<{ outcome: string; failure_class: string | null; piece: string; definition_hash: string; identity: string; runner: string }>(
+      'select outcome, failure_class, piece, definition_hash, identity, runner from fde.fde_browser_runs where use_case_id = $1 order by ended_at', [id]);
+    assert.deepEqual(kept.map((k) => [k.outcome, k.failure_class, k.piece, k.identity, k.runner]),
+      [['failed', 'not_shown', 'Supplier ratings', 'member', 'local'], ['passed', null, 'Supplier ratings', 'member', 'local']]);
+    assert.ok(kept.every((k) => /^[0-9a-f]{64}$/.test(k.definition_hash)));
+    assert.notEqual(kept[0]!.definition_hash, kept[1]!.definition_hash, 'the repaired app is a different definition');
+
+    // Shown on the requirement: the app test, its latest run, step by step.
+    const test = built.requirements[0]!.tests[0]!;
+    assert.deepEqual([test.kind, test.result, test.run?.outcome, test.run?.role, test.run?.piece], ['app', 'passed', 'passed', 'Member', 'Supplier ratings']);
+    assert.deepEqual(test.run!.steps.map((x) => [x.did, x.outcome]), [['Opened the app', 'done'], ['Looked for "Supplier 1"', 'done']]);
+    assert.equal(test.run!.evidence, false, 'no object storage here: the words are kept, and said so');
+  });
+});

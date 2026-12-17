@@ -35,10 +35,16 @@ export async function startAllowlistProxy(options: {
   port?: number; allowPrivate?: boolean; allowPorts?: readonly number[]; allowHttp?: boolean;
   /** Development: a name a container uses for this machine (host.docker.internal), and the address it is here. */
   hostMap?: Readonly<Record<string, string>>;
+  /**
+   * ENG-628: hosts reached even where they resolve to a private address: the cell's own origin, for its browser runner,
+   * which on a self-managed or air-gapped cell is a private address. Still only for a run that allows the host.
+   */
+  privateHosts?: readonly string[];
 } = {}): Promise<AllowlistProxy> {
   const here = (host: string): string => options.hostMap?.[host] ?? host;
   const runs = new Map<string, Run>();
   const ports = new Set([...PORTS_ALLOWED, ...(options.allowPorts ?? [])]);
+  const ownHosts = new Set((options.privateHosts ?? []).map((h) => h.toLowerCase()));
 
   const who = (request: IncomingMessage): Run | undefined => {
     const header = request.headers['proxy-authorization'];
@@ -54,6 +60,11 @@ export async function startAllowlistProxy(options: {
     // Only tunnels: a plain request through the proxy would carry the tool's traffic in the clear. Development passes one
     // on to an allowed host (a local registry over http).
     const run = options.allowHttp === true ? who(request) : undefined;
+    // A browser sends its credential only once asked for it (ENG-628): asked, as for a tunnel.
+    if (options.allowHttp === true && run === undefined) {
+      response.writeHead(407, { 'proxy-authenticate': 'Basic realm="silo-setup"', 'content-length': '0' }).end();
+      return;
+    }
     let target: URL | undefined;
     try {
       target = run === undefined ? undefined : new URL(request.url ?? '');
@@ -101,7 +112,7 @@ export async function startAllowlistProxy(options: {
       } catch {
         return refuse(502, 'Bad Gateway');
       }
-      if (!options.allowPrivate && isPrivateAddress(address)) {
+      if (!options.allowPrivate && isPrivateAddress(address) && !ownHosts.has(host)) {
         run.refused.add(host);
         return refuse(403, 'Forbidden');
       }

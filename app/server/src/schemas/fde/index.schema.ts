@@ -2,6 +2,7 @@
 // Import schemas from here rather than file by file.
 
 export * from './fdeAssuranceTest.schema.ts';
+export * from './fdeBrowserRun.schema.ts';
 export * from './fdeConfirmationParticipant.schema.ts';
 export * from './fdeConfirmationSession.schema.ts';
 export * from './fdeDepthReview.schema.ts';

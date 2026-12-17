@@ -15,7 +15,7 @@ export interface FdeAssuranceTest {
   requirementId: string;
   requirementVersion: number;
   criterion: number;
-  kind: 'known_answer';
+  kind: 'known_answer' | 'app';
   statement: string;
   reference: JsonValue;
   tolerance: string;
@@ -33,7 +33,7 @@ export interface NewFdeAssuranceTest {
   requirementId: string;
   requirementVersion: number;
   criterion: number;
-  kind: 'known_answer';
+  kind: 'known_answer' | 'app';
   statement: string;
   reference: JsonValue;
   tolerance?: string;

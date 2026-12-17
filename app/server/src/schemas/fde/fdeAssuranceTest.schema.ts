@@ -13,7 +13,7 @@ const columns = {
   requirementId: column.uuid(),
   requirementVersion: column.int4(),
   criterion: column.int4({ gte: 1, lte: 10 }),
-  kind: z.enum(['known_answer']),
+  kind: z.enum(['known_answer', 'app']),
   statement: column.text({ nonBlank: true }),
   reference: column.json({ type: 'object' }),
   tolerance: column.numeric({ gte: 0 }),

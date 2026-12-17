@@ -16,10 +16,10 @@ import { createHash } from 'node:crypto';
 import type { RequirementView, UseCaseView } from '../../contracts/fde-orchestrator/useCase.contract.ts';
 import type { Queryable } from '../../infra/postgres.infra.ts';
 import type {
-  FdeAssuranceTest, FdeReleaseGate, FdeRequirement, FdeRequirementLink, FdeRequirementVersion, FdeUseCase, FdeVerification,
+  FdeAssuranceTest, FdeBrowserRun, FdeReleaseGate, FdeRequirement, FdeRequirementLink, FdeRequirementVersion, FdeUseCase, FdeVerification,
 } from '../../models/fde/index.model.ts';
 import {
-  fdeAssuranceTestRepo, fdeDepthReviewRepo, fdePrincipalRepo, fdeReleaseGateRepo, fdeRequirementLinkRepo, fdeRequirementRepo,
+  fdeAssuranceTestRepo, fdeBrowserRunRepo, fdeDepthReviewRepo, fdePrincipalRepo, fdeReleaseGateRepo, fdeRequirementLinkRepo, fdeRequirementRepo,
   fdeRequirementVersionRepo, fdeUseCaseQuestionRepo, fdeUseCaseRepo, fdeVerificationRepo,
 } from '../../repos/fde/index.repo.ts';
 import { uuidv7 } from '../../utils/id.util.ts';
@@ -389,7 +389,7 @@ const gateBlockers = (g: FdeReleaseGate): UseCaseView['gate'] => ({
 
 export function requirementViewOf(r: FdeRequirement, v: Version, links: readonly FdeRequirementLink[], verifications: readonly FdeVerification[],
   round: number | undefined, tests: readonly FdeAssuranceTest[] = [], raisedBy: RequirementView['raisedBy'] = 'engineering',
-  ordinals: ReadonlyMap<string, number> = new Map()): RequirementView {
+  ordinals: ReadonlyMap<string, number> = new Map(), runs: readonly FdeBrowserRun[] = []): RequirementView {
   const got = round === undefined ? new Map<string, FdeVerification>() : decisionsOf(verifications.filter((x) => x.round === round), r.id);
   const made = links.filter((l) => l.requirementId === r.id && l.kind === 'implemented_by' && l.round === round);
   const mine = tests.filter((t) => t.requirementId === r.id);
@@ -404,8 +404,20 @@ export function requirementViewOf(r: FdeRequirement, v: Version, links: readonly
     }),
     tests: mine.map((t) => {
       const verdict = fresh ? got.get(`${t.criterion}:test:${t.id}`) : undefined;
-      const cls = (verdict?.detail as { class?: string } | undefined)?.class;
-      return { id: t.id, criterion: t.criterion, statement: t.statement, result: verdict?.result ?? null, why: verdict?.result === 'failed' && cls ? CLASS_WORDS[cls] ?? cls : null };
+      const detail = verdict?.detail as { class?: string; statement?: string } | undefined;
+      const cls = detail?.class;
+      // ENG-628: an app test's latest run in this round, newest first.
+      const run = t.kind === 'app' && fresh ? runs.find((x) => x.testId === t.id && x.round === round) : undefined;
+      return {
+        id: t.id, criterion: t.criterion, statement: t.statement, result: verdict?.result ?? null, kind: t.kind,
+        why: verdict?.result === 'failed' ? detail?.statement ?? (cls ? CLASS_WORDS[cls] ?? cls : null) : null,
+        run: run === undefined ? null : {
+          outcome: run.outcome, statement: run.statement, role: (t.reference as { role?: { name?: string } }).role?.name ?? null, piece: run.piece,
+          steps: (run.steps as unknown as { did: string; outcome: 'done' | 'failed' | 'refused' | 'skipped'; detail: string | null }[])
+            .map((x) => ({ did: x.did, outcome: x.outcome, detail: x.detail })),
+          consoleErrors: (run.consoleErrors as unknown as unknown[]).length, evidence: run.evidenceKept, at: run.endedAt,
+        },
+      };
     }),
     // In the order the questions were asked.
     decisions: links.filter((l) => l.requirementId === r.id && l.kind === 'decision').map((l) => l.questionId!)
@@ -435,8 +447,9 @@ export async function contractView(db: Queryable, u: FdeUseCase): Promise<Pick<U
   const review = await fdeDepthReviewRepo.latestFor(db, u.id);
   const refs = new Map(requirements.map((r) => [r.id, refOf(r.ref)]));
   const ordinals = new Map((await fdeUseCaseQuestionRepo.listForUseCase(db, u.id)).map((q) => [q.id, q.ordinal]));
+  const runs = await fdeBrowserRunRepo.listForUseCase(db, u.id);
   return {
-    requirements: requirements.map((r) => requirementViewOf(r, latest.get(r.id)!, links, verifications, round, tests, raised.get(r.id) ?? 'engineering', ordinals)),
+    requirements: requirements.map((r) => requirementViewOf(r, latest.get(r.id)!, links, verifications, round, tests, raised.get(r.id) ?? 'engineering', ordinals, runs)),
     gate: gate === undefined ? null : gateBlockers(gate),
     depth: review === undefined ? null : {
       dimensions: review.dimensions as unknown as NonNullable<UseCaseView['depth']>['dimensions'],

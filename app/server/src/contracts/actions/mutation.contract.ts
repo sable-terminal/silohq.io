@@ -369,6 +369,29 @@ export const listMutations = defineContract({
 });
 
 /**
+ * ENG-628: what a browser run's test identities proposed since it started, for its effect checks. Each proposal's
+ * Action type and status, and whether its proposed values hold each text the test entered (compared here, never
+ * returned: a record value does not leave actions for this).
+ */
+export const listTestProposals = defineContract({
+  service: 'actions', name: 'listTestProposals', method: 'POST', path: '/v1/test-proposals/queries', callers: ['fde-orchestrator'],
+  context: 'organisation', idempotency: 'none',
+  body: z.strictObject({
+    membershipIds: z.array(z.uuid()).min(1).max(6),
+    since: z.iso.datetime({ offset: true }),
+    containing: z.array(z.string().max(1_000)).max(20).default([]),
+  }),
+  response: z.object({
+    proposals: z.array(z.object({
+      id: z.uuid(), membershipId: z.uuid(), actionTypeId: z.uuid(), status: z.enum(MUTATION_STATUSES), createdAt: z.string(),
+      /** For each text given, in order: whether the proposal's values hold it. */
+      contains: z.array(z.boolean()),
+    })),
+  }),
+  maxBodyBytes: 32 * 1024,
+});
+
+/**
  * Executes an approved mutation (spec 45.1). Where execution is not separated, the approvals
  * service calls this as the final approver; where it is, a holder of mutation.execute who is
  * not the proposer does. Answered at once; the writes continue, and the mutation's status and

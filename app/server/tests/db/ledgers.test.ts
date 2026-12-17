@@ -158,6 +158,74 @@ describe('service principals never authorise', () => {
   });
 });
 
+describe('a browser run\'s test identities (ENG-628)', () => {
+  /** A test identity as auth makes one: a user no one signs in as, a membership, its row, and (optionally) its roles. */
+  const createTestMember = async (label: string, roleIds: string[] = []): Promise<{ membershipId: string; userId: string }> => {
+    const userId = uuidv7();
+    const membershipId = uuidv7();
+    await inTx(auth, { userId, orgId: orgA }, async () => {
+      await auth.query(`insert into iam.users (id, first_name, last_name, email, sso_only) values ($1, 'Test', $2, $3, true)`,
+        [userId, label, `test-${label}-${userId.slice(-8)}@cell.silo.invalid`]);
+      await auth.query(`insert into iam.memberships (id, user_id, organisation_id, status, joined_at) values ($1, $2, $3, 'active', now())`, [membershipId, userId, orgA]);
+      await auth.query(`insert into iam.test_members (id, organisation_id, membership_id, user_id, run_id, label, started_by, expires_at)
+                        values ($1, $2, $3, $4, $5, $6, $7, now() + interval '30 minutes')`, [uuidv7(), orgA, membershipId, userId, uuidv7(), label, memberA]);
+      if (roleIds.length > 0) await auth.query('select iam.grant_test_member_roles($1, $2, $3::uuid[])', [orgA, membershipId, roleIds]);
+    });
+    return { membershipId, userId };
+  };
+  const role = async (name: string, permissions: string[]): Promise<string> => {
+    const id = uuidv7();
+    await inTx(app, { orgId: orgA }, async () => {
+      await app.query(`insert into iam.roles (id, organisation_id, name) values ($1, $2, $3)`, [id, orgA, name]);
+      for (const p of permissions) await app.query(`insert into iam.role_permissions (organisation_id, role_id, permission_id) values ($1, $2, $3)`, [orgA, id, p]);
+    });
+    return id;
+  };
+
+  test('never given a role that authorises, by auth or by anyone, and a role one holds never gains a permission that does', async () => {
+    const approver = await role('Test approver', ['mutation.approve']);
+    await assert.rejects(createTestMember('approver', [approver]), /a test identity never holds a role that authorises/);
+    const reader = await role('Test reader', ['query.compile']);
+    const { membershipId } = await createTestMember('reader', [reader]);
+    // Even past every delegation rule (as the migration role): the database refuses it at commit.
+    await assert.rejects(inTx(migrate, { orgId: orgA }, async () => {
+      await migrate.query('set local role silo_migrate');
+      await migrate.query(`insert into iam.role_assignments (id, organisation_id, membership_id, role_id, granted_by) values ($1, $2, $3, $4, $5)`,
+        [uuidv7(), orgA, membershipId, approver, memberA]);
+    }), /a test identity never holds a role that authorises/);
+    await assert.rejects(inTx(app, { orgId: orgA }, () => app.query(
+      `insert into iam.role_permissions (organisation_id, role_id, permission_id) values ($1, $2, 'mutation.approve')`, [orgA, reader])),
+      /a test identity never holds a role that authorises/);
+  });
+
+  test('roles are given this way to a live test identity only, once; ended, its roles are revoked and its membership removed', async () => {
+    const reader = await role('Run reader', ['query.compile']);
+    await assert.rejects(inTx(auth, { orgId: orgA }, () => auth.query('select iam.grant_test_member_roles($1, $2, $3::uuid[])', [orgA, memberA, [reader]])),
+      /only a live test identity is granted so/);
+    const { membershipId } = await createTestMember('ended', [reader]);
+    await assert.rejects(inTx(auth, { orgId: orgA }, () => auth.query('select iam.grant_test_member_roles($1, $2, $3::uuid[])', [orgA, membershipId, [reader]])),
+      /granted its roles once/);
+    const ended = await inTx(auth, { orgId: orgA }, () => auth.query('select iam.end_test_member($1, $2) as ended', [orgA, membershipId]));
+    assert.equal(ended.rows[0].ended, true);
+    const state = await migrate.query(
+      `select m.status, t.ended_at is not null as ended, (select count(*)::int from iam.role_assignments a where a.membership_id = m.id and a.revoked_at is null) as live
+         from iam.memberships m join iam.test_members t on t.membership_id = m.id where m.id = $1`, [membershipId]);
+    assert.deepEqual(state.rows[0], { status: 'removed', ended: true, live: 0 });
+    const again = await inTx(auth, { orgId: orgA }, () => auth.query('select iam.end_test_member($1, $2) as ended', [orgA, membershipId]));
+    assert.equal(again.rows[0].ended, false, 'ending one already ended changes nothing');
+    // What it was is kept, never changed.
+    await assert.rejects(migrate.query(`update iam.test_members set label = 'other' where membership_id = $1`, [membershipId]), /cannot be changed/);
+  });
+
+  test('a test identity is a yes or no to other schemas, and never one of the organisation\'s people', async () => {
+    const { membershipId } = await createTestMember('person');
+    const asked = await inTx(app, { orgId: orgA }, () => app.query('select iam.is_test_member($1, $2) as yes, iam.is_test_member($1, $3) as no', [orgA, membershipId, memberA]));
+    assert.deepEqual(asked.rows[0], { yes: true, no: false });
+    await assert.rejects(app.query(`update iam.test_members set ended_at = now() where membership_id = $1`, [membershipId]), /permission denied/,
+      'services read it; only auth ends one');
+  });
+});
+
 describe('scope tree', () => {
   test('a move carries its descendants, and a scope cannot move under its own descendant', async () => {
     const ids = { type: uuidv7(), r1: uuidv7(), c: uuidv7(), g: uuidv7(), r2: uuidv7() };

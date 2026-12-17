@@ -61,7 +61,7 @@ export const sessionKeys = defineKeyspace({
     /** When MFA was satisfied (spec 55.4); absent until then. */
     mfaSatisfiedAt: hashField.timestamp().optional(),
     /** How the person signed in (iam.sessions.auth_method); absent for sessions written before SSO, which were password. */
-    authMethod: z.enum(['password', 'sso', 'synthetic']).optional(),
+    authMethod: z.enum(['password', 'sso', 'synthetic', 'test']).optional(),
   }),
   // The idle timeout is at most 24 hours (security config), so the TTL is too.
   ttlSeconds: { max: DAY },

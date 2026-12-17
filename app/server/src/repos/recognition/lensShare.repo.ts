@@ -70,7 +70,7 @@ export const lensShareRepo = {
 
   /** The organisation's active members, bounded: for coverage of an organisation-wide share. */
   async activeMembers(db: Queryable, limit: number): Promise<string[]> {
-    const { rows } = await db.query(`select id from iam.memberships where status = 'active' order by id limit $1`, [limit]);
+    const { rows } = await db.query(`select m.id from iam.memberships m where m.status = 'active' and not exists (select 1 from iam.test_members t where t.organisation_id = m.organisation_id and t.membership_id = m.id) order by m.id limit $1`, [limit]);
     return rows.map((r) => (r as { id: string }).id);
   },
 };

@@ -11,7 +11,7 @@ export interface App {
   name: string;
   /** The tooltip. */
   description: string | null;
-  kind: 'app' | 'object_view_layout';
+  kind: 'app' | 'object_view_layout' | 'test_fixture';
   visibility: 'private' | 'shared' | 'published';
   /** Latest published version. The service checks it belongs to this app and is published. */
   currentVersionId: string | null;
@@ -32,7 +32,7 @@ export interface NewApp {
   ownerMembershipId: string;
   name: string;
   description?: string | null;
-  kind: 'app' | 'object_view_layout';
+  kind: 'app' | 'object_view_layout' | 'test_fixture';
   visibility?: 'private' | 'shared' | 'published';
   currentVersionId?: string | null;
   generatedBy?: 'ai_fde' | 'ai_builder' | null;

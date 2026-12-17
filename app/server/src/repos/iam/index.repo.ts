@@ -32,5 +32,6 @@ export * from './servicePrincipal.repo.ts';
 export * from './servicePrincipalRole.repo.ts';
 export * from './session.repo.ts';
 export * from './signup.repo.ts';
+export * from './testMember.repo.ts';
 export * from './user.repo.ts';
 export * from './userIdentity.repo.ts';

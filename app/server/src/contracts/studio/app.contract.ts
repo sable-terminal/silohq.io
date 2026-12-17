@@ -60,7 +60,8 @@ export const appView = z.object({
   id: z.uuid(),
   name: z.string(),
   description: z.string().nullable(),
-  kind: z.enum(['app', 'object_view_layout']),
+  /** test_fixture (ENG-628): a copy a browser run operates, seen only by its test identities. */
+  kind: z.enum(['app', 'object_view_layout', 'test_fixture']),
   visibility: z.enum(['private', 'shared', 'published']),
   ownerMembershipId: z.uuid(),
   currentVersionId: z.uuid().nullable(),
@@ -161,6 +162,26 @@ export const previewApp = defineContract({
   maxBodyBytes: 1024 * 1024,
 });
 export type AppPreview = z.infer<typeof previewApp.response>;
+
+/**
+ * ENG-628: a copy of an app an AI FDE built and no one has yet accepted, for the cell's browser to operate before anyone
+ * is shown it: owned by the member the use case is for, marked as generated, in no list, reached only by that run's
+ * test identities (as the version they were made for), archived with the run. Refused when it does not validate.
+ */
+export const createAppTestFixture = defineContract({
+  service: 'studio', name: 'createAppTestFixture', method: 'POST', path: '/v1/studio/app-test-fixtures', callers: ['fde-orchestrator'],
+  context: 'organisation', idempotency: 'none',
+  body: z.strictObject({ name: z.string().trim().min(1).max(200), definition: z.record(z.string(), z.json()), ownerMembershipId: z.uuid() }),
+  response: z.object({ appId: z.uuid(), version: z.int().min(1), findings: z.array(validationFinding) }),
+  status: 201,
+  maxBodyBytes: 1024 * 1024,
+});
+
+export const archiveAppTestFixture = defineContract({
+  service: 'studio', name: 'archiveAppTestFixture', method: 'POST', path: '/v1/studio/app-test-fixtures/:appId/archive', callers: ['fde-orchestrator'],
+  context: 'organisation', idempotency: 'none', params: appParams,
+  response: z.object({ archived: z.boolean() }),
+});
 
 export const listApps = defineContract({
   service: 'studio', name: 'listApps', method: 'GET', path: '/v1/studio/apps', callers: CALLERS,

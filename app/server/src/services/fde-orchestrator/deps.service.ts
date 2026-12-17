@@ -5,11 +5,14 @@ import { auditEventMessage, type AuditActor } from '../../contracts/audit/auditE
 import type { EngagementView, ProposalView, RateLimits } from '../../contracts/fde-orchestrator/engagement.contract.ts';
 import type { FdeEvent, FdeRole, ProposalKind } from '../../contracts/fde-orchestrator/events.contract.ts';
 import type { HandlerContext } from '../../infra/http.infra.ts';
+import type { BrowserRunner } from '../../infra/browserRunner.infra.ts';
 import type { Logger } from '../../infra/logger.infra.ts';
+import type { ObjectStore } from '../../infra/objectStorage.infra.ts';
 import type { Databases, Queryable, RequestContext } from '../../infra/postgres.infra.ts';
 import type { ServiceClient } from '../../infra/serviceClient.infra.ts';
 import type { FdeEngagement, FdeProposal, FdeStage } from '../../models/fde/index.model.ts';
 import { outboxRepo } from '../../repos/platform/index.repo.ts';
+import type { AppTestResult, AppTestsInput } from './appTests.service.ts';
 import { uuidv7 } from '../../utils/id.util.ts';
 
 export type Context = Pick<HandlerContext, 'request' | 'correlationId'>;
@@ -22,7 +25,16 @@ export interface FdeDeps {
   /** Pounds per million provider tokens, input and output, for provider cost (52.6); 0 when not configured. */
   providerPrice: { inputPerMillion: number; outputPerMillion: number };
   now?: () => Date;
+  /** ENG-628: the cell's browser, for the assurance FDE's app tests; undefined where the cell runs none (no app test is written). */
+  browser?: BrowserRunner | undefined;
+  /** ENG-628: where an app test's evidence is kept (screenshots and a trace); undefined keeps the run's words only. */
+  objects?: ObjectStore | undefined;
+  /** ENG-628: how app tests run; the cell's browser by default (appTests.service.ts), a stand-in in tests. */
+  appTests?: AppTestsRun | undefined;
 }
+
+/** Runs app tests against one app version and ends everything they made (appTests.service.ts's runAppTests, bound). */
+export type AppTestsRun = (input: AppTestsInput) => Promise<{ results: AppTestResult[]; refusedHosts: string[]; runner: BrowserRunner['kind'] }>;
 
 export const nowOf = (deps: Pick<FdeDeps, 'now'>): Date => deps.now?.() ?? new Date();
 

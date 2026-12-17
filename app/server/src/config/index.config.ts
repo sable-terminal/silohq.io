@@ -35,6 +35,7 @@ import { loadWebSearchConfig, type WebSearchConfig } from './webSearch.config.ts
 import { loadComputeConfig, type ComputeConfig } from './compute.config.ts';
 import { loadSandboxConfig, SANDBOX_SERVICES, type SandboxConfig } from './sandbox.config.ts';
 import { loadSetupConfig, type SetupConfig } from './setup.config.ts';
+import { loadBrowserConfig, type BrowserConfig } from './browser.config.ts';
 import { loadPostgresConfig, type PostgresConfig } from './postgres.config.ts';
 import { loadRedisConfig, type RedisConfig } from './redis.config.ts';
 import { loadSecurityConfig, type SecurityConfig } from './security.config.ts';
@@ -71,6 +72,8 @@ export interface Config {
   webSearch: WebSearchConfig | undefined;
   /** D432: the throwaway environment a provider's own tool runs in, to set up what a connection needs; off unless configured. */
   setup: SetupConfig | undefined;
+  /** ENG-628: the browser the cell runs to operate the apps Silo generates before delivery; off unless configured. */
+  browser: BrowserConfig | undefined;
   /** ENG-629: where sandboxed code runs; without a runner URL, each process's own child runner (never in production). */
   sandbox: SandboxConfig;
   /** ENG-624: the container tier, for Python with the approved libraries and compiled languages; off unless configured. */
@@ -140,6 +143,7 @@ export function loadConfig(env: Env = process.env): Config {
   const security = loadSecurityConfig(env, problems);
   const connect = loadConnectConfig(env, problems);
   const gateway = loadGatewayConfig(env, problems);
+  const browser = loadBrowserConfig(env, problems, service?.environment === 'production', gateway?.publicOrigin);
   const globalTier = loadGlobalTierConfig(env, problems);
   const executorBounds = loadExecutorBounds(env, problems);
   const notify = loadNotifyConfig(env, problems);
@@ -161,7 +165,7 @@ export function loadConfig(env: Env = process.env): Config {
   }
   const config: Config = {
     environment: service.environment, service: service.service, hosted: service.hosted, release: service.release, cell, http, postgres,
-    redis, bus, kms, objectStorage, bigQuery, model, payments, webSearch, setup, sandbox, compute, compile, conformance, telemetry, security, gateway, globalTier, executorBounds, limits: LIMITS,
+    redis, bus, kms, objectStorage, bigQuery, model, payments, webSearch, setup, browser, sandbox, compute, compile, conformance, telemetry, security, gateway, globalTier, executorBounds, limits: LIMITS,
     notify, maintenance, catalogue,
     // When undefined their problems are listed and the load is refused below.
     scheduler: scheduler ?? { tickMs: 15_000, batch: 50, minIntervalMinutes: 15, concurrency: 4 },

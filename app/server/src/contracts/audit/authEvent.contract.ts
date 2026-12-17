@@ -30,6 +30,8 @@ export const AUTH_EVENTS = [
   'invitation_revoked', 'invitation_resent',
   // The organisation's sign-in rules changed: second factor, single sign-on, session time-outs (the UI walkthrough).
   'sign_in_rules_changed',
+  // ENG-628: a browser run's test identities made, each with its roles and session, and ended with the run.
+  'test_identities_started', 'test_identities_ended',
 ] as const;
 
 export const authEventMessage = {

@@ -1,7 +1,7 @@
 // studio's endpoints: contracts to the services, nothing more.
 
 import type {
-  approveVersion, archiveApp, copyApp, createApp, getApp, getAppVersion, listApps, listAppShares, listTemplates, openApp, previewApp, publishToScope, runAppVariable, evaluateAppExpressions, appChartSteps,
+  approveVersion, archiveApp, archiveAppTestFixture, copyApp, createApp, createAppTestFixture, getApp, getAppVersion, listApps, listAppShares, listTemplates, openApp, previewApp, publishToScope, runAppVariable, evaluateAppExpressions, appChartSteps,
   returnVersion, revokeAppShare, rollbackApp, saveDraft, shareApp, submitForReview, withdrawPublication, listPublications,
   abandonAppBranch, compareAppVersions, listAppBranches, mergeAppBranch, openAppBranch, saveAppBranchDraft,
   listAppReleases, promoteAppRelease, rollBackAppRelease, exportAppPackage, importAppPackage,
@@ -142,6 +142,8 @@ export function studioController(deps: StudioDeps) {
       handle: (input, ctx) => sharing.withdraw(deps, ctx, input.params.appId, input.params.publicationId),
     } satisfies RouteHandlers<typeof withdrawPublication>,
     previewApp: { handle: (input, ctx) => runtime.preview(deps, ctx, input.body) } satisfies RouteHandlers<typeof previewApp>,
+    createAppTestFixture: { handle: (input, ctx) => apps.createTestFixture(deps, ctx, input.body) } satisfies RouteHandlers<typeof createAppTestFixture>,
+    archiveAppTestFixture: { handle: (input, ctx) => apps.archiveTestFixture(deps, ctx, input.params.appId) } satisfies RouteHandlers<typeof archiveAppTestFixture>,
     createObjectViewLayout: {
       handle: (input, ctx) => layouts.createLayout(deps, ctx, input.body),
       resultRef: (out) => out.app.id,

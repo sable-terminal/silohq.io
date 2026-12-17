@@ -18,7 +18,7 @@ const columns = {
   revokedAt: column.timestamptz().nullable(),
   ipHash: column.bytes({ minBytes: 32, maxBytes: 32 }).nullable(),
   userAgentHash: column.bytes({ minBytes: 32, maxBytes: 32 }).nullable(),
-  authMethod: z.enum(['password', 'sso', 'agent', 'synthetic']),
+  authMethod: z.enum(['password', 'sso', 'agent', 'synthetic', 'test']),
   mfaSatisfiedAt: column.timestamptz().nullable(),
   identityProviderId: column.uuid().nullable(),
   ssoSessionIndex: column.text({ maxChars: 512 }).nullable(),

@@ -36,8 +36,11 @@ export const sessionView = z.object({
   userId: z.uuid(),
   organisationId: z.uuid(),
   membershipId: z.uuid(),
-  /** synthetic: a member of the cell's synthetic organisation, minted for the Fleet agent's release tests (spec 11.2). */
-  authMethod: z.enum(['password', 'sso', 'synthetic']),
+  /**
+   * synthetic: a member of the cell's synthetic organisation, minted for the Fleet agent's release tests (spec 11.2).
+   * test: a browser run's test identity, minted for the cell's browser runner (ENG-628).
+   */
+  authMethod: z.enum(['password', 'sso', 'synthetic', 'test']),
   mfa: mfaState,
   idleExpiresAt: timestamp,
   absoluteExpiresAt: timestamp,

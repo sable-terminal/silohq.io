@@ -287,6 +287,36 @@ export async function openManifestValues(deps: WriteBackDeps, ctx: Context, muta
   return (await openValues(deps, ctx, [{ binding: bindings.mutation(mutation.id, 'manifest_values'), sealed: mutation.manifestValues }]))[0] as Record<string, unknown>;
 }
 
+/**
+ * ENG-628: what a browser run's test identities proposed since it started, for its effect checks: each proposal's Action
+ * type and status, and whether its proposed values hold each text the test entered. The values themselves stay here:
+ * read as the identity that proposed them (their proposer), compared, and never returned.
+ */
+export async function proposalsBy(deps: WriteBackDeps, ctx: Context, input: { membershipIds: readonly string[]; since: string; containing: readonly string[] })
+  : Promise<{ id: string; membershipId: string; actionTypeId: string; status: Mutation['status']; createdAt: string; contains: boolean[] }[]> {
+  const organisationId = ctx.request.organisationId!;
+  const found = await inTransaction(deps.databases.pool('control'), { organisationId }, async (db) => {
+    const listed = await mutationRepo.proposedBy(db, input.membershipIds, input.since, 50);
+    const rows: { listed: (typeof listed)[number]; mutation: Mutation | undefined }[] = [];
+    for (const l of listed) rows.push({ listed: l, mutation: await mutationRepo.findById(db, l.id) });
+    return rows;
+  }, { readOnly: true });
+  const out = [];
+  for (const { listed, mutation } of found) {
+    let contains = input.containing.map(() => false);
+    if (mutation !== undefined && input.containing.length > 0) {
+      const preview = await openPreview(deps, { ...ctx, request: { organisationId, membershipId: listed.proposerMembershipId } }, mutation).catch(() => null);
+      const values = (preview?.rows ?? []).flatMap((r) => (r.proposedAbsent ? [] : [r.proposed])).map((v) => (typeof v === 'string' ? v : JSON.stringify(v)).trim().toLowerCase());
+      contains = input.containing.map((text) => {
+        const want = text.trim().toLowerCase();
+        return values.some((v) => v === want || v === JSON.stringify(want) || (want !== '' && v.includes(want)));
+      });
+    }
+    out.push({ id: listed.id, membershipId: listed.proposerMembershipId, actionTypeId: listed.actionTypeId, status: listed.status, createdAt: listed.createdAt, contains });
+  }
+  return out;
+}
+
 /** Whether this member may read the mutation's values: its proposer (a Cron's authorising member), or a holder of mutation.approve. */
 export async function mayReadValues(deps: WriteBackDeps, ctx: Context, mutation: Mutation): Promise<boolean> {
   if (ctx.request.membershipId !== undefined && ctx.request.membershipId === (mutation.proposerMembershipId ?? mutation.authorisingMembershipId)) return true;

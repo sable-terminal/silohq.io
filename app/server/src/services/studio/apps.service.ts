@@ -20,7 +20,7 @@ import { inTransaction, type Queryable } from '../../infra/postgres.infra.ts';
 import type { App } from '../../models/workspace/app.model.ts';
 import type { AppVersion } from '../../models/workspace/appVersion.model.ts';
 import { resourceMarkingRepo } from '../../repos/gov/index.repo.ts';
-import { objectTypeMarkingRepo } from '../../repos/iam/index.repo.ts';
+import { objectTypeMarkingRepo, testMemberRepo } from '../../repos/iam/index.repo.ts';
 import { appPublicationRepo, appReferenceRepo, appRepo, appShareRepo, appVersionRepo, objectViewLayoutRepo } from '../../repos/workspace/index.repo.ts';
 import { sha256 } from '../../utils/crypto.util.ts';
 import { AppError, isAppError } from '../../utils/errors.util.ts';
@@ -45,7 +45,12 @@ const granteeOf = (share: { membershipId: string | null; scopeId: string | null 
 
 /** What a member holds on an app now, or undefined. */
 export async function accessTo(db: Queryable, app: App, membershipId: string): Promise<Held | undefined> {
+  // ENG-628: a copy made for a browser run is reached by that run's test identities alone, not even its owner; and a
+  // test identity reaches the one app its run names and nothing else of Studio's (runtime.service.ts opens its version).
+  if (app.kind === 'test_fixture') return (await testedVersion(db, app.id, membershipId)) === undefined ? undefined : 'run';
   if (app.ownerMembershipId === membershipId) return 'owner';
+  const tested = await testMemberRepo.subjectOf(db, membershipId);
+  if (tested !== undefined) return tested.appId === app.id && app.archivedAt === null ? 'run' : undefined;
   if (app.archivedAt !== null) return undefined;
   let best: AppAccess | undefined;
   const shares = await appShareRepo.liveReaching(db, app.id, membershipId);
@@ -62,6 +67,12 @@ export async function accessTo(db: Queryable, app: App, membershipId: string): P
 }
 
 export const canEdit = (held: Held | undefined): boolean => held === 'owner' || held === 'edit';
+
+/** ENG-628: the version of this app a browser run's test identity may open, where the membership is one and the run names it. */
+export async function testedVersion(db: Queryable, appId: string, membershipId: string): Promise<number | undefined> {
+  const tested = await testMemberRepo.subjectOf(db, membershipId);
+  return tested?.appId === appId ? tested.appVersion : undefined;
+}
 
 export function versionView(v: AppVersion): AppVersionView {
   return {
@@ -198,6 +209,37 @@ export async function create(deps: StudioDeps, ctx: Context, input: CreateInput)
   const manifest = await mainManifest(deps, ctx);
   const definition = input.template === undefined ? skeleton(input.name, manifest) : instantiate(input.template.name, input.template.bindings, manifest);
   return insertApp(deps, ctx, me, { ...input, definition: definition as Record<string, unknown> });
+}
+
+/**
+ * ENG-628: a copy of an app an AI FDE built and no one has yet accepted, for the cell's browser to operate before anyone
+ * is shown it. Owned by the member the use case is for (an app is always a person's, 35.10), marked as generated, in no
+ * list, reached only by the run's test identities (accessTo), and archived when the run ends. Validated as any draft:
+ * its findings come back, and one that does not validate is not made.
+ */
+export async function createTestFixture(deps: StudioDeps, ctx: Context, input: { name: string; definition: Record<string, unknown>; ownerMembershipId: string })
+  : Promise<{ appId: string; version: number; findings: AppVersionView['findings'] }> {
+  const organisationId = ctx.request.organisationId!;
+  const owner: Member = { organisationId, membershipId: input.ownerMembershipId, request: { organisationId, membershipId: input.ownerMembershipId } };
+  const made = await insertApp(deps, { ...ctx, request: owner.request }, owner, {
+    name: input.name, requireFullClearance: false, generatedBy: 'ai_fde', kind: 'test_fixture', definition: input.definition,
+  });
+  if (made.draft.findings.length > 0) {
+    await archiveTestFixture(deps, ctx, made.app.id);
+    throw new AppError('validation', `the app does not validate: ${made.draft.findings.map((f) => (f as { message?: string }).message ?? 'a finding').slice(0, 3).join('; ')}`,
+      { code: 'studio.fixture_invalid', details: { findings: made.draft.findings.length } });
+  }
+  return { appId: made.app.id, version: made.draft.version, findings: made.draft.findings };
+}
+
+/** ENG-628: the run's copy archived with the run; one already archived, or not a copy, is left as it is. */
+export async function archiveTestFixture(deps: StudioDeps, ctx: Context, appId: string): Promise<{ archived: boolean }> {
+  return inTransaction(deps.databases.pool('control'), { organisationId: ctx.request.organisationId! }, async (db) => {
+    const app = await appRepo.findForUpdate(db, appId);
+    if (app === undefined || app.kind !== 'test_fixture' || app.archivedAt !== null) return { archived: false };
+    await appRepo.update(db, appId, { archivedAt: new Date().toISOString() });
+    return { archived: true };
+  });
 }
 
 export async function read(deps: StudioDeps, ctx: Context, appId: string): Promise<{ app: AppView; versions: Omit<AppVersionView, 'definition'>[] }> {

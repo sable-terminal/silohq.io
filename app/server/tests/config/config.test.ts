@@ -166,6 +166,26 @@ describe('configuration', () => {
       SETUP_IMAGE: `node@sha256:${'a'.repeat(64)}` }).filter((p) => p.startsWith('SETUP_')), []);
   });
 
+  test('ENG-628: the browser runner is off unless configured, runs air-gapped too (it reaches only the cell), and in production only in pods, pinned, over HTTPS', () => {
+    assert.equal(loadConfig(base).browser, undefined);
+    const local = loadConfig({ ...base, BROWSER_RUNNER: 'local', BROWSER_ORIGIN: 'http://localhost:4000' }).browser;
+    assert.deepEqual([local?.kind, local?.origin, local?.proxyHost], ['local', 'http://localhost:4000', '127.0.0.1']);
+    const docker = loadConfig({ ...base, BROWSER_RUNNER: 'docker', GATEWAY_PUBLIC_ORIGIN: 'http://localhost:4000' }).browser;
+    assert.deepEqual([docker?.kind, docker?.origin, docker?.kind === 'docker' ? docker.image : ''], ['docker', 'http://localhost:4000', 'silo-browser:dev'],
+      'the origin defaults to the gateway\'s own');
+    assert.deepEqual(problemsOf({ ...base, BROWSER_RUNNER: 'kubernetes', BROWSER_ORIGIN: 'https://cell.example', BROWSER_PROXY_HOST: '10.0.0.5',
+      BROWSER_IMAGE: `silo-browser@sha256:${'a'.repeat(64)}`, SILO_AIR_GAPPED: 'true' }).filter((p) => p.startsWith('BROWSER_')), [], 'an air-gapped cell runs it');
+    const production = { SILO_ENV: 'production', SILO_RELEASE: 'r1', PG_SSL: 'verify-full', SERVICE_TLS_CERT_FILE: file('cert', 'c'), KMS_PROVIDER: 'gcp_kms', KMS_LOCAL_KEY: undefined };
+    assert.deepEqual(problemsOf({ ...base, ...production, BROWSER_RUNNER: 'local', BROWSER_ORIGIN: 'http://localhost:4000' }).filter((p) => p.startsWith('BROWSER_')), [
+      'BROWSER_RUNNER: production runs the browser in the cell\'s own pods (kubernetes), never on a machine\'s own Chrome or Docker',
+      'BROWSER_ORIGIN: production reaches the cell over HTTPS',
+    ]);
+    assert.deepEqual(problemsOf({ ...base, ...production, BROWSER_RUNNER: 'kubernetes', BROWSER_ORIGIN: 'https://cell.example', BROWSER_PROXY_HOST: '10.0.0.5',
+      BROWSER_IMAGE: 'silo-browser:dev' }).filter((p) => p.startsWith('BROWSER_')), ['BROWSER_IMAGE: production pins the image by its digest']);
+    assert.deepEqual(problemsOf({ ...base, ...production, BROWSER_RUNNER: 'kubernetes', BROWSER_ORIGIN: 'https://cell.example', BROWSER_PROXY_HOST: '10.0.0.5',
+      BROWSER_RUNTIME_CLASS: 'gvisor', BROWSER_IMAGE: `silo-browser@sha256:${'a'.repeat(64)}` }).filter((p) => p.startsWith('BROWSER_')), []);
+  });
+
   test('the sovereign cell\'s HSM is a Thales Luna, its partition named by label (D206)', () => {
     const production = { SILO_ENV: 'production', SILO_RELEASE: 'r1', PG_SSL: 'verify-full', SERVICE_TLS_CERT_FILE: file('cert', 'c') };
     const hsm = { KMS_PROVIDER: 'pkcs11_hsm', VAULT_ADDR: undefined, VAULT_TOKEN: undefined, PKCS11_MODULE_PATH: '/usr/safenet/lunaclient/lib/libCryptoki2_64.so', PKCS11_PIN: 'pin' };

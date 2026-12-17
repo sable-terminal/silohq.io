@@ -2,6 +2,7 @@
 // Import models from here rather than file by file.
 
 export * from './fdeAssuranceTest.model.ts';
+export * from './fdeBrowserRun.model.ts';
 export * from './fdeConfirmationParticipant.model.ts';
 export * from './fdeConfirmationSession.model.ts';
 export * from './fdeDepthReview.model.ts';

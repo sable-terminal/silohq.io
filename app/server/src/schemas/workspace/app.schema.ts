@@ -12,7 +12,7 @@ const columns = {
   ownerMembershipId: column.uuid(),
   name: column.text({ nonBlank: true }),
   description: column.text().nullable(),
-  kind: z.enum(['app', 'object_view_layout']),
+  kind: z.enum(['app', 'object_view_layout', 'test_fixture']),
   visibility: z.enum(['private', 'shared', 'published']),
   currentVersionId: column.uuid().nullable(),
   generatedBy: z.enum(['ai_fde', 'ai_builder']).nullable(),

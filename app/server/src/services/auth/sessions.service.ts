@@ -77,8 +77,8 @@ export interface IssueInput {
   membershipId: string;
   /** satisfied only when the sign-in itself performed MFA (a trusted provider's, spec 55.5). */
   mfa: MfaState;
-  /** Default password; synthetic for the synthetic organisation's members (spec 11.2). */
-  authMethod?: 'password' | 'sso' | 'synthetic';
+  /** Default password; synthetic for the synthetic organisation's members (spec 11.2); test for a browser run's test identity (ENG-628). */
+  authMethod?: 'password' | 'sso' | 'synthetic' | 'test';
   /** A SAML sign-in: the provider and its session index, for single logout (spec 55.5). */
   sso?: { identityProviderId: string; sessionIndex: string | null } | undefined;
   ipHash: Buffer | undefined;
@@ -175,7 +175,7 @@ export function createSessions(deps: SessionDeps): Sessions {
         idleMinutes: timeouts.idleMinutes,
         view: {
           sessionId: row.id, userId: row.userId!, organisationId, membershipId: row.membershipId!,
-          authMethod: row.authMethod as 'password' | 'sso' | 'synthetic',
+          authMethod: row.authMethod as 'password' | 'sso' | 'synthetic' | 'test',
           mfa: mfaStateOf(row.mfaSatisfiedAt, factors, organisation.mfaRequired),
           idleExpiresAt: iso(idle), absoluteExpiresAt: row.expiresAt,
         } satisfies SessionView,

@@ -14,6 +14,8 @@ import { seatsController } from '../../controllers/auth/seats.controller.ts';
 import { acceptInvitation, createInvitation, listInvitations, resendInvitation, revokeInvitation } from '../../contracts/auth/invitation.contract.ts';
 import { issueClientSession, resolveClientSession } from '../../contracts/auth/clientSession.contract.ts';
 import { issueSyntheticSession, provisionSyntheticTenant } from '../../contracts/auth/synthetic.contract.ts';
+import { endTestMembers, startTestMembers } from '../../contracts/auth/testMembers.contract.ts';
+import { testMembersController } from '../../controllers/auth/testMembers.controller.ts';
 import {
   confirmTotpEnrolment, listIdentities, listMfaFactors, removeMfaFactor, startTotpEnrolment, unlinkIdentity, verifyMfa,
 } from '../../contracts/auth/mfa.contract.ts';
@@ -124,6 +126,7 @@ export function createAuthService(options: AuthOptions = {}): ServiceDefinition 
       const keys = webauthnController(authDeps);
       const seats = seatsController(authDeps);
       const account = accountController(authDeps);
+      const testMembers = testMembersController(authDeps);
       const signups = signupController(authDeps);
       const domains = domainController(authDeps);
       return {
@@ -176,6 +179,7 @@ export function createAuthService(options: AuthOptions = {}): ServiceDefinition 
           route(listIdentities, account.listIdentities), route(unlinkIdentity, account.unlinkIdentity),
           route(issueClientSession, account.issueClientSession), route(resolveClientSession, account.resolveClientSession),
           route(provisionSyntheticTenant, account.provisionSyntheticTenant), route(issueSyntheticSession, account.issueSyntheticSession),
+          route(startTestMembers, testMembers.startTestMembers), route(endTestMembers, testMembers.endTestMembers),
         ],
       };
     },

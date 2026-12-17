@@ -38,7 +38,7 @@ import type { ObjectTypeView, OntologyManifest } from '../../contracts/ontology/
 import { runSandboxed } from '../../utils/sandbox.util.ts';
 import { inTransaction } from '../../infra/postgres.infra.ts';
 import { tenantMigrationRepo } from '../../repos/platform/tenantMigration.repo.ts';
-import { organisationRepo } from '../../repos/iam/index.repo.ts';
+import { organisationRepo, testMemberRepo } from '../../repos/iam/index.repo.ts';
 import { AppError, isAppError } from '../../utils/errors.util.ts';
 import { uuidv7 } from '../../utils/id.util.ts';
 import { readableText } from '../../utils/readableText.util.ts';
@@ -320,6 +320,12 @@ const promotionManifest = (p: Promotion) => ({
 });
 
 export function createProposals(deps: WriteBackDeps & { actionTypes: ActionTypes; executionSeparated: boolean }) {
+  /** ENG-628: whether the member proposing is a browser run's test identity, whose proposal never leaves its preview. */
+  const isTestIdentity = async (ctx: Context): Promise<boolean> => {
+    const { organisationId, membershipId } = ctx.request;
+    if (organisationId === undefined || membershipId === undefined) return false;
+    return inTransaction(deps.databases.pool('control'), ctx.request, (db) => testMemberRepo.isTestMember(db, organisationId, membershipId), { readOnly: true });
+  };
   // check: every stage up to the values, nothing written, nothing requested (a staged Action, 39.8).
   async function prepare(ctx: Context, input: ProposalInput, check: boolean): Promise<MutationView | CheckOutcome> {
     const { organisationId, membershipId, principalId } = proposerOf(ctx, input.cron);
@@ -809,6 +815,8 @@ export function createProposals(deps: WriteBackDeps & { actionTypes: ActionTypes
 
       // D347: a person's proposal that cannot all be undone waits, previewed, for them to confirm they understand.
       if (needsConfirm && input.cron === undefined && input.confirmIrreversible !== true) return mutationView(deps, ctx, id);
+      // ENG-628: a browser run's test identity's proposal stays its preview: never sent for approval (the database holds it too).
+      if (await isTestIdentity(ctx)) return mutationView(deps, ctx, id);
       await deps.services.call(requestApproval, { body: { mutationId: id } }, callOptions(ctx));
       return mutationView(deps, ctx, id);
   }
@@ -845,7 +853,7 @@ export function createProposals(deps: WriteBackDeps & { actionTypes: ActionTypes
         const revert = await revertRepo.findByNewMutationId(db, { organisationId, newMutationId: mutationId });
         return revert !== undefined && (await revertConflictRepo.listByRevert(db, revert.id)).some((c) => c.decision === null);
       }, { readOnly: true });
-      if (!undecided) await deps.services.call(requestApproval, { body: { mutationId } }, callOptions(ctx));
+      if (!undecided && !await isTestIdentity(ctx)) await deps.services.call(requestApproval, { body: { mutationId } }, callOptions(ctx));
       return mutationView(deps, ctx, mutationId);
     },
     /** Staging (39.8): a refusal is answered, never recorded; the targets come back with the value now and the value staged. */

@@ -22,7 +22,7 @@ import { inTransaction } from '../../infra/postgres.infra.ts';
 import { markingRepo } from '../../repos/gov/index.repo.ts';
 import { appRepo, appVersionRepo } from '../../repos/workspace/index.repo.ts';
 import { AppError } from '../../utils/errors.util.ts';
-import { accessTo, appView, check, markingsOf, skeleton } from './apps.service.ts';
+import { accessTo, appView, check, markingsOf, skeleton, testedVersion } from './apps.service.ts';
 import { access, appNotFound, demand, mainManifest, member, recordEvent, recordServiceEvent, type Context, type StudioDeps } from './deps.service.ts';
 import { layoutDefinition, layoutFindings } from './layoutRules.service.ts';
 import { servedVersionId } from './releases.service.ts';
@@ -168,7 +168,14 @@ export async function open(deps: StudioDeps, ctx: Context, appId: string, versio
   const me = member(ctx);
   const loaded = await inTransaction(deps.databases.pool('control'), me.request, async (db) => {
     const app = await appRepo.findById(db, appId);
-    if (!app || app.kind !== 'app' || app.archivedAt !== null) return undefined;
+    if (!app || app.archivedAt !== null) return undefined;
+    // ENG-628: a browser run's test identity opens exactly the version its run names, as a viewer would.
+    const tested = await testedVersion(db, appId, me.membershipId);
+    if (tested !== undefined) {
+      if (version !== undefined && version !== tested) return undefined;
+      return { app, held: 'run' as const, row: await appVersionRepo.findByAppIdAndVersion(db, { organisationId: me.organisationId, appId, version: tested }) };
+    }
+    if (app.kind !== 'app') return undefined;
     const held = await accessTo(db, app, me.membershipId);
     if (held === undefined) return undefined;
     const editor = held === 'owner' || held === 'edit';
@@ -217,12 +224,21 @@ export async function open(deps: StudioDeps, ctx: Context, appId: string, versio
   };
 }
 
-/** The version the viewer may run: a draft by number for its author and co-editors, otherwise the published one (as open). */
+/**
+ * The version the viewer may run: a draft by number for its author and co-editors, otherwise the published one (as open);
+ * for a browser run's test identity, the version its run names (ENG-628).
+ */
 export async function runnableVersion(deps: StudioDeps, ctx: Context, appId: string, version: number | undefined): Promise<AppDefinition> {
   const me = member(ctx);
   const row = await inTransaction(deps.databases.pool('control'), me.request, async (db) => {
     const app = await appRepo.findById(db, appId);
-    if (!app || app.kind !== 'app' || app.archivedAt !== null) return undefined;
+    if (!app || app.archivedAt !== null) return undefined;
+    const tested = await testedVersion(db, appId, me.membershipId);
+    if (tested !== undefined) {
+      return version !== undefined && version !== tested ? undefined
+        : appVersionRepo.findByAppIdAndVersion(db, { organisationId: me.organisationId, appId, version: tested });
+    }
+    if (app.kind !== 'app') return undefined;
     const held = await accessTo(db, app, me.membershipId);
     if (held === undefined) return undefined;
     const editor = held === 'owner' || held === 'edit';
