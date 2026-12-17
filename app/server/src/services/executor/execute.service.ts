@@ -22,6 +22,8 @@ import { readObjectIndex } from '../../contracts/index-builder/index.contract.ts
 import { aggregateWarehouse, readWarehouseAsOf, readWarehouseHistory } from '../../contracts/warehouse/read.contract.ts';
 import { enqueueObservations, observationsOf, type IntakeDeps } from '../siloes-capture/intake.service.ts';
 import { readObject } from '../../contracts/connect-runtime/read.contract.ts';
+import { MAX_STANDING_ROUTES, standRoutes, type RouteEnds, type RouteStanding } from '../../contracts/ontology/relationshipMap.contract.ts';
+import { needsStanding, routeEndsOf } from '../planner/routeEnds.service.ts';
 import { reportSourceDrift } from '../../contracts/connector-maintenance/maintenance.contract.ts';
 import type { StepFilter } from '../../contracts/connect/step.contract.ts';
 import type {
@@ -442,13 +444,18 @@ export class Run {
   readonly mayPushAggregate: boolean;
   readonly references: boolean;
 
-  constructor(deps: ExecutorDeps, call: PlanCall, program: Program, signal: AbortSignal, options: { mayPushAggregate?: boolean; references?: boolean } = {}) {
+  /** C.H.A.O.S (D441): the validation each inferred route this plan crosses stood on, by route. */
+  readonly standings: ReadonlyMap<string, RouteStanding>;
+
+  constructor(deps: ExecutorDeps, call: PlanCall, program: Program, signal: AbortSignal,
+    options: { mayPushAggregate?: boolean; references?: boolean; standings?: ReadonlyMap<string, RouteStanding> } = {}) {
     this.deps = deps;
     this.call = call;
     this.program = program;
     this.signal = signal;
     this.mayPushAggregate = options.mayPushAggregate ?? true;
     this.references = options.references ?? false;
+    this.standings = options.standings ?? new Map();
   }
 
   /**
@@ -1207,12 +1214,14 @@ export class Run {
     return current;
   }
 
-  routeTo(node: number): { linkTypeId: string; routeId: string }[] {
-    const out: { linkTypeId: string; routeId: string }[] = [];
+  routeTo(node: number): ColumnLineage['route'] {
+    const out: ColumnLineage['route'] = [];
     let at = node;
     while (at !== 0) {
       const hop = this.program.hops.find((h) => h.to === at)!;
-      out.unshift({ linkTypeId: hop.link.id, routeId: hop.route.id });
+      // C.H.A.O.S (CH-110): the validation an inferred route stood on, so the answer says when its link was proven.
+      const v = this.standings.get(hop.route.id)?.validation;
+      out.unshift({ linkTypeId: hop.link.id, routeId: hop.route.id, ...(v === undefined ? {} : { validation: { id: v.id, at: v.at } }) });
       at = hop.from;
     }
     return out;
@@ -1493,6 +1502,47 @@ export class Run {
 const hashOf = (value: unknown): string => sha256(canonicalJsonBytes(value)).toString('hex');
 
 /** Runs a plan: an answer or a refusal, each a finished reply (spec 26.9, 27.8). */
+/**
+ * C.H.A.O.S (D441): where each inferred route the plan crosses stands on the relationship map, tested now where it is not
+ * yet proven; a refusal naming the first that may not be used. Declared keys and links a person declared are
+ * deterministic (CH-21) and are not asked about.
+ */
+export async function standLinks(deps: ExecutorDeps, call: PlanCall, program: Program): Promise<ReadonlyMap<string, RouteStanding> | Refusal> {
+  const asked = new Map<string, { hop: HopProgram; ends: RouteEnds | undefined }>();
+  for (const hop of program.hops) {
+    if (needsStanding(hop.route) && !asked.has(hop.route.id)) asked.set(hop.route.id, { hop, ends: routeEndsOf(program.manifest, hop.link, hop.route) });
+  }
+  if (asked.size === 0) return new Map();
+  const named = (hop: HopProgram) => ({ kind: 'link_type' as const, id: hop.link.id, name: hop.link.apiName });
+  for (const { hop, ends } of asked.values()) {
+    if (ends === undefined) {
+      return {
+        code: 'query.link_unchecked', element: named(hop),
+        reason: `the link "${hop.link.forwardName}" was inferred, and its ends are not both in the ontology, so it could not be tested against its source records`,
+        remedy: 'ask without it, or have someone check the link',
+      };
+    }
+  }
+  const out = await deps.services.call(standRoutes, {
+    body: { routes: [...asked.values()].map((a) => a.ends!).slice(0, MAX_STANDING_ROUTES), validate: true },
+  }, { request: call.request, correlationId: call.correlationId, timeoutMs: deps.bounds.wallTimeMs + 5_000 });
+  const byRoute = new Map(out.routes.map((r) => [r.routeId, r]));
+  for (const { hop } of asked.values()) {
+    const standing = byRoute.get(hop.route.id);
+    if (standing?.usable === true) continue;
+    const why = standing?.refusal;
+    const failed = why?.outcome === 'fail' || why?.outcome === 'rejected';
+    return {
+      code: failed ? 'query.link_failed' : 'query.link_unchecked', element: named(hop),
+      reason: (failed
+        ? `the link "${hop.link.forwardName}" was inferred from the values and did not hold when tested against its source records: ${why!.statement}`
+        : `the link "${hop.link.forwardName}" was inferred from the values and could not be proven against its source records: ${why?.statement ?? 'not tested'}`).slice(0, 1_000),
+      remedy: failed ? 'ask without this link, or have someone state the right one' : 'ask again later, or have someone confirm the link',
+    };
+  }
+  return byRoute;
+}
+
 export async function runPlan(deps: ExecutorDeps, call: PlanCall & { signal: AbortSignal }, input: RunInput): Promise<RunOutcome> {
   // Over an interface (21.9): one run per implementing type, combined into one answer.
   if (isInterfacePlan(input.plan)) return runInterfacePlan(deps, call, input, runPlan);
@@ -1512,6 +1562,11 @@ export async function runPlan(deps: ExecutorDeps, call: PlanCall & { signal: Abo
   // An Explorer facet's counts may come from a fresh Object Index (69.3); every other aggregate reads the sources or the Warehouse.
   const program = await buildProgram(deps, call, input.plan, input.parameters, input.trigger === 'explorer_facet' ? { facet: true } : {});
   if (isRefusal(program)) return refused(program);
+  // C.H.A.O.S (D441, invariant 4): a link inferred from the values is used as fact only once validated within its scope,
+  // or confirmed. Each one this plan crosses is tested now against its source records, before anything is read or a
+  // kept answer served, and the plan is refused, naming the link and what was found, where it does not hold.
+  const standings = await standLinks(deps, call, program);
+  if (isRefusal(standings)) return refused(standings);
   for (const id of input.keep?.properties ?? []) {
     const p = program.nodes[0]!.access.properties.get(id);
     if (p === undefined || p.effect !== 'allow') {
@@ -1582,7 +1637,7 @@ export async function runPlan(deps: ExecutorDeps, call: PlanCall & { signal: Abo
   try {
     const signal = AbortSignal.any([call.signal, AbortSignal.timeout(deps.bounds.wallTimeMs)]);
     // A saved set's membership test needs each object, so its aggregate is always over merged objects.
-    const run = new Run(deps, call, program, signal, { mayPushAggregate: input.keep === undefined, references: input.references === true });
+    const run = new Run(deps, call, program, signal, { mayPushAggregate: input.keep === undefined, references: input.references === true, standings });
     let built;
     try {
       await run.execute();

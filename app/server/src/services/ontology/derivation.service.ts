@@ -38,6 +38,7 @@ import { classify, diff, findById, highest, withEntries, type AnyEntry, type Con
 import { acting, allowed, demand, mainBranch, person, recordEvent, type Context, type OntologyDeps } from './deps.service.ts';
 import { resolveLinkType, resolveObjectType } from './elements.service.ts';
 import { findLinksAcross, type AcrossFinding } from './linksAcross.service.ts';
+import { recordDiscovered, type Discovered } from './relationshipMap.service.ts';
 import { readMeanings, type Meaning } from './meanings.service.ts';
 import { findOverlaps, joined, type OverlapFinding } from './overlap.service.ts';
 import { profileObjects, profileView, type ProfileView } from './profiles.service.ts';
@@ -436,7 +437,7 @@ export async function startDerivation(deps: OntologyDeps, ctx: Context, connecti
     }, { readOnly: true });
     return findLinksAcross(deps, ctx, read.source, read.others, read.profiles, options.only);
   })();
-  return inTransaction(deps.databases.pool('control'), ctx.request, async (db) => {
+  const derived = await inTransaction(deps.databases.pool('control'), ctx.request, async (db) => {
     const source = await createSourceSchemas(db).of(connectionId);
     const profiles = new Map<string, Map<string, ProfileView>>();
     for (const p of (await fieldProfileRepo.latestForConnection(db, connectionId)).map(profileView)) {
@@ -493,8 +494,36 @@ export async function startDerivation(deps: OntologyDeps, ctx: Context, connecti
       event: 'derivation_completed', resource,
       detail: { proposal_id: proposal.id, object_types: typeOf.size, joins: joins.length, link_types: decisions.length - typeOf.size - joins.length },
     });
-    return proposalView(db, proposal);
+    // References read from matching names and types (D75): on the map as discovered, for a person or a test to decide.
+    const named: Discovered[] = source.objects.filter((o) => options.only === undefined || options.only.includes(o.name)).flatMap((o) => o.relationships
+      .filter((r) => r.kind === 'reference' && typeOf.has(o.name) && typeOf.has(r.targetObject))
+      .map((r): Discovered => ({
+        ends: {
+          cardinality: 'one_to_many',
+          holder: { connectionId: source.connectionId, object: o.name, field: r.field },
+          target: { connectionId: source.connectionId, object: r.targetObject, field: r.targetField },
+        },
+        origin: 'naming', state: 'discovered', confidence: REFERENCE_CONFIDENCE,
+        statement: `${o.name}.${r.field} matches ${r.targetObject}.${r.targetField} by name and type; no key is declared`,
+      })));
+    return { view: await proposalView(db, proposal), named };
   });
+  // C.H.A.O.S (D441): what discovery found goes on the map. Inferred where D408's rule found it credible, else
+  // Discovered; neither is fact until tested against its source records.
+  await recordDiscovered(deps, ctx, [
+    ...across.map((f): Discovered => ({
+      ends: {
+        cardinality: f.oneToOne ? 'one_to_one' : 'one_to_many',
+        holder: { connectionId: f.holder.connectionId, object: f.holder.object, field: f.holder.field },
+        target: { connectionId: f.target.connectionId, object: f.target.object, field: f.target.field },
+      },
+      origin: 'value_overlap', state: f.confidence >= AUTO_CONFIDENT ? 'inferred' : 'discovered', confidence: f.confidence,
+      statement: `${f.contained} of ${f.distinct} distinct ${f.holder.object}.${f.holder.field} values are ${f.target.object}.${f.target.field} keys`,
+      values: f.observed,
+    })),
+    ...derived.named,
+  ]);
+  return derived.view;
 }
 
 type DecisionInput =

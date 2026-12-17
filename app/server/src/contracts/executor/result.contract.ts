@@ -150,8 +150,11 @@ export const columnLineage = z.object({
   servedBy: z.object({ kind: z.enum(['index', 'warehouse']), asOf: z.string(), reason: z.string() }).optional(),
   /** A split plan (69.6): which objects are shown came from the Object Index as of its refresh; the values were read live. */
   narrowedBy: z.object({ kind: z.literal('index'), asOf: z.string(), reason: z.string() }).optional(),
-  /** The hops from the root to the node: link type and route of each. */
-  route: z.array(z.object({ linkTypeId: z.uuid(), routeId: z.uuid() })),
+  /**
+   * The hops from the root to the node: link type and route of each, and, for a link inferred from the values, the
+   * validation against its source records it stood on (C.H.A.O.S, D441; CH-110).
+   */
+  route: z.array(z.object({ linkTypeId: z.uuid(), routeId: z.uuid(), validation: z.object({ id: z.uuid(), at: z.string() }).optional() })),
   coverage: z.object({ values: z.int(), empty: z.int(), disputed: z.int(), unchecked: z.int(), masked: z.int(), redacted: z.int() }),
 });
 export type ColumnLineage = z.infer<typeof columnLineage>;

@@ -48,6 +48,7 @@ Status: **Accepted** unless marked. **Amended** means a later decision changed p
 | 1 Dec | Silo's AI may read record text for a question, on by default per connection, switchable by a super admin (D381). | Accepted | Amendments 62.5 |
 | 1 Dec | Claude as a model provider, through Anthropic's API for local testing and through Vertex AI in cells (D387). | Accepted; UK region deferred | Amendments 7.8 |
 | 2 Dec | Links are always looked for in the values; confident ones applied, marked inferred and undoable (D408). | Accepted | Depth programme |
+| 17 Dec | C.H.A.O.S: links are proposed, then proven against their source records before use; confident ones are no longer fact on their score (D441, amends D408 and invariant 4). | Accepted | `docs/siloChaos.doc.md`, ENG-636 |
 | 3 Dec | Ask makes editable things (tables, charts, documents, apps, replays); the AI never types a figure (D418 to D422). | Accepted | `docs/siloAskMakesProgramme.doc.md` |
 | 4 Dec | Slow work runs as background jobs, through one mechanism. | Accepted | `docs/siloBackgroundWork.doc.md` |
 | 4 Dec | Each person's own model, as an overlay on the organisation's; learning from use on by default; admins can read it, audited and disclosed. | Accepted | `docs/siloPersonalModel.doc.md` |

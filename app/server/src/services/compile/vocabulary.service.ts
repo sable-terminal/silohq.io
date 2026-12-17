@@ -7,6 +7,7 @@ import type { z } from 'zod';
 import type { getVocabulary } from '../../contracts/compile/compile.contract.ts';
 import type { vocabulary } from '../../contracts/model-gateway/call.contract.ts';
 import type { LinkAccess, OwnNames, ReaderAccess, TypeAccess } from '../planner/access.service.ts';
+import { needsStanding } from '../planner/routeEnds.service.ts';
 import type { MetricView } from '../../contracts/ontology/manifest.contract.ts';
 import { describeRecipe } from '../planner/calculation.service.ts';
 
@@ -71,7 +72,9 @@ function describeMetric(m: MetricView, t: TypeAccess): string {
   return describe(m.displayName, `${m.description === null ? '' : `${m.description} `}It is ${how}; ${m.better} is better.`);
 }
 
-export function modelVocabulary(access: ReaderAccess, columns: ColumnAliases = new Map(), own: OwnNames = access.own?.names ?? NO_OWN_NAMES): z.input<typeof vocabulary> {
+export function modelVocabulary(access: ReaderAccess, columns: ColumnAliases = new Map(), own: OwnNames = access.own?.names ?? NO_OWN_NAMES,
+  /** C.H.A.O.S (D441): the inferred routes that stand as fact now (compile/linkStanding.service.ts). */
+  proven: ReadonlySet<string> = new Set()): z.input<typeof vocabulary> {
   const types = [...access.types.values()];
   const nameOf = new Map(types.map((t) => [t.type.id, t.type.apiName]));
   return {
@@ -122,15 +125,21 @@ export function modelVocabulary(access: ReaderAccess, columns: ColumnAliases = n
     linkTypes: [...access.links.values()].flatMap((l: LinkAccess) => {
       const theirs = own.links.get(l.link.id);
       const said = theirs === undefined ? '' : `The asker calls these ${quoted(theirs.name)} / ${quoted(theirs.reverseName ?? l.link.reverseName)}. `;
+      // C.H.A.O.S (D441): a link inferred from the values is proven against its source records before a value crosses it.
+      const standing = (r: (typeof l.routes)[number]) => (!needsStanding(r) ? '' : proven.has(r.id)
+        ? ' (inferred from the values and proven against its source records)'
+        : ' (inferred from the values and not yet proven: Silo tests it against its source records before using it, and refuses it if it does not hold; where a proven link joins the same things, prefer that)');
       const base = { name: l.link.apiName, from: nameOf.get(l.link.fromTypeId)!, to: nameOf.get(l.link.toTypeId)!,
         description: `${said}${l.link.forwardName} / ${l.link.reverseName}`.slice(0, 2_000) };
+      const described = (r: (typeof l.routes)[number]) => ({ description: `${base.description}${standing(r)}`.slice(0, 2_000) });
       // D424: the link's own properties held on a route, by name and type.
       const linkProperties = (routeId: string) => {
         const properties = (l.link.properties ?? []).filter((p) => p.mappings.some((m) => m.routeId === routeId))
           .map((p) => ({ name: p.apiName, type: p.dataType, ...(p.description === null ? {} : { description: p.description.slice(0, 2_000) }) }));
         return properties.length === 0 ? {} : { properties };
       };
-      return l.routes.length === 1 ? [{ ...base, ...linkProperties(l.routes[0]!.id) }] : l.routes.map((r) => ({ ...base, route: routeName(r.position), ...linkProperties(r.id) }));
+      return l.routes.length === 1 ? [{ ...base, ...described(l.routes[0]!), ...linkProperties(l.routes[0]!.id) }]
+        : l.routes.map((r) => ({ ...base, ...described(r), route: routeName(r.position), ...linkProperties(r.id) }));
     }),
     // D423: the organisation's metrics the reader may use, each on its type.
     ...(() => {

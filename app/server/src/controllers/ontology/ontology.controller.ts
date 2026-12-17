@@ -10,6 +10,8 @@ import type { listFieldAliases, removeFieldAlias, setFieldAlias } from '../../co
 import * as aliases from '../../services/ontology/fieldAliases.service.ts';
 import type { ElementKind } from '../../contracts/ontology/proposal.contract.ts';
 import type { answerSetupQuestion as answerContract, listSetupQuestions as listContract } from '../../contracts/ontology/setup.contract.ts';
+import type { standRoutes } from '../../contracts/ontology/relationshipMap.contract.ts';
+import { standRoutes as stand } from '../../services/ontology/relationshipMap.service.ts';
 import { answerSetupQuestion, listSetupQuestions } from '../../services/ontology/setup.service.ts';
 import type { deprecateElement, openRollback, retireElement, retireOwnTypes } from '../../contracts/ontology/lifecycle.contract.ts';
 import type { listFieldProfiles, profileConnection as profileContract } from '../../contracts/ontology/profile.contract.ts';
@@ -184,6 +186,10 @@ export function ontologyController(deps: OntologyDeps) {
     profileConnection: {
       handle: ({ params, body }, ctx) => profileConnection(deps, ctx, params.connectionId, body.objects),
     } satisfies RouteHandlers<typeof profileContract>,
+    // C.H.A.O.S (D441): the relationship map.
+    standRoutes: {
+      handle: ({ body }, ctx) => stand(deps, ctx, body),
+    } satisfies RouteHandlers<typeof standRoutes>,
     listFieldProfiles: {
       handle: async ({ params, query }, ctx) => ({ profiles: await listProfiles(deps, ctx, params.connectionId, query.depth) }),
     } satisfies RouteHandlers<typeof listFieldProfiles>,

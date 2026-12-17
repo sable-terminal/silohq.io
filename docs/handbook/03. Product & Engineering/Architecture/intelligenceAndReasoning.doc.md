@@ -68,8 +68,10 @@ checks whose plans are compared on each run (D396).
 Silo works out what a business's systems mean, and asks where it cannot tell:
 
 - **Types** are derived from each connected system and applied when confident (D379).
-- **Links** are found from the values, inside and across systems, and confident ones applied,
-  marked inferred and undoable (D408).
+- **Links** are found from the values, inside and across systems (D408), and entered on the
+  relationship map (C.H.A.O.S, D441): an inferred link is used as fact only once it has been tested
+  against its source records, which happens the first time a question crosses it, or confirmed by a
+  person. One that does not hold is refused, saying what was found.
 - **Meanings** of codes and abbreviated fields are asked during setup, one question at a time,
   with Silo's suggestion filled in (D409). Nothing about a code's meaning is applied until answered.
 - **Titles** for every type (D410), and a map of what Silo understands, per system and across the

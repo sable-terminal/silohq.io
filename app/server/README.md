@@ -312,6 +312,18 @@ A browser the cell runs to operate the apps Silo generates as a person would, be
   - `app/web/tests/appTests.test.ts` (real browser): a working generated app passes; a broken button is caught; a form that submits but writes nothing is caught; an identity that should be refused sees the refusal.
 
 
+### The relationship map (C.H.A.O.S, D441, ENG-637)
+
+How Silo establishes links between records: discover probabilistically, validate deterministically, learn continuously, evolve safely. Design and stages: `docs/siloChaos.doc.md` (confidential).
+
+- **Where it lives**: `ontology.relationship_patterns`, `relationship_evidence` and `relationship_pattern_events`; the ontology service's `services/ontology/relationshipMap.service.ts` (the map) and `relationshipValidation.service.ts` (the engine). `standRoutes` (callers executor and compile) says where each inferred route stands and, where asked, tests it now.
+- **The gate**: the executor's `standLinks` runs before anything is read or a kept answer served. A route whose origin is `inferred` must be Confirmed, or Validated through the connector versions it is read through now. Declared keys and links a person declared are not asked about (CH-21). A failed link is refused `query.link_failed`, an untestable one `query.link_unchecked`.
+- **Compile**: `compile/linkStanding.service.ts` marks inferred links proven or not in the model's vocabulary, tests a plan's links before it is answered, and asks the model once more (`compile_link_rerouted`) when one failed.
+- **The engine's bounds** (D408's and D98's, configurable later; the specification leaves final values open): up to 5,000 holder rows read in the field's descending order (ascending as a second read where the first mostly repeated earlier values), up to 1,000 distinct values looked up exactly in the target by `in` filters of 200; a pass at 90% found with 0.9 credibility from ten or more values never tested before, or 90% of the whole population; a fail at 0.1 credibility or below; whole numbers only where the field is named for them.
+- **Independence**: fingerprints are the first 8 bytes of the organisation's HMAC (credential service, purpose `relationship_evidence`); only unseen values change confidence. A first validation stands on those alone; a re-check of a link validated before stands on all it read.
+- **Not yet** (later stages, ENG-638 to ENG-647): staleness from drift and permissions, failure analysis and splitting, route search over Discovered candidates, labels in the web client, learned key transforms, meaning and time, other evidence sources, findings, the warehouse arrangements, workflow updates, scale.
+- **Tests**: `tests/services/relationshipMap.test.ts`.
+
 ## Auth and credential
 
 - **auth** (`src/routes/auth/index.route.ts`):

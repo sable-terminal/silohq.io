@@ -8641,6 +8641,205 @@ alter table ontology.link_types
     deferrable initially deferred;
 
 -- ===========================================================================
+-- The relationship map (C.H.A.O.S, ENG-636; D441; docs/siloChaos.doc.md)
+-- ===========================================================================
+-- What Silo believes about how one kind of record refers to another, and why: one row per pattern (the holder's field
+-- and the key it holds, in which systems), never per instance (CH-05). Discovered, inferred, validated within a scope,
+-- confirmed by a person, or rejected; stale is a separate flag (CH-10, CH-11). Only a validated or confirmed pattern is
+-- used as fact (invariant 4, D441). Counts and references only: no record value is kept (CH-93).
+
+create table ontology.relationship_patterns (
+  id                     uuid primary key,
+  organisation_id        uuid not null references iam.organisations (id),
+  -- The ends: the field holding the key, and the key it holds.
+  holder_connection_id   uuid not null,
+  holder_object          text not null check (length(holder_object) between 1 and 500),
+  holder_field           text not null check (length(holder_field) between 1 and 500),
+  target_connection_id   uuid not null,
+  target_object          text not null check (length(target_object) between 1 and 500),
+  target_field           text not null check (length(target_field) between 1 and 500),
+  -- How values are compared (CH-09). Stage 1 compares exactly, after trimming spaces.
+  rule                   jsonb not null default '{"compare": "exact"}' check (jsonb_typeof(rule) = 'object'),
+  expected_cardinality   text not null check (expected_cardinality in ('one_to_one', 'one_to_many', 'many_to_many')),
+  state                  text not null check (state in ('discovered', 'inferred', 'validated', 'confirmed', 'rejected')),
+  stale                  boolean not null default false,
+  stale_cause            text check (stale_cause is null or length(btrim(stale_cause)) between 1 and 500),
+  stale_at               timestamptz,
+  -- Confidence from independent evidence only (CH-34): the values tested and matched, each counted once.
+  confidence             numeric(5, 4) not null check (confidence between 0 and 1),
+  confidence_method      text not null check (confidence_method in ('containment_beta_v1', 'declared', 'person')),
+  tested                 integer not null default 0 check (tested >= 0),
+  matched                integer not null default 0 check (matched >= 0 and matched <= tested),
+  -- How it was found (provenance). earlier_inference: a link inferred before C.H.A.O.S (D408, D75), held as inferred (D441).
+  origin                 text not null check (origin in ('declared_key', 'person_declared', 'value_overlap', 'naming', 'earlier_inference')),
+  discovered_by          uuid,
+  -- The ontology route that lets questions follow it, once there is one.
+  link_type_id           uuid,
+  route_id               uuid,
+  -- The latest passing validation, and when.
+  validation_id          uuid,
+  validated_at           timestamptz,
+  confirmed_by           uuid,
+  confirmed_at           timestamptz,
+  created_at             timestamptz not null default now(),
+  updated_at             timestamptz not null default now(),
+  row_version            integer not null default 1,
+  unique (organisation_id, id),
+  unique (organisation_id, holder_connection_id, holder_object, holder_field, target_connection_id, target_object, target_field),
+  constraint relationship_patterns_discovered_by_fkey
+    foreign key (organisation_id, discovered_by) references iam.memberships (organisation_id, id),
+  constraint relationship_patterns_confirmed_by_fkey
+    foreign key (organisation_id, confirmed_by) references iam.memberships (organisation_id, id),
+  constraint relationship_patterns_route_fkey
+    foreign key (organisation_id, link_type_id, route_id) references ontology.link_type_routes (organisation_id, link_type_id, id),
+  check ((link_type_id is null) = (route_id is null)),
+  check (stale = (stale_cause is not null) and stale = (stale_at is not null)),
+  check ((validation_id is null) = (validated_at is null)),
+  check ((confirmed_by is null) = (confirmed_at is null)),
+  check (state <> 'validated' or validation_id is not null),
+  -- Confirmed by a person, or declared (a key the source declares, or a link a person declared through governance).
+  check (state <> 'confirmed' or confirmed_at is not null or origin in ('declared_key', 'person_declared'))
+);
+comment on table ontology.relationship_patterns is
+  'C.H.A.O.S (ENG-636, D441): how one kind of record refers to another, its state, staleness, confidence from independent evidence and provenance. Patterns, never instances; counts, never values.';
+create index relationship_patterns_route on ontology.relationship_patterns (organisation_id, route_id) where route_id is not null;
+create index relationship_patterns_state on ontology.relationship_patterns (organisation_id, state, confidence desc);
+create index relationship_patterns_holder on ontology.relationship_patterns (organisation_id, holder_connection_id, holder_object);
+create index relationship_patterns_target on ontology.relationship_patterns (organisation_id, target_connection_id, target_object);
+create index relationship_patterns_discovered_by on ontology.relationship_patterns (organisation_id, discovered_by) where discovered_by is not null;
+create index relationship_patterns_confirmed_by on ontology.relationship_patterns (organisation_id, confirmed_by) where confirmed_by is not null;
+create index relationship_patterns_link_type on ontology.relationship_patterns (organisation_id, link_type_id, route_id) where link_type_id is not null;
+select platform.add_updated_at_trigger('ontology.relationship_patterns');
+select platform.enable_tenant_rls('ontology.relationship_patterns');
+create trigger relationship_patterns_frozen before update on ontology.relationship_patterns
+  for each row execute function platform.freeze_columns('id', 'organisation_id', 'holder_connection_id', 'holder_object',
+    'holder_field', 'target_connection_id', 'target_object', 'target_field', 'origin', 'created_at');
+
+grant select, insert, update on ontology.relationship_patterns to silo_app;
+grant select on ontology.relationship_patterns to silo_report;
+
+-- One test or decision about a pattern: what it found, the new independent values it added (CH-34), whether it covered
+-- the whole population, what it covered (versions, schema, when), and a keyed fingerprint of each value it tested
+-- (8 bytes of the organisation's HMAC, purpose relationship_evidence) so a repeat is recognised without keeping values.
+create table ontology.relationship_evidence (
+  id                     uuid primary key,
+  organisation_id        uuid not null references iam.organisations (id),
+  pattern_id             uuid not null,
+  kind                   text not null check (kind in ('discovery', 'validation', 'person')),
+  outcome                text not null check (outcome in ('supports', 'pass', 'fail', 'insufficient', 'confirmed', 'rejected')),
+  method                 text not null check (length(method) between 1 and 100),
+  tested                 integer not null default 0 check (tested >= 0),
+  matched                integer not null default 0 check (matched >= 0 and matched <= tested),
+  -- Values that matched more than one target record: the target's key is not unique for them.
+  ambiguous              integer not null default 0 check (ambiguous >= 0 and ambiguous <= matched),
+  new_tested             integer not null default 0 check (new_tested >= 0 and new_tested <= tested),
+  new_matched            integer not null default 0 check (new_matched >= 0 and new_matched <= new_tested),
+  complete               boolean not null default false,
+  -- Each test's result, in order: { test, outcome, detail }.
+  tests                  jsonb not null default '[]' check (jsonb_typeof(tests) = 'array'),
+  -- What it covered: the connector versions and schema it read, the order it read in, when.
+  scope                  jsonb not null default '{}' check (jsonb_typeof(scope) = 'object'),
+  statement              text not null check (length(btrim(statement)) between 1 and 1000),
+  fingerprints           bytea check (fingerprints is null or (octet_length(fingerprints) % 8 = 0 and octet_length(fingerprints) <= 8 * 5000)),
+  hmac_key_version_id    uuid,
+  membership_id          uuid,
+  service_principal_id   uuid,
+  created_at             timestamptz not null default now(),
+  unique (organisation_id, id),
+  unique (organisation_id, pattern_id, id),
+  foreign key (organisation_id, pattern_id) references ontology.relationship_patterns (organisation_id, id),
+  constraint relationship_evidence_membership_fkey
+    foreign key (organisation_id, membership_id) references iam.memberships (organisation_id, id),
+  check ((fingerprints is null) = (hmac_key_version_id is null)),
+  check (kind <> 'person' or membership_id is not null),
+  check (kind = 'person' or outcome in ('supports', 'pass', 'fail', 'insufficient')),
+  check (kind <> 'person' or outcome in ('confirmed', 'rejected'))
+);
+comment on table ontology.relationship_evidence is
+  'C.H.A.O.S (ENG-636): one test or decision about a relationship pattern, with the counts it found, the independent values it added and what it covered. References and counts, never values.';
+create index relationship_evidence_pattern on ontology.relationship_evidence (organisation_id, pattern_id, created_at desc);
+create index relationship_evidence_membership on ontology.relationship_evidence (organisation_id, membership_id) where membership_id is not null;
+select platform.enable_tenant_rls('ontology.relationship_evidence');
+
+-- Evidence is never changed or removed: what was found stays found.
+grant select, insert on ontology.relationship_evidence to silo_app;
+grant select on ontology.relationship_evidence to silo_report;
+
+alter table ontology.relationship_patterns
+  add constraint relationship_patterns_validation_fkey
+    foreign key (organisation_id, id, validation_id)
+    references ontology.relationship_evidence (organisation_id, pattern_id, id)
+    deferrable initially deferred;
+create index relationship_patterns_validation on ontology.relationship_patterns (organisation_id, id, validation_id)
+  where validation_id is not null;
+
+-- Every change of a pattern's state, stale flag or confidence, its cause and the evidence behind it (CH-76).
+create table ontology.relationship_pattern_events (
+  id                     uuid primary key,
+  organisation_id        uuid not null references iam.organisations (id),
+  pattern_id             uuid not null,
+  from_state             text check (from_state in ('discovered', 'inferred', 'validated', 'confirmed', 'rejected')),
+  to_state               text not null check (to_state in ('discovered', 'inferred', 'validated', 'confirmed', 'rejected')),
+  stale                  boolean not null,
+  confidence_before      numeric(5, 4) check (confidence_before between 0 and 1),
+  confidence_after       numeric(5, 4) not null check (confidence_after between 0 and 1),
+  cause                  text not null check (length(btrim(cause)) between 1 and 500),
+  evidence_id            uuid,
+  membership_id          uuid,
+  created_at             timestamptz not null default now(),
+  unique (organisation_id, id),
+  foreign key (organisation_id, pattern_id) references ontology.relationship_patterns (organisation_id, id),
+  foreign key (organisation_id, pattern_id, evidence_id) references ontology.relationship_evidence (organisation_id, pattern_id, id),
+  constraint relationship_pattern_events_membership_fkey
+    foreign key (organisation_id, membership_id) references iam.memberships (organisation_id, id)
+);
+comment on table ontology.relationship_pattern_events is
+  'C.H.A.O.S (ENG-636): the history of a relationship pattern: each change of state, staleness or confidence, its cause and evidence.';
+create index relationship_pattern_events_pattern on ontology.relationship_pattern_events (organisation_id, pattern_id, created_at desc);
+create index relationship_pattern_events_evidence on ontology.relationship_pattern_events (organisation_id, pattern_id, evidence_id) where evidence_id is not null;
+create index relationship_pattern_events_membership on ontology.relationship_pattern_events (organisation_id, membership_id) where membership_id is not null;
+select platform.enable_tenant_rls('ontology.relationship_pattern_events');
+
+grant select, insert on ontology.relationship_pattern_events to silo_app;
+grant select on ontology.relationship_pattern_events to silo_report;
+
+-- Invariant (CH-12, invariant 4): a score never validates. A pattern is validated only by a passing test of its own,
+-- and rejected only by a failing test or a person; confirmed by a person unless declared. Deferred to commit, so the
+-- evidence and the pattern are written in one transaction in either order.
+create function ontology.relationship_pattern_guard() returns trigger
+language plpgsql
+security definer
+set search_path = pg_catalog
+as $$
+begin
+  if new.state = 'validated' and not exists (
+    select 1 from ontology.relationship_evidence e
+     where e.organisation_id = new.organisation_id and e.pattern_id = new.id and e.id = new.validation_id and e.outcome = 'pass') then
+    raise exception 'a relationship is validated only by a passing test against its source records'
+      using errcode = 'check_violation';
+  end if;
+  if new.state = 'rejected' and (tg_op = 'INSERT' or old.state <> 'rejected') and not exists (
+    select 1 from ontology.relationship_evidence e
+     where e.organisation_id = new.organisation_id and e.pattern_id = new.id and e.outcome in ('fail', 'rejected')) then
+    raise exception 'a relationship is rejected only by a failing test or a person'
+      using errcode = 'check_violation';
+  end if;
+  if new.state = 'confirmed' and new.origin not in ('declared_key', 'person_declared') and not exists (
+    select 1 from ontology.relationship_evidence e
+     where e.organisation_id = new.organisation_id and e.pattern_id = new.id and e.kind = 'person' and e.outcome = 'confirmed'
+       and e.membership_id = new.confirmed_by) then
+    raise exception 'a found relationship is confirmed only by a person''s decision'
+      using errcode = 'check_violation';
+  end if;
+  return null;
+end
+$$;
+create constraint trigger relationship_patterns_guard
+  after insert or update on ontology.relationship_patterns
+  deferrable initially deferred
+  for each row execute function ontology.relationship_pattern_guard();
+
+-- ===========================================================================
 -- Interfaces (spec 21.9)
 -- ===========================================================================
 

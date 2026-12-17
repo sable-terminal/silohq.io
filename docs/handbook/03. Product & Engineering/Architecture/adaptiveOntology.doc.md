@@ -25,9 +25,11 @@ what they can see.
 2. **Automatic application** (D379): when a connection is verified or gains objects, confident
    derivations are applied. A super admin can require a second person to review what is drafted
    from a given system (D375).
-3. **Links from values** (D408): Silo looks for links in the values themselves, inside one system
-   and across systems. Confident ones are applied, marked as inferred with their evidence, and can
-   be undone; weaker ones wait for a person.
+3. **Links from values** (D408, amended by D441): Silo looks for links in the values themselves,
+   inside one system and across systems. Confident ones are materialised so questions can follow
+   them, and held on the relationship map (C.H.A.O.S) as Inferred: each is tested against its source
+   records before any value crosses it, and used as fact only once validated within its scope or
+   confirmed by a person. Weaker ones are Discovered: they wait for a person or a test.
 4. **Meanings** (D409): codes (a status O or C) and abbreviated fields are asked about during
    setup, one at a time, with Silo's suggestion filled in. Nothing about a code's meaning is applied
    until it is answered; a new code is asked about again.

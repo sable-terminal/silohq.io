@@ -16,15 +16,17 @@ import { defineContract } from '../endpoint.contract.ts';
 /**
  * cron_result: the digest of a Cron run's whole answer, so "differs from previous" keeps a keyed hash, never the rows (spec 40.3).
  * document_term: a term of a file's text (D313), the blind index search compares, never the word.
+ * relationship_evidence: a value a relationship test read (C.H.A.O.S, D441), so a repeat of it is recognised and never
+ * counted twice as evidence (CH-34), without the value being kept.
  */
-export const ENTITY_HASH_PURPOSES = ['source_identifier', 'match_key', 'cron_result', 'document_term'] as const;
+export const ENTITY_HASH_PURPOSES = ['source_identifier', 'match_key', 'cron_result', 'document_term', 'relationship_evidence'] as const;
 export type EntityHashPurpose = (typeof ENTITY_HASH_PURPOSES)[number];
 
 export const MAX_ENTITY_HASH_VALUES = 5000;
 
 export const hashForEntityGraph = defineContract({
   service: 'credential', name: 'hashForEntityGraph', method: 'POST', path: '/v1/entity-hashes',
-  callers: ['resolution', 'scheduler', 'siloes-import'],
+  callers: ['resolution', 'scheduler', 'siloes-import', 'ontology'],
   // A hash changes nothing; the organisation's key is created on first use.
   context: 'organisation', idempotency: 'none',
   body: z.strictObject({

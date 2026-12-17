@@ -1,0 +1,135 @@
+# C.H.A.O.S: how Silo establishes relationships
+
+**Confidential.** Do not publish or describe the method outside Silo: a patent application is being considered. The
+controlling specification is Tommy's "C.H.A.O.S full specification" (v1.1 of 17 December 2026, amended on ENG-636),
+consolidated as the Confluence engineering record "C.H.A.O.S. Engine — Engineering Specification v1.2"; requirement IDs
+(CH-nn) below are the specification's. Where this document and the specification disagree, the specification wins and
+the conflict goes to Tommy. Tommy's decisions after v1.2 (no proof gate, invariant 4) are on ENG-636 and noted on the
+Confluence page.
+
+## The principle
+
+Tommy, 17 December 2026:
+
+> **Discover probabilistically. Validate deterministically. Learn continuously. Evolve safely.**
+
+- **Discover probabilistically.** When a system connects, C.H.A.O.S proposes relationships from every signal it has and
+  scores them. A score decides what is tested first, never what is trusted (CH-30, CH-31).
+- **Validate deterministically.** When a question needs a relationship, the AI follows the map and a fixed engine tests
+  each link against the source records before any value crosses it (CH-50, CH-53). The pattern predicts where to look;
+  each record proves its own value (CH-61, CH-63).
+- **Learn continuously.** Every independent test moves the map; repeats, copies and Silo's own predictions never do
+  (CH-34, CH-35, CH-71). Silo learns the mechanism that links one kind of record to another and reuses it (CH-78,
+  CH-79).
+- **Evolve safely.** A change in what Silo knows flags what depends on it; read-only work may follow a validated
+  relationship within its owner's limits, and everything else waits for a person (CH-75, CH-80 to CH-87).
+
+## Decisions
+
+All on 17 December 2026, recorded on ENG-636:
+
+- C.H.A.O.S is adopted entirely: it is how Silo establishes relationships. There is no proof-of-concept gate;
+  measurement runs as part of the build. The baseline for comparison is commit `8e750898`, the last before C.H.A.O.S.
+- **D441** amends D408. Confident links are no longer applied as fact: they enter the map as Inferred and are validated
+  on first use. Links D408 had already applied are held as Inferred until validated.
+- **Invariant 4** (product requirements): "exact resolution only" stays for declaring two records the same entity. The
+  D408 sentence becomes "Links are proposed by C.H.A.O.S and used as fact only once validated against source data
+  within their scope, or confirmed (D441)."
+- CH-78 and CH-79 (learning the mechanism, along routes) and nine further capabilities (stages 4 to 8 below) are
+  decided. "Answer now, prove in the background" and the rules for asking people stay proposed.
+
+## Architecture
+
+### The map sits beside the ontology
+
+The ontology stays the authoritative model (CH-01). The map holds what Silo believes and why:
+
+| Table | Holds |
+|---|---|
+| `ontology.relationship_patterns` | One row per pattern: the holder's field and the key it refers to, in which systems; how values are compared; the expected cardinality; the state; the stale flag and its cause; confidence and the independent counts behind it; how it was discovered; the latest passing validation; who confirmed it. |
+| `ontology.relationship_evidence` | One row per test or decision: its kind and outcome, the counts it found, the new independent counts it added, whether it covered the whole population, what it covered (connector versions, schema, when), each test's result, and keyed fingerprints of the records it tested. Counts and references only, never values (CH-93). |
+| `ontology.relationship_pattern_events` | Every change of state, stale flag or confidence, with its cause and the evidence behind it (CH-76). |
+
+A pattern is the mechanism, not an instance (CH-05): "inspections hold the supplier's code in `supplier_cd`", never
+"inspection 17 belongs to supplier 4".
+
+### States
+
+Discovered, Inferred, Validated, Confirmed, Rejected; stale is a separate flag (CH-10, CH-11).
+
+| Origin | Starts as |
+|---|---|
+| A declared foreign key | Confirmed: deterministic, no uncertainty added (CH-21) |
+| A link a person declared through ontology governance | Confirmed |
+| Found from the values, credible (D408's rule) | Inferred, and materialised as a link type so questions can follow it |
+| Found from the values, not credible alone | Discovered, left for a person or for an investigation |
+
+Only Validated (within its scope) and Confirmed links are used as fact (invariant 4). Confirmation is a person's act
+under `ontology.confirm` (CH-13); a score never confirms (CH-12).
+
+### Validating as it goes
+
+Every answer, saved view, app and Cron runs through the executor. Before it reads anything, the executor asks the map
+for the standing of each link the plan crosses:
+
+1. Confirmed, or Validated within scope and not stale: used.
+2. Otherwise the engine tests it now, within the question's time bound, and the answer waits for the result.
+3. A link that fails is refused, saying what was found ("212 of 1,000 values matched"); compile tells the model and it
+   tries another route. A link that cannot be tested (a system down, too few values) is refused as unchecked, and its
+   confidence is not lowered (CH-98).
+
+The answer's lineage records, for every hop, the validation it relied on (CH-110).
+
+### The validation engine
+
+Deterministic: the AI proposes, the engine runs and records (CH-53). Version 1 tests, in order:
+
+| Test | How |
+|---|---|
+| Existence | Both fields are read now from the systems as they are. |
+| Match rate | A bounded sample of the holder's values, read in a different order from discovery's, is looked up in the target system by an `in` filter: exact containment for each value tested, not containment in a sample of keys. |
+| Uniqueness and cardinality | Each value found must match exactly one target record; the holder's values being all different makes the link one-to-one. |
+| Coincidence | Whole numbers count only where the field's name says what they refer to; a few short codes need to be distinctive (D408's rules). |
+| Coverage | Whether the whole population was tested. A sample adds evidence; it is not proof of a universal rule (CH-51). |
+
+Outcomes are pass, fail, or not enough evidence; the last never counts as a pass (CH-55).
+
+**Independence (CH-34).** Each tested value is fingerprinted with the organisation's keyed hash (purpose
+`relationship_evidence`, held by the credential service). Only values never tested before add to the counts;
+re-testing the same records adds nothing. A validation that only repeats what discovery read, on a population larger
+than that read, is not enough evidence.
+
+**Confidence (CH-32, CH-33).** The probability, from all independent values tested, that at least 90% of the holder's
+values are keys of the target (a uniform prior, as D408 and D75 compute it). A pass needs that probability at 0.9 or
+above from ten or more independent values, or the whole population tested; a fail is that probability at 0.1 or below.
+These are D408's existing thresholds, configurable; the specification leaves the final values open until measured.
+
+### Where it lives
+
+The map, the engine and discovery are the ontology service's (`services/ontology/relationshipMap.service.ts`,
+`relationshipValidation.service.ts`). The executor holds the gate; compile holds the retry and shows the model which
+links are proven. Nothing is copied: values are read at the source, judged in memory and dropped.
+
+## Stages
+
+Each stage is an ENG item under ENG-636, built and tested in order.
+
+| Stage | Principle | What it builds | Requirements |
+|---|---|---|---|
+| 1. The map and validation on use | Validate deterministically | The map, states, evidence with independence, the engine, the executor gate, compile's retry, legacy links held as Inferred, D441 and invariant 4 | CH-05, 09 to 13, 21, 30 to 35, 50 to 55, 60, 61, 63, 98 |
+| 2. Following the map | Validate deterministically | Route search over Discovered candidates when no proven route exists; "no route" answers naming what was examined; background validation; suspected links labelled in answers; each value's source, route and validation shown; disputing or stating a link | CH-14, 23, 40 to 43, 62, 64, 65, 67, 110, 111 |
+| 3. Learn continuously | Learn continuously | Staleness from drift, connector versions, permissions, disputes and a falling match rate; dependants flagged and dependent writes paused; history and undo; failures examined and patterns split; similar patterns start higher; records arriving through the change stream checked against their patterns; background tests chosen for what they teach | CH-36, 70 to 77, 87 |
+| 4. Measured | All | A benchmark company with planted traps; wrong links counted; the DCL acceptance test; the evidence tests; comparison with the baseline commit | Testing and acceptance |
+| 5. Learning the mechanism | Learn continuously | Key transforms and composite keys; conditional routes; proven chains as shortcuts validated end to end (meaning, cardinality, row multiplication, time, permissions), keeping their constituents' lineage; a shortcut reuses the planning, not necessarily skipping the joins, and is materialised only with consent; recursive patterns such as bills of materials with quantity, revision, bounded depth and cycle checks | CH-78, 79; v1.2 item 6 |
+| 6. Meaning and time | Validate deterministically | Structural truth, business meaning and applicability told apart; each pattern's typed meaning, direction and authority, matched to the question's and never substituted; effective interval, recorded time, validation time and supersession, resolved at the business time asked about; historical truth is not staleness, and unknown history is said | v1.2 items 1, 2 |
+| 7. Discover from everything | Discover probabilistically | Joins already written down (query history, report definitions, integration mappings); signed vendor schema packs; documents, screens, co-occurring events and corrections as signals; fingerprint-indexed discovery past D408's limits; a scorer that learns per organisation, with a base trained on synthetic companies only | CH-20, 22, 24; decided ideas 3, 5 |
+| 8. Findings and proof | Evolve safely | Failures raised as findings, told apart from outages, expected exceptions and uncertain inference; an evidence manifest per answer that distinguishes historical replay, current revalidation and the differences between them; routes validated before anyone asks, from requirements, roles and workflows, with change events checked under budgets and backpressure, detection lag measured | v1.2 items 4, 7, 9 |
+| 9. Wherever the data lives | All | One map and one evidence format over live systems, the Object Index, the Warehouse and customer warehouses; copies counted once; markings on patterns and evidence; confidence shown only to those who could see its evidence | CH-15 to 17, 90 to 95 |
+| 10. Evolve safely | Evolve safely | Workflow updates triggered by validated relationships, with both checks, owner limits, versions, rollback and notices; ENG-617 amended to match | CH-80 to 87 |
+| 11. At scale | All | The 100-system, five-hour run; the scale milestones (paid capacity needs Tommy's approval) | CH-100 to 108 |
+
+## What stays open
+
+Thresholds and sample sizes by use, evidence age, relevance caching (CH-08), strength (CH-18), route scoring beyond
+the weakest link (CH-37), budgets per investigation (CH-105), and whether a user may see suspected links outside an
+investigation (open decision 8). None is invented here; each waits for measurement or for Tommy.

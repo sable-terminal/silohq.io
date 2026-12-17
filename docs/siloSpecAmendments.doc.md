@@ -799,6 +799,9 @@ measure are in docs/siloDepthProgramme.doc.md.
   inference switch is gone (`iam.organisations.inference_links` is read by nothing and goes when the schema next
   changes); simulation priors, probabilistic resolution and finding probabilities stay opt-in. A field whose values
   repeat never joins its records to another system's type (spec 22.4): it refers to that type's records instead.
+  *Amended by D441 (17 December 2026, C.H.A.O.S): a confident link is no longer applied as fact. It is materialised so
+  questions can follow it, held on the relationship map as Inferred, and used as fact only once validated against its
+  source records within its scope, or confirmed by a person. See "C.H.A.O.S" below.*
 - **What fields mean (D409)**: amends 22.3. Derivation reads a bounded sample of text fields (values in memory only):
   dates written YYYYMMDD (ISO 8601's basic form, all zeros a date not set) become dates carrying `typeParams.written`,
   read by the engine and compared by Silo, never pushed to the source in its own form; Y/N becomes yes/no through a
@@ -1274,3 +1277,39 @@ follows connections-are-data (14.5): the steps are the manifest's, versioned and
   to be run at commissioning); Silo writing a browser connector from the pages it sees through the agent.
 - **Not covered**: codes sent by text or email, and push approvals; writes written from pages (they are
   recorded); a read the system cannot narrow is bounded by the step's wall time.
+
+## C.H.A.O.S: links proposed, then proven against the source (D441, ENG-636, ENG-637, 2026-12-17)
+
+Tommy, 17 December 2026: "this is how we are doing data now is chaos." C.H.A.O.S (Contextual Heterogeneous Accelerated
+Ontology System) is how Silo establishes relationships between records: **discover probabilistically, validate
+deterministically, learn continuously, evolve safely.** The controlling specification is confidential (Tommy's
+C.H.A.O.S full specification and its Confluence engineering record); the design and build stages are in
+`docs/siloChaos.doc.md`. Amends 21.8, 22.4, D75 and D408, and invariant 4.
+
+- **Invariant 4 (approved by Tommy, 17 December)**: "exact resolution only" stays for declaring two records the same
+  entity. Links are proposed by C.H.A.O.S and used as fact only once validated against source data within their scope,
+  or confirmed (D441).
+- **The map**: `ontology.relationship_patterns` holds one row per pattern (how one kind of record refers to another,
+  never an instance): its state (Discovered, Inferred, Validated, Confirmed, Rejected), a separate stale flag,
+  confidence from independent evidence, provenance and the route that materialises it.
+  `ontology.relationship_evidence` holds each test or decision, counts and keyed fingerprints only, never values;
+  `ontology.relationship_pattern_events` its history. The database refuses a validation without a passing test of the
+  pattern's own, a rejection without a failing test or a person, and a found link confirmed without a person.
+- **Discovery** enters what D408 finds on the map, Inferred where D408's rule found it credible, Discovered otherwise,
+  and links read from matching names (D75) as Discovered. A declared key or a link a person declared is Confirmed: it
+  is deterministic (CH-21).
+- **Validation on use**: every answer, saved view, app and Cron runs through the executor, which, before reading
+  anything, tests each inferred route the plan crosses that is neither Confirmed nor Validated for the connector
+  versions it is read through: a bounded sample of the holder's values looked up exactly in the target system,
+  uniqueness, chance matches and coverage. A link that fails is Rejected and refused (`query.link_failed`), naming
+  what was found; one that cannot be tested is refused as unchecked (`query.link_unchecked`) and its confidence is not
+  lowered. The answer's lineage names the validation each hop stood on.
+- **Compile** tells the model which inferred links are proven, tests the links a plan crosses before it is answered,
+  and sends a plan whose link failed back to the model once to try another route.
+- **Independence (CH-34)**: each value tested is fingerprinted under the organisation's keyed hash (credential
+  service, purpose `relationship_evidence`); only values never tested before change confidence, and a first validation
+  stands on them alone, so repeating discovery's read proves nothing.
+- **Links applied before D441** are held as Inferred until tested; each is tested the first time a question crosses it.
+- **Thresholds**: D408's (90% of the values keys, with 0.9 credibility, from ten or more values; a few values all keys
+  and named or distinctive), configurable; the specification leaves final values open until measured.
+

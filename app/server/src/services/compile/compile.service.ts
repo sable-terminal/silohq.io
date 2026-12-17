@@ -26,6 +26,7 @@ import { BEHIND_LIMIT } from '../../contracts/compile/compile.contract.ts';
 import { moneyOf } from '../../utils/money.util.ts';
 import { openRecordValues, sealRecordValues } from '../../contracts/credential/recordValue.contract.ts';
 import { runPlan, type queryResult } from '../../contracts/executor/result.contract.ts';
+import { provenRoutes, testPlanLinks } from './linkStanding.service.ts';
 import { charge, CHARGE_REFUSALS } from '../../contracts/metering/charge.contract.ts';
 import { duration } from '../../contracts/simulation/graph.contract.ts';
 import { FAILURE_FORMS, statedFailure } from '../../contracts/simulation/scenario.contract.ts';
@@ -341,13 +342,15 @@ async function askModel(deps: CompileDeps, ctx: HandlerContext, question: string
     // D393: the person's pipelines, by name, where a change may be asked for.
     ...(intents && talk.pipelines !== undefined && talk.pipelines.length > 0 ? [{ title: 'Pipelines the person may run', text: talk.pipelines.join('\n') }] : []),
   ];
+  // C.H.A.O.S (D441): which inferred links already stand as fact, so the model knows which are proven.
+  const proven = await provenRoutes(deps, ctx, access);
   const body = {
     role,
     // The model's own effort: low and high as the person set them; medium leaves the route's own.
     ...(effort === 'medium' ? {} : { effort }),
     vocabulary: {
       // The asker's own model is laid over access (compileQuestion): a question in their words means what they named.
-      ...modelVocabulary(access, columns),
+      ...modelVocabulary(access, columns, undefined, proven),
       ...(documentation.length === 0 ? {} : { documentation }),
     },
     question,
@@ -849,6 +852,22 @@ export async function compileQuestion(deps: CompileDeps, ctx: HandlerContext, in
         translated = planned;
       }
     }
+  }
+  // C.H.A.O.S (D441): the AI followed the map; each inferred link the plan crosses is tested now against its source
+  // records. One that does not hold goes back to the model once, saying what was found, to try another route.
+  if ('plan' in translated) {
+    const used = widened || narrowing === undefined ? access : narrowing.access;
+    const unproven = await testPlanLinks(deps, ctx, used, translated.plan);
+    if (unproven !== undefined && unproven.code === 'compile.link_failed') {
+      const again = await askModel(deps, ctx, input.question, used, prior, input.focus?.objectTypeId, input.intents === true, input.aiAgent, input.chains === true, talk,
+        `${unproven.reason}. Use another link or route that joins what the question needs, or say it cannot be answered`.slice(0, 600), strongestRole, false, effort);
+      const retried = isRefusal(again) || again.outcome === 'reply' || again.outcome === 'edit' ? undefined : translate(again, used, input.chosen, input.question);
+      const stillUnproven = retried !== undefined && 'plan' in retried ? await testPlanLinks(deps, ctx, used, retried.plan) : undefined;
+      await event('compile_link_rerouted', { code: unproven.code, rerouted: retried !== undefined && 'plan' in retried && stillUnproven === undefined });
+      if (retried === undefined || !('plan' in retried) || stillUnproven !== undefined) return refused(stillUnproven ?? unproven);
+      output = again as typeof output;
+      translated = retried;
+    } else if (unproven !== undefined) return refused(unproven);
   }
   const narrowedTo = narrowing === undefined ? {} : { narrowing: { objectTypeIds: narrowing.objectTypeIds, widened } };
   if ('refusal' in translated) return refused(translated.refusal);

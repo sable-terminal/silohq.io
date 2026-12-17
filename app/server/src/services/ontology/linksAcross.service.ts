@@ -50,6 +50,11 @@ export interface AcrossFinding {
   affinity: boolean;
   /** Every value the holder read was different: one record each side. */
   oneToOne: boolean;
+  /**
+   * C.H.A.O.S (D441): each distinct value read, and whether the other's keys held it, for the map to fingerprint and
+   * drop. In this process's memory only, like every value here.
+   */
+  observed: { value: string; held: boolean }[];
 }
 
 const KEYABLE = new Set(['string', 'integer']);
@@ -163,7 +168,8 @@ export async function findLinksAcross(deps: OntologyDeps, ctx: Context, source: 
           const keys = (await read(t.s, t.o, [t.field]))?.get(t.field);
           if (keys === undefined) continue;
           const named = affinity(field, t.o.name, t.field);
-          const judged = judgeAcross(vs, new Set(keys), named);
+          const keySet = new Set(keys);
+          const judged = judgeAcross(vs, keySet, named);
           if (judged === undefined) continue;
           const holderProfile = profiles.get(holders.connectionId)?.get(h.name)?.get(field);
           matches.push({
@@ -171,6 +177,7 @@ export async function findLinksAcross(deps: OntologyDeps, ctx: Context, source: 
             target: { connectionId: t.s.connectionId, object: t.o.name, field: t.field, system: t.s.connectionName, kind: t.kind },
             ...judged, affinity: named,
             oneToOne: holderProfile !== undefined && holderProfile.distinctCount !== null && holderProfile.distinctCount === holderProfile.rowCount - holderProfile.nullCount,
+            observed: vs.map((value) => ({ value, held: keySet.has(value) })),
           });
         }
         // A key's home before a copy of it: an identifier or declared key, where there is one, over fields merely seen unique.

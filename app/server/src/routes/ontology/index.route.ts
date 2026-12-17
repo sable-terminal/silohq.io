@@ -11,6 +11,7 @@ import { archiveObjectSet, getObjectSet, listObjectSets, saveObjectSet } from '.
 import { deprecateElement, openRollback, retireElement, retireOwnTypes } from '../../contracts/ontology/lifecycle.contract.ts';
 import { listFieldProfiles, profileConnection } from '../../contracts/ontology/profile.contract.ts';
 import { answerSetupQuestion, listSetupQuestions } from '../../contracts/ontology/setup.contract.ts';
+import { standRoutes } from '../../contracts/ontology/relationshipMap.contract.ts';
 import {
   abandonBranch, approveProposal, confirmDecisions, getBranch, getBranchChanges, getProposal, listBranches, listProposals, mergeProposal,
   deriveAndApply, openBranch, proposeOwnElement, rebaseBranch, rejectProposal, startDerivation, submitProposal, withdrawProposal,
@@ -57,6 +58,8 @@ export function createOntologyService(options: {
           route(deprecateElement, c.deprecateElement), route(retireElement, c.retireElement), route(retireOwnTypes, c.retireOwnTypes), route(openRollback, c.openRollback),
           route(saveObjectSet, c.saveObjectSet), route(listObjectSets, c.listObjectSets), route(getObjectSet, c.getObjectSet),
           route(archiveObjectSet, c.archiveObjectSet), route(rankObjectTypes, c.rankObjectTypes),
+          // C.H.A.O.S (D441): where each inferred route stands, tested against its source records where asked.
+          route(standRoutes, c.standRoutes),
         ],
       };
     },
