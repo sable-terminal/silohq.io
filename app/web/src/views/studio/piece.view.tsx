@@ -179,8 +179,11 @@ function Drawing({ w, rows }: { w: Of<'custom'>; rows: Answered[] }) {
   useEffect(() => {
     const el = frame.current;
     if (el === null) return;
+    // ENG-634: a frame with no size is hidden (a piece that failed to draw), not resized: measuring it never asks for
+    // another drawing, or a failing piece would be drawn again without end.
     const measure = () => setSize((s) => {
       const next = { width: Math.round(el.clientWidth), height: Math.round(el.clientHeight) };
+      if (next.width === 0 || next.height === 0) return s;
       return s !== undefined && Math.abs(s.width - next.width) < 8 && Math.abs(s.height - next.height) < 8 ? s : next;
     });
     measure();
