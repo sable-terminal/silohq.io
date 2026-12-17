@@ -19,6 +19,7 @@
 //   read from and none of the points' fields is denied: its points are shown with the property.
 // Property ids sent to policy are property identity ids, stable across type versions.
 
+import type { PlanFoundLink } from '../../contracts/planner/plan.contract.ts';
 import { resolveAccess, type FieldEffect } from '../../contracts/policy/decision.contract.ts';
 import type { z } from 'zod';
 import {
@@ -83,6 +84,11 @@ export interface ReaderAccess {
   manifest: OntologyManifest;
   types: Map<string, TypeAccess>;
   links: Map<string, LinkAccess>;
+  /**
+   * C.H.A.O.S (D441, CH-40): links found on the map and not yet in the ontology, laid over the reader's links by compile
+   * alone (compile/linkStanding.service.ts), each with the definition a plan that follows it carries.
+   */
+  found?: ReadonlyMap<string, PlanFoundLink>;
   /** The interfaces whose every marking the reader holds (spec 21.15). */
   interfaces: ReadonlySet<string>;
   /**

@@ -286,6 +286,23 @@ export const planCalculation = z.strictObject({
 });
 export type PlanCalculation = z.infer<typeof planCalculation>;
 
+/**
+ * C.H.A.O.S (D441, CH-40 to CH-43): a link found from the values that is on the relationship map but not yet in the
+ * ontology, which this plan follows. Its id is the map pattern's, as is its route's. The executor tests it against its
+ * source records before any value crosses it, and the map refuses one it does not hold.
+ */
+export const planFoundLink = z.strictObject({
+  id: z.uuid(),
+  fromTypeId: z.uuid(),
+  toTypeId: z.uuid(),
+  cardinality: z.enum(['one_to_one', 'one_to_many', 'many_to_many']),
+  route: z.strictObject({
+    connectionId: z.uuid(), sourceObject: z.string().min(1).max(500), foreignKeyField: z.string().min(1).max(500),
+    referencedConnectionId: z.uuid(), referencedObject: z.string().min(1).max(500), referencedField: z.string().min(1).max(500),
+  }),
+});
+export type PlanFoundLink = z.infer<typeof planFoundLink>;
+
 export const queryPlan = z.strictObject({
   schemaVersion: z.literal(PLAN_SCHEMA_VERSION),
   ontologyVersionId: z.uuid(),
@@ -314,6 +331,8 @@ export const queryPlan = z.strictObject({
   distinct: z.array(z.uuid()).max(5).default([]),
   /** Each person's own model: their calculated properties the plan uses. Absent when it uses none, so its hash is as it was. */
   calculate: z.array(planCalculation).min(1).max(10).optional(),
+  /** C.H.A.O.S: links found on the map the plan follows (planFoundLink). Absent when it follows none, so its hash is as it was. */
+  found: z.array(planFoundLink).min(1).max(7).optional(),
 }).superRefine((plan, ctx) => {
   const issue = (path: (string | number)[], message: string) => ctx.addIssue({ code: 'custom', path, message });
   if (plan.calculate !== undefined && new Set(plan.calculate.map((c) => c.id)).size !== plan.calculate.length) issue(['calculate'], 'each calculation once');

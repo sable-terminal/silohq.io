@@ -73,6 +73,12 @@ export interface PatternEnds {
   target: { connectionId: string; object: string; field: string };
 }
 
+/** The ends a test reads, each with the connector version it reads through. */
+export interface TestEnds extends PatternEnds {
+  holder: PatternEnds['holder'] & { connectorVersion: string };
+  target: PatternEnds['target'] & { connectorVersion: string };
+}
+
 const label = (e: PatternEnds['holder']) => `${e.object}.${e.field}`;
 const round = (n: number) => Math.round(Math.min(1, Math.max(0, n)) * 10_000) / 10_000;
 
@@ -176,7 +182,7 @@ export async function fingerprintsOf(deps: OntologyDeps, ctx: Context, values: r
 }
 
 /** Reads the sources for one test: what it found, or why it could not read them. Values live only in this call. */
-export async function observe(deps: OntologyDeps, ctx: Context, ends: RouteEnds, order: 'asc' | 'desc' = 'desc'): Promise<Observed | Unread> {
+export async function observe(deps: OntologyDeps, ctx: Context, ends: TestEnds, order: 'asc' | 'desc' = 'desc'): Promise<Observed | Unread> {
   const options = { request: ctx.request, correlationId: ctx.correlationId, timeoutMs: 60_000 };
   const why = (error: unknown, what: string) => (isAppError(error) ? `${what} could not be read: ${error.message}` : `${what} could not be read`);
   let rows: Record<string, unknown>[];

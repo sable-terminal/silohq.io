@@ -21,7 +21,7 @@ import { standRoutes } from '../../src/contracts/ontology/relationshipMap.contra
 import type { ServiceClient } from '../../src/infra/serviceClient.infra.ts';
 import { createConnectRuntimeService } from '../../src/routes/connect-runtime/index.route.ts';
 import { service as executorService } from '../../src/routes/executor/index.route.ts';
-import { service as ontologyService } from '../../src/routes/ontology/index.route.ts';
+import { createOntologyService } from '../../src/routes/ontology/index.route.ts';
 import { service as plannerService } from '../../src/routes/planner/index.route.ts';
 import { service as pushdownService } from '../../src/routes/pushdown-compiler/index.route.ts';
 import { service as resolutionService } from '../../src/routes/resolution/index.route.ts';
@@ -149,7 +149,8 @@ before(async () => {
   // A service knows only those started before it: connect-runtime first, so ontology can read the systems.
   await cell.start(createConnectRuntimeService(), 'connect-runtime', 'test_app');
   await cell.start(pushdownService, 'pushdown-compiler', 'test_app');
-  await cell.start(ontologyService, 'ontology', 'test_app');
+  // Validation on use: nothing tested in the background here (tests/services/relationshipMapPeople.test.ts does that).
+  await cell.start(createOntologyService({ relationshipTests: false }), 'ontology', 'test_app');
   await cell.start(resolutionService, 'resolution', 'test_app');
   await cell.start(plannerService, 'planner', 'test_app');
   await cell.start(executorService, 'executor', 'test_app');

@@ -18,4 +18,12 @@ export const relationshipPatternEventRepo = {
   findById(db: Queryable, id: RelationshipPatternEvent['id']): Promise<RelationshipPatternEvent | undefined> {
     return findRow(db, relationshipPatternEventTable, { id });
   },
+
+  /** The pattern's history, latest first. */
+  async forPattern(db: Queryable, patternId: string, limit: number): Promise<RelationshipPatternEvent[]> {
+    const { rows } = await db.query(
+      `select ${relationshipPatternEventTable.select} from ontology.relationship_pattern_events where pattern_id = $1 order by created_at desc, id desc limit $2`,
+      [patternId, limit]);
+    return rows as RelationshipPatternEvent[];
+  },
 };

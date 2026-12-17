@@ -6,7 +6,7 @@ import { meaningOf, type Manifest, type Row } from '../connect/meanings.view.ts'
 type ObjectType = Manifest['objectTypes'][number];
 
 export interface SystemRow { connectionId: string; types: ObjectType[]; columns: number; known: number; linksOut: number }
-export interface LinkRow { id: string; from: ObjectType; fromSystem: string; fromField: string; to: ObjectType; toSystem: string; toField: string; how: Row['how']; across: boolean }
+export interface LinkRow { id: string; routeId: string; from: ObjectType; fromSystem: string; fromField: string; to: ObjectType; toSystem: string; toField: string; how: Row['how']; across: boolean }
 
 const howOf = (origin: string): Row['how'] => (origin === 'declared_fk' ? 'system' : origin === 'person_declared' ? 'person' : 'values');
 
@@ -24,7 +24,7 @@ export function mapOf(manifest: Manifest): { systems: SystemRow[]; links: LinkRo
       const other = holder === ends[0] ? ends[1]! : ends[0]!;
       const toSystem = r.referencedConnectionId ?? r.connectionId;
       links.push({
-        id: `${l.id}:${r.id}`, from: holder!, fromSystem: r.connectionId, fromField: `${r.sourceObject}.${r.foreignKeyField}`,
+        id: `${l.id}:${r.id}`, routeId: r.id, from: holder!, fromSystem: r.connectionId, fromField: `${r.sourceObject}.${r.foreignKeyField}`,
         to: other, toSystem, toField: `${r.referencedObject ?? other.contributingObjects.find((c) => c.connectionId === toSystem)?.sourceObject ?? ''}.${r.referencedField}`,
         how: howOf(r.origin), across: toSystem !== r.connectionId,
       });

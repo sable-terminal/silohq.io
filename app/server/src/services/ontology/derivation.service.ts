@@ -523,6 +523,7 @@ export async function startDerivation(deps: OntologyDeps, ctx: Context, connecti
     })),
     ...derived.named,
   ]);
+  // Tested in the background once the system's types are applied (versioning.service.ts, mergeProposal; CH-23).
   return derived.view;
 }
 

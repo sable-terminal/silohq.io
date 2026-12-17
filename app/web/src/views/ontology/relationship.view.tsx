@@ -1,0 +1,89 @@
+'use client';
+
+// A link Silo found, as a person reads it (C.H.A.O.S, D441; CH-13, CH-111): whether it has been checked against the
+// data, what the checks found, and what changed when. Anyone who sees the model may dispute a found link, which is then
+// checked again before it is used; a person who may confirm the model confirms or rejects it, and that decision stands.
+
+import { useState } from 'react';
+import { Badge } from '../../components/badge.component.tsx';
+import { Button } from '../../components/button.component.tsx';
+import { Dialog } from '../../components/dialog.component.tsx';
+import { FormActions, TextArea } from '../../components/field.component.tsx';
+import { ErrorMessage, ErrorState, Loading } from '../../components/states.component.tsx';
+import { useToast } from '../../components/toast.component.tsx';
+import { useMutation, useQuery } from '../../data/query.data.ts';
+import { formatRelative } from '../../utils/format.util.ts';
+import { checkedOf, KIND_WORDS, OUTCOME_WORDS } from './relationshipWords.view.ts';
+import styles from './ontology.view.module.css';
+
+/** The link's checks, decisions and history, with the actions the reader may take. */
+export function RelationshipPanel({ patternId, title, onClose }: { patternId: string | undefined; title: string; onClose: () => void }) {
+  const read = useQuery('readOntologyRelationship', patternId === undefined ? null : { params: { patternId } }, { staleMs: 10_000 });
+  const say = useToast();
+  const refreshes = ['listOntologyRelationships', 'readOntologyRelationship'] as const;
+  const dispute = useMutation('disputeOntologyRelationship', { invalidates: refreshes });
+  const decide = useMutation('decideOntologyRelationship', { invalidates: refreshes });
+  const [disputing, setDisputing] = useState(false);
+  const [reason, setReason] = useState('');
+  const p = read.data?.pattern;
+  const found = p !== undefined && p.origin !== 'declared_key' && p.origin !== 'person_declared';
+  const checked = checkedOf(p);
+  return (
+    <Dialog open={patternId !== undefined} onClose={onClose} drawer size="md" title={title}
+      description="How Silo knows this link: what was checked against the data, and what people decided.">
+      {read.error !== undefined ? <ErrorState error={read.error} onRetry={read.refetch} /> : p === undefined ? <Loading label="Reading the link" /> : (
+        <div className={styles.stack}>
+          <p><Badge tone={checked.tone}>{checked.label}</Badge> <span className={styles.muted}>{checked.detail}</span></p>
+          <p className={styles.mono}>{p.holder.object}.{p.holder.field} → {p.target.object}.{p.target.field}</p>
+          {p.tested > 0 ? <p className={styles.muted}>{p.matched} of {p.tested} values checked so far are keys of {p.target.object}.</p> : null}
+          <ul className={styles.plainList}>
+            {read.data!.evidence.map((e) => (
+              <li key={e.id}><strong>{KIND_WORDS[e.kind] ?? e.kind}: {OUTCOME_WORDS[e.outcome] ?? e.outcome}.</strong> {e.statement} <span className={styles.muted}>{formatRelative(e.createdAt)}</span></li>
+            ))}
+          </ul>
+          {decide.error !== undefined ? <ErrorMessage error={decide.error} /> : null}
+          {dispute.error !== undefined ? <ErrorMessage error={dispute.error} /> : null}
+          {found && p.state !== 'rejected' && !disputing ? (
+            <FormActions>
+              <Button blocked={dispute.blocked} onClick={() => setDisputing(true)}>This link is wrong</Button>
+              {p.state !== 'confirmed' ? <Button variant="primary" blocked={decide.blocked} pending={decide.pending} onClick={async () => {
+                const r = await decide.run({ params: { patternId: p.id }, body: { decision: 'confirm' } });
+                if (r.ok) say('Confirmed: answers use this link');
+              }}>Confirm it</Button> : null}
+              <Button blocked={decide.blocked} pending={decide.pending} onClick={async () => {
+                const r = await decide.run({ params: { patternId: p.id }, body: { decision: 'reject' } });
+                if (r.ok) say('Rejected: answers no longer use this link');
+              }}>Reject it</Button>
+            </FormActions>
+          ) : null}
+          {found && p.state === 'rejected' ? (
+            <FormActions>
+              <Button variant="primary" blocked={decide.blocked} pending={decide.pending} onClick={async () => {
+                const r = await decide.run({ params: { patternId: p.id }, body: { decision: 'confirm' } });
+                if (r.ok) say('Confirmed: answers use this link');
+              }}>Confirm it after all</Button>
+            </FormActions>
+          ) : null}
+          {disputing ? (
+            <form onSubmit={async (event) => {
+              event.preventDefault();
+              const r = await dispute.run({ params: { patternId: p.id }, body: { reason: reason.trim() } });
+              if (r.ok) {
+                say('Noted: Silo checks this link again before any answer uses it');
+                setDisputing(false);
+                setReason('');
+              }
+            }}>
+              <TextArea label="What is wrong with it?" hint="Silo checks the link against the data again before any answer uses it." value={reason}
+                onChange={(e) => setReason(e.target.value)} maxLength={500} required />
+              <FormActions>
+                <Button onClick={() => setDisputing(false)}>Cancel</Button>
+                <Button type="submit" variant="primary" pending={dispute.pending} disabled={reason.trim() === ''}>Send</Button>
+              </FormActions>
+            </form>
+          ) : null}
+        </div>
+      )}
+    </Dialog>
+  );
+}

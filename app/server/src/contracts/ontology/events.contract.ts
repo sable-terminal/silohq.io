@@ -18,5 +18,7 @@ export const ONTOLOGY_EVENTS = [
   'ontology_rolled_back', 'element_deprecated', 'element_retired', 'ontology_change_committed',
   // Object sets (24.4)
   'object_set_saved', 'object_set_shared', 'object_set_deleted',
+  // The relationship map (C.H.A.O.S, D441, CH-95): a test against the source records, and a person's decision.
+  'relationship_tested', 'relationship_confirmed', 'relationship_rejected', 'relationship_disputed',
 ] as const;
 export type OntologyEventName = (typeof ONTOLOGY_EVENTS)[number];

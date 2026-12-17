@@ -154,7 +154,12 @@ export const columnLineage = z.object({
    * The hops from the root to the node: link type and route of each, and, for a link inferred from the values, the
    * validation against its source records it stood on (C.H.A.O.S, D441; CH-110).
    */
-  route: z.array(z.object({ linkTypeId: z.uuid(), routeId: z.uuid(), validation: z.object({ id: z.uuid(), at: z.string() }).optional() })),
+  route: z.array(z.object({
+    linkTypeId: z.uuid(), routeId: z.uuid(),
+    validation: z.object({ id: z.uuid(), at: z.string() }).optional(),
+    /** A found link a person confirmed (CH-13), used on their word. */
+    confirmed: z.literal(true).optional(),
+  })),
   coverage: z.object({ values: z.int(), empty: z.int(), disputed: z.int(), unchecked: z.int(), masked: z.int(), redacted: z.int() }),
 });
 export type ColumnLineage = z.infer<typeof columnLineage>;

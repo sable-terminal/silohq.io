@@ -26,7 +26,7 @@ import { BEHIND_LIMIT } from '../../contracts/compile/compile.contract.ts';
 import { moneyOf } from '../../utils/money.util.ts';
 import { openRecordValues, sealRecordValues } from '../../contracts/credential/recordValue.contract.ts';
 import { runPlan, type queryResult } from '../../contracts/executor/result.contract.ts';
-import { provenRoutes, testPlanLinks } from './linkStanding.service.ts';
+import { carriedFound, provenRoutes, testPlanLinks, withFoundLinks } from './linkStanding.service.ts';
 import { charge, CHARGE_REFUSALS } from '../../contracts/metering/charge.contract.ts';
 import { duration } from '../../contracts/simulation/graph.contract.ts';
 import { FAILURE_FORMS, statedFailure } from '../../contracts/simulation/scenario.contract.ts';
@@ -641,7 +641,9 @@ export async function compileQuestion(deps: CompileDeps, ctx: HandlerContext, in
     event: 'type_dropped_from_plan' as const, resource: { type: 'object_type', id: d.objectTypeId },
     detail: { unsatisfied_markings: d.unsatisfiedMarkings, ontology_version_id: versionId },
   })));
-  const access = narrowed(withinAiAgent(visible, input.aiAgent), input.chosen);
+  // C.H.A.O.S (D441, CH-40): links found on the map and not yet in the ontology, which the model may follow; each is
+  // tested against its source records before any value crosses it.
+  const access = await withFoundLinks(deps, ctx, narrowed(withinAiAgent(visible, input.aiAgent), input.chosen));
   if (access.types.size === 0 && input.aiAgent !== undefined && input.aiAgent.objectTypeIds.length > 0) {
     return refused({
       code: 'compile.ai_agent_nothing_visible', reason: 'none of the object types this AI agent works with is available to you',
@@ -864,10 +866,16 @@ export async function compileQuestion(deps: CompileDeps, ctx: HandlerContext, in
       const retried = isRefusal(again) || again.outcome === 'reply' || again.outcome === 'edit' ? undefined : translate(again, used, input.chosen, input.question);
       const stillUnproven = retried !== undefined && 'plan' in retried ? await testPlanLinks(deps, ctx, used, retried.plan) : undefined;
       await event('compile_link_rerouted', { code: unproven.code, rerouted: retried !== undefined && 'plan' in retried && stillUnproven === undefined });
-      if (retried === undefined || !('plan' in retried) || stillUnproven !== undefined) return refused(stillUnproven ?? unproven);
+      // CH-65: what was tried is said, each link and what was found.
+      if (retried === undefined || !('plan' in retried) || stillUnproven !== undefined) {
+        return refused(stillUnproven === undefined ? unproven : { ...stillUnproven, reason: `${unproven.reason}; then ${stillUnproven.reason}`.slice(0, 1_000) });
+      }
       output = again as typeof output;
       translated = retried;
     } else if (unproven !== undefined) return refused(unproven);
+    // A plan that follows a found link carries its definition, so the planner and executor follow the same link.
+    const carried = carriedFound(translated.plan, access);
+    if (carried !== undefined) translated = { ...translated, plan: { ...translated.plan, found: carried } };
   }
   const narrowedTo = narrowing === undefined ? {} : { narrowing: { objectTypeIds: narrowing.objectTypeIds, widened } };
   if ('refusal' in translated) return refused(translated.refusal);

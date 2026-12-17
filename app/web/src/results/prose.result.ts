@@ -16,6 +16,8 @@ export interface Names {
   connection: (connectionId: string) => string | undefined;
   /** An object type's title property, by identity: what names its objects, so a list's sentence names rows only by it. */
   title?: ((objectTypeId: string) => string | undefined) | undefined;
+  /** A link's name as the reader's vocabulary says it ("has batches"). */
+  link?: ((linkTypeId: string) => string | undefined) | undefined;
 }
 
 const FN: Readonly<Record<Measure['fn'], string>> = { count: 'Number of', sum: 'Total', avg: 'Average', min: 'Lowest', max: 'Highest', count_distinct: 'Distinct', share: 'Share' };

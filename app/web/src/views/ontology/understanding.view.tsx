@@ -19,7 +19,9 @@ import { connectionHref, typeHref } from '../../navigation/links.navigation.ts';
 import { usePageContext } from '../../shell/context.shell.tsx';
 import { formatNumber, plural } from '../../utils/format.util.ts';
 import { HOW } from '../connect/meanings.view.ts';
-import { mapOf } from './twinMap.view.ts';
+import { mapOf, type LinkRow } from './twinMap.view.ts';
+import { RelationshipPanel } from './relationship.view.tsx';
+import { checkedOf, type Pattern } from './relationshipWords.view.ts';
 import styles from './ontology.view.module.css';
 
 /** How many setup questions wait on a person for one system, with the way to them. */
@@ -33,6 +35,9 @@ function Waiting({ connectionId }: { connectionId: string }) {
 export function OrganisationUnderstanding() {
   usePageContext({ scope: { kind: 'page', page: 'ontology' }, scopeLabel: 'What Silo understands' });
   const ontology = useQuery('readOntology', { query: {} }, { staleMs: 60_000 });
+  // C.H.A.O.S (D441): how each found link stands against the data, and the links found but not yet followed.
+  const relationships = useQuery('listOntologyRelationships', { query: { limit: 500 } }, { staleMs: 30_000 });
+  const [opened, setOpened] = useState<{ id: string; title: string } | undefined>(undefined);
   const nameOf = useConnectionNames();
   const [acrossOnly, setAcrossOnly] = useState(true);
   const map = useMemo(() => (ontology.data === undefined ? undefined : mapOf(ontology.data)), [ontology.data]);
@@ -52,6 +57,20 @@ export function OrganisationUnderstanding() {
   const types = new Set(map.systems.flatMap((s) => s.types.map((t) => t.id))).size;
   const across = map.links.filter((l) => l.across).length;
   const shown = acrossOnly ? map.links.filter((l) => l.across) : map.links;
+  const patterns: Pattern[] = relationships.data?.patterns ?? [];
+  const byRoute = new Map(patterns.filter((p) => p.routeId !== null).map((p) => [p.routeId!, p]));
+  // Found from the values, not yet followed by any question: shown so a person can confirm or reject them.
+  const unfollowed = patterns.filter((p) => p.routeId === null && p.state !== 'rejected' && p.origin !== 'declared_key' && p.origin !== 'person_declared');
+  const checkedCell = (l: LinkRow) => {
+    if (l.how !== 'values') return <span className={styles.muted}>Not needed</span>;
+    const p = byRoute.get(l.routeId);
+    const c = checkedOf(p);
+    return p === undefined ? <Badge tone={c.tone} title={c.detail}>{c.label}</Badge> : (
+      <button type="button" className={styles.linkButton} onClick={() => setOpened({ id: p.id, title: `${l.from.pluralName} → ${l.to.pluralName}` })}>
+        <Badge tone={c.tone} title={c.detail}>{c.label}</Badge>
+      </button>
+    );
+  };
   return page(
     <div className={styles.stack}>
       <Panel>
@@ -81,9 +100,24 @@ export function OrganisationUnderstanding() {
               cell: (l) => <span><Link href={typeHref(l.to.id) as never}>{l.to.pluralName}</Link> <span className={styles.muted}>in {nameOf(l.toSystem)}</span></span> },
             { id: 'by', header: 'By', cell: (l) => <span className={styles.mono}>{l.fromField} → {l.toField}</span> },
             { id: 'how', header: 'How Silo knows', width: 'md', sortValue: (l) => l.how, cell: (l) => <Badge tone={HOW[l.how].tone}>{HOW[l.how].label}</Badge> },
+            { id: 'checked', header: 'Checked against the data', width: 'md', sortValue: (l) => checkedOf(byRoute.get(l.routeId)).label, cell: checkedCell },
           ]} />
         )}
       </Section>
+      {unfollowed.length > 0 ? (
+        <Section title="Found, not yet followed" description="Links Silo found from the values that no question has followed yet. Silo checks each against the data before an answer uses it; you can confirm or reject one now.">
+          <DataTable label="Links found" rows={unfollowed} rowKey={(p) => p.id} columns={[
+            { id: 'by', header: 'By', primary: true, cell: (p) => <span className={styles.mono}>{p.holder.object}.{p.holder.field} → {p.target.object}.{p.target.field}</span> },
+            { id: 'systems', header: 'Systems', cell: (p) => <span className={styles.muted}>{nameOf(p.holder.connectionId)} → {nameOf(p.target.connectionId)}</span> },
+            { id: 'checked', header: 'Checked against the data', width: 'md', sortValue: (p) => checkedOf(p).label, cell: (p) => (
+              <button type="button" className={styles.linkButton} onClick={() => setOpened({ id: p.id, title: `${p.holder.object} → ${p.target.object}` })}>
+                <Badge tone={checkedOf(p).tone} title={checkedOf(p).detail}>{checkedOf(p).label}</Badge>
+              </button>
+            ) },
+          ]} />
+        </Section>
+      ) : null}
+      <RelationshipPanel patternId={opened?.id} title={opened?.title ?? ''} onClose={() => setOpened(undefined)} />
       {map.islands.length > 0 ? (
         <Section title="Linked to nothing" description="Nothing can be followed from these to anything else yet. A link can be declared on the type, or found when the system that holds its key is connected.">
           <ul className={styles.plainList}>

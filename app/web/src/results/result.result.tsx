@@ -8,6 +8,7 @@
 // the records behind it, and acting on it. At tile size (37.6) a tile draws its archetype only where
 // it is legible and meaningful, and otherwise falls back to Figure or Table and says so.
 
+import { linksFollowed } from './links.result.ts';
 import Link from 'next/link';
 import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { Badge } from '../components/badge.component.tsx';
@@ -50,6 +51,7 @@ export function useResultNames(): Names {
     type: (id: string, many?: boolean) => lookup?.typeName(id, many),
     connection: (id: string) => connections.data?.connections.find((c) => c.id === id)?.name,
     title: (id: string) => lookup?.types.get(id)?.titleProperty ?? undefined,
+    link: (id: string) => lookup?.links.get(id)?.forwardName,
   }), [lookup, connections.data]);
 }
 
@@ -107,6 +109,7 @@ function Selected({ result, shape, names, selection, onClear, actions, behind }:
     return [v === null || v === undefined ? { property: column.property, op: 'is_null' } : { property: column.property, op: 'eq', value: v }];
   });
   const sources = result.lineage.filter((l) => l.node === 0).flatMap((l) => l.sources.map((s) => ({ ...s, property: names.property(l.propertyIdentityId) ?? l.propertyApiName })));
+  const followed = linksFollowed(result, names);
   return (
     <section className={styles.selection} aria-label="Selected">
       <div className={styles.selectionHead}>
@@ -122,6 +125,12 @@ function Selected({ result, shape, names, selection, onClear, actions, behind }:
               <li key={i}>{s.property}: {names.connection(s.connectionId) ?? 'a connection'}, {s.sourceObject}.{s.fieldPath} (connector {s.connectorVersion}), read {formatDateTime(s.readAt)}{s.pushdown.aggregate ? '; computed by the system' : ''}</li>
             ))}
           </ul>
+          {followed.length > 0 ? (
+            <>
+              <p className={styles.muted}>Links followed</p>
+              <ul className={styles.sources}>{followed.map((f) => <li key={f.routeId}>{f.words}</li>)}</ul>
+            </>
+          ) : null}
         </details>
       ) : null}
       <div className={styles.moves}>

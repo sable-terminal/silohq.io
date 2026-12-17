@@ -11,7 +11,9 @@ import { archiveObjectSet, getObjectSet, listObjectSets, saveObjectSet } from '.
 import { deprecateElement, openRollback, retireElement, retireOwnTypes } from '../../contracts/ontology/lifecycle.contract.ts';
 import { listFieldProfiles, profileConnection } from '../../contracts/ontology/profile.contract.ts';
 import { answerSetupQuestion, listSetupQuestions } from '../../contracts/ontology/setup.contract.ts';
-import { standRoutes } from '../../contracts/ontology/relationshipMap.contract.ts';
+import { decideRelationship, disputeRelationship, getRelationship, listRelationships, standRoutes } from '../../contracts/ontology/relationshipMap.contract.ts';
+import { jobWorker } from '../../services/jobs/jobs.service.ts';
+import { relationshipTestsJob } from '../../services/ontology/relationshipMap.service.ts';
 import {
   abandonBranch, approveProposal, confirmDecisions, getBranch, getBranchChanges, getProposal, listBranches, listProposals, mergeProposal,
   deriveAndApply, openBranch, proposeOwnElement, rebaseBranch, rejectProposal, startDerivation, submitProposal, withdrawProposal,
@@ -19,6 +21,7 @@ import {
 import { ontologyController } from '../../controllers/ontology/ontology.controller.ts';
 import { route } from '../../infra/http.infra.ts';
 import { defineService, type ServiceDefinition, type Worker } from '../../infra/service.infra.ts';
+import type { OntologyDeps } from '../../services/ontology/deps.service.ts';
 import { createRetirementReminders, type RetirementReminders } from '../../services/ontology/retirementNotices.service.ts';
 import { REMINDER_SWEEP_MS, retirementReminderWorker } from '../../workers/ontology/retirementReminders.worker.ts';
 
@@ -28,17 +31,24 @@ export function createOntologyService(options: {
   sweep?: boolean;
   /** A test's handle on the reminder sweep. */
   onReminders?: (reminders: RetirementReminders) => void;
+  /** C.H.A.O.S: test links found in the background (default true); a test of validation on use turns it off. */
+  relationshipTests?: boolean;
 } = {}): ServiceDefinition {
   return defineService({
     name: 'ontology',
     // redis-data holds the idempotency keys of the keyed operations.
     needs: { postgres: ['control'], redis: ['data'] },
     create(deps) {
-      const ontologyDeps = { databases: deps.databases, services: deps.services, logger: deps.logger, now: options.now };
+      const ontologyDeps: OntologyDeps = { databases: deps.databases, services: deps.services, logger: deps.logger, now: options.now, backgroundTests: options.relationshipTests ?? true };
+      // C.H.A.O.S (D441): links found are tested in the background, as the person who connected the system (CH-23).
+      const tests = jobWorker({ databases: deps.databases, services: deps.services, logger: deps.logger }, {
+        service: 'ontology', handlers: [relationshipTestsJob(ontologyDeps)], concurrency: 2,
+      });
+      ontologyDeps.wakeJobs = () => tests.wake();
       const c = ontologyController(ontologyDeps);
       const reminders = createRetirementReminders(ontologyDeps);
       options.onReminders?.(reminders);
-      const workers: Worker[] = options.sweep === false ? [] : [retirementReminderWorker(reminders, REMINDER_SWEEP_MS, deps.logger)];
+      const workers: Worker[] = [tests, ...(options.sweep === false ? [] : [retirementReminderWorker(reminders, REMINDER_SWEEP_MS, deps.logger)])];
       return {
         workers,
         routes: [
@@ -59,7 +69,8 @@ export function createOntologyService(options: {
           route(saveObjectSet, c.saveObjectSet), route(listObjectSets, c.listObjectSets), route(getObjectSet, c.getObjectSet),
           route(archiveObjectSet, c.archiveObjectSet), route(rankObjectTypes, c.rankObjectTypes),
           // C.H.A.O.S (D441): where each inferred route stands, tested against its source records where asked.
-          route(standRoutes, c.standRoutes),
+          route(standRoutes, c.standRoutes), route(listRelationships, c.listRelationships), route(getRelationship, c.getRelationship),
+          route(disputeRelationship, c.disputeRelationship), route(decideRelationship, c.decideRelationship),
         ],
       };
     },

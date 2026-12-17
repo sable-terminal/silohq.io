@@ -104,6 +104,22 @@ values are keys of the target (a uniform prior, as D408 and D75 compute it). A p
 above from ten or more independent values, or the whole population tested; a fail is that probability at 0.1 or below.
 These are D408's existing thresholds, configurable; the specification leaves the final values open until measured.
 
+### Following the map (stage 2, ENG-638)
+
+- **In the background (CH-23).** When a derivation's proposal is merged, a background job, as the person who connected
+  the system, ties each inferred ontology route to its pattern and tests the links still to be tested (the strongest
+  fifty), so most are proven before anyone asks.
+- **People (CH-13, CH-111).** Anyone who sees the ontology reads the map ("What Silo understands": a link's check, its
+  evidence and history) and may dispute a found link, which marks it stale until tested again. A person with
+  `ontology.confirm` confirms or rejects it; the decision is the evidence. Declared links are changed in the ontology,
+  not here.
+- **Answers (CH-60, CH-110).** "Where it came from" names each link an answer followed and how Silo knows it: declared,
+  checked against the data (and when), or confirmed by a person.
+- **Found links (CH-40 to CH-43, CH-65).** A link found but not in the ontology (left for a person by D408's rule) is
+  offered to the model as a found link. A plan that follows one carries its definition; the planner follows it and the
+  executor tests it first. The map refuses a found link it does not hold under that id, so a plan cannot invent a join.
+  When the model's second route also fails, the refusal names both links and what was found.
+
 ### Where it lives
 
 The map, the engine and discovery are the ontology service's (`services/ontology/relationshipMap.service.ts`,

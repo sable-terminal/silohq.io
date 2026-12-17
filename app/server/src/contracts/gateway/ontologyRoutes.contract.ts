@@ -13,6 +13,7 @@ import * as lc from '../ontology/lifecycle.contract.ts';
 import * as pf from '../ontology/profile.contract.ts';
 import * as pr from '../ontology/proposal.contract.ts';
 import * as su from '../ontology/setup.contract.ts';
+import * as rm from '../ontology/relationshipMap.contract.ts';
 import { runObjectSet } from '../executor/result.contract.ts';
 import { z } from 'zod';
 import { definePublicRoute } from './publicRoute.contract.ts';
@@ -305,6 +306,33 @@ export const listOntologyFieldAliases = definePublicRoute({
   call: (input) => ({ query: input.query }), reply: (output) => output,
 });
 
+// The relationship map (C.H.A.O.S, D441): what Silo believes about how records refer to each other, and why. Anyone who
+// sees the ontology may read it and dispute a found link; confirming or rejecting one is ontology.confirm's.
+export const listOntologyRelationships = definePublicRoute({
+  name: 'listOntologyRelationships', method: 'GET', path: '/ontology/relationships', session: 'complete', permission: view,
+  query: rm.listRelationships.query, response: rm.listRelationships.response, forwards: rm.listRelationships,
+  call: (input) => ({ query: input.query }), reply: (output) => output,
+});
+
+export const readOntologyRelationship = definePublicRoute({
+  name: 'readOntologyRelationship', method: 'GET', path: '/ontology/relationships/:patternId', session: 'complete', permission: view,
+  params: rm.getRelationship.params, response: rm.getRelationship.response, forwards: rm.getRelationship,
+  call: (input) => ({ params: input.params }), reply: (output) => output,
+});
+
+export const disputeOntologyRelationship = definePublicRoute({
+  name: 'disputeOntologyRelationship', method: 'POST', path: '/ontology/relationships/:patternId/disputes', session: 'complete', permission: view,
+  params: rm.disputeRelationship.params, body: rm.disputeRelationship.body, response: rm.disputeRelationship.response, forwards: rm.disputeRelationship,
+  call: (input) => ({ params: input.params, body: input.body }), reply: (output) => output,
+});
+
+export const decideOntologyRelationship = definePublicRoute({
+  name: 'decideOntologyRelationship', method: 'POST', path: '/ontology/relationships/:patternId/decisions', session: 'complete',
+  permission: { permission: 'ontology.confirm' },
+  params: rm.decideRelationship.params, body: rm.decideRelationship.body, response: rm.decideRelationship.response, forwards: rm.decideRelationship,
+  call: (input) => ({ params: input.params, body: input.body }), reply: (output) => output,
+});
+
 export const ONTOLOGY_ROUTES = [
   runOntologyObjectSet,
   setOntologyFieldAlias, removeOntologyFieldAlias, listOntologyFieldAliases,
@@ -316,4 +344,5 @@ export const ONTOLOGY_ROUTES = [
   listConnectionSetupQuestions, answerConnectionSetupQuestion,
   deprecateOntologyElement, retireOntologyElement, openOntologyRollback, saveOntologyObjectSet, listOntologyObjectSets, readOntologyObjectSet,
   archiveOntologyObjectSet,
+  listOntologyRelationships, readOntologyRelationship, disputeOntologyRelationship, decideOntologyRelationship,
 ] as const;

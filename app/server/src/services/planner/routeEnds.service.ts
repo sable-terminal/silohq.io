@@ -4,6 +4,8 @@
 
 import type { LinkTypeView, OntologyManifest } from '../../contracts/ontology/manifest.contract.ts';
 import type { RouteEnds } from '../../contracts/ontology/relationshipMap.contract.ts';
+import type { PlanFoundLink } from '../../contracts/planner/plan.contract.ts';
+import type { LinkAccess } from './access.service.ts';
 
 type LinkRouteView = LinkTypeView['routes'][number];
 
@@ -39,3 +41,27 @@ export function routeEndsOf(manifest: OntologyManifest, link: LinkTypeView, rout
     target: { connectionId: target.connectionId, object: target.sourceObject, field: route.referencedField, connectorVersion: target.connectorVersion },
   };
 }
+
+/**
+ * A link found on the map that a plan carries, as the planner follows it (CH-40): one route, inferred, from the field
+ * holding the key to the key it names. Never in the ontology; the executor tests it before any value crosses it.
+ */
+export function foundLinkAccess(f: PlanFoundLink, names: { forward?: string; reverse?: string; apiName?: string } = {}): LinkAccess {
+  const route: LinkRouteView = {
+    id: f.id, position: 0, connectionId: f.route.connectionId, sourceObject: f.route.sourceObject, foreignKeyField: f.route.foreignKeyField,
+    referencedField: f.route.referencedField, junctionObject: null, referencedConnectionId: f.route.referencedConnectionId,
+    referencedObject: f.route.referencedObject, origin: 'inferred',
+  };
+  return {
+    link: {
+      id: f.id, apiName: names.apiName ?? `found_${f.id.replace(/-/g, '').slice(-12)}`, status: 'active',
+      forwardName: names.forward ?? 'refers to', reverseName: names.reverse ?? 'is referred to by',
+      fromTypeId: f.fromTypeId, toTypeId: f.toTypeId, cardinality: f.cardinality, routes: [route], defaultRouteId: route.id,
+    },
+    routes: [route],
+  };
+}
+
+/** Whether a hop's link is one found on the map rather than the ontology's (the manifest does not hold it). */
+export const isFoundLink = (manifest: OntologyManifest, linkTypeId: string): boolean => !manifest.linkTypes.some((l) => l.id === linkTypeId);
+

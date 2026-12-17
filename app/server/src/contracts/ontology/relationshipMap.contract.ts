@@ -27,6 +27,8 @@ export const routeEnds = z.strictObject({
   cardinality: z.enum(['one_to_one', 'one_to_many', 'many_to_many']),
   holder: end,
   target: end,
+  /** A link found on the map that a plan carries (not an ontology route): it must be on the map, and is never entered. */
+  found: z.literal(true).optional(),
 });
 export type RouteEnds = z.infer<typeof routeEnds>;
 
@@ -60,4 +62,98 @@ export const standRoutes = defineContract({
     validate: z.boolean().default(false),
   }),
   response: z.object({ routes: z.array(routeStanding) }),
+});
+
+// ------------------------------------------------------------------------------------------------- people (CH-13, CH-111)
+
+const patternEnd = z.object({ connectionId: z.uuid(), object: z.string(), field: z.string() });
+
+/** A pattern as a person reads it: where it stands and why, in counts and words. */
+export const patternView = z.object({
+  id: z.uuid(),
+  state: z.enum(PATTERN_STATES),
+  stale: z.boolean(),
+  staleCause: z.string().nullable(),
+  confidence: z.number().min(0).max(1),
+  /** The independent values tested and matched, each counted once. */
+  tested: z.int(),
+  matched: z.int(),
+  origin: z.enum(['declared_key', 'person_declared', 'value_overlap', 'naming', 'earlier_inference']),
+  expectedCardinality: z.enum(['one_to_one', 'one_to_many', 'many_to_many']),
+  holder: patternEnd,
+  target: patternEnd,
+  linkTypeId: z.uuid().nullable(),
+  routeId: z.uuid().nullable(),
+  validatedAt: z.string().nullable(),
+  confirmedAt: z.string().nullable(),
+  /** What the latest test or decision found, in words. */
+  statement: z.string().nullable(),
+  updatedAt: z.string(),
+});
+export type PatternView = z.infer<typeof patternView>;
+
+export const evidenceView = z.object({
+  id: z.uuid(),
+  kind: z.enum(['discovery', 'validation', 'person']),
+  outcome: z.enum(['supports', 'pass', 'fail', 'insufficient', 'confirmed', 'rejected']),
+  tested: z.int(),
+  matched: z.int(),
+  newTested: z.int(),
+  complete: z.boolean(),
+  statement: z.string(),
+  tests: z.array(z.object({ test: z.string(), outcome: z.string(), detail: z.string() })),
+  /** A person decided it, or Silo tested it. */
+  by: z.enum(['person', 'silo']),
+  createdAt: z.string(),
+});
+
+export const patternEventView = z.object({
+  fromState: z.enum(PATTERN_STATES).nullable(),
+  toState: z.enum(PATTERN_STATES),
+  stale: z.boolean(),
+  confidenceBefore: z.number().nullable(),
+  confidenceAfter: z.number(),
+  cause: z.string(),
+  createdAt: z.string(),
+});
+
+export const listRelationships = defineContract({
+  // compile: the links found and not yet in the ontology, offered to the model as found links it may follow (CH-40).
+  service: 'ontology', name: 'listRelationships', method: 'GET', path: '/v1/relationship-map/patterns', callers: ['gateway', 'compile'],
+  context: 'organisation', idempotency: 'none',
+  query: z.strictObject({
+    state: z.enum(PATTERN_STATES).optional(),
+    /** Those a connection holds or is referred to by. */
+    connectionId: z.uuid().optional(),
+    limit: z.coerce.number().int().min(1).max(500).default(200),
+  }),
+  response: z.object({ patterns: z.array(patternView) }),
+});
+
+export const getRelationship = defineContract({
+  service: 'ontology', name: 'getRelationship', method: 'GET', path: '/v1/relationship-map/patterns/:patternId', callers: ['gateway'],
+  context: 'organisation', idempotency: 'none',
+  params: z.strictObject({ patternId: z.uuid() }),
+  response: z.object({ pattern: patternView, evidence: z.array(evidenceView), history: z.array(patternEventView) }),
+});
+
+/**
+ * Anyone who can see a found link may dispute it (CH-77, CH-111): it is marked stale and tested again before its next use.
+ * A declared key is not disputed here: it is the source's own.
+ */
+export const disputeRelationship = defineContract({
+  service: 'ontology', name: 'disputeRelationship', method: 'POST', path: '/v1/relationship-map/patterns/:patternId/disputes', callers: ['gateway'],
+  context: 'organisation', idempotency: 'none',
+  params: z.strictObject({ patternId: z.uuid() }),
+  body: z.strictObject({ reason: z.string().trim().min(1).max(500) }),
+  response: z.object({ pattern: patternView }),
+});
+
+/** A person with ontology.confirm confirms or rejects a link (CH-13): their decision is evidence, and stands until changed. */
+export const decideRelationship = defineContract({
+  service: 'ontology', name: 'decideRelationship', method: 'POST', path: '/v1/relationship-map/patterns/:patternId/decisions', callers: ['gateway'],
+  context: 'organisation', idempotency: 'none',
+  params: z.strictObject({ patternId: z.uuid() }),
+  body: z.strictObject({ decision: z.enum(['confirm', 'reject']), reason: z.string().trim().max(500).optional() }),
+  response: z.object({ pattern: patternView }),
 });

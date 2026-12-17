@@ -1310,6 +1310,10 @@ C.H.A.O.S full specification and its Confluence engineering record); the design 
   service, purpose `relationship_evidence`); only values never tested before change confidence, and a first validation
   stands on them alone, so repeating discovery's read proves nothing.
 - **Links applied before D441** are held as Inferred until tested; each is tested the first time a question crosses it.
+- **Stage 2 (ENG-638)**: links tested in the background after a system's types are applied; anyone who sees the
+  ontology may dispute a found link (tested again before its next use) and a person with `ontology.confirm` confirms
+  or rejects it; answers name how each link they followed is known; links found but not in the ontology are offered
+  to the model and followed only once proven, and a plan cannot carry a link the map does not hold.
 - **Thresholds**: D408's (90% of the values keys, with 0.9 credibility, from ten or more values; a few values all keys
   and named or distinctive), configurable; the specification leaves final values open until measured.
 

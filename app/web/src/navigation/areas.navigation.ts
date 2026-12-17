@@ -314,10 +314,10 @@ export const AREAS: readonly Area[] = [
       {
         id: 'understanding', label: 'What Silo understands', href: '/ontology/understanding/', icon: 'eye',
         purpose: 'Every system: what Silo made of it, how much it understands and how it knows, and how the systems connect.',
-        does: ['See how much of each system Silo understands', 'See how the systems connect, and how Silo knows each link', 'Find the types linked to nothing', 'Find the questions waiting on you'],
-        keywords: ['understanding', 'map', 'digital twin', 'how systems connect', 'what silo knows', 'coverage'],
-        // Read-only over routes whose home is Types and links and the connection's page.
-        routes: [],
+        does: ['See how much of each system Silo understands', 'See how the systems connect, and how Silo knows each link', 'See whether each link Silo found has been checked against the data, and confirm, reject or dispute it', 'Find the types linked to nothing', 'Find the questions waiting on you'],
+        keywords: ['understanding', 'map', 'digital twin', 'how systems connect', 'what silo knows', 'coverage', 'links found', 'checked against the data'],
+        // C.H.A.O.S (D441): the relationship map lives here; the rest is read over routes whose home is Types and links and the connection's page.
+        routes: ['listOntologyRelationships', 'readOntologyRelationship', 'disputeOntologyRelationship', 'decideOntologyRelationship'],
       },
       {
         id: 'metrics', label: 'Metrics', href: '/ontology/metrics/', icon: 'chart',

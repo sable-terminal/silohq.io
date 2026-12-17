@@ -23,7 +23,7 @@ import { aggregateWarehouse, readWarehouseAsOf, readWarehouseHistory } from '../
 import { enqueueObservations, observationsOf, type IntakeDeps } from '../siloes-capture/intake.service.ts';
 import { readObject } from '../../contracts/connect-runtime/read.contract.ts';
 import { MAX_STANDING_ROUTES, standRoutes, type RouteEnds, type RouteStanding } from '../../contracts/ontology/relationshipMap.contract.ts';
-import { needsStanding, routeEndsOf } from '../planner/routeEnds.service.ts';
+import { isFoundLink, needsStanding, routeEndsOf } from '../planner/routeEnds.service.ts';
 import { reportSourceDrift } from '../../contracts/connector-maintenance/maintenance.contract.ts';
 import type { StepFilter } from '../../contracts/connect/step.contract.ts';
 import type {
@@ -1220,8 +1220,12 @@ export class Run {
     while (at !== 0) {
       const hop = this.program.hops.find((h) => h.to === at)!;
       // C.H.A.O.S (CH-110): the validation an inferred route stood on, so the answer says when its link was proven.
-      const v = this.standings.get(hop.route.id)?.validation;
-      out.unshift({ linkTypeId: hop.link.id, routeId: hop.route.id, ...(v === undefined ? {} : { validation: { id: v.id, at: v.at } }) });
+      const standing = this.standings.get(hop.route.id);
+      const v = standing?.validation;
+      out.unshift({
+        linkTypeId: hop.link.id, routeId: hop.route.id, ...(v === undefined ? {} : { validation: { id: v.id, at: v.at } }),
+        ...(standing?.state === 'confirmed' ? { confirmed: true as const } : {}),
+      });
       at = hop.from;
     }
     return out;
@@ -1510,7 +1514,10 @@ const hashOf = (value: unknown): string => sha256(canonicalJsonBytes(value)).toS
 export async function standLinks(deps: ExecutorDeps, call: PlanCall, program: Program): Promise<ReadonlyMap<string, RouteStanding> | Refusal> {
   const asked = new Map<string, { hop: HopProgram; ends: RouteEnds | undefined }>();
   for (const hop of program.hops) {
-    if (needsStanding(hop.route) && !asked.has(hop.route.id)) asked.set(hop.route.id, { hop, ends: routeEndsOf(program.manifest, hop.link, hop.route) });
+    if (!needsStanding(hop.route) || asked.has(hop.route.id)) continue;
+    const ends = routeEndsOf(program.manifest, hop.link, hop.route);
+    // A link found on the map that the plan carries must be on the map: it is never entered from a plan (CH-40).
+    asked.set(hop.route.id, { hop, ends: ends === undefined ? undefined : isFoundLink(program.manifest, hop.link.id) ? { ...ends, found: true as const } : ends });
   }
   if (asked.size === 0) return new Map();
   const named = (hop: HopProgram) => ({ kind: 'link_type' as const, id: hop.link.id, name: hop.link.apiName });

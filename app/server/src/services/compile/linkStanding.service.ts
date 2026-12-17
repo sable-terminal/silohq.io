@@ -5,11 +5,11 @@
 // - testPlanLinks: before a plan is answered, each inferred route it crosses is tested against its source records; a
 //   link that does not hold goes back to the model once, saying what was found, so it tries another route (CH-40 to 43).
 
-import { MAX_STANDING_ROUTES, standRoutes, type RouteEnds } from '../../contracts/ontology/relationshipMap.contract.ts';
-import type { QueryPlan, Refusal } from '../../contracts/planner/plan.contract.ts';
+import { listRelationships, MAX_STANDING_ROUTES, standRoutes, type RouteEnds } from '../../contracts/ontology/relationshipMap.contract.ts';
+import type { PlanFoundLink, QueryPlan, Refusal } from '../../contracts/planner/plan.contract.ts';
 import type { HandlerContext } from '../../infra/http.infra.ts';
-import type { ReaderAccess } from '../planner/access.service.ts';
-import { needsStanding, routeEndsOf } from '../planner/routeEnds.service.ts';
+import type { LinkAccess, ReaderAccess } from '../planner/access.service.ts';
+import { foundLinkAccess, isFoundLink, needsStanding, routeEndsOf } from '../planner/routeEnds.service.ts';
 import type { CompileDeps } from './compile.service.ts';
 
 const callOptions = (ctx: HandlerContext, timeoutMs?: number) => ({ request: ctx.request, correlationId: ctx.correlationId, ...(timeoutMs === undefined ? {} : { timeoutMs }) });
@@ -21,7 +21,7 @@ export async function provenRoutes(deps: CompileDeps, ctx: HandlerContext, acces
     for (const r of l.routes) {
       if (!needsStanding(r)) continue;
       const e = routeEndsOf(access.manifest, l.link, r);
-      if (e !== undefined) ends.push(e);
+      if (e !== undefined) ends.push(isFoundLink(access.manifest, l.link.id) ? { ...e, found: true } : e);
     }
   }
   if (ends.length === 0) return new Set();
@@ -44,8 +44,9 @@ export async function testPlanLinks(deps: CompileDeps, ctx: HandlerContext, acce
     const l = access.links.get(hop.linkTypeId);
     const r = l?.routes.find((x) => x.id === hop.routeId);
     if (l === undefined || r === undefined || !needsStanding(r) || asked.has(r.id)) continue;
-    const ends = routeEndsOf(access.manifest, l.link, r);
+    const e = routeEndsOf(access.manifest, l.link, r);
     // A route whose ends the manifest lacks is left to the executor, which refuses it.
+    const ends = e === undefined ? undefined : isFoundLink(access.manifest, l.link.id) ? { ...e, found: true as const } : e;
     if (ends !== undefined) asked.set(r.id, { name: l.link.apiName, forward: l.link.forwardName, linkTypeId: l.link.id, ends });
   }
   if (asked.size === 0) return undefined;
@@ -67,3 +68,58 @@ export async function testPlanLinks(deps: CompileDeps, ctx: HandlerContext, acce
   }
   return undefined;
 }
+
+const snake = (s: string): string => s.replace(/([a-z0-9])([A-Z])/g, '$1_$2').toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_+|_+$/g, '');
+
+/**
+ * The reader's access with the links found on the map and not yet in the ontology laid over it (CH-40): each one whose
+ * ends are both types the reader sees, named for what it joins, so the model may follow it and the plan carries it.
+ * Best effort: a map that cannot be read adds nothing.
+ */
+export async function withFoundLinks(deps: CompileDeps, ctx: HandlerContext, access: ReaderAccess): Promise<ReaderAccess> {
+  let patterns;
+  try {
+    patterns = (await deps.services.call(listRelationships, { query: { limit: 500 } }, callOptions(ctx))).patterns;
+  } catch {
+    return access;
+  }
+  const typeHolding = (connectionId: string, object: string) => [...access.types.values()].find((t) => t.type.contributingObjects.some((c) => c.connectionId === connectionId && c.sourceObject === object));
+  // A pattern the ontology already follows by a route of its own is that link, not another.
+  const followed = new Set([...access.links.values()].flatMap((l) => l.routes.flatMap((r) => {
+    const e = routeEndsOf(access.manifest, l.link, r);
+    return e === undefined ? [] : [`${e.holder.connectionId}/${e.holder.object}/${e.holder.field}>${e.target.connectionId}/${e.target.object}/${e.target.field}`];
+  })));
+  const taken = new Set([...access.links.values()].map((l) => l.link.apiName));
+  const links = new Map<string, LinkAccess>(access.links);
+  const found = new Map<string, PlanFoundLink>();
+  for (const p of patterns) {
+    if (p.routeId !== null || p.state === 'rejected' || p.origin === 'declared_key' || p.origin === 'person_declared') continue;
+    if (followed.has(`${p.holder.connectionId}/${p.holder.object}/${p.holder.field}>${p.target.connectionId}/${p.target.object}/${p.target.field}`)) continue;
+    const holder = typeHolding(p.holder.connectionId, p.holder.object);
+    const target = typeHolding(p.target.connectionId, p.target.object);
+    if (holder === undefined || target === undefined) continue;
+    const definition: PlanFoundLink = {
+      id: p.id, fromTypeId: target.type.id, toTypeId: holder.type.id, cardinality: p.expectedCardinality,
+      route: {
+        connectionId: p.holder.connectionId, sourceObject: p.holder.object, foreignKeyField: p.holder.field,
+        referencedConnectionId: p.target.connectionId, referencedObject: p.target.object, referencedField: p.target.field,
+      },
+    };
+    let apiName = `found_${snake(holder.type.apiName)}_${snake(p.holder.field)}`.slice(0, 60);
+    while (taken.has(apiName)) apiName = `${apiName.slice(0, 57)}_${taken.size % 100}`;
+    taken.add(apiName);
+    links.set(p.id, foundLinkAccess(definition, {
+      apiName, forward: `has ${holder.type.pluralName.toLowerCase()} (found from the values: ${p.holder.object}.${p.holder.field} holds ${target.type.displayName.toLowerCase()} keys)`,
+      reverse: `belongs to ${target.type.displayName.toLowerCase()}`,
+    }));
+    found.set(p.id, definition);
+  }
+  return found.size === 0 ? access : { ...access, links, found };
+}
+
+/** The found links a plan follows, as it carries them; undefined where it follows none. */
+export function carriedFound(plan: QueryPlan, access: ReaderAccess): PlanFoundLink[] | undefined {
+  const carried = [...new Set(plan.hops.map((h) => h.linkTypeId))].flatMap((id) => access.found?.get(id) ?? []);
+  return carried.length === 0 ? undefined : carried;
+}
+

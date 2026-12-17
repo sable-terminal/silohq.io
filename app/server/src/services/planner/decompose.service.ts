@@ -25,6 +25,7 @@
 //   it leads a chain too: an unfiltered root is read back from the deepest filtered node on its
 //   path, so a question about one lot never follows every build to find it.
 
+import { foundLinkAccess } from './routeEnds.service.ts';
 import { chooseSource } from './sourceChoice.service.ts';
 import { objectIndexCoverage } from '../../contracts/index-builder/index.contract.ts';
 import { warehouseCoverage } from '../../contracts/warehouse/read.contract.ts';
@@ -835,10 +836,12 @@ export async function buildProgram(deps: PlannerDeps, call: PlanCall, plan: Quer
     };
   };
 
-  // Hops: a visible link, a visible route, the right ends, and the key on each side.
+  // Hops: a visible link, a visible route, the right ends, and the key on each side. A link found on the map that the
+  // plan carries (C.H.A.O.S, CH-40) is followed as one route between types the reader sees; the executor tests it first.
+  const found = new Map((plan.found ?? []).map((f) => [f.id, foundLinkAccess(f)]));
   const hops: HopProgram[] = [];
   for (const [index, hop] of plan.hops.entries()) {
-    const link = access.links.get(hop.linkTypeId);
+    const link = access.links.get(hop.linkTypeId) ?? found.get(hop.linkTypeId);
     if (link === undefined) {
       return refuse('plan.link_type_unavailable', 'the plan names a link type that is not available to you', { element: { kind: 'link_type', id: hop.linkTypeId } });
     }

@@ -61,6 +61,27 @@ export const relationshipPatternRepo = {
     return rows[0] as RelationshipPattern | undefined;
   },
 
+  /** Patterns still to be tested that a connection holds or is referred to by, the strongest first (CH-31). */
+  async untestedFor(db: Queryable, connectionId: string, limit: number): Promise<RelationshipPattern[]> {
+    const { rows } = await db.query(
+      `select ${relationshipPatternTable.select} from ontology.relationship_patterns
+        where state in ('discovered', 'inferred') and not stale and (holder_connection_id = $1 or target_connection_id = $1)
+        order by confidence desc, created_at limit $2`, [connectionId, limit]);
+    return rows as RelationshipPattern[];
+  },
+
+  /** Patterns as a person lists them, each with its latest test's or decision's words, the latest changed first. */
+  async listWithStatement(db: Queryable, filter: { state?: string | undefined; connectionId?: string | undefined }, limit: number)
+    : Promise<(RelationshipPattern & { statement: string | null })[]> {
+    const { rows } = await db.query(
+      `select ${relationshipPatternTable.select},
+              (select e.statement from ontology.relationship_evidence e where e.pattern_id = p.id order by e.created_at desc, e.id desc limit 1) as statement
+         from ontology.relationship_patterns p
+        where ($1::text is null or p.state = $1) and ($2::uuid is null or p.holder_connection_id = $2 or p.target_connection_id = $2)
+        order by p.updated_at desc, p.id limit $3`, [filter.state ?? null, filter.connectionId ?? null, limit]);
+    return rows as (RelationshipPattern & { statement: string | null })[];
+  },
+
   /** The organisation's patterns, the strongest first (for a map view and for tests). */
   async list(db: Queryable, limit: number): Promise<RelationshipPattern[]> {
     const { rows } = await db.query(

@@ -219,6 +219,7 @@ export const ROUTES = {
   decideApproval: { method: 'POST', path: '/api/v1/actions/approvals/:chainId/decisions', keyed: false, session: 'complete', access: { permission: 'mutation.approve' }, writes: true },
   decideFdeProposal: { method: 'POST', path: '/api/v1/fde/proposals/:proposalId/decision', keyed: false, session: 'complete', access: 'service', writes: true },
   decideHealProposal: { method: 'POST', path: '/api/v1/connect/heal-proposals/:proposalId/decision', keyed: false, session: 'complete', access: { permission: 'connector.heal_review' }, writes: true },
+  decideOntologyRelationship: { method: 'POST', path: '/api/v1/ontology/relationships/:patternId/decisions', keyed: false, session: 'complete', access: { permission: 'ontology.confirm' }, writes: true },
   decideOperatorAccessSession: { method: 'POST', path: '/api/v1/operator-access/sessions/:sessionId/decision', keyed: false, session: 'complete', access: { permission: 'org.operator_access.approve' }, writes: true },
   decideRevertConflicts: { method: 'POST', path: '/api/v1/actions/reverts/:revertId/decisions', keyed: false, session: 'complete', access: { permission: 'mutation.revert' }, writes: true },
   decideSkillVersion: { method: 'POST', path: '/api/v1/skills/:skillId/versions/:version/decision', keyed: false, session: 'complete', access: { permission: 'skill.approve' }, writes: true },
@@ -239,6 +240,7 @@ export const ROUTES = {
   discardPendingAskTurn: { method: 'DELETE', path: '/api/v1/ask/threads/:threadId/pending-turn', keyed: false, session: 'complete', access: 'own', writes: true },
   discoverOAuthProvider: { method: 'POST', path: '/api/v1/connect/oauth-discovery', keyed: false, session: 'complete', access: { permission: 'oauth_client.manage' }, writes: true },
   dispositionRecognitionFinding: { method: 'POST', path: '/api/v1/recognition/findings/:findingId/disposition', keyed: false, session: 'complete', access: { permission: 'finding.disposition' }, writes: true },
+  disputeOntologyRelationship: { method: 'POST', path: '/api/v1/ontology/relationships/:patternId/disputes', keyed: false, session: 'complete', access: { permission: 'ontology.view' }, writes: true },
   downloadFile: { method: 'GET', path: '/api/v1/files/:fileId/content', keyed: false, session: 'complete', access: 'own', writes: false },
   downloadOrgExport: { method: 'GET', path: '/api/v1/org-exports/:exportId/content', keyed: false, session: 'complete', access: { permission: 'org.export' }, writes: false },
   draftApp: { method: 'POST', path: '/api/v1/studio/app-drafts', keyed: true, session: 'complete', access: { permission: 'app.create' }, writes: true },
@@ -486,6 +488,7 @@ export const ROUTES = {
   listOntologyObjectSets: { method: 'GET', path: '/api/v1/ontology/object-sets', keyed: false, session: 'complete', access: { permission: 'ontology.view' }, writes: false },
   listOntologyPropertyMappings: { method: 'GET', path: '/api/v1/ontology/object-types/:objectTypeId/mappings', keyed: false, session: 'complete', access: { permission: 'ontology.view' }, writes: false },
   listOntologyProposals: { method: 'GET', path: '/api/v1/ontology/proposals', keyed: false, session: 'complete', access: { permission: 'ontology.view' }, writes: false },
+  listOntologyRelationships: { method: 'GET', path: '/api/v1/ontology/relationships', keyed: false, session: 'complete', access: { permission: 'ontology.view' }, writes: false },
   listOntologyVersions: { method: 'GET', path: '/api/v1/ontology/versions', keyed: false, session: 'complete', access: { permission: 'ontology.view' }, writes: false },
   listOperatorAccessSessions: { method: 'GET', path: '/api/v1/operator-access/sessions', keyed: false, session: 'complete', access: { permission: 'org.operator_access.view' }, writes: false },
   listOrgExports: { method: 'GET', path: '/api/v1/org-exports', keyed: false, session: 'complete', access: { permission: 'org.export' }, writes: false },
@@ -684,6 +687,7 @@ export const ROUTES = {
   readOntologyBranchChanges: { method: 'GET', path: '/api/v1/ontology/branches/:branchId/changes', keyed: false, session: 'complete', access: { permission: 'ontology.view' }, writes: false },
   readOntologyObjectSet: { method: 'GET', path: '/api/v1/ontology/object-sets/:objectSetId', keyed: false, session: 'complete', access: { permission: 'ontology.view' }, writes: false },
   readOntologyProposal: { method: 'GET', path: '/api/v1/ontology/proposals/:proposalId', keyed: false, session: 'complete', access: { permission: 'ontology.view' }, writes: false },
+  readOntologyRelationship: { method: 'GET', path: '/api/v1/ontology/relationships/:patternId', keyed: false, session: 'complete', access: { permission: 'ontology.view' }, writes: false },
   readOntologyVersion: { method: 'GET', path: '/api/v1/ontology/versions/:versionId', keyed: false, session: 'complete', access: { permission: 'ontology.view' }, writes: false },
   readOrganisationCalendar: { method: 'GET', path: '/api/v1/organisation/calendar', keyed: false, session: 'complete', access: 'service', writes: false },
   readOrganisationLogo: { method: 'GET', path: '/api/v1/organisation/logo', keyed: false, session: 'complete', access: 'service', writes: false },
@@ -1229,6 +1233,7 @@ export interface Routes {
   decideApproval: typeof m2.decideApproval;
   decideFdeProposal: typeof m12.decideFdeProposal;
   decideHealProposal: typeof m17.decideHealProposal;
+  decideOntologyRelationship: typeof m20.decideOntologyRelationship;
   decideOperatorAccessSession: typeof m21.decideOperatorAccessSession;
   decideRevertConflicts: typeof m2.decideRevertConflicts;
   decideSkillVersion: typeof m38.decideSkillVersion;
@@ -1249,6 +1254,7 @@ export interface Routes {
   discardPendingAskTurn: typeof m4.discardPendingAskTurn;
   discoverOAuthProvider: typeof m9.discoverOAuthProvider;
   dispositionRecognitionFinding: typeof m23.dispositionRecognitionFinding;
+  disputeOntologyRelationship: typeof m20.disputeOntologyRelationship;
   downloadFile: typeof m13.downloadFile;
   downloadOrgExport: typeof m36.downloadOrgExport;
   draftApp: typeof m34.draftApp;
@@ -1496,6 +1502,7 @@ export interface Routes {
   listOntologyObjectSets: typeof m20.listOntologyObjectSets;
   listOntologyPropertyMappings: typeof m20.listOntologyPropertyMappings;
   listOntologyProposals: typeof m20.listOntologyProposals;
+  listOntologyRelationships: typeof m20.listOntologyRelationships;
   listOntologyVersions: typeof m20.listOntologyVersions;
   listOperatorAccessSessions: typeof m21.listOperatorAccessSessions;
   listOrgExports: typeof m36.listOrgExports;
@@ -1694,6 +1701,7 @@ export interface Routes {
   readOntologyBranchChanges: typeof m20.readOntologyBranchChanges;
   readOntologyObjectSet: typeof m20.readOntologyObjectSet;
   readOntologyProposal: typeof m20.readOntologyProposal;
+  readOntologyRelationship: typeof m20.readOntologyRelationship;
   readOntologyVersion: typeof m20.readOntologyVersion;
   readOrganisationCalendar: typeof m22.readOrganisationCalendar;
   readOrganisationLogo: typeof m13.readOrganisationLogo;

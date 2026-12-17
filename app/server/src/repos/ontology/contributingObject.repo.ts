@@ -27,6 +27,14 @@ export const contributingObjectRepo = {
   },
 
   /** D379: the source objects of a connection that some object type reads already, applied or not. */
+  /** The connector version a connection's source object is read through now (its latest type version's), if it feeds a type. */
+  async connectorVersionOf(db: Queryable, connectionId: string, sourceObject: string): Promise<string | undefined> {
+    const { rows } = await db.query<{ connector_version: string }>(
+      'select connector_version from ontology.contributing_objects where connection_id = $1 and source_object = $2 order by created_at desc limit 1',
+      [connectionId, sourceObject]);
+    return rows[0]?.connector_version;
+  },
+
   async sourceObjectsOf(db: Queryable, connectionId: string): Promise<string[]> {
     const { rows } = await db.query<{ source_object: string }>(
       'select distinct source_object from ontology.contributing_objects where connection_id = $1', [connectionId]);

@@ -11,6 +11,7 @@
 // before merge, the proposal is withdrawn and a fresh one opened for review in its place:
 // the earlier approvals do not carry over.
 
+import { queueRelationshipTests } from './relationshipMap.service.ts';
 import { refreshEmbeddings } from './embeddings.service.ts';
 import type { OntologyManifest, VersionView } from '../../contracts/ontology/manifest.contract.ts';
 import { MANIFEST_SCHEMA_VERSION } from '../../contracts/ontology/manifest.contract.ts';
@@ -607,6 +608,9 @@ export async function mergeProposal(deps: OntologyDeps, ctx: Context, proposalId
       code: 'ontology.merge_refused_impact_changed', details: { proposalId: outcome.refused },
     });
   }
+  // C.H.A.O.S (CH-23): a system's types are applied, so the links found for it can be read and tested now, in the
+  // background, as this person.
+  if (outcome.proposal.sourceConnectionId !== null) await queueRelationshipTests(deps, ctx, outcome.proposal.sourceConnectionId);
   // Main changed: what changed is embedded again (decision 2026-11-15), after the merge and
   // apart from it; a ranking embeds anything still stale before it reads.
   void refreshEmbeddings(deps, actor.organisationId, ctx.correlationId).catch((error: unknown) => {

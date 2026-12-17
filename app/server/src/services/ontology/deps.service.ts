@@ -22,6 +22,10 @@ export interface OntologyDeps {
   logger: Logger;
   /** The clock of the deprecation lifecycle (tests move it). */
   now?: (() => Date) | undefined;
+  /** C.H.A.O.S: starts this service's job worker at once after a route queues relationship tests. */
+  wakeJobs?: (() => void) | undefined;
+  /** C.H.A.O.S: whether links found are tested in the background (default yes; a test of validation on use turns it off). */
+  backgroundTests?: boolean | undefined;
 }
 
 export type Context = Pick<HandlerContext, 'request' | 'correlationId' | 'caller'>;

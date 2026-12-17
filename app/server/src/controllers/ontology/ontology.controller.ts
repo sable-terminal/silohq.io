@@ -10,8 +10,8 @@ import type { listFieldAliases, removeFieldAlias, setFieldAlias } from '../../co
 import * as aliases from '../../services/ontology/fieldAliases.service.ts';
 import type { ElementKind } from '../../contracts/ontology/proposal.contract.ts';
 import type { answerSetupQuestion as answerContract, listSetupQuestions as listContract } from '../../contracts/ontology/setup.contract.ts';
-import type { standRoutes } from '../../contracts/ontology/relationshipMap.contract.ts';
-import { standRoutes as stand } from '../../services/ontology/relationshipMap.service.ts';
+import type { decideRelationship, disputeRelationship, getRelationship, listRelationships, standRoutes } from '../../contracts/ontology/relationshipMap.contract.ts';
+import * as relationships from '../../services/ontology/relationshipMap.service.ts';
 import { answerSetupQuestion, listSetupQuestions } from '../../services/ontology/setup.service.ts';
 import type { deprecateElement, openRollback, retireElement, retireOwnTypes } from '../../contracts/ontology/lifecycle.contract.ts';
 import type { listFieldProfiles, profileConnection as profileContract } from '../../contracts/ontology/profile.contract.ts';
@@ -188,8 +188,20 @@ export function ontologyController(deps: OntologyDeps) {
     } satisfies RouteHandlers<typeof profileContract>,
     // C.H.A.O.S (D441): the relationship map.
     standRoutes: {
-      handle: ({ body }, ctx) => stand(deps, ctx, body),
+      handle: ({ body }, ctx) => relationships.standRoutes(deps, ctx, body),
     } satisfies RouteHandlers<typeof standRoutes>,
+    listRelationships: {
+      handle: ({ query }, ctx) => relationships.listRelationships(deps, ctx, query),
+    } satisfies RouteHandlers<typeof listRelationships>,
+    getRelationship: {
+      handle: ({ params }, ctx) => relationships.getRelationship(deps, ctx, params.patternId),
+    } satisfies RouteHandlers<typeof getRelationship>,
+    disputeRelationship: {
+      handle: ({ params, body }, ctx) => relationships.disputeRelationship(deps, ctx, params.patternId, body.reason),
+    } satisfies RouteHandlers<typeof disputeRelationship>,
+    decideRelationship: {
+      handle: ({ params, body }, ctx) => relationships.decideRelationship(deps, ctx, params.patternId, body.decision, body.reason),
+    } satisfies RouteHandlers<typeof decideRelationship>,
     listFieldProfiles: {
       handle: async ({ params, query }, ctx) => ({ profiles: await listProfiles(deps, ctx, params.connectionId, query.depth) }),
     } satisfies RouteHandlers<typeof listFieldProfiles>,
