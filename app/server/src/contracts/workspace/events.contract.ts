@@ -24,6 +24,10 @@ export const WORKSPACE_EVENTS = [
   'measurement_plan_created', 'measurement_plan_saved', 'measurement_plan_archived', 'measurement_run_started', 'measurement_run_completed', 'measurement_run_failed',
   // Pipeline schedules (D241)
   'pipeline_schedule_set', 'pipeline_schedule_removed', 'pipeline_schedule_paused', 'pipeline_schedule_resumed', 'pipeline_run_skipped',
+  // C.H.A.O.S stage 10 (D442): a pipeline's join changed to follow a link that now holds: proposed, checked, blocked,
+  // released by Silo within its owner's limits, approved or declined by them; and the owner's limits set or removed
+  'pipeline_update_proposed', 'pipeline_update_checked', 'pipeline_update_blocked', 'pipeline_update_released', 'pipeline_update_approved',
+  'pipeline_update_declined', 'pipeline_update_limits_set',
   // A table kept by Silo: a pipeline's output made a Silo and an object type (D385)
   'pipeline_table_made', 'text_tables_found', 'text_table_kept', 'text_table_declined',
   // Each person's own data (their own model, stage 5): a source added, read again from a newer file, failed, removed

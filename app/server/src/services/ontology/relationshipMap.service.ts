@@ -21,6 +21,7 @@ import type { RelationshipEvidence } from '../../models/ontology/relationshipEvi
 import type { AsOf, OntologyManifest } from '../../contracts/ontology/manifest.contract.ts';
 import type { KeyTransform } from '../../utils/keyFormat.util.ts';
 import { raiseNotification } from '../../contracts/notify/notification.contract.ts';
+import { MAX_CHANGED_LINKS, relationshipsChanged as pipelineRelationshipsChanged } from '../../contracts/workspace/pipeline.contract.ts';
 import { readObject } from '../../contracts/connect-runtime/read.contract.ts';
 import {
   contributingObjectRepo, fieldProfileRepo, ontologyBranchRepo, ontologyDependencyRepo, relationshipChainRepo, relationshipEvidenceRepo, relationshipPatternEventRepo,
@@ -174,7 +175,7 @@ async function standingOf(db: Queryable, p: RelationshipPattern, ends: RouteEnds
  */
 async function apply(db: Queryable, patternId: string, ends: PatternEnds, observed: Observed, kind: 'discovery' | 'validation',
   actor: { membershipId: string | null; servicePrincipalId: string | null }, discovery?: { state: State; statement: string })
-  : Promise<{ pattern: RelationshipPattern; judgement: Judgement; devalidated: boolean }> {
+  : Promise<{ pattern: RelationshipPattern; judgement: Judgement; devalidated: boolean; holds: boolean }> {
   const p = (await relationshipPatternRepo.lock(db, patternId))!;
   const prior = await relationshipEvidenceRepo.fingerprintsOf(db, p.id);
   // The verdict stands on everything this read found now: its test (an exact lookup in the target, uniqueness, chance) is
@@ -247,7 +248,9 @@ async function apply(db: Queryable, patternId: string, ends: PatternEnds, observ
   }
   // CH-75: a link that was proven or confirmed and no longer holds; what uses it is flagged after the transaction.
   const devalidated = (p.state === 'validated' || p.state === 'confirmed') && !p.stale && (stale || state === 'rejected');
-  return { pattern: updated, judgement, devalidated };
+  // Stage 10 (D442): a link that holds now and did not before: the pipelines it could improve or correct are looked at.
+  const holds = !((p.state === 'validated' || p.state === 'confirmed') && !p.stale) && (state === 'validated' || state === 'confirmed') && !stale;
+  return { pattern: updated, judgement, devalidated, holds };
 }
 
 /** A holder field with at most this many values is a group its failures may share (a site, a supplier, a status). */
@@ -260,6 +263,8 @@ export const GROUP_FIELDS = 3;
  * scenarios, lenses). Best effort: a notice that cannot be raised never undoes what was found.
  */
 async function tellOwners(deps: OntologyDeps, ctx: Context, patterns: readonly RelationshipPattern[]): Promise<void> {
+  // Stage 10 (D442): the pipelines whose version in use joined on one, found by workspace, which tells their owners.
+  await tellWorkspace(deps, ctx, { broke: patterns.map((p) => p.id) });
   for (const p of patterns) {
     if (p.linkTypeId === null) continue;
     try {
@@ -274,6 +279,26 @@ async function tellOwners(deps: OntologyDeps, ctx: Context, patterns: readonly R
         event: 'ontology.relationship_owners_untold', resourceType: 'relationship_pattern', resourceId: p.id,
       });
     }
+  }
+}
+
+/**
+ * Stage 10 (D442; CH-80 to 87): workspace told which links now hold (the pipelines they could improve or correct are
+ * looked at in the background) and which stopped (the owners of pipelines whose version in use joined on one are told).
+ * Best effort, after the transaction: what was found stands whether or not it could be told.
+ */
+async function tellWorkspace(deps: OntologyDeps, ctx: Context, change: { holds?: readonly RelationshipPattern[]; broke?: readonly string[] }): Promise<void> {
+  const holds = [...new Map((change.holds ?? []).map((p) => [p.id, {
+    patternId: p.id, holder: { connectionId: p.holderConnectionId, object: p.holderObject }, target: { connectionId: p.targetConnectionId, object: p.targetObject },
+  }])).values()].slice(0, MAX_CHANGED_LINKS);
+  const broke = [...new Set(change.broke ?? [])].slice(0, MAX_CHANGED_LINKS);
+  if (holds.length === 0 && broke.length === 0) return;
+  try {
+    await deps.services.call(pipelineRelationshipsChanged, { body: { holds, broke } }, { request: ctx.request, correlationId: ctx.correlationId });
+  } catch (error) {
+    deps.logger.failure('the pipelines a link\'s change touches could not be told of it', error, {
+      event: 'ontology.relationship_pipelines_untold', resourceType: 'relationship_pattern', resourceId: holds[0]?.patternId ?? broke[0]!,
+    });
   }
 }
 
@@ -459,6 +484,7 @@ async function validate(deps: OntologyDeps, ctx: Context, patternId: string, end
       });
     const observed: Observed | Unread = read.kind === 'observed' && meant.conflict === undefined ? { ...read, meaning: meant.meaning } : read;
     let devalidated: RelationshipPattern | undefined;
+    let held: RelationshipPattern | undefined;
     const judged = await inTransaction(deps.databases.pool('control'), ctx.request, async (db): Promise<Judgement | undefined> => {
       if (observed.kind === 'unread') {
         // A source that cannot be read is not evidence against the link (CH-98): said, nothing else changes.
@@ -473,9 +499,11 @@ async function validate(deps: OntologyDeps, ctx: Context, patternId: string, end
       }
       const applied = await apply(db, patternId, extraKeyFields === undefined ? ends : { ...ends, extraKeyFields }, observed, 'validation', actor);
       if (applied.devalidated) devalidated = applied.pattern;
+      if (applied.holds) held = applied.pattern;
       return applied.judgement;
     });
     if (devalidated !== undefined) await tellOwners(deps, ctx, [devalidated]);
+    if (held !== undefined) await tellWorkspace(deps, ctx, { holds: [held] });
     // ENG-641: a link between records of the same kind (a bill of materials) is measured as a hierarchy when it holds.
     if (judged?.outcome === 'pass' && transform === undefined && extraKeyFields === undefined && asOf === undefined) await learnHierarchy(deps, ctx, patternId, ends);
     // ENG-641: the link holds except for one group of records: that group's own key is looked for, its records read.
@@ -829,7 +857,9 @@ const notFound = () => new AppError('not_found', 'no such link on the map', { co
 
 /** See contracts/ontology/relationshipMap.contract.ts. */
 export async function listRelationships(deps: OntologyDeps, ctx: Context, query: z.output<typeof listContract.query>): Promise<{ patterns: PatternView[]; withheld: number }> {
-  await demand(deps, ctx, 'ontology.view');
+  // Stage 10: workspace reads as a pipeline's owner or its schedule's principal, who need not hold ontology.view to have
+  // their pipeline's joins checked; the map still shows each only the links they may know of (stage 9).
+  if (ctx.caller !== 'workspace') await demand(deps, ctx, 'ontology.view');
   return inTransaction(deps.databases.pool('control'), ctx.request, async (db) => {
     const all = await relationshipPatternRepo.listWithStatement(db, { state: query.state, connectionId: query.connectionId }, query.limit);
     // Stage 9 (ENG-645): only the links the reader may know of; the rest are counted, never named.
@@ -858,7 +888,7 @@ async function seenPattern(deps: OntologyDeps, ctx: Context, patternId: string):
 
 /** See contracts/ontology/relationshipMap.contract.ts. */
 export async function getRelationship(deps: OntologyDeps, ctx: Context, patternId: string): Promise<z.output<typeof getContract.response>> {
-  await demand(deps, ctx, 'ontology.view');
+  if (ctx.caller !== 'workspace') await demand(deps, ctx, 'ontology.view');
   const { reader } = await seenPattern(deps, ctx, patternId);
   return inTransaction(deps.databases.pool('control'), ctx.request, async (db) => {
     const p = await relationshipPatternRepo.findById(db, patternId);
@@ -941,9 +971,14 @@ export async function decideRelationship(deps: OntologyDeps, ctx: Context, patte
     await recordEvent(db, actor, ctx.correlationId, {
       event: decision === 'confirm' ? 'relationship_confirmed' : 'relationship_rejected', resource: { type: 'relationship_pattern', id: p.id }, detail: { from: p.state },
     });
-    return { pattern: viewOf(updated, statement, null, reader.seesEvidence(updated)), devalidated: decision === 'reject' && (p.state === 'validated' || p.state === 'confirmed') ? updated : undefined };
+    return {
+      pattern: viewOf(updated, statement, null, reader.seesEvidence(updated)),
+      devalidated: decision === 'reject' && (p.state === 'validated' || p.state === 'confirmed') ? updated : undefined,
+      holds: decision === 'confirm' && !((p.state === 'validated' || p.state === 'confirmed') && !p.stale) ? updated : undefined,
+    };
   });
   if (out.devalidated !== undefined) await tellOwners(deps, ctx, [out.devalidated]);
+  if (out.holds !== undefined) await tellWorkspace(deps, ctx, { holds: [out.holds] });
   // Stage 7: a person's decision is a label the scorer learns from.
   await refitScorer(deps, ctx, (p) => patternMeaning(p).established);
   return { pattern: out.pattern };
@@ -956,7 +991,7 @@ const PERSON_DECISION = /^(Confirmed by a person|Rejected by a person|disputed b
 export async function undoRelationshipChange(deps: OntologyDeps, ctx: Context, patternId: string): Promise<{ pattern: PatternView }> {
   const actor = person(ctx, 'undoing a decision on a link');
   const { reader } = await seenPattern(deps, ctx, patternId);
-  return inTransaction(deps.databases.pool('control'), ctx.request, async (db) => {
+  const out = await inTransaction(deps.databases.pool('control'), ctx.request, async (db) => {
     const p = await relationshipPatternRepo.lock(db, patternId);
     if (p === undefined) throw notFound();
     const [latest, previous] = await relationshipPatternEventRepo.forPattern(db, p.id, 2);
@@ -980,8 +1015,14 @@ export async function undoRelationshipChange(deps: OntologyDeps, ctx: Context, p
     }))!;
     await event(db, updated, { from: p.state, to, stale, before: Number(p.confidence), after: Number(updated.confidence), cause }, actor.membershipId);
     await recordEvent(db, actor, ctx.correlationId, { event: 'relationship_undone', resource: { type: 'relationship_pattern', id: p.id }, detail: { to } });
-    return { pattern: viewOf(updated, cause, null, reader.seesEvidence(updated)) };
+    const was = (p.state === 'validated' || p.state === 'confirmed') && !p.stale;
+    const now = (updated.state === 'validated' || updated.state === 'confirmed') && !updated.stale;
+    return { pattern: viewOf(updated, cause, null, reader.seesEvidence(updated)), updated, was, now };
   });
+  // Stage 10 (D442): an undo may make a link hold again, or stop holding.
+  if (out.now && !out.was) await tellWorkspace(deps, ctx, { holds: [out.updated] });
+  if (out.was && !out.now) await tellWorkspace(deps, ctx, { broke: [out.updated.id] });
+  return { pattern: out.pattern };
 }
 
 const SOURCE_CHANGE_WORDS = { object_removed: 'was removed', type_changed: 'changed type', rename: 'was renamed', meaning_changed: 'changed meaning' } as const;

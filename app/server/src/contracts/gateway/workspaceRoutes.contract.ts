@@ -597,6 +597,35 @@ export const archivePipeline = definePublicRoute({
   params: pl.archivePipeline.params, response: pl.archivePipeline.response, forwards: pl.archivePipeline,
   call: (input) => ({ params: input.params }), reply: (output) => output,
 });
+/** C.H.A.O.S stage 10 (D442): a pipeline's updates a proven link brought, checked, decided, and its owner's limits. */
+export const listPipelineUpdates = definePublicRoute({
+  name: 'listPipelineUpdates', method: 'GET', path: '/pipelines/:pipelineId/updates', session: 'complete', ownRecords: true,
+  params: pl.listPipelineUpdates.params, response: pl.listPipelineUpdates.response, forwards: pl.listPipelineUpdates,
+  call: (input) => ({ params: input.params }), reply: (output) => output,
+});
+export const checkPipelineUpdate = definePublicRoute({
+  name: 'checkPipelineUpdate', method: 'POST', path: '/pipelines/:pipelineId/updates/:updateId/check', session: 'complete',
+  permission: { permission: 'pipeline.save' },
+  params: pl.checkPipelineUpdate.params, response: pl.checkPipelineUpdate.response, forwards: pl.checkPipelineUpdate,
+  call: (input) => ({ params: input.params }), reply: (output) => output,
+});
+export const decidePipelineUpdate = definePublicRoute({
+  name: 'decidePipelineUpdate', method: 'POST', path: '/pipelines/:pipelineId/updates/:updateId/decision', session: 'complete',
+  permission: { permission: 'pipeline.save' },
+  params: pl.decidePipelineUpdate.params, body: pl.decidePipelineUpdate.body, response: pl.decidePipelineUpdate.response, forwards: pl.decidePipelineUpdate,
+  call: (input) => ({ params: input.params, body: input.body }), reply: (output) => output,
+});
+export const locatePipelineNotice = definePublicRoute({
+  name: 'locatePipelineNotice', method: 'GET', path: '/pipeline-notices', session: 'complete', ownRecords: true,
+  query: pl.locatePipelineNotice.query, response: pl.locatePipelineNotice.response, forwards: pl.locatePipelineNotice,
+  call: (input) => ({ query: input.query }), reply: (output) => output,
+});
+export const setPipelineUpdateLimits = definePublicRoute({
+  name: 'setPipelineUpdateLimits', method: 'PUT', path: '/pipelines/:pipelineId/update-limits', session: 'complete',
+  permission: { permission: 'pipeline.save' },
+  params: pl.setPipelineUpdateLimits.params, body: pl.setPipelineUpdateLimits.body, response: pl.setPipelineUpdateLimits.response, forwards: pl.setPipelineUpdateLimits,
+  call: (input) => ({ params: input.params, body: input.body }), reply: (output) => output,
+});
 
 // Evaluations of AI functions (D391): the owner's alone; making one, adding a case and running it need ontology.branch.
 export const createFunctionEval = definePublicRoute({
@@ -992,7 +1021,7 @@ export const WORKSPACE_ROUTES = [
   createProcess, listProcesses, getProcess, saveProcess, readProcessAnalysis, copyProcess, archiveProcess, shareProcess, revokeProcessShare, listProcessShares,
   exportProcess,
   searchBlocks, getBlock, publishBlock, publishBlockVersion, archiveBlock, runBlock, testBlock, checkComposition,
-  createPipeline, listPipelines, getPipeline, savePipeline, listPipelineVersions, getPipelineVersion, restorePipelineVersion, previewPipeline, stagePipelinePlan, runPipeline, makePipelineTable, listPipelineRuns, getPipelineRun, archivePipeline,
+  createPipeline, listPipelines, getPipeline, savePipeline, listPipelineVersions, getPipelineVersion, restorePipelineVersion, listPipelineUpdates, checkPipelineUpdate, decidePipelineUpdate, setPipelineUpdateLimits, locatePipelineNotice, previewPipeline, stagePipelinePlan, runPipeline, makePipelineTable, listPipelineRuns, getPipelineRun, archivePipeline,
   setPipelineSchedule, removePipelineSchedule, resumePipelineSchedule,
   createFunctionEval, listFunctionEvals, getFunctionEval, addFunctionEvalCase, removeFunctionEvalCase, runFunctionEval, startFunctionEvalRun, getFunctionEvalRun, archiveFunctionEval,
   findTextTables, listTextFindings, keepTextFinding, declineTextFinding, startTextFindings, startKeepTextFinding,

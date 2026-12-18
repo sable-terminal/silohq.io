@@ -15,6 +15,7 @@ const columns = {
   savedBy: column.uuid(),
   savedAt: column.timestamptz(),
   restoredFrom: column.int4().nullable(),
+  updateId: column.uuid().nullable(),
 };
 
 /** A row as the database returns it. */
@@ -30,6 +31,7 @@ export const newPipelineVersionSchema = z.strictObject({
   savedBy: columns.savedBy,
   savedAt: columns.savedAt.exactOptional(),
   restoredFrom: columns.restoredFrom.exactOptional(),
+  updateId: columns.updateId.exactOptional(),
 }) satisfies z.ZodType<NewPipelineVersion>;
 
 // Checked by the database only (no Zod translation):

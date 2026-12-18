@@ -488,6 +488,94 @@ CH-15 to 17 and CH-90 to 95. No new storage mode, no data moved between cells, n
     is not built.
   - Evidence read through one person's own sign-in is recorded as per-person, not as whose.
 
+### Evolve safely (stage 10, ENG-646, D442)
+
+CH-80 to 87. Tommy's decision of 17 December 2026 (ENG-617, ENG-636 v1.1): read-only workflows may update on their own
+within limits their owner set, and only where both checks pass and nobody gains access to new data; everything else
+waits for a person. Recorded as D442. Built first for **pipelines**: they are the workflows that join records
+themselves (a join step names its own columns), and they already keep immutable versions (ENG-623). Saved views, apps
+and Crons cross links through the executor, which tests each link on use (stage 1) and refuses one that stops holding
+(stage 3); changing their definitions is generation (ENG-618) and is not built here.
+
+- **What a join stands on.** Each join step's two columns are followed back through the steps before it to the
+  properties they read, then to their source fields, and matched to the links on the map, either way round
+  (`services/workspace/pipelineJoins.service.ts`). Each saved version records the link its joins stood on, its state
+  and the evidence then (`workspace.pipeline_join_links`).
+- **The trigger.** A link that now holds (validated against its records, or confirmed; newly, or again after being out
+  of date) is passed by the map to workspace with its two ends: which system's objects it joins, no values.
+  - A scheduled pipeline reading both is looked at in the background, as its schedule's principal (bounded by its
+    owner).
+  - Any other pipeline is looked at when its owner opens its updates, as them.
+  - Silo never reads the map as itself for this: each looks with what they may see (stage 9).
+- **What it could improve or correct.** A join between the link's two kinds of record that stands on no link that holds:
+  - *improve*: it compares fields nothing has proven (names, say);
+  - *correct*: it compares fields the map rejected or found out of date.
+  - A link with a key written differently, a group keyed elsewhere, or dates it is followed at is not offered: a
+    pipeline join compares values as written, whole, over every row.
+- **The change** is written by Silo from the link, never by a model. Only that join changes: it compares the link's key
+  (several pairs for a key of several fields), and reads the key's properties where it did not. The column the old
+  join kept and the new one drops (its key) is given back from the key it now joins on, which is equal on every row an
+  inner join keeps. The columns are then selected as they were, so the result keeps its columns and order. A left join's
+  rows without a match had no key to give back: such a change is inexact and always waits for a person.
+- **Two checks**, kept with the update (`workspace.pipeline_updates.checks`), counts and totals only:
+  1. *The link is true*: it holds now for the systems as the pipeline reads them (the map's standing, for the connector
+     versions read), and whoever checks may see it.
+  2. *The pipeline is still correct with it*: both versions run over one fresh reading of the inputs, never a cached
+     result.
+     - Compared: the result's rows, and each numeric column's total.
+     - The rows into and out of the changed join. Joined from the records holding the key to the key, more out than in
+       counts records twice (the key is not held once in what was read). Joined the other way, one record to its many is
+       what the join is for, and counts twice only where the old join did not fan out.
+     - Whether the columns are the same.
+     - What it would read that it did not.
+     - Whether every input was read whole.
+- **Released by Silo** only when every one of these holds:
+  - the owner set limits: how far the rows and each total may move, in percent (no default; unset, nothing is
+    automatic);
+  - the pipeline is read-only: no input's rows can be staged as Actions, and no block step may propose or write;
+  - it delivers no use case requirement (their tests are not run again here), and Silo could tell;
+  - both checks passed, nothing more is read, the columns are the same, every input was read whole, the change is
+    exact, and no other link that holds joins the same two types;
+  - the results are within the limits.
+- **Otherwise.** A check that fails (the link no longer holds, the changed pipeline does not run, records counted twice)
+  blocks the update. Anything else waits for the owner, who is told why, in words. The owner approves (the checks run
+  again first, as them, and approval is refused unless they pass) or declines.
+- **Versions, notices, rollback.**
+  - Each update is a new immutable version naming the update (`pipeline_versions.update_id`), saved in the owner's name
+    on the limits they set or the approval they gave. The audit says who made it: the schedule's principal, or the
+    owner.
+  - The owner is told: made (with the version to go back to), waiting, or blocked.
+  - Restoring a version whose join stood on a link that no longer holds is refused. A version that joined on fields
+    nothing proved may still be restored, as nothing shows it wrong.
+  - A person saving the pipeline supersedes updates offered for an earlier version.
+- **A link that stops holding** (a failed test, a rejection, a source change; CH-75) tells the owner of each pipeline
+  whose version in use joined on it, and supersedes the updates that would follow it.
+- **Invariant 9 ("People decide").** Read as met: the owner's limits are their standing decision, made, changed and
+  removed by them, as a pipeline schedule runs unattended on its owner's authority (D241). The service principal
+  executes within it; it never authorises. This reading waits for Tommy's confirmation (ENG-646). Removing the one
+  condition on the limits turns automatic release off.
+- **Measured** (`tests/services/chaosEvolve.test.ts`, 9 cases, on synthetic systems; `app/web/tests/pipelineUpdates.test.ts`):
+  - the change keeps the result's columns, a left join is inexact, and a key not read is read and said;
+  - a link proven, then a join on supplier names (one order in twenty named by an old name) is offered as an
+    improvement. Checked as its owner: every order meets one supplier (400 in, 400 out), the regions' total moves from
+    the orders the names lost to all of them, and with no limits set it waits;
+  - approved, it is version 2 naming the update, its join recorded on the link and its evidence;
+  - a join on a field a person rejected is offered as a correction;
+  - beyond its owner's limits it waits, naming the total that moved too far; a pipeline whose rows can be staged as
+    Actions waits whatever its limits;
+  - a scheduled pipeline within its owner's limits is updated by Silo in the background, as its schedule's principal,
+    when a disputed link is proven again, and its owner is told;
+  - a second record under a code the link was proven on would count a supplier's orders twice (400 rows in, 408 out):
+    blocked, and its owner told;
+  - a link rejected tells the owner of the pipeline joined on it and supersedes an update that would follow it. Going
+    back to the version on names is allowed; going back to the version on the rejected link is refused.
+- **Not yet:**
+  - Saved views, apps, Crons and Ask's kept reports: their definitions are not changed by a link (the executor tests and
+    refuses links on use, as before).
+  - Re-running a use case's assurance tests against an updated pipeline: such a pipeline always waits for its owner.
+  - Notices about pipelines without a schedule: they are looked at when their owner opens them, so that nothing about a
+    link the owner may not see reaches them.
+
 ### Where it lives
 
 The map, the engine and discovery are the ontology service's (`services/ontology/relationshipMap.service.ts`,

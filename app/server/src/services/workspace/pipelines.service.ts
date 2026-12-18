@@ -40,7 +40,8 @@ import type { PipelineRun } from '../../models/workspace/pipelineRun.model.ts';
 import type { PipelineSchedule } from '../../models/workspace/pipelineSchedule.model.ts';
 import { organisationRepo, servicePrincipalRepo } from '../../repos/iam/index.repo.ts';
 import { resourceMarkingRepo } from '../../repos/gov/index.repo.ts';
-import { pipelineRepo, pipelineRunRepo, pipelineScheduleRepo, pipelineTextReadRepo, pipelineVersionRepo } from '../../repos/workspace/index.repo.ts';
+import { pipelineRepo, pipelineRunRepo, pipelineScheduleRepo, pipelineTextReadRepo, pipelineUpdateRepo, pipelineVersionRepo } from '../../repos/workspace/index.repo.ts';
+import { recordJoinLinks, refuseBrokenRestore } from './pipelineJoinLinks.service.ts';
 import { AppError, isAppError } from '../../utils/errors.util.ts';
 import { uuidv7 } from '../../utils/id.util.ts';
 import { compileCel } from '../expression-evaluator/cel.service.ts';
@@ -169,7 +170,7 @@ async function keepReads(deps: WorkspaceDeps, ctx: Context, pipelineId: string, 
 }
 
 /** The solver when a step optimises, the sandbox for code steps (D323), and Silo's AI for AI steps (D383). */
-async function stepTools(deps: WorkspaceDeps, ctx: Context, doc: PipelineDocument, reading: Reading = {}): Promise<StepTools> {
+export async function stepTools(deps: WorkspaceDeps, ctx: Context, doc: PipelineDocument, reading: Reading = {}): Promise<StepTools> {
   const reads = doc.steps.some((s) => s.op === 'extract');
   return {
     solve: await solverFor(doc.steps), code: runSandboxed,
@@ -204,6 +205,9 @@ const viewOf = (p: Pipeline, s?: PipelineSchedule | undefined) => ({
   id: p.id, name: p.name, ownerMembershipId: p.ownerMembershipId, document: documentOf(p),
   createdAt: p.createdAt, updatedAt: p.updatedAt, archivedAt: p.archivedAt, lockVersion: p.lockVersion, version: p.version,
   schedule: s === undefined ? null : scheduleViewOf(s),
+  // C.H.A.O.S stage 10 (D442): the owner's limits for updates Silo may make on its own.
+  updateLimits: p.updateRowsPercent === null || p.updateTotalsPercent === null || p.updateLimitsSetAt === null ? null
+    : { rowsPercent: Number(p.updateRowsPercent), totalsPercent: Number(p.updateTotalsPercent), setAt: p.updateLimitsSetAt },
 });
 const STOPPED = 'the run stopped: Silo restarted while it ran; run it again';
 /** A run as it stands: one still running long after it started was stopped by a restart, and is shown so (and recorded so at the next run). */
@@ -225,7 +229,7 @@ export const compile: Compile = (expression, columns) => {
  * ENG-623: the pipeline's current document kept as its version, where it was made before versions were kept (the
  * carry-over copies rows and never derives them): written as its owner saved it, when it was last saved.
  */
-async function ensureVersion(db: Queryable, p: Pipeline): Promise<void> {
+export async function ensureVersion(db: Queryable, p: Pipeline): Promise<void> {
   await pipelineVersionRepo.insertIfAbsent(db, {
     organisationId: p.organisationId, pipelineId: p.id, version: p.version, name: p.name, document: p.document, savedBy: p.ownerMembershipId, savedAt: p.updatedAt,
   });
@@ -304,13 +308,13 @@ const everyOf = (objectTypeId: string, search?: { propertyId: string; words: str
 });
 
 /** Every input read as the caller: its columns named by the properties' API names. */
-export async function readInputs(deps: WorkspaceDeps, ctx: Context, doc: PipelineDocument): Promise<Read> {
+export async function readInputs(deps: WorkspaceDeps, ctx: Context, doc: PipelineDocument, fresh = false): Promise<Read> {
   const manifest = await deps.services.call(getManifest, { query: {} }, { request: ctx.request, correlationId: ctx.correlationId });
   const apiName = new Map(manifest.objectTypes.flatMap((t) => t.properties.map((p) => [p.identityId, p.apiName] as const)));
   const types = await typesOf(deps, ctx, doc.inputs.flatMap((i) => (i.objectSetId === undefined ? [] : [i.objectSetId])));
   const reads = await Promise.all(doc.inputs.map((i) => readRange(deps, ctx, {
     id: i.id, objectSetId: i.objectSetId, definition: i.objectTypeId === undefined ? undefined : everyOf(i.objectTypeId, i.search), propertyIds: i.propertyIds, limit: i.limit,
-  }, i.objectTypeId ?? types.get(i.objectSetId!))));
+  }, i.objectTypeId ?? types.get(i.objectSetId!), fresh)));
   const tables = new Map<string, Table>();
   doc.inputs.forEach((input, n) => {
     const r = reads[n]!;
@@ -348,13 +352,16 @@ export async function create(deps: WorkspaceDeps, ctx: Context, input: { name: s
   const me = member(ctx);
   await demand(deps, ctx, { permission: 'pipeline.save' });
   await checkDocument(deps, ctx, input.document);
-  return inTransaction(deps.databases.pool('control'), me.request, async (db) => {
+  const view = await inTransaction(deps.databases.pool('control'), me.request, async (db) => {
     const p = await pipelineRepo.insert(db, { id: uuidv7(), organisationId: me.organisationId, ownerMembershipId: me.membershipId, name: input.name, document: input.document as never });
     // ENG-623: its first version, as made.
     await pipelineVersionRepo.insert(db, { organisationId: me.organisationId, pipelineId: p.id, version: 1, name: p.name, document: p.document, savedBy: me.membershipId, savedAt: p.createdAt });
     await recordEvent(db, me, ctx.correlationId, { event: 'pipeline_created', resource: { type: 'pipeline', id: p.id }, detail: { inputs: input.document.inputs.length, steps: input.document.steps.length } });
     return viewOf(p);
   });
+  // Stage 10 (D442): what its first version's joins stand on, as its owner may see it.
+  await recordJoinLinks(deps, ctx, view.id, 1, view.document);
+  return view;
 }
 
 export async function list(deps: WorkspaceDeps, ctx: Context, archived: boolean, limit: number) {
@@ -384,7 +391,7 @@ export async function versions(deps: WorkspaceDeps, ctx: Context, id: string) {
     const rows = await pipelineVersionRepo.listFor(db, id);
     return { versions: rows.map((v) => ({
       version: v.version, name: v.name, savedBy: v.savedBy, savedAt: v.savedAt, restoredFrom: v.restoredFrom,
-      steps: pipelineDocument.parse(v.document).steps.length, current: v.version === p.version,
+      steps: pipelineDocument.parse(v.document).steps.length, current: v.version === p.version, updateId: v.updateId,
     })) };
   });
 }
@@ -408,6 +415,9 @@ export async function readVersion(deps: WorkspaceDeps, ctx: Context, id: string,
 export async function restoreVersion(deps: WorkspaceDeps, ctx: Context, id: string, version: number, lockVersion: number) {
   const earlier = await readVersion(deps, ctx, id, version);
   if (earlier.current) throw new AppError('conflict', 'that version is the pipeline as it is now', { code: 'workspace.pipeline_version_current' });
+  // C.H.A.O.S stage 10 (D442): only where what it depends on is still valid: not a version whose join stood on a link
+  // that no longer holds.
+  await refuseBrokenRestore(deps, ctx, id, version);
   return save(deps, ctx, id, { name: earlier.name, document: earlier.document, lockVersion }, version);
 }
 
@@ -419,7 +429,7 @@ export async function save(deps: WorkspaceDeps, ctx: Context, id: string, input:
   await checkDocument(deps, ctx, input.document);
   // A scheduled pipeline's principal is granted what its inputs now read.
   const connections = await inputConnections(deps, ctx, input.document);
-  return inTransaction(deps.databases.pool('control'), me.request, async (db) => {
+  const view = await inTransaction(deps.databases.pool('control'), me.request, async (db) => {
     const p = await pipelineRepo.findForUpdate(db, id);
     if (!p || p.ownerMembershipId !== me.membershipId) throw notFound();
     if (p.archivedAt !== null) throw new AppError('conflict', 'an archived pipeline is not edited', { code: 'workspace.pipeline_archived' });
@@ -438,8 +448,13 @@ export async function save(deps: WorkspaceDeps, ctx: Context, id: string, input:
     } });
     const s = await pipelineScheduleRepo.findForUpdate(db, id);
     const schedule = s === undefined ? undefined : await pipelineScheduleRepo.update(db, { organisationId: me.organisationId, pipelineId: id }, { connectionIds: connections });
+    // Stage 10: an update proposed for an earlier version no longer fits the pipeline as its owner made it.
+    await pipelineUpdateRepo.supersede(db, { pipelineId: id, beforeVersion: saved.version }, 'the pipeline was changed since');
     return viewOf(saved, schedule);
   });
+  // Stage 10 (D442): what this version's joins stand on, as its owner may see it.
+  await recordJoinLinks(deps, ctx, id, view.version, view.document);
+  return view;
 }
 
 /**

@@ -180,11 +180,13 @@ export interface RangeRead {
 
 /** One live range read as the caller: up to its limit, a property they may not see left blank. */
 export async function readRange(deps: WorkspaceDeps, ctx: Context,
-  r: Pick<LiveRange, 'id' | 'propertyIds' | 'limit'> & { objectSetId?: string | undefined; definition?: SetDefinition | undefined }, typeId?: string | null): Promise<RangeRead> {
+  r: Pick<LiveRange, 'id' | 'propertyIds' | 'limit'> & { objectSetId?: string | undefined; definition?: SetDefinition | undefined }, typeId?: string | null,
+  /** Read from the systems now, not from a result cached for the same plan (C.H.A.O.S stage 10's checks). */
+  fresh = false): Promise<RangeRead> {
   const options = { request: ctx.request, correlationId: ctx.correlationId };
   // A saved set, or a definition given whole (a pipeline input over every object of a type, D325).
   const which = r.definition !== undefined ? { definition: r.definition } : { objectSetId: r.objectSetId };
-  const out = await deps.services.call(runObjectSet, { body: { ...which, select: r.propertyIds, trigger: 'saved_view_run', useCache: true } }, options)
+  const out = await deps.services.call(runObjectSet, { body: { ...which, select: r.propertyIds, trigger: 'saved_view_run', useCache: !fresh } }, options)
     .catch((error: unknown) => (isAppError(error) && (error.category === 'not_found' || error.category === 'forbidden') ? { outcome: 'refusal' as const, refusal: { code: error.code, reason: error.message } } : Promise.reject(error)));
   if (out.outcome === 'refusal') {
     return { id: r.id, header: [], rows: [], total: 0, truncated: false, computedAt: null, withheld: 0, refused: out.refusal.reason, lineage: [], ids: [] };

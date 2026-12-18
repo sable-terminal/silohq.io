@@ -165,13 +165,91 @@ export const pipelineScheduleView = z.object({
 });
 export type PipelineScheduleView = z.infer<typeof pipelineScheduleView>;
 
+/**
+ * C.H.A.O.S stage 10 (D442; CH-80 to 87): the owner's limits for an update Silo may make on its own when a link is
+ * proven: how far, in percent, the result's rows and each numeric column's total may move. Unset, every update waits
+ * for the owner (the safe default). Their standing decision, which they may change or remove at any time.
+ */
+export const pipelineUpdateLimits = z.strictObject({
+  rowsPercent: z.number().min(0).max(100),
+  totalsPercent: z.number().min(0).max(100),
+});
+export type PipelineUpdateLimits = z.infer<typeof pipelineUpdateLimits>;
+
 export const pipelineView = z.object({
   id: z.uuid(), name: z.string(), ownerMembershipId: z.uuid(), document: pipelineDocument,
   createdAt: z.string(), updatedAt: z.string(), archivedAt: z.string().nullable(), lockVersion: z.int(),
   /** ENG-623: the version of its document now; each save is an immutable version. */
   version: z.int().min(1),
   schedule: pipelineScheduleView.nullable(),
+  /** Stage 10: the owner's limits for updates Silo may make on its own; null where every update waits for them. */
+  updateLimits: pipelineUpdateLimits.extend({ setAt: z.string() }).nullable(),
 });
+
+/**
+ * Stage 10 (D442): the two checks of an update, kept with it: counts and totals, never a row.
+ * - link: check 1, the link is true. It holds now for the systems as the pipeline reads them, and the one checking may see it.
+ * - pipeline: check 2, the pipeline is still correct with it. Both versions run over one reading of the inputs: the result's
+ *   rows and numeric totals, before and after; the rows into and out of the changed join (more out than in counts records
+ *   twice); whether the columns are the same; what the new version reads that the old did not; whether every input was read
+ *   whole.
+ * - What decides release: the owner's limits, whether the result is within them, whether the pipeline is read-only
+ *   (nothing it gives is staged as Actions, no block that may propose or write), the use case requirements it delivers
+ *   (their tests are not re-run here, so a person decides), whether the change is exact (a left join's unmatched rows),
+ *   and whether another link that holds joins the same two types (a person chooses).
+ */
+export const pipelineUpdateChecks = z.object({
+  link: z.object({ holds: z.boolean(), state: z.string(), validationId: z.uuid().nullable(), statement: z.string().nullable() }),
+  pipeline: z.object({
+    ran: z.boolean(),
+    failure: z.string().nullable(),
+    rows: z.object({ before: z.int(), after: z.int() }),
+    join: z.object({ into: z.int(), out: z.int() }),
+    multiplied: z.boolean(),
+    sameColumns: z.boolean(),
+    readsMore: z.array(z.string()),
+    complete: z.boolean(),
+    totals: z.array(z.object({ column: z.string(), before: z.number(), after: z.number() })),
+  }),
+  limits: pipelineUpdateLimits.nullable(),
+  withinLimits: z.boolean(),
+  readOnly: z.boolean(),
+  /** The use case requirements it delivers; -1 where Silo could not tell (it then waits for the owner). */
+  requirements: z.int().min(-1),
+  exact: z.boolean(),
+  ambiguous: z.boolean(),
+  /** Every condition for Silo to release it on its own held. */
+  automatic: z.boolean(),
+  /** Who the checks ran as: the pipeline's schedule (its principal, bounded by the owner), or the owner. */
+  checkedAs: z.enum(['schedule', 'owner']),
+  checkedAt: z.string(),
+});
+export type PipelineUpdateChecks = z.infer<typeof pipelineUpdateChecks>;
+
+export const pipelineUpdateView = z.object({
+  id: z.uuid(),
+  pipelineId: z.uuid(),
+  fromVersion: z.int(),
+  toVersion: z.int().nullable(),
+  /** The join step it changes (counted from 0), and its columns before and after. */
+  step: z.int(),
+  change: z.object({ from: z.array(z.tuple([z.string(), z.string()])), to: z.array(z.tuple([z.string(), z.string()])) }),
+  /** improve: the join compared fields nothing had proven; correct: fields the map had rejected or found out of date. */
+  reason: z.enum(['improve', 'correct']),
+  /** The link it follows: its id on the relationship map, and its ends. */
+  link: z.object({
+    patternId: z.uuid(),
+    holder: z.object({ object: z.string(), field: z.string() }).nullable(),
+    target: z.object({ object: z.string(), field: z.string() }).nullable(),
+  }),
+  status: z.enum(['checking', 'waiting', 'released', 'approved', 'declined', 'blocked', 'superseded']),
+  why: z.string().nullable(),
+  checks: pipelineUpdateChecks.nullable(),
+  decidedBy: z.uuid().nullable(),
+  decidedAt: z.string().nullable(),
+  createdAt: z.string(),
+});
+export type PipelineUpdateView = z.infer<typeof pipelineUpdateView>;
 
 export const pipelineRunView = z.object({
   id: z.uuid(), pipelineId: z.uuid(), status: z.enum(['running', 'completed', 'failed']), rows: z.int().nullable(), siloFileId: z.uuid().nullable(),
@@ -249,6 +327,8 @@ export const listPipelineVersions = defineContract({
   context: 'organisation', idempotency: 'none', params,
   response: z.object({ versions: z.array(z.object({
     version: z.int(), name: z.string(), savedBy: z.uuid(), savedAt: z.string(), restoredFrom: z.int().nullable(), steps: z.int(), current: z.boolean(),
+    /** Stage 10: the update a proven link brought that made it, released within the owner's limits or approved by them. */
+    updateId: z.uuid().nullable(),
   })) }),
 });
 
@@ -392,4 +472,75 @@ export const resumePipelineSchedule = defineContract({
 export const archivePipeline = defineContract({
   service: 'workspace', name: 'archivePipeline', method: 'POST', path: '/v1/pipelines/:pipelineId/archive', callers: CALLERS,
   context: 'organisation', idempotency: 'none', params, response: pipelineView,
+});
+
+// ------------------------------------------------------------------- C.H.A.O.S stage 10: updates (D442; CH-80 to 87)
+
+/** A pipeline's updates a proven link brought, newest first, with its owner's limits. */
+export const listPipelineUpdates = defineContract({
+  service: 'workspace', name: 'listPipelineUpdates', method: 'GET', path: '/v1/pipelines/:pipelineId/updates', callers: CALLERS,
+  context: 'organisation', idempotency: 'none', params,
+  response: z.object({ updates: z.array(pipelineUpdateView), limits: pipelineUpdateLimits.nullable() }),
+});
+
+const updateParams = z.strictObject({ pipelineId: z.uuid(), updateId: z.uuid() });
+
+/**
+ * The two checks run now, as the owner: an update waiting to be checked (the pipeline has no schedule to check it), or
+ * checked again. Within the owner's limits and every condition held, it is released; otherwise it waits for them.
+ */
+export const checkPipelineUpdate = defineContract({
+  service: 'workspace', name: 'checkPipelineUpdate', method: 'POST', path: '/v1/pipelines/:pipelineId/updates/:updateId/check', callers: CALLERS,
+  context: 'organisation', idempotency: 'none', params: updateParams, timeoutMs: 120_000,
+  response: z.object({ update: pipelineUpdateView }),
+});
+
+/** The owner approves (checked again first: refused if it no longer passes) or declines an update. */
+export const decidePipelineUpdate = defineContract({
+  service: 'workspace', name: 'decidePipelineUpdate', method: 'POST', path: '/v1/pipelines/:pipelineId/updates/:updateId/decision', callers: CALLERS,
+  context: 'organisation', idempotency: 'none', params: updateParams, timeoutMs: 120_000,
+  body: z.strictObject({ decision: z.enum(['approve', 'decline']), reason: z.string().trim().min(1).max(500).optional() }),
+  response: z.object({ update: pipelineUpdateView, pipeline: pipelineView }),
+});
+
+/** The owner's limits set, or removed (null): from then on every update waits for them. */
+export const setPipelineUpdateLimits = defineContract({
+  service: 'workspace', name: 'setPipelineUpdateLimits', method: 'PUT', path: '/v1/pipelines/:pipelineId/update-limits', callers: CALLERS,
+  context: 'organisation', idempotency: 'none', params, body: z.strictObject({ limits: pipelineUpdateLimits.nullable() }),
+  response: pipelineView,
+});
+
+/**
+ * Where a notice about a pipeline is dealt with (its owner's): the pipeline an update was made for, or whose version
+ * joined on a link that stopped holding.
+ */
+export const locatePipelineNotice = defineContract({
+  service: 'workspace', name: 'locatePipelineNotice', method: 'GET', path: '/v1/pipeline-notices', callers: CALLERS,
+  context: 'organisation', idempotency: 'none',
+  query: z.strictObject({ updateId: z.uuid().optional(), joinLinkId: z.uuid().optional() })
+    .refine((q) => (q.updateId === undefined) !== (q.joinLinkId === undefined), 'an update or a join, exactly one'),
+  response: z.object({ pipelineId: z.uuid() }),
+});
+
+/** The most links one call names. */
+export const MAX_CHANGED_LINKS = 100;
+
+/**
+ * The relationship map's changes (ontology, after its transaction): links that now hold, whose pipelines are checked in
+ * the background for a join they could improve or correct; links that stopped holding, whose pipelines' owners are told
+ * where the version in use joined on one, and whose open updates are superseded. Best effort on both sides.
+ */
+export const relationshipsChanged = defineContract({
+  service: 'workspace', name: 'relationshipsChanged', method: 'POST', path: '/v1/pipelines/relationships-changed', callers: ['ontology'],
+  context: 'organisation', idempotency: 'none',
+  body: z.strictObject({
+    /** Each with its two ends (a system's object, no values): Silo finds the pipelines reading both without reading the map. */
+    holds: z.array(z.strictObject({
+      patternId: z.uuid(),
+      holder: z.strictObject({ connectionId: z.uuid(), object: z.string().min(1).max(500) }),
+      target: z.strictObject({ connectionId: z.uuid(), object: z.string().min(1).max(500) }),
+    })).max(MAX_CHANGED_LINKS).default([]),
+    broke: z.array(z.uuid()).max(MAX_CHANGED_LINKS).default([]),
+  }),
+  response: z.object({ queued: z.boolean(), told: z.int(), superseded: z.int() }),
 });

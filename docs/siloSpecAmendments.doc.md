@@ -1369,6 +1369,18 @@ C.H.A.O.S full specification and its Confluence engineering record); the design 
   - Where what Silo may read in a system changes, the proof is out of scope and the link is tested again.
   - The Warehouse may answer across a found link only from a copy of a time from which the link has stood unbroken.
   - Copies count once in the scorer's labels.
+- **Stage 10 (ENG-646; CH-80 to 87), D442: workflows evolve safely.** Tommy, 17 December 2026 (ENG-617, ENG-636 v1.1):
+  a newly validated relationship may trigger a check of the workflows it could improve or correct; read-only workflows
+  update automatically only within limits their owner set, where both checks pass and nobody gains access to new data;
+  writes, Actions, approvals, access and results beyond the limits wait for a person; with no limits, or a check that
+  is inconclusive, a person reviews.
+  - Built for pipelines (`docs/siloChaos.doc.md`, "Evolve safely"): a join on unproven or rejected fields is offered the
+    link's key, written by Silo (no model), the result keeping its columns. Two checks: the link holds, and both
+    versions compared over one fresh reading (rows, totals, rows into and out of the join, columns, what more is read).
+  - Each update is a new immutable version; the owner is told; restoring a version whose join stood on a link that no
+    longer holds is refused.
+  - Invariant 9 is read as met: the owner's limits are their standing decision, as a schedule runs on its owner's
+    authority (D241), and a service principal executes within it. Pending Tommy's confirmation of that reading.
 - **Thresholds**: D408's (90% of the values keys, with 0.9 credibility, from ten or more values; a few values all keys
   and named or distinctive), configurable; the specification leaves final values open until measured.
 

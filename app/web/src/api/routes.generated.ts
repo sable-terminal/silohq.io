@@ -125,6 +125,7 @@ export const ROUTES = {
   changeRetention: { method: 'POST', path: '/api/v1/siloes/:siloId/retention', keyed: false, session: 'complete', access: { permission: 'silo.manage' }, writes: true },
   changeSubscription: { method: 'PUT', path: '/api/v1/billing/subscription/allowances', keyed: true, session: 'complete', access: { permission: 'billing.manage' }, writes: true },
   checkComposition: { method: 'POST', path: '/api/v1/block-compositions', keyed: false, session: 'complete', access: { permission: 'block.use' }, writes: false },
+  checkPipelineUpdate: { method: 'POST', path: '/api/v1/pipelines/:pipelineId/updates/:updateId/check', keyed: false, session: 'complete', access: { permission: 'pipeline.save' }, writes: true, timeoutMs: 120000 },
   checkSiloStores: { method: 'POST', path: '/api/v1/siloes/store-checks', keyed: false, session: 'complete', access: { permission: 'silo.enable' }, writes: true, timeoutMs: 270000 },
   closeEngagement: { method: 'POST', path: '/api/v1/fde/engagements/:engagementId/close', keyed: false, session: 'complete', access: { permission: 'fde.engage' }, writes: true },
   closeSimulationBranch: { method: 'POST', path: '/api/v1/simulation/branches/:branchId/closure', keyed: false, session: 'complete', access: { permission: 'scenario.stage' }, writes: true },
@@ -221,6 +222,7 @@ export const ROUTES = {
   decideHealProposal: { method: 'POST', path: '/api/v1/connect/heal-proposals/:proposalId/decision', keyed: false, session: 'complete', access: { permission: 'connector.heal_review' }, writes: true },
   decideOntologyRelationship: { method: 'POST', path: '/api/v1/ontology/relationships/:patternId/decisions', keyed: false, session: 'complete', access: { permission: 'ontology.confirm' }, writes: true },
   decideOperatorAccessSession: { method: 'POST', path: '/api/v1/operator-access/sessions/:sessionId/decision', keyed: false, session: 'complete', access: { permission: 'org.operator_access.approve' }, writes: true },
+  decidePipelineUpdate: { method: 'POST', path: '/api/v1/pipelines/:pipelineId/updates/:updateId/decision', keyed: false, session: 'complete', access: { permission: 'pipeline.save' }, writes: true, timeoutMs: 120000 },
   decideRevertConflicts: { method: 'POST', path: '/api/v1/actions/reverts/:revertId/decisions', keyed: false, session: 'complete', access: { permission: 'mutation.revert' }, writes: true },
   decideSkillVersion: { method: 'POST', path: '/api/v1/skills/:skillId/versions/:version/decision', keyed: false, session: 'complete', access: { permission: 'skill.approve' }, writes: true },
   decideWorkRun: { method: 'POST', path: '/api/v1/work-runs/:runId/decisions', keyed: false, session: 'complete', access: { permission: 'skill.save' }, writes: true },
@@ -499,6 +501,7 @@ export const ROUTES = {
   listPersonalProviders: { method: 'GET', path: '/api/v1/personal-providers', keyed: false, session: 'complete', access: 'own', writes: false },
   listPipelineRuns: { method: 'GET', path: '/api/v1/pipelines/:pipelineId/runs', keyed: false, session: 'complete', access: 'own', writes: false },
   listPipelines: { method: 'GET', path: '/api/v1/pipelines', keyed: false, session: 'complete', access: 'own', writes: false },
+  listPipelineUpdates: { method: 'GET', path: '/api/v1/pipelines/:pipelineId/updates', keyed: false, session: 'complete', access: 'own', writes: false },
   listPipelineVersions: { method: 'GET', path: '/api/v1/pipelines/:pipelineId/versions', keyed: false, session: 'complete', access: 'own', writes: false },
   listPrebuiltDefinitions: { method: 'GET', path: '/api/v1/import-definitions/prebuilt', keyed: false, session: 'complete', access: { permission: 'silo.manage' }, writes: false },
   listPrivateLinks: { method: 'GET', path: '/api/v1/connect/private-links', keyed: false, session: 'complete', access: { permission: 'connection.manage' }, writes: false },
@@ -569,6 +572,7 @@ export const ROUTES = {
   listWorkspaceViews: { method: 'GET', path: '/api/v1/workspace/views', keyed: false, session: 'complete', access: 'own', writes: false },
   listWorkspaceViewShares: { method: 'GET', path: '/api/v1/workspace/views/:viewId/shares', keyed: false, session: 'complete', access: 'own', writes: false },
   listWritablePoints: { method: 'GET', path: '/api/v1/connect/connections/:connectionId/writable-points', keyed: false, session: 'complete', access: { permission: 'connection.create' }, writes: false },
+  locatePipelineNotice: { method: 'GET', path: '/api/v1/pipeline-notices', keyed: false, session: 'complete', access: 'own', writes: false },
   makeAskArtifact: { method: 'POST', path: '/api/v1/ask/artifacts', keyed: false, session: 'complete', access: 'own', writes: true },
   makeConnectionMine: { method: 'POST', path: '/api/v1/my-model/sources/connections', keyed: true, session: 'complete', access: 'own', writes: true, timeoutMs: 120000 },
   makePipelineTable: { method: 'POST', path: '/api/v1/pipelines/:pipelineId/table', keyed: true, session: 'complete', access: { permission: 'pipeline.save' }, writes: true },
@@ -944,6 +948,7 @@ export const ROUTES = {
   setOrganisationSharingPolicy: { method: 'PUT', path: '/api/v1/workspace/sharing-policy', keyed: false, session: 'complete', access: { permission: 'org.sharing.manage' }, writes: true },
   setPhysicalDryRun: { method: 'PUT', path: '/api/v1/actions/settings/physical-dry-run', keyed: false, session: 'complete', access: { permission: 'mutation.policy' }, writes: true },
   setPipelineSchedule: { method: 'PUT', path: '/api/v1/pipelines/:pipelineId/schedule', keyed: false, session: 'complete', access: { permission: 'pipeline.save' }, writes: true },
+  setPipelineUpdateLimits: { method: 'PUT', path: '/api/v1/pipelines/:pipelineId/update-limits', keyed: false, session: 'complete', access: { permission: 'pipeline.save' }, writes: true },
   setPolicyFloor: { method: 'POST', path: '/api/v1/actions/policy-floors', keyed: false, session: 'complete', access: { permission: 'mutation.policy' }, writes: true },
   setPollingFallback: { method: 'PUT', path: '/api/v1/connect/connections/:connectionId/stream/objects/:object/polling-fallback', keyed: false, session: 'complete', access: { permission: 'stream.manage' }, writes: true },
   setPurposeDefinitionStatus: { method: 'POST', path: '/api/v1/governance/purpose-definitions/:purposeDefinitionId/status', keyed: false, session: 'complete', access: { permission: 'purpose.define' }, writes: true },
@@ -1144,6 +1149,7 @@ export interface Routes {
   changeRetention: typeof m30.changeRetention;
   changeSubscription: typeof m6.changeSubscription;
   checkComposition: typeof m39.checkComposition;
+  checkPipelineUpdate: typeof m39.checkPipelineUpdate;
   checkSiloStores: typeof m30.checkSiloStores;
   closeEngagement: typeof m12.closeEngagement;
   closeSimulationBranch: typeof m31.closeSimulationBranch;
@@ -1240,6 +1246,7 @@ export interface Routes {
   decideHealProposal: typeof m17.decideHealProposal;
   decideOntologyRelationship: typeof m20.decideOntologyRelationship;
   decideOperatorAccessSession: typeof m21.decideOperatorAccessSession;
+  decidePipelineUpdate: typeof m39.decidePipelineUpdate;
   decideRevertConflicts: typeof m2.decideRevertConflicts;
   decideSkillVersion: typeof m38.decideSkillVersion;
   decideWorkRun: typeof m38.decideWorkRun;
@@ -1518,6 +1525,7 @@ export interface Routes {
   listPersonalProviders: typeof m39.listPersonalProviders;
   listPipelineRuns: typeof m39.listPipelineRuns;
   listPipelines: typeof m39.listPipelines;
+  listPipelineUpdates: typeof m39.listPipelineUpdates;
   listPipelineVersions: typeof m39.listPipelineVersions;
   listPrebuiltDefinitions: typeof m30.listPrebuiltDefinitions;
   listPrivateLinks: typeof m10.listPrivateLinksRoute;
@@ -1588,6 +1596,7 @@ export interface Routes {
   listWorkspaceViews: typeof m39.listWorkspaceViews;
   listWorkspaceViewShares: typeof m39.listWorkspaceViewShares;
   listWritablePoints: typeof m10.listWritablePoints;
+  locatePipelineNotice: typeof m39.locatePipelineNotice;
   makeAskArtifact: typeof m4.makeAskArtifact;
   makeConnectionMine: typeof m39.makeConnectionMine;
   makePipelineTable: typeof m39.makePipelineTable;
@@ -1963,6 +1972,7 @@ export interface Routes {
   setOrganisationSharingPolicy: typeof m39.setOrganisationSharingPolicy;
   setPhysicalDryRun: typeof m2.setPhysicalDryRun;
   setPipelineSchedule: typeof m39.setPipelineSchedule;
+  setPipelineUpdateLimits: typeof m39.setPipelineUpdateLimits;
   setPolicyFloor: typeof m2.setPolicyFloor;
   setPollingFallback: typeof m33.setPollingFallback;
   setPurposeDefinitionStatus: typeof m3.setPurposeDefinitionStatus;

@@ -7,6 +7,7 @@ import * as wk from '../../contracts/workspace/work.contract.ts';
 import { workController } from '../../controllers/workspace/work.controller.ts';
 import { workRunJob } from '../../services/workspace/skills.service.ts';
 import { skillDraftJob } from '../../services/workspace/skillDrafting.service.ts';
+import { pipelineUpdatesJob } from '../../services/workspace/pipelineUpdates.service.ts';
 import { cancelBackgroundJob, listMyBackgroundJobs, readBackgroundJob } from '../../contracts/workspace/backgroundJob.contract.ts';
 import { recordWorkspaceInteraction } from '../../contracts/workspace/interaction.contract.ts';
 import {
@@ -78,7 +79,7 @@ export function createWorkspaceService(options: WorkspaceOptions = {}) {
       };
       // Background work (4 Dec 2026): what a system's text holds found and kept after the request returns, as whoever asked.
       const jobs = jobWorker({ databases: deps.databases, services: deps.services, logger: deps.logger }, {
-        service: 'workspace', handlers: [...textFindingJobs(workspace), ...ownDocumentJobs(workspace), trainingJob(workspace), evalRunJob(workspace), exportJob(workspace), workRunJob(workspace), skillDraftJob(workspace)], concurrency: 4,
+        service: 'workspace', handlers: [...textFindingJobs(workspace), ...ownDocumentJobs(workspace), trainingJob(workspace), evalRunJob(workspace), exportJob(workspace), workRunJob(workspace), skillDraftJob(workspace), pipelineUpdatesJob(workspace)], concurrency: 4,
       });
       workspace.wake = () => jobs.wake();
       const c = workspaceController(workspace);
@@ -120,6 +121,9 @@ export function createWorkspaceService(options: WorkspaceOptions = {}) {
           route(computeDocument, c.computeDocument),
           route(pl.createPipeline, c.createPipeline), route(pl.listPipelines, c.listPipelines), route(pl.getPipeline, c.getPipeline), route(pl.savePipeline, c.savePipeline),
           route(pl.listPipelineVersions, c.listPipelineVersions), route(pl.getPipelineVersion, c.getPipelineVersion), route(pl.restorePipelineVersion, c.restorePipelineVersion),
+          route(pl.listPipelineUpdates, c.listPipelineUpdates), route(pl.checkPipelineUpdate, c.checkPipelineUpdate), route(pl.decidePipelineUpdate, c.decidePipelineUpdate),
+          route(pl.setPipelineUpdateLimits, c.setPipelineUpdateLimits), route(pl.relationshipsChanged, c.relationshipsChanged),
+          route(pl.locatePipelineNotice, c.locatePipelineNotice),
           route(pl.previewPipeline, c.previewPipeline), route(pl.previewPipelineDocument, c.previewPipelineDocument), route(pl.stagePipelinePlan, c.stagePipelinePlan), route(pl.runPipeline, c.runPipeline), route(pl.makePipelineTable, c.makePipelineTable), route(pl.listPipelineRuns, c.listPipelineRuns), route(pl.getPipelineRun, c.getPipelineRun),
           route(pl.archivePipeline, c.archivePipeline),
           route(pl.setPipelineSchedule, c.setPipelineSchedule), route(pl.removePipelineSchedule, c.removePipelineSchedule), route(pl.resumePipelineSchedule, c.resumePipelineSchedule),

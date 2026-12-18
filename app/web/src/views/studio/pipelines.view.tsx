@@ -42,25 +42,31 @@ import { Tutorial } from '../tutorial.view.tsx';
 import { COMPILED_LANGUAGES, LANGUAGE_NAMES } from '../../../../server/src/utils/codeLanguages.util.ts';
 import type { CodeRunView } from '../../../../server/src/contracts/workspace/pipeline.contract.ts';
 import { BuiltFor } from '../connect/requirements.view.tsx';
+import { PipelineUpdates } from './pipelineUpdates.view.tsx';
 
 type Pipeline = Output<'getPipeline'>;
 type Doc = Pipeline['document'];
 type Input = Doc['inputs'][number];
 type Run = Output<'listPipelineRuns'>['runs'][number];
-type Tab = 'build' | 'preview' | 'schedule' | 'runs' | 'versions';
+type Tab = 'build' | 'preview' | 'schedule' | 'runs' | 'versions' | 'updates';
 const pipelineHref = (id: string, extra: Record<string, string | undefined> = {}) => hrefWith('/studio/pipelines/', { pipeline: id, ...extra });
 const INPUT_NAME = /^[a-z][a-z0-9_]{0,30}$/;
 const PRESETS = [
   { value: '0 * * * *', label: 'Every hour' }, { value: '0 6 * * *', label: 'Every day at 06:00' },
   { value: '0 6 * * 1-5', label: 'Weekdays at 06:00' }, { value: '0 6 * * 1', label: 'Mondays at 06:00' },
 ];
-const TABS: TabDef<Tab>[] = [{ id: 'build', label: 'Build' }, { id: 'preview', label: 'Preview' }, { id: 'schedule', label: 'Schedule' }, { id: 'runs', label: 'Runs' }, { id: 'versions', label: 'Versions' }];
+const TABS: TabDef<Tab>[] = [
+  { id: 'build', label: 'Build' }, { id: 'preview', label: 'Preview' }, { id: 'schedule', label: 'Schedule' }, { id: 'runs', label: 'Runs' },
+  { id: 'versions', label: 'Versions' }, { id: 'updates', label: 'Updates' },
+];
 
-/** /studio/pipelines/: the directory, a pipeline open, or a run a notification named. */
+/** /studio/pipelines/: the directory, a pipeline open, or a run, an update or a join a notification named. */
 export function Pipelines() {
   const [params] = useParams();
   const open = params.get('pipeline');
   const run = params.get('run');
+  const update = params.get('update');
+  const joinLink = params.get('joinLink');
   if (open !== null) {
     const id = idFrom(open);
     return id === undefined ? <NotFound title="Pipelines" what="a pipeline" icon="arrowRight" href="/studio/pipelines/" /> : <PipelineEditor key={id} pipelineId={id} />;
@@ -69,7 +75,23 @@ export function Pipelines() {
     const id = idFrom(run);
     return id === undefined ? <NotFound title="Pipelines" what="a run" icon="arrowRight" href="/studio/pipelines/" /> : <RunRedirect runId={id} />;
   }
+  // C.H.A.O.S stage 10 (D442): a notice about an update a proven link brought, or a join whose link stopped holding.
+  if (update !== null || joinLink !== null) {
+    const id = idFrom(update ?? joinLink!);
+    return id === undefined ? <NotFound title="Pipelines" what="the pipeline" icon="arrowRight" href="/studio/pipelines/" />
+      : <NoticeRedirect query={update !== null ? { updateId: id } : { joinLinkId: id }} />;
+  }
   return <PipelineDirectory />;
+}
+
+/** A notice's pipeline found, and opened where it is dealt with: its updates, or its versions for a join that no longer holds. */
+function NoticeRedirect({ query }: { query: { updateId: string } | { joinLinkId: string } }) {
+  const router = useRouter();
+  const read = useQuery('locatePipelineNotice', { query });
+  useEffect(() => {
+    if (read.data !== undefined) router.replace(pipelineHref(read.data.pipelineId, { tab: 'updateId' in query ? 'updates' : 'versions' }) as never);
+  }, [read.data, router, query]);
+  return <Page title="Pipeline" crumbs={[{ label: 'Apps and tools' }, { label: 'Pipelines', href: '/studio/pipelines/' }]}><QueryView query={read} what="The pipeline">{() => <Loading label="Opening the pipeline" />}</QueryView></Page>;
 }
 
 /** A run by its id, sent on to its pipeline's runs. */
@@ -298,6 +320,8 @@ function PipelineEditor({ pipelineId }: { pipelineId: string }) {
               <Versions pipeline={p} edited={draft.edited} onRestored={(restored) => draft.saved(restored)} />
               <BuiltFor artefactKind="pipeline" artefactId={p.id} />
             </>
+          ) : tab === 'updates' ? (
+            <PipelineUpdates pipeline={p} edited={draft.edited} onSaved={(saved) => draft.saved(saved)} />
           ) : (
             <Runs pipelineId={pipelineId} siloId={doc.output?.siloId} />
           )}
@@ -351,6 +375,8 @@ function Versions({ pipeline, edited, onRestored }: { pipeline: Pipeline; edited
             { id: 'by', header: 'Saved by', width: 'md', cell: (v) => people.nameOf(v.savedBy) },
             { id: 'when', header: 'When', width: 'md', cell: (v) => <Time value={v.savedAt} exact /> },
             { id: 'from', header: 'Restored from', width: 'sm', cell: (v) => (v.restoredFrom === null ? '' : `Version ${v.restoredFrom}`) },
+            // C.H.A.O.S stage 10 (D442): a version an update made, to follow a link Silo proved.
+            { id: 'update', header: 'Made by', width: 'sm', cell: (v) => (v.updateId === null ? '' : <Badge tone="info">A proven link</Badge>) },
             { id: 'restore', header: <span className="visually-hidden">Restore</span>, align: 'end', cell: (v) => (v.current ? null : (
               <Button size="sm" blocked={pipeline.archivedAt !== null ? 'Archived' : edited ? 'Save your changes first' : restore.blocked} onClick={() => setRestoring(v.version)}>Restore</Button>
             )) },

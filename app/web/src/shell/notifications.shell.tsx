@@ -60,6 +60,11 @@ export function describe(n: Notification): { text: string; href: string; icon: I
     case 'relationship_devalidated': return { text: 'A link something you own relies on no longer holds against the data', href: '/ontology/understanding/', icon: 'ontology' };
     case 'element_retiring': return { text: 'Something in the organisation model you rely on is being retired', href: hrefWith('/ontology/model/', { element: n.ontologyElementId }), icon: 'ontology' };
     case 'pipeline_run_failed': return { text: 'A scheduled run of a pipeline you own failed', href: hrefWith('/studio/pipelines/', { run: n.pipelineRunId }), icon: 'error' };
+    // C.H.A.O.S stage 10 (D442): an update a proven link brought to a pipeline you own, or a join whose link stopped holding.
+    case 'pipeline_updated': return { text: 'Silo updated a pipeline you own to join on a link it proved, within your limits', href: hrefWith('/studio/pipelines/', { update: n.pipelineUpdateId }), icon: 'success' };
+    case 'pipeline_update_waiting': return { text: 'A link Silo proved could improve a pipeline you own: the change waits for you', href: hrefWith('/studio/pipelines/', { update: n.pipelineUpdateId }), icon: 'arrowRight' };
+    case 'pipeline_update_blocked': return { text: 'A change a proven link suggested for a pipeline you own was stopped by its checks', href: hrefWith('/studio/pipelines/', { update: n.pipelineUpdateId }), icon: 'warning' };
+    case 'pipeline_join_devalidated': return { text: 'A link a pipeline you own joins on no longer holds against the data', href: hrefWith('/studio/pipelines/', { joinLink: n.pipelineJoinLinkId }), icon: 'warning' };
     case 'support_replied': return { text: 'Silo support replied to your ticket', href: hrefWith('/support/', { ticket: n.supportTicketId }), icon: 'ticket' };
     case 'use_case_question': return { text: 'The AI FDE has a question for you about a use case', href: hrefWith('/connect/fde/', { question: n.useCaseQuestionId }), icon: 'sparkle' };
     // Background work (4 Dec 2026): it opens where the result is.

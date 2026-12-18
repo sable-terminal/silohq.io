@@ -29,6 +29,15 @@ export const pipelineRepo = {
     return rows[0] as Pipeline | undefined;
   },
 
+  /** C.H.A.O.S stage 10: the organisation's pipelines in use that join, most recently changed first. */
+  async listJoining(db: Queryable, limit: number): Promise<Pipeline[]> {
+    const { rows } = await db.query(
+      `select ${pipelineTable.select} from workspace.pipelines
+        where archived_at is null and document->'steps' @> '[{"op":"join"}]'::jsonb
+        order by updated_at desc limit $1`, [limit]);
+    return rows as Pipeline[];
+  },
+
   async listMine(db: Queryable, membershipId: string, archived: boolean, limit: number): Promise<Pipeline[]> {
     const { rows } = await db.query(
       `select ${pipelineTable.select} from workspace.pipelines where owner_membership_id = $1 and (archived_at is not null) = $2

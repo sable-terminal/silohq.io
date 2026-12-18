@@ -25,6 +25,8 @@ export interface Notification {
   supportTicketId: string | null;
   useCaseQuestionId: string | null;
   backgroundJobId: string | null;
+  pipelineUpdateId: string | null;
+  pipelineJoinLinkId: string | null;
   kind:
     | 'cron_notify'
     | 'cron_escalate'
@@ -42,7 +44,11 @@ export interface Notification {
     | 'support_replied'
     | 'use_case_question'
     | 'job_finished'
-    | 'relationship_devalidated';
+    | 'relationship_devalidated'
+    | 'pipeline_updated'
+    | 'pipeline_update_waiting'
+    | 'pipeline_update_blocked'
+    | 'pipeline_join_devalidated';
   channel: 'in_app' | 'email' | 'mobile_push';
   /** When the item was raised. */
   createdAt: string;
@@ -73,6 +79,8 @@ export interface NewNotification {
   supportTicketId?: string | null;
   useCaseQuestionId?: string | null;
   backgroundJobId?: string | null;
+  pipelineUpdateId?: string | null;
+  pipelineJoinLinkId?: string | null;
   kind:
     | 'cron_notify'
     | 'cron_escalate'
@@ -90,7 +98,11 @@ export interface NewNotification {
     | 'support_replied'
     | 'use_case_question'
     | 'job_finished'
-    | 'relationship_devalidated';
+    | 'relationship_devalidated'
+    | 'pipeline_updated'
+    | 'pipeline_update_waiting'
+    | 'pipeline_update_blocked'
+    | 'pipeline_join_devalidated';
   channel?: 'in_app' | 'email' | 'mobile_push';
   createdAt?: string;
   deliveredAt?: string | null;
@@ -125,6 +137,8 @@ export const notificationTable: TableSpec<Notification> = {
     supportTicketId: '"support_ticket_id"',
     useCaseQuestionId: '"use_case_question_id"',
     backgroundJobId: '"background_job_id"',
+    pipelineUpdateId: '"pipeline_update_id"',
+    pipelineJoinLinkId: '"pipeline_join_link_id"',
     kind: '"kind"',
     channel: '"channel"',
     createdAt: '"created_at"',
@@ -152,6 +166,8 @@ export const notificationTable: TableSpec<Notification> = {
     '"support_ticket_id" as "supportTicketId"',
     '"use_case_question_id" as "useCaseQuestionId"',
     '"background_job_id" as "backgroundJobId"',
+    '"pipeline_update_id" as "pipelineUpdateId"',
+    '"pipeline_join_link_id" as "pipelineJoinLinkId"',
     '"kind"',
     '"channel"',
     '"created_at" as "createdAt"',

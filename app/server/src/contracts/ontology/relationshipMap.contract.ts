@@ -104,7 +104,8 @@ export type RouteStanding = z.infer<typeof routeStanding>;
 export const MAX_STANDING_ROUTES = 64;
 
 export const standRoutes = defineContract({
-  service: 'ontology', name: 'standRoutes', method: 'POST', path: '/v1/relationship-map/standing', callers: ['executor', 'compile'],
+  // workspace (stage 10): whether a link a pipeline's join would follow holds now, for the systems as the pipeline reads them.
+  service: 'ontology', name: 'standRoutes', method: 'POST', path: '/v1/relationship-map/standing', callers: ['executor', 'compile', 'workspace'],
   // A test adds evidence, and a repeat of it adds none (CH-34): calling again is safe.
   context: 'organisation', idempotency: 'none',
   // A test reads the sources within its own bound; the executor's wall time bounds the question.
@@ -212,7 +213,8 @@ export const patternEventView = z.object({
 
 export const listRelationships = defineContract({
   // compile: the links found and not yet in the ontology, offered to the model as found links it may follow (CH-40).
-  service: 'ontology', name: 'listRelationships', method: 'GET', path: '/v1/relationship-map/patterns', callers: ['gateway', 'compile'],
+  // workspace (stage 10): the links on the systems a pipeline's joins read, as whoever checks it may see them.
+  service: 'ontology', name: 'listRelationships', method: 'GET', path: '/v1/relationship-map/patterns', callers: ['gateway', 'compile', 'workspace'],
   context: 'organisation', idempotency: 'none',
   query: z.strictObject({
     state: z.enum(PATTERN_STATES).optional(),
@@ -225,7 +227,8 @@ export const listRelationships = defineContract({
 });
 
 export const getRelationship = defineContract({
-  service: 'ontology', name: 'getRelationship', method: 'GET', path: '/v1/relationship-map/patterns/:patternId', callers: ['gateway'],
+  // workspace (stage 10): a link that now holds, or that a pipeline's version joined on.
+  service: 'ontology', name: 'getRelationship', method: 'GET', path: '/v1/relationship-map/patterns/:patternId', callers: ['gateway', 'workspace'],
   context: 'organisation', idempotency: 'none',
   params: z.strictObject({ patternId: z.uuid() }),
   response: z.object({

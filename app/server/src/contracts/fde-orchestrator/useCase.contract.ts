@@ -365,7 +365,8 @@ export const getRequirementTrace = defineContract({
  * checks that verified them, to run again after a change.
  */
 export const listAffectedRequirements = defineContract({
-  service: 'fde-orchestrator', name: 'listAffectedRequirements', method: 'GET', path: '/v1/fde/affected-requirements', callers: CALLERS,
+  // workspace (C.H.A.O.S stage 10): a pipeline delivering a use case's requirements is never updated without its owner.
+  service: 'fde-orchestrator', name: 'listAffectedRequirements', method: 'GET', path: '/v1/fde/affected-requirements', callers: [...CALLERS, 'workspace'],
   context: 'organisation', idempotency: 'none',
   query: z.strictObject({ artefactKind: z.enum(ARTEFACT_KINDS), artefactId: z.uuid() }),
   response: z.object({

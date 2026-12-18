@@ -17,6 +17,10 @@ const columns = {
   archivedAt: column.timestamptz().nullable(),
   lockVersion: column.int4(),
   version: column.int4({ gte: 1 }),
+  updateRowsPercent: column.numeric({ gte: 0, lte: 100 }).nullable(),
+  updateTotalsPercent: column.numeric({ gte: 0, lte: 100 }).nullable(),
+  updateLimitsSetBy: column.uuid().nullable(),
+  updateLimitsSetAt: column.timestamptz().nullable(),
 };
 
 /** A row as the database returns it. */
@@ -34,6 +38,10 @@ export const newPipelineSchema = z.strictObject({
   archivedAt: columns.archivedAt.exactOptional(),
   lockVersion: columns.lockVersion.exactOptional(),
   version: columns.version.exactOptional(),
+  updateRowsPercent: columns.updateRowsPercent.exactOptional(),
+  updateTotalsPercent: columns.updateTotalsPercent.exactOptional(),
+  updateLimitsSetBy: columns.updateLimitsSetBy.exactOptional(),
+  updateLimitsSetAt: columns.updateLimitsSetAt.exactOptional(),
 }) satisfies z.ZodType<NewPipeline>;
 
 /** What a service may change. Unknown properties are refused. */
@@ -43,6 +51,10 @@ export const pipelineChangesSchema = z.strictObject({
   archivedAt: columns.archivedAt.exactOptional(),
   lockVersion: columns.lockVersion.exactOptional(),
   version: columns.version.exactOptional(),
+  updateRowsPercent: columns.updateRowsPercent.exactOptional(),
+  updateTotalsPercent: columns.updateTotalsPercent.exactOptional(),
+  updateLimitsSetBy: columns.updateLimitsSetBy.exactOptional(),
+  updateLimitsSetAt: columns.updateLimitsSetAt.exactOptional(),
 }) satisfies z.ZodType<PipelineChanges>;
 
 // Checked by the database only (no Zod translation):

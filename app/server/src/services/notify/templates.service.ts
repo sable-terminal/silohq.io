@@ -80,6 +80,10 @@ const ABOUT: Readonly<Record<(typeof NOTIFICATION_KINDS)[number], string>> = {
   support_replied: 'Silo support replied to your ticket',
   job_finished: 'Something you asked Silo to work on has finished',
   relationship_devalidated: 'A link something you own relies on no longer holds against the data',
+  pipeline_updated: 'Silo updated a pipeline you own to join on a link it proved, within your limits',
+  pipeline_update_waiting: 'A link Silo proved could improve a pipeline you own: the change waits for you',
+  pipeline_update_blocked: 'A change a proven link suggested for a pipeline you own was stopped by its checks',
+  pipeline_join_devalidated: 'A link a pipeline you own joins on no longer holds against the data',
 };
 
 /** A notification by email: what it is about and a link to it in the product, nothing more. */

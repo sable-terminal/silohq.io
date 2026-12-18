@@ -12726,12 +12726,21 @@ create table workspace.pipelines (
   lock_version        integer not null default 1,
   -- ENG-623: the version of its document now: each save is an immutable version (workspace.pipeline_versions).
   version             integer not null default 1 check (version >= 1),
+  -- C.H.A.O.S stage 10 (D442; CH-80 to 87): the owner's limits for an update Silo may make on its own when a link is
+  -- proven: how far the rows and each numeric column's total may move, in percent. Unset, every update waits for them.
+  update_rows_percent   numeric check (update_rows_percent is null or update_rows_percent between 0 and 100),
+  update_totals_percent numeric check (update_totals_percent is null or update_totals_percent between 0 and 100),
+  update_limits_set_by  uuid,
+  update_limits_set_at  timestamptz,
   unique (organisation_id, id),
-  foreign key (organisation_id, owner_membership_id) references iam.memberships (organisation_id, id)
+  foreign key (organisation_id, owner_membership_id) references iam.memberships (organisation_id, id),
+  foreign key (organisation_id, update_limits_set_by) references iam.memberships (organisation_id, id),
+  check (num_nonnulls(update_rows_percent, update_totals_percent, update_limits_set_by, update_limits_set_at) in (0, 4))
 );
 comment on table workspace.pipelines is
   'A data pipeline (D235): object sets read as whoever runs it, transformed by closed steps, written as CSV into an Import Silo source. Silo keeps no copy.';
 create index pipelines_mine on workspace.pipelines (organisation_id, owner_membership_id, updated_at desc) where archived_at is null;
+create index pipelines_update_limits_set_by on workspace.pipelines (organisation_id, update_limits_set_by) where update_limits_set_by is not null;
 select platform.add_updated_at_trigger('workspace.pipelines');
 select platform.enable_tenant_rls('workspace.pipelines');
 create trigger pipelines_frozen before update on workspace.pipelines
@@ -12755,6 +12764,9 @@ create table workspace.pipeline_versions (
   saved_at        timestamptz not null default now(),
   -- Restored from an earlier version: a new version with that one's document.
   restored_from   integer check (restored_from is null or (restored_from >= 1 and restored_from < version)),
+  -- C.H.A.O.S stage 10 (D442): made by an update a proven link brought (workspace.pipeline_updates), released by Silo
+  -- within its owner's limits or approved by them; saved_by is then the owner whose limits or approval it stood on.
+  update_id       uuid,
   primary key (organisation_id, pipeline_id, version),
   foreign key (organisation_id, pipeline_id) references workspace.pipelines (organisation_id, id),
   foreign key (organisation_id, saved_by) references iam.memberships (organisation_id, id)
@@ -12766,6 +12778,106 @@ select platform.enable_tenant_rls('workspace.pipeline_versions');
 
 grant select, insert on workspace.pipeline_versions to silo_app;
 grant select on workspace.pipeline_versions to silo_report;
+
+-- ---------------------------------------------------------------------------
+-- workspace.pipeline_join_links (C.H.A.O.S stage 10, D442; CH-80 to 87)
+-- What each version's joins stood on: for a join step whose two columns are fields the relationship map links, the link,
+-- its state, whether it was out of date, and the evidence it stood on, as the version was saved. A rollback reads it, and
+-- a link that stops holding tells the owner of a pipeline whose version in use stood on it. References only.
+create table workspace.pipeline_join_links (
+  id              uuid primary key,
+  organisation_id uuid not null references iam.organisations (id),
+  pipeline_id     uuid not null,
+  version         integer not null,
+  step            integer not null check (step between 0 and 49),
+  pattern_id      uuid not null,
+  state           text not null check (state in ('discovered', 'inferred', 'validated', 'confirmed', 'rejected')),
+  stale           boolean not null,
+  validation_id   uuid,
+  created_at      timestamptz not null default now(),
+  unique (organisation_id, id),
+  unique (organisation_id, pipeline_id, version, step, pattern_id),
+  foreign key (organisation_id, pipeline_id, version) references workspace.pipeline_versions (organisation_id, pipeline_id, version),
+  foreign key (organisation_id, pattern_id) references ontology.relationship_patterns (organisation_id, id),
+  foreign key (organisation_id, validation_id) references ontology.relationship_evidence (organisation_id, id)
+);
+comment on table workspace.pipeline_join_links is
+  'C.H.A.O.S stage 10 (D442): the link each saved pipeline version''s join stood on, its state and evidence then. References only.';
+create index pipeline_join_links_pattern on workspace.pipeline_join_links (organisation_id, pattern_id);
+create index pipeline_join_links_validation on workspace.pipeline_join_links (organisation_id, validation_id) where validation_id is not null;
+select platform.enable_tenant_rls('workspace.pipeline_join_links');
+
+grant select, insert on workspace.pipeline_join_links to silo_app;
+grant select on workspace.pipeline_join_links to silo_report;
+
+-- ---------------------------------------------------------------------------
+-- workspace.pipeline_updates (C.H.A.O.S stage 10, D442; CH-80 to 87)
+-- A pipeline's join changed to follow a link that now holds: proposed by Silo from the link (no model writes it), checked
+-- twice (the link holds; the pipeline is still correct with it), then released within the owner's limits, or waiting
+-- for them. The database holds who may decide: Silo releases only within limits it was given (the service records the
+-- limits in checks); a person approves or declines.
+create table workspace.pipeline_updates (
+  id              uuid primary key,
+  organisation_id uuid not null references iam.organisations (id),
+  pipeline_id     uuid not null,
+  -- The version it changes, and the version it made once released or approved.
+  from_version    integer not null,
+  to_version      integer,
+  -- The join step it changes, and the link it follows instead.
+  step            integer not null check (step between 0 and 49),
+  pattern_id      uuid not null,
+  -- improve: the join compared fields nothing had proven; correct: fields the map rejected or found out of date.
+  reason          text not null check (reason in ('improve', 'correct')),
+  -- The new version's document: the old one with that join's columns changed to the link's. Steps and references only.
+  document        jsonb not null check (jsonb_typeof(document) = 'object'),
+  -- The two checks, once run: the link (its state and the evidence it stood on) and the pipeline (old and new results as
+  -- counts and totals, the join's rows in and out, the columns, the inputs, the owner's limits). Never a row.
+  checks          jsonb check (checks is null or jsonb_typeof(checks) = 'object'),
+  -- checking: to be checked, by the schedule's principal or by its owner opening it; waiting: checked, for the owner to
+  -- decide; released: made by Silo within its owner's limits; approved, declined: by its owner; blocked: a check failed
+  -- (rows multiplied, the link no longer holds); superseded: the pipeline changed since, or the link stopped holding.
+  status          text not null check (status in ('checking', 'waiting', 'released', 'approved', 'declined', 'blocked', 'superseded')),
+  -- In words: why it waits for a person, or why it was blocked, declined or superseded.
+  why             text check (why is null or length(btrim(why)) between 1 and 1000),
+  decided_by      uuid,
+  decided_at      timestamptz,
+  created_at      timestamptz not null default now(),
+  updated_at      timestamptz not null default now(),
+  unique (organisation_id, id),
+  foreign key (organisation_id, pipeline_id, from_version) references workspace.pipeline_versions (organisation_id, pipeline_id, version),
+  foreign key (organisation_id, pipeline_id, to_version) references workspace.pipeline_versions (organisation_id, pipeline_id, version),
+  foreign key (organisation_id, pattern_id) references ontology.relationship_patterns (organisation_id, id),
+  foreign key (organisation_id, decided_by) references iam.memberships (organisation_id, id),
+  check (to_version is null or to_version > from_version),
+  check ((status in ('released', 'approved')) = (to_version is not null)),
+  check ((status in ('released', 'approved', 'declined')) = (decided_at is not null)),
+  check ((status in ('approved', 'declined')) = (decided_by is not null)),
+  check (status in ('checking', 'superseded') or checks is not null),
+  check (status not in ('waiting', 'blocked', 'superseded') or why is not null),
+  -- Released by Silo only on limits the owner set, the pipeline read-only, both checks passed and inside the limits.
+  check (status <> 'released' or (checks->>'automatic')::boolean is true)
+);
+comment on table workspace.pipeline_updates is
+  'C.H.A.O.S stage 10 (D442): a pipeline join changed to follow a link that now holds; checked twice, released within the owner''s limits or decided by them.';
+-- One open update for a pipeline's join and a link at a time.
+create unique index pipeline_updates_open on workspace.pipeline_updates (organisation_id, pipeline_id, step, pattern_id)
+  where status in ('checking', 'waiting');
+create index pipeline_updates_pipeline on workspace.pipeline_updates (organisation_id, pipeline_id, created_at desc);
+create index pipeline_updates_from_version on workspace.pipeline_updates (organisation_id, pipeline_id, from_version);
+create index pipeline_updates_pattern on workspace.pipeline_updates (organisation_id, pattern_id);
+create index pipeline_updates_decided_by on workspace.pipeline_updates (organisation_id, decided_by) where decided_by is not null;
+create index pipeline_updates_to_version on workspace.pipeline_updates (organisation_id, pipeline_id, to_version) where to_version is not null;
+select platform.add_updated_at_trigger('workspace.pipeline_updates');
+select platform.enable_tenant_rls('workspace.pipeline_updates');
+create trigger pipeline_updates_frozen before update on workspace.pipeline_updates
+  for each row execute function platform.freeze_columns('id', 'organisation_id', 'pipeline_id', 'from_version', 'step', 'pattern_id', 'reason', 'document', 'created_at');
+
+grant select, insert, update on workspace.pipeline_updates to silo_app;
+grant select on workspace.pipeline_updates to silo_report;
+
+alter table workspace.pipeline_versions
+  add constraint pipeline_versions_update_fkey foreign key (organisation_id, update_id) references workspace.pipeline_updates (organisation_id, id);
+create index pipeline_versions_update on workspace.pipeline_versions (organisation_id, update_id) where update_id is not null;
 
 -- ---------------------------------------------------------------------------
 -- workspace.blocks (ENG-622)
@@ -13567,13 +13679,19 @@ create table workspace.notifications (
   use_case_question_id     uuid,
   -- Slow work done after its request returned (4 Dec 2026): the person who asked is told it finished.
   background_job_id        uuid,
+  -- C.H.A.O.S stage 10 (D442): an update to their pipeline a proven link brought, made, waiting or blocked.
+  pipeline_update_id       uuid,
+  -- C.H.A.O.S stage 10 (CH-75): a link a version of their pipeline in use joined on stopped holding.
+  pipeline_join_link_id    uuid,
   kind                     text not null check (kind in ('cron_notify', 'cron_escalate', 'approval_waiting',
                                                          'finding_new', 'scenario_run_complete',
                                                          'operator_access_waiting', 'operator_access_emergency',
                                                          'action_completed', 'action_event_dead_lettered',
                                                          'object_view_layout_invalidated', 'element_deprecated',
                                                          'element_retiring', 'pipeline_run_failed', 'support_replied',
-                                                         'use_case_question', 'job_finished', 'relationship_devalidated')),
+                                                         'use_case_question', 'job_finished', 'relationship_devalidated',
+                                                         'pipeline_updated', 'pipeline_update_waiting', 'pipeline_update_blocked',
+                                                         'pipeline_join_devalidated')),
   channel                  text not null default 'in_app' check (channel in ('in_app', 'email', 'mobile_push')),
   created_at               timestamptz not null default now(),
   delivered_at             timestamptz,
@@ -13587,9 +13705,12 @@ create table workspace.notifications (
   foreign key (organisation_id, support_ticket_message_id) references platform.support_ticket_messages (organisation_id, id),
   foreign key (organisation_id, support_ticket_id) references platform.support_tickets (organisation_id, id),
   foreign key (organisation_id, background_job_id) references platform.background_jobs (organisation_id, id),
+  foreign key (organisation_id, pipeline_update_id) references workspace.pipeline_updates (organisation_id, id),
+  foreign key (organisation_id, pipeline_join_link_id) references workspace.pipeline_join_links (organisation_id, id),
   check (num_nonnulls(automation_run_action_id, approval_chain_id, finding_id, simulation_run_id, operator_access_session_id, receipt_id,
                       action_event_subscription_id, object_view_layout_id, ontology_element_id, pipeline_run_id,
-                      support_ticket_message_id, use_case_question_id, background_job_id) = 1),
+                      support_ticket_message_id, use_case_question_id, background_job_id, pipeline_update_id,
+                      pipeline_join_link_id) = 1),
   check ((support_ticket_id is not null) = (support_ticket_message_id is not null)),
   check (case kind
            when 'cron_notify'           then automation_run_action_id is not null
@@ -13610,6 +13731,11 @@ create table workspace.notifications (
            when 'job_finished'              then background_job_id is not null
            -- C.H.A.O.S (D441, CH-75): a link something the recipient owns uses no longer holds; by its link type.
            when 'relationship_devalidated'  then ontology_element_id is not null
+           -- C.H.A.O.S stage 10 (D442): an update a proven link brought to the recipient's pipeline; a link its join stood on.
+           when 'pipeline_updated'          then pipeline_update_id is not null
+           when 'pipeline_update_waiting'   then pipeline_update_id is not null
+           when 'pipeline_update_blocked'   then pipeline_update_id is not null
+           when 'pipeline_join_devalidated' then pipeline_join_link_id is not null
          end),
   check ((acknowledge_due_at is not null) = (kind = 'cron_escalate')),
   check (acknowledged_at is null or kind = 'cron_escalate'),
@@ -13665,6 +13791,14 @@ create unique index notifications_once_object_view_layout
 create unique index notifications_once_ontology_element
   on workspace.notifications (organisation_id, recipient_membership_id, kind, channel, ontology_element_id)
   where ontology_element_id is not null;
+create unique index notifications_once_pipeline_update
+  on workspace.notifications (organisation_id, recipient_membership_id, kind, channel, pipeline_update_id)
+  where pipeline_update_id is not null;
+create index notifications_pipeline_update on workspace.notifications (organisation_id, pipeline_update_id) where pipeline_update_id is not null;
+create unique index notifications_once_pipeline_join_link
+  on workspace.notifications (organisation_id, recipient_membership_id, kind, channel, pipeline_join_link_id)
+  where pipeline_join_link_id is not null;
+create index notifications_pipeline_join_link on workspace.notifications (organisation_id, pipeline_join_link_id) where pipeline_join_link_id is not null;
 create index notifications_object_view_layout on workspace.notifications (organisation_id, object_view_layout_id)
   where object_view_layout_id is not null;
 create index notifications_feed on workspace.notifications (organisation_id, recipient_membership_id, created_at desc);

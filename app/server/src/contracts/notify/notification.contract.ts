@@ -33,6 +33,9 @@ export const NOTIFICATION_KINDS = [
   'job_finished',
   // C.H.A.O.S (D441, CH-75): a link something the recipient owns uses no longer holds against the data; raised by ontology.
   'relationship_devalidated',
+  // C.H.A.O.S stage 10 (D442): an update a proven link brought to the recipient's pipeline: made within their limits,
+  // waiting for them, or blocked; and a link their pipeline's version in use joined on stopped holding. By workspace.
+  'pipeline_updated', 'pipeline_update_waiting', 'pipeline_update_blocked', 'pipeline_join_devalidated',
 ] as const;
 
 /** jobKind: for a finished job, what kind of work it was, so the notice can say what finished whatever its age (8 Dec 2026). */
@@ -55,6 +58,8 @@ const source = z.union([
   z.strictObject({ supportTicketMessageId: z.uuid(), supportTicketId: z.uuid() }),
   z.strictObject({ useCaseQuestionId: z.uuid() }),
   z.strictObject({ backgroundJobId: z.uuid() }),
+  z.strictObject({ pipelineUpdateId: z.uuid() }),
+  z.strictObject({ pipelineJoinLinkId: z.uuid() }),
 ]);
 
 export const raiseNotification = defineContract({

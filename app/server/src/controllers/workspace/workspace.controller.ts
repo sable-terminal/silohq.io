@@ -40,6 +40,7 @@ import * as notebooks from '../../services/workspace/notebooks.service.ts';
 import * as analyses from '../../services/workspace/analyses.service.ts';
 import * as aiAgents from '../../services/workspace/aiAgents.service.ts';
 import * as pipelines from '../../services/workspace/pipelines.service.ts';
+import * as pipelineUpdates from '../../services/workspace/pipelineUpdates.service.ts';
 import * as registry from '../../services/workspace/registry.service.ts';
 import * as computing from '../../services/workspace/compute.service.ts';
 import type { computeDocument } from '../../contracts/workspace/compute.contract.ts';
@@ -164,6 +165,19 @@ export function workspaceController(deps: WorkspaceDeps) {
     restorePipelineVersion: {
       handle: (input, ctx) => pipelines.restoreVersion(deps, ctx, input.params.pipelineId, input.params.version, input.body.lockVersion),
     } satisfies RouteHandlers<typeof pl.restorePipelineVersion>,
+    // C.H.A.O.S stage 10 (D442): updates a proven link brings, the owner's limits, and the map's changes.
+    listPipelineUpdates: { handle: (input, ctx) => pipelineUpdates.listUpdates(deps, ctx, input.params.pipelineId) } satisfies RouteHandlers<typeof pl.listPipelineUpdates>,
+    checkPipelineUpdate: {
+      handle: (input, ctx) => pipelineUpdates.checkUpdate(deps, ctx, input.params.pipelineId, input.params.updateId),
+    } satisfies RouteHandlers<typeof pl.checkPipelineUpdate>,
+    decidePipelineUpdate: {
+      handle: (input, ctx) => pipelineUpdates.decideUpdate(deps, ctx, input.params.pipelineId, input.params.updateId, input.body.decision, input.body.reason),
+    } satisfies RouteHandlers<typeof pl.decidePipelineUpdate>,
+    setPipelineUpdateLimits: {
+      handle: (input, ctx) => pipelineUpdates.setLimits(deps, ctx, input.params.pipelineId, input.body.limits),
+    } satisfies RouteHandlers<typeof pl.setPipelineUpdateLimits>,
+    relationshipsChanged: { handle: (input, ctx) => pipelineUpdates.relationshipsChanged(deps, ctx, input.body) } satisfies RouteHandlers<typeof pl.relationshipsChanged>,
+    locatePipelineNotice: { handle: (input, ctx) => pipelineUpdates.locateNotice(deps, ctx, input.query) } satisfies RouteHandlers<typeof pl.locatePipelineNotice>,
     previewPipeline: { handle: (input, ctx) => pipelines.preview(deps, ctx, input.params.pipelineId, input.body.document, input.body.branchId) } satisfies RouteHandlers<typeof pl.previewPipeline>,
     previewPipelineDocument: { handle: (input, ctx) => pipelines.previewDocument(deps, ctx, input.body.document) } satisfies RouteHandlers<typeof pl.previewPipelineDocument>,
     stagePipelinePlan: {

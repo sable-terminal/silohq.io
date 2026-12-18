@@ -18,6 +18,10 @@ export interface Pipeline {
   archivedAt: string | null;
   lockVersion: number;
   version: number;
+  updateRowsPercent: string | null;
+  updateTotalsPercent: string | null;
+  updateLimitsSetBy: string | null;
+  updateLimitsSetAt: string | null;
 }
 
 /** What a service sets on insert. Optional columns have a default or allow null. */
@@ -32,6 +36,10 @@ export interface NewPipeline {
   archivedAt?: string | null;
   lockVersion?: number;
   version?: number;
+  updateRowsPercent?: string | null;
+  updateTotalsPercent?: string | null;
+  updateLimitsSetBy?: string | null;
+  updateLimitsSetAt?: string | null;
 }
 
 /** What a service may change. Keys, frozen columns and timestamps never change. */
@@ -40,7 +48,11 @@ export type PipelineChanges = Partial<Pick<Pipeline,
   | 'document'
   | 'archivedAt'
   | 'lockVersion'
-  | 'version'>>;
+  | 'version'
+  | 'updateRowsPercent'
+  | 'updateTotalsPercent'
+  | 'updateLimitsSetBy'
+  | 'updateLimitsSetAt'>>;
 
 export type PipelinePrimaryKey = Pick<Pipeline, 'id'>;
 
@@ -58,6 +70,10 @@ export const pipelineTable: TableSpec<Pipeline> = {
     archivedAt: '"archived_at"',
     lockVersion: '"lock_version"',
     version: '"version"',
+    updateRowsPercent: '"update_rows_percent"',
+    updateTotalsPercent: '"update_totals_percent"',
+    updateLimitsSetBy: '"update_limits_set_by"',
+    updateLimitsSetAt: '"update_limits_set_at"',
   },
   json: ['document'],
   select: [
@@ -71,5 +87,9 @@ export const pipelineTable: TableSpec<Pipeline> = {
     '"archived_at" as "archivedAt"',
     '"lock_version" as "lockVersion"',
     '"version"',
+    '"update_rows_percent" as "updateRowsPercent"',
+    '"update_totals_percent" as "updateTotalsPercent"',
+    '"update_limits_set_by" as "updateLimitsSetBy"',
+    '"update_limits_set_at" as "updateLimitsSetAt"',
   ].join(', '),
 };

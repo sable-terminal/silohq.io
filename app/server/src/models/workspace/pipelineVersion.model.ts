@@ -16,6 +16,7 @@ export interface PipelineVersion {
   savedBy: string;
   savedAt: string;
   restoredFrom: number | null;
+  updateId: string | null;
 }
 
 /** What a service sets on insert. Optional columns have a default or allow null. */
@@ -28,6 +29,7 @@ export interface NewPipelineVersion {
   savedBy: string;
   savedAt?: string;
   restoredFrom?: number | null;
+  updateId?: string | null;
 }
 
 export type PipelineVersionPrimaryKey = Pick<PipelineVersion, 'organisationId' | 'pipelineId' | 'version'>;
@@ -44,6 +46,7 @@ export const pipelineVersionTable: TableSpec<PipelineVersion> = {
     savedBy: '"saved_by"',
     savedAt: '"saved_at"',
     restoredFrom: '"restored_from"',
+    updateId: '"update_id"',
   },
   json: ['document'],
   select: [
@@ -55,5 +58,6 @@ export const pipelineVersionTable: TableSpec<PipelineVersion> = {
     '"saved_by" as "savedBy"',
     '"saved_at" as "savedAt"',
     '"restored_from" as "restoredFrom"',
+    '"update_id" as "updateId"',
   ].join(', '),
 };

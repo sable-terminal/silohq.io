@@ -446,7 +446,8 @@ export const AREAS: readonly Area[] = [
         does: ['Build, preview and run', 'Schedule, pause and resume'],
         keywords: ['transform', 'etl', 'schedule', 'pipeline builder'],
         routes: ['makePipelineTable', 'listPipelines', 'getPipeline', 'createPipeline', 'savePipeline', 'listPipelineVersions', 'getPipelineVersion', 'restorePipelineVersion', 'archivePipeline', 'previewPipeline', 'stagePipelinePlan', 'runPipeline', 'listPipelineRuns', 'getPipelineRun',
-          'setPipelineSchedule', 'removePipelineSchedule', 'resumePipelineSchedule'],
+          'setPipelineSchedule', 'removePipelineSchedule', 'resumePipelineSchedule',
+          'listPipelineUpdates', 'checkPipelineUpdate', 'decidePipelineUpdate', 'setPipelineUpdateLimits', 'locatePipelineNotice'],
       },
       {
         id: 'blocks', label: 'Blocks', href: '/studio/blocks/', icon: 'cube', more: true,
