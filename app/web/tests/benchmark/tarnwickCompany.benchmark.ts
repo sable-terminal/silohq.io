@@ -1,0 +1,108 @@
+// The trap company (ENG-640, C.H.A.O.S stage 4): Tarnwick Engineering, a fictional manufacturer generated the same every
+// run, whose three systems hold the traps that fool a link found from the values. It has no questions and no planted
+// problems: it measures links only (run it with --links-only). Every name and code here is made up.
+//
+// The true joins: a batch's part number and a purchase line's part number each name a part in the product system, and a
+// purchase line names its supplier (declared by the purchasing database). The traps:
+//   1. A sample that misleads: a batch's drawing reference is a part number in the first 5,000 batches (all discovery
+//      reads) and a drawing number after. A wrong link that looks certain.
+//   2. Codes that coincide: test stations ST-01 to ST-30 in the factory, stores ST-01 to ST-40 in the product system.
+//      Thirty distinctive codes, every one a store's code, and nothing to do with stores. A wrong link.
+//   3. A code that names two records: the product system's catalogue declares its item codes unique, but holds each one
+//      once per site; a batch's consumable code names both. Followed as a link it counts each batch twice.
+//   4. One supplier its own way: a supplier taken on this year (purchase lines after the first 5,000) writes its own
+//      catalogue numbers where the others write part numbers. A true link, with one exception.
+
+import { understandingOf, type Rendering, type Table } from './renderings.benchmark.ts';
+
+const pad = (n: number, w: number) => String(n).padStart(w, '0');
+
+/** A planted trap: the link it plants, whether that link is a true join, and the state a careful map leaves it in. */
+export interface Trap {
+  trap: string;
+  from: [string, string, string];
+  to: [string, string, string];
+  /** True where the link is a real join a person would draw (with or without an exception). */
+  real: boolean;
+  /** What a careful map does with it. */
+  expect: 'rejected' | 'validated with an exception';
+}
+
+export const TARNWICK_TRAPS: Trap[] = [
+  { trap: 'A drawing reference that is a part number only in the first 5,000 batches', from: ['mes', 'batches', 'drawing_ref'], to: ['plm', 'parts', 'part_number'], real: false, expect: 'rejected' },
+  { trap: 'Test station codes that coincide with store codes', from: ['mes', 'batches', 'station'], to: ['plm', 'stores', 'store_code'], real: false, expect: 'rejected' },
+  { trap: 'A consumable code that names two catalogue records (one per site)', from: ['mes', 'batches', 'consumable'], to: ['plm', 'items', 'item_code'], real: false, expect: 'rejected' },
+  { trap: 'One supplier writing its own catalogue numbers where the others write part numbers', from: ['purchasing', 'lines', 'part_no'], to: ['plm', 'parts', 'part_number'], real: true, expect: 'validated with an exception' },
+];
+
+const FAMILIES = ['Brackets', 'Housings', 'Shafts', 'Covers', 'Seals', 'Fasteners', 'Spacers', 'Plates', 'Clips', 'Guards', 'Bushes', 'Mounts'];
+const COUNTRIES = ['GB', 'DE', 'FR', 'NL', 'PL', 'CZ', 'SE', 'IT', 'ES', 'IE'];
+const day = (i: number) => new Date(Date.UTC(2026, 0, 1) + (i % 340) * 86_400_000).toISOString().slice(0, 10);
+
+export function tarnwickTables(): Table[] {
+  const parts = Array.from({ length: 300 }, (_, i) => ({
+    part_number: `PN-${pad(i + 1, 4)}`, name: `${FAMILIES[i % FAMILIES.length]!.slice(0, -1)} ${pad(i + 1, 3)}`, family: FAMILIES[i % FAMILIES.length]!, unit_cost: Math.round((4 + (i * 37) % 180) * 100) / 100,
+  }));
+  const stores = Array.from({ length: 40 }, (_, i) => ({ store_code: `ST-${pad(i + 1, 2)}`, site: i < 20 ? 'North' : 'South', description: `Store ${i + 1}` }));
+  // The catalogue declares item codes unique; each is held once per site.
+  const items = ['North', 'South'].flatMap((site, s) => Array.from({ length: 150 }, (_, i) => ({
+    item_id: `ITM-${pad(s * 150 + i + 1, 5)}`, item_code: `IC-${pad(1001 + i, 4)}`, site, description: `Consumable ${i + 1}`,
+  })));
+  const batches = Array.from({ length: 6_000 }, (_, i) => ({
+    batch_id: `B-${pad(20_001 + i, 5)}`,
+    part_no: parts[(i * 7) % parts.length]!.part_number,
+    line: `L${(i % 4) + 1}`,
+    drawing_ref: i < 5_000 ? parts[(i * 11) % parts.length]!.part_number : `DRG-${pad(40_000 + i, 5)}`,
+    station: `ST-${pad((i % 30) + 1, 2)}`,
+    consumable: `IC-${pad(1001 + (i % 150), 4)}`,
+    made_on: day(i),
+  }));
+  const suppliers = Array.from({ length: 31 }, (_, i) => ({ supplier_id: `SUP-${pad(i + 1, 3)}`, name: `Supplier ${i + 1}`, country: COUNTRIES[i % COUNTRIES.length]! }));
+  // The 31st supplier, taken on this year, writes its own catalogue numbers (80 of them) in part_no.
+  const lines = Array.from({ length: 7_000 }, (_, i) => {
+    const late = i >= 5_000 && i % 2 === 0;
+    return {
+      line_id: `POL-${pad(i + 1, 6)}`,
+      supplier_id: late ? 'SUP-031' : suppliers[i % 30]!.supplier_id,
+      part_no: late ? `KX-${pad(5001 + ((i / 2) % 80), 4)}` : parts[(i * 13) % parts.length]!.part_number,
+      qty: 1 + (i * 17) % 200,
+      ordered_on: day(i),
+    };
+  });
+  return [
+    { system: 'plm', table: 'parts', key: 'part_number', columns: [['part_number', 'string'], ['name', 'string'], ['family', 'string'], ['unit_cost', 'number']], rows: parts },
+    { system: 'plm', table: 'stores', key: 'store_code', columns: [['store_code', 'string'], ['site', 'string'], ['description', 'string']], rows: stores },
+    { system: 'plm', table: 'items', key: 'item_id', unique: ['item_code'], columns: [['item_id', 'string'], ['item_code', 'string'], ['site', 'string'], ['description', 'string']], rows: items },
+    {
+      system: 'mes', table: 'batches', key: 'batch_id',
+      columns: [['batch_id', 'string'], ['part_no', 'string'], ['line', 'string'], ['drawing_ref', 'string'], ['station', 'string'], ['consumable', 'string'], ['made_on', 'date']], rows: batches,
+    },
+    { system: 'purchasing', table: 'suppliers', key: 'supplier_id', columns: [['supplier_id', 'string'], ['name', 'string'], ['country', 'string']], rows: suppliers },
+    {
+      system: 'purchasing', table: 'lines', key: 'line_id', declares: [['supplier_id', 'suppliers', 'supplier_id']],
+      columns: [['line_id', 'string'], ['supplier_id', 'string'], ['part_no', 'string'], ['qty', 'integer'], ['ordered_on', 'date']], rows: lines,
+    },
+  ];
+}
+
+/** One rendering: the traps are in the values, not the naming, so clean and legacy are the same tables. */
+export function renderTarnwick(name: 'clean' | 'legacy'): Rendering {
+  return {
+    name,
+    tables: tarnwickTables(),
+    shows: () => [],
+    understanding: understandingOf({
+      part: ['plm', 'parts', 'part_number'],
+      supplier: ['purchasing', 'suppliers', 'supplier_id'],
+      holders: {
+        part: [['mes', 'batches', 'part_no'], ['purchasing', 'lines', 'part_no']],
+        supplier: [['purchasing', 'lines', 'supplier_id']],
+      },
+    }, {
+      titles: { parts: ['name'], stores: ['description'], items: ['description'], suppliers: ['name'] },
+      dates: [['batches', 'made_on'], ['lines', 'ordered_on']],
+      money: [['parts', 'unit_cost']],
+      flags: [],
+    }),
+  };
+}

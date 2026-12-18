@@ -3,18 +3,18 @@
 // in it; the AI follows the map and this engine decides (CH-53).
 //
 // 1. Existence: the holder's field is read now, from the system as it is.
-// 2. Match rate: a bounded sample of its values, read in the field's descending order (discovery read the source's own
-//    order), is looked up in the target system by an `in` filter: exact containment for each value tested, never
-//    containment in a sample of keys.
+// 2. Match rate: its distinct values across the whole object (or, where they cannot be had, both ends of them in sort
+//    order; discovery read the source's own order), at most 1,000 spread evenly across them, are looked up in the target
+//    system by an `in` filter: exact containment for each value tested, never containment in a sample of keys.
 // 3. Uniqueness and cardinality: a value matching more than one target record means the key is not unique there.
 // 4. Coincidence: whole numbers count only where the field's name says what they refer to; a few short codes must be
 //    distinctive (D408's rules).
 // 5. Coverage: whether the whole population was read. A sample adds evidence; it never proves a universal rule (CH-51).
 //
 // Independence (CH-34): each value is fingerprinted with the organisation's keyed hash (purpose relationship_evidence),
-// and only values never tested before count. The verdict stands on this test's own new values, or on the whole
-// population; confidence on every independent value ever tested. A source that cannot be read is not evidence against a
-// link (CH-98): it says so and changes nothing.
+// and only values never tested before add to confidence. The verdict stands on every value this test read (its exact
+// lookup is not discovery's containment in a sample of keys); confidence on every independent value ever tested. A
+// source that cannot be read is not evidence against a link (CH-98): it says so and changes nothing.
 
 import { readObject } from '../../contracts/connect-runtime/read.contract.ts';
 import { hashForEntityGraph } from '../../contracts/credential/entityHash.contract.ts';
@@ -144,7 +144,7 @@ export function sharedCause(set: readonly Observation[], fields: readonly string
  * is the fingerprints already tested for this pattern; only the rest count as new evidence.
  */
 export function judge(observed: Observed, prior: ReadonlySet<string>, before: { tested: number; matched: number }, ends: PatternEnds,
-  basis: 'new' | 'all' = 'new'): Judgement {
+  basis: 'new' | 'all' = 'all'): Judgement {
   const all = observed.observations;
   const fresh = all.filter((o) => !prior.has(o.fingerprint));
   const tested = all.length;
@@ -219,9 +219,8 @@ export function judge(observed: Observed, prior: ReadonlySet<string>, before: { 
   }
 
   tests.push({ test: 'coverage', outcome: 'insufficient', detail: `a sample of ${tested} values; ${holder} holds more` });
-  // A sample. A first validation stands on the values never tested before, so repeating what discovery read proves
-  // nothing (CH-34, CH-51); a re-check of a link validated before asks whether it holds now, on all it read. Confidence
-  // counts only the new values either way.
+  // A sample (CH-51): the verdict stands on what this read found ('all'), or, where a caller asks, on the values never
+  // tested before ('new'). Confidence counts only the new values either way (CH-34).
   const [n, m, of] = basis === 'new' ? [newTested, newMatched, ' not tested before'] : [tested, matched, ''];
   if (n < MIN_DISTINCT) {
     tests.push({ test: 'match_rate', outcome: 'insufficient', detail: `only ${n} values${of}` });
@@ -248,32 +247,39 @@ export async function fingerprintsOf(deps: OntologyDeps, ctx: Context, values: r
   return { keyVersionId: out.keyVersionId, fingerprints: out.hashes.map((h) => h.slice(0, FINGERPRINT_HEX)) };
 }
 
-/** Reads the sources for one test: what it found, or why it could not read them. Values live only in this call. */
-export async function observe(deps: OntologyDeps, ctx: Context, ends: TestEnds, order: 'asc' | 'desc' = 'desc'): Promise<Observed | Unread> {
-  const options = { request: ctx.request, correlationId: ctx.correlationId, timeoutMs: 60_000 };
-  const why = (error: unknown, what: string) => (isAppError(error) ? `${what} could not be read: ${error.message}` : `${what} could not be read`);
-  let rows: Record<string, unknown>[];
-  // The holder's grouping fields come too, so failures can be examined (CH-73); a source that will not give them is read without.
-  let groupFields = [...(ends.groupFields ?? [])];
-  const readHolder = (fields: string[]) => deps.services.call(readObject, {
-    body: { connectionId: ends.holder.connectionId, reason: 'query', step: { object: ends.holder.object, fields, sort: [{ field: ends.holder.field, direction: order }], limit: READ_ROWS } },
-  }, options);
-  try {
-    try {
-      rows = (await readHolder([ends.holder.field, ...groupFields])).rows as Record<string, unknown>[];
-    } catch (error) {
-      if (groupFields.length === 0) throw error;
-      groupFields = [];
-      rows = (await readHolder([ends.holder.field])).rows as Record<string, unknown>[];
-    }
-  } catch (error) {
-    return { kind: 'unread', test: 'existence', statement: why(error, ends.holder.object) };
-  }
-  // Each distinct value's groups, by its first record: indexes only, the groups' values kept in this read alone.
+/** Distinct holder values (with their groups) one grouped read returns, at most. */
+export const DISTINCT_GROUPS = 20_000;
+/** A grouped read is given this long; past it, the test reads the ends of the sorted values instead. */
+export const GROUPED_READ_MS = 30_000;
+
+/** The holder's distinct values as one test read them, each with its first record's groups (indexes, never values). */
+export interface HolderValues {
+  values: string[];
+  groupsOf: Map<string, number[]>;
+  groupFields: string[];
+  /** Every distinct value of the object was read. */
+  whole: boolean;
+  /** population: the distinct values across the whole object (grouped at the source where it can); ends: both ends of the values in sort order. */
+  method: 'population' | 'ends';
+  rowsRead: number;
+}
+
+/**
+ * Up to `max` values spread evenly across them in sort order (pure): a sample of a large population that does not stand
+ * on one end of it, where values in another format would sort together and be missed (ENG-640 found exactly that).
+ */
+export function spread(values: readonly string[], max: number): string[] {
+  const sorted = [...values].sort((a, b) => (a < b ? -1 : a > b ? 1 : 0));
+  if (sorted.length <= max) return sorted;
+  return Array.from({ length: max }, (_, i) => sorted[Math.floor((i * sorted.length) / max)]!);
+}
+
+/** Each distinct value's groups, by the first record that holds it (pure). */
+function valuesOf(rows: readonly Record<string, unknown>[], field: string, groupFields: readonly string[]): Map<string, number[]> {
   const groupIndex = groupFields.map(() => new Map<string, number>());
   const groupsOf = new Map<string, number[]>();
   for (const r of rows) {
-    const v = text(r[ends.holder.field]);
+    const v = text(r[field]);
     if (v === null || groupsOf.has(v)) continue;
     groupsOf.set(v, groupFields.map((f, i) => {
       const key = text(r[f]) ?? '';
@@ -282,9 +288,74 @@ export async function observe(deps: OntologyDeps, ctx: Context, ends: TestEnds, 
       return at.get(key)!;
     }));
   }
-  const distinct = [...new Set(rows.map((r) => text(r[ends.holder.field])).filter((v): v is string => v !== null))];
-  const values = distinct.slice(0, VALIDATION_VALUES);
-  const complete = rows.length < READ_ROWS && distinct.length <= VALIDATION_VALUES;
+  return groupsOf;
+}
+
+/**
+ * The holder's values for one test. First its distinct values across the whole object, grouped (pushed down where the
+ * source can group, read and grouped by the engine where it cannot, within the engine's row bound). Where that cannot be
+ * had (too many records to read, a source that refuses, too slow), both ends of the values in sort order: discovery read
+ * the source's own order, so neither end is the sample it judged on. Never one end alone: values in another format sort
+ * together, and a read from the other end never meets them.
+ */
+async function holderValues(deps: OntologyDeps, ctx: Context, ends: TestEnds): Promise<HolderValues> {
+  const options = (timeoutMs: number) => ({ request: ctx.request, correlationId: ctx.correlationId, timeoutMs });
+  const holder = ends.holder;
+  const grouped = async (fields: string[]): Promise<{ rows: Record<string, unknown>[]; sourceRows: number }> => {
+    const by = [holder.field, ...fields];
+    const as = by.includes('silo_records') ? 'silo_records_n' : 'silo_records';
+    const out = await deps.services.call(readObject, {
+      body: { connectionId: holder.connectionId, reason: 'query', step: { object: holder.object, aggregate: { groupBy: by, measures: [{ fn: 'count', as }] }, limit: DISTINCT_GROUPS + 1 } },
+    }, options(GROUPED_READ_MS));
+    return { rows: out.rows as Record<string, unknown>[], sourceRows: out.stats.sourceRows };
+  };
+  const wanted = [...(ends.groupFields ?? [])];
+  for (const fields of wanted.length === 0 ? [[]] : [wanted, []]) {
+    const started = Date.now();
+    try {
+      const { rows, sourceRows } = await grouped(fields);
+      // More groups than the bound: with the grouping fields, the values alone may fit; without, they are read by their
+      // ends, never as the first groups the source happened to return (its own order, discovery's).
+      if (rows.length > DISTINCT_GROUPS) continue;
+      const groupsOf = valuesOf(rows, holder.field, fields);
+      return { values: [...groupsOf.keys()], groupsOf, groupFields: fields, whole: true, method: 'population', rowsRead: sourceRows };
+    } catch {
+      // A source that will not group by these fields may by fewer; one too slow to group is read by its ends at once.
+      if (Date.now() - started >= GROUPED_READ_MS * 0.9) break;
+    }
+  }
+  let groupFields = wanted;
+  const sorted = (direction: 'asc' | 'desc', fields: string[]) => deps.services.call(readObject, {
+    body: { connectionId: holder.connectionId, reason: 'query', step: { object: holder.object, fields: [holder.field, ...fields], sort: [{ field: holder.field, direction }], limit: READ_ROWS } },
+  }, options(60_000));
+  let desc: Record<string, unknown>[];
+  try {
+    desc = (await sorted('desc', groupFields)).rows as Record<string, unknown>[];
+  } catch (error) {
+    // A source that will not give the grouping fields is read without them.
+    if (groupFields.length === 0) throw error;
+    groupFields = [];
+    desc = (await sorted('desc', groupFields)).rows as Record<string, unknown>[];
+  }
+  const whole = desc.length < READ_ROWS;
+  const asc = whole ? [] : (await sorted('asc', groupFields)).rows as Record<string, unknown>[];
+  const groupsOf = valuesOf([...desc, ...asc], holder.field, groupFields);
+  return { values: [...groupsOf.keys()], groupsOf, groupFields, whole, method: 'ends', rowsRead: desc.length + asc.length };
+}
+
+/** Reads the sources for one test: what it found, or why it could not read them. Values live only in this call. */
+export async function observe(deps: OntologyDeps, ctx: Context, ends: TestEnds): Promise<Observed | Unread> {
+  const options = { request: ctx.request, correlationId: ctx.correlationId, timeoutMs: 60_000 };
+  const why = (error: unknown, what: string) => (isAppError(error) ? `${what} could not be read: ${error.message}` : `${what} could not be read`);
+  let read: HolderValues;
+  try {
+    read = await holderValues(deps, ctx, ends);
+  } catch (error) {
+    return { kind: 'unread', test: 'existence', statement: why(error, ends.holder.object) };
+  }
+  const { groupsOf, groupFields } = read;
+  const values = spread(read.values, VALIDATION_VALUES);
+  const complete = read.whole && read.values.length <= VALIDATION_VALUES;
   const counts = new Map<string, number>();
   for (let i = 0; i < values.length; i += LOOKUP_CHUNK) {
     const chunk = values.slice(i, i + LOOKUP_CHUNK);
@@ -314,7 +385,7 @@ export async function observe(deps: OntologyDeps, ctx: Context, ends: TestEnds, 
     hmacKeyVersionId: hashed.keyVersionId,
     scope: {
       holder_connector_version: ends.holder.connectorVersion, target_connector_version: ends.target.connectorVersion,
-      order: `holder_${order}`, rows_read: rows.length, values: values.length, read_at: new Date().toISOString(),
+      method: read.method, whole: read.whole, rows_read: read.rowsRead, distinct_read: read.values.length, values: values.length, read_at: new Date().toISOString(),
     },
   };
 }

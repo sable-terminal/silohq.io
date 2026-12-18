@@ -61,7 +61,9 @@ export interface Rendering {
   codes?: Record<string, Record<string, string>>;
 }
 
-const SYSTEM_NAMES: Record<SystemKey, string> = { erp: 'ERP', quality: 'Quality', production: 'Production', finance: 'Finance', assets: 'Assets', customers: 'Customers' };
+const SYSTEM_NAMES: Record<SystemKey, string> = {
+  erp: 'ERP', quality: 'Quality', production: 'Production', finance: 'Finance', assets: 'Assets', customers: 'Customers', plm: 'PLM', mes: 'MES', purchasing: 'Purchasing',
+};
 export const systemName = (company: string, system: SystemKey): string => `${company} ${SYSTEM_NAMES[system] ?? system}`;
 
 export function render(company: Company, name: RenderingName): Rendering {

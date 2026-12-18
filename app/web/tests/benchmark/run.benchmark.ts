@@ -9,7 +9,10 @@
 //   3. Asks every question (questions.benchmark.ts) as a person asks in Ask, and marks each answer against the right
 //      one computed from the company: right, wrong, refused or not understood.
 //
-//   node tests/benchmark/run.benchmark.ts [--company harrowgate|brackenridge] --rendering clean|legacy [--org bench-2] [--only Q01,Q12] [--asked-only] [--repeat 3] [--cold]
+//   node tests/benchmark/run.benchmark.ts [--company harrowgate|brackenridge|tarnwick] --rendering clean|legacy [--org bench-2] [--only Q01,Q12] [--asked-only] [--repeat 3] [--cold] [--links-only]
+//
+// ENG-640: the report scores the relationship map too (where each link found stands, against the true joins: what D408
+// used as fact before C.H.A.O.S, what is used now). --links-only measures that without the scan or the questions.
 //
 // D417: --company chooses the business (benchmarks.benchmark.ts): Harrowgate, a factory (the default), or Brackenridge
 // Water, a utility, so a result is not one Silo was tuned to.
@@ -287,6 +290,82 @@ async function understanding(silo: Silo, rendering: Rendering, connections: Map<
   };
 }
 
+// ------------------------------------------------------------------------------------------- C.H.A.O.S (ENG-640)
+
+interface MapScore {
+  /** Seconds waited for the background tests to settle. */
+  waited: number;
+  patterns: number;
+  /** D408 (the baseline, commit 8e750898): every inferred link it applied was fact. */
+  before: { trueAccepted: number; wrongAccepted: number; shortcuts: number; wrong: string[] };
+  /** C.H.A.O.S: only links validated within scope, or confirmed, are fact. */
+  now: { trueAccepted: number; wrongAccepted: number; shortcuts: number; wrongRejected: number; trueRejected: number; untested: number; wrong: string[]; shortcutList: string[]; trueRejectedList: string[]; exceptions: number };
+  /** The company's planted traps (Tarnwick's), each with where its link stands. */
+  traps: { trap: string; real: boolean; expect: string; found: boolean; appliedBefore: boolean; state: string; statement: string | null }[];
+}
+
+/**
+ * Where each link Silo found stands on the relationship map, against the true joins: what D408 would have used as fact
+ * (every inferred route it applied) and what C.H.A.O.S uses (validated or confirmed, not stale). Waits for the background
+ * tests to settle first.
+ */
+async function mapOf(silo: Silo, rendering: Rendering, connections: Map<SystemKey, string>): Promise<MapScore> {
+  const systemOf = new Map([...connections].map(([s, id]) => [id, s]));
+  const place = (e: Json) => `${systemOf.get(e.connectionId) ?? '?'}.${e.object}.${fieldName(e.field)}`;
+  const truth = new Set(rendering.understanding.joins.flatMap((j) => [`${j.from.join('.')}|${j.to.join('.')}`, `${j.to.join('.')}|${j.from.join('.')}`]));
+  const started = Date.now();
+  let patterns: Json[] = [];
+  let quiet = 0;
+  let last = '';
+  while (Date.now() - started < 240_000) {
+    patterns = ((await silo.must('map', 'GET', '/v1/ontology/relationships?limit=500')) as Json).patterns.filter((p: Json) => systemOf.has(p.holder.connectionId));
+    const pending = patterns.filter((p: Json) => (p.state === 'inferred' || p.state === 'discovered') && !p.stale && p.origin !== 'declared_key').length;
+    const signature = patterns.map((p: Json) => `${p.id}:${p.state}:${p.stale}`).sort().join(',');
+    quiet = signature === last ? quiet + 1 : 0;
+    last = signature;
+    if (pending === 0 || quiet >= 5) break;
+    await new Promise((resolve) => setTimeout(resolve, 3_000));
+  }
+  // A link between two fields that hold the same key (an NCR's batch and an inspection's batch, where each batch is
+  // inspected once) joins the right records through it: not in the list a person draws, and not wrong. Counted apart.
+  const keyOf = new Map<string, string>();
+  for (const j of rendering.understanding.joins) {
+    keyOf.set(j.from.join('.'), j.to.join('.'));
+    keyOf.set(j.to.join('.'), j.to.join('.'));
+  }
+  const isTrue = (p: Json) => truth.has(`${place(p.holder)}|${place(p.target)}`);
+  const isShortcut = (p: Json) => !isTrue(p) && keyOf.get(place(p.holder)) !== undefined && keyOf.get(place(p.holder)) === keyOf.get(place(p.target));
+  const isWrong = (p: Json) => !isTrue(p) && !isShortcut(p);
+  const found = patterns.filter((p: Json) => p.origin !== 'declared_key' && p.origin !== 'person_declared');
+  // Before: D408 applied every confident inferred link to the ontology as fact (a pattern tied to an ontology route).
+  const appliedBefore = found.filter((p: Json) => p.routeId !== null);
+  const accepted = found.filter((p: Json) => (p.state === 'validated' || p.state === 'confirmed') && !p.stale);
+  const label = (p: Json) => `${place(p.holder)} → ${place(p.target)}`;
+  return {
+    waited: Math.round((Date.now() - started) / 1000),
+    patterns: patterns.length,
+    before: {
+      trueAccepted: appliedBefore.filter(isTrue).length, wrongAccepted: appliedBefore.filter(isWrong).length, shortcuts: appliedBefore.filter(isShortcut).length,
+      wrong: appliedBefore.filter(isWrong).map(label),
+    },
+    now: {
+      trueAccepted: accepted.filter(isTrue).length, wrongAccepted: accepted.filter(isWrong).length, shortcuts: accepted.filter(isShortcut).length,
+      wrongRejected: found.filter((p: Json) => p.state === 'rejected' && isWrong(p)).length,
+      trueRejected: found.filter((p: Json) => p.state === 'rejected' && !isWrong(p)).length,
+      untested: found.filter((p: Json) => p.state === 'inferred' || p.state === 'discovered').length,
+      wrong: accepted.filter(isWrong).map(label),
+      shortcutList: accepted.filter(isShortcut).map(label),
+      trueRejectedList: found.filter((p: Json) => p.state === 'rejected' && !isWrong(p)).map(label),
+      exceptions: accepted.filter((p: Json) => /except for one group/.test(p.statement ?? '')).length,
+    },
+    traps: (BENCH.traps ?? []).map((t) => {
+      const p = found.find((x: Json) => place(x.holder) === t.from.join('.') && place(x.target) === t.to.join('.'));
+      const state = p === undefined ? 'not found' : `${p.state}${p.stale ? ' (stale)' : ''}${/except for one group/.test(p.statement ?? '') ? ', with an exception' : ''}`;
+      return { trap: t.trap, real: t.real, expect: t.expect, found: p !== undefined, appliedBefore: p?.routeId !== null && p !== undefined, state, statement: p?.statement ?? null };
+    }),
+  };
+}
+
 // ------------------------------------------------------------------------------------------------------- answering
 
 interface Bag { strings: string[]; numbers: number[]; first: { strings: string[]; numbers: number[] } | undefined; total: number; shown: number }
@@ -422,6 +501,24 @@ function markdown(run: Json): string {
     '',
     `Joins not found: ${u.joins.missing.join('; ') || 'none'}.`,
     '',
+    run.map === undefined ? '' : [
+      `**Links on the map (C.H.A.O.S, ENG-640):** ${run.map.patterns} patterns, after ${run.map.waited} s for the background tests.`,
+      '',
+      '| | True links used as fact | Between holders of one key | Wrong links used as fact | Wrong links rejected | Right links rejected | Not yet tested |',
+      '|---|---|---|---|---|---|---|',
+      `| Before (D408, baseline 8e750898) | ${run.map.before.trueAccepted} | ${run.map.before.shortcuts} | ${run.map.before.wrongAccepted} | — | — | — |`,
+      `| Now (validated or confirmed) | ${run.map.now.trueAccepted} | ${run.map.now.shortcuts} | ${run.map.now.wrongAccepted} | ${run.map.now.wrongRejected} | ${run.map.now.trueRejected} | ${run.map.now.untested} |`,
+      '',
+      `Wrong links D408 used: ${run.map.before.wrong.join('; ') || 'none'}. Wrong links still used now: ${run.map.now.wrong.join('; ') || 'none'}. Right links rejected: ${run.map.now.trueRejectedList.join('; ') || 'none'}. Links kept with an exception: ${run.map.now.exceptions}.`,
+      `Between two holders of the same key (they join the right records through it; not in the list a person draws): ${run.map.now.shortcutList.join('; ') || 'none'}.`,
+      '',
+      ...(run.map.traps.length === 0 ? [] : [
+        '| Trap | Real join | Used by D408 | Now | Expected | What the map says |',
+        '|---|---|---|---|---|---|',
+        ...run.map.traps.map((t: Json) => `| ${t.trap} | ${t.real ? 'yes' : 'no'} | ${t.appliedBefore ? 'yes' : 'no'} | ${t.state} | ${t.expect} | ${(t.statement ?? '').replace(/\|/g, '/')} |`),
+        '',
+      ]),
+    ].join('\n'),
     run.scanned === undefined ? '' : `**The scan (unprompted): ${run.scanned.found.length} of ${PLANTED.length} planted problems found.** ${run.scanned.found.map((f: Json) => `${f.problem} (${f.by})`).join('; ')}. Missed: ${run.scanned.missed.join('; ') || 'none'}. Other findings: ${run.scanned.others.length}${run.scanned.others.length ? ` (${run.scanned.others.slice(0, 8).join('; ')})` : ''}.`,
     '',
     '| | Question | Kind | Verdict | Seconds | Why |',
@@ -482,15 +579,20 @@ async function main(): Promise<void> {
     const u = await understanding(silo, rendering, new Map(connected.map((c) => [c.system, c.connectionId])));
     console.log(`  understood: types ${u.types.made}/${u.types.of}, joins inside ${u.joins.inside.found}/${u.joins.inside.of}, across ${u.joins.across.found}/${u.joins.across.of}, titles ${u.titles.readable}/${u.titles.of}, dates ${u.dates.found}/${u.dates.of}, money ${u.money.found}/${u.money.of}, flags ${u.flags.found}/${u.flags.of}`);
 
+    // C.H.A.O.S (ENG-640): where each link found stands on the map, against the true joins, before and now.
+    const map = await mapOf(silo, rendering, new Map(connected.map((c) => [c.system, c.connectionId])));
+    console.log(`  the map: ${map.patterns} patterns; used as fact before (D408) ${map.before.trueAccepted} true, ${map.before.shortcuts} between holders of one key, ${map.before.wrongAccepted} wrong; now ${map.now.trueAccepted} true, ${map.now.shortcuts} between holders of one key, ${map.now.wrongAccepted} wrong, ${map.now.wrongRejected} wrong rejected, ${map.now.trueRejected} right rejected, ${map.now.untested} untested`);
+    // --links-only: the links measured, no scan and no questions asked (no Ask tokens spent).
+    const linksOnly = process.argv.includes('--links-only');
     // --repeat N: each question asked N times; right only when right every time (D413: the same answer every time).
     const repeat = Math.max(1, Number(arg('repeat') ?? 1));
     // D414: the scan, unprompted, scored against the planted problems.
-    const scanned = process.argv.includes('--no-scan') ? undefined : await scan(silo, rendering, new Map(connected.map((c) => [c.system, c.connectionId])));
+    const scanned = process.argv.includes('--no-scan') || linksOnly ? undefined : await scan(silo, rendering, new Map(connected.map((c) => [c.system, c.connectionId])));
     if (scanned !== undefined) {
       console.log(`  the scan: ${scanned.found.length} of ${PLANTED.length} planted problems found (${scanned.found.map((f) => `${f.problem}, by ${f.by}`).join('; ') || 'none'}); missed: ${scanned.missed.join('; ') || 'none'}; ${scanned.others.length} other findings`);
     }
     const asked: Asked[] = [];
-    for (const { question: q, truth } of questionsOf.filter((x) => only === undefined || only.includes(x.question.id))) {
+    for (const { question: q, truth } of linksOnly ? [] : questionsOf.filter((x) => only === undefined || only.includes(x.question.id))) {
       const attempts: Asked[] = [];
       for (let i = 0; i < repeat; i++) attempts.push(await ask(silo, q, rendering, truth));
       const wrong = attempts.find((x) => x.verdict !== 'right');
@@ -500,7 +602,7 @@ async function main(): Promise<void> {
       console.log(`  ${a.id} ${a.verdict.padEnd(14)} ${repeat > 1 ? `${rightTimes}/${repeat} ` : ''}${String(a.seconds).padStart(5)}s  ${a.ask}${a.why.length ? `\n        ${a.why.join('; ')}` : ''}`);
     }
     const at = new Date().toISOString();
-    const run = { company: COMPANY, rendering: renderingName, at, origin, organisation: account.organisation.slug, steps, leftForReview: connected.reduce((n, c) => n + c.leftForReview, 0), connected, questions, scanned, understanding: u, asked };
+    const run = { company: COMPANY, rendering: renderingName, at, origin, organisation: account.organisation.slug, steps, leftForReview: connected.reduce((n, c) => n + c.leftForReview, 0), connected, questions, scanned, understanding: u, map, asked };
     mkdirSync(OUT, { recursive: true });
     const stem = path.join(OUT, `${at.slice(0, 16).replace(/[:T]/g, '-')}-${BENCH.key === 'harrowgate' ? '' : `${BENCH.key}-`}${renderingName}`);
     writeFileSync(`${stem}.json`, JSON.stringify(run, null, 1));

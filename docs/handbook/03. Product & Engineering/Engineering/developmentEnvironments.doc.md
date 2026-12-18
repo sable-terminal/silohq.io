@@ -51,7 +51,8 @@ http://localhost:4000/, signed in with the accounts it prints.
   providers' documentation is walked there, never on the first.
 - `npm run try:demo` serves the invented systems of the presentation demo organisation;
   `npm run try:aerospace` serves invented ERP and PLM systems for the configuration control reference
-  (port 4195); the second benchmark company is chosen with `--company brackenridge`.
+  (port 4195); the second benchmark company is chosen with `--company brackenridge`, and the trap company for
+  links found from the values (ENG-640) with `--company tarnwick --links-only`.
 
 Restart the local Silo after every change, and check that its data carried over.
 

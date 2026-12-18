@@ -1,11 +1,13 @@
 // The benchmark's companies (D407, D417): each a business generated the same every run, put into systems in two
 // renderings, with its questions and the problems planted in it. run.benchmark.ts and systems.benchmark.ts take one by
 // its key (--company); Harrowgate, a factory, is the first; Brackenridge Water, a utility, the second, so a result is
-// not one Silo was tuned to.
+// not one Silo was tuned to. Tarnwick Engineering (ENG-640) has no questions: it holds traps for links found from the
+// values, and is measured with --links-only.
 
 import { brackenridge, BAD_METER_LOT, type Water } from './brackenridgeCompany.benchmark.ts';
 import { BRACKENRIDGE_QUESTIONS } from './brackenridgeQuestions.benchmark.ts';
 import { renderBrackenridge } from './brackenridgeRenderings.benchmark.ts';
+import { renderTarnwick, TARNWICK_TRAPS, type Trap } from './tarnwickCompany.benchmark.ts';
 import { harrowgate, type Company } from './company.benchmark.ts';
 import { QUESTIONS, type Question } from './questions.benchmark.ts';
 import { render, type Ref, type Rendering, type RenderingName, type SystemKey } from './renderings.benchmark.ts';
@@ -29,6 +31,8 @@ export interface Benchmark {
   /** The questions, each with the company it is judged against. */
   questions(): { question: Question<unknown>; truth: unknown }[];
   planted: Planted[];
+  /** Links planted to fool discovery (ENG-640), each reported with where it stands on the map. */
+  traps?: Trap[];
 }
 
 const shown = (ref: Ref) => (r: Rendering) => r.shows(ref).at(-1)!;
@@ -82,7 +86,15 @@ const BRACKENRIDGE: Benchmark = {
   })(),
 };
 
-export const BENCHMARKS: Record<string, Benchmark> = { harrowgate: HARROWGATE, brackenridge: BRACKENRIDGE };
+const TARNWICK: Benchmark = {
+  key: 'tarnwick', company: 'Tarnwick', systems: ['plm', 'mes', 'purchasing'], prefix: '/tarnwick',
+  renderings: () => ({ clean: renderTarnwick('clean'), legacy: renderTarnwick('legacy') }),
+  questions: () => [],
+  planted: [],
+  traps: TARNWICK_TRAPS,
+};
+
+export const BENCHMARKS: Record<string, Benchmark> = { harrowgate: HARROWGATE, brackenridge: BRACKENRIDGE, tarnwick: TARNWICK };
 
 export function benchmarkOf(key: string | undefined): Benchmark {
   const b = BENCHMARKS[key ?? 'harrowgate'];

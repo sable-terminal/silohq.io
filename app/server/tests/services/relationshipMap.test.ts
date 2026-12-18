@@ -25,7 +25,7 @@ import { createOntologyService } from '../../src/routes/ontology/index.route.ts'
 import { service as plannerService } from '../../src/routes/planner/index.route.ts';
 import { service as pushdownService } from '../../src/routes/pushdown-compiler/index.route.ts';
 import { service as resolutionService } from '../../src/routes/resolution/index.route.ts';
-import { judge, type Observed, type PatternEnds } from '../../src/services/ontology/relationshipValidation.service.ts';
+import { judge, spread, type Observed, type PatternEnds } from '../../src/services/ontology/relationshipValidation.service.ts';
 import { routeEndsOf } from '../../src/services/planner/routeEnds.service.ts';
 import { inTx, uuidv7 } from '../db/harness.helper.ts';
 import { createConnectCell, doc, type ConnectCell, type Signed } from './connect.helper.ts';
@@ -50,20 +50,34 @@ describe('the engine\'s rules (pure)', () => {
     assert.deepEqual(fail.tests.map((t) => t.test), ['existence', 'coincidence', 'uniqueness', 'coverage', 'match_rate']);
   });
 
-  test('a sample stands on what was never tested before: a repeat of discovery\'s read proves nothing (CH-34, CH-51)', () => {
-    // Discovery read 20 values, 19 of them keys.
-    const sample = seen(20, 19);
+  test('a large population is sampled across its whole range, not from one end of it (ENG-640)', () => {
+    // 300 part numbers and 1,000 drawing numbers that sort before them: one end would be all one kind.
+    const values = [...Array.from({ length: 300 }, (_, i) => `PN-${String(i).padStart(4, '0')}`), ...Array.from({ length: 1_000 }, (_, i) => `DRG-${String(i).padStart(5, '0')}`)];
+    const sample = spread(values, 100);
+    assert.equal(sample.length, 100);
+    assert.equal(new Set(sample).size, 100, 'each value once');
+    const parts = sample.filter((v) => v.startsWith('PN-')).length;
+    assert.ok(parts >= 20 && parts <= 26, `both kinds, in proportion (${parts} part numbers of 100)`);
+    assert.deepEqual(spread(['b', 'a'], 10), ['a', 'b'], 'a population within the bound is taken whole');
+  });
+
+  test('values tested before are tested again for the verdict, but only new ones change confidence (CH-34, CH-51)', () => {
+    // Discovery read 200 values, every one a key; this read finds the same 200 (a large table, few distinct keys).
+    const sample = seen(200, 200);
     const prior = new Set(sample.map((o) => o.fingerprint));
-    const repeat = judge(observed(sample), prior, { tested: 20, matched: 19 }, ENDS);
-    assert.equal(repeat.outcome, 'insufficient', 'the same records again');
+    const repeat = judge(observed(sample), prior, { tested: 200, matched: 200 }, ENDS);
+    assert.equal(repeat.outcome, 'pass', 'the same values looked up exactly in the target now: the link holds');
     assert.equal(repeat.newTested, 0);
-    assert.equal(repeat.totalTested, 20, 'and the counts do not move');
-    const fresh = judge(observed(seen(200, 200, 1_000)), prior, { tested: 20, matched: 19 }, ENDS);
-    assert.equal(fresh.outcome, 'pass');
+    assert.equal(repeat.totalTested, 200, 'and the counts do not move');
+    assert.equal(judge(observed(sample), prior, { tested: 200, matched: 200 }, ENDS, 'new').outcome, 'insufficient', 'on new values alone, nothing to say');
+    // Only new values move confidence: 19 of 20 seen before, then 200 new keys.
+    const few = seen(20, 19);
+    const seenBefore = new Set(few.map((o) => o.fingerprint));
+    const again = judge(observed(few), seenBefore, { tested: 20, matched: 19 }, ENDS);
+    assert.equal(again.totalTested, 20);
+    const fresh = judge(observed(seen(200, 200, 1_000)), seenBefore, { tested: 20, matched: 19 }, ENDS);
     assert.equal(fresh.totalTested, 220);
-    assert.ok(fresh.confidence > repeat.confidence, 'only new values raise confidence');
-    // A link validated before is re-checked on everything it reads now.
-    assert.equal(judge(observed(seen(200, 200)), new Set(seen(200, 200).map((o) => o.fingerprint)), { tested: 200, matched: 200 }, ENDS, 'all').outcome, 'pass');
+    assert.ok(fresh.confidence > again.confidence, 'only new values raise confidence');
   });
 
   test('chance and shape: unnamed whole numbers are not enough; a key naming several records fails', () => {

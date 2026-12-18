@@ -87,7 +87,7 @@ Deterministic: the AI proposes, the engine runs and records (CH-53). Version 1 t
 | Test | How |
 |---|---|
 | Existence | Both fields are read now from the systems as they are. |
-| Match rate | A bounded sample of the holder's values, read in a different order from discovery's, is looked up in the target system by an `in` filter: exact containment for each value tested, not containment in a sample of keys. |
+| Match rate | The holder's distinct values across the whole object (grouped at the source where it can; where they cannot be had, both ends of the values in sort order), at most 1,000 spread evenly across them, are looked up in the target system by an `in` filter: exact containment for each value tested, not containment in a sample of keys. Never one end alone: stage 4 found that values in another format sort together, and a read from the other end never meets them. |
 | Uniqueness and cardinality | Each value found must match exactly one target record; the holder's values being all different makes the link one-to-one. |
 | Coincidence | Whole numbers count only where the field's name says what they refer to; a few short codes need to be distinctive (D408's rules). |
 | Coverage | Whether the whole population was tested. A sample adds evidence; it is not proof of a universal rule (CH-51). |
@@ -96,8 +96,10 @@ Outcomes are pass, fail, or not enough evidence; the last never counts as a pass
 
 **Independence (CH-34).** Each tested value is fingerprinted with the organisation's keyed hash (purpose
 `relationship_evidence`, held by the credential service). Only values never tested before add to the counts;
-re-testing the same records adds nothing. A validation that only repeats what discovery read, on a population larger
-than that read, is not enough evidence.
+re-testing the same records adds nothing to confidence. A test's verdict stands on everything it read now: its exact
+lookup in the target is not discovery's containment in a sample of keys. (Stage 1 first required a first validation
+to stand on new values alone; stage 4's measurement found that left a link from a large table to a few hundred keys
+unprovable, since discovery had already seen every value there was, and it was changed.)
 
 **Confidence (CH-32, CH-33).** The probability, from all independent values tested, that at least 90% of the holder's
 values are keys of the target (a uniform prior, as D408 and D75 compute it). A pass needs that probability at 0.9 or
@@ -141,6 +143,57 @@ These are D408's existing thresholds, configurable; the specification leaves the
   same holder field name). Use never enters the ranking, and the ranking never changes confidence.
 - **Moved:** checking records as they arrive through the change stream is stage 8; staleness from permission changes is
   stage 9, with markings on evidence.
+
+### Measured (stage 4, ENG-640)
+
+- **The benchmark scores the map.** Each report (`app/web/tests/benchmark`) classes every link found from the values
+  against the joins a person would draw. It compares two sets. *Before*: what D408's rule used as fact, meaning every
+  confident link applied to the ontology. The derivation is unchanged, so these are the links the baseline applied.
+  *Now*: validated or confirmed, and not stale. A link between two fields that hold the same key (a non-conformance's
+  batch and an inspection's batch, each batch inspected once) joins the right records through that key. It is counted
+  apart, not as wrong. `--links-only` measures this without the scan or the questions, so it costs no Ask tokens.
+- **The trap company.** Tarnwick Engineering is synthetic, with fictional names and no questions
+  (`tarnwickCompany.benchmark.ts`). Its traps:
+  - a drawing reference that is a part number only in the first 5,000 batches (a sample that misleads);
+  - test-station codes that coincide with store codes;
+  - a catalogue that declares item codes unique but holds each one once per site;
+  - one supplier writing its own catalogue numbers where the others write part numbers (a true link with an exception).
+- **The DCL acceptance test** (`app/server/tests/services/chaosDcl.test.ts`) covers the specification's checklist on
+  synthetic systems: every value matches the known DCL; gaps are shown, never guessed; each value names its source and
+  route; a group following a second pattern is separated; a source change is detected and the DCL flagged; a second
+  DCL reads less; a reader without one system's access learns nothing of it; a wrong high-confidence link is caught.
+
+Results on 18 December 2026, on the local test Silo (the existing companies in their legacy renderings):
+
+| Company | Before: true / same key / wrong | Now: true / same key / wrong | Wrong rejected | Right rejected |
+|---|---|---|---|---|
+| Tarnwick (traps) | 2 / 0 / 3 | 2 / 0 / 1, one kept with an exception | 2 | 0 |
+| Harrowgate | 22 / 2 / 1 | 22 / 2 / 1 | 0 | 0 |
+| Brackenridge Water | 26 / 1 / 0 | 28 / 1 / 0 | 0 | 0 |
+
+Brackenridge's two extra true links are ones D408 left for a person; the map tested them in the background.
+
+**What measuring changed.** Two flaws in stage 1's engine, both fixed here:
+
+1. A first validation had to stand on values discovery had not seen. That left a link from a large table to a few
+   hundred keys unprovable, because discovery had already seen every value there was.
+2. The test read one end of the holder's values in sort order. Values in another format sort together, so a trap
+   whose bad values sorted first ("DRG-", "KX-" before "PN-") passed. Run first, the trap company scored 2 wrong
+   links used as fact, 1 rejected, and no exception.
+
+A test now reads the holder field's distinct values across the whole object, grouped at the source where it can. A
+source that cannot group is read whole by the engine, within its row bound and 30 seconds; past either, the test reads
+both ends of the sorted values. Over 1,000 values, it tests 1,000 spread across them. The evidence records which
+method was used.
+
+**Still accepted, known.** Two wrong links are still used as fact:
+
+- Tarnwick's test-station codes: every one is a store's code.
+- Harrowgate's source-list approval date matched to the supplier's approval date. In the legacy rendering both are
+  digit strings in fields of the same name.
+
+The values cannot tell either from a key; the meaning can. That is stage 6 (typed meaning). No threshold was changed
+or invented. Not measured here: real customer systems, and scale (stage 11).
 
 ### Where it lives
 

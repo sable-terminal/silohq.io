@@ -1300,15 +1300,16 @@ C.H.A.O.S full specification and its Confluence engineering record); the design 
   is deterministic (CH-21).
 - **Validation on use**: every answer, saved view, app and Cron runs through the executor, which, before reading
   anything, tests each inferred route the plan crosses that is neither Confirmed nor Validated for the connector
-  versions it is read through: a bounded sample of the holder's values looked up exactly in the target system,
+  versions it is read through: the holder's distinct values across the whole object (or both ends of them in sort
+  order where they cannot be had), up to 1,000 spread across them, looked up exactly in the target system;
   uniqueness, chance matches and coverage. A link that fails is Rejected and refused (`query.link_failed`), naming
   what was found; one that cannot be tested is refused as unchecked (`query.link_unchecked`) and its confidence is not
   lowered. The answer's lineage names the validation each hop stood on.
 - **Compile** tells the model which inferred links are proven, tests the links a plan crosses before it is answered,
   and sends a plan whose link failed back to the model once to try another route.
 - **Independence (CH-34)**: each value tested is fingerprinted under the organisation's keyed hash (credential
-  service, purpose `relationship_evidence`); only values never tested before change confidence, and a first validation
-  stands on them alone, so repeating discovery's read proves nothing.
+  service, purpose `relationship_evidence`); only values never tested before change confidence. A test's verdict stands
+  on every value it read: its exact lookup in the target is not discovery's containment in a sample of keys.
 - **Links applied before D441** are held as Inferred until tested; each is tested the first time a question crosses it.
 - **Stage 2 (ENG-638)**: links tested in the background after a system's types are applied; anyone who sees the
   ontology may dispute a found link (tested again before its next use) and a person with `ontology.confirm` confirms
@@ -1318,6 +1319,11 @@ C.H.A.O.S full specification and its Confluence engineering record); the design 
   every re-check re-tests proven links on a fresh read; a failing test looks for a shared cause and keeps the link for
   the rest where it finds one; the owners of what uses a link that stops holding are told (notice
   `relationship_devalidated`); a person's latest decision can be undone; background tests are ranked by what they teach.
+- **Stage 4 (ENG-640)**: measured. The benchmark counts wrong links used as fact before (D408) and now, and a
+  synthetic trap company plants four traps; the DCL acceptance test runs on synthetic systems. On 18 December 2026,
+  across three companies, wrong links used as fact went from 4 to 2, and no right link was rejected. The two left are
+  coinciding codes and dates matched as keys, which are for meaning (stage 6). Measuring found and fixed two flaws:
+  first validations could not pass on large tables, and a test read one end of the values in sort order.
 - **Thresholds**: D408's (90% of the values keys, with 0.9 credibility, from ten or more values; a few values all keys
   and named or distinctive), configurable; the specification leaves final values open until measured.
 

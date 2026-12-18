@@ -27,7 +27,6 @@ import { uuidv7 } from '../../utils/id.util.ts';
 import { enqueueJob, type JobHandler } from '../jobs/jobs.service.ts';
 import { demand, person, recordEvent, type Acting, type Context, type OntologyDeps } from './deps.service.ts';
 import { needsStanding, routeEndsOf } from '../planner/routeEnds.service.ts';
-import { MIN_DISTINCT } from './linksAcross.service.ts';
 import { readContent } from './store.service.ts';
 import {
   confidenceOf, fingerprintsOf, judge, observe, VALIDATION_METHOD, type Judgement, type Observed, type PatternEnds, type TestEnds,
@@ -136,8 +135,11 @@ async function apply(db: Queryable, patternId: string, ends: PatternEnds, observ
   : Promise<{ pattern: RelationshipPattern; judgement: Judgement; devalidated: boolean }> {
   const p = (await relationshipPatternRepo.lock(db, patternId))!;
   const prior = await relationshipEvidenceRepo.fingerprintsOf(db, p.id);
-  // A link validated before is re-checked on all it reads now; a first validation on what was never tested (CH-34).
-  const judgement = judge(observed, prior, { tested: p.tested, matched: p.matched }, ends, p.validationId === null ? 'new' : 'all');
+  // The verdict stands on everything this read found now: its test (an exact lookup in the target, uniqueness, chance) is
+  // not discovery's, so values discovery saw are tested again, not repeated. Only values never tested before change
+  // confidence (CH-34). ENG-640 found the earlier rule (a first validation on new values only) left a link from a large
+  // table to a few hundred keys unprovable: discovery had already seen every value there was.
+  const judgement = judge(observed, prior, { tested: p.tested, matched: p.matched }, ends, 'all');
   // Discovery supports; it never validates or rejects (CH-12, CH-30).
   const outcome = kind === 'discovery' ? 'supports' : judgement.outcome;
   const evidence = await relationshipEvidenceRepo.insert(db, {
@@ -247,37 +249,33 @@ async function validate(deps: OntologyDeps, ctx: Context, patternId: string, end
         .filter((f) => f.sourceObject === ends.holder.object && f.fieldPath !== ends.holder.field && f.distinctCount !== null
           && Number(f.distinctCount) >= 2 && Number(f.distinctCount) <= GROUP_FIELD_MAX)
         .sort((a, b) => Number(a.distinctCount) - Number(b.distinctCount)).slice(0, GROUP_FIELDS).map((f) => f.fieldPath), { readOnly: true });
-    for (const order of ['desc', 'asc'] as const) {
-      const observed = await observe(deps, ctx, { ...ends, groupFields }, order);
-      let devalidated: RelationshipPattern | undefined;
-      const judged = await inTransaction(deps.databases.pool('control'), ctx.request, async (db): Promise<Judgement | undefined> => {
-        if (observed.kind === 'unread') {
-          // A source that cannot be read is not evidence against the link (CH-98): said, nothing else changes.
-          const p = (await relationshipPatternRepo.lock(db, patternId))!;
-          await relationshipEvidenceRepo.insert(db, {
-            id: uuidv7(), organisationId: p.organisationId, patternId, kind: 'validation', outcome: 'insufficient', method: VALIDATION_METHOD,
-            tests: [{ test: observed.test, outcome: 'insufficient', detail: observed.statement }] as never,
-            scope: { holder_connector_version: ends.holder.connectorVersion, target_connector_version: ends.target.connectorVersion, read_at: new Date().toISOString() } as never,
-            statement: observed.statement.slice(0, 1000), membershipId: actor.membershipId, servicePrincipalId: actor.servicePrincipalId,
-          });
-          return undefined;
-        }
-        const applied = await apply(db, patternId, ends, observed, 'validation', actor);
-        if (applied.devalidated) devalidated = applied.pattern;
-        return applied.judgement;
-      });
-      if (devalidated !== undefined) await tellOwners(deps, ctx, [devalidated]);
-      deps.logger.info('a relationship was tested against its source records', {
-        event: 'ontology.relationship_tested', resourceType: 'relationship_pattern', resourceId: patternId, outcome: judged?.outcome ?? 'unread',
-      });
-      // CH-95: every test is audited, in counts.
-      await inTransaction(deps.databases.pool('control'), ctx.request, (db) => recordEvent(db, auditActor(ctx), ctx.correlationId, {
-        event: 'relationship_tested', resource: { type: 'relationship_pattern', id: patternId },
-        detail: { outcome: judged?.outcome ?? 'unread', tested: judged?.tested ?? 0, matched: judged?.matched ?? 0, new_tested: judged?.newTested ?? 0 },
-      }));
-      // A sample that mostly repeated what was tested before is read again from the other end, once.
-      if (judged === undefined || judged.outcome !== 'insufficient' || judged.newTested >= MIN_DISTINCT || observed.kind !== 'observed' || observed.complete) break;
-    }
+    const observed = await observe(deps, ctx, { ...ends, groupFields });
+    let devalidated: RelationshipPattern | undefined;
+    const judged = await inTransaction(deps.databases.pool('control'), ctx.request, async (db): Promise<Judgement | undefined> => {
+      if (observed.kind === 'unread') {
+        // A source that cannot be read is not evidence against the link (CH-98): said, nothing else changes.
+        const p = (await relationshipPatternRepo.lock(db, patternId))!;
+        await relationshipEvidenceRepo.insert(db, {
+          id: uuidv7(), organisationId: p.organisationId, patternId, kind: 'validation', outcome: 'insufficient', method: VALIDATION_METHOD,
+          tests: [{ test: observed.test, outcome: 'insufficient', detail: observed.statement }] as never,
+          scope: { holder_connector_version: ends.holder.connectorVersion, target_connector_version: ends.target.connectorVersion, read_at: new Date().toISOString() } as never,
+          statement: observed.statement.slice(0, 1000), membershipId: actor.membershipId, servicePrincipalId: actor.servicePrincipalId,
+        });
+        return undefined;
+      }
+      const applied = await apply(db, patternId, ends, observed, 'validation', actor);
+      if (applied.devalidated) devalidated = applied.pattern;
+      return applied.judgement;
+    });
+    if (devalidated !== undefined) await tellOwners(deps, ctx, [devalidated]);
+    deps.logger.info('a relationship was tested against its source records', {
+      event: 'ontology.relationship_tested', resourceType: 'relationship_pattern', resourceId: patternId, outcome: judged?.outcome ?? 'unread',
+    });
+    // CH-95: every test is audited, in counts.
+    await inTransaction(deps.databases.pool('control'), ctx.request, (db) => recordEvent(db, auditActor(ctx), ctx.correlationId, {
+      event: 'relationship_tested', resource: { type: 'relationship_pattern', id: patternId },
+      detail: { outcome: judged?.outcome ?? 'unread', tested: judged?.tested ?? 0, matched: judged?.matched ?? 0, new_tested: judged?.newTested ?? 0 },
+    }));
   })().finally(() => inFlight.delete(key));
   inFlight.set(key, work);
   return work;

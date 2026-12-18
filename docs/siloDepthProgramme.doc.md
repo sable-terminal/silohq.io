@@ -51,8 +51,9 @@ tests, confirm, activate, automatic types) and does nothing else. It then scores
 
 Run: `node tests/benchmark/accounts.benchmark.ts` once, start the Silo with `SILO_TRY_ACCOUNTS_FILE` naming
 `tests/tryData.local/benchmark/accounts.json`, then
-`node tests/benchmark/run.benchmark.ts [--company harrowgate|brackenridge] --rendering clean|legacy`.
-Reports land in `tests/tryData.local/benchmark/`.
+`node tests/benchmark/run.benchmark.ts [--company harrowgate|brackenridge|tarnwick] --rendering clean|legacy [--links-only]`.
+Reports land in `tests/tryData.local/benchmark/`. Since ENG-640 each report also scores the relationship map (C.H.A.O.S):
+wrong links used as fact before (D408) and now; `--links-only` measures that without the scan or the questions.
 
 **A second industry (D417, 3 December)**: Brackenridge Water, a fictional UK water utility: finance (suppliers, items,
 orders, goods received, contractor jobs), assets (sites, plant, work orders, goods-in inspections, defect notices) and
