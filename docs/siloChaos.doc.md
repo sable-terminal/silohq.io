@@ -195,6 +195,23 @@ method was used.
 The values cannot tell either from a key; the meaning can. That is stage 6 (typed meaning). No threshold was changed
 or invented. Not measured here: real customer systems, and scale (stage 11).
 
+### Learning the mechanism (stage 5, ENG-641)
+
+- **Key transforms (CH-78).** Silo learns how the same key is written in two systems: a prefix added or dropped, zero
+  padding, a check digit (GS1 mod 10 or Luhn), case. It learns each side's format from the values, so a key converts
+  both ways deterministically (`utils/keyFormat.util.ts`). Discovery tries this only where exact matching fails, by the
+  same rule as an exact match (D408's containment and credibility), from ten or more values. A format holds where 90%
+  of a side's values fit it; a value that does not fit converts to nothing, so it is a gap, never a guess.
+  - Never one prefix swapped for another: two numbered code families ("ST-07", "PN-0007") overlap by chance in any run
+    of numbers.
+  - A side that writes bare numbers counts only where the field is named for the key, as whole numbers do in an exact
+    match.
+  - The transform is kept in the pattern's rule (`compare: transform`) and on the route (`key_transform`). Validation
+    looks each value up as the target writes it.
+  - Questions, the object view, an action's blast radius, a revert's re-pointing and the scan's reach all compare keys
+    through it, in both directions. A transformed join is never pushed down to the source or the Warehouse.
+  - The map refuses a found link a plan carries with a different transform.
+
 ### Where it lives
 
 The map, the engine and discovery are the ontology service's (`services/ontology/relationshipMap.service.ts`,

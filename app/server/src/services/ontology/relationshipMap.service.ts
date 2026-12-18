@@ -17,7 +17,8 @@ import type {
 } from '../../contracts/ontology/relationshipMap.contract.ts';
 import { inTransaction, type Queryable } from '../../infra/postgres.infra.ts';
 import type { RelationshipPattern } from '../../models/ontology/relationshipPattern.model.ts';
-import type { OntologyManifest } from '../../contracts/ontology/manifest.contract.ts';
+import { keyTransformSchema, type OntologyManifest } from '../../contracts/ontology/manifest.contract.ts';
+import type { KeyTransform } from '../../utils/keyFormat.util.ts';
 import { raiseNotification } from '../../contracts/notify/notification.contract.ts';
 import {
   contributingObjectRepo, fieldProfileRepo, ontologyBranchRepo, ontologyDependencyRepo, relationshipEvidenceRepo, relationshipPatternEventRepo, relationshipPatternRepo,
@@ -71,6 +72,7 @@ async function enter(db: Queryable, organisationId: string, ends: RouteEnds, mem
   const p = await relationshipPatternRepo.insertUnlessPresent(db, {
     id: uuidv7(), ...endsKey(organisationId, ends), expectedCardinality: ends.cardinality, state, confidence: confidence.toFixed(4),
     confidenceMethod: declared ? 'declared' : VALIDATION_METHOD as 'containment_beta_v1', origin, linkTypeId: ends.linkTypeId, routeId: ends.routeId,
+    ...(ends.keyTransform === undefined ? {} : { rule: { compare: 'transform', transform: ends.keyTransform } as never }),
   });
   if (p === undefined) return (await findByEnds(db, organisationId, ends))!;
   await event(db, p, {
@@ -86,7 +88,11 @@ async function enter(db: Queryable, organisationId: string, ends: RouteEnds, mem
  */
 async function patternFor(db: Queryable, organisationId: string, ends: RouteEnds, membershipId: string | null): Promise<RelationshipPattern | undefined> {
   const found = await findByEnds(db, organisationId, ends);
-  if (ends.found === true) return found !== undefined && found.id === ends.routeId ? found : undefined;
+  // A found link is followed as the map learned it: a key converted any other way is not that link (CH-78).
+  if (ends.found === true) {
+    const same = JSON.stringify(transformOf(found?.rule) ?? null) === JSON.stringify(ends.keyTransform ?? null);
+    return found !== undefined && found.id === ends.routeId && same ? found : undefined;
+  }
   if (found === undefined) return enter(db, organisationId, ends, membershipId);
   if (found.routeId === null) return (await relationshipPatternRepo.update(db, found.id, { linkTypeId: ends.linkTypeId, routeId: ends.routeId }))!;
   return found;
@@ -249,7 +255,10 @@ async function validate(deps: OntologyDeps, ctx: Context, patternId: string, end
         .filter((f) => f.sourceObject === ends.holder.object && f.fieldPath !== ends.holder.field && f.distinctCount !== null
           && Number(f.distinctCount) >= 2 && Number(f.distinctCount) <= GROUP_FIELD_MAX)
         .sort((a, b) => Number(a.distinctCount) - Number(b.distinctCount)).slice(0, GROUP_FIELDS).map((f) => f.fieldPath), { readOnly: true });
-    const observed = await observe(deps, ctx, { ...ends, groupFields });
+    // CH-78: a key written differently on the two sides is looked up as the target writes it.
+    const transform = ends.transform ?? await inTransaction(deps.databases.pool('control'), ctx.request, async (db) =>
+      transformOf((await relationshipPatternRepo.findById(db, patternId))?.rule), { readOnly: true });
+    const observed = await observe(deps, ctx, { ...ends, groupFields, ...(transform === undefined ? {} : { transform }) });
     let devalidated: RelationshipPattern | undefined;
     const judged = await inTransaction(deps.databases.pool('control'), ctx.request, async (db): Promise<Judgement | undefined> => {
       if (observed.kind === 'unread') {
@@ -316,6 +325,16 @@ export interface Discovered {
   /** The holder's values read, each with whether the target's keys held it. Fingerprinted here, then dropped. */
   values?: readonly { value: string; held: boolean }[] | undefined;
   complete?: boolean | undefined;
+  /** CH-78: the key written differently on the two sides; kept in the pattern's rule, so tests and answers convert it. */
+  transform?: KeyTransform | undefined;
+}
+
+/** A pattern's key transform, from its rule (CH-78); undefined where the key is compared as written. */
+export function transformOf(rule: unknown): KeyTransform | undefined {
+  const r = (rule ?? {}) as { compare?: string; transform?: unknown };
+  if (r.compare !== 'transform') return undefined;
+  const parsed = keyTransformSchema.safeParse(r.transform);
+  return parsed.success ? parsed.data : undefined;
 }
 
 /**
@@ -341,11 +360,16 @@ export async function recordDiscovered(deps: OntologyDeps, ctx: Context, found: 
           const entered = await relationshipPatternRepo.insertUnlessPresent(db, {
             id: uuidv7(), ...endsKey(organisationId, f.ends), expectedCardinality: f.ends.cardinality, state: 'discovered', confidence: confidence.toFixed(4),
             confidenceMethod: 'containment_beta_v1', origin: f.origin, discoveredBy: actor.membershipId,
+            ...(f.transform === undefined ? {} : { rule: { compare: 'transform', transform: f.transform } as never }),
           });
           if (entered !== undefined) {
             await event(db, entered, { from: null, to: 'discovered', stale: false, before: null, after: confidence, cause: `discovered: ${f.statement}` }, actor.membershipId);
           }
           p = entered ?? (await findByEnds(db, organisationId, f.ends))!;
+        }
+        // CH-78: a key found written differently where it was compared as written: the map learns how it converts.
+        if (f.transform !== undefined && transformOf(p.rule) === undefined) {
+          p = (await relationshipPatternRepo.update(db, p.id, { rule: { ...(p.rule as object ?? {}), compare: 'transform', transform: f.transform } as never }))!;
         }
         if (values.length > 0) await apply(db, p.id, f.ends, observed, 'discovery', actor, { state: f.state, statement: f.statement });
         else if (f.state === 'inferred' && p.state === 'discovered') {
@@ -478,7 +502,8 @@ function viewOf(p: RelationshipPattern, statement: string | null): PatternView {
     origin: p.origin, expectedCardinality: p.expectedCardinality,
     holder: { connectionId: p.holderConnectionId, object: p.holderObject, field: p.holderField },
     target: { connectionId: p.targetConnectionId, object: p.targetObject, field: p.targetField },
-    linkTypeId: p.linkTypeId, routeId: p.routeId, validatedAt: p.validatedAt, confirmedAt: p.confirmedAt, statement, updatedAt: p.updatedAt,
+    linkTypeId: p.linkTypeId, routeId: p.routeId, keyTransform: transformOf(p.rule) ?? null,
+    validatedAt: p.validatedAt, confirmedAt: p.confirmedAt, statement, updatedAt: p.updatedAt,
   };
 }
 

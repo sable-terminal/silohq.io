@@ -39,6 +39,7 @@ import {
 import { canonicalJsonBytes } from '../../utils/canonicalJson.util.ts';
 import { AppError } from '../../utils/errors.util.ts';
 import { uuidv7 } from '../../utils/id.util.ts';
+import { toTarget } from '../../utils/keyFormat.util.ts';
 import {
   callOptions, memberOf, ontologyAt, openValues, permitted, readConnections, sealValues, type Context, type WriteBackDeps,
 } from '../actions/deps.service.ts';
@@ -331,12 +332,16 @@ export function createReverts(deps: WriteBackDeps) {
             }, callOptions(ctx));
             const current = read.records[0]!.values;
             if (current === null) { named('not_found'); continue; }
-            if (String(current[key] ?? '') !== r.reference) { named('changed_since'); continue; }
+            // CH-78: a key written differently where it is held is compared, and written back, as the holder writes it.
+            const t = route?.keyTransform;
+            const heldNow = t === undefined ? String(current[key] ?? '') : toTarget(t, String(current[key] ?? ''));
+            if (heldNow !== r.reference) { named('changed_since'); continue; }
+            const repointed = newIdentifierOf(r.targetId, t);
             const followerId = uuidv7();
             targets.push({
               objectId: objectIdentity(organisationId, holderType.id, b.connectionId, holder, b.dependentReference), connectionId: b.connectionId,
               sourceObject: holder, connectorVersion: read.connectorVersion, id: followerId, entityReference: b.dependentReference, operation: 'update_partial',
-              fields: [key], properties: [], newValues: { [key]: newIdentifierOf(r.targetId) }, prior: { [key]: current[key] ?? null },
+              fields: [key], properties: [], newValues: { [key]: repointed }, prior: { [key]: current[key] ?? null },
               idempotencyKey: `${id}:${followerId}`,
             });
           }

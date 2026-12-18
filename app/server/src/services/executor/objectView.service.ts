@@ -136,7 +136,7 @@ function titleOf(program: Program, node: number, object: MergedObject): Json | n
 /** One link from the root, followed on its own: its count and first objects, or why not. */
 async function follow(run: Run, hop: HopProgram, root: MergedObject): Promise<Pick<Link, 'count' | 'objects' | 'refusal' | 'properties'>> {
   try {
-    const keys = run.boundKeys(run.keysOf(root, hop.fromSource, hop.fromField), hop.index);
+    const keys = run.boundKeys(run.hopKeys(root, hop, 'from'), hop.index);
     const target = run.program.nodes[hop.to]!;
     let pairs: JunctionPair[] = [];
     if (hop.junction !== undefined) {
@@ -145,7 +145,7 @@ async function follow(run: Run, hop: HopProgram, root: MergedObject): Promise<Pi
       const to = toKeys.length === 0 ? [] : await run.readNode(target, { source: hop.toSource, field: hop.toField, keys: toKeys });
       run.pairThrough(hop.index, [root], to, pairs);
     } else {
-      const to = keys.length === 0 ? [] : await run.readNode(target, { source: hop.toSource, field: hop.toField, keys });
+      const to = keys.length === 0 ? [] : await run.readNode(target, { source: hop.toSource, field: hop.toField, keys: run.keysFor(hop, 'to', keys) });
       run.pair(hop.index, [root], to);
     }
     const linked = [...(run.links.get(root.id)?.get(hop.index) ?? [])].sort((a, b) => (a.id < b.id ? -1 : 1));

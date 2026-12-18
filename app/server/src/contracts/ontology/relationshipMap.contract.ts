@@ -9,6 +9,7 @@
 
 import { z } from 'zod';
 import { defineContract } from '../endpoint.contract.ts';
+import { keyTransformSchema } from './manifest.contract.ts';
 
 export const PATTERN_STATES = ['discovered', 'inferred', 'validated', 'confirmed', 'rejected'] as const;
 export type PatternState = (typeof PATTERN_STATES)[number];
@@ -29,6 +30,8 @@ export const routeEnds = z.strictObject({
   target: end,
   /** A link found on the map that a plan carries (not an ontology route): it must be on the map, and is never entered. */
   found: z.literal(true).optional(),
+  /** CH-78: the key written differently on the two sides, as the route converts it. */
+  keyTransform: keyTransformSchema.optional(),
 });
 export type RouteEnds = z.infer<typeof routeEnds>;
 
@@ -84,6 +87,8 @@ export const patternView = z.object({
   target: patternEnd,
   linkTypeId: z.uuid().nullable(),
   routeId: z.uuid().nullable(),
+  /** CH-78: how the key converts between the two sides, as learned from the values; null where it is written the same. */
+  keyTransform: keyTransformSchema.nullable(),
   validatedAt: z.string().nullable(),
   confirmedAt: z.string().nullable(),
   /** What the latest test or decision found, in words. */

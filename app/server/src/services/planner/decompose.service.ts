@@ -54,6 +54,7 @@ import { manifestOf } from './manifests.service.ts';
 import { setsOf, withCalculations } from './calculation.service.ts';
 import { resolvePeriod, startOfDay, type Calendar, endOfDate } from './period.service.ts';
 import { isSpatialOp, spatialOperand } from '../../utils/spatialFilter.util.ts';
+import type { KeyTransform } from '../../utils/keyFormat.util.ts';
 
 export type Scalar = string | number | boolean;
 export type FilterValue = Scalar | Scalar[] | undefined;
@@ -361,7 +362,9 @@ function acrossOf(plan: QueryPlan, nodes: readonly NodeProgram[], hops: readonly
   const hop = hops[0]!;
   const defaultRoute = hop.link.defaultRouteId ?? hop.link.routes[0]?.id;
   // D424: the Warehouse's link table holds keys, not the link's own values: a condition on them is the engine's.
-  if (hop.from !== 0 || hop.to !== 1 || hop.junction !== undefined || hop.route.id !== defaultRoute || (hop.linkWhere ?? []).length > 0) return undefined;
+  // CH-78: a key that converts is matched by Silo, never by the Warehouse's link table.
+  if (hop.from !== 0 || hop.to !== 1 || hop.junction !== undefined || hop.route.id !== defaultRoute || (hop.linkWhere ?? []).length > 0
+    || hop.keyTransform !== undefined) return undefined;
   if ((nodeFilters[1] ?? []).length > 0 || plan.aggregate!.groupBy.some((g) => g.node !== 0)) return undefined;
   return { hop, target: nodes[1]! };
 }
@@ -392,6 +395,11 @@ export interface HopProgram {
   linkProperties?: { property: LinkPropertyView; field: string }[] | undefined;
   /** D424: conditions on them: a pair is linked only where its joining record meets every one. */
   linkWhere?: { property: LinkPropertyView; field: string; op: FilterOp; value: FilterValue }[] | undefined;
+  /**
+   * C.H.A.O.S (CH-78, ENG-641): the key written differently on the two sides, and which side holds it. Keys are compared
+   * as the referenced side writes them; the holders of a key are read by converting it back.
+   */
+  keyTransform?: { transform: KeyTransform; holder: 'from' | 'to' } | undefined;
 }
 
 /**
@@ -833,6 +841,7 @@ export async function buildProgram(deps: PlannerDeps, call: PlanCall, plan: Quer
       fromSource: fkOnFrom ? fkSource : refSource, fromField: fkOnFrom ? route.foreignKeyField : route.referencedField,
       toSource: fkOnFrom ? refSource : fkSource, toField: fkOnFrom ? route.referencedField : route.foreignKeyField,
       leads: 'from',
+      ...(route.keyTransform === undefined ? {} : { keyTransform: { transform: route.keyTransform, holder: fkOnFrom ? 'from' as const : 'to' as const } }),
     };
   };
 

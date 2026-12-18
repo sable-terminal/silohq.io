@@ -8608,10 +8608,13 @@ create table ontology.link_type_routes (
   referenced_object text,
   -- inferred: proposed from value overlap where the organisation turned link inference on, then confirmed by a person (D75).
   origin            text not null check (origin in ('declared_fk', 'person_declared', 'inferred')),
+  -- C.H.A.O.S (CH-78, ENG-641): the key written differently on the two sides, as learned from the values.
+  key_transform     jsonb check (key_transform is null or jsonb_typeof(key_transform) = 'object'),
   created_at        timestamptz not null default now(),
   removed_at        timestamptz,
   unique (organisation_id, id),
   unique (organisation_id, link_type_id, id),
+  check (key_transform is null or (origin <> 'declared_fk' and junction_object is null)),
   constraint link_type_routes_link_type_fkey
     foreign key (organisation_id, link_type_id) references ontology.link_types (organisation_id, id),
   check ((referenced_connection_id is null) = (referenced_object is null)),
@@ -8620,6 +8623,8 @@ create table ontology.link_type_routes (
 comment on table ontology.link_type_routes is
   'One way to traverse a link type through a source system: declared foreign key or person-declared (spec 21.8).';
 comment on column ontology.link_type_routes.junction_object is 'Set for many-to-many routes.';
+comment on column ontology.link_type_routes.key_transform is
+  'How the key held converts to the key the referenced side identifies records by (C.H.A.O.S, CH-78): each side''s format (prefix, digits, check digit) or case. Null: written the same way.';
 comment on column ontology.link_type_routes.referenced_connection_id is
   'Set where the referenced end is read in another system than the key (spec 66.9: a component in one Silo, its specification in another; D248): with referenced_object, the other type''s contributing object there. Null: the route''s own system.';
 create unique index link_type_routes_live_position on ontology.link_type_routes (organisation_id, link_type_id, position)

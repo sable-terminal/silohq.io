@@ -212,9 +212,11 @@ function classifyObjectType(before: ObjectTypeEntry, after: ObjectTypeEntry): Cl
 
 /** A route's identity: where its key is held and what it references, in which system (D248). */
 export const routeKey = (r: Pick<LinkTypeView['routes'][number], 'connectionId' | 'sourceObject' | 'foreignKeyField' | 'referencedField' | 'junctionObject'
-  | 'referencedConnectionId' | 'referencedObject'>) =>
+  | 'referencedConnectionId' | 'referencedObject' | 'keyTransform'>) =>
   `${r.connectionId}/${r.sourceObject}/${r.foreignKeyField}/${r.referencedField}/${r.junctionObject ?? ''}`
-  + (r.referencedConnectionId == null ? '' : `/${r.referencedConnectionId}/${r.referencedObject ?? ''}`);
+  + (r.referencedConnectionId == null ? '' : `/${r.referencedConnectionId}/${r.referencedObject ?? ''}`)
+  // CH-78: a route whose key converts differently is another route.
+  + (r.keyTransform === undefined ? '' : `/${JSON.stringify(r.keyTransform)}`);
 
 function classifyLinkType(before: LinkTypeView, after: LinkTypeView): Classified {
   const notes = new Notes();

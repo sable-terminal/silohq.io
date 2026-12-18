@@ -46,7 +46,7 @@
 
 import { seededUniform } from '../../utils/bayes.util.ts';
 import { organisationRepo } from '../../repos/iam/index.repo.ts';
-import { followsRecreation, isNewIdentifier, type NotRepointed } from './repoint.service.ts';
+import { followsRecreation, identifierAsHeld, isNewIdentifier, type NotRepointed } from './repoint.service.ts';
 import { compileExpression } from '../expression-evaluator/evaluator.service.ts';
 import { ledgerCopyRepo, webhookDeliveryRepo } from '../../repos/action/index.repo.ts';
 import { webhookEndpointRepo } from '../../repos/connect/index.repo.ts';
@@ -272,7 +272,7 @@ export function createExecution(deps: WriteBackDeps) {
         }
         if (pass === 1) {
           // The identifier the source gave the recreated record, in place of its placeholder.
-          const followed = Object.fromEntries(Object.entries(written).map(([f, v]) => [f, isNewIdentifier(v) ? assigned.get(v.$newIdentifierOf) ?? null : v]));
+          const followed = Object.fromEntries(Object.entries(written).map(([f, v]) => [f, isNewIdentifier(v) ? identifierAsHeld(v, assigned.get(v.$newIdentifierOf) ?? null) ?? null : v]));
           if (Object.values(followed).some((v) => v === null)) {
             outcomes.set(t.id, 'not_applied');
             verifications.push({

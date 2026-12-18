@@ -14,13 +14,18 @@
 // carries counts by type and property identity, never a record value.
 
 import type { ObjectTypeView, OntologyManifest } from '../../contracts/ontology/manifest.contract.ts';
+import { toTarget, type KeyTransform } from '../../utils/keyFormat.util.ts';
 import type { PopulationObject, RawFinding } from './detectors.service.ts';
 
 type LinkType = OntologyManifest['linkTypes'][number];
 type Route = LinkType['routes'][number];
 
 /** One hop as Silo may follow it: from a type's field to another type's field, by the link's route. */
-export interface Step { from: ObjectTypeView; fromField: string; to: ObjectTypeView; toField: string }
+export interface Step {
+  from: ObjectTypeView; fromField: string; to: ObjectTypeView; toField: string;
+  /** CH-78: the side holding a key written differently converts it to the other side's form before comparing. */
+  convert?: { end: 'from' | 'to'; transform: KeyTransform } | undefined;
+}
 
 const PARTY = /\b(customer|cust|client|buyer|consignee|account)\b/;
 const fieldOf = (t: ObjectTypeView, connectionId: string, sourceObject: string, fieldPath: string) =>
@@ -44,7 +49,11 @@ export function stepsOf(manifest: OntologyManifest): Step[] {
       const holderField = fieldOf(holder, r.connectionId, r.sourceObject, r.foreignKeyField);
       const otherField = fieldOf(other, refConnection, refObject, r.referencedField);
       if (holderField === undefined || otherField === undefined) continue;
-      out.push({ from: holder, fromField: holderField, to: other, toField: otherField }, { from: other, fromField: otherField, to: holder, toField: holderField });
+      const t = r.keyTransform;
+      out.push(
+        { from: holder, fromField: holderField, to: other, toField: otherField, ...(t === undefined ? {} : { convert: { end: 'from' as const, transform: t } }) },
+        { from: other, fromField: otherField, to: holder, toField: holderField, ...(t === undefined ? {} : { convert: { end: 'to' as const, transform: t } }) },
+      );
     }
   }
   return out;
@@ -99,6 +108,13 @@ export function reachPlan(steps: readonly Step[], problem: ObjectTypeView, key: 
 
 const keyOf = (v: unknown): string | undefined => (v === null || v === undefined || v === '' ? undefined : JSON.stringify(v));
 
+/** A step's end's value as a key: converted where that end holds a key written differently (CH-78). */
+const keyAt = (s: Step, end: 'from' | 'to', v: unknown): string | undefined => {
+  if (s.convert === undefined || s.convert.end !== end || v === null || v === undefined || v === '') return keyOf(v);
+  const converted = toTarget(s.convert.transform, String(v));
+  return converted === null ? undefined : keyOf(converted);
+};
+
 /**
  * What the problems' lots reached (pure), given each type's population as read: the records holding a lot; what they
  * belong to (activity); activity hanging off those; and the parties named on the second level.
@@ -112,16 +128,16 @@ export function reach(steps: readonly Step[], plan: ReachPlan, lots: ReadonlySet
     if (seen.has(h.from.id)) continue;
     const all = populations.get(h.from.id) ?? [];
     // A type holding each lot once (its inspection, a report on it) describes the lot, not a use of it: not followed.
-    const held = all.map((o) => keyOf(o.values[h.fromField])).filter((k): k is string => k !== undefined);
+    const held = all.map((o) => keyAt(h, 'from', o.values[h.fromField])).filter((k): k is string => k !== undefined);
     if (held.length > 0 && new Set(held).size === held.length) continue;
-    const first = all.filter((o) => lots.has(keyOf(o.values[h.fromField]) ?? ''));
+    const first = all.filter((o) => lots.has(keyAt(h, 'from', o.values[h.fromField]) ?? ''));
     if (first.length === 0) continue;
     seen.add(h.from.id);
     reached.push({ type: h.from, ids: first.map((o) => o.id) });
     // 2: what they belong to, where it is activity; never back through the lot itself (its register describes it).
     for (const up of steps.filter((s) => s.from.id === h.from.id && s.fromField !== h.fromField && !seen.has(s.to.id) && isActivity(s.to))) {
-      const keys = new Set(first.map((o) => keyOf(o.values[up.fromField])).filter((k): k is string => k !== undefined));
-      const second = (populations.get(up.to.id) ?? []).filter((o) => keys.has(keyOf(o.values[up.toField]) ?? ''));
+      const keys = new Set(first.map((o) => keyAt(up, 'from', o.values[up.fromField])).filter((k): k is string => k !== undefined));
+      const second = (populations.get(up.to.id) ?? []).filter((o) => keys.has(keyAt(up, 'to', o.values[up.toField]) ?? ''));
       if (second.length === 0) continue;
       seen.add(up.to.id);
       reached.push({ type: up.to, ids: second.map((o) => o.id) });
@@ -131,8 +147,8 @@ export function reach(steps: readonly Step[], plan: ReachPlan, lots: ReadonlySet
       }
       // 3: activity hanging off those.
       for (const down of steps.filter((s) => s.to.id === up.to.id && !seen.has(s.from.id) && isActivity(s.from))) {
-        const parents = new Set(second.map((o) => keyOf(o.values[down.toField])).filter((k): k is string => k !== undefined));
-        const third = (populations.get(down.from.id) ?? []).filter((o) => parents.has(keyOf(o.values[down.fromField]) ?? ''));
+        const parents = new Set(second.map((o) => keyAt(down, 'to', o.values[down.toField])).filter((k): k is string => k !== undefined));
+        const third = (populations.get(down.from.id) ?? []).filter((o) => parents.has(keyAt(down, 'from', o.values[down.fromField]) ?? ''));
         if (third.length === 0) continue;
         seen.add(down.from.id);
         reached.push({ type: down.from, ids: third.map((o) => o.id) });

@@ -23,6 +23,7 @@ const columns = {
   referencedConnectionId: column.uuid().nullable(),
   referencedObject: column.text().nullable(),
   origin: z.enum(['declared_fk', 'person_declared', 'inferred']),
+  keyTransform: column.json({ type: 'object' }).nullable(),
   createdAt: column.timestamptz(),
   removedAt: column.timestamptz().nullable(),
 };
@@ -44,6 +45,7 @@ export const newLinkTypeRouteSchema = z.strictObject({
   referencedConnectionId: columns.referencedConnectionId.exactOptional(),
   referencedObject: columns.referencedObject.exactOptional(),
   origin: columns.origin,
+  keyTransform: columns.keyTransform.exactOptional(),
   createdAt: columns.createdAt.exactOptional(),
   removedAt: columns.removedAt.exactOptional(),
 }) satisfies z.ZodType<NewLinkTypeRoute>;

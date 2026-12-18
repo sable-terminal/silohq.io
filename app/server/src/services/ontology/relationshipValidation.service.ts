@@ -20,6 +20,7 @@ import { readObject } from '../../contracts/connect-runtime/read.contract.ts';
 import { hashForEntityGraph } from '../../contracts/credential/entityHash.contract.ts';
 import type { RouteEnds } from '../../contracts/ontology/relationshipMap.contract.ts';
 import { probabilityAbove } from '../../utils/bayes.util.ts';
+import { toTarget, type KeyTransform } from '../../utils/keyFormat.util.ts';
 import { isAppError } from '../../utils/errors.util.ts';
 import type { Context, OntologyDeps } from './deps.service.ts';
 import { affinity, CREDIBILITY, MIN_CONTAINMENT, MIN_DISTINCT, READ_ROWS } from './linksAcross.service.ts';
@@ -86,6 +87,8 @@ export interface TestEnds extends PatternEnds {
   target: PatternEnds['target'] & { connectorVersion: string };
   /** The holder's low-cardinality fields its failures are examined by (CH-73). */
   groupFields?: readonly string[] | undefined;
+  /** CH-78: the key written differently on the two sides: each value is looked up as the target writes it. */
+  transform?: KeyTransform | undefined;
 }
 
 const label = (e: PatternEnds['holder']) => `${e.object}.${e.field}`;
@@ -356,9 +359,12 @@ export async function observe(deps: OntologyDeps, ctx: Context, ends: TestEnds):
   const { groupsOf, groupFields } = read;
   const values = spread(read.values, VALIDATION_VALUES);
   const complete = read.whole && read.values.length <= VALIDATION_VALUES;
+  // CH-78: each value as the target writes it; one that does not fit the holder's format is no key.
+  const looked = values.map((v) => (ends.transform === undefined ? v : toTarget(ends.transform, v)));
+  const lookups = [...new Set(looked.filter((v): v is string => v !== null))];
   const counts = new Map<string, number>();
-  for (let i = 0; i < values.length; i += LOOKUP_CHUNK) {
-    const chunk = values.slice(i, i + LOOKUP_CHUNK);
+  for (let i = 0; i < lookups.length; i += LOOKUP_CHUNK) {
+    const chunk = lookups.slice(i, i + LOOKUP_CHUNK);
     try {
       const out = await deps.services.call(readObject, {
         body: { connectionId: ends.target.connectionId, reason: 'query', step: { object: ends.target.object, fields: [ends.target.field], filters: [{ field: ends.target.field, op: 'in', value: chunk }], limit: chunk.length * 2 } },
@@ -373,8 +379,9 @@ export async function observe(deps: OntologyDeps, ctx: Context, ends: TestEnds):
     }
   }
   const hashed = values.length === 0 ? { keyVersionId: '', fingerprints: [] } : await fingerprintsOf(deps, ctx, values);
+  const countOf = (i: number) => (looked[i] === null ? 0 : counts.get(looked[i]!) ?? 0);
   const observations = values.map((v, i) => ({
-    fingerprint: hashed.fingerprints[i]!, held: (counts.get(v) ?? 0) > 0, ambiguous: (counts.get(v) ?? 0) > 1,
+    fingerprint: hashed.fingerprints[i]!, held: countOf(i) > 0, ambiguous: countOf(i) > 1,
     ...(groupFields.length === 0 ? {} : { groups: groupsOf.get(v) }),
   }));
   return {
@@ -386,6 +393,7 @@ export async function observe(deps: OntologyDeps, ctx: Context, ends: TestEnds):
     scope: {
       holder_connector_version: ends.holder.connectorVersion, target_connector_version: ends.target.connectorVersion,
       method: read.method, whole: read.whole, rows_read: read.rowsRead, distinct_read: read.values.length, values: values.length, read_at: new Date().toISOString(),
+      ...(ends.transform === undefined ? {} : { compare: 'transform' }),
     },
   };
 }

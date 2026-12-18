@@ -36,6 +36,7 @@ import { sha256 } from '../../utils/crypto.util.ts';
 import { currencyCode, moneyOf } from '../../utils/money.util.ts';
 import { AppError, isAppError } from '../../utils/errors.util.ts';
 import { uuidv7 } from '../../utils/id.util.ts';
+import { toHolder, toTarget } from '../../utils/keyFormat.util.ts';
 import { readableText } from '../../utils/readableText.util.ts';
 import { nameReferences } from './references.service.ts';
 import { isRefusal, type ContributingObjectView, type PropertyAccess } from '../planner/access.service.ts';
@@ -810,6 +811,30 @@ export class Run {
     return out;
   }
 
+  /**
+   * The keys an object holds for one side of a hop, as the referenced side writes them (CH-78): the holder's converted
+   * where the route's key is written differently, one that does not convert dropped; otherwise as read.
+   */
+  hopKeys(object: MergedObject, hop: HopProgram, side: 'from' | 'to'): Json[] {
+    const raw = side === 'from' ? this.keysOf(object, hop.fromSource, hop.fromField) : this.keysOf(object, hop.toSource, hop.toField);
+    const t = hop.keyTransform;
+    if (t === undefined || t.holder !== side) return raw;
+    return raw.flatMap((k) => {
+      const v = toTarget(t.transform, String(k));
+      return v === null ? [] : [v];
+    });
+  }
+
+  /** Keys as the side to be read by them writes them (CH-78): the holder's side reads the key converted back. */
+  keysFor(hop: HopProgram, side: 'from' | 'to', keys: Json[]): Json[] {
+    const t = hop.keyTransform;
+    if (t === undefined || t.holder !== side) return keys;
+    return [...new Set(keys.flatMap((k) => {
+      const v = toHolder(t.transform, String(k));
+      return v === null ? [] : [v];
+    }))];
+  }
+
   boundKeys(keys: Json[], hop: number): Json[] {
     const distinct = [...new Map(keys.map((k) => [String(k), k])).values()];
     const limit = this.program.bounds.keysPerHop;
@@ -830,7 +855,7 @@ export class Run {
     const fromHolds = holdsKey(hop, hop.fromSource);
     const byKey = new Map<string, MergedObject[]>();
     for (const o of toObjects) {
-      for (const k of this.keysOf(o, hop.toSource, hop.toField)) {
+      for (const k of this.hopKeys(o, hop, 'to')) {
         const list = byKey.get(String(k)) ?? [];
         if (!list.includes(o)) list.push(o);
         byKey.set(String(k), list);
@@ -841,7 +866,7 @@ export class Run {
       if (conditioned && fromHolds && !linkHolds(hop, linkValuesOn(hop, o))) {
         // The record holding the key does not meet the conditions: nothing is linked from it.
       } else {
-        for (const k of this.keysOf(o, hop.fromSource, hop.fromField)) {
+        for (const k of this.hopKeys(o, hop, 'from')) {
           for (const t of byKey.get(String(k)) ?? []) {
             if (linked.includes(t)) continue;
             if (conditioned && !fromHolds && !linkHolds(hop, linkValuesOn(hop, t))) continue;
@@ -982,7 +1007,7 @@ export class Run {
   /** The hidden hops from a node, followed for these objects (the object view's one object), then its linked computations. */
   async readHidden(node: NodeProgram, objects: MergedObject[]): Promise<MergedObject[]> {
     for (const hop of this.program.hops.filter((h) => h.hidden && h.from === node.node)) {
-      const keys = this.boundKeys(objects.flatMap((o) => this.keysOf(o, hop.fromSource, hop.fromField)), hop.index);
+      const keys = this.boundKeys(objects.flatMap((o) => this.hopKeys(o, hop, 'from')), hop.index);
       const target = this.program.nodes[hop.to]!;
       if (hop.junction !== undefined) {
         const pairs = keys.length === 0 ? [] : await this.readJunction(hop, keys);
@@ -990,7 +1015,7 @@ export class Run {
         const to = toKeys.length === 0 && target.mode === 'single_source' ? [] : await this.readNode(target, { source: hop.toSource, field: hop.toField, keys: toKeys });
         this.pairThrough(hop.index, objects, to, pairs);
       } else {
-        const to = keys.length === 0 && target.mode === 'single_source' ? [] : await this.readNode(target, { source: hop.toSource, field: hop.toField, keys });
+        const to = keys.length === 0 && target.mode === 'single_source' ? [] : await this.readNode(target, { source: hop.toSource, field: hop.toField, keys: this.keysFor(hop, 'to', keys) });
         this.pair(hop.index, objects, to);
       }
     }
@@ -1039,8 +1064,8 @@ export class Run {
       this.population[leading[0]!.to] = await this.readNode(nodes[leading[0]!.to]!);
       for (const hop of leading) {
         const to = this.population[hop.to]!;
-        const keys = this.boundKeys(to.flatMap((o) => this.keysOf(o, hop.toSource, hop.toField)), hop.index);
-        const from = keys.length === 0 ? [] : await this.readNode(nodes[hop.from]!, { source: hop.fromSource, field: hop.fromField, keys });
+        const keys = this.boundKeys(to.flatMap((o) => this.hopKeys(o, hop, 'to')), hop.index);
+        const from = keys.length === 0 ? [] : await this.readNode(nodes[hop.from]!, { source: hop.fromSource, field: hop.fromField, keys: this.keysFor(hop, 'from', keys) });
         this.population[hop.from] = from;
         this.pair(hop.index, from, to);
       }
@@ -1052,7 +1077,7 @@ export class Run {
     for (const hop of hops) {
       if (leadingIndexes.has(hop.index)) continue;
       const from = this.population[hop.from]!;
-      const keys = this.boundKeys(from.flatMap((o) => this.keysOf(o, hop.fromSource, hop.fromField)), hop.index);
+      const keys = this.boundKeys(from.flatMap((o) => this.hopKeys(o, hop, 'from')), hop.index);
       const target = nodes[hop.to]!;
       if (hop.junction !== undefined) {
         // Through the junction (21.8): its pairs for the from side's keys, then the to side by the keys they name.
@@ -1065,7 +1090,7 @@ export class Run {
         continue;
       }
       const to = keys.length === 0 && target.mode === 'single_source' ? []
-        : await this.readNode(target, { source: hop.toSource, field: hop.toField, keys });
+        : await this.readNode(target, { source: hop.toSource, field: hop.toField, keys: this.keysFor(hop, 'to', keys) });
       this.population[hop.to] = to;
       this.pair(hop.index, from, to);
     }

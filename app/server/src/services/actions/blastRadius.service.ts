@@ -29,6 +29,7 @@ import type { Manifest } from '../../contracts/connect/manifest.contract.ts';
 import { readObject } from '../../contracts/connect-runtime/read.contract.ts';
 import type { OntologyManifest } from '../../contracts/ontology/manifest.contract.ts';
 import { isAppError } from '../../utils/errors.util.ts';
+import { toHolder, type KeyTransform } from '../../utils/keyFormat.util.ts';
 import { callOptions, readConnections, type ConnectionWithManifest, type Context, type WriteBackDeps } from './deps.service.ts';
 import { objectIdentity, type PlannedTarget } from './store.service.ts';
 
@@ -69,7 +70,12 @@ interface Relationship {
   repointable: boolean;
   linkTypeId: string | null;
   dependentTypeId: string | null;
+  /** CH-78: the key written differently where it is held: the referenced key converts before its holders are read. */
+  keyTransform?: KeyTransform | undefined;
 }
+
+/** A referenced key as its holders write it (CH-78); null where it does not convert. */
+const heldAs = (transform: KeyTransform | undefined, key: unknown): unknown => (transform === undefined ? key : toHolder(transform, String(key)));
 
 /** What references `object` on the connection: declared foreign keys, then the ontology's same-connection link routes. */
 export function relationshipsInto(connection: ConnectionWithManifest, object: string, ontology: OntologyManifest | null, objectTypeId: string | null)
@@ -86,6 +92,7 @@ export function relationshipsInto(connection: ConnectionWithManifest, object: st
           connectionId: route.connectionId, holderObject: route.sourceObject, holderField: route.foreignKeyField, referencedField: route.referencedField,
           via: link.apiName, cascade: holder?.relationships.find((r) => r.field === route.foreignKeyField)?.onDelete === 'cascade',
           repointable: holder?.writes?.update !== undefined, linkTypeId: link.id, dependentTypeId: link.toTypeId,
+          ...(route.keyTransform === undefined ? {} : { keyTransform: route.keyTransform }),
         });
       }
     }
@@ -181,8 +188,10 @@ export async function walkBlastRadius(deps: WriteBackDeps, ctx: Context, input: 
         const counterparts = await readRows(route.connectionId, counterpart.sourceObject, match.to!, match.value);
         if (counterparts === 'bounded') { unfollowable(); continue; }
         for (const found of counterparts.slice(0, bounds.perRelationship)) {
-          const held = found[route.referencedField];
-          if (held === undefined || held === null) continue;
+          const referenced = found[route.referencedField];
+          if (referenced === undefined || referenced === null) continue;
+          const held = heldAs(route.keyTransform, referenced);
+          if (held === null) continue;
           let dependants = await readRows(route.connectionId, route.sourceObject, route.foreignKeyField, held);
           if (dependants === 'bounded') { unfollowable(); continue; }
           if (dependants.length > bounds.perRelationship) {
@@ -221,7 +230,8 @@ export async function walkBlastRadius(deps: WriteBackDeps, ctx: Context, input: 
         const tally = perRelationship.get(`${link.apiName}:x`) ?? { via: link.apiName, kind, connectionId: route.connectionId, sourceObject: route.sourceObject, count: 0, bounded: false };
         perRelationship.set(`${link.apiName}:x`, tally);
         const unfollowable = () => { tally.bounded = true; bound(1); };
-        const key = route.referencedField === identifier ? item.reference : item.values[route.referencedField];
+        const referenced = route.referencedField === identifier ? item.reference : item.values[route.referencedField];
+        const key = referenced === undefined || referenced === null ? referenced : heldAs(route.keyTransform, referenced);
         if (key === undefined || key === null) { unfollowable(); continue; }
         const there = await connectionOf(route.connectionId);
         const holder = there?.manifest.objects.find((o) => o.name === route.sourceObject);
@@ -275,7 +285,8 @@ export async function walkBlastRadius(deps: WriteBackDeps, ctx: Context, input: 
         .filter((r) => item.changedFields === null || item.changedFields.includes(r.referencedField));
       for (const r of relationships) {
         if (rows.length >= bounds.total) { bound(hop); break; }
-        const key = r.referencedField === identifier ? item.reference : item.values[r.referencedField];
+        const referenced = r.referencedField === identifier ? item.reference : item.values[r.referencedField];
+        const key = referenced === undefined || referenced === null ? referenced : heldAs(r.keyTransform, referenced);
         if (key === undefined || key === null) continue;
         const kind: BlastKind = item.changedFields !== null ? 'broken_relationship' : r.cascade ? 'cascading_delete' : r.linkTypeId !== null ? 'ontology_link' : 'dependent_record';
         const holder = connection.manifest.objects.find((o) => o.name === r.holderObject);

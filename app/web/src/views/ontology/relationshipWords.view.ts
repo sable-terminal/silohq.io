@@ -28,3 +28,21 @@ export const OUTCOME_WORDS: Record<string, string> = {
   supports: 'suggested it', pass: 'it holds', fail: 'it did not hold', insufficient: 'not enough to tell', confirmed: 'confirmed', rejected: 'rejected',
 };
 
+/**
+ * How the key is written on each side, where it differs (C.H.A.O.S, CH-78), in plain words; null where it is written the
+ * same way (pure). Silo converts it; the person only needs to know it does.
+ */
+export function keyWrittenAs(pattern: Pick<Pattern, 'keyTransform' | 'holder' | 'target'>): string | null {
+  const t = pattern.keyTransform;
+  if (t === null || t === undefined) return null;
+  if (t.kind === 'case') {
+    return `The key is in ${t.holder} case in ${pattern.holder.object} and ${t.target} case in ${pattern.target.object}. Silo converts it.`;
+  }
+  type Format = Extract<NonNullable<Pattern['keyTransform']>, { kind: 'numbered' }>['holder'];
+  const side = (f: Format) => {
+    const number = f.width > 0 ? `${f.width} digits` : 'a plain number';
+    return (f.prefix === '' ? number : `"${f.prefix}" followed by ${number}`)
+      + (f.suffix === '' ? '' : ` then "${f.suffix}"`) + (f.check === null ? '' : ' and a check digit');
+  };
+  return `The key is written differently: ${side(t.holder)} in ${pattern.holder.object}, ${side(t.target)} in ${pattern.target.object}. Silo converts it.`;
+}

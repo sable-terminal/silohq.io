@@ -305,6 +305,11 @@ export async function resolveLinkType(def: Omit<LinkTypeDefinition, 'expectedHea
         throw refuse('ontology.route_not_declared', 'the connection declares no such foreign key; a person may declare it instead', { position });
       }
     }
+    // CH-78: a key written differently on the two sides converts on a found or declared-by-a-person route, never on a
+    // key the source declares (it is the source's own) or through a junction.
+    if (r.keyTransform !== undefined && (r.origin === 'declared_fk' || r.junctionObject !== undefined)) {
+      throw refuse('ontology.route_key_transform', 'a key converts only on a route found from the values or declared by a person, read directly', { position });
+    }
     const key = routeKey({ ...r, junctionObject: r.junctionObject ?? null });
     const kept = before?.routes.find((q) => q.position === position && routeKey(q) === key && q.origin === r.origin);
     routes.push({
@@ -312,6 +317,7 @@ export async function resolveLinkType(def: Omit<LinkTypeDefinition, 'expectedHea
       referencedField: r.referencedField, junctionObject: r.junctionObject ?? null,
       ...(r.referencedConnectionId === undefined ? {} : { referencedConnectionId: r.referencedConnectionId, referencedObject: r.referencedObject! }),
       origin: r.origin,
+      ...(r.keyTransform === undefined ? {} : { keyTransform: r.keyTransform }),
     });
   }
   if (def.defaultRoute !== undefined && def.defaultRoute >= routes.length) {

@@ -42,6 +42,7 @@ import { recordDiscovered, type Discovered } from './relationshipMap.service.ts'
 import { readMeanings, type Meaning } from './meanings.service.ts';
 import { findOverlaps, joined, type OverlapFinding } from './overlap.service.ts';
 import { profileObjects, profileView, type ProfileView } from './profiles.service.ts';
+import { transformShape } from '../../utils/keyFormat.util.ts';
 import { nameFor, type TemplateMatch } from './templates.service.ts';
 import { createSourceSchemas, PROPOSED_TYPE, type SourceObject, type SourceSchema } from './sourceSchema.service.ts';
 import { commit, readContent, versionToView, type Write } from './store.service.ts';
@@ -357,6 +358,7 @@ function acrossDecisions(findings: readonly AcrossFinding[], source: SourceSchem
       routes: [{
         connectionId: f.holder.connectionId, sourceObject: f.holder.object, foreignKeyField: f.holder.field, referencedField: f.target.field,
         ...(across ? { referencedConnectionId: f.target.connectionId, referencedObject: f.target.object } : {}), origin: 'inferred',
+        ...(f.transform === undefined ? {} : { keyTransform: f.transform }),
       }],
       defaultRoute: 0,
     };
@@ -364,7 +366,7 @@ function acrossDecisions(findings: readonly AcrossFinding[], source: SourceSchem
     return [{
       id: uuidv7(), kind: 'link_type' as const, apiName: freeName(snake(`${target.apiName}_${holder.apiName}`), taken), confidence: f.confidence,
       evidence: [{ source: 'overlap' as const, detail: `${f.contained} of ${f.distinct} distinct ${f.holder.object}.${f.holder.field} values${across ? ` in ${f.holder.system}` : ''} are `
-        + `${f.target.object} ${key}${across ? ` in ${f.target.system}` : ''}${f.affinity ? ', and the field is named for it' : ''}. `
+        + `${f.target.object} ${key}${across ? ` in ${f.target.system}` : ''}${f.transform === undefined ? '' : ` once converted (${transformShape(f.transform)})`}${f.affinity ? ', and the field is named for it' : ''}. `
         + (across ? 'Inferred from the values: no system declares a key into another.' : 'Inferred from the values: the system declares no key between them.') }],
       status: 'undecided' as const, definition,
     }];
@@ -518,8 +520,10 @@ export async function startDerivation(deps: OntologyDeps, ctx: Context, connecti
         target: { connectionId: f.target.connectionId, object: f.target.object, field: f.target.field },
       },
       origin: 'value_overlap', state: f.confidence >= AUTO_CONFIDENT ? 'inferred' : 'discovered', confidence: f.confidence,
-      statement: `${f.contained} of ${f.distinct} distinct ${f.holder.object}.${f.holder.field} values are ${f.target.object}.${f.target.field} keys`,
+      statement: `${f.contained} of ${f.distinct} distinct ${f.holder.object}.${f.holder.field} values are ${f.target.object}.${f.target.field} keys`
+        + (f.transform === undefined ? '' : `, once converted (${transformShape(f.transform)})`),
       values: f.observed,
+      ...(f.transform === undefined ? {} : { transform: f.transform }),
     })),
     ...derived.named,
   ]);

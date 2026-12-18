@@ -46,6 +46,7 @@
 import { z } from 'zod';
 import { FILTER_OPS } from '../connect/manifest.contract.ts';
 import { defineContract } from '../endpoint.contract.ts';
+import { keyTransformSchema } from '../ontology/manifest.contract.ts';
 
 export const PLAN_SCHEMA_VERSION = '1';
 
@@ -299,6 +300,8 @@ export const planFoundLink = z.strictObject({
   route: z.strictObject({
     connectionId: z.uuid(), sourceObject: z.string().min(1).max(500), foreignKeyField: z.string().min(1).max(500),
     referencedConnectionId: z.uuid(), referencedObject: z.string().min(1).max(500), referencedField: z.string().min(1).max(500),
+    /** CH-78: the key written differently on the two sides, as the map learned it; the map refuses any other. */
+    keyTransform: keyTransformSchema.optional(),
   }),
 });
 export type PlanFoundLink = z.infer<typeof planFoundLink>;

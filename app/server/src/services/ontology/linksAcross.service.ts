@@ -18,11 +18,15 @@
 //     codes cannot coincide by chance; distinctive but unnamed, a person confirms it.
 //   - Whole numbers fall in any run of record numbers, so a column of them counts only where its name says what it
 //     refers to (affinity: the same field name, the same name less _code/_no/_id, or the other object's name in it).
+//   - C.H.A.O.S (CH-78, ENG-641): where the values are not the keys as written, the keys written differently: a prefix
+//     or suffix added or dropped, zero padding, a check digit, case (utils/keyFormat.util.ts), learned from both sides'
+//     values and judged by the same rule from ten or more values. The transform goes on the route.
 // Affinity also raises confidence; without it a small set is left for a person. Values live only in this process's
 // memory for the derivation, as for overlap and inferred links; only counts reach the proposal.
 
 import { readObject } from '../../contracts/connect-runtime/read.contract.ts';
 import { probabilityAbove } from '../../utils/bayes.util.ts';
+import { bareNumber, candidateTransforms, toTarget, type KeyTransform } from '../../utils/keyFormat.util.ts';
 import { isAppError } from '../../utils/errors.util.ts';
 import type { Context, OntologyDeps } from './deps.service.ts';
 import type { ProfileView } from './profiles.service.ts';
@@ -50,6 +54,8 @@ export interface AcrossFinding {
   affinity: boolean;
   /** Every value the holder read was different: one record each side. */
   oneToOne: boolean;
+  /** CH-78: the key written differently on the two sides, as the values showed; absent, written the same way. */
+  transform?: KeyTransform | undefined;
   /**
    * C.H.A.O.S (D441): each distinct value read, and whether the other's keys held it, for the map to fingerprint and
    * drop. In this process's memory only, like every value here.
@@ -85,6 +91,30 @@ export function judgeAcross(values: readonly string[], keys: ReadonlySet<string>
   if (named) return { contained, distinct, confidence: AFFINITY_CONFIDENCE };
   const distinctive = distinct >= 2 && values.every((v) => v.length >= 3 && /[A-Za-z]/.test(v));
   return distinctive ? { contained, distinct, confidence: SMALL_SET_CONFIDENCE } : undefined;
+}
+
+/**
+ * C.H.A.O.S (CH-78, ENG-641): the judgement on a holder field whose values are the target's keys written differently
+ * (pure). Each candidate transform (utils/keyFormat.util.ts) converts the values; the one finding the most keys is
+ * judged by the same rule as an exact match, from ten or more values (a format on fewer could be chance). A side that
+ * writes bare numbers counts only where the field is named for the key, as whole numbers do in an exact match.
+ */
+export function judgeTransformed(values: readonly string[], keys: readonly string[], keySet: ReadonlySet<string>, named: boolean)
+  : { contained: number; distinct: number; confidence: number; transform: KeyTransform; mapped: (string | null)[] } | undefined {
+  const distinct = values.length;
+  if (distinct < MIN_DISTINCT || keySet.size === 0) return undefined;
+  let best: { transform: KeyTransform; mapped: (string | null)[]; contained: number } | undefined;
+  for (const transform of candidateTransforms(values, keys, MIN_CONTAINMENT)) {
+    if (transform.kind === 'numbered' && (bareNumber(transform.holder) || bareNumber(transform.target)) && !named) continue;
+    const mapped = values.map((v) => toTarget(transform, v));
+    const contained = mapped.filter((m) => m !== null && keySet.has(m)).length;
+    if (best === undefined || contained > best.contained) best = { transform, mapped, contained };
+  }
+  if (best === undefined) return undefined;
+  const probability = probabilityAbove(MIN_CONTAINMENT, best.contained, distinct);
+  if (probability < CREDIBILITY) return undefined;
+  const round = (n: number) => Math.round(Math.min(0.99, n) * 10_000) / 10_000;
+  return { contained: best.contained, distinct, confidence: round(named ? Math.max(probability, AFFINITY_CONFIDENCE) : probability * 0.95), transform: best.transform, mapped: best.mapped };
 }
 
 /** The keys of an object: its identifier, fields it declares unique, and fields profiled with every value different. */
@@ -164,20 +194,28 @@ export async function findLinksAcross(deps: OntologyDeps, ctx: Context, source: 
         const matches: AcrossFinding[] = [];
         for (const t of targetKeys) {
           if (t.s.connectionId === holders.connectionId && t.o.name === h.name) continue;
-          if (typeOf(h, field) !== typeOf(t.o, t.field)) continue;
+          // The same type for an exact match; a number held against a code (204 against PN-00204) only converted.
+          const sameType = typeOf(h, field) === typeOf(t.o, t.field);
           const keys = (await read(t.s, t.o, [t.field]))?.get(t.field);
           if (keys === undefined) continue;
           const named = affinity(field, t.o.name, t.field);
           const keySet = new Set(keys);
-          const judged = judgeAcross(vs, keySet, named);
+          const exact = sameType ? judgeAcross(vs, keySet, named) : undefined;
+          // CH-78: where the values are not the keys as written, the keys written differently.
+          const converted = exact === undefined ? judgeTransformed(vs, keys, keySet, named) : undefined;
+          const judged = exact ?? converted;
           if (judged === undefined) continue;
           const holderProfile = profiles.get(holders.connectionId)?.get(h.name)?.get(field);
           matches.push({
             holder: { connectionId: holders.connectionId, object: h.name, field, system: holders.connectionName },
             target: { connectionId: t.s.connectionId, object: t.o.name, field: t.field, system: t.s.connectionName, kind: t.kind },
-            ...judged, affinity: named,
+            contained: judged.contained, distinct: judged.distinct, confidence: judged.confidence, affinity: named,
             oneToOne: holderProfile !== undefined && holderProfile.distinctCount !== null && holderProfile.distinctCount === holderProfile.rowCount - holderProfile.nullCount,
-            observed: vs.map((value) => ({ value, held: keySet.has(value) })),
+            ...(converted === undefined ? {} : { transform: converted.transform }),
+            observed: vs.map((value, i) => {
+              const looked = converted === undefined ? value : converted.mapped[i];
+              return { value, held: looked !== null && looked !== undefined && keySet.has(looked) };
+            }),
           });
         }
         // A key's home before a copy of it: an identifier or declared key, where there is one, over fields merely seen unique.

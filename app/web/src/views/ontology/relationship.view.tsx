@@ -13,7 +13,7 @@ import { ErrorMessage, ErrorState, Loading } from '../../components/states.compo
 import { useToast } from '../../components/toast.component.tsx';
 import { useMutation, useQuery } from '../../data/query.data.ts';
 import { formatRelative } from '../../utils/format.util.ts';
-import { checkedOf, KIND_WORDS, OUTCOME_WORDS } from './relationshipWords.view.ts';
+import { checkedOf, keyWrittenAs, KIND_WORDS, OUTCOME_WORDS } from './relationshipWords.view.ts';
 import styles from './ontology.view.module.css';
 
 const USED_BY_WORDS: Record<string, string> = {
@@ -41,6 +41,7 @@ export function RelationshipPanel({ patternId, title, onClose }: { patternId: st
         <div className={styles.stack}>
           <p><Badge tone={checked.tone}>{checked.label}</Badge> <span className={styles.muted}>{checked.detail}</span></p>
           <p className={styles.mono}>{p.holder.object}.{p.holder.field} → {p.target.object}.{p.target.field}</p>
+          {keyWrittenAs(p) === null ? null : <p className={styles.muted}>{keyWrittenAs(p)}</p>}
           {p.tested > 0 ? <p className={styles.muted}>{p.matched} of {p.tested} values checked so far are keys of {p.target.object}.</p> : null}
           <ul className={styles.plainList}>
             {read.data!.evidence.map((e) => (

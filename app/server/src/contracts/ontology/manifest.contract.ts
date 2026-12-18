@@ -180,6 +180,21 @@ export const objectTypeView = z.object({
 });
 export type ObjectTypeView = z.infer<typeof objectTypeView>;
 
+const numberedFormat = z.strictObject({
+  prefix: z.string().max(40),
+  suffix: z.string().max(40),
+  width: z.int().min(0).max(40),
+  check: z.enum(['gs1', 'luhn']).nullable(),
+});
+/**
+ * C.H.A.O.S (CH-78, ENG-641): the same key written differently on the two sides of a route, learned from the values
+ * (utils/keyFormat.util.ts). Absent: the key is written the same way on both sides.
+ */
+export const keyTransformSchema = z.discriminatedUnion('kind', [
+  z.strictObject({ kind: z.literal('numbered'), holder: numberedFormat, target: numberedFormat }),
+  z.strictObject({ kind: z.literal('case'), holder: z.enum(['upper', 'lower']), target: z.enum(['upper', 'lower']) }),
+]);
+
 export const linkRouteView = z.object({
   id: z.uuid(),
   position: z.int().min(0),
@@ -192,6 +207,8 @@ export const linkRouteView = z.object({
   referencedConnectionId: z.uuid().nullable().optional(),
   referencedObject: z.string().nullable().optional(),
   origin: z.enum(['declared_fk', 'person_declared', 'inferred']),
+  /** How the key held converts to the key the other side identifies records by (CH-78); absent, it is the same. */
+  keyTransform: keyTransformSchema.optional(),
 });
 
 /**

@@ -45,6 +45,7 @@ function linkDefinitionOf(id: string, content: Content): LinkTypeDefinition | un
       ...(r.referencedConnectionId == null ? {} : { referencedConnectionId: r.referencedConnectionId }),
       ...(r.referencedObject == null ? {} : { referencedObject: r.referencedObject }),
       origin: r.origin,
+      ...(r.keyTransform === undefined ? {} : { keyTransform: r.keyTransform }),
     })),
     ...(l.defaultRouteId === null || !position.has(l.defaultRouteId) ? {} : { defaultRoute: position.get(l.defaultRouteId)! }),
     ...(l.properties === undefined ? {} : {
