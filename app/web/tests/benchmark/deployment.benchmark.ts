@@ -1,0 +1,426 @@
+// The deployment test (C.H.A.O.S stage 11, ENG-647; CH-107 and CH-108): connect and verify 100 different systems and
+// produce a useful initial map within five hours, with credentials and source access prepared in advance. Against a
+// running Silo (`npm run try`, default http://localhost:4100), in a benchmark organisation of its own:
+//
+//   1. Serves Corvanne Group's 100 synthetic systems (deploymentCompany.benchmark.ts) on this machine.
+//   2. Connects each as a person with prepared credentials does: its address and token, one step; Silo does the rest
+//      (probe, conformance tests, confirm, activate, types). Each system is timed, and a failing step is named.
+//   3. Waits for the map's background tests to settle (nothing changes for five minutes), or for the five hours to end.
+//   4. Reports against CH-108's definitions, which are fixed before the test (docs/siloChaos.doc.md, stage 11; Proposed
+//      until Tommy confirms them): failed systems, human work, time reading and time mapping, links not yet validated,
+//      and where every join a person would draw and every planted trap stands.
+//
+// It spends no AI tokens: Silo's setup questions (a model suggests names) are not asked, and the connectors are given,
+// not written by Silo (D428 writes them with a model: a paid run, asked for first).
+//
+//   node tests/benchmark/deployment.benchmark.ts [--org bench-56] [--systems 100] [--hours 5] [--origin http://localhost:4100]
+//
+// Results go to tests/tryData.local/benchmark/ as JSON and Markdown.
+
+import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { createServer, type Server } from 'node:http';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { deploymentCompany, placeKey, type Deployment, type DeploymentSystem } from './deploymentCompany.benchmark.ts';
+import { ACCOUNTS, OUT, Silo, USED, type Account } from './run.benchmark.ts';
+
+type Json = any; // eslint-disable-line @typescript-eslint/no-explicit-any
+
+const arg = (name: string): string | undefined => {
+  const i = process.argv.indexOf(`--${name}`);
+  return i < 0 ? undefined : process.argv[i + 1];
+};
+const PORT = Number(process.env['SILO_DEPLOYMENT_PORT'] ?? 21961);
+const PREFIX = '/corvanne';
+const tokenOf = (system: string): string => `deployment-${system}-token`;
+const HOURS = Number(arg('hours') ?? 5);
+/** The map has settled when nothing on it changes for this long. */
+const QUIET_MS = 5 * 60_000;
+const POLL_MS = 30_000;
+const seconds = (ms: number) => Math.round(ms / 1000);
+
+// ------------------------------------------------------------------------------------------------------ the systems
+
+function serve(d: Deployment): Promise<Server> {
+  const bodies = new Map<string, string>();
+  for (const s of d.systems) for (const t of s.tables) bodies.set(`${PREFIX}/${s.key}/${t.table}`, JSON.stringify(t.rows));
+  const systems = new Set(d.systems.map((s) => s.key));
+  const server = createServer((req, res) => {
+    const url = new URL(req.url ?? '/', 'http://localhost');
+    const system = url.pathname.split('/').at(-2);
+    const send = (status: number, body: string) => { res.writeHead(status, { 'content-type': 'application/json' }); res.end(body); };
+    if (system === undefined || !systems.has(system)) return send(404, '{"error":"no such system"}');
+    if (req.headers.authorization !== `Bearer ${tokenOf(system)}`) return send(401, '{"error":"unauthorised"}');
+    const body = bodies.get(url.pathname);
+    return body === undefined ? send(404, '{"error":"no such table"}') : send(200, body);
+  });
+  return new Promise((resolve, reject) => {
+    server.once('error', reject);
+    server.listen(PORT, '127.0.0.1', () => resolve(server));
+  });
+}
+
+/** The connector a system is connected with: its tables, fields and keys, as its database describes itself. */
+function manifestOf(s: DeploymentSystem): Record<string, unknown> {
+  return {
+    schemaVersion: '1',
+    identity: { name: s.name, provider: s.name, version: '1.0.0' },
+    transport: { viaAgent: false, baseUrl: `http://127.0.0.1:${PORT}${PREFIX}/${s.key}` },
+    protocol: { kind: 'rest' },
+    params: [],
+    auth: { strategy: 'bearer', fields: [{ name: 'token', kind: 'secret', label: 'API token', role: 'token' }] },
+    objects: s.tables.map((t) => ({
+      name: t.table.toLowerCase(),
+      identifier: [t.key.toLowerCase()],
+      fields: t.columns.map(([column, type]) => ({ name: column.toLowerCase(), type, path: column, nullable: false })),
+      source: { kind: 'rest', request: { method: 'GET', path: `/${t.table}` }, records: { jsonata: '$' } },
+      relationships: [],
+    })),
+  };
+}
+
+// ------------------------------------------------------------------------------------------------------ connecting
+
+interface Connected {
+  system: string; name: string; connectionId: string | null;
+  /** CH-108 (Proposed definition): every one of Silo's steps succeeded with only the address and token given. */
+  verified: boolean; failedAt: string | null; why: string | null;
+  tests: string; leftForReview: number;
+  /** It got through Silo's connection steps to active (so its types can be judged apart: definition 1). */
+  activated: boolean;
+  /** Silo's connection steps: connector, connection, probe, conformance tests, confirm, activate. */
+  connectSeconds: number;
+  /** Making its types: reading its values for profiles and fingerprints, and finding candidate links to what is already connected. */
+  readSeconds: number;
+  tables: number; typed: number;
+}
+
+async function owningScope(silo: Silo): Promise<string> {
+  const scopes = await silo.must('scopes', 'GET', '/v1/session/permitted-scopes?permission=connection.create');
+  const list: Json[] = Array.isArray(scopes) ? scopes : scopes.scopes ?? scopes.items ?? [];
+  let scope = list.find((s: Json) => s.parentId === null || s.parentScopeId === null) ?? list[0];
+  if (scope === undefined) {
+    const types = await silo.must('scope types', 'GET', '/v1/admin/scope-types');
+    const typeId = types.scopeTypes?.[0]?.id ?? (await silo.must('scope type', 'POST', '/v1/admin/scope-types', { name: 'Team' })).id;
+    scope = await silo.must('scope', 'POST', '/v1/admin/scopes', { name: 'Operations', scopeTypeId: typeId });
+  }
+  return scope.id ?? scope.scopeId;
+}
+
+async function connectOne(silo: Silo, s: DeploymentSystem, scopeId: string): Promise<Connected> {
+  const out: Connected = { system: s.key, name: s.name, connectionId: null, verified: false, failedAt: null, why: null, tests: 'not run', leftForReview: 0, activated: false, connectSeconds: 0, readSeconds: 0, tables: s.tables.length, typed: 0 };
+  let step = 'connector';
+  const began = Date.now();
+  try {
+    const connector = await silo.must(step, 'POST', '/v1/connect/connectors', { slug: `corvanne-${s.key}`, name: s.name, provider: s.name, sourceRoute: 'visual' });
+    step = 'connector version';
+    await silo.must(step, 'POST', `/v1/connect/connectors/${connector.id}/versions`, { document: manifestOf(s) });
+    step = 'connection';
+    let c = await silo.must(step, 'POST', '/v1/connect/connections', { connectorId: connector.id, name: s.name, owningScopeId: scopeId });
+    out.connectionId = c.id;
+    step = 'credentials';
+    await silo.must(step, 'POST', `/v1/connect/connections/${c.id}/secrets`, { values: { token: tokenOf(s.key) } });
+    step = 'probe';
+    c = await silo.must(step, 'POST', `/v1/connect/connections/${c.id}/status`, { move: 'probe', version: c.version });
+    step = 'conformance tests';
+    const run = await silo.must(step, 'POST', '/v1/connect/conformance-runs', { connectionId: c.id, classes: ['read', 'pagination', 'filter_pushdown', 'error'], trigger: 'manual' });
+    let done: Json;
+    for (let i = 0; i < 300; i++) {
+      done = (await silo.call('GET', `/v1/connect/conformance-runs/${run.id}`)).body;
+      if (done?.completedAt) break;
+      await new Promise((r) => setTimeout(r, 1000));
+    }
+    const failed = (done?.tests ?? []).filter((t: Json) => t.outcome === 'failed').map((t: Json) => t.name ?? t.testId ?? t.class);
+    out.tests = done?.completedAt === undefined || done?.completedAt === null ? 'did not finish' : failed.length === 0 ? 'passed' : `failed: ${failed.join(', ')}`;
+    if (out.tests !== 'passed') { out.failedAt = step; out.why = out.tests; }
+    step = 'confirm';
+    c = await silo.must(step, 'POST', `/v1/connect/connections/${c.id}/status`, { move: 'confirm', version: c.version });
+    step = 'activate';
+    c = await silo.must(step, 'POST', `/v1/connect/connections/${c.id}/status`, { move: 'activate', version: c.version });
+    out.activated = true;
+    out.connectSeconds = seconds(Date.now() - began);
+    step = 'types';
+    const reading = Date.now();
+    const derived = await silo.call('POST', '/v1/ontology/automatic-derivations', { connectionId: c.id }, 1_800_000);
+    out.readSeconds = seconds(Date.now() - reading);
+    if (derived.status >= 300) throw new Error(`${derived.status} ${JSON.stringify(derived.body).slice(0, 300)}`);
+    out.leftForReview = derived.body?.followUpProposalId || derived.body?.outcome === 'awaiting_review' ? 1 : 0;
+    out.verified = out.failedAt === null;
+  } catch (e) {
+    if (out.connectSeconds === 0) out.connectSeconds = seconds(Date.now() - began);
+    out.failedAt ??= step;
+    out.why ??= (e as Error).message.slice(0, 400);
+  }
+  return out;
+}
+
+// ------------------------------------------------------------------------------------------------------ the map
+
+async function patternsOf(silo: Silo, connectionIds: string[]): Promise<Json[]> {
+  const byId = new Map<string, Json>();
+  for (const id of connectionIds) {
+    const r = await silo.call('GET', `/v1/ontology/relationships?connectionId=${id}&limit=500`);
+    if (r.status < 300) for (const p of r.body.patterns as Json[]) byId.set(p.id, p);
+  }
+  return [...byId.values()];
+}
+
+const pendingOf = (patterns: Json[]) => patterns.filter((p) => (p.state === 'discovered' || p.state === 'inferred') && !p.stale && p.origin !== 'declared_key');
+
+interface Settled { patterns: Json[]; settled: boolean; mappingSeconds: number }
+
+/** Waits until nothing on the map changes for five minutes, or the deadline. */
+async function settle(silo: Silo, connectionIds: string[], deadline: number): Promise<Settled> {
+  const began = Date.now();
+  let patterns: Json[] = [];
+  let last = '';
+  let changedAt = Date.now();
+  for (;;) {
+    patterns = await patternsOf(silo, connectionIds);
+    const signature = patterns.map((p) => `${p.id}:${p.state}:${p.stale}`).sort().join(',');
+    if (signature !== last) {
+      last = signature;
+      changedAt = Date.now();
+      const by = (s: string) => patterns.filter((p) => p.state === s).length;
+      console.log(`  ${new Date().toISOString().slice(11, 19)} the map: ${patterns.length} links; ${by('validated')} validated, ${by('confirmed')} confirmed, ${by('rejected')} rejected, ${pendingOf(patterns).length} not yet tested`);
+    }
+    if (pendingOf(patterns).length === 0) return { patterns, settled: true, mappingSeconds: seconds(Date.now() - began) };
+    if (Date.now() - changedAt >= QUIET_MS) return { patterns, settled: true, mappingSeconds: seconds(changedAt - began) };
+    if (Date.now() >= deadline) return { patterns, settled: false, mappingSeconds: seconds(Date.now() - began) };
+    await new Promise((r) => setTimeout(r, POLL_MS));
+  }
+}
+
+interface MapScore {
+  links: number;
+  /** Every join a person would draw, and where it stands. */
+  joins: { total: number; proven: number; waitingForAPerson: number; candidates: number; rejected: number; missed: number; byNaming: Record<string, { total: number; proven: number; missed: number }> };
+  /** The joins not found, each with the share of its field's distinct values that name no record. */
+  missedList: { join: string; named: string; unmatched: string }[];
+  wrong: { usedAsFact: number; waitingForAPerson: number; candidates: number; rejected: number; usedAsFactList: string[] };
+  /** Links between two fields that hold the same master's key (two systems' part numbers): they join the right records, not wrong. */
+  sameKey: { usedAsFact: number; other: number };
+  traps: { trap: string; state: string }[];
+  /** CH-108: links not yet validated. */
+  notYetValidated: { link: string; truth: 'true' | 'same key' | 'wrong'; state: string }[];
+  /** Systems that hold a true link to another and have no link on the map for any of them (definition 3). */
+  unplaced: string[];
+}
+
+function score(d: Deployment, connected: Connected[], patterns: Json[]): MapScore {
+  const systemOf = new Map(connected.filter((c) => c.connectionId !== null).map((c) => [c.connectionId!, c.system]));
+  const place = (e: Json) => `${systemOf.get(e.connectionId) ?? '?'}.${String(e.object).toLowerCase()}.${String(e.field).toLowerCase()}`;
+  const link = (p: Json) => `${place(p.holder)}|${place(p.target)}`;
+  const truth = new Set(d.joins.flatMap((j) => [`${placeKey(j.from)}|${placeKey(j.to)}`, `${placeKey(j.to)}|${placeKey(j.from)}`]));
+  const found = patterns.filter((p) => p.origin !== 'declared_key' && p.origin !== 'person_declared');
+  const isTrue = (p: Json) => truth.has(link(p));
+  const isSameKey = (p: Json) => {
+    if (isTrue(p)) return false;
+    const a = d.familyOf.get(place(p.holder));
+    return a !== undefined && !a.startsWith('trap:') && a === d.familyOf.get(place(p.target));
+  };
+  const isWrong = (p: Json) => !isTrue(p) && !isSameKey(p);
+  // Stage 6: a validated link is fact only once its meaning is established.
+  const meant = (p: Json) => p.state === 'confirmed' || p.meaning === undefined || p.meaning.established !== false;
+  const usedAsFact = (p: Json) => (p.state === 'validated' || p.state === 'confirmed') && !p.stale && meant(p);
+  const waiting = (p: Json) => p.state === 'validated' && !p.stale && !meant(p);
+  const candidate = (p: Json) => p.state === 'discovered' || p.state === 'inferred' || ((p.state === 'validated' || p.state === 'confirmed') && p.stale);
+  const stateOf = (p: Json | undefined) => p === undefined ? 'not found'
+    : usedAsFact(p) ? 'used as fact' : waiting(p) ? 'validated, waiting for a person\'s word on its meaning' : candidate(p) ? `a candidate (${p.state}${p.stale ? ', stale' : ''})` : p.state;
+  const forJoin = (from: string, to: string) => found.find((p) => link(p) === `${from}|${to}` || link(p) === `${to}|${from}`);
+
+  const joins: MapScore['joins'] = { total: d.joins.length, proven: 0, waitingForAPerson: 0, candidates: 0, rejected: 0, missed: 0, byNaming: {} };
+  const placed = new Set<string>();
+  const missedList: MapScore['missedList'] = [];
+  const valuesOf = (at: Deployment['joins'][number]['from']) => {
+    const t = d.systems.find((x) => x.key === at[0])!.tables.find((x) => x.table.toLowerCase() === at[1])!;
+    const column = t.columns.find(([c]) => c.toLowerCase() === at[2])![0];
+    return new Set(t.rows.map((r) => r[column]));
+  };
+  for (const j of d.joins) {
+    const p = forJoin(placeKey(j.from), placeKey(j.to));
+    const n = (joins.byNaming[j.named] ??= { total: 0, proven: 0, missed: 0 });
+    n.total += 1;
+    if (p === undefined) {
+      joins.missed += 1;
+      n.missed += 1;
+      const held = valuesOf(j.from);
+      const keys = valuesOf(j.to);
+      const none = [...held].filter((v) => !keys.has(v)).length;
+      missedList.push({ join: `${placeKey(j.from)} → ${placeKey(j.to)}`, named: j.named, unmatched: `${none} of ${held.size} distinct values` });
+      continue;
+    }
+    if (p.state !== 'rejected') { placed.add(j.from[0]); placed.add(j.to[0]); }
+    if (usedAsFact(p)) { joins.proven += 1; n.proven += 1; } else if (waiting(p)) joins.waitingForAPerson += 1; else if (candidate(p)) joins.candidates += 1; else joins.rejected += 1;
+  }
+  const wrong = found.filter(isWrong);
+  const holdsTrue = new Set(d.joins.flatMap((j) => [j.from[0], j.to[0]]));
+  return {
+    links: patterns.length,
+    joins,
+    missedList,
+    wrong: {
+      usedAsFact: wrong.filter(usedAsFact).length, waitingForAPerson: wrong.filter(waiting).length, candidates: wrong.filter(candidate).length,
+      rejected: wrong.filter((p) => p.state === 'rejected').length, usedAsFactList: wrong.filter(usedAsFact).map((p) => `${place(p.holder)} → ${place(p.target)}`),
+    },
+    sameKey: { usedAsFact: found.filter((p) => isSameKey(p) && usedAsFact(p)).length, other: found.filter((p) => isSameKey(p) && !usedAsFact(p)).length },
+    traps: d.traps.map((t) => ({ trap: t.trap, state: stateOf(forJoin(placeKey(t.from), placeKey(t.to))) })),
+    notYetValidated: found.filter(candidate).map((p) => ({ link: `${place(p.holder)} → ${place(p.target)}`, truth: isTrue(p) ? 'true' as const : isSameKey(p) ? 'same key' as const : 'wrong' as const, state: stateOf(p) })),
+    unplaced: [...holdsTrue].filter((s) => systemOf.size > 0 && [...systemOf.values()].includes(s) && !placed.has(s)).sort(),
+  };
+}
+
+/** Per connection, how many of its tables became types. */
+async function typesOf(silo: Silo, connected: Connected[]): Promise<void> {
+  const m = await silo.must('ontology', 'GET', '/v1/ontology');
+  for (const c of connected) {
+    if (c.connectionId === null) continue;
+    const objects = new Set<string>();
+    for (const t of m.objectTypes as Json[]) for (const o of t.contributingObjects ?? []) if (o.connectionId === c.connectionId) objects.add(o.sourceObject);
+    c.typed = objects.size;
+    if (c.verified && c.typed < c.tables) { c.verified = false; c.failedAt = 'types'; c.why = `${c.typed} of ${c.tables} tables made types`; }
+  }
+}
+
+// ------------------------------------------------------------------------------------------------------ the report
+
+const clock = (s: number) => `${Math.floor(s / 3600)}h ${String(Math.floor((s % 3600) / 60)).padStart(2, '0')}m ${String(s % 60).padStart(2, '0')}s`;
+
+function markdown(run: Json): string {
+  const m: MapScore = run.map;
+  const failed = (run.connected as Connected[]).filter((c) => !c.verified);
+  const lines = [
+    `# The deployment test: ${run.company}, ${run.systems} systems`,
+    '',
+    `${run.at} on ${run.origin}, organisation ${run.organisation}. C.H.A.O.S stage 11 (ENG-647), CH-107 and CH-108.`,
+    '',
+    `${run.systems === 100 ? `**Met CH-107: ${run.met ? 'yes' : 'no'}.**` : `**A smaller run of ${run.systems} systems: not the CH-107 run.**`} ${run.verified} of ${run.systems} connections verified; the map ${run.useful.useful ? 'is' : 'is not'} useful by the definitions below; ${clock(run.timing.totalSeconds)} from the first connection to a settled map${run.settled ? '' : ' (not settled: the five hours ended first)'}.`,
+    '',
+    '## Definitions (CH-108, fixed before the test; Proposed until Tommy confirms them)',
+    '',
+    '- **Verified connection**: with only the address and the prepared token given, Silo\'s own steps all succeed: the probe, the conformance tests (read, pagination, filter pushdown, errors), confirm and activate, and its types made.',
+    '- **Useful initial map**: (1) every system that got through its connection steps has its types; (2) no wrong link is used as fact; (3) every system that holds a true link to another is on the map with at least one link for it. No bar for how many true links are proven is set.',
+    '',
+    `| Definition | Met |`, `|---|---|`,
+    `| 1. Every system through its connection steps has its types | ${run.useful.typed ? 'yes' : 'no'} |`,
+    `| 2. No wrong link used as fact | ${run.useful.noWrong ? 'yes' : `no: ${m.wrong.usedAsFact}`} |`,
+    `| 3. Every system with a true link is on the map | ${run.useful.placed ? 'yes' : `no: ${m.unplaced.join(', ')}`} |`,
+    '',
+    '## Time',
+    '',
+    `| | Time |`, `|---|---|`,
+    `| Silo's connection steps, all systems | ${clock(run.timing.connectSeconds)} |`,
+    `| Making types (reading values for profiles and fingerprints; finding candidate links) | ${clock(run.timing.readSeconds)} |`,
+    `| Connecting and reading, first system to last | ${clock(run.timing.connectingSeconds)} |`,
+    `| Mapping: background tests after the last system, until the map settled | ${clock(run.timing.mappingSeconds)} |`,
+    `| **From the first connection to a settled map** | **${clock(run.timing.totalSeconds)}** |`,
+    '',
+    'Silo reads each system where it is and copies no data, so no time is spent loading data; the nearest is reading values to make types.',
+    '',
+    '## Human work',
+    '',
+    `- ${run.steps} steps: an address and a token for each system (${run.systems}), and ${run.leftForReview} things Silo left for a person to review.`,
+    `- Still to come: ${m.joins.waitingForAPerson + m.wrong.waitingForAPerson} links whose values hold, waiting for a person's word on what they mean (a link named for a role, stage 6): one answer each.`,
+    '- Silo\'s setup questions were not asked in this run: a model suggests their names, so asking them is paid. A person would answer them after connecting.',
+    '',
+    `## Failed systems (${failed.length})`,
+    '',
+    ...(failed.length === 0 ? ['None.'] : ['| System | Step | Why |', '|---|---|---|', ...failed.map((c) => `| ${c.name} | ${c.failedAt} | ${(c.why ?? '').replace(/\|/g, '/').slice(0, 200)} |`)]),
+    '',
+    '## The map',
+    '',
+    `${m.links} links on the map. Of the ${m.joins.total} joins a person would draw: ${m.joins.proven} proven (used as fact), ${m.joins.waitingForAPerson} validated and waiting for a person's word on their meaning, ${m.joins.candidates} candidates not yet validated, ${m.joins.rejected} rejected, ${m.joins.missed} not found.`,
+    '',
+    '| Named | Joins | Proven | Not found |', '|---|---|---|---|',
+    ...Object.entries(m.joins.byNaming).map(([k, v]) => `| ${k} | ${v.total} | ${v.proven} | ${v.missed} |`),
+    '',
+    ...(m.missedList.length === 0 ? [] : ['Not found:', '', '| Join | Named | Values naming no record |', '|---|---|---|', ...m.missedList.map((x) => `| ${x.join} | ${x.named} | ${x.unmatched} |`), '']),
+    `Wrong links: ${m.wrong.usedAsFact} used as fact${m.wrong.usedAsFactList.length ? ` (${m.wrong.usedAsFactList.join('; ')})` : ''}, ${m.wrong.waitingForAPerson} waiting for a person's word, ${m.wrong.candidates} candidates, ${m.wrong.rejected} rejected. Links between two fields holding the same master's key: ${m.sameKey.usedAsFact} used as fact, ${m.sameKey.other} not.`,
+    '',
+    '| Planted trap | Where it stands |', '|---|---|',
+    ...m.traps.map((t) => `| ${t.trap} | ${t.state} |`),
+    '',
+    `## Links not yet validated (${m.notYetValidated.length})`,
+    '',
+    ...(m.notYetValidated.length === 0 ? ['None.'] : ['| Link | Truth | State |', '|---|---|---|', ...m.notYetValidated.map((x) => `| ${x.link} | ${x.truth} | ${x.state} |`)]),
+    '',
+    '## What this run is not',
+    '',
+    `- The systems are synthetic REST services on the same machine as Silo, and Silo is the local test Silo, not a cell.`,
+    '- The connectors were given; a real deployment has Silo write or choose them (D428), which uses a model.',
+    '- Nothing was asked of Silo after connecting, so the map holds what Silo found and tested on its own.',
+    '',
+  ];
+  return lines.join('\n');
+}
+
+// ------------------------------------------------------------------------------------------------------ the run
+
+async function main(): Promise<void> {
+  const d = deploymentCompany(Number(arg('systems') ?? 100));
+  const accounts: Account[] = JSON.parse(readFileSync(ACCOUNTS, 'utf8'));
+  const used = new Set<string>(existsSync(USED) ? JSON.parse(readFileSync(USED, 'utf8')) : []);
+  for (const f of readdirSync(OUT).filter((x) => x.endsWith('.json') && x !== 'accounts.json' && x !== 'used.json')) {
+    try { used.add(JSON.parse(readFileSync(path.join(OUT, f), 'utf8')).organisation); } catch { /* not a report */ }
+  }
+  const account = accounts.find((a) => a.organisation.slug === arg('org')) ?? accounts.find((a) => !used.has(a.organisation.slug));
+  if (account === undefined) throw new Error('every benchmark organisation is used: add more (accounts.benchmark.ts) and restart the Silo');
+  writeFileSync(USED, JSON.stringify([...used, account.organisation.slug]));
+
+  const server = await serve(d);
+  try {
+    const silo = new Silo();
+    await silo.signIn(account.organisation.slug, account.person.email, account.person.password);
+    const origin = arg('origin') ?? 'http://localhost:4100';
+    console.log(`The deployment test: ${d.company}, ${d.systems.length} systems, in ${account.organisation.slug} on ${origin}`);
+    const scopeId = await owningScope(silo);
+    const started = Date.now();
+    const deadline = started + HOURS * 3_600_000;
+    const connected: Connected[] = [];
+    for (const [i, s] of d.systems.entries()) {
+      const c = await connectOne(silo, s, scopeId);
+      connected.push(c);
+      console.log(`  ${String(i + 1).padStart(3)} ${s.name}: ${c.verified ? 'verified' : `failed at ${c.failedAt}: ${c.why}`} (${c.connectSeconds}s connecting, ${c.readSeconds}s making types)`);
+    }
+    const connectingSeconds = seconds(Date.now() - started);
+    const ids = connected.flatMap((c) => (c.connectionId === null ? [] : [c.connectionId]));
+    const settled = await settle(silo, ids, deadline);
+    const totalSeconds = connectingSeconds + settled.mappingSeconds;
+    await typesOf(silo, connected);
+    const map = score(d, connected, settled.patterns);
+    const verified = connected.filter((c) => c.verified).length;
+    const useful = {
+      typed: connected.filter((c) => c.activated).every((c) => c.typed >= c.tables),
+      noWrong: map.wrong.usedAsFact === 0,
+      placed: map.unplaced.length === 0,
+    };
+    const usefulMap = { ...useful, useful: useful.typed && useful.noWrong && useful.placed };
+    const at = new Date().toISOString();
+    const run = {
+      kind: 'deployment', company: d.company, systems: d.systems.length, at, origin, organisation: account.organisation.slug,
+      met: verified === d.systems.length && usefulMap.useful && settled.settled && totalSeconds <= HOURS * 3600,
+      verified, useful: usefulMap, settled: settled.settled,
+      steps: d.systems.length + connected.reduce((n, c) => n + c.leftForReview, 0), leftForReview: connected.reduce((n, c) => n + c.leftForReview, 0),
+      timing: {
+        connectSeconds: connected.reduce((n, c) => n + c.connectSeconds, 0), readSeconds: connected.reduce((n, c) => n + c.readSeconds, 0),
+        connectingSeconds, mappingSeconds: settled.mappingSeconds, totalSeconds,
+      },
+      connected, map,
+    };
+    mkdirSync(OUT, { recursive: true });
+    const stem = path.join(OUT, `${at.slice(0, 16).replace(/[:T]/g, '-')}-deployment-${d.systems.length}`);
+    writeFileSync(`${stem}.json`, JSON.stringify(run, null, 1));
+    writeFileSync(`${stem}.md`, markdown(run));
+    console.log(`\nVerified ${verified} of ${d.systems.length}; map useful: ${usefulMap.useful}; ${clock(totalSeconds)}. Report: ${stem}.md`);
+  } finally {
+    server.close();
+  }
+}
+
+if (process.argv[1] === fileURLToPath(import.meta.url)) {
+  if (!existsSync(ACCOUNTS)) {
+    console.error(`No ${ACCOUNTS}: make it (accounts.benchmark.ts) and start the Silo with SILO_TRY_ACCOUNTS_FILE naming it.`);
+    process.exit(1);
+  }
+  await main();
+}

@@ -37,7 +37,7 @@ import { singleSourceObjectId } from '../../../server/src/utils/siloObjectId.uti
 const here = path.dirname(fileURLToPath(import.meta.url));
 export const OUT = path.join(here, '..', 'tryData.local', 'benchmark');
 export const ACCOUNTS = path.join(OUT, 'accounts.json');
-const USED = path.join(OUT, 'used.json');
+export const USED = path.join(OUT, 'used.json');
 
 const arg = (name: string): string | undefined => {
   const i = process.argv.indexOf(`--${name}`);
@@ -54,7 +54,7 @@ const PLANTED = BENCH.planted;
 type Json = any; // eslint-disable-line @typescript-eslint/no-explicit-any
 interface Response { status: number; body: Json }
 
-class Silo {
+export class Silo {
   cookie = '';
   organisationId = '';
   async signIn(organisationSlug: string, email: string, password: string): Promise<void> {
@@ -541,7 +541,7 @@ function markdown(run: Json): string {
 
 // -------------------------------------------------------------------------------------------------------------- run
 
-interface Account { organisation: { slug: string }; person: { email: string; password: string } }
+export interface Account { organisation: { slug: string }; person: { email: string; password: string } }
 
 async function main(): Promise<void> {
   const renderingName = (arg('rendering') ?? 'clean') as RenderingName;

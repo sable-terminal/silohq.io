@@ -576,6 +576,60 @@ and Crons cross links through the executor, which tests each link on use (stage 
   - Notices about pipelines without a schedule: they are looked at when their owner opens them, so that nothing about a
     link the owner may not see reaches them.
 
+### At scale (stage 11, ENG-647)
+
+CH-107 and CH-108 are Decided: connect and verify 100 different systems and produce a useful initial map within five
+hours, with credentials and source access prepared in advance; define both terms before the test, and report failed
+systems, human work, time spent loading data, time spent mapping, and links not yet validated. CH-100 to CH-106 stay
+Proposed. The scale milestones (1 million to 10 billion entities) need paid capacity and wait for Tommy's approval.
+
+- **The definitions, fixed on 18 December 2026 before the test (Proposed until Tommy confirms them):**
+  - *Verified connection*: with only the address and the prepared token given, Silo's own steps all succeed: the probe,
+    the conformance tests (read, pagination, filter pushdown, errors), confirm and activate, and its types made. A
+    system where any step fails is reported failed, naming the step.
+  - *Useful initial map*: judged against the joins a person would draw, (1) every system that got through its
+    connection steps has its types; (2) no wrong link is used as fact; (3) every system that holds a true link to
+    another is on the map with at least one link for it. The report also gives how many true links are proven, how
+    many are candidates and how many were not found. No bar for how many must be proven is set; none is invented here.
+- **The test** (`app/web/tests/benchmark/deployment.benchmark.ts`). Corvanne Group is fictional and generated the same
+  every run (`deploymentCompany.benchmark.ts`): 100 systems, 167,740 records. Eight hold the masters (parts, suppliers,
+  customers, sites, people, assets, cost centres, projects). The other 92 each keep a different kind of record that
+  refers to one to three of them, named for what it refers to, in a legacy abbreviation, or for a role: 185 joins a
+  person would draw. Twenty systems refer to records that do not exist in 1% of their rows, each a different missing
+  code: for a small master (40 sites, 250 projects) that is up to a fifth of the field's distinct values. Six hold codes
+  that coincide with a master's family (stores bays written like sites), which a person would never join.
+  - Each system is connected as a person with prepared credentials does: its address and token, one step; Silo does
+    the probe, tests, confirm, activate and types. The clock runs from the first connection until the map settles
+    (nothing on it changes for five minutes) or the five hours end.
+  - Silo reads each system where it is and copies nothing, so no time is spent loading data. The nearest is making
+    types, which reads values for profiles and fingerprints and finds candidate links; it is timed apart from Silo's
+    connection steps and from mapping (the background tests after the last system).
+  - It spends no AI tokens: Silo's setup questions (a model suggests names) are not asked and are reported as left for
+    a person, and the connectors are given. Silo writing 100 connectors itself (D428) uses a model: a paid run, asked
+    for first.
+  - What it is not: real systems, a cell, or connectors Silo wrote.
+- **Results on 18 December 2026**, on the local test Silo, run twice (bench-57 and bench-58) with the same map both
+  times:
+  - 100 of 100 connections verified. 5 minutes 43 seconds from the first connection to a settled map: 1 minute 40
+    seconds in Silo's connection steps, 3 minutes 43 seconds making types, and 1 second of background tests after the
+    last system (each link was tested as it was found).
+  - Human work: 100 steps, an address and a token each; nothing left for review. Still to come: 99 answers, one for
+    each link whose values hold but whose meaning only a person can give.
+  - The map holds 187 links. Of the 185 joins a person would draw, 88 are used as fact, 93 wait for a person's word,
+    and 4 were not found. By naming:
+    - named for what they refer to: 82 of 84 used as fact;
+    - named for a role: none used as fact, all waiting, as stage 6 intends;
+    - in a legacy abbreviation: 6 of 47 used as fact, the rest waiting.
+  - No wrong link is used as fact. All six traps hold in their values and wait for a person's word: the values cannot
+    tell them from keys, and their names establish no meaning. Holding them back also holds back 41 true links named
+    in abbreviations: that is the cost of the meaning rule, paid in answers.
+  - Not found: four fields where a tenth to a fifth of the distinct values name no record (10 of 50 site codes, 25 of
+    275 project codes). Discovery's containment rule (D408) does not propose them. No threshold was changed.
+  - Links not yet validated: none.
+  - By the Proposed definitions, CH-107 is met on this run. What it does not show: real systems, which are larger and
+    slower to read; a cell; connectors Silo writes itself; or how long a person takes over 99 answers. CH-100 to CH-106
+    are not measured by it.
+
 ### Where it lives
 
 The map, the engine and discovery are the ontology service's (`services/ontology/relationshipMap.service.ts`,

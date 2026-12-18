@@ -1381,6 +1381,12 @@ C.H.A.O.S full specification and its Confluence engineering record); the design 
     longer holds is refused.
   - Invariant 9 is read as met: the owner's limits are their standing decision, as a schedule runs on its owner's
     authority (D241), and a service principal executes within it. Pending Tommy's confirmation of that reading.
+- **Stage 11 (ENG-647; CH-107, CH-108): the deployment test.** CH-107 and CH-108 are Decided (v1.1). The definitions
+  of a verified connection and a useful initial map were fixed on 18 December 2026, before the test
+  (`docs/siloChaos.doc.md`, "At scale"). They are Proposed until Tommy confirms them.
+  - Result on the local test Silo, with 100 synthetic systems and the connectors given: 100 of 100 verified in 5
+    minutes 43 seconds, and no wrong link used as fact. Of 185 true links, 88 are proven and 93 wait for a person's word.
+  - The scale milestones wait for paid capacity, which needs Tommy's approval. CH-100 to CH-106 stay Proposed.
 - **Thresholds**: D408's (90% of the values keys, with 0.9 credibility, from ten or more values; a few values all keys
   and named or distinctive), configurable; the specification leaves final values open until measured.
 
