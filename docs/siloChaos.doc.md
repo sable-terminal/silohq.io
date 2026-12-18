@@ -227,6 +227,27 @@ or invented. Not measured here: real customer systems, and scale (stage 11).
     reads it with the holder, and reads both fields when finding the holders of a key.
   - A kept answer is keyed by the conditions applied. The Warehouse does not answer across such a link.
   - When the group no longer fails, the condition is dropped.
+- **Proven chains (CH-79).** After an answer, the executor keeps each path of two or more links it crossed from the
+  root as a chain on the map (`ontology.relationship_chains`: ids and counts). It notes whether following the chain
+  may give several records for one (a hop from a key to its holders, or through a junction) and counts each use. A
+  chain stands while every link in it stands: declared, confirmed, or validated and not stale. Compile names the
+  chains that stand, and whose every link and type the reader sees, on the type they start from. The model then
+  reuses the route rather than finding it again. Each record is still checked as it is followed (CH-63). Chains are
+  not materialised: that needs consent and is not built. "What Silo understands" lists them.
+  - Not yet: checks of a chain as a whole for meaning and time (stage 6). Permissions are checked per reader, as for
+    any link.
+- **Hierarchies.** Discovery does not link a record to its own object, so a hierarchy arrives as a table with two
+  links into the same key (a bill of materials: an assembly and its component). When one of them is proven, the map
+  reads the pairs and measures the hierarchy: the deepest path, up to 50 levels (the bound the workspace pipeline's
+  traverse walks, now shared in `utils/hierarchy.util.ts`), and the loops. A link from a table to itself, where one is
+  in the ontology and validated, is measured the same way. The measure goes in the pattern's rule and evidence, in
+  counts. Compile says how deep the link goes and whether it loops. A question still follows one level per hop of a
+  plan; walking to every level is the workspace's traverse.
+- **Measured (18 December 2026, local test Silo).** Tarnwick gained two true links that only a mechanism finds: goods
+  receipts writing the part as a bare number, and batches stored at a site's bay. Both were found and validated, one
+  converted and one by both fields. The four earlier traps stood as in stage 4.
+  - Wrong links used as fact: 3 before (D408), 1 now (the coinciding station codes, for stage 6).
+  - True links used as fact: 4 of 4. Right links rejected: none.
 - **The object view** crosses links as an answer does. It asks the map where each inferred link stands, shows one that
   does not hold as refused (saying why), and applies learned conditions. It did not check before; this was a gap since
   stage 1, now closed.

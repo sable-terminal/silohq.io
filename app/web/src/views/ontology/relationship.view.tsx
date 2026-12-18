@@ -13,7 +13,7 @@ import { ErrorMessage, ErrorState, Loading } from '../../components/states.compo
 import { useToast } from '../../components/toast.component.tsx';
 import { useMutation, useQuery } from '../../data/query.data.ts';
 import { formatRelative } from '../../utils/format.util.ts';
-import { checkedOf, keyedElsewhere, keyFieldsOf, keyWrittenAs, KIND_WORDS, OUTCOME_WORDS } from './relationshipWords.view.ts';
+import { checkedOf, hierarchyWords, keyedElsewhere, keyFieldsOf, keyWrittenAs, KIND_WORDS, OUTCOME_WORDS } from './relationshipWords.view.ts';
 import styles from './ontology.view.module.css';
 
 const USED_BY_WORDS: Record<string, string> = {
@@ -43,6 +43,7 @@ export function RelationshipPanel({ patternId, title, onClose }: { patternId: st
           <p className={styles.mono}>{keyFieldsOf(p).holder} → {keyFieldsOf(p).target}</p>
           {keyWrittenAs(p) === null ? null : <p className={styles.muted}>{keyWrittenAs(p)}</p>}
           {keyedElsewhere(p).map((line) => <p key={line} className={styles.muted}>{line}</p>)}
+          {hierarchyWords(p) === null ? null : <p className={styles.muted}>{hierarchyWords(p)}</p>}
           {p.tested > 0 ? <p className={styles.muted}>{p.matched} of {p.tested} values checked so far are keys of {p.target.object}.</p> : null}
           <ul className={styles.plainList}>
             {read.data!.evidence.map((e) => (

@@ -11,7 +11,8 @@ import * as aliases from '../../services/ontology/fieldAliases.service.ts';
 import type { ElementKind } from '../../contracts/ontology/proposal.contract.ts';
 import type { answerSetupQuestion as answerContract, listSetupQuestions as listContract } from '../../contracts/ontology/setup.contract.ts';
 import type {
-  decideRelationship, disputeRelationship, getRelationship, listRelationships, markRelationshipsStale, standRoutes, undoRelationshipChange,
+  decideRelationship, disputeRelationship, getRelationship, listRelationshipChains, listRelationships, markRelationshipsStale, recordRelationshipChains, standRoutes,
+  undoRelationshipChange,
 } from '../../contracts/ontology/relationshipMap.contract.ts';
 import * as relationships from '../../services/ontology/relationshipMap.service.ts';
 import { answerSetupQuestion, listSetupQuestions } from '../../services/ontology/setup.service.ts';
@@ -210,6 +211,12 @@ export function ontologyController(deps: OntologyDeps) {
     markRelationshipsStale: {
       handle: ({ body }, ctx) => relationships.markRelationshipsStale(deps, ctx, body),
     } satisfies RouteHandlers<typeof markRelationshipsStale>,
+    recordRelationshipChains: {
+      handle: ({ body }, ctx) => relationships.recordRelationshipChains(deps, ctx, body),
+    } satisfies RouteHandlers<typeof recordRelationshipChains>,
+    listRelationshipChains: {
+      handle: ({ query }, ctx) => relationships.listRelationshipChains(deps, ctx, query),
+    } satisfies RouteHandlers<typeof listRelationshipChains>,
     listFieldProfiles: {
       handle: async ({ params, query }, ctx) => ({ profiles: await listProfiles(deps, ctx, params.connectionId, query.depth) }),
     } satisfies RouteHandlers<typeof listFieldProfiles>,

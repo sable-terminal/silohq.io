@@ -314,6 +314,13 @@ export const listOntologyRelationships = definePublicRoute({
   call: (input) => ({ query: input.query }), reply: (output) => output,
 });
 
+// CH-79: the routes proven end to end, each with whether every link in it stands now.
+export const listOntologyRelationshipChains = definePublicRoute({
+  name: 'listOntologyRelationshipChains', method: 'GET', path: '/ontology/relationship-chains', session: 'complete', permission: view,
+  query: rm.listRelationshipChains.query, response: rm.listRelationshipChains.response, forwards: rm.listRelationshipChains,
+  call: (input) => ({ query: input.query }), reply: (output) => output,
+});
+
 export const readOntologyRelationship = definePublicRoute({
   name: 'readOntologyRelationship', method: 'GET', path: '/ontology/relationships/:patternId', session: 'complete', permission: view,
   params: rm.getRelationship.params, response: rm.getRelationship.response, forwards: rm.getRelationship,
@@ -351,4 +358,5 @@ export const ONTOLOGY_ROUTES = [
   deprecateOntologyElement, retireOntologyElement, openOntologyRollback, saveOntologyObjectSet, listOntologyObjectSets, readOntologyObjectSet,
   archiveOntologyObjectSet,
   listOntologyRelationships, readOntologyRelationship, disputeOntologyRelationship, decideOntologyRelationship, undoOntologyRelationshipChange,
+  listOntologyRelationshipChains,
 ] as const;

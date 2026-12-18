@@ -34,7 +34,7 @@ export const LOOKUP_CHUNK = 200;
 export const FINGERPRINT_HEX = 16;
 
 export type TestOutcome = 'pass' | 'fail' | 'insufficient';
-export interface TestResult { test: 'existence' | 'match_rate' | 'uniqueness' | 'coincidence' | 'coverage' | 'exceptions'; outcome: TestOutcome; detail: string }
+export interface TestResult { test: 'existence' | 'match_rate' | 'uniqueness' | 'coincidence' | 'coverage' | 'exceptions' | 'hierarchy'; outcome: TestOutcome; detail: string }
 
 /**
  * One value read: its fingerprint, whether the target holds it (once, or more than once), and, for each of the holder's
@@ -174,8 +174,10 @@ export function judge(observed: Observed, prior: ReadonlySet<string>, before: { 
   const totalTested = before.tested + newTested;
   const totalMatched = before.matched + newMatched;
   const confidence = confidenceOf(totalMatched, totalTested);
-  const holder = label(ends.holder);
-  const target = label(ends.target);
+  // A key of several fields is named by all of them (ENG-641): "batches.(site, bay)".
+  const extra = (ends as Partial<TestEnds>).extraKeyFields ?? [];
+  const holder = extra.length === 0 ? label(ends.holder) : `${ends.holder.object}.(${[ends.holder.field, ...extra.map((k) => k.foreignKeyField)].join(', ')})`;
+  const target = extra.length === 0 ? label(ends.target) : `${ends.target.object}.(${[ends.target.field, ...extra.map((k) => k.referencedField)].join(', ')})`;
   const tests: TestResult[] = [{ test: 'existence', outcome: 'pass', detail: `${holder} and ${target} were read` }];
   const done = (outcome: TestOutcome, statement: string, onRate = false): Judgement => {
     // Failures examined before the link is let go (CH-73): a shared cause keeps it for the rest (CH-74).

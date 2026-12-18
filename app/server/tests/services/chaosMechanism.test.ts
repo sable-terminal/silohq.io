@@ -30,6 +30,12 @@ const pad = (n: number, w: number) => String(n).padStart(w, '0');
 const PARTS = Array.from({ length: 300 }, (_, i) => ({ part_number: `PN-${pad(i + 1, 5)}`, name: `Housing ${i + 1}` }));
 const BODIES = Array.from({ length: 60 }, (_, i) => `501234${pad(100_001 + i, 6)}`);
 const ITEMS = BODIES.map((b, i) => ({ ean: b + checkDigit(b, 'gs1'), description: `Sealant ${i + 1}` }));
+// A bill of materials over the first forty parts: part k is made of parts 2k and 2k+1, five levels deep, and part 40 is
+// (wrongly) listed as made of part 1, a loop.
+const BOM = [
+  ...Array.from({ length: 20 }, (_, i) => i + 1).flatMap((k) => [2 * k, 2 * k + 1].filter((c) => c <= 40).map((c) => ({ parent_part: PARTS[k - 1]!.part_number, child_part: PARTS[c - 1]!.part_number }))),
+  { parent_part: PARTS[39]!.part_number, child_part: PARTS[0]!.part_number },
+].map((r, i) => ({ bom_line: `BL-${pad(i + 1, 4)}`, ...r, qty: String((i % 4) + 1) }));
 // Stores are numbered within each site: a location is its site and its local number together (ENG-641).
 const SITES = ['LEEDS', 'DERBY', 'BATH', 'YORK'];
 const LOCATIONS = SITES.flatMap((site, s) => Array.from({ length: 50 }, (_, i) => ({ location_id: `LOC-${pad(s * 50 + i + 1, 3)}`, site, local_no: pad(i + 1, 3), name: `${site} bay ${pad(i + 1, 3)}` })));
@@ -79,7 +85,9 @@ async function connect(slug: string, objects: unknown[]): Promise<string> {
 
 const typeOf = (object: string) => manifest.objectTypes.find((t) => t.contributingObjects.some((c) => c.sourceObject === object))!;
 const prop = (object: string, name: string) => typeOf(object).properties.find((p) => p.apiName === name)!.identityId;
-const linkBy = (holderField: string, target: string) => manifest.linkTypes.find((l) => l.routes.some((r) => r.foreignKeyField === holderField && r.referencedObject === target))!;
+// The link a field holds into a kind of record: across systems by the object it names; within one by the link's ends.
+const linkBy = (holderField: string, target: string) => manifest.linkTypes.find((l) => l.routes.some((r) => r.foreignKeyField === holderField
+  && (r.referencedObject === target || (r.referencedObject == null && [l.fromTypeId, l.toTypeId].includes(typeOf(target).id)))))!;
 
 /** A question from one kind of record across one link to another, filtered on the first. */
 function across(from: string, to: string, link: ReturnType<typeof linkBy>, filter: { object: string; field: string; values: string[] }, show: [string, string][]) {
@@ -107,7 +115,7 @@ before(async () => {
   api = createServer((req, res) => {
     res.setHeader('content-type', 'application/json');
     if (req.headers.authorization !== 'Bearer tok_valid') { res.statusCode = 401; res.end('{}'); return; }
-    const rows = ({ '/mes/batches': BATCHES, '/plm/parts': PARTS, '/plm/items': ITEMS, '/plm/locations': LOCATIONS, '/buy/lines': LINES } as Record<string, unknown>)[req.url!.split('?')[0]!];
+    const rows = ({ '/mes/batches': BATCHES, '/plm/parts': PARTS, '/plm/items': ITEMS, '/plm/locations': LOCATIONS, '/buy/lines': LINES, '/plm/bom': BOM } as Record<string, unknown>)[req.url!.split('?')[0]!];
     if (rows === undefined) { res.statusCode = 404; res.end('{}'); return; }
     res.end(JSON.stringify(rows));
   });
@@ -125,6 +133,7 @@ before(async () => {
     ['plm', [
       { name: 'parts', identifier: ['part_number'], source: rest('/parts'), fields: [field('part_number'), field('name')] },
       { name: 'items', identifier: ['ean'], source: rest('/items'), fields: [field('ean'), field('description')] },
+      { name: 'bom', identifier: ['bom_line'], source: rest('/bom'), fields: [field('bom_line'), field('parent_part'), field('child_part'), field('qty')] },
       {
         name: 'locations', identifier: ['location_id'], uniqueKeys: [['site', 'local_no']], source: rest('/locations'),
         fields: [field('location_id'), field('site'), field('local_no'), field('name')],
@@ -259,5 +268,15 @@ describe('a group keyed in another field (ENG-641)', () => {
     assert.deepEqual(linked((out.result.page.objects as Answer[])[0]!, 'name'), ['Housing 64']);
     const pattern = (await gateway.call(listRelationships, { query: { limit: 100 } }, cell.as(root))).patterns.find((p) => p.holder.field === 'part_no')!;
     assert.equal(pattern.keyConditions, null);
+  });
+});
+
+describe('a hierarchy (ENG-641)', () => {
+  test('a bill of materials\' two links into parts are measured as a hierarchy when one is proven: how deep, and its loop', async () => {
+    const out = await across('bom', 'parts', linkBy('child_part', 'parts'), { object: 'bom', field: 'bom_line', values: ['BL-0001', 'BL-0002'] }, [['bom', 'bom_line'], ['parts', 'name']]);
+    assert.equal(out.outcome, 'answer', JSON.stringify(out).slice(0, 600));
+    const pattern = (await gateway.call(listRelationships, { query: { limit: 100 } }, cell.as(root))).patterns.find((p) => p.holder.object === 'bom' && p.holder.field === 'child_part')!;
+    assert.equal(pattern.state, 'validated');
+    assert.deepEqual(pattern.hierarchy, { via: 'pairs', partnerField: 'parent_part', levels: 5, deeper: false, cycles: 1, records: 40, whole: true });
   });
 });

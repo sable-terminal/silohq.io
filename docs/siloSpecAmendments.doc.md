@@ -1324,6 +1324,15 @@ C.H.A.O.S full specification and its Confluence engineering record); the design 
   across three companies, wrong links used as fact went from 4 to 2, and no right link was rejected. The two left are
   coinciding codes and dates matched as keys, which are for meaning (stage 6). Measuring found and fixed two flaws:
   first validations could not pass on large tables, and a test read one end of the values in sort order.
+- **Stage 5 (ENG-641, CH-78, CH-79)**: Silo learns the mechanism.
+  - The same key written differently is converted both ways: prefix, zero padding, check digit, case.
+  - Keys of two or three fields are found and followed whole.
+  - A group of records keyed in another field is learned when a test finds the link holds except for that group, and
+    is followed for its records alone.
+  - Chains of links an answer crossed are kept and offered again while every link stands; each record is still
+    checked.
+  - Links between records of the same kind are measured as hierarchies (depth and loops).
+  - The object view checks link standing as answers do.
 - **Thresholds**: D408's (90% of the values keys, with 0.9 credibility, from ten or more values; a few values all keys
   and named or distinctive), configurable; the specification leaves final values open until measured.
 

@@ -5,17 +5,18 @@
 // - testPlanLinks: before a plan is answered, each inferred route it crosses is tested against its source records; a
 //   link that does not hold goes back to the model once, saying what was found, so it tries another route (CH-40 to 43).
 
-import { listRelationships, MAX_STANDING_ROUTES, standRoutes, type RouteEnds } from '../../contracts/ontology/relationshipMap.contract.ts';
+import { listRelationshipChains, listRelationships, MAX_STANDING_ROUTES, standRoutes, type RouteEnds } from '../../contracts/ontology/relationshipMap.contract.ts';
 import type { PlanFoundLink, QueryPlan, Refusal } from '../../contracts/planner/plan.contract.ts';
 import type { HandlerContext } from '../../infra/http.infra.ts';
 import type { LinkAccess, ReaderAccess } from '../planner/access.service.ts';
 import { foundLinkAccess, isFoundLink, needsStanding, routeEndsOf } from '../planner/routeEnds.service.ts';
 import type { CompileDeps } from './compile.service.ts';
+import { routeName } from './vocabulary.service.ts';
 
 const callOptions = (ctx: HandlerContext, timeoutMs?: number) => ({ request: ctx.request, correlationId: ctx.correlationId, ...(timeoutMs === undefined ? {} : { timeoutMs }) });
 
 /** The reader's inferred routes that stand as fact now. Best effort: a map that cannot be read proves nothing. */
-export async function provenRoutes(deps: CompileDeps, ctx: HandlerContext, access: ReaderAccess): Promise<ReadonlySet<string>> {
+export async function provenRoutes(deps: CompileDeps, ctx: HandlerContext, access: ReaderAccess): Promise<ProvenRoutes> {
   const ends: RouteEnds[] = [];
   for (const l of access.links.values()) {
     for (const r of l.routes) {
@@ -24,13 +25,54 @@ export async function provenRoutes(deps: CompileDeps, ctx: HandlerContext, acces
       if (e !== undefined) ends.push(isFoundLink(access.manifest, l.link.id) ? { ...e, found: true } : e);
     }
   }
-  if (ends.length === 0) return new Set();
+  const none = { proven: new Set<string>(), hierarchies: new Map() };
+  if (ends.length === 0) return none;
   try {
     const out = await deps.services.call(standRoutes, { body: { routes: ends.slice(0, MAX_STANDING_ROUTES), validate: false } }, callOptions(ctx));
-    return new Set(out.routes.filter((r) => r.usable).map((r) => r.routeId));
+    return {
+      proven: new Set(out.routes.filter((r) => r.usable).map((r) => r.routeId)),
+      // ENG-641: a proven link between records of the same kind, measured as a hierarchy.
+      hierarchies: new Map(out.routes.filter((r) => r.usable && r.hierarchy !== undefined).map((r) => [r.routeId, r.hierarchy!])),
+    };
   } catch {
-    return new Set();
+    return none;
   }
+}
+
+/** The inferred routes that stand as fact now, and those among them that are hierarchies, as measured (ENG-641). */
+export interface ProvenRoutes {
+  proven: ReadonlySet<string>;
+  hierarchies: ReadonlyMap<string, { levels: number; deeper: boolean; cycles: number }>;
+}
+
+/**
+ * The routes proven end to end that the reader may follow (CH-79), in words, by the kind of record each starts from:
+ * chains an answer crossed whose every link stands now and is one the reader sees, so the model reuses the route
+ * rather than finding it again. Each record is still checked when it is followed (CH-63). Best effort: none where the
+ * map cannot be read.
+ */
+export async function provenChains(deps: CompileDeps, ctx: HandlerContext, access: ReaderAccess): Promise<ReadonlyMap<string, string[]>> {
+  let chains;
+  try {
+    chains = (await deps.services.call(listRelationshipChains, { query: { limit: 50 } }, callOptions(ctx))).chains;
+  } catch {
+    return new Map();
+  }
+  const out = new Map<string, string[]>();
+  for (const c of chains.filter((x) => x.stands)) {
+    const steps: string[] = [];
+    let seen = true;
+    for (const h of c.hops) {
+      const link = access.links.get(h.linkTypeId);
+      const to = access.types.get(h.toTypeId);
+      if (link === undefined || to === undefined || !link.routes.some((r) => r.id === h.routeId) || !access.types.has(h.fromTypeId)) { seen = false; break; }
+      steps.push(`${link.link.apiName}${link.routes.length > 1 ? ` (route ${routeName(link.routes.find((r) => r.id === h.routeId)!.position)})` : ''} to ${to.type.apiName}`);
+    }
+    if (!seen) continue;
+    const text = `${steps.join(', then ')}${c.multiplies ? ' (may give several for each)' : ' (one for each)'}`;
+    out.set(c.hops[0]!.fromTypeId, [...(out.get(c.hops[0]!.fromTypeId) ?? []), text].slice(0, 5));
+  }
+  return out;
 }
 
 /**

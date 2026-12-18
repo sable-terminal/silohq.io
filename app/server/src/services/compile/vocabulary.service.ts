@@ -74,7 +74,11 @@ function describeMetric(m: MetricView, t: TypeAccess): string {
 
 export function modelVocabulary(access: ReaderAccess, columns: ColumnAliases = new Map(), own: OwnNames = access.own?.names ?? NO_OWN_NAMES,
   /** C.H.A.O.S (D441): the inferred routes that stand as fact now (compile/linkStanding.service.ts). */
-  proven: ReadonlySet<string> = new Set()): z.input<typeof vocabulary> {
+  proven: ReadonlySet<string> = new Set(),
+  /** CH-79: routes proven end to end, in words, by the type each starts from (compile/linkStanding.service.ts). */
+  chains: ReadonlyMap<string, readonly string[]> = new Map(),
+  /** ENG-641: proven routes between records of the same kind, measured as hierarchies, by route id. */
+  hierarchies: ReadonlyMap<string, { levels: number; deeper: boolean; cycles: number }> = new Map()): z.input<typeof vocabulary> {
   const types = [...access.types.values()];
   const nameOf = new Map(types.map((t) => [t.type.id, t.type.apiName]));
   return {
@@ -87,7 +91,10 @@ export function modelVocabulary(access: ReaderAccess, columns: ColumnAliases = n
         // Stage 5: made from the asker's own spreadsheet, theirs alone (its name is their words, never a value).
         const source = t.type.contributingObjects.map((c) => access.own?.sources?.get(c.connectionId)).find((x) => x !== undefined);
         const theirData = source === undefined ? '' : `The asker's own data, from their spreadsheet ${quoted(source)}. `;
-        return describe(`${theirData}${said}${t.type.displayName}`, t.type.description);
+        // CH-79: routes proven end to end from these, so a question needing them reuses the route rather than finding it.
+        const routes = chains.get(t.type.id) ?? [];
+        const proven = routes.length === 0 ? '' : ` Routes Silo has proven from these, each record still checked: ${routes.join('; ')}.`;
+        return describe(`${theirData}${said}${t.type.displayName}`, t.type.description === null && proven === '' ? t.type.description : `${t.type.description ?? ''}${proven}`.trim());
       })(),
       properties: [...t.properties.values()].map((p) => ({
         name: p.property.apiName, type: p.property.dataType,
@@ -131,7 +138,13 @@ export function modelVocabulary(access: ReaderAccess, columns: ColumnAliases = n
         : ' (inferred from the values and not yet proven: Silo tests it against its source records before using it, and refuses it if it does not hold; where a proven link joins the same things, prefer that)');
       const base = { name: l.link.apiName, from: nameOf.get(l.link.fromTypeId)!, to: nameOf.get(l.link.toTypeId)!,
         description: `${said}${l.link.forwardName} / ${l.link.reverseName}`.slice(0, 2_000) };
-      const described = (r: (typeof l.routes)[number]) => ({ description: `${base.description}${standing(r)}`.slice(0, 2_000) });
+      // ENG-641: records of the same kind within each other: a question follows one level per hop, as deep as it says.
+      const hierarchy = (r: (typeof l.routes)[number]) => {
+        const h = hierarchies.get(r.id);
+        return h === undefined ? '' : ` (records of the same kind within each other: ${h.deeper ? `more than ${h.levels}` : h.levels} level${h.levels === 1 ? '' : 's'} deep at most`
+          + `${h.cycles === 0 ? '' : `, with ${h.cycles} loop${h.cycles === 1 ? '' : 's'}`}; each hop of a plan follows one level)`;
+      };
+      const described = (r: (typeof l.routes)[number]) => ({ description: `${base.description}${standing(r)}${hierarchy(r)}`.slice(0, 2_000) });
       // D424: the link's own properties held on a route, by name and type.
       const linkProperties = (routeId: string) => {
         const properties = (l.link.properties ?? []).filter((p) => p.mappings.some((m) => m.routeId === routeId))

@@ -12,7 +12,7 @@
 
 import type { z } from 'zod';
 import {
-  keyConditions, type getRelationship as getContract, type KeyConditions, type listRelationships as listContract, type markRelationshipsStale as markStaleContract,
+  keyConditions, type ChainView, type listRelationshipChains as listChainsContract, type recordRelationshipChains as recordChainsContract, type getRelationship as getContract, type KeyConditions, type listRelationships as listContract, type markRelationshipsStale as markStaleContract,
   type PatternView, type RouteEnds, type RouteStanding, type standRoutes as standRoutesContract,
 } from '../../contracts/ontology/relationshipMap.contract.ts';
 import { inTransaction, type Queryable } from '../../infra/postgres.infra.ts';
@@ -20,14 +20,18 @@ import type { RelationshipPattern } from '../../models/ontology/relationshipPatt
 import { extraKeyFieldsSchema, keyTransformSchema, type OntologyManifest } from '../../contracts/ontology/manifest.contract.ts';
 import type { KeyTransform } from '../../utils/keyFormat.util.ts';
 import { raiseNotification } from '../../contracts/notify/notification.contract.ts';
+import { readObject } from '../../contracts/connect-runtime/read.contract.ts';
 import {
-  contributingObjectRepo, fieldProfileRepo, ontologyBranchRepo, ontologyDependencyRepo, relationshipEvidenceRepo, relationshipPatternEventRepo, relationshipPatternRepo,
+  contributingObjectRepo, fieldProfileRepo, ontologyBranchRepo, ontologyDependencyRepo, relationshipChainRepo, relationshipEvidenceRepo, relationshipPatternEventRepo,
+  relationshipPatternRepo,
 } from '../../repos/ontology/index.repo.ts';
 import { AppError } from '../../utils/errors.util.ts';
 import { uuidv7 } from '../../utils/id.util.ts';
+import { hierarchyOf } from '../../utils/hierarchy.util.ts';
 import { enqueueJob, type JobHandler } from '../jobs/jobs.service.ts';
 import { demand, person, recordEvent, type Acting, type Context, type OntologyDeps } from './deps.service.ts';
 import { needsStanding, routeEndsOf } from '../planner/routeEnds.service.ts';
+import { READ_ROWS } from './linksAcross.service.ts';
 import { readContent } from './store.service.ts';
 import {
   confidenceOf, fingerprintsOf, groupOwnKey, judge, observe, VALIDATION_METHOD, type Judgement, type Observed, type PatternEnds, type TestEnds,
@@ -109,8 +113,14 @@ const notOnTheMap = (ends: RouteEnds): RouteStanding => ({
 /** Where a pattern stands for a route read through these connector versions now. */
 async function standingOf(db: Queryable, p: RelationshipPattern, ends: RouteEnds): Promise<RouteStanding> {
   const conditions = conditionsOf(p.rule);
-  // ENG-641: a usable link carries the groups of records keyed in another field, for the reader to apply.
-  const base = { routeId: ends.routeId, patternId: p.id, state: p.state, stale: p.stale, confidence: Number(p.confidence), ...(conditions === undefined ? {} : { keyConditions: conditions }) };
+  const h = hierarchyRuleOf(p.rule);
+  // ENG-641: a usable link carries the groups of records keyed in another field, for the reader to apply, and its
+  // hierarchy where it is one.
+  const base = {
+    routeId: ends.routeId, patternId: p.id, state: p.state, stale: p.stale, confidence: Number(p.confidence),
+    ...(conditions === undefined ? {} : { keyConditions: conditions }),
+    ...(h === undefined ? {} : { hierarchy: { levels: h.levels, deeper: h.deeper, cycles: h.cycles } }),
+  };
   if (p.state === 'confirmed' && !p.stale) return { ...base, usable: true };
   const evidence = await relationshipEvidenceRepo.forPattern(db, p.id, LATEST_EVIDENCE);
   if (p.state === 'validated' && !p.stale && p.validationId !== null) {
@@ -245,6 +255,56 @@ async function tellOwners(deps: OntologyDeps, ctx: Context, patterns: readonly R
   }
 }
 
+/**
+ * A hierarchy (ENG-641): a link from a kind of record to records of its own kind, as a bill of materials holds it (this
+ * link and a partner from the same records into the same key: a component beside its assembly) or a record naming its
+ * parent of the same kind. Its pairs are read (within the engine's row bound) and measured: the deepest path, and the
+ * loops. Kept in the pattern's rule, in counts; best effort.
+ */
+async function learnHierarchy(deps: OntologyDeps, ctx: Context, patternId: string, ends: TestEnds): Promise<void> {
+  const actor = actorOf(ctx);
+  try {
+    const self = ends.holder.connectionId === ends.target.connectionId && ends.holder.object === ends.target.object;
+    const partner = self ? undefined : await inTransaction(deps.databases.pool('control'), ctx.request, async (db) =>
+      (await relationshipPatternRepo.onEnd(db, ends.holder.connectionId, ends.holder.object, null)).find((p) => p.id !== patternId
+        && p.holderConnectionId === ends.holder.connectionId && p.holderObject === ends.holder.object && p.holderField !== ends.holder.field
+        && p.targetConnectionId === ends.target.connectionId && p.targetObject === ends.target.object && p.targetField === ends.target.field
+        && transformOf(p.rule) === undefined && extraKeyFieldsOf(p.rule) === undefined), { readOnly: true });
+    if (!self && partner === undefined) return;
+    // A record and its parent, or a pair's two ends: from the one this link's other end names to the one it holds.
+    const fields = self ? [ends.target.field, ends.holder.field] : [partner!.holderField, ends.holder.field];
+    const out = await deps.services.call(readObject, {
+      body: { connectionId: ends.holder.connectionId, reason: 'query', step: { object: ends.holder.object, fields, limit: READ_ROWS } },
+    }, { request: ctx.request, correlationId: ctx.correlationId, timeoutMs: 60_000 });
+    const pairs = (out.rows as Record<string, unknown>[]).flatMap((r) => {
+      const [a, b] = fields.map((f) => r[f]);
+      return a === null || a === undefined || b === null || b === undefined || String(a).trim() === '' || String(b).trim() === '' ? [] : [[String(a).trim(), String(b).trim()] as const];
+    });
+    if (pairs.length === 0) return;
+    const measured = hierarchyOf(pairs);
+    const hierarchy: HierarchyRule = {
+      via: self ? 'self' : 'pairs', partnerField: partner?.holderField ?? null, levels: measured.levels, deeper: measured.deeper,
+      cycles: measured.cycles, records: measured.records, whole: out.rows.length < READ_ROWS,
+    };
+    const statement = `${ends.target.object} within ${ends.target.object}: ${measured.deeper ? `more than ${measured.levels}` : measured.levels} level${measured.levels === 1 ? '' : 's'} deep at most, `
+      + `${measured.cycles === 0 ? 'no loops' : `${measured.cycles} loop${measured.cycles === 1 ? '' : 's'}`}, across ${measured.records} records${hierarchy.whole ? '' : ` (in the ${READ_ROWS} read)`}`;
+    await inTransaction(deps.databases.pool('control'), ctx.request, async (db) => {
+      const p = (await relationshipPatternRepo.lock(db, patternId))!;
+      if (JSON.stringify(hierarchyRuleOf(p.rule) ?? null) === JSON.stringify(hierarchy)) return;
+      await relationshipPatternRepo.update(db, p.id, { rule: { ...(p.rule as object ?? {}), hierarchy } as never });
+      await relationshipEvidenceRepo.insert(db, {
+        id: uuidv7(), organisationId: p.organisationId, patternId, kind: 'validation', outcome: 'pass', method: VALIDATION_METHOD,
+        tests: [{ test: 'hierarchy', outcome: 'pass', detail: statement }] as never,
+        scope: { holder_connector_version: ends.holder.connectorVersion, target_connector_version: ends.target.connectorVersion, hierarchy: true, read_at: new Date().toISOString() } as never,
+        statement: `A hierarchy: ${statement}`.slice(0, 1000), membershipId: actor.membershipId, servicePrincipalId: actor.servicePrincipalId,
+      });
+      await event(db, p, { from: p.state, to: p.state, stale: p.stale, before: Number(p.confidence), after: Number(p.confidence), cause: `a hierarchy: ${statement}`.slice(0, 500) }, actor.membershipId);
+    });
+  } catch (error) {
+    deps.logger.failure('a hierarchy could not be measured', error, { event: 'ontology.relationship_hierarchy_unread', resourceType: 'relationship_pattern', resourceId: patternId });
+  }
+}
+
 /** The holder's fields a group's own key is looked for in, at most. */
 export const GROUP_KEY_FIELDS = 20;
 
@@ -327,11 +387,13 @@ async function validate(deps: OntologyDeps, ctx: Context, patternId: string, end
         });
         return undefined;
       }
-      const applied = await apply(db, patternId, ends, observed, 'validation', actor);
+      const applied = await apply(db, patternId, extraKeyFields === undefined ? ends : { ...ends, extraKeyFields }, observed, 'validation', actor);
       if (applied.devalidated) devalidated = applied.pattern;
       return applied.judgement;
     });
     if (devalidated !== undefined) await tellOwners(deps, ctx, [devalidated]);
+    // ENG-641: a link between records of the same kind (a bill of materials) is measured as a hierarchy when it holds.
+    if (judged?.outcome === 'pass' && transform === undefined && extraKeyFields === undefined) await learnHierarchy(deps, ctx, patternId, ends);
     // ENG-641: the link holds except for one group of records: that group's own key is looked for, its records read.
     if (judged?.exception !== undefined && judged.exceptionGroup !== undefined && observed.kind === 'observed' && extraKeyFields === undefined) {
       const at = (observed.groupFields ?? []).indexOf(judged.exception.field);
@@ -406,6 +468,13 @@ export function extraKeyFieldsOf(rule: unknown): ExtraKeyFields | undefined {
 export function conditionsOf(rule: unknown): KeyConditions | undefined {
   const parsed = keyConditions.safeParse(((rule ?? {}) as { conditions?: unknown }).conditions);
   return parsed.success && parsed.data.length > 0 ? parsed.data : undefined;
+}
+
+type HierarchyRule = NonNullable<PatternView['hierarchy']>;
+/** A pattern's hierarchy, from its rule (ENG-641); undefined where it is not one. */
+export function hierarchyRuleOf(rule: unknown): HierarchyRule | undefined {
+  const h = ((rule ?? {}) as { hierarchy?: HierarchyRule }).hierarchy;
+  return h === undefined || h === null || typeof h !== 'object' ? undefined : h;
 }
 
 /** The rule a pattern starts with: exact, converted (CH-78) or a key of several fields (ENG-641). */
@@ -587,7 +656,7 @@ function viewOf(p: RelationshipPattern, statement: string | null): PatternView {
     holder: { connectionId: p.holderConnectionId, object: p.holderObject, field: p.holderField },
     target: { connectionId: p.targetConnectionId, object: p.targetObject, field: p.targetField },
     linkTypeId: p.linkTypeId, routeId: p.routeId, keyTransform: transformOf(p.rule) ?? null, extraKeyFields: extraKeyFieldsOf(p.rule) ?? null,
-    keyConditions: conditionsOf(p.rule) ?? null,
+    keyConditions: conditionsOf(p.rule) ?? null, hierarchy: hierarchyRuleOf(p.rule) ?? null,
     validatedAt: p.validatedAt, confirmedAt: p.confirmedAt, statement, updatedAt: p.updatedAt,
   };
 }
@@ -747,3 +816,63 @@ export async function markRelationshipsStale(deps: OntologyDeps, ctx: Context, b
   return { staled, queued: await queueRelationshipTests(deps, ctx, body.connectionId, body.recheck) };
 }
 
+// ------------------------------------------------------------------------------------------- proven chains (CH-79)
+
+/** Whether a pattern stands as fact now: confirmed, or validated, and not stale. */
+const standsNow = (p: RelationshipPattern) => (p.state === 'confirmed' || p.state === 'validated') && !p.stale;
+
+/** See contracts/ontology/relationshipMap.contract.ts: the chains an answer crossed, each use counted (CH-79). */
+export async function recordRelationshipChains(deps: OntologyDeps, ctx: Context, body: z.output<typeof recordChainsContract.body>): Promise<{ recorded: number }> {
+  const organisationId = ctx.request.organisationId!;
+  return inTransaction(deps.databases.pool('control'), ctx.request, async (db) => {
+    for (const c of body.chains) {
+      const hops = c.hops.map(({ multiplies: _m, ...h }) => h);
+      const signature = hops.map((h) => `${h.fromTypeId}>${h.linkTypeId}/${h.routeId}>${h.toTypeId}`).join('|');
+      await relationshipChainRepo.prove(db, { id: uuidv7(), organisationId, hops: hops as never, signature, multiplies: c.hops.some((h) => h.multiplies) });
+    }
+    return { recorded: body.chains.length };
+  });
+}
+
+/**
+ * See contracts/ontology/relationshipMap.contract.ts. Each chain with whether every link in it stands now: a declared
+ * link always; an inferred or found one while its pattern is confirmed, or validated and not stale. Each record is still
+ * checked when the chain is followed, and the executor tests a link again where its systems' connectors changed.
+ */
+export async function listRelationshipChains(deps: OntologyDeps, ctx: Context, query: z.output<typeof listChainsContract.query>): Promise<{ chains: ChainView[] }> {
+  await demand(deps, ctx, 'ontology.view');
+  const organisationId = ctx.request.organisationId!;
+  return inTransaction(deps.databases.pool('control'), ctx.request, async (db) => {
+    const chains = await relationshipChainRepo.recent(db, query.limit);
+    if (chains.length === 0) return { chains: [] };
+    const main = await ontologyBranchRepo.findMain(db);
+    const content = main?.headVersionId === null || main?.headVersionId === undefined ? undefined : await readContent(db, organisationId, main.headVersionId);
+    const manifest = content as unknown as OntologyManifest | undefined;
+    const known = new Map<string, boolean>();
+    const stands = async (hop: { linkTypeId: string; routeId: string }): Promise<boolean> => {
+      if (known.has(hop.routeId)) return known.get(hop.routeId)!;
+      let ok = false;
+      const link = content?.linkTypes.find((l) => l.id === hop.linkTypeId && l.status === 'active');
+      if (link === undefined) {
+        // A link found on the map, not in the ontology: its id is the pattern's.
+        const p = await relationshipPatternRepo.findById(db, hop.routeId);
+        ok = p !== undefined && standsNow(p);
+      } else {
+        const route = link.routes.find((r) => r.id === hop.routeId);
+        const ends = route === undefined || manifest === undefined ? undefined : routeEndsOf(manifest, link, route);
+        const p = ends === undefined ? undefined : await findByEnds(db, organisationId, ends);
+        ok = route !== undefined && (!needsStanding(route) || (p !== undefined && standsNow(p)));
+      }
+      known.set(hop.routeId, ok);
+      return ok;
+    };
+    const out: ChainView[] = [];
+    for (const c of chains) {
+      const hops = c.hops as ChainView['hops'];
+      let all = true;
+      for (const h of hops) if (!(await stands(h))) all = false;
+      out.push({ id: c.id, hops, multiplies: c.multiplies, uses: c.uses, lastProvenAt: c.lastProvenAt, stands: all });
+    }
+    return { chains: out };
+  }, { readOnly: true });
+}

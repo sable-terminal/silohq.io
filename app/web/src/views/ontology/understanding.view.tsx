@@ -21,7 +21,7 @@ import { formatNumber, plural } from '../../utils/format.util.ts';
 import { HOW } from '../connect/meanings.view.ts';
 import { mapOf, type LinkRow } from './twinMap.view.ts';
 import { RelationshipPanel } from './relationship.view.tsx';
-import { checkedOf, keyFieldsOf, type Pattern } from './relationshipWords.view.ts';
+import { chainWords, checkedOf, keyFieldsOf, type Pattern } from './relationshipWords.view.ts';
 import styles from './ontology.view.module.css';
 
 /** How many setup questions wait on a person for one system, with the way to them. */
@@ -37,6 +37,8 @@ export function OrganisationUnderstanding() {
   const ontology = useQuery('readOntology', { query: {} }, { staleMs: 60_000 });
   // C.H.A.O.S (D441): how each found link stands against the data, and the links found but not yet followed.
   const relationships = useQuery('listOntologyRelationships', { query: { limit: 500 } }, { staleMs: 30_000 });
+  // CH-79: the routes answers proved end to end, reused for the same kind of question.
+  const chains = useQuery('listOntologyRelationshipChains', { query: {} }, { staleMs: 30_000 });
   const [opened, setOpened] = useState<{ id: string; title: string } | undefined>(undefined);
   const nameOf = useConnectionNames();
   const [acrossOnly, setAcrossOnly] = useState(true);
@@ -58,6 +60,7 @@ export function OrganisationUnderstanding() {
   const across = map.links.filter((l) => l.across).length;
   const shown = acrossOnly ? map.links.filter((l) => l.across) : map.links;
   const patterns: Pattern[] = relationships.data?.patterns ?? [];
+  const typeName = (id: string) => ontology.data!.objectTypes.find((t) => t.id === id)?.pluralName ?? 'records no longer in the model';
   const byRoute = new Map(patterns.filter((p) => p.routeId !== null).map((p) => [p.routeId!, p]));
   // Found from the values, not yet followed by any question: shown so a person can confirm or reject them.
   const unfollowed = patterns.filter((p) => p.routeId === null && p.state !== 'rejected' && p.origin !== 'declared_key' && p.origin !== 'person_declared');
@@ -114,6 +117,16 @@ export function OrganisationUnderstanding() {
                 <Badge tone={checkedOf(p).tone} title={checkedOf(p).detail}>{checkedOf(p).label}</Badge>
               </button>
             ) },
+          ]} />
+        </Section>
+      ) : null}
+      {(chains.data?.chains ?? []).length > 0 ? (
+        <Section title="Routes proven end to end" description="Routes from one kind of record to another that answers have followed, with every link in them checked. Silo reuses them for the same kind of question, and still checks each record as it follows them.">
+          <DataTable label="Routes proven end to end" rows={chains.data!.chains} rowKey={(c) => c.id} columns={[
+            { id: 'route', header: 'Route', primary: true, cell: (c) => chainWords(c, typeName).route },
+            { id: 'gives', header: 'Each start gives', width: 'md', cell: (c) => <span className={styles.muted}>{chainWords(c, typeName).gives}</span> },
+            { id: 'uses', header: 'Used', width: 'sm', sortValue: (c) => c.uses, cell: (c) => plural(c.uses, 'time') },
+            { id: 'stands', header: 'Checked', width: 'md', cell: (c) => <Badge tone={chainWords(c, typeName).standing.tone}>{chainWords(c, typeName).standing.label}</Badge> },
           ]} />
         </Section>
       ) : null}

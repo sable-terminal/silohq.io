@@ -8813,6 +8813,30 @@ select platform.enable_tenant_rls('ontology.relationship_pattern_events');
 grant select, insert on ontology.relationship_pattern_events to silo_app;
 grant select on ontology.relationship_pattern_events to silo_report;
 
+-- Proven chains (C.H.A.O.S, CH-79, ENG-641): a sequence of links an answer crossed, each standing as fact when it did,
+-- kept so the same kind of question reuses the route rather than finding it again. Each record is still checked when it
+-- is followed (CH-63); a chain whose links no longer all stand is not offered. Ids and counts only, never a value.
+create table ontology.relationship_chains (
+  id                     uuid primary key,
+  organisation_id        uuid not null references iam.organisations (id),
+  -- The kinds of record joined, in order, and each hop's link, route and ends: [{linkTypeId, routeId, fromTypeId, toTypeId}].
+  hops                   jsonb not null check (jsonb_typeof(hops) = 'array' and jsonb_array_length(hops) between 2 and 7),
+  signature              text not null check (length(signature) between 1 and 2000),
+  -- Whether following it may give several records at its end for one at its start (a hop from a key to its holders).
+  multiplies             boolean not null,
+  uses                   integer not null default 1 check (uses >= 1),
+  first_proven_at        timestamptz not null default now(),
+  last_proven_at         timestamptz not null default now(),
+  unique (organisation_id, id),
+  unique (organisation_id, signature)
+);
+comment on table ontology.relationship_chains is
+  'C.H.A.O.S (CH-79, ENG-641): chains of links an answer crossed while every one stood, reused for the same kind of question; ids and counts only.';
+select platform.enable_tenant_rls('ontology.relationship_chains');
+
+grant select, insert, update (uses, last_proven_at, multiplies) on ontology.relationship_chains to silo_app;
+grant select on ontology.relationship_chains to silo_report;
+
 -- Invariant (CH-12, invariant 4): a score never validates. A pattern is validated only by a passing test of its own,
 -- and rejected only by a failing test or a person; confirmed by a person unless declared. Deferred to commit, so the
 -- evidence and the pattern are written in one transaction in either order.

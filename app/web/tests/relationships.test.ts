@@ -4,14 +4,14 @@
 import assert from 'node:assert/strict';
 import { describe, test } from 'node:test';
 import { linksFollowed } from '../src/results/links.result.ts';
-import { checkedOf, keyedElsewhere, keyFieldsOf, keyWrittenAs, type Pattern } from '../src/views/ontology/relationshipWords.view.ts';
+import { chainWords, checkedOf, hierarchyWords, keyedElsewhere, keyFieldsOf, keyWrittenAs, type Chain, type Pattern } from '../src/views/ontology/relationshipWords.view.ts';
 
 const pattern = (over: Partial<Pattern> = {}): Pattern => ({
   id: '01a00000-0000-7000-8000-000000000001', state: 'inferred', stale: false, staleCause: null, confidence: 0.1, tested: 0, matched: 0,
   origin: 'value_overlap', expectedCardinality: 'one_to_many',
   holder: { connectionId: '01a00000-0000-7000-8000-0000000000a1', object: 'batches', field: 'part_ref' },
   target: { connectionId: '01a00000-0000-7000-8000-0000000000a2', object: 'parts', field: 'part_number' },
-  linkTypeId: null, routeId: null, keyTransform: null, extraKeyFields: null, keyConditions: null, validatedAt: null, confirmedAt: null, statement: null, updatedAt: '2026-12-17T10:00:00Z', ...over,
+  linkTypeId: null, routeId: null, keyTransform: null, extraKeyFields: null, keyConditions: null, hierarchy: null, validatedAt: null, confirmedAt: null, statement: null, updatedAt: '2026-12-17T10:00:00Z', ...over,
 });
 
 describe('how a found link stands', () => {
@@ -47,10 +47,29 @@ describe('how a found link stands', () => {
     assert.deepEqual(keyFieldsOf(location), { holder: 'batches.site + local_no', target: 'locations.site + bay' });
   });
 
+  test('a hierarchy is said: how deep, and any loops (ENG-641)', () => {
+    assert.equal(hierarchyWords(pattern()), null);
+    assert.equal(hierarchyWords(pattern({ hierarchy: { via: 'pairs', partnerField: 'parent_part', levels: 5, deeper: false, cycles: 1, records: 40, whole: true } })),
+      'parts within parts: up to 5 levels deep, 1 loop (a record found within itself).');
+  });
+
   test('a group of records keyed in another field is said, one sentence each (ENG-641)', () => {
     assert.deepEqual(keyedElsewhere(pattern()), []);
     assert.deepEqual(keyedElsewhere(pattern({ keyConditions: [{ whenField: 'supplier_id', values: ['SUP-010'], field: 'vendor_part' }] })),
       ['Records of batches whose supplier_id is SUP-010 hold the key in vendor_part. Silo follows that field for them.']);
+  });
+});
+
+describe('routes proven end to end (CH-79)', () => {
+  test('named in order, what each start gives, and whether every link still stands', () => {
+    const names: Record<string, string> = { b: 'Batches', p: 'Parts', d: 'PADs' };
+    const chain: Chain = {
+      id: '01a00000-0000-7000-8000-0000000000d1', multiplies: false, uses: 3, lastProvenAt: '2026-12-18T10:00:00Z', stands: true,
+      hops: [{ linkTypeId: 'l1', routeId: 'r1', fromTypeId: 'b', toTypeId: 'p' }, { linkTypeId: 'l2', routeId: 'r2', fromTypeId: 'p', toTypeId: 'd' }],
+    };
+    assert.deepEqual(chainWords(chain, (id) => names[id]!), { route: 'Batches → Parts → PADs', gives: 'One for each', standing: { label: 'Proven', tone: 'ok' } });
+    assert.equal(chainWords({ ...chain, stands: false, multiplies: true }, (id) => names[id]!).standing.tone, 'warn');
+    assert.equal(chainWords({ ...chain, multiplies: true }, (id) => names[id]!).gives, 'Several for each');
   });
 });
 

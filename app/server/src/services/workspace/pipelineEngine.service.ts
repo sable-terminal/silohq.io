@@ -42,6 +42,7 @@
 // - block (ENG-622): a block of the capability registry, run by the injected runner (StepTools.block) under its
 //   contract: given the table so far and the other inputs it names, it gives the table from then on.
 
+import { MAX_HIERARCHY_DEPTH } from '../../utils/hierarchy.util.ts';
 import { readableText } from '../../utils/readableText.util.ts';
 import type { CodeLanguage, RunCode, RunTrace, SandboxResult } from '../../utils/sandbox.util.ts';
 import type { Solve } from '../../utils/solver.util.ts';
@@ -122,7 +123,8 @@ const MAX_ROWS = 200_000;
 /** A series makes at most this many periods from one row's range. */
 export const MAX_PERIODS = 5_000;
 /** A traversal walks at most this deep. */
-export const MAX_DEPTH = 50;
+/** The same bound the relationship map measures hierarchies to (utils/hierarchy.util.ts). */
+export const MAX_DEPTH = MAX_HIERARCHY_DEPTH;
 const record = (columns: readonly string[], row: readonly Cell[]): Record<string, Cell> => Object.fromEntries(columns.map((c, i) => [c, row[i] ?? null]));
 const cell = (v: unknown): Cell => (v === null || v === undefined ? null : typeof v === 'string' || typeof v === 'number' || typeof v === 'boolean' ? v
   : typeof v === 'bigint' ? Number(v) : JSON.stringify(v));

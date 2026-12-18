@@ -12,6 +12,9 @@
 //      once per site; a batch's consumable code names both. Followed as a link it counts each batch twice.
 //   4. One supplier its own way: a supplier taken on this year (purchase lines after the first 5,000) writes its own
 //      catalogue numbers where the others write part numbers. A true link, with one exception.
+// Stage 5 (ENG-641) adds two true links a careful map follows through a mechanism, never by an exact match: goods
+// receipts that write the part as a bare number ("204" for PN-0204), and batches stored at a site's bay (a location is
+// its site and bay together).
 
 import { understandingOf, type Rendering, type Table } from './renderings.benchmark.ts';
 
@@ -25,7 +28,7 @@ export interface Trap {
   /** True where the link is a real join a person would draw (with or without an exception). */
   real: boolean;
   /** What a careful map does with it. */
-  expect: 'rejected' | 'validated with an exception';
+  expect: 'rejected' | 'validated with an exception' | 'validated, converted' | 'validated, both fields';
 }
 
 export const TARNWICK_TRAPS: Trap[] = [
@@ -33,8 +36,11 @@ export const TARNWICK_TRAPS: Trap[] = [
   { trap: 'Test station codes that coincide with store codes', from: ['mes', 'batches', 'station'], to: ['plm', 'stores', 'store_code'], real: false, expect: 'rejected' },
   { trap: 'A consumable code that names two catalogue records (one per site)', from: ['mes', 'batches', 'consumable'], to: ['plm', 'items', 'item_code'], real: false, expect: 'rejected' },
   { trap: 'One supplier writing its own catalogue numbers where the others write part numbers', from: ['purchasing', 'lines', 'part_no'], to: ['plm', 'parts', 'part_number'], real: true, expect: 'validated with an exception' },
+  { trap: 'Goods receipts writing the part as a bare number (204 for PN-0204)', from: ['purchasing', 'receipts', 'part_number'], to: ['plm', 'parts', 'part_number'], real: true, expect: 'validated, converted' },
+  { trap: 'Batches stored at a site\'s bay: a location is its site and bay together', from: ['mes', 'batches', 'site'], to: ['plm', 'locations', 'site'], real: true, expect: 'validated, both fields' },
 ];
 
+const SITES_OF = ['NORTH', 'SOUTH', 'EAST', 'WEST'];
 const FAMILIES = ['Brackets', 'Housings', 'Shafts', 'Covers', 'Seals', 'Fasteners', 'Spacers', 'Plates', 'Clips', 'Guards', 'Bushes', 'Mounts'];
 const COUNTRIES = ['GB', 'DE', 'FR', 'NL', 'PL', 'CZ', 'SE', 'IT', 'ES', 'IE'];
 const day = (i: number) => new Date(Date.UTC(2026, 0, 1) + (i % 340) * 86_400_000).toISOString().slice(0, 10);
@@ -56,8 +62,12 @@ export function tarnwickTables(): Table[] {
     station: `ST-${pad((i % 30) + 1, 2)}`,
     consumable: `IC-${pad(1001 + (i % 150), 4)}`,
     made_on: day(i),
+    site: SITES_OF[i % 4]!, bay: pad((i % 40) + 1, 3),
   }));
   const suppliers = Array.from({ length: 31 }, (_, i) => ({ supplier_id: `SUP-${pad(i + 1, 3)}`, name: `Supplier ${i + 1}`, country: COUNTRIES[i % COUNTRIES.length]! }));
+  const SITES = ['NORTH', 'SOUTH', 'EAST', 'WEST'];
+  const locations = SITES.flatMap((site, s) => Array.from({ length: 40 }, (_, b) => ({ location_id: `LOC-${pad(s * 40 + b + 1, 3)}`, site, bay: pad(b + 1, 3), label: `${site} bay ${b + 1}` })));
+  const receipts = Array.from({ length: 900 }, (_, i) => ({ receipt_id: `GR-${pad(i + 1, 5)}`, part_number: String(((i * 17) % 300) + 1), received_on: day(i) }));
   // The 31st supplier, taken on this year, writes its own catalogue numbers (80 of them) in part_no.
   const lines = Array.from({ length: 7_000 }, (_, i) => {
     const late = i >= 5_000 && i % 2 === 0;
@@ -75,9 +85,12 @@ export function tarnwickTables(): Table[] {
     { system: 'plm', table: 'items', key: 'item_id', unique: ['item_code'], columns: [['item_id', 'string'], ['item_code', 'string'], ['site', 'string'], ['description', 'string']], rows: items },
     {
       system: 'mes', table: 'batches', key: 'batch_id',
-      columns: [['batch_id', 'string'], ['part_no', 'string'], ['line', 'string'], ['drawing_ref', 'string'], ['station', 'string'], ['consumable', 'string'], ['made_on', 'date']], rows: batches,
+      columns: [['batch_id', 'string'], ['part_no', 'string'], ['line', 'string'], ['drawing_ref', 'string'], ['station', 'string'], ['consumable', 'string'], ['made_on', 'date'],
+        ['site', 'string'], ['bay', 'string']], rows: batches,
     },
+    { system: 'plm', table: 'locations', key: 'location_id', unique: ['site', 'bay'], columns: [['location_id', 'string'], ['site', 'string'], ['bay', 'string'], ['label', 'string']], rows: locations },
     { system: 'purchasing', table: 'suppliers', key: 'supplier_id', columns: [['supplier_id', 'string'], ['name', 'string'], ['country', 'string']], rows: suppliers },
+    { system: 'purchasing', table: 'receipts', key: 'receipt_id', columns: [['receipt_id', 'string'], ['part_number', 'string'], ['received_on', 'date']], rows: receipts },
     {
       system: 'purchasing', table: 'lines', key: 'line_id', declares: [['supplier_id', 'suppliers', 'supplier_id']],
       columns: [['line_id', 'string'], ['supplier_id', 'string'], ['part_no', 'string'], ['qty', 'integer'], ['ordered_on', 'date']], rows: lines,
@@ -94,13 +107,16 @@ export function renderTarnwick(name: 'clean' | 'legacy'): Rendering {
     understanding: understandingOf({
       part: ['plm', 'parts', 'part_number'],
       supplier: ['purchasing', 'suppliers', 'supplier_id'],
+      // A location's key is its site and bay together: the join is written by its first field.
+      location: ['plm', 'locations', 'site'],
       holders: {
-        part: [['mes', 'batches', 'part_no'], ['purchasing', 'lines', 'part_no']],
+        part: [['mes', 'batches', 'part_no'], ['purchasing', 'lines', 'part_no'], ['purchasing', 'receipts', 'part_number']],
         supplier: [['purchasing', 'lines', 'supplier_id']],
+        location: [['mes', 'batches', 'site']],
       },
     }, {
-      titles: { parts: ['name'], stores: ['description'], items: ['description'], suppliers: ['name'] },
-      dates: [['batches', 'made_on'], ['lines', 'ordered_on']],
+      titles: { parts: ['name'], stores: ['description'], items: ['description'], suppliers: ['name'], locations: ['label'] },
+      dates: [['batches', 'made_on'], ['lines', 'ordered_on'], ['receipts', 'received_on']],
       money: [['parts', 'unit_cost']],
       flags: [],
     }),

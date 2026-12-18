@@ -22,7 +22,7 @@ import { readObjectIndex } from '../../contracts/index-builder/index.contract.ts
 import { aggregateWarehouse, readWarehouseAsOf, readWarehouseHistory } from '../../contracts/warehouse/read.contract.ts';
 import { enqueueObservations, observationsOf, type IntakeDeps } from '../siloes-capture/intake.service.ts';
 import { readObject } from '../../contracts/connect-runtime/read.contract.ts';
-import { MAX_STANDING_ROUTES, standRoutes, type RouteEnds, type RouteStanding } from '../../contracts/ontology/relationshipMap.contract.ts';
+import { MAX_STANDING_ROUTES, recordRelationshipChains, standRoutes, type RouteEnds, type RouteStanding } from '../../contracts/ontology/relationshipMap.contract.ts';
 import { isFoundLink, needsStanding, routeEndsOf } from '../planner/routeEnds.service.ts';
 import { reportSourceDrift } from '../../contracts/connector-maintenance/maintenance.contract.ts';
 import type { StepFilter } from '../../contracts/connect/step.contract.ts';
@@ -1655,6 +1655,42 @@ export async function standLinks(deps: ExecutorDeps, call: PlanCall, program: Pr
 }
 
 /**
+ * The chains of two or more links a program crossed from its root (pure; CH-79): each path from the root along the
+ * hops it shows, each hop with whether it may give several records for one (from a key to the records holding it, or
+ * through a junction).
+ */
+export function chainsOf(program: Pick<Program, 'hops' | 'nodes'>): { hops: { linkTypeId: string; routeId: string; fromTypeId: string; toTypeId: string; multiplies: boolean }[] }[] {
+  const typeOf = (node: number) => program.nodes[node]!.access.type.id;
+  const shown = program.hops.filter((h) => h.hidden !== true);
+  const out: { hops: { linkTypeId: string; routeId: string; fromTypeId: string; toTypeId: string; multiplies: boolean }[] }[] = [];
+  const walk = (node: number, path: HopProgram[]) => {
+    const next = shown.filter((h) => h.from === node);
+    if (next.length === 0 && path.length >= 2) {
+      out.push({
+        hops: path.map((h) => ({
+          linkTypeId: h.link.id, routeId: h.route.id, fromTypeId: typeOf(h.from), toTypeId: typeOf(h.to),
+          multiplies: h.junction !== undefined || (h.keySide === 'to' && h.link.cardinality !== 'one_to_one'),
+        })),
+      });
+    }
+    for (const h of next) if (!path.includes(h)) walk(h.to, [...path, h]);
+  };
+  walk(0, []);
+  return out.slice(0, 8);
+}
+
+/** The chains an answer crossed, kept on the map (CH-79). Best effort: a chain that cannot be kept never touches the answer. */
+async function proveChains(deps: ExecutorDeps, call: PlanCall, program: Program): Promise<void> {
+  const chains = chainsOf(program);
+  if (chains.length === 0) return;
+  try {
+    await deps.services.call(recordRelationshipChains, { body: { chains } }, { request: call.request, correlationId: call.correlationId });
+  } catch (error) {
+    deps.logger.failure('the chains an answer crossed could not be kept', error, { event: 'executor.chains_unrecorded' });
+  }
+}
+
+/**
  * ENG-641: the groups of records the map learned are keyed in another field, applied to the hops crossing those links:
  * each hop keys those records by their own field, the side holding the key reads those fields too, and the Warehouse,
  * whose link table joins by the route's field alone, does not answer across it. Returns what was applied, for the
@@ -1810,6 +1846,7 @@ export async function runPlan(deps: ExecutorDeps, call: PlanCall & { signal: Abo
     const result = await deps.results.keep(request, built.header, built.items, cache);
     captureAnswer(deps, request, built);
     await executed(result);
+    await proveChains(deps, call, program);
     return { outcome: 'answer', result };
   } finally {
     await slot.release();

@@ -360,7 +360,8 @@ async function mapOf(silo: Silo, rendering: Rendering, connections: Map<SystemKe
     },
     traps: (BENCH.traps ?? []).map((t) => {
       const p = found.find((x: Json) => place(x.holder) === t.from.join('.') && place(x.target) === t.to.join('.'));
-      const state = p === undefined ? 'not found' : `${p.state}${p.stale ? ' (stale)' : ''}${/except for one group/.test(p.statement ?? '') ? ', with an exception' : ''}`;
+      const state = p === undefined ? 'not found' : `${p.state}${p.stale ? ' (stale)' : ''}${/except for one group/.test(p.statement ?? '') ? ', with an exception' : ''}`
+        + `${p.keyTransform !== null && p.keyTransform !== undefined ? ', converted' : ''}${(p.extraKeyFields ?? []).length > 0 ? ', both fields' : ''}`;
       return { trap: t.trap, real: t.real, expect: t.expect, found: p !== undefined, appliedBefore: p?.routeId !== null && p !== undefined, state, statement: p?.statement ?? null };
     }),
   };

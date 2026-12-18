@@ -21,7 +21,7 @@ import { createConnector, createManifestVersion } from '../../src/contracts/conn
 import { runPlan } from '../../src/contracts/executor/result.contract.ts';
 import { getManifest, type OntologyManifest } from '../../src/contracts/ontology/manifest.contract.ts';
 import { deriveAndApply } from '../../src/contracts/ontology/proposal.contract.ts';
-import { listRelationships, markRelationshipsStale } from '../../src/contracts/ontology/relationshipMap.contract.ts';
+import { listRelationshipChains, listRelationships, markRelationshipsStale } from '../../src/contracts/ontology/relationshipMap.contract.ts';
 import { grantConnection } from '../../src/contracts/policy/governance.contract.ts';
 import type { ServiceClient } from '../../src/infra/serviceClient.infra.ts';
 import { createConnectRuntimeService } from '../../src/routes/connect-runtime/index.route.ts';
@@ -185,6 +185,14 @@ describe('the DCL acceptance test (ENG-640)', () => {
     const second = await dcl(root, CHOSEN);
     assert.equal(second.outcome, 'answer');
     assert.ok(reads < firstReads, `the second DCL reads the sources ${reads} times, the first ${firstReads}: its links stand proven`);
+    // CH-79 (ENG-641): the route batch → part → PAD is kept as a chain proven end to end, each use counted.
+    const chain = (await gateway.call(listRelationshipChains, { query: {} }, cell.as(root))).chains
+      .find((c) => c.hops.map((h) => h.toTypeId).join() === [typeOf('parts').id, typeOf('pads').id].join())!;
+    assert.ok(chain !== undefined, 'the chain is on the map');
+    assert.equal(chain.hops[0]!.fromTypeId, typeOf('batches').id);
+    assert.equal(chain.stands, true);
+    assert.equal(chain.multiplies, false, 'one PAD for each batch');
+    assert.ok(chain.uses >= 2, `used by both DCLs (${chain.uses})`);
   });
 
   test('a high-confidence link that is wrong is caught before it reaches a DCL: D408 applied it, the test rejects it', async () => {
@@ -236,6 +244,9 @@ describe('the DCL acceptance test (ENG-640)', () => {
       if (out.outcome !== 'refusal') return;
       assert.match(out.refusal.reason, /"has parts"|"has/);
       assert.match(out.refusal.reason, /only 0 of the 200 values in parts\.pad_ref are pads\.pad_id keys/);
+      const chain = (await gateway.call(listRelationshipChains, { query: {} }, cell.as(root))).chains
+        .find((c) => c.hops.map((h) => h.toTypeId).join() === [typeOf('parts').id, typeOf('pads').id].join())!;
+      assert.equal(chain.stands, false, 'a chain with a link that no longer holds is not offered (CH-79)');
     } finally {
       PADS = before;
     }

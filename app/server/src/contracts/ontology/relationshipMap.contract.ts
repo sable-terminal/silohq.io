@@ -63,6 +63,8 @@ export const routeStanding = z.object({
   refusal: z.object({ outcome: z.enum(['fail', 'insufficient', 'rejected', 'unchecked']), statement: z.string() }).optional(),
   /** ENG-641: where it may be used, the groups of records keyed in another field, which the reader of the link applies. */
   keyConditions: keyConditions.optional(),
+  /** ENG-641: records of the same kind within each other (a bill of materials), as measured: how deep, how many loops. */
+  hierarchy: z.object({ levels: z.int(), deeper: z.boolean(), cycles: z.int() }).optional(),
 });
 export type RouteStanding = z.infer<typeof routeStanding>;
 
@@ -109,6 +111,22 @@ export const patternView = z.object({
   extraKeyFields: extraKeyFieldsSchema.nullable(),
   /** ENG-641: groups of the holder's records keyed in another field, as learned; null where there are none. */
   keyConditions: keyConditions.nullable(),
+  /**
+   * ENG-641: records linked to records of the same kind (a bill of materials: this link and its partner from the same
+   * records; or a record's parent of its own kind), measured when the link was last proven; null where it is not one.
+   */
+  hierarchy: z.object({
+    via: z.enum(['pairs', 'self']),
+    /** For pairs: the holder's other field naming the same kind of record (a component beside its assembly). */
+    partnerField: z.string().nullable(),
+    levels: z.int(),
+    /** Deeper than Silo walks (utils/hierarchy.util.ts). */
+    deeper: z.boolean(),
+    cycles: z.int(),
+    records: z.int(),
+    /** Every pair was read; false where the read stopped at its bound. */
+    whole: z.boolean(),
+  }).nullable(),
   validatedAt: z.string().nullable(),
   confirmedAt: z.string().nullable(),
   /** What the latest test or decision found, in words. */
@@ -216,4 +234,39 @@ export const decideRelationship = defineContract({
   params: z.strictObject({ patternId: z.uuid() }),
   body: z.strictObject({ decision: z.enum(['confirm', 'reject']), reason: z.string().trim().max(500).optional() }),
   response: z.object({ pattern: patternView }),
+});
+
+// ------------------------------------------------------------------------------------------- proven chains (CH-79)
+
+const chainHop = z.strictObject({ linkTypeId: z.uuid(), routeId: z.uuid(), fromTypeId: z.uuid(), toTypeId: z.uuid() });
+
+/** A chain of links an answer crossed while each stood (CH-79): reused for the same kind of question, each record still checked. */
+export const chainView = z.object({
+  id: z.uuid(),
+  hops: z.array(chainHop).min(2).max(7),
+  /** Whether following it may give several records at its end for one at its start. */
+  multiplies: z.boolean(),
+  uses: z.int(),
+  lastProvenAt: z.string(),
+  /** Whether every link in it stands as fact now (declared, confirmed, or validated and not stale). */
+  stands: z.boolean(),
+});
+export type ChainView = z.infer<typeof chainView>;
+
+export const recordRelationshipChains = defineContract({
+  service: 'ontology', name: 'recordRelationshipChains', method: 'POST', path: '/v1/relationship-map/chains', callers: ['executor'],
+  // A chain proven again counts a use: a repeat after a lost reply counts one more, which changes no answer.
+  context: 'organisation', idempotency: 'none',
+  body: z.strictObject({
+    chains: z.array(z.strictObject({ hops: z.array(chainHop.extend({ multiplies: z.boolean() })).min(2).max(7) })).min(1).max(8),
+  }),
+  response: z.object({ recorded: z.int() }),
+});
+
+export const listRelationshipChains = defineContract({
+  // compile: the chains that stand, offered to the model so the route is reused, not found again (CH-79).
+  service: 'ontology', name: 'listRelationshipChains', method: 'GET', path: '/v1/relationship-map/chains', callers: ['gateway', 'compile'],
+  context: 'organisation', idempotency: 'none',
+  query: z.strictObject({ limit: z.coerce.number().int().min(1).max(200).default(50) }),
+  response: z.object({ chains: z.array(chainView) }),
 });

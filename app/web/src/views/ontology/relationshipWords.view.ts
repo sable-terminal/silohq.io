@@ -66,3 +66,26 @@ export function keyedElsewhere(pattern: Pick<Pattern, 'keyConditions' | 'holder'
     return `Records of ${pattern.holder.object} whose ${c.whenField} ${which} hold the key in ${c.field}${c.keyTransform === undefined ? '' : ', written differently'}. Silo follows that field for them.`;
   });
 }
+
+export type Chain = Output<'listOntologyRelationshipChains'>['chains'][number];
+
+/**
+ * A route proven end to end (CH-79), in words (pure): the kinds of record it joins, in order, by the names the reader
+ * knows them by; what each start gives; and whether every link in it still stands.
+ */
+export function chainWords(chain: Chain, nameOf: (typeId: string) => string): { route: string; gives: string; standing: { label: string; tone: Tone } } {
+  return {
+    route: [chain.hops[0]!.fromTypeId, ...chain.hops.map((h) => h.toTypeId)].map(nameOf).join(' → '),
+    gives: chain.multiplies ? 'Several for each' : 'One for each',
+    standing: chain.stands ? { label: 'Proven', tone: 'ok' } : { label: 'A link changed: checked again before use', tone: 'warn' },
+  };
+}
+
+/** Records of the same kind within each other (ENG-641), in plain words; null where the link is not one (pure). */
+export function hierarchyWords(pattern: Pick<Pattern, 'hierarchy' | 'target'>): string | null {
+  const h = pattern.hierarchy;
+  if (h === null || h === undefined) return null;
+  const deep = h.deeper ? `more than ${h.levels} levels` : `up to ${h.levels} level${h.levels === 1 ? '' : 's'}`;
+  const loops = h.cycles === 0 ? 'no loops' : `${h.cycles} loop${h.cycles === 1 ? '' : 's'} (a record found within itself)`;
+  return `${pattern.target.object} within ${pattern.target.object}: ${deep} deep, ${loops}${h.whole ? '' : ', in the records read'}.`;
+}

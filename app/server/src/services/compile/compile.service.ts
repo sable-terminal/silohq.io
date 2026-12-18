@@ -26,7 +26,7 @@ import { BEHIND_LIMIT } from '../../contracts/compile/compile.contract.ts';
 import { moneyOf } from '../../utils/money.util.ts';
 import { openRecordValues, sealRecordValues } from '../../contracts/credential/recordValue.contract.ts';
 import { runPlan, type queryResult } from '../../contracts/executor/result.contract.ts';
-import { carriedFound, provenRoutes, testPlanLinks, withFoundLinks } from './linkStanding.service.ts';
+import { carriedFound, provenChains, provenRoutes, testPlanLinks, withFoundLinks } from './linkStanding.service.ts';
 import { charge, CHARGE_REFUSALS } from '../../contracts/metering/charge.contract.ts';
 import { duration } from '../../contracts/simulation/graph.contract.ts';
 import { FAILURE_FORMS, statedFailure } from '../../contracts/simulation/scenario.contract.ts';
@@ -344,13 +344,15 @@ async function askModel(deps: CompileDeps, ctx: HandlerContext, question: string
   ];
   // C.H.A.O.S (D441): which inferred links already stand as fact, so the model knows which are proven.
   const proven = await provenRoutes(deps, ctx, access);
+  // CH-79: the routes proven end to end the reader may follow, so they are reused rather than found again.
+  const provenEndToEnd = await provenChains(deps, ctx, access);
   const body = {
     role,
     // The model's own effort: low and high as the person set them; medium leaves the route's own.
     ...(effort === 'medium' ? {} : { effort }),
     vocabulary: {
       // The asker's own model is laid over access (compileQuestion): a question in their words means what they named.
-      ...modelVocabulary(access, columns, undefined, proven),
+      ...modelVocabulary(access, columns, undefined, proven.proven, provenEndToEnd, proven.hierarchies),
       ...(documentation.length === 0 ? {} : { documentation }),
     },
     question,
