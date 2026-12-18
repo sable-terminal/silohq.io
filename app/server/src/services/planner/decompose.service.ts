@@ -25,6 +25,8 @@
 //   it leads a chain too: an unfiltered root is read back from the deepest filtered node on its
 //   path, so a question about one lot never follows every build to find it.
 
+import { RECORDED } from '../../utils/effective.util.ts';
+import { snake as snakeName } from '../../utils/linkMeaning.util.ts';
 import { foundLinkAccess } from './routeEnds.service.ts';
 import { chooseSource } from './sourceChoice.service.ts';
 import { objectIndexCoverage } from '../../contracts/index-builder/index.contract.ts';
@@ -364,7 +366,7 @@ function acrossOf(plan: QueryPlan, nodes: readonly NodeProgram[], hops: readonly
   // D424: the Warehouse's link table holds keys, not the link's own values: a condition on them is the engine's.
   // CH-78: a key that converts is matched by Silo, never by the Warehouse's link table.
   if (hop.from !== 0 || hop.to !== 1 || hop.junction !== undefined || hop.route.id !== defaultRoute || (hop.linkWhere ?? []).length > 0
-    || hop.keyTransform !== undefined || hop.extraKeys !== undefined) return undefined;
+    || hop.keyTransform !== undefined || hop.extraKeys !== undefined || hop.asOf !== undefined) return undefined;
   if ((nodeFilters[1] ?? []).length > 0 || plan.aggregate!.groupBy.some((g) => g.node !== 0)) return undefined;
   return { hop, target: nodes[1]! };
 }
@@ -404,6 +406,16 @@ export interface HopProgram {
   keySide?: 'from' | 'to' | undefined;
   /** ENG-641: a key of several fields: each side's fields beyond fromField and toField, in the key's order. */
   extraKeys?: { from: string[]; to: string[] } | undefined;
+  /**
+   * Stage 6 (ENG-642): the referenced side holds the key once per period: the holding side's own date, the periods'
+   * start and end fields, and which side holds the key. A record is joined to the one in effect at its own date.
+   */
+  asOf?: { holderTime: string; from: string; to?: string | undefined; holder: 'from' | 'to' } | undefined;
+  /**
+   * Stage 6: the referenced side keeps no periods but says when each record last changed (recorded time), and the holding
+   * side has its usual date: pairs where the record reached changed after that date are counted, and the answer says so.
+   */
+  recorded?: { holderTime: string; changed: string; holder: 'from' | 'to' } | undefined;
   /**
    * ENG-641: groups of the holder's records that hold the key in another field, as the map learned it (set by the
    * executor from the link's standing): a record whose `whenField` is one of `values` is keyed by `field`, converted.
@@ -563,6 +575,33 @@ async function calendarOf(deps: PlannerDeps, call: PlanCall): Promise<Calendar> 
     timeZone: row.calendarTimeZone, financialYearStartMonth: row.financialYearStartMonth,
     financialYearStartDay: row.financialYearStartDay, weekStartDay: row.weekStartDay,
   };
+}
+
+/** Stage 6: the fields a hop reads on one side to resolve it in time: the holder's date, or the referenced side's periods or change time. */
+function timeFieldsOf(h: HopProgram, side: 'from' | 'to'): string[] {
+  if (h.asOf !== undefined) return h.asOf.holder === side ? [h.asOf.holderTime] : [h.asOf.from, ...(h.asOf.to === undefined ? [] : [h.asOf.to])];
+  if (h.recorded !== undefined) return [h.recorded.holder === side ? h.recorded.holderTime : h.recorded.changed];
+  return [];
+}
+
+type TypeWithProperties = { defaultTimeFieldPropertyIdentityId: string | null; properties: readonly { identityId: string; dataType: string; status: string; mappings: readonly { connectionId: string; sourceObject: string; fieldPath: string }[] }[] };
+const fieldIn = (p: TypeWithProperties['properties'][number], source: ContributingObjectView) =>
+  p.mappings.find((m) => m.connectionId === source.connectionId && m.sourceObject === source.sourceObject)?.fieldPath;
+
+/** Stage 6: a type's usual date, as one of its contributing objects holds it; undefined where it has none there. */
+function usualField(type: TypeWithProperties, source: ContributingObjectView): string | undefined {
+  const p = type.properties.find((x) => x.identityId === type.defaultTimeFieldPropertyIdentityId && x.status !== 'retired');
+  return p === undefined ? undefined : fieldIn(p, source);
+}
+
+/** Stage 6: the field saying when a record last changed in its system (its recorded time), where the source names one. */
+function recordedField(type: TypeWithProperties, source: ContributingObjectView): string | undefined {
+  for (const p of type.properties) {
+    if (p.status === 'retired' || (p.dataType !== 'timestamp' && p.dataType !== 'date')) continue;
+    const field = fieldIn(p, source);
+    if (field !== undefined && RECORDED.test(snakeName(field))) return field;
+  }
+  return undefined;
 }
 
 /** The mapping of a property in one contributing object, if it has one. */
@@ -860,6 +899,16 @@ export async function buildProgram(deps: PlannerDeps, call: PlanCall, plan: Quer
           to: route.extraKeyFields.map((k) => (fkOnFrom ? k.referencedField : k.foreignKeyField)),
         },
       }),
+      // Stage 6: followed at the holding record's own date, through the periods the referenced side holds.
+      ...(route.asOf === undefined ? {} : { asOf: { ...route.asOf, holder: fkOnFrom ? 'from' as const : 'to' as const } }),
+      // Stage 6: otherwise, where the referenced records say when they last changed and the holder has its usual date,
+      // the pairs reached after a change are counted, so the answer says they are shown as they are now.
+      ...(() => {
+        if (route.asOf !== undefined) return {};
+        const holderTime = usualField(fkType, fkSource);
+        const changed = recordedField(refType, refSource);
+        return holderTime === undefined || changed === undefined ? {} : { recorded: { holderTime, changed, holder: fkOnFrom ? 'from' as const : 'to' as const } };
+      })(),
     };
   };
 
@@ -983,8 +1032,8 @@ export async function buildProgram(deps: PlannerDeps, call: PlanCall, plan: Quer
         if (m !== undefined) fields.add(m.fieldPath);
       }
       for (const h of hops) {
-        if (h.from === i && h.fromSource === source) for (const f of [h.fromField, ...(h.extraKeys?.from ?? [])]) fields.add(f);
-        if (h.to === i && h.toSource === source) for (const f of [h.toField, ...(h.extraKeys?.to ?? [])]) fields.add(f);
+        if (h.from === i && h.fromSource === source) for (const f of [h.fromField, ...(h.extraKeys?.from ?? []), ...timeFieldsOf(h, 'from')]) fields.add(f);
+        if (h.to === i && h.toSource === source) for (const f of [h.toField, ...(h.extraKeys?.to ?? []), ...timeFieldsOf(h, 'to')]) fields.add(f);
         // D424: a link's own properties held by the record holding its key, read with that record.
         if (h.junction === undefined && (h.linkProperties ?? []).length > 0 && source.connectionId === h.route.connectionId && source.sourceObject === h.route.sourceObject
           && ((h.from === i && h.fromSource === source) || (h.to === i && h.toSource === source))) {

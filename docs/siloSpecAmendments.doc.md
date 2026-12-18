@@ -1333,6 +1333,19 @@ C.H.A.O.S full specification and its Confluence engineering record); the design 
     checked.
   - Links between records of the same kind are measured as hierarchies (depth and loops).
   - The object view checks link standing as answers do.
+- **Stage 6 (ENG-642; v1.2 items 1 and 2)**: meaning and time.
+  - Each found link carries a meaning: its role (what the field holding the key calls the record it names), its
+    direction and its authority (the source's names, a person's confirmation in their own words, or a declared key).
+  - A found link is used as fact only once its values hold and its meaning is established. One whose field names
+    something else (a station holding store codes) waits for a person's confirmation.
+  - A link into a date, time, amount or flag that is not its records' declared key fails on its meaning.
+  - Compile names every link's meaning, so two links between the same types are never taken for each other.
+  - A key held once per period (revisions in effect from a date) is followed at each record's own date, never the latest
+    by default. A record in no period then is said to be unknown, and a record that changed after the date naming it is
+    said to be shown as it is now. A new period makes nothing stale.
+  - Measured on 18 December 2026 across five benchmark runs: wrong links used as fact went from 5 to 0, and no right
+    link was rejected. Five true links named for a role (a tool's maker, an asset's manufacturer, a premises' zone) wait
+    for a person's word.
 - **Thresholds**: D408's (90% of the values keys, with 0.9 credibility, from ten or more values; a few values all keys
   and named or distinctive), configurable; the specification leaves final values open until measured.
 

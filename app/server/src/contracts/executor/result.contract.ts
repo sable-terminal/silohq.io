@@ -159,6 +159,18 @@ export const columnLineage = z.object({
     validation: z.object({ id: z.uuid(), at: z.string() }).optional(),
     /** A found link a person confirmed (CH-13), used on their word. */
     confirmed: z.literal(true).optional(),
+    /** Stage 6 (ENG-642): what an inferred link means, and on whose authority: the source's names, or a person's word. */
+    meaning: z.object({ role: z.string(), authority: z.enum(['declared', 'person', 'names', 'none']), words: z.string().nullable() }).optional(),
+    /**
+     * Stage 6: followed at each record's own date (the field), through the periods the other side holds: how many records
+     * fell in none, so their state then is unknown and nothing was joined for them (never the latest in its place).
+     */
+    asOf: z.object({ field: z.string(), unknown: z.int() }).optional(),
+    /**
+     * Stage 6: the records reached that keep no history but say when they last changed (the field): how many of the pairs
+     * reached were changed after the date of the record naming them, so they are shown as they are now, not as they were.
+     */
+    changedSince: z.object({ field: z.string(), changed: z.int(), of: z.int() }).optional(),
   })),
   coverage: z.object({ values: z.int(), empty: z.int(), disputed: z.int(), unchecked: z.int(), masked: z.int(), redacted: z.int() }),
 });

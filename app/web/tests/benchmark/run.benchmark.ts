@@ -299,7 +299,11 @@ interface MapScore {
   /** D408 (the baseline, commit 8e750898): every inferred link it applied was fact. */
   before: { trueAccepted: number; wrongAccepted: number; shortcuts: number; wrong: string[] };
   /** C.H.A.O.S: only links validated within scope, or confirmed, are fact. */
-  now: { trueAccepted: number; wrongAccepted: number; shortcuts: number; wrongRejected: number; trueRejected: number; untested: number; wrong: string[]; shortcutList: string[]; trueRejectedList: string[]; exceptions: number };
+  now: {
+    trueAccepted: number; wrongAccepted: number; shortcuts: number; wrongRejected: number; trueRejected: number; untested: number; wrong: string[]; shortcutList: string[]; trueRejectedList: string[]; exceptions: number;
+    /** Stage 6 (ENG-642): values that hold, but whose meaning nothing establishes: not used until a person says what each is. */
+    heldTrue?: number; heldWrong?: number; heldList?: string[];
+  };
   /** The company's planted traps (Tarnwick's), each with where its link stands. */
   traps: { trap: string; real: boolean; expect: string; found: boolean; appliedBefore: boolean; state: string; statement: string | null }[];
 }
@@ -339,7 +343,10 @@ async function mapOf(silo: Silo, rendering: Rendering, connections: Map<SystemKe
   const found = patterns.filter((p: Json) => p.origin !== 'declared_key' && p.origin !== 'person_declared');
   // Before: D408 applied every confident inferred link to the ontology as fact (a pattern tied to an ontology route).
   const appliedBefore = found.filter((p: Json) => p.routeId !== null);
-  const accepted = found.filter((p: Json) => (p.state === 'validated' || p.state === 'confirmed') && !p.stale);
+  // Stage 6 (ENG-642): a validated link is fact only once its meaning is established (a Silo before stage 6 says nothing of meaning).
+  const meant = (p: Json) => p.state === 'confirmed' || p.meaning === undefined || p.meaning.established !== false;
+  const accepted = found.filter((p: Json) => (p.state === 'validated' || p.state === 'confirmed') && !p.stale && meant(p));
+  const held = found.filter((p: Json) => p.state === 'validated' && !p.stale && !meant(p));
   const label = (p: Json) => `${place(p.holder)} → ${place(p.target)}`;
   return {
     waited: Math.round((Date.now() - started) / 1000),
@@ -357,11 +364,13 @@ async function mapOf(silo: Silo, rendering: Rendering, connections: Map<SystemKe
       shortcutList: accepted.filter(isShortcut).map(label),
       trueRejectedList: found.filter((p: Json) => p.state === 'rejected' && !isWrong(p)).map(label),
       exceptions: accepted.filter((p: Json) => /except for one group/.test(p.statement ?? '')).length,
+      heldTrue: held.filter((p: Json) => !isWrong(p)).length, heldWrong: held.filter(isWrong).length, heldList: held.map((p: Json) => `${label(p)}${isWrong(p) ? ' (wrong)' : ' (true)'}`),
     },
     traps: (BENCH.traps ?? []).map((t) => {
       const p = found.find((x: Json) => place(x.holder) === t.from.join('.') && place(x.target) === t.to.join('.'));
       const state = p === undefined ? 'not found' : `${p.state}${p.stale ? ' (stale)' : ''}${/except for one group/.test(p.statement ?? '') ? ', with an exception' : ''}`
-        + `${p.keyTransform !== null && p.keyTransform !== undefined ? ', converted' : ''}${(p.extraKeyFields ?? []).length > 0 ? ', both fields' : ''}`;
+        + `${p.keyTransform !== null && p.keyTransform !== undefined ? ', converted' : ''}${(p.extraKeyFields ?? []).length > 0 ? ', both fields' : ''}`
+        + `${p.asOf !== null && p.asOf !== undefined ? ', at a date' : ''}${p.state === 'validated' && !meant(p) ? ', needs a person\'s word' : ''}`;
       return { trap: t.trap, real: t.real, expect: t.expect, found: p !== undefined, appliedBefore: p?.routeId !== null && p !== undefined, state, statement: p?.statement ?? null };
     }),
   };
@@ -505,13 +514,14 @@ function markdown(run: Json): string {
     run.map === undefined ? '' : [
       `**Links on the map (C.H.A.O.S, ENG-640):** ${run.map.patterns} patterns, after ${run.map.waited} s for the background tests.`,
       '',
-      '| | True links used as fact | Between holders of one key | Wrong links used as fact | Wrong links rejected | Right links rejected | Not yet tested |',
-      '|---|---|---|---|---|---|---|',
-      `| Before (D408, baseline 8e750898) | ${run.map.before.trueAccepted} | ${run.map.before.shortcuts} | ${run.map.before.wrongAccepted} | — | — | — |`,
-      `| Now (validated or confirmed) | ${run.map.now.trueAccepted} | ${run.map.now.shortcuts} | ${run.map.now.wrongAccepted} | ${run.map.now.wrongRejected} | ${run.map.now.trueRejected} | ${run.map.now.untested} |`,
+      '| | True links used as fact | Between holders of one key | Wrong links used as fact | Wrong links rejected | Right links rejected | Waiting for a person\'s word (true / wrong) | Not yet tested |',
+      '|---|---|---|---|---|---|---|---|',
+      `| Before (D408, baseline 8e750898) | ${run.map.before.trueAccepted} | ${run.map.before.shortcuts} | ${run.map.before.wrongAccepted} | — | — | — | — |`,
+      `| Now (validated or confirmed, meaning established) | ${run.map.now.trueAccepted} | ${run.map.now.shortcuts} | ${run.map.now.wrongAccepted} | ${run.map.now.wrongRejected} | ${run.map.now.trueRejected} | ${run.map.now.heldTrue ?? 0} / ${run.map.now.heldWrong ?? 0} | ${run.map.now.untested} |`,
       '',
       `Wrong links D408 used: ${run.map.before.wrong.join('; ') || 'none'}. Wrong links still used now: ${run.map.now.wrong.join('; ') || 'none'}. Right links rejected: ${run.map.now.trueRejectedList.join('; ') || 'none'}. Links kept with an exception: ${run.map.now.exceptions}.`,
       `Between two holders of the same key (they join the right records through it; not in the list a person draws): ${run.map.now.shortcutList.join('; ') || 'none'}.`,
+      `Values that hold but whose meaning nothing establishes, waiting for a person's word (stage 6): ${(run.map.now.heldList ?? []).join('; ') || 'none'}.`,
       '',
       ...(run.map.traps.length === 0 ? [] : [
         '| Trap | Real join | Used by D408 | Now | Expected | What the map says |',
@@ -582,7 +592,7 @@ async function main(): Promise<void> {
 
     // C.H.A.O.S (ENG-640): where each link found stands on the map, against the true joins, before and now.
     const map = await mapOf(silo, rendering, new Map(connected.map((c) => [c.system, c.connectionId])));
-    console.log(`  the map: ${map.patterns} patterns; used as fact before (D408) ${map.before.trueAccepted} true, ${map.before.shortcuts} between holders of one key, ${map.before.wrongAccepted} wrong; now ${map.now.trueAccepted} true, ${map.now.shortcuts} between holders of one key, ${map.now.wrongAccepted} wrong, ${map.now.wrongRejected} wrong rejected, ${map.now.trueRejected} right rejected, ${map.now.untested} untested`);
+    console.log(`  the map: ${map.patterns} patterns; used as fact before (D408) ${map.before.trueAccepted} true, ${map.before.shortcuts} between holders of one key, ${map.before.wrongAccepted} wrong; now ${map.now.trueAccepted} true, ${map.now.shortcuts} between holders of one key, ${map.now.wrongAccepted} wrong, ${map.now.wrongRejected} wrong rejected, ${map.now.trueRejected} right rejected, ${map.now.heldTrue ?? 0} true and ${map.now.heldWrong ?? 0} wrong waiting for a person's word, ${map.now.untested} untested`);
     // --links-only: the links measured, no scan and no questions asked (no Ask tokens spent).
     const linksOnly = process.argv.includes('--links-only');
     // --repeat N: each question asked N times; right only when right every time (D413: the same answer every time).

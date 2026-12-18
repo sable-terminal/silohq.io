@@ -20,6 +20,7 @@ const columns = {
   targetObject: column.text({ minChars: 1, maxChars: 500 }),
   targetField: column.text({ minChars: 1, maxChars: 500 }),
   rule: column.json({ type: 'object' }),
+  meaning: column.json({ type: 'object' }).nullable(),
   expectedCardinality: z.enum(['one_to_one', 'one_to_many', 'many_to_many']),
   state: z.enum(['discovered', 'inferred', 'validated', 'confirmed', 'rejected']),
   stale: column.bool(),
@@ -56,6 +57,7 @@ export const newRelationshipPatternSchema = z.strictObject({
   targetObject: columns.targetObject,
   targetField: columns.targetField,
   rule: columns.rule.exactOptional(),
+  meaning: columns.meaning.exactOptional(),
   expectedCardinality: columns.expectedCardinality,
   state: columns.state,
   stale: columns.stale.exactOptional(),
@@ -81,6 +83,7 @@ export const newRelationshipPatternSchema = z.strictObject({
 /** What a service may change. Unknown properties are refused. */
 export const relationshipPatternChangesSchema = z.strictObject({
   rule: columns.rule.exactOptional(),
+  meaning: columns.meaning.exactOptional(),
   expectedCardinality: columns.expectedCardinality.exactOptional(),
   state: columns.state.exactOptional(),
   stale: columns.stale.exactOptional(),

@@ -15,6 +15,10 @@ export function checkedOf(pattern: Pattern | undefined): { label: string; tone: 
   if (pattern.stale && pattern.state !== 'rejected') {
     return { label: 'Being checked again', tone: 'warn', detail: pattern.staleCause ?? 'Something changed since it was checked; it is checked again before it is used.' };
   }
+  // Stage 6 (ENG-642): its values hold, but nothing establishes what it means: a person decides.
+  if (pattern.state === 'validated' && pattern.meaning !== undefined && !pattern.meaning.established) {
+    return { label: 'Needs a person\'s word', tone: 'warn', detail: meaningWords(pattern) };
+  }
   switch (pattern.state) {
     case 'confirmed': return { label: 'Confirmed by a person', tone: 'ok', detail: pattern.confirmedAt ? `Confirmed on ${formatDate(pattern.confirmedAt)}.` : 'Confirmed by a person.' };
     case 'validated': return { label: 'Checked against the data', tone: 'ok', detail: pattern.validatedAt ? `Checked on ${formatDate(pattern.validatedAt)}.` : 'Checked against the data.' };
@@ -82,10 +86,43 @@ export function chainWords(chain: Chain, nameOf: (typeId: string) => string): { 
 }
 
 /** Records of the same kind within each other (ENG-641), in plain words; null where the link is not one (pure). */
-export function hierarchyWords(pattern: Pick<Pattern, 'hierarchy' | 'target'>): string | null {
+export function hierarchyWords(pattern: Pick<Pattern, 'hierarchy' | 'target'> & Partial<Pick<Pattern, 'meaning'>>): string | null {
   const h = pattern.hierarchy;
   if (h === null || h === undefined) return null;
+  // Stage 6: one record replacing another is a succession in time, not records within each other.
+  if (pattern.meaning?.says === 'replacement') {
+    const run = h.deeper ? `more than ${h.levels}` : `up to ${h.levels}`;
+    return `One ${pattern.target.object} record replacing another: ${run} in a row${h.cycles === 0 ? '' : `, with ${h.cycles} loop${h.cycles === 1 ? '' : 's'}`}.`;
+  }
   const deep = h.deeper ? `more than ${h.levels} levels` : `up to ${h.levels} level${h.levels === 1 ? '' : 's'}`;
   const loops = h.cycles === 0 ? 'no loops' : `${h.cycles} loop${h.cycles === 1 ? '' : 's'} (a record found within itself)`;
   return `${pattern.target.object} within ${pattern.target.object}: ${deep} deep, ${loops}${h.whole ? '' : ', in the records read'}.`;
+}
+
+const thing = (object: string) => object.replace(/_/g, ' ').replace(/ies$/, 'y').replace(/(ch|sh|x|ss)es$/, '$1').replace(/(?<!s)s$/, '');
+
+/**
+ * What a link means (stage 6, ENG-642), in plain words, and on whose word (pure): the field's name, a person's words, or
+ * the system's own key; or, where its name says something else, that nothing says what it is.
+ */
+export function meaningWords(pattern: Pick<Pattern, 'meaning' | 'holder' | 'target'>): string {
+  const m = pattern.meaning;
+  const holder = thing(pattern.holder.object);
+  const target = thing(pattern.target.object);
+  if (m.words !== null) return `In a person's words: ${m.words}.`;
+  if (m.authority === 'declared') return 'The system declares what it is.';
+  if (m.says === 'replacement') {
+    return m.replacement === 'replaced_by' ? `Each ${holder} names the ${target} that replaced it, as the field's name says.` : `Each ${holder} names the ${target} it replaced, as the field's name says.`;
+  }
+  if (m.says === 'target') return `Each ${holder} names its ${m.role} in ${pattern.holder.field}, as the field's name says.`;
+  return `Every value checked is a ${target}'s key, but ${pattern.holder.field} is named "${m.role}", and nothing says what it names is a ${target}. `
+    + 'Answers do not use it until someone who may confirm the model says what it is.';
+}
+
+/** A key held once per period (stage 6), in plain words; null where it is held once (pure). */
+export function asOfWords(pattern: Pick<Pattern, 'asOf' | 'holder' | 'target'>): string | null {
+  const a = pattern.asOf;
+  if (a === null || a === undefined) return null;
+  return `${pattern.target.object} holds each key once per period, from ${a.from}${a.to === undefined ? '' : ` to ${a.to}`}. `
+    + `Silo joins each ${thing(pattern.holder.object)} to the one in effect on its ${a.holderTime}, never the latest by default.`;
 }

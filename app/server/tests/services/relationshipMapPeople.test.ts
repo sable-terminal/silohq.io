@@ -168,20 +168,29 @@ describe('following the map (CH-40)', () => {
     found: [{ id: found.id, fromTypeId: typeOf('cells').id, toTypeId: typeOf('batches').id, cardinality: 'one_to_many' as const, route: found.route as never }],
   });
 
-  test('a link found on the map, not in the ontology, is followed once it holds, and the answer says how it is known', async () => {
+  test('a link found on the map, not in the ontology, is followed once it holds and means what it is followed for, and the answer says how it is known', async () => {
     const cellsLink = await holding('batches', 'made_at');
     assert.equal(manifest.linkTypes.some((l) => l.routes.some((r) => r.foreignKeyField === 'made_at')), false, 'not in the ontology');
     const route = {
       connectionId: cellsLink.holder.connectionId, sourceObject: 'batches', foreignKeyField: 'made_at',
       referencedConnectionId: cellsLink.target.connectionId, referencedObject: 'cells', referencedField: 'cell_code',
     };
+    // Stage 6 (ENG-642): its values hold, but made_at is named for where a batch was made, not for a cell: nothing says
+    // one is the other until a person does.
+    const held = await cell.client('compile').call(runPlan, { body: { plan: plan({ id: cellsLink.id, route }), parameters: {}, trigger: 'structured', useCache: false } }, cell.as(root));
+    assert.equal(held.outcome, 'refusal', JSON.stringify(held).slice(0, 400));
+    if (held.outcome !== 'refusal') return;
+    assert.match(held.refusal.reason, /what it means is not established: .*batches\.made_at is named "made at", not for a cell/);
+    await gateway.call(decideRelationship, { params: { patternId: cellsLink.id }, body: { decision: 'confirm', meaning: 'the cell the batch was made in' } }, cell.as(root));
     const out = await cell.client('compile').call(runPlan, { body: { plan: plan({ id: cellsLink.id, route }), parameters: {}, trigger: 'structured', useCache: false } }, cell.as(root));
     assert.equal(out.outcome, 'answer', JSON.stringify(out).slice(0, 600));
     if (out.outcome !== 'answer') return;
     const cells = out.result.page.objects;
     assert.equal(cells.length, 5);
     assert.ok(cells.every((c) => Object.values(c.links ?? {}).flat().length === 16), 'sixteen batches made in each cell');
-    assert.ok(out.result.lineage.find((l) => l.node === 1)!.route[0]!.validation !== undefined, 'the answer names the check it stood on');
+    const hop = out.result.lineage.find((l) => l.node === 1)!.route[0]!;
+    assert.equal(hop.confirmed, true, 'the answer names the person\'s word it stood on');
+    assert.deepEqual(hop.meaning, { role: 'the cell the batch was made in', authority: 'person', words: 'the cell the batch was made in' });
   });
 
   test('a plan naming a link Silo never found is refused: a plan cannot invent a join', async () => {

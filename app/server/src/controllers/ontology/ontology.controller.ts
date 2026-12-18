@@ -203,7 +203,7 @@ export function ontologyController(deps: OntologyDeps) {
       handle: ({ params, body }, ctx) => relationships.disputeRelationship(deps, ctx, params.patternId, body.reason),
     } satisfies RouteHandlers<typeof disputeRelationship>,
     decideRelationship: {
-      handle: ({ params, body }, ctx) => relationships.decideRelationship(deps, ctx, params.patternId, body.decision, body.reason),
+      handle: ({ params, body }, ctx) => relationships.decideRelationship(deps, ctx, params.patternId, body.decision, body.reason, body.meaning),
     } satisfies RouteHandlers<typeof decideRelationship>,
     undoRelationshipChange: {
       handle: ({ params }, ctx) => relationships.undoRelationshipChange(deps, ctx, params.patternId),

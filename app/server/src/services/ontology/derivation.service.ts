@@ -38,6 +38,7 @@ import { classify, diff, findById, highest, withEntries, type AnyEntry, type Con
 import { acting, allowed, demand, mainBranch, person, recordEvent, type Context, type OntologyDeps } from './deps.service.ts';
 import { resolveLinkType, resolveObjectType } from './elements.service.ts';
 import { findLinksAcross, type AcrossFinding } from './linksAcross.service.ts';
+import { WHEN_NAMES } from '../../utils/effective.util.ts';
 import { recordDiscovered, type Discovered } from './relationshipMap.service.ts';
 import { readMeanings, type Meaning } from './meanings.service.ts';
 import { findOverlaps, joined, type OverlapFinding } from './overlap.service.ts';
@@ -113,7 +114,6 @@ const MONEY_NAMES = /(^|_)(amount|amt|total|price|prc|cost|paid|value|val|fee|ba
 /** A field naming a currency, written out or abbreviated (CURR, CCY); D409: or found holding currency codes. */
 const CURRENCY_NAMES = /^(currency|currency_code|currency_cd|ccy|curr|cur|crncy)$/i;
 /** A date that says when one happened, for the type's usual time: received, created, sent and the like, as written or abbreviated. */
-const WHEN_NAMES = /^(received|rcv|recv|sent|created|occurred|issued|ordered|ord|posted|published|recorded|logged|happened|built|build|raised|returned|ret|inspected|insp|date|timestamp|time)(_?(at|on|date|dt|time))?$/i;
 
 /** Below this share of a field's values reading as its declared type, the field is flagged. */
 const TYPE_CONFORMANCE_FLOOR = 0.95;
@@ -345,7 +345,9 @@ function acrossDecisions(findings: readonly AcrossFinding[], source: SourceSchem
     return t === undefined ? undefined : { apiName: t.apiName, displayName: t.displayName, pluralName: t.pluralName };
   };
   const already = (f: AcrossFinding) => content.linkTypes.some((l) => l.status === 'active' && l.routes.some((r) =>
-    r.connectionId === f.holder.connectionId && r.sourceObject === f.holder.object && r.foreignKeyField === f.holder.field));
+    r.connectionId === f.holder.connectionId && r.sourceObject === f.holder.object && r.foreignKeyField === f.holder.field
+    // Stage 6: a key held once per period is another link from the same field (a part's revisions beside the part).
+    && (f.asOf === undefined || r.asOf !== undefined)));
   return findings.flatMap((f) => {
     const holder = named(f.holder.connectionId, f.holder.object);
     const target = named(f.target.connectionId, f.target.object);
@@ -360,17 +362,20 @@ function acrossDecisions(findings: readonly AcrossFinding[], source: SourceSchem
         ...(across ? { referencedConnectionId: f.target.connectionId, referencedObject: f.target.object } : {}), origin: 'inferred',
         ...(f.transform === undefined ? {} : { keyTransform: f.transform }),
         ...(f.extra === undefined ? {} : { extraKeyFields: f.extra.map((e) => ({ foreignKeyField: e.holderField, referencedField: e.targetField })) }),
+        ...(f.asOf === undefined ? {} : { asOf: f.asOf }),
       }],
       defaultRoute: 0,
     };
     const key = f.extra !== undefined ? `(${[f.target.field, ...f.extra.map((e) => e.targetField)].join(', ')}) keys`
-      : f.target.kind === 'identifier' ? 'identifiers' : f.target.kind === 'unique' ? `${f.target.field} values (declared unique)` : `${f.target.field} values (each different when profiled)`;
+      : f.asOf !== undefined ? `${f.target.field} values (one record per period, at each record's ${f.asOf.holderTime})`
+        : f.target.kind === 'identifier' ? 'identifiers' : f.target.kind === 'unique' ? `${f.target.field} values (declared unique)` : `${f.target.field} values (each different when profiled)`;
     const held = f.extra === undefined ? `${f.holder.object}.${f.holder.field} values` : `(${[f.holder.field, ...f.extra.map((e) => e.holderField)].join(', ')}) pairs in ${f.holder.object}`;
     return [{
       id: uuidv7(), kind: 'link_type' as const, apiName: freeName(snake(`${target.apiName}_${holder.apiName}`), taken), confidence: f.confidence,
-      evidence: [{ source: 'overlap' as const, detail: `${f.contained} of ${f.distinct} distinct ${held}${across ? ` in ${f.holder.system}` : ''} are `
+      // The evidence's detail is at most 300 characters (proposal.contract.ts): long system and field names are cut there.
+      evidence: [{ source: 'overlap' as const, detail: (`${f.contained} of ${f.distinct} distinct ${held}${across ? ` in ${f.holder.system}` : ''} are `
         + `${f.target.object} ${key}${across ? ` in ${f.target.system}` : ''}${f.transform === undefined ? '' : ` once converted (${transformShape(f.transform)})`}${f.affinity ? ', and the field is named for it' : ''}. `
-        + (across ? 'Inferred from the values: no system declares a key into another.' : 'Inferred from the values: the system declares no key between them.') }],
+        + (across ? 'Inferred from the values: no system declares a key into another.' : 'Inferred from the values: the system declares no key between them.')).slice(0, 300) }],
       status: 'undecided' as const, definition,
     }];
   });
@@ -525,10 +530,12 @@ export async function startDerivation(deps: OntologyDeps, ctx: Context, connecti
       origin: 'value_overlap', state: f.confidence >= AUTO_CONFIDENT ? 'inferred' : 'discovered', confidence: f.confidence,
       statement: (f.extra === undefined ? `${f.contained} of ${f.distinct} distinct ${f.holder.object}.${f.holder.field} values are ${f.target.object}.${f.target.field} keys`
         : `${f.contained} of ${f.distinct} distinct (${[f.holder.field, ...f.extra.map((e) => e.holderField)].join(', ')}) pairs in ${f.holder.object} are (${[f.target.field, ...f.extra.map((e) => e.targetField)].join(', ')}) keys of ${f.target.object}`)
-        + (f.transform === undefined ? '' : `, once converted (${transformShape(f.transform)})`),
+        + (f.transform === undefined ? '' : `, once converted (${transformShape(f.transform)})`)
+        + (f.asOf === undefined ? '' : `, one record each per period, at each record's ${f.asOf.holderTime}`),
       values: f.observed,
       ...(f.transform === undefined ? {} : { transform: f.transform }),
       ...(f.extra === undefined ? {} : { extraKeyFields: f.extra.map((e) => ({ foreignKeyField: e.holderField, referencedField: e.targetField })) }),
+      ...(f.asOf === undefined ? {} : { asOf: f.asOf }),
     })),
     ...derived.named,
   ]);

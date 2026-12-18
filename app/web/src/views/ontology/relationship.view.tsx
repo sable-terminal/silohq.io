@@ -8,12 +8,12 @@ import { useState } from 'react';
 import { Badge } from '../../components/badge.component.tsx';
 import { Button } from '../../components/button.component.tsx';
 import { Dialog } from '../../components/dialog.component.tsx';
-import { FormActions, TextArea } from '../../components/field.component.tsx';
+import { FormActions, TextArea, TextField } from '../../components/field.component.tsx';
 import { ErrorMessage, ErrorState, Loading } from '../../components/states.component.tsx';
 import { useToast } from '../../components/toast.component.tsx';
 import { useMutation, useQuery } from '../../data/query.data.ts';
 import { formatRelative } from '../../utils/format.util.ts';
-import { checkedOf, hierarchyWords, keyedElsewhere, keyFieldsOf, keyWrittenAs, KIND_WORDS, OUTCOME_WORDS } from './relationshipWords.view.ts';
+import { asOfWords, checkedOf, hierarchyWords, keyedElsewhere, keyFieldsOf, keyWrittenAs, KIND_WORDS, meaningWords, OUTCOME_WORDS } from './relationshipWords.view.ts';
 import styles from './ontology.view.module.css';
 
 const USED_BY_WORDS: Record<string, string> = {
@@ -31,6 +31,9 @@ export function RelationshipPanel({ patternId, title, onClose }: { patternId: st
   const undo = useMutation('undoOntologyRelationshipChange', { invalidates: refreshes });
   const [disputing, setDisputing] = useState(false);
   const [reason, setReason] = useState('');
+  // Stage 6: confirming, what the link is in the person's own words (optional).
+  const [confirming, setConfirming] = useState(false);
+  const [words, setWords] = useState('');
   const p = read.data?.pattern;
   const found = p !== undefined && p.origin !== 'declared_key' && p.origin !== 'person_declared';
   const checked = checkedOf(p);
@@ -43,6 +46,8 @@ export function RelationshipPanel({ patternId, title, onClose }: { patternId: st
           <p className={styles.mono}>{keyFieldsOf(p).holder} → {keyFieldsOf(p).target}</p>
           {keyWrittenAs(p) === null ? null : <p className={styles.muted}>{keyWrittenAs(p)}</p>}
           {keyedElsewhere(p).map((line) => <p key={line} className={styles.muted}>{line}</p>)}
+          <p className={styles.muted}>{meaningWords(p)}</p>
+          {asOfWords(p) === null ? null : <p className={styles.muted}>{asOfWords(p)}</p>}
           {hierarchyWords(p) === null ? null : <p className={styles.muted}>{hierarchyWords(p)}</p>}
           {p.tested > 0 ? <p className={styles.muted}>{p.matched} of {p.tested} values checked so far are keys of {p.target.object}.</p> : null}
           <ul className={styles.plainList}>
@@ -72,13 +77,10 @@ export function RelationshipPanel({ patternId, title, onClose }: { patternId: st
           {undo.error !== undefined ? <ErrorMessage error={undo.error} /> : null}
           {decide.error !== undefined ? <ErrorMessage error={decide.error} /> : null}
           {dispute.error !== undefined ? <ErrorMessage error={dispute.error} /> : null}
-          {found && p.state !== 'rejected' && !disputing ? (
+          {found && p.state !== 'rejected' && !disputing && !confirming ? (
             <FormActions>
               <Button blocked={dispute.blocked} onClick={() => setDisputing(true)}>This link is wrong</Button>
-              {p.state !== 'confirmed' ? <Button variant="primary" blocked={decide.blocked} pending={decide.pending} onClick={async () => {
-                const r = await decide.run({ params: { patternId: p.id }, body: { decision: 'confirm' } });
-                if (r.ok) say('Confirmed: answers use this link');
-              }}>Confirm it</Button> : null}
+              {p.state !== 'confirmed' ? <Button variant="primary" blocked={decide.blocked} pending={decide.pending} onClick={() => setConfirming(true)}>Confirm it</Button> : null}
               <Button blocked={decide.blocked} pending={decide.pending} onClick={async () => {
                 const r = await decide.run({ params: { patternId: p.id }, body: { decision: 'reject' } });
                 if (r.ok) say('Rejected: answers no longer use this link');
@@ -92,6 +94,25 @@ export function RelationshipPanel({ patternId, title, onClose }: { patternId: st
                 if (r.ok) say('Confirmed: answers use this link');
               }}>Confirm it after all</Button>
             </FormActions>
+          ) : null}
+          {confirming ? (
+            <form onSubmit={async (event) => {
+              event.preventDefault();
+              const said = words.trim();
+              const r = await decide.run({ params: { patternId: p.id }, body: { decision: 'confirm', ...(said === '' ? {} : { meaning: said }) } });
+              if (r.ok) {
+                say('Confirmed: answers use this link');
+                setConfirming(false);
+                setWords('');
+              }
+            }}>
+              <TextField label={`What is it to a ${p.holder.object.replace(/_/g, ' ')} record? (optional)`} hint="In your own words: answers and the AI then describe the link this way."
+                value={words} onChange={(e) => setWords(e.target.value)} maxLength={100} />
+              <FormActions>
+                <Button onClick={() => setConfirming(false)}>Cancel</Button>
+                <Button type="submit" variant="primary" pending={decide.pending}>Confirm it</Button>
+              </FormActions>
+            </form>
           ) : null}
           {disputing ? (
             <form onSubmit={async (event) => {

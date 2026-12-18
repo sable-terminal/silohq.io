@@ -47,6 +47,7 @@ function linkDefinitionOf(id: string, content: Content): LinkTypeDefinition | un
       origin: r.origin,
       ...(r.keyTransform === undefined ? {} : { keyTransform: r.keyTransform }),
       ...(r.extraKeyFields === undefined ? {} : { extraKeyFields: r.extraKeyFields }),
+      ...(r.asOf === undefined ? {} : { asOf: r.asOf }),
     })),
     ...(l.defaultRouteId === null || !position.has(l.defaultRouteId) ? {} : { defaultRoute: position.get(l.defaultRouteId)! }),
     ...(l.properties === undefined ? {} : {

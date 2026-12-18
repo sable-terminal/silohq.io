@@ -37,6 +37,7 @@ import { currencyCode, moneyOf } from '../../utils/money.util.ts';
 import { AppError, isAppError } from '../../utils/errors.util.ts';
 import { uuidv7 } from '../../utils/id.util.ts';
 import { toHolder, toTarget, tupleKey, type KeyTransform } from '../../utils/keyFormat.util.ts';
+import { inEffect, instantOf, periodsOf } from '../../utils/effective.util.ts';
 import { readableText } from '../../utils/readableText.util.ts';
 import { nameReferences } from './references.service.ts';
 import { isRefusal, type ContributingObjectView, type PropertyAccess } from '../planner/access.service.ts';
@@ -335,6 +336,10 @@ export class Run {
   readonly extractions: { apiName: string; displayName: string; read: number; found: number; unread: number; reason: 'ai_text_off' | 'failed' | 'too_many' | null }[] = [];
   /** Root objects left out as repeating one already counted (plan.distinct). */
   repeated = 0;
+  /** Stage 6: per hop followed at a date, the records that fell in no period then (their state is unknown). */
+  readonly unknownAt = new Map<number, number>();
+  /** Stage 6: per hop into records that keep no history, the pairs reached after a change, of all pairs reached. */
+  readonly changedAfter = new Map<number, { changed: number; of: number }>();
 
   /**
    * D381: values read from each object's text by Silo's AI: the text the reader sees in full, labelled by property, sent in
@@ -909,8 +914,10 @@ export class Run {
     return distinct;
   }
 
-  pair(hopIndex: number, fromObjects: MergedObject[], toObjects: MergedObject[]): void {
+  pair(hopIndex: number, fromObjects: MergedObject[], toObjects: MergedObject[]): void | Promise<void> {
     const hop = this.program.hops[hopIndex]!;
+    // Stage 6 (ENG-642): a key held once per period is joined at each record's own date.
+    if (hop.asOf !== undefined) return this.pairAt(hopIndex, fromObjects, toObjects);
     // D424: conditions on the link's own properties, read from the record holding the key (one side or the other).
     const conditioned = (hop.linkWhere ?? []).length > 0;
     const fromHolds = holdsKey(hop, hop.fromSource);
@@ -939,6 +946,125 @@ export class Run {
       mine.set(hopIndex, linked);
       this.links.set(o.id, mine);
     }
+  }
+
+  /**
+   * Stage 6 (ENG-642; v1.2 item 2): a key the referenced side holds once per period, joined at each holding record's own
+   * date (utils/effective.util.ts): to the one record in effect then, never the latest by default. A record whose date
+   * no period holds (before the first, or between two), or that has no date, joins nothing and is counted, so the answer
+   * says its state then is unknown.
+   */
+  async pairAt(hopIndex: number, fromObjects: MergedObject[], toObjects: MergedObject[]): Promise<void> {
+    const hop = this.program.hops[hopIndex]!;
+    const asOf = hop.asOf!;
+    const holderSide = asOf.holder;
+    const targetSide = holderSide === 'from' ? 'to' : 'from';
+    const holders = holderSide === 'from' ? fromObjects : toObjects;
+    const targets = holderSide === 'from' ? toObjects : fromObjects;
+    const targetSource = targetSide === 'from' ? hop.fromSource : hop.toSource;
+    const holderSource = holderSide === 'from' ? hop.fromSource : hop.toSource;
+    const targetField = targetSide === 'from' ? hop.fromField : hop.toField;
+    const keyOf = (row: Record<string, unknown>, side: 'from' | 'to') => {
+      const k = this.keyOfRow(row as Row, hop, side);
+      return k === undefined ? null : String(k);
+    };
+    // The records the question kept, by key and start: a period in effect joins to one of these, or to none.
+    const kept = new Map<string, MergedObject>();
+    for (const t of targets) {
+      for (const r of t.records) {
+        if (r.source.connectionId !== targetSource.connectionId || r.source.sourceObject !== targetSource.sourceObject) continue;
+        const k = keyOf(r.row, targetSide);
+        const start = instantOf(r.row[asOf.from]);
+        if (k !== null && start !== null) kept.set(`${k}\u0000${start}`, t);
+      }
+    }
+    // Every period of each key named, read whole from its system: a question that kept some of them (or periods that
+    // end where the next begins) must not make a date in another period look unknown, or a period run on past its end.
+    const keys = [...new Set(holders.flatMap((h) => h.records.filter((r) => r.source.connectionId === holderSource.connectionId
+      && r.source.sourceObject === holderSource.sourceObject).map((r) => keyOf(r.row, holderSide)).filter((k): k is string => k !== null)))];
+    const all: Record<string, unknown>[] = [];
+    for (let i = 0; i < keys.length; i += IN_CHUNK) {
+      let out;
+      try {
+        out = await this.deps.services.call(readObject, {
+          body: {
+            connectionId: targetSource.connectionId, reason: 'query',
+            step: { object: targetSource.sourceObject, fields: [targetField, asOf.from, ...(asOf.to === undefined ? [] : [asOf.to])], filters: [{ field: targetField, op: 'in', value: keys.slice(i, i + IN_CHUNK) } as StepFilter] },
+          },
+        }, { ...callOptions(this.call), signal: this.signal, timeoutMs: this.program.bounds.wallTimeMs });
+      } catch (error) {
+        const refusal = refusalOfRead(error, targetSource.connectionId);
+        if (refusal !== undefined) throw new Refused(refusal);
+        throw error;
+      }
+      this.bytes += Buffer.byteLength(JSON.stringify(out.rows));
+      all.push(...(out.rows as Record<string, unknown>[]));
+    }
+    const periods = periodsOf(all, (row) => (row[targetField] === null || row[targetField] === undefined ? null : String(row[targetField])), asOf.from, asOf.to);
+    const pairs = new Map<string, MergedObject[]>();
+    const add = (a: MergedObject, b: MergedObject) => {
+      const list = pairs.get(a.id) ?? [];
+      if (!list.includes(b)) list.push(b);
+      pairs.set(a.id, list);
+    };
+    let unknown = 0;
+    for (const h of holders) {
+      for (const r of h.records) {
+        if (r.source.connectionId !== holderSource.connectionId || r.source.sourceObject !== holderSource.sourceObject) continue;
+        const k = this.keyOfRow(r.row, hop, holderSide);
+        const held = k === undefined ? undefined : periods.get(String(k));
+        if (held === undefined) continue;
+        const at = instantOf(r.row[asOf.holderTime]);
+        const found = at === null ? [] : inEffect(held, at);
+        if (found.length === 0) unknown += 1;
+        for (const p of found) {
+          // In effect then, and one the question kept.
+          const t = kept.get(`${String(k)}\u0000${p.from}`);
+          if (t === undefined) continue;
+          if (holderSide === 'from') add(h, t);
+          else add(t, h);
+        }
+      }
+    }
+    this.unknownAt.set(hopIndex, (this.unknownAt.get(hopIndex) ?? 0) + unknown);
+    for (const o of fromObjects) {
+      const mine = this.links.get(o.id) ?? new Map<number, MergedObject[]>();
+      mine.set(hopIndex, pairs.get(o.id) ?? []);
+      this.links.set(o.id, mine);
+    }
+  }
+
+  /**
+   * Stage 6: into records that keep no history but say when they last changed, how many of the pairs just made reached a
+   * record changed after the date of the one naming it: shown as it is now, its state then unknown, and said so.
+   */
+  countChanged(hopIndex: number, fromObjects: MergedObject[]): void {
+    const hop = this.program.hops[hopIndex]!;
+    const recorded = hop.recorded;
+    if (recorded === undefined) return;
+    const holderSource = recorded.holder === 'from' ? hop.fromSource : hop.toSource;
+    const targetSource = recorded.holder === 'from' ? hop.toSource : hop.fromSource;
+    const latest = (o: MergedObject, source: ContributingObjectView, field: string) => {
+      let out: number | null = null;
+      for (const r of o.records) {
+        if (r.source.connectionId !== source.connectionId || r.source.sourceObject !== source.sourceObject) continue;
+        const t = instantOf(r.row[field]);
+        if (t !== null && (out === null || t > out)) out = t;
+      }
+      return out;
+    };
+    const count = this.changedAfter.get(hopIndex) ?? { changed: 0, of: 0 };
+    for (const o of fromObjects) {
+      for (const t of this.links.get(o.id)?.get(hopIndex) ?? []) {
+        const [holder, target] = recorded.holder === 'from' ? [o, t] : [t, o];
+        const when = latest(holder, holderSource, recorded.holderTime);
+        const changed = latest(target, targetSource, recorded.changed);
+        if (when === null || changed === null) continue;
+        count.of += 1;
+        if (changed > when) count.changed += 1;
+      }
+    }
+    this.changedAfter.set(hopIndex, count);
   }
 
   /**
@@ -1077,7 +1203,8 @@ export class Run {
         this.pairThrough(hop.index, objects, to, pairs);
       } else {
         const to = keys.length === 0 && target.mode === 'single_source' ? [] : await this.readAcross(target, hop, 'to', keys);
-        this.pair(hop.index, objects, to);
+        await this.pair(hop.index, objects, to);
+        this.countChanged(hop.index, objects);
       }
     }
     return this.computeLinked(node, objects);
@@ -1128,7 +1255,8 @@ export class Run {
         const keys = this.boundKeys(to.flatMap((o) => this.hopKeys(o, hop, 'to')), hop.index);
         const from = keys.length === 0 ? [] : await this.readAcross(nodes[hop.from]!, hop, 'from', keys);
         this.population[hop.from] = from;
-        this.pair(hop.index, from, to);
+        await this.pair(hop.index, from, to);
+        this.countChanged(hop.index, from);
       }
     } else {
       this.population[0] = await this.readNode(nodes[0]!);
@@ -1153,7 +1281,8 @@ export class Run {
       const to = keys.length === 0 && target.mode === 'single_source' ? []
         : await this.readAcross(target, hop, 'to', keys);
       this.population[hop.to] = to;
-      this.pair(hop.index, from, to);
+      await this.pair(hop.index, from, to);
+      this.countChanged(hop.index, from);
     }
   }
 
@@ -1308,9 +1437,14 @@ export class Run {
       // C.H.A.O.S (CH-110): the validation an inferred route stood on, so the answer says when its link was proven.
       const standing = this.standings.get(hop.route.id);
       const v = standing?.validation;
+      const changed = this.changedAfter.get(hop.index);
       out.unshift({
         linkTypeId: hop.link.id, routeId: hop.route.id, ...(v === undefined ? {} : { validation: { id: v.id, at: v.at } }),
         ...(standing?.state === 'confirmed' ? { confirmed: true as const } : {}),
+        // Stage 6 (ENG-642): what an inferred link means, and the time it was followed at.
+        ...(standing?.meaning === undefined ? {} : { meaning: { role: standing.meaning.role, authority: standing.meaning.authority, words: standing.meaning.words } }),
+        ...(hop.asOf === undefined ? {} : { asOf: { field: hop.asOf.holderTime, unknown: this.unknownAt.get(hop.index) ?? 0 } }),
+        ...(hop.recorded === undefined || changed === undefined || changed.of === 0 ? {} : { changedSince: { field: hop.recorded.changed, changed: changed.changed, of: changed.of } }),
       });
       at = hop.from;
     }
@@ -1631,6 +1765,14 @@ export function linkRefusal(hop: HopProgram, standing: RouteStanding | undefined
   }
   if (standing?.usable === true) return undefined;
   const why = standing?.refusal;
+  // Stage 6 (ENG-642): its values hold, but nothing establishes what it means: a person who may confirm the model decides.
+  if (why?.outcome === 'meaning') {
+    return {
+      code: 'query.link_unchecked', element,
+      reason: `the link "${hop.link.forwardName}" was inferred from the values and they hold, but what it means is not established: ${why.statement}`.slice(0, 1_000),
+      remedy: 'have someone who may confirm the model confirm the link, or ask without it',
+    };
+  }
   const failed = why?.outcome === 'fail' || why?.outcome === 'rejected';
   return {
     code: failed ? 'query.link_failed' : 'query.link_unchecked', element,

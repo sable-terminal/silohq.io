@@ -18,6 +18,7 @@ export interface RelationshipPattern {
   targetObject: string;
   targetField: string;
   rule: JsonValue;
+  meaning: JsonValue | null;
   expectedCardinality: 'one_to_one' | 'one_to_many' | 'many_to_many';
   state: 'discovered' | 'inferred' | 'validated' | 'confirmed' | 'rejected';
   stale: boolean;
@@ -51,6 +52,7 @@ export interface NewRelationshipPattern {
   targetObject: string;
   targetField: string;
   rule?: JsonValue;
+  meaning?: JsonValue | null;
   expectedCardinality: 'one_to_one' | 'one_to_many' | 'many_to_many';
   state: 'discovered' | 'inferred' | 'validated' | 'confirmed' | 'rejected';
   stale?: boolean;
@@ -76,6 +78,7 @@ export interface NewRelationshipPattern {
 /** What a service may change. Keys, frozen columns and timestamps never change. */
 export type RelationshipPatternChanges = Partial<Pick<RelationshipPattern,
   'rule'
+  | 'meaning'
   | 'expectedCardinality'
   | 'state'
   | 'stale'
@@ -109,6 +112,7 @@ export const relationshipPatternTable: TableSpec<RelationshipPattern> = {
     targetObject: '"target_object"',
     targetField: '"target_field"',
     rule: '"rule"',
+    meaning: '"meaning"',
     expectedCardinality: '"expected_cardinality"',
     state: '"state"',
     stale: '"stale"',
@@ -130,7 +134,7 @@ export const relationshipPatternTable: TableSpec<RelationshipPattern> = {
     updatedAt: '"updated_at"',
     rowVersion: '"row_version"',
   },
-  json: ['rule'],
+  json: ['rule', 'meaning'],
   select: [
     '"id"',
     '"organisation_id" as "organisationId"',
@@ -141,6 +145,7 @@ export const relationshipPatternTable: TableSpec<RelationshipPattern> = {
     '"target_object" as "targetObject"',
     '"target_field" as "targetField"',
     '"rule"',
+    '"meaning"',
     '"expected_cardinality" as "expectedCardinality"',
     '"state"',
     '"stale"',

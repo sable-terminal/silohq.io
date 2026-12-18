@@ -46,7 +46,7 @@
 import { z } from 'zod';
 import { FILTER_OPS } from '../connect/manifest.contract.ts';
 import { defineContract } from '../endpoint.contract.ts';
-import { extraKeyFieldsSchema, keyTransformSchema } from '../ontology/manifest.contract.ts';
+import { asOfSchema, extraKeyFieldsSchema, keyTransformSchema } from '../ontology/manifest.contract.ts';
 
 export const PLAN_SCHEMA_VERSION = '1';
 
@@ -304,6 +304,8 @@ export const planFoundLink = z.strictObject({
     keyTransform: keyTransformSchema.optional(),
     /** A key of several fields, as the map learned it. */
     extraKeyFields: extraKeyFieldsSchema.optional(),
+    /** Stage 6: a key held once per period on the referenced side, as the map learned it. */
+    asOf: asOfSchema.optional(),
   }),
 });
 export type PlanFoundLink = z.infer<typeof planFoundLink>;

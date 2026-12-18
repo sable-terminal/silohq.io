@@ -320,6 +320,18 @@ export async function resolveLinkType(def: Omit<LinkTypeDefinition, 'expectedHea
         if (r.referencedConnectionId !== undefined) await a.sources.field(r.referencedConnectionId, r.referencedObject!, k.referencedField);
       }
     }
+    // Stage 6 (ENG-642): a key held once per period on the referenced side is read directly, as written, on a route found
+    // from the values or declared by a person; each side's date fields are read on it.
+    if (r.asOf !== undefined) {
+      if (r.origin === 'declared_fk' || r.junctionObject !== undefined || r.keyTransform !== undefined || r.extraKeyFields !== undefined) {
+        throw refuse('ontology.route_as_of', 'a key held once per period is read directly, as written, on a route found from the values or declared by a person', { position });
+      }
+      await a.sources.field(r.connectionId, holder, r.asOf.holderTime);
+      if (r.referencedConnectionId !== undefined) {
+        await a.sources.field(r.referencedConnectionId, r.referencedObject!, r.asOf.from);
+        if (r.asOf.to !== undefined) await a.sources.field(r.referencedConnectionId, r.referencedObject!, r.asOf.to);
+      }
+    }
     const key = routeKey({ ...r, junctionObject: r.junctionObject ?? null });
     const kept = before?.routes.find((q) => q.position === position && routeKey(q) === key && q.origin === r.origin);
     routes.push({
@@ -329,6 +341,7 @@ export async function resolveLinkType(def: Omit<LinkTypeDefinition, 'expectedHea
       origin: r.origin,
       ...(r.keyTransform === undefined ? {} : { keyTransform: r.keyTransform }),
       ...(r.extraKeyFields === undefined ? {} : { extraKeyFields: r.extraKeyFields }),
+      ...(r.asOf === undefined ? {} : { asOf: r.asOf }),
     });
   }
   if (def.defaultRoute !== undefined && def.defaultRoute >= routes.length) {

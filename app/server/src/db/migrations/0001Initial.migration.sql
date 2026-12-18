@@ -8612,12 +8612,15 @@ create table ontology.link_type_routes (
   key_transform     jsonb check (key_transform is null or jsonb_typeof(key_transform) = 'object'),
   -- A key of several fields (ENG-641): the pairs beyond foreign_key_field and referenced_field.
   extra_key_fields  jsonb check (extra_key_fields is null or jsonb_typeof(extra_key_fields) = 'array'),
+  -- A key held by one record per period on the referenced side (C.H.A.O.S stage 6, ENG-642): followed at each holding record's own time.
+  as_of             jsonb check (as_of is null or jsonb_typeof(as_of) = 'object'),
   created_at        timestamptz not null default now(),
   removed_at        timestamptz,
   unique (organisation_id, id),
   unique (organisation_id, link_type_id, id),
   check (key_transform is null or (origin <> 'declared_fk' and junction_object is null)),
   check (extra_key_fields is null or (junction_object is null and key_transform is null)),
+  check (as_of is null or (junction_object is null and key_transform is null and extra_key_fields is null and origin <> 'declared_fk')),
   constraint link_type_routes_link_type_fkey
     foreign key (organisation_id, link_type_id) references ontology.link_types (organisation_id, id),
   check ((referenced_connection_id is null) = (referenced_object is null)),
@@ -8628,6 +8631,8 @@ comment on table ontology.link_type_routes is
 comment on column ontology.link_type_routes.junction_object is 'Set for many-to-many routes.';
 comment on column ontology.link_type_routes.extra_key_fields is
   'A key of several fields (a site and its local number; C.H.A.O.S, ENG-641): [{foreignKeyField, referencedField}] beyond the first pair. Null: one field.';
+comment on column ontology.link_type_routes.as_of is
+  'A key the referenced side holds once per period (a part''s revisions, each effective from a date; C.H.A.O.S stage 6, ENG-642): {holderTime, from, to?}, the holding record''s own date and the referenced records'' period. Followed at that date, never the latest by default. Null: one record per key.';
 comment on column ontology.link_type_routes.key_transform is
   'How the key held converts to the key the referenced side identifies records by (C.H.A.O.S, CH-78): each side''s format (prefix, digits, check digit) or case. Null: written the same way.';
 comment on column ontology.link_type_routes.referenced_connection_id is
@@ -8670,6 +8675,8 @@ create table ontology.relationship_patterns (
   target_field           text not null check (length(target_field) between 1 and 500),
   -- How values are compared (CH-09). Stage 1 compares exactly, after trimming spaces.
   rule                   jsonb not null default '{"compare": "exact"}' check (jsonb_typeof(rule) = 'object'),
+  -- What it means, beyond what its names say (stage 6, ENG-642): a person's own words for it, given when they confirmed it.
+  meaning                jsonb check (meaning is null or jsonb_typeof(meaning) = 'object'),
   expected_cardinality   text not null check (expected_cardinality in ('one_to_one', 'one_to_many', 'many_to_many')),
   state                  text not null check (state in ('discovered', 'inferred', 'validated', 'confirmed', 'rejected')),
   stale                  boolean not null default false,

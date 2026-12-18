@@ -36,6 +36,13 @@ export interface LinkTypeRoute {
    * referencedField}] beyond the first pair. Null: one field.
    */
   extraKeyFields: JsonValue | null;
+  /**
+   * A key the referenced side holds once per period (a part's revisions, each effective from a
+   * date; C.H.A.O.S stage 6, ENG-642): {holderTime, from, to?}, the holding record's own date and
+   * the referenced records' period. Followed at that date, never the latest by default. Null: one
+   * record per key.
+   */
+  asOf: JsonValue | null;
   createdAt: string;
   removedAt: string | null;
 }
@@ -56,6 +63,7 @@ export interface NewLinkTypeRoute {
   origin: 'declared_fk' | 'person_declared' | 'inferred';
   keyTransform?: JsonValue | null;
   extraKeyFields?: JsonValue | null;
+  asOf?: JsonValue | null;
   createdAt?: string;
   removedAt?: string | null;
 }
@@ -83,10 +91,11 @@ export const linkTypeRouteTable: TableSpec<LinkTypeRoute> = {
     origin: '"origin"',
     keyTransform: '"key_transform"',
     extraKeyFields: '"extra_key_fields"',
+    asOf: '"as_of"',
     createdAt: '"created_at"',
     removedAt: '"removed_at"',
   },
-  json: ['keyTransform', 'extraKeyFields'],
+  json: ['keyTransform', 'extraKeyFields', 'asOf'],
   select: [
     '"id"',
     '"organisation_id" as "organisationId"',
@@ -102,6 +111,7 @@ export const linkTypeRouteTable: TableSpec<LinkTypeRoute> = {
     '"origin"',
     '"key_transform" as "keyTransform"',
     '"extra_key_fields" as "extraKeyFields"',
+    '"as_of" as "asOf"',
     '"created_at" as "createdAt"',
     '"removed_at" as "removedAt"',
   ].join(', '),

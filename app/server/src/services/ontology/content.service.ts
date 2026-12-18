@@ -212,12 +212,14 @@ function classifyObjectType(before: ObjectTypeEntry, after: ObjectTypeEntry): Cl
 
 /** A route's identity: where its key is held and what it references, in which system (D248). */
 export const routeKey = (r: Pick<LinkTypeView['routes'][number], 'connectionId' | 'sourceObject' | 'foreignKeyField' | 'referencedField' | 'junctionObject'
-  | 'referencedConnectionId' | 'referencedObject' | 'keyTransform' | 'extraKeyFields'>) =>
+  | 'referencedConnectionId' | 'referencedObject' | 'keyTransform' | 'extraKeyFields' | 'asOf'>) =>
   `${r.connectionId}/${r.sourceObject}/${r.foreignKeyField}/${r.referencedField}/${r.junctionObject ?? ''}`
   + (r.referencedConnectionId == null ? '' : `/${r.referencedConnectionId}/${r.referencedObject ?? ''}`)
   // CH-78: a route whose key converts differently is another route.
   + (r.keyTransform === undefined ? '' : `/${JSON.stringify(r.keyTransform)}`)
-  + (r.extraKeyFields === undefined ? '' : `/${r.extraKeyFields.map((k) => `${k.foreignKeyField}>${k.referencedField}`).join('+')}`);
+  + (r.extraKeyFields === undefined ? '' : `/${r.extraKeyFields.map((k) => `${k.foreignKeyField}>${k.referencedField}`).join('+')}`)
+  // Stage 6: followed at a date, through the referenced side's periods, is another route.
+  + (r.asOf === undefined ? '' : `/@${r.asOf.holderTime}:${r.asOf.from}-${r.asOf.to ?? ''}`);
 
 function classifyLinkType(before: LinkTypeView, after: LinkTypeView): Classified {
   const notes = new Notes();

@@ -132,7 +132,7 @@ describe('field aliases (21.6)', () => {
     // Compile hears the alias as a name for every property mapped from the column, beside its own display name.
     const property = { apiName: 'amount', displayName: 'Amount', description: null, dataType: 'decimal', mappings: [{ connectionId: books, fieldPath: 'total' }] };
     const access = { manifest: { interfaces: [], sharedProperties: [] }, links: new Map(), interfaces: new Set(), fingerprint: '',
-      types: new Map([['t', { type: { id: 't', apiName: 'invoice', displayName: 'Invoice', description: null, timeFields: [], implements: [] },
+      types: new Map([['t', { type: { id: 't', apiName: 'invoice', displayName: 'Invoice', description: null, timeFields: [], implements: [], contributingObjects: [] },
         properties: new Map([['p', { property, effect: 'allow' }]]), withheld: [] }]]) };
     const heard = modelVocabulary(access as never, new Map([[`${books}\u0000total`, 'Invoice total']]));
     assert.deepEqual(heard.objectTypes?.[0]?.properties?.[0]?.aliases, ['Invoice total']);

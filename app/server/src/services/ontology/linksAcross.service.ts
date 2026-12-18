@@ -27,6 +27,9 @@
 import { readObject } from '../../contracts/connect-runtime/read.contract.ts';
 import { probabilityAbove } from '../../utils/bayes.util.ts';
 import { bareNumber, candidateTransforms, toTarget, tupleKey, type KeyTransform } from '../../utils/keyFormat.util.ts';
+import { affinity, snake, stem } from '../../utils/linkMeaning.util.ts';
+import { disjoint, EFFECTIVE_FROM, EFFECTIVE_TO, periodsOf, usualDateOf } from '../../utils/effective.util.ts';
+import type { AsOf } from '../../contracts/ontology/manifest.contract.ts';
 import { isAppError } from '../../utils/errors.util.ts';
 import type { Context, OntologyDeps } from './deps.service.ts';
 import type { ProfileView } from './profiles.service.ts';
@@ -43,7 +46,7 @@ export const MIN_DISTINCT = 10;
 export const SMALL_SET_CONFIDENCE = 0.75;
 export const AFFINITY_CONFIDENCE = 0.9;
 
-export type KeyKind = 'identifier' | 'unique' | 'distinct';
+export type KeyKind = 'identifier' | 'unique' | 'distinct' | 'dated';
 export interface Place { connectionId: string; object: string; field: string }
 export interface AcrossFinding {
   holder: Place & { system: string };
@@ -58,6 +61,8 @@ export interface AcrossFinding {
   transform?: KeyTransform | undefined;
   /** ENG-641: a key of several fields: the pairs beyond holder.field and target.field; observed values are then tuples. */
   extra?: { holderField: string; targetField: string }[] | undefined;
+  /** Stage 6 (ENG-642): the target holds the key once per period; followed at the holder's usual date. */
+  asOf?: AsOf | undefined;
   /**
    * C.H.A.O.S (D441): each distinct value read, and whether the other's keys held it, for the map to fingerprint and
    * drop. In this process's memory only, like every value here.
@@ -66,17 +71,8 @@ export interface AcrossFinding {
 }
 
 const KEYABLE = new Set(['string', 'integer']);
-const snake = (s: string): string => s.replace(/([a-z0-9])([A-Z])/g, '$1_$2').toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_+|_+$/g, '');
-const stem = (s: string): string => snake(s).replace(/_(code|cd|no|nr|num|number|id|ref|key)$/, '');
-const singular = (s: string): string => snake(s).replace(/ies$/, 'y').replace(/(?<!s)s$/, '');
-
-/** Whether a field's name says it refers to the other object's key (pure). */
-export function affinity(field: string, targetObject: string, targetField: string): boolean {
-  const f = snake(field);
-  const t = snake(targetField);
-  const object = singular(targetObject);
-  return f === t || (stem(f) !== '' && stem(f) === stem(t)) || (object.length >= 3 && (stem(f) === object || f.split('_').includes(object)));
-}
+/** Whether a field's name says it refers to the other object's key (D408; utils/linkMeaning.util.ts, shared with the map). */
+export { affinity };
 
 /** The judgement on one holder field against one key (pure): its counts and confidence, or undefined where it is no link. */
 export function judgeAcross(values: readonly string[], keys: ReadonlySet<string>, named: boolean): { contained: number; distinct: number; confidence: number } | undefined {
@@ -144,8 +140,34 @@ export function keysOf(o: SourceObject, profiles: ReadonlyMap<string, ProfileVie
   return out;
 }
 
+const DATED = new Set(['date', 'date-time']);
+
+/**
+ * Stage 6 (ENG-642; v1.2 item 2): where an object may hold a key once per period (a part's revisions, a price list's
+ * rates), from its declared metadata (pure): one date field named for the day a record takes effect, and at most one for
+ * the day it stops; the fields that may be the key, a field named for a key (part_number, cost_centre_code) or declared
+ * in a key with others, not already a key alone. Each is confirmed from the records (datedKeyHolds).
+ */
+export function datedCandidatesOf(o: SourceObject, single: readonly { field: string }[]): { fields: string[]; from: string; to?: string | undefined } | undefined {
+  const dates = o.fields.filter((f) => DATED.has(f.type));
+  const froms = dates.filter((f) => EFFECTIVE_FROM.test(snake(f.name)));
+  if (froms.length !== 1) return undefined;
+  const tos = dates.filter((f) => f.name !== froms[0]!.name && EFFECTIVE_TO.test(snake(f.name)));
+  const lone = new Set(single.map((k) => k.field));
+  const declared = new Set([o.identifier, ...(o.uniqueKeys ?? [])].filter((k) => k.length > 1).flat());
+  const fields = o.fields.filter((f) => KEYABLE.has(f.type) && !lone.has(f.name) && (declared.has(f.name) || stem(f.name) !== snake(f.name))).map((f) => f.name);
+  return fields.length === 0 ? undefined : { fields, from: froms[0]!.name, ...(tos.length === 1 ? { to: tos[0]!.name } : {}) };
+}
+
+/** Whether a field is a key held once per period in these records (pure): some key held more than once, none twice from one day, no two periods overlapping. */
+export function datedKeyHolds(rows: readonly Record<string, unknown>[], field: string, from: string, to?: string): boolean {
+  const periods = periodsOf(rows, (r) => text(r[field]), from, to);
+  if (periods.size === 0 || ![...periods.values()].some((p) => p.length > 1)) return false;
+  return [...periods.values()].every((p) => disjoint(p));
+}
+
 const text = (v: unknown): string | null => (v === null || v === undefined ? null : String(v).trim() || null);
-const RANK: Record<KeyKind, number> = { identifier: 0, unique: 1, distinct: 2 };
+const RANK: Record<KeyKind, number> = { identifier: 0, unique: 1, distinct: 2, dated: 3 };
 
 /**
  * The links found from the values for one connection being derived: its fields against the keys of its own objects and
@@ -207,20 +229,45 @@ export async function findLinksAcross(deps: OntologyDeps, ctx: Context, source: 
       return undefined;
     }
   };
+  /** An object's records, some fields of them (stage 6: a key held once per period is confirmed from them); bounded as `read` is. */
+  const rows = new Map<string, Record<string, unknown>[] | undefined>();
+  const readRows = async (s: SourceSchema, o: SourceObject, fields: string[]): Promise<Record<string, unknown>[] | undefined> => {
+    const key = `${s.connectionId}/${o.name}/rows/${fields.join('+')}`;
+    if (rows.has(key)) return rows.get(key);
+    if (reads >= MAX_OBJECTS) return undefined;
+    reads += 1;
+    try {
+      const reason = s.connectionId === source.connectionId ? 'probe' as const : 'query' as const;
+      const out = await deps.services.call(readObject, { body: { connectionId: s.connectionId, reason, step: { object: o.name, fields, limit: READ_ROWS } } }, options);
+      rows.set(key, out.rows as Record<string, unknown>[]);
+      return out.rows as Record<string, unknown>[];
+    } catch {
+      rows.set(key, undefined);
+      return undefined;
+    }
+  };
   const typeOf = (o: SourceObject, field: string) => PROPOSED_TYPE[o.fields.find((f) => f.name === field)?.type ?? 'string'];
   /** One side's holders against the other side's keys. */
   const scan = async (holders: SourceSchema, holderObjects: readonly SourceObject[], targets: readonly SourceSchema[]) => {
     const found: AcrossFinding[] = [];
     const targetKeys: { s: SourceSchema; o: SourceObject; field: string; kind: KeyKind }[] = [];
     const composites: { s: SourceSchema; o: SourceObject; fields: string[] }[] = [];
+    const dated: { s: SourceSchema; o: SourceObject; field: string; from: string; to?: string | undefined }[] = [];
     for (const s of targets) {
       for (const o of s.objects) {
         const single = keysOf(o, profiles.get(s.connectionId)?.get(o.name));
         for (const k of single) targetKeys.push({ s, o, ...k });
         for (const fields of compositeKeysOf(o, single)) composites.push({ s, o, fields });
+        // Stage 6: a key held once per period, confirmed from the records read.
+        const candidate = datedCandidatesOf(o, single);
+        if (candidate === undefined) continue;
+        const rows = await readRows(s, o, [...candidate.fields, candidate.from, ...(candidate.to === undefined ? [] : [candidate.to])]);
+        for (const field of candidate.fields) {
+          if (rows !== undefined && datedKeyHolds(rows, field, candidate.from, candidate.to)) dated.push({ s, o, field, from: candidate.from, ...(candidate.to === undefined ? {} : { to: candidate.to }) });
+        }
       }
     }
-    if (targetKeys.length === 0 && composites.length === 0) return found;
+    if (targetKeys.length === 0 && composites.length === 0 && dated.length === 0) return found;
     for (const h of holderObjects) {
       const declared = new Set(h.relationships.map((r) => r.field));
       const candidates = h.fields.filter((f) => KEYABLE.has(f.type) && !h.identifier.includes(f.name) && !declared.has(f.name)).map((f) => f.name);
@@ -303,6 +350,29 @@ export async function findLinksAcross(deps: OntologyDeps, ctx: Context, source: 
         const top = matches.sort((a, b) => b.confidence - a.confidence || b.contained - a.contained)[0];
         if (top !== undefined) found.push(top);
       }
+      // Stage 6: a key held once per period, followed at the holder's usual date; a holder with no usual date cannot be.
+      const when = usualDateOf(h.fields.filter((f) => DATED.has(f.type)).map((f) => f.name));
+      if (when === undefined) continue;
+      for (const d of dated) {
+        if (d.s.connectionId === holders.connectionId && d.o.name === h.name) continue;
+        const keys = (await read(d.s, d.o, [d.field]))?.get(d.field);
+        if (keys === undefined) continue;
+        const keySet = new Set(keys);
+        for (const field of candidates) {
+          if (typeOf(h, field) !== typeOf(d.o, d.field)) continue;
+          const vs = held.get(field) ?? [];
+          const named = affinity(field, d.o.name, d.field);
+          const judged = judgeAcross(vs, keySet, named);
+          if (judged === undefined) continue;
+          found.push({
+            holder: { connectionId: holders.connectionId, object: h.name, field, system: holders.connectionName },
+            target: { connectionId: d.s.connectionId, object: d.o.name, field: d.field, system: d.s.connectionName, kind: 'dated' },
+            contained: judged.contained, distinct: judged.distinct, confidence: judged.confidence, affinity: named, oneToOne: false,
+            asOf: { holderTime: when, from: d.from, ...(d.to === undefined ? {} : { to: d.to }) },
+            observed: vs.map((value) => ({ value, held: keySet.has(value) })),
+          });
+        }
+      }
     }
     return found;
   };
@@ -319,7 +389,7 @@ export async function findLinksAcross(deps: OntologyDeps, ctx: Context, source: 
   const seen = new Set<string>();
   const at = (p: Place) => `${p.connectionId}/${p.object}/${p.field}`;
   for (const f of [...outward, ...inward].sort((a, b) => b.confidence - a.confidence)) {
-    const pair = [at(f.holder), at(f.target)].sort().join('|') + (f.extra ?? []).map((e) => `+${e.holderField}>${e.targetField}`).join('');
+    const pair = [at(f.holder), at(f.target)].sort().join('|') + (f.extra ?? []).map((e) => `+${e.holderField}>${e.targetField}`).join('') + (f.asOf === undefined ? '' : '@dated');
     if (seen.has(pair)) continue;
     seen.add(pair);
     out.push(f);

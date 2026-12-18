@@ -18,9 +18,10 @@
 
 import { readObject } from '../../contracts/connect-runtime/read.contract.ts';
 import { hashForEntityGraph } from '../../contracts/credential/entityHash.contract.ts';
-import type { RouteEnds } from '../../contracts/ontology/relationshipMap.contract.ts';
+import type { AsOf, RouteEnds } from '../../contracts/ontology/relationshipMap.contract.ts';
 import { probabilityAbove } from '../../utils/bayes.util.ts';
 import { bareNumber, candidateTransforms, toTarget, tupleKey, type KeyTransform } from '../../utils/keyFormat.util.ts';
+import { inEffect, instantOf, periodsOf } from '../../utils/effective.util.ts';
 import { isAppError } from '../../utils/errors.util.ts';
 import type { Context, OntologyDeps } from './deps.service.ts';
 import { affinity, CREDIBILITY, MIN_CONTAINMENT, MIN_DISTINCT, READ_ROWS } from './linksAcross.service.ts';
@@ -34,7 +35,7 @@ export const LOOKUP_CHUNK = 200;
 export const FINGERPRINT_HEX = 16;
 
 export type TestOutcome = 'pass' | 'fail' | 'insufficient';
-export interface TestResult { test: 'existence' | 'match_rate' | 'uniqueness' | 'coincidence' | 'coverage' | 'exceptions' | 'hierarchy'; outcome: TestOutcome; detail: string }
+export interface TestResult { test: 'existence' | 'match_rate' | 'uniqueness' | 'coincidence' | 'coverage' | 'exceptions' | 'hierarchy' | 'meaning' | 'time'; outcome: TestOutcome; detail: string }
 
 /**
  * One value read: its fingerprint, whether the target holds it (once, or more than once), and, for each of the holder's
@@ -56,7 +57,20 @@ export interface Observed {
   groupFields?: readonly string[] | undefined;
   /** Each group field's values by index (ENG-641): held for this test only, so an excepted group's own key can be read. */
   groupValues?: readonly (readonly string[])[] | undefined;
+  /** Stage 6: why the link cannot mean a reference (a value, not a key); set, nothing was read and the link fails. */
+  meaningConflict?: string | undefined;
+  /** Stage 6: whether its meaning is established, said in the evidence; never part of the verdict on the values. */
+  meaning?: { established: boolean; detail: string } | undefined;
+  /** Stage 6: a key held once per period, each record resolved at its own date: what that found, in counts. */
+  time?: TimeResolution | undefined;
 }
+
+/**
+ * Stage 6 (ENG-642; v1.2 item 2): records of the holder resolved at their own date against the target's periods: how many
+ * were tested, how many fell in one period, how many in two at once (the periods overlap: not one record), and how many
+ * the target holds no period for at that date (before any it holds, or between two): their state then is unknown.
+ */
+export interface TimeResolution { tested: number; resolved: number; overlapping: number; unknown: number; undated: number }
 export interface Unread { kind: 'unread'; statement: string; test: TestResult['test'] }
 
 export interface Judgement {
@@ -95,6 +109,8 @@ export interface TestEnds extends PatternEnds {
   transform?: KeyTransform | undefined;
   /** ENG-641: a key of several fields: the pairs beyond holder.field and target.field; values are tuples. */
   extraKeyFields?: readonly { foreignKeyField: string; referencedField: string }[] | undefined;
+  /** Stage 6: the target holds the key once per period; each holder record is resolved at its own date. */
+  asOf?: AsOf | undefined;
 }
 
 /** The holder's key fields and the target's, in order (ENG-641: more than one for a key of several fields). */
@@ -178,8 +194,17 @@ export function judge(observed: Observed, prior: ReadonlySet<string>, before: { 
   const extra = (ends as Partial<TestEnds>).extraKeyFields ?? [];
   const holder = extra.length === 0 ? label(ends.holder) : `${ends.holder.object}.(${[ends.holder.field, ...extra.map((k) => k.foreignKeyField)].join(', ')})`;
   const target = extra.length === 0 ? label(ends.target) : `${ends.target.object}.(${[ends.target.field, ...extra.map((k) => k.referencedField)].join(', ')})`;
+  // Stage 6: a link into a value, not a key, fails on its meaning; nothing was read.
+  if (observed.meaningConflict !== undefined) {
+    return {
+      outcome: 'fail', tests: [{ test: 'meaning', outcome: 'fail', detail: observed.meaningConflict.slice(0, 280) }], statement: observed.meaningConflict,
+      tested: 0, matched: 0, ambiguous: 0, newTested: 0, newMatched: 0, totalTested: before.tested, totalMatched: before.matched, confidence: confidenceOf(before.matched, before.tested),
+    };
+  }
   const tests: TestResult[] = [{ test: 'existence', outcome: 'pass', detail: `${holder} and ${target} were read` }];
   const done = (outcome: TestOutcome, statement: string, onRate = false): Judgement => {
+    // Stage 6: what it means, beside what its values showed; established or not, the verdict on the values stands.
+    if (observed.meaning !== undefined) tests.push({ test: 'meaning', outcome: observed.meaning.established ? 'pass' : 'insufficient', detail: observed.meaning.detail });
     // Failures examined before the link is let go (CH-73): a shared cause keeps it for the rest (CH-74).
     if (outcome === 'fail' && onRate && (observed.groupFields?.length ?? 0) > 0) {
       const set = observed.complete || basis === 'all' ? all : fresh;
@@ -209,11 +234,24 @@ export function judge(observed: Observed, prior: ReadonlySet<string>, before: { 
   }
   tests.push({ test: 'coincidence', outcome: 'pass', detail: observed.integers ? 'whole numbers, in a field named for them' : 'values that are not whole numbers' });
   // Uniqueness: a key that names several records is not a key there.
+  const time = observed.time;
   if (ambiguous > 0 && ends.cardinality !== 'many_to_many') {
+    // Stage 6: a key held once per period names two records where its periods overlap.
+    if (time !== undefined) {
+      tests.push({ test: 'uniqueness', outcome: 'fail', detail: `${ambiguous} of the values have two records of ${target} in effect at once` });
+      return done('fail', `${ambiguous} of ${tested} values in ${holder} have two records of ${target} in effect at once, so ${target} does not identify one record at a date`);
+    }
     tests.push({ test: 'uniqueness', outcome: 'fail', detail: `${ambiguous} of the values matched more than one record of ${target}` });
     return done('fail', `${ambiguous} of ${tested} values in ${holder} match more than one record of ${target}, so ${target} does not identify one record`);
   }
-  tests.push({ test: 'uniqueness', outcome: 'pass', detail: `each value found names one record of ${target}` });
+  tests.push({ test: 'uniqueness', outcome: 'pass', detail: time === undefined ? `each value found names one record of ${target}` : `each value found names one record of ${target} at each date` });
+  // Stage 6 (item 2): each record resolved at its own date. One the target holds no period for then is unknown history:
+  // said, never a failure, and never the latest record in its place.
+  if (time !== undefined) {
+    const unknown = time.unknown + time.undated;
+    tests.push({ test: 'time', outcome: 'pass', detail: `${time.resolved} of ${time.tested} records fall in one period at their own date`
+      + (unknown === 0 ? '' : `; ${unknown} fall in none${time.undated === 0 ? '' : ` (${time.undated} undated)`}, so their state then is unknown`) });
+  }
 
   if (observed.complete) {
     tests.push({ test: 'coverage', outcome: 'pass', detail: `every value of ${holder} was read (${tested})` });
@@ -370,6 +408,7 @@ async function holderValues(deps: OntologyDeps, ctx: Context, ends: TestEnds): P
 
 /** Reads the sources for one test: what it found, or why it could not read them. Values live only in this call. */
 export async function observe(deps: OntologyDeps, ctx: Context, ends: TestEnds): Promise<Observed | Unread> {
+  if (ends.asOf !== undefined) return observeDated(deps, ctx, ends, ends.asOf);
   const options = { request: ctx.request, correlationId: ctx.correlationId, timeoutMs: 60_000 };
   const why = (error: unknown, what: string) => (isAppError(error) ? `${what} could not be read: ${error.message}` : `${what} could not be read`);
   let read: HolderValues;
@@ -423,6 +462,119 @@ export async function observe(deps: OntologyDeps, ctx: Context, ends: TestEnds):
       holder_connector_version: ends.holder.connectorVersion, target_connector_version: ends.target.connectorVersion,
       method: read.method, whole: read.whole, rows_read: read.rowsRead, distinct_read: read.values.length, values: values.length, read_at: new Date().toISOString(),
       ...(ends.transform === undefined ? {} : { compare: 'transform' }),
+    },
+  };
+}
+
+/**
+ * Stage 6 (ENG-642; v1.2 item 2): a key the target holds once per period, each holder record resolved at its own date.
+ * The holder's distinct (key, date) pairs are read (grouped at the source where it can, else both ends of its records);
+ * at most 1,000 keys spread across them are looked up, every period of each; each pair is resolved to the one period
+ * holding its date. A key found is held; a key with two periods holding one date is not one record then (uniqueness); a
+ * date no period holds is unknown history, counted and said. Values and dates live only in this call.
+ */
+async function observeDated(deps: OntologyDeps, ctx: Context, ends: TestEnds, asOf: AsOf): Promise<Observed | Unread> {
+  const options = (timeoutMs: number) => ({ request: ctx.request, correlationId: ctx.correlationId, timeoutMs });
+  const why = (error: unknown, what: string) => (isAppError(error) ? `${what} could not be read: ${error.message}` : `${what} could not be read`);
+  // With the holder's grouping fields (CH-73), so failures sharing a cause are examined here as for a key held once.
+  let groupFields = [...(ends.groupFields ?? [])].filter((f) => f !== asOf.holderTime);
+  const fieldsOf = (groups: readonly string[]) => [ends.holder.field, asOf.holderTime, ...groups];
+  let pairs: Record<string, unknown>[] | undefined;
+  let whole = true;
+  let method: 'population' | 'ends' = 'population';
+  for (const groups of groupFields.length === 0 ? [[]] : [groupFields, []]) {
+    const started = Date.now();
+    try {
+      const by = fieldsOf(groups);
+      const as = by.includes('silo_records') ? 'silo_records_n' : 'silo_records';
+      const rows = (await deps.services.call(readObject, {
+        body: { connectionId: ends.holder.connectionId, reason: 'query', step: { object: ends.holder.object, aggregate: { groupBy: by, measures: [{ fn: 'count', as }] }, limit: DISTINCT_GROUPS + 1 } },
+      }, options(GROUPED_READ_MS))).rows as Record<string, unknown>[];
+      if (rows.length > DISTINCT_GROUPS) continue;
+      pairs = rows;
+      groupFields = [...groups];
+      break;
+    } catch {
+      if (Date.now() - started >= GROUPED_READ_MS * 0.9) break;
+    }
+  }
+  if (pairs === undefined) {
+    // Both ends of the records in sort order, as for a key held once (never one end alone).
+    method = 'ends';
+    const sorted = async (direction: 'asc' | 'desc', groups: readonly string[]) => (await deps.services.call(readObject, {
+      body: { connectionId: ends.holder.connectionId, reason: 'query', step: { object: ends.holder.object, fields: fieldsOf(groups), sort: [{ field: ends.holder.field, direction }], limit: READ_ROWS } },
+    }, options(60_000))).rows as Record<string, unknown>[];
+    try {
+      let desc: Record<string, unknown>[];
+      try {
+        desc = await sorted('desc', groupFields);
+      } catch (error) {
+        if (groupFields.length === 0) throw error;
+        groupFields = [];
+        desc = await sorted('desc', groupFields);
+      }
+      whole = desc.length < READ_ROWS;
+      pairs = whole ? desc : [...desc, ...await sorted('asc', groupFields)];
+    } catch (error) {
+      return { kind: 'unread', test: 'existence', statement: why(error, ends.holder.object) };
+    }
+  }
+  const { groupsOf, groupValues } = valuesOf(pairs, [ends.holder.field], groupFields);
+  // Each key's distinct dates (a pair read once per group it falls in counts once).
+  const datesOf = new Map<string, Map<string, unknown>>();
+  for (const r of pairs) {
+    const k = text(r[ends.holder.field]);
+    if (k === null) continue;
+    const dates = datesOf.get(k) ?? new Map<string, unknown>();
+    dates.set(String(r[asOf.holderTime] ?? ''), r[asOf.holderTime]);
+    datesOf.set(k, dates);
+  }
+  const values = spread([...datesOf.keys()], VALIDATION_VALUES);
+  const complete = whole && datesOf.size <= VALIDATION_VALUES;
+  const rows: Record<string, unknown>[] = [];
+  for (let i = 0; i < values.length; i += LOOKUP_CHUNK) {
+    const chunk = values.slice(i, i + LOOKUP_CHUNK);
+    try {
+      const out = await deps.services.call(readObject, {
+        body: {
+          connectionId: ends.target.connectionId, reason: 'query',
+          step: { object: ends.target.object, fields: [ends.target.field, asOf.from, ...(asOf.to === undefined ? [] : [asOf.to])], filters: [{ field: ends.target.field, op: 'in', value: chunk }], limit: READ_ROWS },
+        },
+      }, options(60_000));
+      rows.push(...out.rows as Record<string, unknown>[]);
+    } catch (error) {
+      return { kind: 'unread', test: 'match_rate', statement: why(error, ends.target.object) };
+    }
+  }
+  const periods = periodsOf(rows, (r) => text(r[ends.target.field]), asOf.from, asOf.to);
+  const time: TimeResolution = { tested: 0, resolved: 0, overlapping: 0, unknown: 0, undated: 0 };
+  const overlaps = new Set<string>();
+  for (const v of values) {
+    const held = periods.get(v);
+    if (held === undefined) continue;
+    for (const d of (datesOf.get(v) ?? new Map()).values()) {
+      time.tested += 1;
+      const at = instantOf(d);
+      if (at === null) { time.undated += 1; continue; }
+      const found = inEffect(held, at).length;
+      if (found === 1) time.resolved += 1;
+      else if (found === 0) time.unknown += 1;
+      else { time.overlapping += 1; overlaps.add(v); }
+    }
+  }
+  const hashed = values.length === 0 ? { keyVersionId: '', fingerprints: [] } : await fingerprintsOf(deps, ctx, values);
+  return {
+    kind: 'observed', complete, time, groupFields, groupValues,
+    observations: values.map((v, i) => ({
+      fingerprint: hashed.fingerprints[i]!, held: periods.has(v), ambiguous: overlaps.has(v), ...(groupFields.length === 0 ? {} : { groups: groupsOf.get(v) }),
+    })),
+    integers: values.length > 0 && values.every((v) => /^-?\d+$/.test(v)),
+    distinctive: values.length >= 2 && values.every((v) => v.length >= 3 && /[A-Za-z]/.test(v)),
+    named: affinity(ends.holder.field, ends.target.object, ends.target.field),
+    hmacKeyVersionId: hashed.keyVersionId,
+    scope: {
+      holder_connector_version: ends.holder.connectorVersion, target_connector_version: ends.target.connectorVersion,
+      method, whole, rows_read: pairs.length, distinct_read: datesOf.size, values: values.length, read_at: new Date().toISOString(), compare: 'as_of',
     },
   };
 }

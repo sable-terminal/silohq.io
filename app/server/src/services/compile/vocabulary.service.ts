@@ -10,6 +10,8 @@ import type { LinkAccess, OwnNames, ReaderAccess, TypeAccess } from '../planner/
 import { needsStanding } from '../planner/routeEnds.service.ts';
 import type { MetricView } from '../../contracts/ontology/manifest.contract.ts';
 import { describeRecipe } from '../planner/calculation.service.ts';
+import type { LinkMeaningView } from '../../contracts/ontology/relationshipMap.contract.ts';
+import { meaningOf, meaningPhrase } from '../../utils/linkMeaning.util.ts';
 
 /** How a route is named to the model, when a link has more than one. */
 export const routeName = (position: number): string => `route_${position}`;
@@ -78,7 +80,9 @@ export function modelVocabulary(access: ReaderAccess, columns: ColumnAliases = n
   /** CH-79: routes proven end to end, in words, by the type each starts from (compile/linkStanding.service.ts). */
   chains: ReadonlyMap<string, readonly string[]> = new Map(),
   /** ENG-641: proven routes between records of the same kind, measured as hierarchies, by route id. */
-  hierarchies: ReadonlyMap<string, { levels: number; deeper: boolean; cycles: number }> = new Map()): z.input<typeof vocabulary> {
+  hierarchies: ReadonlyMap<string, { levels: number; deeper: boolean; cycles: number }> = new Map(),
+  /** Stage 6 (ENG-642): what each inferred route means on the map, by route id; the rest are read from their names. */
+  meanings: ReadonlyMap<string, LinkMeaningView> = new Map()): z.input<typeof vocabulary> {
   const types = [...access.types.values()];
   const nameOf = new Map(types.map((t) => [t.type.id, t.type.apiName]));
   return {
@@ -133,18 +137,31 @@ export function modelVocabulary(access: ReaderAccess, columns: ColumnAliases = n
       const theirs = own.links.get(l.link.id);
       const said = theirs === undefined ? '' : `The asker calls these ${quoted(theirs.name)} / ${quoted(theirs.reverseName ?? l.link.reverseName)}. `;
       // C.H.A.O.S (D441): a link inferred from the values is proven against its source records before a value crosses it.
+      // Stage 6: one whose values hold but whose meaning nothing establishes is refused until a person confirms it.
       const standing = (r: (typeof l.routes)[number]) => (!needsStanding(r) ? '' : proven.has(r.id)
         ? ' (inferred from the values and proven against its source records)'
-        : ' (inferred from the values and not yet proven: Silo tests it against its source records before using it, and refuses it if it does not hold; where a proven link joins the same things, prefer that)');
+        : meanings.get(r.id)?.established === false
+          ? ' (inferred from the values, but what it means is not established: Silo refuses it until a person confirms it)'
+          : ' (inferred from the values and not yet proven: Silo tests it against its source records before using it, and refuses it if it does not hold; where a proven link joins the same things, prefer that)');
+      // Stage 6 (ENG-642): what each route means, so two links between the same types are never taken for each other.
+      const meant = (r: (typeof l.routes)[number]) => {
+        const said = routeMeaning(access, l, r, meanings.get(r.id));
+        return said === undefined ? '' : ` ${said}.`;
+      };
       const base = { name: l.link.apiName, from: nameOf.get(l.link.fromTypeId)!, to: nameOf.get(l.link.toTypeId)!,
         description: `${said}${l.link.forwardName} / ${l.link.reverseName}`.slice(0, 2_000) };
       // ENG-641: records of the same kind within each other: a question follows one level per hop, as deep as it says.
       const hierarchy = (r: (typeof l.routes)[number]) => {
         const h = hierarchies.get(r.id);
-        return h === undefined ? '' : ` (records of the same kind within each other: ${h.deeper ? `more than ${h.levels}` : h.levels} level${h.levels === 1 ? '' : 's'} deep at most`
-          + `${h.cycles === 0 ? '' : `, with ${h.cycles} loop${h.cycles === 1 ? '' : 's'}`}; each hop of a plan follows one level)`;
+        if (h === undefined) return '';
+        const loops = h.cycles === 0 ? '' : `, with ${h.cycles} loop${h.cycles === 1 ? '' : 's'}`;
+        // Stage 6: one record replacing another is a succession in time, not records within each other.
+        if (meanings.get(r.id)?.says === 'replacement') {
+          return ` (one replacing another: up to ${h.deeper ? `more than ${h.levels}` : h.levels} in a row${loops}; each hop of a plan follows one replacement, so a record named at the time is the one asked about unless the question asks what replaced it)`;
+        }
+        return ` (records of the same kind within each other: ${h.deeper ? `more than ${h.levels}` : h.levels} level${h.levels === 1 ? '' : 's'} deep at most${loops}; each hop of a plan follows one level)`;
       };
-      const described = (r: (typeof l.routes)[number]) => ({ description: `${base.description}${standing(r)}${hierarchy(r)}`.slice(0, 2_000) });
+      const described = (r: (typeof l.routes)[number]) => ({ description: `${base.description}${standing(r)}${hierarchy(r)}${meant(r)}`.slice(0, 2_000) });
       // D424: the link's own properties held on a route, by name and type.
       const linkProperties = (routeId: string) => {
         const properties = (l.link.properties ?? []).filter((p) => p.mappings.some((m) => m.routeId === routeId))
@@ -177,6 +194,38 @@ export function modelVocabulary(access: ReaderAccess, columns: ColumnAliases = n
       };
     })(),
   };
+}
+
+/**
+ * Stage 6 (ENG-642; v1.2 item 1): what one route of a link means, in words: the type holding the key, the field it is
+ * held in, and what that field calls the record it names, as the map holds it (a person's words, where they confirmed it)
+ * or as the route's names say. Names only, never a value; undefined where the route's ends are not both known.
+ */
+export function routeMeaning(access: ReaderAccess, l: LinkAccess, r: LinkAccess['routes'][number], onMap: LinkMeaningView | undefined): string | undefined {
+  // A many-to-many route is held by the records between them, each naming both: what it means is the link's name.
+  if (r.junctionObject !== null) return undefined;
+  const holds = (typeId: string) => access.types.get(typeId)?.type.contributingObjects.some((c) => c.connectionId === r.connectionId && c.sourceObject === r.sourceObject) === true;
+  const holderId = holds(l.link.toTypeId) ? l.link.toTypeId : holds(l.link.fromTypeId) ? l.link.fromTypeId : undefined;
+  if (holderId === undefined) return undefined;
+  const targetId = holderId === l.link.toTypeId ? l.link.fromTypeId : l.link.toTypeId;
+  const holder = access.types.get(holderId)!.type;
+  const target = access.types.get(targetId)?.type;
+  if (target === undefined) return undefined;
+  const targetConnection = r.referencedConnectionId ?? r.connectionId;
+  const targetObject = r.referencedObject ?? target.contributingObjects.find((c) => c.connectionId === targetConnection)?.sourceObject;
+  if (targetObject === undefined) return undefined;
+  const m = onMap ?? meaningOf(
+    { holder: { connectionId: r.connectionId, object: r.sourceObject, field: r.foreignKeyField }, target: { connectionId: targetConnection, object: targetObject, field: r.referencedField } },
+    r.origin === 'declared_fk' ? 'declared_key' : r.origin === 'person_declared' ? 'person_declared' : 'earlier_inference', false, null,
+    (r.extraKeyFields ?? []).map((k) => ({ holderField: k.foreignKeyField, targetField: k.referencedField })),
+  );
+  const field = [r.foreignKeyField, ...(r.extraKeyFields ?? []).map((k) => k.foreignKeyField)].join(' and ');
+  const h = holder.displayName.toLowerCase();
+  const t = target.displayName.toLowerCase();
+  const phrase = m.words !== null ? `each ${h} names a ${t} in ${field}: in a person's words, ${m.words}` : meaningPhrase(m, h, t, field);
+  // Stage 6 (item 2): a key held once per period is followed at the holding record's own date.
+  const when = r.asOf === undefined ? '' : `, the one in effect on its ${r.asOf.holderTime} (never the latest by default)`;
+  return `${phrase.charAt(0).toUpperCase()}${phrase.slice(1)}${when}`;
 }
 
 /**

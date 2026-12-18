@@ -25,6 +25,7 @@ const columns = {
   origin: z.enum(['declared_fk', 'person_declared', 'inferred']),
   keyTransform: column.json({ type: 'object' }).nullable(),
   extraKeyFields: column.json({ type: 'array' }).nullable(),
+  asOf: column.json({ type: 'object' }).nullable(),
   createdAt: column.timestamptz(),
   removedAt: column.timestamptz().nullable(),
 };
@@ -48,6 +49,7 @@ export const newLinkTypeRouteSchema = z.strictObject({
   origin: columns.origin,
   keyTransform: columns.keyTransform.exactOptional(),
   extraKeyFields: columns.extraKeyFields.exactOptional(),
+  asOf: columns.asOf.exactOptional(),
   createdAt: columns.createdAt.exactOptional(),
   removedAt: columns.removedAt.exactOptional(),
 }) satisfies z.ZodType<NewLinkTypeRoute>;

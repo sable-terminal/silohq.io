@@ -72,7 +72,7 @@ under `ontology.confirm` (CH-13); a score never confirms (CH-12).
 Every answer, saved view, app and Cron runs through the executor. Before it reads anything, the executor asks the map
 for the standing of each link the plan crosses:
 
-1. Confirmed, or Validated within scope and not stale: used.
+1. Confirmed, or Validated within scope, not stale and with its meaning established (stage 6): used.
 2. Otherwise the engine tests it now, within the question's time bound, and the answer waits for the result.
 3. A link that fails is refused, saying what was found ("212 of 1,000 values matched"); compile tells the model and it
    tries another route. A link that cannot be tested (a system down, too few values) is refused as unchecked, and its
@@ -91,6 +91,8 @@ Deterministic: the AI proposes, the engine runs and records (CH-53). Version 1 t
 | Uniqueness and cardinality | Each value found must match exactly one target record; the holder's values being all different makes the link one-to-one. |
 | Coincidence | Whole numbers count only where the field's name says what they refer to; a few short codes need to be distinctive (D408's rules). |
 | Coverage | Whether the whole population was tested. A sample adds evidence; it is not proof of a universal rule (CH-51). |
+| Meaning (stage 6) | A link into a field that is not its records' declared key, which Silo reads as a date, time, amount or flag, fails without a record read: its values are each different by chance. Otherwise the evidence says whether the link's meaning is established; that never changes the verdict on the values, only whether the link is used as fact. |
+| Time (stage 6) | For a key held once per period, each holder record is resolved at its own date: one period is a match, two at once fail uniqueness, none is unknown history (counted, never a failure). |
 
 Outcomes are pass, fail, or not enough evidence; the last never counts as a pass (CH-55).
 
@@ -192,8 +194,8 @@ method was used.
 - Harrowgate's source-list approval date matched to the supplier's approval date. In the legacy rendering both are
   digit strings in fields of the same name.
 
-The values cannot tell either from a key; the meaning can. That is stage 6 (typed meaning). No threshold was changed
-or invented. Not measured here: real customer systems, and scale (stage 11).
+The values cannot tell either from a key; the meaning can. That is stage 6 (typed meaning), which now holds the first
+for a person's word and rejects the second on its meaning. No threshold was changed or invented. Not measured here: real customer systems, and scale (stage 11).
 
 ### Learning the mechanism (stage 5, ENG-641)
 
@@ -251,6 +253,66 @@ or invented. Not measured here: real customer systems, and scale (stage 11).
 - **The object view** crosses links as an answer does. It asks the map where each inferred link stands, shows one that
   does not hold as refused (saying why), and applies learned conditions. It did not check before; this was a gap since
   stage 1, now closed.
+
+### Meaning and time (stage 6, ENG-642)
+
+v1.2 items 1 and 2: structural truth, business meaning and applicability told apart; validity in time.
+
+- **What a link means** (`utils/linkMeaning.util.ts`). Each pattern has a meaning:
+  - its role: what the field holding the key calls the record it names ("ordered part", "station");
+  - its direction: the holder names the target;
+  - its authority, one of:
+    - declared: the source's own key, or a link a person declared;
+    - person: confirmed, in their own words where they gave them;
+    - names: the source's names say it. The field is named for the record or the key it holds (D408's affinity, or the key's name as a word in the field: `installed_part` holds a `part_number`), or, between records of one kind, for one replacing another (`superseded_by`);
+    - none: the values alone.
+
+  The authority is worked out from the pattern's ends, origin and confirmation each time, and recorded in every test's evidence. The column `meaning` holds a person's own words.
+- **Meaning established before use.** A found link is used as fact only once its values hold and its meaning is established. Where the field names something else (a batch's `station` holding store codes, an asset's `manufacturer_code` holding supplier codes), the values cannot tell a true role from a coincidence. The link is tested, shown as "Needs a person's word", and refused (`query.link_unchecked`, `compile.link_unchecked`) until a person with `ontology.confirm` confirms it, optionally saying what it is. No new asking rules: the existing confirm path (CH-13).
+- **A value, not a key.** A field Silo reads as a date, time, amount, measure or flag (its type in the ontology, D409's included), that is not its records' declared key, is unique only by chance. A link into it fails its meaning test without a record read. A declared key may be of any type (a calendar keyed by its day).
+- **Never substituted.** Compile tells the model, for every route of every link (declared too), which record names which, in what field and as what. Two links between the same types (the part ordered, the part installed) therefore read differently. A plan instruction says to follow only a link that means the relationship asked about, and to say so where none does. A link one record names to replace another is told as a replacement, not records within each other. Answers name each inferred link's meaning and its authority in their lineage.
+- **Records in effect over time** (`utils/effective.util.ts`). Some systems hold one record of a key per period (a part's revisions, each in effect from a date).
+  - Discovery finds such keys from declared metadata. There must be one date field named for when a record takes effect (`effective_from`, `valid_from`), at most one for when it stops, and the key a field named for a key or declared in one. The records read then confirm it: some key held more than once, no two periods of one key overlapping.
+  - A holder field matching those keys, in records with a usual date (D407's rule), is linked as of that date. The route's `as_of` holds `{holderTime, from, to?}`, and the pattern's rule holds it too.
+  - The engine resolves each holder record at its own date.
+  - The executor joins each record to the one in effect on its date, both ways, never the latest by default. A dated join is never pushed down or answered by the Warehouse. An action's blast radius says it cannot count one by key, and the scan's reach does not use one.
+- **Historical truth is not staleness.** A record resolving to an ended or superseded period is a match. A new revision makes nothing stale, and a re-test leaves the past as it was.
+- **Unknown history is said.**
+  - A record dated before every period its key has, or between two, joins nothing, and the answer counts it ("for 1 record none was in effect then, so that is unknown and nothing is shown").
+  - Some records keep no periods but name when they last changed (`updated_at`, `last_modified`: their recorded time). Where the holder has a usual date, an answer counts the pairs it reached whose record changed after the holder's date, and says those are shown as they are now.
+- **Validation time** is each test's, as before (the evidence's `read_at`, the lineage's validation).
+- **Two references are not a hierarchy by themselves.** Stage 5 measured a hierarchy wherever a record held two links into the same key. Two fields of one record naming the same kind are now records within each other only where their names say containment (`parent_part` and `child_part`, an assembly and its component). Otherwise they are two roles of the holding record (a batch's planned part and its fitted part). Measuring found this: a batch's two part fields had been reported as "parts within parts, 37 levels deep".
+- **A dated link keeps its exceptions.** Its test reads the holder's grouping fields, as a key held once does (CH-73, CH-74). One supplier writing its own codes leaves the rest of the link proven.
+- **Not yet:**
+  - documentation as an authority (connector manifests carry no field descriptions);
+  - report definitions and query history (stage 7);
+  - supersession followed to the successor (a replacement is told, never followed by default);
+  - periods from effective dates written as text (discovery needs the source to declare them dates).
+- **Measured (18 December 2026, local test Silo, `--links-only`).** Tarnwick gained the stage 6 cases: a batch's fitted part beside its planned part, a tool's maker holding supplier codes, and part revisions in effect over periods.
+
+  | Company | Before: true / same key / wrong | Now: true / same key / wrong | Wrong rejected | Right rejected | Waiting for a person's word (true / wrong) |
+  |---|---|---|---|---|---|
+  | Tarnwick (traps) | 10 / 0 / 4 | 9 / 0 / 0 | 3 | 0 | 1 / 1 |
+  | Harrowgate legacy | 22 / 2 / 1 | 22 / 2 / 0 | 1 | 0 | 0 / 0 |
+  | Harrowgate clean | 10 / 0 / 0 | 10 / 0 / 0 | 0 | 0 | 0 / 0 |
+  | Brackenridge legacy | 26 / 1 / 0 | 26 / 1 / 0 | 0 | 0 | 2 / 0 |
+  | Brackenridge clean | 11 / 0 / 0 | 11 / 0 / 0 | 0 | 0 | 2 / 0 |
+
+  - **Wrong links used as fact** across the measured companies: 5 before (D408), 0 now.
+    - Tarnwick's station codes wait for a person's word: their values hold.
+    - Harrowgate's approval dates are rejected on their meaning, with no record read.
+  - **The cost.** Links named for a role are true but not used until a person confirms them, five across these runs:
+    - Tarnwick's tool maker;
+    - Brackenridge's asset manufacturer and premises' supply zone, in each rendering.
+
+    Brackenridge's were the links D408 had left for a person; stage 5 used them once tested, and stage 6 holds them again. No right link was rejected.
+  - **What measuring changed.** Measuring found and fixed four defects:
+    - evidence wording too long for the proposal contract, which failed Tarnwick's type derivation;
+    - a dated link's test that did not examine shared causes, which rejected a true link with one supplier's exception;
+    - two references measured as a hierarchy;
+    - a question that kept some of a key's periods, which could call another period's record unknown.
+
+  The stage 6 acceptance cases are in `app/server/tests/services/chaosMeaningTime.test.ts`: two routes with different meanings, revisions at the build date, supersession shown as built, and a known-answer DCL.
 
 ### Where it lives
 

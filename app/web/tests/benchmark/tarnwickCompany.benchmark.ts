@@ -15,6 +15,10 @@
 // Stage 5 (ENG-641) adds two true links a careful map follows through a mechanism, never by an exact match: goods
 // receipts that write the part as a bare number ("204" for PN-0204), and batches stored at a site's bay (a location is
 // its site and bay together).
+// Stage 6 (ENG-642) adds meaning and time. A batch names two parts, the one planned and the one fitted: both true, each
+// its own meaning. A tool's maker holds supplier codes: true, but its name says maker, not supplier, so like the station
+// codes it waits for a person's word (the values cannot tell the two apart). And parts have revisions, each in effect
+// from one date to the next: a batch's part names the revision in effect on the day it was made, never the latest.
 
 import { understandingOf, type Rendering, type Table } from './renderings.benchmark.ts';
 
@@ -28,16 +32,20 @@ export interface Trap {
   /** True where the link is a real join a person would draw (with or without an exception). */
   real: boolean;
   /** What a careful map does with it. */
-  expect: 'rejected' | 'validated with an exception' | 'validated, converted' | 'validated, both fields';
+  expect: 'rejected' | 'validated with an exception' | 'validated, converted' | 'validated, both fields' | 'validated, needs a person\'s word' | 'validated, at a date' | 'validated';
 }
 
 export const TARNWICK_TRAPS: Trap[] = [
   { trap: 'A drawing reference that is a part number only in the first 5,000 batches', from: ['mes', 'batches', 'drawing_ref'], to: ['plm', 'parts', 'part_number'], real: false, expect: 'rejected' },
-  { trap: 'Test station codes that coincide with store codes', from: ['mes', 'batches', 'station'], to: ['plm', 'stores', 'store_code'], real: false, expect: 'rejected' },
+  // Stage 6: the values hold; only the meaning tells it is no link, so a person decides.
+  { trap: 'Test station codes that coincide with store codes', from: ['mes', 'batches', 'station'], to: ['plm', 'stores', 'store_code'], real: false, expect: 'validated, needs a person\'s word' },
   { trap: 'A consumable code that names two catalogue records (one per site)', from: ['mes', 'batches', 'consumable'], to: ['plm', 'items', 'item_code'], real: false, expect: 'rejected' },
   { trap: 'One supplier writing its own catalogue numbers where the others write part numbers', from: ['purchasing', 'lines', 'part_no'], to: ['plm', 'parts', 'part_number'], real: true, expect: 'validated with an exception' },
   { trap: 'Goods receipts writing the part as a bare number (204 for PN-0204)', from: ['purchasing', 'receipts', 'part_number'], to: ['plm', 'parts', 'part_number'], real: true, expect: 'validated, converted' },
   { trap: 'Batches stored at a site\'s bay: a location is its site and bay together', from: ['mes', 'batches', 'site'], to: ['plm', 'locations', 'site'], real: true, expect: 'validated, both fields' },
+  { trap: 'The part fitted beside the part planned: two true links to parts, each its own meaning', from: ['mes', 'batches', 'fitted_part'], to: ['plm', 'parts', 'part_number'], real: true, expect: 'validated' },
+  { trap: 'A tool\'s maker holding supplier codes: true, but named for a maker', from: ['mes', 'tools', 'maker'], to: ['purchasing', 'suppliers', 'supplier_id'], real: true, expect: 'validated, needs a person\'s word' },
+  { trap: 'Part revisions, each in effect for a period: a batch\'s at the day it was made', from: ['mes', 'batches', 'part_no'], to: ['plm', 'revisions', 'part_number'], real: true, expect: 'validated, at a date' },
 ];
 
 const SITES_OF = ['NORTH', 'SOUTH', 'EAST', 'WEST'];
@@ -54,9 +62,16 @@ export function tarnwickTables(): Table[] {
   const items = ['North', 'South'].flatMap((site, s) => Array.from({ length: 150 }, (_, i) => ({
     item_id: `ITM-${pad(s * 150 + i + 1, 5)}`, item_code: `IC-${pad(1001 + i, 4)}`, site, description: `Consumable ${i + 1}`,
   })));
+  // Stage 6: each part's revisions, A until the end of June and B from July; the first thirty parts' first from February.
+  const revisions = parts.flatMap((p, i) => [
+    { revision_id: `RV-${pad(i * 2 + 1, 5)}`, part_number: p.part_number, rev: 'A', effective_from: i < 30 ? '2026-02-01' : '2026-01-01', effective_to: '2026-06-30', drawing: `D-${pad(i + 1, 4)}-A` },
+    { revision_id: `RV-${pad(i * 2 + 2, 5)}`, part_number: p.part_number, rev: 'B', effective_from: '2026-07-01', effective_to: null, drawing: `D-${pad(i + 1, 4)}-B` },
+  ]);
   const batches = Array.from({ length: 6_000 }, (_, i) => ({
     batch_id: `B-${pad(20_001 + i, 5)}`,
     part_no: parts[(i * 7) % parts.length]!.part_number,
+    // The part fitted: the one planned, except in every ninth batch, where another was fitted.
+    fitted_part: parts[(i * 7 + (i % 9 === 0 ? 1 : 0)) % parts.length]!.part_number,
     line: `L${(i % 4) + 1}`,
     drawing_ref: i < 5_000 ? parts[(i * 11) % parts.length]!.part_number : `DRG-${pad(40_000 + i, 5)}`,
     station: `ST-${pad((i % 30) + 1, 2)}`,
@@ -65,6 +80,8 @@ export function tarnwickTables(): Table[] {
     site: SITES_OF[i % 4]!, bay: pad((i % 40) + 1, 3),
   }));
   const suppliers = Array.from({ length: 31 }, (_, i) => ({ supplier_id: `SUP-${pad(i + 1, 3)}`, name: `Supplier ${i + 1}`, country: COUNTRIES[i % COUNTRIES.length]! }));
+  // Stage 6: each tool's maker, a supplier.
+  const tools = Array.from({ length: 240 }, (_, i) => ({ tool_id: `T-${pad(i + 1, 4)}`, maker: suppliers[i % 30]!.supplier_id, kind: ['Jig', 'Fixture', 'Gauge'][i % 3]! }));
   const SITES = ['NORTH', 'SOUTH', 'EAST', 'WEST'];
   const locations = SITES.flatMap((site, s) => Array.from({ length: 40 }, (_, b) => ({ location_id: `LOC-${pad(s * 40 + b + 1, 3)}`, site, bay: pad(b + 1, 3), label: `${site} bay ${b + 1}` })));
   const receipts = Array.from({ length: 900 }, (_, i) => ({ receipt_id: `GR-${pad(i + 1, 5)}`, part_number: String(((i * 17) % 300) + 1), received_on: day(i) }));
@@ -81,11 +98,16 @@ export function tarnwickTables(): Table[] {
   });
   return [
     { system: 'plm', table: 'parts', key: 'part_number', columns: [['part_number', 'string'], ['name', 'string'], ['family', 'string'], ['unit_cost', 'number']], rows: parts },
+    {
+      system: 'plm', table: 'revisions', key: 'revision_id',
+      columns: [['revision_id', 'string'], ['part_number', 'string'], ['rev', 'string'], ['effective_from', 'date'], ['effective_to', 'date'], ['drawing', 'string']], rows: revisions,
+    },
+    { system: 'mes', table: 'tools', key: 'tool_id', columns: [['tool_id', 'string'], ['maker', 'string'], ['kind', 'string']], rows: tools },
     { system: 'plm', table: 'stores', key: 'store_code', columns: [['store_code', 'string'], ['site', 'string'], ['description', 'string']], rows: stores },
     { system: 'plm', table: 'items', key: 'item_id', unique: ['item_code'], columns: [['item_id', 'string'], ['item_code', 'string'], ['site', 'string'], ['description', 'string']], rows: items },
     {
       system: 'mes', table: 'batches', key: 'batch_id',
-      columns: [['batch_id', 'string'], ['part_no', 'string'], ['line', 'string'], ['drawing_ref', 'string'], ['station', 'string'], ['consumable', 'string'], ['made_on', 'date'],
+      columns: [['batch_id', 'string'], ['part_no', 'string'], ['fitted_part', 'string'], ['line', 'string'], ['drawing_ref', 'string'], ['station', 'string'], ['consumable', 'string'], ['made_on', 'date'],
         ['site', 'string'], ['bay', 'string']], rows: batches,
     },
     { system: 'plm', table: 'locations', key: 'location_id', unique: ['site', 'bay'], columns: [['location_id', 'string'], ['site', 'string'], ['bay', 'string'], ['label', 'string']], rows: locations },
@@ -107,16 +129,19 @@ export function renderTarnwick(name: 'clean' | 'legacy'): Rendering {
     understanding: understandingOf({
       part: ['plm', 'parts', 'part_number'],
       supplier: ['purchasing', 'suppliers', 'supplier_id'],
+      // Stage 6: a part's revision, followed at the holder's own date.
+      revision: ['plm', 'revisions', 'part_number'],
       // A location's key is its site and bay together: the join is written by its first field.
       location: ['plm', 'locations', 'site'],
       holders: {
-        part: [['mes', 'batches', 'part_no'], ['purchasing', 'lines', 'part_no'], ['purchasing', 'receipts', 'part_number']],
-        supplier: [['purchasing', 'lines', 'supplier_id']],
+        part: [['mes', 'batches', 'part_no'], ['mes', 'batches', 'fitted_part'], ['purchasing', 'lines', 'part_no'], ['purchasing', 'receipts', 'part_number'], ['plm', 'revisions', 'part_number']],
+        supplier: [['purchasing', 'lines', 'supplier_id'], ['mes', 'tools', 'maker']],
+        revision: [['mes', 'batches', 'part_no'], ['mes', 'batches', 'fitted_part'], ['purchasing', 'lines', 'part_no']],
         location: [['mes', 'batches', 'site']],
       },
     }, {
-      titles: { parts: ['name'], stores: ['description'], items: ['description'], suppliers: ['name'], locations: ['label'] },
-      dates: [['batches', 'made_on'], ['lines', 'ordered_on'], ['receipts', 'received_on']],
+      titles: { parts: ['name'], stores: ['description'], items: ['description'], suppliers: ['name'], locations: ['label'], revisions: ['revision_id', 'drawing'], tools: ['tool_id'] },
+      dates: [['batches', 'made_on'], ['lines', 'ordered_on'], ['receipts', 'received_on'], ['revisions', 'effective_from'], ['revisions', 'effective_to']],
       money: [['parts', 'unit_cost']],
       flags: [],
     }),

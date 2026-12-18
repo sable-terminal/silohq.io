@@ -257,6 +257,8 @@ export function presentationOf(question: string, plan: { aggregate?: { groupBy: 
 export const INSTRUCTIONS = [
   'Translate the question into a query plan over the vocabulary. Use only the names the vocabulary gives, exactly as written.',
   'nodes[0] is the object type the question is about. Each further node is reached by a hop along a named link type from an earlier node; give the route only when the link lists several.',
+  // Stage 6 (ENG-642): two links between the same types can both join and mean different things; never one for the other.
+  'Each link means what its description says: which record names which, in what field, as what. Follow only a link that means the relationship the question asks about (the address an order was billed to is not the one it was delivered to; the ward a patient was admitted to is not the one they left from). Where no link means it, say so with a reason rather than follow one that means something else.',
   // D413: "each delivery of the aluminium housing" was planned as the housing with its deliveries beneath it.
   'Where the question asks for each or every one of something ("each claim on the policy", "every shipment to Leeds"), that is nodes[0]; what narrows it (the policy, Leeds) is a further node, reached by a hop, carrying the filter.',
   'Where the question is about everything with a shared shape ("everything with a status"), nodes[0] may name an interface instead: then use only its properties, with no hops and no period.',

@@ -13,7 +13,7 @@
 import { z } from 'zod';
 import { defineContract } from '../endpoint.contract.ts';
 import {
-  apiName, CARDINALITIES, DATA_TYPES, LINK_PROPERTY_TYPES, FUNCTION_CODE_LANGUAGES, FUNCTION_KINDS, extraKeyFieldsSchema, functionView, interfaceView, keyTransformSchema, linkTypeView, objectTypeView, sharedPropertyView,
+  apiName, asOfSchema, CARDINALITIES, DATA_TYPES, LINK_PROPERTY_TYPES, FUNCTION_CODE_LANGUAGES, FUNCTION_KINDS, extraKeyFieldsSchema, functionView, interfaceView, keyTransformSchema, linkTypeView, objectTypeView, sharedPropertyView,
   versionView, METRIC_MEASURES, METRIC_UNITS, metricCondition, metricView,
 } from './manifest.contract.ts';
 
@@ -119,6 +119,8 @@ export const linkTypeDefinition = z.strictObject({
     keyTransform: keyTransformSchema.optional(),
     /** A key of several fields (a site and its local number): the pairs beyond the first; never with a key transform. */
     extraKeyFields: extraKeyFieldsSchema.optional(),
+    /** Stage 6: the referenced side holds the key once per period, followed at the holding record's own date. */
+    asOf: asOfSchema.optional(),
   })).min(1).max(10),
   /** Position of the default route, or none (a traversal then asks). */
   defaultRoute: z.int().min(0).max(9).optional(),

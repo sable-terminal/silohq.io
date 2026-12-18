@@ -352,7 +352,7 @@ async function askModel(deps: CompileDeps, ctx: HandlerContext, question: string
     ...(effort === 'medium' ? {} : { effort }),
     vocabulary: {
       // The asker's own model is laid over access (compileQuestion): a question in their words means what they named.
-      ...modelVocabulary(access, columns, undefined, proven.proven, provenEndToEnd, proven.hierarchies),
+      ...modelVocabulary(access, columns, undefined, proven.proven, provenEndToEnd, proven.hierarchies, proven.meanings),
       ...(documentation.length === 0 ? {} : { documentation }),
     },
     question,

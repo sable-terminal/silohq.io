@@ -1,0 +1,140 @@
+// What a link means (C.H.A.O.S stage 6, ENG-642; v1.2 item 1). Structural truth, that one field's values are another's
+// keys, is not business meaning: an asset's manufacturer and its supplier can both hold supplier codes, and a batch's
+// test station can hold codes that happen to be stores'. Every join passes; only the meaning tells them apart. So each
+// pattern carries a meaning: its role (what the field holding the key calls the record it names), its direction (the
+// holder names the target) and its authority, the source of that meaning:
+//   - declared: the source's own key, or a link a person declared through ontology governance;
+//   - person:   a person confirmed the link, in their own words where they gave them;
+//   - names:    the source's names say it: the field is named for the key or the record it refers to (D408's affinity:
+//               the same field name, the same name less _code/_no/_id, or the other object's name in it), or, between
+//               records of one kind, for one replacing another (superseded_by, replaces);
+//   - none:     the values alone. The field names something else ("station", "manufacturer"), so nothing says that what
+//               it names is the record it matches. A person says whether it is.
+// A meaning is established by any authority but none. Matching names are a signal from the source's own metadata,
+// never proof that a join holds: the values prove that. Pure functions; names only, never a value.
+
+export const snake = (s: string): string => s.replace(/([a-z0-9])([A-Z])/g, '$1_$2').toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_+|_+$/g, '');
+/** A field's name less the word saying it holds a key. */
+export const stem = (s: string): string => snake(s).replace(/_(code|cd|no|nr|num|number|id|ref|key)$/, '');
+export const singular = (s: string): string => snake(s).replace(/ies$/, 'y').replace(/(?<!s)s$/, '');
+/** A kind of record named in words, one of them: "batches" is a batch (words only; affinity keeps D408's singular). */
+export const noun = (s: string): string => snake(s).replace(/ies$/, 'y').replace(/(ch|sh|x|ss)es$/, '$1').replace(/(?<!s)s$/, '').replace(/_/g, ' ');
+
+/** Whether a field's name says it refers to the other object's key (pure; D408). */
+export function affinity(field: string, targetObject: string, targetField: string): boolean {
+  const f = snake(field);
+  const t = snake(targetField);
+  const object = singular(targetObject);
+  return f === t || (stem(f) !== '' && stem(f) === stem(t)) || (object.length >= 3 && (stem(f) === object || f.split('_').includes(object)));
+}
+
+/**
+ * Whether a field's name holds the key's own name as a word (pure): "installed_part" holds a part_number, "charged_cost_centre"
+ * a cost_centre_code. Wider than D408's affinity, which decides discovery's confidence and is left as it is: here the
+ * name only says what the field means, never whether the values join.
+ */
+export function namesKey(field: string, targetField: string): boolean {
+  const key = stem(targetField);
+  return key.length >= 3 && `_${snake(field)}_`.includes(`_${key}_`);
+}
+
+/**
+ * Whether two fields of one record, each naming a record of the same kind, say one is within the other (pure): a bill
+ * of materials' parent and child, an assembly and its component. Otherwise they are two roles the holding record gives
+ * (a batch's planned part and its fitted part), never records within each other: the names, not the values, say which.
+ */
+const CONTAINS = /(^|_)(parent|child|children|assembly|assy|component|comp|subassembly|sub|super|upper|lower|contains|contained|within|whole)(_|$)/;
+export function containment(a: string, b: string): boolean {
+  return CONTAINS.test(snake(a)) || CONTAINS.test(snake(b));
+}
+
+/** A field naming the record that replaced this one, or the one this replaced (pure): between records of one kind. */
+const REPLACED_BY = /(^|_)(superseded|replaced|succeeded)_by(_|$)|(^|_)(successor|superseding|replacement)(_|$)/;
+const REPLACES = /(^|_)(supersedes|replaces|predecessor|superseded|replaced)(_|$)/;
+
+export type Replacement = 'replaced_by' | 'replaces';
+export function replacementOf(field: string): Replacement | undefined {
+  const f = snake(field);
+  if (REPLACED_BY.test(f)) return 'replaced_by';
+  return REPLACES.test(f) ? 'replaces' : undefined;
+}
+
+/** What a field calls the record it names, in words (pure): its name less the word saying it holds a key. */
+export function roleOf(field: string, targetObject: string): string {
+  const words = stem(field).replace(/_/g, ' ').trim();
+  // A field that is only a key's word ("id", "code") calls it by the record it names.
+  return words === '' || /^(code|cd|no|nr|num|number|id|ref|key)$/.test(words) ? singular(targetObject).replace(/_/g, ' ') : words;
+}
+
+export type MeaningAuthority = 'declared' | 'person' | 'names' | 'none';
+/** target: the field is named for what it refers to; role: it names something else; replacement: one record replacing another. */
+export type MeaningSays = 'target' | 'role' | 'replacement';
+
+export interface LinkMeaning {
+  /** What the holder's field calls the record it names, in words ("ordered part", "station"), or a person's words. */
+  role: string;
+  says: MeaningSays;
+  /** For a replacement: whether the holder's record was replaced by the one it names, or replaced it. */
+  replacement?: Replacement | undefined;
+  authority: MeaningAuthority;
+  /** A person's own words for the link, where they gave them when confirming it. */
+  words: string | null;
+  /** Declared, confirmed by a person, or said by the source's names: a link may be used as fact only once it is. */
+  established: boolean;
+}
+
+export interface MeaningEnds {
+  holder: { connectionId: string; object: string; field: string };
+  target: { connectionId: string; object: string; field: string };
+}
+
+/**
+ * A pattern's meaning (pure). `origin` is the pattern's (declared_key and person_declared are the source's or a person's
+ * own); `confirmed`, that a person confirmed it; `words`, theirs, where given; `extraHolderFields`, a key of several
+ * fields' further holder fields, any of which may be the one named for the key.
+ */
+export function meaningOf(ends: MeaningEnds, origin: string, confirmed: boolean, words: string | null = null,
+  extra: readonly { holderField: string; targetField: string }[] = []): LinkMeaning {
+  const self = ends.holder.connectionId === ends.target.connectionId && ends.holder.object === ends.target.object;
+  const replacement = self ? replacementOf(ends.holder.field) : undefined;
+  const named = [{ holderField: ends.holder.field, targetField: ends.target.field }, ...extra]
+    .some((k) => affinity(k.holderField, ends.target.object, k.targetField) || namesKey(k.holderField, k.targetField));
+  const says: MeaningSays = replacement !== undefined ? 'replacement' : named ? 'target' : 'role';
+  const authority: MeaningAuthority = origin === 'declared_key' || origin === 'person_declared' ? 'declared'
+    : confirmed ? 'person' : says === 'role' ? 'none' : 'names';
+  return {
+    role: words ?? roleOf(ends.holder.field, ends.target.object), says, ...(replacement === undefined ? {} : { replacement }),
+    authority, words, established: authority !== 'none',
+  };
+}
+
+/** A link's meaning in words, for the model and for people: "each batch names its ordered part in ordered_part_no". */
+export function meaningPhrase(m: Pick<LinkMeaning, 'role' | 'says' | 'replacement'>, holder: string, target: string, field: string): string {
+  if (m.says === 'replacement') {
+    return m.replacement === 'replaced_by' ? `each ${holder} names the ${target} that replaced it, in ${field}` : `each ${holder} names the ${target} it replaced, in ${field}`;
+  }
+  const role = m.role.toLowerCase();
+  const plain = role === target.toLowerCase() || singular(role) === singular(target);
+  return plain ? `each ${holder} names its ${target} in ${field}` : `each ${holder} names its ${role} in ${field}, a ${target}`;
+}
+
+/**
+ * The data types whose values describe a record rather than name one: dates, times, amounts, measures and flags. A
+ * field of one of these that is not its records' declared key is unique only by chance, so it names no record.
+ */
+export const VALUE_TYPES: ReadonlySet<string> = new Set(['date', 'timestamp', 'duration', 'decimal', 'money', 'boolean']);
+
+const VALUE_WORDS: Readonly<Record<string, string>> = {
+  date: 'a date', timestamp: 'a time', duration: 'a duration', decimal: 'an amount', money: 'an amount of money', boolean: 'a yes or no',
+};
+
+/**
+ * The typed-ends test (pure): why a link into this field cannot mean a reference, or undefined where it may. A key the
+ * source declares (its identifier, or a field it declares unique) may be of any type: a date can be a calendar's key.
+ */
+export function valueNotKey(target: { object: string; field: string; declaredKey: boolean; dataType: string | undefined; money: boolean }): string | undefined {
+  if (target.declaredKey || target.dataType === undefined) return undefined;
+  const type = target.money ? 'money' : target.dataType;
+  if (!VALUE_TYPES.has(type)) return undefined;
+  return `${target.object}.${target.field} is ${VALUE_WORDS[type]}, not a key: its values are each different by chance and name no record`;
+}

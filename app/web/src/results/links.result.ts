@@ -17,7 +17,14 @@ export function linksFollowed(result: Pick<Result, 'lineage'>, names: Pick<Names
       const name = names.link?.(hop.linkTypeId) ?? 'A link';
       const how = hop.validation !== undefined ? `found from the values and checked against the data on ${formatDateTime(hop.validation.at)}`
         : hop.confirmed === true ? 'found from the values and confirmed by a person' : 'declared by the system or a person';
-      out.set(hop.routeId, `${name.charAt(0).toUpperCase()}${name.slice(1)}: ${how}`);
+      // Stage 6 (ENG-642): what it means, and the time it was followed at (unknown history said, never guessed).
+      const meaning = hop.meaning === undefined ? '' : hop.meaning.words !== null ? `. In a person's words, ${hop.meaning.words}`
+        : hop.meaning.authority === 'names' ? `. It is the ${hop.meaning.role}, as the field's name says` : '';
+      const at = hop.asOf === undefined ? '' : `. Followed at each record's ${hop.asOf.field}, to the record in effect then`
+        + (hop.asOf.unknown === 0 ? '' : `; for ${hop.asOf.unknown} ${hop.asOf.unknown === 1 ? 'record' : 'records'} none was in effect then, so that is unknown and nothing is shown`);
+      const now = hop.changedSince === undefined || hop.changedSince.changed === 0 ? ''
+        : `. ${hop.changedSince.changed} of the ${hop.changedSince.of} records reached changed after the record naming them (by ${hop.changedSince.field}), and their system keeps no history: they are shown as they are now`;
+      out.set(hop.routeId, `${name.charAt(0).toUpperCase()}${name.slice(1)}: ${how}${meaning}${at}${now}`);
     }
   }
   return [...out].map(([routeId, words]) => ({ routeId, words }));

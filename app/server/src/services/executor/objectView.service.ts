@@ -168,7 +168,7 @@ async function follow(run: Run, hop: HopProgram, root: MergedObject): Promise<Pi
       run.pairThrough(hop.index, [root], to, pairs);
     } else {
       const to = keys.length === 0 ? [] : await run.readAcross(target, hop, 'to', keys);
-      run.pair(hop.index, [root], to);
+      await run.pair(hop.index, [root], to);
     }
     const linked = [...(run.links.get(root.id)?.get(hop.index) ?? [])].sort((a, b) => (a.id < b.id ? -1 : 1));
     // D424: the link's own values for each linked object: each junction record joining the two, or the record holding the key.

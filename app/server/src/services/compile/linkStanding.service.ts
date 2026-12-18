@@ -5,7 +5,7 @@
 // - testPlanLinks: before a plan is answered, each inferred route it crosses is tested against its source records; a
 //   link that does not hold goes back to the model once, saying what was found, so it tries another route (CH-40 to 43).
 
-import { listRelationshipChains, listRelationships, MAX_STANDING_ROUTES, standRoutes, type RouteEnds } from '../../contracts/ontology/relationshipMap.contract.ts';
+import { listRelationshipChains, listRelationships, MAX_STANDING_ROUTES, standRoutes, type LinkMeaningView, type RouteEnds } from '../../contracts/ontology/relationshipMap.contract.ts';
 import type { PlanFoundLink, QueryPlan, Refusal } from '../../contracts/planner/plan.contract.ts';
 import type { HandlerContext } from '../../infra/http.infra.ts';
 import type { LinkAccess, ReaderAccess } from '../planner/access.service.ts';
@@ -25,7 +25,7 @@ export async function provenRoutes(deps: CompileDeps, ctx: HandlerContext, acces
       if (e !== undefined) ends.push(isFoundLink(access.manifest, l.link.id) ? { ...e, found: true } : e);
     }
   }
-  const none = { proven: new Set<string>(), hierarchies: new Map() };
+  const none = { proven: new Set<string>(), hierarchies: new Map(), meanings: new Map() };
   if (ends.length === 0) return none;
   try {
     const out = await deps.services.call(standRoutes, { body: { routes: ends.slice(0, MAX_STANDING_ROUTES), validate: false } }, callOptions(ctx));
@@ -33,16 +33,19 @@ export async function provenRoutes(deps: CompileDeps, ctx: HandlerContext, acces
       proven: new Set(out.routes.filter((r) => r.usable).map((r) => r.routeId)),
       // ENG-641: a proven link between records of the same kind, measured as a hierarchy.
       hierarchies: new Map(out.routes.filter((r) => r.usable && r.hierarchy !== undefined).map((r) => [r.routeId, r.hierarchy!])),
+      // Stage 6: what each means, and whether that is established.
+      meanings: new Map(out.routes.filter((r) => r.meaning !== undefined).map((r) => [r.routeId, r.meaning!])),
     };
   } catch {
     return none;
   }
 }
 
-/** The inferred routes that stand as fact now, and those among them that are hierarchies, as measured (ENG-641). */
+/** The inferred routes that stand as fact now, those among them that are hierarchies (ENG-641), and what each means (stage 6). */
 export interface ProvenRoutes {
   proven: ReadonlySet<string>;
   hierarchies: ReadonlyMap<string, { levels: number; deeper: boolean; cycles: number }>;
+  meanings: ReadonlyMap<string, LinkMeaningView>;
 }
 
 /**
@@ -98,6 +101,14 @@ export async function testPlanLinks(deps: CompileDeps, ctx: HandlerContext, acce
   for (const standing of out.routes) {
     if (standing.usable) continue;
     const a = asked.get(standing.routeId)!;
+    // Stage 6 (ENG-642): its values hold, but what it means is not established; the model may try a link that means it.
+    if (standing.refusal?.outcome === 'meaning') {
+      return {
+        code: 'compile.link_unchecked', element: { kind: 'link_type', id: a.linkTypeId, name: a.name },
+        reason: `the link ${a.name} ("${a.forward}") was inferred from the values and they hold, but what it means is not established: ${standing.refusal.statement}`.slice(0, 1_000),
+        remedy: 'have someone who may confirm the model confirm the link, or ask without it',
+      };
+    }
     const failed = standing.refusal?.outcome === 'fail' || standing.refusal?.outcome === 'rejected';
     const statement = standing.refusal?.statement ?? 'not tested';
     return {
@@ -147,6 +158,7 @@ export async function withFoundLinks(deps: CompileDeps, ctx: HandlerContext, acc
         referencedConnectionId: p.target.connectionId, referencedObject: p.target.object, referencedField: p.target.field,
         ...(p.keyTransform === null ? {} : { keyTransform: p.keyTransform }),
         ...(p.extraKeyFields === null ? {} : { extraKeyFields: p.extraKeyFields }),
+        ...(p.asOf === null ? {} : { asOf: p.asOf }),
       },
     };
     let apiName = `found_${snake(holder.type.apiName)}_${snake(p.holder.field)}`.slice(0, 60);

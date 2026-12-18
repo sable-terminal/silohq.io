@@ -9,7 +9,8 @@
 
 import { z } from 'zod';
 import { defineContract } from '../endpoint.contract.ts';
-import { extraKeyFieldsSchema, keyTransformSchema } from './manifest.contract.ts';
+import { asOfSchema, extraKeyFieldsSchema, keyTransformSchema } from './manifest.contract.ts';
+export { asOfSchema, type AsOf } from './manifest.contract.ts';
 
 export const PATTERN_STATES = ['discovered', 'inferred', 'validated', 'confirmed', 'rejected'] as const;
 export type PatternState = (typeof PATTERN_STATES)[number];
@@ -34,6 +35,8 @@ export const routeEnds = z.strictObject({
   keyTransform: keyTransformSchema.optional(),
   /** A key of several fields: the pairs beyond the holder's and target's first. */
   extraKeyFields: extraKeyFieldsSchema.optional(),
+  /** Stage 6: a key held once per period on the referenced side, followed at the holding record's own date. */
+  asOf: asOfSchema.optional(),
 });
 export type RouteEnds = z.infer<typeof routeEnds>;
 
@@ -49,6 +52,22 @@ export const keyConditions = z.array(z.strictObject({
 })).max(10);
 export type KeyConditions = z.infer<typeof keyConditions>;
 
+/**
+ * Stage 6 (ENG-642; v1.2 item 1): what a link means, told apart from whether its values join (utils/linkMeaning.util.ts).
+ * Its role (what the holding field calls the record it names), whether the source's names say it, and on whose authority:
+ * declared, a person, the source's names, or none (the values alone). Used as fact only once established.
+ */
+export const linkMeaning = z.object({
+  role: z.string(),
+  says: z.enum(['target', 'role', 'replacement']),
+  replacement: z.enum(['replaced_by', 'replaces']).optional(),
+  authority: z.enum(['declared', 'person', 'names', 'none']),
+  words: z.string().nullable(),
+  established: z.boolean(),
+});
+export type LinkMeaningView = z.infer<typeof linkMeaning>;
+
+
 export const routeStanding = z.object({
   routeId: z.uuid(),
   patternId: z.uuid(),
@@ -59,8 +78,13 @@ export const routeStanding = z.object({
   confidence: z.number().min(0).max(1),
   /** The validation it stands on, where it is validated. */
   validation: z.object({ id: z.uuid(), at: z.string(), statement: z.string() }).optional(),
-  /** Where it may not be used: why, in words (what the latest test found, or why it could not be tested). */
-  refusal: z.object({ outcome: z.enum(['fail', 'insufficient', 'rejected', 'unchecked']), statement: z.string() }).optional(),
+  /**
+   * Where it may not be used: why, in words (what the latest test found, or why it could not be tested). meaning: its
+   * values hold, but nothing says what it means (stage 6): a person who may confirm the model says whether it is a link.
+   */
+  refusal: z.object({ outcome: z.enum(['fail', 'insufficient', 'rejected', 'unchecked', 'meaning']), statement: z.string() }).optional(),
+  /** Stage 6 (ENG-642): what it means and on whose authority, for the reader to tell the model and the answer to show. */
+  meaning: linkMeaning.optional(),
   /** ENG-641: where it may be used, the groups of records keyed in another field, which the reader of the link applies. */
   keyConditions: keyConditions.optional(),
   /** ENG-641: records of the same kind within each other (a bill of materials), as measured: how deep, how many loops. */
@@ -111,6 +135,10 @@ export const patternView = z.object({
   extraKeyFields: extraKeyFieldsSchema.nullable(),
   /** ENG-641: groups of the holder's records keyed in another field, as learned; null where there are none. */
   keyConditions: keyConditions.nullable(),
+  /** Stage 6 (ENG-642): what it means and on whose authority; used as fact only once established. */
+  meaning: linkMeaning,
+  /** Stage 6: the target holds the key once per period, followed at each holding record's own date; null where once. */
+  asOf: asOfSchema.nullable(),
   /**
    * ENG-641: records linked to records of the same kind (a bill of materials: this link and its partner from the same
    * records; or a record's parent of its own kind), measured when the link was last proven; null where it is not one.
@@ -232,7 +260,11 @@ export const decideRelationship = defineContract({
   service: 'ontology', name: 'decideRelationship', method: 'POST', path: '/v1/relationship-map/patterns/:patternId/decisions', callers: ['gateway'],
   context: 'organisation', idempotency: 'none',
   params: z.strictObject({ patternId: z.uuid() }),
-  body: z.strictObject({ decision: z.enum(['confirm', 'reject']), reason: z.string().trim().max(500).optional() }),
+  body: z.strictObject({
+    decision: z.enum(['confirm', 'reject']), reason: z.string().trim().max(500).optional(),
+    /** Stage 6: confirming, what the link is in the person's own words ("the station it was tested at"). */
+    meaning: z.string().trim().min(1).max(100).optional(),
+  }),
   response: z.object({ pattern: patternView }),
 });
 

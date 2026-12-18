@@ -27,7 +27,7 @@
 
 import type { Manifest } from '../../contracts/connect/manifest.contract.ts';
 import { readObject } from '../../contracts/connect-runtime/read.contract.ts';
-import type { OntologyManifest } from '../../contracts/ontology/manifest.contract.ts';
+import type { AsOf, OntologyManifest } from '../../contracts/ontology/manifest.contract.ts';
 import { isAppError } from '../../utils/errors.util.ts';
 import { toHolder, type KeyTransform } from '../../utils/keyFormat.util.ts';
 import { callOptions, readConnections, type ConnectionWithManifest, type Context, type WriteBackDeps } from './deps.service.ts';
@@ -74,6 +74,8 @@ interface Relationship {
   keyTransform?: KeyTransform | undefined;
   /** ENG-641: a key of several fields: each further field of the holder matched to the referenced record's. */
   extraKeyFields?: { foreignKeyField: string; referencedField: string }[] | undefined;
+  /** Stage 6: a key held once per period: its holders are not counted by key alone, so it is said, not counted. */
+  asOf?: AsOf | undefined;
 }
 
 /** A referenced key as its holders write it (CH-78); null where it does not convert. */
@@ -96,6 +98,7 @@ export function relationshipsInto(connection: ConnectionWithManifest, object: st
           repointable: holder?.writes?.update !== undefined, linkTypeId: link.id, dependentTypeId: link.toTypeId,
           ...(route.keyTransform === undefined ? {} : { keyTransform: route.keyTransform }),
           ...(route.extraKeyFields === undefined ? {} : { extraKeyFields: route.extraKeyFields }),
+          ...(route.asOf === undefined ? {} : { asOf: route.asOf }),
         });
       }
     }
@@ -176,8 +179,9 @@ export async function walkBlastRadius(deps: WriteBackDeps, ctx: Context, input: 
           tally.bounded = true;
           bound(1);
         };
-        // A key of several fields is not followed through a counterpart: said, never counted by one field (ENG-641).
-        if (route.extraKeyFields !== undefined) { unfollowable(); continue; }
+        // A key of several fields is not followed through a counterpart: said, never counted by one field (ENG-641); nor
+        // is a key held once per period (stage 6), never counted across every period's holders.
+        if (route.extraKeyFields !== undefined || route.asOf !== undefined) { unfollowable(); continue; }
         const there = await connectionOf(route.connectionId);
         const holder = there?.manifest.objects.find((o) => o.name === route.sourceObject);
         const holderId = holder?.identifier[0];
@@ -235,7 +239,7 @@ export async function walkBlastRadius(deps: WriteBackDeps, ctx: Context, input: 
         const tally = perRelationship.get(`${link.apiName}:x`) ?? { via: link.apiName, kind, connectionId: route.connectionId, sourceObject: route.sourceObject, count: 0, bounded: false };
         perRelationship.set(`${link.apiName}:x`, tally);
         const unfollowable = () => { tally.bounded = true; bound(1); };
-        if (route.extraKeyFields !== undefined) { unfollowable(); continue; }
+        if (route.extraKeyFields !== undefined || route.asOf !== undefined) { unfollowable(); continue; }
         const referenced = route.referencedField === identifier ? item.reference : item.values[route.referencedField];
         const key = referenced === undefined || referenced === null ? referenced : heldAs(route.keyTransform, referenced);
         if (key === undefined || key === null) { unfollowable(); continue; }
@@ -298,6 +302,14 @@ export async function walkBlastRadius(deps: WriteBackDeps, ctx: Context, input: 
         const holder = connection.manifest.objects.find((o) => o.name === r.holderObject);
         const holderId = holder?.identifier[0];
         if (holder === undefined || holderId === undefined) continue;
+        // Stage 6: a key held once per period names this record's holders only within its period: never counted by key.
+        if (r.asOf !== undefined) {
+          bound(hop);
+          const tally = perRelationship.get(`${r.via}:${hop}`) ?? { via: r.via, kind, connectionId: r.connectionId, sourceObject: r.holderObject, count: 0, bounded: true };
+          tally.bounded = true;
+          perRelationship.set(`${r.via}:${hop}`, tally);
+          continue;
+        }
         // A key of several fields: every field matched (ENG-641); a record without one of them references nothing.
         const extraFilters = (r.extraKeyFields ?? []).map((k) => ({ field: k.foreignKeyField, op: 'eq' as const, value: item.values[k.referencedField] as string }));
         if (extraFilters.some((f) => f.value === undefined || f.value === null)) continue;

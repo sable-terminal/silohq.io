@@ -201,6 +201,19 @@ export const keyTransformSchema = z.discriminatedUnion('kind', [
  */
 export const extraKeyFieldsSchema = z.array(z.strictObject({ foreignKeyField: z.string().min(1).max(500), referencedField: z.string().min(1).max(500) })).min(1).max(3);
 
+/**
+ * C.H.A.O.S stage 6 (ENG-642; v1.2 item 2): a key the referenced side holds once per period (a part's revisions, each
+ * effective from a date): the holding record's own date (holderTime, a field of the holding side), and the referenced
+ * records' start (from) and, where they have one, end (to). A record is followed to the one whose period holds its own
+ * date, never the latest by default; where none does, it joins nothing and the answer says so.
+ */
+export const asOfSchema = z.strictObject({
+  holderTime: z.string().min(1).max(500),
+  from: z.string().min(1).max(500),
+  to: z.string().min(1).max(500).optional(),
+});
+export type AsOf = z.infer<typeof asOfSchema>;
+
 export const linkRouteView = z.object({
   id: z.uuid(),
   position: z.int().min(0),
@@ -217,6 +230,8 @@ export const linkRouteView = z.object({
   keyTransform: keyTransformSchema.optional(),
   /** A key of several fields: the pairs beyond foreignKeyField and referencedField; absent, the key is one field. */
   extraKeyFields: extraKeyFieldsSchema.optional(),
+  /** Stage 6: the referenced side holds the key once per period; followed at the holding record's own date. */
+  asOf: asOfSchema.optional(),
 });
 
 /**
