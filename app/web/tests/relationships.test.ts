@@ -4,14 +4,14 @@
 import assert from 'node:assert/strict';
 import { describe, test } from 'node:test';
 import { linksFollowed } from '../src/results/links.result.ts';
-import { checkedOf, keyWrittenAs, type Pattern } from '../src/views/ontology/relationshipWords.view.ts';
+import { checkedOf, keyedElsewhere, keyFieldsOf, keyWrittenAs, type Pattern } from '../src/views/ontology/relationshipWords.view.ts';
 
 const pattern = (over: Partial<Pattern> = {}): Pattern => ({
   id: '01a00000-0000-7000-8000-000000000001', state: 'inferred', stale: false, staleCause: null, confidence: 0.1, tested: 0, matched: 0,
   origin: 'value_overlap', expectedCardinality: 'one_to_many',
   holder: { connectionId: '01a00000-0000-7000-8000-0000000000a1', object: 'batches', field: 'part_ref' },
   target: { connectionId: '01a00000-0000-7000-8000-0000000000a2', object: 'parts', field: 'part_number' },
-  linkTypeId: null, routeId: null, keyTransform: null, validatedAt: null, confirmedAt: null, statement: null, updatedAt: '2026-12-17T10:00:00Z', ...over,
+  linkTypeId: null, routeId: null, keyTransform: null, extraKeyFields: null, keyConditions: null, validatedAt: null, confirmedAt: null, statement: null, updatedAt: '2026-12-17T10:00:00Z', ...over,
 });
 
 describe('how a found link stands', () => {
@@ -35,6 +35,22 @@ describe('how a found link stands', () => {
     const numbered = pattern({ keyTransform: { kind: 'numbered', holder: { prefix: '', suffix: '', width: 0, check: null }, target: { prefix: 'PN-', suffix: '', width: 5, check: null } } });
     assert.equal(keyWrittenAs(numbered), 'The key is written differently: a plain number in batches, "PN-" followed by 5 digits in parts. Silo converts it.');
     assert.equal(keyWrittenAs(pattern({ keyTransform: { kind: 'case', holder: 'lower', target: 'upper' } })), 'The key is in lower case in batches and upper case in parts. Silo converts it.');
+  });
+
+  test('a key of several fields shows them together (ENG-641)', () => {
+    assert.deepEqual(keyFieldsOf(pattern()), { holder: 'batches.part_ref', target: 'parts.part_number' });
+    const location = pattern({
+      holder: { connectionId: '01a00000-0000-7000-8000-0000000000a1', object: 'batches', field: 'site' },
+      target: { connectionId: '01a00000-0000-7000-8000-0000000000a2', object: 'locations', field: 'site' },
+      extraKeyFields: [{ foreignKeyField: 'local_no', referencedField: 'bay' }],
+    });
+    assert.deepEqual(keyFieldsOf(location), { holder: 'batches.site + local_no', target: 'locations.site + bay' });
+  });
+
+  test('a group of records keyed in another field is said, one sentence each (ENG-641)', () => {
+    assert.deepEqual(keyedElsewhere(pattern()), []);
+    assert.deepEqual(keyedElsewhere(pattern({ keyConditions: [{ whenField: 'supplier_id', values: ['SUP-010'], field: 'vendor_part' }] })),
+      ['Records of batches whose supplier_id is SUP-010 hold the key in vendor_part. Silo follows that field for them.']);
   });
 });
 

@@ -43,15 +43,17 @@ export const relationshipPatternRepo = {
    */
   async insertUnlessPresent(db: Queryable, row: Pick<NewRelationshipPattern, 'id' | 'organisationId' | 'holderConnectionId' | 'holderObject' | 'holderField'
     | 'targetConnectionId' | 'targetObject' | 'targetField' | 'expectedCardinality' | 'state' | 'confidence' | 'confidenceMethod' | 'origin'>
-    & { discoveredBy?: string | null; linkTypeId?: string | null; routeId?: string | null }): Promise<RelationshipPattern | undefined> {
+    & { discoveredBy?: string | null; linkTypeId?: string | null; routeId?: string | null; rule?: NewRelationshipPattern['rule'] | undefined }): Promise<RelationshipPattern | undefined> {
+    // The rule (C.H.A.O.S, ENG-641: how the key compares, exact unless converted or of several fields).
     const { rows } = await db.query(
       `insert into ontology.relationship_patterns (id, organisation_id, holder_connection_id, holder_object, holder_field, target_connection_id,
-         target_object, target_field, expected_cardinality, state, confidence, confidence_method, origin, discovered_by, link_type_id, route_id)
-       values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16)
+         target_object, target_field, expected_cardinality, state, confidence, confidence_method, origin, discovered_by, link_type_id, route_id, rule)
+       values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, coalesce($17::jsonb, '{"compare": "exact"}'::jsonb))
        on conflict (organisation_id, holder_connection_id, holder_object, holder_field, target_connection_id, target_object, target_field) do nothing
        returning ${relationshipPatternTable.select}`,
       [row.id, row.organisationId, row.holderConnectionId, row.holderObject, row.holderField, row.targetConnectionId, row.targetObject, row.targetField,
-        row.expectedCardinality, row.state, row.confidence, row.confidenceMethod, row.origin, row.discoveredBy ?? null, row.linkTypeId ?? null, row.routeId ?? null]);
+        row.expectedCardinality, row.state, row.confidence, row.confidenceMethod, row.origin, row.discoveredBy ?? null, row.linkTypeId ?? null, row.routeId ?? null,
+        row.rule === undefined ? null : JSON.stringify(row.rule)]);
     return rows[0] as RelationshipPattern | undefined;
   },
 

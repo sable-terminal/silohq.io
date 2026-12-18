@@ -46,3 +46,23 @@ export function keyWrittenAs(pattern: Pick<Pattern, 'keyTransform' | 'holder' | 
   };
   return `The key is written differently: ${side(t.holder)} in ${pattern.holder.object}, ${side(t.target)} in ${pattern.target.object}. Silo converts it.`;
 }
+
+/** Each side's key as written: one field, or several together (a site and its local number; ENG-641) (pure). */
+export function keyFieldsOf(pattern: Pick<Pattern, 'holder' | 'target' | 'extraKeyFields'>): { holder: string; target: string } {
+  const extra = pattern.extraKeyFields ?? [];
+  return {
+    holder: `${pattern.holder.object}.${[pattern.holder.field, ...extra.map((k) => k.foreignKeyField)].join(' + ')}`,
+    target: `${pattern.target.object}.${[pattern.target.field, ...extra.map((k) => k.referencedField)].join(' + ')}`,
+  };
+}
+
+/**
+ * Groups of records that hold the key in another field (ENG-641), in plain words, one sentence each; empty where there
+ * are none (pure). Silo learned them from the data and follows them; the person sees what it follows.
+ */
+export function keyedElsewhere(pattern: Pick<Pattern, 'keyConditions' | 'holder'>): string[] {
+  return (pattern.keyConditions ?? []).map((c) => {
+    const which = c.values.length === 1 ? `is ${c.values[0]}` : `is one of ${c.values.join(', ')}`;
+    return `Records of ${pattern.holder.object} whose ${c.whenField} ${which} hold the key in ${c.field}${c.keyTransform === undefined ? '' : ', written differently'}. Silo follows that field for them.`;
+  });
+}

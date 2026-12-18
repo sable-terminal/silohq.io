@@ -20,7 +20,7 @@ import { readObject } from '../../contracts/connect-runtime/read.contract.ts';
 import { hashForEntityGraph } from '../../contracts/credential/entityHash.contract.ts';
 import type { RouteEnds } from '../../contracts/ontology/relationshipMap.contract.ts';
 import { probabilityAbove } from '../../utils/bayes.util.ts';
-import { toTarget, type KeyTransform } from '../../utils/keyFormat.util.ts';
+import { bareNumber, candidateTransforms, toTarget, tupleKey, type KeyTransform } from '../../utils/keyFormat.util.ts';
 import { isAppError } from '../../utils/errors.util.ts';
 import type { Context, OntologyDeps } from './deps.service.ts';
 import { affinity, CREDIBILITY, MIN_CONTAINMENT, MIN_DISTINCT, READ_ROWS } from './linksAcross.service.ts';
@@ -54,6 +54,8 @@ export interface Observed {
   scope: Record<string, string | number | boolean>;
   /** The holder's fields the failures are examined by (CH-73), in the order each observation's groups give. */
   groupFields?: readonly string[] | undefined;
+  /** Each group field's values by index (ENG-641): held for this test only, so an excepted group's own key can be read. */
+  groupValues?: readonly (readonly string[])[] | undefined;
 }
 export interface Unread { kind: 'unread'; statement: string; test: TestResult['test'] }
 
@@ -72,6 +74,8 @@ export interface Judgement {
   confidence: number;
   /** CH-74: the link holds except for one group of this field, whose values it does not find: the field and counts only. */
   exception?: { field: string; tested: number; matched: number } | undefined;
+  /** That group, as an index into the read's groups of the field (ENG-641: its own key is looked for); never stored. */
+  exceptionGroup?: number | undefined;
 }
 
 /** A pattern's ends as the engine names them: the field holding the key, and the key it holds. */
@@ -89,7 +93,18 @@ export interface TestEnds extends PatternEnds {
   groupFields?: readonly string[] | undefined;
   /** CH-78: the key written differently on the two sides: each value is looked up as the target writes it. */
   transform?: KeyTransform | undefined;
+  /** ENG-641: a key of several fields: the pairs beyond holder.field and target.field; values are tuples. */
+  extraKeyFields?: readonly { foreignKeyField: string; referencedField: string }[] | undefined;
 }
+
+/** The holder's key fields and the target's, in order (ENG-641: more than one for a key of several fields). */
+const keyFieldsOf = (ends: TestEnds) => ({
+  holder: [ends.holder.field, ...(ends.extraKeyFields ?? []).map((k) => k.foreignKeyField)],
+  target: [ends.target.field, ...(ends.extraKeyFields ?? []).map((k) => k.referencedField)],
+});
+/** A record's key: one field's value, or a tuple of several (ENG-641). */
+const keyOfRow = (row: Record<string, unknown>, fields: readonly string[]): string | null =>
+  fields.length === 1 ? text(row[fields[0]!]) : tupleKey(fields.map((f) => row[f]));
 
 const label = (e: PatternEnds['holder']) => `${e.object}.${e.field}`;
 const round = (n: number) => Math.round(Math.min(1, Math.max(0, n)) * 10_000) / 10_000;
@@ -117,7 +132,7 @@ function fails(matched: number, tested: number): boolean {
  * field and counts, never the group's value.
  */
 export function sharedCause(set: readonly Observation[], fields: readonly string[], complete: boolean)
-  : { field: string; tested: number; matched: number; failing: number; restTested: number; restMatched: number } | undefined {
+  : { field: string; group: number; tested: number; matched: number; failing: number; restTested: number; restMatched: number } | undefined {
   const failing = set.filter((o) => !o.held).length;
   if (failing === 0) return undefined;
   const matchedAll = set.length - failing;
@@ -131,12 +146,13 @@ export function sharedCause(set: readonly Observation[], fields: readonly string
       if (o.held) c.matched += 1;
       by.set(g, c);
     }
-    const worst = [...by.values()].sort((a, b) => (b.tested - b.matched) - (a.tested - a.matched))[0];
-    if (worst === undefined) continue;
+    const ranked = [...by.entries()].sort(([, a], [, b]) => (b.tested - b.matched) - (a.tested - a.matched))[0];
+    if (ranked === undefined) continue;
+    const [group, worst] = ranked;
     const restTested = set.length - worst.tested;
     const restMatched = matchedAll - worst.matched;
     if (restTested > 0 && holds(restMatched, restTested, complete) && fails(worst.matched, worst.tested)) {
-      return { field, tested: worst.tested, matched: worst.matched, failing: worst.tested - worst.matched, restTested, restMatched };
+      return { field, group, tested: worst.tested, matched: worst.matched, failing: worst.tested - worst.matched, restTested, restMatched };
     }
   }
   return undefined;
@@ -173,7 +189,7 @@ export function judge(observed: Observed, prior: ReadonlySet<string>, before: { 
         return {
           outcome: 'pass', tests, tested, matched, ambiguous, newTested, newMatched, totalTested, totalMatched, confidence,
           statement: `${holder} holds ${target} keys except for one group of ${ends.holder.object}.${cause.field}: ${cause.restMatched} of ${cause.restTested} values elsewhere are keys, ${cause.matched} of ${cause.tested} in that group`,
-          exception: { field: cause.field, tested: cause.tested, matched: cause.matched },
+          exception: { field: cause.field, tested: cause.tested, matched: cause.matched }, exceptionGroup: cause.group,
         };
       }
     }
@@ -259,6 +275,8 @@ export const GROUPED_READ_MS = 30_000;
 export interface HolderValues {
   values: string[];
   groupsOf: Map<string, number[]>;
+  /** Each group field's values by index: this test's only. */
+  groupValues: string[][];
   groupFields: string[];
   /** Every distinct value of the object was read. */
   whole: boolean;
@@ -278,11 +296,12 @@ export function spread(values: readonly string[], max: number): string[] {
 }
 
 /** Each distinct value's groups, by the first record that holds it (pure). */
-function valuesOf(rows: readonly Record<string, unknown>[], field: string, groupFields: readonly string[]): Map<string, number[]> {
+function valuesOf(rows: readonly Record<string, unknown>[], fields: readonly string[], groupFields: readonly string[])
+  : { groupsOf: Map<string, number[]>; groupValues: string[][] } {
   const groupIndex = groupFields.map(() => new Map<string, number>());
   const groupsOf = new Map<string, number[]>();
   for (const r of rows) {
-    const v = text(r[field]);
+    const v = keyOfRow(r, fields);
     if (v === null || groupsOf.has(v)) continue;
     groupsOf.set(v, groupFields.map((f, i) => {
       const key = text(r[f]) ?? '';
@@ -291,7 +310,7 @@ function valuesOf(rows: readonly Record<string, unknown>[], field: string, group
       return at.get(key)!;
     }));
   }
-  return groupsOf;
+  return { groupsOf, groupValues: groupIndex.map((at) => [...at.keys()]) };
 }
 
 /**
@@ -304,8 +323,9 @@ function valuesOf(rows: readonly Record<string, unknown>[], field: string, group
 async function holderValues(deps: OntologyDeps, ctx: Context, ends: TestEnds): Promise<HolderValues> {
   const options = (timeoutMs: number) => ({ request: ctx.request, correlationId: ctx.correlationId, timeoutMs });
   const holder = ends.holder;
+  const keyFields = keyFieldsOf(ends).holder;
   const grouped = async (fields: string[]): Promise<{ rows: Record<string, unknown>[]; sourceRows: number }> => {
-    const by = [holder.field, ...fields];
+    const by = [...keyFields, ...fields];
     const as = by.includes('silo_records') ? 'silo_records_n' : 'silo_records';
     const out = await deps.services.call(readObject, {
       body: { connectionId: holder.connectionId, reason: 'query', step: { object: holder.object, aggregate: { groupBy: by, measures: [{ fn: 'count', as }] }, limit: DISTINCT_GROUPS + 1 } },
@@ -320,8 +340,8 @@ async function holderValues(deps: OntologyDeps, ctx: Context, ends: TestEnds): P
       // More groups than the bound: with the grouping fields, the values alone may fit; without, they are read by their
       // ends, never as the first groups the source happened to return (its own order, discovery's).
       if (rows.length > DISTINCT_GROUPS) continue;
-      const groupsOf = valuesOf(rows, holder.field, fields);
-      return { values: [...groupsOf.keys()], groupsOf, groupFields: fields, whole: true, method: 'population', rowsRead: sourceRows };
+      const { groupsOf, groupValues } = valuesOf(rows, keyFields, fields);
+      return { values: [...groupsOf.keys()], groupsOf, groupValues, groupFields: fields, whole: true, method: 'population', rowsRead: sourceRows };
     } catch {
       // A source that will not group by these fields may by fewer; one too slow to group is read by its ends at once.
       if (Date.now() - started >= GROUPED_READ_MS * 0.9) break;
@@ -329,7 +349,7 @@ async function holderValues(deps: OntologyDeps, ctx: Context, ends: TestEnds): P
   }
   let groupFields = wanted;
   const sorted = (direction: 'asc' | 'desc', fields: string[]) => deps.services.call(readObject, {
-    body: { connectionId: holder.connectionId, reason: 'query', step: { object: holder.object, fields: [holder.field, ...fields], sort: [{ field: holder.field, direction }], limit: READ_ROWS } },
+    body: { connectionId: holder.connectionId, reason: 'query', step: { object: holder.object, fields: [...keyFields, ...fields], sort: [{ field: holder.field, direction }], limit: READ_ROWS } },
   }, options(60_000));
   let desc: Record<string, unknown>[];
   try {
@@ -342,8 +362,8 @@ async function holderValues(deps: OntologyDeps, ctx: Context, ends: TestEnds): P
   }
   const whole = desc.length < READ_ROWS;
   const asc = whole ? [] : (await sorted('asc', groupFields)).rows as Record<string, unknown>[];
-  const groupsOf = valuesOf([...desc, ...asc], holder.field, groupFields);
-  return { values: [...groupsOf.keys()], groupsOf, groupFields, whole, method: 'ends', rowsRead: desc.length + asc.length };
+  const { groupsOf, groupValues } = valuesOf([...desc, ...asc], keyFields, groupFields);
+  return { values: [...groupsOf.keys()], groupsOf, groupValues, groupFields, whole, method: 'ends', rowsRead: desc.length + asc.length };
 }
 
 /** Reads the sources for one test: what it found, or why it could not read them. Values live only in this call. */
@@ -363,15 +383,22 @@ export async function observe(deps: OntologyDeps, ctx: Context, ends: TestEnds):
   const looked = values.map((v) => (ends.transform === undefined ? v : toTarget(ends.transform, v)));
   const lookups = [...new Set(looked.filter((v): v is string => v !== null))];
   const counts = new Map<string, number>();
+  const targetFields = keyFieldsOf(ends).target;
+  const composite = targetFields.length > 1;
   for (let i = 0; i < lookups.length; i += LOOKUP_CHUNK) {
     const chunk = lookups.slice(i, i + LOOKUP_CHUNK);
+    // A key of several fields is looked up by its first field and matched whole (ENG-641).
+    const firsts = composite ? [...new Set(chunk.map((t) => (JSON.parse(t) as string[])[0]!))] : chunk;
     try {
       const out = await deps.services.call(readObject, {
-        body: { connectionId: ends.target.connectionId, reason: 'query', step: { object: ends.target.object, fields: [ends.target.field], filters: [{ field: ends.target.field, op: 'in', value: chunk }], limit: chunk.length * 2 } },
+        body: {
+          connectionId: ends.target.connectionId, reason: 'query',
+          step: { object: ends.target.object, fields: targetFields, filters: [{ field: ends.target.field, op: 'in', value: firsts }], limit: composite ? READ_ROWS : chunk.length * 2 },
+        },
       }, options);
       const wanted = new Set(chunk);
       for (const r of out.rows as Record<string, unknown>[]) {
-        const v = text(r[ends.target.field]);
+        const v = keyOfRow(r, targetFields);
         if (v !== null && wanted.has(v)) counts.set(v, (counts.get(v) ?? 0) + 1);
       }
     } catch (error) {
@@ -385,10 +412,10 @@ export async function observe(deps: OntologyDeps, ctx: Context, ends: TestEnds):
     ...(groupFields.length === 0 ? {} : { groups: groupsOf.get(v) }),
   }));
   return {
-    kind: 'observed', observations, complete, groupFields,
+    kind: 'observed', observations, complete, groupFields, groupValues: read.groupValues,
     integers: values.length > 0 && values.every((v) => /^-?\d+$/.test(v)),
     distinctive: values.length >= 2 && values.every((v) => v.length >= 3 && /[A-Za-z]/.test(v)),
-    named: affinity(ends.holder.field, ends.target.object, ends.target.field),
+    named: keyFieldsOf(ends).holder.some((hf, i) => affinity(hf, ends.target.object, targetFields[i]!)),
     hmacKeyVersionId: hashed.keyVersionId,
     scope: {
       holder_connector_version: ends.holder.connectorVersion, target_connector_version: ends.target.connectorVersion,
@@ -396,4 +423,91 @@ export async function observe(deps: OntologyDeps, ctx: Context, ends: TestEnds):
       ...(ends.transform === undefined ? {} : { compare: 'transform' }),
     },
   };
+}
+
+/** A group of the holder's records keyed in another field (ENG-641): the group, the field and how it converts. */
+export interface GroupKey { whenField: string; value: string; field: string; transform?: KeyTransform | undefined; tested: number; matched: number }
+
+/**
+ * Where a link holds except for one group of the holder's records (CH-74), the field those records hold the target's
+ * keys in instead (ENG-641: one supplier writing the part number elsewhere), judged by the engine's rule: the group read
+ * whole at 90%, or a credible sample. Exact first; then the keys written differently (CH-78), by the same rules as
+ * discovery (bare numbers only in a field named for the key). Undefined where no field does. Values live only in this call.
+ */
+export async function groupOwnKey(deps: OntologyDeps, ctx: Context, ends: TestEnds, group: { field: string; value: string }, candidates: readonly string[])
+  : Promise<GroupKey | undefined> {
+  const options = { request: ctx.request, correlationId: ctx.correlationId, timeoutMs: 60_000 };
+  const fields = candidates.filter((f) => f !== ends.holder.field && f !== group.field);
+  if (fields.length === 0) return undefined;
+  let rows: Record<string, unknown>[];
+  try {
+    rows = (await deps.services.call(readObject, {
+      body: { connectionId: ends.holder.connectionId, reason: 'query', step: { object: ends.holder.object, fields, filters: [{ field: group.field, op: 'eq', value: group.value }], limit: READ_ROWS } },
+    }, options)).rows as Record<string, unknown>[];
+  } catch {
+    return undefined;
+  }
+  const whole = rows.length < READ_ROWS;
+  const lookup = async (values: readonly string[]): Promise<Set<string> | undefined> => {
+    const found = new Set<string>();
+    for (let i = 0; i < values.length; i += LOOKUP_CHUNK) {
+      const chunk = values.slice(i, i + LOOKUP_CHUNK);
+      try {
+        const out = await deps.services.call(readObject, {
+          body: { connectionId: ends.target.connectionId, reason: 'query', step: { object: ends.target.object, fields: [ends.target.field], filters: [{ field: ends.target.field, op: 'in', value: chunk }], limit: chunk.length * 2 } },
+        }, options);
+        for (const r of out.rows as Record<string, unknown>[]) {
+          const v = text(r[ends.target.field]);
+          if (v !== null) found.add(v);
+        }
+      } catch {
+        return undefined;
+      }
+    }
+    return found;
+  };
+  let keys: string[] | undefined;
+  let best: GroupKey | undefined;
+  for (const field of fields) {
+    const distinct = [...new Set(rows.map((r) => text(r[field])).filter((v): v is string => v !== null))];
+    if (distinct.length === 0) continue;
+    const values = spread(distinct, VALIDATION_VALUES);
+    const complete = whole && distinct.length <= VALIDATION_VALUES;
+    const named = affinity(field, ends.target.object, ends.target.field);
+    const integers = values.every((v) => /^-?\d+$/.test(v));
+    const consider = (transform: KeyTransform | undefined, matched: number) => {
+      if (!holds(matched, values.length, complete)) return;
+      // A few short codes all found could be chance: named for the key, or distinctive (D408's rule).
+      if (values.length < MIN_DISTINCT && !named && !values.every((v) => v.length >= 3 && /[A-Za-z]/.test(v))) return;
+      if (best === undefined || matched > best.matched) {
+        best = { whenField: group.field, value: group.value, field, ...(transform === undefined ? {} : { transform }), tested: values.length, matched };
+      }
+    };
+    if (!integers || named) {
+      const found = await lookup(values);
+      if (found === undefined) return undefined;
+      consider(undefined, values.filter((v) => found.has(v)).length);
+    }
+    if (best?.field === field) continue;
+    // The target's keys as it writes them, read once, to learn how this field's values convert.
+    if (values.length < MIN_DISTINCT) continue;
+    keys ??= await (async () => {
+      try {
+        const out = await deps.services.call(readObject, {
+          body: { connectionId: ends.target.connectionId, reason: 'query', step: { object: ends.target.object, fields: [ends.target.field], limit: READ_ROWS } },
+        }, options);
+        return [...new Set((out.rows as Record<string, unknown>[]).map((r) => text(r[ends.target.field])).filter((v): v is string => v !== null))];
+      } catch {
+        return [];
+      }
+    })();
+    for (const transform of candidateTransforms(values, keys, MIN_CONTAINMENT)) {
+      if (transform.kind === 'numbered' && (bareNumber(transform.holder) || bareNumber(transform.target)) && !named) continue;
+      const looked = [...new Set(values.map((v) => toTarget(transform, v)).filter((v): v is string => v !== null))];
+      const found = await lookup(looked);
+      if (found === undefined) return undefined;
+      consider(transform, values.filter((v) => { const t = toTarget(transform, v); return t !== null && found.has(t); }).length);
+    }
+  }
+  return best;
 }

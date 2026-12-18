@@ -36,12 +36,12 @@ import { sha256 } from '../../utils/crypto.util.ts';
 import { currencyCode, moneyOf } from '../../utils/money.util.ts';
 import { AppError, isAppError } from '../../utils/errors.util.ts';
 import { uuidv7 } from '../../utils/id.util.ts';
-import { toHolder, toTarget } from '../../utils/keyFormat.util.ts';
+import { toHolder, toTarget, tupleKey, type KeyTransform } from '../../utils/keyFormat.util.ts';
 import { readableText } from '../../utils/readableText.util.ts';
 import { nameReferences } from './references.service.ts';
 import { isRefusal, type ContributingObjectView, type PropertyAccess } from '../planner/access.service.ts';
 import { extractRecords } from '../../contracts/model-gateway/extraction.contract.ts';
-import { buildProgram, GROUP_ROWS, type HopProgram, type NodeProgram, type Program, type SourceStep } from '../planner/decompose.service.ts';
+import { buildProgram, GROUP_ROWS, type HopProgram, type KeyCondition, type NodeProgram, type Program, type SourceStep } from '../planner/decompose.service.ts';
 import type { DataType } from '../../contracts/ontology/manifest.contract.ts';
 import { callOptions, type PlanCall, type PlannerDeps } from '../planner/deps.service.ts';
 import { isInterfacePlan } from '../planner/interfacePlans.service.ts';
@@ -115,6 +115,16 @@ export class Refused extends Error {
 }
 
 const IN_CHUNK = 1_000;
+
+/**
+ * A node's records read by keys (spec 26.11): from one of its systems, by one or more fields' `in` filters (C.H.A.O.S,
+ * ENG-641: a group keyed in another field), each record kept once and, where `accept` is given, only where it holds.
+ */
+interface Keyed {
+  source: ContributingObjectView;
+  reads: { field: string; keys: Json[] }[];
+  accept?: ((row: Row) => boolean) | undefined;
+}
 
 /** What a source read failure means for the plan (spec 27.12). */
 export function refusalOfRead(error: unknown, connectionId: string): Refusal | undefined {
@@ -715,11 +725,11 @@ export class Run {
     const keys = [...new Set(out.rows.map((r) => r.values[apiName]).filter((v): v is string | number | boolean => v !== null && v !== undefined && typeof v !== 'object'))];
     this.narrowedBy.set(node.node, { kind: 'index', asOf: out.refreshedAt, reason: split.reason });
     if (keys.length === 0) return [];
-    return this.readNode(node, { source: node.sources[0]!.source, field: split.field, keys });
+    return this.readNode(node, { source: node.sources[0]!.source, reads: [{ field: split.field, keys }] });
   }
 
   /** Reads a node's systems (restricted to keys on one of them, for a hop), merges and filters. */
-  async readNode(node: NodeProgram, keyed?: { source: ContributingObjectView; field: string; keys: Json[] }): Promise<MergedObject[]> {
+  async readNode(node: NodeProgram, keyed?: Keyed): Promise<MergedObject[]> {
     if (node.warehouse !== undefined) {
       const past = await this.readAsOf(node);
       computeProperties(node, past, new Date(node.warehouse.at));
@@ -741,9 +751,20 @@ export class Run {
         return { source: step.source, rows: await this.readStep(step, undefined) };
       }
       const rows: Row[] = [];
-      for (let i = 0; i < keyed.keys.length; i += IN_CHUNK) {
-        const chunk = keyed.keys.slice(i, i + IN_CHUNK) as (string | number | boolean)[];
-        rows.push(...await this.readStep(step, { field: keyed.field, op: 'in', value: chunk } as StepFilter));
+      const seen = new Set<string>();
+      for (const read of keyed.reads) {
+        for (let i = 0; i < read.keys.length; i += IN_CHUNK) {
+          const chunk = read.keys.slice(i, i + IN_CHUNK) as (string | number | boolean)[];
+          for (const row of await this.readStep(step, { field: read.field, op: 'in', value: chunk } as StepFilter)) {
+            // Read by more than one field (a group keyed elsewhere), a record is kept once (ENG-641).
+            if (keyed.reads.length > 1) {
+              const id = JSON.stringify(row[step.source.identifierFieldPath] ?? null);
+              if (seen.has(id)) continue;
+              seen.add(id);
+            }
+            if (keyed.accept === undefined || keyed.accept(row)) rows.push(row);
+          }
+        }
       }
       return { source: step.source, rows };
     }));
@@ -812,27 +833,67 @@ export class Run {
   }
 
   /**
-   * The keys an object holds for one side of a hop, as the referenced side writes them (CH-78): the holder's converted
-   * where the route's key is written differently, one that does not convert dropped; otherwise as read.
+   * A record's key for one side of a hop, as the referenced side writes it (C.H.A.O.S): one field's value; a tuple for a
+   * key of several fields (ENG-641); on the side holding the key, converted where it is written differently (CH-78), or
+   * read from another field where the record is in a group the map learned keys it there (ENG-641). Undefined: no key.
    */
-  hopKeys(object: MergedObject, hop: HopProgram, side: 'from' | 'to'): Json[] {
-    const raw = side === 'from' ? this.keysOf(object, hop.fromSource, hop.fromField) : this.keysOf(object, hop.toSource, hop.toField);
+  keyOfRow(row: Row, hop: HopProgram, side: 'from' | 'to'): Json | undefined {
+    const field = side === 'from' ? hop.fromField : hop.toField;
+    const extra = side === 'from' ? hop.extraKeys?.from : hop.extraKeys?.to;
+    if (extra !== undefined && extra.length > 0) return tupleKey([field, ...extra].map((f) => row[f])) ?? undefined;
+    if (hop.keySide === side) {
+      for (const c of hop.keyConditions ?? []) {
+        if (!c.values.includes(String(row[c.whenField] ?? ''))) continue;
+        const v = row[c.field];
+        if (v === null || v === undefined) return undefined;
+        return c.transform === undefined ? v : toTarget(c.transform, String(v)) ?? undefined;
+      }
+    }
+    const v = row[field];
+    if (v === null || v === undefined) return undefined;
     const t = hop.keyTransform;
-    if (t === undefined || t.holder !== side) return raw;
-    return raw.flatMap((k) => {
-      const v = toTarget(t.transform, String(k));
-      return v === null ? [] : [v];
-    });
+    return t === undefined || t.holder !== side ? v : toTarget(t.transform, String(v)) ?? undefined;
   }
 
-  /** Keys as the side to be read by them writes them (CH-78): the holder's side reads the key converted back. */
-  keysFor(hop: HopProgram, side: 'from' | 'to', keys: Json[]): Json[] {
-    const t = hop.keyTransform;
-    if (t === undefined || t.holder !== side) return keys;
-    return [...new Set(keys.flatMap((k) => {
-      const v = toHolder(t.transform, String(k));
-      return v === null ? [] : [v];
-    }))];
+  /** The keys an object holds for one side of a hop, as the referenced side writes them. */
+  hopKeys(object: MergedObject, hop: HopProgram, side: 'from' | 'to'): Json[] {
+    const source = side === 'from' ? hop.fromSource : hop.toSource;
+    const out: Json[] = [];
+    for (const r of object.records) {
+      if (r.source.connectionId !== source.connectionId || r.source.sourceObject !== source.sourceObject) continue;
+      const k = this.keyOfRow(r.row, hop, side);
+      if (k !== undefined) out.push(k);
+    }
+    return out;
+  }
+
+  /**
+   * A side of a hop read by keys as the other side names them (C.H.A.O.S): converted back where the key is written
+   * differently (CH-78); for a key of several fields, by its first field and kept only where the whole key matches; for
+   * a group the map learned keys elsewhere, its own field read for its records (ENG-641). Only records whose key is one
+   * asked for are kept, so nothing read past them joins the answer.
+   */
+  readAcross(node: NodeProgram, hop: HopProgram, side: 'from' | 'to', keys: Json[]): Promise<MergedObject[]> {
+    const source = side === 'from' ? hop.fromSource : hop.toSource;
+    const field = side === 'from' ? hop.fromField : hop.toField;
+    const wanted = new Set(keys.map(String));
+    const accept = (row: Row) => {
+      const k = this.keyOfRow(row, hop, side);
+      return k !== undefined && wanted.has(String(k));
+    };
+    const back = (t: KeyTransform | undefined) => (t === undefined ? keys : [...new Set(keys.flatMap((k) => toHolder(t, String(k)) ?? []))]);
+    const extra = side === 'from' ? hop.extraKeys?.from : hop.extraKeys?.to;
+    if (extra !== undefined && extra.length > 0) {
+      const firsts = [...new Set(keys.map((k) => (JSON.parse(String(k)) as string[])[0]!))];
+      return this.readNode(node, { source, reads: [{ field, keys: firsts }], accept });
+    }
+    const holds = hop.keySide === side;
+    const t = holds && hop.keyTransform !== undefined ? hop.keyTransform.transform : undefined;
+    const conditions = holds ? hop.keyConditions ?? [] : [];
+    return this.readNode(node, {
+      source, accept,
+      reads: [{ field, keys: back(t) }, ...conditions.map((c) => ({ field: c.field, keys: back(c.transform) }))],
+    });
   }
 
   boundKeys(keys: Json[], hop: number): Json[] {
@@ -1012,10 +1073,10 @@ export class Run {
       if (hop.junction !== undefined) {
         const pairs = keys.length === 0 ? [] : await this.readJunction(hop, keys);
         const toKeys = this.boundKeys(pairs.map(([, t]) => t), hop.index);
-        const to = toKeys.length === 0 && target.mode === 'single_source' ? [] : await this.readNode(target, { source: hop.toSource, field: hop.toField, keys: toKeys });
+        const to = toKeys.length === 0 && target.mode === 'single_source' ? [] : await this.readNode(target, { source: hop.toSource, reads: [{ field: hop.toField, keys: toKeys }] });
         this.pairThrough(hop.index, objects, to, pairs);
       } else {
-        const to = keys.length === 0 && target.mode === 'single_source' ? [] : await this.readNode(target, { source: hop.toSource, field: hop.toField, keys: this.keysFor(hop, 'to', keys) });
+        const to = keys.length === 0 && target.mode === 'single_source' ? [] : await this.readAcross(target, hop, 'to', keys);
         this.pair(hop.index, objects, to);
       }
     }
@@ -1065,7 +1126,7 @@ export class Run {
       for (const hop of leading) {
         const to = this.population[hop.to]!;
         const keys = this.boundKeys(to.flatMap((o) => this.hopKeys(o, hop, 'to')), hop.index);
-        const from = keys.length === 0 ? [] : await this.readNode(nodes[hop.from]!, { source: hop.fromSource, field: hop.fromField, keys: this.keysFor(hop, 'from', keys) });
+        const from = keys.length === 0 ? [] : await this.readAcross(nodes[hop.from]!, hop, 'from', keys);
         this.population[hop.from] = from;
         this.pair(hop.index, from, to);
       }
@@ -1084,13 +1145,13 @@ export class Run {
         const pairs = keys.length === 0 ? [] : await this.readJunction(hop, keys);
         const toKeys = this.boundKeys(pairs.map(([, t]) => t), hop.index);
         const to = toKeys.length === 0 && target.mode === 'single_source' ? []
-          : await this.readNode(target, { source: hop.toSource, field: hop.toField, keys: toKeys });
+          : await this.readNode(target, { source: hop.toSource, reads: [{ field: hop.toField, keys: toKeys }] });
         this.population[hop.to] = to;
         this.pairThrough(hop.index, from, to, pairs);
         continue;
       }
       const to = keys.length === 0 && target.mode === 'single_source' ? []
-        : await this.readNode(target, { source: hop.toSource, field: hop.toField, keys: this.keysFor(hop, 'to', keys) });
+        : await this.readAcross(target, hop, 'to', keys);
       this.population[hop.to] = to;
       this.pair(hop.index, from, to);
     }
@@ -1536,43 +1597,84 @@ const hashOf = (value: unknown): string => sha256(canonicalJsonBytes(value)).toS
  * yet proven; a refusal naming the first that may not be used. Declared keys and links a person declared are
  * deterministic (CH-21) and are not asked about.
  */
-export async function standLinks(deps: ExecutorDeps, call: PlanCall, program: Program): Promise<ReadonlyMap<string, RouteStanding> | Refusal> {
-  const asked = new Map<string, { hop: HopProgram; ends: RouteEnds | undefined }>();
+/**
+ * Where each inferred link a program crosses stands on the map (C.H.A.O.S, D441), tested now where it is not yet proven:
+ * by route id; undefined where its ends are not both in the ontology, so it cannot be tested. Declared links are not asked.
+ */
+export async function routeStandings(deps: ExecutorDeps, call: PlanCall, program: Program): Promise<Map<string, RouteStanding | undefined>> {
+  const asked = new Map<string, RouteEnds | undefined>();
   for (const hop of program.hops) {
     if (!needsStanding(hop.route) || asked.has(hop.route.id)) continue;
     const ends = routeEndsOf(program.manifest, hop.link, hop.route);
     // A link found on the map that the plan carries must be on the map: it is never entered from a plan (CH-40).
-    asked.set(hop.route.id, { hop, ends: ends === undefined ? undefined : isFoundLink(program.manifest, hop.link.id) ? { ...ends, found: true as const } : ends });
+    asked.set(hop.route.id, ends === undefined ? undefined : isFoundLink(program.manifest, hop.link.id) ? { ...ends, found: true as const } : ends);
   }
-  if (asked.size === 0) return new Map();
-  const named = (hop: HopProgram) => ({ kind: 'link_type' as const, id: hop.link.id, name: hop.link.apiName });
-  for (const { hop, ends } of asked.values()) {
-    if (ends === undefined) {
-      return {
-        code: 'query.link_unchecked', element: named(hop),
-        reason: `the link "${hop.link.forwardName}" was inferred, and its ends are not both in the ontology, so it could not be tested against its source records`,
-        remedy: 'ask without it, or have someone check the link',
-      };
-    }
-  }
-  const out = await deps.services.call(standRoutes, {
-    body: { routes: [...asked.values()].map((a) => a.ends!).slice(0, MAX_STANDING_ROUTES), validate: true },
+  const out = new Map<string, RouteStanding | undefined>([...asked.keys()].map((id) => [id, undefined]));
+  const testable = [...asked.values()].filter((e): e is RouteEnds => e !== undefined);
+  if (testable.length === 0) return out;
+  const stood = await deps.services.call(standRoutes, {
+    body: { routes: testable.slice(0, MAX_STANDING_ROUTES), validate: true },
   }, { request: call.request, correlationId: call.correlationId, timeoutMs: deps.bounds.wallTimeMs + 5_000 });
-  const byRoute = new Map(out.routes.map((r) => [r.routeId, r]));
-  for (const { hop } of asked.values()) {
-    const standing = byRoute.get(hop.route.id);
-    if (standing?.usable === true) continue;
-    const why = standing?.refusal;
-    const failed = why?.outcome === 'fail' || why?.outcome === 'rejected';
+  for (const r of stood.routes) out.set(r.routeId, r);
+  return out;
+}
+
+/** Why a hop's inferred link may not be crossed, from where it stands (D441); undefined where it may. */
+export function linkRefusal(hop: HopProgram, standing: RouteStanding | undefined, testable: boolean): Refusal | undefined {
+  const element = { kind: 'link_type' as const, id: hop.link.id, name: hop.link.apiName };
+  if (!testable) {
     return {
-      code: failed ? 'query.link_failed' : 'query.link_unchecked', element: named(hop),
-      reason: (failed
-        ? `the link "${hop.link.forwardName}" was inferred from the values and did not hold when tested against its source records: ${why!.statement}`
-        : `the link "${hop.link.forwardName}" was inferred from the values and could not be proven against its source records: ${why?.statement ?? 'not tested'}`).slice(0, 1_000),
-      remedy: failed ? 'ask without this link, or have someone state the right one' : 'ask again later, or have someone confirm the link',
+      code: 'query.link_unchecked', element,
+      reason: `the link "${hop.link.forwardName}" was inferred, and its ends are not both in the ontology, so it could not be tested against its source records`,
+      remedy: 'ask without it, or have someone check the link',
     };
   }
+  if (standing?.usable === true) return undefined;
+  const why = standing?.refusal;
+  const failed = why?.outcome === 'fail' || why?.outcome === 'rejected';
+  return {
+    code: failed ? 'query.link_failed' : 'query.link_unchecked', element,
+    reason: (failed
+      ? `the link "${hop.link.forwardName}" was inferred from the values and did not hold when tested against its source records: ${why!.statement}`
+      : `the link "${hop.link.forwardName}" was inferred from the values and could not be proven against its source records: ${why?.statement ?? 'not tested'}`).slice(0, 1_000),
+    remedy: failed ? 'ask without this link, or have someone state the right one' : 'ask again later, or have someone confirm the link',
+  };
+}
+
+export async function standLinks(deps: ExecutorDeps, call: PlanCall, program: Program): Promise<ReadonlyMap<string, RouteStanding> | Refusal> {
+  const standings = await routeStandings(deps, call, program);
+  const byRoute = new Map<string, RouteStanding>();
+  for (const hop of program.hops) {
+    if (!standings.has(hop.route.id)) continue;
+    const ends = routeEndsOf(program.manifest, hop.link, hop.route);
+    const refusal = linkRefusal(hop, standings.get(hop.route.id), ends !== undefined);
+    if (refusal !== undefined) return refusal;
+    byRoute.set(hop.route.id, standings.get(hop.route.id)!);
+  }
   return byRoute;
+}
+
+/**
+ * ENG-641: the groups of records the map learned are keyed in another field, applied to the hops crossing those links:
+ * each hop keys those records by their own field, the side holding the key reads those fields too, and the Warehouse,
+ * whose link table joins by the route's field alone, does not answer across it. Returns what was applied, for the
+ * kept answer's key.
+ */
+export function applyKeyConditions(program: Program, standings: ReadonlyMap<string, RouteStanding>): { routeId: string; conditions: KeyCondition[] }[] {
+  const applied: { routeId: string; conditions: KeyCondition[] }[] = [];
+  for (const hop of program.hops) {
+    const learned = standings.get(hop.route.id)?.keyConditions;
+    if (learned === undefined || learned.length === 0 || hop.junction !== undefined || hop.extraKeys !== undefined || hop.keySide === undefined) continue;
+    hop.keyConditions = learned.map((c) => ({ whenField: c.whenField, values: c.values, field: c.field, ...(c.keyTransform === undefined ? {} : { transform: c.keyTransform }) }));
+    const node = program.nodes[hop.keySide === 'from' ? hop.from : hop.to]!;
+    const source = hop.keySide === 'from' ? hop.fromSource : hop.toSource;
+    for (const step of node.sources.filter((x) => x.source === source)) {
+      step.fields = [...new Set([...step.fields, ...hop.keyConditions.flatMap((c) => [c.whenField, c.field])])].sort();
+    }
+    if (program.warehouseAggregate !== undefined) program.warehouseAggregate = undefined;
+    applied.push({ routeId: hop.route.id, conditions: hop.keyConditions });
+  }
+  return applied;
 }
 
 export async function runPlan(deps: ExecutorDeps, call: PlanCall & { signal: AbortSignal }, input: RunInput): Promise<RunOutcome> {
@@ -1599,6 +1701,7 @@ export async function runPlan(deps: ExecutorDeps, call: PlanCall & { signal: Abo
   // kept answer served, and the plan is refused, naming the link and what was found, where it does not hold.
   const standings = await standLinks(deps, call, program);
   if (isRefusal(standings)) return refused(standings);
+  const conditioned = applyKeyConditions(program, standings);
   for (const id of input.keep?.properties ?? []) {
     const p = program.nodes[0]!.access.properties.get(id);
     if (p === undefined || p.effect !== 'allow') {
@@ -1608,7 +1711,11 @@ export async function runPlan(deps: ExecutorDeps, call: PlanCall & { signal: Abo
       });
     }
   }
-  const planHash = hashOf({ plan: input.plan, parameters: input.parameters, ...(input.keep ? { keep: input.keep.hash } : {}), ...(input.references ? { references: true } : {}) });
+  const planHash = hashOf({
+    plan: input.plan, parameters: input.parameters, ...(input.keep ? { keep: input.keep.hash } : {}), ...(input.references ? { references: true } : {}),
+    // ENG-641: a group keyed elsewhere, learned after an answer was kept, makes it another answer.
+    ...(conditioned.length === 0 ? {} : { conditioned }),
+  });
   // The change epochs are read before any source is, so a change during the run leaves the
   // kept entry stale for the next request rather than fresh.
   const epochs = await deps.results.epochs(request.organisationId!, program.nodes.flatMap((n) => n.sources.map((s) => ({

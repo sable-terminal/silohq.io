@@ -11,13 +11,13 @@
 // - Every change writes its evidence and its history (CH-76). Counts and words, never a value.
 
 import type { z } from 'zod';
-import type {
-  getRelationship as getContract, listRelationships as listContract, markRelationshipsStale as markStaleContract, PatternView, RouteEnds, RouteStanding,
-  standRoutes as standRoutesContract,
+import {
+  keyConditions, type getRelationship as getContract, type KeyConditions, type listRelationships as listContract, type markRelationshipsStale as markStaleContract,
+  type PatternView, type RouteEnds, type RouteStanding, type standRoutes as standRoutesContract,
 } from '../../contracts/ontology/relationshipMap.contract.ts';
 import { inTransaction, type Queryable } from '../../infra/postgres.infra.ts';
 import type { RelationshipPattern } from '../../models/ontology/relationshipPattern.model.ts';
-import { keyTransformSchema, type OntologyManifest } from '../../contracts/ontology/manifest.contract.ts';
+import { extraKeyFieldsSchema, keyTransformSchema, type OntologyManifest } from '../../contracts/ontology/manifest.contract.ts';
 import type { KeyTransform } from '../../utils/keyFormat.util.ts';
 import { raiseNotification } from '../../contracts/notify/notification.contract.ts';
 import {
@@ -30,7 +30,7 @@ import { demand, person, recordEvent, type Acting, type Context, type OntologyDe
 import { needsStanding, routeEndsOf } from '../planner/routeEnds.service.ts';
 import { readContent } from './store.service.ts';
 import {
-  confidenceOf, fingerprintsOf, judge, observe, VALIDATION_METHOD, type Judgement, type Observed, type PatternEnds, type TestEnds,
+  confidenceOf, fingerprintsOf, groupOwnKey, judge, observe, VALIDATION_METHOD, type Judgement, type Observed, type PatternEnds, type TestEnds,
 } from './relationshipValidation.service.ts';
 
 type Origin = RelationshipPattern['origin'];
@@ -72,7 +72,8 @@ async function enter(db: Queryable, organisationId: string, ends: RouteEnds, mem
   const p = await relationshipPatternRepo.insertUnlessPresent(db, {
     id: uuidv7(), ...endsKey(organisationId, ends), expectedCardinality: ends.cardinality, state, confidence: confidence.toFixed(4),
     confidenceMethod: declared ? 'declared' : VALIDATION_METHOD as 'containment_beta_v1', origin, linkTypeId: ends.linkTypeId, routeId: ends.routeId,
-    ...(ends.keyTransform === undefined ? {} : { rule: { compare: 'transform', transform: ends.keyTransform } as never }),
+    ...(ruleOf({ transform: ends.keyTransform, extraKeyFields: ends.extraKeyFields }) === undefined ? {}
+      : { rule: ruleOf({ transform: ends.keyTransform, extraKeyFields: ends.extraKeyFields }) as never }),
   });
   if (p === undefined) return (await findByEnds(db, organisationId, ends))!;
   await event(db, p, {
@@ -90,7 +91,8 @@ async function patternFor(db: Queryable, organisationId: string, ends: RouteEnds
   const found = await findByEnds(db, organisationId, ends);
   // A found link is followed as the map learned it: a key converted any other way is not that link (CH-78).
   if (ends.found === true) {
-    const same = JSON.stringify(transformOf(found?.rule) ?? null) === JSON.stringify(ends.keyTransform ?? null);
+    const same = JSON.stringify(transformOf(found?.rule) ?? null) === JSON.stringify(ends.keyTransform ?? null)
+      && JSON.stringify(extraKeyFieldsOf(found?.rule) ?? null) === JSON.stringify(ends.extraKeyFields ?? null);
     return found !== undefined && found.id === ends.routeId && same ? found : undefined;
   }
   if (found === undefined) return enter(db, organisationId, ends, membershipId);
@@ -106,7 +108,9 @@ const notOnTheMap = (ends: RouteEnds): RouteStanding => ({
 
 /** Where a pattern stands for a route read through these connector versions now. */
 async function standingOf(db: Queryable, p: RelationshipPattern, ends: RouteEnds): Promise<RouteStanding> {
-  const base = { routeId: ends.routeId, patternId: p.id, state: p.state, stale: p.stale, confidence: Number(p.confidence) };
+  const conditions = conditionsOf(p.rule);
+  // ENG-641: a usable link carries the groups of records keyed in another field, for the reader to apply.
+  const base = { routeId: ends.routeId, patternId: p.id, state: p.state, stale: p.stale, confidence: Number(p.confidence), ...(conditions === undefined ? {} : { keyConditions: conditions }) };
   if (p.state === 'confirmed' && !p.stale) return { ...base, usable: true };
   const evidence = await relationshipEvidenceRepo.forPattern(db, p.id, LATEST_EVIDENCE);
   if (p.state === 'validated' && !p.stale && p.validationId !== null) {
@@ -184,8 +188,10 @@ async function apply(db: Queryable, patternId: string, ends: PatternEnds, observ
     }
     // CH-74: a link that holds except for one group keeps that exception in its rule (the field and counts only); one
     // that holds throughout has none.
-    const { exceptions: _was, ...rule } = (p.rule ?? {}) as Record<string, unknown>;
-    changes.rule = (judgement.exception === undefined ? rule : { ...rule, exceptions: [judgement.exception] }) as never;
+    const { exceptions: _was, conditions, ...rule } = (p.rule ?? {}) as Record<string, unknown>;
+    // ENG-641: a group's own key stands only while that group's records still fail the link's own field.
+    changes.rule = (judgement.exception === undefined ? rule
+      : { ...rule, exceptions: [judgement.exception], ...(conditions === undefined ? {} : { conditions }) }) as never;
   } else if (judgement.outcome === 'fail') {
     if (p.state === 'discovered' || p.state === 'inferred') state = 'rejected';
     else if (p.state === 'validated' || p.state === 'confirmed') {
@@ -239,6 +245,51 @@ async function tellOwners(deps: OntologyDeps, ctx: Context, patterns: readonly R
   }
 }
 
+/** The holder's fields a group's own key is looked for in, at most. */
+export const GROUP_KEY_FIELDS = 20;
+
+/**
+ * An excepted group's own key (ENG-641): the holder's other profiled fields read for that group's records and judged
+ * against the target's keys (relationshipValidation.groupOwnKey). Found, the pattern's rule keeps it as a condition (the
+ * group's value is held in the model, as a code's meaning is) and the evidence says what was found, in counts; not
+ * found, any condition for that group is dropped. Best effort: what cannot be read or written leaves the link as tested.
+ */
+async function learnGroupKey(deps: OntologyDeps, ctx: Context, patternId: string, ends: TestEnds, group: { field: string; value: string }): Promise<void> {
+  const actor = actorOf(ctx);
+  try {
+    const candidates = await inTransaction(deps.databases.pool('control'), ctx.request, async (db) =>
+      [...new Set((await fieldProfileRepo.latestForConnection(db, ends.holder.connectionId)).filter((f) => f.sourceObject === ends.holder.object).map((f) => f.fieldPath))]
+        .slice(0, GROUP_KEY_FIELDS), { readOnly: true });
+    const own = await groupOwnKey(deps, ctx, ends, group, candidates);
+    await inTransaction(deps.databases.pool('control'), ctx.request, async (db) => {
+      const p = (await relationshipPatternRepo.lock(db, patternId))!;
+      const before = conditionsOf(p.rule) ?? [];
+      const others = before.filter((c) => !(c.whenField === group.field && c.values.includes(group.value)));
+      const conditions = own === undefined ? others
+        : [...others, { whenField: own.whenField, values: [own.value], field: own.field, ...(own.transform === undefined ? {} : { keyTransform: own.transform }) }];
+      if (JSON.stringify(conditions) === JSON.stringify(before)) return;
+      const { conditions: _was, ...rule } = (p.rule ?? {}) as Record<string, unknown>;
+      await relationshipPatternRepo.update(db, p.id, { rule: (conditions.length === 0 ? rule : { ...rule, conditions }) as never });
+      const statement = own === undefined
+        ? `the records of ${ends.holder.object} in the group of ${group.field} it no longer holds for hold no other field of ${ends.target.object} keys`
+        : `the records of ${ends.holder.object} in one group of ${group.field} hold ${ends.target.object}.${ends.target.field} keys in ${own.field}${own.transform === undefined ? '' : ', written differently'}: ${own.matched} of ${own.tested} values`;
+      await relationshipEvidenceRepo.insert(db, {
+        id: uuidv7(), organisationId: p.organisationId, patternId, kind: 'validation', outcome: own === undefined ? 'insufficient' : 'pass', method: VALIDATION_METHOD,
+        tested: own?.tested ?? 0, matched: own?.matched ?? 0,
+        tests: [{ test: 'exceptions', outcome: own === undefined ? 'insufficient' : 'pass', detail: statement }] as never,
+        scope: { holder_connector_version: ends.holder.connectorVersion, target_connector_version: ends.target.connectorVersion, group_key: true, read_at: new Date().toISOString() } as never,
+        statement: statement.slice(0, 1000), membershipId: actor.membershipId, servicePrincipalId: actor.servicePrincipalId,
+      });
+      await event(db, p, {
+        from: p.state, to: p.state, stale: p.stale, before: Number(p.confidence), after: Number(p.confidence),
+        cause: own === undefined ? 'a group keyed elsewhere no longer found' : `a group keyed elsewhere: ${statement}`,
+      }, actor.membershipId);
+    });
+  } catch (error) {
+    deps.logger.failure('a group\'s own key could not be looked for', error, { event: 'ontology.relationship_group_key_unread', resourceType: 'relationship_pattern', resourceId: patternId });
+  }
+}
+
 // One test per pattern at a time in this process: a second question waits for the first's verdict.
 const inFlight = new Map<string, Promise<void>>();
 
@@ -256,9 +307,13 @@ async function validate(deps: OntologyDeps, ctx: Context, patternId: string, end
           && Number(f.distinctCount) >= 2 && Number(f.distinctCount) <= GROUP_FIELD_MAX)
         .sort((a, b) => Number(a.distinctCount) - Number(b.distinctCount)).slice(0, GROUP_FIELDS).map((f) => f.fieldPath), { readOnly: true });
     // CH-78: a key written differently on the two sides is looked up as the target writes it.
-    const transform = ends.transform ?? await inTransaction(deps.databases.pool('control'), ctx.request, async (db) =>
-      transformOf((await relationshipPatternRepo.findById(db, patternId))?.rule), { readOnly: true });
-    const observed = await observe(deps, ctx, { ...ends, groupFields, ...(transform === undefined ? {} : { transform }) });
+    // ENG-641: a key of several fields is read and looked up as tuples.
+    const rule = await inTransaction(deps.databases.pool('control'), ctx.request, async (db) => (await relationshipPatternRepo.findById(db, patternId))?.rule, { readOnly: true });
+    const transform = ends.transform ?? transformOf(rule);
+    const extraKeyFields = ends.extraKeyFields ?? extraKeyFieldsOf(rule);
+    const observed = await observe(deps, ctx, {
+      ...ends, groupFields, ...(transform === undefined ? {} : { transform }), ...(extraKeyFields === undefined ? {} : { extraKeyFields }),
+    });
     let devalidated: RelationshipPattern | undefined;
     const judged = await inTransaction(deps.databases.pool('control'), ctx.request, async (db): Promise<Judgement | undefined> => {
       if (observed.kind === 'unread') {
@@ -277,6 +332,12 @@ async function validate(deps: OntologyDeps, ctx: Context, patternId: string, end
       return applied.judgement;
     });
     if (devalidated !== undefined) await tellOwners(deps, ctx, [devalidated]);
+    // ENG-641: the link holds except for one group of records: that group's own key is looked for, its records read.
+    if (judged?.exception !== undefined && judged.exceptionGroup !== undefined && observed.kind === 'observed' && extraKeyFields === undefined) {
+      const at = (observed.groupFields ?? []).indexOf(judged.exception.field);
+      const value = at < 0 ? undefined : observed.groupValues?.[at]?.[judged.exceptionGroup];
+      if (value !== undefined && value !== '') await learnGroupKey(deps, ctx, patternId, { ...ends, ...(transform === undefined ? {} : { transform }) }, { field: judged.exception.field, value });
+    }
     deps.logger.info('a relationship was tested against its source records', {
       event: 'ontology.relationship_tested', resourceType: 'relationship_pattern', resourceId: patternId, outcome: judged?.outcome ?? 'unread',
     });
@@ -327,7 +388,30 @@ export interface Discovered {
   complete?: boolean | undefined;
   /** CH-78: the key written differently on the two sides; kept in the pattern's rule, so tests and answers convert it. */
   transform?: KeyTransform | undefined;
+  /** ENG-641: a key of several fields: the pairs beyond the first, kept in the pattern's rule. */
+  extraKeyFields?: ExtraKeyFields | undefined;
 }
+
+type ExtraKeyFields = { foreignKeyField: string; referencedField: string }[];
+
+/** A pattern's key fields beyond the first, from its rule (ENG-641); undefined where the key is one field. */
+export function extraKeyFieldsOf(rule: unknown): ExtraKeyFields | undefined {
+  const r = (rule ?? {}) as { compare?: string; extraKeyFields?: unknown };
+  if (r.compare !== 'composite') return undefined;
+  const parsed = extraKeyFieldsSchema.safeParse(r.extraKeyFields);
+  return parsed.success ? parsed.data : undefined;
+}
+
+/** A pattern's groups keyed in another field, from its rule (ENG-641); undefined where it has none. */
+export function conditionsOf(rule: unknown): KeyConditions | undefined {
+  const parsed = keyConditions.safeParse(((rule ?? {}) as { conditions?: unknown }).conditions);
+  return parsed.success && parsed.data.length > 0 ? parsed.data : undefined;
+}
+
+/** The rule a pattern starts with: exact, converted (CH-78) or a key of several fields (ENG-641). */
+const ruleOf = (m: { transform?: KeyTransform | undefined; extraKeyFields?: ExtraKeyFields | undefined }): Record<string, unknown> | undefined =>
+  m.transform !== undefined ? { compare: 'transform', transform: m.transform }
+    : m.extraKeyFields !== undefined ? { compare: 'composite', extraKeyFields: m.extraKeyFields } : undefined;
 
 /** A pattern's key transform, from its rule (CH-78); undefined where the key is compared as written. */
 export function transformOf(rule: unknown): KeyTransform | undefined {
@@ -360,7 +444,7 @@ export async function recordDiscovered(deps: OntologyDeps, ctx: Context, found: 
           const entered = await relationshipPatternRepo.insertUnlessPresent(db, {
             id: uuidv7(), ...endsKey(organisationId, f.ends), expectedCardinality: f.ends.cardinality, state: 'discovered', confidence: confidence.toFixed(4),
             confidenceMethod: 'containment_beta_v1', origin: f.origin, discoveredBy: actor.membershipId,
-            ...(f.transform === undefined ? {} : { rule: { compare: 'transform', transform: f.transform } as never }),
+            ...(ruleOf(f) === undefined ? {} : { rule: ruleOf(f) as never }),
           });
           if (entered !== undefined) {
             await event(db, entered, { from: null, to: 'discovered', stale: false, before: null, after: confidence, cause: `discovered: ${f.statement}` }, actor.membershipId);
@@ -502,7 +586,8 @@ function viewOf(p: RelationshipPattern, statement: string | null): PatternView {
     origin: p.origin, expectedCardinality: p.expectedCardinality,
     holder: { connectionId: p.holderConnectionId, object: p.holderObject, field: p.holderField },
     target: { connectionId: p.targetConnectionId, object: p.targetObject, field: p.targetField },
-    linkTypeId: p.linkTypeId, routeId: p.routeId, keyTransform: transformOf(p.rule) ?? null,
+    linkTypeId: p.linkTypeId, routeId: p.routeId, keyTransform: transformOf(p.rule) ?? null, extraKeyFields: extraKeyFieldsOf(p.rule) ?? null,
+    keyConditions: conditionsOf(p.rule) ?? null,
     validatedAt: p.validatedAt, confirmedAt: p.confirmedAt, statement, updatedAt: p.updatedAt,
   };
 }

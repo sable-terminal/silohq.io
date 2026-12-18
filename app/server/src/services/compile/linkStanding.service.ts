@@ -104,6 +104,7 @@ export async function withFoundLinks(deps: CompileDeps, ctx: HandlerContext, acc
         connectionId: p.holder.connectionId, sourceObject: p.holder.object, foreignKeyField: p.holder.field,
         referencedConnectionId: p.target.connectionId, referencedObject: p.target.object, referencedField: p.target.field,
         ...(p.keyTransform === null ? {} : { keyTransform: p.keyTransform }),
+        ...(p.extraKeyFields === null ? {} : { extraKeyFields: p.extraKeyFields }),
       },
     };
     let apiName = `found_${snake(holder.type.apiName)}_${snake(p.holder.field)}`.slice(0, 60);

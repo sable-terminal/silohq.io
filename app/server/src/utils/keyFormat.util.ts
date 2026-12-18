@@ -192,3 +192,7 @@ export function transformShape(t: KeyTransform): string {
   ].join(' + ');
   return `${side(t.holder)} → ${side(t.target)}`;
 }
+
+/** A key of several fields as one value (pure; ENG-641): every part present, each written as read. Null: a part is missing. */
+export const tupleKey = (values: readonly unknown[]): string | null =>
+  values.some((v) => v === null || v === undefined || String(v).trim() === '') ? null : JSON.stringify(values.map((v) => String(v).trim()));

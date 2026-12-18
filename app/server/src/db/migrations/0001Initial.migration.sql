@@ -8610,11 +8610,14 @@ create table ontology.link_type_routes (
   origin            text not null check (origin in ('declared_fk', 'person_declared', 'inferred')),
   -- C.H.A.O.S (CH-78, ENG-641): the key written differently on the two sides, as learned from the values.
   key_transform     jsonb check (key_transform is null or jsonb_typeof(key_transform) = 'object'),
+  -- A key of several fields (ENG-641): the pairs beyond foreign_key_field and referenced_field.
+  extra_key_fields  jsonb check (extra_key_fields is null or jsonb_typeof(extra_key_fields) = 'array'),
   created_at        timestamptz not null default now(),
   removed_at        timestamptz,
   unique (organisation_id, id),
   unique (organisation_id, link_type_id, id),
   check (key_transform is null or (origin <> 'declared_fk' and junction_object is null)),
+  check (extra_key_fields is null or (junction_object is null and key_transform is null)),
   constraint link_type_routes_link_type_fkey
     foreign key (organisation_id, link_type_id) references ontology.link_types (organisation_id, id),
   check ((referenced_connection_id is null) = (referenced_object is null)),
@@ -8623,6 +8626,8 @@ create table ontology.link_type_routes (
 comment on table ontology.link_type_routes is
   'One way to traverse a link type through a source system: declared foreign key or person-declared (spec 21.8).';
 comment on column ontology.link_type_routes.junction_object is 'Set for many-to-many routes.';
+comment on column ontology.link_type_routes.extra_key_fields is
+  'A key of several fields (a site and its local number; C.H.A.O.S, ENG-641): [{foreignKeyField, referencedField}] beyond the first pair. Null: one field.';
 comment on column ontology.link_type_routes.key_transform is
   'How the key held converts to the key the referenced side identifies records by (C.H.A.O.S, CH-78): each side''s format (prefix, digits, check digit) or case. Null: written the same way.';
 comment on column ontology.link_type_routes.referenced_connection_id is

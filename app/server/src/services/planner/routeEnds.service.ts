@@ -40,6 +40,7 @@ export function routeEndsOf(manifest: OntologyManifest, link: LinkTypeView, rout
     holder: { connectionId: holder.connectionId, object: holder.sourceObject, field: route.foreignKeyField, connectorVersion: holder.connectorVersion },
     target: { connectionId: target.connectionId, object: target.sourceObject, field: route.referencedField, connectorVersion: target.connectorVersion },
     ...(route.keyTransform === undefined ? {} : { keyTransform: route.keyTransform }),
+    ...(route.extraKeyFields === undefined ? {} : { extraKeyFields: route.extraKeyFields }),
   };
 }
 
@@ -53,6 +54,7 @@ export function foundLinkAccess(f: PlanFoundLink, names: { forward?: string; rev
     referencedField: f.route.referencedField, junctionObject: null, referencedConnectionId: f.route.referencedConnectionId,
     referencedObject: f.route.referencedObject, origin: 'inferred',
     ...(f.route.keyTransform === undefined ? {} : { keyTransform: f.route.keyTransform }),
+    ...(f.route.extraKeyFields === undefined ? {} : { extraKeyFields: f.route.extraKeyFields }),
   };
   return {
     link: {

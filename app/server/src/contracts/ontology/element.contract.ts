@@ -13,7 +13,7 @@
 import { z } from 'zod';
 import { defineContract } from '../endpoint.contract.ts';
 import {
-  apiName, CARDINALITIES, DATA_TYPES, LINK_PROPERTY_TYPES, FUNCTION_CODE_LANGUAGES, FUNCTION_KINDS, functionView, interfaceView, keyTransformSchema, linkTypeView, objectTypeView, sharedPropertyView,
+  apiName, CARDINALITIES, DATA_TYPES, LINK_PROPERTY_TYPES, FUNCTION_CODE_LANGUAGES, FUNCTION_KINDS, extraKeyFieldsSchema, functionView, interfaceView, keyTransformSchema, linkTypeView, objectTypeView, sharedPropertyView,
   versionView, METRIC_MEASURES, METRIC_UNITS, metricCondition, metricView,
 } from './manifest.contract.ts';
 
@@ -117,6 +117,8 @@ export const linkTypeDefinition = z.strictObject({
     origin: z.enum(['declared_fk', 'person_declared', 'inferred']).default('person_declared'),
     /** C.H.A.O.S (CH-78): the key written differently on the two sides, as learned from the values; never on a declared key. */
     keyTransform: keyTransformSchema.optional(),
+    /** A key of several fields (a site and its local number): the pairs beyond the first; never with a key transform. */
+    extraKeyFields: extraKeyFieldsSchema.optional(),
   })).min(1).max(10),
   /** Position of the default route, or none (a traversal then asks). */
   defaultRoute: z.int().min(0).max(9).optional(),

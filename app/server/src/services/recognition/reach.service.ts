@@ -39,7 +39,8 @@ export function stepsOf(manifest: OntologyManifest): Step[] {
     const ends = [types.find((t) => t.id === l.fromTypeId), types.find((t) => t.id === l.toTypeId)];
     if (ends[0] === undefined || ends[1] === undefined) continue;
     for (const r of l.routes as Route[]) {
-      if (r.junctionObject !== null) continue;
+      // The reach compares one value each side: a key of several fields is not one of its steps (ENG-641).
+      if (r.junctionObject !== null || r.extraKeyFields !== undefined) continue;
       const holder = ends.find((t) => t!.contributingObjects.some((c) => c.connectionId === r.connectionId && c.sourceObject === r.sourceObject))!;
       if (holder === undefined) continue;
       const other = ends.find((t) => t !== holder) ?? holder;

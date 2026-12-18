@@ -21,7 +21,7 @@ import { formatNumber, plural } from '../../utils/format.util.ts';
 import { HOW } from '../connect/meanings.view.ts';
 import { mapOf, type LinkRow } from './twinMap.view.ts';
 import { RelationshipPanel } from './relationship.view.tsx';
-import { checkedOf, type Pattern } from './relationshipWords.view.ts';
+import { checkedOf, keyFieldsOf, type Pattern } from './relationshipWords.view.ts';
 import styles from './ontology.view.module.css';
 
 /** How many setup questions wait on a person for one system, with the way to them. */
@@ -107,7 +107,7 @@ export function OrganisationUnderstanding() {
       {unfollowed.length > 0 ? (
         <Section title="Found, not yet followed" description="Links Silo found from the values that no question has followed yet. Silo checks each against the data before an answer uses it; you can confirm or reject one now.">
           <DataTable label="Links found" rows={unfollowed} rowKey={(p) => p.id} columns={[
-            { id: 'by', header: 'By', primary: true, cell: (p) => <span className={styles.mono}>{p.holder.object}.{p.holder.field} → {p.target.object}.{p.target.field}</span> },
+            { id: 'by', header: 'By', primary: true, cell: (p) => <span className={styles.mono}>{keyFieldsOf(p).holder} → {keyFieldsOf(p).target}</span> },
             { id: 'systems', header: 'Systems', cell: (p) => <span className={styles.muted}>{nameOf(p.holder.connectionId)} → {nameOf(p.target.connectionId)}</span> },
             { id: 'checked', header: 'Checked against the data', width: 'md', sortValue: (p) => checkedOf(p).label, cell: (p) => (
               <button type="button" className={styles.linkButton} onClick={() => setOpened({ id: p.id, title: `${p.holder.object} → ${p.target.object}` })}>

@@ -72,6 +72,8 @@ interface Relationship {
   dependentTypeId: string | null;
   /** CH-78: the key written differently where it is held: the referenced key converts before its holders are read. */
   keyTransform?: KeyTransform | undefined;
+  /** ENG-641: a key of several fields: each further field of the holder matched to the referenced record's. */
+  extraKeyFields?: { foreignKeyField: string; referencedField: string }[] | undefined;
 }
 
 /** A referenced key as its holders write it (CH-78); null where it does not convert. */
@@ -93,6 +95,7 @@ export function relationshipsInto(connection: ConnectionWithManifest, object: st
           via: link.apiName, cascade: holder?.relationships.find((r) => r.field === route.foreignKeyField)?.onDelete === 'cascade',
           repointable: holder?.writes?.update !== undefined, linkTypeId: link.id, dependentTypeId: link.toTypeId,
           ...(route.keyTransform === undefined ? {} : { keyTransform: route.keyTransform }),
+          ...(route.extraKeyFields === undefined ? {} : { extraKeyFields: route.extraKeyFields }),
         });
       }
     }
@@ -173,6 +176,8 @@ export async function walkBlastRadius(deps: WriteBackDeps, ctx: Context, input: 
           tally.bounded = true;
           bound(1);
         };
+        // A key of several fields is not followed through a counterpart: said, never counted by one field (ENG-641).
+        if (route.extraKeyFields !== undefined) { unfollowable(); continue; }
         const there = await connectionOf(route.connectionId);
         const holder = there?.manifest.objects.find((o) => o.name === route.sourceObject);
         const holderId = holder?.identifier[0];
@@ -230,6 +235,7 @@ export async function walkBlastRadius(deps: WriteBackDeps, ctx: Context, input: 
         const tally = perRelationship.get(`${link.apiName}:x`) ?? { via: link.apiName, kind, connectionId: route.connectionId, sourceObject: route.sourceObject, count: 0, bounded: false };
         perRelationship.set(`${link.apiName}:x`, tally);
         const unfollowable = () => { tally.bounded = true; bound(1); };
+        if (route.extraKeyFields !== undefined) { unfollowable(); continue; }
         const referenced = route.referencedField === identifier ? item.reference : item.values[route.referencedField];
         const key = referenced === undefined || referenced === null ? referenced : heldAs(route.keyTransform, referenced);
         if (key === undefined || key === null) { unfollowable(); continue; }
@@ -292,13 +298,16 @@ export async function walkBlastRadius(deps: WriteBackDeps, ctx: Context, input: 
         const holder = connection.manifest.objects.find((o) => o.name === r.holderObject);
         const holderId = holder?.identifier[0];
         if (holder === undefined || holderId === undefined) continue;
+        // A key of several fields: every field matched (ENG-641); a record without one of them references nothing.
+        const extraFilters = (r.extraKeyFields ?? []).map((k) => ({ field: k.foreignKeyField, op: 'eq' as const, value: item.values[k.referencedField] as string }));
+        if (extraFilters.some((f) => f.value === undefined || f.value === null)) continue;
         let found: Record<string, unknown>[];
         let overBound = false;
         try {
           const read = await deps.services.call(readObject, {
             body: {
               connectionId: r.connectionId, reason: 'query',
-              step: { object: r.holderObject, filters: [{ field: r.holderField, op: 'eq', value: key as string }], sort: [], limit: bounds.perRelationship + 1 },
+              step: { object: r.holderObject, filters: [{ field: r.holderField, op: 'eq', value: key as string }, ...extraFilters], sort: [], limit: bounds.perRelationship + 1 },
             },
           }, callOptions(ctx));
           found = read.rows;

@@ -364,7 +364,7 @@ function acrossOf(plan: QueryPlan, nodes: readonly NodeProgram[], hops: readonly
   // D424: the Warehouse's link table holds keys, not the link's own values: a condition on them is the engine's.
   // CH-78: a key that converts is matched by Silo, never by the Warehouse's link table.
   if (hop.from !== 0 || hop.to !== 1 || hop.junction !== undefined || hop.route.id !== defaultRoute || (hop.linkWhere ?? []).length > 0
-    || hop.keyTransform !== undefined) return undefined;
+    || hop.keyTransform !== undefined || hop.extraKeys !== undefined) return undefined;
   if ((nodeFilters[1] ?? []).length > 0 || plan.aggregate!.groupBy.some((g) => g.node !== 0)) return undefined;
   return { hop, target: nodes[1]! };
 }
@@ -400,7 +400,18 @@ export interface HopProgram {
    * as the referenced side writes them; the holders of a key are read by converting it back.
    */
   keyTransform?: { transform: KeyTransform; holder: 'from' | 'to' } | undefined;
+  /** The side whose records hold the route's key (C.H.A.O.S: a transform or a group's own key applies there). */
+  keySide?: 'from' | 'to' | undefined;
+  /** ENG-641: a key of several fields: each side's fields beyond fromField and toField, in the key's order. */
+  extraKeys?: { from: string[]; to: string[] } | undefined;
+  /**
+   * ENG-641: groups of the holder's records that hold the key in another field, as the map learned it (set by the
+   * executor from the link's standing): a record whose `whenField` is one of `values` is keyed by `field`, converted.
+   */
+  keyConditions?: KeyCondition[] | undefined;
 }
+
+export interface KeyCondition { whenField: string; values: string[]; field: string; transform?: KeyTransform | undefined }
 
 /**
  * Partial aggregate pushdown (spec 27.7): the aggregate the source computes per group, and how
@@ -841,7 +852,14 @@ export async function buildProgram(deps: PlannerDeps, call: PlanCall, plan: Quer
       fromSource: fkOnFrom ? fkSource : refSource, fromField: fkOnFrom ? route.foreignKeyField : route.referencedField,
       toSource: fkOnFrom ? refSource : fkSource, toField: fkOnFrom ? route.referencedField : route.foreignKeyField,
       leads: 'from',
+      keySide: fkOnFrom ? 'from' : 'to',
       ...(route.keyTransform === undefined ? {} : { keyTransform: { transform: route.keyTransform, holder: fkOnFrom ? 'from' as const : 'to' as const } }),
+      ...(route.extraKeyFields === undefined ? {} : {
+        extraKeys: {
+          from: route.extraKeyFields.map((k) => (fkOnFrom ? k.foreignKeyField : k.referencedField)),
+          to: route.extraKeyFields.map((k) => (fkOnFrom ? k.referencedField : k.foreignKeyField)),
+        },
+      }),
     };
   };
 
@@ -965,8 +983,8 @@ export async function buildProgram(deps: PlannerDeps, call: PlanCall, plan: Quer
         if (m !== undefined) fields.add(m.fieldPath);
       }
       for (const h of hops) {
-        if (h.from === i && h.fromSource === source) fields.add(h.fromField);
-        if (h.to === i && h.toSource === source) fields.add(h.toField);
+        if (h.from === i && h.fromSource === source) for (const f of [h.fromField, ...(h.extraKeys?.from ?? [])]) fields.add(f);
+        if (h.to === i && h.toSource === source) for (const f of [h.toField, ...(h.extraKeys?.to ?? [])]) fields.add(f);
         // D424: a link's own properties held by the record holding its key, read with that record.
         if (h.junction === undefined && (h.linkProperties ?? []).length > 0 && source.connectionId === h.route.connectionId && source.sourceObject === h.route.sourceObject
           && ((h.from === i && h.fromSource === source) || (h.to === i && h.toSource === source))) {

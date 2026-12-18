@@ -195,6 +195,12 @@ export const keyTransformSchema = z.discriminatedUnion('kind', [
   z.strictObject({ kind: z.literal('case'), holder: z.enum(['upper', 'lower']), target: z.enum(['upper', 'lower']) }),
 ]);
 
+/**
+ * C.H.A.O.S (ENG-641): a key made of more than one field (a site and its local number): the fields beyond the route's
+ * first pair, each holder field with the field it matches on the referenced side.
+ */
+export const extraKeyFieldsSchema = z.array(z.strictObject({ foreignKeyField: z.string().min(1).max(500), referencedField: z.string().min(1).max(500) })).min(1).max(3);
+
 export const linkRouteView = z.object({
   id: z.uuid(),
   position: z.int().min(0),
@@ -209,6 +215,8 @@ export const linkRouteView = z.object({
   origin: z.enum(['declared_fk', 'person_declared', 'inferred']),
   /** How the key held converts to the key the other side identifies records by (CH-78); absent, it is the same. */
   keyTransform: keyTransformSchema.optional(),
+  /** A key of several fields: the pairs beyond foreignKeyField and referencedField; absent, the key is one field. */
+  extraKeyFields: extraKeyFieldsSchema.optional(),
 });
 
 /**

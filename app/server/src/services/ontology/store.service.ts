@@ -472,7 +472,7 @@ async function writeElement(db: Queryable, at: Place, w: Write & { entry: AnyEnt
           id: r.id, organisationId, linkTypeId: id, position: r.position, connectionId: r.connectionId, sourceObject: r.sourceObject,
           foreignKeyField: r.foreignKeyField, referencedField: r.referencedField, junctionObject: r.junctionObject, origin: r.origin,
           referencedConnectionId: r.referencedConnectionId ?? null, referencedObject: r.referencedObject ?? null,
-          keyTransform: (r.keyTransform ?? null) as never,
+          keyTransform: (r.keyTransform ?? null) as never, extraKeyFields: (r.extraKeyFields ?? null) as never,
         });
       }
       const current = (await linkTypeRepo.findById(db, id))!;

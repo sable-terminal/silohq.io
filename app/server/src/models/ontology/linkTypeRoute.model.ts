@@ -31,6 +31,11 @@ export interface LinkTypeRoute {
    * CH-78): each side's format (prefix, digits, check digit) or case. Null: written the same way.
    */
   keyTransform: JsonValue | null;
+  /**
+   * A key of several fields (a site and its local number; C.H.A.O.S, ENG-641): [{foreignKeyField,
+   * referencedField}] beyond the first pair. Null: one field.
+   */
+  extraKeyFields: JsonValue | null;
   createdAt: string;
   removedAt: string | null;
 }
@@ -50,6 +55,7 @@ export interface NewLinkTypeRoute {
   referencedObject?: string | null;
   origin: 'declared_fk' | 'person_declared' | 'inferred';
   keyTransform?: JsonValue | null;
+  extraKeyFields?: JsonValue | null;
   createdAt?: string;
   removedAt?: string | null;
 }
@@ -76,10 +82,11 @@ export const linkTypeRouteTable: TableSpec<LinkTypeRoute> = {
     referencedObject: '"referenced_object"',
     origin: '"origin"',
     keyTransform: '"key_transform"',
+    extraKeyFields: '"extra_key_fields"',
     createdAt: '"created_at"',
     removedAt: '"removed_at"',
   },
-  json: ['keyTransform'],
+  json: ['keyTransform', 'extraKeyFields'],
   select: [
     '"id"',
     '"organisation_id" as "organisationId"',
@@ -94,6 +101,7 @@ export const linkTypeRouteTable: TableSpec<LinkTypeRoute> = {
     '"referenced_object" as "referencedObject"',
     '"origin"',
     '"key_transform" as "keyTransform"',
+    '"extra_key_fields" as "extraKeyFields"',
     '"created_at" as "createdAt"',
     '"removed_at" as "removedAt"',
   ].join(', '),

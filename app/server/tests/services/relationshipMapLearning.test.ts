@@ -37,7 +37,8 @@ describe('the rules (pure)', () => {
   const seen = (held: boolean, group: number) => ({ fingerprint: uuidv7(), held, ambiguous: false, groups: [group] });
   test('a shared cause: one group holds the failures and the rest hold by the same rule', () => {
     const set = [...Array.from({ length: 45 }, (_, i) => seen(true, i % 3)), ...Array.from({ length: 20 }, () => seen(false, 3))];
-    assert.deepEqual(sharedCause(set, ['plant'], true), { field: 'plant', tested: 20, matched: 0, failing: 20, restTested: 45, restMatched: 45 });
+    assert.deepEqual(sharedCause(set, ['plant'], true), { field: 'plant', group: 3, tested: 20, matched: 0, failing: 20, restTested: 45, restMatched: 45 },
+      'and which group, so its own key can be looked for (ENG-641)');
     const spread = Array.from({ length: 60 }, (_, i) => seen(i % 2 === 0, i % 4));
     assert.equal(sharedCause(spread, ['plant'], true), undefined, 'failures everywhere share no cause');
   });

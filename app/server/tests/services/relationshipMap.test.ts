@@ -27,6 +27,7 @@ import { service as pushdownService } from '../../src/routes/pushdown-compiler/i
 import { service as resolutionService } from '../../src/routes/resolution/index.route.ts';
 import { judge, spread, type Observed, type PatternEnds } from '../../src/services/ontology/relationshipValidation.service.ts';
 import { routeEndsOf } from '../../src/services/planner/routeEnds.service.ts';
+import { linkRefusal } from '../../src/services/executor/execute.service.ts';
 import { inTx, uuidv7 } from '../db/harness.helper.ts';
 import { createConnectCell, doc, type ConnectCell, type Signed } from './connect.helper.ts';
 
@@ -48,6 +49,16 @@ describe('the engine\'s rules (pure)', () => {
     const fail = judge(observed(seen(60, 40), { complete: true }), new Set(), { tested: 0, matched: 0 }, ENDS);
     assert.equal(fail.outcome, 'fail');
     assert.deepEqual(fail.tests.map((t) => t.test), ['existence', 'coincidence', 'uniqueness', 'coverage', 'match_rate']);
+  });
+
+  test('a link that does not stand is refused, saying why, wherever it is crossed: an answer or an object\'s page (ENG-641)', () => {
+    const hop = { link: { id: '01a00000-0000-7000-8000-0000000000c1', apiName: 'batch_part', forwardName: 'has part' } } as never;
+    assert.equal(linkRefusal(hop, { routeId: 'r', patternId: 'p', state: 'validated', stale: false, usable: true, confidence: 0.99 }, true), undefined);
+    const failed = linkRefusal(hop, { routeId: 'r', patternId: 'p', state: 'rejected', stale: false, usable: false, confidence: 0.1,
+      refusal: { outcome: 'rejected', statement: 'only 3 of 200 values are keys' } }, true)!;
+    assert.equal(failed.code, 'query.link_failed');
+    assert.match(failed.reason, /did not hold .*only 3 of 200 values are keys/);
+    assert.equal(linkRefusal(hop, undefined, false)!.code, 'query.link_unchecked', 'ends not both in the ontology: it cannot be tested');
   });
 
   test('a large population is sampled across its whole range, not from one end of it (ENG-640)', () => {

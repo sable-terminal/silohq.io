@@ -359,13 +359,16 @@ function acrossDecisions(findings: readonly AcrossFinding[], source: SourceSchem
         connectionId: f.holder.connectionId, sourceObject: f.holder.object, foreignKeyField: f.holder.field, referencedField: f.target.field,
         ...(across ? { referencedConnectionId: f.target.connectionId, referencedObject: f.target.object } : {}), origin: 'inferred',
         ...(f.transform === undefined ? {} : { keyTransform: f.transform }),
+        ...(f.extra === undefined ? {} : { extraKeyFields: f.extra.map((e) => ({ foreignKeyField: e.holderField, referencedField: e.targetField })) }),
       }],
       defaultRoute: 0,
     };
-    const key = f.target.kind === 'identifier' ? 'identifiers' : f.target.kind === 'unique' ? `${f.target.field} values (declared unique)` : `${f.target.field} values (each different when profiled)`;
+    const key = f.extra !== undefined ? `(${[f.target.field, ...f.extra.map((e) => e.targetField)].join(', ')}) keys`
+      : f.target.kind === 'identifier' ? 'identifiers' : f.target.kind === 'unique' ? `${f.target.field} values (declared unique)` : `${f.target.field} values (each different when profiled)`;
+    const held = f.extra === undefined ? `${f.holder.object}.${f.holder.field} values` : `(${[f.holder.field, ...f.extra.map((e) => e.holderField)].join(', ')}) pairs in ${f.holder.object}`;
     return [{
       id: uuidv7(), kind: 'link_type' as const, apiName: freeName(snake(`${target.apiName}_${holder.apiName}`), taken), confidence: f.confidence,
-      evidence: [{ source: 'overlap' as const, detail: `${f.contained} of ${f.distinct} distinct ${f.holder.object}.${f.holder.field} values${across ? ` in ${f.holder.system}` : ''} are `
+      evidence: [{ source: 'overlap' as const, detail: `${f.contained} of ${f.distinct} distinct ${held}${across ? ` in ${f.holder.system}` : ''} are `
         + `${f.target.object} ${key}${across ? ` in ${f.target.system}` : ''}${f.transform === undefined ? '' : ` once converted (${transformShape(f.transform)})`}${f.affinity ? ', and the field is named for it' : ''}. `
         + (across ? 'Inferred from the values: no system declares a key into another.' : 'Inferred from the values: the system declares no key between them.') }],
       status: 'undecided' as const, definition,
@@ -520,10 +523,12 @@ export async function startDerivation(deps: OntologyDeps, ctx: Context, connecti
         target: { connectionId: f.target.connectionId, object: f.target.object, field: f.target.field },
       },
       origin: 'value_overlap', state: f.confidence >= AUTO_CONFIDENT ? 'inferred' : 'discovered', confidence: f.confidence,
-      statement: `${f.contained} of ${f.distinct} distinct ${f.holder.object}.${f.holder.field} values are ${f.target.object}.${f.target.field} keys`
+      statement: (f.extra === undefined ? `${f.contained} of ${f.distinct} distinct ${f.holder.object}.${f.holder.field} values are ${f.target.object}.${f.target.field} keys`
+        : `${f.contained} of ${f.distinct} distinct (${[f.holder.field, ...f.extra.map((e) => e.holderField)].join(', ')}) pairs in ${f.holder.object} are (${[f.target.field, ...f.extra.map((e) => e.targetField)].join(', ')}) keys of ${f.target.object}`)
         + (f.transform === undefined ? '' : `, once converted (${transformShape(f.transform)})`),
       values: f.observed,
       ...(f.transform === undefined ? {} : { transform: f.transform }),
+      ...(f.extra === undefined ? {} : { extraKeyFields: f.extra.map((e) => ({ foreignKeyField: e.holderField, referencedField: e.targetField })) }),
     })),
     ...derived.named,
   ]);

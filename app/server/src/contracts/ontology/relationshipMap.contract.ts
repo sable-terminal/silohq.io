@@ -9,7 +9,7 @@
 
 import { z } from 'zod';
 import { defineContract } from '../endpoint.contract.ts';
-import { keyTransformSchema } from './manifest.contract.ts';
+import { extraKeyFieldsSchema, keyTransformSchema } from './manifest.contract.ts';
 
 export const PATTERN_STATES = ['discovered', 'inferred', 'validated', 'confirmed', 'rejected'] as const;
 export type PatternState = (typeof PATTERN_STATES)[number];
@@ -32,8 +32,22 @@ export const routeEnds = z.strictObject({
   found: z.literal(true).optional(),
   /** CH-78: the key written differently on the two sides, as the route converts it. */
   keyTransform: keyTransformSchema.optional(),
+  /** A key of several fields: the pairs beyond the holder's and target's first. */
+  extraKeyFields: extraKeyFieldsSchema.optional(),
 });
 export type RouteEnds = z.infer<typeof routeEnds>;
+
+/**
+ * ENG-641: groups of the holder's records that hold the key in another field, as the map learned it from a test that
+ * found the link holds except for one group: a record whose `whenField` is one of `values` is keyed by `field`.
+ */
+export const keyConditions = z.array(z.strictObject({
+  whenField: z.string().min(1).max(500),
+  values: z.array(z.string().max(500)).min(1).max(20),
+  field: z.string().min(1).max(500),
+  keyTransform: keyTransformSchema.optional(),
+})).max(10);
+export type KeyConditions = z.infer<typeof keyConditions>;
 
 export const routeStanding = z.object({
   routeId: z.uuid(),
@@ -47,6 +61,8 @@ export const routeStanding = z.object({
   validation: z.object({ id: z.uuid(), at: z.string(), statement: z.string() }).optional(),
   /** Where it may not be used: why, in words (what the latest test found, or why it could not be tested). */
   refusal: z.object({ outcome: z.enum(['fail', 'insufficient', 'rejected', 'unchecked']), statement: z.string() }).optional(),
+  /** ENG-641: where it may be used, the groups of records keyed in another field, which the reader of the link applies. */
+  keyConditions: keyConditions.optional(),
 });
 export type RouteStanding = z.infer<typeof routeStanding>;
 
@@ -89,6 +105,10 @@ export const patternView = z.object({
   routeId: z.uuid().nullable(),
   /** CH-78: how the key converts between the two sides, as learned from the values; null where it is written the same. */
   keyTransform: keyTransformSchema.nullable(),
+  /** A key of several fields: the pairs beyond the holder's and target's first; null where the key is one field. */
+  extraKeyFields: extraKeyFieldsSchema.nullable(),
+  /** ENG-641: groups of the holder's records keyed in another field, as learned; null where there are none. */
+  keyConditions: keyConditions.nullable(),
   validatedAt: z.string().nullable(),
   confirmedAt: z.string().nullable(),
   /** What the latest test or decision found, in words. */

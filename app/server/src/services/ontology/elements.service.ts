@@ -310,6 +310,16 @@ export async function resolveLinkType(def: Omit<LinkTypeDefinition, 'expectedHea
     if (r.keyTransform !== undefined && (r.origin === 'declared_fk' || r.junctionObject !== undefined)) {
       throw refuse('ontology.route_key_transform', 'a key converts only on a route found from the values or declared by a person, read directly', { position });
     }
+    // A key of several fields: each field read on its side; never through a junction or converted.
+    if (r.extraKeyFields !== undefined) {
+      if (r.junctionObject !== undefined || r.keyTransform !== undefined) {
+        throw refuse('ontology.route_key_fields', 'a key of several fields is read directly, as written', { position });
+      }
+      for (const k of r.extraKeyFields) {
+        await a.sources.field(r.connectionId, holder, k.foreignKeyField);
+        if (r.referencedConnectionId !== undefined) await a.sources.field(r.referencedConnectionId, r.referencedObject!, k.referencedField);
+      }
+    }
     const key = routeKey({ ...r, junctionObject: r.junctionObject ?? null });
     const kept = before?.routes.find((q) => q.position === position && routeKey(q) === key && q.origin === r.origin);
     routes.push({
@@ -318,6 +328,7 @@ export async function resolveLinkType(def: Omit<LinkTypeDefinition, 'expectedHea
       ...(r.referencedConnectionId === undefined ? {} : { referencedConnectionId: r.referencedConnectionId, referencedObject: r.referencedObject! }),
       origin: r.origin,
       ...(r.keyTransform === undefined ? {} : { keyTransform: r.keyTransform }),
+      ...(r.extraKeyFields === undefined ? {} : { extraKeyFields: r.extraKeyFields }),
     });
   }
   if (def.defaultRoute !== undefined && def.defaultRoute >= routes.length) {

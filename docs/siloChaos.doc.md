@@ -211,6 +211,25 @@ or invented. Not measured here: real customer systems, and scale (stage 11).
   - Questions, the object view, an action's blast radius, a revert's re-pointing and the scan's reach all compare keys
     through it, in both directions. A transformed join is never pushed down to the source or the Warehouse.
   - The map refuses a found link a plan carries with a different transform.
+- **Keys of several fields.** A target's declared two- or three-field key (a site and its local number), where no
+  one of its fields is a key alone, is matched to the holder's fields whose values it nearly all holds (90%, as a
+  single key). The tuples are then judged by the same rule. Whole-number parts count only in fields named for them.
+  The route keeps the extra pairs (`extra_key_fields`). The executor compares whole tuples and reads a side by its
+  first field, keeping only records whose whole key was asked for. Within one system, an action's blast radius follows
+  them field by field. Through another system it says it could not follow them, never counting by one field. The
+  scan's reach does not use them.
+- **A group keyed in another field.** Where a test finds a link holds except for one group (stage 3), that group's
+  records are read and their other profiled fields (up to 20) judged against the target's keys: exact, then written
+  differently. A field that holds by the engine's rule becomes a condition in the pattern's rule, for example
+  "records whose supplier is SUP-010 hold the key in vendor_part". The group's value is held in the model, as a code's
+  meaning is; the evidence holds counts only.
+  - The condition is returned with the link's standing. The executor keys that group's records by their own field,
+    reads it with the holder, and reads both fields when finding the holders of a key.
+  - A kept answer is keyed by the conditions applied. The Warehouse does not answer across such a link.
+  - When the group no longer fails, the condition is dropped.
+- **The object view** crosses links as an answer does. It asks the map where each inferred link stands, shows one that
+  does not hold as refused (saying why), and applies learned conditions. It did not check before; this was a gap since
+  stage 1, now closed.
 
 ### Where it lives
 

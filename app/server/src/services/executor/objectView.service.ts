@@ -35,7 +35,11 @@ import { callOptions, type PlanCall } from '../planner/deps.service.ts';
 import { activeVersion } from '../planner/manifests.service.ts';
 import { compileCel } from '../expression-evaluator/cel.service.ts';
 import { recordQueryEvent } from './events.service.ts';
-import { computeProperties, holdsKey, linkValuesOn, Refused, Run, runPlan, show, type ExecutorDeps, type JunctionPair } from './execute.service.ts';
+import {
+  applyKeyConditions, computeProperties, holdsKey, linkRefusal, linkValuesOn, Refused, routeStandings, Run, runPlan, show, type ExecutorDeps, type JunctionPair,
+} from './execute.service.ts';
+import type { RouteStanding } from '../../contracts/ontology/relationshipMap.contract.ts';
+import { routeEndsOf } from '../planner/routeEnds.service.ts';
 import { lookupTitles } from './references.service.ts';
 import { mergeSingleSource, type MergedObject, type Row } from './merge.service.ts';
 import { masked, typed, type Json } from './values.service.ts';
@@ -133,6 +137,24 @@ function titleOf(program: Program, node: number, object: MergedObject): Json | n
   return held.length === 0 ? null : held.join(' / ');
 }
 
+/**
+ * Where each inferred link of a program stands (D441): the refusal for each hop that may not be crossed, by hop index;
+ * for those that may, the groups of records the map learned are keyed elsewhere applied to the program (ENG-641).
+ */
+async function standingsFor(deps: ExecutorDeps, call: PlanCall, program: Program): Promise<{ refusals: Map<number, Refusal> }> {
+  const standings = await routeStandings(deps, call, program);
+  const refusals = new Map<number, Refusal>();
+  const usable = new Map<string, RouteStanding>();
+  for (const hop of program.hops) {
+    if (!standings.has(hop.route.id)) continue;
+    const refusal = linkRefusal(hop, standings.get(hop.route.id), routeEndsOf(program.manifest, hop.link, hop.route) !== undefined);
+    if (refusal !== undefined) refusals.set(hop.index, refusal);
+    else usable.set(hop.route.id, standings.get(hop.route.id)!);
+  }
+  applyKeyConditions(program, usable);
+  return { refusals };
+}
+
 /** One link from the root, followed on its own: its count and first objects, or why not. */
 async function follow(run: Run, hop: HopProgram, root: MergedObject): Promise<Pick<Link, 'count' | 'objects' | 'refusal' | 'properties'>> {
   try {
@@ -142,10 +164,10 @@ async function follow(run: Run, hop: HopProgram, root: MergedObject): Promise<Pi
     if (hop.junction !== undefined) {
       pairs = keys.length === 0 ? [] : await run.readJunction(hop, keys);
       const toKeys = run.boundKeys(pairs.map(([, t]) => t), hop.index);
-      const to = toKeys.length === 0 ? [] : await run.readNode(target, { source: hop.toSource, field: hop.toField, keys: toKeys });
+      const to = toKeys.length === 0 ? [] : await run.readNode(target, { source: hop.toSource, reads: [{ field: hop.toField, keys: toKeys }] });
       run.pairThrough(hop.index, [root], to, pairs);
     } else {
-      const to = keys.length === 0 ? [] : await run.readNode(target, { source: hop.toSource, field: hop.toField, keys: run.keysFor(hop, 'to', keys) });
+      const to = keys.length === 0 ? [] : await run.readAcross(target, hop, 'to', keys);
       run.pair(hop.index, [root], to);
     }
     const linked = [...(run.links.get(root.id)?.get(hop.index) ?? [])].sort((a, b) => (a.id < b.id ? -1 : 1));
@@ -366,6 +388,12 @@ async function viewOf(deps: ExecutorDeps, call: Call, input: ViewInput): Promise
     program = await programFor([], true);
     if (isRefusal(program)) return { outcome: 'refusal', refusal: program };
   }
+  // C.H.A.O.S (D441, invariant 4): an inferred link is crossed here, as in an answer, only once proven or confirmed. Each is
+  // tested now; one that does not stand is shown refused, saying why. A computed property over one refuses the view, as
+  // a question reading it would be.
+  const stood = await standingsFor(deps, call, program);
+  const hiddenRefusal = program.hops.filter((h) => h.hidden).map((h) => stood.refusals.get(h.index)).find((r) => r !== undefined);
+  if (hiddenRefusal !== undefined) return { outcome: 'refusal', refusal: hiddenRefusal };
   const read = await rootOf(deps, call, program, input.object);
   if (read.outcome === 'not_found') return { outcome: 'not_found' };
   if (read.outcome === 'refused') return { outcome: 'refusal', refusal: read.refusal };
@@ -381,18 +409,25 @@ async function viewOf(deps: ExecutorDeps, call: Call, input: ViewInput): Promise
     throw error;
   }
   const links: Link[] = [];
-  for (const [i, j] of pending.entries()) links.push({ ...linkHead(j), ...await follow(read.run, program.hops[i]!, read.object) });
+  const refusedLink = (j: Join, refusal: Refusal): Link => ({ ...linkHead(j), count: null, objects: [], refusal });
+  for (const [i, j] of pending.entries()) {
+    const refusal = stood.refusals.get(i);
+    links.push(refusal !== undefined ? refusedLink(j, refusal) : { ...linkHead(j), ...await follow(read.run, program.hops[i]!, read.object) });
+  }
   for (const batch of rounds) {
     const more = await programFor(batch, false);
     if (isRefusal(more)) {
       for (const j of batch) links.push({ ...linkHead(j), count: null, objects: [], refusal: more });
       continue;
     }
+    const moreStood = await standingsFor(deps, call, more);
     // By the Silo id now found: the same object, whichever reference opened it.
     const root = await rootOf(deps, call, more, 'objectId' in input.object || more.nodes[0]!.mode === 'merged' ? { objectId: read.object.id } : input.object);
     for (const [i, j] of batch.entries()) {
-      links.push(root.outcome === 'found' ? { ...linkHead(j), ...await follow(root.run, more.hops[i]!, root.object) }
-        : { ...linkHead(j), count: null, objects: [], refusal: root.outcome === 'refused' ? root.refusal : null });
+      const refusal = moreStood.refusals.get(i);
+      links.push(refusal !== undefined ? refusedLink(j, refusal)
+        : root.outcome === 'found' ? { ...linkHead(j), ...await follow(root.run, more.hops[i]!, root.object) }
+          : { ...linkHead(j), count: null, objects: [], refusal: root.outcome === 'refused' ? root.refusal : null });
     }
   }
   links.sort(byName);

@@ -26,7 +26,7 @@
 
 import { readObject } from '../../contracts/connect-runtime/read.contract.ts';
 import { probabilityAbove } from '../../utils/bayes.util.ts';
-import { bareNumber, candidateTransforms, toTarget, type KeyTransform } from '../../utils/keyFormat.util.ts';
+import { bareNumber, candidateTransforms, toTarget, tupleKey, type KeyTransform } from '../../utils/keyFormat.util.ts';
 import { isAppError } from '../../utils/errors.util.ts';
 import type { Context, OntologyDeps } from './deps.service.ts';
 import type { ProfileView } from './profiles.service.ts';
@@ -56,6 +56,8 @@ export interface AcrossFinding {
   oneToOne: boolean;
   /** CH-78: the key written differently on the two sides, as the values showed; absent, written the same way. */
   transform?: KeyTransform | undefined;
+  /** ENG-641: a key of several fields: the pairs beyond holder.field and target.field; observed values are then tuples. */
+  extra?: { holderField: string; targetField: string }[] | undefined;
   /**
    * C.H.A.O.S (D441): each distinct value read, and whether the other's keys held it, for the map to fingerprint and
    * drop. In this process's memory only, like every value here.
@@ -117,6 +119,17 @@ export function judgeTransformed(values: readonly string[], keys: readonly strin
   return { contained: best.contained, distinct, confidence: round(named ? Math.max(probability, AFFINITY_CONFIDENCE) : probability * 0.95), transform: best.transform, mapped: best.mapped };
 }
 
+/** Composite keys (ENG-641): an identifier of two or three fields, or such a declared unique key, where no one of its fields is a key alone (pure). */
+export function compositeKeysOf(o: SourceObject, single: readonly { field: string }[]): string[][] {
+  const lone = new Set(single.map((k) => k.field));
+  const out: string[][] = [];
+  for (const k of [o.identifier, ...(o.uniqueKeys ?? [])]) {
+    if (k.length < 2 || k.length > 3 || k.some((f) => lone.has(f) || !KEYABLE.has(o.fields.find((x) => x.name === f)?.type ?? ''))) continue;
+    if (!out.some((x) => x.join('|') === k.join('|'))) out.push([...k]);
+  }
+  return out;
+}
+
 /** The keys of an object: its identifier, fields it declares unique, and fields profiled with every value different. */
 export function keysOf(o: SourceObject, profiles: ReadonlyMap<string, ProfileView> | undefined): { field: string; kind: KeyKind }[] {
   const keyable = (name: string) => KEYABLE.has(o.fields.find((f) => f.name === name)?.type ?? '');
@@ -176,13 +189,38 @@ export async function findLinksAcross(deps: OntologyDeps, ctx: Context, source: 
       return undefined;
     }
   };
+  /** The distinct tuples of an object's fields, read together (ENG-641: a key of several fields); bounded as `read` is. */
+  const tuples = new Map<string, string[] | undefined>();
+  const readTuples = async (s: SourceSchema, o: SourceObject, fields: string[]): Promise<string[] | undefined> => {
+    const key = `${s.connectionId}/${o.name}/${fields.join('+')}`;
+    if (tuples.has(key)) return tuples.get(key);
+    if (reads >= MAX_OBJECTS) return undefined;
+    reads += 1;
+    try {
+      const reason = s.connectionId === source.connectionId ? 'probe' as const : 'query' as const;
+      const out = await deps.services.call(readObject, { body: { connectionId: s.connectionId, reason, step: { object: o.name, fields, limit: READ_ROWS } } }, options);
+      const found = [...new Set(out.rows.map((r) => tupleKey(fields.map((f) => r[f]))).filter((v): v is string => v !== null))].slice(0, MAX_VALUES);
+      tuples.set(key, found);
+      return found;
+    } catch {
+      tuples.set(key, undefined);
+      return undefined;
+    }
+  };
   const typeOf = (o: SourceObject, field: string) => PROPOSED_TYPE[o.fields.find((f) => f.name === field)?.type ?? 'string'];
   /** One side's holders against the other side's keys. */
   const scan = async (holders: SourceSchema, holderObjects: readonly SourceObject[], targets: readonly SourceSchema[]) => {
     const found: AcrossFinding[] = [];
     const targetKeys: { s: SourceSchema; o: SourceObject; field: string; kind: KeyKind }[] = [];
-    for (const s of targets) for (const o of s.objects) for (const k of keysOf(o, profiles.get(s.connectionId)?.get(o.name))) targetKeys.push({ s, o, ...k });
-    if (targetKeys.length === 0) return found;
+    const composites: { s: SourceSchema; o: SourceObject; fields: string[] }[] = [];
+    for (const s of targets) {
+      for (const o of s.objects) {
+        const single = keysOf(o, profiles.get(s.connectionId)?.get(o.name));
+        for (const k of single) targetKeys.push({ s, o, ...k });
+        for (const fields of compositeKeysOf(o, single)) composites.push({ s, o, fields });
+      }
+    }
+    if (targetKeys.length === 0 && composites.length === 0) return found;
     for (const h of holderObjects) {
       const declared = new Set(h.relationships.map((r) => r.field));
       const candidates = h.fields.filter((f) => KEYABLE.has(f.type) && !h.identifier.includes(f.name) && !declared.has(f.name)).map((f) => f.name);
@@ -222,6 +260,49 @@ export async function findLinksAcross(deps: OntologyDeps, ctx: Context, source: 
         const best = Math.min(...matches.map((m) => RANK[m.target.kind]));
         found.push(...matches.filter((m) => RANK[m.target.kind] === best || m.target.kind !== 'distinct'));
       }
+      // ENG-641: a key of several fields (a site and its local number). Each of the target's key fields is matched to the
+      // holder's fields whose values it nearly all holds; the tuples the holder holds are then judged by the same rule.
+      for (const c of composites) {
+        if (c.s.connectionId === holders.connectionId && c.o.name === h.name) continue;
+        const parts = await read(c.s, c.o, c.fields);
+        if (parts === undefined) continue;
+        const choices = c.fields.map((tf) => {
+          const keys = new Set(parts.get(tf) ?? []);
+          return candidates
+            .filter((hf) => typeOf(h, hf) === typeOf(c.o, tf))
+            .map((hf) => {
+              const vs = held.get(hf) ?? [];
+              // Whole numbers fall in any run: only a field named for the part counts (as in a single key).
+              const integers = vs.length > 0 && vs.every((v) => /^-?\d+$/.test(v));
+              const share = vs.length === 0 ? 0 : vs.filter((v) => keys.has(v)).length / vs.length;
+              return { hf, share, ok: share >= MIN_CONTAINMENT && (!integers || affinity(hf, c.o.name, tf)) };
+            })
+            .filter((x) => x.ok).sort((a, b) => b.share - a.share).slice(0, c.fields.length === 2 ? 3 : 2).map((x) => x.hf);
+        });
+        if (choices.some((x) => x.length === 0)) continue;
+        const combos = choices.reduce<string[][]>((acc, xs) => acc.flatMap((a) => xs.filter((x) => !a.includes(x)).map((x) => [...a, x])), [[]]);
+        const targetTuples = await readTuples(c.s, c.o, c.fields);
+        if (targetTuples === undefined) continue;
+        const keySet = new Set(targetTuples);
+        const matches: AcrossFinding[] = [];
+        for (const combo of combos) {
+          const vs = await readTuples(holders, h, combo);
+          if (vs === undefined) continue;
+          const named = combo.some((hf, i) => affinity(hf, c.o.name, c.fields[i]!));
+          const judged = judgeAcross(vs, keySet, named);
+          if (judged === undefined) continue;
+          matches.push({
+            holder: { connectionId: holders.connectionId, object: h.name, field: combo[0]!, system: holders.connectionName },
+            target: { connectionId: c.s.connectionId, object: c.o.name, field: c.fields[0]!, system: c.s.connectionName, kind: 'unique' },
+            contained: judged.contained, distinct: judged.distinct, confidence: judged.confidence, affinity: named, oneToOne: false,
+            extra: combo.slice(1).map((hf, i) => ({ holderField: hf, targetField: c.fields[i + 1]! })),
+            observed: vs.map((value) => ({ value, held: keySet.has(value) })),
+          });
+        }
+        // The holder's fields that hold the most of the key, one pairing per key.
+        const top = matches.sort((a, b) => b.confidence - a.confidence || b.contained - a.contained)[0];
+        if (top !== undefined) found.push(top);
+      }
     }
     return found;
   };
@@ -238,7 +319,7 @@ export async function findLinksAcross(deps: OntologyDeps, ctx: Context, source: 
   const seen = new Set<string>();
   const at = (p: Place) => `${p.connectionId}/${p.object}/${p.field}`;
   for (const f of [...outward, ...inward].sort((a, b) => b.confidence - a.confidence)) {
-    const pair = [at(f.holder), at(f.target)].sort().join('|');
+    const pair = [at(f.holder), at(f.target)].sort().join('|') + (f.extra ?? []).map((e) => `+${e.holderField}>${e.targetField}`).join('');
     if (seen.has(pair)) continue;
     seen.add(pair);
     out.push(f);

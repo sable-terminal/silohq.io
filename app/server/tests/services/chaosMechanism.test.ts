@@ -14,7 +14,7 @@ import { createConnector, createManifestVersion } from '../../src/contracts/conn
 import { runPlan } from '../../src/contracts/executor/result.contract.ts';
 import { getManifest, type OntologyManifest } from '../../src/contracts/ontology/manifest.contract.ts';
 import { deriveAndApply } from '../../src/contracts/ontology/proposal.contract.ts';
-import { listRelationships } from '../../src/contracts/ontology/relationshipMap.contract.ts';
+import { listRelationships, markRelationshipsStale } from '../../src/contracts/ontology/relationshipMap.contract.ts';
 import type { ServiceClient } from '../../src/infra/serviceClient.infra.ts';
 import { createConnectRuntimeService } from '../../src/routes/connect-runtime/index.route.ts';
 import { service as executorService } from '../../src/routes/executor/index.route.ts';
@@ -30,11 +30,26 @@ const pad = (n: number, w: number) => String(n).padStart(w, '0');
 const PARTS = Array.from({ length: 300 }, (_, i) => ({ part_number: `PN-${pad(i + 1, 5)}`, name: `Housing ${i + 1}` }));
 const BODIES = Array.from({ length: 60 }, (_, i) => `501234${pad(100_001 + i, 6)}`);
 const ITEMS = BODIES.map((b, i) => ({ ean: b + checkDigit(b, 'gs1'), description: `Sealant ${i + 1}` }));
+// Stores are numbered within each site: a location is its site and its local number together (ENG-641).
+const SITES = ['LEEDS', 'DERBY', 'BATH', 'YORK'];
+const LOCATIONS = SITES.flatMap((site, s) => Array.from({ length: 50 }, (_, i) => ({ location_id: `LOC-${pad(s * 50 + i + 1, 3)}`, site, local_no: pad(i + 1, 3), name: `${site} bay ${pad(i + 1, 3)}` })));
 // The factory writes the part as a bare number and the consumable without its check digit. One batch's part was keyed
-// as "0042", which the factory's format never writes: a gap, not part 42.
+// as "0042", which the factory's format never writes: a gap, not part 42. Each batch is stored at a site's local bay.
 const BATCHES = Array.from({ length: 600 }, (_, i) => ({
   batch_id: `B-${pad(1_001 + i, 4)}`, part_number: i === 5 ? '0042' : String((i % 300) + 1), ean: BODIES[i % 60]!, line: `L${(i % 3) + 1}`,
+  site: SITES[i % 4]!, local_no: pad((i % 50) + 1, 3),
 }));
+
+// Purchase lines from ten suppliers, each naming its part; each line also carries the supplier's own catalogue code.
+type Line = { line_id: string; supplier_id: string; part_no: string; vendor_part: string; qty: string };
+const lines = (switched: boolean): Line[] => Array.from({ length: 400 }, (_, i) => {
+  const supplier = `SUP-${pad((i % 10) + 1, 3)}`;
+  const part = PARTS[(i * 7) % 300]!.part_number;
+  // The tenth supplier, switched, writes its catalogue code where the part number was and the part number beside it.
+  const own = switched && supplier === 'SUP-010';
+  return { line_id: `L-${pad(i + 1, 4)}`, supplier_id: supplier, part_no: own ? `KX-${pad(5_000 + i, 5)}` : part, vendor_part: own ? part : `V-${supplier}-${i}`, qty: String((i % 7) + 1) };
+});
+let LINES = lines(false);
 
 let api: Server;
 let cell: ConnectCell;
@@ -92,7 +107,7 @@ before(async () => {
   api = createServer((req, res) => {
     res.setHeader('content-type', 'application/json');
     if (req.headers.authorization !== 'Bearer tok_valid') { res.statusCode = 401; res.end('{}'); return; }
-    const rows = ({ '/mes/batches': BATCHES, '/plm/parts': PARTS, '/plm/items': ITEMS } as Record<string, unknown>)[req.url!.split('?')[0]!];
+    const rows = ({ '/mes/batches': BATCHES, '/plm/parts': PARTS, '/plm/items': ITEMS, '/plm/locations': LOCATIONS, '/buy/lines': LINES } as Record<string, unknown>)[req.url!.split('?')[0]!];
     if (rows === undefined) { res.statusCode = 404; res.end('{}'); return; }
     res.end(JSON.stringify(rows));
   });
@@ -110,8 +125,19 @@ before(async () => {
     ['plm', [
       { name: 'parts', identifier: ['part_number'], source: rest('/parts'), fields: [field('part_number'), field('name')] },
       { name: 'items', identifier: ['ean'], source: rest('/items'), fields: [field('ean'), field('description')] },
+      {
+        name: 'locations', identifier: ['location_id'], uniqueKeys: [['site', 'local_no']], source: rest('/locations'),
+        fields: [field('location_id'), field('site'), field('local_no'), field('name')],
+      },
     ]],
-    ['mes', [{ name: 'batches', identifier: ['batch_id'], source: rest('/batches'), fields: [field('batch_id'), field('part_number'), field('ean'), field('line')] }]],
+    ['mes', [{
+      name: 'batches', identifier: ['batch_id'], source: rest('/batches'),
+      fields: [field('batch_id'), field('part_number'), field('ean'), field('line'), field('site'), field('local_no')],
+    }]],
+    ['buy', [{
+      name: 'lines', identifier: ['line_id'], source: rest('/lines'),
+      fields: [field('line_id'), field('supplier_id'), field('part_no'), field('vendor_part'), field('qty')],
+    }]],
   ] as const) {
     systems[slug] = await connect(slug, [...objects]);
     assert.equal((await gateway.call(deriveAndApply, { body: { connectionId: systems[slug]! } }, keyed(root))).outcome, 'applied', slug);
@@ -165,5 +191,73 @@ describe('key transforms (CH-78)', () => {
     assert.equal(out.outcome, 'answer', JSON.stringify(out).slice(0, 600));
     if (out.outcome !== 'answer') return;
     for (const o of out.result.page.objects as Answer[]) assert.deepEqual(linked(o, 'description'), ['Sealant 1'], String(o.values['batch_id']));
+  });
+});
+
+describe('a key of several fields (ENG-641)', () => {
+  test('discovery finds the site and local number together naming a location, never either alone', async () => {
+    const patterns = (await gateway.call(listRelationships, { query: { limit: 100 } }, cell.as(root))).patterns;
+    const location = patterns.find((p) => p.target.object === 'locations')!;
+    assert.ok(location !== undefined, 'the pair is found to name a location');
+    assert.deepEqual([location.holder.field, location.target.field], ['site', 'site']);
+    assert.deepEqual(location.extraKeyFields, [{ foreignKeyField: 'local_no', referencedField: 'local_no' }]);
+    assert.equal(patterns.filter((p) => p.target.object === 'locations').length, 1, 'one link, not a link per field');
+    assert.deepEqual(linkBy('site', 'locations').routes[0]!.extraKeyFields, location.extraKeyFields, 'the route reads both fields');
+  });
+
+  test('a question follows it both ways, each batch to its one location and each location to its batches', async () => {
+    const link = linkBy('site', 'locations');
+    const out = await across('batches', 'locations', link, { object: 'batches', field: 'batch_id', values: ['B-1001', 'B-1002', 'B-1051'] }, [['batches', 'batch_id'], ['locations', 'name']]);
+    assert.equal(out.outcome, 'answer', JSON.stringify(out).slice(0, 600));
+    if (out.outcome !== 'answer') return;
+    const by = new Map((out.result.page.objects as Answer[]).map((o) => [String(o.values['batch_id']), linked(o, 'name')]));
+    assert.deepEqual(by.get('B-1001'), ['LEEDS bay 001']);
+    assert.deepEqual(by.get('B-1002'), ['DERBY bay 002'], 'its own site\'s bay 002, not every site\'s');
+    assert.deepEqual(by.get('B-1051'), ['BATH bay 001']);
+    const back = await across('locations', 'batches', link, { object: 'locations', field: 'name', values: ['DERBY bay 002'] }, [['locations', 'name'], ['batches', 'batch_id']]);
+    assert.equal(back.outcome, 'answer', JSON.stringify(back).slice(0, 600));
+    if (back.outcome !== 'answer') return;
+    const objects = back.result.page.objects as Answer[];
+    assert.deepEqual(objects.map((o) => String(o.values['name'])), ['DERBY bay 002'], 'only the location asked about, though bay 002 is at every site');
+    assert.deepEqual(linked(objects[0]!, 'batch_id'), ['B-1002', 'B-1102', 'B-1202', 'B-1302', 'B-1402', 'B-1502']);
+  });
+});
+
+describe('a group keyed in another field (ENG-641)', () => {
+  test('one supplier starts writing the part number elsewhere: the link holds for the rest, and that supplier\'s own key is learned and followed both ways', async () => {
+    LINES = lines(true);
+    await cell.client('connector-maintenance').call(markRelationshipsStale, {
+      body: { connectionId: systems['buy']!, changes: [{ object: 'lines', field: 'part_no', kind: 'meaning_changed' }], recheck: false },
+    }, cell.as(root));
+    const link = linkBy('part_no', 'parts');
+    const out = await across('lines', 'parts', link, { object: 'lines', field: 'line_id', values: ['L-0001', 'L-0010', 'L-0020'] }, [['lines', 'line_id'], ['parts', 'name']]);
+    assert.equal(out.outcome, 'answer', JSON.stringify(out).slice(0, 600));
+    if (out.outcome !== 'answer') return;
+    const by = new Map((out.result.page.objects as Answer[]).map((o) => [String(o.values['line_id']), linked(o, 'name')]));
+    assert.deepEqual(by.get('L-0001'), ['Housing 1'], 'the other suppliers\' lines by their part number, as before');
+    assert.deepEqual(by.get('L-0010'), ['Housing 64'], 'the tenth supplier\'s lines by the field it now writes the part number in');
+    assert.deepEqual(by.get('L-0020'), ['Housing 134']);
+    const pattern = (await gateway.call(listRelationships, { query: { limit: 100 } }, cell.as(root))).patterns.find((p) => p.holder.field === 'part_no')!;
+    assert.equal(pattern.state, 'validated');
+    assert.deepEqual(pattern.keyConditions, [{ whenField: 'supplier_id', values: ['SUP-010'], field: 'vendor_part' }], 'learned, and held on the map');
+    const back = await across('parts', 'lines', link, { object: 'parts', field: 'part_number', values: ['PN-00001', 'PN-00064'] }, [['parts', 'part_number'], ['lines', 'line_id']]);
+    assert.equal(back.outcome, 'answer', JSON.stringify(back).slice(0, 600));
+    if (back.outcome !== 'answer') return;
+    const parts = new Map((back.result.page.objects as Answer[]).map((o) => [String(o.values['part_number']), linked(o, 'line_id')]));
+    assert.deepEqual(parts.get('PN-00001'), ['L-0001', 'L-0301']);
+    assert.deepEqual(parts.get('PN-00064'), ['L-0010', 'L-0310'], 'found through the tenth supplier\'s own field');
+  });
+
+  test('when that supplier goes back to the usual field, the condition is dropped', async () => {
+    LINES = lines(false);
+    await cell.client('connector-maintenance').call(markRelationshipsStale, {
+      body: { connectionId: systems['buy']!, changes: [{ object: 'lines', field: 'part_no', kind: 'meaning_changed' }], recheck: false },
+    }, cell.as(root));
+    const out = await across('lines', 'parts', linkBy('part_no', 'parts'), { object: 'lines', field: 'line_id', values: ['L-0010'] }, [['lines', 'line_id'], ['parts', 'name']]);
+    assert.equal(out.outcome, 'answer', JSON.stringify(out).slice(0, 600));
+    if (out.outcome !== 'answer') return;
+    assert.deepEqual(linked((out.result.page.objects as Answer[])[0]!, 'name'), ['Housing 64']);
+    const pattern = (await gateway.call(listRelationships, { query: { limit: 100 } }, cell.as(root))).patterns.find((p) => p.holder.field === 'part_no')!;
+    assert.equal(pattern.keyConditions, null);
   });
 });
