@@ -354,6 +354,20 @@ export const recordOntologyWrittenJoins = definePublicRoute({
   call: (input) => ({ body: input.body }), reply: (output) => output,
 });
 
+/** Stage 8: the evidence an answer's links stood on, as an auditor reads it. */
+export const proveOntologyRelationships = definePublicRoute({
+  name: 'proveOntologyRelationships', method: 'POST', path: '/ontology/relationships/proof', session: 'complete', permission: view,
+  body: rm.proveRelationships.body, response: rm.proveRelationships.response, forwards: rm.proveRelationships,
+  call: (input) => ({ body: input.body }), reply: (output) => output,
+});
+
+/** Stage 8: those links tested again now, beside what was found then. */
+export const retestOntologyRelationships = definePublicRoute({
+  name: 'retestOntologyRelationships', method: 'POST', path: '/ontology/relationships/retest', session: 'complete', permission: view,
+  body: rm.retestRelationships.body, response: rm.retestRelationships.response, forwards: rm.retestRelationships,
+  call: (input) => ({ body: input.body }), reply: (output) => output,
+});
+
 export const ONTOLOGY_ROUTES = [
   runOntologyObjectSet,
   setOntologyFieldAlias, removeOntologyFieldAlias, listOntologyFieldAliases,
@@ -366,5 +380,5 @@ export const ONTOLOGY_ROUTES = [
   deprecateOntologyElement, retireOntologyElement, openOntologyRollback, saveOntologyObjectSet, listOntologyObjectSets, readOntologyObjectSet,
   archiveOntologyObjectSet,
   listOntologyRelationships, readOntologyRelationship, disputeOntologyRelationship, decideOntologyRelationship, undoOntologyRelationshipChange,
-  listOntologyRelationshipChains, recordOntologyWrittenJoins,
+  listOntologyRelationshipChains, recordOntologyWrittenJoins, proveOntologyRelationships, retestOntologyRelationships,
 ] as const;

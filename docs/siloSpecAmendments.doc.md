@@ -1355,6 +1355,12 @@ C.H.A.O.S full specification and its Confluence engineering record); the design 
   - A scorer fitted on synthetic companies only, moved by each organisation's independent labels, orders tests and
     never decides use.
   - Every candidate is validated against the values before it is used.
+- **Stage 8 (ENG-644; v1.2 items 9, 7 and 4)**: findings and proof.
+  - An answer's links' evidence is shown as an auditor reads it, and each link can be tested again now, with the
+    differences from then said. A replay of the sources as they were is unavailable: Silo keeps no copy of them.
+  - Links something depends on are tested before anyone asks.
+  - A reference, by a link proven as fact, to a record that does not exist is a finding; an unproven link raises
+    nothing, and a source that does not answer is never a finding.
 - **Thresholds**: D408's (90% of the values keys, with 0.9 credibility, from ten or more values; a few values all keys
   and named or distinctive), configurable; the specification leaves final values open until measured.
 

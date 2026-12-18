@@ -277,6 +277,64 @@ export const decideRelationship = defineContract({
   response: z.object({ pattern: patternView }),
 });
 
+// ---------------------------------------------------------------------------------------------- proof (stage 8)
+
+/** One piece of evidence an answer stood on, as an auditor reads it (stage 8, CH-110): counts and words, never a value. */
+export const proofItem = z.object({
+  evidenceId: z.uuid(),
+  patternId: z.uuid(),
+  holder: patternEnd,
+  target: patternEnd,
+  /** validation: Silo's test; person: a person's decision. */
+  kind: z.enum(['discovery', 'validation', 'person']),
+  outcome: z.enum(['supports', 'pass', 'fail', 'insufficient', 'confirmed', 'rejected']),
+  /** The test's method and its version (containment_beta_v1), or person. */
+  method: z.string(),
+  tests: z.array(z.object({ test: z.string(), outcome: z.string(), detail: z.string() })),
+  /** What it covered: the connector versions it read through, how it read the values, how many, when. */
+  scope: z.record(z.string(), z.union([z.string(), z.number(), z.boolean(), z.null()])),
+  tested: z.int(),
+  matched: z.int(),
+  complete: z.boolean(),
+  statement: z.string(),
+  createdAt: z.string(),
+});
+export type ProofItem = z.infer<typeof proofItem>;
+
+/**
+ * Stage 8 (ENG-644; v1.2 item 9, CH-110): the evidence an answer's links stood on (the validations its lineage names),
+ * each with its test, version, scope and result, so an auditor can see how each link was known and repeat the test. A
+ * replay of the sources as they were is said to be unavailable: Silo keeps no copy of a source's state.
+ */
+export const proveRelationships = defineContract({
+  service: 'ontology', name: 'proveRelationships', method: 'POST', path: '/v1/relationship-map/proof', callers: ['gateway'],
+  context: 'organisation', idempotency: 'none',
+  body: z.strictObject({ evidenceIds: z.array(z.uuid()).min(1).max(64) }),
+  response: z.object({
+    items: z.array(proofItem),
+    replay: z.object({ available: z.boolean(), reason: z.string() }),
+  }),
+});
+
+/**
+ * Stage 8: each of those links tested again now, against its source records as they are, beside what was found then:
+ * the outcome, the counts, the connector versions and how the values were read, with the differences in words.
+ */
+export const retestRelationships = defineContract({
+  service: 'ontology', name: 'retestRelationships', method: 'POST', path: '/v1/relationship-map/retest', callers: ['gateway'],
+  // Each link is read again at its sources: a few at a time, within the longest a call may wait.
+  context: 'organisation', idempotency: 'none', timeoutMs: 270_000,
+  body: z.strictObject({ evidenceIds: z.array(z.uuid()).min(1).max(8) }),
+  response: z.object({
+    links: z.array(z.object({
+      patternId: z.uuid(), holder: patternEnd, target: patternEnd,
+      then: proofItem, now: proofItem.nullable(),
+      /** The differences between then and now, in words; empty where the test found the same. */
+      differences: z.array(z.string()),
+    })),
+  }),
+});
+
 // ------------------------------------------------------------------------------- joins already written down (stage 7)
 
 /** What wrote the joins: a view's or report's SQL, an export of query history, an integration's mapping, a data dictionary. */

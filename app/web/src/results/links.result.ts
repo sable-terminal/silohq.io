@@ -30,3 +30,14 @@ export function linksFollowed(result: Pick<Result, 'lineage'>, names: Pick<Names
   return [...out].map(([routeId, words]) => ({ routeId, words }));
 }
 
+/** The validations an answer's links stood on, once each (pure). */
+export function evidenceIdsOf(result: Pick<Result, 'lineage'>): string[] {
+  return [...new Set(result.lineage.flatMap((l) => l.route.flatMap((hop) => (hop.validation === undefined ? [] : [hop.validation.id]))))];
+}
+
+/** One piece of evidence in a sentence (pure). */
+export function proofWords(item: { holder: { object: string; field: string }; target: { object: string; field: string }; statement: string; method: string; createdAt: string; scope: Record<string, unknown> }): string {
+  const read = item.scope['method'] === 'population' ? 'every distinct value read' : item.scope['method'] === 'ends' ? 'both ends of the values read' : null;
+  return `${item.holder.object}.${item.holder.field} → ${item.target.object}.${item.target.field}: ${item.statement}. Test ${item.method}`
+    + `${read === null ? '' : `, ${read}`}, on ${formatDateTime(item.createdAt)}.`;
+}

@@ -17,6 +17,7 @@ import {
 } from '../../contracts/ontology/relationshipMap.contract.ts';
 import { inTransaction, type Queryable } from '../../infra/postgres.infra.ts';
 import type { RelationshipPattern } from '../../models/ontology/relationshipPattern.model.ts';
+import type { RelationshipEvidence } from '../../models/ontology/relationshipEvidence.model.ts';
 import { asOfSchema, extraKeyFieldsSchema, keyTransformSchema, type AsOf, type OntologyManifest } from '../../contracts/ontology/manifest.contract.ts';
 import type { KeyTransform } from '../../utils/keyFormat.util.ts';
 import { raiseNotification } from '../../contracts/notify/notification.contract.ts';
@@ -482,6 +483,28 @@ async function validate(deps: OntologyDeps, ctx: Context, patternId: string, end
   return work;
 }
 
+/**
+ * Stage 8: a pattern tested now against its source records, read through the connector versions its objects are typed
+ * through now; the evidence that test wrote, or undefined where its objects are no longer typed (nothing to read through).
+ */
+export async function testPatternNow(deps: OntologyDeps, ctx: Context, patternId: string): Promise<RelationshipEvidence | undefined> {
+  const ends = await inTransaction(deps.databases.pool('control'), ctx.request, async (db) => {
+    const p = await relationshipPatternRepo.findById(db, patternId);
+    if (p === undefined) return undefined;
+    const holderVersion = await contributingObjectRepo.connectorVersionOf(db, p.holderConnectionId, p.holderObject);
+    const targetVersion = await contributingObjectRepo.connectorVersionOf(db, p.targetConnectionId, p.targetObject);
+    if (holderVersion === undefined || targetVersion === undefined) return undefined;
+    return {
+      cardinality: p.expectedCardinality,
+      holder: { connectionId: p.holderConnectionId, object: p.holderObject, field: p.holderField, connectorVersion: holderVersion },
+      target: { connectionId: p.targetConnectionId, object: p.targetObject, field: p.targetField, connectorVersion: targetVersion },
+    } satisfies TestEnds;
+  }, { readOnly: true });
+  if (ends === undefined) return undefined;
+  await validate(deps, ctx, patternId, ends);
+  return inTransaction(deps.databases.pool('control'), ctx.request, async (db) => (await relationshipEvidenceRepo.forPattern(db, patternId, 1))[0], { readOnly: true });
+}
+
 /** See contracts/ontology/relationshipMap.contract.ts. */
 export async function standRoutes(deps: OntologyDeps, ctx: Context, body: z.output<typeof standRoutesContract.body>): Promise<{ routes: RouteStanding[] }> {
   const organisationId = ctx.request.organisationId!;
@@ -691,11 +714,14 @@ export async function queueRelationshipTests(deps: OntologyDeps, ctx: Context, c
  * key, or the same field name) brought forward. Use never enters it, and confidence is not changed by it. The order of a
  * question's own tests stays highest confidence first (CH-31).
  */
-export function testPriority(p: { stale: boolean; confidence: number; tested: number }, similar: boolean): number {
-  if (p.stale) return 3;
+export function testPriority(p: { stale: boolean; confidence: number; tested: number }, similar: boolean, needed = false): number {
+  // A stale link first of all: above anything else (at most 3).
+  if (p.stale) return 4.5;
   const uncertainty = 4 * p.confidence * (1 - p.confidence);
   const unexplored = 1 / Math.sqrt(1 + p.tested);
-  return 0.5 * uncertainty + 0.5 * unexplored + (similar ? 0.5 : 0);
+  // Stage 8 (v1.2 item 7): a link something already depends on is tested before anyone asks, ahead of the rest (every
+  // other part of the priority is at most 1.5), and in order among them by what a test teaches.
+  return (needed ? 1.5 : 0) + 0.5 * uncertainty + 0.5 * unexplored + (similar ? 0.5 : 0);
 }
 
 /**
@@ -739,8 +765,15 @@ export function relationshipTestsJob(deps: OntologyDeps): JobHandler {
         // links it is least sure of are tested first (an estimate orders tests; it never decides use).
         const candidates = await relationshipPatternRepo.candidatesFor(db, connectionId, recheck, 500);
         const scores = await scoresOf(db, ctx.request.organisationId!, candidates);
+        // Stage 8 (v1.2 item 7): what something depends on is tested first: a link an app, saved view, set, Cron or Action
+        // type uses (the artefacts implementing a use case's requirements among them, ENG-626), or one in a route proven
+        // end to end.
+        const used = new Set((await ontologyDependencyRepo.liveForElements(db, [...new Set(candidates.flatMap((p) => (p.linkTypeId === null ? [] : [p.linkTypeId])))]))
+          .map((d) => d.elementRef));
+        const chained = new Set((await relationshipChainRepo.recent(db, 200)).flatMap((c) => (c.hops as { linkTypeId: string; routeId: string }[]).flatMap((h) => [h.linkTypeId, h.routeId])));
+        const needed = (p: RelationshipPattern) => (p.linkTypeId !== null && used.has(p.linkTypeId)) || chained.has(p.id) || (p.routeId !== null && chained.has(p.routeId));
         const ranked = candidates
-          .map((p) => ({ p, priority: testPriority({ stale: p.stale, confidence: scores.get(p.id) ?? Number(p.confidence), tested: p.tested }, p.state !== 'validated' && p.state !== 'confirmed' && similar(p)) }))
+          .map((p) => ({ p, priority: testPriority({ stale: p.stale, confidence: scores.get(p.id) ?? Number(p.confidence), tested: p.tested }, p.state !== 'validated' && p.state !== 'confirmed' && similar(p), needed(p)) }))
           .sort((a, b) => b.priority - a.priority).slice(0, BACKGROUND_TESTS).map((x) => x.p);
         for (const p of ranked) {
           // Read through the connector versions its objects are typed through now; an object no type is fed by yet waits.

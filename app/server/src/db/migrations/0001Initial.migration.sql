@@ -14017,7 +14017,9 @@ insert into recognition.detectors (id, key, name, description, execution_mode, r
   ('00000000-0000-4000-8000-0000000000df', 'failure_rate', 'Failure rate', 'A party or item failing at least twice as often as everyone.', 'federated', true, false, null, '1.0.0'),
   ('00000000-0000-4000-8000-0000000000e0', 'overdue_open', 'Overdue', 'Records still open past their planned date, and what they hold.', 'federated', true, false, null, '1.0.0'),
   ('00000000-0000-4000-8000-0000000000e1', 'single_source', 'Single source', 'An item only one party has ever supplied, and what depends on it.', 'federated', true, false, null, '1.0.0'),
-  ('00000000-0000-4000-8000-0000000000e2', 'problem_reach', 'Reach of a problem', 'An open, critical problem traced through the lot it names to everything the lot reached.', 'federated', true, false, null, '1.0.0');
+  ('00000000-0000-4000-8000-0000000000e2', 'problem_reach', 'Reach of a problem', 'An open, critical problem traced through the lot it names to everything the lot reached.', 'federated', true, false, null, '1.0.0'),
+  -- C.H.A.O.S stage 8 (ENG-644): a reference, by a link proven against the data, to a record that does not exist.
+  ('00000000-0000-4000-8000-0000000000e3', 'dangling_reference', 'Reference to nothing', 'A record names another, by a link proven against the data, that no such record has.', 'federated', false, false, null, '1.0.0');
 
 -- What a detector examines on an object type (spec 38.2), by property identity.
 create table recognition.detector_configurations (

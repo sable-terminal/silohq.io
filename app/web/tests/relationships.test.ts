@@ -3,7 +3,7 @@
 
 import assert from 'node:assert/strict';
 import { describe, test } from 'node:test';
-import { linksFollowed } from '../src/results/links.result.ts';
+import { evidenceIdsOf, linksFollowed, proofWords } from '../src/results/links.result.ts';
 import { asOfWords, chainWords, checkedOf, FOUND_WORDS, hierarchyWords, keyedElsewhere, keyFieldsOf, keyWrittenAs, meaningWords, rowsOfJoins, scoreWords, type Chain, type Pattern } from '../src/views/ontology/relationshipWords.view.ts';
 
 const pattern = (over: Partial<Pattern> = {}): Pattern => ({
@@ -144,5 +144,17 @@ describe('discovered from everything (stage 7, ENG-643)', () => {
       { from: { object: 'lines', field: 'note' }, description: 'a free-text note' },
     ]);
     assert.equal(read.unread, 1);
+  });
+});
+
+describe('proof that can be re-run (stage 8, ENG-644)', () => {
+  test('the validations an answer stood on, once each, and one in a sentence', () => {
+    const lineage = [
+      { route: [{ linkTypeId: 'l1', routeId: 'r1', validation: { id: 'v1', at: '2026-12-18T09:00:00Z' } }] },
+      { route: [{ linkTypeId: 'l1', routeId: 'r1', validation: { id: 'v1', at: '2026-12-18T09:00:00Z' } }, { linkTypeId: 'l2', routeId: 'r2' }] },
+    ];
+    assert.deepEqual(evidenceIdsOf({ lineage } as never), ['v1']);
+    assert.match(proofWords({ holder: { object: 'orders', field: 'supplier_code' }, target: { object: 'suppliers', field: 'supplier_code' }, statement: '200 of 203 values are keys', method: 'containment_beta_v1', createdAt: '2026-12-18T09:00:00Z', scope: { method: 'population' } }),
+      /^orders\.supplier_code → suppliers\.supplier_code: 200 of 203 values are keys\. Test containment_beta_v1, every distinct value read, on /);
   });
 });

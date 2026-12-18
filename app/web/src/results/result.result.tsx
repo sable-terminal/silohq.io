@@ -9,6 +9,7 @@
 // it is legible and meaningful, and otherwise falls back to Figure or Table and says so.
 
 import { linksFollowed } from './links.result.ts';
+import { LinkProof } from './linkProof.result.tsx';
 import Link from 'next/link';
 import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { Badge } from '../components/badge.component.tsx';
@@ -129,6 +130,8 @@ function Selected({ result, shape, names, selection, onClear, actions, behind }:
             <>
               <p className={styles.muted}>Links followed</p>
               <ul className={styles.sources}>{followed.map((f) => <li key={f.routeId}>{f.words}</li>)}</ul>
+              {/* Stage 8: how each link was checked, and checked again now. */}
+              <LinkProof result={result} />
             </>
           ) : null}
         </details>

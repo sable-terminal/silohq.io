@@ -28,6 +28,7 @@ import {
   DETECTOR_VERSION, deriveThreshold, isFederated, PER_PROPERTY, runDetector, type ExaminedProperty, type FederatedDetector, type RawFinding,
 } from './detectors.service.ts';
 import { readPopulation, type PopulationRead } from './population.service.ts';
+import { heldLinks, readDangling } from './dangling.service.ts';
 import { runScreening } from './screening.service.ts';
 import { runClauses } from './clauses.service.ts';
 import { deriveHistoryThreshold, drift, isHistory, recurrence, timingDeviation, type HistoryDetector } from './history.service.ts';
@@ -79,7 +80,8 @@ export async function runDetectorsOn(deps: RecognitionDeps, ctx: Context, input:
   const plans: Plan[] = enabled.map((detector) => planFor(detector, configOf(detector), type, decision.propertyClear));
 
   // Name screening (D307) reads its own two populations (screening.service.ts); clause comparison (D314) the objects' documents (clauses.service.ts).
-  const runnable = plans.filter((p) => p.state === undefined && !isHistory(p.detector.key) && p.detector.key !== 'name_screening' && p.detector.key !== 'clause_comparison');
+  const runnable = plans.filter((p) => p.state === undefined && !isHistory(p.detector.key) && p.detector.key !== 'name_screening' && p.detector.key !== 'clause_comparison'
+    && p.detector.key !== 'dangling_reference');
   const population: PopulationRead | undefined = runnable.length === 0 ? undefined
     : await readPopulation(deps, ctx, manifest, type.id, [...new Set(runnable.flatMap((p) => p.examinedIds))]);
 
@@ -96,6 +98,23 @@ export async function runDetectorsOn(deps: RecognitionDeps, ctx: Context, input:
     }
     if (plan.state === undefined && plan.detector.key === 'clause_comparison') {
       runs.push(await runClauses(deps, ctx, who, plan, type, configOf(plan.detector)!, manifest, startedAt));
+      continue;
+    }
+    // C.H.A.O.S stage 8: references to nothing, read through the type's proven links.
+    if (plan.state === undefined && plan.detector.key === 'dangling_reference') {
+      // The fields holding the keys are what it examines: the runner must see each, clear.
+      const keys = heldLinks(manifest, type, () => true).flatMap((h) => (h.property === undefined ? [] : [h.property.identityId]));
+      const keyAccess = await access(deps, ctx, { objectTypes: [type.id], properties: keys, connections: type.contributingObjects.map((c) => c.connectionId) });
+      const read = await readDangling(deps, ctx, manifest, type, keyAccess.propertyClear);
+      if (read.unreachable !== undefined) {
+        runs.push(await recordStateRun(deps, who, ctx.correlationId, plan, type, { state: 'source_unreachable', detail: read.detail }, startedAt));
+        continue;
+      }
+      runs.push(await persistFindingsRun(deps, who, ctx.correlationId, plan, type, startedAt, {
+        population: read.population, raise: (thresholdOf) => read.findings.filter((f) => f.value >= thresholdOf(null)),
+        coverage: () => ({ decided: read.population, disputed: 0, empty: 0, unchecked: 0 }),
+        perProperty: false, derive: () => 1, inputs: [], detail: read.detail,
+      }));
       continue;
     }
     // D414: a scan detector's own arithmetic over the population, by the roles its settings name.
@@ -315,6 +334,8 @@ export interface Raising {
   coverage: (properties: readonly string[]) => { decided: number; disputed: number; empty: number; unchecked: number };
   perProperty: boolean;
   derive: () => number;
+  /** What the run did besides its findings, in counts (stage 8: links examined, not proven, skipped). */
+  detail?: Record<string, string | number> | undefined;
   /** Lineage inputs besides the type and connections: the Silo a history detector read, the list name screening read (D307). */
   inputs: ({ node: { kind: 'silo'; refId: string; version: string }; relation: 'read_via' }
     | { node: { kind: 'object_type_version' | 'connection'; refId: string; version: string }; relation: 'derives' | 'read_via' })[];
@@ -333,7 +354,7 @@ export async function persistFindingsRun(deps: RecognitionDeps, who: Actor, corr
     run = await inTransaction(control, who.request, async (db) => {
       const thresholds = await thresholdsFor(db, who.organisationId, plan, type.id, raising.perProperty, raising.derive);
       const raised: RawFinding[] = raising.raise((property) => thresholds.get(property ?? '')!);
-      const inserted = await detectorRunRepo.insert(db, runRow(who, plan, type, startedAt, 'ran', null, raising.population, raised.length));
+      const inserted = await detectorRunRepo.insert(db, runRow(who, plan, type, startedAt, 'ran', raising.detail ?? null, raising.population, raised.length));
       await findingRepo.supersedeCurrent(db, plan.detector.id, type.id, raisedAt);
 
       for (const f of raised) {

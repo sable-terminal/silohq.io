@@ -621,6 +621,7 @@ export const ROUTES = {
   proposeResolutionSplit: { method: 'POST', path: '/api/v1/resolution/split-proposals', keyed: true, session: 'complete', access: { permission: 'ontology.propose' }, writes: true },
   proposeSimulationEdge: { method: 'POST', path: '/api/v1/simulation/edges', keyed: false, session: 'complete', access: { permission: 'graph.propose' }, writes: true },
   proposeStateRule: { method: 'POST', path: '/api/v1/clones/state-rules', keyed: true, session: 'complete', access: { permission: 'state_rule.manage' }, writes: true },
+  proveOntologyRelationships: { method: 'POST', path: '/api/v1/ontology/relationships/proof', keyed: false, session: 'complete', access: { permission: 'ontology.view' }, writes: true },
   provisionConnection: { method: 'POST', path: '/api/v1/connect/builds/:connectionId/provisions', keyed: false, session: 'complete', access: 'service', writes: true },
   publishActionTypeVersion: { method: 'POST', path: '/api/v1/actions/types/:actionTypeId/versions', keyed: true, session: 'complete', access: { permission: 'action.define' }, writes: true },
   publishAppToScope: { method: 'POST', path: '/api/v1/studio/apps/:appId/publications', keyed: false, session: 'complete', access: { permission: 'app.publish' }, writes: true },
@@ -804,6 +805,7 @@ export const ROUTES = {
   resumeEngagement: { method: 'POST', path: '/api/v1/fde/engagements/:engagementId/resume', keyed: false, session: 'complete', access: { permission: 'fde.engage' }, writes: true },
   resumePipelineSchedule: { method: 'POST', path: '/api/v1/pipelines/:pipelineId/schedule/resumption', keyed: false, session: 'complete', access: { permission: 'pipeline.save' }, writes: true },
   resumeStream: { method: 'POST', path: '/api/v1/connect/connections/:connectionId/stream/resume', keyed: false, session: 'complete', access: { permission: 'stream.manage' }, writes: true },
+  retestOntologyRelationships: { method: 'POST', path: '/api/v1/ontology/relationships/retest', keyed: false, session: 'complete', access: { permission: 'ontology.view' }, writes: true, timeoutMs: 270000 },
   retireActionType: { method: 'POST', path: '/api/v1/actions/types/:actionTypeId/retire', keyed: false, session: 'complete', access: { permission: 'action.define' }, writes: true },
   retireFieldPolicy: { method: 'POST', path: '/api/v1/governance/field-policies/:fieldPolicyId/retire', keyed: false, session: 'complete', access: { permission: 'marking.manage' }, writes: true },
   retireMarking: { method: 'POST', path: '/api/v1/governance/markings/:markingId/retire', keyed: false, session: 'complete', access: { permission: 'marking.manage' }, writes: true },
@@ -1638,6 +1640,7 @@ export interface Routes {
   proposeResolutionSplit: typeof m24.proposeResolutionSplit;
   proposeSimulationEdge: typeof m31.proposeSimulationEdge;
   proposeStateRule: typeof m8.proposeStateRule;
+  proveOntologyRelationships: typeof m20.proveOntologyRelationships;
   provisionConnection: typeof m7.provisionConnection;
   publishActionTypeVersion: typeof m2.publishActionTypeVersion;
   publishAppToScope: typeof m34.publishAppToScope;
@@ -1821,6 +1824,7 @@ export interface Routes {
   resumeEngagement: typeof m12.resumeEngagement;
   resumePipelineSchedule: typeof m39.resumePipelineSchedule;
   resumeStream: typeof m33.resumeStream;
+  retestOntologyRelationships: typeof m20.retestOntologyRelationships;
   retireActionType: typeof m2.retireActionType;
   retireFieldPolicy: typeof m3.retireFieldPolicy;
   retireMarking: typeof m3.retireMarking;

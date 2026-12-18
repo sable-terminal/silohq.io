@@ -385,6 +385,38 @@ score orders tests; it never decides use.
     rather than rejected: such a match could be chance, so the engine neither proves nor disproves it, and it is not
     used.
 
+### Findings and proof (stage 8, ENG-644)
+
+v1.2 items 9, 7 and 4. No new threshold: each part reuses the machinery already measured.
+
+- **Proof that can be re-run (CH-110)** (`services/ontology/relationshipProof.service.ts`). An answer's lineage names the
+  validation each found link stood on.
+  - `proveRelationships` returns that evidence as an auditor reads it, under "Where it came from" ("How each link was
+    checked"): the test and its version (`containment_beta_v1`), each test's result, its scope (the connector versions
+    it read through, how it read the values, when) and its counts and statement.
+  - A replay of the sources as they were is said to be unavailable: Silo keeps no copy of a source's state.
+  - `retestRelationships` ("Check these links again now", up to eight at once) tests each link now through the
+    connector versions its objects are read through now, and sets then beside now, with the differences in words: an
+    outcome changed, the share of values found changed, a connector's version changed, the values read another way.
+    Each re-test is evidence like any other.
+- **Before anyone asks (item 7).** Background tests take first the links something already depends on: an app, saved
+  view, set, Cron or Action type using the link (the ontology's dependency records, which include the artefacts
+  implementing a use case's requirements, ENG-626), or a route proven end to end that crosses it. Among them, and after
+  them, the order stays what a test teaches. A stale link still comes first of all.
+  - Not yet: records checked as change events arrive. That needs budgets and backpressure of its own, and no threshold
+    is invented for it.
+- **References to nothing (item 4)** (`services/recognition/dangling.service.ts`). A federated detector,
+  `dangling_reference`, in the existing findings framework (its thresholds, dispositions, visibility and runs).
+  - For each link its type holds the key of, the type is read with one hop through the executor as the runner. A
+    record holding a key whose link joins nothing is a finding: a fact about named records, never a value.
+  - Only links proven as fact are examined. The executor refuses one that does not hold, cannot be tested, or whose
+    meaning is not established, and the run counts it as `unproven` and raises nothing on it.
+  - A system that does not answer leaves the run `source_unreachable`, never a finding.
+  - Records a learned condition keys elsewhere are followed there by the executor, so they resolve.
+  - A link followed at a date is `skipped`: a record before any period is unknown history, not a reference to nothing.
+  - Not yet: findings for data re-keyed between systems as such (the learned conditions say it on the map), and lag
+    (references that resolve later), which needs history.
+
 ### Where it lives
 
 The map, the engine and discovery are the ontology service's (`services/ontology/relationshipMap.service.ts`,

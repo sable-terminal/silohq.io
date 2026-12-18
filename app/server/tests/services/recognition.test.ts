@@ -51,7 +51,7 @@ describe('the registry and configuration (spec 38.2, 38.11)', () => {
   test('the detectors are listed with what each declares it needs', async () => {
     const { detectors } = await r.gateway.call(listDetectors, {}, r.cell.as(r.viewer));
     assert.deepEqual(detectors.map((d) => d.key).sort(),
-      ['clause_comparison', 'disagreement', 'drift', 'duplicate_value', 'failure_rate', 'late_against_plan', 'missing_value', 'name_screening', 'outlier', 'overdue_open',
+      ['clause_comparison', 'dangling_reference', 'disagreement', 'drift', 'duplicate_value', 'failure_rate', 'late_against_plan', 'missing_value', 'name_screening', 'outlier', 'overdue_open',
         'price_creep', 'problem_reach', 'recurrence', 'single_source', 'timeliness', 'timing_deviation', 'uniqueness',
         'unmatched_record']);
     const timing = detectors.find((d) => d.key === 'timing_deviation')!;
@@ -83,7 +83,9 @@ describe('a run (spec 38.2 to 38.4)', () => {
     const out = await run(r.type('supplier').id);
     runs = out.runs;
     assert.deepEqual(out.disabled, []);
-    assert.equal(runs.length, 18);
+    assert.equal(runs.length, 19);
+    // C.H.A.O.S stage 8: references to nothing, over the type's proven links (tests/services/chaosProof.test.ts).
+    assert.equal(byDetector(runs, 'dangling_reference').state, 'ran');
     // D414: the scan's detectors run only where Silo set them up (scanSetup.service.ts).
     for (const key of ['late_against_plan', 'price_creep', 'failure_rate', 'overdue_open', 'single_source', 'problem_reach']) {
       assert.deepEqual([byDetector(runs, key).state, byDetector(runs, key).stateDetail], ['not_configured', { missing: 'scan' }], key);

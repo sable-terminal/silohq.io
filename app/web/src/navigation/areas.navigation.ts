@@ -318,7 +318,7 @@ export const AREAS: readonly Area[] = [
         keywords: ['understanding', 'map', 'digital twin', 'how systems connect', 'what silo knows', 'coverage', 'links found', 'checked against the data'],
         // C.H.A.O.S (D441): the relationship map lives here; the rest is read over routes whose home is Types and links and the connection's page.
         routes: ['listOntologyRelationships', 'readOntologyRelationship', 'disputeOntologyRelationship', 'decideOntologyRelationship', 'undoOntologyRelationshipChange',
-          'listOntologyRelationshipChains', 'recordOntologyWrittenJoins'],
+          'listOntologyRelationshipChains', 'recordOntologyWrittenJoins', 'proveOntologyRelationships', 'retestOntologyRelationships'],
       },
       {
         id: 'metrics', label: 'Metrics', href: '/ontology/metrics/', icon: 'chart',

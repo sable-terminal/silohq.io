@@ -17,13 +17,15 @@ import { probabilityAbove } from '../../utils/bayes.util.ts';
 
 export const DETECTOR_VERSION = '1.0.0';
 
-export const FEDERATED_DETECTORS = ['disagreement', 'missing_value', 'outlier', 'duplicate_value', 'unmatched_record', 'uniqueness', 'timeliness'] as const;
+// dangling_reference (C.H.A.O.S stage 8): reads its population through the type's links (dangling.service.ts).
+export const FEDERATED_DETECTORS = ['disagreement', 'missing_value', 'outlier', 'duplicate_value', 'unmatched_record', 'uniqueness', 'timeliness', 'dangling_reference'] as const;
 export type FederatedDetector = (typeof FEDERATED_DETECTORS)[number];
 export const isFederated = (key: string): key is FederatedDetector => (FEDERATED_DETECTORS as readonly string[]).includes(key);
 
 /** Does the detector keep one threshold per property, or one per object type? */
 export const PER_PROPERTY: Readonly<Record<FederatedDetector, boolean>> = {
   disagreement: false, missing_value: true, outlier: true, duplicate_value: true, unmatched_record: false, uniqueness: false, timeliness: false,
+  dangling_reference: false,
 };
 
 export interface PopulationObject {
@@ -75,6 +77,8 @@ export function deriveThreshold(detector: FederatedDetector, population: number)
     case 'duplicate_value': return 2;
     // A record that stood alone for want of a match key.
     case 'unmatched_record': return 1;
+    // A reference names a record or it does not: one is enough, as an unmatched record is.
+    case 'dangling_reference': return 1;
     // Two objects agreeing on every property named (decision 2026-11-14).
     case 'uniqueness': return 2;
     // An age far above the population's by the modified z-score, as for outlier, one-sided.
