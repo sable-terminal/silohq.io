@@ -1346,6 +1346,15 @@ C.H.A.O.S full specification and its Confluence engineering record); the design 
   - Measured on 18 December 2026 across five benchmark runs: wrong links used as fact went from 5 to 0, and no right
     link was rejected. Five true links named for a role (a tool's maker, an asset's manufacturer, a premises' zone) wait
     for a person's word.
+- **Stage 7 (ENG-643; v1.2 items 3 and 5)**: discover from everything.
+  - Joins already written down (a report's or view's SQL, query history, an integration's mapping, a data dictionary)
+    are read for their structure and entered as candidates; the text is dropped. A dictionary documents meaning.
+  - Signed vendor schema packs from public documentation, reviewed by two people and verified by the catalogue,
+    propose a product's own links where an organisation holds its tables.
+  - A fingerprint index (keyed hashes, never values) finds exact keys across every system, past D408's bounds.
+  - A scorer fitted on synthetic companies only, moved by each organisation's independent labels, orders tests and
+    never decides use.
+  - Every candidate is validated against the values before it is used.
 - **Thresholds**: D408's (90% of the values keys, with 0.9 credibility, from ten or more values; a few values all keys
   and named or distinctive), configurable; the specification leaves final values open until measured.
 

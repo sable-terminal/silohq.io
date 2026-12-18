@@ -314,6 +314,77 @@ v1.2 items 1 and 2: structural truth, business meaning and applicability told ap
 
   The stage 6 acceptance cases are in `app/server/tests/services/chaosMeaningTime.test.ts`: two routes with different meanings, revisions at the build date, supersession shown as built, and a known-answer DCL.
 
+### Discover from everything (stage 7, ENG-643)
+
+v1.2 items 3 and 5. Every candidate, whatever proposed it, is still validated against the values before it is used. A
+score orders tests; it never decides use.
+
+- **Joins already written down** (`utils/sqlJoins.util.ts`, `services/ontology/writtenJoins.service.ts`).
+  - A person who may propose to the model (or an AI FDE acting as one) gives Silo what the organisation's own work
+    already joins, through `recordWrittenJoins` (gateway `POST /ontology/relationships/written`, "Add joins written
+    down" on "What Silo understands"): a report's or view's SQL, query history, an integration's mapping, a data
+    dictionary.
+  - SQL is read deterministically: `JOIN … ON a.x = b.y`, `USING`, joins in `WHERE`, aliases, schemas, subqueries in
+    scope. A join through a function or arithmetic is not read; a statement that cannot be followed is counted, never
+    half-read.
+  - Structure only. A literal is never read and the text is dropped once read; the evidence names what wrote the join
+    and how often.
+  - Each join between two connected objects, one side a key, enters the map as a candidate (origin `written`,
+    Inferred): the side holding the key is the one whose field is not a key. A join naming no connected table, or
+    between two non-keys, is counted. A table in SQL matches an object reading that table (in that schema where
+    written); a mapping or dictionary may also name Silo's own object name.
+  - A dictionary's description saying what a field refers to is documentation: the meaning of each link from that
+    field is documented (stage 6's documentation authority).
+  - Not yet: reading a database's view definitions automatically. Connector manifests do not carry the database's
+    catalogue, and the builder's model writes them, so it would not be deterministic.
+- **Signed vendor schema packs.** How a vendor's product joins its own tables, from its public documentation, never a
+  customer's data.
+  - Authored by Silo staff (`schemaPacks.script.ts`) and reviewed by a second person, in Fleet (`fleet.schema_packs`).
+  - Signed by Fleet under their own domain (`silo.schema_packs.v1`), carried by each cell's Fleet agent (`carryPacks`)
+    and verified by the catalogue before a row is written (`ontology.schema_packs`). A set changed after signing writes
+    nothing.
+  - Where a newly derived connection holds both ends of a pack's link (tables and fields matched whatever their case),
+    the link enters as a candidate (origin `vendor_pack`), its meaning documented by the pack.
+- **Fingerprint-indexed discovery** (`services/ontology/fingerprintIndex.service.ts`).
+  - When a connection is derived, every field that is or may hold a key is read once (bounded as D408 reads: 5,000
+    records per object) and kept only as fingerprints: 8 bytes of the organisation's keyed hash, the evidence's own
+    scheme (`ontology.field_fingerprints`, `field_fingerprint_sets` with counts and flags). A key's distinct values are
+    kept whole up to D408's bound; a holder's, 1,000 spread across them.
+  - A field's containment in every key of every indexed system is then one query, judged by D408's rule from the
+    counts (`linksAcross.judgeCounts`, the same judgement split out).
+  - Its findings are added to D408's where D408 did not reach a pair (past its 30 other systems and 120 object
+    reads); D408's own are never removed, and a declared key is preferred over a field merely seen unique, as D408
+    prefers it. Other systems not yet indexed are indexed on a later derivation, up to 120 objects each time.
+  - Exact keys only. A key written differently, of several fields or held once per period keeps D408's bounded read.
+- **A scorer per organisation** (`utils/linkScorer.util.ts`, `services/ontology/linkScorer.service.ts`).
+  - An explainable logistic model over seven named features of a candidate, all from before any test: the log-odds of
+    its share of keys, how many values, whether the field is named for the key or holds its name, whether it names a
+    role, and whether both ends are in one system.
+  - Its base (`linkScorerBase.service.ts`, version `base-v1`) is fitted offline on synthetic companies only
+    (`tests/benchmark/trainScorer.benchmark.ts`). The benchmark companies hold almost no wrong candidates (1 of 74), so
+    40 generated training companies (`trainingCompanies.benchmark.ts`, seeded, invented names) add the kinds that fool
+    discovery. Tarnwick is held out.
+  - On Tarnwick's 10 held-out candidates (6 true, 4 wrong), its Brier score is 0.155 and log loss 0.700, against 0.363
+    and 1.300 for D408's confidence read as a probability. Fitted on the benchmark companies alone, it was worse than
+    D408's confidence (0.400 and 3.292). Ten examples are few; this says the direction, not the size.
+  - Each organisation's weights are fitted from its own independent labels, the base's precision (its Hessian) held as
+    the prior: a person's confirmation or rejection, or the engine's verdict (validated, or rejected on a test). A link
+    whose values hold but whose meaning is not established is no label. One label per link; labels into one key count
+    once between them; never its own predictions, never another organisation's. Fitted again after background tests
+    and people's decisions; each fit a new version (`ontology.relationship_scorers`), with its labels and fit kept.
+  - Used to order background tests (the least sure first) and shown on a link as an estimate that orders checks, never
+    use. A question's own tests keep CH-31's order.
+- **Not in this stage:** co-occurring change events, source-application screens and documents other than dictionaries
+  as signals, as they would need thresholds of their own; reading view definitions automatically.
+- **Measured (18 December 2026, local test Silo, `--links-only`).** Tarnwick gained a report to hand to Silo: one join
+  right (already found) and one wrong (a batch's production line to the stores). The report's wrong join was seeded
+  and then rejected by the values (0 of 4 values found). Wrong links used as fact: 4 before, 0 now; no right link
+  rejected; each of the ten trap rows as expected.
+  - Harrowgate legacy and Brackenridge legacy measured as at stage 6 (wrong 1 → 0 and 0 → 0; no right link rejected).
+  - A wrong join written on a field of whole numbers not named for what they refer to (a batch's bay) is left unproven
+    rather than rejected: such a match could be chance, so the engine neither proves nor disproves it, and it is not
+    used.
+
 ### Where it lives
 
 The map, the engine and discovery are the ontology service's (`services/ontology/relationshipMap.service.ts`,

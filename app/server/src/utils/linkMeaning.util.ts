@@ -5,6 +5,8 @@
 // holder names the target) and its authority, the source of that meaning:
 //   - declared: the source's own key, or a link a person declared through ontology governance;
 //   - person:   a person confirmed the link, in their own words where they gave them;
+//   - documented: documentation says it (stage 7): a data dictionary naming what the field refers to, or a signed vendor
+//               schema pack written from the vendor's public documentation;
 //   - names:    the source's names say it: the field is named for the key or the record it refers to (D408's affinity:
 //               the same field name, the same name less _code/_no/_id, or the other object's name in it), or, between
 //               records of one kind, for one replacing another (superseded_by, replaces);
@@ -66,7 +68,7 @@ export function roleOf(field: string, targetObject: string): string {
   return words === '' || /^(code|cd|no|nr|num|number|id|ref|key)$/.test(words) ? singular(targetObject).replace(/_/g, ' ') : words;
 }
 
-export type MeaningAuthority = 'declared' | 'person' | 'names' | 'none';
+export type MeaningAuthority = 'declared' | 'person' | 'documented' | 'names' | 'none';
 /** target: the field is named for what it refers to; role: it names something else; replacement: one record replacing another. */
 export type MeaningSays = 'target' | 'role' | 'replacement';
 
@@ -79,6 +81,8 @@ export interface LinkMeaning {
   authority: MeaningAuthority;
   /** A person's own words for the link, where they gave them when confirming it. */
   words: string | null;
+  /** What documentation says the field is (a dictionary's description, a vendor pack's meaning), where it says (stage 7). */
+  documented: string | null;
   /** Declared, confirmed by a person, or said by the source's names: a link may be used as fact only once it is. */
   established: boolean;
 }
@@ -94,17 +98,17 @@ export interface MeaningEnds {
  * fields' further holder fields, any of which may be the one named for the key.
  */
 export function meaningOf(ends: MeaningEnds, origin: string, confirmed: boolean, words: string | null = null,
-  extra: readonly { holderField: string; targetField: string }[] = []): LinkMeaning {
+  extra: readonly { holderField: string; targetField: string }[] = [], documented: string | null = null): LinkMeaning {
   const self = ends.holder.connectionId === ends.target.connectionId && ends.holder.object === ends.target.object;
   const replacement = self ? replacementOf(ends.holder.field) : undefined;
   const named = [{ holderField: ends.holder.field, targetField: ends.target.field }, ...extra]
     .some((k) => affinity(k.holderField, ends.target.object, k.targetField) || namesKey(k.holderField, k.targetField));
   const says: MeaningSays = replacement !== undefined ? 'replacement' : named ? 'target' : 'role';
   const authority: MeaningAuthority = origin === 'declared_key' || origin === 'person_declared' ? 'declared'
-    : confirmed ? 'person' : says === 'role' ? 'none' : 'names';
+    : confirmed ? 'person' : documented !== null ? 'documented' : says === 'role' ? 'none' : 'names';
   return {
     role: words ?? roleOf(ends.holder.field, ends.target.object), says, ...(replacement === undefined ? {} : { replacement }),
-    authority, words, established: authority !== 'none',
+    authority, words, documented, established: authority !== 'none',
   };
 }
 

@@ -30,6 +30,7 @@ import { uuidv7 } from '../../utils/id.util.ts';
 import { hierarchyOf } from '../../utils/hierarchy.util.ts';
 import { containment, meaningOf, noun, valueNotKey } from '../../utils/linkMeaning.util.ts';
 import { createSourceSchemas } from './sourceSchema.service.ts';
+import { refitScorer, scoresOf } from './linkScorer.service.ts';
 import { enqueueJob, type JobHandler } from '../jobs/jobs.service.ts';
 import { demand, person, recordEvent, type Acting, type Context, type OntologyDeps } from './deps.service.ts';
 import { needsStanding, routeEndsOf } from '../planner/routeEnds.service.ts';
@@ -374,6 +375,7 @@ async function meaningTest(deps: OntologyDeps, ctx: Context, patternId: string, 
     const holder = `${ends.holder.object}.${ends.holder.field}`;
     const detail = m.authority === 'declared' ? 'declared by the source, or by a person through the ontology'
       : m.authority === 'person' ? `confirmed by a person${m.words === null ? '' : `: ${m.words.slice(0, 100)}`}`
+        : m.authority === 'documented' ? `documented: ${(m.documented ?? '').slice(0, 200)}`
         : m.says === 'replacement' ? `${holder} is named for a ${target} replacing another`
           : m.says === 'target' ? `${holder} is named for the ${target} it refers to`
             : `${holder} is named "${m.role}": nothing says what it names is a ${target}`;
@@ -521,6 +523,8 @@ export interface Discovered {
   extraKeyFields?: ExtraKeyFields | undefined;
   /** Stage 6: the target holds the key once per period; kept in the pattern's rule, so tests and answers resolve it at a date. */
   asOf?: AsOf | undefined;
+  /** Stage 7: found by the fingerprint index: its fingerprints, made under that key version, in place of values. */
+  fingerprints?: { keyVersionId: string; observed: readonly { fingerprint: string; held: boolean }[] } | undefined;
 }
 
 type ExtraKeyFields = { foreignKeyField: string; referencedField: string }[];
@@ -559,6 +563,12 @@ export function asOfOf(rule: unknown): AsOf | undefined {
   return parsed.success ? parsed.data : undefined;
 }
 
+/** What documentation says a link's field is (stage 7: a dictionary's description, a vendor pack's meaning). */
+const documentedOf = (meaning: unknown): string | null => {
+  const documented = ((meaning ?? {}) as { documented?: unknown }).documented;
+  return typeof documented === 'string' && documented.trim() !== '' ? documented.trim() : null;
+};
+
 /** A person's own words for a link, where they gave them when confirming it (stage 6). */
 const wordsOf = (meaning: unknown): string | null => {
   const words = ((meaning ?? {}) as { words?: unknown }).words;
@@ -574,7 +584,7 @@ export function patternMeaning(p: RelationshipPattern): LinkMeaningView {
   return meaningOf({
     holder: { connectionId: p.holderConnectionId, object: p.holderObject, field: p.holderField },
     target: { connectionId: p.targetConnectionId, object: p.targetObject, field: p.targetField },
-  }, p.origin, p.state === 'confirmed' && p.confirmedAt !== null, wordsOf(p.meaning), extra);
+  }, p.origin, p.state === 'confirmed' && p.confirmedAt !== null, wordsOf(p.meaning), extra, documentedOf(p.meaning));
 }
 
 /** Why a link whose values hold is not used: its name says it is something else, and nothing says that is the record it matches. */
@@ -602,10 +612,13 @@ export async function recordDiscovered(deps: OntologyDeps, ctx: Context, found: 
   for (const f of found) {
     try {
       const values = f.values ?? [];
-      const hashed = values.length === 0 ? { keyVersionId: '', fingerprints: [] as string[] } : await fingerprintsOf(deps, ctx, values.map((v) => v.value));
+      const hashed = values.length === 0 ? { keyVersionId: f.fingerprints?.keyVersionId ?? '', fingerprints: [] as string[] } : await fingerprintsOf(deps, ctx, values.map((v) => v.value));
+      // Stage 7: the index's fingerprints are the evidence as they are; nothing is hashed again.
+      const observations = values.length > 0 ? values.map((v, i) => ({ fingerprint: hashed.fingerprints[i]!, held: v.held, ambiguous: false }))
+        : (f.fingerprints?.observed ?? []).map((o) => ({ fingerprint: o.fingerprint, held: o.held, ambiguous: false }));
       const observed: Observed = {
         kind: 'observed', complete: f.complete === true, integers: false, distinctive: false, named: true, hmacKeyVersionId: hashed.keyVersionId,
-        observations: values.map((v, i) => ({ fingerprint: hashed.fingerprints[i]!, held: v.held, ambiguous: false })),
+        observations,
         scope: { order: 'source', values: values.length, read_at: new Date().toISOString() },
       };
       await inTransaction(deps.databases.pool('control'), ctx.request, async (db) => {
@@ -630,7 +643,7 @@ export async function recordDiscovered(deps: OntologyDeps, ctx: Context, found: 
         if (f.asOf !== undefined && asOfOf(p.rule) === undefined) {
           p = (await relationshipPatternRepo.update(db, p.id, { rule: { ...(p.rule as object ?? {}), asOf: f.asOf } as never }))!;
         }
-        if (values.length > 0) await apply(db, p.id, f.ends, observed, 'discovery', actor, { state: f.state, statement: f.statement });
+        if (observations.length > 0) await apply(db, p.id, f.ends, observed, 'discovery', actor, { state: f.state, statement: f.statement });
         else if (f.state === 'inferred' && p.state === 'discovered') {
           const updated = (await relationshipPatternRepo.update(db, p.id, { state: 'inferred' }))!;
           await event(db, updated, { from: 'discovered', to: 'inferred', stale: false, before: Number(p.confidence), after: Number(p.confidence), cause: `discovered: ${f.statement}` }, actor.membershipId);
@@ -722,8 +735,12 @@ export function relationshipTestsJob(deps: OntologyDeps): JobHandler {
         const proven = await relationshipPatternRepo.provenEnds(db, 2_000);
         const similar = (p: RelationshipPattern) => proven.some((x) => (x.targetConnectionId === p.targetConnectionId && x.targetObject === p.targetObject
           && x.targetField === p.targetField) || x.holderField.toLowerCase() === p.holderField.toLowerCase());
-        const ranked = (await relationshipPatternRepo.candidatesFor(db, connectionId, recheck, 500))
-          .map((p) => ({ p, priority: testPriority({ stale: p.stale, confidence: Number(p.confidence), tested: p.tested }, p.state !== 'validated' && p.state !== 'confirmed' && similar(p)) }))
+        // Stage 7: the organisation's scorer's estimate, where it has one, in place of the values' confidence alone: the
+        // links it is least sure of are tested first (an estimate orders tests; it never decides use).
+        const candidates = await relationshipPatternRepo.candidatesFor(db, connectionId, recheck, 500);
+        const scores = await scoresOf(db, ctx.request.organisationId!, candidates);
+        const ranked = candidates
+          .map((p) => ({ p, priority: testPriority({ stale: p.stale, confidence: scores.get(p.id) ?? Number(p.confidence), tested: p.tested }, p.state !== 'validated' && p.state !== 'confirmed' && similar(p)) }))
           .sort((a, b) => b.priority - a.priority).slice(0, BACKGROUND_TESTS).map((x) => x.p);
         for (const p of ranked) {
           // Read through the connector versions its objects are typed through now; an object no type is fed by yet waits.
@@ -748,6 +765,8 @@ export function relationshipTestsJob(deps: OntologyDeps): JobHandler {
         await validate(deps, ctx, t.id, t.ends);
         done += 1;
       }
+      // Stage 7: the scorer learns from what these tests found.
+      if (done > 0) await refitScorer(deps, ctx, (p) => patternMeaning(p).established);
       return { connectionId, tested: done };
     },
   };
@@ -755,7 +774,7 @@ export function relationshipTestsJob(deps: OntologyDeps): JobHandler {
 
 // ---------------------------------------------------------------------------------------------- people (CH-13, CH-111)
 
-function viewOf(p: RelationshipPattern, statement: string | null): PatternView {
+function viewOf(p: RelationshipPattern, statement: string | null, score: number | null = null): PatternView {
   return {
     id: p.id, state: p.state, stale: p.stale, staleCause: p.staleCause, confidence: Number(p.confidence), tested: p.tested, matched: p.matched,
     origin: p.origin, expectedCardinality: p.expectedCardinality,
@@ -763,6 +782,7 @@ function viewOf(p: RelationshipPattern, statement: string | null): PatternView {
     target: { connectionId: p.targetConnectionId, object: p.targetObject, field: p.targetField },
     linkTypeId: p.linkTypeId, routeId: p.routeId, keyTransform: transformOf(p.rule) ?? null, extraKeyFields: extraKeyFieldsOf(p.rule) ?? null,
     keyConditions: conditionsOf(p.rule) ?? null, hierarchy: hierarchyRuleOf(p.rule) ?? null, meaning: patternMeaning(p), asOf: asOfOf(p.rule) ?? null,
+    score: score === null ? null : Math.round(score * 1000) / 1000,
     validatedAt: p.validatedAt, confirmedAt: p.confirmedAt, statement, updatedAt: p.updatedAt,
   };
 }
@@ -772,9 +792,12 @@ const notFound = () => new AppError('not_found', 'no such link on the map', { co
 /** See contracts/ontology/relationshipMap.contract.ts. */
 export async function listRelationships(deps: OntologyDeps, ctx: Context, query: z.output<typeof listContract.query>): Promise<{ patterns: PatternView[] }> {
   await demand(deps, ctx, 'ontology.view');
-  return inTransaction(deps.databases.pool('control'), ctx.request, async (db) => ({
-    patterns: (await relationshipPatternRepo.listWithStatement(db, { state: query.state, connectionId: query.connectionId }, query.limit)).map((p) => viewOf(p, p.statement)),
-  }), { readOnly: true });
+  return inTransaction(deps.databases.pool('control'), ctx.request, async (db) => {
+    const patterns = await relationshipPatternRepo.listWithStatement(db, { state: query.state, connectionId: query.connectionId }, query.limit);
+    // Stage 7: the scorer's estimate for each found link.
+    const scores = await scoresOf(db, ctx.request.organisationId!, patterns.filter((p) => p.origin !== 'declared_key' && p.origin !== 'person_declared'));
+    return { patterns: patterns.map((p) => viewOf(p, p.statement, scores.get(p.id) ?? null)) };
+  }, { readOnly: true });
 }
 
 /** See contracts/ontology/relationshipMap.contract.ts. */
@@ -790,7 +813,8 @@ export async function getRelationship(deps: OntologyDeps, ctx: Context, patternI
     return {
       usedBy: [...usedBy].map(([kind, count]) => ({ kind, count })),
       undoable: history[0] !== undefined && history[0].membershipId !== null && PERSON_DECISION.test(history[0].cause) && history[0].fromState !== null,
-      pattern: viewOf(p, evidence[0]?.statement ?? null),
+      pattern: viewOf(p, evidence[0]?.statement ?? null, p.origin === 'declared_key' || p.origin === 'person_declared' ? null
+        : (await scoresOf(db, p.organisationId, [p])).get(p.id) ?? null),
       evidence: evidence.map((e) => ({
         id: e.id, kind: e.kind, outcome: e.outcome, tested: e.tested, matched: e.matched, newTested: e.newTested, complete: e.complete, statement: e.statement,
         tests: (e.tests as { test: string; outcome: string; detail: string }[]), by: e.kind === 'person' ? 'person' as const : 'silo' as const, createdAt: e.createdAt,
@@ -844,7 +868,7 @@ export async function decideRelationship(deps: OntologyDeps, ctx: Context, patte
     });
     const now = new Date().toISOString();
     const updated = (await relationshipPatternRepo.update(db, p.id, decision === 'confirm'
-      ? { state: 'confirmed', confirmedBy: actor.membershipId, confirmedAt: now, stale: false, staleCause: null, staleAt: null, ...(words === undefined ? {} : { meaning: { words } as never }) }
+      ? { state: 'confirmed', confirmedBy: actor.membershipId, confirmedAt: now, stale: false, staleCause: null, staleAt: null, ...(words === undefined ? {} : { meaning: { ...(p.meaning as object ?? {}), words } as never }) }
       : { state: 'rejected', confirmedBy: null, confirmedAt: null }))!;
     await event(db, updated, {
       from: p.state, to, stale: updated.stale, before: Number(p.confidence), after: Number(updated.confidence), evidenceId: evidence.id,
@@ -856,6 +880,8 @@ export async function decideRelationship(deps: OntologyDeps, ctx: Context, patte
     return { pattern: viewOf(updated, statement), devalidated: decision === 'reject' && (p.state === 'validated' || p.state === 'confirmed') ? updated : undefined };
   });
   if (out.devalidated !== undefined) await tellOwners(deps, ctx, [out.devalidated]);
+  // Stage 7: a person's decision is a label the scorer learns from.
+  await refitScorer(deps, ctx, (p) => patternMeaning(p).established);
   return { pattern: out.pattern };
 }
 

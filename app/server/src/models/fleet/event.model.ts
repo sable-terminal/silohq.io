@@ -29,7 +29,9 @@ export interface Event {
     | 'cell_created'
     | 'cell_placement_closed'
     | 'template_reviewed'
-    | 'template_withdrawn';
+    | 'template_withdrawn'
+    | 'schema_pack_reviewed'
+    | 'schema_pack_withdrawn';
   occurredAt: string;
   releaseId: string | null;
   rolloutId: string | null;
@@ -62,7 +64,9 @@ export interface NewEvent {
     | 'cell_created'
     | 'cell_placement_closed'
     | 'template_reviewed'
-    | 'template_withdrawn';
+    | 'template_withdrawn'
+    | 'schema_pack_reviewed'
+    | 'schema_pack_withdrawn';
   occurredAt: string;
   releaseId?: string | null;
   rolloutId?: string | null;

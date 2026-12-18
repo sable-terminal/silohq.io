@@ -61,8 +61,10 @@ export const linkMeaning = z.object({
   role: z.string(),
   says: z.enum(['target', 'role', 'replacement']),
   replacement: z.enum(['replaced_by', 'replaces']).optional(),
-  authority: z.enum(['declared', 'person', 'names', 'none']),
+  authority: z.enum(['declared', 'person', 'documented', 'names', 'none']),
   words: z.string().nullable(),
+  /** Stage 7: what documentation says the field is (a dictionary's description, a vendor pack's meaning). */
+  documented: z.string().nullable(),
   established: z.boolean(),
 });
 export type LinkMeaningView = z.infer<typeof linkMeaning>;
@@ -123,7 +125,9 @@ export const patternView = z.object({
   /** The independent values tested and matched, each counted once. */
   tested: z.int(),
   matched: z.int(),
-  origin: z.enum(['declared_key', 'person_declared', 'value_overlap', 'naming', 'earlier_inference']),
+  // Stage 7: written (a join already written down: a view, report, query, mapping or dictionary); vendor_pack (a signed
+  // vendor schema pack, from public documentation).
+  origin: z.enum(['declared_key', 'person_declared', 'value_overlap', 'naming', 'earlier_inference', 'written', 'vendor_pack']),
   expectedCardinality: z.enum(['one_to_one', 'one_to_many', 'many_to_many']),
   holder: patternEnd,
   target: patternEnd,
@@ -139,6 +143,11 @@ export const patternView = z.object({
   meaning: linkMeaning,
   /** Stage 6: the target holds the key once per period, followed at each holding record's own date; null where once. */
   asOf: asOfSchema.nullable(),
+  /**
+   * Stage 7: the organisation's scorer's estimate that it is a true link, from what discovery saw before any test. It
+   * orders what is tested; it never decides whether a link is used. Null where not scored.
+   */
+  score: z.number().min(0).max(1).nullable(),
   /**
    * ENG-641: records linked to records of the same kind (a bill of materials: this link and its partner from the same
    * records; or a record's parent of its own kind), measured when the link was last proven; null where it is not one.
@@ -266,6 +275,52 @@ export const decideRelationship = defineContract({
     meaning: z.string().trim().min(1).max(100).optional(),
   }),
   response: z.object({ pattern: patternView }),
+});
+
+// ------------------------------------------------------------------------------- joins already written down (stage 7)
+
+/** What wrote the joins: a view's or report's SQL, an export of query history, an integration's mapping, a data dictionary. */
+export const WRITTEN_KINDS = ['view', 'report', 'query_history', 'integration_mapping', 'dictionary'] as const;
+const writtenEnd = z.strictObject({ connectionId: z.uuid().optional(), object: z.string().trim().min(1).max(500), field: z.string().trim().min(1).max(500) });
+
+/**
+ * Stage 7 (ENG-643; v1.2 item 3, CH-20 to CH-24): joins already written down, given by a person who may propose to the
+ * model. SQL statements are read for their joins and dropped (structure only, never a literal); mappings and a
+ * dictionary's references are joins as given. Each join between two connected objects, one side a key, is a candidate on
+ * the map (origin written), tested against the values before it is used; a dictionary's description saying what a field
+ * refers to documents its links' meaning. A repeat adds evidence, never confidence.
+ */
+export const recordWrittenJoins = defineContract({
+  service: 'ontology', name: 'recordWrittenJoins', method: 'POST', path: '/v1/relationship-map/written', callers: ['gateway'],
+  context: 'organisation', idempotency: 'none',
+  body: z.strictObject({
+    kind: z.enum(WRITTEN_KINDS),
+    /** What it is called where it lives: the report's or view's name, the export's or mapping's. */
+    name: z.string().trim().min(1).max(200),
+    /** The connection its tables are in, where it is one; otherwise each is found among the connected systems by name. */
+    connectionId: z.uuid().optional(),
+    statements: z.array(z.string().max(100_000)).max(1_000).optional(),
+    mappings: z.array(z.strictObject({ from: writtenEnd, to: writtenEnd })).max(2_000).optional(),
+    dictionary: z.array(z.strictObject({
+      object: z.string().trim().min(1).max(500), field: z.string().trim().min(1).max(500),
+      description: z.string().trim().max(500).optional(), references: writtenEnd.optional(),
+    })).max(5_000).optional(),
+  }).refine((b) => (b.statements?.length ?? 0) + (b.mappings?.length ?? 0) + (b.dictionary?.length ?? 0) > 0, 'nothing written down was given'),
+  response: z.object({
+    statements: z.int(),
+    /** Statements that could not be followed: counted, never half-read. */
+    unread: z.int(),
+    joins: z.int(),
+    /** Joins naming a table or column no connected system holds, or more than one does. */
+    unresolved: z.int(),
+    /** Joins between two fields neither of which is a key. */
+    notKeys: z.int(),
+    entered: z.int(),
+    seen: z.int(),
+    documented: z.int(),
+    patterns: z.array(z.object({ id: z.uuid(), holder: patternEnd, target: patternEnd, times: z.int() })),
+  }),
+  maxBodyBytes: 8_000_000,
 });
 
 // ------------------------------------------------------------------------------------------- proven chains (CH-79)

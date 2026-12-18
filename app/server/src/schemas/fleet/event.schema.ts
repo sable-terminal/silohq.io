@@ -8,7 +8,7 @@ import { column } from '../column.schema.ts';
 
 const columns = {
   seq: column.int8(),
-  event: z.enum(['release_built', 'release_signed', 'release_promoted', 'release_expedited', 'rollout_started', 'rollout_gate_failed', 'rollout_rolled_back', 'rollout_completed', 'migration_applied', 'bundle_verified', 'bundle_refused', 'sovereign_release_countersigned', 'change_freeze_set', 'cell_provisioning_needed', 'cell_rebalancing_needed', 'cell_created', 'cell_placement_closed', 'template_reviewed', 'template_withdrawn']),
+  event: z.enum(['release_built', 'release_signed', 'release_promoted', 'release_expedited', 'rollout_started', 'rollout_gate_failed', 'rollout_rolled_back', 'rollout_completed', 'migration_applied', 'bundle_verified', 'bundle_refused', 'sovereign_release_countersigned', 'change_freeze_set', 'cell_provisioning_needed', 'cell_rebalancing_needed', 'cell_created', 'cell_placement_closed', 'template_reviewed', 'template_withdrawn', 'schema_pack_reviewed', 'schema_pack_withdrawn']),
   occurredAt: column.timestamptz(),
   releaseId: column.text().nullable(),
   rolloutId: column.uuid().nullable(),

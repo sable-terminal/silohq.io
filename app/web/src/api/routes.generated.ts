@@ -731,6 +731,7 @@ export const ROUTES = {
   recordCanvasInteraction: { method: 'POST', path: '/api/v1/canvas/interactions', keyed: false, session: 'complete', access: { permission: 'clone.view' }, writes: false },
   recordMyFindingDecision: { method: 'PUT', path: '/api/v1/recognition/my-dispositions/:findingId', keyed: false, session: 'complete', access: 'own', writes: true },
   recordMyUses: { method: 'POST', path: '/api/v1/my-model/uses', keyed: false, session: 'complete', access: 'own', writes: true },
+  recordOntologyWrittenJoins: { method: 'POST', path: '/api/v1/ontology/relationships/written', keyed: false, session: 'complete', access: { permission: 'ontology.propose' }, writes: true },
   recordRecognitionLensDisposition: { method: 'PUT', path: '/api/v1/recognition/lenses/:lensId/dispositions/:findingId', keyed: false, session: 'complete', access: 'own', writes: true },
   recordRenderSelection: { method: 'POST', path: '/api/v1/render/selections', keyed: false, session: 'complete', access: 'own', writes: false },
   recordWorkspaceInteraction: { method: 'POST', path: '/api/v1/workspace/interactions', keyed: false, session: 'complete', access: 'own', writes: false },
@@ -1747,6 +1748,7 @@ export interface Routes {
   recordCanvasInteraction: typeof m8.recordCanvasInteraction;
   recordMyFindingDecision: typeof m23.recordMyFindingDecision;
   recordMyUses: typeof m22.recordMyUses;
+  recordOntologyWrittenJoins: typeof m20.recordOntologyWrittenJoins;
   recordRecognitionLensDisposition: typeof m23.recordRecognitionLensDisposition;
   recordRenderSelection: typeof m8.recordRenderSelection;
   recordWorkspaceInteraction: typeof m39.recordWorkspaceInteraction;

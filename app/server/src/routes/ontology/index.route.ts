@@ -13,7 +13,7 @@ import { listFieldProfiles, profileConnection } from '../../contracts/ontology/p
 import { answerSetupQuestion, listSetupQuestions } from '../../contracts/ontology/setup.contract.ts';
 import {
   decideRelationship, disputeRelationship, getRelationship, listRelationshipChains, listRelationships, markRelationshipsStale, recordRelationshipChains, standRoutes,
-  undoRelationshipChange,
+  undoRelationshipChange, recordWrittenJoins,
 } from '../../contracts/ontology/relationshipMap.contract.ts';
 import { jobWorker } from '../../services/jobs/jobs.service.ts';
 import { relationshipTestsJob } from '../../services/ontology/relationshipMap.service.ts';
@@ -76,6 +76,8 @@ export function createOntologyService(options: {
           route(recordRelationshipChains, c.recordRelationshipChains), route(listRelationshipChains, c.listRelationshipChains),
           route(disputeRelationship, c.disputeRelationship), route(decideRelationship, c.decideRelationship),
           route(undoRelationshipChange, c.undoRelationshipChange), route(markRelationshipsStale, c.markRelationshipsStale),
+          // Stage 7: joins already written down.
+          route(recordWrittenJoins, c.recordWrittenJoins),
         ],
       };
     },

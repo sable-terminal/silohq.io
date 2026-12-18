@@ -43,17 +43,17 @@ export const relationshipPatternRepo = {
    */
   async insertUnlessPresent(db: Queryable, row: Pick<NewRelationshipPattern, 'id' | 'organisationId' | 'holderConnectionId' | 'holderObject' | 'holderField'
     | 'targetConnectionId' | 'targetObject' | 'targetField' | 'expectedCardinality' | 'state' | 'confidence' | 'confidenceMethod' | 'origin'>
-    & { discoveredBy?: string | null; linkTypeId?: string | null; routeId?: string | null; rule?: NewRelationshipPattern['rule'] | undefined }): Promise<RelationshipPattern | undefined> {
+    & { discoveredBy?: string | null; linkTypeId?: string | null; routeId?: string | null; rule?: NewRelationshipPattern['rule'] | undefined; meaning?: NewRelationshipPattern['meaning'] | undefined }): Promise<RelationshipPattern | undefined> {
     // The rule (C.H.A.O.S, ENG-641: how the key compares, exact unless converted or of several fields).
     const { rows } = await db.query(
       `insert into ontology.relationship_patterns (id, organisation_id, holder_connection_id, holder_object, holder_field, target_connection_id,
-         target_object, target_field, expected_cardinality, state, confidence, confidence_method, origin, discovered_by, link_type_id, route_id, rule)
-       values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, coalesce($17::jsonb, '{"compare": "exact"}'::jsonb))
+         target_object, target_field, expected_cardinality, state, confidence, confidence_method, origin, discovered_by, link_type_id, route_id, rule, meaning)
+       values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, coalesce($17::jsonb, '{"compare": "exact"}'::jsonb), $18::jsonb)
        on conflict (organisation_id, holder_connection_id, holder_object, holder_field, target_connection_id, target_object, target_field) do nothing
        returning ${relationshipPatternTable.select}`,
       [row.id, row.organisationId, row.holderConnectionId, row.holderObject, row.holderField, row.targetConnectionId, row.targetObject, row.targetField,
         row.expectedCardinality, row.state, row.confidence, row.confidenceMethod, row.origin, row.discoveredBy ?? null, row.linkTypeId ?? null, row.routeId ?? null,
-        row.rule === undefined ? null : JSON.stringify(row.rule)]);
+        row.rule === undefined ? null : JSON.stringify(row.rule), row.meaning === undefined || row.meaning === null ? null : JSON.stringify(row.meaning)]);
     return rows[0] as RelationshipPattern | undefined;
   },
 
@@ -87,6 +87,15 @@ export const relationshipPatternRepo = {
     return rows as RelationshipPattern[];
   },
 
+  /** Patterns with an outcome: tested and validated or rejected, or decided by a person (stage 7: the scorer's labels). */
+  async decided(db: Queryable, limit: number): Promise<RelationshipPattern[]> {
+    const { rows } = await db.query(
+      `select ${relationshipPatternTable.select} from ontology.relationship_patterns
+        where state in ('validated', 'confirmed', 'rejected') and origin not in ('declared_key', 'person_declared')
+        order by updated_at desc limit $1`, [limit]);
+    return rows as RelationshipPattern[];
+  },
+
   /** The organisation's proven patterns' ends: what a new pattern may be like (CH-72). */
   async provenEnds(db: Queryable, limit: number): Promise<{ targetConnectionId: string; targetObject: string; targetField: string; holderField: string }[]> {
     const { rows } = await db.query(
@@ -100,7 +109,10 @@ export const relationshipPatternRepo = {
     : Promise<(RelationshipPattern & { statement: string | null })[]> {
     const { rows } = await db.query(
       `select ${relationshipPatternTable.select},
-              (select e.statement from ontology.relationship_evidence e where e.pattern_id = p.id order by e.created_at desc, e.id desc limit 1) as statement
+              -- What the latest test or decision found; discovery's word only where there is none (stage 7: a join written
+              -- down adds discovery evidence, which never stands in for what a test found).
+              (select e.statement from ontology.relationship_evidence e where e.pattern_id = p.id
+                order by (e.kind <> 'discovery') desc, e.created_at desc, e.id desc limit 1) as statement
          from ontology.relationship_patterns p
         where ($1::text is null or p.state = $1) and ($2::uuid is null or p.holder_connection_id = $2 or p.target_connection_id = $2)
         order by p.updated_at desc, p.id limit $3`, [filter.state ?? null, filter.connectionId ?? null, limit]);

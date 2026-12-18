@@ -37,7 +37,8 @@ import { keyIdOf, trustedKey, verifyDocument } from '../fleet-control/signing.se
 import type { ConceptTemplateSet } from '../../contracts/fleet-control/conceptTemplates.contract.ts';
 import type { SignatureRecord } from '../../contracts/fleet-control/release.contract.ts';
 import { auditEventMessage } from '../../contracts/audit/auditEvent.contract.ts';
-import { conceptTemplateRepo as cellTemplateRepo } from '../../repos/ontology/index.repo.ts';
+import { conceptTemplateRepo as cellTemplateRepo, schemaPackRepo as cellPackRepo } from '../../repos/ontology/index.repo.ts';
+import type { SchemaPackSet } from '../../contracts/fleet-control/schemaPacks.contract.ts';
 
 export interface CatalogueDeps {
   databases: Databases;
@@ -184,6 +185,38 @@ export function createCatalogue(deps: CatalogueDeps) {
             await cellTemplateRepo.withdraw(db, t.id);
             withdrawn += 1;
             await tell('template_withdrawn', t);
+          } else {
+            unchanged += 1;
+          }
+        }
+        return { installed, withdrawn, unchanged };
+      });
+    },
+
+    /**
+     * Fleet's signed vendor schema pack set (C.H.A.O.S stage 7): Silo's signature verified before any row is written;
+     * each newly reviewed pack installed and each withdrawn one withdrawn. A set seen before changes nothing.
+     */
+    async installSchemaPacks(set: SchemaPackSet, signatures: SignatureRecord[]) {
+      if (deps.releasePublicKey === undefined) {
+        throw new AppError('configuration', 'the catalogue has no release key to verify Fleet\'s set (CATALOGUE_RELEASE_PUBLIC_KEY_FILE)', { code: 'catalogue.release_key_missing' });
+      }
+      verifyDocument('schema_packs', set, signatures, [trustedKey(deps.releasePublicKey, 'release')], ['release']);
+      return asMigrate(async (db) => {
+        let installed = 0;
+        let withdrawn = 0;
+        let unchanged = 0;
+        for (const p of set.packs) {
+          const here = await cellPackRepo.findById(db, p.id);
+          if (here === undefined) {
+            await cellPackRepo.install(db, {
+              id: p.id, vendor: p.vendor, product: p.product, source: p.source, links: p.links, revision: p.revision,
+              authoredBy: p.authoredBy, reviewedBy: p.reviewedBy, reviewedAt: p.reviewedAt, status: p.status,
+            });
+            if (p.status === 'reviewed') installed += 1; else unchanged += 1;
+          } else if (p.status === 'withdrawn' && here.status !== 'withdrawn') {
+            await cellPackRepo.withdraw(db, p.id);
+            withdrawn += 1;
           } else {
             unchanged += 1;
           }

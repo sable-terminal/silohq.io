@@ -24,7 +24,7 @@ export const FLEET_EVENTS = [
   // Spec 6.7 (D207): a cell first seen in service; a cell whose placement closed (its status, or a limit reached).
   'cell_created', 'cell_placement_closed',
   // Spec 22.7 (D210): a concept template reviewed by a second person, or withdrawn.
-  'template_reviewed', 'template_withdrawn',
+  'template_reviewed', 'template_withdrawn', 'schema_pack_reviewed', 'schema_pack_withdrawn',
 ] as const;
 export type FleetEventName = (typeof FLEET_EVENTS)[number];
 

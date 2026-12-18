@@ -63,7 +63,7 @@ import type { Release } from '../../models/fleet/release.model.ts';
 import type { JsonValue } from '../../models/table.model.ts';
 import { cellRepo } from '../../repos/directory/index.repo.ts';
 import {
-  bundleRepo, cellChangePolicyRepo, channelHeadRepo, conceptTemplateRepo, eventRepo, fleetLockRepo, promotionRepo, releaseComponentRepo, releaseRepo, releaseSbomRepo,
+  bundleRepo, cellChangePolicyRepo, channelHeadRepo, conceptTemplateRepo, schemaPackRepo, eventRepo, fleetLockRepo, promotionRepo, releaseComponentRepo, releaseRepo, releaseSbomRepo,
   rolloutRepo, rolloutWaveRepo, verdictRepo,
 } from '../../repos/fleet/index.repo.ts';
 import { canonicalJson } from '../../utils/canonicalJson.util.ts';
@@ -71,6 +71,8 @@ import { AppError, fromDatabaseError } from '../../utils/errors.util.ts';
 import { uuidv7 } from '../../utils/id.util.ts';
 import type { ConceptTemplate } from '../../models/fleet/conceptTemplate.model.ts';
 import type { ConceptTemplateSet, ConceptTemplateView } from '../../contracts/fleet-control/conceptTemplates.contract.ts';
+import type { PackInput, PackLink, SchemaPackSet, SchemaPackView } from '../../contracts/fleet-control/schemaPacks.contract.ts';
+import type { SchemaPack } from '../../models/fleet/schemaPack.model.ts';
 import { z } from 'zod';
 import type { ArtefactStore } from './artefactStore.service.ts';
 import { readFile } from 'node:fs/promises';
@@ -151,6 +153,12 @@ export interface DesiredRelease {
   notice: ChangeNotice | null;
 }
 
+const packViewOf = (p: SchemaPack): SchemaPackView => ({
+  id: p.id, vendor: p.vendor, product: p.product, source: p.source, links: p.links as PackLink[], revision: p.revision, status: p.status,
+  authoredBy: p.authoredBy, reviewedBy: p.reviewedBy, reviewedAt: p.reviewedAt === null ? null : new Date(p.reviewedAt).toISOString(),
+  withdrawnAt: p.withdrawnAt === null ? null : new Date(p.withdrawnAt).toISOString(),
+});
+
 const templateViewOf = (t: ConceptTemplate): ConceptTemplateView => ({
   id: t.id, name: t.name, fieldNames: t.fieldNames, revision: t.revision, status: t.status, authoredBy: t.authoredBy,
   reviewedBy: t.reviewedBy, reviewedAt: t.reviewedAt === null ? null : new Date(t.reviewedAt).toISOString(),
@@ -194,6 +202,16 @@ export interface Fleet {
   listTemplates(): Promise<ConceptTemplateView[]>;
   /** Every reviewed and withdrawn template, signed for the cells. */
   templateSet(): Promise<{ set: ConceptTemplateSet; signatures: SignatureRecord[]; digest: string }>;
+  /**
+   * Vendor schema packs (C.H.A.O.S stage 7): from a vendor's public documentation, authored by Silo staff, readable once
+   * a second person reviews them, withdrawn never deleted.
+   */
+  authorPack(input: PackInput & { operatorId: string }): Promise<SchemaPackView>;
+  reviewPack(packId: string, reviewerId: string): Promise<SchemaPackView>;
+  withdrawPack(packId: string, operatorId: string): Promise<SchemaPackView>;
+  listPacks(): Promise<SchemaPackView[]>;
+  /** Every reviewed and withdrawn pack, signed for the cells. */
+  packSet(): Promise<{ set: SchemaPackSet; signatures: SignatureRecord[]; digest: string }>;
   loadBundle(dir: string, input: { operatorId: string; approverId: string; channel: Channel; cellId: string })
     : Promise<{ bundleId: string; releaseId: string; files: number; bytes: number; promotionId: string }>;
 }
@@ -929,6 +947,59 @@ export async function createFleet(deps: FleetDeps): Promise<Fleet> {
         templates: rows.map((r) => ({ ...templateViewOf(r), status: r.status as 'reviewed' | 'withdrawn' })),
       };
       return { set, signatures: [await signDocument(signer, 'templates', set)], digest: documentDigest(set) };
+    },
+
+    async authorPack(input) {
+      const at = new Date(now()).toISOString();
+      // A change to a reviewed pack is a withdrawal and a new pack with a fresh review.
+      const row = await change(async (db) => schemaPackRepo.insert(db, {
+        id: uuidv7(), vendor: input.vendor.trim(), product: input.product.trim(), source: input.source.trim(), links: input.links as never,
+        authoredBy: input.operatorId, createdAt: at,
+      })).catch((error: unknown) => {
+        if (fromDatabaseError(error).details['sqlstate'] === '23505') {
+          throw new AppError('conflict', 'a live pack already covers that product', { code: 'fleet.pack_taken' });
+        }
+        throw error;
+      });
+      return packViewOf(row);
+    },
+
+    async reviewPack(packId, reviewerId) {
+      return packViewOf(await change(async (db) => {
+        const p = await schemaPackRepo.findById(db, packId);
+        if (p === undefined) throw new AppError('not_found', 'no such pack', { code: 'fleet.pack_unknown' });
+        if (p.status !== 'draft') throw new AppError('conflict', `the pack is ${p.status}`, { code: 'fleet.pack_not_draft' });
+        if (p.authoredBy === reviewerId) throw new AppError('forbidden', 'a pack is reviewed by someone other than its author', { code: 'fleet.two_person' });
+        const reviewed = (await schemaPackRepo.update(db, packId, { status: 'reviewed', reviewedBy: reviewerId, reviewedAt: new Date(now()).toISOString() }))!;
+        await recordEvent(db, 'schema_pack_reviewed', { operatorId: reviewerId, detail: { pack_id: packId, revision: p.revision, author: p.authoredBy, links: (p.links as unknown[]).length } });
+        return reviewed;
+      }));
+    },
+
+    async withdrawPack(packId, operatorId) {
+      return packViewOf(await change(async (db) => {
+        const p = await schemaPackRepo.findById(db, packId);
+        if (p === undefined) throw new AppError('not_found', 'no such pack', { code: 'fleet.pack_unknown' });
+        if (p.status === 'withdrawn') return p;
+        const withdrawn = (await schemaPackRepo.update(db, packId, { status: 'withdrawn', withdrawnBy: operatorId, withdrawnAt: new Date(now()).toISOString() }))!;
+        if (p.status === 'reviewed') await recordEvent(db, 'schema_pack_withdrawn', { operatorId, detail: { pack_id: packId, revision: p.revision } });
+        return withdrawn;
+      }));
+    },
+
+    async listPacks() {
+      return (await read((db) => schemaPackRepo.listAll(db))).map(packViewOf);
+    },
+
+    async packSet() {
+      const rows = await read((db) => schemaPackRepo.listForCells(db));
+      // Sorted by id and stamped by the newest change: the same set always signs the same.
+      const generatedAt = rows.reduce((latest, r) => (r.updatedAt > latest ? r.updatedAt : latest), '1970-01-01T00:00:00.000Z');
+      const set: SchemaPackSet = {
+        schema: 'silo.schema_packs.v1', generatedAt: new Date(generatedAt).toISOString(),
+        packs: rows.map((r) => ({ ...packViewOf(r), status: r.status as 'reviewed' | 'withdrawn' })),
+      };
+      return { set, signatures: [await signDocument(signer, 'schema_packs', set)], digest: documentDigest(set) };
     },
 
     async loadBundle(dir, input) {

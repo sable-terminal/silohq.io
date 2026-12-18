@@ -11,6 +11,7 @@
 
 import { z } from 'zod';
 import { conceptTemplateSet } from '../fleet-control/conceptTemplates.contract.ts';
+import { schemaPackSet } from '../fleet-control/schemaPacks.contract.ts';
 import { signatureRecord } from '../fleet-control/release.contract.ts';
 import { connectorSchema } from '../../schemas/connect/connector.schema.ts';
 import { defineContract } from '../endpoint.contract.ts';
@@ -138,6 +139,18 @@ export const installCatalogueRelease = defineContract({
  * withdraws each one Fleet withdrew, telling every organisation (template_reviewed,
  * template_withdrawn): it is the one thing every tenant of the cell shares.
  */
+/**
+ * Vendor schema packs (C.H.A.O.S stage 7): the cell's Fleet agent hands the catalogue Fleet's signed set; the catalogue
+ * verifies Silo's signature, then installs each newly reviewed pack and withdraws each one Fleet withdrew.
+ */
+export const installSchemaPacks = defineContract({
+  service: 'catalogue', name: 'installSchemaPacks', method: 'POST', path: '/v1/schema-packs', callers: ['fleet-control'],
+  context: 'none', idempotency: 'none',
+  body: z.strictObject({ set: schemaPackSet, signatures: z.array(signatureRecord).min(1).max(4) }),
+  response: z.object({ installed: z.int().min(0), withdrawn: z.int().min(0), unchanged: z.int().min(0) }),
+  maxBodyBytes: 8 * 1024 * 1024,
+});
+
 export const installConceptTemplates = defineContract({
   service: 'catalogue', name: 'installConceptTemplates', method: 'POST', path: '/v1/concept-templates', callers: ['fleet-control'],
   context: 'none', idempotency: 'none',

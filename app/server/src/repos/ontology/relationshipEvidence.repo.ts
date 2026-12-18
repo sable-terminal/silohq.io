@@ -33,6 +33,15 @@ export const relationshipEvidenceRepo = {
   },
 
   /** The pattern's evidence, latest first. */
+  /** Each pattern's first discovery evidence: what discovery saw before any test (stage 7: the scorer's features). */
+  async firstDiscoveries(db: Queryable, patternIds: readonly string[]): Promise<{ patternId: string; tested: number; matched: number }[]> {
+    if (patternIds.length === 0) return [];
+    const { rows } = await db.query(
+      `select distinct on (pattern_id) pattern_id as "patternId", tested, matched from ontology.relationship_evidence
+        where pattern_id = any($1::uuid[]) and kind = 'discovery' order by pattern_id, created_at, id`, [patternIds]);
+    return rows as { patternId: string; tested: number; matched: number }[];
+  },
+
   async forPattern(db: Queryable, patternId: string, limit: number): Promise<RelationshipEvidence[]> {
     const { rows } = await db.query(
       `select ${relationshipEvidenceTable.select} from ontology.relationship_evidence where pattern_id = $1 order by created_at desc, id desc limit $2`,

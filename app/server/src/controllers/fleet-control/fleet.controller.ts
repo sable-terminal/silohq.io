@@ -10,6 +10,7 @@ import type { readRelease, registerRelease } from '../../contracts/fleet-control
 import type { putReleaseSbom, putReleaseVex, readReleaseFindings, syncAdvisories } from '../../contracts/fleet-control/sbom.contract.ts';
 import type { listCellEvents, listFleetEvents, reportMigrationApplied, verifyFleetEvents } from '../../contracts/fleet-control/events.contract.ts';
 import type { getConceptTemplateSet } from '../../contracts/fleet-control/conceptTemplates.contract.ts';
+import type { getSchemaPackSet } from '../../contracts/fleet-control/schemaPacks.contract.ts';
 import type {
   approvePromotion, desiredRelease, haltRollout, putCellChangePolicy, readChannel, readPromotion, readRollout, reportVerdict, requestPromotion,
 } from '../../contracts/fleet-control/rollout.contract.ts';
@@ -59,6 +60,7 @@ export function fleetController(fleet: Fleet, selfCell: string): {
   verifyFleetEvents: RouteHandlers<typeof verifyFleetEvents>;
   listCellEvents: RouteHandlers<typeof listCellEvents>;
   getConceptTemplateSet: RouteHandlers<typeof getConceptTemplateSet>;
+  getSchemaPackSet: RouteHandlers<typeof getSchemaPackSet>;
   reportMigrationApplied: RouteHandlers<typeof reportMigrationApplied>;
   haltRollout: RouteHandlers<typeof haltRollout>;
   readRollout: RouteHandlers<typeof readRollout>;
@@ -105,6 +107,7 @@ export function fleetController(fleet: Fleet, selfCell: string): {
     },
     verifyFleetEvents: { handle: () => fleet.verifyEvents() },
     getConceptTemplateSet: { handle: () => fleet.templateSet() },
+    getSchemaPackSet: { handle: () => fleet.packSet() },
     listCellEvents: {
       handle: (input, ctx) => {
         ownCell(ctx, input.params.cellId);

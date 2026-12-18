@@ -12,7 +12,11 @@ import type { Queryable } from '../../infra/postgres.infra.ts';
 import { connectionRepo, connectorManifestRepo } from '../../repos/connect/index.repo.ts';
 import { AppError } from '../../utils/errors.util.ts';
 
-export interface SourceField { name: string; type: FieldType; nullable: boolean }
+export interface SourceField {
+  name: string; type: FieldType; nullable: boolean;
+  /** SQL: the column it reads, where not its name (stage 7: a join written in SQL names columns). */
+  column?: string | undefined;
+}
 export interface SourceRelationship { field: string; targetObject: string; targetField: string; kind: 'foreign_key' | 'reference' | 'parent' }
 export interface SourceObject {
   name: string;
@@ -22,6 +26,8 @@ export interface SourceObject {
   uniqueKeys?: string[][] | undefined;
   fields: SourceField[];
   relationships: SourceRelationship[];
+  /** SQL: the table it reads (stage 7: a join written in SQL names tables). */
+  table?: { schema: string | null; table: string } | undefined;
 }
 export interface SourceSchema {
   connectionId: string;
@@ -57,8 +63,9 @@ export function createSourceSchemas(db: Queryable) {
         connectionId, connectionName: connection.name, connectorVersion: parsed.data.identity.version,
         objects: parsed.data.objects.map((o) => ({
           name: o.name, label: o.label, identifier: o.identifier, uniqueKeys: o.uniqueKeys ?? [],
-          fields: o.fields.map((f) => ({ name: f.name, type: f.type, nullable: f.nullable })),
+          fields: o.fields.map((f) => ({ name: f.name, type: f.type, nullable: f.nullable, ...(f.column === undefined ? {} : { column: f.column }) })),
           relationships: o.relationships,
+          ...(o.source.kind === 'sql' ? { table: { schema: o.source.schema ?? null, table: o.source.table } } : {}),
         })),
       };
       known.set(connectionId, schema);

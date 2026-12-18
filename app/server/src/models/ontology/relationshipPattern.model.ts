@@ -28,7 +28,14 @@ export interface RelationshipPattern {
   confidenceMethod: 'containment_beta_v1' | 'declared' | 'person';
   tested: number;
   matched: number;
-  origin: 'declared_key' | 'person_declared' | 'value_overlap' | 'naming' | 'earlier_inference';
+  origin:
+    | 'declared_key'
+    | 'person_declared'
+    | 'value_overlap'
+    | 'naming'
+    | 'earlier_inference'
+    | 'written'
+    | 'vendor_pack';
   discoveredBy: string | null;
   linkTypeId: string | null;
   routeId: string | null;
@@ -62,7 +69,14 @@ export interface NewRelationshipPattern {
   confidenceMethod: 'containment_beta_v1' | 'declared' | 'person';
   tested?: number;
   matched?: number;
-  origin: 'declared_key' | 'person_declared' | 'value_overlap' | 'naming' | 'earlier_inference';
+  origin:
+    | 'declared_key'
+    | 'person_declared'
+    | 'value_overlap'
+    | 'naming'
+    | 'earlier_inference'
+    | 'written'
+    | 'vendor_pack';
   discoveredBy?: string | null;
   linkTypeId?: string | null;
   routeId?: string | null;

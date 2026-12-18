@@ -590,6 +590,12 @@ async function main(): Promise<void> {
     const u = await understanding(silo, rendering, new Map(connected.map((c) => [c.system, c.connectionId])));
     console.log(`  understood: types ${u.types.made}/${u.types.of}, joins inside ${u.joins.inside.found}/${u.joins.inside.of}, across ${u.joins.across.found}/${u.joins.across.of}, titles ${u.titles.readable}/${u.titles.of}, dates ${u.dates.found}/${u.dates.of}, money ${u.money.found}/${u.money.of}, flags ${u.flags.found}/${u.flags.of}`);
 
+    // Stage 7 (ENG-643): the joins the company's own reports already write, given to Silo as a person would.
+    if (BENCH.written !== undefined) {
+      const written = await silo.must('written joins', 'POST', '/v1/ontology/relationships/written', { kind: 'report', name: BENCH.written.name, statements: BENCH.written.statements });
+      console.log(`  a report's joins given: ${written.joins} read, ${written.entered} new, ${written.seen} already found, ${written.unresolved} naming no table, ${written.notKeys} between two non-keys`);
+      // The new ones are queued for the background tests by Silo itself, and waited for with the rest below.
+    }
     // C.H.A.O.S (ENG-640): where each link found stands on the map, against the true joins, before and now.
     const map = await mapOf(silo, rendering, new Map(connected.map((c) => [c.system, c.connectionId])));
     console.log(`  the map: ${map.patterns} patterns; used as fact before (D408) ${map.before.trueAccepted} true, ${map.before.shortcuts} between holders of one key, ${map.before.wrongAccepted} wrong; now ${map.now.trueAccepted} true, ${map.now.shortcuts} between holders of one key, ${map.now.wrongAccepted} wrong, ${map.now.wrongRejected} wrong rejected, ${map.now.trueRejected} right rejected, ${map.now.heldTrue ?? 0} true and ${map.now.heldWrong ?? 0} wrong waiting for a person's word, ${map.now.untested} untested`);

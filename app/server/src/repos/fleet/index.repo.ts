@@ -18,5 +18,6 @@ export * from './releaseSbom.repo.ts';
 export * from './rollout.repo.ts';
 export * from './rolloutWave.repo.ts';
 export * from './sbomCheck.repo.ts';
+export * from './schemaPack.repo.ts';
 export * from './verdict.repo.ts';
 export * from './vexStatement.repo.ts';

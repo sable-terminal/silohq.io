@@ -346,6 +346,14 @@ export const undoOntologyRelationshipChange = definePublicRoute({
   call: (input) => ({ params: input.params }), reply: (output) => output,
 });
 
+/** Stage 7: joins already written down, given by a person who may propose to the model. */
+export const recordOntologyWrittenJoins = definePublicRoute({
+  name: 'recordOntologyWrittenJoins', method: 'POST', path: '/ontology/relationships/written', session: 'complete',
+  permission: { permission: 'ontology.propose' },
+  body: rm.recordWrittenJoins.body, response: rm.recordWrittenJoins.response, forwards: rm.recordWrittenJoins,
+  call: (input) => ({ body: input.body }), reply: (output) => output,
+});
+
 export const ONTOLOGY_ROUTES = [
   runOntologyObjectSet,
   setOntologyFieldAlias, removeOntologyFieldAlias, listOntologyFieldAliases,
@@ -358,5 +366,5 @@ export const ONTOLOGY_ROUTES = [
   deprecateOntologyElement, retireOntologyElement, openOntologyRollback, saveOntologyObjectSet, listOntologyObjectSets, readOntologyObjectSet,
   archiveOntologyObjectSet,
   listOntologyRelationships, readOntologyRelationship, disputeOntologyRelationship, decideOntologyRelationship, undoOntologyRelationshipChange,
-  listOntologyRelationshipChains,
+  listOntologyRelationshipChains, recordOntologyWrittenJoins,
 ] as const;

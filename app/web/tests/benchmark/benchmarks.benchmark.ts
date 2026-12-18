@@ -7,7 +7,7 @@
 import { brackenridge, BAD_METER_LOT, type Water } from './brackenridgeCompany.benchmark.ts';
 import { BRACKENRIDGE_QUESTIONS } from './brackenridgeQuestions.benchmark.ts';
 import { renderBrackenridge } from './brackenridgeRenderings.benchmark.ts';
-import { renderTarnwick, TARNWICK_TRAPS, type Trap } from './tarnwickCompany.benchmark.ts';
+import { renderTarnwick, TARNWICK_REPORT, TARNWICK_TRAPS, type Trap } from './tarnwickCompany.benchmark.ts';
 import { harrowgate, type Company } from './company.benchmark.ts';
 import { QUESTIONS, type Question } from './questions.benchmark.ts';
 import { render, type Ref, type Rendering, type RenderingName, type SystemKey } from './renderings.benchmark.ts';
@@ -33,6 +33,8 @@ export interface Benchmark {
   planted: Planted[];
   /** Links planted to fool discovery (ENG-640), each reported with where it stands on the map. */
   traps?: Trap[];
+  /** Stage 7: a report's SQL the company's own work already holds, given to Silo after connecting (its joins written down). */
+  written?: { name: string; statements: string[] };
 }
 
 const shown = (ref: Ref) => (r: Rendering) => r.shows(ref).at(-1)!;
@@ -92,6 +94,7 @@ const TARNWICK: Benchmark = {
   questions: () => [],
   planted: [],
   traps: TARNWICK_TRAPS,
+  written: TARNWICK_REPORT,
 };
 
 export const BENCHMARKS: Record<string, Benchmark> = { harrowgate: HARROWGATE, brackenridge: BRACKENRIDGE, tarnwick: TARNWICK };

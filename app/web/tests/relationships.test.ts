@@ -4,7 +4,7 @@
 import assert from 'node:assert/strict';
 import { describe, test } from 'node:test';
 import { linksFollowed } from '../src/results/links.result.ts';
-import { asOfWords, chainWords, checkedOf, hierarchyWords, keyedElsewhere, keyFieldsOf, keyWrittenAs, meaningWords, type Chain, type Pattern } from '../src/views/ontology/relationshipWords.view.ts';
+import { asOfWords, chainWords, checkedOf, FOUND_WORDS, hierarchyWords, keyedElsewhere, keyFieldsOf, keyWrittenAs, meaningWords, rowsOfJoins, scoreWords, type Chain, type Pattern } from '../src/views/ontology/relationshipWords.view.ts';
 
 const pattern = (over: Partial<Pattern> = {}): Pattern => ({
   id: '01a00000-0000-7000-8000-000000000001', state: 'inferred', stale: false, staleCause: null, confidence: 0.1, tested: 0, matched: 0,
@@ -12,7 +12,7 @@ const pattern = (over: Partial<Pattern> = {}): Pattern => ({
   holder: { connectionId: '01a00000-0000-7000-8000-0000000000a1', object: 'batches', field: 'part_ref' },
   target: { connectionId: '01a00000-0000-7000-8000-0000000000a2', object: 'parts', field: 'part_number' },
   linkTypeId: null, routeId: null, keyTransform: null, extraKeyFields: null, keyConditions: null, hierarchy: null, validatedAt: null, confirmedAt: null, statement: null, updatedAt: '2026-12-17T10:00:00Z',
-  meaning: { role: 'part', says: 'target', authority: 'names', words: null, established: true }, asOf: null, ...over,
+  meaning: { role: 'part', says: 'target', authority: 'names', words: null, documented: null, established: true }, asOf: null, score: null, ...over,
 });
 
 describe('how a found link stands', () => {
@@ -93,15 +93,15 @@ describe('the links an answer followed', () => {
 
 describe('what a link means, and when it holds (stage 6, ENG-642)', () => {
   test('a link named for what it refers to, one named for something else, one in a person\'s words', () => {
-    assert.equal(meaningWords(pattern({ meaning: { role: 'installed part', says: 'target', authority: 'names', words: null, established: true }, holder: { connectionId: '01a00000-0000-7000-8000-0000000000a1', object: 'batches', field: 'installed_part' } })),
+    assert.equal(meaningWords(pattern({ meaning: { role: 'installed part', says: 'target', authority: 'names', words: null, documented: null, established: true }, holder: { connectionId: '01a00000-0000-7000-8000-0000000000a1', object: 'batches', field: 'installed_part' } })),
       'Each batch names its installed part in installed_part, as the field\'s name says.');
     const station = pattern({
-      state: 'validated', validatedAt: '2026-12-18T10:00:00Z', meaning: { role: 'station', says: 'role', authority: 'none', words: null, established: false },
+      state: 'validated', validatedAt: '2026-12-18T10:00:00Z', meaning: { role: 'station', says: 'role', authority: 'none', words: null, documented: null, established: false },
       holder: { connectionId: '01a00000-0000-7000-8000-0000000000a1', object: 'batches', field: 'station' }, target: { connectionId: '01a00000-0000-7000-8000-0000000000a2', object: 'stores', field: 'store_code' },
     });
     assert.equal(checkedOf(station).label, 'Needs a person\'s word', 'its values hold, but it is not used');
     assert.match(meaningWords(station), /^Every value checked is a store's key, but station is named "station", and nothing says what it names is a store\. Answers do not use it until/);
-    assert.equal(meaningWords(pattern({ state: 'confirmed', meaning: { role: 'the supplier that made it', says: 'role', authority: 'person', words: 'the supplier that made it', established: true } })),
+    assert.equal(meaningWords(pattern({ state: 'confirmed', meaning: { role: 'the supplier that made it', says: 'role', authority: 'person', words: 'the supplier that made it', documented: null, established: true } })),
       'In a person\'s words: the supplier that made it.');
   });
 
@@ -109,7 +109,7 @@ describe('what a link means, and when it holds (stage 6, ENG-642)', () => {
     assert.equal(asOfWords(pattern({ asOf: { holderTime: 'made_on', from: 'effective_from', to: 'effective_to' }, target: { connectionId: '01a00000-0000-7000-8000-0000000000a2', object: 'revisions', field: 'part_number' } })),
       'revisions holds each key once per period, from effective_from to effective_to. Silo joins each batch to the one in effect on its made_on, never the latest by default.');
     assert.equal(asOfWords(pattern()), null);
-    assert.equal(hierarchyWords(pattern({ hierarchy: { via: 'self', partnerField: null, levels: 3, deeper: false, cycles: 0, records: 12, whole: true }, meaning: { role: 'superseded by', says: 'replacement', replacement: 'replaced_by', authority: 'names', words: null, established: true } })),
+    assert.equal(hierarchyWords(pattern({ hierarchy: { via: 'self', partnerField: null, levels: 3, deeper: false, cycles: 0, records: 12, whole: true }, meaning: { role: 'superseded by', says: 'replacement', replacement: 'replaced_by', authority: 'names', words: null, documented: null, established: true } })),
       'One parts record replacing another: up to 3 in a row.');
   });
 
@@ -124,5 +124,25 @@ describe('what a link means, and when it holds (stage 6, ENG-642)', () => {
     } as never, { link: (id: string) => (id === 'l1' ? 'revision installed' : 'part installed') });
     assert.match(followed[0]!.words, /It is the installed part, as the field's name says\. Followed at each record's made_on, to the record in effect then; for 1 record none was in effect then, so that is unknown and nothing is shown$/);
     assert.match(followed[1]!.words, /2 of the 3 records reached changed after the record naming them \(by updated_at\), and their system keeps no history: they are shown as they are now$/);
+  });
+});
+
+describe('discovered from everything (stage 7, ENG-643)', () => {
+  test('a documented meaning, and the scorer\'s estimate said as what it is for', () => {
+    assert.equal(meaningWords(pattern({ meaning: { role: 'manufacturer', says: 'role', authority: 'documented', words: null, documented: 'the supplier that made the asset', established: true } })),
+      'Documented: the supplier that made the asset.');
+    assert.match(scoreWords(pattern({ score: 0.874 }))!, /^Silo's estimate before checking: 87% likely a true link\. It decides what Silo checks first, never what answers use\.$/);
+    assert.equal(scoreWords(pattern()), null);
+    assert.equal(FOUND_WORDS['written'], 'Written down');
+  });
+
+  test('rows of joins pasted from a spreadsheet: a heading skipped, tabs or commas, a line that does not read counted', () => {
+    const read = rowsOfJoins('table,field,refers to table,refers to field,description\norders,customer_id,customers,id,the customer who placed it\nassets\tmaker\tsuppliers\tsupplier_code\nbroken\nlines,note,,,a free-text note');
+    assert.deepEqual(read.rows, [
+      { from: { object: 'orders', field: 'customer_id' }, to: { object: 'customers', field: 'id' }, description: 'the customer who placed it' },
+      { from: { object: 'assets', field: 'maker' }, to: { object: 'suppliers', field: 'supplier_code' } },
+      { from: { object: 'lines', field: 'note' }, description: 'a free-text note' },
+    ]);
+    assert.equal(read.unread, 1);
   });
 });

@@ -17,5 +17,6 @@ export * from './releaseSbom.model.ts';
 export * from './rollout.model.ts';
 export * from './rolloutWave.model.ts';
 export * from './sbomCheck.model.ts';
+export * from './schemaPack.model.ts';
 export * from './verdict.model.ts';
 export * from './vexStatement.model.ts';

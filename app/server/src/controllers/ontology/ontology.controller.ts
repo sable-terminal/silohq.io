@@ -12,9 +12,10 @@ import type { ElementKind } from '../../contracts/ontology/proposal.contract.ts'
 import type { answerSetupQuestion as answerContract, listSetupQuestions as listContract } from '../../contracts/ontology/setup.contract.ts';
 import type {
   decideRelationship, disputeRelationship, getRelationship, listRelationshipChains, listRelationships, markRelationshipsStale, recordRelationshipChains, standRoutes,
-  undoRelationshipChange,
+  undoRelationshipChange, recordWrittenJoins,
 } from '../../contracts/ontology/relationshipMap.contract.ts';
 import * as relationships from '../../services/ontology/relationshipMap.service.ts';
+import * as written from '../../services/ontology/writtenJoins.service.ts';
 import { answerSetupQuestion, listSetupQuestions } from '../../services/ontology/setup.service.ts';
 import type { deprecateElement, openRollback, retireElement, retireOwnTypes } from '../../contracts/ontology/lifecycle.contract.ts';
 import type { listFieldProfiles, profileConnection as profileContract } from '../../contracts/ontology/profile.contract.ts';
@@ -208,6 +209,9 @@ export function ontologyController(deps: OntologyDeps) {
     undoRelationshipChange: {
       handle: ({ params }, ctx) => relationships.undoRelationshipChange(deps, ctx, params.patternId),
     } satisfies RouteHandlers<typeof undoRelationshipChange>,
+    recordWrittenJoins: {
+      handle: ({ body }, ctx) => written.recordWrittenJoins(deps, ctx, body),
+    } satisfies RouteHandlers<typeof recordWrittenJoins>,
     markRelationshipsStale: {
       handle: ({ body }, ctx) => relationships.markRelationshipsStale(deps, ctx, body),
     } satisfies RouteHandlers<typeof markRelationshipsStale>,

@@ -68,6 +68,10 @@ export interface AcrossFinding {
    * drop. In this process's memory only, like every value here.
    */
   observed: { value: string; held: boolean }[];
+  /** Stage 7: a finding from the fingerprint index carries its fingerprints in place of values (it never read them). */
+  observedFingerprints?: { fingerprint: string; held: boolean }[] | undefined;
+  /** The key version those fingerprints were made under. */
+  fingerprintKeyVersionId?: string | undefined;
 }
 
 const KEYABLE = new Set(['string', 'integer']);
@@ -76,10 +80,20 @@ export { affinity };
 
 /** The judgement on one holder field against one key (pure): its counts and confidence, or undefined where it is no link. */
 export function judgeAcross(values: readonly string[], keys: ReadonlySet<string>, named: boolean): { contained: number; distinct: number; confidence: number } | undefined {
-  const distinct = values.length;
-  if (distinct === 0 || keys.size === 0) return undefined;
-  const contained = values.filter((v) => keys.has(v)).length;
-  if (values.every((v) => /^-?\d+$/.test(v)) && !named) return undefined;
+  if (values.length === 0 || keys.size === 0) return undefined;
+  return judgeCounts(values.filter((v) => keys.has(v)).length, values.length, named,
+    values.every((v) => /^-?\d+$/.test(v)), values.length >= 2 && values.every((v) => v.length >= 3 && /[A-Za-z]/.test(v)));
+}
+
+/**
+ * The same judgement from counts (pure; stage 7, ENG-643): how many of a field's distinct values are keys, of how many,
+ * whether its name says it refers to them, whether its values are all whole numbers, and whether they are all distinctive
+ * codes. What the fingerprint index gives, never the values themselves.
+ */
+export function judgeCounts(contained: number, distinct: number, named: boolean, integers: boolean, distinctive: boolean)
+  : { contained: number; distinct: number; confidence: number } | undefined {
+  if (distinct === 0) return undefined;
+  if (integers && !named) return undefined;
   const round = (n: number) => Math.round(Math.min(0.99, n) * 10_000) / 10_000;
   // Credible from the values alone: enough of them, nearly all keys.
   const probability = distinct >= MIN_DISTINCT ? probabilityAbove(MIN_CONTAINMENT, contained, distinct) : 0;
@@ -87,7 +101,6 @@ export function judgeAcross(values: readonly string[], keys: ReadonlySet<string>
   // Too few to be credible alone: every one a key, and either named for it or distinctive codes (left for a person).
   if (contained !== distinct) return undefined;
   if (named) return { contained, distinct, confidence: AFFINITY_CONFIDENCE };
-  const distinctive = distinct >= 2 && values.every((v) => v.length >= 3 && /[A-Za-z]/.test(v));
   return distinctive ? { contained, distinct, confidence: SMALL_SET_CONFIDENCE } : undefined;
 }
 

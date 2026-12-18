@@ -21,7 +21,9 @@ import { formatNumber, plural } from '../../utils/format.util.ts';
 import { HOW } from '../connect/meanings.view.ts';
 import { mapOf, type LinkRow } from './twinMap.view.ts';
 import { RelationshipPanel } from './relationship.view.tsx';
-import { chainWords, checkedOf, keyFieldsOf, type Pattern } from './relationshipWords.view.ts';
+import { chainWords, checkedOf, FOUND_WORDS, keyFieldsOf, type Pattern } from './relationshipWords.view.ts';
+import { WrittenJoinsDialog } from './writtenJoins.view.tsx';
+import { Button } from '../../components/button.component.tsx';
 import styles from './ontology.view.module.css';
 
 /** How many setup questions wait on a person for one system, with the way to them. */
@@ -42,6 +44,8 @@ export function OrganisationUnderstanding() {
   const [opened, setOpened] = useState<{ id: string; title: string } | undefined>(undefined);
   const nameOf = useConnectionNames();
   const [acrossOnly, setAcrossOnly] = useState(true);
+  // Stage 7: joins already written down, given by a person.
+  const [writing, setWriting] = useState(false);
   const map = useMemo(() => (ontology.data === undefined ? undefined : mapOf(ontology.data)), [ontology.data]);
   const page = (body: React.ReactNode) => (
     <Page title="What Silo understands" crumbs={[{ label: 'Organisation model' }]}
@@ -94,7 +98,10 @@ export function OrganisationUnderstanding() {
         ]} />
       </Section>
       <Section title="How the systems connect" description="Each link Silo follows, by the key one record holds of another, and how Silo knows it."
-        actions={<Checkbox label="Only across systems" checked={acrossOnly} onChange={(e) => setAcrossOnly(e.target.checked)} />}>
+        actions={<span className={styles.row}>
+          <Checkbox label="Only across systems" checked={acrossOnly} onChange={(e) => setAcrossOnly(e.target.checked)} />
+          <Button onClick={() => setWriting(true)}>Add joins written down</Button>
+        </span>}>
         {shown.length === 0 ? <p className={styles.muted}>{acrossOnly ? 'No link across systems yet: Silo looks for them from the values when a system is connected.' : 'No links yet.'}</p> : (
           <DataTable label="Links" rows={shown} rowKey={(l) => l.id} columns={[
             { id: 'from', header: 'From', primary: true, sortValue: (l) => l.from.pluralName,
@@ -112,6 +119,7 @@ export function OrganisationUnderstanding() {
           <DataTable label="Links found" rows={unfollowed} rowKey={(p) => p.id} columns={[
             { id: 'by', header: 'By', primary: true, cell: (p) => <span className={styles.mono}>{keyFieldsOf(p).holder} → {keyFieldsOf(p).target}</span> },
             { id: 'systems', header: 'Systems', cell: (p) => <span className={styles.muted}>{nameOf(p.holder.connectionId)} → {nameOf(p.target.connectionId)}</span> },
+            { id: 'found', header: 'How found', width: 'md', sortValue: (p) => FOUND_WORDS[p.origin] ?? p.origin, cell: (p) => <span className={styles.muted}>{FOUND_WORDS[p.origin] ?? p.origin}</span> },
             { id: 'checked', header: 'Checked against the data', width: 'md', sortValue: (p) => checkedOf(p).label, cell: (p) => (
               <button type="button" className={styles.linkButton} onClick={() => setOpened({ id: p.id, title: `${p.holder.object} → ${p.target.object}` })}>
                 <Badge tone={checkedOf(p).tone} title={checkedOf(p).detail}>{checkedOf(p).label}</Badge>
@@ -131,6 +139,7 @@ export function OrganisationUnderstanding() {
         </Section>
       ) : null}
       <RelationshipPanel patternId={opened?.id} title={opened?.title ?? ''} onClose={() => setOpened(undefined)} />
+      <WrittenJoinsDialog open={writing} onClose={() => setWriting(false)} />
       {map.islands.length > 0 ? (
         <Section title="Linked to nothing" description="Nothing can be followed from these to anything else yet. A link can be declared on the type, or found when the system that holds its key is connected.">
           <ul className={styles.plainList}>

@@ -7696,6 +7696,38 @@ create policy reviewed_only on ontology.concept_templates for select using (stat
 
 grant select on ontology.concept_templates to silo_app, silo_report;
 
+-- Vendor schema packs (C.H.A.O.S stage 7, ENG-643): how a vendor's product joins its own tables, written by Silo staff
+-- from the vendor's public documentation (never a customer's data), reviewed by a second person, signed by Fleet and
+-- installed here by the catalogue. Where a connection holds a pack's tables, its links are candidates on the map
+-- (origin vendor_pack), their meaning documented; the values still prove each one. Global per cell; written only by Fleet.
+create table ontology.schema_packs (
+  id          uuid primary key,
+  vendor      text not null check (length(btrim(vendor)) between 1 and 200),
+  product     text not null check (length(btrim(product)) between 1 and 200),
+  -- The public documentation it was written from: a title or address, never a customer's.
+  source      text not null check (length(btrim(source)) between 1 and 500),
+  -- [{from: {object, field}, to: {object, field}, meaning}]: the holder's field, the key it holds, what it is.
+  links       jsonb not null check (jsonb_typeof(links) = 'array' and jsonb_array_length(links) between 1 and 500),
+  revision    integer not null default 1 check (revision >= 1),
+  authored_by uuid not null,
+  reviewed_by uuid,
+  reviewed_at timestamptz,
+  status      text not null check (status in ('reviewed', 'withdrawn')),
+  created_at  timestamptz not null default now(),
+  updated_at  timestamptz not null default now(),
+  check (status <> 'reviewed' or (reviewed_by is not null and reviewed_at is not null and reviewed_by <> authored_by))
+);
+comment on table ontology.schema_packs is
+  'C.H.A.O.S stage 7: vendor schema packs from public documentation, reviewed and signed by Silo (Fleet), installed by the catalogue. Global per cell.';
+select platform.add_updated_at_trigger('ontology.schema_packs');
+create trigger schema_packs_no_truncate before truncate on ontology.schema_packs
+  for each statement execute function platform.reject_ledger_change();
+-- Tenant requests see reviewed rows only; silo_migrate (Fleet, through the catalogue) writes.
+alter table ontology.schema_packs enable row level security;
+alter table ontology.schema_packs force row level security;
+create policy reviewed_only on ontology.schema_packs for select using (status = 'reviewed');
+grant select on ontology.schema_packs to silo_app, silo_report;
+
 -- ===========================================================================
 -- Branches, ontology versions, proposals (spec 25.1, 25.3, 25.4)
 -- ===========================================================================
@@ -8675,7 +8707,8 @@ create table ontology.relationship_patterns (
   target_field           text not null check (length(target_field) between 1 and 500),
   -- How values are compared (CH-09). Stage 1 compares exactly, after trimming spaces.
   rule                   jsonb not null default '{"compare": "exact"}' check (jsonb_typeof(rule) = 'object'),
-  -- What it means, beyond what its names say (stage 6, ENG-642): a person's own words for it, given when they confirmed it.
+  -- What it means, beyond what its names say (stage 6, ENG-642): a person's own words for it, given when they confirmed
+  -- it; what documentation says it is (stage 7: a dictionary's description, a vendor pack's meaning).
   meaning                jsonb check (meaning is null or jsonb_typeof(meaning) = 'object'),
   expected_cardinality   text not null check (expected_cardinality in ('one_to_one', 'one_to_many', 'many_to_many')),
   state                  text not null check (state in ('discovered', 'inferred', 'validated', 'confirmed', 'rejected')),
@@ -8688,7 +8721,8 @@ create table ontology.relationship_patterns (
   tested                 integer not null default 0 check (tested >= 0),
   matched                integer not null default 0 check (matched >= 0 and matched <= tested),
   -- How it was found (provenance). earlier_inference: a link inferred before C.H.A.O.S (D408, D75), held as inferred (D441).
-  origin                 text not null check (origin in ('declared_key', 'person_declared', 'value_overlap', 'naming', 'earlier_inference')),
+  -- written: a join already written down (a view, report, query, mapping or dictionary; stage 7); vendor_pack: a signed vendor schema pack.
+  origin                 text not null check (origin in ('declared_key', 'person_declared', 'value_overlap', 'naming', 'earlier_inference', 'written', 'vendor_pack')),
   discovered_by          uuid,
   -- The ontology route that lets questions follow it, once there is one.
   link_type_id           uuid,
@@ -8843,6 +8877,73 @@ select platform.enable_tenant_rls('ontology.relationship_chains');
 
 grant select, insert, update (uses, last_proven_at, multiplies) on ontology.relationship_chains to silo_app;
 grant select on ontology.relationship_chains to silo_report;
+
+-- Fingerprint-indexed discovery (C.H.A.O.S stage 7, ENG-643): each field that may hold or be a key, its distinct values
+-- read once (bounded) and kept only as fingerprints: the first 8 bytes of the organisation's keyed hash (purpose
+-- relationship_evidence, the evidence's own scheme), never a value. A field's containment in every key of every system is
+-- then one query, past D408's bound on the systems and objects one derivation reads. Replaced whole when a connection is
+-- indexed again; rows under an older key version are not matched against newer ones.
+-- The candidate scorer per organisation (C.H.A.O.S stage 7, ENG-643; v1.2 item 5): the base fitted offline on synthetic
+-- companies only (linkScorerBase.service.ts), moved by this organisation's own independent labels (the engine's verdicts
+-- and people's decisions, one per link), never by its own predictions or another organisation's. It orders tests; it
+-- never decides a link's use. Versioned: each fit a new version, what it was fitted on and how it fits them kept.
+create table ontology.relationship_scorers (
+  organisation_id        uuid primary key references iam.organisations (id),
+  version                integer not null check (version >= 1),
+  base_version           text not null check (length(base_version) between 1 and 50),
+  -- The weights, in the base's feature order.
+  weights                jsonb not null check (jsonb_typeof(weights) = 'array'),
+  -- The labels it was fitted on: true, wrong, and how it fits them (counts and scores only).
+  fit                    jsonb not null check (jsonb_typeof(fit) = 'object'),
+  fitted_at              timestamptz not null default now()
+);
+comment on table ontology.relationship_scorers is
+  'C.H.A.O.S stage 7: each organisation''s candidate scorer, the synthetic base moved by its own independent labels; orders tests, never decides use.';
+select platform.enable_tenant_rls('ontology.relationship_scorers');
+grant select, insert, update on ontology.relationship_scorers to silo_app;
+grant select on ontology.relationship_scorers to silo_report;
+
+create table ontology.field_fingerprint_sets (
+  organisation_id        uuid not null references iam.organisations (id),
+  connection_id          uuid not null,
+  source_object          text not null check (length(source_object) between 1 and 500),
+  field                  text not null check (length(field) between 1 and 500),
+  -- A key of its object: its identifier, a field it declares unique, or one profiled with every value different.
+  is_key                 boolean not null,
+  -- The distinct values fingerprinted, and whether they were every distinct value read.
+  distinct_count         integer not null check (distinct_count >= 0),
+  whole                  boolean not null,
+  -- What D408's judgement needs besides counts: all whole numbers; all distinctive codes (three or more characters with a letter).
+  integers               boolean not null,
+  distinctive            boolean not null,
+  hmac_key_version_id    uuid not null,
+  indexed_at             timestamptz not null default now(),
+  primary key (organisation_id, connection_id, source_object, field)
+);
+comment on table ontology.field_fingerprint_sets is
+  'C.H.A.O.S stage 7 (ENG-643): the fields whose distinct values are indexed as fingerprints, with counts and flags only; never a value.';
+select platform.enable_tenant_rls('ontology.field_fingerprint_sets');
+grant select, insert, delete on ontology.field_fingerprint_sets to silo_app;
+grant select on ontology.field_fingerprint_sets to silo_report;
+
+create table ontology.field_fingerprints (
+  organisation_id        uuid not null references iam.organisations (id),
+  connection_id          uuid not null,
+  source_object          text not null,
+  field                  text not null,
+  -- The first 8 bytes of the keyed hash, as a signed integer.
+  fingerprint            bigint not null,
+  is_key                 boolean not null,
+  primary key (organisation_id, connection_id, source_object, field, fingerprint),
+  foreign key (organisation_id, connection_id, source_object, field)
+    references ontology.field_fingerprint_sets (organisation_id, connection_id, source_object, field) on delete cascade
+);
+comment on table ontology.field_fingerprints is
+  'C.H.A.O.S stage 7 (ENG-643): one row per fingerprint of a field''s distinct values (keyed hash, 8 bytes); never a value.';
+create index field_fingerprints_keys on ontology.field_fingerprints (organisation_id, fingerprint) where is_key;
+select platform.enable_tenant_rls('ontology.field_fingerprints');
+grant select, insert, delete on ontology.field_fingerprints to silo_app;
+grant select on ontology.field_fingerprints to silo_report;
 
 -- Invariant (CH-12, invariant 4): a score never validates. A pattern is validated only by a passing test of its own,
 -- and rejected only by a failing test or a person; confirmed by a person unless declared. Deferred to commit, so the

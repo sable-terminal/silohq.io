@@ -559,6 +559,35 @@ create unique index concept_templates_live_name on fleet.concept_templates (lowe
 grant select, insert, update on fleet.concept_templates to fleet_writer;
 grant select on fleet.concept_templates to directory_reader;
 
+-- Vendor schema packs (C.H.A.O.S stage 7, ENG-643): how a vendor's product joins its own tables, from its public
+-- documentation; authored by Silo staff, reviewed by a second person, distributed to every cell as a signed set.
+create table fleet.schema_packs (
+  id           uuid primary key,
+  vendor       text not null check (length(btrim(vendor)) between 1 and 200),
+  product      text not null check (length(btrim(product)) between 1 and 200),
+  source       text not null check (length(btrim(source)) between 1 and 500),
+  links        jsonb not null check (jsonb_typeof(links) = 'array' and jsonb_array_length(links) between 1 and 500),
+  revision     integer not null default 1 check (revision >= 1),
+  authored_by  uuid not null,
+  reviewed_by  uuid,
+  reviewed_at  timestamptz,
+  withdrawn_by uuid,
+  withdrawn_at timestamptz,
+  status       text not null default 'draft' check (status in ('draft', 'reviewed', 'withdrawn')),
+  created_at   timestamptz not null default now(),
+  updated_at   timestamptz not null default now(),
+  check (reviewed_by is null or reviewed_by <> authored_by),
+  check ((reviewed_by is null) = (reviewed_at is null)),
+  check (status = 'draft' or reviewed_by is not null or status = 'withdrawn'),
+  check ((withdrawn_by is null) = (withdrawn_at is null)),
+  check ((status = 'withdrawn') = (withdrawn_at is not null))
+);
+comment on table fleet.schema_packs is
+  'C.H.A.O.S stage 7: vendor schema packs from public documentation, reviewed by a second person, distributed to every cell as a signed set.';
+create unique index schema_packs_live on fleet.schema_packs (lower(vendor), lower(product)) where status in ('draft', 'reviewed');
+grant select, insert, update on fleet.schema_packs to fleet_writer;
+grant select on fleet.schema_packs to directory_reader;
+
 -- Fleet's own events (spec 11.6), appended in the transaction that made the change, under
 -- fleet-control's lock, so they have one order. Each hash covers the previous event's hash
 -- and this event's content: an event altered, removed or put out of order breaks the chain.
@@ -571,7 +600,7 @@ create table fleet.events (
                   -- Spec 6.3 (D203): a residency's open cells near their limits; a cell's tenants past them.
                   'cell_provisioning_needed', 'cell_rebalancing_needed', 'cell_created', 'cell_placement_closed',
                   -- Spec 22.7 (D210): a concept template reviewed by a second person, or withdrawn.
-                  'template_reviewed', 'template_withdrawn')),
+                  'template_reviewed', 'template_withdrawn', 'schema_pack_reviewed', 'schema_pack_withdrawn')),
   occurred_at   timestamptz not null,
   release_id    text,
   rollout_id    uuid,

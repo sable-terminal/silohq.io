@@ -111,6 +111,8 @@ export function meaningWords(pattern: Pick<Pattern, 'meaning' | 'holder' | 'targ
   const target = thing(pattern.target.object);
   if (m.words !== null) return `In a person's words: ${m.words}.`;
   if (m.authority === 'declared') return 'The system declares what it is.';
+  // Stage 7: documentation says what it is (a data dictionary, or a vendor's documentation in a signed pack).
+  if (m.authority === 'documented') return `Documented: ${m.documented ?? ''}`.trim().replace(/([^.])$/, '$1.');
   if (m.says === 'replacement') {
     return m.replacement === 'replaced_by' ? `Each ${holder} names the ${target} that replaced it, as the field's name says.` : `Each ${holder} names the ${target} it replaced, as the field's name says.`;
   }
@@ -125,4 +127,38 @@ export function asOfWords(pattern: Pick<Pattern, 'asOf' | 'holder' | 'target'>):
   if (a === null || a === undefined) return null;
   return `${pattern.target.object} holds each key once per period, from ${a.from}${a.to === undefined ? '' : ` to ${a.to}`}. `
     + `Silo joins each ${thing(pattern.holder.object)} to the one in effect on its ${a.holderTime}, never the latest by default.`;
+}
+
+/** How a found link came onto the map (stage 7), in a few words (pure). */
+export const FOUND_WORDS: Record<string, string> = {
+  value_overlap: 'Found in the values', naming: 'Matched by name', earlier_inference: 'Found before checks began',
+  written: 'Written down', vendor_pack: 'Vendor documentation', declared_key: 'Declared by the system', person_declared: 'Declared by a person',
+};
+
+/** The scorer's estimate, in words that say what it is for (pure); null where there is none. */
+export function scoreWords(pattern: Pick<Pattern, 'score' | 'state'>): string | null {
+  if (pattern.score === null || pattern.score === undefined) return null;
+  return `Silo's estimate before checking: ${Math.round(pattern.score * 100)}% likely a true link. It decides what Silo checks first, never what answers use.`;
+}
+
+/**
+ * Rows of joins written in a table (stage 7), as a person pastes them from a spreadsheet (pure): each line the table and
+ * field holding the key, then the table and field it refers to, and for a dictionary a description; commas or tabs.
+ * A first line naming the columns is skipped. Lines that do not read are counted.
+ */
+export function rowsOfJoins(text: string): { rows: { from: { object: string; field: string }; to?: { object: string; field: string }; description?: string }[]; unread: number } {
+  const rows: { from: { object: string; field: string }; to?: { object: string; field: string }; description?: string }[] = [];
+  let unread = 0;
+  for (const [i, line] of text.split(/\r?\n/).entries()) {
+    if (line.trim() === '') continue;
+    const cells = line.split(line.includes('\t') ? '\t' : ',').map((c) => c.trim().replace(/^"|"$/g, ''));
+    if (i === 0 && /table|object/i.test(cells[0] ?? '') && /field|column/i.test(cells[1] ?? '')) continue;
+    const [a, b, c, d, ...rest] = cells;
+    if (a === undefined || b === undefined || a === '' || b === '') { unread += 1; continue; }
+    const to = c !== undefined && c !== '' && d !== undefined && d !== '' ? { object: c, field: d } : undefined;
+    const description = rest.join(', ').trim();
+    if (to === undefined && description === '') { unread += 1; continue; }
+    rows.push({ from: { object: a, field: b }, ...(to === undefined ? {} : { to }), ...(description === '' ? {} : { description }) });
+  }
+  return { rows, unread };
 }

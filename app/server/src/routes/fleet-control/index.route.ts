@@ -17,6 +17,7 @@ import { readRelease, registerRelease } from '../../contracts/fleet-control/rele
 import { putReleaseSbom, putReleaseVex, readReleaseFindings, syncAdvisories } from '../../contracts/fleet-control/sbom.contract.ts';
 import { listCellEvents, listFleetEvents, reportMigrationApplied, verifyFleetEvents } from '../../contracts/fleet-control/events.contract.ts';
 import { getConceptTemplateSet } from '../../contracts/fleet-control/conceptTemplates.contract.ts';
+import { getSchemaPackSet } from '../../contracts/fleet-control/schemaPacks.contract.ts';
 import {
   approvePromotion, desiredRelease, haltRollout, putCellChangePolicy, readChannel, readPromotion, readRollout, reportVerdict, requestPromotion,
 } from '../../contracts/fleet-control/rollout.contract.ts';
@@ -165,7 +166,7 @@ export function createFleetService(options: FleetServiceOptions = {}): ServiceDe
           route(listFleetEvents, handlers.listFleetEvents),
           route(verifyFleetEvents, handlers.verifyFleetEvents),
           route(listCellEvents, handlers.listCellEvents),
-          route(getConceptTemplateSet, handlers.getConceptTemplateSet),
+          route(getConceptTemplateSet, handlers.getConceptTemplateSet), route(getSchemaPackSet, handlers.getSchemaPackSet),
           route(reportMigrationApplied, handlers.reportMigrationApplied),
           route(haltRollout, handlers.haltRollout),
           route(readRollout, handlers.readRollout),

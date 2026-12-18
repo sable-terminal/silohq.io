@@ -28,7 +28,7 @@ import type { VersionView } from '../../contracts/ontology/manifest.contract.ts'
 import type { DecisionView, ProposalView } from '../../contracts/ontology/proposal.contract.ts';
 import { inTransaction } from '../../infra/postgres.infra.ts';
 import {
-  conceptTemplateRepo, contributingObjectRepo, fieldAliasRepo, fieldProfileRepo, linkTypeRepo, objectTypeRepo, ontologyBranchRepo, ontologyProposalRepo,
+  conceptTemplateRepo, contributingObjectRepo, fieldAliasRepo, fieldFingerprintSetRepo, fieldProfileRepo, linkTypeRepo, objectTypeRepo, ontologyBranchRepo, ontologyProposalRepo,
 } from '../../repos/ontology/index.repo.ts';
 import { siloRepo } from '../../repos/siloes/index.repo.ts';
 import { personalSourceRepo } from '../../repos/workspace/index.repo.ts';
@@ -39,6 +39,11 @@ import { acting, allowed, demand, mainBranch, person, recordEvent, type Context,
 import { resolveLinkType, resolveObjectType } from './elements.service.ts';
 import { findLinksAcross, type AcrossFinding } from './linksAcross.service.ts';
 import { WHEN_NAMES } from '../../utils/effective.util.ts';
+import { findIndexed, indexConnection, mergeFindings } from './fingerprintIndex.service.ts';
+import { applySchemaPacks } from './schemaPacks.service.ts';
+
+/** Objects of other systems indexed in one derivation, at most (the rest on the next): D408's own bound on object reads. */
+const MAX_INDEXED_OBJECTS = 120;
 import { recordDiscovered, type Discovered } from './relationshipMap.service.ts';
 import { readMeanings, type Meaning } from './meanings.service.ts';
 import { findOverlaps, joined, type OverlapFinding } from './overlap.service.ts';
@@ -375,7 +380,8 @@ function acrossDecisions(findings: readonly AcrossFinding[], source: SourceSchem
       // The evidence's detail is at most 300 characters (proposal.contract.ts): long system and field names are cut there.
       evidence: [{ source: 'overlap' as const, detail: (`${f.contained} of ${f.distinct} distinct ${held}${across ? ` in ${f.holder.system}` : ''} are `
         + `${f.target.object} ${key}${across ? ` in ${f.target.system}` : ''}${f.transform === undefined ? '' : ` once converted (${transformShape(f.transform)})`}${f.affinity ? ', and the field is named for it' : ''}. `
-        + (across ? 'Inferred from the values: no system declares a key into another.' : 'Inferred from the values: the system declares no key between them.')).slice(0, 300) }],
+        + (across ? 'Inferred from the values: no system declares a key into another.' : 'Inferred from the values: the system declares no key between them.')
+        + (f.observedFingerprints === undefined ? '' : ' Found by the fingerprint index.')).slice(0, 300) }],
       status: 'undecided' as const, definition,
     }];
   });
@@ -425,17 +431,19 @@ export async function startDerivation(deps: OntologyDeps, ctx: Context, connecti
       for (const t of content.objectTypes.filter((x) => x.status === 'active')) {
         for (const c of t.contributingObjects) if (c.connectionId !== connectionId) fed.set(c.connectionId, (fed.get(c.connectionId) ?? new Set()).add(c.sourceObject));
       }
-      const others: SourceSchema[] = [];
-      for (const [id, objects] of [...fed].slice(0, MAX_SYSTEMS_ACROSS)) {
+      // D408 reads at most MAX_SYSTEMS_ACROSS other systems; the fingerprint index (stage 7) reaches every one.
+      const everyOther: SourceSchema[] = [];
+      for (const [id, objects] of fed) {
         try {
           const schema = await schemas.of(id);
-          others.push({ ...schema, objects: schema.objects.filter((o) => objects.has(o.name)) });
+          everyOther.push({ ...schema, objects: schema.objects.filter((o) => objects.has(o.name)) });
         } catch {
           // A connection whose manifest cannot be read gives nothing.
         }
       }
+      const others = everyOther.slice(0, MAX_SYSTEMS_ACROSS);
       const profiles = new Map<string, Map<string, Map<string, ProfileView>>>();
-      for (const id of [connectionId, ...others.map((o) => o.connectionId)]) {
+      for (const id of [connectionId, ...everyOther.map((o) => o.connectionId)]) {
         const byObject = new Map<string, Map<string, ProfileView>>();
         for (const p of (await fieldProfileRepo.latestForConnection(db, id)).map(profileView)) {
           if (!byObject.has(p.sourceObject)) byObject.set(p.sourceObject, new Map());
@@ -443,9 +451,29 @@ export async function startDerivation(deps: OntologyDeps, ctx: Context, connecti
         }
         profiles.set(id, byObject);
       }
-      return { source: await schemas.of(connectionId), others, profiles };
+      const indexed = new Set((await fieldFingerprintSetRepo.indexedConnections(db)).map((x) => x.connectionId));
+      return { source: await schemas.of(connectionId), others, everyOther, profiles, fed, indexed };
     }, { readOnly: true });
-    return findLinksAcross(deps, ctx, read.source, read.others, read.profiles, options.only);
+    const d408 = await findLinksAcross(deps, ctx, read.source, read.others, read.profiles, options.only);
+    // Stage 7 (ENG-643): the fingerprint index. This connection indexed afresh, and each other system not yet indexed
+    // (connected before the index, or past D408's bound), then every key of every indexed system compared in one query.
+    // Best effort: what the index cannot do leaves D408's findings as they are.
+    try {
+      await indexConnection(deps, ctx, read.source, read.profiles.get(connectionId) ?? new Map());
+      let objectsIndexed = 0;
+      for (const other of read.everyOther) {
+        if (read.indexed.has(other.connectionId) || objectsIndexed >= MAX_INDEXED_OBJECTS) continue;
+        objectsIndexed += other.objects.length;
+        await indexConnection(deps, ctx, other, read.profiles.get(other.connectionId) ?? new Map());
+      }
+      const typed = (id: string, object: string) => id === connectionId || read.fed.get(id)?.has(object) === true;
+      const found = (await findIndexed(deps, ctx, connectionId, [read.source, ...read.everyOther], typed))
+        .filter((f) => options.only === undefined || [f.holder, f.target].some((p) => p.connectionId === connectionId && options.only!.includes(p.object)));
+      return mergeFindings(d408, found);
+    } catch (error) {
+      deps.logger.failure('the fingerprint index could not be used', error, { event: 'ontology.fingerprint_index_failed', resourceType: 'connection', resourceId: connectionId });
+      return d408;
+    }
   })();
   const derived = await inTransaction(deps.databases.pool('control'), ctx.request, async (db) => {
     const source = await createSourceSchemas(db).of(connectionId);
@@ -531,14 +559,18 @@ export async function startDerivation(deps: OntologyDeps, ctx: Context, connecti
       statement: (f.extra === undefined ? `${f.contained} of ${f.distinct} distinct ${f.holder.object}.${f.holder.field} values are ${f.target.object}.${f.target.field} keys`
         : `${f.contained} of ${f.distinct} distinct (${[f.holder.field, ...f.extra.map((e) => e.holderField)].join(', ')}) pairs in ${f.holder.object} are (${[f.target.field, ...f.extra.map((e) => e.targetField)].join(', ')}) keys of ${f.target.object}`)
         + (f.transform === undefined ? '' : `, once converted (${transformShape(f.transform)})`)
-        + (f.asOf === undefined ? '' : `, one record each per period, at each record's ${f.asOf.holderTime}`),
+        + (f.asOf === undefined ? '' : `, one record each per period, at each record's ${f.asOf.holderTime}`)
+        + (f.observedFingerprints === undefined ? '' : ' (found by the fingerprint index)'),
       values: f.observed,
+      ...(f.observedFingerprints === undefined ? {} : { fingerprints: { keyVersionId: f.fingerprintKeyVersionId!, observed: f.observedFingerprints } }),
       ...(f.transform === undefined ? {} : { transform: f.transform }),
       ...(f.extra === undefined ? {} : { extraKeyFields: f.extra.map((e) => ({ foreignKeyField: e.holderField, referencedField: e.targetField })) }),
       ...(f.asOf === undefined ? {} : { asOf: f.asOf }),
     })),
     ...derived.named,
   ]);
+  // Stage 7: the vendor schema packs this connection's tables are in.
+  await applySchemaPacks(deps, ctx, connectionId);
   // Tested in the background once the system's types are applied (versioning.service.ts, mergeProposal; CH-23).
   return derived.view;
 }

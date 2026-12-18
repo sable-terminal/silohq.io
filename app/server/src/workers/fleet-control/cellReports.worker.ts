@@ -24,6 +24,7 @@ export function cellReportsWorker(options: { reports: CellReports; intervalMs: n
           ['incidents', () => options.reports.copyIncidents(correlationId)],
           ['redactions', () => options.reports.copyRedactions(correlationId)],
           ['templates', () => options.reports.carryTemplates(correlationId)],
+          ['packs', () => options.reports.carryPacks(correlationId)],
         ];
         for (const [name, part] of parts) {
           await part().catch((error: unknown) => {

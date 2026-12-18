@@ -30,7 +30,7 @@ const columns = {
   confidenceMethod: z.enum(['containment_beta_v1', 'declared', 'person']),
   tested: column.int4({ gte: 0 }),
   matched: column.int4(),
-  origin: z.enum(['declared_key', 'person_declared', 'value_overlap', 'naming', 'earlier_inference']),
+  origin: z.enum(['declared_key', 'person_declared', 'value_overlap', 'naming', 'earlier_inference', 'written', 'vendor_pack']),
   discoveredBy: column.uuid().nullable(),
   linkTypeId: column.uuid().nullable(),
   routeId: column.uuid().nullable(),

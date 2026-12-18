@@ -3,7 +3,7 @@
 // catalogue's migration login (CATALOGUE_DATABASE_URL), acting as silo_migrate.
 
 import {
-  browseCatalogue, getConnectorShare, getConnectorSharing, installCatalogueRelease, installConceptTemplates, setConnectorSharing, shareConnector, withdrawConnectorShare,
+  browseCatalogue, getConnectorShare, getConnectorSharing, installCatalogueRelease, installConceptTemplates, installSchemaPacks, setConnectorSharing, shareConnector, withdrawConnectorShare,
 } from '../../contracts/catalogue/catalogue.contract.ts';
 import { catalogueController } from '../../controllers/catalogue/catalogue.controller.ts';
 import { route } from '../../infra/http.infra.ts';
@@ -24,7 +24,7 @@ export const service = defineService({
     const c = catalogueController(catalogue);
     return {
       routes: [
-        route(browseCatalogue, c.browse), route(installCatalogueRelease, c.install), route(installConceptTemplates, c.installTemplates),
+        route(browseCatalogue, c.browse), route(installCatalogueRelease, c.install), route(installConceptTemplates, c.installTemplates), route(installSchemaPacks, c.installPacks),
         route(shareConnector, c.share), route(getConnectorShare, c.shareOf), route(withdrawConnectorShare, c.withdrawShare),
         route(getConnectorSharing, c.sharing), route(setConnectorSharing, c.setSharing),
       ],

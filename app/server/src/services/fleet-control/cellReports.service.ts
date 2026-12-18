@@ -25,7 +25,8 @@ import { registerCell } from '../../contracts/directory/registration.contract.ts
 import { cellConnectionCount } from '../../contracts/connect-registry/connection.contract.ts';
 import { listCellEvents } from '../../contracts/fleet-control/events.contract.ts';
 import { getConceptTemplateSet } from '../../contracts/fleet-control/conceptTemplates.contract.ts';
-import { installConceptTemplates } from '../../contracts/catalogue/catalogue.contract.ts';
+import { installConceptTemplates, installSchemaPacks } from '../../contracts/catalogue/catalogue.contract.ts';
+import { getSchemaPackSet } from '../../contracts/fleet-control/schemaPacks.contract.ts';
 import { putCellChangePolicy } from '../../contracts/fleet-control/rollout.contract.ts';
 import { listChangePoliciesForFleet } from '../../contracts/policy/changePolicy.contract.ts';
 import { readStatus, reportCellStatus, STATUS_COMPONENTS, type COMPONENT_STATES } from '../../contracts/status/status.contract.ts';
@@ -79,6 +80,8 @@ export function createCellReports(deps: {
   };
   /** The concept template set last installed in this cell, by digest. */
   let templatesDigest: string | undefined;
+  /** The vendor schema pack set last installed in this cell, by digest. */
+  let packsDigest: string | undefined;
   /** Redactions each process had counted per organisation when last carried to audit. */
   const redactionsSeen = new Map<string, number>();
   /** What each process had answered at the last status report, so each report judges what came since. */
@@ -213,6 +216,18 @@ export function createCellReports(deps: {
       if (signed.digest === templatesDigest) return undefined;
       const out = await deps.services.call(installConceptTemplates, { body: { set: signed.set, signatures: signed.signatures } }, { correlationId });
       templatesDigest = signed.digest;
+      return { installed: out.installed, withdrawn: out.withdrawn };
+    },
+
+    /**
+     * Fleet's reviewed vendor schema pack set (C.H.A.O.S stage 7), into the cell's catalogue when it has changed; the
+     * catalogue verifies Silo's signature before writing. Every cell, sovereign too: packs are public knowledge.
+     */
+    async carryPacks(correlationId: string): Promise<{ installed: number; withdrawn: number } | undefined> {
+      const signed = await deps.services.call(getSchemaPackSet, {}, { correlationId });
+      if (signed.digest === packsDigest) return undefined;
+      const out = await deps.services.call(installSchemaPacks, { body: { set: signed.set, signatures: signed.signatures } }, { correlationId });
+      packsDigest = signed.digest;
       return { installed: out.installed, withdrawn: out.withdrawn };
     },
 

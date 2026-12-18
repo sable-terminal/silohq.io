@@ -18,6 +18,8 @@ export const SIGNED_DOCUMENTS = {
   bundle: 'silo.bundle.v1',
   /** The reviewed concept template set (22.7; D210), installed by each cell's catalogue. */
   templates: 'silo.concept_templates.v1',
+  /** The reviewed vendor schema pack set (C.H.A.O.S stage 7), installed by each cell's catalogue. */
+  schema_packs: 'silo.schema_packs.v1',
 } as const;
 
 export type SignedDocument = keyof typeof SIGNED_DOCUMENTS;

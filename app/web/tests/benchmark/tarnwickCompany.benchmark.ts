@@ -46,7 +46,23 @@ export const TARNWICK_TRAPS: Trap[] = [
   { trap: 'The part fitted beside the part planned: two true links to parts, each its own meaning', from: ['mes', 'batches', 'fitted_part'], to: ['plm', 'parts', 'part_number'], real: true, expect: 'validated' },
   { trap: 'A tool\'s maker holding supplier codes: true, but named for a maker', from: ['mes', 'tools', 'maker'], to: ['purchasing', 'suppliers', 'supplier_id'], real: true, expect: 'validated, needs a person\'s word' },
   { trap: 'Part revisions, each in effect for a period: a batch\'s at the day it was made', from: ['mes', 'batches', 'part_no'], to: ['plm', 'revisions', 'part_number'], real: true, expect: 'validated, at a date' },
+  // Stage 7 (ENG-643): a report already written joins a batch's production line to the stores, wrongly: written down, then
+  // rejected by the values. (Joined to a field of whole numbers, as a batch's bay is, a wrong join is left unproven
+  // instead: whole numbers not named for what they refer to could match by chance.)
+  { trap: 'A report joining a batch\'s production line to the stores, wrongly', from: ['mes', 'batches', 'line'], to: ['plm', 'stores', 'store_code'], real: false, expect: 'rejected' },
 ];
+
+/**
+ * Stage 7: a report the company's own work already holds, its SQL given to Silo after connecting. One join is right
+ * (a purchase line's part) and one is wrong (a batch's production line is no store): written down is never proven.
+ */
+export const TARNWICK_REPORT = {
+  name: 'Weekly parts and stores',
+  statements: [
+    'select p.name, sum(l.qty) from lines l join parts p on p.part_number = l.part_no group by p.name',
+    'select s.description, count(*) from batches b join stores s on s.store_code = b.line where b.made_on >= \'2026-01-01\' group by s.description',
+  ],
+};
 
 const SITES_OF = ['NORTH', 'SOUTH', 'EAST', 'WEST'];
 const FAMILIES = ['Brackets', 'Housings', 'Shafts', 'Covers', 'Seals', 'Fasteners', 'Spacers', 'Plates', 'Clips', 'Guards', 'Bushes', 'Mounts'];
