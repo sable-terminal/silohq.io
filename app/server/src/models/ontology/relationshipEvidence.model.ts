@@ -27,6 +27,7 @@ export interface RelationshipEvidence {
   hmacKeyVersionId: string | null;
   membershipId: string | null;
   servicePrincipalId: string | null;
+  markingIds: string[];
   createdAt: string;
 }
 
@@ -51,6 +52,7 @@ export interface NewRelationshipEvidence {
   hmacKeyVersionId?: string | null;
   membershipId?: string | null;
   servicePrincipalId?: string | null;
+  markingIds?: string[];
   createdAt?: string;
 }
 
@@ -79,6 +81,7 @@ export const relationshipEvidenceTable: TableSpec<RelationshipEvidence> = {
     hmacKeyVersionId: '"hmac_key_version_id"',
     membershipId: '"membership_id"',
     servicePrincipalId: '"service_principal_id"',
+    markingIds: '"marking_ids"',
     createdAt: '"created_at"',
   },
   json: ['tests', 'scope'],
@@ -102,6 +105,7 @@ export const relationshipEvidenceTable: TableSpec<RelationshipEvidence> = {
     '"hmac_key_version_id" as "hmacKeyVersionId"',
     '"membership_id" as "membershipId"',
     '"service_principal_id" as "servicePrincipalId"',
+    '"marking_ids" as "markingIds"',
     '"created_at" as "createdAt"',
   ].join(', '),
 };

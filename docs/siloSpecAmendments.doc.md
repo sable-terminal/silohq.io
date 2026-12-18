@@ -1361,6 +1361,14 @@ C.H.A.O.S full specification and its Confluence engineering record); the design 
   - Links something depends on are tested before anyone asks.
   - A reference, by a link proven as fact, to a record that does not exist is a finding; an unproven link raises
     nothing, and a source that does not answer is never a finding.
+- **Stage 9 (ENG-645; CH-15 to 17, CH-90 to 95)**: wherever the data lives.
+  - A link on the map is shown only to someone who may read both its systems and every field it names. What its
+    evidence found is shown only where those fields are shown plainly and the reader holds every marking on its
+    evidence. Others are counted, never named.
+  - Evidence keeps the markings on what it read, as they were when it was made, and the pattern gathers them.
+  - Where what Silo may read in a system changes, the proof is out of scope and the link is tested again.
+  - The Warehouse may answer across a found link only from a copy of a time from which the link has stood unbroken.
+  - Copies count once in the scorer's labels.
 - **Thresholds**: D408's (90% of the values keys, with 0.9 credibility, from ten or more values; a few values all keys
   and named or distinctive), configurable; the specification leaves final values open until measured.
 

@@ -27,6 +27,19 @@ export function checkedOf(pattern: Pattern | undefined): { label: string; tone: 
   }
 }
 
+/**
+ * Stage 9 (ENG-645): links on the map not shown to this person, in words (pure); null where none are. They are counted,
+ * never named.
+ */
+export function withheldWords(withheld: number | undefined, what: 'links' | 'routes' = 'links'): string | null {
+  if (withheld === undefined || withheld === 0) return null;
+  const n = `${withheld} ${what === 'links' ? (withheld === 1 ? 'link' : 'links') : (withheld === 1 ? 'route' : 'routes')}`;
+  return `${n} on the map ${withheld === 1 ? 'is' : 'are'} not shown to you: ${withheld === 1 ? 'it names' : 'they name'} systems, fields or types you may not see.`;
+}
+
+/** Stage 9: why what Silo's checks found is not shown on a link the person may see. */
+export const EVIDENCE_WITHHELD_WORDS = 'What Silo\'s checks found is not shown to you: they read fields you may not see plainly, or that carry markings you do not hold. Whether answers may use the link is the same for everyone.';
+
 export const KIND_WORDS: Record<string, string> = { discovery: 'Found', validation: 'Checked', person: 'Decided' };
 export const OUTCOME_WORDS: Record<string, string> = {
   supports: 'suggested it', pass: 'it holds', fail: 'it did not hold', insufficient: 'not enough to tell', confirmed: 'confirmed', rejected: 'rejected',

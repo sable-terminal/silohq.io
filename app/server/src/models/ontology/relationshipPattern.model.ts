@@ -43,6 +43,7 @@ export interface RelationshipPattern {
   validatedAt: string | null;
   confirmedBy: string | null;
   confirmedAt: string | null;
+  markingIds: string[];
   createdAt: string;
   updatedAt: string;
   rowVersion: number;
@@ -84,6 +85,7 @@ export interface NewRelationshipPattern {
   validatedAt?: string | null;
   confirmedBy?: string | null;
   confirmedAt?: string | null;
+  markingIds?: string[];
   createdAt?: string;
   updatedAt?: string;
   rowVersion?: number;
@@ -109,6 +111,7 @@ export type RelationshipPatternChanges = Partial<Pick<RelationshipPattern,
   | 'validatedAt'
   | 'confirmedBy'
   | 'confirmedAt'
+  | 'markingIds'
   | 'rowVersion'>>;
 
 export type RelationshipPatternPrimaryKey = Pick<RelationshipPattern, 'id'>;
@@ -144,6 +147,7 @@ export const relationshipPatternTable: TableSpec<RelationshipPattern> = {
     validatedAt: '"validated_at"',
     confirmedBy: '"confirmed_by"',
     confirmedAt: '"confirmed_at"',
+    markingIds: '"marking_ids"',
     createdAt: '"created_at"',
     updatedAt: '"updated_at"',
     rowVersion: '"row_version"',
@@ -177,6 +181,7 @@ export const relationshipPatternTable: TableSpec<RelationshipPattern> = {
     '"validated_at" as "validatedAt"',
     '"confirmed_by" as "confirmedBy"',
     '"confirmed_at" as "confirmedAt"',
+    '"marking_ids" as "markingIds"',
     '"created_at" as "createdAt"',
     '"updated_at" as "updatedAt"',
     '"row_version" as "rowVersion"',

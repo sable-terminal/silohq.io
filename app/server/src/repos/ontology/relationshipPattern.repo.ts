@@ -57,6 +57,15 @@ export const relationshipPatternRepo = {
     return rows[0] as RelationshipPattern | undefined;
   },
 
+  /** Stage 9 (ENG-645): a piece of evidence's markings gathered onto its pattern; none is ever taken off. */
+  async addMarkings(db: Queryable, id: string, markingIds: readonly string[]): Promise<void> {
+    if (markingIds.length === 0) return;
+    await db.query(
+      `update ontology.relationship_patterns
+          set marking_ids = (select coalesce(array_agg(distinct m order by m), '{}') from unnest(marking_ids || $2::uuid[]) as m)
+        where id = $1 and not (marking_ids @> $2::uuid[])`, [id, markingIds]);
+  },
+
   /** The pattern, locked for a change of its state or counts. */
   async lock(db: Queryable, id: string): Promise<RelationshipPattern | undefined> {
     const { rows } = await db.query(`select ${relationshipPatternTable.select} from ontology.relationship_patterns where id = $1 for update`, [id]);

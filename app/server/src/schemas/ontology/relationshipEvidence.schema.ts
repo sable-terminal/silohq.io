@@ -29,6 +29,7 @@ const columns = {
   hmacKeyVersionId: column.uuid().nullable(),
   membershipId: column.uuid().nullable(),
   servicePrincipalId: column.uuid().nullable(),
+  markingIds: column.array(column.uuid()),
   createdAt: column.timestamptz(),
 };
 
@@ -56,6 +57,7 @@ export const newRelationshipEvidenceSchema = z.strictObject({
   hmacKeyVersionId: columns.hmacKeyVersionId.exactOptional(),
   membershipId: columns.membershipId.exactOptional(),
   servicePrincipalId: columns.servicePrincipalId.exactOptional(),
+  markingIds: columns.markingIds.exactOptional(),
   createdAt: columns.createdAt.exactOptional(),
 }) satisfies z.ZodType<NewRelationshipEvidence>;
 

@@ -197,7 +197,7 @@ describe('the DCL acceptance test (ENG-640)', () => {
 
   test('a high-confidence link that is wrong is caught before it reaches a DCL: D408 applied it, the test rejects it', async () => {
     const drawing = (await gateway.call(listRelationships, { query: { limit: 100 } }, cell.as(root))).patterns.find((p) => p.holder.field === 'drawing_ref')!;
-    assert.ok(drawing.confidence >= 0.85, `discovery scored it ${drawing.confidence}: D408 would have used it as fact`);
+    assert.ok(drawing.confidence !== null && drawing.confidence >= 0.85, `discovery scored it ${drawing.confidence}: D408 would have used it as fact`);
     assert.ok(linkBy('drawing_ref') !== undefined, 'it is in the ontology, as D408 left it');
     const out = await dcl(root, CHOSEN, 'drawing_ref');
     assert.equal(out.outcome, 'refusal');

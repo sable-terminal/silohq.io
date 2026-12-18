@@ -12,13 +12,13 @@
 
 import type { z } from 'zod';
 import {
-  keyConditions, type ChainView, type LinkMeaningView, type listRelationshipChains as listChainsContract, type recordRelationshipChains as recordChainsContract, type getRelationship as getContract, type KeyConditions, type listRelationships as listContract, type markRelationshipsStale as markStaleContract,
+  type ChainView, type LinkMeaningView, type listRelationshipChains as listChainsContract, type recordRelationshipChains as recordChainsContract, type getRelationship as getContract, type listRelationships as listContract, type markRelationshipsStale as markStaleContract,
   type PatternView, type RouteEnds, type RouteStanding, type standRoutes as standRoutesContract,
 } from '../../contracts/ontology/relationshipMap.contract.ts';
 import { inTransaction, type Queryable } from '../../infra/postgres.infra.ts';
 import type { RelationshipPattern } from '../../models/ontology/relationshipPattern.model.ts';
 import type { RelationshipEvidence } from '../../models/ontology/relationshipEvidence.model.ts';
-import { asOfSchema, extraKeyFieldsSchema, keyTransformSchema, type AsOf, type OntologyManifest } from '../../contracts/ontology/manifest.contract.ts';
+import type { AsOf, OntologyManifest } from '../../contracts/ontology/manifest.contract.ts';
 import type { KeyTransform } from '../../utils/keyFormat.util.ts';
 import { raiseNotification } from '../../contracts/notify/notification.contract.ts';
 import { readObject } from '../../contracts/connect-runtime/read.contract.ts';
@@ -37,12 +37,16 @@ import { demand, person, recordEvent, type Acting, type Context, type OntologyDe
 import { needsStanding, routeEndsOf } from '../planner/routeEnds.service.ts';
 import { READ_ROWS } from './linksAcross.service.ts';
 import { readContent } from './store.service.ts';
+import { asOfOf, conditionsOf, extraKeyFieldsOf, hierarchyRuleOf, transformOf, type ExtraKeyFields, type HierarchyRule } from './relationshipRule.service.ts';
+import { insertEvidence, mapReader, readChanged, type MapReader } from './relationshipAccess.service.ts';
 import {
   confidenceOf, fingerprintsOf, groupOwnKey, judge, observe, VALIDATION_METHOD, type Judgement, type Observed, type PatternEnds, type TestEnds, type Unread,
 } from './relationshipValidation.service.ts';
 
 type Origin = RelationshipPattern['origin'];
 type State = RelationshipPattern['state'];
+
+export { asOfOf, conditionsOf, extraKeyFieldsOf, hierarchyRuleOf, transformOf };
 
 const LATEST_EVIDENCE = 5;
 
@@ -128,7 +132,11 @@ async function standingOf(db: Queryable, p: RelationshipPattern, ends: RouteEnds
     ...(conditions === undefined ? {} : { keyConditions: conditions }),
     ...(h === undefined ? {} : { hierarchy: { levels: h.levels, deeper: h.deeper, cycles: h.cycles } }),
   };
-  if (p.state === 'confirmed' && !p.stale) return { ...base, usable: true };
+  // Stage 9 (ENG-645; CH-15 to 17): a copy (the Warehouse's) may stand on this proof only where it is of a time from which
+  // the link has stood unbroken: since it last became proven again after being rejected or made stale, or since the map
+  // first saw it.
+  const coveredFrom = async () => (await relationshipPatternEventRepo.standingSince(db, p.id)) ?? p.createdAt;
+  if (p.state === 'confirmed' && !p.stale) return { ...base, usable: true, coveredFrom: await coveredFrom() };
   const evidence = await relationshipEvidenceRepo.forPattern(db, p.id, LATEST_EVIDENCE);
   if (p.state === 'validated' && !p.stale && p.validationId !== null) {
     const v = evidence.find((e) => e.id === p.validationId) ?? await relationshipEvidenceRepo.findById(db, p.validationId);
@@ -136,8 +144,14 @@ async function standingOf(db: Queryable, p: RelationshipPattern, ends: RouteEnds
     // Within scope: read through the connector versions it was validated through (CH-52; staleness proper is stage 3).
     const inScope = scope['holder_connector_version'] === ends.holder.connectorVersion && scope['target_connector_version'] === ends.target.connectorVersion;
     const validation = { id: p.validationId, at: p.validatedAt!, statement: v?.statement ?? 'validated against its source records' };
+    // Stage 9 (ENG-645): what Silo may read in either system changed since (how it signs in, the scopes it was connected
+    // without), so the proof is no longer in scope: tested again, as after a connector version change.
+    const readNow = inScope ? await readChanged(db, p, scope) : undefined;
+    if (readNow !== undefined) {
+      return { ...base, usable: false, validation, refusal: { outcome: 'unchecked', statement: `what Silo may read in ${readNow} changed since it was tested, so it is tested again` } };
+    }
     if (inScope && !meaning.established) return { ...base, usable: false, validation, refusal: { outcome: 'meaning', statement: unestablished(p, meaning) } };
-    if (inScope) return { ...base, usable: true, validation };
+    if (inScope) return { ...base, usable: true, validation, coveredFrom: await coveredFrom() };
     return { ...base, usable: false, validation, refusal: { outcome: 'unchecked', statement: 'validated through other versions of its systems\' connectors, so it is tested again' } };
   }
   const latest = evidence[0];
@@ -170,7 +184,7 @@ async function apply(db: Queryable, patternId: string, ends: PatternEnds, observ
   const judgement = judge(observed, prior, { tested: p.tested, matched: p.matched }, ends, 'all');
   // Discovery supports; it never validates or rejects (CH-12, CH-30).
   const outcome = kind === 'discovery' ? 'supports' : judgement.outcome;
-  const evidence = await relationshipEvidenceRepo.insert(db, {
+  const evidence = await insertEvidence(db, p, {
     id: uuidv7(), organisationId: p.organisationId, patternId: p.id, kind, outcome, method: VALIDATION_METHOD,
     tested: judgement.tested, matched: judgement.matched, ambiguous: judgement.ambiguous, newTested: judgement.newTested, newMatched: judgement.newMatched,
     complete: observed.complete, tests: (kind === 'discovery' ? [] : judgement.tests) as never, scope: observed.scope as never,
@@ -301,8 +315,8 @@ async function learnHierarchy(deps: OntologyDeps, ctx: Context, patternId: strin
     await inTransaction(deps.databases.pool('control'), ctx.request, async (db) => {
       const p = (await relationshipPatternRepo.lock(db, patternId))!;
       if (JSON.stringify(hierarchyRuleOf(p.rule) ?? null) === JSON.stringify(hierarchy)) return;
-      await relationshipPatternRepo.update(db, p.id, { rule: { ...(p.rule as object ?? {}), hierarchy } as never });
-      await relationshipEvidenceRepo.insert(db, {
+      const updated = (await relationshipPatternRepo.update(db, p.id, { rule: { ...(p.rule as object ?? {}), hierarchy } as never }))!;
+      await insertEvidence(db, updated, {
         id: uuidv7(), organisationId: p.organisationId, patternId, kind: 'validation', outcome: 'pass', method: VALIDATION_METHOD,
         tests: [{ test: 'hierarchy', outcome: 'pass', detail: statement }] as never,
         scope: { holder_connector_version: ends.holder.connectorVersion, target_connector_version: ends.target.connectorVersion, hierarchy: true, read_at: new Date().toISOString() } as never,
@@ -339,11 +353,11 @@ async function learnGroupKey(deps: OntologyDeps, ctx: Context, patternId: string
         : [...others, { whenField: own.whenField, values: [own.value], field: own.field, ...(own.transform === undefined ? {} : { keyTransform: own.transform }) }];
       if (JSON.stringify(conditions) === JSON.stringify(before)) return;
       const { conditions: _was, ...rule } = (p.rule ?? {}) as Record<string, unknown>;
-      await relationshipPatternRepo.update(db, p.id, { rule: (conditions.length === 0 ? rule : { ...rule, conditions }) as never });
+      const updated = (await relationshipPatternRepo.update(db, p.id, { rule: (conditions.length === 0 ? rule : { ...rule, conditions }) as never }))!;
       const statement = own === undefined
         ? `the records of ${ends.holder.object} in the group of ${group.field} it no longer holds for hold no other field of ${ends.target.object} keys`
         : `the records of ${ends.holder.object} in one group of ${group.field} hold ${ends.target.object}.${ends.target.field} keys in ${own.field}${own.transform === undefined ? '' : ', written differently'}: ${own.matched} of ${own.tested} values`;
-      await relationshipEvidenceRepo.insert(db, {
+      await insertEvidence(db, updated, {
         id: uuidv7(), organisationId: p.organisationId, patternId, kind: 'validation', outcome: own === undefined ? 'insufficient' : 'pass', method: VALIDATION_METHOD,
         tested: own?.tested ?? 0, matched: own?.matched ?? 0,
         tests: [{ test: 'exceptions', outcome: own === undefined ? 'insufficient' : 'pass', detail: statement }] as never,
@@ -449,7 +463,7 @@ async function validate(deps: OntologyDeps, ctx: Context, patternId: string, end
       if (observed.kind === 'unread') {
         // A source that cannot be read is not evidence against the link (CH-98): said, nothing else changes.
         const p = (await relationshipPatternRepo.lock(db, patternId))!;
-        await relationshipEvidenceRepo.insert(db, {
+        await insertEvidence(db, p, {
           id: uuidv7(), organisationId: p.organisationId, patternId, kind: 'validation', outcome: 'insufficient', method: VALIDATION_METHOD,
           tests: [{ test: observed.test, outcome: 'insufficient', detail: observed.statement }] as never,
           scope: { holder_connector_version: ends.holder.connectorVersion, target_connector_version: ends.target.connectorVersion, read_at: new Date().toISOString() } as never,
@@ -511,23 +525,42 @@ export async function standRoutes(deps: OntologyDeps, ctx: Context, body: z.outp
   const { membershipId } = actorOf(ctx);
   // Where each stands now, in one transaction; then the tests the caller asked for; then those routes read again.
   const offMap = new Set<number>();
+  const rows: (RelationshipPattern | undefined)[] = [];
   const out = await inTransaction(deps.databases.pool('control'), ctx.request, async (db) => {
     const standings: RouteStanding[] = [];
     for (const [i, ends] of body.routes.entries()) {
       const p = await patternFor(db, organisationId, ends, membershipId);
       if (p === undefined) offMap.add(i);
+      rows.push(p);
       standings.push(p === undefined ? notOnTheMap(ends) : await standingOf(db, p, ends));
     }
     return standings;
   });
-  if (!body.validate) return { routes: out };
-  const tested = out.map((s, i) => (!s.usable && s.state !== 'rejected' && !offMap.has(i) ? i : -1)).filter((i) => i >= 0);
-  if (tested.length === 0) return { routes: out };
+  const tested = body.validate ? out.map((s, i) => (!s.usable && s.state !== 'rejected' && !offMap.has(i) ? i : -1)).filter((i) => i >= 0) : [];
   for (const i of tested) await validate(deps, ctx, out[i]!.patternId, body.routes[i]!);
-  await inTransaction(deps.databases.pool('control'), ctx.request, async (db) => {
-    for (const i of tested) out[i] = await standingOf(db, (await relationshipPatternRepo.findById(db, out[i]!.patternId))!, body.routes[i]!);
-  }, { readOnly: true });
-  return { routes: out };
+  if (tested.length > 0) {
+    await inTransaction(deps.databases.pool('control'), ctx.request, async (db) => {
+      for (const i of tested) {
+        rows[i] = (await relationshipPatternRepo.findById(db, out[i]!.patternId))!;
+        out[i] = await standingOf(db, rows[i], body.routes[i]!);
+      }
+    }, { readOnly: true });
+  }
+  // Stage 9 (ENG-645): what a test found is told only to one who may see what it read; whether the link stands is not
+  // changed by who asks.
+  const reader = await mapReader(deps, ctx, rows.filter((p): p is RelationshipPattern => p !== undefined));
+  return { routes: out.map((s, i) => (rows[i] === undefined || reader.seesEvidence(rows[i]) ? s : withheldStanding(s))) };
+}
+
+const WITHHELD_FOUND = 'what its tests found is not shown to you, as they read fields you may not see plainly or markings you do not hold';
+
+/** A standing with what its tests found left out, for one who may not see what they read (stage 9). */
+function withheldStanding(s: RouteStanding): RouteStanding {
+  return {
+    ...s,
+    ...(s.validation === undefined ? {} : { validation: { ...s.validation, statement: `proven against its source records; ${WITHHELD_FOUND}` } }),
+    ...(s.refusal === undefined ? {} : { refusal: { ...s.refusal, statement: WITHHELD_FOUND } }),
+  };
 }
 
 /** A link discovery found: its ends, how it was found, what its values showed, and the state its score earns. */
@@ -550,28 +583,6 @@ export interface Discovered {
   fingerprints?: { keyVersionId: string; observed: readonly { fingerprint: string; held: boolean }[] } | undefined;
 }
 
-type ExtraKeyFields = { foreignKeyField: string; referencedField: string }[];
-
-/** A pattern's key fields beyond the first, from its rule (ENG-641); undefined where the key is one field. */
-export function extraKeyFieldsOf(rule: unknown): ExtraKeyFields | undefined {
-  const r = (rule ?? {}) as { compare?: string; extraKeyFields?: unknown };
-  if (r.compare !== 'composite') return undefined;
-  const parsed = extraKeyFieldsSchema.safeParse(r.extraKeyFields);
-  return parsed.success ? parsed.data : undefined;
-}
-
-/** A pattern's groups keyed in another field, from its rule (ENG-641); undefined where it has none. */
-export function conditionsOf(rule: unknown): KeyConditions | undefined {
-  const parsed = keyConditions.safeParse(((rule ?? {}) as { conditions?: unknown }).conditions);
-  return parsed.success && parsed.data.length > 0 ? parsed.data : undefined;
-}
-
-type HierarchyRule = NonNullable<PatternView['hierarchy']>;
-/** A pattern's hierarchy, from its rule (ENG-641); undefined where it is not one. */
-export function hierarchyRuleOf(rule: unknown): HierarchyRule | undefined {
-  const h = ((rule ?? {}) as { hierarchy?: HierarchyRule }).hierarchy;
-  return h === undefined || h === null || typeof h !== 'object' ? undefined : h;
-}
 
 /** The rule a pattern starts with: exact, converted (CH-78) or a key of several fields (ENG-641); held once per period or not (stage 6). */
 const ruleOf = (m: { transform?: KeyTransform | undefined; extraKeyFields?: ExtraKeyFields | undefined; asOf?: AsOf | undefined }): Record<string, unknown> | undefined => {
@@ -580,11 +591,6 @@ const ruleOf = (m: { transform?: KeyTransform | undefined; extraKeyFields?: Extr
   return m.asOf === undefined ? compare : { ...(compare ?? { compare: 'exact' }), asOf: m.asOf };
 };
 
-/** Stage 6: a key held once per period on the target, from the pattern's rule; undefined where it is held once. */
-export function asOfOf(rule: unknown): AsOf | undefined {
-  const parsed = asOfSchema.safeParse(((rule ?? {}) as { asOf?: unknown }).asOf);
-  return parsed.success ? parsed.data : undefined;
-}
 
 /** What documentation says a link's field is (stage 7: a dictionary's description, a vendor pack's meaning). */
 const documentedOf = (meaning: unknown): string | null => {
@@ -617,13 +623,6 @@ function unestablished(p: RelationshipPattern, m: LinkMeaningView): string {
     + 'so a person who may confirm the model decides whether it is a link';
 }
 
-/** A pattern's key transform, from its rule (CH-78); undefined where the key is compared as written. */
-export function transformOf(rule: unknown): KeyTransform | undefined {
-  const r = (rule ?? {}) as { compare?: string; transform?: unknown };
-  if (r.compare !== 'transform') return undefined;
-  const parsed = keyTransformSchema.safeParse(r.transform);
-  return parsed.success ? parsed.data : undefined;
-}
 
 /**
  * Discovery's findings entered on the map (CH-20): new patterns at the state their score earns, existing ones given the
@@ -807,8 +806,8 @@ export function relationshipTestsJob(deps: OntologyDeps): JobHandler {
 
 // ---------------------------------------------------------------------------------------------- people (CH-13, CH-111)
 
-function viewOf(p: RelationshipPattern, statement: string | null, score: number | null = null): PatternView {
-  return {
+function viewOf(p: RelationshipPattern, statement: string | null, score: number | null = null, shown = true): PatternView {
+  const view: PatternView = {
     id: p.id, state: p.state, stale: p.stale, staleCause: p.staleCause, confidence: Number(p.confidence), tested: p.tested, matched: p.matched,
     origin: p.origin, expectedCardinality: p.expectedCardinality,
     holder: { connectionId: p.holderConnectionId, object: p.holderObject, field: p.holderField },
@@ -816,38 +815,68 @@ function viewOf(p: RelationshipPattern, statement: string | null, score: number 
     linkTypeId: p.linkTypeId, routeId: p.routeId, keyTransform: transformOf(p.rule) ?? null, extraKeyFields: extraKeyFieldsOf(p.rule) ?? null,
     keyConditions: conditionsOf(p.rule) ?? null, hierarchy: hierarchyRuleOf(p.rule) ?? null, meaning: patternMeaning(p), asOf: asOfOf(p.rule) ?? null,
     score: score === null ? null : Math.round(score * 1000) / 1000,
-    validatedAt: p.validatedAt, confirmedAt: p.confirmedAt, statement, updatedAt: p.updatedAt,
+    validatedAt: p.validatedAt, confirmedAt: p.confirmedAt, statement, updatedAt: p.updatedAt, evidenceWithheld: false,
+  };
+  // Stage 9 (ENG-645): what its evidence found (confidence, counts, words, the scorer's estimate, the values that pick out
+  // the groups keyed elsewhere, a hierarchy's measures) only for one who may see what it read; its state and ends stay.
+  return shown ? view : {
+    ...view, confidence: null, tested: null, matched: null, score: null, statement: null, keyConditions: null, hierarchy: null,
+    staleCause: p.stale ? `out of date; ${WITHHELD_FOUND}` : null, evidenceWithheld: true,
   };
 }
 
 const notFound = () => new AppError('not_found', 'no such link on the map', { code: 'ontology.relationship_not_found' });
 
 /** See contracts/ontology/relationshipMap.contract.ts. */
-export async function listRelationships(deps: OntologyDeps, ctx: Context, query: z.output<typeof listContract.query>): Promise<{ patterns: PatternView[] }> {
+export async function listRelationships(deps: OntologyDeps, ctx: Context, query: z.output<typeof listContract.query>): Promise<{ patterns: PatternView[]; withheld: number }> {
   await demand(deps, ctx, 'ontology.view');
   return inTransaction(deps.databases.pool('control'), ctx.request, async (db) => {
-    const patterns = await relationshipPatternRepo.listWithStatement(db, { state: query.state, connectionId: query.connectionId }, query.limit);
+    const all = await relationshipPatternRepo.listWithStatement(db, { state: query.state, connectionId: query.connectionId }, query.limit);
+    // Stage 9 (ENG-645): only the links the reader may know of; the rest are counted, never named.
+    const reader = await mapReader(deps, ctx, all);
+    const patterns = all.filter((p) => reader.sees(p));
     // Stage 7: the scorer's estimate for each found link.
     const scores = await scoresOf(db, ctx.request.organisationId!, patterns.filter((p) => p.origin !== 'declared_key' && p.origin !== 'person_declared'));
-    return { patterns: patterns.map((p) => viewOf(p, p.statement, scores.get(p.id) ?? null)) };
+    return {
+      patterns: patterns.map((p) => viewOf(p, p.statement, scores.get(p.id) ?? null, reader.seesEvidence(p))),
+      withheld: all.length - patterns.length,
+    };
   }, { readOnly: true });
+}
+
+/**
+ * Stage 9 (ENG-645): the pattern as the reader may know it, or no such link (the same answer as for one that does not
+ * exist, so nothing is learned from asking); with whether they may see what its evidence found.
+ */
+async function seenPattern(deps: OntologyDeps, ctx: Context, patternId: string): Promise<{ p: RelationshipPattern; reader: MapReader }> {
+  const p = await inTransaction(deps.databases.pool('control'), ctx.request, (db) => relationshipPatternRepo.findById(db, patternId), { readOnly: true });
+  if (p === undefined) throw notFound();
+  const reader = await mapReader(deps, ctx, [p]);
+  if (!reader.sees(p)) throw notFound();
+  return { p, reader };
 }
 
 /** See contracts/ontology/relationshipMap.contract.ts. */
 export async function getRelationship(deps: OntologyDeps, ctx: Context, patternId: string): Promise<z.output<typeof getContract.response>> {
   await demand(deps, ctx, 'ontology.view');
+  const { reader } = await seenPattern(deps, ctx, patternId);
   return inTransaction(deps.databases.pool('control'), ctx.request, async (db) => {
     const p = await relationshipPatternRepo.findById(db, patternId);
     if (p === undefined) throw notFound();
-    const evidence = await relationshipEvidenceRepo.forPattern(db, p.id, 20);
-    const history = await relationshipPatternEventRepo.forPattern(db, p.id, 20);
+    // Stage 9: what its evidence found and how its confidence moved, only for one who may see what it read.
+    const shown = reader.seesEvidence(p);
+    const evidence = shown ? await relationshipEvidenceRepo.forPattern(db, p.id, 20) : [];
+    const history = shown ? await relationshipPatternEventRepo.forPattern(db, p.id, 20) : [];
     const usedBy = new Map<string, number>();
     if (p.linkTypeId !== null) for (const d of await ontologyDependencyRepo.liveForElements(db, [p.linkTypeId])) usedBy.set(d.dependantKind, (usedBy.get(d.dependantKind) ?? 0) + 1);
     return {
       usedBy: [...usedBy].map(([kind, count]) => ({ kind, count })),
-      undoable: history[0] !== undefined && history[0].membershipId !== null && PERSON_DECISION.test(history[0].cause) && history[0].fromState !== null,
+      undoable: await (async () => {
+        const latest = history[0] ?? (await relationshipPatternEventRepo.forPattern(db, p.id, 1))[0];
+        return latest !== undefined && latest.membershipId !== null && PERSON_DECISION.test(latest.cause) && latest.fromState !== null;
+      })(),
       pattern: viewOf(p, evidence[0]?.statement ?? null, p.origin === 'declared_key' || p.origin === 'person_declared' ? null
-        : (await scoresOf(db, p.organisationId, [p])).get(p.id) ?? null),
+        : (await scoresOf(db, p.organisationId, [p])).get(p.id) ?? null, shown),
       evidence: evidence.map((e) => ({
         id: e.id, kind: e.kind, outcome: e.outcome, tested: e.tested, matched: e.matched, newTested: e.newTested, complete: e.complete, statement: e.statement,
         tests: (e.tests as { test: string; outcome: string; detail: string }[]), by: e.kind === 'person' ? 'person' as const : 'silo' as const, createdAt: e.createdAt,
@@ -864,6 +893,7 @@ export async function getRelationship(deps: OntologyDeps, ctx: Context, patternI
 export async function disputeRelationship(deps: OntologyDeps, ctx: Context, patternId: string, reason: string): Promise<{ pattern: PatternView }> {
   const actor = person(ctx, 'disputing a link');
   await demand(deps, ctx, 'ontology.view');
+  const { reader } = await seenPattern(deps, ctx, patternId);
   return inTransaction(deps.databases.pool('control'), ctx.request, async (db) => {
     const p = await relationshipPatternRepo.lock(db, patternId);
     if (p === undefined) throw notFound();
@@ -875,7 +905,7 @@ export async function disputeRelationship(deps: OntologyDeps, ctx: Context, patt
     const updated = (await relationshipPatternRepo.update(db, p.id, { stale: true, staleCause: cause, staleAt: new Date().toISOString() }))!;
     await event(db, updated, { from: p.state, to: p.state, stale: true, before: Number(p.confidence), after: Number(p.confidence), cause }, actor.membershipId);
     await recordEvent(db, actor, ctx.correlationId, { event: 'relationship_disputed', resource: { type: 'relationship_pattern', id: p.id }, detail: { state: p.state } });
-    return { pattern: viewOf(updated, cause) };
+    return { pattern: viewOf(updated, cause, null, reader.seesEvidence(updated)) };
   });
 }
 
@@ -884,6 +914,7 @@ export async function decideRelationship(deps: OntologyDeps, ctx: Context, patte
   : Promise<{ pattern: PatternView }> {
   const actor = person(ctx, 'confirming a link');
   await demand(deps, ctx, 'ontology.confirm');
+  const { reader } = await seenPattern(deps, ctx, patternId);
   const out = await inTransaction(deps.databases.pool('control'), ctx.request, async (db) => {
     const p = await relationshipPatternRepo.lock(db, patternId);
     if (p === undefined) throw notFound();
@@ -895,7 +926,7 @@ export async function decideRelationship(deps: OntologyDeps, ctx: Context, patte
     // Stage 6: confirming, the person may say what the link is in their own words; it is then told in those words.
     const words = decision === 'confirm' && meaning !== undefined ? meaning.trim() : undefined;
     const statement = `${decision === 'confirm' ? 'Confirmed' : 'Rejected'} by a person${words === undefined ? '' : `, as ${words}`}${reason ? `: ${reason}` : ''}`.slice(0, 1000);
-    const evidence = await relationshipEvidenceRepo.insert(db, {
+    const evidence = await insertEvidence(db, p, {
       id: uuidv7(), organisationId: p.organisationId, patternId: p.id, kind: 'person', outcome: to, method: 'person', statement,
       membershipId: actor.membershipId,
     });
@@ -910,7 +941,7 @@ export async function decideRelationship(deps: OntologyDeps, ctx: Context, patte
     await recordEvent(db, actor, ctx.correlationId, {
       event: decision === 'confirm' ? 'relationship_confirmed' : 'relationship_rejected', resource: { type: 'relationship_pattern', id: p.id }, detail: { from: p.state },
     });
-    return { pattern: viewOf(updated, statement), devalidated: decision === 'reject' && (p.state === 'validated' || p.state === 'confirmed') ? updated : undefined };
+    return { pattern: viewOf(updated, statement, null, reader.seesEvidence(updated)), devalidated: decision === 'reject' && (p.state === 'validated' || p.state === 'confirmed') ? updated : undefined };
   });
   if (out.devalidated !== undefined) await tellOwners(deps, ctx, [out.devalidated]);
   // Stage 7: a person's decision is a label the scorer learns from.
@@ -924,6 +955,7 @@ const PERSON_DECISION = /^(Confirmed by a person|Rejected by a person|disputed b
 /** See contracts/ontology/relationshipMap.contract.ts: the latest person's decision undone; the evidence stays. */
 export async function undoRelationshipChange(deps: OntologyDeps, ctx: Context, patternId: string): Promise<{ pattern: PatternView }> {
   const actor = person(ctx, 'undoing a decision on a link');
+  const { reader } = await seenPattern(deps, ctx, patternId);
   return inTransaction(deps.databases.pool('control'), ctx.request, async (db) => {
     const p = await relationshipPatternRepo.lock(db, patternId);
     if (p === undefined) throw notFound();
@@ -948,7 +980,7 @@ export async function undoRelationshipChange(deps: OntologyDeps, ctx: Context, p
     }))!;
     await event(db, updated, { from: p.state, to, stale, before: Number(p.confidence), after: Number(updated.confidence), cause }, actor.membershipId);
     await recordEvent(db, actor, ctx.correlationId, { event: 'relationship_undone', resource: { type: 'relationship_pattern', id: p.id }, detail: { to } });
-    return { pattern: viewOf(updated, cause) };
+    return { pattern: viewOf(updated, cause, null, reader.seesEvidence(updated)) };
   });
 }
 
@@ -1006,12 +1038,12 @@ export async function recordRelationshipChains(deps: OntologyDeps, ctx: Context,
  * link always; an inferred or found one while its pattern is confirmed, or validated and not stale. Each record is still
  * checked when the chain is followed, and the executor tests a link again where its systems' connectors changed.
  */
-export async function listRelationshipChains(deps: OntologyDeps, ctx: Context, query: z.output<typeof listChainsContract.query>): Promise<{ chains: ChainView[] }> {
+export async function listRelationshipChains(deps: OntologyDeps, ctx: Context, query: z.output<typeof listChainsContract.query>): Promise<{ chains: ChainView[]; withheld: number }> {
   await demand(deps, ctx, 'ontology.view');
   const organisationId = ctx.request.organisationId!;
   return inTransaction(deps.databases.pool('control'), ctx.request, async (db) => {
     const chains = await relationshipChainRepo.recent(db, query.limit);
-    if (chains.length === 0) return { chains: [] };
+    if (chains.length === 0) return { chains: [], withheld: 0 };
     const main = await ontologyBranchRepo.findMain(db);
     const content = main?.headVersionId === null || main?.headVersionId === undefined ? undefined : await readContent(db, organisationId, main.headVersionId);
     const manifest = content as unknown as OntologyManifest | undefined;
@@ -1040,6 +1072,20 @@ export async function listRelationshipChains(deps: OntologyDeps, ctx: Context, q
       for (const h of hops) if (!(await stands(h))) all = false;
       out.push({ id: c.id, hops, multiplies: c.multiplies, uses: c.uses, lastProvenAt: c.lastProvenAt, stands: all });
     }
-    return { chains: out };
+    // Stage 9 (ENG-645): a chain only for one who sees every type and link along it; a link found on the map (not in
+    // the ontology) only where they may know of it.
+    const isOntologyLink = (id: string) => content?.linkTypes.some((l) => l.id === id) === true;
+    const foundIds = [...new Set(out.flatMap((c) => c.hops.filter((h) => !isOntologyLink(h.linkTypeId)).map((h) => h.routeId)))];
+    const found = (await Promise.all(foundIds.map((id) => relationshipPatternRepo.findById(db, id)))).filter((p): p is RelationshipPattern => p !== undefined);
+    const reader = await mapReader(deps, ctx, found, {
+      objectTypes: out.flatMap((c) => c.hops.flatMap((h) => [h.fromTypeId, h.toTypeId])),
+      linkTypes: out.flatMap((c) => c.hops.filter((h) => isOntologyLink(h.linkTypeId)).map((h) => h.linkTypeId)),
+    });
+    const seen = out.filter((c) => reader.seesTypes(c.hops.flatMap((h) => [h.fromTypeId, h.toTypeId]), c.hops.filter((h) => isOntologyLink(h.linkTypeId)).map((h) => h.linkTypeId))
+      && c.hops.filter((h) => !isOntologyLink(h.linkTypeId)).every((h) => {
+        const p = found.find((x) => x.id === h.routeId);
+        return p !== undefined && reader.sees(p);
+      }));
+    return { chains: seen, withheld: out.length - seen.length };
   }, { readOnly: true });
 }

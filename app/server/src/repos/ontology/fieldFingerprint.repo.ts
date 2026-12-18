@@ -53,6 +53,25 @@ export const fieldFingerprintRepo = {
     return rows as { holderConnectionId: string; holderObject: string; holderField: string; targetConnectionId: string; targetObject: string; targetField: string; contained: number }[];
   },
 
+  /**
+   * C.H.A.O.S stage 9 (ENG-645): a digest of each indexed field's fingerprints under its key version. Two fields with the
+   * same digest hold the same distinct values: one is a copy of the other, or both of a third.
+   */
+  async digests(db: Queryable, fields: readonly { connectionId: string; object: string; field: string }[])
+    : Promise<{ connectionId: string; object: string; field: string; digest: string }[]> {
+    if (fields.length === 0) return [];
+    const { rows } = await db.query(
+      `select s.connection_id as "connectionId", s.source_object as "object", s.field,
+              encode(sha256(convert_to(s.hmac_key_version_id::text || ':' || string_agg(f.fingerprint::text, ',' order by f.fingerprint), 'UTF8')), 'hex') as digest
+         from ontology.field_fingerprint_sets s
+         join ontology.field_fingerprints f
+           on f.organisation_id = s.organisation_id and f.connection_id = s.connection_id and f.source_object = s.source_object and f.field = s.field
+        where (s.connection_id, s.source_object, s.field) in (select * from unnest($1::uuid[], $2::text[], $3::text[]))
+        group by s.connection_id, s.source_object, s.field, s.hmac_key_version_id`,
+      [fields.map((f) => f.connectionId), fields.map((f) => f.object), fields.map((f) => f.field)]);
+    return rows as { connectionId: string; object: string; field: string; digest: string }[];
+  },
+
   /** The fingerprints of one field that are another's key, as hex: what a finding from the index fingerprints as evidence. */
   async matching(db: Queryable, holder: { connectionId: string; object: string; field: string }, target: { connectionId: string; object: string; field: string })
     : Promise<{ fingerprint: string; held: boolean }[]> {

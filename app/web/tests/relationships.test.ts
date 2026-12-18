@@ -4,14 +4,14 @@
 import assert from 'node:assert/strict';
 import { describe, test } from 'node:test';
 import { evidenceIdsOf, linksFollowed, proofWords } from '../src/results/links.result.ts';
-import { asOfWords, chainWords, checkedOf, FOUND_WORDS, hierarchyWords, keyedElsewhere, keyFieldsOf, keyWrittenAs, meaningWords, rowsOfJoins, scoreWords, type Chain, type Pattern } from '../src/views/ontology/relationshipWords.view.ts';
+import { asOfWords, chainWords, checkedOf, FOUND_WORDS, hierarchyWords, keyedElsewhere, keyFieldsOf, keyWrittenAs, meaningWords, rowsOfJoins, scoreWords, withheldWords, type Chain, type Pattern } from '../src/views/ontology/relationshipWords.view.ts';
 
 const pattern = (over: Partial<Pattern> = {}): Pattern => ({
   id: '01a00000-0000-7000-8000-000000000001', state: 'inferred', stale: false, staleCause: null, confidence: 0.1, tested: 0, matched: 0,
   origin: 'value_overlap', expectedCardinality: 'one_to_many',
   holder: { connectionId: '01a00000-0000-7000-8000-0000000000a1', object: 'batches', field: 'part_ref' },
   target: { connectionId: '01a00000-0000-7000-8000-0000000000a2', object: 'parts', field: 'part_number' },
-  linkTypeId: null, routeId: null, keyTransform: null, extraKeyFields: null, keyConditions: null, hierarchy: null, validatedAt: null, confirmedAt: null, statement: null, updatedAt: '2026-12-17T10:00:00Z',
+  linkTypeId: null, routeId: null, keyTransform: null, extraKeyFields: null, keyConditions: null, hierarchy: null, validatedAt: null, confirmedAt: null, statement: null, updatedAt: '2026-12-17T10:00:00Z', evidenceWithheld: false,
   meaning: { role: 'part', says: 'target', authority: 'names', words: null, documented: null, established: true }, asOf: null, score: null, ...over,
 });
 
@@ -156,5 +156,20 @@ describe('proof that can be re-run (stage 8, ENG-644)', () => {
     assert.deepEqual(evidenceIdsOf({ lineage } as never), ['v1']);
     assert.match(proofWords({ holder: { object: 'orders', field: 'supplier_code' }, target: { object: 'suppliers', field: 'supplier_code' }, statement: '200 of 203 values are keys', method: 'containment_beta_v1', createdAt: '2026-12-18T09:00:00Z', scope: { method: 'population' } }),
       /^orders\.supplier_code → suppliers\.supplier_code: 200 of 203 values are keys\. Test containment_beta_v1, every distinct value read, on /);
+  });
+});
+
+describe('what is not shown (stage 9)', () => {
+  test('links the person may not see are counted in words, never named; none says nothing', () => {
+    assert.equal(withheldWords(0), null);
+    assert.equal(withheldWords(undefined), null);
+    assert.equal(withheldWords(1), '1 link on the map is not shown to you: it names systems, fields or types you may not see.');
+    assert.equal(withheldWords(3, 'routes'), '3 routes on the map are not shown to you: they name systems, fields or types you may not see.');
+  });
+
+  test('a link whose evidence is withheld has no counts to show, and the words do not invent them', () => {
+    const p = pattern({ evidenceWithheld: true, confidence: null, tested: null, matched: null, state: 'validated', validatedAt: '2026-12-18T10:00:00Z' });
+    assert.equal(checkedOf(p).label, 'Checked against the data');
+    assert.equal(scoreWords(p), null);
   });
 });

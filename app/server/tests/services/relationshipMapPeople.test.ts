@@ -27,6 +27,7 @@ import { service as resolutionService } from '../../src/routes/resolution/index.
 import { runPlan } from '../../src/contracts/executor/result.contract.ts';
 import { routeEndsOf } from '../../src/services/planner/routeEnds.service.ts';
 import { isAppError } from '../../src/utils/errors.util.ts';
+import { grantConnection } from '../../src/contracts/policy/governance.contract.ts';
 import { uuidv7 } from '../db/harness.helper.ts';
 import { createConnectCell, doc, type ConnectCell, type Signed } from './connect.helper.ts';
 
@@ -97,6 +98,8 @@ before(async () => {
   ] as const) {
     const id = await connect(slug, [...objects]);
     assert.equal((await gateway.call(deriveAndApply, { body: { connectionId: id } }, keyed(root))).outcome, 'applied', slug);
+    // Stage 9 (ENG-645): the viewer may read every system, so may know of the links between them.
+    await gateway.call(grantConnection, { body: { connectionId: id, grantee: { kind: 'membership', id: viewer.membershipId }, access: 'read' } }, keyed(root));
   }
   manifest = await gateway.call(getManifest, { query: {} }, cell.as(root));
 });

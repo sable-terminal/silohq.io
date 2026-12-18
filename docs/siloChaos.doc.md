@@ -417,6 +417,77 @@ v1.2 items 9, 7 and 4. No new threshold: each part reuses the machinery already 
   - Not yet: findings for data re-keyed between systems as such (the learned conditions say it on the map), and lag
     (references that resolve later), which needs history.
 
+### Wherever the data lives (stage 9, ENG-645)
+
+CH-15 to 17 and CH-90 to 95. No new storage mode, no data moved between cells, no warehouse engine chosen, no threshold.
+
+- **One map wherever the data lives (CH-15 to 17).** The map is keyed by each system's own objects and fields, so a link
+  proven on a system is the same link however its records are read.
+  - The executor's gate runs before any source is chosen. An answer the Object Index or the Warehouse serves crosses a
+    found link only once it is proven, as a live answer does.
+  - A customer's warehouse is connected like any other system: its links are on the same map, with the same evidence.
+  - The Object Index never serves a plan that crosses a link, and as-of and history questions read one type. So the only
+    copy that crosses a found link is the Warehouse's aggregate across one link (D116).
+- **A proof reused for a copy.** The Warehouse may answer across a found link only where its copy is of a time from which
+  the link has stood unbroken (`RouteStanding.coveredFrom`): since it last became proven or confirmed again after being
+  rejected or made stale, or since the map first saw it. An older copy gives way to the sources.
+  - The other conditions for reuse are already met. Meaning and identity are the pattern's own (the same fields of the
+    same system), permissions are decided for each reader as for any answer, and scope is the evidence's (connector
+    versions and what Silo may read, below).
+- **Copies counted once.**
+  - In results: records of one type from several systems are merged into one object by resolution, and an object
+    reached by a link counts once per group. This is existing behaviour, tested in `query.test.ts`.
+  - As evidence: within a link, each value counts once, as before (fingerprints, CH-34). Across links, the scorer counts
+    as one label the links that meet all three conditions: the same key, holding fields with the same values (the same
+    digest of their fingerprints, `fieldFingerprintRepo.digests`), and the same outcome. A field the index has not read
+    counts on its own, as nothing shows it is a copy.
+- **Who sees the map (CH-90 to 95)** (`services/ontology/relationshipAccess.service.ts`).
+  - A link is shown only to someone who may read both systems, whose access to no field it names is denied (by the
+    system's access, a marking on the field or a field policy), and who sees its link type where it has one.
+  - The fields a link names: its key on both sides, a key's other fields, the field that picks out a group keyed
+    elsewhere, the field that group is keyed by, the dates it is followed at, and a hierarchy's partner.
+  - Links the reader may not see are counted as withheld, never named. Asking for one by id (read, proof, re-test,
+    dispute, confirm, undo) gets "no such link", the same answer as for one that does not exist.
+  - What its evidence found is shown only where every field the link names is shown plainly and the reader holds every
+    marking on its evidence. That covers confidence, counts, words, the scorer's estimate, the groups' values, a
+    hierarchy's measures, and the evidence and history.
+  - A plan's standing still says whether a link may be used (that does not depend on the reader), but only such a reader
+    is told what was found.
+  - Chains are listed only for someone who sees every type and link type in them; a hop over a link found on the map
+    also needs the reader to see that link.
+  - Written joins are resolved only against the systems the person may read and the fields not denied them. Naming any
+    other system resolves no further than naming nothing.
+  - Silo's own services, working for no one in particular, see the whole map. What they find reaches a person only
+    through that person's own request.
+- **Markings on evidence and patterns.** Each piece of evidence keeps the markings on the systems and fields it read, as
+  they were when it was made (`relationship_evidence.marking_ids`), and the pattern gathers them
+  (`relationship_patterns.marking_ids`). A marking later taken off a system still guards what was read under it, as it
+  does in lineage.
+- **What Silo may read changes.** Evidence records what Silo was allowed to read in each system: shared or per-person
+  sign-in, the way it signs in, and the scopes it was connected without.
+  - Where that has changed, the proof is out of scope and the link is tested again, as after a connector version
+    change, and a re-test says what changed.
+  - Evidence from before stage 9 has no such record and is treated as in scope.
+- **Measured** (`tests/services/chaosAccess.test.ts`, 11 cases):
+  - a reader without access to a system sees none of its links, only a count, and gets "no such link" for its read,
+    proof and dispute;
+  - a masked field leaves the link but withholds its confidence, counts, evidence and history, and a denied field
+    removes the link;
+  - evidence and patterns carry the markings of what was read. After the marking is taken off the system, the link is
+    shown but its evidence is not, until the reader holds the marking;
+  - leaving a scope out puts the proof out of scope, and the link is tested again under what Silo may read now;
+  - the time from which a copy may stand on a proof moves to the re-proof after a dispute, and a copy from before it
+    gives way to the sources;
+  - two fields holding the same values have the same digest, and their labels count once;
+  - a written join naming a system the person may not read is unresolved;
+  - a chain crossing a type the reader may not see is withheld.
+- **Not yet:**
+  - The acceptance run of the same known-answer DCL over live systems, a Warehouse-ingested copy and a mix of the two.
+    It needs a Warehouse in the test cell.
+  - Discovery may propose a copy's identifier as a link to its source's (identity, not reference); telling the two apart
+    is not built.
+  - Evidence read through one person's own sign-in is recorded as per-person, not as whose.
+
 ### Where it lives
 
 The map, the engine and discovery are the ontology service's (`services/ontology/relationshipMap.service.ts`,

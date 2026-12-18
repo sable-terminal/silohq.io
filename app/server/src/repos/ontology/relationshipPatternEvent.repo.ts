@@ -26,4 +26,21 @@ export const relationshipPatternEventRepo = {
       [patternId, limit]);
     return rows as RelationshipPatternEvent[];
   },
+
+  /**
+   * Stage 9 (ENG-645): when the pattern last began to stand unbroken: the latest change that made it proven or confirmed
+   * and not stale again after it was rejected or made stale; null where it never was either (it has stood since the map
+   * first saw it).
+   */
+  async standingSince(db: Queryable, patternId: string): Promise<string | null> {
+    const { rows } = await db.query<{ at: string | null }>(
+      `with broken as (
+         select created_at, id from ontology.relationship_pattern_events
+          where pattern_id = $1 and (stale or to_state = 'rejected') order by created_at desc, id desc limit 1)
+       select min(e.created_at) as at
+         from ontology.relationship_pattern_events e, broken b
+        where e.pattern_id = $1 and (e.created_at, e.id) > (b.created_at, b.id) and not e.stale and e.to_state in ('validated', 'confirmed')`,
+      [patternId]);
+    return rows[0]?.at ?? null;
+  },
 };

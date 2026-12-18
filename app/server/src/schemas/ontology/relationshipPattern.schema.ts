@@ -38,6 +38,7 @@ const columns = {
   validatedAt: column.timestamptz().nullable(),
   confirmedBy: column.uuid().nullable(),
   confirmedAt: column.timestamptz().nullable(),
+  markingIds: column.array(column.uuid()),
   createdAt: column.timestamptz(),
   updatedAt: column.timestamptz(),
   rowVersion: column.int4(),
@@ -75,6 +76,7 @@ export const newRelationshipPatternSchema = z.strictObject({
   validatedAt: columns.validatedAt.exactOptional(),
   confirmedBy: columns.confirmedBy.exactOptional(),
   confirmedAt: columns.confirmedAt.exactOptional(),
+  markingIds: columns.markingIds.exactOptional(),
   createdAt: columns.createdAt.exactOptional(),
   updatedAt: columns.updatedAt.exactOptional(),
   rowVersion: columns.rowVersion.exactOptional(),
@@ -100,6 +102,7 @@ export const relationshipPatternChangesSchema = z.strictObject({
   validatedAt: columns.validatedAt.exactOptional(),
   confirmedBy: columns.confirmedBy.exactOptional(),
   confirmedAt: columns.confirmedAt.exactOptional(),
+  markingIds: columns.markingIds.exactOptional(),
   rowVersion: columns.rowVersion.exactOptional(),
 }) satisfies z.ZodType<RelationshipPatternChanges>;
 

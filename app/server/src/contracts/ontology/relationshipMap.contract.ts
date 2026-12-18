@@ -91,6 +91,12 @@ export const routeStanding = z.object({
   keyConditions: keyConditions.optional(),
   /** ENG-641: records of the same kind within each other (a bill of materials), as measured: how deep, how many loops. */
   hierarchy: z.object({ levels: z.int(), deeper: z.boolean(), cycles: z.int() }).optional(),
+  /**
+   * Stage 9 (ENG-645; CH-15 to 17), where usable: the earliest time a copy of its records (the Warehouse's) may be of and
+   * still stand on this proof: since it last became proven again after being rejected or made stale, or since the map
+   * first saw it. A copy older than this is not the records the proof stands for, so the sources are read instead.
+   */
+  coveredFrom: z.string().optional(),
 });
 export type RouteStanding = z.infer<typeof routeStanding>;
 
@@ -121,10 +127,11 @@ export const patternView = z.object({
   state: z.enum(PATTERN_STATES),
   stale: z.boolean(),
   staleCause: z.string().nullable(),
-  confidence: z.number().min(0).max(1),
-  /** The independent values tested and matched, each counted once. */
-  tested: z.int(),
-  matched: z.int(),
+  /** Null where its evidence is withheld from the reader (stage 9: evidenceWithheld). */
+  confidence: z.number().min(0).max(1).nullable(),
+  /** The independent values tested and matched, each counted once; null where its evidence is withheld from the reader. */
+  tested: z.int().nullable(),
+  matched: z.int().nullable(),
   // Stage 7: written (a join already written down: a view, report, query, mapping or dictionary); vendor_pack (a signed
   // vendor schema pack, from public documentation).
   origin: z.enum(['declared_key', 'person_declared', 'value_overlap', 'naming', 'earlier_inference', 'written', 'vendor_pack']),
@@ -169,6 +176,12 @@ export const patternView = z.object({
   /** What the latest test or decision found, in words. */
   statement: z.string().nullable(),
   updatedAt: z.string(),
+  /**
+   * Stage 9 (ENG-645; CH-90 to 95): what its evidence found is not shown to this reader (its confidence, counts, words,
+   * score, the groups' values, a hierarchy's measures, its evidence and history), as its tests read fields they may not
+   * see plainly or markings they do not hold. Its ends, state and meaning are shown.
+   */
+  evidenceWithheld: z.boolean(),
 });
 export type PatternView = z.infer<typeof patternView>;
 
@@ -207,7 +220,8 @@ export const listRelationships = defineContract({
     connectionId: z.uuid().optional(),
     limit: z.coerce.number().int().min(1).max(500).default(200),
   }),
-  response: z.object({ patterns: z.array(patternView) }),
+  /** withheld: links on the map the reader may not know of (stage 9), counted, never named. */
+  response: z.object({ patterns: z.array(patternView), withheld: z.int() }),
 });
 
 export const getRelationship = defineContract({
@@ -413,5 +427,6 @@ export const listRelationshipChains = defineContract({
   service: 'ontology', name: 'listRelationshipChains', method: 'GET', path: '/v1/relationship-map/chains', callers: ['gateway', 'compile'],
   context: 'organisation', idempotency: 'none',
   query: z.strictObject({ limit: z.coerce.number().int().min(1).max(200).default(50) }),
-  response: z.object({ chains: z.array(chainView) }),
+  /** withheld: chains crossing a type or link the reader does not see (stage 9), counted, never named. */
+  response: z.object({ chains: z.array(chainView), withheld: z.int() }),
 });

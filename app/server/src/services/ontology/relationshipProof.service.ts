@@ -17,6 +17,7 @@ import { relationshipEvidenceRepo, relationshipPatternRepo } from '../../repos/o
 import { AppError } from '../../utils/errors.util.ts';
 import { demand, type Context, type OntologyDeps } from './deps.service.ts';
 import { testPatternNow } from './relationshipMap.service.ts';
+import { mapReader } from './relationshipAccess.service.ts';
 
 const REPLAY = 'Silo keeps no copy of a source\'s state as it was read, so the sources cannot be replayed as they were; each link can be tested again now instead.';
 
@@ -48,6 +49,9 @@ export function differencesOf(then: ProofItem, now: ProofItem | null): string[] 
       out.push(`${words} changed from version ${String(then.scope[key])} to ${String(now.scope[key])}`);
     }
   }
+  for (const [key, words] of [['holder_read_as', 'the holding system'], ['target_read_as', 'the referenced system']] as const) {
+    if (then.scope[key] !== undefined && now.scope[key] !== undefined && then.scope[key] !== now.scope[key]) out.push(`what Silo may read in ${words} changed`);
+  }
   if (then.scope['method'] !== undefined && now.scope['method'] !== undefined && then.scope['method'] !== now.scope['method']) {
     out.push(`the values were read ${then.scope['method'] === 'population' ? 'whole' : 'by their ends'} then and ${now.scope['method'] === 'population' ? 'whole' : 'by their ends'} now`);
   }
@@ -55,17 +59,26 @@ export function differencesOf(then: ProofItem, now: ProofItem | null): string[] 
   return out;
 }
 
+const noSuchEvidence = () => new AppError('not_found', 'no such evidence on the map', { code: 'ontology.relationship_evidence_not_found' });
+
+/**
+ * The evidence asked for, with its patterns. Stage 9 (ENG-645): evidence the reader may not see (its tests read fields
+ * they may not see plainly, or markings they do not hold) is no such evidence, as one that does not exist is.
+ */
 async function evidenceOf(deps: OntologyDeps, ctx: Context, ids: readonly string[]): Promise<{ e: RelationshipEvidence; p: RelationshipPattern }[]> {
-  return inTransaction(deps.databases.pool('control'), ctx.request, async (db) => {
-    const out: { e: RelationshipEvidence; p: RelationshipPattern }[] = [];
+  const out = await inTransaction(deps.databases.pool('control'), ctx.request, async (db) => {
+    const found: { e: RelationshipEvidence; p: RelationshipPattern }[] = [];
     for (const id of [...new Set(ids)]) {
       const e = await relationshipEvidenceRepo.findById(db, id);
       const p = e === undefined ? undefined : await relationshipPatternRepo.findById(db, e.patternId);
-      if (e === undefined || p === undefined) throw new AppError('not_found', 'no such evidence on the map', { code: 'ontology.relationship_evidence_not_found' });
-      out.push({ e, p });
+      if (e === undefined || p === undefined) throw noSuchEvidence();
+      found.push({ e, p });
     }
-    return out;
+    return found;
   }, { readOnly: true });
+  const reader = await mapReader(deps, ctx, out.map(({ p }) => p));
+  if (out.some(({ e, p }) => !reader.seesEvidence({ ...p, markingIds: [...new Set([...p.markingIds, ...e.markingIds])] }))) throw noSuchEvidence();
+  return out;
 }
 
 /** See contracts/ontology/relationshipMap.contract.ts. */

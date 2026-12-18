@@ -10,6 +10,7 @@ import type { PackLink } from '../../contracts/fleet-control/schemaPacks.contrac
 import { uuidv7 } from '../../utils/id.util.ts';
 import type { Context, OntologyDeps } from './deps.service.ts';
 import { queueRelationshipTests } from './relationshipMap.service.ts';
+import { insertEvidence } from './relationshipAccess.service.ts';
 import { createSourceSchemas, type SourceSchema } from './sourceSchema.service.ts';
 import { readContent } from './store.service.ts';
 import { enterWritten, resolveColumn, type Place } from './writtenJoins.service.ts';
@@ -54,7 +55,7 @@ export async function applySchemaPacks(deps: OntologyDeps, ctx: Context, connect
           const statement = `the ${pack.vendor} ${pack.product} schema pack documents ${held.holder.object}.${held.holder.field} as ${held.link.meaning} (${pack.source})`.slice(0, 1000);
           const p = await enterWritten(db, organisationId, held.holder, held.target, statement, membershipId, 'vendor_pack',
             `${held.link.meaning} (the ${pack.vendor} ${pack.product} schema pack)`.slice(0, 300));
-          await relationshipEvidenceRepo.insert(db, {
+          await insertEvidence(db, p.pattern, {
             id: uuidv7(), organisationId, patternId: p.pattern.id, kind: 'discovery', outcome: 'supports', method: 'vendor_pack', statement,
             scope: { pack: pack.id, revision: pack.revision, read_at: new Date().toISOString() } as never, membershipId,
           });

@@ -21,6 +21,7 @@ import { demand, recordEvent, type Context, type OntologyDeps } from './deps.ser
 import { keysOf } from './linksAcross.service.ts';
 import { profileView, type ProfileView } from './profiles.service.ts';
 import { queueRelationshipTests } from './relationshipMap.service.ts';
+import { insertEvidence, visibleSchemas } from './relationshipAccess.service.ts';
 import { createSourceSchemas, type SourceObject, type SourceSchema } from './sourceSchema.service.ts';
 import { readContent } from './store.service.ts';
 import { confidenceOf } from './relationshipValidation.service.ts';
@@ -115,6 +116,9 @@ export async function recordWrittenJoins(deps: OntologyDeps, ctx: Context, body:
     }
     return { schemas, profiles };
   }, { readOnly: true });
+  // Stage 9 (ENG-645): resolved only against the systems the person may read and the fields not denied them, so a
+  // statement naming any other resolves no further than one naming nothing, and nothing is learned of them.
+  read.schemas = await visibleSchemas(deps, ctx, read.schemas);
   const objectOf = (p: Place): SourceObject | undefined => read.schemas.find((s) => s.connectionId === p.connectionId)?.objects.find((o) => o.name === p.object);
   const keyFields = new Map<string, Set<string>>();
   const isKey = (p: Place) => {
@@ -175,7 +179,7 @@ export async function recordWrittenJoins(deps: OntologyDeps, ctx: Context, body:
       const statement = `${kindWords} "${body.name}" joins ${f.holder.object}.${f.holder.field} to ${f.target.object}.${f.target.field}${f.times > 1 ? ` (${f.times} times)` : ''}`.slice(0, 1000);
       const p = await enterWritten(db, organisationId, f.holder, f.target, statement, membershipId);
       if (p.entered) entered += 1; else seen += 1;
-      await relationshipEvidenceRepo.insert(db, {
+      await insertEvidence(db, p.pattern, {
         id: uuidv7(), organisationId, patternId: p.pattern.id, kind: 'discovery', outcome: 'supports', method: 'written', statement,
         scope: { written: body.kind, times: f.times, read_at: new Date().toISOString() } as never, membershipId,
       });

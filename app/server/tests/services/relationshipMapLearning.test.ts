@@ -30,6 +30,7 @@ import { service as pushdownService } from '../../src/routes/pushdown-compiler/i
 import { testPriority } from '../../src/services/ontology/relationshipMap.service.ts';
 import { sharedCause } from '../../src/services/ontology/relationshipValidation.service.ts';
 import { isAppError } from '../../src/utils/errors.util.ts';
+import { grantConnection } from '../../src/contracts/policy/governance.contract.ts';
 import { inTx, uuidv7 } from '../db/harness.helper.ts';
 import { createConnectCell, doc, type ConnectCell, type Signed } from './connect.helper.ts';
 
@@ -118,6 +119,8 @@ before(async () => {
   assert.equal((await gateway.call(deriveAndApply, { body: { connectionId: plm } }, keyed(root))).outcome, 'applied');
   mes = await connect('mes', [{ name: 'batches', identifier: ['batch_id'], source: rest('/batches'), fields: [field('batch_id'), field('part_ref'), field('plant')] }]);
   assert.equal((await gateway.call(deriveAndApply, { body: { connectionId: mes } }, keyed(root))).outcome, 'applied');
+  // Stage 9 (ENG-645): the viewer may read both systems, so may know of the link between them.
+  for (const id of [plm, mes]) await gateway.call(grantConnection, { body: { connectionId: id, grantee: { kind: 'membership', id: viewer.membershipId }, access: 'read' } }, keyed(root));
   manifest = await gateway.call(getManifest, { query: {} }, cell.as(root));
   const proven = await testedTimes(1);
   assert.equal(proven.pattern.state, 'validated', 'proven in the background');

@@ -13,7 +13,7 @@ import { ErrorMessage, ErrorState, Loading } from '../../components/states.compo
 import { useToast } from '../../components/toast.component.tsx';
 import { useMutation, useQuery } from '../../data/query.data.ts';
 import { formatRelative } from '../../utils/format.util.ts';
-import { asOfWords, checkedOf, hierarchyWords, keyedElsewhere, keyFieldsOf, keyWrittenAs, KIND_WORDS, meaningWords, OUTCOME_WORDS, scoreWords } from './relationshipWords.view.ts';
+import { asOfWords, checkedOf, EVIDENCE_WITHHELD_WORDS, hierarchyWords, keyedElsewhere, keyFieldsOf, keyWrittenAs, KIND_WORDS, meaningWords, OUTCOME_WORDS, scoreWords } from './relationshipWords.view.ts';
 import styles from './ontology.view.module.css';
 
 const USED_BY_WORDS: Record<string, string> = {
@@ -50,7 +50,8 @@ export function RelationshipPanel({ patternId, title, onClose }: { patternId: st
           {scoreWords(p) === null || p.state === 'validated' || p.state === 'confirmed' ? null : <p className={styles.muted}>{scoreWords(p)}</p>}
           {asOfWords(p) === null ? null : <p className={styles.muted}>{asOfWords(p)}</p>}
           {hierarchyWords(p) === null ? null : <p className={styles.muted}>{hierarchyWords(p)}</p>}
-          {p.tested > 0 ? <p className={styles.muted}>{p.matched} of {p.tested} values checked so far are keys of {p.target.object}.</p> : null}
+          {p.tested !== null && p.matched !== null && p.tested > 0 ? <p className={styles.muted}>{p.matched} of {p.tested} values checked so far are keys of {p.target.object}.</p> : null}
+          {p.evidenceWithheld ? <p className={styles.muted}>{EVIDENCE_WITHHELD_WORDS}</p> : null}
           <ul className={styles.plainList}>
             {read.data!.evidence.map((e) => (
               <li key={e.id}><strong>{KIND_WORDS[e.kind] ?? e.kind}: {OUTCOME_WORDS[e.outcome] ?? e.outcome}.</strong> {e.statement} <span className={styles.muted}>{formatRelative(e.createdAt)}</span></li>

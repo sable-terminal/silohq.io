@@ -21,7 +21,7 @@ import { formatNumber, plural } from '../../utils/format.util.ts';
 import { HOW } from '../connect/meanings.view.ts';
 import { mapOf, type LinkRow } from './twinMap.view.ts';
 import { RelationshipPanel } from './relationship.view.tsx';
-import { chainWords, checkedOf, FOUND_WORDS, keyFieldsOf, type Pattern } from './relationshipWords.view.ts';
+import { chainWords, checkedOf, FOUND_WORDS, keyFieldsOf, withheldWords, type Pattern } from './relationshipWords.view.ts';
 import { WrittenJoinsDialog } from './writtenJoins.view.tsx';
 import { Button } from '../../components/button.component.tsx';
 import styles from './ontology.view.module.css';
@@ -113,6 +113,7 @@ export function OrganisationUnderstanding() {
             { id: 'checked', header: 'Checked against the data', width: 'md', sortValue: (l) => checkedOf(byRoute.get(l.routeId)).label, cell: checkedCell },
           ]} />
         )}
+        {withheldWords(relationships.data?.withheld) === null ? null : <p className={styles.muted}>{withheldWords(relationships.data?.withheld)}</p>}
       </Section>
       {unfollowed.length > 0 ? (
         <Section title="Found, not yet followed" description="Links Silo found from the values that no question has followed yet. Silo checks each against the data before an answer uses it; you can confirm or reject one now.">
@@ -136,6 +137,7 @@ export function OrganisationUnderstanding() {
             { id: 'uses', header: 'Used', width: 'sm', sortValue: (c) => c.uses, cell: (c) => plural(c.uses, 'time') },
             { id: 'stands', header: 'Checked', width: 'md', cell: (c) => <Badge tone={chainWords(c, typeName).standing.tone}>{chainWords(c, typeName).standing.label}</Badge> },
           ]} />
+          {withheldWords(chains.data?.withheld, 'routes') === null ? null : <p className={styles.muted}>{withheldWords(chains.data?.withheld, 'routes')}</p>}
         </Section>
       ) : null}
       <RelationshipPanel patternId={opened?.id} title={opened?.title ?? ''} onClose={() => setOpened(undefined)} />

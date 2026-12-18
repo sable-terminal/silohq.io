@@ -475,12 +475,23 @@ export class Run {
   }
 
   /**
+   * C.H.A.O.S stage 9 (ENG-645): whether a copy of the records as of `watermark` stands on the proof of every found link
+   * the plan crosses: each one's copy must be of a time from which it has stood unbroken (RouteStanding.coveredFrom).
+   */
+  copyCovered(watermark: string): boolean {
+    return [...this.standings.values()].every((s) => s.coveredFrom === undefined || Date.parse(watermark) >= Date.parse(s.coveredFrom));
+  }
+
+  /**
    * The Warehouse computes a large aggregate (69.6), as of its watermark, which the answer
    * states. False, having used nothing, where it declines now or cannot be reached: the
    * sources are read instead.
    */
   async readWarehouseAggregate(): Promise<boolean> {
     const answer = this.program.warehouseAggregate!;
+    // C.H.A.O.S stage 9 (ENG-645; CH-15 to 17): across a found link, the Warehouse's copy stands on the link's proof only
+    // where it is of a time from which the link has stood unbroken; an older copy gives way to the sources.
+    if (answer.hop !== undefined && !this.copyCovered(answer.watermark)) return false;
     let out: Awaited<ReturnType<typeof this.deps.services.call<typeof aggregateWarehouse>>>;
     try {
       out = await this.deps.services.call(aggregateWarehouse, {
