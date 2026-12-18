@@ -28,7 +28,7 @@ const columns = {
   supportTicketId: column.uuid().nullable(),
   useCaseQuestionId: column.uuid().nullable(),
   backgroundJobId: column.uuid().nullable(),
-  kind: z.enum(['cron_notify', 'cron_escalate', 'approval_waiting', 'finding_new', 'scenario_run_complete', 'operator_access_waiting', 'operator_access_emergency', 'action_completed', 'action_event_dead_lettered', 'object_view_layout_invalidated', 'element_deprecated', 'element_retiring', 'pipeline_run_failed', 'support_replied', 'use_case_question', 'job_finished']),
+  kind: z.enum(['cron_notify', 'cron_escalate', 'approval_waiting', 'finding_new', 'scenario_run_complete', 'operator_access_waiting', 'operator_access_emergency', 'action_completed', 'action_event_dead_lettered', 'object_view_layout_invalidated', 'element_deprecated', 'element_retiring', 'pipeline_run_failed', 'support_replied', 'use_case_question', 'job_finished', 'relationship_devalidated']),
   channel: z.enum(['in_app', 'email', 'mobile_push']),
   createdAt: column.timestamptz(),
   deliveredAt: column.timestamptz().nullable(),

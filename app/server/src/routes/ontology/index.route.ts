@@ -11,7 +11,9 @@ import { archiveObjectSet, getObjectSet, listObjectSets, saveObjectSet } from '.
 import { deprecateElement, openRollback, retireElement, retireOwnTypes } from '../../contracts/ontology/lifecycle.contract.ts';
 import { listFieldProfiles, profileConnection } from '../../contracts/ontology/profile.contract.ts';
 import { answerSetupQuestion, listSetupQuestions } from '../../contracts/ontology/setup.contract.ts';
-import { decideRelationship, disputeRelationship, getRelationship, listRelationships, standRoutes } from '../../contracts/ontology/relationshipMap.contract.ts';
+import {
+  decideRelationship, disputeRelationship, getRelationship, listRelationships, markRelationshipsStale, standRoutes, undoRelationshipChange,
+} from '../../contracts/ontology/relationshipMap.contract.ts';
 import { jobWorker } from '../../services/jobs/jobs.service.ts';
 import { relationshipTestsJob } from '../../services/ontology/relationshipMap.service.ts';
 import {
@@ -71,6 +73,7 @@ export function createOntologyService(options: {
           // C.H.A.O.S (D441): where each inferred route stands, tested against its source records where asked.
           route(standRoutes, c.standRoutes), route(listRelationships, c.listRelationships), route(getRelationship, c.getRelationship),
           route(disputeRelationship, c.disputeRelationship), route(decideRelationship, c.decideRelationship),
+          route(undoRelationshipChange, c.undoRelationshipChange), route(markRelationshipsStale, c.markRelationshipsStale),
         ],
       };
     },

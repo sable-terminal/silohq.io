@@ -41,7 +41,8 @@ export interface Notification {
     | 'pipeline_run_failed'
     | 'support_replied'
     | 'use_case_question'
-    | 'job_finished';
+    | 'job_finished'
+    | 'relationship_devalidated';
   channel: 'in_app' | 'email' | 'mobile_push';
   /** When the item was raised. */
   createdAt: string;
@@ -88,7 +89,8 @@ export interface NewNotification {
     | 'pipeline_run_failed'
     | 'support_replied'
     | 'use_case_question'
-    | 'job_finished';
+    | 'job_finished'
+    | 'relationship_devalidated';
   channel?: 'in_app' | 'email' | 'mobile_push';
   createdAt?: string;
   deliveredAt?: string | null;

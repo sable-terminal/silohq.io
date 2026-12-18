@@ -72,6 +72,7 @@ const SOURCE_OF_KIND: Record<Notification['kind'], string> = {
   support_replied: 'supportTicketMessageId',
   use_case_question: 'useCaseQuestionId',
   job_finished: 'backgroundJobId',
+  relationship_devalidated: 'ontologyElementId',
 };
 
 const encodeCursor = (n: { createdAt: string; id: string }): string => Buffer.from(`${n.createdAt}|${n.id}`, 'utf8').toString('base64url');

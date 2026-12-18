@@ -31,6 +31,8 @@ export const NOTIFICATION_KINDS = [
   'use_case_question',
   // Slow work done after its request returned (4 Dec 2026) has finished; its asker is told, by the service that ran it.
   'job_finished',
+  // C.H.A.O.S (D441, CH-75): a link something the recipient owns uses no longer holds against the data; raised by ontology.
+  'relationship_devalidated',
 ] as const;
 
 /** jobKind: for a finished job, what kind of work it was, so the notice can say what finished whatever its age (8 Dec 2026). */

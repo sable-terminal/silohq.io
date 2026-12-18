@@ -134,7 +134,42 @@ export const getRelationship = defineContract({
   service: 'ontology', name: 'getRelationship', method: 'GET', path: '/v1/relationship-map/patterns/:patternId', callers: ['gateway'],
   context: 'organisation', idempotency: 'none',
   params: z.strictObject({ patternId: z.uuid() }),
-  response: z.object({ pattern: patternView, evidence: z.array(evidenceView), history: z.array(patternEventView) }),
+  response: z.object({
+    pattern: patternView, evidence: z.array(evidenceView), history: z.array(patternEventView),
+    /** CH-75: what uses the link through the ontology, by kind (apps, saved views, sets, Crons, Action types, scenarios...). */
+    usedBy: z.array(z.object({ kind: z.string(), count: z.int() })),
+    /** CH-76: the latest change is a person's decision that may be undone. */
+    undoable: z.boolean(),
+  }),
+});
+
+/** CH-76: a person's latest decision on a link (a confirmation, a rejection, a dispute) undone. The evidence stays. */
+export const undoRelationshipChange = defineContract({
+  service: 'ontology', name: 'undoRelationshipChange', method: 'POST', path: '/v1/relationship-map/patterns/:patternId/undo', callers: ['gateway'],
+  context: 'organisation', idempotency: 'none',
+  params: z.strictObject({ patternId: z.uuid() }),
+  response: z.object({ pattern: patternView }),
+});
+
+/** The drift that makes a link's evidence out of date: an object gone, a field renamed, a type or meaning changed. */
+export const SOURCE_CHANGE_KINDS = ['object_removed', 'type_changed', 'rename', 'meaning_changed'] as const;
+
+/**
+ * Connector maintenance found the source changed (CH-77): every pattern with an end there is marked stale, with the
+ * cause, and the connection's links are tested again in the background; with recheck, its proven links are re-tested on
+ * a fresh read as well, so a falling match rate is found.
+ */
+export const markRelationshipsStale = defineContract({
+  service: 'ontology', name: 'markRelationshipsStale', method: 'POST', path: '/v1/relationship-map/source-changes', callers: ['connector-maintenance'],
+  context: 'organisation', idempotency: 'none',
+  body: z.strictObject({
+    connectionId: z.uuid(),
+    changes: z.array(z.strictObject({
+      object: z.string().min(1).max(500), field: z.string().min(1).max(500).nullable(), kind: z.enum(SOURCE_CHANGE_KINDS),
+    })).max(200),
+    recheck: z.boolean().default(false),
+  }),
+  response: z.object({ staled: z.int(), queued: z.boolean() }),
 });
 
 /**

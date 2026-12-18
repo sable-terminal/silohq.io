@@ -10,7 +10,9 @@ import type { listFieldAliases, removeFieldAlias, setFieldAlias } from '../../co
 import * as aliases from '../../services/ontology/fieldAliases.service.ts';
 import type { ElementKind } from '../../contracts/ontology/proposal.contract.ts';
 import type { answerSetupQuestion as answerContract, listSetupQuestions as listContract } from '../../contracts/ontology/setup.contract.ts';
-import type { decideRelationship, disputeRelationship, getRelationship, listRelationships, standRoutes } from '../../contracts/ontology/relationshipMap.contract.ts';
+import type {
+  decideRelationship, disputeRelationship, getRelationship, listRelationships, markRelationshipsStale, standRoutes, undoRelationshipChange,
+} from '../../contracts/ontology/relationshipMap.contract.ts';
 import * as relationships from '../../services/ontology/relationshipMap.service.ts';
 import { answerSetupQuestion, listSetupQuestions } from '../../services/ontology/setup.service.ts';
 import type { deprecateElement, openRollback, retireElement, retireOwnTypes } from '../../contracts/ontology/lifecycle.contract.ts';
@@ -202,6 +204,12 @@ export function ontologyController(deps: OntologyDeps) {
     decideRelationship: {
       handle: ({ params, body }, ctx) => relationships.decideRelationship(deps, ctx, params.patternId, body.decision, body.reason),
     } satisfies RouteHandlers<typeof decideRelationship>,
+    undoRelationshipChange: {
+      handle: ({ params }, ctx) => relationships.undoRelationshipChange(deps, ctx, params.patternId),
+    } satisfies RouteHandlers<typeof undoRelationshipChange>,
+    markRelationshipsStale: {
+      handle: ({ body }, ctx) => relationships.markRelationshipsStale(deps, ctx, body),
+    } satisfies RouteHandlers<typeof markRelationshipsStale>,
     listFieldProfiles: {
       handle: async ({ params, query }, ctx) => ({ profiles: await listProfiles(deps, ctx, params.connectionId, query.depth) }),
     } satisfies RouteHandlers<typeof listFieldProfiles>,

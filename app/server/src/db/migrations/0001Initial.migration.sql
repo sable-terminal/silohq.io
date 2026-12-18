@@ -13426,7 +13426,7 @@ create table workspace.notifications (
                                                          'action_completed', 'action_event_dead_lettered',
                                                          'object_view_layout_invalidated', 'element_deprecated',
                                                          'element_retiring', 'pipeline_run_failed', 'support_replied',
-                                                         'use_case_question', 'job_finished')),
+                                                         'use_case_question', 'job_finished', 'relationship_devalidated')),
   channel                  text not null default 'in_app' check (channel in ('in_app', 'email', 'mobile_push')),
   created_at               timestamptz not null default now(),
   delivered_at             timestamptz,
@@ -13461,6 +13461,8 @@ create table workspace.notifications (
            when 'support_replied'           then support_ticket_message_id is not null
            when 'use_case_question'         then use_case_question_id is not null
            when 'job_finished'              then background_job_id is not null
+           -- C.H.A.O.S (D441, CH-75): a link something the recipient owns uses no longer holds; by its link type.
+           when 'relationship_devalidated'  then ontology_element_id is not null
          end),
   check ((acknowledge_due_at is not null) = (kind = 'cron_escalate')),
   check (acknowledged_at is null or kind = 'cron_escalate'),

@@ -333,6 +333,12 @@ export const decideOntologyRelationship = definePublicRoute({
   call: (input) => ({ params: input.params, body: input.body }), reply: (output) => output,
 });
 
+export const undoOntologyRelationshipChange = definePublicRoute({
+  name: 'undoOntologyRelationshipChange', method: 'POST', path: '/ontology/relationships/:patternId/undo', session: 'complete', permission: view,
+  params: rm.undoRelationshipChange.params, response: rm.undoRelationshipChange.response, forwards: rm.undoRelationshipChange,
+  call: (input) => ({ params: input.params }), reply: (output) => output,
+});
+
 export const ONTOLOGY_ROUTES = [
   runOntologyObjectSet,
   setOntologyFieldAlias, removeOntologyFieldAlias, listOntologyFieldAliases,
@@ -344,5 +350,5 @@ export const ONTOLOGY_ROUTES = [
   listConnectionSetupQuestions, answerConnectionSetupQuestion,
   deprecateOntologyElement, retireOntologyElement, openOntologyRollback, saveOntologyObjectSet, listOntologyObjectSets, readOntologyObjectSet,
   archiveOntologyObjectSet,
-  listOntologyRelationships, readOntologyRelationship, disputeOntologyRelationship, decideOntologyRelationship,
+  listOntologyRelationships, readOntologyRelationship, disputeOntologyRelationship, decideOntologyRelationship, undoOntologyRelationshipChange,
 ] as const;

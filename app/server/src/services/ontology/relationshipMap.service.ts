@@ -12,12 +12,16 @@
 
 import type { z } from 'zod';
 import type {
-  getRelationship as getContract, listRelationships as listContract, PatternView, RouteEnds, RouteStanding, standRoutes as standRoutesContract,
+  getRelationship as getContract, listRelationships as listContract, markRelationshipsStale as markStaleContract, PatternView, RouteEnds, RouteStanding,
+  standRoutes as standRoutesContract,
 } from '../../contracts/ontology/relationshipMap.contract.ts';
 import { inTransaction, type Queryable } from '../../infra/postgres.infra.ts';
 import type { RelationshipPattern } from '../../models/ontology/relationshipPattern.model.ts';
 import type { OntologyManifest } from '../../contracts/ontology/manifest.contract.ts';
-import { contributingObjectRepo, ontologyBranchRepo, relationshipEvidenceRepo, relationshipPatternEventRepo, relationshipPatternRepo } from '../../repos/ontology/index.repo.ts';
+import { raiseNotification } from '../../contracts/notify/notification.contract.ts';
+import {
+  contributingObjectRepo, fieldProfileRepo, ontologyBranchRepo, ontologyDependencyRepo, relationshipEvidenceRepo, relationshipPatternEventRepo, relationshipPatternRepo,
+} from '../../repos/ontology/index.repo.ts';
 import { AppError } from '../../utils/errors.util.ts';
 import { uuidv7 } from '../../utils/id.util.ts';
 import { enqueueJob, type JobHandler } from '../jobs/jobs.service.ts';
@@ -128,7 +132,8 @@ async function standingOf(db: Queryable, p: RelationshipPattern, ends: RouteEnds
  * verdict changes the state, and the history records why.
  */
 async function apply(db: Queryable, patternId: string, ends: PatternEnds, observed: Observed, kind: 'discovery' | 'validation',
-  actor: { membershipId: string | null; servicePrincipalId: string | null }, discovery?: { state: State; statement: string }): Promise<{ pattern: RelationshipPattern; judgement: Judgement }> {
+  actor: { membershipId: string | null; servicePrincipalId: string | null }, discovery?: { state: State; statement: string })
+  : Promise<{ pattern: RelationshipPattern; judgement: Judgement; devalidated: boolean }> {
   const p = (await relationshipPatternRepo.lock(db, patternId))!;
   const prior = await relationshipEvidenceRepo.fingerprintsOf(db, p.id);
   // A link validated before is re-checked on all it reads now; a first validation on what was never tested (CH-34).
@@ -169,10 +174,14 @@ async function apply(db: Queryable, patternId: string, ends: PatternEnds, observ
       stale = false;
       staleCause = null;
     }
+    // CH-74: a link that holds except for one group keeps that exception in its rule (the field and counts only); one
+    // that holds throughout has none.
+    const { exceptions: _was, ...rule } = (p.rule ?? {}) as Record<string, unknown>;
+    changes.rule = (judgement.exception === undefined ? rule : { ...rule, exceptions: [judgement.exception] }) as never;
   } else if (judgement.outcome === 'fail') {
     if (p.state === 'discovered' || p.state === 'inferred') state = 'rejected';
     else if (p.state === 'validated' || p.state === 'confirmed') {
-      // A proven link that begins to fail is marked stale, not erased (CH-11, CH-73); stage 3 examines why.
+      // A proven link that begins to fail, with no shared cause found, is marked stale, not erased (CH-11, CH-73).
       stale = true;
       staleCause = `a later test failed: ${judgement.statement}`.slice(0, 500);
     }
@@ -190,7 +199,36 @@ async function apply(db: Queryable, patternId: string, ends: PatternEnds, observ
       cause: kind === 'discovery' ? 'discovered from the values' : `tested against its source records: ${judgement.outcome}`,
     }, actor.membershipId);
   }
-  return { pattern: updated, judgement };
+  // CH-75: a link that was proven or confirmed and no longer holds; what uses it is flagged after the transaction.
+  const devalidated = (p.state === 'validated' || p.state === 'confirmed') && !p.stale && (stale || state === 'rejected');
+  return { pattern: updated, judgement, devalidated };
+}
+
+/** A holder field with at most this many values is a group its failures may share (a site, a supplier, a status). */
+export const GROUP_FIELD_MAX = 50;
+/** The holder's grouping fields examined, at most (the fewest values first). */
+export const GROUP_FIELDS = 3;
+
+/**
+ * CH-75: the owners of what uses links that were proven and no longer hold are told (apps, saved views, sets, Crons,
+ * scenarios, lenses). Best effort: a notice that cannot be raised never undoes what was found.
+ */
+async function tellOwners(deps: OntologyDeps, ctx: Context, patterns: readonly RelationshipPattern[]): Promise<void> {
+  for (const p of patterns) {
+    if (p.linkTypeId === null) continue;
+    try {
+      const owners = await inTransaction(deps.databases.pool('control'), ctx.request, (db) => ontologyDependencyRepo.ownersOf(db, [p.linkTypeId!]), { readOnly: true });
+      for (const recipientMembershipId of owners) {
+        await deps.services.call(raiseNotification, {
+          body: { recipientMembershipId, kind: 'relationship_devalidated', source: { ontologyElementId: p.linkTypeId } },
+        }, { request: ctx.request, correlationId: ctx.correlationId });
+      }
+    } catch (error) {
+      deps.logger.failure('the owners of what uses a link that no longer holds could not be told', error, {
+        event: 'ontology.relationship_owners_untold', resourceType: 'relationship_pattern', resourceId: p.id,
+      });
+    }
+  }
 }
 
 // One test per pattern at a time in this process: a second question waits for the first's verdict.
@@ -203,8 +241,15 @@ async function validate(deps: OntologyDeps, ctx: Context, patternId: string, end
   if (running !== undefined) return running;
   const work = (async () => {
     const actor = actorOf(ctx);
+    // The holder's low-cardinality fields, from its latest profile, by which failures are examined (CH-73).
+    const groupFields = ends.groupFields ?? await inTransaction(deps.databases.pool('control'), ctx.request, async (db) =>
+      (await fieldProfileRepo.latestForConnection(db, ends.holder.connectionId))
+        .filter((f) => f.sourceObject === ends.holder.object && f.fieldPath !== ends.holder.field && f.distinctCount !== null
+          && Number(f.distinctCount) >= 2 && Number(f.distinctCount) <= GROUP_FIELD_MAX)
+        .sort((a, b) => Number(a.distinctCount) - Number(b.distinctCount)).slice(0, GROUP_FIELDS).map((f) => f.fieldPath), { readOnly: true });
     for (const order of ['desc', 'asc'] as const) {
-      const observed = await observe(deps, ctx, ends, order);
+      const observed = await observe(deps, ctx, { ...ends, groupFields }, order);
+      let devalidated: RelationshipPattern | undefined;
       const judged = await inTransaction(deps.databases.pool('control'), ctx.request, async (db): Promise<Judgement | undefined> => {
         if (observed.kind === 'unread') {
           // A source that cannot be read is not evidence against the link (CH-98): said, nothing else changes.
@@ -217,8 +262,11 @@ async function validate(deps: OntologyDeps, ctx: Context, patternId: string, end
           });
           return undefined;
         }
-        return (await apply(db, patternId, ends, observed, 'validation', actor)).judgement;
+        const applied = await apply(db, patternId, ends, observed, 'validation', actor);
+        if (applied.devalidated) devalidated = applied.pattern;
+        return applied.judgement;
       });
+      if (devalidated !== undefined) await tellOwners(deps, ctx, [devalidated]);
       deps.logger.info('a relationship was tested against its source records', {
         event: 'ontology.relationship_tested', resourceType: 'relationship_pattern', resourceId: patternId, outcome: judged?.outcome ?? 'unread',
       });
@@ -327,17 +375,33 @@ export const RELATIONSHIP_TESTS = 'relationship_tests';
 export const BACKGROUND_TESTS = 50;
 
 /** Queues the tests of a connection's links not yet proven, as the person who connected it, so most stand before anyone asks. */
-export async function queueRelationshipTests(deps: OntologyDeps, ctx: Context, connectionId: string): Promise<void> {
-  if (deps.backgroundTests === false) return;
+export async function queueRelationshipTests(deps: OntologyDeps, ctx: Context, connectionId: string, recheck = false): Promise<boolean> {
+  if (deps.backgroundTests === false) return false;
   try {
-    await inTransaction(deps.databases.pool('control'), ctx.request, async (db) => {
-      if ((await relationshipPatternRepo.untestedFor(db, connectionId, 1)).length === 0) return;
-      await enqueueJob(db, ctx.request, { kind: RELATIONSHIP_TESTS, service: 'ontology', subject: { connectionId } });
+    const queued = await inTransaction(deps.databases.pool('control'), ctx.request, async (db) => {
+      if ((await relationshipPatternRepo.candidatesFor(db, connectionId, recheck, 1)).length === 0) return false;
+      await enqueueJob(db, ctx.request, { kind: RELATIONSHIP_TESTS, service: 'ontology', subject: { connectionId, recheck } });
+      return true;
     });
-    deps.wakeJobs?.();
+    if (queued) deps.wakeJobs?.();
+    return queued;
   } catch (error) {
     deps.logger.failure('the relationship tests could not be queued', error, { event: 'ontology.relationship_tests_unqueued', resourceType: 'connection', resourceId: connectionId });
+    return false;
   }
+}
+
+/**
+ * What to test next in the background (pure; CH-36, CH-72, decided idea 8): a stale link first, as answers wait on it;
+ * then where a test teaches most, the most uncertain and the least tested, with a link like one already proven (the same
+ * key, or the same field name) brought forward. Use never enters it, and confidence is not changed by it. The order of a
+ * question's own tests stays highest confidence first (CH-31).
+ */
+export function testPriority(p: { stale: boolean; confidence: number; tested: number }, similar: boolean): number {
+  if (p.stale) return 3;
+  const uncertainty = 4 * p.confidence * (1 - p.confidence);
+  const unexplored = 1 / Math.sqrt(1 + p.tested);
+  return 0.5 * uncertainty + 0.5 * unexplored + (similar ? 0.5 : 0);
 }
 
 /**
@@ -366,13 +430,21 @@ export function relationshipTestsJob(deps: OntologyDeps): JobHandler {
     kind: RELATIONSHIP_TESTS,
     notify: false,
     async run(run) {
-      const connectionId = String((run.job.subject as { connectionId?: string } | null)?.connectionId);
+      const subject = run.job.subject as { connectionId?: string; recheck?: boolean } | null;
+      const connectionId = String(subject?.connectionId);
+      const recheck = subject?.recheck === true;
       // The job runs in the ontology service, as the person who connected the system.
       const ctx: Context = { request: run.ctx.request, correlationId: run.ctx.correlationId, caller: 'ontology' };
       await inTransaction(deps.databases.pool('control'), ctx.request, (db) => tieRoutes(db, ctx.request.organisationId!));
       const todo = await inTransaction(deps.databases.pool('control'), ctx.request, async (db) => {
         const out: { id: string; ends: TestEnds }[] = [];
-        for (const p of await relationshipPatternRepo.untestedFor(db, connectionId, BACKGROUND_TESTS)) {
+        const proven = await relationshipPatternRepo.provenEnds(db, 2_000);
+        const similar = (p: RelationshipPattern) => proven.some((x) => (x.targetConnectionId === p.targetConnectionId && x.targetObject === p.targetObject
+          && x.targetField === p.targetField) || x.holderField.toLowerCase() === p.holderField.toLowerCase());
+        const ranked = (await relationshipPatternRepo.candidatesFor(db, connectionId, recheck, 500))
+          .map((p) => ({ p, priority: testPriority({ stale: p.stale, confidence: Number(p.confidence), tested: p.tested }, p.state !== 'validated' && p.state !== 'confirmed' && similar(p)) }))
+          .sort((a, b) => b.priority - a.priority).slice(0, BACKGROUND_TESTS).map((x) => x.p);
+        for (const p of ranked) {
           // Read through the connector versions its objects are typed through now; an object no type is fed by yet waits.
           const holderVersion = await contributingObjectRepo.connectorVersionOf(db, p.holderConnectionId, p.holderObject);
           const targetVersion = await contributingObjectRepo.connectorVersionOf(db, p.targetConnectionId, p.targetObject);
@@ -430,7 +502,11 @@ export async function getRelationship(deps: OntologyDeps, ctx: Context, patternI
     if (p === undefined) throw notFound();
     const evidence = await relationshipEvidenceRepo.forPattern(db, p.id, 20);
     const history = await relationshipPatternEventRepo.forPattern(db, p.id, 20);
+    const usedBy = new Map<string, number>();
+    if (p.linkTypeId !== null) for (const d of await ontologyDependencyRepo.liveForElements(db, [p.linkTypeId])) usedBy.set(d.dependantKind, (usedBy.get(d.dependantKind) ?? 0) + 1);
     return {
+      usedBy: [...usedBy].map(([kind, count]) => ({ kind, count })),
+      undoable: history[0] !== undefined && history[0].membershipId !== null && PERSON_DECISION.test(history[0].cause) && history[0].fromState !== null,
       pattern: viewOf(p, evidence[0]?.statement ?? null),
       evidence: evidence.map((e) => ({
         id: e.id, kind: e.kind, outcome: e.outcome, tested: e.tested, matched: e.matched, newTested: e.newTested, complete: e.complete, statement: e.statement,
@@ -468,7 +544,7 @@ export async function decideRelationship(deps: OntologyDeps, ctx: Context, patte
   : Promise<{ pattern: PatternView }> {
   const actor = person(ctx, 'confirming a link');
   await demand(deps, ctx, 'ontology.confirm');
-  return inTransaction(deps.databases.pool('control'), ctx.request, async (db) => {
+  const out = await inTransaction(deps.databases.pool('control'), ctx.request, async (db) => {
     const p = await relationshipPatternRepo.lock(db, patternId);
     if (p === undefined) throw notFound();
     if (p.origin === 'declared_key' || p.origin === 'person_declared') {
@@ -492,7 +568,74 @@ export async function decideRelationship(deps: OntologyDeps, ctx: Context, patte
     await recordEvent(db, actor, ctx.correlationId, {
       event: decision === 'confirm' ? 'relationship_confirmed' : 'relationship_rejected', resource: { type: 'relationship_pattern', id: p.id }, detail: { from: p.state },
     });
-    return { pattern: viewOf(updated, statement) };
+    return { pattern: viewOf(updated, statement), devalidated: decision === 'reject' && (p.state === 'validated' || p.state === 'confirmed') ? updated : undefined };
   });
+  if (out.devalidated !== undefined) await tellOwners(deps, ctx, [out.devalidated]);
+  return { pattern: out.pattern };
+}
+
+/** A change a person made, which they (or one who may confirm the model) may undo (CH-76). */
+const PERSON_DECISION = /^(Confirmed by a person|Rejected by a person|disputed by a person)/;
+
+/** See contracts/ontology/relationshipMap.contract.ts: the latest person's decision undone; the evidence stays. */
+export async function undoRelationshipChange(deps: OntologyDeps, ctx: Context, patternId: string): Promise<{ pattern: PatternView }> {
+  const actor = person(ctx, 'undoing a decision on a link');
+  return inTransaction(deps.databases.pool('control'), ctx.request, async (db) => {
+    const p = await relationshipPatternRepo.lock(db, patternId);
+    if (p === undefined) throw notFound();
+    const [latest, previous] = await relationshipPatternEventRepo.forPattern(db, p.id, 2);
+    if (latest === undefined || latest.membershipId === null || latest.fromState === null || !PERSON_DECISION.test(latest.cause)) {
+      throw new AppError('conflict', 'the latest change to this link is not a person\'s decision, so there is nothing to undo', { code: 'ontology.relationship_nothing_to_undo' });
+    }
+    // A person may take back their own dispute; anything else is for one who may confirm the model.
+    if (!(latest.cause.startsWith('disputed by a person') && latest.membershipId === actor.membershipId)) await demand(deps, ctx, 'ontology.confirm');
+    const to = latest.fromState;
+    const stale = previous?.stale ?? false;
+    // Back to confirmed: on the word of whoever confirmed it last.
+    const confirmation = to === 'confirmed'
+      ? (await relationshipEvidenceRepo.forPattern(db, p.id, 50)).find((e) => e.kind === 'person' && e.outcome === 'confirmed') : undefined;
+    if (to === 'confirmed' && confirmation === undefined) {
+      throw new AppError('conflict', 'no confirmation to go back to', { code: 'ontology.relationship_nothing_to_undo' });
+    }
+    const cause = `undone: ${latest.cause}`.slice(0, 500);
+    const updated = (await relationshipPatternRepo.update(db, p.id, {
+      state: to, stale, staleCause: stale ? (previous?.cause ?? 'out of date') : null, staleAt: stale ? (p.staleAt ?? new Date().toISOString()) : null,
+      confirmedBy: confirmation?.membershipId ?? null, confirmedAt: confirmation?.createdAt ?? null,
+    }))!;
+    await event(db, updated, { from: p.state, to, stale, before: Number(p.confidence), after: Number(updated.confidence), cause }, actor.membershipId);
+    await recordEvent(db, actor, ctx.correlationId, { event: 'relationship_undone', resource: { type: 'relationship_pattern', id: p.id }, detail: { to } });
+    return { pattern: viewOf(updated, cause) };
+  });
+}
+
+const SOURCE_CHANGE_WORDS = { object_removed: 'was removed', type_changed: 'changed type', rename: 'was renamed', meaning_changed: 'changed meaning' } as const;
+
+/** See contracts/ontology/relationshipMap.contract.ts: the source changed, so the evidence about it is out of date (CH-77). */
+export async function markRelationshipsStale(deps: OntologyDeps, ctx: Context, body: z.output<typeof markStaleContract.body>): Promise<{ staled: number; queued: boolean }> {
+  const membershipId = ctx.request.membershipId ?? null;
+  const devalidated: RelationshipPattern[] = [];
+  let staled = 0;
+  await inTransaction(deps.databases.pool('control'), ctx.request, async (db) => {
+    for (const c of body.changes) {
+      for (const found of await relationshipPatternRepo.onEnd(db, body.connectionId, c.object, c.field)) {
+        // A declared key is the source's own: it is not tested, so it is not made stale here (CH-21).
+        if (found.stale || found.origin === 'declared_key' || found.origin === 'person_declared') continue;
+        const p = (await relationshipPatternRepo.lock(db, found.id))!;
+        if (p.stale) continue;
+        const cause = `the source changed: ${c.object}${c.field === null ? '' : `.${c.field}`} ${SOURCE_CHANGE_WORDS[c.kind]}`;
+        const updated = (await relationshipPatternRepo.update(db, p.id, { stale: true, staleCause: cause, staleAt: new Date().toISOString() }))!;
+        await event(db, updated, { from: p.state, to: p.state, stale: true, before: Number(p.confidence), after: Number(p.confidence), cause }, membershipId);
+        staled += 1;
+        if (p.state === 'validated' || p.state === 'confirmed') devalidated.push(updated);
+      }
+    }
+    if (staled > 0) {
+      await recordEvent(db, auditActor(ctx), ctx.correlationId, {
+        event: 'relationship_source_changed', resource: { type: 'connection', id: body.connectionId }, detail: { staled, changes: body.changes.length },
+      });
+    }
+  });
+  await tellOwners(deps, ctx, devalidated);
+  return { staled, queued: await queueRelationshipTests(deps, ctx, body.connectionId, body.recheck) };
 }
 

@@ -16,6 +16,11 @@ import { formatRelative } from '../../utils/format.util.ts';
 import { checkedOf, KIND_WORDS, OUTCOME_WORDS } from './relationshipWords.view.ts';
 import styles from './ontology.view.module.css';
 
+const USED_BY_WORDS: Record<string, string> = {
+  app: 'app', saved_view: 'saved view', object_set: 'set', automation: 'Cron', action_type: 'Action type', scenario: 'scenario',
+  function: 'function', silo_object_type: 'Silo type', detector_threshold: 'detector', lens: 'lens', interface_implementation: 'interface',
+};
+
 /** The link's checks, decisions and history, with the actions the reader may take. */
 export function RelationshipPanel({ patternId, title, onClose }: { patternId: string | undefined; title: string; onClose: () => void }) {
   const read = useQuery('readOntologyRelationship', patternId === undefined ? null : { params: { patternId } }, { staleMs: 10_000 });
@@ -23,6 +28,7 @@ export function RelationshipPanel({ patternId, title, onClose }: { patternId: st
   const refreshes = ['listOntologyRelationships', 'readOntologyRelationship'] as const;
   const dispute = useMutation('disputeOntologyRelationship', { invalidates: refreshes });
   const decide = useMutation('decideOntologyRelationship', { invalidates: refreshes });
+  const undo = useMutation('undoOntologyRelationshipChange', { invalidates: refreshes });
   const [disputing, setDisputing] = useState(false);
   const [reason, setReason] = useState('');
   const p = read.data?.pattern;
@@ -41,6 +47,26 @@ export function RelationshipPanel({ patternId, title, onClose }: { patternId: st
               <li key={e.id}><strong>{KIND_WORDS[e.kind] ?? e.kind}: {OUTCOME_WORDS[e.outcome] ?? e.outcome}.</strong> {e.statement} <span className={styles.muted}>{formatRelative(e.createdAt)}</span></li>
             ))}
           </ul>
+          {read.data!.usedBy.length > 0 ? (
+            <p className={styles.muted}>Used by {read.data!.usedBy.map((u) => `${u.count} ${USED_BY_WORDS[u.kind] ?? u.kind}${u.count === 1 ? '' : 's'}`).join(', ')}. Their owners are told if it stops holding.</p>
+          ) : null}
+          {read.data!.history.length > 0 ? (
+            <details>
+              <summary>What changed</summary>
+              <ul className={styles.plainList}>
+                {read.data!.history.map((h, i) => <li key={i}>{h.cause} <span className={styles.muted}>{formatRelative(h.createdAt)}</span></li>)}
+              </ul>
+            </details>
+          ) : null}
+          {read.data!.undoable ? (
+            <FormActions>
+              <Button blocked={undo.blocked} pending={undo.pending} onClick={async () => {
+                const r = await undo.run({ params: { patternId: p.id } });
+                if (r.ok) say('Undone: the link is back as it was');
+              }}>Undo the last decision</Button>
+            </FormActions>
+          ) : null}
+          {undo.error !== undefined ? <ErrorMessage error={undo.error} /> : null}
           {decide.error !== undefined ? <ErrorMessage error={decide.error} /> : null}
           {dispute.error !== undefined ? <ErrorMessage error={dispute.error} /> : null}
           {found && p.state !== 'rejected' && !disputing ? (

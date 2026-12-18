@@ -34,6 +34,10 @@ import { sleep } from '../../utils/time.util.ts';
 import { demandOn, loadConnection, type Context, type MaintenanceDeps } from './deps.service.ts';
 import { analyse, type ObjectObservation, type ObjectStructure } from './drift.service.ts';
 import { asService, type Heals } from './heals.service.ts';
+import { markRelationshipsStale, SOURCE_CHANGE_KINDS } from '../../contracts/ontology/relationshipMap.contract.ts';
+
+/** The drift that makes evidence about a link out of date. */
+const STALE_DRIFT: ReadonlySet<string> = new Set(SOURCE_CHANGE_KINDS);
 
 const LOCK_TTL_SECONDS = 30;
 const LOCK_RENEW_MS = 10_000;
@@ -80,6 +84,17 @@ export function createRechecks(deps: MaintenanceDeps, heals: Heals) {
   const control = deps.databases.pool('control');
 
   const lockKey = (organisationId: string, connectionId: string) => lockKeys.key(organisationId, { purpose: 'recheck', resourceId: connectionId });
+
+  /** C.H.A.O.S (CH-77): the map is told what changed at the source, and re-tests the connection's links. Never fails the re-check. */
+  async function tellTheMap(ctx: Context, connectionId: string, drift: readonly Drift[]): Promise<void> {
+    const changes = drift.filter((d) => STALE_DRIFT.has(d.kind))
+      .map((d) => ({ object: d.object, field: d.field, kind: d.kind as (typeof SOURCE_CHANGE_KINDS)[number] })).slice(0, 200);
+    try {
+      await deps.services.call(markRelationshipsStale, { body: { connectionId, changes, recheck: true } }, asService(ctx));
+    } catch (error) {
+      deps.logger.failure('the relationship map could not be told of a re-check', error, { event: 'maintenance.map_untold', resourceType: 'connection', resourceId: connectionId });
+    }
+  }
 
   async function conformance(ctx: Context, connection: Connection, trigger: RecheckTrigger, runId: string): Promise<ConformanceRunView> {
     // A person's re-check is theirs; the service's runs as the service (weekly or self_heal).
@@ -145,6 +160,9 @@ export function createRechecks(deps: MaintenanceDeps, heals: Heals) {
 
       const analysis = analyse({ manifest, tests: suite.tests, gate: suite.gate, observations, baseline });
       findings.drift = analysis.drift;
+      // C.H.A.O.S (D441, CH-77): links with an end where the source changed are out of date, and the connection's proven
+      // links are tested again on a fresh read, so one whose match rate fell is found. Best effort: the re-check goes on.
+      await tellTheMap(ctx, connection.id, analysis.drift);
 
       // Halts first: nothing more is served from a connection that would answer wrongly.
       const halts = analysis.proposals.filter((p) => p.halt);

@@ -57,6 +57,7 @@ export function describe(n: Notification): { text: string; href: string; icon: I
     case 'action_event_dead_lettered': return { text: 'An Action event could not be delivered', href: hrefWith('/connect/webhooks/', { subscription: n.actionEventSubscriptionId }), icon: 'error' };
     case 'object_view_layout_invalidated': return { text: 'An object view layout needs review', href: hrefWith('/studio/layouts/', { layout: n.objectViewLayoutId }), icon: 'panelRight' };
     case 'element_deprecated': return { text: 'Something in the organisation model you rely on is deprecated', href: hrefWith('/ontology/model/', { element: n.ontologyElementId }), icon: 'ontology' };
+    case 'relationship_devalidated': return { text: 'A link something you own relies on no longer holds against the data', href: '/ontology/understanding/', icon: 'ontology' };
     case 'element_retiring': return { text: 'Something in the organisation model you rely on is being retired', href: hrefWith('/ontology/model/', { element: n.ontologyElementId }), icon: 'ontology' };
     case 'pipeline_run_failed': return { text: 'A scheduled run of a pipeline you own failed', href: hrefWith('/studio/pipelines/', { run: n.pipelineRunId }), icon: 'error' };
     case 'support_replied': return { text: 'Silo support replied to your ticket', href: hrefWith('/support/', { ticket: n.supportTicketId }), icon: 'ticket' };

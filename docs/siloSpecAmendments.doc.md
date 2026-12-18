@@ -1314,6 +1314,10 @@ C.H.A.O.S full specification and its Confluence engineering record); the design 
   ontology may dispute a found link (tested again before its next use) and a person with `ontology.confirm` confirms
   or rejects it; answers name how each link they followed is known; links found but not in the ontology are offered
   to the model and followed only once proven, and a plan cannot carry a link the map does not hold.
+- **Stage 3 (ENG-639)**: a source change found by connector maintenance makes the found links there stale and re-tested;
+  every re-check re-tests proven links on a fresh read; a failing test looks for a shared cause and keeps the link for
+  the rest where it finds one; the owners of what uses a link that stops holding are told (notice
+  `relationship_devalidated`); a person's latest decision can be undone; background tests are ranked by what they teach.
 - **Thresholds**: D408's (90% of the values keys, with 0.9 credibility, from ten or more values; a few values all keys
   and named or distinctive), configurable; the specification leaves final values open until measured.
 

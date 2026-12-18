@@ -1025,6 +1025,7 @@ export const ROUTES = {
   tryDraft: { method: 'POST', path: '/api/v1/connect/builder/tries', keyed: true, session: 'complete', access: { permission: 'connector.build' }, writes: true },
   unassignSeat: { method: 'POST', path: '/api/v1/seats/:seatId/unassign', keyed: false, session: 'complete', access: 'service', writes: true },
   undoAppDrafting: { method: 'POST', path: '/api/v1/studio/apps/:appId/drafting/:draftingId/undo', keyed: false, session: 'complete', access: 'own', writes: true },
+  undoOntologyRelationshipChange: { method: 'POST', path: '/api/v1/ontology/relationships/:patternId/undo', keyed: false, session: 'complete', access: { permission: 'ontology.view' }, writes: true },
   unfavouriteCanvasView: { method: 'DELETE', path: '/api/v1/canvas/views/:canvasViewId/favourite', keyed: false, session: 'complete', access: 'own', writes: true },
   unfavouriteWorkspaceView: { method: 'DELETE', path: '/api/v1/workspace/views/:viewId/favourite', keyed: false, session: 'complete', access: 'own', writes: true },
   unfollowResource: { method: 'DELETE', path: '/api/v1/workspace/follows/:followId', keyed: false, session: 'complete', access: 'own', writes: true },
@@ -2039,6 +2040,7 @@ export interface Routes {
   tryDraft: typeof m7.tryDraft;
   unassignSeat: typeof m27.unassignSeat;
   undoAppDrafting: typeof m34.undoAppDrafting;
+  undoOntologyRelationshipChange: typeof m20.undoOntologyRelationshipChange;
   unfavouriteCanvasView: typeof m8.unfavouriteCanvasView;
   unfavouriteWorkspaceView: typeof m39.unfavouriteWorkspaceView;
   unfollowResource: typeof m39.unfollowResource;

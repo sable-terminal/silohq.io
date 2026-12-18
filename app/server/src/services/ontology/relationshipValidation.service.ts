@@ -33,10 +33,13 @@ export const LOOKUP_CHUNK = 200;
 export const FINGERPRINT_HEX = 16;
 
 export type TestOutcome = 'pass' | 'fail' | 'insufficient';
-export interface TestResult { test: 'existence' | 'match_rate' | 'uniqueness' | 'coincidence' | 'coverage'; outcome: TestOutcome; detail: string }
+export interface TestResult { test: 'existence' | 'match_rate' | 'uniqueness' | 'coincidence' | 'coverage' | 'exceptions'; outcome: TestOutcome; detail: string }
 
-/** One value read: its fingerprint and whether the target holds it, once or more than once. Never the value. */
-export interface Observation { fingerprint: string; held: boolean; ambiguous: boolean }
+/**
+ * One value read: its fingerprint, whether the target holds it (once, or more than once), and, for each of the holder's
+ * grouping fields, which group its record is in (an index; the group's value never leaves the read). Never the value.
+ */
+export interface Observation { fingerprint: string; held: boolean; ambiguous: boolean; groups?: number[] | undefined }
 
 /** What one read of the sources found, before it is judged against what was tested before. */
 export interface Observed {
@@ -48,6 +51,8 @@ export interface Observed {
   named: boolean;
   hmacKeyVersionId: string;
   scope: Record<string, string | number | boolean>;
+  /** The holder's fields the failures are examined by (CH-73), in the order each observation's groups give. */
+  groupFields?: readonly string[] | undefined;
 }
 export interface Unread { kind: 'unread'; statement: string; test: TestResult['test'] }
 
@@ -64,6 +69,8 @@ export interface Judgement {
   totalTested: number;
   totalMatched: number;
   confidence: number;
+  /** CH-74: the link holds except for one group of this field, whose values it does not find: the field and counts only. */
+  exception?: { field: string; tested: number; matched: number } | undefined;
 }
 
 /** A pattern's ends as the engine names them: the field holding the key, and the key it holds. */
@@ -77,6 +84,8 @@ export interface PatternEnds {
 export interface TestEnds extends PatternEnds {
   holder: PatternEnds['holder'] & { connectorVersion: string };
   target: PatternEnds['target'] & { connectorVersion: string };
+  /** The holder's low-cardinality fields its failures are examined by (CH-73). */
+  groupFields?: readonly string[] | undefined;
 }
 
 const label = (e: PatternEnds['holder']) => `${e.object}.${e.field}`;
@@ -85,6 +94,49 @@ const round = (n: number) => Math.round(Math.min(1, Math.max(0, n)) * 10_000) / 
 /** Confidence from the independent values tested (a uniform prior, as D408 and D75 compute it). */
 export function confidenceOf(matched: number, tested: number): number {
   return round(probabilityAbove(MIN_CONTAINMENT, matched, tested));
+}
+
+/** Whether these values hold as a link by the engine's rule: the whole population at 90%, or a credible sample. */
+function holds(matched: number, tested: number, complete: boolean): boolean {
+  if (tested === 0) return false;
+  return complete ? matched / tested >= MIN_CONTAINMENT && (tested >= MIN_DISTINCT || matched === tested)
+    : tested >= MIN_DISTINCT && probabilityAbove(MIN_CONTAINMENT, matched, tested) >= CREDIBILITY;
+}
+/** Whether these values clearly do not hold. */
+function fails(matched: number, tested: number): boolean {
+  if (tested === 0) return false;
+  return tested >= MIN_DISTINCT ? probabilityAbove(MIN_CONTAINMENT, matched, tested) <= 1 - CREDIBILITY : matched / tested < MIN_CONTAINMENT;
+}
+
+/**
+ * CH-73, CH-74 (pure): whether the values not found share a cause. For each grouping field, the group holding the most
+ * values not found; a shared cause where that group clearly fails and every other value holds by the same rule. The
+ * field and counts, never the group's value.
+ */
+export function sharedCause(set: readonly Observation[], fields: readonly string[], complete: boolean)
+  : { field: string; tested: number; matched: number; failing: number; restTested: number; restMatched: number } | undefined {
+  const failing = set.filter((o) => !o.held).length;
+  if (failing === 0) return undefined;
+  const matchedAll = set.length - failing;
+  for (const [i, field] of fields.entries()) {
+    const by = new Map<number, { tested: number; matched: number }>();
+    for (const o of set) {
+      const g = o.groups?.[i];
+      if (g === undefined) continue;
+      const c = by.get(g) ?? { tested: 0, matched: 0 };
+      c.tested += 1;
+      if (o.held) c.matched += 1;
+      by.set(g, c);
+    }
+    const worst = [...by.values()].sort((a, b) => (b.tested - b.matched) - (a.tested - a.matched))[0];
+    if (worst === undefined) continue;
+    const restTested = set.length - worst.tested;
+    const restMatched = matchedAll - worst.matched;
+    if (restTested > 0 && holds(restMatched, restTested, complete) && fails(worst.matched, worst.tested)) {
+      return { field, tested: worst.tested, matched: worst.matched, failing: worst.tested - worst.matched, restTested, restMatched };
+    }
+  }
+  return undefined;
 }
 
 /**
@@ -106,9 +158,24 @@ export function judge(observed: Observed, prior: ReadonlySet<string>, before: { 
   const holder = label(ends.holder);
   const target = label(ends.target);
   const tests: TestResult[] = [{ test: 'existence', outcome: 'pass', detail: `${holder} and ${target} were read` }];
-  const done = (outcome: TestOutcome, statement: string): Judgement => ({
-    outcome, tests, statement, tested, matched, ambiguous, newTested, newMatched, totalTested, totalMatched, confidence,
-  });
+  const done = (outcome: TestOutcome, statement: string, onRate = false): Judgement => {
+    // Failures examined before the link is let go (CH-73): a shared cause keeps it for the rest (CH-74).
+    if (outcome === 'fail' && onRate && (observed.groupFields?.length ?? 0) > 0) {
+      const set = observed.complete || basis === 'all' ? all : fresh;
+      const cause = sharedCause(set, observed.groupFields!, observed.complete);
+      if (cause !== undefined) {
+        const failingAll = set.filter((o) => !o.held).length;
+        tests.push({ test: 'exceptions', outcome: 'pass',
+          detail: `${cause.failing} of the ${failingAll} values not found share one value of ${ends.holder.object}.${cause.field}; the rest hold (${cause.restMatched} of ${cause.restTested})` });
+        return {
+          outcome: 'pass', tests, tested, matched, ambiguous, newTested, newMatched, totalTested, totalMatched, confidence,
+          statement: `${holder} holds ${target} keys except for one group of ${ends.holder.object}.${cause.field}: ${cause.restMatched} of ${cause.restTested} values elsewhere are keys, ${cause.matched} of ${cause.tested} in that group`,
+          exception: { field: cause.field, tested: cause.tested, matched: cause.matched },
+        };
+      }
+    }
+    return { outcome, tests, statement, tested, matched, ambiguous, newTested, newMatched, totalTested, totalMatched, confidence };
+  };
 
   if (tested === 0) {
     tests.push({ test: 'match_rate', outcome: 'insufficient', detail: `${holder} holds no values to test` });
@@ -134,7 +201,7 @@ export function judge(observed: Observed, prior: ReadonlySet<string>, before: { 
       // A handful: every one a key, and named for it or distinctive codes, or chance cannot be ruled out.
       if (matched < tested) {
         tests.push({ test: 'match_rate', outcome: 'fail', detail: `${matched} of ${tested} values found` });
-        return done('fail', `only ${matched} of the ${tested} values in ${holder} are ${target} keys`);
+        return done('fail', `only ${matched} of the ${tested} values in ${holder} are ${target} keys`, true);
       }
       if (!observed.named && !observed.distinctive) {
         tests.push({ test: 'match_rate', outcome: 'insufficient', detail: `${tested} values, all found, but too few and too short to rule out chance` });
@@ -148,7 +215,7 @@ export function judge(observed: Observed, prior: ReadonlySet<string>, before: { 
       return done('pass', `${matched} of the ${tested} values in ${holder} are ${target} keys: every value was read`);
     }
     tests.push({ test: 'match_rate', outcome: 'fail', detail: `${matched} of ${tested} values found` });
-    return done('fail', `only ${matched} of the ${tested} values in ${holder} are ${target} keys`);
+    return done('fail', `only ${matched} of the ${tested} values in ${holder} are ${target} keys`, true);
   }
 
   tests.push({ test: 'coverage', outcome: 'insufficient', detail: `a sample of ${tested} values; ${holder} holds more` });
@@ -167,7 +234,7 @@ export function judge(observed: Observed, prior: ReadonlySet<string>, before: { 
   }
   if (ownProbability <= 1 - CREDIBILITY) {
     tests.push({ test: 'match_rate', outcome: 'fail', detail: `${m} of ${n} values${of} found` });
-    return done('fail', `only ${m} of ${n} values in ${holder}${of} are ${target} keys`);
+    return done('fail', `only ${m} of ${n} values in ${holder}${of} are ${target} keys`, true);
   }
   tests.push({ test: 'match_rate', outcome: 'insufficient', detail: `${m} of ${n} values found: neither clearly a link nor clearly not` });
   return done('insufficient', `${m} of ${n} values in ${holder}${of} are ${target} keys: not enough to say either way`);
@@ -186,13 +253,34 @@ export async function observe(deps: OntologyDeps, ctx: Context, ends: TestEnds, 
   const options = { request: ctx.request, correlationId: ctx.correlationId, timeoutMs: 60_000 };
   const why = (error: unknown, what: string) => (isAppError(error) ? `${what} could not be read: ${error.message}` : `${what} could not be read`);
   let rows: Record<string, unknown>[];
+  // The holder's grouping fields come too, so failures can be examined (CH-73); a source that will not give them is read without.
+  let groupFields = [...(ends.groupFields ?? [])];
+  const readHolder = (fields: string[]) => deps.services.call(readObject, {
+    body: { connectionId: ends.holder.connectionId, reason: 'query', step: { object: ends.holder.object, fields, sort: [{ field: ends.holder.field, direction: order }], limit: READ_ROWS } },
+  }, options);
   try {
-    const out = await deps.services.call(readObject, {
-      body: { connectionId: ends.holder.connectionId, reason: 'query', step: { object: ends.holder.object, fields: [ends.holder.field], sort: [{ field: ends.holder.field, direction: order }], limit: READ_ROWS } },
-    }, options);
-    rows = out.rows as Record<string, unknown>[];
+    try {
+      rows = (await readHolder([ends.holder.field, ...groupFields])).rows as Record<string, unknown>[];
+    } catch (error) {
+      if (groupFields.length === 0) throw error;
+      groupFields = [];
+      rows = (await readHolder([ends.holder.field])).rows as Record<string, unknown>[];
+    }
   } catch (error) {
     return { kind: 'unread', test: 'existence', statement: why(error, ends.holder.object) };
+  }
+  // Each distinct value's groups, by its first record: indexes only, the groups' values kept in this read alone.
+  const groupIndex = groupFields.map(() => new Map<string, number>());
+  const groupsOf = new Map<string, number[]>();
+  for (const r of rows) {
+    const v = text(r[ends.holder.field]);
+    if (v === null || groupsOf.has(v)) continue;
+    groupsOf.set(v, groupFields.map((f, i) => {
+      const key = text(r[f]) ?? '';
+      const at = groupIndex[i]!;
+      if (!at.has(key)) at.set(key, at.size);
+      return at.get(key)!;
+    }));
   }
   const distinct = [...new Set(rows.map((r) => text(r[ends.holder.field])).filter((v): v is string => v !== null))];
   const values = distinct.slice(0, VALIDATION_VALUES);
@@ -214,9 +302,12 @@ export async function observe(deps: OntologyDeps, ctx: Context, ends: TestEnds, 
     }
   }
   const hashed = values.length === 0 ? { keyVersionId: '', fingerprints: [] } : await fingerprintsOf(deps, ctx, values);
-  const observations = values.map((v, i) => ({ fingerprint: hashed.fingerprints[i]!, held: (counts.get(v) ?? 0) > 0, ambiguous: (counts.get(v) ?? 0) > 1 }));
+  const observations = values.map((v, i) => ({
+    fingerprint: hashed.fingerprints[i]!, held: (counts.get(v) ?? 0) > 0, ambiguous: (counts.get(v) ?? 0) > 1,
+    ...(groupFields.length === 0 ? {} : { groups: groupsOf.get(v) }),
+  }));
   return {
-    kind: 'observed', observations, complete,
+    kind: 'observed', observations, complete, groupFields,
     integers: values.length > 0 && values.every((v) => /^-?\d+$/.test(v)),
     distinctive: values.length >= 2 && values.every((v) => v.length >= 3 && /[A-Za-z]/.test(v)),
     named: affinity(ends.holder.field, ends.target.object, ends.target.field),

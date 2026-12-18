@@ -120,6 +120,28 @@ These are D408's existing thresholds, configurable; the specification leaves the
   executor tests it first. The map refuses a found link it does not hold under that id, so a plan cannot invent a join.
   When the model's second route also fails, the refusal names both links and what was found.
 
+### Learning continuously (stage 3, ENG-639)
+
+- **Out of date (CH-77).** Connector maintenance's re-check tells the map what changed at the source (an object
+  removed, a field renamed, a type or meaning changed): each found link with an end there is marked stale, with the
+  cause, and tested again in the background. Every re-check also re-tests the connection's proven links on a fresh read,
+  so a falling match rate is found. A declared key is the source's own and is not made stale here.
+- **Failures examined first (CH-73, CH-74).** A test that would fail looks for a shared cause by the holder's
+  low-cardinality fields (from its profile, up to three, at most 50 values each). Where one group holds the failures and
+  every other value holds by the same rule, the link stays proven, its rule keeping the exception as a field and counts;
+  the group's value never leaves the read. Finding that group's own link is stage 5.
+- **Dependants (CH-75, CH-87).** A link's detail lists what uses it through the ontology. When a proven or confirmed link
+  stops holding (a failed test, a rejection, a source change), the owners of what uses it are told
+  (`relationship_devalidated`). Anything that reads across it is refused by the executor until it holds again, so a
+  Cron or app built on it cannot act on it.
+- **Undo (CH-76).** A person's latest decision on a link (a confirmation, a rejection, a dispute) can be undone: one's own
+  dispute by them, anything else by one who may confirm the model. Evidence is never removed; the undo is recorded.
+- **What to test next (CH-36, CH-72, decided idea 8).** Background tests take stale links first, then rank by what a test
+  teaches (the most uncertain, the least tested), bringing forward a link like one already proven (the same key, or the
+  same holder field name). Use never enters the ranking, and the ranking never changes confidence.
+- **Moved:** checking records as they arrive through the change stream is stage 8; staleness from permission changes is
+  stage 9, with markings on evidence.
+
 ### Where it lives
 
 The map, the engine and discovery are the ontology service's (`services/ontology/relationshipMap.service.ts`,

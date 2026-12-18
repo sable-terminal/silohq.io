@@ -61,13 +61,36 @@ export const relationshipPatternRepo = {
     return rows[0] as RelationshipPattern | undefined;
   },
 
-  /** Patterns still to be tested that a connection holds or is referred to by, the strongest first (CH-31). */
-  async untestedFor(db: Queryable, connectionId: string, limit: number): Promise<RelationshipPattern[]> {
+  /** Patterns with an end in this source object (and field, where named), not rejected: what a change there makes stale. */
+  async onEnd(db: Queryable, connectionId: string, object: string, field: string | null): Promise<RelationshipPattern[]> {
     const { rows } = await db.query(
       `select ${relationshipPatternTable.select} from ontology.relationship_patterns
-        where state in ('discovered', 'inferred') and not stale and (holder_connection_id = $1 or target_connection_id = $1)
-        order by confidence desc, created_at limit $2`, [connectionId, limit]);
+        where state <> 'rejected'
+          and ((holder_connection_id = $1 and holder_object = $2 and ($3::text is null or holder_field = $3))
+            or (target_connection_id = $1 and target_object = $2 and ($3::text is null or target_field = $3)))`, [connectionId, object, field]);
     return rows as RelationshipPattern[];
+  },
+
+  /**
+   * A connection's patterns a background run may test: those not yet tested, those stale, and, on a re-check, the found
+   * links already proven; never one rejected or declared.
+   */
+  async candidatesFor(db: Queryable, connectionId: string, recheck: boolean, limit: number): Promise<RelationshipPattern[]> {
+    const { rows } = await db.query(
+      `select ${relationshipPatternTable.select} from ontology.relationship_patterns
+        where (holder_connection_id = $1 or target_connection_id = $1) and state <> 'rejected'
+          and origin not in ('declared_key', 'person_declared')
+          and (state in ('discovered', 'inferred') or stale or ($2 and state in ('validated', 'confirmed')))
+        order by created_at limit $3`, [connectionId, recheck, limit]);
+    return rows as RelationshipPattern[];
+  },
+
+  /** The organisation's proven patterns' ends: what a new pattern may be like (CH-72). */
+  async provenEnds(db: Queryable, limit: number): Promise<{ targetConnectionId: string; targetObject: string; targetField: string; holderField: string }[]> {
+    const { rows } = await db.query(
+      `select target_connection_id as "targetConnectionId", target_object as "targetObject", target_field as "targetField", holder_field as "holderField"
+         from ontology.relationship_patterns where state in ('validated', 'confirmed') and not stale limit $1`, [limit]);
+    return rows as { targetConnectionId: string; targetObject: string; targetField: string; holderField: string }[];
   },
 
   /** Patterns as a person lists them, each with its latest test's or decision's words, the latest changed first. */
