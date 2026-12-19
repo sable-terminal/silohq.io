@@ -14,6 +14,7 @@ import type { z } from 'zod';
 import {
   type ChainView, type LinkMeaningView, type listRelationshipChains as listChainsContract, type recordRelationshipChains as recordChainsContract, type getRelationship as getContract, type listRelationships as listContract, type markRelationshipsStale as markStaleContract,
   type PatternView, type RouteEnds, type RouteStanding, type standRoutes as standRoutesContract,
+  type answerRelationshipQuestion as answerQuestionContract, type listRelationshipQuestions as listQuestionsContract, type RelationshipQuestion,
 } from '../../contracts/ontology/relationshipMap.contract.ts';
 import { inTransaction, type Queryable } from '../../infra/postgres.infra.ts';
 import type { RelationshipPattern } from '../../models/ontology/relationshipPattern.model.ts';
@@ -248,8 +249,9 @@ async function apply(db: Queryable, patternId: string, ends: PatternEnds, observ
   }
   // CH-75: a link that was proven or confirmed and no longer holds; what uses it is flagged after the transaction.
   const devalidated = (p.state === 'validated' || p.state === 'confirmed') && !p.stale && (stale || state === 'rejected');
-  // Stage 10 (D442): a link that holds now and did not before: the pipelines it could improve or correct are looked at.
-  const holds = !((p.state === 'validated' || p.state === 'confirmed') && !p.stale) && (state === 'validated' || state === 'confirmed') && !stale;
+  // Stage 10 (D442): a link that stands as fact now and did not before (its values hold and its meaning is established,
+  // or a person confirmed it): the pipelines it could improve or correct are looked at. Values alone are not enough (ENG-648).
+  const holds = !standsNow(p) && standsNow(updated);
   return { pattern: updated, judgement, devalidated, holds };
 }
 
@@ -574,6 +576,9 @@ export async function standRoutes(deps: OntologyDeps, ctx: Context, body: z.outp
       }
     }, { readOnly: true });
   }
+  // Stage 12 (ENG-649): a task needed a link whose meaning only a person can give: its question is asked first.
+  const wanted = ctx.caller === 'executor' ? out.flatMap((s, i) => (s.refusal?.outcome === 'meaning' && rows[i] !== undefined ? [rows[i]!.id] : [])) : [];
+  if (wanted.length > 0) await inTransaction(deps.databases.pool('control'), ctx.request, (db) => relationshipPatternRepo.markWanted(db, wanted));
   // Stage 9 (ENG-645): what a test found is told only to one who may see what it read; whether the link stands is not
   // changed by who asks.
   const reader = await mapReader(deps, ctx, rows.filter((p): p is RelationshipPattern => p !== undefined));
@@ -939,15 +944,16 @@ export async function disputeRelationship(deps: OntologyDeps, ctx: Context, patt
   });
 }
 
-/** A person with ontology.confirm confirms or rejects a link: their decision is the evidence (CH-13, CH-34). */
-export async function decideRelationship(deps: OntologyDeps, ctx: Context, patternId: string, decision: 'confirm' | 'reject', reason?: string, meaning?: string)
-  : Promise<{ pattern: PatternView }> {
-  const actor = person(ctx, 'confirming a link');
-  await demand(deps, ctx, 'ontology.confirm');
-  const { reader } = await seenPattern(deps, ctx, patternId);
-  const out = await inTransaction(deps.databases.pool('control'), ctx.request, async (db) => {
+type Decided = { pattern: PatternView; devalidated: RelationshipPattern | undefined; holds: RelationshipPattern | undefined };
+
+/** One link decided by a person, in one transaction: their decision is its evidence (CH-13, CH-34). */
+async function decideOne(deps: OntologyDeps, ctx: Context, actor: ReturnType<typeof person>, reader: MapReader, patternId: string,
+  decision: 'confirm' | 'reject', reason?: string, meaning?: string, still?: (p: RelationshipPattern) => boolean): Promise<Decided | undefined> {
+  return inTransaction(deps.databases.pool('control'), ctx.request, async (db) => {
     const p = await relationshipPatternRepo.lock(db, patternId);
     if (p === undefined) throw notFound();
+    // Stage 12: a link decided by an answer for its name only while it still waits on that very question.
+    if (still !== undefined && !still(p)) return undefined;
     if (p.origin === 'declared_key' || p.origin === 'person_declared') {
       throw new AppError('conflict', 'this link is declared, not found: change it in the ontology', { code: 'ontology.relationship_declared' });
     }
@@ -974,14 +980,104 @@ export async function decideRelationship(deps: OntologyDeps, ctx: Context, patte
     return {
       pattern: viewOf(updated, statement, null, reader.seesEvidence(updated)),
       devalidated: decision === 'reject' && (p.state === 'validated' || p.state === 'confirmed') ? updated : undefined,
-      holds: decision === 'confirm' && !((p.state === 'validated' || p.state === 'confirmed') && !p.stale) ? updated : undefined,
+      // ENG-648: a link whose values held but whose meaning only a person could give stands once they confirm it.
+      holds: decision === 'confirm' && !standsNow(p) ? updated : undefined,
     };
   });
-  if (out.devalidated !== undefined) await tellOwners(deps, ctx, [out.devalidated]);
-  if (out.holds !== undefined) await tellWorkspace(deps, ctx, { holds: [out.holds] });
+}
+
+/** After people's decisions: what used a link rejected is told, what could follow one now standing is looked at. */
+async function afterDecisions(deps: OntologyDeps, ctx: Context, decided: readonly Decided[]): Promise<void> {
+  const devalidated = decided.flatMap((d) => (d.devalidated === undefined ? [] : [d.devalidated]));
+  const holds = decided.flatMap((d) => (d.holds === undefined ? [] : [d.holds]));
+  if (devalidated.length > 0) await tellOwners(deps, ctx, devalidated);
+  if (holds.length > 0) await tellWorkspace(deps, ctx, { holds });
   // Stage 7: a person's decision is a label the scorer learns from.
-  await refitScorer(deps, ctx, (p) => patternMeaning(p).established);
+  if (decided.length > 0) await refitScorer(deps, ctx, (p) => patternMeaning(p).established);
+}
+
+/** A person with ontology.confirm confirms or rejects a link: their decision is the evidence (CH-13, CH-34). */
+export async function decideRelationship(deps: OntologyDeps, ctx: Context, patternId: string, decision: 'confirm' | 'reject', reason?: string, meaning?: string)
+  : Promise<{ pattern: PatternView }> {
+  const actor = person(ctx, 'confirming a link');
+  await demand(deps, ctx, 'ontology.confirm');
+  const { reader } = await seenPattern(deps, ctx, patternId);
+  const out = (await decideOne(deps, ctx, actor, reader, patternId, decision, reason, meaning))!;
+  await afterDecisions(deps, ctx, [out]);
   return { pattern: out.pattern };
+}
+
+// ---------------------------------------------------------------------------- questions about links (stage 12)
+
+/** How soon a name is asked: one a task needed first, then one something depends on, then the rest. */
+const rank = (n: { wantedAt: string | null; needed: boolean }) => (n.wantedAt !== null ? 0 : n.needed ? 1 : 2);
+
+/** A link whose values hold and whose meaning only a person can give: found, tested, not stale, named for a role. */
+const waitsOnMeaning = (p: RelationshipPattern) => p.state === 'validated' && !p.stale && p.origin !== 'declared_key'
+  && p.origin !== 'person_declared' && !patternMeaning(p).established;
+/** The most links looked at for questions, at once. */
+const QUESTION_LINKS = 5_000;
+
+/**
+ * See contracts/ontology/relationshipMap.contract.ts (stage 12, ENG-649): the links waiting on a person's word about
+ * their meaning, grouped by the key they hold and the name their field is written under, so one answer covers a name.
+ */
+export async function listRelationshipQuestions(deps: OntologyDeps, ctx: Context): Promise<z.output<typeof listQuestionsContract.response>> {
+  await demand(deps, ctx, 'ontology.view');
+  return inTransaction(deps.databases.pool('control'), ctx.request, async (db) => {
+    const all = (await relationshipPatternRepo.listWithStatement(db, { state: 'validated' }, QUESTION_LINKS)).filter(waitsOnMeaning);
+    // Stage 9: only the links the reader may know of; the rest are counted, never named.
+    const reader = await mapReader(deps, ctx, all);
+    const seen = all.filter((p) => reader.sees(p));
+    const byTarget = new Map<string, RelationshipQuestion>();
+    for (const p of [...seen].sort((a, b) => `${a.holderObject}.${a.holderField}`.localeCompare(`${b.holderObject}.${b.holderField}`))) {
+      const key = `${p.targetConnectionId}|${p.targetObject}|${p.targetField}`;
+      const q = byTarget.get(key) ?? { target: { connectionId: p.targetConnectionId, object: p.targetObject, field: p.targetField }, names: [] };
+      byTarget.set(key, q);
+      const name = q.names.find((n) => n.name.toLowerCase() === p.holderField.toLowerCase()) ?? { name: p.holderField, links: [], wantedAt: null, needed: false };
+      if (!q.names.includes(name)) q.names.push(name);
+      name.links.push({ patternId: p.id, holder: { connectionId: p.holderConnectionId, object: p.holderObject, field: p.holderField } });
+    }
+    // Operational relevance first (Tommy, 19 December 2026): a name a task needed and was refused for, then one something
+    // depends on (an app, saved view, set, Cron, Action type or proven route uses its link), then the rest, the most
+    // fields first. Nothing is chased: the rest wait until evidence or a task calls for them.
+    const used = new Set((await ontologyDependencyRepo.liveForElements(db, [...new Set(seen.flatMap((p) => (p.linkTypeId === null ? [] : [p.linkTypeId])))]))
+      .map((d) => d.elementRef));
+    const chained = new Set((await relationshipChainRepo.recent(db, 200)).flatMap((c) => (c.hops as { linkTypeId: string; routeId: string }[]).flatMap((h) => [h.linkTypeId, h.routeId])));
+    const byId = new Map(seen.map((p) => [p.id, p]));
+    const demandOf = (n: RelationshipQuestion['names'][number]) => {
+      const ps = n.links.map((l) => byId.get(l.patternId)!);
+      const wantedAt = ps.map((p) => p.wantedAt).filter((w): w is string => w !== null).sort().at(-1) ?? null;
+      const needed = ps.some((p) => (p.linkTypeId !== null && used.has(p.linkTypeId)) || chained.has(p.id) || (p.routeId !== null && chained.has(p.routeId)));
+      return { wantedAt, needed };
+    };
+    for (const q of byTarget.values()) {
+      for (const n of q.names) Object.assign(n, demandOf(n));
+      q.names.sort((a, b) => rank(a) - rank(b) || (b.wantedAt ?? '').localeCompare(a.wantedAt ?? '') || b.links.length - a.links.length || a.name.localeCompare(b.name));
+    }
+    const questions = [...byTarget.values()].sort((a, b) => rank(a.names[0]!) - rank(b.names[0]!) || a.target.object.localeCompare(b.target.object));
+    return { questions, withheld: all.length - seen.length };
+  }, { readOnly: true });
+}
+
+/** See contracts/ontology/relationshipMap.contract.ts: one person's answer for one name, deciding each link listed under it. */
+export async function answerRelationshipQuestion(deps: OntologyDeps, ctx: Context, body: z.output<typeof answerQuestionContract.body>)
+  : Promise<{ decided: number; skipped: number }> {
+  const actor = person(ctx, 'answering a question about links');
+  await demand(deps, ctx, 'ontology.confirm');
+  const ids = [...new Set(body.patternIds)];
+  const found = await inTransaction(deps.databases.pool('control'), ctx.request, (db) => relationshipPatternRepo.findByIds(db, ids), { readOnly: true });
+  const reader = await mapReader(deps, ctx, found);
+  const asked = (p: RelationshipPattern) => waitsOnMeaning(p) && reader.sees(p) && p.targetConnectionId === body.target.connectionId
+    && p.targetObject === body.target.object && p.targetField === body.target.field && p.holderField.toLowerCase() === body.name.toLowerCase();
+  const reason = `answered once for every field named ${body.name} holding ${body.target.object}.${body.target.field}`;
+  const decided: Decided[] = [];
+  for (const p of found.filter(asked)) {
+    const out = await decideOne(deps, ctx, actor, reader, p.id, body.answer === 'yes' ? 'confirm' : 'reject', reason, body.meaning, asked);
+    if (out !== undefined) decided.push(out);
+  }
+  await afterDecisions(deps, ctx, decided);
+  return { decided: decided.length, skipped: ids.length - decided.length };
 }
 
 /** A change a person made, which they (or one who may confirm the model) may undo (CH-76). */
@@ -1015,8 +1111,8 @@ export async function undoRelationshipChange(deps: OntologyDeps, ctx: Context, p
     }))!;
     await event(db, updated, { from: p.state, to, stale, before: Number(p.confidence), after: Number(updated.confidence), cause }, actor.membershipId);
     await recordEvent(db, actor, ctx.correlationId, { event: 'relationship_undone', resource: { type: 'relationship_pattern', id: p.id }, detail: { to } });
-    const was = (p.state === 'validated' || p.state === 'confirmed') && !p.stale;
-    const now = (updated.state === 'validated' || updated.state === 'confirmed') && !updated.stale;
+    const was = standsNow(p);
+    const now = standsNow(updated);
     return { pattern: viewOf(updated, cause, null, reader.seesEvidence(updated)), updated, was, now };
   });
   // Stage 10 (D442): an undo may make a link hold again, or stop holding.

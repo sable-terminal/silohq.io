@@ -8,8 +8,9 @@
 //   - documented: documentation says it (stage 7): a data dictionary naming what the field refers to, or a signed vendor
 //               schema pack written from the vendor's public documentation;
 //   - names:    the source's names say it: the field is named for the key or the record it refers to (D408's affinity:
-//               the same field name, the same name less _code/_no/_id, or the other object's name in it), or, between
-//               records of one kind, for one replacing another (superseded_by, replaces);
+//               the same field name, the same name less _code/_no/_id, or the other object's name in it), or in an
+//               abbreviation of it (stage 12: PRJ_CD for a project code, CCTR for a cost centre), or, between records of
+//               one kind, for one replacing another (superseded_by, replaces);
 //   - none:     the values alone. The field names something else ("station", "manufacturer"), so nothing says that what
 //               it names is the record it matches. A person says whether it is.
 // A meaning is established by any authority but none. Matching names are a signal from the source's own metadata,
@@ -38,6 +39,42 @@ export function affinity(field: string, targetObject: string, targetField: strin
 export function namesKey(field: string, targetField: string): boolean {
   const key = stem(targetField);
   return key.length >= 3 && `_${snake(field)}_`.includes(`_${key}_`);
+}
+
+/**
+ * Whether a field's name is an abbreviation of the record or key it refers to (pure; stage 12, ENG-649): a legacy
+ * system's PRJ_CD for a project_code, EMPNO for an employee, CC_CD, COSTC or CCTR for a cost centre. The name, less the
+ * word saying it holds a key (written with or without an underscore: PRTNO), reads as pieces in order, one for each of
+ * the target's words, each piece that word's first letter followed by some of its letters in order. A target of one
+ * word needs three letters of it at least ("pt" could be many things), or the whole word. Deterministic: the source's
+ * own names, never a model. Wider than affinity, which decides discovery's confidence and is left as it is: this only
+ * says what the field means, never whether the values join, and a synonym (VENDOR for a supplier) is not an
+ * abbreviation: a person or documentation says what it means.
+ */
+export function abbreviates(field: string, targetObject: string, targetField: string): boolean {
+  const name = snake(field).replace(/(?:_|(?<=[a-z]{2}))(code|cd|no|nr|num|number|id|ref|key)$/, '').replace(/_/g, '');
+  if (name.length < 2) return false;
+  const forms = [singular(targetObject).split('_'), stem(targetField).split('_')];
+  return forms.some((words) => words.length > 0 && words.every((w) => w.length > 0) && readsAs(name, words, words.length === 1));
+}
+
+const inOrder = (piece: string, word: string): boolean => {
+  let i = 0;
+  for (const c of word) if (c === piece[i]) i += 1;
+  return i === piece.length;
+};
+
+function readsAs(name: string, words: readonly string[], single: boolean): boolean {
+  if (words.length === 0) return name.length === 0;
+  const [word, ...rest] = words as [string, ...string[]];
+  if (name.length === 0 || name[0] !== word[0]) return false;
+  for (let k = name.length; k >= 1; k -= 1) {
+    const piece = name.slice(0, k);
+    if (rest.length === 0 && k !== name.length) continue;
+    if (single && k < 3 && piece !== word) continue;
+    if (inOrder(piece, word) && readsAs(name.slice(k), rest, single)) return true;
+  }
+  return false;
 }
 
 /**
@@ -101,13 +138,17 @@ export function meaningOf(ends: MeaningEnds, origin: string, confirmed: boolean,
   extra: readonly { holderField: string; targetField: string }[] = [], documented: string | null = null): LinkMeaning {
   const self = ends.holder.connectionId === ends.target.connectionId && ends.holder.object === ends.target.object;
   const replacement = self ? replacementOf(ends.holder.field) : undefined;
-  const named = [{ holderField: ends.holder.field, targetField: ends.target.field }, ...extra]
-    .some((k) => affinity(k.holderField, ends.target.object, k.targetField) || namesKey(k.holderField, k.targetField));
-  const says: MeaningSays = replacement !== undefined ? 'replacement' : named ? 'target' : 'role';
+  const keys = [{ holderField: ends.holder.field, targetField: ends.target.field }, ...extra];
+  const named = keys.some((k) => affinity(k.holderField, ends.target.object, k.targetField) || namesKey(k.holderField, k.targetField));
+  // Stage 12 (ENG-649): or in an abbreviation of the record or key it refers to (PRJ_CD for a project code).
+  const abbreviated = !named && keys.some((k) => abbreviates(k.holderField, ends.target.object, k.targetField));
+  const says: MeaningSays = replacement !== undefined ? 'replacement' : named || abbreviated ? 'target' : 'role';
   const authority: MeaningAuthority = origin === 'declared_key' || origin === 'person_declared' ? 'declared'
     : confirmed ? 'person' : documented !== null ? 'documented' : says === 'role' ? 'none' : 'names';
   return {
-    role: words ?? roleOf(ends.holder.field, ends.target.object), says, ...(replacement === undefined ? {} : { replacement }),
+    // An abbreviation calls the record by its own name ("prj" is the project).
+    role: words ?? (abbreviated ? singular(ends.target.object).replace(/_/g, ' ') : roleOf(ends.holder.field, ends.target.object)), says,
+    ...(replacement === undefined ? {} : { replacement }),
     authority, words, documented, established: authority !== 'none',
   };
 }

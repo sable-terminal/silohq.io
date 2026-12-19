@@ -8735,6 +8735,9 @@ create table ontology.relationship_patterns (
   -- Stage 9 (ENG-645): the markings on every piece of its evidence, gathered: its confidence is shown only to one who
   -- holds them all, as it was worked out from what they read.
   marking_ids            uuid[] not null default '{}',
+  -- Stage 12 (ENG-649): the last time a task needed it and was refused because its meaning was not established: the
+  -- questions about links ask about what tasks need first (operational relevance), the rest as evidence comes.
+  wanted_at              timestamptz,
   created_at             timestamptz not null default now(),
   updated_at             timestamptz not null default now(),
   row_version            integer not null default 1,

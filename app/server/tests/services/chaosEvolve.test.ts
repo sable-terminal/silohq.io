@@ -195,6 +195,18 @@ describe('a pipeline evolves with what Silo proves (CH-80 to 87)', () => {
   let p1: string;
   let p1Update: string;
 
+  test('a link whose values hold but whose meaning only a person can give is never offered (ENG-648)', async () => {
+    const early = await make('Regions by name, before any link stands', pipeline(['supplier_name', 'name']));
+    // The buyer's codes are all suppliers' codes: tested, its values hold; named for a role, nothing says it is the supplier.
+    const buyer = await prove('buyer');
+    assert.deepEqual([buyer.usable, buyer.refusal?.outcome], [false, 'meaning']);
+    const seen = (await gateway.call(listRelationships, { query: { connectionId: buy, limit: 500 } }, cell.as(root))).patterns.find((p) => p.id === buyerLink)!;
+    assert.deepEqual([seen.state, seen.meaning.established], ['validated', false]);
+    assert.deepEqual(await updatesOf(early), [], 'nothing is offered on values alone');
+    const queued = await sql<{ n: number }>(`select count(*)::int as n from platform.background_jobs where kind = 'pipeline_updates'`);
+    assert.equal(queued[0]!.n, 0, 'and no pipeline is looked at for it');
+  });
+
   test('a link that now holds is offered to the owner of a pipeline joining on unproven fields; checked as them; with no limits it waits', async () => {
     p1 = await make('Regions by supplier name', pipeline(['supplier_name', 'name']));
     // Before the link is proven, nothing is offered.

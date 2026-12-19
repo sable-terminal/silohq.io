@@ -4,7 +4,8 @@
 // it and how much of each it understands (a column known from the system, its values or a person, against one read only
 // from its name and type); how the systems connect, link by link, and how Silo knows each (the system declared it, Silo
 // found it from the values, or a person said so); the types linked to nothing, which nothing can be followed from; and
-// the questions still waiting on a person, system by system. Read from the model as the reader sees it.
+// the questions still waiting on a person, system by system, and the questions about links, a name at a time (stage 12).
+// Read from the model as the reader sees it.
 
 import Link from 'next/link';
 import { useMemo, useState } from 'react';
@@ -20,6 +21,7 @@ import { usePageContext } from '../../shell/context.shell.tsx';
 import { formatNumber, plural } from '../../utils/format.util.ts';
 import { HOW } from '../connect/meanings.view.ts';
 import { mapOf, type LinkRow } from './twinMap.view.ts';
+import { LinkQuestions } from './linkQuestions.view.tsx';
 import { RelationshipPanel } from './relationship.view.tsx';
 import { chainWords, checkedOf, FOUND_WORDS, keyFieldsOf, withheldWords, type Pattern } from './relationshipWords.view.ts';
 import { WrittenJoinsDialog } from './writtenJoins.view.tsx';
@@ -115,6 +117,8 @@ export function OrganisationUnderstanding() {
         )}
         {withheldWords(relationships.data?.withheld) === null ? null : <p className={styles.muted}>{withheldWords(relationships.data?.withheld)}</p>}
       </Section>
+      {/* Stage 12 (ENG-649): links whose values hold, waiting on a person's word about what they mean, asked once per name. */}
+      <LinkQuestions />
       {unfollowed.length > 0 ? (
         <Section title="Found, not yet followed" description="Links Silo found from the values that no question has followed yet. Silo checks each against the data before an answer uses it; you can confirm or reject one now.">
           <DataTable label="Links found" rows={unfollowed} rowKey={(p) => p.id} columns={[

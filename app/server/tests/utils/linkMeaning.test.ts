@@ -2,7 +2,7 @@
 
 import assert from 'node:assert/strict';
 import { describe, test } from 'node:test';
-import { containment, meaningOf, meaningPhrase, replacementOf, roleOf, valueNotKey } from '../../src/utils/linkMeaning.util.ts';
+import { abbreviates, containment, meaningOf, meaningPhrase, replacementOf, roleOf, valueNotKey } from '../../src/utils/linkMeaning.util.ts';
 
 const ends = (holderObject: string, holderField: string, targetObject: string, targetField: string, same = false) => ({
   holder: { connectionId: 'a', object: holderObject, field: holderField },
@@ -35,6 +35,30 @@ describe('a link\'s meaning', () => {
     assert.deepEqual([confirmed.authority, confirmed.established, confirmed.role, confirmed.words], ['person', true, 'the store the batch is kept in', 'the store the batch is kept in']);
     // A declared key is the source's own.
     assert.equal(meaningOf(ends('lines', 'vendor', 'suppliers', 'supplier_id'), 'declared_key', false).authority, 'declared');
+  });
+
+  test('a legacy abbreviation of the record or key it refers to says what it means, from the source\'s own names (stage 12)', () => {
+    // Each piece in order is one of the target's words: its first letter, then some of its letters in order.
+    const said: [string, string, string][] = [
+      ['PRJ_CD', 'projects', 'project_code'], ['PROJ_NO', 'projects', 'project_code'], ['PRTNO', 'parts', 'part_no'],
+      ['EMPNO', 'employees', 'employee_id'], ['EMP_ID', 'employees', 'employee_id'], ['CUSTNO', 'customers', 'customer_no'],
+      ['CUST_ID', 'customers', 'customer_no'], ['SUPNO', 'suppliers', 'supplier_code'], ['CC_CD', 'cost_centres', 'cost_centre'],
+      ['COSTC', 'cost_centres', 'cost_centre'], ['CCTR', 'cost_centres', 'cost_centre'], ['WRK_ORD_NO', 'work_orders', 'work_order_no'],
+    ];
+    for (const [field, object, key] of said) assert.equal(abbreviates(field, object, key), true, field);
+    // Not an abbreviation: a synonym, a coincidence, part of the key's name, too short to say, or words out of order.
+    const unsaid: [string, string, string][] = [
+      ['VEND_CD', 'suppliers', 'supplier_code'], ['ACCT', 'customers', 'customer_no'], ['bay', 'sites', 'site_code'],
+      ['badge_no', 'employees', 'employee_id'], ['pallet_tag', 'assets', 'asset_tag'], ['TAG', 'assets', 'asset_tag'],
+      ['sheet_ref', 'parts', 'part_no'], ['lane', 'cost_centres', 'cost_centre'], ['ticket_ref', 'customers', 'customer_no'],
+      ['PT', 'parts', 'part_no'], ['CT', 'cost_centres', 'cost_centre'], ['ORD_PRT_NO', 'parts', 'part_no'], ['station', 'stores', 'store_code'],
+    ];
+    for (const [field, object, key] of unsaid) assert.equal(abbreviates(field, object, key), false, field);
+    const m = meaningOf(ends('scrap', 'PRJ_CD', 'projects', 'project_code'), 'value_overlap', false);
+    assert.deepEqual([m.says, m.authority, m.established, m.role], ['target', 'names', true, 'project']);
+    assert.equal(meaningPhrase(m, 'scrap record', 'project', 'PRJ_CD'), 'each scrap record names its project in PRJ_CD');
+    // A synonym still waits for a person or documentation.
+    assert.deepEqual([meaningOf(ends('orders', 'VNDR', 'suppliers', 'supplier_code'), 'value_overlap', false).authority], ['none']);
   });
 
   test('one record replacing another of its kind is a succession, read from the names', () => {

@@ -200,8 +200,10 @@ function waitsBecause(c: Omit<PipelineUpdateChecks, 'automatic' | 'checkedAs' | 
   return why;
 }
 
+/** The owner's limits: only those its current owner set count (ENG-648: their standing decision, no one else's). */
 const limitsOf = (p: Pipeline): PipelineUpdateLimits | null =>
-  p.updateRowsPercent === null || p.updateTotalsPercent === null ? null : { rowsPercent: Number(p.updateRowsPercent), totalsPercent: Number(p.updateTotalsPercent) };
+  p.updateRowsPercent === null || p.updateTotalsPercent === null || p.updateLimitsSetBy !== p.ownerMembershipId ? null
+    : { rowsPercent: Number(p.updateRowsPercent), totalsPercent: Number(p.updateTotalsPercent) };
 
 /** The two checks of an update, as the checker; and what they decide: blocked, released, or waiting (with why). */
 async function checksOf(deps: WorkspaceDeps, checker: Checker, p: Pipeline, u: PipelineUpdate)

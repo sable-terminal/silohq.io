@@ -72,6 +72,19 @@ export const relationshipPatternRepo = {
     return rows[0] as RelationshipPattern | undefined;
   },
 
+  /** Stage 12: a task needed these and was refused for their meaning: asked about first. */
+  async markWanted(db: Queryable, ids: readonly string[]): Promise<void> {
+    if (ids.length === 0) return;
+    await db.query('update ontology.relationship_patterns set wanted_at = now() where id = any($1::uuid[])', [ids]);
+  },
+
+  /** Stage 12: the patterns named, those that exist (a person's answer decides only the links they were shown). */
+  async findByIds(db: Queryable, ids: readonly string[]): Promise<RelationshipPattern[]> {
+    if (ids.length === 0) return [];
+    const { rows } = await db.query(`select ${relationshipPatternTable.select} from ontology.relationship_patterns where id = any($1::uuid[])`, [ids]);
+    return rows as RelationshipPattern[];
+  },
+
   /** Patterns with an end in this source object (and field, where named), not rejected: what a change there makes stale. */
   async onEnd(db: Queryable, connectionId: string, object: string, field: string | null): Promise<RelationshipPattern[]> {
     const { rows } = await db.query(

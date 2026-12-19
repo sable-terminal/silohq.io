@@ -294,6 +294,58 @@ export const decideRelationship = defineContract({
   response: z.object({ pattern: patternView }),
 });
 
+// ---------------------------------------------------------------------------- questions about links (stage 12)
+
+const questionEnd = z.object({ connectionId: z.uuid(), object: z.string(), field: z.string() });
+
+/**
+ * Stage 12 (ENG-649): the links whose values hold but whose meaning only a person can give, asked about once for each
+ * name a field is written under, for one kind of record at a time: "these fields hold People's employee ids in every
+ * value Silo checked; their names say approved_by, raised_by, owner: which of them are people?". One answer decides
+ * every link listed under that name; the values still proved each. Ordered by operational relevance: names a task
+ * needed first, then names something depends on, then the rest.
+ */
+export const relationshipQuestion = z.object({
+  /** The key the fields hold: its system, object and field. */
+  target: questionEnd,
+  names: z.array(z.object({
+    /** The name, as the first of its fields writes it; fields are grouped by their name in lower case. */
+    name: z.string(),
+    links: z.array(z.object({ patternId: z.uuid(), holder: questionEnd })),
+    /** The last time a task needed one of these links and was refused for its meaning; asked first. */
+    wantedAt: z.string().nullable(),
+    /** Something depends on one of these links: an app, saved view, set, Cron, Action type or a proven route. */
+    needed: z.boolean(),
+  })),
+});
+export type RelationshipQuestion = z.infer<typeof relationshipQuestion>;
+
+export const listRelationshipQuestions = defineContract({
+  service: 'ontology', name: 'listRelationshipQuestions', method: 'GET', path: '/v1/relationship-map/questions', callers: ['gateway'],
+  context: 'organisation', idempotency: 'none',
+  /** withheld: links waiting on a person the reader may not know of (stage 9), counted, never named. */
+  response: z.object({ questions: z.array(relationshipQuestion), withheld: z.int() }),
+});
+
+/**
+ * A person with ontology.confirm answers for one name: yes, every listed field so named holds that record (each link is
+ * confirmed, in their name); or no (each is rejected). Only the links they were shown, and only those still waiting on
+ * this very question (the same key and name, its values holding, its meaning unsaid): any other is skipped, and said.
+ */
+export const answerRelationshipQuestion = defineContract({
+  service: 'ontology', name: 'answerRelationshipQuestion', method: 'POST', path: '/v1/relationship-map/questions/answers', callers: ['gateway'],
+  context: 'organisation', idempotency: 'none',
+  body: z.strictObject({
+    target: z.strictObject({ connectionId: z.uuid(), object: z.string().min(1).max(200), field: z.string().min(1).max(200) }),
+    name: z.string().trim().min(1).max(200),
+    answer: z.enum(['yes', 'no']),
+    patternIds: z.array(z.uuid()).min(1).max(500),
+    /** Saying yes, what these fields are in the person's own words ("who approved it"). */
+    meaning: z.string().trim().min(1).max(100).optional(),
+  }),
+  response: z.object({ decided: z.int(), skipped: z.int() }),
+});
+
 // ---------------------------------------------------------------------------------------------- proof (stage 8)
 
 /** One piece of evidence an answer stood on, as an auditor reads it (stage 8, CH-110): counts and words, never a value. */

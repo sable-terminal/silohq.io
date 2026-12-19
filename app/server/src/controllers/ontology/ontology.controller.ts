@@ -11,7 +11,8 @@ import * as aliases from '../../services/ontology/fieldAliases.service.ts';
 import type { ElementKind } from '../../contracts/ontology/proposal.contract.ts';
 import type { answerSetupQuestion as answerContract, listSetupQuestions as listContract } from '../../contracts/ontology/setup.contract.ts';
 import type {
-  decideRelationship, disputeRelationship, getRelationship, listRelationshipChains, listRelationships, markRelationshipsStale, recordRelationshipChains, standRoutes,
+  answerRelationshipQuestion, decideRelationship, disputeRelationship, getRelationship, listRelationshipChains, listRelationshipQuestions, listRelationships,
+  markRelationshipsStale, recordRelationshipChains, standRoutes,
   undoRelationshipChange, recordWrittenJoins, proveRelationships, retestRelationships,
 } from '../../contracts/ontology/relationshipMap.contract.ts';
 import * as relationships from '../../services/ontology/relationshipMap.service.ts';
@@ -207,6 +208,13 @@ export function ontologyController(deps: OntologyDeps) {
     decideRelationship: {
       handle: ({ params, body }, ctx) => relationships.decideRelationship(deps, ctx, params.patternId, body.decision, body.reason, body.meaning),
     } satisfies RouteHandlers<typeof decideRelationship>,
+    // Stage 12 (ENG-649): links waiting on a person's word, asked about once per name.
+    listRelationshipQuestions: {
+      handle: (_input, ctx) => relationships.listRelationshipQuestions(deps, ctx),
+    } satisfies RouteHandlers<typeof listRelationshipQuestions>,
+    answerRelationshipQuestion: {
+      handle: ({ body }, ctx) => relationships.answerRelationshipQuestion(deps, ctx, body),
+    } satisfies RouteHandlers<typeof answerRelationshipQuestion>,
     undoRelationshipChange: {
       handle: ({ params }, ctx) => relationships.undoRelationshipChange(deps, ctx, params.patternId),
     } satisfies RouteHandlers<typeof undoRelationshipChange>,

@@ -12,7 +12,8 @@ import { deprecateElement, openRollback, retireElement, retireOwnTypes } from '.
 import { listFieldProfiles, profileConnection } from '../../contracts/ontology/profile.contract.ts';
 import { answerSetupQuestion, listSetupQuestions } from '../../contracts/ontology/setup.contract.ts';
 import {
-  decideRelationship, disputeRelationship, getRelationship, listRelationshipChains, listRelationships, markRelationshipsStale, recordRelationshipChains, standRoutes,
+  answerRelationshipQuestion, decideRelationship, disputeRelationship, getRelationship, listRelationshipChains, listRelationshipQuestions, listRelationships,
+  markRelationshipsStale, recordRelationshipChains, standRoutes,
   undoRelationshipChange, recordWrittenJoins, proveRelationships, retestRelationships,
 } from '../../contracts/ontology/relationshipMap.contract.ts';
 import { jobWorker } from '../../services/jobs/jobs.service.ts';
@@ -75,6 +76,8 @@ export function createOntologyService(options: {
           route(standRoutes, c.standRoutes), route(listRelationships, c.listRelationships), route(getRelationship, c.getRelationship),
           route(recordRelationshipChains, c.recordRelationshipChains), route(listRelationshipChains, c.listRelationshipChains),
           route(disputeRelationship, c.disputeRelationship), route(decideRelationship, c.decideRelationship),
+          // Stage 12: links waiting on a person's word, asked about once per name.
+          route(listRelationshipQuestions, c.listRelationshipQuestions), route(answerRelationshipQuestion, c.answerRelationshipQuestion),
           route(undoRelationshipChange, c.undoRelationshipChange), route(markRelationshipsStale, c.markRelationshipsStale),
           // Stage 7: joins already written down.
           route(recordWrittenJoins, c.recordWrittenJoins),

@@ -1387,6 +1387,28 @@ C.H.A.O.S full specification and its Confluence engineering record); the design 
   - Result on the local test Silo, with 100 synthetic systems and the connectors given: 100 of 100 verified in 5
     minutes 43 seconds, and no wrong link used as fact. Of 185 true links, 88 are proven and 93 wait for a person's word.
   - The scale milestones wait for paid capacity, which needs Tommy's approval. CH-100 to CH-106 stay Proposed.
+- **Tommy's answers on stage 11, 19 December 2026** (ENG-647). Pipeline updates are autonomous within boundaries the
+  owner approved: validated, versioned, auditable, reversible, with no new write authority. The CH-108 definitions stay
+  as the deterministic baseline, with his proposed targets (not engine thresholds): at least 95% verified on its own, at
+  least 99% discovered, at most 10 human confirmations, no wrong link used as fact. No paid cloud capacity yet; the 1
+  million-entity run is local and isolated; the Silo-written connector test is costed first. Synthetic results are
+  reported apart from production capability.
+  - **Invariant 9, clarification proposed** (ENG-648; Proposed until Tommy approves; the invariant is unchanged until
+    then): a standing decision, made explicitly by the person who owns what it governs and stating its bounds, is that
+    person's decision. Silo may act under it without asking each time only on what stands as fact, with the owner's
+    authority and nothing more, within the bounds and with checks passing, as a new audited and reversible version the
+    owner is told of, while the decision has no default, is the current owner's, and can be withdrawn. Wording in
+    `docs/siloChaos.doc.md`. Built against it: stage 10 counts only links that stand as fact (validated with their meaning
+    established, or confirmed), and limits count only while their setter owns the pipeline.
+  - **Stage 12 (ENG-649): more proven without a person.** Abbreviations of the record or key a field refers to (PRJ_CD
+    for a project code) are names that say its meaning, read deterministically. Links whose values hold but whose
+    meaning only a person can give are asked about once for each name, a kind of record at a time, those a task needed
+    first; one answer decides every field shown under that name.
+  - **Stage 13 (ENG-650): incomplete source data.** Proposed, awaiting Tommy: containment measured over rows as well as
+    distinct values, with D408's own numbers, the values naming no record raised as findings.
+  - **Stages 14 to 17** (ENG-651 to ENG-654): the isolated 1 million-entity run; a costed plan for the scale milestones;
+    the cost of the Silo-written connector test; task accuracy and fault tolerance in two layers (structured plans, no
+    model; then Ask, paid, after an estimate).
 - **Thresholds**: D408's (90% of the values keys, with 0.9 credibility, from ten or more values; a few values all keys
   and named or distinctive), configurable; the specification leaves final values open until measured.
 

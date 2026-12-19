@@ -20,7 +20,12 @@ import { typesOf } from './workbooks.service.ts';
 const MAX_LINKS = 500;
 
 export const opts = (ctx: Context) => ({ request: ctx.request, correlationId: ctx.correlationId });
-export const usable = (p: Pick<PatternView, 'state' | 'stale'>) => (p.state === 'validated' || p.state === 'confirmed') && !p.stale;
+/**
+ * A link a pipeline may join on: it stands as fact, confirmed by a person, or validated with its meaning established
+ * (stage 6). A link whose values hold but whose meaning only a person can give is not one (ENG-648).
+ */
+export const usable = (p: Pick<PatternView, 'state' | 'stale' | 'meaning'>) =>
+  (p.state === 'confirmed' || (p.state === 'validated' && p.meaning.established)) && !p.stale;
 
 /** The ontology as the checker sees it, for a document: each input's type (a set's base type), and types by id. */
 export async function modelOf(deps: WorkspaceDeps, ctx: Context, doc: PipelineDocument): Promise<{ model: Model; manifest: OntologyManifest }> {

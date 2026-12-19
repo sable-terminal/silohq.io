@@ -71,6 +71,7 @@ export const ROUTES = {
   anchorAssetModelNodes: { method: 'POST', path: '/api/v1/canvas/asset-models/:assetModelId/node-anchors', keyed: false, session: 'complete', access: { permission: 'asset.upload' }, writes: true },
   anchorSpatialPlanEntities: { method: 'POST', path: '/api/v1/canvas/spatial-plans/:planId/entity-anchors', keyed: false, session: 'complete', access: { permission: 'asset.upload' }, writes: true },
   answerConnectionSetupQuestion: { method: 'POST', path: '/api/v1/ontology/connections/:connectionId/questions/:questionId/answers', keyed: true, session: 'complete', access: { permission: 'ontology.confirm' }, writes: true },
+  answerOntologyRelationshipQuestion: { method: 'POST', path: '/api/v1/ontology/relationship-questions/answers', keyed: false, session: 'complete', access: { permission: 'ontology.confirm' }, writes: true },
   answerUseCaseQuestion: { method: 'POST', path: '/api/v1/fde/use-case-questions/:questionId/answer', keyed: false, session: 'complete', access: 'service', writes: true },
   appendSeriesPoints: { method: 'POST', path: '/api/v1/series-siloes/:siloId/points', keyed: true, session: 'complete', access: { permission: 'silo.import' }, writes: true },
   applyMarking: { method: 'POST', path: '/api/v1/governance/resource-markings', keyed: false, session: 'complete', access: { permission: 'marking.manage' }, writes: true },
@@ -491,6 +492,7 @@ export const ROUTES = {
   listOntologyPropertyMappings: { method: 'GET', path: '/api/v1/ontology/object-types/:objectTypeId/mappings', keyed: false, session: 'complete', access: { permission: 'ontology.view' }, writes: false },
   listOntologyProposals: { method: 'GET', path: '/api/v1/ontology/proposals', keyed: false, session: 'complete', access: { permission: 'ontology.view' }, writes: false },
   listOntologyRelationshipChains: { method: 'GET', path: '/api/v1/ontology/relationship-chains', keyed: false, session: 'complete', access: { permission: 'ontology.view' }, writes: false },
+  listOntologyRelationshipQuestions: { method: 'GET', path: '/api/v1/ontology/relationship-questions', keyed: false, session: 'complete', access: { permission: 'ontology.view' }, writes: false },
   listOntologyRelationships: { method: 'GET', path: '/api/v1/ontology/relationships', keyed: false, session: 'complete', access: { permission: 'ontology.view' }, writes: false },
   listOntologyVersions: { method: 'GET', path: '/api/v1/ontology/versions', keyed: false, session: 'complete', access: { permission: 'ontology.view' }, writes: false },
   listOperatorAccessSessions: { method: 'GET', path: '/api/v1/operator-access/sessions', keyed: false, session: 'complete', access: { permission: 'org.operator_access.view' }, writes: false },
@@ -1095,6 +1097,7 @@ export interface Routes {
   anchorAssetModelNodes: typeof m8.anchorAssetModelNodes;
   anchorSpatialPlanEntities: typeof m8.anchorSpatialPlanEntities;
   answerConnectionSetupQuestion: typeof m20.answerConnectionSetupQuestion;
+  answerOntologyRelationshipQuestion: typeof m20.answerOntologyRelationshipQuestion;
   answerUseCaseQuestion: typeof m12.answerUseCaseQuestion;
   appendSeriesPoints: typeof m30.appendSeriesPoints;
   applyMarking: typeof m3.applyMarking;
@@ -1515,6 +1518,7 @@ export interface Routes {
   listOntologyPropertyMappings: typeof m20.listOntologyPropertyMappings;
   listOntologyProposals: typeof m20.listOntologyProposals;
   listOntologyRelationshipChains: typeof m20.listOntologyRelationshipChains;
+  listOntologyRelationshipQuestions: typeof m20.listOntologyRelationshipQuestions;
   listOntologyRelationships: typeof m20.listOntologyRelationships;
   listOntologyVersions: typeof m20.listOntologyVersions;
   listOperatorAccessSessions: typeof m21.listOperatorAccessSessions;

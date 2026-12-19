@@ -550,10 +550,35 @@ and Crons cross links through the executor, which tests each link on use (stage 
   - A person saving the pipeline supersedes updates offered for an earlier version.
 - **A link that stops holding** (a failed test, a rejection, a source change; CH-75) tells the owner of each pipeline
   whose version in use joined on it, and supersedes the updates that would follow it.
-- **Invariant 9 ("People decide").** Read as met: the owner's limits are their standing decision, made, changed and
-  removed by them, as a pipeline schedule runs unattended on its owner's authority (D241). The service principal
-  executes within it; it never authorises. This reading waits for Tommy's confirmation (ENG-646). Removing the one
-  condition on the limits turns automatic release off.
+- **Invariant 9 ("People decide").** Tommy, 19 December 2026: pipeline updates are autonomous within boundaries the
+  owner explicitly approved, with no approval per update, provided permissions, operational scope and write authority
+  stay unchanged; every release validated, versioned, auditable and reversible; any clarification of the invariant
+  escalated, never a silent change of its meaning (ENG-648). The clarification proposed for his approval (Proposed until
+  he approves it; the invariant's wording is unchanged until then):
+  > *People decide. AI proposes; a person confirms; service principals execute and never authorise. A person may decide
+  > in advance: a standing decision, made explicitly by the person who owns what it governs and stating the bounds within
+  > which Silo may act for them, is that person's decision. Silo acts under it without asking each time only while all of
+  > these hold: it rests only on what stands as fact (a link validated within its scope with its meaning established, or
+  > confirmed by a person), never on a proposal; it acts with the owner's authority and needs no permission, input, scope
+  > or write authority the owner's current version does not already have; its checks pass and its results stay within the
+  > bounds; it makes a new version, recorded in the audit with the standing decision it relied on, reversible, and the
+  > owner is told; and the standing decision has no default, was made by the current owner, and is withdrawn by them at any
+  > time. Anything else goes to a person. The service principal executes; the standing decision authorises.*
+  - Where stage 10 stands against each condition:
+    - *Only what stands as fact*: the check requires the link to stand (`standRoutes`). Built on 19 December (ENG-648): a
+      link whose values hold but whose meaning only a person can give no longer counts as holding anywhere in stage 10.
+      It is not offered, it starts no background check, and a pipeline never treats it as a second link that makes a
+      change ambiguous. A person confirming such a link now starts the check, which before it did not.
+    - *Owner's authority, no new access or writes*: checked as the owner, or as the schedule's principal bounded by the
+      owner. An update that reads more waits. A pipeline whose rows can be staged as Actions, or that runs a block that
+      may propose or write, waits whatever its limits. A use case's requirements wait.
+    - *Checks and bounds*: both checks and the owner's limits on rows and totals.
+    - *Version, audit, reversible, told*: a new immutable version naming the update, with the events
+      `pipeline_update_released` and `pipeline_update_limits_set`. Restore is refused only onto a link that broke. The
+      owner gets a notice.
+    - *No default, current owner, withdrawn at any time*: limits are unset until the owner sets them, and removing them
+      turns release off. Built on 19 December (ENG-648): limits count only while the person who set them still owns the
+      pipeline.
 - **Measured** (`tests/services/chaosEvolve.test.ts`, 9 cases, on synthetic systems; `app/web/tests/pipelineUpdates.test.ts`):
   - the change keeps the result's columns, a left join is inexact, and a key not read is read and said;
   - a link proven, then a join on supplier names (one order in twenty named by an old name) is offered as an
@@ -630,6 +655,55 @@ Proposed. The scale milestones (1 million to 10 billion entities) need paid capa
     slower to read; a cell; connectors Silo writes itself; or how long a person takes over 99 answers. CH-100 to CH-106
     are not measured by it.
 
+### More proven without a person (stage 12, ENG-649)
+
+Tommy, 19 December 2026: 99 confirmations is too many; the CH-108 definitions stay as the deterministic baseline. His
+proposed engineering targets, which are targets and not engine thresholds: at least 95% verified on its own, at least
+99% discovered, at most 10 human confirmations, and no wrong link used as fact in the benchmark. Gather more evidence;
+never lower a threshold. AI interpreting a field name is not evidence by itself.
+
+- **Where the 93 waits came from** (stage 11). 53 fields are named for a role (approved_by, carrier, based_at) and 40
+  are in a legacy abbreviation (PRJ_CD, VNDR). The six traps were built so that their values cannot be told from a
+  key's: every code is a master's, in its format. Only meaning tells them apart. Any rule from the values alone that
+  separated them on this group would be fitting the generator, so none was built.
+- **Abbreviations, from the source's own names** (`utils/linkMeaning.util.ts`, `abbreviates`). A field's name, less the
+  word saying it holds a key (with or without an underscore, as in PRTNO), reads as pieces in order, one for each word of
+  the record or key it refers to. Each piece is that word's first letter followed by some of its letters in order:
+  PRJ_CD and PROJ_NO for a project code, EMPNO for an employee, CC_CD, COSTC and CCTR for a cost centre. A one-word
+  target needs at least three of its letters, or the whole word. This is the "names" authority stage 6 already trusts,
+  deterministic and with no model. A synonym (VENDOR for a supplier, STAFF_NO for an employee) is not an abbreviation.
+  Measured offline against the generator's truth:
+  - stage 11 group: 25 more of the 47 joins in a legacy abbreviation are said by their names (6 were before): 24 of
+    the 40 that waited, and one stage 11 missed (scrap-reporting's PRJ_CD, stage 13). No trap and no wrong pair is,
+    of the 191 pairs whose values overlap a key;
+  - 26 renderings of the earlier benchmark companies and 20 training companies: no link added, true or false. Their
+    unnamed true joins are roles (manufacturer_code, maker, supply_zone), not abbreviations.
+- **Questions about links, one answer for each name** (`listRelationshipQuestions`, `answerRelationshipQuestion`; the
+  page "What Silo understands"). The links whose values hold but whose meaning only a person can give are grouped by
+  the key they hold and the name they are written under, one question for each kind of record: "Are these employees?
+  approved_by (4 fields), raised_by (4), owner (3), badge_no (1)". One answer decides every field listed under that
+  name, in the answering person's name, each with its own evidence and audit event. Only the links they were shown,
+  and only while each still waits on that question, are decided; anything else is skipped and counted. Anyone who
+  sees the model sees the questions, filtered by what they may see (stage 9); only a person with ontology.confirm
+  answers. An answer does not reach fields named the same way in systems connected later: that would be a standing
+  decision, put to Tommy with the invariant 9 clarification (ENG-648).
+- **Not built:**
+  - documentation, which stage 7 already reads where systems have it (data dictionaries, signed vendor packs); the stage
+    11 group has none;
+  - a shared vocabulary across organisations, which would need Tommy's decision on what leaves a cell (invariant 11);
+  - evidence from activity, time or agreement across paths. Real estates carry it, but the stage 11 generator does not
+    (each reference is drawn on its own), so it cannot be measured fairly here.
+
+### Incomplete source data (stage 13, ENG-650)
+
+The four joins stage 11 missed have 1% of rows naming a record that does not exist, each a different code. Over distinct
+values that is 9% to 22% naming nothing, below D408's 90%, so discovery never proposed them and validation would have
+rejected them. Over rows, it is 1%. **Proposed (CH-new, for Tommy; not built):** measure containment over rows as well,
+with D408's own numbers (credibly 90% of rows keys, with at least ten distinct values keys), in discovery and validation.
+The values naming no record become findings (stage 8), never part of the link. Measured offline: on the stage 11 group
+it finds all four and adds no wrong or trap pair; on the 46 other renderings it adds nothing, true or false. Until then
+nothing changes: the four stay off the map, and no rule has been lowered.
+
 ### Where it lives
 
 The map, the engine and discovery are the ontology service's (`services/ontology/relationshipMap.service.ts`,
@@ -653,6 +727,12 @@ Each stage is an ENG item under ENG-636, built and tested in order.
 | 9. Wherever the data lives | All | One map and one evidence format over live systems, the Object Index, the Warehouse and customer warehouses; copies counted once; markings on patterns and evidence; confidence shown only to those who could see its evidence | CH-15 to 17, 90 to 95 |
 | 10. Evolve safely | Evolve safely | Workflow updates triggered by validated relationships, with both checks, owner limits, versions, rollback and notices; ENG-617 amended to match | CH-80 to 87 |
 | 11. At scale | All | The 100-system, five-hour run; the scale milestones (paid capacity needs Tommy's approval) | CH-100 to 108 |
+| 12. More proven without a person (ENG-649) | Validate deterministically | Abbreviations from the source's own names; questions about links, one answer for each name, asked in order of what tasks need | CH-108 targets (Tommy, 19 Dec) |
+| 13. Incomplete source data (ENG-650) | Validate deterministically | Containment over rows as well as distinct values, the values naming no record raised as findings (proposed, awaits Tommy) | D408 |
+| 14. One million entities (ENG-651) | All | The isolated local run with limits, a watchdog and automatic abort; resource use and performance at each phase | CH-100 to 106 |
+| 15. The scale milestones, costed (ENG-652) | All | A costed plan for 10 million to 10 billion entities from the local measurements; nothing provisioned | CH-100 to 106 |
+| 16. Silo-written connectors, costed (ENG-653) | All | The cost of the deployment test with connectors Silo writes, from its own metering; a smaller test first, after a ceiling is agreed | CH-107 |
+| 17. Task accuracy and fault tolerance (ENG-654) | All | Layer 1: structured plans across the group, before and after people's answers and with faults planted (no model); layer 2: the same through Ask (paid, waits for an estimate) | Invariant 10 |
 
 ## What stays open
 

@@ -340,6 +340,20 @@ export const decideOntologyRelationship = definePublicRoute({
   call: (input) => ({ params: input.params, body: input.body }), reply: (output) => output,
 });
 
+// Stage 12 (ENG-649): links whose values hold and whose meaning only a person can give, asked about once per name.
+export const listOntologyRelationshipQuestions = definePublicRoute({
+  name: 'listOntologyRelationshipQuestions', method: 'GET', path: '/ontology/relationship-questions', session: 'complete', permission: view,
+  response: rm.listRelationshipQuestions.response, forwards: rm.listRelationshipQuestions,
+  call: () => ({}), reply: (output) => output,
+});
+
+export const answerOntologyRelationshipQuestion = definePublicRoute({
+  name: 'answerOntologyRelationshipQuestion', method: 'POST', path: '/ontology/relationship-questions/answers', session: 'complete',
+  permission: { permission: 'ontology.confirm' },
+  body: rm.answerRelationshipQuestion.body, response: rm.answerRelationshipQuestion.response, forwards: rm.answerRelationshipQuestion,
+  call: (input) => ({ body: input.body }), reply: (output) => output,
+});
+
 export const undoOntologyRelationshipChange = definePublicRoute({
   name: 'undoOntologyRelationshipChange', method: 'POST', path: '/ontology/relationships/:patternId/undo', session: 'complete', permission: view,
   params: rm.undoRelationshipChange.params, response: rm.undoRelationshipChange.response, forwards: rm.undoRelationshipChange,
@@ -380,5 +394,6 @@ export const ONTOLOGY_ROUTES = [
   deprecateOntologyElement, retireOntologyElement, openOntologyRollback, saveOntologyObjectSet, listOntologyObjectSets, readOntologyObjectSet,
   archiveOntologyObjectSet,
   listOntologyRelationships, readOntologyRelationship, disputeOntologyRelationship, decideOntologyRelationship, undoOntologyRelationshipChange,
+  listOntologyRelationshipQuestions, answerOntologyRelationshipQuestion,
   listOntologyRelationshipChains, recordOntologyWrittenJoins, proveOntologyRelationships, retestOntologyRelationships,
 ] as const;
