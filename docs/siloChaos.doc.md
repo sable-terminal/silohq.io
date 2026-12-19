@@ -800,6 +800,14 @@ paid capacity; it must not compromise the working Silos on 4000 and 4100.
     disk free lowest 8.7 GiB. Storage: cell database 281 MB, 601 MB on disk in all.
   - What remains for scale: making types still grows with each system up to 30 (ENG-657's next step), and lookups
     should ask sources that can filter for the values alone.
+- **ENG-659, part 3, built after the third run.** A join Silo is confident of that would change an existing type in a
+  way only a person who may manage the model approves (breaking: it adds a match key, or changes a key or an identifier)
+  is no longer taken automatically. The new object gets its own type now. The join waits, undecided, in a proposal of its
+  own for that person. One join no longer costs a system its types (D407). Before, the whole draft waited, as project
+  timesheets did in the third run. Tested by two customer systems matched by email (`derivationLargeMasters.test.ts`).
+  Not yet measured on a rerun of the 1M group. **A limit:** if a person later approves the held join, the object
+  contributes to both types: its own and the one joined. Retiring the interim type, and moving what was built on it, is
+  left to that person, and is not automated.
 
 ### The scale milestones, costed (stage 15, ENG-652)
 

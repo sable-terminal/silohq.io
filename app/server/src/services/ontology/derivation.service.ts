@@ -784,8 +784,11 @@ export async function deriveAndApply(deps: OntologyDeps, ctx: Context, connectio
   const sourcesOf = (d: DecisionView) => (d.kind === 'object_type' ? d.definition.contributingObjects.map((c) => c.sourceObject) : []);
   const inputs: DecisionInput[] = [];
   let joinedAny = false;
+  // ENG-659: a join that would change an existing type in a way only a person may approve (breaking) is not taken here: the
+  // object gets its own type now and the join waits for that person, so one join never costs the system its types (D407).
+  const breaking = await breakingJoins(deps, ctx, proposal.decisions.filter((d) => isJoin(d) && d.confidence >= AUTO_CONFIDENT));
   for (const object of fresh) {
-    const join = proposal.decisions.filter((d) => isJoin(d) && sourcesOf(d).includes(object) && d.confidence >= AUTO_CONFIDENT)
+    const join = proposal.decisions.filter((d) => isJoin(d) && sourcesOf(d).includes(object) && d.confidence >= AUTO_CONFIDENT && !breaking.has(d.id))
       .sort((a, b) => b.confidence - a.confidence)[0];
     const own = proposal.decisions.find((d) => d.kind === 'object_type' && !isJoin(d) && sourcesOf(d).includes(object));
     if (join !== undefined) {
@@ -831,6 +834,33 @@ export async function deriveAndApply(deps: OntologyDeps, ctx: Context, connectio
   if (decided.proposal.status !== 'approved') return { outcome: 'awaiting_review', proposal: decided.proposal, reason: 'needs_manage' };
   const merged = await mergeProposal(deps, ctx, decided.proposal.id);
   return { outcome: 'applied', proposal: merged.proposal, version: merged.version, followUpProposalId: decided.followUpProposalId };
+}
+
+/**
+ * ENG-659: of the joins given, those that would change the existing type they join in a way only a person who may
+ * manage the model approves (breaking: a match key added, a primary key or identifier changed), as confirming them would
+ * classify them. Resolved against the model as it stands; a join refused when resolved is left to the caller, as before.
+ */
+async function breakingJoins(deps: OntologyDeps, ctx: Context, joins: readonly DecisionView[]): Promise<Set<string>> {
+  const out = new Set<string>();
+  if (joins.length === 0) return out;
+  const actor = person(ctx, 'confirming');
+  const main = await mainBranch(deps, actor);
+  return inTransaction(deps.databases.pool('control'), ctx.request, async (db) => {
+    const content = await readContent(db, actor.organisationId, main.headVersionId!);
+    const authoring = { content, sources: createSourceSchemas(db), confirmer: actor.membershipId, now: new Date().toISOString(), confidence: () => DECLARED_FIELD_CONFIDENCE };
+    for (const d of joins) {
+      if (d.kind !== 'object_type') continue;
+      try {
+        const entry = await resolveObjectType(d.definition, d.apiName, authoring);
+        const before = findById(content, 'object_type', entry.id);
+        if (before !== undefined && classify('object_type', before as ObjectTypeEntry, entry).changeClass === 'breaking') out.add(d.id);
+      } catch {
+        // Refused when resolved: confirming it is refused too, and deriveAndApply leaves it for a person (D407).
+      }
+    }
+    return out;
+  }, { readOnly: true });
 }
 
 /**

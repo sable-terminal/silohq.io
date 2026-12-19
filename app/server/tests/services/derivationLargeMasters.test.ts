@@ -10,6 +10,11 @@
 // Before, the rota was taken for the register's kind of record (its supplier codes held there), a join that changes an
 // existing type, so the whole draft waited for a person and the rota got no types. Now the codes are told to be
 // suppliers' keys, which both systems refer to: the rota gets its own type, linked to suppliers.
+//
+// ENG-659, part 3: a join Silo is confident of but which changes an existing type in a way only a person may approve
+// (breaking) never costs the new system its types (D407). Two systems keep the same customers under their own keys,
+// matched by email: joining them adds a match key to the existing type. The new system's customers get a type of their
+// own now, and the join waits for a person in a proposal of its own.
 
 import assert from 'node:assert/strict';
 import { createServer, type Server } from 'node:http';
@@ -18,7 +23,7 @@ import { after, before, describe, test } from 'node:test';
 import { changeConnectionStatus, createConnection, setConnectionSecrets } from '../../src/contracts/connect-registry/connection.contract.ts';
 import { createConnector, createManifestVersion } from '../../src/contracts/connect-registry/connector.contract.ts';
 import { getManifest } from '../../src/contracts/ontology/manifest.contract.ts';
-import { deriveAndApply } from '../../src/contracts/ontology/proposal.contract.ts';
+import { deriveAndApply, getProposal } from '../../src/contracts/ontology/proposal.contract.ts';
 import { listRelationships } from '../../src/contracts/ontology/relationshipMap.contract.ts';
 import type { ServiceClient } from '../../src/infra/serviceClient.infra.ts';
 import { createConnectRuntimeService } from '../../src/routes/connect-runtime/index.route.ts';
@@ -34,6 +39,9 @@ const REGISTER = Array.from({ length: 300 }, (_, i) => ({ register_id: `CR-${pad
 const PARTS = Array.from({ length: 6_000 }, (_, i) => ({ part_no: `PT-${pad(i + 1, 5)}`, description: `Part ${i + 1}` }));
 // Every tenth part, across the whole range: one order in six names a part past the first 5,000.
 const ORDERS = Array.from({ length: 600 }, (_, i) => ({ order_no: `PO-${pad(i + 1, 5)}`, part_no: PARTS[i * 10]!.part_no, qty: 1 + (i % 7) }));
+// The same 300 customers in two systems, each keyed its own way, the same email on each.
+const CONTACTS = Array.from({ length: 300 }, (_, i) => ({ contact_id: `C-${pad(i + 1, 5)}`, email: `customer${i + 1}@example.org`, full_name: `Customer ${i + 1}` }));
+const CUSTOMERS = Array.from({ length: 300 }, (_, i) => ({ customer_ref: `HD${pad(9000 - i, 6)}`, email: `customer${i + 1}@example.org`, tier: i % 3 === 0 ? 'gold' : 'standard' }));
 const ROTA = Array.from({ length: 500 }, (_, i) => ({ shift_id: `SR-${pad(i + 1, 5)}`, supplier_code: SUPPLIERS[i < 200 ? i : 300 + i]!.supplier_code, hours: 8 }));
 
 let api: Server;
@@ -64,7 +72,8 @@ before(async () => {
   api = createServer((req, res) => {
     res.setHeader('content-type', 'application/json');
     if (req.headers.authorization !== 'Bearer tok_valid') { res.statusCode = 401; res.end('{}'); return; }
-    const rows = ({ '/buying/suppliers': SUPPLIERS, '/quality/register': REGISTER, '/rota/shifts': ROTA, '/plm/parts': PARTS, '/sales/orders': ORDERS } as Record<string, unknown>)[req.url!.split('?')[0]!];
+    const rows = ({ '/buying/suppliers': SUPPLIERS, '/quality/register': REGISTER, '/rota/shifts': ROTA, '/plm/parts': PARTS, '/sales/orders': ORDERS,
+      '/crm/contacts': CONTACTS, '/support/customers': CUSTOMERS } as Record<string, unknown>)[req.url!.split('?')[0]!];
     if (rows === undefined) { res.statusCode = 404; res.end('{}'); return; }
     res.end(JSON.stringify(rows));
   });
@@ -112,5 +121,31 @@ describe('a master larger than discovery reads (ENG-658)', () => {
       .find((p) => p.holder.object === 'orders' && p.holder.field === 'part_no' && p.target.connectionId === plm.id);
     assert.ok(found !== undefined, 'orders.part_no is found to name parts, though a sixth of them lie past the records read');
     assert.equal(found!.target.field, 'part_no');
+  });
+});
+
+describe('a confident join that changes an existing type (ENG-659, part 3)', () => {
+  test('the new system gets its own type now, and the join waits for a person', async () => {
+    const crm = await connect('crm', [{ name: 'contacts', identifier: ['contact_id'], source: rest('/contacts'),
+      fields: [field('contact_id'), field('email'), field('full_name')] }]);
+    assert.equal(crm.derived.outcome, 'applied');
+    const support = await connect('support', [{ name: 'customers', identifier: ['customer_ref'], source: rest('/customers'),
+      fields: [field('customer_ref'), field('email'), field('tier')] }]);
+    assert.equal(support.derived.outcome, 'applied', JSON.stringify(support.derived).slice(0, 400));
+    const manifest = await gateway.call(getManifest, { query: {} }, cell.as(root));
+    const typeOf = (connectionId: string, object: string) => manifest.objectTypes.filter((t) => t.contributingObjects.some((c) => c.connectionId === connectionId && c.sourceObject === object));
+    const customers = typeOf(support.id, 'customers');
+    assert.equal(customers.length, 1, 'the customers have a type');
+    assert.deepEqual(customers[0]!.contributingObjects.map((c) => c.connectionId), [support.id], 'a type of their own for now');
+    const contacts = typeOf(crm.id, 'contacts')[0]!;
+    assert.deepEqual(contacts.contributingObjects.map((c) => c.connectionId), [crm.id], 'the existing type is unchanged');
+    // The join is not lost: it waits, undecided, for a person who may approve a breaking change.
+    assert.equal(support.derived.outcome === 'applied' && typeof support.derived.followUpProposalId, 'string', 'what waits has a proposal of its own');
+    const waiting = await gateway.call(getProposal, { params: { proposalId: (support.derived as { followUpProposalId: string }).followUpProposalId } }, cell.as(root));
+    const join = waiting.decisions.find((d) => d.kind === 'object_type' && d.apiName === contacts.apiName
+      && d.definition.contributingObjects.some((c) => c.connectionId === support.id && c.sourceObject === 'customers'));
+    assert.ok(join !== undefined, 'the join to the existing type is kept for a person');
+    assert.equal(join!.status, 'undecided');
+    assert.ok(join!.confidence >= 0.85, 'it was confident: held back for what it changes, not for doubt');
   });
 });
