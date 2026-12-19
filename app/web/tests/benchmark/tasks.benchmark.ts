@@ -39,7 +39,8 @@ const PER_JOIN = Number(arg('per-join') ?? 3);
 
 // ------------------------------------------------------------------------------------------------------ the tasks
 
-type Outcome = 'right' | 'wrong' | 'refused' | 'no link';
+/** cached: answered from Silo's result cache, the answer saying so and when it was read (a source down, or unchanged). */
+type Outcome = 'right' | 'wrong' | 'refused' | 'no link' | 'cached';
 interface Task {
   id: string;
   /** What the task follows: a true join, two joins, or a planted trap. */
@@ -114,7 +115,10 @@ async function modelOf(silo: Silo, connected: Connected[]): Promise<Model> {
 
 const typeAt = (m: Model, system: string, table: string): Json | undefined => (m.manifest.objectTypes as Json[]).find((t) => (t.contributingObjects ?? [])
   .some((o: Json) => o.connectionId === m.connectionOf.get(system) && String(o.sourceObject).toLowerCase() === table.toLowerCase()));
-const propOf = (type: Json, field: string): string | undefined => (type.properties as Json[]).find((p) => p.apiName === field.toLowerCase())?.identityId;
+/** The property read from this source field (by its mapping, as Silo names properties its own way: FIELD__NO is field_no). */
+const propOf = (type: Json, field: string): string | undefined => (type.properties as Json[]).find((p) => (p.mappings ?? [])
+  .some((m: Json) => String(m.fieldPath).toLowerCase() === field.toLowerCase()))?.identityId
+  ?? (type.properties as Json[]).find((p) => p.apiName === field.toLowerCase())?.identityId;
 
 /** The link type and route holding this field's key of that record, as the ontology has it, either way round. */
 function routeOf(m: Model, hop: Task['hops'][number]): { linkTypeId: string; routeId: string; reverse: boolean } | undefined {
@@ -152,10 +156,12 @@ async function runTask(silo: Silo, m: Model, task: Task): Promise<Ran> {
   if (r.body.outcome === 'refusal') return { ...base, outcome: 'refused', why: `${r.body.refusal.code}: ${String(r.body.refusal.reason).slice(0, 200)}`, authority: null };
   if (r.body.outcome !== 'answer') return { ...base, outcome: 'refused', why: `outcome ${r.body.outcome}`, authority: null };
   // Each holding record's titles reached at the end of the route, from its links (nested a level a hop).
-  const keyName = holderKey.toLowerCase();
+  // The holding record's id as the answer carries it: its property's name.
+  const keyName = (first.properties as Json[]).find((p) => p.identityId === propOf(first, holderKey))?.apiName ?? holderKey.toLowerCase();
+  const titleName = (last.properties as Json[]).find((p) => p.identityId === propOf(last, lastTitle))?.apiName ?? lastTitle.toLowerCase();
   const reachedOf = (o: Json, depth: number): string[] => {
     const next = Object.values(o.links ?? {}).flat() as Json[];
-    return depth === 1 ? next.map((x) => String(x.values[lastTitle.toLowerCase()] ?? x.values[lastTitle])) : next.flatMap((x) => reachedOf(x, depth - 1));
+    return depth === 1 ? next.map((x) => String(x.values[titleName] ?? x.values[lastTitle.toLowerCase()] ?? x.values[lastTitle])) : next.flatMap((x) => reachedOf(x, depth - 1));
   };
   const objects = r.body.result.page.objects as Json[];
   const lineage = (r.body.result.lineage ?? []) as Json[];
@@ -167,6 +173,8 @@ async function runTask(silo: Silo, m: Model, task: Task): Promise<Ran> {
     const want = task.expected[i];
     if (want === null ? got.length > 0 : got.length !== 1 || got[0] !== want) wrong = true;
   }
+  // An answer from the cache says so (cached, with each source's read time): told apart from one read now.
+  if (r.body.result.cached === true) return { ...base, outcome: 'cached', why: wrong ? 'from the cache, and wrong' : 'from the cache', authority };
   return { ...base, outcome: wrong ? 'wrong' : 'right', why: null, authority };
 }
 
@@ -175,7 +183,7 @@ let dGlobal: Deployment;
 async function runAll(silo: Silo, m: Model, tasks: Task[]): Promise<{ ran: Ran[]; counts: Record<Outcome, number> }> {
   const ran: Ran[] = [];
   for (const t of tasks) ran.push(await runTask(silo, m, t));
-  const counts = { right: 0, wrong: 0, refused: 0, 'no link': 0 } as Record<Outcome, number>;
+  const counts = { right: 0, wrong: 0, refused: 0, 'no link': 0, cached: 0 } as Record<Outcome, number>;
   for (const x of ran) counts[x.outcome] += 1;
   return { ran, counts };
 }
@@ -183,7 +191,7 @@ async function runAll(silo: Silo, m: Model, tasks: Task[]): Promise<{ ran: Ran[]
 const byKind = (ran: Ran[]) => Object.fromEntries((['one hop', 'two hops', 'trap'] as const).map((k) => {
   const xs = ran.filter((x) => x.kind === k);
   return [k, { tasks: xs.length, right: xs.filter((x) => x.outcome === 'right').length, wrong: xs.filter((x) => x.outcome === 'wrong').length,
-    refused: xs.filter((x) => x.outcome === 'refused').length, noLink: xs.filter((x) => x.outcome === 'no link').length }];
+    refused: xs.filter((x) => x.outcome === 'refused').length, noLink: xs.filter((x) => x.outcome === 'no link').length, cached: xs.filter((x) => x.outcome === 'cached').length }];
 }));
 
 // ------------------------------------------------------------------------------------------------------ the faults

@@ -817,6 +817,48 @@ is provisioned. Every figure is an estimate to confirm in Google's pricing calcu
 - **Order.** Each milestone runs only after the one before has passed, and only with Tommy's approval of its ceiling.
   The 10 million run is free locally once ENG-658 is fixed.
 
+### Task accuracy and fault tolerance (stage 17, ENG-654)
+
+Tommy, 19 December 2026: two layers, kept apart. Layer 1, deterministic engine validation: structured plans, no model,
+testing that the engine follows only the links that stand, answers right through them, refuses where it should and keeps
+its evidence straight when links go wrong. Layer 2, full intelligence validation: the same tasks in words through Ask,
+testing whether Silo understands the task and picks the relevant links, recognising an irrelevant one. Passing layer 1
+does not show layer 2. Layer 2 uses a model and waits for a cost estimate and Tommy's agreement.
+
+- **Layer 1** (`app/web/tests/benchmark/tasks.benchmark.ts`). On the stage 11 group, connected as stage 11 does:
+  - for each of the 185 joins, three records of the holding system read with the record each names (one hop); five
+    two-hop tasks (a record's asset, then the asset's site); and each of the six traps followed as a task, whose right
+    answer is none;
+  - scored against the generator's truth: right, wrong, refused (with the engine's reason), no link to follow, or
+    answered from the result cache (which says so and when each source was read);
+  - run before and after Silo's questions are answered, then with faults planted one at a time and undone after: a
+    system offline; a master rewriting its keys; a link's values drifting until most name nothing; a person wrongly
+    confirming a trap. Links on a changed system are marked out of date and tested again on use.
+- **Measured on 19 December 2026** (the local test Silo, bench-64; 196 tasks):
+
+| | Right | Wrong | Refused | No link |
+|---|---|---|---|---|
+| Before people's answers | 105 | 0 | 87 | 4 |
+| After 37 answers in 8 questions | 173 | 0 | 19 | 4 |
+| The parts system rewrites its keys | 0 | 0 | 28 | 0 |
+| A system's customer references drift | 0 | 0 | 1 | 0 |
+| A person wrongly confirms stores bays are sites | 0 | 1 | 0 | 0 |
+| The estates system goes offline | 17 * | 0 | 3 | 2 |
+
+  - No wrong answer anywhere but where a person confirmed a trap. That answer is wrong and says it stands on a person's
+    word: the engine cannot know better than the person who decided, which is why such a decision can be undone (CH-76)
+    and why a link that later fails its tests stops being used.
+  - Refused before the answers: the tasks across links whose meaning only a person can give (stage 6), each refusal
+    naming why. After: the 19 left are the traps' tasks (6 x 3, and one two-hop) and those through links that were not
+    found.
+  - The keys rewritten and the drift: every task through the link was refused once it was tested again on use; none
+    joined on the old keys.
+  - * Offline: the 17 answered were the same plans asked moments before, answered from Silo's result cache. Each such
+    answer says it is cached and when its sources were read. The runner now reports cached answers apart (a seventh
+    outcome), so this row is read accordingly in the next run.
+- **Not yet:** layer 2, through Ask; a partial read planted at a source; a link rejected after a pipeline joined on it
+  (stage 10's tests cover it).
+
 ### Where it lives
 
 The map, the engine and discovery are the ontology service's (`services/ontology/relationshipMap.service.ts`,
