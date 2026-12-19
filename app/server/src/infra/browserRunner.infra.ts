@@ -151,11 +151,13 @@ export function dockerRunner(config: Extract<BrowserConfig, { kind: 'docker' }>,
         '--cpus', String(config.cpus), '--pids-limit', '1024', '--user', '1000:1000', '--add-host', `${config.proxyHost}:host-gateway`,
         '-e', 'SILO_BROWSER', config.image], { env, stdio: ['ignore', 'pipe', 'pipe'] });
       const end = async () => {
-        await new Promise<void>((resolve) => {
-          const kill = spawn(config.docker, ['kill', name], { stdio: 'ignore' });
-          kill.on('error', () => resolve());
-          kill.on('exit', () => resolve());
-        });
+        await run(config.docker, ['kill', name]);
+        // ENG-655: started with --rm, the container is removed by Docker once it stops, in the background: closed only
+        // once it is gone, so nothing is left behind however busy Docker is. One that will not go is removed by force.
+        if (!(await removed(config.docker, name))) {
+          await run(config.docker, ['rm', '-f', name]);
+          await removed(config.docker, name);
+        }
       };
       return started(id, egress, end, options, async () => {
         await readyOf(child, 'the browser container');
@@ -163,6 +165,24 @@ export function dockerRunner(config: Extract<BrowserConfig, { kind: 'docker' }>,
       });
     },
   };
+}
+
+/** A docker command run to its end, its exit code (or -1 where it could not start). */
+function run(docker: string, args: string[]): Promise<number> {
+  return new Promise((resolve) => {
+    const child = spawn(docker, args, { stdio: 'ignore' });
+    child.on('error', () => resolve(-1));
+    child.on('exit', (code) => resolve(code ?? -1));
+  });
+}
+
+/** Whether the named container is gone, looked for again until it is or ten seconds pass (ENG-655). */
+async function removed(docker: string, name: string): Promise<boolean> {
+  for (let i = 0; i < 40; i += 1) {
+    if (await run(docker, ['container', 'inspect', name]) !== 0) return true;
+    await new Promise((r) => setTimeout(r, 250));
+  }
+  return false;
 }
 
 interface Pod { status?: { phase?: string; podIP?: string; conditions?: { type: string; status: string }[]; containerStatuses?: { state?: { waiting?: { reason?: string } } }[] } }
