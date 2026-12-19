@@ -46,6 +46,14 @@ export function OrganisationProfile() {
   const input = useRef<HTMLInputElement>(null);
   const name = workspace.memberships.find((m) => m.organisationId === workspace.session.organisationId)?.organisationName ?? 'Your organisation';
   const [newName, setNewName] = useState<string | undefined>();
+  // ENG-660: the new name shows at once, here and in the header, not the old one until the memberships are read again (a name
+  // typed meanwhile was compared with the old one, and typing the old name again changed nothing).
+  const renamed = (to: string) => {
+    const held = data.cache.snapshot('listMyMemberships', {});
+    if (held.data === undefined) return;
+    data.cache.set('listMyMemberships', {}, { ...held.data, memberships: held.data.memberships.map((m) =>
+      m.organisationId === workspace.session.organisationId ? { ...m, organisationName: to } : m) });
+  };
   return (
     <Page title="Name and logo" description="How your organisation appears in Silo." crumbs={crumbs} width="narrow">
       <div className={styles.stack} data-grow-host="">
@@ -55,13 +63,7 @@ export function OrganisationProfile() {
             const to = (newName ?? name).trim();
             const r = await rename.run({ body: { name: to } });
             if (r.ok) {
-              // ENG-660: the new name shows at once, here and in the header, not the old one until the memberships are read again (a
-              // name typed meanwhile was compared with the old one, and typing the old name again changed nothing).
-              const held = data.cache.snapshot('listMyMemberships', {});
-              if (held.data !== undefined) {
-                data.cache.set('listMyMemberships', {}, { ...held.data, memberships: held.data.memberships.map((m) =>
-                  m.organisationId === workspace.session.organisationId ? { ...m, organisationName: r.data.name } : m) });
-              }
+              renamed(r.data.name);
               setNewName(undefined);
               say(r.data.name === name ? 'The name was already that.' : `Renamed to ${r.data.name}. Everyone sees the new name now.`);
             }
