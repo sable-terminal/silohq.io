@@ -782,6 +782,24 @@ paid capacity; it must not compromise the working Silos on 4000 and 4100.
   - What it shows: Silo's own memory and storage stayed small and flat at 1 million records, as it copies none. What
     grows is the work and reads of discovery, which needs ENG-657's next step and ENG-658 before larger runs mean much.
   - Synthetic, on a laptop: real systems are slower to read and larger in shape.
+- **Third run, 19 December 2026, with ENG-658 and ENG-659 fixed** (4100 stopped; 4000 answered throughout): completed in
+  26 minutes 46 seconds, with no limit reached. At 1 million records the map now matches the group at normal scale:
+  - 99 of 100 systems have their types. The one left for review, project timesheets, refers to projects through a link
+    stage 13 would find (1% of its rows name projects that do not exist), so nothing told that its codes were projects'.
+  - 187 links. Of the 185 joins: 111 proven on its own (60.0%; 112 at normal scale), 68 waiting for a person's word, 4
+    not found (stage 13's). After 37 answers in 8 questions: 179 used as fact (96.8%). No wrong link used as fact; the
+    six traps waited and were rejected by the answers.
+  - Making types: 2.0, 5.1, 8.9, 12.5, then 10.8 to 14.9 seconds on average by tens, at most 26 seconds.
+  - Reading a record with its links: 50 reads, median 467 ms, 95th percentile 1,447 ms, slowest 1,737 ms.
+  - The incremental update: types made again in under a second each; the 15 links on the changed systems tested again
+    on use, each within a second, all 15 holding.
+  - Source load: 54,569 requests, 52.0 million rows, 5.96 GB. More than before, as the lookups by value read each large
+    master through: the benchmark's systems cannot filter, so Silo filters what they send. A source that filters by key
+    (most databases and many APIs) is asked for the values alone.
+  - Peaks: the Silo 1.34 GiB resident and 150% CPU; its containers 0.46 GiB; free memory lowest 32%; swap grew 0.82 GiB;
+    disk free lowest 8.7 GiB. Storage: cell database 281 MB, 601 MB on disk in all.
+  - What remains for scale: making types still grows with each system up to 30 (ENG-657's next step), and lookups
+    should ask sources that can filter for the values alone.
 
 ### The scale milestones, costed (stage 15, ENG-652)
 
