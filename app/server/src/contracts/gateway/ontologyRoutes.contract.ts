@@ -181,6 +181,14 @@ export const deriveAndApplyOntology = definePublicRoute({
   call: (input) => ({ body: input.body }), reply: (output) => output,
 });
 
+/** ENG-657: the same, as a background job the person follows: the request returns at once. */
+export const startDeriveAndApplyOntology = definePublicRoute({
+  name: 'startDeriveAndApplyOntology', method: 'POST', path: '/ontology/automatic-derivation-jobs', session: 'complete',
+  permission: { permission: 'ontology.propose' },
+  body: pr.startDeriveAndApply.body, response: pr.startDeriveAndApply.response, status: 202, forwards: pr.startDeriveAndApply,
+  call: (input) => ({ body: input.body }), reply: (output) => output,
+});
+
 /** D409: what Silo asks the person setting a system up: plain names for its columns, what its codes mean. */
 export const listConnectionSetupQuestions = definePublicRoute({
   name: 'listConnectionSetupQuestions', method: 'GET', path: '/ontology/connections/:connectionId/questions', session: 'complete',
@@ -389,7 +397,7 @@ export const ONTOLOGY_ROUTES = [
   readOntologyBranchChanges, rebaseOntologyBranch, abandonOntologyBranch, putOntologyObjectType, putOntologyLinkType,
   putOntologySharedProperty, putOntologyInterface, putOntologyFunction, putOntologyMetric, submitOntologyProposal, listOntologyProposals,
   readOntologyProposal, approveOntologyProposal, rejectOntologyProposal, withdrawOntologyProposal, mergeOntologyProposal,
-  startOntologyDerivation, deriveAndApplyOntology, confirmOntologyDecisions, profileOntologyConnection, listOntologyFieldProfiles,
+  startOntologyDerivation, deriveAndApplyOntology, startDeriveAndApplyOntology, confirmOntologyDecisions, profileOntologyConnection, listOntologyFieldProfiles,
   listConnectionSetupQuestions, answerConnectionSetupQuestion,
   deprecateOntologyElement, retireOntologyElement, openOntologyRollback, saveOntologyObjectSet, listOntologyObjectSets, readOntologyObjectSet,
   archiveOntologyObjectSet,

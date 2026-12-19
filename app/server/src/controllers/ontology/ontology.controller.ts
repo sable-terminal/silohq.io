@@ -23,11 +23,13 @@ import type { deprecateElement, openRollback, retireElement, retireOwnTypes } fr
 import type { listFieldProfiles, profileConnection as profileContract } from '../../contracts/ontology/profile.contract.ts';
 import type {
   abandonBranch, approveProposal, confirmDecisions, getBranch, getBranchChanges, getProposal, listBranches, listProposals, mergeProposal,
-  deriveAndApply, openBranch, rebaseBranch, rejectProposal, startDerivation, submitProposal, withdrawProposal,
+  deriveAndApply, openBranch, rebaseBranch, rejectProposal, startDerivation, startDeriveAndApply, submitProposal, withdrawProposal,
 } from '../../contracts/ontology/proposal.contract.ts';
 import type { saveObjectSet, getObjectSet, listObjectSets, archiveObjectSet } from '../../contracts/ontology/objectSet.contract.ts';
 import type { HandlerContext, RouteHandlers } from '../../infra/http.infra.ts';
-import { confirmDecisions as confirm, deriveAndApply as deriveApplied, derivePersonal, startDerivation as derive } from '../../services/ontology/derivation.service.ts';
+import {
+  confirmDecisions as confirm, deriveAndApply as deriveApplied, derivePersonal, startDerivation as derive, startDeriveAndApply as startTypes,
+} from '../../services/ontology/derivation.service.ts';
 import { proposeOwnElement as proposeOwn } from '../../services/ontology/ownProposals.service.ts';
 import type { proposeOwnElement as proposeOwnElementContract } from '../../contracts/ontology/proposal.contract.ts';
 import { deprecateElement as deprecate, openRollback as rollback, retireElement as retire, retireOwnTypes as retireOwn } from '../../services/ontology/lifecycle.service.ts';
@@ -166,6 +168,9 @@ export function ontologyController(deps: OntologyDeps) {
       handle: ({ body }, ctx) => (body.personal !== undefined ? derivePersonal(deps, ctx, body.connectionId, body.personal.displayName)
         : deriveApplied(deps, ctx, body.connectionId, body.choices)),
     } satisfies RouteHandlers<typeof deriveAndApply>,
+    startDeriveAndApply: {
+      handle: ({ body }, ctx) => startTypes(deps, ctx, body.connectionId),
+    } satisfies RouteHandlers<typeof startDeriveAndApply>,
     listSetupQuestions: {
       handle: ({ params }, ctx) => listSetupQuestions(deps, ctx, params.connectionId),
     } satisfies RouteHandlers<typeof listContract>,

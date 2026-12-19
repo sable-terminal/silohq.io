@@ -39,6 +39,7 @@ import { BeforeYouConnect } from './beforeConnect.view.tsx';
 import { settingUp, SetupSteps } from './setupSteps.view.tsx';
 import { SetupQuestions } from './setupQuestions.view.tsx';
 import { Understanding } from './understanding.view.tsx';
+import { useMakeTypes } from './makeTypes.view.ts';
 import { SettingsForm } from './settings.view.tsx';
 import { chosenWay, ChooseSignIn, needsWay, ScopesLeftOut, SetItUp, SignInRefused, wayOf } from './signInWays.view.tsx';
 import { hrefWith } from '../../utils/href.util.ts';
@@ -221,12 +222,11 @@ function useTypesOf(connectionId: string, objects: readonly string[]) {
 
 /** A live connection: what it is for now, and the next useful thing, never a dangerous button. */
 function Live({ connection, setup }: { connection: Connection; setup: Setup | undefined }) {
-  const say = useToast();
   const { known, typed, untyped } = useTypesOf(connection.id, (setup?.objects ?? []).map((o) => o.name));
   const types = [...new Map([...typed.values()].map((t) => [t.id, t])).values()];
   const done = known && setup !== undefined && untyped.length === 0 && types.length > 0;
-  // D379: its objects made types in one click, or a draft waits for someone and says so.
-  const make = useMutation('deriveAndApplyOntology', { invalidates: ['readOntology', 'readVocabulary', 'listOntologyProposals', 'getBuild'] });
+  // D379: its objects made types in one click, or a draft waits for someone and says so; in the background (ENG-657).
+  const make = useMakeTypes(connection.id, connection.name);
   return (
     <>
     <Panel>
@@ -241,18 +241,11 @@ function Live({ connection, setup }: { connection: Connection; setup: Setup | un
         </div>
         <span className={styles.row}>
           <LinkButton href="/ask/" {...(done ? { variant: 'primary' as const } : {})}>Ask about it</LinkButton>
-          {done ? null : <Button variant="primary" pending={make.pending} blocked={make.blocked} onClick={async () => {
-            const out = await make.run({ body: { connectionId: connection.id } });
-            if (!out.ok) return;
-            say(out.data.outcome === 'applied' ? `${connection.name}'s objects are object types now: people can find and ask about them`
-              : out.data.outcome === 'nothing_new' ? `Everything ${connection.name} reads is an object type already`
-              : out.data.reason === 'second_reviewer' ? 'Drafted: a second person reviews them, as this connection asks'
-              : 'Drafted: someone who may change the model applies them');
-          }}>Make its object types</Button>}
+          {done ? null : <Button variant="primary" pending={make.pending} blocked={make.blocked} onClick={() => void make.run()}>Make its object types</Button>}
         </span>
       </div>
-      {make.data !== undefined && make.data.outcome === 'awaiting_review'
-        ? <p className={styles.muted}>Waiting for review: <Link href={hrefWith('/ontology/proposals/', { proposal: make.data.proposal.id })}>open the draft</Link>.</p> : null}
+      {make.waiting !== undefined
+        ? <p className={styles.muted}>Waiting for review: <Link href={hrefWith('/ontology/proposals/', { proposal: make.waiting })}>open the draft</Link>.</p> : null}
       {make.error !== undefined ? <ErrorMessage error={make.error} /> : null}
     </Panel>
     {/* D409: with its types made, what Silo cannot tell about it on its own, asked one question at a time. */}

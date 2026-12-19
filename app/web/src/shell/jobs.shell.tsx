@@ -42,6 +42,8 @@ const KINDS: Record<string, { what: string; place?: (j: Job) => string | undefin
   connector_batch: { what: 'Finding and connecting the systems you listed', place: (j) => batchPlace(j.subject['batchId']) },
   connector_batch_item: { what: 'Finding and connecting a system on your list', place: (j) => batchPlace(j.subject['batchId']) },
   connector_batch_test: { what: 'Testing a system on your list', place: (j) => batchPlace(j.subject['batchId']) },
+  // ENG-657: a connection's object types, made where many systems are connected and it takes a while.
+  ontology_types: { what: 'Making a system\u2019s object types', place: (j) => connectionPlace(j.subject['connectionId']) },
   text_findings: { what: 'Reading what a system\u2019s text holds', place: (j) => connectionPlace(j.subject['connectionId']) },
   text_finding_keep: { what: 'Keeping a table found in a system\u2019s text', place: (j) => connectionPlace(j.subject['connectionId']) },
   schema_inference: { what: 'Working out what a test connection holds', place: (j) => connectionPlace(j.subject['connectionId']) },

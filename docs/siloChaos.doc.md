@@ -808,6 +808,16 @@ paid capacity; it must not compromise the working Silos on 4000 and 4100.
   Not yet measured on a rerun of the 1M group. **A limit:** if a person later approves the held join, the object
   contributes to both types: its own and the one joined. Retiring the interim type, and moving what was built on it, is
   left to that person, and is not automated.
+- **ENG-657, making types as a background job, built after the third run.** Where a person presses the button ("Make its
+  object types" on a connection, "Make them now" on its build), making types runs as a background job (4 December 2026)
+  as that person. The request returns at once. The button shows it working, and the page says how it ended: applied,
+  nothing new, or drafted and waiting for whom, with the draft to open. Asking again while it runs returns the same job.
+  Services that make types inside work of their own keep the direct call, under its 125-second bound: the connector
+  builder, connector batches, pipelines and a person's own sources. Walked on the test Silo (bench-68): the request
+  answered in 76 ms, and the job applied the types in 1.9 seconds. That was one system in an empty organisation; the time
+  a person no longer waits is the 11 to 15 seconds measured at 1 million records. The work itself is unchanged: the index
+  alone does not replace D408's live reads, which alone find keys written differently, dated keys and keys of several
+  fields.
 
 ### The scale milestones, costed (stage 15, ENG-652)
 

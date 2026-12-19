@@ -15,6 +15,9 @@
 // (breaking) never costs the new system its types (D407). Two systems keep the same customers under their own keys,
 // matched by email: joining them adds a match key to the existing type. The new system's customers get a type of their
 // own now, and the join waits for a person in a proposal of its own.
+//
+// ENG-657: making types as a background job, for a person who would otherwise wait on a button: the request returns the
+// job at once, asking again while it runs returns the same job, and its result names how it ended.
 
 import assert from 'node:assert/strict';
 import { createServer, type Server } from 'node:http';
@@ -23,13 +26,13 @@ import { after, before, describe, test } from 'node:test';
 import { changeConnectionStatus, createConnection, setConnectionSecrets } from '../../src/contracts/connect-registry/connection.contract.ts';
 import { createConnector, createManifestVersion } from '../../src/contracts/connect-registry/connector.contract.ts';
 import { getManifest } from '../../src/contracts/ontology/manifest.contract.ts';
-import { deriveAndApply, getProposal } from '../../src/contracts/ontology/proposal.contract.ts';
+import { deriveAndApply, getProposal, startDeriveAndApply } from '../../src/contracts/ontology/proposal.contract.ts';
 import { listRelationships } from '../../src/contracts/ontology/relationshipMap.contract.ts';
 import type { ServiceClient } from '../../src/infra/serviceClient.infra.ts';
 import { createConnectRuntimeService } from '../../src/routes/connect-runtime/index.route.ts';
 import { createOntologyService } from '../../src/routes/ontology/index.route.ts';
 import { service as pushdownService } from '../../src/routes/pushdown-compiler/index.route.ts';
-import { uuidv7 } from '../db/harness.helper.ts';
+import { inTx, uuidv7 } from '../db/harness.helper.ts';
 import { createConnectCell, doc, type ConnectCell, type Signed } from './connect.helper.ts';
 
 const pad = (n: number, w: number) => String(n).padStart(w, '0');
@@ -39,6 +42,7 @@ const REGISTER = Array.from({ length: 300 }, (_, i) => ({ register_id: `CR-${pad
 const PARTS = Array.from({ length: 6_000 }, (_, i) => ({ part_no: `PT-${pad(i + 1, 5)}`, description: `Part ${i + 1}` }));
 // Every tenth part, across the whole range: one order in six names a part past the first 5,000.
 const ORDERS = Array.from({ length: 600 }, (_, i) => ({ order_no: `PO-${pad(i + 1, 5)}`, part_no: PARTS[i * 10]!.part_no, qty: 1 + (i % 7) }));
+const STAFF = Array.from({ length: 40 }, (_, i) => ({ staff_no: `E${pad(i + 1, 4)}`, full_name: `Person ${i + 1}` }));
 // The same 300 customers in two systems, each keyed its own way, the same email on each.
 const CONTACTS = Array.from({ length: 300 }, (_, i) => ({ contact_id: `C-${pad(i + 1, 5)}`, email: `customer${i + 1}@example.org`, full_name: `Customer ${i + 1}` }));
 const CUSTOMERS = Array.from({ length: 300 }, (_, i) => ({ customer_ref: `HD${pad(9000 - i, 6)}`, email: `customer${i + 1}@example.org`, tier: i % 3 === 0 ? 'gold' : 'standard' }));
@@ -52,7 +56,7 @@ const keyed = (who: Signed) => ({ ...cell.as(who), idempotencyKey: uuidv7() });
 const rest = (p: string) => ({ kind: 'rest', request: { method: 'GET', path: p, query: {} }, records: { jsonata: '$' } });
 const field = (name: string, type = 'string') => ({ name, type, nullable: false });
 
-async function connect(slug: string, objects: unknown[]) {
+async function connect(slug: string, objects: unknown[], derive = true) {
   const connector = await gateway.call(createConnector, { body: { slug, name: slug, provider: 'Example', sourceRoute: 'visual' } }, keyed(root));
   await gateway.call(createManifestVersion, { params: { connectorId: connector.id }, body: { document: doc({
     schemaVersion: '1', identity: { name: slug, provider: 'Example', version: '1.0.0' },
@@ -65,7 +69,7 @@ async function connect(slug: string, objects: unknown[]) {
     if (move === 'confirm') await cell.passConformance(connection.id);
     connection = await gateway.call(changeConnectionStatus, { params: { connectionId: connection.id }, body: { move, version: connection.version } }, cell.as(root));
   }
-  return { id: connection.id, derived: await gateway.call(deriveAndApply, { body: { connectionId: connection.id } }, keyed(root)) };
+  return { id: connection.id, derived: derive ? await gateway.call(deriveAndApply, { body: { connectionId: connection.id } }, keyed(root)) : undefined };
 }
 
 before(async () => {
@@ -73,7 +77,7 @@ before(async () => {
     res.setHeader('content-type', 'application/json');
     if (req.headers.authorization !== 'Bearer tok_valid') { res.statusCode = 401; res.end('{}'); return; }
     const rows = ({ '/buying/suppliers': SUPPLIERS, '/quality/register': REGISTER, '/rota/shifts': ROTA, '/plm/parts': PARTS, '/sales/orders': ORDERS,
-      '/crm/contacts': CONTACTS, '/support/customers': CUSTOMERS } as Record<string, unknown>)[req.url!.split('?')[0]!];
+      '/crm/contacts': CONTACTS, '/support/customers': CUSTOMERS, '/hr/staff': STAFF } as Record<string, unknown>)[req.url!.split('?')[0]!];
     if (rows === undefined) { res.statusCode = 404; res.end('{}'); return; }
     res.end(JSON.stringify(rows));
   });
@@ -94,13 +98,13 @@ after(async () => {
 describe('two systems referring to one large master (ENG-659)', () => {
   test('each keeps its own type, linked to the master; neither is taken for the other\'s kind of record', async () => {
     const buying = await connect('buying', [{ name: 'suppliers', identifier: ['supplier_code'], source: rest('/suppliers'), fields: [field('supplier_code'), field('supplier_name')] }]);
-    assert.equal(buying.derived.outcome, 'applied');
+    assert.equal(buying.derived!.outcome, 'applied');
     const quality = await connect('quality', [{ name: 'register', identifier: ['register_id'], source: rest('/register'),
       fields: [field('register_id'), field('supplier_code'), field('due_on', 'date')] }]);
-    assert.equal(quality.derived.outcome, 'applied');
+    assert.equal(quality.derived!.outcome, 'applied');
     const rota = await connect('rota', [{ name: 'shifts', identifier: ['shift_id'], source: rest('/shifts'),
       fields: [field('shift_id'), field('supplier_code'), field('hours', 'number')] }]);
-    assert.equal(rota.derived.outcome, 'applied', JSON.stringify(rota.derived).slice(0, 400));
+    assert.equal(rota.derived!.outcome, 'applied', JSON.stringify(rota.derived).slice(0, 400));
     const manifest = await gateway.call(getManifest, { query: {} }, cell.as(root));
     const typeOf = (connectionId: string, object: string) => manifest.objectTypes.filter((t) => t.contributingObjects.some((c) => c.connectionId === connectionId && c.sourceObject === object));
     const [shifts] = typeOf(rota.id, 'shifts');
@@ -113,10 +117,10 @@ describe('two systems referring to one large master (ENG-659)', () => {
 describe('a master larger than discovery reads (ENG-658)', () => {
   test('its links are found: the values not among the records read are looked up in it', async () => {
     const plm = await connect('plm', [{ name: 'parts', identifier: ['part_no'], source: rest('/parts'), fields: [field('part_no'), field('description')] }]);
-    assert.equal(plm.derived.outcome, 'applied');
+    assert.equal(plm.derived!.outcome, 'applied');
     const sales = await connect('sales', [{ name: 'orders', identifier: ['order_no'], source: rest('/orders'),
       fields: [field('order_no'), field('part_no'), field('qty', 'number')] }]);
-    assert.equal(sales.derived.outcome, 'applied');
+    assert.equal(sales.derived!.outcome, 'applied');
     const found = (await gateway.call(listRelationships, { query: { connectionId: sales.id, limit: 500 } }, cell.as(root))).patterns
       .find((p) => p.holder.object === 'orders' && p.holder.field === 'part_no' && p.target.connectionId === plm.id);
     assert.ok(found !== undefined, 'orders.part_no is found to name parts, though a sixth of them lie past the records read');
@@ -128,10 +132,10 @@ describe('a confident join that changes an existing type (ENG-659, part 3)', () 
   test('the new system gets its own type now, and the join waits for a person', async () => {
     const crm = await connect('crm', [{ name: 'contacts', identifier: ['contact_id'], source: rest('/contacts'),
       fields: [field('contact_id'), field('email'), field('full_name')] }]);
-    assert.equal(crm.derived.outcome, 'applied');
+    assert.equal(crm.derived!.outcome, 'applied');
     const support = await connect('support', [{ name: 'customers', identifier: ['customer_ref'], source: rest('/customers'),
       fields: [field('customer_ref'), field('email'), field('tier')] }]);
-    assert.equal(support.derived.outcome, 'applied', JSON.stringify(support.derived).slice(0, 400));
+    assert.equal(support.derived!.outcome, 'applied', JSON.stringify(support.derived).slice(0, 400));
     const manifest = await gateway.call(getManifest, { query: {} }, cell.as(root));
     const typeOf = (connectionId: string, object: string) => manifest.objectTypes.filter((t) => t.contributingObjects.some((c) => c.connectionId === connectionId && c.sourceObject === object));
     const customers = typeOf(support.id, 'customers');
@@ -140,12 +144,51 @@ describe('a confident join that changes an existing type (ENG-659, part 3)', () 
     const contacts = typeOf(crm.id, 'contacts')[0]!;
     assert.deepEqual(contacts.contributingObjects.map((c) => c.connectionId), [crm.id], 'the existing type is unchanged');
     // The join is not lost: it waits, undecided, for a person who may approve a breaking change.
-    assert.equal(support.derived.outcome === 'applied' && typeof support.derived.followUpProposalId, 'string', 'what waits has a proposal of its own');
+    assert.equal(support.derived!.outcome === 'applied' && typeof support.derived!.followUpProposalId, 'string', 'what waits has a proposal of its own');
     const waiting = await gateway.call(getProposal, { params: { proposalId: (support.derived as { followUpProposalId: string }).followUpProposalId } }, cell.as(root));
     const join = waiting.decisions.find((d) => d.kind === 'object_type' && d.apiName === contacts.apiName
       && d.definition.contributingObjects.some((c) => c.connectionId === support.id && c.sourceObject === 'customers'));
     assert.ok(join !== undefined, 'the join to the existing type is kept for a person');
     assert.equal(join!.status, 'undecided');
     assert.ok(join!.confidence >= 0.85, 'it was confident: held back for what it changes, not for doubt');
+  });
+});
+
+describe('making types as a background job (ENG-657)', () => {
+  test('the request returns the job; asking again while it runs returns it; its result says how it ended', async () => {
+    const hr = await connect('hr', [{ name: 'staff', identifier: ['staff_no'], source: rest('/staff'), fields: [field('staff_no'), field('full_name')] }], false);
+    const { job } = await gateway.call(startDeriveAndApply, { body: { connectionId: hr.id } }, cell.as(root));
+    assert.equal(job.kind, 'ontology_types');
+    assert.deepEqual(job.subject, { connectionId: hr.id });
+    const again = await gateway.call(startDeriveAndApply, { body: { connectionId: hr.id } }, cell.as(root));
+    const sql = (text: string, values: unknown[] = []) => inTx(cell.app, { orgId: cell.org }, () => cell.app.query(text, values));
+    if (again.job.id !== job.id) {
+      // Only where the first had already ended: never two at once for one connection.
+      const [first] = (await sql('select status from platform.background_jobs where id = $1', [job.id])).rows;
+      assert.notEqual(first.status, 'queued');
+      assert.notEqual(first.status, 'running');
+    }
+    let done: { status: string; result: Record<string, unknown> | null; requested_by: string } | undefined;
+    for (let i = 0; i < 600 && done === undefined; i++) {
+      const [row] = (await sql('select status, result, requested_by from platform.background_jobs where id = $1', [job.id])).rows;
+      if (row.status !== 'queued' && row.status !== 'running') done = row;
+      else await new Promise((resolve) => setTimeout(resolve, 100));
+    }
+    assert.equal(done?.status, 'succeeded', JSON.stringify(done));
+    assert.equal(done!.requested_by, root.membershipId, 'run as the person who asked');
+    assert.equal(done!.result?.['outcome'], 'applied');
+    assert.equal(typeof done!.result?.['proposalId'], 'string');
+    const manifest = await gateway.call(getManifest, { query: {} }, cell.as(root));
+    assert.ok(manifest.objectTypes.some((t) => t.contributingObjects.some((c) => c.connectionId === hr.id && c.sourceObject === 'staff')), 'the staff are a type');
+    // Nothing left to make: a second job says so.
+    const last = await gateway.call(startDeriveAndApply, { body: { connectionId: hr.id } }, cell.as(root));
+    let ended: Record<string, unknown> | null | undefined;
+    for (let i = 0; i < 300 && ended === undefined; i++) {
+      const [row] = (await sql('select status, result from platform.background_jobs where id = $1', [last.job.id])).rows;
+      if (row.status === 'succeeded') ended = row.result;
+      else if (row.status !== 'queued' && row.status !== 'running') assert.fail(JSON.stringify(row));
+      else await new Promise((resolve) => setTimeout(resolve, 100));
+    }
+    assert.deepEqual(ended, { connectionId: hr.id, outcome: 'nothing_new' });
   });
 });

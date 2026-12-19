@@ -27,6 +27,8 @@ import type { LinkTypeDefinition, ObjectTypeDefinition } from '../../contracts/o
 import type { VersionView } from '../../contracts/ontology/manifest.contract.ts';
 import type { DecisionView, ProposalView } from '../../contracts/ontology/proposal.contract.ts';
 import { inTransaction } from '../../infra/postgres.infra.ts';
+import { backgroundJobRepo } from '../../repos/platform/backgroundJob.repo.ts';
+import { enqueueJob, jobView, type JobHandler, type JobView } from '../jobs/jobs.service.ts';
 import {
   conceptTemplateRepo, contributingObjectRepo, fieldAliasRepo, fieldFingerprintSetRepo, fieldProfileRepo, linkTypeRepo, objectTypeRepo, ontologyBranchRepo, ontologyProposalRepo,
 } from '../../repos/ontology/index.repo.ts';
@@ -834,6 +836,46 @@ export async function deriveAndApply(deps: OntologyDeps, ctx: Context, connectio
   if (decided.proposal.status !== 'approved') return { outcome: 'awaiting_review', proposal: decided.proposal, reason: 'needs_manage' };
   const merged = await mergeProposal(deps, ctx, decided.proposal.id);
   return { outcome: 'applied', proposal: merged.proposal, version: merged.version, followUpProposalId: decided.followUpProposalId };
+}
+
+/** ENG-657: the background job that makes a connection's types, run by the ontology service as whoever asked. */
+export const TYPES_JOB = 'ontology_types';
+
+/**
+ * ENG-657 (background work, 4 Dec 2026): deriveAndApply as a job the person follows, as making types takes tens of seconds
+ * with many systems connected. Their job already making the connection's types is returned; someone else's is said.
+ */
+export async function startDeriveAndApply(deps: OntologyDeps, ctx: Context, connectionId: string): Promise<{ job: JobView }> {
+  await demand(deps, ctx, 'ontology.propose');
+  const actor = person(ctx, 'making object types');
+  const job = await inTransaction(deps.databases.pool('control'), ctx.request, async (db) => {
+    // The connection is read now, so one the person cannot see is said at once rather than when the job runs.
+    await createSourceSchemas(db).of(connectionId);
+    if (await backgroundJobRepo.activeFor(db, [TYPES_JOB], 'connectionId', connectionId)) {
+      const mine = (await backgroundJobRepo.listForMember(db, actor.membershipId, new Date().toISOString(), 50))
+        .find((j) => j.kind === TYPES_JOB && (j.subject as Record<string, unknown>)['connectionId'] === connectionId);
+      if (mine !== undefined) return mine;
+      throw new AppError('conflict', 'someone is already making this connection\'s object types', { code: 'ontology.types_job_running' });
+    }
+    return enqueueJob(db, ctx.request, { kind: TYPES_JOB, service: 'ontology', subject: { connectionId } });
+  });
+  deps.wakeJobs?.();
+  return { job: jobView(job) };
+}
+
+/** The job's work: deriveAndApply as the person who asked, its outcome kept as references (ids and words, never values). */
+export function typesJob(deps: OntologyDeps): JobHandler {
+  return {
+    kind: TYPES_JOB,
+    async run(run) {
+      const connectionId = String((run.job.subject as { connectionId?: string } | null)?.connectionId);
+      const ctx: Context = { request: run.ctx.request, correlationId: run.ctx.correlationId, caller: 'ontology' };
+      const out = await deriveAndApply(deps, ctx, connectionId);
+      if (out.outcome === 'nothing_new') return { connectionId, outcome: out.outcome };
+      if (out.outcome === 'applied') return { connectionId, outcome: out.outcome, proposalId: out.proposal.id, versionId: out.version.id, followUpProposalId: out.followUpProposalId };
+      return { connectionId, outcome: out.outcome, proposalId: out.proposal.id, reason: out.reason };
+    },
+  };
 }
 
 /**

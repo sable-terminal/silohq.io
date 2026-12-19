@@ -32,6 +32,7 @@ import { chosenWay, ChooseSignIn, needsWay, SignInRefused, wayOf } from './signI
 import { Rows, SandboxSecrets } from './buildParts.view.tsx';
 import { sayReason } from './testReasons.view.ts';
 import { SettingsForm } from './settings.view.tsx';
+import { useMakeTypes } from './makeTypes.view.ts';
 import { TEST_CLASS } from './words.view.ts';
 import styles from './connect.view.module.css';
 
@@ -193,7 +194,8 @@ export function BuildSteps({ connectionId }: { connectionId: string }) {
   const probe = useMutation('probeBuild', { invalidates: ['getBuild'] });
   const signIn = useMutation('startOAuthFlow');
   const change = useMutation('changeConnectionStatus', { invalidates: ['getBuild', 'getConnection', 'listConnections'] });
-  const makeTypes = useMutation('deriveAndApplyOntology', { invalidates: ['getBuild', 'readOntology', 'readVocabulary', 'listOntologyProposals'] });
+  // ENG-657: made in the background, the button showing it working until it says how it ended.
+  const makeTypes = useMakeTypes(connectionId, connection.data?.name ?? connector.data?.name ?? 'the connection');
   const preview = useMutation('previewBuild');
   const [object, setObject] = useState('');
   const name = connector.data?.name ?? 'the connector';
@@ -396,12 +398,7 @@ export function BuildSteps({ connectionId }: { connectionId: string }) {
   const types = (verifyRow?.findings as { types?: { outcome: string; proposalId: string | null; reason: string | null } } | null)?.types;
   const proposalLink = (id: string | null) => (id === null ? null : <Link href={hrefWith('/ontology/proposals/', { proposal: id })}>the draft</Link>);
   const makeNow = (
-    <Button pending={makeTypes.pending} blocked={makeTypes.blocked} onClick={async () => {
-      const out = await makeTypes.run({ body: { connectionId } });
-      if (!out.ok) return;
-      say(out.data.outcome === 'applied' ? 'Object types made and applied: people can find and ask about them'
-        : out.data.outcome === 'nothing_new' ? 'Everything it reads is an object type already' : 'Object types drafted: they wait for review');
-    }}>Make them now</Button>
+    <Button pending={makeTypes.pending} blocked={makeTypes.blocked} onClick={() => void makeTypes.run()}>Make them now</Button>
   );
   if (verifyRow?.status === 'completed' && types !== undefined) {
     steps.push(types.outcome === 'applied' || types.outcome === 'nothing_new' ? {

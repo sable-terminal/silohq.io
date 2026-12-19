@@ -11,6 +11,7 @@
 
 import { z } from 'zod';
 import { defineContract } from '../endpoint.contract.ts';
+import { backgroundJobView } from '../workspace/backgroundJob.contract.ts';
 import { linkTypeDefinition, objectTypeDefinition, WRITERS } from './element.contract.ts';
 import { apiName, READERS, versionView } from './manifest.contract.ts';
 
@@ -276,6 +277,20 @@ export const deriveAndApply = defineContract({
     z.object({ outcome: z.literal('awaiting_review'), proposal: proposalView, reason: z.enum(['second_reviewer', 'not_permitted', 'needs_manage']) }),
   ]),
   status: 201, maxBodyBytes: 64 * 1024,
+});
+
+/**
+ * ENG-657 (background work, 4 Dec 2026): a connection's new source objects made types, as deriveAndApply makes them, after
+ * the request returns, as the person who asked: with many systems connected it takes tens of seconds, too long to wait on
+ * a button. The job's result names the outcome, its proposal and why it waits. One already making the connection's types is
+ * returned, not started again.
+ */
+export const startDeriveAndApply = defineContract({
+  service: 'ontology', name: 'startDeriveAndApply', method: 'POST', path: '/v1/ontology/automatic-derivation-jobs', callers: ['gateway'],
+  context: 'organisation', idempotency: 'none',
+  body: z.strictObject({ connectionId: z.uuid() }),
+  response: z.object({ job: backgroundJobView }),
+  status: 202,
 });
 
 /**

@@ -996,6 +996,7 @@ export const ROUTES = {
   startConnectionInference: { method: 'POST', path: '/api/v1/connect/connections/:connectionId/inference-jobs', keyed: false, session: 'complete', access: { permission: 'connector.build' }, writes: true },
   startConnectorBatch: { method: 'POST', path: '/api/v1/connect/batches', keyed: true, session: 'complete', access: { permission: 'connector.build' }, writes: true },
   startConnectorDraft: { method: 'POST', path: '/api/v1/connect/drafts', keyed: true, session: 'complete', access: { permission: 'connector.build' }, writes: true },
+  startDeriveAndApplyOntology: { method: 'POST', path: '/api/v1/ontology/automatic-derivation-jobs', keyed: false, session: 'complete', access: { permission: 'ontology.propose' }, writes: true },
   startEngagement: { method: 'POST', path: '/api/v1/fde/engagements', keyed: true, session: 'complete', access: { permission: 'fde.engage' }, writes: true },
   startExportToFiles: { method: 'POST', path: '/api/v1/export-jobs', keyed: false, session: 'complete', access: { permission: 'file.export' }, writes: true },
   startFdeSession: { method: 'POST', path: '/api/v1/fde/engagements/:engagementId/sessions', keyed: false, session: 'complete', access: 'service', writes: true },
@@ -2022,6 +2023,7 @@ export interface Routes {
   startConnectionInference: typeof m7.startConnectionInference;
   startConnectorBatch: typeof m7.startConnectorBatch;
   startConnectorDraft: typeof m7.startConnectorDraft;
+  startDeriveAndApplyOntology: typeof m20.startDeriveAndApplyOntology;
   startEngagement: typeof m12.startEngagement;
   startExportToFiles: typeof m13.startExportToFiles;
   startFdeSession: typeof m12.startFdeSession;

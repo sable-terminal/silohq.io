@@ -138,7 +138,7 @@ export async function owningScope(silo: Silo): Promise<string> {
   return scope.id ?? scope.scopeId;
 }
 
-export async function connectOne(silo: Silo, s: DeploymentSystem, scopeId: string): Promise<Connected> {
+export async function connectOne(silo: Silo, s: DeploymentSystem, scopeId: string, options: { types?: boolean } = {}): Promise<Connected> {
   const out: Connected = { system: s.key, name: s.name, connectionId: null, verified: false, failedAt: null, why: null, tests: 'not run', leftForReview: 0, activated: false, connectSeconds: 0, readSeconds: 0, tables: s.tables.length, typed: 0 };
   let step = 'connector';
   const began = Date.now();
@@ -170,6 +170,11 @@ export async function connectOne(silo: Silo, s: DeploymentSystem, scopeId: strin
     c = await silo.must(step, 'POST', `/v1/connect/connections/${c.id}/status`, { move: 'activate', version: c.version });
     out.activated = true;
     out.connectSeconds = seconds(Date.now() - began);
+    // A walk that makes the types itself, as a person would from the connection's page (ENG-657), stops here.
+    if (options.types === false) {
+      out.verified = out.failedAt === null;
+      return out;
+    }
     step = 'types';
     const reading = Date.now();
     const derived = await silo.call('POST', '/v1/ontology/automatic-derivations', { connectionId: c.id }, 1_800_000);

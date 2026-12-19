@@ -17,10 +17,11 @@ import {
   undoRelationshipChange, recordWrittenJoins, proveRelationships, retestRelationships,
 } from '../../contracts/ontology/relationshipMap.contract.ts';
 import { jobWorker } from '../../services/jobs/jobs.service.ts';
+import { typesJob } from '../../services/ontology/derivation.service.ts';
 import { relationshipTestsJob } from '../../services/ontology/relationshipMap.service.ts';
 import {
   abandonBranch, approveProposal, confirmDecisions, getBranch, getBranchChanges, getProposal, listBranches, listProposals, mergeProposal,
-  deriveAndApply, openBranch, proposeOwnElement, rebaseBranch, rejectProposal, startDerivation, submitProposal, withdrawProposal,
+  deriveAndApply, openBranch, proposeOwnElement, rebaseBranch, rejectProposal, startDerivation, startDeriveAndApply, submitProposal, withdrawProposal,
 } from '../../contracts/ontology/proposal.contract.ts';
 import { ontologyController } from '../../controllers/ontology/ontology.controller.ts';
 import { route } from '../../infra/http.infra.ts';
@@ -46,7 +47,7 @@ export function createOntologyService(options: {
       const ontologyDeps: OntologyDeps = { databases: deps.databases, services: deps.services, logger: deps.logger, now: options.now, backgroundTests: options.relationshipTests ?? true };
       // C.H.A.O.S (D441): links found are tested in the background, as the person who connected the system (CH-23).
       const tests = jobWorker({ databases: deps.databases, services: deps.services, logger: deps.logger }, {
-        service: 'ontology', handlers: [relationshipTestsJob(ontologyDeps)], concurrency: 2,
+        service: 'ontology', handlers: [relationshipTestsJob(ontologyDeps), typesJob(ontologyDeps)], concurrency: 2,
       });
       ontologyDeps.wakeJobs = () => tests.wake();
       const c = ontologyController(ontologyDeps);
@@ -66,7 +67,7 @@ export function createOntologyService(options: {
           route(submitProposal, c.submitProposal), route(listProposals, c.listProposals), route(getProposal, c.getProposal),
           route(approveProposal, c.approveProposal), route(rejectProposal, c.rejectProposal), route(withdrawProposal, c.withdrawProposal),
           route(mergeProposal, c.mergeProposal), route(proposeOwnElement, c.proposeOwnElement),
-          route(startDerivation, c.startDerivation), route(deriveAndApply, c.deriveAndApply), route(confirmDecisions, c.confirmDecisions),
+          route(startDerivation, c.startDerivation), route(deriveAndApply, c.deriveAndApply), route(startDeriveAndApply, c.startDeriveAndApply), route(confirmDecisions, c.confirmDecisions),
           route(profileConnection, c.profileConnection), route(listFieldProfiles, c.listFieldProfiles),
           route(listSetupQuestions, c.listSetupQuestions), route(answerSetupQuestion, c.answerSetupQuestion),
           route(deprecateElement, c.deprecateElement), route(retireElement, c.retireElement), route(retireOwnTypes, c.retireOwnTypes), route(openRollback, c.openRollback),
