@@ -798,8 +798,10 @@ paid capacity; it must not compromise the working Silos on 4000 and 4100.
     (most databases and many APIs) is asked for the values alone.
   - Peaks: the Silo 1.34 GiB resident and 150% CPU; its containers 0.46 GiB; free memory lowest 32%; swap grew 0.82 GiB;
     disk free lowest 8.7 GiB. Storage: cell database 281 MB, 601 MB on disk in all.
-  - What remains for scale: making types still grows with each system up to 30 (ENG-657's next step), and lookups
-    should ask sources that can filter for the values alone.
+  - What remains for scale: making types still grows with each system up to 30 (ENG-657's next step). The lookups
+    already ask a source for the values alone wherever its connector declares an `in` filter on the field (the
+    pushdown compiler's split); the benchmark's systems declare none, so this run measured the worst case. A run whose
+    systems filter by key would measure what most real sources cost.
 - **ENG-659, part 3, built after the third run.** A join Silo is confident of that would change an existing type in a
   way only a person who may manage the model approves (breaking: it adds a match key, or changes a key or an identifier)
   is no longer taken automatically. The new object gets its own type now. The join waits, undecided, in a proposal of its
@@ -808,6 +810,13 @@ paid capacity; it must not compromise the working Silos on 4000 and 4100.
   Not yet measured on a rerun of the 1M group. **A limit:** if a person later approves the held join, the object
   contributes to both types: its own and the one joined. Retiring the interim type, and moving what was built on it, is
   left to that person, and is not automated.
+- **ENG-658, the fingerprint index keeps a large master's keys in full, built after the third run.** The index reached
+  systems past D408's thirty, but kept only the 5,000 keys of its first read. So a system connected after a large master
+  could miss its link to it, if D408 had not read them together. Now an object whose first read was cut off has its key
+  fields read again alone, as far as one step of the connector runtime may read (100,000 rows by default), and hashed in
+  batches. A holder's values stay a sample. If the source refuses the second read, the first read's keys are kept.
+  Tested on the 6,000 parts: all 6,000 part numbers indexed and marked whole, and each of the 600 parts the orders name
+  found among them (500 before). Not yet measured on a rerun of the 1M group.
 - **ENG-657, making types as a background job, built after the third run.** Where a person presses the button ("Make its
   object types" on a connection, "Make them now" on its build), making types runs as a background job (4 December 2026)
   as that person. The request returns at once. The button shows it working, and the page says how it ended: applied,

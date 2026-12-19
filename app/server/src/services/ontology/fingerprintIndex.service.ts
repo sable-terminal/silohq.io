@@ -10,6 +10,9 @@
 // What it finds is what D408 would find for a key matched as written. A key written differently, a key of several fields
 // and a key held once per period need the values themselves, and keep D408's bounded read. Values live only in this
 // process's memory while being hashed.
+//
+// ENG-658: a master larger than that one read (15,000 people, 9,000 parts) has its keys read again alone, in full up to
+// KEY_ROWS, so a field naming records past the first 5,000 is still contained in it. A holder's values stay a sample.
 
 import { readObject } from '../../contracts/connect-runtime/read.contract.ts';
 import { inTransaction } from '../../infra/postgres.infra.ts';
@@ -23,6 +26,13 @@ import { fingerprintsOf, spread, VALIDATION_VALUES } from './relationshipValidat
 import type { SourceObject, SourceSchema } from './sourceSchema.service.ts';
 
 const KEYABLE = new Set(['string', 'integer']);
+/**
+ * ENG-658: the most rows of an object's keys read for the index: the connector runtime's own bound on one step's rows
+ * (executor maxRowsPerSourceStep, 100,000 by default). A source refusing that many keeps the first read's keys.
+ */
+export const KEY_ROWS = 100_000;
+/** The values hashed in one call (entityHash.contract.ts, MAX_ENTITY_HASH_VALUES). */
+const HASH_BATCH = 5_000;
 const text = (v: unknown): string | null => (v === null || v === undefined ? null : String(v).trim() || null);
 /** A fingerprint (16 hex characters) as the signed 64-bit integer the index keeps. */
 export const fingerprintNumber = (hex: string): string => BigInt.asIntN(64, BigInt(`0x${hex}`)).toString();
@@ -64,17 +74,39 @@ export async function indexConnection(deps: OntologyDeps, ctx: Context, source: 
       continue;
     }
     const whole = rows.length < READ_ROWS;
+    // ENG-658: read only in part, its keys are read again alone, as far as one step may read; a refusal keeps the first.
+    let keyRows: Record<string, unknown>[] | undefined;
+    const keyFields = fields.filter((f) => f.isKey).map((f) => f.field);
+    if (!whole && keyFields.length > 0) {
+      try {
+        keyRows = (await deps.services.call(readObject, {
+          body: { connectionId: source.connectionId, reason, step: { object: o.name, fields: keyFields, limit: KEY_ROWS } },
+        }, { ...options, timeoutMs: 120_000 })).rows as Record<string, unknown>[];
+      } catch {
+        deps.logger.warn('a large object\'s keys could not be read whole for the fingerprint index', { event: 'ontology.fingerprint_keys_unread', resourceType: 'connection', resourceId: source.connectionId });
+      }
+    }
     for (const f of fields) {
-      const distinct = [...new Set(rows.map((r) => text(r[f.field])).filter((v): v is string => v !== null))];
-      const values = f.isKey ? distinct.slice(0, MAX_VALUES) : spread(distinct, VALIDATION_VALUES);
+      const read = f.isKey && keyRows !== undefined ? keyRows : rows;
+      const distinct = [...new Set(read.map((r) => text(r[f.field])).filter((v): v is string => v !== null))];
+      const values = f.isKey ? distinct.slice(0, keyRows !== undefined ? KEY_ROWS : MAX_VALUES) : spread(distinct, VALIDATION_VALUES);
       if (values.length === 0) continue;
-      const hashed = await fingerprintsOf(deps, ctx, values);
-      keyVersionId ??= hashed.keyVersionId;
-      if (hashed.keyVersionId !== keyVersionId) continue;
+      const fingerprints: string[] = [];
+      let version: string | undefined;
+      for (let i = 0; i < values.length; i += HASH_BATCH) {
+        const hashed = await fingerprintsOf(deps, ctx, values.slice(i, i + HASH_BATCH));
+        version ??= hashed.keyVersionId;
+        if (hashed.keyVersionId !== version) { version = undefined; break; }
+        fingerprints.push(...hashed.fingerprints);
+      }
+      if (version === undefined) continue;
+      keyVersionId ??= version;
+      if (version !== keyVersionId) continue;
+      const wholeRead = f.isKey && keyRows !== undefined ? keyRows.length < KEY_ROWS : whole;
       sets.push({
-        object: o.name, field: f.field, isKey: f.isKey, distinct: values.length, whole: whole && values.length === distinct.length,
+        object: o.name, field: f.field, isKey: f.isKey, distinct: values.length, whole: wholeRead && values.length === distinct.length,
         integers: values.every((v) => /^-?\d+$/.test(v)), distinctive: values.length >= 2 && values.every((v) => v.length >= 3 && /[A-Za-z]/.test(v)),
-        fingerprints: [...new Set(hashed.fingerprints.map(fingerprintNumber))],
+        fingerprints: [...new Set(fingerprints.map(fingerprintNumber))],
       });
     }
   }

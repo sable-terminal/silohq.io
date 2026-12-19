@@ -1,7 +1,7 @@
 // Large masters (found by the 1 million-record run, ENG-651).
 //
 // ENG-658: a master larger than discovery reads (6,000 parts; 5,000 records are read) still has its links found: the
-// values not among the records read are looked up in it by value.
+// values not among the records read are looked up in it by value, and the fingerprint index keeps its keys in full.
 //
 // ENG-659: two systems referring to one large master are not one kind of record.
 //
@@ -125,6 +125,16 @@ describe('a master larger than discovery reads (ENG-658)', () => {
       .find((p) => p.holder.object === 'orders' && p.holder.field === 'part_no' && p.target.connectionId === plm.id);
     assert.ok(found !== undefined, 'orders.part_no is found to name parts, though a sixth of them lie past the records read');
     assert.equal(found!.target.field, 'part_no');
+    // The fingerprint index too, which reaches systems past D408's thirty: the parts' keys read again alone, in full, so
+    // every part the orders name is among them, not only those in the first 5,000 read.
+    const sql = (text: string, values: unknown[] = []) => inTx(cell.app, { orgId: cell.org }, () => cell.app.query(text, values));
+    const [keys] = (await sql(`select distinct_count, whole from ontology.field_fingerprint_sets
+      where connection_id = $1 and source_object = 'parts' and field = 'part_no'`, [plm.id])).rows;
+    assert.deepEqual(keys, { distinct_count: 6_000, whole: true }, 'every part number indexed');
+    const [held] = (await sql(`select count(distinct h.fingerprint)::int as n from ontology.field_fingerprints h
+      join ontology.field_fingerprints t on t.fingerprint = h.fingerprint and t.connection_id = $2 and t.source_object = 'parts' and t.field = 'part_no' and t.is_key
+      where h.connection_id = $1 and h.source_object = 'orders' and h.field = 'part_no'`, [sales.id, plm.id])).rows;
+    assert.equal(held.n, 600, 'each of the 600 parts the orders name is among the indexed keys');
   });
 });
 
