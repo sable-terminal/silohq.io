@@ -235,7 +235,7 @@ export const ROUTES = {
   deleteFile: { method: 'DELETE', path: '/api/v1/files/:fileId', keyed: false, session: 'complete', access: 'own', writes: true },
   deleteMigrationCheck: { method: 'DELETE', path: '/api/v1/migration-checks/:checkId', keyed: false, session: 'complete', access: { permission: 'migration.check' }, writes: true },
   deprecateOntologyElement: { method: 'POST', path: '/api/v1/ontology/elements/:kind/:elementId/deprecation', keyed: false, session: 'complete', access: { permission: 'ontology.manage' }, writes: true },
-  deriveAndApplyOntology: { method: 'POST', path: '/api/v1/ontology/automatic-derivations', keyed: false, session: 'complete', access: { permission: 'ontology.propose' }, writes: true },
+  deriveAndApplyOntology: { method: 'POST', path: '/api/v1/ontology/automatic-derivations', keyed: false, session: 'complete', access: { permission: 'ontology.propose' }, writes: true, timeoutMs: 125000 },
   deriveSimulationEdges: { method: 'POST', path: '/api/v1/simulation/edges/derivations', keyed: false, session: 'complete', access: { permission: 'graph.propose' }, writes: true },
   describeUseCase: { method: 'POST', path: '/api/v1/fde/engagements/:engagementId/use-cases', keyed: true, session: 'complete', access: 'service', writes: true },
   designateRecognitionOutcome: { method: 'POST', path: '/api/v1/recognition/outcomes', keyed: false, session: 'complete', access: { permission: 'outcome.designate' }, writes: true },

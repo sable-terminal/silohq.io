@@ -2,7 +2,8 @@
 // produce a useful initial map within five hours, with credentials and source access prepared in advance. Against a
 // running Silo (`npm run try`, default http://localhost:4100), in a benchmark organisation of its own:
 //
-//   1. Serves Corvanne Group's 100 synthetic systems (deploymentCompany.benchmark.ts) on this machine.
+//   1. Serves Corvanne Group's 100 synthetic systems (deploymentCompany.benchmark.ts) on this machine, each table a
+//      thousand records a page (from 19 December; before, whole tables in one answer).
 //   2. Connects each as a person with prepared credentials does: its address and token, one step; Silo does the rest
 //      (probe, conformance tests, confirm, activate, types). Each system is timed, and a failing step is named.
 //   3. Waits for the map's background tests to settle (nothing changes for five minutes), or for the five hours to end.
@@ -50,11 +51,12 @@ export const served = { requests: 0, rows: 0, bytes: 0 };
 /** Systems answering 503 for now: a fault stage 17's tasks plant (ENG-654). */
 export const offline = new Set<string>();
 
-const bodies = new Map<string, string>();
-const rowsOf = new Map<string, number>();
+/** Each table's records, served a page at a time as a real API serves them (ENG-657): Silo asks for what it needs. */
+const tables = new Map<string, readonly Record<string, unknown>[]>();
+export const PAGE = 1_000;
 /** What each table serves, made again after its records change (stage 14's incremental update). */
 export function refresh(d: Deployment): void {
-  for (const s of d.systems) for (const t of s.tables) { bodies.set(`${PREFIX}/${s.key}/${t.table}`, JSON.stringify(t.rows)); rowsOf.set(`${PREFIX}/${s.key}/${t.table}`, t.rows.length); }
+  for (const s of d.systems) for (const t of s.tables) tables.set(`${PREFIX}/${s.key}/${t.table}`, t.rows);
 }
 
 export function serve(d: Deployment): Promise<Server> {
@@ -67,10 +69,15 @@ export function serve(d: Deployment): Promise<Server> {
     if (system === undefined || !systems.has(system)) return send(404, '{"error":"no such system"}');
     if (req.headers.authorization !== `Bearer ${tokenOf(system)}`) return send(401, '{"error":"unauthorised"}');
     if (offline.has(system)) return send(503, '{"error":"unavailable"}');
-    const body = bodies.get(url.pathname);
-    if (body === undefined) return send(404, '{"error":"no such table"}');
+    const rows = tables.get(url.pathname);
+    if (rows === undefined) return send(404, '{"error":"no such table"}');
+    // A page: offset and limit (at most PAGE), and the next page's offset while there is one.
+    const offset = Math.max(0, Number(url.searchParams.get('offset') ?? 0) || 0);
+    const limit = Math.min(PAGE, Math.max(1, Number(url.searchParams.get('limit') ?? PAGE) || PAGE));
+    const page = rows.slice(offset, offset + limit);
+    const body = JSON.stringify({ records: page, next: offset + limit < rows.length ? offset + limit : null });
     served.requests += 1;
-    served.rows += rowsOf.get(url.pathname) ?? 0;
+    served.rows += page.length;
     served.bytes += body.length;
     return send(200, body);
   });
@@ -93,7 +100,11 @@ function manifestOf(s: DeploymentSystem): Record<string, unknown> {
       name: t.table.toLowerCase(),
       identifier: [t.key.toLowerCase()],
       fields: t.columns.map(([column, type]) => ({ name: column.toLowerCase(), type, path: column, nullable: false })),
-      source: { kind: 'rest', request: { method: 'GET', path: `/${t.table}` }, records: { jsonata: '$' } },
+      // Paged as a real API is (ENG-657): a thousand records a page, the next page's offset in each answer.
+      source: {
+        kind: 'rest', request: { method: 'GET', path: `/${t.table}`, query: { offset: '0', limit: String(PAGE) } }, records: { jsonata: 'records' },
+        paging: { next: { cel: `response.body.next == null ? null : {"query": {"offset": string(response.body.next), "limit": "${PAGE}"}}` }, maxPages: 2_000 },
+      },
       relationships: [],
     })),
   };

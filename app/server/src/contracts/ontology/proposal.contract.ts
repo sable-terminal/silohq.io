@@ -247,6 +247,10 @@ export const deriveAndApply = defineContract({
   callers: ['gateway', 'connector-builder', 'fde-orchestrator', 'workspace'],
   // A retry finds the objects the first call made types of, and makes nothing again (nothing_new).
   context: 'organisation', idempotency: 'none',
+  // ENG-657: making a connection's types reads its values and compares them with up to 30 other systems', live, then
+  // every indexed system's through the fingerprint index; past a few dozen systems that is well beyond the default 10
+  // seconds. Bounded as the map's own tests are.
+  timeoutMs: 125_000,
   body: z.strictObject({
     connectionId: z.uuid(),
     /**
