@@ -55,7 +55,8 @@ describe('Settings in a browser (spec 33.4)', { skip }, () => {
   test('members by name and address; one suspended, then reinstated; an invitation with a role and a scope', async () => {
     const members = page.getByRole('table', { name: 'Members' });
     const casey = members.getByRole('row').filter({ hasText: 'casey@acme.example' });
-    await casey.waitFor();
+    // ENG-661: the row shows "a role" until the role names have loaded; wait for the name, then check the row.
+    await casey.filter({ hasText: 'platform' }).waitFor();
     assert.match(await casey.innerText(), /casey@acme\.example[\s\S]*Active[\s\S]*platform/);
     await casey.getByRole('button', { name: 'Suspend' }).click();
     await page.getByText(/suspended: their grants are silenced, not revoked/).waitFor();
