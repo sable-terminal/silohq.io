@@ -29,6 +29,9 @@ import styles from './dashboard.view.module.css';
 import { Tutorial } from '../tutorial.view.tsx';
 import { useAction } from '../../hooks/action.hook.ts';
 
+/** The widths a dashboard tile takes, in the grid's twelve columns. */
+const WIDTHS = [3, 4, 6, 12] as const;
+
 type Tile = Output<'readDashboard'>['tiles'][number];
 
 const REFUSED: Record<string, string> = {
@@ -70,6 +73,13 @@ export function Dashboard() {
     const next: [number, number, number, number] = [Math.min(Math.max(1, c + dc), 13 - w), Math.max(1, r + dr), w, h];
     if (next[0] !== c || next[1] !== r) void move.run({ params: { tileId: t.tileId }, body: { grid: next } });
   };
+  // ENG-656: a tile a quarter, a third, half or the whole of the page wide; moved back in where wider would overflow.
+  const resize = (t: Tile, wider: boolean) => {
+    const [c, r, w, h] = t.grid;
+    const to = wider ? WIDTHS.find((x) => x > w) : [...WIDTHS].reverse().find((x) => x < w);
+    if (to === undefined) return;
+    void move.run({ params: { tileId: t.tileId }, body: { grid: [Math.min(c, 13 - to), r, to, h] } });
+  };
 
   return (
     <AskFrame place="dashboard">
@@ -98,6 +108,8 @@ export function Dashboard() {
                           <IconButton size="sm" label="Move right" icon="arrowRight" onClick={() => shift(t, 1, 0)} blocked={move.blocked} />
                           <IconButton size="sm" label="Move up" icon="chevronUp" onClick={() => shift(t, 0, -1)} blocked={move.blocked} />
                           <IconButton size="sm" label="Move down" icon="chevronDown" onClick={() => shift(t, 0, 1)} blocked={move.blocked} />
+                          <IconButton size="sm" label="Narrower" icon="chevronLeft" onClick={() => resize(t, false)} blocked={move.blocked} disabled={t.grid[2] <= WIDTHS[0]!} />
+                          <IconButton size="sm" label="Wider" icon="chevronRight" onClick={() => resize(t, true)} blocked={move.blocked} disabled={t.grid[2] >= 12} />
                           <IconButton size="sm" label={`Remove ${t.view.name} from the dashboard`} icon="close" blocked={remove.blocked}
                             onClick={() => void remove.run({ params: { viewId: t.view.id } })} />
                         </span>

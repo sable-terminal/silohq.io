@@ -293,7 +293,8 @@ export async function archive(deps: WorkspaceDeps, ctx: Context, viewId: string)
   });
 }
 
-const DEFAULT_SPAN = [2, 2] as const;
+/** ENG-656: a saved answer's tile the page's full width, so its columns read; made narrower on the dashboard. */
+const DEFAULT_SPAN = [12, 2] as const;
 
 /** Below every tile the member has: column 1, the next free row. */
 function nextGrid(tiles: readonly DashboardTile[]): [number, number, number, number] {
