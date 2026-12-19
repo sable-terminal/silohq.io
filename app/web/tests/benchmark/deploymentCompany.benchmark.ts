@@ -6,6 +6,8 @@
 // missing code. Six hold codes from another family that coincide with a master's (a stores bay written like a site),
 // which a person would never join.
 //
+// Stage 14 (ENG-651): a scale multiplies every system's records (six gives 1,006,440), the group's shape unchanged.
+//
 // Every name and code is made up, and none is a benchmark company's.
 
 import type { Table } from './renderings.benchmark.ts';
@@ -88,13 +90,22 @@ export const SEED = 20_261_218;
 const slug = (s: string) => s.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
 const snake = (s: string) => s.toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_|_$/g, '');
 
-/** The group: its 100 systems (the first `count`, for a smaller run), the joins a person would draw, and its traps. */
-export function deploymentCompany(count = 100): Deployment {
+/**
+ * The group: its 100 systems (the first `count`, for a smaller run), the joins a person would draw, and its traps.
+ * `scale` (stage 14, ENG-651) multiplies every system's records, masters and traps alike, the same draws in the same
+ * order, so scale 1 is the group as it always was.
+ */
+export function deploymentCompany(count = 100, scale = 1): Deployment {
+  if (!Number.isInteger(scale) || scale < 1) throw new Error(`scale must be a whole number of at least 1, not ${scale}`);
   const r = random(SEED);
-  const pick = <T>(xs: readonly T[]) => xs[Math.floor(r() * xs.length)]!;
+  // The records a scale above 1 adds draw from a stream of their own, so the group's shape (its systems, joins and
+  // traps) and its first records' draws are the same at every scale.
+  const more = random(SEED + 1);
+  const pick = <T>(xs: readonly T[], from = r) => xs[Math.floor(from() * xs.length)]!;
   const between = (lo: number, hi: number) => lo + Math.floor(r() * (hi - lo + 1));
   // A referring field's value: one of the master's codes, the busiest most often.
-  const refer = (f: Family) => f.code(1 + Math.floor(Math.pow(r(), 1.6) * f.n));
+  const refer = (f: Family, from = r) => f.code(1 + Math.floor(Math.pow(from(), 1.6) * f.n * scale));
+  const streamOf = (i: number, base: number) => (i < base ? r : more);
 
   const systems: DeploymentSystem[] = [];
   const joins: Deployment['joins'] = [];
@@ -104,19 +115,19 @@ export function deploymentCompany(count = 100): Deployment {
 
   // The masters.
   for (const [family, f] of Object.entries(FAMILIES)) {
-    const rows: Row[] = Array.from({ length: f.n }, (_, i) => ({ [f.key]: f.code(i + 1), [f.title]: `${f.systemName} record ${i + 1}` }));
+    const rows: Row[] = Array.from({ length: f.n * scale }, (_, i) => ({ [f.key]: f.code(i + 1), [f.title]: `${f.systemName} record ${i + 1}` }));
     const columns: Table['columns'] = [[f.key, 'string'], [f.title, 'string']];
     familyOf.set(placeKey(masterPlace(f)), family);
     if (family === 'asset') {
       // Each asset stands at a site.
-      for (const row of rows) row['site_code'] = refer(FAMILIES.site!);
+      rows.forEach((row, i) => { row['site_code'] = refer(FAMILIES.site!, streamOf(i, f.n)); });
       columns.push(['site_code', 'string']);
       joins.push({ from: [f.system, f.table, 'site_code'], to: masterPlace(FAMILIES.site!), named: 'for what it refers to', dangling: 0 });
       familyOf.set(placeKey([f.system, f.table, 'site_code']), 'site');
     }
     if (family === 'project') {
       // Each project has a sponsor, one of the people.
-      for (const row of rows) row['sponsor'] = refer(FAMILIES.employee!);
+      rows.forEach((row, i) => { row['sponsor'] = refer(FAMILIES.employee!, streamOf(i, f.n)); });
       columns.push(['sponsor', 'string']);
       joins.push({ from: [f.system, f.table, 'sponsor'], to: masterPlace(FAMILIES.employee!), named: 'for a role', dangling: 0 });
       familyOf.set(placeKey([f.system, f.table, 'sponsor']), 'employee');
@@ -131,7 +142,8 @@ export function deploymentCompany(count = 100): Deployment {
     const legacy = r() < 0.4;
     const idColumn = legacy ? `${table.slice(0, 6).toUpperCase()}_NO` : `${table}_id`;
     const prefix = `R${pad(k + 1, 2)}`;
-    const n = between(300, 3_000);
+    const base = between(300, 3_000);
+    const n = base * scale;
     const families = Object.keys(FAMILIES);
     for (let i = families.length - 1; i > 0; i--) {
       const j = Math.floor(r() * (i + 1));
@@ -145,16 +157,23 @@ export function deploymentCompany(count = 100): Deployment {
       const column = named === 'for what it refers to' ? f.key : named === 'in a legacy abbreviation' ? pick(f.legacy) : pick(f.roles);
       // One referring field in ten names records that do not exist in 1% of its rows, each a different missing code.
       const dangling = r() < 0.1 ? Math.max(1, Math.round(n * 0.01)) : 0;
-      return { family, f, column, named, dangling };
+      // Of them, those among the first records (as at scale 1); the rest among the records a scale adds.
+      const first = dangling === 0 ? 0 : Math.max(1, Math.round(base * 0.01));
+      return { family, f, column, named, dangling, first };
     });
     const trap = TRAPS[kind];
     const rows: Row[] = Array.from({ length: n }, (_, i) => {
       const row: Row = { [idColumn]: `${prefix}${pad(i + 1, 6)}` };
-      for (const x of fields) row[x.column] = i < x.dangling ? x.f.code(x.f.n + 1 + i) : refer(x.f);
-      if (trap !== undefined) row[trap.field] = FAMILIES[trap.family]!.code(1 + (i % trap.count));
+      const from = streamOf(i, base);
+      for (const x of fields) {
+        // A missing code: each one different, beyond the master's last.
+        const missing = i < base ? (i < x.first ? i : -1) : (i - base < x.dangling - x.first ? x.first + i - base : -1);
+        row[x.column] = missing >= 0 ? x.f.code(x.f.n * scale + 1 + missing) : refer(x.f, from);
+      }
+      if (trap !== undefined) row[trap.field] = FAMILIES[trap.family]!.code(1 + (i % (trap.count * scale)));
       row[legacy ? 'RAISED_DT' : 'raised_on'] = `2026-${pad(1 + (i % 12), 2)}-${pad(1 + (i % 28), 2)}`;
-      row[legacy ? 'AMT' : 'amount'] = Math.round(r() * 100_000) / 100;
-      row[legacy ? 'STAT' : 'status'] = legacy ? pick(['O', 'C', 'H']) : pick(['open', 'closed', 'held']);
+      row[legacy ? 'AMT' : 'amount'] = Math.round(from() * 100_000) / 100;
+      row[legacy ? 'STAT' : 'status'] = legacy ? pick(['O', 'C', 'H'], from) : pick(['open', 'closed', 'held'], from);
       return row;
     });
     const columns: Table['columns'] = [

@@ -276,7 +276,10 @@ Object.defineProperty(EXTRA_ROWS, '/v1/messages', {
 });
 
 console.log('Building the web client…');
-await buildExport();
+// ENG-651: SILO_TRY_SKIP_BUILD=1 serves the web app already built (a Silo started beside others for a benchmark, whose
+// build would race theirs: they share app/web/out).
+if (process.env['SILO_TRY_SKIP_BUILD'] === '1' && existsSync(path.join(WEB_DIR, 'out', 'index.html'))) console.log('Serving the web app already built (SILO_TRY_SKIP_BUILD).');
+else await buildExport();
 console.log(reuse ? 'Starting Silo with your saved data…' : setAsideAt !== undefined
   ? `Starting a fresh Silo. Your saved data is set aside, not deleted (${path.relative(process.cwd(), aside(setAsideAt).folder)}): \`npm run try -- --restore\` brings it back.`
   : 'Starting Silo for the first time…');

@@ -13,7 +13,11 @@
 // It spends no AI tokens: Silo's setup questions (a model suggests names) are not asked, and the connectors are given,
 // not written by Silo (D428 writes them with a model: a paid run, asked for first).
 //
-//   node tests/benchmark/deployment.benchmark.ts [--org bench-56] [--systems 100] [--hours 5] [--origin http://localhost:4100]
+//   node tests/benchmark/deployment.benchmark.ts [--org bench-56] [--systems 100] [--scale 1] [--hours 5] [--origin http://localhost:4100] [--no-answers]
+//
+// Stage 12 (ENG-649): after the map settles, Silo's questions about links are answered as a person who knows the group
+// would (from the generator's truth), and the map is scored again: questions, names answered and links decided are
+// reported beside what Silo proved on its own. --no-answers leaves them.
 //
 // Results go to tests/tryData.local/benchmark/ as JSON and Markdown.
 
@@ -41,9 +45,20 @@ const seconds = (ms: number) => Math.round(ms / 1000);
 
 // ------------------------------------------------------------------------------------------------------ the systems
 
-function serve(d: Deployment): Promise<Server> {
-  const bodies = new Map<string, string>();
-  for (const s of d.systems) for (const t of s.tables) bodies.set(`${PREFIX}/${s.key}/${t.table}`, JSON.stringify(t.rows));
+/** What the systems were asked for: requests, and rows sent (stage 14 reports source requests). */
+export const served = { requests: 0, rows: 0, bytes: 0 };
+/** Systems answering 503 for now: a fault stage 17's tasks plant (ENG-654). */
+export const offline = new Set<string>();
+
+const bodies = new Map<string, string>();
+const rowsOf = new Map<string, number>();
+/** What each table serves, made again after its records change (stage 14's incremental update). */
+export function refresh(d: Deployment): void {
+  for (const s of d.systems) for (const t of s.tables) { bodies.set(`${PREFIX}/${s.key}/${t.table}`, JSON.stringify(t.rows)); rowsOf.set(`${PREFIX}/${s.key}/${t.table}`, t.rows.length); }
+}
+
+export function serve(d: Deployment): Promise<Server> {
+  refresh(d);
   const systems = new Set(d.systems.map((s) => s.key));
   const server = createServer((req, res) => {
     const url = new URL(req.url ?? '/', 'http://localhost');
@@ -51,8 +66,13 @@ function serve(d: Deployment): Promise<Server> {
     const send = (status: number, body: string) => { res.writeHead(status, { 'content-type': 'application/json' }); res.end(body); };
     if (system === undefined || !systems.has(system)) return send(404, '{"error":"no such system"}');
     if (req.headers.authorization !== `Bearer ${tokenOf(system)}`) return send(401, '{"error":"unauthorised"}');
+    if (offline.has(system)) return send(503, '{"error":"unavailable"}');
     const body = bodies.get(url.pathname);
-    return body === undefined ? send(404, '{"error":"no such table"}') : send(200, body);
+    if (body === undefined) return send(404, '{"error":"no such table"}');
+    served.requests += 1;
+    served.rows += rowsOf.get(url.pathname) ?? 0;
+    served.bytes += body.length;
+    return send(200, body);
   });
   return new Promise((resolve, reject) => {
     server.once('error', reject);
@@ -81,7 +101,7 @@ function manifestOf(s: DeploymentSystem): Record<string, unknown> {
 
 // ------------------------------------------------------------------------------------------------------ connecting
 
-interface Connected {
+export interface Connected {
   system: string; name: string; connectionId: string | null;
   /** CH-108 (Proposed definition): every one of Silo's steps succeeded with only the address and token given. */
   verified: boolean; failedAt: string | null; why: string | null;
@@ -95,7 +115,7 @@ interface Connected {
   tables: number; typed: number;
 }
 
-async function owningScope(silo: Silo): Promise<string> {
+export async function owningScope(silo: Silo): Promise<string> {
   const scopes = await silo.must('scopes', 'GET', '/v1/session/permitted-scopes?permission=connection.create');
   const list: Json[] = Array.isArray(scopes) ? scopes : scopes.scopes ?? scopes.items ?? [];
   let scope = list.find((s: Json) => s.parentId === null || s.parentScopeId === null) ?? list[0];
@@ -107,7 +127,7 @@ async function owningScope(silo: Silo): Promise<string> {
   return scope.id ?? scope.scopeId;
 }
 
-async function connectOne(silo: Silo, s: DeploymentSystem, scopeId: string): Promise<Connected> {
+export async function connectOne(silo: Silo, s: DeploymentSystem, scopeId: string): Promise<Connected> {
   const out: Connected = { system: s.key, name: s.name, connectionId: null, verified: false, failedAt: null, why: null, tests: 'not run', leftForReview: 0, activated: false, connectSeconds: 0, readSeconds: 0, tables: s.tables.length, typed: 0 };
   let step = 'connector';
   const began = Date.now();
@@ -156,7 +176,7 @@ async function connectOne(silo: Silo, s: DeploymentSystem, scopeId: string): Pro
 
 // ------------------------------------------------------------------------------------------------------ the map
 
-async function patternsOf(silo: Silo, connectionIds: string[]): Promise<Json[]> {
+export async function patternsOf(silo: Silo, connectionIds: string[]): Promise<Json[]> {
   const byId = new Map<string, Json>();
   for (const id of connectionIds) {
     const r = await silo.call('GET', `/v1/ontology/relationships?connectionId=${id}&limit=500`);
@@ -167,10 +187,10 @@ async function patternsOf(silo: Silo, connectionIds: string[]): Promise<Json[]> 
 
 const pendingOf = (patterns: Json[]) => patterns.filter((p) => (p.state === 'discovered' || p.state === 'inferred') && !p.stale && p.origin !== 'declared_key');
 
-interface Settled { patterns: Json[]; settled: boolean; mappingSeconds: number }
+export interface Settled { patterns: Json[]; settled: boolean; mappingSeconds: number }
 
 /** Waits until nothing on the map changes for five minutes, or the deadline. */
-async function settle(silo: Silo, connectionIds: string[], deadline: number): Promise<Settled> {
+export async function settle(silo: Silo, connectionIds: string[], deadline: number): Promise<Settled> {
   const began = Date.now();
   let patterns: Json[] = [];
   let last = '';
@@ -191,7 +211,7 @@ async function settle(silo: Silo, connectionIds: string[], deadline: number): Pr
   }
 }
 
-interface MapScore {
+export interface MapScore {
   links: number;
   /** Every join a person would draw, and where it stands. */
   joins: { total: number; proven: number; waitingForAPerson: number; candidates: number; rejected: number; missed: number; byNaming: Record<string, { total: number; proven: number; missed: number }> };
@@ -207,7 +227,7 @@ interface MapScore {
   unplaced: string[];
 }
 
-function score(d: Deployment, connected: Connected[], patterns: Json[]): MapScore {
+export function score(d: Deployment, connected: Connected[], patterns: Json[]): MapScore {
   const systemOf = new Map(connected.filter((c) => c.connectionId !== null).map((c) => [c.connectionId!, c.system]));
   const place = (e: Json) => `${systemOf.get(e.connectionId) ?? '?'}.${String(e.object).toLowerCase()}.${String(e.field).toLowerCase()}`;
   const link = (p: Json) => `${place(p.holder)}|${place(p.target)}`;
@@ -271,7 +291,7 @@ function score(d: Deployment, connected: Connected[], patterns: Json[]): MapScor
 }
 
 /** Per connection, how many of its tables became types. */
-async function typesOf(silo: Silo, connected: Connected[]): Promise<void> {
+export async function typesOf(silo: Silo, connected: Connected[]): Promise<void> {
   const m = await silo.must('ontology', 'GET', '/v1/ontology');
   for (const c of connected) {
     if (c.connectionId === null) continue;
@@ -282,11 +302,57 @@ async function typesOf(silo: Silo, connected: Connected[]): Promise<void> {
   }
 }
 
+// -------------------------------------------------------------------------------------- a person's answers (stage 12)
+
+export interface Answered {
+  /** Silo's questions about links: one for each kind of record whose keys fields hold under names that do not say so. */
+  questions: number;
+  /** The names answered in them: one answer each, deciding every field under that name. */
+  names: number;
+  yes: number;
+  no: number;
+  /** Names whose fields were some true and some not: a person would decide them one by one; left unanswered here. */
+  mixed: number;
+  /** The links those answers decided. */
+  links: number;
+  seconds: number;
+}
+
+/**
+ * Stage 12 (ENG-649): Silo's questions about links answered as a person who knows the group would: yes for a name whose
+ * every field is a join a person would draw, no for one whose fields are none (a trap). The answers come from the
+ * generator's truth, never from Silo; a name mixing both is left, and counted.
+ */
+export async function answerAsAPerson(silo: Silo, d: Deployment, connected: Connected[]): Promise<Answered> {
+  const began = Date.now();
+  const systemOf = new Map(connected.filter((c) => c.connectionId !== null).map((c) => [c.connectionId!, c.system]));
+  const place = (e: Json) => `${systemOf.get(e.connectionId) ?? '?'}.${String(e.object).toLowerCase()}.${String(e.field).toLowerCase()}`;
+  const truth = new Set(d.joins.flatMap((j) => [`${placeKey(j.from)}|${placeKey(j.to)}`, `${placeKey(j.to)}|${placeKey(j.from)}`]));
+  const out: Answered = { questions: 0, names: 0, yes: 0, no: 0, mixed: 0, links: 0, seconds: 0 };
+  const { questions } = await silo.must('questions about links', 'GET', '/v1/ontology/relationship-questions');
+  out.questions = questions.length;
+  for (const q of questions as Json[]) {
+    for (const named of q.names as Json[]) {
+      const real = (named.links as Json[]).map((l) => truth.has(`${place(l.holder)}|${place(q.target)}`));
+      if (real.some((x) => x) && real.some((x) => !x)) { out.mixed += 1; continue; }
+      const yes = real.every((x) => x);
+      const r = await silo.must('an answer', 'POST', '/v1/ontology/relationship-questions/answers', {
+        target: q.target, name: named.name, answer: yes ? 'yes' : 'no', patternIds: (named.links as Json[]).map((l) => l.patternId),
+      });
+      out.names += 1;
+      if (yes) out.yes += 1; else out.no += 1;
+      out.links += r.decided;
+    }
+  }
+  out.seconds = seconds(Date.now() - began);
+  return out;
+}
+
 // ------------------------------------------------------------------------------------------------------ the report
 
-const clock = (s: number) => `${Math.floor(s / 3600)}h ${String(Math.floor((s % 3600) / 60)).padStart(2, '0')}m ${String(s % 60).padStart(2, '0')}s`;
+export const clock = (s: number) => `${Math.floor(s / 3600)}h ${String(Math.floor((s % 3600) / 60)).padStart(2, '0')}m ${String(s % 60).padStart(2, '0')}s`;
 
-function markdown(run: Json): string {
+export function markdown(run: Json): string {
   const m: MapScore = run.map;
   const failed = (run.connected as Connected[]).filter((c) => !c.verified);
   const lines = [
@@ -320,7 +386,9 @@ function markdown(run: Json): string {
     '## Human work',
     '',
     `- ${run.steps} steps: an address and a token for each system (${run.systems}), and ${run.leftForReview} things Silo left for a person to review.`,
-    `- Still to come: ${m.joins.waitingForAPerson + m.wrong.waitingForAPerson} links whose values hold, waiting for a person's word on what they mean (a link named for a role, stage 6): one answer each.`,
+    ...(run.answered === undefined
+      ? [`- Still to come: ${m.joins.waitingForAPerson + m.wrong.waitingForAPerson} links whose values hold, waiting for a person's word on what they mean (a link named for a role, stage 6).`]
+      : [`- Then Silo's questions about links (stage 12), answered as a person who knows the group would, from the generator's truth: ${run.answered.questions} questions (one for each kind of record), ${run.answered.names} names answered in them (${run.answered.yes} yes, ${run.answered.no} no), deciding ${run.answered.links} links${run.answered.mixed > 0 ? `; ${run.answered.mixed} names mixed true and false fields and were left` : ''}.`]),
     '- Silo\'s setup questions were not asked in this run: a model suggests their names, so asking them is paid. A person would answer them after connecting.',
     '',
     `## Failed systems (${failed.length})`,
@@ -344,11 +412,29 @@ function markdown(run: Json): string {
     '',
     ...(m.notYetValidated.length === 0 ? ['None.'] : ['| Link | Truth | State |', '|---|---|---|', ...m.notYetValidated.map((x) => `| ${x.link} | ${x.truth} | ${x.state} |`)]),
     '',
+    ...(run.afterAnswers === undefined ? [] : (() => {
+      const a: MapScore = run.afterAnswers;
+      return [
+        '## After a person\'s answers',
+        '',
+        `Of the ${a.joins.total} joins: ${a.joins.proven} used as fact, ${a.joins.waitingForAPerson} still waiting for a person's word, ${a.joins.candidates} candidates, ${a.joins.rejected} rejected, ${a.joins.missed} not found. Wrong links used as fact: ${a.wrong.usedAsFact}.`,
+        '',
+        '| Planted trap | Where it stands |', '|---|---|',
+        ...a.traps.map((t) => `| ${t.trap} | ${t.state} |`),
+        '',
+      ];
+    })()),
+    '## Autonomy',
+    '',
+    `- Discovered: ${m.joins.total - m.joins.missed} of ${m.joins.total} joins (${((100 * (m.joins.total - m.joins.missed)) / m.joins.total).toFixed(1)}%).`,
+    `- Proven by Silo on its own, with no person's word: ${m.joins.proven} of ${m.joins.total} (${((100 * m.joins.proven) / m.joins.total).toFixed(1)}%).`,
+    ...(run.afterAnswers === undefined ? [] : [`- Used as fact after ${run.answered.names} answers in ${run.answered.questions} questions: ${run.afterAnswers.joins.proven} of ${m.joins.total} (${((100 * run.afterAnswers.joins.proven) / m.joins.total).toFixed(1)}%).`]),
+    '',
     '## What this run is not',
     '',
     `- The systems are synthetic REST services on the same machine as Silo, and Silo is the local test Silo, not a cell.`,
     '- The connectors were given; a real deployment has Silo write or choose them (D428), which uses a model.',
-    '- Nothing was asked of Silo after connecting, so the map holds what Silo found and tested on its own.',
+    '- A synthetic benchmark measures the engine on data built to test it, not production capability: real estates differ in size, naming and data quality.',
     '',
   ];
   return lines.join('\n');
@@ -357,7 +443,7 @@ function markdown(run: Json): string {
 // ------------------------------------------------------------------------------------------------------ the run
 
 async function main(): Promise<void> {
-  const d = deploymentCompany(Number(arg('systems') ?? 100));
+  const d = deploymentCompany(Number(arg('systems') ?? 100), Number(arg('scale') ?? 1));
   const accounts: Account[] = JSON.parse(readFileSync(ACCOUNTS, 'utf8'));
   const used = new Set<string>(existsSync(USED) ? JSON.parse(readFileSync(USED, 'utf8')) : []);
   for (const f of readdirSync(OUT).filter((x) => x.endsWith('.json') && x !== 'accounts.json' && x !== 'used.json')) {
@@ -388,6 +474,9 @@ async function main(): Promise<void> {
     const totalSeconds = connectingSeconds + settled.mappingSeconds;
     await typesOf(silo, connected);
     const map = score(d, connected, settled.patterns);
+    // Stage 12 (ENG-649): a person answers Silo's questions about links, once per name; the map is scored again after.
+    const answered = process.argv.includes('--no-answers') ? undefined : await answerAsAPerson(silo, d, connected);
+    const afterAnswers = answered === undefined ? undefined : score(d, connected, await patternsOf(silo, ids));
     const verified = connected.filter((c) => c.verified).length;
     const useful = {
       typed: connected.filter((c) => c.activated).every((c) => c.typed >= c.tables),
@@ -405,13 +494,13 @@ async function main(): Promise<void> {
         connectSeconds: connected.reduce((n, c) => n + c.connectSeconds, 0), readSeconds: connected.reduce((n, c) => n + c.readSeconds, 0),
         connectingSeconds, mappingSeconds: settled.mappingSeconds, totalSeconds,
       },
-      connected, map,
+      connected, map, answered, afterAnswers,
     };
     mkdirSync(OUT, { recursive: true });
     const stem = path.join(OUT, `${at.slice(0, 16).replace(/[:T]/g, '-')}-deployment-${d.systems.length}`);
     writeFileSync(`${stem}.json`, JSON.stringify(run, null, 1));
     writeFileSync(`${stem}.md`, markdown(run));
-    console.log(`\nVerified ${verified} of ${d.systems.length}; map useful: ${usefulMap.useful}; ${clock(totalSeconds)}. Report: ${stem}.md`);
+    console.log(`\nVerified ${verified} of ${d.systems.length}; map useful: ${usefulMap.useful}; ${clock(totalSeconds)}; ${map.joins.proven} of ${map.joins.total} proven on its own${afterAnswers === undefined ? '' : `, ${afterAnswers.joins.proven} after ${answered!.names} answers in ${answered!.questions} questions`}. Report: ${stem}.md`);
   } finally {
     server.close();
   }

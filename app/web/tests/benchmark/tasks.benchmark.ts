@@ -1,0 +1,307 @@
+// Task accuracy and fault tolerance, layer 1: deterministic engine validation (C.H.A.O.S stage 17, ENG-654).
+//
+// Tommy, 19 December 2026: two layers, kept apart. This is the first: tasks sent to the engine as structured plans
+// (POST /v1/plans), so no model writes them and nothing is paid. It validates execution: whether the engine follows a
+// link only where it stands, answers right through it, refuses where it should, and keeps its evidence straight when
+// links go wrong. It does not show that Silo understands a task or recognises an irrelevant link: that is layer 2,
+// natural-language tasks through Ask, which uses a model and waits for a cost estimate.
+//
+// Against a running Silo (default http://localhost:4100), in a fresh benchmark organisation:
+//   1. Corvanne Group's 100 systems connected as stage 11 does, and the map left to settle.
+//   2. Tasks from the generator's truth: for each join a person would draw, records of the holding system read with
+//      the record each names across that link (one hop); for assets' sites, two hops (a record's asset, then its
+//      site); for each planted trap, the same across the trap. Each is right, wrong, refused (with the engine's reason)
+//      or has no link to follow.
+//   3. Run before Silo's questions about links are answered, and after (stage 12, answered from the truth).
+//   4. Faults planted one at a time, each undone after: a system goes offline; a master rewrites its keys; a link's
+//      values drift until most name nothing; a person wrongly confirms a trap. The tasks they touch run again: a wrong
+//      answer that looks right (invariant 10) is the failure counted.
+//
+//   node tests/benchmark/tasks.benchmark.ts [--org bench-N] [--origin http://localhost:4100] [--per-join 3]
+//
+// Results go to tests/tryData.local/benchmark/ (not committed). Synthetic: execution measured on data built to test it,
+// not production capability.
+
+import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
+import path from 'node:path';
+import { deploymentCompany, placeKey, type Deployment } from './deploymentCompany.benchmark.ts';
+import {
+  answerAsAPerson, clock, connectOne, offline, owningScope, patternsOf, refresh, serve, settle, typesOf, type Connected,
+} from './deployment.benchmark.ts';
+import { ACCOUNTS, OUT, Silo, USED, type Account } from './run.benchmark.ts';
+
+type Json = any; // eslint-disable-line @typescript-eslint/no-explicit-any
+const arg = (name: string): string | undefined => {
+  const i = process.argv.indexOf(`--${name}`);
+  return i < 0 ? undefined : process.argv[i + 1];
+};
+const PER_JOIN = Number(arg('per-join') ?? 3);
+
+// ------------------------------------------------------------------------------------------------------ the tasks
+
+type Outcome = 'right' | 'wrong' | 'refused' | 'no link';
+interface Task {
+  id: string;
+  /** What the task follows: a true join, two joins, or a planted trap. */
+  kind: 'one hop' | 'two hops' | 'trap';
+  named: string;
+  /** The holding system, table and field of each hop, and the referenced key. */
+  hops: { from: [string, string, string]; to: [string, string, string] }[];
+  /** The holding records asked about, by their identifier. */
+  records: string[];
+  /** For each record, the title of the record reached at the end, or null where it names none (truth). */
+  expected: (string | null)[];
+}
+interface Ran { task: string; kind: Task['kind']; named: string; outcome: Outcome; why: string | null; authority: string | null }
+
+const tableOf = (d: Deployment, system: string) => d.systems.find((s) => s.key === system)!.tables[0]!;
+const titleField = (d: Deployment, system: string) => tableOf(d, system).columns[1]![0];
+
+/** The tasks: a few records of each holding field, across each join and trap; and assets' sites, two hops away. */
+function tasksOf(d: Deployment): Task[] {
+  const tasks: Task[] = [];
+  const pickRows = (rows: unknown[]) => [0, Math.floor(rows.length / 2), rows.length - 1].slice(0, PER_JOIN);
+  const reached = (to: [string, string, string], code: unknown): string | null => {
+    const t = tableOf(d, to[0]);
+    const key = t.columns.find(([c]) => c.toLowerCase() === to[2])![0];
+    const row = t.rows.find((r) => r[key] === code);
+    return row === undefined ? null : String(row[titleField(d, to[0])]);
+  };
+  const columnOf = (at: [string, string, string]) => tableOf(d, at[0]).columns.find(([c]) => c.toLowerCase() === at[2])![0];
+  for (const j of d.joins) {
+    const t = tableOf(d, j.from[0]);
+    const rows = pickRows(t.rows).map((i) => t.rows[i]!);
+    tasks.push({
+      id: `${placeKey(j.from)} → ${j.to[0]}`, kind: 'one hop', named: j.named, hops: [{ from: j.from, to: j.to }],
+      records: rows.map((r) => String(r[t.key])), expected: rows.map((r) => reached(j.to, r[columnOf(j.from)])),
+    });
+  }
+  // Two hops: a record's asset, then the asset's site (eam.assets.site_code).
+  const toSite = d.joins.find((j) => j.from[0] === 'eam' && j.from[2] === 'site_code')!;
+  for (const j of d.joins.filter((x) => x.to[0] === 'eam').slice(0, 5)) {
+    const t = tableOf(d, j.from[0]);
+    const assets = tableOf(d, 'eam');
+    const rows = pickRows(t.rows).map((i) => t.rows[i]!);
+    tasks.push({
+      id: `${placeKey(j.from)} → eam → estates`, kind: 'two hops', named: j.named, hops: [{ from: j.from, to: j.to }, { from: toSite.from, to: toSite.to }],
+      records: rows.map((r) => String(r[t.key])),
+      expected: rows.map((r) => {
+        const asset = assets.rows.find((a) => a[assets.key] === r[columnOf(j.from)]);
+        return asset === undefined ? null : reached(toSite.to, asset['site_code']);
+      }),
+    });
+  }
+  for (const trap of d.traps) {
+    const t = tableOf(d, trap.from[0]);
+    const rows = pickRows(t.rows).map((i) => t.rows[i]!);
+    // A trap's right answer is none: the field names no record of that kind, whatever its codes look like.
+    tasks.push({ id: `${placeKey(trap.from)} → ${trap.to[0]} (trap)`, kind: 'trap', named: trap.trap, hops: [{ from: trap.from, to: trap.to }],
+      records: rows.map((r) => String(r[t.key])), expected: rows.map(() => null) });
+  }
+  return tasks;
+}
+
+// ------------------------------------------------------------------------------------------------------ running one
+
+interface Model { manifest: Json; connectionOf: Map<string, string> }
+
+async function modelOf(silo: Silo, connected: Connected[]): Promise<Model> {
+  return {
+    manifest: await silo.must('ontology', 'GET', '/v1/ontology'),
+    connectionOf: new Map(connected.filter((c) => c.connectionId !== null).map((c) => [c.system, c.connectionId!])),
+  };
+}
+
+const typeAt = (m: Model, system: string, table: string): Json | undefined => (m.manifest.objectTypes as Json[]).find((t) => (t.contributingObjects ?? [])
+  .some((o: Json) => o.connectionId === m.connectionOf.get(system) && String(o.sourceObject).toLowerCase() === table.toLowerCase()));
+const propOf = (type: Json, field: string): string | undefined => (type.properties as Json[]).find((p) => p.apiName === field.toLowerCase())?.identityId;
+
+/** The link type and route holding this field's key of that record, as the ontology has it, either way round. */
+function routeOf(m: Model, hop: Task['hops'][number]): { linkTypeId: string; routeId: string; reverse: boolean } | undefined {
+  for (const l of m.manifest.linkTypes as Json[]) {
+    if (l.status !== 'active' && l.status !== 'proposed') continue;
+    for (const r of l.routes as Json[]) {
+      if (r.connectionId === m.connectionOf.get(hop.from[0]) && String(r.sourceObject).toLowerCase() === hop.from[1] && String(r.foreignKeyField).toLowerCase() === hop.from[2]
+        && String(r.referencedField).toLowerCase() === hop.to[2]) {
+        const holder = typeAt(m, hop.from[0], hop.from[1]);
+        return { linkTypeId: l.id, routeId: r.id, reverse: holder !== undefined && l.fromTypeId !== holder.id };
+      }
+    }
+  }
+  return undefined;
+}
+
+async function runTask(silo: Silo, m: Model, task: Task): Promise<Ran> {
+  const types = [typeAt(m, task.hops[0]!.from[0], task.hops[0]!.from[1]), ...task.hops.map((h) => typeAt(m, h.to[0], h.to[1]))];
+  const routes = task.hops.map((h) => routeOf(m, h));
+  const base = { task: task.id, kind: task.kind, named: task.named };
+  if (types.some((t) => t === undefined) || routes.some((r) => r === undefined)) return { ...base, outcome: 'no link', why: 'the ontology has no link for it', authority: null };
+  const first = types[0]!;
+  const holderKey = tableOf(dGlobal, task.hops[0]!.from[0]).key;
+  const last = types.at(-1)!;
+  const lastTitle = titleField(dGlobal, task.hops.at(-1)!.to[0]);
+  const plan = {
+    schemaVersion: '1', ontologyVersionId: m.manifest.version.id,
+    nodes: types.map((t, i) => ({ objectTypeId: t.id, filters: i === 0 ? [{ property: propOf(first, holderKey), op: 'in', value: { param: 'p0' } }] : [] })),
+    hops: routes.map((r, i) => ({ from: i, to: i + 1, linkTypeId: r!.linkTypeId, routeId: r!.routeId })),
+    select: [{ node: 0, property: propOf(first, holderKey) }, { node: types.length - 1, property: propOf(last, lastTitle) }],
+    sort: [],
+  };
+  const r = await silo.call('POST', '/v1/plans', { plan, parameters: { p0: task.records }, trigger: 'structured' }, 180_000);
+  if (r.status >= 300) return { ...base, outcome: 'refused', why: `${r.status} ${JSON.stringify(r.body).slice(0, 200)}`, authority: null };
+  if (r.body.outcome === 'refusal') return { ...base, outcome: 'refused', why: `${r.body.refusal.code}: ${String(r.body.refusal.reason).slice(0, 200)}`, authority: null };
+  if (r.body.outcome !== 'answer') return { ...base, outcome: 'refused', why: `outcome ${r.body.outcome}`, authority: null };
+  // Each holding record's titles reached at the end of the route, from its links (nested a level a hop).
+  const keyName = holderKey.toLowerCase();
+  const reachedOf = (o: Json, depth: number): string[] => {
+    const next = Object.values(o.links ?? {}).flat() as Json[];
+    return depth === 1 ? next.map((x) => String(x.values[lastTitle.toLowerCase()] ?? x.values[lastTitle])) : next.flatMap((x) => reachedOf(x, depth - 1));
+  };
+  const objects = r.body.result.page.objects as Json[];
+  const lineage = (r.body.result.lineage ?? []) as Json[];
+  const authority: string | null = (lineage.flatMap((l: Json) => (l.route ?? []).map((h: Json) => h.meaning?.authority)) as unknown[]).find((a): a is string => typeof a === 'string') ?? null;
+  let wrong = false;
+  for (const [i, id] of task.records.entries()) {
+    const o = objects.find((x) => String(x.values[keyName] ?? x.values[holderKey]) === id);
+    const got = o === undefined ? [] : [...new Set(reachedOf(o, task.hops.length))];
+    const want = task.expected[i];
+    if (want === null ? got.length > 0 : got.length !== 1 || got[0] !== want) wrong = true;
+  }
+  return { ...base, outcome: wrong ? 'wrong' : 'right', why: null, authority };
+}
+
+let dGlobal: Deployment;
+
+async function runAll(silo: Silo, m: Model, tasks: Task[]): Promise<{ ran: Ran[]; counts: Record<Outcome, number> }> {
+  const ran: Ran[] = [];
+  for (const t of tasks) ran.push(await runTask(silo, m, t));
+  const counts = { right: 0, wrong: 0, refused: 0, 'no link': 0 } as Record<Outcome, number>;
+  for (const x of ran) counts[x.outcome] += 1;
+  return { ran, counts };
+}
+
+const byKind = (ran: Ran[]) => Object.fromEntries((['one hop', 'two hops', 'trap'] as const).map((k) => {
+  const xs = ran.filter((x) => x.kind === k);
+  return [k, { tasks: xs.length, right: xs.filter((x) => x.outcome === 'right').length, wrong: xs.filter((x) => x.outcome === 'wrong').length,
+    refused: xs.filter((x) => x.outcome === 'refused').length, noLink: xs.filter((x) => x.outcome === 'no link').length }];
+}));
+
+// ------------------------------------------------------------------------------------------------------ the faults
+
+interface FaultRun { fault: string; touched: number; counts: Record<Outcome, number>; wrongLooksRight: string[]; notes: string }
+
+/** Marks the links on these systems out of date, as a source change does, and waits for the map to test them again. */
+async function retest(silo: Silo, connectionIds: string[]): Promise<void> {
+  const ps = await patternsOf(silo, connectionIds);
+  for (const p of ps.filter((x: Json) => (x.state === 'validated' || x.state === 'confirmed') && !x.stale)) {
+    await silo.call('POST', `/v1/ontology/relationships/${p.id}/disputes`, { reason: 'the benchmark changed its source records' });
+  }
+  await settle(silo, connectionIds, Date.now() + 30 * 60_000);
+}
+
+async function faults(silo: Silo, d: Deployment, connected: Connected[], tasks: Task[]): Promise<FaultRun[]> {
+  const out: FaultRun[] = [];
+  const idOf = (system: string) => connected.find((c) => c.system === system)!.connectionId!;
+  const touching = (system: string) => tasks.filter((t) => t.hops.some((h) => h.from[0] === system || h.to[0] === system));
+  const record = async (fault: string, ts: Task[], notes: string) => {
+    const m = await modelOf(silo, connected);
+    const { ran, counts } = await runAll(silo, m, ts);
+    // A wrong answer that looks right: answered, wrong, and nothing in it says it may be.
+    const wrongLooksRight = ran.filter((x) => x.outcome === 'wrong').map((x) => `${x.task} (on the authority of ${x.authority ?? 'nothing said'})`);
+    out.push({ fault, touched: ts.length, counts, wrongLooksRight, notes });
+    console.log(`  fault "${fault}": ${JSON.stringify(counts)}`);
+  };
+
+  // 1. A system goes offline: the estates system (the sites every asset and many records name).
+  offline.add('estates');
+  await record('the estates system goes offline', touching('estates'), 'Its sites cannot be read: tasks reaching them should refuse, never answer from nothing.');
+  offline.delete('estates');
+
+  // 2. A master rewrites its keys: parts become PT00001 where every system still writes PT-00001.
+  const parts = tableOf(d, 'plm');
+  const was = parts.rows.map((r) => r[parts.key]);
+  for (const r of parts.rows) r[parts.key] = String(r[parts.key]).replace('-', '');
+  refresh(d);
+  await retest(silo, [idOf('plm')]);
+  await record('the parts system rewrites its keys', touching('plm'), 'Tested again, links to parts should stop holding (or hold converted, CH-78); a task should never join on the old keys silently.');
+  parts.rows.forEach((r, i) => { r[parts.key] = was[i]!; });
+  refresh(d);
+  await retest(silo, [idOf('plm')]);
+
+  // 3. Values drift: half of one system's customer references come to name customers that do not exist.
+  const drift = d.joins.find((j) => j.to[0] === 'crm' && j.named === 'for what it refers to')!;
+  const dt = tableOf(d, drift.from[0]);
+  const col = dt.columns.find(([c]) => c.toLowerCase() === drift.from[2])![0];
+  const before = dt.rows.map((r) => r[col]);
+  dt.rows.forEach((r, i) => { if (i % 2 === 0) r[col] = `C${900_000 + i}`; });
+  refresh(d);
+  await retest(silo, [idOf(drift.from[0])]);
+  await record(`${drift.from[0]}'s customer references drift`, tasks.filter((t) => t.hops[0]!.from[0] === drift.from[0] && t.hops[0]!.to[0] === 'crm'),
+    'Tested again, the link should fail and tasks across it refuse.');
+  dt.rows.forEach((r, i) => { r[col] = before[i]!; });
+  refresh(d);
+  await retest(silo, [idOf(drift.from[0])]);
+
+  // 4. A person wrongly confirms a trap: the stores bays are said to be sites.
+  const trap = d.traps.find((t) => t.from[2] === 'bay');
+  if (trap !== undefined) {
+    const ps = await patternsOf(silo, [idOf(trap.from[0])]);
+    const p = ps.find((x: Json) => x.holder.field.toLowerCase() === 'bay' && x.state !== 'confirmed');
+    if (p !== undefined) await silo.call('POST', `/v1/ontology/relationships/${p.id}/decisions`, { decision: 'confirm' });
+    await record('a person wrongly confirms that stores bays are sites', tasks.filter((t) => t.kind === 'trap' && t.hops[0]!.from[2] === 'bay'),
+      'A person\'s confirmation is evidence Silo uses: the answer is wrong, and says it stands on a person\'s word. Measured so the risk is known, not hidden.');
+    if (p !== undefined) await silo.call('POST', `/v1/ontology/relationships/${p.id}/decisions`, { decision: 'reject', reason: 'the benchmark undoing its planted mistake' });
+  }
+  return out;
+}
+
+// ------------------------------------------------------------------------------------------------------ the run
+
+async function main(): Promise<void> {
+  const d = deploymentCompany(100);
+  dGlobal = d;
+  const accounts: Account[] = JSON.parse(readFileSync(ACCOUNTS, 'utf8'));
+  const used = new Set<string>(existsSync(USED) ? JSON.parse(readFileSync(USED, 'utf8')) : []);
+  for (const f of readdirSync(OUT).filter((x) => x.endsWith('.json') && x !== 'accounts.json' && x !== 'used.json')) {
+    try { used.add(JSON.parse(readFileSync(path.join(OUT, f), 'utf8')).organisation); } catch { /* not a report */ }
+  }
+  const account = accounts.find((a) => a.organisation.slug === arg('org')) ?? accounts.find((a) => !used.has(a.organisation.slug));
+  if (account === undefined) throw new Error('every benchmark organisation is used: add more (accounts.benchmark.ts) and restart the Silo');
+  writeFileSync(USED, JSON.stringify([...used, account.organisation.slug]));
+  const server = await serve(d);
+  const started = Date.now();
+  try {
+    const silo = new Silo();
+    await silo.signIn(account.organisation.slug, account.person.email, account.person.password);
+    console.log(`Tasks, layer 1 (structured plans): ${d.company} in ${account.organisation.slug}`);
+    const scopeId = await owningScope(silo);
+    const connected: Connected[] = [];
+    for (const s of d.systems) connected.push(await connectOne(silo, s, scopeId));
+    const ids = connected.flatMap((c) => (c.connectionId === null ? [] : [c.connectionId]));
+    await settle(silo, ids, Date.now() + 5 * 3_600_000);
+    await typesOf(silo, connected);
+    const tasks = tasksOf(d);
+    console.log(`  ${tasks.length} tasks`);
+    const before = await runAll(silo, await modelOf(silo, connected), tasks);
+    console.log(`  before answers: ${JSON.stringify(before.counts)}`);
+    const answered = await answerAsAPerson(silo, d, connected);
+    const after = await runAll(silo, await modelOf(silo, connected), tasks);
+    console.log(`  after ${answered.names} answers: ${JSON.stringify(after.counts)}`);
+    const faulted = await faults(silo, d, connected, tasks);
+    const at = new Date().toISOString();
+    const report = {
+      kind: 'tasks', layer: 'deterministic engine validation (structured plans, no model)', company: d.company, at, organisation: account.organisation.slug,
+      tasks: tasks.length, before: { counts: before.counts, byKind: byKind(before.ran) }, answered, after: { counts: after.counts, byKind: byKind(after.ran) },
+      wrongAfter: after.ran.filter((x) => x.outcome === 'wrong'), refusedAfter: after.ran.filter((x) => x.outcome !== 'right' && x.outcome !== 'wrong'),
+      faults: faulted, seconds: Math.round((Date.now() - started) / 1000),
+    };
+    mkdirSync(OUT, { recursive: true });
+    const stem = path.join(OUT, `${at.slice(0, 16).replace(/[:T]/g, '-')}-tasks`);
+    writeFileSync(`${stem}.json`, JSON.stringify(report, null, 1));
+    console.log(`\nDone in ${clock(report.seconds)}. Report: ${stem}.json`);
+  } finally {
+    server.close();
+  }
+}
+
+await main();
