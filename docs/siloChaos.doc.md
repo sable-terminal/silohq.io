@@ -756,6 +756,66 @@ paid capacity; it must not compromise the working Silos on 4000 and 4100.
   a thousand records a page, as real APIs do, so Silo reads only what it asks for. The live reads of up to 30 systems
   stay, as only they find keys written differently, dated keys and keys of several fields, which the fingerprint index
   cannot. Making types as a background job, with progress shown, is the next step if a bounded call is not enough.
+- **Second run, 19 December 2026, with the fix** (4100 stopped again; 4000 answered throughout): completed in 25 minutes
+  11 seconds, with no limit reached.
+  - Connecting: all 100 systems through Silo's steps. Making types took 2.1, 5.0, 8.7, 11.4, then 10.6 to 13.6 seconds
+    on average by tens, at most 22 seconds, within the new bound. 87 systems have their types. The other 13 were left
+    for a person to review (ENG-659, reproduced on the test Silo): in a smaller system, a reference to a large master
+    (1,800 suppliers) can be different in every row read, by chance, and was taken for a key, so a second system
+    holding the same suppliers' codes looked like the same kind of record. That join would change an existing type, so
+    Silo rightly did not apply it on its own, but the whole draft then waited, the system's own types with it. Nothing
+    wrong reached the model.
+  - **What else broke: links to masters larger than 5,000 records are not found** (ENG-658). 76 of 185 joins were
+    missed, 72 of them into the people (15,000), parts (9,000) and asset (7,200) masters. Discovery reads at most 5,000
+    records of an object, so a reference beyond those counts as naming nothing. Customers (4,800) and the smaller
+    masters were found as at normal scale. The other 4 are stage 13's.
+  - So: 49 of 185 proven on its own; 88 after 23 answers in 7 questions; no wrong link used as fact. Two traps stayed
+    candidates (their large masters were read only in part).
+  - Reading a record with its links: 50 reads, median 308 ms, 95th percentile 780 ms, slowest 1,006 ms (paged reads).
+  - The incremental update (1,517 records added in ten systems and the masters): types made again in under a second
+    each; the 7 links on the changed systems tested again on use, each within a second, and all 7 held.
+  - Source load: 39,033 requests, 36.9 million rows, 4.39 GB served for a group of 1 million: each record read about
+    37 times, mostly by discovery comparing each new system with up to 30 others. Real APIs with rate limits would feel
+    this; it is the next thing to bound.
+  - Peaks: the Silo 1.30 GiB resident and 180% CPU; its containers 0.46 GiB; free memory lowest 32%; swap grew 1.49 GiB;
+    disk free lowest 9.6 GiB. Storage: cell database 270 MB, 590 MB on disk in all.
+  - What it shows: Silo's own memory and storage stayed small and flat at 1 million records, as it copies none. What
+    grows is the work and reads of discovery, which needs ENG-657's next step and ENG-658 before larger runs mean much.
+  - Synthetic, on a laptop: real systems are slower to read and larger in shape.
+
+### The scale milestones, costed (stage 15, ENG-652)
+
+Tommy, 19 December 2026: no paid capacity yet; a costed plan for the remaining milestones from the local results. Nothing
+is provisioned. Every figure is an estimate to confirm in Google's pricing calculator before any spend.
+
+- **What the local runs say** (stage 14): Silo copies no records, and its own memory (1.3 to 1.9 GiB) and storage (about
+  270 MB) stayed small and flat at 1 million records. What grows is discovery's work and its reads of the sources. So
+  the cost of each milestone is mostly in holding the sources (systems with that many records) and in reading them, not
+  in Silo's cell. Two things must be fixed before larger runs mean much: discovery missing links to masters larger than
+  5,000 records (ENG-658), and its reads growing with every system connected (ENG-657's next step: bounded reads, or
+  making types as a background job).
+- **Prices used** (US dollars, list, as found on 19 December 2026). London (europe-west2) machine and disk prices come
+  from third-party price lists (gcloud-compute.com, costfluent.com), as Google's pages did not show them for London:
+  - n2-standard-8 about $0.50 an hour, n2-standard-16 about $1.00, n2-highmem-8 about $0.68 (derived from the same
+    per-vCPU and per-GiB rates);
+  - SSD persistent disk about $0.20 per GB a month;
+  - BigQuery $6.25 per TiB scanned on demand (Google's page; London's own rate not shown, so 25% is allowed above it);
+  - a further 25% contingency is added to each total.
+
+| Milestone | Where | What it needs first | Estimate | Ceiling proposed |
+|---|---|---|---|---|
+| 10 million | This machine, or one VM for a day | ENG-658; the benchmark's systems on a database that pages and filters (key in) | $0 locally (about 3 GB of disk); about $15 on one n2-standard-8 for a day | $25 |
+| 100 million | One region: a source database VM (n2-highmem-8, 400 GB SSD) and a Silo cell VM (n2-standard-16), two days | The above; the cell as deployed, not the local try; incremental updates through change capture | About $90 of machines and disk, $115 with contingency | $150 |
+| 1 billion | Sources in a warehouse (BigQuery, or Silo's own Apache warehouse once built), clustered on their keys; a cell of three VMs and a database VM, three days | Discovery's reads bounded (ENG-657); looking keys up by value (ENG-658); read budgets per investigation (CH-105, Proposed) | $250 to $850 (most of the range is warehouse scanning, which clustering keeps low) | $1,000 |
+| 10 billion | As 1 billion, about 2 TB of sources, a cell of six nodes, five days | The fingerprint index sharded; validation in parallel; the above at larger bounds | $1,000 to $3,000 | $4,000 |
+
+- **What each proves.**
+  - 10 million: Silo's footprint stays flat ten times further, and the fixes hold.
+  - 100 million: a real deployment shape (a cell, a real database source), and query latency with pushdown.
+  - 1 billion: warehouse-scale sources, bounded discovery and validation.
+  - 10 billion: the architecture at the specification's full scale (CH-100 to CH-106).
+- **Order.** Each milestone runs only after the one before has passed, and only with Tommy's approval of its ceiling.
+  The 10 million run is free locally once ENG-658 is fixed.
 
 ### Where it lives
 
