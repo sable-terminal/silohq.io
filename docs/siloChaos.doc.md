@@ -687,6 +687,19 @@ never lower a threshold. AI interpreting a field name is not evidence by itself.
   sees the model sees the questions, filtered by what they may see (stage 9); only a person with ontology.confirm
   answers. An answer does not reach fields named the same way in systems connected later: that would be a standing
   decision, put to Tommy with the invariant 9 clarification (ENG-648).
+- **Measured on 19 December 2026** (the local test Silo, bench-59; the stage 11 group, connectors given, no model
+  spend; answers given from the generator's truth, as a person who knows the group would):
+  - proven by Silo on its own: 112 of 185 (60.5%), from 88 (47.6%) on 18 December; in a legacy abbreviation, 30 of 47
+    (from 6);
+  - Silo's questions: 8 (one for each kind of record), with 37 names answered (31 yes, 6 no), deciding 75 links; before,
+    each of 99 links waited on an answer of its own;
+  - used as fact after the answers: 181 of 185 (97.8%). No wrong link used as fact; all six traps rejected by the
+    answers. Discovery is unchanged, 181 of 185, until stage 13's rule is decided;
+  - 6 minutes 14 seconds from the first connection to a settled map (5 minutes 43 seconds before).
+  - Against Tommy's targets: at least 95% on its own is not met (60.5%). The 73 links left are named for a role or a
+    synonym, and the traps were built so that values cannot tell them from true links: their meaning comes from a
+    person, documentation (which the group has none of) or, if Tommy decides, a vocabulary shared across organisations.
+    At most 10 confirmations is met counted as questions (8), not as answers (37). No wrong link used as fact is met.
 - **Not built:**
   - documentation, which stage 7 already reads where systems have it (data dictionaries, signed vendor packs); the stage
     11 group has none;
@@ -703,6 +716,46 @@ with D408's own numbers (credibly 90% of rows keys, with at least ten distinct v
 The values naming no record become findings (stage 8), never part of the link. Measured offline: on the stage 11 group
 it finds all four and adds no wrong or trap pair; on the 46 other renderings it adds nothing, true or false. Until then
 nothing changes: the four stay off the map, and no rule has been lowered.
+
+### One million records, on this machine (stage 14, ENG-651)
+
+Tommy, 19 December 2026: the 1 million-entity run is local, isolated, limited, monitored and stopped on any limit; no
+paid capacity; it must not compromise the working Silos on 4000 and 4100.
+
+- **The harness** (`app/web/tests/benchmark/scale.benchmark.ts`, `app/server/docker-compose.scale.yml`):
+  - Isolation: a Postgres, Redis and NATS of its own (project silo-scale, their own ports, 2 GiB, 512 MiB and 512 MiB
+    ceilings), and a Silo of its own on 4200 (its own databases, data folder and service ports), started at low priority
+    (nice 10) with a 3 GiB heap ceiling, serving the web app already built, with no model configured (nothing paid).
+  - The group: stage 11's, at a scale of six (1,006,440 records). Its shape is unchanged: the added records draw from a
+    stream of their own.
+  - A watchdog samples every ten seconds and stops the run, and only the run, at any of these: disk free below 5 GiB;
+    the Mac's memory pressure critical or its free memory below 10%; swap grown by 4 GiB; the Silo above 6 GiB
+    resident; one of its containers stopped or killed for memory; a Silo that answered at the start no longer
+    answering; or four hours passed. It starts only with 30% of memory and 8 GiB of disk free.
+  - Afterwards the Silo is stopped and the infrastructure removed with its volume (it holds only the run's data).
+- **First run, 19 December 2026** (the test Silo on 4100 stopped for it, as memory was tight; 4000 answered
+  throughout):
+  - Completed in 28 minutes 17 seconds, with no limit reached. Peaks: the Silo 1.87 GiB resident and 174% CPU (of 8
+    cores); its containers 0.49 GiB; free memory lowest 29%; swap grew 2.36 GiB, part of it my own type checks run
+    alongside; disk free lowest 7.32 GiB.
+  - Storage: the Silo's cell database 258 MB and directory 9 MB, 562 MB in all on disk with Postgres's log. Silo copies
+    no records: this is the map, profiles, fingerprints and evidence.
+  - **What broke: making types slows with every system connected** (ENG-657). The average per system, by tens: 2.0,
+    4.5, 8.0, 9.6 seconds, then held at the 10-second bound. 52 of 100 systems failed at that step with a timeout, though
+    the server went on and made types for 30 of them anyway: 78 of 100 have types. The cause:
+    - each derivation reads up to 30 other connected systems live (D408), then the fingerprint index;
+    - the call carries the default 10-second bound;
+    - the benchmark's systems sent each whole table, up to 18,000 records, whatever Silo asked for: 59.5 million rows
+      and 7.06 GB served in 8,246 requests, for a group of 1 million.
+  - So the map is incomplete: 45 of 185 joins proven on its own, 81 after 23 answers in 7 questions, 76 not found
+    (systems without types). No wrong link used as fact.
+  - Reading a record with its links: 45 reads, median 212 ms, 95th percentile 427 ms, slowest 551 ms.
+  - The incremental update measured nothing: its links were marked out of date, which queues no test, so none was
+    tested again within the run. Corrected for the next run: types made again, then each link tested on use.
+- **Fixed** (ENG-657): making types declares a 125-second bound, as the map's own tests do. The benchmark's systems serve
+  a thousand records a page, as real APIs do, so Silo reads only what it asks for. The live reads of up to 30 systems
+  stay, as only they find keys written differently, dated keys and keys of several fields, which the fingerprint index
+  cannot. Making types as a background job, with progress shown, is the next step if a bounded call is not enough.
 
 ### Where it lives
 

@@ -9,16 +9,16 @@
 //      the group's shape unchanged), served from this process, every request counted.
 //   3. Phases, each timed: connecting and making types, the map settling, Silo's questions about links answered as a
 //      person would (stage 12), reading records with their links (query latency), and an incremental update (1% more
-//      records in ten systems and the masters, links on them tested again).
+//      records in ten systems and the masters; their types made again, and the links on them tested again on use).
 //   4. A watchdog every ten seconds records memory, CPU, storage and the other Silos' health, and aborts the run (this
 //      Silo and this infrastructure only, nothing else) on any limit: disk free below 5 GiB, the Mac's memory pressure
-//      critical, swap grown by 4 GiB, this Silo above 6 GiB resident, one of its containers stopped or killed for memory,
+//      critical or its free memory below 10%, swap grown by 4 GiB, this Silo above 6 GiB resident, one of its containers stopped or killed for memory,
 //      a Silo that answered at the start no longer answering, or the time allowed ending.
 //   5. The report (tests/tryData.local/benchmark/, not committed) gives each phase's time, the peaks and the samples,
 //      source requests, storage, accuracy before and after the answers, and what stopped it if anything did. Then the
 //      Silo is stopped and the infrastructure removed with its volume (it holds only this run's data).
 //
-// It starts only with the Mac's memory pressure normal and 8 GiB of disk free. Synthetic: it measures the engine's
+// It starts only with 30% of the Mac's memory free, its pressure below critical, and 8 GiB of disk free. Synthetic: it measures the engine's
 // resource use and accuracy on data built to test it, not production capability.
 //
 //   node tests/benchmark/scale.benchmark.ts [--scale 6] [--hours 4] [--org bench-1] [--keep]
@@ -46,7 +46,7 @@ const SCALE = Number(arg('scale') ?? 6);
 const HOURS = Number(arg('hours') ?? 4);
 const GiB = 1024 ** 3;
 /** The limits: any one breached aborts the run. */
-const LIMITS = { diskFreeBytes: 5 * GiB, swapGrowthBytes: 4 * GiB, siloRssBytes: 6 * GiB, pressure: 4 /* critical */ };
+const LIMITS = { diskFreeBytes: 5 * GiB, swapGrowthBytes: 4 * GiB, siloRssBytes: 6 * GiB, pressure: 4 /* critical */, memoryFreePercent: 10, startMemoryFreePercent: 30 };
 const SAMPLE_MS = 10_000;
 
 // The systems on a port of their own and the client at the scale Silo: both read when their modules load.
@@ -63,7 +63,7 @@ class Aborted extends Error {}
 interface Sample {
   at: string; elapsedSeconds: number; phase: string;
   siloRss: number; siloCpu: number; containers: Record<string, { mem: number; cpu: number }>;
-  diskFree: number; swapUsed: number; pressure: number;
+  diskFree: number; swapUsed: number; pressure: number; memoryFree: number;
 }
 
 const bytesOf = (text: string): number => {
@@ -75,6 +75,12 @@ const bytesOf = (text: string): number => {
 
 async function sysctl(name: string): Promise<string> {
   return (await execFile('sysctl', ['-n', name])).stdout.trim();
+}
+
+/** The share of memory macOS reports free (memory_pressure), the steadier signal: its pressure level stays at warning while swap is full. */
+async function memoryFree(): Promise<number> {
+  const { stdout } = await execFile('memory_pressure', []);
+  return Number(/free percentage: (\d+)%/.exec(stdout)?.[1] ?? 0);
 }
 
 /** The process tree under a pid: its resident memory (bytes) and CPU (percent of one core), summed. */
@@ -126,11 +132,23 @@ class Watchdog {
   stopped: string | undefined;
   private timer: NodeJS.Timeout | undefined;
   private misses = new Map<string, number>();
-  constructor(private readonly started: number, private readonly deadline: number, private readonly swapAtStart: number,
-    private readonly others: string[], private readonly csv: string, private readonly silo: () => number | undefined) {}
+  private readonly started: number;
+  private readonly deadline: number;
+  private readonly swapAtStart: number;
+  private readonly others: string[];
+  private readonly csv: string;
+  private readonly silo: () => number | undefined;
+  constructor(started: number, deadline: number, swapAtStart: number, others: string[], csv: string, silo: () => number | undefined) {
+    this.started = started;
+    this.deadline = deadline;
+    this.swapAtStart = swapAtStart;
+    this.others = others;
+    this.csv = csv;
+    this.silo = silo;
+  }
 
   start(): void {
-    writeFileSync(this.csv, 'at,elapsed_s,phase,silo_rss_mib,silo_cpu_pct,containers_mem_mib,disk_free_gib,swap_used_gib,pressure\n');
+    writeFileSync(this.csv, 'at,elapsed_s,phase,silo_rss_mib,silo_cpu_pct,containers_mem_mib,disk_free_gib,swap_used_gib,pressure,memory_free_pct\n');
     this.timer = setInterval(() => { this.sample().catch((e: unknown) => console.error(`  watchdog: ${(e as Error).message}`)); }, SAMPLE_MS);
   }
 
@@ -150,13 +168,14 @@ class Watchdog {
     const s: Sample = {
       at: new Date().toISOString(), elapsedSeconds: Math.round((Date.now() - this.started) / 1000), phase: this.phase,
       siloRss: tree.rss, siloCpu: tree.cpu, containers: Object.fromEntries(Object.entries(cs).map(([k, v]) => [k, { mem: v.mem, cpu: v.cpu }])),
-      diskFree: await diskFree(), swapUsed: await swapUsed(), pressure: Number(await sysctl('kern.memorystatus_vm_pressure_level')),
+      diskFree: await diskFree(), swapUsed: await swapUsed(), pressure: Number(await sysctl('kern.memorystatus_vm_pressure_level')), memoryFree: await memoryFree(),
     };
     this.samples.push(s);
     const containersMem = Object.values(s.containers).reduce((n, c) => n + c.mem, 0);
-    appendFileSync(this.csv, `${s.at},${s.elapsedSeconds},${s.phase},${(s.siloRss / 1024 ** 2).toFixed(0)},${s.siloCpu.toFixed(0)},${(containersMem / 1024 ** 2).toFixed(0)},${(s.diskFree / GiB).toFixed(2)},${(s.swapUsed / GiB).toFixed(2)},${s.pressure}\n`);
+    appendFileSync(this.csv, `${s.at},${s.elapsedSeconds},${s.phase},${(s.siloRss / 1024 ** 2).toFixed(0)},${s.siloCpu.toFixed(0)},${(containersMem / 1024 ** 2).toFixed(0)},${(s.diskFree / GiB).toFixed(2)},${(s.swapUsed / GiB).toFixed(2)},${s.pressure},${s.memoryFree}\n`);
     const breach = s.diskFree < LIMITS.diskFreeBytes ? `disk free fell to ${(s.diskFree / GiB).toFixed(1)} GiB (limit 5 GiB)`
       : s.pressure >= LIMITS.pressure ? 'the Mac\'s memory pressure became critical'
+      : s.memoryFree < LIMITS.memoryFreePercent ? `the Mac's free memory fell to ${s.memoryFree}% (limit ${LIMITS.memoryFreePercent}%)`
       : s.swapUsed - this.swapAtStart > LIMITS.swapGrowthBytes ? `swap grew by ${((s.swapUsed - this.swapAtStart) / GiB).toFixed(1)} GiB (limit 4 GiB)`
       : s.siloRss > LIMITS.siloRssBytes ? `the scale Silo reached ${(s.siloRss / GiB).toFixed(1)} GiB resident (limit 6 GiB)`
       : Object.entries(cs).find(([, c]) => c.oom || !c.running) !== undefined ? `container ${Object.entries(cs).find(([, c]) => c.oom || !c.running)![0]} stopped${Object.values(cs).some((c) => c.oom) ? ', killed for memory' : ''}`
@@ -270,8 +289,9 @@ async function queries(silo: Json, d: Json, connected: Json[], dog: Watchdog): P
 
 /**
  * The incremental update: 1% more records in ten systems and in every master (new masters' records referred to by new
- * records), served at once; the links on the changed systems marked out of date (as a person disputing them does) and
- * tested again in the background. Timed until the map settles, with what the tests found.
+ * records), served at once. Silo is told as a source change tells it: each changed system's types made again (its
+ * values read afresh, timed), and each link on it marked out of date; then each is tested on use, as D441 tests a link
+ * a task needs (a structured plan following it, timed), with whether it holds again.
  */
 async function incremental(silo: Json, d: Json, connected: Json[], dog: Watchdog): Promise<Json> {
   const changed = connected.filter((c) => c.connectionId !== null).filter((_, i) => i % 10 === 5).slice(0, 10);
@@ -293,17 +313,40 @@ async function incremental(silo: Json, d: Json, connected: Json[], dog: Watchdog
   }
   deployment.refresh(d);
   const ids = changed.map((c) => c.connectionId);
+  // Types made again for each changed system: its values read afresh.
+  const rederive: number[] = [];
+  for (const id of ids) {
+    dog.check();
+    const began = Date.now();
+    const r = await silo.call('POST', '/v1/ontology/automatic-derivations', { connectionId: id }, 300_000);
+    rederive.push(r.status < 300 ? Math.round((Date.now() - began) / 1000) : -1);
+  }
   const before = await deployment.patternsOf(silo, ids);
-  const on = before.filter((p: Json) => ids.includes(p.holder.connectionId) && (p.state === 'validated' || p.state === 'confirmed') && !p.stale);
-  const began = Date.now();
+  const on = before.filter((p: Json) => ids.includes(p.holder.connectionId) && (p.state === 'validated' || p.state === 'confirmed') && !p.stale && p.linkTypeId !== null);
+  for (const p of on) await silo.call('POST', `/v1/ontology/relationships/${p.id}/disputes`, { reason: 'the benchmark changed its source records' });
+  // Each tested on use: a task following it.
+  const m = await silo.must('ontology', 'GET', '/v1/ontology');
+  const typeAt = (connectionId: string, object: string) => (m.objectTypes as Json[]).find((t) => (t.contributingObjects ?? [])
+    .some((o: Json) => o.connectionId === connectionId && String(o.sourceObject).toLowerCase() === String(object).toLowerCase()));
+  const onUse: number[] = [];
   for (const p of on) {
     dog.check();
-    await silo.call('POST', `/v1/ontology/relationships/${p.id}/disputes`, { reason: 'the benchmark changed its source records' });
+    const from = typeAt(p.holder.connectionId, p.holder.object);
+    const to = typeAt(p.target.connectionId, p.target.object);
+    if (from === undefined || to === undefined) continue;
+    const plan = { schemaVersion: '1', ontologyVersionId: m.version.id, nodes: [{ objectTypeId: from.id, filters: [] }, { objectTypeId: to.id, filters: [] }],
+      hops: [{ from: 0, to: 1, linkTypeId: p.linkTypeId, routeId: p.routeId }], select: [], sort: [], limit: 5 };
+    const began = Date.now();
+    await silo.call('POST', '/v1/plans', { plan, parameters: {}, trigger: 'structured' }, 300_000);
+    onUse.push(Math.round((Date.now() - began) / 1000));
   }
-  const settled = await deployment.settle(silo, ids, Date.now() + 60 * 60_000);
   const after = new Map((await deployment.patternsOf(silo, ids)).map((p: Json) => [p.id, p]));
   const held = on.filter((p: Json) => { const a = after.get(p.id); return a !== undefined && (a.state === 'validated' || a.state === 'confirmed') && !a.stale; }).length;
-  return { recordsAdded: added, systemsChanged: changed.length, linksTestedAgain: on.length, heldAgain: held, seconds: Math.round((Date.now() - began) / 1000), settled: settled.settled };
+  return {
+    recordsAdded: added, systemsChanged: changed.length,
+    typesMadeAgainSeconds: { each: rederive, total: rederive.filter((x) => x >= 0).reduce((n, x) => n + x, 0), failed: rederive.filter((x) => x < 0).length },
+    linksTestedOnUse: onUse.length, heldAgain: held, onUseSeconds: { each: onUse, max: onUse.length === 0 ? null : Math.max(...onUse) },
+  };
 }
 
 // ------------------------------------------------------------------------------------------------------ the run
@@ -321,7 +364,10 @@ async function main(): Promise<void> {
   const free = await diskFree();
   if (free < LIMITS.diskFreeBytes + 3 * GiB) throw new Error(`only ${(free / GiB).toFixed(1)} GiB free: at least 8 GiB is needed to start`);
   const pressure = Number(await sysctl('kern.memorystatus_vm_pressure_level'));
-  if (pressure > 1) throw new Error(`the Mac's memory pressure is not normal (level ${pressure}): not started`);
+  const freeMemory = await memoryFree();
+  if (pressure >= LIMITS.pressure || freeMemory < LIMITS.startMemoryFreePercent) {
+    throw new Error(`the Mac has ${freeMemory}% of memory free and pressure level ${pressure}: at least ${LIMITS.startMemoryFreePercent}% free and pressure below critical are needed to start`);
+  }
   const others = [];
   for (const o of ['http://localhost:4000', 'http://localhost:4100']) if (await answers(o)) others.push(o);
   const d = company.deploymentCompany(100, SCALE);
@@ -389,7 +435,7 @@ async function main(): Promise<void> {
       siloRssBytes: Math.max(0, ...dog.samples.map((s) => s.siloRss)), siloCpuPercent: Math.max(0, ...dog.samples.map((s) => s.siloCpu)),
       containersMemBytes: Math.max(0, ...dog.samples.map((s) => Object.values(s.containers).reduce((n, c) => n + c.mem, 0))),
       diskFreeLowestBytes: Math.min(...dog.samples.map((s) => s.diskFree), Infinity), swapGrowthBytes: Math.max(0, ...dog.samples.map((s) => s.swapUsed)) - (dog.samples[0]?.swapUsed ?? 0),
-      pressureHighest: Math.max(0, ...dog.samples.map((s) => s.pressure)),
+      pressureHighest: Math.max(0, ...dog.samples.map((s) => s.pressure)), memoryFreeLowestPercent: Math.min(100, ...dog.samples.map((s) => s.memoryFree)),
     };
     report.samples = dog.samples.length;
     report.totalSeconds = Math.round((Date.now() - started) / 1000);
