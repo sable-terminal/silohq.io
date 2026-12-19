@@ -14,8 +14,9 @@
 //      or has no link to follow.
 //   3. Run before Silo's questions about links are answered, and after (stage 12, answered from the truth).
 //   4. Faults planted one at a time, each undone after: a system goes offline; a master rewrites its keys; a link's
-//      values drift until most name nothing; a person wrongly confirms a trap. The tasks they touch run again: a wrong
-//      answer that looks right (invariant 10) is the failure counted.
+//      values drift until most name nothing; a person wrongly confirms a trap. The tasks they touch run again, about
+//      other records than before (so not from the result cache): a wrong answer that looks right (invariant 10) is the
+//      failure counted.
 //
 //   node tests/benchmark/tasks.benchmark.ts [--org bench-N] [--origin http://localhost:4100] [--per-join 3]
 //
@@ -59,9 +60,13 @@ const tableOf = (d: Deployment, system: string) => d.systems.find((s) => s.key =
 const titleField = (d: Deployment, system: string) => tableOf(d, system).columns[1]![0];
 
 /** The tasks: a few records of each holding field, across each join and trap; and assets' sites, two hops away. */
-function tasksOf(d: Deployment): Task[] {
+function tasksOf(d: Deployment, others = false): Task[] {
   const tasks: Task[] = [];
-  const pickRows = (rows: unknown[]) => [0, Math.floor(rows.length / 2), rows.length - 1].slice(0, PER_JOIN);
+  // `others`: different records (a quarter and three quarters in, and the last but one), so a fault's tasks are not
+  // answered from the result cache of the tasks before it.
+  const pickRows = (rows: unknown[]) => (others
+    ? [Math.floor(rows.length / 4), Math.floor((3 * rows.length) / 4), rows.length - 2]
+    : [0, Math.floor(rows.length / 2), rows.length - 1]).slice(0, PER_JOIN);
   const reached = (to: [string, string, string], code: unknown): string | null => {
     const t = tableOf(d, to[0]);
     const key = t.columns.find(([c]) => c.toLowerCase() === to[2])![0];
@@ -295,7 +300,7 @@ async function main(): Promise<void> {
     const answered = await answerAsAPerson(silo, d, connected);
     const after = await runAll(silo, await modelOf(silo, connected), tasks);
     console.log(`  after ${answered.names} answers: ${JSON.stringify(after.counts)}`);
-    const faulted = await faults(silo, d, connected, tasks);
+    const faulted = await faults(silo, d, connected, tasksOf(d, true));
     const at = new Date().toISOString();
     const report = {
       kind: 'tasks', layer: 'deterministic engine validation (structured plans, no model)', company: d.company, at, organisation: account.organisation.slug,

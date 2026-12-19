@@ -834,28 +834,29 @@ does not show layer 2. Layer 2 uses a model and waits for a cost estimate and To
   - run before and after Silo's questions are answered, then with faults planted one at a time and undone after: a
     system offline; a master rewriting its keys; a link's values drifting until most name nothing; a person wrongly
     confirming a trap. Links on a changed system are marked out of date and tested again on use.
-- **Measured on 19 December 2026** (the local test Silo, bench-64; 196 tasks):
+- **Measured on 19 December 2026** (the local test Silo, bench-66; 196 tasks; a first run, bench-64, was set aside: the
+  runner sent a malformed plan for the legacy systems' records, and answers from the cache were counted as fresh):
 
-| | Right | Wrong | Refused | No link |
-|---|---|---|---|---|
-| Before people's answers | 105 | 0 | 87 | 4 |
-| After 37 answers in 8 questions | 173 | 0 | 19 | 4 |
-| The parts system rewrites its keys | 0 | 0 | 28 | 0 |
-| A system's customer references drift | 0 | 0 | 1 | 0 |
-| A person wrongly confirms stores bays are sites | 0 | 1 | 0 | 0 |
-| The estates system goes offline | 17 * | 0 | 3 | 2 |
+| | Right | From the cache | Wrong | Refused | No link |
+|---|---|---|---|---|---|
+| Before people's answers | 114 | 0 | 0 | 78 | 4 |
+| After 37 answers in 8 questions | 72 | 114 | 0 | 6 | 4 |
+| The estates system goes offline | 0 | 0 | 0 | 20 | 2 |
+| The parts system rewrites its keys | 0 | 0 | 0 | 28 | 0 |
+| A system's customer references drift | 0 | 0 | 0 | 1 | 0 |
+| A person wrongly confirms stores bays are sites | 0 | 0 | 1 | 0 | 0 |
 
-  - No wrong answer anywhere but where a person confirmed a trap. That answer is wrong and says it stands on a person's
-    word: the engine cannot know better than the person who decided, which is why such a decision can be undone (CH-76)
-    and why a link that later fails its tests stops being used.
-  - Refused before the answers: the tasks across links whose meaning only a person can give (stage 6), each refusal
-    naming why. After: the 19 left are the traps' tasks (6 x 3, and one two-hop) and those through links that were not
-    found.
-  - The keys rewritten and the drift: every task through the link was refused once it was tested again on use; none
+  - No wrong answer anywhere but where a person confirmed a trap. That answer says it stands on a person's word: the
+    engine cannot know better than the person who decided, which is why such a decision can be undone (CH-76) and a link
+    that later fails its tests stops being used.
+  - Before the answers, the 78 refused were tasks across links whose meaning only a person can give (stage 6), each
+    refusal naming why. After them, every task with a link to follow was answered right (186); the 6 refused are the
+    traps, rejected by the answers; the 4 without a link are the joins stage 11 missed (stage 13).
+  - Answers from the cache: the same plans asked again were answered from Silo's result cache, each saying so and when
+    its sources were read; the fault tasks ask about other records, so they are read afresh.
+  - Faults: with a system offline, every task reaching it was refused, none answered from nothing. With the keys
+    rewritten and with the drift, every task through the link was refused once the link was tested again on use; none
     joined on the old keys.
-  - * Offline: the 17 answered were the same plans asked moments before, answered from Silo's result cache. Each such
-    answer says it is cached and when its sources were read. The runner now reports cached answers apart (a seventh
-    outcome), so this row is read accordingly in the next run.
 - **Not yet:** layer 2, through Ask; a partial read planted at a source; a link rejected after a pipeline joined on it
   (stage 10's tests cover it).
 
