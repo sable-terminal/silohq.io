@@ -42,6 +42,12 @@ export const MAX_OBJECTS = 120;
 export const MIN_CONTAINMENT = 0.9;
 export const CREDIBILITY = 0.9;
 export const MIN_DISTINCT = 10;
+/** Every nth of a list, to at most `n`: an even spread, never the first n (pure). */
+const evenly = <T>(xs: readonly T[], n: number): T[] => (xs.length <= n ? [...xs] : Array.from({ length: n }, (_, i) => xs[Math.floor((i * xs.length) / n)]!));
+/** ENG-658: a partly read target's lookups, bounded as reads are: values a pair, values an ask, asks a derivation. */
+export const LOOKUP_VALUES = 1_000;
+export const LOOKUP_CHUNK = 200;
+export const MAX_LOOKUPS = 200;
 /** A small set of distinctive codes, all keys of the other object: a person confirms it without affinity. */
 export const SMALL_SET_CONFIDENCE = 0.75;
 export const AFFINITY_CONFIDENCE = 0.9;
@@ -191,7 +197,10 @@ export async function findLinksAcross(deps: OntologyDeps, ctx: Context, source: 
   profiles: ReadonlyMap<string, ReadonlyMap<string, ReadonlyMap<string, ProfileView>>>, only?: readonly string[]): Promise<AcrossFinding[]> {
   const options = { request: ctx.request, correlationId: ctx.correlationId, timeoutMs: 60_000 };
   const values = new Map<string, Map<string, string[]> | undefined>();
+  /** ENG-658: objects read only in part (READ_ROWS records or more): a value not among those read may still be a key. */
+  const partial = new Set<string>();
   let reads = 0;
+  let lookups = 0;
   /** The distinct values of an object's fields, read once (bounded: MAX_OBJECTS reads in all). */
   const read = async (s: SourceSchema, o: SourceObject, fields: string[]): Promise<Map<string, string[]> | undefined> => {
     const key = `${s.connectionId}/${o.name}`;
@@ -216,6 +225,7 @@ export async function findLinksAcross(deps: OntologyDeps, ctx: Context, source: 
       for (const f of new Set([...(known?.keys() ?? []), ...fields])) {
         by.set(f, [...new Set(out.rows.map((r) => text(r[f])).filter((v): v is string => v !== null))].slice(0, MAX_VALUES));
       }
+      if (out.rows.length >= READ_ROWS) partial.add(key);
       values.set(key, by);
       return by;
     } catch {
@@ -223,6 +233,28 @@ export async function findLinksAcross(deps: OntologyDeps, ctx: Context, source: 
       values.set(key, undefined);
       return undefined;
     }
+  };
+  /**
+   * ENG-658: a target read only in part is asked which of these values it holds, as overlap asks (a bounded semi-join:
+   * an `in` filter, chunked). Only where enough of the holder's values were already among the keys read that the field
+   * plausibly refers to them (MIN_DISTINCT, D408's own); at most LOOKUP_VALUES values a pair and MAX_LOOKUPS asks in all.
+   */
+  const lookUp = async (s: SourceSchema, o: SourceObject, field: string, wanted: readonly string[]): Promise<Set<string> | undefined> => {
+    const held = new Set<string>();
+    for (let i = 0; i < Math.min(wanted.length, LOOKUP_VALUES); i += LOOKUP_CHUNK) {
+      if (lookups >= MAX_LOOKUPS) return held.size === 0 ? undefined : held;
+      lookups += 1;
+      const chunk = wanted.slice(i, Math.min(i + LOOKUP_CHUNK, LOOKUP_VALUES));
+      try {
+        const out = await deps.services.call(readObject, {
+          body: { connectionId: s.connectionId, reason: 'query', step: { object: o.name, fields: [field], filters: [{ field, op: 'in', value: chunk }] } },
+        }, options);
+        for (const r of out.rows) { const v = text(r[field]); if (v !== null && chunk.includes(v)) held.add(v); }
+      } catch {
+        return held.size === 0 ? undefined : held;
+      }
+    }
+    return held;
   };
   /** The distinct tuples of an object's fields, read together (ENG-641: a key of several fields); bounded as `read` is. */
   const tuples = new Map<string, string[] | undefined>();
@@ -298,7 +330,20 @@ export async function findLinksAcross(deps: OntologyDeps, ctx: Context, source: 
           if (keys === undefined) continue;
           const named = affinity(field, t.o.name, t.field);
           const keySet = new Set(keys);
-          const exact = sameType ? judgeAcross(vs, keySet, named) : undefined;
+          // ENG-658: the target read only in part (a master larger than READ_ROWS): the holder's values not among the keys
+          // read are looked up, where enough were among them to make it plausible, so a large master's links are found.
+          // Judged then on an even spread of at most LOOKUP_VALUES of the holder's values, every one of them asked about.
+          let judgedValues = vs;
+          if (sameType && partial.has(`${t.s.connectionId}/${t.o.name}`)) {
+            const found = vs.filter((v) => keySet.has(v)).length;
+            if (found >= MIN_DISTINCT && found < vs.length) {
+              judgedValues = vs.length > LOOKUP_VALUES ? evenly(vs, LOOKUP_VALUES) : vs;
+              const held = await lookUp(t.s, t.o, t.field, judgedValues.filter((v) => !keySet.has(v)));
+              if (held === undefined) judgedValues = vs;
+              else for (const v of held) keySet.add(v);
+            }
+          }
+          const exact = sameType ? judgeAcross(judgedValues, keySet, named) : undefined;
           // CH-78: where the values are not the keys as written, the keys written differently.
           const converted = exact === undefined ? judgeTransformed(vs, keys, keySet, named) : undefined;
           const judged = exact ?? converted;
@@ -310,7 +355,7 @@ export async function findLinksAcross(deps: OntologyDeps, ctx: Context, source: 
             contained: judged.contained, distinct: judged.distinct, confidence: judged.confidence, affinity: named,
             oneToOne: holderProfile !== undefined && holderProfile.distinctCount !== null && holderProfile.distinctCount === holderProfile.rowCount - holderProfile.nullCount,
             ...(converted === undefined ? {} : { transform: converted.transform }),
-            observed: vs.map((value, i) => {
+            observed: (converted === undefined ? judgedValues : vs).map((value, i) => {
               const looked = converted === undefined ? value : converted.mapped[i];
               return { value, held: looked !== null && looked !== undefined && keySet.has(looked) };
             }),

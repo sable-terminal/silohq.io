@@ -1,0 +1,116 @@
+// Large masters (found by the 1 million-record run, ENG-651).
+//
+// ENG-658: a master larger than discovery reads (6,000 parts; 5,000 records are read) still has its links found: the
+// values not among the records read are looked up in it by value.
+//
+// ENG-659: two systems referring to one large master are not one kind of record.
+//
+// A supplier master of 1,800 suppliers. A calibration register and a shift rota each refer to suppliers by supplier_code,
+// and as the master is large, no code repeats in either: a field named for an identity, distinct in every row read.
+// Before, the rota was taken for the register's kind of record (its supplier codes held there), a join that changes an
+// existing type, so the whole draft waited for a person and the rota got no types. Now the codes are told to be
+// suppliers' keys, which both systems refer to: the rota gets its own type, linked to suppliers.
+
+import assert from 'node:assert/strict';
+import { createServer, type Server } from 'node:http';
+import type { AddressInfo } from 'node:net';
+import { after, before, describe, test } from 'node:test';
+import { changeConnectionStatus, createConnection, setConnectionSecrets } from '../../src/contracts/connect-registry/connection.contract.ts';
+import { createConnector, createManifestVersion } from '../../src/contracts/connect-registry/connector.contract.ts';
+import { getManifest } from '../../src/contracts/ontology/manifest.contract.ts';
+import { deriveAndApply } from '../../src/contracts/ontology/proposal.contract.ts';
+import { listRelationships } from '../../src/contracts/ontology/relationshipMap.contract.ts';
+import type { ServiceClient } from '../../src/infra/serviceClient.infra.ts';
+import { createConnectRuntimeService } from '../../src/routes/connect-runtime/index.route.ts';
+import { createOntologyService } from '../../src/routes/ontology/index.route.ts';
+import { service as pushdownService } from '../../src/routes/pushdown-compiler/index.route.ts';
+import { uuidv7 } from '../db/harness.helper.ts';
+import { createConnectCell, doc, type ConnectCell, type Signed } from './connect.helper.ts';
+
+const pad = (n: number, w: number) => String(n).padStart(w, '0');
+const SUPPLIERS = Array.from({ length: 1_800 }, (_, i) => ({ supplier_code: `SUP${pad(i + 1, 4)}`, supplier_name: `Supplier ${i + 1}` }));
+// Each a different supplier: the register's first 300, the rota's next 300 and 200 of the register's again.
+const REGISTER = Array.from({ length: 300 }, (_, i) => ({ register_id: `CR-${pad(i + 1, 5)}`, supplier_code: SUPPLIERS[i]!.supplier_code, due_on: '2026-12-01' }));
+const PARTS = Array.from({ length: 6_000 }, (_, i) => ({ part_no: `PT-${pad(i + 1, 5)}`, description: `Part ${i + 1}` }));
+// Every tenth part, across the whole range: one order in six names a part past the first 5,000.
+const ORDERS = Array.from({ length: 600 }, (_, i) => ({ order_no: `PO-${pad(i + 1, 5)}`, part_no: PARTS[i * 10]!.part_no, qty: 1 + (i % 7) }));
+const ROTA = Array.from({ length: 500 }, (_, i) => ({ shift_id: `SR-${pad(i + 1, 5)}`, supplier_code: SUPPLIERS[i < 200 ? i : 300 + i]!.supplier_code, hours: 8 }));
+
+let api: Server;
+let cell: ConnectCell;
+let gateway: ServiceClient;
+let root: Signed;
+const keyed = (who: Signed) => ({ ...cell.as(who), idempotencyKey: uuidv7() });
+const rest = (p: string) => ({ kind: 'rest', request: { method: 'GET', path: p, query: {} }, records: { jsonata: '$' } });
+const field = (name: string, type = 'string') => ({ name, type, nullable: false });
+
+async function connect(slug: string, objects: unknown[]) {
+  const connector = await gateway.call(createConnector, { body: { slug, name: slug, provider: 'Example', sourceRoute: 'visual' } }, keyed(root));
+  await gateway.call(createManifestVersion, { params: { connectorId: connector.id }, body: { document: doc({
+    schemaVersion: '1', identity: { name: slug, provider: 'Example', version: '1.0.0' },
+    transport: { viaAgent: false, baseUrl: `http://127.0.0.1:${(api.address() as AddressInfo).port}/${slug}` }, protocol: { kind: 'rest' }, params: [],
+    auth: { strategy: 'bearer', fields: [{ name: 'token', kind: 'secret', label: 'API token', role: 'token' }] }, objects,
+  }) } }, keyed(root));
+  let connection = await gateway.call(createConnection, { body: { connectorId: connector.id, name: slug, owningScopeId: cell.scopes['engineering']! } }, keyed(root));
+  await gateway.call(setConnectionSecrets, { params: { connectionId: connection.id }, body: { values: { token: 'tok_valid' } } }, cell.as(root));
+  for (const move of ['probe', 'confirm', 'activate'] as const) {
+    if (move === 'confirm') await cell.passConformance(connection.id);
+    connection = await gateway.call(changeConnectionStatus, { params: { connectionId: connection.id }, body: { move, version: connection.version } }, cell.as(root));
+  }
+  return { id: connection.id, derived: await gateway.call(deriveAndApply, { body: { connectionId: connection.id } }, keyed(root)) };
+}
+
+before(async () => {
+  api = createServer((req, res) => {
+    res.setHeader('content-type', 'application/json');
+    if (req.headers.authorization !== 'Bearer tok_valid') { res.statusCode = 401; res.end('{}'); return; }
+    const rows = ({ '/buying/suppliers': SUPPLIERS, '/quality/register': REGISTER, '/rota/shifts': ROTA, '/plm/parts': PARTS, '/sales/orders': ORDERS } as Record<string, unknown>)[req.url!.split('?')[0]!];
+    if (rows === undefined) { res.statusCode = 404; res.end('{}'); return; }
+    res.end(JSON.stringify(rows));
+  });
+  await new Promise<void>((resolve) => api.listen(0, '127.0.0.1', resolve));
+  cell = await createConnectCell();
+  await cell.start(createConnectRuntimeService(), 'connect-runtime', 'test_app');
+  await cell.start(pushdownService, 'pushdown-compiler', 'test_app');
+  await cell.start(createOntologyService({ relationshipTests: false }), 'ontology', 'test_app');
+  gateway = cell.client('gateway');
+  root = await cell.signIn('root@acme.example');
+});
+
+after(async () => {
+  await cell?.close();
+  await new Promise<void>((resolve) => api?.close(() => resolve()));
+});
+
+describe('two systems referring to one large master (ENG-659)', () => {
+  test('each keeps its own type, linked to the master; neither is taken for the other\'s kind of record', async () => {
+    const buying = await connect('buying', [{ name: 'suppliers', identifier: ['supplier_code'], source: rest('/suppliers'), fields: [field('supplier_code'), field('supplier_name')] }]);
+    assert.equal(buying.derived.outcome, 'applied');
+    const quality = await connect('quality', [{ name: 'register', identifier: ['register_id'], source: rest('/register'),
+      fields: [field('register_id'), field('supplier_code'), field('due_on', 'date')] }]);
+    assert.equal(quality.derived.outcome, 'applied');
+    const rota = await connect('rota', [{ name: 'shifts', identifier: ['shift_id'], source: rest('/shifts'),
+      fields: [field('shift_id'), field('supplier_code'), field('hours', 'number')] }]);
+    assert.equal(rota.derived.outcome, 'applied', JSON.stringify(rota.derived).slice(0, 400));
+    const manifest = await gateway.call(getManifest, { query: {} }, cell.as(root));
+    const typeOf = (connectionId: string, object: string) => manifest.objectTypes.filter((t) => t.contributingObjects.some((c) => c.connectionId === connectionId && c.sourceObject === object));
+    const [shifts] = typeOf(rota.id, 'shifts');
+    assert.ok(shifts !== undefined, 'the rota has a type');
+    assert.deepEqual(shifts!.contributingObjects.map((c) => c.connectionId), [rota.id], 'a type of its own, not the register\'s');
+    assert.deepEqual(typeOf(quality.id, 'register')[0]!.contributingObjects.map((c) => c.connectionId), [quality.id], 'the register\'s type is unchanged');
+  });
+});
+
+describe('a master larger than discovery reads (ENG-658)', () => {
+  test('its links are found: the values not among the records read are looked up in it', async () => {
+    const plm = await connect('plm', [{ name: 'parts', identifier: ['part_no'], source: rest('/parts'), fields: [field('part_no'), field('description')] }]);
+    assert.equal(plm.derived.outcome, 'applied');
+    const sales = await connect('sales', [{ name: 'orders', identifier: ['order_no'], source: rest('/orders'),
+      fields: [field('order_no'), field('part_no'), field('qty', 'number')] }]);
+    assert.equal(sales.derived.outcome, 'applied');
+    const found = (await gateway.call(listRelationships, { query: { connectionId: sales.id, limit: 500 } }, cell.as(root))).patterns
+      .find((p) => p.holder.object === 'orders' && p.holder.field === 'part_no' && p.target.connectionId === plm.id);
+    assert.ok(found !== undefined, 'orders.part_no is found to name parts, though a sixth of them lie past the records read');
+    assert.equal(found!.target.field, 'part_no');
+  });
+});

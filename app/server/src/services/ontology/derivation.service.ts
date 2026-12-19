@@ -503,7 +503,22 @@ export async function startDerivation(deps: OntologyDeps, ctx: Context, connecti
       const p = profiles.get(f.object)?.get(f.field);
       return p !== undefined && p.distinctCount !== null && p.distinctCount < p.rowCount - p.nullCount;
     };
-    const identifying = overlaps.filter((f) => !repeats(f) && (options.only === undefined || options.only.includes(f.object)));
+    // ENG-659: a field whose values are the keys of a third kind of record refers to those records, as both sides of the
+    // overlap may: two systems holding the same suppliers' codes both name suppliers, which says nothing about whether
+    // they keep the same kind of record. A small sample of a large master's codes need not repeat, so this is told from
+    // the links found, not from the field's profile alone.
+    const refersElsewhere = (f: OverlapFinding) => across.some((a) => a.holder.connectionId === connectionId && a.holder.object === f.object
+      && a.holder.field === f.field && !(a.target.connectionId === f.connectionId && a.target.object === f.sourceObject));
+    // ENG-659: a field holding another type's own record keys (its primary key) refers to those records, unless it is the
+    // new object's own identifier too (two customer systems keyed on customer_no keep the same customers). A natural key
+    // that is not the type's primary key (an email, a VAT number) is unchanged: it may identify where it is not the id.
+    const referencesKeys = (f: OverlapFinding) => {
+      const type = mainContent.objectTypes.find((t) => t.apiName === f.typeApiName && t.status === 'active');
+      const property = type?.properties.find((p) => p.apiName === f.property);
+      const own = source.objects.find((o) => o.name === f.object)?.identifier ?? [];
+      return type !== undefined && property !== undefined && property.identityId === type.primaryKeyPropertyIdentityId && !(own.length === 1 && own[0] === f.field);
+    };
+    const identifying = overlaps.filter((f) => !repeats(f) && !refersElsewhere(f) && !referencesKeys(f) && (options.only === undefined || options.only.includes(f.object)));
     const joins = overlapDecisions(identifying, source, mainContent);
     const decisions: DecisionView[] = [
       ...typeOf.values(), ...joins, ...proposeLinks(source, typeOf, taken), ...referenceDecisions(source, typeOf, taken),
