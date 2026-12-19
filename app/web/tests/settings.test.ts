@@ -6,7 +6,7 @@
 
 import assert from 'node:assert/strict';
 import { after, before, beforeEach, describe, test } from 'node:test';
-import type { Browser, Page } from 'playwright-core';
+import type { Browser, Page, Route } from 'playwright-core';
 import { createAskService } from '../../server/src/routes/ask/index.route.ts';
 import { createGatewayService } from '../../server/src/routes/gateway/index.route.ts';
 import { createSiloesCaptureService } from '../../server/src/routes/siloes-capture/index.route.ts';
@@ -145,12 +145,21 @@ describe('Settings in a browser (spec 33.4)', { skip }, () => {
 
     await nav().getByRole('link', { name: 'Name and logo' }).click();
     const name = page.getByRole('form', { name: 'The organisation\'s name' });
+    // ENG-660: the memberships are read slowly, as under load. The new name shows at once all the same, and the second rename is
+    // typed while that read is still on its way.
+    const slowly = async (route: Route) => {
+      await new Promise((done) => setTimeout(done, 2_000));
+      await route.continue();
+    };
+    await page.route('**/api/v1/session/memberships', slowly);
     await name.getByLabel('Name').fill('Acme Holdings');
     await name.getByRole('button', { name: 'Rename' }).click();
     await page.getByText('Renamed to Acme Holdings. Everyone sees the new name now.').waitFor();
+    assert.equal(await name.getByLabel('Name').inputValue(), 'Acme Holdings', 'the new name, not the old one');
     await name.getByLabel('Name').fill('Acme');
     await name.getByRole('button', { name: 'Rename' }).click();
     await page.getByText('Renamed to Acme. Everyone sees the new name now.').waitFor();
+    await page.unroute('**/api/v1/session/memberships', slowly);
     assert.deepEqual(problems, []);
   });
 

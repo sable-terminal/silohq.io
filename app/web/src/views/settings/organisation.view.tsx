@@ -19,7 +19,7 @@ import { EmptyState, ErrorMessage } from '../../components/states.component.tsx'
 import { DataTable } from '../../components/table.component.tsx';
 import { Time } from '../../components/time.component.tsx';
 import { useToast } from '../../components/toast.component.tsx';
-import { useMutation, useQuery } from '../../data/query.data.ts';
+import { useData, useMutation, useQuery } from '../../data/query.data.ts';
 import { useDirectory } from '../../hooks/directory.hook.ts';
 import { useOrganisationLogo } from '../../hooks/organisationLogo.hook.ts';
 import { useVocabulary } from '../../hooks/vocabulary.hook.ts';
@@ -42,6 +42,7 @@ export function OrganisationProfile() {
   const set = useMutation('setOrganisationLogo', { invalidates: ['readOrganisationLogo'] });
   // Walkthrough, 6 Dec 2026: the name is the organisation's to change; the sign-in name stays with support (saved links use it).
   const rename = useMutation('renameOrganisation', { invalidates: ['listMyMemberships'] });
+  const data = useData();
   const input = useRef<HTMLInputElement>(null);
   const name = workspace.memberships.find((m) => m.organisationId === workspace.session.organisationId)?.organisationName ?? 'Your organisation';
   const [newName, setNewName] = useState<string | undefined>();
@@ -54,6 +55,13 @@ export function OrganisationProfile() {
             const to = (newName ?? name).trim();
             const r = await rename.run({ body: { name: to } });
             if (r.ok) {
+              // ENG-660: the new name shows at once, here and in the header, not the old one until the memberships are read again (a
+              // name typed meanwhile was compared with the old one, and typing the old name again changed nothing).
+              const held = data.cache.snapshot('listMyMemberships', {});
+              if (held.data !== undefined) {
+                data.cache.set('listMyMemberships', {}, { ...held.data, memberships: held.data.memberships.map((m) =>
+                  m.organisationId === workspace.session.organisationId ? { ...m, organisationName: r.data.name } : m) });
+              }
               setNewName(undefined);
               say(r.data.name === name ? 'The name was already that.' : `Renamed to ${r.data.name}. Everyone sees the new name now.`);
             }
