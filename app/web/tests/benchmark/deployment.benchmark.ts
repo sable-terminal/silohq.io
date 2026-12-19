@@ -103,7 +103,7 @@ function manifestOf(s: DeploymentSystem): Record<string, unknown> {
       // Paged as a real API is (ENG-657): a thousand records a page, the next page's offset in each answer.
       source: {
         kind: 'rest', request: { method: 'GET', path: `/${t.table}`, query: { offset: '0', limit: String(PAGE) } }, records: { jsonata: 'records' },
-        paging: { next: { cel: `response.body.next == null ? null : {"query": {"offset": string(response.body.next), "limit": "${PAGE}"}}` }, maxPages: 2_000 },
+        paging: { next: { cel: `response.body.next != null ? {"query": {"offset": string(response.body.next), "limit": "${PAGE}"}} : stop()` }, maxPages: 2_000 },
       },
       relationships: [],
     })),
