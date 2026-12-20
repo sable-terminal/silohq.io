@@ -251,6 +251,14 @@ export const pipelineUpdateView = z.object({
 });
 export type PipelineUpdateView = z.infer<typeof pipelineUpdateView>;
 
+/**
+ * ENG-662: a join of the version run or previewed whose link held when it was saved and no longer does: which step, the
+ * link's ends by object and field, and why. A caution (invariant 10), never a failure. Names only, never values.
+ */
+export const joinCaution = z.object({
+  step: z.int(), holder: z.object({ object: z.string(), field: z.string() }), target: z.object({ object: z.string(), field: z.string() }), why: z.string(),
+});
+
 export const pipelineRunView = z.object({
   id: z.uuid(), pipelineId: z.uuid(), status: z.enum(['running', 'completed', 'failed']), rows: z.int().nullable(), siloFileId: z.uuid().nullable(),
   failure: z.string().nullable(),
@@ -258,6 +266,8 @@ export const pipelineRunView = z.object({
   trigger: z.enum(['person', 'schedule']), startedBy: z.uuid().nullable(), startedAt: z.string(), finishedAt: z.string().nullable(),
   /** ENG-623: the version it ran; null for a run from before versions were kept. */
   pipelineVersion: z.int().nullable(),
+  /** ENG-662: the joins of the version it ran whose link no longer held when it started. */
+  cautions: z.array(joinCaution),
 });
 
 /** How one code step ran (ENG-624; utils/sandbox.util.ts RunTrace). */
@@ -275,6 +285,8 @@ export const pipelinePreview = z.object({
   total: z.int(),
   inputs: z.array(z.object({ id: z.string(), rows: z.int(), truncated: z.boolean(), withheld: z.int(), refused: z.string().nullable() })),
   failedStep: z.object({ step: z.int(), message: z.string() }).nullable(),
+  /** ENG-662: the saved version's joins whose link no longer holds; none for a draft, whose joins are not yet recorded. */
+  cautions: z.array(joinCaution),
   /**
    * Previewed in a scenario branch (D321): the same steps over the inputs as the branch's staged
    * Actions would leave them, beside what they give now; rows here are the branch's. A changed

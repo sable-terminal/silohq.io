@@ -124,6 +124,34 @@ export async function recordJoinLinks(deps: WorkspaceDeps, ctx: Context, pipelin
   }
 }
 
+/** ENG-662: a join of a version whose link no longer holds, by step and ends (names only), and why. */
+export type JoinCaution = { step: number; holder: { object: string; field: string }; target: { object: string; field: string }; why: string };
+
+const whyBroken = (p: PatternView): string => (p.state === 'rejected' ? 'a person rejected the link'
+  : p.stale ? `the link is out of date${p.staleCause === null ? '' : `: ${p.staleCause}`}` : 'what the link means is no longer established');
+
+/**
+ * ENG-662: the joins of a version whose link held when it was saved and no longer does (rejected, out of date, or its
+ * meaning withdrawn), as the caller may see them, for its runs and preview to say (invariant 10: a result that may be
+ * wrong says so). Never a reason either fails: whether the join is right is its owner's to say. Best effort: none where
+ * the map cannot be read, said in the log.
+ */
+export async function cautionsOf(deps: WorkspaceDeps, ctx: Context, pipelineId: string, version: number): Promise<JoinCaution[]> {
+  try {
+    const stood = await inTransaction(deps.databases.pool('control'), ctx.request, (db) => pipelineJoinLinkRepo.forVersion(db, pipelineId, version), { readOnly: true });
+    const out: JoinCaution[] = [];
+    for (const l of stood.filter((x) => (x.state === 'validated' || x.state === 'confirmed') && !x.stale)) {
+      const now = await linkSeen(deps, ctx, l.patternId);
+      if (now === undefined || usable(now)) continue;
+      out.push({ step: l.step, holder: { object: now.holder.object, field: now.holder.field }, target: { object: now.target.object, field: now.target.field }, why: whyBroken(now) });
+    }
+    return out.slice(0, 50);
+  } catch (error) {
+    deps.logger.failure('whether a pipeline\'s joins still stand could not be read', error, { event: 'workspace.pipeline_join_cautions_unread', resourceType: 'pipeline', resourceId: pipelineId });
+    return [];
+  }
+}
+
 /**
  * Rollback only where what it depends on is still valid: a version whose join stood on a link that no longer holds (the
  * map rejected it, or it is out of date) is not restored. A link the restorer may not see is not theirs to be told of.

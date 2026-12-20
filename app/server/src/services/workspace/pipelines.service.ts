@@ -41,7 +41,7 @@ import type { PipelineSchedule } from '../../models/workspace/pipelineSchedule.m
 import { organisationRepo, servicePrincipalRepo } from '../../repos/iam/index.repo.ts';
 import { resourceMarkingRepo } from '../../repos/gov/index.repo.ts';
 import { pipelineRepo, pipelineRunRepo, pipelineScheduleRepo, pipelineTextReadRepo, pipelineUpdateRepo, pipelineVersionRepo } from '../../repos/workspace/index.repo.ts';
-import { recordJoinLinks, refuseBrokenRestore } from './pipelineJoinLinks.service.ts';
+import { cautionsOf, recordJoinLinks, refuseBrokenRestore, type JoinCaution } from './pipelineJoinLinks.service.ts';
 import { AppError, isAppError } from '../../utils/errors.util.ts';
 import { uuidv7 } from '../../utils/id.util.ts';
 import { compileCel } from '../expression-evaluator/cel.service.ts';
@@ -215,7 +215,7 @@ const runViewOf = (r: PipelineRun) => ({
   id: r.id, pipelineId: r.pipelineId, ...(r.status === 'running' && Date.parse(r.startedAt) < Date.now() - STALE_RUN_MS
     ? { status: 'failed' as const, failure: STOPPED } : { status: r.status, failure: r.failure }), rows: r.rows, siloFileId: r.siloFileId,
   trigger: (r.startedBy === null ? 'schedule' : 'person') as 'schedule' | 'person', startedBy: r.startedBy, startedAt: r.startedAt, finishedAt: r.finishedAt,
-  pipelineVersion: r.pipelineVersion,
+  pipelineVersion: r.pipelineVersion, cautions: (r.cautions ?? []) as JoinCaution[],
 });
 const MIN_INTERVAL_MINUTES = 15;
 
@@ -502,10 +502,12 @@ export async function preview(deps: WorkspaceDeps, ctx: Context, id: string, dra
   const sampled: Sampled[] = [];
   const ran = codeRuns();
   const tools = { ...await stepTools(deps, ctx, doc, { pipelineId: id, sampled }), onCodeRun: ran.note };
+  // ENG-662: the saved version's joins whose link no longer holds; a draft's joins are not recorded until it is saved.
+  const cautions = draft === undefined ? await cautionsOf(deps, ctx, p.id, p.version) : [];
   try {
     if (overlay === undefined) {
       const out = await runStepsWith(read.tables, first, doc.steps, compile, tools);
-      return { columns: out.columns, rows: out.rows.slice(0, 100), total: out.rows.length, inputs: read.inputs, failedStep: null, whatIf: null, sampled, codeRuns: ran.list() };
+      return { columns: out.columns, rows: out.rows.slice(0, 100), total: out.rows.length, inputs: read.inputs, failedStep: null, cautions, whatIf: null, sampled, codeRuns: ran.list() };
     }
     // The same steps over the inputs now and as the branch would leave them, compared row by row.
     const baseline = await runStepsWith(read.tables, first, doc.steps, compile, tools);
@@ -520,7 +522,7 @@ export async function preview(deps: WorkspaceDeps, ctx: Context, id: string, dra
     const after = count(out.rows);
     const surplus = (a: Map<string, number>, b: Map<string, number>) => [...a].reduce((n, [k, c]) => n + Math.max(0, c - (b.get(k) ?? 0)), 0);
     return {
-      columns: out.columns, rows: out.rows.slice(0, 100), total: out.rows.length, inputs: read.inputs, failedStep: null,
+      columns: out.columns, rows: out.rows.slice(0, 100), total: out.rows.length, inputs: read.inputs, failedStep: null, cautions,
       whatIf: {
         branchId: branchId!, baseline: { columns: baseline.columns, rows: baseline.rows.slice(0, 100), total: baseline.rows.length },
         changedRows: laid.changed, removedRows: laid.removed, created: overlay.created, added: surplus(after, before), dropped: surplus(before, after),
@@ -530,7 +532,7 @@ export async function preview(deps: WorkspaceDeps, ctx: Context, id: string, dra
       codeRuns: ran.list(),
     };
   } catch (error) {
-    if (error instanceof StepError) return { columns: [], rows: [], total: 0, inputs: read.inputs, failedStep: { step: error.step, message: error.message }, whatIf: null, sampled: [], codeRuns: ran.list() };
+    if (error instanceof StepError) return { columns: [], rows: [], total: 0, inputs: read.inputs, failedStep: { step: error.step, message: error.message }, cautions, whatIf: null, sampled: [], codeRuns: ran.list() };
     throw error;
   }
 }
@@ -543,9 +545,9 @@ export async function previewDocument(deps: WorkspaceDeps, ctx: Context, doc: Pi
   const ran = codeRuns();
   try {
     const out = await runStepsWith(read.tables, doc.inputs[0]!.id, doc.steps, compile, { ...await stepTools(deps, ctx, doc, { sampled, previewRows }), onCodeRun: ran.note });
-    return { columns: out.columns, rows: out.rows.slice(0, 100), total: out.rows.length, inputs: read.inputs, failedStep: null, whatIf: null, sampled, codeRuns: ran.list() };
+    return { columns: out.columns, rows: out.rows.slice(0, 100), total: out.rows.length, inputs: read.inputs, failedStep: null, cautions: [], whatIf: null, sampled, codeRuns: ran.list() };
   } catch (error) {
-    if (error instanceof StepError) return { columns: [], rows: [], total: 0, inputs: read.inputs, failedStep: { step: error.step, message: error.message }, whatIf: null, sampled: [], codeRuns: ran.list() };
+    if (error instanceof StepError) return { columns: [], rows: [], total: 0, inputs: read.inputs, failedStep: { step: error.step, message: error.message }, cautions: [], whatIf: null, sampled: [], codeRuns: ran.list() };
     throw error;
   }
 }
@@ -733,15 +735,17 @@ async function execute(deps: WorkspaceDeps, ctx: Context, p: Pipeline, starter: 
   if (doc.output === undefined) throw refuse('the pipeline has no output: choose an Import Silo source to write to', 'workspace.pipeline_no_output');
   const output = doc.output;
   if (p.archivedAt !== null) throw new AppError('conflict', 'an archived pipeline does not run', { code: 'workspace.pipeline_archived' });
+  // ENG-662: the joins of the version it runs whose link no longer holds, said on the run (a caution, never a failure).
+  const cautions = await cautionsOf(deps, ctx, p.id, p.version);
   const started = await inTransaction(deps.databases.pool('control'), ctx.request, async (db) => {
     await pipelineRunRepo.failStale(db, p.id, new Date(Date.now() - STALE_RUN_MS).toISOString(), STOPPED);
     // ENG-623: a run names the version it ran.
     await ensureVersion(db, p);
     const r = await pipelineRunRepo.insert(db, {
-      id: uuidv7(), organisationId: p.organisationId, pipelineId: p.id, status: 'running', pipelineVersion: p.version,
+      id: uuidv7(), organisationId: p.organisationId, pipelineId: p.id, status: 'running', pipelineVersion: p.version, cautions: cautions as never,
       ...('membershipId' in starter ? { startedBy: starter.membershipId } : { startedByPrincipal: starter.servicePrincipalId }),
     });
-    await recordEvent(db, starter, ctx.correlationId, { event: 'pipeline_run_started', resource: { type: 'pipeline', id: p.id }, detail: { run_id: r.id, trigger: 'membershipId' in starter ? 'person' : 'schedule' } });
+    await recordEvent(db, starter, ctx.correlationId, { event: 'pipeline_run_started', resource: { type: 'pipeline', id: p.id }, detail: { run_id: r.id, trigger: 'membershipId' in starter ? 'person' : 'schedule', cautions: cautions.length } });
     return r;
   });
   const finish = (changes: { status: 'completed' | 'failed'; rows?: number; siloFileId?: string; failure?: string }) =>

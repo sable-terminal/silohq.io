@@ -587,6 +587,12 @@ function PreviewPanel({ pipelineId, doc, edited }: { pipelineId: string; doc: Do
               {`It tried to ${r.attempts.map((a) => a.detail).join('; ')}. Nothing of Silo's or yours is there to reach: its sandbox holds none of it, and each attempt is recorded.`}
             </Banner>
           ))}
+          {/* ENG-662: a join of the saved version whose link held when it was saved and no longer does. */}
+          {shown.cautions.map((c) => (
+            <Banner key={`${c.step}/${c.holder.object}.${c.holder.field}`} tone="warn" title={`Step ${c.step} joins on a link that no longer holds`}>
+              {`It joins ${c.holder.object}.${c.holder.field} to ${c.target.object}.${c.target.field}, and ${c.why}. The rows below are joined as the step says: check the join, or change it.`}
+            </Banner>
+          ))}
           {shown.sampled.map((x) => (
             <Banner key={x.step} tone="info" title={`Step ${x.step}: Silo's AI has read ${formatNumber(x.read)} of ${plural(x.of, 'row')}`}>
               The other rows&apos; values are empty in this preview, and so is anything worked out from them after it. A run reads every row.
@@ -704,8 +710,9 @@ function Runs({ pipelineId, siloId }: { pipelineId: string; siloId: string | und
             { id: 'when', header: 'Started', primary: true, cell: (r: Run) => <Time value={r.startedAt} exact /> },
             { id: 'by', header: 'By', width: 'sm', cell: (r: Run) => (r.trigger === 'schedule' ? 'Its schedule' : 'A person') },
             { id: 'version', header: 'Version', width: 'sm', cell: (r: Run) => (r.pipelineVersion === null ? '—' : `Version ${r.pipelineVersion}`) },
-            { id: 'state', header: 'Outcome', cell: (r: Run) => (r.status === 'completed' ? <Badge tone="ok">Wrote {plural(r.rows ?? 0, 'row')}</Badge> : r.status === 'running' ? <Badge tone="info">Running</Badge> : <Badge tone="danger">Failed</Badge>) },
-            { id: 'why', header: 'Why it failed', cell: (r: Run) => r.failure ?? '' },
+            { id: 'state', header: 'Outcome', cell: (r: Run) => (r.status === 'completed' ? <Badge tone={r.cautions.length > 0 ? 'warn' : 'ok'}>Wrote {plural(r.rows ?? 0, 'row')}</Badge> : r.status === 'running' ? <Badge tone="info">Running</Badge> : <Badge tone="danger">Failed</Badge>) },
+            // ENG-662: a run whose join stood on a link that no longer held says so beside what it wrote.
+            { id: 'why', header: 'Why it failed, or what to check', cell: (r: Run) => r.failure ?? r.cautions.map((c) => `Step ${c.step} joins ${c.holder.object}.${c.holder.field} to ${c.target.object}.${c.target.field}, and ${c.why}`).join('. ') },
             { id: 'file', header: <span className="visually-hidden">File</span>, align: 'end', cell: (r: Run) => (r.siloFileId === null ? null : <LinkButton size="sm" variant="link" href={hrefWith('/siloes/import/', { silo: siloId, file: r.siloFileId })}>What it wrote</LinkButton>) },
           ]} />
         </div>

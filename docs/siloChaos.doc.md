@@ -911,8 +911,19 @@ does not show layer 2. Layer 2 uses a model and waits for a cost estimate and To
   `query.link_unchecked` and 1 `query.link_failed`; drift, 1 `query.link_unchecked`. The refusal says the source was
   unavailable, not that it failed part way: true, but less exact than it could be. A source that ends a read early
   and says it has finished cannot be told apart from one that has; no client can detect that, and it is not measured.
-- **Not yet:** layer 2, through Ask; a link rejected after a pipeline joined on it (stage 10's tests cover the owner
-  being told and no version joined on it being restored; what the pipeline's own runs do is next).
+- **A link rejected after a pipeline joined on it, 20 December 2026** (ENG-662; measured in stage 10's tests, as the
+  benchmark's systems feed no pipeline). Before: the owner was told (`pipeline_join_devalidated`), the updates that
+  would follow the link were superseded and a version joined on it could not be restored, but the pipeline's own runs
+  and preview never looked at what their join stood on. A scheduled run kept joining on the rejected link and wrote its
+  result with nothing on it to say so: a result that may be wrong and looks right. Now a run, and a preview of the saved
+  version, read where the links its joins stood on stand now, as whoever runs it. A join whose link no longer holds is
+  a caution on the run and the preview: which step, which fields, and why (a person rejected it; it is out of date;
+  its meaning is no longer established). The run still completes: whether the join is right is its owner's to say, as
+  before. Tested: before the rejection, no caution; after it, one, naming step 0, supplier_code to supplier_code, "a
+  person rejected the link"; a pipeline joining on names says nothing. **For Tommy:** whether a run of a version whose
+  join Silo itself wrote from the link (a stage 10 update) should be refused rather than cautioned, as the evidence Silo
+  acted on is withdrawn (ENG-662).
+- **Not yet:** layer 2, through Ask.
 
 ### Where it lives
 

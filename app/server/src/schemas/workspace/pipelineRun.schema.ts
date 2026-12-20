@@ -23,6 +23,7 @@ const columns = {
   startedAt: column.timestamptz(),
   finishedAt: column.timestamptz().nullable(),
   pipelineVersion: column.int4({ gte: 1 }).nullable(),
+  cautions: column.json({ type: 'array' }),
 };
 
 /** A row as the database returns it. */
@@ -42,6 +43,7 @@ export const newPipelineRunSchema = z.strictObject({
   startedAt: columns.startedAt.exactOptional(),
   finishedAt: columns.finishedAt.exactOptional(),
   pipelineVersion: columns.pipelineVersion.exactOptional(),
+  cautions: columns.cautions.exactOptional(),
 }) satisfies z.ZodType<NewPipelineRun>;
 
 /** What a service may change. Unknown properties are refused. */
@@ -52,3 +54,6 @@ export const pipelineRunChangesSchema = z.strictObject({
   failure: columns.failure.exactOptional(),
   finishedAt: columns.finishedAt.exactOptional(),
 }) satisfies z.ZodType<PipelineRunChanges>;
+
+// Checked by the database only (no Zod translation):
+// - cautions: CHECK (((jsonb_typeof(cautions) = 'array'::text) AND (jsonb_array_length(cautions) <= 50)))

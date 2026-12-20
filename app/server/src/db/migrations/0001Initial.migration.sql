@@ -12996,6 +12996,9 @@ create table workspace.pipeline_runs (
   finished_at     timestamptz,
   -- ENG-623: the version of the pipeline it ran; null for a run from before versions were kept.
   pipeline_version integer check (pipeline_version is null or pipeline_version >= 1),
+  -- ENG-662: the joins of the version it ran whose link no longer held when it started (step, the link's ends by object
+  -- and field, why); a caution on the run, never a reason it fails. Names, never values.
+  cautions        jsonb not null default '[]'::jsonb check (jsonb_typeof(cautions) = 'array' and jsonb_array_length(cautions) <= 50),
   unique (organisation_id, id),
   foreign key (organisation_id, pipeline_id) references workspace.pipelines (organisation_id, id),
   foreign key (organisation_id, started_by) references iam.memberships (organisation_id, id),
@@ -13012,7 +13015,7 @@ create index pipeline_runs_started_by on workspace.pipeline_runs (organisation_i
 create index pipeline_runs_started_by_principal on workspace.pipeline_runs (organisation_id, started_by_principal) where started_by_principal is not null;
 select platform.enable_tenant_rls('workspace.pipeline_runs');
 create trigger pipeline_runs_frozen before update on workspace.pipeline_runs
-  for each row execute function platform.freeze_columns('id', 'organisation_id', 'pipeline_id', 'started_by', 'started_by_principal', 'started_at', 'pipeline_version');
+  for each row execute function platform.freeze_columns('id', 'organisation_id', 'pipeline_id', 'started_by', 'started_by_principal', 'started_at', 'pipeline_version', 'cautions');
 
 grant select, insert, update on workspace.pipeline_runs to silo_app;
 grant select on workspace.pipeline_runs to silo_report;

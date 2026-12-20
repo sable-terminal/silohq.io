@@ -20,7 +20,7 @@ import { deriveAndApply } from '../../src/contracts/ontology/proposal.contract.t
 import { decideRelationship, disputeRelationship, listRelationships, standRoutes, type RouteEnds } from '../../src/contracts/ontology/relationshipMap.contract.ts';
 import {
   checkPipelineUpdate, createPipeline, decidePipelineUpdate, getPipeline, listPipelineUpdates, listPipelineVersions, locatePipelineNotice, restorePipelineVersion,
-  setPipelineUpdateLimits, type PipelineDocument,
+  previewPipeline, setPipelineUpdateLimits, type PipelineDocument,
 } from '../../src/contracts/workspace/pipeline.contract.ts';
 import type { ServiceClient } from '../../src/infra/serviceClient.infra.ts';
 import { createConnectRuntimeService } from '../../src/routes/connect-runtime/index.route.ts';
@@ -327,6 +327,9 @@ describe('a pipeline evolves with what Silo proves (CH-80 to 87)', () => {
     const p7 = await make('Regions, open update', pipeline(['supplier_name', 'name']));
     const [open] = await updatesOf(p7);
     assert.equal(open?.status, 'checking');
+    // ENG-662: while the link holds, P1's version in use (joined on it) previews with no caution.
+    const cautionsOf = async (pipelineId: string) => (await gateway.call(previewPipeline, { params: { pipelineId }, body: {} }, cell.as(root))).cautions;
+    assert.deepEqual(await cautionsOf(p1), []);
     await gateway.call(decideRelationship, { params: { patternId: supplierLink }, body: { decision: 'reject', reason: 'not the supplier after all' } }, cell.as(root));
     const told = await until(async () => (await gateway.call(listNotifications, { query: { limit: 200 } }, cell.as(root))).notifications
       .find((n) => n.kind === 'pipeline_join_devalidated'), 'the owner of the pipeline joined on it told');
@@ -338,6 +341,12 @@ describe('a pipeline evolves with what Silo proves (CH-80 to 87)', () => {
     assert.equal(joinedOn[0]!.n, 2, 'the two pipelines whose version in use joined on it');
     const after = (await updatesOf(p7)).find((x) => x.id === open!.id)!;
     assert.deepEqual([after.status, after.why], ['superseded', 'the link it would follow stopped holding']);
+    // ENG-662: rejected after P1 joined on it, its preview (and a run, from the same reading) says so: which step, which
+    // fields, and why; a caution, not a failure. P7 joins on names, not on the link, and says nothing.
+    const said = await cautionsOf(p1);
+    assert.equal(said.length, 1, JSON.stringify(said));
+    assert.deepEqual([said[0]!.step, said[0]!.holder.field, said[0]!.target.field, said[0]!.why], [0, 'supplier_code', 'supplier_code', 'a person rejected the link']);
+    assert.deepEqual(await cautionsOf(p7), []);
     // P1 is at version 2, joined on the link; version 1 joined on names. Back to 1 is allowed; back to 2 is not.
     const v1 = await gateway.call(restorePipelineVersion, { params: { pipelineId: p1, version: 1 }, body: { lockVersion: 2 } }, cell.as(root));
     assert.equal(v1.version, 3);
