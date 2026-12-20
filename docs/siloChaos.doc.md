@@ -877,8 +877,8 @@ does not show layer 2. Layer 2 uses a model and waits for a cost estimate and To
   - scored against the generator's truth: right, wrong, refused (with the engine's reason), no link to follow, or
     answered from the result cache (which says so and when each source was read);
   - run before and after Silo's questions are answered, then with faults planted one at a time and undone after: a
-    system offline; a master rewriting its keys; a link's values drifting until most name nothing; a person wrongly
-    confirming a trap. Links on a changed system are marked out of date and tested again on use.
+    system offline; a master rewriting its keys; a link's values drifting until most name nothing; a source failing
+    part way through a read; a person wrongly confirming a trap. Links on a changed system are marked out of date and tested again on use.
 - **Measured on 19 December 2026** (the local test Silo, bench-66; 196 tasks; a first run, bench-64, was set aside: the
   runner sent a malformed plan for the legacy systems' records, and answers from the cache were counted as fresh):
 
@@ -890,6 +890,7 @@ does not show layer 2. Layer 2 uses a model and waits for a cost estimate and To
 | The parts system rewrites its keys | 0 | 0 | 0 | 28 | 0 |
 | A system's customer references drift | 0 | 0 | 0 | 1 | 0 |
 | A person wrongly confirms stores bays are sites | 0 | 0 | 1 | 0 | 0 |
+| The people system fails part way through a read (20 December) | 0 | 0 | 0 | 28 | 0 |
 
   - No wrong answer anywhere but where a person confirmed a trap. That answer says it stands on a person's word: the
     engine cannot know better than the person who decided, which is why such a decision can be undone (CH-76) and a link
@@ -902,8 +903,16 @@ does not show layer 2. Layer 2 uses a model and waits for a cost estimate and To
   - Faults: with a system offline, every task reaching it was refused, none answered from nothing. With the keys
     rewritten and with the drift, every task through the link was refused once the link was tested again on use; none
     joined on the old keys.
-- **Not yet:** layer 2, through Ask; a partial read planted at a source; a link rejected after a pipeline joined on it
-  (stage 10's tests cover it).
+- **A partial read, measured on 20 December 2026** (bench-70; the run before it, bench-69, gave the same counts without
+  the reasons): the people system (2,500 staff, three pages) sent its first page, then failed on every page after it.
+  All 28 tasks reaching people were refused, none answered from the page that arrived: 27 for
+  `query.source_unavailable`, 1 for `query.link_failed`. The other faults gave the same counts as on 19 December, with
+  their reasons recorded: offline, 19 `query.source_unavailable` and 1 `query.link_failed`; keys rewritten, 27
+  `query.link_unchecked` and 1 `query.link_failed`; drift, 1 `query.link_unchecked`. The refusal says the source was
+  unavailable, not that it failed part way: true, but less exact than it could be. A source that ends a read early
+  and says it has finished cannot be told apart from one that has; no client can detect that, and it is not measured.
+- **Not yet:** layer 2, through Ask; a link rejected after a pipeline joined on it (stage 10's tests cover the owner
+  being told and no version joined on it being restored; what the pipeline's own runs do is next).
 
 ### Where it lives
 

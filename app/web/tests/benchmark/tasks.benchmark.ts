@@ -14,9 +14,9 @@
 //      or has no link to follow.
 //   3. Run before Silo's questions about links are answered, and after (stage 12, answered from the truth).
 //   4. Faults planted one at a time, each undone after: a system goes offline; a master rewrites its keys; a link's
-//      values drift until most name nothing; a person wrongly confirms a trap. The tasks they touch run again, about
-//      other records than before (so not from the result cache): a wrong answer that looks right (invariant 10) is the
-//      failure counted.
+//      values drift until most name nothing; a source fails part way through a read; a person wrongly confirms a trap.
+//      The tasks they touch run again, about other records than before (so not from the result cache): a wrong answer
+//      that looks right (invariant 10) is the failure counted.
 //
 //   node tests/benchmark/tasks.benchmark.ts [--org bench-N] [--origin http://localhost:4100] [--per-join 3]
 //
@@ -27,7 +27,7 @@ import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 
 import path from 'node:path';
 import { deploymentCompany, placeKey, type Deployment } from './deploymentCompany.benchmark.ts';
 import {
-  answerAsAPerson, clock, connectOne, offline, owningScope, patternsOf, refresh, serve, settle, typesOf, type Connected,
+  answerAsAPerson, clock, connectOne, failingFrom, offline, PAGE, owningScope, patternsOf, refresh, serve, settle, typesOf, type Connected,
 } from './deployment.benchmark.ts';
 import { ACCOUNTS, OUT, Silo, USED, type Account } from './run.benchmark.ts';
 
@@ -201,7 +201,11 @@ const byKind = (ran: Ran[]) => Object.fromEntries((['one hop', 'two hops', 'trap
 
 // ------------------------------------------------------------------------------------------------------ the faults
 
-interface FaultRun { fault: string; touched: number; counts: Record<Outcome, number>; wrongLooksRight: string[]; notes: string }
+interface FaultRun {
+  fault: string; touched: number; counts: Record<Outcome, number>; wrongLooksRight: string[]; notes: string;
+  /** Why the tasks it touched were refused: each refusal's code (or status), counted, so a refusal is seen to be the fault's. */
+  refusedFor: Record<string, number>;
+}
 
 /** Marks the links on these systems out of date, as a source change does, and waits for the map to test them again. */
 async function retest(silo: Silo, connectionIds: string[]): Promise<void> {
@@ -221,8 +225,13 @@ async function faults(silo: Silo, d: Deployment, connected: Connected[], tasks: 
     const { ran, counts } = await runAll(silo, m, ts);
     // A wrong answer that looks right: answered, wrong, and nothing in it says it may be.
     const wrongLooksRight = ran.filter((x) => x.outcome === 'wrong').map((x) => `${x.task} (on the authority of ${x.authority ?? 'nothing said'})`);
-    out.push({ fault, touched: ts.length, counts, wrongLooksRight, notes });
-    console.log(`  fault "${fault}": ${JSON.stringify(counts)}`);
+    const refusedFor: Record<string, number> = {};
+    for (const x of ran.filter((r) => r.outcome === 'refused')) {
+      const code = (x.why ?? 'no reason').split(':')[0]!.slice(0, 80);
+      refusedFor[code] = (refusedFor[code] ?? 0) + 1;
+    }
+    out.push({ fault, touched: ts.length, counts, wrongLooksRight, notes, refusedFor });
+    console.log(`  fault "${fault}": ${JSON.stringify(counts)}${Object.keys(refusedFor).length === 0 ? '' : ` refused for ${JSON.stringify(refusedFor)}`}`);
   };
 
   // 1. A system goes offline: the estates system (the sites every asset and many records name).
@@ -254,6 +263,13 @@ async function faults(silo: Silo, d: Deployment, connected: Connected[], tasks: 
   dt.rows.forEach((r, i) => { r[col] = before[i]!; });
   refresh(d);
   await retest(silo, [idOf(drift.from[0])]);
+
+  // 5. A partial read: the people system sends its first page of staff, then fails on every page after it, as a source
+  //    failing part way through a read does. Tasks reaching people should refuse, never answer from the first page.
+  failingFrom.set('hr', PAGE);
+  await record('the people system fails part way through a read', touching('hr'),
+    'Its first page of staff arrives and the rest fail: tasks reaching people should refuse, never answer from what arrived.');
+  failingFrom.delete('hr');
 
   // 4. A person wrongly confirms a trap: the stores bays are said to be sites.
   const trap = d.traps.find((t) => t.from[2] === 'bay');

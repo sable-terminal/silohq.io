@@ -50,6 +50,11 @@ const seconds = (ms: number) => Math.round(ms / 1000);
 export const served = { requests: 0, rows: 0, bytes: 0 };
 /** Systems answering 503 for now: a fault stage 17's tasks plant (ENG-654). */
 export const offline = new Set<string>();
+/**
+ * Systems whose pages fail from this offset on (ENG-654, a partial read): the first pages arrive, then the source errors
+ * part way through, as one failing mid-read does.
+ */
+export const failingFrom = new Map<string, number>();
 
 /** Each table's records, served a page at a time as a real API serves them (ENG-657): Silo asks for what it needs. */
 const tables = new Map<string, readonly Record<string, unknown>[]>();
@@ -74,6 +79,8 @@ export function serve(d: Deployment): Promise<Server> {
     // A page: offset and limit (at most PAGE), and the next page's offset while there is one.
     const offset = Math.max(0, Number(url.searchParams.get('offset') ?? 0) || 0);
     const limit = Math.min(PAGE, Math.max(1, Number(url.searchParams.get('limit') ?? PAGE) || PAGE));
+    const failing = failingFrom.get(system);
+    if (failing !== undefined && offset >= failing) return send(500, '{"error":"internal error"}');
     const page = rows.slice(offset, offset + limit);
     const body = JSON.stringify({ records: page, next: offset + limit < rows.length ? offset + limit : null });
     served.requests += 1;
