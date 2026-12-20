@@ -112,7 +112,8 @@ export function storeOf(deps: StoreDeps, ctx: Call, project: WarehouseProject, l
       });
     }
     // As the organisation's own engine user (ENG-676): the engine keeps it in its own database and vault.
-    return dataSiloStore(deps.dataSilo.forOrganisation(project.dataSiloDatabase!), { database: project.dataSiloDatabase!, vault: project.dataSiloVault! });
+    return dataSiloStore(deps.dataSilo.forOrganisation(project.dataSiloDatabase!), { database: project.dataSiloDatabase!, vault: project.dataSiloVault! },
+      { bulkRows: deps.dataSilo.bulkRows });
   }
   if (deps.bigQuery === undefined) {
     throw new AppError('configuration', 'the Warehouse needs BIGQUERY_PROJECT_ID and BIGQUERY_LOCATION', { code: 'config.bigquery_missing' });

@@ -18,14 +18,22 @@
 // (a table made LIKE another takes the other's vault; one made in a database without a vault is
 // refused by the engine).
 //
+// Large writes go as bulk loads (ENG-679) where the adapter offers them: an append straight into its
+// table; a merge (current rows, the Action ledger) into a staging table in the organisation's database,
+// then one MERGE from it, so it keeps the same rules as the statement path (columns not named left as
+// they were, a ledger row inserted once). The staging table is counted before the merge, so a load the
+// engine has committed but not yet shown is waited for, never merged short. Small writes stay statements:
+// a load's table and transaction cost more than they save below a few thousand rows.
+//
 // Values are record values in flight: never logged, never in an error.
 
+import { randomBytes } from 'node:crypto';
 import type { DataSiloEngine, DorisAdapter } from '../../infra/doris.infra.ts';
 import { AppError, isAppError } from '../../utils/errors.util.ts';
 import {
   addColumns, aggregateCurrent, alterGuard, alterWorkloadGroup, changesAfter, changesBetween, clearLedgerValues, columnTypeOf, countHistoryBefore, countRows,
-  createGuard, createTable, createUser, createWorkloadGroup, dropUser, dropWorkloadGroup, ENGINE_GUARDS, grantComputeGroup, grantDatabase, grantVault,
-  grantWorkloadGroup, setDefaultWorkloadGroup, setUserPassword, showTablets,
+  createGuard, createStage, createTable, createUser, createWorkloadGroup, dropUser, dropWorkloadGroup, ENGINE_GUARDS, grantComputeGroup, grantDatabase, grantVault,
+  grantWorkloadGroup, loadLines, mergeCurrentFrom, mergeLedgerFrom, setDefaultWorkloadGroup, setUserPassword, showTablets,
   deleteHistoryBefore, dropColumns, dropTable, insertRows, listTables, mergeCurrent, mergeLedger, presentKeys, readAsOfCurrent, readCurrent,
   showCreateTable, tableColumns, truncateTable, type DorisRef,
 } from './generator/doris.generator.ts';
@@ -48,6 +56,18 @@ function pieces<T>(list: readonly T[], size: number): T[][] {
 }
 
 const rowsPer = (columns: number): number => Math.max(1, Math.floor(VALUES_PER_STATEMENT / Math.max(1, columns)));
+
+/** Bulk loads (ENG-679): from how many rows a write is loaded, and how many rows one load carries. */
+export interface DataSiloStoreOptions {
+  bulkRows?: number | undefined;
+  rowsPerLoad?: number | undefined;
+}
+export const BULK_ROWS = 5_000;
+const ROWS_PER_LOAD = 100_000;
+/** How long a merge waits for staged rows the engine committed but has not yet shown. */
+const STAGE_VISIBLE_MS = 30_000;
+/** A staging table's name: never a Warehouse table's (those are object types' and links' names). */
+const STAGE_PREFIX = 'silo_stage_';
 
 // ----------------------------------------------------------------------------- values read back
 
@@ -168,9 +188,58 @@ export async function billableBytes(admin: DorisAdapter, ref: DorisRef): Promise
 
 // ----------------------------------------------------------------------------- the store
 
-export function dataSiloStore(doris: DorisAdapter, ref: DataSiloRef): WarehouseStore {
+export function dataSiloStore(doris: DorisAdapter, ref: DataSiloRef, options: DataSiloStoreOptions = {}): WarehouseStore {
   const run = (s: Parameters<DorisAdapter['run']>[0]) => doris.run(s);
   const known = new Map<string, Map<string, ColumnType | undefined>>();
+  const bulkRows = Math.max(1, options.bulkRows ?? BULK_ROWS);
+  const rowsPerLoad = Math.max(1, options.rowsPerLoad ?? ROWS_PER_LOAD);
+  const bulk = (rows: readonly unknown[]): boolean => doris.load !== undefined && rows.length >= bulkRows;
+
+  /** Rows loaded into a table, a load per piece. */
+  async function load(table: string, columns: readonly Column[], rows: readonly WarehouseRow[]): Promise<void> {
+    const names = columns.map((c) => c.name);
+    for (const piece of pieces(rows, rowsPerLoad)) {
+      await doris.load!({ database: ref.database, table, columns: names, lines: loadLines(columns, piece), rows: piece.length });
+    }
+  }
+
+  /** The vault the engine put a table in: the organisation's, or the table goes. */
+  async function checkVault(table: string): Promise<void> {
+    // The engine answers with two columns, the table's name and its text.
+    const shown = (await run(showCreateTable(ref, table))).rows[0];
+    const text = String(Object.values(shown ?? {})[1] ?? '');
+    if (vaultOf(text) !== ref.vault) {
+      await run(dropTable(ref, table));
+      throw new AppError('integrity', 'the Data Silo made a table outside the organisation\'s storage vault, and removed it', {
+        code: 'data_silo.wrong_vault', details: { table },
+      });
+    }
+  }
+
+  /** Rows loaded into a staging table, then merged by the statement given its name; the stage dropped after. */
+  async function staged(columns: readonly Column[], rows: readonly WarehouseRow[], merge: (stage: string) => Parameters<DorisAdapter['run']>[0]): Promise<number> {
+    const stage = `${STAGE_PREFIX}${randomBytes(8).toString('hex')}`;
+    await run(createStage(ref, stage, columns));
+    try {
+      await checkVault(stage);
+      await load(stage, columns, rows);
+      const deadline = Date.now() + STAGE_VISIBLE_MS;
+      for (;;) {
+        const seen = Number((await run(countRows(ref, stage))).rows[0]?.['n'] ?? 0);
+        if (seen === rows.length) break;
+        if (seen > rows.length || Date.now() > deadline) {
+          throw new AppError('integrity', 'the Data Silo staged a different number of rows than it loaded', {
+            code: 'data_silo.stage_count', details: { loaded: rows.length, seen },
+          });
+        }
+        await new Promise((resolve) => setTimeout(resolve, 250));
+      }
+      return (await run(merge(stage))).affectedRows;
+    } finally {
+      // A stage left behind by a failed drop holds no one else's rows and goes with the next purge.
+      await run(dropTable(ref, stage)).catch(() => undefined);
+    }
+  }
 
   async function columnsOf(table: string): Promise<Map<string, ColumnType | undefined> | undefined> {
     const had = known.get(table);
@@ -192,6 +261,7 @@ export function dataSiloStore(doris: DorisAdapter, ref: DataSiloRef): WarehouseS
     Object.fromEntries(names.map((n) => [n, n === ID_COLUMN.name ? row[n] : jsonOf(row[n], types.get(n))]));
 
   async function append(table: string, columns: readonly Column[], rows: readonly WarehouseRow[], batch = rowsPer(columns.length)): Promise<void> {
+    if (bulk(rows)) return load(table, columns, rows);
     for (const piece of pieces(rows, Math.min(batch, rowsPer(columns.length)))) await run(insertRows(ref, table, columns, piece));
   }
 
@@ -203,16 +273,7 @@ export function dataSiloStore(doris: DorisAdapter, ref: DataSiloRef): WarehouseS
     async createTable(table, columns) {
       await run(createTable(ref, table, columns));
       known.delete(table);
-      // The vault the engine put it in: the organisation's, or the table goes.
-      // The engine answers with two columns, the table's name and its text.
-      const shown = (await run(showCreateTable(ref, table))).rows[0];
-      const text = String(Object.values(shown ?? {})[1] ?? '');
-      if (vaultOf(text) !== ref.vault) {
-        await run(dropTable(ref, table));
-        throw new AppError('integrity', 'the Data Silo made a table outside the organisation\'s storage vault, and removed it', {
-          code: 'data_silo.wrong_vault', details: { table },
-        });
-      }
+      await checkVault(table);
     },
 
     async addColumns(table, columns) {
@@ -232,6 +293,10 @@ export function dataSiloStore(doris: DorisAdapter, ref: DataSiloRef): WarehouseS
     },
 
     async mergeCurrent(table, columns, rows) {
+      if (bulk(rows)) {
+        await staged(columns, rows, (stage) => mergeCurrentFrom(ref, table, columns, stage));
+        return 0;
+      }
       for (const piece of pieces(rows, rowsPer(columns.length))) await run(mergeCurrent(ref, table, columns, piece));
       return 0;
     },
@@ -282,6 +347,7 @@ export function dataSiloStore(doris: DorisAdapter, ref: DataSiloRef): WarehouseS
     },
 
     async mergeLedger(rows) {
+      if (bulk(rows)) return staged(LEDGER_COLUMNS, rows, (stage) => mergeLedgerFrom(ref, stage));
       let added = 0;
       for (const piece of pieces(rows, rowsPer(LEDGER_COLUMNS.length))) added += (await run(mergeLedger(ref, piece))).affectedRows;
       return added;

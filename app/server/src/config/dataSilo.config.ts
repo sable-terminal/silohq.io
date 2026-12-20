@@ -22,6 +22,15 @@ const schema = z.object({
   user: z.string().regex(/^[A-Za-z][A-Za-z0-9_]{0,63}$/, 'must be an engine user name'),
   password: z.string().default(''),
   tlsCaFile: z.string().min(1).optional(),
+  /**
+   * The frontend's HTTP port (its HTTPS port when TLS is on), for bulk loads (ENG-679). Without it every
+   * Warehouse write is a statement.
+   */
+  httpPort: zPort.optional(),
+  /** Which backend address the frontend redirects a bulk load to: public, private, or the engine's default. */
+  loadRedirect: z.enum(['public', 'private']).optional(),
+  /** From how many rows a Warehouse write is a bulk load. */
+  bulkRows: z.coerce.number().int().min(1).max(10_000_000).optional(),
   vaultEndpoint: z.url().pipe(literal),
   vaultRegion: literal.default('eu-west-2'),
   vaultBucket: z.string().regex(/^[a-z0-9][a-z0-9._-]{1,61}[a-z0-9]$/, 'must be a bucket name'),
@@ -57,6 +66,9 @@ export function loadDataSiloConfig(env: Env, problems: string[], production: boo
     user: read(env, 'DATA_SILO_USER'),
     password: readSecret(env, 'DATA_SILO_PASSWORD', problems),
     tlsCaFile: read(env, 'DATA_SILO_TLS_CA_FILE'),
+    httpPort: read(env, 'DATA_SILO_HTTP_PORT'),
+    loadRedirect: read(env, 'DATA_SILO_LOAD_REDIRECT'),
+    bulkRows: read(env, 'DATA_SILO_BULK_ROWS'),
     vaultEndpoint: read(env, 'DATA_SILO_VAULT_ENDPOINT'),
     vaultRegion: read(env, 'DATA_SILO_VAULT_REGION'),
     vaultBucket: read(env, 'DATA_SILO_VAULT_BUCKET'),
@@ -71,6 +83,7 @@ export function loadDataSiloConfig(env: Env, problems: string[], production: boo
     meteringIntervalSeconds: read(env, 'DATA_SILO_METERING_INTERVAL_SECONDS'),
   }, {
     host: 'DATA_SILO_HOST', port: 'DATA_SILO_PORT', user: 'DATA_SILO_USER', password: 'DATA_SILO_PASSWORD', tlsCaFile: 'DATA_SILO_TLS_CA_FILE',
+    httpPort: 'DATA_SILO_HTTP_PORT', loadRedirect: 'DATA_SILO_LOAD_REDIRECT', bulkRows: 'DATA_SILO_BULK_ROWS',
     vaultEndpoint: 'DATA_SILO_VAULT_ENDPOINT', vaultRegion: 'DATA_SILO_VAULT_REGION', vaultBucket: 'DATA_SILO_VAULT_BUCKET',
     vaultProvider: 'DATA_SILO_VAULT_PROVIDER', vaultPathStyle: 'DATA_SILO_VAULT_PATH_STYLE', vaultAccessKey: 'DATA_SILO_VAULT_ACCESS_KEY',
     vaultSecretKey: 'DATA_SILO_VAULT_SECRET_KEY', userKey: 'DATA_SILO_USER_KEY', computeGroup: 'DATA_SILO_COMPUTE_GROUP',

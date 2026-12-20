@@ -197,6 +197,7 @@ export function warehouseDataSiloFrom(config: Config): DataSiloEngine | undefine
   const c = config.dataSilo;
   return c === undefined ? undefined : createDataSiloEngine({
     host: c.host, port: c.port, user: c.user, password: c.password, tls: c.tlsCa === undefined ? undefined : { ca: c.tlsCa },
+    httpPort: c.httpPort, loadRedirect: c.loadRedirect, bulkRows: c.bulkRows,
     userKey: c.userKey, computeGroup: c.computeGroup,
   });
 }

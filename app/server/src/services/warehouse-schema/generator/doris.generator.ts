@@ -312,13 +312,22 @@ function sourceRows(columns: readonly Column[], rows: readonly Record<string, un
 
 /** Upserts current rows by object id: the first observation inserted once, columns not named left as they were. */
 export function mergeCurrent(ref: DorisRef, name: string, columns: readonly Column[], rows: readonly Record<string, unknown>[]): DorisStatement {
+  return statement(mergeCurrentSql(ref, name, columns, sql`(${sourceRows(columns, rows)})`));
+}
+
+/** The same upsert, from a staging table a bulk load filled (ENG-679). */
+export function mergeCurrentFrom(ref: DorisRef, name: string, columns: readonly Column[], stage: string): DorisStatement {
+  return statement(mergeCurrentSql(ref, name, columns, sql`${table(ref, stage)}`));
+}
+
+function mergeCurrentSql(ref: DorisRef, name: string, columns: readonly Column[], source: SqlFragment): SqlFragment {
   const others = columns.filter((c) => c.name !== ID_COLUMN.name && c.name !== FIRST_OBSERVED_COLUMN.name);
   const id = ident(ID_COLUMN.name);
   const matched = others.length === 0 ? sql``
     : sql`when matched then update set ${sql.join(others.map((c) => sql`${ident(c.name)} = s.${ident(c.name)}`), sql`, `)} `;
   const unmatched = sql`when not matched then insert (${sql.join(columns.map((c) => sql`${ident(c.name)}`), sql`, `)})
     values (${sql.join(columns.map((c) => sql`s.${ident(c.name)}`), sql`, `)})`;
-  return statement(sql`merge into ${table(ref, name)} t using (${sourceRows(columns, rows)}) s on t.${id} = s.${id} ${matched}${unmatched}`);
+  return sql`merge into ${table(ref, name)} t using ${source} s on t.${id} = s.${id} ${matched}${unmatched}`;
 }
 
 /** Rows appended: a history table's changes or a link table's links. */
@@ -330,10 +339,49 @@ export function insertRows(ref: DorisRef, name: string, columns: readonly Column
 
 /** Ledger rows by ledger id, inserted once: a repeated write of the same Action adds nothing. */
 export function mergeLedger(ref: DorisRef, rows: readonly Record<string, unknown>[]): DorisStatement {
+  return statement(mergeLedgerSql(ref, sql`(${sourceRows(LEDGER_COLUMNS, rows)})`));
+}
+
+/** The same, from a staging table a bulk load filled (ENG-679). */
+export function mergeLedgerFrom(ref: DorisRef, stage: string): DorisStatement {
+  return statement(mergeLedgerSql(ref, sql`${table(ref, stage)}`));
+}
+
+function mergeLedgerSql(ref: DorisRef, source: SqlFragment): SqlFragment {
   const id = ident('ledger_id');
-  return statement(sql`merge into ${table(ref, LEDGER_TABLE)} t using (${sourceRows(LEDGER_COLUMNS, rows)}) s on t.${id} = s.${id}
+  return sql`merge into ${table(ref, LEDGER_TABLE)} t using ${source} s on t.${id} = s.${id}
     when not matched then insert (${sql.join(LEDGER_COLUMNS.map((c) => sql`${ident(c.name)}`), sql`, `)})
-    values (${sql.join(LEDGER_COLUMNS.map((c) => sql`s.${ident(c.name)}`), sql`, `)})`);
+    values (${sql.join(LEDGER_COLUMNS.map((c) => sql`s.${ident(c.name)}`), sql`, `)})`;
+}
+
+// ----------------------------------------------------------------------------- bulk loads (ENG-679)
+
+/**
+ * A staging table for a bulk merge: the target's columns, appended, in the organisation's database (so
+ * its vault, never made LIKE the target, which would copy the target's). Dropped once merged.
+ */
+export function createStage(ref: DorisRef, name: string, columns: readonly Column[]): DorisStatement {
+  const key = ident(columns[0]!.name);
+  const defs = columns.map((c, i) => (i === 0 ? sql`${ident(c.name)} ${KEY_SQL}` : sql`${ident(c.name)} ${TYPE_SQL[c.type]} ${COMMENT_SQL[c.type]}`));
+  return statement(sql`create table ${table(ref, name)} (${sql.join(defs, sql`, `)}) duplicate key(${key}) distributed by hash(${key}) buckets auto`);
+}
+
+/**
+ * Rows as a bulk load carries them: one JSON object per line, each value as the engine reads it for its
+ * column, matching the cast a statement binds it with (checked value by value on 4.2.0, 20 December
+ * 2026). Text, numbers, dates and times go as JSON strings for the engine to read as the column's type;
+ * a JSON value goes as its text, which the engine parses (a JSON string as an object would be read as
+ * the string's content). JSON.stringify escapes every line break, so a value never starts a line.
+ */
+export function loadLines(columns: readonly Column[], rows: readonly Record<string, unknown>[]): string {
+  const keys = columns.map((c) => `${JSON.stringify(c.name)}:`);
+  return rows.map((row) => `{${columns.map((c, i) => keys[i] + loadValue(bindValue(row[c.name], c.type), c.type)).join(',')}}`).join('\n');
+}
+
+function loadValue(value: unknown, type: ColumnType): string {
+  if (value === null || value === undefined) return 'null';
+  if (type === 'BOOL') return value === true ? 'true' : 'false';
+  return JSON.stringify(String(value));
 }
 
 /** Receipt purge (48.2): one value column of the ledger cleared on the rows of these receipts. */

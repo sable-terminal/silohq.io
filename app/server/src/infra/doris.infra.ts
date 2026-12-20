@@ -19,9 +19,22 @@
 // - Bounds: a statement's time, and the rows it may return.
 // - Retries only where the statement was never sent (the connection was refused).
 // - Errors: an engine message never leaves this file (it can quote a value), only a code.
+// - Text: the engine labels its text columns MySQL's three-byte utf8 (charset 33), which the client
+//   reads as CESU-8 and so turns any character outside the Basic Multilingual Plane (an emoji) into
+//   four replacement characters; the bytes are UTF-8 and are read as such (ENG-683, 20 December 2026).
+//
+// Bulk loads (ENG-679) use the engine's Stream Load over HTTP instead of statements: rows as lines of
+// JSON, one transaction per load, under a label the engine remembers, so a load retried after an
+// uncertain failure lands once. The frontend refuses a load without Expect: 100-continue, which fetch
+// cannot send, and answers it with a redirect to a backend before any row is sent; the redirect
+// carries the user's password in its address, which is dropped and never logged (the credentials go
+// as a header). Strict mode and no filtered rows: a value the engine cannot read as its column's type
+// fails the whole load, never becomes a null.
 
-import { createHmac } from 'node:crypto';
-import mysql, { type Pool, type ResultSetHeader, type RowDataPacket } from 'mysql2/promise';
+import { createHmac, randomBytes } from 'node:crypto';
+import http from 'node:http';
+import https from 'node:https';
+import mysql, { type Pool, type PoolOptions, type ResultSetHeader, type RowDataPacket } from 'mysql2/promise';
 import { AppError, isAppError } from '../utils/errors.util.ts';
 import { retry } from '../utils/retry.util.ts';
 
@@ -44,8 +57,22 @@ export interface DorisRunOptions {
   maxRows?: number;
 }
 
+/** A bulk load (ENG-679): rows as lines of JSON, into one table. */
+export interface DorisLoad {
+  database: string;
+  table: string;
+  /** The columns each line names, in the table's own names. */
+  columns: readonly string[];
+  /** One JSON object per line, as the warehouse generator renders them (loadLines). */
+  lines: string;
+  /** How many lines: the engine must report every one loaded. */
+  rows: number;
+}
+
 export interface DorisAdapter {
   run(statement: DorisStatement, options?: DorisRunOptions): Promise<DorisOutcome>;
+  /** A bulk load, in one transaction; absent where the frontend's HTTP port is not configured. */
+  load?(request: DorisLoad): Promise<void>;
   close(): Promise<void>;
 }
 
@@ -59,11 +86,24 @@ export interface DorisAdapterOptions {
   statementTimeoutMs?: number;
   /** Connect over TLS (decision 2, 20 December 2026: TLS between Silo and the engine). */
   tls?: { ca: string } | undefined;
+  /** The frontend's HTTP port (HTTPS with tls), for bulk loads; without it the adapter offers none. */
+  httpPort?: number | undefined;
+  /**
+   * Which of a backend's addresses the frontend redirects a load to: its public endpoint, its private
+   * one, or (absent) the engine's default, the address the backend registered with.
+   */
+  loadRedirect?: 'public' | 'private' | undefined;
 }
 
 export const DORIS_MAX_ROWS = 100_000;
 const DEFAULT_TIMEOUT_MS = 120_000;
 const RETRY = { attempts: 3, baseDelayMs: 300, maxDelayMs: 3_000 };
+/** A load's time on the engine, in seconds: long enough for the largest piece the store sends. */
+const LOAD_TIMEOUT_S = 600;
+
+/** Text columns, read as UTF-8 whatever character set the engine labels them with (ENG-683). */
+const TEXT_TYPES = new Set(['VAR_STRING', 'STRING', 'VARCHAR', 'BLOB', 'TINY_BLOB', 'MEDIUM_BLOB', 'LONG_BLOB']);
+const utf8Text: NonNullable<PoolOptions['typeCast']> = (field, next) => (TEXT_TYPES.has(field.type) ? field.string('utf8') : next());
 
 /** A point-in-time clause, in any case and spacing. */
 const POINT_IN_TIME = /\bfor\s+(?:system_)?(?:time|version)\s+as\s+of\b/i;
@@ -114,6 +154,7 @@ export function createDorisAdapter(options: DorisAdapterOptions): DorisAdapter {
     dateStrings: true, decimalNumbers: false, supportBigNumbers: true, bigNumberStrings: true,
     // One statement per call: a value can never end one statement and start another.
     multipleStatements: false,
+    typeCast: utf8Text,
     ...(options.tls === undefined ? {} : { ssl: { ca: options.tls.ca, rejectUnauthorized: true } }),
   });
   const timeout = options.statementTimeoutMs ?? DEFAULT_TIMEOUT_MS;
@@ -140,10 +181,167 @@ export function createDorisAdapter(options: DorisAdapterOptions): DorisAdapter {
         throw dorisError(error, operation);
       }
     },
+    ...(options.httpPort === undefined ? {} : { load: (request: DorisLoad) => streamLoad(options, request) }),
     async close() {
       await pool.end();
     },
   };
+}
+
+// ----------------------------------------------------------------------------- bulk loads
+
+/** The names a load's address and its columns header carry: no character that could end either. */
+const LOAD_NAME = /^[A-Za-z_][A-Za-z0-9_]{0,127}$/;
+
+interface HttpAnswer {
+  status: number;
+  location: string | undefined;
+  text: string;
+}
+
+/**
+ * One PUT with Expect: 100-continue. The body goes only when the server asks for it; a server that
+ * answers first (the frontend's redirect, a refusal) never receives it.
+ */
+function putLoad(url: URL, headers: Record<string, string>, body: Buffer, ca: string | undefined): Promise<HttpAnswer> {
+  return new Promise((resolve, reject) => {
+    const target = new URL(url);
+    // The frontend's redirect names the user and password in the address: never used, never kept.
+    target.username = '';
+    target.password = '';
+    const send = target.protocol === 'https:' ? https.request : http.request;
+    const request = send(target, {
+      method: 'PUT',
+      headers: { ...headers, expect: '100-continue', 'content-length': String(body.length) },
+      ...(ca === undefined ? {} : { ca, rejectUnauthorized: true }),
+      timeout: (LOAD_TIMEOUT_S + 60) * 1000,
+    });
+    let sent = false;
+    let settled = false;
+    request.on('continue', () => {
+      sent = true;
+      request.end(body);
+    });
+    request.on('response', (response) => {
+      const chunks: Buffer[] = [];
+      response.on('data', (chunk: Buffer) => chunks.push(chunk));
+      response.on('end', () => {
+        settled = true;
+        if (!sent) request.destroy();
+        resolve({ status: response.statusCode ?? 0, location: response.headers.location, text: Buffer.concat(chunks).toString('utf8') });
+      });
+    });
+    request.on('timeout', () => request.destroy(Object.assign(new Error('load timed out'), { code: 'ETIMEDOUT' })));
+    request.on('error', (error) => {
+      if (!settled) reject(Object.assign(error, { bodySent: sent }));
+    });
+  });
+}
+
+/** The engine's answer to a load, read for its outcome only: its message can quote a value. */
+interface LoadAnswer {
+  Status?: string;
+  ExistingJobStatus?: string;
+  NumberLoadedRows?: number;
+  NumberFilteredRows?: number;
+  NumberUnselectedRows?: number;
+  Message?: string;
+  status?: string;
+  msg?: string;
+}
+
+function loadFailure(answer: LoadAnswer, httpStatus: number): AppError {
+  const message = answer.Message ?? answer.msg ?? '';
+  const details = { operation: 'load', httpStatus, ...(answer.Status === undefined ? {} : { status: answer.Status }) };
+  if (httpStatus === 401 || httpStatus === 403 || /access denied|permission denied|no privilege/i.test(message)) {
+    return new AppError('forbidden', 'the Data Silo engine denied the load', { code: 'data_silo.denied', details });
+  }
+  if (/DATA_QUALITY_ERROR|too many filtered rows|cannot be converted/i.test(message)) {
+    return new AppError('validation', 'the Data Silo engine refused a value in the load as invalid for its column', { code: 'data_silo.invalid', details });
+  }
+  if (/unknown (?:table|database)|does not exist/i.test(message)) {
+    return new AppError('not_found', 'the Data Silo has no such table (load)', { code: 'data_silo.not_found', details });
+  }
+  return new AppError('upstream', 'the Data Silo engine failed the load', { code: 'data_silo.failed', details });
+}
+
+/**
+ * A Stream Load: to the frontend, which redirects to a backend; the body goes to the backend only. The
+ * label is made once and kept across retries, so a retry after an uncertain failure is answered
+ * "Label Already Exists" for a load that landed, and that is success. Retried only where nothing landed
+ * for certain or the label guards it.
+ */
+export async function streamLoad(options: DorisAdapterOptions, request: DorisLoad): Promise<void> {
+  if (!LOAD_NAME.test(request.database) || !LOAD_NAME.test(request.table) || request.columns.some((c) => !LOAD_NAME.test(c))) {
+    throw new AppError('validation', 'a Data Silo load names a table or column the load cannot carry', { code: 'data_silo.load_name' });
+  }
+  if (request.rows === 0) return;
+  const tls = options.tls !== undefined;
+  const scheme = tls ? 'https' : 'http';
+  const frontend = new URL(`${scheme}://${options.host}:${options.httpPort}/api/${request.database}/${request.table}/_stream_load`);
+  const label = `silo_${randomBytes(16).toString('hex')}`;
+  const headers: Record<string, string> = {
+    authorization: `Basic ${Buffer.from(`${options.user}:${options.password}`).toString('base64')}`,
+    label,
+    format: 'json',
+    read_json_by_line: 'true',
+    strict_mode: 'true',
+    max_filter_ratio: '0',
+    timeout: String(LOAD_TIMEOUT_S),
+    columns: request.columns.join(','),
+    ...(options.loadRedirect === undefined ? {} : { 'redirect-policy': options.loadRedirect }),
+  };
+  const body = Buffer.from(request.lines, 'utf8');
+  const ca = options.tls?.ca;
+
+  const attempt = async (): Promise<void> => {
+    let answer = await putLoad(frontend, headers, body, ca);
+    if (answer.status >= 300 && answer.status < 400) {
+      if (answer.location === undefined) throw new AppError('upstream', 'the Data Silo engine redirected a load nowhere', { code: 'data_silo.failed', details: { operation: 'load' } });
+      const backend = new URL(answer.location);
+      // Decision 2, 20 December 2026: no plaintext fallback.
+      if (tls && backend.protocol !== 'https:') {
+        throw new AppError('configuration', 'the Data Silo engine redirected a load to a backend without TLS', { code: 'data_silo.load_insecure' });
+      }
+      answer = await putLoad(backend, headers, body, ca);
+    }
+    let parsed: LoadAnswer;
+    try {
+      parsed = JSON.parse(answer.text) as LoadAnswer;
+    } catch {
+      throw new AppError('upstream', 'the Data Silo engine answered a load unreadably', { code: 'data_silo.failed', details: { operation: 'load', httpStatus: answer.status } });
+    }
+    const status = parsed.Status;
+    if (status === 'Label Already Exists') {
+      // An earlier attempt of this load landed, or is still landing.
+      if (parsed.ExistingJobStatus === 'FINISHED' || parsed.ExistingJobStatus === 'VISIBLE') return;
+      throw new AppError('unavailable', 'the Data Silo engine is still finishing this load', { code: 'data_silo.load_in_progress', retryAfterSeconds: 5, details: { operation: 'load' } });
+    }
+    // Publish Timeout: committed, and visible shortly; the store checks what a merge reads.
+    if (status === 'Success' || status === 'Publish Timeout') {
+      const loaded = Number(parsed.NumberLoadedRows ?? -1);
+      if (loaded !== request.rows || Number(parsed.NumberFilteredRows ?? 0) !== 0 || Number(parsed.NumberUnselectedRows ?? 0) !== 0) {
+        throw new AppError('integrity', 'the Data Silo engine loaded a different number of rows than it was sent', {
+          code: 'data_silo.load_count', details: { sent: request.rows, loaded },
+        });
+      }
+      return;
+    }
+    throw loadFailure(parsed, answer.status);
+  };
+
+  try {
+    await retry(attempt, {
+      ...RETRY,
+      // Refused before anything was sent, or dropped with the label guarding a repeat.
+      retryable: (error) => {
+        const code = (error as { code?: string }).code;
+        return code === 'ECONNREFUSED' || code === 'ECONNRESET' || code === 'ETIMEDOUT' || code === 'EPIPE' || code === 'data_silo.load_in_progress';
+      },
+    });
+  } catch (error) {
+    throw dorisError(error, 'load');
+  }
 }
 
 // ----------------------------------------------------------------------------- the engine, per organisation
@@ -162,6 +360,8 @@ export interface DataSiloEngine {
   readonly admin: DorisAdapter;
   /** The compute group the cell's Data Silos run on. */
   readonly computeGroup: string;
+  /** From how many rows a Warehouse write is a bulk load (ENG-679); the store's default when absent. */
+  readonly bulkRows: number | undefined;
   /** The organisation's own connection, as its user (named as its database). */
   forOrganisation(user: string): DorisAdapter;
   /** The password the organisation's user is made with. */
@@ -173,6 +373,7 @@ export interface DataSiloEngineOptions extends Omit<DorisAdapterOptions, 'connec
   /** The cell's secret the organisations' passwords are derived from. */
   userKey: string;
   computeGroup: string;
+  bulkRows?: number | undefined;
   /** Organisations whose connections are kept open at once; the least recently used closes past it. */
   openOrganisations?: number;
 }
@@ -183,12 +384,13 @@ export function derivedPassword(userKey: string, user: string): string {
 }
 
 export function createDataSiloEngine(options: DataSiloEngineOptions): DataSiloEngine {
-  const { userKey, computeGroup, openOrganisations = 64, ...connection } = options;
+  const { userKey, computeGroup, bulkRows, openOrganisations = 64, ...connection } = options;
   const admin = createDorisAdapter({ ...connection, connections: 4 });
   const open = new Map<string, DorisAdapter>();
   return {
     admin,
     computeGroup,
+    bulkRows,
     forOrganisation(user) {
       const had = open.get(user);
       if (had !== undefined) {
