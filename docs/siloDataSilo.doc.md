@@ -1,8 +1,8 @@
 # Data Silo: Silo's own warehouse (technical design)
 
-Status: discovery, 20 December 2026 (ENG-666, ENG-667, ENG-668). Nothing here is built or tested yet;
-each Doris fact below is from its own release records and 4.x documentation as read on that day, not
-from a running instance.
+Status, 20 December 2026: discovery (ENG-666, ENG-667, ENG-668) was done from Doris's release records and
+4.x documentation as read that day. The sections of chapter 2 dated 20 December record what has since been
+built and tested on a running instance (ENG-669 to ENG-679). Anything without such a record is not built.
 
 **Names.** *Data Silo* is the customer-facing name. A customer can use a *Silo-managed Data Silo* or a
 *customer-hosted Data Silo*, and Silo still connects to warehouses they already use. Quotes and contracts
@@ -355,6 +355,83 @@ this.
   - Billing's unit test pins the exclusion.
   - Warehouse, Siloes, metering, billing, architecture, config, contract and model tests: 239 of 239.
 
+### Bulk loading, 20 December 2026 (ENG-679)
+
+- **Why:** a statement binds at most 20,000 values. A current table of about 30 columns therefore takes
+  roughly 670 rows per MERGE, and 50,000 rows took 66 s.
+- **How:** a large write goes as a Stream Load over HTTP. Rows travel as lines of JSON, one transaction per
+  load.
+  - The frontend refuses a load without `Expect: 100-continue`, which fetch cannot send. The adapter uses
+    `node:http`/`node:https`.
+  - The frontend answers with a redirect to a backend before any row is sent. The redirect address carries
+    the user's password; it is dropped and never logged, and the credentials go as a header.
+  - Each load has a label made once and kept across retries. A retry after an uncertain failure is answered
+    "Label Already Exists" for a load that landed, and that counts as success. So a load lands once.
+  - Strict mode with no filtered rows: a value the engine cannot read as its column's type fails the whole
+    load and never becomes a null. The engine must report every row sent as loaded.
+  - With TLS on, a redirect to a backend without TLS is refused (decision 2). Both the frontend and the
+    backend have HTTPS settings (`enable_https`, certificate paths), but HTTPS loads are not exercised yet.
+- **Values:** each value is sent as the engine reads it for its column, matching the cast a statement binds
+  it with. This was checked value by value on the engine: 64-bit extremes, 38-digit decimals, microsecond
+  times, JSON scalars, quotes, line breaks and a null byte all matched.
+  - A JSON value is sent as its text. The engine parses a JSON string as JSON text, so a bare JSON string
+    would be read as its content.
+- **Appends** (history, links) load straight into their table.
+- **Merges** (current rows, the Action ledger) go through a staging table:
+  - The staging table is made in the organisation's database, never LIKE the target (that would copy the
+    target's vault), and its vault is checked.
+  - It is loaded, then counted until every row is visible: a load can be committed before it is shown
+    ("Publish Timeout").
+  - One MERGE runs from it, then it is dropped. The rules are the statement path's: columns not named are
+    left, the first observation is kept, and a ledger row is inserted once with the count it added.
+  - A staging table left behind by a failed drop holds only the organisation's own rows and goes with the
+    next purge.
+- **When:** from 5,000 rows (`DATA_SILO_BULK_ROWS`), and only where `DATA_SILO_HTTP_PORT` is set. Smaller
+  writes stay statements, because a load's table and transaction cost more than they save.
+  - `DATA_SILO_LOAD_REDIRECT` picks the backend address the frontend redirects to (public, private, or the
+    engine's default).
+  - One load carries at most 100,000 rows.
+- **Measured** on the laptop's test engine (one backend in a 4 GB container), 50,000 rows, both paths
+  ending with the same counts and values:
+
+  | Write | Statements | Bulk load |
+  |---|---|---|
+  | New current rows (30 columns) | 65.9 s | 2.2 s |
+  | The same rows changed | 65.5 s | 2.1 s |
+  | History rows | 7.9 s | 1.45 s |
+
+  Real hardware is not measured.
+- **Found on the way:**
+  - *ENG-683:* text read back from the engine turned any character outside the Basic Multilingual Plane
+    (an emoji) into four replacement characters. The engine labels text columns MySQL's three-byte utf8
+    (charset 33), and the client decoded that as CESU-8. Text columns are now read as UTF-8. Stored bytes
+    were always right.
+  - *ENG-684:* the engine keeps JSON text that is not JSON as a null. A statement's cast gives SQL NULL,
+    and text starting with `n` parses as JSON null on either path. BigQuery refuses such text, so Silo now
+    checks JSON text before either path sends it.
+- **Test environment:** with the engine's default memory allocator settings, the backend's allocator held
+  1.5 GB at rest in per-thread caches, and the backend refused every query after a few loads. The test
+  container now runs without per-thread caches, returns freed pages within a second, and has a 5% page
+  cache. It idles at 1.6 GB and peaked at 2.7 GB of its 3.2 GB limit during the timing run. A real
+  backend keeps the defaults.
+- **Not done:** loading from files and object storage for customers (stages, COPY, matrix row 13); HTTPS
+  loads on a real install.
+- **Checks:**
+  - Store tests on the engine: 27 of 27.
+    - The statement path and the bulk path write the same rows into two databases and read back the same
+      values, emoji included.
+    - Loads span several pieces.
+    - Staging tables are gone afterwards.
+    - A bad value fails the whole load.
+    - A staging table outside the organisation's vault is removed and refused.
+  - Pure tests: the line encoding, and a name a load cannot carry refused before anything is sent.
+  - End-to-end Warehouse test with every write a bulk load (`DATA_SILO_BULK_ROWS=1`), run as the
+    organisation's own engine user: 9 of 9. The backend logged the loads in the organisation's database.
+  - Related set (Warehouse, Siloes, billing, metering, architecture, config, contracts, models): 240 of 241.
+    The one failure was the architecture rule against `.join()` in the generator. The line encoding (data,
+    not SQL) moved into the store, and the architecture tests (22 of 22) and store tests (27 of 27) passed
+    when rerun.
+
 ## 3. Proposed architecture
 
 - **Tenancy.**
@@ -398,7 +475,7 @@ this.
 Each row's *Doris 4.x* column states what Doris's documentation says, corrected where the running
 instance disagreed. *Silo's part* is what Silo builds for the row. A row probed on 20 December has
 worked once by hand on the trial instance. It is *tested* only once an automated test runs it
-against a real instance; no row is tested yet.
+against a real instance. Only part of row 13 (Stream Load) is tested so far.
 
 | # | Snowflake capability | Doris 4.x | Silo's part | Tested |
 |---|---|---|---|---|
@@ -414,7 +491,7 @@ against a real instance; no row is tested yet.
 | 10 | Streams (table change data) | Table Stream in preview only | Silo records the changes it writes (it already keeps history and change ledgers); Doris streams once GA | no |
 | 11 | Tasks | CREATE JOB scheduler | Or Silo's schedules, for governance | probed 20 Dec: create and drop |
 | 12 | Materialised views; dynamic tables | Async MVs with transparent rewrite and partition-incremental refresh; sync MVs | — | probed 20 Dec: async MV built, chosen by the planner |
-| 13 | Stages, COPY INTO, Snowpipe | Stream Load, S3 and broker loads, S3 table function, Routine Load (Kafka), group commit | Import and the loaders feed it; a load screen for customers | no |
+| 13 | Stages, COPY INTO, Snowpipe | Stream Load, S3 and broker loads, S3 table function, Routine Load (Kafka), group commit | Import and the loaders feed it; a load screen for customers | Stream Load only, tested 20 Dec: Silo's own bulk writes (ENG-679); customer loads no |
 | 14 | External and Iceberg tables | Catalogs: Iceberg (REST, HMS, Glue, S3 Tables, JDBC, DLF, Hadoop), Hive, Paimon, Hudi (read), JDBC, Lance | — | no |
 | 15 | UDFs, UDTFs, stored procedures | Java UDF/UDAF/UDTF; Python UDF (4.2, needs a conda or venv environment on every backend); no stored procedures | Procedures as Silo pipelines and Actions; a Python environment in Silo's images | probed 20 Dec: Python UDF needs the environment |
 | 16 | Row access policies | CREATE ROW POLICY (not on the system user) | Silo's policy compiled into its queries; engine policies for direct SQL | probed 20 Dec: policy and privileges held for an ordinary user |

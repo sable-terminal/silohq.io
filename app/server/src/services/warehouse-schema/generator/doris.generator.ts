@@ -23,6 +23,7 @@
 // rows with QUALIFY row_number() over the same order.
 
 import type { DorisStatement } from '../../../infra/doris.infra.ts';
+import { AppError } from '../../../utils/errors.util.ts';
 import { ident, literal, render, sql, type SqlFragment } from '../../../utils/sqlBuilder.util.ts';
 import {
   FIRST_OBSERVED_COLUMN, HASHES_COLUMN, HISTORY_COLUMNS, ID_COLUMN, LEDGER_COLUMNS, LEDGER_TABLE, LINK_COLUMNS,
@@ -94,6 +95,20 @@ function timestampText(value: unknown): string {
   return `${iso.slice(0, 10)} ${iso.slice(11, 19)}.${iso.slice(20, 23)}000`;
 }
 
+/**
+ * JSON text, checked: the engine would keep text that is not JSON as a null (a statement's cast gives
+ * SQL NULL; text starting with n parses as JSON null on either path), where BigQuery refuses it
+ * (ENG-684, checked on 4.2.0, 20 December 2026). The value is never in the error.
+ */
+function jsonText(value: string): string {
+  try {
+    JSON.parse(value);
+  } catch {
+    throw new AppError('validation', 'a value for a JSON column of a Data Silo is not JSON', { code: 'data_silo.invalid' });
+  }
+  return value;
+}
+
 /** A value as the service bound it for BigQuery (sync.service.ts), as the engine takes it. */
 export function bindValue(value: unknown, type: ColumnType): unknown {
   if (value === null || value === undefined) return null;
@@ -104,7 +119,7 @@ export function bindValue(value: unknown, type: ColumnType): unknown {
     case 'BOOL': return value === true || value === 'true' || value === 1;
     case 'DATE': return String(value).slice(0, 10);
     case 'TIMESTAMP': return timestampText(value);
-    case 'JSON': return typeof value === 'string' ? value : JSON.stringify(value);
+    case 'JSON': return typeof value === 'string' ? jsonText(value) : JSON.stringify(value);
     case 'ARRAY<STRING>': return JSON.stringify(value);
   }
 }
@@ -366,23 +381,6 @@ export function createStage(ref: DorisRef, name: string, columns: readonly Colum
   return statement(sql`create table ${table(ref, name)} (${sql.join(defs, sql`, `)}) duplicate key(${key}) distributed by hash(${key}) buckets auto`);
 }
 
-/**
- * Rows as a bulk load carries them: one JSON object per line, each value as the engine reads it for its
- * column, matching the cast a statement binds it with (checked value by value on 4.2.0, 20 December
- * 2026). Text, numbers, dates and times go as JSON strings for the engine to read as the column's type;
- * a JSON value goes as its text, which the engine parses (a JSON string as an object would be read as
- * the string's content). JSON.stringify escapes every line break, so a value never starts a line.
- */
-export function loadLines(columns: readonly Column[], rows: readonly Record<string, unknown>[]): string {
-  const keys = columns.map((c) => `${JSON.stringify(c.name)}:`);
-  return rows.map((row) => `{${columns.map((c, i) => keys[i] + loadValue(bindValue(row[c.name], c.type), c.type)).join(',')}}`).join('\n');
-}
-
-function loadValue(value: unknown, type: ColumnType): string {
-  if (value === null || value === undefined) return 'null';
-  if (type === 'BOOL') return value === true ? 'true' : 'false';
-  return JSON.stringify(String(value));
-}
 
 /** Receipt purge (48.2): one value column of the ledger cleared on the rows of these receipts. */
 export function clearLedgerValues(ref: DorisRef, column: 'prior_values' | 'new_values', receiptIds: readonly string[]): DorisStatement {

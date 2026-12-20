@@ -7,10 +7,10 @@
 import assert from 'node:assert/strict';
 import { createConnection } from 'node:net';
 import { after, before, describe, test } from 'node:test';
-import { createDataSiloEngine, createDorisAdapter, derivedPassword, type DorisAdapter } from '../../src/infra/doris.infra.ts';
+import { createDataSiloEngine, createDorisAdapter, derivedPassword, streamLoad, type DorisAdapter, type DorisLoad } from '../../src/infra/doris.infra.ts';
 import mysql from 'mysql2/promise';
 import {
-  dataSiloStore, decimalDigits, ensureEngineGuards, ensureOrganisationAccess, isoTimestamp, jsonOf, removeOrganisationAccess, vaultOf,
+  dataSiloStore, decimalDigits, ensureEngineGuards, ensureOrganisationAccess, isoTimestamp, jsonOf, loadLines, removeOrganisationAccess, vaultOf,
 } from '../../src/services/warehouse-schema/dataSiloStore.service.ts';
 import { bindValue, createGuard } from '../../src/services/warehouse-schema/generator/doris.generator.ts';
 import {
@@ -21,6 +21,8 @@ import { createFakeBigQuery } from './warehouse.helper.ts';
 
 const HOST = '127.0.0.1';
 const PORT = Number(process.env['DATA_SILO_TEST_PORT'] ?? 59030);
+/** The frontend's HTTP port, for bulk loads; the backend registers 127.0.0.1:58040 as its public endpoint. */
+const HTTP_PORT = Number(process.env['DATA_SILO_TEST_HTTP_PORT'] ?? 58030);
 const S3 = process.env['DATA_SILO_TEST_S3'] ?? 'http://127.0.0.1:58333';
 
 const reachable = await new Promise<boolean>((resolve) => {
@@ -65,6 +67,24 @@ describe('values to and from the Data Silo, as BigQuery binds and renders them',
     assert.notEqual(a, derivedPassword('cell-secret-of-at-least-32-characters', 'ds_bbbb'));
     assert.match(a, /^[A-Za-z0-9_-]{32}$/);
   });
+  test('a bulk load carries one line per row, each value as the engine reads it for its column (ENG-679)', () => {
+    const columns: Column[] = [ID_COLUMN, { name: 'note', type: 'STRING' }, { name: 'doc', type: 'JSON' }, { name: 'on', type: 'BOOL' }, { name: 'n', type: 'NUMERIC' }];
+    const lines = loadLines(columns, [
+      { silo_object_id: 'a', note: 'two\nlines "quoted" ✓ 😀', doc: '"just a string"', on: true, n: 12.5 },
+      { silo_object_id: 'b', note: null, doc: '{"k":[1,2]}', on: false, n: null },
+    ]).split('\n');
+    assert.equal(lines.length, 2, 'a line break in a value never starts a line');
+    assert.deepEqual(JSON.parse(lines[0]!), { silo_object_id: 'a', note: 'two\nlines "quoted" ✓ 😀', doc: '"just a string"', on: true, n: '12.500000000' },
+      'a JSON value goes as its text, for the engine to parse as cast(? as JSON) does');
+    assert.deepEqual(JSON.parse(lines[1]!), { silo_object_id: 'b', note: null, doc: '{"k":[1,2]}', on: false, n: null });
+  });
+  test('a bulk load naming a table or column it cannot carry is refused before anything is sent (ENG-679)', async () => {
+    const options = { host: '127.0.0.1', port: 1, httpPort: 1, user: 'u', password: 'p' };
+    const load: DorisLoad = { database: 'ds_a', table: 'site', columns: ['silo_object_id'], lines: '{}', rows: 1 };
+    await assert.rejects(streamLoad(options, { ...load, table: 'site/../x' }), { code: 'data_silo.load_name' });
+    await assert.rejects(streamLoad(options, { ...load, columns: ['a,b'] }), { code: 'data_silo.load_name' });
+    await assert.rejects(streamLoad(options, { ...load, database: 'ds a' }), { code: 'data_silo.load_name' });
+  });
   test('the vault a table was made in is read from the engine\'s own text of it', () => {
     assert.equal(vaultOf('PROPERTIES (\n"storage_vault_name" = "org_vault",\n"x" = "y")'), 'org_vault');
     assert.equal(vaultOf('PROPERTIES ("x" = "y")'), undefined);
@@ -76,6 +96,15 @@ describe('values to and from the Data Silo, as BigQuery binds and renders them',
 const VAULT = 'silo_test_vault';
 const OTHER_VAULT = 'silo_test_other_vault';
 const BUCKET = 'silo-data-silo-test';
+
+/** The two storage vaults the tests make tables in, made where missing. */
+async function ensureVaults(doris: DorisAdapter): Promise<void> {
+  await fetch(`${S3}/${BUCKET}`, { method: 'PUT' });
+  for (const [vault, prefix] of [[VAULT, 'org'], [OTHER_VAULT, 'other']] as const) {
+    await doris.run({ text: `create storage vault if not exists ${vault} properties ("type" = "S3", "s3.endpoint" = "http://s3:8333", "s3.region" = "us-east-1",
+      "s3.bucket" = "${BUCKET}", "s3.root.path" = "${prefix}", "s3.access_key" = "local", "s3.secret_key" = "local", "provider" = "S3", "use_path_style" = "true")`, values: [] });
+  }
+}
 
 const CURRENT: Column[] = [
   ID_COLUMN,
@@ -129,11 +158,7 @@ describe('a Warehouse kept in a Data Silo, on the engine (ENG-672)', { skip: rea
 
   before(async () => {
     doris = createDorisAdapter({ host: HOST, port: PORT, user: 'root', password: '' });
-    await fetch(`${S3}/${BUCKET}`, { method: 'PUT' });
-    for (const [vault, prefix] of [[VAULT, 'org'], [OTHER_VAULT, 'other']] as const) {
-      await doris.run({ text: `create storage vault if not exists ${vault} properties ("type" = "S3", "s3.endpoint" = "http://s3:8333", "s3.region" = "us-east-1",
-        "s3.bucket" = "${BUCKET}", "s3.root.path" = "${prefix}", "s3.access_key" = "local", "s3.secret_key" = "local", "provider" = "S3", "use_path_style" = "true")`, values: [] });
-    }
+    await ensureVaults(doris);
     database = `silo_test_${Date.now()}`;
     await doris.run({ text: `create database ${database} properties ("storage_vault_name" = "${VAULT}")`, values: [] });
     silo = dataSiloStore(doris, { database, vault: VAULT });
@@ -356,5 +381,149 @@ describe('a Warehouse kept in a Data Silo, on the engine (ENG-672)', { skip: rea
   test('purging drops every table Silo made in the organisation\'s database', async () => {
     assert.equal(await silo.dropAll(), 5);
     assert.equal(await silo.columns('site'), undefined);
+  });
+});
+
+// ----------------------------------------------------------------------------- bulk loads (ENG-679)
+
+describe('bulk loads into a Data Silo give the same rows as statements (ENG-679, ENG-683)', { skip: reachable ? false : `no Data Silo engine on ${HOST}:${PORT} (npm run datasilo:up)` }, () => {
+  let doris: DorisAdapter;
+  let loader: DorisAdapter;
+  let plainRef: { database: string; vault: string };
+  let bulkRef: { database: string; vault: string };
+  /** Statements only: the adapter has no HTTP port. */
+  let plain: WarehouseStore;
+  /** Every write a bulk load, three rows to a load, so each spans several. */
+  let fast: WarehouseStore;
+  const loads: string[] = [];
+
+  const glyphs = 'Café ✓ 日本 😀 𠀀';
+  const SITES_AND_GLYPHS = [...SITES, site('s5', glyphs, 'east', '0.000000001')];
+
+  before(async () => {
+    doris = createDorisAdapter({ host: HOST, port: PORT, user: 'root', password: '' });
+    await ensureVaults(doris);
+    const real = createDorisAdapter({ host: HOST, port: PORT, user: 'root', password: '', httpPort: HTTP_PORT, loadRedirect: 'public' });
+    loader = { run: (s, o) => real.run(s, o), load: async (r) => { loads.push(r.table); await real.load!(r); }, close: () => real.close() };
+    const base = `silo_bulk_${Date.now()}`;
+    plainRef = { database: `${base}_plain`, vault: VAULT };
+    bulkRef = { database: `${base}_bulk`, vault: VAULT };
+    for (const ref of [plainRef, bulkRef]) await doris.run({ text: `create database ${ref.database} properties ("storage_vault_name" = "${VAULT}")`, values: [] });
+    plain = dataSiloStore(doris, plainRef);
+    fast = dataSiloStore(loader, bulkRef, { bulkRows: 1, rowsPerLoad: 3 });
+    for (const store of [plain, fast]) {
+      await store.createTable('site', CURRENT);
+      await store.createTable('site__history', HISTORY_COLUMNS);
+      await store.createTable('site__asset', LINK_COLUMNS);
+      await store.createTable(LEDGER_TABLE, LEDGER_COLUMNS);
+    }
+  });
+  after(async () => {
+    for (const ref of [plainRef, bulkRef]) if (ref !== undefined) await doris.run({ text: `drop database if exists ${ref.database} force`, values: [] });
+    await doris?.close();
+    await loader?.close();
+  });
+
+  const both = async <T>(op: (s: WarehouseStore) => Promise<T>): Promise<[T, T]> => [await op(plain), await op(fast)];
+  const tablesIn = async (ref: { database: string }) => (await doris.run({ text: `show tables from ${ref.database}`, values: [] })).rows.map((r) => String(Object.values(r)[0]));
+
+  test('text outside the Basic Multilingual Plane reads back as it was written, by either path (ENG-683)', async () => {
+    await both((s) => s.mergeCurrent('site', CURRENT, SITES_AND_GLYPHS));
+    const [a, b] = await both((s) => s.readCurrent('site', ['name'], ['s5']));
+    assert.equal(a.rows[0]!['name'], JSON.stringify(glyphs));
+    assert.equal(b.rows[0]!['name'], JSON.stringify(glyphs));
+  });
+
+  test('current rows merged through a staging table keep the statement path\'s rules: the first observation kept, columns not named left', async () => {
+    loads.length = 0;
+    const later = [
+      { silo_object_id: 's1', name: 'Alpha renamed', _first_observed_at: '2030-01-01T00:00:00.000Z' },
+      { silo_object_id: 's9', name: 'New one', _first_observed_at: '2030-01-01T00:00:00.000Z' },
+    ];
+    await both((s) => s.mergeCurrent('site', [ID_COLUMN, { name: 'name', type: 'STRING' }, FIRST_OBSERVED_COLUMN], later));
+    assert.equal(loads.length, 1);
+    assert.match(loads[0]!, /^silo_stage_[0-9a-f]{16}$/, 'merged through a staging table');
+    const ids = ['s1', 's2', 's3', 's4', 's5', 's9'];
+    const columns = ['name', 'region', 'amount', 'active', 'opened', 'seen', 'doc', '_connection_ids', '_first_observed_at'];
+    const [a, b] = await both((s) => s.readCurrent('site', columns, ids));
+    assert.deepEqual(byId(a.rows), byId(b.rows), 'the same rows, value for value');
+    const s1 = b.rows.find((r) => r['silo_object_id'] === 's1')!;
+    assert.equal(s1['name'], '"Alpha renamed"');
+    assert.equal(s1['region'], '"north"', 'a column the write did not name is left');
+    assert.equal(s1['_first_observed_at'], '"2026-01-01T00:00:00Z"', 'the first observation is kept');
+    assert.equal(b.rows.find((r) => r['silo_object_id'] === 's9')!['_first_observed_at'], '"2030-01-01T00:00:00Z"');
+    assert.deepEqual((await tablesIn(bulkRef)).filter((t) => t.startsWith('silo_stage_')), [], 'the staging table is gone');
+  });
+
+  test('history and links are appended by bulk loads, a load per three rows, and read back as the statement path\'s', async () => {
+    loads.length = 0;
+    const change = (id: string, property: string, previous: string | null, next: string, at: string) => ({
+      silo_object_id: id, property, previous_value: previous, new_value: next, observed_at: at, connection_ids: ['c1'], _ontology_version: 'o1',
+    });
+    const history = [
+      change('s1', 'name', '"Alpha"', '"Alpha 2"', '2026-01-10T00:00:00.000Z'),
+      change('s1', 'name', '"Alpha 2"', '"Alpha renamed"', '2026-02-10T00:00:00.123456Z'),
+      change('s2', 'amount', '3.1', '4', '2026-01-20T00:00:00.000Z'),
+      change('s2', 'name', null, '"Beta"', '2025-12-01T00:00:00.000Z'),
+      change('s5', 'name', '"x"', JSON.stringify(glyphs), '2026-01-21T00:00:00.000Z'),
+    ];
+    await both((s) => s.insertHistory('site__history', history));
+    assert.deepEqual(loads, ['site__history', 'site__history'], 'five rows, three to a load');
+    const [a, b] = await both((s) => s.changesBetween('site__history', ['name', 'amount'], '2025-01-01T00:00:00.000Z', '2027-01-01T00:00:00.000Z', ['s1', 's2', 's5'], 10));
+    assert.deepEqual(a, b);
+    assert.equal(b.length, 5);
+    const links = [['s1', 'a1'], ['s1', 'a2'], ['s2', 'a2'], ['s3', 'a3']].map(([from, to]) => ({ from_object_id: from, to_object_id: to, ...lineage }));
+    await both((s) => s.replaceLinks('site__asset', links, 2));
+    await both((s) => s.replaceLinks('site__asset', links, 2));
+    const [n1, n2] = await both((s) => s.countRows('site__asset'));
+    assert.equal(n1.n, 4, 'replaced, not added to');
+    assert.equal(n2.n, 4);
+  });
+
+  test('the Action ledger takes each row once through a staging table, and says how many it added', async () => {
+    const entry = (id: string) => ({
+      ledger_id: id, organisation_id: 'org', mutation_id: `m-${id}`, receipt_id: `r-${id}`, commit_id: null, action_type: 'edit', generic_edit: true,
+      risk_class: 'low', object_type: 'site', object_id: 's1', connection_id: 'c1', operation: 'update', fields: ['name'],
+      prior_values: '{"name":"Alpha"}', new_values: '{"name":"Alpha renamed"}', proposer: 'p1', approvers: [], self_approved: false,
+      origin: 'person', outcome: 'succeeded', reverts_mutation_id: null, proposed_at: null, executed_at: '2026-02-10T00:00:00.000Z', _marking_ids: [],
+    });
+    const [a1, b1] = await both((s) => s.mergeLedger(['l1', 'l2', 'l3', 'l4'].map(entry)));
+    assert.equal(a1, 4);
+    assert.equal(b1, 4);
+    const [a2, b2] = await both((s) => s.mergeLedger(['l1', 'l5'].map(entry)));
+    assert.equal(a2, 1, 'l1 was there already');
+    assert.equal(b2, 1);
+  });
+
+  test('JSON text that is not JSON is refused before either path sends it, where the engine would keep a null (ENG-684)', async () => {
+    const row = (doc: string) => ({ silo_object_id: 's2', doc, doc__disputed: false, doc__sources: 1, _first_observed_at: '2026-01-01T00:00:00.000Z' });
+    const columns = [ID_COLUMN, ...propertyColumns('doc', 'JSON'), FIRST_OBSERVED_COLUMN];
+    for (const text of ['not json', 'nul', 'hello', '{broken', 'true x']) {
+      await assert.rejects(plain.mergeCurrent('site', columns, [row(text)]), { code: 'data_silo.invalid' }, `statements refuse ${text}`);
+      await assert.rejects(fast.mergeCurrent('site', columns, [row(text)]), { code: 'data_silo.invalid' }, `bulk refuses ${text}`);
+    }
+    const [a, b] = await both((s) => s.readCurrent('site', ['doc'], ['s2']));
+    assert.deepEqual(a.rows, b.rows);
+    assert.equal(b.rows[0]!['doc'], '{"floors":3,"note":"has \\"quotes\\""}', 'the row as it was');
+    assert.deepEqual((await tablesIn(bulkRef)).filter((t) => t.startsWith('silo_stage_')), [], 'no staging table stays');
+  });
+
+  test('a value the engine cannot read as its column\'s type fails the whole load: nothing lands and no staging table stays', async () => {
+    const before = (await fast.countRows('site__history')).n;
+    const good = { silo_object_id: 's1', property: 'name', previous_value: null, new_value: '"fine"', observed_at: '2026-03-01T00:00:00.000Z', connection_ids: ['c1'], _ontology_version: 'o1' };
+    const bad = { ...good, observed_at: 'yesterday' };
+    await assert.rejects(fast.insertHistory('site__history', [good, bad]), { code: 'data_silo.invalid' });
+    assert.equal((await fast.countRows('site__history')).n, before, 'not even the good row');
+    await assert.rejects(fast.mergeCurrent('site', [ID_COLUMN, ...propertyColumns('opened', 'DATE'), FIRST_OBSERVED_COLUMN],
+      [{ silo_object_id: 's1', opened: '2026-13-45', opened__disputed: false, opened__sources: 1, _first_observed_at: '2026-01-01T00:00:00.000Z' }]), { code: 'data_silo.invalid' });
+    const [row] = (await fast.readCurrent('site', ['opened'], ['s1'])).rows;
+    assert.equal(row!['opened'], '"2025-06-30"', 'the row as it was');
+    assert.deepEqual((await tablesIn(bulkRef)).filter((t) => t.startsWith('silo_stage_')), []);
+  });
+
+  test('a staging table the engine would keep outside the organisation\'s vault is removed and refused', async () => {
+    const wrong = dataSiloStore(loader, { database: bulkRef.database, vault: OTHER_VAULT }, { bulkRows: 1 });
+    await assert.rejects(wrong.mergeCurrent('site', CURRENT, SITES.slice(0, 1)), { code: 'data_silo.wrong_vault' });
+    assert.deepEqual((await tablesIn(bulkRef)).filter((t) => t.startsWith('silo_stage_')), []);
   });
 });

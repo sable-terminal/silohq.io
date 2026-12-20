@@ -51,6 +51,8 @@ const DATA_SILO = {
   DATA_SILO_VAULT_ACCESS_KEY: 'local', DATA_SILO_VAULT_SECRET_KEY: 'local', DATA_SILO_USER_KEY: 'local-only-key-for-the-data-silo-users-0001',
   // ENG-677: the meter's windows, a second long here.
   DATA_SILO_METERING_INTERVAL_SECONDS: '1',
+  // ENG-679: every write a bulk load, from one row, through the frontend's HTTP port to the backend's public endpoint.
+  DATA_SILO_HTTP_PORT: process.env['DATA_SILO_TEST_HTTP_PORT'] ?? '58030', DATA_SILO_LOAD_REDIRECT: 'public', DATA_SILO_BULK_ROWS: '1',
 };
 
 let wb: WritebackCell;

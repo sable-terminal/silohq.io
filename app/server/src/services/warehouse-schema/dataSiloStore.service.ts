@@ -33,7 +33,7 @@ import { AppError, isAppError } from '../../utils/errors.util.ts';
 import {
   addColumns, aggregateCurrent, alterGuard, alterWorkloadGroup, changesAfter, changesBetween, clearLedgerValues, columnTypeOf, countHistoryBefore, countRows,
   createGuard, createStage, createTable, createUser, createWorkloadGroup, dropUser, dropWorkloadGroup, ENGINE_GUARDS, grantComputeGroup, grantDatabase, grantVault,
-  grantWorkloadGroup, loadLines, mergeCurrentFrom, mergeLedgerFrom, setDefaultWorkloadGroup, setUserPassword, showTablets,
+  bindValue, grantWorkloadGroup, mergeCurrentFrom, mergeLedgerFrom, setDefaultWorkloadGroup, setUserPassword, showTablets,
   deleteHistoryBefore, dropColumns, dropTable, insertRows, listTables, mergeCurrent, mergeLedger, presentKeys, readAsOfCurrent, readCurrent,
   showCreateTable, tableColumns, truncateTable, type DorisRef,
 } from './generator/doris.generator.ts';
@@ -68,6 +68,28 @@ const ROWS_PER_LOAD = 100_000;
 const STAGE_VISIBLE_MS = 30_000;
 /** A staging table's name: never a Warehouse table's (those are object types' and links' names). */
 const STAGE_PREFIX = 'silo_stage_';
+
+// ----------------------------------------------------------------------------- values loaded (ENG-679)
+
+/**
+ * Rows as a bulk load carries them: one JSON object per line, each value as the generator binds it
+ * (bindValue) and as the engine then reads it for its column, matching the cast a statement binds it
+ * with (checked value by value on 4.2.0, 20 December 2026). Text, numbers, dates and times go as JSON
+ * strings for the engine to read as the column's type; a JSON value goes as its text, which the engine
+ * parses (a JSON string as an object would be read as the string's content). JSON.stringify escapes
+ * every line break, so a value never starts a line. Lines of data, not SQL: the generator renders the
+ * statements.
+ */
+export function loadLines(columns: readonly Column[], rows: readonly Record<string, unknown>[]): string {
+  const keys = columns.map((c) => `${JSON.stringify(c.name)}:`);
+  return rows.map((row) => `{${columns.map((c, i) => `${keys[i]}${loadValue(bindValue(row[c.name], c.type), c.type)}`).join(',')}}`).join('\n');
+}
+
+function loadValue(value: unknown, type: ColumnType): string {
+  if (value === null || value === undefined) return 'null';
+  if (type === 'BOOL') return value === true ? 'true' : 'false';
+  return JSON.stringify(String(value));
+}
 
 // ----------------------------------------------------------------------------- values read back
 

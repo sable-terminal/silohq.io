@@ -308,7 +308,10 @@ services:
     # It registers itself before the image's script does, with its compute group and a public endpoint on this
     # machine, so a Stream Load the frontend redirects reaches it from here (a backend cannot be modified later in
     # this mode; the image's script then finds it registered).
-    entrypoint: ["bash", "-c", "c=/opt/apache-doris/be/conf/be.conf; grep -q '^deploy_mode' $$c || { sed -i 's/-Xmx2048m/-Xmx512m/' $$c; printf 'mem_limit = 3300M\\ndeploy_mode = cloud\\nfile_cache_path = [{\"path\":\"/opt/apache-doris/be/file_cache\",\"total_size\":2147483648}]\\n' >> $$c; }; until mysql -uroot -h172.29.82.5 -P9030 -e 'select 1' >/dev/null 2>&1; do sleep 2; done; mysql -uroot -h172.29.82.5 -P9030 -e \"ALTER SYSTEM ADD BACKEND '172.29.82.6:9050' PROPERTIES ('tag.compute_group_name' = 'default_compute_group', 'tag.public_endpoint' = '127.0.0.1:58040')\" 2>/dev/null || true; exec bash entry_point.sh"]
+    # In this small container its memory allocator keeps no per-thread caches and returns freed pages within a
+    # second, and its page cache is 5%: with the engine's defaults the allocator alone held 1.5 GB at rest and
+    # the backend refused every query after a few bulk loads (20 December 2026). A real backend keeps the defaults.
+    entrypoint: ["bash", "-c", "c=/opt/apache-doris/be/conf/be.conf; grep -q '^deploy_mode' $$c || { sed -i 's/-Xmx2048m/-Xmx512m/' $$c; printf 'mem_limit = 3300M\\ndeploy_mode = cloud\\nfile_cache_path = [{\"path\":\"/opt/apache-doris/be/file_cache\",\"total_size\":2147483648}]\\n' >> $$c; }; grep -q 'tcache:false' $$c || { sed -i 's/percpu_arena:percpu,/percpu_arena:disabled,narenas:4,tcache:false,/; s/muzzy_decay_ms:5000,dirty_decay_ms:5000/muzzy_decay_ms:0,dirty_decay_ms:1000/' $$c; printf 'storage_page_cache_limit = 5%%\\n' >> $$c; }; until mysql -uroot -h172.29.82.5 -P9030 -e 'select 1' >/dev/null 2>&1; do sleep 2; done; mysql -uroot -h172.29.82.5 -P9030 -e \"ALTER SYSTEM ADD BACKEND '172.29.82.6:9050' PROPERTIES ('tag.compute_group_name' = 'default_compute_group', 'tag.public_endpoint' = '127.0.0.1:58040')\" 2>/dev/null || true; exec bash entry_point.sh"]
     volumes:
       - datasilo-be:/opt/apache-doris/be/file_cache
     # Stream Load (ENG-679): the backend's HTTP port. The tests give the backend this address as its public
