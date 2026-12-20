@@ -76,12 +76,24 @@ const nanos = (pounds: string): bigint => {
  * What the call costs at the route's prices, in pounds to eight decimals: its tokens, or its
  * minutes of audio for a transcription route; null where the route names no price (pure).
  */
+/**
+ * ENG-663: the input's cost: what was read from or written to the route's cache at its cache prices where the route names
+ * them, everything else (and cached input on a route that names none) at its input price (pure).
+ */
+function inputCost(pricing: { inputPerMillion: string; cacheReadPerMillion?: string | undefined; cacheWritePerMillion?: string | undefined }, usage: ModelUsage): bigint {
+  const read = pricing.cacheReadPerMillion === undefined ? 0 : Math.min(usage.cacheReadTokens ?? 0, usage.inputTokens);
+  const written = pricing.cacheWritePerMillion === undefined ? 0 : Math.min(usage.cacheWriteTokens ?? 0, usage.inputTokens - read);
+  return nanos(pricing.inputPerMillion) * BigInt(usage.inputTokens - read - written)
+    + (read === 0 ? 0n : nanos(pricing.cacheReadPerMillion!) * BigInt(read))
+    + (written === 0 ? 0n : nanos(pricing.cacheWritePerMillion!) * BigInt(written));
+}
+
 export function costOf(pricing: ModelRoute['pricing'], usage: ModelUsage, audioMs = 0): string | null {
   if (pricing === undefined) return null;
   // Both in hundred-millionths of a pound times a million (tokens) or times 60,000 ms (audio).
   const value = 'perAudioMinute' in pricing
     ? (nanos(pricing.perAudioMinute) * BigInt(Math.max(0, Math.round(audioMs))) + 30_000n) / 60_000n
-    : (nanos(pricing.inputPerMillion) * BigInt(usage.inputTokens) + nanos(pricing.outputPerMillion) * BigInt(usage.outputTokens + usage.thinkingTokens) + 500_000n) / 1_000_000n;
+    : (inputCost(pricing, usage) + nanos(pricing.outputPerMillion) * BigInt(usage.outputTokens + usage.thinkingTokens) + 500_000n) / 1_000_000n;
   return `${value / 100_000_000n}.${(value % 100_000_000n).toString().padStart(8, '0')}`;
 }
 
@@ -102,6 +114,8 @@ export async function recordCall(databases: Databases, record: CallRecord): Prom
       inputTokens: usage.inputTokens,
       outputTokens: usage.outputTokens,
       thinkingTokens: usage.thinkingTokens,
+      cacheReadTokens: Math.min(usage.cacheReadTokens ?? 0, usage.inputTokens),
+      cacheWriteTokens: Math.min(usage.cacheWriteTokens ?? 0, Math.max(0, usage.inputTokens - Math.min(usage.cacheReadTokens ?? 0, usage.inputTokens))),
       promptHash: record.promptHash,
       outcome: record.outcome,
       refusalCategory: record.refusalCategory ?? null,

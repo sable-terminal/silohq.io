@@ -3472,6 +3472,9 @@ create table platform.model_calls (
   input_tokens     integer not null check (input_tokens >= 0),
   output_tokens    integer not null check (output_tokens >= 0),
   thinking_tokens  integer not null default 0 check (thinking_tokens >= 0),
+  -- ENG-663: of input_tokens, those read from the route's prompt cache and those written to it.
+  cache_read_tokens  integer not null default 0 check (cache_read_tokens >= 0),
+  cache_write_tokens integer not null default 0 check (cache_write_tokens >= 0),
   prompt_hash      bytea not null check (octet_length(prompt_hash) = 32),
   outcome          text not null check (outcome in ('ok', 'refused', 'error')),
   refusal_category text check (refusal_category in ('redaction_match', 'record_value_field', 'concurrency_bound',
@@ -3483,12 +3486,15 @@ create table platform.model_calls (
   primary key (id, occurred_at),
   unique (organisation_id, call_id, occurred_at),
   check ((outcome = 'refused') = (refusal_category is not null)),
-  check ((request_type = 'transcription') = (audio_ms is not null))
+  check ((request_type = 'transcription') = (audio_ms is not null)),
+  check (cache_read_tokens + cache_write_tokens <= input_tokens)
 ) partition by range (occurred_at);
+comment on column platform.model_calls.input_tokens is
+  'Every input token, cached or not: cache_read_tokens and cache_write_tokens are parts of it (ENG-663).';
 comment on column platform.model_calls.engagement_id is
   'AI FDE engagement, for reconciling provider cost per task. No foreign key: ledger.';
 comment on column platform.model_calls.provider_cost is
-  'Pounds the provider charges for the call at its route''s prices (input, and output with thinking, per million tokens; a transcription per minute of audio); null where the route names no price.';
+  'Pounds the provider charges for the call at its route''s prices (input, and output with thinking, per million tokens, cached input at the route''s cache prices where it names them; a transcription per minute of audio); null where the route names no price.';
 create index model_calls_by_correlation on platform.model_calls (organisation_id, correlation_id);
 create index model_calls_list on platform.model_calls (organisation_id, occurred_at desc);
 create index model_calls_by_engagement on platform.model_calls (organisation_id, engagement_id, occurred_at)

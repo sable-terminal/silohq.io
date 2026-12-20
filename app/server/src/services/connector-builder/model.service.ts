@@ -65,6 +65,25 @@ const FEEDBACK_BYTES = 60_000;
 const bytesOf = (p: Page): number => Buffer.byteLength(p.text, 'utf8') + Buffer.byteLength(p.title, 'utf8');
 
 /** Pages in order up to a number of bytes: the last that does not fit cut to what does, the rest left out. */
+/**
+ * ENG-663: how many of the leading pages fit whole within the budget (pure): those every round of a step sends unchanged,
+ * whatever its correction's notes take of the rest (at most FEEDBACK_BYTES), so the route may cache them.
+ */
+export function wholeWithin(pages: readonly Page[], budget: number): number {
+  let left = budget;
+  let n = 0;
+  for (const p of pages) {
+    const size = bytesOf(p);
+    if (size > left) break;
+    left -= size;
+    n += 1;
+  }
+  return n;
+}
+
+/** ENG-663: the cache hint for a step whose rounds resend its first `stable` pages: none where none are whole. */
+const repeated = (stable: number) => (stable > 0 ? { cache: { documentationPages: Math.min(stable, 100) } } : {});
+
 export function within(pages: readonly Page[], budget: number): Page[] {
   const out: Page[] = [];
   let left = budget;
@@ -103,6 +122,8 @@ export async function writeManifest(services: ServiceClient, call: Call, input: 
     ...pagesOf(input.feedback.heading, input.feedback.found.join('\n')),
   ], FEEDBACK_BYTES);
   const documentation = within(input.documentation.slice(0, MAX_PAGES), REQUEST_TEXT_BYTES - feedback.reduce((n, p) => n + bytesOf(p), 0));
+  // ENG-663: the pages every correction round resends unchanged, ahead of its notes, cached between rounds.
+  const stable = wholeWithin(input.documentation.slice(0, MAX_PAGES), REQUEST_TEXT_BYTES - FEEDBACK_BYTES);
   const question = input.feedback === undefined
     ? `Write the manifest for ${input.system.slice(0, 200)}.`
     : `Correct the manifest you wrote for ${input.system.slice(0, 200)}: ${input.feedback.heading.toLowerCase()} is given.`;
@@ -114,6 +135,7 @@ export async function writeManifest(services: ServiceClient, call: Call, input: 
       question,
       // No bound of its own: a manifest is as long as the system needs, up to the route's.
       output: outputSpec('connector_manifest', writtenSchema),
+      ...repeated(stable),
     },
   }, { ...call, timeoutMs: 240_000 });
   const parsed = parseOutput(writtenSchema, result.output);
@@ -144,6 +166,8 @@ export async function writeGuide(services: ServiceClient, call: Call, input: {
     body: {
       role: 'connector_generation',
       instructions: GUIDE_INSTRUCTIONS,
+      // ENG-663: asked once; a cache write would cost more than reading it uncached.
+      cache: 'none',
       vocabulary: { documentation: within([...pagesOf('What the connector needs', input.signsIn), ...input.documentation.slice(0, MAX_PAGES)], REQUEST_TEXT_BYTES).slice(0, 100) },
       question: `Write the steps outside Silo that a person takes at ${input.provider.slice(0, 200)} so that Silo can connect to ${input.system.slice(0, 200)}, from the setup pages given.`,
       output: outputSpec('connect_guide', guideSchema),
@@ -180,12 +204,14 @@ export async function writeProvision(services: ServiceClient, call: Call, input:
   const alongside = input.alongside === undefined || input.correction !== undefined ? [] : within(
     pagesOf(`Steps that set up another way of signing in, ${input.alongside.way.slice(0, 200)}, with the same tool`, input.alongside.steps), FEEDBACK_BYTES);
   const fed = [...correction, ...alongside];
+  const given = [...pagesOf('The way of signing in', input.way), ...input.documentation.slice(0, MAX_PAGES), ...listed];
   const result = await services.call(callModel, {
     body: {
       role: 'connector_generation',
       instructions: PROVISION_INSTRUCTIONS,
-      vocabulary: { documentation: [...within([...pagesOf('The way of signing in', input.way), ...input.documentation.slice(0, MAX_PAGES), ...listed],
-        REQUEST_TEXT_BYTES - fed.reduce((n, p) => n + bytesOf(p), 0)), ...fed].slice(0, 100) },
+      vocabulary: { documentation: [...within(given, REQUEST_TEXT_BYTES - fed.reduce((n, p) => n + bytesOf(p), 0)), ...fed].slice(0, 100) },
+      // ENG-663: the pages a correction resends unchanged, ahead of what happened, cached between rounds.
+      ...repeated(wholeWithin(given, REQUEST_TEXT_BYTES - FEEDBACK_BYTES)),
       question: input.correction !== undefined
         ? `Correct how Silo sets up this way of signing in to ${input.system.slice(0, 200)} at ${input.provider.slice(0, 200)} with its own command-line tool: what happened when Silo ran your steps is given.`
         : input.alongside !== undefined

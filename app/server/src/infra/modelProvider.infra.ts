@@ -24,9 +24,13 @@ import { AppError, isAppError } from '../utils/errors.util.ts';
 import type { TimedSegment, TimedWord } from '../utils/transcript.util.ts';
 
 export interface ModelUsage {
+  /** Every input token, cached or not (what plan limits count). */
   inputTokens: number;
   outputTokens: number;
   thinkingTokens: number;
+  /** ENG-663: of the input, the tokens read from the route's cache, and those written to it; 0 where it caches nothing. */
+  cacheReadTokens?: number | undefined;
+  cacheWriteTokens?: number | undefined;
 }
 
 export interface ModelRequest {
@@ -41,6 +45,11 @@ export interface ModelRequest {
   maxOutputTokens: number;
   /** How hard the model works on it, where the route takes an effort (Claude's); absent, the route's own. */
   effort?: 'low' | 'medium' | 'high' | undefined;
+  /**
+   * ENG-663: where the user text is cut into parts a route that caches marks for its cache (offsets; the parts joined are
+   * the text unchanged). Empty: nothing marked. Absent: the part before the question (D399).
+   */
+  cacheAt?: readonly number[] | undefined;
   /** The caller's request; the route's own timeout is added here. */
   signal: AbortSignal;
 }
@@ -93,6 +102,22 @@ export interface ModelProvider {
   transcribe(request: TranscribeRequest): Promise<TranscribeReply>;
 }
 
+
+/**
+ * ENG-663: the user text cut at the offsets given, each part but the last marked for Claude's cache (pure). The parts
+ * joined are the text unchanged; offsets outside it, or not increasing, are left out; at most four marks, Claude's limit.
+ */
+export function cacheParts(user: string, at: readonly number[]): { type: 'text'; text: string; cache_control?: { type: 'ephemeral' } }[] {
+  const cuts = [...new Set(at)].filter((x) => x > 0 && x < user.length).sort((a, b) => a - b).slice(0, 4);
+  const parts: { type: 'text'; text: string; cache_control?: { type: 'ephemeral' } }[] = [];
+  let from = 0;
+  for (const cut of cuts) {
+    parts.push({ type: 'text', text: user.slice(from, cut), cache_control: { type: 'ephemeral' } });
+    from = cut;
+  }
+  parts.push({ type: 'text', text: user.slice(from) });
+  return parts;
+}
 
 /**
  * The audio codecs each route kind is sent: Speech-to-Text decodes AAC in MP4, Opus in Ogg, FLAC,
@@ -420,12 +445,17 @@ function claudeProvider(route: ModelRoute, auth: Auth): ModelProvider {
       }
       // D399: what precedes the question (the vocabulary, the calendar) is the same from one question to the next for a reader:
       // cached by Claude (with the instructions before it), so a question is not read from the start each time.
-      const asked = request.user.lastIndexOf('\n\nQuestion:\n');
-      if (asked > 0) {
-        content.push({ type: 'text', text: request.user.slice(0, asked), cache_control: { type: 'ephemeral' } });
-        content.push({ type: 'text', text: request.user.slice(asked + 2) });
+      // ENG-663: or where the caller said a later call repeats it, or nowhere for a call sent once. The text is the same.
+      if (request.cacheAt !== undefined) {
+        content.push(...cacheParts(request.user, request.cacheAt));
       } else {
-        content.push({ type: 'text', text: request.user });
+        const asked = request.user.lastIndexOf('\n\nQuestion:\n');
+        if (asked > 0) {
+          content.push({ type: 'text', text: request.user.slice(0, asked), cache_control: { type: 'ephemeral' } });
+          content.push({ type: 'text', text: request.user.slice(asked + 2) });
+        } else {
+          content.push({ type: 'text', text: request.user });
+        }
       }
       if (doc?.mediaType === 'text/plain') content.push({ type: 'text', text: `The document:\n${doc.data.toString('utf8')}` });
       // The route's own time, told apart from the caller going away.
@@ -505,6 +535,7 @@ function claudeProvider(route: ModelRoute, auth: Auth): ModelProvider {
         usage: {
           inputTokens: usage.input_tokens + (usage.cache_read_input_tokens ?? 0) + (usage.cache_creation_input_tokens ?? 0),
           outputTokens: usage.output_tokens, thinkingTokens: 0,
+          cacheReadTokens: usage.cache_read_input_tokens ?? 0, cacheWriteTokens: usage.cache_creation_input_tokens ?? 0,
         },
         finish: CLAUDE_FINISH[message.stop_reason ?? ''] ?? 'other',
       };

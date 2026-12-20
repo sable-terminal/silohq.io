@@ -23,6 +23,8 @@ export interface PromptParts {
   output: { name: string; schema: Record<string, unknown> };
   /** document_extraction: described, not included. */
   document?: { mediaType: string; bytes: number } | undefined;
+  /** ENG-663: what a later call sends again (callModel's `cache`). */
+  cache?: 'none' | { documentationPages: number } | undefined;
 }
 
 export interface Prompt {
@@ -34,6 +36,11 @@ export interface Prompt {
   /** UTF-8 bytes of everything sent except a document. */
   bytes: number;
   hash: Buffer;
+  /**
+   * ENG-663: where the user text is cut into parts the route caches, as offsets into it (the parts joined are the text
+   * unchanged); empty, nothing cached; absent, the route's own (before the question).
+   */
+  cacheAt?: number[] | undefined;
 }
 
 const isEmpty = (value: object | undefined): boolean =>
@@ -68,5 +75,27 @@ export function assemblePrompt(parts: PromptParts): Prompt {
     hash: sha256(canonicalJson({
       role: parts.role, system, user, output: { name: parts.output.name, schema: outputSchema }, document: parts.document ?? null,
     })),
+    ...(parts.cache === undefined ? {} : { cacheAt: cacheAt(parts, user) }),
   };
+}
+
+/**
+ * ENG-663: the offset in the user text just after the first `documentationPages` pages of the vocabulary (pure). Found
+ * as the longest prefix the vocabulary's rendering shares with its rendering cut to those pages, so it is exact for any
+ * keys around them; none where the pages are not all there, or where the vocabulary does not lead the text.
+ */
+export function cacheAt(parts: Pick<PromptParts, 'vocabulary' | 'cache'>, user: string): number[] {
+  if (parts.cache === undefined || parts.cache === 'none') return [];
+  const pages = parts.vocabulary?.documentation ?? [];
+  const k = parts.cache.documentationPages;
+  if (parts.vocabulary === undefined || pages.length < k) return [];
+  const header = 'Vocabulary: the names this reader may see. It contains no record values.\n';
+  if (!user.startsWith(header + canonicalJson(parts.vocabulary))) return [];
+  // The text up to the end of page k, whatever follows it (no page, or more): where the first k pages are rendered with
+  // nothing after them and with one more page after them, the renderings agree up to there.
+  const end = canonicalJson({ ...parts.vocabulary, documentation: pages.slice(0, k) });
+  const more = canonicalJson({ ...parts.vocabulary, documentation: [...pages.slice(0, k), { title: '', text: '' }] });
+  let shared = 0;
+  while (shared < end.length && shared < more.length && end[shared] === more[shared]) shared += 1;
+  return shared > 0 && user.startsWith(header + end.slice(0, shared)) ? [header.length + shared] : [];
 }

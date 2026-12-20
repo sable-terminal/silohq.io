@@ -38,9 +38,15 @@ export interface ModelCall {
     | 'field_naming';
   model: string;
   modelRoute: string;
+  /**
+   * Every input token, cached or not: cache_read_tokens and cache_write_tokens are parts of it
+   * (ENG-663).
+   */
   inputTokens: number;
   outputTokens: number;
   thinkingTokens: number;
+  cacheReadTokens: number;
+  cacheWriteTokens: number;
   promptHash: Buffer;
   outcome: 'ok' | 'refused' | 'error';
   refusalCategory:
@@ -53,8 +59,8 @@ export interface ModelCall {
   latencyMs: number | null;
   /**
    * Pounds the provider charges for the call at its route's prices (input, and output with
-   * thinking, per million tokens; a transcription per minute of audio); null where the route names
-   * no price.
+   * thinking, per million tokens, cached input at the route's cache prices where it names them; a
+   * transcription per minute of audio); null where the route names no price.
    */
   providerCost: string | null;
   audioMs: number | null;
@@ -97,6 +103,8 @@ export interface NewModelCall {
   inputTokens: number;
   outputTokens: number;
   thinkingTokens?: number;
+  cacheReadTokens?: number;
+  cacheWriteTokens?: number;
   promptHash: Buffer;
   outcome: 'ok' | 'refused' | 'error';
   refusalCategory?:
@@ -131,6 +139,8 @@ export const modelCallTable: TableSpec<ModelCall> = {
     inputTokens: '"input_tokens"',
     outputTokens: '"output_tokens"',
     thinkingTokens: '"thinking_tokens"',
+    cacheReadTokens: '"cache_read_tokens"',
+    cacheWriteTokens: '"cache_write_tokens"',
     promptHash: '"prompt_hash"',
     outcome: '"outcome"',
     refusalCategory: '"refusal_category"',
@@ -154,6 +164,8 @@ export const modelCallTable: TableSpec<ModelCall> = {
     '"input_tokens" as "inputTokens"',
     '"output_tokens" as "outputTokens"',
     '"thinking_tokens" as "thinkingTokens"',
+    '"cache_read_tokens" as "cacheReadTokens"',
+    '"cache_write_tokens" as "cacheWriteTokens"',
     '"prompt_hash" as "promptHash"',
     '"outcome"',
     '"refusal_category" as "refusalCategory"',

@@ -154,6 +154,8 @@ export async function scanDocumentation(services: ServiceClient, call: Call, inp
             vocabulary: { documentation: within(asPages(groups[i]!), GROUP_BYTES + 20_000).slice(0, 100) },
             question: `Scan part ${i + 1} of ${groups.length} of the documentation of ${input.system.slice(0, 200)}.`,
             output: outputSpec('documentation_notes', scanSchema), effort: 'low', maxOutputTokens: 8_000,
+            // ENG-663: each part is scanned once; a cache write would cost more than reading it uncached.
+            cache: 'none',
           },
         }, { ...call, timeoutMs: 180_000 });
         scanned.push(parseOutput(scanSchema, result.output));

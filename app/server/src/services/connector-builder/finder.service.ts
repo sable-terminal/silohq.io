@@ -127,6 +127,8 @@ export async function findSystems(services: ServiceClient, call: Call, input: {
       question: `Which software system does the name "${input.asked.replace(/["\n\r]+/g, ' ').slice(0, 200)}" refer to, and where is its API documentation?`,
       output: outputSpec('systems_named', foundSchema),
       maxOutputTokens: 4_000,
+      // ENG-663: each name's catalogue and search are its own; a cache write would cost more than reading them uncached.
+      cache: 'none',
     },
   }, { ...call, timeoutMs: 120_000 });
   return optionsOf(parseOutput(foundSchema, result.output), input.catalogue);

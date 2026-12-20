@@ -143,7 +143,7 @@ export function createModelGateway(deps: ModelGatewayDeps): ModelGateway {
     try {
       reply = await provider.generate({
         system: prompt.system, user: prompt.user, output: { name: prompt.outputName, schema: prompt.outputSchema }, maxOutputTokens,
-        signal: ctx.signal, document, effort,
+        signal: ctx.signal, document, effort, ...(prompt.cacheAt === undefined ? {} : { cacheAt: prompt.cacheAt }),
       });
     } catch (error) {
       failure = error;
@@ -347,7 +347,7 @@ export function createModelGateway(deps: ModelGatewayDeps): ModelGateway {
       const check = outputCheck(input.output.schema);
       const prompt = assemblePrompt({
         role: input.role, instructions: input.instructions, vocabulary: input.vocabulary, question: input.question,
-        context: input.context, findingsSummary: input.findingsSummary, output: input.output,
+        context: input.context, findingsSummary: input.findingsSummary, output: input.output, cache: input.cache,
       });
       const base: Base = {
         callId: uuidv7(), correlationId: ctx.correlationId, request: ctx.request, caller, role: input.role, requestType: 'vocabulary',

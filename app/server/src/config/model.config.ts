@@ -92,10 +92,11 @@ const route = z.object({
    * What the provider charges on this route: in pounds per million tokens, input and output
    * (thinking is charged as output); for transcription, in pounds per minute of audio. Recorded
    * per call (platform.model_calls.provider_cost) for the margin calculator and the engagement
-   * cost report; without it a call is unpriced.
+   * cost report; without it a call is unpriced. ENG-663: input read from or written to the
+   * route's prompt cache at its own prices where named; otherwise as any input.
    */
   pricing: z.union([
-    z.strictObject({ inputPerMillion: money, outputPerMillion: money }),
+    z.strictObject({ inputPerMillion: money, outputPerMillion: money, cacheReadPerMillion: money.optional(), cacheWritePerMillion: money.optional() }),
     z.strictObject({ perAudioMinute: money }),
   ]).optional(),
 }).superRefine((r, ctx) => {

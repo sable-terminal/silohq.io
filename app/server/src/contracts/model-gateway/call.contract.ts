@@ -160,6 +160,14 @@ export const callModel = defineContract({
     maxOutputTokens: z.int().min(1).max(1_000_000).optional(),
     /** How hard the model works on it, on a route that takes an effort (Claude's); absent, the route's own effort. */
     effort: z.enum(['low', 'medium', 'high']).optional(),
+    /**
+     * ENG-663: what a later call will send again, so the route caches it (Claude's prompt caching). It changes where the
+     * cache marks fall, never a character of what the model reads. Absent: everything before the question, as before.
+     * `none`: nothing, for a call sent once (a cache write costs more than reading the same text uncached).
+     * `documentationPages`: the vocabulary up to the end of its first that many documentation pages, which the caller's
+     * next rounds send unchanged (a correction's notes come after them).
+     */
+    cache: z.union([z.literal('none'), z.strictObject({ documentationPages: z.int().min(1).max(100) })]).optional(),
     /** AI FDE work: the engagement and task the call is for (spec 52.6). */
     engagementId: z.uuid().optional(),
     taskId: z.uuid().optional(),

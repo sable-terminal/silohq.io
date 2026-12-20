@@ -110,7 +110,7 @@ describe('Claude routes (D387)', () => {
       $schema: 'https://json-schema.org/draft/2020-12/schema', type: 'object',
       properties: { answer: { type: 'string', maxLength: 10, minLength: 1 }, n: { type: 'integer', minimum: 0 } }, required: ['answer'],
     }));
-    assert.deepEqual(out, { text: '{"answer":"yes"}', model: 'claude-opus-5-5', usage: { inputTokens: 150, outputTokens: 40, thinkingTokens: 0 }, finish: 'stop' });
+    assert.deepEqual(out, { text: '{"answer":"yes"}', model: 'claude-opus-5-5', usage: { inputTokens: 150, outputTokens: 40, thinkingTokens: 0, cacheReadTokens: 30, cacheWriteTokens: 0 }, finish: 'stop' });
     const sent = received.at(-1)!;
     assert.equal(sent.path, '/v1/messages');
     assert.ok(sent.headers['x-api-key'] === 'sk-ant-api03-test-key' || sent.headers['authorization'] === 'Bearer sk-ant-api03-test-key', 'the key from its file');
@@ -163,6 +163,21 @@ describe('Claude routes (D387)', () => {
       { type: 'text', text: 'Vocabulary: names\n\nCalendar:\n{}', cache_control: { type: 'ephemeral' } },
       { type: 'text', text: 'Question:\nHow many?' },
     ]);
+  });
+
+  test('ENG-663: cut where the caller says, the text unchanged; nothing marked for a call sent once; cached tokens told apart', async () => {
+    reply = { status: 200, text: '{"answer":"yes"}', stop: 'end_turn' };
+    const provider = createModelProvider(claudeRoute(), { metadataHost: '127.0.0.1:1' });
+    const user = 'Vocabulary: pages\n\nQuestion:\nHow many?';
+    const answered = await provider.generate({ ...request({ type: 'object', properties: { answer: { type: 'string' } }, required: ['answer'] }), user, cacheAt: [17] });
+    assert.deepEqual(received.at(-1)!.body.messages[0].content, [
+      { type: 'text', text: 'Vocabulary: pages', cache_control: { type: 'ephemeral' } },
+      { type: 'text', text: '\n\nQuestion:\nHow many?' },
+    ]);
+    // The stream reports 120 uncached, 30 read from the cache, none written.
+    assert.deepEqual(answered.usage, { inputTokens: 150, outputTokens: 40, thinkingTokens: 0, cacheReadTokens: 30, cacheWriteTokens: 0 });
+    await provider.generate({ ...request({ type: 'object', properties: { answer: { type: 'string' } }, required: ['answer'] }), user, cacheAt: [] });
+    assert.deepEqual(received.at(-1)!.body.messages[0].content, [{ type: 'text', text: user }]);
   });
 
   test('a schema Claude does not take (a map of any keys) goes in the instructions, and the JSON is read from the text', async () => {
