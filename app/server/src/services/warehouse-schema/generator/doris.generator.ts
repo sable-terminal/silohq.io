@@ -1,0 +1,354 @@
+// The warehouse generator for a Data Silo (docs/siloDataSilo.doc.md, ENG-672): the same statements
+// as warehouse.generator.ts, for the Data Silo's engine (Apache Doris) instead of BigQuery, rendered
+// through utils/sqlBuilder.util.ts. The engine speaks MySQL's quoting and placeholders, so its
+// statements render with the mysql dialect's rules: backtick identifiers, ? for every value. The
+// adapter (infra/doris.infra.ts) runs each as a server-side prepared statement and writes no SQL.
+//
+// Table shapes are the Warehouse's (spec 69.14), kept as the engine keeps tables:
+// - a current table and the Action ledger are Unique Key tables on their id, merge-on-write, so a
+//   MERGE updates only the columns it names and leaves the rest (checked on 4.2.0, 20 December 2026);
+// - a history table and a link table are Duplicate Key tables: rows are appended.
+// - Every column carries its Warehouse type as its comment, so the store reads a table's columns back
+//   as the Warehouse types them. A list of strings is kept as JSON, which the engine escapes
+//   correctly; its own array text does not (["a", "d"e"]).
+// - A table is made in the organisation's database without naming a storage vault: it takes the
+//   database's vault, named once when the Data Silo is provisioned. Making a table LIKE another
+//   copies the other's vault, so it is never done here.
+//
+// Values are bound with a cast to the column's engine type, so a null is typed and a value is read
+// as that type, never as text. No statement here reads a table as it was: Silo's as-of reads come
+// from the Warehouse's history, and the adapter refuses the engine's point-in-time clause.
+//
+// Limits are bound too. The engine takes no placeholder after LIMIT, so a bound read keeps its first n
+// rows with QUALIFY row_number() over the same order.
+
+import type { DorisStatement } from '../../../infra/doris.infra.ts';
+import { ident, render, sql, type SqlFragment } from '../../../utils/sqlBuilder.util.ts';
+import {
+  FIRST_OBSERVED_COLUMN, HASHES_COLUMN, HISTORY_COLUMNS, ID_COLUMN, LEDGER_COLUMNS, LEDGER_TABLE, LINK_COLUMNS,
+  type AcrossLink, type AggregateFn, type AggregateOp, type Column, type ColumnType,
+} from './warehouse.generator.ts';
+
+/** Where a Data Silo's tables live: the organisation's database. */
+export interface DorisRef {
+  database: string;
+}
+
+// The engine's type for each Warehouse column type, and the comment that names the Warehouse type.
+const TYPE_SQL: Record<ColumnType, SqlFragment> = {
+  'STRING': sql`STRING`, 'INT64': sql`BIGINT`, 'NUMERIC': sql`DECIMAL(38, 9)`, 'BOOL': sql`BOOLEAN`, 'DATE': sql`DATE`,
+  'TIMESTAMP': sql`DATETIME(6)`, 'JSON': sql`JSON`, 'ARRAY<STRING>': sql`JSON`,
+};
+const COMMENT_SQL: Record<ColumnType, SqlFragment> = {
+  'STRING': sql`COMMENT 'STRING'`, 'INT64': sql`COMMENT 'INT64'`, 'NUMERIC': sql`COMMENT 'NUMERIC'`, 'BOOL': sql`COMMENT 'BOOL'`,
+  'DATE': sql`COMMENT 'DATE'`, 'TIMESTAMP': sql`COMMENT 'TIMESTAMP'`, 'JSON': sql`COMMENT 'JSON'`, 'ARRAY<STRING>': sql`COMMENT 'ARRAY<STRING>'`,
+};
+
+// A key column: the engine keys no STRING column. Every key of the Warehouse's shapes is a STRING id.
+const KEY_SQL = sql`VARCHAR(1024) NOT NULL COMMENT 'STRING'`;
+
+// The cast a bound value takes for each column type.
+const CAST_SQL = TYPE_SQL;
+
+/** The Warehouse type a column's comment names; undefined for a column Silo did not make. */
+export function columnTypeOf(comment: unknown): ColumnType | undefined {
+  const text = String(comment ?? '');
+  return (Object.keys(COMMENT_SQL) as ColumnType[]).find((t) => t === text);
+}
+
+const table = (ref: DorisRef, name: string) => ident(ref.database, name);
+const statement = (fragment: SqlFragment): DorisStatement => {
+  const rendered = render(fragment, 'mysql');
+  return { text: rendered.text, values: rendered.values };
+};
+const bound = (value: unknown, type: ColumnType) => sql`cast(${value} as ${CAST_SQL[type]})`;
+const list = (values: readonly unknown[], type: ColumnType) => sql.join(values.map((v) => bound(bindValue(v, type), type)), sql`, `);
+
+// ----------------------------------------------------------------------------- values
+
+/** A NUMERIC as the engine binds it: digits, at most nine after the point, never an exponent. */
+function decimalText(value: unknown): string {
+  let text = typeof value === 'number' ? (Math.abs(value) < 1e21 ? value.toFixed(9) : String(value)) : String(value).trim();
+  if (/e/i.test(text)) text = Number(text).toFixed(9);
+  const match = /^(-?)(\d+)(?:\.(\d+))?$/.exec(text);
+  if (match === null) return text;
+  const [, sign, whole, fraction = ''] = match;
+  if (fraction.length <= 9) return `${sign}${whole}${fraction === '' ? '' : `.${fraction}`}`;
+  let scaled = BigInt(`${whole}${fraction.slice(0, 9)}`);
+  if (Number(fraction[9]) >= 5) scaled += 1n;
+  const digits = scaled.toString().padStart(10, '0');
+  return `${sign}${digits.slice(0, -9)}.${digits.slice(-9)}`;
+}
+
+const ISO = /^(\d{4}-\d{2}-\d{2})[T ](\d{2}:\d{2}:\d{2})(?:\.(\d+))?(Z|[+-]\d{2}:?\d{2})?$/;
+
+/** A TIMESTAMP as the engine binds it: UTC, to the microsecond, without a zone (the column is UTC). */
+function timestampText(value: unknown): string {
+  const text = value instanceof Date ? value.toISOString() : String(value).trim();
+  const match = ISO.exec(text);
+  if (match === null) return text;
+  const [, date, time, fraction = '', zone] = match;
+  if (zone === undefined || zone === 'Z' || /^[+-]00:?00$/.test(zone)) return `${date} ${time}.${fraction.padEnd(6, '0').slice(0, 6)}`;
+  // Another offset: moved to UTC (to the millisecond, as Date keeps it).
+  const iso = new Date(text).toISOString();
+  return `${iso.slice(0, 10)} ${iso.slice(11, 19)}.${iso.slice(20, 23)}000`;
+}
+
+/** A value as the service bound it for BigQuery (sync.service.ts), as the engine takes it. */
+export function bindValue(value: unknown, type: ColumnType): unknown {
+  if (value === null || value === undefined) return null;
+  switch (type) {
+    case 'STRING': return String(value);
+    case 'INT64': return typeof value === 'bigint' ? value.toString() : String(value);
+    case 'NUMERIC': return decimalText(value);
+    case 'BOOL': return value === true || value === 'true' || value === 1;
+    case 'DATE': return String(value).slice(0, 10);
+    case 'TIMESTAMP': return timestampText(value);
+    case 'JSON': return typeof value === 'string' ? value : JSON.stringify(value);
+    case 'ARRAY<STRING>': return JSON.stringify(value);
+  }
+}
+
+// ----------------------------------------------------------------------------- tables
+
+/** How the engine keeps a table: by id, merged; or appended, by its first column. */
+export function modelOf(columns: readonly Column[]): { kind: 'unique' | 'duplicate'; key: string } {
+  const names = columns.map((c) => c.name);
+  const first = names[0];
+  const history = HISTORY_COLUMNS.every((c) => names.includes(c.name)) && names.length === HISTORY_COLUMNS.length;
+  if (first === 'ledger_id') return { kind: 'unique', key: first };
+  if (first === LINK_COLUMNS[0]!.name) return { kind: 'duplicate', key: first };
+  if (first === ID_COLUMN.name) return history ? { kind: 'duplicate', key: first } : { kind: 'unique', key: first };
+  throw new TypeError('a Data Silo table starts with its key column');
+}
+
+export function createTable(ref: DorisRef, name: string, columns: readonly Column[]): DorisStatement {
+  const model = modelOf(columns);
+  const defs = columns.map((c) => (c.name === model.key ? sql`${ident(c.name)} ${KEY_SQL}`
+    : c.required === true ? sql`${ident(c.name)} ${TYPE_SQL[c.type]} NOT NULL ${COMMENT_SQL[c.type]}` : sql`${ident(c.name)} ${TYPE_SQL[c.type]} ${COMMENT_SQL[c.type]}`));
+  const key = ident(model.key);
+  const kept = model.kind === 'unique'
+    ? sql`unique key(${key}) distributed by hash(${key}) buckets auto properties ('enable_unique_key_merge_on_write' = 'true')`
+    : sql`duplicate key(${key}) distributed by hash(${key}) buckets auto`;
+  return statement(sql`create table if not exists ${table(ref, name)} (${sql.join(defs, sql`, `)}) ${kept}`);
+}
+
+/** The engine's own text of a table, from which the store reads the storage vault it was made in. */
+export function showCreateTable(ref: DorisRef, name: string): DorisStatement {
+  return statement(sql`show create table ${table(ref, name)}`);
+}
+
+/** A table's columns with the Warehouse type each comment names. */
+export function tableColumns(ref: DorisRef, name: string): DorisStatement {
+  return statement(sql`select column_name as ${ident('name')}, column_comment as ${ident('comment')}
+    from information_schema.columns where table_schema = ${ref.database} and table_name = ${name} order by ordinal_position`);
+}
+
+/** The tables of the organisation's database. */
+export function listTables(ref: DorisRef): DorisStatement {
+  return statement(sql`select table_name as ${ident('name')} from information_schema.tables where table_schema = ${ref.database} and table_type = 'BASE TABLE'`);
+}
+
+/** Added columns are nullable: rows written before the column existed hold null (spec 69.14). */
+export function addColumns(ref: DorisRef, name: string, columns: readonly Column[]): DorisStatement {
+  return statement(sql`alter table ${table(ref, name)} add column (${sql.join(columns.map((c) => sql`${ident(c.name)} ${TYPE_SQL[c.type]} ${COMMENT_SQL[c.type]}`), sql`, `)})`);
+}
+
+export function dropColumns(ref: DorisRef, name: string, names: readonly string[]): DorisStatement {
+  return statement(sql`alter table ${table(ref, name)} ${sql.join(names.map((n) => sql`drop column ${ident(n)}`), sql`, `)}`);
+}
+
+export function dropTable(ref: DorisRef, name: string): DorisStatement {
+  return statement(sql`drop table if exists ${table(ref, name)} force`);
+}
+
+export function truncateTable(ref: DorisRef, name: string): DorisStatement {
+  return statement(sql`truncate table ${table(ref, name)}`);
+}
+
+export function countRows(ref: DorisRef, name: string): DorisStatement {
+  return statement(sql`select count(*) as ${ident('n')} from ${table(ref, name)}`);
+}
+
+// ----------------------------------------------------------------------------- writes
+
+/** Rows as a derived table of bound, cast values: the MERGE's source. */
+function sourceRows(columns: readonly Column[], rows: readonly Record<string, unknown>[]): SqlFragment {
+  if (rows.length === 0) throw new TypeError('a Data Silo write needs at least one row');
+  return sql.join(rows.map((row) => sql`select ${sql.join(columns.map((c) => sql`${bound(bindValue(row[c.name], c.type), c.type)} as ${ident(c.name)}`), sql`, `)}`),
+    sql` union all `);
+}
+
+/** Upserts current rows by object id: the first observation inserted once, columns not named left as they were. */
+export function mergeCurrent(ref: DorisRef, name: string, columns: readonly Column[], rows: readonly Record<string, unknown>[]): DorisStatement {
+  const others = columns.filter((c) => c.name !== ID_COLUMN.name && c.name !== FIRST_OBSERVED_COLUMN.name);
+  const id = ident(ID_COLUMN.name);
+  const matched = others.length === 0 ? sql``
+    : sql`when matched then update set ${sql.join(others.map((c) => sql`${ident(c.name)} = s.${ident(c.name)}`), sql`, `)} `;
+  const unmatched = sql`when not matched then insert (${sql.join(columns.map((c) => sql`${ident(c.name)}`), sql`, `)})
+    values (${sql.join(columns.map((c) => sql`s.${ident(c.name)}`), sql`, `)})`;
+  return statement(sql`merge into ${table(ref, name)} t using (${sourceRows(columns, rows)}) s on t.${id} = s.${id} ${matched}${unmatched}`);
+}
+
+/** Rows appended: a history table's changes or a link table's links. */
+export function insertRows(ref: DorisRef, name: string, columns: readonly Column[], rows: readonly Record<string, unknown>[]): DorisStatement {
+  if (rows.length === 0) throw new TypeError('a Data Silo write needs at least one row');
+  const values = rows.map((row) => sql`(${sql.join(columns.map((c) => bound(bindValue(row[c.name], c.type), c.type)), sql`, `)})`);
+  return statement(sql`insert into ${table(ref, name)} (${sql.join(columns.map((c) => sql`${ident(c.name)}`), sql`, `)}) values ${sql.join(values, sql`, `)}`);
+}
+
+/** Ledger rows by ledger id, inserted once: a repeated write of the same Action adds nothing. */
+export function mergeLedger(ref: DorisRef, rows: readonly Record<string, unknown>[]): DorisStatement {
+  const id = ident('ledger_id');
+  return statement(sql`merge into ${table(ref, LEDGER_TABLE)} t using (${sourceRows(LEDGER_COLUMNS, rows)}) s on t.${id} = s.${id}
+    when not matched then insert (${sql.join(LEDGER_COLUMNS.map((c) => sql`${ident(c.name)}`), sql`, `)})
+    values (${sql.join(LEDGER_COLUMNS.map((c) => sql`s.${ident(c.name)}`), sql`, `)})`);
+}
+
+/** Receipt purge (48.2): one value column of the ledger cleared on the rows of these receipts. */
+export function clearLedgerValues(ref: DorisRef, column: 'prior_values' | 'new_values', receiptIds: readonly string[]): DorisStatement {
+  return statement(sql`update ${table(ref, LEDGER_TABLE)} set ${ident(column)} = null
+    where ${ident('receipt_id')} in (${list(receiptIds, 'STRING')}) and ${ident(column)} is not null`);
+}
+
+/** History observed before the cutoff (70.1), counted first: the engine reports no count for this delete. */
+export function countHistoryBefore(ref: DorisRef, name: string, before: string): DorisStatement {
+  return statement(sql`select count(*) as ${ident('n')} from ${table(ref, name)} where ${ident('observed_at')} < ${bound(bindValue(before, 'TIMESTAMP'), 'TIMESTAMP')}`);
+}
+
+export function deleteHistoryBefore(ref: DorisRef, name: string, before: string): DorisStatement {
+  return statement(sql`delete from ${table(ref, name)} where ${ident('observed_at')} < ${bound(bindValue(before, 'TIMESTAMP'), 'TIMESTAMP')}`);
+}
+
+// ----------------------------------------------------------------------------- reads
+
+/** Current rows by id: the id, the stored hashes, and each value column (rendered as JSON text by the store). */
+export function readCurrent(ref: DorisRef, name: string, valueColumns: readonly string[], ids: readonly string[]): DorisStatement {
+  const selected = [ID_COLUMN.name, HASHES_COLUMN.name, ...valueColumns].map((c) => sql`${ident(c)}`);
+  return statement(sql`select ${sql.join(selected, sql`, `)} from ${table(ref, name)} where ${ident(ID_COLUMN.name)} in (${list(ids, 'STRING')})`);
+}
+
+export function presentKeys(ref: DorisRef, name: string, ids: readonly string[]): DorisStatement {
+  return statement(sql`select ${ident(ID_COLUMN.name)} from ${table(ref, name)} where ${ident(ID_COLUMN.name)} in (${list(ids, 'STRING')})`);
+}
+
+/** An as-of read's current rows (69.6): objects first observed by the instant (or before the column existed), bounded, by id. */
+export function readAsOfCurrent(ref: DorisRef, name: string, columns: readonly string[], asOf: string, limit: number): DorisStatement {
+  const id = ident(ID_COLUMN.name);
+  const first = ident(FIRST_OBSERVED_COLUMN.name);
+  const values = columns.map((c) => sql`, ${ident(c)}, ${ident(`${c}__disputed`)}`);
+  return statement(sql`select ${id}${sql.join(values, sql``)} from ${table(ref, name)}
+    where (${first} is null or ${first} <= ${bound(bindValue(asOf, 'TIMESTAMP'), 'TIMESTAMP')})
+    qualify row_number() over (order by ${id}) <= ${limit} order by ${id}`);
+}
+
+/** The first change after an instant to each of these properties of these objects (69.6). */
+export function changesAfter(ref: DorisRef, historyName: string, properties: readonly string[], asOf: string, ids: readonly string[]): DorisStatement {
+  const id = ident(ID_COLUMN.name);
+  return statement(sql`select ${id}, ${ident('property')}, ${ident('previous_value')} from ${table(ref, historyName)}
+    where ${ident('observed_at')} > ${bound(bindValue(asOf, 'TIMESTAMP'), 'TIMESTAMP')}
+      and ${ident('property')} in (${list(properties, 'STRING')}) and ${id} in (${list(ids, 'STRING')})
+    qualify row_number() over (partition by ${id}, ${ident('property')} order by ${ident('observed_at')}) = 1`);
+}
+
+/** Every change in a half-open period to these properties of these objects, oldest first (69.16); at most limit. */
+export function changesBetween(ref: DorisRef, historyName: string, properties: readonly string[], from: string, to: string, ids: readonly string[],
+  limit: number): DorisStatement {
+  const id = ident(ID_COLUMN.name);
+  const order = sql`${id}, ${ident('property')}, ${ident('observed_at')}`;
+  return statement(sql`select ${id}, ${ident('property')}, ${ident('observed_at')}, ${ident('previous_value')}, ${ident('new_value')}
+    from ${table(ref, historyName)}
+    where ${ident('observed_at')} >= ${bound(bindValue(from, 'TIMESTAMP'), 'TIMESTAMP')} and ${ident('observed_at')} < ${bound(bindValue(to, 'TIMESTAMP'), 'TIMESTAMP')}
+      and ${ident('property')} in (${list(properties, 'STRING')}) and ${id} in (${list(ids, 'STRING')})
+    qualify row_number() over (order by ${order}) <= ${limit} order by ${order}`);
+}
+
+/** The input of an aggregate, with each column's Warehouse type (the engine groups JSON by its text). */
+export interface DorisAggregateInput {
+  groupBy: readonly string[];
+  measures: readonly { fn: AggregateFn; column: string | null }[];
+  filters: readonly { column: string; type: ColumnType; op: AggregateOp; value?: unknown }[];
+  counted: readonly string[];
+  limit: number;
+  typeOf(column: string): ColumnType | undefined;
+}
+
+const isJson = (type: ColumnType | undefined): boolean => type === 'JSON' || type === 'ARRAY<STRING>';
+
+/**
+ * An aggregate over the current table (69.6; decision 2026-11-14) with the engine's rules for disputes,
+ * as warehouse.generator.ts aggregateCurrent states them. Keys and measures come back as the engine
+ * holds them; the store renders them as JSON text and orders the groups as BigQuery does.
+ */
+export function aggregateCurrent(ref: DorisRef, name: string, input: DorisAggregateInput, across?: AcrossLink & { typeOf(column: string): ColumnType | undefined }): DorisStatement {
+  const disputed = (c: string) => sql`coalesce(${ident(`${c}__disputed`)}, false)`;
+  const keyOf = (prefix: SqlFragment, c: string) => (isJson(input.typeOf(c)) ? sql`cast(${prefix}${ident(c)} as string)` : sql`${prefix}${ident(c)}`);
+  const tests = input.filters.map((f, i) => {
+    const column = ident(f.column);
+    let test: SqlFragment;
+    if (f.op === 'is_null') test = sql`${column} is null and not ${disputed(f.column)}`;
+    else if (f.op === 'not_null') test = sql`${column} is not null`;
+    else if (f.op === 'in') test = (f.value as unknown[]).length === 0 ? sql`false` : sql`${column} in (${list(f.value as unknown[], f.type)})`;
+    else {
+      const op = { eq: sql`=`, neq: sql`!=`, lt: sql`<`, lte: sql`<=`, gt: sql`>`, gte: sql`>=` }[f.op];
+      test = sql`${column} ${op} ${bound(bindValue(f.value, f.type), f.type)}`;
+    }
+    return sql`, coalesce((${test}), false) as ${ident(`_f${i}`)}, ${disputed(f.column)} as ${ident(`_d${i}`)}`;
+  });
+  const met = (i: number) => ident(`_f${i}`);
+  const passes = input.filters.length === 0 ? sql`true` : sql.join(input.filters.map((_, i) => sql`${met(i)}`), sql` and `);
+  const filterDisputed = input.filters.length === 0 ? sql`false`
+    : sql.join(input.filters.map((_, i) => sql`(${ident(`_d${i}`)}${sql.join(input.filters.slice(0, i).map((__, j) => sql` and ${met(j)}`), sql``)})`), sql` or `);
+  const keyDisputed = input.groupBy.length === 0 ? sql`false` : sql.join(input.groupBy.map((c) => disputed(c)), sql` or `);
+  const keyExprs = input.groupBy.map((c) => sql`if(${ident('_state')} = 'ok', ${keyOf(sql``, c)}, null)`);
+  const keys = keyExprs.map((k, i) => sql`, ${k} as ${ident(`_k${i}`)}`);
+  const countIf = (test: SqlFragment) => sql`sum(case when ${test} then 1 else 0 end)`;
+  const measure = (fn: AggregateFn, column: SqlFragment, out: string, json: boolean) => ({
+    count: sql``,
+    count_distinct: sql`, count(distinct ${json ? sql`cast(${column} as string)` : column}) as ${ident(out)}`,
+    sum: sql`, sum(${column}) as ${ident(out)}`,
+    avg: sql`, sum(${column}) as ${ident(out)}`,
+    min: sql`, min(${column}) as ${ident(out)}`,
+    max: sql`, max(${column}) as ${ident(out)}`,
+  }[fn]);
+  const measures = input.measures.map((m, i) => {
+    if (m.column === null) return sql``;
+    const column = sql`${ident(m.column)}`;
+    return sql`, ${countIf(sql`${column} is not null`)} as ${ident(`_m${i}_n`)}${measure(m.fn, column, `_m${i}`, isJson(input.typeOf(m.column)))}`;
+  });
+  const counted = input.counted.map((c, i) => sql`, ${countIf(sql`${ident(c)} is not null`)} as ${ident(`_v${i}`)}, ${countIf(disputed(c))} as ${ident(`_w${i}`)}`);
+  const groupKeys = keyExprs.map((k) => sql`, ${k}`);
+  const keyNames = input.groupBy.map((_, i) => ident(`_k${i}`));
+  const filtered = sql`with f as (select *${sql.join(tests, sql``)} from ${table(ref, name)}),
+    r as (select *, case when ${filterDisputed} then 'filter' when ${keyDisputed} then 'key' else 'ok' end as ${ident('_state')}
+      from f where (${passes}) or (${filterDisputed})),
+    a as (select ${ident('_state')}${sql.join(keys, sql``)}, count(*) as ${ident('_rows')}${sql.join(measures, sql``)}${sql.join(counted, sql``)}
+      from r group by ${ident('_state')}${sql.join(groupKeys, sql``)})`;
+  const order = (prefix: SqlFragment) => sql.join([sql`${prefix}${ident('_state')}`, ...keyNames.map((k) => sql`${prefix}${k}`)], sql`, `);
+  if (across === undefined) {
+    return statement(sql`${filtered}
+    select * from a qualify row_number() over (order by ${order(sql``)}) <= ${input.limit} order by ${order(sql``)}`);
+  }
+  // Across one link (69.6; D116): each group's distinct linked objects, measured once per group (26.11).
+  const near = ident(across.reverse ? 'to_object_id' : 'from_object_id');
+  const far = ident(across.reverse ? 'from_object_id' : 'to_object_id');
+  const linkedValues = across.measures.map((m, i) => (m.column === null ? sql``
+    : sql`, ${isJson(across.typeOf(m.column)) ? sql`cast(t.${ident(m.column)} as string)` : sql`t.${ident(m.column)}`} as ${ident(`_c${i}`)}`));
+  const linkedMeasures = across.measures.map((m, i) => {
+    if (m.column === null) return sql`, count(${ident('_linked')}) as ${ident(`_l${i}`)}`;
+    const column = sql`${ident(`_c${i}`)}`;
+    return sql`, count(${ident('_linked')}) as ${ident(`_l${i}_all`)}, ${countIf(sql`${column} is not null`)} as ${ident(`_l${i}_n`)}${measure(m.fn, column, `_l${i}`, false)}`;
+  });
+  const keyedR = input.groupBy.map((c, i) => sql`, if(r.${ident('_state')} = 'ok', ${keyOf(sql`r.`, c)}, null) as ${ident(`_k${i}`)}`);
+  const keyed = sql.join([ident('_state'), ...keyNames].map((k) => sql`${k}`), sql`, `);
+  const joined = sql.join([sql`a.${ident('_state')} = b.${ident('_state')}`, ...keyNames.map((k) => sql`a.${k} <=> b.${k}`)], sql` and `);
+  const linkedOut = across.measures.map((m, i) => (m.column === null ? sql`, b.${ident(`_l${i}`)}`
+    : sql`, b.${ident(`_l${i}_all`)}, b.${ident(`_l${i}_n`)}${m.fn === 'count' ? sql`` : sql`, b.${ident(`_l${i}`)}`}`));
+  return statement(sql`${filtered},
+    d as (select distinct r.${ident('_state')}${sql.join(keyedR, sql``)}, t.${ident(ID_COLUMN.name)} as ${ident('_linked')}${sql.join(linkedValues, sql``)}
+      from r join ${table(ref, across.linkTable)} l on l.${near} = r.${ident(ID_COLUMN.name)}
+      join ${table(ref, across.targetTable)} t on t.${ident(ID_COLUMN.name)} = l.${far}),
+    b as (select ${keyed}${sql.join(linkedMeasures, sql``)} from d group by ${keyed})
+    select a.*${sql.join(linkedOut, sql``)} from a left join b on ${joined}
+    qualify row_number() over (order by ${order(sql`a.`)}) <= ${input.limit} order by ${order(sql`a.`)}`);
+}

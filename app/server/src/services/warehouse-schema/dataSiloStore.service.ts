@@ -1,0 +1,322 @@
+// A Warehouse kept in a Data Silo (docs/siloDataSilo.doc.md, ENG-672): the third backend of the
+// Warehouse store (store.service.ts), beside Silo's BigQuery and the organisation's own database.
+// Every statement is the warehouse generator's (generator/doris.generator.ts), run by the Data
+// Silo adapter (infra/doris.infra.ts) as a prepared statement with every value bound.
+//
+// The services above read the same rows from it as from BigQuery:
+// - values come back as BigQuery's TO_JSON_STRING renders them, rendered here from the engine's
+//   values: a NUMERIC as its digits without trailing zeros, a TIMESTAMP as UTC ISO text, a null as
+//   null, JSON and lists of strings as compact JSON text;
+// - an aggregate's groups are ordered by state and then by each key's JSON text, as BigQuery orders
+//   them; the read service asks for a few more groups than it shows, so the order never changes an
+//   answer;
+// - a read the engine would answer with more rows than the adapter allows says so (undefined) where
+//   the store's contract allows it, and is refused elsewhere.
+//
+// Every table is made in the organisation's database, which names the organisation's storage vault.
+// After making one, the store reads the vault the engine put it in and drops it if it is another's
+// (a table made LIKE another takes the other's vault; one made in a database without a vault is
+// refused by the engine).
+//
+// Values are record values in flight: never logged, never in an error.
+
+import type { DorisAdapter } from '../../infra/doris.infra.ts';
+import { AppError, isAppError } from '../../utils/errors.util.ts';
+import {
+  addColumns, aggregateCurrent, changesAfter, changesBetween, clearLedgerValues, columnTypeOf, countHistoryBefore, countRows, createTable,
+  deleteHistoryBefore, dropColumns, dropTable, insertRows, listTables, mergeCurrent, mergeLedger, presentKeys, readAsOfCurrent, readCurrent,
+  showCreateTable, tableColumns, truncateTable, type DorisRef,
+} from './generator/doris.generator.ts';
+import { HASHES_COLUMN, HISTORY_COLUMNS, ID_COLUMN, LEDGER_COLUMNS, LINK_COLUMNS, type Column, type ColumnType } from './generator/warehouse.generator.ts';
+import type { WarehouseRow, WarehouseStore } from './store.service.ts';
+
+/** The organisation's Data Silo: its database, and the storage vault that database keeps its tables in. */
+export interface DataSiloRef extends DorisRef {
+  vault: string;
+}
+
+/** Values one statement binds (the protocol allows 65,535), and ids one IN list carries. */
+const VALUES_PER_STATEMENT = 20_000;
+const IDS_PER_LIST = 1_000;
+
+function pieces<T>(list: readonly T[], size: number): T[][] {
+  const out: T[][] = [];
+  for (let i = 0; i < list.length; i += size) out.push(list.slice(i, i + size));
+  return out;
+}
+
+const rowsPer = (columns: number): number => Math.max(1, Math.floor(VALUES_PER_STATEMENT / Math.max(1, columns)));
+
+// ----------------------------------------------------------------------------- values read back
+
+/** A decimal's digits as BigQuery renders a NUMERIC: no trailing zeros, no bare point. */
+export function decimalDigits(text: string): string {
+  const match = /^(-?)(\d+)(?:\.(\d*))?$/.exec(text.trim());
+  if (match === null) return text;
+  const [, sign, whole, fraction = ''] = match;
+  const kept = fraction.replace(/0+$/, '');
+  const digits = kept === '' ? whole! : `${whole}.${kept}`;
+  return /^0(?:\.0*)?$/.test(digits) ? '0' : `${sign}${digits}`;
+}
+
+/** A DATETIME(6) the engine holds (UTC) as ISO text, as BigQuery renders a TIMESTAMP: fraction without trailing zeros. */
+export function isoTimestamp(value: unknown): string {
+  const text = String(value).trim();
+  const match = /^(\d{4}-\d{2}-\d{2})[ T](\d{2}:\d{2}:\d{2})(?:\.(\d+))?/.exec(text);
+  if (match === null) return text;
+  const fraction = (match[3] ?? '').replace(/0+$/, '');
+  return `${match[1]}T${match[2]}${fraction === '' ? '' : `.${fraction}`}Z`;
+}
+
+const truthy = (value: unknown): boolean => value === true || value === 1 || value === '1' || value === 'true';
+
+/**
+ * A value read back from the engine, as BigQuery's TO_JSON_STRING renders it. The client hands a JSON
+ * column back already parsed (a JSON string as a plain string); a value the statement cast to text
+ * (an aggregate's JSON key) is still JSON text, and says so.
+ */
+export function jsonOf(value: unknown, type: ColumnType | undefined, asText = false): string {
+  if (value === null || value === undefined) return 'null';
+  switch (type) {
+    case 'STRING': return JSON.stringify(String(value));
+    case 'INT64': return String(value);
+    case 'NUMERIC': return decimalDigits(String(value));
+    case 'BOOL': return truthy(value) ? 'true' : 'false';
+    case 'DATE': return JSON.stringify(String(value).slice(0, 10));
+    case 'TIMESTAMP': return JSON.stringify(isoTimestamp(value));
+    case 'JSON': case 'ARRAY<STRING>': return asText && typeof value === 'string' ? JSON.stringify(JSON.parse(value)) : JSON.stringify(value);
+    default: return JSON.stringify(value);
+  }
+}
+
+const flag = (value: unknown): boolean | null => (value === null || value === undefined ? null : truthy(value));
+
+/** The storage vault the engine's own text of a table names. */
+export function vaultOf(createText: string): string | undefined {
+  return /"storage_vault_name"\s*=\s*"([^"]+)"/.exec(createText)?.[1];
+}
+
+const tooMany = (error: unknown): boolean => isAppError(error) && error.code === 'data_silo.rows_bound';
+
+// ----------------------------------------------------------------------------- the store
+
+export function dataSiloStore(doris: DorisAdapter, ref: DataSiloRef): WarehouseStore {
+  const run = (s: Parameters<DorisAdapter['run']>[0]) => doris.run(s);
+  const known = new Map<string, Map<string, ColumnType | undefined>>();
+
+  async function columnsOf(table: string): Promise<Map<string, ColumnType | undefined> | undefined> {
+    const had = known.get(table);
+    if (had !== undefined) return had;
+    const rows = (await run(tableColumns(ref, table))).rows;
+    if (rows.length === 0) return undefined;
+    const found = new Map(rows.map((r) => [String(r['name']), columnTypeOf(r['comment'])]));
+    known.set(table, found);
+    return found;
+  }
+  async function typesOf(table: string): Promise<Map<string, ColumnType | undefined>> {
+    const found = await columnsOf(table);
+    if (found === undefined) throw new AppError('not_found', `the Data Silo has no table ${table}`, { code: 'warehouse.table_missing', details: { table } });
+    return found;
+  }
+
+  /** Each value column of a row read back, as JSON text; the id as it is. */
+  const rendered = (row: Record<string, unknown>, types: Map<string, ColumnType | undefined>, names: readonly string[]): WarehouseRow =>
+    Object.fromEntries(names.map((n) => [n, n === ID_COLUMN.name ? row[n] : jsonOf(row[n], types.get(n))]));
+
+  async function append(table: string, columns: readonly Column[], rows: readonly WarehouseRow[], batch = rowsPer(columns.length)): Promise<void> {
+    for (const piece of pieces(rows, Math.min(batch, rowsPer(columns.length)))) await run(insertRows(ref, table, columns, piece));
+  }
+
+  return {
+    kept: false,
+
+    columns: (table) => columnsOf(table),
+
+    async createTable(table, columns) {
+      await run(createTable(ref, table, columns));
+      known.delete(table);
+      // The vault the engine put it in: the organisation's, or the table goes.
+      // The engine answers with two columns, the table's name and its text.
+      const shown = (await run(showCreateTable(ref, table))).rows[0];
+      const text = String(Object.values(shown ?? {})[1] ?? '');
+      if (vaultOf(text) !== ref.vault) {
+        await run(dropTable(ref, table));
+        throw new AppError('integrity', 'the Data Silo made a table outside the organisation\'s storage vault, and removed it', {
+          code: 'data_silo.wrong_vault', details: { table },
+        });
+      }
+    },
+
+    async addColumns(table, columns) {
+      const had = await typesOf(table);
+      const missing = columns.filter((c) => !had.has(c.name));
+      if (missing.length === 0) return;
+      await run(addColumns(ref, table, missing));
+      known.delete(table);
+    },
+
+    async dropColumns(table, names) {
+      const had = await columnsOf(table);
+      const going = names.filter((n) => had?.has(n) === true);
+      if (going.length === 0) return;
+      await run(dropColumns(ref, table, going));
+      known.delete(table);
+    },
+
+    async mergeCurrent(table, columns, rows) {
+      for (const piece of pieces(rows, rowsPer(columns.length))) await run(mergeCurrent(ref, table, columns, piece));
+      return 0;
+    },
+
+    async insertHistory(table, rows) {
+      if (rows.length > 0) await append(table, HISTORY_COLUMNS, rows);
+      return 0;
+    },
+
+    async replaceLinks(table, rows, batchRows) {
+      await run(truncateTable(ref, table));
+      if (rows.length > 0) await append(table, LINK_COLUMNS, rows, batchRows);
+    },
+
+    async truncate(table) {
+      const n = Number((await run(countRows(ref, table))).rows[0]?.['n'] ?? 0);
+      await run(truncateTable(ref, table));
+      return n;
+    },
+
+    async readCurrent(table, valueColumns, ids) {
+      const types = await typesOf(table);
+      const names = [ID_COLUMN.name, HASHES_COLUMN.name, ...valueColumns];
+      const out: WarehouseRow[] = [];
+      for (const piece of pieces(ids, IDS_PER_LIST)) {
+        for (const row of (await run(readCurrent(ref, table, valueColumns, piece))).rows) out.push(rendered(row, types, names));
+      }
+      return { rows: out, bytes: 0 };
+    },
+
+    async countRows(table) {
+      return { n: Number((await run(countRows(ref, table))).rows[0]?.['n'] ?? 0), bytes: 0 };
+    },
+
+    async presentKeys(table, ids) {
+      const found = new Set<string>();
+      for (const piece of pieces(ids, IDS_PER_LIST)) {
+        for (const row of (await run(presentKeys(ref, table, piece))).rows) found.add(String(row[ID_COLUMN.name]));
+      }
+      return found;
+    },
+
+    async deleteHistoryBefore(table, before) {
+      // The engine reports no count for a delete on an appended table: counted first.
+      const n = Number((await run(countHistoryBefore(ref, table, before))).rows[0]?.['n'] ?? 0);
+      if (n > 0) await run(deleteHistoryBefore(ref, table, before));
+      return n;
+    },
+
+    async mergeLedger(rows) {
+      let added = 0;
+      for (const piece of pieces(rows, rowsPer(LEDGER_COLUMNS.length))) added += (await run(mergeLedger(ref, piece))).affectedRows;
+      return added;
+    },
+
+    async clearLedgerValues(column, receiptIds) {
+      let cleared = 0;
+      for (const piece of pieces(receiptIds, IDS_PER_LIST)) cleared += (await run(clearLedgerValues(ref, column, piece))).affectedRows;
+      return cleared;
+    },
+
+    async readAsOfCurrent(table, columns, asOf, limit) {
+      const types = await typesOf(table);
+      return (await run(readAsOfCurrent(ref, table, columns, asOf, limit))).rows.map((row) => Object.fromEntries([
+        [ID_COLUMN.name, row[ID_COLUMN.name]],
+        ...columns.flatMap((c) => [[c, jsonOf(row[c], types.get(c))], [`${c}__disputed`, flag(row[`${c}__disputed`])]]),
+      ]));
+    },
+
+    async changesAfter(historyTable, properties, asOf, ids) {
+      if (properties.length === 0 || ids.length === 0) return [];
+      const out: WarehouseRow[] = [];
+      try {
+        for (const piece of pieces(ids, IDS_PER_LIST)) {
+          for (const props of pieces(properties, IDS_PER_LIST)) {
+            for (const row of (await run(changesAfter(ref, historyTable, props, asOf, piece))).rows) {
+              out.push({ [ID_COLUMN.name]: row[ID_COLUMN.name], property: row['property'], previous_value: jsonOf(row['previous_value'], 'JSON') });
+            }
+          }
+        }
+      } catch (error) {
+        if (tooMany(error)) return undefined;
+        throw error;
+      }
+      return out;
+    },
+
+    async changesBetween(historyTable, properties, from, to, ids, limit) {
+      if (properties.length === 0 || ids.length === 0) return [];
+      const out: Record<string, unknown>[] = [];
+      // Each piece reads at most limit rows in order; together, the first limit.
+      for (const piece of pieces(ids, IDS_PER_LIST)) {
+        for (const props of pieces(properties, IDS_PER_LIST)) out.push(...(await run(changesBetween(ref, historyTable, props, from, to, piece, limit))).rows);
+      }
+      const at = (r: Record<string, unknown>) => isoTimestamp(r['observed_at']);
+      return out.sort((a, b) => byText(a[ID_COLUMN.name], b[ID_COLUMN.name]) || byText(a['property'], b['property']) || byText(at(a), at(b)))
+        .slice(0, limit).map((row) => ({
+          [ID_COLUMN.name]: row[ID_COLUMN.name], property: row['property'], observed_at: at(row),
+          previous_value: jsonOf(row['previous_value'], 'JSON'), new_value: jsonOf(row['new_value'], 'JSON'),
+        }));
+    },
+
+    async aggregateCurrent(table, input, across) {
+      const types = await typesOf(table);
+      const targetTypes = across === undefined ? undefined : await typesOf(across.targetTable);
+      const typeOf = (c: string) => types.get(c);
+      let rows: Record<string, unknown>[];
+      try {
+        rows = (await run(aggregateCurrent(ref, table, { ...input, typeOf },
+          across === undefined ? undefined : { ...across, typeOf: (c) => targetTypes!.get(c) }))).rows;
+      } catch (error) {
+        if (tooMany(error)) return undefined;
+        throw error;
+      }
+      const out = rows.map((row): WarehouseRow => {
+        const state = String(row['_state']);
+        const o: WarehouseRow = { _state: state, _rows: Number(row['_rows'] ?? 0) };
+        input.groupBy.forEach((c, i) => { o[`_k${i}`] = state === 'ok' ? jsonOf(row[`_k${i}`], typeOf(c), true) : 'null'; });
+        input.measures.forEach((m, i) => {
+          if (m.column === null) return;
+          o[`_m${i}_n`] = Number(row[`_m${i}_n`] ?? 0);
+          if (m.fn === 'count') return;
+          o[`_m${i}`] = m.fn === 'count_distinct' ? Number(row[`_m${i}`] ?? 0) : jsonOf(row[`_m${i}`], typeOf(m.column));
+        });
+        input.counted.forEach((_, i) => { o[`_v${i}`] = Number(row[`_v${i}`] ?? 0); o[`_w${i}`] = Number(row[`_w${i}`] ?? 0); });
+        across?.measures.forEach((m, i) => {
+          if (m.column === null) { o[`_l${i}`] = row[`_l${i}`] === null || row[`_l${i}`] === undefined ? null : Number(row[`_l${i}`]); return; }
+          const all = row[`_l${i}_all`];
+          o[`_l${i}_all`] = all === null || all === undefined ? null : Number(all);
+          o[`_l${i}_n`] = row[`_l${i}_n`] === null || row[`_l${i}_n`] === undefined ? null : Number(row[`_l${i}_n`]);
+          if (m.fn === 'count') return;
+          const value = row[`_l${i}`];
+          o[`_l${i}`] = m.fn === 'count_distinct' ? (value === null || value === undefined ? null : Number(value)) : jsonOf(value, targetTypes!.get(m.column));
+        });
+        return o;
+      });
+      // BigQuery's order: state, then each key's JSON text.
+      return out.sort((a, b) => byText(a['_state'], b['_state'])
+        || input.groupBy.reduce((d, _, i) => d || byText(a[`_k${i}`], b[`_k${i}`]), 0));
+    },
+
+    async dropAll() {
+      const tables = (await run(listTables(ref))).rows.map((r) => String(r['name']));
+      for (const t of tables) await run(dropTable(ref, t));
+      known.clear();
+      return tables.length;
+    },
+  };
+}
+
+const byText = (a: unknown, b: unknown): number => {
+  const x = String(a);
+  const y = String(b);
+  return x < y ? -1 : x > y ? 1 : 0;
+};
+

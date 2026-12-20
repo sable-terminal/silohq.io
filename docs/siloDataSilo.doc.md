@@ -200,6 +200,45 @@ The results:
   retention period and the next sweep. A purge in a Data Silo must set those periods for its tables (or
   call the recycler), and its receipt must state when the bytes are gone (spec 70).
 
+### Phase 2: the Data Silo store, 20 December 2026 (ENG-672)
+
+Built and run against the engine (Doris 4.2.0, storage separated from compute):
+
+- **The adapter** (`app/server/src/infra/doris.infra.ts`): the `mysql2` client, under the architecture
+  rule it shares with the BigQuery adapter (its own client only, no statements of its own, never Silo's
+  database).
+  - A statement with values runs as a server-side prepared statement.
+  - A statement with none (a table's definition, a change to it, SHOW) runs as text: it has nothing to
+    splice, and the engine's answer to preparing one is a packet the client cannot read.
+  - It refuses any point-in-time clause before sending (decision 5).
+  - Engine messages never leave it, only codes.
+- **The statements** (`generator/doris.generator.ts`):
+  - every store operation, through the same SQL builder, with every value bound and cast to its
+    column's type;
+  - Unique Key merge-on-write tables for current rows and the ledger, Duplicate Key tables for history
+    and links;
+  - each column's Warehouse type in its comment;
+  - bounded reads use QUALIFY row_number(), since the engine takes no placeholder after LIMIT.
+- **The store** (`dataSiloStore.service.ts`): a third `WarehouseStore`. It renders values as BigQuery's
+  TO_JSON_STRING does, orders aggregate groups by their JSON text, and checks each new table's vault,
+  dropping a table that landed in another.
+- **Test environment:** `npm run datasilo:up` and `datasilo:down` start and stop the engine as a compose
+  profile, using the test environment's S3 store for vaults.
+  - `tests/services/dataSiloStore.test.ts` runs every operation on the engine and the same operations
+    through Silo's BigQuery store over its stand-in, compared as values (WH-03). 14 of 14 pass. It
+    skips when the engine is not running.
+- **Found on the way:**
+  - The frontend and the meta service must reach the object store too: the frontend tests a vault when
+    it is made, and the recycler deletes from it.
+  - A frontend records its identity in the meta service when it first starts. Changing its network
+    afterwards left it unable to find itself, and only a fresh start recovered it.
+  - The BigQuery stand-in sums numbers bound as text by joining them ('100' + '250.25'), never answers
+    count_distinct (its pattern misses a space), and gives 0 where BigQuery's left join gives null. The
+    comparison checks those cases against the values themselves (ENG-673).
+- **Not done yet:** choosing the backend per organisation (ENG-670); provisioning, users, roles and keys
+  per organisation (phase 4); bulk loads over Stream Load; Iceberg tables; and the parity matrix's
+  remaining rows.
+
 ## 3. Proposed architecture
 
 - **Tenancy.**

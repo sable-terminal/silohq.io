@@ -18,6 +18,12 @@
 // runs what it is given. It writes no SQL: statements reach it as rendered fragments from
 // the warehouse generator (SQL_MODULES), with every value bound (decision 2026-11-02).
 //
+// The Data Silo's engine (Apache Doris, ENG-672; decision 20 December 2026): infra/doris.infra.ts
+// alone holds its MySQL-protocol client, under the same rule as the BigQuery adapter: it runs
+// statements the warehouse generator rendered and writes none. A statement with values runs as a
+// prepared statement (execute); .query() is for a statement with none, and is never given values,
+// so a value is never spliced into statement text.
+//
 // SQLite files Silo writes (a GeoPackage export, D354): utils/sqliteWrite.util.ts writes the file
 // format itself, with no engine, and stores each table's schema line in it for SQLite to parse
 // when the file is opened. It may hold that one template (SCHEMA_LINE) and nothing else of SQL.
@@ -29,6 +35,9 @@ import { all, imports, resolveImport, scan, SQL_BUILDER, SQL_MODULES } from './s
 const SQL_HOMES = ['repos/', 'models/', 'db/'];
 const TRANSACTION_MECHANISM = 'infra/postgres.infra.ts';
 const WAREHOUSE_ADAPTER = 'infra/bigquery.infra.ts';
+const DATA_SILO_ADAPTER = 'infra/doris.infra.ts';
+// Silo's own engines, each with the one client its adapter may hold.
+const ENGINE_CLIENT: Record<string, string> = { [WAREHOUSE_ADAPTER]: '@google-cloud/bigquery', [DATA_SILO_ADAPTER]: 'mysql2' };
 const SQLITE_FILE_WRITER = 'utils/sqliteWrite.util.ts';
 const SCHEMA_LINE = 'CREATE TABLE ${} (${})';
 // Database drivers. A protocol engine talks to a customer system through a connect-runtime
@@ -36,6 +45,8 @@ const SCHEMA_LINE = 'CREATE TABLE ${} (${})';
 const DRIVERS = ['pg', 'pg-pool', 'postgres', 'mysql', 'mysql2', 'mssql', 'tedious', 'oracledb', 'snowflake-sdk',
   '@google-cloud/bigquery', '@databricks/sql', 'sqlite3', 'better-sqlite3'];
 const SILO_DATABASE = ['repos/', 'models/', 'infra/postgres.infra.ts', 'config/postgres.config.ts'];
+// The package an import names: 'mysql2/promise' is the mysql2 driver.
+const packageOf = (target: string): string => (target.startsWith('@') ? target.split('/').slice(0, 2).join('/') : target.split('/')[0]!);
 
 // Every Silo table is schema-qualified (iam.users), which tells a statement from prose
 // such as 'select a period from the list'.
@@ -90,14 +101,16 @@ export function sqlViolations(file: string, source: string): string[] {
       out.push(`${file}: SQL built at run time (only the protocol engines and the warehouse generator build SQL)`);
     }
   }
-  if (file === WAREHOUSE_ADAPTER) {
-    // The BigQuery client, and nothing else of a database's.
+  const client = ENGINE_CLIENT[file];
+  if (client !== undefined) {
+    // Its own engine's client, and nothing else of a database's.
     for (const target of targets) {
-      if (DRIVERS.includes(target) && target !== '@google-cloud/bigquery') out.push(`${file}: imports the driver ${target}`);
+      if (DRIVERS.includes(packageOf(target)) && packageOf(target) !== client) out.push(`${file}: imports the driver ${target}`);
       if (inAny(target, SILO_DATABASE)) out.push(`${file}: imports ${target}, which reaches Silo's own database`);
     }
+    if (file === DATA_SILO_ADAPTER && /\.query\s*\([^)]*\bvalues\b/.test(scanned.code)) out.push(`${file}: gives values to .query() (bind them with execute)`);
   } else if (file !== TRANSACTION_MECHANISM) {
-    if (targets.some((t) => DRIVERS.includes(t))) out.push(`${file}: imports a database driver (use a repo)`);
+    if (targets.some((t) => DRIVERS.includes(packageOf(t)))) out.push(`${file}: imports a database driver (use a repo)`);
     if (/\.query\s*\(/.test(scanned.code)) out.push(`${file}: calls .query() (use a repo)`);
   }
   return out;
@@ -151,6 +164,21 @@ describe('where SQL may be written', () => {
       'const ddl = sql`create table ${ident(dataset, name)} (${columns})`;'), []);
   });
 
+  test('the Data Silo adapter runs what it is given: its MySQL-protocol client, prepared statements only, no statement of its own', () => {
+    const adapter = 'infra/doris.infra.ts';
+    const good = [
+      "import mysql from 'mysql2/promise';",
+      'const [rows] = await pool.execute({ sql: statement.text, timeout }, statement.values);',
+      'const [done] = await pool.query({ sql: statement.text, timeout });',
+    ].join('\n');
+    assert.deepEqual(sqlViolations(adapter, good), []);
+    assert.equal(sqlViolations(adapter, 'const [rows] = await pool.query(statement.text, statement.values);').length, 1, 'values spliced as text');
+    assert.equal(sqlViolations(adapter, 'const [rows] = await pool.query({ sql: statement.text, values: statement.values });').length, 1, 'values spliced as text');
+    assert.equal(sqlViolations(adapter, "const q = 'select id from silo.objects';").length, 1, 'a statement of its own');
+    assert.equal(sqlViolations(adapter, "import pg from 'pg';").length, 1, 'another driver');
+    assert.equal(sqlViolations(adapter, "import { userRepo } from '../repos/iam/index.repo.ts';").length, 1, 'Silo database');
+    assert.equal(sqlViolations('infra/storage.infra.ts', "import mysql from 'mysql2/promise';").length, 1, 'anywhere else');
+  });
   test('the warehouse adapter runs what it is given: the BigQuery client, no statement, no Silo database', () => {
     const adapter = 'infra/bigquery.infra.ts';
     const good = [

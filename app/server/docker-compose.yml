@@ -237,5 +237,88 @@ services:
       timeout: 10s
       retries: 100
 
+  # The Data Silo's engine (Apache Doris 4.2.0, ENG-672; docs/siloDataSilo.doc.md), storage separated
+  # from compute as a Silo-managed Data Silo runs it: FoundationDB 7.1 (the series the engine documents;
+  # its image is amd64 only), the meta service with its recycler, one frontend and one backend, with
+  # the s3 service above holding the storage vaults (the frontend, meta service and backend reach it). About 7 GiB of memory: run it on its own,
+  # npm run datasilo:up, and npm run datasilo:down after. Settings are added to each image's own
+  # configuration when its container starts, so no file here is written to.
+  datasilo-fdb:
+    profiles: ["datasilo"]
+    image: foundationdb/foundationdb:7.1.67
+    platform: linux/amd64
+    mem_limit: 1024m
+    environment:
+      FDB_NETWORKING_MODE: container
+      FDB_PORT: "4500"
+    volumes:
+      - datasilo-fdb:/var/fdb/data
+    networks:
+      datasilo:
+        ipv4_address: 172.29.82.2
+
+  datasilo-ms:
+    profiles: ["datasilo"]
+    image: apache/doris:ms-4.2.0
+    mem_limit: 1024m
+    environment:
+      FDB_ENDPOINT: docker:docker@172.29.82.2:4500
+    depends_on: [datasilo-fdb]
+    networks:
+      default: {}
+      datasilo:
+        ipv4_address: 172.29.82.4
+
+  datasilo-fe:
+    profiles: ["datasilo"]
+    image: apache/doris:fe-4.2.0
+    hostname: datasilo-fe
+    mem_limit: 2048m
+    environment:
+      FE_SERVERS: fe1:172.29.82.5:9010
+      FE_ID: "1"
+    entrypoint: ["bash", "-c", "c=/opt/apache-doris/fe/conf/fe.conf; grep -q '^deploy_mode' $$c || { sed -i 's/-Xmx8192m -Xms8192m/-Xmx1280m -Xms512m/' $$c; printf 'deploy_mode = cloud\\ncluster_id = 427310987\\nmeta_service_endpoint = 172.29.82.4:5000\\n' >> $$c; }; exec bash init_fe.sh"]
+    volumes:
+      - datasilo-fe:/opt/apache-doris/fe/doris-meta
+    ports:
+      - "127.0.0.1:59030:9030"
+    depends_on: [datasilo-ms]
+    networks:
+      default: {}
+      datasilo:
+        ipv4_address: 172.29.82.5
+
+  datasilo-be:
+    profiles: ["datasilo"]
+    image: apache/doris:be-4.2.0
+    hostname: datasilo-be
+    mem_limit: 3072m
+    ulimits:
+      nofile: { soft: 655350, hard: 655350 }
+    environment:
+      FE_SERVERS: fe1:172.29.82.5:9010
+      BE_ADDR: 172.29.82.6:9050
+      # Docker Desktop's kernel settings fall short of the engine's checks (vm.max_map_count,
+      # swap); a real install meets them instead (docs/siloDataSilo.doc.md).
+      SKIP_CHECK_ULIMIT: "true"
+    entrypoint: ["bash", "-c", "c=/opt/apache-doris/be/conf/be.conf; grep -q '^deploy_mode' $$c || printf 'mem_limit = 2300M\\ndeploy_mode = cloud\\nfile_cache_path = [{\"path\":\"/opt/apache-doris/be/file_cache\",\"total_size\":2147483648}]\\n' >> $$c; exec bash entry_point.sh"]
+    volumes:
+      - datasilo-be:/opt/apache-doris/be/file_cache
+    depends_on: [datasilo-fe]
+    networks:
+      default: {}
+      datasilo:
+        ipv4_address: 172.29.82.6
+
 volumes:
   silo-pg:
+  datasilo-fdb:
+  datasilo-fe:
+  datasilo-be:
+
+networks:
+  datasilo:
+    driver: bridge
+    ipam:
+      config:
+        - subnet: 172.29.82.0/24
