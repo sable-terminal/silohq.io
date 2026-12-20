@@ -807,7 +807,7 @@ paid capacity; it must not compromise the working Silos on 4000 and 4100.
   is no longer taken automatically. The new object gets its own type now. The join waits, undecided, in a proposal of its
   own for that person. One join no longer costs a system its types (D407). Before, the whole draft waited, as project
   timesheets did in the third run. Tested by two customer systems matched by email (`derivationLargeMasters.test.ts`).
-  Not yet measured on a rerun of the 1M group. **A limit:** if a person later approves the held join, the object
+  Measured in the fourth run (below): all 100 systems typed. **A limit:** if a person later approves the held join, the object
   contributes to both types: its own and the one joined. Retiring the interim type, and moving what was built on it, is
   left to that person, and is not automated.
 - **ENG-658, the fingerprint index keeps a large master's keys in full, built after the third run.** The index reached
@@ -816,7 +816,8 @@ paid capacity; it must not compromise the working Silos on 4000 and 4100.
   fields read again alone, as far as one step of the connector runtime may read (100,000 rows by default), and hashed in
   batches. A holder's values stay a sample. If the source refuses the second read, the first read's keys are kept.
   Tested on the 6,000 parts: all 6,000 part numbers indexed and marked whole, and each of the 600 parts the orders name
-  found among them (500 before). Not yet measured on a rerun of the 1M group.
+  found among them (500 before). In the fourth run (below) the map matched normal scale, at about two seconds more a
+  system and a larger cell database.
 - **ENG-657, making types as a background job, built after the third run.** Where a person presses the button ("Make its
   object types" on a connection, "Make them now" on its build), making types runs as a background job (4 December 2026)
   as that person. The request returns at once. The button shows it working, and the page says how it ended: applied,
@@ -827,7 +828,24 @@ paid capacity; it must not compromise the working Silos on 4000 and 4100.
   a person no longer waits is the 11 to 15 seconds measured at 1 million records. The work itself is unchanged: the index
   alone does not replace D408's live reads, which alone find keys written differently, dated keys and keys of several
   fields.
-
+- **Fourth run, 20 December 2026, with ENG-659 part 3, ENG-658's index and ENG-657** (4100 stopped; 4000 answered
+  throughout): completed in 23 minutes 58 seconds, with no limit reached.
+  - All 100 systems have their types. Project timesheets, left for review in the third run, has its own type now; its
+    join to an existing type waits for a person in a proposal of its own (ENG-659 part 3).
+  - 187 links. Of the 185 joins: 112 proven on its own (60.5%, as at normal scale), 69 waiting for a person's word, 4
+    not found (stage 13's, the same four). After 37 answers in 8 questions: 181 used as fact (97.8%, as at normal
+    scale). No wrong link used as fact; the six traps waited and were rejected by the answers.
+  - Making types: 2.2, 5.8, 9.7, 13.6, then 12.5 to 17.4 seconds on average by tens, at most 30 seconds: about two
+    seconds more a system than the third run, as the index now reads a large master's keys in full. People pressing the
+    button no longer wait on it (ENG-657); services calling it directly still do, within its bound.
+  - Reading a record with its links: 50 reads, median 462 ms, 95th percentile 1,599 ms, slowest 1,676 ms.
+  - The incremental update: types made again in under a second each; the 15 links on the changed systems tested again
+    on use, each within 2 seconds, all 15 holding.
+  - Source load: 55,763 requests, 53.1 million rows, 6.12 GB: 2% more than the third run, the masters' keys read again.
+  - Peaks: the Silo 1.48 GiB resident and 175% CPU; its containers 0.48 GiB; free memory lowest 33%; swap grew 0.71 GiB;
+    disk free lowest 6.6 GiB. Storage: cell database 455 MB (281 MB before: the index now holds the large masters'
+    keys whole), 925 MB on disk in all.
+  - Synthetic, on a laptop: real systems are slower to read and larger in shape.
 ### The scale milestones, costed (stage 15, ENG-652)
 
 Tommy, 19 December 2026: no paid capacity yet; a costed plan for the remaining milestones from the local results. Nothing
