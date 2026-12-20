@@ -20,6 +20,25 @@ WH-01 to WH-10) governs. Its open choices were settled by Tommy on 20 December 2
 - It is wanted **before launch**. The Confluence page (15 December) still calls it a post-launch
   workstream, so the page needs updating.
 
+**Where an organisation keeps warehouse data is its own choice** (Tommy, 20 December 2026). Any
+warehousing is optional, and the options sit side by side:
+- none: Silo reads in place, as it does by default;
+- a **Data Silo**, managed by Silo or hosted by the customer;
+- a **Silo-managed warehouse on BigQuery**, kept as a permanent option, not a stage on the way to Doris;
+- **their own warehouse**: connected to read from (D349), or used to keep Silo's Warehouse tables in
+  (D326).
+
+So the backend is chosen per organisation, not set for the whole cell. Today
+`siloes.warehouse_projects` infers it: a Google Cloud project means BigQuery, and none means the
+organisation's own store. A Data Silo needs that choice recorded explicitly, for example as a `kept_in`
+column with the values BigQuery, Data Silo and own store. The sovereign build offers the Data Silo and
+the organisation's own store, never BigQuery (spec 6.5).
+
+**Price:** a blanket price per TB (Tommy, 20 December 2026). This replaces spec 74.1's provider cost
+plus 10%, which is written as binding ("never a blended rate"), so 74.1, 74.2 and 74.5 need amending
+before billing changes. Still to settle: which storage the price covers, whether compute is inside it,
+and the figure (section 7).
+
 ## 1. What exists today
 
 - **One store interface.** Every Warehouse service reads and writes its tables through `WarehouseStore`
@@ -197,12 +216,13 @@ for the row. No row is tested yet.
 
 ## 7. Open questions for Tommy
 
-1. **Storage price basis.** Spec 74.1 bills storage at provider cost plus 10%. On a Data Silo, Silo is
-   the provider. Should storage be priced at the underlying object storage's cost plus 10%, or at a set
-   rate per TB-month (the Confluence page's candidate is £20–25)? And how is compute priced within
-   Managed Capacity?
-2. **BigQuery.** Keep it behind the same contract until the Data Silo passes everything, then make the
-   Data Silo the default for new organisations? (Recommended.)
+1. **The blanket price per TB** (decided 20 December). Still open:
+   - Does it cover every byte Silo holds for an organisation (Warehouse on BigQuery or a Data Silo,
+     Capture, Import, the Object Index), or only warehouse storage?
+   - Is warehouse compute inside the per-TB price, or priced apart within Managed Capacity?
+   - The figure itself.
+2. **BigQuery** (decided 20 December): it stays as a permanent option for organisations that want it,
+   beside the Data Silo and their own warehouse. All warehousing is optional.
 3. **Names in the interface.** The product already calls Capture and Import "Siloes" and has "the
    Warehouse". Does "Data Silo" replace "Warehouse" everywhere customers see it?
 4. **Doris's AI functions.** Keep them off, so every model call goes through Silo's gateway?
