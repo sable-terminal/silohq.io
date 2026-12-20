@@ -11,7 +11,7 @@ import type { AddressInfo } from 'node:net';
 import { after, before, describe, test } from 'node:test';
 import { listSiloCharges } from '../../src/contracts/billing/siloCharges.contract.ts';
 import { createBillingService } from '../../src/routes/billing/index.route.ts';
-import { chargesFor, closedPeriod } from '../../src/services/billing/siloCharges.service.ts';
+import { chargeable, chargesFor, closedPeriod } from '../../src/services/billing/siloCharges.service.ts';
 import type { Sweeps } from '../../src/services/billing/sweeps.service.ts';
 import { inTx, uuidv7 } from '../db/harness.helper.ts';
 import { createConnectCell, type ConnectCell, type Signed } from './connect.helper.ts';
@@ -131,6 +131,17 @@ describe('Siloes at provider cost plus 10% (74.1, 74.2)', () => {
       ['0.750000', '2.250000', '0.225000', '2.48'], ['0.750000', '3.250000', '0.325000', '3.58'],
     ]);
     assert.deepEqual(chargesFor([{ ...charges[0]!, meanBytesHeld: BigInt(GIB) }], 10n * BigInt(GIB)).map((c) => c.amount), ['0.00'], 'all within what is included');
+  });
+
+  test('a Data Silo\'s storage is measured but not charged here, nor counted against the storage included (ENG-677)', () => {
+    const total = (store: string, bytes: number) => ({
+      siloId: uuidv7(), store, meanBytesHeld: BigInt(bytes), bytesScanned: 0n, bytesEgressed: 0n, costStorage: '1.000000', costCompute: '0', costEgress: '0',
+    });
+    const totals = [total('postgres', GIB), total('data_silo', 100 * GIB)];
+    const kept = totals.filter(chargeable);
+    assert.deepEqual(kept.map((t) => t.store), ['postgres']);
+    // With 1 GiB included and only the Capture store counted, its storage is wholly included.
+    assert.deepEqual(chargesFor(kept, BigInt(GIB)).map((c) => c.includedCost), ['1.000000']);
   });
 
   test('when October closes its lines are invoiced to the card, each stating the provider cost and the 10%', async () => {

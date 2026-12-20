@@ -292,6 +292,11 @@ export function truncateTable(ref: DorisRef, name: string): DorisStatement {
   return statement(sql`truncate table ${table(ref, name)}`);
 }
 
+/** A table's tablets with their sizes: what the Data Silo meters (ENG-677). */
+export function showTablets(ref: DorisRef, name: string): DorisStatement {
+  return statement(sql`show tablets from ${table(ref, name)}`);
+}
+
 export function countRows(ref: DorisRef, name: string): DorisStatement {
   return statement(sql`select count(*) as ${ident('n')} from ${table(ref, name)}`);
 }

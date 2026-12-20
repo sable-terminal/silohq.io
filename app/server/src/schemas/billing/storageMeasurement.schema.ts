@@ -13,7 +13,7 @@ const columns = {
   id: column.uuid(),
   organisationId: column.uuid(),
   siloId: column.uuid(),
-  store: z.enum(['postgres', 'gcs', 'bigquery', 'index']),
+  store: z.enum(['postgres', 'gcs', 'bigquery', 'index', 'data_silo']),
   bytesHeld: column.int8({ gte: 0 }),
   bytesScanned: column.int8({ gte: 0 }),
   bytesEgressed: column.int8({ gte: 0 }),

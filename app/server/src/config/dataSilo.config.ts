@@ -40,6 +40,8 @@ const schema = z.object({
   /** Each organisation's workload group: the most of the compute group's CPU and memory it may use, in percent. */
   organisationCpuPercent: z.coerce.number().int().min(1).max(100).default(50),
   organisationMemoryPercent: z.coerce.number().int().min(1).max(100).default(50),
+  /** How often each Data Silo's billable bytes are measured (ENG-677). */
+  meteringIntervalSeconds: z.coerce.number().int().min(1).max(86_400).default(3_600),
 });
 
 export type DataSiloConfig = z.output<typeof schema> & {
@@ -66,12 +68,14 @@ export function loadDataSiloConfig(env: Env, problems: string[], production: boo
     computeGroup: read(env, 'DATA_SILO_COMPUTE_GROUP'),
     organisationCpuPercent: read(env, 'DATA_SILO_ORGANISATION_CPU_PERCENT'),
     organisationMemoryPercent: read(env, 'DATA_SILO_ORGANISATION_MEMORY_PERCENT'),
+    meteringIntervalSeconds: read(env, 'DATA_SILO_METERING_INTERVAL_SECONDS'),
   }, {
     host: 'DATA_SILO_HOST', port: 'DATA_SILO_PORT', user: 'DATA_SILO_USER', password: 'DATA_SILO_PASSWORD', tlsCaFile: 'DATA_SILO_TLS_CA_FILE',
     vaultEndpoint: 'DATA_SILO_VAULT_ENDPOINT', vaultRegion: 'DATA_SILO_VAULT_REGION', vaultBucket: 'DATA_SILO_VAULT_BUCKET',
     vaultProvider: 'DATA_SILO_VAULT_PROVIDER', vaultPathStyle: 'DATA_SILO_VAULT_PATH_STYLE', vaultAccessKey: 'DATA_SILO_VAULT_ACCESS_KEY',
     vaultSecretKey: 'DATA_SILO_VAULT_SECRET_KEY', userKey: 'DATA_SILO_USER_KEY', computeGroup: 'DATA_SILO_COMPUTE_GROUP',
     organisationCpuPercent: 'DATA_SILO_ORGANISATION_CPU_PERCENT', organisationMemoryPercent: 'DATA_SILO_ORGANISATION_MEMORY_PERCENT',
+    meteringIntervalSeconds: 'DATA_SILO_METERING_INTERVAL_SECONDS',
   }, problems);
   if (parsed === undefined) return undefined;
   // Decision 2, 20 December 2026: TLS between Silo and the engine.

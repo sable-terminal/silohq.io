@@ -121,7 +121,7 @@ async function bytesHeld(deps: MeteringDeps, ref: DatasetRef): Promise<bigint> {
  */
 export interface StoreToMeasure {
   silo: Pick<Silo, 'id' | 'kind' | 'createdAt'>;
-  store: 'postgres' | 'gcs' | 'bigquery' | 'index';
+  store: 'postgres' | 'gcs' | 'bigquery' | 'index' | 'data_silo';
   pricePerGibMonth: string;
   pricePerTib: string;
   bytesHeld(): Promise<bigint>;

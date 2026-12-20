@@ -18,7 +18,7 @@ import {
 } from '../../src/contracts/warehouse/warehouse.contract.ts';
 import { getSiloesSetting } from '../../src/contracts/siloes/siloes.contract.ts';
 import { createDorisAdapter, type DorisAdapter } from '../../src/infra/doris.infra.ts';
-import { vaultOf } from '../../src/services/warehouse-schema/dataSiloStore.service.ts';
+import { billableBytes, vaultOf } from '../../src/services/warehouse-schema/dataSiloStore.service.ts';
 import { createSiloesCaptureService } from '../../src/routes/siloes-capture/index.route.ts';
 import { createActionsService } from '../../src/routes/actions/index.route.ts';
 import { service as executorService } from '../../src/routes/executor/index.route.ts';
@@ -49,6 +49,8 @@ const DATA_SILO = {
   DATA_SILO_HOST: HOST, DATA_SILO_PORT: String(PORT), DATA_SILO_USER: 'root',
   DATA_SILO_VAULT_ENDPOINT: 'http://s3:8333', DATA_SILO_VAULT_BUCKET: BUCKET, DATA_SILO_VAULT_PATH_STYLE: 'true',
   DATA_SILO_VAULT_ACCESS_KEY: 'local', DATA_SILO_VAULT_SECRET_KEY: 'local', DATA_SILO_USER_KEY: 'local-only-key-for-the-data-silo-users-0001',
+  // ENG-677: the meter's windows, a second long here.
+  DATA_SILO_METERING_INTERVAL_SECONDS: '1',
 };
 
 let wb: WritebackCell;
@@ -161,6 +163,23 @@ describe('a Warehouse kept in a Data Silo (ENG-670)', { skip: reachable ? false 
     assert.deepEqual(rows.slice(0, 2).map((r) => [r['customer'], r['status'], r['amount_text']]), [['customer 1', 'open', '10.000000000'], ['customer 2', 'open', '20.000000000']]);
     assert.ok(rows.every((r) => r['first'] !== null), 'each object\'s first observation is written');
     assert.equal(warehouse.tables.find((t) => t.kind === 'current')?.rowCount, 10);
+  });
+
+  test('the Data Silo is metered: its billable bytes, the tablets\' sizes summed, recorded as a storage measurement (ENG-677)', async () => {
+    // The engine refreshes tablet sizes every tablet_stat_update_interval_second (60 s by default).
+    const expected = await until('the engine to report the tables\' sizes', async () => {
+      const bytes = await billableBytes(doris, { database: warehouse.dataset });
+      return bytes > 0n ? bytes : undefined;
+    }, 120_000);
+    const latest = await until('a Data Silo measurement of those bytes', async () => {
+      const { rows } = await sql(`select payload from platform.outbox where event = 'storage_measured' and payload->>'store' = 'data_silo'
+        and payload->>'siloId' = $1 order by id desc limit 1`, [warehouse.siloId]);
+      const payload = rows[0]?.payload as { bytesHeld: string; providerCost: string; period: string } | undefined;
+      return payload !== undefined && payload.bytesHeld === String(expected) ? payload : undefined;
+    }, 60_000);
+    assert.equal(latest.bytesHeld, String(expected));
+    assert.equal(latest.providerCost, '0.000000', 'no price until ENG-671; billing leaves the data_silo store out');
+    assert.match(latest.period, /^\d{4}-\d{2}$/);
   });
 
   test('a change at the source becomes history; an as-of read and a history read answer from the Data Silo', async () => {

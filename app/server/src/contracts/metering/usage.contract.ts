@@ -20,7 +20,7 @@ export const storageMeasuredMessage = {
     /** The producer's identifier for this measurement; the row keeps it. */
     measurementId: z.uuid(),
     siloId: z.uuid(),
-    store: z.enum(['postgres', 'gcs', 'bigquery', 'index']),
+    store: z.enum(['postgres', 'gcs', 'bigquery', 'index', 'data_silo']),
     bytesHeld: bytes,
     bytesScanned: bytes.default('0'),
     bytesEgressed: bytes.default('0'),

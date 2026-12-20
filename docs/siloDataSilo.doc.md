@@ -184,8 +184,10 @@ The results:
   with the meta service's fixed default admin token (`http_token = greedisgood9999`), which installs must
   change.
 - **Meter for the billable unit** (compressed table bytes, before Silo's replicas and backups):
-  - The sum of `RemoteDataSize` from `SHOW TABLETS` is right at once. For B (250,000 rows) it was
-    8,090,426 bytes, exactly what the object store held under B's path.
+  - The sum of `RemoteDataSize` from `SHOW TABLETS` is exact. For B (250,000 rows) it was 8,090,426
+    bytes, exactly what the object store held under B's path. It is not immediate: the frontend refreshes
+    tablet sizes every `tablet_stat_update_interval_second` (60 s by default; measured 58 s after a write,
+    ENG-677).
   - `SHOW DATA` and `information_schema.tables` still showed 0 bytes and 0 rows in both modes, so they are
     not the meter.
   - For A, 1,000,000 synthetic rows (about 136 MB of raw values) are stored as 32,488,936 bytes, about
@@ -330,6 +332,28 @@ this.
     10.
 - **Not done:** a compute group of its own for an organisation (dedicated compute; it needs nodes the cell
   can add), and a bucket and key of its own.
+
+### Storage metering, 20 December 2026 (ENG-677)
+
+- **What is measured:** the billable bytes of decision 1 (compressed table data, before Silo's replicas
+  and backups). That is the sum, over every table in the organisation's database, of each tablet's data
+  size in object storage and on local disk, read as the administrator.
+  - The engine refreshes tablet sizes every `tablet_stat_update_interval_second`, 60 s by default; sizes
+    appeared 58 s after a write. So a measurement trails writes by up to a minute.
+  - `SHOW DATA` and `information_schema.tables` are not used: they read 0.
+- **How it is recorded:** a pass in warehouse-reconcile measures each active Data Silo every
+  `DATA_SILO_METERING_INTERVAL_SECONDS` (3,600 by default). It uses the same windows as every other Silo
+  store (`measureStore`), so a month's mean is the organisation's average use.
+  - The measurements go out as `storage_measured` with store `data_silo` and zero cost.
+  - `billing.storage_measurements` accepts the new store.
+- **Not charged:** billing leaves the `data_silo` store out (`chargeable`), so it is neither charged at
+  cost plus 10% nor counted against included storage, until ENG-671 sets the per-TB price.
+- **Not measured yet:** the cost side, meaning what the vault store physically holds (files awaiting the
+  recycler, backups). It needs a client of the vault store that lists sizes (ENG-678).
+- **Checks:**
+  - In the end-to-end test, the meter records exactly the tablets' sum, at zero cost.
+  - Billing's unit test pins the exclusion.
+  - Warehouse, Siloes, metering, billing, architecture, config, contract and model tests: 239 of 239.
 
 ## 3. Proposed architecture
 

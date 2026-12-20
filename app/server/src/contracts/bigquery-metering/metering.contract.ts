@@ -15,7 +15,7 @@ export const measurementView = z.object({
   measurementId: z.uuid(),
   siloId: z.uuid(),
   kind: z.enum(['capture', 'import', 'object_index', 'warehouse', 'series']),
-  store: z.enum(['postgres', 'gcs', 'bigquery', 'index']),
+  store: z.enum(['postgres', 'gcs', 'bigquery', 'index', 'data_silo']),
   windowStart: z.string(),
   measuredAt: z.string(),
   bytesHeld: z.string(),

@@ -3,12 +3,16 @@
 
 import type { TableSpec } from '../table.model.ts';
 
-/** Bytes held and scanned per Silo and store, with provider cost, for billing at cost plus 10%. */
+/**
+ * Bytes held and scanned per Silo and store, with provider cost, for billing at cost plus 10%. A
+ * Data Silo's rows (store data_silo) hold its billable bytes, compressed table data before Silo's
+ * replicas and backups, and are not charged here.
+ */
 export interface StorageMeasurement {
   id: string;
   organisationId: string;
   siloId: string;
-  store: 'postgres' | 'gcs' | 'bigquery' | 'index';
+  store: 'postgres' | 'gcs' | 'bigquery' | 'index' | 'data_silo';
   bytesHeld: string;
   bytesScanned: string;
   bytesEgressed: string;
@@ -30,7 +34,7 @@ export interface NewStorageMeasurement {
   id: string;
   organisationId: string;
   siloId: string;
-  store: 'postgres' | 'gcs' | 'bigquery' | 'index';
+  store: 'postgres' | 'gcs' | 'bigquery' | 'index' | 'data_silo';
   bytesHeld: string;
   bytesScanned?: string;
   bytesEgressed?: string;

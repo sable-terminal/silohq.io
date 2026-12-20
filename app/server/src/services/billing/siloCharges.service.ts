@@ -31,6 +31,15 @@ import { upsertProviderInvoice } from './webhook.service.ts';
 
 export type Store = 'postgres' | 'gcs' | 'bigquery' | 'index';
 
+/**
+ * The stores charged here, at provider cost plus 10%. A Data Silo's storage (ENG-677) is measured but
+ * never charged here: it is priced per TB within Data Silo, Managed Capacity, once ENG-671 settles the
+ * price and spec 74.1 allows it. Its bytes are not counted against the storage included either.
+ */
+export function chargeable<T extends { store: string }>(total: T): total is T & { store: Store } {
+  return total.store !== 'data_silo';
+}
+
 /** One Silo store's month, as the measurements sum to. Pounds as six-decimal strings. */
 export interface PeriodTotal {
   siloId: string;
@@ -113,7 +122,7 @@ export function createSiloCharges(deps: BillingDeps) {
     const loaded = await inTransaction(control, request, async (db) => {
       let charges = await siloChargeRepo.forPeriod(db, period);
       if (charges.length === 0) {
-        const totals = await storageMeasurementRepo.periodTotals(db, period);
+        const totals = (await storageMeasurementRepo.periodTotals(db, period)).filter(chargeable);
         const included = BigInt((await entitlementRepo.findOpen(db, organisationId))?.storageIncludedBytes ?? 0);
         for (const c of chargesFor(totals, included)) {
           await siloChargeRepo.insert(db, {

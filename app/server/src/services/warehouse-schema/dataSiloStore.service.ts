@@ -25,7 +25,7 @@ import { AppError, isAppError } from '../../utils/errors.util.ts';
 import {
   addColumns, aggregateCurrent, alterGuard, alterWorkloadGroup, changesAfter, changesBetween, clearLedgerValues, columnTypeOf, countHistoryBefore, countRows,
   createGuard, createTable, createUser, createWorkloadGroup, dropUser, dropWorkloadGroup, ENGINE_GUARDS, grantComputeGroup, grantDatabase, grantVault,
-  grantWorkloadGroup, setDefaultWorkloadGroup, setUserPassword,
+  grantWorkloadGroup, setDefaultWorkloadGroup, setUserPassword, showTablets,
   deleteHistoryBefore, dropColumns, dropTable, insertRows, listTables, mergeCurrent, mergeLedger, presentKeys, readAsOfCurrent, readCurrent,
   showCreateTable, tableColumns, truncateTable, type DorisRef,
 } from './generator/doris.generator.ts';
@@ -145,6 +145,25 @@ export async function ensureOrganisationAccess(engine: DataSiloEngine, ref: Data
 export async function removeOrganisationAccess(engine: DataSiloEngine, ref: DorisRef): Promise<void> {
   await engine.admin.run(dropUser(ref.database));
   await engine.admin.run(dropWorkloadGroup(ref.database, engine.computeGroup));
+}
+
+// ----------------------------------------------------------------------------- metering
+
+/**
+ * The bytes a Data Silo is billed for (ENG-677; decision 1, 20 December 2026): stored table data after
+ * compression, before Silo's replicas and backups. The sum over every table in the organisation's
+ * database of each tablet's data size, in object storage and on local disk; read as the administrator.
+ * The engine's own summaries (SHOW DATA, information_schema.tables) still read 0 when this is exact
+ * (checked on 4.2.0, 20 December 2026), so they are not used.
+ */
+export async function billableBytes(admin: DorisAdapter, ref: DorisRef): Promise<bigint> {
+  let total = 0n;
+  for (const t of (await admin.run(listTables(ref))).rows) {
+    for (const tablet of (await admin.run(showTablets(ref, String(t['name'])))).rows) {
+      total += BigInt(String(tablet['RemoteDataSize'] ?? 0)) + BigInt(String(tablet['LocalDataSize'] ?? 0));
+    }
+  }
+  return total;
 }
 
 // ----------------------------------------------------------------------------- the store

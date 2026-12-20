@@ -23332,7 +23332,8 @@ create table billing.storage_measurements (
   id              uuid primary key,
   organisation_id uuid not null references iam.organisations (id),
   silo_id         uuid not null,
-  store           text not null check (store in ('postgres', 'gcs', 'bigquery', 'index')),
+  -- data_silo (ENG-677): measured, never charged at cost plus 10%; priced per TB in Data Silo, Managed Capacity (ENG-671).
+  store           text not null check (store in ('postgres', 'gcs', 'bigquery', 'index', 'data_silo')),
   bytes_held      bigint not null check (bytes_held >= 0),
   bytes_scanned   bigint not null default 0 check (bytes_scanned >= 0),
   bytes_egressed  bigint not null default 0 check (bytes_egressed >= 0),
@@ -23350,7 +23351,8 @@ create table billing.storage_measurements (
     check (provider_cost = cost_storage + cost_compute + cost_egress)
 );
 comment on table billing.storage_measurements is
-  'Bytes held and scanned per Silo and store, with provider cost, for billing at cost plus 10%.';
+  'Bytes held and scanned per Silo and store, with provider cost, for billing at cost plus 10%. A Data Silo''s rows '
+  '(store data_silo) hold its billable bytes, compressed table data before Silo''s replicas and backups, and are not charged here.';
 comment on column billing.storage_measurements.provider_cost is
   'At the regional rate, for the interval since the previous measurement of the same Silo and store.';
 comment on column billing.storage_measurements.period is 'Billing period, YYYY-MM.';
