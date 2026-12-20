@@ -48,6 +48,13 @@ async function heldFor(db: Queryable, organisationId: string, objectTypeId: stri
   return { project, current, history, properties: nomination.nominatedProperties };
 }
 
+/**
+ * A link table read as fact: its link stood at its last sync (ENG-680). Unproven or failed, its rows are kept but not
+ * answered from; the question goes to the federated engine, which tests the link now. A table synced before standing
+ * was recorded holds a link the executor let it follow then.
+ */
+const standsAsFact = (t: { linkStanding: 'stands' | 'unproven' | 'failed' | null }): boolean => t.linkStanding === null || t.linkStanding === 'stands';
+
 export interface WarehouseCoverage { objectTypeId: string; held: string[]; watermark: string; historyFrom: string; rowCount: number }
 
 export async function warehouseCoverage(deps: WarehouseDeps, ctx: Context, objectTypeIds: readonly string[], linkTypeIds: readonly string[] = [])
@@ -60,7 +67,8 @@ export async function warehouseCoverage(deps: WarehouseDeps, ctx: Context, objec
       const project = await warehouseProjectRepo.findByOrganisationId(db, ctx.request.organisationId!);
       const tables = project === undefined || project.status !== 'active' ? [] : await warehouseTableRepo.listForProject(db, project.id);
       for (const id of new Set(linkTypeIds)) {
-        const t = tables.find((x) => x.kind === 'link' && x.linkTypeId === id && x.droppedAt === null);
+        // A link table whose link does not stand on the C.H.A.O.S map is not held as fact (ENG-680).
+        const t = tables.find((x) => x.kind === 'link' && x.linkTypeId === id && x.droppedAt === null && standsAsFact(x));
         // A link table is written with its from type's sync: as fresh as that.
         const from = manifest.linkTypes.find((l) => l.id === id)?.fromTypeId;
         const fromTable = tables.find((x) => x.kind === 'current' && x.objectTypeId === from && x.droppedAt === null);
@@ -238,7 +246,7 @@ export async function aggregateWarehouse(deps: WarehouseDeps, ctx: Context, inpu
     const target = await open(deps, ctx, input.hop.objectTypeId, [...new Set(linked.flatMap((m) => (m.property === undefined ? [] : [m.property])))]);
     if (typeof target === 'string') return { outcome: 'declined', reason: target };
     const linkTable = await inTransaction(deps.databases.pool('control'), ctx.request, async (db) => (await warehouseTableRepo.listForProject(db, target.held.project.id))
-      .find((t) => t.kind === 'link' && t.linkTypeId === input.hop!.linkTypeId && t.droppedAt === null), { readOnly: true });
+      .find((t) => t.kind === 'link' && t.linkTypeId === input.hop!.linkTypeId && t.droppedAt === null && standsAsFact(t)), { readOnly: true });
     if (linkTable === undefined) return { outcome: 'declined', reason: 'not_held' };
     across = {
       targetTable: target.held.current.tableName, linkTable: linkTable.tableName, byId: target.byId,

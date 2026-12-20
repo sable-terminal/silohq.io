@@ -1,8 +1,9 @@
 'use client';
 
-// The Warehouse (spec 69.10 to 69.16): a BigQuery copy of the types an organisation nominates,
-// kept in step with their systems, for analysis in the tools people already use. Made with only a
-// purpose, a retention and what to copy; set up step by step (a failed step resumed); synced;
+// The Warehouse (spec 69.10 to 69.16): a copy of the whole business as Silo maps it (ENG-680: it
+// follows the C.H.A.O.S map as systems are connected and Silo learns), kept in step with its systems,
+// for analysis in the tools people already use. Made with only a purpose, a retention and where it is
+// kept; set up step by step (a failed step resumed); synced;
 // opened to named Google identities for SQL (each grant revocable, ended for anyone whose marked
 // data it would show); exported with its schema and lineage; reconciled against its systems;
 // handed over to the organisation's own project, which ends Silo's part; and holding the Action
@@ -56,7 +57,7 @@ export function WarehousePage() {
   usePageContext({ scope: { kind: 'page', page: 'siloes' }, scopeLabel: 'Warehouse' });
   const absent = read.error !== undefined && isApiError(read.error) && read.error.code === 'warehouse.not_found';
   return (
-    <Page title="Warehouse" description={`A copy of the types you nominate, kept in step with their systems, ${whereWords(stores)}, for analysis in the tools you already use.`}
+    <Page title="Warehouse" description={`Your whole business as Silo maps it, kept in step with its systems, ${whereWords(stores)}, for analysis in the tools you already use.`}
       crumbs={[{ label: 'Siloes', href: '/siloes/overview/' }]}>
       {absent ? <CreateWarehouse /> : read.data === undefined ? (read.status === 'error' ? <ErrorState error={read.error} what="The Warehouse" onRetry={read.refetch} /> : <Loading label="Reading the Warehouse" />)
         : <WarehouseBody w={read.data} />}
@@ -66,22 +67,19 @@ export function WarehousePage() {
 
 function CreateWarehouse() {
   const say = useToast();
-  const { data: vocabulary } = useVocabulary();
   const create = useMutation('createWarehouse', { invalidates: ['getWarehouse', 'listSiloes'] });
   const [purpose, setPurpose] = useState('');
   const [retention, setRetention] = useState('365');
-  const [chosen, setChosen] = useState<Record<string, string[]>>({});
   const [store, setStore] = useState<StoreChoice>({ keptIn: undefined, storeAcknowledged: undefined, ready: true });
-  const nominations = Object.entries(chosen).filter(([, p]) => p.length > 0).map(([objectTypeId, properties]) => ({ objectTypeId, properties }));
   // D326: kept in a schema of the organisation's own database or warehouse, or in Silo's BigQuery.
   const keptRows = store.keptIn?.rows !== undefined && !('lake' in store.keptIn.rows) ? store.keptIn.rows : undefined;
   return (
     <div className={styles.stack} data-grow-host="">
-      <Tutorial of="siloes.warehouse" icon="table" title="No Warehouse yet">Nominate the types and properties to copy; nothing else is ever copied.</Tutorial>
+      <Tutorial of="siloes.warehouse" icon="table" title="No Warehouse yet">It keeps your whole business as Silo maps it, and follows as you connect systems.</Tutorial>
       <form className={styles.form} aria-label="Create the Warehouse" data-setup-keep="" onSubmit={async (e) => {
         e.preventDefault();
         const r = await create.run({ body: {
-          purpose: purpose.trim(), retentionDays: Math.max(1, Math.min(3650, Number(retention) || 365)), objectTypes: nominations,
+          purpose: purpose.trim(), retentionDays: Math.max(1, Math.min(3650, Number(retention) || 365)),
           ...(keptRows === undefined ? {} : { keptIn: keptRows, storeAcknowledged: store.storeAcknowledged }),
           ...(store.dataSilo === true ? { dataSilo: true as const } : {}),
         } });
@@ -89,26 +87,27 @@ function CreateWarehouse() {
       }}>
         <TextArea label="What it is for" required rows={2} maxLength={500} value={purpose} onChange={(e) => setPurpose(e.target.value)} />
         <TextField label="Keep for (days)" type="number" min={1} max={3650} value={retention} onChange={(e) => setRetention(e.target.value)} />
-        <fieldset className={styles.fieldset}>
-          <legend>What it copies</legend>
-          <div className={styles.stack} data-grow-host="">{(vocabulary?.objectTypes ?? []).map((t) => (
-            <div key={t.id} className={styles.stackTight}>
-              <strong>{t.pluralName}</strong>
-              <div className={styles.checks}>{t.properties.map((p) => (
-                <Checkbox key={p.identityId} label={p.displayName} checked={(chosen[t.id] ?? []).includes(p.apiName)}
-                  onChange={(e) => setChosen({ ...chosen, [t.id]: e.target.checked ? [...(chosen[t.id] ?? []), p.apiName] : (chosen[t.id] ?? []).filter((x) => x !== p.apiName) })} />
-              ))}</div>
-            </div>
-          ))}</div>
-        </fieldset>
+        <p className={styles.muted}>
+          It copies every kind of record Silo has mapped from your systems, with all its details, and the links Silo has proven
+          between them. When you connect a system or Silo learns more, it follows. Who may see what stays as it is.
+        </p>
         <StoreChooser needs="warehouse" onChange={setStore} />
         {create.error !== undefined ? <ErrorMessage error={create.error} /> : null}
         <FormActions>
-          <Button type="submit" variant="primary" pending={create.pending} blocked={create.blocked} disabled={purpose.trim() === '' || nominations.length === 0 || !store.ready}>Create the Warehouse</Button>
+          <Button type="submit" variant="primary" pending={create.pending} blocked={create.blocked} disabled={purpose.trim() === '' || !store.ready}>Create the Warehouse</Button>
         </FormActions>
       </form>
     </div>
   );
+}
+
+/** What it copies, in words: the kinds of record, the first few by name, and that it follows Silo's map. */
+function copiesWords(w: Warehouse, name: (objectTypeId: string) => string): string {
+  if (w.nominations.length === 0) return 'Nothing yet: it follows Silo\'s map as your systems are mapped';
+  const names = w.nominations.slice(0, 6).map((n) => name(n.objectTypeId));
+  const more = w.nominations.length - names.length;
+  const followed = w.nominations.some((n) => n.origin === 'map') ? ', following Silo\'s map' : '';
+  return `${plural(w.nominations.length, 'kind of record', 'kinds of record')}: ${names.join(', ')}${more > 0 ? ` and ${formatNumber(more)} more` : ''}${followed}`;
 }
 
 /** A provisioning step in plain words: a Data Silo's own steps by what they do. */
@@ -135,7 +134,7 @@ function WarehouseBody({ w }: { w: Warehouse }) {
           ['Where', w.keptOn === 'data_silo' ? `Data Silo, in ${w.location}`
             : w.keptIn === null ? `Silo-managed BigQuery, ${w.location}; project ${w.projectId ?? '—'}, dataset ${w.dataset}` : `Your own warehouse, schema ${w.keptIn.schema}`],
           ['Kept for', plural(w.retentionDays, 'day')],
-          ['Copies', w.nominations.map((n) => `${lookup?.typeName(n.objectTypeId, true) ?? 'a type'} (${n.properties.join(', ')})`).join('; ')],
+          ['Copies', copiesWords(w, (id) => lookup?.typeName(id, true) ?? 'a type')],
           ['Made', <Time key="m" value={w.createdAt} exact />],
         ]} />
       </Panel>
@@ -180,6 +179,9 @@ function WarehouseBody({ w }: { w: Warehouse }) {
             { id: 'kind', header: 'Holds', width: 'sm', cell: (t) => humanise(t.kind) },
             { id: 'rows', header: 'Rows', width: 'sm', align: 'end', cell: (t) => formatNumber(t.rowCount) },
             { id: 'fresh', header: 'Freshness', width: 'sm', cell: (t) => (t.freshness === 'current' ? <Badge tone="ok">Current</Badge> : t.freshness === 'stale' ? <Badge tone="warn">Stale</Badge> : <Badge>Never synced</Badge>) },
+            // ENG-680: a link is written only while Silo has proven it; otherwise its rows are kept and not used.
+            { id: 'link', header: 'Link', width: 'sm', cell: (t) => (t.kind !== 'link' || t.linkStanding === null ? '—'
+              : t.linkStanding === 'stands' ? <Badge tone="ok">Proven</Badge> : t.linkStanding === 'unproven' ? <Badge tone="warn">Not proven now</Badge> : <Badge tone="danger">Did not hold</Badge>) },
             { id: 'synced', header: 'Last synced', width: 'sm', cell: (t) => (t.lastSyncedAt === null ? '—' : <Time value={t.lastSyncedAt} />) },
           ]} />
         )}

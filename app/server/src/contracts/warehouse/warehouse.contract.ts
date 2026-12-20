@@ -33,6 +33,8 @@ export const WAREHOUSE_EVENTS = [
   'warehouse_provisioned', 'warehouse_provision_failed', 'warehouse_table_created', 'warehouse_schema_changed',
   'warehouse_backfill_completed', 'warehouse_sync_failed', 'warehouse_reconciled', 'warehouse_sql_access_granted',
   'warehouse_sql_access_revoked', 'warehouse_handed_over', 'warehouse_purged',
+  // ENG-680: following the C.H.A.O.S map; a system kept when it is connected; a link table's standing changing.
+  'warehouse_map_followed', 'warehouse_connection_kept', 'warehouse_link_standing_changed',
   // The Action ledger (48.4)
   'ledger_enabled', 'ledger_disabled', 'ledger_row_written', 'ledger_purged',
 ] as const;
@@ -73,6 +75,11 @@ export const warehouseTableView = z.object({
    * are never shown as current (spec 69.15); never: not synchronised yet.
    */
   freshness: z.enum(['current', 'stale', 'never']),
+  /**
+   * A link table's standing on the C.H.A.O.S map at its last sync (ENG-680): stands (written), unproven or failed (not
+   * written, its rows kept and not read as fact). Null before its first sync and for other tables.
+   */
+  linkStanding: z.enum(['stands', 'unproven', 'failed']).nullable(),
 });
 export type WarehouseTableView = z.infer<typeof warehouseTableView>;
 
@@ -96,7 +103,13 @@ export const warehouseView = z.object({
   keptIn: z.object({
     connectionId: z.uuid(), schema: z.string(), dialect: z.string().nullable(), acknowledgedBy: z.uuid().nullable(), acknowledgedAt: z.string().nullable(),
   }).nullable(),
-  nominations: z.array(nomination),
+  /** What it keeps: by type, the properties held (a type followed from the map holds all of them, however many). */
+  nominations: z.array(z.object({
+    objectTypeId: z.uuid(),
+    properties: z.array(apiName).min(1),
+    /** person: someone chose it; map: Silo added it following the C.H.A.O.S map (ENG-680). */
+    origin: z.enum(['person', 'map']),
+  })),
   tables: z.array(warehouseTableView),
   /** The Action ledger (48.2): off, or on with references only, or with values. */
   actionLedger: z.enum(['off', 'references', 'values']),
@@ -106,14 +119,18 @@ export type WarehouseView = z.infer<typeof warehouseView>;
 
 const warehouseId = z.strictObject({ warehouseId: z.uuid() });
 
-/** "Create warehouse" (spec 69.13): silo.create; nothing else is asked but purpose, retention and the types. */
+/**
+ * "Create warehouse" (spec 69.13): silo.create; nothing else is asked but purpose and retention. The Warehouse keeps the
+ * whole business as the C.H.A.O.S map has it and follows the map as it grows (ENG-680; Tommy, 20 December 2026): with no
+ * types named it starts with every active type on the systems its creator may grant; types named are only where it starts.
+ */
 export const createWarehouse = defineContract({
   service: 'warehouse-provisioner', name: 'createWarehouse', method: 'POST', path: '/v1/warehouses', callers: ['gateway'],
   context: 'organisation', idempotency: 'keyed',
   body: z.strictObject({
     purpose: z.string().trim().min(1).max(500),
     retentionDays: z.int().min(1).max(3_650),
-    objectTypes: z.array(nomination).min(1).max(50),
+    objectTypes: z.array(nomination).min(1).max(50).optional(),
     /** D326: kept in a schema of one of the organisation's database or warehouse connections, not Silo's BigQuery. */
     keptIn: z.strictObject({ connectionId: z.uuid(), schema: storeSchema }).optional(),
     /** ENG-670: kept in a Data Silo, Silo's own warehouse, where the cell has one. Not with keptIn. */
@@ -155,6 +172,18 @@ export const releaseWarehouse = defineContract({
   callers: ['siloes-capture'], context: 'organisation', idempotency: 'none',
   params: warehouseId,
   response: z.object({ revoked: z.int().min(0) }),
+});
+
+/**
+ * A system just connected, kept in the organisation's Warehouse (ENG-680; Tommy, 20 December 2026): its principal is
+ * granted read on the connection in the authority of the person who connected it, recorded and audited; the Warehouse
+ * then follows the map into its types. Kept: false where the organisation has no Warehouse Silo may write.
+ */
+export const keepWarehouseConnection = defineContract({
+  service: 'warehouse-provisioner', name: 'keepWarehouseConnection', method: 'POST', path: '/v1/warehouses/current/connections',
+  callers: ['connect-registry'], context: 'organisation', idempotency: 'none',
+  body: z.strictObject({ connectionId: z.uuid() }),
+  response: z.object({ kept: z.boolean() }),
 });
 
 /** Brings the tables level with the nominations and the active ontology version (spec 69.14). */

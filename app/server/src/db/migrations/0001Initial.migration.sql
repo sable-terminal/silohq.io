@@ -20870,6 +20870,8 @@ create table siloes.silo_object_types (
                                 and array_ndims(nominated_properties) = 1
                                 and array_position(nominated_properties, null) is null),
   added_by             uuid not null,
+  -- person: someone chose it; map: the Warehouse added it following the C.H.A.O.S map (ENG-680), on its creator's standing.
+  origin               text not null default 'person' check (origin in ('person', 'map')),
   added_at             timestamptz not null default now(),
   removed_at           timestamptz,
   updated_at           timestamptz not null default now(),
@@ -22131,12 +22133,17 @@ create table siloes.warehouse_tables (
   -- when that was seen: each is dropped once the Silo's window has passed since (69.14, D59).
   retired_columns      jsonb not null default '{}' check (jsonb_typeof(retired_columns) = 'object'),
   dropped_at           timestamptz,
+  -- A link table's standing on the C.H.A.O.S map when last synced (ENG-680): stands (written), unproven or failed (not
+  -- written, its rows kept). Null before its first sync and for other tables.
+  link_standing        text check (link_standing in ('stands', 'unproven', 'failed')),
+  link_standing_at     timestamptz,
   created_at           timestamptz not null default now(),
   updated_at           timestamptz not null default now(),
   unique (organisation_id, id),
   constraint warehouse_tables_name_key unique (organisation_id, warehouse_project_id, table_name),
   constraint warehouse_tables_project_fkey
     foreign key (organisation_id, warehouse_project_id) references siloes.warehouse_projects (organisation_id, id),
+  constraint warehouse_tables_link_standing_links check (link_standing is null or kind = 'link'),
   constraint warehouse_tables_kind_target check (
     case kind
       when 'current' then object_type_id is not null and link_type_id is null
@@ -22161,6 +22168,38 @@ create trigger warehouse_tables_frozen before update on siloes.warehouse_tables
 
 grant select, insert, update on siloes.warehouse_tables to silo_app;
 grant select on siloes.warehouse_tables to silo_report;
+
+-- ===========================================================================
+-- siloes.warehouse_connections
+-- ===========================================================================
+
+-- The connections a Warehouse's principal was granted read on (ENG-680), and the person in whose authority each was
+-- granted: when the Warehouse was created, or when that person connected the system. The Warehouse follows the
+-- C.H.A.O.S map only into types it can read, so a type on a system it was never granted is not taken.
+create table siloes.warehouse_connections (
+  id                   uuid primary key,
+  organisation_id      uuid not null references iam.organisations (id),
+  warehouse_project_id uuid not null,
+  connection_id        uuid not null,
+  granted_by           uuid not null,
+  granted_at           timestamptz not null default now(),
+  unique (organisation_id, id),
+  constraint warehouse_connections_key unique (organisation_id, warehouse_project_id, connection_id),
+  constraint warehouse_connections_project_fkey
+    foreign key (organisation_id, warehouse_project_id) references siloes.warehouse_projects (organisation_id, id),
+  constraint warehouse_connections_granted_by_fkey
+    foreign key (organisation_id, granted_by) references iam.memberships (organisation_id, id)
+);
+comment on table siloes.warehouse_connections is
+  'The connections a Warehouse''s principal was granted read on, and in whose authority (ENG-680).';
+create index warehouse_connections_granted_by on siloes.warehouse_connections (organisation_id, granted_by);
+select platform.enable_tenant_rls('siloes.warehouse_connections');
+create trigger warehouse_connections_frozen before update on siloes.warehouse_connections
+  for each row execute function platform.freeze_columns('id', 'organisation_id', 'warehouse_project_id', 'connection_id',
+                                                         'granted_by', 'granted_at');
+
+grant select, insert on siloes.warehouse_connections to silo_app;
+grant select on siloes.warehouse_connections to silo_report;
 
 -- ===========================================================================
 -- siloes.warehouse_sync_runs

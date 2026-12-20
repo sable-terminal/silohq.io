@@ -17,6 +17,7 @@ const columns = {
   objectTypeId: column.uuid(),
   nominatedProperties: column.array(column.text(), { minItems: 1 }),
   addedBy: column.uuid(),
+  origin: z.enum(['person', 'map']),
   addedAt: column.timestamptz(),
   removedAt: column.timestamptz().nullable(),
   updatedAt: column.timestamptz(),
@@ -34,6 +35,7 @@ export const newSiloObjectTypeSchema = z.strictObject({
   objectTypeId: columns.objectTypeId,
   nominatedProperties: columns.nominatedProperties,
   addedBy: columns.addedBy,
+  origin: columns.origin.exactOptional(),
   addedAt: columns.addedAt.exactOptional(),
   removedAt: columns.removedAt.exactOptional(),
   updatedAt: columns.updatedAt.exactOptional(),
@@ -43,6 +45,7 @@ export const newSiloObjectTypeSchema = z.strictObject({
 /** What a service may change. Unknown properties are refused. */
 export const siloObjectTypeChangesSchema = z.strictObject({
   nominatedProperties: columns.nominatedProperties.exactOptional(),
+  origin: columns.origin.exactOptional(),
   removedAt: columns.removedAt.exactOptional(),
   version: columns.version.exactOptional(),
 }) satisfies z.ZodType<SiloObjectTypeChanges>;

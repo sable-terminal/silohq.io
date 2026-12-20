@@ -30,6 +30,7 @@ import { chosenAuthOption, manifestForConnection, manifestSchema, OAUTH_STRATEGI
 import { parametersOf, type ConnectionParameters } from '../../contracts/connect/parameters.contract.ts';
 import { revokeConnectionCredentials, storeConnectionCredentials } from '../../contracts/credential/connectionCredential.contract.ts';
 import { authorise } from '../../contracts/policy/decision.contract.ts';
+import { keepWarehouseConnection } from '../../contracts/warehouse/warehouse.contract.ts';
 import type { HandlerContext } from '../../infra/http.infra.ts';
 import type { Logger } from '../../infra/logger.infra.ts';
 import { inTransaction, type Databases } from '../../infra/postgres.infra.ts';
@@ -409,7 +410,7 @@ export async function createConnection(deps: RegistryDeps, ctx: Context, input: 
 }): Promise<ConnectionView> {
   const { organisationId, membershipId, servicePrincipalId, owner } = await builderOf(deps, ctx);
   await demand(deps, ctx, 'connection.create', input.owningScopeId);
-  return inTransaction(deps.databases.pool('control'), ctx.request, async (db) => {
+  const made = await inTransaction(deps.databases.pool('control'), ctx.request, async (db) => {
     const connector = await connectorRepo.findById(db, input.connectorId);
     if (!connector) throw new AppError('not_found', 'no such connector', { code: 'connector.not_found' });
     if (connector.status === 'withdrawn' || connector.status === 'deprecated') {
@@ -456,6 +457,21 @@ export async function createConnection(deps: RegistryDeps, ctx: Context, input: 
     });
     return connectionView(row);
   });
+  await keepInWarehouse(deps, ctx, made.id);
+  return made;
+}
+
+/**
+ * A system a person connected, kept in the organisation's Warehouse (ENG-680; Tommy, 20 December 2026): granted to the
+ * Warehouse in that person's authority, so its clone of the business takes the system's types as the map has them.
+ * Best effort: the connection stands whether or not the Warehouse could be told, and the failure is logged.
+ */
+async function keepInWarehouse(deps: RegistryDeps, ctx: Context, connectionId: string): Promise<void> {
+  if (ctx.request.membershipId === undefined) return;
+  await deps.services.call(keepWarehouseConnection, { body: { connectionId } }, { request: ctx.request, correlationId: ctx.correlationId, timeoutMs: 10_000 })
+    .catch((error: unknown) => deps.logger.failure('the Warehouse was not told of a new connection, so it does not read it yet', error, {
+      event: 'connection.warehouse_keep_failed', ...(ctx.request.organisationId === undefined ? {} : { organisationId: ctx.request.organisationId }),
+    }));
 }
 
 export async function getConnection(deps: RegistryDeps, ctx: Context, connectionId: string): Promise<ConnectionView> {

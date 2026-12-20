@@ -336,11 +336,14 @@ describe('Siloes, Files and the dashboard in a browser', { skip }, () => {
     assert.deepEqual(problems, []);
   });
 
-  test('Warehousing (ENG-670): a Data Silo chosen for the Warehouse; a step that stops is named in plain words, with nothing offered that a Data Silo cannot do yet', async () => {
+  test('Warehousing (ENG-670, ENG-680): the whole business kept, in a Data Silo chosen for the Warehouse; a step that stops is named in plain words, with nothing offered that a Data Silo cannot do yet', async () => {
     await page.goto(`${origin}/siloes/warehouse/`);
     const form = page.getByRole('form', { name: 'Create the Warehouse' });
     await form.getByLabel('What it is for').fill('Supplier ratings over time');
-    await form.getByLabel('Rating', { exact: true }).first().check();
+    // ENG-680: nothing to choose; it keeps the whole business as Silo maps it.
+    await form.getByText('It copies every kind of record Silo has mapped', { exact: false }).waitFor();
+    assert.equal(await form.getByRole('checkbox').count(), 0, 'no types or properties to pick');
+    await shot(page, 'warehousing-create');
     const warehousing = form.getByRole('group', { name: 'Warehousing' });
     // This cell has no BigQuery of Silo's: a Data Silo or the organisation's own warehouse.
     assert.equal(await warehousing.getByLabel('Data Silo', { exact: true }).isChecked(), true, 'Silo\'s own place first');
@@ -348,7 +351,9 @@ describe('Siloes, Files and the dashboard in a browser', { skip }, () => {
     await warehousing.getByLabel('Your own warehouse').waitFor();
     const sent = page.waitForRequest((request) => request.method() === 'POST' && request.url().endsWith('/api/v1/warehouses'));
     await form.getByRole('button', { name: 'Create the Warehouse' }).click();
-    assert.equal((await sent).postDataJSON().dataSilo, true);
+    const body = (await sent).postDataJSON();
+    assert.equal(body.dataSilo, true);
+    assert.equal(body.objectTypes, undefined, 'the whole business, as the map has it');
     await page.getByText(/^Data Silo, in /).waitFor();
     await page.getByRole('region', { name: 'Stopped at its storage set up' }).or(page.getByText('Stopped at its storage set up')).first().waitFor({ timeout: 30_000 });
     await page.getByRole('button', { name: 'Resume' }).waitFor();

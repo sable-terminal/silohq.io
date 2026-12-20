@@ -22,6 +22,7 @@ const schema = z.object({
   reconcileSample: zPositiveInt(1_000).default(50),
   batchRows: zPositiveInt(10_000).default(500),
   accessCheckSeconds: zPositiveInt(86_400).default(300),
+  followIntervalSeconds: zPositiveInt(86_400).default(900),
 });
 
 export interface WarehouseConfig {
@@ -39,6 +40,8 @@ export interface WarehouseConfig {
   batchRows: number;
   /** How often live direct SQL grants are checked against markings (spec 69.16). */
   accessCheckSeconds: number;
+  /** How often each Warehouse follows the C.H.A.O.S map: the types, properties and links it keeps (ENG-680). */
+  followIntervalSeconds: number;
 }
 
 export function loadWarehouseConfig(env: Env, problems: string[]): WarehouseConfig | undefined {
@@ -51,10 +54,12 @@ export function loadWarehouseConfig(env: Env, problems: string[]): WarehouseConf
     reconcileSample: read(env, 'WAREHOUSE_RECONCILE_SAMPLE'),
     batchRows: read(env, 'WAREHOUSE_BATCH_ROWS'),
     accessCheckSeconds: read(env, 'WAREHOUSE_ACCESS_CHECK_SECONDS'),
+    followIntervalSeconds: read(env, 'WAREHOUSE_FOLLOW_INTERVAL_SECONDS'),
   }, {
     writerMembers: 'WAREHOUSE_WRITER_MEMBERS', folderId: 'WAREHOUSE_FOLDER_ID', billingAccountId: 'WAREHOUSE_BILLING_ACCOUNT_ID',
     syncIntervalSeconds: 'WAREHOUSE_SYNC_INTERVAL_SECONDS', reconcileIntervalSeconds: 'WAREHOUSE_RECONCILE_INTERVAL_SECONDS',
     reconcileSample: 'WAREHOUSE_RECONCILE_SAMPLE', batchRows: 'WAREHOUSE_BATCH_ROWS', accessCheckSeconds: 'WAREHOUSE_ACCESS_CHECK_SECONDS',
+    followIntervalSeconds: 'WAREHOUSE_FOLLOW_INTERVAL_SECONDS',
   }, problems);
   return parsed === undefined ? undefined : {
     ...parsed, folderId: parsed.folderId ?? undefined, billingAccountId: parsed.billingAccountId ?? undefined,

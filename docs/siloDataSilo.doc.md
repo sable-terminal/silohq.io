@@ -432,6 +432,59 @@ this.
     not SQL) moved into the store, and the architecture tests (22 of 22) and store tests (27 of 27) passed
     when rerun.
 
+### The Warehouse as a clone of the business, 20 December 2026 (ENG-680)
+
+- **Decisions (Tommy, 20 December 2026):**
+  - "Chaos should be always on its the core part of the product. the data silo itself is optional." There is
+    no clone switch: an organisation that keeps a Warehouse keeps the whole business as the C.H.A.O.S map has
+    it.
+  - A system connected after the Warehouse exists is granted to it automatically, in the name of the person
+    who connected it, and audited.
+  - My reading, open to correction: this applies wherever the Warehouse is kept (a Data Silo, Silo-managed
+    BigQuery or the organisation's own warehouse), since they share one store.
+- **What it keeps:**
+  - Every active object type that has an active property and is read through systems the Warehouse may
+    read, with all its active properties.
+  - A captured type records who decided on it: `origin` is `person` or `map`.
+  - Made with no types named, the Warehouse starts with everything on the systems its creator may grant. A
+    system the creator may not grant is left out, with its types.
+- **What it may read:** the connections its principal was granted, each recorded in
+  `siloes.warehouse_connections` with the person in whose authority it was granted.
+  - Granted when the Warehouse was made, or when a person connected a system later: connect-registry asks
+    warehouse-provisioner (`keepWarehouseConnection`) after the connection is created. That call is best
+    effort: if it fails, the failure is logged and the system is not read until it is granted.
+  - The map is followed only into types the Warehouse can read, so it never makes a table it cannot fill.
+- **Following the map:** a worker (`WAREHOUSE_FOLLOW_INTERVAL_SECONDS`, 900 by default), running as each
+  active Warehouse's principal:
+  - adds new types;
+  - keeps each type's properties to its active ones;
+  - stops keeping a type the ontology retired (its tables and history stay, under the Silo's retention);
+  - applies the schema;
+  - backfills what is new, including the type a new link table starts from;
+  - records `warehouse_map_followed` with the counts.
+- **Links follow the map's standing (invariant 4):**
+  - Sync reads a link through the executor, which follows an inferred link only where it stands, testing it
+    first where it is not yet proven.
+  - A link the executor will not follow is not written. Its table keeps its rows, records `link_standing`
+    (`unproven` or `failed`) and an audit event, and is no longer read as fact or offered as coverage, so
+    questions go to the systems, which test the link.
+  - The type the link starts from carries on syncing (before, its whole sync failed). The link is written
+    again once it stands.
+- **Found while testing:** a Validated link that fails a later test becomes stale rather than rejected at
+  once (rejection waits for the evidence to settle). So the executor refuses it as unproven, and the
+  Warehouse records `unproven`.
+- **Web:** the create form asks only for a purpose, a retention and where the Warehouse is kept. The page
+  lists the kinds of record kept and shows each link table as Proven, Not proven now or Did not hold.
+- **Checks:**
+  - Pure tests: which types the map gives, and what a pass adds, restores and removes.
+  - End-to-end over three systems linked only by inferred links: 6 of 6.
+    - Made whole, on the systems its creator granted.
+    - A system connected later is granted in the connecting person's name, and followed into its types and
+      link.
+    - A link disputed after its source re-keyed is tested again, does not hold, is recorded `unproven`, and
+      is kept but not answered from, while its from type's sync completes.
+    - A narrowed property list is restored.
+
 ## 3. Proposed architecture
 
 - **Tenancy.**

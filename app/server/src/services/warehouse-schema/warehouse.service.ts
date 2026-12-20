@@ -165,6 +165,7 @@ export async function warehouseView(db: Queryable, project: WarehouseProject): P
     return {
       id: t.id, kind: t.kind, objectTypeId: t.objectTypeId, linkTypeId: t.linkTypeId, tableName: t.tableName,
       ontologyVersionId: t.ontologyVersionId, lastSyncedAt: t.lastSyncedAt, rowCount: Number(t.rowCount), freshness,
+      linkStanding: t.linkStanding,
     };
   };
   return {
@@ -175,7 +176,7 @@ export async function warehouseView(db: Queryable, project: WarehouseProject): P
       connectionId: silo.rowsConnectionId, schema: silo.rowsSchema!, dialect: silo.rowsDialect, acknowledgedBy: silo.storeAcknowledgedBy,
       acknowledgedAt: silo.storeAcknowledgedAt,
     },
-    nominations: nominations.map((n): Nomination => ({ objectTypeId: n.objectTypeId, properties: n.nominatedProperties })),
+    nominations: nominations.map((n) => ({ objectTypeId: n.objectTypeId, properties: n.nominatedProperties, origin: n.origin })),
     tables: tables.map(tableView), actionLedger: ledgerMode(silo), createdAt: project.createdAt,
   };
 }

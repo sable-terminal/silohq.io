@@ -1,11 +1,12 @@
 // The Warehouse's provisioning endpoints: thin, over services/warehouse-provisioner.
 
-import type { adoptWarehouse, createWarehouse, getWarehouse, releaseWarehouse, retryWarehouseProvisioning } from '../../contracts/warehouse/warehouse.contract.ts';
+import type { adoptWarehouse, createWarehouse, getWarehouse, keepWarehouseConnection, releaseWarehouse, retryWarehouseProvisioning } from '../../contracts/warehouse/warehouse.contract.ts';
 import type { RouteHandlers } from '../../infra/http.infra.ts';
 import { inTransaction } from '../../infra/postgres.infra.ts';
 import { warehouseProjectRepo } from '../../repos/siloes/index.repo.ts';
 import { AppError } from '../../utils/errors.util.ts';
 import * as provisioner from '../../services/warehouse-provisioner/provisioner.service.ts';
+import { keepConnection } from '../../services/warehouse-provisioner/follow.service.ts';
 import { loadView } from '../../services/warehouse-schema/warehouse.service.ts';
 
 export function warehouseController(deps: provisioner.ProvisionerDeps): {
@@ -14,6 +15,7 @@ export function warehouseController(deps: provisioner.ProvisionerDeps): {
   retryWarehouseProvisioning: RouteHandlers<typeof retryWarehouseProvisioning>;
   adoptWarehouse: RouteHandlers<typeof adoptWarehouse>;
   releaseWarehouse: RouteHandlers<typeof releaseWarehouse>;
+  keepWarehouseConnection: RouteHandlers<typeof keepWarehouseConnection>;
 } {
   return {
     createWarehouse: {
@@ -30,5 +32,6 @@ export function warehouseController(deps: provisioner.ProvisionerDeps): {
     retryWarehouseProvisioning: { handle: (input, ctx) => provisioner.retryProvisioning(deps, ctx, input.params.warehouseId) },
     adoptWarehouse: { handle: (input, ctx) => provisioner.adoptWarehouse(deps, ctx, input.params.warehouseId) },
     releaseWarehouse: { handle: (input, ctx) => provisioner.releaseWarehouse(deps, ctx, input.params.warehouseId) },
+    keepWarehouseConnection: { handle: (input, ctx) => keepConnection(deps, ctx, input.body.connectionId) },
   };
 }

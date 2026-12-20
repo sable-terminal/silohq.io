@@ -12,6 +12,7 @@ export interface SiloObjectType {
   /** Property API names held, as named at the time. Nothing outside this list is stored. */
   nominatedProperties: string[];
   addedBy: string;
+  origin: 'person' | 'map';
   addedAt: string;
   removedAt: string | null;
   updatedAt: string;
@@ -26,6 +27,7 @@ export interface NewSiloObjectType {
   objectTypeId: string;
   nominatedProperties: string[];
   addedBy: string;
+  origin?: 'person' | 'map';
   addedAt?: string;
   removedAt?: string | null;
   updatedAt?: string;
@@ -35,6 +37,7 @@ export interface NewSiloObjectType {
 /** What a service may change. Keys, frozen columns and timestamps never change. */
 export type SiloObjectTypeChanges = Partial<Pick<SiloObjectType,
   'nominatedProperties'
+  | 'origin'
   | 'removedAt'
   | 'version'>>;
 
@@ -50,6 +53,7 @@ export const siloObjectTypeTable: TableSpec<SiloObjectType> = {
     objectTypeId: '"object_type_id"',
     nominatedProperties: '"nominated_properties"',
     addedBy: '"added_by"',
+    origin: '"origin"',
     addedAt: '"added_at"',
     removedAt: '"removed_at"',
     updatedAt: '"updated_at"',
@@ -63,6 +67,7 @@ export const siloObjectTypeTable: TableSpec<SiloObjectType> = {
     '"object_type_id" as "objectTypeId"',
     '"nominated_properties" as "nominatedProperties"',
     '"added_by" as "addedBy"',
+    '"origin"',
     '"added_at" as "addedAt"',
     '"removed_at" as "removedAt"',
     '"updated_at" as "updatedAt"',

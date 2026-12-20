@@ -278,7 +278,7 @@ export const TUTORIALS = {
     { icon: 'send', title: 'Send points', copy: 'Read it back from a time-series property.' },
   ] },
   'siloes.warehouse': { need: ['siloes'], steps: [
-    { icon: 'table', title: 'Create the Warehouse', copy: 'A copy of the types you nominate, kept in step, where you choose to keep it.' },
+    { icon: 'table', title: 'Create the Warehouse', copy: 'Your whole business as Silo maps it, kept in step, where you choose to keep it.' },
     { icon: 'key', title: 'Grant SQL access', copy: 'For analysis in the tools you already use.' },
   ] },
   'siloes.purges': { need: ['siloes'], steps: [

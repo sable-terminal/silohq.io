@@ -23,6 +23,8 @@ const columns = {
   rowCount: column.int8({ gte: 0 }),
   retiredColumns: column.json({ type: 'object' }),
   droppedAt: column.timestamptz().nullable(),
+  linkStanding: z.enum(['stands', 'unproven', 'failed']).nullable(),
+  linkStandingAt: column.timestamptz().nullable(),
   createdAt: column.timestamptz(),
   updatedAt: column.timestamptz(),
 };
@@ -44,6 +46,8 @@ export const newWarehouseTableSchema = z.strictObject({
   rowCount: columns.rowCount.exactOptional(),
   retiredColumns: columns.retiredColumns.exactOptional(),
   droppedAt: columns.droppedAt.exactOptional(),
+  linkStanding: columns.linkStanding.exactOptional(),
+  linkStandingAt: columns.linkStandingAt.exactOptional(),
   createdAt: columns.createdAt.exactOptional(),
   updatedAt: columns.updatedAt.exactOptional(),
 }) satisfies z.ZodType<NewWarehouseTable>;
@@ -56,4 +60,6 @@ export const warehouseTableChangesSchema = z.strictObject({
   rowCount: columns.rowCount.exactOptional(),
   retiredColumns: columns.retiredColumns.exactOptional(),
   droppedAt: columns.droppedAt.exactOptional(),
+  linkStanding: columns.linkStanding.exactOptional(),
+  linkStandingAt: columns.linkStandingAt.exactOptional(),
 }) satisfies z.ZodType<WarehouseTableChanges>;

@@ -40,7 +40,8 @@ import { ensureEngineGuards, ensureOrganisationAccess, type OrganisationLimits }
 import { cellCode, idTail, labelValue } from '../../infra/bigquery.infra.ts';
 import { inTransaction } from '../../infra/postgres.infra.ts';
 import type { WarehouseProject } from '../../models/siloes/index.model.ts';
-import { siloObjectTypeRepo, siloRepo, warehouseProjectRepo } from '../../repos/siloes/index.repo.ts';
+import { siloObjectTypeRepo, siloRepo, warehouseConnectionRepo, warehouseProjectRepo } from '../../repos/siloes/index.repo.ts';
+import { connectionsOf, mapTypes } from './follow.service.ts';
 import { AppError, isAppError } from '../../utils/errors.util.ts';
 import { uuidv7 } from '../../utils/id.util.ts';
 import { writeLineage } from '../lineage/writer.service.ts';
@@ -106,7 +107,7 @@ async function chosenStore(deps: ProvisionerDeps, ctx: Context, keptIn: { connec
 }
 
 export async function createWarehouse(deps: ProvisionerDeps, ctx: Context, input: {
-  purpose: string; retentionDays: number; objectTypes: Nomination[];
+  purpose: string; retentionDays: number; objectTypes?: Nomination[] | undefined;
   keptIn?: { connectionId: string; schema: string } | undefined; storeAcknowledged?: true | undefined; dataSilo?: true | undefined;
 }): Promise<WarehouseView> {
   await requireSiloes(deps, ctx);
@@ -132,32 +133,50 @@ export async function createWarehouse(deps: ProvisionerDeps, ctx: Context, input
     throw new AppError('conflict', 'this organisation already has a Warehouse', { code: 'warehouse.exists' });
   }
 
-  // The nominations, against the ontology the creator can see.
+  // The nominations, against the ontology the creator can see. Named types are where it starts; with none named it
+  // starts with the whole business as the C.H.A.O.S map has it (ENG-680), on the systems the creator may grant.
   const manifest = await readManifest(deps, ctx);
+  const chosen = input.objectTypes;
   const connections = new Set<string>();
-  const inputs: { objectTypeId: string; typeVersionId: string }[] = [];
-  for (const n of input.objectTypes) {
-    const type = manifest.objectTypes.find((t) => t.id === n.objectTypeId && t.status === 'active');
-    if (type === undefined) throw new AppError('validation', 'a nominated object type is not in the ontology', { code: 'warehouse.unknown_type', details: { objectTypeId: n.objectTypeId } });
-    const found = nominatedProperties(manifest, n.objectTypeId, n.properties);
-    const unknown = n.properties.filter((p) => !found.some((f) => f.apiName === p));
-    if (unknown.length > 0) {
-      throw new AppError('validation', `${type.apiName} has no property ${unknown[0]}`, { code: 'warehouse.unknown_property', details: { property: unknown[0]! } });
+  if (chosen !== undefined) {
+    for (const n of chosen) {
+      const type = manifest.objectTypes.find((t) => t.id === n.objectTypeId && t.status === 'active');
+      if (type === undefined) throw new AppError('validation', 'a nominated object type is not in the ontology', { code: 'warehouse.unknown_type', details: { objectTypeId: n.objectTypeId } });
+      const found = nominatedProperties(manifest, n.objectTypeId, n.properties);
+      const unknown = n.properties.filter((p) => !found.some((f) => f.apiName === p));
+      if (unknown.length > 0) {
+        throw new AppError('validation', `${type.apiName} has no property ${unknown[0]}`, { code: 'warehouse.unknown_property', details: { property: unknown[0]! } });
+      }
+      for (const c of connectionsOf(type)) connections.add(c);
     }
-    for (const c of type.contributingObjects) connections.add(c.connectionId);
-    inputs.push({ objectTypeId: type.id, typeVersionId: type.typeVersionId });
+  } else {
+    for (const t of mapTypes(manifest, new Set(manifest.objectTypes.flatMap(connectionsOf)))) {
+      for (const c of connectionsOf(manifest.objectTypes.find((x) => x.id === t.objectTypeId)!)) connections.add(c);
+    }
   }
 
   const kept = input.keptIn === undefined ? undefined : await chosenStore(deps, ctx, input.keptIn, input.storeAcknowledged);
 
-  // The principal the Warehouse acts as, granted what it reads, in the creator's authority.
+  // The principal the Warehouse acts as, granted what it reads, in the creator's authority. Following the map, a system
+  // the creator may not grant is left out, and so are its types; a type the creator named must be granted.
   const call = { request: ctx.request, correlationId: ctx.correlationId };
   const principal = await deps.services.call(createServicePrincipal, { body: { kind: 'automation', name: 'Warehouse' } }, call);
+  const granted = new Set<string>();
   for (const connectionId of connections) {
-    await deps.services.call(grantConnection, {
-      body: { connectionId, grantee: { kind: 'service_principal', id: principal.id }, access: 'read', includeDescendants: true },
-    }, call);
+    try {
+      await deps.services.call(grantConnection, {
+        body: { connectionId, grantee: { kind: 'service_principal', id: principal.id }, access: 'read', includeDescendants: true },
+      }, call);
+      granted.add(connectionId);
+    } catch (error) {
+      if (chosen === undefined && isAppError(error) && error.category === 'forbidden') continue;
+      throw error;
+    }
   }
+  const nominations = chosen === undefined
+    ? mapTypes(manifest, granted).map((n) => ({ ...n, origin: 'map' as const }))
+    : chosen.map((n) => ({ objectTypeId: n.objectTypeId, properties: n.properties, origin: 'person' as const }));
+  const inputs = nominations.map((n) => ({ objectTypeId: n.objectTypeId, typeVersionId: manifest.objectTypes.find((t) => t.id === n.objectTypeId)!.typeVersionId }));
 
   const siloId = uuidv7();
   const projectId = uuidv7();
@@ -171,9 +190,9 @@ export async function createWarehouse(deps: ProvisionerDeps, ctx: Context, input
         storeAcknowledgedBy: creator, storeAcknowledgedAt: new Date(deps.now()).toISOString(),
       }),
     });
-    for (const n of input.objectTypes) {
+    for (const n of nominations) {
       await siloObjectTypeRepo.insert(db, {
-        id: uuidv7(), organisationId, siloId, objectTypeId: n.objectTypeId, nominatedProperties: n.properties, addedBy: creator,
+        id: uuidv7(), organisationId, siloId, objectTypeId: n.objectTypeId, nominatedProperties: n.properties, addedBy: creator, origin: n.origin,
       });
     }
     const name = dataSiloName(organisationId);
@@ -188,6 +207,10 @@ export async function createWarehouse(deps: ProvisionerDeps, ctx: Context, input
       id: projectId, organisationId, siloId, gcpProjectId: null, dataset: input.keptIn.schema, location, kmsKeyRef: null,
       servicePrincipalId: principal.id, createdBy: creator,
     });
+    // ENG-680: what its principal may read, in whose authority, so the map is followed only into types it can fill.
+    for (const connectionId of granted) {
+      await warehouseConnectionRepo.record(db, { id: uuidv7(), organisationId, warehouseProjectId: projectId, connectionId, grantedBy: creator });
+    }
     if (kept !== undefined) {
       // Read first by a reviewer: who accepted that the store's administrators can read what the Warehouse keeps there, and when.
       await recordEvent(db, ctx.request, ctx.correlationId, {

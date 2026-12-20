@@ -18,6 +18,8 @@ export interface WarehouseTable {
   rowCount: string;
   retiredColumns: JsonValue;
   droppedAt: string | null;
+  linkStanding: 'stands' | 'unproven' | 'failed' | null;
+  linkStandingAt: string | null;
   createdAt: string;
   updatedAt: string;
 }
@@ -36,6 +38,8 @@ export interface NewWarehouseTable {
   rowCount?: string;
   retiredColumns?: JsonValue;
   droppedAt?: string | null;
+  linkStanding?: 'stands' | 'unproven' | 'failed' | null;
+  linkStandingAt?: string | null;
   createdAt?: string;
   updatedAt?: string;
 }
@@ -47,7 +51,9 @@ export type WarehouseTableChanges = Partial<Pick<WarehouseTable,
   | 'lastSyncedAt'
   | 'rowCount'
   | 'retiredColumns'
-  | 'droppedAt'>>;
+  | 'droppedAt'
+  | 'linkStanding'
+  | 'linkStandingAt'>>;
 
 export type WarehouseTablePrimaryKey = Pick<WarehouseTable, 'id'>;
 
@@ -67,6 +73,8 @@ export const warehouseTableTable: TableSpec<WarehouseTable> = {
     rowCount: '"row_count"',
     retiredColumns: '"retired_columns"',
     droppedAt: '"dropped_at"',
+    linkStanding: '"link_standing"',
+    linkStandingAt: '"link_standing_at"',
     createdAt: '"created_at"',
     updatedAt: '"updated_at"',
   },
@@ -84,6 +92,8 @@ export const warehouseTableTable: TableSpec<WarehouseTable> = {
     '"row_count" as "rowCount"',
     '"retired_columns" as "retiredColumns"',
     '"dropped_at" as "droppedAt"',
+    '"link_standing" as "linkStanding"',
+    '"link_standing_at" as "linkStandingAt"',
     '"created_at" as "createdAt"',
     '"updated_at" as "updatedAt"',
   ].join(', '),

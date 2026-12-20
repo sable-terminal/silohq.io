@@ -227,6 +227,10 @@ export function parseHashes(value: unknown): Record<string, string> {
 /**
  * Each link table whose link type starts at this type and whose other end is nominated: its
  * rows replaced by the links the engine answers now (a link removed at the source leaves it).
+ * The executor follows an inferred link only where it stands on the C.H.A.O.S map (D441), testing
+ * it now where it is not yet proven. A link it will not follow is not written: its table keeps its
+ * rows, records the link's standing (unproven or failed) and is not read as fact, and the type's
+ * sync carries on (ENG-680). Written again once the link stands.
  */
 async function syncLinks(deps: WarehouseDeps, ctx: Context, project: WarehouseProject, manifest: Awaited<ReturnType<typeof readManifest>>,
   fromTypeId: string, observedAt: string): Promise<number> {
@@ -249,7 +253,12 @@ async function syncLinks(deps: WarehouseDeps, ctx: Context, project: WarehousePr
       },
     }, { request: ctx.request, correlationId: ctx.correlationId, timeoutMs: 120_000 });
     if (outcome.outcome === 'refusal') {
-      throw new AppError('bounds', 'the federated engine refused the links\' read', { code: 'warehouse.links_refused', details: { reason: outcome.refusal.code } });
+      const standing = LINK_STANDING[outcome.refusal.code];
+      if (standing === undefined) {
+        throw new AppError('bounds', 'the federated engine refused the links\' read', { code: 'warehouse.links_refused', details: { reason: outcome.refusal.code } });
+      }
+      await setLinkStanding(deps, ctx, project, t, standing, observedAt);
+      continue;
     }
     const objects = await allObjects(deps, ctx, outcome.result.queryId, outcome.result.page.objects, outcome.result.total);
     const sources = outcome.result.lineage.flatMap((l) => l.sources);
@@ -260,9 +269,26 @@ async function syncLinks(deps: WarehouseDeps, ctx: Context, project: WarehousePr
     const rows = objects.flatMap((o) => (o.links['0'] ?? o.links[0] ?? []).map((to: { id: string }) => ({ from_object_id: o.id, to_object_id: to.id, ...lineage })));
     await store.replaceLinks(t.tableName, rows, deps.config.batchRows);
     await inTransaction(pool, ctx.request, (db) => warehouseTableRepo.update(db, t.id, { lastSyncedAt: observedAt, rowCount: String(rows.length) }));
+    await setLinkStanding(deps, ctx, project, t, 'stands', observedAt);
     written += rows.length;
   }
   return written;
+}
+
+/** The executor's refusals that mean the link does not stand on the map, and what each says of it. */
+const LINK_STANDING: Partial<Record<string, 'unproven' | 'failed'>> = { 'query.link_unchecked': 'unproven', 'query.link_failed': 'failed' };
+
+/** A link table's standing, recorded; a change is audited, so a link that stops holding says so. */
+async function setLinkStanding(deps: WarehouseDeps, ctx: Context, project: WarehouseProject, table: WarehouseTable,
+  standing: 'stands' | 'unproven' | 'failed', at: string): Promise<void> {
+  if (table.linkStanding === standing) return;
+  await inTransaction(deps.databases.pool('control'), ctx.request, async (db) => {
+    await warehouseTableRepo.update(db, table.id, { linkStanding: standing, linkStandingAt: at });
+    await recordEvent(db, ctx.request, ctx.correlationId, {
+      event: 'warehouse_link_standing_changed', resource: { type: 'warehouse', id: project.id },
+      detail: { link_type_id: table.linkTypeId, standing, was: table.linkStanding }, service: 'warehouse-sync',
+    });
+  });
 }
 
 function rowOf(object: ResultObject, properties: readonly NominatedProperty[], columnOf: Map<string, string>, sourceCount: Map<string, number>) {
