@@ -36,6 +36,7 @@ import {
   applyWarehouseSchema, DATA_SILO_STEPS, PROVISIONING_STEPS, syncWarehouse, type Nomination, type ProvisioningStep, type WarehouseView,
 } from '../../contracts/warehouse/warehouse.contract.ts';
 import { createDatabase, createVault, type VaultSettings } from '../warehouse-schema/generator/doris.generator.ts';
+import { ensureEngineGuards } from '../warehouse-schema/dataSiloStore.service.ts';
 import { cellCode, idTail, labelValue } from '../../infra/bigquery.infra.ts';
 import { inTransaction } from '../../infra/postgres.infra.ts';
 import type { WarehouseProject } from '../../models/siloes/index.model.ts';
@@ -265,6 +266,8 @@ export async function provision(deps: ProvisionerDeps, project: WarehouseProject
     // A Data Silo: the organisation's vault, under its own path in the cell's object store, then its database naming it.
     vault_created: async () => {
       if (deps.dataSiloVault === undefined) throw new AppError('configuration', 'a Data Silo needs DATA_SILO_VAULT_* settings', { code: 'config.data_silo_missing' });
+      // The engine's own guards first (ENG-675): whoever queries it, no point-in-time read of its tables and no AI function.
+      await ensureEngineGuards(dataSiloOf(deps));
       await dataSiloOf(deps).run(createVault(project.dataSiloVault!, { ...deps.dataSiloVault, path: `${deps.cellId}/${project.dataSiloVault!}` }));
     },
     database_created: async () => {

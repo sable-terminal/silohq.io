@@ -240,7 +240,7 @@ services:
   # The Data Silo's engine (Apache Doris 4.2.0, ENG-672; docs/siloDataSilo.doc.md), storage separated
   # from compute as a Silo-managed Data Silo runs it: FoundationDB 7.1 (the series the engine documents;
   # its image is amd64 only), the meta service with its recycler, one frontend and one backend, with
-  # the s3 service above holding the storage vaults (the frontend, meta service and backend reach it). About 7 GiB of memory: run it on its own,
+  # the s3 service above holding the storage vaults (the frontend, meta service and backend reach it). Up to 8 GiB of memory: run it on its own,
   # npm run datasilo:up, and npm run datasilo:down after. Settings are added to each image's own
   # configuration when its container starts, so no file here is written to.
   datasilo-fdb:
@@ -292,7 +292,7 @@ services:
     profiles: ["datasilo"]
     image: apache/doris:be-4.2.0
     hostname: datasilo-be
-    mem_limit: 3072m
+    mem_limit: 4096m
     ulimits:
       nofile: { soft: 655350, hard: 655350 }
     environment:
@@ -301,7 +301,9 @@ services:
       # Docker Desktop's kernel settings fall short of the engine's checks (vm.max_map_count,
       # swap); a real install meets them instead (docs/siloDataSilo.doc.md).
       SKIP_CHECK_ULIMIT: "true"
-    entrypoint: ["bash", "-c", "c=/opt/apache-doris/be/conf/be.conf; grep -q '^deploy_mode' $$c || printf 'mem_limit = 2300M\\ndeploy_mode = cloud\\nfile_cache_path = [{\"path\":\"/opt/apache-doris/be/file_cache\",\"total_size\":2147483648}]\\n' >> $$c; exec bash entry_point.sh"]
+    # The engine's limit below the container's, and its embedded Java (for JNI readers and UDFs) held to 512 MB:
+    # with the image's 2 GB, the process outgrew a 2.3 GB limit and refused queries (20 December 2026).
+    entrypoint: ["bash", "-c", "c=/opt/apache-doris/be/conf/be.conf; grep -q '^deploy_mode' $$c || { sed -i 's/-Xmx2048m/-Xmx512m/' $$c; printf 'mem_limit = 3300M\\ndeploy_mode = cloud\\nfile_cache_path = [{\"path\":\"/opt/apache-doris/be/file_cache\",\"total_size\":2147483648}]\\n' >> $$c; }; exec bash entry_point.sh"]
     volumes:
       - datasilo-be:/opt/apache-doris/be/file_cache
     depends_on: [datasilo-fe]

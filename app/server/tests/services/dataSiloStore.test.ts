@@ -8,8 +8,9 @@ import assert from 'node:assert/strict';
 import { createConnection } from 'node:net';
 import { after, before, describe, test } from 'node:test';
 import { createDorisAdapter, type DorisAdapter } from '../../src/infra/doris.infra.ts';
-import { dataSiloStore, decimalDigits, isoTimestamp, jsonOf, vaultOf } from '../../src/services/warehouse-schema/dataSiloStore.service.ts';
-import { bindValue } from '../../src/services/warehouse-schema/generator/doris.generator.ts';
+import mysql from 'mysql2/promise';
+import { dataSiloStore, decimalDigits, ensureEngineGuards, isoTimestamp, jsonOf, vaultOf } from '../../src/services/warehouse-schema/dataSiloStore.service.ts';
+import { bindValue, createGuard } from '../../src/services/warehouse-schema/generator/doris.generator.ts';
 import {
   FIRST_OBSERVED_COLUMN, HASHES_COLUMN, HISTORY_COLUMNS, ID_COLUMN, LEDGER_COLUMNS, LEDGER_TABLE, LINEAGE_COLUMNS, LINK_COLUMNS, propertyColumns, type Column,
 } from '../../src/services/warehouse-schema/generator/warehouse.generator.ts';
@@ -50,6 +51,11 @@ describe('values to and from the Data Silo, as BigQuery binds and renders them',
     assert.equal(jsonOf(1, 'BOOL'), 'true');
     assert.equal(jsonOf(null, 'STRING'), 'null');
     assert.equal(jsonOf('He said "hi"', 'STRING'), '"He said \\"hi\\""');
+  });
+  test('the engine\'s guards are constant patterns, each backslash written twice for the engine to unescape once (ENG-675)', () => {
+    assert.equal(createGuard('silo_point_in_time').text,
+      'create sql_block_rule `silo_point_in_time` properties ("sql" = "(?i)\\\\bfor\\\\s+(system_)?(time|version)\\\\s+as\\\\s+of\\\\b", "global" = "true", "enable" = "true")');
+    assert.deepEqual(createGuard('silo_ai_functions').values, []);
   });
   test('the vault a table was made in is read from the engine\'s own text of it', () => {
     assert.equal(vaultOf('PROPERTIES (\n"storage_vault_name" = "org_vault",\n"x" = "y")'), 'org_vault');
@@ -269,6 +275,24 @@ describe('a Warehouse kept in a Data Silo, on the engine (ENG-672)', { skip: rea
       (e: { code?: string }) => e.code === 'data_silo.point_in_time_unsupported');
     await assert.rejects(doris.run({ text: `select * from ${database}.site FOR  VERSION AS OF 1`, values: [] }),
       (e: { code?: string }) => e.code === 'data_silo.point_in_time_unsupported');
+  });
+
+  test('the engine itself refuses a point-in-time read and an AI function, whoever sends it, around Silo\'s adapter (ENG-675)', async () => {
+    await ensureEngineGuards(doris);
+    await ensureEngineGuards(doris); // kept current, never made twice
+    const direct = await mysql.createConnection({ host: HOST, port: PORT, user: 'root', password: '' });
+    try {
+      await assert.rejects(direct.query(`select * from ${database}.site for time as of '2000-01-01 00:00:00'`), /sql block rule: silo_point_in_time/);
+      await assert.rejects(direct.query(`select * from ${database}.site FOR  VERSION AS OF 1`), /sql block rule: silo_point_in_time/);
+      await assert.rejects(direct.query(`select ai_generate('hello')`), /sql block rule: silo_ai_functions/);
+      await assert.rejects(direct.query(`select embed('hello')`), /sql block rule: silo_ai_functions/);
+      const [rows] = await direct.query(`select count(*) as n from ${database}.site`);
+      assert.equal(Number((rows as { n: unknown }[])[0]!.n), 4, 'an ordinary read is untouched');
+      const [bound] = await direct.execute('select ? as v', ['for time as of']);
+      assert.deepEqual(bound, [{ v: 'for time as of' }], 'a bound value is not statement text');
+    } finally {
+      await direct.end();
+    }
   });
 
   test('columns are added and dropped; links are replaced; a table is emptied with its count', async () => {

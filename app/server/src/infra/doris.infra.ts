@@ -95,7 +95,8 @@ export function dorisError(error: unknown, operation: string): AppError {
   if (/\bdoes not exist\b|\bunknown (?:table|database|column)\b/i.test(message)) {
     return new AppError('not_found', `the Data Silo has no such table or column (${operation})`, { code: 'data_silo.not_found', details });
   }
-  if (/\balready exists\b/i.test(message)) return new AppError('conflict', `the Data Silo already has it (${operation})`, { code: 'data_silo.exists', details });
+  // The engine says "already exists", and for a SQL block rule "already create".
+  if (/\balready (?:exists|create)\b/i.test(message)) return new AppError('conflict', `the Data Silo already has it (${operation})`, { code: 'data_silo.exists', details });
   if (/\bmismatched input\b|\bsyntax\b|\bcannot cast\b|\binvalid\b/i.test(message)) {
     return new AppError('validation', `the Data Silo engine refused ${operation} as invalid`, { code: 'data_silo.invalid', details });
   }

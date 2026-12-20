@@ -281,6 +281,26 @@ Built and run against the engine (Doris 4.2.0, storage separated from compute):
   and key per organisation (the vault uses a path in a shared bucket for now), and engine users, roles and
   compute groups per organisation.
 
+### The engine's own guards, 20 December 2026 (ENG-675)
+
+Tommy: "we kinda need doris to work now". So the engine refuses these itself, without waiting for the
+upstream fix (apache/doris#72124, filed the same day). Two global SQL block rules are ensured each time a
+Data Silo is provisioned:
+- **`silo_point_in_time`** refuses `FOR TIME AS OF` / `FOR VERSION AS OF`. It also blocks them on Iceberg
+  tables until time travel there is enabled, when the rule is narrowed.
+- **`silo_ai_functions`** refuses `AI_*` and `EMBED` (decision 4). The distance functions stay.
+
+On the engine:
+- both are refused for the administrator and for an ordinary user, sent directly, around Silo's adapter;
+- ordinary and prepared queries are untouched, and a bound value containing the words passes;
+- ensuring the rules twice keeps them current. The engine reports an existing rule as "already create".
+
+**The backend's memory.** In the laptop profile, the backend outgrew the 2.3 GB limit I had set (2.29 GB
+in use, against a 2.25 GB engine limit) and refused ordinary queries. Part of it is a Java runtime the
+backend embeds, which defaults to up to 2 GB. The profile now gives the backend 4 GiB, a 3.3 GB engine
+limit, and 512 MB for that Java. A real install sizes backends properly; Doris's guidance is several times
+this.
+
 ## 3. Proposed architecture
 
 - **Tenancy.**

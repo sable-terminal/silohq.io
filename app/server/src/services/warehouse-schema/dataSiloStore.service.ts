@@ -23,7 +23,8 @@
 import type { DorisAdapter } from '../../infra/doris.infra.ts';
 import { AppError, isAppError } from '../../utils/errors.util.ts';
 import {
-  addColumns, aggregateCurrent, changesAfter, changesBetween, clearLedgerValues, columnTypeOf, countHistoryBefore, countRows, createTable,
+  addColumns, aggregateCurrent, alterGuard, changesAfter, changesBetween, clearLedgerValues, columnTypeOf, countHistoryBefore, countRows, createGuard, createTable,
+  ENGINE_GUARDS,
   deleteHistoryBefore, dropColumns, dropTable, insertRows, listTables, mergeCurrent, mergeLedger, presentKeys, readAsOfCurrent, readCurrent,
   showCreateTable, tableColumns, truncateTable, type DorisRef,
 } from './generator/doris.generator.ts';
@@ -97,6 +98,20 @@ export function vaultOf(createText: string): string | undefined {
 }
 
 const tooMany = (error: unknown): boolean => isAppError(error) && error.code === 'data_silo.rows_bound';
+
+// ----------------------------------------------------------------------------- the engine's guards
+
+/** The engine's own guards (ENG-675), made or kept current: run whenever a Data Silo is provisioned. */
+export async function ensureEngineGuards(doris: DorisAdapter): Promise<void> {
+  for (const guard of ENGINE_GUARDS) {
+    try {
+      await doris.run(createGuard(guard));
+    } catch (error) {
+      if (!(isAppError(error) && error.code === 'data_silo.exists')) throw error;
+      await doris.run(alterGuard(guard));
+    }
+  }
+}
 
 // ----------------------------------------------------------------------------- the store
 

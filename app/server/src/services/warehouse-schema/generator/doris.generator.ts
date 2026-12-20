@@ -189,6 +189,37 @@ export function dropDatabase(ref: DorisRef): DorisStatement {
   return statement(sql`drop database if exists ${ident(ref.database)} force`);
 }
 
+// ----------------------------------------------------------------------------- the engine's own guards
+
+/**
+ * Rules the engine itself enforces on every query, whoever sends it (ENG-675), ensured each time a Data
+ * Silo is provisioned:
+ * - silo_point_in_time: FOR TIME AS OF and FOR VERSION AS OF, which the engine accepts on its own tables
+ *   and answers with the present (apache/doris#72124). It refuses them on Iceberg tables too, until
+ *   time travel there is enabled (decision 5, 20 December 2026), when this rule is narrowed.
+ * - silo_ai_functions: the engine's AI functions (AI_GENERATE and the rest, EMBED), so every model call
+ *   goes through Silo's gateway (decision 4, 20 December 2026). Its distance functions are arithmetic and
+ *   stay.
+ * The patterns are constant text. The engine unescapes the quoted pattern once, so each backslash the
+ * pattern means is written twice in the statement (and twice again in this source).
+ */
+export const ENGINE_GUARDS = ['silo_point_in_time', 'silo_ai_functions'] as const;
+export type EngineGuard = (typeof ENGINE_GUARDS)[number];
+
+const GUARD_PROPERTIES: Record<EngineGuard, SqlFragment> = {
+  silo_point_in_time: sql`properties ("sql" = "(?i)\\\\bfor\\\\s+(system_)?(time|version)\\\\s+as\\\\s+of\\\\b", "global" = "true", "enable" = "true")`,
+  silo_ai_functions: sql`properties ("sql" = "(?i)\\\\b(ai_[a-z]+|embed)\\\\s*\\\\(", "global" = "true", "enable" = "true")`,
+};
+
+/** A guard made; the engine refuses a second with its name, which alterGuard then keeps current. */
+export function createGuard(name: EngineGuard): DorisStatement {
+  return statement(sql`create sql_block_rule ${ident(name)} ${GUARD_PROPERTIES[name]}`);
+}
+
+export function alterGuard(name: EngineGuard): DorisStatement {
+  return statement(sql`alter sql_block_rule ${ident(name)} ${GUARD_PROPERTIES[name]}`);
+}
+
 /** Added columns are nullable: rows written before the column existed hold null (spec 69.14). */
 export function addColumns(ref: DorisRef, name: string, columns: readonly Column[]): DorisStatement {
   return statement(sql`alter table ${table(ref, name)} add column (${sql.join(columns.map((c) => sql`${ident(c.name)} ${TYPE_SQL[c.type]} ${COMMENT_SQL[c.type]}`), sql`, `)})`);
