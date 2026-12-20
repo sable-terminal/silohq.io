@@ -1,0 +1,75 @@
+// The Data Silo (Silo's own warehouse, on Apache Doris; docs/siloDataSilo.doc.md, ENG-670, ENG-672):
+// the cell's engine, and the object store its storage vaults keep each organisation's tables in.
+// Without DATA_SILO_HOST the cell offers no Data Silo, and Silo's BigQuery or the organisation's own
+// store remain. The commercial build carries it; a sovereign Data Silo waits for an approved
+// specification amendment (Confluence "Silo Warehouse" spec, section 2), so that build refuses it.
+//
+// The vault settings reach the engine as quoted text in the statement that makes a vault (the engine
+// binds nothing there), so each must be a literal the SQL builder accepts: letters, digits and
+// . _ : / + = @ - only. The engine masks the access and secret keys in its audit log (checked on 4.2.0,
+// 20 December 2026).
+
+import { readFileSync } from 'node:fs';
+import { z } from 'zod';
+import { parseSection, read, readSecret, zBool, zPort, type Env } from './env.config.ts';
+
+const literal = z.string().regex(/^[A-Za-z0-9._:/+=@-]{1,1024}$/, 'may hold only letters, digits and . _ : / + = @ -');
+
+const schema = z.object({
+  host: z.string().min(1),
+  /** The frontend's MySQL-protocol port. */
+  port: zPort.default(9030),
+  user: z.string().regex(/^[A-Za-z][A-Za-z0-9_]{0,63}$/, 'must be an engine user name'),
+  password: z.string().default(''),
+  tlsCaFile: z.string().min(1).optional(),
+  vaultEndpoint: z.url().pipe(literal),
+  vaultRegion: literal.default('eu-west-2'),
+  vaultBucket: z.string().regex(/^[a-z0-9][a-z0-9._-]{1,61}[a-z0-9]$/, 'must be a bucket name'),
+  /** The engine's name for the store's API: S3 for any S3-compatible store, GCP for Google Cloud Storage. */
+  vaultProvider: z.enum(['S3', 'GCP']).default('S3'),
+  vaultPathStyle: zBool.default(false),
+  vaultAccessKey: literal,
+  vaultSecretKey: literal,
+});
+
+export type DataSiloConfig = z.output<typeof schema> & {
+  /** The CA certificate the engine's TLS is checked against, read from tlsCaFile. */
+  tlsCa?: string | undefined;
+};
+
+export function loadDataSiloConfig(env: Env, problems: string[], production: boolean): DataSiloConfig | undefined {
+  if (read(env, 'DATA_SILO_HOST') === undefined) return undefined;
+  const parsed = parseSection(schema, {
+    host: read(env, 'DATA_SILO_HOST'),
+    port: read(env, 'DATA_SILO_PORT'),
+    user: read(env, 'DATA_SILO_USER'),
+    password: readSecret(env, 'DATA_SILO_PASSWORD', problems),
+    tlsCaFile: read(env, 'DATA_SILO_TLS_CA_FILE'),
+    vaultEndpoint: read(env, 'DATA_SILO_VAULT_ENDPOINT'),
+    vaultRegion: read(env, 'DATA_SILO_VAULT_REGION'),
+    vaultBucket: read(env, 'DATA_SILO_VAULT_BUCKET'),
+    vaultProvider: read(env, 'DATA_SILO_VAULT_PROVIDER'),
+    vaultPathStyle: read(env, 'DATA_SILO_VAULT_PATH_STYLE'),
+    vaultAccessKey: read(env, 'DATA_SILO_VAULT_ACCESS_KEY'),
+    vaultSecretKey: readSecret(env, 'DATA_SILO_VAULT_SECRET_KEY', problems),
+  }, {
+    host: 'DATA_SILO_HOST', port: 'DATA_SILO_PORT', user: 'DATA_SILO_USER', password: 'DATA_SILO_PASSWORD', tlsCaFile: 'DATA_SILO_TLS_CA_FILE',
+    vaultEndpoint: 'DATA_SILO_VAULT_ENDPOINT', vaultRegion: 'DATA_SILO_VAULT_REGION', vaultBucket: 'DATA_SILO_VAULT_BUCKET',
+    vaultProvider: 'DATA_SILO_VAULT_PROVIDER', vaultPathStyle: 'DATA_SILO_VAULT_PATH_STYLE', vaultAccessKey: 'DATA_SILO_VAULT_ACCESS_KEY',
+    vaultSecretKey: 'DATA_SILO_VAULT_SECRET_KEY',
+  }, problems);
+  if (parsed === undefined) return undefined;
+  // Decision 2, 20 December 2026: TLS between Silo and the engine.
+  if (production && parsed.tlsCaFile === undefined) {
+    problems.push('DATA_SILO_TLS_CA_FILE: production reaches the Data Silo engine over TLS');
+  }
+  let tlsCa: string | undefined;
+  if (parsed.tlsCaFile !== undefined) {
+    try {
+      tlsCa = readFileSync(parsed.tlsCaFile, 'utf8');
+    } catch {
+      problems.push('DATA_SILO_TLS_CA_FILE: the file cannot be read');
+    }
+  }
+  return { ...parsed, tlsCa };
+}

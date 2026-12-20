@@ -17,6 +17,7 @@
 import type { SqlGrantView } from '../../contracts/warehouse/access.contract.ts';
 import type { WarehouseConfig } from '../../config/warehouse.config.ts';
 import type { BigQueryAdapter } from '../../infra/bigquery.infra.ts';
+import type { DorisAdapter } from '../../infra/doris.infra.ts';
 import type { HandlerContext } from '../../infra/http.infra.ts';
 import type { Logger } from '../../infra/logger.infra.ts';
 import { objectKey, type ObjectStore } from '../../infra/objectStorage.infra.ts';
@@ -27,14 +28,17 @@ import { siloObjectTypeRepo, siloRepo, warehouseProjectRepo, warehouseSqlGrantRe
 import { AppError } from '../../utils/errors.util.ts';
 import { uuidv7 } from '../../utils/id.util.ts';
 import { requireSiloes } from '../siloes-capture/deps.service.ts';
-import { isKept, storeOf } from '../warehouse-schema/store.service.ts';
-import { bigQueryOf, datasetOf, demand, recordEvent } from '../warehouse-schema/warehouse.service.ts';
+import { isKept, placeOf, storeOf } from '../warehouse-schema/store.service.ts';
+import { dropDatabase } from '../warehouse-schema/generator/doris.generator.ts';
+import { bigQueryOf, dataSiloOf, datasetOf, demand, recordEvent } from '../warehouse-schema/warehouse.service.ts';
 
 export interface AccessDeps {
   databases: Databases;
   services: ServiceClient;
   logger: Logger;
   bigQuery: BigQueryAdapter | undefined;
+  /** The cell's Data Silo engine (ENG-670); undefined where the cell offers no Data Silo. */
+  dataSilo?: DorisAdapter | undefined;
   config: WarehouseConfig;
   /** object-files, for exports; undefined where the cell has no object storage. */
   store: ObjectStore | undefined;
@@ -75,6 +79,17 @@ function notKept(project: WarehouseProject, what: string, code: string): void {
   }
 }
 
+/**
+ * Refused for a Warehouse kept in a Data Silo (ENG-670), saying what is not built there yet: direct SQL
+ * access waits until the engine is shown to enforce Silo's policy for a query it did not compile
+ * (decision 20 December 2026); hand-over and export wait for the Data Silo's open export (WH-07).
+ */
+function notInDataSilo(project: WarehouseProject, what: string, code: string): void {
+  if (placeOf(project) === 'data_silo') {
+    throw new AppError('conflict', `this Warehouse is kept in a Data Silo, where ${what}`, { code });
+  }
+}
+
 /** Whether any marking reaches what the Warehouse holds: types, nominated properties, their connections, the Silo. */
 async function marked(db: Queryable, project: WarehouseProject): Promise<{ markings: number; objectTypes: number }> {
   const rows = await siloObjectTypeRepo.markingsOnHeld(db, project.siloId);
@@ -91,6 +106,8 @@ export async function grantSqlAccess(deps: AccessDeps, ctx: Context, warehouseId
   const { project, live } = await inTransaction(pool, ctx.request, async (db) => {
     const project = await loadProject(db, warehouseId);
     notKept(project, 'direct SQL access is granted there, by whoever runs it', 'warehouse.kept_access');
+    notInDataSilo(project, 'direct SQL access is not offered yet: it opens once the Data Silo is shown to apply Silo\'s policy to queries Silo did not write',
+      'warehouse.data_silo_access');
     if (project.status !== 'active') throw new AppError('conflict', 'direct access is granted on an active Warehouse', { code: 'warehouse.not_active' });
     const found = await marked(db, project);
     if (found.markings > 0) {
@@ -195,6 +212,7 @@ export async function handOver(deps: AccessDeps, ctx: Context, warehouseId: stri
   const { project, live } = await inTransaction(pool, ctx.request, async (db) => {
     const project = await loadProject(db, warehouseId);
     notKept(project, 'its tables are already yours there: there is no project to hand over', 'warehouse.kept_hand_over');
+    notInDataSilo(project, 'handing it over is not built yet', 'warehouse.data_silo_hand_over');
     if (project.status === 'handed_over' || project.status === 'purged') {
       throw new AppError('conflict', 'the Warehouse is no longer Silo\'s to hand over', { code: 'warehouse.closed' });
     }
@@ -251,6 +269,7 @@ export async function exportTables(deps: AccessDeps, ctx: Context, warehouseId: 
   const { project, tables, nominations } = await inTransaction(deps.databases.pool('control'), ctx.request, async (db) => {
     const project = await loadProject(db, warehouseId);
     notKept(project, 'its tables are already in your store: export them from there', 'warehouse.kept_export');
+    notInDataSilo(project, 'exporting its tables is not built yet', 'warehouse.data_silo_export');
     if (project.status === 'purged') throw new AppError('conflict', 'the Warehouse was purged', { code: 'warehouse.closed' });
     return {
       project, tables: (await warehouseTableRepo.listForProject(db, project.id)).filter((t) => t.droppedAt === null),
@@ -313,6 +332,11 @@ export async function purgeWarehouse(deps: AccessDeps, ctx: Context, warehouseId
   if (isKept(project)) {
     // The tables Silo made in the organisation's schema go; the schema, and the store, are theirs.
     await storeOf(deps, ctx, project, { service: 'warehouse-access', purpose: 'warehouse_sync' }).dropAll();
+  } else if (placeOf(project) === 'data_silo') {
+    // Every table, then the organisation's database. The engine's recycler removes the files after its retention
+    // period (docs/siloDataSilo.doc.md): the purge's receipt says the tables are gone, not yet the bytes.
+    await storeOf(deps, ctx, project, { service: 'warehouse-access', purpose: 'warehouse_sync' }).dropAll();
+    await dataSiloOf(deps).run(dropDatabase({ database: project.dataSiloDatabase! }));
   } else {
     const bigQuery = bigQueryOf(deps);
     if (project.status !== 'handed_over') await bigQuery.deleteDataset(datasetOf(project));
@@ -326,7 +350,7 @@ export async function purgeWarehouse(deps: AccessDeps, ctx: Context, warehouseId
     await warehouseProjectRepo.update(db, project.id, { status: 'purged', purgedAt: at });
     await recordEvent(db, ctx.request, ctx.correlationId, {
       event: 'warehouse_purged', resource: { type: 'warehouse', id: project.id },
-      detail: { dataset: project.dataset, project: project.gcpProjectId, kept: isKept(project), tables: tables.length, grants_revoked: live.length },
+      detail: { dataset: project.dataset, project: project.gcpProjectId, kept: isKept(project), kept_on: placeOf(project), tables: tables.length, grants_revoked: live.length },
       service: 'warehouse-access',
     });
   });

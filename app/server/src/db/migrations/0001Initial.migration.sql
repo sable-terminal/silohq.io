@@ -21998,9 +21998,14 @@ create table siloes.warehouse_projects (
   dataset           text not null,
   location          text not null,
   kms_key_ref       text,
+  -- A Data Silo (ENG-670, ENG-672): the organisation's database in the cell's Data Silo engine, and the
+  -- storage vault that database keeps its tables in. Null for Silo's BigQuery and the organisation's own store.
+  data_silo_database text,
+  data_silo_vault   text,
   provisioning_step text not null default 'none'
                       check (provisioning_step in ('none', 'project_created', 'dataset_created', 'key_bound',
-                                                   'access_granted', 'tables_created', 'backfill_started')),
+                                                   'access_granted', 'vault_created', 'database_created',
+                                                   'tables_created', 'backfill_started')),
   service_principal_id uuid,
   status            text not null default 'provisioning'
                       check (status in ('provisioning', 'backfilling', 'active', 'failed', 'handed_over', 'purged')),
@@ -22021,12 +22026,20 @@ create table siloes.warehouse_projects (
   check (status <> 'failed' or failed_step is not null),
   check (status <> 'handed_over' or handed_over_at is not null),
   check (status <> 'purged' or purged_at is not null),
-  constraint warehouse_projects_kept check ((gcp_project_id is null) = (kms_key_ref is null))
+  constraint warehouse_projects_kept check ((gcp_project_id is null) = (kms_key_ref is null)),
+  constraint warehouse_projects_data_silo check ((data_silo_database is null) = (data_silo_vault is null)),
+  -- Kept in one place: Silo's BigQuery (its project), a Data Silo (its database), or neither (the organisation's own store).
+  constraint warehouse_projects_one_place check (num_nonnulls(gcp_project_id, data_silo_database) <= 1)
 );
 comment on table siloes.warehouse_projects is
-  'The dedicated cloud project and dataset of an organisation''s Warehouse, with provisioning state; or, kept in the '
-  'organisation''s own store (its Silo names the connection), the schema there and no project or key.';
+  'The dedicated cloud project and dataset of an organisation''s Warehouse, with provisioning state; or, kept in a '
+  'Data Silo, its database and vault there; or, kept in the organisation''s own store (its Silo names the connection), '
+  'the schema there and no project or key.';
 comment on column siloes.warehouse_projects.kms_key_ref is 'KMS key resource name. A reference, never key material.';
+comment on column siloes.warehouse_projects.data_silo_database is
+  'The organisation''s database in the cell''s Data Silo engine (ENG-672); null unless the Warehouse is kept in a Data Silo.';
+comment on column siloes.warehouse_projects.data_silo_vault is
+  'The storage vault the Data Silo database keeps its tables in: a name, never a credential.';
 comment on column siloes.warehouse_projects.provisioning_step is 'Last completed provisioning step.';
 comment on column siloes.warehouse_projects.failed_step is 'The step that failed, never a value.';
 comment on column siloes.warehouse_projects.service_principal_id is
@@ -22039,7 +22052,8 @@ select platform.add_updated_at_trigger('siloes.warehouse_projects');
 select platform.enable_tenant_rls('siloes.warehouse_projects');
 create trigger warehouse_projects_frozen before update on siloes.warehouse_projects
   for each row execute function platform.freeze_columns('id', 'organisation_id', 'silo_id', 'silo_kind',
-                                                         'location', 'created_by', 'created_at');
+                                                         'location', 'data_silo_database', 'data_silo_vault',
+                                                         'created_by', 'created_at');
 
 -- The Warehouse location equals its Silo's; both are immutable after insert.
 create function siloes.warehouse_projects_location_matches() returns trigger

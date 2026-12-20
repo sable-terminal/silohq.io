@@ -22,6 +22,9 @@ import {
   type StoreColumn, type StoreColumnType, type StoreCondition, type StoreOperation, type StoreRead,
 } from '../../contracts/connect-runtime/siloStore.contract.ts';
 import type { BigQueryAdapter, DatasetRef, JobLabels } from '../../infra/bigquery.infra.ts';
+import type { DorisAdapter } from '../../infra/doris.infra.ts';
+import type { WarehousePlace } from '../../contracts/warehouse/warehouse.contract.ts';
+import { dataSiloStore } from './dataSiloStore.service.ts';
 import { inTransaction, type Databases } from '../../infra/postgres.infra.ts';
 import type { ServiceClient } from '../../infra/serviceClient.infra.ts';
 import type { StoreTable, WarehouseProject } from '../../models/siloes/index.model.ts';
@@ -84,16 +87,32 @@ export interface StoreDeps {
   databases: Databases;
   services: ServiceClient;
   bigQuery: BigQueryAdapter | undefined;
+  /** The cell's Data Silo engine (ENG-670); undefined where the cell offers no Data Silo. */
+  dataSilo?: DorisAdapter | undefined;
 }
 
 type Call = { request: import('../../infra/postgres.infra.ts').RequestContext; correlationId: string };
 
-/** Kept in the organisation's own store: it has no Warehouse project of Silo's. */
-export const isKept = (project: Pick<WarehouseProject, 'gcpProjectId'>): boolean => project.gcpProjectId === null;
+/** Where a Warehouse is kept (ENG-670): Silo's BigQuery has its project, a Data Silo its database, the organisation's own store neither. */
+export function placeOf(project: Pick<WarehouseProject, 'gcpProjectId' | 'dataSiloDatabase'>): WarehousePlace {
+  if (project.gcpProjectId !== null) return 'bigquery';
+  return project.dataSiloDatabase !== null ? 'data_silo' : 'own_store';
+}
+
+/** Kept in the organisation's own store: no Warehouse project of Silo's and no Data Silo. */
+export const isKept = (project: Pick<WarehouseProject, 'gcpProjectId' | 'dataSiloDatabase'>): boolean => placeOf(project) === 'own_store';
 
 /** The store a Warehouse is kept in, as this service uses it. */
 export function storeOf(deps: StoreDeps, ctx: Call, project: WarehouseProject, labels: Omit<JobLabels, 'organisation'>): WarehouseStore {
   if (isKept(project)) return keptStore(deps, ctx, project);
+  if (placeOf(project) === 'data_silo') {
+    if (deps.dataSilo === undefined) {
+      throw new AppError('configuration', 'the Warehouse is kept in a Data Silo, and this service has no Data Silo engine configured (DATA_SILO_HOST)', {
+        code: 'config.data_silo_missing',
+      });
+    }
+    return dataSiloStore(deps.dataSilo, { database: project.dataSiloDatabase!, vault: project.dataSiloVault! });
+  }
   if (deps.bigQuery === undefined) {
     throw new AppError('configuration', 'the Warehouse needs BIGQUERY_PROJECT_ID and BIGQUERY_LOCATION', { code: 'config.bigquery_missing' });
   }

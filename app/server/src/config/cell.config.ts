@@ -19,7 +19,7 @@ export type BuildTarget = (typeof BUILD_TARGETS)[number];
 // its adapter.
 export const CAPABILITIES = [
   'discovery', 'siloes_capture', 'siloes_import', 'object_index', 'warehouse',
-  'bigquery', 'gcs', 'vertex_ai', 'cloud_kms', 'stripe', 'telemetry_export', 'email_fallback',
+  'bigquery', 'gcs', 'vertex_ai', 'cloud_kms', 'stripe', 'telemetry_export', 'email_fallback', 'data_silo',
 ] as const;
 export type Capability = (typeof CAPABILITIES)[number];
 
@@ -27,7 +27,8 @@ export type Capability = (typeof CAPABILITIES)[number];
 // Cloud KMS, Stripe and telemetry export are compiled out; Siloes and the email fallback only
 // where a UK-resident store or mail relay is configured. The Warehouse is carried, but never
 // in Silo's BigQuery: only in the organisation's own store on site, reached through its Silo
-// Agent (ENG-593, amending 6.5 and 69.18).
+// Agent (ENG-593, amending 6.5 and 69.18). The Data Silo (ENG-670) is commercial only until an amendment
+// approves a sovereign one.
 export const BUILD_CAPABILITIES: Record<(typeof BUILD_TARGETS)[number], readonly Capability[]> = {
   commercial: CAPABILITIES,
   sovereign: ['siloes_capture', 'siloes_import', 'object_index', 'warehouse', 'email_fallback'],

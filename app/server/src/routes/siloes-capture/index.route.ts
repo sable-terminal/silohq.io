@@ -34,7 +34,7 @@ export function createSiloesCaptureService(options: { store?: ObjectStore; sched
         // No Warehouse of Silo's own in this cell (no BigQuery, as in the sovereign build): a Capture Silo may hold the
         // Action ledger (48.2; D205), or a Warehouse the organisation keeps in its own store (ENG-593), one of them.
         ledgerInCapture: !deps.config.cell.capabilities.has('bigquery'),
-        stores: { onSiteOnly: deps.config.cell.buildTarget === 'sovereign', siloWarehouse: deps.config.bigQuery !== undefined },
+        stores: { onSiteOnly: deps.config.cell.buildTarget === 'sovereign', siloWarehouse: deps.config.bigQuery !== undefined, dataSilo: deps.config.dataSilo !== undefined },
       };
       const h = siloesController(shared);
       return {

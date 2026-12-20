@@ -23,7 +23,7 @@
 // rows with QUALIFY row_number() over the same order.
 
 import type { DorisStatement } from '../../../infra/doris.infra.ts';
-import { ident, render, sql, type SqlFragment } from '../../../utils/sqlBuilder.util.ts';
+import { ident, literal, render, sql, type SqlFragment } from '../../../utils/sqlBuilder.util.ts';
 import {
   FIRST_OBSERVED_COLUMN, HASHES_COLUMN, HISTORY_COLUMNS, ID_COLUMN, LEDGER_COLUMNS, LEDGER_TABLE, LINK_COLUMNS,
   type AcrossLink, type AggregateFn, type AggregateOp, type Column, type ColumnType,
@@ -147,6 +147,46 @@ export function tableColumns(ref: DorisRef, name: string): DorisStatement {
 /** The tables of the organisation's database. */
 export function listTables(ref: DorisRef): DorisStatement {
   return statement(sql`select table_name as ${ident('name')} from information_schema.tables where table_schema = ${ref.database} and table_type = 'BASE TABLE'`);
+}
+
+// ----------------------------------------------------------------------------- an organisation's Data Silo
+
+/** Where a storage vault keeps its tables: the cell's object store, under the organisation's own path. */
+export interface VaultSettings {
+  endpoint: string;
+  region: string;
+  bucket: string;
+  /** The path under the bucket that holds this vault's files. */
+  path: string;
+  provider: 'S3' | 'GCP';
+  pathStyle: boolean;
+  accessKey: string;
+  secretKey: string;
+}
+
+/**
+ * The organisation's storage vault (ENG-670). Its settings are quoted text, as the engine binds nothing
+ * here: each is a literal the builder accepts (letters, digits and . _ : / + = @ -). The engine masks the
+ * keys in its audit log (checked on 4.2.0, 20 December 2026).
+ */
+export function createVault(name: string, v: VaultSettings): DorisStatement {
+  const setting = (key: string, value: string) => sql`${literal(key)} = ${literal(value)}`;
+  const settings = [
+    setting('type', 'S3'), setting('s3.endpoint', v.endpoint), setting('s3.region', v.region), setting('s3.bucket', v.bucket),
+    setting('s3.root.path', v.path), setting('s3.access_key', v.accessKey), setting('s3.secret_key', v.secretKey),
+    setting('provider', v.provider), setting('use_path_style', v.pathStyle ? 'true' : 'false'),
+  ];
+  return statement(sql`create storage vault if not exists ${ident(name)} properties (${sql.join(settings, sql`, `)})`);
+}
+
+/** The organisation's database, naming its vault: every table made in it is kept there. */
+export function createDatabase(ref: DorisRef, vault: string): DorisStatement {
+  return statement(sql`create database if not exists ${ident(ref.database)} properties (${literal('storage_vault_name')} = ${literal(vault)})`);
+}
+
+/** The organisation's database and every table in it (a Data Silo's purge). */
+export function dropDatabase(ref: DorisRef): DorisStatement {
+  return statement(sql`drop database if exists ${ident(ref.database)} force`);
 }
 
 /** Added columns are nullable: rows written before the column existed hold null (spec 69.14). */

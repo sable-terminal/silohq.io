@@ -17,6 +17,7 @@ import type { WarehouseConfig } from '../../config/warehouse.config.ts';
 import type { Config } from '../../config/index.config.ts';
 import type { ServiceName } from '../../config/service.config.ts';
 import { createBigQueryAdapter, type BigQueryAdapter, type DatasetRef, type JobLabels, type TableInfo } from '../../infra/bigquery.infra.ts';
+import { createDorisAdapter, type DorisAdapter } from '../../infra/doris.infra.ts';
 import type { HandlerContext } from '../../infra/http.infra.ts';
 import type { Logger } from '../../infra/logger.infra.ts';
 import { inTransaction, type Databases, type Queryable, type RequestContext } from '../../infra/postgres.infra.ts';
@@ -27,7 +28,7 @@ import { siloObjectTypeRepo, siloRepo, warehouseSyncRunRepo, warehouseTableRepo 
 import { AppError } from '../../utils/errors.util.ts';
 import { uuidv7 } from '../../utils/id.util.ts';
 import type { ColumnType } from './generator/warehouse.generator.ts';
-import { isKept, storeOf, type WarehouseStore } from './store.service.ts';
+import { isKept, placeOf, storeOf, type WarehouseStore } from './store.service.ts';
 
 export interface WarehouseDeps {
   databases: Databases;
@@ -35,6 +36,8 @@ export interface WarehouseDeps {
   logger: Logger;
   /** Silo's BigQuery; undefined on a cell without it, where only a Warehouse kept in the organisation's own store is made (D326). */
   bigQuery: BigQueryAdapter | undefined;
+  /** The cell's Data Silo engine (ENG-670); undefined where the cell offers no Data Silo. */
+  dataSilo?: DorisAdapter | undefined;
   config: WarehouseConfig;
 }
 
@@ -48,13 +51,21 @@ export function asWarehouse(project: Pick<WarehouseProject, 'organisationId' | '
   return { request: { organisationId: project.organisationId, servicePrincipalId: project.servicePrincipalId }, correlationId };
 }
 
-/** The dataset of a Warehouse in Silo's BigQuery; refused for one kept in the organisation's own store, which has none. */
+/** The dataset of a Warehouse in Silo's BigQuery; refused for one kept in a Data Silo or the organisation's own store, which have none. */
 export const datasetOf = (project: Pick<WarehouseProject, 'gcpProjectId' | 'dataset'>): DatasetRef => {
   if (project.gcpProjectId === null) {
-    throw new AppError('integrity', 'the Warehouse is kept in your own store, not Silo\'s BigQuery', { code: 'warehouse.kept_elsewhere' });
+    throw new AppError('integrity', 'the Warehouse is kept elsewhere, not in Silo\'s BigQuery', { code: 'warehouse.kept_elsewhere' });
   }
   return { projectId: project.gcpProjectId, dataset: project.dataset };
 };
+
+/** The cell's Data Silo engine, which a Warehouse kept in a Data Silo needs; refused where the cell has none. */
+export function dataSiloOf(deps: Pick<WarehouseDeps, 'dataSilo'>): DorisAdapter {
+  if (deps.dataSilo === undefined) {
+    throw new AppError('configuration', 'a Data Silo needs the cell\'s Data Silo engine (DATA_SILO_HOST)', { code: 'config.data_silo_missing' });
+  }
+  return deps.dataSilo;
+}
 
 /** Silo's BigQuery, which a Warehouse kept there needs; refused where the cell has none. */
 export function bigQueryOf(deps: Pick<WarehouseDeps, 'bigQuery'>): BigQueryAdapter {
@@ -159,7 +170,7 @@ export async function warehouseView(db: Queryable, project: WarehouseProject): P
   return {
     id: project.id, siloId: project.siloId, siloStatus: silo.status, purpose: silo.purpose, retentionDays: silo.retentionDays,
     status: project.status, provisioningStep: project.provisioningStep, failedStep: project.failedStep, location: project.location,
-    projectId: project.gcpProjectId, dataset: project.dataset,
+    keptOn: placeOf(project), projectId: project.gcpProjectId, dataset: project.dataset,
     keptIn: !isKept(project) || silo.rowsConnectionId === null ? null : {
       connectionId: silo.rowsConnectionId, schema: silo.rowsSchema!, dialect: silo.rowsDialect, acknowledgedBy: silo.storeAcknowledgedBy,
       acknowledgedAt: silo.storeAcknowledgedAt,
@@ -179,6 +190,14 @@ export function loadView(deps: Pick<WarehouseDeps, 'databases'>, request: Reques
  */
 export function warehouseBigQueryFrom(config: Config): BigQueryAdapter | undefined {
   return config.bigQuery === undefined ? undefined : bigQueryFrom(config);
+}
+
+/** The cell's Data Silo engine for a Warehouse service, where the cell offers a Data Silo (ENG-670). */
+export function warehouseDataSiloFrom(config: Config): DorisAdapter | undefined {
+  const c = config.dataSilo;
+  return c === undefined ? undefined : createDorisAdapter({
+    host: c.host, port: c.port, user: c.user, password: c.password, tls: c.tlsCa === undefined ? undefined : { ca: c.tlsCa },
+  });
 }
 
 /** The BigQuery adapter a service runs on, from the cell's configuration. */

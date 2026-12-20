@@ -19,7 +19,7 @@ const NOT_PERMITTED = 'siloes.not_permitted';
 
 export async function getSetting(deps: SiloesDeps, ctx: Context): Promise<{ enabled: boolean; disclosure: string; stores: SiloStores }> {
   const enabled = await inTransaction(deps.databases.pool('control'), ctx.request, (db) => siloesEnabled(db, ctx.request.organisationId!), { readOnly: true });
-  return { enabled, disclosure: ENABLE_DISCLOSURE, stores: deps.stores ?? { onSiteOnly: false, siloWarehouse: true } };
+  return { enabled, disclosure: ENABLE_DISCLOSURE, stores: deps.stores ?? { onSiteOnly: false, siloWarehouse: true, dataSilo: false } };
 }
 
 /** silo.enable, super admin only. Off only once every Silo is disabled and purged (70.4). */

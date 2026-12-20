@@ -120,7 +120,7 @@ describe('the Warehouse kept in the organisation\'s own database (D326, ENG-587)
   test('without Silo\'s BigQuery, only a Warehouse kept in the organisation\'s store is made; its disclosure must be accepted', async () => {
     // The page offers only the organisation's own store, on site (ENG-593).
     const setting = await wb.gateway.call(getSiloesSetting, {}, wb.cell.as(wb.root));
-    assert.deepEqual(setting.stores, { onSiteOnly: true, siloWarehouse: false });
+    assert.deepEqual(setting.stores, { onSiteOnly: true, siloWarehouse: false, dataSilo: false });
     await assert.rejects(wb.gateway.call(createWarehouse, { body: { purpose: 'Order history', retentionDays: 365, objectTypes: nominated() } }, keyed()),
       { code: 'warehouse.store_required' });
     await assert.rejects(wb.gateway.call(createWarehouse, {

@@ -20,6 +20,11 @@
 // the Warehouse (spec 69.16 needs a query connection); the project's own status says whether
 // it is built and synchronised.
 //
+// ENG-670: kept in a Data Silo instead, Silo's own warehouse, where the cell has one. Its steps make
+// the organisation's storage vault (the cell's object store, under the organisation's own path) and
+// its database naming that vault, then the tables and the backfill as above. Every table the store
+// makes in that database is kept in that vault, and the store checks it (dataSiloStore.service.ts).
+//
 // D326 (ENG-587): kept in the organisation's own database or warehouse instead, chosen by someone
 // who may switch Siloes on (silo.enable), the store disclosure accepted and the store checked as
 // them (a scratch table made, written, read back and dropped). There is no project, dataset, key
@@ -28,8 +33,9 @@
 
 import { createServicePrincipal, grantConnection } from '../../contracts/policy/governance.contract.ts';
 import {
-  applyWarehouseSchema, PROVISIONING_STEPS, syncWarehouse, type Nomination, type ProvisioningStep, type WarehouseView,
+  applyWarehouseSchema, DATA_SILO_STEPS, PROVISIONING_STEPS, syncWarehouse, type Nomination, type ProvisioningStep, type WarehouseView,
 } from '../../contracts/warehouse/warehouse.contract.ts';
+import { createDatabase, createVault, type VaultSettings } from '../warehouse-schema/generator/doris.generator.ts';
 import { cellCode, idTail, labelValue } from '../../infra/bigquery.infra.ts';
 import { inTransaction } from '../../infra/postgres.infra.ts';
 import type { WarehouseProject } from '../../models/siloes/index.model.ts';
@@ -40,9 +46,9 @@ import { writeLineage } from '../lineage/writer.service.ts';
 import { requireSiloes } from '../siloes-capture/deps.service.ts';
 import { nominatedProperties } from '../warehouse-schema/schema.service.ts';
 import { checkSiloStore } from '../../contracts/connect-runtime/siloStore.contract.ts';
-import { isKept } from '../warehouse-schema/store.service.ts';
+import { isKept, placeOf } from '../warehouse-schema/store.service.ts';
 import {
-  asWarehouse, bigQueryOf, datasetOf, demand, loadView, readManifest, recordEvent, warehouseView, type Context, type WarehouseDeps,
+  asWarehouse, bigQueryOf, dataSiloOf, datasetOf, demand, loadView, readManifest, recordEvent, warehouseView, type Context, type WarehouseDeps,
 } from '../warehouse-schema/warehouse.service.ts';
 
 export interface ProvisionerDeps extends WarehouseDeps {
@@ -51,6 +57,8 @@ export interface ProvisionerDeps extends WarehouseDeps {
   keyProjectId: string;
   /** The cell's location, for a Warehouse kept in the organisation's own store where the cell has no BigQuery. */
   location: string;
+  /** Where the cell's Data Silo keeps vaults (DATA_SILO_VAULT_*), without an organisation's path; undefined without a Data Silo. */
+  dataSiloVault?: Omit<VaultSettings, 'path'> | undefined;
   now: () => number;
 }
 
@@ -58,6 +66,8 @@ export interface ProvisionerDeps extends WarehouseDeps {
 const KEPT_STEPS: readonly ProvisioningStep[] = ['tables_created', 'backfill_started'];
 
 const DATASET = 'silo_warehouse';
+/** An organisation's Data Silo database and storage vault: the same name, from its id. */
+const dataSiloName = (organisationId: string) => `ds_${idTail(organisationId, 20)}`;
 const KEY_RING = 'silo-warehouse';
 const keyName = (organisationId: string) => `wh-${idTail(organisationId, 20)}`;
 
@@ -94,16 +104,24 @@ async function chosenStore(deps: ProvisionerDeps, ctx: Context, keptIn: { connec
 
 export async function createWarehouse(deps: ProvisionerDeps, ctx: Context, input: {
   purpose: string; retentionDays: number; objectTypes: Nomination[];
-  keptIn?: { connectionId: string; schema: string } | undefined; storeAcknowledged?: true | undefined;
+  keptIn?: { connectionId: string; schema: string } | undefined; storeAcknowledged?: true | undefined; dataSilo?: true | undefined;
 }): Promise<WarehouseView> {
   await requireSiloes(deps, ctx);
   const creator = person(ctx);
   const organisationId = ctx.request.organisationId!;
   await demand(deps, ctx, 'silo.create');
-  // In Silo's BigQuery unless kept in the organisation's own store: a cell without BigQuery makes only the latter.
-  // A cell without Silo's BigQuery (the sovereign build) keeps a Warehouse only in the organisation's own store (ENG-593).
-  if (input.keptIn === undefined && deps.bigQuery === undefined) {
-    throw new AppError('validation', 'this Silo keeps a Warehouse only in your own store: choose where it is kept', { code: 'warehouse.store_required' });
+  if (input.keptIn !== undefined && input.dataSilo === true) {
+    throw new AppError('validation', 'a Warehouse is kept in one place: a Data Silo or your own store, not both', { code: 'warehouse.one_place' });
+  }
+  if (input.dataSilo === true && (deps.dataSilo === undefined || deps.dataSiloVault === undefined)) {
+    throw new AppError('validation', 'this Silo offers no Data Silo: keep the Warehouse in Silo\'s BigQuery or your own store', { code: 'warehouse.data_silo_unavailable' });
+  }
+  // In Silo's BigQuery unless kept in a Data Silo or the organisation's own store. A cell without Silo's BigQuery
+  // (the sovereign build) keeps a Warehouse only in the organisation's own store (ENG-593), or a Data Silo where it has one.
+  if (input.keptIn === undefined && input.dataSilo !== true && deps.bigQuery === undefined) {
+    throw new AppError('validation', deps.dataSilo === undefined
+      ? 'this Silo keeps a Warehouse only in your own store: choose where it is kept'
+      : 'this Silo has no BigQuery: keep the Warehouse in a Data Silo or your own store', { code: 'warehouse.store_required' });
   }
   const pool = deps.databases.pool('control');
   const existing = await inTransaction(pool, ctx.request, (db) => warehouseProjectRepo.findByOrganisationId(db, organisationId), { readOnly: true });
@@ -144,7 +162,7 @@ export async function createWarehouse(deps: ProvisionerDeps, ctx: Context, input
   const project = await inTransaction(pool, ctx.request, async (db) => {
     await siloRepo.insert(db, {
       id: siloId, organisationId, kind: 'warehouse', name: 'Warehouse', purpose: input.purpose, retentionDays: input.retentionDays,
-      location, status: 'provisioning', storeRef: input.keptIn?.schema ?? DATASET, createdBy: creator,
+      location, status: 'provisioning', storeRef: input.keptIn?.schema ?? (input.dataSilo === true ? dataSiloName(organisationId) : DATASET), createdBy: creator,
       ...(input.keptIn === undefined || kept === undefined ? {} : {
         rowsConnectionId: input.keptIn.connectionId, rowsSchema: input.keptIn.schema, rowsDialect: kept.dialect,
         storeAcknowledgedBy: creator, storeAcknowledgedAt: new Date(deps.now()).toISOString(),
@@ -155,7 +173,11 @@ export async function createWarehouse(deps: ProvisionerDeps, ctx: Context, input
         id: uuidv7(), organisationId, siloId, objectTypeId: n.objectTypeId, nominatedProperties: n.properties, addedBy: creator,
       });
     }
-    const row = await warehouseProjectRepo.insert(db, input.keptIn === undefined ? {
+    const name = dataSiloName(organisationId);
+    const row = await warehouseProjectRepo.insert(db, input.dataSilo === true ? {
+      id: projectId, organisationId, siloId, gcpProjectId: null, dataset: name, location, kmsKeyRef: null,
+      dataSiloDatabase: name, dataSiloVault: name, servicePrincipalId: principal.id, createdBy: creator,
+    } : input.keptIn === undefined ? {
       id: projectId, organisationId, siloId, gcpProjectId: `silo-${cellCode(deps.cellId)}-${idTail(organisationId, 12)}`, dataset: DATASET, location,
       kmsKeyRef: `projects/${deps.keyProjectId}/locations/${location}/keyRings/${KEY_RING}/cryptoKeys/${keyName(organisationId)}`,
       servicePrincipalId: principal.id, createdBy: creator,
@@ -240,10 +262,19 @@ export async function provision(deps: ProvisionerDeps, project: WarehouseProject
         await bigQuery.grantJobUser(gcpProjectId, member);
       }
     },
+    // A Data Silo: the organisation's vault, under its own path in the cell's object store, then its database naming it.
+    vault_created: async () => {
+      if (deps.dataSiloVault === undefined) throw new AppError('configuration', 'a Data Silo needs DATA_SILO_VAULT_* settings', { code: 'config.data_silo_missing' });
+      await dataSiloOf(deps).run(createVault(project.dataSiloVault!, { ...deps.dataSiloVault, path: `${deps.cellId}/${project.dataSiloVault!}` }));
+    },
+    database_created: async () => {
+      await dataSiloOf(deps).run(createDatabase({ database: project.dataSiloDatabase! }, project.dataSiloVault!));
+    },
     tables_created: async () => { await deps.services.call(applyWarehouseSchema, { params: { warehouseId: project.id } }, call); },
     backfill_started: async () => { await deps.services.call(syncWarehouse, { params: { warehouseId: project.id }, body: { mode: 'backfill' } }, call); },
   };
-  const order = isKept(project) ? KEPT_STEPS : PROVISIONING_STEPS;
+  const place = placeOf(project);
+  const order: readonly ProvisioningStep[] = place === 'own_store' ? KEPT_STEPS : place === 'data_silo' ? DATA_SILO_STEPS : PROVISIONING_STEPS;
   const from = project.provisioningStep === 'none' ? 0 : order.indexOf(project.provisioningStep) + 1;
   for (const step of order.slice(from)) {
     try {
@@ -277,6 +308,12 @@ export async function adoptWarehouse(deps: ProvisionerDeps, ctx: Context, wareho
   const project = await inTransaction(deps.databases.pool('control'), ctx.request, (db) => warehouseProjectRepo.findById(db, warehouseId), { readOnly: true });
   if (project === undefined) throw new AppError('not_found', 'no such Warehouse', { code: 'warehouse.not_found' });
   if (project.status === 'purged' || project.status === 'handed_over') return { granted: 0 };
+  // A Data Silo's tables are in the old cell's engine: moving them with the organisation is not built yet, and is said plainly.
+  if (placeOf(project) === 'data_silo') {
+    throw new AppError('conflict', 'a Warehouse kept in a Data Silo cannot move cells yet: its tables stay in the old cell\'s Data Silo', {
+      code: 'warehouse.data_silo_cell_move',
+    });
+  }
   // Kept in the organisation's own store, the Warehouse is reached through its connection: there is nothing of Silo's to grant.
   if (!isKept(project)) {
     const bigQuery = bigQueryOf(deps);
@@ -296,7 +333,7 @@ export async function adoptWarehouse(deps: ProvisionerDeps, ctx: Context, wareho
 export async function releaseWarehouse(deps: ProvisionerDeps, ctx: Context, warehouseId: string): Promise<{ revoked: number }> {
   const project = await inTransaction(deps.databases.pool('control'), ctx.request, (db) => warehouseProjectRepo.findById(db, warehouseId), { readOnly: true });
   if (project === undefined) throw new AppError('not_found', 'no such Warehouse', { code: 'warehouse.not_found' });
-  if (project.status === 'purged' || isKept(project)) return { revoked: 0 };
+  if (project.status === 'purged' || placeOf(project) !== 'bigquery') return { revoked: 0 };
   const bigQuery = bigQueryOf(deps);
   const ref = datasetOf(project);
   for (const member of deps.config.writerMembers) await bigQuery.revokeDatasetAccess(ref, member);

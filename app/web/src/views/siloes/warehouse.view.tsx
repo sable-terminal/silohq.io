@@ -40,6 +40,14 @@ const STATUS: Record<Warehouse['status'], { label: string; tone: 'ok' | 'info' |
   failed: { label: 'Stopped', tone: 'danger' }, handed_over: { label: 'Handed over', tone: 'neutral' }, purged: { label: 'Wiped', tone: 'neutral' },
 };
 
+/** Where this cell lets a Warehouse be kept, in words (ENG-670): a Data Silo, Silo-managed BigQuery, the organisation's own. */
+function whereWords(stores: { onSiteOnly: boolean; siloWarehouse: boolean; dataSilo: boolean } | undefined): string {
+  if (stores === undefined) return 'where you choose';
+  const own = stores.onSiteOnly ? 'your own database on site' : 'your own database or warehouse';
+  const silo = [...(stores.dataSilo ? ['a Data Silo'] : []), ...(stores.siloWarehouse ? ['Silo-managed BigQuery'] : [])];
+  return silo.length === 0 ? `in ${own}` : `in ${silo.join(', ')} or ${own}`;
+}
+
 export function WarehousePage() {
   const read = useQuery('getWarehouse', {});
   // ENG-593: where this cell keeps a Warehouse (the sovereign build: only the organisation's own store, on site).
@@ -48,8 +56,7 @@ export function WarehousePage() {
   usePageContext({ scope: { kind: 'page', page: 'siloes' }, scopeLabel: 'Warehouse' });
   const absent = read.error !== undefined && isApiError(read.error) && read.error.code === 'warehouse.not_found';
   return (
-    <Page title="Warehouse" description={`A copy of the types you nominate, kept in step with their systems, ${stores?.siloWarehouse === false
-      ? (stores.onSiteOnly ? 'in your own database on site' : 'in your own database or warehouse') : 'in Silo\'s BigQuery or your own warehouse'}, for analysis in the tools you already use.`}
+    <Page title="Warehouse" description={`A copy of the types you nominate, kept in step with their systems, ${whereWords(stores)}, for analysis in the tools you already use.`}
       crumbs={[{ label: 'Siloes', href: '/siloes/overview/' }]}>
       {absent ? <CreateWarehouse /> : read.data === undefined ? (read.status === 'error' ? <ErrorState error={read.error} what="The Warehouse" onRetry={read.refetch} /> : <Loading label="Reading the Warehouse" />)
         : <WarehouseBody w={read.data} />}
@@ -71,11 +78,12 @@ function CreateWarehouse() {
   return (
     <div className={styles.stack} data-grow-host="">
       <Tutorial of="siloes.warehouse" icon="table" title="No Warehouse yet">Nominate the types and properties to copy; nothing else is ever copied.</Tutorial>
-      <form className={styles.form} aria-label="Create the Warehouse" onSubmit={async (e) => {
+      <form className={styles.form} aria-label="Create the Warehouse" data-setup-keep="" onSubmit={async (e) => {
         e.preventDefault();
         const r = await create.run({ body: {
           purpose: purpose.trim(), retentionDays: Math.max(1, Math.min(3650, Number(retention) || 365)), objectTypes: nominations,
           ...(keptRows === undefined ? {} : { keptIn: keptRows, storeAcknowledged: store.storeAcknowledged }),
+          ...(store.dataSilo === true ? { dataSilo: true as const } : {}),
         } });
         if (r.ok) say('Being set up: each step shows here as it completes');
       }}>
@@ -103,6 +111,11 @@ function CreateWarehouse() {
   );
 }
 
+/** A provisioning step in plain words: a Data Silo's own steps by what they do. */
+function stepWords(step: string): string {
+  return ({ vault_created: 'its storage set up', database_created: 'its database made' } as Record<string, string>)[step] ?? humanise(step).toLowerCase();
+}
+
 function WarehouseBody({ w }: { w: Warehouse }) {
   const say = useToast();
   const { lookup } = useVocabulary();
@@ -119,15 +132,16 @@ function WarehouseBody({ w }: { w: Warehouse }) {
         <Properties items={[
           ['State', <Badge key="s" tone={STATUS[w.status].tone}>{STATUS[w.status].label}</Badge>],
           ['For', w.purpose],
-          ['Where', w.keptIn === null ? `${w.location}; project ${w.projectId ?? '—'}, dataset ${w.dataset}` : `Your own store, schema ${w.keptIn.schema}`],
+          ['Where', w.keptOn === 'data_silo' ? `Data Silo, in ${w.location}`
+            : w.keptIn === null ? `Silo-managed BigQuery, ${w.location}; project ${w.projectId ?? '—'}, dataset ${w.dataset}` : `Your own warehouse, schema ${w.keptIn.schema}`],
           ['Kept for', plural(w.retentionDays, 'day')],
           ['Copies', w.nominations.map((n) => `${lookup?.typeName(n.objectTypeId, true) ?? 'a type'} (${n.properties.join(', ')})`).join('; ')],
           ['Made', <Time key="m" value={w.createdAt} exact />],
         ]} />
       </Panel>
-      {w.status === 'provisioning' || w.status === 'backfilling' ? <Banner tone="info" title="Being set up">Done so far: {humanise(w.provisioningStep).toLowerCase()}.</Banner> : null}
+      {w.status === 'provisioning' || w.status === 'backfilling' ? <Banner tone="info" title="Being set up">Done so far: {stepWords(w.provisioningStep)}.</Banner> : null}
       {w.status === 'failed' ? (
-        <Banner tone="danger" title={`Stopped at ${humanise(w.failedStep ?? 'a step').toLowerCase()}`}
+        <Banner tone="danger" title={`Stopped at ${stepWords(w.failedStep ?? 'a step')}`}
           action={<Button pending={retry.pending} blocked={retry.blocked} onClick={() => void retry.run({ params: { warehouseId: w.id } }).then((r) => r.ok && say('Resuming from the step that stopped'))}>Resume</Button>}>
           Resuming starts again from that step; nothing done is redone.
         </Banner>
@@ -137,9 +151,9 @@ function WarehouseBody({ w }: { w: Warehouse }) {
         <div className={styles.row}>
           <Button icon="refresh" pending={sync.pending} blocked={sync.blocked} onClick={() => void sync.run({ params: { warehouseId: w.id }, body: { mode: 'scheduled' } }).then((r) => r.ok && say('Syncing'))}>Sync now</Button>
           <Button pending={reconcile.pending} blocked={reconcile.blocked} onClick={() => void reconcile.run({ params: { warehouseId: w.id } })}>Check it against its systems</Button>
-          {w.keptIn === null ? <Button icon="download" pending={exportIt.pending} blocked={exportIt.blocked} onClick={() => void exportIt.run({ params: { warehouseId: w.id } }).then((r) => r.ok && say('Exported, with its schema and lineage'))}>Export</Button> : null}
+          {w.keptOn === 'bigquery' ? <Button icon="download" pending={exportIt.pending} blocked={exportIt.blocked} onClick={() => void exportIt.run({ params: { warehouseId: w.id } }).then((r) => r.ok && say('Exported, with its schema and lineage'))}>Export</Button> : null}
           <Button onClick={() => setDialog('ledger')}>Action ledger</Button>
-          {w.keptIn === null ? <Button variant="danger" onClick={() => setDialog('handover')}>Hand over…</Button> : null}
+          {w.keptOn === 'bigquery' ? <Button variant="danger" onClick={() => setDialog('handover')}>Hand over…</Button> : null}
         </div>
       ) : null}
       {reconcile.data !== undefined ? (
@@ -170,7 +184,10 @@ function WarehouseBody({ w }: { w: Warehouse }) {
           ]} />
         )}
       </Section>
-      {live && w.keptIn === null ? <SqlAccess warehouseId={w.id} /> : null}
+      {live && w.keptOn === 'bigquery' ? <SqlAccess warehouseId={w.id} /> : null}
+      {live && w.keptOn === 'data_silo' ? (
+        <EmptyNote>A Data Silo is read through Silo. Exporting it, handing it over and direct SQL access are not available for a Data Silo yet.</EmptyNote>
+      ) : null}
       {dialog === 'ledger' ? <LedgerDialog w={w} onClose={() => setDialog(undefined)} /> : null}
       {dialog === 'handover' ? <HandOver w={w} onClose={() => setDialog(undefined)} /> : null}
     </div>

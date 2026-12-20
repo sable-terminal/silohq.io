@@ -25,10 +25,17 @@ import { createImportSilo } from '../../server/src/contracts/siloes/import.contr
 import { createMemoryStore } from '../../server/tests/services/memoryStore.helper.ts';
 import { decodablePng, mp4, wav } from '../../server/tests/services/media.helper.ts';
 import { createWorkspaceService } from '../../server/src/routes/workspace/index.route.ts';
+import { createWarehouseProvisionerService } from '../../server/src/routes/warehouse-provisioner/index.route.ts';
 import { service as canvasLayoutService } from '../../server/src/routes/canvas-layout/index.route.ts';
 import { LOCAL } from '../../server/tests/infra/services.helper.ts';
 import { startRecognitionCell, type RecognitionCell } from '../../server/tests/services/recognition.helper.ts';
 import { buildExport, gatewayAt, launch, open, shot, signIn, skip } from './browser.helper.ts';
+
+/** A Data Silo the cell offers, whose engine answers nowhere (a closed port). */
+const DATA_SILO = {
+  DATA_SILO_HOST: '127.0.0.1', DATA_SILO_PORT: '1', DATA_SILO_USER: 'root', DATA_SILO_VAULT_ENDPOINT: 'http://127.0.0.1:1',
+  DATA_SILO_VAULT_BUCKET: 'silo-test-data-silo', DATA_SILO_VAULT_ACCESS_KEY: 'local', DATA_SILO_VAULT_SECRET_KEY: 'local',
+};
 
 /** A memory store that signs no reads. */
 const unsigned = () => { const { signRead: _never, ...store } = createMemoryStore(); return store; };
@@ -51,7 +58,9 @@ describe('Siloes, Files and the dashboard in a browser', { skip }, () => {
     origin = gateway.origin;
     r = await startRecognitionCell([
       { definition: compileService, name: 'compile' },
-      { definition: createSiloesCaptureService({ schedule: false }), name: 'siloes-capture', env: { SILOES_POSTGRES_PRICE_PER_GIB_MONTH: '0.20', SILOES_STORAGE_PRICE_PER_GIB_MONTH: '0.02' } },
+      { definition: createSiloesCaptureService({ schedule: false }), name: 'siloes-capture', env: { SILOES_POSTGRES_PRICE_PER_GIB_MONTH: '0.20', SILOES_STORAGE_PRICE_PER_GIB_MONTH: '0.02', ...DATA_SILO } },
+      // ENG-670: the cell offers a Data Silo, whose engine is not running here, so provisioning one stops at its first step.
+      { definition: createWarehouseProvisionerService(), name: 'warehouse-provisioner', env: DATA_SILO },
       // Import Siloes and Files, for a media set (D237): in memory, Import Siloes first, which Files calls.
       {
         // Storage that signs no reads (as S3 here): an item opens in the reply, shown from a blob.
@@ -323,6 +332,29 @@ describe('Siloes, Files and the dashboard in a browser', { skip }, () => {
     await onPage.scrollIntoViewIfNeeded();
     await page.waitForFunction(() => [...document.querySelectorAll('ul[aria-label="Linked media"] img')].some((i) => (i as HTMLImageElement).naturalWidth === 32));
     await shot(page, 'object-media');
+    assert.deepEqual(problems, []);
+  });
+
+  test('Warehousing (ENG-670): a Data Silo chosen for the Warehouse; a step that stops is named in plain words, with nothing offered that a Data Silo cannot do yet', async () => {
+    await page.goto(`${origin}/siloes/warehouse/`);
+    const form = page.getByRole('form', { name: 'Create the Warehouse' });
+    await form.getByLabel('What it is for').fill('Supplier ratings over time');
+    await form.getByLabel('Rating', { exact: true }).first().check();
+    const warehousing = form.getByRole('group', { name: 'Warehousing' });
+    // This cell has no BigQuery of Silo's: a Data Silo or the organisation's own warehouse.
+    assert.equal(await warehousing.getByLabel('Data Silo', { exact: true }).isChecked(), true, 'Silo\'s own place first');
+    assert.equal(await warehousing.getByLabel('Silo-managed BigQuery').count(), 0);
+    await warehousing.getByLabel('Your own warehouse').waitFor();
+    const sent = page.waitForRequest((request) => request.method() === 'POST' && request.url().endsWith('/api/v1/warehouses'));
+    await form.getByRole('button', { name: 'Create the Warehouse' }).click();
+    assert.equal((await sent).postDataJSON().dataSilo, true);
+    await page.getByText(/^Data Silo, in /).waitFor();
+    await page.getByRole('region', { name: 'Stopped at its storage set up' }).or(page.getByText('Stopped at its storage set up')).first().waitFor({ timeout: 30_000 });
+    await page.getByRole('button', { name: 'Resume' }).waitFor();
+    await page.getByText('A Data Silo is read through Silo.', { exact: false }).waitFor();
+    assert.equal(await page.getByRole('button', { name: 'Export' }).count(), 0);
+    assert.equal(await page.getByRole('button', { name: 'Hand over…' }).count(), 0);
+    await shot(page, 'warehousing-data-silo');
     assert.deepEqual(problems, []);
   });
 });

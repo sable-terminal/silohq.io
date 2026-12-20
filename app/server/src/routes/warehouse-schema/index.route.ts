@@ -8,20 +8,25 @@ import { schemaController } from '../../controllers/warehouse-schema/schema.cont
 import type { BigQueryAdapter } from '../../infra/bigquery.infra.ts';
 import { route } from '../../infra/http.infra.ts';
 import { defineService } from '../../infra/service.infra.ts';
-import { warehouseBigQueryFrom } from '../../services/warehouse-schema/warehouse.service.ts';
+import type { DorisAdapter } from '../../infra/doris.infra.ts';
+import { warehouseBigQueryFrom, warehouseDataSiloFrom } from '../../services/warehouse-schema/warehouse.service.ts';
 
-export function createWarehouseSchemaService(options: { bigQuery?: BigQueryAdapter } = {}) {
+export function createWarehouseSchemaService(options: { bigQuery?: BigQueryAdapter; dataSilo?: DorisAdapter } = {}) {
   return defineService({
     name: 'warehouse-schema',
     needs: { postgres: ['control'] },
     create(deps) {
       const bigQuery = options.bigQuery ?? warehouseBigQueryFrom(deps.config);
-      const c = schemaController({ databases: deps.databases, services: deps.services, logger: deps.logger, bigQuery, config: deps.config.warehouse });
+      const dataSilo = options.dataSilo ?? warehouseDataSiloFrom(deps.config);
+      const c = schemaController({ databases: deps.databases, services: deps.services, logger: deps.logger, bigQuery, dataSilo, config: deps.config.warehouse });
       return {
         routes: [route(applyWarehouseSchema, c.applyWarehouseSchema), route(setActionLedger, c.setActionLedger), route(sweepWarehouse, c.sweepWarehouse),
           route(warehouseCoverage, c.warehouseCoverage), route(readWarehouseAsOf, c.readWarehouseAsOf), route(readWarehouseHistory, c.readWarehouseHistory),
           route(aggregateWarehouse, c.aggregateWarehouse)],
-        close: async () => { if (options.bigQuery === undefined) await bigQuery?.close(); },
+        close: async () => {
+          if (options.bigQuery === undefined) await bigQuery?.close();
+          if (options.dataSilo === undefined) await dataSilo?.close();
+        },
       };
     },
   });

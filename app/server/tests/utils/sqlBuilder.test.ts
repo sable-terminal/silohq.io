@@ -4,7 +4,7 @@
 
 import assert from 'node:assert/strict';
 import { describe, test } from 'node:test';
-import { DIALECTS, ident, keyword, render, sql, type SqlKeyword } from '../../src/utils/sqlBuilder.util.ts';
+import { DIALECTS, ident, keyword, literal, render, sql, type SqlKeyword } from '../../src/utils/sqlBuilder.util.ts';
 
 describe('sql builder', () => {
   test('every value is a bound parameter, in order, in each dialect\'s placeholder form', () => {
@@ -46,6 +46,16 @@ describe('sql builder', () => {
     assert.deepEqual(render(sql`order by ${ident('x')} ${'desc'}`, 'postgres'), { text: 'order by "x" $1', values: ['desc'] });
   });
 
+  test('a literal is a setting quoted as text, and holds nothing that could end its quotes', () => {
+    const ddl = sql`create database ${ident('org_1')} properties (${literal('storage_vault_name')} = ${literal('ds_0a1b')}, ${literal('s3.endpoint')} = ${literal('https://storage.example:443/x')})`;
+    assert.deepEqual(render(ddl, 'mysql'), {
+      text: "create database `org_1` properties ('storage_vault_name' = 'ds_0a1b', 's3.endpoint' = 'https://storage.example:443/x')", values: [],
+    });
+    assert.doesNotThrow(() => literal('AbC/12+xyz=='), 'a base64 credential');
+    for (const bad of ["x' or '1'='1", 'a"b', 'a\\b', 'a b', 'a;b', 'a\nb', '', 'x'.repeat(1025), 'a`b', 'a)b']) {
+      assert.throws(() => literal(bad), /letters, digits/, JSON.stringify(bad));
+    }
+  });
   test('join and list build from fragments and bound values', () => {
     const conditions = [sql`${ident('a')} = ${1}`, sql`${ident('b')} in (${sql.list(['x', 'y'])})`];
     const rendered = render(sql`where ${sql.join(conditions, sql` and `)}`, 'postgres');

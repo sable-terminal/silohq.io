@@ -36,9 +36,10 @@ export interface SiloesDeps {
 
 /**
  * Where this cell lets a Silo be kept: onSiteOnly (the sovereign build) only in the organisation's own
- * store on site, reached through its Silo Agent; siloWarehouse where Silo's own BigQuery can hold a Warehouse.
+ * store on site, reached through its Silo Agent; siloWarehouse where Silo's own BigQuery can hold a Warehouse; dataSilo where
+ * the cell offers a Data Silo (ENG-670).
  */
-export interface SiloStores { onSiteOnly: boolean; siloWarehouse: boolean }
+export interface SiloStores { onSiteOnly: boolean; siloWarehouse: boolean; dataSilo: boolean }
 
 export type Context = Pick<HandlerContext, 'request' | 'correlationId'>;
 

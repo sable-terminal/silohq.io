@@ -8,7 +8,10 @@
 // - every interpolated value becomes a bound parameter, never text;
 // - identifiers come from the manifest and are quoted by the dialect's own rule (ident);
 // - words chosen at run time (a sort direction, an operator, an aggregate) come from a
-//   closed list (keyword).
+//   closed list (keyword);
+// - a setting an engine takes only as quoted text, where it binds nothing (a property of a table,
+//   database or storage vault in DDL; the Data Silo, ENG-672), is a literal: letters, digits and
+//   . _ : / + = @ - only, so it can never close its quotes or start another clause.
 // There is no raw-text escape hatch.
 
 export const DIALECTS = ['postgres', 'sqlserver', 'oracle', 'mysql', 'snowflake', 'bigquery', 'databricks'] as const;
@@ -59,6 +62,7 @@ export type SqlKeyword = (typeof KEYWORDS)[number];
 
 const IDENTIFIER = Symbol('identifier');
 const KEYWORD = Symbol('keyword');
+const LITERAL = Symbol('literal');
 
 export interface Identifier {
   readonly [IDENTIFIER]: readonly string[];
@@ -68,7 +72,11 @@ export interface Keyword {
   readonly [KEYWORD]: SqlKeyword;
 }
 
-type Token = { text: string } | { value: unknown } | { identifier: readonly string[] } | { fragment: SqlFragment };
+export interface Literal {
+  readonly [LITERAL]: string;
+}
+
+type Token = { text: string } | { value: unknown } | { identifier: readonly string[] } | { fragment: SqlFragment } | { literal: string };
 
 export class SqlFragment {
   readonly tokens: readonly Token[];
@@ -83,6 +91,7 @@ function tokenOf(value: unknown): Token {
   if (value instanceof SqlFragment) return { fragment: value };
   if (typeof value === 'object' && value !== null && IDENTIFIER in value) return { identifier: (value as Identifier)[IDENTIFIER] };
   if (typeof value === 'object' && value !== null && KEYWORD in value) return { text: (value as Keyword)[KEYWORD] };
+  if (typeof value === 'object' && value !== null && LITERAL in value) return { literal: (value as Literal)[LITERAL] };
   return { value };
 }
 
@@ -117,6 +126,21 @@ export function ident(...parts: string[]): Identifier {
   return { [IDENTIFIER]: [...parts] };
 }
 
+/** The characters a literal may hold: none of them can end a quoted string or begin a clause. */
+const LITERAL_TEXT = /^[A-Za-z0-9._:/+=@-]{1,1024}$/;
+
+/**
+ * A setting the engine takes only as quoted text, where it binds no parameter (DDL properties): a
+ * name, an endpoint, a bucket, a credential from Silo's configuration. Refused unless it is made
+ * only of letters, digits and . _ : / + = @ -.
+ */
+export function literal(value: string): Literal {
+  if (typeof value !== 'string' || !LITERAL_TEXT.test(value)) {
+    throw new TypeError('a SQL literal holds only letters, digits and . _ : / + = @ -');
+  }
+  return { [LITERAL]: value };
+}
+
 /** A word chosen at run time, from KEYWORDS only. */
 export function keyword(word: SqlKeyword): Keyword {
   if (!(KEYWORDS as readonly string[]).includes(word)) throw new TypeError('not a permitted SQL keyword');
@@ -135,6 +159,7 @@ export function render(fragment: SqlFragment, dialect: Dialect): RenderedSql {
   const walk = (f: SqlFragment): string => f.tokens.map((token) => {
     if ('text' in token) return token.text;
     if ('fragment' in token) return walk(token.fragment);
+    if ('literal' in token) return `'${token.literal}'`;
     if ('identifier' in token) {
       return token.identifier.map((part) => {
         if (Buffer.byteLength(part, 'utf8') > rules.maxIdentifierBytes) {

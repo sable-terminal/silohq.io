@@ -49,6 +49,7 @@ import { CONTRACTS_DEFAULTS, loadContractsConfig, type ContractsConfig } from '.
 import { loadWarehouseConfig, type WarehouseConfig } from './warehouse.config.ts';
 import { loadServiceConfig, type Environment, type ServiceName } from './service.config.ts';
 import { loadBigQueryConfig, loadObjectStorageConfig, type BigQueryConfig, type ObjectStorageConfig } from './storage.config.ts';
+import { loadDataSiloConfig, type DataSiloConfig } from './dataSilo.config.ts';
 import { isInCellEndpoint, loadTelemetryConfig, type TelemetryConfig } from './telemetry.config.ts';
 
 export interface Config {
@@ -65,6 +66,8 @@ export interface Config {
   kms: KmsConfig | undefined;
   objectStorage: ObjectStorageConfig | undefined;
   bigQuery: BigQueryConfig | undefined;
+  /** The Data Silo's engine and vault store (ENG-670, ENG-672); undefined where the cell offers no Data Silo. */
+  dataSilo: DataSiloConfig | undefined;
   model: ModelConfig | undefined;
   /** The payment provider, for the billing service (spec 74.5). */
   payments: PaymentsConfig | undefined;
@@ -131,6 +134,7 @@ export function loadConfig(env: Env = process.env): Config {
   const kms = loadKmsConfig(env, problems);
   const objectStorage = loadObjectStorageConfig(env, problems);
   const bigQuery = loadBigQueryConfig(env, problems);
+  const dataSilo = loadDataSiloConfig(env, problems, service?.environment === 'production');
   const model = loadModelConfig(env, problems);
   const payments = loadPaymentsConfig(env, problems);
   const webSearch = loadWebSearchConfig(env, problems, cell?.buildTarget === 'sovereign');
@@ -165,7 +169,7 @@ export function loadConfig(env: Env = process.env): Config {
   }
   const config: Config = {
     environment: service.environment, service: service.service, hosted: service.hosted, release: service.release, cell, http, postgres,
-    redis, bus, kms, objectStorage, bigQuery, model, payments, webSearch, setup, browser, sandbox, compute, compile, conformance, telemetry, security, gateway, globalTier, executorBounds, limits: LIMITS,
+    redis, bus, kms, objectStorage, bigQuery, dataSilo, model, payments, webSearch, setup, browser, sandbox, compute, compile, conformance, telemetry, security, gateway, globalTier, executorBounds, limits: LIMITS,
     notify, maintenance, catalogue,
     // When undefined their problems are listed and the load is refused below.
     scheduler: scheduler ?? { tickMs: 15_000, batch: 50, minIntervalMinutes: 15, concurrency: 4 },
@@ -314,6 +318,9 @@ function crossChecks(c: Config, problems: string[], emulators: Env): void {
   }
   if (c.bigQuery !== undefined && !has('bigquery')) {
     problems.push('BIGQUERY_PROJECT_ID: BigQuery is not in this build (spec 6.5)');
+  }
+  if (c.dataSilo !== undefined && !has('data_silo')) {
+    problems.push('DATA_SILO_HOST: the Data Silo is not in this build (a sovereign Data Silo needs an approved specification amendment)');
   }
   // Billing is compiled out of the sovereign cell (spec 7); its entitlements come from a staff path.
   if (c.hosted.includes('billing') && !has('stripe')) {

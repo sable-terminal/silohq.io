@@ -6,24 +6,34 @@ import { warehouseController } from '../../controllers/warehouse-provisioner/war
 import { cellLocation, type BigQueryAdapter } from '../../infra/bigquery.infra.ts';
 import { route } from '../../infra/http.infra.ts';
 import { defineService } from '../../infra/service.infra.ts';
-import { warehouseBigQueryFrom } from '../../services/warehouse-schema/warehouse.service.ts';
+import type { DorisAdapter } from '../../infra/doris.infra.ts';
+import { warehouseBigQueryFrom, warehouseDataSiloFrom } from '../../services/warehouse-schema/warehouse.service.ts';
 
-export function createWarehouseProvisionerService(options: { bigQuery?: BigQueryAdapter } = {}) {
+export function createWarehouseProvisionerService(options: { bigQuery?: BigQueryAdapter; dataSilo?: DorisAdapter } = {}) {
   return defineService({
     name: 'warehouse-provisioner',
     // redis-data: the idempotency keys of "Create warehouse".
     needs: { postgres: ['control'], redis: ['data'] },
     create(deps) {
       const bigQuery = options.bigQuery ?? warehouseBigQueryFrom(deps.config);
+      const dataSilo = options.dataSilo ?? warehouseDataSiloFrom(deps.config);
       const c = warehouseController({
-        databases: deps.databases, services: deps.services, logger: deps.logger, bigQuery, config: deps.config.warehouse,
+        databases: deps.databases, services: deps.services, logger: deps.logger, bigQuery, dataSilo, config: deps.config.warehouse,
         cellId: deps.config.cell.id, keyProjectId: deps.config.bigQuery?.projectId ?? 'unset',
         location: deps.config.bigQuery?.location ?? cellLocation(deps.config.cell.id, deps.config.cell.residency), now: () => Date.now(),
+        dataSiloVault: deps.config.dataSilo === undefined ? undefined : {
+          endpoint: deps.config.dataSilo.vaultEndpoint, region: deps.config.dataSilo.vaultRegion, bucket: deps.config.dataSilo.vaultBucket,
+          provider: deps.config.dataSilo.vaultProvider, pathStyle: deps.config.dataSilo.vaultPathStyle,
+          accessKey: deps.config.dataSilo.vaultAccessKey, secretKey: deps.config.dataSilo.vaultSecretKey,
+        },
       });
       return {
         routes: [route(createWarehouse, c.createWarehouse), route(getWarehouse, c.getWarehouse), route(retryWarehouseProvisioning, c.retryWarehouseProvisioning),
           route(adoptWarehouse, c.adoptWarehouse), route(releaseWarehouse, c.releaseWarehouse)],
-        close: async () => { if (options.bigQuery === undefined) await bigQuery?.close(); },
+        close: async () => {
+          if (options.bigQuery === undefined) await bigQuery?.close();
+          if (options.dataSilo === undefined) await dataSilo?.close();
+        },
       };
     },
   });

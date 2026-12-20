@@ -9,19 +9,21 @@ import type { BigQueryAdapter } from '../../infra/bigquery.infra.ts';
 import { route } from '../../infra/http.infra.ts';
 import { createObjectStore, type ObjectStore } from '../../infra/objectStorage.infra.ts';
 import { defineService } from '../../infra/service.infra.ts';
-import { warehouseBigQueryFrom } from '../../services/warehouse-schema/warehouse.service.ts';
+import type { DorisAdapter } from '../../infra/doris.infra.ts';
+import { warehouseBigQueryFrom, warehouseDataSiloFrom } from '../../services/warehouse-schema/warehouse.service.ts';
 import { markingsWorker } from '../../workers/warehouse-access/markings.worker.ts';
 
-export function createWarehouseAccessService(options: { bigQuery?: BigQueryAdapter; store?: ObjectStore; filesBucket?: string; schedule?: boolean } = {}) {
+export function createWarehouseAccessService(options: { bigQuery?: BigQueryAdapter; dataSilo?: DorisAdapter; store?: ObjectStore; filesBucket?: string; schedule?: boolean } = {}) {
   return defineService({
     name: 'warehouse-access',
     needs: { postgres: ['control'] },
     async create(deps) {
       const bigQuery = options.bigQuery ?? warehouseBigQueryFrom(deps.config);
+      const dataSilo = options.dataSilo ?? warehouseDataSiloFrom(deps.config);
       const storage = deps.config.objectStorage;
       const store = options.store ?? (storage?.filesBucket === undefined ? undefined : await createObjectStore(storage));
       const shared = {
-        databases: deps.databases, services: deps.services, logger: deps.logger, bigQuery, config: deps.config.warehouse, store,
+        databases: deps.databases, services: deps.services, logger: deps.logger, bigQuery, dataSilo, config: deps.config.warehouse, store,
         filesBucket: options.filesBucket ?? storage?.filesBucket,
       };
       const c = accessController(shared);
@@ -32,7 +34,10 @@ export function createWarehouseAccessService(options: { bigQuery?: BigQueryAdapt
           route(purgeWarehouse, c.purgeWarehouse), route(purgeWarehouseType, c.purgeWarehouseType),
         ],
         workers: options.schedule === false ? [] : [markingsWorker(shared)],
-        close: async () => { if (options.bigQuery === undefined) await bigQuery?.close(); },
+        close: async () => {
+          if (options.bigQuery === undefined) await bigQuery?.close();
+          if (options.dataSilo === undefined) await dataSilo?.close();
+        },
       };
     },
   });

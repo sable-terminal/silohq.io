@@ -11,6 +11,10 @@
 // ENG-593: the cell says where it lets a Silo be kept. In the sovereign build only on site, in a
 // database, file share or SFTP server reached through the organisation's Silo Agent; and where the
 // cell has no BigQuery of Silo's, a Warehouse only in the organisation's own store.
+//
+// ENG-670 (decision 20 December 2026): for a Warehouse the choice is called Warehousing, and offers a
+// Data Silo (Silo's own warehouse) and Silo-managed BigQuery where the cell has them, and always the
+// organisation's own warehouse. All of it is optional: a Warehouse is made only when someone asks.
 
 import { useLayoutEffect, useMemo, useState } from 'react';
 import type { Input, Output } from '../../api/client.api.ts';
@@ -27,10 +31,12 @@ type Checked = Output<'checkSiloStores'>;
 /** What a Silo of this kind may keep in the organisation's own store. */
 export type StoreNeeds = 'import' | 'series' | 'warehouse';
 
-/** The choice as the form sends it: nothing for Silo's storage; ready once checked and accepted. */
+/** The choice as the form sends it: nothing for Silo's storage; a Data Silo for a Warehouse kept there; ready once checked and accepted. */
 export interface StoreChoice {
   keptIn: KeptInChoice | undefined;
   storeAcknowledged: true | undefined;
+  /** A Warehouse kept in a Data Silo (ENG-670). */
+  dataSilo?: true | undefined;
   ready: boolean;
 }
 
@@ -55,7 +61,8 @@ export function StoreChooser({ needs, onChange }: { needs: StoreNeeds; onChange:
   const connections = useQuery('listConnections', may ? { query: { limit: 500 } } : null, { staleMs: 60_000 });
   const setting = useQuery('getSiloesSetting', may ? {} : null, { staleMs: 60_000 });
   const check = useMutation('checkSiloStores');
-  const [where, setWhere] = useState<'silo' | 'own'>('silo');
+  // 'first': whichever of Silo's own places the cell offers first, until someone chooses.
+  const [where, setWhere] = useState<'first' | 'silo' | 'data_silo' | 'own'>('first');
   const [rows, setRows] = useState<'silo' | 'store' | 'lake'>(needs === 'warehouse' ? 'store' : 'silo');
   const [rowsConnection, setRowsConnection] = useState('');
   const [schema, setSchema] = useState('');
@@ -65,9 +72,12 @@ export function StoreChooser({ needs, onChange }: { needs: StoreNeeds; onChange:
   const [accepted, setAccepted] = useState(false);
   const [checked, setChecked] = useState<{ key: string; result: Checked } | undefined>();
   const onSite = setting.data?.stores.onSiteOnly === true;
-  // Without Silo's BigQuery (the sovereign build), a Warehouse is kept only in the organisation's own store.
-  const ownOnly = needs === 'warehouse' && setting.data?.stores.siloWarehouse === false;
-  const place = ownOnly ? 'own' : where;
+  // A Warehouse: a Data Silo where the cell offers one, Silo-managed BigQuery where it has it, and always the organisation's own.
+  const dataSiloOffered = needs === 'warehouse' && setting.data?.stores.dataSilo === true;
+  const siloOffered = needs !== 'warehouse' || setting.data?.stores.siloWarehouse !== false;
+  // With neither (the sovereign build), a Warehouse is kept only in the organisation's own store.
+  const ownOnly = needs === 'warehouse' && !siloOffered && !dataSiloOffered;
+  const place = ownOnly ? 'own' : where === 'first' ? (dataSiloOffered ? 'data_silo' : siloOffered ? 'silo' : 'own') : where;
   // A Warehouse waits to know whether Silo's storage can hold it.
   const known = needs !== 'warehouse' || !may || setting.data !== undefined || setting.error !== undefined;
 
@@ -76,7 +86,7 @@ export function StoreChooser({ needs, onChange }: { needs: StoreNeeds; onChange:
   const options = usable.map((c) => ({ value: c.id, label: c.name }));
 
   const keptIn = useMemo((): KeptInChoice | undefined => {
-    if (place === 'silo') return undefined;
+    if (place !== 'own') return undefined;
     const r = rows === 'store' ? { connectionId: rowsConnection, schema: schema.trim() } : rows === 'lake' ? { lake: true as const } : undefined;
     const f = files === 'store' || rows === 'lake' ? { connectionId: filesConnection, folder: folder.trim() } : undefined;
     if (r === undefined && f === undefined) return undefined;
@@ -89,29 +99,40 @@ export function StoreChooser({ needs, onChange }: { needs: StoreNeeds; onChange:
   const key = JSON.stringify(keptIn ?? null);
   const result = checked?.key === key ? checked.result : undefined;
   const passed = result?.ok === true;
-  const ready = known && (place === 'silo' || (complete && passed && accepted));
+  const ready = known && (place === 'silo' || place === 'data_silo' || (complete && passed && accepted));
 
   // Before the browser paints, so the form's button never offers to make a Silo the choice has not caught up with.
   useLayoutEffect(() => {
-    onChange({ keptIn: place === 'silo' ? undefined : keptIn, storeAcknowledged: place === 'own' && accepted ? true : undefined, ready });
+    onChange({
+      keptIn: place === 'own' ? keptIn : undefined, storeAcknowledged: place === 'own' && accepted ? true : undefined,
+      dataSilo: place === 'data_silo' ? true : undefined, ready,
+    });
   }, [key, accepted, ready, place]);
 
   if (!may) return null;
   const steps = [...(result?.rows?.steps ?? []).map((s) => ({ ...s, of: 'rows' })), ...(result?.files?.steps ?? []).map((s) => ({ ...s, of: 'files' }))];
   return (
     <fieldset className={styles.fieldset}>
-      <legend>Where it is kept</legend>
+      <legend>{needs === 'warehouse' ? 'Warehousing' : 'Where it is kept'}</legend>
       {ownOnly ? (
         <p className={styles.muted}>This Silo keeps a Warehouse in your own store: a schema in one of your databases{onSite ? ' on site, reached through your Silo Agent' : ''}.</p>
+      ) : needs === 'warehouse' ? (
+        <RadioGroup name="where" label="Where the Warehouse is kept" value={place} onChange={(v) => { setWhere(v); setChecked(undefined); }}
+          options={[
+            ...(dataSiloOffered ? [{ value: 'data_silo' as const, label: 'Data Silo',
+              hint: 'Silo\'s own warehouse, in your organisation\'s cell: in storage of its own, under Silo\'s protection and your markings.' }] : []),
+            ...(siloOffered ? [{ value: 'silo' as const, label: 'Silo-managed BigQuery',
+              hint: 'Google BigQuery, run by Silo for your organisation in your cell\'s region, under your markings.' }] : []),
+            { value: 'own' as const, label: 'Your own warehouse', hint: onSite ? 'A schema in one of your databases on site, reached through your Silo Agent.'
+              : 'A schema in one of your databases or warehouses, on site or in your cloud.' },
+          ]} />
       ) : (
-        <RadioGroup name="where" label="Its copy" value={where} onChange={(v) => { setWhere(v); setChecked(undefined); }}
+        <RadioGroup name="where" label="Its copy" value={place === 'own' ? 'own' : 'silo'} onChange={(v) => { setWhere(v); setChecked(undefined); }}
           options={[
             { value: 'silo', label: 'Silo\'s storage', hint: 'In your organisation\'s cell, under Silo\'s protection and your markings. The usual choice.' },
             { value: 'own', label: 'Your own store', hint: onSite
-              ? (needs === 'warehouse' ? 'A schema in one of your databases on site, reached through your Silo Agent.'
-                : 'One of your databases, file shares or SFTP servers on site, reached through your Silo Agent.')
-              : needs === 'warehouse' ? 'A schema in one of your databases or warehouses, on site or in your cloud.'
-                : 'One of your databases, warehouses, buckets or file stores, on site or in your cloud.' },
+              ? 'One of your databases, file shares or SFTP servers on site, reached through your Silo Agent.'
+              : 'One of your databases, warehouses, buckets or file stores, on site or in your cloud.' },
           ]} />
       )}
       {place === 'own' ? (

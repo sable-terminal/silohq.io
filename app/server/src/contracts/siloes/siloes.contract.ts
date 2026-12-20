@@ -113,10 +113,11 @@ export const getSiloesSetting = defineContract({
     disclosure: z.string(),
     /**
      * Where this cell lets a Silo be kept (D326; ENG-593): onSiteOnly (the sovereign build), only in the
-     * organisation's own store on site, reached through its Silo Agent; siloWarehouse, whether Silo's own
+     * organisation's own store on site, reached through its Silo Agent; dataSilo, whether the cell offers a Data Silo,
+     * Silo's own warehouse (ENG-670); siloWarehouse, whether Silo's own
      * BigQuery can hold a Warehouse (without it, a Warehouse is kept only in the organisation's own store).
      */
-    stores: z.object({ onSiteOnly: z.boolean(), siloWarehouse: z.boolean() }),
+    stores: z.object({ onSiteOnly: z.boolean(), siloWarehouse: z.boolean(), dataSilo: z.boolean() }),
   }),
 });
 

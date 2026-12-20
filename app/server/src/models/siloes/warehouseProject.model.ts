@@ -5,8 +5,8 @@ import type { TableSpec } from '../table.model.ts';
 
 /**
  * The dedicated cloud project and dataset of an organisation's Warehouse, with provisioning state;
- * or, kept in the organisation's own store (its Silo names the connection), the schema there and no
- * project or key.
+ * or, kept in a Data Silo, its database and vault there; or, kept in the organisation's own store
+ * (its Silo names the connection), the schema there and no project or key.
  */
 export interface WarehouseProject {
   id: string;
@@ -18,6 +18,13 @@ export interface WarehouseProject {
   location: string;
   /** KMS key resource name. A reference, never key material. */
   kmsKeyRef: string | null;
+  /**
+   * The organisation's database in the cell's Data Silo engine (ENG-672); null unless the Warehouse
+   * is kept in a Data Silo.
+   */
+  dataSiloDatabase: string | null;
+  /** The storage vault the Data Silo database keeps its tables in: a name, never a credential. */
+  dataSiloVault: string | null;
   /** Last completed provisioning step. */
   provisioningStep:
     | 'none'
@@ -25,6 +32,8 @@ export interface WarehouseProject {
     | 'dataset_created'
     | 'key_bound'
     | 'access_granted'
+    | 'vault_created'
+    | 'database_created'
     | 'tables_created'
     | 'backfill_started';
   /**
@@ -54,12 +63,16 @@ export interface NewWarehouseProject {
   dataset: string;
   location: string;
   kmsKeyRef?: string | null;
+  dataSiloDatabase?: string | null;
+  dataSiloVault?: string | null;
   provisioningStep?:
     | 'none'
     | 'project_created'
     | 'dataset_created'
     | 'key_bound'
     | 'access_granted'
+    | 'vault_created'
+    | 'database_created'
     | 'tables_created'
     | 'backfill_started';
   servicePrincipalId?: string | null;
@@ -100,6 +113,8 @@ export const warehouseProjectTable: TableSpec<WarehouseProject> = {
     dataset: '"dataset"',
     location: '"location"',
     kmsKeyRef: '"kms_key_ref"',
+    dataSiloDatabase: '"data_silo_database"',
+    dataSiloVault: '"data_silo_vault"',
     provisioningStep: '"provisioning_step"',
     servicePrincipalId: '"service_principal_id"',
     status: '"status"',
@@ -121,6 +136,8 @@ export const warehouseProjectTable: TableSpec<WarehouseProject> = {
     '"dataset"',
     '"location"',
     '"kms_key_ref" as "kmsKeyRef"',
+    '"data_silo_database" as "dataSiloDatabase"',
+    '"data_silo_vault" as "dataSiloVault"',
     '"provisioning_step" as "provisioningStep"',
     '"service_principal_id" as "servicePrincipalId"',
     '"status"',

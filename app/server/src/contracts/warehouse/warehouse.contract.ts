@@ -40,7 +40,15 @@ export type WarehouseEventName = (typeof WAREHOUSE_EVENTS)[number];
 
 /** Provisioning steps in order (spec 69.13); provisioning_step names the last one done. */
 export const PROVISIONING_STEPS = ['project_created', 'dataset_created', 'key_bound', 'access_granted', 'tables_created', 'backfill_started'] as const;
-export type ProvisioningStep = (typeof PROVISIONING_STEPS)[number];
+/** The steps of a Warehouse kept in a Data Silo (ENG-670): its storage vault, its database, then the tables and the backfill. */
+export const DATA_SILO_STEPS = ['vault_created', 'database_created', 'tables_created', 'backfill_started'] as const;
+export type ProvisioningStep = (typeof PROVISIONING_STEPS)[number] | (typeof DATA_SILO_STEPS)[number];
+/**
+ * Where an organisation keeps its Warehouse (ENG-670; decision 20 December 2026, all optional): Silo's
+ * BigQuery, a Data Silo (Silo's own warehouse), or the organisation's own database or warehouse.
+ */
+export const WAREHOUSE_PLACES = ['bigquery', 'data_silo', 'own_store'] as const;
+export type WarehousePlace = (typeof WAREHOUSE_PLACES)[number];
 
 export const SYNC_MODES = ['backfill', 'stream', 'scheduled', 'reconcile'] as const;
 
@@ -75,12 +83,14 @@ export const warehouseView = z.object({
   purpose: z.string(),
   retentionDays: z.int(),
   status: z.enum(['provisioning', 'backfilling', 'active', 'failed', 'handed_over', 'purged']),
-  provisioningStep: z.enum(['none', ...PROVISIONING_STEPS]),
+  provisioningStep: z.enum(['none', ...PROVISIONING_STEPS, 'vault_created', 'database_created']),
   failedStep: z.string().nullable(),
   location: z.string(),
+  /** Where the Warehouse is kept (ENG-670). */
+  keptOn: z.enum(WAREHOUSE_PLACES),
   /** Silo's Warehouse project; null where the Warehouse is kept in the organisation's own store. */
   projectId: z.string().nullable(),
-  /** The dataset in Silo's project, or the schema in the organisation's store. */
+  /** The dataset in Silo's project, the database in a Data Silo, or the schema in the organisation's store. */
   dataset: z.string(),
   /** D326: kept in the organisation's own database or warehouse, and who accepted what that means; null in Silo's BigQuery. */
   keptIn: z.object({
@@ -106,6 +116,8 @@ export const createWarehouse = defineContract({
     objectTypes: z.array(nomination).min(1).max(50),
     /** D326: kept in a schema of one of the organisation's database or warehouse connections, not Silo's BigQuery. */
     keptIn: z.strictObject({ connectionId: z.uuid(), schema: storeSchema }).optional(),
+    /** ENG-670: kept in a Data Silo, Silo's own warehouse, where the cell has one. Not with keptIn. */
+    dataSilo: z.literal(true).optional(),
     /** The store disclosure (checkSiloStores gives it) accepted by the person choosing the store. */
     storeAcknowledged: z.literal(true).optional(),
   }),

@@ -239,6 +239,48 @@ Built and run against the engine (Doris 4.2.0, storage separated from compute):
   per organisation (phase 4); bulk loads over Stream Load; Iceberg tables; and the parity matrix's
   remaining rows.
 
+### Choosing where a Warehouse is kept, 20 December 2026 (ENG-670)
+
+- **The record.** `siloes.warehouse_projects` names each place by its own reference: Silo's BigQuery by its
+  project, a Data Silo by `data_silo_database` and `data_silo_vault`, the organisation's own store by its
+  Silo's connection. A rule allows at most one of the first two.
+  - `placeOf` reads the place, and `storeOf` picks the store from it.
+  - The view says `keptOn: 'bigquery' | 'data_silo' | 'own_store'`.
+- **Creating.** `createWarehouse` takes `dataSilo: true`, refused alongside `keptIn` and where the cell has
+  no Data Silo. Provisioning then runs `vault_created` and `database_created`:
+  - the vault is created under the organisation's own path in the cell's vault store;
+  - the database is created naming that vault;
+  - then the tables and the backfill.
+- **The SQL builder** gained a limited literal for settings the engine takes only as quoted text: letters,
+  digits and `. _ : / + = @ -`, so a literal cannot close its quotes.
+- **Configuration.**
+  - `DATA_SILO_*` (engine, credentials, vault store), with TLS required in production. The two secrets are
+    read as other secrets are.
+  - Build capability `data_silo`: commercial only, so the sovereign build refuses it until an amendment.
+  - The Siloes setting says `dataSilo` for the web client.
+- **What a Data Silo does not do yet**, refused saying so:
+  - direct SQL access (until the engine is shown to apply Silo's policy to queries Silo did not write);
+  - hand-over and export (until its open export);
+  - moving cells with the organisation.
+  - Purge drops the tables and then the database. The recycler removes the bytes after its retention.
+- **Web client.**
+  - The Warehouse form's choice is titled **Warehousing**, offering **Data Silo** and **Silo-managed
+    BigQuery** where the cell has them and always **Your own warehouse**. Silo's own place is chosen
+    first until someone picks.
+  - The page says "Data Silo, in …" and names a stopped step in plain words ("its storage set up").
+  - It offers no export, hand-over or direct access for a Data Silo.
+  - The create form had been hidden behind the setup screen since D341/D342, so no Warehouse could be
+    created in the web client. That is fixed here (ENG-674).
+- **Checks.**
+  - `tests/services/warehouseDataSilo.test.ts`, on the engine: 8 of 8. It creates, provisions, backfills,
+    changes at the source, does as-of and history reads, aggregates, reconciles, writes observations and the
+    ledger, checks the refusals, sweeps and purges.
+  - The Warehouse, Siloes, architecture, config and contract tests: 188 of 188.
+  - The storage browser test: 10 of 10, including the Warehousing choice.
+- **Not done:** a price beside each choice (ENG-671 is blocked), moving a Warehouse between places, one bucket
+  and key per organisation (the vault uses a path in a shared bucket for now), and engine users, roles and
+  compute groups per organisation.
+
 ## 3. Proposed architecture
 
 - **Tenancy.**
