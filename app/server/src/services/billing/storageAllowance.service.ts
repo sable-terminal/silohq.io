@@ -1,0 +1,160 @@
+// Data Silo storage allowances (ENG-682; contracts/billing/storageAllowance.contract.ts). Upfront billing: the customer
+// commits to storage on their contract; Silo staff record it from the signed contract; customer admins see usage against
+// it, are told at 80% and 100% (metering, as each measurement arrives), and ask for more as a quote. Writing never stops,
+// and nothing here charges anything.
+//
+// - Staff writes carry the request's operatorId, set only by the admin portal (D45); the tables' row-level security
+//   refuses an allowance or an answer without one, so no tenant endpoint can change its own allowance.
+// - An allowance is never changed or removed: each change is a new row, with its reason and the member of staff, and is
+//   audited. The one in force is the latest to have taken effect.
+
+import type {
+  StorageAllowanceView, StorageQuoteRequestView, StorageStandingView,
+} from '../../contracts/billing/storageAllowance.contract.ts';
+import type { HandlerContext } from '../../infra/http.infra.ts';
+import { inTransaction, type Queryable } from '../../infra/postgres.infra.ts';
+import type { StorageAllowance, StorageQuoteRequest } from '../../models/billing/index.model.ts';
+import {
+  contractRepo, storageAllowanceRepo, storageAllowanceWarningRepo, storageMeasurementRepo, storageQuoteRequestRepo,
+} from '../../repos/billing/index.repo.ts';
+import { AppError } from '../../utils/errors.util.ts';
+import { uuidv7 } from '../../utils/id.util.ts';
+import { staffOf } from './contracts.service.ts';
+import { recordEvent, SYSTEM, type BillingDeps } from './deps.service.ts';
+
+type Ctx = Pick<HandlerContext, 'request' | 'correlationId'>;
+const STORE = 'data_silo' as const;
+const today = (): string => new Date().toISOString().slice(0, 10);
+
+export const allowanceView = (a: StorageAllowance): StorageAllowanceView => ({
+  id: a.id, allowanceBytes: Number(a.allowanceBytes), effectiveFrom: a.effectiveFrom.slice(0, 10), contractReference: a.contractReference,
+  contractId: a.contractId, reason: a.reason, setBy: a.setBy, createdAt: a.createdAt,
+});
+
+export const requestView = (r: StorageQuoteRequest): StorageQuoteRequestView => ({
+  id: r.id, requestedBy: r.requestedBy, requestedAt: r.requestedAt, usedBytes: Number(r.usedBytes),
+  allowanceBytes: r.allowanceBytes === null ? null : Number(r.allowanceBytes), increaseBytes: Number(r.increaseBytes), note: r.note,
+  status: r.status, staffNote: r.staffNote, handledAt: r.handledAt,
+});
+
+/** Usage as a share of the allowance, in whole percent, rounded down. */
+export const percentOf = (usedBytes: number, allowanceBytes: number): number => Math.floor((usedBytes * 100) / allowanceBytes);
+
+/** The organisation's standing, read in its own context. */
+async function standing(db: Queryable): Promise<StorageStandingView & { inForce: StorageAllowance | undefined }> {
+  const inForce = await storageAllowanceRepo.inForce(db, STORE, today());
+  const measured = await storageMeasurementRepo.latestOfStore(db, STORE);
+  const usage = measured === undefined ? null : { usedBytes: Number(measured.bytesHeld), measuredAt: measured.measuredAt };
+  const warnings = inForce === undefined ? [] : await storageAllowanceWarningRepo.forAllowance(db, inForce.id);
+  return {
+    inForce,
+    usage,
+    allowance: inForce === undefined ? null
+      : { allowanceBytes: Number(inForce.allowanceBytes), effectiveFrom: inForce.effectiveFrom.slice(0, 10), contractReference: inForce.contractReference },
+    percent: inForce === undefined || usage === null ? null : percentOf(usage.usedBytes, Number(inForce.allowanceBytes)),
+    warnings: warnings.map((w) => ({ threshold: w.threshold as 80 | 100, measuredAt: w.measuredAt })),
+    requests: (await storageQuoteRequestRepo.listForOrganisation(db, 50)).map(requestView),
+  };
+}
+
+export function createStorageAllowances(deps: Pick<BillingDeps, 'databases'>) {
+  const pool = deps.databases.pool('control');
+
+  return {
+    /** Staff: the committed allowance from the signed contract, audited; it takes effect on its date. */
+    async set(ctx: Ctx, body: { allowanceBytes: number; effectiveFrom: string; contractReference: string; contractId?: string | undefined; reason: string })
+      : Promise<StorageAllowanceView> {
+      const operatorId = staffOf(ctx);
+      const organisationId = ctx.request.organisationId!;
+      return inTransaction(pool, ctx.request, async (db) => {
+        if (body.contractId !== undefined && await contractRepo.findById(db, body.contractId) === undefined) {
+          throw new AppError('validation', 'no such contract for this organisation', { code: 'billing.contract_not_found' });
+        }
+        const row = await storageAllowanceRepo.insert(db, {
+          id: uuidv7(), organisationId, store: STORE, allowanceBytes: String(body.allowanceBytes), effectiveFrom: body.effectiveFrom,
+          contractReference: body.contractReference, contractId: body.contractId ?? null, reason: body.reason, setBy: operatorId,
+        });
+        await recordEvent(db, {
+          organisationId, correlationId: ctx.correlationId, event: 'storage_allowance_set', actor: SYSTEM,
+          resource: { type: 'storage_allowance', id: row.id },
+          detail: { operator_id: operatorId, allowance_bytes: body.allowanceBytes, effective_from: body.effectiveFrom, store: STORE },
+        });
+        return allowanceView(row);
+      });
+    },
+
+    /** Staff: the allowance in force, every change, the usage and the requests. */
+    async read(ctx: Ctx) {
+      staffOf(ctx);
+      return inTransaction(pool, ctx.request, async (db) => {
+        const s = await standing(db);
+        const { inForce, ...rest } = s;
+        return { ...rest, inForce: inForce === undefined ? null : allowanceView(inForce), history: (await storageAllowanceRepo.history(db, STORE, 200)).map(allowanceView) };
+      }, { readOnly: true });
+    },
+
+    /** Staff: a request answered (quoted; the customer's approval or decline, as staff record it). */
+    async answer(ctx: Ctx, requestId: string, body: { status: 'quoted' | 'approved' | 'declined'; staffNote?: string | undefined }): Promise<StorageQuoteRequestView> {
+      const operatorId = staffOf(ctx);
+      return inTransaction(pool, ctx.request, async (db) => {
+        const found = await storageQuoteRequestRepo.findById(db, requestId);
+        if (found === undefined) throw new AppError('not_found', 'no such storage request', { code: 'billing.storage_request_not_found' });
+        if (found.status === 'approved' || found.status === 'declined') {
+          throw new AppError('conflict', 'that request has been answered', { code: 'billing.storage_request_closed' });
+        }
+        const row = (await storageQuoteRequestRepo.update(db, requestId, {
+          status: body.status, staffNote: body.staffNote ?? found.staffNote, handledBy: operatorId, handledAt: new Date().toISOString(),
+        }))!;
+        await recordEvent(db, {
+          organisationId: row.organisationId, correlationId: ctx.correlationId, event: 'storage_quote_answered', actor: SYSTEM,
+          resource: { type: 'storage_quote_request', id: row.id }, detail: { operator_id: operatorId, status: body.status },
+        });
+        return requestView(row);
+      });
+    },
+
+    /**
+     * Staff: requests still to answer, across organisations, oldest first. In no organisation's context, so it carries no
+     * member of staff: only the admin portal may call it (its contract), for staff who may read contracts (its route).
+     */
+    async listOpen(_ctx: Ctx) {
+      const ids = await inTransaction(pool, {}, (db) => storageQuoteRequestRepo.openAcross(db, 200), { readOnly: true });
+      const out: (StorageQuoteRequestView & { organisationId: string })[] = [];
+      for (const { organisationId, id } of ids) {
+        const row = await inTransaction(pool, { organisationId }, (db) => storageQuoteRequestRepo.findById(db, id), { readOnly: true });
+        if (row !== undefined) out.push({ ...requestView(row), organisationId });
+      }
+      return { requests: out };
+    },
+
+    /** The customer: usage against the allowance, the thresholds reached, and their requests. */
+    async standing(ctx: Ctx): Promise<StorageStandingView> {
+      return inTransaction(pool, ctx.request, async (db) => {
+        const { inForce: _inForce, ...view } = await standing(db);
+        return view;
+      }, { readOnly: true });
+    },
+
+    /** The customer: more storage asked for, as a quote, with the usage and allowance as they stand. Nothing is charged. */
+    async request(ctx: Ctx, body: { increaseBytes: number; note?: string | undefined }): Promise<StorageQuoteRequestView> {
+      const membershipId = ctx.request.membershipId;
+      if (membershipId === undefined) throw new AppError('forbidden', 'a person asks for more storage', { code: 'billing.person_required' });
+      const organisationId = ctx.request.organisationId!;
+      return inTransaction(pool, ctx.request, async (db) => {
+        const now = await standing(db);
+        const row = await storageQuoteRequestRepo.insert(db, {
+          id: uuidv7(), organisationId, store: STORE, requestedBy: membershipId, usedBytes: String(now.usage?.usedBytes ?? 0),
+          allowanceBytes: now.allowance === null ? null : String(now.allowance.allowanceBytes), increaseBytes: String(body.increaseBytes),
+          note: body.note === undefined || body.note === '' ? null : body.note,
+        });
+        await recordEvent(db, {
+          organisationId, correlationId: ctx.correlationId, event: 'storage_quote_requested', actor: { kind: 'membership', membershipId },
+          resource: { type: 'storage_quote_request', id: row.id }, detail: { increase_bytes: body.increaseBytes, store: STORE },
+        });
+        return requestView(row);
+      });
+    },
+  };
+}
+
+export type StorageAllowances = ReturnType<typeof createStorageAllowances>;

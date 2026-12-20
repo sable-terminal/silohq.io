@@ -523,6 +523,52 @@ this.
   - Permissions: a field policy redacting a property of a type the map added means the next sync stores
     no value for it.
 
+### Storage allowances, 20 December 2026 (ENG-682)
+
+- **Decisions (Tommy, 20 December 2026):**
+  - Billing is upfront, for a year or several (not a SaaS subscription).
+  - Silo staff record the committed storage in the admin portal from the signed contract: the allowance, its
+    effective date and the contract reference, with an audit trail of changes.
+  - Customer admins see usage and the allowance, and are warned at 80% and 100%. Writing never stops.
+  - "Add more storage" requests a quote. It shows the current usage, the allowance and the increase asked
+    for. Staff update the allowance once the customer approves the change. There is no automatic charge.
+- **Allowances** (`billing.storage_allowances`):
+  - Set only on billing's staff path (`setStorageAllowance`, admin portal route
+    `POST /staff/v1/organisations/:organisationId/storage-allowances`, capability `contracts.manage`). The
+    table's row-level security refuses a write without a member of staff.
+  - Never changed or removed: each change is a new row with the member of staff and the reason, and an
+    audited `storage_allowance_set`.
+  - The one in force is the latest to have taken effect, so a change dated ahead waits for its date.
+  - Amounts are bytes, shown in Silo's 1,024-based units: an allowance of "2 TB" is 2 × 1024⁴ bytes.
+- **Warnings:**
+  - Metering compares each Data Silo measurement with the allowance in force. Reaching 80% or 100% is
+    recorded once per threshold per allowance (`billing.storage_allowance_warnings`), so a new allowance
+    warns afresh, and audited as `storage_allowance_reached`.
+  - Holders of `billing.view` are told, in the product and by email (notification
+    `storage_allowance_reached`).
+  - A notice that does not go out stays marked unsent and goes with the next measurement, or when the
+    message is redelivered.
+- **Quote requests** (`billing.storage_quote_requests`):
+  - A holder of `billing.manage` asks for more from Settings → Plan and invoices. The request records the
+    usage and allowance as they stood.
+  - Staff list open requests across organisations and answer them (quoted, then approved or declined as
+    the customer decides). Only staff can change a request; the customer cannot answer their own.
+  - The allowance changes only when staff set a new one, and nothing is invoiced.
+- **The page:** Settings → Plan and invoices has a "Data Silo storage" section: used, with its percentage;
+  the allowance, its date and contract; a warning past 80% and past 100%; past requests with Silo's notes;
+  and "Add more storage".
+- **Checks:**
+  - Billing: staff set and change allowances (with refusals without a member of staff, by the service and
+    by the database); the history; a customer's standing and quote request; staff answers; a closed
+    request refused; the customer cannot answer; nothing invoiced.
+  - Metering: below 80% nothing; 80% warned once and told; 100% warned once more; a new allowance warns
+    afresh; every measurement is still recorded. Contracts and metering tests: 37 of 37.
+  - Related server set (database, admin portal, billing, contracts, metering, notify, gateway, Warehouse
+    follow, architecture, config, contracts): 288 of 289. The one failure was a gateway test fixture
+    missing the notification's new field; fixed, and that file passes (15 of 15).
+  - Browser: the billing page shows the warning, usage, allowance and contract, and a request is recorded
+    as open.
+
 ## 3. Proposed architecture
 
 - **Tenancy.**

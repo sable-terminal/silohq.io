@@ -7,7 +7,7 @@ import type { Worker } from '../../infra/service.infra.ts';
 import { handleUsage } from '../../services/metering/usage.service.ts';
 import type { MeteringDeps } from '../../services/metering/deps.service.ts';
 
-export function usageWorker(deps: Pick<MeteringDeps, 'databases' | 'logger'>, bus: DurableBus, consumer: string): Worker {
+export function usageWorker(deps: Pick<MeteringDeps, 'databases' | 'logger' | 'services'>, bus: DurableBus, consumer: string): Worker {
   return {
     name: 'metering-usage',
     async run(signal) {

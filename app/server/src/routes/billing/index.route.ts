@@ -17,6 +17,8 @@ import { autoTopUp } from '../../contracts/billing/autoTopup.contract.ts';
 import { createSeatSync } from '../../services/billing/seats.service.ts';
 import { autoTopUp as buyTopUp } from '../../services/billing/autoTopup.service.ts';
 import { createSiloCharges } from '../../services/billing/siloCharges.service.ts';
+import * as sa from '../../contracts/billing/storageAllowance.contract.ts';
+import { createStorageAllowances } from '../../services/billing/storageAllowance.service.ts';
 import { required } from '../../config/index.config.ts';
 import { billingController } from '../../controllers/billing/billing.controller.ts';
 import { contractController } from '../../controllers/billing/contract.controller.ts';
@@ -58,6 +60,7 @@ export function createBillingService(options: BillingOptions = {}): ServiceDefin
       const k = contractController(createContracts(enterprise), createInvoicing(billingDeps));
       const sweeps = createSweeps(enterprise, options.now);
       const siloCharges = createSiloCharges(billingDeps);
+      const allowances = createStorageAllowances(billingDeps);
       const seats = createSeatSync(billingDeps);
       const topUps = { ...billingDeps, autoTopupsPerDay: config.contracts.autoTopupsPerDay };
       const pilots = createPilots(billingDeps, options.now);
@@ -101,6 +104,13 @@ export function createBillingService(options: BillingOptions = {}): ServiceDefin
           route(c.readOwnContracts, k.readOwnContracts), route(c.contractUsage, k.contractUsage),
           route(c.raiseContractInvoice, k.raiseContractInvoice), route(c.recordManualInvoice, k.recordManualInvoice),
           route(c.recordManualPayment, k.recordManualPayment),
+          // ENG-682: Data Silo storage allowances, set by staff; usage against them, and requests for more, by customers.
+          route(sa.setStorageAllowance, { handle: ({ body }, ctx) => allowances.set(ctx, body) }),
+          route(sa.readStorageAllowances, { handle: (_input, ctx) => allowances.read(ctx) }),
+          route(sa.answerStorageQuoteRequest, { handle: ({ params, body }, ctx) => allowances.answer(ctx, params.requestId, body) }),
+          route(sa.listOpenStorageQuoteRequests, { handle: (_input, ctx) => allowances.listOpen(ctx) }),
+          route(sa.readStorageStanding, { handle: (_input, ctx) => allowances.standing(ctx) }),
+          route(sa.requestStorageQuote, { handle: ({ body }, ctx) => allowances.request(ctx, body) }),
         ],
       };
     },

@@ -724,6 +724,7 @@ export const ROUTES = {
   readSimulationRun: { method: 'GET', path: '/api/v1/simulation/runs/:runId', keyed: false, session: 'complete', access: 'own', writes: false },
   readSimulationScenario: { method: 'GET', path: '/api/v1/simulation/scenarios/:scenarioId', keyed: false, session: 'complete', access: 'own', writes: false },
   readSpatialPlanImage: { method: 'GET', path: '/api/v1/canvas/spatial-plans/:planId/image', keyed: false, session: 'complete', access: { permission: 'clone.view' }, writes: false },
+  readStorageStanding: { method: 'GET', path: '/api/v1/billing/storage', keyed: false, session: 'complete', access: { permission: 'billing.view' }, writes: false },
   readStream: { method: 'GET', path: '/api/v1/connect/connections/:connectionId/stream', keyed: false, session: 'complete', access: { permission: 'stream.manage' }, writes: false },
   readSupportTicket: { method: 'GET', path: '/api/v1/support/tickets/:ticketId', keyed: false, session: 'complete', access: 'service', writes: false },
   readViewPreference: { method: 'GET', path: '/api/v1/render/preferences', keyed: false, session: 'complete', access: 'own', writes: false },
@@ -797,6 +798,7 @@ export const ROUTES = {
   requestRecheck: { method: 'POST', path: '/api/v1/connect/connections/:connectionId/rechecks', keyed: true, session: 'complete', access: { permission: 'connector.verify' }, writes: true },
   requestRevert: { method: 'POST', path: '/api/v1/actions/reverts', keyed: true, session: 'complete', access: { permission: 'mutation.revert' }, writes: true },
   requestScanAuthorisation: { method: 'POST', path: '/api/v1/discovery/authorisations', keyed: true, session: 'complete', access: { permission: 'discovery.authorise' }, writes: true },
+  requestStorageQuote: { method: 'POST', path: '/api/v1/billing/storage/quote-requests', keyed: false, session: 'complete', access: { permission: 'billing.manage' }, writes: true },
   requestTenantMigration: { method: 'POST', path: '/api/v1/tenant-migrations', keyed: false, session: 'complete', access: { permission: 'org.migration.request' }, writes: true },
   rerunAskTurn: { method: 'POST', path: '/api/v1/ask/threads/:threadId/turns/:sequence/runs', keyed: false, session: 'complete', access: 'own', writes: true },
   resendInvitation: { method: 'POST', path: '/api/v1/invitations/:invitationId/resend', keyed: true, session: 'complete', access: 'service', writes: true },
@@ -1752,6 +1754,7 @@ export interface Routes {
   readSimulationRun: typeof m31.readSimulationRun;
   readSimulationScenario: typeof m31.readSimulationScenario;
   readSpatialPlanImage: typeof m8.readSpatialPlanImage;
+  readStorageStanding: typeof m6.readStorageStanding;
   readStream: typeof m33.readStream;
   readSupportTicket: typeof m35.readSupportTicket;
   readViewPreference: typeof m8.readViewPreference;
@@ -1825,6 +1828,7 @@ export interface Routes {
   requestRecheck: typeof m17.requestRecheck;
   requestRevert: typeof m2.requestRevert;
   requestScanAuthorisation: typeof m11.requestScanAuthorisation;
+  requestStorageQuote: typeof m6.requestStorageQuote;
   requestTenantMigration: typeof m36.requestTenantMigration;
   rerunAskTurn: typeof m4.rerunAskTurn;
   resendInvitation: typeof m1.resendInvitation;

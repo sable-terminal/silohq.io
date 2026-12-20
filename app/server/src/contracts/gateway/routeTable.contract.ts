@@ -7,7 +7,7 @@ import { ACTION_ROUTES } from './actionRoutes.contract.ts';
 import { ADMIN_ROUTES } from './adminRoutes.contract.ts';
 import { listAuditEvents, listAuthEvents, listChainHeads, listCredentialUnwraps, listPartitionSeals, readAuditChain } from './auditRoutes.contract.ts';
 import {
-  buySeats, changeSubscription, listSiloCharges, listTokenLedger, openBillingPortal, setAutoTopup, paymentWebhook, purchase, readBilling, readContractUsage, readContracts, readEngagementCost,
+  buySeats, changeSubscription, listSiloCharges, readStorageStanding, requestStorageQuote, listTokenLedger, openBillingPortal, setAutoTopup, paymentWebhook, purchase, readBilling, readContractUsage, readContracts, readEngagementCost,
   readMemberAllowance, readOwnAllowance, startCheckout, startPilot,
 } from './billingRoutes.contract.ts';
 import { CLONE_ROUTES } from './cloneRoutes.contract.ts';
@@ -56,7 +56,7 @@ export const PUBLIC_ROUTES: readonly PublicRoute[] = [
   listNotifications, readNotification, markNotificationRead, acknowledgeNotification, registerPushDevice, listPushDevices, removePushDevice, readWebPushKey,
   // Background work (4 Dec 2026): the member's own jobs.
   listMyBackgroundJobs, readBackgroundJob, cancelBackgroundJob,
-  readBilling, listSiloCharges, buySeats, setAutoTopup, startCheckout, changeSubscription, startPilot, openBillingPortal, purchase, readOwnAllowance, readMemberAllowance, listTokenLedger, readEngagementCost,
+  readBilling, listSiloCharges, readStorageStanding, requestStorageQuote, buySeats, setAutoTopup, startCheckout, changeSubscription, startPilot, openBillingPortal, purchase, readOwnAllowance, readMemberAllowance, listTokenLedger, readEngagementCost,
   readContracts, readContractUsage,
   paymentWebhook,
   ...SSO_ROUTES,

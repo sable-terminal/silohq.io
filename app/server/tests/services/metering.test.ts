@@ -27,6 +27,7 @@ import { createAuthService } from '../../src/routes/auth/index.route.ts';
 import { service as credentialService } from '../../src/routes/credential/index.route.ts';
 import { createMeteringService } from '../../src/routes/metering/index.route.ts';
 import { service as policyService } from '../../src/routes/policy/index.route.ts';
+import { createNotifyService } from '../../src/routes/notify/index.route.ts';
 import {
   chooseSimulationSource, chooseTokenSource, fromUnits, prorate, remainingFraction, toUnits, weightOf,
 } from '../../src/services/metering/funds.service.ts';
@@ -172,9 +173,14 @@ before(async () => {
     ARGON2_PASSES: '1', SERVICE_URL_CREDENTIAL: `http://127.0.0.1:${credential.port}`, SERVICE_URL_POLICY: `http://127.0.0.1:${policy.port}`,
   });
   const authProcess = await runProcess([createAuthService()], authConfig, { logger: quiet });
+  // ENG-682: notify, so metering can tell the organisation's admins its Data Silo storage reached the allowance.
+  const notify = await runProcess([createNotifyService({ sweep: false })], env('notify', 'test_app', {
+    SMTP_HOST: '127.0.0.1', SMTP_PORT: '1', SMTP_TLS: 'none', NOTIFY_LINK_BASE_URL: 'http://app.test/',
+  }), { logger: quiet });
+  processes.push(notify);
   const meteringConfig = env('metering', 'test_app', {
     REDIS_DATA_URL: `${LOCAL.redisUrl}/1`, DURABLE_BUS: 'jetstream', NATS_DURABLE_URL: LOCAL.natsUrl,
-    SERVICE_URL_POLICY: `http://127.0.0.1:${policy.port}`,
+    SERVICE_URL_POLICY: `http://127.0.0.1:${policy.port}`, SERVICE_URL_NOTIFY: `http://127.0.0.1:${notify.port}`,
   });
   const metering = await runProcess([createMeteringService({ consumer, settings: { rephraseWindowSeconds: 60 } })], meteringConfig, { logger: quiet });
   processes.push(metering, authProcess, policy, credential);
@@ -485,6 +491,76 @@ describe('Siloes byte counts from metering.usage (spec 74.1)', () => {
     assert.equal(rows.length, 1);
     assert.deepEqual([rows[0]!.id, rows[0]!.bytes_held, rows[0]!.provider_cost], [good.measurementId, '1048576', '0.000300']);
     assert.equal((await events('storage_measured')).length, 1);
+  });
+});
+
+describe('Data Silo storage against the allowance on the contract (ENG-682)', () => {
+  test('reaching 80% and 100% is recorded once each per allowance and its admins are told; a new allowance warns afresh; writing never stops', async () => {
+    const silo = uuidv7();
+    await asOrg(() => app.query(
+      `insert into siloes.siloes (id, organisation_id, kind, name, purpose, retention_days, location, created_by)
+       values ($1, $2, 'capture', 'Warehouse', 'The business', 365, 'europe-west2', $3)`, [silo, org, root.membershipId]));
+    const operator = uuidv7();
+    await migrate.query(`insert into platform.operators (id, idp_subject, display_name, clearance, uk_resident, sovereign_access_listed, status)
+      values ($1, $2, 'Ops', 'sc', true, false, 'active')`, [operator, `sub-${operator}`]);
+    const today = new Date().toISOString().slice(0, 10);
+    const allow = async (bytes: number) => {
+      const id = uuidv7();
+      await migrate.query(`insert into billing.storage_allowances (id, organisation_id, allowance_bytes, effective_from, contract_reference, reason, set_by)
+        values ($1, $2, $3, $4, 'SILO-CT-0042', 'signed contract', $5)`, [id, org, bytes, today, operator]);
+      return id;
+    };
+    const first = await allow(1_000_000);
+    let at = Date.now() - 60_000;
+    const measure = async (bytesHeld: number) => {
+      at += 1_000;
+      await relay(storageMeasuredMessage, {
+        organisationId: org, measurementId: uuidv7(), siloId: silo, store: 'data_silo', bytesHeld: String(bytesHeld), bytesScanned: '0',
+        providerCost: '0.000000', costStorage: '0.000000', costCompute: '0.000000', period: today.slice(0, 7), measuredAt: new Date(at).toISOString(),
+      });
+    };
+    const warnings = async () => (await asOrg(() => app.query(
+      'select allowance_id, threshold, used_bytes::text as used, notified_at is not null as told from billing.storage_allowance_warnings order by created_at, threshold'))).rows as
+      { allowance_id: string; threshold: number; used: string; told: boolean }[];
+    const notices = async () => Number((await asOrg(() => app.query(
+      `select count(*)::int as n from workspace.notifications where kind = 'storage_allowance_reached' and recipient_membership_id = $1 and channel = 'in_app'`,
+      [root.membershipId]))).rows[0].n);
+    const settled = async (n: number, told: number) => {
+      const deadline = Date.now() + 15_000;
+      while (Date.now() < deadline) {
+        const w = await warnings();
+        if (w.length === n && w.every((x) => x.told) && await notices() === told) return w;
+        await new Promise((resolve) => setTimeout(resolve, 100));
+      }
+      throw new Error(`expected ${n} warnings, all told, and ${told} notices: ${JSON.stringify(await warnings())}, ${await notices()} notices`);
+    };
+    const measured = async (n: number) => {
+      const deadline = Date.now() + 15_000;
+      while (Date.now() < deadline) {
+        const rows = (await asOrg(() => app.query(`select count(*)::int as n from billing.storage_measurements where store = 'data_silo'`))).rows;
+        if (Number(rows[0].n) >= n) return;
+        await new Promise((resolve) => setTimeout(resolve, 100));
+      }
+      throw new Error(`expected ${n} Data Silo measurements`);
+    };
+
+    await measure(700_000);
+    await measured(1);
+    assert.deepEqual(await warnings(), [], 'below 80%: nothing');
+    await measure(850_000);
+    assert.deepEqual((await settled(1, 1)).map((w) => [w.threshold, w.used]), [[80, '850000']], 'at 85%: the 80% warning, and its admin told');
+    await measure(860_000);
+    await measured(3);
+    await new Promise((resolve) => setTimeout(resolve, 500));
+    assert.equal((await warnings()).length, 1, 'still past 80%: not again');
+    await measure(1_200_000);
+    assert.deepEqual((await settled(2, 2)).map((w) => [w.threshold, w.used]), [[80, '850000'], [100, '1200000']], 'past 100%: told once more; the measurement is recorded, nothing stops');
+    // A larger allowance from the contract: the next crossing under it is told afresh.
+    const second = await allow(2_000_000);
+    await measure(1_700_000);
+    const all = await settled(3, 3);
+    assert.deepEqual(all.map((w) => [w.allowance_id === first ? 'first' : w.allowance_id === second ? 'second' : '?', w.threshold]), [['first', 80], ['first', 100], ['second', 80]]);
+    assert.equal((await events('storage_allowance_reached')).length, 3);
   });
 });
 

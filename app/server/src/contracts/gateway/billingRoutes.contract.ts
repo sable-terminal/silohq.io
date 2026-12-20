@@ -10,6 +10,7 @@
 import { setAutoTopup as autoTopupSwitch } from '../metering/autoTopup.contract.ts';
 import { buySeats as seatPurchase } from '../billing/seats.contract.ts';
 import { listSiloCharges as siloCharges } from '../billing/siloCharges.contract.ts';
+import { readStorageStanding as storageStandingContract, requestStorageQuote as storageQuoteContract } from '../billing/storageAllowance.contract.ts';
 import { z } from 'zod';
 import { PAYMENT_SIGNATURE_HEADER } from '../../config/payments.config.ts';
 import { contractUsage, readOwnContracts } from '../billing/contract.contract.ts';
@@ -52,6 +53,22 @@ export const listSiloCharges = definePublicRoute({
   forwards: siloCharges,
   call: (input) => ({ query: input.query }),
   reply: (output) => output,
+});
+
+/** ENG-682: Data Silo storage used against the allowance committed on the contract, and requests for more. */
+export const readStorageStanding = definePublicRoute({
+  name: 'readStorageStanding', method: 'GET', path: '/billing/storage', session: 'complete',
+  permission: { permission: 'billing.view' },
+  response: storageStandingContract.response, forwards: storageStandingContract,
+  call: () => ({}), reply: (output) => output,
+});
+
+/** "Add more storage": a quote from Silo, never a charge (ENG-682). */
+export const requestStorageQuote = definePublicRoute({
+  name: 'requestStorageQuote', method: 'POST', path: '/billing/storage/quote-requests', session: 'complete',
+  permission: { permission: 'billing.manage' },
+  body: storageQuoteContract.body, response: storageQuoteContract.response, status: 201, forwards: storageQuoteContract,
+  call: (input) => ({ body: input.body }), reply: (output) => output,
 });
 
 /** More seats on the self-serve subscription, prorated and invoiced now (72.2). */

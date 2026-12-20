@@ -53,7 +53,7 @@ export type NotificationSource =
   | { automationRunActionId: string } | { approvalChainId: string } | { findingId: string } | { simulationRunId: string }
   | { operatorAccessSessionId: string } | { receiptId: string } | { actionEventSubscriptionId: string } | { objectViewLayoutId: string }
   | { ontologyElementId: string } | { pipelineRunId: string } | { supportTicketMessageId: string; supportTicketId: string } | { useCaseQuestionId: string }
-  | { backgroundJobId: string } | { pipelineUpdateId: string } | { pipelineJoinLinkId: string };
+  | { backgroundJobId: string } | { pipelineUpdateId: string } | { pipelineJoinLinkId: string } | { storageAllowanceWarningId: string };
 
 const SOURCE_OF_KIND: Record<Notification['kind'], string> = {
   cron_notify: 'automationRunActionId',
@@ -77,6 +77,7 @@ const SOURCE_OF_KIND: Record<Notification['kind'], string> = {
   pipeline_update_waiting: 'pipelineUpdateId',
   pipeline_update_blocked: 'pipelineUpdateId',
   pipeline_join_devalidated: 'pipelineJoinLinkId',
+  storage_allowance_reached: 'storageAllowanceWarningId',
 };
 
 const encodeCursor = (n: { createdAt: string; id: string }): string => Buffer.from(`${n.createdAt}|${n.id}`, 'utf8').toString('base64url');

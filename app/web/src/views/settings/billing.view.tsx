@@ -103,6 +103,7 @@ export function Billing() {
                 </Panel>
               </Section>
             ) : null}
+            <DataSiloStorage />
             <Section title="Invoices">
               {b.invoices.length === 0 ? <EmptyNote>No invoices yet.</EmptyNote> : (
                 <DataTable label="Invoices" rows={b.invoices} rowKey={(i) => i.id} columns={[
@@ -121,6 +122,83 @@ export function Billing() {
       {changing ? <ChangePlan current={read.data?.subscription ?? null} onClose={() => setChanging(false)} /> : null}
       {buying ? <Buy onClose={() => setBuying(false)} onBought={(text) => say(text)} /> : null}
     </Page>
+  );
+}
+
+type Standing = Output<'readStorageStanding'>;
+const TIB = 1024 ** 4;
+const REQUEST: Record<Standing['requests'][number]['status'], { label: string; tone: Tone }> = {
+  open: { label: 'Waiting for Silo', tone: 'info' }, quoted: { label: 'Quoted', tone: 'warn' }, approved: { label: 'Approved', tone: 'ok' }, declined: { label: 'Declined', tone: 'neutral' },
+};
+
+/**
+ * Data Silo storage (ENG-682): what the organisation uses against the allowance on its contract, set by Silo from the
+ * signed contract. Writing never stops at it; more is asked for as a quote, and nothing is charged until the customer
+ * approves the change and Silo records it. Shown where there is a Data Silo to speak of.
+ */
+function DataSiloStorage() {
+  const say = useToast();
+  const read = useQuery('readStorageStanding', {});
+  const request = useMutation('requestStorageQuote', { invalidates: ['readStorageStanding'] });
+  const [asking, setAsking] = useState(false);
+  const s = read.data;
+  if (s === undefined || (s.usage === null && s.allowance === null && s.requests.length === 0)) return null;
+  const tone: Tone = s.percent === null ? 'neutral' : s.percent >= 100 ? 'danger' : s.percent >= 80 ? 'warn' : 'ok';
+  return (
+    <Section title="Data Silo storage" description="Your Data Silo's storage against the allowance on your contract. Writing never stops when you reach it."
+      actions={<Button blocked={request.blocked} onClick={() => setAsking(true)}>Add more storage</Button>}>
+      {s.percent !== null && s.percent >= 100 ? <Banner tone="danger" title="Your Data Silo is past its allowance">It keeps working. Ask for more storage to bring your contract in line.</Banner>
+        : s.percent !== null && s.percent >= 80 ? <Banner tone="warn" title="Your Data Silo is nearing its allowance">Ask for more storage before you reach it.</Banner> : null}
+      <Panel>
+        <Properties columns={3} items={[
+          ['Used', s.usage === null ? 'Not measured yet' : <span key="u">{formatBytes(s.usage.usedBytes)}{s.percent === null ? '' : ' '}{s.percent === null ? null : <Badge tone={tone}>{`${s.percent}%`}</Badge>}</span>],
+          ['Allowance', s.allowance === null ? 'None recorded yet: Silo records it from your contract' : formatBytes(s.allowance.allowanceBytes)],
+          ['Since', s.allowance === null ? '—' : <Time key="f" value={s.allowance.effectiveFrom} />],
+          ['Contract', s.allowance?.contractReference ?? '—'],
+          ['Measured', s.usage === null ? '—' : <Time key="m" value={s.usage.measuredAt} />],
+        ]} />
+      </Panel>
+      {s.requests.length > 0 ? (
+        <DataTable label="Requests for more storage" rows={s.requests} rowKey={(r) => r.id} columns={[
+          { id: 'more', header: 'More asked for', primary: true, cell: (r) => formatBytes(r.increaseBytes) },
+          { id: 'state', header: 'State', width: 'sm', cell: (r) => <Badge tone={REQUEST[r.status].tone}>{REQUEST[r.status].label}</Badge> },
+          { id: 'asked', header: 'Asked', cell: (r) => <Time value={r.requestedAt} /> },
+          { id: 'silo', header: 'From Silo', cell: (r) => r.staffNote ?? '—' },
+        ]} />
+      ) : null}
+      {request.error !== undefined ? <ErrorMessage error={request.error} /> : null}
+      {asking ? <AskForStorage standing={s} pending={request.pending} onClose={() => setAsking(false)} onAsk={async (increaseBytes, note) => {
+        const r = await request.run({ body: { increaseBytes, ...(note.trim() === '' ? {} : { note: note.trim() }) } });
+        if (r.ok) {
+          setAsking(false);
+          say('Sent to Silo for a quote. Your allowance changes only once you approve it and Silo records it.');
+        }
+      }} /> : null}
+    </Section>
+  );
+}
+
+function AskForStorage({ standing, pending, onClose, onAsk }: { standing: Standing; pending: boolean; onClose: () => void; onAsk: (increaseBytes: number, note: string) => Promise<void> }) {
+  const [more, setMore] = useState('1');
+  const [note, setNote] = useState('');
+  const tib = Number(more);
+  const valid = Number.isFinite(tib) && tib > 0 && tib <= 10_000;
+  return (
+    <Dialog open title="Add more storage" onClose={onClose}>
+      <form className={styles.stack} onSubmit={(e) => { e.preventDefault(); if (valid) void onAsk(Math.round(tib * TIB), note); }}>
+        <Properties columns={2} items={[
+          ['Used now', standing.usage === null ? 'Not measured yet' : formatBytes(standing.usage.usedBytes)],
+          ['Allowance now', standing.allowance === null ? 'None recorded' : formatBytes(standing.allowance.allowanceBytes)],
+        ]} />
+        <TextField label="More storage (TB)" type="number" min={0.1} step={0.1} required value={more} onChange={(e) => setMore(e.target.value)} />
+        <TextField label="Anything Silo should know (optional)" value={note} maxLength={1000} onChange={(e) => setNote(e.target.value)} />
+        <p className={styles.muted}>Silo sends you a quote. Nothing is charged, and your allowance stays as it is, until you approve the change.</p>
+        <FormActions>
+          <Button onClick={onClose}>Cancel</Button>
+          <Button type="submit" variant="primary" pending={pending} disabled={!valid}>Ask for a quote</Button>
+        </FormActions>
+      </form>
+    </Dialog>
   );
 }
 

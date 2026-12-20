@@ -27,6 +27,7 @@ export interface Notification {
   backgroundJobId: string | null;
   pipelineUpdateId: string | null;
   pipelineJoinLinkId: string | null;
+  storageAllowanceWarningId: string | null;
   kind:
     | 'cron_notify'
     | 'cron_escalate'
@@ -48,7 +49,8 @@ export interface Notification {
     | 'pipeline_updated'
     | 'pipeline_update_waiting'
     | 'pipeline_update_blocked'
-    | 'pipeline_join_devalidated';
+    | 'pipeline_join_devalidated'
+    | 'storage_allowance_reached';
   channel: 'in_app' | 'email' | 'mobile_push';
   /** When the item was raised. */
   createdAt: string;
@@ -81,6 +83,7 @@ export interface NewNotification {
   backgroundJobId?: string | null;
   pipelineUpdateId?: string | null;
   pipelineJoinLinkId?: string | null;
+  storageAllowanceWarningId?: string | null;
   kind:
     | 'cron_notify'
     | 'cron_escalate'
@@ -102,7 +105,8 @@ export interface NewNotification {
     | 'pipeline_updated'
     | 'pipeline_update_waiting'
     | 'pipeline_update_blocked'
-    | 'pipeline_join_devalidated';
+    | 'pipeline_join_devalidated'
+    | 'storage_allowance_reached';
   channel?: 'in_app' | 'email' | 'mobile_push';
   createdAt?: string;
   deliveredAt?: string | null;
@@ -139,6 +143,7 @@ export const notificationTable: TableSpec<Notification> = {
     backgroundJobId: '"background_job_id"',
     pipelineUpdateId: '"pipeline_update_id"',
     pipelineJoinLinkId: '"pipeline_join_link_id"',
+    storageAllowanceWarningId: '"storage_allowance_warning_id"',
     kind: '"kind"',
     channel: '"channel"',
     createdAt: '"created_at"',
@@ -168,6 +173,7 @@ export const notificationTable: TableSpec<Notification> = {
     '"background_job_id" as "backgroundJobId"',
     '"pipeline_update_id" as "pipelineUpdateId"',
     '"pipeline_join_link_id" as "pipelineJoinLinkId"',
+    '"storage_allowance_warning_id" as "storageAllowanceWarningId"',
     '"kind"',
     '"channel"',
     '"created_at" as "createdAt"',

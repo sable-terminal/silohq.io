@@ -31,6 +31,7 @@ import { getManifest } from '../ontology/manifest.contract.ts';
 import { registerSiloOAuthClient } from '../oauth/oauth.contract.ts';
 import { measureBigQuery } from '../bigquery-metering/metering.contract.ts';
 import * as bc from '../billing/contract.contract.ts';
+import * as sa from '../billing/storageAllowance.contract.ts';
 import { addPrivateLink, listPrivateLinks, removePrivateLink } from '../connect-registry/privateLink.contract.ts';
 import { setBillingStatus } from '../billing/staff.contract.ts';
 import { startPilot } from '../billing/pilot.contract.ts';
@@ -301,6 +302,25 @@ export const amendOrganisationContract = staffRoute({
 export const renewOrganisationContract = staffRoute({
   name: 'renewOrganisationContract', method: 'POST', path: '/organisations/:organisationId/contracts/:contractId/renew',
   access: 'contracts.manage', params: contract, body: bc.renewContract.body, response: bc.renewContract.response, maxBodyBytes: 8_192,
+});
+// Data Silo storage allowances (ENG-682): recorded by staff from the signed contract (allowance, effective date, contract
+// reference, reason), every change kept; and customers' requests for more answered as quotes. Nothing is charged here.
+export const setOrganisationStorageAllowance = staffRoute({
+  name: 'setOrganisationStorageAllowance', method: 'POST', path: '/organisations/:organisationId/storage-allowances', access: 'contracts.manage',
+  params: organisation, body: sa.setStorageAllowance.body, response: sa.setStorageAllowance.response, status: 201,
+});
+export const readOrganisationStorageAllowances = staffRoute({
+  name: 'readOrganisationStorageAllowances', method: 'GET', path: '/organisations/:organisationId/storage-allowances', access: READING,
+  params: organisation, response: sa.readStorageAllowances.response,
+});
+export const answerOrganisationStorageQuoteRequest = staffRoute({
+  name: 'answerOrganisationStorageQuoteRequest', method: 'POST', path: '/organisations/:organisationId/storage-quote-requests/:requestId/answer',
+  access: QUOTING, params: z.strictObject({ organisationId: z.uuid(), requestId: z.uuid() }), body: sa.answerStorageQuoteRequest.body,
+  response: sa.answerStorageQuoteRequest.response,
+});
+export const listOpenStorageQuoteRequests = staffRoute({
+  name: 'listOpenStorageQuoteRequests', method: 'GET', path: '/storage-quote-requests/open', access: READING,
+  response: sa.listOpenStorageQuoteRequests.response,
 });
 // A sovereign customer's entitlement terms, in the sovereign cell's portal only (D204): entered by
 // one cleared operator from the commercial contract by its reference, decided by another.
@@ -672,6 +692,7 @@ export const STAFF_ROUTES: readonly StaffRoute[] = [
   enterSovereignTerms, listSovereignTerms, decideSovereignTerms,
   setOrganisationContractRenewalState, readOrganisationContractUsage, raiseOrganisationContractInvoice, recordOrganisationManualInvoice,
   recordOrganisationManualPayment,
+  setOrganisationStorageAllowance, readOrganisationStorageAllowances, answerOrganisationStorageQuoteRequest, listOpenStorageQuoteRequests,
   listOperators, addOperator, changeOperator, reviewOperator, setOperatorStatus,
   addSiloOAuthClient,
   registerFleetRelease, readFleetRelease, signFleetBundle, countersignFleetBundle, requestFleetPromotion, readFleetPromotion,

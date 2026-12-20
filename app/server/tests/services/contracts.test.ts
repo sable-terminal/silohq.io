@@ -16,6 +16,7 @@ import { createServer, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { after, before, describe, test } from 'node:test';
 import * as bc from '../../src/contracts/billing/contract.contract.ts';
+import * as sa from '../../src/contracts/billing/storageAllowance.contract.ts';
 import type { ServiceClient } from '../../src/infra/serviceClient.infra.ts';
 import { createBillingService } from '../../src/routes/billing/index.route.ts';
 import type { Sweeps } from '../../src/services/billing/sweeps.service.ts';
@@ -269,5 +270,59 @@ describe('term end (74.3)', () => {
     clock = () => new Date(Date.parse(`${day(720)}T12:00:00Z`) - 30 * 86_400_000);
     assert.equal((await sweeps.run(uuidv7())).upcoming, 1);
     assert.equal((await staff.call(bc.listContracts, { query: {} }, as(bob))).contracts[0]!.renewalState, 'upcoming');
+  });
+});
+
+describe('Data Silo storage allowances (ENG-682)', () => {
+  test('staff record the committed allowance from the signed contract, every change kept with who and why; nobody else can', async () => {
+    const set = await staff.call(sa.setStorageAllowance, {
+      body: { allowanceBytes: 2 * 1024 ** 4, effectiveFrom: day(-1), contractReference: 'SILO-CT-0042', reason: 'signed contract, two years' },
+    }, as(alice));
+    assert.deepEqual([set.allowanceBytes, set.effectiveFrom, set.contractReference, set.setBy], [2 * 1024 ** 4, day(-1), 'SILO-CT-0042', alice]);
+    await assert.rejects(staff.call(sa.setStorageAllowance, { body: { allowanceBytes: 1, effectiveFrom: day(0), contractReference: 'X', reason: 'r' } }, as()),
+      (e: { code?: string }) => e.code === 'billing.staff_required');
+    // Under the database: a write without a member of staff is refused there too.
+    await assert.rejects(asOrg(() => cell.app.query(
+      `insert into billing.storage_allowances (id, organisation_id, allowance_bytes, effective_from, contract_reference, reason, set_by)
+       values ($1, $2, 1, now()::date, 'X', 'r', $3)`, [uuidv7(), cell.org, alice])), /row-level security/);
+    // A later change takes effect on its own date; until then the first stands.
+    await staff.call(sa.setStorageAllowance, {
+      body: { allowanceBytes: 3 * 1024 ** 4, effectiveFrom: day(30), contractReference: 'SILO-CT-0042 amendment 1', reason: 'approved increase' },
+    }, as(bob));
+    const read = await staff.call(sa.readStorageAllowances, {}, as(alice));
+    assert.equal(read.inForce?.allowanceBytes, 2 * 1024 ** 4, 'the change in thirty days has not taken effect');
+    assert.deepEqual(read.history.map((h) => [h.contractReference, h.setBy, h.reason]), [
+      ['SILO-CT-0042 amendment 1', bob, 'approved increase'], ['SILO-CT-0042', alice, 'signed contract, two years'],
+    ]);
+    assert.deepEqual((await events('storage_allowance_set')).map((e) => e['operator_id']), [alice, bob]);
+  });
+
+  test('customer admins see usage against the allowance; "Add more storage" asks for a quote, which staff answer; nothing is charged', async () => {
+    const gateway = cell.client('gateway');
+    const root = await cell.signIn('root@acme.example');
+    const customer = { request: { organisationId: cell.org, membershipId: root.membershipId, sessionId: root.sessionId }, correlationId: uuidv7() };
+    const standing = await gateway.call(sa.readStorageStanding, {}, customer);
+    assert.deepEqual([standing.usage, standing.allowance?.allowanceBytes, standing.allowance?.contractReference, standing.percent],
+      [null, 2 * 1024 ** 4, 'SILO-CT-0042', null], 'no Data Silo measured here yet');
+    const invoices = async () => Number((await rows('select count(*)::int as n from billing.invoices where organisation_id = $1', [cell.org]))[0]!.n);
+    const invoicedBefore = await invoices();
+    const asked = await gateway.call(sa.requestStorageQuote, { body: { increaseBytes: 1024 ** 4, note: 'a new plant joins in March' } }, customer);
+    assert.deepEqual([asked.status, asked.increaseBytes, asked.allowanceBytes, asked.requestedBy], ['open', 1024 ** 4, 2 * 1024 ** 4, root.membershipId]);
+    const open = await staff.call(sa.listOpenStorageQuoteRequests, {}, { request: { operatorId: alice }, correlationId: uuidv7() });
+    assert.deepEqual(open.requests.map((r) => [r.id, r.organisationId]), [[asked.id, cell.org]]);
+    // A customer cannot answer their own request, even with the database to hand: without a member of staff, it changes no row.
+    await asOrg(() => cell.app.query(`update billing.storage_quote_requests set status = 'approved' where id = $1`, [asked.id]));
+    assert.equal((await rows('select status from billing.storage_quote_requests where id = $1', [asked.id]))[0]!.status, 'open');
+    const quoted = await staff.call(sa.answerStorageQuoteRequest, { params: { requestId: asked.id }, body: { status: 'quoted', staffNote: 'Quote Q-118 sent' } }, as(alice));
+    assert.deepEqual([quoted.status, quoted.staffNote], ['quoted', 'Quote Q-118 sent']);
+    const approved = await staff.call(sa.answerStorageQuoteRequest, { params: { requestId: asked.id }, body: { status: 'approved' } }, as(alice));
+    assert.equal(approved.status, 'approved');
+    await assert.rejects(staff.call(sa.answerStorageQuoteRequest, { params: { requestId: asked.id }, body: { status: 'declined' } }, as(alice)),
+      (e: { code?: string }) => e.code === 'billing.storage_request_closed');
+    const after = await gateway.call(sa.readStorageStanding, {}, customer);
+    assert.equal(after.allowance?.allowanceBytes, 2 * 1024 ** 4, 'the allowance changes only when staff record a new one');
+    assert.deepEqual(after.requests.map((r) => [r.status, r.staffNote]), [['approved', 'Quote Q-118 sent']]);
+    assert.deepEqual((await events('storage_quote_answered')).map((e) => e['status']), ['quoted', 'approved']);
+    assert.equal(await invoices(), invoicedBefore, 'nothing invoiced');
   });
 });

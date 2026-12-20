@@ -29,6 +29,8 @@ export const BILLING_EVENTS = [
   // A fixed paid pilot (decision 2026-11-27): started, ended into its read-only window, converted
   // to a plan (its fee credited), lapsed unconverted, and its credit's unused part expiring.
   'pilot_started', 'pilot_ended', 'pilot_converted', 'pilot_lapsed', 'pilot_credit_applied', 'pilot_credit_expired',
+  // Data Silo storage allowances (ENG-682): set by staff from the contract; reached at 80% or 100%; more asked for, and answered.
+  'storage_allowance_set', 'storage_allowance_reached', 'storage_quote_requested', 'storage_quote_answered',
 ] as const;
 
 export type BillingEventName = (typeof BILLING_EVENTS)[number];

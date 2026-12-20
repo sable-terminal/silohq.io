@@ -13,6 +13,11 @@
 //   redelivered or reordered message changes nothing. Provider cost in pounds needs a
 //   price per route, which the route data does not carry yet (README).
 //
+// - A Data Silo measurement is compared with the organisation's storage allowance in force (ENG-682): reaching 80% or
+//   100% is recorded once per allowance, in the measurement's transaction, and the organisation's admins (billing.view)
+//   are told, in the product and by email. A notice that does not go out stays unsent and is sent with the next
+//   measurement, or when this one is redelivered. Writing never stops at the allowance.
+//
 // A message that can never be recorded (malformed, naming a Silo this organisation does
 // not hold) is logged and dropped rather than redelivered for ever; a failure of the
 // database itself is redelivered.
@@ -22,7 +27,11 @@ import { storageMeasuredMessage } from '../../contracts/metering/usage.contract.
 import { envelopeOf, outboxMessage, type Envelope } from '../../contracts/outbox-relay/catalogue.contract.ts';
 import { decode, type DurableEnvelope } from '../../infra/bus.infra.ts';
 import { inTransaction } from '../../infra/postgres.infra.ts';
-import { storageMeasurementRepo } from '../../repos/billing/index.repo.ts';
+import { raiseNotification } from '../../contracts/notify/notification.contract.ts';
+import { storageAllowanceRepo, storageAllowanceWarningRepo, storageMeasurementRepo } from '../../repos/billing/index.repo.ts';
+import { roleAssignmentRepo } from '../../repos/iam/index.repo.ts';
+import type { Queryable } from '../../infra/postgres.infra.ts';
+import { uuidv7 } from '../../utils/id.util.ts';
 import { fdeTaskRepo } from '../../repos/fde/index.repo.ts';
 import { isAppError } from '../../utils/errors.util.ts';
 import { recordEvent, type MeteringDeps } from './deps.service.ts';
@@ -30,7 +39,44 @@ import { recordEvent, type MeteringDeps } from './deps.service.ts';
 /** recorded: written; duplicate: written before; noted: nothing to write (usage outside a task); dropped: never recordable. */
 export type UsageOutcome = 'recorded' | 'duplicate' | 'noted' | 'dropped' | 'not_ours';
 
-type Deps = Pick<MeteringDeps, 'databases' | 'logger'>;
+type Deps = Pick<MeteringDeps, 'databases' | 'logger' | 'services'>;
+
+/** The shares of the allowance its admins are told of (ENG-682). */
+export const ALLOWANCE_THRESHOLDS = [80, 100] as const;
+
+/** The thresholds a measurement reaches, against an allowance. */
+export const thresholdsReached = (usedBytes: number, allowanceBytes: number): number[] =>
+  ALLOWANCE_THRESHOLDS.filter((t) => usedBytes * 100 >= allowanceBytes * t);
+
+/** A Data Silo measurement against the allowance in force: each threshold it reaches, recorded once per allowance. */
+async function checkAllowance(db: Queryable, m: { organisationId: string; bytesHeld: number; measuredAt: string }, correlationId: string): Promise<void> {
+  const allowance = await storageAllowanceRepo.inForce(db, 'data_silo', m.measuredAt.slice(0, 10));
+  if (allowance === undefined) return;
+  for (const threshold of thresholdsReached(m.bytesHeld, Number(allowance.allowanceBytes))) {
+    const id = uuidv7();
+    if (!await storageAllowanceWarningRepo.recordOnce(db, { id, organisationId: m.organisationId, allowanceId: allowance.id, threshold, usedBytes: String(m.bytesHeld), measuredAt: m.measuredAt })) continue;
+    await recordEvent(db, {
+      organisationId: m.organisationId, correlationId, event: 'storage_allowance_reached', actor: { kind: 'service', service: 'metering' },
+      resource: { type: 'storage_allowance', id: allowance.id }, detail: { threshold, used_bytes: m.bytesHeld, allowance_bytes: Number(allowance.allowanceBytes) },
+    });
+  }
+}
+
+/** The organisation's admins (billing.view) told of each threshold reached that they have not been told of yet. */
+async function tellAdmins(deps: Deps, organisationId: string, correlationId: string): Promise<void> {
+  const pool = deps.databases.pool('control');
+  const { unsent, admins } = await inTransaction(pool, { organisationId }, async (db) => ({
+    unsent: await storageAllowanceWarningRepo.unsent(db), admins: await roleAssignmentRepo.holdersOf(db, 'billing.view'),
+  }), { readOnly: true });
+  for (const warning of unsent) {
+    for (const recipientMembershipId of admins) {
+      await deps.services.call(raiseNotification, {
+        body: { recipientMembershipId, kind: 'storage_allowance_reached', source: { storageAllowanceWarningId: warning.id }, channels: ['in_app', 'email'] },
+      }, { request: { organisationId }, correlationId });
+    }
+    await inTransaction(pool, { organisationId }, (db) => storageAllowanceWarningRepo.update(db, warning.id, { notifiedAt: new Date().toISOString() }));
+  }
+}
 
 export async function handleUsage(deps: Deps, message: DurableEnvelope): Promise<UsageOutcome> {
   const spec = outboxMessage('metering.usage', message.name, message.version);
@@ -61,7 +107,7 @@ async function recordStorage(deps: Deps, log: Deps['logger'], envelope: Envelope
     return 'dropped';
   }
   try {
-    return await inTransaction(deps.databases.pool('control'), { organisationId: m.organisationId }, async (db) => {
+    const outcome = await inTransaction(deps.databases.pool('control'), { organisationId: m.organisationId }, async (db) => {
       const row = await storageMeasurementRepo.insertIfAbsent(db, {
         id: m.measurementId, organisationId: m.organisationId, siloId: m.siloId, store: m.store, bytesHeld: m.bytesHeld,
         bytesScanned: m.bytesScanned, bytesEgressed: m.bytesEgressed, providerCost: m.providerCost, costStorage: m.costStorage,
@@ -73,8 +119,12 @@ async function recordStorage(deps: Deps, log: Deps['logger'], envelope: Envelope
         actor: { kind: 'service', service: 'metering' }, resource: { type: 'silo', id: m.siloId },
         detail: { store: m.store, period: m.period, bytes_held: m.bytesHeld, bytes_scanned: m.bytesScanned, provider_cost: m.providerCost },
       });
-      return 'recorded';
+      if (m.store === 'data_silo') await checkAllowance(db, { organisationId: m.organisationId, bytesHeld: Number(m.bytesHeld), measuredAt: m.measuredAt }, envelope.correlationId);
+      return 'recorded' as const;
     });
+    // Also on a redelivery: a notice that did not go out the first time goes now.
+    if (m.store === 'data_silo') await tellAdmins(deps, m.organisationId, envelope.correlationId);
+    return outcome;
   } catch (error) {
     // A constraint (no such Silo here, costs that do not add up) never passes on redelivery.
     if (isAppError(error) && (error.category === 'conflict' || error.category === 'validation') && error.retryable === false) {

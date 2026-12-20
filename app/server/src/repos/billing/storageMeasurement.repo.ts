@@ -40,6 +40,13 @@ export const storageMeasurementRepo = {
     return rows[0] as StorageMeasurement | undefined;
   },
 
+  /** The organisation's latest measurement of a store, whichever Silo holds it (ENG-682: the Data Silo's usage). */
+  async latestOfStore(db: Queryable, store: StorageMeasurement['store']): Promise<StorageMeasurement | undefined> {
+    const { rows } = await db.query(
+      `select ${storageMeasurementTable.select} from billing.storage_measurements where store = $1 order by measured_at desc limit 1`, [store]);
+    return rows[0] as StorageMeasurement | undefined;
+  },
+
   /** The latest measurement of a Silo's store: where the next measurement starts. */
   async latestFor(db: Queryable, siloId: string, store: StorageMeasurement['store']): Promise<StorageMeasurement | undefined> {
     const { rows } = await db.query(
