@@ -150,6 +150,56 @@ Silo's test environment and the 4000 and 4100 Silos were not running. Silo's cli
   minutes after the writes, on these tiny tables. Which figure metering uses, and how fresh it is, is
   measured with a real load in phase 4.
 
+### Storage separated from compute, 20 December 2026 (ENG-669)
+
+Doris 4.2.0 ran in its own Docker project:
+- FoundationDB 7.1.67, single process. 7.1 is the series Doris documents, and its official image is
+  amd64 only, so it ran emulated.
+- The meta service (with the recycler).
+- One frontend.
+- One backend, which joined `default_compute_group` by itself.
+- SeaweedFS (the S3 store the test environment already uses) for two storage vaults on separate paths,
+  one each for two trial organisations, A and B.
+
+The results:
+
+- **It works with no extra steps** beyond writing the settings and initialising FoundationDB once
+  (`configure new single ssd`). The meta service bundles FoundationDB clients 7.1.57 (main) and 7.3.69.
+- **Vault isolation holds for an organisation's own user:**
+  - naming another organisation's vault is refused ("USAGE denied");
+  - with no default vault set, a table that names no vault is refused;
+  - copying a table granted to them from another vault (`CREATE TABLE … LIKE`) is refused;
+  - reading the other organisation's table is refused;
+  - `SHOW STORAGE VAULTS` lists only the vaults the user may use, showing the access key ID with the
+    secret masked.
+- **`CREATE TABLE … LIKE` copies the source table's vault.** For an account that may use every vault,
+  which means Silo's own, a copy lands in the source organisation's vault unless one is named. So Silo
+  names the vault on every table it creates and checks it after, and no cluster-wide default vault is
+  set.
+- **There is no per-vault key setting.** An organisation's own encryption key comes from its own bucket's
+  default encryption: one bucket per organisation, not one prefix. The vault record has an undocumented
+  `sse_enabled: false` field.
+- **Stored vault credentials** are encrypted in the metadata with `AES_256_ECB` under a key the meta
+  service holds (key id 1). Where that key comes from is not documented. To check before production,
+  with the meta service's fixed default admin token (`http_token = greedisgood9999`), which installs must
+  change.
+- **Meter for the billable unit** (compressed table bytes, before Silo's replicas and backups):
+  - The sum of `RemoteDataSize` from `SHOW TABLETS` is right at once. For B (250,000 rows) it was
+    8,090,426 bytes, exactly what the object store held under B's path.
+  - `SHOW DATA` and `information_schema.tables` still showed 0 bytes and 0 rows in both modes, so they are
+    not the meter.
+  - For A, 1,000,000 synthetic rows (about 136 MB of raw values) are stored as 32,488,936 bytes, about
+    4.2 times smaller on this data.
+- **What Silo pays for is more than the billable unit.** A's path held 64,575,679 bytes: the live data
+  plus files superseded by the backend's own rewrites, not yet recycled.
+  - The recycler deletes compacted files after 30 minutes and dropped data after 3 days by default
+    (`retention_seconds` 259,200), sweeping every hour (`recycle_interval_seconds` 3,600).
+  - So the object store's bytes run above the billable bytes for a while after heavy writes. That
+    overhead, with backups, is the cost the per-TB rate has to cover (decision 1).
+- **Purge timing follows the recycler.** Dropped or deleted data is physically removed only after its
+  retention period and the next sweep. A purge in a Data Silo must set those periods for its tables (or
+  call the recycler), and its receipt must state when the bytes are gone (spec 70).
+
 ## 3. Proposed architecture
 
 - **Tenancy.**
@@ -197,7 +247,7 @@ against a real instance; no row is tested yet.
 
 | # | Snowflake capability | Doris 4.x | Silo's part | Tested |
 |---|---|---|---|---|
-| 1 | Separate storage and compute; virtual warehouses | Compute groups in the separated mode | Provision compute groups per organisation and size | no |
+| 1 | Separate storage and compute; virtual warehouses | Compute groups in the separated mode (FoundationDB + meta service) | Provision compute groups per organisation and size | probed 20 Dec: separated mode, one compute group |
 | 2 | Auto-suspend and resume; multi-cluster scaling | Not documented | The compute lifecycle above | no |
 | 3 | Workload isolation; resource monitors | Workload groups and workload policies (limits) | Budgets, alerts and spend caps in metering and billing | no |
 | 4 | Joins, windows, CTEs (recursive), MERGE, transactions | Recursive CTEs, MERGE on Unique Key and Iceberg tables, BEGIN/COMMIT/ROLLBACK | — | probed 20 Dec: window, recursive CTE, MERGE, rollback worked |
@@ -215,7 +265,7 @@ against a real instance; no row is tested yet.
 | 16 | Row access policies | CREATE ROW POLICY (not on the system user) | Silo's policy compiled into its queries; engine policies for direct SQL | probed 20 Dec: policy and privileges held for an ordinary user |
 | 17 | Masking policies | Masking functions; column masks only through Ranger | Masks in Silo's queries; Ranger or views for direct SQL | no |
 | 18 | Roles, SSO | Users, roles, privileges; LDAP; pluggable authentication | Silo identities mapped to Doris roles | no |
-| 19 | Customer-managed keys; encryption in transit | Object store encryption only; open-source build lists -TDE and -TLS (client SSL only) | A storage vault and bucket key per organisation; an encrypted network between Doris nodes, or a TLS module | build line read 20 Dec |
+| 19 | Customer-managed keys; encryption in transit | Object store encryption only; open-source build lists -TDE and -TLS (client SSL only) | A storage vault on its own bucket, with its own key, per organisation; an encrypted network between Doris nodes | probed 20 Dec: vault permissions held; no per-vault key |
 | 20 | Data sharing | None | Sharing between organisations (grants on views; Iceberg read access) | no |
 | 21 | Replication and failover | Cross-cluster replication | Recovery design and exercises | no |
 | 22 | Query history and profile | `__internal_schema.audit_log`; query profile | Shown in Silo, alongside Silo's own audit | probed 20 Dec: audit log filled |
