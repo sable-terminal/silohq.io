@@ -19,8 +19,10 @@ import { createConnector, createManifestVersion } from '../../src/contracts/conn
 import { getManifest, type OntologyManifest } from '../../src/contracts/ontology/manifest.contract.ts';
 import { deriveAndApply } from '../../src/contracts/ontology/proposal.contract.ts';
 import { disputeRelationship } from '../../src/contracts/ontology/relationshipMap.contract.ts';
+import { createFieldPolicy } from '../../src/contracts/policy/governance.contract.ts';
+import { sweepWarehouse } from '../../src/contracts/warehouse/retention.contract.ts';
 import { warehouseCoverage } from '../../src/contracts/warehouse/read.contract.ts';
-import { createWarehouse, getWarehouse, syncWarehouse, type WarehouseView } from '../../src/contracts/warehouse/warehouse.contract.ts';
+import { createWarehouse, decideWarehouseSource, getWarehouse, syncWarehouse, type WarehouseView } from '../../src/contracts/warehouse/warehouse.contract.ts';
 import type { ServiceClient } from '../../src/infra/serviceClient.infra.ts';
 import { createConnectRuntimeService } from '../../src/routes/connect-runtime/index.route.ts';
 import { service as executorService } from '../../src/routes/executor/index.route.ts';
@@ -82,12 +84,18 @@ describe('what the map gives a Warehouse (pure)', () => {
 const PARTS = Array.from({ length: 60 }, (_, i) => ({ part_number: `PN-${String(i + 1).padStart(4, '0')}`, name: `Bracket ${i + 1}` }));
 const BATCHES = Array.from({ length: 80 }, (_, i) => ({ batch_id: `B-${1001 + i}`, part_ref: PARTS[i % 60]!.part_number, quantity: String(10 + (i % 7)) }));
 let INSPECTIONS = Array.from({ length: 50 }, (_, i) => ({ inspection_id: `INS-${i + 1}`, batch_ref: BATCHES[i]!.batch_id, result: ['pass', 'hold'][i % 2]! }));
+const SUPPLIERS = Array.from({ length: 12 }, (_, i) => ({ supplier_id: `S-${i + 1}`, name: `Supplier ${i + 1}` }));
+const LABS = Array.from({ length: 9 }, (_, i) => ({ sample_id: `L-${i + 1}`, outcome: ['ok', 'retest', 'ok'][i % 3]! }));
 
 let api: Server;
 let cell: ConnectCell;
 let gateway: ServiceClient;
 let root: Signed;
+/** A member: may connect a system, may not add data to the Warehouse (no silo.manage). */
+let maker: Signed;
 let bq: FakeBigQuery;
+let provisioner: Awaited<ReturnType<ConnectCell['start']>>;
+const ENV = { BIGQUERY_PROJECT_ID: 'silo-test-proj', BIGQUERY_LOCATION: 'europe-west2', WAREHOUSE_FOLLOW_INTERVAL_SECONDS: '1' };
 let warehouse: WarehouseView;
 let manifest: OntologyManifest;
 const connections: Record<string, string> = {};
@@ -98,17 +106,19 @@ const SYSTEMS = {
   plm: [{ name: 'parts', identifier: ['part_number'], source: rest('/parts'), fields: [field('part_number'), field('name')] }],
   mes: [{ name: 'batches', identifier: ['batch_id'], source: rest('/batches'), fields: [field('batch_id'), field('part_ref'), field('quantity')] }],
   qms: [{ name: 'inspections', identifier: ['inspection_id'], source: rest('/inspections'), fields: [field('inspection_id'), field('batch_ref'), field('result')] }],
+  srm: [{ name: 'suppliers', identifier: ['supplier_id'], source: rest('/suppliers'), fields: [field('supplier_id'), field('name')] }],
+  lims: [{ name: 'samples', identifier: ['sample_id'], source: rest('/samples'), fields: [field('sample_id'), field('outcome')] }],
 } as const;
 
-/** A system connected by root, as a person connects one; its objects mapped into the ontology. */
-async function connect(slug: keyof typeof SYSTEMS): Promise<string> {
+/** A system connected by a person (root unless named), as a person connects one; its objects mapped into the ontology. */
+async function connect(slug: keyof typeof SYSTEMS, who?: Signed): Promise<string> {
   const connector = await gateway.call(createConnector, { body: { slug, name: slug, provider: 'Example', sourceRoute: 'visual' } }, keyed(root));
   await gateway.call(createManifestVersion, { params: { connectorId: connector.id }, body: { document: doc({
     schemaVersion: '1', identity: { name: slug, provider: 'Example', version: '1.0.0' },
     transport: { viaAgent: false, baseUrl: `http://127.0.0.1:${(api.address() as AddressInfo).port}/${slug}` }, protocol: { kind: 'rest' }, params: [],
     auth: { strategy: 'bearer', fields: [{ name: 'token', kind: 'secret', label: 'API token', role: 'token' }] }, objects: [...SYSTEMS[slug]],
   }) } }, keyed(root));
-  let connection = await gateway.call(createConnection, { body: { connectorId: connector.id, name: slug, owningScopeId: cell.scopes['engineering']! } }, keyed(root));
+  let connection = await gateway.call(createConnection, { body: { connectorId: connector.id, name: slug, owningScopeId: cell.scopes['engineering']! } }, keyed(who ?? root));
   await gateway.call(setConnectionSecrets, { params: { connectionId: connection.id }, body: { values: { token: 'tok_valid' } } }, cell.as(root));
   for (const move of ['probe', 'confirm', 'activate'] as const) {
     if (move === 'confirm') await cell.passConformance(connection.id);
@@ -123,6 +133,10 @@ async function connect(slug: keyof typeof SYSTEMS): Promise<string> {
 const typeOf = (object: string) => manifest.objectTypes.find((t) => t.contributingObjects.some((c) => c.sourceObject === object))!;
 const linkInto = (holder: string) => manifest.linkTypes.find((l) => l.routes.some((r) => r.sourceObject === holder && r.origin === 'inferred'))!;
 const current = () => gateway.call(getWarehouse, {}, cell.as(root));
+const sourceOf = (w: WarehouseView, slug: string) => w.sources.find((x) => x.connectionId === connections[slug]);
+/** Who may read a system: the Warehouse's principal or not. */
+const warehouseReads = async (connectionId: string) => (await query<{ n: number }>(`select count(*)::int as n from iam.connection_grants g
+  join siloes.warehouse_projects p on p.service_principal_id = g.grantee_service_principal_id where g.connection_id = $1 and g.revoked_at is null`, [connectionId]))[0]!.n > 0;
 const query = async <T>(sql: string, params: unknown[] = []): Promise<T[]> => (await inTx(cell.app, { orgId: cell.org }, () => cell.app.query(sql, params))).rows as T[];
 
 async function until<T>(what: string, check: () => Promise<T | undefined>, ms = 60_000): Promise<T> {
@@ -143,7 +157,7 @@ before(async () => {
   api = createServer((req, res) => {
     res.setHeader('content-type', 'application/json');
     if (req.headers.authorization !== 'Bearer tok_valid') { res.statusCode = 401; res.end('{}'); return; }
-    const rows = ({ '/plm/parts': PARTS, '/mes/batches': BATCHES, '/qms/inspections': INSPECTIONS } as Record<string, unknown>)[req.url!.split('?')[0]!];
+    const rows = ({ '/plm/parts': PARTS, '/mes/batches': BATCHES, '/qms/inspections': INSPECTIONS, '/srm/suppliers': SUPPLIERS, '/lims/samples': LABS } as Record<string, unknown>)[req.url!.split('?')[0]!];
     if (rows === undefined) { res.statusCode = 404; res.end('{}'); return; }
     res.end(JSON.stringify(rows));
   });
@@ -152,7 +166,7 @@ before(async () => {
   cell = await createConnectCell({ portBase: 52_100 + (process.pid % 40) * 100 });
   await inTx(cell.app, { orgId: cell.org }, () => cell.app.query('update iam.organisations set storage_enabled = true where id = $1', [cell.org]));
   bq = createFakeBigQuery();
-  const env = { BIGQUERY_PROJECT_ID: 'silo-test-proj', BIGQUERY_LOCATION: 'europe-west2', WAREHOUSE_FOLLOW_INTERVAL_SECONDS: '1' };
+  const env = ENV;
   await cell.start(createConnectRuntimeService(), 'connect-runtime', 'test_app');
   await cell.start(pushdownService, 'pushdown-compiler', 'test_app');
   await cell.start(createOntologyService({ relationshipTests: false }), 'ontology', 'test_app');
@@ -161,9 +175,11 @@ before(async () => {
   await cell.start(executorService, 'executor', 'test_app');
   await cell.start(createWarehouseSchemaService({ bigQuery: bq }), 'warehouse-schema', 'test_app', env);
   await cell.start(createWarehouseSyncService({ bigQuery: bq, schedule: false }), 'warehouse-sync', 'test_app', env);
-  await cell.start(createWarehouseProvisionerService({ bigQuery: bq }), 'warehouse-provisioner', 'test_app', env);
+  provisioner = await cell.start(createWarehouseProvisionerService({ bigQuery: bq }), 'warehouse-provisioner', 'test_app', env);
   gateway = cell.client('gateway');
   root = await cell.signIn('root@acme.example');
+  await cell.member('maker@acme.example', 'Member');
+  maker = await cell.signIn('maker@acme.example');
   await connect('plm');
   await connect('mes');
 });
@@ -194,8 +210,15 @@ describe('a Warehouse follows the C.H.A.O.S map (ENG-680)', () => {
   });
 
   test('a system connected later is granted to the Warehouse in the name of the person who connected it, and the map is followed into its types', async () => {
+    // Root may add data to the Warehouse (silo.manage): kept at once, by the job queued with the connection.
     const qms = await connect('qms');
-    const kept = await query<{ granted_by: string }>('select granted_by from siloes.warehouse_connections where connection_id = $1', [qms]);
+    const kept = await until('the system to be kept', async () => {
+      const rows = await query<{ granted_by: string }>('select granted_by from siloes.warehouse_connections where connection_id = $1', [qms]);
+      return rows.length > 0 ? rows : undefined;
+    }, 30_000).catch(async (error: unknown) => {
+      const jobs = await query(`select status, failure_code, failure_message, result from platform.background_jobs where kind = 'warehouse_keep_connection'`);
+      throw new Error(`${String(error)}: ${JSON.stringify(jobs)}`);
+    });
     assert.deepEqual(kept.map((k) => k.granted_by), [root.membershipId]);
     const events = await query<{ n: number }>(`select count(*)::int as n from platform.outbox where payload->>'event' = 'warehouse_connection_kept'`);
     assert.equal(events[0]!.n, 1);
@@ -256,6 +279,77 @@ describe('a Warehouse follows the C.H.A.O.S map (ENG-680)', () => {
       body: { objectTypeIds: [typeOf('batches').id], linkTypeIds: [linkInto('inspections').id, linkInto('batches').id] },
     }, cell.as(root));
     assert.deepEqual((coverage.links ?? []).map((l) => l.linkTypeId), [linkInto('batches').id], 'a link that does not stand is not answered from the Warehouse');
+  });
+
+  test('a system connected by someone who may not add data to the Warehouse waits for approval, and nothing of it is copied until then (ENG-685)', async () => {
+    const srm = await connect('srm', maker);
+    const waiting = await until('the system to await approval', async () => {
+      const w = await current();
+      return sourceOf(w, 'srm')?.state === 'awaiting_approval' ? w : undefined;
+    });
+    assert.equal(sourceOf(waiting, 'srm')!.by, maker.membershipId, 'asked for by the person who connected it');
+    assert.equal(await warehouseReads(srm), false, 'connecting it gave that person access, not the Warehouse');
+    // The map has the type, and the Warehouse does not take it: it may not read the system.
+    await new Promise((resolve) => setTimeout(resolve, 2_500));
+    assert.equal((await current()).nominations.some((n) => n.objectTypeId === typeOf('suppliers').id), false, 'nothing of it copied');
+    await assert.rejects(gateway.call(decideWarehouseSource, { params: { connectionId: srm }, body: { approve: true } }, cell.as(maker)),
+      (e: { code?: string }) => e.code === 'auth.forbidden' || e.code === 'warehouse.not_permitted', 'the person who connected it may not approve it');
+    assert.deepEqual(await gateway.call(decideWarehouseSource, { params: { connectionId: srm }, body: { approve: true } }, cell.as(root)), { state: 'kept' });
+    assert.equal(await warehouseReads(srm), true);
+    const followed = await until('the Warehouse to follow the map into suppliers', async () => {
+      const w = await current();
+      return w.nominations.some((n) => n.objectTypeId === typeOf('suppliers').id) && sourceOf(w, 'srm')?.state === 'kept' ? w : undefined;
+    });
+    assert.equal(sourceOf(followed, 'srm')!.by, root.membershipId, 'kept in the authority of the person who approved it');
+    const decided = await query<{ d: Record<string, unknown> }>(`select payload->'detail' as d from platform.outbox where payload->>'event' = 'warehouse_source_decided'`);
+    assert.deepEqual(decided.map((x) => [x.d['connection_id'], x.d['approved']]), [[srm, true]]);
+  });
+
+  test('a system connected while the Warehouse cannot take it shows as pending, the copy says it is incomplete, and it is kept once the Warehouse is back (ENG-686)', async () => {
+    // The Warehouse's service runs without taking new systems: as if it were unavailable when this one was connected.
+    await provisioner.stop('test');
+    provisioner = await cell.start(createWarehouseProvisionerService({ bigQuery: bq, keepSources: false }), 'warehouse-provisioner', 'test_app', ENV);
+    const lims = await connect('lims');
+    const pending = await current();
+    assert.equal(sourceOf(pending, 'lims')?.state, 'pending', 'shown as pending, not as kept and not hidden');
+    assert.equal(await warehouseReads(lims), false);
+    // Back as normal: the queued request runs, as the person who connected it.
+    await provisioner.stop('test');
+    provisioner = await cell.start(createWarehouseProvisionerService({ bigQuery: bq }), 'warehouse-provisioner', 'test_app', ENV);
+    const kept = await until('the pending system to be kept', async () => {
+      const w = await current();
+      return sourceOf(w, 'lims')?.state === 'kept' ? w : undefined;
+    });
+    assert.equal(sourceOf(kept, 'lims')!.by, root.membershipId);
+    assert.equal(await warehouseReads(lims), true);
+  });
+
+  test('what the map adds is kept under the Warehouse\'s rules: its history goes with the Silo\'s retention, and a value nobody may see in full is not stored (ENG-685)', async () => {
+    const [project] = await query<{ id: string; silo_id: string; service_principal_id: string }>('select id, silo_id, service_principal_id from siloes.warehouse_projects');
+    const asWarehouse = () => ({ request: { organisationId: cell.org, servicePrincipalId: project!.service_principal_id }, correlationId: uuidv7() });
+    const completed = async (objectTypeId: string) => (await query<{ n: number }>(`select count(*)::int as n from siloes.warehouse_sync_runs r
+      join siloes.warehouse_tables t on t.id = r.warehouse_table_id where t.object_type_id = $1 and t.kind = 'current' and r.status = 'completed'`, [objectTypeId]))[0]!.n;
+    const resync = async (objectTypeId: string) => {
+      const before = await completed(objectTypeId);
+      await cell.client('warehouse-provisioner').call(syncWarehouse, { params: { warehouseId: project!.id }, body: { mode: 'scheduled', objectTypeIds: [objectTypeId] } }, asWarehouse());
+      await until('the sync to complete', async () => ((await completed(objectTypeId)) > before ? true : undefined));
+    };
+    // Retention: the inspections the map added changed when they were re-keyed; their history is the Silo's, swept with it.
+    const inspections = typeOf('inspections');
+    await resync(inspections.id);
+    const written = bq.table(`${inspections.apiName}__history`)?.appended.length ?? 0;
+    assert.ok(written > 0, 'the re-keyed references written as history');
+    const swept = await cell.client('siloes-capture').call(sweepWarehouse, { params: { siloId: project!.silo_id }, body: { before: new Date(Date.now() + 86_400_000).toISOString() } },
+      { request: { organisationId: cell.org }, correlationId: uuidv7() });
+    assert.ok(swept.historyRows >= written, 'the sweep reaches the history of a type the map added');
+    assert.equal(bq.table(`${inspections.apiName}__history`)!.appended.length, 0);
+    // Permissions: a field policy redacting a property of a type the map added; the Warehouse's principal is held to it.
+    const samples = typeOf('samples');
+    const current = () => [...(bq.table(samples.apiName)?.rows.values() ?? [])].map((r) => r['outcome'] ?? null);
+    await until('the samples the map added to be copied', async () => (current().length === LABS.length && current().every((v) => v !== null) ? true : undefined));
+    await gateway.call(createFieldPolicy, { body: { target: { propertyId: samples.properties.find((p) => p.apiName === 'outcome')!.identityId }, effect: 'redact' } }, cell.as(root));
+    await resync(samples.id);
+    assert.deepEqual([...new Set(current())], [null], 'a value nobody may see in full is not stored');
   });
 
   test('each type keeps all its active properties: a narrowed list is restored by the next pass', async () => {

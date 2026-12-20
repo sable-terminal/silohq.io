@@ -23,6 +23,7 @@ export * from './storeTable.model.ts';
 export * from './transition.model.ts';
 export * from './warehouseConnection.model.ts';
 export * from './warehouseProject.model.ts';
+export * from './warehouseSourceRequest.model.ts';
 export * from './warehouseSqlGrant.model.ts';
 export * from './warehouseSyncRun.model.ts';
 export * from './warehouseTable.model.ts';

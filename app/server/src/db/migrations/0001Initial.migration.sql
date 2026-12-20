@@ -22202,6 +22202,49 @@ grant select, insert on siloes.warehouse_connections to silo_app;
 grant select on siloes.warehouse_connections to silo_report;
 
 -- ===========================================================================
+-- siloes.warehouse_source_requests
+-- ===========================================================================
+
+-- A system connected by someone who may not add data to the Warehouse (ENG-685; Tommy, 20 December 2026: connecting a
+-- system gives a person access; copying its records into shared storage needs its own authorisation): it waits here
+-- for someone who may (silo.manage) to approve or decline it. Nothing of it is copied until approved.
+create table siloes.warehouse_source_requests (
+  id                   uuid primary key,
+  organisation_id      uuid not null references iam.organisations (id),
+  warehouse_project_id uuid not null,
+  connection_id        uuid not null,
+  requested_by         uuid not null,
+  requested_at         timestamptz not null default now(),
+  status               text not null default 'awaiting_approval' check (status in ('awaiting_approval', 'approved', 'declined')),
+  decided_by           uuid,
+  decided_at           timestamptz,
+  updated_at           timestamptz not null default now(),
+  unique (organisation_id, id),
+  constraint warehouse_source_requests_key unique (organisation_id, warehouse_project_id, connection_id),
+  constraint warehouse_source_requests_project_fkey
+    foreign key (organisation_id, warehouse_project_id) references siloes.warehouse_projects (organisation_id, id),
+  constraint warehouse_source_requests_requested_by_fkey
+    foreign key (organisation_id, requested_by) references iam.memberships (organisation_id, id),
+  constraint warehouse_source_requests_decided_by_fkey
+    foreign key (organisation_id, decided_by) references iam.memberships (organisation_id, id),
+  constraint warehouse_source_requests_decided
+    check ((status = 'awaiting_approval') = (decided_by is null) and (decided_by is null) = (decided_at is null))
+);
+comment on table siloes.warehouse_source_requests is
+  'Systems waiting for someone who may add data to the Warehouse to approve copying them, and the decision (ENG-685).';
+create index warehouse_source_requests_requested_by on siloes.warehouse_source_requests (organisation_id, requested_by);
+create index warehouse_source_requests_decided_by on siloes.warehouse_source_requests (organisation_id, decided_by)
+  where decided_by is not null;
+select platform.add_updated_at_trigger('siloes.warehouse_source_requests');
+select platform.enable_tenant_rls('siloes.warehouse_source_requests');
+create trigger warehouse_source_requests_frozen before update on siloes.warehouse_source_requests
+  for each row execute function platform.freeze_columns('id', 'organisation_id', 'warehouse_project_id', 'connection_id',
+                                                         'requested_by', 'requested_at');
+
+grant select, insert, update on siloes.warehouse_source_requests to silo_app;
+grant select on siloes.warehouse_source_requests to silo_report;
+
+-- ===========================================================================
 -- siloes.warehouse_sync_runs
 -- ===========================================================================
 

@@ -1,7 +1,7 @@
 // warehouse-provisioner (spec 69.13): "Create warehouse" and the recorded, retryable steps
 // that build it. Refused in the sovereign build, where BigQuery is not (config: spec 69.18).
 
-import { createWarehouse, getWarehouse, retryWarehouseProvisioning, adoptWarehouse, releaseWarehouse, keepWarehouseConnection } from '../../contracts/warehouse/warehouse.contract.ts';
+import { createWarehouse, getWarehouse, retryWarehouseProvisioning, adoptWarehouse, releaseWarehouse, decideWarehouseSource } from '../../contracts/warehouse/warehouse.contract.ts';
 import { warehouseController } from '../../controllers/warehouse-provisioner/warehouse.controller.ts';
 import { cellLocation, type BigQueryAdapter } from '../../infra/bigquery.infra.ts';
 import { route } from '../../infra/http.infra.ts';
@@ -9,9 +9,14 @@ import { defineService } from '../../infra/service.infra.ts';
 import type { DataSiloEngine } from '../../infra/doris.infra.ts';
 import { warehouseBigQueryFrom, warehouseDataSiloFrom } from '../../services/warehouse-schema/warehouse.service.ts';
 import { followMapWorker } from '../../workers/warehouse-provisioner/follow.worker.ts';
+import { jobWorker } from '../../services/jobs/jobs.service.ts';
+import { keepSourceJob } from '../../services/warehouse-provisioner/follow.service.ts';
 
-/** follow: false leaves the C.H.A.O.S map unfollowed (ENG-680), for tests that pin what a Warehouse keeps. */
-export function createWarehouseProvisionerService(options: { bigQuery?: BigQueryAdapter; dataSilo?: DataSiloEngine; follow?: boolean } = {}) {
+/**
+ * follow: false leaves the C.H.A.O.S map unfollowed (ENG-680), for tests that pin what a Warehouse keeps; keepSources:
+ * false leaves the systems people connect queued (ENG-686), for tests of a Warehouse that has not taken them yet.
+ */
+export function createWarehouseProvisionerService(options: { bigQuery?: BigQueryAdapter; dataSilo?: DataSiloEngine; follow?: boolean; keepSources?: boolean } = {}) {
   return defineService({
     name: 'warehouse-provisioner',
     // redis-data: the idempotency keys of "Create warehouse".
@@ -35,8 +40,11 @@ export function createWarehouseProvisionerService(options: { bigQuery?: BigQuery
       const c = warehouseController(provisionerDeps);
       return {
         routes: [route(createWarehouse, c.createWarehouse), route(getWarehouse, c.getWarehouse), route(retryWarehouseProvisioning, c.retryWarehouseProvisioning),
-          route(adoptWarehouse, c.adoptWarehouse), route(releaseWarehouse, c.releaseWarehouse), route(keepWarehouseConnection, c.keepWarehouseConnection)],
-        workers: options.follow === false ? [] : [followMapWorker(provisionerDeps)],
+          route(adoptWarehouse, c.adoptWarehouse), route(releaseWarehouse, c.releaseWarehouse), route(decideWarehouseSource, c.decideWarehouseSource)],
+        // ENG-686: the job connect-registry queues with each connection runs here, as the person who connected it; while
+        // this service is unavailable it waits in the queue.
+        workers: [...(options.keepSources === false ? [] : [jobWorker(provisionerDeps, { service: 'warehouse-provisioner', handlers: [keepSourceJob(provisionerDeps)] })]),
+          ...(options.follow === false ? [] : [followMapWorker(provisionerDeps)])],
         close: async () => {
           if (options.bigQuery === undefined) await bigQuery?.close();
           if (options.dataSilo === undefined) await dataSilo?.close();

@@ -12,7 +12,7 @@ import { getManifest, type OntologyManifest } from '../../contracts/ontology/man
 import { authorise } from '../../contracts/policy/decision.contract.ts';
 import type { IndexEventName } from '../../contracts/index-builder/index.contract.ts';
 import type { SiloEventName } from '../../contracts/siloes/events.contract.ts';
-import type { Nomination, WarehouseEventName, WarehouseTableView, WarehouseView } from '../../contracts/warehouse/warehouse.contract.ts';
+import { KEEP_SOURCE_JOB, type Nomination, type WarehouseEventName, type WarehouseTableView, type WarehouseView } from '../../contracts/warehouse/warehouse.contract.ts';
 import type { WarehouseConfig } from '../../config/warehouse.config.ts';
 import type { Config } from '../../config/index.config.ts';
 import type { ServiceName } from '../../config/service.config.ts';
@@ -23,8 +23,10 @@ import type { Logger } from '../../infra/logger.infra.ts';
 import { inTransaction, type Databases, type Queryable, type RequestContext } from '../../infra/postgres.infra.ts';
 import type { ServiceClient } from '../../infra/serviceClient.infra.ts';
 import type { WarehouseProject } from '../../models/siloes/index.model.ts';
-import { outboxRepo } from '../../repos/platform/index.repo.ts';
-import { siloObjectTypeRepo, siloRepo, warehouseSyncRunRepo, warehouseTableRepo } from '../../repos/siloes/index.repo.ts';
+import { backgroundJobRepo, outboxRepo } from '../../repos/platform/index.repo.ts';
+import {
+  siloObjectTypeRepo, siloRepo, warehouseConnectionRepo, warehouseSourceRequestRepo, warehouseSyncRunRepo, warehouseTableRepo,
+} from '../../repos/siloes/index.repo.ts';
 import { AppError } from '../../utils/errors.util.ts';
 import { uuidv7 } from '../../utils/id.util.ts';
 import type { ColumnType } from './generator/warehouse.generator.ts';
@@ -177,8 +179,35 @@ export async function warehouseView(db: Queryable, project: WarehouseProject): P
       acknowledgedAt: silo.storeAcknowledgedAt,
     },
     nominations: nominations.map((n) => ({ objectTypeId: n.objectTypeId, properties: n.nominatedProperties, origin: n.origin })),
-    tables: tables.map(tableView), actionLedger: ledgerMode(silo), createdAt: project.createdAt,
+    tables: tables.map(tableView), sources: await sourcesOf(db, project.id), actionLedger: ledgerMode(silo), createdAt: project.createdAt,
   };
+}
+
+/**
+ * The systems the Warehouse copies from or was asked to (ENG-685, ENG-686): kept; awaiting approval or declined; and,
+ * for a system with neither, the job that is to keep it, still to run (pending) or ended without keeping it (failed).
+ */
+async function sourcesOf(db: Queryable, projectId: string): Promise<WarehouseView['sources']> {
+  const out: WarehouseView['sources'] = [];
+  const known = new Set<string>();
+  for (const k of await warehouseConnectionRepo.listForProject(db, projectId)) {
+    out.push({ connectionId: k.connectionId, state: 'kept', since: k.grantedAt, by: k.grantedBy });
+    known.add(k.connectionId);
+  }
+  for (const r of await warehouseSourceRequestRepo.listForProject(db, projectId)) {
+    if (known.has(r.connectionId) || r.status === 'approved') continue;
+    out.push(r.status === 'awaiting_approval'
+      ? { connectionId: r.connectionId, state: 'awaiting_approval', since: r.requestedAt, by: r.requestedBy }
+      : { connectionId: r.connectionId, state: 'declined', since: r.decidedAt ?? r.updatedAt, by: r.decidedBy });
+    known.add(r.connectionId);
+  }
+  for (const j of await backgroundJobRepo.latestOfKind(db, KEEP_SOURCE_JOB, 'connectionId', 500)) {
+    const connectionId = (j.subject as Record<string, unknown> | null)?.['connectionId'];
+    if (typeof connectionId !== 'string' || known.has(connectionId)) continue;
+    if (j.status === 'queued' || j.status === 'running') out.push({ connectionId, state: 'pending', since: j.queuedAt, by: j.requestedBy });
+    else if (j.status === 'failed' || j.status === 'interrupted') out.push({ connectionId, state: 'failed', since: j.finishedAt ?? j.queuedAt, by: j.requestedBy });
+  }
+  return out;
 }
 
 export function loadView(deps: Pick<WarehouseDeps, 'databases'>, request: RequestContext, project: WarehouseProject): Promise<WarehouseView> {

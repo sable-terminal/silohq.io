@@ -226,6 +226,7 @@ export const ROUTES = {
   decidePipelineUpdate: { method: 'POST', path: '/api/v1/pipelines/:pipelineId/updates/:updateId/decision', keyed: false, session: 'complete', access: { permission: 'pipeline.save' }, writes: true, timeoutMs: 120000 },
   decideRevertConflicts: { method: 'POST', path: '/api/v1/actions/reverts/:revertId/decisions', keyed: false, session: 'complete', access: { permission: 'mutation.revert' }, writes: true },
   decideSkillVersion: { method: 'POST', path: '/api/v1/skills/:skillId/versions/:version/decision', keyed: false, session: 'complete', access: { permission: 'skill.approve' }, writes: true },
+  decideWarehouseSource: { method: 'POST', path: '/api/v1/warehouses/current/sources/:connectionId/decision', keyed: false, session: 'complete', access: { permission: 'silo.manage' }, writes: true },
   decideWorkRun: { method: 'POST', path: '/api/v1/work-runs/:runId/decisions', keyed: false, session: 'complete', access: { permission: 'skill.save' }, writes: true },
   declareFieldAuthority: { method: 'POST', path: '/api/v1/resolution/authorities', keyed: true, session: 'complete', access: { permission: 'authority.declare' }, writes: true },
   declarePurpose: { method: 'POST', path: '/api/v1/purpose-sessions', keyed: false, session: 'complete', access: 'own', writes: true },
@@ -1253,6 +1254,7 @@ export interface Routes {
   decidePipelineUpdate: typeof m39.decidePipelineUpdate;
   decideRevertConflicts: typeof m2.decideRevertConflicts;
   decideSkillVersion: typeof m38.decideSkillVersion;
+  decideWarehouseSource: typeof m37.decideWarehouseSourceRoute;
   decideWorkRun: typeof m38.decideWorkRun;
   declareFieldAuthority: typeof m24.declareFieldAuthority;
   declarePurpose: typeof m14.declarePurpose;

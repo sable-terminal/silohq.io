@@ -30,7 +30,8 @@ import { chosenAuthOption, manifestForConnection, manifestSchema, OAUTH_STRATEGI
 import { parametersOf, type ConnectionParameters } from '../../contracts/connect/parameters.contract.ts';
 import { revokeConnectionCredentials, storeConnectionCredentials } from '../../contracts/credential/connectionCredential.contract.ts';
 import { authorise } from '../../contracts/policy/decision.contract.ts';
-import { keepWarehouseConnection } from '../../contracts/warehouse/warehouse.contract.ts';
+import { KEEP_SOURCE_JOB } from '../../contracts/warehouse/warehouse.contract.ts';
+import { enqueueJob } from '../jobs/jobs.service.ts';
 import type { HandlerContext } from '../../infra/http.infra.ts';
 import type { Logger } from '../../infra/logger.infra.ts';
 import { inTransaction, type Databases } from '../../infra/postgres.infra.ts';
@@ -40,6 +41,7 @@ import type { Connector } from '../../models/connect/connector.model.ts';
 import type { ConnectorManifest } from '../../models/connect/connectorManifest.model.ts';
 import { conformanceRunRepo, connectionCredentialRepo, connectionRepo, connectorManifestRepo, connectorRepo, probeRunRepo } from '../../repos/connect/index.repo.ts';
 import { membershipRepo, roleAssignmentRepo, servicePrincipalRepo } from '../../repos/iam/index.repo.ts';
+import { warehouseProjectRepo } from '../../repos/siloes/index.repo.ts';
 import { canonicalJsonBytes } from '../../utils/canonicalJson.util.ts';
 import { sha256 } from '../../utils/crypto.util.ts';
 import { AppError, ContractViolation, fromDatabaseError, isAppError, type Issue } from '../../utils/errors.util.ts';
@@ -455,24 +457,19 @@ export async function createConnection(deps: RegistryDeps, ctx: Context, input: 
       organisationId, correlationId: ctx.correlationId, event: 'connection_created', membershipId, servicePrincipalId, resourceType: 'connection',
       resourceId: row.id, detail: { connector_id: connector.id, manifest_id: manifest.id, owning_scope_id: input.owningScopeId, credential_custody: custody },
     });
+    // ENG-686: where the organisation keeps a Warehouse, it is asked to keep this system, as the person who connected it,
+    // by a job queued with the connection: it waits while the Warehouse is unavailable, and shows there as pending until
+    // it runs. Like every job a person asks for, it runs in their session, so their authority is checked as it stands
+    // then; a session that ends first leaves it not kept, shown so, for someone who may add data to the Warehouse.
+    const warehouse = membershipId === undefined ? undefined : await warehouseProjectRepo.findByOrganisationId(db, organisationId);
+    if (warehouse !== undefined && warehouse.status !== 'handed_over' && warehouse.status !== 'purged') {
+      await enqueueJob(db, ctx.request, { kind: KEEP_SOURCE_JOB, service: 'warehouse-provisioner', subject: { connectionId: row.id } });
+    }
     return connectionView(row);
   });
-  await keepInWarehouse(deps, ctx, made.id);
   return made;
 }
 
-/**
- * A system a person connected, kept in the organisation's Warehouse (ENG-680; Tommy, 20 December 2026): granted to the
- * Warehouse in that person's authority, so its clone of the business takes the system's types as the map has them.
- * Best effort: the connection stands whether or not the Warehouse could be told, and the failure is logged.
- */
-async function keepInWarehouse(deps: RegistryDeps, ctx: Context, connectionId: string): Promise<void> {
-  if (ctx.request.membershipId === undefined) return;
-  await deps.services.call(keepWarehouseConnection, { body: { connectionId } }, { request: ctx.request, correlationId: ctx.correlationId, timeoutMs: 10_000 })
-    .catch((error: unknown) => deps.logger.failure('the Warehouse was not told of a new connection, so it does not read it yet', error, {
-      event: 'connection.warehouse_keep_failed', ...(ctx.request.organisationId === undefined ? {} : { organisationId: ctx.request.organisationId }),
-    }));
-}
 
 export async function getConnection(deps: RegistryDeps, ctx: Context, connectionId: string): Promise<ConnectionView> {
   return connectionView(await loadConnection(deps, ctx, connectionId));

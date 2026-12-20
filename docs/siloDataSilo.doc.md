@@ -485,6 +485,44 @@ this.
       is kept but not answered from, while its from type's sync completes.
     - A narrowed property list is restored.
 
+### New sources: authorised, and never silently missing, 20 December 2026 (ENG-685, ENG-686)
+
+- **Decisions (Tommy, 20 December 2026):**
+  - Connecting a system gives a person access; copying its records into shared storage needs its own
+    authorisation check.
+  - The initial copy and every new source must respect the Warehouse's purpose, retention and permissions
+    before rollout to customers.
+  - A source the Warehouse could not take shows as pending and is retried: a failure only in logs leaves a
+    copy people may think is current.
+- **How a new source arrives:**
+  - connect-registry queues a background job (`warehouse_keep_connection`, run by warehouse-provisioner) in
+    the same transaction that creates the connection, where the organisation keeps a Warehouse.
+  - While warehouse-provisioner is unavailable the job waits, and the source shows as **pending**. It runs
+    once the service is back.
+- **Authorisation:** the job runs as the person who connected the system, in their session, with their
+  authority checked as it stands then.
+  - With `silo.manage` (the authority to add a type to a Silo), the source is kept at once in their name.
+  - Without it, the source is **awaiting approval** (`siloes.warehouse_source_requests`), and nothing of it is
+    copied.
+  - Someone with `silo.manage` approves it (kept, in their name) or declines it, on the Warehouse page,
+    which shows the purpose and retention being approved against. The person who connected it cannot
+    approve it.
+- **Not a sessionless impersonation:** only recognition may check a person's authority without a live
+  session. If the session ends before the Warehouse takes the source, the job ends and the source shows as
+  **not kept**, for someone who may add data to keep it with one click. A source that is pending, not kept
+  or declined can be kept the same way.
+- **The page:** the Warehouse page lists each system as kept, pending, awaiting approval, declined or not
+  kept, with who and since when. It says the copy is incomplete while any system is not kept.
+- **Checks** (end-to-end test, 9 of 9), in addition to ENG-680's:
+  - A member without `silo.manage` connects a system: it awaits approval; the Warehouse cannot read it and
+    takes none of its types; that member cannot approve it; an admin approves it and it is kept in the
+    admin's name and followed.
+  - A system connected while warehouse-provisioner takes no new systems shows as pending and unread. Once
+    the service is back it is kept.
+  - Retention: history written for a type the map added is removed by the Silo's retention sweep.
+  - Permissions: a field policy redacting a property of a type the map added means the next sync stores
+    no value for it.
+
 ## 3. Proposed architecture
 
 - **Tenancy.**

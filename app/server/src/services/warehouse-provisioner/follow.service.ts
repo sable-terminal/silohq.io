@@ -6,19 +6,21 @@
 //   read, with all its active properties. Links follow the map's standing when they are synced (sync.service.ts): only
 //   a link that stands is written, never one that is only proposed (invariant 4).
 // - Who decided: a type the Warehouse adds is recorded as the map's (origin), on its creator's standing.
-// - What it may read: the connections its principal was granted, by the creator when it was made or by the person who
-//   connected a system later (keepConnection), each recorded in siloes.warehouse_connections. A type on a system it was
-//   never granted is not taken, so the Warehouse never makes a table it cannot fill.
+// - What it may read: the connections its principal was granted, by the creator when it was made, or later by someone
+//   who may add data to it (keepSource, decideSource), each recorded in siloes.warehouse_connections. A type on a system
+//   it was never granted is not taken, so the Warehouse never makes a table it cannot fill.
 // - A type the ontology retires stops being kept (its tables and history stay, under the Silo's retention).
 
 import type { OntologyManifest } from '../../contracts/ontology/manifest.contract.ts';
 import { grantConnection } from '../../contracts/policy/governance.contract.ts';
-import { applyWarehouseSchema, syncWarehouse } from '../../contracts/warehouse/warehouse.contract.ts';
+import { applyWarehouseSchema, KEEP_SOURCE_JOB, syncWarehouse } from '../../contracts/warehouse/warehouse.contract.ts';
 import { inTransaction } from '../../infra/postgres.infra.ts';
-import type { SiloObjectType } from '../../models/siloes/index.model.ts';
-import { siloObjectTypeRepo, warehouseConnectionRepo, warehouseProjectRepo } from '../../repos/siloes/index.repo.ts';
+import type { SiloObjectType, WarehouseProject } from '../../models/siloes/index.model.ts';
+import { siloObjectTypeRepo, warehouseConnectionRepo, warehouseProjectRepo, warehouseSourceRequestRepo } from '../../repos/siloes/index.repo.ts';
+import { AppError, isAppError } from '../../utils/errors.util.ts';
+import type { JobHandler } from '../jobs/jobs.service.ts';
 import { uuidv7 } from '../../utils/id.util.ts';
-import { readManifest, recordEvent, type Context, type WarehouseDeps } from '../warehouse-schema/warehouse.service.ts';
+import { demand, readManifest, recordEvent, type Context, type WarehouseDeps } from '../warehouse-schema/warehouse.service.ts';
 
 type ObjectType = OntologyManifest['objectTypes'][number];
 
@@ -124,36 +126,124 @@ export async function followMap(deps: WarehouseDeps, ctx: Context, warehouseId: 
   return { added: plan.add.map((a) => a.objectTypeId), changed: plan.change.map((c) => c.objectTypeId), removed: plan.remove.map((r) => r.objectTypeId) };
 }
 
-/**
- * A system just connected, kept in the organisation's Warehouse (ENG-680; Tommy, 20 December 2026): the Warehouse's
- * principal is granted read on it in the authority of the person who connected it, recorded and audited. The next
- * pass of the map takes its types once the ontology has them. Nothing to do where the organisation has no Warehouse
- * Silo still writes, or where no person connected it.
- */
-export async function keepConnection(deps: WarehouseDeps, ctx: Context, connectionId: string): Promise<{ kept: boolean }> {
-  const membershipId = ctx.request.membershipId;
+/** What became of a system asked to be kept. */
+export type SourceOutcome = 'kept' | 'awaiting_approval' | 'no_warehouse' | 'no_person';
+
+/** The Warehouse a source joins: the organisation's, while Silo still writes it. */
+async function writableWarehouse(deps: WarehouseDeps, ctx: Context): Promise<WarehouseProject | undefined> {
   const organisationId = ctx.request.organisationId;
-  if (membershipId === undefined || organisationId === undefined) return { kept: false };
-  const pool = deps.databases.pool('control');
-  const found = await inTransaction(pool, ctx.request, async (db) => {
+  if (organisationId === undefined) return undefined;
+  return inTransaction(deps.databases.pool('control'), ctx.request, async (db) => {
     const project = await warehouseProjectRepo.findByOrganisationId(db, organisationId);
-    if (project === undefined || project.status === 'handed_over' || project.status === 'purged' || project.servicePrincipalId === null) return undefined;
-    const had = await warehouseConnectionRepo.findByWarehouseProjectIdAndConnectionId(db, { organisationId, warehouseProjectId: project.id, connectionId });
-    return { project, had: had !== undefined };
+    return project === undefined || project.status === 'handed_over' || project.status === 'purged' || project.servicePrincipalId === null ? undefined : project;
   }, { readOnly: true });
-  if (found === undefined) return { kept: false };
-  if (found.had) return { kept: true };
-  const { project } = found;
+}
+
+/** Whether this person may add data to the Warehouse (silo.manage, as adding a type to a Silo needs). */
+async function mayAddData(deps: WarehouseDeps, ctx: Context): Promise<boolean> {
+  try {
+    await demand(deps, ctx, 'silo.manage');
+    return true;
+  } catch (error) {
+    if (isAppError(error) && error.category === 'forbidden') return false;
+    throw error;
+  }
+}
+
+/** The Warehouse's principal granted read on a system, in this person's authority, recorded and audited. */
+async function grantSource(deps: WarehouseDeps, ctx: Context, project: WarehouseProject, connectionId: string, by: string): Promise<void> {
   await deps.services.call(grantConnection, {
     body: { connectionId, grantee: { kind: 'service_principal', id: project.servicePrincipalId! }, access: 'read', includeDescendants: true },
   }, { request: ctx.request, correlationId: ctx.correlationId });
-  await inTransaction(pool, ctx.request, async (db) => {
+  await inTransaction(deps.databases.pool('control'), ctx.request, async (db) => {
     // Kept at the same moment by another request: one record is enough.
-    if (!await warehouseConnectionRepo.record(db, { id: uuidv7(), organisationId, warehouseProjectId: project.id, connectionId, grantedBy: membershipId })) return;
+    if (!await warehouseConnectionRepo.record(db, { id: uuidv7(), organisationId: project.organisationId, warehouseProjectId: project.id, connectionId, grantedBy: by })) return;
     await recordEvent(db, ctx.request, ctx.correlationId, {
       event: 'warehouse_connection_kept', resource: { type: 'warehouse', id: project.id }, detail: { connection_id: connectionId },
       service: 'warehouse-provisioner',
     });
   });
-  return { kept: true };
+}
+
+/**
+ * A system just connected, for the organisation's Warehouse (ENG-680, ENG-685; Tommy, 20 December 2026). Run as the
+ * person who connected it, from the job connect-registry queued with the connection (ENG-686), so a Warehouse that was
+ * unavailable takes it once it is back. Connecting a system gives that person access; copying its records into shared
+ * storage needs its own authority: someone who may add data to the Warehouse (silo.manage) has it kept at once, in their
+ * name; anyone else leaves it awaiting approval, and nothing of it is copied until someone who may approves it.
+ */
+export async function keepSource(deps: WarehouseDeps, ctx: Context, connectionId: string): Promise<SourceOutcome> {
+  const membershipId = ctx.request.membershipId;
+  if (membershipId === undefined) return 'no_person';
+  const project = await writableWarehouse(deps, ctx);
+  if (project === undefined) return 'no_warehouse';
+  const pool = deps.databases.pool('control');
+  const kept = await inTransaction(pool, ctx.request, (db) =>
+    warehouseConnectionRepo.findByWarehouseProjectIdAndConnectionId(db, { organisationId: project.organisationId, warehouseProjectId: project.id, connectionId }),
+  { readOnly: true });
+  if (kept !== undefined) return 'kept';
+  if (await mayAddData(deps, ctx)) {
+    await grantSource(deps, ctx, project, connectionId, membershipId);
+    return 'kept';
+  }
+  await inTransaction(pool, ctx.request, async (db) => {
+    if (!await warehouseSourceRequestRepo.request(db, { id: uuidv7(), organisationId: project.organisationId, warehouseProjectId: project.id, connectionId, requestedBy: membershipId })) return;
+    await recordEvent(db, ctx.request, ctx.correlationId, {
+      event: 'warehouse_source_awaiting_approval', resource: { type: 'warehouse', id: project.id }, detail: { connection_id: connectionId },
+      service: 'warehouse-provisioner',
+    });
+  });
+  return 'awaiting_approval';
+}
+
+/**
+ * A system not yet kept, decided by someone who may add data to the Warehouse (ENG-685): approved, kept in their name;
+ * declined, nothing of it is copied. One pending or failed is kept the same way.
+ */
+export async function decideSource(deps: WarehouseDeps, ctx: Context, connectionId: string, approve: boolean): Promise<{ state: 'kept' | 'declined' }> {
+  const membershipId = ctx.request.membershipId;
+  if (membershipId === undefined) throw new AppError('forbidden', 'a person decides what the Warehouse copies', { code: 'warehouse.person_required' });
+  await demand(deps, ctx, 'silo.manage');
+  const project = await writableWarehouse(deps, ctx);
+  if (project === undefined) throw new AppError('not_found', 'this organisation has no Warehouse Silo still writes', { code: 'warehouse.not_found' });
+  const pool = deps.databases.pool('control');
+  const { kept, asked } = await inTransaction(pool, ctx.request, async (db) => {
+    const key = { organisationId: project.organisationId, warehouseProjectId: project.id, connectionId };
+    return { kept: await warehouseConnectionRepo.findByWarehouseProjectIdAndConnectionId(db, key), asked: await warehouseSourceRequestRepo.findByWarehouseProjectIdAndConnectionId(db, key) };
+  }, { readOnly: true });
+  if (kept !== undefined) {
+    if (!approve) throw new AppError('conflict', 'that system is already kept in the Warehouse', { code: 'warehouse.source_kept' });
+    return { state: 'kept' };
+  }
+  if (approve) await grantSource(deps, ctx, project, connectionId, membershipId);
+  await inTransaction(pool, ctx.request, async (db) => {
+    const now = new Date().toISOString();
+    const status = approve ? 'approved' as const : 'declined' as const;
+    if (asked !== undefined && asked.status === 'awaiting_approval') await warehouseSourceRequestRepo.update(db, asked.id, { status, decidedBy: membershipId, decidedAt: now });
+    else if (asked === undefined && !approve) {
+      await warehouseSourceRequestRepo.insert(db, {
+        id: uuidv7(), organisationId: project.organisationId, warehouseProjectId: project.id, connectionId, requestedBy: membershipId,
+        status, decidedBy: membershipId, decidedAt: now,
+      });
+    }
+    await recordEvent(db, ctx.request, ctx.correlationId, {
+      event: 'warehouse_source_decided', resource: { type: 'warehouse', id: project.id }, detail: { connection_id: connectionId, approved: approve },
+      service: 'warehouse-provisioner',
+    });
+  });
+  return { state: approve ? 'kept' : 'declined' };
+}
+
+/** The job connect-registry queues with each connection a person makes (ENG-686): run as that person, retried by its queue. */
+export function keepSourceJob(deps: WarehouseDeps): JobHandler {
+  return {
+    kind: KEEP_SOURCE_JOB,
+    // Its outcome shows on the Warehouse page; nobody is told of the job itself.
+    notify: false,
+    async run(run) {
+      const connectionId = (run.job.subject as Record<string, unknown> | null)?.['connectionId'];
+      if (typeof connectionId !== 'string') throw new AppError('validation', 'the job names no connection', { code: 'warehouse.job_subject' });
+      return { outcome: await keepSource(deps, run.ctx, connectionId) };
+    },
+  };
 }

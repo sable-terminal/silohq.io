@@ -35,6 +35,13 @@ export const warehouseConnectionRepo = {
     return rowCount === 1;
   },
 
+  /** A Warehouse's kept connections, with who granted each and when. */
+  async listForProject(db: Queryable, warehouseProjectId: string): Promise<WarehouseConnection[]> {
+    const { rows } = await db.query(
+      `select ${warehouseConnectionTable.select} from siloes.warehouse_connections where warehouse_project_id = $1 order by granted_at, id`, [warehouseProjectId]);
+    return rows as WarehouseConnection[];
+  },
+
   /** The connections a Warehouse's principal was granted read on (ENG-680). */
   async listConnectionIds(db: Queryable, warehouseProjectId: string): Promise<string[]> {
     const { rows } = await db.query(

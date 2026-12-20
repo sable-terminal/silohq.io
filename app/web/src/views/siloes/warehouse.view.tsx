@@ -25,6 +25,7 @@ import { DataTable } from '../../components/table.component.tsx';
 import { Time } from '../../components/time.component.tsx';
 import { useToast } from '../../components/toast.component.tsx';
 import { useMutation, useQuery } from '../../data/query.data.ts';
+import { useConnectionNames } from '../../hooks/connections.hook.ts';
 import { useDirectory } from '../../hooks/directory.hook.ts';
 import { useRefreshWhile } from '../../hooks/refresh.hook.ts';
 import { useVocabulary } from '../../hooks/vocabulary.hook.ts';
@@ -101,6 +102,57 @@ function CreateWarehouse() {
   );
 }
 
+const SOURCE: Record<Warehouse['sources'][number]['state'], { label: string; tone: 'ok' | 'info' | 'warn' | 'danger' | 'neutral'; words: string }> = {
+  kept: { label: 'Kept', tone: 'ok', words: 'copied' },
+  pending: { label: 'Pending', tone: 'info', words: 'not copied yet: the Warehouse has still to take it' },
+  awaiting_approval: { label: 'Awaiting approval', tone: 'warn', words: 'not copied until someone who may add data to the Warehouse approves it' },
+  declined: { label: 'Declined', tone: 'neutral', words: 'not copied: declined' },
+  failed: { label: 'Not kept', tone: 'danger', words: 'not copied: it was not added in time, so someone who may add data to the Warehouse keeps it here' },
+};
+
+/**
+ * The systems the Warehouse copies from (ENG-685, ENG-686): connecting a system gives a person access, and copying it
+ * into the Warehouse needs someone who may add data to it. Anything not kept means the copy is incomplete, and says so.
+ */
+function Sources({ w }: { w: Warehouse }) {
+  const say = useToast();
+  const people = useDirectory();
+  const connectionName = useConnectionNames();
+  const decide = useMutation('decideWarehouseSource', { invalidates: ['getWarehouse'] });
+  const missing = w.sources.filter((x) => x.state === 'pending' || x.state === 'awaiting_approval' || x.state === 'failed');
+  const run = (connectionId: string, approve: boolean) => void decide.run({ params: { connectionId }, body: { approve } })
+    .then((r) => r.ok && say(approve ? `${connectionName(connectionId)} is kept: its records are copied as Silo maps them` : `${connectionName(connectionId)} is not copied`));
+  return (
+    <Section title="Systems it copies">
+      {missing.length > 0 ? (
+        <Banner tone="warn" title="The copy is incomplete">
+          {plural(missing.length, 'system is', 'systems are')} not copied yet: {missing.map((x) => connectionName(x.connectionId)).join(', ')}.
+          What the Warehouse holds does not include {missing.length === 1 ? 'it' : 'them'} until {missing.length === 1 ? 'it is' : 'they are'} kept.
+        </Banner>
+      ) : null}
+      {decide.error !== undefined ? <ErrorMessage error={decide.error} /> : null}
+      {w.sources.length === 0 ? <EmptyNote>No systems yet: they are added as you connect them.</EmptyNote> : (
+        <DataTable label="Systems the Warehouse copies" rows={w.sources} rowKey={(x) => x.connectionId} columns={[
+          { id: 'system', header: 'System', primary: true, cell: (x) => connectionName(x.connectionId) },
+          { id: 'state', header: 'State', width: 'sm', cell: (x) => <Badge tone={SOURCE[x.state].tone}>{SOURCE[x.state].label}</Badge> },
+          { id: 'what', header: 'What it means', cell: (x) => SOURCE[x.state].words },
+          { id: 'by', header: 'By', width: 'sm', cell: (x) => (x.by === null ? '—' : people.nameOf(x.by)) },
+          { id: 'since', header: 'Since', width: 'sm', cell: (x) => <Time value={x.since} /> },
+          { id: 'act', header: '', width: 'sm', cell: (x) => (x.state === 'awaiting_approval' ? (
+            <div className={styles.row}>
+              <Button size="sm" variant="primary" pending={decide.pending} onClick={() => run(x.connectionId, true)}>Approve</Button>
+              <Button size="sm" pending={decide.pending} onClick={() => run(x.connectionId, false)}>Decline</Button>
+            </div>
+          ) : x.state === 'pending' || x.state === 'failed' || x.state === 'declined' ? (
+            <Button size="sm" pending={decide.pending} onClick={() => run(x.connectionId, true)}>Keep it</Button>
+          ) : null) },
+        ]} />
+      )}
+      <p className={styles.muted}>Approving copies the system into the Warehouse for: {w.purpose}. Kept for {plural(w.retentionDays, 'day')}.</p>
+    </Section>
+  );
+}
+
 /** What it copies, in words: the kinds of record, the first few by name, and that it follows Silo's map. */
 function copiesWords(w: Warehouse, name: (objectTypeId: string) => string): string {
   if (w.nominations.length === 0) return 'Nothing yet: it follows Silo\'s map as your systems are mapped';
@@ -172,6 +224,7 @@ function WarehouseBody({ w }: { w: Warehouse }) {
           </div>
         </Panel>
       ) : null}
+      {live ? <Sources w={w} /> : null}
       <Section title="Tables">
         {w.tables.length === 0 ? <EmptyNote>No tables yet.</EmptyNote> : (
           <DataTable label="Warehouse tables" rows={w.tables} rowKey={(t) => t.id} columns={[

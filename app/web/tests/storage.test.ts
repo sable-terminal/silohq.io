@@ -361,6 +361,11 @@ describe('Siloes, Files and the dashboard in a browser', { skip }, () => {
     assert.equal(await page.getByRole('button', { name: 'Export' }).count(), 0);
     assert.equal(await page.getByRole('button', { name: 'Hand over…' }).count(), 0);
     await shot(page, 'warehousing-data-silo');
+    // ENG-685, ENG-686: the systems it copies, each with its state; the copy says when it is incomplete.
+    const sources = page.getByRole('heading', { name: 'Systems it copies' });
+    await sources.scrollIntoViewIfNeeded();
+    await page.getByText('Approving copies the system into the Warehouse for: Supplier ratings over time.', { exact: false }).waitFor();
+    await shot(page, 'warehousing-sources');
     assert.deepEqual(problems, []);
   });
 });

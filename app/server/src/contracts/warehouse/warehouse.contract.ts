@@ -35,6 +35,8 @@ export const WAREHOUSE_EVENTS = [
   'warehouse_sql_access_revoked', 'warehouse_handed_over', 'warehouse_purged',
   // ENG-680: following the C.H.A.O.S map; a system kept when it is connected; a link table's standing changing.
   'warehouse_map_followed', 'warehouse_connection_kept', 'warehouse_link_standing_changed',
+  // ENG-685: a system awaiting approval before it is copied, and the decision.
+  'warehouse_source_awaiting_approval', 'warehouse_source_decided',
   // The Action ledger (48.4)
   'ledger_enabled', 'ledger_disabled', 'ledger_row_written', 'ledger_purged',
 ] as const;
@@ -111,6 +113,20 @@ export const warehouseView = z.object({
     origin: z.enum(['person', 'map']),
   })),
   tables: z.array(warehouseTableView),
+  /**
+   * The systems the Warehouse copies from or has been asked to (ENG-685, ENG-686): kept (it reads them), pending (the
+   * request to keep it is still to run, as when the Warehouse was unavailable), awaiting approval (connected by someone
+   * who may not add data to the Warehouse), declined, or failed (could not be kept; it may be kept by hand). Anything
+   * not kept means the copy is incomplete.
+   */
+  sources: z.array(z.object({
+    connectionId: z.uuid(),
+    state: z.enum(['kept', 'pending', 'awaiting_approval', 'declined', 'failed']),
+    /** When it reached this state. */
+    since: z.string(),
+    /** Who granted, asked for or decided it, where a person did. */
+    by: z.uuid().nullable(),
+  })),
   /** The Action ledger (48.2): off, or on with references only, or with values. */
   actionLedger: z.enum(['off', 'references', 'values']),
   createdAt: z.string(),
@@ -174,16 +190,20 @@ export const releaseWarehouse = defineContract({
   response: z.object({ revoked: z.int().min(0) }),
 });
 
+/** The background job that keeps a system just connected in the Warehouse, as the person who connected it (ENG-686). */
+export const KEEP_SOURCE_JOB = 'warehouse_keep_connection';
+
 /**
- * A system just connected, kept in the organisation's Warehouse (ENG-680; Tommy, 20 December 2026): its principal is
- * granted read on the connection in the authority of the person who connected it, recorded and audited; the Warehouse
- * then follows the map into its types. Kept: false where the organisation has no Warehouse Silo may write.
+ * A system not yet kept, decided by someone who may add data to the Warehouse (silo.manage; ENG-685): approved, the
+ * Warehouse's principal is granted read on it in their authority and the map is followed into it; declined, nothing of
+ * it is copied. A source pending or failed may be kept this way too.
  */
-export const keepWarehouseConnection = defineContract({
-  service: 'warehouse-provisioner', name: 'keepWarehouseConnection', method: 'POST', path: '/v1/warehouses/current/connections',
-  callers: ['connect-registry'], context: 'organisation', idempotency: 'none',
-  body: z.strictObject({ connectionId: z.uuid() }),
-  response: z.object({ kept: z.boolean() }),
+export const decideWarehouseSource = defineContract({
+  service: 'warehouse-provisioner', name: 'decideWarehouseSource', method: 'POST', path: '/v1/warehouses/current/sources/:connectionId/decision',
+  callers: ['gateway'], context: 'organisation', idempotency: 'none',
+  params: z.strictObject({ connectionId: z.uuid() }),
+  body: z.strictObject({ approve: z.boolean() }),
+  response: z.object({ state: z.enum(['kept', 'declined']) }),
 });
 
 /** Brings the tables level with the nominations and the active ontology version (spec 69.14). */

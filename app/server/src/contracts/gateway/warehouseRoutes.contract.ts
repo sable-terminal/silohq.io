@@ -27,6 +27,12 @@ export const retryWarehouseRoute = definePublicRoute({
   call: (input) => ({ params: input.params }), reply: (output) => output,
 });
 
+export const decideWarehouseSourceRoute = definePublicRoute({
+  name: 'decideWarehouseSource', method: 'POST', path: '/warehouses/current/sources/:connectionId/decision', session: 'complete', permission: manage,
+  params: w.decideWarehouseSource.params, body: w.decideWarehouseSource.body, response: w.decideWarehouseSource.response, forwards: w.decideWarehouseSource,
+  call: (input) => ({ params: input.params, body: input.body }), reply: (output) => output,
+});
+
 export const syncWarehouseRoute = definePublicRoute({
   name: 'syncWarehouse', method: 'POST', path: '/warehouses/:warehouseId/syncs', session: 'complete', permission: manage,
   params: w.syncWarehouse.params, body: w.syncWarehouse.body, response: w.syncWarehouse.response, status: 202, forwards: w.syncWarehouse,
@@ -79,6 +85,6 @@ export const setActionLedgerRoute = definePublicRoute({
 });
 
 export const WAREHOUSE_ROUTES = [
-  createWarehouseRoute, getWarehouseRoute, retryWarehouseRoute, syncWarehouseRoute, reconcileWarehouseRoute, grantWarehouseSqlAccessRoute,
+  createWarehouseRoute, getWarehouseRoute, retryWarehouseRoute, decideWarehouseSourceRoute, syncWarehouseRoute, reconcileWarehouseRoute, grantWarehouseSqlAccessRoute,
   revokeWarehouseSqlAccessRoute, listWarehouseSqlGrantsRoute, handOverWarehouseRoute, exportWarehouseRoute, setActionLedgerRoute,
 ] as const;

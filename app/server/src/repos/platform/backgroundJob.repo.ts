@@ -106,6 +106,14 @@ export const backgroundJobRepo = {
     return (rowCount ?? 0) > 0;
   },
 
+  /** The latest job of a kind for each record its subject names, newest first (a Warehouse's sources still to keep). */
+  async latestOfKind(db: Queryable, kind: string, key: string, limit: number): Promise<BackgroundJob[]> {
+    const { rows } = await db.query(
+      `select distinct on (subject ->> $2) ${backgroundJobTable.select} from platform.background_jobs
+        where kind = $1 and subject ? $2 order by subject ->> $2, queued_at desc, id desc limit $3`, [kind, key, limit]);
+    return rows as BackgroundJob[];
+  },
+
   /** Whether the session a job was asked in is still live: not revoked, not past its expiry (iam.session_live). */
   async sessionLive(db: Queryable, sessionId: string): Promise<boolean> {
     const { rows } = await db.query('select iam.session_live($1) as live', [sessionId]);

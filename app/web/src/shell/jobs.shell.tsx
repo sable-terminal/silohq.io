@@ -46,6 +46,8 @@ const KINDS: Record<string, { what: string; place?: (j: Job) => string | undefin
   ontology_types: { what: 'Making a system\u2019s object types', place: (j) => connectionPlace(j.subject['connectionId']) },
   text_findings: { what: 'Reading what a system\u2019s text holds', place: (j) => connectionPlace(j.subject['connectionId']) },
   text_finding_keep: { what: 'Keeping a table found in a system\u2019s text', place: (j) => connectionPlace(j.subject['connectionId']) },
+  // ENG-686: a system just connected, offered to the organisation's Warehouse.
+  warehouse_keep_connection: { what: 'Adding a system you connected to the Warehouse', place: () => '/siloes/warehouse/' },
   schema_inference: { what: 'Working out what a test connection holds', place: (j) => connectionPlace(j.subject['connectionId']) },
   conformance_run: { what: 'Testing a connection', place: (j) => (typeof j.subject['connectionId'] === 'string'
     ? hrefWith('/connect/connections/', { connection: j.subject['connectionId'], tab: 'tests', run: typeof j.subject['runId'] === 'string' ? j.subject['runId'] : undefined }) : undefined) },
