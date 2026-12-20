@@ -266,22 +266,48 @@ against a real instance; no row is tested yet.
     amendment before sovereign storage is enabled; ENG-593 already stores the sovereign Warehouse on
     site, which needs reconciling.
 
-## 7. Open questions for Tommy
+## 7. Decisions, 20 December 2026
 
-1. **The blanket price per TB** (decided 20 December). Still open:
-   - Does it cover every byte Silo holds for an organisation (Warehouse on BigQuery or a Data Silo,
-     Capture, Import, the Object Index), or only warehouse storage?
-   - Is warehouse compute inside the per-TB price, or priced apart within Managed Capacity?
-   - The figure itself.
-2. **BigQuery** (decided 20 December): it stays as a permanent option for organisations that want it,
-   beside the Data Silo and their own warehouse. All warehousing is optional.
-3. **Names in the interface.** The product already calls Capture and Import "Siloes" and has "the
-   Warehouse". Does "Data Silo" replace "Warehouse" everywhere customers see it?
-4. **Doris's AI functions.** Keep them off, so every model call goes through Silo's gateway?
-   (Recommended.)
-5. **Encryption between Doris's own nodes.** The open-source build has no complete TLS runtime between
-   its nodes. Choose between an encrypted network underneath (for example the cluster network's own
-   encryption on Kubernetes, or WireGuard on site) and writing a TLS module against Doris's TLS framework.
-   The first is recommended: it is far less code, and it covers every protocol at once.
-6. **Reporting the time-travel behaviour to Apache Doris.** A public issue on their GitHub would name
-   no customer and no Silo design, but it is outward-facing, so it waits for your word.
+Tommy answered the open questions the same day.
+
+1. **Price.**
+   - A per-TB price applies only to storage in a **Silo-managed Data Silo**. Compute is priced
+     separately.
+   - The internal planning figure is **£25–£30 per TB-month**, prorated by average daily use. £50 was
+     dropped as set before any measurement. Against the earlier £20 per TB-month cost assumption, £25
+     gives a 20% storage margin and £30 gives 33%. That holds only if £20 really covers storage,
+     backups and replication.
+   - The managed package includes a storage allowance.
+   - The billable unit is stored table data after compression, before Silo's own replicas and backups.
+     Standard replicas and backups are inside the rate, and their cost is measured internally.
+   - Managed BigQuery keeps its existing basis (74.1). Customer-hosted Data Silos and the organisation's
+     own warehouse carry no Silo storage fee.
+   - First contracts quote an **annual Data Silo package with agreed storage and compute capacity**. The
+     per-TB figure stays internal until the load test gives a real cost and a meter Silo trusts.
+   - ENG-671 stays blocked until spec 74.1 is amended for this rate and a representative Doris load has
+     confirmed the economics.
+   - The first load must show two things: whether compressed table bytes can be measured reliably, and
+     what a retained TB costs once backups and replication are counted.
+2. **Encryption.**
+   - Traffic between Doris nodes runs over an encrypted network.
+   - TLS between Silo and Doris.
+   - Encryption at rest for data, metadata, local disks and backups.
+   - Before a deployment is called ready, a test shows that all node traffic takes the encrypted path,
+     and that no node can fall back to a plaintext route.
+3. **Names.**
+   - Customers see *Data Silo* wherever the native warehouse appears.
+   - The screen where they choose is titled **Warehousing**, with the choices **Data Silo**,
+     **Silo-managed BigQuery** and **Your own warehouse**.
+   - Internal service and API names stay as they are.
+4. **Doris's AI functions stay disabled.** Model calls go through Silo's gateway, so policy, budgets and
+   audit apply. A test shows that SQL sent through Silo cannot reach a model by another route.
+5. **Time travel.**
+   - Report it upstream: a minimal reproduction on 4.2.0 with synthetic rows, the exact SQL, and the
+     expected and actual results, with nothing about Silo or customers.
+   - In Silo, a point-in-time query on a native Doris table is rejected explicitly.
+   - Point-in-time queries are enabled on Iceberg tables only once an integration test proves the right
+     snapshot comes back.
+   - Related upstream work: time travel for internal tables in the separated mode (#65422, PR #65431, both
+     open), and TLS on internal paths (PR #68054, open).
+
+**Next milestone:** Doris with storage separated from compute, and the Data Silo backend.
