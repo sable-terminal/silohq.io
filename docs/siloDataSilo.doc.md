@@ -100,6 +100,56 @@ and the figure (section 7).
   - data sharing between accounts.
   - Its row-level change stream ("Table Stream") is documented as *Coming Soon (Preview)*.
 
+### On a running instance, 20 December 2026 (ENG-669)
+
+Doris 4.2.0 ran colocated on the laptop:
+- one frontend and one backend from the official arm64 images;
+- in its own Docker project, network and volumes, with ports on localhost only;
+- memory capped at 2.5 GiB for the frontend and 4 GiB for the backend.
+
+Silo's test environment and the 4000 and 4100 Silos were not running. Silo's client was `mysql2` 3.27.0
+(MIT). The probes are in the trial's scratch folder; the results:
+
+- **It reports** `doris-4.2.0-rc06` (build 2eed2654d, AArch64, built 10 December 2026). The images take
+  15.4 GB on disk unpacked (frontend 4.25 GB, backend 11.1 GB).
+- **The defaults don't fit a small host.**
+  - The frontend's default Java heap is 8 GiB, set for both minimum and maximum, so it is lowered by
+    configuration.
+  - The backend refuses to start unless `vm.max_map_count` is at least 2,000,000, swap is off and the
+    open-file limit is high. The trial used the image's skip switch; real installs must set all three.
+  - The start scripts write to the configuration files, so those files must be mounted writable.
+- **Works, as the documentation says:**
+  - Unique Key merge-on-write tables, upsert by key, MERGE INTO;
+  - window functions and recursive CTEs (with explicit casts where the two halves' types differ);
+  - VARIANT paths in GROUP BY, and JSON arrays exploded with LATERAL VIEW;
+  - BEGIN … ROLLBACK, which discards the insert, and DELETE;
+  - async materialised views, which the planner picks for a matching query on its own;
+  - CREATE JOB;
+  - row policies and per-table privileges for an ordinary user: the policy hid its row, and a table not
+    granted was refused. Row policies cannot be placed on the system user.
+  - The audit log fills `__internal_schema.audit_log` once its loader runs (51 rows after a few minutes).
+- **QUALIFY works**, though the documentation did not show it. **PIVOT is a syntax error.**
+- **Time travel on Doris's own tables is silently ignored.** This is a wrong answer that looks right.
+  - `FOR TIME AS OF` with an instant between two writes, and `FOR VERSION AS OF 1`, both returned the
+    table as it is now, with no error.
+  - So Silo must never send a time-travel clause to Doris's own tables. Any direct SQL access needs a SQL
+    block rule against it on internal tables.
+  - Time travel is offered only on Iceberg tables, where it is real.
+- **Python UDFs** need a conda or venv Python environment on every backend, and the image has none.
+  With the setting on and no environment, the backend exits at start. CREATE FUNCTION succeeds even
+  while the feature is off; calls then fail.
+- **Encryption.** The backend's build line lists `-TDE` and `-TLS`. Doris's TLS page says the open-source
+  package has the TLS framework but "does not include a complete TLS runtime implementation for every
+  protocol".
+  - Client connections to the frontend can use SSL (`enable_ssl`).
+  - Traffic between Doris's own nodes needs an encrypted network underneath (for example the cluster
+    network's own encryption) or a TLS module.
+  - Data at rest relies on the object store's and the disks' encryption.
+  - This is a design point for WH-08 and for the defence build, not a detail.
+- **Storage figures**: `information_schema.tables` and `SHOW DATA` still showed 0 bytes and 0 rows ten
+  minutes after the writes, on these tiny tables. Which figure metering uses, and how fresh it is, is
+  measured with a real load in phase 4.
+
 ## 3. Proposed architecture
 
 - **Tenancy.**
@@ -140,33 +190,35 @@ and the figure (section 7).
 
 ## 4. Snowflake parity matrix (first draft)
 
-Each row's *Doris 4.x* column states what Doris's documentation says. *Silo's part* is what Silo builds
-for the row. No row is tested yet.
+Each row's *Doris 4.x* column states what Doris's documentation says, corrected where the running
+instance disagreed. *Silo's part* is what Silo builds for the row. A row probed on 20 December has
+worked once by hand on the trial instance. It is *tested* only once an automated test runs it
+against a real instance; no row is tested yet.
 
 | # | Snowflake capability | Doris 4.x | Silo's part | Tested |
 |---|---|---|---|---|
 | 1 | Separate storage and compute; virtual warehouses | Compute groups in the separated mode | Provision compute groups per organisation and size | no |
 | 2 | Auto-suspend and resume; multi-cluster scaling | Not documented | The compute lifecycle above | no |
 | 3 | Workload isolation; resource monitors | Workload groups and workload policies (limits) | Budgets, alerts and spend caps in metering and billing | no |
-| 4 | Joins, windows, CTEs (recursive), MERGE, transactions | Documented, including recursive CTEs, MERGE on Unique Key and Iceberg tables, BEGIN/COMMIT/ROLLBACK | — | no |
-| 5 | QUALIFY, PIVOT/UNPIVOT | Not found | The SQL builder rewrites them (window subquery; conditional aggregation) or says they are unsupported | no |
-| 6 | VARIANT, ARRAY, OBJECT, FLATTEN | VARIANT, ARRAY, MAP, STRUCT, JSON; table functions (explode, json_each); 4.2 joins and windows on VARIANT | — | no |
-| 7 | Time travel | Lake tables only (FOR VERSION/TIME AS OF) | Customer tables as Iceberg, if measurement confirms | no |
+| 4 | Joins, windows, CTEs (recursive), MERGE, transactions | Recursive CTEs, MERGE on Unique Key and Iceberg tables, BEGIN/COMMIT/ROLLBACK | — | probed 20 Dec: window, recursive CTE, MERGE, rollback worked |
+| 5 | QUALIFY, PIVOT/UNPIVOT | QUALIFY works (not in the docs); PIVOT is a syntax error | The SQL builder rewrites PIVOT and UNPIVOT (conditional aggregation) or says they are unsupported | probed 20 Dec |
+| 6 | VARIANT, ARRAY, OBJECT, FLATTEN | VARIANT, ARRAY, MAP, STRUCT, JSON; table functions (explode, json_each); 4.2 joins and windows on VARIANT | — | probed 20 Dec: VARIANT path in GROUP BY, LATERAL VIEW explode |
+| 7 | Time travel | Lake tables only. On Doris's own tables the clause is accepted and silently ignored | Customer tables as Iceberg; Silo never sends the clause to internal tables; block rule for direct SQL | probed 20 Dec: internal tables return current data |
 | 8 | Zero-copy clone | Iceberg branches and tags | Clone exposed as a branch or tag | no |
 | 9 | Fail-safe | None | Backups (BACKUP SNAPSHOT to a repository), retained and disclosed | no |
 | 10 | Streams (table change data) | Table Stream in preview only | Silo records the changes it writes (it already keeps history and change ledgers); Doris streams once GA | no |
-| 11 | Tasks | CREATE JOB scheduler | Or Silo's schedules, for governance | no |
-| 12 | Materialised views; dynamic tables | Async MVs with transparent rewrite and partition-incremental refresh; sync MVs | — | no |
+| 11 | Tasks | CREATE JOB scheduler | Or Silo's schedules, for governance | probed 20 Dec: create and drop |
+| 12 | Materialised views; dynamic tables | Async MVs with transparent rewrite and partition-incremental refresh; sync MVs | — | probed 20 Dec: async MV built, chosen by the planner |
 | 13 | Stages, COPY INTO, Snowpipe | Stream Load, S3 and broker loads, S3 table function, Routine Load (Kafka), group commit | Import and the loaders feed it; a load screen for customers | no |
 | 14 | External and Iceberg tables | Catalogs: Iceberg (REST, HMS, Glue, S3 Tables, JDBC, DLF, Hadoop), Hive, Paimon, Hudi (read), JDBC, Lance | — | no |
-| 15 | UDFs, UDTFs, stored procedures | Java UDF/UDAF/UDTF; Python UDF (4.2); no stored procedures | Procedures as Silo pipelines and Actions | no |
-| 16 | Row access policies | CREATE ROW POLICY | Silo's policy compiled into its queries; engine policies for direct SQL | no |
+| 15 | UDFs, UDTFs, stored procedures | Java UDF/UDAF/UDTF; Python UDF (4.2, needs a conda or venv environment on every backend); no stored procedures | Procedures as Silo pipelines and Actions; a Python environment in Silo's images | probed 20 Dec: Python UDF needs the environment |
+| 16 | Row access policies | CREATE ROW POLICY (not on the system user) | Silo's policy compiled into its queries; engine policies for direct SQL | probed 20 Dec: policy and privileges held for an ordinary user |
 | 17 | Masking policies | Masking functions; column masks only through Ranger | Masks in Silo's queries; Ranger or views for direct SQL | no |
 | 18 | Roles, SSO | Users, roles, privileges; LDAP; pluggable authentication | Silo identities mapped to Doris roles | no |
-| 19 | Customer-managed keys | Object store encryption only | A storage vault and bucket key per organisation | no |
+| 19 | Customer-managed keys; encryption in transit | Object store encryption only; open-source build lists -TDE and -TLS (client SSL only) | A storage vault and bucket key per organisation; an encrypted network between Doris nodes, or a TLS module | build line read 20 Dec |
 | 20 | Data sharing | None | Sharing between organisations (grants on views; Iceberg read access) | no |
 | 21 | Replication and failover | Cross-cluster replication | Recovery design and exercises | no |
-| 22 | Query history and profile | `__internal_schema.audit_log`; query profile | Shown in Silo, alongside Silo's own audit | no |
+| 22 | Query history and profile | `__internal_schema.audit_log`; query profile | Shown in Silo, alongside Silo's own audit | probed 20 Dec: audit log filled |
 | 23 | Drivers, SQL API | MySQL protocol (JDBC, ODBC, any MySQL driver), Arrow Flight SQL, HTTP | Direct access only under Silo's policy (WH-06) | no |
 | 24 | Search optimisation, clustering | Inverted, bloom filter and n-gram indexes; partitions, buckets, cluster keys | — | no |
 | 25 | Geospatial | ST_ functions (a smaller set) | Gaps listed after testing | no |
@@ -227,3 +279,9 @@ for the row. No row is tested yet.
    Warehouse". Does "Data Silo" replace "Warehouse" everywhere customers see it?
 4. **Doris's AI functions.** Keep them off, so every model call goes through Silo's gateway?
    (Recommended.)
+5. **Encryption between Doris's own nodes.** The open-source build has no complete TLS runtime between
+   its nodes. Choose between an encrypted network underneath (for example the cluster network's own
+   encryption on Kubernetes, or WireGuard on site) and writing a TLS module against Doris's TLS framework.
+   The first is recommended: it is far less code, and it covers every protocol at once.
+6. **Reporting the time-travel behaviour to Apache Doris.** A public issue on their GitHub would name
+   no customer and no Silo design, but it is outward-facing, so it waits for your word.
