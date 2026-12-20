@@ -21,6 +21,7 @@ const NOT_FETCHED: Record<string, string> = {
   registerSpatialPlan: 'background work (4 Dec 2026): the web client asks through startSpatialPlanRegistration and follows the job; API clients keep the answer in the request',
   registerAssetModel: 'background work (4 Dec 2026): the web client asks through startAssetModelRegistration and follows the job; API clients keep the answer in the request',
   exportToFiles: 'background work (4 Dec 2026): the web client asks through startExportToFiles and follows the job; API clients keep the answer in the request',
+  deriveAndApplyOntology: 'background work (ENG-657, 19 Dec 2026): the web client makes types through startDeriveAndApplyOntology and follows the job; API clients keep the answer in the request',
   runNamedPlan: 'D425: plans in the model\'s names come from an API client\'s code and AI agents (the MCP server\'s query tool, the SDK); no page writes one',
   createSkill: 'Work (8 Dec 2026): in the web client Silo writes a skill from a description (draftSkill) and people change it by asking; a skill written in full comes from API clients',
   readObjectChanges: 'D426: an object\'s page reads its one history (readObjectHistory), which gathers these changes; API clients may read them alone',
