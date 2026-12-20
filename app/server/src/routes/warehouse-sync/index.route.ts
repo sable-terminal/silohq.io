@@ -7,11 +7,11 @@ import { syncController } from '../../controllers/warehouse-sync/sync.controller
 import type { BigQueryAdapter } from '../../infra/bigquery.infra.ts';
 import { route } from '../../infra/http.infra.ts';
 import { defineService } from '../../infra/service.infra.ts';
-import type { DorisAdapter } from '../../infra/doris.infra.ts';
+import type { DataSiloEngine } from '../../infra/doris.infra.ts';
 import { warehouseBigQueryFrom, warehouseDataSiloFrom } from '../../services/warehouse-schema/warehouse.service.ts';
 import { scheduledSyncWorker } from '../../workers/warehouse-sync/scheduled.worker.ts';
 
-export function createWarehouseSyncService(options: { bigQuery?: BigQueryAdapter; dataSilo?: DorisAdapter; schedule?: boolean } = {}) {
+export function createWarehouseSyncService(options: { bigQuery?: BigQueryAdapter; dataSilo?: DataSiloEngine; schedule?: boolean } = {}) {
   return defineService({
     name: 'warehouse-sync',
     needs: { postgres: ['control'] },

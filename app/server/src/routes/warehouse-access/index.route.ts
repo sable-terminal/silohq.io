@@ -9,11 +9,11 @@ import type { BigQueryAdapter } from '../../infra/bigquery.infra.ts';
 import { route } from '../../infra/http.infra.ts';
 import { createObjectStore, type ObjectStore } from '../../infra/objectStorage.infra.ts';
 import { defineService } from '../../infra/service.infra.ts';
-import type { DorisAdapter } from '../../infra/doris.infra.ts';
+import type { DataSiloEngine } from '../../infra/doris.infra.ts';
 import { warehouseBigQueryFrom, warehouseDataSiloFrom } from '../../services/warehouse-schema/warehouse.service.ts';
 import { markingsWorker } from '../../workers/warehouse-access/markings.worker.ts';
 
-export function createWarehouseAccessService(options: { bigQuery?: BigQueryAdapter; dataSilo?: DorisAdapter; store?: ObjectStore; filesBucket?: string; schedule?: boolean } = {}) {
+export function createWarehouseAccessService(options: { bigQuery?: BigQueryAdapter; dataSilo?: DataSiloEngine; store?: ObjectStore; filesBucket?: string; schedule?: boolean } = {}) {
   return defineService({
     name: 'warehouse-access',
     needs: { postgres: ['control'] },

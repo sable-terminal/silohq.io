@@ -35,6 +35,7 @@ import { buildExport, gatewayAt, launch, open, shot, signIn, skip } from './brow
 const DATA_SILO = {
   DATA_SILO_HOST: '127.0.0.1', DATA_SILO_PORT: '1', DATA_SILO_USER: 'root', DATA_SILO_VAULT_ENDPOINT: 'http://127.0.0.1:1',
   DATA_SILO_VAULT_BUCKET: 'silo-test-data-silo', DATA_SILO_VAULT_ACCESS_KEY: 'local', DATA_SILO_VAULT_SECRET_KEY: 'local',
+  DATA_SILO_USER_KEY: 'local-only-key-for-the-data-silo-users-0001',
 };
 
 /** A memory store that signs no reads. */

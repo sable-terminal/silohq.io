@@ -6,11 +6,11 @@ import { reconcileController } from '../../controllers/warehouse-reconcile/recon
 import type { BigQueryAdapter } from '../../infra/bigquery.infra.ts';
 import { route } from '../../infra/http.infra.ts';
 import { defineService } from '../../infra/service.infra.ts';
-import type { DorisAdapter } from '../../infra/doris.infra.ts';
+import type { DataSiloEngine } from '../../infra/doris.infra.ts';
 import { warehouseBigQueryFrom, warehouseDataSiloFrom } from '../../services/warehouse-schema/warehouse.service.ts';
 import { scheduledReconcileWorker } from '../../workers/warehouse-reconcile/scheduled.worker.ts';
 
-export function createWarehouseReconcileService(options: { bigQuery?: BigQueryAdapter; dataSilo?: DorisAdapter; schedule?: boolean } = {}) {
+export function createWarehouseReconcileService(options: { bigQuery?: BigQueryAdapter; dataSilo?: DataSiloEngine; schedule?: boolean } = {}) {
   return defineService({
     name: 'warehouse-reconcile',
     needs: { postgres: ['control'] },

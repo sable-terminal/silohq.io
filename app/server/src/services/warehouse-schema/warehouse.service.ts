@@ -17,7 +17,7 @@ import type { WarehouseConfig } from '../../config/warehouse.config.ts';
 import type { Config } from '../../config/index.config.ts';
 import type { ServiceName } from '../../config/service.config.ts';
 import { createBigQueryAdapter, type BigQueryAdapter, type DatasetRef, type JobLabels, type TableInfo } from '../../infra/bigquery.infra.ts';
-import { createDorisAdapter, type DorisAdapter } from '../../infra/doris.infra.ts';
+import { createDataSiloEngine, type DataSiloEngine } from '../../infra/doris.infra.ts';
 import type { HandlerContext } from '../../infra/http.infra.ts';
 import type { Logger } from '../../infra/logger.infra.ts';
 import { inTransaction, type Databases, type Queryable, type RequestContext } from '../../infra/postgres.infra.ts';
@@ -37,7 +37,7 @@ export interface WarehouseDeps {
   /** Silo's BigQuery; undefined on a cell without it, where only a Warehouse kept in the organisation's own store is made (D326). */
   bigQuery: BigQueryAdapter | undefined;
   /** The cell's Data Silo engine (ENG-670); undefined where the cell offers no Data Silo. */
-  dataSilo?: DorisAdapter | undefined;
+  dataSilo?: DataSiloEngine | undefined;
   config: WarehouseConfig;
 }
 
@@ -60,7 +60,7 @@ export const datasetOf = (project: Pick<WarehouseProject, 'gcpProjectId' | 'data
 };
 
 /** The cell's Data Silo engine, which a Warehouse kept in a Data Silo needs; refused where the cell has none. */
-export function dataSiloOf(deps: Pick<WarehouseDeps, 'dataSilo'>): DorisAdapter {
+export function dataSiloOf(deps: Pick<WarehouseDeps, 'dataSilo'>): DataSiloEngine {
   if (deps.dataSilo === undefined) {
     throw new AppError('configuration', 'a Data Silo needs the cell\'s Data Silo engine (DATA_SILO_HOST)', { code: 'config.data_silo_missing' });
   }
@@ -193,10 +193,11 @@ export function warehouseBigQueryFrom(config: Config): BigQueryAdapter | undefin
 }
 
 /** The cell's Data Silo engine for a Warehouse service, where the cell offers a Data Silo (ENG-670). */
-export function warehouseDataSiloFrom(config: Config): DorisAdapter | undefined {
+export function warehouseDataSiloFrom(config: Config): DataSiloEngine | undefined {
   const c = config.dataSilo;
-  return c === undefined ? undefined : createDorisAdapter({
+  return c === undefined ? undefined : createDataSiloEngine({
     host: c.host, port: c.port, user: c.user, password: c.password, tls: c.tlsCa === undefined ? undefined : { ca: c.tlsCa },
+    userKey: c.userKey, computeGroup: c.computeGroup,
   });
 }
 

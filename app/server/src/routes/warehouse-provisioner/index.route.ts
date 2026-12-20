@@ -6,10 +6,10 @@ import { warehouseController } from '../../controllers/warehouse-provisioner/war
 import { cellLocation, type BigQueryAdapter } from '../../infra/bigquery.infra.ts';
 import { route } from '../../infra/http.infra.ts';
 import { defineService } from '../../infra/service.infra.ts';
-import type { DorisAdapter } from '../../infra/doris.infra.ts';
+import type { DataSiloEngine } from '../../infra/doris.infra.ts';
 import { warehouseBigQueryFrom, warehouseDataSiloFrom } from '../../services/warehouse-schema/warehouse.service.ts';
 
-export function createWarehouseProvisionerService(options: { bigQuery?: BigQueryAdapter; dataSilo?: DorisAdapter } = {}) {
+export function createWarehouseProvisionerService(options: { bigQuery?: BigQueryAdapter; dataSilo?: DataSiloEngine } = {}) {
   return defineService({
     name: 'warehouse-provisioner',
     // redis-data: the idempotency keys of "Create warehouse".
@@ -25,6 +25,9 @@ export function createWarehouseProvisionerService(options: { bigQuery?: BigQuery
           endpoint: deps.config.dataSilo.vaultEndpoint, region: deps.config.dataSilo.vaultRegion, bucket: deps.config.dataSilo.vaultBucket,
           provider: deps.config.dataSilo.vaultProvider, pathStyle: deps.config.dataSilo.vaultPathStyle,
           accessKey: deps.config.dataSilo.vaultAccessKey, secretKey: deps.config.dataSilo.vaultSecretKey,
+        },
+        dataSiloLimits: deps.config.dataSilo === undefined ? undefined : {
+          cpuPercent: deps.config.dataSilo.organisationCpuPercent, memoryPercent: deps.config.dataSilo.organisationMemoryPercent,
         },
       });
       return {

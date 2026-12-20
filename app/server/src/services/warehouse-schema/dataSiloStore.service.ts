@@ -20,11 +20,12 @@
 //
 // Values are record values in flight: never logged, never in an error.
 
-import type { DorisAdapter } from '../../infra/doris.infra.ts';
+import type { DataSiloEngine, DorisAdapter } from '../../infra/doris.infra.ts';
 import { AppError, isAppError } from '../../utils/errors.util.ts';
 import {
-  addColumns, aggregateCurrent, alterGuard, changesAfter, changesBetween, clearLedgerValues, columnTypeOf, countHistoryBefore, countRows, createGuard, createTable,
-  ENGINE_GUARDS,
+  addColumns, aggregateCurrent, alterGuard, alterWorkloadGroup, changesAfter, changesBetween, clearLedgerValues, columnTypeOf, countHistoryBefore, countRows,
+  createGuard, createTable, createUser, createWorkloadGroup, dropUser, dropWorkloadGroup, ENGINE_GUARDS, grantComputeGroup, grantDatabase, grantVault,
+  grantWorkloadGroup, setDefaultWorkloadGroup, setUserPassword,
   deleteHistoryBefore, dropColumns, dropTable, insertRows, listTables, mergeCurrent, mergeLedger, presentKeys, readAsOfCurrent, readCurrent,
   showCreateTable, tableColumns, truncateTable, type DorisRef,
 } from './generator/doris.generator.ts';
@@ -111,6 +112,39 @@ export async function ensureEngineGuards(doris: DorisAdapter): Promise<void> {
       await doris.run(alterGuard(guard));
     }
   }
+}
+
+// ----------------------------------------------------------------------------- an organisation's access
+
+/** Each organisation's share of the compute group (ENG-676). */
+export interface OrganisationLimits {
+  cpuPercent: number;
+  memoryPercent: number;
+}
+
+/**
+ * The organisation's own engine user (ENG-676), named as its database: everything in that database and
+ * nothing outside it, its own vault, the cell's compute group, and a workload group of its own as its
+ * default. Made by the administrator, kept current when run again (its password, its limits).
+ */
+export async function ensureOrganisationAccess(engine: DataSiloEngine, ref: DataSiloRef, limits: OrganisationLimits): Promise<void> {
+  const admin = engine.admin;
+  const user = ref.database;
+  await admin.run(createUser(user, engine.passwordOf(user)));
+  await admin.run(setUserPassword(user, engine.passwordOf(user)));
+  await admin.run(grantDatabase(user, ref));
+  await admin.run(grantVault(user, ref.vault));
+  await admin.run(grantComputeGroup(user, engine.computeGroup));
+  await admin.run(createWorkloadGroup(user, engine.computeGroup, limits));
+  await admin.run(alterWorkloadGroup(user, engine.computeGroup, limits));
+  await admin.run(grantWorkloadGroup(user, user));
+  await admin.run(setDefaultWorkloadGroup(user, user));
+}
+
+/** The organisation's user and workload group, gone (its purge, after its database). */
+export async function removeOrganisationAccess(engine: DataSiloEngine, ref: DorisRef): Promise<void> {
+  await engine.admin.run(dropUser(ref.database));
+  await engine.admin.run(dropWorkloadGroup(ref.database, engine.computeGroup));
 }
 
 // ----------------------------------------------------------------------------- the store

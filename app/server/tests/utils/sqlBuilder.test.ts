@@ -52,6 +52,7 @@ describe('sql builder', () => {
       text: "create database `org_1` properties ('storage_vault_name' = 'ds_0a1b', 's3.endpoint' = 'https://storage.example:443/x')", values: [],
     });
     assert.doesNotThrow(() => literal('AbC/12+xyz=='), 'a base64 credential');
+    assert.doesNotThrow(() => literal('50%'), 'a limit');
     for (const bad of ["x' or '1'='1", 'a"b', 'a\\b', 'a b', 'a;b', 'a\nb', '', 'x'.repeat(1025), 'a`b', 'a)b']) {
       assert.throws(() => literal(bad), /letters, digits/, JSON.stringify(bad));
     }

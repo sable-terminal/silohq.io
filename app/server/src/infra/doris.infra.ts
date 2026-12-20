@@ -20,6 +20,7 @@
 // - Retries only where the statement was never sent (the connection was refused).
 // - Errors: an engine message never leaves this file (it can quote a value), only a code.
 
+import { createHmac } from 'node:crypto';
 import mysql, { type Pool, type ResultSetHeader, type RowDataPacket } from 'mysql2/promise';
 import { AppError, isAppError } from '../utils/errors.util.ts';
 import { retry } from '../utils/retry.util.ts';
@@ -141,6 +142,74 @@ export function createDorisAdapter(options: DorisAdapterOptions): DorisAdapter {
     },
     async close() {
       await pool.end();
+    },
+  };
+}
+
+// ----------------------------------------------------------------------------- the engine, per organisation
+
+/**
+ * The cell's Data Silo engine (ENG-676): its administrator, which only provisions (the engine's guards,
+ * vaults, databases, users, purge), and each organisation's own user, which every Warehouse operation
+ * for that organisation runs as. The engine itself then keeps one organisation out of another's
+ * database and vault, whatever Silo sends.
+ *
+ * An organisation's password is derived from the cell's secret and the user's name, never stored, so
+ * the provisioner and every Warehouse service arrive at the same one. It reaches the engine only when
+ * the user is made, as a literal the engine masks in its logs (checked on 4.2.0, 20 December 2026).
+ */
+export interface DataSiloEngine {
+  readonly admin: DorisAdapter;
+  /** The compute group the cell's Data Silos run on. */
+  readonly computeGroup: string;
+  /** The organisation's own connection, as its user (named as its database). */
+  forOrganisation(user: string): DorisAdapter;
+  /** The password the organisation's user is made with. */
+  passwordOf(user: string): string;
+  close(): Promise<void>;
+}
+
+export interface DataSiloEngineOptions extends Omit<DorisAdapterOptions, 'connections'> {
+  /** The cell's secret the organisations' passwords are derived from. */
+  userKey: string;
+  computeGroup: string;
+  /** Organisations whose connections are kept open at once; the least recently used closes past it. */
+  openOrganisations?: number;
+}
+
+/** An organisation user's password: 32 characters of base64url, from the cell's secret. */
+export function derivedPassword(userKey: string, user: string): string {
+  return createHmac('sha256', userKey).update(`data-silo-user:${user}`).digest('base64url').slice(0, 32);
+}
+
+export function createDataSiloEngine(options: DataSiloEngineOptions): DataSiloEngine {
+  const { userKey, computeGroup, openOrganisations = 64, ...connection } = options;
+  const admin = createDorisAdapter({ ...connection, connections: 4 });
+  const open = new Map<string, DorisAdapter>();
+  return {
+    admin,
+    computeGroup,
+    forOrganisation(user) {
+      const had = open.get(user);
+      if (had !== undefined) {
+        // Most recently used last.
+        open.delete(user);
+        open.set(user, had);
+        return had;
+      }
+      const made = createDorisAdapter({ ...connection, user, password: derivedPassword(userKey, user), connections: 4 });
+      open.set(user, made);
+      if (open.size > openOrganisations) {
+        const [oldest, adapter] = open.entries().next().value as [string, DorisAdapter];
+        open.delete(oldest);
+        void adapter.close();
+      }
+      return made;
+    },
+    passwordOf: (user) => derivedPassword(userKey, user),
+    async close() {
+      await Promise.all([admin.close(), ...[...open.values()].map((a) => a.close())]);
+      open.clear();
     },
   };
 }

@@ -7,9 +7,11 @@
 import assert from 'node:assert/strict';
 import { createConnection } from 'node:net';
 import { after, before, describe, test } from 'node:test';
-import { createDorisAdapter, type DorisAdapter } from '../../src/infra/doris.infra.ts';
+import { createDataSiloEngine, createDorisAdapter, derivedPassword, type DorisAdapter } from '../../src/infra/doris.infra.ts';
 import mysql from 'mysql2/promise';
-import { dataSiloStore, decimalDigits, ensureEngineGuards, isoTimestamp, jsonOf, vaultOf } from '../../src/services/warehouse-schema/dataSiloStore.service.ts';
+import {
+  dataSiloStore, decimalDigits, ensureEngineGuards, ensureOrganisationAccess, isoTimestamp, jsonOf, removeOrganisationAccess, vaultOf,
+} from '../../src/services/warehouse-schema/dataSiloStore.service.ts';
 import { bindValue, createGuard } from '../../src/services/warehouse-schema/generator/doris.generator.ts';
 import {
   FIRST_OBSERVED_COLUMN, HASHES_COLUMN, HISTORY_COLUMNS, ID_COLUMN, LEDGER_COLUMNS, LEDGER_TABLE, LINEAGE_COLUMNS, LINK_COLUMNS, propertyColumns, type Column,
@@ -56,6 +58,12 @@ describe('values to and from the Data Silo, as BigQuery binds and renders them',
     assert.equal(createGuard('silo_point_in_time').text,
       'create sql_block_rule `silo_point_in_time` properties ("sql" = "(?i)\\\\bfor\\\\s+(system_)?(time|version)\\\\s+as\\\\s+of\\\\b", "global" = "true", "enable" = "true")');
     assert.deepEqual(createGuard('silo_ai_functions').values, []);
+  });
+  test('an organisation user\'s password is derived from the cell\'s secret, never stored, and is a literal the builder accepts (ENG-676)', () => {
+    const a = derivedPassword('cell-secret-of-at-least-32-characters', 'ds_aaaa');
+    assert.equal(a, derivedPassword('cell-secret-of-at-least-32-characters', 'ds_aaaa'));
+    assert.notEqual(a, derivedPassword('cell-secret-of-at-least-32-characters', 'ds_bbbb'));
+    assert.match(a, /^[A-Za-z0-9_-]{32}$/);
   });
   test('the vault a table was made in is read from the engine\'s own text of it', () => {
     assert.equal(vaultOf('PROPERTIES (\n"storage_vault_name" = "org_vault",\n"x" = "y")'), 'org_vault');
@@ -302,6 +310,47 @@ describe('a Warehouse kept in a Data Silo, on the engine (ENG-672)', { skip: rea
     assert.equal((await silo.columns('site'))?.has('extra'), false);
     assert.equal(await silo.truncate('site__asset'), 4);
     assert.equal((await silo.countRows('site__asset')).n, 0);
+  });
+
+  test('each organisation runs as its own engine user, which the engine keeps in its own database and vault (ENG-676)', async () => {
+    const engine = createDataSiloEngine({ host: HOST, port: PORT, user: 'root', password: '', userKey: 'local-only-key-for-the-data-silo-users-0001', computeGroup: 'default_compute_group' });
+    const a = { database: `${database}_a`, vault: VAULT };
+    const b = { database: `${database}_b`, vault: OTHER_VAULT };
+    try {
+      for (const org of [a, b]) {
+        await doris.run({ text: `create database ${org.database} properties ("storage_vault_name" = "${org.vault}")`, values: [] });
+        await ensureOrganisationAccess(engine, org, { cpuPercent: 40, memoryPercent: 30 });
+        await ensureOrganisationAccess(engine, org, { cpuPercent: 40, memoryPercent: 30 }); // kept current, never made twice
+      }
+      const storeA = dataSiloStore(engine.forOrganisation(a.database), a);
+      const storeB = dataSiloStore(engine.forOrganisation(b.database), b);
+      await storeA.createTable('site', CURRENT);
+      await storeB.createTable('site', CURRENT);
+      await storeA.mergeCurrent('site', CURRENT, SITES.slice(0, 2));
+      assert.equal((await storeA.countRows('site')).n, 2);
+      assert.equal((await storeB.countRows('site')).n, 0);
+      // Around Silo's store, as organisation A's user: the engine refuses B's database and vault.
+      const asA = engine.forOrganisation(a.database);
+      await assert.rejects(asA.run({ text: `select count(*) as n from ${b.database}.site`, values: [] }), (e: { code?: string }) => e.code === 'data_silo.denied' || e.code === 'data_silo.not_found');
+      await assert.rejects(asA.run({ text: `create table ${b.database}.x (k int) duplicate key(k) distributed by hash(k) buckets 1`, values: [] }), { code: 'data_silo.denied' });
+      await assert.rejects(asA.run({ text: `create table ${a.database}.x (k int) duplicate key(k) distributed by hash(k) buckets 1 properties ('storage_vault_name' = '${OTHER_VAULT}')`, values: [] }),
+        { code: 'data_silo.denied' });
+      await assert.rejects(asA.run({ text: `create database ${database}_sneaky`, values: [] }), { code: 'data_silo.denied' });
+      const limits = (await doris.run({ text: `show property for '${a.database}' like 'default_workload_group'`, values: [] })).rows;
+      assert.equal(limits[0]?.['Value'], a.database, 'its own workload group by default');
+      // Purged: the user and its workload group go with the database.
+      await doris.run({ text: `drop database ${a.database} force`, values: [] });
+      await removeOrganisationAccess(engine, a);
+      const gone = createDorisAdapter({ host: HOST, port: PORT, user: a.database, password: engine.passwordOf(a.database) });
+      await assert.rejects(gone.run({ text: 'select 1', values: [] }), { code: 'data_silo.denied' });
+      await gone.close();
+    } finally {
+      for (const org of [a, b]) {
+        await doris.run({ text: `drop database if exists ${org.database} force`, values: [] });
+        await removeOrganisationAccess(engine, org).catch(() => undefined);
+      }
+      await engine.close();
+    }
   });
 
   test('purging drops every table Silo made in the organisation\'s database', async () => {

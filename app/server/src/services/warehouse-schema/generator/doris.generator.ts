@@ -184,6 +184,61 @@ export function createDatabase(ref: DorisRef, vault: string): DorisStatement {
   return statement(sql`create database if not exists ${ident(ref.database)} properties (${literal('storage_vault_name')} = ${literal(vault)})`);
 }
 
+/** An organisation's engine user (ENG-676): named as its database, from anywhere ('%'), with its derived password. */
+const userOf = (user: string) => sql`${literal(user)}@'%'`;
+
+export function createUser(user: string, password: string): DorisStatement {
+  return statement(sql`create user if not exists ${userOf(user)} identified by ${literal(password)}`);
+}
+
+/** The password set again: the cell's secret may have changed since the user was made. */
+export function setUserPassword(user: string, password: string): DorisStatement {
+  return statement(sql`alter user ${userOf(user)} identified by ${literal(password)}`);
+}
+
+/** Everything in its own database, and nothing outside it. */
+export function grantDatabase(user: string, ref: DorisRef): DorisStatement {
+  return statement(sql`grant select_priv, load_priv, alter_priv, create_priv, drop_priv on ${ident(ref.database)}.* to ${userOf(user)}`);
+}
+
+export function grantVault(user: string, vault: string): DorisStatement {
+  return statement(sql`grant usage_priv on storage vault ${ident(vault)} to ${userOf(user)}`);
+}
+
+export function grantComputeGroup(user: string, computeGroup: string): DorisStatement {
+  return statement(sql`grant usage_priv on compute group ${ident(computeGroup)} to ${userOf(user)}`);
+}
+
+/** The organisation's share of the compute group: the most CPU and memory it may take. */
+export function createWorkloadGroup(name: string, computeGroup: string, limits: { cpuPercent: number; memoryPercent: number }): DorisStatement {
+  return statement(sql`create workload group if not exists ${ident(name)} for ${ident(computeGroup)} properties (${workloadLimits(limits)})`);
+}
+
+export function alterWorkloadGroup(name: string, computeGroup: string, limits: { cpuPercent: number; memoryPercent: number }): DorisStatement {
+  return statement(sql`alter workload group ${ident(name)} for ${ident(computeGroup)} properties (${workloadLimits(limits)})`);
+}
+
+function workloadLimits(limits: { cpuPercent: number; memoryPercent: number }): SqlFragment {
+  const percent = (n: number) => literal(`${Math.max(1, Math.min(100, Math.round(n)))}%`);
+  return sql`${literal('max_cpu_percent')} = ${percent(limits.cpuPercent)}, ${literal('max_memory_percent')} = ${percent(limits.memoryPercent)}`;
+}
+
+export function grantWorkloadGroup(user: string, name: string): DorisStatement {
+  return statement(sql`grant usage_priv on workload group ${ident(name)} to ${userOf(user)}`);
+}
+
+export function setDefaultWorkloadGroup(user: string, name: string): DorisStatement {
+  return statement(sql`set property for ${literal(user)} ${literal('default_workload_group')} = ${literal(name)}`);
+}
+
+export function dropUser(user: string): DorisStatement {
+  return statement(sql`drop user if exists ${userOf(user)}`);
+}
+
+export function dropWorkloadGroup(name: string, computeGroup: string): DorisStatement {
+  return statement(sql`drop workload group if exists ${ident(name)} for ${ident(computeGroup)}`);
+}
+
 /** The organisation's database and every table in it (a Data Silo's purge). */
 export function dropDatabase(ref: DorisRef): DorisStatement {
   return statement(sql`drop database if exists ${ident(ref.database)} force`);

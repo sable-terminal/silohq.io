@@ -13,7 +13,7 @@ import { readFileSync } from 'node:fs';
 import { z } from 'zod';
 import { parseSection, read, readSecret, zBool, zPort, type Env } from './env.config.ts';
 
-const literal = z.string().regex(/^[A-Za-z0-9._:/+=@-]{1,1024}$/, 'may hold only letters, digits and . _ : / + = @ -');
+const literal = z.string().regex(/^[A-Za-z0-9._:/+=@%-]{1,1024}$/, 'may hold only letters, digits and . _ : / + = @ - %');
 
 const schema = z.object({
   host: z.string().min(1),
@@ -30,6 +30,16 @@ const schema = z.object({
   vaultPathStyle: zBool.default(false),
   vaultAccessKey: literal,
   vaultSecretKey: literal,
+  /**
+   * The cell's secret each organisation's engine user's password is derived from (ENG-676): no
+   * organisation's password is stored. Changing it means setting every organisation's password again.
+   */
+  userKey: z.string().min(32, 'must be at least 32 characters'),
+  /** The compute group the cell's Data Silos run on. */
+  computeGroup: z.string().regex(/^[A-Za-z][A-Za-z0-9_]{0,63}$/, 'must be a compute group name').default('default_compute_group'),
+  /** Each organisation's workload group: the most of the compute group's CPU and memory it may use, in percent. */
+  organisationCpuPercent: z.coerce.number().int().min(1).max(100).default(50),
+  organisationMemoryPercent: z.coerce.number().int().min(1).max(100).default(50),
 });
 
 export type DataSiloConfig = z.output<typeof schema> & {
@@ -52,11 +62,16 @@ export function loadDataSiloConfig(env: Env, problems: string[], production: boo
     vaultPathStyle: read(env, 'DATA_SILO_VAULT_PATH_STYLE'),
     vaultAccessKey: read(env, 'DATA_SILO_VAULT_ACCESS_KEY'),
     vaultSecretKey: readSecret(env, 'DATA_SILO_VAULT_SECRET_KEY', problems),
+    userKey: readSecret(env, 'DATA_SILO_USER_KEY', problems),
+    computeGroup: read(env, 'DATA_SILO_COMPUTE_GROUP'),
+    organisationCpuPercent: read(env, 'DATA_SILO_ORGANISATION_CPU_PERCENT'),
+    organisationMemoryPercent: read(env, 'DATA_SILO_ORGANISATION_MEMORY_PERCENT'),
   }, {
     host: 'DATA_SILO_HOST', port: 'DATA_SILO_PORT', user: 'DATA_SILO_USER', password: 'DATA_SILO_PASSWORD', tlsCaFile: 'DATA_SILO_TLS_CA_FILE',
     vaultEndpoint: 'DATA_SILO_VAULT_ENDPOINT', vaultRegion: 'DATA_SILO_VAULT_REGION', vaultBucket: 'DATA_SILO_VAULT_BUCKET',
     vaultProvider: 'DATA_SILO_VAULT_PROVIDER', vaultPathStyle: 'DATA_SILO_VAULT_PATH_STYLE', vaultAccessKey: 'DATA_SILO_VAULT_ACCESS_KEY',
-    vaultSecretKey: 'DATA_SILO_VAULT_SECRET_KEY',
+    vaultSecretKey: 'DATA_SILO_VAULT_SECRET_KEY', userKey: 'DATA_SILO_USER_KEY', computeGroup: 'DATA_SILO_COMPUTE_GROUP',
+    organisationCpuPercent: 'DATA_SILO_ORGANISATION_CPU_PERCENT', organisationMemoryPercent: 'DATA_SILO_ORGANISATION_MEMORY_PERCENT',
   }, problems);
   if (parsed === undefined) return undefined;
   // Decision 2, 20 December 2026: TLS between Silo and the engine.

@@ -48,7 +48,7 @@ const reachable = await new Promise<boolean>((resolve) => {
 const DATA_SILO = {
   DATA_SILO_HOST: HOST, DATA_SILO_PORT: String(PORT), DATA_SILO_USER: 'root',
   DATA_SILO_VAULT_ENDPOINT: 'http://s3:8333', DATA_SILO_VAULT_BUCKET: BUCKET, DATA_SILO_VAULT_PATH_STYLE: 'true',
-  DATA_SILO_VAULT_ACCESS_KEY: 'local', DATA_SILO_VAULT_SECRET_KEY: 'local',
+  DATA_SILO_VAULT_ACCESS_KEY: 'local', DATA_SILO_VAULT_SECRET_KEY: 'local', DATA_SILO_USER_KEY: 'local-only-key-for-the-data-silo-users-0001',
 };
 
 let wb: WritebackCell;
@@ -148,6 +148,12 @@ describe('a Warehouse kept in a Data Silo (ENG-670)', { skip: reachable ? false 
     // Every table is kept in the organisation's own vault, named for it.
     const text = String(Object.values((await engine(`show create table \`${warehouse.dataset}\`.\`order\``))[0]!)[1]);
     assert.equal(vaultOf(text), warehouse.dataset);
+    // The organisation's own engine user (ENG-676): its own database and vault, the cell's compute group, its own workload group.
+    const grants = JSON.stringify(await engine(`show grants for '${warehouse.dataset}'@'%'`));
+    assert.match(grants, new RegExp(`${warehouse.dataset}`));
+    assert.doesNotMatch(grants, /silo_test_vault|silo_test_other_vault/, 'no other vault');
+    const property = await engine(`show property for '${warehouse.dataset}' like 'default_workload_group'`);
+    assert.equal(property[0]?.['Value'], warehouse.dataset);
     const { rows: project } = await sql('select data_silo_database, data_silo_vault, gcp_project_id from siloes.warehouse_projects where id = $1', [warehouse.id]);
     assert.deepEqual(project[0], { data_silo_database: warehouse.dataset, data_silo_vault: warehouse.dataset, gcp_project_id: null });
     const rows = await orderRows();
@@ -267,6 +273,7 @@ describe('a Warehouse kept in a Data Silo (ENG-670)', { skip: reachable ? false 
     const purged = await wb.cell.client('siloes-capture').call(purgeWarehouse, { params: { warehouseId: warehouse.id } }, wb.cell.as(wb.root));
     assert.deepEqual([purged.projectDeleted, purged.keyDestroyed, purged.tables], [false, false, 3]);
     assert.deepEqual(await engine(`select schema_name from information_schema.schemata where schema_name = '${warehouse.dataset}'`), [], 'the database is gone');
+    await assert.rejects(engine(`show grants for '${warehouse.dataset}'@'%'`), 'and its engine user');
     assert.equal((await current()).status, 'purged');
   });
 });

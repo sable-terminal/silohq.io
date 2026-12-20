@@ -11,7 +11,7 @@
 //   closed list (keyword);
 // - a setting an engine takes only as quoted text, where it binds nothing (a property of a table,
 //   database or storage vault in DDL; the Data Silo, ENG-672), is a literal: letters, digits and
-//   . _ : / + = @ - only, so it can never close its quotes or start another clause.
+//   . _ : / + = @ - % only, so it can never close its quotes or start another clause.
 // There is no raw-text escape hatch.
 
 export const DIALECTS = ['postgres', 'sqlserver', 'oracle', 'mysql', 'snowflake', 'bigquery', 'databricks'] as const;
@@ -127,16 +127,16 @@ export function ident(...parts: string[]): Identifier {
 }
 
 /** The characters a literal may hold: none of them can end a quoted string or begin a clause. */
-const LITERAL_TEXT = /^[A-Za-z0-9._:/+=@-]{1,1024}$/;
+const LITERAL_TEXT = /^[A-Za-z0-9._:/+=@%-]{1,1024}$/;
 
 /**
  * A setting the engine takes only as quoted text, where it binds no parameter (DDL properties): a
  * name, an endpoint, a bucket, a credential from Silo's configuration. Refused unless it is made
- * only of letters, digits and . _ : / + = @ -.
+ * only of letters, digits and . _ : / + = @ - % (a limit such as 50%).
  */
 export function literal(value: string): Literal {
   if (typeof value !== 'string' || !LITERAL_TEXT.test(value)) {
-    throw new TypeError('a SQL literal holds only letters, digits and . _ : / + = @ -');
+    throw new TypeError('a SQL literal holds only letters, digits and . _ : / + = @ - %');
   }
   return { [LITERAL]: value };
 }

@@ -22,7 +22,7 @@ import {
   type StoreColumn, type StoreColumnType, type StoreCondition, type StoreOperation, type StoreRead,
 } from '../../contracts/connect-runtime/siloStore.contract.ts';
 import type { BigQueryAdapter, DatasetRef, JobLabels } from '../../infra/bigquery.infra.ts';
-import type { DorisAdapter } from '../../infra/doris.infra.ts';
+import type { DataSiloEngine } from '../../infra/doris.infra.ts';
 import type { WarehousePlace } from '../../contracts/warehouse/warehouse.contract.ts';
 import { dataSiloStore } from './dataSiloStore.service.ts';
 import { inTransaction, type Databases } from '../../infra/postgres.infra.ts';
@@ -88,7 +88,7 @@ export interface StoreDeps {
   services: ServiceClient;
   bigQuery: BigQueryAdapter | undefined;
   /** The cell's Data Silo engine (ENG-670); undefined where the cell offers no Data Silo. */
-  dataSilo?: DorisAdapter | undefined;
+  dataSilo?: DataSiloEngine | undefined;
 }
 
 type Call = { request: import('../../infra/postgres.infra.ts').RequestContext; correlationId: string };
@@ -111,7 +111,8 @@ export function storeOf(deps: StoreDeps, ctx: Call, project: WarehouseProject, l
         code: 'config.data_silo_missing',
       });
     }
-    return dataSiloStore(deps.dataSilo, { database: project.dataSiloDatabase!, vault: project.dataSiloVault! });
+    // As the organisation's own engine user (ENG-676): the engine keeps it in its own database and vault.
+    return dataSiloStore(deps.dataSilo.forOrganisation(project.dataSiloDatabase!), { database: project.dataSiloDatabase!, vault: project.dataSiloVault! });
   }
   if (deps.bigQuery === undefined) {
     throw new AppError('configuration', 'the Warehouse needs BIGQUERY_PROJECT_ID and BIGQUERY_LOCATION', { code: 'config.bigquery_missing' });

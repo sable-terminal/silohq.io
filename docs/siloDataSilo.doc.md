@@ -301,6 +301,36 @@ backend embeds, which defaults to up to 2 GB. The profile now gives the backend 
 limit, and 512 MB for that Java. A real install sizes backends properly; Doris's guidance is several times
 this.
 
+### Each organisation as its own engine user, 20 December 2026 (ENG-676)
+
+- **Two kinds of connection.** The cell reaches the engine as its administrator only to provision: the
+  engine's guards, vaults, databases, users and purge. Every Warehouse operation for an organisation runs
+  as that organisation's own engine user, named as its database.
+  - The user may do everything in its own database (create, read, write, alter, drop) and nothing outside
+    it.
+  - It may use its own vault and the cell's compute group.
+  - It has its own workload group as its default, holding it to a share of the compute group's CPU and
+    memory (`DATA_SILO_ORGANISATION_CPU_PERCENT` and `_MEMORY_PERCENT`, 50% each by default).
+- **Passwords are derived, never stored.** Each password is derived from the cell's secret
+  (`DATA_SILO_USER_KEY`) and the user's name, so the provisioner and every Warehouse service arrive at the
+  same one.
+  - It reaches the engine only when the user is made or its password set again. It goes as a literal, and
+    it appeared in none of the engine's logs.
+  - Changing the cell's secret means provisioning sets every password again.
+- **What the engine enforces**, as organisation A's user, sent around Silo's store:
+  - B's database is refused (its tables do not exist for A);
+  - creating in B's database, A's database with B's vault, or a new database is refused;
+  - granting itself more is refused.
+  - After purge, the user cannot sign in.
+- **Checks:**
+  - `dataSiloStore.test.ts`: 18 of 18.
+  - The end-to-end Warehouse test runs as the organisation's user: its grants name only its own database,
+    its default workload group is its own, and purge removes the user.
+  - Warehouse, Siloes, architecture, config and contract tests: 171 of 171. The storage browser test: 10 of
+    10.
+- **Not done:** a compute group of its own for an organisation (dedicated compute; it needs nodes the cell
+  can add), and a bucket and key of its own.
+
 ## 3. Proposed architecture
 
 - **Tenancy.**

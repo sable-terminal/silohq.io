@@ -8,10 +8,10 @@ import { schemaController } from '../../controllers/warehouse-schema/schema.cont
 import type { BigQueryAdapter } from '../../infra/bigquery.infra.ts';
 import { route } from '../../infra/http.infra.ts';
 import { defineService } from '../../infra/service.infra.ts';
-import type { DorisAdapter } from '../../infra/doris.infra.ts';
+import type { DataSiloEngine } from '../../infra/doris.infra.ts';
 import { warehouseBigQueryFrom, warehouseDataSiloFrom } from '../../services/warehouse-schema/warehouse.service.ts';
 
-export function createWarehouseSchemaService(options: { bigQuery?: BigQueryAdapter; dataSilo?: DorisAdapter } = {}) {
+export function createWarehouseSchemaService(options: { bigQuery?: BigQueryAdapter; dataSilo?: DataSiloEngine } = {}) {
   return defineService({
     name: 'warehouse-schema',
     needs: { postgres: ['control'] },

@@ -17,7 +17,7 @@
 import type { SqlGrantView } from '../../contracts/warehouse/access.contract.ts';
 import type { WarehouseConfig } from '../../config/warehouse.config.ts';
 import type { BigQueryAdapter } from '../../infra/bigquery.infra.ts';
-import type { DorisAdapter } from '../../infra/doris.infra.ts';
+import type { DataSiloEngine } from '../../infra/doris.infra.ts';
 import type { HandlerContext } from '../../infra/http.infra.ts';
 import type { Logger } from '../../infra/logger.infra.ts';
 import { objectKey, type ObjectStore } from '../../infra/objectStorage.infra.ts';
@@ -30,6 +30,7 @@ import { uuidv7 } from '../../utils/id.util.ts';
 import { requireSiloes } from '../siloes-capture/deps.service.ts';
 import { isKept, placeOf, storeOf } from '../warehouse-schema/store.service.ts';
 import { dropDatabase } from '../warehouse-schema/generator/doris.generator.ts';
+import { removeOrganisationAccess } from '../warehouse-schema/dataSiloStore.service.ts';
 import { bigQueryOf, dataSiloOf, datasetOf, demand, recordEvent } from '../warehouse-schema/warehouse.service.ts';
 
 export interface AccessDeps {
@@ -38,7 +39,7 @@ export interface AccessDeps {
   logger: Logger;
   bigQuery: BigQueryAdapter | undefined;
   /** The cell's Data Silo engine (ENG-670); undefined where the cell offers no Data Silo. */
-  dataSilo?: DorisAdapter | undefined;
+  dataSilo?: DataSiloEngine | undefined;
   config: WarehouseConfig;
   /** object-files, for exports; undefined where the cell has no object storage. */
   store: ObjectStore | undefined;
@@ -336,7 +337,8 @@ export async function purgeWarehouse(deps: AccessDeps, ctx: Context, warehouseId
     // Every table, then the organisation's database. The engine's recycler removes the files after its retention
     // period (docs/siloDataSilo.doc.md): the purge's receipt says the tables are gone, not yet the bytes.
     await storeOf(deps, ctx, project, { service: 'warehouse-access', purpose: 'warehouse_sync' }).dropAll();
-    await dataSiloOf(deps).run(dropDatabase({ database: project.dataSiloDatabase! }));
+    await dataSiloOf(deps).admin.run(dropDatabase({ database: project.dataSiloDatabase! }));
+    await removeOrganisationAccess(dataSiloOf(deps), { database: project.dataSiloDatabase! });
   } else {
     const bigQuery = bigQueryOf(deps);
     if (project.status !== 'handed_over') await bigQuery.deleteDataset(datasetOf(project));
