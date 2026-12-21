@@ -621,9 +621,9 @@ export const AREAS: readonly Area[] = [
       {
         id: 'warehouse', label: 'Warehouse', href: '/siloes/warehouse/', icon: 'table',
         purpose: 'A BigQuery warehouse kept in sync with your systems.',
-        does: ['Create a Warehouse', 'Grant SQL access', 'Export, reconcile and hand over', 'Switch on the Action ledger'],
+        does: ['Create a Warehouse', 'Approve or decline copying a newly connected system', 'Grant SQL access', 'Export, reconcile and hand over', 'Switch on the Action ledger'],
         keywords: ['bigquery', 'sql', 'analytics'],
-        routes: ['createWarehouse', 'getWarehouse', 'retryWarehouseProvisioning', 'syncWarehouse', 'grantWarehouseSqlAccess', 'listWarehouseSqlGrants', 'revokeWarehouseSqlAccess',
+        routes: ['createWarehouse', 'getWarehouse', 'retryWarehouseProvisioning', 'decideWarehouseSource', 'syncWarehouse', 'grantWarehouseSqlAccess', 'listWarehouseSqlGrants', 'revokeWarehouseSqlAccess',
           'exportWarehouse', 'reconcileWarehouse', 'handOverWarehouse', 'setActionLedger'],
       },
       {
