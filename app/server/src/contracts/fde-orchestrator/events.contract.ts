@@ -38,7 +38,7 @@ export type FdeRole = (typeof FDE_ROLES)[number];
  */
 export const FDE_FORBIDDEN_PERMISSIONS = [
   'mutation.approve', 'mutation.execute', 'automation.mutate', 'automation.execute',
-  'silo.enable', 'silo.create', 'silo.manage', 'silo.purge', 'silo.import',
+  'silo.enable', 'silo.create', 'silo.manage', 'silo.purge', 'silo.import', 'data_silo.manage',
   'clearance.grant', 'marking.manage', 'marking.declassify', 'ontology.mark',
   'admin.delegate', 'member.invite', 'service_principal.manage', 'connection.grant',
   'discovery.manage', 'billing.manage', 'billing.view', 'tokens.purchase', 'seat.allocate', 'seat.release',

@@ -2,6 +2,11 @@
 // Import schemas from here rather than file by file.
 
 export * from './actionLedger.schema.ts';
+export * from './dataSiloDatabase.schema.ts';
+export * from './dataSiloDatabaseAccess.schema.ts';
+export * from './dataSiloEngineUser.schema.ts';
+export * from './dataSiloStatement.schema.ts';
+export * from './dataSiloStatementResult.schema.ts';
 export * from './extractionConfirmation.schema.ts';
 export * from './fileRaster.schema.ts';
 export * from './fileText.schema.ts';

@@ -1,0 +1,656 @@
+// warehouse-access: the organisation's own databases in its Data Silo, and SQL in them (ENG-687; Data Silo 13.1,
+// docs/siloDataSilo.doc.md).
+//
+// - Its own databases sit beside the Warehouse's in the organisation's Data Silo, keep their tables in the
+//   organisation's storage vault, and are named in the engine as its prefix (from its slug, Tommy's choice on
+//   21 December 2026) and their name. The engine has one namespace for the cell, so an engine name is unique
+//   across organisations and never reused.
+// - Access is a person, a team (a scope and those beneath it) or everyone, to read or to write. The engine enforces
+//   it: each database has a read role and a write role, and each person who runs SQL has an engine user of their
+//   own holding the roles their access gives them. Their roles are brought into line before each statement, and
+//   every user's in the organisation whenever access is taken away or a database dropped, so it ends at once.
+// - A statement is the person's own text. It runs as a background job in their session, as their engine user, on
+//   one connection with the row cap and time limit set, and nothing else is ever sent on that connection. Its
+//   result is kept a day and its record 30 days, and only they read either. The engine's own words for a failure
+//   stay with the result (they can quote the person's SQL), except where they would tell whether another
+//   organisation's database, table or column exists: those are all answered with one message.
+// - The Warehouse's own database is in no role: it is read in SQL only once 13.7 puts Silo's policy on it.
+
+import type {
+  DataSiloAccessLevel, DataSiloAccessView, DataSiloDatabaseView, DataSiloGrantee, DataSiloOverview, DataSiloResultView, DataSiloStatementView,
+} from '../../contracts/warehouse/dataSilo.contract.ts';
+import { DATA_SILO_STATEMENT_JOB } from '../../contracts/warehouse/dataSilo.contract.ts';
+import { authorise } from '../../contracts/policy/decision.contract.ts';
+import type { AuthoredOutcome, DataSiloEngine } from '../../infra/doris.infra.ts';
+import { idTail } from '../../infra/bigquery.infra.ts';
+import type { HandlerContext } from '../../infra/http.infra.ts';
+import { inTransaction, type Queryable, type RequestContext } from '../../infra/postgres.infra.ts';
+import type { DataSiloDatabase, DataSiloDatabaseAccess, DataSiloStatement, WarehouseProject } from '../../models/siloes/index.model.ts';
+import { organisationRepo } from '../../repos/iam/index.repo.ts';
+import {
+  dataSiloDatabaseAccessRepo, dataSiloDatabaseRepo, dataSiloEngineUserRepo, dataSiloStatementResultRepo, dataSiloStatementRepo, warehouseProjectRepo,
+} from '../../repos/siloes/index.repo.ts';
+import { AppError, isAppError } from '../../utils/errors.util.ts';
+import { uuidv7 } from '../../utils/id.util.ts';
+import { readScript, SESSION_HINT } from '../../utils/sqlScript.util.ts';
+import { cancelMyJob, enqueueJob, type JobHandler, type JobRun } from '../jobs/jobs.service.ts';
+import { placeOf } from '../warehouse-schema/store.service.ts';
+import {
+  connectionIdStatement, createOwnDatabase, createRole, createUser, dropDatabase, dropRole, dropUser, grantComputeGroup, grantRole,
+  grantRoleRead, grantRoleVault, grantRoleWrite, grantWorkloadGroup, killQuery, listOwnColumns, listOwnTables, revokeRole, sessionLimits,
+  setDefaultWorkloadGroup, setUserPassword, showGrants, showProcesslist,
+} from '../warehouse-schema/generator/doris.generator.ts';
+import { removeOrganisationAccess } from '../warehouse-schema/dataSiloStore.service.ts';
+import { dataSiloOf, recordEvent } from '../warehouse-schema/warehouse.service.ts';
+import type { AccessDeps } from './access.service.ts';
+
+type Context = Pick<HandlerContext, 'request' | 'correlationId'>;
+
+/** Rows a result keeps (one more is read, to know there were more), and its size as JSON. */
+export const RESULT_ROWS = 10_000;
+export const RESULT_BYTES = 8 * 1024 * 1024;
+/** How long a result is kept, and a statement's record. */
+const RESULT_KEPT_MS = 24 * 60 * 60 * 1000;
+
+const MANAGE = 'data_silo.manage';
+
+// ----------------------------------------------------------------------------- names
+
+/**
+ * The prefix of every database an organisation makes (Tommy, 21 December 2026: from its slug): lower case, hyphens
+ * as underscores, repeats collapsed, at most 20 characters, starting with a letter, and never "ds", which the
+ * Warehouse's own databases use.
+ */
+export function prefixOf(slug: string): string {
+  let p = slug.toLowerCase().replaceAll('-', '_').replace(/_+/g, '_').replace(/^_+|_+$/g, '');
+  if (!/^[a-z]/.test(p)) p = `o${p}`;
+  p = p.slice(0, 20).replace(/_+$/, '');
+  return p === 'ds' ? 'ds_org' : p;
+}
+
+export const engineNameOf = (prefix: string, name: string): string => `${prefix}_${name}`;
+export const readRoleOf = (databaseId: string): string => `dsr_${idTail(databaseId, 20)}`;
+export const writeRoleOf = (databaseId: string): string => `dsw_${idTail(databaseId, 20)}`;
+export const personUserOf = (membershipId: string): string => `dsp_${idTail(membershipId, 20)}`;
+
+// ----------------------------------------------------------------------------- views
+
+function granteeOf(a: DataSiloDatabaseAccess): DataSiloGrantee {
+  if (a.granteeMembershipId !== null) return { kind: 'membership', membershipId: a.granteeMembershipId };
+  if (a.granteeScopeId !== null) return { kind: 'scope', scopeId: a.granteeScopeId };
+  return { kind: 'organisation' };
+}
+
+export const accessView = (a: DataSiloDatabaseAccess): DataSiloAccessView => ({
+  id: a.id, grantee: granteeOf(a), level: a.level as DataSiloAccessLevel, grantedBy: a.grantedBy, grantedAt: a.grantedAt, revokedAt: a.revokedAt,
+});
+
+export const databaseView = (d: DataSiloDatabase, myAccess: DataSiloAccessLevel | null): DataSiloDatabaseView => ({
+  id: d.id, name: d.name, engineName: d.engineName, description: d.description, status: d.status as DataSiloDatabaseView['status'],
+  createdBy: d.createdBy, createdAt: d.createdAt, myAccess,
+});
+
+export const statementView = (s: DataSiloStatement): DataSiloStatementView => ({
+  id: s.id, databaseId: s.databaseId, sql: s.sqlText, status: s.status as DataSiloStatementView['status'], jobId: s.backgroundJobId,
+  rowsReturned: s.rowsReturned, rowsAffected: s.rowsAffected === null ? null : Number(s.rowsAffected), truncated: s.truncated,
+  failureCode: s.failureCode, failureMessage: s.failureMessage, queuedAt: s.queuedAt, startedAt: s.startedAt, finishedAt: s.finishedAt,
+});
+
+// ----------------------------------------------------------------------------- who may
+
+function person(ctx: Context): string {
+  if (ctx.request.membershipId === undefined) {
+    throw new AppError('forbidden', 'the Data Silo\'s own databases are used by a person', { code: 'data_silo.person_required' });
+  }
+  return ctx.request.membershipId;
+}
+
+async function holds(deps: Pick<AccessDeps, 'services'>, ctx: Context, permission: string): Promise<boolean> {
+  const answer = await deps.services.call(authorise, { body: { permission } }, { request: ctx.request, correlationId: ctx.correlationId });
+  return answer.decision === 'allow';
+}
+
+async function mustManage(deps: Pick<AccessDeps, 'services'>, ctx: Context): Promise<void> {
+  if (!(await holds(deps, ctx, MANAGE))) {
+    throw new AppError('forbidden', 'making, sharing and dropping the Data Silo\'s own databases needs data_silo.manage', {
+      code: 'data_silo.not_permitted', details: { permission: MANAGE },
+    });
+  }
+}
+
+type Unavailable = DataSiloOverview['unavailableReason'];
+
+/** Whether the organisation has a Data Silo its own databases can live in, and why not. */
+function availability(deps: Pick<AccessDeps, 'dataSilo'>, project: WarehouseProject | undefined): Unavailable {
+  if (deps.dataSilo === undefined) return 'cell_without_data_silo';
+  if (project === undefined) return 'no_warehouse';
+  if (placeOf(project) !== 'data_silo') return 'not_in_data_silo';
+  if (project.status === 'provisioning') return 'provisioning';
+  if (project.status === 'failed') return 'failed';
+  // A purged Warehouse leaves the organisation's own databases, their vault and workload group (D251: a purge is never
+  // refused part-way); they stay usable until dropped.
+  return null;
+}
+
+function mustBeAvailable(deps: Pick<AccessDeps, 'dataSilo'>, project: WarehouseProject | undefined): WarehouseProject {
+  const reason = availability(deps, project);
+  if (reason !== null) {
+    throw new AppError('conflict', 'the organisation has no Data Silo for its own databases', { code: 'data_silo.unavailable', details: { reason } });
+  }
+  return project!;
+}
+
+// ----------------------------------------------------------------------------- reading
+
+export async function readDataSilo(deps: AccessDeps, ctx: Context): Promise<DataSiloOverview> {
+  const membershipId = person(ctx);
+  const canManage = await holds(deps, ctx, MANAGE);
+  return inTransaction(deps.databases.pool('control'), ctx.request, async (db) => {
+    const project = await warehouseProjectRepo.findByOrganisationId(db, ctx.request.organisationId!);
+    const reason = availability(deps, project);
+    const organisation = await organisationRepo.findById(db, ctx.request.organisationId!);
+    const mine = new Map((await dataSiloDatabaseAccessRepo.accessOf(db, membershipId)).map((a) => [a.databaseId, a.level]));
+    const all = await dataSiloDatabaseRepo.listActive(db);
+    const databases = all.filter((d) => canManage || mine.has(d.id)).map((d) => databaseView(d, mine.get(d.id) ?? null));
+    return {
+      available: reason === null, unavailableReason: reason, prefix: organisation === undefined ? null : prefixOf(organisation.slug),
+      canManage, canQuery: reason === null && (canManage || mine.size > 0), databases,
+    };
+  }, { readOnly: true });
+}
+
+export async function readDatabase(deps: AccessDeps, ctx: Context, databaseId: string) {
+  const membershipId = person(ctx);
+  const canManage = await holds(deps, ctx, MANAGE);
+  const { database, level, access, project } = await inTransaction(deps.databases.pool('control'), ctx.request, async (db) => {
+    const database = await dataSiloDatabaseRepo.findById(db, databaseId);
+    const level = (await dataSiloDatabaseAccessRepo.accessOf(db, membershipId)).find((a) => a.databaseId === databaseId)?.level ?? null;
+    if (database === undefined || database.status !== 'active' || (!canManage && level === null)) {
+      throw new AppError('not_found', 'no such database', { code: 'data_silo.database_not_found' });
+    }
+    return {
+      database, level, access: canManage ? await dataSiloDatabaseAccessRepo.listLive(db, databaseId) : [],
+      project: await warehouseProjectRepo.findByOrganisationId(db, ctx.request.organisationId!),
+    };
+  }, { readOnly: true });
+  // Its tables as the reader's own engine user sees them: nothing without access, even for a manager.
+  let tables: { name: string; kind: 'table' | 'view'; columns: { name: string; type: string; nullable: boolean }[] }[] = [];
+  if (level !== null && availability(deps, project) === null) {
+    const user = await ensurePersonUser(deps, ctx, project!, membershipId);
+    await bringIntoLine(deps, ctx, membershipId, user);
+    const engine = dataSiloOf(deps);
+    const listed = await engine.runAs({ user, password: engine.passwordOf(user) }, [listOwnTables(database.engineName), listOwnColumns(database.engineName)]);
+    const [names, columns] = listed;
+    tables = names!.rows.map((t) => {
+      const name = String(t['table_name']);
+      return {
+        name, kind: String(t['table_type']).toUpperCase().includes('VIEW') ? 'view' as const : 'table' as const,
+        columns: columns!.rows.filter((c) => String(c['table_name']) === name)
+          .map((c) => ({ name: String(c['column_name']), type: typeWords(String(c['column_type'] ?? c['data_type'])), nullable: String(c['is_nullable']) === 'YES' })),
+      };
+    });
+  }
+  return { database: databaseView(database, level), tables, access: access.map(accessView) };
+}
+
+/** A database as its maker's retried request sees it: keyed creates answer with what they made, as it stands. */
+export async function replayDatabase(deps: AccessDeps, ctx: Context, databaseId: string): Promise<DataSiloDatabaseView> {
+  const membershipId = person(ctx);
+  return inTransaction(deps.databases.pool('control'), ctx.request, async (db) => {
+    const database = await dataSiloDatabaseRepo.findById(db, databaseId);
+    if (database === undefined) throw new AppError('not_found', 'no such database', { code: 'data_silo.database_not_found' });
+    const level = (await dataSiloDatabaseAccessRepo.accessOf(db, membershipId)).find((a) => a.databaseId === databaseId)?.level ?? null;
+    return databaseView(database, level);
+  }, { readOnly: true });
+}
+
+/** A statement as its person's retried request sees it: run once, answered with its record as it stands. */
+export async function replayStatement(deps: AccessDeps, ctx: Context, statementId: string): Promise<DataSiloStatementView> {
+  return (await readStatement(deps, ctx, statementId)).statement;
+}
+
+/** A column's type as people write it: the engine's own versions of its types (decimalv3, datetimev2) named plainly. */
+export const typeWords = (type: string): string => type.replace(/\b(decimal|datetime|date)v[23]\b/gi, '$1');
+
+// ----------------------------------------------------------------------------- databases
+
+export async function createDatabase(deps: AccessDeps, ctx: Context, input: { name: string; description?: string | undefined }): Promise<DataSiloDatabaseView> {
+  const membershipId = person(ctx);
+  await mustManage(deps, ctx);
+  const pool = deps.databases.pool('control');
+  const { project, engineName, id } = await inTransaction(pool, ctx.request, async (db) => {
+    const project = mustBeAvailable(deps, await warehouseProjectRepo.findByOrganisationId(db, ctx.request.organisationId!));
+    const organisation = await organisationRepo.findById(db, ctx.request.organisationId!);
+    const live = await dataSiloDatabaseRepo.listActive(db);
+    if (live.some((d) => d.name === input.name)) {
+      throw new AppError('conflict', 'the organisation already has a database with that name', { code: 'data_silo.database_exists' });
+    }
+    return { project, engineName: engineNameOf(prefixOf(organisation!.slug), input.name), id: uuidv7() };
+  }, { readOnly: true });
+  const engine = dataSiloOf(deps);
+  try {
+    // Never "if not exists": a name another organisation's database has is refused, never shared.
+    await engine.admin.run(createOwnDatabase(engineName, project.dataSiloVault!));
+  } catch (error) {
+    if (isAppError(error) && error.code === 'data_silo.exists') throw taken();
+    throw error;
+  }
+  try {
+    await engine.admin.run(createRole(readRoleOf(id)));
+    await engine.admin.run(grantRoleRead(readRoleOf(id), engineName));
+    await engine.admin.run(createRole(writeRoleOf(id)));
+    await engine.admin.run(grantRoleWrite(writeRoleOf(id), engineName));
+    await engine.admin.run(grantRoleVault(writeRoleOf(id), project.dataSiloVault!));
+    const row = await inTransaction(pool, ctx.request, async (db) => {
+      const row = await dataSiloDatabaseRepo.insert(db, {
+        id, organisationId: ctx.request.organisationId!, warehouseProjectId: project.id, name: input.name, engineName,
+        description: input.description === undefined || input.description === '' ? null : input.description, createdBy: membershipId,
+      });
+      // Whoever makes it may write it.
+      await dataSiloDatabaseAccessRepo.insert(db, {
+        id: uuidv7(), organisationId: ctx.request.organisationId!, databaseId: id, granteeMembershipId: membershipId, level: 'write', grantedBy: membershipId,
+      });
+      await recordEvent(db, ctx.request, ctx.correlationId, {
+        event: 'data_silo_database_created', resource: { type: 'data_silo_database', id }, detail: { name: input.name, engine_name: engineName },
+        service: 'warehouse-access',
+      });
+      return row;
+    });
+    return databaseView(row, 'write');
+  } catch (error) {
+    // The record could not be kept (a unique name raced, the cell's database refused): nothing is left in the engine.
+    await engine.admin.run(dropDatabase({ database: engineName })).catch(() => undefined);
+    await engine.admin.run(dropRole(readRoleOf(id))).catch(() => undefined);
+    await engine.admin.run(dropRole(writeRoleOf(id))).catch(() => undefined);
+    if ((error as { code?: string }).code === '23505') throw taken();
+    throw error;
+  }
+}
+
+const taken = () => new AppError('conflict', 'that name is taken in this Silo: choose another', { code: 'data_silo.name_taken' });
+
+export async function dropOwnDatabase(deps: AccessDeps, ctx: Context, databaseId: string, confirmName: string): Promise<DataSiloDatabaseView> {
+  const membershipId = person(ctx);
+  await mustManage(deps, ctx);
+  const pool = deps.databases.pool('control');
+  const database = await inTransaction(pool, ctx.request, (db) => dataSiloDatabaseRepo.findById(db, databaseId), { readOnly: true });
+  if (database === undefined) throw new AppError('not_found', 'no such database', { code: 'data_silo.database_not_found' });
+  if (database.status === 'dropped') return databaseView(database, null);
+  if (confirmName !== database.name) {
+    throw new AppError('validation', 'type the database\'s name to drop it', { code: 'data_silo.confirm_name' });
+  }
+  const engine = dataSiloOf(deps);
+  // FORCE: the bytes go, not into the engine's recycle bin.
+  await engine.admin.run(dropDatabase({ database: database.engineName }));
+  await engine.admin.run(dropRole(readRoleOf(database.id)));
+  await engine.admin.run(dropRole(writeRoleOf(database.id)));
+  const at = new Date().toISOString();
+  const { row, project, remaining } = await inTransaction(pool, ctx.request, async (db) => {
+    const row = (await dataSiloDatabaseRepo.update(db, database.id, { status: 'dropped', droppedBy: membershipId, droppedAt: at }))!;
+    for (const a of await dataSiloDatabaseAccessRepo.listLive(db, database.id)) {
+      await dataSiloDatabaseAccessRepo.update(db, a.id, { revokedBy: membershipId, revokedAt: at });
+    }
+    await recordEvent(db, ctx.request, ctx.correlationId, {
+      event: 'data_silo_database_dropped', resource: { type: 'data_silo_database', id: database.id }, detail: { name: database.name, engine_name: database.engineName },
+      service: 'warehouse-access',
+    });
+    return {
+      row, project: await warehouseProjectRepo.findByOrganisationId(db, ctx.request.organisationId!),
+      remaining: (await dataSiloDatabaseRepo.listActive(db)).length,
+    };
+  });
+  // After the Warehouse's purge, the last of the organisation's own databases takes what they used with it: the
+  // workload group, the Warehouse's user if any is left, and the people's engine users.
+  if (remaining === 0 && project?.status === 'purged') {
+    // People first: the engine will not drop a workload group a user still has as their default.
+    await removePeople(deps, ctx);
+    await removeOrganisationAccess(engine, { database: project.dataSiloDatabase! });
+  }
+  return databaseView(row, null);
+}
+
+// ----------------------------------------------------------------------------- access
+
+export async function grantAccess(deps: AccessDeps, ctx: Context, databaseId: string, grantee: DataSiloGrantee, level: DataSiloAccessLevel): Promise<DataSiloAccessView> {
+  const membershipId = person(ctx);
+  await mustManage(deps, ctx);
+  return inTransaction(deps.databases.pool('control'), ctx.request, async (db) => {
+    const database = await dataSiloDatabaseRepo.findById(db, databaseId);
+    if (database === undefined || database.status !== 'active') throw new AppError('not_found', 'no such database', { code: 'data_silo.database_not_found' });
+    const same = (await dataSiloDatabaseAccessRepo.listLive(db, databaseId)).find((a) => sameGrantee(granteeOf(a), grantee));
+    // A grantee has one live grant: a change of level ends the old one and gives the new.
+    if (same !== undefined) {
+      if (same.level === level) return accessView(same);
+      await dataSiloDatabaseAccessRepo.update(db, same.id, { revokedBy: membershipId, revokedAt: new Date().toISOString() });
+    }
+    const row = await dataSiloDatabaseAccessRepo.insert(db, {
+      id: uuidv7(), organisationId: ctx.request.organisationId!, databaseId, level, grantedBy: membershipId,
+      granteeMembershipId: grantee.kind === 'membership' ? grantee.membershipId : null,
+      granteeScopeId: grantee.kind === 'scope' ? grantee.scopeId : null,
+      granteeOrganisation: grantee.kind === 'organisation',
+    });
+    await recordEvent(db, ctx.request, ctx.correlationId, {
+      event: 'data_silo_access_granted', resource: { type: 'data_silo_database', id: databaseId },
+      detail: { access_id: row.id, grantee: grantee.kind, level, ...(same === undefined ? {} : { replaced: same.id }) }, service: 'warehouse-access',
+    });
+    return accessView(row);
+  });
+  // Granting needs no engine change now: a person's roles are brought into line before their next statement.
+}
+
+const sameGrantee = (a: DataSiloGrantee, b: DataSiloGrantee): boolean =>
+  a.kind === b.kind && (a.kind === 'organisation' || (a.kind === 'membership' && b.kind === 'membership' && a.membershipId === b.membershipId)
+    || (a.kind === 'scope' && b.kind === 'scope' && a.scopeId === b.scopeId));
+
+export async function revokeAccess(deps: AccessDeps, ctx: Context, databaseId: string, accessId: string): Promise<DataSiloAccessView> {
+  const membershipId = person(ctx);
+  await mustManage(deps, ctx);
+  const row = await inTransaction(deps.databases.pool('control'), ctx.request, async (db) => {
+    const before = await dataSiloDatabaseAccessRepo.findById(db, accessId);
+    if (before === undefined || before.databaseId !== databaseId) throw new AppError('not_found', 'no such grant', { code: 'data_silo.access_not_found' });
+    if (before.revokedAt !== null) return before;
+    const row = (await dataSiloDatabaseAccessRepo.update(db, accessId, { revokedBy: membershipId, revokedAt: new Date().toISOString() }))!;
+    await recordEvent(db, ctx.request, ctx.correlationId, {
+      event: 'data_silo_access_revoked', resource: { type: 'data_silo_database', id: databaseId }, detail: { access_id: accessId }, service: 'warehouse-access',
+    });
+    return row;
+  });
+  // Taken away at once: every engine user in the organisation brought into line, so a statement already running loses it.
+  await bringEveryoneIntoLine(deps, ctx);
+  return accessView(row);
+}
+
+// ----------------------------------------------------------------------------- engine users and roles
+
+/** The person's engine user, made the first time they need it: the cell's compute group, the organisation's workload group. */
+async function ensurePersonUser(deps: AccessDeps, ctx: Context, project: WarehouseProject, membershipId: string): Promise<string> {
+  const user = personUserOf(membershipId);
+  const pool = deps.databases.pool('control');
+  const known = await inTransaction(pool, ctx.request, (db) => dataSiloEngineUserRepo.find(db, membershipId), { readOnly: true });
+  if (known !== undefined && known.droppedAt === null) return user;
+  const engine = dataSiloOf(deps);
+  await engine.admin.run(createUser(user, engine.passwordOf(user)));
+  await engine.admin.run(setUserPassword(user, engine.passwordOf(user)));
+  await engine.admin.run(grantComputeGroup(user, engine.computeGroup));
+  // The organisation's share of compute: its workload group is named as its Warehouse database (ENG-676).
+  await engine.admin.run(grantWorkloadGroup(user, project.dataSiloDatabase!));
+  await engine.admin.run(setDefaultWorkloadGroup(user, project.dataSiloDatabase!));
+  await inTransaction(pool, ctx.request, (db) => dataSiloEngineUserRepo.record(db, { organisationId: ctx.request.organisationId!, membershipId, engineUser: user }));
+  return user;
+}
+
+/** The roles a person's access gives them, against those their engine user holds: the difference granted and revoked. */
+async function bringIntoLine(deps: AccessDeps, ctx: Context, membershipId: string, user: string): Promise<void> {
+  const access = await inTransaction(deps.databases.pool('control'), ctx.request, (db) => dataSiloDatabaseAccessRepo.accessOf(db, membershipId), { readOnly: true });
+  const wanted = new Set(access.map((a) => (a.level === 'write' ? writeRoleOf(a.databaseId) : readRoleOf(a.databaseId))));
+  const engine = dataSiloOf(deps);
+  const held = rolesHeld((await engine.admin.run(showGrants(user))).rows);
+  for (const role of held) if (!wanted.has(role)) await engine.admin.run(revokeRole(role, user));
+  for (const role of wanted) if (!held.has(role)) await engine.admin.run(grantRole(role, user));
+}
+
+/** The Data Silo roles a user holds, from SHOW GRANTS: its Roles column, comma-separated. */
+export function rolesHeld(rows: readonly Record<string, unknown>[]): Set<string> {
+  const text = rows.map((r) => String(r['Roles'] ?? '')).join(',');
+  return new Set(text.split(',').map((r) => r.trim()).filter((r) => /^ds[rw]_[a-z0-9]{20}$/.test(r)));
+}
+
+async function bringEveryoneIntoLine(deps: AccessDeps, ctx: Context): Promise<void> {
+  const users = await inTransaction(deps.databases.pool('control'), ctx.request, (db) => dataSiloEngineUserRepo.listLive(db), { readOnly: true });
+  for (const u of users) await bringIntoLine(deps, ctx, u.membershipId, u.engineUser);
+}
+
+/** The organisation's people's engine users, gone (its own databases are gone and its Warehouse purged). */
+export async function removePeople(deps: AccessDeps, ctx: Context): Promise<void> {
+  const engine = dataSiloOf(deps);
+  const pool = deps.databases.pool('control');
+  const users = await inTransaction(pool, ctx.request, (db) => dataSiloEngineUserRepo.listLive(db), { readOnly: true });
+  for (const u of users) await engine.admin.run(dropUser(u.engineUser));
+  const at = new Date().toISOString();
+  await inTransaction(pool, ctx.request, async (db) => {
+    for (const u of users) await dataSiloEngineUserRepo.markDropped(db, u.membershipId, at);
+  });
+}
+
+/** Whether the organisation still has databases of its own (the Warehouse's purge leaves them, and what they use). */
+export async function hasOwnDatabases(deps: AccessDeps, ctx: Context): Promise<boolean> {
+  return inTransaction(deps.databases.pool('control'), ctx.request, async (db) => (await dataSiloDatabaseRepo.listActive(db)).length > 0, { readOnly: true });
+}
+
+// ----------------------------------------------------------------------------- statements
+
+/**
+ * One statement, and no hint that sets the session: the engine runs every statement a request holds (so a second could
+ * change the first's limits), and SET_VAR lifts the row cap and time limit for the statement it is in (both checked on
+ * 4.2.0, 21 December 2026). Checked when it is asked for and again before it is sent.
+ */
+export function mustBeOneStatement(sql: string): void {
+  const reading = readScript(sql);
+  if (reading.statements.length === 0) throw new AppError('validation', 'write a statement to run', { code: 'data_silo.statement_empty' });
+  if (reading.statements.length > 1) {
+    throw new AppError('validation', 'run one statement at a time: the page runs a script statement by statement', { code: 'data_silo.one_statement' });
+  }
+  if (reading.semicolonInComment) {
+    throw new AppError('validation', 'take the semicolon out of the comment: a semicolon is read only as the end of a statement', { code: 'data_silo.semicolon_in_comment' });
+  }
+  if (SESSION_HINT.test(sql)) {
+    throw new AppError('validation', 'a hint that sets the session (SET_VAR) is not allowed: the Data Silo sets each statement\'s limits', { code: 'data_silo.session_hint' });
+  }
+}
+
+export async function runStatement(deps: AccessDeps, ctx: Context, input: { sql: string; databaseId?: string | undefined }): Promise<DataSiloStatementView> {
+  const membershipId = person(ctx);
+  mustBeOneStatement(input.sql);
+  const canManage = await holds(deps, ctx, MANAGE);
+  return inTransaction(deps.databases.pool('control'), ctx.request, async (db) => {
+    mustBeAvailable(deps, await warehouseProjectRepo.findByOrganisationId(db, ctx.request.organisationId!));
+    const access = await dataSiloDatabaseAccessRepo.accessOf(db, membershipId);
+    if (!canManage && access.length === 0) {
+      throw new AppError('forbidden', 'you have not been given access to any of the Data Silo\'s databases', { code: 'data_silo.no_access' });
+    }
+    if (input.databaseId !== undefined && !access.some((a) => a.databaseId === input.databaseId)) {
+      throw new AppError('not_found', 'no such database, or you have not been given access to it', { code: 'data_silo.database_not_found' });
+    }
+    const id = uuidv7();
+    const job = await enqueueJob(db, ctx.request, { kind: DATA_SILO_STATEMENT_JOB, service: 'warehouse-access', subject: { statementId: id } });
+    const row = await dataSiloStatementRepo.insert(db, {
+      id, organisationId: ctx.request.organisationId!, membershipId, databaseId: input.databaseId ?? null, sqlText: input.sql, backgroundJobId: job.id,
+    });
+    return statementView(row);
+  });
+}
+
+export async function listStatements(deps: AccessDeps, ctx: Context, limit = 50): Promise<DataSiloStatementView[]> {
+  const membershipId = person(ctx);
+  return inTransaction(deps.databases.pool('control'), ctx.request, async (db) =>
+    (await dataSiloStatementRepo.listForMember(db, membershipId, limit)).map(statementView), { readOnly: true });
+}
+
+export async function readStatement(deps: AccessDeps, ctx: Context, statementId: string): Promise<{ statement: DataSiloStatementView; result: DataSiloResultView | null }> {
+  const membershipId = person(ctx);
+  return inTransaction(deps.databases.pool('control'), ctx.request, async (db) => {
+    const s = await dataSiloStatementRepo.findById(db, statementId);
+    // Only the person who ran it: anyone else is told there is no such statement.
+    if (s === undefined || s.membershipId !== membershipId) throw new AppError('not_found', 'no such statement', { code: 'data_silo.statement_not_found' });
+    const r = await dataSiloStatementResultRepo.findLive(db, statementId, new Date().toISOString());
+    return {
+      statement: statementView(s),
+      result: r === undefined ? null : {
+        columns: r.columns as DataSiloResultView['columns'], rows: r.rows as DataSiloResultView['rows'], engineMessage: r.engineMessage, expiresAt: r.expiresAt,
+      },
+    };
+  }, { readOnly: true });
+}
+
+export async function cancelStatement(deps: AccessDeps, ctx: Context, statementId: string): Promise<DataSiloStatementView> {
+  const membershipId = person(ctx);
+  const s = await inTransaction(deps.databases.pool('control'), ctx.request, (db) => dataSiloStatementRepo.findById(db, statementId), { readOnly: true });
+  if (s === undefined || s.membershipId !== membershipId) throw new AppError('not_found', 'no such statement', { code: 'data_silo.statement_not_found' });
+  if (s.finishedAt !== null) return statementView(s);
+  if (s.backgroundJobId !== null) await cancelMyJob(deps, ctx, s.backgroundJobId);
+  // Stopped now, not at the job's next heartbeat.
+  if (s.engineConnectionId !== null) await stopOnEngine(deps, Number(s.engineConnectionId));
+  const after = await inTransaction(deps.databases.pool('control'), ctx.request, async (db) => {
+    const now = await dataSiloStatementRepo.findById(db, statementId);
+    if (now !== undefined && now.status === 'queued') return dataSiloStatementRepo.finish(db, statementId, { status: 'cancelled' });
+    return now;
+  });
+  return statementView(after ?? s);
+}
+
+/** The query running on an engine connection, stopped as the administrator (the person's own session would wait behind it). */
+async function stopOnEngine(deps: AccessDeps, connectionId: number): Promise<void> {
+  const engine = dataSiloOf(deps);
+  const listed = await engine.admin.run(showProcesslist());
+  const running = listed.rows.find((r) => Number(r['Id']) === connectionId);
+  const queryId = running === undefined ? '' : String(running['QueryId'] ?? '');
+  if (queryId === '' || queryId === 'null') return;
+  await engine.admin.run(killQuery(queryId)).catch((error) => {
+    // It ended between the two: nothing to stop.
+    if (!(isAppError(error) && error.code === 'data_silo.not_found')) throw error;
+  });
+}
+
+// ----------------------------------------------------------------------------- the job
+
+export function statementJob(deps: AccessDeps): JobHandler {
+  return {
+    kind: DATA_SILO_STATEMENT_JOB,
+    // Its result shows on the page that ran it.
+    notify: false,
+    run: (run) => runJob(deps, run),
+    async ended(job, end, ctx) {
+      const statementId = (job.subject as Record<string, unknown> | null)?.['statementId'];
+      if (typeof statementId !== 'string') return;
+      await inTransaction(deps.databases.pool('control'), ctx.request, async (db) => {
+        const s = await dataSiloStatementRepo.findById(db, statementId);
+        if (s === undefined || s.finishedAt !== null) return;
+        await dataSiloStatementRepo.finish(db, statementId, end === 'cancelled' ? { status: 'cancelled' }
+          : { status: 'failed', failureCode: 'data_silo.sql.interrupted', failureMessage: 'The statement was interrupted before it finished. Run it again.' });
+      });
+    },
+  };
+}
+
+async function runJob(deps: AccessDeps, run: JobRun) {
+  const statementId = (run.job.subject as Record<string, unknown> | null)?.['statementId'];
+  if (typeof statementId !== 'string') throw new AppError('validation', 'the job names no statement', { code: 'data_silo.job_subject' });
+  const ctx = run.ctx;
+  const pool = deps.databases.pool('control');
+  const loaded = await inTransaction(pool, ctx.request, async (db) => {
+    const statement = await dataSiloStatementRepo.findById(db, statementId);
+    const project = await warehouseProjectRepo.findByOrganisationId(db, ctx.request.organisationId!);
+    const database = statement?.databaseId == null ? undefined : await dataSiloDatabaseRepo.findById(db, statement.databaseId);
+    return { statement, project, database };
+  }, { readOnly: true });
+  const { statement, project, database } = loaded;
+  // Run once: a job taken up again after its worker was lost finds its statement ended.
+  if (statement === undefined || statement.status !== 'queued') return { statementId };
+  const fail = (code: string, message: string) => finish(deps, ctx, statement, { status: 'failed', failureCode: code, failureMessage: message }, undefined);
+  if (availability(deps, project) !== null) return fail('data_silo.unavailable', 'The organisation has no Data Silo to run this in.');
+  if (database !== undefined && database.status !== 'active') return fail('data_silo.database_dropped', 'That database has been dropped.');
+  try {
+    mustBeOneStatement(statement.sqlText);
+  } catch {
+    return fail('data_silo.one_statement', 'Only one statement, without session hints, is sent to the Data Silo.');
+  }
+
+  const membershipId = statement.membershipId;
+  const user = await ensurePersonUser(deps, ctx, project!, membershipId);
+  await bringIntoLine(deps, ctx, membershipId, user);
+  await inTransaction(pool, ctx.request, (db) => dataSiloStatementRepo.start(db, statementId));
+  await run.stage('running');
+
+  const engine = dataSiloOf(deps);
+  let connectionId: number | undefined;
+  const onAbort = () => { if (connectionId !== undefined) void stopOnEngine(deps, connectionId).catch(() => undefined); };
+  run.signal.addEventListener('abort', onAbort, { once: true });
+  let outcome: AuthoredOutcome;
+  try {
+    outcome = await engine.runAuthored({
+      user, password: engine.passwordOf(user), ...(database === undefined ? {} : { database: database.engineName }),
+      session: sessionLimits({ rows: RESULT_ROWS + 1, timeoutSeconds: deps.config.dataSiloStatementTimeoutSeconds }),
+      connectionId: connectionIdStatement(),
+      text: statement.sqlText, maxRows: RESULT_ROWS, maxBytes: RESULT_BYTES,
+      async onConnection(id) {
+        connectionId = id;
+        await inTransaction(pool, ctx.request, (db) => dataSiloStatementRepo.update(db, statementId, { engineConnectionId: String(id) }));
+        if (run.signal.aborted) onAbort();
+      },
+    });
+  } finally {
+    run.signal.removeEventListener('abort', onAbort);
+  }
+  if (run.signal.aborted && !outcome.ok) outcome = { ok: false, reason: 'cancelled', engineMessage: null };
+  let end = outcomeOf(outcome, deps.config.dataSiloStatementTimeoutSeconds);
+  // With no database chosen, a table named alone is made nowhere the person may write: say what to do.
+  if (database === undefined && end.status === 'failed' && end.failureCode === 'data_silo.sql.write_denied') {
+    end = { ...end, failureMessage: 'No database was chosen: choose one, or write the table\'s name in full (database.table).' };
+  }
+  return finish(deps, ctx, statement, end, outcome);
+}
+
+type Finish = { status: 'succeeded'; rowsReturned: number | null; rowsAffected: number | null; truncated: boolean }
+  | { status: 'failed'; failureCode: string; failureMessage: string }
+  | { status: 'cancelled' };
+
+async function finish(deps: AccessDeps, ctx: Context, statement: DataSiloStatement, end: Finish, outcome: AuthoredOutcome | undefined) {
+  const expiresAt = new Date(Date.now() + RESULT_KEPT_MS).toISOString();
+  await inTransaction(deps.databases.pool('control'), ctx.request, async (db) => {
+    await dataSiloStatementRepo.finish(db, statement.id, end);
+    if (outcome !== undefined) {
+      await dataSiloStatementResultRepo.insert(db, {
+        statementId: statement.id, organisationId: statement.organisationId,
+        columns: outcome.ok ? outcome.columns : [], rows: outcome.ok ? outcome.rows : [],
+        engineMessage: outcome.ok ? null : shownEngineMessage(outcome), expiresAt,
+      });
+    }
+    await recordEvent(db, ctx.request, ctx.correlationId, {
+      event: 'data_silo_statement_run', resource: { type: 'data_silo_statement', id: statement.id },
+      detail: {
+        database_id: statement.databaseId, status: end.status, ...(end.status === 'failed' ? { failure: end.failureCode } : {}),
+        ...(end.status === 'succeeded' ? { rows: end.rowsReturned ?? end.rowsAffected ?? 0 } : {}),
+      },
+      service: 'warehouse-access',
+    });
+  });
+  return { statementId: statement.id };
+}
+
+// ----------------------------------------------------------------------------- the engine's answers, in plain words
+
+const NOT_FOUND = 'There is no such database, table or column, or you have not been given access to it.';
+
+/** What a statement's outcome is recorded as: Silo's own words, by what the engine said. */
+export function outcomeOf(outcome: AuthoredOutcome, timeoutSeconds: number): Finish {
+  if (outcome.ok) return { status: 'succeeded', rowsReturned: outcome.columns.length === 0 ? null : outcome.rows.length, rowsAffected: outcome.columns.length === 0 ? outcome.affectedRows : null, truncated: outcome.truncated };
+  if (outcome.reason === 'cancelled') return { status: 'cancelled' };
+  if (outcome.reason === 'timeout') {
+    return { status: 'failed', failureCode: 'data_silo.sql.timeout', failureMessage: `The statement ran longer than ${Math.round(timeoutSeconds / 60)} minutes and was stopped.` };
+  }
+  const m = outcome.engineMessage ?? '';
+  const failed = (failureCode: string, failureMessage: string): Finish => ({ status: 'failed', failureCode, failureMessage });
+  if (/sql block rule:\s*silo_point_in_time/i.test(m)) return failed('data_silo.sql.point_in_time', 'Reading a table as it was at an earlier time is not available on these tables yet.');
+  if (/sql block rule:\s*silo_ai_functions/i.test(m)) return failed('data_silo.sql.ai_functions', 'AI functions are not available in SQL: Silo\'s AI goes through its model gateway.');
+  // The parser's own complaint first: it lists the words it expected, privileges' names among them.
+  if (/mismatched input|no viable alternative|extraneous input|missing .* at /i.test(m)) return failed('data_silo.sql.syntax', 'The statement could not be read as SQL.');
+  if (/usage denied[\s\S]*storage vault/i.test(m)) return failed('data_silo.sql.vault', 'Tables are kept in your organisation\'s own storage: leave out storage_vault_name.');
+  if (/the \((?:ADMIN|NODE)\) privilege|\[Grant_priv\b/i.test(m)) return failed('data_silo.sql.not_allowed', 'That is done for you by Silo: access is given on the Data Silo page, and settings are Silo\'s.');
+  if (/command denied|need \(at least one of\) the \((?:CREATE|DROP|ALTER|LOAD)\)/i.test(m)) {
+    return failed('data_silo.sql.write_denied', 'You cannot change this database: your access, if any, is to read it. Ask someone who manages the Data Silo for write access.');
+  }
+  if (/does not exist|unknown (?:database|table)|permission denied|access denied/i.test(m)) return failed('data_silo.sql.not_found', NOT_FOUND);
+  if (/\bsyntax\b/i.test(m)) return failed('data_silo.sql.syntax', 'The statement could not be read as SQL.');
+  if (/unknown column/i.test(m)) return failed('data_silo.sql.unknown_column', 'A column it names is not in the table.');
+  return failed('data_silo.sql.failed', 'The Data Silo could not run the statement.');
+}
+
+/** The engine's words, kept with the result for the person, except where they would tell what exists beyond their access. */
+export function shownEngineMessage(outcome: Extract<AuthoredOutcome, { ok: false }>): string | null {
+  const m = outcome.engineMessage;
+  if (m === null) return null;
+  if (/does not exist|unknown (?:database|table)|permission denied|access denied|command denied|usage denied|privilege/i.test(m)) return null;
+  return m.slice(0, 2000);
+}
+
+export type { Queryable, RequestContext };

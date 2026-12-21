@@ -39,6 +39,7 @@ import { SIMULATION_ROUTES } from './simulationRoutes.contract.ts';
 import { ACCOUNT_ROUTES } from './accountRoutes.contract.ts';
 import { SIGNUP_ROUTES } from './signupRoutes.contract.ts';
 import { WAREHOUSE_ROUTES } from './warehouseRoutes.contract.ts';
+import { DATA_SILO_ROUTES } from './dataSiloRoutes.contract.ts';
 import { OBJECT_INDEX_ROUTES } from './objectIndexRoutes.contract.ts';
 import { SILOES_ROUTES } from './siloesRoutes.contract.ts';
 import { CONNECTION_ROUTES } from './connectionRoutes.contract.ts';
@@ -84,6 +85,7 @@ export const PUBLIC_ROUTES: readonly PublicRoute[] = [
   ...ACCOUNT_ROUTES,
   ...SIGNUP_ROUTES,
   ...WAREHOUSE_ROUTES,
+  ...DATA_SILO_ROUTES,
   ...OBJECT_INDEX_ROUTES,
   ...SILOES_ROUTES,
   ...CONNECTION_ROUTES,

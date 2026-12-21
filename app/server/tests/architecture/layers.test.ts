@@ -64,11 +64,19 @@ const SESSION_FEATURES: [string, RegExp][] = [
   ['named prepared statement', /\bname\s*:\s*['"`][^'"`]+['"`]\s*,\s*text\s*:/],
 ];
 
+// The Data Silo engine's session settings (ENG-687): a person's row cap and time limit, sent on a connection the
+// adapter makes for one statement and closes after it (infra/doris.infra.ts runAuthored). Not Postgres, and no pool
+// inherits them. Only the session SET, and only in the Data Silo's generator.
+const ENGINE_SESSION: Record<string, string> = {
+  'services/warehouse-schema/generator/doris.generator.ts': 'session SET (use set_config(..., true) in a transaction)',
+};
+
 test('service code uses nothing that outlives a transaction (spec 8.2)', () => {
   const violations: string[] = [];
   for (const { file, source } of all) {
     if (file.startsWith('db/')) continue;
     for (const [feature, pattern] of SESSION_FEATURES) {
+      if (ENGINE_SESSION[file] === feature) continue;
       if (pattern.test(source)) violations.push(`${file}: ${feature}`);
     }
   }

@@ -529,3 +529,88 @@ export function aggregateCurrent(ref: DorisRef, name: string, input: DorisAggreg
     select a.*${sql.join(linkedOut, sql``)} from a left join b on ${joined}
     qualify row_number() over (order by ${order(sql`a.`)}) <= ${input.limit} order by ${order(sql`a.`)}`);
 }
+
+// ----------------------------------------------------------------------------- the organisation's own databases (ENG-687)
+
+/** One of the organisation's own databases, naming its vault. Never "if not exists": a name the engine has is refused. */
+export function createOwnDatabase(engineName: string, vault: string): DorisStatement {
+  return statement(sql`create database ${ident(engineName)} properties (${literal('storage_vault_name')} = ${literal(vault)})`);
+}
+
+/** A database's read or write role: the people with that access hold it. */
+export function createRole(role: string): DorisStatement {
+  return statement(sql`create role if not exists ${literal(role)}`);
+}
+
+export function dropRole(role: string): DorisStatement {
+  return statement(sql`drop role if exists ${literal(role)}`);
+}
+
+/** Read: its tables' rows and its views. */
+export function grantRoleRead(role: string, database: string): DorisStatement {
+  return statement(sql`grant select_priv, show_view_priv on ${ident(database)}.* to role ${literal(role)}`);
+}
+
+/** Write: read, and load, change, make and drop tables. */
+export function grantRoleWrite(role: string, database: string): DorisStatement {
+  return statement(sql`grant select_priv, show_view_priv, load_priv, alter_priv, create_priv, drop_priv on ${ident(database)}.* to role ${literal(role)}`);
+}
+
+/** Write needs the organisation's vault to make a table in. */
+export function grantRoleVault(role: string, vault: string): DorisStatement {
+  return statement(sql`grant usage_priv on storage vault ${ident(vault)} to role ${literal(role)}`);
+}
+
+export function grantRole(role: string, user: string): DorisStatement {
+  return statement(sql`grant ${literal(role)} to ${userOf(user)}`);
+}
+
+export function revokeRole(role: string, user: string): DorisStatement {
+  return statement(sql`revoke ${literal(role)} from ${userOf(user)}`);
+}
+
+/** A new user may use the engine's own workload group: a person's may use only their organisation's. */
+export function revokeNormalWorkloadGroup(user: string): DorisStatement {
+  return statement(sql`revoke usage_priv on workload group ${literal('normal')} from ${userOf(user)}`);
+}
+
+/** A user's grants: its Roles column names the roles it holds. */
+export function showGrants(user: string): DorisStatement {
+  return statement(sql`show grants for ${userOf(user)}`);
+}
+
+/** The engine's connections and the query each is running (QueryId), as the administrator sees them. */
+export function showProcesslist(): DorisStatement {
+  return statement(sql`show processlist`);
+}
+
+/** Stops one query by its id; the engine takes the id only as quoted text. */
+export function killQuery(queryId: string): DorisStatement {
+  return statement(sql`kill query ${literal(queryId)}`);
+}
+
+/** The connection's own id, so a statement on it can be stopped. */
+export function connectionIdStatement(): DorisStatement {
+  return statement(sql`select connection_id()`);
+}
+
+/**
+ * A person's session's limits: rows returned (one more than are kept, so more is known) and the time it may take. The
+ * engine takes session values as quoted text (checked on 4.2.0, 21 December 2026).
+ */
+export function sessionLimits(limits: { rows: number; timeoutSeconds: number }): DorisStatement[] {
+  const whole = (n: number) => literal(String(Math.max(1, Math.floor(n))));
+  return [
+    statement(sql`set sql_select_limit = ${whole(limits.rows)}`),
+    statement(sql`set query_timeout = ${whole(limits.timeoutSeconds)}`),
+  ];
+}
+
+/** A database's tables and views, as the user asking may see them. */
+export function listOwnTables(database: string): DorisStatement {
+  return statement(sql`select table_name, table_type from information_schema.tables where table_schema = ${database} order by table_name`);
+}
+
+export function listOwnColumns(database: string): DorisStatement {
+  return statement(sql`select table_name, column_name, column_type, is_nullable from information_schema.columns where table_schema = ${database} order by table_name, ordinal_position`);
+}

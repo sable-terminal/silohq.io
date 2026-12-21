@@ -13,6 +13,7 @@
 // - D326 (ENG-587): a Warehouse kept in the organisation's own store is already theirs, in their
 //   store: direct SQL access is granted there, by them; hand-over and export have nothing to move
 //   and are refused, saying so. Purging it drops the tables Silo made there; the schema stays.
+// - ENG-687: purging a Warehouse kept in a Data Silo leaves the organisation's own databases there, and what they use.
 
 import type { SqlGrantView } from '../../contracts/warehouse/access.contract.ts';
 import type { WarehouseConfig } from '../../config/warehouse.config.ts';
@@ -29,7 +30,8 @@ import { AppError } from '../../utils/errors.util.ts';
 import { uuidv7 } from '../../utils/id.util.ts';
 import { requireSiloes } from '../siloes-capture/deps.service.ts';
 import { isKept, placeOf, storeOf } from '../warehouse-schema/store.service.ts';
-import { dropDatabase } from '../warehouse-schema/generator/doris.generator.ts';
+import { dropDatabase, dropUser } from '../warehouse-schema/generator/doris.generator.ts';
+import { hasOwnDatabases, removePeople } from './dataSilo.service.ts';
 import { removeOrganisationAccess } from '../warehouse-schema/dataSiloStore.service.ts';
 import { bigQueryOf, dataSiloOf, datasetOf, demand, recordEvent } from '../warehouse-schema/warehouse.service.ts';
 
@@ -338,7 +340,15 @@ export async function purgeWarehouse(deps: AccessDeps, ctx: Context, warehouseId
     // period (docs/siloDataSilo.doc.md): the purge's receipt says the tables are gone, not yet the bytes.
     await storeOf(deps, ctx, project, { service: 'warehouse-access', purpose: 'warehouse_sync' }).dropAll();
     await dataSiloOf(deps).admin.run(dropDatabase({ database: project.dataSiloDatabase! }));
-    await removeOrganisationAccess(dataSiloOf(deps), { database: project.dataSiloDatabase! });
+    // ENG-687: the organisation's own databases are not the Warehouse's to wipe. They stay, with the vault and the workload
+    // group they use, until the last is dropped; only the Warehouse's own user goes now.
+    if (await hasOwnDatabases(deps, ctx)) {
+      await dataSiloOf(deps).admin.run(dropUser(project.dataSiloDatabase!));
+    } else {
+      // People first: the engine will not drop a workload group a user still has as their default.
+      await removePeople(deps, ctx);
+      await removeOrganisationAccess(dataSiloOf(deps), { database: project.dataSiloDatabase! });
+    }
   } else {
     const bigQuery = bigQueryOf(deps);
     if (project.status !== 'handed_over') await bigQuery.deleteDataset(datasetOf(project));

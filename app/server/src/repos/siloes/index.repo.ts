@@ -2,6 +2,11 @@
 // Import repos from here rather than file by file.
 
 export * from './actionLedger.repo.ts';
+export * from './dataSiloDatabase.repo.ts';
+export * from './dataSiloDatabaseAccess.repo.ts';
+export * from './dataSiloEngineUser.repo.ts';
+export * from './dataSiloStatement.repo.ts';
+export * from './dataSiloStatementResult.repo.ts';
 export * from './extractionConfirmation.repo.ts';
 export * from './fileRaster.repo.ts';
 export * from './fileText.repo.ts';

@@ -2,7 +2,9 @@
 
 Status, 20 December 2026: discovery (ENG-666, ENG-667, ENG-668) was done from Doris's release records and
 4.x documentation as read that day. The sections of chapter 2 dated 20 December record what has since been
-built and tested on a running instance (ENG-669 to ENG-679). Anything without such a record is not built.
+built and tested on a running instance (ENG-669 to ENG-686). Snowflake parity (ENG-681) began on 21 December
+with stage 13.1 (ENG-687, the organisation's own databases and SQL in them). Anything without such a record is not
+built.
 
 **Names.** *Data Silo* is the customer-facing name. A customer can use a *Silo-managed Data Silo* or a
 *customer-hosted Data Silo*, and Silo still connects to warehouses they already use. Quotes and contracts
@@ -569,6 +571,247 @@ this.
   - Browser: the billing page shows the warning, usage, allowance and contract, and a request is recorded
     as open.
 
+### Snowflake parity, from 21 December 2026 (ENG-681)
+
+Tommy, 21 December 2026: "start snowflake parity". ENG-681 is built in eight stages, in this order:
+
+| Stage | Jira | What | Matrix rows |
+|---|---|---|---|
+| 13.1 | ENG-687 | The organisation's own databases and tables, people's access to them as engine roles, and a SQL page | 4, 6, 18, 22 |
+| 13.2 | ENG-688 | Loads from the organisation's buckets (Parquet, CSV, JSON), uploaded files and Kafka | 13 |
+| 13.3 | ENG-689 | Scheduled SQL and materialised views | 11, 12 |
+| 13.4 | ENG-690 | Time travel and clone on Iceberg tables; the table format decided by measurement | 7, 8, 14 |
+| 13.5 | ENG-691 | Sharing between organisations | 20 |
+| 13.6 | ENG-692 | Budgets: compute limits, spend caps and alerts | 3 |
+| 13.7 | ENG-693 | The Warehouse's tables in SQL under Silo's policy, and customers' own tools | 16, 17, 23 |
+| 13.8 | ENG-694 | The rest of the SQL surface (PIVOT, functions, geospatial, indexes) | 5, 15, 24, 25 |
+
+Rows 1, 2, 9, 10, 19, 21 and 26 need infrastructure the cell does not have yet: compute groups per
+organisation, suspend and resume, backups, per-organisation keys and replication. They belong to phases 4,
+6 and 7.
+
+#### 13.1 Design: own databases, engine roles and the SQL page (ENG-687)
+
+**Probed on the engine (4.2.0), 21 December 2026, with throwaway users, roles and databases:**
+- **Names and creation:**
+  - Database and table names are at most 64 characters.
+  - Creating a database that exists is refused, so names never silently merge.
+- **Roles hold:**
+  - A role with `SELECT` on a database reads it, and cannot insert, create or drop there.
+  - A role with write privileges and `USAGE` on the vault can create tables. Each table lands in its
+    database's vault, including tables made with `CREATE TABLE … AS SELECT`.
+  - Revoking a role takes effect at once, even on an open connection.
+- **What a person cannot do:**
+  - See databases they have no grant on, in `SHOW DATABASES` or `information_schema`.
+  - Use another organisation's vault, or copy the structure of a table they cannot read.
+  - Create databases, grant anything, set global variables or change their own properties.
+- **The engine's guards:** time travel and AI functions are refused for a person's user too, by the guards
+  (ENG-675).
+- **Cancelling:** `KILL QUERY <connection>` stops a running query when sent as the administrator or as the
+  same user. Another user is refused.
+- **Row cap:** `sql_select_limit` caps the rows a query returns, per session.
+- **Two holes Silo closes itself:**
+  - **The engine runs every statement in a request**, even when the client did not ask for several.
+    "set sql_select_limit = 1; select …" ran both, and the client misread the replies ("packets out of
+    order").
+  - **A `SET_VAR` hint overrides the session for its statement.** `/*+ SET_VAR(sql_select_limit = 5) */`
+    returned 5 rows under a session limit of 2.
+
+  So Silo sends a person's text only when it holds exactly one statement and no `SET_VAR` hint. It reads
+  where statements end as the engine does:
+  - `'…'` and `"…"` take a backslash escape and a doubled quote;
+  - `` `…` `` takes a doubled backtick;
+  - `--` (with or without a space) and `/* */` are comments, and `#` is not;
+  - a semicolon inside a comment is refused too, so a difference in how comments are read cannot hide a
+    second statement.
+
+  Rows are also read as a stream that stops at the cap.
+- **Errors:** they come back as code 1105 with the engine's message. Two of them disclose more than they
+  should:
+  - "Table [t] does not exist in database [d]" and "Permission denied … on [d].[t]" differ;
+  - so does "Database [d] does not exist".
+
+  Together they show whether a database or table exists in another organisation. Silo answers all of
+  these with one message and never passes the engine's text on for them.
+
+**Names.**
+- An organisation's own database is named in the engine as `<prefix>_<name>`. Tommy chose the prefix on
+  21 December 2026: it comes from the organisation's slug (`ravensmere_sales`).
+- The prefix:
+  - is the slug in lower case, with hyphens as underscores, repeats collapsed, and at most 20 characters;
+  - starts with a letter (`o` is put in front of a slug that starts with a digit);
+  - is never `ds`, which Warehouse databases use.
+- The name the organisation chooses starts with a letter and has at most 40 letters, digits and
+  underscores, so the whole fits in 64.
+- The engine name is fixed when the database is made, and is unique in the cell. In the rare case that two
+  organisations' prefixes and names produce the same engine name, the second is told the name is taken
+  and to choose another.
+- The SQL page sets a default database, so table names need no prefix there.
+
+**Records** (schema `siloes`):
+- `data_silo_databases`: the organisation's own databases. Each has its name, engine name, description and
+  state (active or dropped), and who made and dropped it.
+- `data_silo_database_access`:
+  - who may use each database: a person, a team (a scope, and those beneath it) or everyone in the
+    organisation, as other things are shared in Silo (the same share dialog);
+  - each grant reads or writes. A person's access is the highest of their grants;
+  - grants are never changed, only revoked.
+- `data_silo_engine_users`: the engine user made for each person who has run SQL.
+- `data_silo_statements`:
+  - each statement a person runs: its text, default database, state, rows, timings and the reason it
+    failed;
+  - only the person who ran it reads it;
+  - results go in `data_silo_statement_results`, kept for a day.
+
+**Engine identities.**
+- Each database has two roles, `dsr_<id>` (read: `SELECT`, `SHOW_VIEW`) and `dsw_<id>`.
+  - Write adds `LOAD`, `ALTER`, `CREATE` and `DROP`, and `USAGE` on the organisation's vault.
+- Each person has their own engine user, `dsp_<membership>`.
+  - Its password is derived from the cell's secret, as the organisations' users' are (ENG-676).
+  - It uses the cell's compute group, with the organisation's workload group as its default.
+- **Before each statement:**
+  - Silo works out which databases the person may read or write;
+  - reads the roles their user holds from the engine;
+  - grants and revokes the difference.
+- **When a grant is revoked:** every engine user in the organisation is brought into line at once, so
+  access ends even for a statement already running.
+- The Warehouse's own database is in none of these roles. It is read in SQL only once 13.7 puts Silo's
+  policy on it.
+
+**Who may do what.**
+- **`data_silo.manage`** (new, held by Admin): create the organisation's own databases, give and take away
+  access, and drop them.
+- **Running SQL:** any person with access to at least one of the organisation's databases, or who holds
+  `data_silo.manage`.
+- What they can then read and change is what their engine roles allow. The engine enforces it, not Silo's
+  checks.
+
+**Running a statement.**
+- It runs as a background job of warehouse-access in the person's session (`data_silo_statement`).
+- The job:
+  - brings the person's roles into line;
+  - opens one connection as their user, on the chosen database;
+  - sets the row cap (10,000 rows shown, one more read to know there are more) and the time limit
+    (`DATA_SILO_STATEMENT_TIMEOUT_SECONDS`, 900 by default);
+  - records the connection's id, then runs the statement.
+- Only one statement is sent at a time. The client splits a script into statements and runs them in
+  order.
+- Cancelling it, or the session ending, sends `KILL QUERY` as the administrator.
+- **Values come back as text.** Numbers too large for JavaScript and decimals stay exact. Times are kept
+  as the engine gave them, and JSON is shown as written.
+- **Results are kept** for 24 hours, up to 10,000 rows and 8 MB. A housekeeping pass removes them after
+  that.
+
+**Errors in plain words.**
+- **Not found or no access** to a database, table or column: one message for all of them, with no engine
+  text.
+- **Read-only access:** "you can read this database but not change it".
+- **Another vault named:** told that tables are kept in the organisation's own storage.
+- **Point in time:** "not yet available on these tables".
+- **AI functions:** "not available in SQL; Silo's AI goes through its gateway".
+- **Syntax:** the engine's own description of the problem.
+- **Cancelled, or over the time limit:** said so.
+- **Anything else:** the engine's message, which names only the person's own SQL.
+
+**Around it.**
+- **Metering** (ENG-677) sums the organisation's own databases with its Warehouse's. They count against
+  its storage allowance (ENG-682).
+- **A Warehouse purge** wipes what the Warehouse keeps and nothing of the organisation's own.
+  - Its database and the organisation's engine user go.
+  - Its own databases stay, with the vault and workload group they use. Its people can still use them
+    and drop them.
+  - A purge is approved and replayed after a restore (D251), so refusing one part-way would leave it stuck.
+  - Once the Warehouse is purged and the last of its own databases is dropped, the workload group and the
+    people's engine users go too.
+- **Dropping a database** drops it in the engine (`FORCE`, so the bytes go), revokes its grants and
+  removes its roles.
+
+**The page:** *Siloes → Data Silo*.
+- **Databases:** each with its full name to copy, its description and your access. Managers can create a
+  database, give and take away access, and drop it (typing its name to confirm).
+- **SQL:**
+  - an editor with the default database chosen, Run (Ctrl or ⌘ + Enter) and Cancel;
+  - the state ("ran in 0.4 s, 2 rows");
+  - the results, or the error in plain words.
+- **History:** your recent statements. Open one to put its SQL back, and its result if it is still kept.
+- **Without a Data Silo:** the page says the organisation's Warehouse is not kept in a Data Silo, and where
+  to choose one.
+
+
+#### 13.1 Built, 21 December 2026 (ENG-687)
+
+Built as designed above, with these additions:
+- **Code:**
+  - schema: `siloes.data_silo_databases`, `data_silo_database_access`, `data_silo_engine_users`,
+    `data_silo_statements` and `data_silo_statement_results`, the housekeeping function
+    `siloes.sweep_data_silo_statements` and the meter's `siloes.data_silos_to_measure`;
+  - the permission `data_silo.manage`, held by Admin and never by an AI FDE principal;
+  - the service `services/warehouse-access/dataSilo.service.ts`, with its routes on `/v1/data-silo`, the
+    statement job `data_silo_statement`, and an hourly housekeeping worker;
+  - the adapter's path for a person's own statement (`runAuthored`, `runAs` in `infra/doris.infra.ts`);
+  - the statement reader `utils/sqlScript.util.ts`;
+  - the page `views/siloes/dataSilo.view.tsx`.
+- **The statement time limit** is `DATA_SILO_STATEMENT_TIMEOUT_SECONDS`, 900 by default.
+- **Keyed:** running a statement and making a database are keyed. A retried request returns the first
+  result, so a statement never runs twice for one request.
+- **A semicolon inside a comment** is refused with its own message: take it out of the comment.
+- **No database chosen:** a change refused because no database was chosen says so ("choose one, or write
+  the table's name in full").
+- **The page:** it chooses the first database a person can use until they choose one themselves. With no
+  database yet, it opens on making one.
+- **Column types** are shown as people write them: `decimal(12, 2)`, not the engine's `decimalv3(12, 2)`.
+- **The purge,** as designed above: people's engine users are dropped before the workload group, because the
+  engine will not drop a workload group a user still has as their default.
+- **The spec 8.2 rule** ("nothing outlives a transaction") now exempts the Data Silo generator's session
+  `SET`. It covers only the row cap and time limit, which go on a connection the adapter opens for one
+  statement and then closes.
+
+**Found while building:**
+- **Statements that return no rows hung** (create, insert). The client reports no columns for them, and
+  reading that empty list failed inside the client's event handler, so the statement never ended. Each
+  handler now turns its own mistake into a failure.
+- **A keyed route needs its service to hold Redis** (warehouse-access now does).
+
+**Checks:**
+- **On the engine** (`tests/services/dataSiloSql.test.ts`, 8 of 8):
+  - Without a Data Silo, the page says so. A member without access can neither make a database nor run
+    SQL.
+  - A database is made as `acme_sales` in the organisation's vault. Its maker writes and reads it, and the
+    values come back exactly (decimals and JSON included).
+  - Read access cannot insert, create, drop or delete.
+  - The Warehouse's database, another organisation's table, a missing table and a missing database all
+    get one identical answer.
+  - The guards:
+    - several statements, a semicolon in a comment and `SET_VAR` are refused;
+    - time travel, AI functions and another vault stay refused;
+    - a syntax error keeps the engine's own words.
+  - Rows stop at 10,000 and say so. A running statement is cancelled within seconds. History is a person's
+    own.
+  - Revoking access empties the person's engine roles at once. Access given to everyone in the
+    organisation works.
+  - The meter's measurement is exactly the Warehouse's tablets plus the organisation's own.
+  - Dropping a database:
+    - needs its name typed;
+    - removes its bytes and its roles.
+  - After a Warehouse purge:
+    - the own database stays usable;
+    - dropping the last one takes the people's engine users with it.
+- **Without the engine:**
+  - names, roles, the generator's statements, one statement at a time and the plain words
+    (`tests/services/dataSiloSqlRules.test.ts`, 9 of 9);
+  - the statement reader (`tests/utils/sqlScript.test.ts`, 4 of 4).
+- **Related server set** (architecture, contracts, config, database, Warehouse, Data Silo, metering,
+  gateway, jobs):
+  - first run: 678 of 684, with 4 skipped and 2 failing. The 2 were the spec 8.2 rule above and the schema
+    rules (two foreign keys without indexes, and the results table's key); both fixed;
+  - the rule, schema and Data Silo tests then passed: 80 of 80.
+- **Browser** (`app/web/tests/dataSilo.test.ts`, on the engine):
+  - a database made from the page;
+  - a three-statement script, with its rows read back exactly;
+  - a refusal in plain words, and the history;
+  - screenshots checked.
+- **Web:** API, navigation and splitter tests, 15 of 15.
+
 ## 3. Proposed architecture
 
 - **Tenancy.**
@@ -612,16 +855,17 @@ this.
 Each row's *Doris 4.x* column states what Doris's documentation says, corrected where the running
 instance disagreed. *Silo's part* is what Silo builds for the row. A row probed on 20 December has
 worked once by hand on the trial instance. It is *tested* only once an automated test runs it
-against a real instance. Only part of row 13 (Stream Load) is tested so far.
+against a real instance. Tested so far: part of row 13 (Stream Load, ENG-679), and parts of rows 4, 5, 6, 18
+and 22 through the SQL page (ENG-687).
 
 | # | Snowflake capability | Doris 4.x | Silo's part | Tested |
 |---|---|---|---|---|
 | 1 | Separate storage and compute; virtual warehouses | Compute groups in the separated mode (FoundationDB + meta service) | Provision compute groups per organisation and size | probed 20 Dec: separated mode, one compute group |
 | 2 | Auto-suspend and resume; multi-cluster scaling | Not documented | The compute lifecycle above | no |
 | 3 | Workload isolation; resource monitors | Workload groups and workload policies (limits) | Budgets, alerts and spend caps in metering and billing | no |
-| 4 | Joins, windows, CTEs (recursive), MERGE, transactions | Recursive CTEs, MERGE on Unique Key and Iceberg tables, BEGIN/COMMIT/ROLLBACK | — | probed 20 Dec: window, recursive CTE, MERGE, rollback worked |
-| 5 | QUALIFY, PIVOT/UNPIVOT | QUALIFY works (not in the docs); PIVOT is a syntax error | The SQL builder rewrites PIVOT and UNPIVOT (conditional aggregation) or says they are unsupported | probed 20 Dec |
-| 6 | VARIANT, ARRAY, OBJECT, FLATTEN | VARIANT, ARRAY, MAP, STRUCT, JSON; table functions (explode, json_each); 4.2 joins and windows on VARIANT | — | probed 20 Dec: VARIANT path in GROUP BY, LATERAL VIEW explode |
+| 4 | Joins, windows, CTEs (recursive), MERGE, transactions | Recursive CTEs, MERGE on Unique Key and Iceberg tables, BEGIN/COMMIT/ROLLBACK | — | tested 21 Dec through the SQL page (ENG-687): tables made, written and read, grouping, a window; recursive CTE, MERGE and rollback probed 20 Dec only |
+| 5 | QUALIFY, PIVOT/UNPIVOT | QUALIFY works (not in the docs); PIVOT is a syntax error | The SQL builder rewrites PIVOT and UNPIVOT (conditional aggregation) or says they are unsupported | QUALIFY tested 21 Dec (ENG-687); PIVOT is 13.8 |
+| 6 | VARIANT, ARRAY, OBJECT, FLATTEN | VARIANT, ARRAY, MAP, STRUCT, JSON; table functions (explode, json_each); 4.2 joins and windows on VARIANT | — | tested 21 Dec (ENG-687): JSON values read back exactly as written; VARIANT path in GROUP BY and LATERAL VIEW explode probed 20 Dec only |
 | 7 | Time travel | Lake tables only. On Doris's own tables the clause is accepted and silently ignored | Customer tables as Iceberg; Silo never sends the clause to internal tables; block rule for direct SQL | probed 20 Dec: internal tables return current data |
 | 8 | Zero-copy clone | Iceberg branches and tags | Clone exposed as a branch or tag | no |
 | 9 | Fail-safe | None | Backups (BACKUP SNAPSHOT to a repository), retained and disclosed | no |
@@ -633,11 +877,11 @@ against a real instance. Only part of row 13 (Stream Load) is tested so far.
 | 15 | UDFs, UDTFs, stored procedures | Java UDF/UDAF/UDTF; Python UDF (4.2, needs a conda or venv environment on every backend); no stored procedures | Procedures as Silo pipelines and Actions; a Python environment in Silo's images | probed 20 Dec: Python UDF needs the environment |
 | 16 | Row access policies | CREATE ROW POLICY (not on the system user) | Silo's policy compiled into its queries; engine policies for direct SQL | probed 20 Dec: policy and privileges held for an ordinary user |
 | 17 | Masking policies | Masking functions; column masks only through Ranger | Masks in Silo's queries; Ranger or views for direct SQL | no |
-| 18 | Roles, SSO | Users, roles, privileges; LDAP; pluggable authentication | Silo identities mapped to Doris roles | no |
+| 18 | Roles, SSO | Users, roles, privileges; LDAP; pluggable authentication | Silo identities mapped to Doris roles | tested 21 Dec (ENG-687): each person an engine user, each database a read and a write role; read cannot write; a revoke ends access at once. Sign-in is Silo's own |
 | 19 | Customer-managed keys; encryption in transit | Object store encryption only; open-source build lists -TDE and -TLS (client SSL only) | A storage vault on its own bucket, with its own key, per organisation; an encrypted network between Doris nodes | probed 20 Dec: vault permissions held; no per-vault key |
 | 20 | Data sharing | None | Sharing between organisations (grants on views; Iceberg read access) | no |
 | 21 | Replication and failover | Cross-cluster replication | Recovery design and exercises | no |
-| 22 | Query history and profile | `__internal_schema.audit_log`; query profile | Shown in Silo, alongside Silo's own audit | probed 20 Dec: audit log filled |
+| 22 | Query history and profile | `__internal_schema.audit_log`; query profile | Shown in Silo, alongside Silo's own audit | tested 21 Dec (ENG-687): each person's own statements and results in Silo, an audit event per statement; the engine's query profile is not shown yet |
 | 23 | Drivers, SQL API | MySQL protocol (JDBC, ODBC, any MySQL driver), Arrow Flight SQL, HTTP | Direct access only under Silo's policy (WH-06) | no |
 | 24 | Search optimisation, clustering | Inverted, bloom filter and n-gram indexes; partitions, buckets, cluster keys | — | no |
 | 25 | Geospatial | ST_ functions (a smaller set) | Gaps listed after testing | no |

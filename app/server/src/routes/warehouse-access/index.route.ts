@@ -1,22 +1,37 @@
 // warehouse-access (spec 69.16, 69.17, 69.20): direct SQL for a customer's analysts, never
-// where marked data is held, and the Warehouse's exit by hand-over or Parquet export.
+// where marked data is held, and the Warehouse's exit by hand-over or Parquet export. ENG-687: the
+// organisation's own databases in its Data Silo, and SQL in them, each statement a job in its person's session.
 
 import {
   exportWarehouse, grantWarehouseSqlAccess, handOverWarehouse, listWarehouseSqlGrants, purgeWarehouse, purgeWarehouseType, revokeWarehouseSqlAccess,
 } from '../../contracts/warehouse/access.contract.ts';
+import {
+  cancelDataSiloStatement, createDataSiloDatabase, dropDataSiloDatabase, grantDataSiloAccess, listDataSiloStatements, readDataSilo,
+  readDataSiloDatabase, readDataSiloStatement, revokeDataSiloAccess, runDataSiloStatement,
+} from '../../contracts/warehouse/dataSilo.contract.ts';
 import { accessController } from '../../controllers/warehouse-access/access.controller.ts';
+import { dataSiloController } from '../../controllers/warehouse-access/dataSilo.controller.ts';
 import type { BigQueryAdapter } from '../../infra/bigquery.infra.ts';
 import { route } from '../../infra/http.infra.ts';
 import { createObjectStore, type ObjectStore } from '../../infra/objectStorage.infra.ts';
 import { defineService } from '../../infra/service.infra.ts';
 import type { DataSiloEngine } from '../../infra/doris.infra.ts';
+import { jobWorker } from '../../services/jobs/jobs.service.ts';
+import { statementJob } from '../../services/warehouse-access/dataSilo.service.ts';
 import { warehouseBigQueryFrom, warehouseDataSiloFrom } from '../../services/warehouse-schema/warehouse.service.ts';
 import { markingsWorker } from '../../workers/warehouse-access/markings.worker.ts';
+import { statementsSweepWorker } from '../../workers/warehouse-access/statements.worker.ts';
 
-export function createWarehouseAccessService(options: { bigQuery?: BigQueryAdapter; dataSilo?: DataSiloEngine; store?: ObjectStore; filesBucket?: string; schedule?: boolean } = {}) {
+/**
+ * schedule: the marking check and the statements' housekeeping (off in tests that drive them). statements: the worker
+ * that runs people's own SQL statements (ENG-687), on unless a test turns it off.
+ */
+export function createWarehouseAccessService(options: {
+  bigQuery?: BigQueryAdapter; dataSilo?: DataSiloEngine; store?: ObjectStore; filesBucket?: string; schedule?: boolean; statements?: boolean;
+} = {}) {
   return defineService({
     name: 'warehouse-access',
-    needs: { postgres: ['control'] },
+    needs: { postgres: ['control'], redis: ['data'] },
     async create(deps) {
       const bigQuery = options.bigQuery ?? warehouseBigQueryFrom(deps.config);
       const dataSilo = options.dataSilo ?? warehouseDataSiloFrom(deps.config);
@@ -27,13 +42,21 @@ export function createWarehouseAccessService(options: { bigQuery?: BigQueryAdapt
         filesBucket: options.filesBucket ?? storage?.filesBucket,
       };
       const c = accessController(shared);
+      const d = dataSiloController(shared);
       return {
         routes: [
           route(grantWarehouseSqlAccess, c.grantWarehouseSqlAccess), route(revokeWarehouseSqlAccess, c.revokeWarehouseSqlAccess),
           route(listWarehouseSqlGrants, c.listWarehouseSqlGrants), route(handOverWarehouse, c.handOverWarehouse), route(exportWarehouse, c.exportWarehouse),
           route(purgeWarehouse, c.purgeWarehouse), route(purgeWarehouseType, c.purgeWarehouseType),
+          route(readDataSilo, d.readDataSilo), route(createDataSiloDatabase, d.createDataSiloDatabase), route(readDataSiloDatabase, d.readDataSiloDatabase),
+          route(dropDataSiloDatabase, d.dropDataSiloDatabase), route(grantDataSiloAccess, d.grantDataSiloAccess), route(revokeDataSiloAccess, d.revokeDataSiloAccess),
+          route(runDataSiloStatement, d.runDataSiloStatement), route(listDataSiloStatements, d.listDataSiloStatements),
+          route(readDataSiloStatement, d.readDataSiloStatement), route(cancelDataSiloStatement, d.cancelDataSiloStatement),
         ],
-        workers: options.schedule === false ? [] : [markingsWorker(shared)],
+        workers: [
+          ...(options.schedule === false ? [] : [markingsWorker(shared), statementsSweepWorker(shared)]),
+          ...(options.statements === false ? [] : [jobWorker(shared, { service: 'warehouse-access', handlers: [statementJob(shared)] })]),
+        ],
         close: async () => {
           if (options.bigQuery === undefined) await bigQuery?.close();
           if (options.dataSilo === undefined) await dataSilo?.close();

@@ -2,6 +2,11 @@
 // Import models from here rather than file by file.
 
 export * from './actionLedger.model.ts';
+export * from './dataSiloDatabase.model.ts';
+export * from './dataSiloDatabaseAccess.model.ts';
+export * from './dataSiloEngineUser.model.ts';
+export * from './dataSiloStatement.model.ts';
+export * from './dataSiloStatementResult.model.ts';
 export * from './extractionConfirmation.model.ts';
 export * from './fileRaster.model.ts';
 export * from './fileText.model.ts';

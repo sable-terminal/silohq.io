@@ -18,3 +18,7 @@
 .cardHead > :first-child { flex: 1 1 auto; min-width: 0; }
 .code { margin: 0; padding: 8px; border-radius: var(--radius); background: var(--surface-sunken); font-family: var(--font-mono); font-size: var(--text-xs); white-space: pre-wrap; overflow-wrap: anywhere; max-height: 320px; overflow: auto; }
 .number { text-align: right; font-variant-numeric: tabular-nums; }
+
+/* The Data Silo's SQL page (ENG-687): the statement in the monospace face, results that scroll within their space. */
+.sqlEditor textarea { font-family: var(--font-mono); font-size: var(--text-sm); line-height: 1.5; tab-size: 2; }
+.resultGrid { max-height: 480px; overflow: auto; border: 1px solid var(--border); border-radius: var(--radius); }

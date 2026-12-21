@@ -1,0 +1,292 @@
+// ENG-687 (Data Silo 13.1): the organisation's own databases in its Data Silo, and SQL in them, through the cell's
+// services on the real engine (npm run datasilo:up; skipped when it is not running). A Warehouse is kept in a Data
+// Silo; its super admin makes a database beside it, writes and reads it in SQL, and gives a member access to read it.
+// The engine enforces that access through each person's own engine user and roles: read cannot write, access taken
+// away ends at once, the Warehouse's database and another organisation's are out of reach and say nothing of what
+// they hold. One statement at a time, no session hints; the engine's guards still hold; rows stop at the cap; a
+// running statement is cancelled; the meter counts the organisation's own databases; dropping one removes its bytes
+// and its roles; and the Warehouse's purge leaves them, until the last is dropped.
+import assert from 'node:assert/strict';
+import { createConnection } from 'node:net';
+import { after, before, describe, test } from 'node:test';
+import { purgeWarehouse } from '../../src/contracts/warehouse/access.contract.ts';
+import {
+  cancelDataSiloStatement, createDataSiloDatabase, dropDataSiloDatabase, grantDataSiloAccess, listDataSiloStatements, readDataSilo,
+  readDataSiloDatabase, readDataSiloStatement, revokeDataSiloAccess, runDataSiloStatement, type DataSiloStatementView,
+} from '../../src/contracts/warehouse/dataSilo.contract.ts';
+import { createWarehouse, getWarehouse, type WarehouseView } from '../../src/contracts/warehouse/warehouse.contract.ts';
+import { createDorisAdapter, type DorisAdapter } from '../../src/infra/doris.infra.ts';
+import { billableBytes } from '../../src/services/warehouse-schema/dataSiloStore.service.ts';
+import { createSiloesCaptureService } from '../../src/routes/siloes-capture/index.route.ts';
+import { createActionsService } from '../../src/routes/actions/index.route.ts';
+import { service as executorService } from '../../src/routes/executor/index.route.ts';
+import { service as plannerService } from '../../src/routes/planner/index.route.ts';
+import { service as pushdownService } from '../../src/routes/pushdown-compiler/index.route.ts';
+import { service as resolutionService } from '../../src/routes/resolution/index.route.ts';
+import { createWarehouseAccessService } from '../../src/routes/warehouse-access/index.route.ts';
+import { createWarehouseProvisionerService } from '../../src/routes/warehouse-provisioner/index.route.ts';
+import { createWarehouseReconcileService } from '../../src/routes/warehouse-reconcile/index.route.ts';
+import { createWarehouseSchemaService } from '../../src/routes/warehouse-schema/index.route.ts';
+import { createWarehouseSyncService } from '../../src/routes/warehouse-sync/index.route.ts';
+import { inTx, uuidv7 } from '../db/harness.helper.ts';
+import type { Signed } from './connect.helper.ts';
+import { createWritebackCell, freePort, type WritebackCell } from './writeback.helper.ts';
+
+const HOST = '127.0.0.1';
+const PORT = Number(process.env['DATA_SILO_TEST_PORT'] ?? 59030);
+const S3 = process.env['DATA_SILO_TEST_S3'] ?? 'http://127.0.0.1:58333';
+const BUCKET = 'silo-data-silo-test';
+
+const reachable = await new Promise<boolean>((resolve) => {
+  const socket = createConnection({ host: HOST, port: PORT }, () => { socket.end(); resolve(true); });
+  socket.on('error', () => resolve(false));
+  socket.setTimeout(1_500, () => { socket.destroy(); resolve(false); });
+});
+
+const DATA_SILO = {
+  DATA_SILO_HOST: HOST, DATA_SILO_PORT: String(PORT), DATA_SILO_USER: 'root',
+  DATA_SILO_VAULT_ENDPOINT: 'http://s3:8333', DATA_SILO_VAULT_BUCKET: BUCKET, DATA_SILO_VAULT_PATH_STYLE: 'true',
+  DATA_SILO_VAULT_ACCESS_KEY: 'local', DATA_SILO_VAULT_SECRET_KEY: 'local', DATA_SILO_USER_KEY: 'local-only-key-for-the-data-silo-users-0001',
+  DATA_SILO_METERING_INTERVAL_SECONDS: '1',
+};
+
+/** Another organisation's database, made by the engine's administrator: what this organisation must not learn of. */
+const OTHER = 'zzother_eng687_secret';
+
+let wb: WritebackCell;
+let doris: DorisAdapter;
+let warehouse: WarehouseView;
+let member: Signed;
+let sales: { id: string; engineName: string };
+
+const sql = (text: string, values: unknown[] = []) => inTx(wb.cell.app, { orgId: wb.cell.org }, () => wb.cell.app.query(text, values));
+const engine = async (text: string) => (await doris.run({ text, values: [] })).rows;
+const keyed = (who: Signed = wb.root) => ({ ...wb.cell.as(who), idempotencyKey: uuidv7() });
+
+async function until<T>(what: string, check: () => Promise<T | undefined>, ms = 120_000): Promise<T> {
+  const end = Date.now() + ms;
+  for (;;) {
+    const found = await check();
+    if (found !== undefined) return found;
+    if (Date.now() > end) throw new Error(`timed out waiting for ${what}`);
+    await new Promise((resolve) => setTimeout(resolve, 200));
+  }
+}
+
+const FINISHED = new Set(['succeeded', 'failed', 'cancelled']);
+/** A statement run as a person, waited for: its record and its result. */
+async function run(who: Signed, text: string, databaseId: string | undefined = sales?.id) {
+  const started = await wb.gateway.call(runDataSiloStatement, { body: { sql: text, ...(databaseId === undefined ? {} : { databaseId }) } }, keyed(who));
+  return until(`the statement "${text.slice(0, 40)}"`, async () => {
+    const read = await wb.gateway.call(readDataSiloStatement, { params: { statementId: started.id } }, wb.cell.as(who));
+    return FINISHED.has(read.statement.status) ? read : undefined;
+  }, 60_000);
+}
+const failure = (s: DataSiloStatementView) => [s.status, s.failureCode];
+
+describe('the organisation\'s own databases in its Data Silo, and SQL in them (ENG-687)', { skip: reachable ? false : `no Data Silo engine on ${HOST}:${PORT} (npm run datasilo:up)` }, () => {
+  before(async () => {
+    await fetch(`${S3}/${BUCKET}`, { method: 'PUT' });
+    doris = createDorisAdapter({ host: HOST, port: PORT, user: 'root', password: '' });
+    wb = await createWritebackCell({
+      early: [{ definition: createActionsService({ sweep: false }), name: 'actions' }],
+      start: async (cell) => {
+        await cell.start(pushdownService, 'pushdown-compiler', 'test_app');
+        await cell.start(resolutionService, 'resolution', 'test_app');
+        const schemaPort = await freePort();
+        await cell.start(plannerService, 'planner', 'test_app', { SERVICE_URL_WAREHOUSE_SCHEMA: `http://127.0.0.1:${schemaPort}` });
+        await cell.start(executorService, 'executor', 'test_app', { SERVICE_URL_WAREHOUSE_SCHEMA: `http://127.0.0.1:${schemaPort}` });
+        const env = { WAREHOUSE_BATCH_ROWS: '4', ...DATA_SILO };
+        await cell.start(createSiloesCaptureService({ schedule: false }), 'siloes-capture', 'test_app', { SILOES_POSTGRES_PRICE_PER_GIB_MONTH: '0.20', ...DATA_SILO });
+        await cell.start(createWarehouseSchemaService(), 'warehouse-schema', 'test_app', { ...env, HTTP_PORT: String(schemaPort) });
+        await cell.start(createWarehouseSyncService({ schedule: false }), 'warehouse-sync', 'test_app', env);
+        await cell.start(createWarehouseReconcileService({ schedule: false }), 'warehouse-reconcile', 'test_app', env);
+        // The statements' job worker runs; the markings sweep does not.
+        await cell.start(createWarehouseAccessService({ schedule: false }), 'warehouse-access', 'test_app', env);
+        await cell.start(createWarehouseProvisionerService(), 'warehouse-provisioner', 'test_app', env);
+      },
+    });
+    await sql('update iam.organisations set storage_enabled = true where id = $1', [wb.cell.org]);
+    await engine(`drop database if exists ${OTHER} force`);
+    await engine(`create database ${OTHER} properties ('storage_vault_name' = 'silo_test_other_vault')`).catch(async () => {
+      // The other vault is made by the store's own test; made here where that test has not run.
+      await engine(`create storage vault if not exists silo_test_other_vault properties ("type" = "S3", "s3.endpoint" = "http://s3:8333", "s3.region" = "us-east-1",
+        "s3.bucket" = "${BUCKET}", "s3.root.path" = "other", "s3.access_key" = "local", "s3.secret_key" = "local", "provider" = "S3", "use_path_style" = "true")`);
+      await engine(`create database ${OTHER} properties ('storage_vault_name' = 'silo_test_other_vault')`);
+    });
+    await engine(`create table ${OTHER}.payroll (k int, salary int) duplicate key(k) distributed by hash(k) buckets 1`);
+    member = await wb.cell.member('analyst@acme.example', 'Member');
+  });
+
+  after(async () => {
+    // The people's engine users the test made, if a test stopped before the last database was dropped.
+    const users = wb === undefined ? [] : (await sql('select engine_user from siloes.data_silo_engine_users').catch(() => ({ rows: [] }))).rows as { engine_user: string }[];
+    for (const u of users) await engine(`drop user if exists '${u.engine_user}'@'%'`).catch(() => undefined);
+    await engine(`drop database if exists ${OTHER} force`).catch(() => undefined);
+    if (sales !== undefined) await engine(`drop database if exists ${sales.engineName} force`).catch(() => undefined);
+    if (warehouse !== undefined) await engine(`drop database if exists \`${warehouse.dataset}\` force`).catch(() => undefined);
+    await doris?.close();
+    await wb?.close();
+  });
+
+  test('without a Data Silo the page says so; once the Warehouse is kept in one, its super admin may make databases and the member may not', async () => {
+    const before = await wb.gateway.call(readDataSilo, {}, wb.cell.as(wb.root));
+    assert.deepEqual([before.available, before.unavailableReason], [false, 'no_warehouse']);
+    await assert.rejects(wb.gateway.call(createDataSiloDatabase, { body: { name: 'sales' } }, keyed()), { code: 'data_silo.unavailable' });
+
+    const created = await wb.gateway.call(createWarehouse, { body: { purpose: 'Order history', retentionDays: 365, dataSilo: true } }, keyed());
+    warehouse = await until('the Warehouse to be ready', async () => {
+      const w = await wb.gateway.call(getWarehouse, {}, wb.cell.as(wb.root));
+      if (w.status === 'failed') throw new Error(`provisioning failed at ${w.failedStep}`);
+      return w.status === 'active' ? w : undefined;
+    });
+    assert.equal(warehouse.id, created.id);
+
+    const overview = await wb.gateway.call(readDataSilo, {}, wb.cell.as(wb.root));
+    assert.deepEqual([overview.available, overview.prefix, overview.canManage, overview.canQuery, overview.databases], [true, 'acme', true, true, []]);
+    const theirs = await wb.gateway.call(readDataSilo, {}, wb.cell.as(member));
+    assert.deepEqual([theirs.canManage, theirs.canQuery], [false, false], 'a member with no access may not run SQL');
+    await assert.rejects(wb.gateway.call(createDataSiloDatabase, { body: { name: 'mine' } }, keyed(member)), { code: 'data_silo.not_permitted' });
+    await assert.rejects(wb.gateway.call(runDataSiloStatement, { body: { sql: 'select 1' } }, keyed(member)), { code: 'data_silo.no_access' });
+  });
+
+  test('a database is made beside the Warehouse\'s, named from the organisation\'s slug, in its vault; its maker reads and writes it in SQL', async () => {
+    await assert.rejects(wb.gateway.call(createDataSiloDatabase, { body: { name: '1bad' } }, keyed()), { code: 'contract.request_invalid' });
+    const made = await wb.gateway.call(createDataSiloDatabase, { body: { name: 'sales', description: 'Orders by region' } }, keyed());
+    sales = { id: made.id, engineName: made.engineName };
+    assert.deepEqual([made.name, made.engineName, made.myAccess], ['sales', 'acme_sales', 'write']);
+    await assert.rejects(wb.gateway.call(createDataSiloDatabase, { body: { name: 'sales' } }, keyed()), { code: 'data_silo.database_exists' });
+
+    const created = await run(wb.root, 'create table orders (id int, region varchar(20), amount decimal(12, 2), note json) duplicate key(id) distributed by hash(id) buckets 1');
+    assert.equal(created.statement.status, 'succeeded', created.statement.failureMessage ?? '');
+    const text = String((await engine('show create table acme_sales.orders'))[0]!['Create Table']);
+    assert.match(text, new RegExp(`"storage_vault_name" = "${warehouse.dataset}"`), 'in the organisation\'s vault');
+    const inserted = await run(wb.root, `insert into orders values (1, 'North', 12.50, '{"a":1}'), (2, 'South', 99999999.99, null), (3, 'North', 0.01, '"x"')`);
+    assert.deepEqual([inserted.statement.status, inserted.statement.rowsAffected, inserted.result?.columns], ['succeeded', 3, []]);
+    const read = await run(wb.root, 'select id, region, amount, note from orders order by id');
+    assert.equal(read.statement.rowsReturned, 3);
+    assert.deepEqual(read.result!.columns.map((c) => c.name), ['id', 'region', 'amount', 'note']);
+    assert.deepEqual(read.result!.rows, [['1', 'North', '12.50', '{"a":1}'], ['2', 'South', '99999999.99', null], ['3', 'North', '0.01', '"x"']], 'every value as text, exactly');
+    const grouped = await run(wb.root, 'select region, count(*) as n, sum(amount) as total from orders group by region qualify row_number() over (order by region) <= 2 order by region');
+    assert.deepEqual(grouped.result!.rows, [['North', '2', '12.51'], ['South', '1', '99999999.99']]);
+
+    const detail = await wb.gateway.call(readDataSiloDatabase, { params: { databaseId: sales.id } }, wb.cell.as(wb.root));
+    assert.deepEqual(detail.tables.map((t) => [t.name, t.kind, t.columns.map((c) => c.name)]), [['orders', 'table', ['id', 'region', 'amount', 'note']]]);
+    assert.deepEqual(detail.access.map((a) => [a.grantee.kind, a.level]), [['membership', 'write']]);
+  });
+
+  test('read access reads and cannot write; the Warehouse\'s database and another organisation\'s are out of reach and say nothing of what they hold', async () => {
+    const granted = await wb.gateway.call(grantDataSiloAccess, { params: { databaseId: sales.id }, body: { grantee: { kind: 'membership', membershipId: member.membershipId }, level: 'read' } }, keyed());
+    assert.equal(granted.level, 'read');
+    const theirs = await wb.gateway.call(readDataSilo, {}, wb.cell.as(member));
+    assert.deepEqual([theirs.canQuery, theirs.databases.map((d) => [d.name, d.myAccess])], [true, [['sales', 'read']]]);
+
+    assert.deepEqual((await run(member, 'select count(*) from orders')).result!.rows, [['3']]);
+    for (const write of [`insert into orders values (4, 'East', 1, null)`, 'create table mine (k int) duplicate key(k) distributed by hash(k) buckets 1', 'drop table orders', 'delete from orders where id = 1']) {
+      const s = await run(member, write);
+      assert.deepEqual(failure(s.statement), ['failed', 'data_silo.sql.write_denied'], write);
+      assert.equal(s.result?.engineMessage ?? null, null, 'no engine words about what may not be done');
+    }
+    const answers = [];
+    for (const reach of [`select * from \`${warehouse.dataset}\`.order_history`, `select * from ${OTHER}.payroll`, `select * from ${OTHER}.nothing_here`, 'select * from no_database_like_it.t', 'select * from acme_sales.no_table']) {
+      const s = await run(member, reach);
+      answers.push([s.statement.status, s.statement.failureCode, s.statement.failureMessage, s.result?.engineMessage ?? null]);
+    }
+    assert.equal(new Set(answers.map((a) => JSON.stringify(a))).size, 1, `one answer for all of them: ${JSON.stringify(answers)}`);
+    assert.deepEqual(answers[0]!.slice(0, 2), ['failed', 'data_silo.sql.not_found']);
+    const databases = (await run(member, 'show databases', undefined)).result!.rows.map((r) => r[0]);
+    assert.ok(databases.includes('acme_sales') && !databases.includes(OTHER) && !databases.includes(warehouse.dataset), databases.join(','));
+  });
+
+  test('one statement at a time and no session hints; the engine\'s guards still hold; a table in another vault is refused', async () => {
+    for (const [text, code] of [
+      ['select 1; select 2', 'data_silo.one_statement'],
+      ['set sql_select_limit = 99999999; select * from orders', 'data_silo.one_statement'],
+      ['select 1 /* ; */', 'data_silo.semicolon_in_comment'],
+      ['select /*+ SET_VAR(sql_select_limit = 99999) */ * from orders', 'data_silo.session_hint'],
+      ['  ', 'data_silo.statement_empty'],
+    ] as const) {
+      await assert.rejects(wb.gateway.call(runDataSiloStatement, { body: { sql: text, databaseId: sales.id } }, keyed()), { code }, text);
+    }
+    assert.equal((await run(wb.root, 'select \'a;b\' as x;')).result!.rows[0]![0], 'a;b', 'a semicolon in a string, and one at the end');
+    assert.deepEqual(failure((await run(wb.root, `select * from orders for time as of '2026-01-01 00:00:00'`)).statement), ['failed', 'data_silo.sql.point_in_time']);
+    assert.deepEqual(failure((await run(wb.root, `select embed('x')`)).statement), ['failed', 'data_silo.sql.ai_functions']);
+    assert.deepEqual(failure((await run(wb.root, `create table t2 (k int) duplicate key(k) distributed by hash(k) buckets 1 properties ('storage_vault_name' = 'silo_test_other_vault')`)).statement),
+      ['failed', 'data_silo.sql.vault']);
+    const syntax = await run(wb.root, 'selec 1');
+    assert.deepEqual(failure(syntax.statement), ['failed', 'data_silo.sql.syntax']);
+    assert.match(syntax.result!.engineMessage ?? '', /selec/, 'the engine\'s own words about the person\'s own SQL');
+  });
+
+  test('rows stop at the cap and say so; a running statement is cancelled; history is the person\'s own', async () => {
+    const many = await run(wb.root, `select number from numbers('number' = '10050')`);
+    assert.deepEqual([many.statement.status, many.statement.rowsReturned, many.statement.truncated, many.result!.rows.length], ['succeeded', 10_000, true, 10_000]);
+
+    const started = await wb.gateway.call(runDataSiloStatement, { body: { sql: `select count(*) from numbers('number' = '900000000000') a` } }, keyed());
+    await until('the statement to be running', async () => {
+      const s = (await wb.gateway.call(readDataSiloStatement, { params: { statementId: started.id } }, wb.cell.as(wb.root))).statement;
+      return s.status === 'running' ? s : undefined;
+    }, 30_000);
+    await new Promise((resolve) => setTimeout(resolve, 1_000));
+    const at = Date.now();
+    await wb.gateway.call(cancelDataSiloStatement, { params: { statementId: started.id } }, keyed());
+    const ended = await until('the statement to end', async () => {
+      const s = (await wb.gateway.call(readDataSiloStatement, { params: { statementId: started.id } }, wb.cell.as(wb.root))).statement;
+      return FINISHED.has(s.status) ? s : undefined;
+    }, 30_000);
+    assert.equal(ended.status, 'cancelled');
+    assert.ok(Date.now() - at < 10_000, 'stopped on the engine, not at the job\'s next look');
+
+    const mine = await wb.gateway.call(listDataSiloStatements, { query: { limit: 100 } }, wb.cell.as(member));
+    assert.ok(mine.statements.length > 0 && mine.statements.every((s) => !s.sql.includes('numbers(')), 'only their own');
+    await assert.rejects(wb.gateway.call(readDataSiloStatement, { params: { statementId: started.id } }, wb.cell.as(member)), { code: 'data_silo.statement_not_found' });
+  });
+
+  test('access taken away ends at once, even for the engine user\'s open session; a team or everyone may be given it', async () => {
+    const live = (await wb.gateway.call(readDataSiloDatabase, { params: { databaseId: sales.id } }, wb.cell.as(wb.root))).access;
+    const theirs = live.find((a) => a.grantee.kind === 'membership' && a.grantee.membershipId === member.membershipId)!;
+    await wb.gateway.call(revokeDataSiloAccess, { params: { databaseId: sales.id, accessId: theirs.id } }, keyed());
+    const user = (await sql('select engine_user from siloes.data_silo_engine_users where membership_id = $1', [member.membershipId])).rows[0]!.engine_user as string;
+    assert.equal(String((await engine(`show grants for '${user}'@'%'`))[0]!['Roles']), '', 'their roles revoked in the engine at once');
+    await assert.rejects(wb.gateway.call(runDataSiloStatement, { body: { sql: 'select 1' } }, keyed(member)), { code: 'data_silo.no_access' });
+
+    await wb.gateway.call(grantDataSiloAccess, { params: { databaseId: sales.id }, body: { grantee: { kind: 'organisation' }, level: 'read' } }, keyed());
+    assert.deepEqual((await run(member, 'select count(*) from orders')).result!.rows, [['3']], 'everyone in the organisation');
+  });
+
+  test('the meter counts the organisation\'s own databases with the Warehouse\'s', async () => {
+    // The engine refreshes tablet sizes every tablet_stat_update_interval_second (60 s by default).
+    const own = await until('the engine to size the database\'s tablets', async () => {
+      const bytes = await billableBytes(doris, { database: 'acme_sales' });
+      return bytes > 0n ? bytes : undefined;
+    }, 150_000);
+    const expected = own + await billableBytes(doris, { database: warehouse.dataset });
+    await until('a Data Silo measurement counting both', async () => {
+      const { rows } = await sql(`select payload from platform.outbox where event = 'storage_measured' and payload->>'store' = 'data_silo'
+        and payload->>'siloId' = $1 order by id desc limit 1`, [warehouse.siloId]);
+      const payload = rows[0]?.payload as { bytesHeld: string } | undefined;
+      return payload !== undefined && payload.bytesHeld === String(expected) ? payload : undefined;
+    }, 60_000);
+  });
+
+  test('dropping a database takes its name typed again; its bytes and roles go; the Warehouse\'s purge leaves the rest until the last is dropped', async () => {
+    const ops = await wb.gateway.call(createDataSiloDatabase, { body: { name: 'ops' } }, keyed());
+    await assert.rejects(wb.gateway.call(dropDataSiloDatabase, { params: { databaseId: ops.id }, body: { confirmName: 'sales' } }, keyed()), { code: 'data_silo.confirm_name' });
+    const dropped = await wb.gateway.call(dropDataSiloDatabase, { params: { databaseId: ops.id }, body: { confirmName: 'ops' } }, keyed());
+    assert.equal(dropped.status, 'dropped');
+    assert.equal((await engine(`show databases like 'acme_ops'`)).length, 0);
+    const roles = (await engine('show roles')).map((r) => String(r['Name'] ?? Object.values(r)[0]));
+    assert.ok(!roles.some((r) => r.endsWith(ops.id.replaceAll('-', '').slice(-20))), 'its roles gone');
+
+    await wb.cell.client('siloes-capture').call(purgeWarehouse, { params: { warehouseId: warehouse.id } }, wb.cell.as(wb.root));
+    assert.equal((await engine(`show databases like '${warehouse.dataset}'`)).length, 0, 'the Warehouse\'s database gone');
+    assert.deepEqual((await run(wb.root, 'select count(*) from orders')).result!.rows, [['3']], 'the organisation\'s own database stays usable');
+
+    await wb.gateway.call(dropDataSiloDatabase, { params: { databaseId: sales.id }, body: { confirmName: 'sales' } }, keyed());
+    const users = (await sql('select engine_user, dropped_at from siloes.data_silo_engine_users')).rows as { engine_user: string; dropped_at: string | null }[];
+    assert.ok(users.length >= 2 && users.every((u) => u.dropped_at !== null), 'every person\'s engine user dropped');
+    for (const u of users) assert.equal((await engine(`select user from mysql.user where user = '${u.engine_user}'`)).length, 0);
+    const after = await wb.gateway.call(readDataSilo, {}, wb.cell.as(wb.root));
+    assert.deepEqual(after.databases, []);
+  });
+});

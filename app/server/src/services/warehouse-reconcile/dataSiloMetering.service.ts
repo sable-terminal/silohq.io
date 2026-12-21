@@ -2,6 +2,8 @@
 // kept in a Data Silo has its billable bytes measured and recorded as storage_measured (store
 // data_silo), through the same windows as every other Silo store (measureStore), so a month's mean of
 // them is the organisation's average use.
+// - ENG-687: the organisation's own databases there count with the Warehouse's database, against the same
+//   allowance (ENG-682); and they are still measured after the Warehouse is purged, while any remain.
 //
 // - Billable bytes: stored table data after compression, before Silo's replicas and backups
 //   (dataSiloStore.service.ts billableBytes), read as the engine's administrator.
@@ -15,7 +17,7 @@ import type { MeasurementView } from '../../contracts/bigquery-metering/metering
 import type { Logger } from '../../infra/logger.infra.ts';
 import { inTransaction, type Databases } from '../../infra/postgres.infra.ts';
 import type { DataSiloEngine } from '../../infra/doris.infra.ts';
-import { siloRepo, warehouseProjectRepo } from '../../repos/siloes/index.repo.ts';
+import { dataSiloDatabaseRepo, siloRepo, warehouseProjectRepo } from '../../repos/siloes/index.repo.ts';
 import { measureStore } from '../bigquery-metering/metering.service.ts';
 import { billableBytes } from '../warehouse-schema/dataSiloStore.service.ts';
 import { placeOf } from '../warehouse-schema/store.service.ts';
@@ -31,7 +33,7 @@ export interface DataSiloMeteringDeps {
 /** One pass: each active Data Silo measured for its completed windows; one that cannot be is logged and left for the next pass. */
 export async function measureDataSilos(deps: DataSiloMeteringDeps, correlationId: string): Promise<MeasurementView[]> {
   const pool = deps.databases.pool('control');
-  const active = await inTransaction(pool, {}, (db) => warehouseProjectRepo.listActive(db, 10_000), { readOnly: true });
+  const active = await inTransaction(pool, {}, (db) => warehouseProjectRepo.listDataSilosToMeasure(db, 10_000), { readOnly: true });
   const measured: MeasurementView[] = [];
   for (const w of active) {
     try {
@@ -39,13 +41,18 @@ export async function measureDataSilos(deps: DataSiloMeteringDeps, correlationId
         const project = await warehouseProjectRepo.findById(db, w.id);
         if (project === undefined || placeOf(project) !== 'data_silo') return undefined;
         const silo = await siloRepo.findById(db, project.siloId);
-        return silo === undefined ? undefined : { project, silo };
+        const own = (await dataSiloDatabaseRepo.listActive(db)).map((d) => d.engineName);
+        return silo === undefined ? undefined : { project, silo, own };
       }, { readOnly: true });
       if (found === undefined) continue;
-      const ref = { database: found.project.dataSiloDatabase! };
+      const databases = [...(found.project.status === 'purged' ? [] : [found.project.dataSiloDatabase!]), ...found.own];
       measured.push(...await measureStore(deps, w.organisationId, {
         silo: found.silo, store: 'data_silo', pricePerGibMonth: '0', pricePerTib: '0',
-        bytesHeld: () => billableBytes(deps.dataSilo.admin, ref),
+        bytesHeld: async () => {
+          let total = 0n;
+          for (const database of databases) total += await billableBytes(deps.dataSilo.admin, { database });
+          return total;
+        },
         bytesScanned: async (windows) => windows.map(() => 0n),
       }, correlationId));
     } catch (error) {

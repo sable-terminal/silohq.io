@@ -627,6 +627,14 @@ export const AREAS: readonly Area[] = [
           'exportWarehouse', 'reconcileWarehouse', 'handOverWarehouse', 'setActionLedger'],
       },
       {
+        id: 'data-silo', label: 'Data Silo', href: '/siloes/data-silo/', icon: 'code',
+        purpose: 'Your organisation\'s own databases beside the Warehouse, and SQL in them.',
+        does: ['Make databases and give people access to read or write them', 'Run SQL and cancel it', 'See your recent statements and their results', 'Drop a database'],
+        keywords: ['sql', 'database', 'query', 'tables', 'worksheet', 'snowflake'],
+        routes: ['readDataSilo', 'createDataSiloDatabase', 'readDataSiloDatabase', 'dropDataSiloDatabase', 'grantDataSiloAccess', 'revokeDataSiloAccess',
+          'runDataSiloStatement', 'listDataSiloStatements', 'readDataSiloStatement', 'cancelDataSiloStatement'],
+      },
+      {
         id: 'purges', label: 'Purges', href: '/siloes/purges/', icon: 'trash', more: true,
         purpose: 'Deleting what a Silo holds, with a receipt.',
         does: ['Preview and request purges', 'Read purge receipts'],

@@ -37,6 +37,8 @@ export const WAREHOUSE_EVENTS = [
   'warehouse_map_followed', 'warehouse_connection_kept', 'warehouse_link_standing_changed',
   // ENG-685: a system awaiting approval before it is copied, and the decision.
   'warehouse_source_awaiting_approval', 'warehouse_source_decided',
+  // ENG-687: the organisation's own databases in its Data Silo, who may use them, and each statement run there.
+  'data_silo_database_created', 'data_silo_database_dropped', 'data_silo_access_granted', 'data_silo_access_revoked', 'data_silo_statement_run',
   // The Action ledger (48.4)
   'ledger_enabled', 'ledger_disabled', 'ledger_row_written', 'ledger_purged',
 ] as const;

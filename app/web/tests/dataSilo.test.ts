@@ -1,0 +1,148 @@
+// The Data Silo's SQL page in a real browser (ENG-687; Data Silo 13.1), on the real engine (npm run datasilo:up; skipped
+// when it is not running). The organisation's Warehouse is kept in a Data Silo, set up as provisioning leaves it. Its
+// super admin makes a database from the page, runs a script statement by statement (a table made, rows written, rows
+// read back exactly), sees a statement that names a table beyond their access answered in plain words, and finds
+// their statements in their history. No script or style is blocked.
+import assert from 'node:assert/strict';
+import { createConnection } from 'node:net';
+import { after, before, describe, test } from 'node:test';
+import type { Browser, Page } from 'playwright-core';
+import { createDataSiloEngine, type DataSiloEngine } from '../../server/src/infra/doris.infra.ts';
+import { createAskService } from '../../server/src/routes/ask/index.route.ts';
+import { createGatewayService } from '../../server/src/routes/gateway/index.route.ts';
+import { createSiloesCaptureService } from '../../server/src/routes/siloes-capture/index.route.ts';
+import { createWarehouseAccessService } from '../../server/src/routes/warehouse-access/index.route.ts';
+import { createWorkspaceService } from '../../server/src/routes/workspace/index.route.ts';
+import { ensureOrganisationAccess, removeOrganisationAccess } from '../../server/src/services/warehouse-schema/dataSiloStore.service.ts';
+import { createDatabase, createVault, dropDatabase } from '../../server/src/services/warehouse-schema/generator/doris.generator.ts';
+import { unavailableEngine } from '../../server/src/services/workspace/queryEngine.service.ts';
+import { inTx, uuidv7 } from '../../server/tests/db/harness.helper.ts';
+import { createConnectCell, type ConnectCell } from '../../server/tests/services/connect.helper.ts';
+import { buildExport, gatewayAt, launch, open, shot, signIn, skip } from './browser.helper.ts';
+
+const HOST = '127.0.0.1';
+const PORT = Number(process.env['DATA_SILO_TEST_PORT'] ?? 59030);
+const S3 = process.env['DATA_SILO_TEST_S3'] ?? 'http://127.0.0.1:58333';
+const BUCKET = 'silo-data-silo-test';
+const USER_KEY = 'local-only-key-for-the-data-silo-users-0001';
+const DATA_SILO = {
+  DATA_SILO_HOST: HOST, DATA_SILO_PORT: String(PORT), DATA_SILO_USER: 'root',
+  DATA_SILO_VAULT_ENDPOINT: 'http://s3:8333', DATA_SILO_VAULT_BUCKET: BUCKET, DATA_SILO_VAULT_PATH_STYLE: 'true',
+  DATA_SILO_VAULT_ACCESS_KEY: 'local', DATA_SILO_VAULT_SECRET_KEY: 'local', DATA_SILO_USER_KEY: USER_KEY,
+};
+
+const reachable = await new Promise<boolean>((resolve) => {
+  const socket = createConnection({ host: HOST, port: PORT }, () => { socket.end(); resolve(true); });
+  socket.on('error', () => resolve(false));
+  socket.setTimeout(1_500, () => { socket.destroy(); resolve(false); });
+});
+
+let cell: ConnectCell;
+let engine: DataSiloEngine;
+let browser: Browser;
+let origin: string;
+let page: Page;
+let database: string;
+const problems: string[] = [];
+
+const sql = (text: string, values: unknown[] = []) => inTx(cell.app, { orgId: cell.org }, () => cell.app.query(text, values));
+
+describe('the Data Silo\'s SQL page in a browser (ENG-687)', { skip: skip || (reachable ? false : `no Data Silo engine on ${HOST}:${PORT} (npm run datasilo:up)`) }, () => {
+  before(async () => {
+    await buildExport();
+    const gateway = await gatewayAt();
+    origin = gateway.origin;
+    cell = await createConnectCell();
+    await cell.start(createSiloesCaptureService({ schedule: false }), 'siloes-capture', 'test_app',
+      { SILOES_POSTGRES_PRICE_PER_GIB_MONTH: '0.20', SILOES_STORAGE_PRICE_PER_GIB_MONTH: '0.02', ...DATA_SILO });
+    await cell.start(createWorkspaceService(), 'workspace', 'test_app');
+    await cell.start(createAskService({ engine: unavailableEngine, webSearch: { search: async () => [] } }), 'ask', 'test_app');
+    await cell.start(createWarehouseAccessService({ schedule: false }), 'warehouse-access', 'test_app', DATA_SILO);
+    await cell.start(createGatewayService(), 'gateway', 'test_app', gateway.env);
+    const root = await cell.signIn('root@acme.example');
+
+    // The organisation's Data Silo, as provisioning leaves it: its vault, its database, and its own engine user and share of compute.
+    database = `ds_${uuidv7().replaceAll('-', '').slice(-20)}`;
+    engine = createDataSiloEngine({ host: HOST, port: PORT, user: 'root', password: '', userKey: USER_KEY, computeGroup: 'default_compute_group' });
+    await fetch(`${S3}/${BUCKET}`, { method: 'PUT' });
+    await engine.admin.run(createVault(database, {
+      endpoint: 'http://s3:8333', region: 'us-east-1', bucket: BUCKET, path: `web/${database}`, provider: 'S3', pathStyle: true, accessKey: 'local', secretKey: 'local',
+    }));
+    await engine.admin.run(createDatabase({ database }, database));
+    await ensureOrganisationAccess(engine, { database, vault: database }, { cpuPercent: 50, memoryPercent: 50 });
+    const silo = uuidv7();
+    await sql('update iam.organisations set storage_enabled = true where id = $1', [cell.org]);
+    await sql(`insert into siloes.siloes (id, organisation_id, kind, name, purpose, retention_days, location, status, store_ref, created_by)
+      values ($1, $2, 'warehouse', 'Warehouse', 'The business', 365, 'europe-west2', 'provisioning', $3, $4)`, [silo, cell.org, database, root.membershipId]);
+    await sql(`insert into siloes.warehouse_projects (id, organisation_id, silo_id, dataset, location, data_silo_database, data_silo_vault, status, provisioning_step, created_by)
+      values ($1, $2, $3, $4, 'europe-west2', $4, $4, 'active', 'backfill_started', $5)`, [uuidv7(), cell.org, silo, database, root.membershipId]);
+
+    browser = await launch();
+    page = await open(browser, problems);
+    await page.goto(`${origin}/siloes/data-silo/`);
+    await page.waitForURL(/\/sign-in\//);
+    await signIn(page, 'root@acme.example');
+    await page.waitForURL(`${origin}/siloes/data-silo/`);
+  });
+
+  after(async () => {
+    await browser?.close();
+    if (engine !== undefined) {
+      const users = cell === undefined ? [] : (await sql('select engine_user from siloes.data_silo_engine_users').catch(() => ({ rows: [] }))).rows as { engine_user: string }[];
+      for (const u of users) await engine.admin.run({ text: `drop user if exists '${u.engine_user}'@'%'`, values: [] }).catch(() => undefined);
+      await engine.admin.run(dropDatabase({ database: 'acme_sales' })).catch(() => undefined);
+      await engine.admin.run(dropDatabase({ database })).catch(() => undefined);
+      await removeOrganisationAccess(engine, { database }).catch(() => undefined);
+      await engine.close();
+    }
+    await cell?.close();
+  });
+
+  test('a database made from the page, a script run statement by statement, rows read back exactly, and a refusal in plain words', async () => {
+    await page.getByRole('heading', { name: 'Data Silo', level: 1 }).waitFor();
+    // The next step first: with no database, making one; the SQL comes once there is one.
+    await page.getByText('Make a database to start').waitFor();
+    await page.getByText('No databases yet. Make one, then give people access to it.').waitFor();
+    assert.equal(await page.getByRole('textbox', { name: 'Statement', exact: true }).count(), 0);
+    await shot(page, 'data-silo-empty');
+
+    await page.getByRole('button', { name: 'New database' }).click();
+    const dialog = page.getByRole('dialog', { name: 'New database' });
+    await dialog.getByLabel('Name').fill('Sales');
+    await dialog.getByText('In SQL: acme_sales').waitFor();
+    await dialog.getByLabel('About it').fill('Orders by region');
+    await dialog.getByRole('button', { name: 'Make it' }).click();
+    await page.getByText('Made acme_sales').waitFor();
+    const row = page.getByRole('row', { name: /acme_sales/ });
+    await row.getByText('acme_sales').waitFor();
+    await row.getByText('Read and write').waitFor();
+
+    // The database just made is chosen for the SQL, so its tables need no prefix.
+    assert.equal(await page.getByLabel('Database').locator('option:checked').innerText(), 'sales (read and write)');
+    const editor = page.getByRole('textbox', { name: 'Statement', exact: true });
+    await editor.fill([
+      'create table orders (id int, region varchar(20), amount decimal(12, 2)) duplicate key(id) distributed by hash(id) buckets 1;',
+      "insert into orders values (1, 'North', 12.50), (2, 'South', 99999999.99), (3, 'North', 0.01);",
+      'select region, count(*) as orders, sum(amount) as total from orders group by region order by region;',
+    ].join('\n'));
+    await page.getByRole('button', { name: 'Run', exact: true }).click();
+    await page.getByText(/Statement 3 of 3: Done in .*: 2 rows\./).waitFor({ timeout: 60_000 });
+    const result = page.getByRole('table', { name: 'Result' });
+    await result.getByRole('cell', { name: '99999999.99' }).waitFor();
+    assert.deepEqual(await result.locator('tbody tr').allInnerTexts(), ['North\t2\t12.51', 'South\t1\t99999999.99']);
+    const tables = page.getByRole('table', { name: 'Tables' });
+    await tables.getByText('orders').waitFor();
+    await tables.getByText('id int(11), region varchar(20), amount decimal(12, 2)').waitFor();
+    await shot(page, 'data-silo-result');
+
+    await editor.fill('select * from someone_elses.payroll');
+    await page.getByRole('button', { name: 'Run', exact: true }).click();
+    await page.getByText('There is no such database, table or column, or you have not been given access to it.').waitFor({ timeout: 60_000 });
+    await shot(page, 'data-silo-refused');
+
+    const history = page.getByRole('table', { name: 'Your recent statements' });
+    await history.getByText('select * from someone_elses.payroll').waitFor();
+    await history.getByText(/^create table orders/).waitFor();
+    assert.deepEqual(problems, []);
+  });
+});

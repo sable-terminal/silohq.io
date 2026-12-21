@@ -7,6 +7,7 @@
 //   in IAM form, such as serviceAccount:siloes-capture@project.iam.gserviceaccount.com.
 // - The folder and billing account a new project is created under (one folder per cell).
 // - Sync and reconciliation intervals, and the rows one write carries.
+// - The longest a person's own statement in the organisation's Data Silo may run (ENG-687).
 
 import { z } from 'zod';
 import { parseSection, read, zList, zPositiveInt, type Env } from './env.config.ts';
@@ -23,6 +24,7 @@ const schema = z.object({
   batchRows: zPositiveInt(10_000).default(500),
   accessCheckSeconds: zPositiveInt(86_400).default(300),
   followIntervalSeconds: zPositiveInt(86_400).default(900),
+  dataSiloStatementTimeoutSeconds: zPositiveInt(86_400).default(900),
 });
 
 export interface WarehouseConfig {
@@ -42,6 +44,8 @@ export interface WarehouseConfig {
   accessCheckSeconds: number;
   /** How often each Warehouse follows the C.H.A.O.S map: the types, properties and links it keeps (ENG-680). */
   followIntervalSeconds: number;
+  /** The longest a person's own statement in the Data Silo may run (ENG-687); the engine's own default is 900. */
+  dataSiloStatementTimeoutSeconds: number;
 }
 
 export function loadWarehouseConfig(env: Env, problems: string[]): WarehouseConfig | undefined {
@@ -55,11 +59,12 @@ export function loadWarehouseConfig(env: Env, problems: string[]): WarehouseConf
     batchRows: read(env, 'WAREHOUSE_BATCH_ROWS'),
     accessCheckSeconds: read(env, 'WAREHOUSE_ACCESS_CHECK_SECONDS'),
     followIntervalSeconds: read(env, 'WAREHOUSE_FOLLOW_INTERVAL_SECONDS'),
+    dataSiloStatementTimeoutSeconds: read(env, 'DATA_SILO_STATEMENT_TIMEOUT_SECONDS'),
   }, {
     writerMembers: 'WAREHOUSE_WRITER_MEMBERS', folderId: 'WAREHOUSE_FOLDER_ID', billingAccountId: 'WAREHOUSE_BILLING_ACCOUNT_ID',
     syncIntervalSeconds: 'WAREHOUSE_SYNC_INTERVAL_SECONDS', reconcileIntervalSeconds: 'WAREHOUSE_RECONCILE_INTERVAL_SECONDS',
     reconcileSample: 'WAREHOUSE_RECONCILE_SAMPLE', batchRows: 'WAREHOUSE_BATCH_ROWS', accessCheckSeconds: 'WAREHOUSE_ACCESS_CHECK_SECONDS',
-    followIntervalSeconds: 'WAREHOUSE_FOLLOW_INTERVAL_SECONDS',
+    followIntervalSeconds: 'WAREHOUSE_FOLLOW_INTERVAL_SECONDS', dataSiloStatementTimeoutSeconds: 'DATA_SILO_STATEMENT_TIMEOUT_SECONDS',
   }, problems);
   return parsed === undefined ? undefined : {
     ...parsed, folderId: parsed.folderId ?? undefined, billingAccountId: parsed.billingAccountId ?? undefined,

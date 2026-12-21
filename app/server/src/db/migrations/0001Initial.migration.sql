@@ -1352,6 +1352,7 @@ insert into iam.permissions (id, category, scopeable, description) values
   ('connector.heal_review', 'standard', true, 'Accept or reject the fixes Silo proposes when a connector breaks.'),
   ('connector.verify', 'authorising', true, 'Confirm what a connector reads, choose a test record, and run the test that writes, checks and undoes.'),
   ('contract.manage', 'silo_staff', false, 'Contracts, quoted rates and margins (Silo staff only).'),
+  ('data_silo.manage', 'standard', true, 'Make the organisation''s own databases in its Data Silo, give people access to them and take it away, and drop them.'),
   ('discovery.authorise', 'standard', true, 'Ask for a network scan to be authorised; it then waits for approval.'),
   ('discovery.manage', 'standard', false, 'Turn on discovery of systems on your network.'),
   ('discovery.review', 'standard', true, 'Approve or reject systems discovery found, and turn them into connections.'),
@@ -1475,7 +1476,7 @@ declare
 begin
   return case p_role
     when 'Member' then v_member
-    when 'Admin' then array['scope.manage', 'admin.delegate', 'member.invite', 'member.suspend', 'session.revoke', 'service_principal.manage', 'connection.grant', 'connection.manage', 'connection.credential.rotate', 'connection.reconnect', 'connector.verify', 'connector.heal_review', 'connector.enable_writes', 'connector.edit', 'agent.view', 'agent.enrol', 'agent.manage', 'automation.manage', 'app.manage', 'audit.read', 'estate.view', 'file.delete', 'file.manage', 'discovery.authorise', 'discovery.review', 'seat.allocate', 'silo.create', 'silo.import', 'silo.manage', 'stream.enable', 'stream.manage', 'scope.sharing.narrow', 'recognition.configure', 'marking.manage', 'member.model_read', 'skill.approve', 'fde.requirement_administration'] || v_member
+    when 'Admin' then array['scope.manage', 'admin.delegate', 'member.invite', 'member.suspend', 'session.revoke', 'service_principal.manage', 'connection.grant', 'connection.manage', 'connection.credential.rotate', 'connection.reconnect', 'connector.verify', 'connector.heal_review', 'connector.enable_writes', 'connector.edit', 'agent.view', 'agent.enrol', 'agent.manage', 'automation.manage', 'app.manage', 'audit.read', 'estate.view', 'file.delete', 'file.manage', 'discovery.authorise', 'discovery.review', 'seat.allocate', 'silo.create', 'silo.import', 'silo.manage', 'data_silo.manage', 'stream.enable', 'stream.manage', 'scope.sharing.narrow', 'recognition.configure', 'marking.manage', 'member.model_read', 'skill.approve', 'fde.requirement_administration'] || v_member
     when 'Security reviewer' then array['audit.read', 'audit.export', 'lineage.read', 'lineage.view', 'fde.view']
     when 'Billing' then array['billing.manage', 'billing.view', 'tokens.purchase', 'seat.allocate', 'seat.release']
     when 'Physical operations' then array['actuation.approve']
@@ -16639,7 +16640,7 @@ create table fde.fde_principals (
   -- marking, role assignment and connection grant identifiers of chapter 76.
   constraint fde_principals_no_forbidden_permission check (not (tool_permissions && array[
     'mutation.approve', 'mutation.execute', 'automation.mutate', 'automation.execute',
-    'silo.enable', 'silo.create', 'silo.manage', 'silo.purge', 'silo.import',
+    'silo.enable', 'silo.create', 'silo.manage', 'silo.purge', 'silo.import', 'data_silo.manage',
     'clearance.grant', 'marking.manage', 'marking.declassify', 'ontology.mark',
     'admin.delegate', 'member.invite', 'service_principal.manage', 'connection.grant',
     'discovery.manage', 'billing.manage', 'billing.view', 'tokens.purchase', 'seat.allocate', 'seat.release',
@@ -16684,7 +16685,7 @@ set search_path = pg_catalog
 as $$
   select array[
     'mutation.approve', 'mutation.execute', 'automation.mutate', 'automation.execute',
-    'silo.enable', 'silo.create', 'silo.manage', 'silo.purge', 'silo.import',
+    'silo.enable', 'silo.create', 'silo.manage', 'silo.purge', 'silo.import', 'data_silo.manage',
     'clearance.grant', 'marking.manage', 'marking.declassify', 'ontology.mark',
     'admin.delegate', 'member.invite', 'service_principal.manage', 'connection.grant',
     'discovery.manage', 'billing.manage', 'billing.view', 'tokens.purchase', 'seat.allocate', 'seat.release',
@@ -22251,6 +22252,255 @@ create trigger warehouse_source_requests_frozen before update on siloes.warehous
 
 grant select, insert, update on siloes.warehouse_source_requests to silo_app;
 grant select on siloes.warehouse_source_requests to silo_report;
+
+-- ===========================================================================
+-- siloes.data_silo_databases
+-- ===========================================================================
+
+create table siloes.data_silo_databases (
+  id                   uuid primary key,
+  organisation_id      uuid not null references iam.organisations (id),
+  warehouse_project_id uuid not null,
+  -- The organisation's own name for it: a letter, then letters, digits and underscores.
+  name                 text not null check (name ~ '^[a-z][a-z0-9_]{0,39}$'),
+  -- Its name in the engine: the organisation's prefix, an underscore and the name; fixed when made.
+  engine_name          text not null check (engine_name ~ '^[a-z][a-z0-9_]{0,63}$'),
+  description          text check (description is null or length(description) <= 500),
+  status               text not null default 'active' check (status in ('active', 'dropped')),
+  created_by           uuid not null,
+  created_at           timestamptz not null default now(),
+  dropped_by           uuid,
+  dropped_at           timestamptz,
+  updated_at           timestamptz not null default now(),
+  unique (organisation_id, id),
+  constraint data_silo_databases_project_fkey
+    foreign key (organisation_id, warehouse_project_id) references siloes.warehouse_projects (organisation_id, id),
+  constraint data_silo_databases_created_by_fkey
+    foreign key (organisation_id, created_by) references iam.memberships (organisation_id, id),
+  constraint data_silo_databases_dropped_by_fkey
+    foreign key (organisation_id, dropped_by) references iam.memberships (organisation_id, id),
+  constraint data_silo_databases_dropped
+    check ((status = 'dropped') = (dropped_at is not null) and (dropped_by is null or dropped_at is not null))
+);
+comment on table siloes.data_silo_databases is
+  'The organisation''s own databases in its Data Silo, beside the Warehouse''s (ENG-687).';
+comment on column siloes.data_silo_databases.engine_name is
+  'Unique in the cell, across organisations: the engine has one namespace. Never reused, even once dropped.';
+create unique index data_silo_databases_engine_name on siloes.data_silo_databases (engine_name);
+create unique index data_silo_databases_live_name on siloes.data_silo_databases (organisation_id, name)
+  where status = 'active';
+create index data_silo_databases_project on siloes.data_silo_databases (organisation_id, warehouse_project_id);
+create index data_silo_databases_created_by on siloes.data_silo_databases (organisation_id, created_by);
+create index data_silo_databases_dropped_by on siloes.data_silo_databases (organisation_id, dropped_by)
+  where dropped_by is not null;
+select platform.add_updated_at_trigger('siloes.data_silo_databases');
+select platform.enable_tenant_rls('siloes.data_silo_databases');
+create trigger data_silo_databases_frozen before update on siloes.data_silo_databases
+  for each row execute function platform.freeze_columns('id', 'organisation_id', 'warehouse_project_id', 'name', 'engine_name',
+                                                         'created_by', 'created_at');
+
+grant select, insert, update on siloes.data_silo_databases to silo_app;
+grant select on siloes.data_silo_databases to silo_report;
+
+-- ===========================================================================
+-- siloes.data_silo_database_access
+-- ===========================================================================
+
+create table siloes.data_silo_database_access (
+  id                     uuid primary key,
+  organisation_id        uuid not null references iam.organisations (id),
+  database_id            uuid not null,
+  -- A person, a team (a scope and those beneath it), or everyone in the organisation.
+  grantee_membership_id  uuid,
+  grantee_scope_id       uuid,
+  grantee_organisation   boolean not null default false,
+  level                  text not null check (level in ('read', 'write')),
+  granted_by             uuid not null,
+  granted_at             timestamptz not null default now(),
+  revoked_by             uuid,
+  revoked_at             timestamptz,
+  unique (organisation_id, id),
+  constraint data_silo_database_access_database_fkey
+    foreign key (organisation_id, database_id) references siloes.data_silo_databases (organisation_id, id),
+  constraint data_silo_database_access_membership_fkey
+    foreign key (organisation_id, grantee_membership_id) references iam.memberships (organisation_id, id),
+  constraint data_silo_database_access_scope_fkey
+    foreign key (organisation_id, grantee_scope_id) references iam.scopes (organisation_id, id),
+  constraint data_silo_database_access_granted_by_fkey
+    foreign key (organisation_id, granted_by) references iam.memberships (organisation_id, id),
+  constraint data_silo_database_access_revoked_by_fkey
+    foreign key (organisation_id, revoked_by) references iam.memberships (organisation_id, id),
+  check (num_nonnulls(grantee_membership_id, grantee_scope_id) + (case when grantee_organisation then 1 else 0 end) = 1),
+  check ((revoked_by is null) = (revoked_at is null))
+);
+comment on table siloes.data_silo_database_access is
+  'Who may read or write each of the organisation''s own databases; never changed, only revoked (ENG-687).';
+create unique index data_silo_database_access_live on siloes.data_silo_database_access (
+  organisation_id, database_id,
+  coalesce(grantee_membership_id, grantee_scope_id, '00000000-0000-0000-0000-000000000000'::uuid))
+  where revoked_at is null;
+create index data_silo_database_access_database on siloes.data_silo_database_access (organisation_id, database_id);
+create index data_silo_database_access_membership on siloes.data_silo_database_access (organisation_id, grantee_membership_id)
+  where grantee_membership_id is not null and revoked_at is null;
+create index data_silo_database_access_scope on siloes.data_silo_database_access (organisation_id, grantee_scope_id)
+  where grantee_scope_id is not null and revoked_at is null;
+create index data_silo_database_access_granted_by on siloes.data_silo_database_access (organisation_id, granted_by);
+create index data_silo_database_access_revoked_by on siloes.data_silo_database_access (organisation_id, revoked_by)
+  where revoked_by is not null;
+select platform.enable_tenant_rls('siloes.data_silo_database_access');
+create trigger data_silo_database_access_frozen before update on siloes.data_silo_database_access
+  for each row execute function platform.freeze_columns('id', 'organisation_id', 'database_id', 'grantee_membership_id',
+                                                         'grantee_scope_id', 'grantee_organisation', 'level', 'granted_by', 'granted_at');
+
+grant select, insert, update on siloes.data_silo_database_access to silo_app;
+grant select on siloes.data_silo_database_access to silo_report;
+
+-- ===========================================================================
+-- siloes.data_silo_engine_users
+-- ===========================================================================
+
+create table siloes.data_silo_engine_users (
+  organisation_id uuid not null references iam.organisations (id),
+  membership_id   uuid not null,
+  -- dsp_ and the last twenty characters of the membership's id; its password is derived, never stored.
+  engine_user     text not null check (engine_user ~ '^dsp_[a-z0-9]{20}$'),
+  created_at      timestamptz not null default now(),
+  dropped_at      timestamptz,
+  primary key (organisation_id, membership_id),
+  constraint data_silo_engine_users_membership_fkey
+    foreign key (organisation_id, membership_id) references iam.memberships (organisation_id, id)
+);
+comment on table siloes.data_silo_engine_users is
+  'The engine user made for each person who has run SQL in the organisation''s Data Silo (ENG-687).';
+create unique index data_silo_engine_users_user on siloes.data_silo_engine_users (engine_user);
+select platform.enable_tenant_rls('siloes.data_silo_engine_users');
+
+grant select, insert, update on siloes.data_silo_engine_users to silo_app;
+grant select on siloes.data_silo_engine_users to silo_report;
+
+-- ===========================================================================
+-- siloes.data_silo_statements
+-- ===========================================================================
+
+create table siloes.data_silo_statements (
+  id               uuid primary key,
+  organisation_id  uuid not null references iam.organisations (id),
+  membership_id    uuid not null,
+  -- The database it ran in by default; table names in other databases are written in full.
+  database_id      uuid,
+  -- The person's own text, sent to the engine unchanged as their own engine user.
+  sql_text         text not null check (length(btrim(sql_text)) > 0 and length(sql_text) <= 100000),
+  status           text not null default 'queued' check (status in ('queued', 'running', 'succeeded', 'failed', 'cancelled')),
+  background_job_id uuid,
+  -- The engine's connection while it runs, for cancelling.
+  engine_connection_id bigint,
+  rows_returned    integer check (rows_returned is null or rows_returned >= 0),
+  rows_affected    bigint check (rows_affected is null or rows_affected >= 0),
+  -- More rows than are kept were there.
+  truncated        boolean not null default false,
+  failure_code     text check (failure_code is null or failure_code ~ '^[a-z][a-z0-9_.]{2,80}$'),
+  -- Silo's own words; the engine's are kept with the result, for a day.
+  failure_message  text check (failure_message is null or length(failure_message) <= 500),
+  queued_at        timestamptz not null default now(),
+  started_at       timestamptz,
+  finished_at      timestamptz,
+  unique (organisation_id, id),
+  constraint data_silo_statements_membership_fkey
+    foreign key (organisation_id, membership_id) references iam.memberships (organisation_id, id),
+  constraint data_silo_statements_database_fkey
+    foreign key (organisation_id, database_id) references siloes.data_silo_databases (organisation_id, id),
+  constraint data_silo_statements_job_fkey
+    foreign key (organisation_id, background_job_id) references platform.background_jobs (organisation_id, id),
+  check ((status in ('succeeded', 'failed', 'cancelled')) = (finished_at is not null)),
+  check ((status = 'failed') = (failure_code is not null))
+);
+comment on table siloes.data_silo_statements is
+  'Each SQL statement a person ran in the organisation''s Data Silo, read only by them; kept 30 days (ENG-687).';
+create index data_silo_statements_history on siloes.data_silo_statements (organisation_id, membership_id, queued_at desc);
+create index data_silo_statements_database on siloes.data_silo_statements (organisation_id, database_id)
+  where database_id is not null;
+create index data_silo_statements_job on siloes.data_silo_statements (organisation_id, background_job_id)
+  where background_job_id is not null;
+create index data_silo_statements_age on siloes.data_silo_statements (queued_at);
+select platform.enable_tenant_rls('siloes.data_silo_statements');
+create trigger data_silo_statements_frozen before update on siloes.data_silo_statements
+  for each row execute function platform.freeze_columns('id', 'organisation_id', 'membership_id', 'database_id', 'sql_text', 'queued_at');
+
+grant select, insert, update, delete on siloes.data_silo_statements to silo_app;
+
+-- ===========================================================================
+-- siloes.data_silo_statement_results
+-- ===========================================================================
+
+create table siloes.data_silo_statement_results (
+  organisation_id uuid not null references iam.organisations (id),
+  statement_id    uuid not null,
+  -- Each column's name and the engine's type.
+  columns         jsonb not null default '[]'::jsonb check (jsonb_typeof(columns) = 'array'),
+  -- Rows as arrays of text (or null), in the columns' order.
+  rows            jsonb not null default '[]'::jsonb check (jsonb_typeof(rows) = 'array'),
+  -- The engine's own words for a failure: they can quote the person's SQL or values they may read.
+  engine_message  text check (engine_message is null or length(engine_message) <= 2000),
+  expires_at      timestamptz not null,
+  primary key (organisation_id, statement_id),
+  constraint data_silo_statement_results_statement_fkey
+    foreign key (organisation_id, statement_id) references siloes.data_silo_statements (organisation_id, id) on delete cascade
+);
+comment on table siloes.data_silo_statement_results is
+  'A statement''s result (at most 10,000 rows and 8 MB) or the engine''s message, for its person only; kept 24 hours (ENG-687).';
+create index data_silo_statement_results_expiry on siloes.data_silo_statement_results (expires_at);
+select platform.enable_tenant_rls('siloes.data_silo_statement_results');
+
+grant select, insert, delete on siloes.data_silo_statement_results to silo_app;
+
+-- Housekeeping, in every organisation (ENG-687): results past their day, then statements past 30 days.
+-- Deletes only, by age; returns how many of each went. Identifiers and counts only.
+create function siloes.sweep_data_silo_statements(p_now timestamptz, p_limit integer)
+returns table (results integer, statements integer)
+language plpgsql
+security definer
+set search_path = pg_catalog
+as $$
+declare
+  v_results integer;
+  v_statements integer;
+begin
+  with gone as (
+    delete from siloes.data_silo_statement_results r
+    where r.statement_id in (
+      select x.statement_id from siloes.data_silo_statement_results x
+      where x.expires_at <= p_now order by x.expires_at limit least(greatest(p_limit, 1), 10000))
+    returning 1)
+  select count(*)::integer into v_results from gone;
+  with gone as (
+    delete from siloes.data_silo_statements s
+    where s.id in (
+      select x.id from siloes.data_silo_statements x
+      where x.queued_at <= p_now - interval '30 days' and x.status in ('succeeded', 'failed', 'cancelled')
+      order by x.queued_at limit least(greatest(p_limit, 1), 10000))
+    returning 1)
+  select count(*)::integer into v_statements from gone;
+  return query select v_results, v_statements;
+end
+$$;
+revoke all on function siloes.sweep_data_silo_statements(timestamptz, integer) from public;
+grant execute on function siloes.sweep_data_silo_statements(timestamptz, integer) to silo_app;
+
+-- The Data Silos the meter visits, across organisations (ENG-677, ENG-687): each kept for an active Warehouse, and each
+-- whose Warehouse was purged while the organisation still has databases of its own there. Identifiers only.
+create function siloes.data_silos_to_measure(p_limit integer) returns table (organisation_id uuid, id uuid)
+language sql stable security definer
+set search_path = pg_catalog
+as $$
+  select w.organisation_id, w.id from siloes.warehouse_projects w
+  where w.data_silo_database is not null
+    and (w.status = 'active'
+         or (w.status = 'purged' and exists (
+           select 1 from siloes.data_silo_databases d
+           where d.organisation_id = w.organisation_id and d.warehouse_project_id = w.id and d.status = 'active')))
+  order by w.updated_at, w.id limit least(greatest(p_limit, 1), 10000)
+$$;
+grant execute on function siloes.data_silos_to_measure(integer) to silo_app;
 
 -- ===========================================================================
 -- siloes.warehouse_sync_runs

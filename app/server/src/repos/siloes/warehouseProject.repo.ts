@@ -49,6 +49,12 @@ export const warehouseProjectRepo = {
     return rows as { organisationId: string; id: string; servicePrincipalId: string }[];
   },
 
+  /** The Data Silos the meter visits, across organisations (siloes.data_silos_to_measure, security definer; ENG-687). */
+  async listDataSilosToMeasure(db: Queryable, limit: number): Promise<{ organisationId: string; id: string }[]> {
+    const { rows } = await db.query('select organisation_id as "organisationId", id from siloes.data_silos_to_measure($1)', [limit]);
+    return rows as { organisationId: string; id: string }[];
+  },
+
   /** Backfill done: active, once. Concurrent finishes race here; only one moves it. */
   async activateIfBackfilling(db: Queryable, id: string): Promise<boolean> {
     const { rowCount } = await db.query(

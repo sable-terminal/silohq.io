@@ -48,6 +48,7 @@ const KINDS: Record<string, { what: string; place?: (j: Job) => string | undefin
   text_finding_keep: { what: 'Keeping a table found in a system\u2019s text', place: (j) => connectionPlace(j.subject['connectionId']) },
   // ENG-686: a system just connected, offered to the organisation's Warehouse.
   warehouse_keep_connection: { what: 'Adding a system you connected to the Warehouse', place: () => '/siloes/warehouse/' },
+  data_silo_statement: { what: 'Running SQL in the Data Silo', place: () => '/siloes/data-silo/' },
   schema_inference: { what: 'Working out what a test connection holds', place: (j) => connectionPlace(j.subject['connectionId']) },
   conformance_run: { what: 'Testing a connection', place: (j) => (typeof j.subject['connectionId'] === 'string'
     ? hrefWith('/connect/connections/', { connection: j.subject['connectionId'], tab: 'tests', run: typeof j.subject['runId'] === 'string' ? j.subject['runId'] : undefined }) : undefined) },

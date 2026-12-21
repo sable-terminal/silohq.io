@@ -30,6 +30,15 @@
 // carries the user's password in its address, which is dropped and never logged (the credentials go
 // as a header). Strict mode and no filtered rows: a value the engine cannot read as its column's type
 // fails the whole load, never becomes a null.
+//
+// A person's own statement (ENG-687): the text a person wrote on the Data Silo's SQL page, sent unchanged on one
+// connection of its own as that person's own engine user, which holds only the roles their access gives them. It is
+// never given values, never runs as the administrator or an organisation's user, and is the only statement on its
+// connection after the session's limits and the connection's id, which the generator renders. The service sends it
+// only when it holds exactly one statement and no hint that sets the session (the engine runs every statement a
+// request holds). Its values come back as text, exactly as the engine gave them; its rows are read as a stream that
+// stops at the row cap and a size; and an engine failure comes back as an outcome, with the engine's words for the
+// person's own record, never thrown, so it is never logged.
 
 import { createHmac, randomBytes } from 'node:crypto';
 import http from 'node:http';
@@ -94,6 +103,29 @@ export interface DorisAdapterOptions {
    */
   loadRedirect?: 'public' | 'private' | undefined;
 }
+
+/** A person's own statement, as their own engine user (ENG-687). */
+export interface AuthoredRequest {
+  user: string;
+  password: string;
+  /** The database names in it resolve to by default. */
+  database?: string | undefined;
+  /** The session's limits, rendered by the generator: sent first, on the same connection. */
+  session: readonly DorisStatement[];
+  /** The connection's id, rendered by the generator, so the statement can be stopped while it runs. */
+  connectionId: DorisStatement;
+  onConnection?: ((id: number) => Promise<void>) | undefined;
+  /** The person's own text, sent unchanged. */
+  text: string;
+  /** Rows kept; one more is read, to know there were more. */
+  maxRows: number;
+  /** The kept rows' size as JSON, at most. */
+  maxBytes: number;
+}
+
+export type AuthoredOutcome =
+  | { ok: true; columns: { name: string; type: string }[]; rows: (string | null)[][]; affectedRows: number | null; truncated: boolean }
+  | { ok: false; reason: 'failed' | 'cancelled' | 'timeout'; engineMessage: string | null };
 
 export const DORIS_MAX_ROWS = 100_000;
 const DEFAULT_TIMEOUT_MS = 120_000;
@@ -186,6 +218,135 @@ export function createDorisAdapter(options: DorisAdapterOptions): DorisAdapter {
       await pool.end();
     },
   };
+}
+
+// ----------------------------------------------------------------------------- a person's own statement (ENG-687)
+
+/** The engine's own words for a failure: what follows its "detailMessage =". */
+export function engineWords(error: unknown): string | null {
+  const message = (error as { message?: unknown }).message;
+  if (typeof message !== 'string' || message === '') return null;
+  const at = message.indexOf('detailMessage = ');
+  return (at < 0 ? message : message.slice(at + 'detailMessage = '.length)).trim().slice(0, 2000);
+}
+
+const TYPE_NAMES = new Map(Object.entries(mysql.Types as unknown as Record<string, number>).map(([name, code]) => [code, name]));
+
+/** Every value as text, or null: decimals, large integers, times and JSON exactly as the engine sent them. */
+const asText: NonNullable<PoolOptions['typeCast']> = (field) => field.string('utf8');
+
+/** The rows of a statement as they arrive, from the client's own connection: read until the cap, then let go. */
+interface RowStream {
+  on(event: 'fields', listener: (fields: { name: string; columnType?: number; type?: number }[] | undefined) => void): RowStream;
+  on(event: 'result', listener: (row: unknown) => void): RowStream;
+  on(event: 'error', listener: (error: unknown) => void): RowStream;
+  on(event: 'end', listener: () => void): RowStream;
+}
+
+/** How the engine ended a statement it did not finish: stopped by Silo, over its time, or refused. */
+function authoredFailure(error: unknown): AuthoredOutcome {
+  const words = engineWords(error);
+  if (words !== null && /cancel query|cancelled|canceled/i.test(words)) return { ok: false, reason: 'cancelled', engineMessage: null };
+  if (words !== null && /timeout|timed out|time out/i.test(words)) return { ok: false, reason: 'timeout', engineMessage: null };
+  if ((error as { errno?: unknown }).errno !== undefined) return { ok: false, reason: 'failed', engineMessage: words };
+  throw dorisError(error, 'statement');
+}
+
+async function runAuthored(connection: Omit<DorisAdapterOptions, 'user' | 'password'>, request: AuthoredRequest): Promise<AuthoredOutcome> {
+  let client: mysql.Connection;
+  try {
+    client = await mysql.createConnection({
+      host: connection.host, port: connection.port, user: request.user, password: request.password,
+      ...(request.database === undefined ? {} : { database: request.database }),
+      dateStrings: true, supportBigNumbers: true, bigNumberStrings: true, multipleStatements: false, typeCast: asText,
+      ...(connection.tls === undefined ? {} : { ssl: { ca: connection.tls.ca, rejectUnauthorized: true } }),
+    });
+  } catch (error) {
+    // A database the person may not use is refused as they connect: an outcome like any other refusal.
+    return authoredFailure(error);
+  }
+  let letGo = false;
+  try {
+    for (const s of request.session) await client.query({ sql: s.text });
+    const [ids] = await client.query({ sql: request.connectionId.text, rowsAsArray: true });
+    const id = Number((ids as unknown as unknown[][])[0]?.[0]);
+    if (request.onConnection !== undefined && Number.isFinite(id)) await request.onConnection(id);
+    const core = (client as unknown as { connection: { query(options: { sql: string; rowsAsArray: boolean }): RowStream } }).connection;
+    return await new Promise<AuthoredOutcome>((resolve, reject) => {
+      let columns: { name: string; type: string }[] = [];
+      const rows: (string | null)[][] = [];
+      let bytes = 2;
+      let affectedRows: number | null = null;
+      let done = false;
+      const finish = (outcome: AuthoredOutcome) => {
+        if (done) return;
+        done = true;
+        resolve(outcome);
+      };
+      /** A listener's own mistake ends the statement as a failure, never leaves it waiting. */
+      const guarded = <A extends unknown[]>(listener: (...args: A) => void) => (...args: A) => {
+        try {
+          listener(...args);
+        } catch (error) {
+          if (done) return;
+          done = true;
+          reject(error);
+        }
+      };
+      core.query({ sql: request.text, rowsAsArray: true })
+        .on('fields', guarded((fields) => {
+          // A statement that changes rather than reads has no columns.
+          columns = (fields ?? []).map((f) => ({ name: f.name, type: TYPE_NAMES.get(f.columnType ?? f.type ?? -1) ?? 'UNKNOWN' }));
+        }))
+        .on('result', guarded((row) => {
+          if (done) return;
+          if (!Array.isArray(row)) {
+            // A statement that changes rather than reads: its summary, then the end.
+            affectedRows = (row as ResultSetHeader).affectedRows ?? 0;
+            return;
+          }
+          const size = JSON.stringify(row).length + 1;
+          if (rows.length === request.maxRows || bytes + size > request.maxBytes) {
+            // More than is kept: the rest is never read, and the connection goes with it.
+            letGo = true;
+            client.destroy();
+            finish({ ok: true, columns, rows, affectedRows: null, truncated: true });
+            return;
+          }
+          bytes += size;
+          rows.push(row as (string | null)[]);
+        }))
+        .on('error', (error) => {
+          if (done) return;
+          try {
+            finish(authoredFailure(error));
+          } catch (thrown) {
+            done = true;
+            reject(thrown);
+          }
+        })
+        .on('end', () => finish(columns.length === 0 && rows.length === 0
+          ? { ok: true, columns: [], rows: [], affectedRows: affectedRows ?? 0, truncated: false }
+          : { ok: true, columns, rows, affectedRows: null, truncated: false }));
+    });
+  } catch (error) {
+    return authoredFailure(error);
+  } finally {
+    if (!letGo) await client.end().catch(() => client.destroy());
+  }
+}
+
+/** Statements the generator rendered, as a given engine user, on one connection of their own: what that user may see. */
+async function runAs(connection: Omit<DorisAdapterOptions, 'user' | 'password'>, who: { user: string; password: string },
+  statements: readonly DorisStatement[]): Promise<DorisOutcome[]> {
+  const adapter = createDorisAdapter({ ...connection, user: who.user, password: who.password, connections: 1 });
+  try {
+    const out: DorisOutcome[] = [];
+    for (const s of statements) out.push(await adapter.run(s));
+    return out;
+  } finally {
+    await adapter.close();
+  }
 }
 
 // ----------------------------------------------------------------------------- bulk loads
@@ -366,6 +527,10 @@ export interface DataSiloEngine {
   forOrganisation(user: string): DorisAdapter;
   /** The password the organisation's user is made with. */
   passwordOf(user: string): string;
+  /** A person's own statement, as their own engine user (ENG-687). */
+  runAuthored(request: AuthoredRequest): Promise<AuthoredOutcome>;
+  /** Statements the generator rendered, as a person's own engine user: what they may see. */
+  runAs(who: { user: string; password: string }, statements: readonly DorisStatement[]): Promise<DorisOutcome[]>;
   close(): Promise<void>;
 }
 
@@ -409,6 +574,8 @@ export function createDataSiloEngine(options: DataSiloEngineOptions): DataSiloEn
       return made;
     },
     passwordOf: (user) => derivedPassword(userKey, user),
+    runAuthored: (request) => runAuthored(connection, request),
+    runAs: (who, statements) => runAs(connection, who, statements),
     async close() {
       await Promise.all([admin.close(), ...[...open.values()].map((a) => a.close())]);
       open.clear();

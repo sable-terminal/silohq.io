@@ -62,6 +62,7 @@ import { SeriesSiloes } from './siloes/series.view.tsx';
 import { Overview } from './siloes/overview.view.tsx';
 import { Purges } from './siloes/purges.view.tsx';
 import { WarehousePage } from './siloes/warehouse.view.tsx';
+import { DataSiloPage } from './siloes/dataSilo.view.tsx';
 import { Graph } from './scenarios/graph.view.tsx';
 import { LeadTimes } from './scenarios/leadTimes.view.tsx';
 import { Scenarios } from './scenarios/scenarios.view.tsx';
@@ -134,6 +135,7 @@ export const VIEWS: Readonly<Record<string, ComponentType>> = {
   '/siloes/index/': ObjectIndex,
   '/siloes/series/': SeriesSiloes,
   '/siloes/warehouse/': WarehousePage,
+  '/siloes/data-silo/': DataSiloPage,
   '/siloes/purges/': Purges,
   '/siloes/charges/': Charges,
   '/work/runs/': Runs,
