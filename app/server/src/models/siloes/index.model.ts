@@ -5,6 +5,7 @@ export * from './actionLedger.model.ts';
 export * from './dataSiloDatabase.model.ts';
 export * from './dataSiloDatabaseAccess.model.ts';
 export * from './dataSiloEngineUser.model.ts';
+export * from './dataSiloLoad.model.ts';
 export * from './dataSiloStatement.model.ts';
 export * from './dataSiloStatementResult.model.ts';
 export * from './extractionConfirmation.model.ts';

@@ -98,7 +98,7 @@ export const statementView = (s: DataSiloStatement): DataSiloStatementView => ({
 
 // ----------------------------------------------------------------------------- who may
 
-function person(ctx: Context): string {
+export function person(ctx: Context): string {
   if (ctx.request.membershipId === undefined) {
     throw new AppError('forbidden', 'the Data Silo\'s own databases are used by a person', { code: 'data_silo.person_required' });
   }
@@ -121,7 +121,7 @@ async function mustManage(deps: Pick<AccessDeps, 'services'>, ctx: Context): Pro
 type Unavailable = DataSiloOverview['unavailableReason'];
 
 /** Whether the organisation has a Data Silo its own databases can live in, and why not. */
-function availability(deps: Pick<AccessDeps, 'dataSilo'>, project: WarehouseProject | undefined): Unavailable {
+export function availability(deps: Pick<AccessDeps, 'dataSilo'>, project: WarehouseProject | undefined): Unavailable {
   if (deps.dataSilo === undefined) return 'cell_without_data_silo';
   if (project === undefined) return 'no_warehouse';
   if (placeOf(project) !== 'data_silo') return 'not_in_data_silo';
@@ -132,7 +132,7 @@ function availability(deps: Pick<AccessDeps, 'dataSilo'>, project: WarehouseProj
   return null;
 }
 
-function mustBeAvailable(deps: Pick<AccessDeps, 'dataSilo'>, project: WarehouseProject | undefined): WarehouseProject {
+export function mustBeAvailable(deps: Pick<AccessDeps, 'dataSilo'>, project: WarehouseProject | undefined): WarehouseProject {
   const reason = availability(deps, project);
   if (reason !== null) {
     throw new AppError('conflict', 'the organisation has no Data Silo for its own databases', { code: 'data_silo.unavailable', details: { reason } });
@@ -363,7 +363,7 @@ export async function revokeAccess(deps: AccessDeps, ctx: Context, databaseId: s
 // ----------------------------------------------------------------------------- engine users and roles
 
 /** The person's engine user, made the first time they need it: the cell's compute group, the organisation's workload group. */
-async function ensurePersonUser(deps: AccessDeps, ctx: Context, project: WarehouseProject, membershipId: string): Promise<string> {
+export async function ensurePersonUser(deps: AccessDeps, ctx: Context, project: WarehouseProject, membershipId: string): Promise<string> {
   const user = personUserOf(membershipId);
   const pool = deps.databases.pool('control');
   const known = await inTransaction(pool, ctx.request, (db) => dataSiloEngineUserRepo.find(db, membershipId), { readOnly: true });
@@ -383,7 +383,7 @@ async function ensurePersonUser(deps: AccessDeps, ctx: Context, project: Warehou
 }
 
 /** The roles a person's access gives them, against those their engine user holds: the difference granted and revoked. */
-async function bringIntoLine(deps: AccessDeps, ctx: Context, membershipId: string, user: string): Promise<void> {
+export async function bringIntoLine(deps: AccessDeps, ctx: Context, membershipId: string, user: string): Promise<void> {
   const access = await inTransaction(deps.databases.pool('control'), ctx.request, (db) => dataSiloDatabaseAccessRepo.accessOf(db, membershipId), { readOnly: true });
   const wanted = new Set(access.map((a) => (a.level === 'write' ? writeRoleOf(a.databaseId) : readRoleOf(a.databaseId))));
   const engine = dataSiloOf(deps);

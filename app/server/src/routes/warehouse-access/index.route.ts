@@ -6,8 +6,8 @@ import {
   exportWarehouse, grantWarehouseSqlAccess, handOverWarehouse, listWarehouseSqlGrants, purgeWarehouse, purgeWarehouseType, revokeWarehouseSqlAccess,
 } from '../../contracts/warehouse/access.contract.ts';
 import {
-  cancelDataSiloStatement, createDataSiloDatabase, dropDataSiloDatabase, grantDataSiloAccess, listDataSiloStatements, readDataSilo,
-  readDataSiloDatabase, readDataSiloStatement, revokeDataSiloAccess, runDataSiloStatement,
+  cancelDataSiloLoad, cancelDataSiloStatement, createDataSiloDatabase, dropDataSiloDatabase, grantDataSiloAccess, listDataSiloLoads, listDataSiloStatements,
+  previewDataSiloLoad, readDataSilo, readDataSiloDatabase, readDataSiloLoad, readDataSiloStatement, revokeDataSiloAccess, runDataSiloStatement, startDataSiloLoad,
 } from '../../contracts/warehouse/dataSilo.contract.ts';
 import { accessController } from '../../controllers/warehouse-access/access.controller.ts';
 import { dataSiloController } from '../../controllers/warehouse-access/dataSilo.controller.ts';
@@ -18,6 +18,7 @@ import { defineService } from '../../infra/service.infra.ts';
 import type { DataSiloEngine } from '../../infra/doris.infra.ts';
 import { jobWorker } from '../../services/jobs/jobs.service.ts';
 import { statementJob } from '../../services/warehouse-access/dataSilo.service.ts';
+import { loadJob } from '../../services/warehouse-access/dataSiloLoad.service.ts';
 import { warehouseBigQueryFrom, warehouseDataSiloFrom } from '../../services/warehouse-schema/warehouse.service.ts';
 import { markingsWorker } from '../../workers/warehouse-access/markings.worker.ts';
 import { statementsSweepWorker } from '../../workers/warehouse-access/statements.worker.ts';
@@ -52,10 +53,12 @@ export function createWarehouseAccessService(options: {
           route(dropDataSiloDatabase, d.dropDataSiloDatabase), route(grantDataSiloAccess, d.grantDataSiloAccess), route(revokeDataSiloAccess, d.revokeDataSiloAccess),
           route(runDataSiloStatement, d.runDataSiloStatement), route(listDataSiloStatements, d.listDataSiloStatements),
           route(readDataSiloStatement, d.readDataSiloStatement), route(cancelDataSiloStatement, d.cancelDataSiloStatement),
+          route(previewDataSiloLoad, d.previewDataSiloLoad), route(startDataSiloLoad, d.startDataSiloLoad), route(listDataSiloLoads, d.listDataSiloLoads),
+          route(readDataSiloLoad, d.readDataSiloLoad), route(cancelDataSiloLoad, d.cancelDataSiloLoad),
         ],
         workers: [
           ...(options.schedule === false ? [] : [markingsWorker(shared), statementsSweepWorker(shared)]),
-          ...(options.statements === false ? [] : [jobWorker(shared, { service: 'warehouse-access', handlers: [statementJob(shared)] })]),
+          ...(options.statements === false ? [] : [jobWorker(shared, { service: 'warehouse-access', handlers: [statementJob(shared), loadJob(shared)] })]),
         ],
         close: async () => {
           if (options.bigQuery === undefined) await bigQuery?.close();

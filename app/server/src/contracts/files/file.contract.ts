@@ -218,14 +218,16 @@ export const listFiles = defineContract({
 });
 
 export const getFile = defineContract({
-  service: 'files', name: 'getFile', method: 'GET', path: '/v1/files/:fileId', callers: CALLERS,
+  // ENG-688: warehouse-access reads, as the person, a file they load into the Data Silo (its markings refuse it).
+  service: 'files', name: 'getFile', method: 'GET', path: '/v1/files/:fileId', callers: [...CALLERS, 'warehouse-access'],
   context: 'organisation', idempotency: 'none', params: byFile, response: fileView,
 });
 
 /** The document itself, after the access and marking checks of spec 41.3. */
 export const downloadFile = defineContract({
   service: 'files', name: 'downloadFile', method: 'GET', path: '/v1/files/:fileId/content', // The workspace reads, as the person, what they give a skill's run (8 Dec 2026): the same access and marking checks.
-  callers: [...CALLERS, 'workspace'],
+  // ENG-688: warehouse-access, as the person, for a file they load into the Data Silo.
+  callers: [...CALLERS, 'workspace', 'warehouse-access'],
   context: 'organisation', idempotency: 'none', params: byFile,
   response: z.object({ name: z.string(), contentType: z.string(), size: z.int(), content: recordValue(z.base64()) }),
 });

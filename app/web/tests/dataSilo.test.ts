@@ -18,6 +18,7 @@ import { createDatabase, createVault, dropDatabase } from '../../server/src/serv
 import { unavailableEngine } from '../../server/src/services/workspace/queryEngine.service.ts';
 import { inTx, uuidv7 } from '../../server/tests/db/harness.helper.ts';
 import { createConnectCell, type ConnectCell } from '../../server/tests/services/connect.helper.ts';
+import { createMemoryStore } from '../../server/tests/services/memoryStore.helper.ts';
 import { buildExport, gatewayAt, launch, open, shot, signIn, skip } from './browser.helper.ts';
 
 const HOST = '127.0.0.1';
@@ -57,7 +58,9 @@ describe('the Data Silo\'s SQL page in a browser (ENG-687)', { skip: skip || (re
       { SILOES_POSTGRES_PRICE_PER_GIB_MONTH: '0.20', SILOES_STORAGE_PRICE_PER_GIB_MONTH: '0.02', ...DATA_SILO });
     await cell.start(createWorkspaceService(), 'workspace', 'test_app');
     await cell.start(createAskService({ engine: unavailableEngine, webSearch: { search: async () => [] } }), 'ask', 'test_app');
-    await cell.start(createWarehouseAccessService({ schedule: false }), 'warehouse-access', 'test_app', DATA_SILO);
+    // ENG-688: uploads wait in object storage until loaded (in memory here); loads go to the engine's HTTP port.
+    await cell.start(createWarehouseAccessService({ schedule: false, store: createMemoryStore(), filesBucket: 'silo-test-files' }), 'warehouse-access', 'test_app',
+      { ...DATA_SILO, DATA_SILO_HTTP_PORT: process.env['DATA_SILO_TEST_HTTP_PORT'] ?? '58030', DATA_SILO_LOAD_REDIRECT: 'public' });
     await cell.start(createGatewayService(), 'gateway', 'test_app', gateway.env);
     const root = await cell.signIn('root@acme.example');
 
@@ -143,6 +146,44 @@ describe('the Data Silo\'s SQL page in a browser (ENG-687)', { skip: skip || (re
     const history = page.getByRole('table', { name: 'Your recent statements' });
     await history.getByText('select * from someone_elses.payroll').waitFor();
     await history.getByText(/^create table orders/).waitFor();
+    assert.deepEqual(problems, []);
+  });
+
+  test('a file uploaded on the page becomes a new table; a file with a value that does not fit loads nothing and says why (ENG-688)', async () => {
+    const tables = page.getByRole('region', { name: 'Tables' }).or(page.locator('section', { has: page.getByRole('heading', { name: 'Tables' }) }));
+    await tables.getByRole('button', { name: 'Load a file' }).click();
+    let dialog = page.getByRole('dialog', { name: 'Load a file into sales' });
+    await dialog.locator('input[type="file"]').setInputFiles({ name: 'regions.csv', mimeType: 'text/csv', buffer: Buffer.from('Region,Target,Opened\nNorth,1200.50,2026-01-04\nSouth,980.00,2026-02-11\nEast,450.25,2026-03-01\n') });
+    await dialog.getByRole('button', { name: 'Read the file' }).click();
+    await dialog.getByRole('table', { name: 'First rows' }).getByRole('cell', { name: '1200.50' }).waitFor();
+    assert.equal(await dialog.getByLabel('New table\'s name').inputValue(), 'regions');
+    assert.equal(await dialog.getByLabel('Type of Target').inputValue(), 'decimal');
+    assert.equal(await dialog.getByLabel('Type of Opened').inputValue(), 'date');
+    await shot(page, 'data-silo-load-preview');
+    await dialog.getByRole('button', { name: 'Load it' }).click();
+    dialog = page.getByRole('dialog', { name: 'Loading into sales' });
+    await dialog.getByText('Loaded 3 rows into regions.').waitFor({ timeout: 60_000 });
+    await shot(page, 'data-silo-loaded');
+    await dialog.getByRole('button', { name: 'Done' }).click();
+    await page.getByRole('table', { name: 'Tables' }).getByText('regions').waitFor();
+
+    await tables.getByRole('button', { name: 'Load a file' }).click();
+    dialog = page.getByRole('dialog', { name: 'Load a file into sales' });
+    await dialog.locator('input[type="file"]').setInputFiles({ name: 'more.csv', mimeType: 'text/csv', buffer: Buffer.from('Region,Target,Opened\nWest,abc,2026-04-01\n') });
+    await dialog.getByRole('button', { name: 'Read the file' }).click();
+    await dialog.getByRole('table', { name: 'First rows' }).getByRole('cell', { name: 'abc' }).waitFor();
+    await dialog.getByRole('radio', { name: 'A table that exists' }).check();
+    await dialog.getByLabel('Table', { exact: true }).selectOption('regions');
+    assert.equal(await dialog.getByLabel('Column for Target').inputValue(), 'target', 'matched by name');
+    await dialog.getByRole('button', { name: 'Load it' }).click();
+    dialog = page.getByRole('dialog', { name: 'Loading into sales' });
+    await dialog.getByText('more.csv has rows whose values do not fit their columns: nothing was loaded.').waitFor({ timeout: 60_000 });
+    await dialog.getByText(/target[\s\S]*abc/).waitFor();
+    await shot(page, 'data-silo-load-refused');
+    await dialog.getByRole('button', { name: 'Done' }).click();
+    const loads = page.getByRole('table', { name: 'Your loads' });
+    await loads.getByText('Loaded', { exact: true }).waitFor();
+    await loads.getByText('Not loaded').waitFor();
     assert.deepEqual(problems, []);
   });
 });

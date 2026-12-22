@@ -71,7 +71,43 @@ export const cancelDataSiloStatementRoute = definePublicRoute({
   call: (input) => ({ params: input.params }), reply: forward,
 });
 
+// ENG-688: files loaded into the organisation's own tables. Whether the person may write the table is
+// warehouse-access's, and the engine's, to decide; a load is the person's own.
+const LOAD_DECIDES = 'warehouse-access decides: a person loads a file they may open into a table of a database they may write, '
+  + 'and the engine enforces that write as their own engine user (ENG-688)';
+
+export const previewDataSiloLoadRoute = definePublicRoute({
+  name: 'previewDataSiloLoad', method: 'POST', path: '/data-silo/load-previews', session: 'complete', decidedByService: LOAD_DECIDES, reads: true,
+  body: d.previewDataSiloLoad.body, response: d.previewDataSiloLoad.response, forwards: d.previewDataSiloLoad,
+  maxBodyBytes: Math.ceil(d.LOAD_UPLOAD_MAX_BYTES / 3) * 4 + 16_384, call: (input) => ({ body: input.body }), reply: forward,
+});
+
+export const startDataSiloLoadRoute = definePublicRoute({
+  name: 'startDataSiloLoad', method: 'POST', path: '/data-silo/loads', session: 'complete', decidedByService: LOAD_DECIDES,
+  body: d.startDataSiloLoad.body, response: d.startDataSiloLoad.response, status: 202, forwards: d.startDataSiloLoad,
+  maxBodyBytes: Math.ceil(d.LOAD_UPLOAD_MAX_BYTES / 3) * 4 + 65_536, call: (input) => ({ body: input.body }), reply: forward,
+});
+
+export const listDataSiloLoadsRoute = definePublicRoute({
+  name: 'listDataSiloLoads', method: 'GET', path: '/data-silo/loads', session: 'complete', ownRecords: true,
+  query: d.listDataSiloLoads.query, response: d.listDataSiloLoads.response, forwards: d.listDataSiloLoads,
+  call: (input) => ({ query: input.query }), reply: forward,
+});
+
+export const readDataSiloLoadRoute = definePublicRoute({
+  name: 'readDataSiloLoad', method: 'GET', path: '/data-silo/loads/:loadId', session: 'complete', ownRecords: true,
+  params: d.readDataSiloLoad.params, response: d.readDataSiloLoad.response, forwards: d.readDataSiloLoad,
+  call: (input) => ({ params: input.params }), reply: forward,
+});
+
+export const cancelDataSiloLoadRoute = definePublicRoute({
+  name: 'cancelDataSiloLoad', method: 'POST', path: '/data-silo/loads/:loadId/cancel', session: 'complete', ownRecords: true,
+  params: d.cancelDataSiloLoad.params, response: d.cancelDataSiloLoad.response, forwards: d.cancelDataSiloLoad,
+  call: (input) => ({ params: input.params }), reply: forward,
+});
+
 export const DATA_SILO_ROUTES = [
   readDataSiloRoute, createDataSiloDatabaseRoute, readDataSiloDatabaseRoute, dropDataSiloDatabaseRoute, grantDataSiloAccessRoute, revokeDataSiloAccessRoute,
   runDataSiloStatementRoute, listDataSiloStatementsRoute, readDataSiloStatementRoute, cancelDataSiloStatementRoute,
+  previewDataSiloLoadRoute, startDataSiloLoadRoute, listDataSiloLoadsRoute, readDataSiloLoadRoute, cancelDataSiloLoadRoute,
 ] as const;

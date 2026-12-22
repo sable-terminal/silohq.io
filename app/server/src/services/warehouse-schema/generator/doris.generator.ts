@@ -640,3 +640,44 @@ export function listOwnTables(database: string): DorisStatement {
 export function listOwnColumns(database: string): DorisStatement {
   return statement(sql`select table_name, column_name, column_type, is_nullable from information_schema.columns where table_schema = ${database} order by table_name, ordinal_position`);
 }
+
+// ----------------------------------------------------------------------------- loads into the organisation's own tables (ENG-688)
+
+/** The types a table made by a load takes, from what its file's columns were read as. */
+export const LOADED_TYPES = ['string', 'integer', 'decimal', 'double', 'boolean', 'date', 'timestamp', 'json'] as const;
+export type LoadedType = (typeof LOADED_TYPES)[number];
+const LOADED_TYPE_SQL: Record<LoadedType, SqlFragment> = {
+  string: sql`STRING`, integer: sql`BIGINT`, decimal: sql`DECIMAL(38, 9)`, double: sql`DOUBLE`, boolean: sql`BOOLEAN`,
+  date: sql`DATE`, timestamp: sql`DATETIME(6)`, json: sql`JSON`,
+};
+
+/**
+ * A table made by a load, from its file's columns: every column nullable, no key (any first column may be text), rows
+ * spread at random. It keeps its tables in its database's vault, as every table there does.
+ */
+export function createLoadedTable(database: string, name: string, columns: readonly { name: string; type: LoadedType }[]): DorisStatement {
+  const defs = sql.join(columns.map((c) => sql`${ident(c.name)} ${LOADED_TYPE_SQL[c.type]} NULL`), sql`, `);
+  return statement(sql`create table ${ident(database, name)} (${defs}) distributed by random buckets auto properties (${literal('enable_duplicate_without_keys_by_default')} = ${literal('true')})`);
+}
+
+/**
+ * A staging table for a load: one column for each the load fills, named as the load reads it and typed as the target
+ * column it fills, in the target's database and vault, no key. The files land here, read straight into these columns
+ * (so strict mode holds for every value), and reach the target only together.
+ */
+export function createLoadStage(database: string, stage: string, target: string, pairs: readonly { staged: string; target: string }[]): DorisStatement {
+  const columns = sql.join(pairs.map((p) => sql`${ident(p.target)} as ${ident(p.staged)}`), sql`, `);
+  return statement(sql`create table ${ident(database, stage)} properties (${literal('enable_duplicate_without_keys_by_default')} = ${literal('true')}) as select ${columns} from ${ident(database, target)} where 1 = 0`);
+}
+
+/** The staged rows into the target, in one transaction: a load lands whole or not at all. */
+export function insertFromStage(database: string, target: string, stage: string, pairs: readonly { staged: string; target: string }[]): DorisStatement {
+  const into = sql.join(pairs.map((p) => sql`${ident(p.target)}`), sql`, `);
+  const from = sql.join(pairs.map((p) => sql`${ident(p.staged)}`), sql`, `);
+  return statement(sql`insert into ${ident(database, target)} (${into}) select ${from} from ${ident(database, stage)}`);
+}
+
+/** A table gone, bytes and all (a staging table, or a table a failed load made). */
+export function dropOwnTable(database: string, name: string): DorisStatement {
+  return statement(sql`drop table if exists ${ident(database, name)} force`);
+}

@@ -22453,7 +22453,81 @@ select platform.enable_tenant_rls('siloes.data_silo_statement_results');
 
 grant select, insert, delete on siloes.data_silo_statement_results to silo_app;
 
--- Housekeeping, in every organisation (ENG-687): results past their day, then statements past 30 days.
+-- ===========================================================================
+-- siloes.data_silo_loads
+-- ===========================================================================
+
+create table siloes.data_silo_loads (
+  id                   uuid primary key,
+  organisation_id      uuid not null references iam.organisations (id),
+  -- Who asked: the load runs as their own engine user.
+  membership_id        uuid not null,
+  database_id          uuid not null,
+  table_name           text not null check (table_name ~ '^[A-Za-z_][A-Za-z0-9_]{0,63}$'),
+  -- Made by the load, from the file's columns.
+  new_table            boolean not null default false,
+  source_kind          text not null check (source_kind in ('upload', 'file', 'bucket')),
+  -- A file in Files.
+  file_id              uuid,
+  -- A bucket connection, and the file's key in it or a prefix with * for several.
+  connection_id        uuid,
+  source_path          text check (source_path is null or length(source_path) <= 1024),
+  -- An upload's bytes, in object storage until they are loaded; then removed and this cleared.
+  staged_key           text check (staged_key is null or length(staged_key) <= 400),
+  format               text not null check (format in ('csv', 'json', 'parquet')),
+  -- CSV's separator and header, JSON's layout.
+  options              jsonb not null default '{}'::jsonb check (jsonb_typeof(options) = 'object' and length(options::text) <= 2000),
+  -- Each table column and the file column that fills it.
+  mapping              jsonb not null check (jsonb_typeof(mapping) = 'array' and length(mapping::text) <= 64000),
+  max_rejected_percent integer not null default 0 check (max_rejected_percent between 0 and 50),
+  status               text not null default 'queued' check (status in ('queued', 'running', 'succeeded', 'failed', 'cancelled')),
+  background_job_id    uuid,
+  files_total          integer check (files_total is null or files_total >= 0),
+  files_loaded         integer check (files_loaded is null or files_loaded >= 0),
+  rows_loaded          bigint check (rows_loaded is null or rows_loaded >= 0),
+  rows_rejected        bigint check (rows_rejected is null or rows_rejected >= 0),
+  -- The engine's reasons for rejected rows, quoting each: values from the person's own file, for them; cleared after 30 days.
+  reasons              jsonb not null default '[]'::jsonb check (jsonb_typeof(reasons) = 'array' and length(reasons::text) <= 20000),
+  failure_code         text check (failure_code is null or failure_code ~ '^[a-z][a-z0-9_.]{2,80}$'),
+  failure_message      text check (failure_message is null or length(failure_message) <= 2000),
+  queued_at            timestamptz not null default now(),
+  started_at           timestamptz,
+  finished_at          timestamptz,
+  unique (organisation_id, id),
+  constraint data_silo_loads_membership_fkey
+    foreign key (organisation_id, membership_id) references iam.memberships (organisation_id, id),
+  constraint data_silo_loads_database_fkey
+    foreign key (organisation_id, database_id) references siloes.data_silo_databases (organisation_id, id),
+  constraint data_silo_loads_file_fkey
+    foreign key (organisation_id, file_id) references files.files (organisation_id, id),
+  constraint data_silo_loads_connection_fkey
+    foreign key (organisation_id, connection_id) references connect.connections (organisation_id, id),
+  constraint data_silo_loads_job_fkey
+    foreign key (organisation_id, background_job_id) references platform.background_jobs (organisation_id, id),
+  check ((source_kind = 'file') = (file_id is not null)),
+  check ((source_kind = 'bucket') = (connection_id is not null)),
+  check (source_kind <> 'bucket' or source_path is not null),
+  check (source_kind = 'upload' or staged_key is null),
+  check ((status in ('succeeded', 'failed', 'cancelled')) = (finished_at is not null)),
+  check ((status = 'failed') = (failure_code is not null))
+);
+comment on table siloes.data_silo_loads is
+  'Files loaded into the organisation''s own databases in its Data Silo: from an upload, Files or a bucket (ENG-688).';
+create index data_silo_loads_history on siloes.data_silo_loads (organisation_id, membership_id, queued_at desc);
+create index data_silo_loads_database on siloes.data_silo_loads (organisation_id, database_id);
+create index data_silo_loads_file on siloes.data_silo_loads (organisation_id, file_id) where file_id is not null;
+create index data_silo_loads_connection on siloes.data_silo_loads (organisation_id, connection_id) where connection_id is not null;
+create index data_silo_loads_job on siloes.data_silo_loads (organisation_id, background_job_id) where background_job_id is not null;
+select platform.enable_tenant_rls('siloes.data_silo_loads');
+create trigger data_silo_loads_frozen before update on siloes.data_silo_loads
+  for each row execute function platform.freeze_columns('id', 'organisation_id', 'membership_id', 'database_id', 'table_name', 'source_kind',
+                                                         'file_id', 'connection_id', 'source_path', 'format', 'queued_at');
+
+grant select, insert, update on siloes.data_silo_loads to silo_app;
+grant select on siloes.data_silo_loads to silo_report;
+
+-- Housekeeping, in every organisation (ENG-687): results past their day, then statements past 30 days, and (ENG-688)
+-- loads' reasons for rejected rows past 30 days.
 -- Deletes only, by age; returns how many of each went. Identifiers and counts only.
 create function siloes.sweep_data_silo_statements(p_now timestamptz, p_limit integer)
 returns table (results integer, statements integer)
@@ -22480,6 +22554,9 @@ begin
       order by x.queued_at limit least(greatest(p_limit, 1), 10000))
     returning 1)
   select count(*)::integer into v_statements from gone;
+  -- ENG-688: a load's reasons for rejected rows quote the person's own file; kept 30 days, like their statements.
+  update siloes.data_silo_loads l set reasons = '[]'::jsonb
+  where l.finished_at <= p_now - interval '30 days' and l.reasons <> '[]'::jsonb;
   return query select v_results, v_statements;
 end
 $$;

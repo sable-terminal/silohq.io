@@ -4,7 +4,8 @@
 // - SQL first: choose the default database, write, run (Ctrl or ⌘ + Enter), cancel. A script runs statement by
 //   statement and stops at the first that fails. The result, or what went wrong in plain words, with the engine's own
 //   words beneath where they help. Results are kept a day; only the person who ran them sees them.
-// - The tables of the chosen database, as the reader's own access shows them.
+// - The tables of the chosen database, as the reader's own access shows them; with write access, a file loaded into
+//   one (ENG-688), and the reader's own loads.
 // - Databases: each with the full name SQL uses, and the reader's access. Managers make them, share them (a person,
 //   a team or everyone; read or write) and drop them, typing the name to confirm.
 // - History: the reader's own recent statements; opening one puts its SQL back, with its result if still kept.
@@ -30,6 +31,7 @@ import { useRefreshWhile } from '../../hooks/refresh.hook.ts';
 import { usePageContext } from '../../shell/context.shell.tsx';
 import { formatNumber, plural } from '../../utils/format.util.ts';
 import { splitStatements } from '../../utils/sqlScript.util.ts';
+import { LoadButton, Loads } from './dataSiloLoad.view.tsx';
 import styles from './siloes.view.module.css';
 
 type Overview = Output<'readDataSilo'>;
@@ -110,9 +112,10 @@ function Available({ overview }: { overview: Overview }) {
   return (
     <div className={styles.stack}>
       <Worksheet databases={usable} databaseId={databaseId} onDatabase={choose} opened={opened} />
-      {databaseId !== '' ? <Tables databaseId={databaseId} /> : null}
+      {databaseId !== '' ? <Tables database={usable.find((d) => d.id === databaseId)!} /> : null}
       <Databases overview={overview} />
       {overview.canQuery ? <History onOpen={(s) => { setOpened({ sql: s.sql, statementId: s.id }); if (s.databaseId !== null) choose(s.databaseId); }} /> : null}
+      {overview.canQuery ? <Loads /> : null}
     </div>
   );
 }
@@ -232,12 +235,13 @@ function Outcome({ statement: s, result, progress }: { statement: Statement; res
   );
 }
 
-function Tables({ databaseId }: { databaseId: string }) {
-  const read = useQuery('readDataSiloDatabase', { params: { databaseId } });
+function Tables({ database }: { database: Database }) {
+  const read = useQuery('readDataSiloDatabase', { params: { databaseId: database.id } });
   return (
-    <Section title="Tables" description="In the chosen database, as your access shows them.">
+    <Section title="Tables" description="In the chosen database, as your access shows them."
+      actions={database.myAccess === 'write' ? <LoadButton databaseId={database.id} databaseName={database.name} /> : null}>
       <QueryView query={read} what="the tables" isEmpty={(d) => d.tables.length === 0}
-        empty={<EmptyNote>No tables yet. Make one with create table, or create table … as select.</EmptyNote>}>
+        empty={<EmptyNote>No tables yet. Load a file, or make one with create table.</EmptyNote>}>
         {(d) => (
           <DataTable label="Tables" dense rows={d.tables} rowKey={(t) => t.name} columns={[
             { id: 'name', header: 'Table', primary: true, cell: (t) => <span className={styles.mono}>{t.name}</span> },

@@ -870,6 +870,96 @@ network egress limited to approved storage, and the engine's endpoint allow-list
   patterns (`tests/utils/sqlScript.test.ts` and `dataSiloSqlRules.test.ts`, 20 of 20).
 - **Architecture:** 33 of 33.
 
+
+#### 13.2 Loads: files from the page and from buckets, 22 December 2026 (ENG-688)
+
+**Probed on the engine (4.2.0), 22 December 2026:**
+- **Credentials:**
+  - An async S3 load (`LOAD … WITH RESOURCE`) is refused ("Unknown load job type"), so the engine could load
+    from a bucket only with keys written into the statement.
+  - ENG-696 refuses exactly that, so Silo reads the file itself and the engine never reaches customer
+    storage.
+- **Stream Load as a person's own engine user:**
+  - It takes CSV (with a header, RFC 4180 quoting), JSON (a line each, or an array) and Parquet.
+  - It holds strict mode, and a ratio of allowed failures (`max_filter_ratio`).
+  - It reports total, loaded and rejected rows, and an error log quoting each rejected line. The log is
+    named at the backend's internal address and read at the one Silo reaches.
+- **Strict mode only holds for direct columns.** A table column filled through an expression in the columns
+  header (`amount=src_3`) is not checked: 'abc' loaded as a null. Strict mode holds only where a file column
+  loads into a column of the same name.
+- **Parquet is read by its own column names:** renamed, it fails.
+- **Staging and new tables:**
+  - `CREATE TABLE … AS SELECT … WHERE 1 = 0` makes a staging table with the target's types, vault and no
+    key.
+  - A duplicate table with no key takes `enable_duplicate_without_keys_by_default`, so any first column may
+    be text.
+
+**How a load runs:**
+- **Sources:**
+  - a file uploaded on the page (at most 48 MiB, kept in object storage until it is loaded, then removed);
+  - a file in Files, as the person may open it;
+  - a bucket connection the person may read: one key, or a prefix ending `*` for every file under it, at
+    most 1,000.
+
+  Silo reads a bucket through connect-runtime (`readConnectionBucket`), so the credential service places the
+  login and the engine never sees a key. A marked file or connection is refused: its marking could not be
+  kept in the organisation's databases.
+- **Preview:** the first 20 rows, and each column's type, the narrowest all its values fit. CSV is read from
+  its first 256 KB with its separator found, JSON lines likewise, and Parquet from its footer and first rows,
+  read in ranges.
+- **The load:**
+  - It runs as a background job in the person's session, as their own engine user, so the engine enforces
+    their write access. Read access is refused before it starts.
+  - Each table column is filled from one file column.
+  - A new table is made from the chosen columns and types.
+  - Every file is streamed into a staging table whose columns are the file's own: `s_<n>`, or for Parquet
+    the file's names. So strict mode holds for every value.
+  - Then one `INSERT … SELECT` from the staging table into the table.
+- **Whole or not at all:**
+  - A load lands whole or not at all: one bad file of several, or more rejected rows than the person
+    allowed (none by default, at most 50%), loads nothing.
+  - A table the load made is dropped again.
+  - The engine's reasons are kept with the load for 30 days, the staged column named back to the table's
+    own, and shown only to the person.
+- **Records:** `siloes.data_silo_loads`, audited as `data_silo_load_started` and `data_silo_load_finished`.
+
+**The page:**
+- "Load a file" on a database's tables, for people who may write it.
+- The dialog reads the file, shows its first rows, offers a new table or one that exists (columns matched by
+  name), and the choice of what happens to rows that do not fit. Then it starts the load and says how it
+  went.
+- "Your loads" lists each load with its outcome.
+
+**Not yet:**
+- **Kafka (continuous loads):** this needs a broker in the test environment, and an image download Tommy has
+  to agree to given the Mac's free disk.
+- **A file from Files** is loaded by the API but not yet offered on the page, and not yet tested end to end.
+- **Files over 48 MiB** go through a bucket: an upload larger than one request is not built.
+
+**Checks:**
+- **On the engine and a real S3 store** (`tests/services/dataSiloLoad.test.ts`, 7 of 7):
+  - previews of CSV (separator `;` found), JSON lines and Parquet, with types;
+  - a new table made from an upload, with values exact;
+  - a bad value stops the load with its reason (the table's own column named), and allowed 50% the rest
+    lands;
+  - Parquet and JSON into an existing table with renamed columns;
+  - a bucket prefix of two files lands together, a prefix with one bad file lands nothing, and one Parquet
+    key into a new table;
+  - a failed load into a new table leaves no table;
+  - read access cannot load;
+  - a connection the person cannot read, and a marked one, are refused;
+  - the person's SQL still cannot reach the bucket.
+- **Without the engine:** format, separator and type detection (`dataSiloSqlRules.test.ts`, 13 of 13).
+- **Browser** (`app/web/tests/dataSilo.test.ts`, 2 of 2, on the engine):
+  - an upload into a new table, then a file with a bad value into it, refused with why;
+  - the loads list;
+  - screenshots checked.
+- **Related server set** (architecture, contracts, schema rules, delegation, utils, Silo files against the
+  real stores, connect-runtime, gateway routes, Data Silo SQL and store):
+  - 512 of 517, with 4 skipped. The one failure was the web client's route table, regenerated and then
+    passing.
+- **Rule, reader and architecture tests** after the last changes: 44 of 44.
+
 ## 3. Proposed architecture
 
 - **Tenancy.**
@@ -913,8 +1003,8 @@ network egress limited to approved storage, and the engine's endpoint allow-list
 Each row's *Doris 4.x* column states what Doris's documentation says, corrected where the running
 instance disagreed. *Silo's part* is what Silo builds for the row. A row probed on 20 December has
 worked once by hand on the trial instance. It is *tested* only once an automated test runs it
-against a real instance. Tested so far: part of row 13 (Stream Load, ENG-679), and parts of rows 4, 5, 6, 18
-and 22 through the SQL page (ENG-687).
+against a real instance. Tested so far: row 13 but Kafka (ENG-679, ENG-688), and parts of rows 4, 5, 6, 18 and 22
+through the SQL page (ENG-687).
 
 | # | Snowflake capability | Doris 4.x | Silo's part | Tested |
 |---|---|---|---|---|
@@ -930,7 +1020,7 @@ and 22 through the SQL page (ENG-687).
 | 10 | Streams (table change data) | Table Stream in preview only | Silo records the changes it writes (it already keeps history and change ledgers); Doris streams once GA | no |
 | 11 | Tasks | CREATE JOB scheduler | Or Silo's schedules, for governance | probed 20 Dec: create and drop |
 | 12 | Materialised views; dynamic tables | Async MVs with transparent rewrite and partition-incremental refresh; sync MVs | — | probed 20 Dec: async MV built, chosen by the planner |
-| 13 | Stages, COPY INTO, Snowpipe | Stream Load, S3 and broker loads, S3 table function, Routine Load (Kafka), group commit | Import and the loaders feed it; a load screen for customers | Stream Load only, tested 20 Dec: Silo's own bulk writes (ENG-679); customer loads no |
+| 13 | Stages, COPY INTO, Snowpipe | Stream Load, S3 and broker loads, S3 table function, Routine Load (Kafka), group commit | Import and the loaders feed it; a load screen for customers | tested: Silo's own bulk writes (ENG-679); customers' CSV, JSON and Parquet from the page and from buckets, strict, whole or not at all (ENG-688, 22 Dec). Kafka not yet |
 | 14 | External and Iceberg tables | Catalogs: Iceberg (REST, HMS, Glue, S3 Tables, JDBC, DLF, Hadoop), Hive, Paimon, Hudi (read), JDBC, Lance | — | no |
 | 15 | UDFs, UDTFs, stored procedures | Java UDF/UDAF/UDTF; Python UDF (4.2, needs a conda or venv environment on every backend); no stored procedures | Procedures as Silo pipelines and Actions; a Python environment in Silo's images | probed 20 Dec: Python UDF needs the environment |
 | 16 | Row access policies | CREATE ROW POLICY (not on the system user) | Silo's policy compiled into its queries; engine policies for direct SQL | probed 20 Dec: policy and privileges held for an ordinary user |

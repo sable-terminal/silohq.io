@@ -18,6 +18,7 @@
 
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import type { z } from 'zod';
+import type { BucketAnswer, BucketOperation } from '../../contracts/connect-runtime/connectionBucket.contract.ts';
 import type { FilesCheckStep, SiloFileAnswer, SiloFileOperation } from '../../contracts/connect-runtime/siloFiles.contract.ts';
 import { SILO_FILE_MAX_BYTES, SILO_FILE_REPLY_BYTES } from '../../contracts/connect-runtime/siloFiles.contract.ts';
 import { sendAuthorisedRequest, sendSftpRequest, signConnectionLink, type EgressResponse, type PreparedRequest } from '../../contracts/credential/connectionCredential.contract.ts';
@@ -50,6 +51,8 @@ interface FilesStore {
   head(path: string): Promise<number | undefined>;
   delete(path: string): Promise<boolean>;
   list(prefix: string, limit: number): Promise<string[]>;
+  /** Files under a prefix with their sizes (a bucket's: ENG-688). */
+  entries?(prefix: string, limit: number): Promise<{ path: string; size: number }[]>;
   /** A short-lived link to read one file, where the store signs them. */
   link(path: string, seconds: number): Promise<{ url: string; expiresAt: string }>;
   /** A file too large for one request, in parts: begun (with how large each part is but the last), sent, finished or abandoned. */
@@ -89,9 +92,18 @@ function filesObject(manifest: Manifest): ManifestObject & { files: NonNullable<
   return object as never;
 }
 
+/** A bucket's files to read only (a load into the Data Silo, ENG-688): an object listing files whose content can be read. */
+function readableFilesObject(manifest: Manifest): ManifestObject & { files: NonNullable<ManifestObject['files']> } {
+  const object = manifest.protocol.kind === 'rest' ? manifest.objects.find((o) => o.files?.content !== undefined) : undefined;
+  if (object === undefined) {
+    throw new AppError('validation', 'files are loaded from a bucket whose connection lists its files and reads them', { code: 'bucket.not_a_bucket' });
+  }
+  return object as never;
+}
+
 /** A bucket, through the connection's manifest. */
-function bucketStore(deps: RuntimeDeps, caller: Caller, connection: Connection, manifest: Manifest, root: string): FilesStore {
-  const object = filesObject(manifest);
+function bucketStore(deps: RuntimeDeps, caller: Caller, connection: Connection, manifest: Manifest, root: string, readOnly = false): FilesStore {
+  const object = readOnly ? readableFilesObject(manifest) : filesObject(manifest);
   const files = object.files;
   const params = parametersOf(connection.parameters);
   const options = (reason: 'query' | 'mutation') => ({
@@ -110,7 +122,9 @@ function bucketStore(deps: RuntimeDeps, caller: Caller, connection: Connection, 
     query: Object.fromEntries(Object.entries(template.query).map(([k, v]) => [k, String(v).replace(/\{identifier\}/g, () => identifier)])),
     headers: Object.fromEntries(Object.entries(template.headers).map(([k, v]) => [k.toLowerCase(), v])),
   });
-  const at = (path: string): string => `${root}/${path}`;
+  // An empty root is the whole bucket (a load's, ENG-688); a Silo's root is its own folder.
+  const at = (path: string): string => (root === '' ? path : `${root}/${path}`);
+  const under = root === '' ? '' : `${root}/`;
   const bytesOf = (response: EgressResponse): Buffer => Buffer.from(response.body, response.encoding === 'base64' ? 'base64' : 'utf8');
   const read = async (path: string, range?: { start: number; end: number }): Promise<Buffer> => {
     const base = requestOf(files.content, at(path));
@@ -129,8 +143,8 @@ function bucketStore(deps: RuntimeDeps, caller: Caller, connection: Connection, 
       step: { object: object.name, fields: [files.name, files.size], filters: [{ field: files.name, op: 'starts_with', value: wanted }], sort: [] },
     });
     return out.rows.map((r) => ({ name: String(r[files.name] ?? ''), size: Number(r[files.size] ?? 0) }))
-      .filter((r) => r.name.startsWith(`${root}/`) && r.name.startsWith(wanted))
-      .slice(0, limit).map((r) => ({ path: r.name.slice(root.length + 1), size: r.size }));
+      .filter((r) => r.name.startsWith(under) && r.name.startsWith(wanted))
+      .slice(0, limit).map((r) => ({ path: r.name.slice(under.length), size: r.size }));
   };
   return {
     kind: 'bucket',
@@ -151,6 +165,7 @@ function bucketStore(deps: RuntimeDeps, caller: Caller, connection: Connection, 
       return true;
     },
     list: async (prefix, limit) => (await list(prefix, limit)).map((f) => f.path),
+    entries: (prefix, limit) => list(prefix, limit),
     async link(path, seconds) {
       if (files.link === undefined) throw noLink();
       return deps.services.call(signConnectionLink, { body: { connectionId: connection.id, object: object.name, identifier: at(path), seconds } },
@@ -437,6 +452,23 @@ export async function runSiloFiles(deps: RuntimeDeps, caller: Caller, siloId: st
     case 'put_part': return { op: 'put_part', receipt: await store.part(operation.path, operation.upload, operation.part, Buffer.from(operation.contentBase64, 'base64')) };
     case 'put_finish': return { op: 'put_finish', bytes: await store.finish(operation.path, operation.upload, operation.parts, operation.contentType) };
     case 'put_abort': return { op: 'put_abort', abandoned: await store.abort(operation.path, operation.upload) };
+  }
+}
+
+/**
+ * A bucket connection's own files, for a load into the Data Silo (ENG-688): the whole bucket, read only. The caller has
+ * checked the person may read the connection; the request goes out as any read of it does.
+ */
+export async function readConnectionBucket(deps: RuntimeDeps, caller: Caller, connectionId: string, operation: BucketOperation): Promise<BucketAnswer> {
+  const { connection, manifest } = await load(deps, caller, connectionId, false);
+  if (manifest.transport.store !== undefined || throughAgent(manifest) || manifest.protocol.kind !== 'rest') {
+    throw new AppError('validation', 'files are loaded from a bucket connection: S3, Azure Blob Storage or Google Cloud Storage', { code: 'bucket.not_a_bucket' });
+  }
+  const store = bucketStore(deps, caller, connection, manifest, '', true);
+  switch (operation.op) {
+    case 'list': return { op: 'list', files: (await store.entries!(operation.prefix, operation.limit)).map((f) => ({ path: f.path, bytes: f.size })) };
+    case 'head': return { op: 'head', bytes: (await store.head(operation.path)) ?? null };
+    case 'get_range': return { op: 'get_range', contentBase64: (await store.getRange(operation.path, operation.start, operation.end)).toString('base64') };
   }
 }
 

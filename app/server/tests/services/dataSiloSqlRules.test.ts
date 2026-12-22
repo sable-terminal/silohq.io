@@ -7,6 +7,7 @@ import type { AuthoredOutcome } from '../../src/infra/doris.infra.ts';
 import {
   engineNameOf, mustBeOneStatement, outcomeOf, personUserOf, prefixOf, readRoleOf, rolesHeld, shownEngineMessage, typeWords, writeRoleOf,
 } from '../../src/services/warehouse-access/dataSilo.service.ts';
+import { formatOf, separatorOf, typeOfValues } from '../../src/services/warehouse-access/dataSiloLoad.service.ts';
 import {
   createOwnDatabase, grantRole, grantRoleRead, grantRoleWrite, killQuery, sessionLimits, showGrants,
 } from '../../src/services/warehouse-schema/generator/doris.generator.ts';
@@ -127,5 +128,32 @@ describe('the engine\'s answers, in plain words (ENG-687)', () => {
       { status: 'succeeded', rowsReturned: 2, rowsAffected: null, truncated: false });
     assert.deepEqual(outcomeOf({ ok: true, columns: [], rows: [], affectedRows: 3, truncated: false }, 900),
       { status: 'succeeded', rowsReturned: null, rowsAffected: 3, truncated: false });
+  });
+});
+
+describe('a file\'s format and its columns\' types, read for a load (ENG-688)', () => {
+  test('the format from the name, then the first bytes; a CSV\'s separator from its first line, outside quotes', () => {
+    assert.deepEqual(formatOf('x.parquet', Buffer.from('PAR1')), { format: 'parquet' });
+    assert.deepEqual(formatOf('x.bin', Buffer.from('PAR1....')), { format: 'parquet' });
+    assert.deepEqual(formatOf('x.jsonl', Buffer.from('{"a":1}')), { format: 'json', layout: 'lines' });
+    assert.deepEqual(formatOf('x.json', Buffer.from(' [{"a":1}]')), { format: 'json', layout: 'array' });
+    assert.deepEqual(formatOf('x.csv', Buffer.from('a;b;c\n1;2;3')), { format: 'csv', separator: ';', header: true });
+    assert.deepEqual(formatOf('x.csv', Buffer.from('a,b\n'), { format: 'csv', separator: '\t', header: false }), { format: 'csv', separator: '\t', header: false });
+    assert.equal(separatorOf('"a,b";c;d\n'), ';');
+    assert.equal(separatorOf('a\tb\tc'), '\t');
+    assert.equal(separatorOf('single'), ',');
+  });
+
+  test('a column\'s type is the narrowest all its values fit; blanks fit any; text where none does', () => {
+    assert.equal(typeOfValues(['1', '-20', '']), 'integer');
+    assert.equal(typeOfValues(['1', '2.50']), 'decimal');
+    assert.equal(typeOfValues(['1e3', '2.5']), 'double');
+    assert.equal(typeOfValues(['true', 'FALSE']), 'boolean');
+    assert.equal(typeOfValues(['2026-12-01']), 'date');
+    assert.equal(typeOfValues(['2026-12-01 10:00:00', '2026-12-01T10:00:00.123']), 'timestamp');
+    assert.equal(typeOfValues(['{"a":1}', '[1]']), 'json');
+    assert.equal(typeOfValues(['1', 'x']), 'string');
+    assert.equal(typeOfValues([null, '']), 'string');
+    assert.equal(typeOfValues(['12345678901234567890']), 'decimal', 'beyond a whole number\'s range');
   });
 });

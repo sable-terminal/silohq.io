@@ -364,7 +364,11 @@ interface HttpAnswer {
  * One PUT with Expect: 100-continue. The body goes only when the server asks for it; a server that
  * answers first (the frontend's redirect, a refusal) never receives it.
  */
-function putLoad(url: URL, headers: Record<string, string>, body: Buffer, ca: string | undefined): Promise<HttpAnswer> {
+/** A load's body: whole, or its bytes in order from a source that can be read again for a retry, with their length. */
+type LoadBody = Buffer | { bytes: number; read: () => AsyncIterable<Buffer> };
+
+function putLoad(url: URL, headers: Record<string, string>, body: LoadBody, ca: string | undefined): Promise<HttpAnswer> {
+  const length = Buffer.isBuffer(body) ? body.length : body.bytes;
   return new Promise((resolve, reject) => {
     const target = new URL(url);
     // The frontend's redirect names the user and password in the address: never used, never kept.
@@ -373,7 +377,7 @@ function putLoad(url: URL, headers: Record<string, string>, body: Buffer, ca: st
     const send = target.protocol === 'https:' ? https.request : http.request;
     const request = send(target, {
       method: 'PUT',
-      headers: { ...headers, expect: '100-continue', 'content-length': String(body.length) },
+      headers: { ...headers, expect: '100-continue', 'content-length': String(length) },
       ...(ca === undefined ? {} : { ca, rejectUnauthorized: true }),
       timeout: (LOAD_TIMEOUT_S + 60) * 1000,
     });
@@ -381,7 +385,17 @@ function putLoad(url: URL, headers: Record<string, string>, body: Buffer, ca: st
     let settled = false;
     request.on('continue', () => {
       sent = true;
-      request.end(body);
+      if (Buffer.isBuffer(body)) {
+        request.end(body);
+        return;
+      }
+      // Streamed (ENG-688): read only once the engine has asked for it, written as it may take it.
+      void (async () => {
+        for await (const chunk of body.read()) {
+          if (!request.write(chunk)) await new Promise<void>((drained) => request.once('drain', drained));
+        }
+        request.end();
+      })().catch((error: unknown) => request.destroy(error as Error));
     });
     request.on('response', (response) => {
       const chunks: Buffer[] = [];
@@ -505,6 +519,156 @@ export async function streamLoad(options: DorisAdapterOptions, request: DorisLoa
   }
 }
 
+// ----------------------------------------------------------------------------- a file loaded (ENG-688)
+
+/** A file loaded into a table (ENG-688): as its person's own engine user, strict, with the share of rows it may reject. */
+export interface DorisFileLoad {
+  database: string;
+  table: string;
+  format: 'csv' | 'json' | 'parquet';
+  /** CSV: the separator, and whether its first line names its columns. Quoted as RFC 4180 has it. */
+  csv?: { separator: ',' | '\t' | ';' | '|'; header: boolean } | undefined;
+  /** JSON: one object a line, or one array of objects. */
+  json?: { layout: 'lines' | 'array' } | undefined;
+  /**
+   * The columns the load fills, as the engine reads them straight into the table's columns of the same names (no
+   * expression, so strict mode holds for every one: found on 4.2.0, 22 December 2026, a column filled through an
+   * expression is not checked): CSV's in the file's order, a column left out named so (skip_<n>); JSON's in the order of
+   * jsonPaths; Parquet's by the file's own column names.
+   */
+  columns: readonly string[];
+  /** JSON only: the key each column is read from, in the columns' order. */
+  jsonPaths?: readonly string[] | undefined;
+  /** The share of rows that may be rejected: 0 (none) to 0.5. */
+  maxRejectedShare: number;
+  body: LoadBody;
+}
+
+export interface DorisFileLoadOutcome {
+  /** Whether it landed: within its share of rejected rows. */
+  ok: boolean;
+  rows: number;
+  loaded: number;
+  rejected: number;
+  /** The engine's reasons for rejected rows, at most 20, each quoting its line: values from the person's own file. */
+  reasons: string[];
+  /** The engine's own words where it refused the load for another reason. */
+  engineMessage: string | null;
+}
+
+const LOAD_SEPARATOR: Record<NonNullable<DorisFileLoad['csv']>['separator'], string> = { ',': ',', '\t': '\\x09', ';': ';', '|': '|' };
+/** A column the load reads by name: what the engine's columns header can carry. */
+const SOURCE_NAME = /^[A-Za-z_][A-Za-z0-9_]{0,127}$/;
+
+/** The engine's reasons for rejected rows, from its error log at the backend the load reached: the first 20. */
+async function rejectedReasons(errorUrl: string, backend: URL, auth: string, ca: string | undefined): Promise<string[]> {
+  const url = new URL(errorUrl);
+  // The log is named at the backend's own address, which the cell may not reach: read at the one the load reached.
+  url.protocol = backend.protocol;
+  url.host = backend.host;
+  return new Promise((resolve) => {
+    const get = url.protocol === 'https:' ? https.get : http.get;
+    const request = get(url, { headers: { authorization: auth }, timeout: 30_000, ...(ca === undefined ? {} : { ca, rejectUnauthorized: true }) }, (response) => {
+      const chunks: Buffer[] = [];
+      let size = 0;
+      response.on('data', (chunk: Buffer) => {
+        if (size < 65_536) chunks.push(chunk);
+        size += chunk.length;
+      });
+      response.on('end', () => resolve(Buffer.concat(chunks).toString('utf8').split('\n').map((l) => l.trim()).filter((l) => l !== '').slice(0, 20).map((l) => l.slice(0, 500))));
+    });
+    request.on('timeout', () => request.destroy());
+    request.on('error', () => resolve([]));
+  });
+}
+
+/**
+ * A file loaded into a table (ENG-688): a Stream Load as the given engine user, in one transaction, strict (a value
+ * the engine cannot read as its column's type rejects the row), refused whole beyond its share of rejected rows. The
+ * engine's reasons are read back for the person. A data-quality refusal is an outcome; anything else is thrown.
+ */
+export async function fileLoad(options: DorisAdapterOptions, request: DorisFileLoad): Promise<DorisFileLoadOutcome> {
+  if (!LOAD_NAME.test(request.database) || !LOAD_NAME.test(request.table) || request.columns.some((c) => !SOURCE_NAME.test(c))
+    || request.jsonPaths?.some((p) => !SOURCE_NAME.test(p)) === true) {
+    throw new AppError('validation', 'a Data Silo load names a table or column the load cannot carry', { code: 'data_silo.load_name' });
+  }
+  if (request.format === 'json' && request.jsonPaths?.length !== request.columns.length) {
+    throw new AppError('validation', 'a JSON load reads one key for each column', { code: 'data_silo.load_name' });
+  }
+  const share = Math.max(0, Math.min(0.5, request.maxRejectedShare));
+  const tls = options.tls !== undefined;
+  const scheme = tls ? 'https' : 'http';
+  const frontend = new URL(`${scheme}://${options.host}:${options.httpPort}/api/${request.database}/${request.table}/_stream_load`);
+  const auth = `Basic ${Buffer.from(`${options.user}:${options.password}`).toString('base64')}`;
+  const headers: Record<string, string> = {
+    authorization: auth,
+    label: `silo_${randomBytes(16).toString('hex')}`,
+    strict_mode: 'true',
+    max_filter_ratio: String(share),
+    timeout: String(LOAD_TIMEOUT_S),
+    columns: request.columns.join(','),
+    ...(options.loadRedirect === undefined ? {} : { 'redirect-policy': options.loadRedirect }),
+  };
+  if (request.format === 'csv') {
+    headers['format'] = request.csv?.header === false ? 'csv' : 'csv_with_names';
+    headers['column_separator'] = LOAD_SEPARATOR[request.csv?.separator ?? ','];
+    headers['enclose'] = '"';
+    headers['escape'] = '"';
+  } else if (request.format === 'json') {
+    headers['format'] = 'json';
+    if ((request.json?.layout ?? 'lines') === 'lines') headers['read_json_by_line'] = 'true';
+    else headers['strip_outer_array'] = 'true';
+    headers['jsonpaths'] = JSON.stringify(request.jsonPaths!.map((key) => `$.${key}`));
+  } else {
+    headers['format'] = 'parquet';
+  }
+  const ca = options.tls?.ca;
+  const attempt = async (): Promise<DorisFileLoadOutcome> => {
+    let backend = frontend;
+    let answer = await putLoad(frontend, headers, request.body, ca);
+    if (answer.status >= 300 && answer.status < 400) {
+      if (answer.location === undefined) throw new AppError('upstream', 'the Data Silo engine redirected a load nowhere', { code: 'data_silo.failed', details: { operation: 'load' } });
+      backend = new URL(answer.location);
+      if (tls && backend.protocol !== 'https:') {
+        throw new AppError('configuration', 'the Data Silo engine redirected a load to a backend without TLS', { code: 'data_silo.load_insecure' });
+      }
+      answer = await putLoad(backend, headers, request.body, ca);
+    }
+    let parsed: LoadAnswer & { NumberTotalRows?: number; ErrorURL?: string };
+    try {
+      parsed = JSON.parse(answer.text) as typeof parsed;
+    } catch {
+      throw new AppError('upstream', 'the Data Silo engine answered a load unreadably', { code: 'data_silo.failed', details: { operation: 'load', httpStatus: answer.status } });
+    }
+    if (parsed.Status === 'Label Already Exists') {
+      if (parsed.ExistingJobStatus === 'FINISHED' || parsed.ExistingJobStatus === 'VISIBLE') {
+        return { ok: true, rows: -1, loaded: -1, rejected: 0, reasons: [], engineMessage: null };
+      }
+      throw new AppError('unavailable', 'the Data Silo engine is still finishing this load', { code: 'data_silo.load_in_progress', retryAfterSeconds: 5, details: { operation: 'load' } });
+    }
+    const counts = { rows: Number(parsed.NumberTotalRows ?? 0), loaded: Number(parsed.NumberLoadedRows ?? 0), rejected: Number(parsed.NumberFilteredRows ?? 0) };
+    const reasons = parsed.ErrorURL === undefined ? [] : await rejectedReasons(parsed.ErrorURL, backend, auth, ca);
+    if (parsed.Status === 'Success' || parsed.Status === 'Publish Timeout') return { ok: true, ...counts, reasons, engineMessage: null };
+    const message = parsed.Message ?? parsed.msg ?? '';
+    if (/DATA_QUALITY_ERROR|too many filtered rows/i.test(message)) return { ok: false, ...counts, reasons, engineMessage: null };
+    if (answer.status === 401 || answer.status === 403 || /access denied|permission denied|no privilege/i.test(message)) throw loadFailure(parsed, answer.status);
+    // Another refusal of the file itself (a malformed file, a type the format cannot hold): the engine's words.
+    if (parsed.Status === 'Fail') return { ok: false, ...counts, reasons, engineMessage: message.replace(/^\[[A-Z_]+\]/, '').trim().slice(0, 2000) };
+    throw loadFailure(parsed, answer.status);
+  };
+  try {
+    return await retry(attempt, {
+      ...RETRY,
+      retryable: (error) => {
+        const code = (error as { code?: string }).code;
+        return code === 'ECONNREFUSED' || code === 'ECONNRESET' || code === 'ETIMEDOUT' || code === 'EPIPE' || code === 'data_silo.load_in_progress';
+      },
+    });
+  } catch (error) {
+    throw dorisError(error, 'load');
+  }
+}
+
 // ----------------------------------------------------------------------------- the engine, per organisation
 
 /**
@@ -531,6 +695,8 @@ export interface DataSiloEngine {
   runAuthored(request: AuthoredRequest): Promise<AuthoredOutcome>;
   /** Statements the generator rendered, as a person's own engine user: what they may see. */
   runAs(who: { user: string; password: string }, statements: readonly DorisStatement[]): Promise<DorisOutcome[]>;
+  /** A file loaded into a table as a person's own engine user (ENG-688); absent where the frontend's HTTP port is not configured. */
+  loadFileAs?(who: { user: string; password: string }, request: DorisFileLoad): Promise<DorisFileLoadOutcome>;
   close(): Promise<void>;
 }
 
@@ -576,6 +742,7 @@ export function createDataSiloEngine(options: DataSiloEngineOptions): DataSiloEn
     passwordOf: (user) => derivedPassword(userKey, user),
     runAuthored: (request) => runAuthored(connection, request),
     runAs: (who, statements) => runAs(connection, who, statements),
+    ...(connection.httpPort === undefined ? {} : { loadFileAs: (who: { user: string; password: string }, request: DorisFileLoad) => fileLoad({ ...connection, ...who }, request) }),
     async close() {
       await Promise.all([admin.close(), ...[...open.values()].map((a) => a.close())]);
       open.clear();

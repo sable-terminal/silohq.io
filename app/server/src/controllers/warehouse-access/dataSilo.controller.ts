@@ -1,12 +1,13 @@
 // The organisation's own databases in its Data Silo, and SQL in them (ENG-687): thin, over services/warehouse-access.
 
 import type {
-  cancelDataSiloStatement, createDataSiloDatabase, dropDataSiloDatabase, grantDataSiloAccess, listDataSiloStatements, readDataSilo,
-  readDataSiloDatabase, readDataSiloStatement, revokeDataSiloAccess, runDataSiloStatement,
+  cancelDataSiloLoad, cancelDataSiloStatement, createDataSiloDatabase, dropDataSiloDatabase, grantDataSiloAccess, listDataSiloLoads, listDataSiloStatements,
+  previewDataSiloLoad, readDataSilo, readDataSiloDatabase, readDataSiloLoad, readDataSiloStatement, revokeDataSiloAccess, runDataSiloStatement, startDataSiloLoad,
 } from '../../contracts/warehouse/dataSilo.contract.ts';
 import type { RouteHandlers } from '../../infra/http.infra.ts';
 import type { AccessDeps } from '../../services/warehouse-access/access.service.ts';
 import * as dataSilo from '../../services/warehouse-access/dataSilo.service.ts';
+import * as loads from '../../services/warehouse-access/dataSiloLoad.service.ts';
 
 export function dataSiloController(deps: AccessDeps): {
   readDataSilo: RouteHandlers<typeof readDataSilo>;
@@ -19,6 +20,11 @@ export function dataSiloController(deps: AccessDeps): {
   listDataSiloStatements: RouteHandlers<typeof listDataSiloStatements>;
   readDataSiloStatement: RouteHandlers<typeof readDataSiloStatement>;
   cancelDataSiloStatement: RouteHandlers<typeof cancelDataSiloStatement>;
+  previewDataSiloLoad: RouteHandlers<typeof previewDataSiloLoad>;
+  startDataSiloLoad: RouteHandlers<typeof startDataSiloLoad>;
+  listDataSiloLoads: RouteHandlers<typeof listDataSiloLoads>;
+  readDataSiloLoad: RouteHandlers<typeof readDataSiloLoad>;
+  cancelDataSiloLoad: RouteHandlers<typeof cancelDataSiloLoad>;
 } {
   return {
     readDataSilo: { handle: (_input, ctx) => dataSilo.readDataSilo(deps, ctx) },
@@ -41,5 +47,16 @@ export function dataSiloController(deps: AccessDeps): {
     listDataSiloStatements: { handle: async (input, ctx) => ({ statements: await dataSilo.listStatements(deps, ctx, input.query.limit ?? 50) }) },
     readDataSiloStatement: { handle: (input, ctx) => dataSilo.readStatement(deps, ctx, input.params.statementId) },
     cancelDataSiloStatement: { handle: (input, ctx) => dataSilo.cancelStatement(deps, ctx, input.params.statementId) },
+    // ENG-688: files loaded into the organisation's own tables.
+    previewDataSiloLoad: { handle: (input, ctx) => loads.previewLoad(deps, ctx, input.body.source, input.body.format) },
+    startDataSiloLoad: {
+      handle: (input, ctx) => loads.startLoad(deps, ctx, input.body),
+      resultRef: (out) => out.id,
+      // A retried start never loads twice: it answers with the load the first one queued, as it stands now.
+      replay: (ref, ctx) => loads.readLoad(deps, ctx, ref!),
+    },
+    listDataSiloLoads: { handle: async (input, ctx) => ({ loads: await loads.listLoads(deps, ctx, input.query.limit ?? 25) }) },
+    readDataSiloLoad: { handle: (input, ctx) => loads.readLoad(deps, ctx, input.params.loadId) },
+    cancelDataSiloLoad: { handle: (input, ctx) => loads.cancelLoad(deps, ctx, input.params.loadId) },
   };
 }

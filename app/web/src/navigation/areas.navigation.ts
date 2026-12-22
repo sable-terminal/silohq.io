@@ -629,10 +629,12 @@ export const AREAS: readonly Area[] = [
       {
         id: 'data-silo', label: 'Data Silo', href: '/siloes/data-silo/', icon: 'code',
         purpose: 'Your organisation\'s own databases beside the Warehouse, and SQL in them.',
-        does: ['Make databases and give people access to read or write them', 'Run SQL and cancel it', 'See your recent statements and their results', 'Drop a database'],
-        keywords: ['sql', 'database', 'query', 'tables', 'worksheet', 'snowflake'],
+        does: ['Make databases and give people access to read or write them', 'Run SQL and cancel it', 'See your recent statements and their results',
+          'Load a CSV, JSON or Parquet file from this computer or a bucket', 'Drop a database'],
+        keywords: ['sql', 'database', 'query', 'tables', 'worksheet', 'snowflake', 'load', 'import', 'csv', 'parquet', 'bucket'],
         routes: ['readDataSilo', 'createDataSiloDatabase', 'readDataSiloDatabase', 'dropDataSiloDatabase', 'grantDataSiloAccess', 'revokeDataSiloAccess',
-          'runDataSiloStatement', 'listDataSiloStatements', 'readDataSiloStatement', 'cancelDataSiloStatement'],
+          'runDataSiloStatement', 'listDataSiloStatements', 'readDataSiloStatement', 'cancelDataSiloStatement',
+          'previewDataSiloLoad', 'startDataSiloLoad', 'listDataSiloLoads', 'readDataSiloLoad', 'cancelDataSiloLoad'],
       },
       {
         id: 'purges', label: 'Purges', href: '/siloes/purges/', icon: 'trash', more: true,

@@ -119,6 +119,7 @@ export const ROUTES = {
   buySeats: { method: 'POST', path: '/api/v1/billing/seats', keyed: true, session: 'complete', access: { permission: 'billing.manage' }, writes: true },
   cancelBackgroundJob: { method: 'POST', path: '/api/v1/background-jobs/:jobId/cancellation', keyed: false, session: 'complete', access: 'own', writes: true },
   cancelBulkLoad: { method: 'POST', path: '/api/v1/actions/bulk-loads/:loadId/cancel', keyed: false, session: 'complete', access: { permission: 'mutation.propose' }, writes: true },
+  cancelDataSiloLoad: { method: 'POST', path: '/api/v1/data-silo/loads/:loadId/cancel', keyed: false, session: 'complete', access: 'own', writes: true },
   cancelDataSiloStatement: { method: 'POST', path: '/api/v1/data-silo/statements/:statementId/cancel', keyed: false, session: 'complete', access: 'own', writes: true },
   changeCaptureProperties: { method: 'POST', path: '/api/v1/siloes/:siloId/types/:objectTypeId/properties', keyed: false, session: 'complete', access: { permission: 'silo.manage' }, writes: true },
   changeConnectionStatus: { method: 'POST', path: '/api/v1/connect/connections/:connectionId/status', keyed: false, session: 'complete', access: 'service', writes: true },
@@ -431,6 +432,7 @@ export const ROUTES = {
   listCronRuns: { method: 'GET', path: '/api/v1/crons/:cronId/runs', keyed: false, session: 'complete', access: 'own', writes: false },
   listCrons: { method: 'GET', path: '/api/v1/crons', keyed: false, session: 'complete', access: 'own', writes: false },
   listCronShares: { method: 'GET', path: '/api/v1/crons/:cronId/shares', keyed: false, session: 'complete', access: 'own', writes: false },
+  listDataSiloLoads: { method: 'GET', path: '/api/v1/data-silo/loads', keyed: false, session: 'complete', access: 'own', writes: false },
   listDataSiloStatements: { method: 'GET', path: '/api/v1/data-silo/statements', keyed: false, session: 'complete', access: 'own', writes: false },
   listDeclassifications: { method: 'GET', path: '/api/v1/governance/declassifications', keyed: false, session: 'complete', access: 'service', writes: false },
   listDeclassifiers: { method: 'GET', path: '/api/v1/governance/declassifiers', keyed: false, session: 'complete', access: { permission: 'clearance.grant' }, writes: false },
@@ -616,6 +618,7 @@ export const ROUTES = {
   previewApp: { method: 'POST', path: '/api/v1/studio/app-previews', keyed: false, session: 'complete', access: { permission: 'app.create' }, writes: false },
   previewBuild: { method: 'POST', path: '/api/v1/connect/builds/:connectionId/previews', keyed: false, session: 'complete', access: { permission: 'connector.build' }, writes: false },
   previewBulkLoad: { method: 'POST', path: '/api/v1/actions/bulk-loads/previews', keyed: false, session: 'complete', access: { permission: 'mutation.propose' }, writes: false },
+  previewDataSiloLoad: { method: 'POST', path: '/api/v1/data-silo/load-previews', keyed: false, session: 'complete', access: 'service', writes: false, timeoutMs: 120000 },
   previewPipeline: { method: 'POST', path: '/api/v1/pipelines/:pipelineId/previews', keyed: false, session: 'complete', access: 'own', writes: false, timeoutMs: 270000 },
   previewPurge: { method: 'POST', path: '/api/v1/siloes/:siloId/purge-previews', keyed: false, session: 'complete', access: { permission: 'silo.purge' }, writes: false },
   previewResolutionProposal: { method: 'POST', path: '/api/v1/resolution/proposals/:proposalId/preview', keyed: false, session: 'complete', access: { permission: 'ontology.view' }, writes: false },
@@ -677,6 +680,7 @@ export const ROUTES = {
   readDashboard: { method: 'GET', path: '/api/v1/workspace/dashboard', keyed: false, session: 'complete', access: 'own', writes: false },
   readDataSilo: { method: 'GET', path: '/api/v1/data-silo', keyed: false, session: 'complete', access: 'service', writes: false },
   readDataSiloDatabase: { method: 'GET', path: '/api/v1/data-silo/databases/:databaseId', keyed: false, session: 'complete', access: 'service', writes: false },
+  readDataSiloLoad: { method: 'GET', path: '/api/v1/data-silo/loads/:loadId', keyed: false, session: 'complete', access: 'own', writes: false },
   readDataSiloStatement: { method: 'GET', path: '/api/v1/data-silo/statements/:statementId', keyed: false, session: 'complete', access: 'own', writes: false },
   readDeclassification: { method: 'GET', path: '/api/v1/governance/declassifications/:declassificationId', keyed: false, session: 'complete', access: 'service', writes: false },
   readDirectory: { method: 'GET', path: '/api/v1/directory', keyed: false, session: 'complete', access: 'service', writes: false },
@@ -1010,6 +1014,7 @@ export const ROUTES = {
   startConnectionInference: { method: 'POST', path: '/api/v1/connect/connections/:connectionId/inference-jobs', keyed: false, session: 'complete', access: { permission: 'connector.build' }, writes: true },
   startConnectorBatch: { method: 'POST', path: '/api/v1/connect/batches', keyed: true, session: 'complete', access: { permission: 'connector.build' }, writes: true },
   startConnectorDraft: { method: 'POST', path: '/api/v1/connect/drafts', keyed: true, session: 'complete', access: { permission: 'connector.build' }, writes: true },
+  startDataSiloLoad: { method: 'POST', path: '/api/v1/data-silo/loads', keyed: true, session: 'complete', access: 'service', writes: true, timeoutMs: 120000 },
   startDeriveAndApplyOntology: { method: 'POST', path: '/api/v1/ontology/automatic-derivation-jobs', keyed: false, session: 'complete', access: { permission: 'ontology.propose' }, writes: true },
   startEngagement: { method: 'POST', path: '/api/v1/fde/engagements', keyed: true, session: 'complete', access: { permission: 'fde.engage' }, writes: true },
   startExportToFiles: { method: 'POST', path: '/api/v1/export-jobs', keyed: false, session: 'complete', access: { permission: 'file.export' }, writes: true },
@@ -1159,6 +1164,7 @@ export interface Routes {
   buySeats: typeof m6.buySeats;
   cancelBackgroundJob: typeof m16.cancelBackgroundJob;
   cancelBulkLoad: typeof m2.cancelBulkLoad;
+  cancelDataSiloLoad: typeof m11.cancelDataSiloLoadRoute;
   cancelDataSiloStatement: typeof m11.cancelDataSiloStatementRoute;
   changeCaptureProperties: typeof m31.changeCaptureProperties;
   changeConnectionStatus: typeof m10.changeConnectionStatusRoute;
@@ -1471,6 +1477,7 @@ export interface Routes {
   listCronRuns: typeof m26.listCronRuns;
   listCrons: typeof m26.listCrons;
   listCronShares: typeof m26.listCronShares;
+  listDataSiloLoads: typeof m11.listDataSiloLoadsRoute;
   listDataSiloStatements: typeof m11.listDataSiloStatementsRoute;
   listDeclassifications: typeof m15.listDeclassifications;
   listDeclassifiers: typeof m3.listDeclassifiers;
@@ -1656,6 +1663,7 @@ export interface Routes {
   previewApp: typeof m35.previewApp;
   previewBuild: typeof m7.previewBuild;
   previewBulkLoad: typeof m2.previewBulkLoad;
+  previewDataSiloLoad: typeof m11.previewDataSiloLoadRoute;
   previewPipeline: typeof m40.previewPipeline;
   previewPurge: typeof m31.previewPurge;
   previewResolutionProposal: typeof m25.previewResolutionProposal;
@@ -1717,6 +1725,7 @@ export interface Routes {
   readDashboard: typeof m40.readDashboard;
   readDataSilo: typeof m11.readDataSiloRoute;
   readDataSiloDatabase: typeof m11.readDataSiloDatabaseRoute;
+  readDataSiloLoad: typeof m11.readDataSiloLoadRoute;
   readDataSiloStatement: typeof m11.readDataSiloStatementRoute;
   readDeclassification: typeof m15.readDeclassification;
   readDirectory: typeof m0.readDirectory;
@@ -2050,6 +2059,7 @@ export interface Routes {
   startConnectionInference: typeof m7.startConnectionInference;
   startConnectorBatch: typeof m7.startConnectorBatch;
   startConnectorDraft: typeof m7.startConnectorDraft;
+  startDataSiloLoad: typeof m11.startDataSiloLoadRoute;
   startDeriveAndApplyOntology: typeof m21.startDeriveAndApplyOntology;
   startEngagement: typeof m13.startEngagement;
   startExportToFiles: typeof m14.startExportToFiles;

@@ -15,6 +15,7 @@
 //   already done is returned as it stands.
 
 import { z } from 'zod';
+import { recordValue } from '../../utils/recordValue.util.ts';
 import { defineContract } from '../endpoint.contract.ts';
 
 const instant = z.string();
@@ -194,4 +195,136 @@ export const cancelDataSiloStatement = defineContract({
   callers: ['gateway'], context: 'organisation', idempotency: 'none',
   params: statementParams,
   response: dataSiloStatementView,
+});
+
+// ----------------------------------------------------------------------------- loads (ENG-688; Data Silo 13.2)
+//
+// A file loaded into one of the organisation's own tables: uploaded on the page, from Files, or from a bucket
+// connection (a key, or a prefix ending * for every file under it). Silo reads the file, through the connection where
+// it is a bucket's, so no key ever reaches the engine, and streams it into the engine as the person's own engine user:
+// strict, each table column filled from a column of the file, every file into a staging table first and from there
+// into the table in one transaction, so a load lands whole or not at all. Rows the engine cannot read as their
+// columns' types are rejected, counted, and their reasons kept for the person, within the share they allowed (none by
+// default). A marked file or connection is refused: its marking could not be kept in the organisation's databases.
+
+/** The largest file uploaded on the page: as one request carries it. */
+export const LOAD_UPLOAD_MAX_BYTES = 48 * 1024 * 1024;
+const uploadBase64 = recordValue(z.base64().min(4).max(Math.ceil(LOAD_UPLOAD_MAX_BYTES / 3) * 4));
+
+export const loadSource = z.discriminatedUnion('kind', [
+  z.strictObject({ kind: z.literal('upload'), name: z.string().trim().min(1).max(200).refine((n) => !/[\u0000-\u001f/\\]/.test(n), 'a name has no control characters or slashes'), contentBase64: uploadBase64 }),
+  z.strictObject({ kind: z.literal('file'), fileId: z.uuid() }),
+  z.strictObject({
+    kind: z.literal('bucket'), connectionId: z.uuid(),
+    /** A file's key, or a prefix ending * for every file under it. */
+    path: z.string().trim().min(1).max(1_024).regex(/^[A-Za-z0-9_.\-=+,@ ()/]+\*?$/, 'a file\'s key, or a prefix ending *')
+      .refine((p) => !p.startsWith('/') && p.split('/').every((part) => part !== '.' && part !== '..'), 'a path never climbs'),
+  }),
+]);
+export type LoadSource = z.infer<typeof loadSource>;
+
+export const LOAD_FORMATS = ['csv', 'json', 'parquet'] as const;
+export const loadFormat = z.strictObject({
+  format: z.enum(LOAD_FORMATS),
+  /** CSV: the separator, and whether the first line names the columns (it does by default). */
+  separator: z.enum([',', '\t', ';', '|']).optional(),
+  header: z.boolean().optional(),
+  /** JSON: one object a line, or one array of objects. */
+  layout: z.enum(['lines', 'array']).optional(),
+});
+export type LoadFormat = z.infer<typeof loadFormat>;
+
+export const LOADED_COLUMN_TYPES = ['string', 'integer', 'decimal', 'double', 'boolean', 'date', 'timestamp', 'json'] as const;
+const columnName = z.string().min(1).max(128);
+
+export const loadPreview = z.object({
+  format: loadFormat,
+  /** The file's columns, as read from its first rows, with the type each looks to hold. */
+  columns: z.array(z.object({ name: z.string(), type: z.enum(LOADED_COLUMN_TYPES) })),
+  /** Its first rows, values as text. */
+  rows: z.array(z.array(z.string().nullable())),
+  /** For a bucket prefix: the files it names (at most 1,000), and their bytes. */
+  files: z.array(z.object({ path: z.string(), bytes: z.int() })),
+  bytes: z.int(),
+});
+export type LoadPreview = z.infer<typeof loadPreview>;
+
+export const LOAD_STATUSES = ['queued', 'running', 'succeeded', 'failed', 'cancelled'] as const;
+export const dataSiloLoadView = z.object({
+  id: z.uuid(),
+  databaseId: z.uuid(),
+  table: z.string(),
+  newTable: z.boolean(),
+  source: z.object({ kind: z.enum(['upload', 'file', 'bucket']), name: z.string().nullable(), fileId: z.uuid().nullable(), connectionId: z.uuid().nullable() }),
+  format: z.enum(LOAD_FORMATS),
+  maxRejectedPercent: z.int(),
+  status: z.enum(LOAD_STATUSES),
+  jobId: z.uuid().nullable(),
+  filesTotal: z.int().nullable(),
+  filesLoaded: z.int().nullable(),
+  rowsLoaded: z.int().nullable(),
+  rowsRejected: z.int().nullable(),
+  /** The engine's reasons for rejected rows, each quoting its line: the person's own, kept 30 days. */
+  reasons: z.array(z.string()),
+  failureCode: z.string().nullable(),
+  failureMessage: z.string().nullable(),
+  queuedAt: z.string(),
+  startedAt: z.string().nullable(),
+  finishedAt: z.string().nullable(),
+});
+export type DataSiloLoadView = z.infer<typeof dataSiloLoadView>;
+
+/** The job a load runs as. */
+export const DATA_SILO_LOAD_JOB = 'data_silo_load';
+
+export const previewDataSiloLoad = defineContract({
+  service: 'warehouse-access', name: 'previewDataSiloLoad', method: 'POST', path: '/v1/data-silo/load-previews',
+  callers: ['gateway'], context: 'organisation', idempotency: 'none',
+  timeoutMs: 120_000,
+  body: z.strictObject({ source: loadSource, format: loadFormat.optional() }),
+  response: loadPreview,
+  maxBodyBytes: Math.ceil(LOAD_UPLOAD_MAX_BYTES / 3) * 4 + 16_384,
+});
+
+export const startDataSiloLoad = defineContract({
+  service: 'warehouse-access', name: 'startDataSiloLoad', method: 'POST', path: '/v1/data-silo/loads',
+  callers: ['gateway'], context: 'organisation', idempotency: 'keyed',
+  timeoutMs: 120_000,
+  body: z.strictObject({
+    databaseId: z.uuid(),
+    /** An existing table, or a new one made from the file's columns. */
+    table: z.discriminatedUnion('kind', [
+      z.strictObject({ kind: z.literal('existing'), name: z.string().min(1).max(64) }),
+      z.strictObject({ kind: z.literal('new'), name: z.string().regex(/^[A-Za-z_][A-Za-z0-9_]{0,63}$/, 'a letter or underscore, then letters, digits and underscores') }),
+    ]),
+    source: loadSource,
+    format: loadFormat,
+    /** Each table column and the file column that fills it; a new table's columns with their types. */
+    mapping: z.array(z.strictObject({ source: columnName, target: z.string().regex(/^[A-Za-z_][A-Za-z0-9_]{0,63}$/), type: z.enum(LOADED_COLUMN_TYPES).optional() })).min(1).max(500),
+    /** The share of rows that may be rejected, as a percentage: 0 (none, the default) to 50. */
+    maxRejectedPercent: z.int().min(0).max(50).optional(),
+  }),
+  response: dataSiloLoadView, status: 202,
+  maxBodyBytes: Math.ceil(LOAD_UPLOAD_MAX_BYTES / 3) * 4 + 65_536,
+});
+
+export const listDataSiloLoads = defineContract({
+  service: 'warehouse-access', name: 'listDataSiloLoads', method: 'GET', path: '/v1/data-silo/loads',
+  callers: ['gateway'], context: 'organisation', idempotency: 'none',
+  query: z.strictObject({ limit: z.coerce.number().int().min(1).max(100).optional() }),
+  response: z.object({ loads: z.array(dataSiloLoadView) }),
+});
+
+export const readDataSiloLoad = defineContract({
+  service: 'warehouse-access', name: 'readDataSiloLoad', method: 'GET', path: '/v1/data-silo/loads/:loadId',
+  callers: ['gateway'], context: 'organisation', idempotency: 'none',
+  params: z.strictObject({ loadId: z.uuid() }),
+  response: dataSiloLoadView,
+});
+
+export const cancelDataSiloLoad = defineContract({
+  service: 'warehouse-access', name: 'cancelDataSiloLoad', method: 'POST', path: '/v1/data-silo/loads/:loadId/cancel',
+  callers: ['gateway'], context: 'organisation', idempotency: 'none',
+  params: z.strictObject({ loadId: z.uuid() }),
+  response: dataSiloLoadView,
 });
