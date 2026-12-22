@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import { describe, test } from 'node:test';
 import type { AuthoredOutcome } from '../../src/infra/doris.infra.ts';
 import {
-  databasesRead, engineNameOf, mustBeOneStatement, outcomeOf, personUserOf, prefixOf, readRoleOf, rolesHeld, shownEngineMessage, typeWords, writeRoleOf,
+  databasesRead, engineNameOf, mustBeOneStatement, outcomeOf, personUserOf, prefixOf, readRoleOf, refreshGroupOf, rolesHeld, shownEngineMessage, typeWords, writeRoleOf,
 } from '../../src/services/warehouse-access/dataSilo.service.ts';
 import { formatOf, separatorOf, typeOfValues } from '../../src/services/warehouse-access/dataSiloLoad.service.ts';
 import {
@@ -172,5 +172,13 @@ describe('a file\'s format and its columns\' types, read for a load (ENG-688)', 
     assert.deepEqual(databasesRead('select `ice`.`db`.`t`.`k` from `ice`.`db`.`t`'), ['ice.db'], 'another catalog is another database');
     assert.deepEqual(databasesRead('select `internal`.`a``b`.`t`.`k` from `internal`.`a``b`.`t`'), ['internal.a`b']);
     assert.deepEqual(databasesRead('select 1'), []);
+  });
+
+  test('the group a materialised view refreshes in, from the engine\'s list of its properties (ENG-699)', () => {
+    assert.equal(refreshGroupOf('{workload_group=ds_7ebf8ec892bc911f39de}'), 'ds_7ebf8ec892bc911f39de');
+    assert.equal(refreshGroupOf('{replication_num=1, workload_group=normal, grace_period=0}'), 'normal');
+    assert.equal(refreshGroupOf('{workload_group=}'), undefined, 'cleared');
+    assert.equal(refreshGroupOf('{}'), undefined, 'never named');
+    assert.equal(refreshGroupOf('{my_workload_group=x}'), undefined, 'only the property itself');
   });
 });

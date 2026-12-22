@@ -171,7 +171,14 @@ unit first. Measured tonight (docs/siloDataSilo.doc.md, 13.6):
 - The engine's per-query record (CPU time, bytes scanned, peak memory: its audit table) does not exist on this
   install, even with its loader turned on.
 - Its live usage per workload group (CPU %, memory, scan rate) is readable.
-- A per-session time limit stops a query. A workload policy ("cancel after 2 s") was accepted but did not stop one.
+- A per-session time limit stops a query. A workload policy ("cancel after 2 s") was accepted, but in the first
+  probe it did not stop one.
+  - Measured again later that night: a policy acts once it has reached the backend, which took some seconds. Made 5 s
+    before, it cancelled at about 2 s. Used straight after it was made, it did not act.
+  - A materialised view's refresh ran outside the organisation's share. That is now fixed (ENG-699), so refreshes
+    count in the organisation's group.
+  - While a query runs, its CPU time is readable per query. It is gone once the query ends, so option A still needs
+    the engine's audit table working.
 
 - **A. Count the engine's CPU time per statement, load and refresh**, from its audit table once it is made to
   work. This is closest to cost, and it is what a per-hour compute price would be built on.
@@ -277,6 +284,34 @@ Measured tonight (docs/siloDataSilo.doc.md, 13.7).
 - 2B only once the network limits are built and tested.
 
 **Meanwhile:** nothing is built. The Warehouse's tables stay out of people's SQL.
+
+### D-20. How many organisations one Data Silo engine holds (ENG-692, ENG-676)
+
+**Found tonight:**
+- Each organisation in a Data Silo has its own workload group: its share of the engine's CPU and memory (ENG-676).
+- The engine refuses a 15th workload group (`workload_group_max_num` = 15), so it holds 14, its own `normal` among
+  them. One engine holds at most **13 organisations** as it stands; the 14th organisation's Data Silo could not get
+  its group. Checked on the local engine.
+- It also allows at most **25 workload policies** (`workload_max_policy_num`). That matters if a compute cap is
+  built from policies (D-16, cap (i)).
+- Both limits can be changed in the engine's settings. Nothing yet says how the engine behaves with hundreds of
+  groups.
+- Changes to groups and policies reach the backends at the engine's publish interval, every 30 s
+  (`publish_topic_info_interval_ms`).
+
+**Options:**
+- **A. Raise both limits** in the engine's settings for each cell, to the number of organisations a cell is
+  planned to hold. Measure the engine with that many groups before launch.
+- **B. Share groups:** one per plan or size of organisation, not one each. This loses each organisation's own
+  share and its own budget.
+- **C. More engines:** a new compute group, or a new engine, for each block of up to 13 organisations.
+
+**Recommendation:** A. It keeps each organisation's share, and it is only settings. It needs the number of
+organisations per cell, and a measurement at that number.
+
+**Meanwhile:**
+- Nothing is changed. The local engine keeps 15, which is plenty for tests.
+- There is no deployed engine configuration yet.
 
 ## Made tonight, before Tommy's instruction: please confirm or change
 

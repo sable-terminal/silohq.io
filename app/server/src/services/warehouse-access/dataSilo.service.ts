@@ -39,7 +39,7 @@ import {
   bindPersonBounds, connectionIdStatement, createOwnDatabase, createRole, listOwnMaterializedViews, createUser, dropDatabase, dropOwnMaterializedView, dropOwnView, dropRole,
   dropUser, grantComputeGroup, grantRole, grantRoleRead, grantRoleVault, grantRoleWrite, grantWorkloadGroup, killQuery, listMaterializedViewQueries, listOwnColumns,
   listOwnTables, listViewDefinitions, revokeRole, sessionLimits,
-  setDefaultWorkloadGroup, setUserPassword, showGrants, showProcesslist,
+  setDefaultWorkloadGroup, setMaterializedViewWorkloadGroup, setUserPassword, showGrants, showProcesslist,
 } from '../warehouse-schema/generator/doris.generator.ts';
 import { ensurePersonBounds, removeOrganisationAccess } from '../warehouse-schema/dataSiloStore.service.ts';
 import { dataSiloOf, recordEvent } from '../warehouse-schema/warehouse.service.ts';
@@ -635,6 +635,7 @@ async function runJob(deps: AccessDeps, run: JobRun) {
   }
   if (writable !== undefined && viewsBefore !== undefined && end.status === 'succeeded') {
     const removed = await removeViewsReadingElsewhere(deps, writable, viewsBefore);
+    await holdRefreshesToOrganisation(deps, writable, project!.dataSiloDatabase!);
     if (removed !== undefined) {
       const what = removed === 'materialized_view' ? 'materialised view' : 'view';
       return finish(deps, ctx, statement, {
@@ -655,7 +656,7 @@ async function runJob(deps: AccessDeps, run: JobRun) {
 // from the other) is how rows come from another: what the person could read when they made it, and no more.
 
 type ViewKind = 'view' | 'materialized_view';
-type ViewsIn = Map<string, { database: string; name: string; kind: ViewKind; definition: string }>;
+type ViewsIn = Map<string, { database: string; name: string; kind: ViewKind; definition: string; group: string | undefined }>;
 
 async function writableDatabases(deps: AccessDeps, ctx: Context, membershipId: string): Promise<string[]> {
   const access = await inTransaction(deps.databases.pool('control'), ctx.request, (db) => dataSiloDatabaseAccessRepo.accessOf(db, membershipId), { readOnly: true });
@@ -667,12 +668,31 @@ async function viewsIn(deps: AccessDeps, databases: readonly string[]): Promise<
   const engine = dataSiloOf(deps);
   const out: ViewsIn = new Map();
   if (databases.length === 0) return out;
-  const add = (database: string, name: string, kind: ViewKind, definition: string) => out.set(`${kind}:${database}.${name}`, { database, name, kind, definition });
+  const add = (database: string, name: string, kind: ViewKind, definition: string, group?: string) => out.set(`${kind}:${database}.${name}`, { database, name, kind, definition, group });
   for (const r of (await engine.admin.run(listViewDefinitions(databases))).rows) add(String(r['db']), String(r['name']), 'view', String(r['definition'] ?? ''));
   for (const database of databases) {
-    for (const r of (await engine.admin.run(listMaterializedViewQueries(database))).rows) add(database, String(r['name']), 'materialized_view', String(r['definition'] ?? ''));
+    for (const r of (await engine.admin.run(listMaterializedViewQueries(database))).rows) {
+      add(database, String(r['name']), 'materialized_view', String(r['definition'] ?? ''), refreshGroupOf(String(r['properties'] ?? '')));
+    }
   }
   return out;
+}
+
+/** The workload group a materialised view names for its refresh, from the engine's `{key=value, …}` list; undefined if none. */
+export function refreshGroupOf(properties: string): string | undefined {
+  const named = /(?:^\{|,\s*)workload_group=([^,}]*)/.exec(properties.trim())?.[1]?.trim();
+  return named === undefined || named === '' ? undefined : named;
+}
+
+// ENG-699: a materialised view's refresh runs as the engine's admin, so in the engine's own workload group unless the view
+// names one, outside the organisation's share of compute (ENG-676). A person may name the engine's own group, or none,
+// though their own use of it is taken away. After any statement that makes or changes one, every materialised view in the
+// databases the person writes is held to the organisation's group.
+async function holdRefreshesToOrganisation(deps: AccessDeps, databases: readonly string[], group: string): Promise<void> {
+  const engine = dataSiloOf(deps);
+  for (const v of (await viewsIn(deps, databases)).values()) {
+    if (v.kind === 'materialized_view' && v.group !== group) await engine.admin.run(setMaterializedViewWorkloadGroup(v.database, v.name, group));
+  }
 }
 
 /**

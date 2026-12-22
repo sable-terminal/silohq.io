@@ -656,7 +656,12 @@ export function listViewDefinitions(databases: readonly string[]): DorisStatemen
 
 /** A database's materialised views and the query each refreshes from, every name in full (ENG-697). */
 export function listMaterializedViewQueries(database: string): DorisStatement {
-  return statement(sql`select Name as name, QuerySql as definition from mv_infos(${literal('database')} = ${literal(database)})`);
+  return statement(sql`select Name as name, QuerySql as definition, MvProperties as properties from mv_infos(${literal('database')} = ${literal(database)})`);
+}
+
+/** The workload group a materialised view's refresh runs in (ENG-699): it runs as the engine's admin, so without one in the engine's own. */
+export function setMaterializedViewWorkloadGroup(database: string, name: string, group: string): DorisStatement {
+  return statement(sql`alter materialized view ${ident(database, name)} set (${literal('workload_group')} = ${literal(group)})`);
 }
 
 export function dropOwnView(database: string, name: string): DorisStatement {

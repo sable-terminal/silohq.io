@@ -984,7 +984,9 @@ network egress limited to approved storage, and the engine's endpoint allow-list
 
 **Not built:**
 - **Scheduled SQL** waits on decision D-9 (`decisionsNeeded.md`): a kind of Cron, or a schedule of its own.
-- **Which workload group a refresh runs in** is not yet measured. It is for budgets (13.6).
+
+Which workload group a refresh runs in was measured on 22 December. Each refresh is now held to the organisation's
+own group (ENG-699, after 13.6).
 
 **Checks:**
 - **On the engine** (`tests/services/dataSiloSql.test.ts`, 10 of 10). Made through the SQL page:
@@ -1062,16 +1064,60 @@ Probed on the local engine (4.2.0). Nothing is built: what is counted, and what 
   runs in the group set as its default.
 - **Per session:** `query_timeout` stops a statement at its limit ("query timeout"). Silo already sets it on every
   person's statement (`DATA_SILO_STATEMENT_TIMEOUT_SECONDS`).
-- **Workload policies:** one with "cancel the query after 2 s" in a group is accepted and listed. In cloud mode it
-  names its group as `<compute group>.<workload group>`. It did **not** stop a query in the group: the query ran on
-  to the session limit. The cause is not yet found (perhaps how long a new policy takes to reach the backend).
+- **Workload policies** stop queries, once they have reached the backend:
+  - A policy is named in cloud mode as `<compute group>.<workload group>`, and is listed in
+    `information_schema.workload_policy`.
+  - A policy used straight after it was made did not act: the query ran on to its session limit. That is what the
+    first probe saw.
+  - Made 5 s or 10 s before, "cancel after 2 s" cancelled the query at 2.0–2.3 s. The error names the policy and
+    the time.
+  - It acts the same with the group as the user's default or set on the session. The live query listing showed the
+    query in the group.
+  - So a policy made or changed for a budget takes some seconds to act. A cap built on one must allow for that.
+  - The reason: the engine sends its workload groups and policies to the backends at a publish interval, 30 s
+    here (`publish_topic_info_interval_ms`). A change can take up to that long to act, and a removed policy goes on
+    acting until then.
+  - Sources: [workload policy](https://doris.apache.org/docs/admin-manual/resource-admin/workload-policy),
+    [CREATE WORKLOAD POLICY](https://doris.apache.org/docs/4.x/sql-manual/sql-statements/cluster-management/compute-management/CREATE-WORKLOAD-POLICY/).
+- **How many there may be:**
+  - The engine refuses a 15th workload group ("Workload group number in Compute Group … not exceed 15";
+    `workload_group_max_num` = 15). It held 14, its own `normal` among them: 13 organisations per engine as it
+    stands.
+  - It allows at most 25 workload policies (`workload_max_policy_num`).
+  - Both can be changed in its settings. How many organisations one engine holds is decision D-20.
+- **Materialised view refreshes** run as the engine's admin, in the engine's own group, unless the view names one
+  (ENG-699, below).
+  - With a group named, the refresh ran in it, and that group's policy cancelled it (the refresh task failed with
+    the policy's message).
+  - A person may name the engine's own group, or clear it, though their use of it is taken away. They may not
+    name another organisation's group.
 - **Records:**
   - The engine's per-query audit table (`__internal_schema.audit_log`: CPU time, bytes scanned, peak memory) does
     not exist on this install, even with `enable_audit_plugin` on.
   - Live usage per workload group is readable (`information_schema.workload_group_resource_usage`).
+  - While a query runs, its CPU time, rows and bytes scanned, and memory are readable per query and group
+    (`information_schema.backend_active_tasks`). They are gone once it ends, so they are no record.
   - Silo records each statement's own elapsed time.
 - **A probe's runaway query:** a query with no limit ran 218 s until killed. A person's statements always carry the
   session limit.
+
+#### Refreshes in the organisation's share of compute, 22 December 2026 (ENG-699)
+
+Found while measuring 13.6. It was a gap in 13.1 and 13.3 (not yet pushed), closed in line with ENG-676: each
+organisation's share of compute is its own workload group.
+
+- **The gap:** a materialised view's refresh runs as the engine's admin, so in the engine's own group, outside the
+  organisation's CPU and memory share. A person can also name that group for a view, or clear the setting.
+- **Built:** after any statement that makes or changes a view or materialised view, every materialised view in the
+  databases the person writes is set, as the engine's admin, to refresh in the organisation's group. This runs in
+  the same step as the check that views read only their own database.
+- **Only those statements can change it.** `ALTER TABLE` refuses the property. Naming another organisation's group
+  is refused by the engine.
+- **Checks:**
+  - On the engine (`tests/services/dataSiloSql.test.ts`): a view made naming no group, made naming the engine's
+    own, or changed to it or to none, ends in the organisation's group. One made earlier is held too.
+  - A policy in the organisation's group cancels its refresh.
+  - Reading the property: `tests/services/dataSiloSqlRules.test.ts`.
 
 #### Views read only their own database, 22 December 2026 (ENG-697)
 

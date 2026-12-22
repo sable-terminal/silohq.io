@@ -17,6 +17,7 @@ import {
 import { createWarehouse, getWarehouse, type WarehouseView } from '../../src/contracts/warehouse/warehouse.contract.ts';
 import mysql from 'mysql2/promise';
 import { createDorisAdapter, derivedPassword, type DorisAdapter } from '../../src/infra/doris.infra.ts';
+import { refreshGroupOf } from '../../src/services/warehouse-access/dataSilo.service.ts';
 import { billableBytes } from '../../src/services/warehouse-schema/dataSiloStore.service.ts';
 import { createSiloesCaptureService } from '../../src/routes/siloes-capture/index.route.ts';
 import { createActionsService } from '../../src/routes/actions/index.route.ts';
@@ -50,6 +51,9 @@ const DATA_SILO = {
   DATA_SILO_VAULT_ACCESS_KEY: 'local', DATA_SILO_VAULT_SECRET_KEY: 'local', DATA_SILO_USER_KEY: 'local-only-key-for-the-data-silo-users-0001',
   DATA_SILO_METERING_INTERVAL_SECONDS: '1',
 };
+
+/** The cell's compute group: the configuration's default, as DATA_SILO above leaves it. */
+const ENGINE_COMPUTE_GROUP = 'default_compute_group';
 
 /** Another organisation's database, made by the engine's administrator: what this organisation must not learn of. */
 const OTHER = 'zzother_eng687_secret';
@@ -328,6 +332,48 @@ describe('the organisation\'s own databases in its Data Silo, and SQL in them (E
 
     for (const text of ['drop view ledger_copy_view', 'drop view north_big', 'drop table ledger_copy']) assert.equal((await run(wb.root, text)).statement.status, 'succeeded', text);
     await wb.gateway.call(dropDataSiloDatabase, { params: { databaseId: ledger.id }, body: { confirmName: 'ledger' } }, keyed());
+  });
+
+  test('a materialised view refreshes in the organisation\'s share of compute (ENG-699), whatever group it is made or changed to name', async () => {
+    const group = String((await sql('select data_silo_database from siloes.warehouse_projects where organisation_id = $1', [wb.cell.org])).rows[0]!['data_silo_database']);
+    const groupOf = async (name: string) => refreshGroupOf(String((await engine(`select MvProperties as p from mv_infos('database' = 'acme_sales') where Name = '${name}'`))[0]?.['p'] ?? ''));
+    const made = async (text: string) => {
+      const done = await run(wb.root, text);
+      assert.equal(done.statement.status, 'succeeded', `${text}: ${done.statement.failureMessage ?? ''}`);
+    };
+    await made('create materialized view held_plain build immediate refresh auto on manual distributed by random buckets 1 as select region, count(*) as n from orders group by region');
+    await made(`create materialized view held_normal build immediate refresh auto on manual distributed by random buckets 1 properties ('workload_group' = 'normal') as select region, sum(amount) as total from orders group by region`);
+    assert.equal(await groupOf('held_plain'), group, 'made naming none');
+    assert.equal(await groupOf('held_normal'), group, 'made naming the engine\'s own');
+    assert.equal(await groupOf('region_counts'), group, 'one made before, in a database the person writes');
+    await made(`alter materialized view held_plain set ('workload_group' = 'normal')`);
+    assert.equal(await groupOf('held_plain'), group, 'changed to the engine\'s own');
+    await made(`alter materialized view held_plain set ('workload_group' = '')`);
+    assert.equal(await groupOf('held_plain'), group, 'changed to none');
+
+    // Its refresh runs there: a policy in the organisation's group that cancels anything past 1 ms cancels the refresh,
+    // asked by the engine's admin. The engine sends its policies to the backends every publish interval, so a new one
+    // is asked until it acts, and one dropped is waited out before the next statement runs in the group.
+    const publishMs = Number((await engine(`admin show frontend config like 'publish_topic_info_interval_ms'`))[0]?.['Value'] ?? 30_000);
+    await engine(`drop workload policy if exists p699_check`);
+    await engine(`create workload policy p699_check conditions(query_time > 1) actions(cancel_query) properties('workload_group' = '${ENGINE_COMPUTE_GROUP}.${group}', 'enabled' = 'true')`);
+    try {
+      const lastTask = async () => (await engine(`select TaskId, Status, ErrorMsg from tasks('type' = 'mv') where MvDatabaseName = 'acme_sales' and MvName = 'held_plain' order by CreateTime desc limit 1`))[0];
+      const cancelled = await until('a refresh cancelled by the group\'s policy', async () => {
+        const before = String((await lastTask())?.['TaskId'] ?? '');
+        await engine('refresh materialized view acme_sales.held_plain complete');
+        const task = await until('the refresh to end', async () => {
+          const t = await lastTask();
+          return t !== undefined && String(t['TaskId']) !== before && ['SUCCESS', 'FAILED', 'CANCELED'].includes(String(t['Status'])) ? t : undefined;
+        }, 60_000);
+        return String(task['Status']) === 'FAILED' ? task : undefined;
+      }, 90_000);
+      assert.match(String(cancelled['ErrorMsg']), /cancelled by workload policy: p699_check/);
+    } finally {
+      await engine(`drop workload policy if exists p699_check`);
+      await new Promise((resolve) => setTimeout(resolve, publishMs + 5_000));
+    }
+    for (const text of ['drop materialized view held_plain', 'drop materialized view held_normal']) assert.equal((await run(wb.root, text)).statement.status, 'succeeded', text);
   });
 
   test('the SQL surface (ENG-694): what works through the page, and what does not, said with what to write instead', async () => {
