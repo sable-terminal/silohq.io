@@ -1116,6 +1116,34 @@ allowed were decided as D-10, D-11 and D-12 (section 8).
   S3-compatible storage. See D-10.
 
 
+#### The REST catalog measured: Apache Polaris and Lakekeeper, 22 December 2026 (ENG-690, D-10)
+
+Tommy decided (D-10): a REST catalog service in every cell and in the customer-hosted build, Apache Polaris and Lakekeeper
+measured against the engine first, then he picks. Measured on the local engine (4.2.0) with Apache Polaris 1.9.1 (its
+catalog in memory, for the probe) and Lakekeeper 0.15.3 (its catalog in Postgres). Both images are Apache-2.0.
+
+| | Apache Polaris 1.9.1 | Lakekeeper 0.15.3 |
+|---|---|---|
+| The engine makes, writes and reads tables through it | yes | yes |
+| Short-lived credentials for one table, handed to the engine (store with STS: MinIO) | yes: 60 minutes, that table's files only (another table's, and the rest of the bucket, refused). Only without a role ARN: with one, Polaris puts a KMS rule in the STS policy and MinIO refuses it. Creating tables needs `CATALOG_MANAGE_CONTENT` granted. | yes: 60 minutes, that table's files only. No workaround |
+| A store without STS (the test SeaweedFS as set up) | no credentials to hand out: the engine needs keys of its own | the same. Its other way, signing each request itself (remote signing), is not used by the engine: its writes were refused |
+| Writers at once on one table | conflicting commits refused cleanly ("branch main has changed"); the table holds exactly the rows committed (16 at once: 6 committed) | the same (16 at once: 7 committed; 8 at once: all 8) |
+| No route out (air-gapped) | starts, serves, issues tokens; no outbound attempt logged | starts, serves, bootstraps; no outbound attempt logged |
+| Its own store | in memory (probe), or Postgres (JDBC) or MongoDB | Postgres, which Silo already runs |
+| Size | image 1.18 GB; 230–280 MiB of memory idle (Java) | image 304 MB; 22–51 MiB of memory idle (Rust) |
+| Project | Apache Software Foundation, several companies | one company (Vakamo), open source |
+
+**What follows for Silo, whichever is picked:**
+- **Per-table, short-lived credentials need a store with STS.** GCS (commercial cells) has its own way, which both
+  document and neither was measured with: that needs a real Google Cloud project, which costs money. On-site, the store must
+  offer STS: MinIO does; the test SeaweedFS answers STS but needs an identity provider set up first. Without STS, the
+  engine is given keys to the organisation's prefix, as now.
+- **The engine does not retry a refused commit.** Silo retries writes to Iceberg tables, or queues them per table.
+- **Swapping later is possible:** both speak the Iceberg REST protocol and keep tables' metadata in the store, so a table
+  can be registered with the other.
+
+The pick is Tommy's: D-23 in `decisionsNeeded.md`. Until then nothing is built (D-11 and D-12 follow the pick).
+
 #### 13.8 The SQL surface, 22 December 2026 (ENG-694)
 
 Probed as an ordinary engine user, then tested through the SQL page.

@@ -24,6 +24,26 @@ where Silo writes the statement.
 
 Not answered on 22 December, when the rest were. B stays as built.
 
+### D-23. Which REST catalog: Apache Polaris or Lakekeeper (ENG-690, D-10)
+
+Both were measured against the engine on 22 December (docs/siloDataSilo.doc.md, "The REST catalog measured"). Both:
+- work with the engine;
+- give it short-lived credentials for one table at a time, where the store has STS;
+- refuse conflicting writes cleanly;
+- run with no route out.
+
+The differences:
+- **Polaris** is an Apache Software Foundation project backed by several companies. It is larger: 1.18 GB image,
+  about 250 MiB of memory. It needs two settings to work with MinIO's STS (no role ARN, a content grant).
+- **Lakekeeper** is smaller: 304 MB image, about 40 MiB of memory. It keeps its catalog in the Postgres Silo already
+  runs, and needed no workaround. It is one company's project.
+
+**Recommendation: Lakekeeper.** On-site and air-gapped installs and dedicated cells favour the smaller service on the
+Postgres Silo already runs and backs up. The risk is its single maintainer. Both speak the same protocol and keep
+tables' metadata in the store, so a later swap is possible.
+
+**Meanwhile:** nothing is built; D-11 (format per database) and D-12 (point-in-time reads) follow the pick.
+
 ### D-21. How long a Data Silo export is kept (ENG-703)
 
 An export's Parquet files sit in Silo's own object storage until the person downloads them.
