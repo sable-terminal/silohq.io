@@ -197,6 +197,37 @@ describe('the Data Silo\'s SQL page in a browser (ENG-687)', { skip: skip || (re
     assert.deepEqual(problems, []);
   });
 
+  test('a load chooses the columns that identify a row (D-13), and a function is made from the page and called (D-15)', async () => {
+    const tables = page.getByRole('region', { name: 'Tables' }).or(page.locator('section', { has: page.getByRole('heading', { name: 'Tables' }) }));
+    await tables.getByRole('button', { name: 'Load a file' }).click();
+    let dialog = page.getByRole('dialog', { name: 'Load a file into sales' });
+    await dialog.locator('input[type="file"]').setInputFiles({ name: 'targets.csv', mimeType: 'text/csv', buffer: Buffer.from('Amount,Region\n10.5,North\n20.25,South\n') });
+    await dialog.getByRole('button', { name: 'Read the file' }).click();
+    await dialog.getByRole('table', { name: 'First rows' }).getByText('20.25').waitFor();
+    await dialog.getByRole('checkbox', { name: 'Region identifies a row' }).check();
+    await dialog.getByText('region identifies a row: the table can be updated and merged into', { exact: false }).waitFor();
+    await dialog.getByRole('button', { name: 'Load it' }).click();
+    dialog = page.getByRole('dialog', { name: 'Loading into sales' });
+    await dialog.getByText('Loaded 2 rows into targets.').waitFor({ timeout: 60_000 });
+    await dialog.getByRole('button', { name: 'Done' }).click();
+    const text = String((await engine.admin.run({ text: 'show create table acme_sales.targets', values: [] })).rows[0]?.['Create Table'] ?? '');
+    assert.match(text, /UNIQUE KEY\(`region`\)/);
+
+    const functions = page.locator('section', { has: page.getByRole('heading', { name: 'Functions' }) });
+    await functions.getByRole('button', { name: 'Make a function' }).click();
+    const make = page.getByRole('dialog', { name: 'Make a function in sales' });
+    await make.getByLabel('Name').fill('add_tax');
+    await make.getByLabel('Body').fill('round(x * 1.2, 2) + 1');
+    await make.getByRole('button', { name: 'Make it' }).click();
+    await make.getByText('a function\'s body is one call of a function', { exact: false }).waitFor();
+    await make.getByLabel('Body').fill('round(x * 1.2, 2)');
+    await make.getByRole('button', { name: 'Make it' }).click();
+    await page.getByText('Made add_tax: call it in SQL as add_tax(…)').waitFor();
+    await functions.getByText('add_tax(x)').waitFor();
+    await shot(page, 'data-silo-function');
+    assert.deepEqual(problems, []);
+  });
+
   test('a database exported from the page while the compute allowance is used up, and its files downloaded, checked (ENG-703)', async () => {
     // As metering records it: the starting three hours used. Statements stop; exporting does not.
     await inTx(cell.app, { orgId: cell.org }, () => cell.app.query(

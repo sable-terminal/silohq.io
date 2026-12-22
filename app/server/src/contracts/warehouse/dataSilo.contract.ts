@@ -95,10 +95,27 @@ export const dataSiloTableView = z.object({
   refresh: dataSiloRefreshView.nullable(),
 });
 
+/** The types an alias function's parameters may have (ENG-694, D-15). */
+export const FUNCTION_PARAMETER_TYPES = ['string', 'integer', 'decimal', 'double', 'boolean', 'date', 'timestamp'] as const;
+
+/** An alias function Silo made in one of the organisation's own databases (ENG-694, D-15). */
+export const dataSiloFunctionView = z.object({
+  id: z.uuid(),
+  name: z.string(),
+  parameters: z.array(z.object({ name: z.string(), type: z.enum(FUNCTION_PARAMETER_TYPES) })),
+  /** As its maker wrote it. */
+  body: z.string(),
+  createdBy: z.uuid(),
+  createdAt: z.string(),
+});
+export type DataSiloFunctionView = z.infer<typeof dataSiloFunctionView>;
+
 export const dataSiloDatabaseDetail = z.object({
   database: dataSiloDatabaseView,
   /** As the reader's own engine user sees them: none without access. */
   tables: z.array(dataSiloTableView),
+  /** Its alias functions (D-15), for those who may read it: none without access. */
+  functions: z.array(dataSiloFunctionView),
   /** The live grants, for a manager; empty for anyone else. */
   access: z.array(dataSiloAccessView),
 });
@@ -156,6 +173,30 @@ export const readDataSiloDatabase = defineContract({
   callers: ['gateway'], context: 'organisation', idempotency: 'none',
   params: databaseParams,
   response: dataSiloDatabaseDetail,
+});
+
+/**
+ * An alias function made for a person who may write the database (ENG-694; Tommy, 22 December 2026, D-15): its body one
+ * call of the engine's functions over its parameters, such as round(x * 1.2, 2), read and written again by Silo. Whoever
+ * may read the database may call it.
+ */
+export const createDataSiloFunction = defineContract({
+  service: 'warehouse-access', name: 'createDataSiloFunction', method: 'POST', path: '/v1/data-silo/databases/:databaseId/functions',
+  callers: ['gateway'], context: 'organisation', idempotency: 'none',
+  params: databaseParams,
+  body: z.strictObject({
+    name: z.string().trim().regex(/^[a-z][a-z0-9_]{0,63}$/, 'a lower-case letter, then letters, digits and underscores'),
+    parameters: z.array(z.strictObject({ name: z.string().trim().regex(/^[a-z][a-z0-9_]{0,63}$/), type: z.enum(FUNCTION_PARAMETER_TYPES) })).max(10),
+    body: z.string().trim().min(1).max(2_000),
+  }),
+  response: dataSiloFunctionView, status: 201,
+});
+
+export const removeDataSiloFunction = defineContract({
+  service: 'warehouse-access', name: 'removeDataSiloFunction', method: 'DELETE', path: '/v1/data-silo/databases/:databaseId/functions/:functionId',
+  callers: ['gateway'], context: 'organisation', idempotency: 'none',
+  params: z.strictObject({ databaseId: z.uuid(), functionId: z.uuid() }),
+  response: dataSiloFunctionView,
 });
 
 export const dropDataSiloDatabase = defineContract({
@@ -248,6 +289,8 @@ export const loadFormat = z.strictObject({
 export type LoadFormat = z.infer<typeof loadFormat>;
 
 export const LOADED_COLUMN_TYPES = ['string', 'integer', 'decimal', 'double', 'boolean', 'date', 'timestamp', 'json'] as const;
+/** The types a column identifying a row may have (ENG-694, D-13): the engine keys on neither floating point nor JSON. */
+export const KEY_COLUMN_TYPES = ['string', 'integer', 'decimal', 'boolean', 'date', 'timestamp'] as const;
 const columnName = z.string().min(1).max(128);
 
 export const loadPreview = z.object({
@@ -270,6 +313,8 @@ export const dataSiloLoadView = z.object({
   newTable: z.boolean(),
   source: z.object({ kind: z.enum(['upload', 'file', 'bucket']), name: z.string().nullable(), fileId: z.uuid().nullable(), connectionId: z.uuid().nullable() }),
   format: z.enum(LOAD_FORMATS),
+  /** A new table's columns that identify a row: its unique key (D-13). */
+  key: z.array(z.string()),
   maxRejectedPercent: z.int(),
   status: z.enum(LOAD_STATUSES),
   jobId: z.uuid().nullable(),
@@ -314,6 +359,11 @@ export const startDataSiloLoad = defineContract({
     format: loadFormat,
     /** Each table column and the file column that fills it; a new table's columns with their types. */
     mapping: z.array(z.strictObject({ source: columnName, target: z.string().regex(/^[A-Za-z_][A-Za-z0-9_]{0,63}$/), type: z.enum(LOADED_COLUMN_TYPES).optional() })).min(1).max(500),
+    /**
+     * A new table's columns that identify a row, in order (ENG-694, D-13): its unique key, so it can be updated and merged
+     * into, and a row whose key is already there replaces it. Each one of the mapping's columns, of a KEY_COLUMN_TYPES type.
+     */
+    key: z.array(z.string().regex(/^[A-Za-z_][A-Za-z0-9_]{0,63}$/)).min(1).max(16).optional(),
     /** The share of rows that may be rejected, as a percentage: 0 (none, the default) to 50. */
     maxRejectedPercent: z.int().min(0).max(50).optional(),
   }),

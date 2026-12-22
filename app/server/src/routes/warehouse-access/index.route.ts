@@ -9,6 +9,7 @@ import {
   cancelDataSiloLoad, cancelDataSiloStatement, createDataSiloDatabase, dropDataSiloDatabase, grantDataSiloAccess, listDataSiloLoads, listDataSiloStatements,
   previewDataSiloLoad, readDataSilo, readDataSiloDatabase, readDataSiloLoad, readDataSiloStatement, revokeDataSiloAccess, runDataSiloStatement, startDataSiloLoad,
   cancelDataSiloExport, downloadDataSiloExport, listDataSiloExports, readDataSiloExport, setDataSiloOwnGroup, startDataSiloExport,
+  createDataSiloFunction, removeDataSiloFunction,
 } from '../../contracts/warehouse/dataSilo.contract.ts';
 import { accessController } from '../../controllers/warehouse-access/access.controller.ts';
 import { dataSiloController } from '../../controllers/warehouse-access/dataSilo.controller.ts';
@@ -61,6 +62,7 @@ export function createWarehouseAccessService(options: {
           route(startDataSiloExport, d.startDataSiloExport), route(listDataSiloExports, d.listDataSiloExports),
           route(readDataSiloExport, d.readDataSiloExport), route(cancelDataSiloExport, d.cancelDataSiloExport),
           route(downloadDataSiloExport, d.downloadDataSiloExport), route(setDataSiloOwnGroup, d.setDataSiloOwnGroup),
+          route(createDataSiloFunction, d.createDataSiloFunction), route(removeDataSiloFunction, d.removeDataSiloFunction),
         ],
         workers: [
           ...(options.schedule === false ? [] : [markingsWorker(shared), statementsSweepWorker(shared), groupsWorker(shared)]),

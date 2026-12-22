@@ -35,6 +35,8 @@ const TYPES: readonly { value: ColumnType; label: string }[] = [
   { value: 'string', label: 'Text' }, { value: 'integer', label: 'Whole number' }, { value: 'decimal', label: 'Decimal' }, { value: 'double', label: 'Number' },
   { value: 'boolean', label: 'True or false' }, { value: 'date', label: 'Date' }, { value: 'timestamp', label: 'Date and time' }, { value: 'json', label: 'JSON' },
 ];
+/** The types a column identifying a row may have (D-13): the engine keys on neither floating point nor JSON. */
+const KEYABLE: ReadonlySet<ColumnType> = new Set<ColumnType>(['string', 'integer', 'decimal', 'boolean', 'date', 'timestamp']);
 const STATUS: Record<Load['status'], { label: string; tone: 'ok' | 'info' | 'danger' | 'neutral' }> = {
   queued: { label: 'Waiting', tone: 'info' }, running: { label: 'Loading', tone: 'info' }, succeeded: { label: 'Loaded', tone: 'ok' },
   failed: { label: 'Not loaded', tone: 'danger' }, cancelled: { label: 'Cancelled', tone: 'neutral' },
@@ -85,7 +87,7 @@ function LoadDialog({ databaseId, databaseName, onClose }: { databaseId: string;
   const [target, setTarget] = useState<'new' | 'existing'>('new');
   const [tableName, setTableName] = useState('');
   const [existing, setExisting] = useState('');
-  const [mapping, setMapping] = useState<{ include: boolean; target: string; type: ColumnType }[]>([]);
+  const [mapping, setMapping] = useState<{ include: boolean; target: string; type: ColumnType; key?: boolean }[]>([]);
   const [badRows, setBadRows] = useState<'stop' | 'skip'>('stop');
   const [percent, setPercent] = useState('5');
   const [started, setStarted] = useState<Load | undefined>(undefined);
@@ -128,6 +130,8 @@ function LoadDialog({ databaseId, databaseName, onClose }: { databaseId: string;
   };
 
   const included = seen === undefined ? [] : mapping.map((m, i) => ({ ...m, source: seen.columns[i]!.name })).filter((m) => m.include);
+  // D-13: a new table's columns that identify a row, in the file's order: its unique key.
+  const key = target === 'new' ? included.filter((m) => m.key === true && KEYABLE.has(m.type)).map((m) => m.target) : [];
   const ready = seen !== undefined && source !== undefined && included.length > 0 && included.every((m) => m.target !== '')
     && (target === 'new' ? /^[A-Za-z_][A-Za-z0-9_]{0,63}$/.test(tableName) : existing !== '');
 
@@ -137,6 +141,7 @@ function LoadDialog({ databaseId, databaseName, onClose }: { databaseId: string;
       databaseId, table: target === 'new' ? { kind: 'new', name: tableName } : { kind: 'existing', name: existing },
       source: source!, format: seen!.format,
       mapping: included.map((m) => ({ source: m.source, target: m.target, ...(target === 'new' ? { type: m.type } : {}) })),
+      ...(key.length > 0 ? { key } : {}),
       maxRejectedPercent: badRows === 'stop' ? 0 : Number(percent),
     } });
     if (r.ok) {
@@ -211,8 +216,20 @@ function LoadDialog({ databaseId, databaseName, onClose }: { databaseId: string;
               ...(target === 'new' ? [{ id: 'type', header: 'Type', cell: ({ i }: { i: number }) => (
                 <SelectField label={`Type of ${seen.columns[i]!.name}`} hideLabel value={mapping[i]?.type ?? 'string'}
                   onChange={(e) => setMapping((now) => now.map((m, j) => (j === i ? { ...m, type: e.target.value as ColumnType } : m)))} options={TYPES} />
-              ) }] : []),
+              ) }, { id: 'key', header: 'Identifies a row', width: 'sm' as const, cell: ({ i }: { i: number }) => {
+                const keyable = KEYABLE.has(mapping[i]?.type ?? 'string');
+                return (
+                  <input type="checkbox" aria-label={`${seen.columns[i]!.name} identifies a row`} disabled={!keyable || mapping[i]?.include !== true}
+                    title={keyable ? undefined : 'A floating-point or JSON column cannot identify a row'} checked={keyable && mapping[i]?.key === true}
+                    onChange={(e) => setMapping((now) => now.map((m, j) => (j === i ? { ...m, key: e.target.checked } : m)))} />
+                );
+              } }] : []),
             ]} />
+            {target === 'new' ? (
+              <p className={styles.muted}>{key.length > 0
+                ? `${key.join(', ')} ${key.length === 1 ? 'identifies' : 'identify'} a row: the table can be updated and merged into, and a row whose ${key.length === 1 ? 'value is' : 'values are'} already there replaces it.`
+                : 'Tick the columns that identify a row to make a table you can update and merge into. Without them, rows can be added and deleted, not updated.'}</p>
+            ) : null}
 
             <Segmented label="Rows whose values do not fit their columns" name="load-bad-rows" value={badRows} onChange={setBadRows}
               options={[{ value: 'stop', label: 'Load nothing, and show why' }, { value: 'skip', label: 'Leave them out' }]} />

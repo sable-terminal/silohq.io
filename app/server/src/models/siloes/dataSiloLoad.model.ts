@@ -23,6 +23,7 @@ export interface DataSiloLoad {
   options: JsonValue;
   mapping: JsonValue;
   maxRejectedPercent: number;
+  keyColumns: string[];
   status: 'queued' | 'running' | 'succeeded' | 'failed' | 'cancelled';
   backgroundJobId: string | null;
   filesTotal: number | null;
@@ -54,6 +55,7 @@ export interface NewDataSiloLoad {
   options?: JsonValue;
   mapping: JsonValue;
   maxRejectedPercent?: number;
+  keyColumns?: string[];
   status?: 'queued' | 'running' | 'succeeded' | 'failed' | 'cancelled';
   backgroundJobId?: string | null;
   filesTotal?: number | null;
@@ -75,6 +77,7 @@ export type DataSiloLoadChanges = Partial<Pick<DataSiloLoad,
   | 'options'
   | 'mapping'
   | 'maxRejectedPercent'
+  | 'keyColumns'
   | 'status'
   | 'backgroundJobId'
   | 'filesTotal'
@@ -108,6 +111,7 @@ export const dataSiloLoadTable: TableSpec<DataSiloLoad> = {
     options: '"options"',
     mapping: '"mapping"',
     maxRejectedPercent: '"max_rejected_percent"',
+    keyColumns: '"key_columns"',
     status: '"status"',
     backgroundJobId: '"background_job_id"',
     filesTotal: '"files_total"',
@@ -138,6 +142,7 @@ export const dataSiloLoadTable: TableSpec<DataSiloLoad> = {
     '"options"',
     '"mapping"',
     '"max_rejected_percent" as "maxRejectedPercent"',
+    '"key_columns" as "keyColumns"',
     '"status"',
     '"background_job_id" as "backgroundJobId"',
     '"files_total" as "filesTotal"',

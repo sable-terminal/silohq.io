@@ -22495,6 +22495,9 @@ create table siloes.data_silo_loads (
   -- Each table column and the file column that fills it.
   mapping              jsonb not null check (jsonb_typeof(mapping) = 'array' and length(mapping::text) <= 64000),
   max_rejected_percent integer not null default 0 check (max_rejected_percent between 0 and 50),
+  -- A new table's columns that identify a row (ENG-694, D-13): it is made with them as its unique key, so it can be
+  -- updated and merged into. Empty: no key.
+  key_columns          text[] not null default '{}' check (cardinality(key_columns) <= 16),
   status               text not null default 'queued' check (status in ('queued', 'running', 'succeeded', 'failed', 'cancelled')),
   background_job_id    uuid,
   files_total          integer check (files_total is null or files_total >= 0),
@@ -22540,6 +22543,48 @@ create trigger data_silo_loads_frozen before update on siloes.data_silo_loads
 
 grant select, insert, update on siloes.data_silo_loads to silo_app;
 grant select on siloes.data_silo_loads to silo_report;
+
+-- ===========================================================================
+-- siloes.data_silo_functions
+-- ===========================================================================
+
+-- Alias functions in the organisation's own databases (ENG-694; Tommy, 22 December 2026, D-15): the engine makes functions
+-- only for its administrator, so Silo makes them for a person who may write the database, from a body read into tokens
+-- and written again (services/warehouse-schema/generator/aliasExpression.generator.ts), and keeps here what was made, by whom, and the body as they wrote it.
+-- Whoever may read the database may call them.
+create table siloes.data_silo_functions (
+  id              uuid primary key,
+  organisation_id uuid not null references iam.organisations (id),
+  database_id     uuid not null,
+  name            text not null check (name ~ '^[a-z][a-z0-9_]{0,63}$'),
+  -- Each parameter's name and type, in order.
+  parameters      jsonb not null check (jsonb_typeof(parameters) = 'array' and jsonb_array_length(parameters) <= 10),
+  -- The body as the person wrote it: their own text, shown to those who may read the database.
+  body            text not null check (length(btrim(body)) between 1 and 2000),
+  created_by      uuid not null,
+  created_at      timestamptz not null default now(),
+  dropped_by      uuid,
+  dropped_at      timestamptz,
+  unique (organisation_id, id),
+  constraint data_silo_functions_database_fkey
+    foreign key (organisation_id, database_id) references siloes.data_silo_databases (organisation_id, id),
+  constraint data_silo_functions_created_by_fkey
+    foreign key (organisation_id, created_by) references iam.memberships (organisation_id, id),
+  constraint data_silo_functions_dropped_by_fkey
+    foreign key (organisation_id, dropped_by) references iam.memberships (organisation_id, id),
+  check ((dropped_at is null) = (dropped_by is null))
+);
+comment on table siloes.data_silo_functions is
+  'Alias functions Silo made for people in the organisation''s own Data Silo databases (ENG-694, D-15).';
+create unique index data_silo_functions_live_name on siloes.data_silo_functions (organisation_id, database_id, name) where dropped_at is null;
+create index data_silo_functions_created_by on siloes.data_silo_functions (organisation_id, created_by);
+create index data_silo_functions_dropped_by on siloes.data_silo_functions (organisation_id, dropped_by) where dropped_by is not null;
+select platform.enable_tenant_rls('siloes.data_silo_functions');
+create trigger data_silo_functions_frozen before update on siloes.data_silo_functions
+  for each row execute function platform.freeze_columns('id', 'organisation_id', 'database_id', 'name', 'parameters', 'body', 'created_by', 'created_at');
+
+grant select, insert, update on siloes.data_silo_functions to silo_app;
+grant select on siloes.data_silo_functions to silo_report;
 
 -- ===========================================================================
 -- siloes.data_silo_exports

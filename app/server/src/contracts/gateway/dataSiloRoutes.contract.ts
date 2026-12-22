@@ -139,9 +139,25 @@ export const downloadDataSiloExportRoute = definePublicRoute({
   forwards: d.downloadDataSiloExport, call: (input) => ({ params: input.params, query: input.query }), reply: forward,
 });
 
+const FUNCTION_DECIDES = 'warehouse-access decides: a person who may write the database makes or removes its alias functions, which Silo makes '
+  + 'for them from a body it reads and writes again (ENG-694, D-15)';
+
+export const createDataSiloFunctionRoute = definePublicRoute({
+  name: 'createDataSiloFunction', method: 'POST', path: '/data-silo/databases/:databaseId/functions', session: 'complete', decidedByService: FUNCTION_DECIDES,
+  params: d.createDataSiloFunction.params, body: d.createDataSiloFunction.body, response: d.createDataSiloFunction.response, status: 201,
+  forwards: d.createDataSiloFunction, call: (input) => ({ params: input.params, body: input.body }), reply: forward,
+});
+
+export const removeDataSiloFunctionRoute = definePublicRoute({
+  name: 'removeDataSiloFunction', method: 'DELETE', path: '/data-silo/databases/:databaseId/functions/:functionId', session: 'complete', decidedByService: FUNCTION_DECIDES,
+  params: d.removeDataSiloFunction.params, response: d.removeDataSiloFunction.response,
+  forwards: d.removeDataSiloFunction, call: (input) => ({ params: input.params }), reply: forward,
+});
+
 export const DATA_SILO_ROUTES = [
   readDataSiloRoute, createDataSiloDatabaseRoute, readDataSiloDatabaseRoute, dropDataSiloDatabaseRoute, grantDataSiloAccessRoute, revokeDataSiloAccessRoute,
   runDataSiloStatementRoute, listDataSiloStatementsRoute, readDataSiloStatementRoute, cancelDataSiloStatementRoute,
   previewDataSiloLoadRoute, startDataSiloLoadRoute, listDataSiloLoadsRoute, readDataSiloLoadRoute, cancelDataSiloLoadRoute,
   startDataSiloExportRoute, listDataSiloExportsRoute, readDataSiloExportRoute, cancelDataSiloExportRoute, downloadDataSiloExportRoute,
+  createDataSiloFunctionRoute, removeDataSiloFunctionRoute,
 ] as const;

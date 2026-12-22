@@ -187,6 +187,7 @@ export const ROUTES = {
   createConnector: { method: 'POST', path: '/api/v1/connect/connectors', keyed: true, session: 'complete', access: { permission: 'connector.build' }, writes: true },
   createCron: { method: 'POST', path: '/api/v1/crons', keyed: true, session: 'complete', access: { permission: 'automation.create' }, writes: true },
   createDataSiloDatabase: { method: 'POST', path: '/api/v1/data-silo/databases', keyed: true, session: 'complete', access: { permission: 'data_silo.manage' }, writes: true },
+  createDataSiloFunction: { method: 'POST', path: '/api/v1/data-silo/databases/:databaseId/functions', keyed: false, session: 'complete', access: 'service', writes: true },
   createFieldPolicy: { method: 'POST', path: '/api/v1/governance/field-policies', keyed: false, session: 'complete', access: { permission: 'marking.manage' }, writes: true },
   createFolder: { method: 'POST', path: '/api/v1/folders', keyed: false, session: 'complete', access: 'own', writes: true },
   createFunctionEval: { method: 'POST', path: '/api/v1/function-evals', keyed: true, session: 'complete', access: { permission: 'ontology.branch' }, writes: true },
@@ -775,6 +776,7 @@ export const ROUTES = {
   removeAllowlistEntry: { method: 'POST', path: '/api/v1/actions/actuation-allowlist/:entryId/removal', keyed: false, session: 'complete', access: 'service', writes: true },
   removeAskCheck: { method: 'DELETE', path: '/api/v1/ask/checks/:checkId', keyed: false, session: 'complete', access: 'own', writes: true },
   removeCaptureType: { method: 'POST', path: '/api/v1/siloes/:siloId/types/:objectTypeId/remove', keyed: false, session: 'complete', access: { permission: 'silo.manage' }, writes: true },
+  removeDataSiloFunction: { method: 'DELETE', path: '/api/v1/data-silo/databases/:databaseId/functions/:functionId', keyed: false, session: 'complete', access: 'service', writes: true },
   removeDomain: { method: 'DELETE', path: '/api/v1/domains/:domainId', keyed: false, session: 'complete', access: { permission: 'org.sso.manage' }, writes: true },
   removeFavourite: { method: 'DELETE', path: '/api/v1/workspace/favourites/:favouriteId', keyed: false, session: 'complete', access: 'own', writes: true },
   removeFdeEngineer: { method: 'DELETE', path: '/api/v1/fde/engagements/:engagementId/engineer', keyed: false, session: 'complete', access: { permission: 'fde.engage' }, writes: true },
@@ -1239,6 +1241,7 @@ export interface Routes {
   createConnector: typeof m9.createConnector;
   createCron: typeof m26.createCron;
   createDataSiloDatabase: typeof m11.createDataSiloDatabaseRoute;
+  createDataSiloFunction: typeof m11.createDataSiloFunctionRoute;
   createFieldPolicy: typeof m3.createFieldPolicy;
   createFolder: typeof m14.createFolder;
   createFunctionEval: typeof m40.createFunctionEval;
@@ -1827,6 +1830,7 @@ export interface Routes {
   removeAllowlistEntry: typeof m2.removeAllowlistEntry;
   removeAskCheck: typeof m4.removeAskCheck;
   removeCaptureType: typeof m31.removeCaptureType;
+  removeDataSiloFunction: typeof m11.removeDataSiloFunctionRoute;
   removeDomain: typeof m33.removeOrganisationDomain;
   removeFavourite: typeof m40.removeFavourite;
   removeFdeEngineer: typeof m13.removeFdeEngineer;

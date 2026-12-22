@@ -1042,17 +1042,59 @@ Probed as an ordinary engine user, then tested through the SQL page.
 **Does not, and what people are told:**
 - **`PIVOT` and `UNPIVOT`** are not the engine's. Refused, saying to write conditional sums or a union. Decision
   D-14.
-- **`UPDATE` and `MERGE` into a table without a unique key**, which includes tables a load made: refused, saying to
-  delete and insert or make the table with a unique key. Decision D-13.
+- **`UPDATE` and `MERGE` into a table without a unique key:** refused, saying to delete and insert, or make the table
+  with a unique key. That can be done in SQL, or by loading a file into a new table and choosing the columns that
+  identify a row (D-13, built below).
 - **`ST_BUFFER` and `ST_ASGEOJSON`** do not exist: "the Data Silo has no function by that name", with the engine's
   words.
-- **People's own functions** need the engine's administrator, and are refused as a statement kind. Decision D-15.
+- **People's own functions** need the engine's administrator. In SQL they are refused, pointing to the database's
+  Functions on the page, where Silo makes alias functions (D-15, built below).
 - **A recursive CTE with untyped literals** fails on type: cast them.
 
 **Checks:**
 - **On the engine** (`tests/services/dataSiloSql.test.ts`, 11 of 11): each item above that works, and each
   refusal's code and words, through the SQL page.
 - **The plain words** (`dataSiloSqlRules.test.ts`): 14 of 14.
+
+**Built 22 December 2026 (Tommy's decisions D-13 and D-15):**
+- **A row's key from a load (D-13).** When a load makes a new table, the person may tick the columns that identify a
+  row. The table is made with them as its unique key, merge-on-write.
+  - The engine requires the key's columns first, in their order. Text among them is written as `VARCHAR(65533)`,
+    because the engine keys on neither `STRING`, floating point nor JSON (checked on 4.2.0). The dialog offers only the
+    types a key may hold, and says why for the rest.
+  - A row whose key is already there replaces it, so the table can be updated and merged into.
+  - A table that exists keeps the key it was made with.
+- **Alias functions (D-15).**
+  - **Who:** whoever may write a database makes one from the page: a name, up to ten typed parameters, and a body.
+    Whoever may read the database calls it in SQL.
+  - **How:** the engine makes functions only for its administrator, so Silo makes it. The person's body never reaches
+    the engine as text. The warehouse generator's `aliasExpression` reads it into tokens and writes it again through the
+    SQL builder, from new token kinds only:
+    - a closed list of expression words;
+    - function names of letters, digits and underscores;
+    - numbers;
+    - quoted text, escaped by the dialect's rule.
+
+    Brackets and commas are written as they are, and every other word is spaced, so two minus signs never form a
+    comment.
+  - **What a body may hold (measured):** one call of the engine's functions at the top, such as `round(x * 1.2, 2)`
+    or `if(x > 1, 'big', 'small')`. The engine refuses a bare operator or `CASE` at the top, and any table read.
+  - **What Silo refuses first, in words:**
+    - more than one call;
+    - names with dots;
+    - comments, semicolons and backticks;
+    - words that read;
+    - the AI functions;
+    - unknown words;
+    - backslashes in text (the engine drops them from an alias).
+  - **Once made:** the function is tried once as its maker, and taken away again if it cannot run. An alias named like
+    a built-in does not hide the built-in. A database's functions go with it when it is dropped.
+  - **Tests:**
+    - `aliasExpression.test.ts`;
+    - on the engine, `dataSiloSql.test.ts`: made and called by a reader, refused bodies left nothing behind, text kept
+      exactly, removed;
+    - `dataSiloLoad.test.ts` for keys;
+    - `app/web/tests/dataSilo.test.ts`: a keyed load and a function made from the page.
 
 
 #### 13.6 Compute limits measured, 22 December 2026 (ENG-692)

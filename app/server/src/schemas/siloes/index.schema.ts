@@ -6,6 +6,7 @@ export * from './dataSiloDatabase.schema.ts';
 export * from './dataSiloDatabaseAccess.schema.ts';
 export * from './dataSiloEngineUser.schema.ts';
 export * from './dataSiloExport.schema.ts';
+export * from './dataSiloFunction.schema.ts';
 export * from './dataSiloLoad.schema.ts';
 export * from './dataSiloStatement.schema.ts';
 export * from './dataSiloStatementResult.schema.ts';

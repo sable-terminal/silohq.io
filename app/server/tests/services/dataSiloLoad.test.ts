@@ -210,6 +210,36 @@ describe('files loaded into the organisation\'s own tables (ENG-688)', { skip },
     assert.equal(String((await engine('show create table acme_sales.orders'))[0]!['Create Table']).includes(`"storage_vault_name" = "${warehouse.dataset}"`), true);
   });
 
+  test('columns that identify a row make the new table\'s unique key (ENG-694, D-13): a row with a key already there replaces it, and the table can be updated', async () => {
+    const body = (name: string, text: string, table: { kind: 'new'; name: string } | { kind: 'existing'; name: string }, key?: string[]) => ({
+      databaseId: sales.id, table, source: upload(name, text), format: { format: 'csv' as const, separator: ',' as const, header: true },
+      mapping: [{ source: 'id', target: 'id', ...(table.kind === 'new' ? { type: 'integer' as const } : {}) },
+        { source: 'region', target: 'region', ...(table.kind === 'new' ? { type: 'string' as const } : {}) },
+        { source: 'amount', target: 'amount', ...(table.kind === 'new' ? { type: 'double' as const } : {}) }],
+      ...(key === undefined ? {} : { key }),
+    });
+    // A floating-point column cannot identify a row; a table that exists keeps its own key.
+    await assert.rejects(wb.gateway.call(startDataSiloLoad, { body: body('k.csv', 'id,region,amount\n1,North,1.5\n', { kind: 'new', name: 'keyed' }, ['amount']) }, keyed()),
+      { code: 'data_silo.load_key_type' });
+    await assert.rejects(wb.gateway.call(startDataSiloLoad, { body: body('k.csv', 'id,region,amount\n1,North,1.5\n', { kind: 'existing', name: 'orders' }, ['id']) }, keyed()),
+      { code: 'data_silo.load_key_existing' });
+    const made = await loaded(await wb.gateway.call(startDataSiloLoad, { body: body('k.csv', 'id,region,amount\n1,North,1.5\n2,South,2.5\n', { kind: 'new', name: 'keyed' }, ['region', 'id']) }, keyed()));
+    assert.equal(made.status, 'succeeded', made.failureMessage ?? '');
+    assert.deepEqual(made.key, ['region', 'id']);
+    const text = String((await engine('show create table acme_sales.keyed'))[0]!['Create Table']);
+    assert.match(text, /UNIQUE KEY\(`region`, `id`\)/);
+    assert.match(text, /\(\s*`region` varchar\(65533\) NULL,\s*`id` bigint NULL,\s*`amount` double NULL/, 'its key first, in order; text in a key as VARCHAR');
+    // A row whose key is already there replaces it.
+    const again = await loaded(await wb.gateway.call(startDataSiloLoad, { body: body('k2.csv', 'id,region,amount\n1,North,9.5\n', { kind: 'existing', name: 'keyed' }) }, keyed()));
+    assert.equal(again.status, 'succeeded', again.failureMessage ?? '');
+    const rows = async () => (await engine('select region, id, amount from acme_sales.keyed order by id')).map((r) => [r['region'], Number(r['id']), Number(r['amount'])]);
+    assert.deepEqual(await rows(), [['North', 1, 9.5], ['South', 2, 2.5]]);
+    // And it can be updated, as a table without a key cannot.
+    await engine('update acme_sales.keyed set amount = 3.5 where id = 2');
+    assert.deepEqual(await rows(), [['North', 1, 9.5], ['South', 2, 3.5]]);
+    await assert.rejects(engine('update acme_sales.orders set amount = 1 where id = 1'));
+  });
+
   test('a row that does not fit stops the load, nothing lands, and why is kept; allowed a share, the rest lands', async () => {
     const bad = upload('more.csv', 'id,region,amount\n4,East,7.00\n5,West,abc\n6,East,1.25\n');
     const body = { databaseId: sales.id, table: { kind: 'existing' as const, name: 'orders' }, source: bad, format: { format: 'csv' as const, separator: ',' as const, header: true },

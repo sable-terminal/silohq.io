@@ -152,3 +152,7 @@ export function firstWord(statement: string): string {
 /** The statement as the bounds read it: comments and backticks taken out. */
 export const forBounds = (statement: string): string => readScript(statement).uncommented.replaceAll('`', '');
 
+/** A statement that makes or drops a function (ENG-694, D-15): those are made by Silo from the page, never in SQL. */
+export const makesFunction = (statement: string): boolean =>
+  /^\s*(create|drop)\s+(or\s+replace\s+)?(global\s+)?(alias\s+)?(tables\s+)?(aggregate\s+)?function\b/i.test(forBounds(statement));
+

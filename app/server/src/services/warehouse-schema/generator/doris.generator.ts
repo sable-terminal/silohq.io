@@ -662,6 +662,39 @@ export function listOwnMaterializedViews(database: string): DorisStatement {
   return statement(sql`select Name, State, RefreshState, RefreshInfo from mv_infos(${literal('database')} = ${literal(database)})`);
 }
 
+/** The types an alias function's parameters may have (ENG-694, D-15), as the load's columns are named. */
+export type FunctionParameterType = 'string' | 'integer' | 'decimal' | 'double' | 'boolean' | 'date' | 'timestamp';
+const PARAMETER_TYPE_SQL: Record<FunctionParameterType, SqlFragment> = {
+  string: sql`VARCHAR(65533)`, integer: sql`BIGINT`, decimal: sql`DECIMAL(38, 9)`, double: sql`DOUBLE`, boolean: sql`BOOLEAN`, date: sql`DATE`, timestamp: sql`DATETIME(6)`,
+};
+
+/**
+ * An alias function in one of the organisation's own databases, made for a person by the administrator (ENG-694, D-15:
+ * the engine makes functions only for its administrator). Its body is the fragment aliasExpression.generator.ts read
+ * from the person's text, written again from tokens.
+ */
+export function createAliasFunction(database: string, name: string, parameters: readonly { name: string; type: FunctionParameterType }[], body: SqlFragment): DorisStatement {
+  const types = sql.join(parameters.map((p) => PARAMETER_TYPE_SQL[p.type]), sql`, `);
+  const names = sql.join(parameters.map((p) => sql`${ident(p.name)}`), sql`, `);
+  return statement(sql`create alias function ${ident(database, name)}(${types}) with parameter(${names}) as ${body}`);
+}
+
+/** An alias function gone, by its name and its parameters' types. */
+export function dropAliasFunction(database: string, name: string, types: readonly FunctionParameterType[]): DorisStatement {
+  return statement(sql`drop function ${ident(database, name)}(${sql.join(types.map((t) => PARAMETER_TYPE_SQL[t]), sql`, `)})`);
+}
+
+/** A database's functions with their signatures and bodies, as the user asking may see them. */
+export function listOwnFunctions(database: string): DorisStatement {
+  return statement(sql`show full functions from ${ident(database)}`);
+}
+
+/** A function called once with nulls of its parameters' types: how a new one is tried, as the person who made it. */
+export function tryFunction(database: string, name: string, types: readonly FunctionParameterType[]): DorisStatement {
+  const args = sql.join(types.map((t) => sql`cast(null as ${PARAMETER_TYPE_SQL[t]})`), sql`, `);
+  return statement(sql`select ${ident(database, name)}(${args}) as ${ident('tried')}`);
+}
+
 /** Every row of a table, for an export (ENG-703): its names quoted, no values. */
 export function exportRows(database: string, name: string): DorisStatement {
   return statement(sql`select * from ${ident(database, name)}`);
@@ -712,13 +745,29 @@ const LOADED_TYPE_SQL: Record<LoadedType, SqlFragment> = {
   date: sql`DATE`, timestamp: sql`DATETIME(6)`, json: sql`JSON`,
 };
 
+/** Types a unique key may hold (checked on 4.2.0): not floating point, not JSON; text as VARCHAR, not STRING. */
+export const KEYABLE_TYPES: ReadonlySet<LoadedType> = new Set(['string', 'integer', 'decimal', 'boolean', 'date', 'timestamp']);
+
 /**
- * A table made by a load, from its file's columns: every column nullable, no key (any first column may be text), rows
- * spread at random. It keeps its tables in its database's vault, as every table there does.
+ * A table made by a load, from its file's columns: every column nullable, rows spread at random, kept in its database's
+ * vault as every table there is. Without key columns it has no key (any first column may be text). With them (ENG-694,
+ * D-13), they are its unique key, first and in their order as the engine requires, text among them as VARCHAR: rows are
+ * spread by the key, and a row whose key is already there replaces it, so the table can be updated and merged into.
  */
-export function createLoadedTable(database: string, name: string, columns: readonly { name: string; type: LoadedType }[]): DorisStatement {
-  const defs = sql.join(columns.map((c) => sql`${ident(c.name)} ${LOADED_TYPE_SQL[c.type]} NULL`), sql`, `);
-  return statement(sql`create table ${ident(database, name)} (${defs}) distributed by random buckets auto properties (${literal('enable_duplicate_without_keys_by_default')} = ${literal('true')})`);
+export function createLoadedTable(database: string, name: string, columns: readonly { name: string; type: LoadedType }[], key: readonly string[] = []): DorisStatement {
+  if (key.length === 0) {
+    const defs = sql.join(columns.map((c) => sql`${ident(c.name)} ${LOADED_TYPE_SQL[c.type]} NULL`), sql`, `);
+    return statement(sql`create table ${ident(database, name)} (${defs}) distributed by random buckets auto properties (${literal('enable_duplicate_without_keys_by_default')} = ${literal('true')})`);
+  }
+  const keyed = key.map((k) => columns.find((c) => c.name === k)!);
+  if (keyed.some((c) => c === undefined || !KEYABLE_TYPES.has(c.type))) throw new TypeError('a key column must be one of the table\'s, of a type a key may hold');
+  const rest = columns.filter((c) => !key.includes(c.name));
+  const defs = sql.join([
+    ...keyed.map((c) => sql`${ident(c.name)} ${c.type === 'string' ? sql`VARCHAR(65533)` : LOADED_TYPE_SQL[c.type]} NULL`),
+    ...rest.map((c) => sql`${ident(c.name)} ${LOADED_TYPE_SQL[c.type]} NULL`),
+  ], sql`, `);
+  const names = sql.join(key.map((k) => sql`${ident(k)}`), sql`, `);
+  return statement(sql`create table ${ident(database, name)} (${defs}) unique key(${names}) distributed by hash(${names}) buckets auto properties (${literal('enable_unique_key_merge_on_write')} = ${literal('true')})`);
 }
 
 /**

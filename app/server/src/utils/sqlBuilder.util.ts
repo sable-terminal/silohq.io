@@ -12,6 +12,10 @@
 // - a setting an engine takes only as quoted text, where it binds nothing (a property of a table,
 //   database or storage vault in DDL; the Data Silo, ENG-672), is a literal: letters, digits and
 //   . _ : / + = @ - % only, so it can never close its quotes or start another clause.
+// - an expression a person wrote for an alias function in the Data Silo (ENG-694, D-13/D-15) reaches the engine only
+//   as tokens read from it (services/warehouse-schema/generator/aliasExpression.generator.ts) and written again here: a word of an expression from a closed
+//   list (expressionWord), a function's name made only of letters, digits and underscores (functionName), a number
+//   (numberText) and quoted text escaped by the dialect's own rule (textConstant), so the person's text itself never does.
 // There is no raw-text escape hatch.
 
 export const DIALECTS = ['postgres', 'sqlserver', 'oracle', 'mysql', 'snowflake', 'bigquery', 'databricks'] as const;
@@ -76,7 +80,7 @@ export interface Literal {
   readonly [LITERAL]: string;
 }
 
-type Token = { text: string } | { value: unknown } | { identifier: readonly string[] } | { fragment: SqlFragment } | { literal: string };
+type Token = { text: string } | { value: unknown } | { identifier: readonly string[] } | { fragment: SqlFragment } | { literal: string } | { quoted: string };
 
 export class SqlFragment {
   readonly tokens: readonly Token[];
@@ -92,6 +96,8 @@ function tokenOf(value: unknown): Token {
   if (typeof value === 'object' && value !== null && IDENTIFIER in value) return { identifier: (value as Identifier)[IDENTIFIER] };
   if (typeof value === 'object' && value !== null && KEYWORD in value) return { text: (value as Keyword)[KEYWORD] };
   if (typeof value === 'object' && value !== null && LITERAL in value) return { literal: (value as Literal)[LITERAL] };
+  if (typeof value === 'object' && value !== null && WORD in value) return { text: (value as Word)[WORD] };
+  if (typeof value === 'object' && value !== null && QUOTED in value) return { quoted: (value as Quoted)[QUOTED] };
   return { value };
 }
 
@@ -147,6 +153,53 @@ export function keyword(word: SqlKeyword): Keyword {
   return { [KEYWORD]: word };
 }
 
+// ----------------------------------------------------------------------------- an alias function's expression (ENG-694)
+
+/** The words an alias function's expression may hold besides its parameters and function calls: operators, CAST's AS and types. */
+export const EXPRESSION_WORDS = [
+  '(', ')', ',', '+', '-', '*', '/', '%', '=', '<>', '!=', '<', '<=', '>', '>=',
+  'and', 'or', 'not', 'is', 'null', 'true', 'false', 'between', 'in', 'like', 'div', 'mod', 'as',
+  'tinyint', 'smallint', 'int', 'integer', 'bigint', 'largeint', 'decimal', 'double', 'float', 'char', 'varchar', 'string', 'date', 'datetime', 'boolean',
+] as const;
+export type ExpressionWord = (typeof EXPRESSION_WORDS)[number];
+
+const WORD = Symbol('word');
+const QUOTED = Symbol('quoted');
+
+export interface Word {
+  readonly [WORD]: string;
+}
+
+export interface Quoted {
+  readonly [QUOTED]: string;
+}
+
+/** A word of an expression, from EXPRESSION_WORDS only, written as it is. */
+export function expressionWord(word: ExpressionWord): Word {
+  if (!(EXPRESSION_WORDS as readonly string[]).includes(word)) throw new TypeError('not a word of an expression');
+  // Brackets and commas as they are, so a call reads name(...); every other word spaced, so two operators can never
+  // meet as a comment (- - never becomes --).
+  return { [WORD]: word === '(' || word === ')' || word === ',' ? word : ` ${word} ` };
+}
+
+/** A function's name in an expression: letters, digits and underscores, starting with a letter or underscore, written as it is. */
+export function functionName(name: string): Word {
+  if (typeof name !== 'string' || !/^[A-Za-z_][A-Za-z0-9_]{0,63}$/.test(name)) throw new TypeError('a function name holds only letters, digits and underscores');
+  return { [WORD]: name };
+}
+
+/** A number in an expression: digits, a decimal point and an exponent only, written as it is. */
+export function numberText(text: string): Word {
+  if (typeof text !== 'string' || !/^\d{1,38}(\.\d{1,38})?([eE][+-]?\d{1,3})?$/.test(text)) throw new TypeError('not a number');
+  return { [WORD]: text };
+}
+
+/** Text in an expression, where the engine binds nothing (a function's body): quoted and escaped by the dialect's own rule. */
+export function textConstant(value: string): Quoted {
+  if (typeof value !== 'string' || value.includes('\u0000') || value.length > 4_000) throw new TypeError('text in an expression is at most 4,000 characters, without NUL');
+  return { [QUOTED]: value };
+}
+
 export interface RenderedSql {
   text: string;
   /** In placeholder order. Named dialects (sqlserver, bigquery, databricks) name value i as p<i+1>. */
@@ -160,6 +213,11 @@ export function render(fragment: SqlFragment, dialect: Dialect): RenderedSql {
     if ('text' in token) return token.text;
     if ('fragment' in token) return walk(token.fragment);
     if ('literal' in token) return `'${token.literal}'`;
+    if ('quoted' in token) {
+      // MySQL's rule, which the Data Silo's engine follows: a backslash escapes, and a quote is doubled.
+      if (dialect !== 'mysql') throw new TypeError(`quoted text is written only for mysql, not ${dialect}`);
+      return `'${token.quoted.replaceAll('\\', '\\\\').replaceAll("'", "''")}'`;
+    }
     if ('identifier' in token) {
       return token.identifier.map((part) => {
         if (Buffer.byteLength(part, 'utf8') > rules.maxIdentifierBytes) {

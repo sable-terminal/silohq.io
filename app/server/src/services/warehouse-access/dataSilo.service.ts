@@ -28,11 +28,11 @@ import { inTransaction, type Queryable, type RequestContext } from '../../infra/
 import type { DataSiloDatabase, DataSiloDatabaseAccess, DataSiloStatement, WarehouseProject } from '../../models/siloes/index.model.ts';
 import { organisationRepo } from '../../repos/iam/index.repo.ts';
 import {
-  dataSiloDatabaseAccessRepo, dataSiloDatabaseRepo, dataSiloEngineUserRepo, dataSiloStatementResultRepo, dataSiloStatementRepo, warehouseProjectRepo,
+  dataSiloDatabaseAccessRepo, dataSiloFunctionRepo, dataSiloDatabaseRepo, dataSiloEngineUserRepo, dataSiloStatementResultRepo, dataSiloStatementRepo, warehouseProjectRepo,
 } from '../../repos/siloes/index.repo.ts';
 import { AppError, isAppError } from '../../utils/errors.util.ts';
 import { uuidv7 } from '../../utils/id.util.ts';
-import { CLUSTER_VIEW, firstWord, forBounds, INLINE_STORAGE, makesView, OUTSIDE_REACH, readScript, SESSION_HINT, statementKind } from '../../utils/sqlScript.util.ts';
+import { CLUSTER_VIEW, firstWord, forBounds, INLINE_STORAGE, makesFunction, makesView, OUTSIDE_REACH, readScript, SESSION_HINT, statementKind } from '../../utils/sqlScript.util.ts';
 import { cancelMyJob, enqueueJob, type JobHandler, type JobRun } from '../jobs/jobs.service.ts';
 import { placeOf } from '../warehouse-schema/store.service.ts';
 import {
@@ -45,6 +45,7 @@ import { ensurePersonBounds, removeOrganisationAccess } from '../warehouse-schem
 import { dataSiloOf, recordEvent } from '../warehouse-schema/warehouse.service.ts';
 import type { AccessDeps } from './access.service.ts';
 import { mustHaveCompute, recordComputeUsed } from './dataSiloCompute.service.ts';
+import { listFunctions } from './dataSiloFunctions.service.ts';
 
 type Context = Pick<HandlerContext, 'request' | 'correlationId'>;
 
@@ -196,7 +197,9 @@ export async function readDatabase(deps: AccessDeps, ctx: Context, databaseId: s
       };
     });
   }
-  return { database: databaseView(database, level), tables, access: access.map(accessView) };
+  // D-15: its alias functions, for those who may read it.
+  const functions = level === null ? [] : await listFunctions(deps, ctx, databaseId);
+  return { database: databaseView(database, level), tables, functions, access: access.map(accessView) };
 }
 
 /** A database as its maker's retried request sees it: keyed creates answer with what they made, as it stands. */
@@ -306,6 +309,8 @@ export async function dropOwnDatabase(deps: AccessDeps, ctx: Context, databaseId
   const at = new Date().toISOString();
   const { row, project, remaining } = await inTransaction(pool, ctx.request, async (db) => {
     const row = (await dataSiloDatabaseRepo.update(db, database.id, { status: 'dropped', droppedBy: membershipId, droppedAt: at }))!;
+    // ENG-694 (D-15): its functions go with it.
+    await dataSiloFunctionRepo.markDatabaseDropped(db, database.id, membershipId);
     for (const a of await dataSiloDatabaseAccessRepo.listLive(db, database.id)) {
       await dataSiloDatabaseAccessRepo.update(db, a.id, { revokedBy: membershipId, revokedAt: at });
     }
@@ -463,6 +468,12 @@ export function mustBeOneStatement(sql: string): void {
   }
   // ENG-696: only the kinds of statement Silo runs for a person, and nothing that reaches outside the organisation's
   // databases, read with comments and backticks taken out. The engine's rule refuses the query forms again.
+  // D-15: functions are made by Silo, from the database's Functions on this page.
+  if (makesFunction(sql)) {
+    throw new AppError('validation', 'functions are made from the database\'s Functions, below its tables: Silo makes them for you from one expression, such as round(x * 1.2, 2)', {
+      code: 'data_silo.function_from_page',
+    });
+  }
   if (statementKind(sql) === undefined) {
     throw new AppError('validation', `SQL here runs queries and changes to your organisation's own tables (queries, inserts, new tables and the like): '${firstWord(sql)}' is not one of them`, {
       code: 'data_silo.statement_kind',
@@ -794,7 +805,7 @@ export function outcomeOf(outcome: AuthoredOutcome, timeoutSeconds: number): Fin
   if (/can't cast|cannot cast|can not cast/i.test(m)) return failed('data_silo.sql.invalid_value', 'A value could not be read as its column\'s type, so nothing was changed.');
   // ENG-694: what the engine does not have, in words that say what to write instead.
   if (/only support MOW unique key|only unique table could be updated/i.test(m)) {
-    return failed('data_silo.sql.unique_key_only', 'Only a table with a unique key can be updated or merged into: delete and insert the rows, or make the table with a unique key.');
+    return failed('data_silo.sql.unique_key_only', 'Only a table with a unique key can be updated or merged into: delete and insert the rows, or make the table with a unique key (in SQL with unique key(…), or by loading a file into a new table and choosing the columns that identify a row).');
   }
   if (/can ?not found function/i.test(m)) return failed('data_silo.sql.no_function', 'The Data Silo has no function by that name.');
   // The parser's own complaint first: it lists the words it expected, privileges' names among them.

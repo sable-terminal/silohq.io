@@ -32,6 +32,7 @@ import { usePageContext } from '../../shell/context.shell.tsx';
 import { formatNumber, plural } from '../../utils/format.util.ts';
 import { splitStatements } from '../../utils/sqlScript.util.ts';
 import { ExportButton, Exports } from './dataSiloExport.view.tsx';
+import { Functions } from './dataSiloFunctions.view.tsx';
 import { LoadButton, Loads } from './dataSiloLoad.view.tsx';
 import styles from './siloes.view.module.css';
 
@@ -255,20 +256,23 @@ function RefreshWords({ refresh }: { refresh: Refresh }) {
 function Tables({ database }: { database: Database }) {
   const read = useQuery('readDataSiloDatabase', { params: { databaseId: database.id } });
   return (
-    <Section title="Tables" description="In the chosen database, as your access shows them."
-      actions={<>{database.myAccess === 'write' ? <LoadButton databaseId={database.id} databaseName={database.name} /> : null}{database.myAccess !== null ? <ExportButton databaseId={database.id} /> : null}</>}>
-      <QueryView query={read} what="the tables" isEmpty={(d) => d.tables.length === 0}
-        empty={<EmptyNote>No tables yet. Load a file, or make one with create table.</EmptyNote>}>
-        {(d) => (
-          <DataTable label="Tables" dense rows={d.tables} rowKey={(t) => t.name} columns={[
-            { id: 'name', header: 'Table', primary: true, cell: (t) => <span className={styles.mono}>{t.name}</span> },
-            { id: 'kind', header: 'Kind', width: 'sm', cell: (t) => KIND[t.kind] },
-            { id: 'columns', header: 'Columns', cell: (t) => <span className={styles.mono}>{t.columns.map((c) => `${c.name} ${c.type}`).join(', ')}</span> },
-            { id: 'refresh', header: 'Kept up to date', cell: (t) => (t.refresh === null ? null : <RefreshWords refresh={t.refresh} />) },
-          ]} />
-        )}
-      </QueryView>
-    </Section>
+    <>
+      <Section title="Tables" description="In the chosen database, as your access shows them."
+        actions={<>{database.myAccess === 'write' ? <LoadButton databaseId={database.id} databaseName={database.name} /> : null}{database.myAccess !== null ? <ExportButton databaseId={database.id} /> : null}</>}>
+        <QueryView query={read} what="the tables" isEmpty={(d) => d.tables.length === 0}
+          empty={<EmptyNote>No tables yet. Load a file, or make one with create table.</EmptyNote>}>
+          {(d) => (
+            <DataTable label="Tables" dense rows={d.tables} rowKey={(t) => t.name} columns={[
+              { id: 'name', header: 'Table', primary: true, cell: (t) => <span className={styles.mono}>{t.name}</span> },
+              { id: 'kind', header: 'Kind', width: 'sm', cell: (t) => KIND[t.kind] },
+              { id: 'columns', header: 'Columns', cell: (t) => <span className={styles.mono}>{t.columns.map((c) => `${c.name} ${c.type}`).join(', ')}</span> },
+              { id: 'refresh', header: 'Kept up to date', cell: (t) => (t.refresh === null ? null : <RefreshWords refresh={t.refresh} />) },
+            ]} />
+          )}
+        </QueryView>
+      </Section>
+      {read.data !== undefined ? <Functions detail={read.data} /> : null}
+    </>
   );
 }
 

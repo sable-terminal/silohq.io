@@ -34,7 +34,7 @@ import { AppError, isAppError } from '../../utils/errors.util.ts';
 import { uuidv7 } from '../../utils/id.util.ts';
 import { cancelMyJob, enqueueJob, type JobHandler, type JobRun } from '../jobs/jobs.service.ts';
 import {
-  createLoadedTable, createLoadStage, dropOwnTable, insertFromStage, listOwnColumns, listOwnTables, type LoadedType,
+  createLoadedTable, createLoadStage, dropOwnTable, insertFromStage, KEYABLE_TYPES, listOwnColumns, listOwnTables, type LoadedType,
 } from '../warehouse-schema/generator/doris.generator.ts';
 import { dataSiloOf, recordEvent } from '../warehouse-schema/warehouse.service.ts';
 import type { AccessDeps } from './access.service.ts';
@@ -299,10 +299,36 @@ export interface StartInput {
   format: LoadFormat;
   mapping: { source: string; target: string; type?: LoadedType | undefined }[];
   maxRejectedPercent?: number | undefined;
+  /** A new table's columns that identify a row (ENG-694, D-13): its unique key. */
+  key?: string[] | undefined;
+}
+
+/**
+ * The columns that identify a row of a new table (ENG-694, D-13), as the person chose them: each a column of the new
+ * table, once, of a type the engine can key on. Refused in plain words otherwise.
+ */
+export function mustBeKey(input: Pick<StartInput, 'table' | 'mapping' | 'key'>): string[] {
+  const key = input.key ?? [];
+  if (key.length === 0) return [];
+  if (input.table.kind !== 'new') {
+    throw new AppError('validation', 'columns that identify a row are chosen when a load makes a new table: a table that exists keeps the key it was made with', { code: 'data_silo.load_key_existing' });
+  }
+  const seen = new Set<string>();
+  for (const k of key) {
+    const m = input.mapping.find((x) => x.target === k);
+    if (m === undefined) throw new AppError('validation', `${k} is not one of the new table's columns`, { code: 'data_silo.load_key' });
+    if (seen.has(k)) throw new AppError('validation', `${k} is chosen twice to identify a row`, { code: 'data_silo.load_key' });
+    if (!KEYABLE_TYPES.has(m.type ?? 'string')) {
+      throw new AppError('validation', `${k} is ${m.type === 'json' ? 'JSON' : 'a floating-point number'}, which cannot identify a row: choose other columns, or make it a decimal`, { code: 'data_silo.load_key_type' });
+    }
+    seen.add(k);
+  }
+  return key;
 }
 
 export async function startLoad(deps: AccessDeps, ctx: Context, input: StartInput): Promise<DataSiloLoadView> {
   const membershipId = person(ctx);
+  const key = mustBeKey(input);
   const { project, database } = await writable(deps, ctx, membershipId, input.databaseId);
   // D-16: none once the organisation's compute allowance is used.
   await inTransaction(deps.databases.pool('control'), ctx.request, (db) => mustHaveCompute(deps, db), { readOnly: true });
@@ -354,7 +380,7 @@ export async function startLoad(deps: AccessDeps, ctx: Context, input: StartInpu
       format: input.format.format, options: { ...input.format } as never,
       // CSV is read by position: each source named by its column's place in the file.
       mapping: input.mapping.map((m) => ({ source: m.source, position: names.indexOf(m.source) + 1, target: m.target, ...(m.type === undefined ? {} : { type: m.type }) })) as never,
-      maxRejectedPercent: input.maxRejectedPercent ?? 0, backgroundJobId: job.id,
+      maxRejectedPercent: input.maxRejectedPercent ?? 0, keyColumns: key, backgroundJobId: job.id,
     });
     await recordEvent(db, ctx.request, ctx.correlationId, {
       event: 'data_silo_load_started', resource: { type: 'data_silo_load', id },
@@ -370,7 +396,7 @@ export async function startLoad(deps: AccessDeps, ctx: Context, input: StartInpu
 export const loadView = (l: DataSiloLoad): DataSiloLoadView => ({
   id: l.id, databaseId: l.databaseId, table: l.tableName, newTable: l.newTable,
   source: { kind: l.sourceKind as DataSiloLoadView['source']['kind'], name: l.sourcePath, fileId: l.fileId, connectionId: l.connectionId },
-  format: l.format as DataSiloLoadView['format'], maxRejectedPercent: l.maxRejectedPercent, status: l.status as DataSiloLoadView['status'], jobId: l.backgroundJobId,
+  format: l.format as DataSiloLoadView['format'], key: l.keyColumns, maxRejectedPercent: l.maxRejectedPercent, status: l.status as DataSiloLoadView['status'], jobId: l.backgroundJobId,
   filesTotal: l.filesTotal, filesLoaded: l.filesLoaded, rowsLoaded: l.rowsLoaded === null ? null : Number(l.rowsLoaded),
   rowsRejected: l.rowsRejected === null ? null : Number(l.rowsRejected), reasons: (l.reasons as string[]) ?? [],
   failureCode: l.failureCode, failureMessage: l.failureMessage, queuedAt: l.queuedAt, startedAt: l.startedAt, finishedAt: l.finishedAt,
@@ -489,7 +515,7 @@ async function runLoad(deps: AccessDeps, run: JobRun) {
   let staged = false;
   try {
     if (load.newTable) {
-      await engine.runAs(who, [createLoadedTable(db, load.tableName, mapping.map((m) => ({ name: m.target, type: m.type ?? 'string' })))]);
+      await engine.runAs(who, [createLoadedTable(db, load.tableName, mapping.map((m) => ({ name: m.target, type: m.type ?? 'string' })), load.keyColumns)]);
       madeTable = true;
     }
     // Each filled column staged under the name the load reads it by: s_<n> for CSV and JSON, the file's own for Parquet.

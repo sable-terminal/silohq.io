@@ -21,7 +21,7 @@ import { createWarehouse, getWarehouse, type WarehouseView } from '../../src/con
 import mysql from 'mysql2/promise';
 import { createDorisAdapter, derivedPassword, type DorisAdapter } from '../../src/infra/doris.infra.ts';
 import { personUserOf, refreshGroupOf } from '../../src/services/warehouse-access/dataSilo.service.ts';
-import { setDataSiloOwnGroup } from '../../src/contracts/warehouse/dataSilo.contract.ts';
+import { createDataSiloFunction, removeDataSiloFunction, setDataSiloOwnGroup } from '../../src/contracts/warehouse/dataSilo.contract.ts';
 import { billableBytes } from '../../src/services/warehouse-schema/dataSiloStore.service.ts';
 import { createSiloesCaptureService } from '../../src/routes/siloes-capture/index.route.ts';
 import { createActionsService } from '../../src/routes/actions/index.route.ts';
@@ -453,9 +453,45 @@ describe('the organisation\'s own databases in its Data Silo, and SQL in them (E
     assert.match(await refused(`select * from (select region, quarter, amount from surface) pivot (sum(amount) for quarter in ('Q1', 'Q2'))`, 'data_silo.sql.pivot'), /sum\(case when/);
     assert.match(await refused(`update orders set amount = 1 where id = 1`, 'data_silo.sql.unique_key_only'), /unique key/);
     await refused(`select st_buffer(st_point(0, 0), 1)`, 'data_silo.sql.no_function');
+    // D-15: made from the page, by Silo, never in SQL.
     await assert.rejects(wb.gateway.call(runDataSiloStatement, { body: { sql: 'create function f(int) returns int properties ("type" = "PYTHON_UDF")', databaseId: sales.id } }, keyed()),
-      { code: 'data_silo.statement_kind' });
+      { code: 'data_silo.function_from_page' });
     await ok('drop table surface');
+  });
+
+  test('alias functions (ENG-694, D-15): made by Silo for a person who may write, from a body it reads again; called by whoever may read', async () => {
+    const make = (body: string, name = 'add_tax', who: Signed = wb.root) => wb.gateway.call(createDataSiloFunction, {
+      params: { databaseId: sales.id }, body: { name, parameters: [{ name: 'x', type: 'decimal' }], body },
+    }, wb.cell.as(who));
+    const made = await make('round(x * 1.2, 2)');
+    assert.deepEqual([made.name, made.parameters, made.body], ['add_tax', [{ name: 'x', type: 'decimal' }], 'round(x * 1.2, 2)']);
+    // Read access calls it, and sees it with its body; it cannot make one.
+    const called = await run(member, 'select add_tax(10.00) as taxed');
+    assert.equal(called.statement.status, 'succeeded', called.statement.failureMessage ?? '');
+    assert.equal(called.result!.rows[0]![0], '12.00');
+    const detail = await wb.gateway.call(readDataSiloDatabase, { params: { databaseId: sales.id } }, wb.cell.as(member));
+    assert.deepEqual(detail.functions.map((f) => [f.name, f.body]), [['add_tax', 'round(x * 1.2, 2)']]);
+    await assert.rejects(make('abs(x)', 'mine', member), { code: 'data_silo.function_write_denied' });
+    // Refused in words: before the engine, and by it.
+    await assert.rejects(make('x + 1000', 'plus'), { code: 'data_silo.function_body' });
+    await assert.rejects(make('abs((select max(amount) from orders))', 'peek'), { code: 'data_silo.function_body' });
+    await assert.rejects(make(`abs(x); drop database ${sales.engineName}`, 'bad'), { code: 'data_silo.function_body' });
+    await assert.rejects(make('no_such_function(x)', 'unknown'), { code: 'data_silo.function_refused' });
+    await assert.rejects(make('abs(x)'), { code: 'data_silo.function_exists' });
+    assert.deepEqual((await engine(`show functions from ${sales.engineName}`)).map((r) => Object.values(r)[0]), ['add_tax'], 'nothing refused was left behind');
+    // Quoted text reaches the engine exactly.
+    const quoted = await wb.gateway.call(createDataSiloFunction, {
+      params: { databaseId: sales.id }, body: { name: 'label', parameters: [{ name: 'r', type: 'string' }], body: `concat(r, ' it''s "ok"')` },
+    }, wb.cell.as(wb.root));
+    assert.equal((await run(wb.root, "select label('a') as l")).result!.rows[0]![0], 'a it\'s "ok"');
+    await assert.rejects(wb.gateway.call(createDataSiloFunction, {
+      params: { databaseId: sales.id }, body: { name: 'slash', parameters: [{ name: 'r', type: 'string' }], body: String.raw`concat(r, '\')` },
+    }, wb.cell.as(wb.root)), { code: 'data_silo.function_body' });
+    // Removed by someone who may write: gone from the engine and the page.
+    await wb.gateway.call(removeDataSiloFunction, { params: { databaseId: sales.id, functionId: made.id } }, wb.cell.as(wb.root));
+    await wb.gateway.call(removeDataSiloFunction, { params: { databaseId: sales.id, functionId: quoted.id } }, wb.cell.as(wb.root));
+    assert.deepEqual(await engine(`show functions from ${sales.engineName}`), []);
+    assert.deepEqual((await wb.gateway.call(readDataSiloDatabase, { params: { databaseId: sales.id } }, wb.cell.as(wb.root))).functions, []);
   });
 
   test('rows stop at the cap and say so; a running statement is cancelled; history is the person\'s own', async () => {

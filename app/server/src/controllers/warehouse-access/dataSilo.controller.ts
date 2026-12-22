@@ -4,6 +4,7 @@ import type {
   cancelDataSiloLoad, cancelDataSiloStatement, createDataSiloDatabase, dropDataSiloDatabase, grantDataSiloAccess, listDataSiloLoads, listDataSiloStatements,
   previewDataSiloLoad, readDataSilo, readDataSiloDatabase, readDataSiloLoad, readDataSiloStatement, revokeDataSiloAccess, runDataSiloStatement, startDataSiloLoad,
   cancelDataSiloExport, downloadDataSiloExport, listDataSiloExports, readDataSiloExport, setDataSiloOwnGroup, startDataSiloExport,
+  createDataSiloFunction, removeDataSiloFunction,
 } from '../../contracts/warehouse/dataSilo.contract.ts';
 import type { RouteHandlers } from '../../infra/http.infra.ts';
 import type { AccessDeps } from '../../services/warehouse-access/access.service.ts';
@@ -11,6 +12,7 @@ import * as dataSilo from '../../services/warehouse-access/dataSilo.service.ts';
 import * as loads from '../../services/warehouse-access/dataSiloLoad.service.ts';
 import * as exports from '../../services/warehouse-access/dataSiloExport.service.ts';
 import * as groups from '../../services/warehouse-access/dataSiloGroups.service.ts';
+import * as functions from '../../services/warehouse-access/dataSiloFunctions.service.ts';
 
 export function dataSiloController(deps: AccessDeps): {
   readDataSilo: RouteHandlers<typeof readDataSilo>;
@@ -34,6 +36,8 @@ export function dataSiloController(deps: AccessDeps): {
   cancelDataSiloExport: RouteHandlers<typeof cancelDataSiloExport>;
   downloadDataSiloExport: RouteHandlers<typeof downloadDataSiloExport>;
   setDataSiloOwnGroup: RouteHandlers<typeof setDataSiloOwnGroup>;
+  createDataSiloFunction: RouteHandlers<typeof createDataSiloFunction>;
+  removeDataSiloFunction: RouteHandlers<typeof removeDataSiloFunction>;
 } {
   return {
     readDataSilo: { handle: (_input, ctx) => dataSilo.readDataSilo(deps, ctx) },
@@ -80,5 +84,8 @@ export function dataSiloController(deps: AccessDeps): {
     downloadDataSiloExport: { handle: (input, ctx) => exports.downloadExport(deps, ctx, input.params.exportId, input.query) },
     // ENG-692 (D-20): staff, from the admin portal.
     setDataSiloOwnGroup: { handle: (input, ctx) => groups.setOwnGroup(deps, ctx, input.body) },
+    // ENG-694 (D-15): alias functions, made by Silo for a person.
+    createDataSiloFunction: { handle: (input, ctx) => functions.makeFunction(deps, ctx, input.params.databaseId, input.body) },
+    removeDataSiloFunction: { handle: (input, ctx) => functions.removeFunction(deps, ctx, input.params.databaseId, input.params.functionId) },
   };
 }
