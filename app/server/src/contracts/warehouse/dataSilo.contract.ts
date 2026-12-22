@@ -57,6 +57,8 @@ export const dataSiloDatabaseView = z.object({
   myAccess: dataSiloAccessLevel.nullable(),
   /** ENG-691 (D-18): a share another organisation made with this one: that organisation's name. Read only. */
   sharedBy: z.string().nullable(),
+  /** ENG-690 (D-11): the engine's own tables, or Iceberg tables in the organisation's Iceberg catalog. */
+  format: z.enum(['engine', 'iceberg']),
 });
 export type DataSiloDatabaseView = z.infer<typeof dataSiloDatabaseView>;
 
@@ -74,6 +76,8 @@ export const dataSiloOverview = z.object({
   canQuery: z.boolean(),
   /** ENG-691 (D-18): whether the reader may share databases with other organisations and accept shares (org.sharing.manage). */
   canShare: z.boolean(),
+  /** ENG-690 (D-11): whether a database may be made as Iceberg tables: the cell has an Iceberg catalog. */
+  iceberg: z.boolean(),
   /** Every active database for a manager; for anyone else, those they have access to. */
   databases: z.array(dataSiloDatabaseView),
 });
@@ -170,7 +174,14 @@ export const readDataSilo = defineContract({
 export const createDataSiloDatabase = defineContract({
   service: 'warehouse-access', name: 'createDataSiloDatabase', method: 'POST', path: '/v1/data-silo/databases',
   callers: ['gateway'], context: 'organisation', idempotency: 'keyed',
-  body: z.strictObject({ name: databaseName, description: z.string().trim().max(500).optional() }),
+  body: z.strictObject({
+    name: databaseName, description: z.string().trim().max(500).optional(),
+    /**
+     * ENG-690 (D-11): how its tables are kept: the engine's own (the default), or Iceberg tables in the organisation's
+     * Iceberg catalog, which can be read as they were at an earlier time and cloned as branches and tags.
+     */
+    format: z.enum(['engine', 'iceberg']).optional(),
+  }),
   response: dataSiloDatabaseView, status: 201,
 });
 

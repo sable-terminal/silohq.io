@@ -57,8 +57,10 @@ describe('values to and from the Data Silo, as BigQuery binds and renders them',
     assert.equal(jsonOf('He said "hi"', 'STRING'), '"He said \\"hi\\""');
   });
   test('the engine\'s guards are constant patterns, each backslash written twice for the engine to unescape once (ENG-675)', () => {
+    // ENG-690 (D-12): the clause only straight after a table named in full in an organisation's Iceberg catalog.
     assert.equal(createGuard('silo_point_in_time').text,
-      'create sql_block_rule `silo_point_in_time` properties ("sql" = "(?i)\\\\bfor\\\\s+(system_)?(time|version)\\\\s+as\\\\s+of\\\\b", "global" = "true", "enable" = "true")');
+      'create sql_block_rule `silo_point_in_time` properties ("sql" = "(?i)(?<!\\\\bice_[a-z0-9_]{1,63}`?\\\\.`?[a-z0-9_]{1,63}`?\\\\.`?[a-z0-9_]{1,63}`?\\\\s{1,8})'
+      + '(?<!\\\\b`ice_[a-z0-9_]{1,63}`?\\\\.`?[a-z0-9_]{1,63}`?\\\\.`?[a-z0-9_]{1,63}`?\\\\s{1,8})\\\\bfor\\\\s+(system_)?(time|version)\\\\s+as\\\\s+of\\\\b", "global" = "true", "enable" = "true")');
     assert.deepEqual(createGuard('silo_ai_functions').values, []);
   });
   test('an organisation user\'s password is derived from the cell\'s secret, never stored, and is a literal the builder accepts (ENG-676)', () => {

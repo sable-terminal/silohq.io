@@ -14,6 +14,7 @@ export interface DataSiloDatabase {
    * dropped.
    */
   engineName: string;
+  format: 'engine' | 'iceberg';
   description: string | null;
   status: 'active' | 'dropped';
   createdBy: string;
@@ -32,6 +33,7 @@ export interface NewDataSiloDatabase {
   warehouseProjectId: string;
   name: string;
   engineName: string;
+  format?: 'engine' | 'iceberg';
   description?: string | null;
   status?: 'active' | 'dropped';
   createdBy: string;
@@ -45,7 +47,8 @@ export interface NewDataSiloDatabase {
 
 /** What a service may change. Keys, frozen columns and timestamps never change. */
 export type DataSiloDatabaseChanges = Partial<Pick<DataSiloDatabase,
-  'description'
+  'format'
+  | 'description'
   | 'status'
   | 'droppedBy'
   | 'droppedAt'>>;
@@ -61,6 +64,7 @@ export const dataSiloDatabaseTable: TableSpec<DataSiloDatabase> = {
     warehouseProjectId: '"warehouse_project_id"',
     name: '"name"',
     engineName: '"engine_name"',
+    format: '"format"',
     description: '"description"',
     status: '"status"',
     createdBy: '"created_by"',
@@ -78,6 +82,7 @@ export const dataSiloDatabaseTable: TableSpec<DataSiloDatabase> = {
     '"warehouse_project_id" as "warehouseProjectId"',
     '"name"',
     '"engine_name" as "engineName"',
+    '"format"',
     '"description"',
     '"status"',
     '"created_by" as "createdBy"',

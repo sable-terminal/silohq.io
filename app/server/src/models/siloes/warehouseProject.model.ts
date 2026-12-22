@@ -27,6 +27,7 @@ export interface WarehouseProject {
   dataSiloVault: string | null;
   dataSiloGroup: string | null;
   dataSiloOwnGroup: boolean;
+  icebergCatalog: string | null;
   /** Last completed provisioning step. */
   provisioningStep:
     | 'none'
@@ -69,6 +70,7 @@ export interface NewWarehouseProject {
   dataSiloVault?: string | null;
   dataSiloGroup?: string | null;
   dataSiloOwnGroup?: boolean;
+  icebergCatalog?: string | null;
   provisioningStep?:
     | 'none'
     | 'project_created'
@@ -97,6 +99,7 @@ export type WarehouseProjectChanges = Partial<Pick<WarehouseProject,
   | 'kmsKeyRef'
   | 'dataSiloGroup'
   | 'dataSiloOwnGroup'
+  | 'icebergCatalog'
   | 'provisioningStep'
   | 'servicePrincipalId'
   | 'status'
@@ -123,6 +126,7 @@ export const warehouseProjectTable: TableSpec<WarehouseProject> = {
     dataSiloVault: '"data_silo_vault"',
     dataSiloGroup: '"data_silo_group"',
     dataSiloOwnGroup: '"data_silo_own_group"',
+    icebergCatalog: '"iceberg_catalog"',
     provisioningStep: '"provisioning_step"',
     servicePrincipalId: '"service_principal_id"',
     status: '"status"',
@@ -148,6 +152,7 @@ export const warehouseProjectTable: TableSpec<WarehouseProject> = {
     '"data_silo_vault" as "dataSiloVault"',
     '"data_silo_group" as "dataSiloGroup"',
     '"data_silo_own_group" as "dataSiloOwnGroup"',
+    '"iceberg_catalog" as "icebergCatalog"',
     '"provisioning_step" as "provisioningStep"',
     '"service_principal_id" as "servicePrincipalId"',
     '"status"',

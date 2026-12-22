@@ -1149,7 +1149,57 @@ recommended for its size; asked which makes the better product, Polaris was reco
 - its image already holds add-ons Silo may use later (OPA and Apache Ranger authorisation, events, OpenLineage,
   federation, non-Iceberg tables);
 - its size is about a tenth of the engine's, even on site.
-D-11 and D-12 are built on it.
+D-11 and D-12 are built on it (next section).
+
+#### Iceberg databases on Polaris, built 22 December 2026 (ENG-690, D-10, D-11, D-12, D-23)
+
+- **The catalog in every cell:**
+  - compose runs Apache Polaris 1.9.1 (`datasilo-catalog`) with its catalog in the cell's Postgres (database `polaris`,
+    schema `polaris_schema`), bootstrapped first by Polaris's admin tool (`datasilo-catalog-init`; run again, it
+    skips);
+  - `npm run datasilo:up` makes the database and schema;
+  - Silo reaches it with `DATA_SILO_CATALOG_URI`, the engine with `DATA_SILO_CATALOG_ENGINE_URI`, signed in as the
+    realm's root (`DATA_SILO_CATALOG_CLIENT_SECRET`);
+  - `DATA_SILO_CATALOG_VEND` says whether the store gives short-lived credentials;
+  - without the catalog, databases are the engine's own only, and the page offers no choice.
+- **Each organisation's catalog**, made on its first Iceberg database:
+  - in Polaris, a catalog over its own prefix (`<cell>/<vault>/iceberg` in the cell's store), allowed to delete a
+    table's files when it is dropped;
+  - a principal and principal role of the same name, holding that catalog's admin role alone. Polaris answers "not
+    found" for any other catalog;
+  - the principal's secret is set by Silo (Polaris's reset) from the cell's key, so it is never stored;
+  - in the engine, a catalog `ice_<prefix>` signed in as that principal: short-lived credentials per table where the
+    store gives them (measured), the vault's keys otherwise. The engine masks the sign-in and the keys.
+- **D-11, chosen per database:**
+  - "New database" offers the engine's own tables (the default) or Iceberg tables;
+  - an Iceberg database is a namespace in the organisation's catalog, named `ice_<prefix>.<name>` in SQL, with the same
+    read and write roles;
+  - statements run in it as in any database. Its tables are listed by Silo, the reader's access to it checked first,
+    since their access covers the whole namespace;
+  - dropping it drops its tables and deletes their files: no Iceberg file was left in the store after the tests;
+  - not yet for Iceberg databases, refused in plain words: loading files, streams, alias functions and sharing.
+- **D-12, point-in-time reads:**
+  - the engine's own guard now accepts FOR TIME AS OF and FOR VERSION AS OF only straight after a table named in full
+    in an organisation's Iceberg catalog (`ice_<prefix>.<database>.<table>`, quoted or not), and refuses them anywhere
+    else;
+  - Silo also reads the engine's analysed plan of a person's statement first, and refuses it when it also reads one of
+    the engine's own tables, which would answer with the present. The analysed plan is used because the final plan
+    leaves out an empty table (found on 4.2.0).
+- **Clones:** a branch is written apart from its table (`INSERT INTO t@branch(name)`), and a tag reads the table as it
+  was (`t@tag(name)`).
+- **Not yet:**
+  - deleting rows of an Iceberg table, and proving their bytes go (13.4), so the engine's own tables stay the default;
+  - credentials handed out on Google Cloud Storage (not measured);
+  - removing an organisation's catalog when its Data Silo is purged (the adapter can; the purge does not call it yet);
+  - the cell and on-site deployment files, which are not in this repository: they need the two services and the
+    settings above.
+- **Tests:**
+  - on the engine and Polaris (`dataSiloIceberg.test.ts`, 5 of 5): the catalog made on the first Iceberg database and
+    shared by the next; tables written and read; an earlier version read by its full name, refused unqualified, on the
+    engine's own table and beside one; a branch and a tag; read access reads and cannot write; loads and functions
+    refused; a dropped database takes its tables;
+  - in the browser (`dataSilo.test.ts`, 7 of 7): an Iceberg database made from the page and marked so;
+  - the guard's text (`dataSiloStore.test.ts`); every other Data Silo suite unchanged (68 of 68).
 
 #### 13.8 The SQL surface, 22 December 2026 (ENG-694)
 
@@ -1612,7 +1662,7 @@ own tools connect, is decision D-19.
 Each row's *Doris 4.x* column states what Doris's documentation says, corrected where the running
 instance disagreed. *Silo's part* is what Silo builds for the row. A row probed on 20 December has
 worked once by hand on the trial instance. It is *tested* only once an automated test runs it
-against a real instance. Tested so far: row 13, Kafka included (ENG-679, ENG-688), row 20 (ENG-691), and parts of rows 4, 5, 6, 18 and 22
+against a real instance. Tested so far: rows 7, 8, 13 (Kafka included), 14 and 20 (ENG-679, ENG-688, ENG-690, ENG-691), and parts of rows 4, 5, 6, 18 and 22
 through the SQL page (ENG-687).
 
 | # | Snowflake capability | Doris 4.x | Silo's part | Tested |
@@ -1623,14 +1673,14 @@ through the SQL page (ENG-687).
 | 4 | Joins, windows, CTEs (recursive), MERGE, transactions | Recursive CTEs, MERGE on Unique Key and Iceberg tables, BEGIN/COMMIT/ROLLBACK | — | tested 21 Dec through the SQL page (ENG-687): tables made, written and read, grouping, a window; recursive CTE, MERGE and rollback probed 20 Dec only |
 | 5 | QUALIFY, PIVOT/UNPIVOT | QUALIFY works (not in the docs); PIVOT is a syntax error | PIVOT and UNPIVOT refused, saying what to write (decision D-14 on a rewrite) | tested 22 Dec (ENG-694): QUALIFY, grouping sets, rollup, conditional-sum pivots; PIVOT refused in words |
 | 6 | VARIANT, ARRAY, OBJECT, FLATTEN | VARIANT, ARRAY, MAP, STRUCT, JSON; table functions (explode, json_each); 4.2 joins and windows on VARIANT | — | tested 21 Dec (ENG-687): JSON values read back exactly as written; VARIANT path in GROUP BY and LATERAL VIEW explode probed 20 Dec only |
-| 7 | Time travel | Lake tables only. On Doris's own tables the clause is accepted and silently ignored | Customer tables as Iceberg; Silo never sends the clause to internal tables; block rule for direct SQL | probed 20 Dec: internal tables return current data |
-| 8 | Zero-copy clone | Iceberg branches and tags | Clone exposed as a branch or tag | no |
+| 7 | Time travel | Lake tables only. On Doris's own tables the clause is accepted and silently ignored | Customer tables as Iceberg; Silo never sends the clause to internal tables; block rule for direct SQL | tested 22 Dec (ENG-690, D-12): Iceberg tables in the organisation's Polaris catalog, read as of a time or version by their full name; refused on the engine's own tables and beside them |
+| 8 | Zero-copy clone | Iceberg branches and tags | Clone exposed as a branch or tag | tested 22 Dec (ENG-690): a branch written apart from its table, a tag read as it was |
 | 9 | Fail-safe | None | Backups (BACKUP SNAPSHOT to a repository), retained and disclosed | no |
 | 10 | Streams (table change data) | Table Stream in preview only | Silo records the changes it writes (it already keeps history and change ledgers); Doris streams once GA | no |
 | 11 | Tasks | CREATE JOB scheduler (administrators only) | Silo's own schedules, for governance | not built: decision D-9 (a Cron, or a schedule of its own) |
 | 12 | Materialised views; dynamic tables | Async MVs with transparent rewrite and partition-incremental refresh; sync MVs | Made and refreshed on the SQL page, listed with their refresh | tested 22 Dec (ENG-689): refreshed on change and when asked, chosen by the planner, listed |
 | 13 | Stages, COPY INTO, Snowpipe | Stream Load, S3 and broker loads, S3 table function, Routine Load (Kafka), group commit | Import and the loaders feed it; a load screen for customers | tested: Silo's own bulk writes (ENG-679); customers' CSV, JSON and Parquet from the page and from buckets, strict, whole or not at all (ENG-688, 22 Dec); Kafka streams read by Silo, each batch landing at most once (ENG-688, D-1, 22 Dec) |
-| 14 | External and Iceberg tables | Catalogs: Iceberg (REST, HMS, Glue, S3 Tables, JDBC, DLF, Hadoop), Hive, Paimon, Hudi (read), JDBC, Lance | — | no |
+| 14 | External and Iceberg tables | Catalogs: Iceberg (REST, HMS, Glue, S3 Tables, JDBC, DLF, Hadoop), Hive, Paimon, Hudi (read), JDBC, Lance | — | tested 22 Dec (ENG-690, D-11): an organisation's databases may be Iceberg, in its own catalog on Polaris (D-23); other catalogs not offered |
 | 15 | UDFs, UDTFs, stored procedures | Java UDF/UDAF/UDTF; Python UDF (4.2, needs a conda or venv environment on every backend); no stored procedures | Procedures as Silo pipelines and Actions; people's functions are decision D-15 | probed 22 Dec: functions need the engine's administrator; refused for people |
 | 16 | Row access policies | CREATE ROW POLICY (not on the system user) | Silo's policy compiled into its queries; engine policies or views for direct SQL (decision D-19) | probed 22 Dec (ENG-693): a restrictive row policy hides rows from counts too; a view granted without its table filters rows |
 | 17 | Masking policies | Masking functions; column masks only through Ranger | Masks in Silo's queries; views for direct SQL (decision D-19) | probed 22 Dec (ENG-693): a masked column in a view granted without its table; column grants hide but do not mask |

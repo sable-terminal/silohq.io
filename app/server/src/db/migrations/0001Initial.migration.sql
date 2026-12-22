@@ -22051,6 +22051,10 @@ create table siloes.warehouse_projects (
   data_silo_group   text check (data_silo_group is null or data_silo_group ~ '^[a-z][a-z0-9_]{0,63}$'),
   -- Silo staff gave it a workload group of its own in a shared cell (D-20).
   data_silo_own_group boolean not null default false,
+  -- ENG-690 (D-10, D-23): the organisation's Iceberg catalog once made: its name in the engine (ice_<prefix>), which is
+  -- also its catalog in Apache Polaris (with a principal of the same name that reaches only it). Null until its first
+  -- Iceberg database.
+  iceberg_catalog   text check (iceberg_catalog is null or iceberg_catalog ~ '^ice_[a-z0-9_]{1,60}$'),
   provisioning_step text not null default 'none'
                       check (provisioning_step in ('none', 'project_created', 'dataset_created', 'key_bound',
                                                    'access_granted', 'vault_created', 'database_created',
@@ -22301,8 +22305,12 @@ create table siloes.data_silo_databases (
   warehouse_project_id uuid not null,
   -- The organisation's own name for it: a letter, then letters, digits and underscores.
   name                 text not null check (name ~ '^[a-z][a-z0-9_]{0,39}$'),
-  -- Its name in the engine: the organisation's prefix, an underscore and the name; fixed when made.
-  engine_name          text not null check (engine_name ~ '^[a-z][a-z0-9_]{0,63}$'),
+  -- Its name in the engine: the organisation's prefix, an underscore and the name; fixed when made. An Iceberg
+  -- database (ENG-690) is named in the organisation's catalog: ice_<prefix>.<name>.
+  engine_name          text not null check (engine_name ~ '^([a-z][a-z0-9_]{0,63}\.)?[a-z][a-z0-9_]{0,63}$'),
+  -- ENG-690 (D-11): how its tables are kept, chosen when it is made: the engine's own (the default), or Iceberg tables
+  -- in the organisation's Iceberg catalog (Apache Polaris, D-23), which can be read as they were at an earlier time.
+  format               text not null default 'engine' check (format in ('engine', 'iceberg')),
   description          text check (description is null or length(description) <= 500),
   status               text not null default 'active' check (status in ('active', 'dropped')),
   created_by           uuid not null,

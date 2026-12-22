@@ -20,6 +20,7 @@ import { route } from '../../infra/http.infra.ts';
 import { createObjectStore, type ObjectStore } from '../../infra/objectStorage.infra.ts';
 import { defineService } from '../../infra/service.infra.ts';
 import type { DataSiloEngine } from '../../infra/doris.infra.ts';
+import { createPolarisAdapter } from '../../infra/polaris.infra.ts';
 import { jobWorker } from '../../services/jobs/jobs.service.ts';
 import { statementJob } from '../../services/warehouse-access/dataSilo.service.ts';
 import { loadJob } from '../../services/warehouse-access/dataSiloLoad.service.ts';
@@ -46,9 +47,19 @@ export function createWarehouseAccessService(options: {
       const dataSilo = options.dataSilo ?? warehouseDataSiloFrom(deps.config);
       const storage = deps.config.objectStorage;
       const store = options.store ?? (storage?.filesBucket === undefined ? undefined : await createObjectStore(storage));
+      const c0 = deps.config.dataSilo;
       const shared = {
         databases: deps.databases, services: deps.services, logger: deps.logger, bigQuery, dataSilo, config: deps.config.warehouse, store,
         filesBucket: options.filesBucket ?? storage?.filesBucket,
+        // ENG-690 (D-10, D-23): the cell's Iceberg catalog, where it has one.
+        iceberg: c0?.catalogUri === undefined || c0.catalogClientSecret === undefined ? undefined : {
+          polaris: createPolarisAdapter({ uri: c0.catalogUri, realm: c0.catalogRealm, clientId: c0.catalogClientId, clientSecret: c0.catalogClientSecret }),
+          engineUri: c0.catalogEngineUri ?? c0.catalogUri, vend: c0.catalogVendCredentials, cellId: deps.config.cell.id, userKey: c0.userKey,
+          vault: {
+            provider: c0.vaultProvider, endpoint: c0.vaultEndpoint, region: c0.vaultRegion, bucket: c0.vaultBucket, pathStyle: c0.vaultPathStyle,
+            accessKey: c0.vaultAccessKey, secretKey: c0.vaultSecretKey,
+          },
+        },
       };
       const c = accessController(shared);
       const d = dataSiloController(shared);

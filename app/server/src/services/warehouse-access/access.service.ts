@@ -15,6 +15,7 @@
 //   and are refused, saying so. Purging it drops the tables Silo made there; the schema stays.
 // - ENG-687: purging a Warehouse kept in a Data Silo leaves the organisation's own databases there, and what they use.
 
+import type { IcebergDeps } from './dataSiloIceberg.service.ts';
 import type { SqlGrantView } from '../../contracts/warehouse/access.contract.ts';
 import type { WarehouseConfig } from '../../config/warehouse.config.ts';
 import type { BigQueryAdapter } from '../../infra/bigquery.infra.ts';
@@ -45,6 +46,8 @@ export interface AccessDeps {
   config: WarehouseConfig;
   /** object-files, for exports; undefined where the cell has no object storage. */
   store: ObjectStore | undefined;
+  /** ENG-690: the cell's Iceberg catalog (Apache Polaris); undefined where the cell has none. */
+  iceberg?: IcebergDeps | undefined;
   filesBucket: string | undefined;
 }
 

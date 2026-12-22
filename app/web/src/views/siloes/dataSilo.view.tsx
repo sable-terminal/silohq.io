@@ -18,7 +18,7 @@ import { Banner } from '../../components/banner.component.tsx';
 import { Button, LinkButton } from '../../components/button.component.tsx';
 import { CopyButton } from '../../components/copy.component.tsx';
 import { ConfirmDialog, Dialog } from '../../components/dialog.component.tsx';
-import { FormActions, SelectField, TextArea, TextField } from '../../components/field.component.tsx';
+import { FormActions, SelectField, TextArea, TextField, Segmented } from '../../components/field.component.tsx';
 import { Page, Section } from '../../components/page.component.tsx';
 import { QueryView } from '../../components/query.component.tsx';
 import { ShareDialog, type Grantee } from '../../components/share.component.tsx';
@@ -298,7 +298,9 @@ function Databases({ overview }: { overview: Overview }) {
         <EmptyNote>{overview.canManage ? 'No databases yet. Make one, then give people access to it.' : 'None yet.'}</EmptyNote>
       ) : (
         <DataTable label="Databases" rows={overview.databases} rowKey={(d) => d.id} columns={[
-          { id: 'name', header: 'Database', primary: true, cell: (d) => (d.sharedBy === null ? d.name : <span className={styles.rowEnd}>{d.name}<Badge tone="info">Shared by {d.sharedBy}</Badge></span>) },
+          { id: 'name', header: 'Database', primary: true, cell: (d) => (d.sharedBy === null && d.format === 'engine' ? d.name : (
+            <span className={styles.rowEnd}>{d.name}{d.format === 'iceberg' ? <Badge tone="accent">Iceberg</Badge> : null}{d.sharedBy !== null ? <Badge tone="info">Shared by {d.sharedBy}</Badge> : null}</span>
+          )) },
           { id: 'full', header: 'Name in SQL', cell: (d) => <span className={styles.rowEnd}><span className={styles.mono}>{d.engineName}</span><CopyButton value={d.engineName} label="Copy name" /></span> },
           { id: 'about', header: 'About', cell: (d) => d.description ?? <span className={styles.muted}>—</span> },
           { id: 'mine', header: 'Your access', cell: (d) => (d.myAccess === null ? <Badge>None</Badge> : <Badge tone="ok">{d.myAccess === 'write' ? 'Read and write' : 'Read'}</Badge>) },
@@ -314,7 +316,7 @@ function Databases({ overview }: { overview: Overview }) {
           }] : []),
         ]} />
       )}
-      {creating ? <NewDatabase prefix={overview.prefix ?? ''} onClose={() => setCreating(false)} /> : null}
+      {creating ? <NewDatabase prefix={overview.prefix ?? ''} iceberg={overview.iceberg} onClose={() => setCreating(false)} /> : null}
       {sharing !== undefined ? <Access database={sharing} onClose={() => setSharing(undefined)} /> : null}
       {offering !== undefined ? <ShareDatabaseDialog databaseId={offering.id} databaseName={offering.name} onClose={() => setOffering(undefined)} /> : null}
       <ConfirmDialog open={dropping !== undefined} onClose={() => setDropping(undefined)}
@@ -330,11 +332,12 @@ function Databases({ overview }: { overview: Overview }) {
   );
 }
 
-function NewDatabase({ prefix, onClose }: { prefix: string; onClose: () => void }) {
+function NewDatabase({ prefix, iceberg, onClose }: { prefix: string; iceberg: boolean; onClose: () => void }) {
   const say = useToast();
   const create = useMutation('createDataSiloDatabase', { invalidates: ['readDataSilo'] });
   const [name, setName] = useState('');
   const [about, setAbout] = useState('');
+  const [format, setFormat] = useState<'engine' | 'iceberg'>('engine');
   const clean = name.trim().toLowerCase();
   const valid = /^[a-z][a-z0-9_]{0,39}$/.test(clean);
   return (
@@ -342,15 +345,24 @@ function NewDatabase({ prefix, onClose }: { prefix: string; onClose: () => void 
       description="A database of your organisation's own, kept in its storage. You can read and write it; give others access once it is made.">
       <form className={styles.stack} onSubmit={async (e) => {
         e.preventDefault();
-        const r = await create.run({ body: { name: clean, ...(about.trim() === '' ? {} : { description: about.trim() }) } });
+        const r = await create.run({ body: { name: clean, ...(about.trim() === '' ? {} : { description: about.trim() }), ...(format === 'iceberg' ? { format } : {}) } });
         if (r.ok) {
           say(`Made ${r.data.engineName}`);
           onClose();
         }
       }}>
         <TextField label="Name" value={name} onChange={(e) => setName(e.target.value)} required autoFocus
-          hint={clean === '' ? 'A letter, then letters, digits and underscores.' : valid ? `In SQL: ${prefix}_${clean}` : 'Use a letter first, then letters, digits and underscores (40 at most).'} />
+          hint={clean === '' ? 'A letter, then letters, digits and underscores.' : valid ? `In SQL: ${format === 'iceberg' ? `ice_${prefix}.${clean}` : `${prefix}_${clean}`}` : 'Use a letter first, then letters, digits and underscores (40 at most).'} />
         <TextField label="About it" value={about} onChange={(e) => setAbout(e.target.value)} hint="Optional: what it holds, for the people you share it with." />
+        {iceberg ? (
+          <>
+            <Segmented label="Keep its tables as" name="database-format" value={format} onChange={setFormat}
+              options={[{ value: 'engine', label: 'The Data Silo\'s own tables' }, { value: 'iceberg', label: 'Iceberg tables' }]} />
+            <p className={styles.muted}>{format === 'engine'
+              ? 'The fastest, and the default. Every feature on this page works with them.'
+              : 'Open Iceberg tables in your organisation\'s own catalog: read them as they were at an earlier time (ice_… FOR TIME AS OF …), and clone them as branches and tags. Loading files, streams, functions and sharing are not available for them yet.'}</p>
+          </>
+        ) : null}
         {create.error !== undefined ? <ErrorMessage error={create.error} /> : null}
         <FormActions>
           <Button type="submit" variant="primary" pending={create.pending} blocked={create.blocked} disabled={!valid}>Make it</Button>

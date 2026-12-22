@@ -38,7 +38,7 @@ import {
 } from '../warehouse-schema/generator/doris.generator.ts';
 import { dataSiloOf, recordEvent } from '../warehouse-schema/warehouse.service.ts';
 import type { AccessDeps } from './access.service.ts';
-import { availability, bringIntoLine, ensurePersonUser, mustBeAvailable, person } from './dataSilo.service.ts';
+import { availability, bringIntoLine, ensurePersonUser, mustBeAvailable, mustBeEngineTables, person } from './dataSilo.service.ts';
 import { mustHaveCompute, recordComputeUsed } from './dataSiloCompute.service.ts';
 
 type Context = Pick<HandlerContext, 'request' | 'correlationId'>;
@@ -335,6 +335,7 @@ export async function startLoad(deps: AccessDeps, ctx: Context, input: StartInpu
   const membershipId = person(ctx);
   const key = mustBeKey(input);
   const { project, database } = await writable(deps, ctx, membershipId, input.databaseId);
+  mustBeEngineTables(database, 'Loading a file into');
   // D-16: none once the organisation's compute allowance is used.
   await inTransaction(deps.databases.pool('control'), ctx.request, (db) => mustHaveCompute(deps, db), { readOnly: true });
   if (deps.dataSilo?.loadFileAs === undefined) throw new AppError('configuration', 'loads need the Data Silo engine\'s HTTP port (DATA_SILO_HTTP_PORT)', { code: 'config.data_silo_load_port' });

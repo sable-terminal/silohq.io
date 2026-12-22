@@ -276,7 +276,12 @@ export function dropWorkloadGroup(name: string, computeGroup: string): DorisStat
 
 /** The organisation's database and every table in it (a Data Silo's purge). */
 export function dropDatabase(ref: DorisRef): DorisStatement {
-  return statement(sql`drop database if exists ${ident(ref.database)} force`);
+  return statement(sql`drop database if exists ${qualified(ref.database)} force`);
+}
+
+/** A database's name as the engine reads it: its own, or catalog-qualified (an Iceberg database, ENG-690: ice_<prefix>.<name>). */
+function qualified(database: string): ReturnType<typeof ident> {
+  return ident(...database.split('.'));
 }
 
 // ----------------------------------------------------------------------------- the engine's own guards
@@ -285,8 +290,10 @@ export function dropDatabase(ref: DorisRef): DorisStatement {
  * Rules the engine itself enforces on every query, whoever sends it (ENG-675), ensured each time a Data
  * Silo is provisioned:
  * - silo_point_in_time: FOR TIME AS OF and FOR VERSION AS OF, which the engine accepts on its own tables
- *   and answers with the present (apache/doris#72124). It refuses them on Iceberg tables too, until
- *   time travel there is enabled (decision 5, 20 December 2026), when this rule is narrowed.
+ *   and answers with the present (apache/doris#72124). Narrowed for Iceberg (ENG-690; Tommy, 22 December 2026,
+ *   D-12): the clause is accepted only straight after a table named in full in an organisation's Iceberg catalog
+ *   (ice_<prefix>.<database>.<table>, quoted or not), which only Silo makes; anywhere else it is refused, as
+ *   before. Checked on 4.2.0: an unqualified name, an internal three-part name and a two-part ice_ name are refused.
  * - silo_ai_functions: the engine's AI functions (AI_GENERATE and the rest, EMBED), so every model call
  *   goes through Silo's gateway (decision 4, 20 December 2026). Its distance functions are arithmetic and
  *   stay.
@@ -297,7 +304,7 @@ export const ENGINE_GUARDS = ['silo_point_in_time', 'silo_ai_functions'] as cons
 export type EngineGuard = (typeof ENGINE_GUARDS)[number];
 
 const GUARD_PROPERTIES: Record<EngineGuard, SqlFragment> = {
-  silo_point_in_time: sql`properties ("sql" = "(?i)\\\\bfor\\\\s+(system_)?(time|version)\\\\s+as\\\\s+of\\\\b", "global" = "true", "enable" = "true")`,
+  silo_point_in_time: sql`properties ("sql" = "(?i)(?<!\\\\bice_[a-z0-9_]{1,63}\`?\\\\.\`?[a-z0-9_]{1,63}\`?\\\\.\`?[a-z0-9_]{1,63}\`?\\\\s{1,8})(?<!\\\\b\`ice_[a-z0-9_]{1,63}\`?\\\\.\`?[a-z0-9_]{1,63}\`?\\\\.\`?[a-z0-9_]{1,63}\`?\\\\s{1,8})\\\\bfor\\\\s+(system_)?(time|version)\\\\s+as\\\\s+of\\\\b", "global" = "true", "enable" = "true")`,
   silo_ai_functions: sql`properties ("sql" = "(?i)\\\\b(ai_[a-z]+|embed)\\\\s*\\\\(", "global" = "true", "enable" = "true")`,
 };
 
@@ -581,6 +588,35 @@ export function createOwnDatabase(engineName: string, vault: string): DorisState
   return statement(sql`create database ${ident(engineName)} properties (${literal('storage_vault_name')} = ${literal(vault)})`);
 }
 
+/**
+ * An organisation's Iceberg catalog in the engine (ENG-690; D-10, D-23): the organisation's catalog in Apache Polaris,
+ * signed in to as the organisation's own principal, which reaches no other. Where the store gives short-lived
+ * credentials the catalog hands the engine credentials for one table at a time; otherwise the engine uses the vault's
+ * keys, as for its own tables. The engine masks the sign-in credential and the keys (checked on 4.2.0, 22 December 2026).
+ */
+export function createIcebergCatalog(name: string, c: {
+  uri: string; warehouse: string; clientId: string; clientSecret: string; vend: boolean;
+  store: { endpoint: string; region: string; pathStyle: boolean; accessKey?: string | undefined; secretKey?: string | undefined };
+}): DorisStatement {
+  const props: [string, string][] = [
+    ['type', 'iceberg'], ['iceberg.catalog.type', 'rest'], ['iceberg.rest.uri', c.uri], ['warehouse', c.warehouse],
+    ['iceberg.rest.security.type', 'oauth2'], ['iceberg.rest.oauth2.credential', `${c.clientId}:${c.clientSecret}`], ['iceberg.rest.oauth2.scope', 'PRINCIPAL_ROLE:ALL'],
+    ['iceberg.rest.vended-credentials-enabled', c.vend ? 'true' : 'false'],
+    ['s3.endpoint', c.store.endpoint], ['s3.region', c.store.region], ['use_path_style', c.store.pathStyle ? 'true' : 'false'],
+    ...(c.vend || c.store.accessKey === undefined ? [] : [['s3.access_key', c.store.accessKey], ['s3.secret_key', c.store.secretKey ?? '']] as [string, string][]),
+  ];
+  return statement(sql`create catalog if not exists ${ident(name)} properties (${sql.join(props.map(([k, v]) => sql`${literal(k)} = ${literal(v)}`), sql`, `)})`);
+}
+
+export function dropCatalog(name: string): DorisStatement {
+  return statement(sql`drop catalog if exists ${ident(name)}`);
+}
+
+/** An Iceberg database: a namespace in the organisation's Iceberg catalog. Never "if not exists". */
+export function createIcebergDatabase(qualifiedName: string): DorisStatement {
+  return statement(sql`create database ${qualified(qualifiedName)}`);
+}
+
 /** A database's read or write role: the people with that access hold it. */
 export function createRole(role: string): DorisStatement {
   return statement(sql`create role if not exists ${literal(role)}`);
@@ -592,12 +628,12 @@ export function dropRole(role: string): DorisStatement {
 
 /** Read: its tables' rows and its views. */
 export function grantRoleRead(role: string, database: string): DorisStatement {
-  return statement(sql`grant select_priv, show_view_priv on ${ident(database)}.* to role ${literal(role)}`);
+  return statement(sql`grant select_priv, show_view_priv on ${qualified(database)}.* to role ${literal(role)}`);
 }
 
 /** Write: read, and load, change, make and drop tables. */
 export function grantRoleWrite(role: string, database: string): DorisStatement {
-  return statement(sql`grant select_priv, show_view_priv, load_priv, alter_priv, create_priv, drop_priv on ${ident(database)}.* to role ${literal(role)}`);
+  return statement(sql`grant select_priv, show_view_priv, load_priv, alter_priv, create_priv, drop_priv on ${qualified(database)}.* to role ${literal(role)}`);
 }
 
 /** Write needs the organisation's vault to make a table in. */
@@ -654,7 +690,9 @@ export function sessionLimits(limits: { rows: number; timeoutSeconds: number }):
 
 /** A database's tables and views, as the user asking may see them. */
 export function listOwnTables(database: string): DorisStatement {
-  return statement(sql`select table_name, table_type from information_schema.tables where table_schema = ${database} order by table_name`);
+  const [catalog, schema] = database.includes('.') ? database.split('.') as [string, string] : [undefined, database];
+  const tables = catalog === undefined ? sql`information_schema.tables` : sql`${ident(catalog, 'information_schema', 'tables')}`;
+  return statement(sql`select table_name, table_type from ${tables} where table_schema = ${schema} order by table_name`);
 }
 
 /** A database's materialised views, how each refreshes and how its last refresh went (ENG-689), as the user asking may see them. */
@@ -706,7 +744,9 @@ export function exportSession(timeoutSeconds: number): DorisStatement[] {
 }
 
 export function listOwnColumns(database: string): DorisStatement {
-  return statement(sql`select table_name, column_name, column_type, is_nullable from information_schema.columns where table_schema = ${database} order by table_name, ordinal_position`);
+  const [catalog, schema] = database.includes('.') ? database.split('.') as [string, string] : [undefined, database];
+  const columns = catalog === undefined ? sql`information_schema.columns` : sql`${ident(catalog, 'information_schema', 'columns')}`;
+  return statement(sql`select table_name, column_name, column_type, is_nullable from ${columns} where table_schema = ${schema} order by table_name, ordinal_position`);
 }
 
 /**

@@ -8,6 +8,7 @@ import { createConnection } from 'node:net';
 import { after, before, describe, test } from 'node:test';
 import type { Browser, Page } from 'playwright-core';
 import { createDataSiloEngine, type DataSiloEngine } from '../../server/src/infra/doris.infra.ts';
+import { createPolarisAdapter } from '../../server/src/infra/polaris.infra.ts';
 import { createRequire } from 'node:module';
 import { changeConnectionStatus, createConnection as createSourceConnection } from '../../server/src/contracts/connect-registry/connection.contract.ts';
 import { createConnector, createManifestVersion } from '../../server/src/contracts/connect-registry/connector.contract.ts';
@@ -55,6 +56,8 @@ const kafkaUp = await new Promise<boolean>((resolve) => {
   socket.setTimeout(1_500, () => { socket.destroy(); resolve(false); });
 });
 
+const catalogUp = await fetch('http://127.0.0.1:58182/q/health/ready', { signal: AbortSignal.timeout(2_000) }).then((r) => r.ok, () => false);
+
 let cell: ConnectCell;
 let engine: DataSiloEngine;
 let browser: Browser;
@@ -82,7 +85,9 @@ describe('the Data Silo\'s SQL page in a browser (ENG-687)', { skip: skip || (re
     await cell.start(createConnectRuntimeService({}), 'connect-runtime', 'test_app');
     // ENG-688: uploads wait in object storage until loaded (in memory here); loads go to the engine's HTTP port.
     await cell.start(createWarehouseAccessService({ schedule: false, store: createMemoryStore(), filesBucket: 'silo-test-files' }), 'warehouse-access', 'test_app',
-      { ...DATA_SILO, DATA_SILO_HTTP_PORT: process.env['DATA_SILO_TEST_HTTP_PORT'] ?? '58030', DATA_SILO_LOAD_REDIRECT: 'public' });
+      { ...DATA_SILO, DATA_SILO_HTTP_PORT: process.env['DATA_SILO_TEST_HTTP_PORT'] ?? '58030', DATA_SILO_LOAD_REDIRECT: 'public',
+        // ENG-690: the cell's Iceberg catalog, where it is running (npm run datasilo:up).
+        ...(catalogUp ? { DATA_SILO_CATALOG_URI: 'http://127.0.0.1:58181', DATA_SILO_CATALOG_ENGINE_URI: 'http://datasilo-catalog:8181', DATA_SILO_CATALOG_CLIENT_SECRET: 'local-polaris-root-secret' } : {}) });
     await cell.start(createGatewayService(), 'gateway', 'test_app', gateway.env);
     const root = await cell.signIn('root@acme.example');
 
@@ -121,6 +126,11 @@ describe('the Data Silo\'s SQL page in a browser (ENG-687)', { skip: skip || (re
       await removeOrganisationAccess(engine, { database }).catch(() => undefined);
       const made = cell === undefined ? [] : (await cell.migrate.query('select engine_name from siloes.data_silo_databases').catch(() => ({ rows: [] }))).rows as { engine_name: string }[];
       for (const d of made) await engine.admin.run(dropDatabase({ database: d.engine_name })).catch(() => undefined);
+      // ENG-690: the organisation's Iceberg catalog, in the engine and in Polaris.
+      await engine.admin.run({ text: 'drop catalog if exists ice_acme', values: [] }).catch(() => undefined);
+      if (catalogUp) {
+        await createPolarisAdapter({ uri: 'http://127.0.0.1:58181', realm: 'POLARIS', clientId: 'root', clientSecret: 'local-polaris-root-secret' }).removeOrganisationCatalog('ice_acme').catch(() => undefined);
+      }
       for (const other of others) {
         await engine.admin.run(dropDatabase({ database: other })).catch(() => undefined);
         await removeOrganisationAccess(engine, { database: other }).catch(() => undefined);
@@ -416,6 +426,21 @@ describe('the Data Silo\'s SQL page in a browser (ENG-687)', { skip: skip || (re
         await admin.deleteTopics({ topics: [topic] }).catch(() => undefined);
         await admin.disconnect();
       }
+    });
+
+  test('a database made as Iceberg from the page is marked so, and its tables are read as they were (ENG-690, D-11, D-12)',
+    { skip: catalogUp ? false : 'no Iceberg catalog on 127.0.0.1:58181 (npm run datasilo:up)' }, async () => {
+      await page.reload();
+      await page.getByRole('button', { name: 'New database' }).click();
+      const dialog = page.getByRole('dialog', { name: 'New database' });
+      await dialog.getByLabel('Name').fill('lake');
+      await dialog.getByRole('radio', { name: 'Iceberg tables' }).check();
+      await dialog.getByText('In SQL: ice_acme.lake').waitFor();
+      await shot(page, 'data-silo-iceberg-new');
+      await dialog.getByRole('button', { name: 'Make it' }).click();
+      await page.getByText('Made ice_acme.lake').waitFor({ timeout: 60_000 });
+      await page.getByRole('table', { name: 'Databases' }).getByRole('row', { name: /^lake/ }).getByText('Iceberg', { exact: true }).waitFor();
+      assert.deepEqual(problems, []);
     });
 
   test('a database exported from the page while the compute allowance is used up, and its files downloaded, checked (ENG-703)', async () => {

@@ -41,6 +41,7 @@ import {
   dropUser, grantComputeGroup, grantRole, grantRoleRead, grantRoleVault, grantRoleWrite, grantWorkloadGroup, killQuery, listMaterializedViewQueries, listOwnColumns,
   listOwnTables, listViewDefinitions, revokeRole, sessionLimits,
   setDefaultWorkloadGroup, setMaterializedViewWorkloadGroup, setUserPassword, showGrants, showProcesslist,
+  createIcebergDatabase,
 } from '../warehouse-schema/generator/doris.generator.ts';
 import { ensurePersonBounds, removeOrganisationAccess } from '../warehouse-schema/dataSiloStore.service.ts';
 import { dataSiloOf, recordEvent } from '../warehouse-schema/warehouse.service.ts';
@@ -49,6 +50,7 @@ import { mustHaveCompute, recordComputeUsed } from './dataSiloCompute.service.ts
 import { raiseNotification } from '../../contracts/notify/notification.contract.ts';
 import { listFunctions } from './dataSiloFunctions.service.ts';
 import { endReceived, endSharesOf } from './dataSiloShare.service.ts';
+import { ensureIcebergCatalog, mustHaveIceberg } from './dataSiloIceberg.service.ts';
 
 type Context = Pick<HandlerContext, 'request' | 'correlationId'>;
 
@@ -93,7 +95,7 @@ export const accessView = (a: DataSiloDatabaseAccess): DataSiloAccessView => ({
 
 export const databaseView = (d: DataSiloDatabase, myAccess: DataSiloAccessLevel | null): DataSiloDatabaseView => ({
   id: d.id, name: d.name, engineName: d.engineName, description: d.description, status: d.status as DataSiloDatabaseView['status'],
-  createdBy: d.createdBy, createdAt: d.createdAt, myAccess, sharedBy: d.sharedBy,
+  createdBy: d.createdBy, createdAt: d.createdAt, myAccess, sharedBy: d.sharedBy, format: d.format,
 });
 
 export const statementView = (s: DataSiloStatement): DataSiloStatementView => ({
@@ -167,7 +169,7 @@ export async function readDataSilo(deps: AccessDeps, ctx: Context): Promise<Data
     const databases = all.filter((d) => canManage || mine.has(d.id)).map((d) => databaseView(d, mine.get(d.id) ?? null));
     return {
       available: reason === null, unavailableReason: reason, prefix: organisation === undefined ? null : prefixOf(organisation.slug),
-      canManage, canQuery: reason === null && (canManage || mine.size > 0), canShare: reason === null && canShare, databases,
+      canManage, canQuery: reason === null && (canManage || mine.size > 0), canShare: reason === null && canShare, iceberg: deps.iceberg !== undefined, databases,
     };
   }, { readOnly: true });
 }
@@ -192,8 +194,12 @@ export async function readDatabase(deps: AccessDeps, ctx: Context, databaseId: s
     const user = await ensurePersonUser(deps, ctx, project!, membershipId);
     await bringIntoLine(deps, ctx, membershipId, user);
     const engine = dataSiloOf(deps);
-    const listed = await engine.runAs({ user, password: engine.passwordOf(user) },
-      [listOwnTables(database.engineName), listOwnColumns(database.engineName), listOwnMaterializedViews(database.engineName)]);
+    // ENG-690: an Iceberg database is listed by Silo, its reader's access to it checked above: their access is to the
+    // whole namespace, while the catalog's own listing needs rights on the catalog. It holds no materialised views.
+    const listed = database.format === 'iceberg'
+      ? [await engine.admin.run(listOwnTables(database.engineName)), await engine.admin.run(listOwnColumns(database.engineName)), { rows: [] }]
+      : await engine.runAs({ user, password: engine.passwordOf(user) },
+        [listOwnTables(database.engineName), listOwnColumns(database.engineName), listOwnMaterializedViews(database.engineName)]);
     const [names, columns, views] = listed;
     // ENG-689: the engine lists a materialised view as a table; its own listing says how it refreshes.
     const materialized = new Map(views!.rows.map((v) => [String(v['Name']), refreshOf(v)]));
@@ -246,23 +252,27 @@ export const typeWords = (type: string): string => type.replace(/\b(decimal|date
 
 // ----------------------------------------------------------------------------- databases
 
-export async function createDatabase(deps: AccessDeps, ctx: Context, input: { name: string; description?: string | undefined }): Promise<DataSiloDatabaseView> {
+export async function createDatabase(deps: AccessDeps, ctx: Context, input: { name: string; description?: string | undefined; format?: 'engine' | 'iceberg' | undefined }): Promise<DataSiloDatabaseView> {
   const membershipId = person(ctx);
   await mustManage(deps, ctx);
+  const format = input.format ?? 'engine';
+  if (format === 'iceberg') mustHaveIceberg(deps);
   const pool = deps.databases.pool('control');
-  const { project, engineName, id } = await inTransaction(pool, ctx.request, async (db) => {
+  const { project, engineName: ownName, id, prefix } = await inTransaction(pool, ctx.request, async (db) => {
     const project = mustBeAvailable(deps, await warehouseProjectRepo.findByOrganisationId(db, ctx.request.organisationId!));
     const organisation = await organisationRepo.findById(db, ctx.request.organisationId!);
     const live = await dataSiloDatabaseRepo.listActive(db);
     if (live.some((d) => d.name === input.name)) {
       throw new AppError('conflict', 'the organisation already has a database with that name', { code: 'data_silo.database_exists' });
     }
-    return { project, engineName: engineNameOf(prefixOf(organisation!.slug), input.name), id: uuidv7() };
+    return { project, engineName: engineNameOf(prefixOf(organisation!.slug), input.name), id: uuidv7(), prefix: prefixOf(organisation!.slug) };
   }, { readOnly: true });
   const engine = dataSiloOf(deps);
+  // ENG-690 (D-11): an Iceberg database is a namespace in the organisation's Iceberg catalog, made on its first.
+  const engineName = format === 'iceberg' ? `${await ensureIcebergCatalog(deps, ctx, project, prefix)}.${input.name}` : ownName;
   try {
     // Never "if not exists": a name another organisation's database has is refused, never shared.
-    await engine.admin.run(createOwnDatabase(engineName, project.dataSiloVault!));
+    await engine.admin.run(format === 'iceberg' ? createIcebergDatabase(engineName) : createOwnDatabase(engineName, project.dataSiloVault!));
   } catch (error) {
     if (isAppError(error) && error.code === 'data_silo.exists') throw taken();
     throw error;
@@ -272,18 +282,19 @@ export async function createDatabase(deps: AccessDeps, ctx: Context, input: { na
     await engine.admin.run(grantRoleRead(readRoleOf(id), engineName));
     await engine.admin.run(createRole(writeRoleOf(id)));
     await engine.admin.run(grantRoleWrite(writeRoleOf(id), engineName));
-    await engine.admin.run(grantRoleVault(writeRoleOf(id), project.dataSiloVault!));
+    // An Iceberg database's tables are kept by the catalog, not in a vault.
+    if (format === 'engine') await engine.admin.run(grantRoleVault(writeRoleOf(id), project.dataSiloVault!));
     const row = await inTransaction(pool, ctx.request, async (db) => {
       const row = await dataSiloDatabaseRepo.insert(db, {
         id, organisationId: ctx.request.organisationId!, warehouseProjectId: project.id, name: input.name, engineName,
-        description: input.description === undefined || input.description === '' ? null : input.description, createdBy: membershipId,
+        description: input.description === undefined || input.description === '' ? null : input.description, createdBy: membershipId, format,
       });
       // Whoever makes it may write it.
       await dataSiloDatabaseAccessRepo.insert(db, {
         id: uuidv7(), organisationId: ctx.request.organisationId!, databaseId: id, granteeMembershipId: membershipId, level: 'write', grantedBy: membershipId,
       });
       await recordEvent(db, ctx.request, ctx.correlationId, {
-        event: 'data_silo_database_created', resource: { type: 'data_silo_database', id }, detail: { name: input.name, engine_name: engineName },
+        event: 'data_silo_database_created', resource: { type: 'data_silo_database', id }, detail: { name: input.name, engine_name: engineName, format },
         service: 'warehouse-access',
       });
       return row;
@@ -657,6 +668,26 @@ export async function runStatementNow(deps: AccessDeps, ctx: Pick<HandlerContext
   const membershipId = statement.membershipId;
   const user = await ensurePersonUser(deps, ctx, project!, membershipId);
   await bringIntoLine(deps, ctx, membershipId, user);
+  // ENG-690 (Tommy, 22 December 2026, D-12): a table read as it was at an earlier time is an Iceberg table, and every
+  // other table in that statement must be one too. The engine refuses the clause anywhere but straight after a full
+  // Iceberg name; one of its own tables elsewhere in the statement would answer with the present, so the engine's
+  // analysed plan of the statement is read first (before optimisation, which drops an empty table from the plan; found
+  // on 4.2.0, 22 December 2026), and a statement scanning any of the engine's own tables refused.
+  if (POINT_IN_TIME.test(statement.sqlText)) {
+    const plan = await dataSiloOf(deps).runAuthored({
+      user, password: dataSiloOf(deps).passwordOf(user), ...(database === undefined ? {} : { database: database.engineName }),
+      session: sessionLimits({ rows: 10_000, timeoutSeconds: 60 }), connectionId: connectionIdStatement(),
+      text: `explain analyzed plan ${statement.sqlText}`, maxRows: 10_000, maxBytes: 4 * 1024 * 1024,
+    });
+    const planText = plan.ok ? plan.rows.flat().filter((v): v is string => v !== null).join('\n') : '';
+    if (/\bLogicalOlapScan\b/.test(planText) && !/qualified=ice_/.test(planText)) {
+      return fail('data_silo.sql.point_in_time', POINT_IN_TIME_WORDS);
+    }
+    if (/\bLogicalOlapScan\b/.test(planText)) {
+      return fail('data_silo.sql.point_in_time_mixed',
+        'Reading tables as they were at an earlier time works only when every table in the statement is an Iceberg table: this one also reads a table kept as the engine\'s own, which would answer with the present.');
+    }
+  }
   // ENG-697: a view made or changed is checked against what was there before it ran.
   const writable = makesView(statement.sqlText) ? await writableDatabases(deps, ctx, membershipId) : undefined;
   const viewsBefore = writable === undefined ? undefined : await viewsIn(deps, writable);
@@ -706,6 +737,18 @@ export async function runStatementNow(deps: AccessDeps, ctx: Pick<HandlerContext
   }
   return finish(deps, ctx, statement, end, outcome);
 }
+
+/** ENG-690: what is not yet built for an Iceberg database is refused in plain words. */
+export function mustBeEngineTables(database: Pick<DataSiloDatabase, 'format'>, what: string): void {
+  if (database.format === 'iceberg') {
+    throw new AppError('validation', `${what} an Iceberg database is not available yet: use a database of the engine's own tables`, { code: 'data_silo.iceberg_not_yet' });
+  }
+}
+
+const POINT_IN_TIME_WORDS = 'Reading a table as it was at an earlier time works only on Iceberg tables, named in full straight before the clause: ice_<organisation>.<database>.<table> FOR TIME AS OF \'…\' (or FOR VERSION AS OF a snapshot).';
+
+/** A statement reading a table as it was at an earlier time (ENG-690, D-12). */
+const POINT_IN_TIME = /\bfor\s+(system_)?(time|version)\s+as\s+of\b/i;
 
 // ----------------------------------------------------------------------------- views on their maker's rights (ENG-697, ENG-701)
 
@@ -905,7 +948,9 @@ export function outcomeOf(outcome: AuthoredOutcome, timeoutSeconds: number): Fin
   }
   const m = outcome.engineMessage ?? '';
   const failed = (failureCode: string, failureMessage: string): Finish => ({ status: 'failed', failureCode, failureMessage });
-  if (/sql block rule:\s*silo_point_in_time/i.test(m)) return failed('data_silo.sql.point_in_time', 'Reading a table as it was at an earlier time is not available on these tables yet.');
+  if (/sql block rule:\s*silo_point_in_time/i.test(m)) {
+    return failed('data_silo.sql.point_in_time', POINT_IN_TIME_WORDS);
+  }
   if (/sql block rule:\s*silo_ai_functions/i.test(m)) return failed('data_silo.sql.ai_functions', 'AI functions are not available in SQL: Silo\'s AI goes through its model gateway.');
   if (/sql block rule:\s*silo_person_bounds/i.test(m)) return failed('data_silo.sql.outside', 'That reaches outside your organisation\'s databases, which SQL here cannot do.');
   if (/can't cast|cannot cast|can not cast/i.test(m)) return failed('data_silo.sql.invalid_value', 'A value could not be read as its column\'s type, so nothing was changed.');

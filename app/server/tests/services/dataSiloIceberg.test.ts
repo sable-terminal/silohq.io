@@ -1,0 +1,218 @@
+// ENG-690 (Tommy, 22 December 2026, D-10, D-11, D-12 and D-23): Iceberg databases in the organisation's own Iceberg
+// catalog (Apache Polaris, kept in the cell's Postgres), through the cell's services on the real engine and catalog
+// (npm run datasilo:up) with the vault on the stores; skipped when the engine or the catalog is not running. A database
+// is made as Iceberg or as the engine's own; Iceberg tables are read as they were at an earlier time only when named in
+// full, and never beside one of the engine's own tables; they are cloned as branches and tags; access is the same read
+// and write roles; what is not built for them yet is refused in plain words.
+import assert from 'node:assert/strict';
+import { createConnection as tcp } from 'node:net';
+import { after, before, describe, test } from 'node:test';
+import {
+  createDataSiloDatabase, createDataSiloFunction, dropDataSiloDatabase, grantDataSiloAccess, readDataSilo, readDataSiloDatabase, readDataSiloStatement,
+  runDataSiloStatement, startDataSiloLoad, type DataSiloStatementView,
+} from '../../src/contracts/warehouse/dataSilo.contract.ts';
+import { createWarehouse, getWarehouse, type WarehouseView } from '../../src/contracts/warehouse/warehouse.contract.ts';
+import { createDorisAdapter, type DorisAdapter } from '../../src/infra/doris.infra.ts';
+import { createPolarisAdapter } from '../../src/infra/polaris.infra.ts';
+import type { CallOptions } from '../../src/infra/serviceClient.infra.ts';
+import { createSiloesCaptureService } from '../../src/routes/siloes-capture/index.route.ts';
+import { createActionsService } from '../../src/routes/actions/index.route.ts';
+import { service as executorService } from '../../src/routes/executor/index.route.ts';
+import { service as plannerService } from '../../src/routes/planner/index.route.ts';
+import { service as pushdownService } from '../../src/routes/pushdown-compiler/index.route.ts';
+import { service as resolutionService } from '../../src/routes/resolution/index.route.ts';
+import { createWarehouseAccessService } from '../../src/routes/warehouse-access/index.route.ts';
+import { createWarehouseProvisionerService } from '../../src/routes/warehouse-provisioner/index.route.ts';
+import { createWarehouseReconcileService } from '../../src/routes/warehouse-reconcile/index.route.ts';
+import { createWarehouseSchemaService } from '../../src/routes/warehouse-schema/index.route.ts';
+import { createWarehouseSyncService } from '../../src/routes/warehouse-sync/index.route.ts';
+import { inTx, uuidv7 } from '../db/harness.helper.ts';
+import type { Signed } from './connect.helper.ts';
+import { createMemoryStore } from './memoryStore.helper.ts';
+import { createWritebackCell, freePort, type WritebackCell } from './writeback.helper.ts';
+
+const HOST = '127.0.0.1';
+const PORT = Number(process.env['DATA_SILO_TEST_PORT'] ?? 59030);
+const VAULT_S3 = process.env['DATA_SILO_TEST_S3'] ?? 'http://127.0.0.1:58333';
+const VAULT_BUCKET = 'silo-data-silo-test';
+
+const open = (port: number) => new Promise<boolean>((resolve) => {
+  const socket = tcp({ host: HOST, port }, () => { socket.end(); resolve(true); });
+  socket.on('error', () => resolve(false));
+  socket.setTimeout(1_500, () => { socket.destroy(); resolve(false); });
+});
+const engineUp = await open(PORT);
+const storesUp = await fetch(`${VAULT_S3}/`, { signal: AbortSignal.timeout(2_000) }).then(() => true, () => false);
+const catalogUp = await fetch('http://127.0.0.1:58182/q/health/ready', { signal: AbortSignal.timeout(2_000) }).then((r) => r.ok, () => false);
+const skip = !engineUp ? `no Data Silo engine on ${HOST}:${PORT} (npm run datasilo:up)` : !storesUp ? 'the stores are not running: npm run stores:up'
+  : !catalogUp ? 'no Iceberg catalog on 127.0.0.1:58181 (npm run datasilo:up)' : false;
+
+const DATA_SILO = {
+  DATA_SILO_HOST: HOST, DATA_SILO_PORT: String(PORT), DATA_SILO_USER: 'root',
+  DATA_SILO_VAULT_ENDPOINT: 'http://s3:8333', DATA_SILO_VAULT_BUCKET: VAULT_BUCKET, DATA_SILO_VAULT_PATH_STYLE: 'true',
+  DATA_SILO_VAULT_ACCESS_KEY: 'local', DATA_SILO_VAULT_SECRET_KEY: 'local', DATA_SILO_USER_KEY: 'local-only-key-for-the-data-silo-users-0001',
+  // The cell's Iceberg catalog: Silo reaches it here, the engine inside the cell's network.
+  DATA_SILO_CATALOG_URI: 'http://127.0.0.1:58181', DATA_SILO_CATALOG_ENGINE_URI: 'http://datasilo-catalog:8181', DATA_SILO_CATALOG_CLIENT_SECRET: 'local-polaris-root-secret',
+};
+
+let wb: WritebackCell;
+let doris: DorisAdapter;
+const warehouses: WarehouseView[] = [];
+let member: Signed;
+let lake: { id: string; engineName: string };
+let sales: { id: string; engineName: string };
+
+const engine = async (text: string) => (await doris.run({ text, values: [] })).rows;
+const asAcme = (who: Signed = wb.root, extra: Partial<CallOptions> = {}) => ({ ...wb.cell.as(who), ...extra });
+const keyed = (options: CallOptions) => ({ ...options, idempotencyKey: uuidv7() });
+
+async function until<T>(what: string, check: () => Promise<T | undefined>, ms = 120_000): Promise<T> {
+  const end = Date.now() + ms;
+  for (;;) {
+    const found = await check();
+    if (found !== undefined) return found;
+    if (Date.now() > end) throw new Error(`timed out waiting for ${what}`);
+    await new Promise((resolve) => setTimeout(resolve, 250));
+  }
+}
+
+const FINISHED = new Set(['succeeded', 'failed', 'cancelled']);
+async function run(options: CallOptions, text: string, databaseId?: string) {
+  const started = await wb.gateway.call(runDataSiloStatement, { body: { sql: text, ...(databaseId === undefined ? {} : { databaseId }) } }, keyed(options));
+  return until(`the statement "${text.slice(0, 40)}"`, async () => {
+    const read = await wb.gateway.call(readDataSiloStatement, { params: { statementId: started.id } }, options);
+    return FINISHED.has(read.statement.status) ? read : undefined;
+  }, 60_000);
+}
+const failure = (s: DataSiloStatementView) => [s.status, s.failureCode];
+
+async function warehouseFor(options: CallOptions): Promise<WarehouseView> {
+  await wb.gateway.call(createWarehouse, { body: { purpose: 'Their history', retentionDays: 365, dataSilo: true } }, keyed(options));
+  let last = '';
+  const ready = await until('the Warehouse to be ready', async () => {
+    const w = await wb.gateway.call(getWarehouse, {}, options);
+    last = JSON.stringify({ status: w.status, step: (w as { provisioningStep?: unknown }).provisioningStep, failed: w.failedStep });
+    if (w.status === 'failed') throw new Error(`provisioning failed at ${w.failedStep}`);
+    // Its Data Silo is usable once its tables are made: backfilling is enough here.
+    return w.status === 'active' || w.status === 'backfilling' ? w : undefined;
+  }).catch((error: Error) => { throw new Error(`${error.message}: ${last}`); });
+  warehouses.push(ready);
+  return ready;
+}
+
+describe('Iceberg databases in the organisation\'s own catalog (ENG-690, D-10 to D-12, D-23)', { skip }, () => {
+  before(async () => {
+    await fetch(`${VAULT_S3}/${VAULT_BUCKET}`, { method: 'PUT' });
+    doris = createDorisAdapter({ host: HOST, port: PORT, user: 'root', password: '' });
+    wb = await createWritebackCell({
+      early: [{ definition: createActionsService({ sweep: false }), name: 'actions' }],
+      start: async (cell) => {
+        await cell.start(pushdownService, 'pushdown-compiler', 'test_app');
+        await cell.start(resolutionService, 'resolution', 'test_app');
+        const schemaPort = await freePort();
+        await cell.start(plannerService, 'planner', 'test_app', { SERVICE_URL_WAREHOUSE_SCHEMA: `http://127.0.0.1:${schemaPort}` });
+        await cell.start(executorService, 'executor', 'test_app', { SERVICE_URL_WAREHOUSE_SCHEMA: `http://127.0.0.1:${schemaPort}` });
+        const env = { WAREHOUSE_BATCH_ROWS: '4', ...DATA_SILO };
+        await cell.start(createSiloesCaptureService({ schedule: false }), 'siloes-capture', 'test_app', { SILOES_POSTGRES_PRICE_PER_GIB_MONTH: '0.20', ...DATA_SILO });
+        await cell.start(createWarehouseSchemaService(), 'warehouse-schema', 'test_app', { ...env, HTTP_PORT: String(schemaPort) });
+        await cell.start(createWarehouseSyncService({ schedule: false }), 'warehouse-sync', 'test_app', env);
+        await cell.start(createWarehouseReconcileService({ schedule: false }), 'warehouse-reconcile', 'test_app', env);
+        await cell.start(createWarehouseAccessService({ schedule: false, streams: false, store: createMemoryStore(), filesBucket: 'silo-test-files' }), 'warehouse-access', 'test_app', env);
+        await cell.start(createWarehouseProvisionerService(), 'warehouse-provisioner', 'test_app', env);
+      },
+    });
+    member = await wb.cell.member('analyst@acme.example', 'Member');
+    await inTx(wb.cell.app, { orgId: wb.cell.org }, () => wb.cell.app.query('update iam.organisations set storage_enabled = true where id = $1', [wb.cell.org]));
+    await warehouseFor(asAcme());
+    const s = await wb.gateway.call(createDataSiloDatabase, { body: { name: 'sales' } }, keyed(asAcme()));
+    sales = { id: s.id, engineName: s.engineName };
+    assert.equal((await run(asAcme(), 'create table targets (region varchar(20), target int) distributed by hash(region) buckets 1', sales.id)).statement.status, 'succeeded');
+  });
+
+  after(async () => {
+    const users = wb === undefined ? [] : (await wb.cell.migrate.query('select engine_user from siloes.data_silo_engine_users').catch(() => ({ rows: [] }))).rows as { engine_user: string }[];
+    for (const u of users) await engine(`drop user if exists '${u.engine_user}'@'%'`).catch(() => undefined);
+    const databases = wb === undefined ? [] : (await wb.cell.migrate.query('select engine_name from siloes.data_silo_databases').catch(() => ({ rows: [] }))).rows as { engine_name: string }[];
+    for (const d of databases) await engine(`drop database if exists ${d.engine_name} force`).catch(() => undefined);
+    // The organisation's Iceberg catalog: in the engine, then in Polaris (its namespaces gone above).
+    await engine('drop catalog if exists ice_acme').catch(() => undefined);
+    await createPolarisAdapter({ uri: 'http://127.0.0.1:58181', realm: 'POLARIS', clientId: 'root', clientSecret: 'local-polaris-root-secret' })
+      .removeOrganisationCatalog('ice_acme').catch(() => undefined);
+    for (const w of warehouses) {
+      await engine(`drop database if exists \`${w.dataset}\` force`).catch(() => undefined);
+      await engine(`drop user if exists '${w.dataset}'@'%'`).catch(() => undefined);
+      await engine(`drop workload group if exists ${w.dataset} for default_compute_group`).catch(() => undefined);
+    }
+    await engine('drop workload group if exists ds_plan_business for default_compute_group').catch(() => undefined);
+    await engine('drop workload group if exists ds_plan_pilot for default_compute_group').catch(() => undefined);
+    await doris?.close();
+    await wb?.close();
+  });
+
+  test('a database made as Iceberg is a namespace in the organisation\'s own catalog, made on its first; the engine\'s own stays the default', async () => {
+    assert.equal(sales.engineName, 'acme_sales');
+    const made = await wb.gateway.call(createDataSiloDatabase, { body: { name: 'lake', format: 'iceberg' } }, keyed(asAcme()));
+    lake = { id: made.id, engineName: made.engineName };
+    assert.deepEqual([made.format, made.engineName], ['iceberg', 'ice_acme.lake']);
+    const kept = (await wb.cell.migrate.query('select iceberg_catalog from siloes.warehouse_projects where organisation_id = $1', [wb.cell.org])).rows[0].iceberg_catalog;
+    assert.equal(kept, 'ice_acme');
+    const second = await wb.gateway.call(createDataSiloDatabase, { body: { name: 'archive', format: 'iceberg' } }, keyed(asAcme()));
+    assert.equal(second.engineName, 'ice_acme.archive', 'the same catalog');
+    assert.deepEqual((await engine('show databases from ice_acme')).map((r) => String(r['Database'])).filter((d) => d !== 'information_schema' && d !== 'mysql').sort(), ['archive', 'lake']);
+  });
+
+  test('Iceberg tables are made, written and read as anyone\'s; read as they were at an earlier time only when named in full, and never beside the engine\'s own', async () => {
+    for (const text of ['create table orders (id int, region string)', 'insert into orders values (1, \'North\')']) {
+      const r = await run(asAcme(), text, lake.id);
+      assert.equal(r.statement.status, 'succeeded', `${text}: ${r.statement.failureMessage ?? ''}`);
+    }
+    await new Promise((resolve) => setTimeout(resolve, 1_100));
+    assert.equal((await run(asAcme(), 'insert into orders values (2, \'South\')', lake.id)).statement.status, 'succeeded');
+    const snaps = (await run(asAcme(), 'select snapshot_id from orders$snapshots order by committed_at', lake.id)).result!.rows.map((r) => r[0]!);
+    assert.equal(snaps.length, 2);
+    const first = await run(asAcme(), `select count(*) from ice_acme.lake.orders for version as of ${snaps[0]}`, lake.id);
+    assert.equal(first.statement.status, 'succeeded', first.statement.failureMessage ?? '');
+    assert.deepEqual(first.result!.rows, [['1']], 'that version\'s rows');
+    const bare = await run(asAcme(), `select count(*) from orders for version as of ${snaps[0]}`, lake.id);
+    assert.deepEqual(failure(bare.statement), ['failed', 'data_silo.sql.point_in_time']);
+    assert.match(bare.statement.failureMessage ?? '', /named in full/);
+    const own = await run(asAcme(), `select count(*) from acme_sales.targets for time as of '2026-01-01 00:00:00'`, sales.id);
+    assert.deepEqual(failure(own.statement), ['failed', 'data_silo.sql.point_in_time']);
+    const mixed = await run(asAcme(), `select o.region, t.target from ice_acme.lake.orders for version as of ${snaps[0]} o left join internal.acme_sales.targets t on t.region = o.region`, lake.id);
+    assert.deepEqual(failure(mixed.statement), ['failed', 'data_silo.sql.point_in_time_mixed']);
+    const detail = await wb.gateway.call(readDataSiloDatabase, { params: { databaseId: lake.id } }, asAcme());
+    assert.deepEqual(detail.tables.map((t) => [t.name, t.columns.map((c) => c.name)]), [['orders', ['id', 'region']]]);
+  });
+
+  test('a clone is a branch or a tag: written apart from the table, or read as it was', async () => {
+    for (const text of ['alter table orders create branch trial', 'insert into orders@branch(trial) values (3, \'East\')', 'alter table orders create tag before_east']) {
+      const r = await run(asAcme(), text, lake.id);
+      assert.equal(r.statement.status, 'succeeded', `${text}: ${r.statement.failureMessage ?? ''}`);
+    }
+    assert.deepEqual((await run(asAcme(), 'select count(*) from orders@branch(trial)', lake.id)).result!.rows, [['3']]);
+    assert.deepEqual((await run(asAcme(), 'select count(*) from orders', lake.id)).result!.rows, [['2']], 'the table itself unchanged');
+    assert.equal((await run(asAcme(), 'insert into orders values (4, \'West\')', lake.id)).statement.status, 'succeeded');
+    assert.deepEqual((await run(asAcme(), 'select count(*) from orders@tag(before_east)', lake.id)).result!.rows, [['2']], 'the tag as it was');
+  });
+
+  test('access is the same read and write roles; what is not built for Iceberg yet is refused in plain words', async () => {
+    // Without access to it, the database is not theirs to run in.
+    await assert.rejects(run(asAcme(member), 'select count(*) from orders', lake.id), { code: 'data_silo.no_access' });
+    await wb.gateway.call(grantDataSiloAccess, { params: { databaseId: lake.id }, body: { grantee: { kind: 'membership', membershipId: member.membershipId }, level: 'read' } }, keyed(asAcme()));
+    assert.deepEqual((await run(asAcme(member), 'select count(*) from orders', lake.id)).result!.rows, [['3']]);
+    assert.equal(failure((await run(asAcme(member), 'insert into orders values (9, \'X\')', lake.id)).statement)[0], 'failed');
+    await assert.rejects(wb.gateway.call(startDataSiloLoad, { body: {
+      databaseId: lake.id, table: { kind: 'existing', name: 'orders' }, source: { kind: 'upload', name: 'o.csv', contentBase64: Buffer.from('id,region\n5,N\n').toString('base64') },
+      format: { format: 'csv', separator: ',', header: true }, mapping: [{ source: 'id', target: 'id' }],
+    } }, keyed(asAcme())), { code: 'data_silo.iceberg_not_yet' });
+    await assert.rejects(wb.gateway.call(createDataSiloFunction, { params: { databaseId: lake.id }, body: { name: 'plus_one', parameters: [{ name: 'x', type: 'integer' }], body: 'abs(x)' } }, keyed(asAcme())),
+      { code: 'data_silo.iceberg_not_yet' });
+  });
+
+  test('an Iceberg database dropped takes its tables with it', async () => {
+    const archive = (await wb.gateway.call(readDataSilo, {}, asAcme())).databases.find((d) => d.name === 'archive')!;
+    assert.equal((await run(asAcme(), 'create table notes (id int)', archive.id)).statement.status, 'succeeded');
+    await wb.gateway.call(dropDataSiloDatabase, { params: { databaseId: archive.id }, body: { confirmName: 'archive' } }, keyed(asAcme()));
+    assert.deepEqual((await engine('show databases from ice_acme')).map((r) => String(r['Database'])).filter((d) => d === 'archive'), []);
+  });
+});

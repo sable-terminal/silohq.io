@@ -31,7 +31,7 @@ import {
 } from '../warehouse-schema/generator/doris.generator.ts';
 import { dataSiloOf, recordEvent } from '../warehouse-schema/warehouse.service.ts';
 import type { AccessDeps } from './access.service.ts';
-import { databaseView, engineNameOf, holds, MANAGE, mayShare, mustBeAvailable, person, prefixOf, readRoleOf } from './dataSilo.service.ts';
+import { databaseView, engineNameOf, holds, MANAGE, mayShare, mustBeAvailable, mustBeEngineTables, person, prefixOf, readRoleOf } from './dataSilo.service.ts';
 
 type Context = Pick<HandlerContext, 'request' | 'correlationId'>;
 type Objects = { table: string; columns: string[] | null }[];
@@ -81,6 +81,7 @@ export async function offerShare(deps: AccessDeps, ctx: Context, input: {
   if (database.sharedFrom !== null) {
     throw new AppError('validation', `this database is shared with you by ${database.sharedBy}: a share received cannot be shared on`, { code: 'data_silo.share_of_share' });
   }
+  mustBeEngineTables(database, 'Sharing');
   // Each table or view as the engine has it now, and each column chosen one of its own.
   const engine = dataSiloOf(deps);
   const tables = await engine.admin.run(listOwnTables(database.engineName));

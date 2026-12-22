@@ -38,7 +38,7 @@ import { uuidv7 } from '../../utils/id.util.ts';
 import { createLoadedTable, dropOwnTable, listOwnColumns, listOwnTables, type LoadedType } from '../warehouse-schema/generator/doris.generator.ts';
 import { dataSiloOf, recordEvent } from '../warehouse-schema/warehouse.service.ts';
 import type { AccessDeps } from './access.service.ts';
-import { availability, bringIntoLine, ensurePersonUser, holds, MANAGE, mustBeAvailable, person } from './dataSilo.service.ts';
+import { availability, bringIntoLine, ensurePersonUser, holds, MANAGE, mustBeAvailable, mustBeEngineTables, person } from './dataSilo.service.ts';
 import { mustHaveCompute, recordComputeUsed } from './dataSiloCompute.service.ts';
 import { mayReadConnection, mustBeKey, writable } from './dataSiloLoad.service.ts';
 
@@ -219,6 +219,7 @@ export interface CreateStreamInput {
 export async function createStream(deps: AccessDeps, ctx: Context, input: CreateStreamInput): Promise<DataSiloStreamView> {
   const membershipId = person(ctx);
   const { project, database } = await writable(deps, ctx, membershipId, input.databaseId);
+  mustBeEngineTables(database, 'Streaming into');
   const pool = deps.databases.pool('control');
   // D-16: none once the organisation's compute allowance is used.
   await inTransaction(pool, ctx.request, (db) => mustHaveCompute(deps, db), { readOnly: true });

@@ -15,7 +15,8 @@ const columns = {
   organisationId: column.uuid(),
   warehouseProjectId: column.uuid(),
   name: column.text({ pattern: /^[a-z][a-z0-9_]{0,39}$/su }),
-  engineName: column.text({ pattern: /^[a-z][a-z0-9_]{0,63}$/su }),
+  engineName: column.text({ pattern: /^([a-z][a-z0-9_]{0,63}\.)?[a-z][a-z0-9_]{0,63}$/su }),
+  format: z.enum(['engine', 'iceberg']),
   description: column.text({ maxChars: 500 }).nullable(),
   status: z.enum(['active', 'dropped']),
   createdBy: column.uuid(),
@@ -37,6 +38,7 @@ export const newDataSiloDatabaseSchema = z.strictObject({
   warehouseProjectId: columns.warehouseProjectId,
   name: columns.name,
   engineName: columns.engineName,
+  format: columns.format.exactOptional(),
   description: columns.description.exactOptional(),
   status: columns.status.exactOptional(),
   createdBy: columns.createdBy,
@@ -50,6 +52,7 @@ export const newDataSiloDatabaseSchema = z.strictObject({
 
 /** What a service may change. Unknown properties are refused. */
 export const dataSiloDatabaseChangesSchema = z.strictObject({
+  format: columns.format.exactOptional(),
   description: columns.description.exactOptional(),
   status: columns.status.exactOptional(),
   droppedBy: columns.droppedBy.exactOptional(),

@@ -23,7 +23,7 @@ import {
 import { aliasBody } from '../warehouse-schema/generator/aliasExpression.generator.ts';
 import { dataSiloOf, recordEvent } from '../warehouse-schema/warehouse.service.ts';
 import type { AccessDeps } from './access.service.ts';
-import { bringIntoLine, ensurePersonUser, mustBeAvailable, person } from './dataSilo.service.ts';
+import { bringIntoLine, ensurePersonUser, mustBeAvailable, mustBeEngineTables, person } from './dataSilo.service.ts';
 
 type Context = Pick<HandlerContext, 'request' | 'correlationId'>;
 type Parameter = { name: string; type: FunctionParameterType };
@@ -45,6 +45,8 @@ async function writableDatabase(deps: AccessDeps, ctx: Context, databaseId: stri
       throw new AppError('not_found', 'no such database, or you have not been given access to it', { code: 'data_silo.database_not_found' });
     }
     if (level !== 'write') throw new AppError('forbidden', 'you can read this database but not make functions in it: ask someone who manages the Data Silo for write access', { code: 'data_silo.function_write_denied' });
+    // ENG-690: the engine keeps alias functions in its own databases only.
+    mustBeEngineTables(database, 'Making a function in');
     return { membershipId, project, database };
   }, { readOnly: true });
 }
