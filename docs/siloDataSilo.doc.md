@@ -1052,6 +1052,27 @@ Probed as an ordinary engine user, then tested through the SQL page.
   refusal's code and words, through the SQL page.
 - **The plain words** (`dataSiloSqlRules.test.ts`): 14 of 14.
 
+
+#### 13.6 Compute limits measured, 22 December 2026 (ENG-692)
+
+Probed on the local engine (4.2.0). Nothing is built: what is counted, and what a cap does, is decision D-16
+(`decisionsNeeded.md`).
+
+- **A workload group's limits are accepted:** CPU, memory, at most one query at once, no queue. A person's user
+  runs in the group set as its default.
+- **Per session:** `query_timeout` stops a statement at its limit ("query timeout"). Silo already sets it on every
+  person's statement (`DATA_SILO_STATEMENT_TIMEOUT_SECONDS`).
+- **Workload policies:** one with "cancel the query after 2 s" in a group is accepted and listed. In cloud mode it
+  names its group as `<compute group>.<workload group>`. It did **not** stop a query in the group: the query ran on
+  to the session limit. The cause is not yet found (perhaps how long a new policy takes to reach the backend).
+- **Records:**
+  - The engine's per-query audit table (`__internal_schema.audit_log`: CPU time, bytes scanned, peak memory) does
+    not exist on this install, even with `enable_audit_plugin` on.
+  - Live usage per workload group is readable (`information_schema.workload_group_resource_usage`).
+  - Silo records each statement's own elapsed time.
+- **A probe's runaway query:** a query with no limit ran 218 s until killed. A person's statements always carry the
+  session limit.
+
 ## 3. Proposed architecture
 
 - **Tenancy.**

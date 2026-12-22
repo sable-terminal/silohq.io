@@ -164,6 +164,27 @@ The engine makes functions only for its administrator.
 
 **Meanwhile:** C. Making a function is refused as a statement kind Silo does not run.
 
+### D-16. What the Data Silo's compute budget counts, and what a cap does (ENG-692)
+
+Compute is priced apart from storage (decision 1, 20 December), and its price waits on ENG-671. A budget needs a
+unit first. Measured tonight (docs/siloDataSilo.doc.md, 13.6):
+- The engine's per-query record (CPU time, bytes scanned, peak memory: its audit table) does not exist on this
+  install, even with its loader turned on.
+- Its live usage per workload group (CPU %, memory, scan rate) is readable.
+- A per-session time limit stops a query. A workload policy ("cancel after 2 s") was accepted but did not stop one.
+
+- **A. Count the engine's CPU time per statement, load and refresh**, from its audit table once it is made to
+  work. This is closest to cost, and it is what a per-hour compute price would be built on.
+- **B. Count Silo's own elapsed time per statement and load**, which Silo already records. It is simple and exact
+  for what people wait for, but not for what the engine spends (a refresh runs without Silo).
+- **What a cap does:**
+  - **(i)** refuse new statements and loads until it is raised;
+  - **(ii)** only warn (as storage does: warnings at 80% and 100%, never stopping work).
+
+**Recommendation:** A, with (ii) as storage has it, plus an optional (i) per organisation for those who ask.
+
+**Meanwhile:** not built. Each statement's elapsed time is already recorded.
+
 ## Made tonight, before Tommy's instruction: please confirm or change
 
 Each was built and tested. Changing one is a small change.
