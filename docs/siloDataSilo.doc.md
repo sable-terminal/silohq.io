@@ -1142,7 +1142,14 @@ catalog in memory, for the probe) and Lakekeeper 0.15.3 (its catalog in Postgres
 - **Swapping later is possible:** both speak the Iceberg REST protocol and keep tables' metadata in the store, so a table
   can be registered with the other.
 
-The pick is Tommy's: D-23 in `decisionsNeeded.md`. Until then nothing is built (D-11 and D-12 follow the pick).
+**Decided (Tommy, 22 December 2026, D-23): Apache Polaris**, its catalog kept in Silo's Postgres. Lakekeeper was first
+recommended for its size; asked which makes the better product, Polaris was recommended instead and chosen:
+- the Apache Software Foundation's governance and several companies behind it (procurement, defence buyers);
+- Snowflake's own managed catalog (Open Catalog) is Polaris, which suits Snowflake parity;
+- its image already holds add-ons Silo may use later (OPA and Apache Ranger authorisation, events, OpenLineage,
+  federation, non-Iceberg tables);
+- its size is about a tenth of the engine's, even on site.
+D-11 and D-12 are built on it.
 
 #### 13.8 The SQL surface, 22 December 2026 (ENG-694)
 
