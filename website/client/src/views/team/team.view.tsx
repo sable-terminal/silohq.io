@@ -45,30 +45,26 @@ export function Team() {
         <div className={p.container}>
           <div className={p.heroInner}>
             <p className={p.eyebrow}>Our team</p>
-            <h1 id="team-title" className={p.display}>Building a more intelligent future.</h1>
+            <h1 id="team-title" className={[p.display, p.displayLong].join(' ')}>Building a more intelligent future<span className={p.dot}>.</span></h1>
             <p className={p.heroLead}>Silo was founded on the belief that technology should adapt to organisations and their people, not the other way around.</p>
           </div>
         </div>
       </section>
 
-      <section className={p.chapter} aria-label="About the team">
+      <section className={p.chapter} aria-labelledby="who-title">
         <div className={p.container}>
-          <div className={p.chapterGrid}>
-            <p className={p.label}><b>01</b>Who we are</p>
-            <div className={[p.body, styles.intro].join(' ')}>
-              <p>Our founding team combines experience across engineering, technology, entrepreneurship and commercial operations with a shared ambition to transform how organisations operate.</p>
-              <p>Supported by a wider team, experienced advisors and a growing network of partner organisations, we bring together diverse expertise to advance our technology, support our customers and realise our long-term vision.</p>
-            </div>
+          <p className={p.chapterHead}><b>01</b><span id="who-title">Who we are</span></p>
+          <div className={styles.intro}>
+            <p>Our founding team combines experience across engineering, technology, entrepreneurship and commercial operations with a shared ambition to transform how organisations operate.</p>
+            <p>Supported by a wider team, experienced advisors and a growing network of partner organisations, we bring together diverse expertise to advance our technology, support our customers and realise our long-term vision.</p>
           </div>
         </div>
       </section>
 
-      <section className={p.chapter} aria-labelledby="leadership-title">
+      <section className={['light', p.chapter].join(' ')} aria-labelledby="leadership-title">
         <div className={p.container}>
-          <div className={p.chapterGrid}>
-            <p className={p.label}><b>02</b>Leadership</p>
-            <h2 id="leadership-title" className={p.title}>Leadership</h2>
-          </div>
+          <p className={p.chapterHead}><b>02</b><span>Leadership</span></p>
+          <h2 id="leadership-title" className="visually-hidden">Leadership</h2>
           <div className={styles.leaders}>
             {LEADERS.map((leader) => (
               <article key={leader.name} className={styles.leader}>
@@ -82,7 +78,7 @@ export function Team() {
                   <p className={styles.role}>{leader.role}</p>
                   {leader.about.map((line) => <p key={line} className={styles.about}>{line}</p>)}
                   <a href={leader.linkedIn} target="_blank" rel="noopener" className={styles.linkedIn}>
-                    LinkedIn<span aria-hidden="true"> ↗</span><span className={styles.hidden}> (opens in a new tab)</span>
+                    LinkedIn<span aria-hidden="true"> ↗</span><span className="visually-hidden"> (opens in a new tab)</span>
                   </a>
                 </div>
               </article>

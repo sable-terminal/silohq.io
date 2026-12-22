@@ -1,6 +1,7 @@
 /*
- * The pages' building blocks (ENG-704): a full-height opening, numbered chapters (a mono number and label beside a
- * large heading and its words), and the plainer head and prose the privacy page uses. Words sit above the orb.
+ * The pages' building blocks (ENG-704, ENG-705), laid out as Adarga's are: a full-height opening with a large line, then
+ * chapters, each headed by a mono number and name over a rule, a large title and large words beneath. Silo's brand:
+ * Inter bold, tightly set, with the violet. Words sit above the orb. The privacy page's plainer head and prose last.
  */
 
 .container {
@@ -12,68 +13,78 @@
 }
 
 .narrow {
-  max-width: calc(780px + 2 * var(--gutter));
+  max-width: calc(860px + 2 * var(--gutter));
 }
 
-/* The opening: the page's line, large, low on the first screen. */
+/* The opening: the page's line, very large. */
 .hero {
   position: relative;
   overflow: hidden;
   min-height: 100svh;
   display: flex;
   align-items: center;
-  padding: calc(var(--header) + 48px) 0 96px;
+  padding: calc(var(--header) + 56px) 0 112px;
 }
 
 .heroShort {
-  min-height: 72svh;
+  min-height: 82svh;
 }
 
 .heroInner {
-  max-width: 680px;
+  max-width: 940px;
 }
 
 .eyebrow {
   display: inline-flex;
   align-items: center;
-  gap: 10px;
+  gap: 12px;
   font-family: var(--mono);
   font-feature-settings: normal;
-  font-size: 13px;
-  letter-spacing: 0.14em;
+  font-size: 14px;
+  font-weight: 500;
+  letter-spacing: 0.16em;
   text-transform: uppercase;
   color: var(--accent);
 }
 
 .eyebrow::before {
   content: "";
-  width: 22px;
-  height: 1px;
+  width: 28px;
+  height: 1.5px;
   background: currentColor;
 }
 
 .display {
-  margin-top: 22px;
-  font-size: clamp(44px, 7vw, 88px);
-  line-height: 1.02;
-  letter-spacing: -0.035em;
-  font-weight: 500;
+  margin-top: 28px;
+  font-size: clamp(56px, 8.4vw, 132px);
+  font-weight: 700;
+  line-height: 0.98;
+  letter-spacing: -0.045em;
+  text-wrap: balance;
+}
+
+/* The full stop in the brand's violet, as the wordmark's dot. */
+.dot {
+  color: var(--brand-dot);
 }
 
 .heroLead {
-  margin-top: 28px;
-  max-width: 560px;
-  font-size: clamp(18px, 1.6vw, 21px);
-  line-height: 1.55;
+  margin-top: 36px;
+  max-width: 680px;
+  font-size: clamp(20px, 2vw, 28px);
+  line-height: 1.45;
+  letter-spacing: -0.01em;
   color: var(--text-muted);
+  text-wrap: pretty;
 }
 
 .more {
   display: inline-flex;
   align-items: center;
   gap: 12px;
-  margin-top: 36px;
-  font-size: 16px;
+  margin-top: 48px;
+  font-size: 19px;
+  font-weight: 600;
   color: var(--text);
 }
 
@@ -83,139 +94,172 @@
 }
 
 .more:hover span {
-  transform: translateX(4px);
+  transform: translateX(5px);
 }
 
-/* A chapter: its number and label in mono beside the heading and words; tall enough for the orb to change through it. */
+/* A chapter: a mono number and name over a rule, then a large title and large words. Tall enough on the home page for
+   the orb to change through it. */
 .chapter {
-  padding: 140px 0;
-  border-top: 1px solid var(--line);
+  padding: 152px 0;
 }
 
 .chapterTall {
-  min-height: 130svh;
+  min-height: 140svh;
   display: flex;
   align-items: center;
 }
 
-.chapterGrid {
-  display: grid;
-  grid-template-columns: 200px minmax(0, 720px);
-  gap: 48px;
+.chapterTall > .container {
+  width: 100%;
 }
 
-.chapterGrid.half {
-  grid-template-columns: 200px minmax(0, 560px);
-}
-
-.label {
+.chapterHead {
+  display: flex;
+  align-items: baseline;
+  gap: 20px;
+  padding-bottom: 22px;
+  margin-bottom: 72px;
+  border-bottom: 1px solid var(--line);
   font-family: var(--mono);
   font-feature-settings: normal;
-  font-size: 13px;
-  letter-spacing: 0.12em;
+  font-size: 14px;
+  font-weight: 500;
+  letter-spacing: 0.14em;
   text-transform: uppercase;
-  color: var(--text-faint);
 }
 
-.label b {
-  display: block;
-  margin-bottom: 8px;
+.chapterHead b {
   font-weight: 500;
-  font-size: 15px;
   color: var(--accent);
 }
 
+.chapterHead span {
+  color: var(--text);
+}
+
+/* Beside the orb (the home page): the words keep to the left. */
+.half {
+  max-width: 760px;
+}
+
 .title {
-  font-size: clamp(32px, 4.2vw, 54px);
-  line-height: 1.08;
-  letter-spacing: -0.03em;
-  font-weight: 500;
+  font-size: clamp(40px, 5.6vw, 84px);
+  font-weight: 700;
+  line-height: 1.02;
+  letter-spacing: -0.04em;
+  text-wrap: balance;
+}
+
+.half .title {
+  font-size: clamp(40px, 5vw, 72px);
 }
 
 .body {
-  margin-top: 32px;
+  margin-top: 48px;
   display: grid;
-  gap: 20px;
+  gap: 26px;
+  font-size: clamp(19px, 1.65vw, 24px);
+  line-height: 1.5;
+  letter-spacing: -0.005em;
   color: var(--text-muted);
-  font-size: 18px;
+  text-wrap: pretty;
 }
 
 .body strong {
   color: var(--text);
-  font-weight: 500;
+  font-weight: 600;
 }
 
-@media (max-width: 860px) {
+/* The title across the top, then the lead on the left and the points that open on the right (the solution page). */
+.split {
+  margin-top: 64px;
+  display: grid;
+  grid-template-columns: minmax(0, 5fr) minmax(0, 6fr);
+  gap: 80px;
+  align-items: start;
+}
+
+.split .body {
+  margin-top: 0;
+}
+
+@media (max-width: 960px) {
   .chapter {
-    padding: 96px 0;
+    padding: 112px 0;
   }
 
-  .chapterGrid,
-  .chapterGrid.half {
+  .chapterHead {
+    margin-bottom: 48px;
+  }
+
+  .split {
     grid-template-columns: 1fr;
-    gap: 20px;
+    gap: 8px;
   }
 }
 
 /* The plainer head and prose (privacy). */
 .head {
-  padding: calc(var(--header) + 72px) 0 24px;
+  padding: calc(var(--header) + 96px) 0 32px;
 }
 
 .headInner {
-  max-width: 820px;
+  max-width: 900px;
   display: flex;
   flex-direction: column;
-  gap: 18px;
+  gap: 22px;
 }
 
 .badge {
   display: inline-flex;
   align-items: center;
-  gap: 8px;
+  gap: 10px;
   width: fit-content;
   font-family: var(--mono);
   font-feature-settings: normal;
-  font-size: 12px;
-  letter-spacing: 0.12em;
+  font-size: 14px;
+  font-weight: 500;
+  letter-spacing: 0.14em;
   text-transform: uppercase;
   color: var(--accent);
 }
 
 .badgeDot {
-  width: 6px;
-  height: 6px;
+  width: 7px;
+  height: 7px;
   border-radius: 50%;
   background: currentColor;
 }
 
 .h1 {
-  font-size: clamp(36px, 5vw, 56px);
-  line-height: 1.08;
-  letter-spacing: -0.03em;
-  font-weight: 500;
+  font-size: clamp(44px, 6vw, 80px);
+  font-weight: 700;
+  line-height: 1.02;
+  letter-spacing: -0.04em;
 }
 
 .lead {
   color: var(--text-muted);
-  font-size: 19px;
+  font-size: clamp(19px, 1.6vw, 22px);
 }
 
 .section {
-  padding: 40px 0 120px;
+  padding: 48px 0 144px;
 }
 
 .prose {
   display: grid;
-  gap: 18px;
+  gap: 20px;
+  font-size: 19px;
   color: var(--text-muted);
 }
 
 .prose h2 {
-  margin-top: 20px;
+  margin-top: 28px;
   color: var(--text);
-  font-size: 22px;
-  font-weight: 500;
+  font-size: 26px;
+  font-weight: 700;
+  letter-spacing: -0.02em;
 }
 
 .prose a {
@@ -229,4 +273,9 @@
   gap: 8px;
   padding-left: 20px;
   list-style: disc;
+}
+
+/* An inner page's longer opening line. */
+.displayLong {
+  font-size: clamp(48px, 6.4vw, 104px);
 }

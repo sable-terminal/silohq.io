@@ -1,14 +1,35 @@
-/* The orb's stage: the whole screen, behind the words, with a soft glow where the orb sits. */
+/* The orb's stage: the whole screen, behind the words, with a soft violet glow where the orb sits. */
 .stage {
   position: fixed;
   inset: 0;
   z-index: 0;
   pointer-events: none;
-  background: radial-gradient(42vw 42vw at 76% 50%, rgb(139 92 246 / 10%), transparent 70%);
+  background: radial-gradient(40vw 40vw at 78% 50%, rgb(109 40 217 / 14%), transparent 70%);
+}
+
+/* The cue at the foot of the opening. */
+.cue {
+  position: absolute;
+  z-index: 1;
+  left: max(var(--gutter), calc((100vw - var(--max)) / 2 + var(--gutter)));
+  bottom: 40px;
+  display: inline-flex;
+  align-items: center;
+  gap: 12px;
+  font-family: var(--mono);
+  font-feature-settings: normal;
+  font-size: 13px;
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+  color: var(--text-faint);
+}
+
+.cue span {
+  color: var(--accent);
 }
 
 @media (max-width: 1050px) {
   .stage {
-    background: radial-gradient(70vw 70vw at 50% 50%, rgb(139 92 246 / 9%), transparent 70%);
+    background: radial-gradient(70vw 70vw at 50% 50%, rgb(109 40 217 / 12%), transparent 70%);
   }
 }

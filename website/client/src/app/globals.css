@@ -1,6 +1,8 @@
 /*
- * The website's tokens and base (ENG-704, 22 December 2026): a dark page, Silo's violet as the one accent, Inter for
- * words and JetBrains Mono for labels and figures (served from this origin). The orb is drawn behind the page.
+ * The website's tokens and base (ENG-704, ENG-705): Silo's brand as the previous site had it (near-black ink, white
+ * paper, the violet #6d28d9 as the one accent, Inter for words and JetBrains Mono for labels and figures, served from
+ * this origin), laid out as Adarga's is: dark sections, one in white, and a bold band to close. A section takes its
+ * colours from a theme class (.light, .bold); everything inside it reads the same names.
  */
 
 @font-face {
@@ -30,29 +32,99 @@
 :root {
   color-scheme: dark;
 
-  --bg: #07070b;
-  --surface: #0e0e15;
-  --surface-raised: #14141d;
-  --line: rgb(255 255 255 / 9%);
-  --line-strong: rgb(255 255 255 / 16%);
-  --text: #eeedf5;
-  --text-muted: #a3a2b3;
-  --text-faint: #72717f;
+  /* Silo's brand. */
+  --ink: #141416;
+  --paper: #ffffff;
+  --violet: #6d28d9;
+  --violet-deep: #5b21b6;
+  --violet-darker: #4c1d95;
+  --violet-light: #a78bfa;
+  --violet-soft: #f4f0fe;
 
-  --accent: #a78bfa;
-  --accent-strong: #8b5cf6;
+  /* A section's colours: the dark (ink) section's here, the others' under .light and .bold. */
+  --bg: var(--ink);
+  --surface: #1b1b1f;
+  --surface-raised: #232329;
+  --line: rgb(255 255 255 / 11%);
+  --line-strong: rgb(255 255 255 / 20%);
+  --text: #f4f4f6;
+  --text-muted: #b4b4bf;
+  --text-faint: #8a8a96;
+  --accent: var(--violet-light);
   --accent-soft: rgb(167 139 250 / 12%);
-  --danger: #f87171;
-  --ok: #4ade80;
+  --danger: #fca5a5;
+  --brand-dot: var(--violet-light);
 
   --font: "Inter", system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
   --mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
 
-  --max: 1240px;
-  --gutter: 32px;
-  --header: 76px;
+  --max: 1320px;
+  --gutter: 40px;
+  --header: 84px;
   --radius: 14px;
-  --brand-dot: var(--accent);
+}
+
+/* White paper, as Adarga's problem section. Its ground is drawn beneath the orb (z-index -1), so the orb shows on it. */
+.light {
+  color-scheme: light;
+  --bg: var(--paper);
+  --surface: #f7f7f9;
+  --surface-raised: #f1f0f5;
+  --line: #e7e6ec;
+  --line-strong: #d8d7df;
+  --text: #141416;
+  --text-muted: #5b5b66;
+  --text-faint: #6f6f7a;
+  --accent: var(--violet);
+  --accent-soft: var(--violet-soft);
+  --danger: #b91c1c;
+  --brand-dot: var(--violet);
+  color: var(--text);
+}
+
+/* The bold band: Silo's violet, for "Let's talk". */
+.bold {
+  --bg: var(--violet-darker);
+  --surface: rgb(255 255 255 / 8%);
+  --surface-raised: rgb(255 255 255 / 12%);
+  --line: rgb(255 255 255 / 18%);
+  --line-strong: rgb(255 255 255 / 32%);
+  --text: #ffffff;
+  --text-muted: rgb(255 255 255 / 78%);
+  --text-faint: rgb(255 255 255 / 62%);
+  --accent: #ffffff;
+  --accent-soft: rgb(255 255 255 / 12%);
+  --danger: #fecaca;
+  --brand-dot: #ffffff;
+  color: var(--text);
+}
+
+.light,
+.bold {
+  position: relative;
+}
+
+.light::before,
+.bold::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  background: var(--bg);
+}
+
+.bold::before {
+  background:
+    radial-gradient(60% 90% at 85% 0%, rgb(167 139 250 / 35%), transparent 70%),
+    radial-gradient(50% 80% at 0% 100%, rgb(109 40 217 / 55%), transparent 70%),
+    var(--violet-darker);
+}
+
+@media (max-width: 900px) {
+  :root {
+    --gutter: 28px;
+    --header: 72px;
+  }
 }
 
 @media (max-width: 640px) {
@@ -74,12 +146,13 @@ html {
   background: var(--bg);
 }
 
+/* The page's ground is the html element's alone: a background on body would paint over the light sections' grounds,
+   which sit beneath the orb. */
 body {
   margin: 0;
-  background: var(--bg);
   color: var(--text);
   font-family: var(--font);
-  font-size: 17px;
+  font-size: 18px;
   line-height: 1.6;
   font-feature-settings: "cv11", "ss01";
   -webkit-font-smoothing: antialiased;
@@ -118,7 +191,7 @@ img, svg {
 }
 
 ::selection {
-  background: rgb(167 139 250 / 35%);
+  background: rgb(167 139 250 / 40%);
 }
 
 .visually-hidden {

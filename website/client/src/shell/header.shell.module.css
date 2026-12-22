@@ -7,7 +7,7 @@
 }
 
 .scrolled {
-  background: rgb(7 7 11 / 78%);
+  background: rgb(20 20 22 / 88%);
   backdrop-filter: blur(14px);
   -webkit-backdrop-filter: blur(14px);
   border-bottom-color: var(--line);
@@ -42,15 +42,16 @@
 }
 
 .wordmark {
-  font-size: 24px;
+  font-size: 30px;
   color: var(--text);
 }
 
 .nav {
   display: flex;
   align-items: center;
-  gap: 36px;
-  font-size: 15px;
+  gap: 40px;
+  font-size: 17px;
+  font-weight: 500;
 }
 
 .link {
@@ -63,17 +64,22 @@
   color: var(--text);
 }
 
+/* The previous site's primary button: Silo's violet. */
 .talk {
-  padding: 9px 18px;
-  border: 1px solid var(--line-strong);
+  display: inline-flex;
+  align-items: center;
+  height: 46px;
+  padding: 0 22px;
   border-radius: 999px;
-  color: var(--text);
-  transition: border-color 160ms ease, background 160ms ease;
+  background: var(--violet);
+  color: #ffffff;
+  font-weight: 600;
+  box-shadow: 0 6px 18px rgb(109 40 217 / 35%), inset 0 1px 0 rgb(255 255 255 / 14%);
+  transition: background 160ms ease;
 }
 
 .talk:hover {
-  border-color: var(--accent);
-  background: var(--accent-soft);
+  background: var(--violet-deep);
 }
 
 .menuButton {
@@ -113,8 +119,9 @@
 }
 
 .menuLink {
-  padding: 14px 0;
-  font-size: 22px;
+  padding: 16px 0;
+  font-size: 26px;
+  font-weight: 600;
   border-bottom: 1px solid var(--line);
 }
 

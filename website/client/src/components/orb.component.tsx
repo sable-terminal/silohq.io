@@ -8,12 +8,16 @@
 //
 // - `stops` names the page's sections and the stage each stands for (0 neat, 1 tangled, 2 tidy); the stage follows the
 //   section in the middle of the screen, eased. A fixed `stage` draws one state (an inner page's header).
+// - Over a white section (one marked `data-orb-light`) the same wires are drawn in ink, in the brand's violet, instead of
+//   glowing: each pixel takes the style of the ground behind it, so the change runs exactly along the section's edge as
+//   it scrolls past (ENG-705).
 // - It rests when its tab is hidden, holds still (following the scroll alone) for people who ask for less motion, and
 //   draws nothing where the browser has no WebGL.
 
 import { useEffect, useRef } from 'react';
 import {
-  AdditiveBlending, BufferAttribute, BufferGeometry, Color, Group, LineSegments, PerspectiveCamera, Scene, ShaderMaterial, WebGLRenderer,
+  AdditiveBlending, BufferAttribute, BufferGeometry, Color, Group, LineSegments, NormalBlending, PerspectiveCamera, Scene, ShaderMaterial,
+  Vector4, WebGLRenderer,
 } from 'three';
 import styles from './orb.component.module.css';
 
@@ -113,9 +117,16 @@ uniform vec3 uCalm2;
 uniform vec3 uTangle;
 uniform float uMess;
 uniform float uOpacity;
+// The white sections on screen, as two bands (bottom and top of each, in the drawing's pixels from its foot), and which
+// side of them this drawing keeps: 0 outside them (glowing), 1 inside them (ink).
+uniform vec4 uLight;
+uniform float uSide;
 varying float vAlpha;
 varying float vHue;
 void main() {
+  float y = gl_FragCoord.y;
+  float inLight = max(step(uLight.x, y) * step(y, uLight.y), step(uLight.z, y) * step(y, uLight.w));
+  if (abs(inLight - uSide) > 0.5) discard;
   vec3 colour = mix(uCalm, uCalm2, vHue);
   colour = mix(colour, uTangle, uMess * 0.55);
   gl_FragColor = vec4(colour, vAlpha * uOpacity);
@@ -262,18 +273,32 @@ export function Orb({ stops, stage, placement = 'right', className }: {
     const camera = new PerspectiveCamera(34, 1, 0.1, 50);
     camera.position.set(0, 0, 6);
     const geometry = wires(small.matches ? 96 : 150);
-    const material = new ShaderMaterial({
+    // One set of moving values for both drawings; each has its own colours, blending and side of the white sections.
+    const shared = {
+      uTime: { value: 0 }, uMess: { value: 0 }, uOrder: { value: 0 }, uRadius: { value: RADIUS }, uLight: { value: new Vector4(-1, -1, -1, -1) },
+    };
+    const glow = new ShaderMaterial({
       vertexShader: VERTEX, fragmentShader: FRAGMENT, transparent: true, depthWrite: false, blending: AdditiveBlending,
       uniforms: {
-        uTime: { value: 0 }, uMess: { value: 0 }, uOrder: { value: 0 }, uRadius: { value: RADIUS }, uOpacity: { value: 0.55 },
-        uCalm: { value: new Color('#c4b5fd') }, uCalm2: { value: new Color('#e9e7ff') }, uTangle: { value: new Color('#f472b6') },
+        ...shared, uOpacity: { value: 0.55 }, uSide: { value: 0 },
+        uCalm: { value: new Color('#c4b5fd') }, uCalm2: { value: new Color('#ede9fe') }, uTangle: { value: new Color('#f472b6') },
       },
     });
-    const lines = new LineSegments(geometry, material);
-    lines.frustumCulled = false;
+    const ink = new ShaderMaterial({
+      vertexShader: VERTEX, fragmentShader: FRAGMENT, transparent: true, depthWrite: false, blending: NormalBlending,
+      uniforms: {
+        ...shared, uOpacity: { value: 0.5 }, uSide: { value: 1 },
+        uCalm: { value: new Color('#6d28d9') }, uCalm2: { value: new Color('#4c1d95') }, uTangle: { value: new Color('#db2777') },
+      },
+    });
     const orb = new Group();
-    orb.add(lines);
+    for (const material of [glow, ink]) {
+      const lines = new LineSegments(geometry, material);
+      lines.frustumCulled = false;
+      orb.add(lines);
+    }
     scene.add(orb);
+    const whites = Array.from(document.querySelectorAll<HTMLElement>('[data-orb-light]'));
 
     const place = () => {
       const width = element.clientWidth;
@@ -284,9 +309,10 @@ export function Orb({ stops, stage, placement = 'right', className }: {
       // To the right of the words on a wide screen; behind them, in the middle, on a narrow one.
       const halfWidth = Math.tan((camera.fov * Math.PI) / 360) * camera.position.z * camera.aspect;
       const right = placement === 'right' && camera.aspect > 1.05;
-      orb.position.x = right ? Math.min(halfWidth * 0.55, 2.6) : 0;
+      orb.position.x = right ? Math.min(halfWidth * 0.6, 2.8) : 0;
       orb.scale.setScalar(right ? 1 : camera.aspect < 0.8 ? 0.82 : 0.95);
-      material.uniforms['uOpacity']!.value = right ? 0.6 : 0.32;
+      glow.uniforms['uOpacity']!.value = right ? 0.6 : 0.32;
+      ink.uniforms['uOpacity']!.value = right ? 0.5 : 0.24;
     };
     place();
     const observer = new ResizeObserver(place);
@@ -306,9 +332,24 @@ export function Orb({ stops, stage, placement = 'right', className }: {
       const mess = Math.max(0, 1 - Math.abs(current - 1));
       const order = Math.min(1, Math.max(0, current - 1));
       const smooth = (x: number) => x * x * (3 - 2 * x);
-      material.uniforms['uTime']!.value = clock;
-      material.uniforms['uMess']!.value = smooth(mess);
-      material.uniforms['uOrder']!.value = smooth(order);
+      shared.uTime.value = clock;
+      shared.uMess.value = smooth(mess);
+      shared.uOrder.value = smooth(order);
+      // The white sections behind the drawing now, in its pixels from its foot (at most two are ever on screen).
+      const box = element.getBoundingClientRect();
+      const ratio = renderer.getPixelRatio();
+      const bands = [-1, -1, -1, -1];
+      let n = 0;
+      for (const white of whites) {
+        const r = white.getBoundingClientRect();
+        const top = Math.max(0, r.top - box.top);
+        const bottom = Math.min(box.height, r.bottom - box.top);
+        if (bottom <= top || n > 2) continue;
+        bands[n] = (box.height - bottom) * ratio;
+        bands[n + 1] = (box.height - top) * ratio;
+        n += 2;
+      }
+      shared.uLight.value.set(bands[0]!, bands[1]!, bands[2]!, bands[3]!);
       orb.rotation.y = clock * 0.09 + current * 0.9;
       orb.rotation.x = 0.32 + Math.sin(clock * 0.13) * 0.08 - order * 0.18;
       renderer.render(scene, camera);
@@ -333,7 +374,8 @@ export function Orb({ stops, stage, placement = 'right', className }: {
       document.removeEventListener('visibilitychange', onVisibility);
       observer.disconnect();
       geometry.dispose();
-      material.dispose();
+      glow.dispose();
+      ink.dispose();
       renderer.dispose();
       renderer.domElement.remove();
     };

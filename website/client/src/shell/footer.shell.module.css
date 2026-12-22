@@ -8,7 +8,7 @@
 .inner {
   max-width: var(--max);
   margin: 0 auto;
-  padding: 56px var(--gutter) 40px;
+  padding: 72px var(--gutter) 48px;
 }
 
 .top {
@@ -19,21 +19,21 @@
 }
 
 .wordmark {
-  font-size: 22px;
+  font-size: 30px;
   color: var(--text);
 }
 
 .tagline {
-  margin-top: 14px;
+  margin-top: 16px;
   color: var(--text-muted);
-  font-size: 15px;
+  font-size: 18px;
 }
 
 .links {
   display: flex;
   flex-wrap: wrap;
-  gap: 14px 32px;
-  font-size: 15px;
+  gap: 14px 36px;
+  font-size: 17px;
   color: var(--text-muted);
 }
 
@@ -48,7 +48,7 @@
   display: grid;
   gap: 6px;
   color: var(--text-faint);
-  font-size: 13px;
+  font-size: 14px;
 }
 
 @media (max-width: 860px) {

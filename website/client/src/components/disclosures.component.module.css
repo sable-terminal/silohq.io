@@ -1,5 +1,5 @@
 .list {
-  margin-top: 44px;
+  margin-top: 0;
   border-top: 1px solid var(--line);
 }
 
@@ -12,8 +12,10 @@
   align-items: center;
   justify-content: space-between;
   gap: 24px;
-  padding: 22px 0;
-  font-size: 19px;
+  padding: 26px 0;
+  font-size: clamp(20px, 1.7vw, 24px);
+  font-weight: 600;
+  letter-spacing: -0.015em;
   color: var(--text);
   cursor: pointer;
   list-style: none;
@@ -32,16 +34,17 @@
 .mark {
   position: relative;
   flex: none;
-  width: 14px;
-  height: 14px;
+  width: 16px;
+  height: 16px;
+  color: var(--accent);
 }
 
 .mark::before,
 .mark::after {
   content: "";
   position: absolute;
-  inset: 6px 0 auto;
-  height: 1.5px;
+  inset: 7px 0 auto;
+  height: 2px;
   background: currentColor;
   transition: transform 220ms ease;
 }
@@ -55,8 +58,9 @@
 }
 
 .body {
-  max-width: 640px;
-  padding: 0 0 26px;
+  max-width: 680px;
+  padding: 0 0 30px;
   color: var(--text-muted);
-  font-size: 17px;
+  font-size: 19px;
+  line-height: 1.55;
 }

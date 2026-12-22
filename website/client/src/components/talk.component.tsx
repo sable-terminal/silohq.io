@@ -61,7 +61,7 @@ export function Talk() {
   );
 
   return (
-    <section id="talk" className={styles.talk} aria-labelledby="talk-title">
+    <section id="talk" className={['bold', styles.talk].join(' ')} aria-labelledby="talk-title">
       <div className={styles.inner}>
         <div className={styles.intro}>
           <p className={styles.eyebrow}>Contact</p>

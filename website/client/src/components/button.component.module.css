@@ -3,23 +3,24 @@
   align-items: center;
   justify-content: center;
   gap: 10px;
-  height: 48px;
-  padding: 0 24px;
+  height: 54px;
+  padding: 0 28px;
   border: 1px solid transparent;
   border-radius: 999px;
-  font-size: 16px;
-  font-weight: 500;
+  font-size: 17px;
+  font-weight: 600;
   white-space: nowrap;
   transition: background-color 0.15s ease, border-color 0.15s ease, color 0.15s ease;
 }
 
 .primary {
-  background: var(--text);
-  color: var(--bg);
+  background: var(--violet);
+  color: #ffffff;
+  box-shadow: 0 6px 18px rgb(109 40 217 / 35%), inset 0 1px 0 rgb(255 255 255 / 14%);
 }
 
 .primary:hover {
-  background: #fff;
+  background: var(--violet-deep);
 }
 
 .secondary {
