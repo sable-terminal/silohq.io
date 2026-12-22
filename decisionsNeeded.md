@@ -62,6 +62,67 @@ runs, and stops when they lose it. Two ways to build that:
 **Meanwhile:** not built. Materialised views (the rest of ENG-689) are built, and refresh as the engine schedules
 them (see the note in the 13.3 section of docs/siloDataSilo.doc.md).
 
+### D-10. Where the organisations' Iceberg catalogs live (ENG-690)
+
+Time travel and clones need Iceberg tables, and an Iceberg table needs a catalog recording its snapshots. Measured
+tonight with a catalog kept on the object store (docs/siloDataSilo.doc.md, 13.4); the choice is between:
+
+- **A. A JDBC catalog on the cell's Postgres** (the design doc's first idea).
+  - It adds no service.
+  - But the engine needs a Postgres driver added to its image, a network path to the cell's database, and a database
+    login held in the engine. The customer-hosted build would carry the same.
+- **B. A REST catalog service** (Apache Polaris or Lakekeeper).
+  - It is the Iceberg standard, and vends short-lived storage credentials per table, so the engine holds no storage
+    key.
+  - But it is a new service in every cell and in the customer-hosted build.
+- **C. A catalog kept on the organisation's own storage** (Hadoop catalog).
+  - No service, and it worked tonight.
+  - But Iceberg warns it is unsafe when several writers commit at once on S3-compatible storage, which is exactly a
+    shared Data Silo.
+
+**Recommendation:** B, for the credential vending and because it is what Iceberg is built around; A if another
+service per cell is too much to run.
+
+**Meanwhile:** nothing is built. The probe used C on the test store only.
+
+### D-11. The format of the organisations' own tables (ENG-690)
+
+Measured tonight, 2 million rows on the laptop:
+
+| | Engine's own tables | Iceberg tables |
+|---|---|---|
+| Load | 613 ms | 287 ms |
+| A grouped sum | 17–37 ms | 33–58 ms (about twice as slow) |
+| Time travel | No | Yes, proven |
+| Clone | No | Yes (branches and tags) |
+| Format | The engine's own | Open (export and hand-over need no conversion) |
+
+Purge to physical deletion is proven only for a dropped table, not yet for deleted rows.
+
+- **A.** The engine's own tables only (as today).
+- **B.** Iceberg only.
+- **C.** Both: the person chooses per database, for example "keep history and allow clones" making it Iceberg.
+
+**Recommendation:** C, with the engine's own tables as the default until purge to deletion is proven on Iceberg.
+
+**Meanwhile:** today's databases stay the engine's own; nothing changes.
+
+### D-12. Allowing point-in-time reads only where they are right (ENG-690)
+
+The engine refuses `FOR TIME AS OF` and `FOR VERSION AS OF` for everyone (ENG-675), because on its own tables it
+answers with the present without saying so. On Iceberg tables they were correct tonight. The engine's rule reads only
+the statement's text, so it cannot tell the two kinds of table apart.
+
+- **A.** Silo allows the clause only when every table in the statement is in the organisation's Iceberg catalog
+  (named catalog.database.table), and the engine's global rule becomes one bound to everything but those reads.
+- **B.** Point-in-time reads go only through a Silo control on the page ("as of …"), which writes the clause
+  itself.
+- **C.** Wait for the engine's own fix (apache/doris#72124, #72125) and allow it everywhere.
+
+**Recommendation:** A, once D-10 and D-11 are settled.
+
+**Meanwhile:** refused everywhere, as now.
+
 ## Made tonight, before Tommy's instruction: please confirm or change
 
 Each was built and tested. Changing one is a small change.

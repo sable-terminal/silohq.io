@@ -995,6 +995,32 @@ network egress limited to approved storage, and the engine's endpoint allow-list
 - **Browser** (2 of 2): a view made on the page is listed as one, "When its tables change". Screenshot checked.
 - **Statement kinds** (`tests/utils/sqlScript.test.ts`): 9 of 9.
 
+
+#### 13.4 Iceberg measured, 22 December 2026 (ENG-690)
+
+Measured on the local engine (4.2.0), with an Iceberg catalog kept on the test object store (a Hadoop catalog, for
+the probe only). Nothing is built: where the catalog lives, the tables' format and how point-in-time reads are
+allowed are decisions D-10, D-11 and D-12 (`decisionsNeeded.md`).
+
+- **Changes:** Iceberg v2 tables take inserts, updates and deletes.
+- **Time travel is correct.** `FOR TIME AS OF` a moment between two inserts returned exactly that moment's rows,
+  with the amount before a later update. (The `silo_point_in_time` guard was paused for the probe only, then
+  turned back on.)
+- **Clone by branch:** a branch made and written to; the main table unchanged by it.
+- **Clone by tag:** a tag at a past snapshot read the rows as they were, while the main table moved on. Snapshot
+  ids are 19-digit numbers: clients must read them as text.
+- **Purge:**
+  - Deleting rows writes delete files and leaves the data files.
+  - `rewrite_data_files` then `expire_snapshots` reported the data files deleted, but the store's listing still
+    showed them. Physical deletion of deleted rows is **not yet shown**.
+  - Dropping the table removed every file (2.1 s).
+  - `remove_orphan_files` is not available in 4.2.
+- **Speed, 2 million rows, laptop:**
+  - loads: 613 ms into the engine's own table, 287 ms into Iceberg;
+  - a grouped sum: 17–37 ms on the engine's own, 33–58 ms on Iceberg.
+- **Catalog:** the Hadoop catalog needs no service, but Iceberg warns it is unsafe for concurrent writers on
+  S3-compatible storage. See D-10.
+
 ## 3. Proposed architecture
 
 - **Tenancy.**
