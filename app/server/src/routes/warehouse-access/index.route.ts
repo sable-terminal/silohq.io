@@ -8,6 +8,7 @@ import {
 import {
   cancelDataSiloLoad, cancelDataSiloStatement, createDataSiloDatabase, dropDataSiloDatabase, grantDataSiloAccess, listDataSiloLoads, listDataSiloStatements,
   previewDataSiloLoad, readDataSilo, readDataSiloDatabase, readDataSiloLoad, readDataSiloStatement, revokeDataSiloAccess, runDataSiloStatement, startDataSiloLoad,
+  cancelDataSiloExport, downloadDataSiloExport, listDataSiloExports, readDataSiloExport, startDataSiloExport,
 } from '../../contracts/warehouse/dataSilo.contract.ts';
 import { accessController } from '../../controllers/warehouse-access/access.controller.ts';
 import { dataSiloController } from '../../controllers/warehouse-access/dataSilo.controller.ts';
@@ -19,6 +20,7 @@ import type { DataSiloEngine } from '../../infra/doris.infra.ts';
 import { jobWorker } from '../../services/jobs/jobs.service.ts';
 import { statementJob } from '../../services/warehouse-access/dataSilo.service.ts';
 import { loadJob } from '../../services/warehouse-access/dataSiloLoad.service.ts';
+import { exportJob } from '../../services/warehouse-access/dataSiloExport.service.ts';
 import { warehouseBigQueryFrom, warehouseDataSiloFrom } from '../../services/warehouse-schema/warehouse.service.ts';
 import { markingsWorker } from '../../workers/warehouse-access/markings.worker.ts';
 import { statementsSweepWorker } from '../../workers/warehouse-access/statements.worker.ts';
@@ -55,10 +57,13 @@ export function createWarehouseAccessService(options: {
           route(readDataSiloStatement, d.readDataSiloStatement), route(cancelDataSiloStatement, d.cancelDataSiloStatement),
           route(previewDataSiloLoad, d.previewDataSiloLoad), route(startDataSiloLoad, d.startDataSiloLoad), route(listDataSiloLoads, d.listDataSiloLoads),
           route(readDataSiloLoad, d.readDataSiloLoad), route(cancelDataSiloLoad, d.cancelDataSiloLoad),
+          route(startDataSiloExport, d.startDataSiloExport), route(listDataSiloExports, d.listDataSiloExports),
+          route(readDataSiloExport, d.readDataSiloExport), route(cancelDataSiloExport, d.cancelDataSiloExport),
+          route(downloadDataSiloExport, d.downloadDataSiloExport),
         ],
         workers: [
           ...(options.schedule === false ? [] : [markingsWorker(shared), statementsSweepWorker(shared)]),
-          ...(options.statements === false ? [] : [jobWorker(shared, { service: 'warehouse-access', handlers: [statementJob(shared), loadJob(shared)] })]),
+          ...(options.statements === false ? [] : [jobWorker(shared, { service: 'warehouse-access', handlers: [statementJob(shared), loadJob(shared), exportJob(shared)] })]),
         ],
         close: async () => {
           if (options.bigQuery === undefined) await bigQuery?.close();

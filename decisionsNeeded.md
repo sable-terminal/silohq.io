@@ -24,6 +24,18 @@ where Silo writes the statement.
 
 Not answered on 22 December, when the rest were. B stays as built.
 
+### D-21. How long a Data Silo export is kept (ENG-703)
+
+An export's Parquet files sit in Silo's own object storage until the person downloads them.
+
+- **Now:** kept for seven days after it is made (`DATA_SILO_EXPORT_KEPT_DAYS`), then removed; the export's row stays and
+  says so, and it can be made again at any time.
+- **Why seven:** it keeps Silo from holding a second copy of the data for long, at Silo's cost, while giving the person
+  a week to download it. The organisation export is kept with no limit.
+- **Alternatives:** longer, or until the person removes it; or counted against the storage allowance.
+
+Built and tested; changing it is a setting.
+
 ## Made overnight on 21–22 December: please confirm or change
 
 Each was built and tested. Changing one is a small change.

@@ -59,3 +59,28 @@ export function typedRowsToParquet(columns: readonly TypedColumn[], rows: readon
   });
   return Buffer.from(parquetWriteBuffer({ columnData: columnData as never }));
 }
+
+/** ENG-703: how a column of the Data Silo is written to Parquet: whole numbers, floating point, booleans, or text kept exact. */
+export type ExportedKind = 'int64' | 'double' | 'boolean' | 'string';
+
+/**
+ * ENG-703: rows exactly as the Data Silo's engine gave them (values as text), as Parquet with each column written as its
+ * kind. Text stays exact: decimals, dates, times, JSON and integers too large for 64 bits are written as the engine's
+ * own text, and schema.json beside the files names each column's engine type.
+ */
+export function engineRowsToParquet(columns: readonly { name: string; kind: ExportedKind }[], rows: readonly (readonly (string | null)[])[]): Buffer {
+  const columnData = columns.map((c, i) => {
+    const values = rows.map((row) => row[i] ?? null);
+    switch (c.kind) {
+      case 'int64':
+        return { name: c.name, type: 'INT64' as const, data: values.map((v) => (v === null ? null : BigInt(v))) };
+      case 'double':
+        return { name: c.name, type: 'DOUBLE' as const, data: values.map((v) => (v === null ? null : Number(v))) };
+      case 'boolean':
+        return { name: c.name, type: 'BOOLEAN' as const, data: values.map((v) => (v === null ? null : v === '1' || v.toLowerCase() === 'true')) };
+      default:
+        return { name: c.name, type: 'STRING' as const, data: values };
+    }
+  });
+  return Buffer.from(parquetWriteBuffer({ columnData: columnData as never }));
+}

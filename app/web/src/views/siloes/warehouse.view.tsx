@@ -34,6 +34,7 @@ import { formatNumber, humanise, plural } from '../../utils/format.util.ts';
 import styles from './siloes.view.module.css';
 import { StoreChooser, type StoreChoice } from './store.view.tsx';
 import { Tutorial } from '../tutorial.view.tsx';
+import { ExportButton, Exports } from './dataSiloExport.view.tsx';
 
 type Warehouse = Output<'getWarehouse'>;
 type Mode = 'off' | 'references' | 'values';
@@ -241,7 +242,12 @@ function WarehouseBody({ w }: { w: Warehouse }) {
       </Section>
       {live && w.keptOn === 'bigquery' ? <SqlAccess warehouseId={w.id} /> : null}
       {live && w.keptOn === 'data_silo' ? (
-        <EmptyNote>A Data Silo is read through Silo. Exporting it, handing it over and direct SQL access are not available for a Data Silo yet.</EmptyNote>
+        <>
+          {/* ENG-703: exported as Parquet, never stopped by the compute allowance. */}
+          <div className={styles.row}><ExportButton label="Export the Warehouse" /></div>
+          <Exports />
+          <EmptyNote>A Data Silo is read through Silo. Handing it over and direct SQL access are not available for a Data Silo yet.</EmptyNote>
+        </>
       ) : null}
       {dialog === 'ledger' ? <LedgerDialog w={w} onClose={() => setDialog(undefined)} /> : null}
       {dialog === 'handover' ? <HandOver w={w} onClose={() => setDialog(undefined)} /> : null}

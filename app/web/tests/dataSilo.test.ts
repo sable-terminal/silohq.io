@@ -196,4 +196,25 @@ describe('the Data Silo\'s SQL page in a browser (ENG-687)', { skip: skip || (re
     await loads.getByText('Not loaded').waitFor();
     assert.deepEqual(problems, []);
   });
+
+  test('a database exported from the page while the compute allowance is used up, and its files downloaded, checked (ENG-703)', async () => {
+    // As metering records it: the starting three hours used. Statements stop; exporting does not.
+    await inTx(cell.app, { orgId: cell.org }, () => cell.app.query(
+      `insert into billing.compute_usage (id, organisation_id, kind, source_id, membership_id, elapsed_ms, started_at, finished_at)
+       values ($1, $2, 'statement', $3, (select id from iam.memberships limit 1), 10800000, now() - interval '3 hours', now())`, [uuidv7(), cell.org, uuidv7()]));
+    const tables = page.getByRole('region', { name: 'Tables' }).or(page.locator('section', { has: page.getByRole('heading', { name: 'Tables' }) }));
+    await tables.getByRole('button', { name: 'Export' }).click();
+    await page.getByText('Export started', { exact: false }).waitFor();
+    const exports = page.getByRole('table', { name: 'Your exports' });
+    await exports.getByText('Ready', { exact: true }).waitFor({ timeout: 60_000 });
+    await exports.getByRole('button', { name: 'Open' }).first().click();
+    const dialog = page.getByRole('dialog', { name: 'Export of sales' });
+    await dialog.getByText('regions-part-00001.parquet', { exact: true }).waitFor();
+    await shot(page, 'data-silo-export');
+    const row = dialog.getByRole('row', { name: /regions-part-00001\.parquet/ });
+    const [download] = await Promise.all([page.waitForEvent('download'), row.getByRole('button', { name: 'Download' }).click()]);
+    assert.equal(download.suggestedFilename(), 'regions-part-00001.parquet');
+    await page.getByText('Saved regions-part-00001.parquet, checked against its checksum').waitFor();
+    assert.deepEqual(problems, []);
+  });
 });

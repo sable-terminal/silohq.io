@@ -10,7 +10,7 @@
 // - Without one, the cell's starting allowance applies (DATA_SILO_STARTING_COMPUTE_SECONDS), counted from the first
 //   statement and never renewed.
 // - Admins (billing.view) are told at 80% and 100%. At 100% new statements and loads are refused until the allowance is
-//   raised (mustHaveCompute); what is already running finishes. Exports are never refused.
+//   raised (mustHaveCompute); what is already running finishes. Exports are never refused (ENG-703).
 // - "Add more compute" (billing.manage) asks Silo for a quote; nothing is charged automatically.
 
 import type {
@@ -114,7 +114,8 @@ export async function mustHaveCompute(db: Queryable, startingSeconds: number, no
   const used = durationWords(Math.floor(s.usedMs / 1000));
   throw new AppError('bounds',
     `Your organisation has used its Data Silo compute ${periodWords(s.period)} (${used} of ${durationWords(s.period.allowanceSeconds)}). `
-    + 'New statements and loads start again when Silo raises your allowance: an admin can ask for more in Settings, Billing.',
+    + 'New statements and loads start again when Silo raises your allowance: an admin can ask for more in Settings, Billing. '
+    + 'You can still export your data.',
     { code: 'data_silo.compute_used', details: { period: s.period.kind, used_seconds: Math.floor(s.usedMs / 1000), allowance_seconds: s.period.allowanceSeconds } });
 }
 

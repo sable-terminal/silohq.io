@@ -3,11 +3,13 @@
 import type {
   cancelDataSiloLoad, cancelDataSiloStatement, createDataSiloDatabase, dropDataSiloDatabase, grantDataSiloAccess, listDataSiloLoads, listDataSiloStatements,
   previewDataSiloLoad, readDataSilo, readDataSiloDatabase, readDataSiloLoad, readDataSiloStatement, revokeDataSiloAccess, runDataSiloStatement, startDataSiloLoad,
+  cancelDataSiloExport, downloadDataSiloExport, listDataSiloExports, readDataSiloExport, startDataSiloExport,
 } from '../../contracts/warehouse/dataSilo.contract.ts';
 import type { RouteHandlers } from '../../infra/http.infra.ts';
 import type { AccessDeps } from '../../services/warehouse-access/access.service.ts';
 import * as dataSilo from '../../services/warehouse-access/dataSilo.service.ts';
 import * as loads from '../../services/warehouse-access/dataSiloLoad.service.ts';
+import * as exports from '../../services/warehouse-access/dataSiloExport.service.ts';
 
 export function dataSiloController(deps: AccessDeps): {
   readDataSilo: RouteHandlers<typeof readDataSilo>;
@@ -25,6 +27,11 @@ export function dataSiloController(deps: AccessDeps): {
   listDataSiloLoads: RouteHandlers<typeof listDataSiloLoads>;
   readDataSiloLoad: RouteHandlers<typeof readDataSiloLoad>;
   cancelDataSiloLoad: RouteHandlers<typeof cancelDataSiloLoad>;
+  startDataSiloExport: RouteHandlers<typeof startDataSiloExport>;
+  listDataSiloExports: RouteHandlers<typeof listDataSiloExports>;
+  readDataSiloExport: RouteHandlers<typeof readDataSiloExport>;
+  cancelDataSiloExport: RouteHandlers<typeof cancelDataSiloExport>;
+  downloadDataSiloExport: RouteHandlers<typeof downloadDataSiloExport>;
 } {
   return {
     readDataSilo: { handle: (_input, ctx) => dataSilo.readDataSilo(deps, ctx) },
@@ -58,5 +65,16 @@ export function dataSiloController(deps: AccessDeps): {
     listDataSiloLoads: { handle: async (input, ctx) => ({ loads: await loads.listLoads(deps, ctx, input.query.limit ?? 25) }) },
     readDataSiloLoad: { handle: (input, ctx) => loads.readLoad(deps, ctx, input.params.loadId) },
     cancelDataSiloLoad: { handle: (input, ctx) => loads.cancelLoad(deps, ctx, input.params.loadId) },
+    // ENG-703: exports, never stopped by the compute allowance.
+    startDataSiloExport: {
+      handle: (input, ctx) => exports.startExport(deps, ctx, input.body),
+      resultRef: (out) => out.id,
+      // A retried start never exports twice: it answers with the export the first one queued, as it stands now.
+      replay: (ref, ctx) => exports.readExport(deps, ctx, ref!),
+    },
+    listDataSiloExports: { handle: async (input, ctx) => ({ exports: await exports.listExports(deps, ctx, input.query.limit ?? 25) }) },
+    readDataSiloExport: { handle: (input, ctx) => exports.readExport(deps, ctx, input.params.exportId) },
+    cancelDataSiloExport: { handle: (input, ctx) => exports.cancelExport(deps, ctx, input.params.exportId) },
+    downloadDataSiloExport: { handle: (input, ctx) => exports.downloadExport(deps, ctx, input.params.exportId, input.query) },
   };
 }

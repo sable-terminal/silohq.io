@@ -11,6 +11,7 @@
 // - The compute an organisation's Data Silo may use before Silo staff record the allowance on its contract (ENG-692;
 //   Tommy, 22 December 2026, D-16): counted from its first statement and never renewed. Three hours is this build's
 //   choice.
+// - How long an export from the Data Silo is kept for its person to download (ENG-703). Seven days is this build's choice.
 
 import { z } from 'zod';
 import { parseSection, read, zList, zPositiveInt, type Env } from './env.config.ts';
@@ -29,6 +30,7 @@ const schema = z.object({
   followIntervalSeconds: zPositiveInt(86_400).default(900),
   dataSiloStatementTimeoutSeconds: zPositiveInt(86_400).default(900),
   dataSiloStartingComputeSeconds: zPositiveInt(100 * 3_600).default(3 * 3_600),
+  dataSiloExportKeptDays: zPositiveInt(365).default(7),
 });
 
 export interface WarehouseConfig {
@@ -52,6 +54,8 @@ export interface WarehouseConfig {
   dataSiloStatementTimeoutSeconds: number;
   /** The Data Silo compute an organisation may use before an allowance is recorded from its contract (ENG-692). */
   dataSiloStartingComputeSeconds: number;
+  /** How long an export from the Data Silo is kept for its person to download, in days (ENG-703). */
+  dataSiloExportKeptDays: number;
 }
 
 export function loadWarehouseConfig(env: Env, problems: string[]): WarehouseConfig | undefined {
@@ -67,12 +71,13 @@ export function loadWarehouseConfig(env: Env, problems: string[]): WarehouseConf
     followIntervalSeconds: read(env, 'WAREHOUSE_FOLLOW_INTERVAL_SECONDS'),
     dataSiloStatementTimeoutSeconds: read(env, 'DATA_SILO_STATEMENT_TIMEOUT_SECONDS'),
     dataSiloStartingComputeSeconds: read(env, 'DATA_SILO_STARTING_COMPUTE_SECONDS'),
+    dataSiloExportKeptDays: read(env, 'DATA_SILO_EXPORT_KEPT_DAYS'),
   }, {
     writerMembers: 'WAREHOUSE_WRITER_MEMBERS', folderId: 'WAREHOUSE_FOLDER_ID', billingAccountId: 'WAREHOUSE_BILLING_ACCOUNT_ID',
     syncIntervalSeconds: 'WAREHOUSE_SYNC_INTERVAL_SECONDS', reconcileIntervalSeconds: 'WAREHOUSE_RECONCILE_INTERVAL_SECONDS',
     reconcileSample: 'WAREHOUSE_RECONCILE_SAMPLE', batchRows: 'WAREHOUSE_BATCH_ROWS', accessCheckSeconds: 'WAREHOUSE_ACCESS_CHECK_SECONDS',
     followIntervalSeconds: 'WAREHOUSE_FOLLOW_INTERVAL_SECONDS', dataSiloStatementTimeoutSeconds: 'DATA_SILO_STATEMENT_TIMEOUT_SECONDS',
-    dataSiloStartingComputeSeconds: 'DATA_SILO_STARTING_COMPUTE_SECONDS',
+    dataSiloStartingComputeSeconds: 'DATA_SILO_STARTING_COMPUTE_SECONDS', dataSiloExportKeptDays: 'DATA_SILO_EXPORT_KEPT_DAYS',
   }, problems);
   return parsed === undefined ? undefined : {
     ...parsed, folderId: parsed.folderId ?? undefined, billingAccountId: parsed.billingAccountId ?? undefined,

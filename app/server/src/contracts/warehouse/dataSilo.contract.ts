@@ -341,3 +341,94 @@ export const cancelDataSiloLoad = defineContract({
   params: z.strictObject({ loadId: z.uuid() }),
   response: dataSiloLoadView,
 });
+
+// ----------------------------------------------------------------------------- exports (ENG-703)
+
+/**
+ * An export from the organisation's Data Silo (ENG-703; Tommy, 22 December 2026, D-16: "allow the user to export their
+ * data at any stage"): one of the organisation's own databases the person may read, or the Warehouse for a person who
+ * manages its Silo (silo.manage), each table as Parquet files with schema.json beside them, for the person who asked to
+ * download. Never refused by the compute allowance, and not counted against it.
+ */
+export const EXPORT_STATUSES = ['queued', 'running', 'succeeded', 'failed', 'cancelled'] as const;
+export const dataSiloExportView = z.object({
+  id: z.uuid(),
+  /** One of the organisation's own databases; null for the Warehouse. */
+  databaseId: z.uuid().nullable(),
+  status: z.enum(EXPORT_STATUSES),
+  jobId: z.uuid().nullable(),
+  /** The files made, by their place in the export: each table's parts. */
+  files: z.array(z.object({ index: z.int(), table: z.string(), part: z.int(), name: z.string(), rows: z.int(), bytes: z.int() })),
+  /** schema.json: each table's columns with the engine's types, its rows and its parts. */
+  schema: z.boolean(),
+  /** Tables left out, and why. */
+  leftOut: z.array(z.object({ table: z.string(), reason: z.string() })),
+  tables: z.int().nullable(),
+  rows: z.int().nullable(),
+  bytes: z.int().nullable(),
+  failureCode: z.string().nullable(),
+  failureMessage: z.string().nullable(),
+  queuedAt: z.string(),
+  startedAt: z.string().nullable(),
+  finishedAt: z.string().nullable(),
+  /** When its files are removed. */
+  expiresAt: z.string().nullable(),
+  /** Its files were removed then. */
+  removedAt: z.string().nullable(),
+});
+export type DataSiloExportView = z.infer<typeof dataSiloExportView>;
+
+/** The job an export runs as. */
+export const DATA_SILO_EXPORT_JOB = 'data_silo_export';
+/** The largest piece of a file read at once: as base64 in JSON, within a service response's 8 MiB. */
+export const EXPORT_PIECE_BYTES = 4 * 1024 * 1024;
+
+export const startDataSiloExport = defineContract({
+  service: 'warehouse-access', name: 'startDataSiloExport', method: 'POST', path: '/v1/data-silo/exports',
+  callers: ['gateway'], context: 'organisation', idempotency: 'keyed',
+  /** A database the person may read; without one, the Warehouse. */
+  body: z.strictObject({ databaseId: z.uuid().optional() }),
+  response: dataSiloExportView, status: 202,
+});
+
+export const listDataSiloExports = defineContract({
+  service: 'warehouse-access', name: 'listDataSiloExports', method: 'GET', path: '/v1/data-silo/exports',
+  callers: ['gateway'], context: 'organisation', idempotency: 'none',
+  query: z.strictObject({ limit: z.coerce.number().int().min(1).max(100).optional() }),
+  response: z.object({ exports: z.array(dataSiloExportView) }),
+});
+
+export const readDataSiloExport = defineContract({
+  service: 'warehouse-access', name: 'readDataSiloExport', method: 'GET', path: '/v1/data-silo/exports/:exportId',
+  callers: ['gateway'], context: 'organisation', idempotency: 'none',
+  params: z.strictObject({ exportId: z.uuid() }),
+  response: dataSiloExportView,
+});
+
+export const cancelDataSiloExport = defineContract({
+  service: 'warehouse-access', name: 'cancelDataSiloExport', method: 'POST', path: '/v1/data-silo/exports/:exportId/cancel',
+  callers: ['gateway'], context: 'organisation', idempotency: 'none',
+  params: z.strictObject({ exportId: z.uuid() }),
+  response: dataSiloExportView,
+});
+
+/** A piece of one of the export's files (by its index) or of schema.json, from offset for at most EXPORT_PIECE_BYTES. */
+export const downloadDataSiloExport = defineContract({
+  service: 'warehouse-access', name: 'downloadDataSiloExport', method: 'GET', path: '/v1/data-silo/exports/:exportId/content',
+  callers: ['gateway'], context: 'organisation', idempotency: 'none',
+  params: z.strictObject({ exportId: z.uuid() }),
+  query: z.strictObject({
+    file: z.union([z.literal('schema'), z.coerce.number().int().min(0)]),
+    offset: z.coerce.number().int().min(0).default(0),
+    length: z.coerce.number().int().min(1).max(EXPORT_PIECE_BYTES).default(EXPORT_PIECE_BYTES),
+  }),
+  response: z.object({
+    name: z.string(),
+    contentType: z.string(),
+    /** The whole file's size and SHA-256, to check the assembled file against. */
+    totalBytes: z.int(),
+    sha256: z.string(),
+    offset: z.int(),
+    content: z.base64(),
+  }),
+});

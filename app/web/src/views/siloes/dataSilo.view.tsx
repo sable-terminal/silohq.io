@@ -31,6 +31,7 @@ import { useRefreshWhile } from '../../hooks/refresh.hook.ts';
 import { usePageContext } from '../../shell/context.shell.tsx';
 import { formatNumber, plural } from '../../utils/format.util.ts';
 import { splitStatements } from '../../utils/sqlScript.util.ts';
+import { ExportButton, Exports } from './dataSiloExport.view.tsx';
 import { LoadButton, Loads } from './dataSiloLoad.view.tsx';
 import styles from './siloes.view.module.css';
 
@@ -116,6 +117,7 @@ function Available({ overview }: { overview: Overview }) {
       <Databases overview={overview} />
       {overview.canQuery ? <History onOpen={(s) => { setOpened({ sql: s.sql, statementId: s.id }); if (s.databaseId !== null) choose(s.databaseId); }} /> : null}
       {overview.canQuery ? <Loads /> : null}
+      {overview.canQuery ? <Exports names={new Map(overview.databases.map((db) => [db.id, db.name]))} /> : null}
     </div>
   );
 }
@@ -254,7 +256,7 @@ function Tables({ database }: { database: Database }) {
   const read = useQuery('readDataSiloDatabase', { params: { databaseId: database.id } });
   return (
     <Section title="Tables" description="In the chosen database, as your access shows them."
-      actions={database.myAccess === 'write' ? <LoadButton databaseId={database.id} databaseName={database.name} /> : null}>
+      actions={<>{database.myAccess === 'write' ? <LoadButton databaseId={database.id} databaseName={database.name} /> : null}{database.myAccess !== null ? <ExportButton databaseId={database.id} /> : null}</>}>
       <QueryView query={read} what="the tables" isEmpty={(d) => d.tables.length === 0}
         empty={<EmptyNote>No tables yet. Load a file, or make one with create table.</EmptyNote>}>
         {(d) => (

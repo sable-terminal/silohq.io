@@ -232,9 +232,9 @@ function DataSiloCompute() {
   if (c === undefined || !c.dataSilo) return null;
   const tone: Tone = c.usedUp ? 'danger' : c.percent >= 80 ? 'warn' : 'ok';
   return (
-    <Section title="Data Silo compute" description="The time Silo spends running your Data Silo's statements and loads, against the allowance on your contract. When it is used, new statements and loads stop until it is raised."
+    <Section title="Data Silo compute" description="The time Silo spends running your Data Silo's statements and loads, against the allowance on your contract. When it is used, new statements and loads stop until it is raised; exporting your data never stops."
       actions={<Button blocked={request.blocked} onClick={() => setAsking(true)}>Add more compute</Button>}>
-      {c.usedUp ? <Banner tone="danger" title="Your Data Silo compute is used">New statements and loads are stopped until Silo raises your allowance. Ask for more compute to carry on.</Banner>
+      {c.usedUp ? <Banner tone="danger" title="Your Data Silo compute is used">New statements and loads are stopped until Silo raises your allowance. You can still export your data. Ask for more compute to carry on.</Banner>
         : c.percent >= 80 ? <Banner tone="warn" title="Your Data Silo compute is nearing its allowance">When it is used, new statements and loads stop until Silo raises it. Ask for more compute before then.</Banner> : null}
       <Panel>
         <Properties columns={3} items={[

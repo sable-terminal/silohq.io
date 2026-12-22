@@ -123,6 +123,21 @@ export interface AuthoredRequest {
   maxBytes: number;
 }
 
+/** A query's rows read in batches as a given engine user, for an export (ENG-703): it may be larger than memory. */
+export interface DorisReadRequest {
+  user: string;
+  password: string;
+  database?: string | undefined;
+  /** The session's settings, rendered by the generator: sent first, on the same connection. */
+  session: readonly DorisStatement[];
+  /** The query, rendered by the generator with its names quoted and no values. */
+  query: DorisStatement;
+  /** Rows handed over at once. */
+  batchRows: number;
+  /** Each batch, values as text exactly as the engine sent them; reading waits while it runs. */
+  onBatch(columns: readonly { name: string; type: string }[], rows: (string | null)[][]): Promise<void>;
+}
+
 export type AuthoredOutcome =
   | { ok: true; columns: { name: string; type: string }[]; rows: (string | null)[][]; affectedRows: number | null; truncated: boolean }
   | { ok: false; reason: 'failed' | 'cancelled' | 'timeout'; engineMessage: string | null };
@@ -333,6 +348,68 @@ async function runAuthored(connection: Omit<DorisAdapterOptions, 'user' | 'passw
     return authoredFailure(error);
   } finally {
     if (!letGo) await client.end().catch(() => client.destroy());
+  }
+}
+
+/**
+ * A query's rows in batches as a given engine user, on one connection of its own (ENG-703). The connection stops reading
+ * while each batch is handed over, so a table larger than memory passes through a batch at a time. A failure is thrown,
+ * with the engine's words left out.
+ */
+async function readAs(connection: Omit<DorisAdapterOptions, 'user' | 'password'>, request: DorisReadRequest)
+  : Promise<{ columns: { name: string; type: string }[]; rows: number }> {
+  if (request.query.values.length > 0) throw new AppError('validation', 'an export reads with its names quoted and no values', { code: 'data_silo.read_values' });
+  let client: mysql.Connection;
+  try {
+    client = await mysql.createConnection({
+      host: connection.host, port: connection.port, user: request.user, password: request.password,
+      ...(request.database === undefined ? {} : { database: request.database }),
+      dateStrings: true, supportBigNumbers: true, bigNumberStrings: true, multipleStatements: false, typeCast: asText,
+      ...(connection.tls === undefined ? {} : { ssl: { ca: connection.tls.ca, rejectUnauthorized: true } }),
+    });
+  } catch (error) {
+    throw dorisError(error, 'export');
+  }
+  try {
+    for (const s of request.session) await client.query({ sql: s.text });
+    const core = (client as unknown as { connection: { query(options: { sql: string; rowsAsArray: boolean }): RowStream; pause(): void; resume(): void } }).connection;
+    return await new Promise((resolve, reject) => {
+      let columns: { name: string; type: string }[] = [];
+      let batch: (string | null)[][] = [];
+      let total = 0;
+      let stopped = false;
+      let handing: Promise<void> = Promise.resolve();
+      const stop = (error: unknown) => {
+        if (stopped) return;
+        stopped = true;
+        client.destroy();
+        reject(isAppError(error) ? error : dorisError(error, 'export'));
+      };
+      const handOver = () => {
+        const rows = batch;
+        batch = [];
+        core.pause();
+        handing = handing.then(() => request.onBatch(columns, rows)).then(() => { if (!stopped) core.resume(); }, stop);
+      };
+      core.query({ sql: request.query.text, rowsAsArray: true })
+        .on('fields', (fields) => {
+          columns = (fields ?? []).map((f) => ({ name: f.name, type: TYPE_NAMES.get(f.columnType ?? f.type ?? -1) ?? 'UNKNOWN' }));
+        })
+        .on('result', (row) => {
+          if (stopped || !Array.isArray(row)) return;
+          batch.push(row as (string | null)[]);
+          total += 1;
+          if (batch.length >= request.batchRows) handOver();
+        })
+        .on('error', stop)
+        .on('end', () => {
+          if (stopped) return;
+          if (batch.length > 0) handOver();
+          void handing.then(() => { if (!stopped) resolve({ columns, rows: total }); });
+        });
+    });
+  } finally {
+    await client.end().catch(() => client.destroy());
   }
 }
 
@@ -693,6 +770,8 @@ export interface DataSiloEngine {
   passwordOf(user: string): string;
   /** A person's own statement, as their own engine user (ENG-687). */
   runAuthored(request: AuthoredRequest): Promise<AuthoredOutcome>;
+  /** A query's rows in batches, as a given engine user, for an export (ENG-703). */
+  readAs(request: DorisReadRequest): Promise<{ columns: { name: string; type: string }[]; rows: number }>;
   /** Statements the generator rendered, as a person's own engine user: what they may see. */
   runAs(who: { user: string; password: string }, statements: readonly DorisStatement[]): Promise<DorisOutcome[]>;
   /** A file loaded into a table as a person's own engine user (ENG-688); absent where the frontend's HTTP port is not configured. */
@@ -741,6 +820,7 @@ export function createDataSiloEngine(options: DataSiloEngineOptions): DataSiloEn
     },
     passwordOf: (user) => derivedPassword(userKey, user),
     runAuthored: (request) => runAuthored(connection, request),
+    readAs: (request) => readAs(connection, request),
     runAs: (who, statements) => runAs(connection, who, statements),
     ...(connection.httpPort === undefined ? {} : { loadFileAs: (who: { user: string; password: string }, request: DorisFileLoad) => fileLoad({ ...connection, ...who }, request) }),
     async close() {

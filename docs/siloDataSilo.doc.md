@@ -1132,8 +1132,8 @@ allowance only warns.
   - the allowance and its period;
   - when the period started and when it starts again;
   - "Add more compute", which asks Silo for a quote and charges nothing.
-- **Exports:** an export is never refused by the cap (D-16). The Data Silo's own export is not built yet. The refusal
-  and the page say nothing about exports until it is.
+- **Exports:** an export is never refused by the cap and not counted against it (D-16). The refusal and the Billing page
+  say so. See "Exports" below (ENG-703).
 
 Tests:
 - `tests/services/computeAllowanceRules.test.ts`: periods, thresholds and wording.
@@ -1143,6 +1143,49 @@ Tests:
 - `tests/services/dataSiloSql.test.ts`: on the engine, each run's time is sent and a statement is refused at the cap
   until the allowance is raised.
 - `app/web/tests/storageAllowance.test.ts`: the Billing page in a browser.
+
+#### Exports, built 22 December 2026 (ENG-703)
+
+Tommy, 22 December (D-16): "still allow the user to export their data at any stage".
+
+- **What can be exported:**
+  - one of the organisation's own databases the person may read. It is read as their own engine user, so the engine
+    holds their access.
+  - the Warehouse, by a person who manages its Silo (`silo.manage`, as the BigQuery Warehouse's export). It is read as
+    the organisation's engine user.
+- **What is left out, and named:**
+  - a Warehouse table holding marked data: an object type with a marking on it, its properties or its connections;
+  - link tables, wherever any marking is held;
+  - everything, where the Silo itself is marked.
+
+  Views are not exported, since their rows are their tables'. A materialised view keeps rows of its own and is
+  exported with them.
+- **How:**
+  - A background job in the person's session.
+  - Silo reads each table's rows in batches (the engine adapter's `readAs`, which pauses the connection while each
+    batch is written). It writes them as Parquet parts of at most 100,000 rows to Silo's own object storage, with
+    `schema.json` beside them: each column's engine type, rows and parts.
+  - The engine reaches nothing and holds no key.
+  - Whole numbers, floating point and booleans are written as such. Every other value (decimals, dates, times, JSON,
+    integers too large for 64 bits) is written as the engine's own text, exactly.
+- **The cap:** an export is never refused by the compute allowance and not counted against it.
+- **Downloading:** only the person who asked sees an export. Each file is downloaded in pieces through the gateway and
+  checked against its SHA-256 in the browser, as the organisation export is.
+- **Keeping:** files are kept for `DATA_SILO_EXPORT_KEPT_DAYS` (seven days, to be confirmed, D-21 in
+  `decisionsNeeded.md`). Then the hourly sweep removes them, and the export's row says so.
+- **On the pages:**
+  - Data Silo page: "Export" beside each database's tables, and "Your exports".
+  - Warehouse page, for a Warehouse kept in a Data Silo: "Export the Warehouse".
+
+Tests:
+- `tests/services/dataSiloSql.test.ts`, on the engine, with the compute allowance used up:
+  - every base table and materialised view of a database exported;
+  - every row read back with hyparquet;
+  - a decimal kept exact;
+  - downloaded in 4 KB pieces against the SHA-256;
+  - only its maker sees it;
+  - the Warehouse exported by its manager and refused to a member, each table exported or named as left out.
+- `app/web/tests/dataSilo.test.ts`: exported from the page and a file downloaded, checked.
 
 #### Refreshes in the organisation's share of compute, 22 December 2026 (ENG-699)
 

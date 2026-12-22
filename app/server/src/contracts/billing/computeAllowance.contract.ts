@@ -6,7 +6,7 @@
 // - Until then the cell's starting allowance applies, counted from the first statement and never renewed.
 // - What is counted is the time Silo spends running each statement and load, as Silo records it.
 // - Customer admins (billing.view) see their usage and allowance, and are told at 80% and 100%. At 100% new statements
-//   and loads are refused until the allowance is raised. Exporting the organisation's data is never refused.
+//   and loads are refused until the allowance is raised. Exporting the organisation's data is never refused (ENG-703).
 // - "Add more compute" (billing.manage) asks Silo for a quote. Nothing is charged automatically.
 
 import { z } from 'zod';

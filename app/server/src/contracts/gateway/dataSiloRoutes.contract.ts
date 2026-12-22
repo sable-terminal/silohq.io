@@ -106,8 +106,42 @@ export const cancelDataSiloLoadRoute = definePublicRoute({
   call: (input) => ({ params: input.params }), reply: forward,
 });
 
+const EXPORT_DECIDES = 'warehouse-access decides: a person exports a database they may read, read as their own engine user, or the Warehouse with silo.manage; '
+  + 'never stopped by the compute allowance (ENG-703, D-16)';
+
+export const startDataSiloExportRoute = definePublicRoute({
+  name: 'startDataSiloExport', method: 'POST', path: '/data-silo/exports', session: 'complete', decidedByService: EXPORT_DECIDES,
+  body: d.startDataSiloExport.body, response: d.startDataSiloExport.response, status: 202, forwards: d.startDataSiloExport,
+  call: (input) => ({ body: input.body }), reply: forward,
+});
+
+export const listDataSiloExportsRoute = definePublicRoute({
+  name: 'listDataSiloExports', method: 'GET', path: '/data-silo/exports', session: 'complete', ownRecords: true,
+  query: d.listDataSiloExports.query, response: d.listDataSiloExports.response, forwards: d.listDataSiloExports,
+  call: (input) => ({ query: input.query }), reply: forward,
+});
+
+export const readDataSiloExportRoute = definePublicRoute({
+  name: 'readDataSiloExport', method: 'GET', path: '/data-silo/exports/:exportId', session: 'complete', ownRecords: true,
+  params: d.readDataSiloExport.params, response: d.readDataSiloExport.response, forwards: d.readDataSiloExport,
+  call: (input) => ({ params: input.params }), reply: forward,
+});
+
+export const cancelDataSiloExportRoute = definePublicRoute({
+  name: 'cancelDataSiloExport', method: 'POST', path: '/data-silo/exports/:exportId/cancel', session: 'complete', ownRecords: true,
+  params: d.cancelDataSiloExport.params, response: d.cancelDataSiloExport.response, forwards: d.cancelDataSiloExport,
+  call: (input) => ({ params: input.params }), reply: forward,
+});
+
+export const downloadDataSiloExportRoute = definePublicRoute({
+  name: 'downloadDataSiloExport', method: 'GET', path: '/data-silo/exports/:exportId/content', session: 'complete', ownRecords: true,
+  params: d.downloadDataSiloExport.params, query: d.downloadDataSiloExport.query, response: d.downloadDataSiloExport.response,
+  forwards: d.downloadDataSiloExport, call: (input) => ({ params: input.params, query: input.query }), reply: forward,
+});
+
 export const DATA_SILO_ROUTES = [
   readDataSiloRoute, createDataSiloDatabaseRoute, readDataSiloDatabaseRoute, dropDataSiloDatabaseRoute, grantDataSiloAccessRoute, revokeDataSiloAccessRoute,
   runDataSiloStatementRoute, listDataSiloStatementsRoute, readDataSiloStatementRoute, cancelDataSiloStatementRoute,
   previewDataSiloLoadRoute, startDataSiloLoadRoute, listDataSiloLoadsRoute, readDataSiloLoadRoute, cancelDataSiloLoadRoute,
+  startDataSiloExportRoute, listDataSiloExportsRoute, readDataSiloExportRoute, cancelDataSiloExportRoute, downloadDataSiloExportRoute,
 ] as const;

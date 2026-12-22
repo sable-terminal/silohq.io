@@ -7,13 +7,16 @@
 // running statement is cancelled; the meter counts the organisation's own databases; dropping one removes its bytes
 // and its roles; and the Warehouse's purge leaves them, until the last is dropped.
 import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
 import { createConnection } from 'node:net';
 import { after, before, describe, test } from 'node:test';
 import { purgeWarehouse } from '../../src/contracts/warehouse/access.contract.ts';
 import {
-  cancelDataSiloStatement, createDataSiloDatabase, dropDataSiloDatabase, grantDataSiloAccess, listDataSiloStatements, readDataSilo,
-  readDataSiloDatabase, readDataSiloStatement, revokeDataSiloAccess, runDataSiloStatement, type DataSiloStatementView,
+  cancelDataSiloStatement, createDataSiloDatabase, downloadDataSiloExport, dropDataSiloDatabase, grantDataSiloAccess, listDataSiloStatements, readDataSilo,
+  readDataSiloDatabase, readDataSiloExport, readDataSiloStatement, revokeDataSiloAccess, runDataSiloStatement, startDataSiloExport, type DataSiloExportView,
+  type DataSiloStatementView,
 } from '../../src/contracts/warehouse/dataSilo.contract.ts';
+import { parquetReadObjects } from 'hyparquet';
 import { createWarehouse, getWarehouse, type WarehouseView } from '../../src/contracts/warehouse/warehouse.contract.ts';
 import mysql from 'mysql2/promise';
 import { createDorisAdapter, derivedPassword, type DorisAdapter } from '../../src/infra/doris.infra.ts';
@@ -32,6 +35,7 @@ import { createWarehouseSchemaService } from '../../src/routes/warehouse-schema/
 import { createWarehouseSyncService } from '../../src/routes/warehouse-sync/index.route.ts';
 import { inTx, uuidv7 } from '../db/harness.helper.ts';
 import type { Signed } from './connect.helper.ts';
+import { createMemoryStore } from './memoryStore.helper.ts';
 import { createWritebackCell, freePort, type WritebackCell } from './writeback.helper.ts';
 
 const HOST = '127.0.0.1';
@@ -107,7 +111,7 @@ describe('the organisation\'s own databases in its Data Silo, and SQL in them (E
         await cell.start(createWarehouseSyncService({ schedule: false }), 'warehouse-sync', 'test_app', env);
         await cell.start(createWarehouseReconcileService({ schedule: false }), 'warehouse-reconcile', 'test_app', env);
         // The statements' job worker runs; the markings sweep does not.
-        await cell.start(createWarehouseAccessService({ schedule: false }), 'warehouse-access', 'test_app', env);
+        await cell.start(createWarehouseAccessService({ schedule: false, store: createMemoryStore(), filesBucket: 'silo-test-files' }), 'warehouse-access', 'test_app', env);
         await cell.start(createWarehouseProvisionerService(), 'warehouse-provisioner', 'test_app', env);
       },
     });
@@ -461,6 +465,71 @@ describe('the organisation\'s own databases in its Data Silo, and SQL in them (E
     await wb.cell.migrate.query(`insert into billing.compute_allowances (id, organisation_id, allowance_seconds, period, effective_from, contract_reference, reason, set_by)
       values ($1, $2, 360000, 'month', now()::date, 'SILO-CT-0042', 'signed contract', $3)`, [uuidv7(), wb.cell.org, operator]);
     assert.equal((await run(wb.root, 'select 1')).statement.status, 'succeeded');
+  });
+
+  test('an export runs while the compute allowance is used (ENG-703): every table as Parquet with its schema, for the person who asked', async () => {
+    // Used again: far past the month's allowance. Statements are refused; an export is not.
+    await sql(`insert into billing.compute_usage (id, organisation_id, kind, source_id, membership_id, elapsed_ms, started_at, finished_at)
+      values ($1, $2, 'statement', $3, $4, 999999000, now() - interval '1 hour', now())`, [uuidv7(), wb.cell.org, uuidv7(), wb.root.membershipId]);
+    await assert.rejects(wb.gateway.call(runDataSiloStatement, { body: { sql: 'select 1', databaseId: sales.id } }, keyed()), { code: 'data_silo.compute_used' });
+    const exported = async (who: Signed, body: { databaseId?: string }): Promise<DataSiloExportView> => {
+      const started = await wb.gateway.call(startDataSiloExport, { body }, keyed(who));
+      return until('the export', async () => {
+        const e = await wb.gateway.call(readDataSiloExport, { params: { exportId: started.id } }, wb.cell.as(who));
+        return FINISHED.has(e.status) ? e : undefined;
+      }, 120_000);
+    };
+    const done = await exported(wb.root, { databaseId: sales.id });
+    assert.equal(done.status, 'succeeded', done.failureMessage ?? '');
+    const tables = (await engine(`select table_name from information_schema.tables where table_schema = '${sales.engineName}' and table_type = 'BASE TABLE'`))
+      .map((r) => String(r['table_name'])).sort();
+    assert.deepEqual([...new Set(done.files.map((f) => f.table))].sort(), tables, 'every table, and no view');
+
+    // Each file read in pieces through the gateway, and checked against its SHA-256.
+    const download = async (file: 'schema' | number): Promise<Buffer> => {
+      const parts: Buffer[] = [];
+      let offset = 0;
+      let total = 0;
+      let sha = '';
+      do {
+        const r = await wb.gateway.call(downloadDataSiloExport, { params: { exportId: done.id }, query: { file, offset, length: 4096 } }, wb.cell.as(wb.root));
+        const piece = Buffer.from(r.content, 'base64');
+        parts.push(piece);
+        offset += piece.length;
+        total = r.totalBytes;
+        sha = r.sha256;
+      } while (offset < total);
+      const whole = Buffer.concat(parts);
+      assert.equal(createHash('sha256').update(whole).digest('hex'), sha);
+      return whole;
+    };
+    const orders = done.files.find((f) => f.table === 'orders')!;
+    const bytes = await download(orders.index);
+    const rows = await parquetReadObjects({ file: bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) as ArrayBuffer }) as Record<string, unknown>[];
+    const count = Number((await engine(`select count(*) as n from ${sales.engineName}.orders`))[0]!['n']);
+    assert.equal(rows.length, count, 'every row');
+    const south = rows.find((r) => r['region'] === 'South')!;
+    assert.deepEqual([south['id'], south['amount']], [2n, '99999999.99'], 'whole numbers as such; a decimal as the engine\'s own text, exact');
+    const schema = JSON.parse((await download('schema')).toString('utf8')) as { tables: Record<string, { columns: { name: string; type: string }[]; rows: number }> };
+    assert.equal(schema.tables['orders']!.rows, count);
+    assert.match(schema.tables['orders']!.columns.find((c) => c.name === 'amount')!.type, /decimal/i);
+
+    // Only the person who asked sees it.
+    await assert.rejects(wb.gateway.call(readDataSiloExport, { params: { exportId: done.id } }, wb.cell.as(member)), { code: 'data_silo.export_not_found' });
+    await assert.rejects(wb.gateway.call(downloadDataSiloExport, { params: { exportId: done.id }, query: { file: 'schema' } }, wb.cell.as(member)), { code: 'data_silo.export_not_found' });
+    // The Warehouse: for someone who manages its Silo, not for the member.
+    await assert.rejects(wb.gateway.call(startDataSiloExport, { body: {} }, keyed(member)), { code: 'data_silo.export_not_permitted' });
+    const whole = await exported(wb.root, {});
+    assert.equal(whole.status, 'succeeded', whole.failureMessage ?? '');
+    const kept = (await sql('select table_name from siloes.warehouse_tables where dropped_at is null')).rows.map((r) => String(r.table_name)).sort();
+    assert.deepEqual([...new Set(whole.files.map((f) => f.table)), ...whole.leftOut.map((l) => l.table)].sort(), kept, 'each of its tables exported, or left out and named');
+
+    // Raised again, for what follows.
+    const operator = uuidv7();
+    await wb.cell.migrate.query(`insert into platform.operators (id, idp_subject, display_name, clearance, uk_resident, sovereign_access_listed, status)
+      values ($1, $2, 'Ops', 'sc', true, false, 'active')`, [operator, `sub-${operator}`]);
+    await wb.cell.migrate.query(`insert into billing.compute_allowances (id, organisation_id, allowance_seconds, period, effective_from, contract_reference, reason, set_by)
+      values ($1, $2, 1000000000, 'month', now()::date, 'SILO-CT-0042 amendment 1', 'approved increase', $3)`, [uuidv7(), wb.cell.org, operator]);
   });
 
   test('access taken away ends at once, even for the engine user\'s open session; a team or everyone may be given it', async () => {

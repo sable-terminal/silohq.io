@@ -22535,6 +22535,77 @@ create trigger data_silo_loads_frozen before update on siloes.data_silo_loads
 grant select, insert, update on siloes.data_silo_loads to silo_app;
 grant select on siloes.data_silo_loads to silo_report;
 
+-- ===========================================================================
+-- siloes.data_silo_exports
+-- ===========================================================================
+
+-- An export from the organisation's Data Silo (ENG-703; Tommy, 22 December 2026, D-16: "allow the user to export their
+-- data at any stage"): each table as Parquet files in Silo's own object storage, with schema.json beside them, read in
+-- parts through the gateway by the person who asked. One of the organisation's own databases, read as the person's own
+-- engine user; or the Warehouse (no database), read as the organisation's, for a person who manages its Silo, with
+-- tables holding marked data left out and named. Silo reads the rows and writes the files: the engine reaches nothing.
+-- Never refused by the compute allowance, and not counted against it. Kept for DATA_SILO_EXPORT_KEPT_DAYS once made;
+-- then its files are removed and removed_at says so.
+create table siloes.data_silo_exports (
+  id                uuid primary key,
+  organisation_id   uuid not null references iam.organisations (id),
+  membership_id     uuid not null,
+  -- One of the organisation's own databases; null for the Warehouse.
+  database_id       uuid,
+  status            text not null default 'queued' check (status in ('queued', 'running', 'succeeded', 'failed', 'cancelled')),
+  background_job_id uuid,
+  -- Each file made: its table, part, object key, rows, bytes and SHA-256.
+  files             jsonb not null default '[]'::jsonb check (jsonb_typeof(files) = 'array'),
+  schema_key        text check (schema_key is null or length(schema_key) <= 400),
+  -- Tables left out, each with why (marked data).
+  left_out          jsonb not null default '[]'::jsonb check (jsonb_typeof(left_out) = 'array'),
+  tables_exported   integer check (tables_exported is null or tables_exported >= 0),
+  rows_exported     bigint check (rows_exported is null or rows_exported >= 0),
+  bytes_exported    bigint check (bytes_exported is null or bytes_exported >= 0),
+  failure_code      text check (failure_code is null or failure_code ~ '^[a-z][a-z0-9_.]{2,80}$'),
+  failure_message   text check (failure_message is null or length(failure_message) <= 2000),
+  queued_at         timestamptz not null default now(),
+  started_at        timestamptz,
+  finished_at       timestamptz,
+  -- When its files are removed: set when it is made.
+  expires_at        timestamptz,
+  removed_at        timestamptz,
+  unique (organisation_id, id),
+  constraint data_silo_exports_membership_fkey
+    foreign key (organisation_id, membership_id) references iam.memberships (organisation_id, id),
+  constraint data_silo_exports_database_fkey
+    foreign key (organisation_id, database_id) references siloes.data_silo_databases (organisation_id, id),
+  constraint data_silo_exports_job_fkey
+    foreign key (organisation_id, background_job_id) references platform.background_jobs (organisation_id, id),
+  check ((status in ('succeeded', 'failed', 'cancelled')) = (finished_at is not null)),
+  check ((status = 'failed') = (failure_code is not null)),
+  check (removed_at is null or finished_at is not null)
+);
+comment on table siloes.data_silo_exports is
+  'Exports from the organisation''s Data Silo as Parquet in Silo''s object storage, for the person who asked; never stopped by the compute allowance (ENG-703).';
+create index data_silo_exports_history on siloes.data_silo_exports (organisation_id, membership_id, queued_at desc);
+create index data_silo_exports_database on siloes.data_silo_exports (organisation_id, database_id) where database_id is not null;
+create index data_silo_exports_job on siloes.data_silo_exports (organisation_id, background_job_id) where background_job_id is not null;
+create index data_silo_exports_expiry on siloes.data_silo_exports (expires_at) where removed_at is null and expires_at is not null;
+select platform.enable_tenant_rls('siloes.data_silo_exports');
+create trigger data_silo_exports_frozen before update on siloes.data_silo_exports
+  for each row execute function platform.freeze_columns('id', 'organisation_id', 'membership_id', 'database_id', 'queued_at');
+
+grant select, insert, update on siloes.data_silo_exports to silo_app;
+grant select on siloes.data_silo_exports to silo_report;
+
+-- Exports past their keeping whose files are still held, across organisations, oldest first: identifiers only (ENG-703).
+create function siloes.expired_data_silo_exports(p_now timestamptz, p_limit integer)
+  returns table (organisation_id uuid, id uuid)
+language sql stable security definer
+set search_path = pg_catalog, pg_temp
+as $$
+  select e.organisation_id, e.id from siloes.data_silo_exports e
+   where e.removed_at is null and e.expires_at <= p_now order by e.expires_at, e.id limit least(greatest(p_limit, 1), 1000)
+$$;
+revoke all on function siloes.expired_data_silo_exports(timestamptz, integer) from public;
+grant execute on function siloes.expired_data_silo_exports(timestamptz, integer) to silo_app;
+
 -- Housekeeping, in every organisation (ENG-687): results past their day, then statements past 30 days, and (ENG-688)
 -- loads' reasons for rejected rows past 30 days.
 -- Deletes only, by age; returns how many of each went. Identifiers and counts only.

@@ -642,6 +642,16 @@ export function listOwnMaterializedViews(database: string): DorisStatement {
   return statement(sql`select Name, State, RefreshState, RefreshInfo from mv_infos(${literal('database')} = ${literal(database)})`);
 }
 
+/** Every row of a table, for an export (ENG-703): its names quoted, no values. */
+export function exportRows(database: string, name: string): DorisStatement {
+  return statement(sql`select * from ${ident(database, name)}`);
+}
+
+/** An export's session (ENG-703): how long it may read, and no cap on its rows. */
+export function exportSession(timeoutSeconds: number): DorisStatement[] {
+  return [statement(sql`set query_timeout = ${literal(String(Math.max(1, Math.floor(timeoutSeconds))))}`)];
+}
+
 export function listOwnColumns(database: string): DorisStatement {
   return statement(sql`select table_name, column_name, column_type, is_nullable from information_schema.columns where table_schema = ${database} order by table_name, ordinal_position`);
 }

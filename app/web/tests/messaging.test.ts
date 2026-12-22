@@ -53,6 +53,7 @@ const IN_PLACE: Readonly<Record<string, string>> = {
   'views/siloes/dataSilo.view.tsx cancel': 'the button says Cancelling…, then the statement\'s outcome below says Cancelled (or how it ended, if it finished first)',
   'views/siloes/dataSiloLoad.view.tsx preview': 'the file\'s columns and first rows show in the dialog, each column ready to map',
   'views/siloes/dataSiloLoad.view.tsx cancel': 'the load\'s outcome above says Cancelled: nothing reached the table (or how it ended, if it finished first)',
+  'views/siloes/dataSiloExport.view.tsx cancel': 'the export\'s state in the list becomes Cancelled, and the dialog says nothing was kept',
   'views/siloes/store.view.tsx check': 'each store is checked step by step in place, each step and the whole saying whether it held (D326)',
   'views/studio/embeds.view.tsx create': 'the new branch is chosen in the widget',
   'views/studio/embeds.view.tsx begin': 'the thread opens in the widget',
