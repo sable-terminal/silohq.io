@@ -26,6 +26,12 @@
   padding: calc(var(--header) + 56px) 0 112px;
 }
 
+/* As a flex item the container would shrink to its words and centre itself, off the line every section below keeps;
+   it takes the full width, so its words start exactly where theirs do. */
+.hero > .container {
+  width: 100%;
+}
+
 .heroShort {
   min-height: 82svh;
 }
@@ -54,8 +60,11 @@
   background: currentColor;
 }
 
+/* Large letters carry space of their own before them (about 0.05em in Inter Bold); the very large lines are drawn back
+   by it, so their ink starts on the same line as everything else, not a few pixels in. */
 .display {
   margin-top: 28px;
+  margin-left: -0.05em;
   font-size: clamp(56px, 8.4vw, 132px);
   font-weight: 700;
   line-height: 0.98;
@@ -143,6 +152,7 @@
 }
 
 .title {
+  margin-left: -0.04em;
   font-size: clamp(40px, 5.6vw, 84px);
   font-weight: 700;
   line-height: 1.02;
@@ -232,6 +242,7 @@
 }
 
 .h1 {
+  margin-left: -0.04em;
   font-size: clamp(44px, 6vw, 80px);
   font-weight: 700;
   line-height: 1.02;

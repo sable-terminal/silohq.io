@@ -23,7 +23,9 @@ export function Home() {
             <p className={p.heroLead}>Silo delivers an adaptive intelligence platform that connects systems, empowers people and transforms operations.</p>
           </div>
         </div>
-        <a href="#problem" className={styles.cue}><span aria-hidden="true">↓</span>Scroll</a>
+        <div className={styles.cueRow}>
+          <div className={p.container}><a href="#problem" className={styles.cue}><span aria-hidden="true">↓</span>Scroll</a></div>
+        </div>
       </section>
 
       <section id="problem" className={['light', p.chapter, p.chapterTall].join(' ')} data-orb-light="" aria-labelledby="problem-title">

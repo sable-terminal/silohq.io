@@ -1,6 +1,6 @@
 // "Silo." in the brand's lettering, as the app draws it (app/web/src/components/brand.component.tsx): the letters take
-// the colour of the text around them, the dots are the brand's violet (--brand-dot), glowing as the "Let's talk" button
-// does (ENG-705). The glow is measured against each dot's own size, so the i's dot (drawn scaled) and the full stop
+// the colour of the text around them, the dots are the brand's violet (--brand-dot), glowing in that same violet as the
+// "Let's talk" button's shadow does (ENG-705). The glow is measured against each dot's own size, so the i's dot (drawn scaled) and the full stop
 // glow alike.
 
 import { useId } from 'react';
@@ -18,28 +18,26 @@ export function Wordmark({ className, label }: { className?: string | undefined;
   return (
     <svg viewBox="-2.18 -131.55 351.45 142.95" className={[styles.wordmark, className ?? ''].join(' ')} {...named}>
       <defs>
-        <filter id={glow} x="-2" y="-2" width="5" height="5" primitiveUnits="objectBoundingBox" colorInterpolationFilters="sRGB">
-          <feGaussianBlur in="SourceAlpha" stdDeviation="0.6" result="wide" />
-          <feFlood floodColor="#7c3aed" floodOpacity="1" />
-          <feComposite in2="wide" operator="in" result="wideGlow" />
-          <feGaussianBlur in="SourceAlpha" stdDeviation="0.2" result="near" />
-          <feFlood floodColor="#8b5cf6" floodOpacity="1" />
-          <feComposite in2="near" operator="in" result="nearGlow" />
+        {/* The button's own violet, #6d28d9, softened as its shadow is: no lighter violet, so the dots and the button
+            read as the same colour. */}
+        <filter id={glow} x="-1" y="-1" width="3" height="3" primitiveUnits="objectBoundingBox" colorInterpolationFilters="sRGB">
+          <feGaussianBlur in="SourceAlpha" stdDeviation="0.28" result="blur" />
+          <feFlood floodColor="#6d28d9" floodOpacity="0.7" />
+          <feComposite in2="blur" operator="in" result="glow" />
           <feMerge>
-            <feMergeNode in="wideGlow" />
-            <feMergeNode in="wideGlow" />
-            <feMergeNode in="nearGlow" />
+            <feMergeNode in="glow" />
             <feMergeNode in="SourceGraphic" />
           </feMerge>
         </filter>
       </defs>
+      {/* The dots first and the letters over them, so the glow lies behind the letters, never on them. */}
+      <circle className={styles.dot} cx="327.14" cy="-11.13" r="12.54" filter={`url(#${glow})`} />
       <path className={styles.letters} d={S} />
       <g transform="translate(73.902 -121.953) scale(4.05645)">
-        <path className={styles.letters} d={STEM} />
         <path className={styles.dot} d={DOT} filter={`url(#${glow})`} />
+        <path className={styles.letters} d={STEM} />
       </g>
       <path className={styles.letters} d={LO} />
-      <circle className={styles.dot} cx="327.14" cy="-11.13" r="12.54" filter={`url(#${glow})`} />
     </svg>
   );
 }
