@@ -1,127 +1,53 @@
 'use client';
 
-// The site's header: the wordmark home, a menu for each part of the site, and the one call to action. A menu opens on
-// hover, click or Enter, and closes on Escape (focus back on its button), a click elsewhere or moving to a page. Below
-// tablet width there is one short panel: each part's page, and the call to action.
+// The header (ENG-704): the wordmark, the two pages and "Let's talk", over the page. It darkens once the page has moved,
+// and on a narrow screen the links fold into a menu.
 
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
-import { useEffect, useRef, useState } from 'react';
-import { LinkButton } from '../components/button.component.tsx';
+import { useEffect, useState } from 'react';
 import { Wordmark } from '../components/wordmark.component.tsx';
-import { DEMO_HREF, NAV } from '../utils/site.util.ts';
+import { NAV, TALK_HREF } from '../utils/site.util.ts';
 import styles from './header.shell.module.css';
 
 export function Header() {
   const pathname = usePathname();
-  const [openMenu, setOpenMenu] = useState<string | null>(null);
-  const [panelOpen, setPanelOpen] = useState(false);
   const [scrolled, setScrolled] = useState(false);
-  const closeTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
-  const buttons = useRef<Record<string, HTMLButtonElement | null>>({});
-  const nav = useRef<HTMLElement | null>(null);
+  const [open, setOpen] = useState(false);
 
   useEffect(() => {
-    setOpenMenu(null);
-    setPanelOpen(false);
-  }, [pathname]);
-
-  useEffect(() => {
-    const onScroll = () => setScrolled(window.scrollY > 4);
+    const onScroll = () => setScrolled(window.scrollY > 12);
     onScroll();
     window.addEventListener('scroll', onScroll, { passive: true });
     return () => window.removeEventListener('scroll', onScroll);
   }, []);
-
-  useEffect(() => {
-    if (openMenu === null && !panelOpen) return;
-    const onKey = (event: KeyboardEvent) => {
-      if (event.key !== 'Escape') return;
-      if (openMenu !== null) buttons.current[openMenu]?.focus();
-      setOpenMenu(null);
-      setPanelOpen(false);
-    };
-    const onPointer = (event: PointerEvent) => {
-      if (openMenu !== null && nav.current !== null && !nav.current.contains(event.target as Node)) setOpenMenu(null);
-    };
-    window.addEventListener('keydown', onKey);
-    window.addEventListener('pointerdown', onPointer);
-    return () => {
-      window.removeEventListener('keydown', onKey);
-      window.removeEventListener('pointerdown', onPointer);
-    };
-  }, [openMenu, panelOpen]);
-
-  const hoverOpen = (label: string) => {
-    clearTimeout(closeTimer.current);
-    setOpenMenu(label);
-  };
-  const hoverClose = () => {
-    clearTimeout(closeTimer.current);
-    closeTimer.current = setTimeout(() => setOpenMenu(null), 160);
-  };
+  useEffect(() => setOpen(false), [pathname]);
 
   return (
-    <header className={[styles.header, scrolled || panelOpen ? styles.scrolled : ''].join(' ')}>
-      <a href="#main" className={styles.skip}>Skip to the content</a>
+    <header className={[styles.header, scrolled || open ? styles.scrolled : ''].join(' ')}>
+      <a href="#main" className={styles.skip}>Skip to content</a>
       <div className={styles.inner}>
         <Link href="/" className={styles.brand} aria-label="Silo, home">
           <Wordmark className={styles.wordmark} />
         </Link>
-
-        <nav aria-label="Main" className={styles.nav} ref={nav}>
-          <ul className={styles.menus}>
-            {NAV.map((group) => {
-              const id = `menu-${group.label.toLowerCase()}`;
-              const open = openMenu === group.label;
-              const current = pathname === group.href;
-              return (
-                <li key={group.label} className={styles.menuItem} onPointerEnter={(e) => { if (e.pointerType === 'mouse') hoverOpen(group.label); }}
-                  onPointerLeave={(e) => { if (e.pointerType === 'mouse') hoverClose(); }}>
-                  <button type="button" ref={(el) => { buttons.current[group.label] = el; }} className={[styles.menuButton, current ? styles.current : ''].join(' ')}
-                    aria-expanded={open} aria-controls={id} onClick={() => setOpenMenu(open ? null : group.label)}>
-                    {group.label}
-                    <svg className={styles.chevron} viewBox="0 0 12 12" aria-hidden="true"><path d="M3 4.5 6 7.5 9 4.5" /></svg>
-                  </button>
-                  <div id={id} className={[styles.dropdown, group.columns === 2 ? styles.dropdownWide : ''].join(' ')} hidden={!open}>
-                    <ul>
-                      {group.links.map((link) => (
-                        <li key={link.href}>
-                          <Link href={link.href} className={styles.dropdownLink} onClick={() => setOpenMenu(null)}>
-                            <span className={styles.dropdownLabel}>{link.label}</span>
-                            {link.hint !== undefined ? <span className={styles.dropdownHint}>{link.hint}</span> : null}
-                          </Link>
-                        </li>
-                      ))}
-                    </ul>
-                  </div>
-                </li>
-              );
-            })}
-          </ul>
+        <nav aria-label="Main" className={styles.nav}>
+          {NAV.map((link) => (
+            <Link key={link.href} href={link.href} className={styles.link} aria-current={pathname === link.href ? 'page' : undefined}>{link.label}</Link>
+          ))}
+          <a href={TALK_HREF} className={styles.talk}>Let&apos;s talk<span aria-hidden="true"> →</span></a>
         </nav>
-
-        <div className={styles.actions}>
-          <span className={styles.cta}><LinkButton href={DEMO_HREF} size="sm">Book a demo</LinkButton></span>
-          <button type="button" className={styles.panelButton} aria-expanded={panelOpen} aria-controls="site-panel" onClick={() => setPanelOpen(!panelOpen)}>
-            <span className="visually-hidden">{panelOpen ? 'Close the menu' : 'Open the menu'}</span>
-            <span className={[styles.burger, panelOpen ? styles.burgerOpen : ''].join(' ')} aria-hidden="true"><span /><span /></span>
-          </button>
-        </div>
+        <button type="button" className={styles.menuButton} aria-expanded={open} aria-controls="menu" onClick={() => setOpen((o) => !o)}>
+          <span className="visually-hidden">{open ? 'Close menu' : 'Open menu'}</span>
+          <span className={[styles.bars, open ? styles.barsOpen : ''].join(' ')} aria-hidden="true"><span /><span /></span>
+        </button>
       </div>
-
-      <div id="site-panel" className={styles.panel} hidden={!panelOpen}>
-        <nav aria-label="Main">
-          <ul>
-            {NAV.map((group) => (
-              <li key={group.label}><Link href={group.href} className={styles.panelLink} onClick={() => setPanelOpen(false)}>{group.label}</Link></li>
-            ))}
-            <li><Link href="/consultation" className={styles.panelLink} onClick={() => setPanelOpen(false)}>Free consultation</Link></li>
-            <li><Link href={DEMO_HREF} className={styles.panelLink} onClick={() => setPanelOpen(false)}>Contact</Link></li>
-          </ul>
+      {open ? (
+        <nav id="menu" aria-label="Menu" className={styles.menu}>
+          <Link href="/" className={styles.menuLink}>Home</Link>
+          {NAV.map((link) => <Link key={link.href} href={link.href} className={styles.menuLink}>{link.label}</Link>)}
+          <a href={TALK_HREF} className={styles.menuLink} onClick={() => setOpen(false)}>Let&apos;s talk →</a>
         </nav>
-        <LinkButton href={DEMO_HREF}>Book a demonstration</LinkButton>
-      </div>
+      ) : null}
     </header>
   );
 }

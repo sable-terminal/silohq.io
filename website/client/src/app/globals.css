@@ -1,6 +1,6 @@
 /*
- * The website's tokens and base. Silo's brand: near-black ink, white paper, the violet #6d28d9 as the one accent,
- * Inter for words and JetBrains Mono for labels and figures (the app's own fonts, served from this origin).
+ * The website's tokens and base (ENG-704, 22 December 2026): a dark page, Silo's violet as the one accent, Inter for
+ * words and JetBrains Mono for labels and figures (served from this origin). The orb is drawn behind the page.
  */
 
 @font-face {
@@ -28,64 +28,37 @@
 }
 
 :root {
-  color-scheme: light;
+  color-scheme: dark;
 
-  --ink: #141416;
-  --text: #171717;
-  --text-muted: #5b5b66;
-  --text-faint: #6f6f7a;
-  --bg: #ffffff;
-  --surface: #f7f7f9;
-  --surface-sunken: #f1f0f5;
-  /* The grey of a band between white sections (the Gro site's, cooled to Silo's neutrals). */
-  --tint: #f4f4f7;
-  --border: #e7e6ec;
-  --border-strong: #d8d7df;
+  --bg: #07070b;
+  --surface: #0e0e15;
+  --surface-raised: #14141d;
+  --line: rgb(255 255 255 / 9%);
+  --line-strong: rgb(255 255 255 / 16%);
+  --text: #eeedf5;
+  --text-muted: #a3a2b3;
+  --text-faint: #72717f;
 
-  --violet: #6d28d9;
-  --violet-deep: #5b21b6;
-  --violet-soft: #f4f0fe;
-  --violet-line: #e1d8fb;
-  --violet-light: #a78bfa;
-
-  --green: #15803d;
-  --green-soft: #eaf7ef;
-  --amber: #b45309;
-  --amber-soft: #fdf4e4;
-
-  --radius-sm: 8px;
-  --radius: 14px;
-  --radius-lg: 22px;
-  --shadow: 0 1px 2px rgb(20 20 22 / 4%), 0 8px 24px rgb(20 20 22 / 6%);
-  --shadow-lg: 0 2px 6px rgb(20 20 22 / 4%), 0 28px 70px rgb(20 20 22 / 13%);
+  --accent: #a78bfa;
+  --accent-strong: #8b5cf6;
+  --accent-soft: rgb(167 139 250 / 12%);
+  --danger: #f87171;
+  --ok: #4ade80;
 
   --font: "Inter", system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
   --mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
 
-  --max: 1200px;
-  --gutter: 24px;
-  --header: 68px;
-
-  /* Used by the header's menus, the footer and the other pages. */
-  --radius-control: 999px;
-  --shadow-frame: var(--shadow-lg);
-  --on-dark: #f4f4f6;
-  --on-dark-muted: #b4b4bf;
-  --on-dark-line: rgb(255 255 255 / 12%);
-  --violet-deep-2: #4c1d95;
-  --section: 112px;
-}
-
-@media (max-width: 900px) {
-  :root {
-    --section: 88px;
-  }
+  --max: 1240px;
+  --gutter: 32px;
+  --header: 76px;
+  --radius: 14px;
+  --brand-dot: var(--accent);
 }
 
 @media (max-width: 640px) {
   :root {
-    --gutter: 16px;
-    --section: 72px;
+    --gutter: 20px;
+    --header: 64px;
   }
 }
 
@@ -96,15 +69,9 @@
 }
 
 html {
-  scroll-behavior: smooth;
   scroll-padding-top: calc(var(--header) + 16px);
   -webkit-text-size-adjust: 100%;
-}
-
-@media (prefers-reduced-motion: reduce) {
-  html {
-    scroll-behavior: auto;
-  }
+  background: var(--bg);
 }
 
 body {
@@ -112,32 +79,19 @@ body {
   background: var(--bg);
   color: var(--text);
   font-family: var(--font);
-  font-size: 16px;
-  line-height: 1.55;
-  /* Inter's single-storey a and open digits. Mono text sets these back to normal: in JetBrains Mono the same
-     features swap other letters (an f like a £). */
+  font-size: 17px;
+  line-height: 1.6;
   font-feature-settings: "cv11", "ss01";
   -webkit-font-smoothing: antialiased;
   text-rendering: optimizeLegibility;
   overflow-x: clip;
 }
 
-h1,
-h2,
-h3,
-h4,
-p,
-ul,
-ol,
-dl,
-dd,
-figure,
-blockquote {
+h1, h2, h3, h4, p, ul, ol, dl, dd, figure, blockquote {
   margin: 0;
 }
 
-ul,
-ol {
+ul, ol {
   padding: 0;
   list-style: none;
 }
@@ -147,28 +101,24 @@ a {
   text-decoration: none;
 }
 
-button,
-input,
-select,
-textarea {
+button, input, select, textarea {
   font: inherit;
   color: inherit;
 }
 
-img,
-svg {
+img, svg {
   display: block;
   max-width: 100%;
 }
 
 :focus-visible {
-  outline: 2px solid var(--violet);
+  outline: 2px solid var(--accent);
   outline-offset: 3px;
   border-radius: 4px;
 }
 
 ::selection {
-  background: var(--violet-line);
+  background: rgb(167 139 250 / 35%);
 }
 
 .visually-hidden {
@@ -182,14 +132,3 @@ svg {
   white-space: nowrap;
   border: 0;
 }
-
-/* Each industry's hue (content/industries.content.ts): a soft ground, a strong line and a tile, set by [data-hue]. */
-[data-hue="steel"] { --hue-fg: #3f5568; --hue-bg: #e9eef3; --hue-tile: #f1f4f7; }
-[data-hue="indigo"] { --hue-fg: #3f3fb5; --hue-bg: #e9e9fb; --hue-tile: #f1f1fc; }
-[data-hue="blue"] { --hue-fg: #2457d6; --hue-bg: #e7eefd; --hue-tile: #eff4fe; }
-[data-hue="green"] { --hue-fg: #15803d; --hue-bg: #e3f5ea; --hue-tile: #eff8f2; }
-[data-hue="amber"] { --hue-fg: #b45309; --hue-bg: #fcefd6; --hue-tile: #fdf6e8; }
-[data-hue="teal"] { --hue-fg: #0f766e; --hue-bg: #dff4f1; --hue-tile: #eef8f6; }
-[data-hue="orange"] { --hue-fg: #c2410c; --hue-bg: #fde9dc; --hue-tile: #fdf2ea; }
-[data-hue="rose"] { --hue-fg: #be123c; --hue-bg: #fde7ea; --hue-tile: #fdf0f2; }
-[data-hue="violet"] { --hue-fg: #6d28d9; --hue-bg: #efe8fd; --hue-tile: #f5f1fe; }

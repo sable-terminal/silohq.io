@@ -1,7 +1,8 @@
 .page {
   max-width: 720px;
+  min-height: 80svh;
   margin: 0 auto;
-  padding: 120px var(--gutter) 140px;
+  padding: calc(var(--header) + 120px) var(--gutter) 140px;
   display: flex;
   flex-direction: column;
   align-items: flex-start;
@@ -12,15 +13,15 @@
   font-family: var(--mono);
   font-feature-settings: normal;
   font-size: 13px;
-  color: var(--violet);
+  letter-spacing: 0.14em;
+  color: var(--accent);
 }
 
 .title {
   font-size: clamp(36px, 6vw, 56px);
-  font-weight: 720;
-  letter-spacing: -0.04em;
+  font-weight: 500;
+  letter-spacing: -0.03em;
   line-height: 1.05;
-  color: var(--ink);
 }
 
 .lead {

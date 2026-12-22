@@ -12,5 +12,5 @@
 }
 
 .dot {
-  fill: var(--brand-dot, var(--violet));
+  fill: var(--brand-dot, var(--accent));
 }

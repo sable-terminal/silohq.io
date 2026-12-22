@@ -1,0 +1,12 @@
+/* The orb's canvas: it fills the box it is given; the page decides where that box sits. A soft glow sits behind it. */
+.orb {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+
+.orb canvas {
+  display: block;
+  width: 100% !important;
+  height: 100% !important;
+}

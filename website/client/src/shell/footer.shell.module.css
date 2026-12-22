@@ -1,118 +1,58 @@
-/* The footer, dark as the Gro site's: near-black, white headings, grey links, the company's details at the foot. */
-
 .footer {
-  background: var(--ink);
-  color: var(--on-dark);
-  font-size: 14px;
+  position: relative;
+  z-index: 2;
+  border-top: 1px solid var(--line);
+  background: var(--bg);
 }
 
 .inner {
-  display: grid;
-  grid-template-columns: 1.1fr 2.4fr;
-  gap: 48px;
   max-width: var(--max);
   margin: 0 auto;
-  padding: 64px var(--gutter) 48px;
+  padding: 56px var(--gutter) 40px;
 }
 
-.brand {
+.top {
   display: grid;
-  align-content: start;
-  gap: 12px;
-  color: #fff;
+  grid-template-columns: 1.4fr 2fr auto;
+  gap: 40px;
+  align-items: start;
 }
 
 .wordmark {
-  font-size: 28px;
+  font-size: 22px;
+  color: var(--text);
 }
 
 .tagline {
-  margin: 4px 0 0;
-  font-size: 20px;
-  font-weight: 700;
-  letter-spacing: -0.02em;
+  margin-top: 14px;
+  color: var(--text-muted);
+  font-size: 15px;
 }
 
-.about {
-  max-width: 320px;
-  margin: 0;
-  color: var(--on-dark-muted);
-  line-height: 1.55;
-}
-
-/* The Cyber Essentials badge, 96px. The registry's picture is square with the mark inset by a twelfth on each side,
-   so it is pulled left by that much to line the mark up with the text above. */
-.badge {
-  margin: 8px 0 0 -8px;
-}
-
-.badge:focus-visible {
-  outline: 2px solid #fff;
-  outline-offset: 2px;
-}
-
-.columns {
-  display: grid;
-  grid-template-columns: repeat(4, 1fr);
-  gap: 32px;
-}
-
-.heading {
-  margin-bottom: 14px;
-  color: #fff;
-  font-size: 14px;
-  font-weight: 650;
-}
-
-.column ul {
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
-
-.column li + li {
-  margin-top: 10px;
-}
-
-.link {
-  color: var(--on-dark-muted);
-}
-
-.link:hover {
-  color: #fff;
-}
-
-.base {
+.links {
   display: flex;
   flex-wrap: wrap;
-  justify-content: space-between;
-  gap: 12px 32px;
-  width: min(calc(var(--max) - 2 * var(--gutter)), calc(100% - 2 * var(--gutter)));
-  margin: 0 auto;
-  padding: 22px 0 36px;
-  border-top: 1px solid var(--on-dark-line);
-  color: rgb(255 255 255 / 52%);
+  gap: 14px 32px;
+  font-size: 15px;
+  color: var(--text-muted);
+}
+
+.links a:hover {
+  color: var(--text);
+}
+
+.legal {
+  margin-top: 48px;
+  padding-top: 24px;
+  border-top: 1px solid var(--line);
+  display: grid;
+  gap: 6px;
+  color: var(--text-faint);
   font-size: 13px;
-  line-height: 1.6;
 }
 
-.base p {
-  margin: 0;
-}
-
-.baseLinks {
-  display: flex;
-  gap: 24px;
-}
-
-@media (max-width: 900px) {
-  .inner {
+@media (max-width: 860px) {
+  .top {
     grid-template-columns: 1fr;
-  }
-}
-
-@media (max-width: 640px) {
-  .columns {
-    grid-template-columns: repeat(2, 1fr);
   }
 }

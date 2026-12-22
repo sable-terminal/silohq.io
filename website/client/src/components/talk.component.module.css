@@ -1,0 +1,169 @@
+.talk {
+  position: relative;
+  z-index: 2;
+  border-top: 1px solid var(--line);
+  background: linear-gradient(to bottom, rgb(7 7 11 / 70%), var(--bg) 160px);
+}
+
+.inner {
+  max-width: var(--max);
+  margin: 0 auto;
+  padding: 120px var(--gutter);
+  display: grid;
+  grid-template-columns: 200px minmax(0, 1fr) minmax(0, 640px);
+  gap: 48px;
+}
+
+.intro {
+  grid-column: 1 / 3;
+}
+
+.eyebrow {
+  font-family: var(--mono);
+  font-feature-settings: normal;
+  font-size: 13px;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: var(--accent);
+}
+
+.title {
+  margin-top: 18px;
+  font-size: clamp(40px, 5.6vw, 72px);
+  line-height: 1.02;
+  letter-spacing: -0.035em;
+  font-weight: 500;
+}
+
+.form,
+.sent {
+  grid-column: 3;
+  display: grid;
+  gap: 20px;
+}
+
+.row {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 20px;
+}
+
+.field {
+  display: grid;
+  gap: 8px;
+}
+
+.label {
+  font-size: 14px;
+  color: var(--text-muted);
+}
+
+.input {
+  width: 100%;
+  padding: 13px 14px;
+  border: 1px solid var(--line-strong);
+  border-radius: 10px;
+  background: rgb(255 255 255 / 3%);
+  font-size: 16px;
+  transition: border-color 160ms ease, background 160ms ease;
+}
+
+.input:focus {
+  outline: none;
+  border-color: var(--accent);
+  background: rgb(255 255 255 / 5%);
+}
+
+.input[aria-invalid="true"] {
+  border-color: var(--danger);
+}
+
+.textarea {
+  resize: vertical;
+  min-height: 120px;
+}
+
+.error,
+.failed {
+  font-size: 14px;
+  color: var(--danger);
+}
+
+.trap {
+  position: absolute;
+  left: -10000px;
+  width: 1px;
+  height: 1px;
+  opacity: 0;
+}
+
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 16px 24px;
+  margin-top: 8px;
+}
+
+.submit {
+  padding: 14px 26px;
+  border: 0;
+  border-radius: 999px;
+  background: var(--text);
+  color: var(--bg);
+  font-weight: 500;
+  cursor: pointer;
+  transition: background 160ms ease;
+}
+
+.submit:hover {
+  background: var(--accent);
+}
+
+.submit:disabled {
+  opacity: 0.6;
+  cursor: progress;
+}
+
+.note {
+  font-size: 13px;
+  color: var(--text-faint);
+}
+
+.note a {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.sentTitle {
+  font-size: 24px;
+}
+
+.sentBody {
+  color: var(--text-muted);
+}
+
+.mono {
+  font-family: var(--mono);
+  font-feature-settings: normal;
+  color: var(--text);
+}
+
+@media (max-width: 960px) {
+  .inner {
+    grid-template-columns: 1fr;
+    padding: 88px var(--gutter);
+  }
+
+  .intro,
+  .form,
+  .sent {
+    grid-column: 1;
+  }
+}
+
+@media (max-width: 560px) {
+  .row {
+    grid-template-columns: 1fr;
+  }
+}
