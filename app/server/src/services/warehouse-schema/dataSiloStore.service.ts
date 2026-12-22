@@ -32,7 +32,8 @@ import type { DataSiloEngine, DorisAdapter } from '../../infra/doris.infra.ts';
 import { AppError, isAppError } from '../../utils/errors.util.ts';
 import {
   addColumns, aggregateCurrent, alterGuard, alterWorkloadGroup, changesAfter, changesBetween, clearLedgerValues, columnTypeOf, countHistoryBefore, countRows,
-  createGuard, createStage, createTable, createUser, createWorkloadGroup, dropUser, dropWorkloadGroup, ENGINE_GUARDS, grantComputeGroup, grantDatabase, grantVault,
+  alterPersonBounds, createGuard, createPersonBounds, createStage, createTable, createUser, createWorkloadGroup, dropUser, dropWorkloadGroup, ENGINE_GUARDS,
+  grantComputeGroup, grantDatabase, grantVault,
   bindValue, grantWorkloadGroup, mergeCurrentFrom, mergeLedgerFrom, setDefaultWorkloadGroup, setUserPassword, showTablets,
   deleteHistoryBefore, dropColumns, dropTable, insertRows, listTables, mergeCurrent, mergeLedger, presentKeys, readAsOfCurrent, readCurrent,
   showCreateTable, tableColumns, truncateTable, type DorisRef,
@@ -153,6 +154,17 @@ export async function ensureEngineGuards(doris: DorisAdapter): Promise<void> {
       if (!(isAppError(error) && error.code === 'data_silo.exists')) throw error;
       await doris.run(alterGuard(guard));
     }
+  }
+  await ensurePersonBounds(doris);
+}
+
+/** The bounds of a person's own statements (ENG-696), made or kept current; bound to each person's user as it is made. */
+export async function ensurePersonBounds(doris: DorisAdapter): Promise<void> {
+  try {
+    await doris.run(createPersonBounds());
+  } catch (error) {
+    if (!(isAppError(error) && error.code === 'data_silo.exists')) throw error;
+    await doris.run(alterPersonBounds());
   }
 }
 

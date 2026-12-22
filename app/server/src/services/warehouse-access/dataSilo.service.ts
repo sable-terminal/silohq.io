@@ -32,15 +32,15 @@ import {
 } from '../../repos/siloes/index.repo.ts';
 import { AppError, isAppError } from '../../utils/errors.util.ts';
 import { uuidv7 } from '../../utils/id.util.ts';
-import { readScript, SESSION_HINT } from '../../utils/sqlScript.util.ts';
+import { CLUSTER_VIEW, firstWord, forBounds, INLINE_STORAGE, OUTSIDE_REACH, readScript, SESSION_HINT, statementKind } from '../../utils/sqlScript.util.ts';
 import { cancelMyJob, enqueueJob, type JobHandler, type JobRun } from '../jobs/jobs.service.ts';
 import { placeOf } from '../warehouse-schema/store.service.ts';
 import {
-  connectionIdStatement, createOwnDatabase, createRole, createUser, dropDatabase, dropRole, dropUser, grantComputeGroup, grantRole,
+  bindPersonBounds, connectionIdStatement, createOwnDatabase, createRole, createUser, dropDatabase, dropRole, dropUser, grantComputeGroup, grantRole,
   grantRoleRead, grantRoleVault, grantRoleWrite, grantWorkloadGroup, killQuery, listOwnColumns, listOwnTables, revokeRole, sessionLimits,
   setDefaultWorkloadGroup, setUserPassword, showGrants, showProcesslist,
 } from '../warehouse-schema/generator/doris.generator.ts';
-import { removeOrganisationAccess } from '../warehouse-schema/dataSiloStore.service.ts';
+import { ensurePersonBounds, removeOrganisationAccess } from '../warehouse-schema/dataSiloStore.service.ts';
 import { dataSiloOf, recordEvent } from '../warehouse-schema/warehouse.service.ts';
 import type { AccessDeps } from './access.service.ts';
 
@@ -369,7 +369,10 @@ async function ensurePersonUser(deps: AccessDeps, ctx: Context, project: Warehou
   const known = await inTransaction(pool, ctx.request, (db) => dataSiloEngineUserRepo.find(db, membershipId), { readOnly: true });
   if (known !== undefined && known.droppedAt === null) return user;
   const engine = dataSiloOf(deps);
+  // ENG-696: held to the bounds of a person's statements before it can run one.
+  await ensurePersonBounds(engine.admin);
   await engine.admin.run(createUser(user, engine.passwordOf(user)));
+  await engine.admin.run(bindPersonBounds(user));
   await engine.admin.run(setUserPassword(user, engine.passwordOf(user)));
   await engine.admin.run(grantComputeGroup(user, engine.computeGroup));
   // The organisation's share of compute: its workload group is named as its Warehouse database (ENG-676).
@@ -435,6 +438,24 @@ export function mustBeOneStatement(sql: string): void {
   }
   if (SESSION_HINT.test(sql)) {
     throw new AppError('validation', 'a hint that sets the session (SET_VAR) is not allowed: the Data Silo sets each statement\'s limits', { code: 'data_silo.session_hint' });
+  }
+  // ENG-696: only the kinds of statement Silo runs for a person, and nothing that reaches outside the organisation's
+  // databases, read with comments and backticks taken out. The engine's rule refuses the query forms again.
+  if (statementKind(sql) === undefined) {
+    throw new AppError('validation', `SQL here runs queries and changes to your organisation's own tables (queries, inserts, new tables and the like): '${firstWord(sql)}' is not one of them`, {
+      code: 'data_silo.statement_kind',
+    });
+  }
+  const bounded = forBounds(sql);
+  // Storage named in the statement first: the more particular of the two.
+  if (INLINE_STORAGE.test(bounded)) {
+    throw new AppError('validation', 'SQL here cannot write to or read from storage named in the statement', { code: 'data_silo.inline_storage' });
+  }
+  if (OUTSIDE_REACH.test(bounded)) {
+    throw new AppError('validation', 'SQL here reads only your organisation\'s databases: files, buckets and web addresses come in through a load', { code: 'data_silo.outside_reach' });
+  }
+  if (CLUSTER_VIEW.test(bounded)) {
+    throw new AppError('validation', 'the Data Silo\'s own machines and other people\'s queries are not shown', { code: 'data_silo.cluster_view' });
   }
 }
 
@@ -632,6 +653,8 @@ export function outcomeOf(outcome: AuthoredOutcome, timeoutSeconds: number): Fin
   const failed = (failureCode: string, failureMessage: string): Finish => ({ status: 'failed', failureCode, failureMessage });
   if (/sql block rule:\s*silo_point_in_time/i.test(m)) return failed('data_silo.sql.point_in_time', 'Reading a table as it was at an earlier time is not available on these tables yet.');
   if (/sql block rule:\s*silo_ai_functions/i.test(m)) return failed('data_silo.sql.ai_functions', 'AI functions are not available in SQL: Silo\'s AI goes through its model gateway.');
+  if (/sql block rule:\s*silo_person_bounds/i.test(m)) return failed('data_silo.sql.outside', 'That reaches outside your organisation\'s databases, which SQL here cannot do.');
+  if (/can't cast|cannot cast|can not cast/i.test(m)) return failed('data_silo.sql.invalid_value', 'A value could not be read as its column\'s type, so nothing was changed.');
   // The parser's own complaint first: it lists the words it expected, privileges' names among them.
   if (/mismatched input|no viable alternative|extraneous input|missing .* at /i.test(m)) return failed('data_silo.sql.syntax', 'The statement could not be read as SQL.');
   if (/usage denied[\s\S]*storage vault/i.test(m)) return failed('data_silo.sql.vault', 'Tables are kept in your organisation\'s own storage: leave out storage_vault_name.');

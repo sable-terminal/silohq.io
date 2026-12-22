@@ -15,7 +15,8 @@ import {
   readDataSiloDatabase, readDataSiloStatement, revokeDataSiloAccess, runDataSiloStatement, type DataSiloStatementView,
 } from '../../src/contracts/warehouse/dataSilo.contract.ts';
 import { createWarehouse, getWarehouse, type WarehouseView } from '../../src/contracts/warehouse/warehouse.contract.ts';
-import { createDorisAdapter, type DorisAdapter } from '../../src/infra/doris.infra.ts';
+import mysql from 'mysql2/promise';
+import { createDorisAdapter, derivedPassword, type DorisAdapter } from '../../src/infra/doris.infra.ts';
 import { billableBytes } from '../../src/services/warehouse-schema/dataSiloStore.service.ts';
 import { createSiloesCaptureService } from '../../src/routes/siloes-capture/index.route.ts';
 import { createActionsService } from '../../src/routes/actions/index.route.ts';
@@ -213,9 +214,53 @@ describe('the organisation\'s own databases in its Data Silo, and SQL in them (E
     assert.deepEqual(failure((await run(wb.root, `select embed('x')`)).statement), ['failed', 'data_silo.sql.ai_functions']);
     assert.deepEqual(failure((await run(wb.root, `create table t2 (k int) duplicate key(k) distributed by hash(k) buckets 1 properties ('storage_vault_name' = 'silo_test_other_vault')`)).statement),
       ['failed', 'data_silo.sql.vault']);
-    const syntax = await run(wb.root, 'selec 1');
+    await assert.rejects(wb.gateway.call(runDataSiloStatement, { body: { sql: 'selec 1', databaseId: sales.id } }, keyed()),
+      (e: { code?: string; message?: string }) => e.code === 'data_silo.statement_kind' && /'selec' is not one of them/.test(e.message ?? ''));
+    const syntax = await run(wb.root, 'select 1 +');
     assert.deepEqual(failure(syntax.statement), ['failed', 'data_silo.sql.syntax']);
-    assert.match(syntax.result!.engineMessage ?? '', /selec/, 'the engine\'s own words about the person\'s own SQL');
+    assert.notEqual(syntax.result!.engineMessage ?? '', '', 'the engine\'s own words about the person\'s own SQL');
+  });
+
+  test('nothing outside the organisation\'s databases (ENG-696): refused by Silo, and by the engine to the person\'s own user; invalid values fail', async () => {
+    const routes = [
+      ['select count(*) from s3("uri" = "s3://silo-data-silo-test/x", "s3.endpoint" = "http://s3:8333", "s3.region" = "us-east-1", "s3.access_key" = "local", "s3.secret_key" = "local", "use_path_style" = "true", "format" = "csv")', 'data_silo.inline_storage'],
+      ['select count(*) from s3("uri" = "s3://customer-data/orders.csv", "format" = "csv")', 'data_silo.outside_reach'],
+      ['select * from http("uri" = "http://127.0.0.1:1/", "format" = "json")', 'data_silo.outside_reach'],
+      ['select * from orders into outfile "s3://silo-data-silo-test/exfil/" format as csv properties ("s3.endpoint" = "http://s3:8333", "s3.access_key" = "local", "s3.secret_key" = "local")', 'data_silo.inline_storage'],
+      ['select * from backends()', 'data_silo.outside_reach'],
+      ['select * from `s3` /* disguised */ ("uri" = "s3://customer-data/orders.csv", "format" = "csv")', 'data_silo.outside_reach'],
+    ] as const;
+    // Kinds of statement Silo never runs for a person: the engine's rules do not hold these (found 22 December 2026).
+    const kinds = [
+      'export table orders to "s3://silo-data-silo-test/exfil2/" with s3 ("s3.endpoint" = "http://s3:8333", "s3.access_key" = "local", "s3.secret_key" = "local")',
+      'load label acme_sales.l1 (data infile("s3://customer-data/orders.csv") into table orders) with s3 ("s3.endpoint" = "http://s3:8333")',
+      'show frontends', 'set enable_strict_cast = false', 'use other_db',
+    ];
+    for (const [text, code] of routes) {
+      await assert.rejects(wb.gateway.call(runDataSiloStatement, { body: { sql: text, databaseId: sales.id } }, keyed(wb.root)), { code }, text);
+    }
+    for (const text of kinds) {
+      await assert.rejects(wb.gateway.call(runDataSiloStatement, { body: { sql: text, databaseId: sales.id } }, keyed(wb.root)), { code: 'data_silo.statement_kind' }, text);
+    }
+    // Around Silo, straight to the engine as the root member's own engine user: the engine's rule refuses every one.
+    const user = (await sql('select engine_user from siloes.data_silo_engine_users where membership_id = $1', [wb.root.membershipId])).rows[0]!.engine_user as string;
+    const own = await mysql.createConnection({ host: HOST, port: PORT, user, password: derivedPassword(DATA_SILO.DATA_SILO_USER_KEY, user), database: 'acme_sales' });
+    const asAdmin = await mysql.createConnection({ host: HOST, port: PORT, user: 'root', password: '' });
+    try {
+      // The query forms, which the engine's rule holds: a second refusal behind Silo's own.
+      for (const [text] of routes) await assert.rejects(own.query(text), /sql block rule: silo_person_bounds/, text);
+      assert.deepEqual((await own.query('select count(*) as n from orders'))[0], [{ n: 3 }], 'their own tables are untouched');
+      // Silo's own identities are not bound: the administrator's http() fails only for want of anything at that address.
+      await assert.rejects(asAdmin.query('select * from http("uri" = "http://127.0.0.1:1/", "format" = "json")'), (e: Error) => !/sql block rule/.test(e.message));
+    } finally {
+      await own.end();
+      await asAdmin.end();
+    }
+    const props = await engine(`show property for '${user}' like 'sql_block_rules'`);
+    assert.equal(String(props[0]!['Value']), 'silo_person_bounds', 'the rule bound to the person\'s user');
+    const invalid = await run(wb.root, `insert into orders values (40, 'East', cast('abc' as decimal(12, 2)), null)`);
+    assert.deepEqual(failure(invalid.statement), ['failed', 'data_silo.sql.invalid_value']);
+    assert.match(invalid.result!.engineMessage ?? '', /abc/);
   });
 
   test('rows stop at the cap and say so; a running statement is cancelled; history is the person\'s own', async () => {

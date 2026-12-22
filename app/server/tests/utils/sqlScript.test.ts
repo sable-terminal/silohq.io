@@ -1,8 +1,9 @@
 // A person's SQL read for where its statements end (ENG-687): as the Data Silo's engine reads it (checked on 4.2.0,
-// 21 December 2026), so a second statement can never ride along with the first.
+// 21 December 2026), so a second statement can never ride along with the first; and what it may not reach (ENG-696).
 import assert from 'node:assert/strict';
 import { describe, test } from 'node:test';
-import { readScript, SESSION_HINT } from '../../src/utils/sqlScript.util.ts';
+import { bindPersonBounds, createPersonBounds } from '../../src/services/warehouse-schema/generator/doris.generator.ts';
+import { CLUSTER_VIEW, forBounds, INLINE_STORAGE, OUTSIDE_REACH, PERSON_BOUNDS_PATTERN, readScript, SESSION_HINT, statementKind } from '../../src/utils/sqlScript.util.ts';
 
 describe('where a person\'s statements end (ENG-687)', () => {
   test('a semicolon ends a statement; a trailing one, whitespace and comments alone are left out', () => {
@@ -37,3 +38,78 @@ describe('where a person\'s statements end (ENG-687)', () => {
     assert.equal(SESSION_HINT.test('select setvar(1)'), false);
   });
 });
+
+describe('the bounds of a person\'s own statements (ENG-696)', () => {
+  const routes = [
+    `select count(*) from s3("uri" = "s3://b/x", "format" = "csv")`,
+    `select * from S3 ("uri" = "s3://b/x")`,
+    `select * from hdfs("uri" = "hdfs://h:8020/x")`,
+    `select * from http("uri" = "http://10.0.0.1/")`,
+    `select * from file("uri" = "s3://b/x")`,
+    `select * from local("file_path" = "x")`,
+    `select * from frontends()`, `select * from backends()`,
+    `select * from orders into outfile "s3://b/out/" format as csv`,
+    `export table orders to "s3://b/x/"`,
+    `load label db.l (data infile("s3://b/x") into table t) with s3 ("provider" = "S3")`,
+    `select 1 from t where x = 's3.endpoint'`,
+    `show frontends`, `show backends`, `show proc "/"`,
+    `select * from information_schema.active_queries`,
+  ];
+  const allowed = [
+    'select file_name, local_total, http_status from orders',
+    'select * from local_orders',
+    'select fs.amount from orders fs',
+    'select backend, s3_path from imports',
+    'show tables', 'show create table orders', 'show processlist',
+  ];
+
+  test('each way outside the organisation\'s databases is caught; ordinary names that only look alike are not', () => {
+    const caught = (s: string) => OUTSIDE_REACH.test(s) || INLINE_STORAGE.test(s) || CLUSTER_VIEW.test(s);
+    for (const s of routes) assert.equal(caught(s), true, s);
+    for (const s of allowed) assert.equal(caught(s), false, s);
+  });
+
+  test('the engine\'s rule holds exactly the same patterns, each backslash written twice for the engine to unescape once', () => {
+    const text = createPersonBounds().text;
+    const held = /"sql" = "([^"]+)"/.exec(text)![1]!.replaceAll('\\\\', '\\');
+    assert.equal(held, PERSON_BOUNDS_PATTERN);
+    assert.match(text, /"global" = "false"/, 'bound to people only, never global');
+    const engine = new RegExp(PERSON_BOUNDS_PATTERN.replace('(?i)', ''), 'i');
+    for (const s of routes) assert.equal(engine.test(s), true, s);
+    for (const s of allowed) assert.equal(engine.test(s), false, s);
+    assert.equal(bindPersonBounds('dsp_x').text, "set property for 'dsp_x' 'sql_block_rules' = 'silo_person_bounds'");
+  });
+});
+
+describe('the kinds of statement Silo runs for a person (ENG-696)', () => {
+  test('queries, changes, their own tables\' definitions and descriptions; comments, backticks and brackets first change nothing', () => {
+    for (const [text, kind] of [
+      ['select 1', 'query'], ['  with t as (select 1) select * from t', 'query'], ['(select 1) union (select 2)', 'query'],
+      ['insert into orders values (1)', 'change'], ['update orders set x = 1', 'change'], ['delete from orders', 'change'],
+      ['merge into a using b on a.k = b.k when matched then update set v = b.v', 'change'],
+      ['create table t (k int)', 'definition'], ['create materialized view mv as select 1', 'definition'], ['alter table t add column x int', 'definition'],
+      ['drop view v', 'definition'], ['truncate table t', 'definition'], ['recover table t', 'definition'],
+      ['desc orders', 'description'], ['explain select 1', 'description'], ['show tables', 'description'], ['show full columns from t', 'description'],
+      ['show create table t', 'description'], ['/* note */ SELECT 1', 'query'], ['-- note\nselect 1', 'query'], ['/*+ SET_VAR(a = 1) */ select 1', 'query'],
+    ] as const) assert.equal(statementKind(text), kind, text);
+  });
+
+  test('anything else is none: loads, exports, copies, sessions, transactions, administration, and the engine\'s own machines', () => {
+    for (const text of [
+      'export table orders to "s3://b/x/"', 'load label db.l (data infile("s3://b/x") into table t) with resource "r"', 'copy into t from @stage',
+      'set enable_strict_cast = false', 'use other_db', 'begin', 'commit', 'rollback', 'kill query 1', 'grant select_priv on *.* to x',
+      'admin set frontend config ("a" = "b")', 'show frontends', 'show backends', 'show proc "/"', 'show grants', 'show load', 'show export',
+      'create database x', 'create resource r', 'create catalog c', 'backup snapshot db.s to r', 'refresh catalog c', 'install plugin from "x"',
+      'switch other', 'create user x', 'create job j on schedule every 1 minute do select 1', '/* select 1 */ export table t to "s3://b"',
+    ]) assert.equal(statementKind(text), undefined, text);
+  });
+
+  test('the bounds read the statement without its comments and backticks, so they cannot be disguised', () => {
+    const caught = (s: string) => { const b = forBounds(s); return OUTSIDE_REACH.test(b) || INLINE_STORAGE.test(b) || CLUSTER_VIEW.test(b); };
+    for (const text of [
+      'select * from s3 /* note */ ("uri" = "s3://b/x")', 'select * from `s3`("uri" = "s3://b/x")', 'select * from s3-- note\n("uri" = "s3://b/x")',
+      'select * from t into/**/outfile "s3://b/x"', 'select * from `http`("uri" = "http://10.0.0.1/")', 'select * from S3\n(\n"uri" = "x")',
+    ]) assert.equal(caught(text), true, text);
+  });
+});
+

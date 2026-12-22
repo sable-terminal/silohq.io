@@ -812,6 +812,64 @@ Built as designed above, with these additions:
   - screenshots checked.
 - **Web:** API, navigation and splitter tests, 15 of 15.
 
+
+#### A person's SQL kept inside the organisation's databases, 22 December 2026 (ENG-696)
+
+Found while probing loads for 13.2. Fixed before 13.1 was pushed.
+
+**What the engine allows any ordinary user**, as a person's engine user is (4.2.0, 22 December 2026):
+- `s3()` and `file()` with an endpoint and keys written in the statement. The test reached the cell's own
+  storage service.
+- `http()` and `hdfs()` requests to any address.
+- `SELECT … INTO OUTFILE` and `EXPORT TABLE … WITH S3` to any store (the test wrote to the vault bucket).
+- `LOAD … WITH S3` with inline keys.
+- `frontends()`, `backends()` and `SHOW FRONTENDS`: the engine's internal addresses.
+- Already refused: `local()`, resources, catalogs, repositories, jobs and old-style external tables.
+- **Invalid values:** a value that is not of its column's type (`'abc'` into a decimal) became a null even
+  in strict insert mode. The engine's casts return null unless `enable_strict_cast` is on.
+- **The engine's own rules (SQL block rules)** hold queries only. A rule refusing these patterns stopped
+  `SELECT` and `INTO OUTFILE`. `INSERT … SELECT`, `CREATE TABLE … AS SELECT`, `EXPORT` and `LOAD` passed it.
+
+**What Silo does:**
+- **Only the kinds of statement it runs for a person** (`utils/sqlScript.util.ts statementKind`):
+  - queries, inserts, updates, deletes and merges;
+  - making, changing and dropping tables, views, materialised views and indexes, emptying tables and
+    recovering dropped ones;
+  - `DESCRIBE`, `EXPLAIN`, and `SHOW` of the person's own tables, columns and settings.
+
+  Everything else is refused, naming the word it starts with: `EXPORT`, `LOAD`, `COPY`, `SET`, `USE`,
+  transactions, `KILL`, grants and administration. Comments, backticks and brackets before the first word
+  change nothing.
+- **Nothing outside the organisation's databases**, read with comments and backticks taken out:
+  - table functions that reach out or describe the engine's nodes;
+  - storage named in the statement (`INTO OUTFILE`, `WITH S3`, `s3.*`, `aws_*` settings);
+  - the engine's addresses and everyone's running queries.
+
+  Each is refused in plain words. Files and buckets come in through loads (13.2).
+- **The engine's rule as a second check:** one rule, `silo_person_bounds`, not global and bound to every
+  person's engine user as it is made, holds the same patterns. They are written to allow comments and
+  backticks between a name and its bracket, and a test holds the rule and Silo's patterns equal. Silo's
+  own identities (the administrator, the organisation's user) are not bound.
+- **Strict casts:** every person's session sets `enable_strict_cast`, so an invalid value fails the
+  statement ("a value could not be read as its column's type, so nothing was changed").
+
+**Not closed by the engine:** a statement sent straight to the engine as a person's user (around Silo) can
+still `EXPORT` or `LOAD` from storage it names. Today no one can do that: a person's engine password is
+derived from the cell's secret and never given out. Before direct SQL access (13.7), the engine's nodes need
+network egress limited to approved storage, and the engine's endpoint allow-list
+(`s3_load_endpoint_white_list`) set.
+
+**Checks:**
+- **On the engine** (`tests/services/dataSiloSql.test.ts`, 9 of 9):
+  - Silo refuses each route, a disguised `` `s3` /* … */ ( `` included, and every statement kind it does
+    not run.
+  - Straight to the engine as the person's own user, the rule refuses every query form, the disguised one
+    included. The person's own tables still read, and the administrator is not bound.
+  - An invalid value fails the statement.
+- **Without the engine:** the statement kinds, the disguised forms, and the rule held equal to Silo's
+  patterns (`tests/utils/sqlScript.test.ts` and `dataSiloSqlRules.test.ts`, 20 of 20).
+- **Architecture:** 33 of 33.
+
 ## 3. Proposed architecture
 
 - **Tenancy.**

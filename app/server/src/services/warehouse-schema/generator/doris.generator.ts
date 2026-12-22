@@ -290,6 +290,30 @@ export function alterGuard(name: EngineGuard): DorisStatement {
   return statement(sql`alter sql_block_rule ${ident(name)} ${GUARD_PROPERTIES[name]}`);
 }
 
+/**
+ * The bounds of a person's own statements (ENG-696): one rule, not global, bound to each person's engine user and to
+ * no one else, so Silo's own statements are untouched. It refuses table functions that reach outside the engine or
+ * describe its nodes, storage named in the statement (OUTFILE, EXPORT, LOAD WITH S3, storage settings), and the
+ * engine's own addresses and everyone's queries. Its pattern is utils/sqlScript.util.ts PERSON_BOUNDS_PATTERN, each
+ * backslash written twice for the engine to unescape once (tests/utils/sqlScript.test.ts holds them equal).
+ */
+export const PERSON_BOUNDS = 'silo_person_bounds';
+const PERSON_BOUNDS_PROPERTIES = sql`properties ("sql" = "(?i)\\\\x60?\\\\b(?:s3|hdfs|http|file|local|query|frontends|frontends_disks|backends|iceberg_meta|hudi_meta|paimon_meta)\\\\b\\\\x60?(?:\\\\s|\\\\/\\\\*[\\\\s\\\\S]*?\\\\*\\\\/|--[^\\\\n]*\\\\n)*\\\\(|\\\\binto(?:\\\\s|\\\\/\\\\*[\\\\s\\\\S]*?\\\\*\\\\/|--[^\\\\n]*\\\\n)+outfile\\\\b|\\\\bexport(?:\\\\s|\\\\/\\\\*[\\\\s\\\\S]*?\\\\*\\\\/|--[^\\\\n]*\\\\n)+table\\\\b|\\\\bwith(?:\\\\s|\\\\/\\\\*[\\\\s\\\\S]*?\\\\*\\\\/|--[^\\\\n]*\\\\n)+(?:s3|hdfs|broker)\\\\b|\\\\b(?:s3|aws|azure|gcs|hadoop)\\\\.[a-z_]+|\\\\bfs\\\\.defaultfs\\\\b|\\\\baws_(?:endpoint|access_key|secret_key|region)\\\\b|\\\\bshow(?:\\\\s|\\\\/\\\\*[\\\\s\\\\S]*?\\\\*\\\\/|--[^\\\\n]*\\\\n)+(?:frontends|backends|proc|broker)\\\\b|\\\\bactive_queries\\\\b|\\\\bbackend_active_tasks\\\\b", "global" = "false", "enable" = "true")`;
+
+/** The person bounds made; the engine refuses a second with its name, which alterPersonBounds then keeps current. */
+export function createPersonBounds(): DorisStatement {
+  return statement(sql`create sql_block_rule ${ident(PERSON_BOUNDS)} ${PERSON_BOUNDS_PROPERTIES}`);
+}
+
+export function alterPersonBounds(): DorisStatement {
+  return statement(sql`alter sql_block_rule ${ident(PERSON_BOUNDS)} ${PERSON_BOUNDS_PROPERTIES}`);
+}
+
+/** A person's engine user held to the bounds: the engine applies a rule that is not global only to the users that name it. */
+export function bindPersonBounds(user: string): DorisStatement {
+  return statement(sql`set property for ${literal(user)} ${literal('sql_block_rules')} = ${literal(PERSON_BOUNDS)}`);
+}
+
 /** Added columns are nullable: rows written before the column existed hold null (spec 69.14). */
 export function addColumns(ref: DorisRef, name: string, columns: readonly Column[]): DorisStatement {
   return statement(sql`alter table ${table(ref, name)} add column (${sql.join(columns.map((c) => sql`${ident(c.name)} ${TYPE_SQL[c.type]} ${COMMENT_SQL[c.type]}`), sql`, `)})`);
@@ -595,14 +619,16 @@ export function connectionIdStatement(): DorisStatement {
 }
 
 /**
- * A person's session's limits: rows returned (one more than are kept, so more is known) and the time it may take. The
- * engine takes session values as quoted text (checked on 4.2.0, 21 December 2026).
+ * A person's session's limits: rows returned (one more than are kept, so more is known), the time it may take, and strict
+ * casts. The engine takes session values as quoted text (checked on 4.2.0, 21 December 2026).
  */
 export function sessionLimits(limits: { rows: number; timeoutSeconds: number }): DorisStatement[] {
   const whole = (n: number) => literal(String(Math.max(1, Math.floor(n))));
   return [
     statement(sql`set sql_select_limit = ${whole(limits.rows)}`),
     statement(sql`set query_timeout = ${whole(limits.timeoutSeconds)}`),
+    // ENG-696: an invalid value fails the statement, never becomes a null (the engine's casts return null by default).
+    statement(sql`set enable_strict_cast = ${literal('true')}`),
   ];
 }
 

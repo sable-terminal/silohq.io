@@ -43,7 +43,8 @@ describe('the organisation\'s own databases, named and granted (ENG-687)', () =>
     assert.equal(grantRole('dsr_x', 'dsp_y').text, "grant 'dsr_x' to 'dsp_y'@'%'");
     assert.equal(showGrants('dsp_y').text, "show grants for 'dsp_y'@'%'");
     assert.equal(killQuery('a1b2c3d4e5f6a7b8-9c8d7e6f5a4b3c2d').text, "kill query 'a1b2c3d4e5f6a7b8-9c8d7e6f5a4b3c2d'");
-    assert.deepEqual(sessionLimits({ rows: 10_001, timeoutSeconds: 900 }).map((s) => s.text), ["set sql_select_limit = '10001'", "set query_timeout = '900'"]);
+    assert.deepEqual(sessionLimits({ rows: 10_001, timeoutSeconds: 900 }).map((s) => s.text),
+      ["set sql_select_limit = '10001'", "set query_timeout = '900'", "set enable_strict_cast = 'true'"]);
     assert.throws(() => killQuery('1; drop database x'), /letters, digits/);
     assert.throws(() => createOwnDatabase('acme_sales', "x' or 1"), /letters, digits/);
   });
@@ -57,6 +58,17 @@ describe('one statement at a time, and no session hints (ENG-687)', () => {
     assert.throws(() => mustBeOneStatement('select 1 /* ; */'), { code: 'data_silo.semicolon_in_comment' });
     assert.throws(() => mustBeOneStatement('select /*+ SET_VAR(query_timeout = 99999) */ 1'), { code: 'data_silo.session_hint' });
     assert.throws(() => mustBeOneStatement(' -- nothing\n'), { code: 'data_silo.statement_empty' });
+  });
+
+  test('nothing outside the organisation\'s databases (ENG-696): storage, requests and the engine\'s machines are refused in plain words', () => {
+    assert.throws(() => mustBeOneStatement('select * from s3("uri" = "s3://b/x")'), { code: 'data_silo.outside_reach' });
+    assert.throws(() => mustBeOneStatement('select * from http("uri" = "http://169.254.169.254/")'), { code: 'data_silo.outside_reach' });
+    assert.throws(() => mustBeOneStatement('select * from orders into outfile "s3://b/x/"'), { code: 'data_silo.inline_storage' });
+    assert.throws(() => mustBeOneStatement('export table orders to "s3://b/x/"'), { code: 'data_silo.statement_kind' });
+    assert.throws(() => mustBeOneStatement('show backends'), { code: 'data_silo.statement_kind' });
+    assert.throws(() => mustBeOneStatement('select * from information_schema.active_queries'), { code: 'data_silo.cluster_view' });
+    assert.throws(() => mustBeOneStatement('select * from `s3`/**/("uri" = "s3://b/x")'), { code: 'data_silo.outside_reach' });
+    assert.doesNotThrow(() => mustBeOneStatement('select file_name from imports'));
   });
 });
 
@@ -83,6 +95,14 @@ describe('the engine\'s answers, in plain words (ENG-687)', () => {
     assert.equal(code("USAGE denied to user 'dsp_x'@'1.2.3.4' for storage vault 'silo_test_vault'"), 'data_silo.sql.vault');
     assert.equal(code('Access denied; you need (at least one of) the (ADMIN) privilege(s) for this operation'), 'data_silo.sql.not_allowed');
     assert.equal(code('Access denied; you need all  [Grant_priv, Select_priv] privilege(s) for this operation'), 'data_silo.sql.not_allowed');
+  });
+
+  test('the engine\'s own refusal of what is outside, and a value that is not its column\'s type (ENG-696)', () => {
+    const code = (m: string) => (outcomeOf(failed(m), 900) as { failureCode: string }).failureCode;
+    assert.equal(code('sql match regex sql block rule: silo_person_bounds'), 'data_silo.sql.outside');
+    assert.equal(code("abc can't cast to decimal in strict mode."), 'data_silo.sql.invalid_value');
+    assert.equal(shownEngineMessage({ ok: false, reason: 'failed', engineMessage: "abc can't cast to decimal in strict mode." }), "abc can't cast to decimal in strict mode.",
+      'their own value, kept for them');
   });
 
   test('about the person\'s own SQL, the engine\'s words are kept; cancelled and timed out are said so', () => {

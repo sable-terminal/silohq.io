@@ -13,11 +13,19 @@ export interface ScriptReading {
   statements: string[];
   /** A semicolon inside a comment. */
   semicolonInComment: boolean;
+  /** The whole text with every comment (optimiser hints too) a space, for reading what kind of statement it is. */
+  uncommented: string;
 }
 
 export function readScript(script: string): ScriptReading {
   const statements: string[] = [];
   let semicolonInComment = false;
+  let uncommented = '';
+  let copied = 0;
+  const skip = (from: number, to: number) => {
+    uncommented += `${script.slice(copied, from)} `;
+    copied = to;
+  };
   let start = 0;
   let i = 0;
   let meaningful = false;
@@ -33,6 +41,7 @@ export function readScript(script: string): ScriptReading {
       const end = script.indexOf('\n', i);
       const stop = end < 0 ? script.length : end + 1;
       if (script.slice(i, stop).includes(';')) semicolonInComment = true;
+      skip(i, stop);
       i = stop;
       continue;
     }
@@ -42,6 +51,7 @@ export function readScript(script: string): ScriptReading {
       if (script.slice(i, stop).includes(';')) semicolonInComment = true;
       // An optimiser hint (/*+ … */) is part of the statement.
       if (script[i + 2] === '+') meaningful = true;
+      skip(i, stop);
       i = stop;
       continue;
     }
@@ -69,8 +79,63 @@ export function readScript(script: string): ScriptReading {
     i += 1;
   }
   push(script.length);
-  return { statements, semicolonInComment };
+  uncommented += script.slice(copied);
+  return { statements, semicolonInComment, uncommented };
 }
 
 /** A hint that sets the session for one statement: it would lift the row cap and time limit Silo sets. */
 export const SESSION_HINT = /\bset_var\s*\(/i;
+
+// What a person's own statement may not reach (ENG-696): the engine lets any ordinary user read and write storage and
+// make network requests named in the statement itself, and see its own addresses (found on 4.2.0, 22 December 2026).
+// A person's SQL reads and writes only the organisation's own databases; files and buckets come in through the Data
+// Silo's loads, under credentials Silo holds. Silo refuses these in plain words, and the engine refuses them again
+// through one rule bound to each person's engine user (generator/doris.generator.ts PERSON_BOUNDS), which holds the
+// three patterns below joined, so it can never drift from them (tests/utils/sqlScript.test.ts).
+
+// Between two words, what the engine reads as nothing: space, a block comment, a line comment. The patterns allow it
+// wherever the engine does, and a name in backticks, so neither Silo's check nor the engine's rule is passed by a
+// table function's name in backticks, or with a comment before its bracket.
+const GAP = String.raw`(?:\s|/\*[\s\S]*?\*/|--[^\n]*\n)`;
+
+/** Table functions that read storage or make requests outside the engine, or describe the engine's own nodes. */
+export const OUTSIDE_REACH = new RegExp(
+  String.raw`\x60?\b(?:s3|hdfs|http|file|local|query|frontends|frontends_disks|backends|iceberg_meta|hudi_meta|paimon_meta)\b\x60?${GAP}*\(`, 'i');
+/** Storage named in the statement: results written out, tables exported, loads from inline storage, storage settings. */
+export const INLINE_STORAGE = new RegExp(
+  String.raw`\binto${GAP}+outfile\b|\bexport${GAP}+table\b|\bwith${GAP}+(?:s3|hdfs|broker)\b|\b(?:s3|aws|azure|gcs|hadoop)\.[a-z_]+|\bfs\.defaultfs\b|\baws_(?:endpoint|access_key|secret_key|region)\b`, 'i');
+/** The engine's own nodes and everyone's running queries. */
+export const CLUSTER_VIEW = new RegExp(String.raw`\bshow${GAP}+(?:frontends|backends|proc|broker)\b|\bactive_queries\b|\bbackend_active_tasks\b`, 'i');
+
+/** The three as the engine's rule holds them: case-insensitive, joined. */
+export const PERSON_BOUNDS_PATTERN = `(?i)${[OUTSIDE_REACH, INLINE_STORAGE, CLUSTER_VIEW].map((r) => r.source).join('|')}`;
+
+// What a person's own statement may be (ENG-696): the engine's rules hold only queries (found on 4.2.0, 22 December
+// 2026: INSERT … SELECT, CREATE TABLE … AS SELECT, EXPORT and LOAD pass a rule that refuses SELECT and OUTFILE), so
+// Silo admits only these kinds of statement, read with comments and backticks taken out, and the bounds above are read
+// the same way, so `s3`(…) or s3 /* … */ (…) cannot pass for anything else.
+const KINDS: readonly [RegExp, string][] = [
+  [/^(?:select|with|values)\b/, 'query'],
+  [/^(?:insert|update|delete|merge)\b/, 'change'],
+  [/^(?:create|alter|drop)\s+(?:temporary\s+)?(?:table|view|materialized\s+view|index)\b/, 'definition'],
+  [/^(?:truncate|recover)\s+table\b/, 'definition'],
+  [/^cancel\s+alter\s+table\b/, 'definition'],
+  [/^analyze\s+table\b/, 'definition'],
+  [/^(?:desc|describe|explain)\b/, 'description'],
+  [/^show\s+(?:full\s+)?(?:tables|databases|schemas|columns|fields|views|create\s+(?:table|view|materialized\s+view|database)|index|indexes|keys|partitions|table\s+status|alter\s+table|processlist|data|variables|warnings|errors)\b/, 'description'],
+];
+
+/** The kind of a person's statement, or undefined where it is none Silo runs for them. */
+export function statementKind(statement: string): string | undefined {
+  const text = readScript(statement).uncommented.replaceAll('`', '').replace(/\s+/g, ' ').trim().replace(/^\(+\s*/, '').toLowerCase();
+  return KINDS.find(([pattern]) => pattern.test(text))?.[1];
+}
+
+/** The word a statement starts with, as a person wrote it (letters only, at most 30), to name it when it is refused. */
+export function firstWord(statement: string): string {
+  return /[a-z_]+/i.exec(readScript(statement).uncommented)?.[0]?.slice(0, 30) ?? '';
+}
+
+/** The statement as the bounds read it: comments and backticks taken out. */
+export const forBounds = (statement: string): string => readScript(statement).uncommented.replaceAll('`', '');
+
