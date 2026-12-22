@@ -17,4 +17,8 @@
   height: 100%;
   border: 0;
   pointer-events: none;
+  /* The registry's page is light. A frame in a dark page is given an opaque white ground unless its colour scheme
+     matches its page's, so the frame says light: the badge's own transparent ground then shows the footer through. */
+  color-scheme: light;
+  background: transparent;
 }

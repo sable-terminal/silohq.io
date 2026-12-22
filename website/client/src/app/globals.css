@@ -53,7 +53,8 @@
   --accent: var(--violet-light);
   --accent-soft: rgb(167 139 250 / 12%);
   --danger: #fca5a5;
-  --brand-dot: var(--violet-light);
+  /* The wordmark's dots and the openings' full stops: the violet of the "Let's talk" button, everywhere. */
+  --brand-dot: var(--violet);
 
   --font: "Inter", system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
   --mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
@@ -78,7 +79,6 @@
   --accent: var(--violet);
   --accent-soft: var(--violet-soft);
   --danger: #b91c1c;
-  --brand-dot: var(--violet);
   color: var(--text);
 }
 
@@ -95,7 +95,6 @@
   --accent: #ffffff;
   --accent-soft: rgb(255 255 255 / 12%);
   --danger: #fecaca;
-  --brand-dot: #ffffff;
   color: var(--text);
 }
 

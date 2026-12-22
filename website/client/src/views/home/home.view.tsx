@@ -1,6 +1,6 @@
 // The home page (ENG-704, ENG-705; Tommy's copy, 22 December 2026), laid out as Adarga's: the line on ink, the problem
 // on white paper, the solution on ink, then "Let's talk" on the violet band. The orb behind it starts neat, tangles
-// through the problem (drawn in ink on the white) and settles through the solution.
+// through the problem and settles through the solution.
 
 import Link from 'next/link';
 import { Orb, type OrbStop } from '../../components/orb.component.tsx';
@@ -26,7 +26,7 @@ export function Home() {
         <a href="#problem" className={styles.cue}><span aria-hidden="true">↓</span>Scroll</a>
       </section>
 
-      <section id="problem" className={['light', p.chapter, p.chapterTall].join(' ')} data-orb-light="" aria-labelledby="problem-title">
+      <section id="problem" className={['light', p.chapter, p.chapterTall].join(' ')} aria-labelledby="problem-title">
         <div className={p.container}>
           <p className={p.chapterHead}><b>01</b><span>The problem</span></p>
           <div className={p.half}>
