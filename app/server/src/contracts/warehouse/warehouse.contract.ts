@@ -47,6 +47,10 @@ export const WAREHOUSE_EVENTS = [
   'data_silo_group_moved', 'data_silo_own_group_set',
   // ENG-694 (D-15): an alias function made for a person in one of the organisation's own databases, and removed.
   'data_silo_function_made', 'data_silo_function_removed',
+  // ENG-701 (D-17): a view on its maker's rights removed, as its maker may no longer read a database it reads.
+  'data_silo_view_removed',
+  // ENG-701 (D-17): a view on its maker's rights removed, as its maker may no longer read a database it reads.
+  'data_silo_view_removed',
   // The Action ledger (48.4)
   'ledger_enabled', 'ledger_disabled', 'ledger_row_written', 'ledger_purged',
 ] as const;

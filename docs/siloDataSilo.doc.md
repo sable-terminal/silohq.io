@@ -1304,7 +1304,7 @@ Found while measuring sharing (13.5). It was a gap in 13.1's own databases, clos
 - Between organisations, a view the receiving organisation builds on a share goes on reading after the share is
   revoked.
 
-**Built (the workaround until decision D-17):** a view or materialised view reads only tables in its own database.
+**Built (the workaround until decision D-17, replaced the same day; see the next section):** a view or materialised view reads only tables in its own database.
 - After any statement that makes or changes one, Silo reads the engine's own definitions of the views in the
   databases the person can write. The engine keeps every table and column named in full
   (`` `internal`.`database`.`table` ``), so no SQL of the person's is parsed.
@@ -1322,6 +1322,33 @@ Found while measuring sharing (13.5). It was a gap in 13.1's own databases, clos
   removed; a copy and a view over the copy work.
 - **Without it** (`dataSiloSqlRules.test.ts`, `sqlScript.test.ts`): reading the engine's definitions (aliases,
   another catalog, backticks in a name), and which statements are checked.
+
+#### Views across databases on their maker's rights, built 22 December 2026 (ENG-701, D-17)
+
+Tommy decided (D-17 B): the maker's rights, Snowflake's way. This replaces the workaround above.
+
+- **What is allowed:** a view or materialised view may read another of the organisation's databases while its maker
+  may read it. Its readers need only access to the view's own database, which is what the engine already does.
+- **Checked as it is made:** after any statement that makes or changes one, Silo reads the engine's own definitions,
+  as above.
+  - A view reading only its own database is left alone.
+  - One reading other databases its maker may read is kept, and recorded in `siloes.data_silo_views` with who made it
+    and which databases it reads.
+  - One reading anything else is removed and refused in words. That includes a database the maker may not read, and
+    another organisation's.
+- **Checked again** (`enforceViewMakers`) when access to a database is taken away, when a database is dropped, and
+  every `WAREHOUSE_ACCESS_CHECK_SECONDS` (5 minutes) for changes made elsewhere: a person suspended or gone, a team
+  left.
+  - A view whose maker may no longer read a database it reads is removed from the engine and recorded with why, and
+    its maker is told in the product (`data_silo_view_removed`).
+  - A view whose maker dropped it, or whose own database was dropped, is recorded as gone.
+- **What is still true:** a materialised view refreshes as the engine's administrator, so it follows the other
+  database's rows only while its maker may read them. It is removed with the rest once they may not.
+- **Tests** (`dataSiloSql.test.ts`, on the engine):
+  - two views and a materialised view across databases are kept and recorded;
+  - a reader of the view's own database reads it, though not the other database;
+  - a view over another organisation's database is never kept;
+  - taking away the maker's access removes all three at once, with why, and raises three notices.
 
 #### 13.5 Sharing measured, 22 December 2026 (ENG-691)
 

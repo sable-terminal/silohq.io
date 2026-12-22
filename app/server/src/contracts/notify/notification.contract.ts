@@ -40,6 +40,8 @@ export const NOTIFICATION_KINDS = [
   'storage_allowance_reached',
   // ENG-692 (D-16): its Data Silo compute reached 80% or 100% of its allowance (at 100% statements and loads stop); by metering.
   'compute_allowance_reached',
+  // ENG-701 (D-17): a view its maker made over another database was removed, as they may no longer read it; by warehouse-access.
+  'data_silo_view_removed',
 ] as const;
 
 /** jobKind: for a finished job, what kind of work it was, so the notice can say what finished whatever its age (8 Dec 2026). */
@@ -66,13 +68,14 @@ const source = z.union([
   z.strictObject({ pipelineJoinLinkId: z.uuid() }),
   z.strictObject({ storageAllowanceWarningId: z.uuid() }),
   z.strictObject({ computeAllowanceWarningId: z.uuid() }),
+  z.strictObject({ dataSiloViewId: z.uuid() }),
 ]);
 
 export const raiseNotification = defineContract({
   service: 'notify', name: 'raiseNotification', method: 'POST', path: '/v1/notifications',
   // ask, connector-builder, schema-inference: work done after its request returned (background work, 4 Dec 2026).
   callers: ['scheduler', 'approvals', 'recognition', 'simulation', 'actions', 'admin-portal', 'studio', 'ontology', 'workspace', 'fde-orchestrator', 'ask', 'connector-builder',
-    'schema-inference', 'conformance', 'connector-maintenance', 'files', 'canvas-layout', 'metering'],
+    'schema-inference', 'conformance', 'connector-maintenance', 'files', 'canvas-layout', 'metering', 'warehouse-access'],
   // One item per recipient, kind, channel and source (unique in the table): a repeat returns it.
   context: 'organisation', idempotency: 'none',
   body: z.strictObject({

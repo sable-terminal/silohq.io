@@ -29,6 +29,7 @@ export interface Notification {
   pipelineJoinLinkId: string | null;
   storageAllowanceWarningId: string | null;
   computeAllowanceWarningId: string | null;
+  dataSiloViewId: string | null;
   kind:
     | 'cron_notify'
     | 'cron_escalate'
@@ -52,7 +53,8 @@ export interface Notification {
     | 'pipeline_update_blocked'
     | 'pipeline_join_devalidated'
     | 'storage_allowance_reached'
-    | 'compute_allowance_reached';
+    | 'compute_allowance_reached'
+    | 'data_silo_view_removed';
   channel: 'in_app' | 'email' | 'mobile_push';
   /** When the item was raised. */
   createdAt: string;
@@ -87,6 +89,7 @@ export interface NewNotification {
   pipelineJoinLinkId?: string | null;
   storageAllowanceWarningId?: string | null;
   computeAllowanceWarningId?: string | null;
+  dataSiloViewId?: string | null;
   kind:
     | 'cron_notify'
     | 'cron_escalate'
@@ -110,7 +113,8 @@ export interface NewNotification {
     | 'pipeline_update_blocked'
     | 'pipeline_join_devalidated'
     | 'storage_allowance_reached'
-    | 'compute_allowance_reached';
+    | 'compute_allowance_reached'
+    | 'data_silo_view_removed';
   channel?: 'in_app' | 'email' | 'mobile_push';
   createdAt?: string;
   deliveredAt?: string | null;
@@ -149,6 +153,7 @@ export const notificationTable: TableSpec<Notification> = {
     pipelineJoinLinkId: '"pipeline_join_link_id"',
     storageAllowanceWarningId: '"storage_allowance_warning_id"',
     computeAllowanceWarningId: '"compute_allowance_warning_id"',
+    dataSiloViewId: '"data_silo_view_id"',
     kind: '"kind"',
     channel: '"channel"',
     createdAt: '"created_at"',
@@ -180,6 +185,7 @@ export const notificationTable: TableSpec<Notification> = {
     '"pipeline_join_link_id" as "pipelineJoinLinkId"',
     '"storage_allowance_warning_id" as "storageAllowanceWarningId"',
     '"compute_allowance_warning_id" as "computeAllowanceWarningId"',
+    '"data_silo_view_id" as "dataSiloViewId"',
     '"kind"',
     '"channel"',
     '"created_at" as "createdAt"',

@@ -28,7 +28,8 @@ import { inTransaction, type Queryable, type RequestContext } from '../../infra/
 import type { DataSiloDatabase, DataSiloDatabaseAccess, DataSiloStatement, WarehouseProject } from '../../models/siloes/index.model.ts';
 import { organisationRepo } from '../../repos/iam/index.repo.ts';
 import {
-  dataSiloDatabaseAccessRepo, dataSiloFunctionRepo, dataSiloDatabaseRepo, dataSiloEngineUserRepo, dataSiloStatementResultRepo, dataSiloStatementRepo, warehouseProjectRepo,
+  dataSiloDatabaseAccessRepo, dataSiloFunctionRepo, dataSiloDatabaseRepo, dataSiloEngineUserRepo, dataSiloStatementResultRepo, dataSiloStatementRepo, dataSiloViewRepo,
+  warehouseProjectRepo,
 } from '../../repos/siloes/index.repo.ts';
 import { AppError, isAppError } from '../../utils/errors.util.ts';
 import { uuidv7 } from '../../utils/id.util.ts';
@@ -45,6 +46,7 @@ import { ensurePersonBounds, removeOrganisationAccess } from '../warehouse-schem
 import { dataSiloOf, recordEvent } from '../warehouse-schema/warehouse.service.ts';
 import type { AccessDeps } from './access.service.ts';
 import { mustHaveCompute, recordComputeUsed } from './dataSiloCompute.service.ts';
+import { raiseNotification } from '../../contracts/notify/notification.contract.ts';
 import { listFunctions } from './dataSiloFunctions.service.ts';
 
 type Context = Pick<HandlerContext, 'request' | 'correlationId'>;
@@ -330,6 +332,8 @@ export async function dropOwnDatabase(deps: AccessDeps, ctx: Context, databaseId
     await removePeople(deps, ctx);
     await removeOrganisationAccess(engine, { database: project.dataSiloDatabase! });
   }
+  // D-17: views elsewhere that read this database go with it, and the views kept in it are recorded as gone.
+  await enforceViewMakers(deps, ctx.request, ctx.correlationId);
   return databaseView(row, null);
 }
 
@@ -381,6 +385,8 @@ export async function revokeAccess(deps: AccessDeps, ctx: Context, databaseId: s
   });
   // Taken away at once: every engine user in the organisation brought into line, so a statement already running loses it.
   await bringEveryoneIntoLine(deps, ctx);
+  // D-17: views made on someone's rights over a database they may no longer read go now.
+  await enforceViewMakers(deps, ctx.request, ctx.correlationId);
   return accessView(row);
 }
 
@@ -664,26 +670,28 @@ async function runJob(deps: AccessDeps, run: JobRun) {
     end = { ...end, failureMessage: 'No database was chosen: choose one, or write the table\'s name in full (database.table).' };
   }
   if (writable !== undefined && viewsBefore !== undefined && end.status === 'succeeded') {
-    const removed = await removeViewsReadingElsewhere(deps, writable, viewsBefore);
+    const removed = await checkViewsMade(deps, ctx, membershipId, writable, viewsBefore);
     await holdRefreshesToOrganisation(deps, writable, groupOfProject(project!));
     if (removed !== undefined) {
       const what = removed === 'materialized_view' ? 'materialised view' : 'view';
       return finish(deps, ctx, statement, {
         status: 'failed', failureCode: 'data_silo.sql.view_other_database',
-        failureMessage: `The ${what} read tables in another database, so it was removed: a view or materialised view here reads only tables in its own database. To use rows from another database, copy them into a new table here, made from a query on it (… AS SELECT …).`,
+        failureMessage: `The ${what} read a database you may not read, so it was removed: a view here may read another of your organisation's databases only where you may read it.`,
       }, undefined);
     }
   }
   return finish(deps, ctx, statement, end, outcome);
 }
 
-// ----------------------------------------------------------------------------- views read only their own database (ENG-697)
+// ----------------------------------------------------------------------------- views on their maker's rights (ENG-697, ENG-701)
 
 // The engine checks a person's rights on a view and never on the tables under it (found on 4.2.0, 22 December 2026): a
-// view in one database over another lets everyone who may read the view read the other database, and goes on reading it
-// after the access it was made with is taken away; a materialised view goes on refreshing from it. Until it is decided
-// otherwise (D-17), a view or materialised view reads only tables in its own database. A copy (a new table made AS SELECT
-// from the other) is how rows come from another: what the person could read when they made it, and no more.
+// view in one database over another lets everyone who may read the view read the other database. Tommy decided (D-17,
+// 22 December 2026) to keep that as the maker's rights, Snowflake's way: a view or materialised view may read another of
+// the organisation's databases while its maker may read it, and its readers need only the view's own database. Silo
+// keeps who made each such view and what it reads (siloes.data_silo_views); a view over a database its maker may not read
+// (another organisation's included) is removed as it is made; and when the maker may no longer read one (access taken
+// away, suspended or gone, the database dropped), the view is removed and the maker told (enforceViewMakers).
 
 type ViewKind = 'view' | 'materialized_view';
 type ViewsIn = Map<string, { database: string; name: string; kind: ViewKind; definition: string; group: string | undefined }>;
@@ -737,17 +745,91 @@ export function databasesRead(definition: string): string[] {
 }
 
 /**
- * Removes each view or materialised view the statement made or changed that reads beyond its own database, and names the
- * kind of the first, or undefined where there is none.
+ * Each view or materialised view the statement made or changed (D-17): one reading only its own database is left be; one
+ * reading other databases of the organisation's that its maker may read is kept, with what it reads, on the maker's
+ * rights; one reading anything else is removed. Names the kind of the first removed, or undefined.
  */
-async function removeViewsReadingElsewhere(deps: AccessDeps, databases: readonly string[], before: ViewsIn): Promise<ViewKind | undefined> {
+async function checkViewsMade(deps: AccessDeps, ctx: Context, membershipId: string, databases: readonly string[], before: ViewsIn): Promise<ViewKind | undefined> {
   const engine = dataSiloOf(deps);
+  const pool = deps.databases.pool('control');
+  const { readable, idOf } = await inTransaction(pool, ctx.request, async (db) => ({
+    readable: new Set((await dataSiloDatabaseAccessRepo.accessOf(db, membershipId)).map((a) => a.engineName)),
+    idOf: new Map((await dataSiloDatabaseRepo.listActive(db)).map((d) => [d.engineName, d.id])),
+  }), { readOnly: true });
   let removed: ViewKind | undefined;
   for (const [key, v] of await viewsIn(deps, databases)) {
     if (before.get(key)?.definition === v.definition) continue;
-    if (databasesRead(v.definition).every((d) => d === `internal.${v.database}`)) continue;
-    await engine.admin.run(v.kind === 'view' ? dropOwnView(v.database, v.name) : dropOwnMaterializedView(v.database, v.name));
-    removed ??= v.kind;
+    const others = databasesRead(v.definition).filter((d) => d !== `internal.${v.database}`);
+    const engineNameOf = (d: string) => d.slice('internal.'.length);
+    const allowed = others.every((d) => d.startsWith('internal.') && readable.has(engineNameOf(d)) && idOf.has(engineNameOf(d)));
+    const databaseId = idOf.get(v.database)!;
+    if (!allowed) await engine.admin.run(v.kind === 'view' ? dropOwnView(v.database, v.name) : dropOwnMaterializedView(v.database, v.name));
+    await inTransaction(pool, ctx.request, async (db) => {
+      const was = await dataSiloViewRepo.findLive(db, databaseId, v.kind, v.name);
+      if (was !== undefined) await dataSiloViewRepo.markRemoved(db, was.id, 'replaced');
+      if (allowed && others.length > 0) {
+        await dataSiloViewRepo.insert(db, {
+          id: uuidv7(), organisationId: ctx.request.organisationId!, databaseId, name: v.name, kind: v.kind, madeBy: membershipId,
+          reads: others.map((d) => idOf.get(engineNameOf(d))!),
+        });
+      }
+    });
+    if (!allowed) removed ??= v.kind;
+  }
+  return removed;
+}
+
+/**
+ * Views on their makers' rights (D-17) checked against what each maker may read now: one whose maker may no longer read
+ * a database it reads, or whose database it read was dropped, is removed from the engine, recorded with why, and its maker
+ * told; one its maker dropped, or whose own database was dropped, is recorded as gone. How many were removed.
+ */
+export async function enforceViewMakers(deps: AccessDeps, request: RequestContext, correlationId: string): Promise<number> {
+  if (deps.dataSilo === undefined) return 0;
+  const pool = deps.databases.pool('control');
+  const { live, databases } = await inTransaction(pool, request, async (db) => ({
+    live: await dataSiloViewRepo.listLive(db), databases: await dataSiloDatabaseRepo.listActive(db),
+  }), { readOnly: true });
+  if (live.length === 0) return 0;
+  const byId = new Map(databases.map((d) => [d.id, d]));
+  const engine = dataSiloOf(deps);
+  const homes = [...new Set(live.map((v) => byId.get(v.databaseId)?.engineName).filter((n): n is string => n !== undefined))];
+  const present = await viewsIn(deps, homes);
+  const readableOf = new Map<string, Set<string>>();
+  let removed = 0;
+  for (const v of live) {
+    const home = byId.get(v.databaseId);
+    if (home === undefined) {
+      await inTransaction(pool, request, (db) => dataSiloViewRepo.markRemoved(db, v.id, 'database_dropped'));
+      continue;
+    }
+    if (!present.has(`${v.kind}:${home.engineName}.${v.name}`)) {
+      await inTransaction(pool, request, (db) => dataSiloViewRepo.markRemoved(db, v.id, 'dropped_by_person'));
+      continue;
+    }
+    if (!readableOf.has(v.madeBy)) {
+      const ids = await inTransaction(pool, request, async (db) => (await dataSiloDatabaseAccessRepo.accessOf(db, v.madeBy)).map((a) => a.databaseId), { readOnly: true });
+      readableOf.set(v.madeBy, new Set(ids));
+    }
+    const readable = readableOf.get(v.madeBy)!;
+    const lost = v.reads.filter((id) => !byId.has(id) || !readable.has(id));
+    if (lost.length === 0) continue;
+    await engine.admin.run(v.kind === 'view' ? dropOwnView(home.engineName, v.name) : dropOwnMaterializedView(home.engineName, v.name));
+    const reason = lost.every((id) => !byId.has(id)) ? 'database_dropped' as const : 'maker_lost_access' as const;
+    await inTransaction(pool, request, async (db) => {
+      await dataSiloViewRepo.markRemoved(db, v.id, reason);
+      await recordEvent(db, request, correlationId, {
+        event: 'data_silo_view_removed', resource: { type: 'data_silo_database', id: v.databaseId },
+        detail: { view_id: v.id, kind: v.kind, reason }, service: 'warehouse-access',
+      });
+    });
+    removed += 1;
+    // Its maker told, where they are still in the organisation to be told.
+    await deps.services.call(raiseNotification, {
+      body: { recipientMembershipId: v.madeBy, kind: 'data_silo_view_removed', source: { dataSiloViewId: v.id }, channels: ['in_app'] },
+    }, { request: { organisationId: request.organisationId! }, correlationId }).catch((error: unknown) => {
+      deps.logger.failure('the maker of a removed Data Silo view could not be told', error, { event: 'data_silo.view_notice_failed', organisationId: request.organisationId! });
+    });
   }
   return removed;
 }

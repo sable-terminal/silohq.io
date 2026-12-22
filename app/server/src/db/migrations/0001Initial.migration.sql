@@ -13700,6 +13700,8 @@ create table workspace.notifications (
   storage_allowance_warning_id uuid,
   -- ENG-692 (D-16): the organisation's Data Silo compute reached 80% or 100% of its allowance; at 100% statements and loads stop.
   compute_allowance_warning_id uuid,
+  -- ENG-701 (D-17): a view its maker made over another database was removed, as they may no longer read it.
+  data_silo_view_id        uuid,
   kind                     text not null check (kind in ('cron_notify', 'cron_escalate', 'approval_waiting',
                                                          'finding_new', 'scenario_run_complete',
                                                          'operator_access_waiting', 'operator_access_emergency',
@@ -13709,7 +13711,7 @@ create table workspace.notifications (
                                                          'use_case_question', 'job_finished', 'relationship_devalidated',
                                                          'pipeline_updated', 'pipeline_update_waiting', 'pipeline_update_blocked',
                                                          'pipeline_join_devalidated', 'storage_allowance_reached',
-                                                         'compute_allowance_reached')),
+                                                         'compute_allowance_reached', 'data_silo_view_removed')),
   channel                  text not null default 'in_app' check (channel in ('in_app', 'email', 'mobile_push')),
   created_at               timestamptz not null default now(),
   delivered_at             timestamptz,
@@ -13728,7 +13730,8 @@ create table workspace.notifications (
   check (num_nonnulls(automation_run_action_id, approval_chain_id, finding_id, simulation_run_id, operator_access_session_id, receipt_id,
                       action_event_subscription_id, object_view_layout_id, ontology_element_id, pipeline_run_id,
                       support_ticket_message_id, use_case_question_id, background_job_id, pipeline_update_id,
-                      pipeline_join_link_id, storage_allowance_warning_id, compute_allowance_warning_id) = 1),
+                      pipeline_join_link_id, storage_allowance_warning_id, compute_allowance_warning_id,
+                      data_silo_view_id) = 1),
   check ((support_ticket_id is not null) = (support_ticket_message_id is not null)),
   check (case kind
            when 'cron_notify'           then automation_run_action_id is not null
@@ -13756,6 +13759,7 @@ create table workspace.notifications (
            when 'pipeline_join_devalidated' then pipeline_join_link_id is not null
            when 'storage_allowance_reached' then storage_allowance_warning_id is not null
            when 'compute_allowance_reached' then compute_allowance_warning_id is not null
+           when 'data_silo_view_removed' then data_silo_view_id is not null
          end),
   check ((acknowledge_due_at is not null) = (kind = 'cron_escalate')),
   check (acknowledged_at is null or kind = 'cron_escalate'),
@@ -13829,6 +13833,11 @@ create unique index notifications_once_compute_allowance_warning
   where compute_allowance_warning_id is not null;
 create index notifications_compute_allowance_warning on workspace.notifications (organisation_id, compute_allowance_warning_id)
   where compute_allowance_warning_id is not null;
+create unique index notifications_once_data_silo_view
+  on workspace.notifications (organisation_id, recipient_membership_id, kind, channel, data_silo_view_id)
+  where data_silo_view_id is not null;
+create index notifications_data_silo_view on workspace.notifications (organisation_id, data_silo_view_id)
+  where data_silo_view_id is not null;
 create index notifications_object_view_layout on workspace.notifications (organisation_id, object_view_layout_id)
   where object_view_layout_id is not null;
 create index notifications_feed on workspace.notifications (organisation_id, recipient_membership_id, created_at desc);
@@ -22543,6 +22552,60 @@ create trigger data_silo_loads_frozen before update on siloes.data_silo_loads
 
 grant select, insert, update on siloes.data_silo_loads to silo_app;
 grant select on siloes.data_silo_loads to silo_report;
+
+-- ===========================================================================
+-- siloes.data_silo_views
+-- ===========================================================================
+
+-- Views and materialised views that read another of the organisation's own databases (ENG-701; Tommy, 22 December 2026,
+-- D-17: the maker's rights, Snowflake's way). The engine checks rights on a view and never on its tables (ENG-697), so
+-- its readers need only access to the view's own database. Silo keeps who made it and what it reads; when the maker may
+-- no longer read one of those databases (access taken away, the person suspended or gone, the database dropped), Silo
+-- removes the view, records why, and tells the maker. A view reading only its own database is not kept here.
+create table siloes.data_silo_views (
+  id              uuid primary key,
+  organisation_id uuid not null references iam.organisations (id),
+  database_id     uuid not null,
+  name            text not null check (length(name) between 1 and 256),
+  kind            text not null check (kind in ('view', 'materialized_view')),
+  made_by         uuid not null,
+  -- The other databases it reads, by their ids.
+  reads           uuid[] not null check (cardinality(reads) between 1 and 100),
+  made_at         timestamptz not null default now(),
+  removed_at      timestamptz,
+  removed_reason  text check (removed_reason is null or removed_reason in ('maker_lost_access', 'database_dropped', 'replaced', 'dropped_by_person')),
+  unique (organisation_id, id),
+  constraint data_silo_views_database_fkey
+    foreign key (organisation_id, database_id) references siloes.data_silo_databases (organisation_id, id),
+  constraint data_silo_views_made_by_fkey
+    foreign key (organisation_id, made_by) references iam.memberships (organisation_id, id),
+  check ((removed_at is null) = (removed_reason is null))
+);
+comment on table siloes.data_silo_views is
+  'Views in the organisation''s Data Silo that read another of its databases, on their maker''s rights (ENG-701, D-17).';
+create unique index data_silo_views_live on siloes.data_silo_views (organisation_id, database_id, kind, name) where removed_at is null;
+create index data_silo_views_made_by on siloes.data_silo_views (organisation_id, made_by);
+create index data_silo_views_any_live on siloes.data_silo_views (organisation_id) where removed_at is null;
+select platform.enable_tenant_rls('siloes.data_silo_views');
+create trigger data_silo_views_frozen before update on siloes.data_silo_views
+  for each row execute function platform.freeze_columns('id', 'organisation_id', 'database_id', 'name', 'kind', 'made_by', 'reads', 'made_at');
+
+grant select, insert, update on siloes.data_silo_views to silo_app;
+grant select on siloes.data_silo_views to silo_report;
+
+alter table workspace.notifications add constraint notifications_data_silo_view_fkey
+  foreign key (organisation_id, data_silo_view_id) references siloes.data_silo_views (organisation_id, id);
+
+-- The organisations with views on their makers' rights, across organisations: identifiers only (ENG-701).
+create function siloes.organisations_with_maker_views(p_limit integer)
+  returns table (organisation_id uuid)
+language sql stable security definer
+set search_path = pg_catalog, pg_temp
+as $$
+  select distinct v.organisation_id from siloes.data_silo_views v where v.removed_at is null limit least(greatest(p_limit, 1), 10000)
+$$;
+revoke all on function siloes.organisations_with_maker_views(integer) from public;
+grant execute on function siloes.organisations_with_maker_views(integer) to silo_app;
 
 -- ===========================================================================
 -- siloes.data_silo_functions

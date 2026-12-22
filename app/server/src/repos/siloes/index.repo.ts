@@ -10,6 +10,7 @@ export * from './dataSiloFunction.repo.ts';
 export * from './dataSiloLoad.repo.ts';
 export * from './dataSiloStatement.repo.ts';
 export * from './dataSiloStatementResult.repo.ts';
+export * from './dataSiloView.repo.ts';
 export * from './extractionConfirmation.repo.ts';
 export * from './fileRaster.repo.ts';
 export * from './fileText.repo.ts';

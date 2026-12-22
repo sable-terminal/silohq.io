@@ -311,38 +311,45 @@ describe('the organisation\'s own databases in its Data Silo, and SQL in them (E
     assert.equal((await run(wb.root, 'delete from orders where id = 50')).statement.status, 'succeeded');
   });
 
-  test('a view or materialised view reads only its own database (ENG-697): one reading another is removed and refused; a copy is how rows come across', async () => {
+  test('a view may read another of the organisation\'s databases on its maker\'s rights (ENG-701, D-17): its readers need only its own; it goes once its maker may not read the other', async () => {
     const ledger = await wb.gateway.call(createDataSiloDatabase, { body: { name: 'ledger' } }, keyed());
     const inLedger = await run(wb.root, 'create table entries (k int, salary int) duplicate key(k) distributed by hash(k) buckets 1', ledger.id);
     assert.equal(inLedger.statement.status, 'succeeded', inLedger.statement.failureMessage ?? '');
     await run(wb.root, 'insert into entries values (1, 50), (2, 60)', ledger.id);
     const objects = async () => (await engine(`select table_name from information_schema.tables where table_schema = 'acme_sales' order by table_name`)).map((r) => String(Object.values(r)[0]));
-    const had = await objects();
+    const kept = async () => (await sql('select name, kind, reads, removed_reason from siloes.data_silo_views order by made_at, name')).rows as
+      { name: string; kind: string; reads: string[]; removed_reason: string | null }[];
 
-    const refused = async (text: string) => {
-      const done = await run(wb.root, text);
-      assert.deepEqual(failure(done.statement), ['failed', 'data_silo.sql.view_other_database'], text);
-      assert.match(done.statement.failureMessage ?? '', /a new table here, made from a query on it \(… AS SELECT …\)/);
-    };
-    await refused('create view pay as select * from acme_ledger.entries');
-    await refused('create view pay_joined as select o.id, e.salary from orders o join acme_ledger.entries e on e.k = o.id');
-    await refused('create materialized view pay_mv build immediate refresh auto on manual distributed by random buckets 1 as select k, salary from acme_ledger.entries');
-    assert.deepEqual(await objects(), had, 'none of them kept');
+    // Kept, on the maker's rights: they may read both databases.
+    for (const text of [
+      'create view pay as select k, salary from acme_ledger.entries',
+      'create view pay_joined as select o.id, e.salary from orders o join acme_ledger.entries e on e.k = o.id',
+      'create materialized view pay_mv build immediate refresh auto on manual distributed by random buckets 1 as select k, salary from acme_ledger.entries',
+    ]) {
+      const made = await run(wb.root, text);
+      assert.equal(made.statement.status, 'succeeded', `${text}: ${made.statement.failureMessage ?? ''}`);
+    }
+    assert.deepEqual((await kept()).map((v) => [v.name, v.kind, v.reads, v.removed_reason]), [
+      ['pay', 'view', [ledger.id], null], ['pay_joined', 'view', [ledger.id], null], ['pay_mv', 'materialized_view', [ledger.id], null],
+    ]);
+    // A reader of the view's own database reads it, though not the other database itself.
+    const read = await run(member, 'select count(*) from pay');
+    assert.deepEqual([read.statement.status, read.result?.rows], ['succeeded', [['2']]], read.statement.failureMessage ?? '');
+    assert.equal((await run(member, 'select count(*) from acme_ledger.entries')).statement.status, 'failed');
+    // A view over a database its maker may not read (another organisation's) is never kept.
+    const peek = await run(wb.root, `create view peek as select * from ${OTHER}.payroll`);
+    assert.equal(peek.statement.status, 'failed');
+    assert.ok(!(await objects()).includes('peek'));
 
-    const own = await run(wb.root, `create view north as select id, amount from orders where region = 'North'`);
-    assert.equal(own.statement.status, 'succeeded', own.statement.failureMessage ?? '');
-    const onOwn = await run(wb.root, 'create view north_big as select id from north where amount > 1');
-    assert.equal(onOwn.statement.status, 'succeeded', onOwn.statement.failureMessage ?? '');
-    await refused('alter view north as select k as id, salary as amount from acme_ledger.entries');
-    assert.ok(!(await objects()).includes('north'), 'a view changed to read another database is removed');
-
-    const copied = await run(wb.root, 'create table ledger_copy as select * from acme_ledger.entries');
-    assert.equal(copied.statement.status, 'succeeded', copied.statement.failureMessage ?? '');
-    assert.deepEqual((await run(wb.root, 'select count(*) from ledger_copy')).result!.rows, [['2']]);
-    const copyView = await run(wb.root, 'create view ledger_copy_view as select * from ledger_copy');
-    assert.equal(copyView.statement.status, 'succeeded', 'a view over the copy reads its own database');
-
-    for (const text of ['drop view ledger_copy_view', 'drop view north_big', 'drop table ledger_copy']) assert.equal((await run(wb.root, text)).statement.status, 'succeeded', text);
+    // The maker's access to the ledger taken away: the views reading it go at once, recorded with why.
+    const grants = (await wb.gateway.call(readDataSiloDatabase, { params: { databaseId: ledger.id } }, wb.cell.as(wb.root))).access;
+    const mine = grants.find((a) => a.grantee.kind === 'membership' && a.grantee.membershipId === wb.root.membershipId)!;
+    await wb.gateway.call(revokeDataSiloAccess, { params: { databaseId: ledger.id, accessId: mine.id } }, keyed());
+    const now = await objects();
+    assert.ok(!now.includes('pay') && !now.includes('pay_joined') && !now.includes('pay_mv'), 'gone from the engine');
+    assert.deepEqual((await kept()).map((v) => [v.name, v.removed_reason]), [['pay', 'maker_lost_access'], ['pay_joined', 'maker_lost_access'], ['pay_mv', 'maker_lost_access']]);
+    const told = (await wb.cell.migrate.query(`select count(*)::int as n from platform.outbox where organisation_id = $1 and payload->>'event' = 'data_silo_view_removed'`, [wb.cell.org])).rows[0].n;
+    assert.equal(told, 3);
     await wb.gateway.call(dropDataSiloDatabase, { params: { databaseId: ledger.id }, body: { confirmName: 'ledger' } }, keyed());
   });
 
