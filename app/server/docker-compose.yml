@@ -188,6 +188,36 @@ services:
     ports:
       - "127.0.0.1:50000:10000"
 
+  # A customer's Kafka, for the Data Silo's continuous loads (ENG-688): started on request (npm run streams:up), never
+  # with the rest. One node, its own controller. The engine's nodes reach it as kafka:9092; the Mac and the tests as
+  # 127.0.0.1:59092. The image carries Kafka's own command-line tools, which the tests produce messages with.
+  kafka:
+    profiles: ["streams"]
+    image: apache/kafka:3.9.1
+    environment:
+      KAFKA_NODE_ID: 1
+      KAFKA_PROCESS_ROLES: broker,controller
+      KAFKA_LISTENERS: INTERNAL://:9092,EXTERNAL://:59092,CONTROLLER://:9093
+      KAFKA_ADVERTISED_LISTENERS: INTERNAL://kafka:9092,EXTERNAL://127.0.0.1:59092
+      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: INTERNAL:PLAINTEXT,EXTERNAL:PLAINTEXT,CONTROLLER:PLAINTEXT
+      KAFKA_CONTROLLER_LISTENER_NAMES: CONTROLLER
+      KAFKA_INTER_BROKER_LISTENER_NAME: INTERNAL
+      KAFKA_CONTROLLER_QUORUM_VOTERS: 1@localhost:9093
+      KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_MIN_ISR: 1
+      KAFKA_GROUP_INITIAL_REBALANCE_DELAY_MS: 0
+      KAFKA_NUM_PARTITIONS: 1
+      KAFKA_HEAP_OPTS: "-Xmx256m -Xms256m"
+    mem_limit: 640m
+    ports:
+      - "127.0.0.1:59092:59092"
+    healthcheck:
+      test: ["CMD-SHELL", "/opt/kafka/bin/kafka-topics.sh --bootstrap-server localhost:9092 --list >/dev/null 2>&1"]
+      interval: 3s
+      timeout: 10s
+      retries: 40
+
   # Customer databases the Silo Agent reaches (its other dialects), for the agent's tests only:
   # started on request (npm run sources:up), never with the rest. Change data capture reads the
   # binary log, so it is on, row by row.
