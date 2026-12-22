@@ -76,10 +76,23 @@ export const dataSiloOverview = z.object({
 export type DataSiloOverview = z.infer<typeof dataSiloOverview>;
 
 export const dataSiloColumnView = z.object({ name: z.string(), type: z.string(), nullable: z.boolean() });
+/** How a materialised view refreshes (ENG-689): when its tables change, on a schedule, or when asked; and its last refresh. */
+export type DataSiloRefreshView = z.infer<typeof dataSiloRefreshView>;
+export const dataSiloRefreshView = z.object({
+  when: z.enum(['on_change', 'schedule', 'manual']),
+  /** A schedule's interval, as the engine states it ("1 HOUR"). */
+  every: z.string().nullable(),
+  last: z.enum(['succeeded', 'running', 'failed', 'not_yet']),
+  /** Whether its refresh job is paused. */
+  paused: z.boolean(),
+});
+
 export const dataSiloTableView = z.object({
   name: z.string(),
-  kind: z.enum(['table', 'view']),
+  kind: z.enum(['table', 'view', 'materialized_view']),
   columns: z.array(dataSiloColumnView),
+  /** A materialised view's refresh; null for anything else. */
+  refresh: dataSiloRefreshView.nullable(),
 });
 
 export const dataSiloDatabaseDetail = z.object({

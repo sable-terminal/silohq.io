@@ -263,6 +263,38 @@ describe('the organisation\'s own databases in its Data Silo, and SQL in them (E
     assert.match(invalid.result!.engineMessage ?? '', /abc/);
   });
 
+  test('materialised views (ENG-689): refreshed when their table changes or when asked, chosen by the planner, listed as views with their refresh', async () => {
+    const onChange = await run(wb.root, 'create materialized view region_totals build immediate refresh auto on commit distributed by random buckets 1 as select region, sum(amount) as total from orders group by region');
+    assert.equal(onChange.statement.status, 'succeeded', onChange.statement.failureMessage ?? '');
+    const manual = await run(wb.root, 'create materialized view region_counts build immediate refresh auto on manual distributed by random buckets 1 as select region, count(*) as n from orders group by region');
+    assert.equal(manual.statement.status, 'succeeded', manual.statement.failureMessage ?? '');
+    const counts = async (view: string) => (await run(wb.root, `select region, ${view === 'region_totals' ? 'cast(total as string)' : 'n'} from ${view} order by region`)).result!.rows;
+    await until('the views to be built', async () => ((await counts('region_counts')).length === 2 ? true : undefined), 60_000);
+
+    await run(wb.root, `insert into orders values (50, 'West', 5.00, null)`);
+    await until('the view refreshed when its table changed', async () => ((await counts('region_totals')).some((r) => r[0] === 'West') ? true : undefined), 60_000);
+    assert.equal((await counts('region_counts')).some((r) => r[0] === 'West'), false, 'refreshed only when asked');
+    const refreshed = await run(wb.root, 'refresh materialized view region_counts auto');
+    assert.equal(refreshed.statement.status, 'succeeded', refreshed.statement.failureMessage ?? '');
+    await until('the view refreshed when asked', async () => ((await counts('region_counts')).some((r) => r[0] === 'West') ? true : undefined), 60_000);
+
+    const plan = await run(wb.root, 'explain select region, sum(amount) from orders group by region');
+    assert.match(plan.result!.rows.map((r) => r[0]).join('\n'), /region_totals/, 'the planner answers from the view');
+
+    const paused = await run(wb.root, 'pause materialized view job on region_counts');
+    assert.equal(paused.statement.status, 'succeeded', paused.statement.failureMessage ?? '');
+    const detail = await wb.gateway.call(readDataSiloDatabase, { params: { databaseId: sales.id } }, wb.cell.as(wb.root));
+    const byName = new Map(detail.tables.map((t) => [t.name, t]));
+    assert.deepEqual([byName.get('region_totals')?.kind, byName.get('region_totals')?.refresh?.when], ['materialized_view', 'on_change']);
+    assert.deepEqual([byName.get('region_counts')?.kind, byName.get('region_counts')?.refresh?.when], ['materialized_view', 'manual']);
+    assert.equal(byName.get('orders')?.kind, 'table');
+    assert.ok(['succeeded', 'running'].includes(byName.get('region_counts')!.refresh!.last));
+    const resumed = await run(wb.root, 'resume materialized view job on region_counts');
+    assert.equal(resumed.statement.status, 'succeeded', resumed.statement.failureMessage ?? '');
+    // The orders as the tests after this one count them.
+    assert.equal((await run(wb.root, 'delete from orders where id = 50')).statement.status, 'succeeded');
+  });
+
   test('rows stop at the cap and say so; a running statement is cancelled; history is the person\'s own', async () => {
     const many = await run(wb.root, `select number from numbers('number' = '10050')`);
     assert.deepEqual([many.statement.status, many.statement.rowsReturned, many.statement.truncated, many.result!.rows.length], ['succeeded', 10_000, true, 10_000]);

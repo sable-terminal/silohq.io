@@ -38,6 +38,30 @@ with no outbound network.
 **Meanwhile:** the broker is set up for tests (the `streams` profile in app/server/docker-compose.yml). Neither
 option is built; the rest of the programme carries on.
 
+### D-9. Scheduled SQL (ENG-689): a kind of Cron, or a schedule of its own on the Data Silo page?
+
+The ticket says scheduled SQL runs on Silo's own schedules, as the person who set it up, with their access when it
+runs, and stops when they lose it. Two ways to build that:
+
+- **A. A Cron whose question is a Data Silo statement.**
+  - It reuses everything Crons already have:
+    - the schedule in the organisation's time zone;
+    - missed-run and overlap rules and the failure policy;
+    - pausing when its owner leaves;
+    - notify and report actions on the result, such as emailing a CSV of the rows.
+  - It would run as the Cron's own automation principal, limited to what both it and its owner may do. In the engine
+    it runs as the owner's engine user, their roles brought into line first.
+  - It appears in Crons alongside the organisation's other scheduled work.
+- **B. A schedule on the Data Silo page.**
+  - A statement saved with "run every …", run as the person, listed with their statements.
+  - It is simpler, but repeats schedules, missed runs, failures and owner-left handling that Crons already have,
+    and keeps scheduled work in two places.
+
+**Recommendation:** A. One place for everything that runs unattended, with its governance already built.
+
+**Meanwhile:** not built. Materialised views (the rest of ENG-689) are built, and refresh as the engine schedules
+them (see the note in the 13.3 section of docs/siloDataSilo.doc.md).
+
 ## Made tonight, before Tommy's instruction: please confirm or change
 
 Each was built and tested. Changing one is a small change.

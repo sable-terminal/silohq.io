@@ -960,6 +960,41 @@ network egress limited to approved storage, and the engine's endpoint allow-list
     passing.
 - **Rule, reader and architecture tests** after the last changes: 44 of 44.
 
+
+#### 13.3 Materialised views, 22 December 2026 (ENG-689)
+
+**Probed on the engine (4.2.0), as an ordinary engine user, 22 December 2026:**
+- **Making and refreshing:**
+  - A person's user makes asynchronous materialised views, refreshed when asked (`ON MANUAL`), on a schedule
+    (`ON SCHEDULE EVERY …`), or when their tables change (`ON COMMIT`).
+  - They are correct after an insert, and the planner answers a matching query from them.
+- **Listing:**
+  - `information_schema` lists a materialised view as a base table.
+  - `mv_infos()`, `jobs()` and `tasks()` say how each refreshes and how its last refresh went.
+- **Isolation:** another organisation's person sees none of them, nor their refresh jobs, in any of these
+  listings.
+
+**Built:**
+- **New statement kinds:** a person may refresh a materialised view, pause and resume its refresh job, and stop a
+  refresh.
+- **On the page:** materialised views are listed as such, with how each keeps up to date (when its tables change,
+  every …, or when refreshed) and a failed or running refresh, read as the person's own engine user.
+- **Refreshes** run as the engine schedules them, within the view's database. The view's query was checked when
+  it was made: making it is a statement like any other, and its query passes the same bounds (ENG-696).
+
+**Not built:**
+- **Scheduled SQL** waits on decision D-9 (`decisionsNeeded.md`): a kind of Cron, or a schedule of its own.
+- **Which workload group a refresh runs in** is not yet measured. It is for budgets (13.6).
+
+**Checks:**
+- **On the engine** (`tests/services/dataSiloSql.test.ts`, 10 of 10). Made through the SQL page:
+  - one view refreshed when its table changes, and one when asked, each correct after an insert;
+  - the planner answers from the view, through EXPLAIN on the page;
+  - both are listed as materialised views with their refresh;
+  - pausing and resuming the refresh job.
+- **Browser** (2 of 2): a view made on the page is listed as one, "When its tables change". Screenshot checked.
+- **Statement kinds** (`tests/utils/sqlScript.test.ts`): 9 of 9.
+
 ## 3. Proposed architecture
 
 - **Tenancy.**
@@ -1018,8 +1053,8 @@ through the SQL page (ENG-687).
 | 8 | Zero-copy clone | Iceberg branches and tags | Clone exposed as a branch or tag | no |
 | 9 | Fail-safe | None | Backups (BACKUP SNAPSHOT to a repository), retained and disclosed | no |
 | 10 | Streams (table change data) | Table Stream in preview only | Silo records the changes it writes (it already keeps history and change ledgers); Doris streams once GA | no |
-| 11 | Tasks | CREATE JOB scheduler | Or Silo's schedules, for governance | probed 20 Dec: create and drop |
-| 12 | Materialised views; dynamic tables | Async MVs with transparent rewrite and partition-incremental refresh; sync MVs | — | probed 20 Dec: async MV built, chosen by the planner |
+| 11 | Tasks | CREATE JOB scheduler (administrators only) | Silo's own schedules, for governance | not built: decision D-9 (a Cron, or a schedule of its own) |
+| 12 | Materialised views; dynamic tables | Async MVs with transparent rewrite and partition-incremental refresh; sync MVs | Made and refreshed on the SQL page, listed with their refresh | tested 22 Dec (ENG-689): refreshed on change and when asked, chosen by the planner, listed |
 | 13 | Stages, COPY INTO, Snowpipe | Stream Load, S3 and broker loads, S3 table function, Routine Load (Kafka), group commit | Import and the loaders feed it; a load screen for customers | tested: Silo's own bulk writes (ENG-679); customers' CSV, JSON and Parquet from the page and from buckets, strict, whole or not at all (ENG-688, 22 Dec). Kafka not yet |
 | 14 | External and Iceberg tables | Catalogs: Iceberg (REST, HMS, Glue, S3 Tables, JDBC, DLF, Hadoop), Hive, Paimon, Hudi (read), JDBC, Lance | — | no |
 | 15 | UDFs, UDTFs, stored procedures | Java UDF/UDAF/UDTF; Python UDF (4.2, needs a conda or venv environment on every backend); no stored procedures | Procedures as Silo pipelines and Actions; a Python environment in Silo's images | probed 20 Dec: Python UDF needs the environment |

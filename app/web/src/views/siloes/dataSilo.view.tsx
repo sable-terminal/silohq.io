@@ -235,6 +235,16 @@ function Outcome({ statement: s, result, progress }: { statement: Statement; res
   );
 }
 
+type Refresh = NonNullable<Output<'readDataSiloDatabase'>['tables'][number]['refresh']>;
+const KIND: Record<Output<'readDataSiloDatabase'>['tables'][number]['kind'], string> = { table: 'Table', view: 'View', materialized_view: 'Materialised view' };
+
+/** How a materialised view keeps up to date (ENG-689), and how its last refresh went. */
+function RefreshWords({ refresh }: { refresh: Refresh }) {
+  const when = refresh.when === 'on_change' ? 'When its tables change' : refresh.when === 'schedule' ? `Every ${(refresh.every ?? '').toLowerCase()}` : 'When you refresh it';
+  const last = refresh.last === 'failed' ? <Badge tone="danger">Last refresh failed</Badge> : refresh.last === 'running' ? <Badge tone="info">Refreshing</Badge> : null;
+  return <span className={styles.rowEnd}>{refresh.paused ? `${when} (paused)` : when}{last}</span>;
+}
+
 function Tables({ database }: { database: Database }) {
   const read = useQuery('readDataSiloDatabase', { params: { databaseId: database.id } });
   return (
@@ -245,8 +255,9 @@ function Tables({ database }: { database: Database }) {
         {(d) => (
           <DataTable label="Tables" dense rows={d.tables} rowKey={(t) => t.name} columns={[
             { id: 'name', header: 'Table', primary: true, cell: (t) => <span className={styles.mono}>{t.name}</span> },
-            { id: 'kind', header: 'Kind', width: 'sm', cell: (t) => (t.kind === 'view' ? 'View' : 'Table') },
+            { id: 'kind', header: 'Kind', width: 'sm', cell: (t) => KIND[t.kind] },
             { id: 'columns', header: 'Columns', cell: (t) => <span className={styles.mono}>{t.columns.map((c) => `${c.name} ${c.type}`).join(', ')}</span> },
+            { id: 'refresh', header: 'Kept up to date', cell: (t) => (t.refresh === null ? null : <RefreshWords refresh={t.refresh} />) },
           ]} />
         )}
       </QueryView>

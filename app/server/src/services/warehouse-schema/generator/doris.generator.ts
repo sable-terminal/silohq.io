@@ -637,6 +637,11 @@ export function listOwnTables(database: string): DorisStatement {
   return statement(sql`select table_name, table_type from information_schema.tables where table_schema = ${database} order by table_name`);
 }
 
+/** A database's materialised views, how each refreshes and how its last refresh went (ENG-689), as the user asking may see them. */
+export function listOwnMaterializedViews(database: string): DorisStatement {
+  return statement(sql`select Name, State, RefreshState, RefreshInfo from mv_infos(${literal('database')} = ${literal(database)})`);
+}
+
 export function listOwnColumns(database: string): DorisStatement {
   return statement(sql`select table_name, column_name, column_type, is_nullable from information_schema.columns where table_schema = ${database} order by table_name, ordinal_position`);
 }

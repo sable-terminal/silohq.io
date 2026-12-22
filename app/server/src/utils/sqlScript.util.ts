@@ -121,6 +121,10 @@ const KINDS: readonly [RegExp, string][] = [
   [/^(?:truncate|recover)\s+table\b/, 'definition'],
   [/^cancel\s+alter\s+table\b/, 'definition'],
   [/^analyze\s+table\b/, 'definition'],
+  // ENG-689: a materialised view refreshed when asked, and its refresh job paused and resumed or a refresh stopped.
+  [/^refresh\s+materialized\s+view\b/, 'definition'],
+  [/^(?:pause|resume)\s+materialized\s+view\s+job\s+on\b/, 'definition'],
+  [/^cancel\s+materialized\s+view\s+task\b/, 'definition'],
   [/^(?:desc|describe|explain)\b/, 'description'],
   [/^show\s+(?:full\s+)?(?:tables|databases|schemas|columns|fields|views|create\s+(?:table|view|materialized\s+view|database)|index|indexes|keys|partitions|table\s+status|alter\s+table|processlist|data|variables|warnings|errors)\b/, 'description'],
 ];

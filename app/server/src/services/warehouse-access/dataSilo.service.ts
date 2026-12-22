@@ -17,7 +17,7 @@
 // - The Warehouse's own database is in no role: it is read in SQL only once 13.7 puts Silo's policy on it.
 
 import type {
-  DataSiloAccessLevel, DataSiloAccessView, DataSiloDatabaseView, DataSiloGrantee, DataSiloOverview, DataSiloResultView, DataSiloStatementView,
+  DataSiloAccessLevel, DataSiloAccessView, DataSiloDatabaseView, DataSiloGrantee, DataSiloOverview, DataSiloRefreshView, DataSiloResultView, DataSiloStatementView,
 } from '../../contracts/warehouse/dataSilo.contract.ts';
 import { DATA_SILO_STATEMENT_JOB } from '../../contracts/warehouse/dataSilo.contract.ts';
 import { authorise } from '../../contracts/policy/decision.contract.ts';
@@ -36,7 +36,7 @@ import { CLUSTER_VIEW, firstWord, forBounds, INLINE_STORAGE, OUTSIDE_REACH, read
 import { cancelMyJob, enqueueJob, type JobHandler, type JobRun } from '../jobs/jobs.service.ts';
 import { placeOf } from '../warehouse-schema/store.service.ts';
 import {
-  bindPersonBounds, connectionIdStatement, createOwnDatabase, createRole, createUser, dropDatabase, dropRole, dropUser, grantComputeGroup, grantRole,
+  bindPersonBounds, connectionIdStatement, createOwnDatabase, createRole, listOwnMaterializedViews, createUser, dropDatabase, dropRole, dropUser, grantComputeGroup, grantRole,
   grantRoleRead, grantRoleVault, grantRoleWrite, grantWorkloadGroup, killQuery, listOwnColumns, listOwnTables, revokeRole, sessionLimits,
   setDefaultWorkloadGroup, setUserPassword, showGrants, showProcesslist,
 } from '../warehouse-schema/generator/doris.generator.ts';
@@ -174,17 +174,21 @@ export async function readDatabase(deps: AccessDeps, ctx: Context, databaseId: s
     };
   }, { readOnly: true });
   // Its tables as the reader's own engine user sees them: nothing without access, even for a manager.
-  let tables: { name: string; kind: 'table' | 'view'; columns: { name: string; type: string; nullable: boolean }[] }[] = [];
+  let tables: { name: string; kind: 'table' | 'view' | 'materialized_view'; columns: { name: string; type: string; nullable: boolean }[]; refresh: DataSiloRefreshView | null }[] = [];
   if (level !== null && availability(deps, project) === null) {
     const user = await ensurePersonUser(deps, ctx, project!, membershipId);
     await bringIntoLine(deps, ctx, membershipId, user);
     const engine = dataSiloOf(deps);
-    const listed = await engine.runAs({ user, password: engine.passwordOf(user) }, [listOwnTables(database.engineName), listOwnColumns(database.engineName)]);
-    const [names, columns] = listed;
+    const listed = await engine.runAs({ user, password: engine.passwordOf(user) },
+      [listOwnTables(database.engineName), listOwnColumns(database.engineName), listOwnMaterializedViews(database.engineName)]);
+    const [names, columns, views] = listed;
+    // ENG-689: the engine lists a materialised view as a table; its own listing says how it refreshes.
+    const materialized = new Map(views!.rows.map((v) => [String(v['Name']), refreshOf(v)]));
     tables = names!.rows.map((t) => {
       const name = String(t['table_name']);
+      const refresh = materialized.get(name) ?? null;
       return {
-        name, kind: String(t['table_type']).toUpperCase().includes('VIEW') ? 'view' as const : 'table' as const,
+        name, kind: refresh !== null ? 'materialized_view' as const : String(t['table_type']).toUpperCase().includes('VIEW') ? 'view' as const : 'table' as const, refresh,
         columns: columns!.rows.filter((c) => String(c['table_name']) === name)
           .map((c) => ({ name: String(c['column_name']), type: typeWords(String(c['column_type'] ?? c['data_type'])), nullable: String(c['is_nullable']) === 'YES' })),
       };
@@ -207,6 +211,19 @@ export async function replayDatabase(deps: AccessDeps, ctx: Context, databaseId:
 /** A statement as its person's retried request sees it: run once, answered with its record as it stands. */
 export async function replayStatement(deps: AccessDeps, ctx: Context, statementId: string): Promise<DataSiloStatementView> {
   return (await readStatement(deps, ctx, statementId)).statement;
+}
+
+/** A materialised view's refresh, from the engine's listing ("BUILD IMMEDIATE REFRESH AUTO ON SCHEDULE EVERY 1 HOUR"). */
+export function refreshOf(row: Record<string, unknown>): DataSiloRefreshView {
+  const info = String(row['RefreshInfo'] ?? '').toUpperCase();
+  const state = String(row['RefreshState'] ?? '').toUpperCase();
+  const every = /ON SCHEDULE EVERY\s+(\d+\s+[A-Z]+)/.exec(info)?.[1] ?? null;
+  return {
+    when: info.includes('ON COMMIT') ? 'on_change' : info.includes('ON SCHEDULE') ? 'schedule' : 'manual',
+    every,
+    last: state === 'SUCCESS' ? 'succeeded' : state === 'RUNNING' ? 'running' : state === 'FAIL' ? 'failed' : 'not_yet',
+    paused: String(row['State'] ?? '').toUpperCase() === 'PAUSE' || /PAUSE/.test(String(row['State'] ?? '').toUpperCase()),
+  };
 }
 
 /** A column's type as people write it: the engine's own versions of its types (decimalv3, datetimev2) named plainly. */

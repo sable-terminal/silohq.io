@@ -90,7 +90,9 @@ describe('the kinds of statement Silo runs for a person (ENG-696)', () => {
       ['create table t (k int)', 'definition'], ['create materialized view mv as select 1', 'definition'], ['alter table t add column x int', 'definition'],
       ['drop view v', 'definition'], ['truncate table t', 'definition'], ['recover table t', 'definition'],
       ['desc orders', 'description'], ['explain select 1', 'description'], ['show tables', 'description'], ['show full columns from t', 'description'],
-      ['show create table t', 'description'], ['/* note */ SELECT 1', 'query'], ['-- note\nselect 1', 'query'], ['/*+ SET_VAR(a = 1) */ select 1', 'query'],
+      ['show create table t', 'description'], ['refresh materialized view mv auto', 'definition'], ['pause materialized view job on mv', 'definition'],
+      ['resume materialized view job on mv', 'definition'], ['create materialized view mv build immediate refresh auto on commit as select 1', 'definition'],
+      ['/* note */ SELECT 1', 'query'], ['-- note\nselect 1', 'query'], ['/*+ SET_VAR(a = 1) */ select 1', 'query'],
     ] as const) assert.equal(statementKind(text), kind, text);
   });
 

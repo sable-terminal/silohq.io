@@ -138,6 +138,16 @@ describe('the Data Silo\'s SQL page in a browser (ENG-687)', { skip: skip || (re
     await tables.getByText('id int(11), region varchar(20), amount decimal(12, 2)').waitFor();
     await shot(page, 'data-silo-result');
 
+    // ENG-689: a materialised view made on the page is listed as one, with how it keeps up to date.
+    await editor.fill('create materialized view region_totals build immediate refresh auto on commit distributed by random buckets 1 as select region, sum(amount) as total from orders group by region');
+    await page.getByRole('button', { name: 'Run', exact: true }).click();
+    await page.getByText(/^Done in /).waitFor({ timeout: 60_000 });
+    const view = page.getByRole('table', { name: 'Tables' }).getByRole('row', { name: /region_totals/ });
+    await view.getByText('Materialised view').waitFor();
+    await view.getByText('When its tables change').waitFor();
+    await view.scrollIntoViewIfNeeded();
+    await shot(page, 'data-silo-materialized-view');
+
     await editor.fill('select * from someone_elses.payroll');
     await page.getByRole('button', { name: 'Run', exact: true }).click();
     await page.getByText('There is no such database, table or column, or you have not been given access to it.').waitFor({ timeout: 60_000 });
