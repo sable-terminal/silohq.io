@@ -983,7 +983,7 @@ network egress limited to approved storage, and the engine's endpoint allow-list
   it was made: making it is a statement like any other, and its query passes the same bounds (ENG-696).
 
 **Not built:**
-- **Scheduled SQL** waits on decision D-9 (`decisionsNeeded.md`): a kind of Cron, or a schedule of its own.
+- **Scheduled SQL:** to be a Cron whose question is a Data Silo statement (D-9, section 8).
 
 Which workload group a refresh runs in was measured on 22 December. Each refresh is now held to the organisation's
 own group (ENG-699, after 13.6).
@@ -1002,7 +1002,7 @@ own group (ENG-699, after 13.6).
 
 Measured on the local engine (4.2.0), with an Iceberg catalog kept on the test object store (a Hadoop catalog, for
 the probe only). Nothing is built: where the catalog lives, the tables' format and how point-in-time reads are
-allowed are decisions D-10, D-11 and D-12 (`decisionsNeeded.md`).
+allowed were decided as D-10, D-11 and D-12 (section 8).
 
 - **Changes:** Iceberg v2 tables take inserts, updates and deletes.
 - **Time travel is correct.** `FOR TIME AS OF` a moment between two inserts returned exactly that moment's rows,
@@ -1057,8 +1057,7 @@ Probed as an ordinary engine user, then tested through the SQL page.
 
 #### 13.6 Compute limits measured, 22 December 2026 (ENG-692)
 
-Probed on the local engine (4.2.0). Nothing is built: what is counted, and what a cap does, is decision D-16
-(`decisionsNeeded.md`).
+Probed on the local engine (4.2.0). What is counted, and what a cap does, was decided as D-16 (section 8).
 
 - **A workload group's limits are accepted:** CPU, memory, at most one query at once, no queue. A person's user
   runs in the group set as its default.
@@ -1360,3 +1359,51 @@ Tommy answered the open questions the same day.
      open), and TLS on internal paths (PR #68054, open).
 
 **Next milestone:** Doris with storage separated from compute, and the Data Silo backend.
+
+## 8. Decisions, 22 December 2026
+
+Tommy answered the decisions raised while building the Snowflake parity programme (`decisionsNeeded.md`, D-1 and
+D-9 to D-20). Each is built under the ticket named.
+
+- **D-1, Kafka loads (ENG-688): Silo reads the topic.** A Silo worker consumes the topic through the connection,
+  with its login held by Silo's credential service. Each batch is staged and loaded whole or not at all, and its
+  offsets are kept with it. The engine never reaches customers' brokers and never holds their login.
+- **D-9, scheduled SQL (ENG-689): a Cron.** A Cron's question can be a Data Silo statement. It uses the Cron's
+  schedule, missed-run and failure rules, and pauses when its owner leaves. In the engine it runs as the owner's
+  engine user.
+- **D-10, Iceberg catalogs (ENG-690): a REST catalog service** in every cell and in the customer-hosted build, for
+  short-lived storage credentials per table. Apache Polaris and Lakekeeper are measured against the engine first,
+  and the one that passes is chosen and recorded here.
+- **D-11, table format (ENG-690): both, chosen per database.** The engine's own tables stay the default until
+  purging deleted rows is proven to remove their bytes on Iceberg.
+- **D-12, point-in-time reads (ENG-690):** allowed only when every table in the statement is in the
+  organisation's Iceberg catalog. Refused everywhere else, as now.
+- **D-13, updating rows (ENG-694):** the load dialog offers "these columns identify a row", making a table with a
+  unique key. A table without one keeps the plain-words refusal.
+- **D-14, PIVOT and UNPIVOT (ENG-694):** not answered. The refusal saying what to write instead stays.
+- **D-15, people's own functions (ENG-694): alias functions only**, made by Silo for a person and checked as
+  statements are.
+- **D-16, the compute budget (ENG-692): Silo's own elapsed time per statement and load is counted, and a cap
+  stops work.** Reaching the cap refuses new statements and loads until it is raised, so Silo never carries
+  compute it cannot charge for. Exporting the organisation's data is always allowed, capped or not.
+- **D-17, views across databases: the maker's rights** (Snowflake's way). A view may read another database while
+  its maker may still read it. Its readers need only access to the view's own database. When the maker loses
+  read access to a database, Silo removes the views they made that read it.
+- **D-18, sharing between organisations (ENG-691):**
+  - each share is a database made for it, so the sharer's database names stay private;
+  - the receiving organisation may copy a share, and is told so plainly when it is offered;
+  - sharing across cells comes later.
+- **D-19, the Warehouse's tables and customers' own tools (ENG-693):**
+  - Silo generates per-person policy views, with masks and row filters;
+  - customers' own tools connect through a Silo proxy, with the page's statement checks;
+  - opening the engine's own port comes only once the network limits are built and tested.
+- **D-20, organisations per engine (ENG-692):** the engine's workload group and policy limits are raised in each
+  cell to the number of organisations it is planned to hold, and the engine is measured at that number before
+  launch.
+
+**Deployments (Tommy's note with D-20).** Customers will be on four kinds of deployment, and the whole app must
+honour each:
+- **shared cloud:** a commercial cell, shared by many organisations;
+- **dedicated cloud:** a dedicated cell, for one customer;
+- **VPC-to-VPC:** one of Silo's cells (shared or dedicated), privately linked to the customer's VPC;
+- **on site:** a self-managed install on the customer's premises, which may be air-gapped.
