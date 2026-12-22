@@ -130,6 +130,11 @@ describe('the organisation\'s own databases in its Data Silo, and SQL in them (E
     await engine(`drop database if exists ${OTHER} force`).catch(() => undefined);
     if (sales !== undefined) await engine(`drop database if exists ${sales.engineName} force`).catch(() => undefined);
     if (warehouse !== undefined) await engine(`drop database if exists \`${warehouse.dataset}\` force`).catch(() => undefined);
+    // The organisation's own engine user and workload group, if a test stopped before the last database was dropped (ENG-700).
+    if (warehouse !== undefined) {
+      await engine(`drop user if exists '${warehouse.dataset}'@'%'`).catch(() => undefined);
+      await engine(`drop workload group if exists ${warehouse.dataset} for ${ENGINE_COMPUTE_GROUP}`).catch(() => undefined);
+    }
     await doris?.close();
     await wb?.close();
   });

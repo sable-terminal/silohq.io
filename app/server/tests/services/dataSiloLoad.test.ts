@@ -173,6 +173,12 @@ describe('files loaded into the organisation\'s own tables (ENG-688)', { skip },
     for (const u of users) await engine(`drop user if exists '${u.engine_user}'@'%'`).catch(() => undefined);
     if (sales !== undefined) await engine(`drop database if exists ${sales.engineName} force`).catch(() => undefined);
     if (warehouse !== undefined) await engine(`drop database if exists \`${warehouse.dataset}\` force`).catch(() => undefined);
+    // The organisation's own engine user and workload group (ENG-700): this test never purges its Warehouse, and the
+    // engine holds only so many groups.
+    if (warehouse !== undefined) {
+      await engine(`drop user if exists '${warehouse.dataset}'@'%'`).catch(() => undefined);
+      await engine(`drop workload group if exists ${warehouse.dataset} for default_compute_group`).catch(() => undefined);
+    }
     await doris?.close();
     await wb?.close();
   });

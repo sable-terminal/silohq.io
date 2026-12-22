@@ -122,6 +122,11 @@ describe('a Warehouse kept in a Data Silo (ENG-670)', { skip: reachable ? false 
   after(async () => {
     // The organisation's database, if a test stopped before the purge.
     if (warehouse !== undefined) await doris.run({ text: `drop database if exists \`${warehouse.dataset}\` force`, values: [] }).catch(() => undefined);
+    // Its engine user and workload group, if a test stopped before the purge (ENG-700): the engine holds only so many groups.
+    if (warehouse !== undefined) {
+      await doris.run({ text: `drop user if exists '${warehouse.dataset}'@'%'`, values: [] }).catch(() => undefined);
+      await doris.run({ text: `drop workload group if exists ${warehouse.dataset} for default_compute_group`, values: [] }).catch(() => undefined);
+    }
     await doris?.close();
     await wb?.close();
   });
