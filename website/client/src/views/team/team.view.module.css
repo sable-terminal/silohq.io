@@ -50,7 +50,7 @@
   height: 100%;
   object-fit: cover;
   /* One treatment for both, so photographs taken in different places read as a set: black and white, then Silo's
-     violet laid over as colour (below), keeping each photograph's light and shade. Until professional headshots. */
+     violet laid over lightly as colour (below), keeping each photograph's light and shade. Until professional headshots. */
   filter: grayscale(1) contrast(1.08) brightness(1.04);
 }
 
@@ -60,7 +60,7 @@
   inset: 0;
   background: var(--violet);
   mix-blend-mode: color;
-  opacity: 0.5;
+  opacity: 0.3;
   pointer-events: none;
 }
 
