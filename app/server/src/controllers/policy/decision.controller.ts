@@ -80,8 +80,8 @@ export function decisionController(deps: AdminDeps): {
     resolveAccess: {
       async handle(input, ctx) {
         const { asMembershipId, ...body } = input.body;
-        if (asMembershipId !== undefined && ctx.caller !== 'recognition') {
-          throw new AppError('forbidden', 'only recognition asks for a member who is not present', { code: 'policy.as_member_refused' });
+        if (asMembershipId !== undefined && ctx.caller !== 'recognition' && ctx.caller !== 'warehouse-access') {
+          throw new AppError('forbidden', 'only recognition and a Data Silo stream ask for a member who is not present', { code: 'policy.as_member_refused' });
         }
         const actor = asMembershipId === undefined ? actorOf(ctx) : { organisationId: ctx.request.organisationId!, membershipId: asMembershipId, sessionId: undefined };
         const result = await deps.policy.access({ actor, ...body, sessionless: asMembershipId !== undefined });

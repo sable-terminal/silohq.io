@@ -5,7 +5,7 @@
 //   statement and stops at the first that fails. The result, or what went wrong in plain words, with the engine's own
 //   words beneath where they help. Results are kept a day; only the person who ran them sees them.
 // - The tables of the chosen database, as the reader's own access shows them; with write access, a file loaded into
-//   one (ENG-688), and the reader's own loads.
+//   one (ENG-688), and the reader's own loads; and a Kafka topic streamed into one (ENG-688, D-1), with the streams.
 // - Databases: each with the full name SQL uses, and the reader's access. Managers make them, share them (a person,
 //   a team or everyone; read or write) and drop them, typing the name to confirm.
 // - History: the reader's own recent statements; opening one puts its SQL back, with its result if still kept.
@@ -34,6 +34,7 @@ import { splitStatements } from '../../utils/sqlScript.util.ts';
 import { ExportButton, Exports } from './dataSiloExport.view.tsx';
 import { Functions } from './dataSiloFunctions.view.tsx';
 import { LoadButton, Loads } from './dataSiloLoad.view.tsx';
+import { StreamButton, Streams } from './dataSiloStream.view.tsx';
 import styles from './siloes.view.module.css';
 
 type Overview = Output<'readDataSilo'>;
@@ -118,6 +119,7 @@ function Available({ overview }: { overview: Overview }) {
       <Databases overview={overview} />
       {overview.canQuery ? <History onOpen={(s) => { setOpened({ sql: s.sql, statementId: s.id }); if (s.databaseId !== null) choose(s.databaseId); }} /> : null}
       {overview.canQuery ? <Loads /> : null}
+      {overview.canQuery ? <Streams names={new Map(overview.databases.map((db) => [db.id, db.name]))} /> : null}
       {overview.canQuery ? <Exports names={new Map(overview.databases.map((db) => [db.id, db.name]))} /> : null}
     </div>
   );
@@ -258,7 +260,7 @@ function Tables({ database }: { database: Database }) {
   return (
     <>
       <Section title="Tables" description="In the chosen database, as your access shows them."
-        actions={<>{database.myAccess === 'write' ? <LoadButton databaseId={database.id} databaseName={database.name} /> : null}{database.myAccess !== null ? <ExportButton databaseId={database.id} /> : null}</>}>
+        actions={<>{database.myAccess === 'write' ? <><LoadButton databaseId={database.id} databaseName={database.name} /><StreamButton databaseId={database.id} databaseName={database.name} /></> : null}{database.myAccess !== null ? <ExportButton databaseId={database.id} /> : null}</>}>
         <QueryView query={read} what="the tables" isEmpty={(d) => d.tables.length === 0}
           empty={<EmptyNote>No tables yet. Load a file, or make one with create table.</EmptyNote>}>
           {(d) => (

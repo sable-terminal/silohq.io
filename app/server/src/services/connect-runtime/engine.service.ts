@@ -3,7 +3,7 @@
 // per-connection rate limits. Nothing here knows a provider; a protocol engine knows its
 // protocol and nothing above it.
 
-import type { EgressResponse, PreparedRequest, sendSftpRequest } from '../../contracts/credential/connectionCredential.contract.ts';
+import type { EgressResponse, PreparedRequest, sendKafkaRequest, sendSftpRequest } from '../../contracts/credential/connectionCredential.contract.ts';
 import type { z } from 'zod';
 import { SFTP_HOST_KEY_PARAMETER, type ErrorMeaning, type FieldType, type Manifest, type ManifestField, type ManifestObject } from '../../contracts/connect/manifest.contract.ts';
 import type { PushdownSplit, StepAggregate, StepFilter, StepSort } from '../../contracts/connect/step.contract.ts';
@@ -53,6 +53,11 @@ export interface ReadContext {
    * which runs the session, and for a file share through the Silo Agent on its host.
    */
   files(operation: z.input<typeof sendSftpRequest.body>['operation']): Promise<z.output<typeof sendSftpRequest.response>>;
+  /**
+   * Kafka (ENG-688, D-1): a topic's offsets or messages, through the credential service, which holds the login and
+   * connects to the brokers itself. Set where a read may reach a Kafka connection.
+   */
+  kafka?: ((operation: z.input<typeof sendKafkaRequest.body>['operation']) => Promise<z.output<typeof sendKafkaRequest.response>>) | undefined;
   /** Asks the OAuth engine to refresh the connection's token, under its lock. */
   refresh(): Promise<void>;
   agent: AgentChannel;

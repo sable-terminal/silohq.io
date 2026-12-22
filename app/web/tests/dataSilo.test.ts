@@ -8,7 +8,11 @@ import { createConnection } from 'node:net';
 import { after, before, describe, test } from 'node:test';
 import type { Browser, Page } from 'playwright-core';
 import { createDataSiloEngine, type DataSiloEngine } from '../../server/src/infra/doris.infra.ts';
+import { createRequire } from 'node:module';
+import { changeConnectionStatus, createConnection as createSourceConnection } from '../../server/src/contracts/connect-registry/connection.contract.ts';
+import { createConnector, createManifestVersion } from '../../server/src/contracts/connect-registry/connector.contract.ts';
 import { createAskService } from '../../server/src/routes/ask/index.route.ts';
+import { createConnectRuntimeService } from '../../server/src/routes/connect-runtime/index.route.ts';
 import { createGatewayService } from '../../server/src/routes/gateway/index.route.ts';
 import { createSiloesCaptureService } from '../../server/src/routes/siloes-capture/index.route.ts';
 import { createWarehouseAccessService } from '../../server/src/routes/warehouse-access/index.route.ts';
@@ -17,7 +21,7 @@ import { ensureOrganisationAccess, removeOrganisationAccess } from '../../server
 import { createDatabase, createVault, dropDatabase } from '../../server/src/services/warehouse-schema/generator/doris.generator.ts';
 import { unavailableEngine } from '../../server/src/services/workspace/queryEngine.service.ts';
 import { inTx, uuidv7 } from '../../server/tests/db/harness.helper.ts';
-import { createConnectCell, type ConnectCell } from '../../server/tests/services/connect.helper.ts';
+import { createConnectCell, doc, type ConnectCell } from '../../server/tests/services/connect.helper.ts';
 import { createMemoryStore } from '../../server/tests/services/memoryStore.helper.ts';
 import { buildExport, gatewayAt, launch, open, shot, signIn, skip } from './browser.helper.ts';
 
@@ -34,6 +38,14 @@ const DATA_SILO = {
 
 const reachable = await new Promise<boolean>((resolve) => {
   const socket = createConnection({ host: HOST, port: PORT }, () => { socket.end(); resolve(true); });
+  socket.on('error', () => resolve(false));
+  socket.setTimeout(1_500, () => { socket.destroy(); resolve(false); });
+});
+
+// ENG-688 (D-1): a Kafka broker for the stream (npm run streams:up); its test is skipped without one.
+const BROKER = process.env['KAFKA_TEST_BROKER'] ?? '127.0.0.1:59092';
+const kafkaUp = await new Promise<boolean>((resolve) => {
+  const socket = createConnection({ host: BROKER.split(':')[0]!, port: Number(BROKER.split(':')[1]) }, () => { socket.end(); resolve(true); });
   socket.on('error', () => resolve(false));
   socket.setTimeout(1_500, () => { socket.destroy(); resolve(false); });
 });
@@ -58,6 +70,9 @@ describe('the Data Silo\'s SQL page in a browser (ENG-687)', { skip: skip || (re
       { SILOES_POSTGRES_PRICE_PER_GIB_MONTH: '0.20', SILOES_STORAGE_PRICE_PER_GIB_MONTH: '0.02', ...DATA_SILO });
     await cell.start(createWorkspaceService(), 'workspace', 'test_app');
     await cell.start(createAskService({ engine: unavailableEngine, webSearch: { search: async () => [] } }), 'ask', 'test_app');
+    // ENG-688 (D-1): a stream reads its topic through connect-runtime and the credential service: started first, so
+    // warehouse-access knows where it is.
+    await cell.start(createConnectRuntimeService({}), 'connect-runtime', 'test_app');
     // ENG-688: uploads wait in object storage until loaded (in memory here); loads go to the engine's HTTP port.
     await cell.start(createWarehouseAccessService({ schedule: false, store: createMemoryStore(), filesBucket: 'silo-test-files' }), 'warehouse-access', 'test_app',
       { ...DATA_SILO, DATA_SILO_HTTP_PORT: process.env['DATA_SILO_TEST_HTTP_PORT'] ?? '58030', DATA_SILO_LOAD_REDIRECT: 'public' });
@@ -227,6 +242,84 @@ describe('the Data Silo\'s SQL page in a browser (ENG-687)', { skip: skip || (re
     await shot(page, 'data-silo-function');
     assert.deepEqual(problems, []);
   });
+
+  test('a Kafka topic streamed into a new table from the page: its rows land, and it is stopped from the page (ENG-688, D-1)',
+    { skip: kafkaUp ? false : `no Kafka broker on ${BROKER} (npm run streams:up)` }, async () => {
+      // A plant's readings on a topic, as its systems send them; kafkajs is the server's.
+      type Client = {
+        admin(): { connect(): Promise<void>; disconnect(): Promise<void>; createTopics(o: unknown): Promise<boolean>; deleteTopics(o: unknown): Promise<void> };
+        producer(): { connect(): Promise<void>; disconnect(): Promise<void>; send(o: unknown): Promise<unknown> };
+      };
+      const { Kafka, logLevel } = createRequire(new URL('../../server/package.json', import.meta.url))('kafkajs') as {
+        Kafka: new (options: Record<string, unknown>) => Client; logLevel: { NOTHING: number };
+      };
+      const topic = `silo_web_${Date.now().toString(36)}`;
+      const kafka = new Kafka({ clientId: 'silo-test', brokers: [BROKER], logLevel: logLevel.NOTHING });
+      const admin = kafka.admin();
+      await admin.connect();
+      await admin.createTopics({ topics: [{ topic, numPartitions: 1 }], waitForLeaders: true });
+      const producer = kafka.producer();
+      await producer.connect();
+      await producer.send({ topic, messages: [{ s: 't1', c: 20.5 }, { s: 't2', c: 21.25 }, { s: 't3', c: 19 }].map((v) => ({ key: v.s, value: JSON.stringify(v) })) });
+      await producer.disconnect();
+      try {
+        // The organisation's Kafka connection, made as any connection is.
+        const root = await cell.signIn('root@acme.example');
+        const api = cell.client('gateway');
+        const keyed = () => ({ ...cell.as(root), idempotencyKey: uuidv7() });
+        const connector = await api.call(createConnector, { body: { slug: `plant-${uuidv7().slice(-12)}`, name: 'Plant events', provider: 'Example', sourceRoute: 'visual' } }, keyed());
+        await api.call(createManifestVersion, { params: { connectorId: connector.id }, body: { document: doc({
+          schemaVersion: '1', identity: { name: 'Plant events', provider: 'Example', version: '1.0.0' },
+          transport: { viaAgent: false }, protocol: { kind: 'kafka', brokers: [BROKER], tls: false, sasl: 'none' }, auth: { strategy: 'none' },
+          objects: [{
+            name: 'readings', label: 'Sensor readings', identifier: ['sensor'],
+            fields: [{ name: 'sensor', type: 'string' }, { name: 'celsius', type: 'number' }],
+            source: { kind: 'kafka', topic, payload: 'json', decode: { jsonata: '{ "sensor": value.s, "celsius": value.c }' } },
+          }],
+        }) } }, keyed());
+        let connection = await api.call(createSourceConnection, { body: { connectorId: connector.id, name: 'Plant events', owningScopeId: cell.scopes['engineering']! } }, keyed());
+        for (const move of ['probe', 'confirm', 'activate'] as const) {
+          if (move === 'confirm') await cell.passConformance(connection.id);
+          connection = await api.call(changeConnectionStatus, { params: { connectionId: connection.id }, body: { move, version: connection.version } }, cell.as(root));
+        }
+
+        // Back on the page, as from making the connection: the connections are read afresh.
+        await page.reload();
+        const tables = page.getByRole('region', { name: 'Tables' }).or(page.locator('section', { has: page.getByRole('heading', { name: 'Tables' }) }));
+        await tables.getByRole('button', { name: 'Stream from Kafka' }).click();
+        let dialog = page.getByRole('dialog', { name: 'Stream from Kafka into sales' });
+        await dialog.getByLabel('Kafka connection').selectOption({ label: 'Plant events' });
+        await dialog.getByRole('button', { name: 'Find its topics' }).click();
+        // Its only topic is read at once: what it holds and its latest records.
+        await dialog.getByRole('table', { name: 'Latest records' }).getByRole('cell', { name: '21.25' }).waitFor();
+        await dialog.getByText('3 messages held in 1 partition.', { exact: false }).waitFor();
+        assert.equal(await dialog.getByLabel('New table\'s name').inputValue(), 'readings');
+        await shot(page, 'data-silo-stream-preview');
+        await dialog.getByRole('button', { name: 'Start the stream' }).click();
+        dialog = page.getByRole('dialog', { name: 'Streaming into readings' });
+        await dialog.getByText('The stream is running.', { exact: false }).waitFor();
+        await dialog.getByRole('button', { name: 'Done' }).click();
+
+        // Its rows land, and Streams says so.
+        const streams = page.getByRole('table', { name: 'Streams' });
+        await streams.getByText('Running', { exact: true }).waitFor();
+        await streams.getByRole('button', { name: 'Open' }).first().click();
+        dialog = page.getByRole('dialog', { name: 'Stream into sales.readings' });
+        await dialog.getByText('3 rows loaded in 1 batch.', { exact: false }).waitFor({ timeout: 60_000 });
+        const rows = (await engine.admin.run({ text: 'select sensor, celsius from acme_sales.readings order by sensor', values: [] })).rows;
+        assert.deepEqual(rows.map((r) => [r['sensor'], Number(r['celsius'])]), [['t1', 20.5], ['t2', 21.25], ['t3', 19]]);
+        await shot(page, 'data-silo-stream');
+        await dialog.getByRole('button', { name: 'Stop the stream' }).click();
+        await page.getByRole('dialog', { name: 'Stop the stream into readings?' }).getByRole('button', { name: 'Stop it' }).click();
+        await page.getByText('Stopped', { exact: true }).first().waitFor();
+        await dialog.getByRole('button', { name: 'Done' }).click();
+        await streams.getByText('Stopped', { exact: true }).waitFor();
+        assert.deepEqual(problems, []);
+      } finally {
+        await admin.deleteTopics({ topics: [topic] }).catch(() => undefined);
+        await admin.disconnect();
+      }
+    });
 
   test('a database exported from the page while the compute allowance is used up, and its files downloaded, checked (ENG-703)', async () => {
     // As metering records it: the starting three hours used. Statements stop; exporting does not.

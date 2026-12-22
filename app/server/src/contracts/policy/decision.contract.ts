@@ -146,8 +146,9 @@ export const resolveAccess = defineContract({
     markings: ids.default([]),
     purposeSessionIds: purposeSessionIds.optional(),
     /**
-     * Recognition only (decision 2026-11-14): the decision for this member, who is not present,
-     * for a Lens's coverage at share. No session; clearances count, purpose sessions cannot.
+     * The decision for this member, who is not present. No session; clearances count, purpose sessions cannot.
+     * Recognition (decision 2026-11-14), for a Lens's coverage at share; warehouse-access (ENG-688, D-1), for a
+     * Data Silo stream's owner before each batch, as their access is now. Refused to every other caller.
      */
     asMembershipId: z.uuid().optional(),
   }),

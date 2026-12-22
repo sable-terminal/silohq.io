@@ -931,8 +931,7 @@ network egress limited to approved storage, and the engine's endpoint allow-list
 - "Your loads" lists each load with its outcome.
 
 **Not yet:**
-- **Kafka (continuous loads):** this needs a broker in the test environment, and an image download Tommy has
-  to agree to given the Mac's free disk.
+- **Kafka (continuous loads):** built the same day as streams (D-1); see "Streams from Kafka" below.
 - **A file from Files** is loaded by the API but not yet offered on the page, and not yet tested end to end.
 - **Files over 48 MiB** go through a bucket: an upload larger than one request is not built.
 
@@ -960,6 +959,61 @@ network egress limited to approved storage, and the engine's endpoint allow-list
     passing.
 - **Rule, reader and architecture tests** after the last changes: 44 of 44.
 
+
+#### Streams from Kafka, built 22 December 2026 (ENG-688, D-1)
+
+Tommy decided (D-1 B): Silo reads the topic. The engine's own Kafka loader (Routine Load) is not used: it would reach
+customers' brokers from the engine and hold their login there.
+
+- **Kafka in connect-runtime:** a Kafka connection is a manifest like any other, read from the cell (never through the
+  agent):
+  - the protocol names the brokers, whether they speak TLS (yes by default), and how the login is sent (SASL PLAIN or
+    SCRAM, or none);
+  - each topic is an object: its messages decoded with JSONata from `{ key, value, partition, offset, timestamp }`, the
+    value parsed as JSON or kept as text;
+  - a read for a question (Ask, a pipeline) gets each partition's latest messages, more than a step may read refused.
+- **Only the credential service connects** (`sendKafkaRequest`), through kafkajs 2.2.4, so the login never leaves it:
+  - every broker socket, including those of the brokers a broker names, goes through the cell's egress rules: a public
+    address, or a private one only inside the organisation's private link;
+  - Confluent's client (librdkafka) was not used: it opens its own sockets, which the egress rules could not check;
+  - nothing is committed to the brokers: Silo keeps the offsets.
+- **A stream** loads one topic into one table of the organisation's own databases. It is made by a person who may write
+  the database and read the connection, which must not be marked:
+  - into a new table made from the topic's fields (with the columns that identify a row, D-13, if chosen), or into
+    one that exists, matched to its columns by name;
+  - from the topic's first message, or from the messages that arrive after it is made;
+  - one stream fills a table at a time.
+- **Each batch** (up to 5,000 messages or 2 MiB, every 10 seconds, sooner while more are waiting):
+  - its range is recorded before it is loaded, with the label its load carries. The engine takes a label once, so a
+    batch tried again after a failure or a restart reads the same messages and lands at most once (tested by
+    reopening a batch the engine had taken);
+  - it is loaded as the owner's own engine user, strict, whole or not at all, within the share of rows the owner
+    allowed to be rejected. Messages that do not decode count against that share;
+  - before it, as for any load, Silo checks that the owner is still active and may write the table and read the
+    connection. The owner's access to the connection is decided as it is now, without a session: the policy service
+    now lets warehouse-access ask for a member who is not present, as only recognition could before;
+  - its time counts against the compute allowance (D-16). While the allowance is used the stream pauses, and runs
+    again by itself once there is compute;
+  - a date and time with a zone is written in UTC, to the microsecond.
+- **When a batch cannot be loaded:** the stream pauses, says why (by each message's place in the topic, or the engine's
+  words) and tells its owner. Its owner, or someone with data_silo.manage, tries the batch again (allowing a share of
+  rows to be left out, if they choose) or goes on past it, its messages then counted as passed over.
+  - Brokers that cannot be reached are tried again a minute later, with the problem shown on the stream.
+  - Messages the topic's retention removed before Silo read them are counted and shown, never passed over in silence.
+- **On the page:** "Stream from Kafka" on a database's tables, beside "Load a file". It finds the connection's topics,
+  shows what the chosen one holds and its latest records, then the table and its columns, where to start and what to do
+  with rows that do not fit. "Streams" lists each stream with its state, rows and last batch. Opening one shows its
+  batches, and pauses, resumes or stops it.
+- **Tests:**
+  - the mediator against a real broker (`kafka.test.ts`, 6 of 6): offsets, reading from offsets and before an end,
+    expired offsets said, a private address refused; the engine's latest-messages read, its bound and a bad message;
+  - streams on the engine with the stores and a real broker (`dataSiloStream.test.ts`, 7 of 7): preview; a stream from
+    the first message into a new table, values exact and both partitions read; one from now on into a table that
+    exists; one stream a table; a stopped stream loads nothing; a message that is not JSON pauses the stream, its owner
+    told, resumed allowing a share and then past a batch; a reopened batch lands once; the compute allowance pauses and
+    resumes it; read access, connection access and who sees which streams;
+  - in the browser (`app/web/tests/dataSilo.test.ts`, 5 of 5): a stream made from the page, its rows checked in the
+    engine, then stopped from the page.
 
 #### 13.3 Materialised views, 22 December 2026 (ENG-689)
 
@@ -1479,7 +1533,7 @@ own tools connect, is decision D-19.
 Each row's *Doris 4.x* column states what Doris's documentation says, corrected where the running
 instance disagreed. *Silo's part* is what Silo builds for the row. A row probed on 20 December has
 worked once by hand on the trial instance. It is *tested* only once an automated test runs it
-against a real instance. Tested so far: row 13 but Kafka (ENG-679, ENG-688), and parts of rows 4, 5, 6, 18 and 22
+against a real instance. Tested so far: row 13, Kafka included (ENG-679, ENG-688), and parts of rows 4, 5, 6, 18 and 22
 through the SQL page (ENG-687).
 
 | # | Snowflake capability | Doris 4.x | Silo's part | Tested |
@@ -1496,7 +1550,7 @@ through the SQL page (ENG-687).
 | 10 | Streams (table change data) | Table Stream in preview only | Silo records the changes it writes (it already keeps history and change ledgers); Doris streams once GA | no |
 | 11 | Tasks | CREATE JOB scheduler (administrators only) | Silo's own schedules, for governance | not built: decision D-9 (a Cron, or a schedule of its own) |
 | 12 | Materialised views; dynamic tables | Async MVs with transparent rewrite and partition-incremental refresh; sync MVs | Made and refreshed on the SQL page, listed with their refresh | tested 22 Dec (ENG-689): refreshed on change and when asked, chosen by the planner, listed |
-| 13 | Stages, COPY INTO, Snowpipe | Stream Load, S3 and broker loads, S3 table function, Routine Load (Kafka), group commit | Import and the loaders feed it; a load screen for customers | tested: Silo's own bulk writes (ENG-679); customers' CSV, JSON and Parquet from the page and from buckets, strict, whole or not at all (ENG-688, 22 Dec). Kafka not yet |
+| 13 | Stages, COPY INTO, Snowpipe | Stream Load, S3 and broker loads, S3 table function, Routine Load (Kafka), group commit | Import and the loaders feed it; a load screen for customers | tested: Silo's own bulk writes (ENG-679); customers' CSV, JSON and Parquet from the page and from buckets, strict, whole or not at all (ENG-688, 22 Dec); Kafka streams read by Silo, each batch landing at most once (ENG-688, D-1, 22 Dec) |
 | 14 | External and Iceberg tables | Catalogs: Iceberg (REST, HMS, Glue, S3 Tables, JDBC, DLF, Hadoop), Hive, Paimon, Hudi (read), JDBC, Lance | — | no |
 | 15 | UDFs, UDTFs, stored procedures | Java UDF/UDAF/UDTF; Python UDF (4.2, needs a conda or venv environment on every backend); no stored procedures | Procedures as Silo pipelines and Actions; people's functions are decision D-15 | probed 22 Dec: functions need the engine's administrator; refused for people |
 | 16 | Row access policies | CREATE ROW POLICY (not on the system user) | Silo's policy compiled into its queries; engine policies or views for direct SQL (decision D-19) | probed 22 Dec (ENG-693): a restrictive row policy hides rows from counts too; a view granted without its table filters rows |

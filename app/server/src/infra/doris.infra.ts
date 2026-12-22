@@ -618,6 +618,11 @@ export interface DorisFileLoad {
   jsonPaths?: readonly string[] | undefined;
   /** The share of rows that may be rejected: 0 (none) to 0.5. */
   maxRejectedShare: number;
+  /**
+   * The load's label, where the caller keeps one (a stream's batch, ENG-688): the engine takes a label once, so the same
+   * load sent again after a failure lands at most once. Otherwise one is made for the load.
+   */
+  label?: string | undefined;
   body: LoadBody;
 }
 
@@ -666,6 +671,7 @@ async function rejectedReasons(errorUrl: string, backend: URL, auth: string, ca:
  */
 export async function fileLoad(options: DorisAdapterOptions, request: DorisFileLoad): Promise<DorisFileLoadOutcome> {
   if (!LOAD_NAME.test(request.database) || !LOAD_NAME.test(request.table) || request.columns.some((c) => !SOURCE_NAME.test(c))
+    || (request.label !== undefined && !/^silo_[A-Za-z0-9_]{1,100}$/.test(request.label))
     || request.jsonPaths?.some((p) => !SOURCE_NAME.test(p)) === true) {
     throw new AppError('validation', 'a Data Silo load names a table or column the load cannot carry', { code: 'data_silo.load_name' });
   }
@@ -679,7 +685,7 @@ export async function fileLoad(options: DorisAdapterOptions, request: DorisFileL
   const auth = `Basic ${Buffer.from(`${options.user}:${options.password}`).toString('base64')}`;
   const headers: Record<string, string> = {
     authorization: auth,
-    label: `silo_${randomBytes(16).toString('hex')}`,
+    label: request.label ?? `silo_${randomBytes(16).toString('hex')}`,
     strict_mode: 'true',
     max_filter_ratio: String(share),
     timeout: String(LOAD_TIMEOUT_S),

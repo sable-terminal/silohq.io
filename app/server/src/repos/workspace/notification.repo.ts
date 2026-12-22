@@ -47,15 +47,15 @@ export const notificationRepo = {
          finding_id, simulation_run_id, operator_access_session_id, receipt_id, action_event_subscription_id, object_view_layout_id,
          ontology_element_id, kind, channel, delivered_at, acknowledge_due_at, pipeline_run_id, support_ticket_message_id, support_ticket_id,
          use_case_question_id, background_job_id, pipeline_update_id, pipeline_join_link_id, storage_allowance_warning_id,
-         compute_allowance_warning_id, data_silo_view_id)
-       values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $22, $23, $24, $25, $26)
+         compute_allowance_warning_id, data_silo_view_id, data_silo_stream_batch_id)
+       values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $22, $23, $24, $25, $26, $27)
        on conflict do nothing returning ${notificationTable.select}`,
       [row.id, row.organisationId, row.recipientMembershipId, row.automationRunActionId ?? null, row.approvalChainId ?? null,
         row.findingId ?? null, row.simulationRunId ?? null, row.operatorAccessSessionId ?? null, row.receiptId ?? null,
         row.actionEventSubscriptionId ?? null, row.objectViewLayoutId ?? null, row.ontologyElementId ?? null, row.kind, row.channel ?? 'in_app',
         row.deliveredAt ?? null, row.acknowledgeDueAt ?? null, row.pipelineRunId ?? null, row.supportTicketMessageId ?? null, row.supportTicketId ?? null,
         row.useCaseQuestionId ?? null, row.backgroundJobId ?? null, row.pipelineUpdateId ?? null, row.pipelineJoinLinkId ?? null,
-        row.storageAllowanceWarningId ?? null, row.computeAllowanceWarningId ?? null, row.dataSiloViewId ?? null]);
+        row.storageAllowanceWarningId ?? null, row.computeAllowanceWarningId ?? null, row.dataSiloViewId ?? null, row.dataSiloStreamBatchId ?? null]);
     if (inserted.rows[0]) return { notification: inserted.rows[0] as Notification, created: true };
     const { rows } = await db.query(
       `select ${notificationTable.select} from workspace.notifications
@@ -69,12 +69,14 @@ export const notificationRepo = {
          and background_job_id is not distinct from $17 and pipeline_update_id is not distinct from $18
          and pipeline_join_link_id is not distinct from $19 and storage_allowance_warning_id is not distinct from $20
          and compute_allowance_warning_id is not distinct from $21 and data_silo_view_id is not distinct from $22
+         and data_silo_stream_batch_id is not distinct from $23
        order by created_at desc limit 1`,
       [row.organisationId, row.recipientMembershipId, row.kind, row.channel ?? 'in_app', row.automationRunActionId ?? null,
         row.approvalChainId ?? null, row.findingId ?? null, row.simulationRunId ?? null, row.operatorAccessSessionId ?? null,
         row.receiptId ?? null, row.actionEventSubscriptionId ?? null, row.objectViewLayoutId ?? null, row.ontologyElementId ?? null, row.pipelineRunId ?? null,
         row.supportTicketMessageId ?? null, row.useCaseQuestionId ?? null, row.backgroundJobId ?? null, row.pipelineUpdateId ?? null,
-        row.pipelineJoinLinkId ?? null, row.storageAllowanceWarningId ?? null, row.computeAllowanceWarningId ?? null, row.dataSiloViewId ?? null]);
+        row.pipelineJoinLinkId ?? null, row.storageAllowanceWarningId ?? null, row.computeAllowanceWarningId ?? null, row.dataSiloViewId ?? null,
+        row.dataSiloStreamBatchId ?? null]);
     return { notification: rows[0] as Notification, created: false };
   },
 

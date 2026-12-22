@@ -4,6 +4,7 @@
 // the manifest names, and returns the response. Connection parameters are not credentials:
 // they are public data on the connection row.
 
+import { recordValue } from '../../utils/recordValue.util.ts';
 import { z } from 'zod';
 import { defineContract } from '../endpoint.contract.ts';
 
@@ -225,4 +226,54 @@ export const sendSftpRequest = defineContract({
     z.object({ kind: z.literal('commit'), size: z.int().min(0) }),
   ]),
   maxBodyBytes: 72 * 1024 * 1024,
+});
+
+/**
+ * Kafka (ENG-688; Tommy, 22 December 2026, D-1): the credential service, which holds the login, connects to the
+ * connection's brokers itself, every socket under the cell's egress rules (the brokers a broker names included), reads,
+ * and disconnects; the login never leaves it. offsets: each partition's first and next offset. fetch: messages from the
+ * offsets given, before the offsets in until where one is given (a range read again exactly), at most maxMessages and
+ * maxBytes of values, waiting at most waitMs for them; and the offsets to read from next. An offset the topic no longer
+ * holds (its retention removed it) is read from the partition's first instead, and said in expired. Silo keeps the
+ * offsets itself: nothing is committed to the brokers. A message's bytes are record values.
+ */
+export const KAFKA_MAX_MESSAGES = 10_000;
+/** A fetch's values, at most: as base64 in JSON, within a service reply's 8 MiB. */
+export const KAFKA_MAX_FETCH_BYTES = 4 * 1024 * 1024;
+const kafkaTopic = z.string().regex(/^[A-Za-z0-9._-]{1,249}$/);
+const kafkaOffset = z.string().regex(/^\d{1,19}$/);
+export const sendKafkaRequest = defineContract({
+  service: 'credential', name: 'sendKafkaRequest', method: 'POST', path: '/v1/kafka-requests',
+  callers: ['connect-runtime'],
+  context: 'organisation', idempotency: 'none',
+  timeoutMs: 120_000,
+  body: z.strictObject({
+    connectionId: z.uuid(),
+    reason: z.enum(['connect', 'query', 'probe']),
+    operation: z.discriminatedUnion('kind', [
+      z.strictObject({ kind: z.literal('offsets'), topic: kafkaTopic }),
+      z.strictObject({
+        kind: z.literal('fetch'), topic: kafkaTopic,
+        from: z.array(z.strictObject({ partition: z.int().min(0).max(100_000), offset: kafkaOffset })).min(1).max(1_000),
+        until: z.array(z.strictObject({ partition: z.int().min(0).max(100_000), offset: kafkaOffset })).max(1_000).optional(),
+        maxMessages: z.int().min(1).max(KAFKA_MAX_MESSAGES),
+        maxBytes: z.int().min(1).max(KAFKA_MAX_FETCH_BYTES),
+        waitMs: z.int().min(0).max(30_000).default(2_000),
+      }),
+    ]),
+  }),
+  response: z.discriminatedUnion('kind', [
+    z.object({ kind: z.literal('offsets'), partitions: z.array(z.object({ partition: z.int(), low: kafkaOffset, high: kafkaOffset })) }),
+    z.object({
+      kind: z.literal('fetch'),
+      messages: z.array(z.object({
+        partition: z.int(), offset: kafkaOffset, timestamp: z.string(),
+        key: recordValue(z.string().nullable()), valueBase64: recordValue(z.string().nullable()),
+      })),
+      next: z.array(z.object({ partition: z.int(), offset: kafkaOffset })),
+      /** Partitions read from their first offset because the one asked for had gone: from it, up to low. */
+      expired: z.array(z.object({ partition: z.int(), from: kafkaOffset, low: kafkaOffset })),
+    }),
+  ]),
+  maxBodyBytes: 256 * 1024,
 });

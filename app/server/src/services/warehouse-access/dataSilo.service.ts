@@ -57,7 +57,7 @@ export const RESULT_BYTES = 8 * 1024 * 1024;
 /** How long a result is kept, and a statement's record. */
 const RESULT_KEPT_MS = 24 * 60 * 60 * 1000;
 
-const MANAGE = 'data_silo.manage';
+export const MANAGE = 'data_silo.manage';
 
 // ----------------------------------------------------------------------------- names
 
@@ -110,7 +110,7 @@ export function person(ctx: Context): string {
   return ctx.request.membershipId;
 }
 
-async function holds(deps: Pick<AccessDeps, 'services'>, ctx: Context, permission: string): Promise<boolean> {
+export async function holds(deps: Pick<AccessDeps, 'services'>, ctx: Context, permission: string): Promise<boolean> {
   const answer = await deps.services.call(authorise, { body: { permission } }, { request: ctx.request, correlationId: ctx.correlationId });
   return answer.decision === 'allow';
 }

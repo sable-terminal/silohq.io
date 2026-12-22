@@ -49,6 +49,8 @@ const STRATEGIES: Readonly<Record<Manifest['protocol']['kind'], readonly AuthStr
   opc_ua: ['none', 'username_password'],
   // D327: the system's own sign-in, a username and a password sealed to the agent and typed there; or none.
   browser: ['none', 'username_password'],
+  // D-1: the broker's SASL login (PLAIN or SCRAM), opened by the credential service, which runs the Kafka client; or none.
+  kafka: ['none', 'username_password'],
 };
 
 export function protocolIssues(manifest: Manifest): ProtocolIssue[] {

@@ -72,9 +72,14 @@ function needStore(deps: AccessDeps): NonNullable<AccessDeps['store']> {
 /** A marking on what is loaded could not be kept in the organisation's databases: refused, saying so. */
 const marked = () => new AppError('forbidden', 'marked data cannot be loaded into your own databases: its marking could not be kept there', { code: 'data_silo.load_marked' });
 
-/** The connection, as the person may read it, unmarked. */
-async function mayReadConnection(deps: AccessDeps, ctx: Context, connectionId: string): Promise<void> {
-  const answer = await deps.services.call(resolveAccess, { body: { connections: [connectionId] } }, { request: ctx.request, correlationId: ctx.correlationId });
+/**
+ * The connection, as the person may read it, unmarked. absent: for a person who is not here (a stream's owner, before
+ * each batch), decided as their access is now without a session (ENG-688, D-1).
+ */
+export async function mayReadConnection(deps: AccessDeps, ctx: Context, connectionId: string, absent = false): Promise<void> {
+  const answer = await deps.services.call(resolveAccess, {
+    body: { connections: [connectionId], ...(absent ? { asMembershipId: ctx.request.membershipId! } : {}) },
+  }, { request: absent ? { organisationId: ctx.request.organisationId! } : ctx.request, correlationId: ctx.correlationId });
   const access = answer.decision === 'allow' ? answer.connections.find((c) => c.id === connectionId)?.access ?? 'none' : 'none';
   if (access === 'none') throw new AppError('not_found', 'no such connection, or you have not been given access to it', { code: 'data_silo.load_connection' });
   const markings = await inTransaction(deps.databases.pool('control'), ctx.request, (db) => resourceMarkingRepo.markingsFor(db, 'connection', [connectionId]), { readOnly: true });
@@ -269,7 +274,7 @@ export async function previewLoad(deps: AccessDeps, ctx: Context, source: LoadSo
 // ----------------------------------------------------------------------------- starting a load
 
 /** The organisation's database the person may write, and its table's columns as their own engine user sees them. */
-async function writable(deps: AccessDeps, ctx: Context, membershipId: string, databaseId: string) {
+export async function writable(deps: AccessDeps, ctx: Context, membershipId: string, databaseId: string) {
   return inTransaction(deps.databases.pool('control'), ctx.request, async (db) => {
     const project = mustBeAvailable(deps, await warehouseProjectRepo.findByOrganisationId(db, ctx.request.organisationId!));
     const database = await dataSiloDatabaseRepo.findById(db, databaseId);

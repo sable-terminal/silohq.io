@@ -5,6 +5,7 @@ import type {
   previewDataSiloLoad, readDataSilo, readDataSiloDatabase, readDataSiloLoad, readDataSiloStatement, revokeDataSiloAccess, runDataSiloStatement, startDataSiloLoad,
   cancelDataSiloExport, downloadDataSiloExport, listDataSiloExports, readDataSiloExport, setDataSiloOwnGroup, startDataSiloExport,
   createDataSiloFunction, removeDataSiloFunction, checkDataSiloCronStatement, runDataSiloCronStatement, readDataSiloCronStatement, reportDataSiloCronStatement,
+  previewDataSiloStream, createDataSiloStream, listDataSiloStreams, readDataSiloStream, pauseDataSiloStream, resumeDataSiloStream, stopDataSiloStream,
 } from '../../contracts/warehouse/dataSilo.contract.ts';
 import type { RouteHandlers } from '../../infra/http.infra.ts';
 import type { AccessDeps } from '../../services/warehouse-access/access.service.ts';
@@ -14,6 +15,7 @@ import * as exports from '../../services/warehouse-access/dataSiloExport.service
 import * as groups from '../../services/warehouse-access/dataSiloGroups.service.ts';
 import * as functions from '../../services/warehouse-access/dataSiloFunctions.service.ts';
 import * as cron from '../../services/warehouse-access/dataSiloCron.service.ts';
+import * as streams from '../../services/warehouse-access/dataSiloStream.service.ts';
 
 export function dataSiloController(deps: AccessDeps): {
   readDataSilo: RouteHandlers<typeof readDataSilo>;
@@ -38,6 +40,13 @@ export function dataSiloController(deps: AccessDeps): {
   downloadDataSiloExport: RouteHandlers<typeof downloadDataSiloExport>;
   setDataSiloOwnGroup: RouteHandlers<typeof setDataSiloOwnGroup>;
   createDataSiloFunction: RouteHandlers<typeof createDataSiloFunction>;
+  previewDataSiloStream: RouteHandlers<typeof previewDataSiloStream>;
+  createDataSiloStream: RouteHandlers<typeof createDataSiloStream>;
+  listDataSiloStreams: RouteHandlers<typeof listDataSiloStreams>;
+  readDataSiloStream: RouteHandlers<typeof readDataSiloStream>;
+  pauseDataSiloStream: RouteHandlers<typeof pauseDataSiloStream>;
+  resumeDataSiloStream: RouteHandlers<typeof resumeDataSiloStream>;
+  stopDataSiloStream: RouteHandlers<typeof stopDataSiloStream>;
   removeDataSiloFunction: RouteHandlers<typeof removeDataSiloFunction>;
   checkDataSiloCronStatement: RouteHandlers<typeof checkDataSiloCronStatement>;
   runDataSiloCronStatement: RouteHandlers<typeof runDataSiloCronStatement>;
@@ -97,5 +106,18 @@ export function dataSiloController(deps: AccessDeps): {
     runDataSiloCronStatement: { handle: (input, ctx) => cron.runCronStatement(deps, ctx, input.body) },
     readDataSiloCronStatement: { handle: (input, ctx) => cron.readCronStatement(deps, ctx, input.params.statementId) },
     reportDataSiloCronStatement: { handle: (input, ctx) => cron.reportCronStatement(deps, ctx, { statementId: input.params.statementId, ...input.body }) },
+    // ENG-688 (D-1): Kafka topics streamed into the organisation's own tables, read by Silo.
+    previewDataSiloStream: { handle: (input, ctx) => streams.previewStream(deps, ctx, input.body) },
+    createDataSiloStream: {
+      handle: (input, ctx) => streams.createStream(deps, ctx, input.body),
+      resultRef: (out) => out.id,
+      // A retried create never makes a second stream: it answers with the one the first made, as it stands now.
+      replay: (ref, ctx) => streams.readStream(deps, ctx, ref!),
+    },
+    listDataSiloStreams: { handle: (input, ctx) => streams.listStreams(deps, ctx, input.query.limit) },
+    readDataSiloStream: { handle: (input, ctx) => streams.readStream(deps, ctx, input.params.streamId) },
+    pauseDataSiloStream: { handle: (input, ctx) => streams.pauseStream(deps, ctx, input.params.streamId) },
+    resumeDataSiloStream: { handle: (input, ctx) => streams.resumeStream(deps, ctx, input.params.streamId, input.body) },
+    stopDataSiloStream: { handle: (input, ctx) => streams.stopStream(deps, ctx, input.params.streamId) },
   };
 }

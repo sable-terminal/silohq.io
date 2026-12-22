@@ -26,7 +26,8 @@
 import { lookup as dnsLookup, type LookupAddress } from 'node:dns';
 import http from 'node:http';
 import https from 'node:https';
-import { BlockList, connect as netConnect, isIP, type LookupFunction, type Socket } from 'node:net';
+import { BlockList, connect as netConnect, isIP, Socket, type LookupFunction } from 'node:net';
+import { connect as tlsConnect } from 'node:tls';
 import type { ConnectConfig } from '../config/connect.config.ts';
 import type * as oidc from 'openid-client';
 import { AppError } from '../utils/errors.util.ts';
@@ -205,12 +206,43 @@ export function oidcFetch(egress: Egress): oidc.CustomFetch {
 export interface TcpEgress {
   /** A TCP socket to a customer system, connected under the egress's address rules. */
   connect(request: { host: string; port: number; timeoutMs?: number | undefined; privateLinks?: readonly string[] | undefined }): Promise<Socket>;
+  /**
+   * Kafka (ENG-688, D-1): sockets as kafkajs asks for them, one per broker it reaches (the brokers a broker names
+   * included), each under the same address rules, checked in the socket's own lookup; TLS where the client asks for it.
+   */
+  kafkaSockets(privateLinks: readonly string[] | undefined): (request: { host: string; port: number; ssl?: unknown; onConnect: () => void }) => Socket;
 }
 
 /** TCP for SSH (SFTP): the same address rules as HTTPS, the address checked in the socket's own lookup. */
 export function createTcpEgress(config: Pick<ConnectConfig, 'egressAllowPrivate' | 'egressTimeoutMs' | 'cellNetworks'>): TcpEgress {
   const cellNetworks = (config.cellNetworks ?? []).map((text) => parseCidr(text)!);
+  /** A lookup that offers only the addresses the rules allow. */
+  const guarded = (links: readonly Cidr[]): LookupFunction => (hostname, options, callback) => {
+    dnsLookup(hostname, { ...options, all: true }, (error, addresses) => {
+      if (error) return callback(error, '', 0);
+      const usable = (addresses as unknown as LookupAddress[]).filter((a) => reachable(a.address, links, cellNetworks, config.egressAllowPrivate));
+      if (usable.length === 0) return callback(new EgressRefused('private address'), '', 0);
+      if ((options as { all?: boolean }).all) return (callback as unknown as (e: null, a: LookupAddress[]) => void)(null, usable);
+      return callback(null, usable[0]!.address, usable[0]!.family);
+    });
+  };
   return {
+    kafkaSockets(privateLinks) {
+      const links = (privateLinks ?? []).map((text) => parseCidr(text)).filter((link): link is Cidr => link !== undefined && isPrivateLinkRange(link));
+      const lookup = guarded(links);
+      return ({ host, port, ssl, onConnect }) => {
+        const literal = host.replace(/^\[|\]$/g, '');
+        if (isIP(literal) !== 0 && !reachable(literal, links, cellNetworks, config.egressAllowPrivate)) {
+          // Refused before a packet is sent: the client sees the socket fail.
+          const refused = new Socket();
+          setImmediate(() => refused.destroy(new EgressRefused('private address')));
+          return refused;
+        }
+        return ssl !== undefined && ssl !== null && ssl !== false
+          ? tlsConnect({ host: literal, port, servername: isIP(literal) === 0 ? literal : undefined, lookup, ...(typeof ssl === 'object' ? ssl : {}) }, onConnect)
+          : netConnect({ host: literal, port, lookup }, onConnect);
+      };
+    },
     connect(request) {
       const links = (request.privateLinks ?? []).map((text) => parseCidr(text)).filter((link): link is Cidr => link !== undefined && isPrivateLinkRange(link));
       const literal = request.host.replace(/^\[|\]$/g, '');

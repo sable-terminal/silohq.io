@@ -14,6 +14,7 @@ import { opcUaEngine } from './opcua/opcua.protocol.ts';
 import { soapEngine } from './soap/soap.protocol.ts';
 import { sqlEngine } from './sql/sql.protocol.ts';
 import { seriesEngine } from './series/series.protocol.ts';
+import { kafkaEngine } from './kafka/kafka.protocol.ts';
 
 export const ENGINES: Readonly<Record<Manifest['protocol']['kind'], ProtocolEngine>> = {
   rest: restEngine,
@@ -33,6 +34,8 @@ export const ENGINES: Readonly<Record<Manifest['protocol']['kind'], ProtocolEngi
   series: seriesEngine,
   // D327, screen scraping: a recorded browser session the Silo Agent runs; the cell types what it reads.
   browser: browserEngine,
+  // ENG-688 (D-1): Kafka, read by the credential service, which holds the login; the cell decodes.
+  kafka: kafkaEngine,
   // HL7 v2 (D308): records arrive only in a feed's messages, received by the agent; read live, or through Capture.
   hl7v2: {
     read: async () => {

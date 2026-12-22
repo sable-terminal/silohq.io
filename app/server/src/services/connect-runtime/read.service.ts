@@ -12,7 +12,7 @@
 
 import type { KeyObject } from 'node:crypto';
 import type { EgressResponse, PreparedRequest } from '../../contracts/credential/connectionCredential.contract.ts';
-import { sendAuthorisedRequest, sendSftpRequest } from '../../contracts/credential/connectionCredential.contract.ts';
+import { sendAuthorisedRequest, sendKafkaRequest, sendSftpRequest } from '../../contracts/credential/connectionCredential.contract.ts';
 import { gateOf } from '../../contracts/conformance/conformance.contract.ts';
 import { manifestForConnection, manifestSchema, type ManifestField } from '../../contracts/connect/manifest.contract.ts';
 import { parametersOf } from '../../contracts/connect/parameters.contract.ts';
@@ -160,6 +160,10 @@ export async function readObject(deps: RuntimeDeps, caller: Caller, input: ReadI
       id: industrial.id, plugin: industrial.plugin, endpointUrl: industrial.endpointUrl, securityPolicy: industrial.securityPolicy,
       appCertificatePem: industrial.appCertificatePem, serverCertificateThumbprint: industrial.serverCertificateThumbprint,
     },
+    // ENG-688 (D-1): a topic, read by the credential service with the login it holds.
+    kafka: (operation) => deps.services.call(sendKafkaRequest, {
+      body: { connectionId: connection.id, reason: kafkaReason(input.reason), operation },
+    }, { ...options, signal: AbortSignal.any([caller.signal, timeout]) }),
     refresh: async () => {
       // A probe with wrong credentials must see the refusal, not a fresh token.
       if (invalid) throw new SourceError('auth', { reason: 'invalid_credentials_probe' });
@@ -200,6 +204,11 @@ export async function readObject(deps: RuntimeDeps, caller: Caller, input: ReadI
     rows, pushdown: split, stats: ctx.stats, fields: object.fields, connectorVersion: manifest.identity.version,
     siloId: manifest.transport.store?.siloId ?? null, fetched: ctx.fetched ?? null,
   };
+}
+
+/** A read's reason as the Kafka mediator records it. */
+function kafkaReason(reason: string): 'connect' | 'query' | 'probe' {
+  return reason === 'connect' || reason === 'probe' ? reason : 'query';
 }
 
 /** A read's reason as the SFTP mediator records it: a read-back or a mutation never reads files. */

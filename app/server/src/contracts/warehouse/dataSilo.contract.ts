@@ -394,6 +394,169 @@ export const cancelDataSiloLoad = defineContract({
   response: dataSiloLoadView,
 });
 
+// ----------------------------------------------------------------------------- streams (ENG-688, D-1)
+
+/**
+ * A stream from a Kafka topic into one of the organisation's own tables (ENG-688; Tommy, 22 December 2026, D-1: "Silo
+ * reads the topic"). Silo reads the topic through one of the organisation's Kafka connections, whose login the credential
+ * service holds, and loads it batch by batch as its owner's own engine user, each batch whole or not at all within the
+ * share of rows they allow to be rejected. The offsets are Silo's: nothing is committed to the brokers. Each batch's
+ * time counts against the compute allowance, and the stream pauses while the allowance is used and runs again once there
+ * is compute. A batch that cannot be loaded pauses it and tells its owner.
+ */
+export const STREAM_STATUSES = ['running', 'paused', 'stopped'] as const;
+export const STREAM_BATCH_STATUSES = ['loading', 'loaded', 'failed'] as const;
+const tableColumn = z.string().regex(/^[A-Za-z_][A-Za-z0-9_]{0,63}$/, 'a letter or underscore, then letters, digits and underscores');
+const topicField = z.string().regex(/^[a-z][a-z0-9_]{0,62}$/);
+
+export const dataSiloStreamBatchView = z.object({
+  sequence: z.int(),
+  status: z.enum(STREAM_BATCH_STATUSES),
+  messages: z.int(),
+  /** Null where the engine had taken the batch on an earlier attempt and did not say again how many rows. */
+  rowsLoaded: z.int().nullable(),
+  rowsRejected: z.int().nullable(),
+  /** Messages the topic's retention removed before Silo read them. */
+  messagesExpired: z.int(),
+  /** Why rows were rejected: the engine's, quoting values from the topic, or a message's place in it; kept 30 days. */
+  reasons: z.array(z.string()),
+  failureCode: z.string().nullable(),
+  failureMessage: z.string().nullable(),
+  attempts: z.int(),
+  startedAt: z.string(),
+  finishedAt: z.string().nullable(),
+});
+export type DataSiloStreamBatchView = z.infer<typeof dataSiloStreamBatchView>;
+
+export const dataSiloStreamView = z.object({
+  id: z.uuid(),
+  databaseId: z.uuid(),
+  table: z.string(),
+  newTable: z.boolean(),
+  connectionId: z.uuid(),
+  /** The connection's object that is the topic. */
+  object: z.string(),
+  /** Each table column and the topic's field that fills it. */
+  mapping: z.array(z.object({ field: z.string(), column: z.string() })),
+  key: z.array(z.string()),
+  maxRejectedPercent: z.int(),
+  startFrom: z.enum(['earliest', 'latest']),
+  everySeconds: z.int(),
+  status: z.enum(STREAM_STATUSES),
+  /** Why it is paused: by a person, by the compute allowance (it runs again once there is compute), or by a batch that failed. */
+  pausedBy: z.enum(['person', 'compute', 'failure']).nullable(),
+  /** Whether the person asking made it. */
+  mine: z.boolean(),
+  batchesLoaded: z.int(),
+  rowsLoaded: z.int(),
+  rowsRejected: z.int(),
+  messagesExpired: z.int(),
+  messagesSkipped: z.int(),
+  /** Why it paused; on one running, the last problem it met and is trying again past. */
+  failureCode: z.string().nullable(),
+  failureMessage: z.string().nullable(),
+  lastBatchAt: z.string().nullable(),
+  createdAt: z.string(),
+  stoppedAt: z.string().nullable(),
+  /** Its latest batches, newest first: on a read of one stream. */
+  batches: z.array(dataSiloStreamBatchView).optional(),
+});
+export type DataSiloStreamView = z.infer<typeof dataSiloStreamView>;
+
+export const streamPreview = z.object({
+  /** The connection's topics, each with its fields and the type a new table's column for each would have. */
+  topics: z.array(z.object({
+    object: z.string(), label: z.string(), topic: z.string(),
+    fields: z.array(z.object({ name: z.string(), type: z.enum(LOADED_COLUMN_TYPES) })),
+  })),
+  /** For the topic chosen: its partitions, the messages it holds, and its latest records (at most 10), values as text. */
+  sample: z.object({
+    partitions: z.int(),
+    messagesHeld: z.int(),
+    columns: z.array(z.string()),
+    rows: recordValue(z.array(z.array(z.string().nullable()))),
+    /** Latest messages that would be rejected, by their place in the topic. */
+    rejected: z.array(z.string()),
+  }).nullable(),
+});
+export type StreamPreview = z.infer<typeof streamPreview>;
+
+export const previewDataSiloStream = defineContract({
+  service: 'warehouse-access', name: 'previewDataSiloStream', method: 'POST', path: '/v1/data-silo/stream-previews',
+  callers: ['gateway'], context: 'organisation', idempotency: 'none',
+  timeoutMs: 120_000,
+  body: z.strictObject({ connectionId: z.uuid(), object: topicField.optional() }),
+  response: streamPreview,
+});
+
+export const createDataSiloStream = defineContract({
+  service: 'warehouse-access', name: 'createDataSiloStream', method: 'POST', path: '/v1/data-silo/streams',
+  callers: ['gateway'], context: 'organisation', idempotency: 'keyed',
+  timeoutMs: 120_000,
+  body: z.strictObject({
+    databaseId: z.uuid(),
+    connectionId: z.uuid(),
+    object: topicField,
+    /** An existing table (columns matched to the topic's fields by name), or a new one made from the topic's fields. */
+    table: z.discriminatedUnion('kind', [
+      z.strictObject({ kind: z.literal('existing'), name: z.string().min(1).max(64) }),
+      z.strictObject({ kind: z.literal('new'), name: tableColumn }),
+    ]),
+    /** Each table column and the topic's field that fills it; by default every field into the column of its name. */
+    mapping: z.array(z.strictObject({ field: topicField, column: tableColumn })).min(1).max(500).optional(),
+    /** A new table's columns that identify a row (D-13): a message whose key is there already replaces its row. */
+    key: z.array(tableColumn).min(1).max(16).optional(),
+    maxRejectedPercent: z.int().min(0).max(50).optional(),
+    /** The topic's messages from its first, or only those that arrive from now on. */
+    startFrom: z.enum(['earliest', 'latest']),
+    everySeconds: z.int().min(10).max(3_600).optional(),
+  }),
+  response: dataSiloStreamView,
+  status: 201,
+});
+
+export const listDataSiloStreams = defineContract({
+  service: 'warehouse-access', name: 'listDataSiloStreams', method: 'GET', path: '/v1/data-silo/streams',
+  callers: ['gateway'], context: 'organisation', idempotency: 'none',
+  query: z.strictObject({ limit: z.coerce.number().int().min(1).max(200).optional() }),
+  /** The person's own streams; everyone's for a person with data_silo.manage, who may pause and stop any. */
+  response: z.object({ streams: z.array(dataSiloStreamView), mayManage: z.boolean() }),
+});
+
+export const readDataSiloStream = defineContract({
+  service: 'warehouse-access', name: 'readDataSiloStream', method: 'GET', path: '/v1/data-silo/streams/:streamId',
+  callers: ['gateway'], context: 'organisation', idempotency: 'none',
+  params: z.strictObject({ streamId: z.uuid() }),
+  response: dataSiloStreamView,
+});
+
+export const pauseDataSiloStream = defineContract({
+  service: 'warehouse-access', name: 'pauseDataSiloStream', method: 'POST', path: '/v1/data-silo/streams/:streamId/pause',
+  callers: ['gateway'], context: 'organisation', idempotency: 'none',
+  params: z.strictObject({ streamId: z.uuid() }),
+  response: dataSiloStreamView,
+});
+
+export const resumeDataSiloStream = defineContract({
+  service: 'warehouse-access', name: 'resumeDataSiloStream', method: 'POST', path: '/v1/data-silo/streams/:streamId/resume',
+  callers: ['gateway'], context: 'organisation', idempotency: 'none',
+  params: z.strictObject({ streamId: z.uuid() }),
+  body: z.strictObject({
+    /** After a batch that could not be loaded: go on past its messages, which are then not loaded. Otherwise it is tried again. */
+    pastFailedBatch: z.boolean().optional(),
+    /** A new share of rows that may be rejected, from now on. */
+    maxRejectedPercent: z.int().min(0).max(50).optional(),
+  }),
+  response: dataSiloStreamView,
+});
+
+export const stopDataSiloStream = defineContract({
+  service: 'warehouse-access', name: 'stopDataSiloStream', method: 'POST', path: '/v1/data-silo/streams/:streamId/stop',
+  callers: ['gateway'], context: 'organisation', idempotency: 'none',
+  params: z.strictObject({ streamId: z.uuid() }),
+  response: dataSiloStreamView,
+});
+
 // ----------------------------------------------------------------------------- exports (ENG-703)
 
 /**

@@ -154,10 +154,57 @@ export const removeDataSiloFunctionRoute = definePublicRoute({
   forwards: d.removeDataSiloFunction, call: (input) => ({ params: input.params }), reply: forward,
 });
 
+const STREAM_DECIDES = 'warehouse-access decides: a person who may write the database and read the Kafka connection makes a stream, loaded as their own '
+  + 'engine user; its owner, or a person with data_silo.manage, sees, pauses, resumes and stops it (ENG-688, D-1)';
+
+export const previewDataSiloStreamRoute = definePublicRoute({
+  name: 'previewDataSiloStream', method: 'POST', path: '/data-silo/stream-previews', session: 'complete', decidedByService: STREAM_DECIDES, reads: true,
+  body: d.previewDataSiloStream.body, response: d.previewDataSiloStream.response, forwards: d.previewDataSiloStream,
+  call: (input) => ({ body: input.body }), reply: forward,
+});
+
+export const createDataSiloStreamRoute = definePublicRoute({
+  name: 'createDataSiloStream', method: 'POST', path: '/data-silo/streams', session: 'complete', decidedByService: STREAM_DECIDES,
+  body: d.createDataSiloStream.body, response: d.createDataSiloStream.response, status: 201, forwards: d.createDataSiloStream,
+  call: (input) => ({ body: input.body }), reply: forward,
+});
+
+export const listDataSiloStreamsRoute = definePublicRoute({
+  name: 'listDataSiloStreams', method: 'GET', path: '/data-silo/streams', session: 'complete', decidedByService: STREAM_DECIDES,
+  query: d.listDataSiloStreams.query, response: d.listDataSiloStreams.response, forwards: d.listDataSiloStreams,
+  call: (input) => ({ query: input.query }), reply: forward,
+});
+
+export const readDataSiloStreamRoute = definePublicRoute({
+  name: 'readDataSiloStream', method: 'GET', path: '/data-silo/streams/:streamId', session: 'complete', decidedByService: STREAM_DECIDES,
+  params: d.readDataSiloStream.params, response: d.readDataSiloStream.response, forwards: d.readDataSiloStream,
+  call: (input) => ({ params: input.params }), reply: forward,
+});
+
+export const pauseDataSiloStreamRoute = definePublicRoute({
+  name: 'pauseDataSiloStream', method: 'POST', path: '/data-silo/streams/:streamId/pause', session: 'complete', decidedByService: STREAM_DECIDES,
+  params: d.pauseDataSiloStream.params, response: d.pauseDataSiloStream.response, forwards: d.pauseDataSiloStream,
+  call: (input) => ({ params: input.params }), reply: forward,
+});
+
+export const resumeDataSiloStreamRoute = definePublicRoute({
+  name: 'resumeDataSiloStream', method: 'POST', path: '/data-silo/streams/:streamId/resume', session: 'complete', decidedByService: STREAM_DECIDES,
+  params: d.resumeDataSiloStream.params, body: d.resumeDataSiloStream.body, response: d.resumeDataSiloStream.response, forwards: d.resumeDataSiloStream,
+  call: (input) => ({ params: input.params, body: input.body }), reply: forward,
+});
+
+export const stopDataSiloStreamRoute = definePublicRoute({
+  name: 'stopDataSiloStream', method: 'POST', path: '/data-silo/streams/:streamId/stop', session: 'complete', decidedByService: STREAM_DECIDES,
+  params: d.stopDataSiloStream.params, response: d.stopDataSiloStream.response, forwards: d.stopDataSiloStream,
+  call: (input) => ({ params: input.params }), reply: forward,
+});
+
 export const DATA_SILO_ROUTES = [
   readDataSiloRoute, createDataSiloDatabaseRoute, readDataSiloDatabaseRoute, dropDataSiloDatabaseRoute, grantDataSiloAccessRoute, revokeDataSiloAccessRoute,
   runDataSiloStatementRoute, listDataSiloStatementsRoute, readDataSiloStatementRoute, cancelDataSiloStatementRoute,
   previewDataSiloLoadRoute, startDataSiloLoadRoute, listDataSiloLoadsRoute, readDataSiloLoadRoute, cancelDataSiloLoadRoute,
   startDataSiloExportRoute, listDataSiloExportsRoute, readDataSiloExportRoute, cancelDataSiloExportRoute, downloadDataSiloExportRoute,
   createDataSiloFunctionRoute, removeDataSiloFunctionRoute,
+  previewDataSiloStreamRoute, createDataSiloStreamRoute, listDataSiloStreamsRoute, readDataSiloStreamRoute, pauseDataSiloStreamRoute,
+  resumeDataSiloStreamRoute, stopDataSiloStreamRoute,
 ] as const;

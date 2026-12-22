@@ -13702,6 +13702,8 @@ create table workspace.notifications (
   compute_allowance_warning_id uuid,
   -- ENG-701 (D-17): a view its maker made over another database was removed, as they may no longer read it.
   data_silo_view_id        uuid,
+  -- ENG-688 (D-1): a batch of a stream the recipient owns could not be loaded, and the stream paused.
+  data_silo_stream_batch_id uuid,
   kind                     text not null check (kind in ('cron_notify', 'cron_escalate', 'approval_waiting',
                                                          'finding_new', 'scenario_run_complete',
                                                          'operator_access_waiting', 'operator_access_emergency',
@@ -13711,7 +13713,8 @@ create table workspace.notifications (
                                                          'use_case_question', 'job_finished', 'relationship_devalidated',
                                                          'pipeline_updated', 'pipeline_update_waiting', 'pipeline_update_blocked',
                                                          'pipeline_join_devalidated', 'storage_allowance_reached',
-                                                         'compute_allowance_reached', 'data_silo_view_removed')),
+                                                         'compute_allowance_reached', 'data_silo_view_removed',
+                                                         'data_silo_stream_paused')),
   channel                  text not null default 'in_app' check (channel in ('in_app', 'email', 'mobile_push')),
   created_at               timestamptz not null default now(),
   delivered_at             timestamptz,
@@ -13731,7 +13734,7 @@ create table workspace.notifications (
                       action_event_subscription_id, object_view_layout_id, ontology_element_id, pipeline_run_id,
                       support_ticket_message_id, use_case_question_id, background_job_id, pipeline_update_id,
                       pipeline_join_link_id, storage_allowance_warning_id, compute_allowance_warning_id,
-                      data_silo_view_id) = 1),
+                      data_silo_view_id, data_silo_stream_batch_id) = 1),
   check ((support_ticket_id is not null) = (support_ticket_message_id is not null)),
   check (case kind
            when 'cron_notify'           then automation_run_action_id is not null
@@ -13760,6 +13763,7 @@ create table workspace.notifications (
            when 'storage_allowance_reached' then storage_allowance_warning_id is not null
            when 'compute_allowance_reached' then compute_allowance_warning_id is not null
            when 'data_silo_view_removed' then data_silo_view_id is not null
+           when 'data_silo_stream_paused' then data_silo_stream_batch_id is not null
          end),
   check ((acknowledge_due_at is not null) = (kind = 'cron_escalate')),
   check (acknowledged_at is null or kind = 'cron_escalate'),
@@ -13838,6 +13842,11 @@ create unique index notifications_once_data_silo_view
   where data_silo_view_id is not null;
 create index notifications_data_silo_view on workspace.notifications (organisation_id, data_silo_view_id)
   where data_silo_view_id is not null;
+create unique index notifications_once_data_silo_stream_batch
+  on workspace.notifications (organisation_id, recipient_membership_id, kind, channel, data_silo_stream_batch_id)
+  where data_silo_stream_batch_id is not null;
+create index notifications_data_silo_stream_batch on workspace.notifications (organisation_id, data_silo_stream_batch_id)
+  where data_silo_stream_batch_id is not null;
 create index notifications_object_view_layout on workspace.notifications (organisation_id, object_view_layout_id)
   where object_view_layout_id is not null;
 create index notifications_feed on workspace.notifications (organisation_id, recipient_membership_id, created_at desc);
@@ -22763,6 +22772,13 @@ begin
   -- ENG-688: a load's reasons for rejected rows quote the person's own file; kept 30 days, like their statements.
   update siloes.data_silo_loads l set reasons = '[]'::jsonb
   where l.finished_at <= p_now - interval '30 days' and l.reasons <> '[]'::jsonb;
+  -- ENG-688 (D-1): a stream's batches past 30 days go, but its latest, which shows how it last went.
+  delete from siloes.data_silo_stream_batches b
+  where b.id in (
+    select x.id from siloes.data_silo_stream_batches x
+    where x.finished_at <= p_now - interval '30 days'
+      and x.sequence < (select max(y.sequence) from siloes.data_silo_stream_batches y where y.stream_id = x.stream_id)
+    order by x.finished_at limit least(greatest(p_limit, 1), 10000));
   return query select v_results, v_statements;
 end
 $$;
@@ -22784,6 +22800,153 @@ as $$
   order by w.updated_at, w.id limit least(greatest(p_limit, 1), 10000)
 $$;
 grant execute on function siloes.data_silos_to_measure(integer) to silo_app;
+
+-- ===========================================================================
+-- siloes.data_silo_streams, siloes.data_silo_stream_batches
+-- ===========================================================================
+
+-- A Kafka topic loaded into a table of the organisation's Data Silo, batch by batch (ENG-688; Tommy, 22 December 2026,
+-- D-1). Silo reads the topic through the connection (its login held by the credential service), and loads each batch
+-- whole or not at all as the stream's owner's engine user, with their access at the time. The offsets are Silo's own,
+-- kept here: nothing is committed to the brokers, and the engine never reaches them.
+create table siloes.data_silo_streams (
+  id                   uuid primary key,
+  organisation_id      uuid not null references iam.organisations (id),
+  -- Its owner: each batch is loaded as their own engine user, and they may stop, pause and resume it.
+  membership_id        uuid not null,
+  database_id          uuid not null,
+  table_name           text not null check (table_name ~ '^[A-Za-z_][A-Za-z0-9_]{0,63}$'),
+  -- Made when the stream was, from the topic's fields.
+  new_table            boolean not null default false,
+  connection_id        uuid not null,
+  -- The connection's object that is the topic.
+  object_name          text not null check (object_name ~ '^[a-z][a-z0-9_]{0,62}$'),
+  -- Each table column and the topic's field that fills it.
+  mapping              jsonb not null check (jsonb_typeof(mapping) = 'array' and length(mapping::text) <= 64000),
+  -- A new table's columns that identify a row (D-13): a message whose key is there already replaces its row.
+  key_columns          text[] not null default '{}' check (cardinality(key_columns) <= 16),
+  max_rejected_percent integer not null default 0 check (max_rejected_percent between 0 and 50),
+  -- The topic's messages from its first, or only those that arrive after the stream starts.
+  start_from           text not null check (start_from in ('earliest', 'latest')),
+  -- How often it looks for new messages; sooner while a batch was full.
+  every_seconds        integer not null default 10 check (every_seconds between 10 and 3600),
+  status               text not null default 'running' check (status in ('running', 'paused', 'stopped')),
+  -- Why it is paused: its owner (or an admin), the compute allowance (it resumes once there is compute again), or a batch
+  -- that could not be loaded (it waits for its owner).
+  paused_by            text check (paused_by in ('person', 'compute', 'failure')),
+  -- Where the next batch starts in each partition: [{ partition, offset }]. Null until the first batch is read.
+  offsets              jsonb check (offsets is null or (jsonb_typeof(offsets) = 'array' and length(offsets::text) <= 64000)),
+  batches_loaded       bigint not null default 0 check (batches_loaded >= 0),
+  rows_loaded          bigint not null default 0 check (rows_loaded >= 0),
+  rows_rejected        bigint not null default 0 check (rows_rejected >= 0),
+  -- Messages the topic's retention removed before Silo read them: said, never passed over in silence.
+  messages_expired     bigint not null default 0 check (messages_expired >= 0),
+  -- Messages of a batch that could not be loaded, passed over when its owner chose to resume past them.
+  messages_skipped     bigint not null default 0 check (messages_skipped >= 0),
+  -- Why it paused; on one still running, the last problem it met and will try again past (the brokers unreachable).
+  failure_code         text check (failure_code is null or failure_code ~ '^[a-z][a-z0-9_.]{2,80}$'),
+  failure_message      text check (failure_message is null or length(failure_message) <= 2000),
+  next_run_at          timestamptz not null default now(),
+  -- A worker's hold while it reads and loads a batch; past it, another worker may take the stream.
+  claimed_until        timestamptz,
+  last_batch_at        timestamptz,
+  created_at           timestamptz not null default now(),
+  updated_at           timestamptz not null default now(),
+  stopped_at           timestamptz,
+  unique (organisation_id, id),
+  constraint data_silo_streams_membership_fkey
+    foreign key (organisation_id, membership_id) references iam.memberships (organisation_id, id),
+  constraint data_silo_streams_database_fkey
+    foreign key (organisation_id, database_id) references siloes.data_silo_databases (organisation_id, id),
+  constraint data_silo_streams_connection_fkey
+    foreign key (organisation_id, connection_id) references connect.connections (organisation_id, id),
+  check ((status = 'paused') = (paused_by is not null)),
+  check ((status = 'stopped') = (stopped_at is not null)),
+  check (paused_by is distinct from 'failure' or failure_code is not null)
+);
+comment on table siloes.data_silo_streams is
+  'Kafka topics loaded into tables of the organisation''s Data Silo batch by batch, read by Silo through the connection, offsets kept here (ENG-688, D-1).';
+-- A table is filled by one stream at a time.
+create unique index data_silo_streams_table on siloes.data_silo_streams (organisation_id, database_id, lower(table_name)) where status <> 'stopped';
+create index data_silo_streams_owner on siloes.data_silo_streams (organisation_id, membership_id, created_at desc);
+create index data_silo_streams_database on siloes.data_silo_streams (organisation_id, database_id);
+create index data_silo_streams_connection on siloes.data_silo_streams (organisation_id, connection_id) where status <> 'stopped';
+create index data_silo_streams_due on siloes.data_silo_streams (next_run_at) where status = 'running' or paused_by = 'compute';
+select platform.enable_tenant_rls('siloes.data_silo_streams');
+select platform.add_updated_at_trigger('siloes.data_silo_streams');
+create trigger data_silo_streams_frozen before update on siloes.data_silo_streams
+  for each row execute function platform.freeze_columns('id', 'organisation_id', 'membership_id', 'database_id', 'table_name', 'connection_id', 'object_name', 'created_at');
+
+grant select, insert, update on siloes.data_silo_streams to silo_app;
+grant select on siloes.data_silo_streams to silo_report;
+
+-- Each batch of a stream: the range it reads, recorded before it is loaded, so a batch retried after a failure or a
+-- restart reads the same messages and is loaded under the same label, which the engine takes at most once.
+create table siloes.data_silo_stream_batches (
+  id                uuid primary key,
+  organisation_id   uuid not null references iam.organisations (id),
+  stream_id         uuid not null,
+  sequence          bigint not null check (sequence >= 1),
+  -- From each partition's offset to before its until: [{ partition, offset }].
+  from_offsets      jsonb not null check (jsonb_typeof(from_offsets) = 'array' and length(from_offsets::text) <= 64000),
+  until_offsets     jsonb not null check (jsonb_typeof(until_offsets) = 'array' and length(until_offsets::text) <= 64000),
+  -- The engine's label for this batch's load, the same on every attempt.
+  load_label        text not null unique check (load_label ~ '^silo_stream_[0-9a-f]{32}$'),
+  status            text not null default 'loading' check (status in ('loading', 'loaded', 'failed')),
+  messages          integer not null check (messages >= 0),
+  rows_loaded       bigint check (rows_loaded is null or rows_loaded >= 0),
+  rows_rejected     bigint check (rows_rejected is null or rows_rejected >= 0),
+  messages_expired  bigint not null default 0 check (messages_expired >= 0),
+  -- Why rows were rejected: the engine's (quoting values from the topic, for the owner) or a message's place in the
+  -- topic; cleared after 30 days.
+  reasons           jsonb not null default '[]'::jsonb check (jsonb_typeof(reasons) = 'array' and length(reasons::text) <= 20000),
+  failure_code      text check (failure_code is null or failure_code ~ '^[a-z][a-z0-9_.]{2,80}$'),
+  failure_message   text check (failure_message is null or length(failure_message) <= 2000),
+  attempts          integer not null default 1 check (attempts >= 1),
+  started_at        timestamptz not null default now(),
+  finished_at       timestamptz,
+  unique (organisation_id, id),
+  unique (stream_id, sequence),
+  constraint data_silo_stream_batches_stream_fkey
+    foreign key (organisation_id, stream_id) references siloes.data_silo_streams (organisation_id, id),
+  check ((status = 'loading') = (finished_at is null)),
+  check ((status = 'failed') = (failure_code is not null))
+);
+comment on table siloes.data_silo_stream_batches is
+  'Each batch of a Data Silo stream: its offsets, recorded before it is loaded under a label the engine takes at most once (ENG-688, D-1).';
+-- One batch of a stream is loading at a time.
+create unique index data_silo_stream_batches_loading on siloes.data_silo_stream_batches (stream_id) where status = 'loading';
+create index data_silo_stream_batches_recent on siloes.data_silo_stream_batches (organisation_id, stream_id, sequence desc);
+select platform.enable_tenant_rls('siloes.data_silo_stream_batches');
+create trigger data_silo_stream_batches_frozen before update on siloes.data_silo_stream_batches
+  for each row execute function platform.freeze_columns('id', 'organisation_id', 'stream_id', 'sequence', 'from_offsets', 'until_offsets', 'load_label', 'started_at');
+
+grant select, insert, update, delete on siloes.data_silo_stream_batches to silo_app;
+grant select on siloes.data_silo_stream_batches to silo_report;
+
+alter table workspace.notifications add constraint notifications_data_silo_stream_batch_fkey
+  foreign key (organisation_id, data_silo_stream_batch_id) references siloes.data_silo_stream_batches (organisation_id, id)
+  on delete cascade;
+
+-- Streams due a batch, across organisations, taken for p_hold_seconds so no other worker takes them meanwhile: running
+-- ones, and ones paused for the compute allowance, to see whether there is compute again. Identifiers only.
+create function siloes.claim_data_silo_streams(p_now timestamptz, p_hold_seconds integer, p_limit integer)
+  returns table (organisation_id uuid, id uuid)
+language sql volatile security definer
+set search_path = pg_catalog, pg_temp
+as $$
+  with due as (
+    select s.id from siloes.data_silo_streams s
+     where (s.status = 'running' or s.paused_by = 'compute')
+       and s.next_run_at <= p_now and (s.claimed_until is null or s.claimed_until < p_now)
+     order by s.next_run_at, s.id limit least(greatest(p_limit, 1), 100)
+     for update skip locked)
+  update siloes.data_silo_streams s set claimed_until = p_now + make_interval(secs => greatest(p_hold_seconds, 30))
+    from due where s.id = due.id
+  returning s.organisation_id, s.id
+$$;
+revoke all on function siloes.claim_data_silo_streams(timestamptz, integer, integer) from public;
+grant execute on function siloes.claim_data_silo_streams(timestamptz, integer, integer) to silo_app;
 
 -- ===========================================================================
 -- siloes.warehouse_sync_runs

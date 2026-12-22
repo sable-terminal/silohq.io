@@ -10,6 +10,8 @@ export * from './dataSiloFunction.schema.ts';
 export * from './dataSiloLoad.schema.ts';
 export * from './dataSiloStatement.schema.ts';
 export * from './dataSiloStatementResult.schema.ts';
+export * from './dataSiloStream.schema.ts';
+export * from './dataSiloStreamBatch.schema.ts';
 export * from './dataSiloView.schema.ts';
 export * from './extractionConfirmation.schema.ts';
 export * from './fileRaster.schema.ts';

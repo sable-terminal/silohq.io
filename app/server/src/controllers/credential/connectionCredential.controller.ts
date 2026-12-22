@@ -1,8 +1,7 @@
 // The credential service's connection endpoints: wire to the mediator and back.
 
-import type {
-  revokeConnectionCredentials, sealAgentCredentials, sendAuthorisedRequest, sendSftpRequest, signConnectionLink, storeConnectionCredentials,
-} from '../../contracts/credential/connectionCredential.contract.ts';
+import type { KafkaMediator } from '../../services/credential/kafka.service.ts';
+import type { revokeConnectionCredentials, sealAgentCredentials, sendAuthorisedRequest, sendKafkaRequest, sendSftpRequest, signConnectionLink, storeConnectionCredentials } from '../../contracts/credential/connectionCredential.contract.ts';
 import type { HandlerContext, RouteHandlers } from '../../infra/http.infra.ts';
 import type { Caller, ConnectionCredentials } from '../../services/credential/connectionCredential.service.ts';
 import type { SftpMediator } from '../../services/credential/sftp.service.ts';
@@ -37,5 +36,14 @@ export function sftpController(sftp: SftpMediator) {
     request: {
       handle: ({ body }, ctx) => sftp.request(callerOf(ctx), body.connectionId, body.reason, body.operation),
     } satisfies RouteHandlers<typeof sendSftpRequest>,
+  };
+}
+
+/** ENG-688 (D-1): Kafka through the mediator. */
+export function kafkaController(kafka: KafkaMediator) {
+  return {
+    request: {
+      handle: ({ body }, ctx) => kafka.request(callerOf(ctx), body.connectionId, body.reason, body.operation),
+    } satisfies RouteHandlers<typeof sendKafkaRequest>,
   };
 }

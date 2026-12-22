@@ -49,8 +49,8 @@ export const WAREHOUSE_EVENTS = [
   'data_silo_function_made', 'data_silo_function_removed',
   // ENG-701 (D-17): a view on its maker's rights removed, as its maker may no longer read a database it reads.
   'data_silo_view_removed',
-  // ENG-701 (D-17): a view on its maker's rights removed, as its maker may no longer read a database it reads.
-  'data_silo_view_removed',
+  // ENG-688 (D-1): a stream from a Kafka topic into one of the organisation's own tables: made, paused, resumed, stopped.
+  'data_silo_stream_created', 'data_silo_stream_paused', 'data_silo_stream_resumed', 'data_silo_stream_stopped',
   // The Action ledger (48.4)
   'ledger_enabled', 'ledger_disabled', 'ledger_row_written', 'ledger_purged',
 ] as const;

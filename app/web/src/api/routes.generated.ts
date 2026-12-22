@@ -188,6 +188,7 @@ export const ROUTES = {
   createCron: { method: 'POST', path: '/api/v1/crons', keyed: true, session: 'complete', access: { permission: 'automation.create' }, writes: true },
   createDataSiloDatabase: { method: 'POST', path: '/api/v1/data-silo/databases', keyed: true, session: 'complete', access: { permission: 'data_silo.manage' }, writes: true },
   createDataSiloFunction: { method: 'POST', path: '/api/v1/data-silo/databases/:databaseId/functions', keyed: false, session: 'complete', access: 'service', writes: true },
+  createDataSiloStream: { method: 'POST', path: '/api/v1/data-silo/streams', keyed: true, session: 'complete', access: 'service', writes: true, timeoutMs: 120000 },
   createFieldPolicy: { method: 'POST', path: '/api/v1/governance/field-policies', keyed: false, session: 'complete', access: { permission: 'marking.manage' }, writes: true },
   createFolder: { method: 'POST', path: '/api/v1/folders', keyed: false, session: 'complete', access: 'own', writes: true },
   createFunctionEval: { method: 'POST', path: '/api/v1/function-evals', keyed: true, session: 'complete', access: { permission: 'ontology.branch' }, writes: true },
@@ -438,6 +439,7 @@ export const ROUTES = {
   listDataSiloExports: { method: 'GET', path: '/api/v1/data-silo/exports', keyed: false, session: 'complete', access: 'own', writes: false },
   listDataSiloLoads: { method: 'GET', path: '/api/v1/data-silo/loads', keyed: false, session: 'complete', access: 'own', writes: false },
   listDataSiloStatements: { method: 'GET', path: '/api/v1/data-silo/statements', keyed: false, session: 'complete', access: 'own', writes: false },
+  listDataSiloStreams: { method: 'GET', path: '/api/v1/data-silo/streams', keyed: false, session: 'complete', access: 'service', writes: false },
   listDeclassifications: { method: 'GET', path: '/api/v1/governance/declassifications', keyed: false, session: 'complete', access: 'service', writes: false },
   listDeclassifiers: { method: 'GET', path: '/api/v1/governance/declassifiers', keyed: false, session: 'complete', access: { permission: 'clearance.grant' }, writes: false },
   listDomains: { method: 'GET', path: '/api/v1/domains', keyed: false, session: 'complete', access: { permission: 'org.sso.manage' }, writes: false },
@@ -613,6 +615,7 @@ export const ROUTES = {
   openVirtualMediaItem: { method: 'POST', path: '/api/v1/media-sets/:mediaSetId/listing/opens', keyed: false, session: 'complete', access: 'own', writes: true },
   openWorkspaceView: { method: 'GET', path: '/api/v1/workspace/views/:viewId', keyed: false, session: 'complete', access: 'own', writes: false },
   pauseCron: { method: 'POST', path: '/api/v1/crons/:cronId/pause', keyed: false, session: 'complete', access: 'own', writes: true },
+  pauseDataSiloStream: { method: 'POST', path: '/api/v1/data-silo/streams/:streamId/pause', keyed: false, session: 'complete', access: 'service', writes: true },
   pauseEngagement: { method: 'POST', path: '/api/v1/fde/engagements/:engagementId/pause', keyed: false, session: 'complete', access: { permission: 'fde.engage' }, writes: true },
   pauseStream: { method: 'POST', path: '/api/v1/connect/connections/:connectionId/stream/pause', keyed: false, session: 'complete', access: { permission: 'stream.manage' }, writes: true },
   placeOnAssetModel: { method: 'POST', path: '/api/v1/canvas/asset-models/:assetModelId/placements', keyed: false, session: 'complete', access: { permission: 'clone.view' }, writes: true },
@@ -623,6 +626,7 @@ export const ROUTES = {
   previewBuild: { method: 'POST', path: '/api/v1/connect/builds/:connectionId/previews', keyed: false, session: 'complete', access: { permission: 'connector.build' }, writes: false },
   previewBulkLoad: { method: 'POST', path: '/api/v1/actions/bulk-loads/previews', keyed: false, session: 'complete', access: { permission: 'mutation.propose' }, writes: false },
   previewDataSiloLoad: { method: 'POST', path: '/api/v1/data-silo/load-previews', keyed: false, session: 'complete', access: 'service', writes: false, timeoutMs: 120000 },
+  previewDataSiloStream: { method: 'POST', path: '/api/v1/data-silo/stream-previews', keyed: false, session: 'complete', access: 'service', writes: false, timeoutMs: 120000 },
   previewPipeline: { method: 'POST', path: '/api/v1/pipelines/:pipelineId/previews', keyed: false, session: 'complete', access: 'own', writes: false, timeoutMs: 270000 },
   previewPurge: { method: 'POST', path: '/api/v1/siloes/:siloId/purge-previews', keyed: false, session: 'complete', access: { permission: 'silo.purge' }, writes: false },
   previewResolutionProposal: { method: 'POST', path: '/api/v1/resolution/proposals/:proposalId/preview', keyed: false, session: 'complete', access: { permission: 'ontology.view' }, writes: false },
@@ -688,6 +692,7 @@ export const ROUTES = {
   readDataSiloExport: { method: 'GET', path: '/api/v1/data-silo/exports/:exportId', keyed: false, session: 'complete', access: 'own', writes: false },
   readDataSiloLoad: { method: 'GET', path: '/api/v1/data-silo/loads/:loadId', keyed: false, session: 'complete', access: 'own', writes: false },
   readDataSiloStatement: { method: 'GET', path: '/api/v1/data-silo/statements/:statementId', keyed: false, session: 'complete', access: 'own', writes: false },
+  readDataSiloStream: { method: 'GET', path: '/api/v1/data-silo/streams/:streamId', keyed: false, session: 'complete', access: 'service', writes: false },
   readDeclassification: { method: 'GET', path: '/api/v1/governance/declassifications/:declassificationId', keyed: false, session: 'complete', access: 'service', writes: false },
   readDirectory: { method: 'GET', path: '/api/v1/directory', keyed: false, session: 'complete', access: 'service', writes: false },
   readEngagementCost: { method: 'GET', path: '/api/v1/engagements/:engagementId/cost', keyed: false, session: 'complete', access: { permission: 'billing.view' }, writes: false },
@@ -832,6 +837,7 @@ export const ROUTES = {
   restageSimulationAction: { method: 'POST', path: '/api/v1/simulation/staged-actions/:stagedActionId/restage', keyed: true, session: 'complete', access: { permission: 'scenario.stage' }, writes: true },
   restorePipelineVersion: { method: 'POST', path: '/api/v1/pipelines/:pipelineId/versions/:version/restoration', keyed: false, session: 'complete', access: { permission: 'pipeline.save' }, writes: true },
   resumeCron: { method: 'POST', path: '/api/v1/crons/:cronId/resume', keyed: false, session: 'complete', access: 'own', writes: true },
+  resumeDataSiloStream: { method: 'POST', path: '/api/v1/data-silo/streams/:streamId/resume', keyed: false, session: 'complete', access: 'service', writes: true },
   resumeEngagement: { method: 'POST', path: '/api/v1/fde/engagements/:engagementId/resume', keyed: false, session: 'complete', access: { permission: 'fde.engage' }, writes: true },
   resumePipelineSchedule: { method: 'POST', path: '/api/v1/pipelines/:pipelineId/schedule/resumption', keyed: false, session: 'complete', access: { permission: 'pipeline.save' }, writes: true },
   resumeStream: { method: 'POST', path: '/api/v1/connect/connections/:connectionId/stream/resume', keyed: false, session: 'complete', access: { permission: 'stream.manage' }, writes: true },
@@ -1048,6 +1054,7 @@ export const ROUTES = {
   startTextFindings: { method: 'POST', path: '/api/v1/connections/:connectionId/text-finding-jobs', keyed: false, session: 'complete', access: { permission: 'query.compile' }, writes: true },
   startTotpEnrolment: { method: 'POST', path: '/api/v1/mfa/totp', keyed: false, session: 'mfa_pending', access: 'open', writes: false },
   startWorkRun: { method: 'POST', path: '/api/v1/work-runs', keyed: true, session: 'complete', access: { permission: 'skill.save' }, writes: true },
+  stopDataSiloStream: { method: 'POST', path: '/api/v1/data-silo/streams/:streamId/stop', keyed: false, session: 'complete', access: 'service', writes: true },
   stopEngagement: { method: 'POST', path: '/api/v1/fde/engagements/:engagementId/stop', keyed: false, session: 'complete', access: { permission: 'fde.stop' }, writes: true },
   submitAppForReview: { method: 'POST', path: '/api/v1/studio/apps/:appId/versions/:version/submit', keyed: false, session: 'complete', access: 'own', writes: true },
   submitEnterpriseEnquiry: { method: 'POST', path: '/api/v1/enterprise-enquiries', keyed: false, session: 'none', access: 'open', writes: false },
@@ -1242,6 +1249,7 @@ export interface Routes {
   createCron: typeof m26.createCron;
   createDataSiloDatabase: typeof m11.createDataSiloDatabaseRoute;
   createDataSiloFunction: typeof m11.createDataSiloFunctionRoute;
+  createDataSiloStream: typeof m11.createDataSiloStreamRoute;
   createFieldPolicy: typeof m3.createFieldPolicy;
   createFolder: typeof m14.createFolder;
   createFunctionEval: typeof m40.createFunctionEval;
@@ -1492,6 +1500,7 @@ export interface Routes {
   listDataSiloExports: typeof m11.listDataSiloExportsRoute;
   listDataSiloLoads: typeof m11.listDataSiloLoadsRoute;
   listDataSiloStatements: typeof m11.listDataSiloStatementsRoute;
+  listDataSiloStreams: typeof m11.listDataSiloStreamsRoute;
   listDeclassifications: typeof m15.listDeclassifications;
   listDeclassifiers: typeof m3.listDeclassifiers;
   listDomains: typeof m33.listOrganisationDomains;
@@ -1667,6 +1676,7 @@ export interface Routes {
   openVirtualMediaItem: typeof m14.openVirtualMediaItem;
   openWorkspaceView: typeof m40.openWorkspaceView;
   pauseCron: typeof m26.pauseCron;
+  pauseDataSiloStream: typeof m11.pauseDataSiloStreamRoute;
   pauseEngagement: typeof m13.pauseEngagement;
   pauseStream: typeof m34.pauseStream;
   placeOnAssetModel: typeof m8.placeOnAssetModel;
@@ -1677,6 +1687,7 @@ export interface Routes {
   previewBuild: typeof m7.previewBuild;
   previewBulkLoad: typeof m2.previewBulkLoad;
   previewDataSiloLoad: typeof m11.previewDataSiloLoadRoute;
+  previewDataSiloStream: typeof m11.previewDataSiloStreamRoute;
   previewPipeline: typeof m40.previewPipeline;
   previewPurge: typeof m31.previewPurge;
   previewResolutionProposal: typeof m25.previewResolutionProposal;
@@ -1742,6 +1753,7 @@ export interface Routes {
   readDataSiloExport: typeof m11.readDataSiloExportRoute;
   readDataSiloLoad: typeof m11.readDataSiloLoadRoute;
   readDataSiloStatement: typeof m11.readDataSiloStatementRoute;
+  readDataSiloStream: typeof m11.readDataSiloStreamRoute;
   readDeclassification: typeof m15.readDeclassification;
   readDirectory: typeof m0.readDirectory;
   readEngagementCost: typeof m6.readEngagementCost;
@@ -1886,6 +1898,7 @@ export interface Routes {
   restageSimulationAction: typeof m32.restageSimulationAction;
   restorePipelineVersion: typeof m40.restorePipelineVersion;
   resumeCron: typeof m26.resumeCron;
+  resumeDataSiloStream: typeof m11.resumeDataSiloStreamRoute;
   resumeEngagement: typeof m13.resumeEngagement;
   resumePipelineSchedule: typeof m40.resumePipelineSchedule;
   resumeStream: typeof m34.resumeStream;
@@ -2102,6 +2115,7 @@ export interface Routes {
   startTextFindings: typeof m40.startTextFindings;
   startTotpEnrolment: typeof m29.startTotpEnrolment;
   startWorkRun: typeof m39.startWorkRun;
+  stopDataSiloStream: typeof m11.stopDataSiloStreamRoute;
   stopEngagement: typeof m13.stopEngagement;
   submitAppForReview: typeof m35.submitAppForReview;
   submitEnterpriseEnquiry: typeof m30.submitEnterpriseEnquiry;

@@ -10,6 +10,7 @@ import {
   previewDataSiloLoad, readDataSilo, readDataSiloDatabase, readDataSiloLoad, readDataSiloStatement, revokeDataSiloAccess, runDataSiloStatement, startDataSiloLoad,
   cancelDataSiloExport, downloadDataSiloExport, listDataSiloExports, readDataSiloExport, setDataSiloOwnGroup, startDataSiloExport,
   createDataSiloFunction, removeDataSiloFunction, checkDataSiloCronStatement, runDataSiloCronStatement, readDataSiloCronStatement, reportDataSiloCronStatement,
+  previewDataSiloStream, createDataSiloStream, listDataSiloStreams, readDataSiloStream, pauseDataSiloStream, resumeDataSiloStream, stopDataSiloStream,
 } from '../../contracts/warehouse/dataSilo.contract.ts';
 import { accessController } from '../../controllers/warehouse-access/access.controller.ts';
 import { dataSiloController } from '../../controllers/warehouse-access/dataSilo.controller.ts';
@@ -26,13 +27,15 @@ import { warehouseBigQueryFrom, warehouseDataSiloFrom } from '../../services/war
 import { markingsWorker } from '../../workers/warehouse-access/markings.worker.ts';
 import { statementsSweepWorker } from '../../workers/warehouse-access/statements.worker.ts';
 import { groupsWorker } from '../../workers/warehouse-access/groups.worker.ts';
+import { streamsWorker } from '../../workers/warehouse-access/streams.worker.ts';
 
 /**
  * schedule: the marking check and the statements' housekeeping (off in tests that drive them). statements: the worker
- * that runs people's own SQL statements (ENG-687), on unless a test turns it off.
+ * that runs people's own SQL statements (ENG-687), on unless a test turns it off. streams: the worker that loads Kafka
+ * topics' batches (ENG-688, D-1), on unless a test that drives it turns it off.
  */
 export function createWarehouseAccessService(options: {
-  bigQuery?: BigQueryAdapter; dataSilo?: DataSiloEngine; store?: ObjectStore; filesBucket?: string; schedule?: boolean; statements?: boolean;
+  bigQuery?: BigQueryAdapter; dataSilo?: DataSiloEngine; store?: ObjectStore; filesBucket?: string; schedule?: boolean; statements?: boolean; streams?: boolean;
 } = {}) {
   return defineService({
     name: 'warehouse-access',
@@ -66,9 +69,13 @@ export function createWarehouseAccessService(options: {
           route(checkDataSiloCronStatement, d.checkDataSiloCronStatement), route(runDataSiloCronStatement, d.runDataSiloCronStatement),
           route(readDataSiloCronStatement, d.readDataSiloCronStatement),
           route(reportDataSiloCronStatement, d.reportDataSiloCronStatement),
+          route(previewDataSiloStream, d.previewDataSiloStream), route(createDataSiloStream, d.createDataSiloStream),
+          route(listDataSiloStreams, d.listDataSiloStreams), route(readDataSiloStream, d.readDataSiloStream),
+          route(pauseDataSiloStream, d.pauseDataSiloStream), route(resumeDataSiloStream, d.resumeDataSiloStream), route(stopDataSiloStream, d.stopDataSiloStream),
         ],
         workers: [
           ...(options.schedule === false ? [] : [markingsWorker(shared), statementsSweepWorker(shared), groupsWorker(shared)]),
+          ...(options.streams === false ? [] : [streamsWorker(shared)]),
           ...(options.statements === false ? [] : [jobWorker(shared, { service: 'warehouse-access', handlers: [statementJob(shared), loadJob(shared), exportJob(shared)] })]),
         ],
         close: async () => {

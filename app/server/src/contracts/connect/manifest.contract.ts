@@ -32,7 +32,7 @@ import { JWT_ALGORITHMS } from '../../utils/jwt.util.ts';
 export const MANIFEST_SCHEMA_VERSION = '1';
 
 /** Protocols with an engine. Each has its own module under services/connect-runtime/protocols. */
-export const PROTOCOLS = ['rest', 'graphql', 'soap', 'sql', 'odata', 'sap_rfc', 'sftp', 'file_share', 'email', 'mqtt', 'opc_ua', 'bigquery', 'hl7v2', 'series', 'browser'] as const;
+export const PROTOCOLS = ['rest', 'graphql', 'soap', 'sql', 'odata', 'sap_rfc', 'sftp', 'file_share', 'email', 'mqtt', 'opc_ua', 'bigquery', 'hl7v2', 'series', 'browser', 'kafka'] as const;
 export type Protocol = (typeof PROTOCOLS)[number];
 
 /** How a secret reaches a request (spec 15.1). Named canonicalisations are expressions here. */
@@ -222,12 +222,27 @@ const hl7v2Protocol = z.strictObject({ kind: z.literal('hl7v2'), version: z.enum
  * read by the cell. Only Silo writes such a manifest, for a series Silo it holds.
  */
 const seriesProtocol = z.strictObject({ kind: z.literal('series') });
+/**
+ * Kafka (ENG-688; Tommy, 22 December 2026, D-1): a topic's messages, read by Silo from the cell (never by the Data Silo's
+ * engine): the brokers, whether they speak TLS, and how the login is sent (SASL PLAIN or SCRAM), the login held by the
+ * credential service, which alone connects, every broker socket under the cell's egress rules. A topic is an object (its
+ * latest messages, decoded as MQTT's are); a Data Silo stream loads one batch by batch, its offsets kept by Silo.
+ */
+const kafkaBroker = z.string().regex(/^[A-Za-z0-9](?:[A-Za-z0-9.-]{0,251}[A-Za-z0-9])?:\d{1,5}$/, 'a broker is host:port');
+const kafkaProtocol = z.strictObject({
+  kind: z.literal('kafka'),
+  brokers: z.array(kafkaBroker).min(1).max(20),
+  tls: z.boolean().default(true),
+  sasl: z.enum(['none', 'plain', 'scram-sha-256', 'scram-sha-512']).default('plain'),
+});
 /** Protocols with an engine in this release. The others are refused at save until theirs exists. */
 const protocol = z.discriminatedUnion('kind', [
   restProtocol, sqlProtocol, graphqlProtocol, soapProtocol, odataProtocol, emailProtocol, sftpProtocol, fileShareProtocol, mqttProtocol, opcUaProtocol,
   hl7v2Protocol, seriesProtocol,
   // D327, screen scraping: a recorded browser session the Silo Agent runs (browserSteps.contract.ts).
   browserProtocol,
+  // ENG-688 (D-1): Kafka, read from the cell.
+  kafkaProtocol,
 ]);
 
 /** The connection parameter pinning an SFTP server: its host key's SHA-256, as OpenSSH prints it ("SHA256:" and base64). */
@@ -758,6 +773,20 @@ export const mqttSource = z.strictObject({
 });
 export type MqttSource = z.infer<typeof mqttSource>;
 
+/**
+ * Kafka (ENG-688, D-1): a topic's messages. A read is the latest messages of each partition (latest of each), each
+ * decoded with decode from { key, value, partition, offset, timestamp }, value parsed as JSON or kept as text; decode
+ * gives the record, or null to skip a message. A Data Silo stream loads the topic itself, batch by batch.
+ */
+export const kafkaSource = z.strictObject({
+  kind: z.literal('kafka'),
+  topic: z.string().regex(/^[A-Za-z0-9._-]{1,249}$/, 'a topic is letters, digits, dots, underscores and hyphens'),
+  payload: z.enum(['json', 'text']).default('json'),
+  decode: jsonataExpression,
+  latest: z.int().min(1).max(10_000).default(100),
+});
+export type KafkaSource = z.infer<typeof kafkaSource>;
+
 /** An OPC UA node by namespace URI and identifier: "nsu=<uri>;i=|s=|g=|b=<id>". Never a namespace index, which can change on restart. */
 export const opcUaNode = z.string().max(1_300).regex(/^nsu=[^;\s]{1,500};((i=\d{1,10})|(s=\S{1,500})|(g=[0-9a-fA-F-]{36})|(b=[A-Za-z0-9+/=]{1,700}))$/,
   'an OPC UA node by namespace URI and identifier (nsu=...;i=|s=|g=|b=...)');
@@ -1096,7 +1125,7 @@ const object = z.strictObject({
   uniqueKeys: z.array(z.array(name).min(1).max(16)).max(50).optional(),
   fields: z.array(field).min(1).max(2_000),
   source: z.discriminatedUnion('kind', [restSource, sqlSource, graphqlSource, soapSource, odataSource, emailSource, sftpSource, fileShareSource, mqttSource, opcUaSource, opcUaHistorySource, seriesSource,
-    hl7v2Source, browserSource]),
+    hl7v2Source, browserSource, kafkaSource]),
   pushdown: pushdown.default({ filters: [], sort: [] }),
   writes: writes.optional(),
   /**
@@ -1518,6 +1547,28 @@ export const manifestSchema = z.strictObject({
       if (o.writes !== undefined) ctx.addIssue({ code: 'custom', path: ['objects', i, 'writes'], message: 'a series Silo is written by Silo, never through a connection' });
     });
   }
+  // ENG-688 (D-1): Kafka, from the cell; its login a SASL username and password, or none where the brokers take none.
+  if (m.protocol.kind === 'kafka') {
+    const kafka = m.protocol;
+    if (m.transport.viaAgent) ctx.addIssue({ code: 'custom', path: ['transport', 'viaAgent'], message: 'Kafka is read from the cell, through the organisation\'s private link where it has one' });
+    if (m.transport.baseUrl !== undefined) ctx.addIssue({ code: 'custom', path: ['transport', 'baseUrl'], message: 'a Kafka connection names its brokers, not a URL' });
+    if ((kafka.sasl === 'none') !== (m.auth.strategy === 'none')) {
+      ctx.addIssue({ code: 'custom', path: ['auth', 'strategy'], message: 'a SASL login is a username and a password; without SASL, no login' });
+    }
+    if (m.auth.strategy !== 'none' && (m.auth.strategy !== 'username_password' || !(['username', 'password'] as const).every((role) => m.auth.fields.some((f) => f.role === role)))) {
+      ctx.addIssue({ code: 'custom', path: ['auth'], message: 'a Kafka login is a username and a password' });
+    }
+    m.objects.forEach((o, i) => {
+      if (o.source.kind !== 'kafka') ctx.addIssue({ code: 'custom', path: ['objects', i, 'source'], message: 'a Kafka connection\'s objects are its topics' });
+      if (o.writes !== undefined) ctx.addIssue({ code: 'custom', path: ['objects', i, 'writes'], message: 'Silo reads a Kafka topic; it does not write to one' });
+      if (o.pushdown.filters.length > 0 || o.pushdown.sort.length > 0) {
+        ctx.addIssue({ code: 'custom', path: ['objects', i, 'pushdown'], message: 'messages are read whole: filters and sorts are applied after the source' });
+      }
+    });
+  }
+  m.objects.forEach((o, i) => {
+    if (o.source.kind === 'kafka' && m.protocol.kind !== 'kafka') ctx.addIssue({ code: 'custom', path: ['objects', i, 'source'], message: 'a topic is read through a Kafka connection' });
+  });
   // Industrial (spec 20.1): the agent's plugin, its broker the connection's endpoint; a write publishes a command (47.1).
   if (m.protocol.kind === 'mqtt') {
     if (!m.transport.viaAgent) ctx.addIssue({ code: 'custom', path: ['transport', 'viaAgent'], message: 'MQTT runs in the Silo Agent' });

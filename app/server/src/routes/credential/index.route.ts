@@ -7,7 +7,7 @@ import { fetchDocument } from '../../contracts/credential/documentFetch.contract
 import { fetchPublicDocument } from '../../services/credential/documentFetch.service.ts';
 import { createOutboundWebhookSecret, signOutboundWebhook } from '../../contracts/credential/outboundWebhookSecret.contract.ts';
 import {
-  revokeConnectionCredentials, sealAgentCredentials, sendAuthorisedRequest, sendSftpRequest, signConnectionLink, storeConnectionCredentials,
+  revokeConnectionCredentials, sealAgentCredentials, sendAuthorisedRequest, sendKafkaRequest, sendSftpRequest, signConnectionLink, storeConnectionCredentials,
 } from '../../contracts/credential/connectionCredential.contract.ts';
 import {
   discoverOAuthMetadata, exchangeAuthorisationCode, refreshAccessToken, registerOAuthDynamicClient, revokeOAuthClientSecret, sealOAuthVerifier, storeOAuthClientSecret,
@@ -37,7 +37,8 @@ import { identityProviderController } from '../../controllers/credential/identit
 import { createDirectoryHasher } from '../../services/credential/directoryHash.service.ts';
 import { createIdentityProviders } from '../../services/credential/identityProvider.service.ts';
 import { createSftpMediator } from '../../services/credential/sftp.service.ts';
-import { connectionCredentialController, sftpController } from '../../controllers/credential/connectionCredential.controller.ts';
+import { createKafkaMediator } from '../../services/credential/kafka.service.ts';
+import { connectionCredentialController, kafkaController, sftpController } from '../../controllers/credential/connectionCredential.controller.ts';
 import { oauthCredentialController } from '../../controllers/credential/oauthCredential.controller.ts';
 import { totpController } from '../../controllers/credential/totp.controller.ts';
 import { tenantKeysController } from '../../controllers/credential/tenantKeys.controller.ts';
@@ -85,6 +86,8 @@ export const service = defineService({
     const connections = connectionCredentialController(mediated);
     // SFTP (spec 14.4): the SSH session runs here, beside the login, over TCP under the egress's rules.
     const sftp = sftpController(createSftpMediator({ credentials: mediated, tcp: createTcpEgress(deps.config.connect) }));
+    // ENG-688 (D-1): Kafka, read by the credential service itself, every broker socket under the egress rules.
+    const kafka = kafkaController(createKafkaMediator({ credentials: mediated, tcp: createTcpEgress(deps.config.connect) }));
     // Change streams (spec 18.8): webhook signing secrets, and deliveries verified here.
     const streams = changeStreamCredentialController(createChangeStreamCredentials({ keys: credential.keys, databases: deps.databases, credentials: mediated }));
     // Outbound Action events (spec 48.3): each subscription's signing secret, opened only to sign.
@@ -137,7 +140,7 @@ export const service = defineService({
         route(readKeyRotation, { handle: () => rotation.status() }),
         route(enrolTotp, totp.enrol), route(verifyTotp, totp.verify),
         route(storeConnectionCredentials, connections.store), route(revokeConnectionCredentials, connections.revoke),
-        route(sendAuthorisedRequest, connections.send), route(sendSftpRequest, sftp.request), route(sealAgentCredentials, connections.sealForAgent),
+        route(sendAuthorisedRequest, connections.send), route(sendSftpRequest, sftp.request), route(sendKafkaRequest, kafka.request), route(sealAgentCredentials, connections.sealForAgent),
         route(signConnectionLink, connections.link),
         route(issueOpcUaApplicationCertificate, opcua.issue), route(sealOpcUaApplicationKey, opcua.sealKey),
         route(sealOAuthVerifier, oauth.sealVerifier), route(exchangeAuthorisationCode, oauth.exchange),
