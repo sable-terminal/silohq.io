@@ -15,6 +15,18 @@ const config: NextConfig = {
   // Type checking is `npm run typecheck` (TypeScript 7, as the app's), not the build's.
   typescript: { ignoreBuildErrors: true },
   turbopack: { root: import.meta.dirname },
+  // The previous site's pages (to 22 Dec 2026) lead to their nearest page now, so links to them still land somewhere.
+  async redirects() {
+    return [
+      { source: '/platform', destination: '/solution', permanent: true },
+      { source: '/solutions', destination: '/solution', permanent: true },
+      { source: '/solutions/:industry', destination: '/solution', permanent: true },
+      { source: '/security', destination: '/solution#capabilities', permanent: true },
+      { source: '/company', destination: '/team', permanent: true },
+      { source: '/contact', destination: '/#talk', permanent: true },
+      { source: '/consultation', destination: '/#talk', permanent: true },
+    ];
+  },
   async rewrites() {
     return [{ source: '/api/:path*', destination: `${api}/api/:path*` }];
   },
