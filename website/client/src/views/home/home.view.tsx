@@ -48,9 +48,8 @@ export function Home() {
           <div className={p.half}>
             <h2 id="solution-title" className={p.title}>Intelligence that evolves with your organisation.</h2>
             <div className={p.body}>
-              <p>Silo creates an ever-evolving map of an organisation&apos;s data, systems and relationships, establishing a unified understanding of how it operates.</p>
-              <p>This foundation enables organisations to reduce operational inefficiencies, make better-informed decisions and safely harness artificial intelligence. For their people, Silo provides a dynamic workspace that adapts to their tasks, giving them the ability to investigate, build, simulate and act without the constraints of disconnected systems.</p>
-              <p>Every interaction is governed by organisational permissions, policies and approval processes, ensuring that people and AI can operate without compromising control.</p>
+              <p>Silo creates an ever-evolving map of an organisation&apos;s data, systems and relationships, enabling organisations to reduce operational inefficiencies, make better-informed decisions and safely harness artificial intelligence.</p>
+              <p>Built on this foundation, Silo provides a dynamic workspace that adapts to the needs of its users, empowering them to investigate, build, simulate and act within organisational permissions and governance.</p>
               <p><strong>Rather than requiring organisations and their people to adapt to technology, Silo makes technology adapt to them.</strong></p>
             </div>
             <Link href="/solution" className={p.more}><span aria-hidden="true">→</span>Learn more</Link>
