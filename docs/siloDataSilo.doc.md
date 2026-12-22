@@ -1529,9 +1529,15 @@ D-9 to D-20). Each is built under the ticket named.
   - Silo generates per-person policy views, with masks and row filters;
   - customers' own tools connect through a Silo proxy, with the page's statement checks;
   - opening the engine's own port comes only once the network limits are built and tested.
-- **D-20, organisations per engine (ENG-692):** the engine's workload group and policy limits are raised in each
-  cell to the number of organisations it is planned to hold, and the engine is measured at that number before
-  launch.
+- **D-20, organisations per engine (ENG-692):** first decided as raising the engine's limits. The same day Silo
+  measured each workload group at about 84 threads and 5 MB on every backend (a 4 GB backend failed at about 250), and
+  Tommy decided instead:
+  - in a shared cell, organisations share their plan's group (Pilot, Business, Enterprise), moving when the plan
+    changes;
+  - staff may give a large customer its own group;
+  - dedicated cells, VPC-linked or not, and on-site installs give each organisation its own group.
+
+  Built; see "Workload groups by plan in a shared cell".
 
 **Deployments (Tommy's note with D-20).** Customers will be on four kinds of deployment, and the whole app must
 honour each:
