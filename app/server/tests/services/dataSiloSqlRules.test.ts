@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import { describe, test } from 'node:test';
 import type { AuthoredOutcome } from '../../src/infra/doris.infra.ts';
 import {
-  engineNameOf, mustBeOneStatement, outcomeOf, personUserOf, prefixOf, readRoleOf, rolesHeld, shownEngineMessage, typeWords, writeRoleOf,
+  databasesRead, engineNameOf, mustBeOneStatement, outcomeOf, personUserOf, prefixOf, readRoleOf, rolesHeld, shownEngineMessage, typeWords, writeRoleOf,
 } from '../../src/services/warehouse-access/dataSilo.service.ts';
 import { formatOf, separatorOf, typeOfValues } from '../../src/services/warehouse-access/dataSiloLoad.service.ts';
 import {
@@ -163,5 +163,14 @@ describe('a file\'s format and its columns\' types, read for a load (ENG-688)', 
     assert.equal(typeOfValues(['1', 'x']), 'string');
     assert.equal(typeOfValues([null, '']), 'string');
     assert.equal(typeOfValues(['12345678901234567890']), 'decimal', 'beyond a whole number\'s range');
+  });
+
+  test('what a view reads, from the engine\'s own definition: every table and column named in full (ENG-697)', () => {
+    assert.deepEqual(databasesRead('select `internal`.`acme_sales`.`orders`.`id` from `internal`.`acme_sales`.`orders`'), ['internal.acme_sales']);
+    assert.deepEqual(databasesRead('select `internal`.`ledger`.`s`.`who`, `internal`.`ledger`.`s`.`pay` from `internal`.`ledger`.`salaries` `s` join `internal`.`acme_sales`.`local` `l` on `internal`.`acme_sales`.`l`.`who` = `internal`.`ledger`.`s`.`who`'),
+      ['internal.ledger', 'internal.acme_sales'], 'each alias named with its own table\'s database');
+    assert.deepEqual(databasesRead('select `ice`.`db`.`t`.`k` from `ice`.`db`.`t`'), ['ice.db'], 'another catalog is another database');
+    assert.deepEqual(databasesRead('select `internal`.`a``b`.`t`.`k` from `internal`.`a``b`.`t`'), ['internal.a`b']);
+    assert.deepEqual(databasesRead('select 1'), []);
   });
 });

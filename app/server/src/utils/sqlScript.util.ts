@@ -129,10 +129,19 @@ const KINDS: readonly [RegExp, string][] = [
   [/^show\s+(?:full\s+)?(?:tables|databases|schemas|columns|fields|views|create\s+(?:table|view|materialized\s+view|database)|index|indexes|keys|partitions|table\s+status|alter\s+table|processlist|data|variables|warnings|errors)\b/, 'description'],
 ];
 
+/** A statement as its kind is read: comments and backticks out, spaces single, leading brackets gone, lower case. */
+const kindText = (statement: string): string =>
+  readScript(statement).uncommented.replaceAll('`', '').replace(/\s+/g, ' ').trim().replace(/^\(+\s*/, '').toLowerCase();
+
 /** The kind of a person's statement, or undefined where it is none Silo runs for them. */
 export function statementKind(statement: string): string | undefined {
-  const text = readScript(statement).uncommented.replaceAll('`', '').replace(/\s+/g, ' ').trim().replace(/^\(+\s*/, '').toLowerCase();
+  const text = kindText(statement);
   return KINDS.find(([pattern]) => pattern.test(text))?.[1];
+}
+
+/** Whether a statement makes or changes a view or materialised view: what it reads is checked after it runs (ENG-697). */
+export function makesView(statement: string): boolean {
+  return /^(?:create|alter) (?:view|materialized view)\b/.test(kindText(statement));
 }
 
 /** The word a statement starts with, as a person wrote it (letters only, at most 30), to name it when it is refused. */

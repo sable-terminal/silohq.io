@@ -32,12 +32,13 @@ import {
 } from '../../repos/siloes/index.repo.ts';
 import { AppError, isAppError } from '../../utils/errors.util.ts';
 import { uuidv7 } from '../../utils/id.util.ts';
-import { CLUSTER_VIEW, firstWord, forBounds, INLINE_STORAGE, OUTSIDE_REACH, readScript, SESSION_HINT, statementKind } from '../../utils/sqlScript.util.ts';
+import { CLUSTER_VIEW, firstWord, forBounds, INLINE_STORAGE, makesView, OUTSIDE_REACH, readScript, SESSION_HINT, statementKind } from '../../utils/sqlScript.util.ts';
 import { cancelMyJob, enqueueJob, type JobHandler, type JobRun } from '../jobs/jobs.service.ts';
 import { placeOf } from '../warehouse-schema/store.service.ts';
 import {
-  bindPersonBounds, connectionIdStatement, createOwnDatabase, createRole, listOwnMaterializedViews, createUser, dropDatabase, dropRole, dropUser, grantComputeGroup, grantRole,
-  grantRoleRead, grantRoleVault, grantRoleWrite, grantWorkloadGroup, killQuery, listOwnColumns, listOwnTables, revokeRole, sessionLimits,
+  bindPersonBounds, connectionIdStatement, createOwnDatabase, createRole, listOwnMaterializedViews, createUser, dropDatabase, dropOwnMaterializedView, dropOwnView, dropRole,
+  dropUser, grantComputeGroup, grantRole, grantRoleRead, grantRoleVault, grantRoleWrite, grantWorkloadGroup, killQuery, listMaterializedViewQueries, listOwnColumns,
+  listOwnTables, listViewDefinitions, revokeRole, sessionLimits,
   setDefaultWorkloadGroup, setUserPassword, showGrants, showProcesslist,
 } from '../warehouse-schema/generator/doris.generator.ts';
 import { ensurePersonBounds, removeOrganisationAccess } from '../warehouse-schema/dataSiloStore.service.ts';
@@ -596,6 +597,9 @@ async function runJob(deps: AccessDeps, run: JobRun) {
   const membershipId = statement.membershipId;
   const user = await ensurePersonUser(deps, ctx, project!, membershipId);
   await bringIntoLine(deps, ctx, membershipId, user);
+  // ENG-697: a view made or changed is checked against what was there before it ran.
+  const writable = makesView(statement.sqlText) ? await writableDatabases(deps, ctx, membershipId) : undefined;
+  const viewsBefore = writable === undefined ? undefined : await viewsIn(deps, writable);
   await inTransaction(pool, ctx.request, (db) => dataSiloStatementRepo.start(db, statementId));
   await run.stage('running');
 
@@ -629,7 +633,73 @@ async function runJob(deps: AccessDeps, run: JobRun) {
   if (database === undefined && end.status === 'failed' && end.failureCode === 'data_silo.sql.write_denied') {
     end = { ...end, failureMessage: 'No database was chosen: choose one, or write the table\'s name in full (database.table).' };
   }
+  if (writable !== undefined && viewsBefore !== undefined && end.status === 'succeeded') {
+    const removed = await removeViewsReadingElsewhere(deps, writable, viewsBefore);
+    if (removed !== undefined) {
+      const what = removed === 'materialized_view' ? 'materialised view' : 'view';
+      return finish(deps, ctx, statement, {
+        status: 'failed', failureCode: 'data_silo.sql.view_other_database',
+        failureMessage: `The ${what} read tables in another database, so it was removed: a view or materialised view here reads only tables in its own database. To use rows from another database, copy them into a new table here, made from a query on it (… AS SELECT …).`,
+      }, undefined);
+    }
+  }
   return finish(deps, ctx, statement, end, outcome);
+}
+
+// ----------------------------------------------------------------------------- views read only their own database (ENG-697)
+
+// The engine checks a person's rights on a view and never on the tables under it (found on 4.2.0, 22 December 2026): a
+// view in one database over another lets everyone who may read the view read the other database, and goes on reading it
+// after the access it was made with is taken away; a materialised view goes on refreshing from it. Until it is decided
+// otherwise (D-17), a view or materialised view reads only tables in its own database. A copy (a new table made AS SELECT
+// from the other) is how rows come from another: what the person could read when they made it, and no more.
+
+type ViewKind = 'view' | 'materialized_view';
+type ViewsIn = Map<string, { database: string; name: string; kind: ViewKind; definition: string }>;
+
+async function writableDatabases(deps: AccessDeps, ctx: Context, membershipId: string): Promise<string[]> {
+  const access = await inTransaction(deps.databases.pool('control'), ctx.request, (db) => dataSiloDatabaseAccessRepo.accessOf(db, membershipId), { readOnly: true });
+  return access.filter((a) => a.level === 'write').map((a) => a.engineName);
+}
+
+/** The views and materialised views in these databases, and what each reads, as the engine keeps them. */
+async function viewsIn(deps: AccessDeps, databases: readonly string[]): Promise<ViewsIn> {
+  const engine = dataSiloOf(deps);
+  const out: ViewsIn = new Map();
+  if (databases.length === 0) return out;
+  const add = (database: string, name: string, kind: ViewKind, definition: string) => out.set(`${kind}:${database}.${name}`, { database, name, kind, definition });
+  for (const r of (await engine.admin.run(listViewDefinitions(databases))).rows) add(String(r['db']), String(r['name']), 'view', String(r['definition'] ?? ''));
+  for (const database of databases) {
+    for (const r of (await engine.admin.run(listMaterializedViewQueries(database))).rows) add(database, String(r['name']), 'materialized_view', String(r['definition'] ?? ''));
+  }
+  return out;
+}
+
+/**
+ * The databases a definition reads, as `catalog.database`: the engine keeps every table and column named in full
+ * (`internal`.`database`.`table`, with each column's own table so named), so each name's first two parts are enough.
+ */
+export function databasesRead(definition: string): string[] {
+  const part = '`((?:[^`]|``)+)`';
+  const found = new Set<string>();
+  for (const m of definition.matchAll(new RegExp(`${part}\\.${part}\\.`, 'g'))) found.add(`${m[1]!.replaceAll('``', '`')}.${m[2]!.replaceAll('``', '`')}`);
+  return [...found];
+}
+
+/**
+ * Removes each view or materialised view the statement made or changed that reads beyond its own database, and names the
+ * kind of the first, or undefined where there is none.
+ */
+async function removeViewsReadingElsewhere(deps: AccessDeps, databases: readonly string[], before: ViewsIn): Promise<ViewKind | undefined> {
+  const engine = dataSiloOf(deps);
+  let removed: ViewKind | undefined;
+  for (const [key, v] of await viewsIn(deps, databases)) {
+    if (before.get(key)?.definition === v.definition) continue;
+    if (databasesRead(v.definition).every((d) => d === `internal.${v.database}`)) continue;
+    await engine.admin.run(v.kind === 'view' ? dropOwnView(v.database, v.name) : dropOwnMaterializedView(v.database, v.name));
+    removed ??= v.kind;
+  }
+  return removed;
 }
 
 type Finish = { status: 'succeeded'; rowsReturned: number | null; rowsAffected: number | null; truncated: boolean }

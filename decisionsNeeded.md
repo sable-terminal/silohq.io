@@ -1,7 +1,7 @@
 # Decisions needed
 
 Choices that are Tommy's to make. Each lists the options, what I recommend, and what the code does until he decides.
-They are listed newest first within each part. Answered ones move to the design doc they belong to, and their entry
+They are listed in the order they were raised within each part. Answered ones move to the design doc they belong to, and their entry
 here is removed.
 
 ## Open: work is waiting on these
@@ -184,6 +184,99 @@ unit first. Measured tonight (docs/siloDataSilo.doc.md, 13.6):
 **Recommendation:** A, with (ii) as storage has it, plus an optional (i) per organisation for those who ask.
 
 **Meanwhile:** not built. Each statement's elapsed time is already recorded.
+
+### D-17. Views that read another database (ENG-697)
+
+**Found tonight:**
+- The engine checks rights on a view only, never on the tables under it.
+- So a view in one database over another lets everyone who may read the view read the other database.
+- It also goes on reading after its maker loses access to the other database, and a materialised view goes on
+  refreshing from it.
+- The bug was in the own databases built last night (not pushed), and is fixed by the workaround below.
+
+- **A. Views read only their own database** (built as the workaround). A copy (a new table made from a query) is
+  how rows come from another database. Simple and safe, but stricter than Snowflake.
+- **B. Like Snowflake, the maker's rights.**
+  - A view across databases works while the person who made it may still read what it reads.
+  - Silo records who made each view. When someone loses read access to a database, Silo removes, or stops, the
+    views they made that read it.
+  - Readers of the view need no access to the other database. That is how Snowflake's owner's-rights views work.
+- **C. The reader's rights.**
+  - A view across databases is read only by people who may also read every database it reads.
+  - Silo checks this per statement from the statement's plan.
+  - It works on the SQL page only: the engine can't hold it for customers' own tools (13.7).
+
+**Recommendation:** A now. B if people ask for views across databases, since it is what Snowflake users expect.
+
+**Meanwhile:** A is built and tested. Such a view is removed and refused in plain words.
+
+### D-18. How organisations share data with each other (ENG-691)
+
+Measured tonight (docs/siloDataSilo.doc.md, 13.5). A view granted to another organisation's users works: they read
+the view only, a revoke ends it at once, and only Silo can grant.
+
+**Already set by the ticket:**
+- both sides approve the share, and it can be withdrawn at any time;
+- the sending side needs `org.sharing.manage`;
+- marked data is never shared;
+- the receiver sees the share as a database it gives its own people access to;
+- both sides audit it.
+
+**Open:**
+1. **Where the shared views live.**
+   - **A. In the sharing organisation's own database.** The receiving side sees that database's real name (e.g.
+     `acme_sales`), with only the shared views in it.
+   - **B. In a database made for the share** (e.g. `acme_share_orders`). Silo makes its views, which read the
+     sharer's tables. The receiving side sees only the share, and the sharer's database names stay private.
+2. **Copies.** The receiving organisation can copy a share into its own database, and the copy stays after a
+   withdrawal, as with Snowflake. Allow, or refuse copies of shares? The engine can't refuse a copy and allow a
+   read, so refusing would mean Silo refusing any copy statement that reads a share.
+3. **Across cells.** Grants work only within one engine. Sharing across cells or regions would be by Iceberg read
+   access or a copy, later.
+
+**Recommendation:**
+- 1B: it matches "seen as a database" and keeps names private;
+- 2 allow, as Snowflake does, said plainly when the share is offered;
+- 3 later.
+
+**Meanwhile:** nothing is built.
+
+### D-19. The Warehouse's tables in SQL, and customers' own tools (ENG-693)
+
+Measured tonight (docs/siloDataSilo.doc.md, 13.7).
+
+**How the engine can hold Silo's policy:**
+- views granted without their tables, which filter rows and mask or leave out columns;
+- row policies;
+- column grants, which hide columns but can't mask them.
+
+**Connecting customers' own tools:**
+- Arrow Flight is configured but not published, and TLS on the MySQL protocol is off.
+- A person's engine user, used directly, would bypass Silo's statement checks (the engine's rules hold only
+  queries).
+
+1. **How the policy reaches SQL.**
+   - **A. Silo generates per-person policy views** in a database of their own, from markings, clearance and row
+     rules, regenerated when policy or access changes. Masks and row filters both work.
+   - **B. Engine row policies and column grants** on the Warehouse's tables directly. No masks.
+   - **C. The Warehouse's tables only through Silo's own query path** (Silo compiles the policy into each query, as
+     it does now), with no engine-level policy.
+2. **Customers' own tools** (BI tools, notebooks, drivers).
+   - **A. A Silo proxy** that speaks the MySQL protocol (or Arrow Flight) and signs people in with Silo tokens. It
+     applies the same statement checks as the page, and forwards to the person's engine user. This needs a protocol
+     library or a proxy of our own.
+   - **B. The ticket's plan: the engine's port opened with TLS, and per-person credentials issued and revoked in
+     Silo.** A person's engine user then bypasses Silo's statement checks, and the engine's own rules don't hold
+     exports and loads (ENG-696). B is safe only if the engine is also cut off from every network but its own
+     storage, and its file functions are closed. Not proven.
+   - **C. Not offered:** the SQL page, exports and Silo's own API only.
+
+**Recommendation:**
+- 1A: it is what makes direct SQL safe, and it keeps masks.
+- 2A, built after D-17 and D-18.
+- 2B only once the network limits are built and tested.
+
+**Meanwhile:** nothing is built. The Warehouse's tables stay out of people's SQL.
 
 ## Made tonight, before Tommy's instruction: please confirm or change
 

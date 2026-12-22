@@ -3,7 +3,7 @@
 import assert from 'node:assert/strict';
 import { describe, test } from 'node:test';
 import { bindPersonBounds, createPersonBounds } from '../../src/services/warehouse-schema/generator/doris.generator.ts';
-import { CLUSTER_VIEW, forBounds, INLINE_STORAGE, OUTSIDE_REACH, PERSON_BOUNDS_PATTERN, readScript, SESSION_HINT, statementKind } from '../../src/utils/sqlScript.util.ts';
+import { CLUSTER_VIEW, forBounds, INLINE_STORAGE, makesView, OUTSIDE_REACH, PERSON_BOUNDS_PATTERN, readScript, SESSION_HINT, statementKind } from '../../src/utils/sqlScript.util.ts';
 
 describe('where a person\'s statements end (ENG-687)', () => {
   test('a semicolon ends a statement; a trailing one, whitespace and comments alone are left out', () => {
@@ -104,6 +104,17 @@ describe('the kinds of statement Silo runs for a person (ENG-696)', () => {
       'create database x', 'create resource r', 'create catalog c', 'backup snapshot db.s to r', 'refresh catalog c', 'install plugin from "x"',
       'switch other', 'create user x', 'create job j on schedule every 1 minute do select 1', '/* select 1 */ export table t to "s3://b"',
     ]) assert.equal(statementKind(text), undefined, text);
+  });
+
+  test('a statement that makes or changes a view or materialised view is known, so what it reads is checked (ENG-697)', () => {
+    for (const text of [
+      'create view v as select 1', 'CREATE  VIEW `v` AS select 1', '/* x */ alter view v as select 2', 'create view if not exists v as select 1',
+      'create materialized view mv build immediate refresh auto on manual distributed by random buckets 1 as select 1',
+      'alter materialized view mv replace with materialized view mv2', '-- note\ncreate\nview v as select 1',
+    ]) assert.equal(makesView(text), true, text);
+    for (const text of ['create table t as select * from v', 'drop view v', 'drop materialized view mv', 'select * from v', 'refresh materialized view mv auto', 'show create view v']) {
+      assert.equal(makesView(text), false, text);
+    }
   });
 
   test('the bounds read the statement without its comments and backticks, so they cannot be disguised', () => {

@@ -1073,6 +1073,85 @@ Probed on the local engine (4.2.0). Nothing is built: what is counted, and what 
 - **A probe's runaway query:** a query with no limit ran 218 s until killed. A person's statements always carry the
   session limit.
 
+#### Views read only their own database, 22 December 2026 (ENG-697)
+
+Found while measuring sharing (13.5). It was a gap in 13.1's own databases, closed before they were pushed.
+
+**What the engine does** (4.2.0): it checks a person's rights on a view, never on the tables under it.
+- Person P writes database 1 and reads database 2, and makes a view in database 1 over database 2.
+- Q, who reads database 1 but not database 2, reads database 2's rows through the view.
+- After P loses database 2, P still reads it through the view, builds views on that view, and copies it.
+- A materialised view P made over database 2 goes on refreshing after P loses it, and picks up new rows.
+- Between organisations, a view the receiving organisation builds on a share goes on reading after the share is
+  revoked.
+
+**Built (the workaround until decision D-17):** a view or materialised view reads only tables in its own database.
+- After any statement that makes or changes one, Silo reads the engine's own definitions of the views in the
+  databases the person can write. The engine keeps every table and column named in full
+  (`` `internal`.`database`.`table` ``), so no SQL of the person's is parsed.
+- One that is new or changed and reads another database is removed. The statement is refused
+  (`data_silo.sql.view_other_database`), saying to copy the rows into a new table with a query instead.
+- A copy stays allowed: it holds what the person could read when they made it, and does not follow the other
+  database afterwards.
+- Silo can't put a changed view back as it was: its old definition would have to be sent to the engine as
+  text, and the SQL builder takes none. So a view changed to read another database is removed. The person's
+  statement history keeps what they wrote.
+
+**Checks:**
+- **On the engine** (`dataSiloSql.test.ts`, 12 of 12): views and a materialised view over another database are
+  refused and not kept; one over a view in the same database works; a view changed to read another database is
+  removed; a copy and a view over the copy work.
+- **Without it** (`dataSiloSqlRules.test.ts`, `sqlScript.test.ts`): reading the engine's definitions (aliases,
+  another catalog, backticks in a name), and which statements are checked.
+
+#### 13.5 Sharing measured, 22 December 2026 (ENG-691)
+
+Probed on the local engine. Nothing is built: how sharing works is decision D-18.
+
+**What works:**
+- **A view granted to another organisation's users:** they read it, and not the tables under it.
+- **The organisation can't grant it itself:** granting needs the engine's grant right, which only Silo holds.
+- **Shares by role:** a role holding the view, given to the other organisation's users, works the same.
+- **A revoke ends reading the view at once.**
+- **The receiving organisation's views on a share** can't be kept since ENG-697: they read another database. Before
+  that fix, they went on reading after the share was revoked.
+- **Copies:** the receiving organisation can copy a share into a table of its own when it has a database to write.
+  The copy stays after the share is revoked, as a copy from a Snowflake share does.
+
+**What it shows:**
+- The receiving users see the sharing organisation's database by name (e.g. `acme_sales`) in `SHOW DATABASES`,
+  with only the shared views listed in it.
+- If the sharing organisation changes the view, the share follows. If it drops the tables under the view, the
+  share fails with "does not exist".
+- **Column grants:** select on named columns of a table works. Any other column, and `SELECT *`, is refused.
+- **Engine limits:**
+  - grants work only between users of one engine, so only within one cell;
+  - sharing across cells or regions needs another route (Iceberg read access, or a copy).
+
+#### 13.7 Silo's policy in the engine measured, 22 December 2026 (ENG-693)
+
+Probed on the local engine. Nothing is built: how the Warehouse's tables are offered in SQL, and whether customers'
+own tools connect, is decision D-19.
+
+**Ways the engine can hold Silo's policy:**
+- **A view granted without its tables:**
+  - the person reads the view's rows only (a row filter);
+  - a column can be masked (`concat(left(email, 1), '***')`) or left out;
+  - the table under it is refused;
+  - the view's definition is refused, so the rule isn't shown;
+  - a filter of the person's own can't widen what the view returns.
+- **A row policy** (`create row policy … as restrictive to <user> using (…)`) hides rows on the table itself, from
+  counts too.
+- **Column grants** hide whole columns, but can't mask them.
+
+**Connecting from customers' own tools:**
+- **Arrow Flight SQL** is configured inside the engine (front end 8070, backend 8050) but not published from the
+  containers.
+- **TLS on the MySQL protocol is off** (`experimental_enable_ssl` false, fixed at start).
+- **A person's engine user directly would bypass Silo's checks.** The engine's own rules hold only queries
+  (ENG-696). Connected directly, a person's user could export or load through storage it names. So customers' own
+  tools must not get the engine user's password; today it is derived and never given out.
+
 ## 3. Proposed architecture
 
 - **Tenancy.**
@@ -1136,14 +1215,14 @@ through the SQL page (ENG-687).
 | 13 | Stages, COPY INTO, Snowpipe | Stream Load, S3 and broker loads, S3 table function, Routine Load (Kafka), group commit | Import and the loaders feed it; a load screen for customers | tested: Silo's own bulk writes (ENG-679); customers' CSV, JSON and Parquet from the page and from buckets, strict, whole or not at all (ENG-688, 22 Dec). Kafka not yet |
 | 14 | External and Iceberg tables | Catalogs: Iceberg (REST, HMS, Glue, S3 Tables, JDBC, DLF, Hadoop), Hive, Paimon, Hudi (read), JDBC, Lance | — | no |
 | 15 | UDFs, UDTFs, stored procedures | Java UDF/UDAF/UDTF; Python UDF (4.2, needs a conda or venv environment on every backend); no stored procedures | Procedures as Silo pipelines and Actions; people's functions are decision D-15 | probed 22 Dec: functions need the engine's administrator; refused for people |
-| 16 | Row access policies | CREATE ROW POLICY (not on the system user) | Silo's policy compiled into its queries; engine policies for direct SQL | probed 20 Dec: policy and privileges held for an ordinary user |
-| 17 | Masking policies | Masking functions; column masks only through Ranger | Masks in Silo's queries; Ranger or views for direct SQL | no |
+| 16 | Row access policies | CREATE ROW POLICY (not on the system user) | Silo's policy compiled into its queries; engine policies or views for direct SQL (decision D-19) | probed 22 Dec (ENG-693): a restrictive row policy hides rows from counts too; a view granted without its table filters rows |
+| 17 | Masking policies | Masking functions; column masks only through Ranger | Masks in Silo's queries; views for direct SQL (decision D-19) | probed 22 Dec (ENG-693): a masked column in a view granted without its table; column grants hide but do not mask |
 | 18 | Roles, SSO | Users, roles, privileges; LDAP; pluggable authentication | Silo identities mapped to Doris roles | tested 21 Dec (ENG-687): each person an engine user, each database a read and a write role; read cannot write; a revoke ends access at once. Sign-in is Silo's own |
 | 19 | Customer-managed keys; encryption in transit | Object store encryption only; open-source build lists -TDE and -TLS (client SSL only) | A storage vault on its own bucket, with its own key, per organisation; an encrypted network between Doris nodes | probed 20 Dec: vault permissions held; no per-vault key |
-| 20 | Data sharing | None | Sharing between organisations (grants on views; Iceberg read access) | no |
+| 20 | Data sharing | None | Sharing between organisations (grants on views; Iceberg read access), decision D-18 | probed 22 Dec (ENG-691): a view granted to another organisation's users, by user or role; revoke ends it; same cell only; views on a share refused (ENG-697) |
 | 21 | Replication and failover | Cross-cluster replication | Recovery design and exercises | no |
 | 22 | Query history and profile | `__internal_schema.audit_log`; query profile | Shown in Silo, alongside Silo's own audit | tested 21 Dec (ENG-687): each person's own statements and results in Silo, an audit event per statement; the engine's query profile is not shown yet |
-| 23 | Drivers, SQL API | MySQL protocol (JDBC, ODBC, any MySQL driver), Arrow Flight SQL, HTTP | Direct access only under Silo's policy (WH-06) | no |
+| 23 | Drivers, SQL API | MySQL protocol (JDBC, ODBC, any MySQL driver), Arrow Flight SQL, HTTP | Direct access only under Silo's policy (WH-06), decision D-19 | probed 22 Dec (ENG-693): Arrow Flight configured, not published; MySQL-protocol TLS off; a person's engine user directly would bypass Silo's checks |
 | 24 | Search optimisation, clustering | Inverted, bloom filter and n-gram indexes; partitions, buckets, cluster keys | Made on the SQL page | tested 22 Dec (ENG-694): full-text index with MATCH_ANY; bloom and n-gram probed |
 | 25 | Geospatial | ST_ functions (a smaller set) | Gaps listed | tested 22 Dec (ENG-694): distance, WKT, contains, intersects, area; no ST_BUFFER or ST_ASGEOJSON |
 | 26 | Unstructured data | Files through EMBED; Lance catalog | Silo's files service | no |

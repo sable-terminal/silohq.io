@@ -646,6 +646,27 @@ export function listOwnColumns(database: string): DorisStatement {
   return statement(sql`select table_name, column_name, column_type, is_nullable from information_schema.columns where table_schema = ${database} order by table_name, ordinal_position`);
 }
 
+/**
+ * The views in these databases and what each reads, as the engine keeps it: every table and column named in full,
+ * `internal`.`database`.`table` (ENG-697).
+ */
+export function listViewDefinitions(databases: readonly string[]): DorisStatement {
+  return statement(sql`select table_schema as db, table_name as name, view_definition as definition from information_schema.views where table_schema in (${sql.list(databases)})`);
+}
+
+/** A database's materialised views and the query each refreshes from, every name in full (ENG-697). */
+export function listMaterializedViewQueries(database: string): DorisStatement {
+  return statement(sql`select Name as name, QuerySql as definition from mv_infos(${literal('database')} = ${literal(database)})`);
+}
+
+export function dropOwnView(database: string, name: string): DorisStatement {
+  return statement(sql`drop view if exists ${ident(database, name)}`);
+}
+
+export function dropOwnMaterializedView(database: string, name: string): DorisStatement {
+  return statement(sql`drop materialized view if exists ${ident(database, name)}`);
+}
+
 // ----------------------------------------------------------------------------- loads into the organisation's own tables (ENG-688)
 
 /** The types a table made by a load takes, from what its file's columns were read as. */
