@@ -1100,6 +1100,50 @@ Probed on the local engine (4.2.0). What is counted, and what a cap does, was de
 - **A probe's runaway query:** a query with no limit ran 218 s until killed. A person's statements always carry the
   session limit.
 
+#### 13.6 The compute allowance, built 22 December 2026 (ENG-692, D-16)
+
+Compute is priced apart from storage (decision 1), and Silo must not carry compute it has not been paid for (Tommy, 22
+December: "we can't risk fronting the bill at this stage"). So the compute allowance is a cap, where the storage
+allowance only warns.
+
+- **What is counted:** the time Silo spends running each statement and load, from when it starts in the engine to when
+  it ends. A cancelled or interrupted one counts the time it ran. One that never reached the engine counts nothing. A
+  materialised view's refresh is the engine's own and is not counted (D-16 B).
+  - When a run ends, warehouse-access writes `data_silo_compute_used` to the outbox in the same transaction.
+  - Metering records it once in `billing.compute_usage`, which is never changed or removed. So it outlives the
+    statements' own 30 days and every period an allowance is counted over.
+- **The allowance:** Silo staff record it from the signed contract through the admin portal (`setComputeAllowance`).
+  It holds the time allowed and the period it is counted over, as the contract says:
+  - a calendar month (UTC);
+  - or a year from the day it takes effect.
+
+  Each change is a new row, and the one in force is the latest to have taken effect.
+- **Before one is recorded:** the cell's starting allowance applies (`DATA_SILO_STARTING_COMPUTE_SECONDS`, three hours
+  by default). It is counted from the organisation's first statement and never renewed (Tommy, 22 December: a small
+  default allowance).
+- **At 80% and 100%:** the organisation's admins (`billing.view`) are told in the product and by email, once per
+  allowance and period, so each new month, year or allowance warns afresh.
+- **At 100%:** new statements and loads are refused until the allowance is raised (D-16 (i)).
+  - The refusal says what was used of what, and that an admin can ask for more under Settings, Billing.
+  - A statement or load still queued when the allowance runs out fails with the same words.
+  - What is already running finishes. Its time is counted, so usage can end a little past the allowance.
+- **Billing page:** "Data Silo compute" shows:
+  - the use this period, with its share;
+  - the allowance and its period;
+  - when the period started and when it starts again;
+  - "Add more compute", which asks Silo for a quote and charges nothing.
+- **Exports:** an export is never refused by the cap (D-16). The Data Silo's own export is not built yet. The refusal
+  and the page say nothing about exports until it is.
+
+Tests:
+- `tests/services/computeAllowanceRules.test.ts`: periods, thresholds and wording.
+- `tests/services/metering.test.ts`: each run recorded once, warnings, the starting and then a monthly allowance, and
+  the refusal.
+- `tests/services/contracts.test.ts`: staff only, history, quotes, nothing invoiced.
+- `tests/services/dataSiloSql.test.ts`: on the engine, each run's time is sent and a statement is refused at the cap
+  until the allowance is raised.
+- `app/web/tests/storageAllowance.test.ts`: the Billing page in a browser.
+
 #### Refreshes in the organisation's share of compute, 22 December 2026 (ENG-699)
 
 Found while measuring 13.6. It was a gap in 13.1 and 13.3 (not yet pushed), closed in line with ENG-676: each

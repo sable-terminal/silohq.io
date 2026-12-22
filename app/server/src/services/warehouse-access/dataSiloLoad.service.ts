@@ -25,7 +25,7 @@ import { DATA_SILO_LOAD_JOB, LOAD_UPLOAD_MAX_BYTES } from '../../contracts/wareh
 import type { DorisFileLoad } from '../../infra/doris.infra.ts';
 import type { HandlerContext } from '../../infra/http.infra.ts';
 import { objectKey, type ObjectKey } from '../../infra/objectStorage.infra.ts';
-import { inTransaction } from '../../infra/postgres.infra.ts';
+import { inTransaction, type Queryable } from '../../infra/postgres.infra.ts';
 import type { DataSiloLoad } from '../../models/siloes/index.model.ts';
 import { resourceMarkingRepo } from '../../repos/gov/index.repo.ts';
 import { dataSiloDatabaseAccessRepo, dataSiloDatabaseRepo, dataSiloLoadRepo, warehouseProjectRepo } from '../../repos/siloes/index.repo.ts';
@@ -39,6 +39,7 @@ import {
 import { dataSiloOf, recordEvent } from '../warehouse-schema/warehouse.service.ts';
 import type { AccessDeps } from './access.service.ts';
 import { availability, bringIntoLine, ensurePersonUser, mustBeAvailable, person } from './dataSilo.service.ts';
+import { mustHaveCompute, recordComputeUsed } from './dataSiloCompute.service.ts';
 
 type Context = Pick<HandlerContext, 'request' | 'correlationId'>;
 
@@ -303,6 +304,8 @@ export interface StartInput {
 export async function startLoad(deps: AccessDeps, ctx: Context, input: StartInput): Promise<DataSiloLoadView> {
   const membershipId = person(ctx);
   const { project, database } = await writable(deps, ctx, membershipId, input.databaseId);
+  // D-16: none once the organisation's compute allowance is used.
+  await inTransaction(deps.databases.pool('control'), ctx.request, (db) => mustHaveCompute(deps, db), { readOnly: true });
   if (deps.dataSilo?.loadFileAs === undefined) throw new AppError('configuration', 'loads need the Data Silo engine\'s HTTP port (DATA_SILO_HTTP_PORT)', { code: 'config.data_silo_load_port' });
   // The source as the person may read it, and its columns as the load will read them.
   const files = await filesOf(deps, ctx, input.source);
@@ -417,10 +420,13 @@ export function loadJob(deps: AccessDeps): JobHandler {
       const row = await inTransaction(deps.databases.pool('control'), ctx.request, async (db) => {
         const l = await dataSiloLoadRepo.findById(db, loadId);
         if (l === undefined || l.finishedAt !== null) return undefined;
-        return dataSiloLoadRepo.finish(db, loadId, end === 'cancelled' ? { status: 'cancelled' } : {
+        const ended = await dataSiloLoadRepo.finish(db, loadId, end === 'cancelled' ? { status: 'cancelled' } : {
           status: 'failed', failureCode: 'data_silo.load_interrupted', failureMessage: 'The load was interrupted before it finished: nothing reached the table. Start it again.',
           filesLoaded: 0, rowsLoaded: 0, rowsRejected: 0, reasons: [],
         });
+        // D-16: the time it ran before it was stopped still counts.
+        if (ended !== undefined) await computeUsedBy(db, ctx.correlationId, ended);
+        return ended;
       });
       if (row !== undefined) await dropStaged(deps, row);
     },
@@ -434,11 +440,16 @@ async function runLoad(deps: AccessDeps, run: JobRun) {
   if (typeof loadId !== 'string') throw new AppError('validation', 'the job names no load', { code: 'data_silo.job_subject' });
   const ctx = run.ctx;
   const pool = deps.databases.pool('control');
-  const { load, project, database } = await inTransaction(pool, ctx.request, async (db) => {
+  const { load, project, database, computeLeft } = await inTransaction(pool, ctx.request, async (db) => {
     const load = await dataSiloLoadRepo.findById(db, loadId);
     return {
       load, project: await warehouseProjectRepo.findByOrganisationId(db, ctx.request.organisationId!),
       database: load === undefined ? undefined : await dataSiloDatabaseRepo.findById(db, load.databaseId),
+      // D-16: a load still queued when the allowance was used up does not start.
+      computeLeft: await mustHaveCompute(deps, db).then(() => undefined, (e: unknown) => {
+        if (isAppError(e) && e.code === 'data_silo.compute_used') return e.message;
+        throw e;
+      }),
     };
   }, { readOnly: true });
   // Run once: a job taken up again after its worker was lost finds its load ended.
@@ -450,6 +461,7 @@ async function runLoad(deps: AccessDeps, run: JobRun) {
   };
   if (availability(deps, project) !== null) return fail('data_silo.unavailable', 'The organisation has no Data Silo to load into.');
   if (database === undefined || database.status !== 'active') return fail('data_silo.database_dropped', 'That database has been dropped.');
+  if (computeLeft !== undefined) return fail('data_silo.compute_used', computeLeft);
   const engine = dataSiloOf(deps);
   if (engine.loadFileAs === undefined) return fail('config.data_silo_load_port', 'Loads are not available in this Silo.');
   const level = await inTransaction(pool, ctx.request, async (db) => (await dataSiloDatabaseAccessRepo.accessOf(db, load.membershipId)).find((a) => a.databaseId === database.id)?.level, { readOnly: true });
@@ -550,9 +562,15 @@ async function runLoad(deps: AccessDeps, run: JobRun) {
   }
 }
 
+/** D-16: how long a load ran, to metering, for the organisation's compute allowance. */
+const computeUsedBy = (db: Queryable, correlationId: string, l: DataSiloLoad): Promise<void> => recordComputeUsed(db, correlationId, {
+  organisationId: l.organisationId, kind: 'load', sourceId: l.id, membershipId: l.membershipId, startedAt: l.startedAt, finishedAt: l.finishedAt,
+});
+
 async function finish(deps: AccessDeps, ctx: Context, load: DataSiloLoad, end: Parameters<typeof dataSiloLoadRepo.finish>[2]): Promise<void> {
   await inTransaction(deps.databases.pool('control'), ctx.request, async (db) => {
-    await dataSiloLoadRepo.finish(db, load.id, end);
+    const ended = await dataSiloLoadRepo.finish(db, load.id, end);
+    if (ended !== undefined) await computeUsedBy(db, ctx.correlationId, ended);
     await recordEvent(db, ctx.request, ctx.correlationId, {
       event: 'data_silo_load_finished', resource: { type: 'data_silo_load', id: load.id },
       detail: {

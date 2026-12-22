@@ -104,6 +104,7 @@ export function Billing() {
               </Section>
             ) : null}
             <DataSiloStorage />
+            <DataSiloCompute />
             <Section title="Invoices">
               {b.invoices.length === 0 ? <EmptyNote>No invoices yet.</EmptyNote> : (
                 <DataTable label="Invoices" rows={b.invoices} rowKey={(i) => i.id} columns={[
@@ -191,6 +192,94 @@ function AskForStorage({ standing, pending, onClose, onAsk }: { standing: Standi
           ['Allowance now', standing.allowance === null ? 'None recorded' : formatBytes(standing.allowance.allowanceBytes)],
         ]} />
         <TextField label="More storage (TB)" type="number" min={0.1} step={0.1} required value={more} onChange={(e) => setMore(e.target.value)} />
+        <TextField label="Anything Silo should know (optional)" value={note} maxLength={1000} onChange={(e) => setNote(e.target.value)} />
+        <p className={styles.muted}>Silo sends you a quote. Nothing is charged, and your allowance stays as it is, until you approve the change.</p>
+        <FormActions>
+          <Button onClick={onClose}>Cancel</Button>
+          <Button type="submit" variant="primary" pending={pending} disabled={!valid}>Ask for a quote</Button>
+        </FormActions>
+      </form>
+    </Dialog>
+  );
+}
+
+type Compute = Output<'readComputeStanding'>;
+
+/** A length of time in words: seconds under two minutes, minutes under two hours, then hours (to a tenth under ten). */
+export function durationOf(seconds: number): string {
+  const unit = (n: number, word: string): string => `${n.toLocaleString('en-GB')} ${word}${n === 1 ? '' : 's'}`;
+  if (seconds < 120) return unit(Math.round(seconds), 'second');
+  if (seconds < 7_200) return unit(Math.round(seconds / 60), 'minute');
+  const h = seconds / 3_600;
+  return unit(h >= 10 ? Math.round(h) : Math.round(h * 10) / 10, 'hour');
+}
+
+const PERIOD: Record<Compute['period']['kind'], string> = {
+  month: 'per calendar month', year: 'per contract year', starting: 'to start with, until Silo records yours from your contract',
+};
+
+/**
+ * Data Silo compute (ENG-692; Tommy, 22 December 2026, D-16): the time Silo spends running the organisation's
+ * statements and loads, against the allowance on its contract. Unlike storage it is a cap: once used, new statements and
+ * loads stop until Silo raises it. Shown where there is a Data Silo.
+ */
+function DataSiloCompute() {
+  const say = useToast();
+  const read = useQuery('readComputeStanding', {});
+  const request = useMutation('requestComputeQuote', { invalidates: ['readComputeStanding'] });
+  const [asking, setAsking] = useState(false);
+  const c = read.data;
+  if (c === undefined || !c.dataSilo) return null;
+  const tone: Tone = c.usedUp ? 'danger' : c.percent >= 80 ? 'warn' : 'ok';
+  return (
+    <Section title="Data Silo compute" description="The time Silo spends running your Data Silo's statements and loads, against the allowance on your contract. When it is used, new statements and loads stop until it is raised."
+      actions={<Button blocked={request.blocked} onClick={() => setAsking(true)}>Add more compute</Button>}>
+      {c.usedUp ? <Banner tone="danger" title="Your Data Silo compute is used">New statements and loads are stopped until Silo raises your allowance. Ask for more compute to carry on.</Banner>
+        : c.percent >= 80 ? <Banner tone="warn" title="Your Data Silo compute is nearing its allowance">When it is used, new statements and loads stop until Silo raises it. Ask for more compute before then.</Banner> : null}
+      <Panel>
+        <Properties columns={3} items={[
+          ['Used', <span key="u">{durationOf(c.usedSeconds)} <Badge tone={tone}>{`${c.percent}%`}</Badge></span>],
+          ['Allowance', `${durationOf(c.period.allowanceSeconds)} ${PERIOD[c.period.kind]}`],
+          ['Contract', c.allowance?.contractReference ?? '—'],
+          ['Counted from', c.period.kind === 'starting' ? 'Your first statement' : <Time key="s" value={c.period.start} />],
+          ['Starts again', c.period.end === null ? 'Not until Silo records your allowance' : <Time key="e" value={c.period.end} />],
+          ['Since', c.allowance === null ? '—' : <Time key="f" value={c.allowance.effectiveFrom} />],
+        ]} />
+      </Panel>
+      {c.requests.length > 0 ? (
+        <DataTable label="Requests for more compute" rows={c.requests} rowKey={(r) => r.id} columns={[
+          { id: 'more', header: 'More asked for', primary: true, cell: (r) => durationOf(r.increaseSeconds) },
+          { id: 'state', header: 'State', width: 'sm', cell: (r) => <Badge tone={REQUEST[r.status].tone}>{REQUEST[r.status].label}</Badge> },
+          { id: 'asked', header: 'Asked', cell: (r) => <Time value={r.requestedAt} /> },
+          { id: 'silo', header: 'From Silo', cell: (r) => r.staffNote ?? '—' },
+        ]} />
+      ) : null}
+      {request.error !== undefined ? <ErrorMessage error={request.error} /> : null}
+      {asking ? <AskForCompute standing={c} pending={request.pending} onClose={() => setAsking(false)} onAsk={async (increaseSeconds, note) => {
+        const r = await request.run({ body: { increaseSeconds, ...(note.trim() === '' ? {} : { note: note.trim() }) } });
+        if (r.ok) {
+          setAsking(false);
+          say('Sent to Silo for a quote. Your allowance changes only once you approve it and Silo records it.');
+        }
+      }} /> : null}
+    </Section>
+  );
+}
+
+function AskForCompute({ standing, pending, onClose, onAsk }: { standing: Compute; pending: boolean; onClose: () => void; onAsk: (increaseSeconds: number, note: string) => Promise<void> }) {
+  const [more, setMore] = useState('10');
+  const [note, setNote] = useState('');
+  const h = Number(more);
+  const valid = Number.isFinite(h) && h > 0 && h <= 100_000;
+  return (
+    <Dialog open title="Add more compute" onClose={onClose}>
+      <form className={styles.stack} onSubmit={(e) => { e.preventDefault(); if (valid) void onAsk(Math.round(h * 3_600), note); }}>
+        <Properties columns={2} items={[
+          ['Used now', durationOf(standing.usedSeconds)],
+          ['Allowance now', `${durationOf(standing.period.allowanceSeconds)} ${PERIOD[standing.period.kind]}`],
+        ]} />
+        <TextField label={standing.period.kind === 'year' ? 'More compute each year (hours)' : standing.period.kind === 'month' ? 'More compute each month (hours)' : 'More compute (hours)'}
+          type="number" min={0.5} step={0.5} required value={more} onChange={(e) => setMore(e.target.value)} />
         <TextField label="Anything Silo should know (optional)" value={note} maxLength={1000} onChange={(e) => setNote(e.target.value)} />
         <p className={styles.muted}>Silo sends you a quote. Nothing is charged, and your allowance stays as it is, until you approve the change.</p>
         <FormActions>

@@ -184,6 +184,7 @@ export function loadConfig(env: Env = process.env): Config {
     warehouse: warehouse ?? {
       writerMembers: [], folderId: undefined, billingAccountId: undefined, syncIntervalSeconds: 3_600, reconcileIntervalSeconds: 86_400,
       reconcileSample: 50, batchRows: 500, accessCheckSeconds: 300, followIntervalSeconds: 900, dataSiloStatementTimeoutSeconds: 900,
+      dataSiloStartingComputeSeconds: 3 * 3_600,
     },
     siloes: siloes ?? {
       captureDrainSeconds: 5, purgePollSeconds: 10, retentionSweepSeconds: 86_400, importProcessSeconds: 10, importMaxFileBytes: 25 * 1024 * 1024,

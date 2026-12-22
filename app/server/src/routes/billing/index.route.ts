@@ -19,6 +19,8 @@ import { autoTopUp as buyTopUp } from '../../services/billing/autoTopup.service.
 import { createSiloCharges } from '../../services/billing/siloCharges.service.ts';
 import * as sa from '../../contracts/billing/storageAllowance.contract.ts';
 import { createStorageAllowances } from '../../services/billing/storageAllowance.service.ts';
+import * as ca from '../../contracts/billing/computeAllowance.contract.ts';
+import { createComputeAllowances } from '../../services/billing/computeAllowance.service.ts';
 import { required } from '../../config/index.config.ts';
 import { billingController } from '../../controllers/billing/billing.controller.ts';
 import { contractController } from '../../controllers/billing/contract.controller.ts';
@@ -61,6 +63,7 @@ export function createBillingService(options: BillingOptions = {}): ServiceDefin
       const sweeps = createSweeps(enterprise, options.now);
       const siloCharges = createSiloCharges(billingDeps);
       const allowances = createStorageAllowances(billingDeps);
+      const compute = createComputeAllowances(billingDeps);
       const seats = createSeatSync(billingDeps);
       const topUps = { ...billingDeps, autoTopupsPerDay: config.contracts.autoTopupsPerDay };
       const pilots = createPilots(billingDeps, options.now);
@@ -111,6 +114,13 @@ export function createBillingService(options: BillingOptions = {}): ServiceDefin
           route(sa.listOpenStorageQuoteRequests, { handle: (_input, ctx) => allowances.listOpen(ctx) }),
           route(sa.readStorageStanding, { handle: (_input, ctx) => allowances.standing(ctx) }),
           route(sa.requestStorageQuote, { handle: ({ body }, ctx) => allowances.request(ctx, body) }),
+          // ENG-692 (D-16): Data Silo compute allowances, the same way; at 100% statements and loads stop until raised.
+          route(ca.setComputeAllowance, { handle: ({ body }, ctx) => compute.set(ctx, body) }),
+          route(ca.readComputeAllowances, { handle: (_input, ctx) => compute.read(ctx) }),
+          route(ca.answerComputeQuoteRequest, { handle: ({ params, body }, ctx) => compute.answer(ctx, params.requestId, body) }),
+          route(ca.listOpenComputeQuoteRequests, { handle: (_input, ctx) => compute.listOpen(ctx) }),
+          route(ca.readComputeStanding, { handle: (_input, ctx) => compute.standing(ctx) }),
+          route(ca.requestComputeQuote, { handle: ({ body }, ctx) => compute.request(ctx, body) }),
         ],
       };
     },

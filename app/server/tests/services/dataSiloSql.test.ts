@@ -439,6 +439,30 @@ describe('the organisation\'s own databases in its Data Silo, and SQL in them (E
     await assert.rejects(wb.gateway.call(readDataSiloStatement, { params: { statementId: started.id } }, wb.cell.as(member)), { code: 'data_silo.statement_not_found' });
   });
 
+  test('each statement\'s time goes to metering; once the compute allowance is used new statements are refused until it is raised (ENG-692)', async () => {
+    // What ran above, the cancelled one included, went to metering through the outbox with how long it ran in the engine.
+    const sent = (await wb.cell.migrate.query(
+      `select payload from platform.outbox where organisation_id = $1 and event = 'data_silo_compute_used'`, [wb.cell.org])).rows
+      .map((r) => r.payload as { kind: string; elapsedMs: number; membershipId: string });
+    assert.ok(sent.length > 0 && sent.every((p) => p.kind === 'statement' && p.elapsedMs > 0), 'each run that reached the engine is sent');
+    assert.ok(sent.some((p) => p.elapsedMs >= 1_000), 'the statement cancelled after a second counts the second it ran');
+
+    // As metering records it: the starting three hours used, and no allowance from the contract yet.
+    await sql(`insert into billing.compute_usage (id, organisation_id, kind, source_id, membership_id, elapsed_ms, started_at, finished_at)
+      values ($1, $2, 'load', $3, $4, 10800000, now() - interval '3 hours', now())`, [uuidv7(), wb.cell.org, uuidv7(), wb.root.membershipId]);
+    await assert.rejects(wb.gateway.call(runDataSiloStatement, { body: { sql: 'select 1', databaseId: sales.id } }, keyed()),
+      (e: { code?: string; message?: string }) => e.code === 'data_silo.compute_used'
+        && /used its Data Silo compute included before your contract's allowance is recorded/.test(e.message ?? '')
+        && /start again when Silo raises your allowance/.test(e.message ?? ''));
+    // Silo staff record the contract's: work starts again.
+    const operator = uuidv7();
+    await wb.cell.migrate.query(`insert into platform.operators (id, idp_subject, display_name, clearance, uk_resident, sovereign_access_listed, status)
+      values ($1, $2, 'Ops', 'sc', true, false, 'active')`, [operator, `sub-${operator}`]);
+    await wb.cell.migrate.query(`insert into billing.compute_allowances (id, organisation_id, allowance_seconds, period, effective_from, contract_reference, reason, set_by)
+      values ($1, $2, 360000, 'month', now()::date, 'SILO-CT-0042', 'signed contract', $3)`, [uuidv7(), wb.cell.org, operator]);
+    assert.equal((await run(wb.root, 'select 1')).statement.status, 'succeeded');
+  });
+
   test('access taken away ends at once, even for the engine user\'s open session; a team or everyone may be given it', async () => {
     const live = (await wb.gateway.call(readDataSiloDatabase, { params: { databaseId: sales.id } }, wb.cell.as(wb.root))).access;
     const theirs = live.find((a) => a.grantee.kind === 'membership' && a.grantee.membershipId === member.membershipId)!;

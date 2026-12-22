@@ -13698,6 +13698,8 @@ create table workspace.notifications (
   pipeline_join_link_id    uuid,
   -- ENG-682: the organisation's Data Silo storage reached 80% or 100% of its allowance.
   storage_allowance_warning_id uuid,
+  -- ENG-692 (D-16): the organisation's Data Silo compute reached 80% or 100% of its allowance; at 100% statements and loads stop.
+  compute_allowance_warning_id uuid,
   kind                     text not null check (kind in ('cron_notify', 'cron_escalate', 'approval_waiting',
                                                          'finding_new', 'scenario_run_complete',
                                                          'operator_access_waiting', 'operator_access_emergency',
@@ -13706,7 +13708,8 @@ create table workspace.notifications (
                                                          'element_retiring', 'pipeline_run_failed', 'support_replied',
                                                          'use_case_question', 'job_finished', 'relationship_devalidated',
                                                          'pipeline_updated', 'pipeline_update_waiting', 'pipeline_update_blocked',
-                                                         'pipeline_join_devalidated', 'storage_allowance_reached')),
+                                                         'pipeline_join_devalidated', 'storage_allowance_reached',
+                                                         'compute_allowance_reached')),
   channel                  text not null default 'in_app' check (channel in ('in_app', 'email', 'mobile_push')),
   created_at               timestamptz not null default now(),
   delivered_at             timestamptz,
@@ -13725,7 +13728,7 @@ create table workspace.notifications (
   check (num_nonnulls(automation_run_action_id, approval_chain_id, finding_id, simulation_run_id, operator_access_session_id, receipt_id,
                       action_event_subscription_id, object_view_layout_id, ontology_element_id, pipeline_run_id,
                       support_ticket_message_id, use_case_question_id, background_job_id, pipeline_update_id,
-                      pipeline_join_link_id, storage_allowance_warning_id) = 1),
+                      pipeline_join_link_id, storage_allowance_warning_id, compute_allowance_warning_id) = 1),
   check ((support_ticket_id is not null) = (support_ticket_message_id is not null)),
   check (case kind
            when 'cron_notify'           then automation_run_action_id is not null
@@ -13752,6 +13755,7 @@ create table workspace.notifications (
            when 'pipeline_update_blocked'   then pipeline_update_id is not null
            when 'pipeline_join_devalidated' then pipeline_join_link_id is not null
            when 'storage_allowance_reached' then storage_allowance_warning_id is not null
+           when 'compute_allowance_reached' then compute_allowance_warning_id is not null
          end),
   check ((acknowledge_due_at is not null) = (kind = 'cron_escalate')),
   check (acknowledged_at is null or kind = 'cron_escalate'),
@@ -13820,6 +13824,11 @@ create unique index notifications_once_storage_allowance_warning
   where storage_allowance_warning_id is not null;
 create index notifications_storage_allowance_warning on workspace.notifications (organisation_id, storage_allowance_warning_id)
   where storage_allowance_warning_id is not null;
+create unique index notifications_once_compute_allowance_warning
+  on workspace.notifications (organisation_id, recipient_membership_id, kind, channel, compute_allowance_warning_id)
+  where compute_allowance_warning_id is not null;
+create index notifications_compute_allowance_warning on workspace.notifications (organisation_id, compute_allowance_warning_id)
+  where compute_allowance_warning_id is not null;
 create index notifications_object_view_layout on workspace.notifications (organisation_id, object_view_layout_id)
   where object_view_layout_id is not null;
 create index notifications_feed on workspace.notifications (organisation_id, recipient_membership_id, created_at desc);
@@ -23919,6 +23928,184 @@ grant select on billing.storage_allowance_warnings to silo_report;
 
 alter table workspace.notifications add constraint notifications_storage_allowance_warning_fkey
   foreign key (organisation_id, storage_allowance_warning_id) references billing.storage_allowance_warnings (organisation_id, id);
+
+-- ===========================================================================
+-- billing.compute_allowances
+-- ===========================================================================
+
+-- The Data Silo compute an organisation committed to on its signed contract (ENG-692; Tommy, 22 December 2026, D-16):
+-- the time Silo spends running its people's statements and loads, as Silo records it, over the period the contract
+-- counts it in (a calendar month, or a year from the day it takes effect). Set by Silo staff from the contract, through the
+-- admin portal; each change is a new row, and the one in force is the latest to have taken effect. Reaching it stops new
+-- statements and loads until it is raised, so Silo never runs compute it has not been paid for; exports never stop.
+-- Without one, the cell's starting allowance applies (DATA_SILO_STARTING_COMPUTE_SECONDS), counted from the first
+-- statement and never renewed.
+create table billing.compute_allowances (
+  id                 uuid primary key,
+  organisation_id    uuid not null references iam.organisations (id),
+  allowance_seconds  bigint not null check (allowance_seconds > 0),
+  period             text not null check (period in ('month', 'year')),
+  effective_from     date not null,
+  contract_reference text not null check (length(btrim(contract_reference)) between 1 and 200),
+  contract_id        uuid,
+  reason             text not null check (length(btrim(reason)) between 1 and 500),
+  set_by             uuid not null constraint compute_allowances_set_by_fkey references platform.operators (id),
+  created_at         timestamptz not null default now(),
+  unique (organisation_id, id),
+  constraint compute_allowances_contract_fkey
+    foreign key (organisation_id, contract_id) references billing.contracts (organisation_id, id)
+);
+comment on table billing.compute_allowances is
+  'Committed Data Silo compute per organisation and period, as set by Silo staff from the signed contract; each change a new row (ENG-692).';
+create index compute_allowances_in_force on billing.compute_allowances (organisation_id, effective_from desc, created_at desc);
+create index compute_allowances_set_by on billing.compute_allowances (set_by);
+create index compute_allowances_contract on billing.compute_allowances (organisation_id, contract_id) where contract_id is not null;
+alter table billing.compute_allowances enable row level security;
+alter table billing.compute_allowances force row level security;
+create policy tenant_read on billing.compute_allowances for select
+  using (organisation_id = (select current_setting('app.org_id')::uuid));
+-- Only a member of staff, on the admin portal's path, sets one (D45): no tenant endpoint can alter its own allowance.
+create policy operator_insert on billing.compute_allowances for insert
+  with check (organisation_id = (select current_setting('app.org_id')::uuid)
+              and (select nullif(current_setting('app.operator_id', true), '')::uuid) is not null);
+
+grant select, insert on billing.compute_allowances to silo_app;
+grant select on billing.compute_allowances to silo_report;
+
+-- ===========================================================================
+-- billing.compute_usage: insert and select only
+-- ===========================================================================
+
+-- Each statement and load Silo ran in an organisation's Data Silo, with how long it ran (ENG-692, D-16): recorded by
+-- metering from data_silo_compute_used, once each. Never changed or removed, so it outlives the statements' own 30 days
+-- and every period an allowance is counted over. A materialised view's refresh is the engine's own and is not here.
+create table billing.compute_usage (
+  id               uuid primary key,
+  organisation_id  uuid not null references iam.organisations (id),
+  kind             text not null check (kind in ('statement', 'load')),
+  -- The statement or load; no foreign key, as those are removed after 30 days.
+  source_id        uuid not null,
+  membership_id    uuid not null,
+  elapsed_ms       bigint not null check (elapsed_ms >= 0),
+  started_at       timestamptz not null,
+  finished_at      timestamptz not null,
+  recorded_at      timestamptz not null default now(),
+  unique (organisation_id, id),
+  constraint compute_usage_source_key unique (organisation_id, kind, source_id),
+  constraint compute_usage_membership_fkey
+    foreign key (organisation_id, membership_id) references iam.memberships (organisation_id, id),
+  check (finished_at >= started_at)
+);
+comment on table billing.compute_usage is
+  'The elapsed time of each Data Silo statement and load, for its organisation''s compute allowance (ENG-692).';
+create index compute_usage_by_time on billing.compute_usage (organisation_id, finished_at);
+create index compute_usage_membership on billing.compute_usage (organisation_id, membership_id);
+select platform.enable_tenant_rls('billing.compute_usage');
+
+grant select, insert on billing.compute_usage to silo_app;
+grant select on billing.compute_usage to silo_report;
+
+-- ===========================================================================
+-- billing.compute_quote_requests
+-- ===========================================================================
+
+-- "Add more compute" (ENG-692): a customer asks Silo for a quote, with their usage and allowance as they stood. Answered
+-- by Silo staff as storage requests are; the allowance changes only when staff set a new one, and nothing is charged.
+create table billing.compute_quote_requests (
+  id                uuid primary key,
+  organisation_id   uuid not null references iam.organisations (id),
+  requested_by      uuid not null,
+  used_seconds      bigint not null check (used_seconds >= 0),
+  allowance_seconds bigint check (allowance_seconds is null or allowance_seconds > 0),
+  increase_seconds  bigint not null check (increase_seconds > 0),
+  note              text check (note is null or length(note) <= 1000),
+  status            text not null default 'open' check (status in ('open', 'quoted', 'approved', 'declined')),
+  staff_note        text check (staff_note is null or length(staff_note) <= 1000),
+  handled_by        uuid constraint compute_quote_requests_handled_by_fkey references platform.operators (id),
+  handled_at        timestamptz,
+  requested_at      timestamptz not null default now(),
+  updated_at        timestamptz not null default now(),
+  unique (organisation_id, id),
+  constraint compute_quote_requests_requested_by_fkey
+    foreign key (organisation_id, requested_by) references iam.memberships (organisation_id, id),
+  check ((handled_by is null) = (handled_at is null)),
+  check (status = 'open' or handled_by is not null)
+);
+comment on table billing.compute_quote_requests is
+  'Requests for more Data Silo compute, as quotes Silo staff answer; nothing is charged automatically (ENG-692).';
+create index compute_quote_requests_open on billing.compute_quote_requests (organisation_id, requested_at desc) where status in ('open', 'quoted');
+create index compute_quote_requests_by_org on billing.compute_quote_requests (organisation_id, requested_at desc);
+create index compute_quote_requests_requested_by on billing.compute_quote_requests (organisation_id, requested_by);
+create index compute_quote_requests_handled_by on billing.compute_quote_requests (handled_by) where handled_by is not null;
+select platform.add_updated_at_trigger('billing.compute_quote_requests');
+alter table billing.compute_quote_requests enable row level security;
+alter table billing.compute_quote_requests force row level security;
+create policy tenant_read on billing.compute_quote_requests for select
+  using (organisation_id = (select current_setting('app.org_id')::uuid));
+create policy tenant_insert on billing.compute_quote_requests for insert
+  with check (organisation_id = (select current_setting('app.org_id')::uuid) and status = 'open' and handled_by is null);
+-- Answered only by a member of staff.
+create policy operator_update on billing.compute_quote_requests for update
+  using (organisation_id = (select current_setting('app.org_id')::uuid)
+         and (select nullif(current_setting('app.operator_id', true), '')::uuid) is not null)
+  with check (organisation_id = (select current_setting('app.org_id')::uuid)
+              and (select nullif(current_setting('app.operator_id', true), '')::uuid) is not null);
+create trigger compute_quote_requests_frozen before update on billing.compute_quote_requests
+  for each row execute function platform.freeze_columns('id', 'organisation_id', 'requested_by', 'used_seconds', 'allowance_seconds',
+                                                         'increase_seconds', 'note', 'requested_at');
+
+-- The open requests across organisations, for Silo staff to answer: identifiers only.
+create function billing.open_compute_quote_requests(p_limit integer)
+  returns table (organisation_id uuid, id uuid)
+language sql stable security definer
+set search_path = pg_catalog, pg_temp
+as $$
+  select r.organisation_id, r.id from billing.compute_quote_requests r
+   where r.status in ('open', 'quoted') order by r.requested_at, r.id limit least(greatest(p_limit, 1), 500)
+$$;
+revoke all on function billing.open_compute_quote_requests(integer) from public;
+grant execute on function billing.open_compute_quote_requests(integer) to silo_app;
+
+grant select, insert, update on billing.compute_quote_requests to silo_app;
+grant select on billing.compute_quote_requests to silo_report;
+
+-- ===========================================================================
+-- billing.compute_allowance_warnings
+-- ===========================================================================
+
+-- An organisation's Data Silo compute reaching 80% or 100% of its allowance (ENG-692): once per threshold per allowance
+-- and period, so each new month or year, and each new allowance, warns afresh. The starting allowance's have no
+-- allowance and the epoch as their period. Its admins (billing.view) are told; at 100% new statements and loads stop.
+create table billing.compute_allowance_warnings (
+  id                uuid primary key,
+  organisation_id   uuid not null references iam.organisations (id),
+  allowance_id      uuid,
+  period_start      timestamptz not null,
+  threshold         integer not null check (threshold in (80, 100)),
+  used_seconds      bigint not null check (used_seconds >= 0),
+  allowance_seconds bigint not null check (allowance_seconds > 0),
+  reached_at        timestamptz not null,
+  notified_at       timestamptz,
+  created_at        timestamptz not null default now(),
+  unique (organisation_id, id),
+  constraint compute_allowance_warnings_key unique nulls not distinct (organisation_id, allowance_id, period_start, threshold),
+  constraint compute_allowance_warnings_allowance_fkey
+    foreign key (organisation_id, allowance_id) references billing.compute_allowances (organisation_id, id)
+);
+comment on table billing.compute_allowance_warnings is
+  'Data Silo compute reaching 80% or 100% of the allowance in force, once each per allowance and period (ENG-692).';
+create index compute_allowance_warnings_unsent on billing.compute_allowance_warnings (organisation_id) where notified_at is null;
+create index compute_allowance_warnings_allowance on billing.compute_allowance_warnings (organisation_id, allowance_id) where allowance_id is not null;
+select platform.enable_tenant_rls('billing.compute_allowance_warnings');
+create trigger compute_allowance_warnings_frozen before update on billing.compute_allowance_warnings
+  for each row execute function platform.freeze_columns('id', 'organisation_id', 'allowance_id', 'period_start', 'threshold', 'used_seconds',
+                                                         'allowance_seconds', 'reached_at', 'created_at');
+
+grant select, insert, update on billing.compute_allowance_warnings to silo_app;
+grant select on billing.compute_allowance_warnings to silo_report;
+
+alter table workspace.notifications add constraint notifications_compute_allowance_warning_fkey
+  foreign key (organisation_id, compute_allowance_warning_id) references billing.compute_allowance_warnings (organisation_id, id);
 
 -- ===========================================================================
 -- billing.invoices

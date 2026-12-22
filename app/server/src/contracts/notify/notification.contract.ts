@@ -38,6 +38,8 @@ export const NOTIFICATION_KINDS = [
   'pipeline_updated', 'pipeline_update_waiting', 'pipeline_update_blocked', 'pipeline_join_devalidated',
   // ENG-682: the organisation's Data Silo storage reached 80% or 100% of its allowance; its admins (billing.view), by metering.
   'storage_allowance_reached',
+  // ENG-692 (D-16): its Data Silo compute reached 80% or 100% of its allowance (at 100% statements and loads stop); by metering.
+  'compute_allowance_reached',
 ] as const;
 
 /** jobKind: for a finished job, what kind of work it was, so the notice can say what finished whatever its age (8 Dec 2026). */
@@ -63,6 +65,7 @@ const source = z.union([
   z.strictObject({ pipelineUpdateId: z.uuid() }),
   z.strictObject({ pipelineJoinLinkId: z.uuid() }),
   z.strictObject({ storageAllowanceWarningId: z.uuid() }),
+  z.strictObject({ computeAllowanceWarningId: z.uuid() }),
 ]);
 
 export const raiseNotification = defineContract({

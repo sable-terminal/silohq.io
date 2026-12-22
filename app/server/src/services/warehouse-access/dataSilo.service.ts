@@ -44,6 +44,7 @@ import {
 import { ensurePersonBounds, removeOrganisationAccess } from '../warehouse-schema/dataSiloStore.service.ts';
 import { dataSiloOf, recordEvent } from '../warehouse-schema/warehouse.service.ts';
 import type { AccessDeps } from './access.service.ts';
+import { mustHaveCompute, recordComputeUsed } from './dataSiloCompute.service.ts';
 
 type Context = Pick<HandlerContext, 'request' | 'correlationId'>;
 
@@ -490,6 +491,8 @@ export async function runStatement(deps: AccessDeps, ctx: Context, input: { sql:
     if (input.databaseId !== undefined && !access.some((a) => a.databaseId === input.databaseId)) {
       throw new AppError('not_found', 'no such database, or you have not been given access to it', { code: 'data_silo.database_not_found' });
     }
+    // D-16: none once the organisation's compute allowance is used.
+    await mustHaveCompute(deps, db);
     const id = uuidv7();
     const job = await enqueueJob(db, ctx.request, { kind: DATA_SILO_STATEMENT_JOB, service: 'warehouse-access', subject: { statementId: id } });
     const row = await dataSiloStatementRepo.insert(db, {
@@ -564,8 +567,15 @@ export function statementJob(deps: AccessDeps): JobHandler {
       await inTransaction(deps.databases.pool('control'), ctx.request, async (db) => {
         const s = await dataSiloStatementRepo.findById(db, statementId);
         if (s === undefined || s.finishedAt !== null) return;
-        await dataSiloStatementRepo.finish(db, statementId, end === 'cancelled' ? { status: 'cancelled' }
+        const ended = await dataSiloStatementRepo.finish(db, statementId, end === 'cancelled' ? { status: 'cancelled' }
           : { status: 'failed', failureCode: 'data_silo.sql.interrupted', failureMessage: 'The statement was interrupted before it finished. Run it again.' });
+        // D-16: the time it ran before it was stopped still counts.
+        if (ended !== undefined) {
+          await recordComputeUsed(db, ctx.correlationId, {
+            organisationId: ended.organisationId, kind: 'statement', sourceId: ended.id, membershipId: ended.membershipId,
+            startedAt: ended.startedAt, finishedAt: ended.finishedAt,
+          });
+        }
       });
     },
   };
@@ -580,14 +590,20 @@ async function runJob(deps: AccessDeps, run: JobRun) {
     const statement = await dataSiloStatementRepo.findById(db, statementId);
     const project = await warehouseProjectRepo.findByOrganisationId(db, ctx.request.organisationId!);
     const database = statement?.databaseId == null ? undefined : await dataSiloDatabaseRepo.findById(db, statement.databaseId);
-    return { statement, project, database };
+    // D-16: a statement still queued when the allowance was used up does not start.
+    const computeLeft = await mustHaveCompute(deps, db).then(() => undefined, (e: unknown) => {
+      if (isAppError(e) && e.code === 'data_silo.compute_used') return e.message;
+      throw e;
+    });
+    return { statement, project, database, computeLeft };
   }, { readOnly: true });
-  const { statement, project, database } = loaded;
+  const { statement, project, database, computeLeft } = loaded;
   // Run once: a job taken up again after its worker was lost finds its statement ended.
   if (statement === undefined || statement.status !== 'queued') return { statementId };
   const fail = (code: string, message: string) => finish(deps, ctx, statement, { status: 'failed', failureCode: code, failureMessage: message }, undefined);
   if (availability(deps, project) !== null) return fail('data_silo.unavailable', 'The organisation has no Data Silo to run this in.');
   if (database !== undefined && database.status !== 'active') return fail('data_silo.database_dropped', 'That database has been dropped.');
+  if (computeLeft !== undefined) return fail('data_silo.compute_used', computeLeft);
   try {
     mustBeOneStatement(statement.sqlText);
   } catch {
@@ -729,7 +745,14 @@ type Finish = { status: 'succeeded'; rowsReturned: number | null; rowsAffected: 
 async function finish(deps: AccessDeps, ctx: Context, statement: DataSiloStatement, end: Finish, outcome: AuthoredOutcome | undefined) {
   const expiresAt = new Date(Date.now() + RESULT_KEPT_MS).toISOString();
   await inTransaction(deps.databases.pool('control'), ctx.request, async (db) => {
-    await dataSiloStatementRepo.finish(db, statement.id, end);
+    const ended = await dataSiloStatementRepo.finish(db, statement.id, end);
+    // D-16: how long it ran, to metering, for the organisation's compute allowance.
+    if (ended !== undefined) {
+      await recordComputeUsed(db, ctx.correlationId, {
+        organisationId: ended.organisationId, kind: 'statement', sourceId: ended.id, membershipId: ended.membershipId,
+        startedAt: ended.startedAt, finishedAt: ended.finishedAt,
+      });
+    }
     if (outcome !== undefined) {
       await dataSiloStatementResultRepo.insert(db, {
         statementId: statement.id, organisationId: statement.organisationId,

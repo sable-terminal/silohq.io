@@ -18,9 +18,11 @@ export interface MeteringSettings {
   rephraseWindowSeconds: number;
   /** Spec 73.7's reduced re-run rate, in simulations. An open decision; this build uses half a simulation. */
   simulationRerunWeight: string;
+  /** The Data Silo compute allowed before one is recorded from the contract (DATA_SILO_STARTING_COMPUTE_SECONDS; ENG-692). */
+  dataSiloStartingComputeSeconds: number;
 }
 
-export const DEFAULT_SETTINGS: MeteringSettings = { rephraseWindowSeconds: 600, simulationRerunWeight: '0.5' };
+export const DEFAULT_SETTINGS: MeteringSettings = { rephraseWindowSeconds: 600, simulationRerunWeight: '0.5', dataSiloStartingComputeSeconds: 3 * 3_600 };
 
 export interface MeteringDeps {
   databases: Databases;

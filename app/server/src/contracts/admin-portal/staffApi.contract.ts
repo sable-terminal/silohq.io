@@ -32,6 +32,7 @@ import { registerSiloOAuthClient } from '../oauth/oauth.contract.ts';
 import { measureBigQuery } from '../bigquery-metering/metering.contract.ts';
 import * as bc from '../billing/contract.contract.ts';
 import * as sa from '../billing/storageAllowance.contract.ts';
+import * as ca from '../billing/computeAllowance.contract.ts';
 import { addPrivateLink, listPrivateLinks, removePrivateLink } from '../connect-registry/privateLink.contract.ts';
 import { setBillingStatus } from '../billing/staff.contract.ts';
 import { startPilot } from '../billing/pilot.contract.ts';
@@ -321,6 +322,24 @@ export const answerOrganisationStorageQuoteRequest = staffRoute({
 export const listOpenStorageQuoteRequests = staffRoute({
   name: 'listOpenStorageQuoteRequests', method: 'GET', path: '/storage-quote-requests/open', access: READING,
   response: sa.listOpenStorageQuoteRequests.response,
+});
+// ENG-692 (D-16): Data Silo compute allowances, recorded from the contract as storage allowances are.
+export const setOrganisationComputeAllowance = staffRoute({
+  name: 'setOrganisationComputeAllowance', method: 'POST', path: '/organisations/:organisationId/compute-allowances', access: 'contracts.manage',
+  params: organisation, body: ca.setComputeAllowance.body, response: ca.setComputeAllowance.response, status: 201,
+});
+export const readOrganisationComputeAllowances = staffRoute({
+  name: 'readOrganisationComputeAllowances', method: 'GET', path: '/organisations/:organisationId/compute-allowances', access: READING,
+  params: organisation, response: ca.readComputeAllowances.response,
+});
+export const answerOrganisationComputeQuoteRequest = staffRoute({
+  name: 'answerOrganisationComputeQuoteRequest', method: 'POST', path: '/organisations/:organisationId/compute-quote-requests/:requestId/answer',
+  access: QUOTING, params: z.strictObject({ organisationId: z.uuid(), requestId: z.uuid() }), body: ca.answerComputeQuoteRequest.body,
+  response: ca.answerComputeQuoteRequest.response,
+});
+export const listOpenComputeQuoteRequests = staffRoute({
+  name: 'listOpenComputeQuoteRequests', method: 'GET', path: '/compute-quote-requests/open', access: READING,
+  response: ca.listOpenComputeQuoteRequests.response,
 });
 // A sovereign customer's entitlement terms, in the sovereign cell's portal only (D204): entered by
 // one cleared operator from the commercial contract by its reference, decided by another.
@@ -693,6 +712,7 @@ export const STAFF_ROUTES: readonly StaffRoute[] = [
   setOrganisationContractRenewalState, readOrganisationContractUsage, raiseOrganisationContractInvoice, recordOrganisationManualInvoice,
   recordOrganisationManualPayment,
   setOrganisationStorageAllowance, readOrganisationStorageAllowances, answerOrganisationStorageQuoteRequest, listOpenStorageQuoteRequests,
+  setOrganisationComputeAllowance, readOrganisationComputeAllowances, answerOrganisationComputeQuoteRequest, listOpenComputeQuoteRequests,
   listOperators, addOperator, changeOperator, reviewOperator, setOperatorStatus,
   addSiloOAuthClient,
   registerFleetRelease, readFleetRelease, signFleetBundle, countersignFleetBundle, requestFleetPromotion, readFleetPromotion,

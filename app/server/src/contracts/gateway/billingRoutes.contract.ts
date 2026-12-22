@@ -11,6 +11,7 @@ import { setAutoTopup as autoTopupSwitch } from '../metering/autoTopup.contract.
 import { buySeats as seatPurchase } from '../billing/seats.contract.ts';
 import { listSiloCharges as siloCharges } from '../billing/siloCharges.contract.ts';
 import { readStorageStanding as storageStandingContract, requestStorageQuote as storageQuoteContract } from '../billing/storageAllowance.contract.ts';
+import { readComputeStanding as computeStandingContract, requestComputeQuote as computeQuoteContract } from '../billing/computeAllowance.contract.ts';
 import { z } from 'zod';
 import { PAYMENT_SIGNATURE_HEADER } from '../../config/payments.config.ts';
 import { contractUsage, readOwnContracts } from '../billing/contract.contract.ts';
@@ -68,6 +69,22 @@ export const requestStorageQuote = definePublicRoute({
   name: 'requestStorageQuote', method: 'POST', path: '/billing/storage/quote-requests', session: 'complete',
   permission: { permission: 'billing.manage' },
   body: storageQuoteContract.body, response: storageQuoteContract.response, status: 201, forwards: storageQuoteContract,
+  call: (input) => ({ body: input.body }), reply: (output) => output,
+});
+
+/** ENG-692 (D-16): Data Silo compute used this period against the allowance; at 100% statements and loads stop. */
+export const readComputeStanding = definePublicRoute({
+  name: 'readComputeStanding', method: 'GET', path: '/billing/compute', session: 'complete',
+  permission: { permission: 'billing.view' },
+  response: computeStandingContract.response, forwards: computeStandingContract,
+  call: () => ({}), reply: (output) => output,
+});
+
+/** "Add more compute": a quote from Silo, never a charge (ENG-692). */
+export const requestComputeQuote = definePublicRoute({
+  name: 'requestComputeQuote', method: 'POST', path: '/billing/compute/quote-requests', session: 'complete',
+  permission: { permission: 'billing.manage' },
+  body: computeQuoteContract.body, response: computeQuoteContract.response, status: 201, forwards: computeQuoteContract,
   call: (input) => ({ body: input.body }), reply: (output) => output,
 });
 

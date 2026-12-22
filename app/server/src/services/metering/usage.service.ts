@@ -17,18 +17,25 @@
 //   100% is recorded once per allowance, in the measurement's transaction, and the organisation's admins (billing.view)
 //   are told, in the product and by email. A notice that does not go out stays unsent and is sent with the next
 //   measurement, or when this one is redelivered. Writing never stops at the allowance.
+// - data_silo_compute_used (ENG-692, D-16): each Data Silo statement and load's elapsed time becomes a row in
+//   billing.compute_usage, once each. The period's usage is then compared with the compute allowance in force, or the
+//   starting allowance, and 80% and 100% are recorded once per allowance and period and told to admins as storage's
+//   are. At 100% warehouse-access refuses new statements and loads (services/billing/computeAllowance.service.ts).
 //
 // A message that can never be recorded (malformed, naming a Silo this organisation does
 // not hold) is logged and dropped rather than redelivered for ever; a failure of the
 // database itself is redelivered.
 
 import { modelUsageMessage } from '../../contracts/model-gateway/events.contract.ts';
-import { storageMeasuredMessage } from '../../contracts/metering/usage.contract.ts';
+import { dataSiloComputeUsedMessage, storageMeasuredMessage } from '../../contracts/metering/usage.contract.ts';
 import { envelopeOf, outboxMessage, type Envelope } from '../../contracts/outbox-relay/catalogue.contract.ts';
 import { decode, type DurableEnvelope } from '../../infra/bus.infra.ts';
 import { inTransaction } from '../../infra/postgres.infra.ts';
 import { raiseNotification } from '../../contracts/notify/notification.contract.ts';
-import { storageAllowanceRepo, storageAllowanceWarningRepo, storageMeasurementRepo } from '../../repos/billing/index.repo.ts';
+import {
+  computeAllowanceWarningRepo, computeUsageRepo, storageAllowanceRepo, storageAllowanceWarningRepo, storageMeasurementRepo,
+} from '../../repos/billing/index.repo.ts';
+import { computeStanding, thresholdsReached as computeThresholdsReached } from '../billing/computeAllowance.service.ts';
 import { roleAssignmentRepo } from '../../repos/iam/index.repo.ts';
 import type { Queryable } from '../../infra/postgres.infra.ts';
 import { uuidv7 } from '../../utils/id.util.ts';
@@ -39,7 +46,7 @@ import { recordEvent, type MeteringDeps } from './deps.service.ts';
 /** recorded: written; duplicate: written before; noted: nothing to write (usage outside a task); dropped: never recordable. */
 export type UsageOutcome = 'recorded' | 'duplicate' | 'noted' | 'dropped' | 'not_ours';
 
-type Deps = Pick<MeteringDeps, 'databases' | 'logger' | 'services'>;
+type Deps = Pick<MeteringDeps, 'databases' | 'logger' | 'services' | 'settings'>;
 
 /** The shares of the allowance its admins are told of (ENG-682). */
 export const ALLOWANCE_THRESHOLDS = [80, 100] as const;
@@ -78,9 +85,62 @@ async function tellAdmins(deps: Deps, organisationId: string, correlationId: str
   }
 }
 
+/** The organisation's compute this period against its allowance: each threshold reached, recorded once per allowance and period. */
+async function checkCompute(deps: Deps, db: Queryable, organisationId: string, correlationId: string): Promise<void> {
+  const s = await computeStanding(db, deps.settings.dataSiloStartingComputeSeconds);
+  for (const threshold of computeThresholdsReached(s.usedMs, s.period.allowanceSeconds)) {
+    const usedSeconds = Math.floor(s.usedMs / 1000);
+    if (!await computeAllowanceWarningRepo.recordOnce(db, {
+      id: uuidv7(), organisationId, allowanceId: s.period.allowanceId, periodStart: s.period.start, threshold,
+      usedSeconds: String(usedSeconds), allowanceSeconds: String(s.period.allowanceSeconds), reachedAt: new Date().toISOString(),
+    })) continue;
+    await recordEvent(db, {
+      organisationId, correlationId, event: 'compute_allowance_reached', actor: { kind: 'service', service: 'metering' },
+      resource: s.period.allowanceId === null ? null : { type: 'compute_allowance', id: s.period.allowanceId },
+      detail: { threshold, used_seconds: usedSeconds, allowance_seconds: s.period.allowanceSeconds, period: s.period.kind },
+    });
+  }
+}
+
+/** The organisation's admins (billing.view) told of each compute threshold reached that they have not been told of yet. */
+async function tellAdminsOfCompute(deps: Deps, organisationId: string, correlationId: string): Promise<void> {
+  const pool = deps.databases.pool('control');
+  const { unsent, admins } = await inTransaction(pool, { organisationId }, async (db) => ({
+    unsent: await computeAllowanceWarningRepo.unsent(db), admins: await roleAssignmentRepo.holdersOf(db, 'billing.view'),
+  }), { readOnly: true });
+  for (const warning of unsent) {
+    for (const recipientMembershipId of admins) {
+      await deps.services.call(raiseNotification, {
+        body: { recipientMembershipId, kind: 'compute_allowance_reached', source: { computeAllowanceWarningId: warning.id }, channels: ['in_app', 'email'] },
+      }, { request: { organisationId }, correlationId });
+    }
+    await inTransaction(pool, { organisationId }, (db) => computeAllowanceWarningRepo.update(db, warning.id, { notifiedAt: new Date().toISOString() }));
+  }
+}
+
+async function recordCompute(deps: Deps, log: Deps['logger'], envelope: Envelope<typeof dataSiloComputeUsedMessage.schema>): Promise<UsageOutcome> {
+  const m = envelope.payload;
+  if (m.organisationId !== envelope.organisationId) {
+    log.error('a usage message names another organisation than its envelope', { event: 'metering.usage_dropped', reason: 'organisation' });
+    return 'dropped';
+  }
+  const outcome = await inTransaction(deps.databases.pool('control'), { organisationId: m.organisationId }, async (db) => {
+    const recorded = await computeUsageRepo.recordOnce(db, {
+      id: uuidv7(), organisationId: m.organisationId, kind: m.kind, sourceId: m.sourceId, membershipId: m.membershipId,
+      elapsedMs: String(m.elapsedMs), startedAt: m.startedAt, finishedAt: m.finishedAt,
+    });
+    if (!recorded) return 'duplicate' as const;
+    await checkCompute(deps, db, m.organisationId, envelope.correlationId);
+    return 'recorded' as const;
+  });
+  // Also on a redelivery: a notice that did not go out the first time goes now.
+  await tellAdminsOfCompute(deps, m.organisationId, envelope.correlationId);
+  return outcome;
+}
+
 export async function handleUsage(deps: Deps, message: DurableEnvelope): Promise<UsageOutcome> {
   const spec = outboxMessage('metering.usage', message.name, message.version);
-  if (spec !== storageMeasuredMessage && spec !== modelUsageMessage) {
+  if (spec !== storageMeasuredMessage && spec !== modelUsageMessage && spec !== dataSiloComputeUsedMessage) {
     // Another producer's message on the topic, or a version this build does not know.
     deps.logger.warn('a usage message this build does not read', { event: 'metering.usage_unknown', eventId: message.eventId });
     return 'not_ours';
@@ -94,6 +154,7 @@ export async function handleUsage(deps: Deps, message: DurableEnvelope): Promise
     log.error('a usage message does not match its schema', { event: 'metering.usage_dropped', reason: isAppError(error) ? error.code : 'schema' });
     return 'dropped';
   }
+  if (spec === dataSiloComputeUsedMessage) return recordCompute(deps, log, envelope as Envelope<typeof dataSiloComputeUsedMessage.schema>);
   return spec === storageMeasuredMessage
     ? recordStorage(deps, log, envelope as Envelope<typeof storageMeasuredMessage.schema>)
     : recordModelUsage(deps, envelope as Envelope<typeof modelUsageMessage.schema>);

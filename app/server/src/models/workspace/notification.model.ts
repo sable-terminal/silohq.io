@@ -28,6 +28,7 @@ export interface Notification {
   pipelineUpdateId: string | null;
   pipelineJoinLinkId: string | null;
   storageAllowanceWarningId: string | null;
+  computeAllowanceWarningId: string | null;
   kind:
     | 'cron_notify'
     | 'cron_escalate'
@@ -50,7 +51,8 @@ export interface Notification {
     | 'pipeline_update_waiting'
     | 'pipeline_update_blocked'
     | 'pipeline_join_devalidated'
-    | 'storage_allowance_reached';
+    | 'storage_allowance_reached'
+    | 'compute_allowance_reached';
   channel: 'in_app' | 'email' | 'mobile_push';
   /** When the item was raised. */
   createdAt: string;
@@ -84,6 +86,7 @@ export interface NewNotification {
   pipelineUpdateId?: string | null;
   pipelineJoinLinkId?: string | null;
   storageAllowanceWarningId?: string | null;
+  computeAllowanceWarningId?: string | null;
   kind:
     | 'cron_notify'
     | 'cron_escalate'
@@ -106,7 +109,8 @@ export interface NewNotification {
     | 'pipeline_update_waiting'
     | 'pipeline_update_blocked'
     | 'pipeline_join_devalidated'
-    | 'storage_allowance_reached';
+    | 'storage_allowance_reached'
+    | 'compute_allowance_reached';
   channel?: 'in_app' | 'email' | 'mobile_push';
   createdAt?: string;
   deliveredAt?: string | null;
@@ -144,6 +148,7 @@ export const notificationTable: TableSpec<Notification> = {
     pipelineUpdateId: '"pipeline_update_id"',
     pipelineJoinLinkId: '"pipeline_join_link_id"',
     storageAllowanceWarningId: '"storage_allowance_warning_id"',
+    computeAllowanceWarningId: '"compute_allowance_warning_id"',
     kind: '"kind"',
     channel: '"channel"',
     createdAt: '"created_at"',
@@ -174,6 +179,7 @@ export const notificationTable: TableSpec<Notification> = {
     '"pipeline_update_id" as "pipelineUpdateId"',
     '"pipeline_join_link_id" as "pipelineJoinLinkId"',
     '"storage_allowance_warning_id" as "storageAllowanceWarningId"',
+    '"compute_allowance_warning_id" as "computeAllowanceWarningId"',
     '"kind"',
     '"channel"',
     '"created_at" as "createdAt"',

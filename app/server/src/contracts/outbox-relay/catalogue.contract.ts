@@ -18,7 +18,7 @@ import { actionExecutedMessage } from '../actions/actionEvent.contract.ts';
 import { mutationStageMessage } from '../actions/events.contract.ts';
 import { auditEventMessage } from '../audit/auditEvent.contract.ts';
 import { authEventMessage } from '../audit/authEvent.contract.ts';
-import { storageMeasuredMessage } from '../metering/usage.contract.ts';
+import { dataSiloComputeUsedMessage, storageMeasuredMessage } from '../metering/usage.contract.ts';
 import { modelUsageMessage } from '../model-gateway/events.contract.ts';
 import { purgeLedgerMessage } from '../platform/purgeLedger.contract.ts';
 
@@ -70,7 +70,8 @@ function catalogue(messages: readonly OutboxMessage[]): ReadonlyMap<string, Outb
 
 /** Every message an outbox row may carry. A service adds its message here when it starts writing it. */
 export const OUTBOX_CATALOGUE = catalogue([
-  authEventMessage, auditEventMessage, modelUsageMessage, storageMeasuredMessage, mutationStageMessage, actionExecutedMessage, purgeLedgerMessage,
+  authEventMessage, auditEventMessage, modelUsageMessage, storageMeasuredMessage, dataSiloComputeUsedMessage, mutationStageMessage,
+  actionExecutedMessage, purgeLedgerMessage,
 ]);
 
 export function outboxMessage(topic: string, name: string, version: number): OutboxMessage | undefined {

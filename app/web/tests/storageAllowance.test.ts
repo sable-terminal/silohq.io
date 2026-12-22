@@ -2,6 +2,9 @@
 // recorded from the signed contract, the storage used against it, a warning past 80%, and "Add more storage", which
 // asks Silo for a quote and charges nothing. The allowance and the measurement are written as the admin portal and
 // metering would write them. No script or style is blocked.
+//
+// Data Silo compute beside it (ENG-692; Tommy, 22 December 2026, D-16): the starting allowance used up, said plainly
+// with what stops, and "Add more compute" asking for a quote.
 import assert from 'node:assert/strict';
 import { after, before, describe, test } from 'node:test';
 import type { Browser, Page } from 'playwright-core';
@@ -50,6 +53,15 @@ describe('Data Silo storage on the billing page (ENG-682)', { skip }, () => {
        values ($1, $2, 'capture', 'Warehouse', 'The business', 365, 'europe-west2', $3)`, [silo, cell.org, root.membershipId]));
     await cell.migrate.query(`insert into billing.storage_measurements (id, organisation_id, silo_id, store, bytes_held, provider_cost, period, measured_at)
       values ($1, $2, $3, 'data_silo', $4, 0, to_char(now(), 'YYYY-MM'), now())`, [uuidv7(), cell.org, silo, 1_700_000_000_000]);
+    // A Data Silo, and as metering records its runs: the starting three hours used, with no allowance from the contract yet.
+    const warehouse = uuidv7();
+    await inTx(cell.app, { orgId: cell.org }, () => cell.app.query(
+      `insert into siloes.siloes (id, organisation_id, kind, name, purpose, retention_days, location, status, store_ref, created_by)
+       values ($1, $2, 'warehouse', 'Data Silo', 'The business', 365, 'europe-west2', 'provisioning', 'acme_ds', $3)`, [warehouse, cell.org, root.membershipId]));
+    await cell.migrate.query(`insert into siloes.warehouse_projects (id, organisation_id, silo_id, dataset, location, data_silo_database, data_silo_vault, status, provisioning_step, created_by)
+      values ($1, $2, $3, 'acme_ds', 'europe-west2', 'acme_ds', 'acme_ds', 'active', 'backfill_started', $4)`, [uuidv7(), cell.org, warehouse, root.membershipId]);
+    await cell.migrate.query(`insert into billing.compute_usage (id, organisation_id, kind, source_id, membership_id, elapsed_ms, started_at, finished_at)
+      values ($1, $2, 'statement', $3, $4, 10800000, now() - interval '3 hours', now())`, [uuidv7(), cell.org, uuidv7(), root.membershipId]);
     browser = await launch();
     page = await open(browser, problems);
     await page.goto(`${origin}/settings/billing/`);
@@ -82,6 +94,29 @@ describe('Data Silo storage on the billing page (ENG-682)', { skip }, () => {
       'select increase_bytes::text as more, status, note from billing.storage_quote_requests'))).rows as { more: string; status: string; note: string }[];
     assert.deepEqual([asked?.more, asked?.status, asked?.note], [String(Math.round(1.5 * TIB)), 'open', 'A new plant joins in March']);
     await shot(page, 'billing-data-silo-requested');
+    assert.deepEqual(problems, []);
+  });
+
+  test('compute against the starting allowance: used up, what stops said plainly, and more asked for as a quote (ENG-692)', async () => {
+    const section = page.locator('section', { has: page.getByRole('heading', { name: 'Data Silo compute' }) }).first();
+    await section.waitFor();
+    await page.getByText('Your Data Silo compute is used').waitFor();
+    await page.getByText('New statements and loads are stopped until Silo raises your allowance', { exact: false }).waitFor();
+    await section.getByText('100%').waitFor();
+    await section.getByText('3 hours to start with, until Silo records yours from your contract').waitFor();
+    await section.scrollIntoViewIfNeeded();
+    await shot(page, 'billing-data-silo-compute-used');
+    await section.getByRole('button', { name: 'Add more compute' }).click();
+    const dialog = page.getByRole('dialog', { name: 'Add more compute' });
+    await dialog.getByText('Nothing is charged', { exact: false }).waitFor();
+    await dialog.getByLabel('More compute (hours)').fill('20');
+    await dialog.getByRole('button', { name: 'Ask for a quote' }).click();
+    await page.getByText('Sent to Silo for a quote', { exact: false }).waitFor();
+    await section.getByText('Waiting for Silo').waitFor();
+    const [asked] = (await inTx(cell.app, { orgId: cell.org }, () => cell.app.query(
+      'select increase_seconds::text as more, used_seconds::text as used, allowance_seconds, status from billing.compute_quote_requests'))).rows as
+      { more: string; used: string; allowance_seconds: string | null; status: string }[];
+    assert.deepEqual([asked?.more, asked?.used, asked?.allowance_seconds, asked?.status], ['72000', '10800', null, 'open']);
     assert.deepEqual(problems, []);
   });
 });

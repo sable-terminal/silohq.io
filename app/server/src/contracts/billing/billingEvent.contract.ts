@@ -31,6 +31,8 @@ export const BILLING_EVENTS = [
   'pilot_started', 'pilot_ended', 'pilot_converted', 'pilot_lapsed', 'pilot_credit_applied', 'pilot_credit_expired',
   // Data Silo storage allowances (ENG-682): set by staff from the contract; reached at 80% or 100%; more asked for, and answered.
   'storage_allowance_set', 'storage_allowance_reached', 'storage_quote_requested', 'storage_quote_answered',
+  // Data Silo compute allowances (ENG-692, D-16): the same, and at 100% new statements and loads stop until it is raised.
+  'compute_allowance_set', 'compute_allowance_reached', 'compute_quote_requested', 'compute_quote_answered',
 ] as const;
 
 export type BillingEventName = (typeof BILLING_EVENTS)[number];

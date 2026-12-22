@@ -17,6 +17,7 @@ import { measureBigQuery } from '../../contracts/bigquery-metering/metering.cont
 import { startPilot } from '../../contracts/billing/pilot.contract.ts';
 import * as bc from '../../contracts/billing/contract.contract.ts';
 import * as sa from '../../contracts/billing/storageAllowance.contract.ts';
+import * as ca from '../../contracts/billing/computeAllowance.contract.ts';
 import { addPrivateLink, listPrivateLinks, removePrivateLink } from '../../contracts/connect-registry/privateLink.contract.ts';
 import { countersignBundle, signBundle } from '../../contracts/fleet-control/bundle.contract.ts';
 import { readRelease, registerRelease } from '../../contracts/fleet-control/release.contract.ts';
@@ -142,6 +143,14 @@ export function createOperations(deps: AdminPortalDeps, breakGlass: BreakGlass) 
       services.call(sa.answerStorageQuoteRequest, { params: { requestId: input.params.requestId }, body: input.body }, onOrganisation(ctx, input.params.organisationId)),
     listOpenStorageQuoteRequests: (ctx: StaffContext) =>
       services.call(sa.listOpenStorageQuoteRequests, {}, { request: { operatorId: operatorId(ctx) }, correlationId: ctx.correlationId }),
+    setComputeAllowance: (ctx: StaffContext, input: In<typeof s.setOrganisationComputeAllowance>) =>
+      services.call(ca.setComputeAllowance, { body: input.body }, onOrganisation(ctx, input.params.organisationId)),
+    readComputeAllowances: (ctx: StaffContext, input: In<typeof s.readOrganisationComputeAllowances>) =>
+      services.call(ca.readComputeAllowances, {}, onOrganisation(ctx, input.params.organisationId)),
+    answerComputeQuoteRequest: (ctx: StaffContext, input: In<typeof s.answerOrganisationComputeQuoteRequest>) =>
+      services.call(ca.answerComputeQuoteRequest, { params: { requestId: input.params.requestId }, body: input.body }, onOrganisation(ctx, input.params.organisationId)),
+    listOpenComputeQuoteRequests: (ctx: StaffContext) =>
+      services.call(ca.listOpenComputeQuoteRequests, {}, { request: { operatorId: operatorId(ctx) }, correlationId: ctx.correlationId }),
     // A fixed paid pilot, invoiced (decision 2026-11-27). One per organisation: a repeat replays it.
     startPilot: (ctx: StaffContext, input: In<typeof s.startOrganisationPilot>) =>
       services.call(startPilot, { body: { payment: 'invoice', ...input.body } },

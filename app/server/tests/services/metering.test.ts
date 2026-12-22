@@ -14,7 +14,7 @@ import { grantAllowance, readAllowance } from '../../src/contracts/metering/allo
 import { charge } from '../../src/contracts/metering/charge.contract.ts';
 import { engagementCost, listLedger } from '../../src/contracts/metering/ledger.contract.ts';
 import { creditPurchase } from '../../src/contracts/metering/purchase.contract.ts';
-import { storageMeasuredMessage } from '../../src/contracts/metering/usage.contract.ts';
+import { dataSiloComputeUsedMessage, storageMeasuredMessage } from '../../src/contracts/metering/usage.contract.ts';
 import { modelUsageMessage } from '../../src/contracts/model-gateway/events.contract.ts';
 import { envelopeOf, type OutboxMessage } from '../../src/contracts/outbox-relay/catalogue.contract.ts';
 import { provisionOrganisation } from '../../src/db/scripts/provision.script.ts';
@@ -31,6 +31,7 @@ import { createNotifyService } from '../../src/routes/notify/index.route.ts';
 import {
   chooseSimulationSource, chooseTokenSource, fromUnits, prorate, remainingFraction, toUnits, weightOf,
 } from '../../src/services/metering/funds.service.ts';
+import { computeStanding, mustHaveCompute } from '../../src/services/billing/computeAllowance.service.ts';
 import { isAppError } from '../../src/utils/errors.util.ts';
 import { CELL_ID, createLocalCell, createMembership, createUser } from '../db/fixtures.helper.ts';
 import { createHarness, inTx, uuidv7, type Harness } from '../db/harness.helper.ts';
@@ -43,7 +44,7 @@ describe('the consumption rules (spec 73.1, 73.4, 73.7)', () => {
     ({ grant, allowance: remaining === undefined ? undefined : { remaining, dailyRemaining }, purchased });
 
   test('weights are fixed per operation; a re-run charges the reduced rate', () => {
-    const settings = { rephraseWindowSeconds: 600, simulationRerunWeight: '0.5' };
+    const settings = { rephraseWindowSeconds: 600, simulationRerunWeight: '0.5', dataSiloStartingComputeSeconds: 10_800 };
     assert.deepEqual(
       (['compile', 'advanced_compile', 'repair_proposal', 'connector_generation', 'document_extraction', 'simulation', 'simulation_rerun'] as const)
         .map((op) => weightOf(op, settings)),
@@ -92,6 +93,8 @@ let billingCaller: ServiceClient;
 let fde: ServiceClient;
 let bus: DurableBus;
 const consumer = `metering-t${randomBytes(4).toString('hex')}`;
+/** The Data Silo compute allowed before one is recorded (ENG-692): small, so a few runs reach it. */
+const STARTING = 100;
 const quiet = createLogger({ service: 'test', cell: CELL_ID, release: 'test', level: 'error', write: () => undefined });
 
 let org: string;
@@ -182,7 +185,7 @@ before(async () => {
     REDIS_DATA_URL: `${LOCAL.redisUrl}/1`, DURABLE_BUS: 'jetstream', NATS_DURABLE_URL: LOCAL.natsUrl,
     SERVICE_URL_POLICY: `http://127.0.0.1:${policy.port}`, SERVICE_URL_NOTIFY: `http://127.0.0.1:${notify.port}`,
   });
-  const metering = await runProcess([createMeteringService({ consumer, settings: { rephraseWindowSeconds: 60 } })], meteringConfig, { logger: quiet });
+  const metering = await runProcess([createMeteringService({ consumer, settings: { rephraseWindowSeconds: 60, dataSiloStartingComputeSeconds: STARTING } })], meteringConfig, { logger: quiet });
   processes.push(metering, authProcess, policy, credential);
 
   const urls = { auth: `http://127.0.0.1:${authProcess.port}`, metering: `http://127.0.0.1:${metering.port}` };
@@ -561,6 +564,80 @@ describe('Data Silo storage against the allowance on the contract (ENG-682)', ()
     const all = await settled(3, 3);
     assert.deepEqual(all.map((w) => [w.allowance_id === first ? 'first' : w.allowance_id === second ? 'second' : '?', w.threshold]), [['first', 80], ['first', 100], ['second', 80]]);
     assert.equal((await events('storage_allowance_reached')).length, 3);
+  });
+});
+
+describe('Data Silo compute against its allowance (ENG-692, D-16)', () => {
+  test('each run is recorded once; 80% and 100% are told once per allowance and period; at 100% new work is refused until it is raised', async () => {
+    const run = async (elapsedMs: number, sourceId = uuidv7()) => {
+      const finishedAt = new Date();
+      await relay(dataSiloComputeUsedMessage, {
+        organisationId: org, kind: 'statement', sourceId, membershipId: root.membershipId, elapsedMs,
+        startedAt: new Date(finishedAt.getTime() - elapsedMs).toISOString(), finishedAt: finishedAt.toISOString(),
+      });
+      return sourceId;
+    };
+    const recorded = async (n: number) => {
+      const deadline = Date.now() + 15_000;
+      while (Date.now() < deadline) {
+        if (Number((await one('select count(*)::int as n from billing.compute_usage')).n) >= n) return;
+        await new Promise((resolve) => setTimeout(resolve, 100));
+      }
+      throw new Error(`expected ${n} runs recorded`);
+    };
+    const warnings = async () => (await asOrg(() => app.query(
+      `select allowance_id, threshold, used_seconds::text as used, notified_at is not null as told
+       from billing.compute_allowance_warnings order by created_at, threshold`))).rows as { allowance_id: string | null; threshold: number; used: string; told: boolean }[];
+    const notices = async () => Number((await one(
+      `select count(*)::int as n from workspace.notifications where kind = 'compute_allowance_reached' and recipient_membership_id = $1 and channel = 'in_app'`,
+      [root.membershipId])).n);
+    const settled = async (n: number) => {
+      const deadline = Date.now() + 15_000;
+      while (Date.now() < deadline) {
+        const w = await warnings();
+        if (w.length === n && w.every((x) => x.told) && await notices() === n) return w;
+        await new Promise((resolve) => setTimeout(resolve, 100));
+      }
+      throw new Error(`expected ${n} warnings, all told: ${JSON.stringify(await warnings())}, ${await notices()} notices`);
+    };
+    const refused = () => asOrg(() => mustHaveCompute(app, STARTING)).then(() => false, (e: unknown) => {
+      if (isAppError(e) && e.code === 'data_silo.compute_used') return e.message;
+      throw e;
+    });
+
+    // The starting allowance, with none recorded from the contract: 100 seconds, from the first statement.
+    const first = await run(70_000);
+    await recorded(1);
+    assert.deepEqual(await warnings(), [], 'at 70%: nothing');
+    assert.equal(await refused(), false);
+    await run(15_000);
+    assert.deepEqual((await settled(1)).map((w) => [w.allowance_id, w.threshold, w.used]), [[null, 80, '85']], 'at 85%: told');
+    // The same run delivered again is counted once.
+    await run(70_000, first);
+    await new Promise((resolve) => setTimeout(resolve, 500));
+    assert.equal(Number((await one('select count(*)::int as n from billing.compute_usage')).n), 2);
+    assert.equal(await refused(), false, 'not used up yet');
+    await run(20_000);
+    assert.deepEqual((await settled(2)).map((w) => [w.threshold, w.used]), [[80, '85'], [100, '105']]);
+    const said = await refused();
+    assert.match(String(said), /used its Data Silo compute included before your contract's allowance is recorded \(105 seconds of 100 seconds\)/);
+    assert.match(String(said), /start again when Silo raises your allowance/);
+
+    // Silo staff record the contract's: an hour a month. It counts this month's runs, and work starts again.
+    const operator = uuidv7();
+    await migrate.query(`insert into platform.operators (id, idp_subject, display_name, clearance, uk_resident, sovereign_access_listed, status)
+      values ($1, $2, 'Ops', 'sc', true, false, 'active')`, [operator, `sub-${operator}`]);
+    const monthly = uuidv7();
+    await migrate.query(`insert into billing.compute_allowances (id, organisation_id, allowance_seconds, period, effective_from, contract_reference, reason, set_by)
+      values ($1, $2, 3600, 'month', now()::date, 'SILO-CT-0042', 'signed contract', $3)`, [monthly, org, operator]);
+    assert.equal(await refused(), false, 'raised: new work starts again');
+    const standing = await asOrg(() => computeStanding(app, STARTING));
+    assert.deepEqual([standing.period.kind, standing.period.allowanceSeconds, Math.floor(standing.usedMs / 1000), standing.usedUp], ['month', 3600, 105, false]);
+    await run(3_000_000);
+    const all = await settled(3);
+    assert.deepEqual(all.map((w) => [w.allowance_id === monthly ? 'monthly' : w.allowance_id === null ? 'starting' : '?', w.threshold]),
+      [['starting', 80], ['starting', 100], ['monthly', 80]], 'a new allowance warns afresh');
+    assert.equal((await events('compute_allowance_reached')).length, 3);
   });
 });
 

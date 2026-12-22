@@ -36,3 +36,25 @@ export const storageMeasuredMessage = {
 } as const;
 
 export type StorageMeasured = z.infer<typeof storageMeasuredMessage.schema>;
+
+// data_silo_compute_used (ENG-692; Tommy, 22 December 2026, D-16): one statement or load Silo ran in an organisation's
+// Data Silo, with how long it ran in the engine. Written by warehouse-access in the transaction that finishes the run;
+// metering records it once in billing.compute_usage, checks the compute allowance and tells admins at 80% and 100%.
+export const dataSiloComputeUsedMessage = {
+  topic: 'metering.usage',
+  name: 'data_silo_compute_used',
+  version: 1,
+  schema: z.strictObject({
+    organisationId: z.uuid(),
+    kind: z.enum(['statement', 'load']),
+    /** The statement or load. */
+    sourceId: z.uuid(),
+    /** Who ran it. */
+    membershipId: z.uuid(),
+    elapsedMs: z.int().min(0).max(Number.MAX_SAFE_INTEGER),
+    startedAt: z.iso.datetime({ offset: true }),
+    finishedAt: z.iso.datetime({ offset: true }),
+  }),
+} as const;
+
+export type DataSiloComputeUsed = z.infer<typeof dataSiloComputeUsedMessage.schema>;

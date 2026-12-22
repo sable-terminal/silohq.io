@@ -671,6 +671,7 @@ export const ROUTES = {
   readBilling: { method: 'GET', path: '/api/v1/billing', keyed: false, session: 'complete', access: { permission: 'billing.view' }, writes: false },
   readBriefing: { method: 'GET', path: '/api/v1/workspace/briefing', keyed: false, session: 'complete', access: 'own', writes: false },
   readCompiledPlan: { method: 'GET', path: '/api/v1/plans/:planId', keyed: false, session: 'complete', access: { permission: 'ontology.view' }, writes: false },
+  readComputeStanding: { method: 'GET', path: '/api/v1/billing/compute', keyed: false, session: 'complete', access: { permission: 'billing.view' }, writes: false },
   readConnectionInference: { method: 'GET', path: '/api/v1/connect/inferences/:probeRunId', keyed: false, session: 'complete', access: { permission: 'connector.build' }, writes: false },
   readConnectorShare: { method: 'GET', path: '/api/v1/connect/connectors/:connectorId/share', keyed: false, session: 'complete', access: { permission: 'connection.create' }, writes: false },
   readConnectorSharing: { method: 'GET', path: '/api/v1/connect/sharing', keyed: false, session: 'complete', access: { permission: 'connection.create' }, writes: false },
@@ -803,6 +804,7 @@ export const ROUTES = {
   replyToSupportTicket: { method: 'POST', path: '/api/v1/support/tickets/:ticketId/messages', keyed: false, session: 'complete', access: 'service', writes: true },
   reportSignInRefusal: { method: 'POST', path: '/api/v1/connect/builds/:connectionId/sign-in-repairs', keyed: false, session: 'complete', access: { permission: 'connector.build' }, writes: true },
   requestAllowlistEntry: { method: 'POST', path: '/api/v1/actions/connections/:connectionId/actuation-allowlist/requests', keyed: false, session: 'complete', access: 'service', writes: true },
+  requestComputeQuote: { method: 'POST', path: '/api/v1/billing/compute/quote-requests', keyed: false, session: 'complete', access: { permission: 'billing.manage' }, writes: true },
   requestDeclassification: { method: 'POST', path: '/api/v1/governance/declassifications', keyed: false, session: 'complete', access: { permission: 'marking.declassify' }, writes: true },
   requestOrgExport: { method: 'POST', path: '/api/v1/org-exports', keyed: false, session: 'complete', access: { permission: 'org.export' }, writes: true },
   requestPasswordReset: { method: 'POST', path: '/api/v1/password-resets', keyed: false, session: 'none', access: 'open', writes: false },
@@ -1716,6 +1718,7 @@ export interface Routes {
   readBilling: typeof m6.readBilling;
   readBriefing: typeof m40.readBriefing;
   readCompiledPlan: typeof m23.readCompiledPlan;
+  readComputeStanding: typeof m6.readComputeStanding;
   readConnectionInference: typeof m7.readConnectionInference;
   readConnectorShare: typeof m9.readConnectorShare;
   readConnectorSharing: typeof m9.readConnectorSharing;
@@ -1848,6 +1851,7 @@ export interface Routes {
   replyToSupportTicket: typeof m36.replyToSupportTicket;
   reportSignInRefusal: typeof m7.reportSignInRefusal;
   requestAllowlistEntry: typeof m2.requestAllowlistEntry;
+  requestComputeQuote: typeof m6.requestComputeQuote;
   requestDeclassification: typeof m15.requestDeclassification;
   requestOrgExport: typeof m37.requestOrgExport;
   requestPasswordReset: typeof m1.requestPasswordReset;

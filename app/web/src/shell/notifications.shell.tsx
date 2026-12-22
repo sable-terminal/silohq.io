@@ -67,6 +67,8 @@ export function describe(n: Notification): { text: string; href: string; icon: I
     case 'pipeline_join_devalidated': return { text: 'A link a pipeline you own joins on no longer holds against the data', href: hrefWith('/studio/pipelines/', { joinLink: n.pipelineJoinLinkId }), icon: 'warning' };
     // ENG-682: the Data Silo's storage reached 80% or 100% of the allowance on the contract.
     case 'storage_allowance_reached': return { text: 'Your Data Silo storage is nearing or past its allowance', href: '/settings/billing/', icon: 'warning' };
+    // ENG-692 (D-16): its compute reached 80% or 100% of the allowance; at 100% new statements and loads stop until it is raised.
+    case 'compute_allowance_reached': return { text: 'Your Data Silo compute is nearing or has used its allowance', href: '/settings/billing/', icon: 'warning' };
     case 'support_replied': return { text: 'Silo support replied to your ticket', href: hrefWith('/support/', { ticket: n.supportTicketId }), icon: 'ticket' };
     case 'use_case_question': return { text: 'The AI FDE has a question for you about a use case', href: hrefWith('/connect/fde/', { question: n.useCaseQuestionId }), icon: 'sparkle' };
     // Background work (4 Dec 2026): it opens where the result is.

@@ -27,7 +27,7 @@ export function createMeteringService(options: MeteringOptions = {}): ServiceDef
     create(deps) {
       const metering: MeteringDeps = {
         databases: deps.databases, data: deps.redis.data!, services: deps.services, logger: deps.logger,
-        settings: { ...DEFAULT_SETTINGS, ...options.settings },
+        settings: { ...DEFAULT_SETTINGS, dataSiloStartingComputeSeconds: deps.config.warehouse.dataSiloStartingComputeSeconds, ...options.settings },
       };
       const controller = meteringController(metering);
       return {
