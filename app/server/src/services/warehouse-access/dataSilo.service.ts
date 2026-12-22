@@ -621,6 +621,10 @@ async function runJob(deps: AccessDeps, run: JobRun) {
   }
   if (run.signal.aborted && !outcome.ok) outcome = { ok: false, reason: 'cancelled', engineMessage: null };
   let end = outcomeOf(outcome, deps.config.dataSiloStatementTimeoutSeconds);
+  // ENG-694: PIVOT and UNPIVOT are not the engine's: said so, with what to write instead.
+  if (end.status === 'failed' && end.failureCode === 'data_silo.sql.syntax' && /\b(?:un)?pivot\b/i.test(statement.sqlText)) {
+    end = { status: 'failed', failureCode: 'data_silo.sql.pivot', failureMessage: 'PIVOT and UNPIVOT are not available: write a pivot as sum(case when … then … end) for each value, and an unpivot as a union of selects.' };
+  }
   // With no database chosen, a table named alone is made nowhere the person may write: say what to do.
   if (database === undefined && end.status === 'failed' && end.failureCode === 'data_silo.sql.write_denied') {
     end = { ...end, failureMessage: 'No database was chosen: choose one, or write the table\'s name in full (database.table).' };
@@ -672,6 +676,11 @@ export function outcomeOf(outcome: AuthoredOutcome, timeoutSeconds: number): Fin
   if (/sql block rule:\s*silo_ai_functions/i.test(m)) return failed('data_silo.sql.ai_functions', 'AI functions are not available in SQL: Silo\'s AI goes through its model gateway.');
   if (/sql block rule:\s*silo_person_bounds/i.test(m)) return failed('data_silo.sql.outside', 'That reaches outside your organisation\'s databases, which SQL here cannot do.');
   if (/can't cast|cannot cast|can not cast/i.test(m)) return failed('data_silo.sql.invalid_value', 'A value could not be read as its column\'s type, so nothing was changed.');
+  // ENG-694: what the engine does not have, in words that say what to write instead.
+  if (/only support MOW unique key|only unique table could be updated/i.test(m)) {
+    return failed('data_silo.sql.unique_key_only', 'Only a table with a unique key can be updated or merged into: delete and insert the rows, or make the table with a unique key.');
+  }
+  if (/can ?not found function/i.test(m)) return failed('data_silo.sql.no_function', 'The Data Silo has no function by that name.');
   // The parser's own complaint first: it lists the words it expected, privileges' names among them.
   if (/mismatched input|no viable alternative|extraneous input|missing .* at /i.test(m)) return failed('data_silo.sql.syntax', 'The statement could not be read as SQL.');
   if (/usage denied[\s\S]*storage vault/i.test(m)) return failed('data_silo.sql.vault', 'Tables are kept in your organisation\'s own storage: leave out storage_vault_name.');

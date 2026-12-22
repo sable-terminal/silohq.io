@@ -1021,6 +1021,37 @@ allowed are decisions D-10, D-11 and D-12 (`decisionsNeeded.md`).
 - **Catalog:** the Hadoop catalog needs no service, but Iceberg warns it is unsafe for concurrent writers on
   S3-compatible storage. See D-10.
 
+
+#### 13.8 The SQL surface, 22 December 2026 (ENG-694)
+
+Probed as an ordinary engine user, then tested through the SQL page.
+
+**Works:**
+- **Grouping and order:** windows, `QUALIFY`, grouping sets and rollup.
+- **Pivots:** written as conditional sums.
+- **Semi-structured data:** JSON paths and exploding a JSON array (Snowflake's FLATTEN), `VARIANT` paths, arrays,
+  maps and structs.
+- **Functions:** regular expressions, dates, approximate percentiles and distinct counts.
+- **Geography:** distance on the sphere, from WKT, contains, intersects, area.
+- **Indexes:** full-text indexes with `MATCH_ANY`, bloom filter and n-gram indexes (`LIKE '%…%'`).
+- **Writes:** `MERGE` into a unique-key table; auto-increment and generated columns.
+- **Also:** `TABLESAMPLE`, `EXPLAIN`, and recursive CTEs whose literals are cast.
+
+**Does not, and what people are told:**
+- **`PIVOT` and `UNPIVOT`** are not the engine's. Refused, saying to write conditional sums or a union. Decision
+  D-14.
+- **`UPDATE` and `MERGE` into a table without a unique key**, which includes tables a load made: refused, saying to
+  delete and insert or make the table with a unique key. Decision D-13.
+- **`ST_BUFFER` and `ST_ASGEOJSON`** do not exist: "the Data Silo has no function by that name", with the engine's
+  words.
+- **People's own functions** need the engine's administrator, and are refused as a statement kind. Decision D-15.
+- **A recursive CTE with untyped literals** fails on type: cast them.
+
+**Checks:**
+- **On the engine** (`tests/services/dataSiloSql.test.ts`, 11 of 11): each item above that works, and each
+  refusal's code and words, through the SQL page.
+- **The plain words** (`dataSiloSqlRules.test.ts`): 14 of 14.
+
 ## 3. Proposed architecture
 
 - **Tenancy.**
@@ -1073,7 +1104,7 @@ through the SQL page (ENG-687).
 | 2 | Auto-suspend and resume; multi-cluster scaling | Not documented | The compute lifecycle above | no |
 | 3 | Workload isolation; resource monitors | Workload groups and workload policies (limits) | Budgets, alerts and spend caps in metering and billing | no |
 | 4 | Joins, windows, CTEs (recursive), MERGE, transactions | Recursive CTEs, MERGE on Unique Key and Iceberg tables, BEGIN/COMMIT/ROLLBACK | — | tested 21 Dec through the SQL page (ENG-687): tables made, written and read, grouping, a window; recursive CTE, MERGE and rollback probed 20 Dec only |
-| 5 | QUALIFY, PIVOT/UNPIVOT | QUALIFY works (not in the docs); PIVOT is a syntax error | The SQL builder rewrites PIVOT and UNPIVOT (conditional aggregation) or says they are unsupported | QUALIFY tested 21 Dec (ENG-687); PIVOT is 13.8 |
+| 5 | QUALIFY, PIVOT/UNPIVOT | QUALIFY works (not in the docs); PIVOT is a syntax error | PIVOT and UNPIVOT refused, saying what to write (decision D-14 on a rewrite) | tested 22 Dec (ENG-694): QUALIFY, grouping sets, rollup, conditional-sum pivots; PIVOT refused in words |
 | 6 | VARIANT, ARRAY, OBJECT, FLATTEN | VARIANT, ARRAY, MAP, STRUCT, JSON; table functions (explode, json_each); 4.2 joins and windows on VARIANT | — | tested 21 Dec (ENG-687): JSON values read back exactly as written; VARIANT path in GROUP BY and LATERAL VIEW explode probed 20 Dec only |
 | 7 | Time travel | Lake tables only. On Doris's own tables the clause is accepted and silently ignored | Customer tables as Iceberg; Silo never sends the clause to internal tables; block rule for direct SQL | probed 20 Dec: internal tables return current data |
 | 8 | Zero-copy clone | Iceberg branches and tags | Clone exposed as a branch or tag | no |
@@ -1083,7 +1114,7 @@ through the SQL page (ENG-687).
 | 12 | Materialised views; dynamic tables | Async MVs with transparent rewrite and partition-incremental refresh; sync MVs | Made and refreshed on the SQL page, listed with their refresh | tested 22 Dec (ENG-689): refreshed on change and when asked, chosen by the planner, listed |
 | 13 | Stages, COPY INTO, Snowpipe | Stream Load, S3 and broker loads, S3 table function, Routine Load (Kafka), group commit | Import and the loaders feed it; a load screen for customers | tested: Silo's own bulk writes (ENG-679); customers' CSV, JSON and Parquet from the page and from buckets, strict, whole or not at all (ENG-688, 22 Dec). Kafka not yet |
 | 14 | External and Iceberg tables | Catalogs: Iceberg (REST, HMS, Glue, S3 Tables, JDBC, DLF, Hadoop), Hive, Paimon, Hudi (read), JDBC, Lance | — | no |
-| 15 | UDFs, UDTFs, stored procedures | Java UDF/UDAF/UDTF; Python UDF (4.2, needs a conda or venv environment on every backend); no stored procedures | Procedures as Silo pipelines and Actions; a Python environment in Silo's images | probed 20 Dec: Python UDF needs the environment |
+| 15 | UDFs, UDTFs, stored procedures | Java UDF/UDAF/UDTF; Python UDF (4.2, needs a conda or venv environment on every backend); no stored procedures | Procedures as Silo pipelines and Actions; people's functions are decision D-15 | probed 22 Dec: functions need the engine's administrator; refused for people |
 | 16 | Row access policies | CREATE ROW POLICY (not on the system user) | Silo's policy compiled into its queries; engine policies for direct SQL | probed 20 Dec: policy and privileges held for an ordinary user |
 | 17 | Masking policies | Masking functions; column masks only through Ranger | Masks in Silo's queries; Ranger or views for direct SQL | no |
 | 18 | Roles, SSO | Users, roles, privileges; LDAP; pluggable authentication | Silo identities mapped to Doris roles | tested 21 Dec (ENG-687): each person an engine user, each database a read and a write role; read cannot write; a revoke ends access at once. Sign-in is Silo's own |
@@ -1092,8 +1123,8 @@ through the SQL page (ENG-687).
 | 21 | Replication and failover | Cross-cluster replication | Recovery design and exercises | no |
 | 22 | Query history and profile | `__internal_schema.audit_log`; query profile | Shown in Silo, alongside Silo's own audit | tested 21 Dec (ENG-687): each person's own statements and results in Silo, an audit event per statement; the engine's query profile is not shown yet |
 | 23 | Drivers, SQL API | MySQL protocol (JDBC, ODBC, any MySQL driver), Arrow Flight SQL, HTTP | Direct access only under Silo's policy (WH-06) | no |
-| 24 | Search optimisation, clustering | Inverted, bloom filter and n-gram indexes; partitions, buckets, cluster keys | — | no |
-| 25 | Geospatial | ST_ functions (a smaller set) | Gaps listed after testing | no |
+| 24 | Search optimisation, clustering | Inverted, bloom filter and n-gram indexes; partitions, buckets, cluster keys | Made on the SQL page | tested 22 Dec (ENG-694): full-text index with MATCH_ANY; bloom and n-gram probed |
+| 25 | Geospatial | ST_ functions (a smaller set) | Gaps listed | tested 22 Dec (ENG-694): distance, WKT, contains, intersects, area; no ST_BUFFER or ST_ASGEOJSON |
 | 26 | Unstructured data | Files through EMBED; Lance catalog | Silo's files service | no |
 | 27 | AI in SQL | LLM and embedding functions | Kept off; Silo's gateway instead | no |
 

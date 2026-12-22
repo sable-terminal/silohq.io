@@ -116,6 +116,14 @@ describe('the engine\'s answers, in plain words (ENG-687)', () => {
       { status: 'failed', failureCode: 'data_silo.sql.timeout', failureMessage: 'The statement ran longer than 15 minutes and was stopped.' });
   });
 
+  test('what the engine does not have is said with what to write instead (ENG-694)', () => {
+    const code = (m: string) => (outcomeOf(failed(m), 900) as { failureCode: string }).failureCode;
+    assert.equal(code('merge into command only support MOW unique key olapTable'), 'data_silo.sql.unique_key_only');
+    assert.equal(code('Only unique table could be updated.'), 'data_silo.sql.unique_key_only');
+    assert.equal(code("Can not found function 'st_buffer'"), 'data_silo.sql.no_function');
+    assert.equal(shownEngineMessage({ ok: false, reason: 'failed', engineMessage: "Can not found function 'st_buffer'" }), "Can not found function 'st_buffer'");
+  });
+
   test('a column\'s type as people write it', () => {
     assert.equal(typeWords('decimalv3(12, 2)'), 'decimal(12, 2)');
     assert.equal(typeWords('datetimev2(6)'), 'datetime(6)');

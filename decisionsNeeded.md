@@ -123,6 +123,47 @@ the statement's text, so it cannot tell the two kinds of table apart.
 
 **Meanwhile:** refused everywhere, as now.
 
+### D-13. Updating rows in the organisation's own tables (ENG-694)
+
+The engine updates and merges only into tables with a unique key. Tables made by a load have no key (any first
+column may be text), and so do most made by hand. Snowflake updates any table.
+
+- **A.** The load dialog offers "these columns identify a row", making a unique-key table that can be updated.
+- **B.** Tables made by Silo get a hidden row id as their unique key.
+- **C.** As now: update a table made with a unique key, or delete and insert.
+
+**Recommendation:** A, with C's plain-words message where a table has no key (already built).
+
+**Meanwhile:** C. An update on a table without a key is refused with what to do instead.
+
+### D-14. PIVOT and UNPIVOT in people's SQL (ENG-694)
+
+The engine has neither.
+
+- **A.** Silo rewrites them into the engine's SQL (conditional sums; a union of selects). This needs a SQL parser
+  library to rewrite a person's statement safely: a new dependency, and Silo would then change what people write.
+- **B.** Refuse them, saying what to write instead.
+
+**Recommendation:** B for people's own SQL (no rewriting of what they wrote); A only inside Silo's own SQL builder,
+where Silo writes the statement.
+
+**Meanwhile:** B is built: the refusal says "write a pivot as sum(case when … then … end) for each value".
+
+### D-15. People's own functions (ENG-694)
+
+The engine makes functions only for its administrator.
+- A Java function is loaded from a jar file named by a path or address, which is a way out of the cell.
+- A Python function needs a Python environment on every backend.
+- An alias function (one expression) is the least risky.
+
+- **A.** Offer alias functions only, made by Silo for a person, checked as statements are.
+- **B.** Offer Python functions too, with the environment in Silo's engine images and the code checked.
+- **C.** None (as now).
+
+**Recommendation:** A now; B with 13.7.
+
+**Meanwhile:** C. Making a function is refused as a statement kind Silo does not run.
+
 ## Made tonight, before Tommy's instruction: please confirm or change
 
 Each was built and tested. Changing one is a small change.

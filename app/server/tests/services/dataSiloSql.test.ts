@@ -295,6 +295,40 @@ describe('the organisation\'s own databases in its Data Silo, and SQL in them (E
     assert.equal((await run(wb.root, 'delete from orders where id = 50')).statement.status, 'succeeded');
   });
 
+  test('the SQL surface (ENG-694): what works through the page, and what does not, said with what to write instead', async () => {
+    const ok = async (text: string) => {
+      const done = await run(wb.root, text);
+      assert.equal(done.statement.status, 'succeeded', `${text}: ${done.statement.failureMessage ?? ''} ${done.result?.engineMessage ?? ''}`);
+      return done.result!.rows;
+    };
+    await ok(`create table surface (id int, region varchar(20), quarter varchar(2), amount decimal(12, 2), note string, doc json, place varchar(100)) unique key(id) distributed by hash(id) buckets 1`);
+    await ok(`insert into surface values (1, 'North', 'Q1', 10, 'fast delivery and good price', '{"a": {"b": [1, 2]}}', 'POINT(-0.1276 51.5072)'), (2, 'North', 'Q2', 20, 'slow delivery', '{"a": {"b": [3]}}', 'POINT(-2.2426 53.4808)'), (3, 'South', 'Q1', 5, 'good price', null, 'POINT(-1.8904 52.4862)')`);
+    assert.deepEqual(await ok('select id from surface qualify row_number() over (partition by region order by amount desc) = 1 order by id'), [['2'], ['3']]);
+    assert.equal((await ok('select region, quarter, sum(amount) from surface group by grouping sets ((region), (quarter), ())')).length, 5);
+    assert.deepEqual(await ok(`select region, sum(case when quarter = 'Q1' then amount end), sum(case when quarter = 'Q2' then amount end) from surface group by region order by region`),
+      [['North', '10.00', '20.00'], ['South', '5.00', null]], 'a pivot written as conditional sums');
+    assert.deepEqual(await ok(`select id, e from surface lateral view explode_json_array_int(json_extract(doc, '$.a.b')) t as e order by id, e`), [['1', '1'], ['1', '2'], ['2', '3']]);
+    assert.deepEqual(await ok(`select cast(cast('{"a":{"b":"x"}}' as variant)['a']['b'] as string)`), [['x']]);
+    assert.deepEqual(await ok(`select st_contains(st_polygon('POLYGON ((-3 50, 0 50, 0 54, -3 54, -3 50))'), st_geometryfromtext(place)) from surface where id = 3`), [['1']]);
+    await ok(`create index surface_note on surface (note) using inverted properties ("parser" = "english")`);
+    assert.deepEqual(await ok(`select id from surface where note match_any 'price' order by id`), [['1'], ['3']]);
+    assert.deepEqual(await ok('with recursive n(x) as (select cast(1 as int) union all select cast(x + 1 as int) from n where x < 5) select sum(x) from n'), [['15']]);
+    await ok(`merge into surface t using (select 3 as id, 7.50 as amount) s on t.id = s.id when matched then update set amount = s.amount`);
+    assert.deepEqual(await ok('select cast(amount as string) from surface where id = 3'), [['7.50']]);
+
+    const refused = async (text: string, code: string) => {
+      const done = await run(wb.root, text);
+      assert.deepEqual([done.statement.status, done.statement.failureCode], ['failed', code], text);
+      return done.statement.failureMessage ?? '';
+    };
+    assert.match(await refused(`select * from (select region, quarter, amount from surface) pivot (sum(amount) for quarter in ('Q1', 'Q2'))`, 'data_silo.sql.pivot'), /sum\(case when/);
+    assert.match(await refused(`update orders set amount = 1 where id = 1`, 'data_silo.sql.unique_key_only'), /unique key/);
+    await refused(`select st_buffer(st_point(0, 0), 1)`, 'data_silo.sql.no_function');
+    await assert.rejects(wb.gateway.call(runDataSiloStatement, { body: { sql: 'create function f(int) returns int properties ("type" = "PYTHON_UDF")', databaseId: sales.id } }, keyed()),
+      { code: 'data_silo.statement_kind' });
+    await ok('drop table surface');
+  });
+
   test('rows stop at the cap and say so; a running statement is cancelled; history is the person\'s own', async () => {
     const many = await run(wb.root, `select number from numbers('number' = '10050')`);
     assert.deepEqual([many.statement.status, many.statement.rowsReturned, many.statement.truncated, many.result!.rows.length], ['succeeded', 10_000, true, 10_000]);
