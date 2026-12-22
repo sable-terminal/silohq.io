@@ -169,6 +169,8 @@ describe('files loaded into the organisation\'s own tables (ENG-688)', { skip },
   });
 
   after(async () => {
+    // ENG-693: each person's own views of the Warehouse.
+    for (const v of (wb === undefined ? [] : (await wb.cell.migrate.query('select engine_name from siloes.data_silo_policy_views').catch(() => ({ rows: [] }))).rows) as { engine_name: string }[]) await doris.run({ text: `drop database if exists ${v.engine_name} force`, values: [] }).catch(() => undefined);
     const users = wb === undefined ? [] : (await sql('select engine_user from siloes.data_silo_engine_users').catch(() => ({ rows: [] }))).rows as { engine_user: string }[];
     for (const u of users) await engine(`drop user if exists '${u.engine_user}'@'%'`).catch(() => undefined);
     if (sales !== undefined) await engine(`drop database if exists ${sales.engineName} force`).catch(() => undefined);

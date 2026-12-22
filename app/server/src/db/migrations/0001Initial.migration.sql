@@ -22964,6 +22964,33 @@ revoke all on function siloes.claim_data_silo_streams(timestamptz, integer, inte
 grant execute on function siloes.claim_data_silo_streams(timestamptz, integer, integer) to silo_app;
 
 -- ===========================================================================
+-- siloes.data_silo_policy_views
+-- ===========================================================================
+
+-- Each person's own view database over the organisation's Warehouse (ENG-693; Tommy, 22 December 2026, D-19): a view of
+-- each table they may read, only as Silo's policy lets them see it, made by Silo and granted to them alone; and what it
+-- was made from (the Warehouse's tables, the person's access), as a fingerprint, so it is made again only when either
+-- changed. Checked before each of their statements.
+create table siloes.data_silo_policy_views (
+  organisation_id uuid not null references iam.organisations (id),
+  membership_id   uuid not null,
+  engine_name     text not null check (engine_name ~ '^[a-z][a-z0-9_]{0,63}$'),
+  fingerprint     text not null check (fingerprint ~ '^[0-9a-f]{64}$'),
+  views           integer not null check (views >= 0),
+  refreshed_at    timestamptz not null default now(),
+  primary key (organisation_id, membership_id),
+  constraint data_silo_policy_views_membership_fkey
+    foreign key (organisation_id, membership_id) references iam.memberships (organisation_id, id)
+);
+comment on table siloes.data_silo_policy_views is
+  'Each person''s own view database over the Warehouse, under Silo''s policy, and what it was last made from (ENG-693, D-19).';
+create unique index data_silo_policy_views_engine_name on siloes.data_silo_policy_views (engine_name);
+select platform.enable_tenant_rls('siloes.data_silo_policy_views');
+
+grant select, insert, update, delete on siloes.data_silo_policy_views to silo_app;
+grant select on siloes.data_silo_policy_views to silo_report;
+
+-- ===========================================================================
 -- siloes.data_silo_shares
 -- ===========================================================================
 

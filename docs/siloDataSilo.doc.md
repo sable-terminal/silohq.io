@@ -1201,6 +1201,45 @@ D-11 and D-12 are built on it (next section).
   - in the browser (`dataSilo.test.ts`, 7 of 7): an Iceberg database made from the page and marked so;
   - the guard's text (`dataSiloStore.test.ts`); every other Data Silo suite unchanged (68 of 68).
 
+#### The Warehouse in SQL under Silo's policy, built 22 December 2026 (ENG-693, D-19 1A)
+
+Tommy decided (D-19): per-person policy views (1A); a Silo proxy for customers' own tools (2A, not yet built); the
+engine's own port opened only once network limits are proven (2B).
+
+- **Where the Warehouse is kept, active, in the Data Silo, anyone in the organisation may read it in SQL:**
+  - only through views of their own: a database `<prefix>_wh_<their id's last twelve>`, made by Silo as the engine's
+    admin and granted to them alone;
+  - its views read the Warehouse's tables, on which the person holds no right. The engine checks their rights on the
+    view alone (13.7), so the table under it is refused.
+- **What a view shows follows Silo's own Warehouse reads** (`warehouse-schema/read.service.ts`):
+  - an object type's view exists only where the type is visible, every marking on what is held of it is satisfied,
+    and every connection feeding it is readable;
+  - each held property is shown as policy has it: its value; masked as Silo masks it (`****` and at most the last
+    four characters of text, nothing of any other type); null where withheld (redact); or not there (deny, not
+    visible);
+  - `<type>__history` holds only the changes of properties shown in full;
+  - a link type's view exists where the link type and both object types' views do.
+- **Kept current:**
+  - before each of the person's statements, Silo asks warehouse-schema what the Warehouse holds
+    (`describeWarehouseTables`: names and ids only) and the policy service what the person may see now (without a
+    session, as for a stream's owner);
+  - the views are made again only when a fingerprint of the two has changed, so a grant, a mask or a marking takes
+    effect at their next statement;
+  - where they cannot be made current, the person's read on them is taken away until they can.
+- **On the page:** "The Warehouse in SQL" names the person's view database. A person with no database of their own
+  may now run SQL, reaching only their views (and anything else they are given).
+- **Not yet:**
+  - the Action ledger in a view (its rows carry markings each);
+  - the views listed with their tables on the page;
+  - customers' own tools (the proxy, 2A).
+- **Tests on the engine** (`dataSiloPolicyViews.test.ts`, 3 of 3):
+  - each person reads their own views exactly, and another's are refused;
+  - the Warehouse's table under a view is refused;
+  - a mask shows `****` and the last four characters, a withheld property is null, a denied one is not there, and its
+    history holds no changes of them;
+  - a retired policy takes effect at the next statement;
+  - a type whose marking the person does not hold is not there, until they are cleared.
+
 #### 13.8 The SQL surface, 22 December 2026 (ENG-694)
 
 Probed as an ordinary engine user, then tested through the SQL page.
@@ -1682,8 +1721,8 @@ through the SQL page (ENG-687).
 | 13 | Stages, COPY INTO, Snowpipe | Stream Load, S3 and broker loads, S3 table function, Routine Load (Kafka), group commit | Import and the loaders feed it; a load screen for customers | tested: Silo's own bulk writes (ENG-679); customers' CSV, JSON and Parquet from the page and from buckets, strict, whole or not at all (ENG-688, 22 Dec); Kafka streams read by Silo, each batch landing at most once (ENG-688, D-1, 22 Dec) |
 | 14 | External and Iceberg tables | Catalogs: Iceberg (REST, HMS, Glue, S3 Tables, JDBC, DLF, Hadoop), Hive, Paimon, Hudi (read), JDBC, Lance | — | tested 22 Dec (ENG-690, D-11): an organisation's databases may be Iceberg, in its own catalog on Polaris (D-23); other catalogs not offered |
 | 15 | UDFs, UDTFs, stored procedures | Java UDF/UDAF/UDTF; Python UDF (4.2, needs a conda or venv environment on every backend); no stored procedures | Procedures as Silo pipelines and Actions; people's functions are decision D-15 | probed 22 Dec: functions need the engine's administrator; refused for people |
-| 16 | Row access policies | CREATE ROW POLICY (not on the system user) | Silo's policy compiled into its queries; engine policies or views for direct SQL (decision D-19) | probed 22 Dec (ENG-693): a restrictive row policy hides rows from counts too; a view granted without its table filters rows |
-| 17 | Masking policies | Masking functions; column masks only through Ranger | Masks in Silo's queries; views for direct SQL (decision D-19) | probed 22 Dec (ENG-693): a masked column in a view granted without its table; column grants hide but do not mask |
+| 16 | Row access policies | CREATE ROW POLICY (not on the system user) | Silo's policy compiled into its queries; engine policies or views for direct SQL (decision D-19) | tested 22 Dec (ENG-693, D-19): the Warehouse in per-person views: a type not visible, unmarked for them or fed by a connection they cannot read is not there |
+| 17 | Masking policies | Masking functions; column masks only through Ranger | Masks in Silo's queries; views for direct SQL (decision D-19) | tested 22 Dec (ENG-693, D-19): masked as Silo masks, withheld as null, denied not there, in each person's own views; effective at their next statement |
 | 18 | Roles, SSO | Users, roles, privileges; LDAP; pluggable authentication | Silo identities mapped to Doris roles | tested 21 Dec (ENG-687): each person an engine user, each database a read and a write role; read cannot write; a revoke ends access at once. Sign-in is Silo's own |
 | 19 | Customer-managed keys; encryption in transit | Object store encryption only; open-source build lists -TDE and -TLS (client SSL only) | A storage vault on its own bucket, with its own key, per organisation; an encrypted network between Doris nodes | probed 20 Dec: vault permissions held; no per-vault key |
 | 20 | Data sharing | None | Sharing between organisations (grants on views; Iceberg read access), decision D-18 | tested 22 Dec (ENG-691, D-18): a database per share of views over the sharer's tables and chosen columns, both sides approving by a one-time code, read only, copies allowed, ended at once from either side, audited on both; same cell only |

@@ -177,6 +177,8 @@ describe('Kafka topics streamed into the organisation\'s own tables (ENG-688, D-
   after(async () => {
     // Every stream stopped first, so its worker loads nothing more while the cell closes.
     if (wb !== undefined) await wb.cell.migrate.query(`update siloes.data_silo_streams set status = 'stopped', paused_by = null, stopped_at = now() where status <> 'stopped'`).catch(() => undefined);
+    // ENG-693: each person's own views of the Warehouse.
+    for (const v of (wb === undefined ? [] : (await wb.cell.migrate.query('select engine_name from siloes.data_silo_policy_views').catch(() => ({ rows: [] }))).rows) as { engine_name: string }[]) await doris.run({ text: `drop database if exists ${v.engine_name} force`, values: [] }).catch(() => undefined);
     const users = wb === undefined ? [] : (await sql('select engine_user from siloes.data_silo_engine_users').catch(() => ({ rows: [] }))).rows as { engine_user: string }[];
     for (const u of users) await engine(`drop user if exists '${u.engine_user}'@'%'`).catch(() => undefined);
     if (plant !== undefined) await engine(`drop database if exists ${plant.engineName} force`).catch(() => undefined);

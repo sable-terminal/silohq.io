@@ -113,3 +113,24 @@ export const aggregateWarehouse = defineContract({
     z.object({ outcome: z.literal('declined'), reason: z.enum(WAREHOUSE_DECLINE_REASONS) }),
   ]),
 });
+
+/**
+ * ENG-693 (Tommy, 22 December 2026, D-19): what the organisation's Warehouse holds in its Data Silo, for the per-person
+ * views warehouse-access makes over it: each object type's current and history tables and the column of each property
+ * held, the connections that feed the type and every marking on what is held of it; and each link type's table. The
+ * Warehouse's own database in the engine; nothing of the values. Empty where the Warehouse is not active in a Data Silo.
+ */
+export const describeWarehouseTables = defineContract({
+  service: 'warehouse-schema', name: 'describeWarehouseTables', method: 'POST', path: '/v1/warehouse-tables', callers: ['warehouse-access'],
+  context: 'organisation', idempotency: 'none',
+  timeoutMs: 60_000,
+  response: z.object({
+    database: z.string().nullable(),
+    objectTypes: z.array(z.object({
+      objectTypeId: z.uuid(), apiName: z.string(), table: z.string(), historyTable: z.string(),
+      properties: z.array(z.object({ identityId: z.uuid(), apiName: z.string(), column: z.string(), type: z.string() })),
+      connections: z.array(z.uuid()), markings: z.array(z.uuid()),
+    })),
+    linkTypes: z.array(z.object({ linkTypeId: z.uuid(), apiName: z.string(), table: z.string(), fromTypeId: z.uuid(), toTypeId: z.uuid() })),
+  }),
+});

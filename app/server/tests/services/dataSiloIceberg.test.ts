@@ -130,6 +130,8 @@ describe('Iceberg databases in the organisation\'s own catalog (ENG-690, D-10 to
   });
 
   after(async () => {
+    // ENG-693: each person's own views of the Warehouse.
+    for (const v of (wb === undefined ? [] : (await wb.cell.migrate.query('select engine_name from siloes.data_silo_policy_views').catch(() => ({ rows: [] }))).rows) as { engine_name: string }[]) await doris.run({ text: `drop database if exists ${v.engine_name} force`, values: [] }).catch(() => undefined);
     const users = wb === undefined ? [] : (await wb.cell.migrate.query('select engine_user from siloes.data_silo_engine_users').catch(() => ({ rows: [] }))).rows as { engine_user: string }[];
     for (const u of users) await engine(`drop user if exists '${u.engine_user}'@'%'`).catch(() => undefined);
     const databases = wb === undefined ? [] : (await wb.cell.migrate.query('select engine_name from siloes.data_silo_databases').catch(() => ({ rows: [] }))).rows as { engine_name: string }[];
@@ -197,7 +199,7 @@ describe('Iceberg databases in the organisation\'s own catalog (ENG-690, D-10 to
 
   test('access is the same read and write roles; what is not built for Iceberg yet is refused in plain words', async () => {
     // Without access to it, the database is not theirs to run in.
-    await assert.rejects(run(asAcme(member), 'select count(*) from orders', lake.id), { code: 'data_silo.no_access' });
+    await assert.rejects(run(asAcme(member), 'select count(*) from orders', lake.id), { code: 'data_silo.database_not_found' });
     await wb.gateway.call(grantDataSiloAccess, { params: { databaseId: lake.id }, body: { grantee: { kind: 'membership', membershipId: member.membershipId }, level: 'read' } }, keyed(asAcme()));
     assert.deepEqual((await run(asAcme(member), 'select count(*) from orders', lake.id)).result!.rows, [['3']]);
     assert.equal(failure((await run(asAcme(member), 'insert into orders values (9, \'X\')', lake.id)).statement)[0], 'failed');

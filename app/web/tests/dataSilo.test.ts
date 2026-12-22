@@ -119,6 +119,8 @@ describe('the Data Silo\'s SQL page in a browser (ENG-687)', { skip: skip || (re
     await browser?.close();
     if (engine !== undefined) {
       // Every organisation's people (another's included, ENG-691), so their workload groups can go too.
+      // ENG-693: each person's own views of the Warehouse.
+      for (const v of (cell === undefined ? [] : (await cell.migrate.query('select engine_name from siloes.data_silo_policy_views').catch(() => ({ rows: [] }))).rows) as { engine_name: string }[]) await engine.admin.run(dropDatabase({ database: v.engine_name })).catch(() => undefined);
       const users = cell === undefined ? [] : (await cell.migrate.query('select engine_user from siloes.data_silo_engine_users').catch(() => ({ rows: [] }))).rows as { engine_user: string }[];
       for (const u of users) await engine.admin.run({ text: `drop user if exists '${u.engine_user}'@'%'`, values: [] }).catch(() => undefined);
       await engine.admin.run(dropDatabase({ database: 'acme_sales' })).catch(() => undefined);

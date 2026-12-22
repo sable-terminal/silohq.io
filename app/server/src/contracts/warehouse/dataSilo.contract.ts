@@ -78,6 +78,11 @@ export const dataSiloOverview = z.object({
   canShare: z.boolean(),
   /** ENG-690 (D-11): whether a database may be made as Iceberg tables: the cell has an Iceberg catalog. */
   iceberg: z.boolean(),
+  /**
+   * ENG-693 (D-19): the reader's own views of the Warehouse in SQL, as Silo's policy lets them see it, by its name in the
+   * engine; made, and made current, before each of their statements. Null where the Warehouse is not in the Data Silo.
+   */
+  warehouseViews: z.string().nullable(),
   /** Every active database for a manager; for anyone else, those they have access to. */
   databases: z.array(dataSiloDatabaseView),
 });

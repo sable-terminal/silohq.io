@@ -139,6 +139,8 @@ describe('the organisation\'s own databases in its Data Silo, and SQL in them (E
 
   after(async () => {
     // The people's engine users the test made, if a test stopped before the last database was dropped.
+    // ENG-693: each person's own views of the Warehouse.
+    for (const v of (wb === undefined ? [] : (await wb.cell.migrate.query('select engine_name from siloes.data_silo_policy_views').catch(() => ({ rows: [] }))).rows) as { engine_name: string }[]) await doris.run({ text: `drop database if exists ${v.engine_name} force`, values: [] }).catch(() => undefined);
     const users = wb === undefined ? [] : (await sql('select engine_user from siloes.data_silo_engine_users').catch(() => ({ rows: [] }))).rows as { engine_user: string }[];
     for (const u of users) await engine(`drop user if exists '${u.engine_user}'@'%'`).catch(() => undefined);
     await engine(`drop database if exists ${OTHER} force`).catch(() => undefined);
@@ -171,9 +173,11 @@ describe('the organisation\'s own databases in its Data Silo, and SQL in them (E
     const overview = await wb.gateway.call(readDataSilo, {}, wb.cell.as(wb.root));
     assert.deepEqual([overview.available, overview.prefix, overview.canManage, overview.canQuery, overview.databases], [true, 'acme', true, true, []]);
     const theirs = await wb.gateway.call(readDataSilo, {}, wb.cell.as(member));
-    assert.deepEqual([theirs.canManage, theirs.canQuery], [false, false], 'a member with no access may not run SQL');
+    // ENG-693 (D-19): with the Warehouse kept in the Data Silo, a member with no database of their own still reads it in
+    // SQL, as far as their own views of it show them.
+    assert.deepEqual([theirs.canManage, theirs.canQuery], [false, true]);
+    assert.match(theirs.warehouseViews ?? '', /^acme_wh_[0-9a-f]{12}$/);
     await assert.rejects(wb.gateway.call(createDataSiloDatabase, { body: { name: 'mine' } }, keyed(member)), { code: 'data_silo.not_permitted' });
-    await assert.rejects(wb.gateway.call(runDataSiloStatement, { body: { sql: 'select 1' } }, keyed(member)), { code: 'data_silo.no_access' });
   });
 
   test('a database is made beside the Warehouse\'s, named from the organisation\'s slug, in its vault; its maker reads and writes it in SQL', async () => {
@@ -662,7 +666,7 @@ describe('the organisation\'s own databases in its Data Silo, and SQL in them (E
     await wb.gateway.call(revokeDataSiloAccess, { params: { databaseId: sales.id, accessId: theirs.id } }, keyed());
     const user = (await sql('select engine_user from siloes.data_silo_engine_users where membership_id = $1', [member.membershipId])).rows[0]!.engine_user as string;
     assert.equal(String((await engine(`show grants for '${user}'@'%'`))[0]!['Roles']), '', 'their roles revoked in the engine at once');
-    await assert.rejects(wb.gateway.call(runDataSiloStatement, { body: { sql: 'select 1' } }, keyed(member)), { code: 'data_silo.no_access' });
+    await assert.rejects(wb.gateway.call(runDataSiloStatement, { body: { sql: 'select 1', databaseId: sales.id } }, keyed(member)), { code: 'data_silo.database_not_found' });
 
     await wb.gateway.call(grantDataSiloAccess, { params: { databaseId: sales.id }, body: { grantee: { kind: 'organisation' }, level: 'read' } }, keyed());
     assert.deepEqual((await run(member, 'select count(*) from orders')).result!.rows, [['3']], 'everyone in the organisation');

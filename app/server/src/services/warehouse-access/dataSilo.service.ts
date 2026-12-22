@@ -51,6 +51,7 @@ import { raiseNotification } from '../../contracts/notify/notification.contract.
 import { listFunctions } from './dataSiloFunctions.service.ts';
 import { endReceived, endSharesOf } from './dataSiloShare.service.ts';
 import { ensureIcebergCatalog, mustHaveIceberg } from './dataSiloIceberg.service.ts';
+import { policyViewDatabaseOf, removePolicyViews, warehouseViewsOrNone } from './dataSiloPolicyViews.service.ts';
 
 type Context = Pick<HandlerContext, 'request' | 'correlationId'>;
 
@@ -169,7 +170,9 @@ export async function readDataSilo(deps: AccessDeps, ctx: Context): Promise<Data
     const databases = all.filter((d) => canManage || mine.has(d.id)).map((d) => databaseView(d, mine.get(d.id) ?? null));
     return {
       available: reason === null, unavailableReason: reason, prefix: organisation === undefined ? null : prefixOf(organisation.slug),
-      canManage, canQuery: reason === null && (canManage || mine.size > 0), canShare: reason === null && canShare, iceberg: deps.iceberg !== undefined, databases,
+      canManage, canQuery: reason === null && (canManage || mine.size > 0 || warehouseInSql(project!)), canShare: reason === null && canShare,
+      iceberg: deps.iceberg !== undefined, databases,
+      warehouseViews: reason === null && warehouseInSql(project!) && organisation !== undefined ? policyViewDatabaseOf(prefixOf(organisation.slug), membershipId) : null,
     };
   }, { readOnly: true });
 }
@@ -465,6 +468,8 @@ async function bringEveryoneIntoLine(deps: AccessDeps, ctx: Context): Promise<vo
 
 /** The organisation's people's engine users, gone (its own databases are gone and its Warehouse purged). */
 export async function removePeople(deps: AccessDeps, ctx: Context): Promise<void> {
+  // ENG-693: their own views of the Warehouse go with them.
+  await removePolicyViews(deps, ctx);
   const engine = dataSiloOf(deps);
   const pool = deps.databases.pool('control');
   const users = await inTransaction(pool, ctx.request, (db) => dataSiloEngineUserRepo.listLive(db), { readOnly: true });
@@ -530,9 +535,11 @@ export async function runStatement(deps: AccessDeps, ctx: Context, input: { sql:
   mustBeOneStatement(input.sql);
   const canManage = await holds(deps, ctx, MANAGE);
   return inTransaction(deps.databases.pool('control'), ctx.request, async (db) => {
-    mustBeAvailable(deps, await warehouseProjectRepo.findByOrganisationId(db, ctx.request.organisationId!));
+    const project = mustBeAvailable(deps, await warehouseProjectRepo.findByOrganisationId(db, ctx.request.organisationId!));
     const access = await dataSiloDatabaseAccessRepo.accessOf(db, membershipId);
-    if (!canManage && access.length === 0) {
+    // ENG-693 (D-19): where the Warehouse is kept in the Data Silo, anyone may read it in SQL, as far as their own views
+    // of it, made under Silo's policy, show them.
+    if (!canManage && access.length === 0 && !warehouseInSql(project)) {
       throw new AppError('forbidden', 'you have not been given access to any of the Data Silo\'s databases', { code: 'data_silo.no_access' });
     }
     if (input.databaseId !== undefined && !access.some((a) => a.databaseId === input.databaseId)) {
@@ -668,6 +675,11 @@ export async function runStatementNow(deps: AccessDeps, ctx: Pick<HandlerContext
   const membershipId = statement.membershipId;
   const user = await ensurePersonUser(deps, ctx, project!, membershipId);
   await bringIntoLine(deps, ctx, membershipId, user);
+  // ENG-693 (D-19): the Warehouse as this person may see it now, in their own views.
+  if (placeOf(project!) === 'data_silo' && project!.status === 'active') {
+    const organisation = await inTransaction(pool, ctx.request, (db) => organisationRepo.findById(db, ctx.request.organisationId!), { readOnly: true });
+    await warehouseViewsOrNone(deps, ctx, project!, prefixOf(organisation!.slug), membershipId, user);
+  }
   // ENG-690 (Tommy, 22 December 2026, D-12): a table read as it was at an earlier time is an Iceberg table, and every
   // other table in that statement must be one too. The engine refuses the clause anywhere but straight after a full
   // Iceberg name; one of its own tables elsewhere in the statement would answer with the present, so the engine's
@@ -737,6 +749,9 @@ export async function runStatementNow(deps: AccessDeps, ctx: Pick<HandlerContext
   }
   return finish(deps, ctx, statement, end, outcome);
 }
+
+/** ENG-693 (D-19): the Warehouse is read in SQL through per-person views where it is kept, active, in the Data Silo. */
+export const warehouseInSql = (project: WarehouseProject): boolean => placeOf(project) === 'data_silo' && project.status === 'active';
 
 /** ENG-690: what is not yet built for an Iceberg database is refused in plain words. */
 export function mustBeEngineTables(database: Pick<DataSiloDatabase, 'format'>, what: string): void {

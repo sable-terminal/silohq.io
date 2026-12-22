@@ -33,6 +33,7 @@ import { requireSiloes } from '../siloes-capture/deps.service.ts';
 import { isKept, placeOf, storeOf } from '../warehouse-schema/store.service.ts';
 import { dropDatabase, dropUser } from '../warehouse-schema/generator/doris.generator.ts';
 import { hasOwnDatabases, removePeople } from './dataSilo.service.ts';
+import { removePolicyViews } from './dataSiloPolicyViews.service.ts';
 import { removeOrganisationAccess } from '../warehouse-schema/dataSiloStore.service.ts';
 import { bigQueryOf, dataSiloOf, datasetOf, demand, recordEvent } from '../warehouse-schema/warehouse.service.ts';
 
@@ -343,6 +344,8 @@ export async function purgeWarehouse(deps: AccessDeps, ctx: Context, warehouseId
     // period (docs/siloDataSilo.doc.md): the purge's receipt says the tables are gone, not yet the bytes.
     await storeOf(deps, ctx, project, { service: 'warehouse-access', purpose: 'warehouse_sync' }).dropAll();
     await dataSiloOf(deps).admin.run(dropDatabase({ database: project.dataSiloDatabase! }));
+    // ENG-693: people's views of the Warehouse go with its tables.
+    await removePolicyViews(deps, ctx);
     // ENG-687: the organisation's own databases are not the Warehouse's to wipe. They stay, with the vault and the workload
     // group they use, until the last is dropped; only the Warehouse's own user goes now.
     if (await hasOwnDatabases(deps, ctx)) {

@@ -27,7 +27,7 @@ import { siloObjectTypeRepo, warehouseProjectRepo, warehouseTableRepo } from '..
 import { compareTyped } from '../executor/values.service.ts';
 import type { AggregateFn } from './generator/warehouse.generator.ts';
 import { nominatedProperties } from './schema.service.ts';
-import type { WarehouseStore } from './store.service.ts';
+import { placeOf, type WarehouseStore } from './store.service.ts';
 import { columnFor, columnsIn, historyTableOf, readManifest, warehouseStore, type Context, type WarehouseDeps } from './warehouse.service.ts';
 
 export type AsOfOp = 'eq' | 'neq' | 'in' | 'lt' | 'lte' | 'gt' | 'gte' | 'is_null' | 'not_null';
@@ -315,4 +315,55 @@ export async function aggregateWarehouse(deps: WarehouseDeps, ctx: Context, inpu
     groups.push({ key, objects, measures, excluded });
   }
   return { outcome: 'read', watermark: held.current.lastSyncedAt!, population, excludedByDispute, groups, values, disputed };
+}
+
+/**
+ * ENG-693 (D-19): what the organisation's Warehouse holds in its Data Silo, for warehouse-access's per-person views: each
+ * object type held, its tables and each held property's column, the connections feeding it and every marking on what is
+ * held of it; each link type's table that stands as fact. Names and ids only. Nothing where the Warehouse is not active
+ * in a Data Silo.
+ */
+export async function describeWarehouseTables(deps: WarehouseDeps, ctx: Context) {
+  type Described = {
+    database: string | null;
+    objectTypes: { objectTypeId: string; apiName: string; table: string; historyTable: string; properties: { identityId: string; apiName: string; column: string; type: string }[]; connections: string[]; markings: string[] }[];
+    linkTypes: { linkTypeId: string; apiName: string; table: string; fromTypeId: string; toTypeId: string }[];
+  };
+  const empty: Described = { database: null, objectTypes: [], linkTypes: [] };
+  const manifest = await readManifest(deps, ctx);
+  const loaded = await inTransaction(deps.databases.pool('control'), ctx.request, async (db) => {
+    const project = await warehouseProjectRepo.findByOrganisationId(db, ctx.request.organisationId!);
+    if (project === undefined || project.status !== 'active' || placeOf(project) !== 'data_silo' || project.dataSiloDatabase === null) return undefined;
+    const held = new Map<string, Held>();
+    for (const type of manifest.objectTypes.filter((t) => t.status === 'active')) {
+      const h = await heldFor(db, ctx.request.organisationId!, type.id);
+      if (h !== undefined) held.set(type.id, h);
+    }
+    return { project, held, tables: await warehouseTableRepo.listForProject(db, project.id), markings: await siloObjectTypeRepo.markingsOnHeld(db, project.siloId) };
+  }, { readOnly: true });
+  if (loaded === undefined) return empty;
+  const store = warehouseStore(deps, ctx, loaded.project, readLabels);
+  const out: Described = { database: loaded.project.dataSiloDatabase, objectTypes: [], linkTypes: [] };
+  for (const [typeId, held] of loaded.held) {
+    const type = manifest.objectTypes.find((t) => t.id === typeId)!;
+    const existing = await columnsIn(store, held.current.tableName);
+    const typed = new Map(nominatedProperties(manifest, typeId, held.properties).map((p) => [p.apiName, p.type]));
+    out.objectTypes.push({
+      objectTypeId: typeId, apiName: type.apiName, table: held.current.tableName, historyTable: held.history.tableName,
+      properties: type.properties.filter((p) => held.properties.includes(p.apiName) && typed.has(p.apiName)).map((p) => {
+        const column = columnFor(existing, p.apiName, typed.get(p.apiName)!);
+        return { identityId: p.identityId, apiName: p.apiName, column: column.name, type: String(typed.get(p.apiName)) };
+      }),
+      connections: [...new Set(type.contributingObjects.map((c) => c.connectionId))],
+      markings: [...new Set(loaded.markings.filter((m) => m.objectTypeId === null || m.objectTypeId === typeId).map((m) => m.markingId))],
+    });
+  }
+  for (const link of manifest.linkTypes) {
+    // A link table whose link does not stand on the C.H.A.O.S map is not held as fact (ENG-680).
+    const t = loaded.tables.find((x) => x.kind === 'link' && x.linkTypeId === link.id && x.droppedAt === null && standsAsFact(x));
+    if (t !== undefined && loaded.held.has(link.fromTypeId) && loaded.held.has(link.toTypeId)) {
+      out.linkTypes.push({ linkTypeId: link.id, apiName: link.apiName, table: t.tableName, fromTypeId: link.fromTypeId, toTypeId: link.toTypeId });
+    }
+  }
+  return out;
 }

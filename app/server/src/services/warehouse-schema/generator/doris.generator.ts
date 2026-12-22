@@ -777,6 +777,36 @@ export function createShareView(database: string, name: string, source: { databa
   return statement(sql`create view ${ident(database, name)} as select ${picked} from ${ident(source.database, source.table)}`);
 }
 
+/**
+ * A person's view of one of the Warehouse's tables under Silo's policy (ENG-693; Tommy, 22 December 2026, D-19), made as
+ * the engine's admin in the person's own view database: only the columns they may see, each as policy shows it (as it
+ * is, masked as Silo masks it: '****' and at most the last four characters of text, nothing of any other type; or
+ * withheld as null), and, for a history table, only the changes of the properties they may see. The engine checks the
+ * person's rights on the view alone (measured, 13.7), so the Warehouse's table under it stays out of their reach.
+ */
+export function createPolicyView(database: string, name: string, source: { database: string; table: string },
+  columns: readonly { column: string; as?: string | undefined; show: 'value' | 'mask' | 'null' }[], onlyProperties?: readonly string[]): DorisStatement {
+  const shown = sql.join(columns.map((c) => {
+    const out = ident(c.as ?? c.column);
+    const col = ident(c.column);
+    if (c.show === 'value') return sql`${col} as ${out}`;
+    if (c.show === 'null') return sql`cast(null as string) as ${out}`;
+    return sql`case when ${col} is null then null when char_length(cast(${col} as string)) <= 4 then '****' else concat('****', right(cast(${col} as string), 4)) end as ${out}`;
+  }), sql`, `);
+  const where = onlyProperties === undefined ? sql`` : onlyProperties.length === 0 ? sql` where false`
+    : sql` where ${ident('property')} in (${sql.join(onlyProperties.map((p) => sql`${literal(p)}`), sql`, `)})`;
+  return statement(sql`create view ${ident(database, name)} as select ${shown} from ${ident(source.database, source.table)}${where}`);
+}
+
+export function revokeUserRead(user: string, database: string): DorisStatement {
+  return statement(sql`revoke select_priv, show_view_priv on ${qualified(database)}.* from ${userOf(user)}`);
+}
+
+/** Read: a person's own view database, granted to them alone (ENG-693, D-19). */
+export function grantUserRead(user: string, database: string): DorisStatement {
+  return statement(sql`grant select_priv, show_view_priv on ${qualified(database)}.* to ${userOf(user)}`);
+}
+
 export function dropOwnView(database: string, name: string): DorisStatement {
   return statement(sql`drop view if exists ${ident(database, name)}`);
 }

@@ -118,6 +118,12 @@ function Available({ overview }: { overview: Overview }) {
       <Worksheet databases={usable} databaseId={databaseId} onDatabase={choose} opened={opened} />
       {databaseId !== '' ? <Tables database={usable.find((d) => d.id === databaseId)!} /> : null}
       <Databases overview={overview} />
+      {overview.warehouseViews !== null ? (
+        <Section title="The Warehouse in SQL" description="Your organisation's Warehouse, as Silo's policy lets you see it: only the types and properties you may see, masked where Silo masks them.">
+          <p className={styles.rowEnd}>Read it as <span className={styles.mono}>{overview.warehouseViews}</span><CopyButton value={overview.warehouseViews} label="Copy name" /></p>
+          <p className={styles.muted}>A view for each object type, its changes (<span className={styles.mono}>…__history</span>) and its links. They are your own, and brought up to date before each statement you run, so a change to what you may see takes effect at once.</p>
+        </Section>
+      ) : null}
       {overview.canQuery ? <History onOpen={(s) => { setOpened({ sql: s.sql, statementId: s.id }); if (s.databaseId !== null) choose(s.databaseId); }} /> : null}
       {overview.canQuery ? <Loads /> : null}
       {overview.canQuery ? <Streams names={new Map(overview.databases.map((db) => [db.id, db.name]))} /> : null}
