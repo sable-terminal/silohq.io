@@ -18,6 +18,7 @@ const columns = {
   sqlText: column.text({ nonBlank: true, maxChars: 100000 }),
   status: z.enum(['queued', 'running', 'succeeded', 'failed', 'cancelled']),
   backgroundJobId: column.uuid().nullable(),
+  automationRunId: column.uuid().nullable(),
   engineConnectionId: column.int8().nullable(),
   rowsReturned: column.int4({ gte: 0 }).nullable(),
   rowsAffected: column.int8({ gte: 0 }).nullable(),
@@ -41,6 +42,7 @@ export const newDataSiloStatementSchema = z.strictObject({
   sqlText: columns.sqlText,
   status: columns.status.exactOptional(),
   backgroundJobId: columns.backgroundJobId.exactOptional(),
+  automationRunId: columns.automationRunId.exactOptional(),
   engineConnectionId: columns.engineConnectionId.exactOptional(),
   rowsReturned: columns.rowsReturned.exactOptional(),
   rowsAffected: columns.rowsAffected.exactOptional(),
@@ -56,6 +58,7 @@ export const newDataSiloStatementSchema = z.strictObject({
 export const dataSiloStatementChangesSchema = z.strictObject({
   status: columns.status.exactOptional(),
   backgroundJobId: columns.backgroundJobId.exactOptional(),
+  automationRunId: columns.automationRunId.exactOptional(),
   engineConnectionId: columns.engineConnectionId.exactOptional(),
   rowsReturned: columns.rowsReturned.exactOptional(),
   rowsAffected: columns.rowsAffected.exactOptional(),

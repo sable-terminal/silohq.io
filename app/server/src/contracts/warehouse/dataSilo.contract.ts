@@ -133,6 +133,8 @@ export const dataSiloStatementView = z.object({
   truncated: z.boolean(),
   failureCode: z.string().nullable(),
   failureMessage: z.string().nullable(),
+  /** Run by a Cron as its owner (scheduled SQL, ENG-689); null for one the person ran on the page. */
+  automationRunId: z.uuid().nullable(),
   queuedAt: instant,
   startedAt: instant.nullable(),
   finishedAt: instant.nullable(),
@@ -495,4 +497,54 @@ export const setDataSiloOwnGroup = defineContract({
   callers: ['admin-portal'], context: 'organisation', idempotency: 'none',
   body: z.strictObject({ own: z.boolean(), reason: z.string().trim().min(1).max(500) }),
   response: z.object({ group: z.string(), own: z.boolean() }),
+});
+
+// ----------------------------------------------------------------------------- scheduled SQL (ENG-689, D-9)
+
+/**
+ * Scheduled SQL is a Cron whose question is a Data Silo statement (Tommy, 22 December 2026, D-9): the scheduler keeps the
+ * Cron and calls these for its statement, which runs as the Cron's owner's engine user. The statement as the page runs it.
+ */
+const cronStatement = z.strictObject({ databaseId: z.uuid(), sql: z.string().trim().min(1).max(100_000), ownerMembershipId: z.uuid() });
+
+export const checkDataSiloCronStatement = defineContract({
+  service: 'warehouse-access', name: 'checkDataSiloCronStatement', method: 'POST', path: '/v1/data-silo/cron-statements/checks',
+  callers: ['scheduler'], context: 'organisation', idempotency: 'none',
+  body: cronStatement,
+  response: z.object({ databaseName: z.string() }),
+});
+
+/** Started, and recorded in the owner's history: the scheduler reads it until it ends (a statement may run longer than a call waits). */
+export const runDataSiloCronStatement = defineContract({
+  service: 'warehouse-access', name: 'runDataSiloCronStatement', method: 'POST', path: '/v1/data-silo/cron-statements',
+  callers: ['scheduler'], context: 'organisation', idempotency: 'none',
+  body: cronStatement.extend({ automationRunId: z.uuid() }),
+  response: z.object({ statementId: z.uuid() }), status: 202,
+});
+
+export const readDataSiloCronStatement = defineContract({
+  service: 'warehouse-access', name: 'readDataSiloCronStatement', method: 'GET', path: '/v1/data-silo/cron-statements/:statementId',
+  callers: ['scheduler'], context: 'organisation', idempotency: 'none',
+  params: z.strictObject({ statementId: z.uuid() }),
+  response: z.object({
+    statementId: z.uuid(),
+    status: z.enum(['queued', 'running', 'succeeded', 'failed', 'cancelled']),
+    failureCode: z.string().nullable(),
+    failureMessage: z.string().nullable(),
+    /** The rows kept with the statement (at most 10,000), for the Cron's condition: record values, never stored by the scheduler. */
+    columns: z.array(z.string()),
+    rows: z.array(z.array(z.string().nullable())),
+    rowsReturned: z.int().nullable(),
+    rowsAffected: z.int().nullable(),
+    truncated: z.boolean(),
+  }),
+});
+
+export const reportDataSiloCronStatement = defineContract({
+  service: 'warehouse-access', name: 'reportDataSiloCronStatement', method: 'POST', path: '/v1/data-silo/cron-statements/:statementId/reports',
+  callers: ['scheduler'], context: 'organisation', idempotency: 'none',
+  timeoutMs: 120_000,
+  params: z.strictObject({ statementId: z.uuid() }),
+  body: z.strictObject({ automationRunId: z.uuid(), name: z.string().trim().min(1).max(200), folderId: z.uuid().optional() }),
+  response: z.object({ fileId: z.uuid(), rows: z.int() }),
 });

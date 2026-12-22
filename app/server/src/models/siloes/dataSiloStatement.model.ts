@@ -15,6 +15,7 @@ export interface DataSiloStatement {
   sqlText: string;
   status: 'queued' | 'running' | 'succeeded' | 'failed' | 'cancelled';
   backgroundJobId: string | null;
+  automationRunId: string | null;
   engineConnectionId: string | null;
   rowsReturned: number | null;
   rowsAffected: string | null;
@@ -35,6 +36,7 @@ export interface NewDataSiloStatement {
   sqlText: string;
   status?: 'queued' | 'running' | 'succeeded' | 'failed' | 'cancelled';
   backgroundJobId?: string | null;
+  automationRunId?: string | null;
   engineConnectionId?: string | null;
   rowsReturned?: number | null;
   rowsAffected?: string | null;
@@ -50,6 +52,7 @@ export interface NewDataSiloStatement {
 export type DataSiloStatementChanges = Partial<Pick<DataSiloStatement,
   'status'
   | 'backgroundJobId'
+  | 'automationRunId'
   | 'engineConnectionId'
   | 'rowsReturned'
   | 'rowsAffected'
@@ -72,6 +75,7 @@ export const dataSiloStatementTable: TableSpec<DataSiloStatement> = {
     sqlText: '"sql_text"',
     status: '"status"',
     backgroundJobId: '"background_job_id"',
+    automationRunId: '"automation_run_id"',
     engineConnectionId: '"engine_connection_id"',
     rowsReturned: '"rows_returned"',
     rowsAffected: '"rows_affected"',
@@ -91,6 +95,7 @@ export const dataSiloStatementTable: TableSpec<DataSiloStatement> = {
     '"sql_text" as "sqlText"',
     '"status"',
     '"background_job_id" as "backgroundJobId"',
+    '"automation_run_id" as "automationRunId"',
     '"engine_connection_id" as "engineConnectionId"',
     '"rows_returned" as "rowsReturned"',
     '"rows_affected" as "rowsAffected"',

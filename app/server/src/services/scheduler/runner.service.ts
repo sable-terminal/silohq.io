@@ -18,6 +18,7 @@
 //    failure policy: the owner is told of a failure, and the Cron pauses after the stated
 //    number in a row.
 
+import { readDataSiloCronStatement, reportDataSiloCronStatement, runDataSiloCronStatement } from '../../contracts/warehouse/dataSilo.contract.ts';
 import { proposeCronMutation } from '../../contracts/actions/mutation.contract.ts';
 import { getCompiledPlan, measureMetrics, type CarriedMetric } from '../../contracts/compile/compile.contract.ts';
 import { getManifest, getVersionManifest, timeSeriesParams, type ObjectTypeView } from '../../contracts/ontology/manifest.contract.ts';
@@ -159,7 +160,11 @@ async function openRun(deps: SchedulerDeps, db: Queryable, organisationId: strin
 
 // ----------------------------------------------------------------------------- the run
 
-interface Answered { result: QueryResult; rows: unknown[] }
+/**
+ * The question's answer: an executor's result, or (ENG-689, D-9) a scheduled SQL statement's rows. Conditions read its
+ * count and, where they need it, a keyed hash of its rows; a report renders it.
+ */
+interface Answered { result?: QueryResult; rows: unknown[]; total: number; columns: string[]; statementId?: string }
 
 async function execute(deps: SchedulerDeps, automation: Automation, runId: string, manifestId: string, correlationId: string): Promise<void> {
   try {
@@ -185,12 +190,17 @@ async function executeRun(deps: SchedulerDeps, automation: Automation, runId: st
   }), { readOnly: true });
 
   // A finding-only Cron (spec 40.3) has no question: its condition reads the findings alone.
-  const findingOnly = automation.savedViewId === null && automation.objectSetId === null;
+  const findingOnly = automation.savedViewId === null && automation.objectSetId === null && automation.dataSiloSql === null;
   let answered: Answered | undefined;
   let planId = manifestId;
   /** The type the subject returns, for a mutate action. */
   let root: () => Promise<ObjectTypeView | undefined> = async () => undefined;
-  if (!findingOnly) try {
+  if (!findingOnly && automation.dataSiloSql !== null) try {
+    answered = await runStatement(deps, automation, runId, options);
+  } catch (error) {
+    await finishFailed(deps, automation, runId, actions, state?.consecutiveFailures ?? 0, codeOf(error), correlationId);
+    return;
+  } else if (!findingOnly) try {
     let out: RunOutcome;
     if (automation.objectSetId !== null) {
       // An object set (watched, or on a schedule): re-evaluated now, under the Cron's own access.
@@ -212,7 +222,10 @@ async function executeRun(deps: SchedulerDeps, automation: Automation, runId: st
       out = await deps.services.call(runPlan, { body: { plan: stored.plan, planId: stored.planId, trigger: 'cron_run', useCache: false, references: true } }, options);
     }
     if (out.outcome === 'refusal') throw failure(`refused.${out.refusal.code}`.slice(0, 120));
-    answered = { result: out.result, rows: needsHash(conditions) ? await allRows(deps, out.result, options) : [] };
+    answered = {
+      result: out.result, rows: needsHash(conditions) ? await allRows(deps, out.result, options) : [], total: out.result.total,
+      columns: out.result.columns.map((c) => c.apiName),
+    };
   } catch (error) {
     await finishFailed(deps, automation, runId, actions, state?.consecutiveFailures ?? 0, codeOf(error), correlationId);
     return;
@@ -262,9 +275,9 @@ async function executeRun(deps: SchedulerDeps, automation: Automation, runId: st
   const seriesConnections = new Set<string>();
   const watching = seriesNodes(conditions);
   if (watching.length > 0) {
-    const type = answered === undefined || automation.objectSetId === null ? undefined : await root().catch(() => undefined);
+    const type = answered?.result === undefined || automation.objectSetId === null ? undefined : await root().catch(() => undefined);
     // Every object of the set, or none: a condition over part of it would act on part of what it should.
-    const objects = answered === undefined || type === undefined || answered.result.kind !== 'objects' || answered.result.total > SUMMARY_MAX_NAMES ? undefined
+    const objects = answered?.result === undefined || type === undefined || answered.result.kind !== 'objects' || answered.result.total > SUMMARY_MAX_NAMES ? undefined
       : (answered.rows.length > 0 ? answered.rows : await allRows(deps, answered.result, options).catch(() => undefined)) as ResultObject[] | undefined;
     for (const node of watching) {
       series.set(node.id, objects === undefined || type === undefined ? undefined
@@ -294,7 +307,7 @@ async function executeRun(deps: SchedulerDeps, automation: Automation, runId: st
     }
   }
   const evaluation = evaluate(conditions, {
-    total: answered?.result.total ?? 0, resultHash, figure: (f) => (answered === undefined ? undefined : figureOf(answered.result, f)),
+    total: answered?.total ?? 0, resultHash, figure: (f) => (answered?.result === undefined ? undefined : figureOf(answered.result, f)),
     findings: (node) => findings.get(node.id), predictions: (node) => predictions.get(node.id), series: (node) => series.get(node.id),
     metric: (node) => standing.get((node.target as { metricId: string }).metricId),
   }, previous, deps.now());
@@ -324,7 +337,8 @@ async function executeRun(deps: SchedulerDeps, automation: Automation, runId: st
         taken.push({ kind: 'mutate', outcome: 'skipped' });
         continue;
       }
-      const outcome = await act(deps, automation, runId, action, answered?.result, planId, correlationId, root, standalone, flagged);
+      const outcome = await act(deps, automation, runId, action, answered?.result, planId, correlationId, root, standalone, flagged,
+        answered?.statementId === undefined ? undefined : { id: answered.statementId, total: answered.total });
       if (outcome.outcome === 'failed') failed = true;
       taken.push(outcome);
     }
@@ -335,7 +349,7 @@ async function executeRun(deps: SchedulerDeps, automation: Automation, runId: st
 
   const sealedValue = Object.keys(evaluation.next.figures).length === 0 ? null
     : await sealFigures(deps, automation.id, evaluation.next.figures, options);
-  const readConnections = [...new Set([...(answered?.result.lineage ?? []).flatMap((l) => l.sources.map((s) => s.connectionId)), ...seriesConnections])];
+  const readConnections = [...new Set([...(answered?.result?.lineage ?? []).flatMap((l) => l.sources.map((s) => s.connectionId)), ...seriesConnections])];
   await inTransaction(control, { organisationId }, async (db) => {
     const at = new Date(deps.now()).toISOString();
     await automationRunRepo.update(db, runId, { status: 'completed', completedAt: at, conditionOutcome: evaluation.outcome });
@@ -350,7 +364,7 @@ async function executeRun(deps: SchedulerDeps, automation: Automation, runId: st
     const conditionEvent = evaluation.outcome === 'met' ? 'automation_condition_met'
       : evaluation.outcome === 'not_met' ? 'automation_condition_not_met' : 'automation_run_condition_indeterminate';
     await recordEvent(db, organisationId, correlationId, {
-      event: conditionEvent, actor, resource, detail: { run_id: runId, rows: answered?.result.total ?? 0, ...(findingOnly ? { findings: freshFindings } : {}) },
+      event: conditionEvent, actor, resource, detail: { run_id: runId, rows: answered?.total ?? 0, ...(findingOnly ? { findings: freshFindings } : {}) },
     });
     for (const t of taken) {
       await recordEvent(db, organisationId, correlationId, { event: 'automation_action_taken', actor, resource, detail: { run_id: runId, kind: t.kind, outcome: t.outcome } });
@@ -451,9 +465,33 @@ async function allRows(deps: SchedulerDeps, result: QueryResult, options: { requ
 }
 
 /** A keyed hash of the whole answer (spec 40.3): the digest is keyed by the organisation's key, so it reveals nothing alone. */
+/** How often a running scheduled statement is read, and how long it is waited for: past its own time limit, and a margin. */
+const STATEMENT_POLL_MS = 2_000;
+const STATEMENT_WAIT_MS = 2 * 60 * 60 * 1000;
+
+/**
+ * Scheduled SQL (ENG-689, D-9): the statement started in warehouse-access as the Cron's owner, then read until it ends. A
+ * statement that fails fails the run, with its code: the Cron's failure policy says what follows (the compute allowance
+ * used, the owner's access gone, the engine's refusal).
+ */
+async function runStatement(deps: SchedulerDeps, automation: Automation, runId: string, options: { request: RequestContext; correlationId: string }): Promise<Answered> {
+  const body = { databaseId: automation.dataSiloDatabaseId!, sql: automation.dataSiloSql!, ownerMembershipId: automation.ownerMembershipId };
+  const { statementId } = await deps.services.call(runDataSiloCronStatement, { body: { ...body, automationRunId: runId } }, options);
+  const until = deps.now() + STATEMENT_WAIT_MS;
+  for (;;) {
+    const s = await deps.services.call(readDataSiloCronStatement, { params: { statementId } }, options);
+    if (s.status === 'succeeded') {
+      return { rows: s.rows, total: s.rowsReturned ?? s.rowsAffected ?? 0, columns: s.columns, statementId };
+    }
+    if (s.status === 'failed' || s.status === 'cancelled') throw failure((s.failureCode ?? 'data_silo.failed').slice(0, 120));
+    if (deps.now() > until) throw failure('data_silo.cron_statement_timeout');
+    await new Promise((resolve) => setTimeout(resolve, STATEMENT_POLL_MS));
+  }
+}
+
 async function keyedHash(deps: SchedulerDeps, answered: Answered, options: { request: RequestContext; correlationId: string }): Promise<string> {
   const digest = sha256(canonicalJsonBytes({
-    kind: answered.result.kind, columns: answered.result.columns.map((c) => c.apiName), total: answered.result.total, rows: answered.rows,
+    kind: answered.result?.kind ?? 'statement', columns: answered.columns, total: answered.total, rows: answered.rows,
   } as never)).toString('hex');
   const out = await deps.services.call(hashForEntityGraph, { body: { purpose: 'cron_result', values: [digest] } }, options);
   return out.hashes[0]!;
@@ -507,9 +545,9 @@ async function sealFigures(deps: SchedulerDeps, automationId: string, figures: R
 
 async function act(deps: SchedulerDeps, automation: Automation, runId: string, action: AutomationAction, result: QueryResult | undefined, planId: string,
   correlationId: string, root: () => Promise<ObjectTypeView | undefined> = async () => undefined, standalone: Record<string, number> = { findings: 0 },
-  flagged?: ReadonlySet<string>): Promise<{ kind: string; outcome: string }> {
+  flagged?: ReadonlySet<string>, statement?: { id: string; total: number }): Promise<{ kind: string; outcome: string }> {
   /** Counts only (40.4): the answer's rows, or for a Cron with no question the findings it was told of and its metrics off target. */
-  const counted: Record<string, number> = result === undefined ? standalone : { rows: result.total };
+  const counted: Record<string, number> = statement !== undefined ? { rows: statement.total } : result === undefined ? standalone : { rows: result.total };
   const organisationId = automation.organisationId;
   const request: RequestContext = { organisationId, servicePrincipalId: automation.servicePrincipalId };
   const control = deps.databases.pool('control');
@@ -541,6 +579,21 @@ async function act(deps: SchedulerDeps, automation: Automation, runId: string, a
     return { kind: 'escalate', outcome: 'delivered' };
   }
   // A report or a mutation acts on a question's answer; a finding-only Cron has none (refused at creation).
+  // ENG-689 (D-9): scheduled SQL's report is its statement's rows as CSV, made by warehouse-access as the Cron.
+  if (action.kind === 'report' && statement !== undefined) {
+    const configuration = action.configuration as { folderId?: string | null };
+    try {
+      const out = await deps.services.call(reportDataSiloCronStatement, {
+        params: { statementId: statement.id },
+        body: { automationRunId: runId, name: `${automation.name} ${new Date(deps.now()).toISOString().slice(0, 16).replace('T', ' ')}`, ...(configuration.folderId ? { folderId: configuration.folderId } : {}) },
+      }, { request, correlationId });
+      await record({ outcome: 'succeeded', fileId: out.fileId, resultCounts: { rows: out.rows } });
+      return { kind: 'report', outcome: 'succeeded' };
+    } catch (error) {
+      await record({ outcome: 'failed', error: codeOf(error).slice(0, 200) });
+      return { kind: 'report', outcome: 'failed' };
+    }
+  }
   if ((action.kind === 'report' || action.kind === 'mutate') && result === undefined) {
     await record({ outcome: 'failed', error: 'scheduler.finding_only_actions' });
     return { kind: action.kind, outcome: 'failed' };

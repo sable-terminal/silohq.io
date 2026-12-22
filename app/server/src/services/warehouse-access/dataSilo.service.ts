@@ -98,7 +98,7 @@ export const databaseView = (d: DataSiloDatabase, myAccess: DataSiloAccessLevel 
 export const statementView = (s: DataSiloStatement): DataSiloStatementView => ({
   id: s.id, databaseId: s.databaseId, sql: s.sqlText, status: s.status as DataSiloStatementView['status'], jobId: s.backgroundJobId,
   rowsReturned: s.rowsReturned, rowsAffected: s.rowsAffected === null ? null : Number(s.rowsAffected), truncated: s.truncated,
-  failureCode: s.failureCode, failureMessage: s.failureMessage, queuedAt: s.queuedAt, startedAt: s.startedAt, finishedAt: s.finishedAt,
+  failureCode: s.failureCode, failureMessage: s.failureMessage, automationRunId: s.automationRunId, queuedAt: s.queuedAt, startedAt: s.startedAt, finishedAt: s.finishedAt,
 });
 
 // ----------------------------------------------------------------------------- who may
@@ -604,7 +604,15 @@ export function statementJob(deps: AccessDeps): JobHandler {
 async function runJob(deps: AccessDeps, run: JobRun) {
   const statementId = (run.job.subject as Record<string, unknown> | null)?.['statementId'];
   if (typeof statementId !== 'string') throw new AppError('validation', 'the job names no statement', { code: 'data_silo.job_subject' });
-  const ctx = run.ctx;
+  return runStatementNow(deps, run.ctx, statementId, { signal: run.signal, stage: (stage) => run.stage(stage) });
+}
+
+/**
+ * A queued statement run to its end, as the person it is recorded for: from a person's job on the page, or (ENG-689, D-9)
+ * a Cron's run as its owner. Checked again first: the Data Silo there, its database live, compute left, one statement.
+ */
+export async function runStatementNow(deps: AccessDeps, ctx: Pick<HandlerContext, 'request' | 'correlationId'>, statementId: string,
+  run: { signal: AbortSignal; stage(stage: string): Promise<void> }) {
   const pool = deps.databases.pool('control');
   const loaded = await inTransaction(pool, ctx.request, async (db) => {
     const statement = await dataSiloStatementRepo.findById(db, statementId);

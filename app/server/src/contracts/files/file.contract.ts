@@ -154,7 +154,8 @@ export const previewExportMarkings = defineContract({
  * those printed (a marking changed in between: render again).
  */
 export const createExport = defineContract({
-  service: 'files', name: 'createExport', method: 'POST', path: '/v1/files/exports', callers: ['render', 'canvas-layout', 'lineage', 'studio', 'workspace', 'ask'],
+  // warehouse-access: a scheduled SQL Cron's report of its statement's rows (ENG-689, D-9).
+  service: 'files', name: 'createExport', method: 'POST', path: '/v1/files/exports', callers: ['render', 'canvas-layout', 'lineage', 'studio', 'workspace', 'ask', 'warehouse-access'],
   context: 'organisation', idempotency: 'keyed',
   // Callers wait this long for it (the UI walkthrough: a route's listener otherwise cuts it off at 30 seconds).
   timeoutMs: 60_000,

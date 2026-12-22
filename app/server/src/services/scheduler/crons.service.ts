@@ -19,6 +19,7 @@
 // is no longer active, never while a connection it reads is halted. Deleting stops it for
 // good and revokes its principal; the history stays.
 
+import { checkDataSiloCronStatement } from '../../contracts/warehouse/dataSilo.contract.ts';
 import { canonicalJsonBytes } from '../../utils/canonicalJson.util.ts';
 import { sealRecordValues } from '../../contracts/credential/recordValue.contract.ts';
 import { subscribabilityOf } from '../change-stream/subscribability.service.ts';
@@ -96,7 +97,9 @@ export async function cronViewOf(db: Queryable, row: Automation, options: { carr
   ]);
   return {
     id: row.id, name: row.name, ownerMembershipId: row.ownerMembershipId, servicePrincipalId: row.servicePrincipalId,
-    savedViewId: row.savedViewId, schedule: row.schedule, timezone: row.timezone, status: row.status, pausedReason: row.pausedReason,
+    savedViewId: row.savedViewId,
+    dataSilo: row.dataSiloSql === null || row.dataSiloDatabaseId === null ? null : { databaseId: row.dataSiloDatabaseId, sql: row.dataSiloSql },
+    schedule: row.schedule, timezone: row.timezone, status: row.status, pausedReason: row.pausedReason,
     pausedAt: row.pausedAt, nextRunAt: row.nextRunAt, lastRunAt: row.lastRunAt, failurePolicy: row.failurePolicy as FailurePolicy,
     condition: conditionTree(conditions, options.carried === true),
     actions: actions.map((a: AutomationAction) => ({
@@ -280,6 +283,8 @@ interface Root { typeId: string; versionId: string }
 interface Subject {
   savedViewId: string | null;
   objectSetId: string | null;
+  /** Scheduled SQL (D-9). */
+  dataSilo?: { databaseId: string; sql: string } | undefined;
   connectionIds: string[];
   /** Absent for a finding-only Cron, which has no question and so no mutate action. */
   root?: Root | undefined;
@@ -323,8 +328,28 @@ function findingOnlySubject(input: CreateInput, watch: Watch | undefined): Subje
   return { savedViewId: null, objectSetId: null, connectionIds: [], streams: [] };
 }
 
+/**
+ * Scheduled SQL (ENG-689, D-9): a statement the owner may run in one of the organisation's own Data Silo databases, checked
+ * by warehouse-access as the page checks it. On a schedule only; its condition is on its rows (result conditions, and
+ * findings or metrics beside them), and it notifies, reports or escalates: it has no objects to mutate.
+ */
+async function dataSiloSubject(deps: SchedulerDeps, ctx: Context, me: Member, input: CreateInput, dataSilo: { databaseId: string; sql: string },
+  watch: Watch | undefined): Promise<Subject> {
+  if (watch !== undefined) throw new AppError('validation', 'scheduled SQL runs on a schedule: a change trigger watches an object set', { code: 'scheduler.watch_needs_object_set' });
+  const onRows = (c: ConditionInput): boolean => c.kind === 'result' || c.kind === 'finding' || c.kind === 'metric' || (c.kind === 'composite' && c.operands.every(onRows));
+  if (input.condition !== undefined && !onRows(input.condition)) {
+    throw new AppError('validation', 'scheduled SQL\'s condition is on its rows: whether there are any, how many, or whether they changed', { code: 'scheduler.data_silo_conditions' });
+  }
+  if (input.actions.some((a) => a.kind === 'mutate')) {
+    throw new AppError('validation', 'scheduled SQL notifies, reports its rows or escalates: write changes in the statement itself', { code: 'scheduler.data_silo_actions' });
+  }
+  await deps.services.call(checkDataSiloCronStatement, { body: { ...dataSilo, ownerMembershipId: me.membershipId } }, { request: me.request, correlationId: ctx.correlationId });
+  return { savedViewId: null, objectSetId: null, dataSilo, connectionIds: [], streams: [] };
+}
+
 async function resolveSubject(deps: SchedulerDeps, ctx: Context, me: Member, input: CreateInput & { subject: NonNullable<CreateInput['subject']> },
   watch: Watch | undefined): Promise<Subject> {
+  if ('dataSilo' in input.subject) return dataSiloSubject(deps, ctx, me, input, input.subject.dataSilo, watch);
   const options = { request: me.request, correlationId: ctx.correlationId };
   if ('savedViewId' in input.subject) {
     if (watch !== undefined) throw new AppError('validation', 'a change trigger watches an object set', { code: 'scheduler.watch_needs_object_set' });
@@ -437,7 +462,8 @@ export async function createCron(deps: SchedulerDeps, ctx: Context, input: Creat
       });
       const row = await automationRepo.insert(db, {
         id, organisationId: me.organisationId, ownerMembershipId: me.membershipId, servicePrincipalId: principalId, name: input.name,
-        savedViewId: subject.savedViewId, objectSetId: subject.objectSetId, schedule: expression, watch: (watch ?? null) as never, timezone, status: 'active',
+        savedViewId: subject.savedViewId, objectSetId: subject.objectSetId,
+        dataSiloDatabaseId: subject.dataSilo?.databaseId ?? null, dataSiloSql: subject.dataSilo?.sql ?? null, schedule: expression, watch: (watch ?? null) as never, timezone, status: 'active',
         pausedReason: null, failurePolicy: input.failurePolicy,
         // A watching Cron is due only when a change makes it so.
         nextRunAt: schedule === undefined ? null : new Date(nextOccurrence(schedule, now, timezone)!).toISOString(),

@@ -104,6 +104,9 @@ function CreateDialog({ open, onClose }: { open: boolean; onClose: () => void })
   const create = useMutation('createCron', { invalidates: ['listCrons'] });
   const [name, setName] = useState('');
   const [subject, setSubject] = useState('');
+  // Scheduled SQL (ENG-689, D-9): a statement in one of the organisation's own Data Silo databases, run as the owner.
+  const dataSilo = useQuery('readDataSilo', {}, { staleMs: 60_000 });
+  const [sqlText, setSqlText] = useState('');
   const [triggerKind, setTriggerKind] = useState<'schedule' | 'watch'>('schedule');
   const [schedule, setSchedule] = useState(SCHEDULES[1]!.value);
   const [custom, setCustom] = useState('');
@@ -149,7 +152,8 @@ function CreateDialog({ open, onClose }: { open: boolean; onClose: () => void })
   const mutateType = (actionTypes.data?.actionTypes ?? []).find((a) => a.id === mutateId);
   const mutateVersion = mutateType?.current ?? null;
   const [failures, setFailures] = useState('3');
-  const [subjectKind, subjectId] = subject.split(':') as ['view' | 'set' | '', string | undefined];
+  const [subjectKind, subjectId] = subject.split(':') as ['view' | 'set' | 'sql' | '', string | undefined];
+  const sqlDatabase = subjectKind === 'sql' ? dataSilo.data?.databases.find((d) => d.id === subjectId) : undefined;
   const chosenSet = subjectKind === 'set' ? sets.data?.objectSets.find((s) => s.id === subjectId) : undefined;
   const watchType = chosenSet?.baseTypeId !== null && chosenSet !== undefined ? vocabulary?.objectTypes.find((t) => t.id === chosenSet.baseTypeId) : undefined;
 
@@ -185,11 +189,15 @@ function CreateDialog({ open, onClose }: { open: boolean; onClose: () => void })
       ...(irreversible ? { irreversible: true } : {}),
     }]),
   ];
+  /** What it asks: a saved answer, an object set, SQL in the Data Silo (ENG-689, D-9), or nothing. */
+  const subjectBody = (): Pick<Body, 'subject'> => (subjectKind === 'view' ? { subject: { savedViewId: subjectId! } }
+    : subjectKind === 'set' ? { subject: { objectSetId: subjectId! } }
+      : subjectKind === 'sql' ? { subject: { dataSilo: { databaseId: subjectId!, sql: sqlText.trim() } } } : {});
   const submit = async (event: FormEvent) => {
     event.preventDefault();
     const r = await create.run({ body: {
       name: name.trim(),
-      ...(subjectKind === 'view' ? { subject: { savedViewId: subjectId! } } : subjectKind === 'set' ? { subject: { objectSetId: subjectId! } } : {}),
+      ...subjectBody(),
       trigger: triggerKind === 'schedule' ? { schedule: schedule === 'custom' ? custom.trim() : schedule } : { watch: { properties: [...watched], windowSeconds: Number(windowMinutes) * 60 } },
       ...(condition() !== undefined ? { condition: condition() } : {}),
       actions: actions(),
@@ -208,11 +216,16 @@ function CreateDialog({ open, onClose }: { open: boolean; onClose: () => void })
         <SelectField label="It asks" required value={subject} onChange={(e) => setSubject(e.target.value)} placeholder="Choose a saved answer or object set" options={[
           ...(views.data?.views ?? []).filter((v) => v.archivedAt === null).map((v) => ({ value: `view:${v.id}`, label: `Saved answer: ${v.name}` })),
           ...(sets.data?.objectSets ?? []).map((s) => ({ value: `set:${s.id}`, label: `Object set: ${s.name}` })),
-        ]} hint="Save an answer in Ask or Explore to use it here." />
+          ...(dataSilo.data?.available === true ? dataSilo.data.databases.filter((d) => d.myAccess !== null).map((d) => ({ value: `sql:${d.id}`, label: `SQL in the Data Silo: ${d.name}` })) : []),
+        ]} hint="Save an answer in Ask or Explore to use it here, or run SQL in one of your Data Silo databases." />
+        {subjectKind === 'sql' ? (
+          <TextArea label="SQL" required className={styles.mono} rows={5} spellCheck={false} value={sqlText} onChange={(e) => setSqlText(e.target.value)} error={fieldError(create.error, 'subject')}
+            hint={`One statement, run in ${sqlDatabase?.name ?? 'the database'} as you, with your access at the time. Its time counts against your Data Silo compute.`} />
+        ) : null}
         <Section title="When">
           <RadioGroup name="trigger" label="Runs" value={triggerKind} onChange={setTriggerKind} options={[
             { value: 'schedule', label: 'On a schedule', hint: 'In your organisation\'s time zone.' },
-            { value: 'watch', label: 'When what it watches changes', hint: 'An object set only: its sources must stream changes.' },
+            ...(subjectKind === 'sql' ? [] : [{ value: 'watch' as const, label: 'When what it watches changes', hint: 'An object set only: its sources must stream changes.' }]),
           ]} />
           {triggerKind === 'schedule' ? (
             <div className={styles.split}>
@@ -240,7 +253,8 @@ function CreateDialog({ open, onClose }: { open: boolean; onClose: () => void })
         </Section>
         <Section title="If">
           <SelectField label="Condition" value={conditionKind} onChange={(e) => setConditionKind(e.target.value as typeof conditionKind)} options={[
-            { value: 'result', label: 'Something about the answer' }, { value: 'value', label: 'A figure in the answer' }, { value: 'finding', label: 'A detector found something' },
+            { value: 'result', label: subjectKind === 'sql' ? 'Something about its rows' : 'Something about the answer' },
+            ...(subjectKind === 'sql' ? [] : [{ value: 'value' as const, label: 'A figure in the answer' }]), { value: 'finding', label: 'A detector found something' },
             ...(subjectKind === 'set' ? [{ value: 'prediction', label: 'A model predicts something' }] : []),
             ...(subjectKind === 'set' && (watchType?.properties ?? []).some((p) => p.dataType === 'timeseries') ? [{ value: 'series', label: 'A series reads something' }] : []),
             { value: 'none', label: 'Always' },
@@ -339,14 +353,15 @@ function CreateDialog({ open, onClose }: { open: boolean; onClose: () => void })
           ) : null}
           <div className={styles.split}>
             <Checkbox label="File a report in Files" checked={report} onChange={() => setReport(!report)} />
-            {report ? <SelectField label="As" value={format} onChange={(e) => setFormat(e.target.value as typeof format)} options={[...EXPORT_FORMATS]} /> : null}
+            {report && subjectKind !== 'sql' ? <SelectField label="As" value={format} onChange={(e) => setFormat(e.target.value as typeof format)} options={[...EXPORT_FORMATS]} /> : null}
+            {report && subjectKind === 'sql' ? <p className={styles.muted}>Its rows, as CSV.</p> : null}
           </div>
           <SelectField label="Escalate for a decision to" value={escalate} onChange={(e) => setEscalate(e.target.value)} placeholder="Nobody" options={[
             ...people.members.filter((m) => m.status === 'active').map((m) => ({ value: m.membershipId, label: m.displayName })),
             ...people.scopes.map((s) => ({ value: `scope:${s.id}`, label: `Anyone in ${s.name}` })),
           ]} />
-          <SelectField label="Propose an Action on what it returns" value={mutateId} onChange={(e) => { setMutateId(e.target.value); setWrites(new Set()); setReaches(new Set()); setExecute(false); }} placeholder="None"
-            options={(actionTypes.data?.actionTypes ?? []).map((a) => ({ value: a.id, label: a.displayName }))} hint="Proposed for people to approve, unless you give it a standing approval below." />
+          {subjectKind === 'sql' ? null : <SelectField label="Propose an Action on what it returns" value={mutateId} onChange={(e) => { setMutateId(e.target.value); setWrites(new Set()); setReaches(new Set()); setExecute(false); }} placeholder="None"
+            options={(actionTypes.data?.actionTypes ?? []).map((a) => ({ value: a.id, label: a.displayName }))} hint="Proposed for people to approve, unless you give it a standing approval below." />}
           {mutateVersion !== null && mutateVersion.riskClass !== 'physical' ? (
             <fieldset className={styles.fieldset}>
               <legend>Standing approval</legend>
@@ -513,6 +528,7 @@ function CronDetail({ cronId, onClose }: { cronId: string; onClose: () => void }
         <Properties columns={1} items={[
           ['Owner', people.nameOf(c.ownerMembershipId)],
           ['Asks', c.savedViewId !== null ? <Link key="v" href={hrefWith('/ask/views/', { view: c.savedViewId })}>Its saved answer</Link>
+            : c.dataSilo !== null ? <span key="s">SQL in the Data Silo, run as its owner: <code className={styles.mono}>{c.dataSilo.sql}</code></span>
             : c.condition !== null && onlyStandalone(c.condition) ? 'No question: its condition reads what it names' : 'An object set'],
           ['If', conditionText(c.condition, metricName)],
           ['Then', c.actions.map((a) => ACTION[a.kind]).join('; ')],

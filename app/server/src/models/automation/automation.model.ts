@@ -13,6 +13,8 @@ export interface Automation {
   name: string;
   savedViewId: string | null;
   objectSetId: string | null;
+  dataSiloDatabaseId: string | null;
+  dataSiloSql: string | null;
   schedule: string | null;
   watch: JsonValue | null;
   /** IANA name of the organisation time zone; validated by the scheduler against pg_timezone_names. */
@@ -47,6 +49,8 @@ export interface NewAutomation {
   name: string;
   savedViewId?: string | null;
   objectSetId?: string | null;
+  dataSiloDatabaseId?: string | null;
+  dataSiloSql?: string | null;
   schedule?: string | null;
   watch?: JsonValue | null;
   timezone: string;
@@ -95,6 +99,8 @@ export const automationTable: TableSpec<Automation> = {
     name: '"name"',
     savedViewId: '"saved_view_id"',
     objectSetId: '"object_set_id"',
+    dataSiloDatabaseId: '"data_silo_database_id"',
+    dataSiloSql: '"data_silo_sql"',
     schedule: '"schedule"',
     watch: '"watch"',
     timezone: '"timezone"',
@@ -119,6 +125,8 @@ export const automationTable: TableSpec<Automation> = {
     '"name"',
     '"saved_view_id" as "savedViewId"',
     '"object_set_id" as "objectSetId"',
+    '"data_silo_database_id" as "dataSiloDatabaseId"',
+    '"data_silo_sql" as "dataSiloSql"',
     '"schedule"',
     '"watch"',
     '"timezone"',

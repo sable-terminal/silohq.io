@@ -18,6 +18,8 @@ const columns = {
   name: column.text({ nonBlank: true }),
   savedViewId: column.uuid().nullable(),
   objectSetId: column.uuid().nullable(),
+  dataSiloDatabaseId: column.uuid().nullable(),
+  dataSiloSql: column.text({ nonBlank: true }).nullable(),
   schedule: column.text({ pattern: /^\S+(\s+\S+){4}$/su }).nullable(),
   watch: column.json({ type: 'object' }).nullable(),
   timezone: column.text({ nonBlank: true }),
@@ -46,6 +48,8 @@ export const newAutomationSchema = z.strictObject({
   name: columns.name,
   savedViewId: columns.savedViewId.exactOptional(),
   objectSetId: columns.objectSetId.exactOptional(),
+  dataSiloDatabaseId: columns.dataSiloDatabaseId.exactOptional(),
+  dataSiloSql: columns.dataSiloSql.exactOptional(),
   schedule: columns.schedule.exactOptional(),
   watch: columns.watch.exactOptional(),
   timezone: columns.timezone,
@@ -74,3 +78,6 @@ export const automationChangesSchema = z.strictObject({
   deletedAt: columns.deletedAt.exactOptional(),
   version: columns.version.exactOptional(),
 }) satisfies z.ZodType<AutomationChanges>;
+
+// Checked by the database only (no Zod translation):
+// - data_silo_sql: CHECK (((data_silo_sql IS NULL) OR ((length(btrim(data_silo_sql)) >= 1) AND (length(btrim(data_silo_sql)) <= 100000))))

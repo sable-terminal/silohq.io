@@ -15365,6 +15365,10 @@ create table automation.automations (
   name                 text not null check (length(btrim(name)) > 0),
   saved_view_id        uuid,
   object_set_id        uuid,
+  -- ENG-689 (Tommy, 22 December 2026, D-9): scheduled SQL, a statement run in one of the organisation's own Data Silo
+  -- databases as the owner's engine user, their access brought into line first; no foreign key across domains.
+  data_silo_database_id uuid,
+  data_silo_sql        text check (data_silo_sql is null or length(btrim(data_silo_sql)) between 1 and 100000),
   schedule             text check (schedule ~ '^\S+(\s+\S+){4}$'),
   watch                jsonb check (jsonb_typeof(watch) = 'object'),
   timezone             text not null check (length(btrim(timezone)) > 0),
@@ -15385,7 +15389,8 @@ create table automation.automations (
   foreign key (organisation_id, owner_membership_id) references iam.memberships (organisation_id, id),
   foreign key (organisation_id, service_principal_id) references iam.service_principals (organisation_id, id),
   -- A saved question, an object set, or neither: a finding-only Cron (spec 40.3), on a schedule.
-  check (num_nonnulls(saved_view_id, object_set_id) <= 1),
+  check (num_nonnulls(saved_view_id, object_set_id, data_silo_sql) <= 1),
+  check ((data_silo_sql is null) = (data_silo_database_id is null)),
   check (num_nonnulls(schedule, watch) = 1),
   check (watch is null or object_set_id is not null),
   -- next_run_at: a schedule's next occurrence, or a watch's coalesced due time (spec 40.2).
@@ -15414,7 +15419,7 @@ create index automations_object_set on automation.automations (organisation_id, 
 -- its state (status, pausing, the next run, its lease) and its owner move.
 create trigger automations_frozen before update on automation.automations
   for each row execute function platform.freeze_columns('id', 'organisation_id', 'service_principal_id',
-    'name', 'saved_view_id', 'object_set_id', 'schedule', 'watch', 'timezone', 'failure_policy', 'created_at');
+    'name', 'saved_view_id', 'object_set_id', 'data_silo_database_id', 'data_silo_sql', 'schedule', 'watch', 'timezone', 'failure_policy', 'created_at');
 select platform.add_updated_at_trigger('automation.automations');
 select platform.enable_tenant_rls('automation.automations');
 
@@ -22416,6 +22421,8 @@ create table siloes.data_silo_statements (
   sql_text         text not null check (length(btrim(sql_text)) > 0 and length(sql_text) <= 100000),
   status           text not null default 'queued' check (status in ('queued', 'running', 'succeeded', 'failed', 'cancelled')),
   background_job_id uuid,
+  -- ENG-689 (D-9): the Cron run that ran it, as its owner; null for a statement a person ran on the page.
+  automation_run_id uuid,
   -- The engine's connection while it runs, for cancelling.
   engine_connection_id bigint,
   rows_returned    integer check (rows_returned is null or rows_returned >= 0),
@@ -22748,6 +22755,11 @@ begin
       order by x.queued_at limit least(greatest(p_limit, 1), 10000))
     returning 1)
   select count(*)::integer into v_statements from gone;
+  -- ENG-689 (D-9): a Cron run's statement a restart left unfinished fails, and the Cron runs again at its next time.
+  update siloes.data_silo_statements s
+     set status = 'failed', finished_at = p_now, failure_code = 'data_silo.sql.interrupted',
+         failure_message = 'The statement was interrupted before it finished. It runs again at the Cron''s next time.'
+   where s.automation_run_id is not null and s.status in ('queued', 'running') and s.queued_at <= p_now - interval '2 hours';
   -- ENG-688: a load's reasons for rejected rows quote the person's own file; kept 30 days, like their statements.
   update siloes.data_silo_loads l set reasons = '[]'::jsonb
   where l.finished_at <= p_now - interval '30 days' and l.reasons <> '[]'::jsonb;

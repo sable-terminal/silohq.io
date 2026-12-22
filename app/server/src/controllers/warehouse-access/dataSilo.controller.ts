@@ -4,7 +4,7 @@ import type {
   cancelDataSiloLoad, cancelDataSiloStatement, createDataSiloDatabase, dropDataSiloDatabase, grantDataSiloAccess, listDataSiloLoads, listDataSiloStatements,
   previewDataSiloLoad, readDataSilo, readDataSiloDatabase, readDataSiloLoad, readDataSiloStatement, revokeDataSiloAccess, runDataSiloStatement, startDataSiloLoad,
   cancelDataSiloExport, downloadDataSiloExport, listDataSiloExports, readDataSiloExport, setDataSiloOwnGroup, startDataSiloExport,
-  createDataSiloFunction, removeDataSiloFunction,
+  createDataSiloFunction, removeDataSiloFunction, checkDataSiloCronStatement, runDataSiloCronStatement, readDataSiloCronStatement, reportDataSiloCronStatement,
 } from '../../contracts/warehouse/dataSilo.contract.ts';
 import type { RouteHandlers } from '../../infra/http.infra.ts';
 import type { AccessDeps } from '../../services/warehouse-access/access.service.ts';
@@ -13,6 +13,7 @@ import * as loads from '../../services/warehouse-access/dataSiloLoad.service.ts'
 import * as exports from '../../services/warehouse-access/dataSiloExport.service.ts';
 import * as groups from '../../services/warehouse-access/dataSiloGroups.service.ts';
 import * as functions from '../../services/warehouse-access/dataSiloFunctions.service.ts';
+import * as cron from '../../services/warehouse-access/dataSiloCron.service.ts';
 
 export function dataSiloController(deps: AccessDeps): {
   readDataSilo: RouteHandlers<typeof readDataSilo>;
@@ -38,6 +39,10 @@ export function dataSiloController(deps: AccessDeps): {
   setDataSiloOwnGroup: RouteHandlers<typeof setDataSiloOwnGroup>;
   createDataSiloFunction: RouteHandlers<typeof createDataSiloFunction>;
   removeDataSiloFunction: RouteHandlers<typeof removeDataSiloFunction>;
+  checkDataSiloCronStatement: RouteHandlers<typeof checkDataSiloCronStatement>;
+  runDataSiloCronStatement: RouteHandlers<typeof runDataSiloCronStatement>;
+  readDataSiloCronStatement: RouteHandlers<typeof readDataSiloCronStatement>;
+  reportDataSiloCronStatement: RouteHandlers<typeof reportDataSiloCronStatement>;
 } {
   return {
     readDataSilo: { handle: (_input, ctx) => dataSilo.readDataSilo(deps, ctx) },
@@ -87,5 +92,10 @@ export function dataSiloController(deps: AccessDeps): {
     // ENG-694 (D-15): alias functions, made by Silo for a person.
     createDataSiloFunction: { handle: (input, ctx) => functions.makeFunction(deps, ctx, input.params.databaseId, input.body) },
     removeDataSiloFunction: { handle: (input, ctx) => functions.removeFunction(deps, ctx, input.params.databaseId, input.params.functionId) },
+    // ENG-689 (D-9): scheduled SQL, for the scheduler.
+    checkDataSiloCronStatement: { handle: (input, ctx) => cron.checkCronStatement(deps, ctx, input.body) },
+    runDataSiloCronStatement: { handle: (input, ctx) => cron.runCronStatement(deps, ctx, input.body) },
+    readDataSiloCronStatement: { handle: (input, ctx) => cron.readCronStatement(deps, ctx, input.params.statementId) },
+    reportDataSiloCronStatement: { handle: (input, ctx) => cron.reportCronStatement(deps, ctx, { statementId: input.params.statementId, ...input.body }) },
   };
 }

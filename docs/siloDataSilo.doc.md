@@ -983,7 +983,7 @@ network egress limited to approved storage, and the engine's endpoint allow-list
   it was made: making it is a statement like any other, and its query passes the same bounds (ENG-696).
 
 **Not built:**
-- **Scheduled SQL:** to be a Cron whose question is a Data Silo statement (D-9, section 8).
+- **Scheduled SQL:** a Cron whose question is a Data Silo statement (D-9), built: see "Scheduled SQL as a Cron".
 
 Which workload group a refresh runs in was measured on 22 December. Each refresh is now held to the organisation's
 own group (ENG-699, after 13.6).
@@ -997,6 +997,44 @@ own group (ENG-699, after 13.6).
 - **Browser** (2 of 2): a view made on the page is listed as one, "When its tables change". Screenshot checked.
 - **Statement kinds** (`tests/utils/sqlScript.test.ts`): 9 of 9.
 
+
+#### Scheduled SQL as a Cron, built 22 December 2026 (ENG-689, D-9)
+
+Tommy decided (D-9 A): scheduled SQL is a Cron whose question is a Data Silo statement. So it has everything a Cron
+already has:
+- the schedule, in the organisation's time zone;
+- missed-run and overlap rules;
+- the failure policy;
+- pausing when its owner leaves or the organisation is suspended;
+- sharing, and its run history.
+
+- **Making one:** a Cron's subject may be `{ dataSilo: { databaseId, sql } }`. As it is made, warehouse-access checks
+  the statement as the page does (one statement, of the kinds Silo runs, nothing that reaches outside) and that the
+  owner may use the database. It runs on a schedule only.
+  - Its conditions are on its rows: whether there are any, how many, whether they changed. Finding and metric
+    conditions may sit beside them.
+  - Its actions notify, report or escalate. It has no objects to mutate: changes are written in the statement itself.
+- **Each run:** the scheduler asks warehouse-access to start the statement as the owner (`runDataSiloCronStatement`),
+  then reads it until it ends (`readDataSiloCronStatement`). A statement may run longer than a service call may wait
+  (270 seconds).
+  - It goes into the owner's statement history, marked as run by the Cron.
+  - It is checked again before it runs, and refused once the compute allowance is used (D-16).
+  - It runs as the owner's engine user with their access brought into line first, so the engine holds what they may
+    read and write now. Its time counts against the compute allowance.
+  - A failed or refused statement fails the run with its code, and the failure policy says what follows. One a restart
+    leaves unfinished is failed by the statements' sweep after two hours, and the Cron runs again at its next time.
+- **Report:** a report action writes the rows kept with the statement (at most 10,000) as CSV in Files, through Files'
+  own export as the Cron's principal (`reportDataSiloCronStatement`). It is a Cron report, named from the
+  organisation's Warehouse Silo for lineage.
+- **On the pages:**
+  - New Cron: "It asks" offers "SQL in the Data Silo" for each database the person may use, with the SQL.
+  - A Cron's page shows the SQL.
+  - The Data Silo page marks statements run by a Cron.
+- **Tests** (`dataSiloSql.test.ts`, on the engine, with the scheduler and Files running):
+  - a SQL Cron made;
+  - two statements and a figure condition refused;
+  - run now: condition met, report filed as CSV with the rows' count;
+  - the statement in the owner's history, marked as the Cron's.
 
 #### 13.4 Iceberg measured, 22 December 2026 (ENG-690)
 

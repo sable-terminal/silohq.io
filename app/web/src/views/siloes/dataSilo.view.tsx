@@ -370,7 +370,9 @@ function History({ onOpen }: { onOpen: (s: Statement) => void }) {
         {(d) => (
           <DataTable label="Your recent statements" dense rows={d.statements} rowKey={(s) => s.id} columns={[
             { id: 'when', header: 'When', width: 'sm', cell: (s) => <Time value={s.queuedAt} /> },
-            { id: 'sql', header: 'Statement', primary: true, cell: (s) => <span className={styles.mono}>{s.sql.trim().split('\n')[0]!.slice(0, 120)}</span> },
+            { id: 'sql', header: 'Statement', primary: true, cell: (s) => (
+              <span className={styles.rowEnd}><span className={styles.mono}>{s.sql.trim().split('\n')[0]!.slice(0, 120)}</span>{s.automationRunId !== null ? <Badge>Run by a Cron</Badge> : null}</span>
+            ) },
             { id: 'state', header: 'State', cell: (s) => <Badge tone={STATE[s.status].tone}>{STATE[s.status].label}</Badge> },
             { id: 'rows', header: 'Rows', align: 'end', cell: (s) => formatNumber(s.rowsReturned ?? s.rowsAffected ?? 0) },
             { id: 'took', header: 'Took', align: 'end', cell: (s) => seconds(s) ?? '' },

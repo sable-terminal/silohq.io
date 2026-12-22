@@ -272,6 +272,8 @@ export const cronView = z.object({
   ownerMembershipId: z.uuid(),
   servicePrincipalId: z.uuid(),
   savedViewId: z.uuid().nullable(),
+  /** Scheduled SQL (ENG-689, D-9): a statement in one of the organisation's own Data Silo databases, run as the owner. */
+  dataSilo: z.object({ databaseId: z.uuid(), sql: z.string() }).nullable(),
   schedule: z.string().nullable(),
   timezone: z.string(),
   status: z.enum(CRON_STATUSES),
@@ -334,7 +336,13 @@ export const createCron = defineContract({
      * when this kind of problem appears", with no question to author), on a schedule, whose
      * condition is made of finding conditions and whose actions notify or escalate.
      */
-    subject: z.union([z.strictObject({ savedViewId: z.uuid() }), z.strictObject({ objectSetId: z.uuid() })]).optional(),
+    subject: z.union([
+      z.strictObject({ savedViewId: z.uuid() }), z.strictObject({ objectSetId: z.uuid() }),
+      // Scheduled SQL (ENG-689; Tommy, 22 December 2026, D-9): a statement in one of the organisation's own Data Silo
+      // databases, run as the owner's engine user with their access now. Its condition is on its rows (result
+      // conditions), and it notifies, reports its rows as CSV, or escalates.
+      z.strictObject({ dataSilo: z.strictObject({ databaseId: z.uuid(), sql: z.string().trim().min(1).max(100_000) }) }),
+    ]).optional(),
     /** A schedule, or a watch (property identities, and the window changes coalesce over) on an object set subject. */
     trigger: z.union([
       z.strictObject({ schedule: cronExpression }),

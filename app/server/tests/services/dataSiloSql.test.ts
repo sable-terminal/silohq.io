@@ -37,6 +37,9 @@ import { createWarehouseSyncService } from '../../src/routes/warehouse-sync/inde
 import { inTx, uuidv7 } from '../db/harness.helper.ts';
 import type { Signed } from './connect.helper.ts';
 import { createMemoryStore } from './memoryStore.helper.ts';
+import { createCron, listCronRuns, runCronNow } from '../../src/contracts/scheduler/cron.contract.ts';
+import { createFilesService } from '../../src/routes/files/index.route.ts';
+import { createSchedulerService } from '../../src/routes/scheduler/index.route.ts';
 import { createWritebackCell, freePort, type WritebackCell } from './writeback.helper.ts';
 
 const HOST = '127.0.0.1';
@@ -112,8 +115,14 @@ describe('the organisation\'s own databases in its Data Silo, and SQL in them (E
         await cell.start(createWarehouseSyncService({ schedule: false }), 'warehouse-sync', 'test_app', env);
         await cell.start(createWarehouseReconcileService({ schedule: false }), 'warehouse-reconcile', 'test_app', env);
         // The statements' job worker runs; the markings sweep does not.
+        // ENG-689 (D-9): Files, before warehouse-access, for a scheduled statement's report.
+        await cell.start(createFilesService({ store: createMemoryStore() }), 'files', 'test_app', {
+          OBJECT_STORE: 's3', OBJECT_BUCKET_FILES: 'silo-test-files', S3_ENDPOINT: 'http://127.0.0.1:1', S3_REGION: 'eu-west-2', S3_FORCE_PATH_STYLE: 'true',
+        });
         await cell.start(createWarehouseAccessService({ schedule: false, store: createMemoryStore(), filesBucket: 'silo-test-files' }), 'warehouse-access', 'test_app', env);
         await cell.start(createWarehouseProvisionerService(), 'warehouse-provisioner', 'test_app', env);
+        // ENG-689 (D-9): the scheduler, after warehouse-access, which it calls; its own sweep off (runs are asked for).
+        await cell.start(createSchedulerService({ sweep: false }), 'scheduler', 'test_app');
       },
     });
     await sql('update iam.organisations set storage_enabled = true where id = $1', [wb.cell.org]);
@@ -499,6 +508,39 @@ describe('the organisation\'s own databases in its Data Silo, and SQL in them (E
     await wb.gateway.call(removeDataSiloFunction, { params: { databaseId: sales.id, functionId: quoted.id } }, wb.cell.as(wb.root));
     assert.deepEqual(await engine(`show functions from ${sales.engineName}`), []);
     assert.deepEqual((await wb.gateway.call(readDataSiloDatabase, { params: { databaseId: sales.id } }, wb.cell.as(wb.root))).functions, []);
+  });
+
+  test('scheduled SQL (ENG-689, D-9): a Cron runs its statement as its owner, its rows its answer, and reports them as CSV in Files', async () => {
+    const sqlText = "select id, amount from orders where region = 'North' order by id";
+    const body = (over: Record<string, unknown> = {}) => ({
+      name: `North orders ${uuidv7().slice(-6)}`, subject: { dataSilo: { databaseId: sales.id, sql: sqlText } }, trigger: { schedule: '0 6 * * *' },
+      condition: { kind: 'result' as const, operator: 'returned_rows' as const }, actions: [{ kind: 'report' as const, format: 'csv' as const }], ...over,
+    });
+    const made = await wb.gateway.call(createCron, { body: body() as never }, keyed());
+    assert.deepEqual(made.dataSilo, { databaseId: sales.id, sql: sqlText });
+    // Refused as it is made: two statements; a figure, which SQL's rows have none of; a mutation.
+    await assert.rejects(wb.gateway.call(createCron, { body: body({ subject: { dataSilo: { databaseId: sales.id, sql: 'select 1; select 2' } } }) as never }, keyed()),
+      { code: 'data_silo.one_statement' });
+    await assert.rejects(wb.gateway.call(createCron, { body: body({ condition: { kind: 'value', operator: 'above', figure: { measure: 'n' }, threshold: 1 } }) as never }, keyed()),
+      { code: 'scheduler.data_silo_conditions' });
+
+    const started = await wb.gateway.call(runCronNow, { params: { cronId: made.id } }, keyed());
+    assert.equal(started.skipped, null);
+    const done = await until('the Cron run', async () => {
+      const runs = (await wb.gateway.call(listCronRuns, { params: { cronId: made.id }, query: { limit: 10 } }, wb.cell.as(wb.root))).runs;
+      const run = runs.find((r) => r.id === started.runId);
+      return run !== undefined && run.status !== 'running' ? run : undefined;
+    }, 120_000);
+    assert.deepEqual([done.status, done.conditionOutcome, done.error], ['completed', 'met', null], JSON.stringify(done));
+    assert.deepEqual(done.actions.map((a) => [a.kind, a.outcome]), [['report', 'succeeded']]);
+    // Run as its owner, in their own history, marked as the Cron's.
+    const mine = (await wb.gateway.call(listDataSiloStatements, { query: { limit: 100 } }, wb.cell.as(wb.root))).statements;
+    assert.equal(mine.find((x) => x.automationRunId === started.runId)?.sql, sqlText);
+    // Its report: the rows as CSV in Files.
+    const north = Number((await engine(`select count(*) as n from acme_sales.orders where region = 'North'`))[0]!['n']);
+    const file = (await sql('select content_type, name from files.files where id = $1', [done.actions[0]!.fileId])).rows[0] as { content_type: string; name: string };
+    assert.equal(file.content_type, 'text/csv');
+    assert.equal(done.actions[0]!.resultCounts?.['rows'], north);
   });
 
   test('rows stop at the cap and say so; a running statement is cancelled; history is the person\'s own', async () => {
