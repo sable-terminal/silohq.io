@@ -10,6 +10,13 @@ import styles from './home.view.module.css';
 
 const STOPS: readonly OrbStop[] = [{ id: 'intro', stage: 0 }, { id: 'problem', stage: 1 }, { id: 'solution', stage: 2 }];
 
+// Tommy's documents, downloaded straight from the opening with nothing asked (ENG-706); these stand until the platform
+// is complete and tested.
+const DOCUMENTS = [
+  { href: '/documents/silo-capability-overview.pdf', file: 'Silo capability overview.pdf', title: 'Capability overview', meta: 'PDF · 9 pages' },
+  { href: '/documents/silo-one-pager.pdf', file: 'Silo one-pager.pdf', title: 'One-pager', meta: 'PDF · 1 page' },
+] as const;
+
 export function Home() {
   return (
     <main id="main">
@@ -21,6 +28,15 @@ export function Home() {
             <p className={p.eyebrow}>Adaptive intelligence platform</p>
             <h1 className={p.display}>Intelligence without boundaries<span className={p.dot}>.</span></h1>
             <p className={p.heroLead}>Silo delivers an adaptive intelligence platform that connects systems, empowers people and transforms operations.</p>
+            <ul className={styles.downloads} aria-label="Documents to download">
+              {DOCUMENTS.map((doc) => (
+                <li key={doc.href}>
+                  <a href={doc.href} download={doc.file} className={styles.download}>
+                    <span className={styles.arrow} aria-hidden="true">↓</span>{doc.title}<span className={styles.meta}>{doc.meta}</span>
+                  </a>
+                </li>
+              ))}
+            </ul>
           </div>
         </div>
         <div className={styles.cueRow}>

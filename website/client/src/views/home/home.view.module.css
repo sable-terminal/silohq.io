@@ -7,6 +7,42 @@
   background: radial-gradient(40vw 40vw at 78% 50%, rgb(109 40 217 / 14%), transparent 70%);
 }
 
+/* The documents to download, under the opening's line. */
+.downloads {
+  margin-top: 44px;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 16px 40px;
+}
+
+.download {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 12px;
+  font-size: 19px;
+  font-weight: 600;
+  color: var(--text);
+}
+
+.arrow {
+  color: var(--accent);
+  transition: transform 200ms ease;
+}
+
+.download:hover .arrow {
+  transform: translateY(3px);
+}
+
+.meta {
+  font-family: var(--mono);
+  font-feature-settings: normal;
+  font-size: 12px;
+  font-weight: 500;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: var(--text-faint);
+}
+
 /* The cue at the foot of the opening, in the same container as the words, so it lines up with them. */
 .cueRow {
   position: absolute;
