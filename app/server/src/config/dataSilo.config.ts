@@ -49,6 +49,12 @@ const schema = z.object({
   /** Each organisation's workload group: the most of the compute group's CPU and memory it may use, in percent. */
   organisationCpuPercent: z.coerce.number().int().min(1).max(100).default(50),
   organisationMemoryPercent: z.coerce.number().int().min(1).max(100).default(50),
+  /**
+   * The most workload groups Silo lets the engine hold, its own included (ENG-692; D-20): each costs every backend
+   * threads and memory. 24 holds the engine's own, the three plans' shared groups and twenty organisations' own. This
+   * build's choice, to be measured on the cell's hardware.
+   */
+  maxGroups: z.coerce.number().int().min(5).max(1_000).default(24),
   /** How often each Data Silo's billable bytes are measured (ENG-677). */
   meteringIntervalSeconds: z.coerce.number().int().min(1).max(86_400).default(3_600),
 });
@@ -80,6 +86,7 @@ export function loadDataSiloConfig(env: Env, problems: string[], production: boo
     computeGroup: read(env, 'DATA_SILO_COMPUTE_GROUP'),
     organisationCpuPercent: read(env, 'DATA_SILO_ORGANISATION_CPU_PERCENT'),
     organisationMemoryPercent: read(env, 'DATA_SILO_ORGANISATION_MEMORY_PERCENT'),
+    maxGroups: read(env, 'DATA_SILO_MAX_GROUPS'),
     meteringIntervalSeconds: read(env, 'DATA_SILO_METERING_INTERVAL_SECONDS'),
   }, {
     host: 'DATA_SILO_HOST', port: 'DATA_SILO_PORT', user: 'DATA_SILO_USER', password: 'DATA_SILO_PASSWORD', tlsCaFile: 'DATA_SILO_TLS_CA_FILE',
@@ -87,7 +94,7 @@ export function loadDataSiloConfig(env: Env, problems: string[], production: boo
     vaultEndpoint: 'DATA_SILO_VAULT_ENDPOINT', vaultRegion: 'DATA_SILO_VAULT_REGION', vaultBucket: 'DATA_SILO_VAULT_BUCKET',
     vaultProvider: 'DATA_SILO_VAULT_PROVIDER', vaultPathStyle: 'DATA_SILO_VAULT_PATH_STYLE', vaultAccessKey: 'DATA_SILO_VAULT_ACCESS_KEY',
     vaultSecretKey: 'DATA_SILO_VAULT_SECRET_KEY', userKey: 'DATA_SILO_USER_KEY', computeGroup: 'DATA_SILO_COMPUTE_GROUP',
-    organisationCpuPercent: 'DATA_SILO_ORGANISATION_CPU_PERCENT', organisationMemoryPercent: 'DATA_SILO_ORGANISATION_MEMORY_PERCENT',
+    organisationCpuPercent: 'DATA_SILO_ORGANISATION_CPU_PERCENT', organisationMemoryPercent: 'DATA_SILO_ORGANISATION_MEMORY_PERCENT', maxGroups: 'DATA_SILO_MAX_GROUPS',
     meteringIntervalSeconds: 'DATA_SILO_METERING_INTERVAL_SECONDS',
   }, problems);
   if (parsed === undefined) return undefined;

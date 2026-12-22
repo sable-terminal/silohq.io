@@ -81,6 +81,7 @@ export function staffHandlers(d: {
     readOrganisationComputeAllowances: handle((input, ctx) => ops.readComputeAllowances(ctx, input)),
     answerOrganisationComputeQuoteRequest: handle((input, ctx) => ops.answerComputeQuoteRequest(ctx, input)),
     listOpenComputeQuoteRequests: handle((_input, ctx) => ops.listOpenComputeQuoteRequests(ctx)),
+    setOrganisationDataSiloOwnGroup: handle((input, ctx) => ops.setDataSiloOwnGroup(ctx, input)),
     amendOrganisationContractDraft: handle((input, ctx) => ops.amendContractDraft(ctx, input)),
     approveOrganisationContractMargin: handle((input, ctx) => ops.approveContractMargin(ctx, input)),
     activateOrganisationContract: handle((input, ctx) => ops.activateContract(ctx, input)),

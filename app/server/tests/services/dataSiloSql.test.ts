@@ -20,7 +20,8 @@ import { parquetReadObjects } from 'hyparquet';
 import { createWarehouse, getWarehouse, type WarehouseView } from '../../src/contracts/warehouse/warehouse.contract.ts';
 import mysql from 'mysql2/promise';
 import { createDorisAdapter, derivedPassword, type DorisAdapter } from '../../src/infra/doris.infra.ts';
-import { refreshGroupOf } from '../../src/services/warehouse-access/dataSilo.service.ts';
+import { personUserOf, refreshGroupOf } from '../../src/services/warehouse-access/dataSilo.service.ts';
+import { setDataSiloOwnGroup } from '../../src/contracts/warehouse/dataSilo.contract.ts';
 import { billableBytes } from '../../src/services/warehouse-schema/dataSiloStore.service.ts';
 import { createSiloesCaptureService } from '../../src/routes/siloes-capture/index.route.ts';
 import { createActionsService } from '../../src/routes/actions/index.route.ts';
@@ -139,6 +140,8 @@ describe('the organisation\'s own databases in its Data Silo, and SQL in them (E
       await engine(`drop user if exists '${warehouse.dataset}'@'%'`).catch(() => undefined);
       await engine(`drop workload group if exists ${warehouse.dataset} for ${ENGINE_COMPUTE_GROUP}`).catch(() => undefined);
     }
+    // D-20: the plan's shared group the organisation ran in, once nobody uses it.
+    await engine(`drop workload group if exists ds_plan_pilot for ${ENGINE_COMPUTE_GROUP}`).catch(() => undefined);
     await doris?.close();
     await wb?.close();
   });
@@ -344,7 +347,8 @@ describe('the organisation\'s own databases in its Data Silo, and SQL in them (E
   });
 
   test('a materialised view refreshes in the organisation\'s share of compute (ENG-699), whatever group it is made or changed to name', async () => {
-    const group = String((await sql('select data_silo_database from siloes.warehouse_projects where organisation_id = $1', [wb.cell.org])).rows[0]!['data_silo_database']);
+    // The organisation's workload group, as recorded (D-20: its plan's in this shared cell).
+    const group = String((await sql('select data_silo_group from siloes.warehouse_projects where organisation_id = $1', [wb.cell.org])).rows[0]!['data_silo_group']);
     const groupOf = async (name: string) => refreshGroupOf(String((await engine(`select MvProperties as p from mv_infos('database' = 'acme_sales') where Name = '${name}'`))[0]?.['p'] ?? ''));
     const made = async (text: string) => {
       const done = await run(wb.root, text);
@@ -383,6 +387,41 @@ describe('the organisation\'s own databases in its Data Silo, and SQL in them (E
       await new Promise((resolve) => setTimeout(resolve, publishMs + 5_000));
     }
     for (const text of ['drop materialized view held_plain', 'drop materialized view held_normal']) assert.equal((await run(wb.root, text)).statement.status, 'succeeded', text);
+  });
+
+  test('in a shared cell the organisation runs in its plan\'s group; staff give it its own and take it away, its people and views moving with it (ENG-692, D-20)', async () => {
+    const project = async () => (await sql('select data_silo_database as db, data_silo_group as g from siloes.warehouse_projects where organisation_id = $1', [wb.cell.org])).rows[0] as { db: string; g: string };
+    const defaultOf = async (user: string) => String((await engine(`show property for '${user}' like 'default_workload_group'`))[0]?.['Value'] ?? '');
+    const groupOf = async (name: string) => refreshGroupOf(String((await engine(`select MvProperties as p from mv_infos('database' = 'acme_sales') where Name = '${name}'`))[0]?.['p'] ?? ''));
+    const groups = async () => (await engine('select name from information_schema.workload_groups')).map((r) => String(r['name']));
+    const { db } = await project();
+    assert.equal((await project()).g, 'ds_plan_pilot', 'no entitlement here: a pilot\'s, shared');
+    assert.equal(await defaultOf(db), 'ds_plan_pilot');
+    const person = personUserOf(wb.root.membershipId);
+    assert.equal(await defaultOf(person), 'ds_plan_pilot');
+    assert.equal((await run(wb.root, 'create materialized view moved_mv build immediate refresh complete on manual distributed by hash(region) buckets 1 as select region, count(*) as n from orders group by region')).statement.status, 'succeeded');
+    assert.equal(await groupOf('moved_mv'), 'ds_plan_pilot');
+
+    const operator = uuidv7();
+    await wb.cell.migrate.query(`insert into platform.operators (id, idp_subject, display_name, clearance, uk_resident, sovereign_access_listed, status)
+      values ($1, $2, 'Ops', 'sc', true, false, 'active')`, [operator, `sub-${operator}`]);
+    const staff = wb.cell.client('admin-portal');
+    const asStaff = { request: { organisationId: wb.cell.org, operatorId: operator }, correlationId: uuidv7() };
+    await assert.rejects(staff.call(setDataSiloOwnGroup, { body: { own: true, reason: 'x' } }, { request: { organisationId: wb.cell.org }, correlationId: uuidv7() }),
+      { code: 'data_silo.staff_required' });
+    const own = await staff.call(setDataSiloOwnGroup, { body: { own: true, reason: 'large customer, contract SILO-CT-0042' } }, asStaff);
+    assert.deepEqual(own, { group: db, own: true });
+    assert.deepEqual([(await project()).g, await defaultOf(db), await defaultOf(person), await groupOf('moved_mv')], [db, db, db, db], 'the organisation, its people and its views moved');
+    assert.ok((await groups()).includes(db));
+    // Back to its plan's: its own group goes.
+    const back = await staff.call(setDataSiloOwnGroup, { body: { own: false, reason: 'contract ended' } }, asStaff);
+    assert.deepEqual(back, { group: 'ds_plan_pilot', own: false });
+    assert.deepEqual([(await project()).g, await defaultOf(db), await defaultOf(person), await groupOf('moved_mv')], ['ds_plan_pilot', 'ds_plan_pilot', 'ds_plan_pilot', 'ds_plan_pilot']);
+    assert.ok(!(await groups()).includes(db), 'its own group dropped');
+    const moved = (await sql(`select payload->'detail' as detail from platform.outbox where organisation_id = $1 and payload->>'event' = 'data_silo_group_moved' order by created_at, id`,
+      [wb.cell.org])).rows.map((r) => r.detail as { from: string; to: string });
+    assert.deepEqual(moved.map((m) => [m.from, m.to]), [['pilot', 'own'], ['own', 'pilot']]);
+    await run(wb.root, 'drop materialized view moved_mv on orders');
   });
 
   test('the SQL surface (ENG-694): what works through the page, and what does not, said with what to write instead', async () => {

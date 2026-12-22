@@ -33,9 +33,6 @@ export function createWarehouseProvisionerService(options: { bigQuery?: BigQuery
           provider: deps.config.dataSilo.vaultProvider, pathStyle: deps.config.dataSilo.vaultPathStyle,
           accessKey: deps.config.dataSilo.vaultAccessKey, secretKey: deps.config.dataSilo.vaultSecretKey,
         },
-        dataSiloLimits: deps.config.dataSilo === undefined ? undefined : {
-          cpuPercent: deps.config.dataSilo.organisationCpuPercent, memoryPercent: deps.config.dataSilo.organisationMemoryPercent,
-        },
       };
       const c = warehouseController(provisionerDeps);
       return {

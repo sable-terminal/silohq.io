@@ -1144,6 +1144,51 @@ Tests:
   until the allowance is raised.
 - `app/web/tests/storageAllowance.test.ts`: the Billing page in a browser.
 
+#### Workload groups by plan in a shared cell, built 22 December 2026 (ENG-692, D-20)
+
+**Measured on the local engine (4.2.0, one 4 GB backend):**
+- Each workload group makes the backend start thread pools of its own:
+  - two pipeline schedulers (16 and 8 threads, by cores);
+  - local scan (48 at least);
+  - remote scan (8 to 512);
+  - memtable flush (4 to 32).
+- That is about 84 threads and 4.8 MB per group as the engine makes it. With `scan_thread_num` 1 and remote scan 1 to 2,
+  it is 30 threads and 1.7 MB; the 24 scheduler threads cannot be set lower.
+- At about 250 default groups the backend ran out of memory and stopped.
+- So a group per organisation in a shared cell of 2,000 organisations would hold 60,000 threads or more on every
+  backend. The limits alone (D-20 A, which assumed it was only settings) do not carry that.
+
+**Decided (Tommy, 22 December 2026, D-20 revised):**
+- In a shared (commercial) cell, organisations share their plan's group: `ds_plan_pilot`, `ds_plan_business` or
+  `ds_plan_enterprise`.
+  - The plan comes from the source of the entitlement in force: a pilot, the Business subscription, or Enterprise (a
+    contract, or sovereign terms). With none, it is a pilot's.
+  - Silo staff may give an organisation its own group (`setOrganisationDataSiloOwnGroup` on the admin portal), and take
+    it away.
+- In a dedicated cell, VPC-linked or not, and on site, each organisation has its own group, named as its database.
+
+**Built:**
+- **Recording the group:** the group is recorded on the Warehouse (`data_silo_group`) when the Data Silo is made. Every
+  person's engine user is given it as their default, and materialised views refresh in it (ENG-699).
+- **Moving an organisation:** a sweep every ten minutes moves organisations whose plan changed. A staff change applies
+  at once. A move gives the organisation's user and every person's the new group as their default, and holds the views'
+  refreshes there. The old group is then no longer theirs, and an own group they left is dropped.
+- **Limits:** Silo makes at most `DATA_SILO_MAX_GROUPS` groups in an engine (24 by default: the engine's own, the three
+  plans' and twenty organisations' own; to be measured on the cell's hardware, D-22). Past that, an own group is
+  refused in words. The engine's `workload_group_max_num` returns to fe.conf's on a frontend restart, so Silo raises it
+  to one past its own most whenever it makes a group.
+- **Each group's share:** each group, shared or own, has the same share of the compute group
+  (`DATA_SILO_ORGANISATION_CPU_PERCENT`, `DATA_SILO_ORGANISATION_MEMORY_PERCENT`). Each organisation's own use is held
+  by its compute allowance (D-16).
+
+Tests:
+- `dataSiloGroupsRules.test.ts`: the rules.
+- `dataSiloStore.test.ts`: a shared cell's organisations in the pilot group, the engine's limit raised, and the group
+  past Silo's most refused.
+- `dataSiloSql.test.ts`: the plan's group recorded and used; staff give the organisation its own and take it away, its
+  people and its materialised view moving each time, and the own group dropped.
+- `warehouseDataSilo.test.ts`: provisioning records the plan's group.
+
 #### Exports, built 22 December 2026 (ENG-703)
 
 Tommy, 22 December (D-16): "still allow the user to export their data at any stage".

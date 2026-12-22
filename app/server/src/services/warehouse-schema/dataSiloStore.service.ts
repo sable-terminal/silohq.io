@@ -28,7 +28,10 @@
 // Values are record values in flight: never logged, never in an error.
 
 import { randomBytes } from 'node:crypto';
-import type { DataSiloEngine, DorisAdapter } from '../../infra/doris.infra.ts';
+import type { DataSiloEngine, DataSiloPlacement, DorisAdapter } from '../../infra/doris.infra.ts';
+import type { Queryable } from '../../infra/postgres.infra.ts';
+import type { WarehouseProject } from '../../models/siloes/index.model.ts';
+import { entitlementRepo } from '../../repos/billing/index.repo.ts';
 import { AppError, isAppError } from '../../utils/errors.util.ts';
 import {
   addColumns, aggregateCurrent, alterGuard, alterWorkloadGroup, changesAfter, changesBetween, clearLedgerValues, columnTypeOf, countHistoryBefore, countRows,
@@ -36,7 +39,7 @@ import {
   grantComputeGroup, grantDatabase, grantVault,
   bindValue, grantWorkloadGroup, mergeCurrentFrom, mergeLedgerFrom, setDefaultWorkloadGroup, setUserPassword, showTablets,
   deleteHistoryBefore, dropColumns, dropTable, insertRows, listTables, mergeCurrent, mergeLedger, presentKeys, readAsOfCurrent, readCurrent,
-  showCreateTable, tableColumns, truncateTable, type DorisRef,
+  listWorkloadGroups, setFrontendsConfig, showCreateTable, showFrontendConfig, tableColumns, truncateTable, type DorisRef,
 } from './generator/doris.generator.ts';
 import { HASHES_COLUMN, HISTORY_COLUMNS, ID_COLUMN, LEDGER_COLUMNS, LINK_COLUMNS, type Column, type ColumnType } from './generator/warehouse.generator.ts';
 import type { WarehouseRow, WarehouseStore } from './store.service.ts';
@@ -170,18 +173,64 @@ export async function ensurePersonBounds(doris: DorisAdapter): Promise<void> {
 
 // ----------------------------------------------------------------------------- an organisation's access
 
-/** Each organisation's share of the compute group (ENG-676). */
-export interface OrganisationLimits {
-  cpuPercent: number;
-  memoryPercent: number;
+// ----------------------------------------------------------------------------- the organisation's share of compute (ENG-676, ENG-692)
+
+/**
+ * Where an organisation runs (Tommy, 22 December 2026, D-20). Each workload group costs every backend at least 30 threads
+ * and about 1.7 MB (84 threads and ~5 MB as the engine makes one; a 4 GB backend failed at about 250), so in a shared
+ * (commercial) cell organisations share their plan's group: Pilot, Business or Enterprise, from the source of the
+ * entitlement in force. Silo staff may give one its own. In a dedicated cell, VPC-linked or not, and on site, each has its
+ * own, named as its database.
+ */
+export const DATA_SILO_PLANS = ['pilot', 'business', 'enterprise'] as const;
+export type DataSiloPlan = (typeof DATA_SILO_PLANS)[number];
+
+/** An organisation's plan from its entitlement's source: a pilot, the Business subscription, or Enterprise (a contract, or sovereign terms). None reads as a pilot. */
+export function planOf(source: string | undefined): DataSiloPlan {
+  return source === 'subscription' ? 'business' : source === 'contract' || source === 'sovereign_terms' ? 'enterprise' : 'pilot';
+}
+
+/** A plan's shared group. */
+export const planGroupOf = (plan: DataSiloPlan): string => `ds_plan_${plan}`;
+
+/** The group an organisation runs in: its own where the cell is not shared or staff gave it one; otherwise its plan's. */
+export function groupFor(placement: Pick<DataSiloPlacement, 'shared'>, organisation: { database: string; ownGroup: boolean; plan: DataSiloPlan }): string {
+  return !placement.shared || organisation.ownGroup ? organisation.database : planGroupOf(organisation.plan);
+}
+
+/** The group an organisation's Data Silo should run in now, read in its own context: its plan from the entitlement in force. */
+export async function desiredGroupOf(db: Queryable, engine: Pick<DataSiloEngine, 'placement'>, project: Pick<WarehouseProject, 'organisationId' | 'dataSiloDatabase' | 'dataSiloOwnGroup'>)
+  : Promise<string> {
+  const entitlement = await entitlementRepo.findOpen(db, project.organisationId);
+  return groupFor(engine.placement, { database: project.dataSiloDatabase!, ownGroup: project.dataSiloOwnGroup, plan: planOf(entitlement?.source) });
+}
+
+/** Whether a group is an organisation's own (named as its database), not a plan's. */
+export const isOwnGroup = (group: string): boolean => !group.startsWith('ds_plan_');
+
+/**
+ * Room for a group in the engine: none where it already holds as many as Silo lets it (placement.maxGroups); otherwise the
+ * engine's own limit raised to that where it is lower. The engine's limit returns to fe.conf's on a frontend restart, so
+ * it is checked each time a group is made.
+ */
+export async function ensureGroupRoom(engine: DataSiloEngine, group: string): Promise<void> {
+  const groups = (await engine.admin.run(listWorkloadGroups())).rows.map((r) => String(r['name']));
+  if (groups.includes(group)) return;
+  if (groups.length >= engine.placement.maxGroups) {
+    throw new AppError('capacity', 'the Data Silo engine holds as many workload groups as it is set to: give no more organisations a group of their own here',
+      { code: 'data_silo.groups_full', details: { groups: groups.length, max: engine.placement.maxGroups } });
+  }
+  const limit = Number((await engine.admin.run(showFrontendConfig('workload_group_max_num'))).rows[0]?.['Value'] ?? 0);
+  // The engine refuses a group that would bring it to its limit: one more than Silo's own most.
+  if (limit <= engine.placement.maxGroups) await engine.admin.run(setFrontendsConfig('workload_group_max_num', String(engine.placement.maxGroups + 1)));
 }
 
 /**
- * The organisation's own engine user (ENG-676), named as its database: everything in that database and
- * nothing outside it, its own vault, the cell's compute group, and a workload group of its own as its
- * default. Made by the administrator, kept current when run again (its password, its limits).
+ * The organisation's own engine user (ENG-676), named as its database: everything in that database and nothing outside it,
+ * its own vault, the cell's compute group, and its workload group (D-20: its own or its plan's) as its default. Made by the
+ * administrator, kept current when run again (its password, the group's limits).
  */
-export async function ensureOrganisationAccess(engine: DataSiloEngine, ref: DataSiloRef, limits: OrganisationLimits): Promise<void> {
+export async function ensureOrganisationAccess(engine: DataSiloEngine, ref: DataSiloRef, group: string): Promise<void> {
   const admin = engine.admin;
   const user = ref.database;
   await admin.run(createUser(user, engine.passwordOf(user)));
@@ -189,10 +238,11 @@ export async function ensureOrganisationAccess(engine: DataSiloEngine, ref: Data
   await admin.run(grantDatabase(user, ref));
   await admin.run(grantVault(user, ref.vault));
   await admin.run(grantComputeGroup(user, engine.computeGroup));
-  await admin.run(createWorkloadGroup(user, engine.computeGroup, limits));
-  await admin.run(alterWorkloadGroup(user, engine.computeGroup, limits));
-  await admin.run(grantWorkloadGroup(user, user));
-  await admin.run(setDefaultWorkloadGroup(user, user));
+  await ensureGroupRoom(engine, group);
+  await admin.run(createWorkloadGroup(group, engine.computeGroup, engine.placement.limits));
+  await admin.run(alterWorkloadGroup(group, engine.computeGroup, engine.placement.limits));
+  await admin.run(grantWorkloadGroup(user, group));
+  await admin.run(setDefaultWorkloadGroup(user, group));
 }
 
 /** The organisation's user and workload group, gone (its purge, after its database). */

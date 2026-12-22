@@ -36,7 +36,7 @@ import {
   applyWarehouseSchema, DATA_SILO_STEPS, PROVISIONING_STEPS, syncWarehouse, type Nomination, type ProvisioningStep, type WarehouseView,
 } from '../../contracts/warehouse/warehouse.contract.ts';
 import { createDatabase, createVault, type VaultSettings } from '../warehouse-schema/generator/doris.generator.ts';
-import { ensureEngineGuards, ensureOrganisationAccess, type OrganisationLimits } from '../warehouse-schema/dataSiloStore.service.ts';
+import { desiredGroupOf, ensureEngineGuards, ensureOrganisationAccess } from '../warehouse-schema/dataSiloStore.service.ts';
 import { cellCode, idTail, labelValue } from '../../infra/bigquery.infra.ts';
 import { inTransaction } from '../../infra/postgres.infra.ts';
 import type { WarehouseProject } from '../../models/siloes/index.model.ts';
@@ -61,8 +61,6 @@ export interface ProvisionerDeps extends WarehouseDeps {
   location: string;
   /** Where the cell's Data Silo keeps vaults (DATA_SILO_VAULT_*), without an organisation's path; undefined without a Data Silo. */
   dataSiloVault?: Omit<VaultSettings, 'path'> | undefined;
-  /** Each organisation's share of the Data Silo's compute group (ENG-676). */
-  dataSiloLimits?: OrganisationLimits | undefined;
   now: () => number;
 }
 
@@ -295,13 +293,16 @@ export async function provision(deps: ProvisionerDeps, project: WarehouseProject
       await ensureEngineGuards(dataSiloOf(deps).admin);
       await dataSiloOf(deps).admin.run(createVault(project.dataSiloVault!, { ...deps.dataSiloVault, path: `${deps.cellId}/${project.dataSiloVault!}` }));
     },
-    // The database naming the vault, then the organisation's own engine user and workload group (ENG-676): every
-    // Warehouse operation for it runs as that user, which the engine keeps in this database and vault.
+    // The database naming the vault, then the organisation's own engine user and its workload group (ENG-676; D-20: its
+    // own, or its plan's in a shared cell): every Warehouse operation for it runs as that user, which the engine keeps in
+    // this database and vault.
     database_created: async () => {
       const engine = dataSiloOf(deps);
       const ref = { database: project.dataSiloDatabase!, vault: project.dataSiloVault! };
       await engine.admin.run(createDatabase(ref, ref.vault));
-      await ensureOrganisationAccess(engine, ref, deps.dataSiloLimits ?? { cpuPercent: 50, memoryPercent: 50 });
+      const group = await inTransaction(pool, ctx.request, (db) => desiredGroupOf(db, engine, project), { readOnly: true });
+      await ensureOrganisationAccess(engine, ref, group);
+      await inTransaction(pool, ctx.request, (db) => warehouseProjectRepo.update(db, project.id, { dataSiloGroup: group }));
     },
     tables_created: async () => { await deps.services.call(applyWarehouseSchema, { params: { warehouseId: project.id } }, call); },
     backfill_started: async () => { await deps.services.call(syncWarehouse, { params: { warehouseId: project.id }, body: { mode: 'backfill' } }, call); },

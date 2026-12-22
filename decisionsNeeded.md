@@ -36,6 +36,19 @@ An export's Parquet files sit in Silo's own object storage until the person down
 
 Built and tested; changing it is a setting.
 
+### D-22. How many workload groups one Data Silo engine holds (ENG-692, D-20)
+
+Shared cells now share a group per plan; dedicated cells and on-site installs give each organisation its own, and
+staff can give a large shared-cell customer its own.
+
+- **Now:** at most 24 groups per engine (`DATA_SILO_MAX_GROUPS`): the engine's own, the three plans' and twenty
+  organisations' own. Past that an own group is refused in words.
+- **Measured:** each group costs every backend about 84 threads and 5 MB as the engine makes it (a 4 GB backend failed
+  at about 250); twenty own groups are about 1,700 threads and 100 MB.
+- **To confirm:** the number, once measured on the cell's own hardware before launch.
+
+Built and tested; changing it is a setting.
+
 ## Made overnight on 21–22 December: please confirm or change
 
 Each was built and tested. Changing one is a small change.

@@ -22022,6 +22022,12 @@ create table siloes.warehouse_projects (
   -- storage vault that database keeps its tables in. Null for Silo's BigQuery and the organisation's own store.
   data_silo_database text,
   data_silo_vault   text,
+  -- The workload group its Data Silo runs in (ENG-676; Tommy, 22 December 2026, D-20): its own, named as its database,
+  -- in a dedicated cell or on site, or where Silo staff gave it one; otherwise its plan's, shared (ds_plan_pilot,
+  -- ds_plan_business, ds_plan_enterprise). Null until the Data Silo's access is first made.
+  data_silo_group   text check (data_silo_group is null or data_silo_group ~ '^[a-z][a-z0-9_]{0,63}$'),
+  -- Silo staff gave it a workload group of its own in a shared cell (D-20).
+  data_silo_own_group boolean not null default false,
   provisioning_step text not null default 'none'
                       check (provisioning_step in ('none', 'project_created', 'dataset_created', 'key_bound',
                                                    'access_granted', 'vault_created', 'database_created',

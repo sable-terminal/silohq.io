@@ -10,7 +10,7 @@ import { after, before, describe, test } from 'node:test';
 import { createDataSiloEngine, createDorisAdapter, derivedPassword, streamLoad, type DorisAdapter, type DorisLoad } from '../../src/infra/doris.infra.ts';
 import mysql from 'mysql2/promise';
 import {
-  dataSiloStore, decimalDigits, ensureEngineGuards, ensureOrganisationAccess, isoTimestamp, jsonOf, loadLines, removeOrganisationAccess, vaultOf,
+  dataSiloStore, decimalDigits, ensureEngineGuards, ensureOrganisationAccess, groupFor, isoTimestamp, jsonOf, loadLines, planOf, removeOrganisationAccess, vaultOf,
 } from '../../src/services/warehouse-schema/dataSiloStore.service.ts';
 import { bindValue, createGuard } from '../../src/services/warehouse-schema/generator/doris.generator.ts';
 import {
@@ -344,8 +344,9 @@ describe('a Warehouse kept in a Data Silo, on the engine (ENG-672)', { skip: rea
     try {
       for (const org of [a, b]) {
         await doris.run({ text: `create database ${org.database} properties ("storage_vault_name" = "${org.vault}")`, values: [] });
-        await ensureOrganisationAccess(engine, org, { cpuPercent: 40, memoryPercent: 30 });
-        await ensureOrganisationAccess(engine, org, { cpuPercent: 40, memoryPercent: 30 }); // kept current, never made twice
+        // Not a shared cell: each organisation in a group of its own (D-20).
+        await ensureOrganisationAccess(engine, org, org.database);
+        await ensureOrganisationAccess(engine, org, org.database); // kept current, never made twice
       }
       const storeA = dataSiloStore(engine.forOrganisation(a.database), a);
       const storeB = dataSiloStore(engine.forOrganisation(b.database), b);
@@ -374,6 +375,45 @@ describe('a Warehouse kept in a Data Silo, on the engine (ENG-672)', { skip: rea
         await doris.run({ text: `drop database if exists ${org.database} force`, values: [] });
         await removeOrganisationAccess(engine, org).catch(() => undefined);
       }
+      await engine.close();
+    }
+  });
+
+  test('in a shared cell organisations share their plan\'s workload group; the engine\'s limit is raised to Silo\'s most, and no group is made past it (ENG-692, D-20)', async () => {
+    const before = Number((await doris.run({ text: `admin show frontend config like 'workload_group_max_num'`, values: [] })).rows[0]!['Value']);
+    const groupsNow = (await doris.run({ text: 'select name from information_schema.workload_groups', values: [] })).rows.length;
+    // The engine's limit low, as after a frontend restart with a small fe.conf; Silo's most above it.
+    await doris.run({ text: `admin set all frontends config ("workload_group_max_num" = "${groupsNow + 1}")`, values: [] });
+    const engine = createDataSiloEngine({
+      host: HOST, port: PORT, user: 'root', password: '', userKey: 'local-only-key-for-the-data-silo-users-0001', computeGroup: 'default_compute_group',
+      placement: { shared: true, maxGroups: groupsNow + 2 },
+    });
+    const a = { database: `${database}_sa`, vault: VAULT };
+    const b = { database: `${database}_sb`, vault: VAULT };
+    const c = { database: `${database}_sc`, vault: VAULT };
+    const pilot = groupFor(engine.placement, { database: a.database, ownGroup: false, plan: planOf(undefined) });
+    try {
+      assert.equal(pilot, 'ds_plan_pilot');
+      for (const org of [a, b]) {
+        await doris.run({ text: `create database ${org.database} properties ("storage_vault_name" = "${org.vault}")`, values: [] });
+        await ensureOrganisationAccess(engine, org, groupFor(engine.placement, { database: org.database, ownGroup: false, plan: 'pilot' }));
+        const set = (await doris.run({ text: `show property for '${org.database}' like 'default_workload_group'`, values: [] })).rows;
+        assert.equal(set[0]?.['Value'], pilot, 'its plan\'s group, shared');
+      }
+      const limit = Number((await doris.run({ text: `admin show frontend config like 'workload_group_max_num'`, values: [] })).rows[0]!['Value']);
+      assert.equal(limit, groupsNow + 3, 'raised to one past Silo\'s most, which the engine needs to make the last');
+      // One more group than Silo's most is refused, in words.
+      await doris.run({ text: `create database ${c.database} properties ("storage_vault_name" = "${c.vault}")`, values: [] });
+      await ensureOrganisationAccess(engine, c, c.database);
+      await assert.rejects(ensureOrganisationAccess(engine, { database: `${database}_sd`, vault: VAULT }, `${database}_sd`), { code: 'data_silo.groups_full' });
+    } finally {
+      for (const org of [a, b, c]) {
+        await doris.run({ text: `drop database if exists ${org.database} force`, values: [] });
+        await removeOrganisationAccess(engine, org).catch(() => undefined);
+      }
+      await doris.run({ text: `drop user if exists '${database}_sd'@'%'`, values: [] }).catch(() => undefined);
+      await doris.run({ text: `drop workload group if exists ${pilot} for default_compute_group`, values: [] }).catch(() => undefined);
+      await doris.run({ text: `admin set all frontends config ("workload_group_max_num" = "${before}")`, values: [] });
       await engine.close();
     }
   });

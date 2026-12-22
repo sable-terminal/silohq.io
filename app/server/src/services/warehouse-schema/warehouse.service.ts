@@ -229,6 +229,8 @@ export function warehouseDataSiloFrom(config: Config): DataSiloEngine | undefine
     host: c.host, port: c.port, user: c.user, password: c.password, tls: c.tlsCa === undefined ? undefined : { ca: c.tlsCa },
     httpPort: c.httpPort, loadRedirect: c.loadRedirect, bulkRows: c.bulkRows,
     userKey: c.userKey, computeGroup: c.computeGroup,
+    // D-20: a shared (commercial) cell's organisations share their plan's workload group; elsewhere each has its own.
+    placement: { shared: config.cell.kind === 'commercial', maxGroups: c.maxGroups, limits: { cpuPercent: c.organisationCpuPercent, memoryPercent: c.organisationMemoryPercent } },
   });
 }
 

@@ -178,6 +178,8 @@ describe('files loaded into the organisation\'s own tables (ENG-688)', { skip },
     if (warehouse !== undefined) {
       await engine(`drop user if exists '${warehouse.dataset}'@'%'`).catch(() => undefined);
       await engine(`drop workload group if exists ${warehouse.dataset} for default_compute_group`).catch(() => undefined);
+      // D-20: the plan's shared group it ran in, once nobody uses it.
+      await engine('drop workload group if exists ds_plan_pilot for default_compute_group').catch(() => undefined);
     }
     await doris?.close();
     await wb?.close();

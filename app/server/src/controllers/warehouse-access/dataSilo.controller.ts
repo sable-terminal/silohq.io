@@ -3,13 +3,14 @@
 import type {
   cancelDataSiloLoad, cancelDataSiloStatement, createDataSiloDatabase, dropDataSiloDatabase, grantDataSiloAccess, listDataSiloLoads, listDataSiloStatements,
   previewDataSiloLoad, readDataSilo, readDataSiloDatabase, readDataSiloLoad, readDataSiloStatement, revokeDataSiloAccess, runDataSiloStatement, startDataSiloLoad,
-  cancelDataSiloExport, downloadDataSiloExport, listDataSiloExports, readDataSiloExport, startDataSiloExport,
+  cancelDataSiloExport, downloadDataSiloExport, listDataSiloExports, readDataSiloExport, setDataSiloOwnGroup, startDataSiloExport,
 } from '../../contracts/warehouse/dataSilo.contract.ts';
 import type { RouteHandlers } from '../../infra/http.infra.ts';
 import type { AccessDeps } from '../../services/warehouse-access/access.service.ts';
 import * as dataSilo from '../../services/warehouse-access/dataSilo.service.ts';
 import * as loads from '../../services/warehouse-access/dataSiloLoad.service.ts';
 import * as exports from '../../services/warehouse-access/dataSiloExport.service.ts';
+import * as groups from '../../services/warehouse-access/dataSiloGroups.service.ts';
 
 export function dataSiloController(deps: AccessDeps): {
   readDataSilo: RouteHandlers<typeof readDataSilo>;
@@ -32,6 +33,7 @@ export function dataSiloController(deps: AccessDeps): {
   readDataSiloExport: RouteHandlers<typeof readDataSiloExport>;
   cancelDataSiloExport: RouteHandlers<typeof cancelDataSiloExport>;
   downloadDataSiloExport: RouteHandlers<typeof downloadDataSiloExport>;
+  setDataSiloOwnGroup: RouteHandlers<typeof setDataSiloOwnGroup>;
 } {
   return {
     readDataSilo: { handle: (_input, ctx) => dataSilo.readDataSilo(deps, ctx) },
@@ -76,5 +78,7 @@ export function dataSiloController(deps: AccessDeps): {
     readDataSiloExport: { handle: (input, ctx) => exports.readExport(deps, ctx, input.params.exportId) },
     cancelDataSiloExport: { handle: (input, ctx) => exports.cancelExport(deps, ctx, input.params.exportId) },
     downloadDataSiloExport: { handle: (input, ctx) => exports.downloadExport(deps, ctx, input.params.exportId, input.query) },
+    // ENG-692 (D-20): staff, from the admin portal.
+    setDataSiloOwnGroup: { handle: (input, ctx) => groups.setOwnGroup(deps, ctx, input.body) },
   };
 }

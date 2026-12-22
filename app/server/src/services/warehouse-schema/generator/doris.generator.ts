@@ -246,6 +246,26 @@ export function setDefaultWorkloadGroup(user: string, name: string): DorisStatem
   return statement(sql`set property for ${literal(user)} ${literal('default_workload_group')} = ${literal(name)}`);
 }
 
+/** A user may no longer use a workload group (an organisation moved to another, ENG-692 D-20). */
+export function revokeWorkloadGroup(user: string, name: string): DorisStatement {
+  return statement(sql`revoke usage_priv on workload group ${ident(name)} from ${userOf(user)}`);
+}
+
+/** The engine's workload groups, by name. */
+export function listWorkloadGroups(): DorisStatement {
+  return statement(sql`select name from information_schema.workload_groups`);
+}
+
+/** A frontend setting as the engine reports it: Key, Value, Type, IsMutable (ENG-692, D-20). */
+export function showFrontendConfig(key: string): DorisStatement {
+  return statement(sql`admin show frontend config like ${literal(key)}`);
+}
+
+/** A frontend setting changed on every frontend while they run; a restart reads fe.conf again, so it is set again before it is relied on. */
+export function setFrontendsConfig(key: string, value: string): DorisStatement {
+  return statement(sql`admin set all frontends config (${literal(key)} = ${literal(value)})`);
+}
+
 export function dropUser(user: string): DorisStatement {
   return statement(sql`drop user if exists ${userOf(user)}`);
 }

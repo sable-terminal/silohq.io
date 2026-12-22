@@ -8,7 +8,7 @@ import {
 import {
   cancelDataSiloLoad, cancelDataSiloStatement, createDataSiloDatabase, dropDataSiloDatabase, grantDataSiloAccess, listDataSiloLoads, listDataSiloStatements,
   previewDataSiloLoad, readDataSilo, readDataSiloDatabase, readDataSiloLoad, readDataSiloStatement, revokeDataSiloAccess, runDataSiloStatement, startDataSiloLoad,
-  cancelDataSiloExport, downloadDataSiloExport, listDataSiloExports, readDataSiloExport, startDataSiloExport,
+  cancelDataSiloExport, downloadDataSiloExport, listDataSiloExports, readDataSiloExport, setDataSiloOwnGroup, startDataSiloExport,
 } from '../../contracts/warehouse/dataSilo.contract.ts';
 import { accessController } from '../../controllers/warehouse-access/access.controller.ts';
 import { dataSiloController } from '../../controllers/warehouse-access/dataSilo.controller.ts';
@@ -24,6 +24,7 @@ import { exportJob } from '../../services/warehouse-access/dataSiloExport.servic
 import { warehouseBigQueryFrom, warehouseDataSiloFrom } from '../../services/warehouse-schema/warehouse.service.ts';
 import { markingsWorker } from '../../workers/warehouse-access/markings.worker.ts';
 import { statementsSweepWorker } from '../../workers/warehouse-access/statements.worker.ts';
+import { groupsWorker } from '../../workers/warehouse-access/groups.worker.ts';
 
 /**
  * schedule: the marking check and the statements' housekeeping (off in tests that drive them). statements: the worker
@@ -59,10 +60,10 @@ export function createWarehouseAccessService(options: {
           route(readDataSiloLoad, d.readDataSiloLoad), route(cancelDataSiloLoad, d.cancelDataSiloLoad),
           route(startDataSiloExport, d.startDataSiloExport), route(listDataSiloExports, d.listDataSiloExports),
           route(readDataSiloExport, d.readDataSiloExport), route(cancelDataSiloExport, d.cancelDataSiloExport),
-          route(downloadDataSiloExport, d.downloadDataSiloExport),
+          route(downloadDataSiloExport, d.downloadDataSiloExport), route(setDataSiloOwnGroup, d.setDataSiloOwnGroup),
         ],
         workers: [
-          ...(options.schedule === false ? [] : [markingsWorker(shared), statementsSweepWorker(shared)]),
+          ...(options.schedule === false ? [] : [markingsWorker(shared), statementsSweepWorker(shared), groupsWorker(shared)]),
           ...(options.statements === false ? [] : [jobWorker(shared, { service: 'warehouse-access', handlers: [statementJob(shared), loadJob(shared), exportJob(shared)] })]),
         ],
         close: async () => {

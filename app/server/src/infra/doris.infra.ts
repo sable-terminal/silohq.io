@@ -758,8 +758,24 @@ export async function fileLoad(options: DorisAdapterOptions, request: DorisFileL
  * the provisioner and every Warehouse service arrive at the same one. It reaches the engine only when
  * the user is made, as a literal the engine masks in its logs (checked on 4.2.0, 20 December 2026).
  */
+/**
+ * Where organisations run in the engine (ENG-676; Tommy, 22 December 2026, D-20). Each workload group costs every backend
+ * at least 30 threads and about 1.7 MB (84 threads, ~5 MB as the engine makes it), so a shared cell does not give each
+ * organisation its own: they share one per plan, unless staff give one its own.
+ */
+export interface DataSiloPlacement {
+  /** A shared (commercial) cell: organisations share their plan's workload group. Otherwise each has its own. */
+  shared: boolean;
+  /** The most workload groups the engine holds, its own included; Silo raises the engine's limit to this when it is lower. */
+  maxGroups: number;
+  /** Each group's share of the compute group. */
+  limits: { cpuPercent: number; memoryPercent: number };
+}
+
 export interface DataSiloEngine {
   readonly admin: DorisAdapter;
+  /** Where organisations run in it (D-20). */
+  readonly placement: DataSiloPlacement;
   /** The compute group the cell's Data Silos run on. */
   readonly computeGroup: string;
   /** From how many rows a Warehouse write is a bulk load (ENG-679); the store's default when absent. */
@@ -782,6 +798,8 @@ export interface DataSiloEngine {
 export interface DataSiloEngineOptions extends Omit<DorisAdapterOptions, 'connections'> {
   /** The cell's secret the organisations' passwords are derived from. */
   userKey: string;
+  /** Where organisations run (D-20); by default each in its own group, as in a dedicated cell. */
+  placement?: Partial<DataSiloPlacement> | undefined;
   computeGroup: string;
   bulkRows?: number | undefined;
   /** Organisations whose connections are kept open at once; the least recently used closes past it. */
@@ -794,11 +812,15 @@ export function derivedPassword(userKey: string, user: string): string {
 }
 
 export function createDataSiloEngine(options: DataSiloEngineOptions): DataSiloEngine {
-  const { userKey, computeGroup, bulkRows, openOrganisations = 64, ...connection } = options;
+  const { userKey, computeGroup, bulkRows, openOrganisations = 64, placement: placed, ...connection } = options;
+  const placement: DataSiloPlacement = {
+    shared: placed?.shared ?? false, maxGroups: placed?.maxGroups ?? 24, limits: placed?.limits ?? { cpuPercent: 50, memoryPercent: 50 },
+  };
   const admin = createDorisAdapter({ ...connection, connections: 4 });
   const open = new Map<string, DorisAdapter>();
   return {
     admin,
+    placement,
     computeGroup,
     bulkRows,
     forOrganisation(user) {

@@ -43,6 +43,8 @@ export const WAREHOUSE_EVENTS = [
   'data_silo_load_started', 'data_silo_load_finished',
   // ENG-703: an export from the Data Silo, never stopped by the compute allowance.
   'data_silo_export_started', 'data_silo_export_finished',
+  // ENG-692 (D-20): an organisation moved to its plan's or its own workload group, and staff giving it one of its own.
+  'data_silo_group_moved', 'data_silo_own_group_set',
   // The Action ledger (48.4)
   'ledger_enabled', 'ledger_disabled', 'ledger_row_written', 'ledger_purged',
 ] as const;

@@ -33,6 +33,7 @@ import { measureBigQuery } from '../bigquery-metering/metering.contract.ts';
 import * as bc from '../billing/contract.contract.ts';
 import * as sa from '../billing/storageAllowance.contract.ts';
 import * as ca from '../billing/computeAllowance.contract.ts';
+import { setDataSiloOwnGroup } from '../warehouse/dataSilo.contract.ts';
 import { addPrivateLink, listPrivateLinks, removePrivateLink } from '../connect-registry/privateLink.contract.ts';
 import { setBillingStatus } from '../billing/staff.contract.ts';
 import { startPilot } from '../billing/pilot.contract.ts';
@@ -340,6 +341,11 @@ export const answerOrganisationComputeQuoteRequest = staffRoute({
 export const listOpenComputeQuoteRequests = staffRoute({
   name: 'listOpenComputeQuoteRequests', method: 'GET', path: '/compute-quote-requests/open', access: READING,
   response: ca.listOpenComputeQuoteRequests.response,
+});
+// ENG-692 (D-20): a Data Silo workload group of its own for an organisation in a shared cell, or back to its plan's.
+export const setOrganisationDataSiloOwnGroup = staffRoute({
+  name: 'setOrganisationDataSiloOwnGroup', method: 'POST', path: '/organisations/:organisationId/data-silo/own-group', access: 'contracts.manage',
+  params: organisation, body: setDataSiloOwnGroup.body, response: setDataSiloOwnGroup.response,
 });
 // A sovereign customer's entitlement terms, in the sovereign cell's portal only (D204): entered by
 // one cleared operator from the commercial contract by its reference, decided by another.
@@ -713,6 +719,7 @@ export const STAFF_ROUTES: readonly StaffRoute[] = [
   recordOrganisationManualPayment,
   setOrganisationStorageAllowance, readOrganisationStorageAllowances, answerOrganisationStorageQuoteRequest, listOpenStorageQuoteRequests,
   setOrganisationComputeAllowance, readOrganisationComputeAllowances, answerOrganisationComputeQuoteRequest, listOpenComputeQuoteRequests,
+  setOrganisationDataSiloOwnGroup,
   listOperators, addOperator, changeOperator, reviewOperator, setOperatorStatus,
   addSiloOAuthClient,
   registerFleetRelease, readFleetRelease, signFleetBundle, countersignFleetBundle, requestFleetPromotion, readFleetPromotion,

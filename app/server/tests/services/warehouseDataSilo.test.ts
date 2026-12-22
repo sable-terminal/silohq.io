@@ -126,6 +126,7 @@ describe('a Warehouse kept in a Data Silo (ENG-670)', { skip: reachable ? false 
     if (warehouse !== undefined) {
       await doris.run({ text: `drop user if exists '${warehouse.dataset}'@'%'`, values: [] }).catch(() => undefined);
       await doris.run({ text: `drop workload group if exists ${warehouse.dataset} for default_compute_group`, values: [] }).catch(() => undefined);
+      await doris.run({ text: 'drop workload group if exists ds_plan_pilot for default_compute_group', values: [] }).catch(() => undefined);
     }
     await doris?.close();
     await wb?.close();
@@ -157,14 +158,15 @@ describe('a Warehouse kept in a Data Silo (ENG-670)', { skip: reachable ? false 
     // Every table is kept in the organisation's own vault, named for it.
     const text = String(Object.values((await engine(`show create table \`${warehouse.dataset}\`.\`order\``))[0]!)[1]);
     assert.equal(vaultOf(text), warehouse.dataset);
-    // The organisation's own engine user (ENG-676): its own database and vault, the cell's compute group, its own workload group.
+    // The organisation's own engine user (ENG-676): its own database and vault, the cell's compute group, and its workload
+    // group, recorded: in this shared (commercial) cell its plan's, a pilot's with no entitlement (D-20).
     const grants = JSON.stringify(await engine(`show grants for '${warehouse.dataset}'@'%'`));
     assert.match(grants, new RegExp(`${warehouse.dataset}`));
     assert.doesNotMatch(grants, /silo_test_vault|silo_test_other_vault/, 'no other vault');
     const property = await engine(`show property for '${warehouse.dataset}' like 'default_workload_group'`);
-    assert.equal(property[0]?.['Value'], warehouse.dataset);
-    const { rows: project } = await sql('select data_silo_database, data_silo_vault, gcp_project_id from siloes.warehouse_projects where id = $1', [warehouse.id]);
-    assert.deepEqual(project[0], { data_silo_database: warehouse.dataset, data_silo_vault: warehouse.dataset, gcp_project_id: null });
+    assert.equal(property[0]?.['Value'], 'ds_plan_pilot');
+    const { rows: project } = await sql('select data_silo_database, data_silo_vault, data_silo_group, gcp_project_id from siloes.warehouse_projects where id = $1', [warehouse.id]);
+    assert.deepEqual(project[0], { data_silo_database: warehouse.dataset, data_silo_vault: warehouse.dataset, data_silo_group: 'ds_plan_pilot', gcp_project_id: null });
     const rows = await orderRows();
     assert.equal(rows.length, 10);
     assert.deepEqual(rows.slice(0, 2).map((r) => [r['customer'], r['status'], r['amount_text']]), [['customer 1', 'open', '10.000000000'], ['customer 2', 'open', '20.000000000']]);

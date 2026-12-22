@@ -72,7 +72,7 @@ describe('the Data Silo\'s SQL page in a browser (ENG-687)', { skip: skip || (re
       endpoint: 'http://s3:8333', region: 'us-east-1', bucket: BUCKET, path: `web/${database}`, provider: 'S3', pathStyle: true, accessKey: 'local', secretKey: 'local',
     }));
     await engine.admin.run(createDatabase({ database }, database));
-    await ensureOrganisationAccess(engine, { database, vault: database }, { cpuPercent: 50, memoryPercent: 50 });
+    await ensureOrganisationAccess(engine, { database, vault: database }, database);
     const silo = uuidv7();
     await sql('update iam.organisations set storage_enabled = true where id = $1', [cell.org]);
     await sql(`insert into siloes.siloes (id, organisation_id, kind, name, purpose, retention_days, location, status, store_ref, created_by)

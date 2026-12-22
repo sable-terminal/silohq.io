@@ -25,6 +25,8 @@ export interface WarehouseProject {
   dataSiloDatabase: string | null;
   /** The storage vault the Data Silo database keeps its tables in: a name, never a credential. */
   dataSiloVault: string | null;
+  dataSiloGroup: string | null;
+  dataSiloOwnGroup: boolean;
   /** Last completed provisioning step. */
   provisioningStep:
     | 'none'
@@ -65,6 +67,8 @@ export interface NewWarehouseProject {
   kmsKeyRef?: string | null;
   dataSiloDatabase?: string | null;
   dataSiloVault?: string | null;
+  dataSiloGroup?: string | null;
+  dataSiloOwnGroup?: boolean;
   provisioningStep?:
     | 'none'
     | 'project_created'
@@ -91,6 +95,8 @@ export type WarehouseProjectChanges = Partial<Pick<WarehouseProject,
   'gcpProjectId'
   | 'dataset'
   | 'kmsKeyRef'
+  | 'dataSiloGroup'
+  | 'dataSiloOwnGroup'
   | 'provisioningStep'
   | 'servicePrincipalId'
   | 'status'
@@ -115,6 +121,8 @@ export const warehouseProjectTable: TableSpec<WarehouseProject> = {
     kmsKeyRef: '"kms_key_ref"',
     dataSiloDatabase: '"data_silo_database"',
     dataSiloVault: '"data_silo_vault"',
+    dataSiloGroup: '"data_silo_group"',
+    dataSiloOwnGroup: '"data_silo_own_group"',
     provisioningStep: '"provisioning_step"',
     servicePrincipalId: '"service_principal_id"',
     status: '"status"',
@@ -138,6 +146,8 @@ export const warehouseProjectTable: TableSpec<WarehouseProject> = {
     '"kms_key_ref" as "kmsKeyRef"',
     '"data_silo_database" as "dataSiloDatabase"',
     '"data_silo_vault" as "dataSiloVault"',
+    '"data_silo_group" as "dataSiloGroup"',
+    '"data_silo_own_group" as "dataSiloOwnGroup"',
     '"provisioning_step" as "provisioningStep"',
     '"service_principal_id" as "servicePrincipalId"',
     '"status"',

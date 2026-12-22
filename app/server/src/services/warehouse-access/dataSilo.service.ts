@@ -381,6 +381,9 @@ export async function revokeAccess(deps: AccessDeps, ctx: Context, databaseId: s
 
 // ----------------------------------------------------------------------------- engine users and roles
 
+/** The workload group the organisation's Data Silo runs in: as recorded (D-20), or its own where none is recorded yet. */
+export const groupOfProject = (project: Pick<WarehouseProject, 'dataSiloGroup' | 'dataSiloDatabase'>): string => project.dataSiloGroup ?? project.dataSiloDatabase!;
+
 /** The person's engine user, made the first time they need it: the cell's compute group, the organisation's workload group. */
 export async function ensurePersonUser(deps: AccessDeps, ctx: Context, project: WarehouseProject, membershipId: string): Promise<string> {
   const user = personUserOf(membershipId);
@@ -394,9 +397,9 @@ export async function ensurePersonUser(deps: AccessDeps, ctx: Context, project: 
   await engine.admin.run(bindPersonBounds(user));
   await engine.admin.run(setUserPassword(user, engine.passwordOf(user)));
   await engine.admin.run(grantComputeGroup(user, engine.computeGroup));
-  // The organisation's share of compute: its workload group is named as its Warehouse database (ENG-676).
-  await engine.admin.run(grantWorkloadGroup(user, project.dataSiloDatabase!));
-  await engine.admin.run(setDefaultWorkloadGroup(user, project.dataSiloDatabase!));
+  // The organisation's share of compute: its workload group (ENG-676; D-20: its own, or its plan's in a shared cell).
+  await engine.admin.run(grantWorkloadGroup(user, groupOfProject(project)));
+  await engine.admin.run(setDefaultWorkloadGroup(user, groupOfProject(project)));
   await inTransaction(pool, ctx.request, (db) => dataSiloEngineUserRepo.record(db, { organisationId: ctx.request.organisationId!, membershipId, engineUser: user }));
   return user;
 }
@@ -651,7 +654,7 @@ async function runJob(deps: AccessDeps, run: JobRun) {
   }
   if (writable !== undefined && viewsBefore !== undefined && end.status === 'succeeded') {
     const removed = await removeViewsReadingElsewhere(deps, writable, viewsBefore);
-    await holdRefreshesToOrganisation(deps, writable, project!.dataSiloDatabase!);
+    await holdRefreshesToOrganisation(deps, writable, groupOfProject(project!));
     if (removed !== undefined) {
       const what = removed === 'materialized_view' ? 'materialised view' : 'view';
       return finish(deps, ctx, statement, {
@@ -704,7 +707,7 @@ export function refreshGroupOf(properties: string): string | undefined {
 // names one, outside the organisation's share of compute (ENG-676). A person may name the engine's own group, or none,
 // though their own use of it is taken away. After any statement that makes or changes one, every materialised view in the
 // databases the person writes is held to the organisation's group.
-async function holdRefreshesToOrganisation(deps: AccessDeps, databases: readonly string[], group: string): Promise<void> {
+export async function holdRefreshesToOrganisation(deps: AccessDeps, databases: readonly string[], group: string): Promise<void> {
   const engine = dataSiloOf(deps);
   for (const v of (await viewsIn(deps, databases)).values()) {
     if (v.kind === 'materialized_view' && v.group !== group) await engine.admin.run(setMaterializedViewWorkloadGroup(v.database, v.name, group));

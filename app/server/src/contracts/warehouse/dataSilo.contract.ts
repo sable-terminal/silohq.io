@@ -432,3 +432,17 @@ export const downloadDataSiloExport = defineContract({
     content: z.base64(),
   }),
 });
+
+// ----------------------------------------------------------------------------- workload groups (ENG-692, D-20)
+
+/**
+ * Silo staff give an organisation in a shared cell a Data Silo workload group of its own, or take it away (Tommy,
+ * 22 December 2026, D-20): otherwise it shares its plan's (Pilot, Business or Enterprise). Applied at once; refused where
+ * the engine holds as many groups as it may, or where the cell is not shared (each already has its own).
+ */
+export const setDataSiloOwnGroup = defineContract({
+  service: 'warehouse-access', name: 'setDataSiloOwnGroup', method: 'POST', path: '/v1/data-silo/own-group',
+  callers: ['admin-portal'], context: 'organisation', idempotency: 'none',
+  body: z.strictObject({ own: z.boolean(), reason: z.string().trim().min(1).max(500) }),
+  response: z.object({ group: z.string(), own: z.boolean() }),
+});
