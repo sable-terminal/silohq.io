@@ -244,12 +244,14 @@ function stageOf(stops: readonly OrbStop[]): number {
   return at[at.length - 1]!.stage;
 }
 
-export function Orb({ stops, stage, placement = 'right', className }: {
+export function Orb({ stops, stage, placement = 'right', size = 1, className }: {
   stops?: readonly OrbStop[] | undefined;
   /** A fixed stage, for an orb that does not follow the scroll. */
   stage?: number | undefined;
   /** Where it sits: to the right of the words, or in the middle behind them. */
   placement?: 'right' | 'centre';
+  /** Its size against the height it is drawn in (1 on the home page; smaller beside an inner page's opening). */
+  size?: number;
   className?: string | undefined;
 }) {
   const host = useRef<HTMLDivElement>(null);
@@ -309,10 +311,37 @@ export function Orb({ stops, stage, placement = 'right', className }: {
       // To the right of the words on a wide screen; behind them, in the middle, on a narrow one.
       const halfWidth = Math.tan((camera.fov * Math.PI) / 360) * camera.position.z * camera.aspect;
       const right = placement === 'right' && camera.aspect > 1.05;
-      orb.position.x = right ? Math.min(halfWidth * 0.6, 2.8) : 0;
-      orb.scale.setScalar(right ? 1 : camera.aspect < 0.8 ? 0.82 : 0.95);
-      glow.uniforms['uOpacity']!.value = right ? 0.6 : 0.32;
-      ink.uniforms['uOpacity']!.value = right ? 0.5 : 0.24;
+      const scale = (right ? 1 : camera.aspect < 0.8 ? 0.82 : 0.95) * size;
+      // On the right, its edge sits exactly on the right edge of the page's words (the container's, as the header's
+      // button does): the container's edge found from the page's own measures, then the sphere's outline as the camera
+      // sees it set against it.
+      let x = 0;
+      if (right) {
+        const root = getComputedStyle(document.documentElement);
+        const max = parseFloat(root.getPropertyValue('--max')) || 1320;
+        const gutter = parseFloat(root.getPropertyValue('--gutter')) || 40;
+        const page = document.documentElement.clientWidth;
+        const edge = (page + Math.min(max, page)) / 2 - gutter - element.getBoundingClientRect().left;
+        const target = ((edge / Math.max(1, width)) * 2 - 1) * halfWidth;
+        // Off to the side, a sphere seen through a camera stretches outward, so its right edge is found as the camera
+        // sees it (the direction to its centre turned by its apparent radius) and the centre moved until that edge
+        // meets the line.
+        const d = camera.position.z;
+        const radius = RADIUS * scale;
+        const edgeOf = (cx: number) => d * Math.tan(Math.atan(cx / d) + Math.asin(radius / Math.hypot(cx, d)));
+        let lo = target - 3 * radius;
+        let hi = target;
+        for (let i = 0; i < 40; i += 1) {
+          const mid = (lo + hi) / 2;
+          if (edgeOf(mid) > target) hi = mid; else lo = mid;
+        }
+        x = lo;
+      }
+      orb.position.x = x;
+      orb.scale.setScalar(scale);
+      // Behind the words (a narrow screen) it is fainter, so they read clearly over it.
+      glow.uniforms['uOpacity']!.value = right ? 0.6 : 0.22;
+      ink.uniforms['uOpacity']!.value = right ? 0.5 : 0.14;
     };
     place();
     const observer = new ResizeObserver(place);
@@ -379,7 +408,7 @@ export function Orb({ stops, stage, placement = 'right', className }: {
       renderer.dispose();
       renderer.domElement.remove();
     };
-  }, [stops, stage, placement]);
+  }, [stops, stage, placement, size]);
 
   return <div ref={host} className={[styles.orb, className].filter(Boolean).join(' ')} aria-hidden="true" />;
 }

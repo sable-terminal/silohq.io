@@ -1,6 +1,6 @@
 // The solution page (ENG-704, ENG-705; Tommy's copy, 22 December 2026): the platform in four parts (Connect, C.H.A.O.S.,
-// Application and the platform's capabilities), each a numbered chapter whose points open in place, ink and white in
-// turn. The orb at the top is the solution's: settled into order.
+// Application and the platform's capabilities), each a numbered chapter: its title and description on the left, its
+// points beside them on the right, one open at a time; ink and white in turn. The orb at the top is the solution's: settled into order.
 
 import { Disclosures } from '../../components/disclosures.component.tsx';
 import { Orb } from '../../components/orb.component.tsx';
@@ -77,7 +77,7 @@ export function Solution() {
   return (
     <main id="main">
       <section className={[p.hero, p.heroShort].join(' ')} aria-labelledby="solution-title">
-        <Orb stage={2} />
+        <Orb stage={2} size={0.85} />
         <div className={p.container}>
           <div className={p.heroInner}>
             <p className={p.eyebrow}>The solution</p>
@@ -91,9 +91,11 @@ export function Solution() {
         <section key={part.id} id={part.id} className={[i % 2 === 1 ? 'light' : '', p.chapter].join(' ')} aria-labelledby={`${part.id}-title`}>
           <div className={p.container}>
             <p className={p.chapterHead}><b>{String(i + 1).padStart(2, '0')}</b><span>{part.label}</span></p>
-            <h2 id={`${part.id}-title`} className={p.title}>{part.title}</h2>
             <div className={p.split}>
-              <div className={p.body}><p>{part.lead}</p></div>
+              <div>
+                <h2 id={`${part.id}-title`} className={p.title}>{part.title}</h2>
+                <div className={p.body}><p>{part.lead}</p></div>
+              </div>
               <Disclosures items={part.items} />
             </div>
           </div>

@@ -32,8 +32,19 @@
   width: 100%;
 }
 
+/* An inner page's opening: as tall as its words need, with room for the orb, so the first chapter follows at the same
+   distance as one chapter follows another, not after a screen of nothing. */
 .heroShort {
-  min-height: 82svh;
+  min-height: 0;
+  padding: calc(var(--header) + 112px) 0 24px;
+}
+
+.heroShort .heroInner {
+  max-width: 680px;
+  min-height: 420px;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
 }
 
 .heroInner {
@@ -180,17 +191,21 @@
   font-weight: 600;
 }
 
-/* The title across the top, then the lead on the left and the points that open on the right (the solution page). */
+/* The title and its description on the left, the points that open on the right, both starting on the same line (the
+   solution page). */
 .split {
-  margin-top: 64px;
   display: grid;
-  grid-template-columns: minmax(0, 5fr) minmax(0, 6fr);
-  gap: 80px;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: 96px;
   align-items: start;
 }
 
+.split .title {
+  font-size: clamp(38px, 4vw, 62px);
+}
+
 .split .body {
-  margin-top: 0;
+  margin-top: 36px;
 }
 
 @media (max-width: 960px) {
@@ -204,7 +219,7 @@
 
   .split {
     grid-template-columns: 1fr;
-    gap: 8px;
+    gap: 48px;
   }
 }
 
@@ -288,5 +303,5 @@
 
 /* An inner page's longer opening line. */
 .displayLong {
-  font-size: clamp(48px, 6.4vw, 104px);
+  font-size: clamp(46px, 5.8vw, 92px);
 }

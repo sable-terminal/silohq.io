@@ -10,6 +10,8 @@ const config: NextConfig = {
   // Hosted on Cloud Run as one self-contained server (website/client/Dockerfile).
   output: 'standalone',
   poweredByHeader: false,
+  // No development badge in the corner: it is not part of the site and was taken for part of it.
+  devIndicators: false,
   // Type checking is `npm run typecheck` (TypeScript 7, as the app's), not the build's.
   typescript: { ignoreBuildErrors: true },
   turbopack: { root: import.meta.dirname },

@@ -14,6 +14,8 @@
 }
 
 .inner {
+  position: relative;
+  z-index: 2;
   max-width: var(--max);
   height: var(--header);
   margin: 0 auto;
@@ -82,47 +84,111 @@
   background: var(--violet-deep);
 }
 
+/* The menu's button: a plus that turns a quarter-turn and an eighth into a cross. */
 .menuButton {
   display: none;
-  width: 44px;
-  height: 44px;
+  width: 48px;
+  height: 48px;
+  margin-right: -12px;
   border: 0;
   background: transparent;
   cursor: pointer;
 }
 
-.bars {
-  display: grid;
-  gap: 6px;
+.plus {
+  position: relative;
+  display: block;
   width: 22px;
+  height: 22px;
   margin: 0 auto;
+  transition: transform 360ms cubic-bezier(0.2, 0.7, 0.2, 1);
 }
 
-.bars span {
-  height: 1.5px;
+.plus::before,
+.plus::after {
+  content: "";
+  position: absolute;
+  left: 0;
+  top: 10px;
+  width: 22px;
+  height: 2px;
+  border-radius: 1px;
   background: var(--text);
-  transition: transform 200ms ease;
 }
 
-.barsOpen span:first-child {
-  transform: translateY(3.75px) rotate(45deg);
+.plus::after {
+  transform: rotate(90deg);
 }
 
-.barsOpen span:last-child {
-  transform: translateY(-3.75px) rotate(-45deg);
+.isOpen .plus {
+  transform: rotate(135deg);
 }
 
+/* The whole screen black, the pages coming in one after another. */
 .menu {
+  position: fixed;
+  inset: 0;
+  z-index: 1;
+  display: flex;
+  align-items: flex-start;
+  padding: calc(var(--header) + 40px) var(--gutter) 40px;
+  background: #000000;
+  opacity: 0;
+  visibility: hidden;
+  transition: opacity 260ms ease, visibility 0s linear 260ms;
+}
+
+.isOpen .menu {
+  opacity: 1;
+  visibility: visible;
+  transition: opacity 260ms ease, visibility 0s;
+}
+
+.menuList {
   display: grid;
-  padding: 8px var(--gutter) 28px;
-  border-top: 1px solid var(--line);
+  width: 100%;
+}
+
+.menuList li {
+  opacity: 0;
+  transform: translateY(18px);
+  transition: opacity 200ms ease, transform 200ms ease;
+}
+
+.isOpen .menuList li {
+  opacity: 1;
+  transform: none;
+  transition: opacity 420ms ease calc(120ms + var(--i) * 70ms), transform 520ms cubic-bezier(0.2, 0.7, 0.2, 1) calc(120ms + var(--i) * 70ms);
 }
 
 .menuLink {
-  padding: 16px 0;
-  font-size: 26px;
-  font-weight: 600;
-  border-bottom: 1px solid var(--line);
+  display: block;
+  padding: 18px 0;
+  border-bottom: 1px solid rgb(255 255 255 / 14%);
+  color: #ffffff;
+  font-size: clamp(34px, 9vw, 48px);
+  font-weight: 700;
+  letter-spacing: -0.035em;
+  line-height: 1.1;
+}
+
+.menuLink[aria-current="page"] {
+  color: var(--violet-light);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .plus,
+  .menu,
+  .menuList li,
+  .isOpen .menuList li {
+    transition: none;
+  }
+}
+
+@media (min-width: 761px) {
+  .menu {
+    display: none;
+  }
 }
 
 @media (max-width: 760px) {

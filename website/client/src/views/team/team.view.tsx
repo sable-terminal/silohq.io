@@ -1,5 +1,5 @@
-// The team page (ENG-704; Tommy's copy, 22 December 2026): why Silo was founded, and its leadership. The portraits are
-// marked by initials until the founders' photographs are added (`portrait`, a file under public/team).
+// The team page (ENG-704, ENG-707; Tommy's copy, 22 December 2026): why Silo was founded, and its leadership, with the
+// founders' photographs (public/team), each framed on the face and shoulders.
 
 import { Orb } from '../../components/orb.component.tsx';
 import { Talk } from '../../components/talk.component.tsx';
@@ -11,7 +11,7 @@ interface Leader {
   role: string;
   about: readonly string[];
   linkedIn: string;
-  portrait?: string | undefined;
+  portrait: { src: string; width: number; height: number; /** Where the frame sits on the photograph. */ focus: string };
 }
 
 const LEADERS: readonly Leader[] = [
@@ -23,6 +23,7 @@ const LEADERS: readonly Leader[] = [
       'Tom leads Silo’s strategic direction, technology and product development, with a focus on transforming how organisations understand and utilise their data, systems and technology.',
     ],
     linkedIn: 'https://www.linkedin.com/in/tommy-rowe-3a720b338/',
+    portrait: { src: '/team/tom-rowe.jpg', width: 1179, height: 1247, focus: '50% 30%' },
   },
   {
     name: 'Chris Thomson',
@@ -32,16 +33,15 @@ const LEADERS: readonly Leader[] = [
       'Chris leads Silo’s commercial strategy, business operations and strategic partnerships, focusing on delivering meaningful customer outcomes and driving sustainable growth.',
     ],
     linkedIn: 'https://www.linkedin.com/in/chris-thomson-75aa29305/',
+    portrait: { src: '/team/chris-thomson.jpg', width: 1179, height: 1560, focus: '50% 62%' },
   },
 ];
-
-const initials = (name: string) => name.split(' ').map((part) => part[0]).join('');
 
 export function Team() {
   return (
     <main id="main">
       <section className={[p.hero, p.heroShort].join(' ')} aria-labelledby="team-title">
-        <Orb stage={0} />
+        <Orb stage={0} size={0.85} />
         <div className={p.container}>
           <div className={p.heroInner}>
             <p className={p.eyebrow}>Our team</p>
@@ -69,9 +69,8 @@ export function Team() {
             {LEADERS.map((leader) => (
               <article key={leader.name} className={styles.leader}>
                 <div className={styles.portrait}>
-                  {leader.portrait !== undefined
-                    ? <img src={leader.portrait} alt={`${leader.name}, ${leader.role}`} className={styles.photo} />
-                    : <span className={styles.initials} aria-hidden="true">{initials(leader.name)}</span>}
+                  <img src={leader.portrait.src} width={leader.portrait.width} height={leader.portrait.height} alt={leader.name}
+                    loading="lazy" decoding="async" className={styles.photo} style={{ objectPosition: leader.portrait.focus }} />
                 </div>
                 <div className={styles.text}>
                   <h3 className={styles.name}>{leader.name}</h3>

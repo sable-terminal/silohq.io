@@ -126,6 +126,20 @@
   }
 }
 
+/* On a phone the orb sits behind the words, so the words are brighter (on ink) and darker (on white) than on a wide
+   screen, where it sits beside them. */
+@media (max-width: 760px) {
+  :root {
+    --text-muted: #dcdce3;
+    --text-faint: #b0b0bb;
+  }
+
+  .light {
+    --text-muted: #34343c;
+    --text-faint: #4a4a54;
+  }
+}
+
 @media (max-width: 640px) {
   :root {
     --gutter: 20px;
