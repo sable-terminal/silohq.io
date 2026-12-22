@@ -727,6 +727,16 @@ export function setMaterializedViewWorkloadGroup(database: string, name: string,
   return statement(sql`alter materialized view ${ident(database, name)} set (${literal('workload_group')} = ${literal(group)})`);
 }
 
+/**
+ * A shared table as the receiving organisation reads it (ENG-691, D-18): a view Silo makes as the engine's admin, in the
+ * database made for the share, over the sharer's table or view, with only the columns shared (every one where none are
+ * named). The engine checks the reader's rights on the view alone, so they read it and never the sharer's database.
+ */
+export function createShareView(database: string, name: string, source: { database: string; table: string }, columns: readonly string[] | null): DorisStatement {
+  const picked = columns === null ? sql`*` : sql.join(columns.map((c) => sql`${ident(c)}`), sql`, `);
+  return statement(sql`create view ${ident(database, name)} as select ${picked} from ${ident(source.database, source.table)}`);
+}
+
 export function dropOwnView(database: string, name: string): DorisStatement {
   return statement(sql`drop view if exists ${ident(database, name)}`);
 }

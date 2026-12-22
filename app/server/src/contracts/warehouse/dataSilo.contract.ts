@@ -55,6 +55,8 @@ export const dataSiloDatabaseView = z.object({
   createdAt: instant,
   /** The reader's own access: through any of their grants, the highest; null without one. */
   myAccess: dataSiloAccessLevel.nullable(),
+  /** ENG-691 (D-18): a share another organisation made with this one: that organisation's name. Read only. */
+  sharedBy: z.string().nullable(),
 });
 export type DataSiloDatabaseView = z.infer<typeof dataSiloDatabaseView>;
 
@@ -70,6 +72,8 @@ export const dataSiloOverview = z.object({
   canManage: z.boolean(),
   /** Whether the reader may run SQL: access to a database, or data_silo.manage. */
   canQuery: z.boolean(),
+  /** ENG-691 (D-18): whether the reader may share databases with other organisations and accept shares (org.sharing.manage). */
+  canShare: z.boolean(),
   /** Every active database for a manager; for anyone else, those they have access to. */
   databases: z.array(dataSiloDatabaseView),
 });
@@ -555,6 +559,102 @@ export const stopDataSiloStream = defineContract({
   callers: ['gateway'], context: 'organisation', idempotency: 'none',
   params: z.strictObject({ streamId: z.uuid() }),
   response: dataSiloStreamView,
+});
+
+// ----------------------------------------------------------------------------- sharing between organisations (ENG-691, D-18)
+
+/**
+ * Tables of one of the organisation's own databases shared, read only, with another organisation in the same cell
+ * (ENG-691; Tommy, 22 December 2026, D-18). Both sides approve, each with org.sharing.manage held across the
+ * organisation: the sharer offers it and is given a code once, to send to the other organisation, whose super admin
+ * accepts it within seven days and names the database it becomes there. The receiver gives its own people read access
+ * to it; they read only what was shared, and may copy it into their own databases (a copy stays after the share ends).
+ * Either side ends it at any time, and access ends at once. Only the organisation's own databases are shared, never the
+ * Warehouse's, and a share received cannot be shared on.
+ */
+export const SHARE_STATUSES = ['offered', 'expired', 'active', 'ended'] as const;
+const shareName = z.string().regex(/^[a-z][a-z0-9_]{0,39}$/, 'a lower-case letter, then lower-case letters, digits and underscores (at most 40)');
+const sharedObject = z.strictObject({
+  table: z.string().min(1).max(64),
+  /** The columns shared; every one where left out. */
+  columns: z.array(z.string().min(1).max(64)).min(1).max(500).optional(),
+});
+
+export const dataSiloShareView = z.object({
+  id: z.uuid(),
+  databaseId: z.uuid(),
+  name: z.string(),
+  description: z.string().nullable(),
+  objects: z.array(z.object({ table: z.string(), columns: z.array(z.string()).nullable() })),
+  /** expired: offered, and not accepted within its seven days. */
+  status: z.enum(SHARE_STATUSES),
+  offeredAt: z.string(),
+  offerExpiresAt: z.string(),
+  /** The organisation that accepted it, by its name then. */
+  receivingOrganisation: z.string().nullable(),
+  acceptedAt: z.string().nullable(),
+  endedReason: z.enum(['withdrawn', 'ended_by_receiver', 'database_dropped']).nullable(),
+  endedAt: z.string().nullable(),
+});
+export type DataSiloShareView = z.infer<typeof dataSiloShareView>;
+
+export const offerDataSiloShare = defineContract({
+  service: 'warehouse-access', name: 'offerDataSiloShare', method: 'POST', path: '/v1/data-silo/shares',
+  callers: ['gateway'], context: 'organisation', idempotency: 'none',
+  timeoutMs: 60_000,
+  body: z.strictObject({
+    databaseId: z.uuid(),
+    name: shareName,
+    description: z.string().max(500).optional(),
+    objects: z.array(sharedObject).min(1).max(100),
+  }),
+  /** The code is given here once: Silo keeps only its hash. */
+  response: z.object({ share: dataSiloShareView, code: z.string() }),
+  status: 201,
+});
+
+export const listDataSiloShares = defineContract({
+  service: 'warehouse-access', name: 'listDataSiloShares', method: 'GET', path: '/v1/data-silo/shares',
+  callers: ['gateway'], context: 'organisation', idempotency: 'none',
+  query: z.strictObject({ limit: z.coerce.number().int().min(1).max(200).optional() }),
+  response: z.object({ shares: z.array(dataSiloShareView), canShare: z.boolean() }),
+});
+
+export const withdrawDataSiloShare = defineContract({
+  service: 'warehouse-access', name: 'withdrawDataSiloShare', method: 'POST', path: '/v1/data-silo/shares/:shareId/withdraw',
+  callers: ['gateway'], context: 'organisation', idempotency: 'none',
+  timeoutMs: 60_000,
+  params: z.strictObject({ shareId: z.uuid() }),
+  response: dataSiloShareView,
+});
+
+const offerCode = z.string().regex(/^[A-Za-z0-9_-]{32}$/, 'the 32 characters of the code you were sent');
+export const shareOfferView = z.object({
+  /** The organisation offering it, by its name. */
+  from: z.string(),
+  name: z.string(),
+  description: z.string().nullable(),
+  objects: z.array(z.object({ table: z.string(), columns: z.array(z.string()).nullable() })),
+  offerExpiresAt: z.string(),
+});
+export type ShareOfferView = z.infer<typeof shareOfferView>;
+
+/** A code's offer, read before it is accepted. POST, so the code is never in an address. */
+export const readDataSiloShareOffer = defineContract({
+  service: 'warehouse-access', name: 'readDataSiloShareOffer', method: 'POST', path: '/v1/data-silo/share-offers/read',
+  callers: ['gateway'], context: 'organisation', idempotency: 'none',
+  body: z.strictObject({ code: offerCode }),
+  response: shareOfferView,
+});
+
+export const acceptDataSiloShare = defineContract({
+  service: 'warehouse-access', name: 'acceptDataSiloShare', method: 'POST', path: '/v1/data-silo/share-offers/accept',
+  callers: ['gateway'], context: 'organisation', idempotency: 'none',
+  timeoutMs: 60_000,
+  body: z.strictObject({ code: offerCode, name: shareName, description: z.string().max(500).optional() }),
+  /** The database the share is in this organisation. */
+  response: dataSiloDatabaseView,
+  status: 201,
 });
 
 // ----------------------------------------------------------------------------- exports (ENG-703)

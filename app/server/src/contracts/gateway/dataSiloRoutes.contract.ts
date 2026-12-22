@@ -199,6 +199,39 @@ export const stopDataSiloStreamRoute = definePublicRoute({
   call: (input) => ({ params: input.params }), reply: forward,
 });
 
+const SHARE_DECIDES = 'warehouse-access decides: sharing with other organisations, offering, accepting and withdrawing, needs org.sharing.manage held '
+  + 'across the organisation; data_silo.manage sees the organisation\'s shares (ENG-691, D-18)';
+
+export const offerDataSiloShareRoute = definePublicRoute({
+  name: 'offerDataSiloShare', method: 'POST', path: '/data-silo/shares', session: 'complete', decidedByService: SHARE_DECIDES,
+  body: d.offerDataSiloShare.body, response: d.offerDataSiloShare.response, status: 201, forwards: d.offerDataSiloShare,
+  call: (input) => ({ body: input.body }), reply: forward,
+});
+
+export const listDataSiloSharesRoute = definePublicRoute({
+  name: 'listDataSiloShares', method: 'GET', path: '/data-silo/shares', session: 'complete', decidedByService: SHARE_DECIDES,
+  query: d.listDataSiloShares.query, response: d.listDataSiloShares.response, forwards: d.listDataSiloShares,
+  call: (input) => ({ query: input.query }), reply: forward,
+});
+
+export const withdrawDataSiloShareRoute = definePublicRoute({
+  name: 'withdrawDataSiloShare', method: 'POST', path: '/data-silo/shares/:shareId/withdraw', session: 'complete', decidedByService: SHARE_DECIDES,
+  params: d.withdrawDataSiloShare.params, response: d.withdrawDataSiloShare.response, forwards: d.withdrawDataSiloShare,
+  call: (input) => ({ params: input.params }), reply: forward,
+});
+
+export const readDataSiloShareOfferRoute = definePublicRoute({
+  name: 'readDataSiloShareOffer', method: 'POST', path: '/data-silo/share-offers/read', session: 'complete', decidedByService: SHARE_DECIDES, reads: true,
+  body: d.readDataSiloShareOffer.body, response: d.readDataSiloShareOffer.response, forwards: d.readDataSiloShareOffer,
+  call: (input) => ({ body: input.body }), reply: forward,
+});
+
+export const acceptDataSiloShareRoute = definePublicRoute({
+  name: 'acceptDataSiloShare', method: 'POST', path: '/data-silo/share-offers/accept', session: 'complete', decidedByService: SHARE_DECIDES,
+  body: d.acceptDataSiloShare.body, response: d.acceptDataSiloShare.response, status: 201, forwards: d.acceptDataSiloShare,
+  call: (input) => ({ body: input.body }), reply: forward,
+});
+
 export const DATA_SILO_ROUTES = [
   readDataSiloRoute, createDataSiloDatabaseRoute, readDataSiloDatabaseRoute, dropDataSiloDatabaseRoute, grantDataSiloAccessRoute, revokeDataSiloAccessRoute,
   runDataSiloStatementRoute, listDataSiloStatementsRoute, readDataSiloStatementRoute, cancelDataSiloStatementRoute,
@@ -207,4 +240,5 @@ export const DATA_SILO_ROUTES = [
   createDataSiloFunctionRoute, removeDataSiloFunctionRoute,
   previewDataSiloStreamRoute, createDataSiloStreamRoute, listDataSiloStreamsRoute, readDataSiloStreamRoute, pauseDataSiloStreamRoute,
   resumeDataSiloStreamRoute, stopDataSiloStreamRoute,
+  offerDataSiloShareRoute, listDataSiloSharesRoute, withdrawDataSiloShareRoute, readDataSiloShareOfferRoute, acceptDataSiloShareRoute,
 ] as const;

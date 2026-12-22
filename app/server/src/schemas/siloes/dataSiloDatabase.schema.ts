@@ -23,6 +23,8 @@ const columns = {
   droppedBy: column.uuid().nullable(),
   droppedAt: column.timestamptz().nullable(),
   updatedAt: column.timestamptz(),
+  sharedFrom: column.uuid().nullable(),
+  sharedBy: column.text({ maxChars: 200 }).nullable(),
 };
 
 /** A row as the database returns it. */
@@ -42,6 +44,8 @@ export const newDataSiloDatabaseSchema = z.strictObject({
   droppedBy: columns.droppedBy.exactOptional(),
   droppedAt: columns.droppedAt.exactOptional(),
   updatedAt: columns.updatedAt.exactOptional(),
+  sharedFrom: columns.sharedFrom.exactOptional(),
+  sharedBy: columns.sharedBy.exactOptional(),
 }) satisfies z.ZodType<NewDataSiloDatabase>;
 
 /** What a service may change. Unknown properties are refused. */

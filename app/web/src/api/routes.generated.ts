@@ -47,6 +47,7 @@ export const ROUTES = {
   abandonAppBranch: { method: 'POST', path: '/api/v1/studio/apps/:appId/branches/:branchId/abandon', keyed: false, session: 'complete', access: 'own', writes: true },
   abandonOntologyBranch: { method: 'POST', path: '/api/v1/ontology/branches/:branchId/abandon', keyed: false, session: 'complete', access: { permission: 'ontology.branch' }, writes: true },
   abandonUseCase: { method: 'POST', path: '/api/v1/fde/use-cases/:useCaseId/abandonment', keyed: false, session: 'complete', access: 'service', writes: true },
+  acceptDataSiloShare: { method: 'POST', path: '/api/v1/data-silo/share-offers/accept', keyed: false, session: 'complete', access: 'service', writes: true, timeoutMs: 60000 },
   acceptFdeProposalGroup: { method: 'POST', path: '/api/v1/fde/engagements/:engagementId/group-acceptances', keyed: false, session: 'complete', access: 'service', writes: true },
   acceptHandover: { method: 'POST', path: '/api/v1/fde/engagements/:engagementId/handover', keyed: false, session: 'complete', access: { permission: 'fde.engage' }, writes: true },
   acceptInvitation: { method: 'POST', path: '/api/v1/invitations/accept', keyed: false, session: 'none', access: 'open', writes: false },
@@ -438,6 +439,7 @@ export const ROUTES = {
   listCronShares: { method: 'GET', path: '/api/v1/crons/:cronId/shares', keyed: false, session: 'complete', access: 'own', writes: false },
   listDataSiloExports: { method: 'GET', path: '/api/v1/data-silo/exports', keyed: false, session: 'complete', access: 'own', writes: false },
   listDataSiloLoads: { method: 'GET', path: '/api/v1/data-silo/loads', keyed: false, session: 'complete', access: 'own', writes: false },
+  listDataSiloShares: { method: 'GET', path: '/api/v1/data-silo/shares', keyed: false, session: 'complete', access: 'service', writes: false },
   listDataSiloStatements: { method: 'GET', path: '/api/v1/data-silo/statements', keyed: false, session: 'complete', access: 'own', writes: false },
   listDataSiloStreams: { method: 'GET', path: '/api/v1/data-silo/streams', keyed: false, session: 'complete', access: 'service', writes: false },
   listDeclassifications: { method: 'GET', path: '/api/v1/governance/declassifications', keyed: false, session: 'complete', access: 'service', writes: false },
@@ -603,6 +605,7 @@ export const ROUTES = {
   nameFdeEngagementOwner: { method: 'PUT', path: '/api/v1/fde/engagements/:engagementId/owner', keyed: false, session: 'complete', access: { permission: 'fde.engage' }, writes: true },
   narrateResult: { method: 'POST', path: '/api/v1/results/:queryId/narratives', keyed: false, session: 'complete', access: 'own', writes: false, timeoutMs: 180000 },
   observeSimulationLeadTimes: { method: 'POST', path: '/api/v1/simulation/edges/:edgeId/observations', keyed: false, session: 'complete', access: { permission: 'graph.propose' }, writes: true },
+  offerDataSiloShare: { method: 'POST', path: '/api/v1/data-silo/shares', keyed: false, session: 'complete', access: 'service', writes: true, timeoutMs: 60000 },
   openApp: { method: 'GET', path: '/api/v1/studio/apps/:appId/open', keyed: false, session: 'complete', access: 'own', writes: false },
   openAppBranch: { method: 'POST', path: '/api/v1/studio/apps/:appId/branches', keyed: false, session: 'complete', access: 'own', writes: true },
   openBillingPortal: { method: 'POST', path: '/api/v1/billing/portal', keyed: false, session: 'complete', access: { permission: 'billing.manage' }, writes: true },
@@ -691,6 +694,7 @@ export const ROUTES = {
   readDataSiloDatabase: { method: 'GET', path: '/api/v1/data-silo/databases/:databaseId', keyed: false, session: 'complete', access: 'service', writes: false },
   readDataSiloExport: { method: 'GET', path: '/api/v1/data-silo/exports/:exportId', keyed: false, session: 'complete', access: 'own', writes: false },
   readDataSiloLoad: { method: 'GET', path: '/api/v1/data-silo/loads/:loadId', keyed: false, session: 'complete', access: 'own', writes: false },
+  readDataSiloShareOffer: { method: 'POST', path: '/api/v1/data-silo/share-offers/read', keyed: false, session: 'complete', access: 'service', writes: false },
   readDataSiloStatement: { method: 'GET', path: '/api/v1/data-silo/statements/:statementId', keyed: false, session: 'complete', access: 'own', writes: false },
   readDataSiloStream: { method: 'GET', path: '/api/v1/data-silo/streams/:streamId', keyed: false, session: 'complete', access: 'service', writes: false },
   readDeclassification: { method: 'GET', path: '/api/v1/governance/declassifications/:declassificationId', keyed: false, session: 'complete', access: 'service', writes: false },
@@ -1098,6 +1102,7 @@ export const ROUTES = {
   withdrawAppPublication: { method: 'POST', path: '/api/v1/studio/apps/:appId/publications/:publicationId/withdraw', keyed: false, session: 'complete', access: 'own', writes: true },
   withdrawBulkLoad: { method: 'POST', path: '/api/v1/actions/bulk-loads/:loadId/withdrawal', keyed: true, session: 'complete', access: { permission: 'mutation.propose' }, writes: true },
   withdrawConnectorShare: { method: 'POST', path: '/api/v1/connect/connectors/:connectorId/share/withdrawal', keyed: false, session: 'complete', access: { permission: 'connection.policy_authority' }, writes: true },
+  withdrawDataSiloShare: { method: 'POST', path: '/api/v1/data-silo/shares/:shareId/withdraw', keyed: false, session: 'complete', access: 'service', writes: true, timeoutMs: 60000 },
   withdrawFdeSystem: { method: 'DELETE', path: '/api/v1/fde/engagements/:engagementId/systems/:systemId', keyed: false, session: 'complete', access: { permission: 'fde.engage' }, writes: true },
   withdrawOntologyProposal: { method: 'POST', path: '/api/v1/ontology/proposals/:proposalId/withdraw', keyed: false, session: 'complete', access: { permission: 'ontology.propose' }, writes: true },
   withdrawTenantMigration: { method: 'POST', path: '/api/v1/tenant-migrations/:migrationId/withdraw', keyed: false, session: 'complete', access: { permission: 'org.migration.request' }, writes: true },
@@ -1108,6 +1113,7 @@ export interface Routes {
   abandonAppBranch: typeof m35.abandonAppBranch;
   abandonOntologyBranch: typeof m21.abandonOntologyBranch;
   abandonUseCase: typeof m13.abandonUseCase;
+  acceptDataSiloShare: typeof m11.acceptDataSiloShareRoute;
   acceptFdeProposalGroup: typeof m13.acceptFdeProposalGroup;
   acceptHandover: typeof m13.acceptHandover;
   acceptInvitation: typeof m1.acceptInvitation;
@@ -1499,6 +1505,7 @@ export interface Routes {
   listCronShares: typeof m26.listCronShares;
   listDataSiloExports: typeof m11.listDataSiloExportsRoute;
   listDataSiloLoads: typeof m11.listDataSiloLoadsRoute;
+  listDataSiloShares: typeof m11.listDataSiloSharesRoute;
   listDataSiloStatements: typeof m11.listDataSiloStatementsRoute;
   listDataSiloStreams: typeof m11.listDataSiloStreamsRoute;
   listDeclassifications: typeof m15.listDeclassifications;
@@ -1664,6 +1671,7 @@ export interface Routes {
   nameFdeEngagementOwner: typeof m13.nameFdeEngagementOwner;
   narrateResult: typeof m23.narrateResult;
   observeSimulationLeadTimes: typeof m32.observeSimulationLeadTimes;
+  offerDataSiloShare: typeof m11.offerDataSiloShareRoute;
   openApp: typeof m35.openApp;
   openAppBranch: typeof m35.openAppBranch;
   openBillingPortal: typeof m6.openBillingPortal;
@@ -1752,6 +1760,7 @@ export interface Routes {
   readDataSiloDatabase: typeof m11.readDataSiloDatabaseRoute;
   readDataSiloExport: typeof m11.readDataSiloExportRoute;
   readDataSiloLoad: typeof m11.readDataSiloLoadRoute;
+  readDataSiloShareOffer: typeof m11.readDataSiloShareOfferRoute;
   readDataSiloStatement: typeof m11.readDataSiloStatementRoute;
   readDataSiloStream: typeof m11.readDataSiloStreamRoute;
   readDeclassification: typeof m15.readDeclassification;
@@ -2159,6 +2168,7 @@ export interface Routes {
   withdrawAppPublication: typeof m35.withdrawAppPublication;
   withdrawBulkLoad: typeof m2.withdrawBulkLoad;
   withdrawConnectorShare: typeof m9.withdrawConnectorShareRoute;
+  withdrawDataSiloShare: typeof m11.withdrawDataSiloShareRoute;
   withdrawFdeSystem: typeof m13.withdrawFdeSystem;
   withdrawOntologyProposal: typeof m21.withdrawOntologyProposal;
   withdrawTenantMigration: typeof m37.withdrawTenantMigration;

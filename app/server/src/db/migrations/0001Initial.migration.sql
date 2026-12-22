@@ -22310,7 +22310,13 @@ create table siloes.data_silo_databases (
   dropped_by           uuid,
   dropped_at           timestamptz,
   updated_at           timestamptz not null default now(),
+  -- ENG-691 (D-18): a share another organisation in the cell made with this one, accepted here: the share's id there
+  -- (no foreign key: it is the other organisation's) and that organisation's name as it was then. Read only; its tables
+  -- are views Silo made over the sharer's.
+  shared_from          uuid,
+  shared_by            text check (shared_by is null or length(shared_by) <= 200),
   unique (organisation_id, id),
+  check ((shared_from is null) = (shared_by is null)),
   constraint data_silo_databases_project_fkey
     foreign key (organisation_id, warehouse_project_id) references siloes.warehouse_projects (organisation_id, id),
   constraint data_silo_databases_created_by_fkey
@@ -22328,6 +22334,7 @@ create unique index data_silo_databases_engine_name on siloes.data_silo_database
 create unique index data_silo_databases_live_name on siloes.data_silo_databases (organisation_id, name)
   where status = 'active';
 create index data_silo_databases_project on siloes.data_silo_databases (organisation_id, warehouse_project_id);
+create unique index data_silo_databases_shared_from on siloes.data_silo_databases (shared_from) where shared_from is not null;
 create index data_silo_databases_created_by on siloes.data_silo_databases (organisation_id, created_by);
 create index data_silo_databases_dropped_by on siloes.data_silo_databases (organisation_id, dropped_by)
   where dropped_by is not null;
@@ -22335,7 +22342,7 @@ select platform.add_updated_at_trigger('siloes.data_silo_databases');
 select platform.enable_tenant_rls('siloes.data_silo_databases');
 create trigger data_silo_databases_frozen before update on siloes.data_silo_databases
   for each row execute function platform.freeze_columns('id', 'organisation_id', 'warehouse_project_id', 'name', 'engine_name',
-                                                         'created_by', 'created_at');
+                                                         'created_by', 'created_at', 'shared_from', 'shared_by');
 
 grant select, insert, update on siloes.data_silo_databases to silo_app;
 grant select on siloes.data_silo_databases to silo_report;
@@ -22947,6 +22954,136 @@ as $$
 $$;
 revoke all on function siloes.claim_data_silo_streams(timestamptz, integer, integer) from public;
 grant execute on function siloes.claim_data_silo_streams(timestamptz, integer, integer) to silo_app;
+
+-- ===========================================================================
+-- siloes.data_silo_shares
+-- ===========================================================================
+
+-- Tables (or some of their columns) of one of the organisation's own databases shared, read only, with another
+-- organisation in the same cell (ENG-691; Tommy, 22 December 2026, D-18). Both sides approve: the sharer's super admin
+-- offers it and is given a code once, which the receiving organisation's super admin accepts. The receiver then has a
+-- database of its own made for the share: views Silo makes over the sharer's tables, which its own people are given
+-- read access to. Either side ends it at any time, and access ends at once. The other organisation is never read here:
+-- its name is kept as it was when the share was accepted.
+create table siloes.data_silo_shares (
+  id                          uuid primary key,
+  organisation_id             uuid not null references iam.organisations (id),
+  -- The sharer's own database the shared tables are in.
+  database_id                 uuid not null,
+  -- What the share is called when offered; the receiver names its database itself.
+  name                        text not null check (name ~ '^[a-z][a-z0-9_]{0,39}$'),
+  description                 text check (description is null or length(description) <= 500),
+  -- Each table or view shared, and the columns of it, or null for all of them: [{ table, columns }].
+  objects                     jsonb not null check (jsonb_typeof(objects) = 'array' and jsonb_array_length(objects) between 1 and 100
+                                                    and length(objects::text) <= 64000),
+  status                      text not null default 'offered' check (status in ('offered', 'active', 'ended')),
+  -- The offer code's SHA-256 (the code is shown once, to whoever offered it); cleared once it is accepted or ended.
+  code_sha256                 text check (code_sha256 is null or code_sha256 ~ '^[0-9a-f]{64}$'),
+  offer_expires_at            timestamptz not null,
+  offered_by                  uuid not null,
+  offered_at                  timestamptz not null default now(),
+  receiving_organisation_id   uuid references iam.organisations (id),
+  receiving_organisation_name text check (receiving_organisation_name is null or length(receiving_organisation_name) <= 200),
+  -- The receiver's database the share is, and its name in the engine.
+  receiving_database_id       uuid,
+  receiving_engine_name       text check (receiving_engine_name is null or receiving_engine_name ~ '^[a-z][a-z0-9_]{0,63}$'),
+  accepted_at                 timestamptz,
+  -- Which side ended it, and why: withdrawn by the sharer, ended by the receiver, or the sharer's database dropped.
+  ended_reason                text check (ended_reason in ('withdrawn', 'ended_by_receiver', 'database_dropped')),
+  ended_by                    uuid,
+  ended_at                    timestamptz,
+  unique (organisation_id, id),
+  constraint data_silo_shares_database_fkey
+    foreign key (organisation_id, database_id) references siloes.data_silo_databases (organisation_id, id),
+  constraint data_silo_shares_offered_by_fkey
+    foreign key (organisation_id, offered_by) references iam.memberships (organisation_id, id),
+  check (receiving_organisation_id is distinct from organisation_id),
+  check ((status = 'offered') = (code_sha256 is not null)),
+  check ((receiving_organisation_id is null) = (accepted_at is null)),
+  check (status <> 'active' or accepted_at is not null),
+  check ((receiving_organisation_id is null) = (receiving_database_id is null) and (receiving_database_id is null) = (receiving_engine_name is null)),
+  check ((status = 'ended') = (ended_at is not null) and (ended_at is null) = (ended_reason is null))
+);
+comment on table siloes.data_silo_shares is
+  'Tables of the organisation''s own Data Silo databases shared read only with another organisation in the cell, both sides approving (ENG-691, D-18).';
+comment on column siloes.data_silo_shares.ended_by is
+  'The member of the side that ended it (the receiver''s, when it ended it): no foreign key, as it may be another organisation''s.';
+create unique index data_silo_shares_code on siloes.data_silo_shares (code_sha256) where code_sha256 is not null;
+create index data_silo_shares_database on siloes.data_silo_shares (organisation_id, database_id);
+create index data_silo_shares_offered_by on siloes.data_silo_shares (organisation_id, offered_by);
+create index data_silo_shares_received on siloes.data_silo_shares (receiving_organisation_id) where receiving_organisation_id is not null;
+select platform.enable_tenant_rls('siloes.data_silo_shares');
+create trigger data_silo_shares_frozen before update on siloes.data_silo_shares
+  for each row execute function platform.freeze_columns('id', 'organisation_id', 'database_id', 'name', 'objects', 'offered_by', 'offered_at');
+
+grant select, insert, update on siloes.data_silo_shares to silo_app;
+grant select on siloes.data_silo_shares to silo_report;
+
+-- An offer, by its code, for the organisation that would accept it: what it shares and from whom, never what the code
+-- is. Only one still open and not past its expiry, and never the sharer's own.
+create function siloes.data_silo_share_offer(p_code_sha256 text, p_receiving_organisation_id uuid, p_now timestamptz)
+  returns table (organisation_id uuid, id uuid, organisation_name text, name text, description text, objects jsonb,
+                 source_engine_name text, offer_expires_at timestamptz)
+language sql stable security definer
+set search_path = pg_catalog, pg_temp
+as $$
+  select s.organisation_id, s.id, o.name, s.name, s.description, s.objects, d.engine_name, s.offer_expires_at
+    from siloes.data_silo_shares s
+    join iam.organisations o on o.id = s.organisation_id
+    join siloes.data_silo_databases d on d.organisation_id = s.organisation_id and d.id = s.database_id and d.status = 'active'
+   where s.code_sha256 = p_code_sha256 and s.status = 'offered' and s.offer_expires_at > p_now
+     and s.organisation_id <> p_receiving_organisation_id
+$$;
+revoke all on function siloes.data_silo_share_offer(text, uuid, timestamptz) from public;
+grant execute on function siloes.data_silo_share_offer(text, uuid, timestamptz) to silo_app;
+
+-- Accepting an offer, once: the share becomes active, its code gone, naming the organisation that accepted it as it is
+-- now and the database made for it. False where the code was used, withdrawn or past its expiry meanwhile.
+create function siloes.accept_data_silo_share(p_id uuid, p_code_sha256 text, p_receiving_organisation_id uuid,
+                                              p_receiving_database_id uuid, p_receiving_engine_name text, p_now timestamptz)
+  returns boolean
+language plpgsql volatile security definer
+set search_path = pg_catalog, pg_temp
+as $$
+begin
+  update siloes.data_silo_shares s
+     set status = 'active', code_sha256 = null, accepted_at = p_now, receiving_organisation_id = p_receiving_organisation_id,
+         receiving_organisation_name = (select o.name from iam.organisations o where o.id = p_receiving_organisation_id),
+         receiving_database_id = p_receiving_database_id, receiving_engine_name = p_receiving_engine_name
+   where s.id = p_id and s.code_sha256 = p_code_sha256 and s.status = 'offered' and s.offer_expires_at > p_now
+     and s.organisation_id <> p_receiving_organisation_id;
+  return found;
+end
+$$;
+revoke all on function siloes.accept_data_silo_share(uuid, text, uuid, uuid, text, timestamptz) from public;
+grant execute on function siloes.accept_data_silo_share(uuid, text, uuid, uuid, text, timestamptz) to silo_app;
+
+-- A share ended by the side named, from that side: by the receiver, its share; by the sharer, the receiver's database
+-- for it marked dropped, as nothing of it is left. Returns the other organisation, to audit it there too; null where
+-- there was nothing active to end.
+create function siloes.end_data_silo_share(p_id uuid, p_organisation_id uuid, p_side text, p_reason text, p_ended_by uuid, p_now timestamptz)
+  returns uuid
+language plpgsql volatile security definer
+set search_path = pg_catalog, pg_temp
+as $$
+declare
+  v_share siloes.data_silo_shares%rowtype;
+begin
+  select * into v_share from siloes.data_silo_shares s
+   where s.id = p_id and s.status = 'active'
+     and ((p_side = 'sharer' and s.organisation_id = p_organisation_id) or (p_side = 'receiver' and s.receiving_organisation_id = p_organisation_id))
+   for update;
+  if not found then
+    return null;
+  end if;
+  update siloes.data_silo_shares s set status = 'ended', ended_reason = p_reason, ended_by = p_ended_by, ended_at = p_now where s.id = p_id;
+  update siloes.data_silo_databases d set status = 'dropped', dropped_at = p_now
+   where d.organisation_id = v_share.receiving_organisation_id and d.id = v_share.receiving_database_id and d.status = 'active';
+  return case when p_side = 'sharer' then v_share.receiving_organisation_id else v_share.organisation_id end;
+end
+$$;
+revoke all on function siloes.end_data_silo_share(uuid, uuid, text, text, uuid, timestamptz) from public;
+grant execute on function siloes.end_data_silo_share(uuid, uuid, text, text, uuid, timestamptz) to silo_app;
 
 -- ===========================================================================
 -- siloes.warehouse_sync_runs

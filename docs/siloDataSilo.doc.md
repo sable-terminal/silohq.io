@@ -1444,7 +1444,7 @@ Tommy decided (D-17 B): the maker's rights, Snowflake's way. This replaces the w
 
 #### 13.5 Sharing measured, 22 December 2026 (ENG-691)
 
-Probed on the local engine. Nothing is built: how sharing works is decision D-18.
+Probed on the local engine. Built the same day as decided (D-18): see "Sharing between organisations" below.
 
 **What works:**
 - **A view granted to another organisation's users:** they read it, and not the tables under it.
@@ -1465,6 +1465,50 @@ Probed on the local engine. Nothing is built: how sharing works is decision D-18
 - **Engine limits:**
   - grants work only between users of one engine, so only within one cell;
   - sharing across cells or regions needs another route (Iceberg read access, or a copy).
+
+#### Sharing between organisations, built 22 December 2026 (ENG-691, D-18)
+
+Tommy decided (D-18, as recommended): each share is a database made for it, so the sharer's database names stay private;
+the receiver may copy what it reads, and is told so; sharing across cells comes later. The ticket set the rest: both
+sides approve, the sender needs `org.sharing.manage`, marked data is never shared, and both sides audit it.
+
+- **Offering:** a super admin (`org.sharing.manage` held across the organisation) chooses tables or views of one of the
+  organisation's own databases, and which of their columns. Silo gives a code once and keeps only its SHA-256.
+  - Nothing names the other organisation until it accepts, so no organisation learns which others are in the cell. The
+    code is sent to them outside Silo, and works once, for seven days.
+  - Only the organisation's own databases are shared, never the Warehouse's. Loads refuse marked data, so these
+    databases hold none. A share received cannot be shared on.
+- **Accepting:** the receiving super admin enters the code and sees who shares what before accepting. They name the
+  database it becomes, and are told plainly that their people may copy it and that a copy stays if the share ends.
+  - Silo makes that database in the engine: a view, made as the engine's admin, over each shared table with only the
+    shared columns. The engine checks a reader's rights on the view alone (measured, 13.5), so the receiver reads what
+    was shared and nothing else of the sharer's database.
+  - The person who accepts can read it at once. Others are given read access as for any database; write is refused.
+  - Reads count against the receiver's compute allowance. The sharer's changes to its rows show at once.
+- **Ending:** either side ends it at any time, and the views go from the engine first, so access ends at once.
+  - The sharer withdraws it (an offer not yet accepted stops working).
+  - The receiver drops its database for the share ("End the share" on the page).
+  - The sharer drops the database it shares, which ends that database's shares and offers.
+- **Across organisations:** the receiver's side never reads the sharer's rows directly. Security-definer functions find
+  an offer by its code (never the receiver's own), accept it once, and end it from either side. Each step is audited in
+  both organisations: `data_silo_share_offered`, `data_silo_share_accepted` and `data_silo_share_ended`.
+- **On the page:** "Share" on each of the organisation's own databases, and "Accept a share" beside "New database". A
+  received database shows "Shared by …" and offers "End the share" instead of "Drop". "Shares" lists what the
+  organisation shares, its state and with whom, and withdraws them.
+- **Not built:**
+  - changing what an active share holds (withdraw it and offer it again);
+  - sharing across cells (Iceberg read access or a copy; later, as decided);
+  - being told when the other side ends a share (it is audited on both sides).
+- **Tests:**
+  - on the engine with two organisations in one cell (`dataSiloShare.test.ts`, 6 of 6): offer permission, unknown table
+    and column refused, only the code's hash kept and never shown again; offer read and accepted by the code, never by
+    the sharer and never twice; the receiver reads only the shared columns, nothing else of the sharer's database, and
+    cannot write or be given write; a copy into its own database stays after a withdrawal; withdrawal ends access at
+    once and is audited on both sides; the receiver ending it; dropping the sharer's database ends its shares and
+    offers; a share received cannot be shared on; an offer runs out;
+  - in the browser (`app/web/tests/dataSilo.test.ts`, 6 of 6): tables and columns shared from the page, the code shown
+    once, accepted by the other organisation, withdrawn from the page; a share from the other organisation accepted on
+    the page and shown as shared by it.
 
 #### 13.7 Silo's policy in the engine measured, 22 December 2026 (ENG-693)
 
@@ -1533,7 +1577,7 @@ own tools connect, is decision D-19.
 Each row's *Doris 4.x* column states what Doris's documentation says, corrected where the running
 instance disagreed. *Silo's part* is what Silo builds for the row. A row probed on 20 December has
 worked once by hand on the trial instance. It is *tested* only once an automated test runs it
-against a real instance. Tested so far: row 13, Kafka included (ENG-679, ENG-688), and parts of rows 4, 5, 6, 18 and 22
+against a real instance. Tested so far: row 13, Kafka included (ENG-679, ENG-688), row 20 (ENG-691), and parts of rows 4, 5, 6, 18 and 22
 through the SQL page (ENG-687).
 
 | # | Snowflake capability | Doris 4.x | Silo's part | Tested |
@@ -1557,7 +1601,7 @@ through the SQL page (ENG-687).
 | 17 | Masking policies | Masking functions; column masks only through Ranger | Masks in Silo's queries; views for direct SQL (decision D-19) | probed 22 Dec (ENG-693): a masked column in a view granted without its table; column grants hide but do not mask |
 | 18 | Roles, SSO | Users, roles, privileges; LDAP; pluggable authentication | Silo identities mapped to Doris roles | tested 21 Dec (ENG-687): each person an engine user, each database a read and a write role; read cannot write; a revoke ends access at once. Sign-in is Silo's own |
 | 19 | Customer-managed keys; encryption in transit | Object store encryption only; open-source build lists -TDE and -TLS (client SSL only) | A storage vault on its own bucket, with its own key, per organisation; an encrypted network between Doris nodes | probed 20 Dec: vault permissions held; no per-vault key |
-| 20 | Data sharing | None | Sharing between organisations (grants on views; Iceberg read access), decision D-18 | probed 22 Dec (ENG-691): a view granted to another organisation's users, by user or role; revoke ends it; same cell only; views on a share refused (ENG-697) |
+| 20 | Data sharing | None | Sharing between organisations (grants on views; Iceberg read access), decision D-18 | tested 22 Dec (ENG-691, D-18): a database per share of views over the sharer's tables and chosen columns, both sides approving by a one-time code, read only, copies allowed, ended at once from either side, audited on both; same cell only |
 | 21 | Replication and failover | Cross-cluster replication | Recovery design and exercises | no |
 | 22 | Query history and profile | `__internal_schema.audit_log`; query profile | Shown in Silo, alongside Silo's own audit | tested 21 Dec (ENG-687): each person's own statements and results in Silo, an audit event per statement; the engine's query profile is not shown yet |
 | 23 | Drivers, SQL API | MySQL protocol (JDBC, ODBC, any MySQL driver), Arrow Flight SQL, HTTP | Direct access only under Silo's policy (WH-06), decision D-19 | probed 22 Dec (ENG-693): Arrow Flight configured, not published; MySQL-protocol TLS off; a person's engine user directly would bypass Silo's checks |

@@ -8,6 +8,7 @@ export * from './dataSiloEngineUser.repo.ts';
 export * from './dataSiloExport.repo.ts';
 export * from './dataSiloFunction.repo.ts';
 export * from './dataSiloLoad.repo.ts';
+export * from './dataSiloShare.repo.ts';
 export * from './dataSiloStatement.repo.ts';
 export * from './dataSiloStatementResult.repo.ts';
 export * from './dataSiloStream.repo.ts';

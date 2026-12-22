@@ -11,6 +11,7 @@ import {
   cancelDataSiloExport, downloadDataSiloExport, listDataSiloExports, readDataSiloExport, setDataSiloOwnGroup, startDataSiloExport,
   createDataSiloFunction, removeDataSiloFunction, checkDataSiloCronStatement, runDataSiloCronStatement, readDataSiloCronStatement, reportDataSiloCronStatement,
   previewDataSiloStream, createDataSiloStream, listDataSiloStreams, readDataSiloStream, pauseDataSiloStream, resumeDataSiloStream, stopDataSiloStream,
+  offerDataSiloShare, listDataSiloShares, withdrawDataSiloShare, readDataSiloShareOffer, acceptDataSiloShare,
 } from '../../contracts/warehouse/dataSilo.contract.ts';
 import { accessController } from '../../controllers/warehouse-access/access.controller.ts';
 import { dataSiloController } from '../../controllers/warehouse-access/dataSilo.controller.ts';
@@ -72,6 +73,8 @@ export function createWarehouseAccessService(options: {
           route(previewDataSiloStream, d.previewDataSiloStream), route(createDataSiloStream, d.createDataSiloStream),
           route(listDataSiloStreams, d.listDataSiloStreams), route(readDataSiloStream, d.readDataSiloStream),
           route(pauseDataSiloStream, d.pauseDataSiloStream), route(resumeDataSiloStream, d.resumeDataSiloStream), route(stopDataSiloStream, d.stopDataSiloStream),
+          route(offerDataSiloShare, d.offerDataSiloShare), route(listDataSiloShares, d.listDataSiloShares), route(withdrawDataSiloShare, d.withdrawDataSiloShare),
+          route(readDataSiloShareOffer, d.readDataSiloShareOffer), route(acceptDataSiloShare, d.acceptDataSiloShare),
         ],
         workers: [
           ...(options.schedule === false ? [] : [markingsWorker(shared), statementsSweepWorker(shared), groupsWorker(shared)]),

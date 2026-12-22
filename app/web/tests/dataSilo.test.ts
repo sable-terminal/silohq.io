@@ -20,8 +20,13 @@ import { createWorkspaceService } from '../../server/src/routes/workspace/index.
 import { ensureOrganisationAccess, removeOrganisationAccess } from '../../server/src/services/warehouse-schema/dataSiloStore.service.ts';
 import { createDatabase, createVault, dropDatabase } from '../../server/src/services/warehouse-schema/generator/doris.generator.ts';
 import { unavailableEngine } from '../../server/src/services/workspace/queryEngine.service.ts';
+import { login } from '../../server/src/contracts/auth/session.contract.ts';
+import { acceptDataSiloShare, createDataSiloDatabase, offerDataSiloShare, readDataSiloStatement, runDataSiloStatement } from '../../server/src/contracts/warehouse/dataSilo.contract.ts';
+import { provisionOrganisation } from '../../server/src/db/scripts/provision.script.ts';
+import { withTransaction } from '../../server/src/infra/postgres.infra.ts';
+import { CELL_ID } from '../../server/tests/db/fixtures.helper.ts';
 import { inTx, uuidv7 } from '../../server/tests/db/harness.helper.ts';
-import { createConnectCell, doc, type ConnectCell } from '../../server/tests/services/connect.helper.ts';
+import { createConnectCell, doc, PASSWORD, type ConnectCell } from '../../server/tests/services/connect.helper.ts';
 import { createMemoryStore } from '../../server/tests/services/memoryStore.helper.ts';
 import { buildExport, gatewayAt, launch, open, shot, signIn, skip } from './browser.helper.ts';
 
@@ -56,6 +61,8 @@ let browser: Browser;
 let origin: string;
 let page: Page;
 let database: string;
+/** Other organisations' Data Silo databases made here, removed after. */
+const others: string[] = [];
 const problems: string[] = [];
 
 const sql = (text: string, values: unknown[] = []) => inTx(cell.app, { orgId: cell.org }, () => cell.app.query(text, values));
@@ -106,11 +113,18 @@ describe('the Data Silo\'s SQL page in a browser (ENG-687)', { skip: skip || (re
   after(async () => {
     await browser?.close();
     if (engine !== undefined) {
-      const users = cell === undefined ? [] : (await sql('select engine_user from siloes.data_silo_engine_users').catch(() => ({ rows: [] }))).rows as { engine_user: string }[];
+      // Every organisation's people (another's included, ENG-691), so their workload groups can go too.
+      const users = cell === undefined ? [] : (await cell.migrate.query('select engine_user from siloes.data_silo_engine_users').catch(() => ({ rows: [] }))).rows as { engine_user: string }[];
       for (const u of users) await engine.admin.run({ text: `drop user if exists '${u.engine_user}'@'%'`, values: [] }).catch(() => undefined);
       await engine.admin.run(dropDatabase({ database: 'acme_sales' })).catch(() => undefined);
       await engine.admin.run(dropDatabase({ database })).catch(() => undefined);
       await removeOrganisationAccess(engine, { database }).catch(() => undefined);
+      const made = cell === undefined ? [] : (await cell.migrate.query('select engine_name from siloes.data_silo_databases').catch(() => ({ rows: [] }))).rows as { engine_name: string }[];
+      for (const d of made) await engine.admin.run(dropDatabase({ database: d.engine_name })).catch(() => undefined);
+      for (const other of others) {
+        await engine.admin.run(dropDatabase({ database: other })).catch(() => undefined);
+        await removeOrganisationAccess(engine, { database: other }).catch(() => undefined);
+      }
       await engine.close();
     }
     await cell?.close();
@@ -240,6 +254,89 @@ describe('the Data Silo\'s SQL page in a browser (ENG-687)', { skip: skip || (re
     await page.getByText('Made add_tax: call it in SQL as add_tax(…)').waitFor();
     await functions.getByText('add_tax(x)').waitFor();
     await shot(page, 'data-silo-function');
+    assert.deepEqual(problems, []);
+  });
+
+  test('tables shared with another organisation from the page, accepted by them, and withdrawn; and a share from them accepted on the page (ENG-691, D-18)', async () => {
+    // Another organisation in this Silo, with a Data Silo of its own as provisioning leaves one.
+    const made = await withTransaction(cell.migrate, {}, (db) => provisionOrganisation(db, {
+      slug: 'globex', name: 'Globex', email: 'root@globex.example', firstName: 'Root', lastName: 'Admin', password: PASSWORD, cellId: CELL_ID,
+      plan: 'business', timeZone: 'Europe/London',
+    }, { ARGON2_MEMORY_KIB: '1024', ARGON2_PASSES: '1' }));
+    const globexDb = `ds_${uuidv7().replaceAll('-', '').slice(-20)}`;
+    others.push(globexDb);
+    await engine.admin.run(createVault(globexDb, {
+      endpoint: 'http://s3:8333', region: 'us-east-1', bucket: BUCKET, path: `web/${globexDb}`, provider: 'S3', pathStyle: true, accessKey: 'local', secretKey: 'local',
+    }));
+    await engine.admin.run(createDatabase({ database: globexDb }, globexDb));
+    await ensureOrganisationAccess(engine, { database: globexDb, vault: globexDb }, globexDb);
+    const api = cell.client('gateway');
+    const globexRoot = await api.call(login, { body: { organisationSlug: 'globex', email: 'root@globex.example', password: PASSWORD } });
+    const asGlobex = { request: { organisationId: made.organisationId, membershipId: globexRoot.membershipId, sessionId: globexRoot.sessionId } };
+    await inTx(cell.app, { orgId: made.organisationId }, async () => {
+      const silo = uuidv7();
+      await cell.app.query('update iam.organisations set storage_enabled = true where id = $1', [made.organisationId]);
+      await cell.app.query(`insert into siloes.siloes (id, organisation_id, kind, name, purpose, retention_days, location, status, store_ref, created_by)
+        values ($1, $2, 'warehouse', 'Warehouse', 'The business', 365, 'europe-west2', 'provisioning', $3, $4)`, [silo, made.organisationId, globexDb, globexRoot.membershipId]);
+      await cell.app.query(`insert into siloes.warehouse_projects (id, organisation_id, silo_id, dataset, location, data_silo_database, data_silo_vault, status, provisioning_step, created_by)
+        values ($1, $2, $3, $4, 'europe-west2', $4, $4, 'active', 'backfill_started', $5)`, [uuidv7(), made.organisationId, silo, globexDb, globexRoot.membershipId]);
+    });
+
+    // Acme shares its regions from the page: the code is shown once.
+    await page.reload();
+    const databases = page.getByRole('table', { name: 'Databases' });
+    await databases.getByRole('row', { name: /^sales/ }).getByRole('button', { name: 'Share' }).click();
+    let dialog = page.getByRole('dialog', { name: 'Share from sales' });
+    await dialog.getByRole('checkbox', { name: 'Share regions', exact: true }).check();
+    await dialog.getByRole('checkbox', { name: 'Share regions.opened' }).uncheck();
+    await dialog.getByLabel('Name of the share').fill('regional_targets');
+    await shot(page, 'data-silo-share-offer');
+    await dialog.getByRole('button', { name: 'Offer the share' }).click();
+    dialog = page.getByRole('dialog', { name: 'regional_targets is offered' });
+    const code = (await dialog.locator('span', { hasText: /^[A-Za-z0-9_-]{32}$/ }).first().innerText()).trim();
+    assert.match(code, /^[A-Za-z0-9_-]{32}$/);
+    await dialog.getByRole('button', { name: 'Done' }).click();
+    const shares = page.getByRole('table', { name: 'Shares' });
+    await shares.getByText('Offered, not yet accepted').waitFor();
+
+    // Globex accepts it, and reads only the columns shared.
+    const theirs = await api.call(acceptDataSiloShare, { body: { code, name: 'acme_regions' } }, asGlobex);
+    const started = await api.call(runDataSiloStatement, { body: { sql: 'select * from regions order by region', databaseId: theirs.id } }, { ...asGlobex, idempotencyKey: uuidv7() });
+    let read: Awaited<ReturnType<typeof api.call<typeof readDataSiloStatement>>> | undefined;
+    for (let i = 0; i < 120 && (read === undefined || !['succeeded', 'failed'].includes(read.statement.status)); i += 1) {
+      await new Promise((r) => setTimeout(r, 250));
+      read = await api.call(readDataSiloStatement, { params: { statementId: started.id } }, asGlobex);
+    }
+    assert.equal(read!.statement.status, 'succeeded', read!.statement.failureMessage ?? '');
+    assert.deepEqual(read!.result!.columns.map((c) => c.name), ['region', 'target'], 'the opening dates are not shared');
+    await page.reload();
+    await page.getByRole('table', { name: 'Shares' }).getByText('Shared with Globex').waitFor();
+    await page.getByRole('table', { name: 'Shares' }).getByRole('button', { name: 'Withdraw' }).click();
+    await page.getByRole('dialog', { name: 'Withdraw regional_targets?' }).getByRole('button', { name: 'Withdraw it' }).click();
+    await page.getByRole('table', { name: 'Shares' }).getByText('Withdrawn', { exact: true }).waitFor();
+
+    // A share from Globex, accepted on the page.
+    const parts = await api.call(createDataSiloDatabase, { body: { name: 'parts' } }, { ...asGlobex, idempotencyKey: uuidv7() });
+    for (const text of ['create table parts (sku varchar(20), stock int) distributed by hash(sku) buckets 1', 'insert into parts values (\'A-1\', 40), (\'B-2\', 7)']) {
+      const run = await api.call(runDataSiloStatement, { body: { sql: text, databaseId: parts.id } }, { ...asGlobex, idempotencyKey: uuidv7() });
+      for (let i = 0; i < 120; i += 1) {
+        const now = await api.call(readDataSiloStatement, { params: { statementId: run.id } }, asGlobex);
+        if (now.statement.status === 'succeeded') break;
+        assert.notEqual(now.statement.status, 'failed', now.statement.failureMessage ?? '');
+        await new Promise((r) => setTimeout(r, 250));
+      }
+    }
+    const offered = await api.call(offerDataSiloShare, { body: { databaseId: parts.id, name: 'stock', description: 'Stock of parts', objects: [{ table: 'parts' }] } }, asGlobex);
+    await page.getByRole('button', { name: 'Accept a share' }).click();
+    dialog = page.getByRole('dialog', { name: 'Accept a share' });
+    await dialog.getByLabel('Code').fill(offered.code);
+    await dialog.getByRole('button', { name: 'Read the offer' }).click();
+    await dialog.getByText('Globex shares 1 table with you').waitFor();
+    assert.equal(await dialog.getByLabel('Name of the database here').inputValue(), 'stock');
+    await shot(page, 'data-silo-share-accept');
+    await dialog.getByRole('button', { name: 'Accept the share' }).click();
+    await page.getByText('stock is shared with you').waitFor();
+    await databases.getByRole('row', { name: /^stock/ }).getByText('Shared by Globex').waitFor();
     assert.deepEqual(problems, []);
   });
 

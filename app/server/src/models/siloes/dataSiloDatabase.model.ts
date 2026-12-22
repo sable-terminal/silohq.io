@@ -21,6 +21,8 @@ export interface DataSiloDatabase {
   droppedBy: string | null;
   droppedAt: string | null;
   updatedAt: string;
+  sharedFrom: string | null;
+  sharedBy: string | null;
 }
 
 /** What a service sets on insert. Optional columns have a default or allow null. */
@@ -37,6 +39,8 @@ export interface NewDataSiloDatabase {
   droppedBy?: string | null;
   droppedAt?: string | null;
   updatedAt?: string;
+  sharedFrom?: string | null;
+  sharedBy?: string | null;
 }
 
 /** What a service may change. Keys, frozen columns and timestamps never change. */
@@ -64,6 +68,8 @@ export const dataSiloDatabaseTable: TableSpec<DataSiloDatabase> = {
     droppedBy: '"dropped_by"',
     droppedAt: '"dropped_at"',
     updatedAt: '"updated_at"',
+    sharedFrom: '"shared_from"',
+    sharedBy: '"shared_by"',
   },
   json: [],
   select: [
@@ -79,5 +85,7 @@ export const dataSiloDatabaseTable: TableSpec<DataSiloDatabase> = {
     '"dropped_by" as "droppedBy"',
     '"dropped_at" as "droppedAt"',
     '"updated_at" as "updatedAt"',
+    '"shared_from" as "sharedFrom"',
+    '"shared_by" as "sharedBy"',
   ].join(', '),
 };

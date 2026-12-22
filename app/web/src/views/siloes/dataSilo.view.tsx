@@ -35,6 +35,7 @@ import { ExportButton, Exports } from './dataSiloExport.view.tsx';
 import { Functions } from './dataSiloFunctions.view.tsx';
 import { LoadButton, Loads } from './dataSiloLoad.view.tsx';
 import { StreamButton, Streams } from './dataSiloStream.view.tsx';
+import { AcceptShareButton, ShareDatabaseDialog, Shares } from './dataSiloShare.view.tsx';
 import styles from './siloes.view.module.css';
 
 type Overview = Output<'readDataSilo'>;
@@ -120,6 +121,7 @@ function Available({ overview }: { overview: Overview }) {
       {overview.canQuery ? <History onOpen={(s) => { setOpened({ sql: s.sql, statementId: s.id }); if (s.databaseId !== null) choose(s.databaseId); }} /> : null}
       {overview.canQuery ? <Loads /> : null}
       {overview.canQuery ? <Streams names={new Map(overview.databases.map((db) => [db.id, db.name]))} /> : null}
+      {overview.canShare || overview.canManage ? <Shares names={new Map(overview.databases.map((db) => [db.id, db.name]))} /> : null}
       {overview.canQuery ? <Exports names={new Map(overview.databases.map((db) => [db.id, db.name]))} /> : null}
     </div>
   );
@@ -283,25 +285,30 @@ function Tables({ database }: { database: Database }) {
 function Databases({ overview }: { overview: Overview }) {
   const [creating, setCreating] = useState(false);
   const [sharing, setSharing] = useState<Database | undefined>(undefined);
+  const [offering, setOffering] = useState<Database | undefined>(undefined);
   const [dropping, setDropping] = useState<Database | undefined>(undefined);
   const drop = useMutation('dropDataSiloDatabase', { invalidates: ['readDataSilo', 'readDataSiloDatabase'] });
   return (
     <Section title="Databases" description={overview.canManage ? 'Your organisation\'s own databases. Each keeps its tables in your organisation\'s storage.' : 'The databases you have been given access to.'}
-      actions={overview.canManage ? <Button variant="primary" onClick={() => setCreating(true)}>New database</Button> : null}>
+      actions={overview.canManage || overview.canShare ? <>
+        {overview.canShare ? <AcceptShareButton /> : null}
+        {overview.canManage ? <Button variant="primary" onClick={() => setCreating(true)}>New database</Button> : null}
+      </> : null}>
       {overview.databases.length === 0 ? (
         <EmptyNote>{overview.canManage ? 'No databases yet. Make one, then give people access to it.' : 'None yet.'}</EmptyNote>
       ) : (
         <DataTable label="Databases" rows={overview.databases} rowKey={(d) => d.id} columns={[
-          { id: 'name', header: 'Database', primary: true, cell: (d) => d.name },
+          { id: 'name', header: 'Database', primary: true, cell: (d) => (d.sharedBy === null ? d.name : <span className={styles.rowEnd}>{d.name}<Badge tone="info">Shared by {d.sharedBy}</Badge></span>) },
           { id: 'full', header: 'Name in SQL', cell: (d) => <span className={styles.rowEnd}><span className={styles.mono}>{d.engineName}</span><CopyButton value={d.engineName} label="Copy name" /></span> },
           { id: 'about', header: 'About', cell: (d) => d.description ?? <span className={styles.muted}>—</span> },
           { id: 'mine', header: 'Your access', cell: (d) => (d.myAccess === null ? <Badge>None</Badge> : <Badge tone="ok">{d.myAccess === 'write' ? 'Read and write' : 'Read'}</Badge>) },
           { id: 'made', header: 'Made', width: 'sm', cell: (d) => <Time value={d.createdAt} /> },
-          ...(overview.canManage ? [{
+          ...(overview.canManage || overview.canShare ? [{
             id: 'act', header: <span className="visually-hidden">Act</span>, align: 'end' as const, cell: (d: Database) => (
               <span className={styles.rowEnd}>
-                <Button size="sm" variant="ghost" onClick={() => setSharing(d)}>Access</Button>
-                <Button size="sm" variant="ghost" onClick={() => setDropping(d)}>Drop</Button>
+                {overview.canShare && d.sharedBy === null ? <Button size="sm" variant="ghost" onClick={() => setOffering(d)}>Share</Button> : null}
+                {overview.canManage ? <Button size="sm" variant="ghost" onClick={() => setSharing(d)}>Access</Button> : null}
+                {overview.canManage ? <Button size="sm" variant="ghost" onClick={() => setDropping(d)}>{d.sharedBy === null ? 'Drop' : 'End the share'}</Button> : null}
               </span>
             ),
           }] : []),
@@ -309,10 +316,15 @@ function Databases({ overview }: { overview: Overview }) {
       )}
       {creating ? <NewDatabase prefix={overview.prefix ?? ''} onClose={() => setCreating(false)} /> : null}
       {sharing !== undefined ? <Access database={sharing} onClose={() => setSharing(undefined)} /> : null}
-      <ConfirmDialog open={dropping !== undefined} onClose={() => setDropping(undefined)} title={`Drop ${dropping?.name ?? ''}?`} confirmLabel="Drop it" tone="danger"
-        typeToConfirm={dropping?.name} done="Dropped"
+      {offering !== undefined ? <ShareDatabaseDialog databaseId={offering.id} databaseName={offering.name} onClose={() => setOffering(undefined)} /> : null}
+      <ConfirmDialog open={dropping !== undefined} onClose={() => setDropping(undefined)}
+        title={dropping?.sharedBy == null ? `Drop ${dropping?.name ?? ''}?` : `End the share ${dropping.name}?`}
+        confirmLabel={dropping?.sharedBy == null ? 'Drop it' : 'End it'} tone="danger"
+        typeToConfirm={dropping?.name} done={dropping?.sharedBy == null ? 'Dropped' : 'Ended'}
         onConfirm={() => drop.run({ params: { databaseId: dropping!.id }, body: { confirmName: dropping!.name } })}>
-        <p>Every table in it is removed, with its data, and everyone loses access. This cannot be undone.</p>
+        <p>{dropping?.sharedBy == null
+          ? 'Every table in it is removed, with its data, and everyone loses access. Anything shared from it with other organisations ends. This cannot be undone.'
+          : `Nobody here reads what ${dropping.sharedBy} shares from now. Copies your people made stay. ${dropping.sharedBy} would have to offer it again.`}</p>
       </ConfirmDialog>
     </Section>
   );
@@ -355,7 +367,7 @@ function Access({ database, onClose }: { database: Database; onClose: () => void
   const revoke = useMutation('revokeDataSiloAccess', { invalidates: ['readDataSiloDatabase', 'readDataSilo'] });
   const shares = useMemo(() => read.data?.access.map((a) => ({ id: a.id, grantee: a.grantee as Grantee, access: a.level as Level, createdAt: a.grantedAt, revokedAt: a.revokedAt })), [read.data]);
   return (
-    <ShareDialog open onClose={onClose} title={`Access to ${database.name}`} what="this database" access={ACCESS} shares={shares}
+    <ShareDialog open onClose={onClose} title={`Access to ${database.name}`} what="this database" access={database.sharedBy === null ? ACCESS : ACCESS.filter((a) => a.value === 'read')} shares={shares}
       shareBlocked={grant.blocked} revokeBlocked={revoke.blocked}
       onShare={(grantee, level) => grant.run({ params: { databaseId: database.id }, body: { grantee, level } })}
       onRevoke={(accessId) => revoke.run({ params: { databaseId: database.id, accessId } })} />

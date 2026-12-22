@@ -48,6 +48,7 @@ import type { AccessDeps } from './access.service.ts';
 import { mustHaveCompute, recordComputeUsed } from './dataSiloCompute.service.ts';
 import { raiseNotification } from '../../contracts/notify/notification.contract.ts';
 import { listFunctions } from './dataSiloFunctions.service.ts';
+import { endReceived, endSharesOf } from './dataSiloShare.service.ts';
 
 type Context = Pick<HandlerContext, 'request' | 'correlationId'>;
 
@@ -92,7 +93,7 @@ export const accessView = (a: DataSiloDatabaseAccess): DataSiloAccessView => ({
 
 export const databaseView = (d: DataSiloDatabase, myAccess: DataSiloAccessLevel | null): DataSiloDatabaseView => ({
   id: d.id, name: d.name, engineName: d.engineName, description: d.description, status: d.status as DataSiloDatabaseView['status'],
-  createdBy: d.createdBy, createdAt: d.createdAt, myAccess,
+  createdBy: d.createdBy, createdAt: d.createdAt, myAccess, sharedBy: d.sharedBy,
 });
 
 export const statementView = (s: DataSiloStatement): DataSiloStatementView => ({
@@ -112,6 +113,12 @@ export function person(ctx: Context): string {
 
 export async function holds(deps: Pick<AccessDeps, 'services'>, ctx: Context, permission: string): Promise<boolean> {
   const answer = await deps.services.call(authorise, { body: { permission } }, { request: ctx.request, correlationId: ctx.correlationId });
+  return answer.decision === 'allow';
+}
+
+/** ENG-691 (D-18): sharing with other organisations, both ways, is for org.sharing.manage held organisation-wide. */
+export async function mayShare(deps: Pick<AccessDeps, 'services'>, ctx: Context): Promise<boolean> {
+  const answer = await deps.services.call(authorise, { body: { permission: 'org.sharing.manage', organisationWide: true } }, { request: ctx.request, correlationId: ctx.correlationId });
   return answer.decision === 'allow';
 }
 
@@ -150,6 +157,7 @@ export function mustBeAvailable(deps: Pick<AccessDeps, 'dataSilo'>, project: War
 export async function readDataSilo(deps: AccessDeps, ctx: Context): Promise<DataSiloOverview> {
   const membershipId = person(ctx);
   const canManage = await holds(deps, ctx, MANAGE);
+  const canShare = await mayShare(deps, ctx);
   return inTransaction(deps.databases.pool('control'), ctx.request, async (db) => {
     const project = await warehouseProjectRepo.findByOrganisationId(db, ctx.request.organisationId!);
     const reason = availability(deps, project);
@@ -159,7 +167,7 @@ export async function readDataSilo(deps: AccessDeps, ctx: Context): Promise<Data
     const databases = all.filter((d) => canManage || mine.has(d.id)).map((d) => databaseView(d, mine.get(d.id) ?? null));
     return {
       available: reason === null, unavailableReason: reason, prefix: organisation === undefined ? null : prefixOf(organisation.slug),
-      canManage, canQuery: reason === null && (canManage || mine.size > 0), databases,
+      canManage, canQuery: reason === null && (canManage || mine.size > 0), canShare: reason === null && canShare, databases,
     };
   }, { readOnly: true });
 }
@@ -304,6 +312,10 @@ export async function dropOwnDatabase(deps: AccessDeps, ctx: Context, databaseId
     throw new AppError('validation', 'type the database\'s name to drop it', { code: 'data_silo.confirm_name' });
   }
   const engine = dataSiloOf(deps);
+  // ENG-691 (D-18): a database another organisation shares with this one ends the share there; one this organisation
+  // shares ends its shares first, so the receivers' access ends before its tables go.
+  if (database.sharedFrom !== null) await endReceived(deps, ctx, database, membershipId);
+  else await endSharesOf(deps, ctx, database, membershipId);
   // FORCE: the bytes go, not into the engine's recycle bin.
   await engine.admin.run(dropDatabase({ database: database.engineName }));
   await engine.admin.run(dropRole(readRoleOf(database.id)));
@@ -345,6 +357,10 @@ export async function grantAccess(deps: AccessDeps, ctx: Context, databaseId: st
   return inTransaction(deps.databases.pool('control'), ctx.request, async (db) => {
     const database = await dataSiloDatabaseRepo.findById(db, databaseId);
     if (database === undefined || database.status !== 'active') throw new AppError('not_found', 'no such database', { code: 'data_silo.database_not_found' });
+    // ENG-691 (D-18): a share from another organisation is read only.
+    if (database.sharedFrom !== null && level === 'write') {
+      throw new AppError('validation', `this database is shared with you by ${database.sharedBy}: it can be read, never written`, { code: 'data_silo.share_read_only' });
+    }
     const same = (await dataSiloDatabaseAccessRepo.listLive(db, databaseId)).find((a) => sameGrantee(granteeOf(a), grantee));
     // A grantee has one live grant: a change of level ends the old one and gives the new.
     if (same !== undefined) {

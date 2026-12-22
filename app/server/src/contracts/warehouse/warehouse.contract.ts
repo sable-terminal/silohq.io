@@ -51,6 +51,8 @@ export const WAREHOUSE_EVENTS = [
   'data_silo_view_removed',
   // ENG-688 (D-1): a stream from a Kafka topic into one of the organisation's own tables: made, paused, resumed, stopped.
   'data_silo_stream_created', 'data_silo_stream_paused', 'data_silo_stream_resumed', 'data_silo_stream_stopped',
+  // ENG-691 (D-18): a share between organisations offered, accepted and ended, recorded on both sides.
+  'data_silo_share_offered', 'data_silo_share_accepted', 'data_silo_share_ended',
   // The Action ledger (48.4)
   'ledger_enabled', 'ledger_disabled', 'ledger_row_written', 'ledger_purged',
 ] as const;
