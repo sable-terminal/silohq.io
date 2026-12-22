@@ -14,9 +14,16 @@ Two parts, beside the app in `app/`. Each has its own `package.json`; run `npm i
   `npm run build` then `npm start` as it would run, `npm run typecheck`. It passes `/api/*` to the server
   (`WEBSITE_API_ORIGIN`, by default `http://127.0.0.1:4300`). `NEXT_PUBLIC_SITE_URL` is the address it is published at
   (canonical links, the sitemap and share images; `https://silohq.io` until set).
-  - Pages: home, platform, solutions, security, company, contact, privacy (`src/views/`, routed in `src/app/`).
-  - The product screens in `public/product/` are real Silo screens, captured from a running Silo connected to a
-    synthetic company (Harbour Fabrication) and its synthetic systems; each is captioned so.
+  - Pages (since 22 Dec 2026, ENG-704 to ENG-707): home, solution, team and privacy (`src/views/`, routed in
+    `src/app/`), in Tommy's copy. The layout follows adarga.ai, in Silo's brand: ink, white paper and the violet
+    #6d28d9, with Inter and JetBrains Mono.
+  - The orb (`src/components/orb.component.tsx`, three.js): the home page's wire sphere, neat at the top, tangled
+    through the problem and ordered through the solution; drawn in violet ink over the white section.
+  - Every page ends with "Let's talk", an enquiry form (first and last name, organisation, work email, aim) sent to
+    the server's enquiries API.
+  - `public/documents/silo-one-pager.pdf`, Tommy's one-pager, downloads from the home page's opening with nothing
+    asked. `public/team/` holds the founders' photographs, tinted violet until professional headshots.
+  - No product screens.
 
 Positioning, the claims the site makes and what the founders must confirm before it is published are in
 `docs/siloWebsite.doc.md`.
@@ -45,6 +52,9 @@ latest enquiries from a machine that can reach the database, run `npm run enquir
 `ENQUIRIES_DATABASE_URL` set.
 
 ## Consultations
+
+Not offered by the site since 22 Dec 2026: the server's consultation endpoints remain, but no page uses them. What
+follows describes them as built.
 
 The complimentary consultation (`/consultation`, 8 Dec 2026) is booked through Cal.com, on free accounts: Tommy and
 Chris each have their own (Cal.com's round robin needs its paid Teams plan, so the sharing is done here instead).
@@ -112,8 +122,5 @@ not on silohq.io.
 Until the key and event type are set, the page says online booking is not open yet, and offers to send the details as
 an enquiry instead. No times are invented.
 
-Events: the page records how far a person gets (`consultation_cta_clicked`, `_page_viewed`, `_form_started`,
-`_details_completed`, `_scheduling_reached`, `_booked`) through `client/src/utils/track.util.ts`. They go to
-`window.dataLayer` if an analytics platform is ever added, and never carry personal details. None is added now: the
-privacy notice says the site uses no analytics.
+Events: the old site's consultation events (`client/src/utils/track.util.ts`) went with it on 22 Dec 2026. The site records no events and uses no analytics, as the privacy notice says.
 
