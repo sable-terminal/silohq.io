@@ -191,12 +191,17 @@ function Worksheet({ databases, databaseId, onDatabase, opened }: {
         <FormActions>
           <Button variant="primary" pending={busy} disabled={sql.trim() === ''} onClick={() => void run()}>Run</Button>
           {working && shown.data !== undefined ? (
-            <Button variant="ghost" pending={cancel.pending} onClick={() => { setStop(true); void cancel.run({ params: { statementId: shown.data!.statement.id } }); }}>
+            <Button variant="ghost" pending={cancel.pending} onClick={async () => {
+              setStop(true);
+              const r = await cancel.run({ params: { statementId: shown.data!.statement.id } });
+              if (!r.ok) setStop(false);
+            }}>
               {stop ? 'Cancelling…' : 'Cancel'}
             </Button>
           ) : null}
         </FormActions>
         {error !== undefined ? <ErrorMessage error={error} /> : null}
+        {cancel.error !== undefined ? <ErrorMessage error={cancel.error} /> : null}
         {shown.data !== undefined ? <Outcome statement={shown.data.statement} result={shown.data.result} progress={progress} /> : null}
       </div>
     </Section>

@@ -247,6 +247,7 @@ function LoadProgress({ load, onClose }: { load: Load; onClose: () => void }) {
   return (
     <div className={styles.stack}>
       <Outcome load={now} />
+      {cancel.error !== undefined ? <ErrorMessage error={cancel.error} /> : null}
       <FormActions>
         {working ? <Button variant="ghost" pending={cancel.pending} onClick={() => void cancel.run({ params: { loadId: load.id } })}>Cancel the load</Button> : null}
         <Button variant={working ? 'ghost' : 'primary'} onClick={onClose}>{working ? 'Leave it running' : 'Done'}</Button>
