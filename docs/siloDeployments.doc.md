@@ -144,12 +144,24 @@ Not every page has yet been walked in a browser in each deployment.
 - **Air-gapped on site:** `SILO_AIR_GAPPED=true`; the checks in section 2 tell the operator what to change before the
   services start.
 
-## 5. Decisions for Tommy (in decisionsNeeded.md)
+## 5. Decisions, 23 December 2026
 
-- **D-24:** how an on-site install reaches the customer's own systems and identity provider (today the Silo Agent,
-  and SAML only for an internal provider).
-- **D-25:** whether VPC-to-VPC carries people, tools and webhooks into the cell, or only Silo's connections out.
-- **D-26:** whose staff sign in to the admin portal on a self-managed install, and how.
+Tommy took the recommendation on each, with two requirements of his own.
+
+- **D-24, an on-site install's networks (ENG-709): B.** The operator names the customer's networks
+  (`CONNECT_SITE_NETWORKS`), and the install reaches systems and identity providers inside them directly. Everything
+  else stays refused, the install's own networks included. Only a self-managed install may name them. The Silo Agent
+  still works where the operator prefers it.
+- **D-25, VPC-to-VPC into the cell (ENG-710): C.** A dedicated cell may be reached privately over the customer's link,
+  for people, tools and webhooks, and that may be its only way in. Shared cells keep their public way in, with links
+  for Silo's connections out only. Tommy's requirement: "No private ingress exceptions for shared cells for now. Fully
+  private networking is a benefit of contractual dedicated deployments."
+- **D-26, the admin portal on a self-managed install (ENG-711): A.** The portal signs in the customer's own operators
+  through their identity provider. Tommy's requirement: "Silo must not retain implicit administrative access to
+  self-managed installations. Any support access must be explicitly authorised, time-limited, revocable and audited."
+  So on a self-managed install every break-glass session needs the organisation's approval, and there is no
+  emergency access that skips it. Sessions run for at most four hours, can be revoked at any time and are recorded
+  in the organisation's audit log.
 
 ## 6. Changes made for ENG-702 (23 December 2026)
 

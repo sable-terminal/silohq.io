@@ -1921,7 +1921,7 @@ D-9 to D-20). Each is built under the ticket named.
   organisation's Iceberg catalog. Refused everywhere else, as now.
 - **D-13, updating rows (ENG-694):** the load dialog offers "these columns identify a row", making a table with a
   unique key. A table without one keeps the plain-words refusal.
-- **D-14, PIVOT and UNPIVOT (ENG-694):** not answered. The refusal saying what to write instead stays.
+- **D-14, PIVOT and UNPIVOT (ENG-694):** not answered that day; kept as built on 23 December (section 9).
 - **D-15, people's own functions (ENG-694): alias functions only**, made by Silo for a person and checked as
   statements are.
 - **D-16, the compute budget (ENG-692): Silo's own elapsed time per statement and load is counted, and a cap
@@ -1954,3 +1954,31 @@ honour each:
 - **dedicated cloud:** a dedicated cell, for one customer;
 - **VPC-to-VPC:** one of Silo's cells (shared or dedicated), privately linked to the customer's VPC;
 - **on site:** a self-managed install on the customer's premises, which may be air-gapped.
+
+## 9. Decisions, 23 December 2026
+
+Tommy answered the rest (`decisionsNeeded.md`): the recommendations throughout, and the choices made overnight on
+21–22 December confirmed as built.
+
+- **D-27, deleted rows on Iceberg (ENG-708): nightly, with seven days of history, and "remove now".**
+  - Each night every organisation's Iceberg tables are rewritten without their deleted rows, history older than
+    seven days is expired, and the files no longer named are deleted from the store.
+  - "Remove now" does the same to one table at once and keeps none of its history, for an erasure request.
+  - The engine's own tables stay the default for a new database.
+- **D-14, PIVOT and UNPIVOT (ENG-694): kept as built.** People's own SQL is refused with what to write instead.
+  Silo never rewrites what a person wrote.
+- **D-21, exports (ENG-703): kept seven days** after they are made, then removed. An export can be made again at any time.
+- **D-22, workload groups (ENG-692): 24 per engine for now.** The number is to be confirmed by testing on the
+  production hardware before launch.
+- **D-2 to D-8: confirmed as built.**
+  - D-2: a person's statements and loads are theirs alone.
+  - D-3: results are kept 24 hours; statements and the reasons for rejected rows are kept 30 days; a statement's
+    time limit is 15 minutes.
+  - D-4: uploads on the page are at most 48 MiB. A load leaves out no rows by default, and at most half where allowed.
+  - D-5: a Warehouse purge leaves the organisation's own databases.
+  - D-6: the statements people may run, and those refused.
+  - D-7: access goes to people, teams or everyone, never to roles. `data_silo.manage` is held by Admin and Super admin
+    only, and never by an AI FDE.
+  - D-8: data carrying a marking is never loaded.
+
+The deployment decisions answered the same day (D-24 to D-26) are in docs/siloDeployments.doc.md.
