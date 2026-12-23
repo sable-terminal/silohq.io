@@ -49,6 +49,17 @@ export const objectKey = {
     if (!/^[0-9a-f]{64}$/.test(hex)) throw new TypeError('an agent binary is keyed by its SHA-256, 64 lowercase hex');
     return `agent-binaries/${hex}` as ObjectKey;
   },
+  /**
+   * A file of an organisation's Iceberg table in the Data Silo's vault store (ENG-690): its key, only where it lies inside
+   * the organisation's own Iceberg prefix (<cell>/<vault>/iceberg/), every part an identifier.
+   */
+  icebergFile(within: string, key: string): ObjectKey {
+    const parts = key.split('/');
+    if (within.length === 0 || !key.startsWith(`${within}/`) || parts.some((p) => !PART.test(p) || p === '.' || p === '..')) {
+      throw new TypeError('an Iceberg file lies inside the organisation\'s own Iceberg prefix, every part an identifier');
+    }
+    return key as ObjectKey;
+  },
   /** cell/<parts>. Cell-level objects in object-backup only (backups, the audit archive). */
   cell(...parts: string[]): ObjectKey {
     if (parts.length === 0 || parts.some((p) => !PART.test(p) || p === '.' || p === '..')) {

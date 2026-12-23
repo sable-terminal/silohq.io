@@ -1106,7 +1106,8 @@ allowed were decided as D-10, D-11 and D-12 (section 8).
 - **Purge:**
   - Deleting rows writes delete files and leaves the data files.
   - `rewrite_data_files` then `expire_snapshots` reported the data files deleted, but the store's listing still
-    showed them. Physical deletion of deleted rows is **not yet shown**.
+    showed them. Physical deletion of deleted rows is **not yet shown**. (Measured again on 23 December: the engine's
+    expiry drops the files from the table but leaves them in the store; Silo now deletes them itself, below.)
   - Dropping the table removed every file (2.1 s).
   - `remove_orphan_files` is not available in 4.2.
 - **Speed, 2 million rows, laptop:**
@@ -1190,13 +1191,28 @@ D-11 and D-12 are built on it (next section).
 - **The catalog goes with the Data Silo** (23 December 2026): once the Warehouse is purged and the last of the
   organisation's own databases is dropped (or the Warehouse is purged when none is left), its catalog is removed from the
   engine and from Polaris, with its principal and role. While any of its databases is kept, so is the catalog.
+- **Deleted rows' bytes** (23 December 2026, 13.4): Silo removes them from the store itself, since the engine's expiry
+  does not:
+  - it lists every file the table names (data and delete files, manifests, manifest lists), rewrites the data files
+    without the deleted rows, expires every snapshot but the latest, lists again, and deletes exactly the files named
+    before and not after, every version of each;
+  - only files inside the organisation's own Iceberg prefix are touched, and a file elsewhere stops it;
+  - measured on the local engine and store: a deleted row's file, its delete file and the old manifests, 11 files,
+    gone in 444 ms; nothing unnamed left under the table but its metadata files, which hold the schema and each
+    snapshot's counts, not rows;
+  - the table's history before then goes with it: reading as at an earlier time, unless a tag or branch holds it, and
+    rows a tag or branch holds stay until it is removed;
+  - a query reading the table while this runs may fail and need running again, as with any Iceberg expiry.
 - **Not yet:**
-  - deleting rows of an Iceberg table, and proving their bytes go (13.4), so the engine's own tables stay the default;
+  - when the bytes of deleted rows are removed (on each delete, nightly, or on request) and how long a table's history
+    is kept otherwise, and with that whether Iceberg becomes the default: decision D-27. The engine's own tables stay
+    the default meanwhile, and nothing calls the removal yet;
   - credentials handed out on Google Cloud Storage (not measured);
   - the cell and on-site deployment files, which are not in this repository: they need the two services and the
     settings above.
 - **Tests:**
-  - on the engine and Polaris (`dataSiloIceberg.test.ts`, 6 of 6, the last added 23 December: the catalog kept while
+  - on the engine and Polaris (`dataSiloIceberg.test.ts`, 7 of 7, the last two added 23 December: a deleted row's file
+    gone from the store, the rows left right, one snapshot left and nothing unnamed under the table; the catalog kept while
     the organisation's databases are, and gone from the engine and Polaris with the last): the catalog made on the first Iceberg database and
     shared by the next; tables written and read; an earlier version read by its full name, refused unqualified, on the
     engine's own table and beside one; a branch and a tag; read access reads and cannot write; loads and functions

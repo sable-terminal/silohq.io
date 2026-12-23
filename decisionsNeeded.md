@@ -108,6 +108,33 @@ operator-access rules still hold Silo staff out unless let in.
 **Meanwhile:** as built. The portal reaches only a public identity provider, so on an air-gapped install it cannot sign
 anyone in. Recorded in docs/siloDeployments.doc.md.
 
+### D-27. When an Iceberg table's deleted rows leave the store, and whether Iceberg becomes the default (ENG-690)
+
+D-11 kept the engine's own tables as the default until deleting rows of an Iceberg table was shown to remove their
+bytes. That is now shown locally: Silo rewrites the table, expires its history and deletes the files it no longer
+names (11 files in 444 ms on the test table; docs/siloDataSilo.doc.md). Removing them takes the table's history before
+then with it (reading as at an earlier time), and a query reading the table at that moment may need running again.
+Rows a tag or branch holds stay until the tag or branch is removed.
+
+When it runs:
+
+- **A.** After every delete or update of an Iceberg table, at once: deleted means gone, history is lost each time.
+- **B.** Nightly, keeping a set window of history (for example 7 days), with "remove now" for an erasure request.
+- **C.** Only when someone asks (an owner's "remove deleted rows now"), history kept otherwise.
+
+And the default for a new database:
+
+- **i.** The engine's own tables stay the default; Iceberg chosen where time travel or clones are wanted.
+- **ii.** Iceberg becomes the default.
+
+**Recommendation:** B with i. A window keeps reading as at an earlier time useful, the nightly run bounds how long
+deleted bytes stay, and "remove now" answers an erasure request at once. The engine's own tables are faster for
+grouped sums (17–37 ms against 33–58 ms measured) and load in bulk, which Iceberg databases do not yet, so they stay the
+default until those are built.
+
+**Meanwhile:** the removal is built and tested but nothing calls it; Iceberg databases keep their full history, and
+the engine's own tables stay the default.
+
 ## Made overnight on 21–22 December: please confirm or change
 
 Each was built and tested. Changing one is a small change.

@@ -6,14 +6,17 @@
 //   time where the store gives them (STS), the vault's keys otherwise.
 // Each organisation's databases are then namespaces in it, with the same read and write roles as its own databases.
 
-import { derivedPassword } from '../../infra/doris.infra.ts';
+import { derivedPassword, type DorisAdapter } from '../../infra/doris.infra.ts';
+import { objectKey, type Bucket, type ObjectStore } from '../../infra/objectStorage.infra.ts';
 import type { HandlerContext } from '../../infra/http.infra.ts';
 import { inTransaction } from '../../infra/postgres.infra.ts';
 import type { CatalogStorage, PolarisAdapter } from '../../infra/polaris.infra.ts';
 import type { WarehouseProject } from '../../models/siloes/index.model.ts';
 import { warehouseProjectRepo } from '../../repos/siloes/index.repo.ts';
 import { AppError } from '../../utils/errors.util.ts';
-import { createIcebergCatalog, dropCatalog } from '../warehouse-schema/generator/doris.generator.ts';
+import {
+  createIcebergCatalog, dropCatalog, expireIcebergSnapshots, icebergAllFiles, icebergAllManifests, icebergManifestLists, rewriteIcebergTable,
+} from '../warehouse-schema/generator/doris.generator.ts';
 import { dataSiloOf } from '../warehouse-schema/warehouse.service.ts';
 import type { AccessDeps } from './access.service.ts';
 
@@ -85,4 +88,51 @@ export async function removeIcebergCatalog(deps: AccessDeps, ctx: Context, proje
     await deps.iceberg.polaris.removeOrganisationCatalog(name);
   }
   await inTransaction(deps.databases.pool('control'), ctx.request, (db) => warehouseProjectRepo.update(db, project.id, { icebergCatalog: null }));
+}
+
+// ----------------------------------------------------------------------------- deleted rows' bytes (ENG-690)
+
+/** Every file a table's snapshots name: data and delete files, manifests and manifest lists. */
+async function namedFiles(engine: Pick<DorisAdapter, 'run'>, table: string): Promise<Set<string>> {
+  const out = new Set<string>();
+  for (const r of (await engine.run(icebergAllFiles(table))).rows) out.add(String(r['file_path']));
+  for (const r of (await engine.run(icebergAllManifests(table))).rows) out.add(String(r['path']));
+  for (const r of (await engine.run(icebergManifestLists(table))).rows) out.add(String(r['manifest_list']));
+  return out;
+}
+
+/**
+ * The bytes of an Iceberg table's deleted rows removed from the store (ENG-690). Its data files are rewritten without the
+ * deleted rows, every snapshot but the latest is expired, and the files the table no longer names (old data and delete
+ * files, manifests and manifest lists, which can hold column bounds) are deleted from the store with every version of
+ * each. The engine's own expiry drops them from the table but leaves them in the store (measured on 4.2.0, 23 December
+ * 2026), so Silo deletes exactly the difference between what the table named before and after: files committed and no
+ * longer named, never a write in flight. Only files inside the organisation's own Iceberg prefix are touched.
+ *
+ * The table's history before now goes with it: reads as at an earlier time, and clones of an earlier time. When this
+ * runs, and how long history is kept otherwise, is decision D-27.
+ */
+export async function removeDeletedRowsBytes(parts: {
+  engine: Pick<DorisAdapter, 'run'>;
+  store: Pick<ObjectStore, 'purge'>;
+  /** The store's bucket as Silo names it, and the vault bucket's own name in the files' addresses. */
+  bucket: Bucket;
+  vaultBucket: string;
+  /** The organisation's Iceberg prefix in the vault bucket: <cell>/<vault>/iceberg. */
+  within: string;
+}, table: string): Promise<{ removed: number; ms: number }> {
+  const started = Date.now();
+  const before = await namedFiles(parts.engine, table);
+  await parts.engine.run(rewriteIcebergTable(table));
+  await parts.engine.run(expireIcebergSnapshots(table));
+  const after = await namedFiles(parts.engine, table);
+  const gone = [...before].filter((f) => !after.has(f)).map((address) => {
+    const match = /^(?:s3a?|gs):\/\/([^/]+)\/(.+)$/.exec(address);
+    if (match === null || match[1] !== parts.vaultBucket) {
+      throw new AppError('internal', 'an Iceberg file lies outside the Data Silo\'s store', { code: 'data_silo.iceberg_file_outside' });
+    }
+    return objectKey.icebergFile(parts.within, match[2]!);
+  });
+  for (const key of gone) await parts.store.purge(parts.bucket, key);
+  return { removed: gone.length, ms: Date.now() - started };
 }

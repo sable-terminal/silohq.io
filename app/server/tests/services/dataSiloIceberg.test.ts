@@ -3,7 +3,7 @@
 // (npm run datasilo:up) with the vault on the stores; skipped when the engine or the catalog is not running. A database
 // is made as Iceberg or as the engine's own; Iceberg tables are read as they were at an earlier time only when named in
 // full, and never beside one of the engine's own tables; they are cloned as branches and tags; access is the same read
-// and write roles; what is not built for them yet is refused in plain words.
+// and write roles; what is not built for them yet is refused in plain words; a table's deleted rows leave the store.
 import assert from 'node:assert/strict';
 import { createConnection as tcp } from 'node:net';
 import { after, before, describe, test } from 'node:test';
@@ -14,6 +14,7 @@ import {
 import { createWarehouse, getWarehouse, type WarehouseView } from '../../src/contracts/warehouse/warehouse.contract.ts';
 import { purgeWarehouse } from '../../src/contracts/warehouse/access.contract.ts';
 import { createDorisAdapter, type DorisAdapter } from '../../src/infra/doris.infra.ts';
+import { createObjectStore, objectKey } from '../../src/infra/objectStorage.infra.ts';
 import { createPolarisAdapter } from '../../src/infra/polaris.infra.ts';
 import type { CallOptions } from '../../src/infra/serviceClient.infra.ts';
 import { createSiloesCaptureService } from '../../src/routes/siloes-capture/index.route.ts';
@@ -27,6 +28,8 @@ import { createWarehouseProvisionerService } from '../../src/routes/warehouse-pr
 import { createWarehouseReconcileService } from '../../src/routes/warehouse-reconcile/index.route.ts';
 import { createWarehouseSchemaService } from '../../src/routes/warehouse-schema/index.route.ts';
 import { createWarehouseSyncService } from '../../src/routes/warehouse-sync/index.route.ts';
+import { removeDeletedRowsBytes } from '../../src/services/warehouse-access/dataSiloIceberg.service.ts';
+import { CELL_ID } from '../db/fixtures.helper.ts';
 import { inTx, uuidv7 } from '../db/harness.helper.ts';
 import type { Signed } from './connect.helper.ts';
 import { createMemoryStore } from './memoryStore.helper.ts';
@@ -210,6 +213,45 @@ describe('Iceberg databases in the organisation\'s own catalog (ENG-690, D-10 to
     } }, keyed(asAcme())), { code: 'data_silo.iceberg_not_yet' });
     await assert.rejects(wb.gateway.call(createDataSiloFunction, { params: { databaseId: lake.id }, body: { name: 'plus_one', parameters: [{ name: 'x', type: 'integer' }], body: 'abs(x)' } }, keyed(asAcme())),
       { code: 'data_silo.iceberg_not_yet' });
+  });
+
+  test('a table\'s deleted rows leave the store: rewritten, its history expired, and the files it no longer names deleted by Silo', async (t) => {
+    const ran = async (text: string) => {
+      const r = await run(asAcme(), text, lake.id);
+      assert.equal(r.statement.status, 'succeeded', `${text}: ${r.statement.failureMessage ?? ''}`);
+    };
+    const dataFiles = async () => new Set((await engine('select file_path from ice_acme.lake.`gone$files`')).map((r) => String(r['file_path'])));
+    await ran('create table gone (id int, note string)');
+    await ran('insert into gone values (1, \'kept\')');
+    const first = await dataFiles();
+    await ran('insert into gone values (2, \'secret\')');
+    const secret = [...await dataFiles()].filter((f) => !first.has(f));
+    assert.equal(secret.length, 1, 'the deleted row\'s own file');
+    await ran('insert into gone values (3, \'kept\')');
+    await ran('delete from gone where id = 2');
+
+    const vault = String((await wb.cell.migrate.query('select data_silo_vault from siloes.warehouse_projects where organisation_id = $1', [wb.cell.org])).rows[0].data_silo_vault);
+    const within = `${CELL_ID}/${vault}/iceberg`;
+    const store = await createObjectStore({ provider: 's3', filesBucket: VAULT_BUCKET, s3Endpoint: VAULT_S3, s3Region: 'eu-west-2', s3ForcePathStyle: true, s3AccessKeyId: 'local', s3SecretAccessKey: 'local' });
+    const keyOf = (address: string) => objectKey.icebergFile(within, address.replace(`s3://${VAULT_BUCKET}/`, ''));
+    assert.notEqual(await store.head('files', keyOf(secret[0]!)), undefined, 'in the store before');
+
+    const done = await removeDeletedRowsBytes({ engine: doris, store, bucket: 'files', vaultBucket: VAULT_BUCKET, within }, 'ice_acme.lake.gone');
+    t.diagnostic(`${done.removed} files removed in ${done.ms} ms`);
+    assert.ok(done.removed >= 5, `the three data files, the delete file and the old manifests at least: ${done.removed}`);
+    assert.equal(await store.head('files', keyOf(secret[0]!)), undefined, 'the deleted row\'s file is gone from the store');
+    assert.deepEqual((await run(asAcme(), 'select id, note from gone order by id', lake.id)).result!.rows, [['1', 'kept'], ['3', 'kept']]);
+    assert.deepEqual((await engine('select count(*) n from ice_acme.lake.`gone$snapshots`')).map((r) => String(r['n'])), ['1'], 'its history before now gone');
+
+    // Everything left under the table is what it names now, or its metadata files (which hold no rows).
+    const named = new Set<string>();
+    for (const r of await engine('select file_path from ice_acme.lake.`gone$all_files`')) named.add(String(r['file_path']));
+    for (const r of await engine('select path from ice_acme.lake.`gone$all_manifests`')) named.add(String(r['path']));
+    for (const r of await engine('select manifest_list from ice_acme.lake.`gone$snapshots`')) named.add(String(r['manifest_list']));
+    const tableKey = keyOf(secret[0]!).split('/data/')[0]!;
+    const left = await store.list('files', objectKey.icebergFile(within, tableKey), 1_000);
+    assert.deepEqual(left.filter((k) => !named.has(`s3://${VAULT_BUCKET}/${k}`) && !k.endsWith('.metadata.json')), [], 'nothing unnamed left behind');
+    assert.ok(left.some((k) => k.endsWith('.parquet')), 'the rewritten file is there');
   });
 
   test('an Iceberg database dropped takes its tables with it', async () => {

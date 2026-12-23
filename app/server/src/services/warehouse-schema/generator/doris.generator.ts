@@ -612,6 +612,35 @@ export function dropCatalog(name: string): DorisStatement {
   return statement(sql`drop catalog if exists ${ident(name)}`);
 }
 
+/**
+ * An Iceberg table's files, every snapshot's (ENG-690): data and delete files, manifests and manifest lists, from the
+ * table's metadata tables, named table$all_files and the like as the engine reads them.
+ */
+export function icebergAllFiles(table: string): DorisStatement {
+  return statement(sql`select file_path from ${metadataTable(table, 'all_files')}`);
+}
+export function icebergAllManifests(table: string): DorisStatement {
+  return statement(sql`select path from ${metadataTable(table, 'all_manifests')}`);
+}
+export function icebergManifestLists(table: string): DorisStatement {
+  return statement(sql`select manifest_list from ${metadataTable(table, 'snapshots')}`);
+}
+
+/** Every data file of an Iceberg table rewritten, its deleted rows left out (the engine skips a table of fewer than five files unless told). */
+export function rewriteIcebergTable(table: string): DorisStatement {
+  return statement(sql`alter table ${qualified(table)} execute rewrite_data_files("min-input-files" = "1", "rewrite-all" = "true")`);
+}
+
+/** Every snapshot of an Iceberg table but the latest expired: its history before now goes (the engine leaves the files: ENG-690). */
+export function expireIcebergSnapshots(table: string): DorisStatement {
+  return statement(sql`alter table ${qualified(table)} execute expire_snapshots("retain_last" = "1")`);
+}
+
+function metadataTable(table: string, which: 'all_files' | 'all_manifests' | 'snapshots'): ReturnType<typeof ident> {
+  const parts = table.split('.');
+  return ident(...parts.slice(0, -1), `${parts[parts.length - 1]}$${which}`);
+}
+
 /** An Iceberg database: a namespace in the organisation's Iceberg catalog. Never "if not exists". */
 export function createIcebergDatabase(qualifiedName: string): DorisStatement {
   return statement(sql`create database ${qualified(qualifiedName)}`);
