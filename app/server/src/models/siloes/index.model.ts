@@ -15,6 +15,7 @@ export * from './dataSiloStatementResult.model.ts';
 export * from './dataSiloStream.model.ts';
 export * from './dataSiloStreamBatch.model.ts';
 export * from './dataSiloToolCredential.model.ts';
+export * from './dataSiloVaultMeasurement.model.ts';
 export * from './dataSiloView.model.ts';
 export * from './extractionConfirmation.model.ts';
 export * from './fileRaster.model.ts';

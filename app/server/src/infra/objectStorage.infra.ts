@@ -98,10 +98,10 @@ export interface ObjectStore {
   /** Keys under a prefix (an organisation's folder), oldest listing order, at most limit. */
   list(bucket: Bucket, prefix: ObjectKey, limit: number): Promise<ObjectKey[]>;
   /**
-   * Keys under a prefix with when each was last written, at most limit: for a sweep that must never touch a file still
-   * being written (ENG-712). Absent where a store cannot say.
+   * Keys under a prefix with when each was last written and its size, at most limit: for a sweep that must never touch a
+   * file still being written (ENG-712), and to measure what a prefix holds (ENG-678). Absent where a store cannot say.
    */
-  listDated?(bucket: Bucket, prefix: ObjectKey, limit: number): Promise<{ key: ObjectKey; modifiedAt: Date }[]>;
+  listDated?(bucket: Bucket, prefix: ObjectKey, limit: number): Promise<{ key: ObjectKey; modifiedAt: Date; bytes: number }[]>;
   /**
    * A signed, short-lived URL a client starts a resumable upload of one object with, at most
    * maxBytes: absent where the store cannot sign one (the S3 adapter, for now).
@@ -280,14 +280,14 @@ async function s3Store(config: ObjectStorageConfig): Promise<ObjectStore> {
     async listDated(bucket, prefix, limit) {
       const name = bucketName(config, bucket);
       try {
-        const out: { key: ObjectKey; modifiedAt: Date }[] = [];
+        const out: { key: ObjectKey; modifiedAt: Date; bytes: number }[] = [];
         let token: string | undefined;
         do {
           const listed = await client.send(new s3.ListObjectsV2Command({
             Bucket: name, Prefix: `${prefix}/`, MaxKeys: Math.min(1_000, limit - out.length), ContinuationToken: token,
           }));
           for (const o of listed.Contents ?? []) {
-            if (o.Key !== undefined && o.LastModified !== undefined) out.push({ key: o.Key as ObjectKey, modifiedAt: o.LastModified });
+            if (o.Key !== undefined && o.LastModified !== undefined) out.push({ key: o.Key as ObjectKey, modifiedAt: o.LastModified, bytes: o.Size ?? 0 });
           }
           token = listed.IsTruncated ? listed.NextContinuationToken : undefined;
         } while (token !== undefined && out.length < limit);
@@ -451,7 +451,7 @@ async function gcsStore(config: ObjectStorageConfig): Promise<ObjectStore> {
       try {
         const [files] = await storage.bucket(name).getFiles({ prefix: `${prefix}/`, maxResults: limit, autoPaginate: true });
         return files.filter((f) => typeof f.metadata.updated === 'string')
-          .map((f) => ({ key: f.name as ObjectKey, modifiedAt: new Date(f.metadata.updated as string) }));
+          .map((f) => ({ key: f.name as ObjectKey, modifiedAt: new Date(f.metadata.updated as string), bytes: Number(f.metadata.size ?? 0) }));
       } catch (cause) {
         throw failed('list', cause);
       }

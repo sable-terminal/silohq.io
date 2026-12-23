@@ -350,8 +350,18 @@ this.
   - `billing.storage_measurements` accepts the new store.
 - **Not charged:** billing leaves the `data_silo` store out (`chargeable`), so it is neither charged at
   cost plus 10% nor counted against included storage, until ENG-671 sets the per-TB price.
-- **Not measured yet:** the cost side, meaning what the vault store physically holds (files awaiting the
-  recycler, backups). It needs a client of the vault store that lists sizes (ENG-678).
+- **The cost side** (ENG-678, 23 December 2026): what the vault store physically holds.
+  - Once a day the metering pass lists every object under the organisation's vault path (`<cell>/<vault>`), so it
+    covers files awaiting the recycler and the organisation's Iceberg tables.
+  - It records the count and the bytes beside that pass's billable bytes, in `siloes.data_silo_vault_measurements`.
+  - It is never billed and never shown to the organisation. It is for the margin check: decision 1's replicas and
+    backups inside the per-TB rate, their cost measured internally.
+  - Silo reaches the store at `DATA_SILO_VAULT_SILO_ENDPOINT`, or otherwise the engine's endpoint, through its S3 API
+    with the vault's keys.
+  - A listing past 2,000,000 objects is recorded as truncated: the true figures are at least those recorded.
+  - Backups join it once the Data Silo's backups exist.
+  - Tested on the engine (`warehouseDataSilo.test.ts`): every object counted and summed; at least the billable bytes;
+    at most one measurement a day; nothing billed.
 - **Checks:**
   - In the end-to-end test, the meter records exactly the tablets' sum, at zero cost.
   - Billing's unit test pins the exclusion.

@@ -22793,6 +22793,37 @@ create trigger data_silo_exports_frozen before update on siloes.data_silo_export
 grant select, insert, update on siloes.data_silo_exports to silo_app;
 grant select on siloes.data_silo_exports to silo_report;
 
+-- ===========================================================================
+-- siloes.data_silo_vault_measurements
+-- ===========================================================================
+
+-- What the vault store physically holds for an organisation's Data Silo (ENG-678): every object under its vault's path
+-- counted and summed (files awaiting the engine's recycler and the organisation's Iceberg tables included), beside the
+-- billable bytes measured in the same pass. Silo's cost side, for the margin check (decision 1: replicas and backups
+-- inside the per-TB rate, their cost measured internally); never billed, never shown to the organisation. At most one a
+-- day for each Data Silo.
+create table siloes.data_silo_vault_measurements (
+  id                   uuid primary key,
+  organisation_id      uuid not null references iam.organisations (id),
+  warehouse_project_id uuid not null,
+  measured_at          timestamptz not null,
+  objects              bigint not null check (objects >= 0),
+  physical_bytes       bigint not null check (physical_bytes >= 0),
+  billable_bytes       bigint not null check (billable_bytes >= 0),
+  -- The listing stopped at its limit: the true figures are at least these.
+  truncated            boolean not null default false,
+  unique (organisation_id, id),
+  constraint data_silo_vault_measurements_project_fkey
+    foreign key (organisation_id, warehouse_project_id) references siloes.warehouse_projects (organisation_id, id)
+);
+comment on table siloes.data_silo_vault_measurements is
+  'What the vault store physically holds for each Data Silo, beside its billable bytes: Silo''s cost side, never billed (ENG-678).';
+create index data_silo_vault_measurements_latest on siloes.data_silo_vault_measurements (organisation_id, warehouse_project_id, measured_at desc);
+select platform.enable_tenant_rls('siloes.data_silo_vault_measurements');
+
+grant select, insert on siloes.data_silo_vault_measurements to silo_app;
+grant select on siloes.data_silo_vault_measurements to silo_report;
+
 -- Exports past their keeping whose files are still held, across organisations, oldest first: identifiers only (ENG-703).
 create function siloes.expired_data_silo_exports(p_now timestamptz, p_limit integer)
   returns table (organisation_id uuid, id uuid)

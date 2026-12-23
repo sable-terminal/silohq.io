@@ -19,6 +19,10 @@ import {
 import { getSiloesSetting } from '../../src/contracts/siloes/siloes.contract.ts';
 import { createDorisAdapter, type DorisAdapter } from '../../src/infra/doris.infra.ts';
 import { billableBytes, vaultOf } from '../../src/services/warehouse-schema/dataSiloStore.service.ts';
+import { measureVault, VAULT_MEASURE_EVERY_MS } from '../../src/services/warehouse-reconcile/dataSiloMetering.service.ts';
+import { createObjectStore } from '../../src/infra/objectStorage.infra.ts';
+import pg from 'pg';
+import { CELL_ID } from '../db/fixtures.helper.ts';
 import { createSiloesCaptureService } from '../../src/routes/siloes-capture/index.route.ts';
 import { createActionsService } from '../../src/routes/actions/index.route.ts';
 import { service as executorService } from '../../src/routes/executor/index.route.ts';
@@ -49,6 +53,8 @@ const DATA_SILO = {
   DATA_SILO_HOST: HOST, DATA_SILO_PORT: String(PORT), DATA_SILO_USER: 'root',
   DATA_SILO_VAULT_ENDPOINT: 'http://s3:8333', DATA_SILO_VAULT_BUCKET: BUCKET, DATA_SILO_VAULT_PATH_STYLE: 'true',
   DATA_SILO_VAULT_ACCESS_KEY: 'local', DATA_SILO_VAULT_SECRET_KEY: 'local', DATA_SILO_USER_KEY: 'local-only-key-for-the-data-silo-users-0001',
+  // ENG-678: where Silo itself reaches the vault store, to measure what it holds; the engine reaches it as s3:8333.
+  DATA_SILO_VAULT_SILO_ENDPOINT: S3,
   // ENG-677: the meter's windows, a second long here.
   DATA_SILO_METERING_INTERVAL_SECONDS: '1',
   // ENG-679: every write a bulk load, from one row, through the frontend's HTTP port to the backend's public endpoint.
@@ -189,6 +195,43 @@ describe('a Warehouse kept in a Data Silo (ENG-670)', { skip: reachable ? false 
     assert.equal(latest.bytesHeld, String(expected));
     assert.equal(latest.providerCost, '0.000000', 'no price until ENG-671; billing leaves the data_silo store out');
     assert.match(latest.period, /^\d{4}-\d{2}$/);
+  });
+
+  test('what the vault physically holds is measured once a day beside the billable bytes, never billed (ENG-678)', async () => {
+    const pool = new pg.Pool({ connectionString: wb.cell.h.url('test_app'), max: 2 });
+    try {
+      const store = await createObjectStore({ provider: 's3', filesBucket: BUCKET, s3Endpoint: S3, s3Region: 'eu-west-2', s3ForcePathStyle: true, s3AccessKeyId: 'local', s3SecretAccessKey: 'local' });
+      const { rows: [project] } = await sql('select id, data_silo_vault from siloes.warehouse_projects where organisation_id = $1', [wb.cell.org]);
+      const listed = await store.listDated!('files', `${CELL_ID}/${project.data_silo_vault}` as never, 100_000);
+      const physical = listed.reduce((total, o) => total + BigInt(o.bytes), 0n);
+      assert.ok(listed.length > 0 && physical > 0n, 'the vault holds the Warehouse\'s tables');
+      const billable = await billableBytes(doris, { database: warehouse.dataset });
+      const start = Date.now() + 2 * VAULT_MEASURE_EVERY_MS;
+      let now = start;
+      const deps = { databases: { pool: () => pool }, logger: { failure: () => undefined }, dataSilo: { admin: doris }, intervalSeconds: 3_600,
+        now: () => now, vault: { store, cellId: CELL_ID } } as never;
+      const rowsOf = async () => (await sql(`select objects, physical_bytes, billable_bytes, truncated from siloes.data_silo_vault_measurements
+        where warehouse_project_id = $1 and measured_at >= $2 order by measured_at`, [project.id, new Date(start).toISOString()])).rows;
+      await measureVault(deps, wb.cell.org, { id: project.id, dataSiloVault: project.data_silo_vault }, async () => billable);
+      const [first] = await rowsOf();
+      assert.ok(first !== undefined, 'a measurement is recorded');
+      assert.ok(Number(first.objects) >= listed.length && BigInt(first.physical_bytes) >= physical, 'every object under the vault\'s path counted and summed');
+      assert.equal(first.billable_bytes, String(billable), 'beside the billable bytes');
+      assert.ok(BigInt(first.physical_bytes) >= BigInt(first.billable_bytes), 'the store holds at least what is billed');
+      assert.equal(first.truncated, false);
+      // Within the day, nothing more; a day on, measured again.
+      now = start + 3_600_000;
+      await measureVault(deps, wb.cell.org, { id: project.id, dataSiloVault: project.data_silo_vault }, async () => billable);
+      assert.equal((await rowsOf()).length, 1, 'at most one a day');
+      now = start + VAULT_MEASURE_EVERY_MS + 60_000;
+      await measureVault(deps, wb.cell.org, { id: project.id, dataSiloVault: project.data_silo_vault }, async () => billable);
+      assert.equal((await rowsOf()).length, 2, 'measured again a day on');
+      // Never billed: no storage measurement carries it.
+      const { rows: billed } = await sql(`select count(*)::int as n from platform.outbox where event = 'storage_measured' and payload ? 'physicalBytes'`);
+      assert.equal(billed[0].n, 0);
+    } finally {
+      await pool.end();
+    }
   });
 
   test('a change at the source becomes history; an as-of read and a history read answer from the Data Silo', async () => {
