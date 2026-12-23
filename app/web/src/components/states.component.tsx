@@ -54,6 +54,10 @@ const SETTINGS: Readonly<Record<string, Explained>> = {
 /** A failure in the person's terms. */
 export function explain(error: unknown): Explained {
   if (isApiError(error) && SETTINGS[error.code] !== undefined) return SETTINGS[error.code]!;
+  // A part of Silo this install's build leaves out (ENG-702), in the gateway's words: trying again changes nothing.
+  if (isApiError(error) && error.code === 'gateway.not_in_this_silo') {
+    return { title: 'Not part of this Silo', detail: error.sentence, icon: 'info', retry: false, support: false };
+  }
   if (!isApiError(error)) {
     return { title: 'Something went wrong', detail: 'This part of the page failed. Try again; if it keeps failing, contact support.', icon: 'error', retry: true, support: true };
   }

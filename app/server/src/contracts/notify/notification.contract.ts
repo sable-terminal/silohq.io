@@ -163,11 +163,14 @@ export const registerPushDevice = defineContract({
   response: pushDeviceView, status: 201, maxBodyBytes: 8192,
 });
 
-/** The cell's Web Push key (D309), which a browser subscribes with; null where the cell sends no Web Push. */
+/**
+ * The cell's Web Push key (D309), which a browser subscribes with; null where the cell sends no Web Push. And whether it
+ * sends to the mobile app at all (none on an air-gapped install, ENG-702), so a page names only what this Silo does.
+ */
 export const readWebPushKey = defineContract({
   service: 'notify', name: 'readWebPushKey', method: 'GET', path: '/v1/push-devices/web-key', callers: ['gateway'],
   context: 'organisation', idempotency: 'none',
-  response: z.object({ publicKey: z.string().nullable() }),
+  response: z.object({ publicKey: z.string().nullable(), mobile: z.boolean() }),
 });
 
 export const listPushDevices = defineContract({

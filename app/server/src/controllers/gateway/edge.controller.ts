@@ -34,7 +34,7 @@ import { correlation, createApp, localsOf, requestLog } from '../../middleware/r
 import { securityHeaders } from '../../middleware/securityHeaders.middleware.ts';
 import { edgeSession } from '../../middleware/session.middleware.ts';
 import { checkedReply, validateRequest } from '../../middleware/validate.middleware.ts';
-import { endReplacedSession, forwardRoute } from '../../services/gateway/forwarding.service.ts';
+import { endReplacedSession, forwardRoute, leftOutOf } from '../../services/gateway/forwarding.service.ts';
 import { answerFor, type WebClient } from '../../services/gateway/webClient.service.ts';
 import { isAppError } from '../../utils/errors.util.ts';
 import { mountChangeHooks } from './changeHooks.controller.ts';
@@ -105,13 +105,13 @@ function webClient(client: WebClient): RequestHandler {
 }
 
 /** Step 7 and 8: the forward to the internal contract, context from the session alone, and the reply. */
-function forward(route: PublicRoute, services: ServiceClient): RequestHandler {
+function forward(route: PublicRoute, services: ServiceClient, leftOut: ReadonlyMap<string, string>): RequestHandler {
   return async (req, res) => {
     const locals = localsOf(res);
     const header = req.headers[IDEMPOTENCY_HEADER];
     const ctx: EdgeContext = { session: locals.session as never, principal: locals.principal, client: locals.client! };
     const forwarded = await forwardRoute(services, route, locals.input, ctx, {
-      correlationId: locals.correlationId, idempotencyKey: typeof header === 'string' ? header : undefined,
+      correlationId: locals.correlationId, idempotencyKey: typeof header === 'string' ? header : undefined, leftOut,
     });
     const reply = checkedReply(route.response, forwarded.body, locals.log, 'a public response');
     if (forwarded.established !== undefined) {
@@ -126,6 +126,7 @@ function forward(route: PublicRoute, services: ServiceClient): RequestHandler {
 
 export function createEdgeApp(deps: EdgeDeps): Express {
   const { config, logger, services, limiter } = deps;
+  const leftOut = leftOutOf(config.cell.capabilities);
   const app = createApp();
   app.use(correlation({ trustCaller: false }), securityHeaders(), refusePreflight());
 
@@ -158,7 +159,7 @@ export function createEdgeApp(deps: EdgeDeps): Express {
       ...(webhook === undefined ? [jsonOnly(), jsonBody(limit)] : [signedBody(webhook, config.http.maxBodyBytes)]),
       validateRequest(route, { emptyObjectIsNoBody: webhook === undefined }),
       routePermission(route, services),
-      forward(route, services));
+      forward(route, services, leftOut));
   }
 
   if (deps.web !== undefined) app.use(webClient(deps.web));

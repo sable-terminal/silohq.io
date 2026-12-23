@@ -362,8 +362,9 @@ describe('Web Push to browsers (D309)', () => {
   });
 
   test('a browser subscribes with the cell\'s key; a push reaches it encrypted, a count and a link; a gone one is revoked', async () => {
-    const { publicKey } = await gateway.call(readWebPushKey, {}, as());
+    const { publicKey, mobile } = await gateway.call(readWebPushKey, {}, as());
     assert.match(publicKey ?? '', /^[A-Za-z0-9_-]{87}$/, 'the key a browser subscribes with: an uncompressed P-256 point');
+    assert.equal(mobile, true, 'this cell sends to the mobile app too (none on an air-gapped install)');
     const tablet = browser('/push/tablet-1');
     const ended = browser('/push/gone-1');
     const device = await gateway.call(registerPushDevice, { body: tablet.body }, as());

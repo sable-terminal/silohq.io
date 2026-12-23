@@ -18,6 +18,10 @@ import {
 import { checkBodyType, checkCrossSite, checkWebSocketOrigin } from '../../src/middleware/crossSite.middleware.ts';
 import { createLiveSubscriber, type Timers } from '../../src/services/gateway/liveSubscriber.service.ts';
 import { publicError } from '../../src/middleware/errors.middleware.ts';
+import type { Capability } from '../../src/config/cell.config.ts';
+import type { EdgeContext } from '../../src/contracts/gateway/publicRoute.contract.ts';
+import type { ServiceClient } from '../../src/infra/serviceClient.infra.ts';
+import { forwardRoute, leftOutOf } from '../../src/services/gateway/forwarding.service.ts';
 import { AppError } from '../../src/utils/errors.util.ts';
 import { issueSessionToken } from '../../src/utils/token.util.ts';
 import { uuidv7 } from '../../src/utils/id.util.ts';
@@ -101,6 +105,26 @@ describe('public errors', () => {
     assert.equal(body.error.details, undefined);
     assert.doesNotMatch(body.error.message, /auth/);
     assert.equal(publicError(new Error('driver said: secret row')).body.error.message.includes('secret'), false);
+  });
+});
+
+describe('a service the build leaves out (spec 7, ENG-702)', () => {
+  test('is answered in words at the gateway, never forwarded: billing where the build has no payments', async () => {
+    const route = PUBLIC_ROUTES.find((r) => r.name === 'readBilling')!;
+    let called = 0;
+    const services = { call: async () => { called += 1; return {}; } } as unknown as ServiceClient;
+    const ctx = { session: undefined, principal: undefined, client: 'browser' } as unknown as EdgeContext;
+    const attempt = (capabilities: Capability[]) => forwardRoute(services, route, { params: {}, query: {}, body: undefined } as never, ctx, {
+      correlationId: uuidv7(), idempotencyKey: undefined, leftOut: leftOutOf(new Set(capabilities)),
+    });
+    await assert.rejects(attempt(['data_silo']), (error: unknown) => {
+      const { status, body } = publicError(error);
+      assert.deepEqual([status, body.error.code], [404, 'gateway.not_in_this_silo']);
+      assert.match(body.error.message, /plans and invoices are not part of this Silo/);
+      return true;
+    });
+    assert.equal(called, 0, 'not forwarded');
+    assert.deepEqual([...leftOutOf(new Set(['stripe']))], [], 'with payments, nothing is left out');
   });
 });
 

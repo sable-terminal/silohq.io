@@ -115,7 +115,17 @@ schema-inference, search, simulation, state-plane, studio, visual-builder, works
 The same in every deployment. It is served by the gateway from the cell and loads nothing from the internet: no fonts,
 scripts or tiles from elsewhere, and maps from the cell's own PMTiles (checked: the only outside addresses in its source
 are hint text). Where a service says a feature is off, its page shows those words (for example "Connecting your own
-tools is not set up in this Silo"). Not every page has yet been walked in each deployment.
+tools is not set up in this Silo"). Checked on 23 December for what an install may leave out:
+- **Billing**, where the build has no payments (sovereign, self-managed, air-gapped): the gateway answers its routes
+  itself, "plans and invoices are not part of this Silo: your organisation's plan is set under its agreement with
+  Silo", and the page shows that under "Not part of this Silo", with no "Try again". Before, it said billing could not
+  be reached.
+- **Browser and mobile notifications:** without Web Push the devices page says so; it mentions the mobile app only
+  where this Silo sends to it.
+- **Web search:** the sharing settings say there is no web search on this cell.
+- **BigQuery:** the Warehouse page offers only the places this cell lets a Warehouse be kept.
+
+Not every page has yet been walked in a browser in each deployment.
 
 ## 4. What each deployment needs at installation
 
@@ -146,3 +156,5 @@ tools is not set up in this Silo"). Not every page has yet been walked in each d
 - An air-gapped install carries none of the capabilities that need the internet, refuses settings that would need it,
   and its egress refuses public addresses at once in words (`cell.config.ts`, `index.config.ts`, `egress.infra.ts`).
 - The deployment tests (`tests/config/deployments.test.ts`).
+- The gateway answers a service the build leaves out in words (`forwarding.service.ts`, `leftOutOf`; tested in
+  `gatewayUnits.test.ts`); the push key says whether this Silo sends to the mobile app (`notify.test.ts`).

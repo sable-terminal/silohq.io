@@ -101,7 +101,9 @@ function ThisBrowser() {
     <Section title="This browser" description="Notifications here show even when Silo is closed: a title, how many are new and a link. Never what they are about.">
       <QueryView query={key} what="Whether this Silo sends to browsers">
         {() => publicKey === null ? (
-          <Banner tone="info" title="Not available here">This Silo does not send notifications to browsers. Use the bell, or the Silo mobile app.</Banner>
+          <Banner tone="info" title="Not available here">
+            This Silo does not send notifications to browsers. {key.data?.mobile === true ? 'Use the bell, or the Silo mobile app.' : 'Use the bell at the top of each page.'}
+          </Banner>
         ) : state === undefined ? null : state.kind === 'unsupported' ? (
           <Banner tone="info" title="Not available in this browser">This browser cannot receive notifications. Try a current Chrome, Edge, Firefox or Safari.</Banner>
         ) : state.kind === 'install_first' ? (

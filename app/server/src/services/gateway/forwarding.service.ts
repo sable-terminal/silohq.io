@@ -17,6 +17,7 @@ import type { RequestContext } from '../../infra/postgres.infra.ts';
 import type { ServiceClient } from '../../infra/serviceClient.infra.ts';
 import { AppError } from '../../utils/errors.util.ts';
 import type { SessionEvent } from '../../utils/session.util.ts';
+import type { Capability } from '../../config/cell.config.ts';
 
 /** MFA states under which a session reaches only the MFA routes (spec 55.4). */
 export const MFA_PENDING: ReadonlySet<string> = new Set(['required', 'enrolment_required']);
@@ -95,10 +96,26 @@ export interface Forwarded {
   established: { token: string; absoluteExpiresAt: string } | undefined;
 }
 
+/**
+ * Services a build leaves out (spec 7), with what a person is told in their place (ENG-702): billing is not run where the
+ * build has no payments (the sovereign build, a self-managed or air-gapped install), so its pages say so rather than that
+ * it could not be reached.
+ */
+const LEFT_OUT: readonly { service: string; needs: Capability; words: string }[] = [
+  { service: 'billing', needs: 'stripe', words: 'plans and invoices are not part of this Silo: your organisation\'s plan is set under its agreement with Silo' },
+];
+
+/** The services this cell's build leaves out, each with its words. */
+export function leftOutOf(capabilities: ReadonlySet<Capability>): ReadonlyMap<string, string> {
+  return new Map(LEFT_OUT.filter((l) => !capabilities.has(l.needs)).map((l) => [l.service, l.words]));
+}
+
 export async function forwardRoute(services: ServiceClient, route: PublicRoute, input: PublicInput<any, any, any>, ctx: EdgeContext,
-  meta: CallMeta & { idempotencyKey: string | undefined }): Promise<Forwarded> {
+  meta: CallMeta & { idempotencyKey: string | undefined; leftOut?: ReadonlyMap<string, string> }): Promise<Forwarded> {
   if (route.answer !== undefined) return { body: route.answer(input, ctx), established: undefined };
   const contract = route.forwards!;
+  const words = meta.leftOut?.get(contract.service);
+  if (words !== undefined) throw new AppError('not_found', words, { code: 'gateway.not_in_this_silo', details: { service: contract.service } });
   let idempotencyKey: string | undefined;
   if (contract.idempotency === 'keyed') {
     if (meta.idempotencyKey === undefined || !CLIENT_IDEMPOTENCY_KEY.test(meta.idempotencyKey)) {

@@ -190,9 +190,9 @@ export function createNotify(deps: NotifyDeps) {
       });
     },
 
-    /** The cell's Web Push key (D309), or null where it sends none. */
-    readWebPushKey(): { publicKey: string | null } {
-      return { publicKey: deps.webPush?.publicKey ?? null };
+    /** The cell's Web Push key (D309), or null where it sends none; and whether it sends to the mobile app. */
+    readWebPushKey(): { publicKey: string | null; mobile: boolean } {
+      return { publicKey: deps.webPush?.publicKey ?? null, mobile: deps.push !== undefined };
     },
 
     async listPushDevices(organisationId: string, membershipId: string) {
