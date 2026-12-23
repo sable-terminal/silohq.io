@@ -8,6 +8,9 @@
 // ENG-708 (Tommy, 23 December 2026, D-27): each night the deleted rows' bytes go once seven days old, the history since
 // kept; "remove now" takes them at once with the table's history, as background work for a person who manages the Data
 // Silo, and is refused to anyone else, for the engine's own tables and for a table the database does not hold.
+//
+// ENG-712: the sweep removes what no table names any more (a removal cut short leaves such files), under a live table
+// and where no table is, once a day old; a live table's metadata files and every file it names stay.
 import assert from 'node:assert/strict';
 import { createConnection as tcp } from 'node:net';
 import { after, before, describe, test } from 'node:test';
@@ -33,7 +36,9 @@ import { createWarehouseProvisionerService } from '../../src/routes/warehouse-pr
 import { createWarehouseReconcileService } from '../../src/routes/warehouse-reconcile/index.route.ts';
 import { createWarehouseSchemaService } from '../../src/routes/warehouse-schema/index.route.ts';
 import { createWarehouseSyncService } from '../../src/routes/warehouse-sync/index.route.ts';
-import { cleanIcebergTables, ICEBERG_HISTORY_DAYS, removeDeletedRowsBytes } from '../../src/services/warehouse-access/dataSiloIceberg.service.ts';
+import {
+  cleanIcebergTables, ICEBERG_HISTORY_DAYS, removeDeletedRowsBytes, sweepUnreferencedFiles,
+} from '../../src/services/warehouse-access/dataSiloIceberg.service.ts';
 import type { AccessDeps } from '../../src/services/warehouse-access/access.service.ts';
 import { CELL_ID } from '../db/fixtures.helper.ts';
 import { inTx, uuidv7 } from '../db/harness.helper.ts';
@@ -341,6 +346,46 @@ describe('Iceberg databases in the organisation\'s own catalog (ENG-690, D-10 to
     const { rows } = await wb.cell.migrate.query(
       `select payload->>'event' as event from platform.outbox where organisation_id = $1 and payload->'detail'->>'table' = 'erase' and payload->>'event' like 'data_silo_deleted_rows%' order by id`, [wb.cell.org]);
     assert.deepEqual(rows.map((r) => r.event), ['data_silo_deleted_rows_removal_started', 'data_silo_deleted_rows_removed']);
+  });
+
+  test('the sweep removes the files no table names once a day old, under a live table and where none is; a live table keeps all it names (ENG-712)', async () => {
+    const vault = String((await wb.cell.migrate.query('select data_silo_vault from siloes.warehouse_projects where organisation_id = $1', [wb.cell.org])).rows[0].data_silo_vault);
+    const within = `${CELL_ID}/${vault}/iceberg`;
+    const store = await createObjectStore({ provider: 's3', filesBucket: VAULT_BUCKET, s3Endpoint: VAULT_S3, s3Region: 'eu-west-2', s3ForcePathStyle: true, s3AccessKeyId: 'local', s3SecretAccessKey: 'local' });
+    const pool = new pg.Pool({ connectionString: wb.cell.h.url('test_app'), max: 2 });
+    const deps = {
+      databases: { pool: () => pool }, services: wb.cell.client('warehouse-access'),
+      logger: { info: () => undefined, warn: () => undefined, failure: () => undefined },
+      dataSilo: { admin: doris }, iceberg: { cellId: CELL_ID, vault: { bucket: VAULT_BUCKET }, vaultStore: store },
+    } as unknown as AccessDeps;
+    const keyOf = (address: string) => objectKey.icebergFile(within, address.replace(`s3://${VAULT_BUCKET}/`, ''));
+    try {
+      const metadata = String((await engine('select file from ice_acme.lake.`erase$metadata_log_entries`'))[0]!['file']);
+      const location = keyOf(metadata).split('/metadata/')[0]!;
+      const named = (await engine('select file_path from ice_acme.lake.`erase$all_files`')).map((r) => keyOf(String(r['file_path'])));
+      // What a removal cut short leaves: a data file no version names, under the live table; and a table's folder with no table.
+      const leftover = objectKey.icebergFile(within, `${location}/data/00000-0-left-by-a-run-cut-short.parquet`);
+      const ghostData = objectKey.icebergFile(within, `${within}/lake/ghost/data/00000-0-ghost.parquet`);
+      const ghostMetadata = objectKey.icebergFile(within, `${within}/lake/ghost/metadata/00000-ghost.metadata.json`);
+      // A metadata file of the live table no version names: it holds no rows, and stays.
+      const oldMetadata = objectKey.icebergFile(within, `${location}/metadata/00000-old.metadata.json`);
+      for (const key of [leftover, ghostData, ghostMetadata, oldMetadata]) await store.put('files', key, Buffer.from('a row that was deleted'), 'application/octet-stream');
+
+      assert.deepEqual(await sweepUnreferencedFiles(deps, wb.cell.org, new Date()), { removed: 0 }, 'nothing under a day old is touched');
+      for (const key of [leftover, ghostData, ghostMetadata, oldMetadata]) assert.notEqual(await store.head('files', key), undefined, key);
+
+      const tomorrow = new Date(Date.now() + 25 * 3_600_000);
+      const swept = await sweepUnreferencedFiles(deps, wb.cell.org, tomorrow);
+      assert.ok(swept.removed >= 3, `the leftover and the ghost table's two files at least: ${swept.removed}`);
+      for (const key of [leftover, ghostData, ghostMetadata]) assert.equal(await store.head('files', key), undefined, `${key} is gone`);
+      assert.notEqual(await store.head('files', oldMetadata), undefined, 'the live table\'s metadata files stay');
+      for (const key of named) assert.notEqual(await store.head('files', key), undefined, `${key}, which the table names, stays`);
+      assert.deepEqual((await run(asAcme(), 'select id, note from erase order by id', lake.id)).result!.rows, [['1', 'kept']]);
+      assert.deepEqual((await run(asAcme(), 'select id, note from nightly order by id', lake.id)).result!.rows, [['1', 'kept']]);
+      await store.purge('files', oldMetadata);
+    } finally {
+      await pool.end();
+    }
   });
 
   test('an Iceberg database dropped takes its tables with it', async () => {

@@ -14,7 +14,7 @@
 import { DATA_SILO_REMOVE_DELETED_ROWS_JOB } from '../../contracts/warehouse/dataSilo.contract.ts';
 import { derivedPassword, type DorisAdapter } from '../../infra/doris.infra.ts';
 import { lockKeys, withLock } from '../../infra/keyspaces.infra.ts';
-import { objectKey, type Bucket, type ObjectStore } from '../../infra/objectStorage.infra.ts';
+import { objectKey, type Bucket, type ObjectKey, type ObjectStore } from '../../infra/objectStorage.infra.ts';
 import type { HandlerContext } from '../../infra/http.infra.ts';
 import { inTransaction } from '../../infra/postgres.infra.ts';
 import type { CatalogStorage, PolarisAdapter } from '../../infra/polaris.infra.ts';
@@ -24,7 +24,7 @@ import { AppError } from '../../utils/errors.util.ts';
 import { uuidv7 } from '../../utils/id.util.ts';
 import {
   createIcebergCatalog, dropCatalog, expireIcebergSnapshots, icebergAllFiles, icebergAllManifests, icebergDeleteFileCount, icebergManifestLists,
-  listOwnTables, rewriteIcebergTable,
+  icebergMetadataFiles, listOwnTables, refreshCatalog, rewriteIcebergTable,
 } from '../warehouse-schema/generator/doris.generator.ts';
 import { dataSiloOf, demand, recordEvent } from '../warehouse-schema/warehouse.service.ts';
 import { enqueueJob, type JobHandler } from '../jobs/jobs.service.ts';
@@ -43,8 +43,11 @@ export interface IcebergDeps {
   /** The cell's key the principals' secrets are derived from. */
   userKey: string;
   vault: { provider: 'S3' | 'GCP'; endpoint: string; region: string; bucket: string; pathStyle: boolean; accessKey: string; secretKey: string };
-  /** The vault's store as Silo reaches it, to delete the files of deleted rows (D-27); undefined where Silo cannot reach it. */
-  vaultStore?: Pick<ObjectStore, 'purge'> | undefined;
+  /**
+   * The vault's store as Silo reaches it, to delete the files of deleted rows (D-27) and, listing it with when each file
+   * was written, those no table names any more (ENG-712); undefined where Silo cannot reach it.
+   */
+  vaultStore?: Pick<ObjectStore, 'purge' | 'listDated'> | undefined;
 }
 
 /** The store's API and its location scheme, by the vault's setting (S3 for any S3-compatible store). */
@@ -182,10 +185,14 @@ async function tablesOf(deps: AccessDeps, engineName: string): Promise<string[]>
   return listed.rows.filter((r) => !String(r['table_type']).toUpperCase().includes('VIEW')).map((r) => String(r['table_name']));
 }
 
-/** One removal at a time in a database, across replicas: the nightly run and "remove now" never overlap there. */
-function oneAtATime<T>(deps: AccessDeps, organisationId: string, databaseId: string, work: () => Promise<T>): Promise<{ acquired: true; value: T } | { acquired: false }> {
+/**
+ * One at a time across replicas: a removal in a database (the nightly run and "remove now" never overlap there), or the
+ * sweep of an organisation's prefix.
+ */
+function oneAtATime<T>(deps: AccessDeps, organisationId: string, purpose: 'iceberg_deleted_rows' | 'iceberg_unreferenced', resourceId: string,
+  work: () => Promise<T>): Promise<{ acquired: true; value: T } | { acquired: false }> {
   if (deps.data === undefined) return work().then((value) => ({ acquired: true as const, value }));
-  return withLock(deps.data, lockKeys, lockKeys.key(organisationId, { purpose: 'iceberg_deleted_rows', resourceId: databaseId }), work, { ttlSeconds: 30 });
+  return withLock(deps.data, lockKeys, lockKeys.key(organisationId, { purpose, resourceId }), work, { ttlSeconds: 30 });
 }
 
 /**
@@ -193,8 +200,8 @@ function oneAtATime<T>(deps: AccessDeps, organisationId: string, databaseId: str
  * its history older than seven days expired, and the files no longer named deleted from the store. One table failing is
  * logged and the rest go on; a database another replica is working on is left to it. Counts only.
  */
-export async function cleanIcebergTables(deps: AccessDeps, now: Date = new Date()): Promise<{ tables: number; removed: number; failed: number }> {
-  const total = { tables: 0, removed: 0, failed: 0 };
+export async function cleanIcebergTables(deps: AccessDeps, now: Date = new Date()): Promise<{ tables: number; removed: number; unreferenced: number; failed: number }> {
+  const total = { tables: 0, removed: 0, unreferenced: 0, failed: 0 };
   if (deps.iceberg === undefined || deps.dataSilo === undefined) return total;
   const keepSince = new Date(now.getTime() - ICEBERG_HISTORY_DAYS * DAY_MS);
   const pool = deps.databases.pool('control');
@@ -207,7 +214,7 @@ export async function cleanIcebergTables(deps: AccessDeps, now: Date = new Date(
         database: await dataSiloDatabaseRepo.findById(db, id), project: await warehouseProjectRepo.findByOrganisationId(db, organisationId),
       }), { readOnly: true });
       if (database === undefined || database.status !== 'active' || project?.dataSiloVault == null) continue;
-      await oneAtATime(deps, organisationId, id, async () => {
+      await oneAtATime(deps, organisationId, 'iceberg_deleted_rows', id, async () => {
         let tables: string[];
         try {
           tables = await tablesOf(deps, database.engineName);
@@ -236,9 +243,105 @@ export async function cleanIcebergTables(deps: AccessDeps, now: Date = new Date(
         }
       });
     }
-    if (batch.length < BATCH) return total;
+    if (batch.length < BATCH) break;
     after = batch[batch.length - 1]!.id;
   }
+  // ENG-712: then each organisation's prefix, swept of the files no table names any more.
+  let afterOrganisation: string | null = null;
+  for (;;) {
+    const organisations = await inTransaction(pool, {}, (db) => warehouseProjectRepo.icebergAcross(db, afterOrganisation, BATCH), { readOnly: true });
+    for (const organisationId of organisations) {
+      try {
+        const swept = await oneAtATime(deps, organisationId, 'iceberg_unreferenced', organisationId, () => sweepUnreferencedFiles(deps, organisationId, now));
+        if (swept.acquired && swept.value.removed > 0) {
+          total.unreferenced += swept.value.removed;
+          const request = { organisationId };
+          await inTransaction(pool, request, (db) => recordEvent(db, request, uuidv7(), {
+            event: 'data_silo_unreferenced_files_removed', resource: null,
+            detail: { files_removed: swept.value.removed, min_age_hours: ICEBERG_UNREFERENCED_MIN_AGE_HOURS }, service: 'warehouse-access',
+          }));
+        }
+      } catch (error) {
+        total.failed += 1;
+        deps.logger.failure('an organisation\'s Iceberg files could not be swept tonight; nothing was deleted, and the next night tries again', error,
+          { event: 'data_silo.iceberg_sweep_failed', organisationId });
+      }
+    }
+    if (organisations.length < BATCH) return total;
+    afterOrganisation = organisations[organisations.length - 1]!;
+  }
+}
+
+// ----------------------------------------------------------------------------- what no table names (ENG-712)
+
+/** How old a file no table names must be before the sweep deletes it: no write still in flight is this old. */
+export const ICEBERG_UNREFERENCED_MIN_AGE_HOURS = 24;
+/** The most files one organisation's prefix is listed to in a night; the rest wait for the next. */
+const SWEEP_LIST_LIMIT = 500_000;
+
+/** A file's key, from the address the engine names it by; undefined where it lies outside the vault's bucket. */
+function keyOfAddress(address: string, vaultBucket: string): string | undefined {
+  const match = /^(?:s3a?|gs):\/\/([^/]+)\/(.+)$/.exec(address);
+  return match === null || match[1] !== vaultBucket ? undefined : match[2];
+}
+
+/**
+ * The files in an organisation's Iceberg prefix that no table names any more, deleted with every version of each
+ * (ENG-712). A removal cut short between expiring a table's history and deleting its files leaves such files, holding
+ * the rows it was removing, and no later removal finds them: this does.
+ *
+ * - The prefix is listed first, with when each file was written; then the engine's view of the catalog is refreshed and
+ *   every live table read: the files it names in any version kept (data and delete files, manifests, manifest lists),
+ *   and its location from its metadata log.
+ * - Under a live table, a file it does not name goes, but its metadata files (schema, snapshot summaries, statistics)
+ *   stay. Under a location no live table has, everything goes.
+ * - A file written less than a day ago stays, whatever names it: a write still in flight has not been committed yet.
+ * - Any database or table that cannot be read stops it before anything is deleted.
+ */
+export async function sweepUnreferencedFiles(deps: AccessDeps, organisationId: string, now: Date = new Date()): Promise<{ removed: number }> {
+  const pool = deps.databases.pool('control');
+  const request = { organisationId };
+  const { project, databases } = await inTransaction(pool, request, async (db) => ({
+    project: await warehouseProjectRepo.findByOrganisationId(db, organisationId),
+    databases: (await dataSiloDatabaseRepo.listActive(db)).filter((d) => d.format === 'iceberg' && d.sharedFrom === null),
+  }), { readOnly: true });
+  if (project?.icebergCatalog == null || project.dataSiloVault == null) return { removed: 0 };
+  const parts = partsFor(deps, project);
+  const store = deps.iceberg?.vaultStore;
+  if (store?.listDated === undefined) {
+    throw new AppError('internal', 'the Data Silo\'s store cannot say when its files were written', { code: 'data_silo.iceberg_store_undated' });
+  }
+  const outside = () => new AppError('internal', 'an Iceberg file lies outside the Data Silo\'s store', { code: 'data_silo.iceberg_file_outside' });
+  const listed = await store.listDated(parts.bucket, parts.within as ObjectKey, SWEEP_LIST_LIMIT);
+  await parts.engine.run(refreshCatalog(project.icebergCatalog));
+  const named = new Set<string>();
+  const live: string[] = [];
+  for (const database of databases) {
+    for (const table of await tablesOf(deps, database.engineName)) {
+      const qualified = `${database.engineName}.${table}`;
+      for (const address of await namedFiles(parts.engine, qualified)) {
+        const key = keyOfAddress(address, parts.vaultBucket);
+        if (key === undefined) throw outside();
+        named.add(key);
+      }
+      const metadata = (await parts.engine.run(icebergMetadataFiles(qualified))).rows.map((r) => String(r['file']));
+      const file = metadata.length === 0 ? undefined : keyOfAddress(metadata[0]!, parts.vaultBucket);
+      if (file === undefined || !file.includes('/metadata/')) {
+        throw new AppError('internal', 'an Iceberg table\'s location could not be read', { code: 'data_silo.iceberg_location_unknown' });
+      }
+      live.push(file.slice(0, file.lastIndexOf('/metadata/') + 1));
+    }
+  }
+  const cutoff = now.getTime() - ICEBERG_UNREFERENCED_MIN_AGE_HOURS * 3_600_000;
+  const unreferenced = listed.filter(({ key, modifiedAt }) => {
+    if (named.has(key) || modifiedAt.getTime() > cutoff) return false;
+    const home = live.find((location) => key.startsWith(location));
+    if (home === undefined) return true;
+    const rest = key.slice(home.length);
+    return !(rest.startsWith('metadata/') && !rest.endsWith('.avro'));
+  });
+  for (const { key } of unreferenced) await store.purge(parts.bucket, objectKey.icebergFile(parts.within, key));
+  return { removed: unreferenced.length };
 }
 
 /** The organisation's active Iceberg database, for a person who manages the Data Silo. */
@@ -294,7 +397,7 @@ export function removeDeletedRowsJob(deps: AccessDeps): JobHandler {
         throw new AppError('not_found', 'the table is no longer in this database', { code: 'data_silo.table_not_found' });
       }
       await run.stage('removing');
-      const outcome = await oneAtATime(deps, ctx.request.organisationId!, databaseId,
+      const outcome = await oneAtATime(deps, ctx.request.organisationId!, 'iceberg_deleted_rows', databaseId,
         () => removeDeletedRowsBytes(partsFor(deps, project), `${database.engineName}.${table}`));
       if (!outcome.acquired) {
         throw new AppError('conflict', 'Silo is already removing deleted rows in this database; try again in a few minutes', { code: 'data_silo.iceberg_removal_running' });

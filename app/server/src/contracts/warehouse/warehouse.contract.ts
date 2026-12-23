@@ -57,6 +57,8 @@ export const WAREHOUSE_EVENTS = [
   'data_silo_tool_credential_made', 'data_silo_tool_credential_revoked', 'data_silo_tool_signed_in',
   // ENG-708 (D-27): an Iceberg table's deleted rows removed from storage, asked for now or by the nightly run.
   'data_silo_deleted_rows_removal_started', 'data_silo_deleted_rows_removed',
+  // ENG-712: files in the organisation's Iceberg prefix that no table named any more, left by a removal cut short, swept.
+  'data_silo_unreferenced_files_removed',
   // The Action ledger (48.4)
   'ledger_enabled', 'ledger_disabled', 'ledger_row_written', 'ledger_purged',
 ] as const;

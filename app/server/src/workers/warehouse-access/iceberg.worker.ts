@@ -1,7 +1,8 @@
 // The nightly removal of Iceberg tables' deleted rows (ENG-708; Tommy, 23 December 2026, D-27): at 02:00 UTC each night,
 // every organisation's Iceberg tables have their deleted rows rewritten out, their history older than seven days expired,
-// and the files no longer named deleted from the store (dataSiloIceberg.service, cleanIcebergTables). Each database is
-// worked on by one replica at a time. Counts only are logged.
+// and the files no longer named deleted from the store (dataSiloIceberg.service, cleanIcebergTables); then (ENG-712) each
+// organisation's prefix is swept of the files no table names any more, once a day old. Each database, and each
+// organisation's sweep, is worked on by one replica at a time. Counts only are logged.
 
 import type { Worker } from '../../infra/service.infra.ts';
 import type { AccessDeps } from '../../services/warehouse-access/access.service.ts';

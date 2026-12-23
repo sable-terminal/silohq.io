@@ -22820,6 +22820,20 @@ $$;
 revoke all on function siloes.iceberg_data_silo_databases(uuid, integer) from public;
 grant execute on function siloes.iceberg_data_silo_databases(uuid, integer) to silo_app;
 
+-- Organisations with an Iceberg catalog, across organisations, in id order after p_after: identifiers only, for the
+-- nightly sweep of the files no table names (ENG-712).
+create function siloes.iceberg_organisations(p_after uuid, p_limit integer)
+  returns table (organisation_id uuid)
+language sql stable security definer
+set search_path = pg_catalog, pg_temp
+as $$
+  select w.organisation_id from siloes.warehouse_projects w
+   where w.iceberg_catalog is not null and (p_after is null or w.organisation_id > p_after)
+   order by w.organisation_id limit least(greatest(p_limit, 1), 1000)
+$$;
+revoke all on function siloes.iceberg_organisations(uuid, integer) from public;
+grant execute on function siloes.iceberg_organisations(uuid, integer) to silo_app;
+
 -- Housekeeping, in every organisation (ENG-687): results past their day, then statements past 30 days, and (ENG-688)
 -- loads' reasons for rejected rows past 30 days.
 -- Deletes only, by age; returns how many of each went. Identifiers and counts only.

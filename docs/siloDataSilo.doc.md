@@ -1220,16 +1220,29 @@ D-11 and D-12 are built on it (next section).
     - the start and the end are recorded in the audit log.
   - Silo reaches the vault's store at `DATA_SILO_VAULT_SILO_ENDPOINT` where that is not where the engine does (local
     development); otherwise at the engine's `DATA_SILO_VAULT_ENDPOINT`, through the store's S3 API with the vault's keys.
-  - If the run stops between expiring and deleting (a process lost at that moment), the files it was about to delete
-    are no longer named by any version, and no later run finds them. They stay in the organisation's prefix, holding the
-    rows, until the prefix goes with its Data Silo. This is not yet handled.
+  - **The sweep** (ENG-712) runs after the tables each night, for every organisation with an Iceberg catalog. It covers a
+    run that stops between expiring and deleting (a process lost at that moment): the files it was about to delete are
+    named by no version, and no later removal would find them.
+    - Silo lists the organisation's prefix with when each file was written, refreshes the engine's view of the catalog,
+      and reads every live table: the files it names in any version, and its location from its metadata log.
+    - Under a live table, a file it does not name is deleted, apart from its metadata files (schema, snapshot summaries,
+      statistics), which hold no rows. Under a location no live table has, everything is deleted.
+    - Each file is deleted with every version of it.
+    - A file written less than 24 hours ago is never deleted, so a write still in flight is safe.
+    - If any database or table can't be read, nothing is deleted for that organisation that night.
+    - One replica sweeps an organisation at a time. A sweep that deletes files is recorded in the audit log
+      (`data_silo_unreferenced_files_removed`).
+    - So a removal cut short leaves its files for one night at most.
   - The engine's own tables stay the default for a new database.
 - **Not yet:**
   - credentials handed out on Google Cloud Storage (not measured);
   - the cell and on-site deployment files, which are not in this repository: they need the two services and the
     settings above.
 - **Tests:**
-  - on the engine and Polaris (`dataSiloIceberg.test.ts`, 9 of 9; D-27's two added 23 December: tonight a deleted row
+  - on the engine and Polaris (`dataSiloIceberg.test.ts`, 10 of 10). ENG-712's test, added 23 December: a leftover data
+    file under a live table, and a folder with no table, are kept while under a day old and gone a day later; an old
+    metadata file of the live table stays; every file the tables name stays, and they read as before. D-27's two, also
+    added 23 December: tonight a deleted row
     is rewritten out of the table while its earlier versions keep it, and eight days on its file is gone with them;
     "remove now" refused to a member, for a table the database does not hold and for the engine's own tables, then run
     as a job that takes the row's file and the table's history, both ends audited; ENG-690's two, also 23 December: a deleted row's file

@@ -55,6 +55,12 @@ export const warehouseProjectRepo = {
     return rows as { organisationId: string; id: string }[];
   },
 
+  /** Organisations with an Iceberg catalog, across organisations, after the one given (ENG-712): identifiers only. */
+  async icebergAcross(db: Queryable, after: string | null, limit: number): Promise<string[]> {
+    const { rows } = await db.query('select organisation_id from siloes.iceberg_organisations($1, $2)', [after, limit]);
+    return (rows as { organisation_id: string }[]).map((r) => r.organisation_id);
+  },
+
   /** Backfill done: active, once. Concurrent finishes race here; only one moves it. */
   async activateIfBackfilling(db: Queryable, id: string): Promise<boolean> {
     const { rowCount } = await db.query(

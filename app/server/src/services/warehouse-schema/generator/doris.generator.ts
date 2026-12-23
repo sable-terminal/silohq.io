@@ -612,6 +612,11 @@ export function dropCatalog(name: string): DorisStatement {
   return statement(sql`drop catalog if exists ${ident(name)}`);
 }
 
+/** The engine's cached view of an external catalog dropped, so the next listing reads the catalog itself (ENG-712). */
+export function refreshCatalog(name: string): DorisStatement {
+  return statement(sql`refresh catalog ${ident(name)}`);
+}
+
 /**
  * An Iceberg table's files, every snapshot's (ENG-690): data and delete files, manifests and manifest lists, from the
  * table's metadata tables, named table$all_files and the like as the engine reads them.
@@ -624,6 +629,10 @@ export function icebergAllManifests(table: string): DorisStatement {
 }
 export function icebergManifestLists(table: string): DorisStatement {
   return statement(sql`select manifest_list from ${metadataTable(table, 'snapshots')}`);
+}
+/** Every metadata file the table has written, its current one last (ENG-712): where its location is. */
+export function icebergMetadataFiles(table: string): DorisStatement {
+  return statement(sql`select file from ${metadataTable(table, 'metadata_log_entries')}`);
 }
 /** How many delete files the table's current snapshot holds (D-27): rows deleted and not yet rewritten out. */
 export function icebergDeleteFileCount(table: string): DorisStatement {
@@ -645,7 +654,7 @@ export function expireIcebergSnapshots(table: string, olderThan?: Date): DorisSt
     : statement(sql`alter table ${qualified(table)} execute expire_snapshots(${literal('older_than')} = ${literal(String(olderThan.getTime()))}, "retain_last" = "1")`);
 }
 
-function metadataTable(table: string, which: 'files' | 'all_files' | 'all_manifests' | 'snapshots'): ReturnType<typeof ident> {
+function metadataTable(table: string, which: 'files' | 'all_files' | 'all_manifests' | 'snapshots' | 'metadata_log_entries'): ReturnType<typeof ident> {
   const parts = table.split('.');
   return ident(...parts.slice(0, -1), `${parts[parts.length - 1]}$${which}`);
 }
