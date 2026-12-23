@@ -13,6 +13,12 @@
 // reaches whatever a link says; production requires it wherever links are added or used.
 // A Private Service Connect endpoint subnet is not one of them.
 //
+// An install on the customer's own premises (D-24, ENG-709): its operator names the customer's
+// networks (CONNECT_SITE_NETWORKS, private ranges only), and the install reaches systems and
+// identity providers inside them directly, for every organisation it holds. Everything else
+// private stays refused, its own networks (CONNECT_CELL_NETWORKS) included. Only a
+// self-managed install may name them; Silo's own cells refuse to start with them set.
+//
 // The OAuth callback is one per cell and encodes nothing about connector or tenant (spec
 // 15.3). Pending flows expire after 15 minutes (target).
 //
@@ -46,7 +52,7 @@
 
 import { createPrivateKey, createPublicKey, type KeyObject } from 'node:crypto';
 import { z } from 'zod';
-import { parseCidr } from '../utils/network.util.ts';
+import { isPrivateLinkRange, parseCidr } from '../utils/network.util.ts';
 import { parseSection, read, readSecret, zBool, zList, zPositiveInt, type Env } from './env.config.ts';
 
 const schema = z.object({
@@ -58,6 +64,11 @@ const schema = z.object({
   oauthFlowSeconds: zPositiveInt(3_600).default(900),
   cellNetworks: zList.pipe(z.array(z.string().refine((text) => parseCidr(text) !== undefined, 'must be networks in CIDR notation, comma separated')))
     .optional(),
+  siteNetworks: zList.pipe(z.array(z.string().refine((text) => {
+    const network = parseCidr(text);
+    return network !== undefined && isPrivateLinkRange(network);
+  }, 'must be private networks (inside 10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16, 100.64.0.0/10 or fc00::/7) in CIDR notation, comma separated')))
+    .default([]),
   agentHost: z.string().regex(/^[a-z0-9.-]{1,253}$/).optional(),
   agentPort: z.coerce.number().int().min(0).max(65_535).default(8443),
   agentTlsCertFile: z.string().min(1).optional(),
@@ -119,6 +130,7 @@ export function loadConnectConfig(env: Env, problems: string[]): ConnectConfig |
     oauthRedirectUri: read(env, 'OAUTH_REDIRECT_URI'),
     oauthFlowSeconds: read(env, 'OAUTH_FLOW_SECONDS'),
     cellNetworks: read(env, 'CONNECT_CELL_NETWORKS'),
+    siteNetworks: read(env, 'CONNECT_SITE_NETWORKS'),
     agentHost: read(env, 'AGENT_ENDPOINT_HOST'),
     agentPort: read(env, 'AGENT_ENDPOINT_PORT'),
     agentTlsCertFile: read(env, 'AGENT_ENDPOINT_TLS_CERT_FILE'),
@@ -131,7 +143,7 @@ export function loadConnectConfig(env: Env, problems: string[]): ConnectConfig |
     egressAllowPrivate: 'CONNECT_EGRESS_ALLOW_PRIVATE', egressAllowHttp: 'CONNECT_EGRESS_ALLOW_HTTP',
     egressTimeoutMs: 'CONNECT_EGRESS_TIMEOUT_MS', egressMaxResponseBytes: 'CONNECT_EGRESS_MAX_RESPONSE_BYTES',
     oauthRedirectUri: 'OAUTH_REDIRECT_URI', oauthFlowSeconds: 'OAUTH_FLOW_SECONDS', cellNetworks: 'CONNECT_CELL_NETWORKS',
-    agentHost: 'AGENT_ENDPOINT_HOST', agentPort: 'AGENT_ENDPOINT_PORT', agentTlsCertFile: 'AGENT_ENDPOINT_TLS_CERT_FILE',
+    siteNetworks: 'CONNECT_SITE_NETWORKS', agentHost: 'AGENT_ENDPOINT_HOST', agentPort: 'AGENT_ENDPOINT_PORT', agentTlsCertFile: 'AGENT_ENDPOINT_TLS_CERT_FILE',
     agentCaCertFile: 'AGENT_CA_CERT_FILE', agentRelayUrl: 'AGENT_RELAY_URL',
     agentFirstOrganisations: 'CONNECT_AGENT_FIRST_ORGANISATIONS', agentWaveSoakHours: 'CONNECT_AGENT_WAVE_SOAK_HOURS',
     inboundEmailDomain: 'INBOUND_EMAIL_DOMAIN',

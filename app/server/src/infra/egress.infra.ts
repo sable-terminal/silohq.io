@@ -11,6 +11,9 @@
 //   of them. The cell's own networks (CONNECT_CELL_NETWORKS) are never reached, whatever a
 //   link says, and neither is anything outside private space (loopback, link-local,
 //   metadata), which no link may hold.
+// - On an install on the customer's own premises (D-24, ENG-709) the networks its operator
+//   named (CONNECT_SITE_NETWORKS) count as a link every request carries, for every
+//   organisation the install holds. Its own networks stay refused, as above.
 // - HTTPS only, at TLS 1.2 or above, unless development allows http.
 // - Redirects are not followed: a 3xx is returned as it came, so a redirect can never
 //   carry a placed secret to another host.
@@ -99,11 +102,17 @@ export function reachable(address: string, links: readonly Cidr[], cellNetworks:
 }
 
 const PRIVATE_REFUSAL = 'the cell does not reach private addresses outside a private link; use the Silo Agent';
+const ON_SITE_REFUSAL = 'this Silo reaches private addresses only inside the networks its operator named; ask them to add this one, or use the Silo Agent';
 const NO_INTERNET_REFUSAL = 'this Silo is installed without internet access: it reaches systems on your own network, through the Silo Agent or a private link';
 
-const refusalError = (reason: Refusal): AppError => (reason === 'no_internet'
+/** onSite: the install names its networks (D-24), so a private address outside them is the operator's to add. */
+const refusalError = (reason: Refusal, onSite: boolean): AppError => (reason === 'no_internet'
   ? new AppError('forbidden', NO_INTERNET_REFUSAL, { code: 'egress.no_internet' })
-  : new AppError('forbidden', PRIVATE_REFUSAL, { code: 'egress.private_address' }));
+  : new AppError('forbidden', onSite ? ON_SITE_REFUSAL : PRIVATE_REFUSAL, { code: 'egress.private_address' }));
+
+/** The networks an on-site install's operator named (D-24), honoured only where they lie in private space. */
+const siteNetworksOf = (texts: readonly string[] | undefined): Cidr[] => (texts ?? [])
+  .map((text) => parseCidr(text)).filter((network): network is Cidr => network !== undefined && isPrivateLinkRange(network));
 
 /** The refusal carried by an error, its own or its cause's. */
 const refusedBy = (error: unknown): Refusal | undefined => {
@@ -117,16 +126,18 @@ const refusedBy = (error: unknown): Refusal | undefined => {
  * than waiting for a connection that cannot come.
  */
 export function createEgress(config: Pick<ConnectConfig, 'egressAllowPrivate' | 'egressAllowHttp' | 'egressTimeoutMs' | 'egressMaxResponseBytes'
-  | 'cellNetworks'> & { airGapped?: boolean | undefined }): Egress {
+  | 'cellNetworks'> & { siteNetworks?: readonly string[] | undefined; airGapped?: boolean | undefined }): Egress {
   const cellNetworks = (config.cellNetworks ?? []).map((text) => parseCidr(text)!);
+  const siteNetworks = siteNetworksOf(config.siteNetworks);
+  const onSite = siteNetworks.length > 0;
   /** Why the address may not be reached, or undefined where it may. */
   const refusedFor = (address: string, links: readonly Cidr[]): Refusal | undefined => {
     if (config.airGapped === true && !isPrivateAddress(address)) return 'no_internet';
     return reachable(address, links, cellNetworks, config.egressAllowPrivate) ? undefined : 'private';
   };
-  // A link is honoured only if it lies in private space, whatever the caller passed.
-  const linksOf = (request: EgressRequest): Cidr[] => (request.privateLinks ?? [])
-    .map((text) => parseCidr(text)).filter((link): link is Cidr => link !== undefined && isPrivateLinkRange(link));
+  // A link is honoured only if it lies in private space, whatever the caller passed; the site's networks go with every request.
+  const linksOf = (request: EgressRequest): Cidr[] => [...siteNetworks, ...(request.privateLinks ?? [])
+    .map((text) => parseCidr(text)).filter((link): link is Cidr => link !== undefined && isPrivateLinkRange(link))];
   const lookupFor = (links: readonly Cidr[]): LookupFunction => (hostname, options, callback) => {
     dnsLookup(hostname, { ...options, all: true }, (error, addresses) => {
       if (error) return callback(error, '', 0);
@@ -150,7 +161,7 @@ export function createEgress(config: Pick<ConnectConfig, 'egressAllowPrivate' | 
       const links = linksOf(request);
       const literal = url.hostname.replace(/^\[|\]$/g, '');
       if (isIP(literal) !== 0 && refusedFor(literal, links) !== undefined) {
-        return Promise.reject(refusalError(refusedFor(literal, links)!));
+        return Promise.reject(refusalError(refusedFor(literal, links)!, onSite));
       }
       const timeoutMs = Math.min(request.timeoutMs ?? config.egressTimeoutMs, config.egressTimeoutMs);
       const limit = config.egressMaxResponseBytes;
@@ -202,7 +213,7 @@ export function createEgress(config: Pick<ConnectConfig, 'egressAllowPrivate' | 
         req.on('error', (error) => {
           clearTimeout(timer);
           if (refusedBy(error) !== undefined) {
-            fail(refusalError(refusedBy(error)!));
+            fail(refusalError(refusedBy(error)!, onSite));
           } else if (request.signal?.aborted) {
             fail(new AppError('timeout', 'the request was abandoned', { code: 'egress.aborted' }));
           } else {
@@ -244,8 +255,14 @@ export interface TcpEgress {
 }
 
 /** TCP for SSH (SFTP): the same address rules as HTTPS, the address checked in the socket's own lookup. */
-export function createTcpEgress(config: Pick<ConnectConfig, 'egressAllowPrivate' | 'egressTimeoutMs' | 'cellNetworks'> & { airGapped?: boolean | undefined }): TcpEgress {
+export function createTcpEgress(config: Pick<ConnectConfig, 'egressAllowPrivate' | 'egressTimeoutMs' | 'cellNetworks'>
+  & { siteNetworks?: readonly string[] | undefined; airGapped?: boolean | undefined }): TcpEgress {
   const cellNetworks = (config.cellNetworks ?? []).map((text) => parseCidr(text)!);
+  const siteNetworks = siteNetworksOf(config.siteNetworks);
+  const onSite = siteNetworks.length > 0;
+  /** The request's links, honoured only in private space, with the site's networks (D-24). */
+  const linksOf = (privateLinks: readonly string[] | undefined): Cidr[] => [...siteNetworks, ...(privateLinks ?? [])
+    .map((text) => parseCidr(text)).filter((link): link is Cidr => link !== undefined && isPrivateLinkRange(link))];
   /** Why the address may not be reached (ENG-702: any public one from an air-gapped install), or undefined where it may. */
   const refusedFor = (address: string, links: readonly Cidr[]): Refusal | undefined => {
     if (config.airGapped === true && !isPrivateAddress(address)) return 'no_internet';
@@ -264,7 +281,7 @@ export function createTcpEgress(config: Pick<ConnectConfig, 'egressAllowPrivate'
   };
   return {
     kafkaSockets(privateLinks) {
-      const links = (privateLinks ?? []).map((text) => parseCidr(text)).filter((link): link is Cidr => link !== undefined && isPrivateLinkRange(link));
+      const links = linksOf(privateLinks);
       const lookup = guarded(links);
       return ({ host, port, ssl, onConnect }) => {
         const literal = host.replace(/^\[|\]$/g, '');
@@ -281,10 +298,10 @@ export function createTcpEgress(config: Pick<ConnectConfig, 'egressAllowPrivate'
       };
     },
     connect(request) {
-      const links = (request.privateLinks ?? []).map((text) => parseCidr(text)).filter((link): link is Cidr => link !== undefined && isPrivateLinkRange(link));
+      const links = linksOf(request.privateLinks);
       const literal = request.host.replace(/^\[|\]$/g, '');
       if (isIP(literal) !== 0 && refusedFor(literal, links) !== undefined) {
-        return Promise.reject(refusalError(refusedFor(literal, links)!));
+        return Promise.reject(refusalError(refusedFor(literal, links)!, onSite));
       }
       const lookup: LookupFunction = (hostname, options, callback) => {
         dnsLookup(hostname, { ...options, all: true }, (error, addresses) => {
@@ -310,7 +327,7 @@ export function createTcpEgress(config: Pick<ConnectConfig, 'egressAllowPrivate'
         });
         socket.once('timeout', () => fail(new AppError('upstream', 'the system did not answer in time', { code: 'egress.timeout', retryable: true })));
         socket.once('error', (error) => fail(refusedBy(error) !== undefined
-          ? refusalError(refusedBy(error)!)
+          ? refusalError(refusedBy(error)!, onSite)
           : new AppError('upstream', 'the system could not be reached', { code: 'egress.unreachable', retryable: true })));
       });
     },

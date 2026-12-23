@@ -57,8 +57,9 @@ deployment's first installation still needs the installation checks in docs/silo
   one. An air-gapped install is updated by bundles loaded by two of its operators (`fleet:load-bundle`, spec 11.4).
 - **Reaching the customer's systems:**
   - from a cloud cell: public HTTPS, a private link (VPC-to-VPC), or the Silo Agent in the customer's network;
-  - on site: the Silo Agent or a private link. The cell refuses private addresses otherwise, which on site means every
-    system. Whether the install's operator may name the site's networks instead is decision D-24.
+  - on site: directly, inside the networks the install's operator names (`CONNECT_SITE_NETWORKS`, D-24), or through
+    the Silo Agent. Every other private address is refused, the install's own networks (`CONNECT_CELL_NETWORKS`)
+    included, and says to ask the operator to add it or to use the agent.
 - **People reaching Silo:** the gateway's one public origin (`GATEWAY_PUBLIC_ORIGIN`). On site, behind the customer's own
   ingress on 443 (docs/siloOperations.doc.md section 10).
 
@@ -89,8 +90,8 @@ schema-inference, search, simulation, state-plane, studio, visual-builder, works
 |---|---|---|---|---|---|
 | **gateway** | Works | Works | Works; people come in at the public origin (D-25) | Works behind the customer's ingress | Works behind the customer's ingress |
 | **auth** (passwords, MFA, passkeys, SAML, SCIM) | Works | Works | Works | Works | Works |
-| **auth: OIDC sign-in** | Works with any provider on the internet | Works | Works | Works with providers on the internet; not an internal one (D-24) | Off for an internal provider until D-24; use SAML |
-| **credential** (connections' secrets, OAuth to providers) | Works | Works | Works, over the link to the customer's systems | Works; systems through the agent (D-24) | Works for systems on site through the agent; providers on the internet are refused in words |
+| **auth: OIDC sign-in** | Works with any provider on the internet | Works | Works | Works, an internal provider inside the named networks included (D-24) | Works with an internal provider inside the named networks (D-24) |
+| **credential** (connections' secrets, OAuth to providers) | Works | Works | Works, over the link to the customer's systems | Works; systems inside the named networks directly, others through the agent (D-24) | Works for systems on site, inside the named networks or through the agent; providers on the internet are refused in words |
 | **oauth** (connecting to SaaS providers) | Works | Works | Works | Works | Off: no provider is reachable |
 | **connect-runtime** | Works | Works | Works, over the link | Works, through the agent | Works, through the agent |
 | **connector-builder** | Works: finds providers' documentation on the web | Works | Works | Works | From what Silo knows and documents people give it; no web search, and the setup environment (D432) is off |
@@ -140,7 +141,9 @@ Not every page has yet been walked in a browser in each deployment.
   - Postgres, Redis, NATS JetStream and an S3-compatible store;
   - the HSM (`pkcs11_hsm`) for keys;
   - models served on site for an air-gapped install;
-  - a mail relay for email.
+  - a mail relay for email;
+  - the customer's networks the install should reach (`CONNECT_SITE_NETWORKS`, private ranges, comma separated), and
+    the install's own (`CONNECT_CELL_NETWORKS`), which may not overlap them.
 - **Air-gapped on site:** `SILO_AIR_GAPPED=true`; the checks in section 2 tell the operator what to change before the
   services start.
 
@@ -170,3 +173,13 @@ Tommy took the recommendation on each, with two requirements of his own.
 - The deployment tests (`tests/config/deployments.test.ts`).
 - The gateway answers a service the build leaves out in words (`forwarding.service.ts`, `leftOutOf`; tested in
   `gatewayUnits.test.ts`); the push key says whether this Silo sends to the mobile app (`notify.test.ts`).
+
+## 7. Changes made for the decisions of 23 December 2026
+
+- **D-24 (ENG-709):**
+  - `CONNECT_SITE_NETWORKS` (`connect.config.ts`) takes private ranges only. Start-up refuses it on any cell but a
+    self-managed install, and refuses any range overlapping the install's own networks (`index.config.ts`).
+  - The egress counts the named networks as a link every request carries: HTTPS, the TCP used for SFTP and Kafka, and
+    OpenID Connect's discovery and token calls (`egress.infra.ts`).
+  - A private address outside them is refused, with words telling people to ask the operator or use the agent.
+  - Tested in `tests/config/deployments.test.ts`.

@@ -4,6 +4,10 @@
 // on the customer's premises, possibly with no route to the internet. Each loads as itself; an air-gapped install
 // carries nothing that needs the internet and refuses what would, saying why; and its egress refuses any public
 // address at once rather than waiting.
+//
+// D-24 (Tommy, 23 December 2026, ENG-709): an on-site install's operator names the customer's networks, and the install
+// reaches systems and identity providers inside them directly; every other private address stays refused, its own
+// networks included. Only a self-managed install may name them.
 
 import assert from 'node:assert/strict';
 import { mkdtempSync, writeFileSync } from 'node:fs';
@@ -12,7 +16,7 @@ import path from 'node:path';
 import { describe, test } from 'node:test';
 import { INTERNET_CAPABILITIES } from '../../src/config/cell.config.ts';
 import { ConfigError, loadConfig, type Env } from '../../src/config/index.config.ts';
-import { createEgress } from '../../src/infra/egress.infra.ts';
+import { createEgress, createTcpEgress, oidcFetch } from '../../src/infra/egress.infra.ts';
 
 const dir = mkdtempSync(path.join(tmpdir(), 'silo-deployments-'));
 const file = (name: string, content: string): string => {
@@ -108,5 +112,52 @@ describe('the four deployments (ENG-702)', () => {
     // A connected cell's egress lets a public address through to be tried.
     const connected = createEgress({ egressAllowPrivate: false, egressAllowHttp: false, egressTimeoutMs: 1, egressMaxResponseBytes: 1024, cellNetworks: [] });
     await assert.rejects(connected.send({ method: 'GET', url: new URL('https://192.0.2.10/'), headers: {} }), (error: { code?: string }) => error.code !== 'egress.no_internet');
+  });
+});
+
+describe('an on-site install reaches the networks its operator names (D-24, ENG-709)', () => {
+  const onSite = { ...DEPLOYMENTS['on site']!, CONNECT_SITE_NETWORKS: '10.20.0.0/16,fd12:3456::/48' };
+
+  test('only a self-managed install names them, private ranges only, none holding its own networks', () => {
+    assert.deepEqual(loadConfig(onSite).connect.siteNetworks, ['10.20.0.0/16', 'fd12:3456::/48']);
+    assert.deepEqual(loadConfig(DEPLOYMENTS['on site']!).connect.siteNetworks, [], 'none unless named');
+    for (const name of ['shared cloud', 'dedicated cloud']) {
+      assert.ok(problemsOf({ ...DEPLOYMENTS[name], CONNECT_SITE_NETWORKS: '10.20.0.0/16' })
+        .some((p) => p.startsWith('CONNECT_SITE_NETWORKS: only an install on the customer\'s own premises')), name);
+    }
+    for (const outside of ['8.8.8.0/24', '169.254.0.0/16', '127.0.0.0/8', 'not-a-network']) {
+      assert.ok(problemsOf({ ...onSite, CONNECT_SITE_NETWORKS: outside }).some((p) => p.startsWith('CONNECT_SITE_NETWORKS')), outside);
+    }
+    assert.ok(problemsOf({ ...onSite, CONNECT_CELL_NETWORKS: '10.20.5.0/24' })
+      .includes('CONNECT_SITE_NETWORKS: 10.20.0.0/16 overlaps the install\'s own network 10.20.5.0/24 (CONNECT_CELL_NETWORKS), which is never reached'));
+  });
+
+  test('its egress reaches inside them, for HTTPS, TCP and sign-in alike, and refuses every other private address in words', async () => {
+    const config = { egressAllowPrivate: false, egressAllowHttp: false, egressTimeoutMs: 300, egressMaxResponseBytes: 1024,
+      cellNetworks: ['10.30.0.0/16'], siteNetworks: ['10.20.0.0/16'] };
+    const egress = createEgress(config);
+    const tcp = createTcpEgress(config);
+    const refusedOnSite = (error: { code?: string; message?: string }) => error.code === 'egress.private_address'
+      && /inside the networks its operator named; ask them to add this one, or use the Silo Agent/.test(error.message ?? '');
+    const triedAndUnanswered = (error: { code?: string }) => error.code !== 'egress.private_address' && error.code !== 'egress.no_internet';
+    // Inside a named network the request goes out with no link; nothing answers there, so it is unreachable or times out.
+    await assert.rejects(egress.send({ method: 'GET', url: new URL('https://10.20.1.2:9/'), headers: {} }), triedAndUnanswered);
+    await assert.rejects(tcp.connect({ host: '10.20.1.2', port: 9, timeoutMs: 300 }), triedAndUnanswered);
+    // An identity provider's discovery goes the same way (OpenID Connect against the customer's own provider).
+    const fetch = oidcFetch(egress);
+    await assert.rejects(fetch('https://10.20.1.2:9/.well-known/openid-configuration', { method: 'GET', headers: {} } as never), triedAndUnanswered);
+    // Outside them, or inside the install's own networks, or anywhere a link may never reach, refused.
+    for (const address of ['10.21.0.1', '192.168.1.5']) {
+      await assert.rejects(egress.send({ method: 'GET', url: new URL(`https://${address}/`), headers: {} }), refusedOnSite, address);
+      await assert.rejects(tcp.connect({ host: address, port: 22 }), refusedOnSite, address);
+    }
+    await assert.rejects(fetch('https://10.21.0.1/.well-known/openid-configuration', { method: 'GET', headers: {} } as never), refusedOnSite);
+    for (const address of ['10.30.0.9', '169.254.169.254', '127.0.0.1']) {
+      await assert.rejects(egress.send({ method: 'GET', url: new URL(`https://${address}/`), headers: {} }), { code: 'egress.private_address' }, address);
+    }
+    // A cell that names none says, as before, to use the Silo Agent or a private link.
+    const cloud = createEgress({ ...config, siteNetworks: [] });
+    await assert.rejects(cloud.send({ method: 'GET', url: new URL('https://10.20.1.2/'), headers: {} }),
+      (error: { code?: string; message?: string }) => error.code === 'egress.private_address' && /outside a private link; use the Silo Agent/.test(error.message ?? ''));
   });
 });

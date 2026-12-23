@@ -868,6 +868,10 @@ Protocols are code; connections are data (`docs/siloServiceCatalogue.doc.md`).
   - A range must be private (10/8, 172.16/12, 192.168/16, 100.64/10 or fc00::/7) and no wider than a /8 or /16. It may not touch the cell's own networks (`CONNECT_CELL_NETWORKS`, required in production for credential and connect-registry), and it may not overlap any other live link, whoever holds it: the database refuses an overlap, so a private address belongs to one organisation at most.
   - The credential service reads the organisation's live links with the connection on every request it places. The egress reaches a private address only inside one of them, never the cell's own networks or anything outside private space (loopback, link-local, the metadata server). Removing a link stops traffic on the next request.
   - Adding and removing are audited (`private_link_added`, `private_link_removed`) with the member of staff in the detail. Neither event is in spec chapter 77.
+- **An on-site install's networks** (D-24, ENG-709): on a self-managed install the operator names the customer's networks in `CONNECT_SITE_NETWORKS`, private ranges only.
+  - The egress treats them as a link that goes with every request, for every organisation on the install. That covers HTTPS, SFTP and Kafka, and OpenID Connect against an internal identity provider.
+  - The install's own networks are still never reached, and a range overlapping them stops the install starting. Any other cell refuses to start with the setting.
+  - A private address outside the named networks is refused, with a message telling people to ask the operator to add it or to use the Silo Agent.
 
 ## Model gateway
 

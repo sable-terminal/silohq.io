@@ -51,6 +51,7 @@ import { loadServiceConfig, type Environment, type ServiceName } from './service
 import { loadBigQueryConfig, loadObjectStorageConfig, type BigQueryConfig, type ObjectStorageConfig } from './storage.config.ts';
 import { loadDataSiloConfig, type DataSiloConfig } from './dataSilo.config.ts';
 import { isInCellEndpoint, loadTelemetryConfig, type TelemetryConfig } from './telemetry.config.ts';
+import { cidrsOverlap, parseCidr } from '../utils/network.util.ts';
 
 export interface Config {
   environment: Environment;
@@ -205,7 +206,7 @@ export function loadConfig(env: Env = process.env): Config {
     },
     // When undefined its problems are listed and the load is refused below.
     connect: connect ?? { egressAllowPrivate: false, egressAllowHttp: false, egressTimeoutMs: 30_000, egressMaxResponseBytes: 0, oauthFlowSeconds: 900, agentPort: 8443,
-      agentFirstOrganisations: [], agentWaveSoakHours: 24 },
+      agentFirstOrganisations: [], agentWaveSoakHours: 24, siteNetworks: [] },
   };
   crossChecks(config, problems, {
     PUBSUB_EMULATOR_HOST: env['PUBSUB_EMULATOR_HOST'], STORAGE_EMULATOR_HOST: env['STORAGE_EMULATOR_HOST'],
@@ -355,6 +356,22 @@ function crossChecks(c: Config, problems: string[], emulators: Env): void {
     if (c.bus.durable === 'pubsub') problems.push('DURABLE_BUS: Google Pub/Sub is out of reach of an air-gapped install; use NATS JetStream (jetstream)');
     if (c.hosted.includes('fleet-control') && c.globalTier.fleet.role === 'control' && c.globalTier.fleet.advisoryUrl === OSV_EXPORTS) {
       problems.push('FLEET_ADVISORY_URL: an air-gapped install cannot read OSV\'s exports; give a file: copy brought in on media, or an internal mirror');
+    }
+  }
+
+  // D-24 (ENG-709): only an install on the customer's own premises names the customer's networks, and none of them may hold
+  // the install's own, which the egress never reaches.
+  if (c.connect.siteNetworks.length > 0) {
+    if (c.cell.kind !== 'self_managed') {
+      problems.push('CONNECT_SITE_NETWORKS: only an install on the customer\'s own premises (SILO_CELL_KIND=self_managed) names its networks; '
+        + 'Silo\'s cells reach private systems through the Silo Agent or a private link');
+    }
+    for (const site of c.connect.siteNetworks) {
+      for (const own of c.connect.cellNetworks ?? []) {
+        if (cidrsOverlap(parseCidr(site)!, parseCidr(own)!)) {
+          problems.push(`CONNECT_SITE_NETWORKS: ${site} overlaps the install's own network ${own} (CONNECT_CELL_NETWORKS), which is never reached`);
+        }
+      }
     }
   }
 
