@@ -1,0 +1,360 @@
+# Developer Mode (technical design)
+
+**Status:** approved by Tommy on 23 December 2026 ("every single feature must be accessible via API"). Built in stages
+DM1–DM10 below: epic ENG-721, with DM1 to DM10 as ENG-722 to ENG-731 in order. The product brief Tommy gave is reproduced at the end.
+
+## The principle
+
+Developer Mode is not a separate developer platform. It exposes the platform Silo already is, through one programmatic
+interface that passes through the same gateway as the web client:
+
+```
+Workspace (web)   CLI   SDKs   MCP
+        \          |     |     /
+         Unified Silo API (/api/v1)
+   authentication · permissions · markings · approvals · audit · metering
+        |
+   Connect · C.H.A.O.S. · Data Silo · Applications · Simulations · Execution
+```
+
+Every programmatic call is a public route call. It is decided by the policy service, filtered by markings, held for
+approval where an Action needs it, audited and metered. Nothing a credential can do is out of reach of those checks,
+because there is no second path.
+
+## 1. What exists (23 December 2026)
+
+- **The gateway's public routes:** 1,073 of them, each with its own input and output schemas.
+  - 637 name a permission that the policy service decides.
+  - 294 act on the caller's own records (`ownRecords`).
+  - 112 are decided by the service they forward to.
+  - 29 belong to signing in and the second factor (12 need no session, 17 accept an MFA-pending one).
+  - 1 receives an inbound webhook.
+- **API clients** (spec 60.4, `iam.service_principals`).
+  - They are made by holders of `service_principal.manage` in Settings › Automations, and they expire.
+  - A client's id and secret are exchanged for a bearer access session (`issueApiClientSession`).
+  - Bearers are accepted only on complete-session routes that name a permission. That is the 637 above.
+  - A route in the person's context answers `gateway.member_required`.
+- **MCP server and typed SDK (D425):** `/api/mcp` with nine tools over the model, and `silo.ts`, a TypeScript client
+  typed to the organisation's model. Both are for API clients only.
+- **Signed outbound deliveries:**
+  - `action.action_event_subscriptions` and `action.action_event_deliveries`: HMAC-signed, retried, dead-lettered.
+  - Outbound webhook targets on connections.
+- **Rate limits:** per session and per organisation in the gateway (`rateLimit.middleware.ts`).
+- **Metering:** credits and token allowances in billing and metering.
+
+**The gaps:**
+- A person cannot use the API as themselves. API clients reach about 60% of routes, and none of a person's own ones.
+- There is no OAuth 2.0: no authorisation code or PKCE, no device flow, no refresh tokens or rotation, no scopes.
+- There is no published API specification, no versioned path, no error code reference, no CLI, and SDKs only in
+  TypeScript (for the model only).
+- There are no developer controls: per-credential limits, budgets, IP restrictions, alerts.
+- Request history covers the audit trail for writes only; reads and errors are not kept per credential.
+- Event subscriptions exist only for Action events.
+
+## 2. Design
+
+### 2.1 Who may use it
+
+- **`developer.use`** (new): make and use one's own developer credentials, register OAuth applications for internal
+  tools, subscribe to events, and see one's own usage. Held by the new system role **Developer**.
+  - Admins (and Super admins) may grant the Developer role to anyone, themselves included.
+  - It is granted organisation-wide. Scopes narrow what each credential does (2.3).
+  - No default role holds it except Super admin, which holds every permission. Access is a deliberate grant.
+- **`developer.manage`** (new): see and revoke every credential in the organisation, and set the controls in 2.6.
+  Held by Admin and Super admin.
+- **Service accounts:** today's API clients, still managed under `service_principal.manage`.
+- **Included in every plan.** The plan sets ceilings (2.6), not access.
+
+### 2.2 Credentials
+
+Every credential belongs to someone in the organisation: a person, or a service account an admin made. There are no
+anonymous or public credentials.
+
+| Kind | Acts as | Obtained by | Reaches |
+| --- | --- | --- | --- |
+| Personal access, through an OAuth application or the CLI | the person, narrowed by scopes | authorisation code with PKCE in the browser; device authorisation for a headless CLI | every route the person can use, except the browser-only ones (2.4) |
+| Personal credential (client id and secret, for scripts and CI) | the person, narrowed by scopes | made in Developer › Credentials, shown once | the same |
+| Service account | its service principal, with its roles, narrowed by scopes | made by `service_principal.manage`; client credentials grant | routes that name a permission or let the service decide |
+
+- **Access tokens are short-lived:** 15 minutes, opaque, resolved by auth the way sessions are.
+- **Refresh tokens:**
+  - rotate on every use;
+  - a refresh token used twice revokes its whole family and records `developer_refresh_reuse_detected` (OAuth 2.0
+    Security BCP);
+  - they last 30 days by default, within the organisation's maximum.
+- **Every credential has an expiry.**
+  - The organisation sets the longest allowed and whether rotation is required (2.6).
+  - A credential near its expiry is flagged to its owner seven days before.
+- **Revocation** takes effect on the next request: by the owner, by `developer.manage`, or by suspending the person.
+  The OAuth revocation endpoint (RFC 7009) does the same for a token.
+- **A credential stops at once if its person is suspended or loses `developer.use`.** Auth checks this on every
+  resolution, not only at issue.
+- **Secrets** are 256-bit random values, stored as their SHA-256 (as API client secrets and session tokens are), and
+  shown once.
+
+### 2.3 Scopes
+
+- A scope narrows and never widens.
+- **What a call is allowed:** the person's (or service account's) permissions, intersected with the credential's
+  scopes, then filtered by markings and source-system permissions as always.
+- **Every public route belongs to exactly one scope.** It is derived from the route's service and whether it writes,
+  and an architecture test fails on a route with none. The scopes:
+  - `model:read`;
+  - `query:run` (query, investigate, Ask);
+  - `actions:propose`, `actions:approve`;
+  - `connections:read`, `connections:write`;
+  - `data_silo:read`, `data_silo:write`;
+  - `apps:read`, `apps:write`, which covers applications, workflows, pipelines and Crons;
+  - `simulations:run`;
+  - `jobs:read`, `jobs:manage`;
+  - `files:read`, `files:write`;
+  - `events:manage`, for subscriptions and webhooks;
+  - `admin`, for organisation settings, people and roles.
+- **The set of scopes is part of the versioned API.** A new scope is added, never repurposed.
+
+### 2.4 Routes a credential never reaches
+
+A route is browser-only when it would let a credential take over the account or mint itself more power:
+- signing in;
+- the second factor;
+- passkeys and passwords;
+- recovery codes;
+- changing the account's email;
+- switching membership;
+- making developer credentials, except through the OAuth endpoints, which need a signed-in person's consent.
+
+These routes are marked `browserOnly: true` in the route table. A test lists them, so a new one is a decision someone
+made, not an accident. A credential that calls one is told `developer.browser_only`.
+
+### 2.5 The versioned API
+
+- **Path:** `/api/v1/<route path>` serves the same routes as `/api/<route path>`. The web client keeps `/api`.
+- **Version 1 only grows.**
+  - New routes, optional inputs and new response fields are additive.
+  - Removing or changing anything is a new major version, served beside v1 for at least twelve months.
+  - A route due to go is marked with `Deprecation` and `Sunset` headers.
+- **The specification** is OpenAPI 3.1 at `/api/v1/openapi.json`, generated from the route table:
+  - each route's own schemas, converted with zod's JSON Schema output;
+  - its scope and permission;
+  - whether it is keyed (an `Idempotency-Key` header);
+  - its error codes.
+
+  A committed snapshot of the specification fails the build on a breaking change to v1.
+- **Errors** keep one shape everywhere: `{ error: { code, message, details } }`.
+  - The error code reference is generated from the codes in the source.
+  - A test fails on a code thrown but missing from the reference.
+- **Rate limits** answer 429 with `Retry-After`. Every response carries `RateLimit-*` headers (IETF draft) for the
+  credential's window.
+
+### 2.6 Administrative controls
+
+These are set in Settings › Developer Mode by `developer.manage`. Each change is audited.
+
+- **Requests per minute:** for the organisation, per person and per credential. Each is capped by the plan's ceiling
+  on self-serve plans, and by the cell's provisioned capacity on contractual ones.
+- **Concurrent executions:** in-flight requests and running background jobs started by credentials, per credential
+  and per person.
+- **Credit budgets per period:** per credential and per person.
+  - An alert at 80%.
+  - At 100% the organisation chooses: alert only, or a hard limit that refuses metered work.
+- **Credential permissions:** the scopes a credential may be given, per kind.
+- **Expiry and rotation:** the longest lifetime allowed, and whether a personal credential's secret must be rotated
+  within it.
+- **IP restrictions:** CIDR allow-lists for the organisation and per credential. A call from elsewhere is refused with
+  `developer.ip_not_allowed`.
+- **Usage alerts and hard limits:** people holding `developer.manage` are told, in the product and by email, as with the
+  storage and compute allowances.
+
+### 2.7 Usage and request history
+
+- **One row per programmatic request** in `developer.requests`:
+  - the credential and person;
+  - the route's name, method and status;
+  - the error code;
+  - the duration;
+  - the credits charged;
+  - the IP address and user agent.
+
+  It holds no inputs and no record values. Rows are partitioned by day and kept 90 days.
+- **The owner sees their own usage;** `developer.manage` sees everyone's.
+- **Usage and credits** are shown per credential, per person and per day.
+- **Audit:** each request row keeps the request's correlation id, which every audit event of that request carries.
+  "What did this credential do" is the audit events whose correlation ids are in the credential's rows. No audit
+  event changes shape.
+
+### 2.8 Webhooks and event subscriptions
+
+- **Built on the Action event delivery that exists, generalised:**
+  - a subscription chooses events from a published catalogue (the outbox messages that are safe to expose), with
+    filters;
+  - an HTTPS endpoint;
+  - an HMAC-SHA256 signature over the timestamp and body, with a secret shown once;
+  - retries with backoff, a dead letter, a delivery log, redelivery and a test ping.
+- **A subscription is owned by a person or a service account.** Each delivery is checked against what the owner may
+  see at the time it is sent, so an event the owner may no longer see is not delivered, and markings hold.
+- **Live subscriptions** keep using the change streams and live subscriptions that exist. The SDKs wrap them.
+
+### 2.9 SDKs
+
+- **Generated from the one specification** by Silo's own generator: one pass over the OpenAPI document, one template
+  set per language. It runs offline, so an air-gapped cell can serve its own SDKs.
+- **Languages first:**
+  - TypeScript/JavaScript (fetch);
+  - Python (standard library HTTP, typed with dataclasses and TypedDict);
+  - Go (net/http);
+  - Rust (reqwest and serde, the language's standard choice).
+
+  Java and C# follow on the same templates.
+- **Each SDK offers:**
+  - every operation, with typed inputs, outputs and errors by code;
+  - sign-in by client credentials, by PKCE (with a loopback redirect) and by device authorisation;
+  - access tokens refreshed with rotation;
+  - retries on 429 and 503 that honour `Retry-After`;
+  - idempotency keys made for keyed routes;
+  - paging helpers.
+- **The D425 model-typed `silo.ts`** becomes a layer over the generated TypeScript SDK.
+- **Tests:** each SDK is compiled with its own toolchain (the compute toolchain image) and runs the same scenario
+  against a local cell.
+- **Publishing:** packages are downloadable from the cell. Publishing to npm, PyPI, crates.io and as a Go module is
+  outward-facing, so it waits for Tommy.
+
+### 2.10 CLI
+
+- **`silo`:** a single Go binary built from `cli/`, on the Go SDK, using only the standard library. It is
+  cross-compiled for macOS, Linux and Windows, and downloadable from the cell.
+- **Commands:**
+  - `silo login` uses the browser with PKCE; `--device` uses device authorisation. `silo orgs`, `silo use <org>` and
+    `silo logout` manage the session.
+  - `silo api <operation> [--field k=v | --input file.json]` calls every operation in the specification, so every
+    feature is reachable from the command line on the day it ships.
+  - Curated commands cover what people do most:
+    - `query` and `ask`;
+    - `model` (object types, links, metrics);
+    - `connections`;
+    - `apps`, `workflows`, `pipelines`, `crons`;
+    - `datasilo` (sql, databases, tables, loads, exports);
+    - `jobs`;
+    - `webhooks`;
+    - `credentials`.
+- **Output:** a readable table by default, or `--output json`. `--no-input` makes a run non-interactive.
+  `SILO_CLIENT_ID` and `SILO_CLIENT_SECRET` (or `SILO_TOKEN`) let it run in CI.
+- **Exit codes** say what happened (usage, unauthenticated, forbidden, not found, conflict, limited, failed).
+
+### 2.11 Developer dashboard
+
+A **Developer** area in the workspace, for holders of `developer.use`:
+- **Overview:** getting started, with the next step marked.
+- **Credentials:** make, scope, rotate and revoke; when each was last used.
+- **OAuth applications:** redirect URIs and scopes.
+- **Service accounts:** for `service_principal.manage`.
+- **Usage and credits.**
+- **Request history and errors**, filterable by credential, route, status and code.
+- **Webhooks:** subscriptions, deliveries, redelivery and test.
+- **API explorer:** the specification, browsable and searchable. "Try it" runs a call as the signed-in person, under
+  the same checks.
+- **SDKs and CLI:** install instructions for this cell, and code examples per language for common tasks.
+
+Settings › Developer Mode holds the controls in 2.6. Every page meets the non-technical standard: the next step is
+marked, and every action says whether it worked.
+
+### 2.12 Governance
+
+Each of these holds by construction, and each has a test that a credential cannot get past it:
+- role permissions: the policy service, on every route;
+- source-system permissions: connection grants, as for the person;
+- security markings: clearance filtering in every read;
+- approvals: Actions are proposed and wait;
+- audit: every write, naming the credential;
+- organisation isolation: row-level security on the session's organisation;
+- credit metering: the same charge steps.
+
+The rule for every stage: if a credential can do something a person in the browser cannot, that is a bug.
+
+### 2.13 Commercial terms
+
+- Developer Mode is included in every plan. It is for the organisation's own internal use.
+- It may not be used for public-facing applications on Silo's infrastructure, or for resale, redistribution or
+  white-labelling.
+- **How this is shown:**
+  - when a person makes their first credential, they accept the terms, and the acceptance is recorded;
+  - the terms appear in the documentation and the dashboard.
+- **How the design enforces it technically:**
+  - every credential belongs to a member or a service account;
+  - there are no anonymous tokens;
+  - no cross-origin browser access is offered;
+  - limits are per credential and per person.
+
+### 2.14 Where each part lives
+
+It follows the service catalogue (docs/siloServiceCatalogue.doc.md) and spec chapter 60 (the public API and API
+clients). There is no new service.
+
+- **`auth`:** credentials, OAuth applications, grants and refresh token families, access sessions, and the request
+  log.
+  - Its tables are in the `iam` schema, beside `iam.sessions` and `iam.service_principals`.
+  - A developer access session is a row in `iam.sessions` with the person's membership and the credential's id and
+    scopes, so resolving it gives the gateway the person's session, as the cookie does.
+  - `connect.oauth_clients` is a different thing: Silo as a client of other systems.
+- **`gateway`:**
+  - `/api/v1` and the specification;
+  - the browser-only refusal and the scope check at the edge (it knows each route's scope);
+  - requests per minute and concurrency in the Redis limiter it already has;
+  - `RateLimit-*` headers.
+
+  It holds no database. It hands request rows to `auth` in batches, about once a second, over the internal contract.
+  The log is diagnostic: a row lost when a gateway dies before a batch goes is accepted and disclosed. Credits are
+  counted by metering, not by this log.
+- **`policy`:** unchanged. A credential's call is the person's call.
+- **`metering`:** credit budgets per credential and per person, at the charge steps that exist, with the session's
+  credential found from the request context's session id.
+- **Webhooks:** the service that already owns the Action event deliveries, generalised. The tables stay in the
+  `action` schema.
+- **`notify`:** alerts for usage, budgets, expiry and refresh reuse.
+- **Web:**
+  - the Developer area is in the workspace, for holders of `developer.use`;
+  - the controls are in Settings › Developer Mode;
+  - service accounts stay in Settings › Automations, linked from Developer rather than copied;
+  - granting the Developer role is done where roles are granted today.
+- **CLI:** `cli/`, a Go module beside `agent/`, the platform's other Go binary, built and signed the same way.
+- **SDK generator:** in `app/server/src/scripts/`, beside `webRoutes.script.ts`, reading the same route table.
+
+## 3. Stages
+
+Each stage is logged in Jira before work starts, built with its web pages and tests, and recorded in this document.
+
+| Stage | What | Done when |
+| --- | --- | --- |
+| DM1 | Developer access: `developer.use`, `developer.manage`, the Developer role granted by Admins; personal credentials acting as the person with scopes; the gateway accepts them on every route except browser-only ones; audit names the credential; `developer.requests`; the Credentials page | a person with the Developer role makes a credential and, with it, calls a permission route, an own-records route and a service-decided route; a browser-only route, an out-of-scope route and a revoked or expired credential are refused; without the role there is no Developer area |
+| DM2 | OAuth 2.0: token endpoint (client credentials, authorisation code with PKCE, device authorisation, refresh with rotation and reuse detection), revocation, server metadata (RFC 8414), consent page, OAuth applications, MCP clients signing in themselves | each grant works end to end; a reused refresh token revokes the family; consent names the scopes |
+| DM3 | The versioned API: `/api/v1`, OpenAPI 3.1 from the route table, scope per route, breaking-change snapshot, error code reference, `RateLimit-*` headers | the specification validates, lists every route that is not browser-only, and the snapshot test catches a breaking change |
+| DM4 | Administrative controls: limits, concurrency, budgets, scope policy, expiry and rotation, IP allow-lists, alerts and hard limits; plan ceilings | each control refuses or alerts as set; each change is audited |
+| DM5 | Usage and request history pages; credits per credential and person | the dashboard shows a credential's calls, errors and credits |
+| DM6 | Webhooks and event subscriptions over a published event catalogue | a subscription receives a signed event, retries, dead-letters and is redelivered; an event the owner may not see is not sent |
+| DM7 | SDKs generated for TypeScript, Python, Go and Rust | each compiles and runs the shared scenario against a local cell |
+| DM8 | CLI `silo` | login (both ways), organisation choice, `silo api` for any operation, curated commands, JSON and table output, CI mode |
+| DM9 | Dashboard: API explorer, SDK and CLI instructions, examples | a person finds an operation, tries it, and copies working code |
+| DM10 | Documentation: getting started, authentication, API reference, CLI, SDKs, error codes, rate limits, examples, terms | the guides work as written against a local cell |
+
+## 4. The brief (Tommy, 23 December 2026)
+
+"Admin can grant developer permissions to users. Every single feature must be accessible via API."
+
+The brief asks for:
+- **API:** versioned REST, covering C.H.A.O.S. and the organisational model; querying, investigation and reasoning; Data
+  Silo; applications and workflows; simulations; governed actions; background jobs; webhooks and event subscriptions.
+- **Authentication:** OAuth 2.0, short-lived access tokens, refresh token rotation, service accounts, granular scopes,
+  expiry and revocation, and usage history.
+- **CLI:** authentication and organisation selection; query and execute; managing connections, applications and
+  workflows within permissions; inspecting models; Data Silo; JSON and readable output; interactive and
+  non-interactive runs.
+- **SDKs:** Python, TypeScript/JavaScript, Rust, Go and others, generated from one versioned specification.
+- **Developer dashboard:** credentials, usage and credits, request history and errors, webhooks, an interactive
+  explorer, SDK installation and code examples.
+- **Administrative controls:** requests per minute, concurrency, credit budgets, credential permissions, expiry and
+  rotation, IP restrictions, alerts and hard limits. Plan ceilings apply on self-serve plans and cell capacity on
+  contractual ones.
+- **Governance:** roles, source-system permissions, markings, approvals, audit, isolation and metering enforced on
+  every call. Developer Mode must never be a way around governance.
+- **Documentation:** the guides listed in DM10.
+- **Commercial:** included in every plan, for internal use only, with no public-facing applications, resale,
+  redistribution or white-labelling.
