@@ -13,6 +13,9 @@
 // - An emergency session (63.6) takes two staff approvers instead of the customer and is
 //   disclosed to the customer at once (operator_access_emergency, and a notification). It
 //   never acts (tenant_act).
+// - A self-managed install (D-26, ENG-711) is the customer's own, and Silo keeps no implicit
+//   access to it: every session needs the organisation's approval, and an emergency session,
+//   which would skip it, is refused.
 // - Only the requester starts, uses and ends their session. It runs for the minutes asked,
 //   at most 4 hours; the sweep expires it. The customer may revoke it at any moment.
 // - Every request made under it is counted on the session and recorded in the customer's
@@ -62,6 +65,8 @@ const operatorActor = (operatorId: string, sessionId: string): AuditActor => ({ 
 
 export function createBreakGlass(deps: AdminPortalDeps) {
   const control = deps.databases.pool('control');
+  /** Whether this cell requires the organisation's approval of every session, whatever its policy: sovereign, or self-managed (D-26). */
+  const requiredByCell = deps.cell.sovereign || deps.cell.selfManaged === true;
   const tx = <T>(organisationId: string, work: (db: Queryable) => Promise<T>, extra: Partial<RequestContext> = {}) =>
     inTransaction(control, { organisationId, ...extra }, work);
   const read = <T>(organisationId: string, work: (db: Queryable) => Promise<T>) =>
@@ -109,6 +114,10 @@ export function createBreakGlass(deps: AdminPortalDeps) {
       assertNoValuePatterns(input.reason, 'reason');
       if (input.scopeNote !== undefined) assertNoValuePatterns(input.scopeNote, 'scopeNote');
       assertNoValuePatterns(input.ticketReference, 'ticketReference');
+      if (input.emergency && deps.cell.selfManaged === true) {
+        throw new AppError('forbidden', 'this install is the organisation\'s own: every session is approved by the organisation first, and there is no emergency access',
+          { code: 'operator_access.no_emergency_here' });
+      }
       if (input.emergency && input.level === 'tenant_act') {
         throw new AppError('validation', 'an emergency session reads; acting needs the customer\'s approval', { code: 'operator_access.emergency_acts' });
       }
@@ -121,7 +130,7 @@ export function createBreakGlass(deps: AdminPortalDeps) {
           id, organisationId: input.organisationId, operatorId: operator.id, operatorDisplayName: operator.displayName, purpose: input.purpose,
           accessLevel: input.level, reason: input.reason, ticketReference: input.ticketReference, scopeNote: input.scopeNote ?? null,
           requestedMinutes: input.minutes, emergency: input.emergency,
-          customerApprovalRequired: deps.cell.sovereign || organisation.operatorAccessApprovalRequired,
+          customerApprovalRequired: requiredByCell || organisation.operatorAccessApprovalRequired,
         });
         await recordAccessEvent(db, {
           organisationId: input.organisationId, correlationId: ctx.correlationId, sessionId: id, event: 'operator_access_requested',
@@ -351,7 +360,7 @@ export function createBreakGlass(deps: AdminPortalDeps) {
 
     async policy(request: RequestContext) {
       const organisation = await inTransaction(control, request, (db) => organisationRepo.findById(db, request.organisationId!), { readOnly: true });
-      return { approvalRequired: organisation!.operatorAccessApprovalRequired, requiredByCell: deps.cell.sovereign };
+      return { approvalRequired: organisation!.operatorAccessApprovalRequired, requiredByCell };
     },
 
     async setPolicy(request: RequestContext, correlationId: string, approvalRequired: boolean) {
@@ -370,7 +379,7 @@ export function createBreakGlass(deps: AdminPortalDeps) {
         });
         return updated;
       });
-      return { approvalRequired: organisation.operatorAccessApprovalRequired, requiredByCell: deps.cell.sovereign };
+      return { approvalRequired: organisation.operatorAccessApprovalRequired, requiredByCell };
     },
   };
 }

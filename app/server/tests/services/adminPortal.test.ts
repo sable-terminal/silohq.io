@@ -9,10 +9,14 @@
 // checks the session again; a running session ends at the customer's revocation or at its
 // expiry; an emergency session takes two staff approvers, is disclosed at once and never
 // acts; and the operator directory is kept by someone other than the person it is about.
+//
+// D-26 (Tommy, 23 December 2026, ENG-711): on a self-managed install Silo keeps no implicit access. Every session needs
+// the organisation's approval whatever its policy, and there is no emergency session to skip it.
 
 import assert from 'node:assert/strict';
 import { randomBytes } from 'node:crypto';
 import { after, before, describe, test } from 'node:test';
+import pg from 'pg';
 import * as oa from '../../src/contracts/admin-portal/operatorAccess.contract.ts';
 import * as st from '../../src/contracts/admin-portal/supportTicket.contract.ts';
 import { ENQUIRY_REFERENCE, submitEnterpriseEnquiry } from '../../src/contracts/admin-portal/enterpriseEnquiry.contract.ts';
@@ -26,6 +30,9 @@ import { createAdminPortalService } from '../../src/routes/admin-portal/index.ro
 import { createNotifyService } from '../../src/routes/notify/index.route.ts';
 import { service as ontologyService } from '../../src/routes/ontology/index.route.ts';
 import { requireOperatorSession } from '../../src/services/admin-portal/sessionCheck.service.ts';
+import { createBreakGlass } from '../../src/services/admin-portal/breakGlass.service.ts';
+import type { AdminPortalDeps } from '../../src/services/admin-portal/deps.service.ts';
+import type { RequestContext } from '../../src/infra/postgres.infra.ts';
 import { inTx, uuidv7 } from '../db/harness.helper.ts';
 import { createConnectCell, type ConnectCell, type Signed } from './connect.helper.ts';
 import { startFakeOidc, type FakeOidc } from './sso.helper.ts';
@@ -363,6 +370,33 @@ describe('the admin portal (spec 13)', () => {
     expectRefused(await staff(carol, 'GET', '/session'), 401, 'staff.session_revoked');
     assert.equal(carol.cookie, undefined, 'the cookie is cleared');
     await staff(admin, 'POST', `/operators/${ops['carol']}/status`, { status: 'active' });
+  });
+
+  test('on a self-managed install every session needs the organisation\'s approval, and none is an emergency (D-26)', async () => {
+    const pool = new pg.Pool({ connectionString: cell.h.url('test_app'), max: 2 });
+    try {
+      const quiet = new Proxy({}, { get: () => () => undefined });
+      const onSite = (selfManaged: boolean) => createBreakGlass({
+        databases: { pool: () => pool }, services: cell.client('admin-portal'), logger: quiet,
+        cell: { id: 'acme-site-1', sovereign: false, selfManaged },
+      } as unknown as AdminPortalDeps);
+      const glass = onSite(true);
+      const ctx = { staff: { operator: { id: ops['alice']!, displayName: 'Alice' }, capabilities: new Set(['access.request']) }, correlationId: uuidv7() };
+      const ask = { organisationId: cell.org, purpose: 'incident_response' as const, level: 'tenant_read' as const,
+        reason: 'the customer asked for help with a failing sync', ticketReference: 'SUP-12', minutes: 30 };
+      // The organisation has not asked for approval itself; the install requires it anyway.
+      const organisation = { organisationId: cell.org } as RequestContext;
+      assert.deepEqual(await glass.policy(organisation), { approvalRequired: false, requiredByCell: true });
+      await assert.rejects(glass.request(ctx as never, { ...ask, emergency: true }),
+        (error: { code?: string; message?: string }) => error.code === 'operator_access.no_emergency_here' && /no emergency access/.test(error.message ?? ''));
+      const asked = await glass.request(ctx as never, { ...ask, emergency: false });
+      assert.deepEqual([asked.customerApprovalRequired, asked.emergency, asked.status], [true, false, 'requested']);
+      // The same organisation on a Silo cell, with the same policy, is not required to approve.
+      assert.deepEqual(await onSite(false).policy(organisation), { approvalRequired: false, requiredByCell: false });
+      await cell.migrate.query('delete from platform.operator_access_sessions where id = $1', [asked.id]);
+    } finally {
+      await pool.end();
+    }
   });
 });
 

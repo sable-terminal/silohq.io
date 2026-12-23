@@ -19,8 +19,11 @@ export interface AdminPortalDeps {
   services: ServiceClient;
   logger: Logger;
   config: AdminPortalConfig;
-  /** This cell; a sovereign cell always needs the customer's approval and the sovereign access list (13.3). */
-  cell: { id: string; sovereign: boolean };
+  /**
+   * This cell; a sovereign cell always needs the customer's approval and the sovereign access list (13.3). A self-managed
+   * install (D-26, ENG-711) is the customer's own: every session needs the organisation's approval and none is an emergency.
+   */
+  cell: { id: string; sovereign: boolean; selfManaged?: boolean | undefined };
   /** redis-session: staff sessions. */
   sessions: RedisStore;
   /** redis-data: sign-in flows and rate limits. */

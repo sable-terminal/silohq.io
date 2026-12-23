@@ -109,7 +109,7 @@ schema-inference, search, simulation, state-plane, studio, visual-builder, works
 | **tenant-migrations** | Works, between Silo's cells, by bundle | Works | Works | Off without a directory: it starts and refuses to move an organisation | Off without a directory, as on site |
 | **directory, status** | Silo's global tier | Silo's global tier | Silo's global tier | The install's own, or none | The install's own, or none |
 | **fleet-control** | Silo's | Silo's | Silo's | The install's own Fleet agent, from Silo's Fleet | Bundles loaded by two operators; advisories from a `file:` copy or an internal mirror |
-| **admin-portal** | Works (Silo's staff identity provider) | Works | Works | Works where the staff provider is reachable (D-26) | Off until D-26: no identity provider it can reach |
+| **admin-portal** | Works (Silo's staff identity provider) | Works | Works | The customer's own operators, through their provider, inside the named networks; every session needs the organisation's approval and none is an emergency (D-26) | As on site, with the provider on the customer's network |
 
 ### 3.3 The web client
 
@@ -183,3 +183,15 @@ Tommy took the recommendation on each, with two requirements of his own.
     OpenID Connect's discovery and token calls (`egress.infra.ts`).
   - A private address outside them is refused, with words telling people to ask the operator or use the agent.
   - Tested in `tests/config/deployments.test.ts`.
+- **D-26 (ENG-711):**
+  - On a self-managed install, the portal signs in through the provider its operator configures
+    (`ADMIN_PORTAL_IDP_ISSUER`), so the customer's own operators run it. Its egress reaches that provider inside the
+    named networks (`CONNECT_SITE_NETWORKS`), never the install's own networks.
+  - Break-glass on a self-managed install (`breakGlass.service.ts`) needs the organisation's approval for every
+    session, whatever the organisation's own setting. An emergency session, which would skip that approval, is refused
+    in words. Sessions still last at most four hours, can be revoked at any time and are recorded in the
+    organisation's audit log.
+  - The organisation's staff access page says approval is "Required on this Silo".
+  - Tested in `tests/services/adminPortal.test.ts`.
+  - The operator should set `ADMIN_PORTAL_IDP_REQUIRED_AMR` to the strong methods their provider reports. The default
+    is a hardware key (`hwk`).

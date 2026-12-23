@@ -109,8 +109,8 @@ export function StaffAccessPolicy() {
   return (
     <Panel>
       <Switch label="Ask us before Silo staff may see or act" checked={p.approvalRequired || p.requiredByCell}
-        hint={p.requiredByCell ? 'Required in this cell for every organisation.' : 'Without it, staff with an approved reason may begin straight away; you are told either way.'}
-        blocked={p.requiredByCell ? 'Required by this cell' : set.blocked?.message}
+        hint={p.requiredByCell ? 'Required on this Silo for every organisation.' : 'Without it, staff with an approved reason may begin straight away; you are told either way.'}
+        blocked={p.requiredByCell ? 'Required on this Silo' : set.blocked?.message}
         onChange={async (approvalRequired) => {
           const r = await set.run({ body: { approvalRequired } });
           if (r.ok) say(approvalRequired ? 'Staff access now waits for your approval' : 'Staff access no longer waits for your approval');

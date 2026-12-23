@@ -54,13 +54,16 @@ export function createAdminPortalService(options: AdminPortalOptions = {}): Serv
       const identifierKey = required(config.security.identifierHashKey, 'IDENTIFIER_HASH_KEY');
       const shared: AdminPortalDeps = {
         databases: deps.databases, services: deps.services, logger, config: portal,
-        cell: { id: config.cell.id, sovereign: config.cell.buildTarget === 'sovereign' },
+        cell: { id: config.cell.id, sovereign: config.cell.buildTarget === 'sovereign', selfManaged: config.cell.kind === 'self_managed' },
         sessions: deps.redis.session!, data: deps.redis.data!,
         // The staff identity provider is a fixed, configured issuer; private addresses and
-        // plain HTTP only where ADMIN_PORTAL_IDP_ALLOW_INSECURE (development and tests).
+        // plain HTTP only where ADMIN_PORTAL_IDP_ALLOW_INSECURE (development and tests). On a
+        // self-managed install it is the customer's own provider (D-26), reached inside the
+        // networks the operator named (CONNECT_SITE_NETWORKS, D-24), never the install's own.
         egress: createEgress({
           egressAllowPrivate: portal.idp.allowInsecure, egressAllowHttp: portal.idp.allowInsecure,
           egressTimeoutMs: config.connect.egressTimeoutMs, egressMaxResponseBytes: 1024 * 1024, airGapped: config.cell.airGapped,
+          cellNetworks: config.connect.cellNetworks, siteNetworks: config.connect.siteNetworks,
         }),
         ...(options.now ? { now: options.now } : {}),
       };
