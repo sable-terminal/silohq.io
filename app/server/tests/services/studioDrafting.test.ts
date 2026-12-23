@@ -1,14 +1,16 @@
 // Apps drafted by Silo's AI (8 Dec 2026), end to end against the stand-in model: a new app from a description, built
 // in the background as the person who asked (their vocabulary only, names and never a record), corrected once where a
 // name was wrong, saved as the app's first draft and named; a change asked for, made from the draft as it stood and
-// undone; and refused where the draft moved since it was read. Real processes: compile (the asker's vocabulary),
+// undone; and refused where the draft moved since it was read. An organisation that turns custom pieces off (ENG-569)
+// has none drawn, none passed for review, and none written by its AI. Real processes: compile (the asker's vocabulary),
 // model-gateway, metering, actions, ontology, studio.
 
 import assert from 'node:assert/strict';
 import { after, before, describe, test } from 'node:test';
-import { getApp, getAppVersion } from '../../src/contracts/studio/app.contract.ts';
+import { getApp, getAppVersion, saveDraft, submitForReview } from '../../src/contracts/studio/app.contract.ts';
 import { askToChangeApp, draftApp, listAppDrafting, undoAppDrafting, type AppDraftingView } from '../../src/contracts/studio/drafting.contract.ts';
 import { renderAppPiece } from '../../src/contracts/studio/piece.contract.ts';
+import { getStudioSettings, setCustomPieces } from '../../src/contracts/studio/settings.contract.ts';
 import { service as compileService } from '../../src/routes/compile/index.route.ts';
 import { service as studioService } from '../../src/routes/studio/index.route.ts';
 import { sleep } from '../../src/utils/time.util.ts';
@@ -129,5 +131,51 @@ describe('an app from a description', () => {
     // The saved draft has no piece of that id; and someone who may not edit it previews nothing.
     await assert.rejects(r.gateway.call(renderAppPiece, { params: { appId, widgetId: 'cards' }, body: { version: 1, input } }, r.cell.as(r.root)), { code: 'studio.piece_not_found' });
     await assert.rejects(r.gateway.call(renderAppPiece, { params: { appId, widgetId: 'cards' }, body: { version: 1, code, input } }, r.cell.as(r.viewer)), { code: 'studio.app_not_found' });
+  });
+
+  test('custom pieces turned off (ENG-569): none drawn, a draft holding one not passed for review, Silo\'s AI told to write none; on again, drawn', async () => {
+    const input = {
+      sources: { suppliers: { columns: [{ name: 'name', label: 'Name', type: 'string' }], rows: [{ id: 's1', values: { name: 'One' } }], total: 1 } },
+      selection: {}, actions: [], size: { width: 400, height: 200 }, theme: 'light' as const,
+    };
+    const code = 'function main(data: any) { return { html: `<p>${data.sources.suppliers.total}</p>`, css: "" }; }';
+    // Any member reads it; only app.manage across the organisation sets it.
+    assert.deepEqual(await r.gateway.call(getStudioSettings, {}, r.cell.as(r.viewer)), { customPieces: true, canChange: false });
+    await assert.rejects(r.gateway.call(setCustomPieces, { body: { enabled: false } }, r.cell.as(r.viewer)), { code: 'studio.not_permitted' });
+    assert.deepEqual(await r.gateway.call(setCustomPieces, { body: { enabled: false } }, r.cell.as(r.root)), { customPieces: false, canChange: true });
+    assert.deepEqual(await r.gateway.call(setCustomPieces, { body: { enabled: false } }, r.cell.as(r.root)), { customPieces: false, canChange: true }, 'set as it is: nothing changes');
+    assert.deepEqual(await r.gateway.call(getStudioSettings, {}, r.cell.as(r.viewer)), { customPieces: false, canChange: false });
+
+    // Nothing is drawn, an editor's preview included.
+    await assert.rejects(r.gateway.call(renderAppPiece, { params: { appId, widgetId: 'cards' }, body: { version: 1, code, input } }, r.cell.as(r.root)),
+      { code: 'studio.custom_pieces_off' });
+
+    // A draft holding one saves, with a finding for it, and is not passed for review.
+    const draft = await r.gateway.call(getAppVersion, { params: { appId, version: 1 } }, r.cell.as(r.root));
+    const def = structuredClone(draft.definition) as unknown as { variables: Record<string, { kind: string }>; pages: { widgets: unknown[] }[] };
+    const set = Object.entries(def.variables).find(([, v]) => v.kind === 'objectSet')![0];
+    def.pages[0]!.widgets.push({ id: 'cards', kind: 'custom', grid: [1, 9, 6, 4], title: 'How many', sources: [{ variable: set, properties: [r.prop('supplier', 'name')] }], actions: [], code });
+    const saved = await r.gateway.call(saveDraft, { params: { appId }, body: { definition: def as never, lockVersion: draft.lockVersion } }, r.cell.as(r.root));
+    assert.deepEqual(saved.findings.map((f) => [f.code, f.path]), [['custom_pieces_off', `pages.0.widgets.${def.pages[0]!.widgets.length - 1}`]]);
+    await assert.rejects(r.gateway.call(submitForReview, { params: { appId, version: saved.version }, body: { lockVersion: saved.lockVersion } }, r.cell.as(r.root)),
+      { code: 'studio.draft_invalid' });
+
+    // Silo's AI is told to write none, and to say what it could not show without one.
+    r.modelReplies.push({ name: 'Supplier ratings', description: '', app: board(['name', 'region', 'rating']), assumptions: [], notDone: ['A gauge needs a custom piece.'] });
+    const before = r.modelRequests.length;
+    const asked = await r.gateway.call(askToChangeApp, { params: { appId }, body: { request: 'Show how many as a gauge', effort: 'medium', lockVersion: saved.lockVersion } }, r.cell.as(r.root));
+    const done = await finished(asked.id);
+    assert.equal(done.state, 'done', done.failureMessage ?? '');
+    assert.match(String(r.modelRequests[before]!.body.messages[0].content), /Custom pieces are turned off in this organisation: use no widget of the custom kind/);
+    const changed = await r.gateway.call(getAppVersion, { params: { appId, version: saved.version } }, r.cell.as(r.root));
+    assert.deepEqual(changed.findings, [], 'the piece it was told to replace is gone');
+
+    // On again: drawn, and both changes audited.
+    assert.deepEqual(await r.gateway.call(setCustomPieces, { body: { enabled: true } }, r.cell.as(r.root)), { customPieces: true, canChange: true });
+    const drawn = await r.gateway.call(renderAppPiece, { params: { appId, widgetId: 'cards' }, body: { version: saved.version, code, input } }, r.cell.as(r.root));
+    assert.deepEqual(drawn, { outcome: 'drawn', html: '<p>1</p>', css: '', log: '' });
+    const events = await r.cell.migrate.query(
+      `select payload->'detail'->>'enabled' as enabled from platform.outbox where organisation_id = $1 and payload->>'event' = 'app_custom_pieces_set' order by seq`, [r.cell.org]);
+    assert.deepEqual(events.rows.map((e) => e.enabled), ['false', 'true']);
   });
 });

@@ -2,7 +2,8 @@
 // against the bound ontology version; drafts, review by someone other than the author,
 // publication, rollback and archive; sharing on the saved-view model and publication to
 // scopes; structural templates; and opening an app under the viewer's own permissions.
-// No script runs in an app's page; a custom piece's code runs here, in the sandbox, over the viewer's rows. Silo's AI
+// No script runs in an app's page; a custom piece's code runs here, in the sandbox, over the viewer's rows, unless the
+// organisation turned custom pieces off (ENG-569). Silo's AI
 // drafts an app from a person's description, or changes a draft as they ask (8 Dec 2026), on this service's background
 // worker, as the person who asked.
 
@@ -16,6 +17,7 @@ import { studioController } from '../../controllers/studio/studio.controller.ts'
 import { listInheritedApps, reviewInheritedApp, transferApps } from '../../contracts/studio/transfer.contract.ts';
 import { askToChangeApp, draftApp, listAppDrafting, undoAppDrafting } from '../../contracts/studio/drafting.contract.ts';
 import { renderAppPiece } from '../../contracts/studio/piece.contract.ts';
+import { getStudioSettings, setCustomPieces } from '../../contracts/studio/settings.contract.ts';
 import { route } from '../../infra/http.infra.ts';
 import { defineService } from '../../infra/service.infra.ts';
 import { jobWorker, type JobWorker } from '../../services/jobs/jobs.service.ts';
@@ -36,7 +38,7 @@ export const service = defineService({
       workers: [worker],
       routes: [
         route(draftApp, c.draftApp), route(askToChangeApp, c.askToChangeApp), route(listAppDrafting, c.listAppDrafting), route(undoAppDrafting, c.undoAppDrafting),
-        route(renderAppPiece, c.renderAppPiece),
+        route(renderAppPiece, c.renderAppPiece), route(getStudioSettings, c.getStudioSettings), route(setCustomPieces, c.setCustomPieces),
         route(transferApps, c.transferApps), route(listInheritedApps, c.listInheritedApps), route(reviewInheritedApp, c.reviewInheritedApp),
         route(createApp, c.createApp), route(listApps, c.listApps), route(getApp, c.getApp), route(getAppVersion, c.getAppVersion),
         route(saveDraft, c.saveDraft), route(submitForReview, c.submitForReview), route(approveVersion, c.approveVersion),

@@ -1019,6 +1019,42 @@ describe('Studio in a browser (spec 35)', { skip }, () => {
     assert.deepEqual(problems, []);
   });
 
+  test('custom pieces turned off (ENG-569): in Settings after a warning; the palette and the piece say so, the piece with the way back; on again, drawn', async () => {
+    const editor = page.url();
+    assert.match(editor, /\/studio\/apps\/\?edit=/, 'the app drafted above, in its editor');
+    await page.goto(`${origin}/settings/custom-pieces/`);
+    const allowed = page.getByRole('switch', { name: 'Apps may hold custom pieces' });
+    assert.equal(await allowed.getAttribute('aria-checked'), 'true');
+    await allowed.click();
+    const warning = page.getByRole('dialog', { name: 'Turn custom pieces off?' });
+    await warning.getByText('Published apps keep opening', { exact: false }).waitFor();
+    await warning.getByRole('button', { name: 'Turn off' }).click();
+    await toast('Custom pieces off').waitFor();
+    await page.locator('[role="switch"][aria-checked="false"]').waitFor();
+    await shot(page, 'settings-custom-pieces-off');
+
+    // The editor offers none; the draft's preview says why its piece is not drawn, and where to turn them on.
+    await page.goto(editor);
+    const offered = page.getByRole('button', { name: 'Custom piece', exact: true });
+    await offered.waitFor();
+    assert.equal(await offered.isDisabled(), true);
+    await page.getByText('Turned off by your organisation').waitFor();
+    await page.getByRole('link', { name: 'Preview draft 1' }).click();
+    await page.getByText('Custom pieces are turned off').waitFor({ timeout: 30_000 });
+    await page.getByRole('link', { name: 'Custom piece settings' }).waitFor();
+    await section('Picked supplier').waitFor();
+    await shot(page, 'studio-piece-off');
+
+    // On again: no warning, and the piece is drawn.
+    await page.getByRole('link', { name: 'Custom piece settings' }).click();
+    await page.getByRole('switch', { name: 'Apps may hold custom pieces' }).click();
+    await toast('Custom pieces on').waitFor();
+    await page.goto(editor);
+    await page.getByRole('link', { name: 'Preview draft 1' }).click();
+    await page.frameLocator('iframe[title="Supplier cards"]').locator('[data-select]').first().waitFor({ timeout: 30_000 });
+    assert.deepEqual(problems, []);
+  });
+
   test('D374: Ask names what it cannot answer about yet: a system still being connected, with the way to finish it', async () => {
     // Last in this file: a connection of the organisation's own connector needs the plan gate lifted, as Enterprise has it.
     await r.cell.migrate.query('delete from billing.entitlements where organisation_id = $1', [r.cell.org]);

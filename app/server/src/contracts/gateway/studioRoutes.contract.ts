@@ -12,6 +12,7 @@ import * as ap from '../studio/app.contract.ts';
 import * as ly from '../studio/layout.contract.ts';
 import * as dr from '../studio/drafting.contract.ts';
 import * as pc from '../studio/piece.contract.ts';
+import * as st from '../studio/settings.contract.ts';
 import { definePublicRoute, type PublicRoute } from './publicRoute.contract.ts';
 
 const publish = { permission: 'app.publish' };
@@ -90,6 +91,20 @@ export const renderAppPiece = definePublicRoute({
     name: 'renderAppPiece', reads: true, method: 'POST', path: '/studio/apps/:appId/pieces/:widgetId', session: 'complete', ownRecords: true,
     params: pc.renderAppPiece.params, body: pc.renderAppPiece.body, response: pc.renderAppPiece.response, forwards: pc.renderAppPiece,
     maxBodyBytes: 4 * 1024 * 1024, call: (input) => ({ params: input.params, body: input.body }), reply: (output) => output,
+  });
+
+// Whether apps may hold custom pieces (ENG-569): read by any member, so the editor can say so; set with app.manage across
+// the organisation (studio decides again).
+export const getStudioSettings = definePublicRoute({
+    name: 'getStudioSettings', method: 'GET', path: '/studio/settings', session: 'complete', ownRecords: true,
+    response: st.getStudioSettings.response, forwards: st.getStudioSettings, call: () => ({}), reply: (output) => output,
+  });
+
+export const setCustomPieces = definePublicRoute({
+    name: 'setCustomPieces', method: 'PUT', path: '/studio/settings/custom-pieces', session: 'complete',
+    permission: { permission: 'app.manage' },
+    body: st.setCustomPieces.body, response: st.setCustomPieces.response, forwards: st.setCustomPieces,
+    call: (input) => ({ body: input.body }), reply: (output) => output,
   });
 
 export const listApps = definePublicRoute({
@@ -302,4 +317,5 @@ export const STUDIO_ROUTES: readonly PublicRoute[] = [
   withdrawAppPublication,
   listAppTemplates,
   draftApp, askToChangeApp, listAppDrafting, undoAppDrafting, renderAppPiece,
+  getStudioSettings, setCustomPieces,
 ];

@@ -103,6 +103,11 @@ export const SETTINGS: readonly SettingsGroup[] = [
         does: ['Set the staff access policy'], keywords: ['break glass', 'support access', 'operator'],
         routes: ['getOperatorAccessPolicy', 'setOperatorAccessPolicy'],
       },
+      {
+        id: 'custompieces', label: 'Custom pieces in apps', href: '/settings/custom-pieces/', icon: 'code', purpose: 'Whether apps may hold parts drawn by code their author or Silo\'s AI writes.',
+        does: ['Turn custom pieces on or off'], keywords: ['code', 'studio', 'app builder', 'widgets', 'sandbox', 'custom widget'],
+        routes: ['getStudioSettings', 'setCustomPieces'],
+      },
     ],
   },
   {

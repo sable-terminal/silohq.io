@@ -50,6 +50,7 @@ const columns = {
   inferenceLinks: column.bool(),
   inferenceFindings: column.bool(),
   askWebEnabled: column.bool(),
+  appCustomPieces: column.bool(),
   createdAt: column.timestamptz(),
   updatedAt: column.timestamptz(),
   version: column.int4(),
@@ -114,5 +115,6 @@ export const organisationChangesSchema = z.strictObject({
   inferenceLinks: columns.inferenceLinks.exactOptional(),
   inferenceFindings: columns.inferenceFindings.exactOptional(),
   askWebEnabled: columns.askWebEnabled.exactOptional(),
+  appCustomPieces: columns.appCustomPieces.exactOptional(),
   version: columns.version.exactOptional(),
 }) satisfies z.ZodType<OrganisationChanges>;

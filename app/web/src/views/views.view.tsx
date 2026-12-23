@@ -72,7 +72,7 @@ import { CellMigration, DiscoverySettings, InferenceSettings, OrgExport, OwnData
 import { Calendar, Domains, OrganisationProfile, Terminology } from './settings/organisation.view.tsx';
 import { Members, Seats } from './settings/people.view.tsx';
 import { Roles, Scim, Scopes, ServicePrincipals } from './settings/access.view.tsx';
-import { Declassifiers, FieldPolicies, Markings, PurposeDefinitions, StaffAccessSettings } from './settings/security.view.tsx';
+import { CustomPiecesSettings, Declassifiers, FieldPolicies, Markings, PurposeDefinitions, StaffAccessSettings } from './settings/security.view.tsx';
 import { AskWeb, SharingPolicy } from './settings/sharing.view.tsx';
 import { SingleSignOn } from './settings/signin.view.tsx';
 import { AiAgents } from './studio/agents.view.tsx';
@@ -183,6 +183,7 @@ export const VIEWS: Readonly<Record<string, ComponentType>> = {
   '/settings/field-policies/': FieldPolicies,
   '/settings/purposes/': PurposeDefinitions,
   '/settings/staff-access/': StaffAccessSettings,
+  '/settings/custom-pieces/': CustomPiecesSettings,
   '/settings/approval-routing/': ApprovalRouting,
   '/settings/change-policy/': ChangePolicy,
   '/settings/sharing/': SharingPolicy,

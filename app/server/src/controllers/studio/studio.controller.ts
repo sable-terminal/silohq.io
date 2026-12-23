@@ -25,6 +25,8 @@ import type { askToChangeApp, draftApp, listAppDrafting, undoAppDrafting } from 
 import * as drafting from '../../services/studio/drafting.service.ts';
 import type { renderAppPiece } from '../../contracts/studio/piece.contract.ts';
 import { renderPiece } from '../../services/studio/pieces.service.ts';
+import type { getStudioSettings, setCustomPieces } from '../../contracts/studio/settings.contract.ts';
+import * as settings from '../../services/studio/settings.service.ts';
 
 export function studioController(deps: StudioDeps) {
   /** A keyed create's replay: the app as created, with its first draft. */
@@ -65,6 +67,11 @@ export function studioController(deps: StudioDeps) {
     renderAppPiece: {
       handle: (input, ctx) => renderPiece(deps, ctx, input.params.appId, input.params.widgetId, input.body),
     } satisfies RouteHandlers<typeof renderAppPiece>,
+    // Whether apps may hold custom pieces (ENG-569).
+    getStudioSettings: { handle: (_input, ctx) => settings.readSettings(deps, ctx) } satisfies RouteHandlers<typeof getStudioSettings>,
+    setCustomPieces: {
+      handle: (input, ctx) => settings.setCustomPieces(deps, ctx, input.body.enabled),
+    } satisfies RouteHandlers<typeof setCustomPieces>,
     getApp: { handle: (input, ctx) => apps.read(deps, ctx, input.params.appId) } satisfies RouteHandlers<typeof getApp>,
     getAppVersion: {
       handle: (input, ctx) => apps.readVersion(deps, ctx, input.params.appId, input.params.version),

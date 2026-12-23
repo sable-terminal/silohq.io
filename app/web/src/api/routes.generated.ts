@@ -365,6 +365,7 @@ export const ROUTES = {
   getSiloExtraction: { method: 'GET', path: '/api/v1/import-siloes/:siloId/extractions/:extractionId', keyed: false, session: 'complete', access: { permission: 'silo.import' }, writes: false },
   getSkill: { method: 'GET', path: '/api/v1/skills/:skillId', keyed: false, session: 'complete', access: { permission: 'skill.save' }, writes: false },
   getSkillVersion: { method: 'GET', path: '/api/v1/skills/:skillId/versions/:version', keyed: false, session: 'complete', access: { permission: 'skill.save' }, writes: false },
+  getStudioSettings: { method: 'GET', path: '/api/v1/studio/settings', keyed: false, session: 'complete', access: 'own', writes: false },
   getTenantMigration: { method: 'GET', path: '/api/v1/tenant-migrations/:migrationId', keyed: false, session: 'complete', access: { permission: 'org.residency.view' }, writes: false },
   getUseCase: { method: 'GET', path: '/api/v1/fde/use-cases/:useCaseId', keyed: false, session: 'complete', access: { permission: 'fde.view' }, writes: false },
   getWarehouse: { method: 'GET', path: '/api/v1/warehouses/current', keyed: false, session: 'complete', access: { permission: 'silo.manage' }, writes: false },
@@ -975,6 +976,7 @@ export const ROUTES = {
   setConnectionWriteAccess: { method: 'PUT', path: '/api/v1/connect/connections/:connectionId/write-access', keyed: false, session: 'complete', access: 'service', writes: true },
   setConnectionWrites: { method: 'PUT', path: '/api/v1/connect/connections/:connectionId/writes', keyed: false, session: 'complete', access: { permission: 'connector.enable_writes' }, writes: true },
   setConnectorSharing: { method: 'PUT', path: '/api/v1/connect/sharing', keyed: false, session: 'complete', access: { permission: 'connection.policy_authority' }, writes: true },
+  setCustomPieces: { method: 'PUT', path: '/api/v1/studio/settings/custom-pieces', keyed: false, session: 'complete', access: { permission: 'app.manage' }, writes: true },
   setDiscoveryEnabled: { method: 'PUT', path: '/api/v1/discovery/settings', keyed: false, session: 'complete', access: { permission: 'discovery.manage' }, writes: true },
   setEngagementLimits: { method: 'PATCH', path: '/api/v1/fde/engagements/:engagementId/limits', keyed: false, session: 'complete', access: 'service', writes: true },
   setGenericEdit: { method: 'PUT', path: '/api/v1/actions/settings/generic-edit', keyed: false, session: 'complete', access: { permission: 'mutation.policy' }, writes: true },
@@ -1435,6 +1437,7 @@ export interface Routes {
   getSiloExtraction: typeof m31.getSiloExtraction;
   getSkill: typeof m39.getSkill;
   getSkillVersion: typeof m39.getSkillVersion;
+  getStudioSettings: typeof m35.getStudioSettings;
   getTenantMigration: typeof m37.getTenantMigration;
   getUseCase: typeof m13.getUseCase;
   getWarehouse: typeof m38.getWarehouseRoute;
@@ -2045,6 +2048,7 @@ export interface Routes {
   setConnectionWriteAccess: typeof m10.setConnectionWriteAccessRoute;
   setConnectionWrites: typeof m2.setConnectionWrites;
   setConnectorSharing: typeof m9.setConnectorSharingRoute;
+  setCustomPieces: typeof m35.setCustomPieces;
   setDiscoveryEnabled: typeof m12.setDiscoveryEnabled;
   setEngagementLimits: typeof m13.setEngagementLimits;
   setGenericEdit: typeof m2.setGenericEdit;

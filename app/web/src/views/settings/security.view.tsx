@@ -538,3 +538,42 @@ export function StaffAccessSettings() {
   );
 }
 
+
+/**
+ * /settings/custom-pieces/: whether apps may hold custom pieces (ENG-569), parts of an app drawn by code its author or
+ * Silo's AI writes. Turning them off says first what it does to apps already published.
+ */
+export function CustomPiecesSettings() {
+  const say = useToast();
+  const read = useQuery('getStudioSettings', {});
+  const set = useMutation('setCustomPieces', { invalidates: ['getStudioSettings'] });
+  const [confirming, setConfirming] = useState(false);
+  const turn = (enabled: boolean) => set.run({ body: { enabled } }).then((r) => {
+    if (r.ok) say(enabled ? 'Custom pieces on' : 'Custom pieces off');
+    return r;
+  });
+  return (
+    <Page title="Custom pieces in apps" crumbs={crumbs} width="narrow"
+      description="A custom piece is a part of an app drawn by code its author or Silo's AI writes, for what no other widget shows. The code runs on Silo's server in a sandbox with no network; the page shows only what it draws, and runs no script.">
+      <QueryView query={read} what="Custom piece settings">
+        {(s) => (
+          <Panel>
+            <div className={styles.stack} data-grow-host="">
+              <Switch label="Apps may hold custom pieces" checked={s.customPieces} disabled={set.pending}
+                blocked={s.canChange ? set.blocked : 'Only someone who manages apps across the organisation can change this'}
+                hint={s.customPieces
+                  ? 'On. An app with a custom piece is still approved by someone other than its author before it is published.'
+                  : 'Off. No custom piece is drawn, a draft with one cannot be sent for review until it is replaced, and Silo\'s AI writes none.'}
+                onChange={(on) => (on ? void turn(true) : setConfirming(true))} />
+              {set.error !== undefined ? <ErrorMessage error={set.error} /> : null}
+            </div>
+          </Panel>
+        )}
+      </QueryView>
+      <ConfirmDialog open={confirming} onClose={() => setConfirming(false)} title="Turn custom pieces off?" confirmLabel="Turn off"
+        onConfirm={() => turn(false)}>
+        <p>Published apps keep opening, but each custom piece in them shows that custom pieces are turned off. A draft with one cannot be sent for review until it is replaced, and Silo&apos;s AI writes none. You can turn them on again at any time.</p>
+      </ConfirmDialog>
+    </Page>
+  );
+}

@@ -42,6 +42,8 @@ export function member(ctx: Context): Member {
 
 export interface Decision {
   permission: string;
+  /** Held across the whole organisation (a setting of the organisation's, ENG-569). */
+  organisationWide?: true;
   scopeId?: string;
   resource?: { type: 'app' | 'object_type'; id: string };
 }

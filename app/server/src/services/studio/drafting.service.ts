@@ -30,6 +30,7 @@ import { enqueueJob, type JobHandler } from '../jobs/jobs.service.ts';
 import { canEdit, check, insertApp, loadApp, read, saveDraft, skeleton } from './apps.service.ts';
 import { access, appNotFound, demand, mainManifest, member, recordEvent, type Context, type Member, type StudioDeps } from './deps.service.ts';
 import { nameDefinition, resolveNamed, vocabularyFor, type Hidden, type Lookup, type LookupProperty } from './draftNames.service.ts';
+import { customPiecesAllowed } from './settings.service.ts';
 
 export const DRAFT_JOB = 'app_draft';
 /** The model is asked again once with what was wrong with its draft; what is still wrong after that is saved and said. */
@@ -312,13 +313,18 @@ function standing(name: string, description: string | null, named: ReturnType<ty
 
 type Role = 'compile' | 'compile_advanced';
 
+/** Said after the instructions while the organisation has custom pieces off (ENG-569). */
+const NO_CUSTOM_PIECES = 'Custom pieces are turned off in this organisation: use no widget of the custom kind. Replace any the app has with '
+  + 'widgets of the other kinds that show the same, and say so in assumptions; where no other kind shows it, leave it out and say so in notDone.';
+
 async function askModel(deps: StudioDeps, ctx: Context, input: {
   role: Role; effort: Effort; request: string; lookup: Lookup; documentation: { title: string; text: string }[]; correction: string | undefined;
-  chargeKey: string;
+  chargeKey: string; customPieces: boolean;
 }): Promise<{ answer: DraftAnswer; role: Role }> {
   const options = { request: ctx.request, correlationId: ctx.correlationId };
   const send = (role: Role) => deps.services.call(callModel, { body: {
-    role, instructions: `${INSTRUCTIONS}${input.correction === undefined ? '' : `\n\nYour previous answer was not right: ${input.correction}\nAnswer again, the whole app, corrected.`}`,
+    role, instructions: `${INSTRUCTIONS}${input.customPieces ? '' : `\n\n${NO_CUSTOM_PIECES}`}`
+      + `${input.correction === undefined ? '' : `\n\nYour previous answer was not right: ${input.correction}\nAnswer again, the whole app, corrected.`}`,
     vocabulary: { ...vocabularyFor(input.lookup), ...(input.documentation.length === 0 ? {} : { documentation: input.documentation.slice(0, 100) }) },
     question: input.request, output: outputSpec('studio_app_draft', draftAnswer),
     ...(input.effort === 'medium' ? {} : { effort: input.effort }),
@@ -393,12 +399,13 @@ export function draftingJob(deps: StudioDeps): JobHandler {
         }
 
         const role: Role = row.effort === 'low' ? 'compile' : 'compile_advanced';
+        const customPieces = await customPiecesAllowed(deps, ctx);
         let correction: string | undefined;
         let best: { answer: DraftAnswer; definition: AppDefinition; problems: string[]; findings: number } | undefined;
         for (let attempt = 1; attempt <= ATTEMPTS; attempt += 1) {
           run.signal.throwIfAborted();
           await run.stage(attempt === 1 ? 'drafting' : 'correcting');
-          const { answer } = await askModel(deps, ctx, { role, effort: row.effort, request: row.request, lookup, documentation, correction, chargeKey: `studio.draft.${row.id}` });
+          const { answer } = await askModel(deps, ctx, { role, effort: row.effort, request: row.request, lookup, documentation, correction, chargeKey: `studio.draft.${row.id}`, customPieces });
           await run.stage('checking');
           const resolved = resolveNamed(answer.app, lookup, ontologyVersion, hidden);
           const checked = await check(deps, ctx, resolved.definition as unknown as Record<string, unknown>);

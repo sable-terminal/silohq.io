@@ -46,10 +46,19 @@ It never guesses how a system writes a value. A property's words are used only w
   frames, meta refresh, prefetch, object and embed. No request left the page, no script ran, and no dialog opened.
 - **Review:** a piece is reviewed with its app (another person approves a version before it is published).
 - **Editing:** an editor previewing a draft sends code not yet saved; it runs as theirs, over their own rows.
+- **Turning them off (ENG-569):** Settings › Security › Custom pieces in apps. Custom pieces are on by default. Someone
+  holding `app.manage` across the organisation (Admin) turns them off after a warning, and each change is audited
+  (`app_custom_pieces_set`). While off:
+  - no piece is drawn, a draft's preview included (`studio.custom_pieces_off`); the piece's place says so, and links to
+    the setting;
+  - each custom piece is a finding on the draft that holds it, so the draft cannot be submitted, approved, rolled back to
+    or published until the piece is replaced;
+  - Silo's AI is told to use none, to replace any an app has with other widgets, and to say what it could not show;
+  - the editor's palette shows "Custom piece" as turned off by the organisation.
+  Published apps keep opening. Turning custom pieces on again draws them as before.
 
 ## Known gaps
 
 - A table shows a record's own fields. A linked record's key shows as that record's name where Silo knows the link
   (D388), but other fields of a linked record need the executor to read through the link for each row.
 - A layout (object view) and a branch's draft are changed by hand only.
-- No organisation switch yet to turn custom pieces off: an organisation that wants none relies on review.

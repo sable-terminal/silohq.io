@@ -74,6 +74,7 @@ export interface Organisation {
   /** D71: findings carry a probability of being true from their detector's dispositions. */
   inferenceFindings: boolean;
   askWebEnabled: boolean;
+  appCustomPieces: boolean;
   createdAt: string;
   updatedAt: string;
   version: number;
@@ -135,6 +136,7 @@ export type OrganisationChanges = Partial<Pick<Organisation,
   | 'inferenceLinks'
   | 'inferenceFindings'
   | 'askWebEnabled'
+  | 'appCustomPieces'
   | 'version'>>;
 
 export type OrganisationPrimaryKey = Pick<Organisation, 'id'>;
@@ -182,6 +184,7 @@ export const organisationTable: TableSpec<Organisation> = {
     inferenceLinks: '"inference_links"',
     inferenceFindings: '"inference_findings"',
     askWebEnabled: '"ask_web_enabled"',
+    appCustomPieces: '"app_custom_pieces"',
     createdAt: '"created_at"',
     updatedAt: '"updated_at"',
     version: '"version"',
@@ -227,6 +230,7 @@ export const organisationTable: TableSpec<Organisation> = {
     '"inference_links" as "inferenceLinks"',
     '"inference_findings" as "inferenceFindings"',
     '"ask_web_enabled" as "askWebEnabled"',
+    '"app_custom_pieces" as "appCustomPieces"',
     '"created_at" as "createdAt"',
     '"updated_at" as "updatedAt"',
     '"version"',

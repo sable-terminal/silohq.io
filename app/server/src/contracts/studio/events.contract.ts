@@ -19,6 +19,8 @@ export const STUDIO_EVENTS = [
   'object_view_layout_published', 'object_view_layout_invalidated',
   // Apps drafted by Silo's AI (8 Dec 2026): asked for (a new app or a change), drafted into the draft, a change undone.
   'app_drafting_asked', 'app_drafted_by_ai', 'app_ai_change_undone',
+  // Custom pieces turned on or off for the organisation (ENG-569).
+  'app_custom_pieces_set',
 ] as const;
 
 /**

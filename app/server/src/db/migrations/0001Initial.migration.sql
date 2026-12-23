@@ -566,6 +566,9 @@ create table iam.organisations (
   inference_findings         boolean not null default false,
   -- Ask's web context (36.7): on by default where the cell has a search provider (D84).
   ask_web_enabled            boolean not null default true,
+  -- ENG-569: whether apps may hold custom pieces (code their author or Silo's AI writes, run in the sandbox). On unless
+  -- the organisation turns them off with app.manage; while off none is drawn, and a draft holding one does not validate.
+  app_custom_pieces          boolean not null default true,
   created_at                 timestamptz not null default now(),
   updated_at                 timestamptz not null default now(),
   version                    integer not null default 1,
@@ -642,7 +645,7 @@ grant update (name, status, plan, sso_required, mfa_required, storage_enabled, d
               financial_year_label, calendar_updated_by, calendar_updated_at, session_idle_minutes,
               session_absolute_minutes, operator_access_approval_required, canary_sample_rows, physical_dry_run_required,
               inference_simulation, inference_resolution, inference_links, inference_findings, ask_web_enabled, clearance_second_person,
-              updated_at, version)
+              app_custom_pieces, updated_at, version)
   on iam.organisations to silo_app;
 grant update (billing_status) on iam.organisations to silo_billing;
 
@@ -1308,7 +1311,7 @@ insert into iam.permissions (id, category, scopeable, description) values
   ('agent.manage', 'standard', true, 'Choose Silo Agent versions, approve their updates, set their limits and revoke them.'),
   ('agent.view', 'standard', true, 'See Silo Agent pools, their health and versions.'),
   ('app.create', 'standard', true, 'Create apps and drafts, start apps from templates, and copy apps shared with you.'),
-  ('app.manage', 'standard', true, 'Archive any app in your scopes, review apps changing hands, withdraw what was published, and give an app a new owner.'),
+  ('app.manage', 'standard', true, 'Archive any app in your scopes, review apps changing hands, withdraw what was published, give an app a new owner, and turn custom pieces in apps on or off for the organisation.'),
   ('app.publish', 'standard', true, 'Publish a custom layout for a type''s object pages in your scopes.'),
   ('app.share', 'standard', true, 'Share your own apps with people, teams or the whole organisation, as the sharing policy allows.'),
   ('ask.web.manage', 'standard', true, 'Decide whether Ask may search the web, for the organisation or a scope, and which search provider it uses.'),

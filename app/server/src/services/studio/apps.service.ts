@@ -34,6 +34,7 @@ import {
 import { instantiate, type Bindings, type TemplateName } from './templates.service.ts';
 import { validate, type Validated } from './validator.service.ts';
 import * as releases from './releases.service.ts';
+import { customPieceFindings, customPiecesAllowed } from './settings.service.ts';
 
 export type Held = 'owner' | AppAccess | 'published';
 const ACCESS_ORDER: readonly AppAccess[] = ['view', 'run', 'copy', 'edit'];
@@ -93,13 +94,20 @@ export function appView(app: App, held: Held, inProgress: AppVersion | undefined
   };
 }
 
-/** The validator over a definition as written, with the manifest it binds and the Action types it names. */
+/**
+ * The validator over a definition as written, with the manifest it binds and the Action types it names; and, while the
+ * organisation has custom pieces off (ENG-569), a finding for each custom piece, so a version holding one is not
+ * submitted, approved or rolled back to.
+ */
 export async function check(deps: StudioDeps, ctx: Context, raw: Record<string, unknown>, ontologyBranchId?: string): Promise<Validated & { manifest: OntologyManifest | undefined }> {
   const sequence = typeof raw['ontologyVersion'] === 'number' && Number.isInteger(raw['ontologyVersion']) ? raw['ontologyVersion'] : undefined;
   const manifest = sequence === undefined ? undefined : await manifestAt(deps, ctx, sequence, ontologyBranchId);
   const actions = Array.isArray(raw['actions']) ? (raw['actions'] as unknown[]).filter((a): a is string => typeof a === 'string') : [];
   const facts = await actionFacts(deps, ctx, actions.filter((a) => /^[0-9a-f-]{36}$/.test(a)));
-  return { ...validate(raw, manifest, facts), manifest };
+  const validated = validate(raw, manifest, facts);
+  const pieces = customPieceFindings(raw);
+  if (pieces.length > 0 && !await customPiecesAllowed(deps, ctx)) validated.findings.push(...pieces);
+  return { ...validated, manifest };
 }
 
 /** The union of the direct markings on every element the version references (35.6). */

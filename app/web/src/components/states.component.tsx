@@ -49,6 +49,12 @@ const SETTINGS: Readonly<Record<string, Explained>> = {
     detail: 'Silo Agents do not look for systems on your networks. An administrator can switch discovery on.',
     setting: { href: '/settings/discovery/', label: 'Discovery settings' },
   },
+  // ENG-569: the organisation turned custom pieces off; the rest of the app still works.
+  'studio.custom_pieces_off': {
+    title: 'Custom pieces are turned off', icon: 'info', retry: false, support: false,
+    detail: 'Your organisation has turned custom pieces off, so this part of the app is not drawn. An administrator can turn them on again.',
+    setting: { href: '/settings/custom-pieces/', label: 'Custom piece settings' },
+  },
 };
 
 /** A failure in the person's terms. */

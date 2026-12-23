@@ -130,6 +130,9 @@ export function DefinitionEditor({ appId, version, def, saved, onChange, readOnl
   const [panel, setPanel] = useState<Panel>('widgets');
   const [incoming, setIncoming] = useState<{ kind: Kind; rect: Rect } | undefined>();
   const gridRef = useRef<HTMLDivElement | null>(null);
+  // ENG-569: an organisation may turn custom pieces off; the palette then says so rather than offering one.
+  const studio = useQuery('getStudioSettings', {}, { staleMs: 60_000 });
+  const off = (kind: Kind) => kind === 'custom' && studio.data?.customPieces === false;
   const p = def.pages.find((x) => x.id === current) ?? def.pages[0]!;
   const widget = p.widgets.find((w) => w.id === selected);
   const setPage = (next: Page) => onChange({ ...def, pages: def.pages.map((x) => (x.id === p.id ? next : x)) });
@@ -236,7 +239,8 @@ export function DefinitionEditor({ appId, version, def, saved, onChange, readOnl
                       <ul className={styles.palette}>
                         {KINDS.map((k) => (
                           <li key={k.kind}>
-                            <button type="button" className={styles.paletteItem} aria-label={k.label} aria-describedby={`hint-${k.kind}`} onPointerDown={(e) => dragIn(e, k.kind)}
+                            <button type="button" className={styles.paletteItem} aria-label={k.label} aria-describedby={`hint-${k.kind}`} disabled={off(k.kind)}
+                              onPointerDown={(e) => { if (!off(k.kind)) dragIn(e, k.kind); }}
                               onClick={(e) => {
                                 if (e.currentTarget.dataset['dragged'] === 'true') {
                                   delete e.currentTarget.dataset['dragged'];
@@ -245,7 +249,7 @@ export function DefinitionEditor({ appId, version, def, saved, onChange, readOnl
                                 add(k.kind);
                               }}>
                               <Icon name={k.icon} />
-                              <span className={styles.paletteText}><strong>{k.label}</strong><span id={`hint-${k.kind}`} className={styles.muted}>{k.hint}</span></span>
+                              <span className={styles.paletteText}><strong>{k.label}</strong><span id={`hint-${k.kind}`} className={styles.muted}>{off(k.kind) ? 'Turned off by your organisation' : k.hint}</span></span>
                             </button>
                           </li>
                         ))}
