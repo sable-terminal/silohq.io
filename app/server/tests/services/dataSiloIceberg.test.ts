@@ -12,6 +12,7 @@ import {
   runDataSiloStatement, startDataSiloLoad, type DataSiloStatementView,
 } from '../../src/contracts/warehouse/dataSilo.contract.ts';
 import { createWarehouse, getWarehouse, type WarehouseView } from '../../src/contracts/warehouse/warehouse.contract.ts';
+import { purgeWarehouse } from '../../src/contracts/warehouse/access.contract.ts';
 import { createDorisAdapter, type DorisAdapter } from '../../src/infra/doris.infra.ts';
 import { createPolarisAdapter } from '../../src/infra/polaris.infra.ts';
 import type { CallOptions } from '../../src/infra/serviceClient.infra.ts';
@@ -216,5 +217,26 @@ describe('Iceberg databases in the organisation\'s own catalog (ENG-690, D-10 to
     assert.equal((await run(asAcme(), 'create table notes (id int)', archive.id)).statement.status, 'succeeded');
     await wb.gateway.call(dropDataSiloDatabase, { params: { databaseId: archive.id }, body: { confirmName: 'archive' } }, keyed(asAcme()));
     assert.deepEqual((await engine('show databases from ice_acme')).map((r) => String(r['Database'])).filter((d) => d === 'archive'), []);
+  });
+  test('the organisation\'s catalog goes with its Data Silo: the Warehouse purged and its last database dropped, it is gone from the engine and Polaris', async () => {
+    const polaris = 'http://127.0.0.1:58181';
+    const token = String(((await (await fetch(`${polaris}/api/catalog/v1/oauth/tokens`, {
+      method: 'POST', headers: { 'content-type': 'application/x-www-form-urlencoded' },
+      body: new URLSearchParams({ grant_type: 'client_credentials', client_id: 'root', client_secret: 'local-polaris-root-secret', scope: 'PRINCIPAL_ROLE:ALL' }),
+    })).json()) as { access_token: string }).access_token);
+    const status = async (path: string) => (await fetch(`${polaris}/api/management/v1${path}`, { headers: { authorization: `Bearer ${token}`, 'Polaris-Realm': 'POLARIS' } })).status;
+    assert.equal(await status('/catalogs/ice_acme'), 200, 'there before');
+    await wb.cell.client('siloes-capture').call(purgeWarehouse, { params: { warehouseId: warehouses[0]!.id } }, wb.cell.as(wb.root));
+    // Its own databases outlive the Warehouse, and with them the catalog.
+    assert.equal(await status('/catalogs/ice_acme'), 200, 'kept while its databases are');
+    for (const d of (await wb.gateway.call(readDataSilo, {}, asAcme())).databases) {
+      await wb.gateway.call(dropDataSiloDatabase, { params: { databaseId: d.id }, body: { confirmName: d.name } }, keyed(asAcme()));
+    }
+    assert.deepEqual((await engine('show catalogs')).map((r) => String(r['CatalogName'])).filter((c) => c === 'ice_acme'), []);
+    assert.equal(await status('/catalogs/ice_acme'), 404);
+    assert.equal(await status('/principals/ice_acme'), 404);
+    assert.equal(await status('/principal-roles/ice_acme'), 404);
+    const kept = (await wb.cell.migrate.query('select iceberg_catalog from siloes.warehouse_projects where organisation_id = $1', [wb.cell.org])).rows[0];
+    assert.equal(kept.iceberg_catalog, null);
   });
 });

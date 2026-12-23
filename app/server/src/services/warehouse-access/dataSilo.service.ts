@@ -50,7 +50,7 @@ import { mustHaveCompute, recordComputeUsed } from './dataSiloCompute.service.ts
 import { raiseNotification } from '../../contracts/notify/notification.contract.ts';
 import { listFunctions } from './dataSiloFunctions.service.ts';
 import { endReceived, endSharesOf } from './dataSiloShare.service.ts';
-import { ensureIcebergCatalog, mustHaveIceberg } from './dataSiloIceberg.service.ts';
+import { ensureIcebergCatalog, mustHaveIceberg, removeIcebergCatalog } from './dataSiloIceberg.service.ts';
 import { policyViewDatabaseOf, removePolicyViews, warehouseViewsOrNone } from './dataSiloPolicyViews.service.ts';
 
 type Context = Pick<HandlerContext, 'request' | 'correlationId'>;
@@ -360,6 +360,8 @@ export async function dropOwnDatabase(deps: AccessDeps, ctx: Context, databaseId
     // People first: the engine will not drop a workload group a user still has as their default.
     await removePeople(deps, ctx);
     await removeOrganisationAccess(engine, { database: project.dataSiloDatabase! });
+    // ENG-690: its Iceberg catalog, empty now, goes too.
+    await removeIcebergCatalog(deps, ctx, project);
   }
   // D-17: views elsewhere that read this database go with it, and the views kept in it are recorded as gone.
   await enforceViewMakers(deps, ctx.request, ctx.correlationId);

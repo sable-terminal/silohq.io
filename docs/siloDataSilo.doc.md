@@ -1187,14 +1187,17 @@ D-11 and D-12 are built on it (next section).
     leaves out an empty table (found on 4.2.0).
 - **Clones:** a branch is written apart from its table (`INSERT INTO t@branch(name)`), and a tag reads the table as it
   was (`t@tag(name)`).
+- **The catalog goes with the Data Silo** (23 December 2026): once the Warehouse is purged and the last of the
+  organisation's own databases is dropped (or the Warehouse is purged when none is left), its catalog is removed from the
+  engine and from Polaris, with its principal and role. While any of its databases is kept, so is the catalog.
 - **Not yet:**
   - deleting rows of an Iceberg table, and proving their bytes go (13.4), so the engine's own tables stay the default;
   - credentials handed out on Google Cloud Storage (not measured);
-  - removing an organisation's catalog when its Data Silo is purged (the adapter can; the purge does not call it yet);
   - the cell and on-site deployment files, which are not in this repository: they need the two services and the
     settings above.
 - **Tests:**
-  - on the engine and Polaris (`dataSiloIceberg.test.ts`, 5 of 5): the catalog made on the first Iceberg database and
+  - on the engine and Polaris (`dataSiloIceberg.test.ts`, 6 of 6, the last added 23 December: the catalog kept while
+    the organisation's databases are, and gone from the engine and Polaris with the last): the catalog made on the first Iceberg database and
     shared by the next; tables written and read; an earlier version read by its full name, refused unqualified, on the
     engine's own table and beside one; a branch and a tag; read access reads and cannot write; loads and functions
     refused; a dropped database takes its tables;

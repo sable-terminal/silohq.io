@@ -35,6 +35,7 @@ import { dropDatabase, dropUser } from '../warehouse-schema/generator/doris.gene
 import { hasOwnDatabases, removePeople } from './dataSilo.service.ts';
 import { removePolicyViews } from './dataSiloPolicyViews.service.ts';
 import { removeOrganisationAccess } from '../warehouse-schema/dataSiloStore.service.ts';
+import { removeIcebergCatalog } from './dataSiloIceberg.service.ts';
 import { bigQueryOf, dataSiloOf, datasetOf, demand, recordEvent } from '../warehouse-schema/warehouse.service.ts';
 
 export interface AccessDeps {
@@ -356,6 +357,8 @@ export async function purgeWarehouse(deps: AccessDeps, ctx: Context, warehouseId
       // People first: the engine will not drop a workload group a user still has as their default.
       await removePeople(deps, ctx);
       await removeOrganisationAccess(dataSiloOf(deps), { database: project.dataSiloDatabase! });
+      // ENG-690: its Iceberg catalog, if it had one, goes too.
+      await removeIcebergCatalog(deps, ctx, project);
     }
   } else {
     const bigQuery = bigQueryOf(deps);

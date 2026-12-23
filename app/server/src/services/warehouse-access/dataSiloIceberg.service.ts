@@ -13,7 +13,7 @@ import type { CatalogStorage, PolarisAdapter } from '../../infra/polaris.infra.t
 import type { WarehouseProject } from '../../models/siloes/index.model.ts';
 import { warehouseProjectRepo } from '../../repos/siloes/index.repo.ts';
 import { AppError } from '../../utils/errors.util.ts';
-import { createIcebergCatalog } from '../warehouse-schema/generator/doris.generator.ts';
+import { createIcebergCatalog, dropCatalog } from '../warehouse-schema/generator/doris.generator.ts';
 import { dataSiloOf } from '../warehouse-schema/warehouse.service.ts';
 import type { AccessDeps } from './access.service.ts';
 
@@ -66,4 +66,23 @@ export async function ensureIcebergCatalog(deps: AccessDeps, ctx: Context, proje
     await inTransaction(deps.databases.pool('control'), ctx.request, (db) => warehouseProjectRepo.update(db, project.id, { icebergCatalog: name }));
   }
   return name;
+}
+
+/**
+ * The organisation's Iceberg catalog removed, in the engine and in Polaris, its principal and role with it: when its Data
+ * Silo goes (the Warehouse purged and the last of its own databases dropped; ENG-690). Its namespaces have gone with
+ * their databases by then, so the catalog is empty. Nothing to do where it never had one.
+ */
+export async function removeIcebergCatalog(deps: AccessDeps, ctx: Context, project: WarehouseProject): Promise<void> {
+  const name = project.icebergCatalog;
+  if (name === null) return;
+  await dataSiloOf(deps).admin.run(dropCatalog(name));
+  if (deps.iceberg === undefined) {
+    // The cell no longer names its catalog service: the engine's side is gone; Polaris's is left, and logged.
+    deps.logger.failure(`the organisation's Iceberg catalog ${name} could not be removed from Polaris: the cell names no Iceberg catalog`,
+      new Error('no Iceberg catalog configured'), { event: 'data_silo.iceberg_catalog_left', organisationId: project.organisationId });
+  } else {
+    await deps.iceberg.polaris.removeOrganisationCatalog(name);
+  }
+  await inTransaction(deps.databases.pool('control'), ctx.request, (db) => warehouseProjectRepo.update(db, project.id, { icebergCatalog: null }));
 }
