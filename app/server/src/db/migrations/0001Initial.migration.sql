@@ -22432,6 +22432,53 @@ grant select, insert, update on siloes.data_silo_engine_users to silo_app;
 grant select on siloes.data_silo_engine_users to silo_report;
 
 -- ===========================================================================
+-- siloes.data_silo_tool_credentials
+-- ===========================================================================
+
+-- What a person's own tools sign in to the Data Silo with, through Silo's proxy (ENG-693; Tommy, 22 December 2026,
+-- D-19 2A): a name that carries the organisation's prefix, and a secret shown once and kept only as its SHA-256. Each is
+-- the person's own, labelled, ends on a date, and can be revoked; it signs in only while they are an active member. The
+-- engine's own user and password are never given out: the proxy runs each statement as the person, as the page does.
+create table siloes.data_silo_tool_credentials (
+  id               uuid primary key,
+  organisation_id  uuid not null references iam.organisations (id),
+  membership_id    uuid not null,
+  -- The organisation's prefix, a dot, and ten random letters and digits: unique in the cell.
+  username         text not null check (username ~ '^[a-z][a-z0-9_]{0,40}[.][a-z0-9]{10}$'),
+  secret_sha256    text not null check (secret_sha256 ~ '^[0-9a-f]{64}$'),
+  label            text not null check (length(btrim(label)) between 1 and 80),
+  created_at       timestamptz not null default now(),
+  expires_at       timestamptz not null,
+  last_used_at     timestamptz,
+  revoked_at       timestamptz,
+  unique (organisation_id, id),
+  constraint data_silo_tool_credentials_membership_fkey
+    foreign key (organisation_id, membership_id) references iam.memberships (organisation_id, id),
+  check (expires_at > created_at)
+);
+comment on table siloes.data_silo_tool_credentials is
+  'Each person''s own sign-ins for their tools to the Data Silo through Silo''s proxy, the secret kept only as its SHA-256 (ENG-693, D-19 2A).';
+create unique index data_silo_tool_credentials_username on siloes.data_silo_tool_credentials (username);
+create index data_silo_tool_credentials_member on siloes.data_silo_tool_credentials (organisation_id, membership_id, created_at desc);
+select platform.enable_tenant_rls('siloes.data_silo_tool_credentials');
+create trigger data_silo_tool_credentials_frozen before update on siloes.data_silo_tool_credentials
+  for each row execute function platform.freeze_columns('id', 'organisation_id', 'membership_id', 'username', 'secret_sha256', 'label', 'created_at', 'expires_at');
+
+grant select, insert, update, delete on siloes.data_silo_tool_credentials to silo_app;
+
+-- A sign-in through the proxy, before any organisation is known: the credential by its name, across organisations.
+create function siloes.find_data_silo_tool_credential(p_username text)
+  returns table (id uuid, organisation_id uuid, membership_id uuid, secret_sha256 text, expires_at timestamptz, revoked_at timestamptz)
+language sql stable security definer
+set search_path = pg_catalog, pg_temp
+as $$
+  select c.id, c.organisation_id, c.membership_id, c.secret_sha256, c.expires_at, c.revoked_at
+    from siloes.data_silo_tool_credentials c where c.username = p_username
+$$;
+revoke all on function siloes.find_data_silo_tool_credential(text) from public;
+grant execute on function siloes.find_data_silo_tool_credential(text) to silo_app;
+
+-- ===========================================================================
 -- siloes.data_silo_statements
 -- ===========================================================================
 
@@ -22447,6 +22494,8 @@ create table siloes.data_silo_statements (
   background_job_id uuid,
   -- ENG-689 (D-9): the Cron run that ran it, as its owner; null for a statement a person ran on the page.
   automation_run_id uuid,
+  -- ENG-693 (D-19 2A): the credential the person's own tool ran it through, from Silo's proxy; null from the page or a Cron.
+  tool_credential_id uuid,
   -- The engine's connection while it runs, for cancelling.
   engine_connection_id bigint,
   rows_returned    integer check (rows_returned is null or rows_returned >= 0),
@@ -22466,6 +22515,9 @@ create table siloes.data_silo_statements (
     foreign key (organisation_id, database_id) references siloes.data_silo_databases (organisation_id, id),
   constraint data_silo_statements_job_fkey
     foreign key (organisation_id, background_job_id) references platform.background_jobs (organisation_id, id),
+  constraint data_silo_statements_tool_credential_fkey
+    foreign key (organisation_id, tool_credential_id) references siloes.data_silo_tool_credentials (organisation_id, id),
+  check (tool_credential_id is null or (background_job_id is null and automation_run_id is null)),
   check ((status in ('succeeded', 'failed', 'cancelled')) = (finished_at is not null)),
   check ((status = 'failed') = (failure_code is not null))
 );
@@ -22476,10 +22528,12 @@ create index data_silo_statements_database on siloes.data_silo_statements (organ
   where database_id is not null;
 create index data_silo_statements_job on siloes.data_silo_statements (organisation_id, background_job_id)
   where background_job_id is not null;
+create index data_silo_statements_tool_credential on siloes.data_silo_statements (organisation_id, tool_credential_id)
+  where tool_credential_id is not null;
 create index data_silo_statements_age on siloes.data_silo_statements (queued_at);
 select platform.enable_tenant_rls('siloes.data_silo_statements');
 create trigger data_silo_statements_frozen before update on siloes.data_silo_statements
-  for each row execute function platform.freeze_columns('id', 'organisation_id', 'membership_id', 'database_id', 'sql_text', 'queued_at');
+  for each row execute function platform.freeze_columns('id', 'organisation_id', 'membership_id', 'database_id', 'sql_text', 'queued_at', 'tool_credential_id');
 
 grant select, insert, update, delete on siloes.data_silo_statements to silo_app;
 

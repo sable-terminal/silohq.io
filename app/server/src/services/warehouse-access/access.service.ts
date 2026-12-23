@@ -50,6 +50,8 @@ export interface AccessDeps {
   /** ENG-690: the cell's Iceberg catalog (Apache Polaris); undefined where the cell has none. */
   iceberg?: IcebergDeps | undefined;
   filesBucket: string | undefined;
+  /** ENG-693 (D-19 2A): where people's own tools connect, through Silo's proxy; undefined where this Silo has none. */
+  tools?: { address: string } | undefined;
 }
 
 type Context = Pick<HandlerContext, 'request' | 'correlationId' | 'caller'>;

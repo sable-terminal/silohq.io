@@ -190,6 +190,7 @@ export const ROUTES = {
   createDataSiloDatabase: { method: 'POST', path: '/api/v1/data-silo/databases', keyed: true, session: 'complete', access: { permission: 'data_silo.manage' }, writes: true },
   createDataSiloFunction: { method: 'POST', path: '/api/v1/data-silo/databases/:databaseId/functions', keyed: false, session: 'complete', access: 'service', writes: true },
   createDataSiloStream: { method: 'POST', path: '/api/v1/data-silo/streams', keyed: true, session: 'complete', access: 'service', writes: true, timeoutMs: 120000 },
+  createDataSiloToolCredential: { method: 'POST', path: '/api/v1/data-silo/tool-credentials', keyed: false, session: 'complete', access: 'service', writes: true },
   createFieldPolicy: { method: 'POST', path: '/api/v1/governance/field-policies', keyed: false, session: 'complete', access: { permission: 'marking.manage' }, writes: true },
   createFolder: { method: 'POST', path: '/api/v1/folders', keyed: false, session: 'complete', access: 'own', writes: true },
   createFunctionEval: { method: 'POST', path: '/api/v1/function-evals', keyed: true, session: 'complete', access: { permission: 'ontology.branch' }, writes: true },
@@ -442,6 +443,7 @@ export const ROUTES = {
   listDataSiloShares: { method: 'GET', path: '/api/v1/data-silo/shares', keyed: false, session: 'complete', access: 'service', writes: false },
   listDataSiloStatements: { method: 'GET', path: '/api/v1/data-silo/statements', keyed: false, session: 'complete', access: 'own', writes: false },
   listDataSiloStreams: { method: 'GET', path: '/api/v1/data-silo/streams', keyed: false, session: 'complete', access: 'service', writes: false },
+  listDataSiloToolCredentials: { method: 'GET', path: '/api/v1/data-silo/tool-credentials', keyed: false, session: 'complete', access: 'service', writes: false },
   listDeclassifications: { method: 'GET', path: '/api/v1/governance/declassifications', keyed: false, session: 'complete', access: 'service', writes: false },
   listDeclassifiers: { method: 'GET', path: '/api/v1/governance/declassifiers', keyed: false, session: 'complete', access: { permission: 'clearance.grant' }, writes: false },
   listDomains: { method: 'GET', path: '/api/v1/domains', keyed: false, session: 'complete', access: { permission: 'org.sso.manage' }, writes: false },
@@ -874,6 +876,7 @@ export const ROUTES = {
   revokeConnectionGrant: { method: 'POST', path: '/api/v1/governance/connection-grants/:grantId/revoke', keyed: false, session: 'complete', access: 'service', writes: true },
   revokeCronShare: { method: 'POST', path: '/api/v1/crons/:cronId/shares/:shareId/revoke', keyed: false, session: 'complete', access: 'own', writes: true },
   revokeDataSiloAccess: { method: 'POST', path: '/api/v1/data-silo/databases/:databaseId/access/:accessId/revoke', keyed: false, session: 'complete', access: { permission: 'data_silo.manage' }, writes: true },
+  revokeDataSiloToolCredential: { method: 'POST', path: '/api/v1/data-silo/tool-credentials/:credentialId/revoke', keyed: false, session: 'complete', access: 'service', writes: true },
   revokeDeclassifier: { method: 'POST', path: '/api/v1/governance/declassifiers/:declassifierId/revoke', keyed: false, session: 'complete', access: { permission: 'clearance.grant' }, writes: true },
   revokeFieldAuthority: { method: 'POST', path: '/api/v1/resolution/authorities/:authorityId/revoke', keyed: false, session: 'complete', access: { permission: 'authority.declare' }, writes: true },
   revokeFileShare: { method: 'POST', path: '/api/v1/files/:fileId/shares/:shareId/revoke', keyed: false, session: 'complete', access: 'own', writes: true },
@@ -1256,6 +1259,7 @@ export interface Routes {
   createDataSiloDatabase: typeof m11.createDataSiloDatabaseRoute;
   createDataSiloFunction: typeof m11.createDataSiloFunctionRoute;
   createDataSiloStream: typeof m11.createDataSiloStreamRoute;
+  createDataSiloToolCredential: typeof m11.createDataSiloToolCredentialRoute;
   createFieldPolicy: typeof m3.createFieldPolicy;
   createFolder: typeof m14.createFolder;
   createFunctionEval: typeof m40.createFunctionEval;
@@ -1508,6 +1512,7 @@ export interface Routes {
   listDataSiloShares: typeof m11.listDataSiloSharesRoute;
   listDataSiloStatements: typeof m11.listDataSiloStatementsRoute;
   listDataSiloStreams: typeof m11.listDataSiloStreamsRoute;
+  listDataSiloToolCredentials: typeof m11.listDataSiloToolCredentialsRoute;
   listDeclassifications: typeof m15.listDeclassifications;
   listDeclassifiers: typeof m3.listDeclassifiers;
   listDomains: typeof m33.listOrganisationDomains;
@@ -1940,6 +1945,7 @@ export interface Routes {
   revokeConnectionGrant: typeof m15.revokeConnectionGrant;
   revokeCronShare: typeof m26.revokeCronShare;
   revokeDataSiloAccess: typeof m11.revokeDataSiloAccessRoute;
+  revokeDataSiloToolCredential: typeof m11.revokeDataSiloToolCredentialRoute;
   revokeDeclassifier: typeof m3.revokeDeclassifier;
   revokeFieldAuthority: typeof m25.revokeFieldAuthority;
   revokeFileShare: typeof m14.revokeFileShare;

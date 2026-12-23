@@ -36,6 +36,7 @@ import { Functions } from './dataSiloFunctions.view.tsx';
 import { LoadButton, Loads } from './dataSiloLoad.view.tsx';
 import { StreamButton, Streams } from './dataSiloStream.view.tsx';
 import { AcceptShareButton, ShareDatabaseDialog, Shares } from './dataSiloShare.view.tsx';
+import { Tools } from './dataSiloTools.view.tsx';
 import styles from './siloes.view.module.css';
 
 type Overview = Output<'readDataSilo'>;
@@ -124,6 +125,7 @@ function Available({ overview }: { overview: Overview }) {
           <p className={styles.muted}>A view for each object type, its changes (<span className={styles.mono}>…__history</span>) and its links. They are your own, and brought up to date before each statement you run, so a change to what you may see takes effect at once.</p>
         </Section>
       ) : null}
+      {overview.canQuery ? <Tools address={overview.toolsAddress} /> : null}
       {overview.canQuery ? <History onOpen={(s) => { setOpened({ sql: s.sql, statementId: s.id }); if (s.databaseId !== null) choose(s.databaseId); }} /> : null}
       {overview.canQuery ? <Loads /> : null}
       {overview.canQuery ? <Streams names={new Map(overview.databases.map((db) => [db.id, db.name]))} /> : null}
@@ -403,7 +405,7 @@ function History({ onOpen }: { onOpen: (s: Statement) => void }) {
           <DataTable label="Your recent statements" dense rows={d.statements} rowKey={(s) => s.id} columns={[
             { id: 'when', header: 'When', width: 'sm', cell: (s) => <Time value={s.queuedAt} /> },
             { id: 'sql', header: 'Statement', primary: true, cell: (s) => (
-              <span className={styles.rowEnd}><span className={styles.mono}>{s.sql.trim().split('\n')[0]!.slice(0, 120)}</span>{s.automationRunId !== null ? <Badge>Run by a Cron</Badge> : null}</span>
+              <span className={styles.rowEnd}><span className={styles.mono}>{s.sql.trim().split('\n')[0]!.slice(0, 120)}</span>{s.automationRunId !== null ? <Badge>Run by a Cron</Badge> : null}{s.toolCredentialId !== null ? <Badge>From a tool</Badge> : null}</span>
             ) },
             { id: 'state', header: 'State', cell: (s) => <Badge tone={STATE[s.status].tone}>{STATE[s.status].label}</Badge> },
             { id: 'rows', header: 'Rows', align: 'end', cell: (s) => formatNumber(s.rowsReturned ?? s.rowsAffected ?? 0) },

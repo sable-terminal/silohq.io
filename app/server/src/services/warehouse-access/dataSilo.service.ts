@@ -102,7 +102,8 @@ export const databaseView = (d: DataSiloDatabase, myAccess: DataSiloAccessLevel 
 export const statementView = (s: DataSiloStatement): DataSiloStatementView => ({
   id: s.id, databaseId: s.databaseId, sql: s.sqlText, status: s.status as DataSiloStatementView['status'], jobId: s.backgroundJobId,
   rowsReturned: s.rowsReturned, rowsAffected: s.rowsAffected === null ? null : Number(s.rowsAffected), truncated: s.truncated,
-  failureCode: s.failureCode, failureMessage: s.failureMessage, automationRunId: s.automationRunId, queuedAt: s.queuedAt, startedAt: s.startedAt, finishedAt: s.finishedAt,
+  failureCode: s.failureCode, failureMessage: s.failureMessage, automationRunId: s.automationRunId, toolCredentialId: s.toolCredentialId,
+  queuedAt: s.queuedAt, startedAt: s.startedAt, finishedAt: s.finishedAt,
 });
 
 // ----------------------------------------------------------------------------- who may
@@ -173,6 +174,8 @@ export async function readDataSilo(deps: AccessDeps, ctx: Context): Promise<Data
       canManage, canQuery: reason === null && (canManage || mine.size > 0 || warehouseInSql(project!)), canShare: reason === null && canShare,
       iceberg: deps.iceberg !== undefined, databases,
       warehouseViews: reason === null && warehouseInSql(project!) && organisation !== undefined ? policyViewDatabaseOf(prefixOf(organisation.slug), membershipId) : null,
+      // ENG-693 (D-19 2A): where their tools connect, where this Silo has the proxy and the Data Silo is theirs to use.
+      toolsAddress: reason === null ? deps.tools?.address ?? null : null,
     };
   }, { readOnly: true });
 }
@@ -646,7 +649,32 @@ async function runJob(deps: AccessDeps, run: JobRun) {
  * a Cron's run as its owner. Checked again first: the Data Silo there, its database live, compute left, one statement.
  */
 export async function runStatementNow(deps: AccessDeps, ctx: Pick<HandlerContext, 'request' | 'correlationId'>, statementId: string,
-  run: { signal: AbortSignal; stage(stage: string): Promise<void> }) {
+  run: { signal: AbortSignal; stage(stage: string): Promise<void> }): Promise<{ statementId: string }> {
+  await executeStatement(deps, ctx, statementId, run);
+  return { statementId };
+}
+
+/** How a statement's run differs by where it came from (ENG-693): the page and a Cron keep its result for a day; a tool takes it. */
+export interface StatementHow {
+  /** The result kept for the page (the default); a tool's goes straight back to it. */
+  keepResult?: boolean;
+  maxRows?: number;
+  maxBytes?: number;
+  /** The database named by its engine name, where the statement names none of the organisation's own (a tool's USE). */
+  defaultDatabase?: string | undefined;
+  /** More rows than are read is a failure, not a shortened result (a tool cannot be told its result was cut). */
+  refuseTruncated?: boolean;
+}
+
+export type StatementEnd = Finish;
+
+/**
+ * The statement run, with every check the page's statements have, its end recorded and its compute counted; its end and
+ * what the engine gave, for whoever asked (ENG-693: the proxy sends it on to the person's tool).
+ */
+export async function executeStatement(deps: AccessDeps, ctx: Pick<HandlerContext, 'request' | 'correlationId'>, statementId: string,
+  run: { signal: AbortSignal; stage(stage: string): Promise<void> }, how: StatementHow = {})
+  : Promise<{ end: Finish | undefined; outcome: AuthoredOutcome | undefined }> {
   const pool = deps.databases.pool('control');
   const loaded = await inTransaction(pool, ctx.request, async (db) => {
     const statement = await dataSiloStatementRepo.findById(db, statementId);
@@ -661,8 +689,13 @@ export async function runStatementNow(deps: AccessDeps, ctx: Pick<HandlerContext
   }, { readOnly: true });
   const { statement, project, database, computeLeft } = loaded;
   // Run once: a job taken up again after its worker was lost finds its statement ended.
-  if (statement === undefined || statement.status !== 'queued') return { statementId };
-  const fail = (code: string, message: string) => finish(deps, ctx, statement, { status: 'failed', failureCode: code, failureMessage: message }, undefined);
+  if (statement === undefined || statement.status !== 'queued') return { end: undefined, outcome: undefined };
+  const fail = async (code: string, message: string) => {
+    const end: Finish = { status: 'failed', failureCode: code, failureMessage: message };
+    await finish(deps, ctx, statement, end, undefined);
+    return { end, outcome: undefined };
+  };
+  const named = database?.engineName ?? how.defaultDatabase;
   if (availability(deps, project) !== null) return fail('data_silo.unavailable', 'The organisation has no Data Silo to run this in.');
   if (database !== undefined && database.status !== 'active') return fail('data_silo.database_dropped', 'That database has been dropped.');
   if (computeLeft !== undefined) return fail('data_silo.compute_used', computeLeft);
@@ -687,7 +720,7 @@ export async function runStatementNow(deps: AccessDeps, ctx: Pick<HandlerContext
   // on 4.2.0, 22 December 2026), and a statement scanning any of the engine's own tables refused.
   if (POINT_IN_TIME.test(statement.sqlText)) {
     const plan = await dataSiloOf(deps).runAuthored({
-      user, password: dataSiloOf(deps).passwordOf(user), ...(database === undefined ? {} : { database: database.engineName }),
+      user, password: dataSiloOf(deps).passwordOf(user), ...(named === undefined ? {} : { database: named }),
       session: sessionLimits({ rows: 10_000, timeoutSeconds: 60 }), connectionId: connectionIdStatement(),
       text: `explain analyzed plan ${statement.sqlText}`, maxRows: 10_000, maxBytes: 4 * 1024 * 1024,
     });
@@ -712,11 +745,12 @@ export async function runStatementNow(deps: AccessDeps, ctx: Pick<HandlerContext
   run.signal.addEventListener('abort', onAbort, { once: true });
   let outcome: AuthoredOutcome;
   try {
+    const maxRows = how.maxRows ?? RESULT_ROWS;
     outcome = await engine.runAuthored({
-      user, password: engine.passwordOf(user), ...(database === undefined ? {} : { database: database.engineName }),
-      session: sessionLimits({ rows: RESULT_ROWS + 1, timeoutSeconds: deps.config.dataSiloStatementTimeoutSeconds }),
+      user, password: engine.passwordOf(user), ...(named === undefined ? {} : { database: named }),
+      session: sessionLimits({ rows: maxRows + 1, timeoutSeconds: deps.config.dataSiloStatementTimeoutSeconds }),
       connectionId: connectionIdStatement(),
-      text: statement.sqlText, maxRows: RESULT_ROWS, maxBytes: RESULT_BYTES,
+      text: statement.sqlText, maxRows, maxBytes: how.maxBytes ?? RESULT_BYTES,
       async onConnection(id) {
         connectionId = id;
         await inTransaction(pool, ctx.request, (db) => dataSiloStatementRepo.update(db, statementId, { engineConnectionId: String(id) }));
@@ -728,6 +762,13 @@ export async function runStatementNow(deps: AccessDeps, ctx: Pick<HandlerContext
   }
   if (run.signal.aborted && !outcome.ok) outcome = { ok: false, reason: 'cancelled', engineMessage: null };
   let end = outcomeOf(outcome, deps.config.dataSiloStatementTimeoutSeconds);
+  // ENG-693: a tool is given all of a result or none of it.
+  if (how.refuseTruncated === true && outcome.ok && outcome.truncated) {
+    end = {
+      status: 'failed', failureCode: 'data_silo.sql.result_too_large',
+      failureMessage: `The result is larger than a tool may be sent at once (${(how.maxRows ?? RESULT_ROWS).toLocaleString('en-GB')} rows or ${Math.round((how.maxBytes ?? RESULT_BYTES) / (1024 * 1024))} MB): add a LIMIT or aggregate it, or export the table from the Data Silo page.`,
+    };
+  }
   // ENG-694: PIVOT and UNPIVOT are not the engine's: said so, with what to write instead.
   if (end.status === 'failed' && end.failureCode === 'data_silo.sql.syntax' && /\b(?:un)?pivot\b/i.test(statement.sqlText)) {
     end = { status: 'failed', failureCode: 'data_silo.sql.pivot', failureMessage: 'PIVOT and UNPIVOT are not available: write a pivot as sum(case when … then … end) for each value, and an unpivot as a union of selects.' };
@@ -741,13 +782,16 @@ export async function runStatementNow(deps: AccessDeps, ctx: Pick<HandlerContext
     await holdRefreshesToOrganisation(deps, writable, groupOfProject(project!));
     if (removed !== undefined) {
       const what = removed === 'materialized_view' ? 'materialised view' : 'view';
-      return finish(deps, ctx, statement, {
+      const removedEnd: Finish = {
         status: 'failed', failureCode: 'data_silo.sql.view_other_database',
         failureMessage: `The ${what} read a database you may not read, so it was removed: a view here may read another of your organisation's databases only where you may read it.`,
-      }, undefined);
+      };
+      await finish(deps, ctx, statement, removedEnd, undefined);
+      return { end: removedEnd, outcome: undefined };
     }
   }
-  return finish(deps, ctx, statement, end, outcome);
+  await finish(deps, ctx, statement, end, how.keepResult === false ? undefined : outcome);
+  return { end, outcome };
 }
 
 /** ENG-693 (D-19): the Warehouse is read in SQL through per-person views where it is kept, active, in the Data Silo. */

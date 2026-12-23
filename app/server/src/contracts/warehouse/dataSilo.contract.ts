@@ -83,6 +83,11 @@ export const dataSiloOverview = z.object({
    * engine; made, and made current, before each of their statements. Null where the Warehouse is not in the Data Silo.
    */
   warehouseViews: z.string().nullable(),
+  /**
+   * ENG-693 (D-19 2A): where people's own tools connect to the Data Silo, through Silo's proxy, as host:port; null where this
+   * Silo offers no proxy.
+   */
+  toolsAddress: z.string().nullable(),
   /** Every active database for a manager; for anyone else, those they have access to. */
   databases: z.array(dataSiloDatabaseView),
 });
@@ -148,6 +153,8 @@ export const dataSiloStatementView = z.object({
   failureMessage: z.string().nullable(),
   /** Run by a Cron as its owner (scheduled SQL, ENG-689); null for one the person ran on the page. */
   automationRunId: z.uuid().nullable(),
+  /** ENG-693 (D-19 2A): run from the person's own tool, through the sign-in made for it; null from the page or a Cron. */
+  toolCredentialId: z.uuid().nullable(),
   queuedAt: instant,
   startedAt: instant.nullable(),
   finishedAt: instant.nullable(),
@@ -826,4 +833,51 @@ export const reportDataSiloCronStatement = defineContract({
   params: z.strictObject({ statementId: z.uuid() }),
   body: z.strictObject({ automationRunId: z.uuid(), name: z.string().trim().min(1).max(200), folderId: z.uuid().optional() }),
   response: z.object({ fileId: z.uuid(), rows: z.int() }),
+});
+
+// ----------------------------------------------------------------------------- the person's own tools (ENG-693)
+
+/**
+ * A sign-in for a person's own tools (ENG-693; Tommy, 22 December 2026, D-19 2A): their BI tool, a notebook, the mysql
+ * client, any MySQL driver, reaching the Data Silo through Silo's proxy, never the engine. Its user name carries the
+ * organisation's prefix; its password is shown once, when it is made, and kept only as a hash. Each statement a tool runs
+ * is the person's, checked as the page checks theirs, and listed with them.
+ */
+export const TOOL_CREDENTIAL_DAYS = [30, 90, 365] as const;
+export const dataSiloToolCredentialView = z.object({
+  id: z.uuid(),
+  label: z.string(),
+  username: z.string(),
+  status: z.enum(['active', 'expired', 'revoked']),
+  createdAt: instant,
+  expiresAt: instant,
+  lastUsedAt: instant.nullable(),
+  revokedAt: instant.nullable(),
+});
+export type DataSiloToolCredentialView = z.infer<typeof dataSiloToolCredentialView>;
+
+export const createDataSiloToolCredential = defineContract({
+  service: 'warehouse-access', name: 'createDataSiloToolCredential', method: 'POST', path: '/v1/data-silo/tool-credentials',
+  callers: ['gateway'], context: 'organisation', idempotency: 'none',
+  body: z.strictObject({
+    label: z.string().trim().min(1).max(80),
+    /** How long it signs in for: TOOL_CREDENTIAL_DAYS. */
+    days: z.union([z.literal(30), z.literal(90), z.literal(365)]),
+  }),
+  /** The password is given here once: Silo keeps only its hash. */
+  response: z.object({ credential: dataSiloToolCredentialView, password: z.string(), address: z.string() }),
+  status: 201,
+});
+
+export const listDataSiloToolCredentials = defineContract({
+  service: 'warehouse-access', name: 'listDataSiloToolCredentials', method: 'GET', path: '/v1/data-silo/tool-credentials',
+  callers: ['gateway'], context: 'organisation', idempotency: 'none',
+  response: z.object({ credentials: z.array(dataSiloToolCredentialView), address: z.string().nullable() }),
+});
+
+export const revokeDataSiloToolCredential = defineContract({
+  service: 'warehouse-access', name: 'revokeDataSiloToolCredential', method: 'POST', path: '/v1/data-silo/tool-credentials/:credentialId/revoke',
+  callers: ['gateway'], context: 'organisation', idempotency: 'none',
+  params: z.strictObject({ credentialId: z.uuid() }),
+  response: dataSiloToolCredentialView,
 });

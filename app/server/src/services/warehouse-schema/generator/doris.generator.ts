@@ -669,6 +669,14 @@ export function killQuery(queryId: string): DorisStatement {
   return statement(sql`kill query ${literal(queryId)}`);
 }
 
+/**
+ * The engine's own session settings a MySQL driver asks for as it connects (ENG-693): Silo's proxy answers drivers with
+ * these, so a tool reads times and names as the engine gives them.
+ */
+export function engineSessionSettings(): DorisStatement {
+  return statement(sql`select @@time_zone as time_zone, @@system_time_zone as system_time_zone, @@sql_mode as sql_mode, @@lower_case_table_names as lower_case_table_names, @@max_allowed_packet as max_allowed_packet, @@transaction_isolation as transaction_isolation`);
+}
+
 /** The connection's own id, so a statement on it can be stopped. */
 export function connectionIdStatement(): DorisStatement {
   return statement(sql`select connection_id()`);

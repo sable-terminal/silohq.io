@@ -53,6 +53,8 @@ export const WAREHOUSE_EVENTS = [
   'data_silo_stream_created', 'data_silo_stream_paused', 'data_silo_stream_resumed', 'data_silo_stream_stopped',
   // ENG-691 (D-18): a share between organisations offered, accepted and ended, recorded on both sides.
   'data_silo_share_offered', 'data_silo_share_accepted', 'data_silo_share_ended',
+  // ENG-693 (D-19 2A): a person's sign-in for their own tools made, and revoked; a tool signing in through the proxy.
+  'data_silo_tool_credential_made', 'data_silo_tool_credential_revoked', 'data_silo_tool_signed_in',
   // The Action ledger (48.4)
   'ledger_enabled', 'ledger_disabled', 'ledger_row_written', 'ledger_purged',
 ] as const;

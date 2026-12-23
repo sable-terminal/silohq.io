@@ -7,6 +7,7 @@ import type {
   createDataSiloFunction, removeDataSiloFunction, checkDataSiloCronStatement, runDataSiloCronStatement, readDataSiloCronStatement, reportDataSiloCronStatement,
   previewDataSiloStream, createDataSiloStream, listDataSiloStreams, readDataSiloStream, pauseDataSiloStream, resumeDataSiloStream, stopDataSiloStream,
   offerDataSiloShare, listDataSiloShares, withdrawDataSiloShare, readDataSiloShareOffer, acceptDataSiloShare,
+  createDataSiloToolCredential, listDataSiloToolCredentials, revokeDataSiloToolCredential,
 } from '../../contracts/warehouse/dataSilo.contract.ts';
 import type { RouteHandlers } from '../../infra/http.infra.ts';
 import type { AccessDeps } from '../../services/warehouse-access/access.service.ts';
@@ -17,6 +18,7 @@ import * as groups from '../../services/warehouse-access/dataSiloGroups.service.
 import * as functions from '../../services/warehouse-access/dataSiloFunctions.service.ts';
 import * as cron from '../../services/warehouse-access/dataSiloCron.service.ts';
 import * as streams from '../../services/warehouse-access/dataSiloStream.service.ts';
+import * as tools from '../../services/warehouse-access/dataSiloTools.service.ts';
 import * as shares from '../../services/warehouse-access/dataSiloShare.service.ts';
 
 export function dataSiloController(deps: AccessDeps): {
@@ -54,6 +56,9 @@ export function dataSiloController(deps: AccessDeps): {
   withdrawDataSiloShare: RouteHandlers<typeof withdrawDataSiloShare>;
   readDataSiloShareOffer: RouteHandlers<typeof readDataSiloShareOffer>;
   acceptDataSiloShare: RouteHandlers<typeof acceptDataSiloShare>;
+  createDataSiloToolCredential: RouteHandlers<typeof createDataSiloToolCredential>;
+  listDataSiloToolCredentials: RouteHandlers<typeof listDataSiloToolCredentials>;
+  revokeDataSiloToolCredential: RouteHandlers<typeof revokeDataSiloToolCredential>;
   removeDataSiloFunction: RouteHandlers<typeof removeDataSiloFunction>;
   checkDataSiloCronStatement: RouteHandlers<typeof checkDataSiloCronStatement>;
   runDataSiloCronStatement: RouteHandlers<typeof runDataSiloCronStatement>;
@@ -126,6 +131,10 @@ export function dataSiloController(deps: AccessDeps): {
     pauseDataSiloStream: { handle: (input, ctx) => streams.pauseStream(deps, ctx, input.params.streamId) },
     resumeDataSiloStream: { handle: (input, ctx) => streams.resumeStream(deps, ctx, input.params.streamId, input.body) },
     stopDataSiloStream: { handle: (input, ctx) => streams.stopStream(deps, ctx, input.params.streamId) },
+    // ENG-693 (D-19 2A): a person's own sign-ins for their tools, through Silo's proxy.
+    createDataSiloToolCredential: { handle: (input, ctx) => tools.createToolCredential(deps, ctx, input.body) },
+    listDataSiloToolCredentials: { handle: (_input, ctx) => tools.listToolCredentials(deps, ctx) },
+    revokeDataSiloToolCredential: { handle: (input, ctx) => tools.revokeToolCredential(deps, ctx, input.params.credentialId) },
     // ENG-691 (D-18): sharing between organisations in the cell, both sides approving.
     offerDataSiloShare: { handle: (input, ctx) => shares.offerShare(deps, ctx, input.body) },
     listDataSiloShares: { handle: (input, ctx) => shares.listShares(deps, ctx, input.query.limit) },

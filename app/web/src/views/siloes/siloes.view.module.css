@@ -22,3 +22,21 @@
 /* The Data Silo's SQL page (ENG-687): the statement in the monospace face, results that scroll within their space. */
 .sqlEditor textarea { font-family: var(--font-mono); font-size: var(--text-sm); line-height: 1.5; tab-size: 2; }
 .resultGrid { max-height: 480px; overflow: auto; border: 1px solid var(--border); border-radius: var(--radius); }
+
+/* What to put in a tool (ENG-693): the labels in one column, every value lined up beside them, a copy button after. */
+.settings {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr) max-content;
+  gap: 10px 16px;
+  align-items: center;
+  margin: 0;
+}
+
+.settings dt {
+  color: var(--text-muted);
+}
+
+.settings dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+}

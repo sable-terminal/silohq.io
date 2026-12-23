@@ -600,6 +600,11 @@ Every statement of these services comes from the same generator folder as the Wa
   - It is refused while the Warehouse holds any marked data, because BigQuery can't enforce Silo's markings. A live grant is ended by the system (reason `marked_data`) within `WAREHOUSE_ACCESS_CHECK_SECONDS` of a marking arriving.
   - Exit is either a hand-over (`silo.purge`) or a Parquet export (`silo.manage` or org-export). A hand-over ends the grants, removes Silo's writers, moves the project under the customer's organisation and disables the Silo. The export writes each table, with `schema.json` and `lineage.json`, into object-files.
   - Open point: after a hand-over the dataset is still encrypted with the organisation's Warehouse key in Silo's KMS project, until the customer re-keys it. The key is not destroyed.
+  - People's own tools (ENG-693, D-19 2A) reach the organisation's Data Silo through Silo's proxy, which speaks the MySQL protocol, never the engine. Details in `docs/siloDataSilo.doc.md`. This build's chosen limits:
+    - The proxy listens on `DATA_SILO_PROXY_PORT` (none without it). It requires TLS and proves itself with the cell's certificate (`DATA_SILO_PROXY_TLS_CERT_FILE`, `DATA_SILO_PROXY_TLS_KEY_FILE`, required in production with `DATA_SILO_PROXY_ADDRESS`); outside production it makes its own.
+    - A sign-in for a tool lasts 30, 90 or 365 days; a person holds at most ten usable ones. Ten failed sign-ins from one address in ten minutes, and it waits ten minutes.
+    - 200 connections at once and ten per person (`DATA_SILO_PROXY_MAX_CONNECTIONS`, `DATA_SILO_PROXY_MAX_PER_PERSON`); ten seconds to sign in; an hour idle; a statement of at most 1 MB.
+    - A result goes to the tool whole or not at all: at most 100,000 rows or 32 MB.
 
 ## Seats
 

@@ -232,12 +232,34 @@ export const acceptDataSiloShareRoute = definePublicRoute({
   call: (input) => ({ body: input.body }), reply: forward,
 });
 
+const TOOL_DECIDES = 'warehouse-access decides: a person who may run SQL in the Data Silo makes, lists and revokes sign-ins for their own '
+  + 'tools, their own only; each statement a tool runs is theirs, checked as the page checks theirs (ENG-693, D-19 2A)';
+
+export const createDataSiloToolCredentialRoute = definePublicRoute({
+  name: 'createDataSiloToolCredential', method: 'POST', path: '/data-silo/tool-credentials', session: 'complete', decidedByService: TOOL_DECIDES,
+  body: d.createDataSiloToolCredential.body, response: d.createDataSiloToolCredential.response, status: 201, forwards: d.createDataSiloToolCredential,
+  call: (input) => ({ body: input.body }), reply: forward,
+});
+
+export const listDataSiloToolCredentialsRoute = definePublicRoute({
+  name: 'listDataSiloToolCredentials', method: 'GET', path: '/data-silo/tool-credentials', session: 'complete', decidedByService: TOOL_DECIDES,
+  response: d.listDataSiloToolCredentials.response, forwards: d.listDataSiloToolCredentials,
+  call: () => ({}), reply: forward,
+});
+
+export const revokeDataSiloToolCredentialRoute = definePublicRoute({
+  name: 'revokeDataSiloToolCredential', method: 'POST', path: '/data-silo/tool-credentials/:credentialId/revoke', session: 'complete', decidedByService: TOOL_DECIDES,
+  params: d.revokeDataSiloToolCredential.params, response: d.revokeDataSiloToolCredential.response, forwards: d.revokeDataSiloToolCredential,
+  call: (input) => ({ params: input.params }), reply: forward,
+});
+
 export const DATA_SILO_ROUTES = [
   readDataSiloRoute, createDataSiloDatabaseRoute, readDataSiloDatabaseRoute, dropDataSiloDatabaseRoute, grantDataSiloAccessRoute, revokeDataSiloAccessRoute,
   runDataSiloStatementRoute, listDataSiloStatementsRoute, readDataSiloStatementRoute, cancelDataSiloStatementRoute,
   previewDataSiloLoadRoute, startDataSiloLoadRoute, listDataSiloLoadsRoute, readDataSiloLoadRoute, cancelDataSiloLoadRoute,
   startDataSiloExportRoute, listDataSiloExportsRoute, readDataSiloExportRoute, cancelDataSiloExportRoute, downloadDataSiloExportRoute,
   createDataSiloFunctionRoute, removeDataSiloFunctionRoute,
+  createDataSiloToolCredentialRoute, listDataSiloToolCredentialsRoute, revokeDataSiloToolCredentialRoute,
   previewDataSiloStreamRoute, createDataSiloStreamRoute, listDataSiloStreamsRoute, readDataSiloStreamRoute, pauseDataSiloStreamRoute,
   resumeDataSiloStreamRoute, stopDataSiloStreamRoute,
   offerDataSiloShareRoute, listDataSiloSharesRoute, withdrawDataSiloShareRoute, readDataSiloShareOfferRoute, acceptDataSiloShareRoute,

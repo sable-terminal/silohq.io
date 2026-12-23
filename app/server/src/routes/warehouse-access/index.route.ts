@@ -12,6 +12,7 @@ import {
   createDataSiloFunction, removeDataSiloFunction, checkDataSiloCronStatement, runDataSiloCronStatement, readDataSiloCronStatement, reportDataSiloCronStatement,
   previewDataSiloStream, createDataSiloStream, listDataSiloStreams, readDataSiloStream, pauseDataSiloStream, resumeDataSiloStream, stopDataSiloStream,
   offerDataSiloShare, listDataSiloShares, withdrawDataSiloShare, readDataSiloShareOffer, acceptDataSiloShare,
+  createDataSiloToolCredential, listDataSiloToolCredentials, revokeDataSiloToolCredential,
 } from '../../contracts/warehouse/dataSilo.contract.ts';
 import { accessController } from '../../controllers/warehouse-access/access.controller.ts';
 import { dataSiloController } from '../../controllers/warehouse-access/dataSilo.controller.ts';
@@ -30,14 +31,18 @@ import { markingsWorker } from '../../workers/warehouse-access/markings.worker.t
 import { statementsSweepWorker } from '../../workers/warehouse-access/statements.worker.ts';
 import { groupsWorker } from '../../workers/warehouse-access/groups.worker.ts';
 import { streamsWorker } from '../../workers/warehouse-access/streams.worker.ts';
+import { toolsProxyWorker } from '../../workers/warehouse-access/toolsProxy.worker.ts';
 
 /**
  * schedule: the marking check and the statements' housekeeping (off in tests that drive them). statements: the worker
  * that runs people's own SQL statements (ENG-687), on unless a test turns it off. streams: the worker that loads Kafka
- * topics' batches (ENG-688, D-1), on unless a test that drives it turns it off.
+ * topics' batches (ENG-688, D-1), on unless a test that drives it turns it off. toolsProxy (ENG-693, D-19 2A): the proxy for
+ * people's own tools, where the cell names its port (DATA_SILO_PROXY_PORT); a test gives its own address (port 0 for any)
+ * and is told the port it got, or turns it off.
  */
 export function createWarehouseAccessService(options: {
   bigQuery?: BigQueryAdapter; dataSilo?: DataSiloEngine; store?: ObjectStore; filesBucket?: string; schedule?: boolean; statements?: boolean; streams?: boolean;
+  toolsProxy?: false | { port: number; bind?: string; onListening?: (port: number) => void };
 } = {}) {
   return defineService({
     name: 'warehouse-access',
@@ -48,9 +53,15 @@ export function createWarehouseAccessService(options: {
       const storage = deps.config.objectStorage;
       const store = options.store ?? (storage?.filesBucket === undefined ? undefined : await createObjectStore(storage));
       const c0 = deps.config.dataSilo;
+      // ENG-693 (D-19 2A): where the proxy listens, and the address people are told; a test's port is known once it listens.
+      const proxy = options.toolsProxy === false || c0 === undefined ? undefined
+        : options.toolsProxy !== undefined ? { port: options.toolsProxy.port, bind: options.toolsProxy.bind ?? '127.0.0.1', address: undefined }
+          : c0.proxyPort === undefined ? undefined : { port: c0.proxyPort, bind: c0.proxyBind, address: c0.proxyAddress ?? `localhost:${c0.proxyPort}` };
+      const tools = proxy === undefined ? undefined : { address: proxy.address ?? `localhost:${proxy.port}` };
       const shared = {
         databases: deps.databases, services: deps.services, logger: deps.logger, bigQuery, dataSilo, config: deps.config.warehouse, store,
         filesBucket: options.filesBucket ?? storage?.filesBucket,
+        tools,
         // ENG-690 (D-10, D-23): the cell's Iceberg catalog, where it has one.
         iceberg: c0?.catalogUri === undefined || c0.catalogClientSecret === undefined ? undefined : {
           polaris: createPolarisAdapter({ uri: c0.catalogUri, realm: c0.catalogRealm, clientId: c0.catalogClientId, clientSecret: c0.catalogClientSecret }),
@@ -86,10 +97,19 @@ export function createWarehouseAccessService(options: {
           route(pauseDataSiloStream, d.pauseDataSiloStream), route(resumeDataSiloStream, d.resumeDataSiloStream), route(stopDataSiloStream, d.stopDataSiloStream),
           route(offerDataSiloShare, d.offerDataSiloShare), route(listDataSiloShares, d.listDataSiloShares), route(withdrawDataSiloShare, d.withdrawDataSiloShare),
           route(readDataSiloShareOffer, d.readDataSiloShareOffer), route(acceptDataSiloShare, d.acceptDataSiloShare),
+          route(createDataSiloToolCredential, d.createDataSiloToolCredential), route(listDataSiloToolCredentials, d.listDataSiloToolCredentials),
+          route(revokeDataSiloToolCredential, d.revokeDataSiloToolCredential),
         ],
         workers: [
           ...(options.schedule === false ? [] : [markingsWorker(shared), statementsSweepWorker(shared), groupsWorker(shared)]),
           ...(options.streams === false ? [] : [streamsWorker(shared)]),
+          ...(proxy === undefined || c0 === undefined || dataSilo === undefined ? [] : [toolsProxyWorker(shared, {
+            port: proxy.port, bind: proxy.bind, tls: c0.proxyTls, maxConnections: c0.proxyMaxConnections, maxPerPerson: c0.proxyMaxPerPerson,
+            onListening(port) {
+              if (tools !== undefined && proxy.address === undefined) tools.address = `localhost:${port}`;
+              if (options.toolsProxy !== false && options.toolsProxy !== undefined) options.toolsProxy.onListening?.(port);
+            },
+          })]),
           ...(options.statements === false ? [] : [jobWorker(shared, { service: 'warehouse-access', handlers: [statementJob(shared), loadJob(shared), exportJob(shared)] })]),
         ],
         close: async () => {

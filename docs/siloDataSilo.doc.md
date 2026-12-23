@@ -1230,8 +1230,7 @@ engine's own port opened only once network limits are proven (2B).
   may now run SQL, reaching only their views (and anything else they are given).
 - **Not yet:**
   - the Action ledger in a view (its rows carry markings each);
-  - the views listed with their tables on the page;
-  - customers' own tools (the proxy, 2A).
+  - the views listed with their tables on the page.
 - **Tests on the engine** (`dataSiloPolicyViews.test.ts`, 3 of 3):
   - each person reads their own views exactly, and another's are refused;
   - the Warehouse's table under a view is refused;
@@ -1239,6 +1238,67 @@ engine's own port opened only once network limits are proven (2B).
     history holds no changes of them;
   - a retired policy takes effect at the next statement;
   - a type whose marking the person does not hold is not there, until they are cleared.
+
+#### People's own tools through Silo's proxy, built 23 December 2026 (ENG-693, D-19 2A)
+
+Tommy decided (D-19) that customers' own tools connect through a Silo proxy, with the page's statement checks, never to
+the engine. Power BI, Tableau, Excel, notebooks and the mysql client all speak the MySQL protocol, so the proxy speaks it
+too.
+
+- **The proxy** (`infra/mysqlServer.infra.ts`, run by `workers/warehouse-access/toolsProxy.worker.ts`):
+  - listens where the cell says (`DATA_SILO_PROXY_PORT`); no port, no proxy, and the page says tools cannot connect;
+  - TLS is required: a client that does not ask for it is refused (error 3159) before it can send a password;
+  - it proves itself with the cell's certificate (`DATA_SILO_PROXY_TLS_CERT_FILE`, `DATA_SILO_PROXY_TLS_KEY_FILE`;
+    production requires them, and `DATA_SILO_PROXY_ADDRESS`); elsewhere it makes one for the machine at start;
+  - sign-in is `caching_sha2_password`'s full authentication, which over TLS sends the password itself; a client
+    starting with another method is switched to it;
+  - statements are the text protocol, one at a time. Server-side prepared statements are refused in words, so drivers
+    prepare them themselves (their usual setting). LOAD DATA LOCAL and several statements at once are never offered.
+- **Sign-ins for tools** (`siloes.data_silo_tool_credentials`), made by each person on the Data Silo page:
+  - a user name with the organisation's prefix (`acme.k3x9q2m7ab`) and a password shown once (`silo_sql_…`, 256 random
+    bits), kept only as its SHA-256;
+  - a label, 30, 90 or 365 days, revocable; at most ten of a person's at once;
+  - one signs in only while its person is an active member, the organisation active and its Data Silo available,
+    checked again before every statement;
+  - a wrong user name and a wrong password are refused alike, after the same wait; ten failures from one address in
+    ten minutes, and that address waits ten minutes.
+- **Each statement is the person's**, run by the page's own path (`executeStatement` in `dataSilo.service.ts`): one
+  statement, the kinds the page allows (ENG-696), the compute allowance (D-16), their own views of the Warehouse made
+  current (1A), the point-in-time check (D-12), views on their maker's rights (D-17), compute counted. It is listed
+  with their statements, marked "From a tool".
+- **Results** go straight back to the tool and are not kept: all of a result or none, at most 100,000 rows or 32 MB
+  (a tool cannot be told its result was cut). Errors use MySQL's numbers and states (1045 sign-in, 1049 database,
+  1064 syntax, 1146 not found, 1227 not allowed, 1235 not available, 3024 timeout), in Silo's words.
+- **Answered by the proxy itself**, not run:
+  - SET (`autocommit = 0` refused, as each statement is committed as it runs);
+  - BEGIN refused for the same reason; COMMIT and ROLLBACK, with nothing open;
+  - USE, to a database the person has access to, their views of the Warehouse, or information_schema;
+  - SHOW VARIABLES and SHOW WARNINGS;
+  - SELECTs of only system variables, `DATABASE()` and the like, and literals (`SELECT 1`). Variables carry the
+    engine's own time zone, SQL mode and case of names, read at start.
+- **Limits:** 200 connections at once, ten per person (`DATA_SILO_PROXY_MAX_CONNECTIONS`,
+  `DATA_SILO_PROXY_MAX_PER_PERSON`); ten seconds to sign in; an hour idle; a statement of at most 1 MB.
+- **Who may use it:** access to one of the organisation's databases, or the Warehouse read through their own views. The
+  page also lets `data_silo.manage` run SQL; a permission is decided in a person's session, which a tool has not, so a
+  manager is given access to a database as anyone is.
+- **The four deployments (ENG-702):** the proxy is part of the warehouse-access service wherever it runs. Each deployment
+  exposes its port its own way: a TCP load balancer passing it straight through (TLS ends at the proxy) on shared and
+  dedicated cloud, the private link on VPC-to-VPC, and the install's own network on site. The deployment files do not
+  yet open the port or mount the certificate: that is to do with ENG-702.
+- **Not yet:** server-side prepared statements (COM_STMT_PREPARE); results larger than 100,000 rows (an export
+  instead); the engine's own port (2B, once network limits are built and tested).
+- **Tests:**
+  - on the engine (`dataSiloTools.test.ts`, 4 of 4, with mysql2 as the tool):
+    - a sign-in made, its password shown once and kept as its hash, the person's own only;
+    - no sign-in without TLS; a wrong password and an unknown name refused alike;
+    - the person reads what they may, cannot write what they only read, cannot see the engine's machinery;
+    - one statement at a time; transactions refused in words; statements listed with theirs, results not kept;
+    - a revoked sign-in ends at the next statement and cannot sign in again;
+  - in the browser (`dataSilo.test.ts`): a sign-in made on the page, a tool reading through it, its statement marked
+    "From a tool", revoked from the page;
+  - the protocol against MySQL's own 8.0.44 command-line client: TLS 1.3; results, including non-English text and
+    nulls; errors with their numbers; a database at connect, and an unknown one refused; a wrong password; no TLS
+    refused; a client starting with `mysql_native_password` switched over.
 
 #### 13.8 The SQL surface, 22 December 2026 (ENG-694)
 
@@ -1728,7 +1788,7 @@ through the SQL page (ENG-687).
 | 20 | Data sharing | None | Sharing between organisations (grants on views; Iceberg read access), decision D-18 | tested 22 Dec (ENG-691, D-18): a database per share of views over the sharer's tables and chosen columns, both sides approving by a one-time code, read only, copies allowed, ended at once from either side, audited on both; same cell only |
 | 21 | Replication and failover | Cross-cluster replication | Recovery design and exercises | no |
 | 22 | Query history and profile | `__internal_schema.audit_log`; query profile | Shown in Silo, alongside Silo's own audit | tested 21 Dec (ENG-687): each person's own statements and results in Silo, an audit event per statement; the engine's query profile is not shown yet |
-| 23 | Drivers, SQL API | MySQL protocol (JDBC, ODBC, any MySQL driver), Arrow Flight SQL, HTTP | Direct access only under Silo's policy (WH-06), decision D-19 | probed 22 Dec (ENG-693): Arrow Flight configured, not published; MySQL-protocol TLS off; a person's engine user directly would bypass Silo's checks |
+| 23 | Drivers, SQL API | MySQL protocol (JDBC, ODBC, any MySQL driver), Arrow Flight SQL, HTTP | Direct access only under Silo's policy (WH-06), decision D-19 | built 23 Dec (ENG-693, D-19 2A): any MySQL driver through Silo's proxy, TLS required, each person's own sign-in, the page's checks on every statement; not yet server-side prepared statements, Arrow Flight or HTTP; the engine's own port stays closed (2B) |
 | 24 | Search optimisation, clustering | Inverted, bloom filter and n-gram indexes; partitions, buckets, cluster keys | Made on the SQL page | tested 22 Dec (ENG-694): full-text index with MATCH_ANY; bloom and n-gram probed |
 | 25 | Geospatial | ST_ functions (a smaller set) | Gaps listed | tested 22 Dec (ENG-694): distance, WKT, contains, intersects, area; no ST_BUFFER or ST_ASGEOJSON |
 | 26 | Unstructured data | Files through EMBED; Lance catalog | Silo's files service | no |

@@ -16,6 +16,7 @@ export interface DataSiloStatement {
   status: 'queued' | 'running' | 'succeeded' | 'failed' | 'cancelled';
   backgroundJobId: string | null;
   automationRunId: string | null;
+  toolCredentialId: string | null;
   engineConnectionId: string | null;
   rowsReturned: number | null;
   rowsAffected: string | null;
@@ -37,6 +38,7 @@ export interface NewDataSiloStatement {
   status?: 'queued' | 'running' | 'succeeded' | 'failed' | 'cancelled';
   backgroundJobId?: string | null;
   automationRunId?: string | null;
+  toolCredentialId?: string | null;
   engineConnectionId?: string | null;
   rowsReturned?: number | null;
   rowsAffected?: string | null;
@@ -76,6 +78,7 @@ export const dataSiloStatementTable: TableSpec<DataSiloStatement> = {
     status: '"status"',
     backgroundJobId: '"background_job_id"',
     automationRunId: '"automation_run_id"',
+    toolCredentialId: '"tool_credential_id"',
     engineConnectionId: '"engine_connection_id"',
     rowsReturned: '"rows_returned"',
     rowsAffected: '"rows_affected"',
@@ -96,6 +99,7 @@ export const dataSiloStatementTable: TableSpec<DataSiloStatement> = {
     '"status"',
     '"background_job_id" as "backgroundJobId"',
     '"automation_run_id" as "automationRunId"',
+    '"tool_credential_id" as "toolCredentialId"',
     '"engine_connection_id" as "engineConnectionId"',
     '"rows_returned" as "rowsReturned"',
     '"rows_affected" as "rowsAffected"',

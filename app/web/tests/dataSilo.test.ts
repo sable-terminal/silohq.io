@@ -29,6 +29,7 @@ import { CELL_ID } from '../../server/tests/db/fixtures.helper.ts';
 import { inTx, uuidv7 } from '../../server/tests/db/harness.helper.ts';
 import { createConnectCell, doc, PASSWORD, type ConnectCell } from '../../server/tests/services/connect.helper.ts';
 import { createMemoryStore } from '../../server/tests/services/memoryStore.helper.ts';
+import { connectTool } from '../../server/tests/services/tools.helper.ts';
 import { buildExport, gatewayAt, launch, open, shot, signIn, skip } from './browser.helper.ts';
 
 const HOST = '127.0.0.1';
@@ -64,6 +65,8 @@ let browser: Browser;
 let origin: string;
 let page: Page;
 let database: string;
+/** ENG-693: the port Silo's proxy for people's own tools listens on. */
+let toolsPort = 0;
 /** Other organisations' Data Silo databases made here, removed after. */
 const others: string[] = [];
 const problems: string[] = [];
@@ -84,7 +87,9 @@ describe('the Data Silo\'s SQL page in a browser (ENG-687)', { skip: skip || (re
     // warehouse-access knows where it is.
     await cell.start(createConnectRuntimeService({}), 'connect-runtime', 'test_app');
     // ENG-688: uploads wait in object storage until loaded (in memory here); loads go to the engine's HTTP port.
-    await cell.start(createWarehouseAccessService({ schedule: false, store: createMemoryStore(), filesBucket: 'silo-test-files' }), 'warehouse-access', 'test_app',
+    await cell.start(createWarehouseAccessService({
+      schedule: false, store: createMemoryStore(), filesBucket: 'silo-test-files', toolsProxy: { port: 0, onListening: (port) => { toolsPort = port; } },
+    }), 'warehouse-access', 'test_app',
       { ...DATA_SILO, DATA_SILO_HTTP_PORT: process.env['DATA_SILO_TEST_HTTP_PORT'] ?? '58030', DATA_SILO_LOAD_REDIRECT: 'public',
         // ENG-690: the cell's Iceberg catalog, where it is running (npm run datasilo:up).
         ...(catalogUp ? { DATA_SILO_CATALOG_URI: 'http://127.0.0.1:58181', DATA_SILO_CATALOG_ENGINE_URI: 'http://datasilo-catalog:8181', DATA_SILO_CATALOG_CLIENT_SECRET: 'local-polaris-root-secret' } : {}) });
@@ -197,6 +202,44 @@ describe('the Data Silo\'s SQL page in a browser (ENG-687)', { skip: skip || (re
     const history = page.getByRole('table', { name: 'Your recent statements' });
     await history.getByText('select * from someone_elses.payroll').waitFor();
     await history.getByText(/^create table orders/).waitFor();
+    assert.deepEqual(problems, []);
+  });
+
+  test('a sign-in for a tool made on the page, its password shown once; the tool reads through Silo, its statement listed as from a tool; revoked, it stops (ENG-693, D-19 2A)', async () => {
+    const tools = page.getByRole('region', { name: 'Your own tools' }).or(page.locator('section', { has: page.getByRole('heading', { name: 'Your own tools' }) })).first();
+    await tools.scrollIntoViewIfNeeded();
+    await tools.getByText(String(toolsPort), { exact: true }).waitFor();
+    await tools.getByText('MySQL, with SSL/TLS required').waitFor();
+    await tools.getByText('No sign-ins yet. Make one for each tool, so you can revoke one without the others.').waitFor();
+    await tools.getByRole('button', { name: 'Make a sign-in for a tool' }).click();
+    const dialog = page.getByRole('dialog', { name: 'Make a sign-in for a tool' });
+    await dialog.getByLabel('What it is for').fill('Power BI');
+    await dialog.getByRole('button', { name: 'Make the sign-in' }).click();
+    const shown = page.getByRole('dialog', { name: 'Power BI can sign in' });
+    await shown.getByText('Copy the password now: Silo shows it only once').waitFor();
+    const username = await shown.getByText(/^acme\.[a-z0-9]{10}$/).innerText();
+    const password = await shown.getByText(/^silo_sql_[A-Za-z0-9_-]{43}$/).innerText();
+    await shot(page, 'data-silo-tool-made');
+    await shown.getByRole('button', { name: 'Done' }).click();
+    const listed = page.getByRole('table', { name: 'Your sign-ins for tools' }).getByRole('row', { name: /Power BI/ });
+    await listed.getByText('Signs in').waitFor();
+    assert.equal(await page.getByText(password).count(), 0, 'the password is not shown again');
+
+    const tool = await connectTool(toolsPort, username, password, { database: 'acme_sales' });
+    try {
+      const [rows] = await tool.query('select count(*) as n from orders');
+      assert.deepEqual(rows, [{ n: 3 }]);
+      await page.reload();
+      const history = page.getByRole('table', { name: 'Your recent statements' });
+      await history.getByRole('row', { name: /select count\(\*\) as n from orders/ }).getByText('From a tool').waitFor();
+      await page.getByRole('table', { name: 'Your sign-ins for tools' }).getByRole('row', { name: /Power BI/ }).getByRole('button', { name: 'Revoke' }).click();
+      await page.getByRole('dialog', { name: 'Revoke Power BI?' }).getByRole('button', { name: 'Revoke it' }).click();
+      await page.getByRole('table', { name: 'Your sign-ins for tools' }).getByRole('row', { name: /Power BI/ }).getByText('Revoked').waitFor();
+      await shot(page, 'data-silo-tool-revoked');
+      await assert.rejects(tool.query('select count(*) from orders'), (error: { errno?: number }) => error.errno === 1045);
+    } finally {
+      await tool.end().catch(() => undefined);
+    }
     assert.deepEqual(problems, []);
   });
 
