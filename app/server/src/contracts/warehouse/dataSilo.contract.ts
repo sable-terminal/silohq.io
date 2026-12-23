@@ -237,6 +237,22 @@ export const dropDataSiloDatabase = defineContract({
   response: dataSiloDatabaseView,
 });
 
+/** The job "Remove deleted rows now" runs as (ENG-708, D-27). */
+export const DATA_SILO_REMOVE_DELETED_ROWS_JOB = 'data_silo_remove_deleted_rows';
+
+/**
+ * ENG-708 (Tommy, 23 December 2026, D-27): the bytes of an Iceberg table's deleted rows removed from storage now, for an
+ * erasure request, with every earlier version of the table: it can no longer be read as it was. Otherwise the nightly
+ * run removes them once they are seven days old. For a person who manages the Data Silo (data_silo.manage); it runs as
+ * background work, and they are told when it ends.
+ */
+export const removeDataSiloDeletedRows = defineContract({
+  service: 'warehouse-access', name: 'removeDataSiloDeletedRows', method: 'POST', path: '/v1/data-silo/databases/:databaseId/tables/:table/remove-deleted-rows',
+  callers: ['gateway'], context: 'organisation', idempotency: 'none',
+  params: z.strictObject({ databaseId: z.uuid(), table: z.string().regex(/^[A-Za-z_][A-Za-z0-9_]{0,127}$/, 'a table name') }),
+  response: z.object({ jobId: z.uuid() }), status: 202,
+});
+
 export const grantDataSiloAccess = defineContract({
   service: 'warehouse-access', name: 'grantDataSiloAccess', method: 'POST', path: '/v1/data-silo/databases/:databaseId/access',
   callers: ['gateway'], context: 'organisation', idempotency: 'none',

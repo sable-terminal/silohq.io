@@ -787,6 +787,7 @@ export const ROUTES = {
   removeAllowlistEntry: { method: 'POST', path: '/api/v1/actions/actuation-allowlist/:entryId/removal', keyed: false, session: 'complete', access: 'service', writes: true },
   removeAskCheck: { method: 'DELETE', path: '/api/v1/ask/checks/:checkId', keyed: false, session: 'complete', access: 'own', writes: true },
   removeCaptureType: { method: 'POST', path: '/api/v1/siloes/:siloId/types/:objectTypeId/remove', keyed: false, session: 'complete', access: { permission: 'silo.manage' }, writes: true },
+  removeDataSiloDeletedRows: { method: 'POST', path: '/api/v1/data-silo/databases/:databaseId/tables/:table/remove-deleted-rows', keyed: false, session: 'complete', access: { permission: 'data_silo.manage' }, writes: true },
   removeDataSiloFunction: { method: 'DELETE', path: '/api/v1/data-silo/databases/:databaseId/functions/:functionId', keyed: false, session: 'complete', access: 'service', writes: true },
   removeDomain: { method: 'DELETE', path: '/api/v1/domains/:domainId', keyed: false, session: 'complete', access: { permission: 'org.sso.manage' }, writes: true },
   removeFavourite: { method: 'DELETE', path: '/api/v1/workspace/favourites/:favouriteId', keyed: false, session: 'complete', access: 'own', writes: true },
@@ -1856,6 +1857,7 @@ export interface Routes {
   removeAllowlistEntry: typeof m2.removeAllowlistEntry;
   removeAskCheck: typeof m4.removeAskCheck;
   removeCaptureType: typeof m31.removeCaptureType;
+  removeDataSiloDeletedRows: typeof m11.removeDataSiloDeletedRowsRoute;
   removeDataSiloFunction: typeof m11.removeDataSiloFunctionRoute;
   removeDomain: typeof m33.removeOrganisationDomain;
   removeFavourite: typeof m40.removeFavourite;

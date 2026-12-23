@@ -12,7 +12,7 @@ import {
   createDataSiloFunction, removeDataSiloFunction, checkDataSiloCronStatement, runDataSiloCronStatement, readDataSiloCronStatement, reportDataSiloCronStatement,
   previewDataSiloStream, createDataSiloStream, listDataSiloStreams, readDataSiloStream, pauseDataSiloStream, resumeDataSiloStream, stopDataSiloStream,
   offerDataSiloShare, listDataSiloShares, withdrawDataSiloShare, readDataSiloShareOffer, acceptDataSiloShare,
-  createDataSiloToolCredential, listDataSiloToolCredentials, revokeDataSiloToolCredential,
+  createDataSiloToolCredential, listDataSiloToolCredentials, revokeDataSiloToolCredential, removeDataSiloDeletedRows,
 } from '../../contracts/warehouse/dataSilo.contract.ts';
 import { accessController } from '../../controllers/warehouse-access/access.controller.ts';
 import { dataSiloController } from '../../controllers/warehouse-access/dataSilo.controller.ts';
@@ -26,10 +26,12 @@ import { jobWorker } from '../../services/jobs/jobs.service.ts';
 import { statementJob } from '../../services/warehouse-access/dataSilo.service.ts';
 import { loadJob } from '../../services/warehouse-access/dataSiloLoad.service.ts';
 import { exportJob } from '../../services/warehouse-access/dataSiloExport.service.ts';
+import { removeDeletedRowsJob } from '../../services/warehouse-access/dataSiloIceberg.service.ts';
 import { warehouseBigQueryFrom, warehouseDataSiloFrom } from '../../services/warehouse-schema/warehouse.service.ts';
 import { markingsWorker } from '../../workers/warehouse-access/markings.worker.ts';
 import { statementsSweepWorker } from '../../workers/warehouse-access/statements.worker.ts';
 import { groupsWorker } from '../../workers/warehouse-access/groups.worker.ts';
+import { icebergNightlyWorker } from '../../workers/warehouse-access/iceberg.worker.ts';
 import { streamsWorker } from '../../workers/warehouse-access/streams.worker.ts';
 import { toolsProxyWorker } from '../../workers/warehouse-access/toolsProxy.worker.ts';
 
@@ -42,6 +44,8 @@ import { toolsProxyWorker } from '../../workers/warehouse-access/toolsProxy.work
  */
 export function createWarehouseAccessService(options: {
   bigQuery?: BigQueryAdapter; dataSilo?: DataSiloEngine; store?: ObjectStore; filesBucket?: string; schedule?: boolean; statements?: boolean; streams?: boolean;
+  /** The vault's store as Silo reaches it (D-27); built from the cell's settings when not given. */
+  vaultStore?: ObjectStore;
   toolsProxy?: false | { port: number; bind?: string; onListening?: (port: number) => void };
 } = {}) {
   return defineService({
@@ -58,18 +62,26 @@ export function createWarehouseAccessService(options: {
         : options.toolsProxy !== undefined ? { port: options.toolsProxy.port, bind: options.toolsProxy.bind ?? '127.0.0.1', address: undefined }
           : c0.proxyPort === undefined ? undefined : { port: c0.proxyPort, bind: c0.proxyBind, address: c0.proxyAddress ?? `localhost:${c0.proxyPort}` };
       const tools = proxy === undefined ? undefined : { address: proxy.address ?? `localhost:${proxy.port}` };
+      const iceberging = c0?.catalogUri !== undefined && c0.catalogClientSecret !== undefined;
+      // D-27: the vault's store as Silo reaches it, to delete the files of an Iceberg table's deleted rows. The store's S3
+      // API either way: Google Cloud Storage's interoperable one with the vault's HMAC keys, as the engine uses it.
+      const vaultStore = !iceberging || c0 === undefined ? undefined : options.vaultStore ?? await createObjectStore({
+        provider: 's3', filesBucket: c0.vaultBucket, s3Endpoint: c0.vaultSiloEndpoint ?? c0.vaultEndpoint, s3Region: c0.vaultRegion,
+        s3ForcePathStyle: c0.vaultPathStyle, s3AccessKeyId: c0.vaultAccessKey, s3SecretAccessKey: c0.vaultSecretKey,
+      });
       const shared = {
         databases: deps.databases, services: deps.services, logger: deps.logger, bigQuery, dataSilo, config: deps.config.warehouse, store,
         filesBucket: options.filesBucket ?? storage?.filesBucket,
-        tools,
+        tools, data: deps.redis.data,
         // ENG-690 (D-10, D-23): the cell's Iceberg catalog, where it has one.
-        iceberg: c0?.catalogUri === undefined || c0.catalogClientSecret === undefined ? undefined : {
+        iceberg: !iceberging || c0?.catalogUri === undefined || c0.catalogClientSecret === undefined ? undefined : {
           polaris: createPolarisAdapter({ uri: c0.catalogUri, realm: c0.catalogRealm, clientId: c0.catalogClientId, clientSecret: c0.catalogClientSecret }),
           engineUri: c0.catalogEngineUri ?? c0.catalogUri, vend: c0.catalogVendCredentials, cellId: deps.config.cell.id, userKey: c0.userKey,
           vault: {
             provider: c0.vaultProvider, endpoint: c0.vaultEndpoint, region: c0.vaultRegion, bucket: c0.vaultBucket, pathStyle: c0.vaultPathStyle,
             accessKey: c0.vaultAccessKey, secretKey: c0.vaultSecretKey,
           },
+          vaultStore,
         },
       };
       const c = accessController(shared);
@@ -98,10 +110,10 @@ export function createWarehouseAccessService(options: {
           route(offerDataSiloShare, d.offerDataSiloShare), route(listDataSiloShares, d.listDataSiloShares), route(withdrawDataSiloShare, d.withdrawDataSiloShare),
           route(readDataSiloShareOffer, d.readDataSiloShareOffer), route(acceptDataSiloShare, d.acceptDataSiloShare),
           route(createDataSiloToolCredential, d.createDataSiloToolCredential), route(listDataSiloToolCredentials, d.listDataSiloToolCredentials),
-          route(revokeDataSiloToolCredential, d.revokeDataSiloToolCredential),
+          route(revokeDataSiloToolCredential, d.revokeDataSiloToolCredential), route(removeDataSiloDeletedRows, d.removeDataSiloDeletedRows),
         ],
         workers: [
-          ...(options.schedule === false ? [] : [markingsWorker(shared), statementsSweepWorker(shared), groupsWorker(shared)]),
+          ...(options.schedule === false ? [] : [markingsWorker(shared), statementsSweepWorker(shared), groupsWorker(shared), icebergNightlyWorker(shared)]),
           ...(options.streams === false ? [] : [streamsWorker(shared)]),
           ...(proxy === undefined || c0 === undefined || dataSilo === undefined ? [] : [toolsProxyWorker(shared, {
             port: proxy.port, bind: proxy.bind, tls: c0.proxyTls, maxConnections: c0.proxyMaxConnections, maxPerPerson: c0.proxyMaxPerPerson,
@@ -110,7 +122,7 @@ export function createWarehouseAccessService(options: {
               if (options.toolsProxy !== false && options.toolsProxy !== undefined) options.toolsProxy.onListening?.(port);
             },
           })]),
-          ...(options.statements === false ? [] : [jobWorker(shared, { service: 'warehouse-access', handlers: [statementJob(shared), loadJob(shared), exportJob(shared)] })]),
+          ...(options.statements === false ? [] : [jobWorker(shared, { service: 'warehouse-access', handlers: [statementJob(shared), loadJob(shared), exportJob(shared), removeDeletedRowsJob(shared)] })]),
         ],
         close: async () => {
           if (options.bigQuery === undefined) await bigQuery?.close();

@@ -35,6 +35,13 @@ export const dropDataSiloDatabaseRoute = definePublicRoute({
   call: (input) => ({ params: input.params, body: input.body }), reply: forward,
 });
 
+/** ENG-708 (D-27): an Iceberg table's deleted rows removed from storage now, for an erasure request; data_silo.manage. */
+export const removeDataSiloDeletedRowsRoute = definePublicRoute({
+  name: 'removeDataSiloDeletedRows', method: 'POST', path: '/data-silo/databases/:databaseId/tables/:table/remove-deleted-rows', session: 'complete',
+  permission: manage, params: d.removeDataSiloDeletedRows.params, response: d.removeDataSiloDeletedRows.response, status: 202,
+  forwards: d.removeDataSiloDeletedRows, call: (input) => ({ params: input.params }), reply: forward,
+});
+
 export const grantDataSiloAccessRoute = definePublicRoute({
   name: 'grantDataSiloAccess', method: 'POST', path: '/data-silo/databases/:databaseId/access', session: 'complete', permission: manage,
   params: d.grantDataSiloAccess.params, body: d.grantDataSiloAccess.body, response: d.grantDataSiloAccess.response, status: 201, forwards: d.grantDataSiloAccess,
@@ -255,7 +262,7 @@ export const revokeDataSiloToolCredentialRoute = definePublicRoute({
 
 export const DATA_SILO_ROUTES = [
   readDataSiloRoute, createDataSiloDatabaseRoute, readDataSiloDatabaseRoute, dropDataSiloDatabaseRoute, grantDataSiloAccessRoute, revokeDataSiloAccessRoute,
-  runDataSiloStatementRoute, listDataSiloStatementsRoute, readDataSiloStatementRoute, cancelDataSiloStatementRoute,
+  removeDataSiloDeletedRowsRoute, runDataSiloStatementRoute, listDataSiloStatementsRoute, readDataSiloStatementRoute, cancelDataSiloStatementRoute,
   previewDataSiloLoadRoute, startDataSiloLoadRoute, listDataSiloLoadsRoute, readDataSiloLoadRoute, cancelDataSiloLoadRoute,
   startDataSiloExportRoute, listDataSiloExportsRoute, readDataSiloExportRoute, cancelDataSiloExportRoute, downloadDataSiloExportRoute,
   createDataSiloFunctionRoute, removeDataSiloFunctionRoute,

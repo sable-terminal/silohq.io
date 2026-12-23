@@ -625,18 +625,27 @@ export function icebergAllManifests(table: string): DorisStatement {
 export function icebergManifestLists(table: string): DorisStatement {
   return statement(sql`select manifest_list from ${metadataTable(table, 'snapshots')}`);
 }
+/** How many delete files the table's current snapshot holds (D-27): rows deleted and not yet rewritten out. */
+export function icebergDeleteFileCount(table: string): DorisStatement {
+  return statement(sql`select count(*) as n from ${metadataTable(table, 'files')} where content <> 0`);
+}
 
 /** Every data file of an Iceberg table rewritten, its deleted rows left out (the engine skips a table of fewer than five files unless told). */
 export function rewriteIcebergTable(table: string): DorisStatement {
   return statement(sql`alter table ${qualified(table)} execute rewrite_data_files("min-input-files" = "1", "rewrite-all" = "true")`);
 }
 
-/** Every snapshot of an Iceberg table but the latest expired: its history before now goes (the engine leaves the files: ENG-690). */
-export function expireIcebergSnapshots(table: string): DorisStatement {
-  return statement(sql`alter table ${qualified(table)} execute expire_snapshots("retain_last" = "1")`);
+/**
+ * An Iceberg table's history expired (the engine leaves the files: ENG-690): every snapshot older than the time given
+ * (D-27's nightly run keeps seven days), or, without one, every snapshot but the latest. The latest is always kept.
+ */
+export function expireIcebergSnapshots(table: string, olderThan?: Date): DorisStatement {
+  return olderThan === undefined
+    ? statement(sql`alter table ${qualified(table)} execute expire_snapshots("retain_last" = "1")`)
+    : statement(sql`alter table ${qualified(table)} execute expire_snapshots(${literal('older_than')} = ${literal(String(olderThan.getTime()))}, "retain_last" = "1")`);
 }
 
-function metadataTable(table: string, which: 'all_files' | 'all_manifests' | 'snapshots'): ReturnType<typeof ident> {
+function metadataTable(table: string, which: 'files' | 'all_files' | 'all_manifests' | 'snapshots'): ReturnType<typeof ident> {
   const parts = table.split('.');
   return ident(...parts.slice(0, -1), `${parts[parts.length - 1]}$${which}`);
 }

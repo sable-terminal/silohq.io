@@ -117,7 +117,7 @@ function Available({ overview }: { overview: Overview }) {
   return (
     <div className={styles.stack}>
       <Worksheet databases={usable} databaseId={databaseId} onDatabase={choose} opened={opened} />
-      {databaseId !== '' ? <Tables database={usable.find((d) => d.id === databaseId)!} /> : null}
+      {databaseId !== '' ? <Tables database={usable.find((d) => d.id === databaseId)!} canManage={overview.canManage} /> : null}
       <Databases overview={overview} />
       {overview.warehouseViews !== null ? (
         <Section title="The Warehouse in SQL" description="Your organisation's Warehouse, as Silo's policy lets you see it: only the types and properties you may see, masked where Silo masks them.">
@@ -265,11 +265,18 @@ function RefreshWords({ refresh }: { refresh: Refresh }) {
   return <span className={styles.rowEnd}>{refresh.paused ? `${when} (paused)` : when}{last}</span>;
 }
 
-function Tables({ database }: { database: Database }) {
+function Tables({ database, canManage }: { database: Database; canManage: boolean }) {
   const read = useQuery('readDataSiloDatabase', { params: { databaseId: database.id } });
+  // ENG-708 (D-27): an Iceberg table keeps deleted rows in its earlier versions for seven days; a manager may remove them now.
+  const iceberg = database.format === 'iceberg' && database.sharedBy === null;
+  const [removing, setRemoving] = useState<string | undefined>(undefined);
+  const remove = useMutation('removeDataSiloDeletedRows');
   return (
     <>
-      <Section title="Tables" description="In the chosen database, as your access shows them."
+      <Section title="Tables"
+        description={iceberg
+          ? 'In the chosen database, as your access shows them. Rows deleted from these tables stay in their earlier versions for seven days, then leave storage overnight, unless a branch or tag still holds them.'
+          : 'In the chosen database, as your access shows them.'}
         actions={<>{database.myAccess === 'write' ? <><LoadButton databaseId={database.id} databaseName={database.name} /><StreamButton databaseId={database.id} databaseName={database.name} /></> : null}{database.myAccess !== null ? <ExportButton databaseId={database.id} /> : null}</>}>
         <QueryView query={read} what="the tables" isEmpty={(d) => d.tables.length === 0}
           empty={<EmptyNote>No tables yet. Load a file, or make one with create table.</EmptyNote>}>
@@ -279,10 +286,22 @@ function Tables({ database }: { database: Database }) {
               { id: 'kind', header: 'Kind', width: 'sm', cell: (t) => KIND[t.kind] },
               { id: 'columns', header: 'Columns', cell: (t) => <span className={styles.mono}>{t.columns.map((c) => `${c.name} ${c.type}`).join(', ')}</span> },
               { id: 'refresh', header: 'Kept up to date', cell: (t) => (t.refresh === null ? null : <RefreshWords refresh={t.refresh} />) },
+              ...(iceberg && canManage ? [{
+                id: 'act', header: <span className="visually-hidden">Act</span>, align: 'end' as const,
+                cell: (t: Output<'readDataSiloDatabase'>['tables'][number]) => (t.kind === 'table'
+                  ? <Button size="sm" variant="ghost" onClick={() => setRemoving(t.name)}>Remove deleted rows now</Button> : null),
+              }] : []),
             ]} />
           )}
         </QueryView>
       </Section>
+      <ConfirmDialog open={removing !== undefined} onClose={() => setRemoving(undefined)}
+        title={`Remove deleted rows from ${removing ?? ''} now?`} confirmLabel="Remove them now" tone="danger"
+        done="Started: Silo will tell you when the deleted rows have left storage"
+        onConfirm={() => remove.run({ params: { databaseId: database.id, table: removing! } })}>
+        <p>Rows already deleted from this table leave storage now, rather than after seven days. Use this for a request to erase someone&apos;s data.</p>
+        <p>Every earlier version of the table goes with them, so it can no longer be read as it was at an earlier time. Its rows as they are now stay. Rows a branch or tag of the table still holds stay until that branch or tag is removed. This cannot be undone.</p>
+      </ConfirmDialog>
       {read.data !== undefined ? <Functions detail={read.data} /> : null}
     </>
   );

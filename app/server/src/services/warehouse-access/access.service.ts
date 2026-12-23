@@ -22,6 +22,7 @@ import type { BigQueryAdapter } from '../../infra/bigquery.infra.ts';
 import type { DataSiloEngine } from '../../infra/doris.infra.ts';
 import type { HandlerContext } from '../../infra/http.infra.ts';
 import type { Logger } from '../../infra/logger.infra.ts';
+import type { RedisStore } from '../../infra/redis.infra.ts';
 import { objectKey, type ObjectStore } from '../../infra/objectStorage.infra.ts';
 import { inTransaction, type Databases, type Queryable, type RequestContext } from '../../infra/postgres.infra.ts';
 import type { ServiceClient } from '../../infra/serviceClient.infra.ts';
@@ -53,6 +54,8 @@ export interface AccessDeps {
   filesBucket: string | undefined;
   /** ENG-693 (D-19 2A): where people's own tools connect, through Silo's proxy; undefined where this Silo has none. */
   tools?: { address: string } | undefined;
+  /** redis-data, for locks (D-27: one removal of deleted rows at a time in a database); undefined in some tests. */
+  data?: RedisStore | undefined;
 }
 
 type Context = Pick<HandlerContext, 'request' | 'correlationId' | 'caller'>;

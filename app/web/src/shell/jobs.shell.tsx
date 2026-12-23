@@ -50,6 +50,10 @@ const KINDS: Record<string, { what: string; place?: (j: Job) => string | undefin
   warehouse_keep_connection: { what: 'Adding a system you connected to the Warehouse', place: () => '/siloes/warehouse/' },
   data_silo_statement: { what: 'Running SQL in the Data Silo', place: () => '/siloes/data-silo/' },
   data_silo_load: { what: 'Loading a file into the Data Silo', place: () => '/siloes/data-silo/' },
+  // ENG-708 (D-27): an Iceberg table's deleted rows removed from storage at once, for an erasure request.
+  data_silo_remove_deleted_rows: {
+    what: 'Removing deleted rows from storage', place: (j) => (typeof j.subject['table'] === 'string' ? '/siloes/data-silo/' : undefined),
+  },
   schema_inference: { what: 'Working out what a test connection holds', place: (j) => connectionPlace(j.subject['connectionId']) },
   conformance_run: { what: 'Testing a connection', place: (j) => (typeof j.subject['connectionId'] === 'string'
     ? hrefWith('/connect/connections/', { connection: j.subject['connectionId'], tab: 'tests', run: typeof j.subject['runId'] === 'string' ? j.subject['runId'] : undefined }) : undefined) },

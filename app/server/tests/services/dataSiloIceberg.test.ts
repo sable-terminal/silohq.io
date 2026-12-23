@@ -4,12 +4,17 @@
 // is made as Iceberg or as the engine's own; Iceberg tables are read as they were at an earlier time only when named in
 // full, and never beside one of the engine's own tables; they are cloned as branches and tags; access is the same read
 // and write roles; what is not built for them yet is refused in plain words; a table's deleted rows leave the store.
+//
+// ENG-708 (Tommy, 23 December 2026, D-27): each night the deleted rows' bytes go once seven days old, the history since
+// kept; "remove now" takes them at once with the table's history, as background work for a person who manages the Data
+// Silo, and is refused to anyone else, for the engine's own tables and for a table the database does not hold.
 import assert from 'node:assert/strict';
 import { createConnection as tcp } from 'node:net';
 import { after, before, describe, test } from 'node:test';
+import pg from 'pg';
 import {
   createDataSiloDatabase, createDataSiloFunction, dropDataSiloDatabase, grantDataSiloAccess, readDataSilo, readDataSiloDatabase, readDataSiloStatement,
-  runDataSiloStatement, startDataSiloLoad, type DataSiloStatementView,
+  runDataSiloStatement, startDataSiloLoad, removeDataSiloDeletedRows, type DataSiloStatementView,
 } from '../../src/contracts/warehouse/dataSilo.contract.ts';
 import { createWarehouse, getWarehouse, type WarehouseView } from '../../src/contracts/warehouse/warehouse.contract.ts';
 import { purgeWarehouse } from '../../src/contracts/warehouse/access.contract.ts';
@@ -28,7 +33,8 @@ import { createWarehouseProvisionerService } from '../../src/routes/warehouse-pr
 import { createWarehouseReconcileService } from '../../src/routes/warehouse-reconcile/index.route.ts';
 import { createWarehouseSchemaService } from '../../src/routes/warehouse-schema/index.route.ts';
 import { createWarehouseSyncService } from '../../src/routes/warehouse-sync/index.route.ts';
-import { removeDeletedRowsBytes } from '../../src/services/warehouse-access/dataSiloIceberg.service.ts';
+import { cleanIcebergTables, ICEBERG_HISTORY_DAYS, removeDeletedRowsBytes } from '../../src/services/warehouse-access/dataSiloIceberg.service.ts';
+import type { AccessDeps } from '../../src/services/warehouse-access/access.service.ts';
 import { CELL_ID } from '../db/fixtures.helper.ts';
 import { inTx, uuidv7 } from '../db/harness.helper.ts';
 import type { Signed } from './connect.helper.ts';
@@ -55,6 +61,8 @@ const DATA_SILO = {
   DATA_SILO_HOST: HOST, DATA_SILO_PORT: String(PORT), DATA_SILO_USER: 'root',
   DATA_SILO_VAULT_ENDPOINT: 'http://s3:8333', DATA_SILO_VAULT_BUCKET: VAULT_BUCKET, DATA_SILO_VAULT_PATH_STYLE: 'true',
   DATA_SILO_VAULT_ACCESS_KEY: 'local', DATA_SILO_VAULT_SECRET_KEY: 'local', DATA_SILO_USER_KEY: 'local-only-key-for-the-data-silo-users-0001',
+  // D-27: where Silo itself reaches the vault, to delete the files of deleted rows; the engine reaches it as s3:8333.
+  DATA_SILO_VAULT_SILO_ENDPOINT: VAULT_S3,
   // The cell's Iceberg catalog: Silo reaches it here, the engine inside the cell's network.
   DATA_SILO_CATALOG_URI: 'http://127.0.0.1:58181', DATA_SILO_CATALOG_ENGINE_URI: 'http://datasilo-catalog:8181', DATA_SILO_CATALOG_CLIENT_SECRET: 'local-polaris-root-secret',
 };
@@ -252,6 +260,87 @@ describe('Iceberg databases in the organisation\'s own catalog (ENG-690, D-10 to
     const left = await store.list('files', objectKey.icebergFile(within, tableKey), 1_000);
     assert.deepEqual(left.filter((k) => !named.has(`s3://${VAULT_BUCKET}/${k}`) && !k.endsWith('.metadata.json')), [], 'nothing unnamed left behind');
     assert.ok(left.some((k) => k.endsWith('.parquet')), 'the rewritten file is there');
+  });
+
+  test('each night a deleted row\'s bytes go once seven days old, the history since kept (D-27)', async () => {
+    const ran = async (text: string) => {
+      const r = await run(asAcme(), text, lake.id);
+      assert.equal(r.statement.status, 'succeeded', `${text}: ${r.statement.failureMessage ?? ''}`);
+    };
+    const dataFiles = async () => new Set((await engine('select file_path from ice_acme.lake.`nightly$files`')).map((r) => String(r['file_path'])));
+    await ran('create table nightly (id int, note string)');
+    await ran('insert into nightly values (1, \'kept\')');
+    const first = await dataFiles();
+    await ran('insert into nightly values (2, \'secret\')');
+    const secret = [...await dataFiles()].find((f) => !first.has(f))!;
+    await ran('delete from nightly where id = 2');
+
+    const vault = String((await wb.cell.migrate.query('select data_silo_vault from siloes.warehouse_projects where organisation_id = $1', [wb.cell.org])).rows[0].data_silo_vault);
+    const within = `${CELL_ID}/${vault}/iceberg`;
+    const store = await createObjectStore({ provider: 's3', filesBucket: VAULT_BUCKET, s3Endpoint: VAULT_S3, s3Region: 'eu-west-2', s3ForcePathStyle: true, s3AccessKeyId: 'local', s3SecretAccessKey: 'local' });
+    const keyOf = (address: string) => objectKey.icebergFile(within, address.replace(`s3://${VAULT_BUCKET}/`, ''));
+    const pool = new pg.Pool({ connectionString: wb.cell.h.url('test_app'), max: 2 });
+    const failures: unknown[] = [];
+    const deps = {
+      databases: { pool: () => pool }, services: wb.cell.client('warehouse-access'),
+      logger: { info: () => undefined, warn: () => undefined, failure: (_m: string, error: unknown) => failures.push(error) },
+      dataSilo: { admin: doris }, iceberg: { cellId: CELL_ID, vault: { bucket: VAULT_BUCKET }, vaultStore: store },
+    } as unknown as AccessDeps;
+    const ours = async () => (await engine('select count(*) n from ice_acme.lake.`nightly$snapshots`')).map((r) => Number(r['n']))[0]!;
+    try {
+      // Tonight: the deleted row is rewritten out of the table as it is now, and its earlier versions, days old at most, kept.
+      await cleanIcebergTables(deps, new Date());
+      assert.deepEqual((await engine('select count(*) n from ice_acme.lake.`nightly$files` where content <> 0')).map((r) => String(r['n'])), ['0'], 'no delete file left');
+      assert.notEqual(await store.head('files', keyOf(secret)), undefined, 'its earlier versions still hold it, seven days at most');
+      assert.ok(await ours() > 1, 'its history kept');
+      assert.deepEqual((await run(asAcme(), 'select id, note from nightly order by id', lake.id)).result!.rows, [['1', 'kept']]);
+      // Eight days on, the versions that held it are older than seven days: they go, and the deleted row's bytes with them.
+      await cleanIcebergTables(deps, new Date(Date.now() + (ICEBERG_HISTORY_DAYS + 1) * 86_400_000));
+      assert.equal(await store.head('files', keyOf(secret)), undefined, 'the deleted row\'s file is gone from the store');
+      assert.equal(await ours(), 1, 'only the table as it is now');
+      assert.deepEqual((await run(asAcme(), 'select id, note from nightly order by id', lake.id)).result!.rows, [['1', 'kept']]);
+      const { rows } = await wb.cell.migrate.query(
+        `select payload->'detail' as detail from platform.outbox where organisation_id = $1 and payload->>'event' = 'data_silo_deleted_rows_removed' and payload->'detail'->>'table' = 'nightly'`, [wb.cell.org]);
+      assert.ok(rows.some((r) => r.detail.nightly === true && r.detail.history_days === ICEBERG_HISTORY_DAYS && r.detail.files_removed > 0), 'recorded in the audit log');
+    } finally {
+      await pool.end();
+    }
+  });
+
+  test('remove now: a manager\'s erasure request takes a table\'s deleted rows from the store at once, as background work (D-27)', async () => {
+    const ran = async (text: string) => {
+      const r = await run(asAcme(), text, lake.id);
+      assert.equal(r.statement.status, 'succeeded', `${text}: ${r.statement.failureMessage ?? ''}`);
+    };
+    const dataFiles = async () => new Set((await engine('select file_path from ice_acme.lake.`erase$files`')).map((r) => String(r['file_path'])));
+    await ran('create table erase (id int, note string)');
+    await ran('insert into erase values (1, \'kept\')');
+    const first = await dataFiles();
+    await ran('insert into erase values (2, \'erase me\')');
+    const erased = [...await dataFiles()].find((f) => !first.has(f))!;
+    await ran('delete from erase where id = 2');
+    const vault = String((await wb.cell.migrate.query('select data_silo_vault from siloes.warehouse_projects where organisation_id = $1', [wb.cell.org])).rows[0].data_silo_vault);
+    const store = await createObjectStore({ provider: 's3', filesBucket: VAULT_BUCKET, s3Endpoint: VAULT_S3, s3Region: 'eu-west-2', s3ForcePathStyle: true, s3AccessKeyId: 'local', s3SecretAccessKey: 'local' });
+    const key = objectKey.icebergFile(`${CELL_ID}/${vault}/iceberg`, erased.replace(`s3://${VAULT_BUCKET}/`, ''));
+
+    // Only a person who manages the Data Silo; only an Iceberg table the database holds.
+    await assert.rejects(wb.gateway.call(removeDataSiloDeletedRows, { params: { databaseId: lake.id, table: 'erase' } }, asAcme(member)), { code: 'data_silo.not_permitted' });
+    await assert.rejects(wb.gateway.call(removeDataSiloDeletedRows, { params: { databaseId: lake.id, table: 'nowhere' } }, asAcme()), { code: 'data_silo.table_not_found' });
+    await assert.rejects(wb.gateway.call(removeDataSiloDeletedRows, { params: { databaseId: sales.id, table: 'targets' } }, asAcme()), { code: 'data_silo.not_iceberg' });
+
+    const { jobId } = await wb.gateway.call(removeDataSiloDeletedRows, { params: { databaseId: lake.id, table: 'erase' } }, asAcme());
+    const job = await until('the removal to finish', async () => {
+      const { rows } = await wb.cell.migrate.query('select status, result, failure_code from platform.background_jobs where id = $1', [jobId]);
+      return ['succeeded', 'failed', 'interrupted', 'cancelled'].includes(rows[0]?.status) ? rows[0] : undefined;
+    }, 120_000);
+    assert.equal(job.status, 'succeeded', JSON.stringify(job));
+    assert.ok(Number(job.result.filesRemoved) > 0, JSON.stringify(job.result));
+    assert.equal(await store.head('files', key), undefined, 'the erased row\'s file is gone from the store');
+    assert.deepEqual((await engine('select count(*) n from ice_acme.lake.`erase$snapshots`')).map((r) => String(r['n'])), ['1'], 'its history gone with it');
+    assert.deepEqual((await run(asAcme(), 'select id, note from erase order by id', lake.id)).result!.rows, [['1', 'kept']]);
+    const { rows } = await wb.cell.migrate.query(
+      `select payload->>'event' as event from platform.outbox where organisation_id = $1 and payload->'detail'->>'table' = 'erase' and payload->>'event' like 'data_silo_deleted_rows%' order by id`, [wb.cell.org]);
+    assert.deepEqual(rows.map((r) => r.event), ['data_silo_deleted_rows_removal_started', 'data_silo_deleted_rows_removed']);
   });
 
   test('an Iceberg database dropped takes its tables with it', async () => {

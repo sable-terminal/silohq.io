@@ -22805,6 +22805,21 @@ $$;
 revoke all on function siloes.expired_data_silo_exports(timestamptz, integer) from public;
 grant execute on function siloes.expired_data_silo_exports(timestamptz, integer) to silo_app;
 
+-- The organisation's own Iceberg databases not dropped, across organisations, in id order after p_after: identifiers
+-- only, for the nightly removal of deleted rows' bytes (ENG-708, D-27). A database shared in from another organisation
+-- holds views, not tables, and is left out.
+create function siloes.iceberg_data_silo_databases(p_after uuid, p_limit integer)
+  returns table (organisation_id uuid, id uuid)
+language sql stable security definer
+set search_path = pg_catalog, pg_temp
+as $$
+  select d.organisation_id, d.id from siloes.data_silo_databases d
+   where d.status = 'active' and d.format = 'iceberg' and d.shared_from is null and (p_after is null or d.id > p_after)
+   order by d.id limit least(greatest(p_limit, 1), 1000)
+$$;
+revoke all on function siloes.iceberg_data_silo_databases(uuid, integer) from public;
+grant execute on function siloes.iceberg_data_silo_databases(uuid, integer) to silo_app;
+
 -- Housekeeping, in every organisation (ENG-687): results past their day, then statements past 30 days, and (ENG-688)
 -- loads' reasons for rejected rows past 30 days.
 -- Deletes only, by age; returns how many of each went. Identifiers and counts only.

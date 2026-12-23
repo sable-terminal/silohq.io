@@ -1203,15 +1203,36 @@ D-11 and D-12 are built on it (next section).
   - the table's history before then goes with it: reading as at an earlier time, unless a tag or branch holds it, and
     rows a tag or branch holds stay until it is removed;
   - a query reading the table while this runs may fail and need running again, as with any Iceberg expiry.
+- **When deleted rows' bytes go** (D-27, ENG-708; decided 23 December 2026, section 9):
+  - **Each night**, at 02:00 UTC, every organisation's Iceberg tables are cleaned (`iceberg.worker.ts`):
+    - a table whose current version holds deleted rows is rewritten without them;
+    - its history older than seven days is expired (`older_than`, keeping the latest version always);
+    - the files no longer named are deleted, as above.
+    So a deleted row's bytes leave the store within seven days and a night, and reading as at an earlier time works
+    for the last seven days. Each database is worked on by one replica at a time (a lock in redis-data). A table that
+    fails is logged and the rest go on. Each table that lost files is recorded in the organisation's audit log
+    (`data_silo_deleted_rows_removed`, nightly).
+  - **"Remove deleted rows now"**, on an Iceberg table in the database's Tables, is for a person who manages the Data
+    Silo, for an erasure request:
+    - the table is checked to be one of the database's, and the request is queued as background work;
+    - the table is then rewritten and every version but the latest is expired, so it can no longer be read as it was;
+    - its files are deleted, and the person is told when it ends;
+    - the start and the end are recorded in the audit log.
+  - Silo reaches the vault's store at `DATA_SILO_VAULT_SILO_ENDPOINT` where that is not where the engine does (local
+    development); otherwise at the engine's `DATA_SILO_VAULT_ENDPOINT`, through the store's S3 API with the vault's keys.
+  - If the run stops between expiring and deleting (a process lost at that moment), the files it was about to delete
+    are no longer named by any version, and no later run finds them. They stay in the organisation's prefix, holding the
+    rows, until the prefix goes with its Data Silo. This is not yet handled.
+  - The engine's own tables stay the default for a new database.
 - **Not yet:**
-  - when the bytes of deleted rows are removed (on each delete, nightly, or on request) and how long a table's history
-    is kept otherwise, and with that whether Iceberg becomes the default: decision D-27. The engine's own tables stay
-    the default meanwhile, and nothing calls the removal yet;
   - credentials handed out on Google Cloud Storage (not measured);
   - the cell and on-site deployment files, which are not in this repository: they need the two services and the
     settings above.
 - **Tests:**
-  - on the engine and Polaris (`dataSiloIceberg.test.ts`, 7 of 7, the last two added 23 December: a deleted row's file
+  - on the engine and Polaris (`dataSiloIceberg.test.ts`, 9 of 9; D-27's two added 23 December: tonight a deleted row
+    is rewritten out of the table while its earlier versions keep it, and eight days on its file is gone with them;
+    "remove now" refused to a member, for a table the database does not hold and for the engine's own tables, then run
+    as a job that takes the row's file and the table's history, both ends audited; ENG-690's two, also 23 December: a deleted row's file
     gone from the store, the rows left right, one snapshot left and nothing unnamed under the table; the catalog kept while
     the organisation's databases are, and gone from the engine and Polaris with the last): the catalog made on the first Iceberg database and
     shared by the next; tables written and read; an earlier version read by its full name, refused unqualified, on the

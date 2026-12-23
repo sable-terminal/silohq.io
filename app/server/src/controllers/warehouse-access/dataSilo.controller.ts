@@ -7,7 +7,7 @@ import type {
   createDataSiloFunction, removeDataSiloFunction, checkDataSiloCronStatement, runDataSiloCronStatement, readDataSiloCronStatement, reportDataSiloCronStatement,
   previewDataSiloStream, createDataSiloStream, listDataSiloStreams, readDataSiloStream, pauseDataSiloStream, resumeDataSiloStream, stopDataSiloStream,
   offerDataSiloShare, listDataSiloShares, withdrawDataSiloShare, readDataSiloShareOffer, acceptDataSiloShare,
-  createDataSiloToolCredential, listDataSiloToolCredentials, revokeDataSiloToolCredential,
+  createDataSiloToolCredential, listDataSiloToolCredentials, revokeDataSiloToolCredential, removeDataSiloDeletedRows,
 } from '../../contracts/warehouse/dataSilo.contract.ts';
 import type { RouteHandlers } from '../../infra/http.infra.ts';
 import type { AccessDeps } from '../../services/warehouse-access/access.service.ts';
@@ -20,6 +20,7 @@ import * as cron from '../../services/warehouse-access/dataSiloCron.service.ts';
 import * as streams from '../../services/warehouse-access/dataSiloStream.service.ts';
 import * as tools from '../../services/warehouse-access/dataSiloTools.service.ts';
 import * as shares from '../../services/warehouse-access/dataSiloShare.service.ts';
+import * as iceberg from '../../services/warehouse-access/dataSiloIceberg.service.ts';
 
 export function dataSiloController(deps: AccessDeps): {
   readDataSilo: RouteHandlers<typeof readDataSilo>;
@@ -64,6 +65,7 @@ export function dataSiloController(deps: AccessDeps): {
   runDataSiloCronStatement: RouteHandlers<typeof runDataSiloCronStatement>;
   readDataSiloCronStatement: RouteHandlers<typeof readDataSiloCronStatement>;
   reportDataSiloCronStatement: RouteHandlers<typeof reportDataSiloCronStatement>;
+  removeDataSiloDeletedRows: RouteHandlers<typeof removeDataSiloDeletedRows>;
 } {
   return {
     readDataSilo: { handle: (_input, ctx) => dataSilo.readDataSilo(deps, ctx) },
@@ -75,6 +77,7 @@ export function dataSiloController(deps: AccessDeps): {
     },
     readDataSiloDatabase: { handle: (input, ctx) => dataSilo.readDatabase(deps, ctx, input.params.databaseId) },
     dropDataSiloDatabase: { handle: (input, ctx) => dataSilo.dropOwnDatabase(deps, ctx, input.params.databaseId, input.body.confirmName) },
+    removeDataSiloDeletedRows: { handle: (input, ctx) => iceberg.removeDeletedRowsNow(deps, ctx, input.params.databaseId, input.params.table) },
     grantDataSiloAccess: { handle: (input, ctx) => dataSilo.grantAccess(deps, ctx, input.params.databaseId, input.body.grantee, input.body.level) },
     revokeDataSiloAccess: { handle: (input, ctx) => dataSilo.revokeAccess(deps, ctx, input.params.databaseId, input.params.accessId) },
     runDataSiloStatement: {

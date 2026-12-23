@@ -55,6 +55,8 @@ export const WAREHOUSE_EVENTS = [
   'data_silo_share_offered', 'data_silo_share_accepted', 'data_silo_share_ended',
   // ENG-693 (D-19 2A): a person's sign-in for their own tools made, and revoked; a tool signing in through the proxy.
   'data_silo_tool_credential_made', 'data_silo_tool_credential_revoked', 'data_silo_tool_signed_in',
+  // ENG-708 (D-27): an Iceberg table's deleted rows removed from storage, asked for now or by the nightly run.
+  'data_silo_deleted_rows_removal_started', 'data_silo_deleted_rows_removed',
   // The Action ledger (48.4)
   'ledger_enabled', 'ledger_disabled', 'ledger_row_written', 'ledger_purged',
 ] as const;

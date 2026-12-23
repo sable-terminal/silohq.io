@@ -37,6 +37,12 @@ const schema = z.object({
   /** From how many rows a Warehouse write is a bulk load. */
   bulkRows: z.coerce.number().int().min(1).max(10_000_000).optional(),
   vaultEndpoint: z.url().pipe(literal),
+  /**
+   * Where Silo itself reaches the vault's store, when that is not where the engine does (D-27: Silo deletes the files of
+   * an Iceberg table's deleted rows). The engine's endpoint when not given; in local development the engine reaches the
+   * store by its container name, Silo by a port on this machine.
+   */
+  vaultSiloEndpoint: z.url().optional(),
   vaultRegion: literal.default('eu-west-2'),
   vaultBucket: z.string().regex(/^[a-z0-9][a-z0-9._-]{1,61}[a-z0-9]$/, 'must be a bucket name'),
   /** The engine's name for the store's API: S3 for any S3-compatible store, GCP for Google Cloud Storage. */
@@ -111,6 +117,7 @@ export function loadDataSiloConfig(env: Env, problems: string[], production: boo
     loadRedirect: read(env, 'DATA_SILO_LOAD_REDIRECT'),
     bulkRows: read(env, 'DATA_SILO_BULK_ROWS'),
     vaultEndpoint: read(env, 'DATA_SILO_VAULT_ENDPOINT'),
+    vaultSiloEndpoint: read(env, 'DATA_SILO_VAULT_SILO_ENDPOINT'),
     vaultRegion: read(env, 'DATA_SILO_VAULT_REGION'),
     vaultBucket: read(env, 'DATA_SILO_VAULT_BUCKET'),
     vaultProvider: read(env, 'DATA_SILO_VAULT_PROVIDER'),
@@ -139,7 +146,7 @@ export function loadDataSiloConfig(env: Env, problems: string[], production: boo
   }, {
     host: 'DATA_SILO_HOST', port: 'DATA_SILO_PORT', user: 'DATA_SILO_USER', password: 'DATA_SILO_PASSWORD', tlsCaFile: 'DATA_SILO_TLS_CA_FILE',
     httpPort: 'DATA_SILO_HTTP_PORT', loadRedirect: 'DATA_SILO_LOAD_REDIRECT', bulkRows: 'DATA_SILO_BULK_ROWS',
-    vaultEndpoint: 'DATA_SILO_VAULT_ENDPOINT', vaultRegion: 'DATA_SILO_VAULT_REGION', vaultBucket: 'DATA_SILO_VAULT_BUCKET',
+    vaultEndpoint: 'DATA_SILO_VAULT_ENDPOINT', vaultSiloEndpoint: 'DATA_SILO_VAULT_SILO_ENDPOINT', vaultRegion: 'DATA_SILO_VAULT_REGION', vaultBucket: 'DATA_SILO_VAULT_BUCKET',
     vaultProvider: 'DATA_SILO_VAULT_PROVIDER', vaultPathStyle: 'DATA_SILO_VAULT_PATH_STYLE', vaultAccessKey: 'DATA_SILO_VAULT_ACCESS_KEY',
     vaultSecretKey: 'DATA_SILO_VAULT_SECRET_KEY', userKey: 'DATA_SILO_USER_KEY', computeGroup: 'DATA_SILO_COMPUTE_GROUP',
     organisationCpuPercent: 'DATA_SILO_ORGANISATION_CPU_PERCENT', organisationMemoryPercent: 'DATA_SILO_ORGANISATION_MEMORY_PERCENT', maxGroups: 'DATA_SILO_MAX_GROUPS',
