@@ -40,13 +40,17 @@ import { roleAssignmentRepo } from '../../repos/iam/index.repo.ts';
 import type { Queryable } from '../../infra/postgres.infra.ts';
 import { uuidv7 } from '../../utils/id.util.ts';
 import { fdeTaskRepo } from '../../repos/fde/index.repo.ts';
-import { isAppError } from '../../utils/errors.util.ts';
+import { isAppError, type AppError } from '../../utils/errors.util.ts';
 import { recordEvent, type MeteringDeps } from './deps.service.ts';
 
 /** recorded: written; duplicate: written before; noted: nothing to write (usage outside a task); dropped: never recordable. */
 export type UsageOutcome = 'recorded' | 'duplicate' | 'noted' | 'dropped' | 'not_ours';
 
 type Deps = Pick<MeteringDeps, 'databases' | 'logger' | 'services' | 'settings'>;
+
+/** A constraint the message breaks (no such organisation or Silo here, values that do not add up): it never passes on redelivery. */
+const neverRecordable = (error: unknown): error is AppError =>
+  isAppError(error) && (error.category === 'conflict' || error.category === 'validation') && error.retryable === false;
 
 /** The shares of the allowance its admins are told of (ENG-682). */
 export const ALLOWANCE_THRESHOLDS = [80, 100] as const;
@@ -124,18 +128,27 @@ async function recordCompute(deps: Deps, log: Deps['logger'], envelope: Envelope
     log.error('a usage message names another organisation than its envelope', { event: 'metering.usage_dropped', reason: 'organisation' });
     return 'dropped';
   }
-  const outcome = await inTransaction(deps.databases.pool('control'), { organisationId: m.organisationId }, async (db) => {
-    const recorded = await computeUsageRepo.recordOnce(db, {
-      id: uuidv7(), organisationId: m.organisationId, kind: m.kind, sourceId: m.sourceId, membershipId: m.membershipId,
-      elapsedMs: String(m.elapsedMs), startedAt: m.startedAt, finishedAt: m.finishedAt,
+  try {
+    const outcome = await inTransaction(deps.databases.pool('control'), { organisationId: m.organisationId }, async (db) => {
+      const recorded = await computeUsageRepo.recordOnce(db, {
+        id: uuidv7(), organisationId: m.organisationId, kind: m.kind, sourceId: m.sourceId, membershipId: m.membershipId,
+        elapsedMs: String(m.elapsedMs), startedAt: m.startedAt, finishedAt: m.finishedAt,
+      });
+      if (!recorded) return 'duplicate' as const;
+      await checkCompute(deps, db, m.organisationId, envelope.correlationId);
+      return 'recorded' as const;
     });
-    if (!recorded) return 'duplicate' as const;
-    await checkCompute(deps, db, m.organisationId, envelope.correlationId);
-    return 'recorded' as const;
-  });
-  // Also on a redelivery: a notice that did not go out the first time goes now.
-  await tellAdminsOfCompute(deps, m.organisationId, envelope.correlationId);
-  return outcome;
+    // Also on a redelivery: a notice that did not go out the first time goes now.
+    await tellAdminsOfCompute(deps, m.organisationId, envelope.correlationId);
+    return outcome;
+  } catch (error) {
+    // An organisation this cell does not hold never appears on redelivery (ENG-720): redelivered, it failed for ever.
+    if (neverRecordable(error)) {
+      log.error('a usage message cannot be recorded', { event: 'metering.usage_dropped', reason: error.code, organisationId: m.organisationId });
+      return 'dropped';
+    }
+    throw error;
+  }
 }
 
 export async function handleUsage(deps: Deps, message: DurableEnvelope): Promise<UsageOutcome> {
@@ -188,7 +201,7 @@ async function recordStorage(deps: Deps, log: Deps['logger'], envelope: Envelope
     return outcome;
   } catch (error) {
     // A constraint (no such Silo here, costs that do not add up) never passes on redelivery.
-    if (isAppError(error) && (error.category === 'conflict' || error.category === 'validation') && error.retryable === false) {
+    if (neverRecordable(error)) {
       log.error('a usage message cannot be recorded', { event: 'metering.usage_dropped', reason: error.code, organisationId: m.organisationId });
       return 'dropped';
     }

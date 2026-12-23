@@ -33,6 +33,10 @@ export const LIMITS = {
     liveMessageBytes: 256 * 1024,
     durableMessageBytes: 64 * 1024,
     durableRetentionSeconds: 7 * DAY,
+    // A message whose handler throws comes back after a wait that doubles with each delivery, up to a minute: one that
+    // can never pass retries steadily rather than at full speed (ENG-720: 1,500 failures a second filled a disk).
+    durableRedeliveryFirstMs: 500,
+    durableRedeliveryMaxMs: MINUTE * 1000,
     auditBacklogPageSeconds: 5 * MINUTE,
     changeEventsPerSecondPerOrganisation: 5_000,
     changeEventsPerSecondPerConnection: 1_000,

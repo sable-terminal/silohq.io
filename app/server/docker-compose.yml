@@ -18,8 +18,17 @@
 # azurite    Azurite: a customer's own Azure Blob Storage (D326).       npm run stores:up
 # datasilo-* The Data Silo's engine (Apache Doris) and its Iceberg catalog (Apache Polaris, ENG-690).
 #                                                                       npm run datasilo:up
+# Every container keeps at most 3 x 50 MB of log: with no cap, a Postgres log that 1,500 failures a second wrote
+# grew to 28 GB and filled the disk (ENG-720).
+x-logging: &logging
+  driver: json-file
+  options:
+    max-size: "50m"
+    max-file: "3"
+
 services:
   db:
+    logging: *logging
     image: pgvector/pgvector:pg16
     # The whole-schema migration takes thousands of locks in one transaction; room for
     # several test databases migrating at once. Logical replication, for the Silo Agent's
@@ -48,6 +57,7 @@ services:
   # as its own role, checked by auth_query, so row-level security sees the service, not
   # the pooler. Migrations bypass it and use db directly.
   pgbouncer:
+    logging: *logging
     image: edoburu/pgbouncer@sha256:8638aa563607256d3c7440437534195f1066a92b68015d89ae9d6b935b444a6d # PgBouncer 1.26.1
     environment:
       DB_HOST: db
@@ -76,6 +86,7 @@ services:
       retries: 30
 
   redis:
+    logging: *logging
     image: redis:7.4-alpine
     # noeviction: a full instance refuses writes rather than silently dropping live state,
     # locks or idempotency keys (design: Redis keyspaces).
@@ -90,6 +101,7 @@ services:
       retries: 30
 
   nats:
+    logging: *logging
     image: nats:2.10-alpine
     command: ["-js", "-sd", "/data", "-m", "8222"]
     ports:
@@ -102,6 +114,7 @@ services:
 
   # MQTT for the agent's industrial plugin (spec 20.2): NATS with its MQTT listener (nats/mqtt.conf).
   mqtt:
+    logging: *logging
     image: nats:2.10-alpine
     command: ["-c", "/etc/nats/mqtt.conf", "-m", "8222"]
     volumes:
@@ -115,6 +128,7 @@ services:
       retries: 30
 
   vault:
+    logging: *logging
     image: hashicorp/vault:1.17
     environment:
       VAULT_DEV_ROOT_TOKEN_ID: dev-root
@@ -130,6 +144,7 @@ services:
       retries: 30
 
   s3:
+    logging: *logging
     image: chrislusf/seaweedfs:4.50
     # Every test makes its own bucket, and each takes volumes: small volumes, as many as the
     # disk holds, or a long-lived container runs out ("No writable volumes").
@@ -144,6 +159,7 @@ services:
 
   # Topics and subscriptions are provisioned by the tests, as the cell template would.
   pubsub:
+    logging: *logging
     image: gcr.io/google.com/cloudsdktool/google-cloud-cli@sha256:112c21f8f6e04b03b393b3c34fb943a1f443e839f18c6492c364ac2e6c3ff935 # emulators, SDK 591.0.0
     command: ["gcloud", "beta", "emulators", "pubsub", "start", "--host-port=0.0.0.0:8085", "--project=silo-local"]
     ports:
@@ -155,6 +171,7 @@ services:
       retries: 60
 
   gcs:
+    logging: *logging
     image: fsouza/fake-gcs-server@sha256:797ce226d62f947c009dc40246b30cfb456b8473d8241407f9d6f2c04e4d69ef # 1.56.1
     command: ["-scheme", "http", "-port", "4443", "-backend", "memory",
       "-public-host", "127.0.0.1:54443", "-external-url", "http://127.0.0.1:54443"]
@@ -170,6 +187,7 @@ services:
   # (npm run stores:up). SeaweedFS with an identity checks every request's AWS Signature Version 4 as
   # S3 does; Azurite checks Azure's Shared Key. Their credentials are for local use only.
   s3auth:
+    logging: *logging
     profiles: ["stores"]
     image: chrislusf/seaweedfs:4.50
     command: ["server", "-s3", "-s3.config=/etc/seaweedfs/s3.json", "-dir=/data", "-volume.max=0", "-master.volumeSizeLimitMB=64"]
@@ -184,6 +202,7 @@ services:
       retries: 30
 
   azurite:
+    logging: *logging
     profiles: ["stores"]
     image: mcr.microsoft.com/azure-storage/azurite:3.35.0
     command: ["azurite-blob", "--blobHost", "0.0.0.0", "--blobPort", "10000", "--loose"]
@@ -194,6 +213,7 @@ services:
   # with the rest. One node, its own controller. The engine's nodes reach it as kafka:9092; the Mac and the tests as
   # 127.0.0.1:59092. The image carries Kafka's own command-line tools, which the tests produce messages with.
   kafka:
+    logging: *logging
     profiles: ["streams"]
     image: apache/kafka:3.9.1
     environment:
@@ -224,6 +244,7 @@ services:
   # started on request (npm run sources:up), never with the rest. Change data capture reads the
   # binary log, so it is on, row by row.
   mysql:
+    logging: *logging
     profiles: ["sources"]
     image: mysql:8.4
     environment:
@@ -240,6 +261,7 @@ services:
 
   # SQL Server has no arm64 image: on an Apple silicon Mac it runs under Docker's x86 emulation.
   mssql:
+    logging: *logging
     profiles: ["sources"]
     image: mcr.microsoft.com/mssql/server:2022-latest
     platform: linux/amd64
@@ -257,6 +279,7 @@ services:
 
   # Oracle Database 23ai Free (arm64 and x86), its pluggable database FREEPDB1.
   oracle:
+    logging: *logging
     profiles: ["sources"]
     image: gvenzl/oracle-free:23-slim-faststart
     environment:
@@ -276,6 +299,7 @@ services:
   # npm run datasilo:up, and npm run datasilo:down after. Settings are added to each image's own
   # configuration when its container starts, so no file here is written to.
   datasilo-fdb:
+    logging: *logging
     profiles: ["datasilo"]
     image: foundationdb/foundationdb:7.1.67
     platform: linux/amd64
@@ -290,6 +314,7 @@ services:
         ipv4_address: 172.29.82.2
 
   datasilo-ms:
+    logging: *logging
     profiles: ["datasilo"]
     image: apache/doris:ms-4.2.0
     mem_limit: 1024m
@@ -302,6 +327,7 @@ services:
         ipv4_address: 172.29.82.4
 
   datasilo-fe:
+    logging: *logging
     profiles: ["datasilo"]
     image: apache/doris:fe-4.2.0
     hostname: datasilo-fe
@@ -323,6 +349,7 @@ services:
         ipv4_address: 172.29.82.5
 
   datasilo-be:
+    logging: *logging
     profiles: ["datasilo"]
     image: apache/doris:be-4.2.0
     hostname: datasilo-be
@@ -361,6 +388,7 @@ services:
   # bootstrapped by Polaris's admin tool before it starts; run again, the bootstrap skips. The engine reaches it at
   # datasilo-catalog:8181, Silo at 127.0.0.1:58181. Local credentials only.
   datasilo-catalog-init:
+    logging: *logging
     profiles: ["datasilo"]
     image: apache/polaris-admin-tool:1.9.1
     command: ["bootstrap", "-r", "POLARIS", "-c", "POLARIS,root,local-polaris-root-secret"]
@@ -372,6 +400,7 @@ services:
     depends_on: [db]
 
   datasilo-catalog:
+    logging: *logging
     profiles: ["datasilo"]
     image: apache/polaris:1.9.1
     hostname: datasilo-catalog

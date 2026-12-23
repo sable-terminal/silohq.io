@@ -639,6 +639,39 @@ describe('Data Silo compute against its allowance (ENG-692, D-16)', () => {
       [['starting', 80], ['starting', 100], ['monthly', 80]], 'a new allowance warns afresh');
     assert.equal((await events('compute_allowance_reached')).length, 3);
   });
+
+  test('a run for an organisation this cell does not hold is dropped, not redelivered for ever (ENG-720)', async () => {
+    const nc = await connect({ servers: LOCAL.natsUrl });
+    try {
+      const jsm = await jetstreamManager(nc);
+      const durable = `${consumer}-metering-usage`;
+      const before = (await jsm.consumers.info('SILO_DURABLE', durable)).num_redelivered;
+      const foreign = uuidv7();
+      const finishedAt = new Date();
+      await bus.publish(asRelayed(dataSiloComputeUsedMessage), {
+        organisationId: foreign, occurredAt: finishedAt.toISOString(), correlationId: uuidv7(),
+        payload: {
+          organisationId: foreign, kind: 'statement', sourceId: uuidv7(), membershipId: root.membershipId, elapsedMs: 1_000,
+          startedAt: new Date(finishedAt.getTime() - 1_000).toISOString(), finishedAt: finishedAt.toISOString(),
+        },
+      } as never, { eventId: uuidv7(), orderingKey: foreign });
+      const deadline = Date.now() + 15_000;
+      let info = await jsm.consumers.info('SILO_DURABLE', durable);
+      while (Date.now() < deadline && (info.num_pending > 0 || info.num_ack_pending > 0)) {
+        await new Promise((resolve) => setTimeout(resolve, 100));
+        info = await jsm.consumers.info('SILO_DURABLE', durable);
+      }
+      // Past the first wait before a redelivery: had it been refused rather than dropped, it would be waiting or back.
+      await new Promise((resolve) => setTimeout(resolve, 1_500));
+      info = await jsm.consumers.info('SILO_DURABLE', durable);
+      assert.equal(info.num_pending, 0);
+      assert.equal(info.num_ack_pending, 0, 'acknowledged: dropped, not waiting to be delivered again');
+      assert.equal(info.num_redelivered, before, 'never delivered again');
+      assert.equal((await migrate.query('select count(*)::int as n from billing.compute_usage where organisation_id = $1', [foreign])).rows[0].n, 0);
+    } finally {
+      await nc.close();
+    }
+  });
 });
 
 describe('model usage from metering.usage (spec 7.8, 52.6, 73.5)', () => {

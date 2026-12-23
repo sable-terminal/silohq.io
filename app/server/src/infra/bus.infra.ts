@@ -211,7 +211,7 @@ export interface DurableBus {
   /** orderingKey: the topic's ordering key (spec 9.2), such as the organisation id. */
   publish<S extends z.ZodType>(definition: DurableMessage<S>, payload: z.input<S>,
     options: { eventId: string; orderingKey: string }): Promise<void>;
-  /** At least once: the handler must be idempotent on eventId. A throw redelivers. */
+  /** At least once: the handler must be idempotent on eventId. A throw redelivers, after a wait on JetStream. */
   /**
    * fromNow: a consumer made fresh (a test's, named anew each run) reads from when it is made, never what the stream
    * already keeps. A Pub/Sub subscription does so anyway.
@@ -223,6 +223,11 @@ export interface DurableBus {
 const STREAM = 'SILO_DURABLE';
 const SEVEN_DAYS_NS = LIMITS.bus.durableRetentionSeconds * 1_000_000_000;
 const CONSUMER = /^[a-z][a-z0-9-]{0,62}$/;
+
+/** How long JetStream waits before delivering again a message whose handler threw: doubling from the first wait to the
+ *  cap, so a message that can never pass retries steadily, never hot (ENG-720). */
+export const redeliveryDelayMs = (deliveryCount: number): number =>
+  Math.min(LIMITS.bus.durableRedeliveryMaxMs, LIMITS.bus.durableRedeliveryFirstMs * 2 ** Math.min(Math.max(deliveryCount - 1, 0), 20));
 
 async function connectJetStream(config: BusConfig, service: string): Promise<DurableBus> {
   if (config.durableUrl === undefined) throw new AppError('configuration', 'bus-durable is not configured', { code: 'config.bus.durable' });
@@ -266,7 +271,7 @@ async function connectJetStream(config: BusConfig, service: string): Promise<Dur
             }));
             message.ack();
           } catch {
-            message.nak();
+            message.nak(redeliveryDelayMs(message.info.deliveryCount));
           }
         }
       })();

@@ -6,7 +6,7 @@ import assert from 'node:assert/strict';
 import { after, before, describe, test } from 'node:test';
 import { z } from 'zod';
 import {
-  connectDurableBus, connectLiveBus, decode, defineDurableMessage, defineLiveMessage, liveSubjects,
+  connectDurableBus, connectLiveBus, decode, defineDurableMessage, defineLiveMessage, liveSubjects, redeliveryDelayMs,
   type DurableBus, type DurableEnvelope, type LiveBus,
 } from '../../src/infra/bus.infra.ts';
 import { uuidv7 } from '../../src/utils/id.util.ts';
@@ -159,19 +159,31 @@ for (const bus of durableBuses) {
     test('redelivers an event whose handler throws', async () => {
       const organisationId = uuidv7();
       const eventId = uuidv7();
-      let attempts = 0;
+      const attempts: number[] = [];
       let handled = false;
       const stop = await durable.subscribe('metering.usage', CONSUMERS[2]!, async (message) => {
         if (message.eventId !== eventId) return;
-        attempts += 1;
-        if (attempts === 1) throw new Error('first attempt fails');
+        attempts.push(Date.now());
+        if (attempts.length < 3) throw new Error('the first two attempts fail');
         handled = true;
       });
       await durable.publish(Usage, { organisationId, tokens: 1 }, { eventId, orderingKey: organisationId });
       await waitFor(() => handled);
       await stop();
       assert.ok(handled);
-      assert.ok(attempts >= 2);
+      assert.equal(attempts.length, 3);
+      // JetStream waits before each redelivery, longer each time (ENG-720), so a message that cannot pass never loops hot.
+      if (bus.deduplicates) {
+        assert.ok(attempts[1]! - attempts[0]! >= redeliveryDelayMs(1) - 50, `waited ${attempts[1]! - attempts[0]!} ms`);
+        assert.ok(attempts[2]! - attempts[1]! >= redeliveryDelayMs(2) - 50, `waited ${attempts[2]! - attempts[1]!} ms`);
+      }
+    });
+
+    test('the wait before a redelivery doubles to a cap', () => {
+      assert.deepEqual([1, 2, 3, 4].map(redeliveryDelayMs), [500, 1000, 2000, 4000]);
+      assert.equal(redeliveryDelayMs(8), 60_000);
+      assert.equal(redeliveryDelayMs(10_000), 60_000);
+      assert.equal(redeliveryDelayMs(0), 500);
     });
 
     test('refuses a message that does not match its schema', async () => {
