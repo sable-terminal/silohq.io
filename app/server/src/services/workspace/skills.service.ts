@@ -49,7 +49,7 @@ const options = (ctx: Context) => ({ request: ctx.request, correlationId: ctx.co
 
 // ----------------------------------------------------------------------------- views
 
-function skillView(s: Skill, open: SkillVersion | undefined): SkillView {
+export function skillView(s: Skill, open: SkillVersion | undefined): SkillView {
   return {
     id: s.id, name: s.name, description: s.description, ownerMembershipId: s.ownerMembershipId, origin: s.origin, approvedVersion: s.approvedVersion,
     open: open === undefined || !['draft', 'review', 'returned'].includes(open.state) ? null
@@ -58,7 +58,7 @@ function skillView(s: Skill, open: SkillVersion | undefined): SkillView {
   };
 }
 
-function versionView(v: SkillVersion): SkillVersionView {
+export function versionView(v: SkillVersion): SkillVersionView {
   return {
     id: v.id, skillId: v.skillId, version: v.version, state: v.state, procedure: v.procedure, definition: v.definition as Record<string, never>,
     findings: v.findings as SkillFinding[], origin: v.origin, basedOn: v.basedOn, changeNote: v.changeNote, authoredBy: v.authoredBy,
@@ -130,6 +130,11 @@ export async function findingsOfSkill(deps: WorkspaceDeps, ctx: Context, raw: Re
 }
 
 // ----------------------------------------------------------------------------- the library
+
+/** A skill that is not archived, or not found. */
+export async function loadSkill(db: Queryable, skillId: string): Promise<Skill> {
+  return load(db, skillId);
+}
 
 async function load(db: Queryable, skillId: string): Promise<Skill> {
   const skill = await skillRepo.findById(db, skillId);
@@ -291,7 +296,7 @@ export async function decideSkillVersion(deps: WorkspaceDeps, ctx: Context, skil
 
 // ----------------------------------------------------------------------------- a skill's own files
 
-const contentTypeOf = (name: string): string => (/\.docx$/i.test(name) ? DOCX : /\.xlsx$/i.test(name) ? XLSX : /\.pdf$/i.test(name) ? 'application/pdf'
+export const contentTypeOf = (name: string): string => (/\.docx$/i.test(name) ? DOCX : /\.xlsx$/i.test(name) ? XLSX : /\.pdf$/i.test(name) ? 'application/pdf'
   : /\.csv$/i.test(name) ? 'text/csv' : /\.(md|txt)$/i.test(name) ? 'text/plain' : 'application/octet-stream');
 
 function fileView(f: { id: string; name: string; contentType: string; createdAt: string }, bytes: Buffer | undefined): SkillFileView {

@@ -54,7 +54,7 @@ unverified**:
 | Stage | What | State |
 |---|---|---|
 | J1 | Deliverables and the template engine: the specification, fields and source rules, Word and Excel templates filled exactly, proposed from a template, tested on files. | Done |
-| J2 | Skills: the format (`SKILL.md` and its parts), the library, versions, review and approval (never by the author), templates kept with the skill. | Done; export and import as a folder to come |
+| J2 | Skills: the format (`SKILL.md` and its parts), the library, versions, review and approval (never by the author), templates kept with the skill. | Done, with export and import as a folder (ENG-565, below) |
 | J3 | The work engine: a run (stages, every value with its source and status, checks, flagged items, review decisions, deliverables produced into Files with their markings). | Done, with publishing: once produced with an approved version, each publishing step is proposed through one of the organisation's Action types as the person, and approved and verified as that Action requires |
 | J4 | Skill generation: drafted from a description, a sample's headers, templates and procedures; tried at once on the sample; questions and assumptions written into its procedure. | Done, with: an Ask conversation kept as a skill (its questions, in order, as the start of the description); work started three or more times in Ask in 90 days noticed (by conversations named alike) and offered as a skill; skills composed (finished work as another skill's input) |
 | J5 | Tests and evolution: cases per skill, run on every version; corrections proposed as new versions. | Done: a settled piece of work is kept as a test case; every version sent for review runs on each case, and is approved only once each passes (the same values, the same things flagged for a person, the same items). A change is asked for in words and Silo makes it as a new draft from the skill as it is, with what people decided in review; the skill page shows values people keep setting by hand and offers to improve it |
@@ -62,6 +62,31 @@ unverified**:
 | J7 | References: an aerospace configuration control job end to end (synthetic systems, records and templates), and unrelated jobs to prove it is general. | Done for the configuration control job on 4100 (below; `npm run try:aerospace` serves its invented systems and writes its files); a remittance reconciliation runs end to end in the service tests; a goods received note was written and run on 4100. Publishing the minutes to the PLM was not walked live (publishing is tested end to end in the service tests) |
 
 Nothing from Airbus is used: the systems, records, procedures and templates of the reference are invented.
+
+## A skill as a folder (J2, ENG-565)
+
+- **The folder** is `<skill name>/`, zipped as `<skill name>.silo-skill.zip`. It holds:
+  - `SKILL.md`: the procedure in words, with its name and description at the top (`---` front matter, as other tools
+    that read skills expect);
+  - `skill.json`: the format (`silo-skill`, version 1), the version it was made from, its change note, any markings, and
+    the definition. Each deliverable's template is named by its path in the folder (`templates/<file>`), never by an
+    organisation's file id;
+  - `templates/`: every file kept with the skill, as it was given, each with its SHA-256 in `skill.json`.
+- **Not in it:** tests. They are kept from runs and hold the organisation's records.
+- **Export:** "Export" on a skill's page. It needs `skill.save`, and Files checks `file.export`. Only a version someone
+  approved is exported (reviewed content only), by default the version in use. The folder goes into Files as the
+  person's export: its source is the skill version (`skill_package`), its lineage the skill version, and it is audited
+  as `skill_package_exported`.
+- **Import:** "Import a skill" in the library, with `skill.save`. The zip becomes a new skill owned by the person
+  importing it (origin "import"), under its own name or one they give:
+  - its templates are kept with it, each read as a template added by hand is (a Word or Excel template must be one
+    Silo fills), and the definition's paths point at them;
+  - the definition is checked against this organisation's names, and what is wrong is its findings;
+  - it is a draft: someone other than the importer approves it before anyone runs it;
+  - it is audited as `skill_package_imported`.
+- **Refused whole:** a zip that is not a skill's folder, has no `skill.json`, names a template it does not hold, holds
+  a template that does not match its SHA-256, or goes beyond a skill's limits (50 templates, 10 MiB each). Nothing is
+  made.
 
 ## Test cases and changes (J5)
 

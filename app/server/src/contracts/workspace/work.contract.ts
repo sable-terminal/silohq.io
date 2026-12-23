@@ -6,6 +6,7 @@
 import { z } from 'zod';
 import { defineContract } from '../endpoint.contract.ts';
 import { recordValue } from '../../utils/recordValue.util.ts';
+import { fileView } from '../files/file.contract.ts';
 import { skillDefinition, skillFinding } from './skill.contract.ts';
 
 const CALLERS = ['gateway'] as const;
@@ -114,6 +115,40 @@ export const listSkillFiles = defineContract({
   service: 'workspace', name: 'listSkillFiles', method: 'GET', path: '/v1/skills/:skillId/files', callers: CALLERS,
   context: 'organisation', idempotency: 'none', params: skillParams,
   response: z.object({ files: z.array(skillFileView) }),
+});
+
+/**
+ * A skill as a folder (ENG-565; J2): SKILL.md (the procedure, its name and description at the top), skill.json (the
+ * format, the definition, each template by its path) and templates/ (every file kept with the skill), zipped. Its tests
+ * are not in it: they are kept from runs and hold the organisation's records. Exported from an approved version only
+ * (reviewed content), into Files as the person's export (Files checks file.export).
+ */
+export const exportSkillPackage = defineContract({
+  service: 'workspace', name: 'exportSkillPackage', method: 'POST', path: '/v1/skills/:skillId/packages', callers: CALLERS,
+  context: 'organisation', idempotency: 'keyed', params: skillParams,
+  body: z.strictObject({
+    /** An approved version (or one approved before); absent, the version people run. */
+    version: z.int().min(1).optional(),
+    folderId: z.uuid().optional(),
+  }),
+  response: z.object({ file: fileView, version: z.int(), templates: z.int() }), status: 201,
+});
+
+/**
+ * A skill's folder, zipped, made a new skill: owned by the person who imports it, its templates kept with it and the
+ * definition's paths pointing at them, checked against this organisation's names (what is wrong is its findings), and
+ * approved by someone else before anyone runs it.
+ */
+export const importSkillPackage = defineContract({
+  service: 'workspace', name: 'importSkillPackage', method: 'POST', path: '/v1/skill-packages', callers: CALLERS,
+  context: 'organisation', idempotency: 'keyed',
+  body: z.strictObject({
+    /** The zip, base64. */
+    contentBase64: z.base64().min(4).max(40_000_000),
+    /** A name of the person's own; absent, the package's. */
+    name: z.string().trim().min(1).max(200).optional(),
+  }),
+  response: z.object({ skill: skillView, version: skillVersionView, templates: z.int() }), status: 201, maxBodyBytes: 40 * 1024 * 1024,
 });
 
 /**

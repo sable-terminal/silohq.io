@@ -6,6 +6,7 @@
 import assert from 'node:assert/strict';
 import { after, before, beforeEach, describe, test } from 'node:test';
 import type { Browser, Page } from 'playwright-core';
+import { downloadFile } from '../../server/src/contracts/files/file.contract.ts';
 import { createSkill, decideSkillVersion, getWorkRun, startWorkRun, submitSkillVersion } from '../../server/src/contracts/workspace/work.contract.ts';
 import { skillDefinition } from '../../server/src/contracts/workspace/skill.contract.ts';
 import { service as compileService } from '../../server/src/routes/compile/index.route.ts';
@@ -20,7 +21,7 @@ import { unavailableEngine } from '../../server/src/services/workspace/queryEngi
 import { LOCAL } from '../../server/tests/infra/services.helper.ts';
 import { createMemoryStore } from '../../server/tests/services/memoryStore.helper.ts';
 import { startRecognitionCell, type RecognitionCell } from '../../server/tests/services/recognition.helper.ts';
-import { buildExport, gatewayAt, launch, open, signIn, skip } from './browser.helper.ts';
+import { buildExport, gatewayAt, launch, open, shot, signIn, skip } from './browser.helper.ts';
 
 let r: RecognitionCell;
 let browser: Browser;
@@ -193,6 +194,33 @@ describe('Work in a browser', { skip }, () => {
     await page.getByRole('tab', { name: 'Versions' }).click();
     await main().getByRole('cell', { name: /Leave the rating out: we only need the region now\. \(changed by Silo\)/ }).waitFor({ timeout: 60_000 });
     await main().getByText('Version 1 in use').waitFor();
+    assert.deepEqual(problems, []);
+  });
+
+  test('a skill as a folder (ENG-565): exported into Files from its approved version, and imported back as a new draft of the importer\'s', async () => {
+    await page.goto(`${origin}/work/skills/?skill=${timesheetId}`);
+    await main().getByRole('button', { name: 'Export', exact: true }).click();
+    const done = main().getByRole('region', { name: 'Version 1 exported as a folder' }).or(main().getByText('Version 1 exported as a folder')).first();
+    await done.waitFor({ timeout: 30_000 });
+    await main().getByText('Its tests are not in it: they hold your records.', { exact: false }).waitFor();
+    await shot(page, 'skill-exported');
+    const href = await main().getByRole('link', { name: 'Open it in Files' }).getAttribute('href');
+    const fileId = new URL(href!, origin).searchParams.get('file')!;
+    const zip = Buffer.from((await r.gateway.call(downloadFile, { params: { fileId } }, r.cell.as(r.root))).content, 'base64');
+
+    // Imported from the library: a new draft, its names all found here.
+    await page.goto(`${origin}/work/skills/`);
+    await main().getByRole('button', { name: 'Import a skill' }).click();
+    const d = page.getByRole('dialog', { name: 'Import a skill' });
+    await d.locator('input[type="file"]').setInputFiles({ name: 'Timesheet check.silo-skill.zip', mimeType: 'application/zip', buffer: zip });
+    await d.getByLabel('Its name here').fill('Timesheet check, imported');
+    await d.getByRole('button', { name: 'Import', exact: true }).click();
+    await d.getByText('Timesheet check, imported is a new draft').waitFor({ timeout: 30_000 });
+    await d.getByText('Everything it names was found here.', { exact: false }).waitFor();
+    await shot(page, 'skill-imported');
+    await d.getByRole('button', { name: 'Open the skill' }).click();
+    await page.waitForURL((url) => url.searchParams.get('skill') !== null && url.searchParams.get('skill') !== timesheetId);
+    await main().getByText('Not approved yet').waitFor();
     assert.deepEqual(problems, []);
   });
 });

@@ -66,6 +66,8 @@ export const storedExportSource = z.discriminatedUnion('kind', [
   z.strictObject({ kind: z.literal('ask_artifact'), artifactId: z.uuid() }),
   /** A skill's run (8 Dec 2026): its evidence, or a deliverable it produced: only from workspace. */
   z.strictObject({ kind: z.literal('work_run'), workRunId: z.uuid() }),
+  /** A skill's approved version as a package (ENG-565): only from workspace. */
+  z.strictObject({ kind: z.literal('skill_package'), skillVersionId: z.uuid() }),
   /** A person's dashboard as a document (D358): only from workspace, for the exporter's own dashboard. */
   z.strictObject({ kind: z.literal('dashboard'), membershipId: z.uuid() }),
 ]);

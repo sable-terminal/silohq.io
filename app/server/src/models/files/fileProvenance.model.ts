@@ -25,6 +25,7 @@ export interface FileProvenance {
   sourceDashboardMembershipId: string | null;
   sourceAskArtifactId: string | null;
   sourceWorkRunId: string | null;
+  sourceSkillVersionId: string | null;
   sourceKind:
     | 'view'
     | 'finding'
@@ -42,7 +43,8 @@ export interface FileProvenance {
     | 'file_conversion'
     | 'dashboard'
     | 'ask_artifact'
-    | 'work_run';
+    | 'work_run'
+    | 'skill_package';
   /**
    * Opaque id of the executed query run (view, finding and receipt exports). No foreign key: data
    * plane. Null for a lineage export, which runs no query.
@@ -72,6 +74,7 @@ export interface NewFileProvenance {
   sourceDashboardMembershipId?: string | null;
   sourceAskArtifactId?: string | null;
   sourceWorkRunId?: string | null;
+  sourceSkillVersionId?: string | null;
   runReference?: string | null;
   producedAt: string;
 }
@@ -101,6 +104,7 @@ export const fileProvenanceTable: TableSpec<FileProvenance> = {
     sourceDashboardMembershipId: '"source_dashboard_membership_id"',
     sourceAskArtifactId: '"source_ask_artifact_id"',
     sourceWorkRunId: '"source_work_run_id"',
+    sourceSkillVersionId: '"source_skill_version_id"',
     sourceKind: '"source_kind"',
     runReference: '"run_reference"',
     producedAt: '"produced_at"',
@@ -126,6 +130,7 @@ export const fileProvenanceTable: TableSpec<FileProvenance> = {
     '"source_dashboard_membership_id" as "sourceDashboardMembershipId"',
     '"source_ask_artifact_id" as "sourceAskArtifactId"',
     '"source_work_run_id" as "sourceWorkRunId"',
+    '"source_skill_version_id" as "sourceSkillVersionId"',
     '"source_kind" as "sourceKind"',
     '"run_reference" as "runReference"',
     '"produced_at" as "producedAt"',

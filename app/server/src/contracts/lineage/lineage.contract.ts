@@ -49,6 +49,8 @@ export const NODE_KINDS = [
   'process_analysis',
   // A notebook (D239): from it and what its cells read.
   'notebook',
+  // A skill's version (ENG-565): a skill package exported from it.
+  'skill_version',
 ] as const;
 export type NodeKind = (typeof NODE_KINDS)[number];
 

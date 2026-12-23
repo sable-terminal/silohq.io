@@ -4,7 +4,8 @@
 // person's words with what they have (a sample of what the work starts from, the templates it is written in, the
 // procedures it follows), written by Silo in the background; and a skill's own page: how it works (its procedure, and
 // field by field where every value comes from and the rules it must pass), its versions with who approved them (never
-// their author), its files, and a try on real input. ?skill= opens one.
+// their author), its files, and a try on real input. ?skill= opens one. A skill goes elsewhere as a folder (ENG-565):
+// exported from its approved version into Files, and imported from a zip as a new skill of the person's own.
 
 import { useRouter } from 'next/navigation';
 import { useEffect, useState } from 'react';
@@ -25,6 +26,7 @@ import { useToast } from '../../components/toast.component.tsx';
 import { useData, useMutation, useQuery } from '../../data/query.data.ts';
 import { useDirectory } from '../../hooks/directory.hook.ts';
 import { useParams } from '../../hooks/params.hook.ts';
+import { plural } from '../../utils/format.util.ts';
 import { hrefWith } from '../../utils/href.util.ts';
 import { isActive, stageWords, useJobFor, useWhenDone } from '../../shell/jobs.shell.tsx';
 import { EffortSlider, useEffort } from '../ask/effort.view.tsx';
@@ -49,7 +51,10 @@ function Library() {
   const repeated = repeatedWork(threads.data?.threads ?? []).filter((r) => !skills.some((s) => s.name.toLowerCase() === r.title.toLowerCase()))[0];
   return (
     <Page title="Skills" description="How work is done here. Describe a piece of work and Silo writes the skill; it is tried, then approved by someone who did not write it, before anyone relies on it."
-      actions={<Button variant="primary" icon="sparkle" onClick={() => set({ new: '1' })}>New skill</Button>}>
+      actions={<span className={styles.row}>
+        <Button icon="upload" onClick={() => set({ import: '1' })}>Import a skill</Button>
+        <Button variant="primary" icon="sparkle" onClick={() => set({ new: '1' })}>New skill</Button>
+      </span>}>
       {repeated !== undefined ? (
         <Banner tone="info" title="You do this often"
           action={<Button size="sm" icon="sparkle" onClick={() => {
@@ -82,7 +87,48 @@ function Library() {
         )}
       </QueryView>
       {params.get('new') !== null ? <NewSkill onClose={() => set({ new: undefined })} /> : null}
+      {params.get('import') !== null ? <ImportSkill onClose={() => set({ import: undefined })} /> : null}
     </Page>
+  );
+}
+
+/** A skill's folder, exported from this or another organisation (ENG-565): a new draft of the person's own. */
+function ImportSkill({ onClose }: { onClose: () => void }) {
+  const router = useRouter();
+  const imp = useMutation('importSkillPackage', { invalidates: ['listSkills'] });
+  const [file, setFile] = useState<File | undefined>();
+  const [name, setName] = useState('');
+  const made = imp.data;
+  return (
+    <Dialog open onClose={onClose} title="Import a skill" size="md" busy={imp.pending}
+      description="A skill exported as a folder (a .silo-skill.zip file), from this organisation or another. It becomes a new draft of yours, with its templates, and someone else approves it before anyone relies on it.">
+      <form className={styles.stack} onSubmit={async (e) => {
+        e.preventDefault();
+        if (file === undefined) return;
+        await imp.run({ body: { contentBase64: await base64Of(file), ...(name.trim() === '' ? {} : { name: name.trim() }) } });
+      }}>
+        <FileField label="The skill's folder, zipped" accept=".zip,application/zip" onFiles={(files) => {
+          setFile(files[0]);
+          imp.reset();
+        }} />
+        <TextField label="Its name here" hint="Leave it empty to keep the name it was exported with." value={name} maxLength={200} onChange={(e) => setName(e.target.value)} />
+        {made !== undefined ? (
+          <Banner tone={made.version.findings.length === 0 ? 'ok' : 'warn'} title={`${made.skill.name} is a new draft`}>
+            {made.templates > 0 ? `${plural(made.templates, 'template')} kept with it. ` : ''}
+            {made.version.findings.length === 0
+              ? 'Everything it names was found here. Try it, then send it for approval.'
+              : `${plural(made.version.findings.length, 'thing')} it names ${made.version.findings.length === 1 ? 'needs' : 'need'} fixing for this organisation before it can be approved: they are listed on the skill.`}
+          </Banner>
+        ) : null}
+        {imp.error !== undefined ? <ErrorMessage error={imp.error} /> : null}
+        <FormActions>
+          <Button onClick={onClose}>{made === undefined ? 'Cancel' : 'Close'}</Button>
+          {made === undefined
+            ? <Button type="submit" variant="primary" pending={imp.pending} blocked={imp.blocked} disabled={file === undefined}>Import</Button>
+            : <Button variant="primary" onClick={() => router.push(skillHref(made.skill.id) as never)}>Open the skill</Button>}
+        </FormActions>
+      </form>
+    </Dialog>
   );
 }
 
@@ -160,6 +206,7 @@ function SkillPage({ skillId }: { skillId: string }) {
   const [changing, setChanging] = useState<string | undefined>();
   const submit = useMutation('submitSkillVersion', { invalidates: ['getSkill', 'getSkillVersion', 'listSkills'] });
   const decide = useMutation('decideSkillVersion', { invalidates: ['getSkill', 'getSkillVersion', 'listSkills'] });
+  const exportIt = useMutation('exportSkillPackage');
   // A skill Silo has just written from a sample in this tab: offered a first try on it at once.
   useEffect(() => {
     if (!writing && job !== undefined && job.status === 'succeeded' && attachedSamples.has(skillId) && version.data?.findings.length === 0) setTrying(true);
@@ -181,11 +228,20 @@ function SkillPage({ skillId }: { skillId: string }) {
         {skill.open !== null ? <Badge tone={skill.open.state === 'review' ? 'warn' : 'neutral'}>Version {skill.open.version} {skill.open.state === 'review' ? 'in review' : skill.open.state}</Badge> : null}
       </span>}
       actions={<span className={styles.row}>
+        <Button icon="download" pending={exportIt.pending} blocked={skill.approvedVersion === null ? 'A skill is exported once a version is approved' : exportIt.blocked}
+          onClick={() => void exportIt.run({ params: { skillId }, body: {} }).then((r) => r.ok && say(`Saved to Files as ${r.data.file.name}`))}>Export</Button>
         <Button icon="sparkle" disabled={writing || skill.open?.state === 'review'} onClick={() => setChanging('')}>Ask for a change</Button>
         <Button variant="primary" icon="play" disabled={writing || def === undefined || (v?.findings.length ?? 1) > 0} onClick={() => setTrying(true)}>
           {skill.approvedVersion !== null && v?.state === 'approved' ? 'Do this work' : 'Try it'}
         </Button>
       </span>}>
+      {exportIt.data !== undefined ? (
+        <Banner tone="ok" title={`Version ${exportIt.data.version} exported as a folder`}
+          action={<LinkButton size="sm" href={hrefWith('/files/all/', { file: exportIt.data.file.id })}>Open it in Files</LinkButton>}>
+          {exportIt.data.file.name} holds {exportIt.data.templates > 0 ? `SKILL.md, the definition and ${plural(exportIt.data.templates, 'template')}` : 'SKILL.md and the definition'}. Its tests are not in it: they hold your records. Another organisation imports it from its Skills page.
+        </Banner>
+      ) : null}
+      {exportIt.error !== undefined ? <ErrorMessage error={exportIt.error} /> : null}
       {writing ? (
         <Banner tone="info" title={changeMode ? 'Silo is making the change you asked for' : 'Silo is writing this skill'}>
           <span className={styles.row} role="status"><Spinner /> {stageWords(job!.stage) ?? 'Working'}</span>

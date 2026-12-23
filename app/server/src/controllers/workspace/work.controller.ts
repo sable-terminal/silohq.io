@@ -1,13 +1,15 @@
 // Skills and their runs (8 Dec 2026): contracts to the services, nothing more.
 
 import type {
-  addSkillFile, listSkillFiles, createSkill, draftSkill, decideSkillVersion, decideWorkRun, getSkill, getSkillVersion, getWorkRun, listSkills, listWorkRuns, produceWorkRun, saveSkillDraft,
+  addSkillFile, listSkillFiles, createSkill, exportSkillPackage, importSkillPackage, draftSkill, decideSkillVersion, decideWorkRun, getSkill, getSkillVersion, getWorkRun, listSkills, listWorkRuns, produceWorkRun, saveSkillDraft,
   startWorkRun, submitSkillVersion, keepRunAsTest, listSkillTests, runSkillTests, askToChangeSkill, publishWorkRun,
 } from '../../contracts/workspace/work.contract.ts';
 import type { RouteHandlers } from '../../infra/http.infra.ts';
 import type { WorkspaceDeps } from '../../services/workspace/deps.service.ts';
 import * as skills from '../../services/workspace/skills.service.ts';
 import { askToChangeSkill as askToChange, draftSkill as draft } from '../../services/workspace/skillDrafting.service.ts';
+import * as packages from '../../services/workspace/skillPackage.service.ts';
+import { getExport } from '../../contracts/files/file.contract.ts';
 
 export function workController(deps: WorkspaceDeps) {
   return {
@@ -32,6 +34,27 @@ export function workController(deps: WorkspaceDeps) {
     draftSkill: { handle: (input, ctx) => draft(deps, ctx, input.body) } satisfies RouteHandlers<typeof draftSkill>,
     addSkillFile: { handle: (input, ctx) => skills.addSkillFile(deps, ctx, input.params.skillId, input.body) } satisfies RouteHandlers<typeof addSkillFile>,
     listSkillFiles: { handle: async (input, ctx) => ({ files: await skills.listSkillFiles(deps, ctx, input.params.skillId) }) } satisfies RouteHandlers<typeof listSkillFiles>,
+    // A skill as a folder (ENG-565).
+    exportSkillPackage: {
+      handle: (input, ctx) => packages.exportSkillPackage(deps, ctx, input.params.skillId, input.body),
+      resultRef: (out) => `${out.file.id}.${out.version}.${out.templates}`,
+      // A retry: the file the first request made, as its maker sees it now.
+      async replay(ref, ctx) {
+        const [fileId, version, templates] = (ref ?? '').split('.');
+        const file = await deps.services.call(getExport, { params: { fileId: fileId! } }, { request: ctx.request, correlationId: ctx.correlationId });
+        return { file, version: Number(version), templates: Number(templates) };
+      },
+    } satisfies RouteHandlers<typeof exportSkillPackage>,
+    importSkillPackage: {
+      handle: (input, ctx) => packages.importSkillPackage(deps, ctx, input.body),
+      resultRef: (out) => `${out.skill.id}.${out.templates}`,
+      // A retry: the skill the first made.
+      async replay(ref, ctx) {
+        const [skillId, templates] = (ref ?? '').split('.');
+        const read = await skills.getSkill(deps, ctx, skillId!);
+        return { skill: read.skill, version: await skills.getSkillVersion(deps, ctx, skillId!, 1), templates: Number(templates) };
+      },
+    } satisfies RouteHandlers<typeof importSkillPackage>,
     startWorkRun: {
       handle: (input, ctx) => skills.startWorkRun(deps, ctx, input.body),
       resultRef: (out) => out.id,

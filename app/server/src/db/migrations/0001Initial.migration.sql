@@ -4159,7 +4159,9 @@ create table gov.lineage_nodes (
                                     'object_type_version', 'link_type_version', 'action_type_version',
                                     'function_version', 'object_set', 'view', 'app_version', 'export',
                                     'ask_prompt', 'action', 'receipt', 'scenario', 'simulation_result',
-                                    'silo', 'import_file', 'finding', 'workbook', 'report', 'process_analysis', 'notebook')),
+                                    'silo', 'import_file', 'finding', 'workbook', 'report', 'process_analysis', 'notebook',
+                                    -- ENG-565: a skill's version, exported as a package (ref_id the skill, version the version's row).
+                                    'skill_version')),
   ref_id                          uuid not null,
   version                         text not null check (length(version) > 0),
   created_by_membership_id        uuid,
@@ -16235,6 +16237,8 @@ create table files.file_provenance (
   source_ask_artifact_id   uuid,
   -- A skill's run: its evidence or a deliverable (8 Dec 2026).
   source_work_run_id       uuid,
+  -- A skill's approved version exported as a package: its procedure, definition and templates (ENG-565).
+  source_skill_version_id  uuid,
   source_kind              text not null generated always as (
                              case
                                when source_saved_view_id is not null then 'view'
@@ -16254,10 +16258,12 @@ create table files.file_provenance (
                                when source_dashboard_membership_id is not null then 'dashboard'
                                when source_ask_artifact_id is not null then 'ask_artifact'
                                when source_work_run_id is not null then 'work_run'
+                               when source_skill_version_id is not null then 'skill_package'
                              end) stored
                              check (source_kind in ('view', 'finding', 'ranking', 'receipt', 'scenario_run',
                                                     'cron_report', 'canvas_view', 'lineage', 'app_package', 'workbook', 'report',
-                                                    'process_analysis', 'notebook', 'file_conversion', 'dashboard', 'ask_artifact', 'work_run')),
+                                                    'process_analysis', 'notebook', 'file_conversion', 'dashboard', 'ask_artifact', 'work_run',
+                                                    'skill_package')),
   run_reference            uuid,
   produced_at              timestamptz not null,
   primary key (organisation_id, file_id),
@@ -16284,9 +16290,11 @@ create table files.file_provenance (
                       source_simulation_run_id, source_automation_run_id, source_canvas_view_id,
                       source_lineage_node_id, source_app_version_id, source_workbook_id, source_report_id,
                       source_process_analysis_id, source_notebook_id, source_file_id, source_dashboard_membership_id,
-                      source_ask_artifact_id, source_work_run_id) = 1),
+                      source_ask_artifact_id, source_work_run_id, source_skill_version_id) = 1),
   constraint file_provenance_source_work_run_fkey
-    foreign key (organisation_id, source_work_run_id) references workspace.work_runs (organisation_id, id)
+    foreign key (organisation_id, source_work_run_id) references workspace.work_runs (organisation_id, id),
+  constraint file_provenance_source_skill_version_fkey
+    foreign key (organisation_id, source_skill_version_id) references workspace.skill_versions (organisation_id, id)
 );
 comment on table files.file_provenance is
   'Which source and run produced a file, when; kept after the source is removed.';
@@ -16320,6 +16328,8 @@ create index file_provenance_notebook on files.file_provenance (organisation_id,
   where source_notebook_id is not null;
 create index file_provenance_work_run on files.file_provenance (organisation_id, source_work_run_id)
   where source_work_run_id is not null;
+create index file_provenance_skill_version on files.file_provenance (organisation_id, source_skill_version_id)
+  where source_skill_version_id is not null;
 -- D422: a replay of what Ask made, kept as a video.
 alter table files.file_provenance
   add constraint file_provenance_source_ask_artifact_fkey

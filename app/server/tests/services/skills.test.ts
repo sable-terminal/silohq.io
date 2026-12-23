@@ -2,7 +2,8 @@
 // a customer's remittance sheet with the invoices in a connected system. A member writes the skill; someone else approves
 // it (never its author); the member attaches the sheet to a run, which reads the invoices as them, works every value out
 // with where it came from and flags what does not reconcile; their decisions settle it; and the reconciliation is produced
-// into Files, its markings carried. Real processes: compile, planner, executor, files, workspace.
+// into Files, its markings carried. A skill is exported as a folder from its approved version and imported as a new skill
+// (ENG-565). Real processes: compile, planner, executor, files, workspace.
 
 import assert from 'node:assert/strict';
 import { after, before, describe, test } from 'node:test';
@@ -13,11 +14,13 @@ import { downloadFile } from '../../src/contracts/files/file.contract.ts';
 import { grantConnection, revokeConnectionGrant } from '../../src/contracts/policy/governance.contract.ts';
 import {
   createSkill, decideSkillVersion, decideWorkRun, getSkill, getWorkRun, keepRunAsTest, listSkillTests, produceWorkRun, saveSkillDraft, startWorkRun,
-  submitSkillVersion, publishWorkRun,
+  submitSkillVersion, publishWorkRun, addSkillFile, listSkillFiles, exportSkillPackage, importSkillPackage, getSkillVersion,
 } from '../../src/contracts/workspace/work.contract.ts';
 import type { SkillDefinitionInput } from '../../src/contracts/workspace/skill.contract.ts';
 import { parseWorkbook } from '../../src/services/siloes-import/workbook.service.ts';
 import { sleep } from '../../src/utils/time.util.ts';
+import { zipContents, zipEntries } from '../../src/utils/zip.util.ts';
+import { zipFiles } from '../../src/utils/zipWrite.util.ts';
 import type { Signed } from './connect.helper.ts';
 import { createFilesCell, INVOICES, invoiceType, type FilesCell } from './scheduler.helper.ts';
 
@@ -276,3 +279,66 @@ describe('skills composed, and results published to a system', () => {
   });
 });
 
+describe('a skill as a folder (ENG-565)', () => {
+  const W = 'xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"';
+  const letter = zipFiles([
+    ['[Content_Types].xml', Buffer.from('<?xml version="1.0"?><Types/>')],
+    ['word/document.xml', Buffer.from(`<?xml version="1.0"?><w:document ${W}><w:body><w:p><w:r><w:t>Paid by {{payer}}</w:t></w:r></w:p>`
+      + '<w:tbl><w:tr><w:tc><w:p><w:r><w:t>{{items.invoice}}</w:t></w:r></w:p></w:tc><w:tc><w:p><w:r><w:t>{{items.difference}}</w:t></w:r></w:p></w:tc></w:tr></w:tbl></w:body></w:document>')],
+  ]);
+  const unzip = async (bytes: Buffer) => {
+    const source = { size: bytes.length, read: async (a: number, b: number) => bytes.subarray(a, b) };
+    const out = new Map<string, Buffer>();
+    for await (const { entry, body } of zipContents(source, await zipEntries(source))) out.set(entry.name, body);
+    return out;
+  };
+
+  test('exported from its approved version into Files, its template by its path; imported as a new draft of the importer\'s, the template kept and pointed at', async () => {
+    const made = await f.gateway.call(createSkill, { body: { name: 'Remittance letters', description: 'A letter for each remittance', procedure: '# Write the letter\n\nOne line for each invoice paid.', definition: definition as never } }, f.keyed(f.member));
+    const skillId = made.skill.id;
+    // Only reviewed content leaves: a draft is not exported.
+    await assert.rejects(f.gateway.call(exportSkillPackage, { params: { skillId }, body: {} }, f.keyed(f.member)), { code: 'workspace.skill_package_needs_approved' });
+    const template = await f.gateway.call(addSkillFile, { params: { skillId }, body: { name: 'Remittance letter.docx', contentBase64: letter.toString('base64') } }, f.cell.as(f.member));
+    const withLetter = { ...definition, deliverables: [...definition.deliverables, { key: 'letter', name: 'Letter', kind: 'document', template: template.id, values: [{ key: 'payer', from: { kind: 'value', input: 'payer' } }] }] };
+    const saved = await f.gateway.call(saveSkillDraft, { params: { skillId }, body: { procedure: made.version.procedure, definition: withLetter as never, changeNote: 'With the letter', lockVersion: made.version.lockVersion } }, f.cell.as(f.member));
+    assert.deepEqual(saved.findings, []);
+    const submitted = await f.gateway.call(submitSkillVersion, { params: { skillId, version: 1 }, body: { lockVersion: saved.lockVersion } }, f.cell.as(f.member));
+    await f.gateway.call(decideSkillVersion, { params: { skillId, version: 1 }, body: { decision: 'approve', lockVersion: submitted.lockVersion } }, f.cell.as(f.root));
+
+    // Exported into Files as the member's own export, from the version people run.
+    const exported = await f.gateway.call(exportSkillPackage, { params: { skillId }, body: {} }, f.keyed(f.member));
+    assert.deepEqual([exported.file.name, exported.file.contentType, exported.version, exported.templates, exported.file.provenance?.sourceKind],
+      ['Remittance letters.silo-skill.zip', 'application/zip', 1, 1, 'skill_package']);
+    const zip = Buffer.from((await f.gateway.call(downloadFile, { params: { fileId: exported.file.id } }, f.cell.as(f.member))).content, 'base64');
+    const parts = await unzip(zip);
+    assert.deepEqual([...parts.keys()], ['remittance-letters/SKILL.md', 'remittance-letters/skill.json', 'remittance-letters/templates/Remittance letter.docx']);
+    assert.equal(parts.get('remittance-letters/SKILL.md')!.toString(), '---\nname: "Remittance letters"\ndescription: "A letter for each remittance"\n---\n\n# Write the letter\n\nOne line for each invoice paid.\n');
+    const json = parts.get('remittance-letters/skill.json')!.toString();
+    const pkg = JSON.parse(json) as { format: string; version: number; changeNote: string; definition: { deliverables: { template?: string }[] }; templates: { path: string }[] };
+    assert.deepEqual([pkg.format, pkg.version, pkg.changeNote, pkg.definition.deliverables[1]!.template, pkg.templates.map((t) => t.path)],
+      ['silo-skill', 1, 'With the letter', 'templates/Remittance letter.docx', ['templates/Remittance letter.docx']]);
+    assert.equal(json.includes(template.id), false, 'no file id of this organisation');
+    assert.deepEqual(parts.get('remittance-letters/templates/Remittance letter.docx'), letter);
+
+    // Imported by someone else: a new skill of theirs, a draft for another person to approve, its template its own.
+    const imported = await f.gateway.call(importSkillPackage, { body: { contentBase64: zip.toString('base64'), name: 'Remittance letters (imported)' } }, f.keyed(f.root));
+    assert.deepEqual([imported.skill.name, imported.skill.origin, imported.skill.ownerMembershipId, imported.skill.approvedVersion, imported.templates],
+      ['Remittance letters (imported)', 'import', f.root.membershipId, null, 1]);
+    assert.deepEqual([imported.version.state, imported.version.origin, imported.version.findings, imported.version.procedure, imported.version.changeNote],
+      ['draft', 'import', [], '# Write the letter\n\nOne line for each invoice paid.', 'Imported from version 1 of Remittance letters: With the letter']);
+    const files = await f.gateway.call(listSkillFiles, { params: { skillId: imported.skill.id } }, f.cell.as(f.root));
+    assert.deepEqual(files.files.map((x) => [x.name, x.fields?.values]), [['Remittance letter.docx', ['payer']]]);
+    const version = await f.gateway.call(getSkillVersion, { params: { skillId: imported.skill.id, version: 1 } }, f.cell.as(f.root));
+    const pointed = (version.definition as { deliverables: { template?: string }[] }).deliverables[1]!.template;
+    assert.equal(pointed, files.files[0]!.id);
+    assert.notEqual(pointed, template.id);
+
+    // A folder that is not whole, or not a folder at all, is refused, and nothing is made.
+    const broken = zipFiles([['skill.json', Buffer.from(json.replace('"templates": [', '"templates": [{ "path": "templates/Gone.docx", "sha256": "' + '0'.repeat(64) + '" },'))]]);
+    await assert.rejects(f.gateway.call(importSkillPackage, { body: { contentBase64: broken.toString('base64') } }, f.keyed(f.root)), { code: 'workspace.skill_package_invalid' });
+    await assert.rejects(f.gateway.call(importSkillPackage, { body: { contentBase64: Buffer.from('not a zip').toString('base64') } }, f.keyed(f.root)), { code: 'workspace.skill_package_invalid' });
+    const events = await f.cell.migrate.query(
+      `select payload->>'event' as event from platform.outbox where organisation_id = $1 and payload->>'event' like 'skill_package_%' order by seq`, [f.cell.org]);
+    assert.deepEqual(events.rows.map((e) => e.event), ['skill_package_exported', 'skill_package_imported']);
+  });
+});

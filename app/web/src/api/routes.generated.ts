@@ -283,6 +283,7 @@ export const ROUTES = {
   exportNotebook: { method: 'POST', path: '/api/v1/notebooks/:notebookId/exports', keyed: true, session: 'complete', access: { permission: 'file.export' }, writes: true },
   exportProcess: { method: 'POST', path: '/api/v1/processes/:processId/exports', keyed: true, session: 'complete', access: { permission: 'file.export' }, writes: true },
   exportReport: { method: 'POST', path: '/api/v1/reports/:reportId/exports', keyed: true, session: 'complete', access: { permission: 'file.export' }, writes: true },
+  exportSkillPackage: { method: 'POST', path: '/api/v1/skills/:skillId/packages', keyed: true, session: 'complete', access: { permission: 'skill.save' }, writes: true },
   exportToFiles: { method: 'POST', path: '/api/v1/exports', keyed: true, session: 'complete', access: { permission: 'file.export' }, writes: true, timeoutMs: 120000 },
   exportWarehouse: { method: 'POST', path: '/api/v1/warehouses/:warehouseId/exports', keyed: false, session: 'complete', access: { permission: 'silo.manage' }, writes: true },
   exportWorkbook: { method: 'POST', path: '/api/v1/workbooks/:workbookId/exports', keyed: true, session: 'complete', access: { permission: 'file.export' }, writes: true },
@@ -384,6 +385,7 @@ export const ROUTES = {
   handOverWarehouse: { method: 'POST', path: '/api/v1/warehouses/:warehouseId/hand-over', keyed: false, session: 'complete', access: { permission: 'silo.purge' }, writes: true },
   importAppPackage: { method: 'POST', path: '/api/v1/studio/app-packages', keyed: true, session: 'complete', access: 'own', writes: true },
   importDraft: { method: 'POST', path: '/api/v1/connect/builder/imports', keyed: false, session: 'complete', access: { permission: 'connector.build' }, writes: false },
+  importSkillPackage: { method: 'POST', path: '/api/v1/skill-packages', keyed: true, session: 'complete', access: { permission: 'skill.save' }, writes: true },
   inferConnection: { method: 'POST', path: '/api/v1/connect/connections/:connectionId/inferences', keyed: false, session: 'complete', access: { permission: 'connector.build' }, writes: true, timeoutMs: 240000 },
   investigateRecognition: { method: 'POST', path: '/api/v1/recognition/investigations', keyed: false, session: 'complete', access: { permission: 'recognition.run' }, writes: false, timeoutMs: 200000 },
   issueAgentEnrolmentToken: { method: 'POST', path: '/api/v1/connect/agent-pools/:poolId/enrolment-tokens', keyed: false, session: 'complete', access: { permission: 'agent.enrol' }, writes: true },
@@ -1355,6 +1357,7 @@ export interface Routes {
   exportNotebook: typeof m40.exportNotebook;
   exportProcess: typeof m40.exportProcess;
   exportReport: typeof m40.exportReport;
+  exportSkillPackage: typeof m39.exportSkillPackage;
   exportToFiles: typeof m14.exportToFiles;
   exportWarehouse: typeof m38.exportWarehouseRoute;
   exportWorkbook: typeof m40.exportWorkbook;
@@ -1456,6 +1459,7 @@ export interface Routes {
   handOverWarehouse: typeof m38.handOverWarehouseRoute;
   importAppPackage: typeof m35.importAppPackage;
   importDraft: typeof m7.importDraft;
+  importSkillPackage: typeof m39.importSkillPackage;
   inferConnection: typeof m7.inferConnection;
   investigateRecognition: typeof m24.investigateRecognition;
   issueAgentEnrolmentToken: typeof m10.issueAgentEnrolmentToken;

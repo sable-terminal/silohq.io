@@ -50,6 +50,8 @@ export const WORKSPACE_EVENTS = [
   // decided on and produced.
   'skill_created', 'skill_version_saved', 'skill_version_submitted', 'skill_version_approved', 'skill_version_returned',
   'work_run_started', 'work_run_decided', 'work_run_produced', 'work_run_published',
+  // Skill packages (ENG-565): an approved version exported into Files as a folder; a folder imported as a new skill.
+  'skill_package_exported', 'skill_package_imported',
   // The capability registry (ENG-622): a block published, a version published, archived; a run or a test run (counts only)
   'block_published', 'block_version_published', 'block_archived', 'block_run', 'block_tested',
 ] as const;

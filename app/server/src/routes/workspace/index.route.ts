@@ -95,6 +95,7 @@ export function createWorkspaceService(options: WorkspaceOptions = {}) {
           route(wk.listSkills, work.listSkills), route(wk.getSkill, work.getSkill), route(wk.getSkillVersion, work.getSkillVersion), route(wk.createSkill, work.createSkill),
           route(wk.saveSkillDraft, work.saveSkillDraft), route(wk.submitSkillVersion, work.submitSkillVersion), route(wk.decideSkillVersion, work.decideSkillVersion),
           route(wk.draftSkill, work.draftSkill), route(wk.addSkillFile, work.addSkillFile), route(wk.listSkillFiles, work.listSkillFiles),
+          route(wk.exportSkillPackage, work.exportSkillPackage), route(wk.importSkillPackage, work.importSkillPackage),
           route(wk.startWorkRun, work.startWorkRun), route(wk.listWorkRuns, work.listWorkRuns), route(wk.getWorkRun, work.getWorkRun),
           route(wk.decideWorkRun, work.decideWorkRun), route(wk.produceWorkRun, work.produceWorkRun),
           route(wk.keepRunAsTest, work.keepRunAsTest), route(wk.listSkillTests, work.listSkillTests), route(wk.runSkillTests, work.runSkillTests), route(wk.askToChangeSkill, work.askToChangeSkill), route(wk.publishWorkRun, work.publishWorkRun),

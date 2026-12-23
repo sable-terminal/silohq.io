@@ -31,7 +31,8 @@ export interface LineageNode {
     | 'workbook'
     | 'report'
     | 'process_analysis'
-    | 'notebook';
+    | 'notebook'
+    | 'skill_version';
   /**
    * The resource, typed by kind. No foreign key (identity decision 8): lineage outlives purged
    * receipts, Silo files and exports; a nightly sweep reports orphans and never deletes.
@@ -73,7 +74,8 @@ export interface NewLineageNode {
     | 'workbook'
     | 'report'
     | 'process_analysis'
-    | 'notebook';
+    | 'notebook'
+    | 'skill_version';
   refId: string;
   version: string;
   createdByMembershipId?: string | null;

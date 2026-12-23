@@ -52,6 +52,18 @@ export const listSkillFiles = definePublicRoute({
   name: 'listSkillFiles', method: 'GET', path: '/skills/:skillId/files', session: 'complete', permission: save,
   params: wk.listSkillFiles.params, response: wk.listSkillFiles.response, forwards: wk.listSkillFiles, call: (input) => ({ params: input.params }), reply: (output) => output,
 });
+// A skill as a folder (ENG-565): exported from an approved version into Files (Files checks file.export); imported as a
+// new skill of the importer's.
+export const exportSkillPackage = definePublicRoute({
+  name: 'exportSkillPackage', method: 'POST', path: '/skills/:skillId/packages', session: 'complete', permission: save,
+  params: wk.exportSkillPackage.params, body: wk.exportSkillPackage.body, response: wk.exportSkillPackage.response, status: 201,
+  forwards: wk.exportSkillPackage, call: (input) => ({ params: input.params, body: input.body }), reply: (output) => output,
+});
+export const importSkillPackage = definePublicRoute({
+  name: 'importSkillPackage', method: 'POST', path: '/skill-packages', session: 'complete', permission: save,
+  body: wk.importSkillPackage.body, response: wk.importSkillPackage.response, status: 201, forwards: wk.importSkillPackage,
+  maxBodyBytes: 40 * 1024 * 1024, call: (input) => ({ body: input.body }), reply: (output) => output,
+});
 export const startWorkRun = definePublicRoute({
   name: 'startWorkRun', method: 'POST', path: '/work-runs', session: 'complete', permission: save,
   body: wk.startWorkRun.body, response: wk.startWorkRun.response, status: 201, forwards: wk.startWorkRun, call: (input) => ({ body: input.body }), reply: (output) => output,
@@ -102,5 +114,6 @@ export const publishWorkRun = definePublicRoute({
 
 export const WORK_ROUTES: readonly PublicRoute[] = [
   listSkills, getSkill, getSkillVersion, createSkill, saveSkillDraft, submitSkillVersion, decideSkillVersion, draftSkill, addSkillFile, listSkillFiles,
+  exportSkillPackage, importSkillPackage,
   startWorkRun, listWorkRuns, getWorkRun, decideWorkRun, produceWorkRun, keepRunAsTest, listSkillTests, runSkillTests, askToChangeSkill, publishWorkRun,
 ];

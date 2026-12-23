@@ -9,7 +9,7 @@ import { column } from '../column.schema.ts';
 const columns = {
   id: column.uuid(),
   organisationId: column.uuid(),
-  kind: z.enum(['source_field', 'connector_version', 'connection', 'property', 'object_type_version', 'link_type_version', 'action_type_version', 'function_version', 'object_set', 'view', 'app_version', 'export', 'ask_prompt', 'action', 'receipt', 'scenario', 'simulation_result', 'silo', 'import_file', 'finding', 'workbook', 'report', 'process_analysis', 'notebook']),
+  kind: z.enum(['source_field', 'connector_version', 'connection', 'property', 'object_type_version', 'link_type_version', 'action_type_version', 'function_version', 'object_set', 'view', 'app_version', 'export', 'ask_prompt', 'action', 'receipt', 'scenario', 'simulation_result', 'silo', 'import_file', 'finding', 'workbook', 'report', 'process_analysis', 'notebook', 'skill_version']),
   refId: column.uuid(),
   version: column.text({ minChars: 1 }),
   createdByMembershipId: column.uuid().nullable(),
