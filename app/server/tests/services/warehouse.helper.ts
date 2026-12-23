@@ -384,8 +384,9 @@ export function createFakeBigQuery(location = 'europe-west2'): FakeBigQuery {
       const disputed = (row: Record<string, unknown>, c: string) => row[`${c}__disputed`] === true;
       const filters = filtersOf(s, text);
       const keys = [...text.matchAll(/if\(`_state` = 'ok', `([^`]+)`, null\)\) as `_k\d+`/g)].map((m) => m[1]!);
-      const measures = [...text.matchAll(/countif\(`([^`]+)` is not null\) as `_m(\d+)_n`(?:, (count\(distinct|to_json_string\(sum|to_json_string\(min|to_json_string\(max)\(?`[^`]+`\)\)? as `_m\d+`)?/g)]
-        .map((m) => ({ column: m[1]!, index: m[2]!, fn: m[3] === undefined ? 'count' : m[3].replace('to_json_string(', '').replace('count(distinct', 'count_distinct') }));
+      // ENG-673: count(distinct `col`) as the generator writes it, with its space.
+      const measures = [...text.matchAll(/countif\(`([^`]+)` is not null\) as `_m(\d+)_n`(?:, (count\(distinct |to_json_string\(sum|to_json_string\(min|to_json_string\(max)\(?`[^`]+`\)\)? as `_m\d+`)?/g)]
+        .map((m) => ({ column: m[1]!, index: m[2]!, fn: m[3] === undefined ? 'count' : m[3].trim().replace('to_json_string(', '').replace('count(distinct', 'count_distinct') }));
       const counted = [...text.matchAll(/countif\(`([^`]+)` is not null\) as `_v(\d+)`/g)].map((m) => m[1]!);
       const groups = new Map<string, { state: string; key: unknown[]; rows: Record<string, unknown>[] }>();
       for (const row of t.rows.values()) {
@@ -401,6 +402,11 @@ export function createFakeBigQuery(location = 'europe-west2'): FakeBigQuery {
         groups.set(id, group);
       }
       const json = (v: unknown) => (v === null || v === undefined ? 'null' : JSON.stringify(v));
+      // ENG-673: a sum adds numbers, NUMERIC bound as text included, kept to the places its values have, as BigQuery's is exact.
+      const sumOf = (values: unknown[]) => {
+        const places = Math.max(0, ...values.map((v) => (String(v).split('.')[1] ?? '').length));
+        return Number(values.reduce((a: number, v) => a + Number(v), 0).toFixed(places));
+      };
       const out = [...groups.values()].sort((a, b) => a.state.localeCompare(b.state) || JSON.stringify(a.key).localeCompare(JSON.stringify(b.key))).map((g) => {
         const row: Record<string, unknown> = { _state: g.state, _rows: g.rows.length };
         g.key.forEach((v, i) => { row[`_k${i}`] = json(v); });
@@ -408,7 +414,7 @@ export function createFakeBigQuery(location = 'europe-west2'): FakeBigQuery {
           const values = g.rows.map((r) => r[m.column]).filter((v) => v !== null && v !== undefined);
           row[`_m${m.index}_n`] = values.length;
           if (m.fn === 'count_distinct') row[`_m${m.index}`] = new Set(values.map((v) => JSON.stringify(v))).size;
-          if (m.fn === 'sum') row[`_m${m.index}`] = values.length === 0 ? 'null' : json((values as number[]).reduce((a, b) => a + b, 0));
+          if (m.fn === 'sum') row[`_m${m.index}`] = values.length === 0 ? 'null' : json(sumOf(values));
           if (m.fn === 'min' || m.fn === 'max') {
             const sorted = [...values].sort(order);
             row[`_m${m.index}`] = json(m.fn === 'min' ? sorted[0] : sorted.at(-1));
@@ -427,12 +433,18 @@ export function createFakeBigQuery(location = 'europe-west2'): FakeBigQuery {
           const linked = linkedIds.map((id) => targetTable!.rows.get(id)).filter((r): r is Record<string, unknown> => r !== undefined);
           for (const i of farIndexes) {
             const column = farColumn.get(i);
+            // ENG-673: a group with no linked objects has no row in b, so the left join gives null in every linked column.
+            if (linked.length === 0) {
+              row[`_l${i}`] = null;
+              if (column !== undefined) Object.assign(row, { [`_l${i}_all`]: null, [`_l${i}_n`]: null });
+              continue;
+            }
             if (column === undefined) { row[`_l${i}`] = linked.length; continue; }
             const values = linked.map((r) => r[column]).filter((v) => v !== null && v !== undefined);
             row[`_l${i}_all`] = linked.length;
             row[`_l${i}_n`] = values.length;
             if (text.includes(`count(distinct \`_c${i}\`)`)) row[`_l${i}`] = new Set(values.map((v) => JSON.stringify(v))).size;
-            else if (text.includes(`sum(\`_c${i}\`)`)) row[`_l${i}`] = values.length === 0 ? 'null' : json((values as number[]).reduce((a, b) => a + b, 0));
+            else if (text.includes(`sum(\`_c${i}\`)`)) row[`_l${i}`] = values.length === 0 ? 'null' : json(sumOf(values));
             else if (text.includes(`min(\`_c${i}\`)`) || text.includes(`max(\`_c${i}\`)`)) {
               const sorted = [...values].sort(order);
               row[`_l${i}`] = json(text.includes(`min(\`_c${i}\`)`) ? sorted[0] : sorted.at(-1));
