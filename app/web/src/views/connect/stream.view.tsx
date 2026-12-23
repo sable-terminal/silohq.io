@@ -71,6 +71,13 @@ function EnableDialog({ connection, open, onClose }: { connection: Connection; o
             </>
           ) : null}
           {done.email !== undefined ? <ShownOnce label="Forwarding address" value={done.email.address} /> : null}
+          {done.email !== undefined && done.stream.privateOnly ? (
+            // D-25 (ENG-710): a Silo reached only over the private link takes mail only from the organisation's own mail system.
+            <Banner tone="info" title="Only mail your own mail system sends">
+              This Silo is reached only over your organisation&apos;s private link, so mail sent from the internet cannot reach this address.
+              Have your own mail system forward the system&apos;s emails to it over the link.
+            </Banner>
+          ) : null}
           <FormActions><Button variant="primary" onClick={close}>Done</Button></FormActions>
         </div>
       ) : (

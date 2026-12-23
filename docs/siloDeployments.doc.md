@@ -215,7 +215,7 @@ Tommy took the recommendation on each, with two requirements of his own.
   - The SCIM page says the identity provider must reach the cell over the link (an on-premises provisioning agent), or
     people join at first sign-in.
   - The email fallback's addresses take mail only where the customer's own mail system delivers to the cell's relay over
-    the link; mail from the internet cannot reach it. The page does not yet say so.
+    the link; mail from the internet cannot reach it. The stream page says so when the address is made.
   - The private endpoint itself is infrastructure, not in this repository.
   - Tested in `tests/config/deployments.test.ts`. The two `privateOnly` fields are read straight from the setting; the
     stream and SCIM suites pass with them.
