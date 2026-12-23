@@ -30,13 +30,13 @@ import { inTransaction } from '../../infra/postgres.infra.ts';
 import { backgroundJobRepo } from '../../repos/platform/backgroundJob.repo.ts';
 import { enqueueJob, jobView, type JobHandler, type JobView } from '../jobs/jobs.service.ts';
 import {
-  conceptTemplateRepo, contributingObjectRepo, fieldAliasRepo, fieldFingerprintSetRepo, fieldProfileRepo, linkTypeRepo, objectTypeRepo, ontologyBranchRepo, ontologyProposalRepo,
+  conceptTemplateRepo, contributingObjectRepo, fieldAliasRepo, fieldFingerprintSetRepo, fieldProfileRepo, linkTypeRepo, objectTypeRepo, ontologyBranchRepo, ontologyDependencyRepo, ontologyProposalRepo,
 } from '../../repos/ontology/index.repo.ts';
 import { siloRepo } from '../../repos/siloes/index.repo.ts';
 import { personalSourceRepo } from '../../repos/workspace/index.repo.ts';
 import { AppError } from '../../utils/errors.util.ts';
 import { uuidv7 } from '../../utils/id.util.ts';
-import { classify, diff, findById, highest, withEntries, type AnyEntry, type Content, type ObjectTypeEntry } from './content.service.ts';
+import { classify, diff, findById, highest, replacedByJoin, withEntries, type AnyEntry, type Content, type ObjectTypeEntry } from './content.service.ts';
 import { acting, allowed, demand, mainBranch, person, recordEvent, type Context, type OntologyDeps } from './deps.service.ts';
 import { resolveLinkType, resolveObjectType } from './elements.service.ts';
 import { findLinksAcross, type AcrossFinding } from './linksAcross.service.ts';
@@ -638,6 +638,7 @@ export async function confirmDecisions(deps: OntologyDeps, ctx: Context, proposa
     // Types first, then the links between them, each resolved against what is accepted so far.
     let content: Content = head;
     const writes: Write[] = [];
+    const retired: { type: ObjectTypeEntry; by: string }[] = [];
     for (const kind of ['object_type', 'link_type'] as const) {
       for (const d of decided.filter((x) => x.kind === kind && (x.status === 'accepted' || x.status === 'corrected'))) {
         const authoring = {
@@ -662,12 +663,28 @@ export async function confirmDecisions(deps: OntologyDeps, ctx: Context, proposa
           throw error;
         }
         const before = findById(content, d.kind, entry.id);
+        // ENG-665: a join bringing in records that fed a type of their own in the meantime (a join held back for a person,
+        // ENG-659) retires that type in this same version, so each record feeds one type. A type those records feed beside
+        // other systems' keeps them until a person takes them out of it.
+        const joined = d.kind === 'object_type' && before !== undefined
+          ? replacedByJoin(content, entry.id, (before as ObjectTypeEntry).contributingObjects, (entry as ObjectTypeEntry).contributingObjects)
+          : { replaced: [], shared: [] };
+        if (joined.shared.length > 0) {
+          throw new AppError('validation', `${joined.shared[0]!.displayName} is fed by these records and by other systems too: take them out of it before joining them here`, {
+            code: 'ontology.join_feeds_twice', details: { decisionId: d.id, objectTypeId: joined.shared[0]!.id },
+          });
+        }
         writes.push({
           kind: d.kind, entry, operation: before ? 'change' : 'create', changeClass: classify(d.kind, before as never, entry as never).changeClass,
           // The template that named a type it creates (spec 22.7), kept with the type.
           ...(d.kind === 'object_type' && d.templateId !== undefined && !before ? { templateId: d.templateId } : {}),
         });
         content = withEntries(content, [{ kind: d.kind, entry }]);
+        for (const type of joined.replaced) {
+          writes.push({ kind: 'object_type', entry: type, operation: 'retire', changeClass: 'breaking', lifecycle: 'retired' });
+          content = withEntries(content, [{ kind: 'object_type', entry: { ...type, status: 'retired' } }]);
+          retired.push({ type, by: entry.id });
+        }
       }
     }
 
@@ -677,6 +694,14 @@ export async function confirmDecisions(deps: OntologyDeps, ctx: Context, proposa
         organisationId: actor.organisationId, branch, parentVersionId: branch.headVersionId!, parentContent: head, kind: 'change', actor, writes,
       });
       version = versionToView(result.version, branch);
+    }
+    for (const { type, by } of retired) {
+      const dependants = new Set((await ontologyDependencyRepo.liveForElements(db, [type.id, ...type.properties.map((property) => property.identityId)]))
+        .map((r) => r.dependantRef)).size;
+      await recordEvent(db, actor, ctx.correlationId, {
+        event: 'element_retired', resource: { type: 'object_type', id: type.id },
+        detail: { version_id: version!.id, replaced_by: by, dependants, proposal_id: p.id },
+      });
     }
     for (const d of decided.filter((x) => seen.has(x.id))) {
       const resource = { type: 'ontology_proposal', id: p.id };

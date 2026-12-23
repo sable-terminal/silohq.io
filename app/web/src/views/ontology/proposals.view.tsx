@@ -69,6 +69,16 @@ function DecisionRow({ decision, choice, onChoose, editable }: { decision: Decis
             </span>
           ) : null}
         </div>
+        {decision.kind === 'object_type' && decision.status === 'undecided' && (decision.replaces?.length ?? 0) > 0 ? (
+          // ENG-665: what accepting this join retires, so each record appears once, and what is built on it.
+          <Banner tone="warn" title={`Accepting this retires ${decision.replaces!.map((r) => r.displayName).join(' and ')}`}>
+            {decision.replaces!.length === 1 ? 'It was' : 'They were'} made for these records while this join waited. Accepting joins the records
+            to {decision.definition.displayName} and retires {decision.replaces!.length === 1 ? 'it' : 'them'} in the same change, so each record appears once.
+            {decision.replaces!.some((r) => r.dependants > 0)
+              ? ` ${plural(decision.replaces!.reduce((n, r) => n + r.dependants, 0), 'thing')} built on ${decision.replaces!.length === 1 ? 'it' : 'them'} (saved views, sets, pipelines and the like) will need ${decision.definition.displayName} instead.`
+              : ` Nothing is built on ${decision.replaces!.length === 1 ? 'it' : 'them'} yet.`}
+          </Banner>
+        ) : null}
         {confident ? <Button size="sm" variant="link" onClick={() => setOpen(!open)}>{open ? 'Hide the detail' : 'Show the detail'}</Button> : null}
         {open ? (
           <>

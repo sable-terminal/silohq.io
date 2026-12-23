@@ -12,7 +12,9 @@
 // suppliers' keys, which both systems refer to: the rota gets its own type, linked to suppliers.
 //
 // ENG-659, part 3: a join Silo is confident of but which changes an existing type in a way only a person may approve
-// (breaking) never costs the new system its types (D407). Two systems keep the same customers under their own keys,
+// (breaking) never costs the new system its types (D407). ENG-665: the waiting join names the type made for the records in
+// the meantime, and confirming it retires that type in the same version, so each record feeds one type.
+// Two systems keep the same customers under their own keys,
 // matched by email: joining them adds a match key to the existing type. The new system's customers get a type of their
 // own now, and the join waits for a person in a proposal of its own.
 //
@@ -26,7 +28,9 @@ import { after, before, describe, test } from 'node:test';
 import { changeConnectionStatus, createConnection, setConnectionSecrets } from '../../src/contracts/connect-registry/connection.contract.ts';
 import { createConnector, createManifestVersion } from '../../src/contracts/connect-registry/connector.contract.ts';
 import { getManifest } from '../../src/contracts/ontology/manifest.contract.ts';
-import { deriveAndApply, getProposal, startDeriveAndApply } from '../../src/contracts/ontology/proposal.contract.ts';
+import {
+  approveProposal, confirmDecisions, deriveAndApply, getProposal, mergeProposal, rebaseBranch, startDeriveAndApply,
+} from '../../src/contracts/ontology/proposal.contract.ts';
 import { listRelationships } from '../../src/contracts/ontology/relationshipMap.contract.ts';
 import type { ServiceClient } from '../../src/infra/serviceClient.infra.ts';
 import { createConnectRuntimeService } from '../../src/routes/connect-runtime/index.route.ts';
@@ -161,6 +165,29 @@ describe('a confident join that changes an existing type (ENG-659, part 3)', () 
     assert.ok(join !== undefined, 'the join to the existing type is kept for a person');
     assert.equal(join!.status, 'undecided');
     assert.ok(join!.confidence >= 0.85, 'it was confident: held back for what it changes, not for doubt');
+
+    // ENG-665: it names the type made for the customers in the meantime, which confirming it retires, and what is built on it.
+    const own = customers[0]!;
+    assert.deepEqual(join!.kind === 'object_type' ? join!.replaces?.map((r) => [r.objectTypeId, r.displayName, r.dependants]) : undefined,
+      [[own.id, own.displayName, 0]]);
+    // A person who may approve a breaking change brings it up to date with the model (the first proposal merged after it
+    // was opened), confirms it, and it is merged: each customer feeds one type.
+    await gateway.call(rebaseBranch, { params: { branchId: waiting.branchId }, body: {} }, keyed(root));
+    const decided = await gateway.call(confirmDecisions, { params: { proposalId: waiting.id }, body: { decisions: [{ decisionId: join!.id, action: 'accept' }] } }, keyed(root));
+    if (decided.proposal.status !== 'approved') {
+      await gateway.call(approveProposal, { params: { proposalId: waiting.id }, body: { permission: 'ontology.manage' } }, cell.as(root));
+    }
+    await gateway.call(mergeProposal, { params: { proposalId: waiting.id } }, keyed(root));
+    const after = await gateway.call(getManifest, { query: {} }, cell.as(root));
+    const feeding = after.objectTypes.filter((t) => t.status !== 'retired'
+      && t.contributingObjects.some((c) => c.connectionId === support.id && c.sourceObject === 'customers'));
+    assert.deepEqual(feeding.map((t) => t.id), [contacts.id], 'the customers feed the joined type alone');
+    const interim = after.objectTypes.find((t) => t.id === own.id);
+    assert.ok(interim === undefined || interim.status === 'retired', 'the type made in the meantime is retired');
+    const [retired] = (await inTx(cell.app, { orgId: cell.org }, () => cell.app.query(
+      `select payload->'detail' as detail from platform.outbox where organisation_id = $1 and payload->>'event' = 'element_retired'
+        and payload->'resource'->>'id' = $2`, [cell.org, own.id]))).rows;
+    assert.equal(retired?.detail.replaced_by, contacts.id, 'its retirement is recorded, naming the type that replaced it');
   });
 });
 

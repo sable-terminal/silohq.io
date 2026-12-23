@@ -28,7 +28,7 @@ import { connectionRepo } from '../../repos/connect/index.repo.ts';
 import { canonicalJson } from '../../utils/canonicalJson.util.ts';
 import { AppError, fromDatabaseError, isAppError } from '../../utils/errors.util.ts';
 import { uuidv7 } from '../../utils/id.util.ts';
-import { diff, findById, highest, toView, type Content } from './content.service.ts';
+import { diff, findByApiName, findById, highest, replacedByJoin, toView, type Content } from './content.service.ts';
 import { acting, allowed, demand, demandView, mainBranch, person, recordEvent, type Acting, type Context, type OntologyDeps } from './deps.service.ts';
 import { commit, loadVersion, readContent, versionToView, type Write } from './store.service.ts';
 
@@ -368,13 +368,47 @@ export async function proposalView(db: Queryable, p: OntologyProposal): Promise<
     id: p.id, branchId: p.branchId, title: p.title, description: p.description, origin: p.origin as ProposalView['origin'],
     status: p.status as ProposalView['status'], highestChangeClass: p.highestChangeClass as ChangeClass,
     authorMembershipId: p.authorMembershipId, authorServicePrincipalId: p.authorServicePrincipalId,
-    changes: stored.changes, decisions: stored.decisions, impact: (p.impact as ImpactView | null) ?? null, impactComputedAt: p.impactComputedAt,
+    changes: stored.changes,
+    decisions: p.origin === 'derivation' && p.status === 'in_review' ? await withReplaces(db, p.organisationId, stored.decisions) : stored.decisions,
+    impact: (p.impact as ImpactView | null) ?? null, impactComputedAt: p.impactComputedAt,
     approvals: approvals.map((a) => ({ membershipId: a.membershipId, permission: a.permission as ProposalView['approvals'][number]['permission'], approvedAt: a.approvedAt })),
     requires: { confirm: !confirmed, manage: p.highestChangeClass === 'breaking' && !managed },
     secondReviewer: await secondReviewerOf(db, p),
     sourceConnectionId: sourceOf(p).sourceConnectionId ?? null,
     submittedAt: p.submittedAt, decidedAt: p.decidedAt, mergedBy: p.mergedBy, mergedAt: p.mergedAt, createdAt: p.createdAt,
   };
+}
+
+/**
+ * ENG-665: each waiting join to a type that exists, with the types made for its records in the meantime, which confirming
+ * it retires, and how many things are built on each.
+ */
+async function withReplaces(db: Queryable, organisationId: string, decisions: DecisionView[]): Promise<DecisionView[]> {
+  if (!decisions.some((d) => d.kind === 'object_type' && d.status === 'undecided')) return decisions;
+  const main = await ontologyBranchRepo.findMain(db);
+  if (main?.headVersionId == null) return decisions;
+  const content = await readContent(db, organisationId, main.headVersionId);
+  const out: DecisionView[] = [];
+  for (const d of decisions) {
+    const existing = d.kind === 'object_type' && d.status === 'undecided' ? findByApiName(content, 'object_type', d.apiName) : undefined;
+    if (d.kind !== 'object_type' || existing === undefined) {
+      out.push(d);
+      continue;
+    }
+    const { replaced } = replacedByJoin(content, existing.id, existing.contributingObjects, d.definition.contributingObjects);
+    if (replaced.length === 0) {
+      out.push(d);
+      continue;
+    }
+    const replaces: NonNullable<Extract<DecisionView, { kind: 'object_type' }>['replaces']> = [];
+    for (const t of replaced) {
+      const refs = [t.id, ...t.properties.map((property) => property.identityId)];
+      const dependants = new Set((await ontologyDependencyRepo.liveForElements(db, refs)).map((r) => r.dependantRef)).size;
+      replaces.push({ objectTypeId: t.id, apiName: t.apiName, displayName: t.displayName, dependants });
+    }
+    out.push({ ...d, replaces });
+  }
+  return out;
 }
 
 const authorOf = (actor: Acting) => ({

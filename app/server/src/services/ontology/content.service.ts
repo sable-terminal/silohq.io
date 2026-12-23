@@ -95,6 +95,27 @@ export function findByApiName<K extends ElementKind>(content: Content, kind: K, 
   return entriesOf(content, kind).find((e) => e.apiName === name);
 }
 
+/**
+ * ENG-665: what a join replaces. A join adds systems' records to a type that exists. Where a record source it adds fed a
+ * type of its own in the meantime (a join held back for a person, ENG-659), that type would feed the same records a second
+ * time. Of the other live types fed by the sources the join adds: those fed by nothing else (replaced: retired with the
+ * join), and those also fed by other sources (shared: the join cannot be taken until the source is taken out of them).
+ */
+export function replacedByJoin(content: Content, typeId: string, before: readonly { connectionId: string; sourceObject: string }[],
+  after: readonly { connectionId: string; sourceObject: string }[]): { replaced: ObjectTypeEntry[]; shared: ObjectTypeEntry[] } {
+  const key = (c: { connectionId: string; sourceObject: string }) => `${c.connectionId}\u0000${c.sourceObject}`;
+  const had = new Set(before.map(key));
+  const added = new Set(after.map(key).filter((k) => !had.has(k)));
+  const replaced: ObjectTypeEntry[] = [];
+  const shared: ObjectTypeEntry[] = [];
+  if (added.size === 0) return { replaced, shared };
+  for (const other of entriesOf(content, 'object_type')) {
+    if (other.id === typeId || other.status === 'retired' || !other.contributingObjects.some((c) => added.has(key(c)))) continue;
+    (other.contributingObjects.every((c) => added.has(key(c))) ? replaced : shared).push(other);
+  }
+  return { replaced, shared };
+}
+
 /** The content with these entries put in place of (or beside) what it had. */
 export function withEntries(content: Content, entries: { kind: ElementKind; entry: AnyEntry }[]): Content {
   const next: Content = {

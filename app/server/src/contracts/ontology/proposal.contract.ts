@@ -78,6 +78,12 @@ export const decisionView = z.discriminatedUnion('kind', [
     status: z.enum(['undecided', 'accepted', 'corrected', 'rejected']), definition: objectTypeProposal,
     /** The concept template that named it (spec 22.7), recorded on the type when it is confirmed. */
     templateId: z.uuid().optional(),
+    /**
+     * ENG-665: a join to a type that exists, waiting: the types made for its records in the meantime, which confirming it
+     * retires in the same version so each record feeds one type, and how many things are built on each (saved views,
+     * pipelines, sets and the like), which then need the joined type instead. Worked out when the proposal is read.
+     */
+    replaces: z.array(z.object({ objectTypeId: z.uuid(), apiName, displayName: z.string(), dependants: z.number().int().min(0) })).optional(),
   }),
   z.object({
     id: z.uuid(), kind: z.literal('link_type'), apiName, confidence: z.number().min(0).max(1), evidence: z.array(evidenceView),
