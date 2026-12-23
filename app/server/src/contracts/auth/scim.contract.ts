@@ -96,5 +96,7 @@ export const listScimTokens = defineContract({
       tokenId: z.uuid(), createdBy: z.uuid(), createdAt: z.iso.datetime({ offset: true }),
       lastUsedAt: z.iso.datetime({ offset: true }).nullable(), revokedAt: z.iso.datetime({ offset: true }).nullable(),
     })),
+    /** D-25 (ENG-710): this Silo is reached only over the organisation's private link: the identity provider must reach it there. */
+    privateOnly: z.boolean(),
   }),
 });

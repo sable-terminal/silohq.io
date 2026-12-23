@@ -21,8 +21,9 @@ deployment's first installation still needs the installation checks in docs/silo
 
 - VPC-to-VPC is not a kind of cell. It is a private link (connect-registry, `privateLinks.service.ts`): the private
   ranges of an Enterprise organisation's VPC, which the cell's egress may then reach. Silo staff add links from the admin
-  portal. Today a link carries Silo's connections out to the customer's systems. Whether it also carries people, tools
-  and webhooks in is decision D-25.
+  portal. On a shared cell a link carries Silo's connections out to the customer's systems only. A dedicated cell may
+  also be reached only over its customer's link, for people, tools and webhooks (`SILO_PRIVATE_INGRESS=true`, D-25).
+  A shared cell refuses to start with that set.
 - The sovereign cell (`sovereign`, the sovereign build) is a shared cloud cell of its own for UK sovereign customers.
   It is covered by spec 6.5 and the sovereign build's own checks. It is not one of the four, but it behaves as shared
   cloud below except where its build leaves a capability out.
@@ -61,7 +62,9 @@ deployment's first installation still needs the installation checks in docs/silo
     the Silo Agent. Every other private address is refused, the install's own networks (`CONNECT_CELL_NETWORKS`)
     included, and says to ask the operator to add it or to use the agent.
 - **People reaching Silo:** the gateway's one public origin (`GATEWAY_PUBLIC_ORIGIN`). On site, behind the customer's own
-  ingress on 443 (docs/siloOperations.doc.md section 10).
+  ingress on 443 (docs/siloOperations.doc.md section 10). On a dedicated cell reached only privately (D-25), that
+  origin is the cell's private hostname, served through a Private Service Connect endpoint in the customer's VPC, with
+  no public load balancer.
 
 ## 3. Every service in each deployment
 
@@ -88,7 +91,7 @@ schema-inference, search, simulation, state-plane, studio, visual-builder, works
 
 | Service | Shared | Dedicated | VPC | Site | Air-gapped |
 |---|---|---|---|---|---|
-| **gateway** | Works | Works | Works; people come in at the public origin (D-25) | Works behind the customer's ingress | Works behind the customer's ingress |
+| **gateway** | Works | Works | Works; people come in at the public origin, or on a dedicated cell reached privately only over the link (D-25) | Works behind the customer's ingress | Works behind the customer's ingress |
 | **auth** (passwords, MFA, passkeys, SAML, SCIM) | Works | Works | Works | Works | Works |
 | **auth: OIDC sign-in** | Works with any provider on the internet | Works | Works | Works, an internal provider inside the named networks included (D-24) | Works with an internal provider inside the named networks (D-24) |
 | **credential** (connections' secrets, OAuth to providers) | Works | Works | Works, over the link to the customer's systems | Works; systems inside the named networks directly, others through the agent (D-24) | Works for systems on site, inside the named networks or through the agent; providers on the internet are refused in words |
@@ -100,7 +103,7 @@ schema-inference, search, simulation, state-plane, studio, visual-builder, works
 | **ask** | Works; web search where configured | Works | Works | Works | Works; no web search |
 | **fde-orchestrator** (the AI FDE, its browser runner) | Works | Works | Works | Works | Works on its own models; the browser reaches only the install |
 | **notify** | Email, in-product, mobile and browser push | All | All | All, through the customer's mail relay | Email through the customer's relay, and in-product; no push |
-| **billing** | Works (Stripe) | Works, or a contract | Works | Not run: entitlements by the staff path (spec 71.4) | Not in the install (no `stripe`) |
+| **billing** | Works (Stripe) | Works, or a contract | Works; a dedicated cell reached only privately carries no `stripe` (Stripe's webhooks cannot reach it), and its pages say its plan is set under its agreement (D-25) | Not run: entitlements by the staff path (spec 71.4) | Not in the install (no `stripe`) |
 | **metering** | Works | Works | Works | Works | Works |
 | **bigquery-metering, import-loader, index-builder** | Works (BigQuery) | Works | Works | Works where the install may reach BigQuery | Off: no BigQuery |
 | **siloes-capture, siloes-import** | Works (BigQuery, Data Silo, object storage) | Works | Works | Works | Without BigQuery: the Data Silo and the cell's own stores |
@@ -135,6 +138,11 @@ Not every page has yet been walked in a browser in each deployment.
   (`DATA_SILO_PROXY_TLS_CERT_FILE`, `DATA_SILO_PROXY_TLS_KEY_FILE`) and its address (`DATA_SILO_PROXY_ADDRESS`).
 - **VPC-to-VPC:** the cell's networks named (`CONNECT_CELL_NETWORKS`, required in production) so no link may overlap
   them; staff add each organisation's ranges from the admin portal.
+- **A dedicated cell reached only privately (D-25):**
+  - `SILO_PRIVATE_INGRESS=true` on a `dedicated` cell;
+  - the gateway's origin is the private hostname (`GATEWAY_PUBLIC_ORIGIN`), resolved in the customer's VPC to a Private
+    Service Connect endpoint for the cell's load balancer, with the agent and the Data Silo proxy beside it;
+  - no public load balancer, and no Stripe (plans under the agreement).
 - **On site:**
   - the customer's ingress on 443 to the gateway and the agent (operations, section 10), and the proxy's port if tools
     are to connect;
@@ -195,3 +203,19 @@ Tommy took the recommendation on each, with two requirements of his own.
   - Tested in `tests/services/adminPortal.test.ts`.
   - The operator should set `ADMIN_PORTAL_IDP_REQUIRED_AMR` to the strong methods their provider reports. The default
     is a hardware key (`hwk`).
+- **D-25 (ENG-710):**
+  - `SILO_PRIVATE_INGRESS` (`cell.config.ts`) is for a dedicated cell only. A shared cell or an on-site install refuses
+    to start with it, saying why.
+  - Such a cell carries none of `INBOUND_CAPABILITIES`, the capabilities a service on the internet must call into the
+    cell for (today Stripe, for its webhooks), and naming one is refused. Billing's routes are then answered as not
+    part of this Silo (ENG-702's `leftOutOf`).
+  - The stream status (`privateOnly`) and the SCIM token list (`privateOnly`) say when the cell is reached only over
+    the private link.
+  - A connection's webhook then says only systems on the customer's network can call it, and to poll the others.
+  - The SCIM page says the identity provider must reach the cell over the link (an on-premises provisioning agent), or
+    people join at first sign-in.
+  - The email fallback's addresses take mail only where the customer's own mail system delivers to the cell's relay over
+    the link; mail from the internet cannot reach it. The page does not yet say so.
+  - The private endpoint itself is infrastructure, not in this repository.
+  - Tested in `tests/config/deployments.test.ts`. The two `privateOnly` fields are read straight from the setting; the
+    stream and SCIM suites pass with them.

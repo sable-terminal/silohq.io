@@ -30,7 +30,7 @@ const recheck = (verified: boolean): RecheckView => ({
 });
 
 const stream = (status: StreamStatusView['objects'][number]['status']): StreamStatusView => ({
-  connectionId, webhook: null, capture: null, objects: [{ object: 'invoices', declared: ['poll'], inUse: 'poll', status, lastDeltaAt: at(-2), reason: null,
+  connectionId, privateOnly: false, webhook: null, capture: null, objects: [{ object: 'invoices', declared: ['poll'], inUse: 'poll', status, lastDeltaAt: at(-2), reason: null,
     subscribable: true, mode: 'live', refreshEverySeconds: null, conformanceRunId: null, failedTests: [] }],
 });
 

@@ -8,6 +8,10 @@
 // D-24 (Tommy, 23 December 2026, ENG-709): an on-site install's operator names the customer's networks, and the install
 // reaches systems and identity providers inside them directly; every other private address stays refused, its own
 // networks included. Only a self-managed install may name them.
+//
+// D-25 (ENG-710): a dedicated cell may be reached only over its customer's private link; a shared cell never. Such a cell
+// carries nothing that needs a service on the internet to call into it (Stripe's webhooks), so billing is answered as not
+// part of it, its plan set under its agreement.
 
 import assert from 'node:assert/strict';
 import { mkdtempSync, writeFileSync } from 'node:fs';
@@ -17,6 +21,7 @@ import { describe, test } from 'node:test';
 import { INTERNET_CAPABILITIES } from '../../src/config/cell.config.ts';
 import { ConfigError, loadConfig, type Env } from '../../src/config/index.config.ts';
 import { createEgress, createTcpEgress, oidcFetch } from '../../src/infra/egress.infra.ts';
+import { leftOutOf } from '../../src/services/gateway/forwarding.service.ts';
 
 const dir = mkdtempSync(path.join(tmpdir(), 'silo-deployments-'));
 const file = (name: string, content: string): string => {
@@ -159,5 +164,27 @@ describe('an on-site install reaches the networks its operator names (D-24, ENG-
     const cloud = createEgress({ ...config, siteNetworks: [] });
     await assert.rejects(cloud.send({ method: 'GET', url: new URL('https://10.20.1.2/'), headers: {} }),
       (error: { code?: string; message?: string }) => error.code === 'egress.private_address' && /outside a private link; use the Silo Agent/.test(error.message ?? ''));
+  });
+});
+
+describe('a dedicated cell reached only over its customer\'s private link (D-25, ENG-710)', () => {
+  test('only a dedicated cell; a shared cell keeps its public way in, and an on-site install is on its network already', () => {
+    const privately = loadConfig({ ...DEPLOYMENTS['dedicated cloud']!, SILO_PRIVATE_INGRESS: 'true' });
+    assert.equal(privately.cell.privateIngress, true);
+    assert.equal(loadConfig(DEPLOYMENTS['dedicated cloud']!).cell.privateIngress, false, 'public unless set');
+    assert.ok(problemsOf({ ...DEPLOYMENTS['shared cloud'], SILO_PRIVATE_INGRESS: 'true' })
+      .some((p) => p.startsWith('SILO_PRIVATE_INGRESS: only a dedicated cell is reached over its customer\'s private link alone')));
+    assert.ok(problemsOf({ ...DEPLOYMENTS['on site'], SILO_PRIVATE_INGRESS: 'true' })
+      .some((p) => p.startsWith('SILO_PRIVATE_INGRESS: an install on the customer\'s premises is on their network already')));
+  });
+
+  test('it carries nothing a service on the internet must call into, and billing is answered as not part of it', () => {
+    const capabilities = loadConfig({ ...DEPLOYMENTS['dedicated cloud']!, SILO_PRIVATE_INGRESS: 'true' }).cell.capabilities;
+    assert.equal(capabilities.has('stripe'), false);
+    for (const kept of ['bigquery', 'vertex_ai', 'data_silo', 'warehouse'] as const) assert.ok(capabilities.has(kept), kept);
+    assert.ok(leftOutOf(capabilities).has('billing'));
+    assert.equal(leftOutOf(loadConfig(DEPLOYMENTS['dedicated cloud']!).cell.capabilities).has('billing'), false, 'a public dedicated cell bills as before');
+    assert.ok(problemsOf({ ...DEPLOYMENTS['dedicated cloud'], SILO_PRIVATE_INGRESS: 'true', SILO_APPROVED_CAPABILITIES: 'warehouse,stripe' })
+      .some((p) => p.startsWith('SILO_APPROVED_CAPABILITIES: stripe needs its service on the internet to call into the cell')));
   });
 });

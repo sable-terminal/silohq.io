@@ -75,6 +75,7 @@ export function createStreamManagement(deps: ChangeStreamDeps, catalogue: Source
     const reading = capture !== undefined && isReading(capture);
     return {
       connectionId: connection.id,
+      privateOnly: deps.privateIngress === true,
       webhook: endpoint === undefined ? null : {
         status: endpoint.status, lastFour: endpoint.secretLastFour, lastDeliveryAt: endpoint.lastDeliveryAt,
         rejectedCount: Number(endpoint.rejectedCount), createdAt: endpoint.createdAt,

@@ -393,7 +393,10 @@ export async function issueToken(deps: AuthDeps, ctx: HandlerContext): Promise<{
 export async function listTokens(deps: AuthDeps, ctx: HandlerContext) {
   await demand(deps, ctx);
   const rows = await inTransaction(deps.databases.pool('control'), ctx.request, (db) => scimTokenRepo.list(db, ctx.request.organisationId!));
-  return { tokens: rows.map((r) => ({ tokenId: r.id, createdBy: r.createdBy, createdAt: r.createdAt, lastUsedAt: r.lastUsedAt, revokedAt: r.revokedAt })) };
+  return {
+    tokens: rows.map((r) => ({ tokenId: r.id, createdBy: r.createdBy, createdAt: r.createdAt, lastUsedAt: r.lastUsedAt, revokedAt: r.revokedAt })),
+    privateOnly: deps.config.cell.privateIngress,
+  };
 }
 
 export async function revokeToken(deps: AuthDeps, ctx: HandlerContext, tokenId: string): Promise<void> {

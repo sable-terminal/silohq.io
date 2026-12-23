@@ -481,6 +481,12 @@ export function Scim() {
   return (
     <Page title="User provisioning (SCIM)" description="Your identity provider (such as Microsoft Entra or Okta) adds, changes and removes people here, and its groups give them roles in your teams." crumbs={crumbs} width="full">
       <div className={styles.stack} data-grow-host="">
+        {tokens.data?.privateOnly === true ? (
+          <Banner tone="info" title="Your identity provider must reach Silo over your private link">
+            This Silo is reached only over your organisation&apos;s private link. A provider that provisions from the internet cannot reach it,
+            so use one that runs on your network (such as an on-premises provisioning agent), or let people join when they first sign in.
+          </Banner>
+        ) : null}
         <Section title="Tokens" actions={<Button icon="plus" pending={issue.pending} blocked={issue.blocked} onClick={() => void issue.run({}).then((r) => r.ok && say('Issued: copy it into your identity provider now'))}>Issue a token</Button>}>
           {issue.data !== undefined ? (
             <Banner tone="warn" title="The token, shown this once" action={<CopyButton value={issue.data.token} label="Copy the token" />}>

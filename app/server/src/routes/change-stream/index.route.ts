@@ -33,7 +33,7 @@ export function createChangeStreamService(options: ChangeStreamOptions = {}): Se
     needs: { postgres: ['control'], redis: ['state', 'data'], bus: ['live'] },
     create(deps) {
       const streamDeps: ChangeStreamDeps = {
-        cellId: deps.config.cell.id, databases: deps.databases, services: deps.services, state: deps.redis.state!, data: deps.redis.data!,
+        cellId: deps.config.cell.id, privateIngress: deps.config.cell.privateIngress, databases: deps.databases, services: deps.services, state: deps.redis.state!, data: deps.redis.data!,
         liveBus: deps.liveBus!, logger: deps.logger,
         ...(deps.config.connect.inboundEmailDomain !== undefined && deps.config.connect.inboundEmailSecret !== undefined
           ? { inboundEmail: { domain: deps.config.connect.inboundEmailDomain, secret: deps.config.connect.inboundEmailSecret } } : {}),

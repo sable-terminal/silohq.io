@@ -13,6 +13,8 @@ import { uuidv7 } from '../../utils/id.util.ts';
 
 export interface ChangeStreamDeps {
   cellId: string;
+  /** D-25: this cell is reached only over its customer's private link. */
+  privateIngress?: boolean | undefined;
   databases: Databases;
   services: ServiceClient;
   /** redis-state: interest, watermarks, stream health, de-duplication. */

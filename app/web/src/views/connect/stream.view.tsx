@@ -66,6 +66,7 @@ function EnableDialog({ connection, open, onClose }: { connection: Connection; o
           {done.webhook !== undefined ? (
             <>
               <ShownOnce label="Webhook address" value={`${window.location.origin}${done.webhook.path}`} />
+              {done.stream.privateOnly ? <PrivateOnlyNote /> : null}
               {done.webhook.secret !== undefined ? <ShownOnce label="Signing secret" value={done.webhook.secret} /> : <p className={styles.muted}>It signs with the secret you gave.</p>}
             </>
           ) : null}
@@ -137,6 +138,7 @@ function Webhook({ connection, stream }: { connection: Connection; stream: Strea
   const error = pause.error ?? resume.error;
   return (
     <Section title="Webhook" description="The system calls Silo when its records change. Each delivery is checked against the signing secret.">
+      {stream.privateOnly ? <PrivateOnlyNote /> : null}
       <Panel>
         <div className={styles.next}>
           <Properties items={[
@@ -442,5 +444,15 @@ export function Stream({ connection }: { connection: Connection }) {
         );
       }}
     </QueryView>
+  );
+}
+
+/** D-25 (ENG-710): a Silo reached only over the organisation's private link takes webhooks only from systems that reach it there. */
+function PrivateOnlyNote() {
+  return (
+    <Banner tone="info" title="Only from your own network">
+      This Silo is reached only over your organisation&apos;s private link, so a system on the internet cannot call this address.
+      A system on your network can. For one on the internet, turn on polling for its objects instead.
+    </Banner>
   );
 }

@@ -31,6 +31,11 @@ export const STREAM_STATUSES = ['live', 'delayed', 'stale', 'stopped', 'not_stre
 
 export const streamStatusView = z.object({
   connectionId: z.uuid(),
+  /**
+   * D-25 (ENG-710): this Silo is reached only over the organisation's private link, so its webhook address is reachable
+   * only from systems that can reach it there; a system on the internet cannot deliver to it.
+   */
+  privateOnly: z.boolean(),
   webhook: z.object({
     status: z.enum(['active', 'paused', 'revoked']),
     lastFour: z.string().nullable(),
