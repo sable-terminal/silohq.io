@@ -49,6 +49,65 @@ staff can give a large shared-cell customer its own.
 
 Built and tested; changing it is a setting.
 
+### D-24. How an on-site install reaches the customer's own systems (ENG-702)
+
+The cell never reaches a private address except through the Silo Agent or a private link (production refuses
+`CONNECT_EGRESS_ALLOW_PRIVATE`), and private links are added by Silo staff, for Enterprise organisations. On a
+customer's premises every system the install should read is on a private address.
+
+- **A.** As now: on site, systems are reached through the Silo Agent (run beside the install, or where the systems are),
+  or through private links staff add.
+- **B.** The install's own operator names the customer's networks in its configuration (for example
+  `CONNECT_SITE_NETWORKS=10.20.0.0/16,…`), and the install reaches systems there directly. Its own networks stay
+  refused, and nothing else changes.
+- **C.** B, but each organisation's admins name its ranges on the page, as staff name private links.
+
+The same rule holds for the cell's own calls to the customer's identity provider. Single sign-on by OpenID Connect
+fetches the provider's keys and tokens through the cell's egress, so an internal provider (ADFS, Keycloak, Entra on
+premises) is refused on site, with or without the agent. SAML is not affected: its exchange goes through the person's
+browser.
+
+**Recommendation:** B. An install on the customer's own premises sits on their network, so the agent's hop adds a
+component without adding protection, and the operator who installed it is the one who knows its networks. B also opens
+OpenID Connect against the customer's own provider on site.
+
+**Meanwhile:** A, which works today for systems: the agent reaches them on site. On site, single sign-on against an
+internal provider works by SAML only. Nothing is built for B.
+
+### D-25. Whether VPC-to-VPC carries people and tools into the cell, or only Silo out (ENG-702)
+
+A private link today carries Silo's connections out to systems in the customer's VPC. People, their tools (the Data
+Silo's proxy, ENG-693) and webhooks from the customer's systems still reach the cell at its public address.
+
+- **A.** Out only, as now.
+- **B.** In as well: the customer reaches the cell over the link (a private endpoint into the cell, with its own
+  hostname), for people, tools and webhooks. On a dedicated cell this can be the cell's only way in. On a shared cell it
+  is a per-organisation entry beside the public one.
+- **C.** B on dedicated cells only, A on shared cells until a customer asks.
+
+**Recommendation:** C. A dedicated cell can be private end to end with no change to how a shared cell works. A
+per-organisation private entry into a shared cell means the gateway accepts a second origin for that organisation,
+which is worth building when one asks.
+
+**Meanwhile:** A. Nothing is built for B.
+
+### D-26. The admin portal on a self-managed install (ENG-702)
+
+The admin portal signs Silo staff in through Silo's staff identity provider. An air-gapped install cannot reach it, and
+on site the portal's egress refuses the private address an internal provider would have.
+
+- **A.** On site, the portal signs in the customer's own operators through their identity provider (its private
+  address allowed for that one configured issuer), and Silo staff act only when the operator lets them in.
+- **B.** No admin portal on a self-managed install: staff work through bundles and the customer's operators, by
+  procedure.
+- **C.** Silo staff's own identity provider reachable from the install (connected installs only).
+
+**Recommendation:** A, as the install is the customer's: their operators run it, and the existing break-glass and
+operator-access rules still hold Silo staff out unless let in.
+
+**Meanwhile:** as built. The portal reaches only a public identity provider, so on an air-gapped install it cannot sign
+anyone in. Recorded in docs/siloDeployments.doc.md.
+
 ## Made overnight on 21–22 December: please confirm or change
 
 Each was built and tested. Changing one is a small change.

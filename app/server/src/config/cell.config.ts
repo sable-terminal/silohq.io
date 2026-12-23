@@ -29,6 +29,10 @@ export type Capability = (typeof CAPABILITIES)[number];
 // in Silo's BigQuery: only in the organisation's own store on site, reached through its Silo
 // Agent (ENG-593, amending 6.5 and 69.18). The Data Silo (ENG-670) is commercial only until an amendment
 // approves a sovereign one.
+// ENG-702: what needs the internet (Google's services, Stripe, telemetry leaving the install). An air-gapped install
+// has no route to any of it: it never carries them, and naming one is refused.
+export const INTERNET_CAPABILITIES: readonly Capability[] = ['bigquery', 'gcs', 'vertex_ai', 'cloud_kms', 'stripe', 'telemetry_export'];
+
 export const BUILD_CAPABILITIES: Record<(typeof BUILD_TARGETS)[number], readonly Capability[]> = {
   commercial: CAPABILITIES,
   sovereign: ['siloes_capture', 'siloes_import', 'object_index', 'warehouse', 'email_fallback'],
@@ -98,7 +102,15 @@ export function loadCellConfig(env: Env, problems: string[]): CellConfig | undef
       problems.push(`SILO_APPROVED_CAPABILITIES: ${capability} is not in the ${parsed.buildTarget} build`);
     }
   }
-  const capabilities = new Set<Capability>(approved ?? (parsed.buildTarget === 'sovereign' ? [] : BUILD_CAPABILITIES.commercial));
+  if (parsed.airGapped) {
+    for (const capability of approved ?? []) {
+      if (INTERNET_CAPABILITIES.includes(capability)) {
+        problems.push(`SILO_APPROVED_CAPABILITIES: ${capability} needs the internet, which an air-gapped install has no route to`);
+      }
+    }
+  }
+  const offline = (list: readonly Capability[]): readonly Capability[] => (parsed.airGapped ? list.filter((c) => !INTERNET_CAPABILITIES.includes(c)) : list);
+  const capabilities = new Set<Capability>(approved ?? offline(parsed.buildTarget === 'sovereign' ? [] : BUILD_CAPABILITIES.commercial));
 
   const base = `${parsed.id}.${parsed.domain}`;
   return {

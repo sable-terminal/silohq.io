@@ -20,7 +20,7 @@ import { loadCellConfig, type Capability, type CellConfig } from './cell.config.
 import { loadConnectConfig, type ConnectConfig } from './connect.config.ts';
 import { ConfigError, deepFreeze, type Env } from './env.config.ts';
 import { loadGatewayConfig, type GatewayConfig } from './gateway.config.ts';
-import { loadGlobalTierConfig, type GlobalTierConfig } from './globalTier.config.ts';
+import { loadGlobalTierConfig, type GlobalTierConfig, OSV_EXPORTS } from './globalTier.config.ts';
 import { loadHttpConfig, type HttpConfig } from './http.config.ts';
 import { loadKmsConfig, type KmsConfig } from './kms.config.ts';
 import { LIMITS, loadExecutorBounds, type ExecutorBounds } from './limits.config.ts';
@@ -340,6 +340,22 @@ function crossChecks(c: Config, problems: string[], emulators: Env): void {
   }
   if (c.telemetry.otlpEndpoint !== undefined && !has('telemetry_export') && !isInCellEndpoint(c.telemetry.otlpEndpoint)) {
     problems.push('OTEL_EXPORTER_OTLP_ENDPOINT: telemetry may not leave this cell (spec 13.1)');
+  }
+
+  // ENG-702: an air-gapped install has no route to the internet, so nothing that needs it is set up: refused here, where
+  // the operator reads why, rather than failing at its first use. (Google's services, Stripe and telemetry export are
+  // left out of its capabilities, which the checks above hold.)
+  if (c.cell.airGapped) {
+    for (const route of c.model?.routes ?? []) {
+      if (route.provider !== 'self_hosted') problems.push(`MODEL_ROUTES_FILE (${route.role}): an air-gapped install runs its own models (self_hosted)`);
+    }
+    if (c.webSearch !== undefined) problems.push('WEB_SEARCH_PROVIDER: an air-gapped install cannot search the web; leave it unset');
+    if (c.notify?.push !== undefined) problems.push('PUSH_PROVIDER: mobile push goes through Google and Apple, which an air-gapped install cannot reach; leave it unset');
+    if (c.notify?.webPush !== undefined) problems.push('WEB_PUSH_SUBJECT: browser push goes through the browsers\' own services, which an air-gapped install cannot reach; leave it unset');
+    if (c.bus.durable === 'pubsub') problems.push('DURABLE_BUS: Google Pub/Sub is out of reach of an air-gapped install; use NATS JetStream (jetstream)');
+    if (c.hosted.includes('fleet-control') && c.globalTier.fleet.role === 'control' && c.globalTier.fleet.advisoryUrl === OSV_EXPORTS) {
+      problems.push('FLEET_ADVISORY_URL: an air-gapped install cannot read OSV\'s exports; give a file: copy brought in on media, or an internal mirror');
+    }
   }
 
   for (const route of c.model?.routes ?? []) {

@@ -1,0 +1,148 @@
+# Silo's four deployments (ENG-702)
+
+Tommy, 22 December 2026, with decision D-20: "some users will be on a shared cloud, some on a dedicated cloud, some VPC
+to VPC and some on site so we need to make sure the whole app honours this."
+
+This document records, for every service and the web client, what works in each deployment, what is unavailable and
+why, and what is still to decide. It was written on 23 December 2026 by reading the code and the configuration. It is
+checked by `tests/config/deployments.test.ts` (5 of 5): each deployment loads as itself, and an air-gapped install
+refuses what needs the internet. No cell has yet been deployed from this repository: only the website runs today.
+"Works" below means the code and its configuration provide for it, not that it has run in that deployment. A
+deployment's first installation still needs the installation checks in docs/siloOperations.doc.md.
+
+## 1. The four deployments as configuration
+
+| Deployment | Cell kind (`SILO_CELL_KIND`) | Hosting (`SILO_HOSTING`) | Organisations | Internet | Who runs it |
+|---|---|---|---|---|---|
+| **Shared cloud** | `commercial` | `gke` (Silo's Google Cloud) | many | yes | Silo |
+| **Dedicated cloud** | `dedicated` | `gke` | one customer | yes | Silo |
+| **VPC-to-VPC** | `commercial` or `dedicated`, with a private link per organisation | `gke` | as the cell | yes | Silo |
+| **On site** | `self_managed` | `customer_premises` (or `conformant_kubernetes`, `customer_cloud`) | the customer's | optional: `SILO_AIR_GAPPED=true` for none | the customer's operators, with Silo |
+
+- VPC-to-VPC is not a kind of cell. It is a private link (connect-registry, `privateLinks.service.ts`): the private
+  ranges of an Enterprise organisation's VPC, which the cell's egress may then reach. Silo staff add links from the admin
+  portal. Today a link carries Silo's connections out to the customer's systems. Whether it also carries people, tools
+  and webhooks in is decision D-25.
+- The sovereign cell (`sovereign`, the sovereign build) is a shared cloud cell of its own for UK sovereign customers.
+  It is covered by spec 6.5 and the sovereign build's own checks. It is not one of the four, but it behaves as shared
+  cloud below except where its build leaves a capability out.
+- Only a self-managed install can be air-gapped (checked).
+
+## 2. What differs between them, and where it is decided
+
+- **Capabilities** (`cell.config.ts`): `bigquery`, `gcs`, `vertex_ai`, `cloud_kms`, `stripe`, `telemetry_export` need the
+  internet (`INTERNET_CAPABILITIES`). Shared, dedicated and connected on-site cells carry the whole commercial build.
+  An air-gapped install never carries those six: they are left out by default, and naming one is refused (ENG-702).
+  The cross-checks (`index.config.ts`) then refuse Cloud KMS, Google storage, BigQuery, Vertex AI, billing and telemetry
+  leaving the cell wherever the capability is missing.
+- **Air-gapped installs** also refuse, at start and saying why (ENG-702):
+  - a model route other than `self_hosted`;
+  - web search;
+  - mobile push and browser push;
+  - Google Pub/Sub as the durable bus;
+  - fleet-control's default advisory feed (OSV's public exports): a `file:` copy brought in on media, or an internal
+    mirror, instead;
+  - the setup environment for providers' own tools (D432).
+
+  At run time, the egress refuses any public address at once, in words ("this Silo is installed without internet
+  access"), instead of waiting for a connection that cannot come (`egress.no_internet`).
+- **Shared versus one customer:**
+  - the Data Silo puts organisations in their plan's shared workload group only in a shared (commercial) cell. Dedicated
+    and on-site cells give each organisation its own group (D-20);
+  - a new organisation in a dedicated, sovereign or self-managed cell requires Silo staff to ask before operator access
+    (walkthrough, 6 December 2026);
+  - text tables found in a system are kept without asking only in a shared cell; elsewhere they wait for a person (D400).
+- **The global tier** (directory, status, fleet-control): shared and dedicated cells use Silo's. The sovereign cell and
+  a self-managed install run their own (spec 6.5, review D6). A self-managed install without a directory registers no
+  one. An air-gapped install is updated by bundles loaded by two of its operators (`fleet:load-bundle`, spec 11.4).
+- **Reaching the customer's systems:**
+  - from a cloud cell: public HTTPS, a private link (VPC-to-VPC), or the Silo Agent in the customer's network;
+  - on site: the Silo Agent or a private link. The cell refuses private addresses otherwise, which on site means every
+    system. Whether the install's operator may name the site's networks instead is decision D-24.
+- **People reaching Silo:** the gateway's one public origin (`GATEWAY_PUBLIC_ORIGIN`). On site, behind the customer's own
+  ingress on 443 (docs/siloOperations.doc.md section 10).
+
+## 3. Every service in each deployment
+
+Legend: **Works**: the same in that deployment. **Off**: not available there, and says so. Shared is shared cloud,
+Dedicated is dedicated cloud, VPC is VPC-to-VPC, Site is on site connected to the internet, Air-gapped is on site
+without it.
+
+### 3.1 The same in all four
+
+These need only Postgres, Redis and NATS, which every deployment runs, and no outside service. They work in shared,
+dedicated, VPC-to-VPC, connected on-site and air-gapped on-site installs alike:
+
+actions, approvals, audit, canvas-layout, change-stream, compile, conformance, connect-registry (private links as
+noted), connector-maintenance, discovery (through the Silo Agent), executor, expression-evaluator, lineage, maintenance,
+ontology, outbox-relay, planner, policy, pushdown-compiler, recognition, render, resolution, revert, scheduler,
+schema-inference, search, simulation, state-plane, studio, visual-builder, workspace (found tables as in section 2).
+
+- **files, org-export, canvas-layout, audit's archive:** the cell's object storage: Google Cloud Storage in Silo's cells,
+  any S3-compatible store on site. The base map is a PMTiles archive in the cell's own storage, so maps work offline.
+- **outbox-relay, audit, metering:** the durable bus is Pub/Sub or NATS JetStream in Silo's cells, JetStream on an
+  air-gapped install.
+
+### 3.2 Where they differ
+
+| Service | Shared | Dedicated | VPC | Site | Air-gapped |
+|---|---|---|---|---|---|
+| **gateway** | Works | Works | Works; people come in at the public origin (D-25) | Works behind the customer's ingress | Works behind the customer's ingress |
+| **auth** (passwords, MFA, passkeys, SAML, SCIM) | Works | Works | Works | Works | Works |
+| **auth: OIDC sign-in** | Works with any provider on the internet | Works | Works | Works with providers on the internet; not an internal one (D-24) | Off for an internal provider until D-24; use SAML |
+| **credential** (connections' secrets, OAuth to providers) | Works | Works | Works, over the link to the customer's systems | Works; systems through the agent (D-24) | Works for systems on site through the agent; providers on the internet are refused in words |
+| **oauth** (connecting to SaaS providers) | Works | Works | Works | Works | Off: no provider is reachable |
+| **connect-runtime** | Works | Works | Works, over the link | Works, through the agent | Works, through the agent |
+| **connector-builder** | Works: finds providers' documentation on the web | Works | Works | Works | From what Silo knows and documents people give it; no web search, and the setup environment (D432) is off |
+| **catalogue** (prebuilt connectors) | Works, releases from Fleet | Works | Works | Works, releases from Fleet | Works: each release carries its catalogue, in bundles |
+| **model-gateway** | Vertex AI (Gemini, Claude on Vertex) | Vertex AI | Vertex AI | Vertex AI, or the customer's own models | The customer's own models only (`self_hosted`) |
+| **ask** | Works; web search where configured | Works | Works | Works | Works; no web search |
+| **fde-orchestrator** (the AI FDE, its browser runner) | Works | Works | Works | Works | Works on its own models; the browser reaches only the install |
+| **notify** | Email, in-product, mobile and browser push | All | All | All, through the customer's mail relay | Email through the customer's relay, and in-product; no push |
+| **billing** | Works (Stripe) | Works, or a contract | Works | Not run: entitlements by the staff path (spec 71.4) | Not in the install (no `stripe`) |
+| **metering** | Works | Works | Works | Works | Works |
+| **bigquery-metering, import-loader, index-builder** | Works (BigQuery) | Works | Works | Works where the install may reach BigQuery | Off: no BigQuery |
+| **siloes-capture, siloes-import** | Works (BigQuery, Data Silo, object storage) | Works | Works | Works | Without BigQuery: the Data Silo and the cell's own stores |
+| **warehouse-provisioner, -schema, -sync, -reconcile** | Works: BigQuery, the Data Silo, or the organisation's own store | Works | Works | Works | Works in the Data Silo on site or the organisation's own store; BigQuery off |
+| **warehouse-access** (the Data Silo, SQL, exports, the tools proxy) | Works; the plan's shared compute group | Works; its own group | Works; tools at the public address (D-25) | Works; its own group | Works; its own group |
+| **tenant-migrations** | Works, between Silo's cells, by bundle | Works | Works | Off without a directory: it starts and refuses to move an organisation | Off without a directory, as on site |
+| **directory, status** | Silo's global tier | Silo's global tier | Silo's global tier | The install's own, or none | The install's own, or none |
+| **fleet-control** | Silo's | Silo's | Silo's | The install's own Fleet agent, from Silo's Fleet | Bundles loaded by two operators; advisories from a `file:` copy or an internal mirror |
+| **admin-portal** | Works (Silo's staff identity provider) | Works | Works | Works where the staff provider is reachable (D-26) | Off until D-26: no identity provider it can reach |
+
+### 3.3 The web client
+
+The same in every deployment. It is served by the gateway from the cell and loads nothing from the internet: no fonts,
+scripts or tiles from elsewhere, and maps from the cell's own PMTiles (checked: the only outside addresses in its source
+are hint text). Where a service says a feature is off, its page shows those words (for example "Connecting your own
+tools is not set up in this Silo"). Not every page has yet been walked in each deployment.
+
+## 4. What each deployment needs at installation
+
+- **Shared and dedicated cloud:** Silo's cell set-up. For the Data Silo proxy for tools (ENG-693), a TCP load balancer
+  passing its port straight through (TLS ends at the proxy), the cell's certificate for it
+  (`DATA_SILO_PROXY_TLS_CERT_FILE`, `DATA_SILO_PROXY_TLS_KEY_FILE`) and its address (`DATA_SILO_PROXY_ADDRESS`).
+- **VPC-to-VPC:** the cell's networks named (`CONNECT_CELL_NETWORKS`, required in production) so no link may overlap
+  them; staff add each organisation's ranges from the admin portal.
+- **On site:**
+  - the customer's ingress on 443 to the gateway and the agent (operations, section 10), and the proxy's port if tools
+    are to connect;
+  - Postgres, Redis, NATS JetStream and an S3-compatible store;
+  - the HSM (`pkcs11_hsm`) for keys;
+  - models served on site for an air-gapped install;
+  - a mail relay for email.
+- **Air-gapped on site:** `SILO_AIR_GAPPED=true`; the checks in section 2 tell the operator what to change before the
+  services start.
+
+## 5. Decisions for Tommy (in decisionsNeeded.md)
+
+- **D-24:** how an on-site install reaches the customer's own systems and identity provider (today the Silo Agent,
+  and SAML only for an internal provider).
+- **D-25:** whether VPC-to-VPC carries people, tools and webhooks into the cell, or only Silo's connections out.
+- **D-26:** whose staff sign in to the admin portal on a self-managed install, and how.
+
+## 6. Changes made for ENG-702 (23 December 2026)
+
+- An air-gapped install carries none of the capabilities that need the internet, refuses settings that would need it,
+  and its egress refuses public addresses at once in words (`cell.config.ts`, `index.config.ts`, `egress.infra.ts`).
+- The deployment tests (`tests/config/deployments.test.ts`).

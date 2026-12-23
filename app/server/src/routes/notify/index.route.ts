@@ -55,11 +55,11 @@ export function createNotifyService(options: NotifyOptions = {}): ServiceDefinit
       const notify = createNotify({ config, databases: deps.databases, mailer, logger: deps.logger, push, webPush });
       const controller = notifyController(notify);
       const actionEvents = createActionEventDelivery({
-        databases: deps.databases, services: deps.services, egress: options.egress ?? createEgress(deps.config.connect), notify, logger: deps.logger,
+        databases: deps.databases, services: deps.services, egress: options.egress ?? createEgress({ ...deps.config.connect, airGapped: deps.config.cell.airGapped }), notify, logger: deps.logger,
       });
       options.onActionEvents?.(actionEvents);
       const webhooks = createWebhookDelivery({
-        databases: deps.databases, services: deps.services, egress: options.egress ?? createEgress(deps.config.connect), logger: deps.logger,
+        databases: deps.databases, services: deps.services, egress: options.egress ?? createEgress({ ...deps.config.connect, airGapped: deps.config.cell.airGapped }), logger: deps.logger,
       });
       options.onWebhooks?.(webhooks);
       const workers: Worker[] = [];

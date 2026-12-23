@@ -60,7 +60,7 @@ export function createAdminPortalService(options: AdminPortalOptions = {}): Serv
         // plain HTTP only where ADMIN_PORTAL_IDP_ALLOW_INSECURE (development and tests).
         egress: createEgress({
           egressAllowPrivate: portal.idp.allowInsecure, egressAllowHttp: portal.idp.allowInsecure,
-          egressTimeoutMs: config.connect.egressTimeoutMs, egressMaxResponseBytes: 1024 * 1024,
+          egressTimeoutMs: config.connect.egressTimeoutMs, egressMaxResponseBytes: 1024 * 1024, airGapped: config.cell.airGapped,
         }),
         ...(options.now ? { now: options.now } : {}),
       };

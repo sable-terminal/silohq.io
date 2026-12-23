@@ -982,6 +982,14 @@ These run outside every cell and hold no customer data.
 - **Fleet's own events (11.6)** are kept in `fleet.events`, appended with each change and hash-chained: releases built, signed, promoted and expedited; rollouts started, failing a gate, rolled back and completed (a dedicated cell's own included); freezes arriving; migrations a cell's agent reports applied; bundles countersigned in the sovereign fleet-control. Staff read them at `GET /staff/v1/fleet/events` (by release or cell) and check the chain at `/staff/v1/fleet/events/verification`. A dedicated cell's agent will read its own (`listCellEvents`) into the customer's audit log.
 - Status and fleet-control keep their state in the `status.*` and `fleet.*` tables of the directory database, written by their own roles (`status_writer`, `fleet_writer`), so several replicas agree; advisory locks order the writes two replicas could race on, and channel heads are numbered in sequence by a trigger.
 
+## The four deployments (ENG-702)
+
+Shared cloud (a `commercial` cell), dedicated cloud (`dedicated`), VPC-to-VPC (either, with a private link per organisation) and on site (`self_managed`, possibly `SILO_AIR_GAPPED=true`). Every service's behaviour in each is recorded in `docs/siloDeployments.doc.md`.
+- An air-gapped install never carries the capabilities that need the internet (`INTERNET_CAPABILITIES`: BigQuery, Google storage, Vertex AI, Cloud KMS, Stripe, telemetry export), and naming one is refused.
+- At start it refuses a model route other than `self_hosted`, web search, mobile and browser push, Google Pub/Sub and fleet-control's default public advisory feed, each saying what to set instead.
+- At run time its egress refuses any public address at once (`egress.no_internet`, in words) rather than waiting.
+- Checked by `tests/config/deployments.test.ts`.
+
 ## Running locally
 
 ```sh

@@ -81,13 +81,13 @@ export const service = defineService({
     const cache = new DekCache();
     const credential = createCredentialService({ kms, registry, databases: deps.databases, logger: deps.logger, cache });
     const totp = totpController(credential);
-    const egress = createEgress(deps.config.connect);
+    const egress = createEgress({ ...deps.config.connect, airGapped: deps.config.cell.airGapped });
     const mediated = createConnectionCredentials({ keys: credential.keys, cache, databases: deps.databases, egress });
     const connections = connectionCredentialController(mediated);
     // SFTP (spec 14.4): the SSH session runs here, beside the login, over TCP under the egress's rules.
-    const sftp = sftpController(createSftpMediator({ credentials: mediated, tcp: createTcpEgress(deps.config.connect) }));
+    const sftp = sftpController(createSftpMediator({ credentials: mediated, tcp: createTcpEgress({ ...deps.config.connect, airGapped: deps.config.cell.airGapped }) }));
     // ENG-688 (D-1): Kafka, read by the credential service itself, every broker socket under the egress rules.
-    const kafka = kafkaController(createKafkaMediator({ credentials: mediated, tcp: createTcpEgress(deps.config.connect) }));
+    const kafka = kafkaController(createKafkaMediator({ credentials: mediated, tcp: createTcpEgress({ ...deps.config.connect, airGapped: deps.config.cell.airGapped }) }));
     // Change streams (spec 18.8): webhook signing secrets, and deliveries verified here.
     const streams = changeStreamCredentialController(createChangeStreamCredentials({ keys: credential.keys, databases: deps.databases, credentials: mediated }));
     // Outbound Action events (spec 48.3): each subscription's signing secret, opened only to sign.

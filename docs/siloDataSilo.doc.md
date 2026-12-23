@@ -1283,8 +1283,9 @@ too.
   manager is given access to a database as anyone is.
 - **The four deployments (ENG-702):** the proxy is part of the warehouse-access service wherever it runs. Each deployment
   exposes its port its own way: a TCP load balancer passing it straight through (TLS ends at the proxy) on shared and
-  dedicated cloud, the private link on VPC-to-VPC, and the install's own network on site. The deployment files do not
-  yet open the port or mount the certificate: that is to do with ENG-702.
+  dedicated cloud, the private link on VPC-to-VPC, and the install's own network on site. No cell is yet deployed from
+  this repository; what each deployment needs is in docs/siloDeployments.doc.md (ENG-702), and whether VPC-to-VPC
+  carries tools into the cell is decision D-25.
 - **Not yet:** server-side prepared statements (COM_STMT_PREPARE); results larger than 100,000 rows (an export
   instead); the engine's own port (2B, once network limits are built and tested).
 - **Tests:**
