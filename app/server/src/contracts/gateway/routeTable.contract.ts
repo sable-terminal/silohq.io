@@ -49,6 +49,7 @@ import { TENANCY_ROUTES } from './tenancyRoutes.contract.ts';
 import { FDE_ROUTES } from './fdeRoutes.contract.ts';
 import { OPERATOR_ACCESS_ROUTES } from './operatorAccessRoutes.contract.ts';
 import { SUPPORT_ROUTES } from './supportRoutes.contract.ts';
+import { DEVELOPER_ROUTES } from './developerRoutes.contract.ts';
 
 export const PUBLIC_ROUTES: readonly PublicRoute[] = [
   signIn, currentSession, signOut, signOutWithProvider, verifyMfa, startTotpEnrolment, confirmTotpEnrolment,
@@ -95,4 +96,6 @@ export const PUBLIC_ROUTES: readonly PublicRoute[] = [
   ...FDE_ROUTES,
   ...OPERATOR_ACCESS_ROUTES,
   ...SUPPORT_ROUTES,
+  // Developer Mode (ENG-722): a person's own credentials and their exchange.
+  ...DEVELOPER_ROUTES,
 ];

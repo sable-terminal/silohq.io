@@ -22,7 +22,7 @@ export const getOperatorAccessSession = definePublicRoute({
   });
 
 export const decideOperatorAccessSession = definePublicRoute({
-    name: 'decideOperatorAccessSession', method: 'POST', path: '/operator-access/sessions/:sessionId/decision', session: 'complete',
+    name: 'decideOperatorAccessSession', method: 'POST', path: '/operator-access/sessions/:sessionId/decision', session: 'complete', browserOnly: true,
     permission: approve, params: o.decideOperatorAccessSession.params, body: o.decideOperatorAccessSession.body,
     response: o.decideOperatorAccessSession.response, forwards: o.decideOperatorAccessSession,
     call: (i) => ({ params: i.params, body: i.body }), reply: (r) => r,
@@ -40,7 +40,7 @@ export const getOperatorAccessPolicy = definePublicRoute({
   });
 
 export const setOperatorAccessPolicy = definePublicRoute({
-    name: 'setOperatorAccessPolicy', method: 'PUT', path: '/operator-access/policy', session: 'complete',
+    name: 'setOperatorAccessPolicy', method: 'PUT', path: '/operator-access/policy', session: 'complete', browserOnly: true,
     permission: { permission: 'org.operator_access.policy' }, body: o.setOperatorAccessPolicy.body,
     response: o.setOperatorAccessPolicy.response, forwards: o.setOperatorAccessPolicy, call: (i) => ({ body: i.body }), reply: (r) => r,
   });

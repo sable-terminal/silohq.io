@@ -32,6 +32,8 @@ export const AUTH_EVENTS = [
   'sign_in_rules_changed',
   // ENG-628: a browser run's test identities made, each with its roles and session, and ended with the run.
   'test_identities_started', 'test_identities_ended',
+  // Developer Mode (ENG-722): a person's own credential made, its secret rotated, or revoked (by its owner or a manager).
+  'developer_credential_created', 'developer_credential_rotated', 'developer_credential_revoked',
 ] as const;
 
 export const authEventMessage = {

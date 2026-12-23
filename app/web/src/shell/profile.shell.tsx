@@ -7,17 +7,19 @@ import { IconButton } from '../components/button.component.tsx';
 import { Menu, type MenuEntry } from '../components/menu.component.tsx';
 import { useTheme } from '../hooks/theme.hook.ts';
 import { ACCOUNT } from '../navigation/account.navigation.ts';
+import { useListedPlace } from './listed.shell.ts';
 import { useWorkspace } from './context.shell.tsx';
 import styles from './profile.shell.module.css';
 
 export function ProfileMenu() {
   const workspace = useWorkspace();
+  const listed = useListedPlace();
   const [theme, setTheme] = useTheme();
   const person = workspace.person;
   const organisation = workspace.memberships.find((m) => m.current)?.organisationName;
   const name = `${person.firstName} ${person.lastName}`.trim() || person.email;
   const items: MenuEntry[] = [
-    ...ACCOUNT.map((place): MenuEntry => ({ label: place.label, icon: place.icon, href: place.href })),
+    ...ACCOUNT.filter(listed).map((place): MenuEntry => ({ label: place.label, icon: place.icon, href: place.href })),
     { separator: true },
     { group: 'Theme on this device' },
     { label: 'Match this device', icon: 'globe', checked: theme === 'system', onSelect: () => setTheme('system') },

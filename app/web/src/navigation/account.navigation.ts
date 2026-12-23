@@ -49,6 +49,15 @@ export const ACCOUNT: readonly Place[] = [
     routes: ['readOwnAllowance'],
   },
   {
+    // Developer Mode (ENG-722): for holders of developer.use, the Developer role an Admin gives.
+    id: 'developer', label: 'Developer', href: '/account/developer/', icon: 'code', permission: 'developer.use',
+    purpose: 'Use Silo from code as yourself: credentials that do only what you can, in the parts of Silo you choose.',
+    does: ['Make a credential for a script, notebook, pipeline or tool, choosing what it may read and change', 'See when each was last used',
+      'Rotate a credential\'s secret', 'Revoke a credential'],
+    keywords: ['api', 'developer', 'credential', 'token', 'key', 'secret', 'client id', 'bearer', 'sdk', 'code', 'script', 'automation', 'programmatic'],
+    routes: ['listDeveloperCredentials', 'createDeveloperCredential', 'revokeDeveloperCredential', 'rotateDeveloperCredential'],
+  },
+  {
     id: 'organisations', label: 'Organisations', href: '/account/organisations/', icon: 'building', purpose: 'The organisations you belong to.',
     does: ['Switch organisation'], keywords: ['switch', 'tenant', 'workspace'],
     routes: ['listMyMemberships', 'switchMembership'],

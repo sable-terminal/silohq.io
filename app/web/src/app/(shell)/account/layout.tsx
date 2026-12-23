@@ -2,8 +2,10 @@
 
 import type { ReactNode } from 'react';
 import { ACCOUNT } from '../../../navigation/account.navigation.ts';
+import { useListedPlace } from '../../../shell/listed.shell.ts';
 import { SettingsFrame } from '../../../views/settings/frame.view.tsx';
 
 export default function Layout({ children }: { children: ReactNode }) {
-  return <SettingsFrame title="Account" groups={[{ label: 'Account', items: ACCOUNT }]}>{children}</SettingsFrame>;
+  const listed = useListedPlace();
+  return <SettingsFrame title="Account" groups={[{ label: 'Account', items: ACCOUNT.filter(listed) }]}>{children}</SettingsFrame>;
 }

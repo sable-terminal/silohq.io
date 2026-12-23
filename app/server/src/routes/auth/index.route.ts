@@ -13,6 +13,11 @@ import { allocateSeatPool, assignSeat, listSeats, releaseSeat, unassignSeat } fr
 import { seatsController } from '../../controllers/auth/seats.controller.ts';
 import { acceptInvitation, createInvitation, listInvitations, resendInvitation, revokeInvitation } from '../../contracts/auth/invitation.contract.ts';
 import { issueClientSession, resolveClientSession } from '../../contracts/auth/clientSession.contract.ts';
+import {
+  createDeveloperCredential, issueDeveloperSession, listDeveloperCredentials, recordDeveloperRequests, resolveBearerSession,
+  revokeDeveloperCredential, rotateDeveloperCredential,
+} from '../../contracts/auth/developerCredential.contract.ts';
+import { developerController } from '../../controllers/auth/developer.controller.ts';
 import { issueSyntheticSession, provisionSyntheticTenant } from '../../contracts/auth/synthetic.contract.ts';
 import { endTestMembers, startTestMembers } from '../../contracts/auth/testMembers.contract.ts';
 import { testMembersController } from '../../controllers/auth/testMembers.controller.ts';
@@ -126,6 +131,7 @@ export function createAuthService(options: AuthOptions = {}): ServiceDefinition 
       const keys = webauthnController(authDeps);
       const seats = seatsController(authDeps);
       const account = accountController(authDeps);
+      const developer = developerController(authDeps);
       const testMembers = testMembersController(authDeps);
       const signups = signupController(authDeps);
       const domains = domainController(authDeps);
@@ -178,6 +184,13 @@ export function createAuthService(options: AuthOptions = {}): ServiceDefinition 
           route(listMfaFactors, account.listMfaFactors), route(removeMfaFactor, account.removeMfaFactor),
           route(listIdentities, account.listIdentities), route(unlinkIdentity, account.unlinkIdentity),
           route(issueClientSession, account.issueClientSession), route(resolveClientSession, account.resolveClientSession),
+          // Developer Mode (ENG-722).
+          route(createDeveloperCredential, developer.createDeveloperCredential),
+          route(listDeveloperCredentials, developer.listDeveloperCredentials),
+          route(revokeDeveloperCredential, developer.revokeDeveloperCredential),
+          route(rotateDeveloperCredential, developer.rotateDeveloperCredential),
+          route(issueDeveloperSession, developer.issueDeveloperSession), route(resolveBearerSession, developer.resolveBearerSession),
+          route(recordDeveloperRequests, developer.recordDeveloperRequests),
           route(provisionSyntheticTenant, account.provisionSyntheticTenant), route(issueSyntheticSession, account.issueSyntheticSession),
           route(startTestMembers, testMembers.startTestMembers), route(endTestMembers, testMembers.endTestMembers),
         ],

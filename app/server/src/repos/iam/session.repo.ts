@@ -104,6 +104,27 @@ export const sessionRepo = {
     return rows as { id: string; organisationId: string | null }[];
   },
 
+  /** A live developer session by the hash of its token (ENG-722), through iam.resolve_session. */
+  async resolveDeveloperByTokenHash(db: Queryable, tokenHash: Buffer): Promise<{
+    id: string; organisationId: string; userId: string; membershipId: string; credentialId: string; scopes: string[]; expiresAt: string;
+  } | undefined> {
+    const { rows } = await db.query(
+      `select id, organisation_id as "organisationId", user_id as "userId", active_membership_id as "membershipId",
+              developer_credential_id as "credentialId", scopes, expires_at as "expiresAt"
+       from iam.resolve_session($1) where developer_credential_id is not null`,
+      [tokenHash]);
+    const row = rows[0] as { id: string; organisationId: string; userId: string; membershipId: string; credentialId: string; scopes: string[];
+      expiresAt: string | Date } | undefined;
+    return row === undefined ? undefined : { ...row, expiresAt: new Date(row.expiresAt).toISOString() };
+  },
+
+  /** Every live session of a developer credential, when it is revoked or its secret rotated (ENG-722). Returns their ids. */
+  async revokeForDeveloperCredential(db: Queryable, credentialId: string): Promise<string[]> {
+    const { rows } = await db.query(
+      'update iam.sessions set revoked_at = now() where developer_credential_id = $1 and revoked_at is null returning id', [credentialId]);
+    return rows.map((row) => (row as { id: string }).id);
+  },
+
   /** A live service principal session by the hash of its token (an API client's, spec 60.5), through iam.resolve_session. */
   async resolvePrincipalByTokenHash(db: Queryable, tokenHash: Buffer)
     : Promise<{ id: string; organisationId: string; servicePrincipalId: string; expiresAt: string } | undefined> {

@@ -15,7 +15,8 @@
 // - retention: a ledger partition past its retention is dropped only when it is sealed and
 //   its rows still match the seal; the seal row stays, marked dropped, as the record that
 //   the drop was complete. An outbox partition is dropped 14 days after its day ends, and
-//   only when every row in it is published or dead-lettered.
+//   only when every row in it is published or dead-lettered. A day of Developer Mode's request
+//   history (iam.developer_requests) is dropped 90 days after it ends (ENG-722).
 // - sweeps: reset links and sessions 30 days past expiry are removed, invitations past
 //   expiry are closed (so the address can be invited again), ended live subscriptions
 //   older than 7 days, expired layout precomputations and counts of use older than 180 days are removed. OAuth flows past
@@ -66,6 +67,8 @@ const LEDGERS: { ledger: SealRow['ledger']; parent: string }[] = [
   { ledger: 'iam.credential_unwraps', parent: 'iam.credential_unwraps' },
 ];
 const OUTBOX_KEEP_DAYS = 14;
+/** Developer Mode's request history (ENG-722): a day's partition goes once its day is 90 days past. */
+const DEVELOPER_REQUEST_KEEP_DAYS = 90;
 const LIVE_SUBSCRIPTION_KEEP_DAYS = 7;
 /** What Silo learns from how each person works: counts of use are kept this many days (their own model, stage 4). */
 export const USAGE_KEEP_DAYS = 180;
@@ -213,6 +216,15 @@ export function createMaintenance(deps: MaintenanceDeps) {
           logger.error('an outbox partition past 14 days still holds unpublished rows; not dropped', {
             event: 'outbox.partition_unsettled', resourceType: 'partition', reason: name, rowCount: unsettled,
           });
+        }
+      }
+      const requestsBefore = at.getTime() - DEVELOPER_REQUEST_KEEP_DAYS * DAY_MS;
+      const requestLeaves = await unit('leaves:iam.developer_requests', (db) => maintenanceRepo.leafPartitions(db, 'iam.developer_requests')) ?? [];
+      for (const leaf of requestLeaves.filter((l) => Date.parse(l.rangeEnd) <= requestsBefore)) {
+        const name = `${leaf.schema}.${leaf.table}`;
+        if (await unit(`drop:${name}`, async (db) => { await maintenanceRepo.dropPartition(db, leaf); return true; })) {
+          dropped += 1;
+          logger.info('developer request partition dropped after 90 days', { event: 'partition.dropped', resourceType: 'partition', reason: name });
         }
       }
       return { dropped, waiting };

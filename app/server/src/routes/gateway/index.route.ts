@@ -6,6 +6,7 @@
 // On shutdown the public listener keeps serving through the drain, then sockets close as
 // going away (clients reconnect with backoff, spec 30.6) and requests in flight finish.
 
+import { createDeveloperRequestRecorder } from '../../services/gateway/developerRequests.service.ts';
 import { readFileSync } from 'node:fs';
 import { required } from '../../config/index.config.ts';
 import type { PublicRoute } from '../../contracts/gateway/publicRoute.contract.ts';
@@ -47,7 +48,8 @@ export function createGatewayService(options: GatewayOptions = {}): ServiceDefin
       });
       const web = config.gateway.webRoot === undefined ? undefined : await loadWebClient(config.gateway.webRoot, { connectOrigins: config.gateway.uploadOrigins });
       if (web !== undefined) logger.info('web client loaded', { event: 'gateway.web_client_loaded', count: web.files.size, bytes: web.bytes });
-      const app = createEdgeApp({ config, publicOrigin, logger, services, limiter, routes, web });
+      const developerRequests = createDeveloperRequestRecorder(services, logger);
+      const app = createEdgeApp({ config, publicOrigin, logger, services, limiter, routes, web, developerRequests });
       const tls = config.gateway.tls === undefined ? undefined
         : { cert: readFileSync(config.gateway.tls.certFile), key: readFileSync(config.gateway.tls.keyFile) };
       const listener = await openPublicListener({
@@ -62,6 +64,7 @@ export function createGatewayService(options: GatewayOptions = {}): ServiceDefin
         stopping ??= (async () => {
           await live.close();
           await listener.close(config.http.shutdownTimeoutMs);
+          await developerRequests.close();
         })();
         return stopping;
       };

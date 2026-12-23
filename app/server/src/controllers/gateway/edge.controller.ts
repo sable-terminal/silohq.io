@@ -18,6 +18,8 @@
 // read as raw bytes and must be UTF-8, and it is forwarded unparsed with the signature
 // header verbatim, for the receiving service to verify.
 
+import { routeScope } from '../../contracts/gateway/developerScopes.contract.ts';
+import type { DeveloperRequestRecorder } from '../../services/gateway/developerRequests.service.ts';
 import type { Express, RequestHandler } from 'express';
 import type { Config } from '../../config/index.config.ts';
 import { IDEMPOTENCY_HEADER } from '../../contracts/endpoint.contract.ts';
@@ -51,6 +53,8 @@ export interface EdgeDeps {
   routes: readonly PublicRoute[];
   /** The web client's export, served at the public origin beside the API. */
   web?: WebClient | undefined;
+  /** Developer Mode's request history (ENG-722): notes each developer credential's request for the auth service. */
+  developerRequests?: DeveloperRequestRecorder | undefined;
 }
 
 /**
@@ -153,8 +157,10 @@ export function createEdgeApp(deps: EdgeDeps): Express {
       webhook !== undefined ? notBrowser() : route.apiClient ? apiClientOnly() : sameSiteOrClient(deps.publicOrigin),
       limitPerAddress(limiter, config.http.trustProxyHops),
       // An API client reaches only a complete session's route whose decision the policy service makes (spec 60.5, 60.6).
+      // A person's developer credential reaches every route they may use within its scopes, but browser-only ones (ENG-722).
       edgeSession(route.session, services, limiter, {
         principals: route.permission !== undefined || route.decidedByService !== undefined, writes: route.writes,
+        developer: { name: route.name, method: route.method, browserOnly: route.browserOnly, scope: routeScope(route), recorder: deps.developerRequests },
       }),
       ...(webhook === undefined ? [jsonOnly(), jsonBody(limit)] : [signedBody(webhook, config.http.maxBodyBytes)]),
       validateRequest(route, { emptyObjectIsNoBody: webhook === undefined }),

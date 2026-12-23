@@ -243,7 +243,7 @@ const TOOL_DECIDES = 'warehouse-access decides: a person who may run SQL in the 
   + 'tools, their own only; each statement a tool runs is theirs, checked as the page checks theirs (ENG-693, D-19 2A)';
 
 export const createDataSiloToolCredentialRoute = definePublicRoute({
-  name: 'createDataSiloToolCredential', method: 'POST', path: '/data-silo/tool-credentials', session: 'complete', decidedByService: TOOL_DECIDES,
+  name: 'createDataSiloToolCredential', method: 'POST', path: '/data-silo/tool-credentials', session: 'complete', browserOnly: true, decidedByService: TOOL_DECIDES,
   body: d.createDataSiloToolCredential.body, response: d.createDataSiloToolCredential.response, status: 201, forwards: d.createDataSiloToolCredential,
   call: (input) => ({ body: input.body }), reply: forward,
 });

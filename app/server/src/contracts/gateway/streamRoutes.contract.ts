@@ -51,7 +51,7 @@ export const pauseStream = moveRoute('pauseStream', 'pause', pause);
 export const resumeStream = moveRoute('resumeStream', 'resume', resume);
 
 export const rotateWebhookSecret = definePublicRoute({
-  name: 'rotateWebhookSecret', method: 'POST', path: '/connect/connections/:connectionId/stream/secret-rotations', session: 'complete',
+  name: 'rotateWebhookSecret', method: 'POST', path: '/connect/connections/:connectionId/stream/secret-rotations', session: 'complete', browserOnly: true,
   permission: onConnection('stream.manage'),
   params: rotate.params, body: rotate.body, response: rotate.response, status: 201,
   forwards: rotate,

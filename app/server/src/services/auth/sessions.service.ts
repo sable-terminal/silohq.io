@@ -90,9 +90,30 @@ export interface IssuedSession {
   view: SessionView;
 }
 
+/** A developer credential's access session (ENG-722): the person's membership, narrowed to the credential's scopes. */
+export interface DeveloperIssueInput {
+  organisationId: string;
+  userId: string;
+  membershipId: string;
+  credentialId: string;
+  scopes: readonly string[];
+  /** When it ends: never past the credential's own expiry. */
+  expiresAt: string;
+  ipHash: Buffer | undefined;
+  userAgentHash: Buffer | undefined;
+}
+
+/** A session as its hot copy holds it: a browser's, or a developer credential's. */
+type CopiedSession = Omit<SessionView, 'authMethod'> & { authMethod: SessionView['authMethod'] | 'developer' };
+
 export interface Sessions {
   /** Inserts the session row inside the caller's transaction (organisation and user context). */
   issue(db: Queryable, input: IssueInput): Promise<IssuedSession & { cache(): Promise<void> }>;
+  /**
+   * A developer credential's access session (ENG-722), inside the caller's transaction: its row, and after commit its hot
+   * copy, which the policy service reads as it does any session's. It has no idle clock and is never a browser's.
+   */
+  issueDeveloper(db: Queryable, input: DeveloperIssueInput): Promise<{ token: string; sessionId: string; cache(): Promise<void> }>;
   /** writes: the request writes in the organisation, refused while its writes are paused. */
   resolve(token: string, activity: SessionEvent, writes?: boolean): Promise<SessionView>;
   /** Revokes the session this token names; a token that names none changes nothing. */
@@ -141,7 +162,7 @@ export function createSessions(deps: SessionDeps): Sessions {
     }
   };
 
-  const writeCopy = async (view: SessionView, tokenHash: Buffer, policyVersion: number, issuedAt: string, mfaSatisfiedAt: string | null,
+  const writeCopy = async (view: CopiedSession, tokenHash: Buffer, policyVersion: number, issuedAt: string, mfaSatisfiedAt: string | null,
     idleMinutes: number): Promise<void> => {
     const key = keyOf(view.organisationId, view.sessionId);
     await deps.store.putHash(sessionKeys, key, {
@@ -163,7 +184,9 @@ export function createSessions(deps: SessionDeps): Sessions {
     : Promise<{ view: SessionView; idleMinutes: number } | undefined> => {
     const row = await inTransaction(control, {}, (db) => sessionRepo.resolveByTokenHash(db, tokenHash));
     if (!row || row.id !== sessionId || row.organisationId !== organisationId || !row.userId || !row.membershipId) return undefined;
-    if (row.authMethod === 'agent') return undefined;
+    // An API client's session and a developer credential's are bearer sessions only (ENG-722): never a browser's, so never
+    // the person's full session through a cookie.
+    if (row.authMethod === 'agent' || row.authMethod === 'developer') return undefined;
     const { view, policyVersion, idleMinutes } = await inTransaction(control, { organisationId, userId: row.userId }, async (db) => {
       const organisation = await organisationRepo.findById(db, organisationId);
       if (!organisation || organisation.status !== 'active') return { view: undefined, policyVersion: 0, idleMinutes: 0 };
@@ -223,6 +246,26 @@ export function createSessions(deps: SessionDeps): Sessions {
       };
     },
 
+    async issueDeveloper(db, input) {
+      const sessionId = uuidv7();
+      const { token, hash } = issueSessionToken(input.organisationId, sessionId);
+      const issuedAt = iso(now());
+      await sessionRepo.insert(db, {
+        id: sessionId, tokenHash: hash, userId: input.userId, servicePrincipalId: null, organisationId: input.organisationId,
+        activeMembershipId: input.membershipId, issuedAt, expiresAt: input.expiresAt, ipHash: input.ipHash ?? null,
+        userAgentHash: input.userAgentHash ?? null, authMethod: 'developer',
+        // The credential was made in a session that had verified the person's second factor (its route needs a complete one).
+        mfaSatisfiedAt: issuedAt, developerCredentialId: input.credentialId, scopes: [...input.scopes],
+      });
+      const policyVersion = await policyVersionOf(db, input.organisationId);
+      const view: CopiedSession = {
+        sessionId, userId: input.userId, organisationId: input.organisationId, membershipId: input.membershipId, authMethod: 'developer',
+        mfa: 'satisfied', idleExpiresAt: input.expiresAt, absoluteExpiresAt: input.expiresAt,
+      };
+      const idleMinutes = Math.max(1, Math.ceil((Date.parse(input.expiresAt) - Date.parse(issuedAt)) / 60_000));
+      return { token, sessionId, cache: () => quietly('written', () => writeCopy(view, hash, policyVersion, issuedAt, issuedAt, idleMinutes)) };
+    },
+
     async resolve(token, activity, writes = false) {
       const parsed = parseSessionToken(token);
       if (!parsed) throw invalidSession();
@@ -241,10 +284,12 @@ export function createSessions(deps: SessionDeps): Sessions {
         ({ view, idleMinutes } = rebuilt);
       } else {
         if (!constantTimeEqual(Buffer.from(copy.tokenHash, 'hex'), parsed.hash) || copy.revoked) throw invalidSession();
+        // A developer credential's session is a bearer session only (ENG-722): never the person's full session by cookie.
+        if (copy.authMethod === 'developer') throw invalidSession();
         if (copy.userId === undefined || copy.membershipId === undefined) throw invalidSession();
         view = {
           sessionId: parsed.sessionId, userId: copy.userId, organisationId: parsed.organisationId, membershipId: copy.membershipId,
-          authMethod: copy.authMethod ?? 'password', mfa: STATE[copy.authStrength] ?? 'required',
+          authMethod: (copy.authMethod ?? 'password') as SessionView['authMethod'], mfa: STATE[copy.authStrength] ?? 'required',
           idleExpiresAt: copy.idleExpiresAt, absoluteExpiresAt: copy.absoluteExpiresAt,
         };
         idleMinutes = copy.idleMinutes;

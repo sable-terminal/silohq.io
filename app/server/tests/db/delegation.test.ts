@@ -74,21 +74,22 @@ describe('the permission catalogue (spec 76, 57.2)', () => {
   // block.use and block.publish (the capability registry, ENG-622), and fde.requirement_security and
   // fde.requirement_administration (the requirements contract's decision 5, ENG-626), and data_silo.manage (the
   // organisation's own databases in its Data Silo, ENG-687).
-  test('151 permissions, seeded and fixed', async () => {
+  test('153 permissions, seeded and fixed', async () => {
     const { rows } = await migrate.query('select count(*)::int as n from iam.permissions');
-    assert.equal(rows[0].n, 151);
+    assert.equal(rows[0].n, 153);
     await assert.rejects(app.query(`insert into iam.permissions (id, category, scopeable, description) values ('x.y', 'standard', true, 'x')`),
       /permission denied/);
   });
 
   test('every organisation starts with the seeded roles, at policy version 1', async () => {
-    assert.deepEqual(Object.keys(roles).sort(), ['Admin', 'Billing', 'Member', 'Physical operations', 'Security reviewer', 'Super admin']);
+    assert.deepEqual(Object.keys(roles).sort(), ['Admin', 'Billing', 'Developer', 'Member', 'Physical operations', 'Security reviewer', 'Super admin']);
     const counts = await asOrg(() => app.query(
       `select r.name, count(*)::int as n from iam.role_permissions rp join iam.roles r on r.id = rp.role_id
        where rp.organisation_id = $1 group by r.name`, [org]));
     const byName = Object.fromEntries(counts.rows.map((r) => [r.name, r.n]));
-    assert.equal(byName['Super admin'], 143, 'every customer permission but actuation.approve, the Physical operations role\'s alone (47.8)');
+    assert.equal(byName['Super admin'], 145, 'every customer permission but actuation.approve, the Physical operations role\'s alone (47.8)');
     assert.equal(byName['Physical operations'], 1);
+    assert.equal(byName['Developer'], 1, 'developer.use (ENG-722)');
     const fresh = await createOrganisation(app, 'fresh');
     const version = await inTx(app, { orgId: fresh }, () => app.query('select version from iam.policy_versions where organisation_id = $1', [fresh]));
     assert.equal(Number(version.rows[0].version), 1);

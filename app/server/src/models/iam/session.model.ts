@@ -16,10 +16,12 @@ export interface Session {
   revokedAt: string | null;
   ipHash: Buffer | null;
   userAgentHash: Buffer | null;
-  authMethod: 'password' | 'sso' | 'agent' | 'synthetic' | 'test';
+  authMethod: 'password' | 'sso' | 'agent' | 'synthetic' | 'test' | 'developer';
   mfaSatisfiedAt: string | null;
   identityProviderId: string | null;
   ssoSessionIndex: string | null;
+  developerCredentialId: string | null;
+  scopes: string[] | null;
 }
 
 /** What a service sets on insert. Optional columns have a default or allow null. */
@@ -35,10 +37,12 @@ export interface NewSession {
   revokedAt?: string | null;
   ipHash?: Buffer | null;
   userAgentHash?: Buffer | null;
-  authMethod: 'password' | 'sso' | 'agent' | 'synthetic' | 'test';
+  authMethod: 'password' | 'sso' | 'agent' | 'synthetic' | 'test' | 'developer';
   mfaSatisfiedAt?: string | null;
   identityProviderId?: string | null;
   ssoSessionIndex?: string | null;
+  developerCredentialId?: string | null;
+  scopes?: string[] | null;
 }
 
 /** What a service may change. Keys, frozen columns and timestamps never change. */
@@ -49,7 +53,9 @@ export type SessionChanges = Partial<Pick<Session,
   | 'userAgentHash'
   | 'mfaSatisfiedAt'
   | 'identityProviderId'
-  | 'ssoSessionIndex'>>;
+  | 'ssoSessionIndex'
+  | 'developerCredentialId'
+  | 'scopes'>>;
 
 export type SessionPrimaryKey = Pick<Session, 'id'>;
 
@@ -72,6 +78,8 @@ export const sessionTable: TableSpec<Session> = {
     mfaSatisfiedAt: '"mfa_satisfied_at"',
     identityProviderId: '"identity_provider_id"',
     ssoSessionIndex: '"sso_session_index"',
+    developerCredentialId: '"developer_credential_id"',
+    scopes: '"scopes"',
   },
   json: [],
   select: [
@@ -90,5 +98,7 @@ export const sessionTable: TableSpec<Session> = {
     '"mfa_satisfied_at" as "mfaSatisfiedAt"',
     '"identity_provider_id" as "identityProviderId"',
     '"sso_session_index" as "ssoSessionIndex"',
+    '"developer_credential_id" as "developerCredentialId"',
+    '"scopes"',
   ].join(', '),
 };

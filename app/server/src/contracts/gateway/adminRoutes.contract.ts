@@ -21,9 +21,13 @@ type Input = PublicInput<any, any, any>;
 type Forwarded<C extends AnyContract> = PublicRoute & TypedRoute<CallInput<C>, CallOutput<C>>;
 
 /** A route that forwards a policy contract unchanged, behind a permission check. */
-function forward<C extends AnyContract>(contract: C, name: string, path: `/${string}`, permission: PermissionCheck<Input>): Forwarded<C> {
+/** Never through a developer credential (ENG-722): it gives people or automations power over who sees what. */
+const BROWSER_ONLY = { browserOnly: true } as const;
+
+function forward<C extends AnyContract>(contract: C, name: string, path: `/${string}`, permission: PermissionCheck<Input>,
+  extra: { browserOnly?: true } = {}): Forwarded<C> {
   const route: PublicRoute = definePublicRoute({
-    name, method: contract.method, path, session: 'complete', permission,
+    name, method: contract.method, path, session: 'complete', permission, ...extra,
     params: contract.params, query: contract.query, ...(contract.method === 'GET' ? {} : { body: contract.body }),
     response: contract.response, status: contract.status,
     forwards: contract,
@@ -85,10 +89,10 @@ export const reinstateMember = forward(admin.reinstateMember, 'reinstateMember',
 export const createMarking = forward(gov.createMarking, 'createMarking', '/governance/markings', { permission: 'marking.manage' });
 export const retireMarking = forward(gov.retireMarking, 'retireMarking', '/governance/markings/:markingId/retire', { permission: 'marking.manage' });
 export const applyMarking = forward(gov.applyMarking, 'applyMarking', '/governance/resource-markings', { permission: 'marking.manage' });
-export const grantClearance = forward(gov.grantClearance, 'grantClearance', '/governance/clearances', { permission: 'clearance.grant' });
+export const grantClearance = forward(gov.grantClearance, 'grantClearance', '/governance/clearances', { permission: 'clearance.grant' }, BROWSER_ONLY);
 export const revokeClearance = forward(gov.revokeClearance, 'revokeClearance', '/governance/clearances/:clearanceId/revoke', { permission: 'clearance.grant' });
-export const approveClearance = forward(gov.approveClearance, 'approveClearance', '/governance/clearances/:clearanceId/approval', { permission: 'clearance.grant' });
-export const setClearanceRule = forward(gov.setClearanceRule, 'setClearanceRule', '/governance/clearance-rule', { permission: 'clearance.grant' });
+export const approveClearance = forward(gov.approveClearance, 'approveClearance', '/governance/clearances/:clearanceId/approval', { permission: 'clearance.grant' }, BROWSER_ONLY);
+export const setClearanceRule = forward(gov.setClearanceRule, 'setClearanceRule', '/governance/clearance-rule', { permission: 'clearance.grant' }, BROWSER_ONLY);
 export const renameOrganisation = forward(admin.renameOrganisation, 'renameOrganisation', '/admin/organisation/name', { permission: 'org.logo.manage' });
 export const createPurposeDefinition = forward(gov.createPurposeDefinition, 'createPurposeDefinition', '/governance/purpose-definitions', { permission: 'purpose.define' });
 export const approvePurposeDefinition = forward(gov.approvePurposeDefinition, 'approvePurposeDefinition', '/governance/purpose-definitions/:purposeDefinitionId/approve',
@@ -97,24 +101,24 @@ export const approvePurposeDefinition = forward(gov.approvePurposeDefinition, 'a
 export const setPurposeDefinitionStatus = forward(gov.setPurposeDefinitionStatus, 'setPurposeDefinitionStatus', '/governance/purpose-definitions/:purposeDefinitionId/status',
     { permission: 'purpose.define' });
 
-export const grantPurposeEligibility = forward(gov.grantPurposeEligibility, 'grantPurposeEligibility', '/governance/purpose-eligibility', { permission: 'clearance.grant' });
+export const grantPurposeEligibility = forward(gov.grantPurposeEligibility, 'grantPurposeEligibility', '/governance/purpose-eligibility', { permission: 'clearance.grant' }, BROWSER_ONLY);
 export const listPurposeEligibility = forward(gov.listPurposeEligibility, 'listPurposeEligibility', '/governance/purpose-definitions/:purposeDefinitionId/eligibility',
     { permission: 'clearance.grant' });
 export const revokePurposeEligibility = forward(gov.revokePurposeEligibility, 'revokePurposeEligibility', '/governance/purpose-eligibility/:eligibilityId/revoke',
     { permission: 'clearance.grant' });
 
 export const approvePurposeSession = forward(gov.approvePurposeSession, 'approvePurposeSession', '/governance/purpose-sessions/:purposeSessionId/approve', { permission: 'purpose.define' });
-export const grantDeclassifier = forward(gov.grantDeclassifier, 'grantDeclassifier', '/governance/declassifiers', { permission: 'clearance.grant' });
-export const approveDeclassifier = forward(gov.approveDeclassifier, 'approveDeclassifier', '/governance/declassifiers/:declassifierId/approve', { permission: 'clearance.grant' });
+export const grantDeclassifier = forward(gov.grantDeclassifier, 'grantDeclassifier', '/governance/declassifiers', { permission: 'clearance.grant' }, BROWSER_ONLY);
+export const approveDeclassifier = forward(gov.approveDeclassifier, 'approveDeclassifier', '/governance/declassifiers/:declassifierId/approve', { permission: 'clearance.grant' }, BROWSER_ONLY);
 export const revokeDeclassifier = forward(gov.revokeDeclassifier, 'revokeDeclassifier', '/governance/declassifiers/:declassifierId/revoke', { permission: 'clearance.grant' });
 export const listDeclassifiers = forward(gov.listDeclassifiers, 'listDeclassifiers', '/governance/declassifiers', { permission: 'clearance.grant' });
 export const createFieldPolicy = forward(gov.createFieldPolicy, 'createFieldPolicy', '/governance/field-policies', { permission: 'marking.manage' });
 export const retireFieldPolicy = forward(gov.retireFieldPolicy, 'retireFieldPolicy', '/governance/field-policies/:fieldPolicyId/retire', { permission: 'marking.manage' });
 export const createServicePrincipal = forward(gov.createServicePrincipal, 'createServicePrincipal', '/governance/service-principals',
-    { permission: 'service_principal.manage', scopeId: scopeOf('scopeId') });
+    { permission: 'service_principal.manage', scopeId: scopeOf('scopeId') }, BROWSER_ONLY);
 
 export const grantPrincipalRole = forward(gov.grantPrincipalRole, 'grantPrincipalRole', '/governance/service-principals/:servicePrincipalId/roles',
-    { permission: 'service_principal.manage' });
+    { permission: 'service_principal.manage' }, BROWSER_ONLY);
 
 export const revokeServicePrincipal = forward(gov.revokeServicePrincipal, 'revokeServicePrincipal', '/governance/service-principals/:servicePrincipalId/revoke',
     { permission: 'service_principal.manage' });

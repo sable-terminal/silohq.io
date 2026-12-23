@@ -52,7 +52,7 @@ export const startSignInBySso = definePublicRoute({
 });
 
 export const startSsoLink = definePublicRoute({
-  name: 'startSsoLink', method: 'POST', path: '/sso/link', session: 'complete', ownRecords: true,
+  name: 'startSsoLink', method: 'POST', path: '/sso/link', session: 'complete', browserOnly: true, ownRecords: true,
   body: startLink.body,
   response: startLink.response,
   status: 201,
@@ -103,7 +103,7 @@ export const readProvider = definePublicRoute({
 });
 
 export const configureProvider = definePublicRoute({
-  name: 'configureIdentityProvider', method: 'PUT', path: '/identity-providers/:providerId', session: 'complete',
+  name: 'configureIdentityProvider', method: 'PUT', path: '/identity-providers/:providerId', session: 'complete', browserOnly: true,
   permission: { permission: 'org.sso.manage' },
   params: configureIdentityProvider.params,
   body: configureIdentityProvider.body,
@@ -115,7 +115,7 @@ export const configureProvider = definePublicRoute({
 
 // SCIM tokens for the organisation's provisioning client (spec 55.5): shown once.
 export const issueProvisioningToken = definePublicRoute({
-  name: 'issueScimToken', method: 'POST', path: '/scim-tokens', session: 'complete',
+  name: 'issueScimToken', method: 'POST', path: '/scim-tokens', session: 'complete', browserOnly: true,
   permission: { permission: 'org.sso.manage' },
   response: issueScimToken.response,
   status: 201,
@@ -154,7 +154,7 @@ export const listOrganisationDomains = definePublicRoute({
 });
 
 export const addOrganisationDomain = definePublicRoute({
-  name: 'addDomain', method: 'POST', path: '/domains', session: 'complete',
+  name: 'addDomain', method: 'POST', path: '/domains', session: 'complete', browserOnly: true,
   permission: { permission: 'org.sso.manage' },
   body: addDomain.body,
   response: addDomain.response,
@@ -165,7 +165,7 @@ export const addOrganisationDomain = definePublicRoute({
 });
 
 export const verifyOrganisationDomain = definePublicRoute({
-  name: 'verifyDomain', method: 'POST', path: '/domains/:domainId/verification', session: 'complete',
+  name: 'verifyDomain', method: 'POST', path: '/domains/:domainId/verification', session: 'complete', browserOnly: true,
   permission: { permission: 'org.sso.manage' },
   params: verifyDomain.params,
   response: verifyDomain.response,
@@ -175,7 +175,7 @@ export const verifyOrganisationDomain = definePublicRoute({
 });
 
 export const removeOrganisationDomain = definePublicRoute({
-  name: 'removeDomain', method: 'DELETE', path: '/domains/:domainId', session: 'complete',
+  name: 'removeDomain', method: 'DELETE', path: '/domains/:domainId', session: 'complete', browserOnly: true,
   permission: { permission: 'org.sso.manage' },
   params: removeDomain.params,
   response: z.undefined(),
@@ -256,7 +256,7 @@ export const verifySecurityKeyAssertion = definePublicRoute({
 });
 
 export const changeOwnPassword = definePublicRoute({
-  name: 'changeOwnPassword', method: 'POST', path: '/password', session: 'complete', ownRecords: true,
+  name: 'changeOwnPassword', method: 'POST', path: '/password', session: 'complete', browserOnly: true, ownRecords: true,
   body: changePassword.body,
   response: changePassword.response,
   forwards: changePassword,
@@ -275,7 +275,7 @@ export const readSignInRules = definePublicRoute({
 });
 
 export const setSignInRules = definePublicRoute({
-  name: 'setSignInRules', method: 'PUT', path: '/sign-in-rules', session: 'complete',
+  name: 'setSignInRules', method: 'PUT', path: '/sign-in-rules', session: 'complete', browserOnly: true,
   permission: { permission: 'org.sso.manage' },
   body: setRules.body,
   response: setRules.response,

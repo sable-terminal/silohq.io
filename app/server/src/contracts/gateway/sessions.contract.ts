@@ -3,6 +3,7 @@
 // the gateway passes the cookie's token and never returns it.
 
 import { z } from 'zod';
+import { AppError } from '../../utils/errors.util.ts';
 import { client, login, revokeSession, sessionView, type SessionView } from '../auth/session.contract.ts';
 import { beginSingleLogout } from '../auth/sso.contract.ts';
 import { confirmTotpEnrolment as confirmTotp, startTotpEnrolment as startTotp, verifyMfa as verifyCode } from '../auth/mfa.contract.ts';
@@ -19,6 +20,10 @@ export function clientOf(edge: EdgeClient): z.input<typeof client> {
 
 /** The session as the browser sees it: everything but the token. */
 export function viewOf(session: EdgeSession | (SessionView & { sessionToken: string })): SessionView {
+  // The browser's session routes are never reached through a developer credential (ENG-722: they take no bearer).
+  if (session.authMethod === 'developer') {
+    throw new AppError('forbidden', 'a developer credential cannot use this route: it is for signing in in a browser', { code: 'developer.browser_only' });
+  }
   return {
     sessionId: session.sessionId, userId: session.userId, organisationId: session.organisationId, membershipId: session.membershipId,
     authMethod: session.authMethod, mfa: session.mfa, idleExpiresAt: session.idleExpiresAt, absoluteExpiresAt: session.absoluteExpiresAt,

@@ -18,10 +18,12 @@ const columns = {
   revokedAt: column.timestamptz().nullable(),
   ipHash: column.bytes({ minBytes: 32, maxBytes: 32 }).nullable(),
   userAgentHash: column.bytes({ minBytes: 32, maxBytes: 32 }).nullable(),
-  authMethod: z.enum(['password', 'sso', 'agent', 'synthetic', 'test']),
+  authMethod: z.enum(['password', 'sso', 'agent', 'synthetic', 'test', 'developer']),
   mfaSatisfiedAt: column.timestamptz().nullable(),
   identityProviderId: column.uuid().nullable(),
   ssoSessionIndex: column.text({ maxChars: 512 }).nullable(),
+  developerCredentialId: column.uuid().nullable(),
+  scopes: column.array(column.text(), { minItems: 1 }).nullable(),
 };
 
 /** A row as the database returns it. */
@@ -44,6 +46,8 @@ export const newSessionSchema = z.strictObject({
   mfaSatisfiedAt: columns.mfaSatisfiedAt.exactOptional(),
   identityProviderId: columns.identityProviderId.exactOptional(),
   ssoSessionIndex: columns.ssoSessionIndex.exactOptional(),
+  developerCredentialId: columns.developerCredentialId.exactOptional(),
+  scopes: columns.scopes.exactOptional(),
 }) satisfies z.ZodType<NewSession>;
 
 /** What a service may change. Unknown properties are refused. */
@@ -55,4 +59,6 @@ export const sessionChangesSchema = z.strictObject({
   mfaSatisfiedAt: columns.mfaSatisfiedAt.exactOptional(),
   identityProviderId: columns.identityProviderId.exactOptional(),
   ssoSessionIndex: columns.ssoSessionIndex.exactOptional(),
+  developerCredentialId: columns.developerCredentialId.exactOptional(),
+  scopes: columns.scopes.exactOptional(),
 }) satisfies z.ZodType<SessionChanges>;

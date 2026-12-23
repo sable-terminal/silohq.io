@@ -66,3 +66,7 @@
   color: var(--text-muted);
   font-size: var(--text-sm);
 }
+
+/* Developer Mode (ENG-722): ids and the example a credential is used with. */
+.mono { font-family: var(--font-mono); font-size: var(--text-sm); overflow-wrap: anywhere; }
+.code { margin: 0; padding: 8px; border-radius: var(--radius); background: var(--surface-sunken); font-family: var(--font-mono); font-size: var(--text-xs); white-space: pre-wrap; overflow-wrap: anywhere; max-height: 320px; overflow: auto; }

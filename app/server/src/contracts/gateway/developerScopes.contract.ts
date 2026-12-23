@@ -1,0 +1,49 @@
+// Which scope each public route belongs to (Developer Mode, ENG-722, docs/siloDeveloperMode.doc.md 2.3).
+//
+// A route's area is the area of the service it forwards to; it is read or write by whether it writes in the
+// organisation (PublicRoute.writes: not a GET, and not a POST that only reads). A developer credential's session reaches
+// a route only when the credential holds that route's scope, and then only as the person may: scopes narrow, never
+// widen. tests/architecture/developerScopes.test.ts fails on a service with no area, so a new service is placed
+// deliberately.
+
+import type { DeveloperArea, DeveloperScope } from '../auth/developerCredential.contract.ts';
+import type { PublicRoute } from './publicRoute.contract.ts';
+
+/** Each service a public route forwards to, and the area of Silo it is. */
+export const SERVICE_AREA: Readonly<Record<string, DeveloperArea>> = {
+  // The organisational model and C.H.A.O.S.: types, links, matching, recognition, lineage.
+  ontology: 'model', resolution: 'model', recognition: 'model', 'schema-inference': 'model', 'index-builder': 'model', lineage: 'model',
+  conformance: 'model',
+  // Querying, investigation and reasoning.
+  compile: 'query', ask: 'query', search: 'query', render: 'query',
+  // Governed actions.
+  actions: 'actions', approvals: 'actions', revert: 'actions', executor: 'actions',
+  // Connections and the systems behind them.
+  'connect-registry': 'connections', 'connector-builder': 'connections', 'connector-maintenance': 'connections', catalogue: 'connections',
+  discovery: 'connections', oauth: 'connections', 'change-stream': 'connections',
+  // The Data Silo.
+  'warehouse-access': 'data_silo', 'warehouse-provisioner': 'data_silo', 'warehouse-reconcile': 'data_silo', 'warehouse-schema': 'data_silo',
+  'warehouse-sync': 'data_silo',
+  // Siloes: capture and import.
+  'siloes-capture': 'siloes', 'siloes-import': 'siloes',
+  files: 'files',
+  // Applications, workflows and Crons.
+  studio: 'apps', 'visual-builder': 'apps', 'canvas-layout': 'apps', scheduler: 'apps',
+  // The workspace: skills, work, notebooks, pipelines, reports, a person's own model, background jobs, notifications.
+  workspace: 'workspace', notify: 'workspace',
+  simulation: 'simulations',
+  'fde-orchestrator': 'fde',
+  // The organisation: people, roles, scopes, sign-in, governance, audit, export, Silo staff access.
+  auth: 'admin', policy: 'admin', audit: 'admin', 'org-export': 'admin', 'tenant-migrations': 'admin', 'admin-portal': 'admin',
+  billing: 'billing', metering: 'billing',
+};
+
+/** A route the gateway answers itself reads the person's own session: the workspace's. */
+const ANSWERED: DeveloperArea = 'workspace';
+
+/** The scope a route belongs to, or undefined for a service with no area (which the architecture test refuses). */
+export function routeScope(route: Pick<PublicRoute, 'forwards' | 'writes'>): DeveloperScope | undefined {
+  const area = route.forwards === undefined ? ANSWERED : SERVICE_AREA[route.forwards.service];
+  if (area === undefined) return undefined;
+  return `${area}:${route.writes ? 'write' : 'read'}`;
+}

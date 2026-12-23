@@ -1328,6 +1328,8 @@ insert into iam.permissions (id, category, scopeable, description) values
   ('calendar.manage', 'standard', true, 'Change the organisation''s calendar: time zone, working week and financial year.'),
   ('canvas.save', 'standard', true, 'Save a canvas.'),
   ('canvas.share', 'standard', true, 'Share a canvas with people, teams or the whole organisation.'),
+  ('developer.manage', 'standard', true, 'See and revoke every developer credential in the organisation and set Developer Mode''s limits.'),
+  ('developer.use', 'standard', true, 'Use Silo from code as yourself: make your own developer credentials, within what you may already do.'),
   ('workbook.save', 'standard', true, 'Create, save and share workbooks: spreadsheets over live objects.'),
   ('report.save', 'standard', true, 'Create, save and share reports: documents with live tables and workbook figures.'),
   ('process.save', 'standard', true, 'Create, save and share process analyses: how cases really flow, from events and kept changes.'),
@@ -1479,10 +1481,11 @@ declare
 begin
   return case p_role
     when 'Member' then v_member
-    when 'Admin' then array['scope.manage', 'admin.delegate', 'member.invite', 'member.suspend', 'session.revoke', 'service_principal.manage', 'connection.grant', 'connection.manage', 'connection.credential.rotate', 'connection.reconnect', 'connector.verify', 'connector.heal_review', 'connector.enable_writes', 'connector.edit', 'agent.view', 'agent.enrol', 'agent.manage', 'automation.manage', 'app.manage', 'audit.read', 'estate.view', 'file.delete', 'file.manage', 'discovery.authorise', 'discovery.review', 'seat.allocate', 'silo.create', 'silo.import', 'silo.manage', 'data_silo.manage', 'stream.enable', 'stream.manage', 'scope.sharing.narrow', 'recognition.configure', 'marking.manage', 'member.model_read', 'skill.approve', 'fde.requirement_administration'] || v_member
+    when 'Admin' then array['scope.manage', 'admin.delegate', 'member.invite', 'member.suspend', 'session.revoke', 'service_principal.manage', 'connection.grant', 'connection.manage', 'connection.credential.rotate', 'connection.reconnect', 'connector.verify', 'connector.heal_review', 'connector.enable_writes', 'connector.edit', 'agent.view', 'agent.enrol', 'agent.manage', 'automation.manage', 'app.manage', 'audit.read', 'estate.view', 'file.delete', 'file.manage', 'discovery.authorise', 'discovery.review', 'seat.allocate', 'silo.create', 'silo.import', 'silo.manage', 'data_silo.manage', 'stream.enable', 'stream.manage', 'scope.sharing.narrow', 'recognition.configure', 'marking.manage', 'member.model_read', 'skill.approve', 'fde.requirement_administration', 'developer.manage', 'developer.use'] || v_member
     when 'Security reviewer' then array['audit.read', 'audit.export', 'lineage.read', 'lineage.view', 'fde.view']
     when 'Billing' then array['billing.manage', 'billing.view', 'tokens.purchase', 'seat.allocate', 'seat.release']
     when 'Physical operations' then array['actuation.approve']
+    when 'Developer' then array['developer.use']
     else array[]::text[]
   end;
 end
@@ -1499,12 +1502,14 @@ declare
   v_reviewer    text[] := iam.system_role_permissions('Security reviewer');
   v_billing     text[] := iam.system_role_permissions('Billing');
   v_physical    text[] := iam.system_role_permissions('Physical operations');
+  v_developer   text[] := iam.system_role_permissions('Developer');
   v_super       uuid := platform.uuid_v7();
   v_admin_role  uuid := platform.uuid_v7();
   v_member_role uuid := platform.uuid_v7();
   v_reviewer_role uuid := platform.uuid_v7();
   v_billing_role  uuid := platform.uuid_v7();
   v_physical_role uuid := platform.uuid_v7();
+  v_developer_role uuid := platform.uuid_v7();
 begin
   insert into iam.roles (id, organisation_id, name, system_role) values
     (v_super, p_organisation_id, 'Super admin', true),
@@ -1512,19 +1517,23 @@ begin
     (v_member_role, p_organisation_id, 'Member', true),
     (v_reviewer_role, p_organisation_id, 'Security reviewer', true),
     (v_billing_role, p_organisation_id, 'Billing', true),
-    (v_physical_role, p_organisation_id, 'Physical operations', true);
+    (v_physical_role, p_organisation_id, 'Physical operations', true),
+    (v_developer_role, p_organisation_id, 'Developer', true);
   insert into iam.role_permissions (organisation_id, role_id, permission_id)
     select p_organisation_id, v_super, p.id from iam.permissions p where p.category <> 'silo_staff' and p.id <> all (v_physical)
     union all select p_organisation_id, v_admin_role, unnest(v_admin)
     union all select p_organisation_id, v_member_role, unnest(v_member)
     union all select p_organisation_id, v_reviewer_role, unnest(v_reviewer)
     union all select p_organisation_id, v_billing_role, unnest(v_billing)
-    union all select p_organisation_id, v_physical_role, unnest(v_physical);
+    union all select p_organisation_id, v_physical_role, unnest(v_physical)
+    union all select p_organisation_id, v_developer_role, unnest(v_developer);
   -- Which roles each may assign (spec 56.7 rule 5).
   insert into iam.role_grantable_roles (organisation_id, granting_role_id, grantable_role_id) values
     (p_organisation_id, v_super, v_super), (p_organisation_id, v_super, v_admin_role), (p_organisation_id, v_super, v_member_role),
     (p_organisation_id, v_super, v_reviewer_role), (p_organisation_id, v_super, v_billing_role), (p_organisation_id, v_super, v_physical_role),
-    (p_organisation_id, v_admin_role, v_admin_role), (p_organisation_id, v_admin_role, v_member_role);
+    (p_organisation_id, v_admin_role, v_admin_role), (p_organisation_id, v_admin_role, v_member_role),
+    -- Developer Mode (ENG-722): an Admin grants it to whoever should use Silo from code.
+    (p_organisation_id, v_super, v_developer_role), (p_organisation_id, v_admin_role, v_developer_role);
 end
 $$;
 
@@ -1538,6 +1547,15 @@ as $$
 declare
   v_added integer;
 begin
+  -- A system role added since the organisation was made (Developer, ENG-722), unless it already has a role of that name.
+  insert into iam.roles (id, organisation_id, name, system_role)
+  select platform.uuid_v7(), o.id, 'Developer', true from iam.organisations o
+   where not exists (select 1 from iam.roles r where r.organisation_id = o.id and r.name = 'Developer');
+  insert into iam.role_grantable_roles (organisation_id, granting_role_id, grantable_role_id)
+  select g.organisation_id, g.id, d.id from iam.roles g
+    join iam.roles d on d.organisation_id = g.organisation_id and d.system_role and d.name = 'Developer'
+   where g.system_role and g.name in ('Super admin', 'Admin')
+  on conflict do nothing;
   insert into iam.role_permissions (organisation_id, role_id, permission_id)
   select r.organisation_id, r.id, p.id from iam.roles r
     join iam.permissions p on (r.name = 'Super admin' and p.category <> 'silo_staff' and p.id <> 'actuation.approve')
@@ -1872,6 +1890,55 @@ grant select on iam.service_principals, iam.service_principal_roles to silo_repo
 -- Sessions: opaque, server-side. Postgres is the revocation list.
 -- ===========================================================================
 
+-- Developer Mode (ENG-722): a person's own credentials, to use Silo from code as themselves. The secret is shown once
+-- and kept as its SHA-256; it is exchanged for a short access session (iam.sessions, auth_method developer) that is
+-- the person's session narrowed to the credential's scopes. A credential stops when it expires or is revoked, and
+-- with its person: suspended, removed or no longer holding developer.use.
+create table iam.developer_credentials (
+  id              uuid primary key,
+  organisation_id uuid not null references iam.organisations (id),
+  membership_id   uuid not null,
+  name            text not null check (length(btrim(name)) between 1 and 120),
+  secret_hash     bytea not null unique check (octet_length(secret_hash) = 32),
+  -- Each public route belongs to one scope (contracts/gateway/developerScopes.contract.ts); the list is checked here too.
+  scopes          text[] not null check (cardinality(scopes) between 1 and 26 and array_position(scopes, null) is null
+    and scopes <@ array[
+    'model:read', 'model:write', 'query:read', 'query:write', 'actions:read', 'actions:write',
+    'connections:read', 'connections:write', 'data_silo:read', 'data_silo:write', 'siloes:read', 'siloes:write',
+    'files:read', 'files:write', 'apps:read', 'apps:write', 'workspace:read', 'workspace:write',
+    'simulations:read', 'simulations:write', 'fde:read', 'fde:write', 'admin:read', 'admin:write',
+    'billing:read', 'billing:write']::text[]),
+  expires_at      timestamptz not null,
+  created_by      uuid not null,
+  created_at      timestamptz not null default now(),
+  rotated_at      timestamptz,
+  last_used_at    timestamptz,
+  revoked_at      timestamptz,
+  revoked_by      uuid,
+  updated_at      timestamptz not null default now(),
+  version         integer not null default 1,
+  unique (organisation_id, id),
+  foreign key (organisation_id, membership_id) references iam.memberships (organisation_id, id),
+  foreign key (organisation_id, created_by) references iam.memberships (organisation_id, id),
+  foreign key (organisation_id, revoked_by) references iam.memberships (organisation_id, id),
+  check (expires_at > created_at),
+  check ((revoked_at is null) = (revoked_by is null))
+);
+comment on table iam.developer_credentials is
+  'A person''s own credentials for Developer Mode (ENG-722): who, which scopes, until when. The secret only as its hash.';
+create index developer_credentials_membership on iam.developer_credentials (organisation_id, membership_id, created_at desc);
+create index developer_credentials_live on iam.developer_credentials (organisation_id, expires_at) where revoked_at is null;
+create index developer_credentials_created_by on iam.developer_credentials (organisation_id, created_by);
+create index developer_credentials_revoked_by on iam.developer_credentials (organisation_id, revoked_by) where revoked_by is not null;
+select platform.add_updated_at_trigger('iam.developer_credentials');
+select platform.enable_tenant_rls('iam.developer_credentials');
+create trigger developer_credentials_frozen before update on iam.developer_credentials
+  for each row execute function platform.freeze_columns('id', 'organisation_id', 'membership_id', 'created_by', 'created_at');
+grant select, insert on iam.developer_credentials to silo_auth;
+grant update (name, secret_hash, scopes, expires_at, rotated_at, last_used_at, revoked_at, revoked_by, version) on iam.developer_credentials to silo_auth;
+-- silo_app reads them only to move an organisation to another cell (spec 6.4): the secret is a hash, so it works there too.
+grant select on iam.developer_credentials to silo_app, silo_report;
+
 create table iam.sessions (
   id                   uuid primary key,
   token_hash           bytea not null unique check (octet_length(token_hash) = 32),
@@ -1885,14 +1952,21 @@ create table iam.sessions (
   ip_hash              bytea check (ip_hash is null or octet_length(ip_hash) = 32),
   user_agent_hash      bytea check (user_agent_hash is null or octet_length(user_agent_hash) = 32),
   -- test: minted for a browser run's test identity (ENG-628; iam.test_members), never signed in.
-  auth_method          text not null check (auth_method in ('password', 'sso', 'agent', 'synthetic', 'test')),
+  -- developer: a person's developer credential exchanged for an access session (ENG-722), narrowed to its scopes.
+  auth_method          text not null check (auth_method in ('password', 'sso', 'agent', 'synthetic', 'test', 'developer')),
   mfa_satisfied_at     timestamptz,
   -- A SAML sign-in (spec 55.5): the provider, and its session index for single logout. An
   -- identifier at the provider, which signs no one in.
   identity_provider_id uuid,
   sso_session_index    text check (length(sso_session_index) <= 512),
+  developer_credential_id uuid,
+  scopes               text[] check (scopes is null or (cardinality(scopes) >= 1 and array_position(scopes, null) is null)),
   unique (organisation_id, id),
   foreign key (organisation_id, active_membership_id) references iam.memberships (organisation_id, id),
+  foreign key (organisation_id, developer_credential_id) references iam.developer_credentials (organisation_id, id),
+  check ((developer_credential_id is not null) = (auth_method = 'developer')),
+  check ((scopes is not null) = (auth_method = 'developer')),
+  check (auth_method <> 'developer' or active_membership_id is not null),
   foreign key (organisation_id, service_principal_id) references iam.service_principals (organisation_id, id),
   check (num_nonnulls(user_id, service_principal_id) = 1),
   check ((organisation_id is null) = (active_membership_id is null and service_principal_id is null)),
@@ -1905,6 +1979,8 @@ create table iam.sessions (
 comment on table iam.sessions is
   'A session without an organisation authorises nothing. Switching membership issues a new session.';
 create index sessions_live_by_user on iam.sessions (user_id) where revoked_at is null;
+create index sessions_developer_credential on iam.sessions (organisation_id, developer_credential_id)
+  where developer_credential_id is not null;
 create index sessions_live_by_provider on iam.sessions (organisation_id, identity_provider_id, user_id)
   where revoked_at is null and identity_provider_id is not null;
 create index sessions_user on iam.sessions (user_id);
@@ -1935,6 +2011,37 @@ create policy session_owner on iam.sessions
 
 revoke all on iam.sessions from public;
 grant select, insert, update on iam.sessions to silo_auth;
+
+-- Developer Mode's request history (ENG-722): one row per request a developer credential made, as the gateway saw it.
+-- No inputs and no record values. The correlation id is the one every audit event of the request carries, so
+-- what a credential did is the audit events of its rows. Kept 90 days: a day's partition is dropped after that.
+create table iam.developer_requests (
+  id              bigint generated always as identity,
+  organisation_id uuid not null references iam.organisations (id),
+  credential_id   uuid not null,
+  membership_id   uuid not null,
+  route           text not null check (route ~ '^[a-z][A-Za-z0-9]{1,63}$'),
+  method          text not null check (method in ('GET', 'POST', 'PUT', 'PATCH', 'DELETE')),
+  status          smallint not null check (status between 100 and 599),
+  error_code      text check (error_code is null or error_code ~ '^[a-z][a-z0-9_.]*$'),
+  duration_ms     integer not null check (duration_ms >= 0),
+  correlation_id  uuid not null,
+  ip_hash         bytea check (ip_hash is null or octet_length(ip_hash) = 32),
+  occurred_at     timestamptz not null,
+  primary key (id, occurred_at),
+  foreign key (organisation_id, credential_id) references iam.developer_credentials (organisation_id, id),
+  foreign key (organisation_id, membership_id) references iam.memberships (organisation_id, id)
+) partition by range (occurred_at);
+comment on table iam.developer_requests is
+  'Each request a developer credential made (ENG-722): route, outcome, time and correlation id. No values. Kept 90 days.';
+create index developer_requests_credential on iam.developer_requests (organisation_id, credential_id, occurred_at desc);
+create index developer_requests_membership on iam.developer_requests (organisation_id, membership_id, occurred_at desc);
+create index developer_requests_time on iam.developer_requests using brin (occurred_at);
+select platform.enable_tenant_rls('iam.developer_requests');
+select platform.make_append_only('iam.developer_requests');
+grant select, insert on iam.developer_requests to silo_auth;
+grant select on iam.developer_requests to silo_app, silo_report;
+insert into platform.partition_plan (parent, granularity, create_ahead) values ('iam.developer_requests', 'day', 7);
 
 -- Background work (4 Dec 2026) runs as the person who asked, and stops once the session it was
 -- asked in has ended: revoked (signed out, or by an administrator or a security response) or
@@ -2605,14 +2712,16 @@ returns table (
   issued_at            timestamptz,
   expires_at           timestamptz,
   auth_method          text,
-  mfa_satisfied_at     timestamptz)
+  mfa_satisfied_at     timestamptz,
+  developer_credential_id uuid,
+  scopes               text[])
 language sql
 stable
 security definer
 set search_path = pg_catalog
 as $$
   select s.id, s.user_id, s.service_principal_id, s.organisation_id, s.active_membership_id,
-         s.issued_at, s.expires_at, s.auth_method, s.mfa_satisfied_at
+         s.issued_at, s.expires_at, s.auth_method, s.mfa_satisfied_at, s.developer_credential_id, s.scopes
   from iam.sessions s
   where s.token_hash = p_token_hash and s.revoked_at is null and s.expires_at > now()
 $$;
@@ -2682,7 +2791,8 @@ create view iam.member_profiles with (security_barrier = true) as
   from iam.memberships m
   join iam.users u on u.id = m.user_id
   where m.organisation_id = (select current_setting('app.org_id')::uuid);
-grant select on iam.member_profiles to silo_app, silo_report;
+-- auth too (ENG-722): a developer credential's owner by name, and whether its person is still an active member.
+grant select on iam.member_profiles to silo_app, silo_report, silo_auth;
 
 -- ===========================================================================
 -- Policy version bumps
@@ -16689,7 +16799,7 @@ create table fde.fde_principals (
     'clearance.grant', 'marking.manage', 'marking.declassify', 'ontology.mark',
     'admin.delegate', 'member.invite', 'service_principal.manage', 'connection.grant',
     'discovery.manage', 'billing.manage', 'billing.view', 'tokens.purchase', 'seat.allocate', 'seat.release',
-    'contract.manage', 'payment.record', 'fde.engage', 'fde.confirm']::text[]))
+    'contract.manage', 'payment.record', 'fde.engage', 'fde.confirm', 'developer.use', 'developer.manage']::text[]))
 );
 comment on table fde.fde_principals is
   'The service principal one role uses inside one engagement, with its tool permissions.';

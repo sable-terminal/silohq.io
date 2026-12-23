@@ -45,9 +45,15 @@ export const API_PREFIX = '/api/v1';
 
 export type SessionRequirement = 'none' | 'mfa_pending' | 'complete';
 
-/** The resolved session, with the token from the cookie. */
-export interface EdgeSession extends SessionView {
+/**
+ * The resolved session, with its token: from the cookie, or (Developer Mode, ENG-722) from a bearer token a person's
+ * developer credential was exchanged for. Then developer is set: the credential and the scopes the session is narrowed
+ * to, and authMethod is developer. Either way it is the person's own session, so every route sees the person.
+ */
+export interface EdgeSession extends Omit<SessionView, 'authMethod'> {
+  readonly authMethod: SessionView['authMethod'] | 'developer';
   readonly token: string;
+  readonly developer?: { readonly credentialId: string; readonly scopes: readonly string[] } | undefined;
 }
 
 /** Where the request came from: the address from the trusted proxy hops, the user agent. */
@@ -123,6 +129,12 @@ interface RouteBase<S extends SessionRequirement, P extends ObjectSchema, Q exte
   decidedByService?: string;
   /** A POST, PUT, PATCH or DELETE that keeps nothing the organisation would miss (see the header): open while its writes are paused. */
   reads?: true;
+  /**
+   * Never through a developer credential (ENG-722): a route that would let a credential take over the account, weaken
+   * how people sign in, or mint a credential that outlives its own revocation. Routes for an MFA-pending or no session
+   * are browser-only already. tests/architecture/developerScopes.test.ts lists every one.
+   */
+  browserOnly?: true;
 }
 
 /** A provider's webhook: the raw body and one signature header, forwarded as they came. */
@@ -181,6 +193,8 @@ export interface PublicRoute {
   readonly apiClient: boolean;
   /** Writes in an organisation's context (see the header): refused while the organisation's writes are paused. */
   readonly writes: boolean;
+  /** Never reached through a developer credential (ENG-722): set, or the route takes no complete session. */
+  readonly browserOnly: boolean;
   readonly forwards: AnyContract | undefined;
   readonly call: ((input: PublicInput<any, any, any>, ctx: EdgeContext) => unknown) | undefined;
   readonly reply: ((output: any, ctx: EdgeContext) => unknown) | undefined;
@@ -295,6 +309,9 @@ export function definePublicRoute(
   if (definition.reads === true && (definition.method === 'GET' || !forwarding || definition.forwards.context !== 'organisation')) {
     throw new TypeError(`${where}: only a POST, PUT, PATCH or DELETE in an organisation's context says it reads; a GET always does`);
   }
+  if (definition.browserOnly === true && definition.session !== 'complete') {
+    throw new TypeError(`${where}: only a route for a complete session says it is browser-only; the others are already`);
+  }
   const response = definition.response;
   const status = definition.status ?? (response instanceof z.ZodUndefined ? 204 : 200);
   if ((status === 204) !== (response instanceof z.ZodUndefined)) {
@@ -319,6 +336,7 @@ export function definePublicRoute(
     webhook: forwarding ? definition.webhook : undefined,
     apiClient: definition.apiClient === true,
     writes: forwarding && definition.forwards.context === 'organisation' && definition.method !== 'GET' && definition.reads !== true,
+    browserOnly: definition.browserOnly === true || definition.session !== 'complete',
     forwards: forwarding ? definition.forwards : undefined,
     call: forwarding ? definition.call as PublicRoute['call'] : undefined,
     reply: forwarding ? definition.reply as PublicRoute['reply'] : undefined,

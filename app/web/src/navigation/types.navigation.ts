@@ -23,6 +23,8 @@ export interface Place {
   sidebar?: false;
   /** Under its area's More menu rather than a tab of its own: a job done now and then (the production UI, 3 Dec). */
   more?: true;
+  /** Listed only for a holder of this permission (an account page such as Developer, ENG-722); others never see it. */
+  permission?: string;
 }
 
 export interface Area {

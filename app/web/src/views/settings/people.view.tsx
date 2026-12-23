@@ -45,6 +45,7 @@ const ROLE_HINT: Record<string, string> = {
   'Security reviewer': 'Reads and exports the audit log and lineage, and sees the AI FDE\'s work. Changes nothing; give Member as well for everyday use.',
   Billing: 'Manages the plan, invoices, tokens and seats, and nothing else.',
   'Physical operations': 'Approves Actions that move physical equipment. Give Member as well for everyday use.',
+  Developer: 'Uses Silo from code as themselves, with credentials that do only what they can (Account, Developer). Give Member as well for everyday use.',
 };
 type Invitation = Output<'listInvitations'>['invitations'][number];
 

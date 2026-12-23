@@ -108,7 +108,7 @@ export const listAgentPools = definePublicRoute({
   });
 
 export const issueAgentEnrolmentToken = definePublicRoute({
-    name: 'issueAgentEnrolmentToken', method: 'POST', path: '/connect/agent-pools/:poolId/enrolment-tokens', session: 'complete',
+    name: 'issueAgentEnrolmentToken', method: 'POST', path: '/connect/agent-pools/:poolId/enrolment-tokens', session: 'complete', browserOnly: true,
     permission: { permission: 'agent.enrol' }, params: agents.issueAgentEnrolmentToken.params, response: agents.issueAgentEnrolmentToken.response,
     status: 201, forwards: agents.issueAgentEnrolmentToken, call: (input) => ({ params: input.params }), reply: (output) => output,
   });

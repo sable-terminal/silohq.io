@@ -57,9 +57,11 @@ because there is no second path.
 
 - **`developer.use`** (new): make and use one's own developer credentials, register OAuth applications for internal
   tools, subscribe to events, and see one's own usage. Held by the new system role **Developer**.
-  - Admins (and Super admins) may grant the Developer role to anyone, themselves included.
-  - It is granted organisation-wide. Scopes narrow what each credential does (2.3).
-  - No default role holds it except Super admin, which holds every permission. Access is a deliberate grant.
+  - Admins (and Super admins) may grant the Developer role to anyone they manage.
+  - A person holds it on the scope it is granted on, as with any role. Scopes (2.3) then narrow what each credential
+    does.
+  - The Admin role holds `developer.use` too, because a role can only be given by someone who holds every permission
+    in it (spec 56.7). Members do not hold it, so a Member's access is a deliberate grant.
 - **`developer.manage`** (new): see and revoke every credential in the organisation, and set the controls in 2.6.
   Held by Admin and Super admin.
 - **Service accounts:** today's API clients, still managed under `service_principal.manage`.
@@ -335,7 +337,87 @@ Each stage is logged in Jira before work starts, built with its web pages and te
 | DM9 | Dashboard: API explorer, SDK and CLI instructions, examples | a person finds an operation, tries it, and copies working code |
 | DM10 | Documentation: getting started, authentication, API reference, CLI, SDKs, error codes, rate limits, examples, terms | the guides work as written against a local cell |
 
-## 4. The brief (Tommy, 23 December 2026)
+## 4. Built
+
+### DM1, 23 December 2026 (ENG-722)
+
+**What a person sees**
+- An Admin gives someone the Developer role in Members, choosing where (a scope), as with any role.
+- That person then has Account › Developer, listed in the profile menu only for holders of `developer.use`. There:
+  - they make a credential: a name, an expiry (at most a year), and what it may do. Each area of Silo can be ticked
+    to read and to change, with "Read everything" chosen to start with;
+  - the secret is shown once, with the credential and organisation ids and a working example of the exchange;
+  - each credential's status and when it was last used are listed;
+  - they can rotate a secret (the old one, and every session made with it, stops at once) or revoke a credential.
+- Members describes the Developer role where roles are chosen.
+
+**How it works**
+- **Permissions:** `developer.use` and `developer.manage`.
+  - The new system role Developer holds `developer.use`. Admin holds both, since a role can only be given by someone
+    who holds every permission in it (spec 56.7). Super admin holds everything.
+  - Kept organisations get the role from `iam.top_up_system_roles()`.
+  - An AI FDE may never hold either permission.
+- **Credentials:** `iam.developer_credentials` (auth).
+  - Secrets are `silo_dev_` and 256 random bits, kept as their SHA-256. The token scan recognises the prefix.
+  - Making a credential, and rotating it, need `developer.use` from the policy service. Listing everyone's, and
+    revoking someone else's, need `developer.manage` across the organisation; anyone else is told it does not exist.
+- **The exchange:** `POST /api/v1/developer/sessions`, from code, never a browser. It takes
+  `{organisationId, clientId, clientSecret}` and returns a bearer access session of at most 15 minutes:
+  - the session is an `iam.sessions` row (`auth_method developer`) carrying the credential and its scopes;
+  - it gets a hot copy, which the policy service reads as it does any session's;
+  - the person's membership and user must be active.
+- **At the gateway:** a bearer is now resolved once (`resolveBearerSession`), either as an API client or as a
+  person's developer session.
+  - A developer session is the person's own session, so every route they may use is open to it, routes on their own
+    records included.
+  - It is refused on browser-only routes (`developer.browser_only`), outside its scopes (`developer.scope_missing`),
+    and once the person no longer holds `developer.use` (`developer.access_removed`).
+  - Each request, refusals included, is noted and sent to auth in batches about once a second, to be written to
+    `iam.developer_requests`. Partitions are kept for 90 days.
+- **Never a browser session:** a developer access token sent as a cookie is refused, whether from its hot copy or a
+  rebuild. A bearer from a browser is refused, as an API client's is.
+- **Stopping:** revoking or rotating a credential ends its live sessions and their hot copies. Suspending the person
+  ends their membership's sessions.
+- **Moving cells (spec 6.4):** an organisation moved to another cell takes its credentials and request history with it.
+  A secret is kept only as its hash, so it works in the destination, as an API client's does. Sessions stay behind as
+  every session does, and code exchanges its credential again.
+- **Audit:** the credential's making, rotation and revocation are auth events. The making records the number of scopes
+  and whether any can change things, never the list. Requests carry the correlation id that every audit event of the
+  request carries.
+- **Browser-only routes (23):**
+  - changing one's password, and how the organisation signs in;
+  - SCIM tokens and API clients;
+  - giving an API client a role;
+  - agent enrolment tokens, Data Silo tool credentials and change-stream webhook secrets;
+  - making and rotating developer credentials;
+  - clearances, declassifiers and purpose eligibility;
+  - letting Silo's staff in.
+
+  `tests/architecture/developerScopes.test.ts` lists them all.
+
+**Tests**
+- Server, `tests/services/developerMode.test.ts`, over a real gateway (10 tests):
+  - the role is seeded, and an Admin of a scope gives it there;
+  - without it, nothing can be made;
+  - a credential with every scope can be made, and is audited as counts;
+  - a credential reaches a permission route, an own-records route and a service-decided route;
+  - out-of-scope and browser-only routes are refused, and so is the token as a cookie or from a browser;
+  - revoked, rotated, expired and wrong-secret credentials stop;
+  - another person's credential is not found, and a scoped Admin cannot see everyone's while a Super admin can and
+    revokes it;
+  - the request history keeps each request with its code, correlation id and keyed address;
+  - the credential stops when the role is removed and works again when it is given back; after suspension it stops.
+- Architecture, `tests/architecture/developerScopes.test.ts`:
+  - every route has a scope and every area is used;
+  - the browser-only routes are exactly the listed ones;
+  - the database accepts exactly the scopes the code knows.
+- Web, `tests/developer.test.ts`, in a browser:
+  - there is no Developer page until an Admin grants the role from Members;
+  - a credential is made, its secret is shown once, and it works from code as the person, never making another;
+  - its last use is shown;
+  - rotating it works, and revoking it stops it.
+
+## 5. The brief (Tommy, 23 December 2026)
 
 "Admin can grant developer permissions to users. Every single feature must be accessible via API."
 
