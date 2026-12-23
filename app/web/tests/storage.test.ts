@@ -358,7 +358,9 @@ describe('Siloes, Files and the dashboard in a browser', { skip }, () => {
     await page.getByRole('region', { name: 'Stopped at its storage set up' }).or(page.getByText('Stopped at its storage set up')).first().waitFor({ timeout: 30_000 });
     await page.getByRole('button', { name: 'Resume' }).waitFor();
     await page.getByText('A Data Silo is read through Silo.', { exact: false }).waitFor();
-    assert.equal(await page.getByRole('button', { name: 'Export' }).count(), 0);
+    // D-16, ENG-703: a Data Silo's Warehouse is exported as Parquet at any stage; BigQuery's own export is not offered.
+    await page.getByRole('button', { name: 'Export the Warehouse' }).waitFor();
+    assert.equal(await page.getByRole('button', { name: 'Export', exact: true }).count(), 0);
     assert.equal(await page.getByRole('button', { name: 'Hand over…' }).count(), 0);
     await shot(page, 'warehousing-data-silo');
     // ENG-685, ENG-686: the systems it copies, each with its state; the copy says when it is incomplete.

@@ -76,7 +76,11 @@ export function Exports({ names }: { names?: ReadonlyMap<string, string> }) {
 function ExportFiles({ exported }: { exported: Export }) {
   const say = useToast();
   const { api } = useData();
-  const cancel = useMutation('cancelDataSiloExport', { invalidates: ['listDataSiloExports'] });
+  // The export as it is now, read on its own while it is made, so the dialog shows its files as soon as it is ready.
+  const one = useQuery('readDataSiloExport', { params: { exportId: exported.id } });
+  const latest = one.data ?? exported;
+  useRefreshWhile(latest.status === 'queued' || latest.status === 'running', one.refetch, 2000);
+  const cancel = useMutation('cancelDataSiloExport', { invalidates: ['listDataSiloExports', 'readDataSiloExport'] });
   const [saving, setSaving] = useState<{ name: string; done: number; total: number } | undefined>(undefined);
   const [failed, setFailed] = useState<unknown>(undefined);
 
@@ -113,7 +117,7 @@ function ExportFiles({ exported }: { exported: Export }) {
     }
   }
 
-  const e = exported;
+  const e = latest;
   return (
     <div className={styles.stack}>
       {e.status === 'queued' || e.status === 'running' ? (
