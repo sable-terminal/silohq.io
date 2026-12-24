@@ -188,7 +188,9 @@ describe('the Action ledger in a Capture Silo (spec 48.2; D205)', () => {
       receiptId = (await executed(55, 'c2')).receiptId!;
       const owed = await until('the copy to be kept', async () => (await sql('select * from action.ledger_copies where id = $1', [receiptId])).rows[0]);
       assert.equal(owed.row_count, 1);
-      assert.ok(Buffer.isBuffer(owed.rows_sealed) && !owed.rows_sealed.toString('latin1').includes('55'), 'sealed, not plain');
+      // What only a plain copy would hold: its keys and the value written. Short strings such as '55' turn up in ciphertext by chance.
+      const kept = Buffer.isBuffer(owed.rows_sealed) ? owed.rows_sealed.toString('latin1') : '';
+      assert.ok(kept.length > 0 && !['"newValues"', '"priorValues"', '"score":55'].some((plain) => kept.includes(plain)), 'sealed, not plain');
       assert.ok(owed.last_failure !== null && Date.parse(owed.next_attempt_at) > Date.now(), 'it waits before it is sent again');
     } finally {
       await wb.cell.migrate.query('alter table siloes.action_ledger_away rename to action_ledger');
