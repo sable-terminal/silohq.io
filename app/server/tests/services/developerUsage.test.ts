@@ -30,7 +30,7 @@ const DEFAULTS: Omit<DeveloperPolicyChange, 'version'> = {
   concurrent: { person: null, credential: null },
   budget: { period: 'period', personTokens: null, credentialTokens: null, personSimulations: null, credentialSimulations: null, atLimit: 'alert' },
   scopes: { credential: ALL as never, application: ALL as never, firstParty: ALL as never, registered: ALL as never },
-  lifetime: { maxCredentialDays: 365, maxGrantDays: 365, rotationDays: null },
+  lifetime: { maxCredentialDays: 365, maxGrantDays: 365, rotationDays: null, maxJobMinutes: 360 },
   ipAllow: [],
 };
 
@@ -250,7 +250,7 @@ describe('Developer Mode\'s usage and request history (ENG-726)', () => {
 
   test('a refusal by the organisation\'s controls is kept in the history with its code', async () => {
     const due = await tokenFor(developer, 'Overdue', ['model:read']);
-    await setPolicy({ lifetime: { maxCredentialDays: 365, maxGrantDays: 365, rotationDays: 7 } });
+    await setPolicy({ lifetime: { maxCredentialDays: 365, maxGrantDays: 365, rotationDays: 7, maxJobMinutes: 360 } });
     try {
       await r.cell.migrate.query(`update iam.developer_credentials set rotated_at = now() - interval '8 days' where id = $1`, [due.id]);
       const refusedCall = await call(due.token, 'GET', '/ontology');

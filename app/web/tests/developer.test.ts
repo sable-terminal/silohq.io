@@ -290,6 +290,9 @@ describe('Developer Mode in a browser (ENG-722)', { skip }, () => {
     await admin.getByLabel('Each credential or tool, simulations').fill('10');
     await admin.getByText('the owner of the credential or tool, are told at 80% and at 100%', { exact: false }).waitFor();
     await admin.getByLabel('Longest a credential lasts, days').fill('30');
+    // Background work from code has its own time limit, whatever its token (ENG-732).
+    assert.equal(await admin.getByLabel('Longest background work from code runs, minutes').inputValue(), '360');
+    await admin.getByLabel('Longest background work from code runs, minutes').fill('120');
     await admin.getByLabel('Require credentials\' secrets to be rotated').check();
     await admin.getByLabel('Rotate at least every, days').fill('7');
     await admin.getByLabel('Allowed addresses').fill('127.0.0.0/8\n::1');
@@ -310,6 +313,7 @@ describe('Developer Mode in a browser (ENG-722)', { skip }, () => {
     assert.deepEqual([policy.policy.requestsPerMinute.credential, policy.policy.lifetime.maxCredentialDays, policy.policy.lifetime.rotationDays,
       policy.policy.ipAllow, policy.policy.scopes.registered], [100, 30, 7, ['127.0.0.0/8', '::1/128'], []]);
     assert.deepEqual([policy.policy.budget.personSimulations, policy.policy.budget.credentialSimulations, policy.policy.budget.personTokens], [40, 10, null]);
+    assert.equal((policy.policy.lifetime as { maxJobMinutes?: number }).maxJobMinutes, 120);
 
     // The Developer page holds a new credential to the organisation's longest lifetime, and says when it must be rotated.
     await dev.goto(`${origin}/account/developer/`);

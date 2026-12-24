@@ -12,12 +12,18 @@
 //   it is interrupted and the asker is told to ask again. Charges are keyed on the job, so a retry is charged once.
 // - It stops if the session it was asked in ends (revoked or expired), or when the asker cancels: a handler stops at its
 //   next safe point (its signal), and a handler that finishes anyway has finished.
+// - Asked for from code (ENG-732, D-34), it runs in a work session auth opens for it (openJobSession), not in the 15-minute
+//   access session it was asked in, so it outlives that token. It stops when its credential or sign-in can no longer be
+//   used (revoked, ended, held back by the organisation's controls, its person suspended or no longer a Developer), or at
+//   the organisation's longest job time, asked of auth as it reports in (checkJobSession). Each permission its work needs
+//   is checked on the person's authority as it is then, and each charge counts against the budgets as it is made.
 // - Its end is recorded once, by the worker that holds it, and the asker is told (job_finished), unless the handler says
 //   not to.
 // - Developer Mode (ENG-725): a job asked for through a credential or a signed-in tool counts against its organisation's
 //   bound on jobs still to finish, per credential or sign-in and per person; over it, the request is refused and nothing is
 //   queued.
 
+import { checkJobSession, openJobSession } from '../../contracts/auth/developerJob.contract.ts';
 import { raiseNotification } from '../../contracts/notify/notification.contract.ts';
 import type { ServiceName } from '../../config/service.config.ts';
 import type { Logger } from '../../infra/logger.infra.ts';
@@ -27,7 +33,7 @@ import type { Worker } from '../../infra/service.infra.ts';
 import type { BackgroundJob } from '../../models/platform/backgroundJob.model.ts';
 import { membershipRepo } from '../../repos/iam/index.repo.ts';
 import { backgroundJobRepo } from '../../repos/platform/backgroundJob.repo.ts';
-import { AppError } from '../../utils/errors.util.ts';
+import { AppError, isAppError } from '../../utils/errors.util.ts';
 import { uuidv7 } from '../../utils/id.util.ts';
 import { sleep } from '../../utils/time.util.ts';
 
@@ -174,7 +180,20 @@ export type JobWorker = Worker & {
 };
 
 /** Why a running job was stopped by its worker. */
-type Stopped = 'cancelled' | 'session_ended' | 'lost';
+type Stopped = 'cancelled' | 'session_ended' | 'lost' | 'access_ended' | 'time_limit';
+
+/** What the asker is told when work stops because of its session, or its credential or sign-in (ENG-732). */
+const SESSION_FAILURES: Record<'session_ended' | 'access_ended' | 'time_limit', { failureCode: string; failureMessage: string }> = {
+  session_ended: { failureCode: 'jobs.session_ended', failureMessage: 'The session it was asked in has ended, so it stopped.' },
+  access_ended: {
+    failureCode: 'jobs.developer_access_ended',
+    failureMessage: 'The credential or sign-in it was asked through was revoked or has ended, or you no longer have Developer Mode, so it stopped.',
+  },
+  time_limit: {
+    failureCode: 'jobs.time_limit',
+    failureMessage: 'It ran for as long as your organisation lets work from code run, so it stopped. An admin sets this in Settings, Developer Mode.',
+  },
+};
 
 /** What a failure says to the asker: Silo's own words for what they can act on, a plain sentence otherwise. */
 function failureOf(error: unknown): { failureCode: string; failureMessage: string } {
@@ -200,10 +219,11 @@ export function jobWorker(deps: { databases: Databases; services: ServiceClient;
   const inflight = new Map<string, Promise<void>>();
   let woken: (() => void) | undefined;
 
-  const asker = (job: BackgroundJob): RequestContext => (job.servicePrincipalId !== null
+  /** The asker's context; a job from code runs in its work session (sessionId), not the session it was asked in. */
+  const asker = (job: BackgroundJob, sessionId = job.workSessionId ?? job.sessionId): RequestContext => (job.servicePrincipalId !== null
     ? { organisationId: job.organisationId, servicePrincipalId: job.servicePrincipalId }
     : job.requestedBy === null ? { organisationId: job.organisationId }
-      : { organisationId: job.organisationId, membershipId: job.requestedBy, userId: job.userId!, ...(job.sessionId === null ? {} : { sessionId: job.sessionId }) });
+      : { organisationId: job.organisationId, membershipId: job.requestedBy, userId: job.userId!, ...(sessionId === null ? {} : { sessionId }) });
   const own = (organisationId: string) => ({ organisationId });
 
   /** Tells the asker their job ended, unless its handler says not to; a notification that cannot be raised is logged, never fatal. */
@@ -223,8 +243,8 @@ export function jobWorker(deps: { databases: Databases; services: ServiceClient;
   };
 
   /** The handler's own ending (the record it fills says so), after the job's end is recorded; logged, never fatal. */
-  const ended = async (job: BackgroundJob, handler: JobHandler | undefined, end: JobEnd) => {
-    await handler?.ended?.(job, end, { request: asker(job), correlationId: job.id })
+  const ended = async (job: BackgroundJob, handler: JobHandler | undefined, end: JobEnd, sessionId = job.workSessionId ?? job.sessionId) => {
+    await handler?.ended?.(job, end, { request: asker(job, sessionId), correlationId: job.id })
       .catch((error: unknown) => deps.logger.failure('a job\'s record could not be closed', error, { event: 'jobs.end_failed' }));
   };
 
@@ -238,15 +258,44 @@ export function jobWorker(deps: { databases: Databases; services: ServiceClient;
       if (await finish({ status: 'failed', failureCode: 'jobs.no_handler', failureMessage: 'Silo cannot do this kind of work here.' })) await tell(job, handler);
       return;
     }
-    if (job.sessionId !== null && !await inTransaction(pool, own(organisationId), (db) => backgroundJobRepo.sessionLive(db, job.sessionId!), { readOnly: true })) {
-      if (await finish({ status: 'failed', failureCode: 'jobs.session_ended', failureMessage: 'The session it was asked in has ended, so it stopped.' })) {
-        await ended(job, handler, 'failed');
+    const failed = async (why: keyof typeof SESSION_FAILURES) => {
+      if (await finish({ status: 'failed', ...SESSION_FAILURES[why] })) {
+        await ended(job, handler, 'failed', sessionId);
         await tell(job, handler);
       }
+    };
+    // Asked for from code: run in a work session of its own, which outlives the access token (ENG-732).
+    let sessionId = job.sessionId;
+    const fromCode = job.sessionId !== null
+      && await inTransaction(pool, own(organisationId), (db) => backgroundJobRepo.askedFromCode(db, job.sessionId!), { readOnly: true });
+    const work = { request: { organisationId, membershipId: job.requestedBy!, userId: job.userId! }, correlationId: job.id };
+    /** Whether work from code may go on, asked of auth: undefined if it may, or why not. */
+    const workStopped = async (): Promise<'access_ended' | 'time_limit' | undefined> => {
+      const state = await deps.services.call(checkJobSession, { body: { sessionId: sessionId! } }, work);
+      return state.live ? undefined : state.reason ?? 'access_ended';
+    };
+    if (fromCode) {
+      try {
+        sessionId = (await deps.services.call(openJobSession, { body: { jobId: job.id, askingSessionId: job.sessionId! } }, work)).sessionId;
+      } catch (error) {
+        if (isAppError(error) && (error.code === 'jobs.developer_access_ended' || error.code === 'jobs.not_developer_work')) {
+          await failed('access_ended');
+          return;
+        }
+        throw error;
+      }
+      await inTransaction(pool, own(organisationId), (db) => backgroundJobRepo.setWorkSession(db, job.id, workerId, sessionId!));
+      const why = await workStopped();
+      if (why !== undefined) {
+        await failed(why);
+        return;
+      }
+    } else if (job.sessionId !== null && !await inTransaction(pool, own(organisationId), (db) => backgroundJobRepo.sessionLive(db, job.sessionId!), { readOnly: true })) {
+      await failed('session_ended');
       return;
     }
     if (job.cancelRequested) {
-      if (await finish({ status: 'cancelled' })) await ended(job, handler, 'cancelled');
+      if (await finish({ status: 'cancelled' })) await ended(job, handler, 'cancelled', sessionId);
       return;
     }
 
@@ -256,8 +305,11 @@ export function jobWorker(deps: { databases: Databases; services: ServiceClient;
     const halt = (why: Stopped) => {
       if (stopped === undefined) {
         stopped = why;
-        stop.abort(new AppError('conflict', why === 'cancelled' ? 'cancelled' : why === 'session_ended' ? 'the session ended' : 'no longer this worker\'s',
-          { code: `jobs.${why}` }));
+        const said: Record<Stopped, string> = {
+          cancelled: 'cancelled', session_ended: 'the session ended', lost: 'no longer this worker\'s',
+          access_ended: 'its credential or sign-in can no longer be used', time_limit: 'its time is up',
+        };
+        stop.abort(new AppError('conflict', said[why], { code: `jobs.${why}` }));
       }
     };
     let stage: string | undefined;
@@ -265,7 +317,10 @@ export function jobWorker(deps: { databases: Databases; services: ServiceClient;
       const beat = await inTransaction(pool, own(organisationId), (db) => backgroundJobRepo.heartbeat(db, job.id, workerId, stage));
       if (beat === undefined) halt('lost');
       else if (beat.cancelRequested) halt('cancelled');
-      else if (job.sessionId !== null && !await inTransaction(pool, own(organisationId), (db) => backgroundJobRepo.sessionLive(db, job.sessionId!), { readOnly: true })) {
+      else if (fromCode) {
+        const why = await workStopped();
+        if (why !== undefined) halt(why);
+      } else if (job.sessionId !== null && !await inTransaction(pool, own(organisationId), (db) => backgroundJobRepo.sessionLive(db, job.sessionId!), { readOnly: true })) {
         halt('session_ended');
       }
     };
@@ -275,7 +330,7 @@ export function jobWorker(deps: { databases: Databases; services: ServiceClient;
     try {
       const result = await handler.run({
         job, signal: stop.signal,
-        ctx: { request: asker(job), correlationId: job.id, idempotencyKey: job.id },
+        ctx: { request: asker(job, sessionId), correlationId: job.id, idempotencyKey: job.id },
         stage: async (next) => {
           stage = next;
           await report();
@@ -288,14 +343,13 @@ export function jobWorker(deps: { databases: Databases; services: ServiceClient;
       clearInterval(beating);
       if (stopped === 'lost') return;
       if (stopped === 'cancelled') {
-        if (await finish({ status: 'cancelled' })) await ended(job, handler, 'cancelled');
+        if (await finish({ status: 'cancelled' })) await ended(job, handler, 'cancelled', sessionId);
         return;
       }
-      const failure = stopped === 'session_ended'
-        ? { failureCode: 'jobs.session_ended', failureMessage: 'The session it was asked in has ended, so it stopped.' } : failureOf(error);
+      const failure = stopped === 'session_ended' || stopped === 'access_ended' || stopped === 'time_limit' ? SESSION_FAILURES[stopped] : failureOf(error);
       if (failure.failureCode === 'jobs.failed') deps.logger.failure('a job failed', error, { event: 'jobs.failed' });
       if (await finish({ status: 'failed', ...failure })) {
-        await ended(job, handler, 'failed');
+        await ended(job, handler, 'failed', sessionId);
         await tell(job, handler);
       }
     }

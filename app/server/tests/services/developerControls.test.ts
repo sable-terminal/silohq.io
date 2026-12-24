@@ -38,7 +38,7 @@ const DEFAULTS: Omit<DeveloperPolicyChange, 'version'> = {
   concurrent: { person: null, credential: null },
   budget: { period: 'period', personTokens: null, credentialTokens: null, personSimulations: null, credentialSimulations: null, atLimit: 'alert' },
   scopes: { credential: ALL as never, application: ALL as never, firstParty: ALL as never, registered: ALL as never },
-  lifetime: { maxCredentialDays: 365, maxGrantDays: 365, rotationDays: null },
+  lifetime: { maxCredentialDays: 365, maxGrantDays: 365, rotationDays: null, maxJobMinutes: 360 },
   ipAllow: [],
 };
 
@@ -356,7 +356,7 @@ describe('Developer Mode\'s controls (ENG-725)', () => {
   test('a revoked credential never works again, however the controls are loosened (D-32, ENG-735)', async () => {
     const { token, id, secret } = await tokenFor(developer, ['model:read']);
     // Held back by a control, then revoked while held back.
-    await setPolicy({ scopes: { ...DEFAULTS.scopes, credential: [] }, lifetime: { maxCredentialDays: 30, maxGrantDays: 365, rotationDays: 7 } });
+    await setPolicy({ scopes: { ...DEFAULTS.scopes, credential: [] }, lifetime: { maxCredentialDays: 30, maxGrantDays: 365, rotationDays: 7, maxJobMinutes: 360 } });
     assert.equal((await call(token, 'GET', '/ontology')).body.error.code, 'developer.kind_not_allowed');
     await r.gateway.call(revokeDeveloperCredential, { params: { credentialId: id } }, r.cell.as(developer));
     // Every control loosened back: its session stays ended, and its secret buys nothing.
@@ -393,7 +393,7 @@ describe('Developer Mode\'s controls (ENG-725)', () => {
   });
 
   test('a credential lasts no longer than allowed, and one overdue for rotation stops until it is rotated', async () => {
-    await setPolicy({ lifetime: { maxCredentialDays: 30, maxGrantDays: 365, rotationDays: 7 } });
+    await setPolicy({ lifetime: { maxCredentialDays: 30, maxGrantDays: 365, rotationDays: 7, maxJobMinutes: 360 } });
     await refused(r.gateway.call(createDeveloperCredential, {
       body: { acceptTerms: true, name: 'Too long', scopes: ['model:read'] as never, expiresAt: new Date(Date.now() + 60 * 86_400_000).toISOString() },
     }, r.cell.as(developer)), 'auth.developer_credential_expiry');

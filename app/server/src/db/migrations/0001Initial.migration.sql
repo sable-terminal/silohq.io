@@ -2178,6 +2178,8 @@ create table iam.developer_policies (
   max_credential_days              integer not null default 365 check (max_credential_days between 1 and 365),
   max_grant_days                   integer not null default 365 check (max_grant_days between 1 and 365),
   rotation_days                    integer check (rotation_days between 1 and 365),
+  -- The longest background work asked for from code may run, from when it starts, whatever its token (D-34, ENG-732).
+  max_job_minutes                  integer not null default 360 check (max_job_minutes between 5 and 1440),
   ip_allow                         cidr[] not null default '{}' check (cardinality(ip_allow) <= 100 and array_position(ip_allow, null) is null),
   updated_by                       uuid not null,
   created_at                       timestamptz not null default now(),
@@ -2206,7 +2208,7 @@ grant update (requests_per_minute_organisation, requests_per_minute_person, requ
               concurrent_per_credential, budget_period, budget_tokens_person, budget_tokens_credential, budget_simulations_person,
               budget_simulations_credential, budget_action,
               credential_scopes, application_scopes, first_party_scopes, registered_scopes, max_credential_days, max_grant_days,
-              rotation_days, ip_allow, updated_by, version) on iam.developer_policies to silo_auth;
+              rotation_days, max_job_minutes, ip_allow, updated_by, version) on iam.developer_policies to silo_auth;
 -- silo_app reads them only to move an organisation to another cell (spec 6.4); metering and background jobs read what
 -- they need through iam.developer_session_controls and iam.developer_job_admission.
 grant select on iam.developer_policies to silo_app, silo_report;
@@ -2235,6 +2237,10 @@ create table iam.sessions (
   developer_credential_id uuid,
   oauth_grant_id       uuid,
   scopes               text[] check (scopes is null or iam.developer_scopes_valid(scopes)),
+  -- A work session (ENG-732, D-34): opened by auth for one background job asked for from code, so the work outlives the
+  -- access token it was asked with. Its credential or grant is the asking session's, and so are its scopes. It lasts the
+  -- organisation's longest job time, and ends with its credential or grant. No token for it is ever given out.
+  background_job_id    uuid,
   unique (organisation_id, id),
   foreign key (organisation_id, active_membership_id) references iam.memberships (organisation_id, id),
   foreign key (organisation_id, developer_credential_id) references iam.developer_credentials (organisation_id, id),
@@ -2243,6 +2249,7 @@ create table iam.sessions (
               else developer_credential_id is null and oauth_grant_id is null end),
   check ((scopes is not null) = (auth_method = 'developer')),
   check (auth_method <> 'developer' or active_membership_id is not null),
+  check (background_job_id is null or auth_method = 'developer'),
   foreign key (organisation_id, service_principal_id) references iam.service_principals (organisation_id, id),
   check (num_nonnulls(user_id, service_principal_id) = 1),
   check ((organisation_id is null) = (active_membership_id is null and service_principal_id is null)),
@@ -2258,6 +2265,7 @@ create index sessions_live_by_user on iam.sessions (user_id) where revoked_at is
 create index sessions_developer_credential on iam.sessions (organisation_id, developer_credential_id)
   where developer_credential_id is not null;
 create index sessions_oauth_grant on iam.sessions (organisation_id, oauth_grant_id) where oauth_grant_id is not null;
+create unique index sessions_background_job on iam.sessions (organisation_id, background_job_id) where background_job_id is not null;
 create index sessions_live_by_provider on iam.sessions (organisation_id, identity_provider_id, user_id)
   where revoked_at is null and identity_provider_id is not null;
 create index sessions_user on iam.sessions (user_id);
@@ -3362,6 +3370,9 @@ create table platform.background_jobs (
   service_principal_id uuid,
   -- The session it was asked in; it stops if that session ends. Null for work asked for outside one.
   session_id        uuid,
+  -- Asked for from code (a developer session): the work session auth opened for it (ENG-732). It runs in that, so it
+  -- outlives the access token, and stops when its credential or grant ends or its time is up.
+  work_session_id   uuid,
   subject           jsonb not null default '{}'::jsonb check (jsonb_typeof(subject) = 'object' and length(subject::text) <= 8000),
   status            text not null default 'queued'
                     check (status in ('queued', 'running', 'succeeded', 'failed', 'cancelled', 'interrupted')),
@@ -3384,6 +3395,7 @@ create table platform.background_jobs (
   check (num_nonnulls(requested_by, service_principal_id) <= 1),
   check ((requested_by is null) = (user_id is null)),
   check (session_id is null or requested_by is not null),
+  check (work_session_id is null or session_id is not null),
   check ((status in ('succeeded', 'failed', 'cancelled', 'interrupted')) = (finished_at is not null)),
   check ((status in ('failed', 'interrupted')) = (failure_code is not null)),
   check (status = 'queued' or started_at is not null or status = 'cancelled'),

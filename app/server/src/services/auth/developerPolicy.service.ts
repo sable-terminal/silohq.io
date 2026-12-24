@@ -28,6 +28,8 @@ import type { AuthDeps } from './deps.service.ts';
 import { demand, holds } from './developerCredentials.service.ts';
 
 const DAY_MS = 86_400_000;
+/** Background work from code runs at most six hours unless the organisation says otherwise (ENG-732). */
+export const DEVELOPER_JOB_MINUTES = 360;
 
 /** The policy as the services apply it. */
 export interface DeveloperRules {
@@ -38,7 +40,7 @@ export interface DeveloperRules {
     personSimulations: number | null; credentialSimulations: number | null; atLimit: 'alert' | 'refuse';
   };
   scopes: Record<DeveloperClientKind, DeveloperScope[]>;
-  lifetime: { maxCredentialDays: number; maxGrantDays: number; rotationDays: number | null };
+  lifetime: { maxCredentialDays: number; maxGrantDays: number; rotationDays: number | null; maxJobMinutes: number };
   ipAllow: string[];
 }
 
@@ -47,7 +49,7 @@ export const DEFAULT_RULES: DeveloperRules = {
   concurrent: { person: null, credential: null },
   budget: { period: 'period', personTokens: null, credentialTokens: null, personSimulations: null, credentialSimulations: null, atLimit: 'alert' },
   scopes: { credential: [...DEVELOPER_SCOPES], application: [...DEVELOPER_SCOPES], firstParty: [...DEVELOPER_SCOPES], registered: [...DEVELOPER_SCOPES] },
-  lifetime: { maxCredentialDays: DEVELOPER_CREDENTIAL_MAX_DAYS, maxGrantDays: 365, rotationDays: null },
+  lifetime: { maxCredentialDays: DEVELOPER_CREDENTIAL_MAX_DAYS, maxGrantDays: 365, rotationDays: null, maxJobMinutes: DEVELOPER_JOB_MINUTES },
   ipAllow: [],
 };
 
@@ -66,7 +68,7 @@ export function rulesOf(row: DeveloperPolicy | undefined): DeveloperRules {
       credential: row.credentialScopes as DeveloperScope[], application: row.applicationScopes as DeveloperScope[],
       firstParty: row.firstPartyScopes as DeveloperScope[], registered: row.registeredScopes as DeveloperScope[],
     },
-    lifetime: { maxCredentialDays: row.maxCredentialDays, maxGrantDays: row.maxGrantDays, rotationDays: row.rotationDays },
+    lifetime: { maxCredentialDays: row.maxCredentialDays, maxGrantDays: row.maxGrantDays, rotationDays: row.rotationDays, maxJobMinutes: row.maxJobMinutes },
     ipAllow: row.ipAllow,
   };
 }
@@ -254,6 +256,7 @@ function changesBetween(before: DeveloperRules, after: DeveloperRules): Record<s
   limit('max_credential_days', before.lifetime.maxCredentialDays, after.lifetime.maxCredentialDays);
   limit('max_grant_days', before.lifetime.maxGrantDays, after.lifetime.maxGrantDays);
   limit('rotation_days', before.lifetime.rotationDays, after.lifetime.rotationDays);
+  limit('max_job_minutes', before.lifetime.maxJobMinutes, after.lifetime.maxJobMinutes);
   const scopeKeys: Record<DeveloperClientKind, string> = {
     credential: 'credential_scopes', application: 'application_scopes', firstParty: 'first_party_scopes', registered: 'registered_scopes',
   };
@@ -287,7 +290,8 @@ export async function updatePolicy(deps: AuthDeps, ctx: HandlerContext, change: 
       budgetSimulationsPerson: rules.budget.personSimulations, budgetSimulationsCredential: rules.budget.credentialSimulations,
       budgetAction: rules.budget.atLimit, credentialScopes: rules.scopes.credential, applicationScopes: rules.scopes.application,
       firstPartyScopes: rules.scopes.firstParty, registeredScopes: rules.scopes.registered, maxCredentialDays: rules.lifetime.maxCredentialDays,
-      maxGrantDays: rules.lifetime.maxGrantDays, rotationDays: rules.lifetime.rotationDays, ipAllow: rules.ipAllow, updatedBy: membershipId,
+      maxGrantDays: rules.lifetime.maxGrantDays, rotationDays: rules.lifetime.rotationDays, maxJobMinutes: rules.lifetime.maxJobMinutes,
+      ipAllow: rules.ipAllow, updatedBy: membershipId,
     };
     const saved = row === undefined
       ? await developerPolicyRepo.insert(db, { organisationId, ...columns })

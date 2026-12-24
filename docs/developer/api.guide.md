@@ -72,6 +72,22 @@ A refusal answers with its HTTP status and a body naming what happened:
 
 `retryAfterSeconds`, `details` and `issues` (what was wrong with each field) appear where they apply. See *Error codes*.
 
+## Background work
+
+Slow work, such as asking a question, building a connector, a Data Silo load or a scan, runs as a background job. Its
+request answers at once with the job. Follow it with `GET /api/v1/background-jobs/{id}` (`silo jobs show <id>`), or stop
+it with `POST /api/v1/background-jobs/{id}/cancellation`.
+
+- **It outlives your token:** it goes on after your access token ends, while your credential or sign-in may still be
+  used.
+- **Its time limit:** it runs up to your organisation's longest time for work from code, six hours unless set
+  otherwise in Settings › Developer Mode. At that limit it stops with `jobs.time_limit`.
+- **What stops it early:** your credential or sign-in being revoked or ending, or you being suspended or no longer
+  having the Developer role. It then stops with `jobs.developer_access_ended`.
+- **Checks as it goes:** each permission it needs is checked as you are then, and each charge counts against your
+  budgets as it is made.
+- **How many at once:** this may be limited for each person and each credential (see *Rate limits and budgets*).
+
 ## Changes wait for people
 
 An Action proposed from code is checked, previewed and left for the people its policy names to approve, exactly as one

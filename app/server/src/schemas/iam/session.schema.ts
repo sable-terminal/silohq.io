@@ -25,6 +25,7 @@ const columns = {
   developerCredentialId: column.uuid().nullable(),
   oauthGrantId: column.uuid().nullable(),
   scopes: column.array(column.text()).nullable(),
+  backgroundJobId: column.uuid().nullable(),
 };
 
 /** A row as the database returns it. */
@@ -50,6 +51,7 @@ export const newSessionSchema = z.strictObject({
   developerCredentialId: columns.developerCredentialId.exactOptional(),
   oauthGrantId: columns.oauthGrantId.exactOptional(),
   scopes: columns.scopes.exactOptional(),
+  backgroundJobId: columns.backgroundJobId.exactOptional(),
 }) satisfies z.ZodType<NewSession>;
 
 /** What a service may change. Unknown properties are refused. */
@@ -64,6 +66,7 @@ export const sessionChangesSchema = z.strictObject({
   developerCredentialId: columns.developerCredentialId.exactOptional(),
   oauthGrantId: columns.oauthGrantId.exactOptional(),
   scopes: columns.scopes.exactOptional(),
+  backgroundJobId: columns.backgroundJobId.exactOptional(),
 }) satisfies z.ZodType<SessionChanges>;
 
 // Checked by the database only (no Zod translation):

@@ -23,6 +23,7 @@ export interface Session {
   developerCredentialId: string | null;
   oauthGrantId: string | null;
   scopes: string[] | null;
+  backgroundJobId: string | null;
 }
 
 /** What a service sets on insert. Optional columns have a default or allow null. */
@@ -45,6 +46,7 @@ export interface NewSession {
   developerCredentialId?: string | null;
   oauthGrantId?: string | null;
   scopes?: string[] | null;
+  backgroundJobId?: string | null;
 }
 
 /** What a service may change. Keys, frozen columns and timestamps never change. */
@@ -58,7 +60,8 @@ export type SessionChanges = Partial<Pick<Session,
   | 'ssoSessionIndex'
   | 'developerCredentialId'
   | 'oauthGrantId'
-  | 'scopes'>>;
+  | 'scopes'
+  | 'backgroundJobId'>>;
 
 export type SessionPrimaryKey = Pick<Session, 'id'>;
 
@@ -84,6 +87,7 @@ export const sessionTable: TableSpec<Session> = {
     developerCredentialId: '"developer_credential_id"',
     oauthGrantId: '"oauth_grant_id"',
     scopes: '"scopes"',
+    backgroundJobId: '"background_job_id"',
   },
   json: [],
   select: [
@@ -105,5 +109,6 @@ export const sessionTable: TableSpec<Session> = {
     '"developer_credential_id" as "developerCredentialId"',
     '"oauth_grant_id" as "oauthGrantId"',
     '"scopes"',
+    '"background_job_id" as "backgroundJobId"',
   ].join(', '),
 };

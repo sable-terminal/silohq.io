@@ -103,6 +103,8 @@ export interface DeveloperIssueInput {
   expiresAt: string;
   ipHash: Buffer | undefined;
   userAgentHash: Buffer | undefined;
+  /** A work session for this background job (ENG-732): its token is never given out. */
+  backgroundJobId?: string | undefined;
 }
 
 /** A session as its hot copy holds it: a browser's, or a developer credential's. */
@@ -259,7 +261,7 @@ export function createSessions(deps: SessionDeps): Sessions {
         // The credential was made, or the grant allowed, in a session that had verified the person's second factor (its
         // route needs a complete one).
         mfaSatisfiedAt: issuedAt, developerCredentialId: input.credentialId ?? null, oauthGrantId: input.grantId ?? null,
-        scopes: [...input.scopes],
+        scopes: [...input.scopes], backgroundJobId: input.backgroundJobId ?? null,
       });
       const policyVersion = await policyVersionOf(db, input.organisationId);
       const view: CopiedSession = {

@@ -10,6 +10,7 @@
 // - The scopes each kind may have: personal credentials, the organisation's applications, Silo's CLI and MCP bridge, and
 //   tools that registered themselves. None turns a kind off.
 // - The longest a credential and a sign-in may last, and how long a credential's secret may go unrotated.
+// - The longest background work asked for from code may run, whatever its token (D-34, ENG-732).
 // - The addresses credentials and signed-in tools may call from (CIDR), beside each credential's own.
 //
 // Reading them is open to code (a tool can say why it was refused); changing them is browser-only (D-31). A change
@@ -39,6 +40,8 @@ const tokens = z.int().min(1).max(1_000_000_000_000).nullable();
 /** Whole simulations: a run counts one, a re-run the part of one the plan charges (ENG-734). */
 const simulations = z.int().min(1).max(1_000_000).nullable();
 const days = z.int().min(1).max(365);
+/** Minutes background work from code may run: five minutes to a day. */
+const jobMinutes = z.int().min(5).max(1440);
 const scopeSet = z.array(developerScope).max(26).refine((s) => new Set(s).size === s.length, 'each scope once');
 const instant = z.iso.datetime({ offset: true });
 
@@ -56,7 +59,7 @@ const policyFields = {
     atLimit: z.enum(['alert', 'refuse']),
   }),
   scopes: z.strictObject({ credential: scopeSet, application: scopeSet, firstParty: scopeSet, registered: scopeSet }),
-  lifetime: z.strictObject({ maxCredentialDays: days, maxGrantDays: days, rotationDays: days.nullable() }),
+  lifetime: z.strictObject({ maxCredentialDays: days, maxGrantDays: days, rotationDays: days.nullable(), maxJobMinutes: jobMinutes }),
   ipAllow: z.array(cidrText).max(DEVELOPER_IP_ALLOW_MAX),
 };
 

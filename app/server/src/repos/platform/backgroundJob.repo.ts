@@ -129,6 +129,19 @@ export const backgroundJobRepo = {
     return rows[0] as { credentialLimit: number | null; personLimit: number | null; credentialOpen: number; personOpen: number } | undefined;
   },
 
+  /** Whether a job was asked for in a developer session (a credential's or a signed-in tool's) in the caller's organisation. */
+  async askedFromCode(db: Queryable, sessionId: string): Promise<boolean> {
+    const { rows } = await db.query('select exists (select 1 from iam.developer_session_controls($1)) as yes', [sessionId]);
+    return (rows[0] as { yes: boolean }).yes;
+  },
+
+  /** Records the work session a job from code runs in (ENG-732), by the worker that holds it. */
+  async setWorkSession(db: Queryable, id: string, worker: string, workSessionId: string): Promise<void> {
+    await db.query(
+      `update platform.background_jobs set work_session_id = $3 where id = $1 and claimed_by = $2 and work_session_id is distinct from $3`,
+      [id, worker, workSessionId]);
+  },
+
   async sessionLive(db: Queryable, sessionId: string): Promise<boolean> {
     const { rows } = await db.query('select iam.session_live($1) as live', [sessionId]);
     return (rows[0] as { live: boolean }).live;

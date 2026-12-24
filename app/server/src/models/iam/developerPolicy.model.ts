@@ -27,6 +27,7 @@ export interface DeveloperPolicy {
   maxCredentialDays: number;
   maxGrantDays: number;
   rotationDays: number | null;
+  maxJobMinutes: number;
   ipAllow: string[];
   updatedBy: string;
   createdAt: string;
@@ -55,6 +56,7 @@ export interface NewDeveloperPolicy {
   maxCredentialDays?: number;
   maxGrantDays?: number;
   rotationDays?: number | null;
+  maxJobMinutes?: number;
   ipAllow?: string[];
   updatedBy: string;
   createdAt?: string;
@@ -82,6 +84,7 @@ export type DeveloperPolicyChanges = Partial<Pick<DeveloperPolicy,
   | 'maxCredentialDays'
   | 'maxGrantDays'
   | 'rotationDays'
+  | 'maxJobMinutes'
   | 'ipAllow'
   | 'updatedBy'
   | 'version'>>;
@@ -111,6 +114,7 @@ export const developerPolicyTable: TableSpec<DeveloperPolicy> = {
     maxCredentialDays: '"max_credential_days"',
     maxGrantDays: '"max_grant_days"',
     rotationDays: '"rotation_days"',
+    maxJobMinutes: '"max_job_minutes"',
     ipAllow: '"ip_allow"',
     updatedBy: '"updated_by"',
     createdAt: '"created_at"',
@@ -138,6 +142,7 @@ export const developerPolicyTable: TableSpec<DeveloperPolicy> = {
     '"max_credential_days" as "maxCredentialDays"',
     '"max_grant_days" as "maxGrantDays"',
     '"rotation_days" as "rotationDays"',
+    '"max_job_minutes" as "maxJobMinutes"',
     '"ip_allow" as "ipAllow"',
     '"updated_by" as "updatedBy"',
     '"created_at" as "createdAt"',

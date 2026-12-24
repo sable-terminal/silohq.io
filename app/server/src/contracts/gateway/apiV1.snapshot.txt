@@ -15548,6 +15548,7 @@ op GET /api/v1/developer/policy readDeveloperPolicy 200 admin:read
       lifetime object!
         maxCredentialDays integer!
         maxGrantDays integer!
+        maxJobMinutes integer!
         rotationDays integer!?
       requestsPerMinute object!
         credential integer!?

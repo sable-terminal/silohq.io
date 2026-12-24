@@ -16,6 +16,7 @@ export interface BackgroundJob {
   userId: string | null;
   servicePrincipalId: string | null;
   sessionId: string | null;
+  workSessionId: string | null;
   subject: JsonValue;
   status: 'queued' | 'running' | 'succeeded' | 'failed' | 'cancelled' | 'interrupted';
   stage: string | null;
@@ -41,6 +42,7 @@ export interface NewBackgroundJob {
   userId?: string | null;
   servicePrincipalId?: string | null;
   sessionId?: string | null;
+  workSessionId?: string | null;
   subject?: JsonValue;
   status?: 'queued' | 'running' | 'succeeded' | 'failed' | 'cancelled' | 'interrupted';
   stage?: string | null;
@@ -58,7 +60,8 @@ export interface NewBackgroundJob {
 
 /** What a service may change. Keys, frozen columns and timestamps never change. */
 export type BackgroundJobChanges = Partial<Pick<BackgroundJob,
-  'status'
+  'workSessionId'
+  | 'status'
   | 'stage'
   | 'attempts'
   | 'claimedBy'
@@ -84,6 +87,7 @@ export const backgroundJobTable: TableSpec<BackgroundJob> = {
     userId: '"user_id"',
     servicePrincipalId: '"service_principal_id"',
     sessionId: '"session_id"',
+    workSessionId: '"work_session_id"',
     subject: '"subject"',
     status: '"status"',
     stage: '"stage"',
@@ -108,6 +112,7 @@ export const backgroundJobTable: TableSpec<BackgroundJob> = {
     '"user_id" as "userId"',
     '"service_principal_id" as "servicePrincipalId"',
     '"session_id" as "sessionId"',
+    '"work_session_id" as "workSessionId"',
     '"subject"',
     '"status"',
     '"stage"',

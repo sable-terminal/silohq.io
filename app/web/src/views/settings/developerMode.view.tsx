@@ -38,7 +38,7 @@ interface Draft {
   budgetPeriod: Policy['budget']['period']; budgetPerson: string; budgetCredential: string;
   simulationsPerson: string; simulationsCredential: string; atLimit: Policy['budget']['atLimit'];
   scopes: Policy['scopes'];
-  maxCredentialDays: string; maxGrantDays: string; rotate: boolean; rotationDays: string;
+  maxCredentialDays: string; maxGrantDays: string; rotate: boolean; rotationDays: string; jobMinutes: string;
   addresses: string;
 }
 
@@ -52,7 +52,7 @@ function draftOf(p: Policy): Draft {
     simulationsPerson: text(p.budget.personSimulations), simulationsCredential: text(p.budget.credentialSimulations), atLimit: p.budget.atLimit,
     scopes: p.scopes,
     maxCredentialDays: String(p.lifetime.maxCredentialDays), maxGrantDays: String(p.lifetime.maxGrantDays),
-    rotate: p.lifetime.rotationDays !== null, rotationDays: text(p.lifetime.rotationDays ?? 90),
+    rotate: p.lifetime.rotationDays !== null, rotationDays: text(p.lifetime.rotationDays ?? 90), jobMinutes: String(p.lifetime.maxJobMinutes),
     addresses: p.ipAllow.join('\n'),
   };
 }
@@ -109,7 +109,7 @@ function PolicyForm({ policy }: { policy: Policy }) {
       scopes: draft.scopes as never,
       lifetime: {
         maxCredentialDays: Number(draft.maxCredentialDays), maxGrantDays: Number(draft.maxGrantDays),
-        rotationDays: draft.rotate ? Number(draft.rotationDays) : null,
+        rotationDays: draft.rotate ? Number(draft.rotationDays) : null, maxJobMinutes: Number(draft.jobMinutes),
       },
       ipAllow: draft.addresses.split(/[\n,]/).map((a) => a.trim()).filter((a) => a !== ''),
       version: policy.version,
@@ -171,6 +171,10 @@ function PolicyForm({ policy }: { policy: Policy }) {
           <div className={styles.fields}>
             <TextField label="Longest a credential lasts, days" type="number" min={1} max={365} required inputMode="numeric" {...field('maxCredentialDays')} />
             <TextField label="Longest a sign-in to a tool lasts, days" type="number" min={1} max={365} required inputMode="numeric" {...field('maxGrantDays')} />
+          </div>
+          <div className={styles.fields}>
+            <TextField label="Longest background work from code runs, minutes" type="number" min={5} max={1440} required inputMode="numeric" {...field('jobMinutes')}
+              hint="Work asked for from code goes on after its access token ends, while its credential or tool may still be used, up to this long. 360 is six hours." />
           </div>
           <Checkbox label="Require credentials' secrets to be rotated" checked={draft.rotate} onChange={(e) => set('rotate')(e.target.checked)}
             hint="A credential not rotated in time stops until its owner rotates it in Account, Developer." />

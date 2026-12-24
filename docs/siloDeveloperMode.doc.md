@@ -163,6 +163,7 @@ These are set in Settings › Developer Mode by `developer.manage`. Each change 
 - **Credential permissions:** the scopes a credential may be given, per kind.
 - **Expiry and rotation:** the longest lifetime allowed, and whether a personal credential's secret must be rotated
   within it.
+- **Background work from code:** the longest a job asked for from code may run, whatever its token (D-34, ENG-732).
 - **IP restrictions:** CIDR allow-lists for the organisation and per credential. A call from elsewhere is refused with
   `developer.ip_not_allowed`.
 - **Usage alerts and hard limits:** people holding `developer.manage` are told, and so is the credential's or
@@ -1218,6 +1219,46 @@ As Tommy answered D-29 and D-30.
     refused.
 - **Web, `developer.test.ts`:** the simulation budget is set in Settings and saved; Developer usage shows a charged
   simulation beside the tokens.
+
+### After the decisions: background work from code outlives its token, 24 December 2026 (ENG-732)
+
+As Tommy answered D-34 (a), with his requirements of its own time limit and budgets held as it runs.
+
+**The problem:** a job ran in the session it was asked in. For work asked for from code, that is a 15-minute access
+session, so the job stopped when the token did.
+
+**The work session.** When a job asked for in a developer session first starts, its worker asks auth for one
+(`openJobSession`, `services/auth/developerJobs.service.ts`).
+- **What it is:** a session of the same credential or grant, with the same scopes.
+  - It is marked with the job (`iam.sessions.background_job_id`, one per job), and the job records it
+    (`platform.background_jobs.work_session_id`).
+  - Its token is never given out, so nothing outside the job can use it.
+- **How long it lasts:** the organisation's longest job time, a new control in Settings › Developer Mode (5 minutes
+  to a day, 6 hours by default), never past the credential's or grant's own expiry. A job claimed again keeps the same
+  work session, so its time counts from when it first started.
+- **What runs in it:** the job's work and its closing step. Policy decides every permission on the person's authority
+  as it is then, and metering counts every charge against the credential's and person's budgets as it is made.
+
+**As it reports in,** the worker asks auth whether the work may go on (`checkJobSession`). It is decided as an access
+token's request is:
+- **Access ended** (`jobs.developer_access_ended`) when:
+  - the credential is revoked, rotated or expired, or the grant or its application is revoked;
+  - the organisation's controls hold it back;
+  - the person is suspended or no longer holds `developer.use`.
+- **Time limit** (`jobs.time_limit`) at the longest job time.
+- **Refused at the start:** a job whose credential can no longer be used when it starts is refused before it begins.
+- **Unchanged:** work asked for in Silo itself still runs in, and stops with, its browser session.
+
+**Tests**
+- **Server, `tests/services/developerJobs.test.ts` (5 tests):** a test cell with a service of the test's own, whose
+  worker runs a job a step at a time, checking a permission as the person and charging if asked:
+  - the job runs in its own work session, of the same credential and scopes, for six hours;
+  - it goes on after its access token has ended (the token itself refused);
+  - revoking the credential, losing the Developer role and suspension each stop it, as does a revoked credential
+    before it starts;
+  - the time limit set to 5 minutes is applied and, when passed, stops it;
+  - a budget of three tokens that refuses stops it at the fourth charge, after its token ended.
+- **Web:** Settings › Developer Mode sets the longest job time.
 
 ## 5. The brief (Tommy, 23 December 2026)
 

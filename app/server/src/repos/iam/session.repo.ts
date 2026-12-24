@@ -31,6 +31,13 @@ export const sessionRepo = {
     return findRow(db, sessionTable, { id });
   },
 
+  /** The work session opened for a background job asked for from code (ENG-732), if one was. */
+  async findForJob(db: Queryable, organisationId: string, jobId: string): Promise<Session | undefined> {
+    const { rows } = await db.query(
+      `select ${sessionTable.select} from iam.sessions where organisation_id = $1 and background_job_id = $2`, [organisationId, jobId]);
+    return rows[0] as Session | undefined;
+  },
+
   findByTokenHash(db: Queryable, tokenHash: Session['tokenHash']): Promise<Session | undefined> {
     return findRow(db, sessionTable, { tokenHash });
   },

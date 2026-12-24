@@ -19,6 +19,7 @@ const columns = {
   userId: column.uuid().nullable(),
   servicePrincipalId: column.uuid().nullable(),
   sessionId: column.uuid().nullable(),
+  workSessionId: column.uuid().nullable(),
   subject: column.json({ type: 'object' }),
   status: z.enum(['queued', 'running', 'succeeded', 'failed', 'cancelled', 'interrupted']),
   stage: column.text({ pattern: /^[a-z][a-z0-9_]{1,40}$/su }).nullable(),
@@ -47,6 +48,7 @@ export const newBackgroundJobSchema = z.strictObject({
   userId: columns.userId.exactOptional(),
   servicePrincipalId: columns.servicePrincipalId.exactOptional(),
   sessionId: columns.sessionId.exactOptional(),
+  workSessionId: columns.workSessionId.exactOptional(),
   subject: columns.subject.exactOptional(),
   status: columns.status.exactOptional(),
   stage: columns.stage.exactOptional(),
@@ -64,6 +66,7 @@ export const newBackgroundJobSchema = z.strictObject({
 
 /** What a service may change. Unknown properties are refused. */
 export const backgroundJobChangesSchema = z.strictObject({
+  workSessionId: columns.workSessionId.exactOptional(),
   status: columns.status.exactOptional(),
   stage: columns.stage.exactOptional(),
   attempts: columns.attempts.exactOptional(),
