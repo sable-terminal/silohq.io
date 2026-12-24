@@ -18,7 +18,7 @@ import { DEVELOPER_AREA_LABELS, routeScope } from '../../contracts/gateway/devel
 import type { PublicRoute } from '../../contracts/gateway/publicRoute.contract.ts';
 import { CORRELATION_HEADER, errorBody } from '../../contracts/endpoint.contract.ts';
 import { DEVELOPER_AREAS, DEVELOPER_SCOPES, type DeveloperArea } from '../../contracts/auth/developerCredential.contract.ts';
-import { ERROR_CODES_PATH, OPENAPI_PATH, type SideEndpoints } from '../../contracts/gateway/sideEndpoints.contract.ts';
+import { ERROR_CODES_PATH, OPENAPI_PATH, SDKS_PATH, type SideEndpoints } from '../../contracts/gateway/sideEndpoints.contract.ts';
 
 type Json = Record<string, any>;
 
@@ -311,6 +311,18 @@ function sideOperations(side: SideEndpoints, origin: string): Json {
         operationId: 'openApiDocument', ...tags('reference'), security: [],
         description: 'This document.',
         responses: { 200: { description: 'The OpenAPI document.', content: { 'application/json': { schema: { type: 'object' } } } } },
+        'x-silo-scope': null,
+      },
+    },
+    [`${SDKS_PATH}/{language}`]: {
+      get: {
+        operationId: 'downloadSdk', ...tags('reference'), security: [],
+        description: 'An SDK generated from this document for this Silo: every operation typed, sign-in by client credentials, PKCE or '
+          + 'device authorisation, tokens refreshed with rotation, retries that honour Retry-After, idempotency keys and paging. A .tar.gz '
+          + 'of its files under one folder: TypeScript (fetch), Python (the standard library, 3.9 or later), Go (the standard library, '
+          + '1.23 or later) or Rust (reqwest and serde, blocking).',
+        parameters: [{ name: 'language', in: 'path', required: true, schema: { type: 'string', enum: ['typescript', 'python', 'go', 'rust'] } }],
+        responses: { 200: { description: 'The SDK.', content: { 'application/gzip': { schema: { type: 'string', contentEncoding: 'binary' } } } } },
         'x-silo-scope': null,
       },
     },

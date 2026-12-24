@@ -43687,6 +43687,9 @@ op GET /api/v1/scim-tokens listScimTokens 200 admin:read
         tokenId string:uuid!
 op DELETE /api/v1/scim-tokens/{tokenId} revokeScimToken 204 admin:write
   path.tokenId string:uuid!
+op GET /api/v1/sdks/{language} downloadSdk 200 -
+  path.language string! enum=go|python|rust|typescript
+  response string!
 op POST /api/v1/search/objects searchObjects 200 query:read
   body object!
     inText boolean

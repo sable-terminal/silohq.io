@@ -1,6 +1,6 @@
 // The addresses the gateway serves beside the route table (Developer Mode): the OAuth endpoints and documents
 // (controllers/gateway/oauth.controller.ts, ENG-723), the MCP server and the typed TypeScript client
-// (mcp.controller.ts, D425), and the API's reference documents (reference.controller.ts, ENG-724). The OpenAPI document
+// (mcp.controller.ts, D425), and the API's reference documents and SDKs (reference.controller.ts, ENG-724, ENG-728). The OpenAPI document
 // (services/gateway/openApi.service.ts) lists them from here.
 
 import { API_PREFIX } from './publicRoute.contract.ts';
@@ -22,6 +22,8 @@ export const MCP_PATH = '/api/mcp';
 export const TYPESCRIPT_SDK_PATH = `${API_PREFIX}/developer/typescript-sdk`;
 
 export const OPENAPI_PATH = `${API_PREFIX}/openapi.json`;
+/** The SDKs (DM7, ENG-728): <SDKS_PATH>/<language>, a .tar.gz for each of typescript, python, go and rust. */
+export const SDKS_PATH = `${API_PREFIX}/sdks`;
 export const ERROR_CODES_PATH = `${API_PREFIX}/error-codes.json`;
 
 export interface SideEndpoints {

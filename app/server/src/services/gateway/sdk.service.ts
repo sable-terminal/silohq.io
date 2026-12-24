@@ -3,13 +3,17 @@
 // client whose every method is one of the MCP tools (mcp.service.ts), so code and AI agents reach Silo by one path with
 // the same permissions, approvals and undo. One file, no dependencies, erasable TypeScript only (Node runs it as it is).
 //
-// It holds an API client's id and secret, exchanges them for a short access session (spec 60.4) and exchanges again
-// before it ends. `node silo.ts mcp` runs it as a local MCP server over stdio for an AI agent (Claude Desktop, Claude
+// It is a layer over the generated TypeScript SDK (DM7, ENG-728): the SDK's runtime comes first in the file, so it signs
+// in as the SDK does (an API client's or a developer credential's id and secret as client credentials, a person's
+// sign-in, or a token), renews its token before it ends and sends again what was refused for load. `node silo.ts mcp` runs it as a local MCP server over stdio for an AI agent (Claude Desktop, Claude
 // Code), relaying each message to Silo's /api/mcp, so the agent needs no token of its own.
 //
 // Names only: the model's names and types, never a record value (the model's structure is what an API client may read).
 
+import { OAUTH_PATHS } from '../../contracts/gateway/sideEndpoints.contract.ts';
 import type { RouteCall } from './mcp.service.ts';
+import { SDK_VERSION } from './sdkModel.service.ts';
+import { runtimeSource } from './sdkTypescript.service.ts';
 
 const quote = (s: string): string => JSON.stringify(s);
 /** A comment's text kept on one line and free of the comment's end. */
@@ -86,7 +90,7 @@ export function typescriptSdk(model: Model, at: { origin: string; organisationId
 // As an MCP server for an AI agent (Claude Desktop, Claude Code): node silo.ts mcp, with SILO_CLIENT_ID and
 // SILO_CLIENT_SECRET set (SILO_URL and SILO_ORGANISATION default to where this file came from).
 
-export const SILO_URL = ${quote(at.origin)};
+${runtimeSource({ origin: at.origin, version: SDK_VERSION, auth: { token: OAUTH_PATHS.token, revoke: OAUTH_PATHS.revoke, device: OAUTH_PATHS.device, authorise: OAUTH_PATHS.authorise } })}
 export const SILO_ORGANISATION = ${quote(at.organisationId)};
 
 /** The object types, each with its properties as Silo returns them (null where there is no value). */
@@ -145,71 +149,26 @@ export interface ActionStatus {
   approval?: { status: string; received: number; required: number; expiresAt: string }; applied?: number; receiptId?: string; undo: string;
 }
 
-export interface SiloOptions { clientId: string; clientSecret: string; url?: string; organisationId?: string; fetch?: typeof fetch }
+/** An API client's or developer credential's id and secret (organisationId is no longer needed), or the SDK's own options. */
+export type SiloOptions = ClientOptions | { clientId: string; clientSecret: string; url?: string; organisationId?: string; fetch?: typeof fetch };
 
-/** A tool Silo refused (not permitted, not found, a plan it could not answer): its code and what it said. */
-export class SiloError extends Error {
-  code: string;
-  details: unknown;
-  constructor(code: string, message: string, details?: unknown) {
-    super(message);
-    this.name = 'SiloError';
-    this.code = code;
-    this.details = details;
-  }
-}
-
-const PROTOCOL = '2025-11-25';
-
-export class Silo {
-  #options: Required<Omit<SiloOptions, 'fetch'>>;
-  #fetch: typeof fetch;
-  #token: string | undefined;
-  #expires = 0;
+export class Silo extends SiloClient {
   #next = 1;
 
   constructor(options: SiloOptions) {
-    this.#options = { url: options.url ?? SILO_URL, organisationId: options.organisationId ?? SILO_ORGANISATION, clientId: options.clientId, clientSecret: options.clientSecret };
-    this.#fetch = options.fetch ?? fetch;
-  }
-
-  /** An access session, exchanged again a minute before it ends (they last fifteen minutes at most). */
-  async #session(fresh = false): Promise<string> {
-    if (!fresh && this.#token !== undefined && Date.now() < this.#expires - 60_000) return this.#token;
-    const res = await this.#fetch(this.#options.url + '/api/v1/api-clients/sessions', {
-      method: 'POST', headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ organisationId: this.#options.organisationId, clientId: this.#options.clientId, clientSecret: this.#options.clientSecret }),
+    super('credentials' in options ? options : {
+      credentials: { clientId: options.clientId, clientSecret: options.clientSecret },
+      ...(options.url !== undefined ? { url: options.url } : {}), ...(options.fetch !== undefined ? { fetch: options.fetch } : {}),
     });
-    const body = await res.json() as { accessToken?: string; expiresAt?: string; error?: { code: string; message: string } };
-    if (!res.ok || body.accessToken === undefined) throw new SiloError(body.error?.code ?? 'auth.client_invalid', body.error?.message ?? 'the session was refused (' + res.status + ')');
-    this.#token = body.accessToken;
-    this.#expires = Date.parse(body.expiresAt ?? '') || Date.now() + 5 * 60_000;
-    return this.#token;
-  }
-
-  /** One MCP message to Silo, as it is: the reply, or undefined for a notification. */
-  async mcp(message: unknown): Promise<unknown> {
-    for (let attempt = 0; ; attempt += 1) {
-      const res = await this.#fetch(this.#options.url + '/api/mcp', {
-        method: 'POST',
-        headers: { 'content-type': 'application/json', accept: 'application/json, text/event-stream', authorization: 'Bearer ' + (await this.#session(attempt > 0)), 'mcp-protocol-version': PROTOCOL },
-        body: JSON.stringify(message),
-      });
-      if (res.status === 401 && attempt === 0) continue;
-      if (res.status === 202) return undefined;
-      const body = await res.json() as { error?: { code: string; message: string } };
-      if (!res.ok && body.error !== undefined && typeof body.error.code === 'string') throw new SiloError(body.error.code, body.error.message);
-      return body;
-    }
   }
 
   /** One tool, by name: its structured result, or a SiloError where Silo refused. */
   async tool<T = unknown>(name: string, args: Record<string, unknown> = {}): Promise<T> {
     const reply = await this.mcp({ jsonrpc: '2.0', id: this.#next++, method: 'tools/call', params: { name, arguments: args } }) as
       { result?: { structuredContent?: unknown; content?: { text?: string }[]; isError?: boolean }; error?: { message: string } };
-    if (reply.error !== undefined) throw new SiloError('mcp.error', reply.error.message);
+    if (reply.error !== undefined) throw new SiloError(400, { code: 'mcp.error', message: reply.error.message });
     const out = (reply.result?.structuredContent ?? JSON.parse(reply.result?.content?.[0]?.text ?? 'null')) as Record<string, unknown>;
-    if (reply.result?.isError) throw new SiloError(String(out?.['error'] ?? 'refused'), String(out?.['message'] ?? 'refused'), out?.['details']);
+    if (reply.result?.isError) throw new SiloError(400, { code: String(out?.['error'] ?? 'refused'), message: String(out?.['message'] ?? 'refused'), details: out?.['details'] });
     return out as T;
   }
 
@@ -221,7 +180,7 @@ export class Silo {
 
   async #answer(plan: Plan): Promise<Answer> {
     const out = await this.tool<Record<string, unknown>>('query', { plan });
-    if (out['kind'] === undefined) throw new SiloError(String((out['refusal'] as { code?: string } | undefined)?.code ?? out['outcome']), JSON.stringify(out['refusal'] ?? out['clarification']));
+    if (out['kind'] === undefined) throw new SiloError(400, { code: String((out['refusal'] as { code?: string } | undefined)?.code ?? out['outcome']), message: JSON.stringify(out['refusal'] ?? out['clarification']) });
     return out as unknown as Answer;
   }
 

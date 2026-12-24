@@ -426,6 +426,29 @@ function Reference() {
   );
 }
 
+/** Silo's SDKs (ENG-728), generated from the same specification by this Silo, so each has every route the Reference lists. */
+const SDKS = [
+  { language: 'typescript', name: 'TypeScript and JavaScript', what: 'One file, silo.ts, and silo.js for JavaScript: fetch and no dependencies, for Node 20 or later, Deno, Bun or a browser.' },
+  { language: 'python', name: 'Python', what: 'The standard library only, Python 3.9 or later: install the folder with pip, or put silo beside your code.' },
+  { language: 'go', name: 'Go', what: 'The standard library only, Go 1.23 or later: the module silohq.io/sdk/silo, which Silo\'s CLI is built on.' },
+  { language: 'rust', name: 'Rust', what: 'Blocking calls over reqwest and serde, or over a transport of your own.' },
+] as const;
+
+function Sdks() {
+  return (
+    <Section title="SDKs" description="A client for every route, typed, that signs in, renews its token, waits and tries again when Silo is busy, and pages for you. Made by this Silo from its own specification: download again after Silo is updated.">
+      <ul className={styles.references}>
+        {SDKS.map((sdk) => (
+          <li key={sdk.language}>
+            <a href={`/api/v1/sdks/${sdk.language}`} download>{sdk.name}</a>
+            <span>{sdk.what}</span>
+          </li>
+        ))}
+      </ul>
+    </Section>
+  );
+}
+
 export function DeveloperCredentials() {
   const say = useToast();
   const credentials = useQuery('listDeveloperCredentials', { query: {} });
@@ -483,6 +506,7 @@ export function DeveloperCredentials() {
       </Section>
       <Applications />
       <SignedInTools />
+      <Sdks />
       <Reference />
       {making ? <MakeCredential onClose={() => setMaking(false)} onMade={(credential, secret) => {
         setMaking(false);

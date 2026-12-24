@@ -159,7 +159,7 @@ describe('Developer Mode in a browser (ENG-722)', { skip }, () => {
     assert.deepEqual(problems, []);
   });
 
-  test('the page points to the API\'s specification and error codes, and both are current (ENG-724)', async () => {
+  test('the page points to the API\'s specification, its error codes and its SDKs, each made from the routes served (ENG-724, ENG-728)', async () => {
     const reference = dev.locator('section').filter({ has: dev.getByRole('heading', { name: 'Reference' }) });
     await reference.scrollIntoViewIfNeeded();
     const spec = reference.getByRole('link', { name: '/api/v1/openapi.json' });
@@ -173,6 +173,21 @@ describe('Developer Mode in a browser (ENG-722)', { skip }, () => {
     assert.equal(jobs?.['x-silo-scope'], 'workspace:read', 'the route the credential called, with its scope');
     const codes = await dev.evaluate(async () => (await (await fetch('/api/v1/error-codes.json')).json()) as { codes: { code: string }[] });
     assert.ok(codes.codes.some((c) => c.code === 'developer.browser_only'));
+
+    // The SDKs, made by this Silo from the same specification (ENG-728).
+    const sdks = dev.locator('section').filter({ has: dev.getByRole('heading', { name: 'SDKs' }) });
+    for (const [name, language] of [['TypeScript and JavaScript', 'typescript'], ['Python', 'python'], ['Go', 'go'], ['Rust', 'rust']] as const) {
+      assert.equal(await sdks.getByRole('link', { name }).getAttribute('href'), `/api/v1/sdks/${language}`);
+    }
+    const download = await dev.evaluate(async () => {
+      const res = await fetch('/api/v1/sdks/python');
+      return { status: res.status, type: res.headers.get('content-type'), name: res.headers.get('content-disposition'), size: (await res.arrayBuffer()).byteLength };
+    });
+    assert.deepEqual([download.status, download.type], [200, 'application/gzip']);
+    assert.match(download.name ?? '', /filename="silo-sdk-python-1\.0\.0\.tar\.gz"/);
+    assert.ok(download.size > 10_000, `an archive of ${download.size} bytes`);
+    await sdks.scrollIntoViewIfNeeded();
+    await shot(dev, 'developer-sdks');
     assert.deepEqual(problems, []);
   });
 

@@ -64,10 +64,16 @@ interface Found {
   message: string | undefined;
 }
 
+/**
+ * Every server source file. The SDKs' runtimes (services/gateway/sdkRuntime) are left out: they run in a customer's
+ * program, and the codes they raise (sdk.timeout when an attempt takes too long, sdk.unreachable when Silo cannot be
+ * reached) never come from Silo.
+ */
 function files(dir: string): string[] {
   return readdirSync(dir).flatMap((name) => {
     const full = path.join(dir, name);
-    return statSync(full).isDirectory() ? files(full) : full.endsWith('.ts') && !full.endsWith('.generated.ts') ? [full] : [];
+    if (statSync(full).isDirectory()) return name === 'sdkRuntime' ? [] : files(full);
+    return full.endsWith('.ts') && !full.endsWith('.generated.ts') ? [full] : [];
   });
 }
 

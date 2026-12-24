@@ -881,6 +881,105 @@ Tommy decides:
   A test is delivered signed with that secret. One the endpoint refuses says it answered 500, and its attempt is
   shown. `tests/connect.test.ts` makes one with a filter.
 
+### DM7, 24 December 2026 (ENG-728)
+
+Built as 2.9 says. Three choices 2.9 leaves open are in `decisionsNeeded.md`. Each is built as recommended until Tommy
+decides:
+- D-39, how the Rust SDK's reqwest transport gets tested: a small SDK toolchain image with the crates vendored;
+- D-40, whether Rust calls block or are async: blocking;
+- D-41, the names to publish under: `silo-sdk` on npm, PyPI and crates.io, and the Go module `silohq.io/sdk/silo`.
+  Nothing is published.
+
+**What a person sees**
+- **Account › Developer, SDKs:** TypeScript and JavaScript, Python, Go and Rust, each a download with what it needs.
+  The cell makes each one from its own specification, so each has every route the Reference lists. The page says to
+  download again after Silo is updated.
+- **`GET /api/v1/sdks/<language>`:** `typescript`, `python`, `go` or `rust`, a `.tar.gz` of the SDK's files under
+  `silo-sdk-<language>-1.0.0/`. Like the OpenAPI document, it needs no session, is readable from any origin, is
+  limited per address, is built once on first asking and carries an ETag. The OpenAPI document lists it as
+  `downloadSdk`.
+
+**What each SDK offers**
+- **Every operation:** 1,043 routes, plus the OpenAPI document and the error codes. Each takes its path and query
+  parameters as one typed value and its body after.
+  - TypeScript `silo.getWebhook({ webhookId })`;
+  - Python `silo.get_webhook(webhook_id)`, query parameters by keyword;
+  - Go `client.GetWebhook(ctx, silo.GetWebhookParams{WebhookId: id})`;
+  - Rust `client.get_webhook(&GetWebhookParams { webhook_id })`.
+- **Types:** one for each body, response and parameter set, and one for each object inside them. The same object is
+  kept once under its shortest name: 4,125 types, against 9,200 without merging.
+  TypeScript and Python have real unions. Go and Rust give a field that may hold several shapes as `any` or a
+  `serde_json::Value`, with each shape's type generated to read it into.
+- **Sign-in:**
+  - a developer credential's or an API client's id and secret, as OAuth client credentials;
+  - a person's sign-in in their browser with PKCE, the redirect to a loopback port on their machine;
+  - device sign-in, the code shown however the tool chooses;
+  - a token already held.
+- **Tokens:** a person's access token is refreshed a minute before it ends. The refresh token that replaces it is
+  handed to `onTokens` to keep. One refresh runs at a time, since a refresh token used twice ends the sign-in.
+- **Retries:** a request refused for load (429, 503) and said to be retryable is sent again after `Retry-After`, up to
+  three times. A wait longer than a minute ends the retries. A request that never reached Silo is sent again only if
+  it reads, or carries an Idempotency-Key.
+- **Idempotency:** a route that takes an Idempotency-Key is given one, or the caller's, and it is kept across that
+  call's retries.
+- **Paging:** each of the 16 routes that page has a second method (`…Pages`, `…_pages`) that gives each page in turn.
+  Routes page in two ways, both found from the document: `next` is an object of the query that asks for the next page,
+  or a value for the first of `cursor`, `after`, `from` or `offset`.
+- **Errors:** a refusal is the SDK's error with Silo's code, category, HTTP status, message, details, retryability and
+  correlation id. Every fixed code and each category's status are in the SDK.
+- **MCP:** `mcp(message)` sends one MCP message to Silo's MCP server, signed in as the client is.
+
+**The four SDKs**
+- **TypeScript** (`silo.ts` and `silo.js`): one file on fetch with no dependencies, for Node 20 or later, Deno, Bun or a
+  browser. Signing in with a browser needs Node, for its loopback redirect. `silo.js` is `silo.ts` with its types
+  stripped by Node.
+- **Python** (`silo/`, `pyproject.toml`): the standard library only, Python 3.9 or later. Bodies and responses are
+  TypedDicts, so a response is a dict that may gain fields. Credentials and tokens are dataclasses.
+- **Go** (`silohq.io/sdk/silo`): the standard library only, Go 1.23 or later, gofmt-clean. Methods take a context and
+  call options, and paging ranges over `iter.Seq2`. Silo's CLI (DM8) is built on it.
+- **Rust** (`silo-sdk`, imported as `silo`): blocking calls over a `Transport`. reqwest's blocking client with rustls is
+  the default feature, or a transport of the caller's own. Base64, SHA-256 and the encodings are written on std, so the
+  crate needs only serde and serde_json beyond reqwest. A type that holds itself is boxed where the cycle closes.
+
+**How it is made**
+- **One model** (`services/gateway/sdkModel.service.ts`): it reads the OpenAPI document once into operations and named
+  types. Each language's emitter writes from that model: `sdkTypescript`, `sdkPython`, `sdkGo` and `sdkRust`.
+- **The hand-written runtimes** are real source files: `services/gateway/sdkRuntime/typescript.runtime.ts`,
+  `python.runtime.py`, `go.runtime.go`, and `rust.runtime.rs` with `rust.transport.rs`. The TypeScript one is checked
+  by the server's own strict typecheck. Each emitter puts its runtime first, with the cell's address and the SDK's
+  version.
+- **Offline:** the cell needs nothing else to make them, so an air-gapped cell serves its own.
+- **The D425 `silo.ts`** (typed to the organisation's model, served at `/api/v1/developer/typescript-sdk`) is now a layer
+  over the TypeScript SDK's runtime, which it carries at the top of the file.
+  - **Sign-in:** it signs in as the SDK does, an API client's id and secret now going to the token endpoint as client
+    credentials, and renews and retries as the SDK does.
+  - **What did not change:** its methods, its MCP bridge and the way it is made.
+
+**Tests**
+- Server, `tests/services/sdks.test.ts` (6 tests). Each SDK is downloaded from a test cell's gateway, built with its own
+  toolchain and run through one scenario against the cell. The test plays the person on the consent and device pages.
+  - **The scenario:**
+    - sign in with a developer credential;
+    - read the webhook catalogue;
+    - open a model branch twice under one Idempotency-Key and get one branch;
+    - a refusal by its code (`webhook.not_found`, 404);
+    - page through request history a request at a time;
+    - a request refused with 429 by a stand-in Silo and sent again after `Retry-After` under the same key;
+    - a person's refresh token used and replaced;
+    - device sign-in with Silo's CLI client;
+    - sign-in in a browser with PKCE.
+  - **TypeScript:** strict tsc (`exactOptionalPropertyTypes`, `noUncheckedIndexedAccess`), then the scenario in Node;
+    `silo.js` answers too.
+  - **Python:** byte-compiled and run under Python 3.9.
+  - **Go:** `go vet`, then built and run.
+  - **Rust** (D-39): compiled in the compute toolchain image with its serde for wasm32-wasip1, every warning an error,
+    then run in Node's WASI with the test lending it HTTP through the SDK's Transport trait. Instead of the loopback
+    listener, its PKCE step uses `start_authorisation` and `finish_authorisation`, the redirect handed back.
+  - **The model:** every published route is an operation, paging is found, and it comes out the same each time. The
+    archives are served with ETags and a 404 for a language Silo has no SDK for.
+- Server, `tests/services/mcp.test.ts`: the D425 file typechecks and works on top of the runtime.
+- Web, `tests/developer.test.ts`: the SDKs section links each download, and the Python archive is served.
+
 ## 5. The brief (Tommy, 23 December 2026)
 
 "Admin can grant developer permissions to users. Every single feature must be accessible via API."
