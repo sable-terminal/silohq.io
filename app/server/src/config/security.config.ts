@@ -34,6 +34,9 @@ const schema = z.object({
   breachListDir: z.string().min(1).optional(),
   loginAttemptsPerAddress: zPositiveInt(10_000).default(30),
   loginAttemptsPerEmail: zPositiveInt(1_000).default(10),
+  // Sessions one developer credential or API client may be given in the window (ENG-742): its failures are guarded
+  // as a login's are; its successes, routine for CI and scripts, only by this ceiling.
+  sessionsPerCredential: zPositiveInt(100_000).default(600),
   mfaAttemptsPerSession: zPositiveInt(1_000).default(10),
   resetRequestsPerEmail: zPositiveInt(100).default(5),
   // Keys the hashes of IP addresses and user agents in sessions and audit rows, so they
@@ -58,6 +61,7 @@ export interface SecurityConfig {
     windowSeconds: number;
     loginAttemptsPerAddress: number;
     loginAttemptsPerEmail: number;
+    sessionsPerCredential: number;
     mfaAttemptsPerSession: number;
     resetRequestsPerEmail: number;
   };
@@ -81,6 +85,7 @@ export function loadSecurityConfig(env: Env, problems: string[]): SecurityConfig
     breachListDir: read(env, 'BREACH_LIST_DIR'),
     loginAttemptsPerAddress: read(env, 'LOGIN_ATTEMPTS_PER_ADDRESS'),
     loginAttemptsPerEmail: read(env, 'LOGIN_ATTEMPTS_PER_EMAIL'),
+    sessionsPerCredential: read(env, 'SESSIONS_PER_CREDENTIAL'),
     mfaAttemptsPerSession: read(env, 'MFA_ATTEMPTS_PER_SESSION'),
     resetRequestsPerEmail: read(env, 'RESET_REQUESTS_PER_EMAIL'),
     identifierHashKey: readSecret(env, 'IDENTIFIER_HASH_KEY', problems),
@@ -117,6 +122,7 @@ export function loadSecurityConfig(env: Env, problems: string[]): SecurityConfig
       windowSeconds: 600,
       loginAttemptsPerAddress: parsed.loginAttemptsPerAddress,
       loginAttemptsPerEmail: parsed.loginAttemptsPerEmail,
+      sessionsPerCredential: parsed.sessionsPerCredential,
       mfaAttemptsPerSession: parsed.mfaAttemptsPerSession,
       resetRequestsPerEmail: parsed.resetRequestsPerEmail,
     },

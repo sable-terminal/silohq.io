@@ -45,7 +45,7 @@ import { hashToken, issueToken, parseSessionToken } from '../../utils/token.util
 import { recordAuthEvent } from './authEvents.service.ts';
 import { issueClientSession } from './clientSessions.service.ts';
 import type { AuthDeps } from './deps.service.ts';
-import { demand, holds, issueDeveloperSession } from './developerCredentials.service.ts';
+import { demand, holds, issueDeveloperSession, requireTerms } from './developerCredentials.service.ts';
 import {
   kindOfGrant, kindRefusal, narrowScopes, noScopesLeft, requireAddress, requireGrantCurrent, requireKind, requireScopesAllowed, rulesIn,
 } from './developerPolicy.service.ts';
@@ -679,7 +679,7 @@ const memberOnly = (ctx: HandlerContext): string => {
 };
 
 export async function createApplication(deps: AuthDeps, ctx: HandlerContext, input: {
-  name: string; kind: 'confidential' | 'public'; redirectUris: string[]; scopes: DeveloperScope[];
+  name: string; kind: 'confidential' | 'public'; redirectUris: string[]; scopes: DeveloperScope[]; acceptTerms?: true | undefined;
 }): Promise<{ application: OAuthApplicationView; secret: string | null }> {
   const membershipId = await demand(deps, ctx, 'developer.use');
   const redirectUris = [...new Set(input.redirectUris)];
@@ -691,6 +691,7 @@ export async function createApplication(deps: AuthDeps, ctx: HandlerContext, inp
   }
   const secret = input.kind === 'confidential' ? issueToken('oauth_app_secret') : undefined;
   return inTransaction(deps.databases.pool('control'), ctx.request, async (db) => {
+    await requireTerms(db, ctx, membershipId, input.acceptTerms);
     requireScopesAllowed(input.scopes, await rulesIn(db, ctx.request.organisationId!), 'application');
     const row = await oauthApplicationRepo.insert(db, {
       id: uuidv7(), organisationId: ctx.request.organisationId!, membershipId, name: input.name, kind: input.kind,

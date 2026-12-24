@@ -6,6 +6,7 @@ import { DeveloperCredentials } from './account/developer.view.tsx';
 import { DeveloperUsage } from './account/developerUsage.view.tsx';
 import { ApiExplorer } from './account/apiExplorer.view.tsx';
 import { CodeExamples } from './account/codeExamples.view.tsx';
+import { DeveloperDocs } from './account/developerDocs.view.tsx';
 import { DeveloperModeSettings } from './settings/developerMode.view.tsx';
 import { YourModel } from './account/model.view.tsx';
 import { Devices } from './account/devices.view.tsx';
@@ -101,6 +102,7 @@ export const VIEWS: Readonly<Record<string, ComponentType>> = {
   '/account/developer-usage/': DeveloperUsage,
   '/account/api-explorer/': ApiExplorer,
   '/account/code-examples/': CodeExamples,
+  '/account/developer-docs/': DeveloperDocs,
   '/account/model/': YourModel,
   '/account/organisations/': Organisations,
   '/ask/threads/': Threads,

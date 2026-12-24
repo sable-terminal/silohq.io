@@ -61,7 +61,7 @@ async function call(token: string, method: string, path: string, body?: unknown)
 }
 
 const made = (who: Signed, scopes: string[], extra: { ipAllow?: string[] } = {}) =>
-  r.gateway.call(createDeveloperCredential, { body: { name: 'Nightly export', scopes: scopes as never, expiresAt: inAWeek(), ...extra } }, r.cell.as(who));
+  r.gateway.call(createDeveloperCredential, { body: { acceptTerms: true, name: 'Nightly export', scopes: scopes as never, expiresAt: inAWeek(), ...extra } }, r.cell.as(who));
 
 async function tokenFor(who: Signed, scopes: string[] = ['model:read', 'workspace:read', 'admin:read']) {
   const { credential, secret } = await made(who, scopes);
@@ -335,7 +335,7 @@ describe('Developer Mode\'s controls (ENG-725)', () => {
   test('a credential lasts no longer than allowed, and one overdue for rotation stops until it is rotated', async () => {
     await setPolicy({ lifetime: { maxCredentialDays: 30, maxGrantDays: 365, rotationDays: 7 } });
     await refused(r.gateway.call(createDeveloperCredential, {
-      body: { name: 'Too long', scopes: ['model:read'] as never, expiresAt: new Date(Date.now() + 60 * 86_400_000).toISOString() },
+      body: { acceptTerms: true, name: 'Too long', scopes: ['model:read'] as never, expiresAt: new Date(Date.now() + 60 * 86_400_000).toISOString() },
     }, r.cell.as(developer)), 'auth.developer_credential_expiry');
     const { id, secret, token } = await tokenFor(developer);
     const listed = await call(token, 'GET', '/developer/credentials');

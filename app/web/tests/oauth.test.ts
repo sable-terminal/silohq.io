@@ -95,6 +95,8 @@ describe('Developer Mode OAuth in a browser (ENG-723)', { skip }, () => {
     const dialog = dev.getByRole('dialog', { name: 'Register an application' });
     await dialog.getByLabel('Name').fill('Planning board');
     await dialog.getByLabel('Where it sends people back').fill(CALLBACK);
+    // A person's first application asks for Developer Mode's terms (ENG-731).
+    await dialog.getByLabel('I accept Developer Mode\'s terms').check();
     await shot(dev, 'oauth-register');
     await dialog.getByRole('button', { name: 'Register it' }).click();
     const shown = dev.getByRole('dialog', { name: 'Planning board: how it signs people in' });

@@ -73,7 +73,7 @@ async function consent(who: Signed, req: AuthorisationRequest, scopes?: string[]
 
 async function confidentialApp(scopes: string[] = ['model:read', 'workspace:read']) {
   return r.gateway.call(createOAuthApplication, {
-    body: { name: 'Planning board', kind: 'confidential', redirectUris: [REDIRECT, 'http://127.0.0.1/cb'], scopes: scopes as never },
+    body: { acceptTerms: true, name: 'Planning board', kind: 'confidential', redirectUris: [REDIRECT, 'http://127.0.0.1/cb'], scopes: scopes as never },
   }, r.cell.as(developer));
 }
 
@@ -135,10 +135,10 @@ describe('Developer Mode: OAuth 2.0 (ENG-723)', () => {
 
   test('a registered application\'s redirects must be https, loopback or its own scheme', async () => {
     await assert.rejects(r.gateway.call(createOAuthApplication, {
-      body: { name: 'Leaky', kind: 'public', redirectUris: ['http://tool.example.com/cb'], scopes: ['model:read'] },
+      body: { acceptTerms: true, name: 'Leaky', kind: 'public', redirectUris: ['http://tool.example.com/cb'], scopes: ['model:read'] },
     }, r.cell.as(developer)), { code: 'oauth.redirect_not_allowed' });
     await assert.rejects(r.gateway.call(createOAuthApplication, {
-      body: { name: 'No role', kind: 'public', redirectUris: [REDIRECT], scopes: ['model:read'] },
+      body: { acceptTerms: true, name: 'No role', kind: 'public', redirectUris: [REDIRECT], scopes: ['model:read'] },
     }, r.cell.as(plain)), { code: 'auth.not_permitted' });
   });
 
@@ -313,7 +313,7 @@ describe('Developer Mode: OAuth 2.0 (ENG-723)', () => {
 
   test('client credentials: a person\'s developer credential, narrowed by scope; a wrong secret is invalid_client', async () => {
     const { credential, secret } = await r.gateway.call(createDeveloperCredential, {
-      body: { name: 'CI', scopes: ['model:read', 'workspace:read'], expiresAt: new Date(Date.now() + 86_400_000).toISOString() },
+      body: { acceptTerms: true, name: 'CI', scopes: ['model:read', 'workspace:read'], expiresAt: new Date(Date.now() + 86_400_000).toISOString() },
     }, r.cell.as(developer));
     const issued = await form('/api/v1/oauth/token', { grant_type: 'client_credentials', scope: 'model:read' }, { id: credential.id, secret });
     assert.equal(issued.status, 200, JSON.stringify(issued.body));

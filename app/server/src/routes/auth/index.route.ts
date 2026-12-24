@@ -14,7 +14,7 @@ import { seatsController } from '../../controllers/auth/seats.controller.ts';
 import { acceptInvitation, createInvitation, listInvitations, resendInvitation, revokeInvitation } from '../../contracts/auth/invitation.contract.ts';
 import { issueClientSession, resolveClientSession } from '../../contracts/auth/clientSession.contract.ts';
 import {
-  createDeveloperCredential, describeIdentity, issueDeveloperSession, listDeveloperCredentials, recordDeveloperRequests, resolveBearerSession,
+  createDeveloperCredential, describeIdentity, issueDeveloperSession, readDeveloperTerms, listDeveloperCredentials, recordDeveloperRequests, resolveBearerSession,
   revokeDeveloperCredential, rotateDeveloperCredential, updateDeveloperCredential,
 } from '../../contracts/auth/developerCredential.contract.ts';
 import { readDeveloperPolicy, updateDeveloperPolicy } from '../../contracts/auth/developerPolicy.contract.ts';
@@ -202,7 +202,7 @@ export function createAuthService(options: AuthOptions = {}): ServiceDefinition 
           route(updateDeveloperCredential, developer.updateDeveloperCredential),
           route(readDeveloperPolicy, developer.readDeveloperPolicy), route(updateDeveloperPolicy, developer.updateDeveloperPolicy),
           route(issueDeveloperSession, developer.issueDeveloperSession), route(resolveBearerSession, developer.resolveBearerSession),
-          route(describeIdentity, developer.describeIdentity),
+          route(describeIdentity, developer.describeIdentity), route(readDeveloperTerms, developer.readDeveloperTerms),
           route(recordDeveloperRequests, developer.recordDeveloperRequests),
           // Developer Mode's usage and request history (ENG-726).
           route(listDeveloperRequests, developer.listDeveloperRequests), route(readDeveloperUsage, developer.readDeveloperUsage),

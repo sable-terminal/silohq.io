@@ -51,7 +51,7 @@ async function call(token: string, method: string, path: string): Promise<{ stat
 
 async function tokenFor(who: Signed, name: string, scopes: string[]) {
   const { credential, secret } = await r.gateway.call(createDeveloperCredential, {
-    body: { name, scopes: scopes as never, expiresAt: inAWeek() },
+    body: { acceptTerms: true, name, scopes: scopes as never, expiresAt: inAWeek() },
   }, r.cell.as(who));
   const issued = await exchange(credential.id, secret);
   assert.equal(issued.status, 201, JSON.stringify(issued.body));
@@ -264,7 +264,7 @@ describe('Developer Mode\'s usage and request history (ENG-726)', () => {
 
   test('a credential that keeps none of its scopes says so, not that its kind is turned off', async () => {
     const { credential, secret } = await r.gateway.call(createDeveloperCredential, {
-      body: { name: 'Reports', scopes: ['query:read'] as never, expiresAt: inAWeek() },
+      body: { acceptTerms: true, name: 'Reports', scopes: ['query:read'] as never, expiresAt: inAWeek() },
     }, r.cell.as(developer));
     await setPolicy({ scopes: { ...DEFAULTS.scopes, credential: ['model:read'] as never } });
     try {

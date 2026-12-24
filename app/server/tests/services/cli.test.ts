@@ -119,7 +119,7 @@ before(async () => {
     await r.gateway.call(grantConnection, { body: { connectionId, grantee: { kind: 'membership', id: developer.membershipId }, access: 'read' } as never }, r.cell.as(r.root));
   }
   const made = await r.gateway.call(createDeveloperCredential, {
-    body: { name: 'CI', scopes: ['actions:read', 'model:read', 'query:read', 'connections:read', 'admin:read', 'workspace:read'] as never, expiresAt: new Date(Date.now() + 7 * 86_400_000).toISOString() },
+    body: { acceptTerms: true, name: 'CI', scopes: ['actions:read', 'model:read', 'query:read', 'connections:read', 'admin:read', 'workspace:read'] as never, expiresAt: new Date(Date.now() + 7 * 86_400_000).toISOString() },
   }, r.cell.as(developer));
   credential = { id: made.credential.id, secret: made.secret };
 

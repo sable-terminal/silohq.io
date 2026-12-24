@@ -3,7 +3,7 @@
 // services/auth/developerUsage.
 
 import type {
-  createDeveloperCredential, describeIdentity, issueDeveloperSession, listDeveloperCredentials, recordDeveloperRequests, resolveBearerSession,
+  createDeveloperCredential, describeIdentity, issueDeveloperSession, readDeveloperTerms, listDeveloperCredentials, recordDeveloperRequests, resolveBearerSession,
   revokeDeveloperCredential, rotateDeveloperCredential, updateDeveloperCredential,
 } from '../../contracts/auth/developerCredential.contract.ts';
 import type { readDeveloperPolicy, updateDeveloperPolicy } from '../../contracts/auth/developerPolicy.contract.ts';
@@ -25,6 +25,7 @@ export function developerController(deps: AuthDeps): {
   issueDeveloperSession: RouteHandlers<typeof issueDeveloperSession>;
   resolveBearerSession: RouteHandlers<typeof resolveBearerSession>;
   describeIdentity: RouteHandlers<typeof describeIdentity>;
+  readDeveloperTerms: RouteHandlers<typeof readDeveloperTerms>;
   recordDeveloperRequests: RouteHandlers<typeof recordDeveloperRequests>;
   listDeveloperRequests: RouteHandlers<typeof listDeveloperRequests>;
   readDeveloperUsage: RouteHandlers<typeof readDeveloperUsage>;
@@ -40,6 +41,7 @@ export function developerController(deps: AuthDeps): {
     issueDeveloperSession: { handle: (input, ctx) => developer.issueDeveloperSession(deps, input.body, ctx.correlationId) },
     resolveBearerSession: { handle: (input) => developer.resolveBearer(deps, input.body.accessToken, input.body.writes === true) },
     describeIdentity: { handle: (_input, ctx) => developer.describeIdentity(deps, ctx) },
+    readDeveloperTerms: { handle: (_input, ctx) => developer.readTerms(deps, ctx) },
     recordDeveloperRequests: {
       async handle(input) {
         await developer.recordRequests(deps, input.body.requests);

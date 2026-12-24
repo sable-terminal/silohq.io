@@ -1951,6 +1951,24 @@ grant update (name, secret_hash, scopes, expires_at, ip_allow, rotated_at, last_
 -- silo_app reads them only to move an organisation to another cell (spec 6.4): the secret is a hash, so it works there too.
 grant select on iam.developer_credentials to silo_app, silo_report;
 
+-- Developer Mode's terms (ENG-731, design 2.13): for the organisation's own use, not for building products or services
+-- for others on Silo, or for resale, redistribution or white-labelling. A person accepts them, once for each version,
+-- before their first credential or application. Never changed or removed while the membership is kept.
+create table iam.developer_terms_acceptances (
+  organisation_id uuid not null references iam.organisations (id),
+  membership_id   uuid not null,
+  terms_version   text not null check (terms_version ~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}$'),
+  accepted_at     timestamptz not null default now(),
+  primary key (organisation_id, membership_id, terms_version),
+  foreign key (organisation_id, membership_id) references iam.memberships (organisation_id, id)
+);
+comment on table iam.developer_terms_acceptances is
+  'Each person''s acceptance of a version of Developer Mode''s terms (ENG-731), made before their first credential or application.';
+select platform.enable_tenant_rls('iam.developer_terms_acceptances');
+select platform.make_append_only('iam.developer_terms_acceptances', true);
+grant select, insert on iam.developer_terms_acceptances to silo_auth;
+grant select on iam.developer_terms_acceptances to silo_app, silo_report;
+
 -- Developer Mode's OAuth 2.0 (ENG-723). An application one of the organisation's developers registered for an internal
 -- tool: where it may send a person back (https; a loopback address, any port, for a program on the person's own
 -- computer; or a private-use scheme such as com.example.tool:/callback for a native app), the scopes it may ask for,

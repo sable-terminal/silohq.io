@@ -19,15 +19,15 @@
 //   every request its scopes are narrowed to what the policy allows now, and the gateway is given the limits to hold.
 
 import {
-  DEVELOPER_CREDENTIAL_MAX_DAYS, DEVELOPER_SESSION_MINUTES, type BearerSessionView, type DeveloperCredentialView, type DeveloperRefusal,
+  DEVELOPER_CREDENTIAL_MAX_DAYS, DEVELOPER_SESSION_MINUTES, DEVELOPER_TERMS, DEVELOPER_TERMS_VERSION, type BearerSessionView, type DeveloperCredentialView, type DeveloperRefusal,
   type DeveloperRequest, type DeveloperScope,
 } from '../../contracts/auth/developerCredential.contract.ts';
 import { authorise } from '../../contracts/policy/decision.contract.ts';
 import type { HandlerContext } from '../../infra/http.infra.ts';
-import { inTransaction } from '../../infra/postgres.infra.ts';
+import { inTransaction, type Queryable } from '../../infra/postgres.infra.ts';
 import type { DeveloperCredential } from '../../models/iam/developerCredential.model.ts';
 import {
-  developerCredentialRepo, developerRequestRepo, membershipRepo, oauthGrantRepo, organisationRepo, sessionRepo, userRepo,
+  developerCredentialRepo, developerRequestRepo, developerTermsAcceptanceRepo, membershipRepo, oauthGrantRepo, organisationRepo, sessionRepo, userRepo,
 } from '../../repos/iam/index.repo.ts';
 import { constantTimeEqual } from '../../utils/crypto.util.ts';
 import { AppError, isAppError } from '../../utils/errors.util.ts';
@@ -85,8 +85,37 @@ function viewOf(row: DeveloperCredential, ownerName: string, rules: DeveloperRul
   };
 }
 
+/**
+ * Developer Mode's terms (ENG-731): a person accepts them once for each version, before their first credential or
+ * application. Without an acceptance on record, making one is refused unless it carries acceptTerms; with it, the
+ * acceptance is recorded and audited in the same transaction.
+ */
+export async function requireTerms(db: Queryable, ctx: HandlerContext, membershipId: string, accept: boolean | undefined): Promise<void> {
+  const organisationId = ctx.request.organisationId!;
+  const key = { organisationId, membershipId, termsVersion: DEVELOPER_TERMS_VERSION };
+  if (await developerTermsAcceptanceRepo.findByKey(db, key) !== undefined) return;
+  if (accept !== true) {
+    throw new AppError('validation', 'accept Developer Mode\'s terms first: it is for your organisation\'s own use, not for building products or services for others on Silo', {
+      code: 'auth.developer_terms_required', details: { version: DEVELOPER_TERMS_VERSION },
+    });
+  }
+  await developerTermsAcceptanceRepo.acceptOnce(db, key);
+  await recordAuthEvent(db, {
+    organisationId, correlationId: ctx.correlationId, event: 'developer_terms_accepted', membershipId, detail: { terms_version: DEVELOPER_TERMS_VERSION },
+  });
+}
+
+/** The terms, their version, and when the caller accepted them (or null). */
+export async function readTerms(deps: AuthDeps, ctx: HandlerContext): Promise<{ version: string; terms: string[]; acceptedAt: string | null }> {
+  if (ctx.request.membershipId === undefined) throw new AppError('forbidden', 'sign in as a member', { code: 'auth.not_permitted' });
+  const held = await inTransaction(deps.databases.pool('control'), ctx.request, (db) => developerTermsAcceptanceRepo.findByKey(db, {
+    organisationId: ctx.request.organisationId!, membershipId: ctx.request.membershipId!, termsVersion: DEVELOPER_TERMS_VERSION,
+  }), { readOnly: true });
+  return { version: DEVELOPER_TERMS_VERSION, terms: [...DEVELOPER_TERMS], acceptedAt: held?.acceptedAt ?? null };
+}
+
 export async function createCredential(deps: AuthDeps, ctx: HandlerContext, input: {
-  name: string; scopes: DeveloperScope[]; expiresAt: string; ipAllow?: string[] | undefined;
+  name: string; scopes: DeveloperScope[]; expiresAt: string; ipAllow?: string[] | undefined; acceptTerms?: true | undefined;
 }): Promise<{ credential: DeveloperCredentialView; secret: string }> {
   const membershipId = await demand(deps, ctx, 'developer.use');
   const organisationId = ctx.request.organisationId!;
@@ -98,6 +127,7 @@ export async function createCredential(deps: AuthDeps, ctx: HandlerContext, inpu
   }
   const { token, hash } = issueToken('developer_secret');
   return inTransaction(deps.databases.pool('control'), ctx.request, async (db) => {
+    await requireTerms(db, ctx, membershipId, input.acceptTerms);
     const rules = await rulesIn(db, organisationId);
     requireScopesAllowed(input.scopes, rules, 'credential');
     const maxDays = Math.min(DEVELOPER_CREDENTIAL_MAX_DAYS, rules.lifetime.maxCredentialDays);
@@ -220,8 +250,10 @@ export async function issueDeveloperSession(deps: AuthDeps, input: {
   const ipHash = deps.guard.addressHash(input.client?.address);
   const userAgentHash = deps.guard.userAgentHash(input.client?.userAgent);
   const window = security.rateLimits.windowSeconds;
-  if (ipHash) await deps.guard.limit('developer_session_address', ipHash, security.rateLimits.loginAttemptsPerAddress, window);
-  await deps.guard.limit('developer_session', input.clientId, security.rateLimits.loginAttemptsPerEmail, window);
+  // Failed exchanges are guarded as a login's are; a successful one, routine for CI and scripts, counts only against the
+  // credential's ceiling below (ENG-742).
+  if (ipHash) await deps.guard.refuseIfOver('developer_session_address', ipHash, security.rateLimits.loginAttemptsPerAddress, window);
+  await deps.guard.refuseIfOver('developer_session', input.clientId, security.rateLimits.loginAttemptsPerEmail, window);
 
   const control = deps.databases.pool('control');
   const now = Date.now();
@@ -235,6 +267,8 @@ export async function issueDeveloperSession(deps: AuthDeps, input: {
   const matches = credential !== undefined && constantTimeEqual(credential.secretHash, hashToken(input.clientSecret));
   if (!organisation || organisation.status !== 'active' || !credential || !matches || statusOf(credential, now) !== 'active'
     || !membership || !active) {
+    if (ipHash) await deps.guard.countFailure('developer_session_address', ipHash, window);
+    await deps.guard.countFailure('developer_session', input.clientId, window);
     throw refused();
   }
   // The organisation's controls (ENG-725), told only to the credential's holder: the secret was right.
@@ -247,6 +281,7 @@ export async function issueDeveloperSession(deps: AuthDeps, input: {
   const scopes = narrowScopes(input.scopes === undefined ? credential.scopes : input.scopes, rules, 'credential');
   if (scopes.length === 0) throw noScopesLeft('credential');
   const expiresAt = new Date(Math.min(now + DEVELOPER_SESSION_MINUTES * 60_000, Date.parse(credential.expiresAt))).toISOString();
+  await deps.guard.limit('developer_session_issued', credential.id, security.rateLimits.sessionsPerCredential, window);
   const issued = await inTransaction(control, { organisationId: input.organisationId }, async (db) => {
     const session = await deps.sessions.issueDeveloper(db, {
       organisationId: input.organisationId, userId: membership.userId, membershipId: membership.id, credentialId: credential.id,

@@ -194,6 +194,7 @@ export const ERROR_CODES: readonly ErrorCodeReference[] = [
   { code: 'auth.developer_credential_invalid', categories: ['unauthenticated'], message: 'the credential id or secret is not right, or the credential is revoked or expired' },
   { code: 'auth.developer_credential_not_active', categories: ['conflict'], message: 'this credential is <statusOf>: make a new one' },
   { code: 'auth.developer_credential_not_found', categories: ['not_found'], message: 'no such developer credential' },
+  { code: 'auth.developer_terms_required', categories: ['validation'], message: 'accept Developer Mode\'s terms first: it is for your organisation\'s own use, not for building products or services for others on Silo' },
   { code: 'auth.developer_usage_whose', categories: ['validation'], message: 'another person\'s usage is read with every=true' },
   { code: 'auth.grant_refused', categories: ['forbidden'], message: 'that role cannot be given there: <refusal>' },
   { code: 'auth.invitation_invalid', categories: ['unauthenticated'], message: 'this invitation is not valid; ask for a new one' },

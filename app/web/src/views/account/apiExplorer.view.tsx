@@ -191,7 +191,7 @@ export function ApiExplorer() {
   return (
     <Page title="API explorer" width="full"
       description="Every operation you can call from code, from this Silo's own specification. Find one, try it as yourself, then copy code that does the same."
-      actions={<><LinkButton href="/account/code-examples/" icon="code">Code examples</LinkButton><LinkButton href="/account/developer/" icon="key">Credentials, SDKs and CLI</LinkButton></>}>
+      actions={<><LinkButton href="/account/developer-docs/" icon="help">Docs</LinkButton><LinkButton href="/account/code-examples/" icon="code">Code examples</LinkButton><LinkButton href="/account/developer/" icon="key">Credentials, SDKs and CLI</LinkButton></>}>
       {failed !== undefined ? <ErrorMessage error={failed} onRetry={() => setAttempt((n) => n + 1)} /> : null}
       {spec === undefined && failed === undefined ? <Loading label="Reading the specification" /> : null}
       {spec !== undefined ? (

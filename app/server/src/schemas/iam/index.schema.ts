@@ -6,6 +6,7 @@ export * from './credentialUnwrap.schema.ts';
 export * from './developerCredential.schema.ts';
 export * from './developerPolicy.schema.ts';
 export * from './developerRequest.schema.ts';
+export * from './developerTermsAcceptance.schema.ts';
 export * from './directoryRegistration.schema.ts';
 export * from './fieldPolicy.schema.ts';
 export * from './identityProvider.schema.ts';

@@ -17,7 +17,7 @@
 import { z } from 'zod';
 import { defineContract } from '../endpoint.contract.ts';
 import { client } from './session.contract.ts';
-import { developerScope, developerScopes } from './developerCredential.contract.ts';
+import { acceptTerms, developerScope, developerScopes } from './developerCredential.contract.ts';
 
 /** How long an authorisation code lasts: the tool redeems it at once. */
 export const OAUTH_CODE_SECONDS = 120;
@@ -78,6 +78,8 @@ export const createOAuthApplication = defineContract({
     redirectUris: z.array(redirectUri).min(1).max(10),
     /** The most it may ask for; a person may allow less. */
     scopes: developerScopes,
+    /** The terms accepted (ENG-731): needed until the person has accepted this version. */
+    acceptTerms,
   }),
   response: z.object({ application: oauthApplicationView, secret: z.string().regex(OAUTH_APP_SECRET).nullable() }),
   status: 201,

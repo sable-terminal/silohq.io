@@ -13,7 +13,7 @@
 
 import { z } from 'zod';
 import {
-  createDeveloperCredential as create, describeIdentity as describe, developerScope, issueDeveloperSession as issue, listDeveloperCredentials as list,
+  createDeveloperCredential as create, describeIdentity as describe, developerScope, readDeveloperTerms as readTerms, issueDeveloperSession as issue, listDeveloperCredentials as list,
   revokeDeveloperCredential as revoke, rotateDeveloperCredential as rotate, updateDeveloperCredential as update,
 } from '../auth/developerCredential.contract.ts';
 import { readDeveloperPolicy as readPolicy, updateDeveloperPolicy as updatePolicy } from '../auth/developerPolicy.contract.ts';
@@ -288,8 +288,17 @@ export const readDeveloperIdentity = definePublicRoute({
   },
 });
 
+/** Developer Mode's terms (ENG-731), and when the caller accepted them: the page asks for acceptance before a first credential. */
+export const readDeveloperTerms = definePublicRoute({
+  name: 'readDeveloperTerms', method: 'GET', path: '/developer/terms', session: 'complete', ownRecords: true,
+  response: readTerms.response,
+  forwards: readTerms,
+  call: () => ({}),
+  reply: (output) => output,
+});
+
 export const DEVELOPER_ROUTES = [
   createDeveloperCredential, listDeveloperCredentials, revokeDeveloperCredential, rotateDeveloperCredential, updateDeveloperCredential,
   readDeveloperPolicy, updateDeveloperPolicy, listDeveloperRequests, readDeveloperUsage, listDeveloperCredits, issueDeveloperSession, createOAuthApplication, listOAuthApplications, revokeOAuthApplication, rotateOAuthApplicationSecret, listOAuthGrants, revokeOAuthGrant,
-  readOAuthAuthorisation, decideOAuthAuthorisation, readDeviceAuthorisation, decideDeviceAuthorisation, readDeveloperIdentity,
+  readOAuthAuthorisation, decideOAuthAuthorisation, readDeviceAuthorisation, decideDeviceAuthorisation, readDeveloperIdentity, readDeveloperTerms,
 ] as const;

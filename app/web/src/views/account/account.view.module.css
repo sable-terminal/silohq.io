@@ -81,3 +81,7 @@
 .cliSteps { display: flex; flex-direction: column; gap: 8px; margin-top: 16px; }
 .cliSteps p { margin: 0; font-size: var(--text-sm); }
 .command { display: flex; align-items: center; gap: 8px; padding: 8px 12px; border: 1px solid var(--border); border-radius: var(--radius-small); background: var(--surface-sunken); width: fit-content; max-width: 100%; }
+/* Developer Mode's terms (ENG-731), shown with a first credential or application. */
+.terms { display: flex; flex-direction: column; gap: 8px; padding: 12px 16px; border: 1px solid var(--border); border-radius: var(--radius-small); background: var(--surface-sunken); }
+.terms ul { margin: 0; padding-left: 20px; display: flex; flex-direction: column; gap: 4px; font-size: var(--text-sm); }
+.termsTitle { margin: 0; font-weight: 600; font-size: var(--text-sm); }

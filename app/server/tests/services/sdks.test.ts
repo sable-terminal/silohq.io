@@ -189,11 +189,11 @@ before(async () => {
   developer = await r.cell.member('sdk.dev@acme.example', 'Super admin');
   await r.gateway.call(grantRole, { body: { membershipId: developer.membershipId, roleId: r.cell.roles['Developer']!, scopeId: r.cell.scopes['engineering']! } }, r.cell.as(developer));
   const made = await r.gateway.call(createDeveloperCredential, {
-    body: { name: 'SDK scenario', scopes: ['actions:read', 'model:read', 'model:write', 'admin:read'] as never, expiresAt: new Date(Date.now() + 7 * 86_400_000).toISOString() },
+    body: { acceptTerms: true, name: 'SDK scenario', scopes: ['actions:read', 'model:read', 'model:write', 'admin:read'] as never, expiresAt: new Date(Date.now() + 7 * 86_400_000).toISOString() },
   }, r.cell.as(developer));
   credential = { id: made.credential.id, secret: made.secret };
   const app = await r.gateway.call(createOAuthApplication, {
-    body: { name: 'SDK scenario', kind: 'confidential', redirectUris: [REDIRECT], scopes: ['actions:read'] as never },
+    body: { acceptTerms: true, name: 'SDK scenario', kind: 'confidential', redirectUris: [REDIRECT], scopes: ['actions:read'] as never },
   }, r.cell.as(developer));
   application = { id: app.application.id, secret: app.secret! };
 

@@ -53,6 +53,22 @@ export type DeveloperCredentialView = z.infer<typeof developerCredentialView>;
 
 const credentialId = z.strictObject({ credentialId: z.uuid() });
 
+/** Developer Mode's terms (ENG-731, design 2.13): accepted once for each version, before a person's first credential or application. */
+export const DEVELOPER_TERMS_VERSION = '2026-12-24';
+export const DEVELOPER_TERMS: readonly string[] = [
+  'Developer Mode is included in every plan, for your organisation\'s own internal use.',
+  'It is not for building public-facing applications, or products or services for others, on Silo, nor for reselling, redistributing or white-labelling Silo.',
+  'Everything done through it is done as you, within what you may do in Silo, and is recorded as yours.',
+];
+/** Accepting the terms, sent with a person's first credential or application; ignored once accepted. */
+export const acceptTerms = z.literal(true).optional();
+
+export const readDeveloperTerms = defineContract({
+  service: 'auth', name: 'readDeveloperTerms', method: 'GET', path: '/v1/developer/terms', callers: ['gateway'],
+  context: 'organisation', idempotency: 'none',
+  response: z.object({ version: z.string(), terms: z.array(z.string()), acceptedAt: z.string().nullable() }),
+});
+
 export const createDeveloperCredential = defineContract({
   service: 'auth', name: 'createDeveloperCredential', method: 'POST', path: '/v1/developer/credentials', callers: ['gateway'],
   // A new credential each call, its secret shown once: a retried call leaves a second one, which its owner revokes.
@@ -63,6 +79,8 @@ export const createDeveloperCredential = defineContract({
     expiresAt: instant,
     /** The addresses it may be used from (ENG-725); absent or empty, any the organisation allows. */
     ipAllow: z.array(cidrText).max(DEVELOPER_CREDENTIAL_IP_ALLOW_MAX).optional(),
+    /** The terms accepted (ENG-731): needed until the person has accepted this version. */
+    acceptTerms,
   }),
   response: z.object({ credential: developerCredentialView, secret: z.string().regex(DEVELOPER_SECRET) }),
   status: 201,

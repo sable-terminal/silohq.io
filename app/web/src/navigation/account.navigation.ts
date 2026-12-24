@@ -60,7 +60,7 @@ export const ACCOUNT: readonly Place[] = [
       'oauth', 'application', 'mcp', 'cli', 'signed in', 'consent', 'refresh token', 'client library', 'typescript', 'javascript', 'python', 'go', 'golang', 'rust', 'command line', 'terminal', 'shell'],
     routes: ['listDeveloperCredentials', 'createDeveloperCredential', 'revokeDeveloperCredential', 'rotateDeveloperCredential', 'updateDeveloperCredential',
       'listOAuthApplications', 'createOAuthApplication', 'revokeOAuthApplication', 'rotateOAuthApplicationSecret', 'listOAuthGrants', 'revokeOAuthGrant',
-      'readDeveloperIdentity'],
+      'readDeveloperIdentity', 'readDeveloperTerms'],
   },
   {
     // Developer Mode's API explorer (ENG-730): this Silo's specification, tried as the person, with code to copy.
@@ -69,6 +69,16 @@ export const ACCOUNT: readonly Place[] = [
     does: ['Find an operation by any word of its name, path or description', 'See what it takes, what it needs and whether it changes things',
       'Try it as yourself, under the same checks as Silo\'s pages (a change asks first)', 'Copy the same call for Silo\'s CLI, curl, TypeScript, Python or Go'],
     keywords: ['api', 'explorer', 'openapi', 'swagger', 'try it', 'operations', 'endpoints', 'routes', 'playground', 'reference', 'curl', 'developer'],
+    routes: [],
+  },
+  {
+    // Developer Mode's documentation (ENG-731): the guides in docs/developer, and every error code.
+    id: 'developerdocs', label: 'Developer docs', href: '/account/developer-docs/', icon: 'help', permission: 'developer.use',
+    purpose: 'How to use Silo from code: credentials and sign-in, the API, the SDKs and the CLI, errors, limits, examples and the terms.',
+    does: ['Read a guide, from making a first call to receiving signed events', 'Copy any code a guide shows',
+      'Find any error code Silo can answer with, and its HTTP status'],
+    keywords: ['docs', 'documentation', 'guides', 'api reference', 'authentication', 'oauth', 'scopes', 'rate limits', 'error codes', 'idempotency',
+      'pagination', 'webhooks', 'sdk', 'cli', 'terms', 'developer'],
     routes: [],
   },
   {

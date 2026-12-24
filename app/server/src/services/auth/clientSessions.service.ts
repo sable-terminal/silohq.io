@@ -30,8 +30,10 @@ export async function issueClientSession(deps: AuthDeps, input: {
   const ipHash = deps.guard.addressHash(input.client?.address);
   const userAgentHash = deps.guard.userAgentHash(input.client?.userAgent);
   const window = security.rateLimits.windowSeconds;
-  if (ipHash) await deps.guard.limit('client_session_address', ipHash, security.rateLimits.loginAttemptsPerAddress, window);
-  await deps.guard.limit('client_session', input.clientId, security.rateLimits.loginAttemptsPerEmail, window);
+  // Failed exchanges are guarded as a login's are; a successful one, routine for an API client, counts only against the
+  // client's ceiling below (ENG-742).
+  if (ipHash) await deps.guard.refuseIfOver('client_session_address', ipHash, security.rateLimits.loginAttemptsPerAddress, window);
+  await deps.guard.refuseIfOver('client_session', input.clientId, security.rateLimits.loginAttemptsPerEmail, window);
 
   const control = deps.databases.pool('control');
   const now = Date.now();
@@ -44,8 +46,11 @@ export async function issueClientSession(deps: AuthDeps, input: {
   const matches = principal?.secretHash != null && constantTimeEqual(principal.secretHash, presented);
   if (!organisation || organisation.status !== 'active' || !principal || principal.kind !== 'api_client' || !matches
     || principal.revokedAt !== null || principal.expiresAt === null || Date.parse(principal.expiresAt) <= now) {
+    if (ipHash) await deps.guard.countFailure('client_session_address', ipHash, window);
+    await deps.guard.countFailure('client_session', input.clientId, window);
     throw refused();
   }
+  await deps.guard.limit('client_session_issued', principal.id, security.rateLimits.sessionsPerCredential, window);
   const sessionId = uuidv7();
   const { token, hash } = issueSessionToken(input.organisationId, sessionId);
   const expiresAt = new Date(Math.min(now + CLIENT_SESSION_MINUTES * 60_000, Date.parse(principal.expiresAt))).toISOString();

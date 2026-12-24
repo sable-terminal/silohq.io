@@ -15608,6 +15608,12 @@ op POST /api/v1/developer/sessions issueDeveloperSession 201 -
     scopes array!
       [] string! enum=actions%3Aread|actions%3Awrite|admin%3Aread|admin%3Awrite|apps%3Aread|apps%3Awrite|billing%3Aread|billing%3Awrite|connections%3Aread|connections%3Awrite|data_silo%3Aread|data_silo%3Awrite|fde%3Aread|fde%3Awrite|files%3Aread|files%3Awrite|model%3Aread|model%3Awrite|query%3Aread|query%3Awrite|siloes%3Aread|siloes%3Awrite|simulations%3Aread|simulations%3Awrite|workspace%3Aread|workspace%3Awrite
     tokenType const:%22Bearer%22!
+op GET /api/v1/developer/terms readDeveloperTerms 200 admin:read
+  response object!
+    acceptedAt string!?
+    terms array!
+      [] string!
+    version string!
 op GET /api/v1/developer/typescript-sdk typescriptSdk 200 model:read
   response string!
 op GET /api/v1/developer/usage readDeveloperUsage 200 admin:read

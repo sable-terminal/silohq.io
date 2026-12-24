@@ -14,6 +14,12 @@ export interface Guard {
   emailHash(email: string): Buffer;
   /** Counts one attempt against a limit; refuses with a retry time once it is used up. */
   limit(name: string, subject: Buffer | string, max: number, windowSeconds: number): Promise<void>;
+  /**
+   * Refuses, counting nothing, while failures against a limit are used up (ENG-742): for a machine's credential, whose
+   * successful exchanges are routine and must not count as guessing. countFailure counts one.
+   */
+  refuseIfOver(name: string, subject: Buffer | string, max: number, windowSeconds: number): Promise<void>;
+  countFailure(name: string, subject: Buffer | string, windowSeconds: number): Promise<void>;
 }
 
 export function createGuard(identifierKey: Buffer, data: RedisStore): Guard {
@@ -22,13 +28,21 @@ export function createGuard(identifierKey: Buffer, data: RedisStore): Guard {
     userAgentHash: (userAgent) => (userAgent === undefined ? undefined : keyedHash(identifierKey, 'user_agent', userAgent)),
     emailHash: (email) => keyedHash(identifierKey, 'email', normaliseEmail(email)),
     async limit(name, subject, max, windowSeconds) {
-      const key = rateLimitKeys.key({ subject: typeof subject === 'string' ? subject : subject.toString('hex'), limit: name });
-      const count = await data.increment(rateLimitKeys, key, 1, { ttlSeconds: windowSeconds });
-      if (count > max) {
-        throw new AppError('rate_limited', 'too many attempts; wait and try again', {
-          code: `auth.rate_limited.${name}`, retryAfterSeconds: windowSeconds, details: { limit: max },
-        });
-      }
+      const count = await data.increment(rateLimitKeys, keyOf(name, subject), 1, { ttlSeconds: windowSeconds });
+      if (count > max) throw tooMany(name, max, windowSeconds);
+    },
+    async refuseIfOver(name, subject, max, windowSeconds) {
+      if (await data.readCounter(rateLimitKeys, keyOf(name, subject)) >= max) throw tooMany(name, max, windowSeconds);
+    },
+    async countFailure(name, subject, windowSeconds) {
+      await data.increment(rateLimitKeys, keyOf(name, subject), 1, { ttlSeconds: windowSeconds });
     },
   };
 }
+
+const keyOf = (name: string, subject: Buffer | string) =>
+  rateLimitKeys.key({ subject: typeof subject === 'string' ? subject : subject.toString('hex'), limit: name });
+
+const tooMany = (name: string, max: number, windowSeconds: number) => new AppError('rate_limited', 'too many attempts; wait and try again', {
+  code: `auth.rate_limited.${name}`, retryAfterSeconds: windowSeconds, details: { limit: max },
+});

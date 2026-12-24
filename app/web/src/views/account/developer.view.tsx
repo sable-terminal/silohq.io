@@ -10,7 +10,7 @@
 // The organisation's controls (ENG-725) shape what a credential may be given and how long it may last; its owner may limit
 // the addresses it is used from, and a credential due for rotation says by when.
 
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import type { Output } from '../../api/client.api.ts';
 import { Badge } from '../../components/badge.component.tsx';
 import { Banner } from '../../components/banner.component.tsx';
@@ -152,9 +152,29 @@ function useCredentialRules(): { allowed: readonly string[]; maxDays: number } {
   return { allowed: p?.scopes.credential ?? ALL_SCOPES, maxDays: Math.min(365, p?.lifetime.maxCredentialDays ?? 365) };
 }
 
+/**
+ * Developer Mode's terms (ENG-731): until the person has accepted this version, the first credential or application
+ * shows them with a box to tick, and making it sends the acceptance, which Silo records.
+ */
+function useTerms(): { needed: boolean; accepted: boolean; body: { acceptTerms?: true }; view: ReactNode } {
+  const terms = useQuery('readDeveloperTerms', {});
+  const [accepted, setAccepted] = useState(false);
+  const needed = terms.data !== undefined && terms.data.acceptedAt === null;
+  const view = needed ? (
+    <div className={styles.terms} role="group" aria-label="Developer Mode's terms">
+      <p className={styles.termsTitle}>Developer Mode&apos;s terms</p>
+      <ul>{terms.data!.terms.map((t) => <li key={t}>{t}</li>)}</ul>
+      <Checkbox label="I accept Developer Mode's terms" checked={accepted} onChange={(e) => setAccepted(e.target.checked)}
+        hint="Asked once: your acceptance is recorded with the date." />
+    </div>
+  ) : null;
+  return { needed, accepted, body: needed && accepted ? { acceptTerms: true } : {}, view };
+}
+
 function MakeCredential({ onClose, onMade }: { onClose: () => void; onMade: (credential: Credential, secret: string) => void }) {
-  const create = useMutation('createDeveloperCredential', { invalidates: ['listDeveloperCredentials'] });
+  const create = useMutation('createDeveloperCredential', { invalidates: ['listDeveloperCredentials', 'readDeveloperTerms'] });
   const rules = useCredentialRules();
+  const terms = useTerms();
   const [name, setName] = useState('');
   const [expiresOn, setExpiresOn] = useState(() => new Date(Date.now() + Math.min(90, rules.maxDays) * DAY_MS).toISOString().slice(0, 10));
   const [scopes, setScopes] = useState<ReadonlySet<string>>(() => new Set(DEVELOPER_AREAS.map((a) => `${a.id}:read`)));
@@ -171,7 +191,7 @@ function MakeCredential({ onClose, onMade }: { onClose: () => void; onMade: (cre
         const ipAllow = addressList(addresses);
         const r = await create.run({ body: {
           name: name.trim(), scopes: allowedChosen as never,
-          expiresAt: new Date(`${expiresOn}T23:59:59Z`).toISOString(), ...(ipAllow.length > 0 ? { ipAllow } : {}),
+          expiresAt: new Date(`${expiresOn}T23:59:59Z`).toISOString(), ...(ipAllow.length > 0 ? { ipAllow } : {}), ...terms.body,
         } });
         if (r.ok) onMade(r.data.credential, r.data.secret);
       }}>
@@ -187,10 +207,11 @@ function MakeCredential({ onClose, onMade }: { onClose: () => void; onMade: (cre
         </Section>
         <TextArea label="Addresses it may be used from" rows={2} value={addresses} onChange={(e) => setAddresses(e.target.value)} placeholder="203.0.113.0/24"
           hint="Optional. One per line: an IP address or a range. Empty: anywhere your organisation allows." />
+        {terms.view}
         {create.error !== undefined ? <ErrorMessage error={create.error} /> : null}
         <FormActions>
           <Button onClick={onClose}>Cancel</Button>
-          <Button type="submit" variant="primary" pending={create.pending} disabled={name.trim() === '' || allowedChosen.length === 0}>Make it</Button>
+          <Button type="submit" variant="primary" pending={create.pending} disabled={name.trim() === '' || allowedChosen.length === 0 || (terms.needed && !terms.accepted)}>Make it</Button>
         </FormActions>
       </form>
     </Dialog>
@@ -269,7 +290,8 @@ function ApplicationShown({ application, secret, onClose }: { application: Appli
 }
 
 function RegisterApplication({ onClose, onMade }: { onClose: () => void; onMade: (application: Application, secret: string | null) => void }) {
-  const create = useMutation('createOAuthApplication', { invalidates: ['listOAuthApplications'] });
+  const create = useMutation('createOAuthApplication', { invalidates: ['listOAuthApplications', 'readDeveloperTerms'] });
+  const terms = useTerms();
   const [name, setName] = useState('');
   const [kind, setKind] = useState<Application['kind']>('confidential');
   const [redirects, setRedirects] = useState('');
@@ -279,7 +301,7 @@ function RegisterApplication({ onClose, onMade }: { onClose: () => void; onMade:
     <Dialog open onClose={onClose} title="Register an application" size="lg" busy={create.pending}>
       <form className={styles.enrol} onSubmit={async (e) => {
         e.preventDefault();
-        const r = await create.run({ body: { name: name.trim(), kind, redirectUris: lines, scopes: orderedScopes(scopes) as never } });
+        const r = await create.run({ body: { name: name.trim(), kind, redirectUris: lines, scopes: orderedScopes(scopes) as never, ...terms.body } });
         if (r.ok) onMade(r.data.application, r.data.secret);
       }}>
         <TextField label="Name" required maxLength={80} value={name} onChange={(e) => setName(e.target.value)}
@@ -293,10 +315,11 @@ function RegisterApplication({ onClose, onMade }: { onClose: () => void; onMade:
         <Section title="The most it may ask for" description="A person may allow less, and never more than they can do themselves.">
           <ScopePicker value={scopes} onChange={setScopes} />
         </Section>
+        {terms.view}
         {create.error !== undefined ? <ErrorMessage error={create.error} /> : null}
         <FormActions>
           <Button onClick={onClose}>Cancel</Button>
-          <Button type="submit" variant="primary" pending={create.pending} disabled={name.trim() === '' || lines.length === 0 || scopes.size === 0}>Register it</Button>
+          <Button type="submit" variant="primary" pending={create.pending} disabled={name.trim() === '' || lines.length === 0 || scopes.size === 0 || (terms.needed && !terms.accepted)}>Register it</Button>
         </FormActions>
       </form>
     </Dialog>
@@ -541,7 +564,8 @@ function GettingStarted({ live, onMake, blocked }: { live: number; onMake: () =>
     },
   ];
   return (
-    <Section title="Getting started" description="What to do first, the next step marked.">
+    <Section title="Getting started" description="What to do first, the next step marked."
+      actions={<LinkButton size="sm" href="/account/developer-docs/" icon="help">Read the getting started guide</LinkButton>}>
       <Checklist label="Getting started with Developer Mode" steps={steps} />
     </Section>
   );
@@ -563,6 +587,7 @@ export function DeveloperCredentials() {
   return (
     <Page title="Developer" width="full"
       actions={<>
+        <LinkButton href="/account/developer-docs/" icon="help">Docs</LinkButton>
         <LinkButton href="/account/api-explorer/" icon="search">API explorer</LinkButton>
         <LinkButton href="/account/code-examples/" icon="code">Code examples</LinkButton>
         <LinkButton href="/connect/webhooks/" icon="send">Webhooks</LinkButton>

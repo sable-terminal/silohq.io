@@ -1130,6 +1130,61 @@ Account › Developer's description, the SDK READMEs and the CLI say Developer M
 - **Getting started:** it shows both required steps done once a credential has called Silo.
 - **Also passing:** coverage, navigation, accessibility and contrast.
 
+### DM10, 24 December 2026 (ENG-731)
+
+**The guides** are Markdown in `docs/developer/`, written once and shown in Silo:
+- **The nine guides:** getting started, authentication, the API, SDKs, the CLI, error codes, rate limits and budgets,
+  examples, and terms.
+- **What they cover:**
+  - OAuth's flows, scopes and lifetimes, and what stays in the browser;
+  - idempotency, paging and deprecation;
+  - each SDK's sign-in and arguments, with the Rust caveat (D-40);
+  - the CLI's sign-in, CI mode and exit codes;
+  - the error body, categories and statuses, and the codes met first;
+  - the `RateLimit-*` fields, the cell's and organisation's limits, and budgets;
+  - checking a webhook's signature and refusing a replay.
+- **Runnable blocks:** a block marked `runnable` (sh, ts or python) is run by the test below.
+- **The generator:** `src/scripts/developerDocs.script.ts` turns the guides into
+  `app/web/src/help/developerDocs.generated.ts`. Every guide must be in its list, so none is left out.
+
+**Developer docs** (Account › Developer docs, `/account/developer-docs/`)
+- **Layout:** the guides beside their list, the chosen one in the URL, each code block with a copy button, and the
+  next guide at the foot.
+- **Every error code:** this Silo's `/api/v1/error-codes.json`, found by any word of the code, its category or its
+  message, each with its HTTP status.
+- **Links:** Developer, the API explorer and Code examples link to it.
+
+**The terms are accepted** (2.13, D-41)
+- **When:** before a person's first credential or OAuth application, once for each version of the terms
+  (`DEVELOPER_TERMS_VERSION`, now 2026-12-24).
+- **How:** `createDeveloperCredential` and `createOAuthApplication` take `acceptTerms`. Without it, a person who has
+  not accepted this version is refused with `auth.developer_terms_required`.
+- **What is recorded:** the acceptance is kept in the new append-only `iam.developer_terms_acceptances` (organisation,
+  membership, version, when), and audited as `developer_terms_accepted`.
+- **Reading them:** `GET /api/v1/developer/terms` returns the terms, their version and when the person accepted them.
+- **In Silo:** the dialogs that make a credential or register an application show the terms and a box to accept them
+  until the person has.
+
+**A bug the guides found (ENG-742).** Exchanging a credential counted against the login guard, successes included.
+That meant 10 per credential and 30 per address in ten minutes, so CI running `silo` more than ten times was refused.
+- **Now, for credentials and API clients:** only failures count. While they are used up, the credential is refused
+  before its secret is checked.
+- **Successes** have their own ceiling: `SESSIONS_PER_CREDENTIAL`, 600 in the window.
+
+**Tests**
+- **Server, `tests/services/developerDocs.test.ts` (the ticket's done-when):**
+  - every runnable block in the guides runs against a test cell, in order, in one folder;
+  - it runs as the person a credential belongs to, with curl, the CLI built from `cli/`, and the TypeScript and
+    Python SDKs the cell serves;
+  - each block must succeed and show what its guide says (who the token is, one branch for one key, 401 after
+    revoking, exit 5 for not found, the `RateLimit-*` fields, a signature checked and an altered one refused).
+- **Server, other tests:**
+  - `tests/architecture/developerDocs.test.ts`: the guides Silo shows are the current ones;
+  - `developerMode.test.ts`: the terms are accepted once, kept and audited; a credential exchanges 25 times, and ten
+    wrong secrets lock it for the window;
+  - `authGuard.test.ts`: the guard counts a credential's failures only.
+- **Web:** the first credential's dialog shows the terms and waits for them; registering an application ticks them.
+
 ## 5. The brief (Tommy, 23 December 2026)
 
 "Admin can grant developer permissions to users. Every single feature must be accessible via API."

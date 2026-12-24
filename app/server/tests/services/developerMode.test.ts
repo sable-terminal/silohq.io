@@ -8,8 +8,9 @@ import assert from 'node:assert/strict';
 import { randomBytes } from 'node:crypto';
 import { after, before, describe, test } from 'node:test';
 import {
-  createDeveloperCredential, DEVELOPER_SCOPES, listDeveloperCredentials, revokeDeveloperCredential, rotateDeveloperCredential,
+  createDeveloperCredential, DEVELOPER_SCOPES, DEVELOPER_TERMS_VERSION, listDeveloperCredentials, readDeveloperTerms, revokeDeveloperCredential, rotateDeveloperCredential,
 } from '../../src/contracts/auth/developerCredential.contract.ts';
+import { createOAuthApplication } from '../../src/contracts/auth/developerOAuth.contract.ts';
 import { grantRole, revokeRole, suspendMember } from '../../src/contracts/policy/admin.contract.ts';
 import { createGatewayService } from '../../src/routes/gateway/index.route.ts';
 import type { Signed } from './connect.helper.ts';
@@ -42,7 +43,7 @@ async function call(token: string, method: string, path: string, body?: unknown)
 }
 
 const made = (who: Signed, scopes: string[], name = 'Nightly export') =>
-  r.gateway.call(createDeveloperCredential, { body: { name, scopes: scopes as never, expiresAt: inAWeek() } }, r.cell.as(who));
+  r.gateway.call(createDeveloperCredential, { body: { acceptTerms: true, name, scopes: scopes as never, expiresAt: inAWeek() } }, r.cell.as(who));
 
 async function tokenFor(who: Signed, scopes: string[]): Promise<{ id: string; secret: string; token: string }> {
   const { credential, secret } = await made(who, scopes);
@@ -89,6 +90,39 @@ describe('Developer Mode: a person\'s own credentials (ENG-722)', () => {
       `select payload from platform.outbox where organisation_id = $1 and payload->>'event' = 'developer_credential_created'
         and payload->'detail'->>'credential_id' = $2`, [r.cell.org, credential.id]);
     assert.deepEqual([audited.rows[0].payload.detail.scope_count, audited.rows[0].payload.detail.may_write], [26, true]);
+  });
+
+  test('the terms are accepted once, before a person\'s first credential or application, and the acceptance is kept and audited (ENG-731)', async () => {
+    const fresh = await r.cell.member('terms.dev@acme.example', 'Member', 'engineering');
+    await r.gateway.call(grantRole, { body: { membershipId: fresh.membershipId, roleId: r.cell.roles['Developer']!, scopeId: r.cell.scopes['engineering']! } }, r.cell.as(admin));
+    const before = await r.gateway.call(readDeveloperTerms, {}, r.cell.as(fresh));
+    assert.equal(before.version, DEVELOPER_TERMS_VERSION);
+    assert.equal(before.acceptedAt, null);
+    assert.ok(before.terms.some((t) => /own internal use/.test(t)) && before.terms.some((t) => /white-labelling/.test(t)));
+    const body = { name: 'First', scopes: ['model:read'] as never, expiresAt: new Date(Date.now() + 86_400_000).toISOString() };
+    await assert.rejects(r.gateway.call(createDeveloperCredential, { body }, r.cell.as(fresh)), { code: 'auth.developer_terms_required' });
+    await assert.rejects(r.gateway.call(createOAuthApplication, {
+      body: { name: 'Tool', kind: 'public', redirectUris: ['http://127.0.0.1/callback'], scopes: ['model:read'] as never },
+    }, r.cell.as(fresh)), { code: 'auth.developer_terms_required' }, 'an application too');
+    await r.gateway.call(createDeveloperCredential, { body: { ...body, acceptTerms: true } }, r.cell.as(fresh));
+    const after = await r.gateway.call(readDeveloperTerms, {}, r.cell.as(fresh));
+    assert.ok(after.acceptedAt !== null && Date.parse(after.acceptedAt) <= Date.now());
+    // Accepted once: what follows needs nothing more.
+    await r.gateway.call(createDeveloperCredential, { body: { ...body, name: 'Second' } }, r.cell.as(fresh));
+    await r.gateway.call(createOAuthApplication, {
+      body: { name: 'Tool', kind: 'public', redirectUris: ['http://127.0.0.1/callback'], scopes: ['model:read'] as never },
+    }, r.cell.as(fresh));
+    const kept = await r.cell.migrate.query(
+      'select terms_version from iam.developer_terms_acceptances where organisation_id = $1 and membership_id = $2', [r.cell.org, fresh.membershipId]);
+    assert.deepEqual(kept.rows.map((k) => k.terms_version), [DEVELOPER_TERMS_VERSION]);
+    // Audited once, through the outbox as every auth event is.
+    const audited = await r.cell.migrate.query(
+      `select payload from platform.outbox where organisation_id = $1 and payload->>'event' = 'developer_terms_accepted'
+        and payload->>'membershipId' = $2`, [r.cell.org, fresh.membershipId]);
+    assert.equal(audited.rows.length, 1);
+    assert.equal(audited.rows[0].payload.detail.terms_version, DEVELOPER_TERMS_VERSION);
+    // Kept: an acceptance is never changed or removed by the app.
+    await assert.rejects(r.cell.migrate.query('update iam.developer_terms_acceptances set terms_version = $1 where membership_id = $2', ['2000-01-01', fresh.membershipId]));
   });
 
   test('without the Developer role a member cannot make a credential', async () => {
@@ -150,6 +184,15 @@ describe('Developer Mode: a person\'s own credentials (ENG-722)', () => {
 
     const wrong = await exchange(expiring.id, `silo_dev_${'A'.repeat(43)}`);
     assert.deepEqual([wrong.status, wrong.body.error.code], [401, 'auth.developer_credential_invalid']);
+  });
+
+  test('a credential exchanges as often as CI needs; ten wrong secrets stop it, the right one included, for the window (ENG-742)', async () => {
+    const { credential, secret } = await made(developer, ['model:read'], 'CI');
+    // Each `silo` command in CI exchanges afresh: more than the ten a login is allowed.
+    for (let i = 0; i < 25; i += 1) assert.equal((await exchange(credential.id, secret)).status, 201, `exchange ${i + 1}`);
+    for (let i = 0; i < 10; i += 1) assert.equal((await exchange(credential.id, `silo_dev_${'B'.repeat(43)}`)).status, 401);
+    const locked = await exchange(credential.id, secret);
+    assert.deepEqual([locked.status, locked.body.error.code], [429, 'auth.rate_limited.developer_session']);
   });
 
   test('someone else\'s credential is not found to a member, and revoked by a holder of developer.manage across the organisation', async () => {

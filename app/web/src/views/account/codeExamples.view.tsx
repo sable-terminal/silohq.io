@@ -29,7 +29,7 @@ export function CodeExamples() {
   return (
     <Page title="Code examples" width="full"
       description="Code for what people do most, on the SDKs and CLI this Silo serves. Each runs as the credential it is given, doing only what its person may do."
-      actions={<><LinkButton href="/account/api-explorer/" icon="search">API explorer</LinkButton><LinkButton href="/account/developer/" icon="key">Credentials, SDKs and CLI</LinkButton></>}>
+      actions={<><LinkButton href="/account/developer-docs/" icon="help">Docs</LinkButton><LinkButton href="/account/api-explorer/" icon="search">API explorer</LinkButton><LinkButton href="/account/developer/" icon="key">Credentials, SDKs and CLI</LinkButton></>}>
       <div className={styles.examplesBar}>
         <Tabs tabs={LANGUAGES} current={language} onChange={setLanguage} label="Language" group="examples" />
         <p className={styles.note}>{SETUP[language]} Each needs SILO_CLIENT_ID and SILO_CLIENT_SECRET: a developer credential&apos;s, from Developer, Credentials.</p>

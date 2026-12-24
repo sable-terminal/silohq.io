@@ -7,7 +7,7 @@ export type Block =
   | { kind: 'list'; ordered: boolean; items: { text: string; children: Block[] }[] }
   | { kind: 'table'; head: string[]; rows: string[][] }
   | { kind: 'quote'; text: string }
-  | { kind: 'code'; text: string }
+  | { kind: 'code'; text: string; language?: string }
   | { kind: 'rule' };
 
 const LIST = /^(\s*)([-*+]|\d+[.)])\s+(.*)$/;
@@ -59,9 +59,10 @@ export function parse(source: string): Block[] {
     if (trimmed === '') { i += 1; continue; }
     if (trimmed.startsWith('```')) {
       const body: string[] = [];
+      const language = trimmed.slice(3).trim().split(/\s+/)[0] ?? '';
       i += 1;
       while (i < lines.length && !lines[i]!.trim().startsWith('```')) { body.push(lines[i]!); i += 1; }
-      blocks.push({ kind: 'code', text: body.join('\n') });
+      blocks.push({ kind: 'code', text: body.join('\n'), ...(language === '' ? {} : { language }) });
       i += 1;
       continue;
     }

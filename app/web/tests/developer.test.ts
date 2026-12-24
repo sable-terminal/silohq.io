@@ -169,6 +169,12 @@ describe('Developer Mode in a browser (ENG-722)', { skip }, () => {
     await dev.getByRole('button', { name: 'Make a credential' }).first().click();
     const dialog = dev.getByRole('dialog', { name: 'Make a credential' });
     await dialog.getByLabel('Name').fill('Nightly export');
+    // The first credential asks for the terms (ENG-731): it cannot be made until they are accepted.
+    const terms = dialog.getByRole('group', { name: 'Developer Mode\'s terms' });
+    await terms.getByText('for your organisation\'s own internal use', { exact: false }).waitFor();
+    await terms.getByText('white-labelling', { exact: false }).waitFor();
+    assert.equal(await dialog.getByRole('button', { name: 'Make it' }).isDisabled(), true, 'not until the terms are accepted');
+    await terms.getByLabel('I accept Developer Mode\'s terms').check();
     await shot(dev, 'developer-make');
     // Read everything is chosen to start with.
     await dialog.getByRole('button', { name: 'Make it' }).click();
@@ -305,6 +311,7 @@ describe('Developer Mode in a browser (ENG-722)', { skip }, () => {
     const making = dev.getByRole('dialog', { name: 'Make a credential' });
     await making.getByText('your organisation allows at most 30 days', { exact: false }).waitFor();
     await making.getByLabel('Name').fill('Office script');
+    assert.equal(await making.getByRole('group', { name: 'Developer Mode\'s terms' }).count(), 0, 'accepted once, never asked again');
     await making.getByRole('button', { name: 'Make it' }).click();
     await dev.getByRole('dialog', { name: 'Office script: its secret' }).getByRole('button', { name: 'Done' }).click();
     const row = dev.getByRole('table', { name: 'Your credentials' }).getByRole('row').filter({ hasText: 'Office script' });
@@ -479,7 +486,7 @@ describe('Developer Mode in a browser (ENG-722)', { skip }, () => {
 
     // Run as it is, beside the TypeScript SDK this Silo serves, with a credential of the person's.
     const made = await cell.client('gateway').call(createDeveloperCredential, {
-      body: { name: 'Explorer code', scopes: ['actions:read'] as never, expiresAt: new Date(Date.now() + 86_400_000).toISOString() },
+      body: { acceptTerms: true, name: 'Explorer code', scopes: ['actions:read'] as never, expiresAt: new Date(Date.now() + 86_400_000).toISOString() },
     }, cell.as(developer));
     const sdk = await unpack('typescript');
     writeFileSync(path.join(sdk, 'example.ts'), copied);
@@ -549,6 +556,32 @@ describe('Developer Mode in a browser (ENG-722)', { skip }, () => {
     await steps.getByRole('listitem').filter({ hasText: 'Make your first call from code' }).filter({ hasText: 'Done' }).waitFor();
     await dev.getByText('Every step is done.').waitFor();
     await shot(dev, 'developer-getting-started');
+    assert.deepEqual(problems, []);
+  });
+
+  test('Developer docs: the guides beside their list, each code block copied as shown, and every error code found by a word (ENG-731)', async () => {
+    await dev.context().grantPermissions(['clipboard-read', 'clipboard-write'], { origin });
+    await dev.goto(`${origin}/account/developer/`);
+    await dev.getByRole('link', { name: 'Docs', exact: true }).click();
+    await dev.waitForURL(`${origin}/account/developer-docs/`);
+    await dev.getByRole('heading', { name: 'Getting started', level: 2 }).waitFor();
+    const guides = dev.getByRole('navigation', { name: 'Guides' });
+    await guides.getByRole('button', { name: 'The CLI' }).click();
+    await dev.waitForURL(`${origin}/account/developer-docs/?guide=cli`);
+    await dev.getByRole('heading', { name: 'The CLI', level: 2 }).waitFor();
+    const block = dev.getByRole('article').locator('pre').filter({ hasText: 'silo whoami --output json' });
+    const shown = await block.innerText();
+    await block.locator('..').getByRole('button', { name: 'Copy code' }).click();
+    assert.equal((await dev.evaluate(() => navigator.clipboard.readText())).trim(), shown.trim(), 'what is copied is what is shown');
+    await shot(dev, 'developer-docs');
+    await dev.getByRole('button', { name: 'Next: Error codes' }).click();
+    await dev.getByRole('heading', { name: 'Error codes', level: 2 }).waitFor();
+
+    // Every error code this Silo can answer with, found by a word.
+    await guides.getByRole('button', { name: 'Every error code' }).click();
+    await dev.getByRole('searchbox', { name: 'Find an error code' }).fill('webhook.not_found');
+    await dev.getByRole('row').filter({ hasText: 'webhook.not_found' }).getByText('not_found 404').waitFor();
+    await shot(dev, 'developer-docs-error-codes');
     assert.deepEqual(problems, []);
   });
 });

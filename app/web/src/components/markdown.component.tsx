@@ -2,9 +2,11 @@
 // common forms people and Silo write: headings, paragraphs, lists (nested by indent, numbered or not), tables, quotes,
 // rules, fenced code, and inline **strong**, *emphasis*, `code` and [links](https://…). Built as React elements, never
 // as HTML from the text, so nothing in it can run; a link opens only an http(s) address, a page in Silo, or mail.
+// `copyCode` gives each code block a Copy button (Developer Mode's guides, ENG-731).
 
 import { Fragment, type ReactNode } from 'react';
 import { parse, type Block } from '../utils/markdown.util.ts';
+import { CopyButton } from './copy.component.tsx';
 import styles from './markdown.component.module.css';
 
 const SAFE_LINK = /^(https?:\/\/|\/|mailto:)/i;
@@ -34,7 +36,7 @@ function inline(text: string, key = 'i'): ReactNode[] {
   return out;
 }
 
-function Blocks({ blocks }: { blocks: Block[] }) {
+function Blocks({ blocks, copyCode = false }: { blocks: Block[]; copyCode?: boolean }) {
   return (
     <>
       {blocks.map((b, i) => {
@@ -48,7 +50,7 @@ function Blocks({ blocks }: { blocks: Block[] }) {
           case 'paragraph': return <p key={i}>{inline(b.text)}</p>;
           case 'list': {
             const L = b.ordered ? 'ol' : 'ul';
-            return <L key={i}>{b.items.map((item, j) => <li key={j}>{inline(item.text)}{item.children.length > 0 ? <Blocks blocks={item.children} /> : null}</li>)}</L>;
+            return <L key={i}>{b.items.map((item, j) => <li key={j}>{inline(item.text)}{item.children.length > 0 ? <Blocks blocks={item.children} copyCode={copyCode} /> : null}</li>)}</L>;
           }
           case 'table': return (
             <div key={i} className={styles.tableWrap}>
@@ -59,7 +61,12 @@ function Blocks({ blocks }: { blocks: Block[] }) {
             </div>
           );
           case 'quote': return <blockquote key={i}>{inline(b.text)}</blockquote>;
-          case 'code': return <pre key={i} className={styles.pre}><code>{b.text}</code></pre>;
+          case 'code': return copyCode ? (
+            <div key={i} className={styles.codeBox}>
+              <pre className={styles.pre} aria-label={b.language === undefined ? undefined : `${b.language} code`}><code>{b.text}</code></pre>
+              <span className={styles.copy}><CopyButton value={b.text} label="Copy code" /></span>
+            </div>
+          ) : <pre key={i} className={styles.pre}><code>{b.text}</code></pre>;
           case 'rule': return <hr key={i} />;
         }
       })}
@@ -67,6 +74,6 @@ function Blocks({ blocks }: { blocks: Block[] }) {
   );
 }
 
-export function Markdown({ text, className }: { text: string; className?: string | undefined }) {
-  return <div className={[styles.markdown, className ?? ''].filter(Boolean).join(' ')}><Blocks blocks={parse(text)} /></div>;
+export function Markdown({ text, className, copyCode = false }: { text: string; className?: string | undefined; copyCode?: boolean }) {
+  return <div className={[styles.markdown, className ?? ''].filter(Boolean).join(' ')}><Blocks blocks={parse(text)} copyCode={copyCode} /></div>;
 }

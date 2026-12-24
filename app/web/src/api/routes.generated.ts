@@ -723,6 +723,7 @@ export const ROUTES = {
   readDeclassification: { method: 'GET', path: '/api/v1/governance/declassifications/:declassificationId', keyed: false, session: 'complete', access: 'service', writes: false },
   readDeveloperIdentity: { method: 'GET', path: '/api/v1/developer/identity', keyed: false, session: 'complete', access: 'own', writes: false },
   readDeveloperPolicy: { method: 'GET', path: '/api/v1/developer/policy', keyed: false, session: 'complete', access: 'service', writes: false },
+  readDeveloperTerms: { method: 'GET', path: '/api/v1/developer/terms', keyed: false, session: 'complete', access: 'own', writes: false },
   readDeveloperUsage: { method: 'GET', path: '/api/v1/developer/usage', keyed: false, session: 'complete', access: 'service', writes: false },
   readDeviceAuthorisation: { method: 'GET', path: '/api/v1/developer/oauth/device', keyed: false, session: 'complete', access: 'service', writes: false },
   readDirectory: { method: 'GET', path: '/api/v1/directory', keyed: false, session: 'complete', access: 'service', writes: false },
@@ -1830,6 +1831,7 @@ export interface Routes {
   readDeclassification: typeof m16.readDeclassification;
   readDeveloperIdentity: typeof m12.readDeveloperIdentity;
   readDeveloperPolicy: typeof m12.readDeveloperPolicy;
+  readDeveloperTerms: typeof m12.readDeveloperTerms;
   readDeveloperUsage: typeof m12.readDeveloperUsage;
   readDeviceAuthorisation: typeof m12.readDeviceAuthorisation;
   readDirectory: typeof m0.readDirectory;

@@ -39,6 +39,8 @@ export const AUTH_EVENTS = [
   // Developer Mode's controls (ENG-725): the organisation's policy changed (the fields, never the values of its addresses),
   // and a credential's own addresses or name changed.
   'developer_policy_changed', 'developer_credential_updated',
+  // Developer Mode's terms (ENG-731): accepted by a person, once for each version.
+  'developer_terms_accepted',
 ] as const;
 
 export const authEventMessage = {
