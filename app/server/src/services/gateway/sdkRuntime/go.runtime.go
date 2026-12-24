@@ -17,6 +17,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"iter"
 	"math"
 	mathrand "math/rand/v2"
 	"net"
@@ -577,6 +578,11 @@ func positionText(raw json.RawMessage) string {
 // pages calls op for each page, from the one params ask for until the last, giving each its raw answer.
 func (c *Client) pages(ctx context.Context, op operation, params any, opts []CallOption, each func(raw []byte, err error) bool) {
 	path, query := encodeParams(params)
+	c.pagesFrom(ctx, op, path, query, opts, each)
+}
+
+// pagesFrom is pages with its parameters already encoded.
+func (c *Client) pagesFrom(ctx context.Context, op operation, path map[string]string, query url.Values, opts []CallOption, each func(raw []byte, err error) bool) {
 	previous := ""
 	for {
 		raw, err := c.call(ctx, op, path, query, nil, opts)
@@ -603,6 +609,45 @@ func (c *Client) pages(ctx context.Context, op operation, params any, opts []Cal
 		} else {
 			query.Set(op.pagingInto, positionText(next))
 		}
+	}
+}
+
+// Route is one route as a program that reads the specification at run time names it (Silo's CLI does): its name,
+// method and path, and whether it takes an Idempotency-Key and a token.
+type Route struct {
+	Name, Method, Path string
+	Keyed, SignedIn    bool
+}
+
+func (r Route) operation(next, into string) operation {
+	return operation{name: r.Name, method: r.Method, path: r.Path, keyed: r.Keyed, signedIn: r.SignedIn, pagingNext: next, pagingInto: into}
+}
+
+// Call calls a route as the specification describes it: path parameters, query and body as given, and the answer as
+// Silo sent it. Tokens, retries and idempotency keys are as for every generated method.
+func (c *Client) Call(ctx context.Context, r Route, path map[string]string, query url.Values, body any, opts ...CallOption) (json.RawMessage, error) {
+	if path == nil {
+		path = map[string]string{}
+	}
+	if query == nil {
+		query = url.Values{}
+	}
+	return c.call(ctx, r.operation("", ""), path, query, body, opts)
+}
+
+// CallPages ranges over each page of a route that pages, from the one asked for until the last: next is the answer's
+// field holding the next position, and into is "query" (the position is an object of query parameters) or the query
+// parameter it is sent as.
+func (c *Client) CallPages(ctx context.Context, r Route, next, into string, path map[string]string, query url.Values, opts ...CallOption) iter.Seq2[json.RawMessage, error] {
+	if path == nil {
+		path = map[string]string{}
+	}
+	q := url.Values{}
+	for k, v := range query {
+		q[k] = append([]string(nil), v...)
+	}
+	return func(yield func(json.RawMessage, error) bool) {
+		c.pagesFrom(ctx, r.operation(next, into), path, q, opts, func(raw []byte, err error) bool { return yield(raw, err) })
 	}
 }
 

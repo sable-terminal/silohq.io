@@ -138,6 +138,33 @@ Go's `?go-get=1` with where the code lives.
 - (b) Other names you choose.
 - Until then: the names above. Nothing is published.
 
+Developer Mode's CLI (DM8, ENG-729), built as docs/siloDeveloperMode.doc.md 2.10 says.
+
+**D-42 Where the CLI keeps a person's sign-ins.** Each sign-in holds a refresh token that lasts 30 days unused and
+replaces itself on every use.
+- (a) The operating system's keychain where there is one, and a file only the person can read otherwise. macOS's
+  keychain is reached through its `security` tool and Linux's secret service through `secret-tool`. Windows'
+  Credential Manager needs system calls the standard library does not have, so it would mean Go's `x/sys`, already
+  approved for the agent. *Recommended:* a token at rest in the keychain is not readable by every program the person
+  runs, which is what the GitHub CLI and cloud CLIs do.
+- (b) A file only, readable by the person alone (0600, in the system's config folder), as many CLIs keep tokens.
+- Until then: (b), `cli.json` in the config folder (`~/Library/Application Support/silo` on a Mac, `~/.config/silo`
+  on Linux, `%AppData%\silo` on Windows, or `SILO_CONFIG_DIR`), written whole so it is never half-written.
+
+**D-43 Signing the CLI's binaries.** A download of an unsigned binary is held by macOS (Gatekeeper: "cannot be
+checked") and warned of by Windows (SmartScreen). Signing needs Silo's Apple Developer ID, notarised by Apple, and a
+Windows code-signing certificate. Both are the company's, and getting them is outward-facing.
+- (a) Get both, and sign and notarise each release as it is built. *Recommended* before any customer is pointed at the
+  CLI.
+- (b) Stay unsigned, with each download's SHA-256 shown.
+- Until then: (b). Account › Developer shows each build's SHA-256 and the one command that lets macOS run it.
+
+**D-44 Package managers.** Homebrew, winget, Scoop and apt would let people install and update the CLI the usual way.
+Each is a public listing, so it waits for you, as publishing the SDKs does (D-41).
+- (a) Homebrew (a Silo tap) and winget first, when the binaries are signed. *Recommended.*
+- (b) Downloads from the cell only.
+- Until then: (b).
+
 Answered on 22 December 2026: D-1 and D-9 to D-13, D-15 to D-20, and D-23 (the REST catalog: Apache Polaris). They are
 recorded in section 8 of docs/siloDataSilo.doc.md.
 

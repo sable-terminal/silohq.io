@@ -1,0 +1,5 @@
+# Generated before each build (npm run cli:build in app/server): the Go SDK and the binaries.
+/sdk/
+/dist/
+/silo
+/silo.exe

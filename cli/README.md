@@ -1,0 +1,41 @@
+# silo: Silo's command line
+
+One Go binary on Silo's Go SDK (`silohq.io/sdk/silo`) and the standard library (Developer Mode DM8, ENG-729;
+`docs/siloDeveloperMode.doc.md` 2.10). It acts as the person signed in, doing only what they may do in Silo.
+
+## Using it
+
+```sh
+silo login https://acme.silohq.io     # PKCE in your browser; --device for a code to enter instead
+silo whoami
+silo webhooks                         # what people do most: silo help lists them
+silo api --list webhook               # any operation this Silo has
+silo api getWebhook -f webhookId=…    # -f text, -F typed (true, 12, JSON, @file); --input file.json; --paginate
+silo orgs; silo use beta; silo logout
+```
+
+`--output json` prints exactly what Silo sent. In CI set `SILO_URL`, and `SILO_CLIENT_ID` and `SILO_CLIENT_SECRET` (a
+developer credential or an API client), or `SILO_TOKEN`. Exit codes:
+- 0: done;
+- 1: failed;
+- 2: used wrongly, or refused as invalid;
+- 3: not signed in;
+- 4: not permitted;
+- 5: not found;
+- 6: in conflict;
+- 7: limited.
+
+Sign-ins are kept in `cli.json` in the system's config folder, readable by the person alone (`SILO_CONFIG_DIR` to put
+it elsewhere). The Silo's own specification is read at run time and kept by its ETag, so `silo api` reaches operations
+newer than the binary.
+
+## Building
+
+The Go SDK is generated from Silo's route table, never edited, and not committed (`sdk/` is ignored). From `app/server`:
+
+```sh
+npm run cli:build                     # the SDK into cli/sdk, then every platform into cli/dist
+```
+
+Or by hand: `node src/scripts/sdk.script.ts go ../../cli/sdk`, then `go build -o silo .` here. `go test ./` runs the
+CLI against a stand-in Silo. `tests/services/cli.test.ts` in app/server runs the built binary against a test cell.

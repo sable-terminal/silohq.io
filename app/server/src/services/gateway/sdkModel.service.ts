@@ -111,6 +111,7 @@ const RESERVED = [
   'SignInOptions', 'Client', 'Error', 'ErrorCode', 'Page', 'Pages', 'Transport', 'Request', 'Response', 'Result', 'Option', 'Value',
   'Map', 'String', 'Vec', 'Box', 'Any', 'Dict', 'List', 'Optional', 'Union', 'Literal', 'TypedDict', 'Context', 'Object', 'Self',
   'Config', 'Options', 'HttpRequest', 'HttpResponse', 'Json', 'RawMessage', 'Time', 'Duration', 'Iterator', 'Number', 'Boolean',
+  'Route', 'SignIn', 'BrowserSignIn', 'Authorisation', 'Tokens', 'AccessToken', 'ClientCredentials', 'RefreshCredentials', 'ErrorCodeInfo',
 ];
 const DISCRIMINATORS = ['kind', 'type', 'outcome', 'status', 'scope', 'op', 'state', 'mode', 'strategy', 'source', 'event'];
 

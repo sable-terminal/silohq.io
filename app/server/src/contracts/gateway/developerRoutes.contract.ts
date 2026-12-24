@@ -13,7 +13,7 @@
 
 import { z } from 'zod';
 import {
-  createDeveloperCredential as create, issueDeveloperSession as issue, listDeveloperCredentials as list,
+  createDeveloperCredential as create, describeIdentity as describe, developerScope, issueDeveloperSession as issue, listDeveloperCredentials as list,
   revokeDeveloperCredential as revoke, rotateDeveloperCredential as rotate, updateDeveloperCredential as update,
 } from '../auth/developerCredential.contract.ts';
 import { readDeveloperPolicy as readPolicy, updateDeveloperPolicy as updatePolicy } from '../auth/developerPolicy.contract.ts';
@@ -252,8 +252,44 @@ export const decideDeviceAuthorisation = definePublicRoute({
   reply: (output) => output,
 });
 
+/**
+ * Who a token is (ENG-729): the person, their organisation, and the credential or sign-in behind it, with its scopes and
+ * when it ends. Silo's CLI says who it is signed in as from it. Any token may ask, whatever its scopes
+ * (EVERY_TOKEN_ROUTES); it tells a token nothing about the person's other organisations.
+ */
+export const readDeveloperIdentity = definePublicRoute({
+  name: 'readDeveloperIdentity', method: 'GET', path: '/developer/identity', session: 'complete', ownRecords: true,
+  response: z.object({
+    membershipId: z.uuid(),
+    displayName: z.string(),
+    email: z.string(),
+    organisationId: z.uuid(),
+    organisationName: z.string(),
+    organisationSlug: z.string(),
+    /** developer_credential: exchanged from a credential; oauth_grant: a person's sign-in to a tool; browser: Silo itself. */
+    kind: z.enum(['developer_credential', 'oauth_grant', 'browser']),
+    credentialId: z.uuid().nullable(),
+    grantId: z.uuid().nullable(),
+    /** What a token may reach; null for a browser session, which reaches all the person may. */
+    scopes: z.array(developerScope).nullable(),
+    expiresAt: z.string(),
+  }),
+  forwards: describe,
+  call: () => ({}),
+  reply: (output, ctx) => {
+    const developer = ctx.session.developer;
+    return {
+      membershipId: ctx.session.membershipId, displayName: output.displayName, email: output.email, organisationId: ctx.session.organisationId,
+      organisationName: output.organisationName, organisationSlug: output.organisationSlug,
+      kind: developer === undefined ? 'browser' as const : developer.credentialId !== null ? 'developer_credential' as const : 'oauth_grant' as const,
+      credentialId: developer?.credentialId ?? null, grantId: developer?.grantId ?? null,
+      scopes: developer === undefined ? null : [...developer.scopes] as never, expiresAt: ctx.session.absoluteExpiresAt,
+    };
+  },
+});
+
 export const DEVELOPER_ROUTES = [
   createDeveloperCredential, listDeveloperCredentials, revokeDeveloperCredential, rotateDeveloperCredential, updateDeveloperCredential,
   readDeveloperPolicy, updateDeveloperPolicy, listDeveloperRequests, readDeveloperUsage, listDeveloperCredits, issueDeveloperSession, createOAuthApplication, listOAuthApplications, revokeOAuthApplication, rotateOAuthApplicationSecret, listOAuthGrants, revokeOAuthGrant,
-  readOAuthAuthorisation, decideOAuthAuthorisation, readDeviceAuthorisation, decideDeviceAuthorisation,
+  readOAuthAuthorisation, decideOAuthAuthorisation, readDeviceAuthorisation, decideDeviceAuthorisation, readDeveloperIdentity,
 ] as const;

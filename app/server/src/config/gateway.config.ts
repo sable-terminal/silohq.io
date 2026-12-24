@@ -27,6 +27,7 @@ const schema = z.object({
   tlsCertFile: z.string().optional(),
   tlsKeyFile: z.string().optional(),
   webRoot: z.string().min(1).optional(),
+  cliRoot: z.string().min(1).optional(),
   /** Comma-separated origins of the object store signed uploads go to (Files' large uploads, 41.4); the page policy lets the browser reach them. */
   uploadOrigins: z.string().optional().transform((v, ctx) => {
     const list = (v ?? '').split(',').map((x) => x.trim()).filter((x) => x !== '');
@@ -52,6 +53,8 @@ export interface GatewayConfig {
   tls: { certFile: string; keyFile: string } | undefined;
   /** The web client's static export (app/web/out), served at the public origin; absent, the edge serves the API only. */
   webRoot: string | undefined;
+  /** Silo's CLI as built (cli/dist: silo-<os>-<arch>), served at /api/v1/cli (ENG-729); absent, no CLI is offered. */
+  cliRoot: string | undefined;
   /** Where the browser may send a signed upload: the object store's origins, added to the pages' connect-src. */
   uploadOrigins: string[];
   /** Requests per minute. */
@@ -67,6 +70,7 @@ export function loadGatewayConfig(env: Env, problems: string[]): GatewayConfig |
     tlsCertFile: read(env, 'GATEWAY_TLS_CERT_FILE'),
     tlsKeyFile: read(env, 'GATEWAY_TLS_KEY_FILE'),
     webRoot: read(env, 'GATEWAY_WEB_ROOT'),
+    cliRoot: read(env, 'GATEWAY_CLI_ROOT'),
     uploadOrigins: read(env, 'GATEWAY_UPLOAD_ORIGINS'),
     requestsPerAddress: read(env, 'GATEWAY_REQUESTS_PER_ADDRESS'),
     requestsPerSession: read(env, 'GATEWAY_REQUESTS_PER_SESSION'),
@@ -77,7 +81,7 @@ export function loadGatewayConfig(env: Env, problems: string[]): GatewayConfig |
     clientMessagesPerSecond: read(env, 'GATEWAY_CLIENT_MESSAGES_PER_SECOND'),
   }, {
     publicHost: 'GATEWAY_PUBLIC_HOST', publicPort: 'GATEWAY_PUBLIC_PORT', publicOrigin: 'GATEWAY_PUBLIC_ORIGIN',
-    tlsCertFile: 'GATEWAY_TLS_CERT_FILE', tlsKeyFile: 'GATEWAY_TLS_KEY_FILE', webRoot: 'GATEWAY_WEB_ROOT', uploadOrigins: 'GATEWAY_UPLOAD_ORIGINS',
+    tlsCertFile: 'GATEWAY_TLS_CERT_FILE', tlsKeyFile: 'GATEWAY_TLS_KEY_FILE', webRoot: 'GATEWAY_WEB_ROOT', cliRoot: 'GATEWAY_CLI_ROOT', uploadOrigins: 'GATEWAY_UPLOAD_ORIGINS',
     requestsPerAddress: 'GATEWAY_REQUESTS_PER_ADDRESS', requestsPerSession: 'GATEWAY_REQUESTS_PER_SESSION', requestsPerOrganisation: 'GATEWAY_REQUESTS_PER_ORGANISATION',
     socketsPerSession: 'GATEWAY_SOCKETS_PER_SESSION', heartbeatSeconds: 'GATEWAY_HEARTBEAT_SECONDS',
     sessionCheckSeconds: 'GATEWAY_SESSION_CHECK_SECONDS', clientMessagesPerSecond: 'GATEWAY_CLIENT_MESSAGES_PER_SECOND',
@@ -93,6 +97,7 @@ export function loadGatewayConfig(env: Env, problems: string[]): GatewayConfig |
     tls: parsed.tlsCertFile !== undefined && parsed.tlsKeyFile !== undefined
       ? { certFile: parsed.tlsCertFile, keyFile: parsed.tlsKeyFile } : undefined,
     webRoot: parsed.webRoot,
+    cliRoot: parsed.cliRoot,
     uploadOrigins: parsed.uploadOrigins,
     rateLimits: { windowSeconds: 60, perAddress: parsed.requestsPerAddress, perSession: parsed.requestsPerSession, perOrganisation: parsed.requestsPerOrganisation },
     live: {

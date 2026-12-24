@@ -20,6 +20,7 @@ import type { ServiceClient } from '../infra/serviceClient.infra.ts';
 import type { Staff } from '../services/admin-portal/deps.service.ts';
 import { sessionToken as sessionTokenSchema } from '../contracts/auth/session.contract.ts';
 import { refusalError, resolveBearerSession, type BearerSessionView } from '../contracts/auth/developerCredential.contract.ts';
+import { EVERY_TOKEN_ROUTES } from '../contracts/gateway/developerScopes.contract.ts';
 import { authorise } from '../contracts/policy/decision.contract.ts';
 import type { DeveloperRequestRecorder } from '../services/gateway/developerRequests.service.ts';
 import { requireComplete, resolveEdgeSession, sessionRequired } from '../services/gateway/forwarding.service.ts';
@@ -101,7 +102,9 @@ export async function admitDeveloper(services: ServiceClient, limiter: EdgeLimit
   if (!addressAllowed(locals.client?.address, [who.controls.ipAllow, who.controls.credentialIpAllow])) throw addressRefusal();
   if (who.refusal !== null) throw refusalError(who.refusal);
   if (!complete || route === undefined || route.browserOnly) throw browserOnlyRefusal();
-  if (route.scope === undefined || !who.scopes.includes(route.scope as typeof who.scopes[number])) throw scopeMissing(route.scope);
+  if (!EVERY_TOKEN_ROUTES.has(route.name) && (route.scope === undefined || !who.scopes.includes(route.scope as typeof who.scopes[number]))) {
+    throw scopeMissing(route.scope);
+  }
   await limitSession(limiter, res, who.sessionId, who.organisationId);
   await limitDeveloper(limiter, who, res, locals.correlationId);
   await requireDeveloperUse(services, who, locals.correlationId);

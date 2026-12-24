@@ -204,3 +204,13 @@ export const recordDeveloperRequests = defineContract({
   response: z.undefined(),
   maxBodyBytes: 512 * 1024,
 });
+
+/**
+ * Who the caller is, by name (ENG-729): the person and their organisation, so a tool such as Silo's CLI can say who it
+ * is signed in as and name each organisation it holds a sign-in for. The gateway adds what the session itself says.
+ */
+export const describeIdentity = defineContract({
+  service: 'auth', name: 'describeIdentity', method: 'GET', path: '/v1/identity', callers: ['gateway'],
+  context: 'organisation', idempotency: 'none',
+  response: z.object({ displayName: z.string(), email: z.string(), organisationName: z.string(), organisationSlug: z.string() }),
+});

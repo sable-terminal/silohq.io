@@ -41,6 +41,9 @@ export const SERVICE_AREA: Readonly<Record<string, DeveloperArea>> = {
 /** A route the gateway answers itself reads the person's own session: the workspace's. */
 const ANSWERED: DeveloperArea = 'workspace';
 
+/** Routes any developer token may call, whatever its scopes: a token asking who it is (ENG-729). */
+export const EVERY_TOKEN_ROUTES: ReadonlySet<string> = new Set(['readDeveloperIdentity']);
+
 /** The scope a route belongs to, or undefined for a service with no area (which the architecture test refuses). */
 export function routeScope(route: Pick<PublicRoute, 'forwards' | 'writes'>): DeveloperScope | undefined {
   const area = route.forwards === undefined ? ANSWERED : SERVICE_AREA[route.forwards.service];

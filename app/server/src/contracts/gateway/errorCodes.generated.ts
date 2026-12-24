@@ -398,6 +398,7 @@ export const ERROR_CODES: readonly ErrorCodeReference[] = [
   { code: 'clearance.not_found', categories: ['not_found'], message: 'no such clearance' },
   { code: 'clearance.purpose_marking', categories: ['validation'], message: 'a purpose is not cleared: grant eligibility to declare it (spec 58.5)' },
   { code: 'clearance.second_person', categories: ['forbidden'], message: 'a second person approves a clearance: never the one who granted it, nor the one who holds it' },
+  { code: 'cli.not_built', categories: ['not_found'], message: 'this Silo has no build of its CLI for <platform>' },
   { code: 'clone.actor_required', categories: ['forbidden'], message: 'a member or a service principal acts here' },
   { code: 'clone.canvas_view_archived', categories: ['conflict'], message: 'an archived view does not change' },
   { code: 'clone.canvas_view_stale', categories: ['conflict'], message: 'the view changed since you read it' },

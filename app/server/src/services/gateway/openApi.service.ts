@@ -14,11 +14,11 @@
 // breakingChanges() names what a change would break for a caller written against the snapshot.
 
 import { z } from 'zod';
-import { DEVELOPER_AREA_LABELS, routeScope } from '../../contracts/gateway/developerScopes.contract.ts';
+import { DEVELOPER_AREA_LABELS, EVERY_TOKEN_ROUTES, routeScope } from '../../contracts/gateway/developerScopes.contract.ts';
 import type { PublicRoute } from '../../contracts/gateway/publicRoute.contract.ts';
 import { CORRELATION_HEADER, errorBody } from '../../contracts/endpoint.contract.ts';
 import { DEVELOPER_AREAS, DEVELOPER_SCOPES, type DeveloperArea } from '../../contracts/auth/developerCredential.contract.ts';
-import { ERROR_CODES_PATH, OPENAPI_PATH, SDKS_PATH, type SideEndpoints } from '../../contracts/gateway/sideEndpoints.contract.ts';
+import { CLI_PATH, CLI_PLATFORMS, ERROR_CODES_PATH, OPENAPI_PATH, SDKS_PATH, type SideEndpoints } from '../../contracts/gateway/sideEndpoints.contract.ts';
 
 type Json = Record<string, any>;
 
@@ -130,8 +130,9 @@ function access(route: PublicRoute): { text: string; extension: Json } {
 }
 
 function operation(route: PublicRoute, components: Components, routes: readonly PublicRoute[]): Json {
-  const scope = route.apiClient ? undefined : routeScope(route);
-  const area = scope?.split(':')[0];
+  const everyToken = EVERY_TOKEN_ROUTES.has(route.name);
+  const scope = route.apiClient || everyToken ? undefined : routeScope(route);
+  const area = (everyToken ? routeScope(route) : scope)?.split(':')[0];
   const who = access(route);
   const keyed = route.forwards?.idempotency === 'keyed';
   const apiClients = route.session === 'complete' && (route.permission !== undefined || route.decidedByService !== undefined);
@@ -143,6 +144,7 @@ function operation(route: PublicRoute, components: Components, routes: readonly 
   ];
   const lines = [
     scope === undefined ? undefined : `Scope: \`${scope}\`.`,
+    everyToken ? 'Any token may call it, whatever its scopes.' : undefined,
     who.text,
     apiClients ? 'API clients may call it.' : route.session === 'complete' ? 'For a person: an API client is refused.' : undefined,
     keyed ? 'Send an Idempotency-Key: a retry with the same key returns the first result.' : undefined,
@@ -166,7 +168,7 @@ function operation(route: PublicRoute, components: Components, routes: readonly 
   const success: Json = { description: STATUS_TEXT[route.status] ?? 'OK', headers: RESPONSE_HEADERS };
   if (route.status !== 204) success['content'] = { 'application/json': { schema: components.convert(route.response, 'output', `${id}Response`) } };
   op['responses'] = { [String(route.status)]: success, ...ERROR_RESPONSES };
-  op['security'] = route.apiClient ? [] : [{ oauth2: [scope] }, { bearer: [scope] }];
+  op['security'] = route.apiClient ? [] : everyToken ? [{ oauth2: [] }, { bearer: [] }] : [{ oauth2: [scope] }, { bearer: [scope] }];
   if (route.deprecated !== undefined) op['deprecated'] = true;
   op['x-silo-scope'] = scope ?? null;
   op['x-silo-access'] = who.extension;
@@ -323,6 +325,47 @@ function sideOperations(side: SideEndpoints, origin: string): Json {
           + '1.23 or later) or Rust (reqwest and serde, blocking).',
         parameters: [{ name: 'language', in: 'path', required: true, schema: { type: 'string', enum: ['typescript', 'python', 'go', 'rust'] } }],
         responses: { 200: { description: 'The SDK.', content: { 'application/gzip': { schema: { type: 'string', contentEncoding: 'binary' } } } } },
+        'x-silo-scope': null,
+      },
+    },
+    [CLI_PATH]: {
+      get: {
+        operationId: 'listCliBuilds', ...tags('reference'), security: [],
+        description: 'The builds of Silo\'s CLI this Silo serves, each with its platform, size and SHA-256 (an empty list where none was built).',
+        responses: {
+          200: {
+            description: 'The builds.',
+            content: {
+              'application/json': {
+                schema: {
+                  type: 'object', required: ['version', 'builds'],
+                  properties: {
+                    version: { type: ['string', 'null'] },
+                    builds: {
+                      type: 'array',
+                      items: {
+                        type: 'object', required: ['platform', 'name', 'file', 'bytes', 'sha256'],
+                        properties: { platform: { type: 'string' }, name: { type: 'string' }, file: { type: 'string' }, bytes: { type: 'integer' }, sha256: { type: 'string' } },
+                      },
+                    },
+                  },
+                },
+              },
+            },
+          },
+        },
+        'x-silo-scope': null,
+      },
+    },
+    [`${CLI_PATH}/{platform}`]: {
+      get: {
+        operationId: 'downloadCli', ...tags('reference'), security: [],
+        description: 'One build of Silo\'s CLI, `silo` (or `silo.exe`); its SHA-256 is in X-Content-SHA256. Not found where this Silo has no build for the platform.',
+        parameters: [{ name: 'platform', in: 'path', required: true, schema: { type: 'string', enum: CLI_PLATFORMS.map((p) => p.platform) } }],
+        responses: {
+          200: { description: 'The binary.', content: { 'application/octet-stream': { schema: { type: 'string', contentEncoding: 'binary' } } } },
+          404: { $ref: '#/components/responses/Refused' },
+        },
         'x-silo-scope': null,
       },
     },

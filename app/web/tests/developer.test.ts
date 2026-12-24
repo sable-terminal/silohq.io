@@ -8,7 +8,10 @@
 // signed with it, one the endpoint refuses says so, and each attempt is shown.
 
 import assert from 'node:assert/strict';
-import { createHmac } from 'node:crypto';
+import { createHash, createHmac } from 'node:crypto';
+import { mkdtempSync, writeFileSync } from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
 import { after, before, beforeEach, describe, test } from 'node:test';
 import type { Browser, Page } from 'playwright-core';
 import { charge } from '../../server/src/contracts/metering/charge.contract.ts';
@@ -25,6 +28,8 @@ import { createConnectCell, type ConnectCell, type Signed } from '../../server/t
 import { uuidv7 } from '../../server/tests/db/harness.helper.ts';
 import { LOCAL } from '../../server/tests/infra/services.helper.ts';
 import { buildExport, gatewayAt, launch, open, shot, signIn, skip } from './browser.helper.ts';
+
+const CLI_STAND_IN = Buffer.from('a stand-in for the CLI built for macOS on Apple silicon');
 
 let cell: ConnectCell;
 let browser: Browser;
@@ -75,7 +80,11 @@ describe('Developer Mode in a browser (ENG-722)', { skip }, () => {
     await cell.start(createNotifyService({ egress, sweep: false }), 'notify', 'test_app',
       { SMTP_HOST: '127.0.0.1', SMTP_PORT: '1', SMTP_TLS: 'none', NOTIFY_LINK_BASE_URL: 'http://app.test/' });
     await cell.start(createActionsService({ sweep: false }), 'actions', 'test_app');
-    await cell.start(createGatewayService(), 'gateway', 'test_app', gateway.env);
+    // One build of the CLI for the page to offer (ENG-729): a stand-in for what npm run cli:build makes.
+    const cliRoot = mkdtempSync(path.join(os.tmpdir(), 'silo-cli-dist-'));
+    writeFileSync(path.join(cliRoot, 'silo-darwin-arm64'), CLI_STAND_IN);
+    writeFileSync(path.join(cliRoot, 'version.txt'), '1.0.0\n');
+    await cell.start(createGatewayService(), 'gateway', 'test_app', { ...gateway.env, GATEWAY_CLI_ROOT: cliRoot });
     await cell.signIn('root@acme.example');
     developer = await cell.member('dev@acme.example', 'Member', 'platform');
     browser = await launch();
@@ -159,7 +168,7 @@ describe('Developer Mode in a browser (ENG-722)', { skip }, () => {
     assert.deepEqual(problems, []);
   });
 
-  test('the page points to the API\'s specification, its error codes and its SDKs, each made from the routes served (ENG-724, ENG-728)', async () => {
+  test('the page points to the API\'s specification, its error codes, its SDKs and its CLI, each made from the routes served (ENG-724, ENG-728, ENG-729)', async () => {
     const reference = dev.locator('section').filter({ has: dev.getByRole('heading', { name: 'Reference' }) });
     await reference.scrollIntoViewIfNeeded();
     const spec = reference.getByRole('link', { name: '/api/v1/openapi.json' });
@@ -188,6 +197,23 @@ describe('Developer Mode in a browser (ENG-722)', { skip }, () => {
     assert.ok(download.size > 10_000, `an archive of ${download.size} bytes`);
     await sdks.scrollIntoViewIfNeeded();
     await shot(dev, 'developer-sdks');
+
+    // The CLI: the builds this Silo has, each with its SHA-256, then how to sign in to this Silo (ENG-729).
+    const cli = dev.locator('section').filter({ has: dev.getByRole('heading', { name: 'Silo CLI' }) });
+    const mac = cli.getByRole('link', { name: 'macOS (Apple silicon)' });
+    await mac.waitFor();
+    assert.equal(await mac.getAttribute('href'), '/api/v1/cli/darwin-arm64');
+    assert.equal(await cli.getByRole('link', { name: 'Windows (x86-64)' }).count(), 0, 'only what was built is offered');
+    const sha = createHash('sha256').update(CLI_STAND_IN).digest('hex');
+    await cli.getByText(sha.slice(0, 16)).waitFor();
+    await cli.getByText(`silo login ${origin}`).waitFor();
+    const fetched = await dev.evaluate(async () => {
+      const res = await fetch('/api/v1/cli/darwin-arm64');
+      return { status: res.status, name: res.headers.get('content-disposition'), sha: res.headers.get('x-content-sha256'), body: await res.text(), other: (await fetch('/api/v1/cli/windows-amd64')).status };
+    });
+    assert.deepEqual([fetched.status, fetched.name, fetched.sha, fetched.body, fetched.other], [200, 'attachment; filename="silo"', sha, CLI_STAND_IN.toString(), 404]);
+    await cli.scrollIntoViewIfNeeded();
+    await shot(dev, 'developer-cli');
     assert.deepEqual(problems, []);
   });
 

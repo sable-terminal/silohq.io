@@ -24,6 +24,20 @@ export const TYPESCRIPT_SDK_PATH = `${API_PREFIX}/developer/typescript-sdk`;
 export const OPENAPI_PATH = `${API_PREFIX}/openapi.json`;
 /** The SDKs (DM7, ENG-728): <SDKS_PATH>/<language>, a .tar.gz for each of typescript, python, go and rust. */
 export const SDKS_PATH = `${API_PREFIX}/sdks`;
+/** Silo's CLI (DM8, ENG-729): CLI_PATH lists the builds this Silo serves; <CLI_PATH>/<platform> is one. */
+export const CLI_PATH = `${API_PREFIX}/cli`;
+
+/** The platforms Silo's CLI is built for (npm run cli:build), each a file silo-<platform>, with .exe on Windows. */
+export const CLI_PLATFORMS = [
+  { platform: 'darwin-arm64', name: 'macOS (Apple silicon)' },
+  { platform: 'darwin-amd64', name: 'macOS (Intel)' },
+  { platform: 'linux-amd64', name: 'Linux (x86-64)' },
+  { platform: 'linux-arm64', name: 'Linux (Arm)' },
+  { platform: 'windows-amd64', name: 'Windows (x86-64)' },
+] as const;
+export type CliPlatform = (typeof CLI_PLATFORMS)[number]['platform'];
+/** A build's file name in the folder it is served from. */
+export const cliFile = (platform: CliPlatform): string => `silo-${platform}${platform.startsWith('windows') ? '.exe' : ''}`;
 export const ERROR_CODES_PATH = `${API_PREFIX}/error-codes.json`;
 
 export interface SideEndpoints {

@@ -27,7 +27,7 @@ import type { HandlerContext } from '../../infra/http.infra.ts';
 import { inTransaction } from '../../infra/postgres.infra.ts';
 import type { DeveloperCredential } from '../../models/iam/developerCredential.model.ts';
 import {
-  developerCredentialRepo, developerRequestRepo, membershipRepo, oauthGrantRepo, organisationRepo, sessionRepo,
+  developerCredentialRepo, developerRequestRepo, membershipRepo, oauthGrantRepo, organisationRepo, sessionRepo, userRepo,
 } from '../../repos/iam/index.repo.ts';
 import { constantTimeEqual } from '../../utils/crypto.util.ts';
 import { AppError, isAppError } from '../../utils/errors.util.ts';
@@ -320,4 +320,17 @@ export async function recordRequests(deps: AuthDeps, requests: readonly Develope
       ipHash: deps.guard.addressHash(r.address ?? undefined) ?? null, userAgent: r.userAgent, occurredAt: r.occurredAt,
     }))));
   }
+}
+
+/** Who the caller is, by name (ENG-729): the person's name and email, and their organisation's name and short name. */
+export async function describeIdentity(deps: AuthDeps, ctx: HandlerContext): Promise<{ displayName: string; email: string; organisationName: string; organisationSlug: string }> {
+  const { organisationId, userId, membershipId } = ctx.request;
+  if (organisationId === undefined || userId === undefined || membershipId === undefined) throw new AppError('forbidden', 'sign in as a member', { code: 'auth.not_permitted' });
+  const found = await inTransaction(deps.databases.pool('control'), ctx.request, async (db) => ({
+    user: await userRepo.findById(db, userId), organisation: await organisationRepo.findById(db, organisationId),
+  }), { readOnly: true });
+  if (!found.user || !found.organisation) throw new AppError('unauthenticated', 'the session names no person', { code: 'auth.session_invalid' });
+  const email = String(found.user.email);
+  const name = `${found.user.firstName} ${found.user.lastName}`.trim();
+  return { displayName: name === '' ? email : name, email, organisationName: found.organisation.name, organisationSlug: found.organisation.slug };
 }

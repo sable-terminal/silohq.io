@@ -980,6 +980,104 @@ decides:
 - Server, `tests/services/mcp.test.ts`: the D425 file typechecks and works on top of the runtime.
 - Web, `tests/developer.test.ts`: the SDKs section links each download, and the Python archive is served.
 
+### DM8, 24 December 2026 (ENG-729)
+
+Built as 2.10 says. Three choices 2.10 leaves open are in `decisionsNeeded.md`. Each is built as recommended until
+Tommy decides:
+- D-42, where sign-ins are kept: a file only the person can read, until the OS keychain is chosen;
+- D-43, signing the binaries: unsigned, each download's SHA-256 shown;
+- D-44, package managers: downloads from the cell only.
+
+**What a person sees**
+- **Account › Developer, Silo CLI.** It lists the builds this Silo serves, each with its SHA-256 to copy, the likely
+  platform first. Then it gives the command to sign in to this Silo (`silo login <its address>`), with the one-time
+  steps on a Mac or Linux (`chmod +x`, and macOS's quarantine while the binaries are unsigned, D-43). Where the CLI
+  was not built, it says so.
+- **`GET /api/v1/cli`** lists the builds (platform, name, file, size, SHA-256). **`GET /api/v1/cli/<platform>`** is
+  one build, for `darwin-arm64`, `darwin-amd64`, `linux-amd64`, `linux-arm64` or `windows-amd64`, with its SHA-256 in
+  `X-Content-SHA256`; a platform not built is `cli.not_built`. Like the SDKs, these need no session, and the OpenAPI
+  document lists them (`listCliBuilds`, `downloadCli`).
+
+**The CLI** (`cli/`, module `silohq.io/cli`)
+- **One Go binary** on the generated Go SDK and the standard library, about 7 to 8 MB.
+- **Signing in:**
+  - `silo login <address>` signs in as Silo's own public client `silo-cli`: PKCE in the person's browser with a
+    loopback redirect, or `--device` for a code to enter. `--scope` asks for less.
+  - It then asks the Silo who that is and keeps the sign-in for that organisation. A token is for one organisation,
+    so each organisation is its own sign-in: `silo orgs` lists them, `silo use <organisation>` picks one, `--org` uses
+    another for one command, and `silo logout` (`--all`) revokes and forgets.
+  - A refresh token that replaces itself is kept the moment it changes.
+- **`silo whoami`** reads the new `readDeveloperIdentity` (`GET /api/v1/developer/identity`): the person, their
+  organisation and short name, whether the token came from a credential, a sign-in or the browser, its scopes and
+  when it ends.
+  - **Any scope:** any token may ask, whatever its scopes (`EVERY_TOKEN_ROUTES`, the only route without one), and it
+    learns nothing of the person's other organisations.
+  - **Names:** auth's new `describeIdentity` gives the person's and the organisation's names. The gateway adds what
+    the session says.
+- **`silo api <operation>`** calls any operation the Silo describes.
+  - **Run time:** it reads the Silo's own `/api/v1/openapi.json` at run time, kept by its ETag, so a binary older than
+    the Silo still reaches every operation.
+  - **Fields:** `-f key=value` (text) and `-F key=value` (typed: true, false, null, numbers, JSON, `@file`) go to the
+    path, the query or the body, whichever the operation takes. A dotted key reaches into the body.
+  - **Other options:** `--input` sends a JSON body from a file or stdin, `--paginate` follows the pages, and `--list`
+    and `--describe` show what there is.
+- **The commands for what people do most:**
+  - `query` (a plan in the model's names) and `ask` (a question in words): rows as a table, and a refusal or a
+    clarification exits non-zero;
+  - `model` (types, links, metrics) and `connections`;
+  - `apps`, `workflows` (Silo's Work), `pipelines` (and run one) and `crons`;
+  - `datasilo`: databases, tables, statements, loads and exports, and `sql`, which waits for the statement and shows
+    its rows under their columns;
+  - `jobs`, `webhooks` (list, show, events, deliveries, test, delete) and `credentials` (list, revoke).
+  Each takes `-f` and `-F` too, so nothing a command leaves out is out of reach.
+- **Output:** a table for people, its columns the command's own or a row's fields one level deep, or
+  `-o`/`--output json` for scripts, exactly as Silo sent it.
+- **CI:** `SILO_CLIENT_ID` and `SILO_CLIENT_SECRET`, or `SILO_TOKEN`, with `SILO_URL`. `--no-input` (or `CI`) never
+  asks.
+- **Exit codes:**
+  - 0: done;
+  - 1: failed;
+  - 2: used wrongly, or refused as invalid;
+  - 3: not signed in;
+  - 4: not permitted (with how to ask for a missing scope);
+  - 5: not found;
+  - 6: in conflict;
+  - 7: limited.
+  Every refusal says Silo's code and the request's reference.
+
+**How it is built**
+- **The Go SDK's runtime** gains `Route`, `Call` and `CallPages`, for a program that reads the specification at run
+  time; the CLI is built on them. The generated methods share the same paging.
+- **`npm run cli:build`** (`src/scripts/cliBuild.script.ts`) writes the Go SDK into `cli/sdk`, then builds every
+  platform into `cli/dist` (`--here` for this machine only). Both folders are generated, never committed. It fetches
+  nothing, so it builds air-gapped. `src/scripts/sdk.script.ts` writes any SDK to a folder.
+- **Serving:** the gateway serves `GATEWAY_CLI_ROOT`. `npm run try` sets it to `cli/dist` where it exists.
+
+**Tests**
+- Server, `tests/services/cli.test.ts` (8 tests). The CLI is built from `cli/` on the SDK a test cell generates, then
+  run against the cell, the test playing the person on the device page and the consent page. It covers:
+  - not signed in (exit 3);
+  - device sign-in, kept for the organisation;
+  - whoami and orgs;
+  - `api` by name; `webhooks events`, `model types` and `query` as tables and JSON (a count of 12);
+  - connections, jobs, credentials and webhooks;
+  - exit codes, with Silo's code and reference;
+  - CI with a developer credential, a route outside its scopes exiting 4;
+  - a renewed sign-in kept;
+  - browser sign-in with PKCE, then sign-out.
+- CLI, `go test ./` in `cli/` (7 tests), against a stand-in Silo with a small specification of its own:
+  - fields sorted into path, query and body, typed, dotted;
+  - a keyed route given a key;
+  - exit codes;
+  - tables with nested columns, and JSON;
+  - `--paginate` over three pages;
+  - the specification kept by its ETag;
+  - organisations listed and chosen, the file readable by its owner only and never the tokens shown;
+  - `datasilo sql` waiting for its rows.
+- Server architecture: the identity route is the only one without a scope; the snapshot and error codes are current.
+- Web, `tests/developer.test.ts`: the CLI section offers only what was built, with its SHA-256 and the login command,
+  and the download is the file built.
+
 ## 5. The brief (Tommy, 23 December 2026)
 
 "Admin can grant developer permissions to users. Every single feature must be accessible via API."

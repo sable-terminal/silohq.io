@@ -77,3 +77,7 @@
 .references li { display: grid; grid-template-columns: 14rem minmax(0, 1fr) 2rem; align-items: baseline; gap: 4px 16px; }
 .references li span { color: var(--text-muted); font-size: var(--text-sm); }
 @media (max-width: 720px) { .references li { grid-template-columns: minmax(0, 1fr) 2rem; } .references li span { grid-column: 1 / -1; grid-row: 2; } }
+/* Silo CLI (ENG-729): the sign-in command to copy, and what to do on a Mac the first time. */
+.cliSteps { display: flex; flex-direction: column; gap: 8px; margin-top: 16px; }
+.cliSteps p { margin: 0; font-size: var(--text-sm); }
+.command { display: flex; align-items: center; gap: 8px; padding: 8px 12px; border: 1px solid var(--border); border-radius: var(--radius-small); background: var(--surface-sunken); width: fit-content; max-width: 100%; }

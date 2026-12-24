@@ -721,6 +721,7 @@ export const ROUTES = {
   readDataSiloStatement: { method: 'GET', path: '/api/v1/data-silo/statements/:statementId', keyed: false, session: 'complete', access: 'own', writes: false },
   readDataSiloStream: { method: 'GET', path: '/api/v1/data-silo/streams/:streamId', keyed: false, session: 'complete', access: 'service', writes: false },
   readDeclassification: { method: 'GET', path: '/api/v1/governance/declassifications/:declassificationId', keyed: false, session: 'complete', access: 'service', writes: false },
+  readDeveloperIdentity: { method: 'GET', path: '/api/v1/developer/identity', keyed: false, session: 'complete', access: 'own', writes: false },
   readDeveloperPolicy: { method: 'GET', path: '/api/v1/developer/policy', keyed: false, session: 'complete', access: 'service', writes: false },
   readDeveloperUsage: { method: 'GET', path: '/api/v1/developer/usage', keyed: false, session: 'complete', access: 'service', writes: false },
   readDeviceAuthorisation: { method: 'GET', path: '/api/v1/developer/oauth/device', keyed: false, session: 'complete', access: 'service', writes: false },
@@ -1827,6 +1828,7 @@ export interface Routes {
   readDataSiloStatement: typeof m11.readDataSiloStatementRoute;
   readDataSiloStream: typeof m11.readDataSiloStreamRoute;
   readDeclassification: typeof m16.readDeclassification;
+  readDeveloperIdentity: typeof m12.readDeveloperIdentity;
   readDeveloperPolicy: typeof m12.readDeveloperPolicy;
   readDeveloperUsage: typeof m12.readDeveloperUsage;
   readDeviceAuthorisation: typeof m12.readDeviceAuthorisation;

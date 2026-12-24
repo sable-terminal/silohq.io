@@ -26,6 +26,7 @@ const NOT_FETCHED: Record<string, string> = {
   createSkill: 'Work (8 Dec 2026): in the web client Silo writes a skill from a description (draftSkill) and people change it by asking; a skill written in full comes from API clients',
   readObjectChanges: 'D426: an object\'s page reads its one history (readObjectHistory), which gathers these changes; API clients may read them alone',
   getWebhook: 'DM6: the Webhooks page lists each webhook with everything it shows (listWebhooks); code reads one webhook alone',
+  readDeveloperIdentity: 'DM8: for tools such as Silo\'s CLI to say who a token is; a page knows who is signed in from the session',
   ...Object.fromEntries(['createActionEventSubscription', 'listActionEventSubscriptions', 'setActionEventSubscriptionStatus'].map((r) => [r,
     'DM6: deprecated, replaced by the webhook routes the Webhooks page calls; kept until their sunset for callers written against them'])),
   ...Object.fromEntries(['createRecognitionLens', 'updateRecognitionLens', 'openRecognitionLens', 'copyRecognitionLens', 'shareRecognitionLens', 'listRecognitionLensShares',

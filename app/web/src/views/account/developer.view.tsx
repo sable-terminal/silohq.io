@@ -434,6 +434,65 @@ const SDKS = [
   { language: 'rust', name: 'Rust', what: 'Blocking calls over reqwest and serde, or over a transport of your own.' },
 ] as const;
 
+/** One build of Silo's CLI this Silo serves (ENG-729): GET /api/v1/cli lists them. */
+interface CliBuild { platform: string; name: string; file: string; bytes: number; sha256: string }
+
+/** The platform this browser most likely runs on, to list its build first (a browser cannot always tell, so nothing is claimed). */
+function thisPlatform(): string | undefined {
+  if (typeof navigator === 'undefined') return undefined;
+  const ua = navigator.userAgent;
+  if (/Windows/.test(ua)) return 'windows-amd64';
+  if (/Mac OS X|Macintosh/.test(ua)) return 'darwin-arm64';
+  if (/Linux/.test(ua)) return /aarch64|arm64/.test(ua) ? 'linux-arm64' : 'linux-amd64';
+  return undefined;
+}
+
+/** Silo's CLI (ENG-729): the builds this Silo serves, then how to sign in to this Silo from it. */
+function Cli() {
+  const origin = typeof window === 'undefined' ? '' : window.location.origin;
+  const [builds, setBuilds] = useState<CliBuild[] | undefined>();
+  const [failed, setFailed] = useState(false);
+  useEffect(() => {
+    let live = true;
+    fetch('/api/v1/cli').then(async (res) => {
+      const body = res.ok ? await res.json() as { builds: CliBuild[] } : { builds: [] };
+      if (live) setBuilds(body.builds);
+    }).catch(() => { if (live) setFailed(true); });
+    return () => { live = false; };
+  }, []);
+  const mine = thisPlatform();
+  const ordered = [...(builds ?? [])].sort((a, b) => Number(b.platform === mine) - Number(a.platform === mine));
+  return (
+    <Section title="Silo CLI" description="Silo from the command line, as you: sign in once in your browser, then call any route above, or use its commands for what people do most. It does only what you can do here.">
+      {failed ? <ErrorMessage error={new Error('The list of downloads could not be read. Try again in a moment.')} /> : null}
+      {builds !== undefined && builds.length === 0 ? (
+        <Banner tone="info" title="The CLI has not been built on this Silo">Ask whoever runs this Silo to build it; until then, every route is in the SDKs above.</Banner>
+      ) : null}
+      {ordered.length > 0 ? (
+        <ul className={styles.references}>
+          {ordered.map((build) => (
+            <li key={build.platform}>
+              <a href={`/api/v1/cli/${build.platform}`} download={build.file}>{build.name}</a>
+              <span>SHA-256 <span className={styles.mono}>{build.sha256.slice(0, 16)}…</span></span>
+              <CopyButton value={build.sha256} label="Copy its SHA-256" />
+            </li>
+          ))}
+        </ul>
+      ) : null}
+      {ordered.length > 0 ? (
+        <div className={styles.cliSteps}>
+          <p>Then sign in to this Silo:</p>
+          <div className={styles.command}>
+            <code className={styles.mono}>silo login {origin}</code>
+            <CopyButton value={`silo login ${origin}`} label="Copy the command" />
+          </div>
+          <p className={styles.note}>On a Mac or Linux, make the download runnable first: <code className={styles.mono}>chmod +x ./silo</code>. On a Mac, the first time you run it, macOS may say it cannot check the download: run <code className={styles.mono}>xattr -d com.apple.quarantine ./silo</code>, or open it from Finder with Control-click, Open. With no browser on the machine, add <code className={styles.mono}>--device</code> for a code to enter instead.</p>
+        </div>
+      ) : null}
+    </Section>
+  );
+}
+
 function Sdks() {
   return (
     <Section title="SDKs" description="A client for every route, typed, that signs in, renews its token, waits and tries again when Silo is busy, and pages for you. Made by this Silo from its own specification: download again after Silo is updated.">
@@ -506,6 +565,7 @@ export function DeveloperCredentials() {
       </Section>
       <Applications />
       <SignedInTools />
+      <Cli />
       <Sdks />
       <Reference />
       {making ? <MakeCredential onClose={() => setMaking(false)} onMade={(credential, secret) => {

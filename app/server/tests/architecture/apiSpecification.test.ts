@@ -7,6 +7,7 @@ import { readFile } from 'node:fs/promises';
 import { test } from 'node:test';
 import { Validator } from '@seriousme/openapi-schema-validator';
 import { z } from 'zod';
+import { EVERY_TOKEN_ROUTES } from '../../src/contracts/gateway/developerScopes.contract.ts';
 import { definePublicRoute } from '../../src/contracts/gateway/publicRoute.contract.ts';
 import { PUBLIC_ROUTES } from '../../src/contracts/gateway/routeTable.contract.ts';
 import { SIDE_ENDPOINTS } from '../../src/contracts/gateway/sideEndpoints.contract.ts';
@@ -52,10 +53,16 @@ test('it lists every route a developer may call, with its scope, and no browser-
   assert.ok(PUBLIC_ROUTES.some((r) => r.browserOnly && !r.apiClient), 'there are browser-only routes to leave out');
   for (const route of PUBLIC_ROUTES.filter((r) => published(r) && !r.apiClient)) {
     const op = operations(document).find((o) => o['operationId'] === route.name)!;
+    if (EVERY_TOKEN_ROUTES.has(route.name)) {
+      // A token asking who it is needs no scope (ENG-729).
+      assert.deepEqual([op['x-silo-scope'], op['security']], [null, [{ oauth2: [] }, { bearer: [] }]], `${route.name} needs no scope`);
+      continue;
+    }
     assert.match(String(op['x-silo-scope']), /^[a-z_]+:(read|write)$/, `${route.name} names its scope`);
     assert.deepEqual(op['security'], [{ oauth2: [op['x-silo-scope']] }, { bearer: [op['x-silo-scope']] }]);
   }
-  for (const name of ['oauthToken', 'oauthRevoke', 'oauthDeviceAuthorisation', 'oauthRegister', 'mcp', 'openApiDocument', 'errorCodes']) {
+  assert.deepEqual([...EVERY_TOKEN_ROUTES], ['readDeveloperIdentity'], 'only a token asking who it is goes without a scope');
+  for (const name of ['oauthToken', 'oauthRevoke', 'oauthDeviceAuthorisation', 'oauthRegister', 'mcp', 'openApiDocument', 'errorCodes', 'downloadSdk', 'listCliBuilds', 'downloadCli']) {
     assert.ok(ids.has(name), `${name} is listed beside the route table`);
   }
 });

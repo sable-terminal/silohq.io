@@ -55,11 +55,12 @@ export const ACCOUNT: readonly Place[] = [
     does: ['Make a credential for a script, notebook, pipeline or tool, choosing what it may read and change', 'See when each was last used',
       'Rotate a credential\'s secret', 'Revoke a credential', 'Limit the addresses a credential may be used from', 'Register an internal tool so people sign in to it as themselves (OAuth)',
       'See the tools you signed in to, the Silo CLI and AI tools among them, and sign one out',
-      'Download an SDK for TypeScript, Python, Go or Rust'],
+      'Download an SDK for TypeScript, Python, Go or Rust', 'Download Silo\'s CLI and sign in to this Silo from the command line'],
     keywords: ['api', 'developer', 'credential', 'token', 'key', 'secret', 'client id', 'bearer', 'sdk', 'code', 'script', 'automation', 'programmatic',
-      'oauth', 'application', 'mcp', 'cli', 'signed in', 'consent', 'refresh token', 'client library', 'typescript', 'javascript', 'python', 'go', 'golang', 'rust'],
+      'oauth', 'application', 'mcp', 'cli', 'signed in', 'consent', 'refresh token', 'client library', 'typescript', 'javascript', 'python', 'go', 'golang', 'rust', 'command line', 'terminal', 'shell'],
     routes: ['listDeveloperCredentials', 'createDeveloperCredential', 'revokeDeveloperCredential', 'rotateDeveloperCredential', 'updateDeveloperCredential',
-      'listOAuthApplications', 'createOAuthApplication', 'revokeOAuthApplication', 'rotateOAuthApplicationSecret', 'listOAuthGrants', 'revokeOAuthGrant'],
+      'listOAuthApplications', 'createOAuthApplication', 'revokeOAuthApplication', 'rotateOAuthApplicationSecret', 'listOAuthGrants', 'revokeOAuthGrant',
+      'readDeveloperIdentity'],
   },
   {
     // Developer Mode's usage and request history (ENG-726): a person's own, or everyone's for a holder of developer.manage.
