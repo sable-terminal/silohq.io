@@ -1101,3 +1101,53 @@ The brief asks for:
 - **Documentation:** the guides listed in DM10.
 - **Commercial:** included in every plan, for internal use only, with no public-facing applications, resale,
   redistribution or white-labelling.
+
+## 6. Decisions, 24 December 2026
+
+Tommy answered every decision raised while building DM4 to DM8 (`decisionsNeeded.md`, D-28 to D-44). He approved the
+recommendations, with two different choices (D-29, D-30), D-44 kept as built for launch, and the requirements below.
+Launch is 11 January 2027: nothing public that is not needed for it goes in before then. Each piece of work is under the
+ticket named.
+
+**The admin controls (DM4)**
+- **D-28, plan ceilings: (a).** Self-serve limits come from billing's entitlements (ENG-714). Contractual customers
+  set their own within the cell's capacity. As built.
+- **D-29, what a budget counts: (b), tokens and simulations, each with its own budget** (ENG-734).
+- **D-30, who is told at 80% and 100%: (b), those who manage Developer Mode and the credential's owner** (ENG-734).
+- **D-31, code changing the controls: (a), never.** A credential must not raise its own privileges. As built.
+- **D-32, tightening a control: (a), at once and undone by loosening.** As built.
+  - *Requirement:* a credential, sign-in or application that was revoked never becomes active again because a policy
+    is relaxed (ENG-735).
+- **D-33, what the limits count: (a), Developer Mode's traffic only.** People in the browser are not slowed. As built.
+- **D-34, background work from code: (a).** It survives the access token's expiry and is stopped by revocation,
+  suspension or losing the role, its permissions checked as it goes (ENG-732).
+  - *Requirement:* it has its own execution time limit, and the budgets are enforced while it runs.
+
+**Usage and webhooks (DM5, DM6)**
+- **D-35, MCP and the limits: (a), each route a tool calls counts.** As built.
+- **D-36, the first events: (a), Actions first, the rest in the order written in 2.8,** each with its own check of who
+  may see it. As built.
+- **D-37, "may see": (a), checked at each delivery as the owner could read it through the API then.** As built.
+- **D-38, who makes webhooks: (a), in the browser, where the secret is shown once.** As built.
+  - *Requirement:* changing a webhook's destination, from either place, cannot get round the network restrictions or
+    the administrative controls a new one meets (ENG-736).
+
+**The SDKs (DM7)**
+- **D-39, testing the Rust SDK's transport: (a), a dedicated SDK toolchain image with reqwest,** the scenario run
+  natively, as customers build it (ENG-737).
+- **D-40, blocking or async Rust: (a), blocking first, async later.**
+  - *Correction:* the recommendation said reqwest's blocking client also works inside programs that use tokio. It
+    does not: `reqwest::blocking` panics when called within an async runtime. The Rust SDK's README says so, and how
+    to call it from such a program (ENG-738).
+- **D-41, publishing names: (a), with `@silohq/sdk` on npm from the outset** (ENG-738). Nothing is published yet.
+  - *Requirement:* the SDKs do not grant permission to build external commercial products on Silo's infrastructure.
+    Developer Mode is for a customer's internal organisational use, as 2.13 says. Every SDK's README, the CLI and
+    Account › Developer say so (ENG-738).
+
+**The CLI (DM8)**
+- **D-42, where sign-ins are kept: (a), the operating system's keychain wherever there is one** (ENG-739).
+  - *Requirement:* a file readable only by its owner is a fallback, said plainly where it is used.
+- **D-43, signing: (a), signed and notarised binaries before any customer is given them** (ENG-740). This needs Silo's
+  Apple Developer ID and a Windows code-signing certificate. Until then the builds are for Silo's own use.
+- **D-44, package managers: (b) for launch, downloads from the cell only.** Homebrew and winget follow after
+  11 January, once the binaries are signed (ENG-741).
