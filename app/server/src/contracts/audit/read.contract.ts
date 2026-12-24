@@ -54,6 +54,8 @@ export const listAuditEvents = defineContract({
     scopeId: z.uuid().optional(),
     resourceType: snake.optional(),
     resourceId: z.uuid().optional(),
+    /** The events of one request: a developer request's correlation id from its history (ENG-726). */
+    correlationId: z.uuid().optional(),
     cursor: cursor.optional(),
     limit: limit(500, 100),
   }),

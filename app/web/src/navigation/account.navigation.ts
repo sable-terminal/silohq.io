@@ -61,6 +61,17 @@ export const ACCOUNT: readonly Place[] = [
       'listOAuthApplications', 'createOAuthApplication', 'revokeOAuthApplication', 'rotateOAuthApplicationSecret', 'listOAuthGrants', 'revokeOAuthGrant'],
   },
   {
+    // Developer Mode's usage and request history (ENG-726): a person's own, or everyone's for a holder of developer.manage.
+    id: 'developerusage', label: 'Developer usage', href: '/account/developer-usage/', icon: 'chart', permission: 'developer.use',
+    purpose: 'What your credentials and signed-in tools did: requests and failures each day, the tokens their work was charged, and each request.',
+    does: ['See requests and failures per day', 'See each credential and tool with its requests, failures, speed and the tokens it was charged',
+      'See the routes called most and the errors seen most', 'Look through every request, filtered by credential, route, outcome or error',
+      'Copy a request\'s reference, which its audit events carry', 'See everyone\'s, if you manage Developer Mode'],
+    keywords: ['api', 'usage', 'requests', 'calls', 'errors', 'failures', 'rate limit', 'credits', 'tokens', 'charged', 'history', 'logs', 'request log',
+      'developer', 'credential', 'correlation', 'latency'],
+    routes: ['readDeveloperUsage', 'listDeveloperRequests', 'listDeveloperCredits'],
+  },
+  {
     id: 'organisations', label: 'Organisations', href: '/account/organisations/', icon: 'building', purpose: 'The organisations you belong to.',
     does: ['Switch organisation'], keywords: ['switch', 'tenant', 'workspace'],
     routes: ['listMyMemberships', 'switchMembership'],

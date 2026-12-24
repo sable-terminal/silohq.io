@@ -18,6 +18,7 @@ import {
   revokeDeveloperCredential, rotateDeveloperCredential, updateDeveloperCredential,
 } from '../../contracts/auth/developerCredential.contract.ts';
 import { readDeveloperPolicy, updateDeveloperPolicy } from '../../contracts/auth/developerPolicy.contract.ts';
+import { listDeveloperRequests, readDeveloperUsage } from '../../contracts/auth/developerUsage.contract.ts';
 import { developerController } from '../../controllers/auth/developer.controller.ts';
 import { developerOAuthController } from '../../controllers/auth/developerOAuth.controller.ts';
 import {
@@ -202,6 +203,8 @@ export function createAuthService(options: AuthOptions = {}): ServiceDefinition 
           route(readDeveloperPolicy, developer.readDeveloperPolicy), route(updateDeveloperPolicy, developer.updateDeveloperPolicy),
           route(issueDeveloperSession, developer.issueDeveloperSession), route(resolveBearerSession, developer.resolveBearerSession),
           route(recordDeveloperRequests, developer.recordDeveloperRequests),
+          // Developer Mode's usage and request history (ENG-726).
+          route(listDeveloperRequests, developer.listDeveloperRequests), route(readDeveloperUsage, developer.readDeveloperUsage),
           route(createOAuthApplication, developerOAuth.createOAuthApplication), route(listOAuthApplications, developerOAuth.listOAuthApplications),
           route(revokeOAuthApplication, developerOAuth.revokeOAuthApplication),
           route(rotateOAuthApplicationSecret, developerOAuth.rotateOAuthApplicationSecret),

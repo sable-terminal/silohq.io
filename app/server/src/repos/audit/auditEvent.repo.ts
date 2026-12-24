@@ -24,6 +24,8 @@ export interface AuditEventFilter {
   event?: string | undefined;
   membershipId?: string | undefined;
   resource?: { type: string; id: string } | undefined;
+  /** The events of one request (ENG-726). */
+  correlationId?: string | undefined;
   /** Only events about this scope or a scope beneath it (spec 63.5: admins read their subtree). */
   withinScopeId?: string | undefined;
   /** Keyset: events strictly before this (occurred_at, id). */
@@ -204,6 +206,7 @@ export const auditEventRepo = {
     if (filter.to !== undefined) add((n) => `e.occurred_at < ${n}`, filter.to);
     if (filter.event !== undefined) add((n) => `e.event = ${n}`, filter.event);
     if (filter.membershipId !== undefined) add((n) => `e.membership_id = ${n}`, filter.membershipId);
+    if (filter.correlationId !== undefined) add((n) => `e.correlation_id = ${n}`, filter.correlationId);
     if (filter.resource !== undefined) {
       add((n) => `e.resource_type = ${n}`, filter.resource.type);
       add((n) => `e.resource_id = ${n}`, filter.resource.id);

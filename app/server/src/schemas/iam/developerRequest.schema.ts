@@ -19,6 +19,7 @@ const columns = {
   durationMs: column.int4({ gte: 0 }),
   correlationId: column.uuid(),
   ipHash: column.bytes({ minBytes: 32, maxBytes: 32 }).nullable(),
+  userAgent: column.text({ minChars: 1, maxChars: 200 }).nullable(),
   occurredAt: column.timestamptz(),
 };
 
@@ -38,5 +39,6 @@ export const newDeveloperRequestSchema = z.strictObject({
   durationMs: columns.durationMs,
   correlationId: columns.correlationId,
   ipHash: columns.ipHash.exactOptional(),
+  userAgent: columns.userAgent.exactOptional(),
   occurredAt: columns.occurredAt,
 }) satisfies z.ZodType<NewDeveloperRequest>;

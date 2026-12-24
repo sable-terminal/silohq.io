@@ -13,6 +13,7 @@
 // revoked; no longer holding developer.use, the gateway refuses it.
 
 import { z } from 'zod';
+import { AppError, ERROR_CATEGORIES } from '../../utils/errors.util.ts';
 import { defineContract } from '../endpoint.contract.ts';
 import { client, sessionToken, sessionView } from './session.contract.ts';
 import { clientSessionView } from './clientSession.contract.ts';
@@ -141,10 +142,27 @@ export const developerSessionView = sessionView.extend({
 });
 export type DeveloperSessionView = z.infer<typeof developerSessionView>;
 
+/**
+ * Why the organisation's controls refuse a session that is otherwise live (ENG-725, ENG-726): its kind turned off, its
+ * lifetime passed, its rotation overdue. Returned rather than thrown, so the gateway refuses it after noting the request
+ * for the history; such a session carries no scopes, so it reaches nothing either way.
+ */
+export const developerRefusal = z.object({
+  category: z.enum(ERROR_CATEGORIES),
+  code: z.string().regex(/^[a-z][a-z0-9_.]*$/).max(120),
+  message: z.string().max(400),
+  details: z.record(z.string(), z.union([z.string(), z.number(), z.boolean()])),
+});
+export type DeveloperRefusal = z.infer<typeof developerRefusal>;
+
+/** The refusal as the error it stands for. */
+export const refusalError = (refusal: DeveloperRefusal): AppError =>
+  new AppError(refusal.category, refusal.message, { code: refusal.code, details: refusal.details });
+
 /** Who a bearer token is: an API client's service principal, or a person through a developer credential. */
 export const bearerSessionView = z.discriminatedUnion('kind', [
   clientSessionView.extend({ kind: z.literal('api_client') }),
-  developerSessionView.extend({ kind: z.literal('developer'), controls: developerControls }),
+  developerSessionView.extend({ kind: z.literal('developer'), controls: developerControls, refusal: developerRefusal.nullable() }),
 ]);
 export type BearerSessionView = z.infer<typeof bearerSessionView>;
 
@@ -172,6 +190,8 @@ export const developerRequest = z.strictObject({
   correlationId: z.uuid(),
   /** The caller's address as the gateway saw it; auth keeps only its keyed hash, as it does for sessions. */
   address: z.string().max(64).nullable(),
+  /** The client's User-Agent, at most 200 characters (ENG-726). */
+  userAgent: z.string().min(1).max(200).nullable(),
   occurredAt: instant,
 }).refine((r) => (r.credentialId === null) !== (r.grantId === null), 'a credential\'s or a grant\'s');
 export type DeveloperRequest = z.infer<typeof developerRequest>;

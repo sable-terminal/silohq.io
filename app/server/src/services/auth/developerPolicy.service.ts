@@ -93,6 +93,18 @@ export function kindRefusal(kind: DeveloperClientKind): AppError {
   });
 }
 
+/**
+ * A session left with none of its scopes once the organisation's controls have narrowed them (ENG-726): the kind is still
+ * allowed, but none of what this credential or sign-in was given.
+ */
+export function noScopesLeft(kind: DeveloperClientKind): AppError {
+  return new AppError('forbidden', kind === 'credential'
+    ? 'your organisation no longer allows any of this credential\'s scopes: make one with scopes it allows'
+    : 'your organisation no longer allows any of the scopes this sign-in has: sign in again to ask for ones it allows', {
+    code: 'developer.scope_not_allowed', details: { kind },
+  });
+}
+
 /** Refused when the rules give the kind no scopes: the kind is turned off. */
 export function requireKind(rules: DeveloperRules, kind: DeveloperClientKind): void {
   if (rules.scopes[kind].length === 0) throw kindRefusal(kind);

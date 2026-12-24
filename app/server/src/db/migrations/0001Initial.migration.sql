@@ -2282,6 +2282,8 @@ create table iam.developer_requests (
   duration_ms     integer not null check (duration_ms >= 0),
   correlation_id  uuid not null,
   ip_hash         bytea check (ip_hash is null or octet_length(ip_hash) = 32),
+  -- The client that sent it, as its User-Agent said (ENG-726): which script, SDK or tool.
+  user_agent      text check (user_agent is null or length(user_agent) between 1 and 200),
   occurred_at     timestamptz not null,
   primary key (id, occurred_at),
   foreign key (organisation_id, credential_id) references iam.developer_credentials (organisation_id, id),
@@ -2290,7 +2292,7 @@ create table iam.developer_requests (
   check (num_nonnulls(credential_id, grant_id) = 1)
 ) partition by range (occurred_at);
 comment on table iam.developer_requests is
-  'Each request a developer credential or OAuth grant made (ENG-722, ENG-723): route, outcome, time and correlation id. No values. Kept 90 days.';
+  'Each request a developer credential or OAuth grant made (ENG-722, ENG-723): route, outcome, time, client and correlation id. No values. Kept 90 days.';
 create index developer_requests_credential on iam.developer_requests (organisation_id, credential_id, occurred_at desc);
 create index developer_requests_grant on iam.developer_requests (organisation_id, grant_id, occurred_at desc) where grant_id is not null;
 create index developer_requests_membership on iam.developer_requests (organisation_id, membership_id, occurred_at desc);

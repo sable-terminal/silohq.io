@@ -4,8 +4,8 @@
 import type { TableSpec } from '../table.model.ts';
 
 /**
- * Each request a developer credential or OAuth grant made (ENG-722, ENG-723): route, outcome, time
- * and correlation id. No values. Kept 90 days.
+ * Each request a developer credential or OAuth grant made (ENG-722, ENG-723): route, outcome, time,
+ * client and correlation id. No values. Kept 90 days.
  */
 export interface DeveloperRequest {
   id: string;
@@ -20,6 +20,7 @@ export interface DeveloperRequest {
   durationMs: number;
   correlationId: string;
   ipHash: Buffer | null;
+  userAgent: string | null;
   occurredAt: string;
 }
 
@@ -36,6 +37,7 @@ export interface NewDeveloperRequest {
   durationMs: number;
   correlationId: string;
   ipHash?: Buffer | null;
+  userAgent?: string | null;
   occurredAt: string;
 }
 
@@ -57,6 +59,7 @@ export const developerRequestTable: TableSpec<DeveloperRequest> = {
     durationMs: '"duration_ms"',
     correlationId: '"correlation_id"',
     ipHash: '"ip_hash"',
+    userAgent: '"user_agent"',
     occurredAt: '"occurred_at"',
   },
   json: [],
@@ -73,6 +76,7 @@ export const developerRequestTable: TableSpec<DeveloperRequest> = {
     '"duration_ms" as "durationMs"',
     '"correlation_id" as "correlationId"',
     '"ip_hash" as "ipHash"',
+    '"user_agent" as "userAgent"',
     '"occurred_at" as "occurredAt"',
   ].join(', '),
 };

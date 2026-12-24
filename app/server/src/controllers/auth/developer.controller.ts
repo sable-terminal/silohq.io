@@ -1,15 +1,18 @@
-// The auth service's Developer Mode endpoints (ENG-722): contracts to services/auth/developerCredentials, and the
-// organisation's controls (ENG-725) to services/auth/developerPolicy.
+// The auth service's Developer Mode endpoints (ENG-722): contracts to services/auth/developerCredentials, the
+// organisation's controls (ENG-725) to services/auth/developerPolicy, and usage and request history (ENG-726) to
+// services/auth/developerUsage.
 
 import type {
   createDeveloperCredential, issueDeveloperSession, listDeveloperCredentials, recordDeveloperRequests, resolveBearerSession,
   revokeDeveloperCredential, rotateDeveloperCredential, updateDeveloperCredential,
 } from '../../contracts/auth/developerCredential.contract.ts';
 import type { readDeveloperPolicy, updateDeveloperPolicy } from '../../contracts/auth/developerPolicy.contract.ts';
+import type { listDeveloperRequests, readDeveloperUsage } from '../../contracts/auth/developerUsage.contract.ts';
 import type { RouteHandlers } from '../../infra/http.infra.ts';
 import type { AuthDeps } from '../../services/auth/deps.service.ts';
 import * as developer from '../../services/auth/developerCredentials.service.ts';
 import * as policy from '../../services/auth/developerPolicy.service.ts';
+import * as usage from '../../services/auth/developerUsage.service.ts';
 
 export function developerController(deps: AuthDeps): {
   createDeveloperCredential: RouteHandlers<typeof createDeveloperCredential>;
@@ -22,6 +25,8 @@ export function developerController(deps: AuthDeps): {
   issueDeveloperSession: RouteHandlers<typeof issueDeveloperSession>;
   resolveBearerSession: RouteHandlers<typeof resolveBearerSession>;
   recordDeveloperRequests: RouteHandlers<typeof recordDeveloperRequests>;
+  listDeveloperRequests: RouteHandlers<typeof listDeveloperRequests>;
+  readDeveloperUsage: RouteHandlers<typeof readDeveloperUsage>;
 } {
   return {
     createDeveloperCredential: { handle: (input, ctx) => developer.createCredential(deps, ctx, input.body) },
@@ -38,5 +43,7 @@ export function developerController(deps: AuthDeps): {
         await developer.recordRequests(deps, input.body.requests);
       },
     },
+    listDeveloperRequests: { handle: (input, ctx) => usage.listRequests(deps, ctx, input.query) },
+    readDeveloperUsage: { handle: (input, ctx) => usage.readUsage(deps, ctx, input.query) },
   };
 }

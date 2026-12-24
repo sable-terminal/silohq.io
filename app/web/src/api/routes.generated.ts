@@ -455,6 +455,8 @@ export const ROUTES = {
   listDeclassifications: { method: 'GET', path: '/api/v1/governance/declassifications', keyed: false, session: 'complete', access: 'service', writes: false },
   listDeclassifiers: { method: 'GET', path: '/api/v1/governance/declassifiers', keyed: false, session: 'complete', access: { permission: 'clearance.grant' }, writes: false },
   listDeveloperCredentials: { method: 'GET', path: '/api/v1/developer/credentials', keyed: false, session: 'complete', access: 'service', writes: false },
+  listDeveloperCredits: { method: 'GET', path: '/api/v1/developer/credits', keyed: false, session: 'complete', access: 'service', writes: false },
+  listDeveloperRequests: { method: 'GET', path: '/api/v1/developer/request-history', keyed: false, session: 'complete', access: 'service', writes: false },
   listDomains: { method: 'GET', path: '/api/v1/domains', keyed: false, session: 'complete', access: { permission: 'org.sso.manage' }, writes: false },
   listEngagements: { method: 'GET', path: '/api/v1/fde/engagements', keyed: false, session: 'complete', access: { permission: 'fde.view' }, writes: false },
   listEstateSnapshots: { method: 'GET', path: '/api/v1/estate/snapshots', keyed: false, session: 'complete', access: { permission: 'estate.view' }, writes: false },
@@ -712,6 +714,7 @@ export const ROUTES = {
   readDataSiloStream: { method: 'GET', path: '/api/v1/data-silo/streams/:streamId', keyed: false, session: 'complete', access: 'service', writes: false },
   readDeclassification: { method: 'GET', path: '/api/v1/governance/declassifications/:declassificationId', keyed: false, session: 'complete', access: 'service', writes: false },
   readDeveloperPolicy: { method: 'GET', path: '/api/v1/developer/policy', keyed: false, session: 'complete', access: 'service', writes: false },
+  readDeveloperUsage: { method: 'GET', path: '/api/v1/developer/usage', keyed: false, session: 'complete', access: 'service', writes: false },
   readDeviceAuthorisation: { method: 'GET', path: '/api/v1/developer/oauth/device', keyed: false, session: 'complete', access: 'service', writes: false },
   readDirectory: { method: 'GET', path: '/api/v1/directory', keyed: false, session: 'complete', access: 'service', writes: false },
   readEngagementCost: { method: 'GET', path: '/api/v1/engagements/:engagementId/cost', keyed: false, session: 'complete', access: { permission: 'billing.view' }, writes: false },
@@ -1546,6 +1549,8 @@ export interface Routes {
   listDeclassifications: typeof m16.listDeclassifications;
   listDeclassifiers: typeof m3.listDeclassifiers;
   listDeveloperCredentials: typeof m12.listDeveloperCredentials;
+  listDeveloperCredits: typeof m12.listDeveloperCredits;
+  listDeveloperRequests: typeof m12.listDeveloperRequests;
   listDomains: typeof m34.listOrganisationDomains;
   listEngagements: typeof m14.listEngagements;
   listEstateSnapshots: typeof m8.listEstateSnapshots;
@@ -1803,6 +1808,7 @@ export interface Routes {
   readDataSiloStream: typeof m11.readDataSiloStreamRoute;
   readDeclassification: typeof m16.readDeclassification;
   readDeveloperPolicy: typeof m12.readDeveloperPolicy;
+  readDeveloperUsage: typeof m12.readDeveloperUsage;
   readDeviceAuthorisation: typeof m12.readDeviceAuthorisation;
   readDirectory: typeof m0.readDirectory;
   readEngagementCost: typeof m6.readEngagementCost;

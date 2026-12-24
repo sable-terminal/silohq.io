@@ -58,6 +58,16 @@ lasts at most 15 minutes, so work asked for from code gets at most that, and les
 - (c) Extend the access session while it has work running.
 - Until then: (b), unchanged. In Jira as ENG-732.
 
+Developer Mode's usage and request history (DM5, ENG-726), built as docs/siloDeveloperMode.doc.md 2.7 says.
+
+**D-35 How an MCP tool call counts against the requests per minute and in flight.** A tool such as describe_model calls
+several of Silo's routes; the request history keeps each one, as a REST call would be kept.
+- (a) Each route a tool calls counts as one request, as the history shows it. An agent's describe_model uses three of a
+  credential's requests a minute. *Recommended:* the limits mean the same load whether it comes from REST or MCP, and
+  what an admin sees in the history adds up to what was limited.
+- (b) Each tool call counts as one request, however many routes it calls.
+- Until then: (a).
+
 Answered on 22 December 2026: D-1 and D-9 to D-13, D-15 to D-20, and D-23 (the REST catalog: Apache Polaris). They are
 recorded in section 8 of docs/siloDataSilo.doc.md.
 

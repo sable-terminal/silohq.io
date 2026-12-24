@@ -19,7 +19,7 @@ import type { EdgeSession, PublicRoute } from '../contracts/gateway/publicRoute.
 import type { ServiceClient } from '../infra/serviceClient.infra.ts';
 import type { Staff } from '../services/admin-portal/deps.service.ts';
 import { sessionToken as sessionTokenSchema } from '../contracts/auth/session.contract.ts';
-import { resolveBearerSession, type BearerSessionView } from '../contracts/auth/developerCredential.contract.ts';
+import { refusalError, resolveBearerSession, type BearerSessionView } from '../contracts/auth/developerCredential.contract.ts';
 import { authorise } from '../contracts/policy/decision.contract.ts';
 import type { DeveloperRequestRecorder } from '../services/gateway/developerRequests.service.ts';
 import { requireComplete, resolveEdgeSession, sessionRequired } from '../services/gateway/forwarding.service.ts';
@@ -92,12 +92,14 @@ export async function admitDeveloper(services: ServiceClient, limiter: EdgeLimit
         organisationId: who.organisationId, credentialId: who.credentialId, grantId: who.grantId, membershipId: who.membershipId,
         route: route.name, method: route.method, status: res.statusCode, errorCode: historyCode(localsOf(res).failure),
         durationMs: Date.now() - started, correlationId: locals.correlationId,
-        address: locals.client?.address?.slice(0, 64) ?? null, occurredAt: new Date(started).toISOString(),
+        address: locals.client?.address?.slice(0, 64) ?? null, userAgent: userAgentOf(locals.client?.userAgent),
+        occurredAt: new Date(started).toISOString(),
       });
     });
   }
   locals.log = locals.log.child({ organisationId: who.organisationId, membershipId: who.membershipId, sessionId: who.sessionId });
   if (!addressAllowed(locals.client?.address, [who.controls.ipAllow, who.controls.credentialIpAllow])) throw addressRefusal();
+  if (who.refusal !== null) throw refusalError(who.refusal);
   if (!complete || route === undefined || route.browserOnly) throw browserOnlyRefusal();
   if (route.scope === undefined || !who.scopes.includes(route.scope as typeof who.scopes[number])) throw scopeMissing(route.scope);
   await limitSession(limiter, res, who.sessionId, who.organisationId);
@@ -166,6 +168,12 @@ export function scopeMissing(scope: string | undefined): AppError {
 /** The refusal of a developer session on a browser-only route. */
 export function browserOnlyRefusal(): AppError {
   return new AppError('forbidden', 'a developer credential cannot use this route: do it in Silo in a browser', { code: 'developer.browser_only' });
+}
+
+/** The client's User-Agent as the request history keeps it (ENG-726): at most 200 characters, none if empty. */
+export function userAgentOf(userAgent: string | undefined): string | null {
+  const kept = userAgent?.trim().slice(0, 200);
+  return kept === undefined || kept === '' ? null : kept;
 }
 
 /** An error code as the request history keeps it. */

@@ -19,8 +19,8 @@
 //   every request its scopes are narrowed to what the policy allows now, and the gateway is given the limits to hold.
 
 import {
-  DEVELOPER_CREDENTIAL_MAX_DAYS, DEVELOPER_SESSION_MINUTES, type BearerSessionView, type DeveloperCredentialView, type DeveloperRequest,
-  type DeveloperScope,
+  DEVELOPER_CREDENTIAL_MAX_DAYS, DEVELOPER_SESSION_MINUTES, type BearerSessionView, type DeveloperCredentialView, type DeveloperRefusal,
+  type DeveloperRequest, type DeveloperScope,
 } from '../../contracts/auth/developerCredential.contract.ts';
 import { authorise } from '../../contracts/policy/decision.contract.ts';
 import type { HandlerContext } from '../../infra/http.infra.ts';
@@ -30,14 +30,14 @@ import {
   developerCredentialRepo, developerRequestRepo, membershipRepo, oauthGrantRepo, organisationRepo, sessionRepo,
 } from '../../repos/iam/index.repo.ts';
 import { constantTimeEqual } from '../../utils/crypto.util.ts';
-import { AppError } from '../../utils/errors.util.ts';
+import { AppError, isAppError } from '../../utils/errors.util.ts';
 import { uuidv7 } from '../../utils/id.util.ts';
 import { hashToken, issueToken, parseSessionToken } from '../../utils/token.util.ts';
 import { recordAuthEvent } from './authEvents.service.ts';
 import { resolveClientSession } from './clientSessions.service.ts';
 import type { AuthDeps } from './deps.service.ts';
 import {
-  DEFAULT_RULES, controlsOf, kindOfGrant, kindRefusal, narrowScopes, rangesOf, requireAddress, requireCredentialCurrent,
+  DEFAULT_RULES, controlsOf, kindOfGrant, kindRefusal, narrowScopes, noScopesLeft, rangesOf, requireAddress, requireCredentialCurrent,
   requireGrantCurrent, requireKind, requireScopesAllowed, rotationDueAt, rulesIn, type DeveloperRules,
 } from './developerPolicy.service.ts';
 import { refuseWhilePaused } from './sessions.service.ts';
@@ -245,7 +245,7 @@ export async function issueDeveloperSession(deps: AuthDeps, input: {
     throw new AppError('validation', 'a session may have only scopes its credential has', { code: 'oauth.invalid_scope' });
   }
   const scopes = narrowScopes(input.scopes === undefined ? credential.scopes : input.scopes, rules, 'credential');
-  if (scopes.length === 0) throw kindRefusal('credential');
+  if (scopes.length === 0) throw noScopesLeft('credential');
   const expiresAt = new Date(Math.min(now + DEVELOPER_SESSION_MINUTES * 60_000, Date.parse(credential.expiresAt))).toISOString();
   const issued = await inTransaction(control, { organisationId: input.organisationId }, async (db) => {
     const session = await deps.sessions.issueDeveloper(db, {
@@ -289,16 +289,23 @@ export async function resolveBearer(deps: AuthDeps, accessToken: string, writes 
   }, { readOnly: true });
   if (live === undefined) throw invalidSession();
   // The organisation's controls, as they are now (ENG-725, D-32): a kind turned off, a lifetime passed or a rotation overdue
-  // is refused; scopes the policy no longer allows are dropped.
-  requireKind(live.rules, live.kind);
-  if (live.credential !== undefined) requireCredentialCurrent(live.rules, live.credential);
-  if (live.grant !== undefined) requireGrantCurrent(live.rules, live.grant);
-  if (writes) await refuseWhilePaused(deps.databases, row.organisationId);
+  // is refused; scopes the policy no longer allows are dropped. The refusal is returned, not thrown, so the gateway notes
+  // the request in the history before refusing it (ENG-726); a refused session carries no scopes.
+  let refusal: DeveloperRefusal | null = null;
+  try {
+    requireKind(live.rules, live.kind);
+    if (live.credential !== undefined) requireCredentialCurrent(live.rules, live.credential);
+    if (live.grant !== undefined) requireGrantCurrent(live.rules, live.grant);
+  } catch (error) {
+    if (!isAppError(error)) throw error;
+    refusal = { category: error.category, code: error.code, message: error.message, details: { ...error.details } };
+  }
+  if (writes && refusal === null) await refuseWhilePaused(deps.databases, row.organisationId);
   return {
     kind: 'developer', sessionId: row.id, userId: row.userId, organisationId: row.organisationId, membershipId: row.membershipId,
     authMethod: 'developer', mfa: 'satisfied', idleExpiresAt: row.expiresAt, absoluteExpiresAt: row.expiresAt,
-    credentialId: row.credentialId, grantId: row.grantId, scopes: narrowScopes(row.scopes, live.rules, live.kind),
-    controls: controlsOf(live.rules, live.ranges),
+    credentialId: row.credentialId, grantId: row.grantId, scopes: refusal === null ? narrowScopes(row.scopes, live.rules, live.kind) : [],
+    controls: controlsOf(live.rules, live.ranges), refusal,
   };
 }
 
@@ -310,7 +317,7 @@ export async function recordRequests(deps: AuthDeps, requests: readonly Develope
     await inTransaction(deps.databases.pool('control'), { organisationId }, (db) => developerRequestRepo.insertMany(db, rows.map((r) => ({
       organisationId, credentialId: r.credentialId, grantId: r.grantId, membershipId: r.membershipId, route: r.route, method: r.method, status: r.status,
       errorCode: r.errorCode, durationMs: r.durationMs, correlationId: r.correlationId,
-      ipHash: deps.guard.addressHash(r.address ?? undefined) ?? null, occurredAt: r.occurredAt,
+      ipHash: deps.guard.addressHash(r.address ?? undefined) ?? null, userAgent: r.userAgent, occurredAt: r.occurredAt,
     }))));
   }
 }

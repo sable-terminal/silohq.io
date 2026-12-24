@@ -7378,6 +7378,7 @@ op GET /api/v1/audit/events listAuditEvents 200 admin:read
   query.scopeId string:uuid
   query.resourceType string
   query.resourceId string:uuid
+  query.correlationId string:uuid
   query.cursor string
   query.limit integer
   response object!
@@ -15429,6 +15430,39 @@ op POST /api/v1/developer/credentials/{credentialId}/revoke revokeDeveloperCrede
       scopes array!
         [] string! enum=actions%3Aread|actions%3Awrite|admin%3Aread|admin%3Awrite|apps%3Aread|apps%3Awrite|billing%3Aread|billing%3Awrite|connections%3Aread|connections%3Awrite|data_silo%3Aread|data_silo%3Awrite|fde%3Aread|fde%3Awrite|files%3Aread|files%3Awrite|model%3Aread|model%3Awrite|query%3Aread|query%3Awrite|siloes%3Aread|siloes%3Awrite|simulations%3Aread|simulations%3Awrite|workspace%3Aread|workspace%3Awrite
       status string! enum=active|expired|revoked
+op GET /api/v1/developer/credits listDeveloperCredits 200 billing:read
+  query.every string enum=false|true
+  query.membershipId string:uuid
+  query.credentialId string:uuid
+  query.grantId string:uuid
+  query.days integer
+  query.correlationIds string
+  response object!
+    days array!
+      [] object!
+        day string!
+        simulations string!
+        tokens string!
+    from string!
+    people array!
+      [] object!
+        membershipId string:uuid!
+        simulations string!
+        tokens string!
+    requests array!
+      [] object!
+        correlationId string:uuid!
+        simulations string!
+        tokens string!
+    subjects array!
+      [] object!
+        credentialId string:uuid!?
+        grantId string:uuid!?
+        membershipId string:uuid!
+        simulations string!
+        tokens string!
+    timeZone string!
+    to string!
 op GET /api/v1/developer/oauth-applications listOAuthApplications 200 admin:read
   query.every string enum=false|true
   response object!
@@ -15538,6 +15572,40 @@ op GET /api/v1/developer/policy readDeveloperPolicy 200 admin:read
       updatedAt string:date-time!?
       updatedByName string!?
       version integer!
+op GET /api/v1/developer/request-history listDeveloperRequests 200 admin:read
+  query.every string enum=false|true
+  query.membershipId string:uuid
+  query.credentialId string:uuid
+  query.grantId string:uuid
+  query.route string
+  query.outcome string enum=failed|succeeded
+  query.status integer
+  query.errorCode string
+  query.from string:date-time
+  query.to string:date-time
+  query.beforeOccurredAt string:date-time
+  query.beforeId string
+  query.limit integer
+  response object!
+    next object!?
+      beforeId string!
+      beforeOccurredAt string:date-time!
+    requests array!
+      [] object!
+        correlationId string:uuid!
+        credentialId string:uuid!?
+        durationMs integer!
+        errorCode string!?
+        grantId string:uuid!?
+        id string!
+        membershipId string:uuid!
+        method string! enum=DELETE|GET|PATCH|POST|PUT
+        occurredAt string:date-time!
+        personName string!
+        route string!
+        status integer!
+        subjectName string!
+        userAgent string!?
 op POST /api/v1/developer/sessions issueDeveloperSession 201 -
   body object!
     clientId string:uuid!
@@ -15551,6 +15619,47 @@ op POST /api/v1/developer/sessions issueDeveloperSession 201 -
     tokenType const:%22Bearer%22!
 op GET /api/v1/developer/typescript-sdk typescriptSdk 200 model:read
   response string!
+op GET /api/v1/developer/usage readDeveloperUsage 200 admin:read
+  query.every string enum=false|true
+  query.membershipId string:uuid
+  query.credentialId string:uuid
+  query.grantId string:uuid
+  query.days integer
+  response object!
+    days array!
+      [] object!
+        day string!
+        failed integer!
+        requests integer!
+    errors array!
+      [] object!
+        count integer!
+        errorCode string!
+    from string!
+    people array!
+      [] object!
+        failed integer!
+        membershipId string:uuid!
+        personName string!
+        requests integer!
+    routes array!
+      [] object!
+        failed integer!
+        requests integer!
+        route string!
+    subjects array!
+      [] object!
+        credentialId string:uuid!?
+        failed integer!
+        grantId string:uuid!?
+        lastAt string:date-time!
+        membershipId string:uuid!
+        p95Ms integer!
+        personName string!
+        requests integer!
+        subjectName string!
+    timeZone string!
+    to string!
 op GET /api/v1/directory readDirectory 200 admin:read
   response object!
     members array!

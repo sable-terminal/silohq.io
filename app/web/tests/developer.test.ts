@@ -3,16 +3,21 @@
 // with how to use it, and that secret works from code as them; rotating gives a new secret and stops the old; revoking
 // stops it. Settings › Developer Mode (ENG-725): an admin sets limits, lifetimes, rotation and addresses and turns a kind
 // of tool off; the Developer page then holds new credentials to them, and a credential's owner narrows where it is used.
+// Account › Developer usage (ENG-726): a credential's calls, failures and credits, from real requests and a real charge.
 
 import assert from 'node:assert/strict';
 import { after, before, beforeEach, describe, test } from 'node:test';
 import type { Browser, Page } from 'playwright-core';
+import { charge } from '../../server/src/contracts/metering/charge.contract.ts';
 import { createAskService } from '../../server/src/routes/ask/index.route.ts';
+import { createMeteringService } from '../../server/src/routes/metering/index.route.ts';
 import { createGatewayService } from '../../server/src/routes/gateway/index.route.ts';
 import { createSiloesCaptureService } from '../../server/src/routes/siloes-capture/index.route.ts';
 import { createWorkspaceService } from '../../server/src/routes/workspace/index.route.ts';
 import { unavailableEngine } from '../../server/src/services/workspace/queryEngine.service.ts';
 import { createConnectCell, type ConnectCell, type Signed } from '../../server/tests/services/connect.helper.ts';
+import { uuidv7 } from '../../server/tests/db/harness.helper.ts';
+import { LOCAL } from '../../server/tests/infra/services.helper.ts';
 import { buildExport, gatewayAt, launch, open, shot, signIn, skip } from './browser.helper.ts';
 
 let cell: ConnectCell;
@@ -49,6 +54,8 @@ describe('Developer Mode in a browser (ENG-722)', { skip }, () => {
       { SILOES_POSTGRES_PRICE_PER_GIB_MONTH: '0.20', SILOES_STORAGE_PRICE_PER_GIB_MONTH: '0.02' });
     await cell.start(createWorkspaceService(), 'workspace', 'test_app');
     await cell.start(createAskService({ engine: unavailableEngine, webSearch: { search: async () => [] } }), 'ask', 'test_app');
+    // Charges from code, for Developer usage's credits (ENG-726).
+    await cell.start(createMeteringService(), 'metering', 'test_app', { DURABLE_BUS: 'jetstream', NATS_DURABLE_URL: LOCAL.natsUrl });
     await cell.start(createGatewayService(), 'gateway', 'test_app', gateway.env);
     await cell.signIn('root@acme.example');
     developer = await cell.member('dev@acme.example', 'Member', 'platform');
@@ -88,7 +95,7 @@ describe('Developer Mode in a browser (ENG-722)', { skip }, () => {
 
     await dev.reload();
     await dev.getByRole('button', { name: /^Your account/ }).click();
-    await dev.getByRole('menuitem', { name: 'Developer' }).click();
+    await dev.getByRole('menuitem', { name: 'Developer', exact: true }).click();
     await dev.waitForURL(/\/account\/developer\//);
     await dev.getByText('Next: make your first credential').waitFor();
     assert.deepEqual(problems, []);
@@ -219,6 +226,87 @@ describe('Developer Mode in a browser (ENG-722)', { skip }, () => {
     const office = listed.credentials.find((c) => c.name === 'Office script')!;
     assert.deepEqual(office.ipAllow, ['10.0.0.0/8'], 'kept as its network');
     assert.ok(office.rotationDueAt !== null && Date.parse(office.rotationDueAt) > Date.now() + 6 * 86_400_000, 'its rotation is due in a week');
+    assert.deepEqual(problems, []);
+  });
+  test('Developer usage shows a credential\'s calls, errors and credits from real requests (ENG-726)', async () => {
+    await dev.getByRole('button', { name: /^Your account/ }).click();
+    await dev.getByRole('menuitem', { name: 'Developer usage' }).waitFor();
+    await dev.keyboard.press('Escape');
+    await dev.goto(`${origin}/account/developer/`);
+    await dev.getByRole('button', { name: 'Make a credential' }).first().click();
+    const making = dev.getByRole('dialog', { name: 'Make a credential' });
+    await making.getByLabel('Name').fill('Usage report');
+    await making.getByRole('button', { name: 'Make it' }).click();
+    const shown = dev.getByRole('dialog', { name: 'Usage report: its secret' });
+    const secret = (await shown.getByTestId('developer-secret').innerText()).trim();
+    await shown.getByRole('button', { name: 'Done' }).click();
+    const listed = await dev.evaluate(async () => (await (await fetch('/api/v1/developer/credentials')).json()) as { credentials: { id: string; name: string }[] });
+    const id = listed.credentials.find((c) => c.name === 'Usage report')!.id;
+    const issued = await exchange(id, secret);
+    assert.equal(issued.status, 201);
+
+    // Two answered and one refused: a credential never makes another.
+    const as = { authorization: `Bearer ${issued.token}` };
+    for (let i = 0; i < 2; i += 1) assert.equal((await fetch(`${origin}/api/v1/background-jobs`, { headers: as })).status, 200);
+    const refused = await fetch(`${origin}/api/v1/developer/credentials`, {
+      method: 'POST', headers: { ...as, 'content-type': 'application/json' },
+      body: JSON.stringify({ name: 'x', scopes: ['model:read'], expiresAt: new Date(Date.now() + 86_400_000).toISOString() }),
+    });
+    assert.equal(refused.status, 403);
+    let rows: { correlation_id: string; status: number }[] = [];
+    for (const deadline = Date.now() + 10_000; Date.now() < deadline && rows.length < 3;) {
+      rows = (await cell.migrate.query('select correlation_id, status from iam.developer_requests where credential_id = $1 order by occurred_at, id', [id])).rows;
+      if (rows.length < 3) await new Promise((resolve) => setTimeout(resolve, 200));
+    }
+    assert.equal(rows.length, 3);
+
+    // A charge in the credential's session, made by the first request.
+    await cell.migrate.query(
+      `insert into billing.token_balances (id, organisation_id, membership_id, purchased_remaining) values ($1, $2, $3, 100000)
+       on conflict (organisation_id, membership_id) do update set purchased_remaining = 100000`, [uuidv7(), cell.org, developer.membershipId]);
+    const session = (await cell.migrate.query('select id from iam.sessions where developer_credential_id = $1 order by issued_at desc limit 1', [id])).rows[0].id as string;
+    const done = await cell.client('compile').call(charge, { body: { operation: 'compile', correlationId: rows[0]!.correlation_id } }, {
+      request: { organisationId: cell.org, membershipId: developer.membershipId, sessionId: session }, idempotencyKey: uuidv7(),
+    });
+    assert.equal(done.charged, true);
+    const tokens = Number((await cell.migrate.query('select sum(weight)::int as n from billing.token_transactions where developer_credential_id = $1', [id])).rows[0].n);
+    assert.ok(tokens > 0);
+
+    // From the credential's own menu to its usage.
+    await dev.reload();
+    const row = dev.getByRole('table', { name: 'Your credentials' }).getByRole('row').filter({ hasText: 'Usage report' });
+    await row.getByRole('button', { name: 'Usage report actions' }).click();
+    await dev.getByRole('menuitem', { name: 'See its requests' }).click();
+    await dev.waitForURL(new RegExp(`/account/developer-usage/\\?subject=c(:|%3A)${id}`));
+    await dev.getByRole('heading', { name: 'Developer usage', level: 1 }).waitFor();
+    const figures = dev.locator('div').filter({ has: dev.getByText('Requests', { exact: true }) }).first();
+    await figures.waitFor();
+    const subjects = dev.getByRole('table', { name: 'Credentials and tools' });
+    const mine = subjects.getByRole('row').filter({ hasText: 'Usage report' });
+    await mine.getByText('3', { exact: true }).waitFor();
+    await mine.getByText('1 (33%)').waitFor();
+    await mine.getByText(`${tokens} token${tokens === 1 ? '' : 's'}`).waitFor();
+    const errors = dev.getByRole('table', { name: 'Errors seen most' });
+    await errors.getByText('developer.browser_only').waitFor();
+    const history = dev.getByRole('table', { name: 'Requests' });
+    await history.getByRole('row').filter({ hasText: 'developer.browser_only' }).waitFor();
+    assert.equal(await history.getByRole('row').filter({ hasText: 'Usage report' }).count(), 3);
+    // The charged request says what it was charged.
+    await history.getByRole('row').filter({ hasText: rows[0]!.correlation_id.slice(0, 8) }).getByText(`${tokens} token${tokens === 1 ? '' : 's'}`).waitFor();
+    await dev.getByRole('columnheader', { name: 'Client' }).waitFor();
+    await shot(dev, 'developer-usage');
+
+    // Only the failures.
+    await dev.getByLabel('Outcome').selectOption('failed');
+    await dev.waitForURL(/outcome=failed/);
+    await history.getByRole('row').filter({ hasText: 'Usage report' }).first().waitFor();
+    await dev.waitForFunction(() => document.querySelectorAll('table[aria-label="Requests"] tbody tr').length === 1);
+
+    // An admin who manages Developer Mode sees everyone's; the member does not get the choice.
+    assert.equal(await dev.getByLabel('Whose').count(), 0);
+    await admin.goto(`${origin}/account/developer-usage/?whose=everyone`);
+    await admin.getByRole('table', { name: 'Credentials and tools' }).getByRole('row').filter({ hasText: 'Usage report' }).waitFor();
+    await admin.getByRole('columnheader', { name: 'Person' }).first().waitFor();
     assert.deepEqual(problems, []);
   });
 });

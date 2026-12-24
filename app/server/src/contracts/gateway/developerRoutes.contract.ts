@@ -17,6 +17,8 @@ import {
   revokeDeveloperCredential as revoke, rotateDeveloperCredential as rotate, updateDeveloperCredential as update,
 } from '../auth/developerCredential.contract.ts';
 import { readDeveloperPolicy as readPolicy, updateDeveloperPolicy as updatePolicy } from '../auth/developerPolicy.contract.ts';
+import { listDeveloperRequests as listRequests, readDeveloperUsage as readUsage } from '../auth/developerUsage.contract.ts';
+import { listDeveloperCredits as listCredits } from '../metering/developerCredits.contract.ts';
 import {
   createOAuthApplication as createApplication, decideDeviceAuthorisation as decideDevice, decideOAuthAuthorisation as decideAuthorisation,
   listOAuthApplications as listApplications, listOAuthGrants as listGrants, readDeviceAuthorisation as readDevice,
@@ -78,6 +80,39 @@ export const updateDeveloperCredential = definePublicRoute({
   response: update.response,
   forwards: update,
   call: (input) => ({ params: input.params, body: input.body }),
+  reply: (output) => output,
+});
+
+/** What credentials and signed-in tools did (ENG-726): the request history, newest first, filterable. */
+export const listDeveloperRequests = definePublicRoute({
+  name: 'listDeveloperRequests', method: 'GET', path: '/developer/request-history', session: 'complete',
+  decidedByService: 'the caller\'s own requests, or everyone\'s in the organisation for a holder of developer.manage',
+  query: listRequests.query,
+  response: listRequests.response,
+  forwards: listRequests,
+  call: (input) => ({ query: input.query }),
+  reply: (output) => output,
+});
+
+/** Requests and failures per day, per credential or signed-in tool, per person, per route and per error code (ENG-726). */
+export const readDeveloperUsage = definePublicRoute({
+  name: 'readDeveloperUsage', method: 'GET', path: '/developer/usage', session: 'complete',
+  decidedByService: 'the caller\'s own usage, or everyone\'s in the organisation for a holder of developer.manage',
+  query: readUsage.query,
+  response: readUsage.response,
+  forwards: readUsage,
+  call: (input) => ({ query: input.query }),
+  reply: (output) => output,
+});
+
+/** What work from code was charged, per day, per credential or signed-in tool, per person and per request (ENG-726). */
+export const listDeveloperCredits = definePublicRoute({
+  name: 'listDeveloperCredits', method: 'GET', path: '/developer/credits', session: 'complete',
+  decidedByService: 'the charges of the caller\'s own credentials and sign-ins, or everyone\'s for a holder of developer.manage',
+  query: listCredits.query,
+  response: listCredits.response,
+  forwards: listCredits,
+  call: (input) => ({ query: input.query }),
   reply: (output) => output,
 });
 
@@ -219,6 +254,6 @@ export const decideDeviceAuthorisation = definePublicRoute({
 
 export const DEVELOPER_ROUTES = [
   createDeveloperCredential, listDeveloperCredentials, revokeDeveloperCredential, rotateDeveloperCredential, updateDeveloperCredential,
-  readDeveloperPolicy, updateDeveloperPolicy, issueDeveloperSession, createOAuthApplication, listOAuthApplications, revokeOAuthApplication, rotateOAuthApplicationSecret, listOAuthGrants, revokeOAuthGrant,
+  readDeveloperPolicy, updateDeveloperPolicy, listDeveloperRequests, readDeveloperUsage, listDeveloperCredits, issueDeveloperSession, createOAuthApplication, listOAuthApplications, revokeOAuthApplication, rotateOAuthApplicationSecret, listOAuthGrants, revokeOAuthGrant,
   readOAuthAuthorisation, decideOAuthAuthorisation, readDeviceAuthorisation, decideDeviceAuthorisation,
 ] as const;

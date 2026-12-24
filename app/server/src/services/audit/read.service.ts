@@ -107,7 +107,8 @@ export function createAuditReader(deps: AuditReadDeps) {
   return {
     async listEvents(ctx: HandlerContext, query: {
       from?: string | undefined; to?: string | undefined; event?: string | undefined; membershipId?: string | undefined;
-      scopeId?: string | undefined; resourceType?: string | undefined; resourceId?: string | undefined; cursor?: string | undefined; limit: number;
+      scopeId?: string | undefined; resourceType?: string | undefined; resourceId?: string | undefined; correlationId?: string | undefined;
+      cursor?: string | undefined; limit: number;
     }) {
       if ((query.resourceType === undefined) !== (query.resourceId === undefined)) {
         throw new AppError('validation', 'name a resource by its type and id together', { code: 'audit.resource_incomplete' });
@@ -116,7 +117,7 @@ export function createAuditReader(deps: AuditReadDeps) {
       const rows = await inTransaction(control, contextOf(ctx), (db) => auditEventRepo.list(db, {
         organisationId: ctx.request.organisationId!, from: query.from, to: query.to, event: query.event, membershipId: query.membershipId,
         resource: query.resourceType === undefined ? undefined : { type: query.resourceType, id: query.resourceId! },
-        withinScopeId: query.scopeId, before: decodeCursor(query.cursor), limit: query.limit + 1,
+        correlationId: query.correlationId, withinScopeId: query.scopeId, before: decodeCursor(query.cursor), limit: query.limit + 1,
       }), { readOnly: true });
       const page = rows.slice(0, query.limit);
       return { events: page.map(auditEventToView), nextCursor: rows.length > query.limit ? encodeCursor(page.at(-1)!) : null };

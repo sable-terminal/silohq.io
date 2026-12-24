@@ -202,6 +202,16 @@ describe('product events are chained per organisation', () => {
     assert.equal(rest.nextCursor, null);
   });
 
+  test('the events of one request are found by its correlation id (ENG-726)', async () => {
+    const all = await gateway.call(listAuditEvents, { query: { limit: 10 } }, as(root));
+    const correlationId = all.events[0]!.correlationId;
+    const one = await gateway.call(listAuditEvents, { query: { correlationId } }, as(root));
+    assert.ok(one.events.length >= 1);
+    assert.ok(one.events.every((e) => e.correlationId === correlationId));
+    assert.equal(one.events.length, all.events.filter((e) => e.correlationId === correlationId).length);
+    assert.deepEqual((await gateway.call(listAuditEvents, { query: { correlationId: uuidv7() } }, as(root))).events, []);
+  });
+
   test('a redelivered event is stored once; a message this cell cannot hold is acknowledged, not retried', async () => {
     const { rows } = await migrate.query('select id, created_at, correlation_id, payload from platform.outbox where id = $1', [ids[0]]);
     const row = rows[0];

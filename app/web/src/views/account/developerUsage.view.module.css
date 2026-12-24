@@ -1,0 +1,151 @@
+.stack {
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+}
+
+/* Four figures: four across, or two by two on a narrow screen; never an orphan. */
+.figures {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 12px;
+}
+
+@media (max-width: 720px) {
+  .figures {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+.figure {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 12px 14px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+}
+
+.figureValue {
+  font-family: var(--font-mono);
+  font-size: var(--text-xl);
+  font-weight: var(--weight-strong);
+}
+
+.figureNote {
+  color: var(--text-muted);
+  font-size: var(--text-sm);
+  font-weight: normal;
+}
+
+.figureLabel {
+  color: var(--text-muted);
+  font-size: var(--text-sm);
+}
+
+.chart {
+  margin: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.chart svg {
+  width: 100%;
+  height: 140px;
+  display: block;
+}
+
+.chartHit {
+  fill: transparent;
+}
+
+.chartOk {
+  fill: var(--accent);
+}
+
+.chartFailed {
+  fill: var(--danger);
+}
+
+.chartAxis {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  color: var(--text-muted);
+  font-family: var(--font-mono);
+  font-size: var(--text-sm);
+}
+
+.legend {
+  display: flex;
+  gap: 14px;
+  font-family: inherit;
+}
+
+.legend span {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.swatchOk,
+.swatchFailed {
+  display: inline-block;
+  width: 10px;
+  height: 10px;
+  border-radius: 2px;
+}
+
+.swatchOk {
+  background: var(--accent);
+}
+
+.swatchFailed {
+  background: var(--danger);
+}
+
+/* Two tables side by side: both, or one above the other. */
+.pair {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 20px;
+}
+
+@media (max-width: 960px) {
+  .pair {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+.mono {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+}
+
+.muted {
+  color: var(--text-muted);
+}
+
+.answer {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.reference {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.linkButton {
+  all: unset;
+  cursor: pointer;
+  color: var(--accent);
+}
+
+.linkButton:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}

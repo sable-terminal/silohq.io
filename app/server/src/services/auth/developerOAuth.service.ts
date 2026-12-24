@@ -47,7 +47,7 @@ import { issueClientSession } from './clientSessions.service.ts';
 import type { AuthDeps } from './deps.service.ts';
 import { demand, holds, issueDeveloperSession } from './developerCredentials.service.ts';
 import {
-  kindOfGrant, kindRefusal, narrowScopes, requireAddress, requireGrantCurrent, requireKind, requireScopesAllowed, rulesIn,
+  kindOfGrant, kindRefusal, narrowScopes, noScopesLeft, requireAddress, requireGrantCurrent, requireKind, requireScopesAllowed, rulesIn,
 } from './developerPolicy.service.ts';
 
 const DAY_MS = 86_400_000;
@@ -366,7 +366,7 @@ async function issueTokens(deps: AuthDeps, db: Queryable, grant: OauthGrant, use
     throw oauthError('invalid_grant', (error as AppError).message);
   }
   sessionScopes = narrowScopes(sessionScopes, rules, kind);
-  if (sessionScopes.length === 0) throw oauthError('invalid_grant', kindRefusal(kind).message);
+  if (sessionScopes.length === 0) throw oauthError('invalid_grant', noScopesLeft(kind).message);
   const refresh = issueToken('refresh_token');
   await oauthRefreshTokenRepo.insert(db, {
     id: uuidv7(), organisationId: grant.organisationId, grantId: grant.id, tokenHash: refresh.hash,

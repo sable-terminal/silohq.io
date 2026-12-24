@@ -702,6 +702,79 @@ nothing is changed yet.
   off in Settings; the Developer page holds a new credential to the organisation's lifetime, shows its rotation date,
   and its owner narrows where it may be used.
 
+### DM5, 24 December 2026 (ENG-726)
+
+Built as 2.7 says. A person sees their own usage; a holder of `developer.manage` across the organisation can also see
+everyone's. Days are the organisation's calendar days, as its budgets' are. The choice 2.7 leaves open, how an MCP
+tool call counts against the limits, is D-35 in `decisionsNeeded.md`. It is built as recommended until Tommy decides:
+each route a tool calls counts, as the history keeps each one.
+
+**What a person sees**
+- **Account › Developer usage**, listed for holders of `developer.use`, and linked from the Developer page and from
+  each credential's menu ("See its requests"). It shows:
+  - four figures: requests, failed or refused (with the share), tokens charged, and how long the slowest 5% took;
+  - requests per day as bars, failures the darker part of each, every day of the period shown;
+  - each credential and signed-in tool with its kind, requests, failures, slowest 5%, tokens charged and last
+    request. Choosing one narrows the whole page to it;
+  - the routes called most and the errors seen most. Choosing one filters the history;
+  - the request history, newest first, 50 at a time. Each request shows when, which credential or tool, the method
+    and route, the answer (status and error code), how long it took, what it was charged, the client that sent it,
+    and its reference: the correlation id every audit event of the request carries, with a button to copy it. It
+    can be filtered by outcome, route and error.
+
+  The period is 7, 30 or 90 days. A holder of `developer.manage` can choose "Everyone in your organisation", which
+  adds a Person column. With no requests yet, the page says so, with "Make a credential" as the next step.
+- **From code:** `GET /api/v1/developer/usage` and `GET /api/v1/developer/request-history` need `admin:read`.
+  `GET /api/v1/developer/credits` needs `billing:read`. Each scope is the area of the service that answers.
+
+**How it works**
+- **auth** (`services/auth/developerUsage.service.ts`, `contracts/auth/developerUsage.contract.ts`) reads
+  `iam.developer_requests` under the organisation's row-level security:
+  - `listDeveloperRequests` filters by credential or sign-in, person, route, outcome, status, error code and time.
+    Pages are keyset pages on (time, id), within the 90 days kept;
+  - `readDeveloperUsage` gives, for 1 to 90 days, per day, per credential or sign-in (the 95th percentile of
+    duration and the last request), per person, the ten routes called most and the ten error codes seen most;
+  - names come from the credential, the grant's client and the person's profile.
+- **metering** (`services/metering/developerCredits.service.ts`, `contracts/metering/developerCredits.contract.ts`):
+  `listDeveloperCredits` sums the ledger rows that name a developer credential or grant (DM4) per day, per credential
+  or grant, and per person. Per person means the credential's or grant's owner, whatever the row's source; a
+  contract's debit names no member. It also gives the charges of up to 200 requests by correlation id: those a request
+  made itself. Work a request queued is charged under its job's correlation id, so it is counted per day and per
+  credential, but not against the request.
+- **Whose:** the caller's membership is the filter, so asking for someone else's credential finds nothing rather than
+  telling it exists. `every=true` needs `developer.manage` across the organisation, asked of the policy service.
+  Another person's usage without `every` is refused (`auth.developer_usage_whose`, `metering.developer_credits_whose`).
+  Reading one's own needs no `developer.use`, so someone whose role was taken away can still see what their
+  credentials did.
+- **Audit:** `listAuditEvents` takes a `correlationId`, so the events of one request are found from its history row.
+- **The client:** the gateway now keeps each request's User-Agent, at most 200 characters, beside its keyed address
+  hash, as 2.7 says.
+
+**Closed from the DM4 review**
+- **Refusals by the organisation's controls are kept in the history.** `resolveBearer` returns a kind turned off, a
+  lifetime passed or a rotation overdue as `refusal`, with no scopes, instead of throwing it. The gateway and MCP throw
+  it only after the request is noted, so it is in the history with its code.
+- **A credential left with none of its scopes** once the policy narrows them is refused at the exchange as
+  `developer.scope_not_allowed`, saying none of its scopes is allowed any more. Before, it said its kind was turned off.
+- **MCP tool calls are held to the organisation's controls**, as REST calls are. Before, each tool call checked only
+  browser-only routes and scopes. Now each call also checks the organisation's and the credential's addresses, the
+  refusal above, and the requests per minute and in flight. A write's re-resolve honours a refusal too.
+
+**Tests**
+- Server, `tests/services/developerUsage.test.ts`, over a real gateway (8 tests):
+  - a person's own requests, newest first, filtered by outcome, route, status and code, and paged;
+  - usage per day, per credential, per person, per route and per error code;
+  - someone else's not told, and everyone's needing `developer.manage`;
+  - code reading its own history and usage under `admin:read`;
+  - credits per day, per credential, per person and per request, with only charges made from code counted;
+  - a rotation-overdue refusal kept in the history;
+  - a credential left with no scopes saying so;
+  - MCP tool calls refused from an address not allowed and over the requests per minute, each kept in the history.
+- Server, `tests/services/audit.test.ts`: the events of one request found by its correlation id.
+- Web, `tests/developer.test.ts`: from a credential's menu to its usage, which shows its three requests, its failure,
+  its error and the tokens its work was charged, against the request that was charged. Filtering to failures leaves
+  one. An admin sees everyone's; a member is not offered the choice.
+
 ## 5. The brief (Tommy, 23 December 2026)
 
 "Admin can grant developer permissions to users. Every single feature must be accessible via API."

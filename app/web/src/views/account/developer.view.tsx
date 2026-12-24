@@ -14,7 +14,7 @@ import { useEffect, useMemo, useState } from 'react';
 import type { Output } from '../../api/client.api.ts';
 import { Badge } from '../../components/badge.component.tsx';
 import { Banner } from '../../components/banner.component.tsx';
-import { Button, IconButton } from '../../components/button.component.tsx';
+import { Button, IconButton, LinkButton } from '../../components/button.component.tsx';
 import { CopyButton } from '../../components/copy.component.tsx';
 import { ConfirmDialog, Dialog } from '../../components/dialog.component.tsx';
 import { Checkbox, FormActions, RadioGroup, TextArea, TextField } from '../../components/field.component.tsx';
@@ -441,6 +441,7 @@ export function DeveloperCredentials() {
   const make = <Button icon="plus" blocked={permit.blocked} onClick={() => setMaking(true)}>Make a credential</Button>;
   return (
     <Page title="Developer" width="full"
+      actions={<LinkButton href="/account/developer-usage/" icon="chart">See usage and requests</LinkButton>}
       description="Use Silo from code and tools as yourself: scripts, pipelines, your organisation's tools, the Silo CLI and AI tools. Each does only what you can do, in the parts of Silo you choose, and every call is checked, approved where it must be and recorded, as in Silo itself.">
       <Section title="Credentials" actions={make} description="A client id and secret for a script, notebook or pipeline that runs without you.">
         <div className={styles.enrol}>
@@ -467,6 +468,7 @@ export function DeveloperCredentials() {
                     <Menu label={c.name} items={[
                       { label: 'Rotate its secret', icon: 'refresh', onSelect: () => setRotating(c) },
                       { label: 'Where it may be used from', icon: 'globe', onSelect: () => setPlacing(c) },
+                      { label: 'See its requests', icon: 'chart', href: `/account/developer-usage/?subject=c:${c.id}` },
                       { label: 'Revoke', icon: 'trash', tone: 'danger', onSelect: () => setRevoking(c) },
                     ]} renderTrigger={(x) => <IconButton {...x} size="sm" label={`${c.name} actions`} icon="more" />} />
                   )) },

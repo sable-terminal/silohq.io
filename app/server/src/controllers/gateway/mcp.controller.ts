@@ -22,9 +22,11 @@ import { limitPerAddress, limitSession } from '../../middleware/rateLimit.middle
 import { TYPESCRIPT_SDK_PATH } from '../../contracts/gateway/sideEndpoints.contract.ts';
 import { localsOf, requestLog } from '../../middleware/request.middleware.ts';
 import {
-  bearerOf, browserOnlyRefusal, developerSessionOf, edgeSession, historyCode, requireDeveloperUse, scopeMissing,
+  addressRefusal, bearerOf, browserOnlyRefusal, userAgentOf, developerSessionOf, edgeSession, historyCode, limitDeveloper, requireDeveloperUse, scopeMissing,
+  type DeveloperBearer,
 } from '../../middleware/session.middleware.ts';
-import { resolveBearerSession } from '../../contracts/auth/developerCredential.contract.ts';
+import { refusalError, resolveBearerSession } from '../../contracts/auth/developerCredential.contract.ts';
+import { addressAllowed } from '../../utils/cidr.util.ts';
 import { routeScope } from '../../contracts/gateway/developerScopes.contract.ts';
 import { isAppError } from '../../utils/errors.util.ts';
 import { mcpChallenge } from './oauth.controller.ts';
@@ -38,7 +40,8 @@ import type { EdgeDeps } from './edge.controller.ts';
 const MCP_BODY_BYTES = 256 * 1024;
 
 /** A public route called by name as the REST API calls it, as this session or principal. */
-function routeCaller(deps: EdgeDeps, res: Response, who: { session?: EdgeSession; principal?: EdgePrincipal; token?: string }): RouteCall {
+function routeCaller(deps: EdgeDeps, res: Response,
+  who: { session?: EdgeSession; principal?: EdgePrincipal; token?: string; bearer?: DeveloperBearer }): RouteCall {
   const byName = new Map(deps.routes.map((r) => [r.name, r]));
   const locals = localsOf(res);
   return async (name, raw) => {
@@ -70,17 +73,25 @@ function routeCaller(deps: EdgeDeps, res: Response, who: { session?: EdgeSession
         membershipId: who.session.membershipId!, route: route.name, method: route.method,
         status: failure === undefined ? 200 : isAppError(failure) ? failure.httpStatus : 500, errorCode: historyCode(failure),
         durationMs: Date.now() - started, correlationId: locals.correlationId, address: locals.client?.address?.slice(0, 64) ?? null,
+        userAgent: userAgentOf(locals.client?.userAgent),
         occurredAt: new Date(started).toISOString(),
       });
     };
     try {
-      // A person's session reaches what it would at the edge: never a browser-only route, never outside its scopes.
-      if (developer !== undefined) {
+      // A person's session reaches what it would at the edge: only from an address the organisation and the credential
+      // allow, never once the organisation's controls refuse it, never a browser-only route, never outside its scopes, and
+      // within the organisation's Developer Mode limits (ENG-725, ENG-726).
+      if (developer !== undefined && who.bearer !== undefined) {
+        const bearer = who.bearer;
+        if (!addressAllowed(locals.client?.address, [bearer.controls.ipAllow, bearer.controls.credentialIpAllow])) throw addressRefusal();
+        if (bearer.refusal !== null) throw refusalError(bearer.refusal);
         if (route.browserOnly) throw browserOnlyRefusal();
         const scope = routeScope(route);
         if (scope === undefined || !developer.scopes.includes(scope)) throw scopeMissing(scope);
+        await limitDeveloper(deps.limiter, bearer, res, randomUUID());
         if (route.writes === true && who.token !== undefined) {
-          await deps.services.call(resolveBearerSession, { body: { accessToken: who.token, writes: true } }, { correlationId: locals.correlationId });
+          const again = await deps.services.call(resolveBearerSession, { body: { accessToken: who.token, writes: true } }, { correlationId: locals.correlationId });
+          if (again.kind === 'developer' && again.refusal !== null) throw refusalError(again.refusal);
         }
       }
       const actor = (who.session ?? principal)!;
@@ -138,7 +149,7 @@ function mcp(deps: EdgeDeps): RequestHandler {
       const session = developerSessionOf(who, token);
       locals.session = session;
       locals.log = locals.log.child({ organisationId: who.organisationId, membershipId: who.membershipId, sessionId: who.sessionId });
-      caller = routeCaller(deps, res, { session, token });
+      caller = routeCaller(deps, res, { session, token, bearer: who });
     }
     const reply = await handleMessage(req.body, caller, { version: deps.config.release });
     if (reply === undefined) {

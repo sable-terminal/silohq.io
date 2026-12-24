@@ -5,6 +5,8 @@ import { grantAllowance, raiseAllowances, readAllowance } from '../../contracts/
 import { raise as raiseAllowance } from '../../services/metering/allowances.service.ts';
 import { charge } from '../../contracts/metering/charge.contract.ts';
 import { engagementCost, listLedger } from '../../contracts/metering/ledger.contract.ts';
+import { listDeveloperCredits } from '../../contracts/metering/developerCredits.contract.ts';
+import { listCredits as listDeveloperCreditsFor } from '../../services/metering/developerCredits.service.ts';
 import { creditPurchase } from '../../contracts/metering/purchase.contract.ts';
 import { setAutoTopup } from '../../contracts/metering/autoTopup.contract.ts';
 import { setAutoTopup as switchAutoTopup } from '../../services/metering/autoTopup.service.ts';
@@ -35,6 +37,8 @@ export function createMeteringService(options: MeteringOptions = {}): ServiceDef
           route(charge, controller.charge),
           route(grantAllowance, controller.grantAllowance),
           route(readAllowance, controller.readAllowance),
+          // Developer Mode's credits (ENG-726).
+          route(listDeveloperCredits, { handle: ({ query }, ctx) => listDeveloperCreditsFor(metering, ctx, query) }),
           // A subscription's allowances raised mid-period (D301).
           route(raiseAllowances, {
             handle: ({ body }, ctx) => raiseAllowance(metering, ctx, body),
