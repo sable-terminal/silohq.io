@@ -2,6 +2,7 @@
 // the policy service, record values sealed and opened through the credential service, and
 // the ontology and connection reads every stage needs.
 
+import type { DestinationRefusal } from '../../infra/egress.infra.ts';
 import { openRecordValues, sealRecordValues, type ValueBinding } from '../../contracts/credential/recordValue.contract.ts';
 import { manifestSchema, type Manifest } from '../../contracts/connect/manifest.contract.ts';
 import { getVersionManifest, type OntologyManifest } from '../../contracts/ontology/manifest.contract.ts';
@@ -25,6 +26,8 @@ export interface WriteBackDeps {
   canary?: { rows: number; sample: number } | undefined;
   /** Signs the execution grant a write through the Silo Agent runs on (spec 5.6, 10.4). */
   grants?: GrantSigner | undefined;
+  /** Whether a webhook may send to an address, by the egress's own rules (ENG-736); none checked where not given. */
+  destination?: ((url: URL) => Promise<DestinationRefusal | undefined>) | undefined;
 }
 
 /** The canary of the spec: not a policy setting, and never removed (43.9). */

@@ -121,6 +121,25 @@ export function createWebhooks(deps: WriteBackDeps) {
     }
   }
 
+  /**
+   * A webhook's address meets what any webhook's must (ENG-736): HTTPS (its schema and the table's check), and somewhere
+   * the egress would send, checked when it is set as each delivery checks again as it connects.
+   */
+  async function checkDestination(endpointUrl: string): Promise<void> {
+    const refused = await deps.destination?.(new URL(endpointUrl));
+    if (refused === undefined) return;
+    throw new AppError('validation', refused.reason === 'no_internet'
+      ? `this Silo is installed without internet access, so a webhook cannot send to ${refused.host}`
+      : `a webhook sends only to a public address on the internet, and ${refused.host} is a private, loopback or link-local one`, {
+      code: 'webhook.destination_not_allowed', details: { host: refused.host, reason: refused.reason },
+    });
+  }
+
+  /** Making a webhook, or pointing one somewhere else, needs the Developer role or action.define, or managing everyone's. */
+  async function mayDirect(ctx: Context): Promise<boolean> {
+    return await allowed(ctx, 'developer.use') || await allowed(ctx, 'action.define') || await allowed(ctx, 'developer.manage', true);
+  }
+
   async function create(ctx: Context, input: {
     name: string; endpointUrl: string; events: readonly WebhookEventName[]; filter: WebhookFilter; ownerServicePrincipalId?: string | undefined;
   }): Promise<{ row: ActionEventSubscription; secret: string }> {
@@ -143,6 +162,7 @@ export function createWebhooks(deps: WriteBackDeps) {
         throw new AppError('validation', 'a webhook may be owned by a live API client or automation', { code: 'webhook.owner_invalid' });
       }
     }
+    await checkDestination(input.endpointUrl);
     const secret = await deps.services.call(createActionEventSecret, { body: {} }, callOptions(ctx));
     const id = uuidv7();
     try {
@@ -222,6 +242,16 @@ export function createWebhooks(deps: WriteBackDeps) {
       filter?: WebhookFilter | undefined;
     }): Promise<WebhookView> {
       const { who, row } = await managed(ctx, 'changing a webhook', webhookId);
+      // A new address meets every check a new webhook's does (ENG-736, D-38).
+      const redirected = input.endpointUrl !== undefined && input.endpointUrl !== row.endpointUrl;
+      if (redirected) {
+        if (!await mayDirect(ctx)) {
+          throw new AppError('forbidden', 'pointing a webhook somewhere else needs the Developer role, or action.define', {
+            code: 'webhook.not_permitted', details: { permission: 'developer.use' },
+          });
+        }
+        await checkDestination(input.endpointUrl!);
+      }
       const updated = await inTransaction(control, ctx.request, async (db) => {
         const found = (await actionEventSubscriptionRepo.findById(db, row.id))!;
         if (found.version !== input.version) throw stale();
@@ -240,7 +270,11 @@ export function createWebhooks(deps: WriteBackDeps) {
         });
         await recordActionEvent(db, {
           ...event(ctx, who.organisationId, row.id), event: 'action_event_subscription_changed',
-          detail: { changed: changed.join(','), ...(input.endpointUrl !== undefined ? { host: new URL(input.endpointUrl).host } : {}) },
+          detail: {
+            changed: changed.join(','),
+            ...(input.endpointUrl !== undefined && input.endpointUrl !== found.endpointUrl
+              ? { host: new URL(input.endpointUrl).host, previous_host: new URL(found.endpointUrl).host } : {}),
+          },
         });
         return next!;
       });

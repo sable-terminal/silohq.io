@@ -14,7 +14,7 @@ import {
   redeliverWebhookEvent, rotateWebhookSigningSecret, setWebhookStatus, testWebhook, updateWebhook,
 } from '../../src/contracts/actions/webhook.contract.ts';
 import { decideApproval } from '../../src/contracts/approvals/approval.contract.ts';
-import { grantRole, reinstateMember, suspendMember } from '../../src/contracts/policy/admin.contract.ts';
+import { grantRole, reinstateMember, revokeRole, suspendMember } from '../../src/contracts/policy/admin.contract.ts';
 import {
   createServicePrincipal, grantConnection, grantPrincipalRole, revokeConnectionGrant, revokeServicePrincipal,
 } from '../../src/contracts/policy/governance.contract.ts';
@@ -109,7 +109,10 @@ before(async () => {
       const [actionsPort, approvalsPort] = [await freePort(), await freePort()];
       await cell.start(createNotifyService({ egress, sweep: false, onActionEvents: (d) => { delivery = d; } }), 'notify', 'test_app',
         { SMTP_HOST: '127.0.0.1', SMTP_PORT: '1', SMTP_TLS: 'none', NOTIFY_LINK_BASE_URL: 'http://app.test/', SERVICE_URL_ACTIONS: `http://127.0.0.1:${actionsPort}` });
-      await cell.start(createActionsService({ sweep: false }), 'actions', 'test_app', { HTTP_PORT: String(actionsPort), SERVICE_URL_APPROVALS: `http://127.0.0.1:${approvalsPort}` });
+      // Actions judges a webhook's address as a cell does, never a private one (ENG-736); deliveries go to the stand-in egress.
+      await cell.start(createActionsService({ sweep: false }), 'actions', 'test_app', {
+        HTTP_PORT: String(actionsPort), SERVICE_URL_APPROVALS: `http://127.0.0.1:${approvalsPort}`, CONNECT_EGRESS_ALLOW_PRIVATE: 'false',
+      });
       await cell.start(approvalsService, 'approvals', 'test_app', { HTTP_PORT: String(approvalsPort) });
     },
   });
@@ -316,6 +319,42 @@ describe('webhooks (Developer Mode DM6, ENG-727)', () => {
     assert.deepEqual((await gateway.call(listWebhooks, { query: {} }, wb.cell.as(dev))).webhooks, []);
     await refused(gateway.call(getWebhook, { params: { webhookId } }, wb.cell.as(dev)), 'webhook.not_found');
     assert.equal((await changed(22, 'c1')).offered, 0, 'a deleted webhook is offered nothing');
+  });
+
+  test('pointed somewhere else, a webhook meets every check a new one does, by someone who may make one, audited with both hosts (ENG-736)', async () => {
+    const body = { name: 'Elsewhere', endpointUrl: 'https://hooks.example/elsewhere', events: ['action.executed' as const] };
+    // Made: never a private, loopback or link-local address, nor the cloud's metadata service.
+    for (const endpointUrl of ['https://10.1.2.3/hook', 'https://169.254.169.254/latest', 'https://localhost/hook', 'https://[::1]/hook']) {
+      await refused(gateway.call(createWebhook, { body: { ...body, endpointUrl } }, keyed(dev)), 'webhook.destination_not_allowed');
+    }
+    const made = (await gateway.call(createWebhook, { body }, keyed(dev))).webhook;
+    // Changed, from code or in Silo (the same route), the same: HTTPS, and nowhere a new one could not send.
+    const point = (endpointUrl: string, who = dev) =>
+      gateway.call(updateWebhook, { params: { webhookId: made.id }, body: { version: made.version, endpointUrl } }, wb.cell.as(who));
+    await refused(point('http://hooks.example/elsewhere'), 'contract.request_invalid');
+    for (const endpointUrl of ['https://10.0.0.5/x', 'https://[fe80::1]/x', 'https://localhost/x', 'https://169.254.169.254/latest/meta-data', 'https://[::ffff:192.168.0.9]/x']) {
+      await refused(point(endpointUrl), 'webhook.destination_not_allowed');
+    }
+    const moved = await point('https://events.example.net/x');
+    assert.equal(moved.endpointUrl, 'https://events.example.net/x');
+    const audited = await wb.cell.migrate.query(
+      `select payload->'detail' as detail from platform.outbox where payload->>'event' = 'action_event_subscription_changed' and payload->'resource'->>'id' = $1`,
+      [made.id]);
+    assert.deepEqual(audited.rows.map((r) => [r.detail.changed, r.detail.previous_host, r.detail.host]), [['endpoint', 'hooks.example', 'events.example.net']]);
+
+    // Its maker, no longer a Developer, may still rename it, but not point it anywhere else.
+    const mover = await wb.cell.member('mover@acme.example', 'Member', 'engineering');
+    const assignment = (await gateway.call(grantRole, { body: { membershipId: mover.membershipId, roleId: wb.cell.roles['Developer']!, scopeId: wb.cell.scopes['engineering']! } },
+      wb.cell.as(root))).id;
+    const own = (await gateway.call(createWebhook, { body: { ...body, name: 'Mover' } }, keyed(mover))).webhook;
+    await gateway.call(revokeRole, { params: { assignmentId: assignment } }, wb.cell.as(root));
+    await refused(gateway.call(updateWebhook, { params: { webhookId: own.id }, body: { version: own.version, endpointUrl: 'https://events.example.net/mine' } },
+      wb.cell.as(mover)), 'webhook.not_permitted');
+    const renamed = await gateway.call(updateWebhook, { params: { webhookId: own.id }, body: { version: own.version, name: 'Mover, renamed' } }, wb.cell.as(mover));
+    assert.deepEqual([renamed.name, renamed.endpointUrl], ['Mover, renamed', 'https://hooks.example/elsewhere']);
+    // Gone, so they hear nothing of the tests after.
+    await gateway.call(deleteWebhook, { params: { webhookId: own.id } }, wb.cell.as(mover));
+    await gateway.call(deleteWebhook, { params: { webhookId: made.id } }, wb.cell.as(dev));
   });
 
   test('a service account owns a webhook, made by someone who manages service accounts, and is checked as itself', async () => {

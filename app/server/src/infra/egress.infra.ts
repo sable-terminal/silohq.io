@@ -27,6 +27,7 @@
 // one of the cell's networks.
 
 import { lookup as dnsLookup, type LookupAddress } from 'node:dns';
+import { lookup as dnsLookupAll } from 'node:dns/promises';
 import http from 'node:http';
 import https from 'node:https';
 import { BlockList, connect as netConnect, isIP, Socket, type LookupFunction } from 'node:net';
@@ -81,7 +82,7 @@ export function isPrivateAddress(address: string): boolean {
 }
 
 /** Why an address was refused: a private one outside the organisation's links, or (ENG-702) any public one from an air-gapped install. */
-type Refusal = 'private' | 'no_internet';
+export type Refusal = 'private' | 'no_internet';
 
 class EgressRefused extends Error {
   readonly reason: Refusal;
@@ -113,6 +114,41 @@ const refusalError = (reason: Refusal, onSite: boolean): AppError => (reason ===
 /** The networks an on-site install's operator named (D-24), honoured only where they lie in private space. */
 const siteNetworksOf = (texts: readonly string[] | undefined): Cidr[] => (texts ?? [])
   .map((text) => parseCidr(text)).filter((network): network is Cidr => network !== undefined && isPrivateLinkRange(network));
+
+/** Never a webhook's destination, development included: link-local addresses, the cloud's metadata service among them. */
+const NEVER = new BlockList();
+NEVER.addSubnet('169.254.0.0', 16, 'ipv4');
+NEVER.addSubnet('fe80::', 10, 'ipv6');
+
+/** Why a destination a person names may not be used: the address refused, as the egress would refuse it. */
+export type DestinationRefusal = { reason: Refusal; host: string };
+
+/**
+ * Whether a destination a person names, such as a webhook's address (ENG-736), is one the egress would send to, checked
+ * when it is set, so that changing it can never point it anywhere a new one could not. The name is resolved now and
+ * every address it gives must be reachable: public, or inside the install's own networks on site, never the cell's own,
+ * never link-local; on an air-gapped install, never public. Each send checks again as it connects, so a name that later
+ * resolves somewhere refused is still not reached. A name that does not resolve now is left to that check.
+ */
+export function createDestinationCheck(config: Pick<ConnectConfig, 'egressAllowPrivate' | 'cellNetworks'> & {
+  siteNetworks?: readonly string[] | undefined; airGapped?: boolean | undefined;
+}, resolve: (host: string) => Promise<string[]> = async (host) => (await dnsLookupAll(host, { all: true })).map((a) => a.address))
+  : (url: URL) => Promise<DestinationRefusal | undefined> {
+  const cellNetworks = (config.cellNetworks ?? []).map((text) => parseCidr(text)!);
+  const siteNetworks = siteNetworksOf(config.siteNetworks);
+  return async (url) => {
+    const host = url.hostname.replace(/^\[|\]$/g, '');
+    const addresses = isIP(host) !== 0 ? [host] : await resolve(host).catch(() => [] as string[]);
+    for (const address of addresses) {
+      const family = isIP(address) === 6 ? 'ipv6' : 'ipv4';
+      const mapped = /^::ffff:(\d+\.\d+\.\d+\.\d+)$/i.exec(address)?.[1];
+      if (mapped !== undefined ? NEVER.check(mapped, 'ipv4') : NEVER.check(address, family)) return { reason: 'private', host };
+      if (config.airGapped === true && !isPrivateAddress(address)) return { reason: 'no_internet', host };
+      if (!reachable(address, siteNetworks, cellNetworks, config.egressAllowPrivate)) return { reason: 'private', host };
+    }
+    return undefined;
+  };
+}
 
 /** The refusal carried by an error, its own or its cause's. */
 const refusedBy = (error: unknown): Refusal | undefined => {

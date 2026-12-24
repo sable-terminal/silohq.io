@@ -2334,6 +2334,7 @@ export const ERROR_CODES: readonly ErrorCodeReference[] = [
   { code: 'webhook.address_mismatch', categories: ['forbidden'], message: 'the address is not the registered target\'s' },
   { code: 'webhook.delivery_not_found', categories: ['not_found'], message: 'no such webhook delivery' },
   { code: 'webhook.delivery_not_pending', categories: ['conflict'], message: 'the delivery is not waiting to be sent' },
+  { code: 'webhook.destination_not_allowed', categories: ['validation'] },
   { code: 'webhook.member_required', categories: ['forbidden'], message: 'a person registers a webhook target' },
   { code: 'webhook.not_active', categories: ['conflict'], message: 'resume the webhook first: a paused or stopped webhook sends nothing' },
   { code: 'webhook.not_found', categories: ['not_found'], message: 'no such webhook' },

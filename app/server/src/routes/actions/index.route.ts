@@ -2,6 +2,7 @@
 // Approval is the approvals service's; revert is the revert service's. Every source call goes
 // through connect-runtime; record values at rest are sealed through the credential service.
 
+import { createDestinationCheck } from '../../infra/egress.infra.ts';
 import { signSandboxWriteGrant, signSiloStoreGrant, signWebhookGrant } from '../../contracts/actions/grant.contract.ts';
 import { grantController, siloStoreGrantController, webhookGrantController } from '../../controllers/actions/grant.controller.ts';
 import { listWebhookDeliveries } from '../../contracts/actions/webhookDelivery.contract.ts';
@@ -88,7 +89,8 @@ export function createActionsService(options: ActionsOptions = {}): ServiceDefin
       const execution = createExecution(base);
       options.onExecution?.(execution);
       const receipts = createReceipts(base);
-      const subscriptions = createWebhooks(base);
+      // ENG-736: a webhook's address, made or changed, is held to the egress's rules for where its deliveries may go.
+      const subscriptions = createWebhooks({ ...base, destination: createDestinationCheck({ ...deps.config.connect, airGapped: deps.config.cell.airGapped }) });
       const hooks = webhooksController(subscriptions);
       const receiptPurges = createReceiptPurges(base, options.now);
       // D438: a bulk load counts, waits for approval and runs on this service's background jobs, as the person who asked.

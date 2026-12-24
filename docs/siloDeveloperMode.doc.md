@@ -1300,6 +1300,42 @@ organisation, with the tokens as its value.
   service of the test's own that is removed afterwards.
 - **Builds:** the Linux, Windows and FreeBSD builds compile and vet.
 
+### After the decisions: a webhook pointed elsewhere meets every check a new one does, 24 December 2026 (ENG-736)
+
+As Tommy required with D-38: a change of destination must not get round network restrictions or administrative
+controls.
+
+**What already held**
+- **HTTPS:** making and changing a webhook share one schema, and the table's check, which allow HTTPS only.
+- **At send time:** each delivery goes through the egress, which resolves the name as the socket connects, reaches
+  public addresses only, and follows no redirect. So a name that later resolves somewhere refused is not reached.
+
+**What was added**
+- **The destination check** (`createDestinationCheck` in `infra/egress.infra.ts`) runs both when a webhook is made and
+  when its address changes, from code or in Silo, which use the same route.
+  - It applies the delivery's own rules: every address the name resolves to must be one the egress would reach.
+  - That means public addresses, or the networks an on-site install names; never the cell's own networks; and
+    nothing public on an air-gapped install.
+  - Link-local addresses, including the cloud's metadata service, are refused always, even in development.
+  - A refused address answers `webhook.destination_not_allowed`, naming the host.
+  - A name that does not resolve yet is left to the check each send makes.
+- **Who may point it elsewhere:** pointing a webhook somewhere else needs what making one does (the Developer role
+  or `action.define`), or managing everyone's. A maker who has lost the role may still rename their webhook, but not
+  point it anywhere else.
+- **Audit:** a change of address records the previous host and the new one.
+
+**Tests**
+- **Server, `tests/infra/destinationCheck.test.ts`:**
+  - public addresses only, a name judged by every address it gives;
+  - in development, private addresses are allowed but never link-local, the metadata service or the cell's own
+    networks;
+  - on site, the named networks; air-gapped, nothing public.
+- **Server, `webhooks.test.ts`:**
+  - private, loopback and link-local addresses, and the metadata service, are refused on making and on changing;
+  - `http` is refused;
+  - a change is audited with both hosts;
+  - a maker without the role may rename but not redirect.
+
 ## 5. The brief (Tommy, 23 December 2026)
 
 "Admin can grant developer permissions to users. Every single feature must be accessible via API."
