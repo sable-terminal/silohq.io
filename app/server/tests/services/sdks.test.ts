@@ -271,8 +271,15 @@ describe('Developer Mode: SDKs (ENG-728)', () => {
     assert.equal((await fetch(`${base}/api/v1/sdks/cobol`)).status, 404);
     const listed = await (await fetch(`${base}/api/v1/openapi.json`)).json() as { paths: Record<string, { get?: { operationId: string } }> };
     assert.equal(listed.paths['/api/v1/sdks/{language}']?.get?.operationId, 'downloadSdk');
-    const ts = readFileSync(path.join(await download('typescript'), 'silo.ts'), 'utf8');
+    const tsAt = await download('typescript');
+    const ts = readFileSync(path.join(tsAt, 'silo.ts'), 'utf8');
     assert.match(ts, new RegExp(`export const SILO_URL: string = "${base.replace(/[.]/g, '\\.')}";`), 'its default address is the cell it came from');
+    assert.equal((JSON.parse(readFileSync(path.join(tsAt, 'package.json'), 'utf8')) as { name: string }).name, '@silohq/sdk', 'D-41');
+    // Each says what it is for (D-41), and the Rust one where its blocking calls cannot go (D-40).
+    for (const [language, readme] of [['typescript', 'README.md'], ['python', 'README.md'], ['go', 'README.md'], ['rust', 'README.md']] as const) {
+      assert.match(readFileSync(path.join(await download(language), readme), 'utf8'), /For your organisation's own use\. .* do not grant permission to build\s+products or services for others on Silo/s, language);
+    }
+    assert.match(readFileSync(path.join(await download('rust'), 'README.md'), 'utf8'), /reqwest's blocking client panics: there, run the call in `tokio::task::spawn_blocking`/);
   });
 
   test('TypeScript: strict tsc, then the scenario in Node; its JavaScript runs as it is', async () => {

@@ -20,6 +20,19 @@ type Json = Record<string, any>;
 /** The SDKs' version: the API is version 1, which only grows; the SDKs follow it. */
 export const SDK_VERSION = '1.0.0';
 
+/**
+ * What the SDKs and the CLI may be used for (D-41, 24 December 2026; design 2.13), in each README: Developer Mode is for
+ * a customer's internal organisational use.
+ */
+export const USE_TERMS = [
+  '## Use',
+  '',
+  'For your organisation\'s own use. Developer Mode, this SDK and the CLI let your organisation\'s people, scripts and',
+  'internal tools work with your Silo, as the person or credential signed in. They do not grant permission to build',
+  'products or services for others on Silo, or to resell, redistribute or white-label it.',
+  '',
+].join('\n');
+
 export type SdkType =
   | { kind: 'string'; enum?: readonly string[] }
   | { kind: 'integer' }

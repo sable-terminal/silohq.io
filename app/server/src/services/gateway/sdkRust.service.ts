@@ -7,7 +7,7 @@
 // through others, is boxed where the cycle closes.
 
 import { readFileSync } from 'node:fs';
-import { snake, summaryOf, type SdkField, type SdkModel, type SdkNamed, type SdkOperation, type SdkType } from './sdkModel.service.ts';
+import { snake, summaryOf, USE_TERMS, type SdkField, type SdkModel, type SdkNamed, type SdkOperation, type SdkType } from './sdkModel.service.ts';
 
 const RUNTIME = readFileSync(new URL('./sdkRuntime/rust.runtime.rs', import.meta.url), 'utf8');
 const TRANSPORT = readFileSync(new URL('./sdkRuntime/rust.transport.rs', import.meta.url), 'utf8');
@@ -259,6 +259,13 @@ export function rustFiles(model: SdkModel): { path: string; body: string }[] {
         '`sign_in_with_browser` or `sign_in_with_device`; keep `on_tokens`\' refresh token, which replaces itself each time it',
         'is used.',
         '',
+        '## Blocking calls and async programs',
+        '',
+        'Calls block, on reqwest\'s blocking client. Call them from ordinary threads. Inside an async runtime such as tokio,',
+        'reqwest\'s blocking client panics: there, run the call in `tokio::task::spawn_blocking`, or give the client your own',
+        '`Transport`. An async client may follow (D-40).',
+        '',
+        USE_TERMS,
       ].join('\n'),
     },
   ];

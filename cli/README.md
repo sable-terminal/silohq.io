@@ -29,6 +29,12 @@ Sign-ins are kept in `cli.json` in the system's config folder, readable by the p
 it elsewhere). The Silo's own specification is read at run time and kept by its ETag, so `silo api` reaches operations
 newer than the binary.
 
+## Use
+
+For your organisation's own use. Developer Mode, the SDKs and this CLI let your organisation's people, scripts and
+internal tools work with your Silo, as the person or credential signed in. They do not grant permission to build
+products or services for others on Silo, or to resell, redistribute or white-label it.
+
 ## Building
 
 The Go SDK is generated from Silo's route table, never edited, and not committed (`sdk/` is ignored). From `app/server`:

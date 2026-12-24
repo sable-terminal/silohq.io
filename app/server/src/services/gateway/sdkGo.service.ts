@@ -6,7 +6,7 @@
 // library only; Go 1.23 or later.
 
 import { readFileSync } from 'node:fs';
-import { pascal, summaryOf, words, type SdkField, type SdkModel, type SdkNamed, type SdkOperation, type SdkType } from './sdkModel.service.ts';
+import { pascal, summaryOf, USE_TERMS, words, type SdkField, type SdkModel, type SdkNamed, type SdkOperation, type SdkType } from './sdkModel.service.ts';
 
 const RUNTIME = readFileSync(new URL('./sdkRuntime/go.runtime.go', import.meta.url), 'utf8');
 
@@ -186,6 +186,7 @@ export function goFiles(model: SdkModel): { path: string; body: string }[] {
         'also has a method ending `Pages` to range over. A person signs in with `SignInWithBrowser` or `SignInWithDevice`;',
         'keep `OnTokens`\' refresh token, which replaces itself each time it is used.',
         '',
+        USE_TERMS,
       ].join('\n'),
     },
   ];

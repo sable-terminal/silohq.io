@@ -887,8 +887,8 @@ Built as 2.9 says. Three choices 2.9 leaves open are in `decisionsNeeded.md`. Ea
 decides:
 - D-39, how the Rust SDK's reqwest transport gets tested: a small SDK toolchain image with the crates vendored;
 - D-40, whether Rust calls block or are async: blocking;
-- D-41, the names to publish under: `silo-sdk` on npm, PyPI and crates.io, and the Go module `silohq.io/sdk/silo`.
-  Nothing is published.
+- D-41, the names to publish under: `silo-sdk` on PyPI and crates.io, the Go module `silohq.io/sdk/silo`, and
+  `@silohq/sdk` on npm since Tommy's answer (ENG-738). Nothing is published.
 
 **What a person sees**
 - **Account › Developer, SDKs:** TypeScript and JavaScript, Python, Go and Rust, each a download with what it needs.

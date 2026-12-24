@@ -5,7 +5,7 @@
 
 import { readFileSync } from 'node:fs';
 import { stripTypeScriptTypes } from 'node:module';
-import { pascal, summaryOf, type SdkModel, type SdkNamed, type SdkOperation, type SdkType } from './sdkModel.service.ts';
+import { pascal, summaryOf, USE_TERMS, type SdkModel, type SdkNamed, type SdkOperation, type SdkType } from './sdkModel.service.ts';
 
 const RUNTIME = readFileSync(new URL('./sdkRuntime/typescript.runtime.ts', import.meta.url), 'utf8');
 
@@ -125,7 +125,7 @@ export function typescriptFiles(model: SdkModel): { path: string; body: string }
     {
       path: 'package.json',
       body: `${JSON.stringify({
-        name: 'silo-sdk', version: model.version, description: `${model.title}: the TypeScript SDK`, type: 'module',
+        name: '@silohq/sdk', version: model.version, description: `${model.title}: the TypeScript SDK`, type: 'module',
         exports: { '.': { types: './silo.ts', default: './silo.js' } }, main: './silo.js', types: './silo.ts',
         files: ['silo.ts', 'silo.js', 'README.md'], engines: { node: '>=20' }, sideEffects: false, license: 'UNLICENSED',
       }, null, 2)}\n`,
@@ -152,6 +152,7 @@ export function typescriptFiles(model: SdkModel): { path: string; body: string }
         'load (429, 503) are sent again after `Retry-After`; a route that takes an Idempotency-Key is given one, kept across',
         'its retries.',
         '',
+        USE_TERMS,
       ].join('\n'),
     },
   ];

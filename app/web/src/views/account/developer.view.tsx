@@ -527,7 +527,7 @@ export function DeveloperCredentials() {
         <LinkButton href="/connect/webhooks/" icon="send">Webhooks</LinkButton>
         <LinkButton href="/account/developer-usage/" icon="chart">See usage and requests</LinkButton>
       </>}
-      description="Use Silo from code and tools as yourself: scripts, pipelines, your organisation's tools, the Silo CLI and AI tools. Each does only what you can do, in the parts of Silo you choose, and every call is checked, approved where it must be and recorded, as in Silo itself.">
+      description="Use Silo from code and tools as yourself: scripts, pipelines, your organisation's tools, the Silo CLI and AI tools. Each does only what you can do, in the parts of Silo you choose, and every call is checked, approved where it must be and recorded, as in Silo itself. Developer Mode is for your organisation's own use: not for building products or services for others on Silo.">
       <Section title="Credentials" actions={make} description="A client id and secret for a script, notebook or pipeline that runs without you.">
         <div className={styles.enrol}>
           {rotate.error !== undefined ? <ErrorMessage error={rotate.error} /> : null}

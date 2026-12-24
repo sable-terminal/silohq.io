@@ -5,7 +5,7 @@
 // page. The standard library only; Python 3.9 or later.
 
 import { readFileSync } from 'node:fs';
-import { snake, summaryOf, type SdkModel, type SdkNamed, type SdkOperation, type SdkType } from './sdkModel.service.ts';
+import { snake, summaryOf, USE_TERMS, type SdkModel, type SdkNamed, type SdkOperation, type SdkType } from './sdkModel.service.ts';
 
 const RUNTIME = readFileSync(new URL('./sdkRuntime/python.runtime.py', import.meta.url), 'utf8');
 
@@ -156,6 +156,7 @@ export function pythonFiles(model_: SdkModel): { path: string; body: string }[] 
         'pages also has a method ending `_pages` that yields each page. A person signs in with `sign_in_with_browser` or',
         '`sign_in_with_device`; keep `on_tokens`\' refresh token, which replaces itself each time it is used.',
         '',
+        USE_TERMS,
       ].join('\n'),
     },
   ];

@@ -503,6 +503,10 @@ In CI set SILO_CLIENT_ID and SILO_CLIENT_SECRET (a developer credential or an AP
 
 Exit codes: 0 done, 1 failed, 2 used wrongly or refused as invalid, 3 not signed in, 4 not permitted, 5 not found,
 6 in conflict, 7 limited (too many requests, or over a budget).
+
+For your organisation's own use: silo lets your organisation's people, scripts and internal tools work with your Silo.
+It does not grant permission to build products or services for others on Silo, or to resell, redistribute or
+white-label it.
 `)
 	return nil
 }
