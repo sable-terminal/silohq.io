@@ -7,8 +7,10 @@
 // - Signed-in tools (ENG-723): each tool the person signed in to, the Silo CLI and AI tools speaking MCP among them;
 //   signing one out ends its access at once.
 // Each does only what the person may do, and only in the parts of Silo its scopes name; secrets are shown once.
+// The organisation's controls (ENG-725) shape what a credential may be given and how long it may last; its owner may limit
+// the addresses it is used from, and a credential due for rotation says by when.
 
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import type { Output } from '../../api/client.api.ts';
 import { Badge } from '../../components/badge.component.tsx';
 import { Banner } from '../../components/banner.component.tsx';
@@ -139,33 +141,82 @@ export function ScopePicker({ value, onChange, allowed = ALL_SCOPES }: {
   );
 }
 
+/** Addresses as typed, one per line or separated by commas. */
+const addressList = (typed: string): string[] => typed.split(/[\n,]/).map((a) => a.trim()).filter((a) => a !== '');
+
+/** The organisation's controls for a person's credentials (ENG-725): the scopes allowed, and the longest lifetime. */
+function useCredentialRules(): { allowed: readonly string[]; maxDays: number } {
+  const policy = useQuery('readDeveloperPolicy', {});
+  const p = policy.data?.policy;
+  return { allowed: p?.scopes.credential ?? ALL_SCOPES, maxDays: Math.min(365, p?.lifetime.maxCredentialDays ?? 365) };
+}
+
 function MakeCredential({ onClose, onMade }: { onClose: () => void; onMade: (credential: Credential, secret: string) => void }) {
   const create = useMutation('createDeveloperCredential', { invalidates: ['listDeveloperCredentials'] });
+  const rules = useCredentialRules();
   const [name, setName] = useState('');
-  const [expiresOn, setExpiresOn] = useState(() => new Date(Date.now() + 90 * DAY_MS).toISOString().slice(0, 10));
+  const [expiresOn, setExpiresOn] = useState(() => new Date(Date.now() + Math.min(90, rules.maxDays) * DAY_MS).toISOString().slice(0, 10));
   const [scopes, setScopes] = useState<ReadonlySet<string>>(() => new Set(DEVELOPER_AREAS.map((a) => `${a.id}:read`)));
-  const latest = new Date(Date.now() + 365 * DAY_MS).toISOString().slice(0, 10);
+  const [addresses, setAddresses] = useState('');
+  // It stops at the end of the day chosen, so the last day allowed is the one whose end is within the longest lifetime.
+  const latest = new Date(Date.now() + (rules.maxDays - 1) * DAY_MS).toISOString().slice(0, 10);
+  // The organisation's longest lifetime arrives after the dialog opens: an expiry past it is brought within it.
+  useEffect(() => { if (expiresOn > latest) setExpiresOn(latest); }, [latest, expiresOn]);
+  const allowedChosen = orderedScopes(scopes).filter((s) => rules.allowed.includes(s));
   return (
     <Dialog open onClose={onClose} title="Make a credential" size="lg" busy={create.pending}>
       <form className={styles.enrol} onSubmit={async (e) => {
         e.preventDefault();
+        const ipAllow = addressList(addresses);
         const r = await create.run({ body: {
-          name: name.trim(), scopes: orderedScopes(scopes) as never,
-          expiresAt: new Date(`${expiresOn}T23:59:59Z`).toISOString(),
+          name: name.trim(), scopes: allowedChosen as never,
+          expiresAt: new Date(`${expiresOn}T23:59:59Z`).toISOString(), ...(ipAllow.length > 0 ? { ipAllow } : {}),
         } });
         if (r.ok) onMade(r.data.credential, r.data.secret);
       }}>
         <TextField label="Name" required maxLength={120} value={name} onChange={(e) => setName(e.target.value)}
           hint="What will use it, such as Nightly export or My laptop." />
         <TextField label="Expires on" type="date" required value={expiresOn} min={new Date(Date.now() + DAY_MS).toISOString().slice(0, 10)} max={latest}
-          onChange={(e) => setExpiresOn(e.target.value)} hint="It stops working at the end of that day: at most a year from now." />
+          onChange={(e) => setExpiresOn(e.target.value)}
+          hint={rules.maxDays < 365 ? `It stops working at the end of that day: your organisation allows at most ${rules.maxDays} days.` : 'It stops working at the end of that day: at most a year from now.'} />
         <Section title="What it may do" description="Never more than you can do yourself. Writing does not include reading: give both to do both.">
-          <ScopePicker value={scopes} onChange={setScopes} />
+          {rules.allowed.length === 0
+            ? <Banner tone="warn" title="Your organisation has turned personal credentials off">An admin can turn them on in Settings, Developer Mode.</Banner>
+            : <ScopePicker value={scopes} onChange={setScopes} allowed={rules.allowed} />}
         </Section>
+        <TextArea label="Addresses it may be used from" rows={2} value={addresses} onChange={(e) => setAddresses(e.target.value)} placeholder="203.0.113.0/24"
+          hint="Optional. One per line: an IP address or a range. Empty: anywhere your organisation allows." />
         {create.error !== undefined ? <ErrorMessage error={create.error} /> : null}
         <FormActions>
           <Button onClick={onClose}>Cancel</Button>
-          <Button type="submit" variant="primary" pending={create.pending} disabled={name.trim() === '' || scopes.size === 0}>Make it</Button>
+          <Button type="submit" variant="primary" pending={create.pending} disabled={name.trim() === '' || allowedChosen.length === 0}>Make it</Button>
+        </FormActions>
+      </form>
+    </Dialog>
+  );
+}
+
+/** The addresses a credential may be used from (ENG-725): its owner narrows it further than the organisation does. */
+function CredentialAddresses({ credential, onClose }: { credential: Credential; onClose: () => void }) {
+  const say = useToast();
+  const update = useMutation('updateDeveloperCredential', { invalidates: ['listDeveloperCredentials'] });
+  const [addresses, setAddresses] = useState(credential.ipAllow.join('\n'));
+  return (
+    <Dialog open onClose={onClose} title={`Where ${credential.name} may be used from`} busy={update.pending}>
+      <form className={styles.enrol} onSubmit={async (e) => {
+        e.preventDefault();
+        const r = await update.run({ params: { credentialId: credential.id }, body: { ipAllow: addressList(addresses) } });
+        if (r.ok) {
+          say('Saved: it applies from the next request');
+          onClose();
+        }
+      }}>
+        <TextArea label="Addresses" rows={4} value={addresses} onChange={(e) => setAddresses(e.target.value)} placeholder="203.0.113.0/24"
+          hint="One per line: an IP address or a range such as 203.0.113.0/24. Empty: anywhere your organisation allows." />
+        {update.error !== undefined ? <ErrorMessage error={update.error} /> : null}
+        <FormActions>
+          <Button onClick={onClose}>Cancel</Button>
+          <Button type="submit" variant="primary" pending={update.pending}>Save</Button>
         </FormActions>
       </form>
     </Dialog>
@@ -384,6 +435,7 @@ export function DeveloperCredentials() {
   const [shown, setShown] = useState<{ credential: Credential; secret: string } | undefined>();
   const [revoking, setRevoking] = useState<Credential | undefined>();
   const [rotating, setRotating] = useState<Credential | undefined>();
+  const [placing, setPlacing] = useState<Credential | undefined>();
   const permit = usePermit('createDeveloperCredential');
   const live = useMemo(() => (credentials.data?.credentials ?? []).filter((c) => c.status === 'active').length, [credentials.data]);
   const make = <Button icon="plus" blocked={permit.blocked} onClick={() => setMaking(true)}>Make a credential</Button>;
@@ -408,9 +460,13 @@ export function DeveloperCredentials() {
                   { id: 'status', header: 'Status', width: 'sm', cell: (c) => <Badge tone={STATUS[c.status].tone}>{STATUS[c.status].label}</Badge> },
                   { id: 'used', header: 'Last used', width: 'sm', cell: (c) => (c.lastUsedAt === null ? 'Never' : <Time value={c.lastUsedAt} />) },
                   { id: 'expires', header: 'Expires', width: 'sm', cell: (c) => <Time value={c.expiresAt} /> },
+                  { id: 'rotate', header: 'Rotate by', width: 'sm', cell: (c) => (c.rotationDueAt === null ? '—' : Date.parse(c.rotationDueAt) <= Date.now()
+                    ? <Badge tone="warn">Overdue: rotate it</Badge> : <Time value={c.rotationDueAt} />) },
+                  { id: 'where', header: 'From', width: 'sm', cell: (c) => (c.ipAllow.length === 0 ? 'Anywhere allowed' : plural(c.ipAllow.length, 'address range')) },
                   { id: 'act', header: <span className="visually-hidden">Act</span>, align: 'end', cell: (c) => (c.status !== 'active' ? null : (
                     <Menu label={c.name} items={[
                       { label: 'Rotate its secret', icon: 'refresh', onSelect: () => setRotating(c) },
+                      { label: 'Where it may be used from', icon: 'globe', onSelect: () => setPlacing(c) },
                       { label: 'Revoke', icon: 'trash', tone: 'danger', onSelect: () => setRevoking(c) },
                     ]} renderTrigger={(x) => <IconButton {...x} size="sm" label={`${c.name} actions`} icon="more" />} />
                   )) },
@@ -429,6 +485,7 @@ export function DeveloperCredentials() {
         say('Credential made: copy its secret');
       }} /> : null}
       {shown !== undefined ? <SecretShown credential={shown.credential} secret={shown.secret} onClose={() => setShown(undefined)} /> : null}
+      {placing !== undefined ? <CredentialAddresses credential={placing} onClose={() => setPlacing(undefined)} /> : null}
       <ConfirmDialog open={rotating !== undefined} onClose={() => setRotating(undefined)} title={`Rotate the secret of ${rotating?.name ?? 'the credential'}?`}
         confirmLabel="Rotate" onConfirm={() => rotate.run({ params: { credentialId: rotating!.id } }).then((r) => {
           if (r.ok) {

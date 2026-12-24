@@ -1,18 +1,24 @@
-// The auth service's Developer Mode endpoints (ENG-722): contracts to services/auth/developerCredentials.
+// The auth service's Developer Mode endpoints (ENG-722): contracts to services/auth/developerCredentials, and the
+// organisation's controls (ENG-725) to services/auth/developerPolicy.
 
 import type {
   createDeveloperCredential, issueDeveloperSession, listDeveloperCredentials, recordDeveloperRequests, resolveBearerSession,
-  revokeDeveloperCredential, rotateDeveloperCredential,
+  revokeDeveloperCredential, rotateDeveloperCredential, updateDeveloperCredential,
 } from '../../contracts/auth/developerCredential.contract.ts';
+import type { readDeveloperPolicy, updateDeveloperPolicy } from '../../contracts/auth/developerPolicy.contract.ts';
 import type { RouteHandlers } from '../../infra/http.infra.ts';
 import type { AuthDeps } from '../../services/auth/deps.service.ts';
 import * as developer from '../../services/auth/developerCredentials.service.ts';
+import * as policy from '../../services/auth/developerPolicy.service.ts';
 
 export function developerController(deps: AuthDeps): {
   createDeveloperCredential: RouteHandlers<typeof createDeveloperCredential>;
   listDeveloperCredentials: RouteHandlers<typeof listDeveloperCredentials>;
   revokeDeveloperCredential: RouteHandlers<typeof revokeDeveloperCredential>;
   rotateDeveloperCredential: RouteHandlers<typeof rotateDeveloperCredential>;
+  updateDeveloperCredential: RouteHandlers<typeof updateDeveloperCredential>;
+  readDeveloperPolicy: RouteHandlers<typeof readDeveloperPolicy>;
+  updateDeveloperPolicy: RouteHandlers<typeof updateDeveloperPolicy>;
   issueDeveloperSession: RouteHandlers<typeof issueDeveloperSession>;
   resolveBearerSession: RouteHandlers<typeof resolveBearerSession>;
   recordDeveloperRequests: RouteHandlers<typeof recordDeveloperRequests>;
@@ -22,6 +28,9 @@ export function developerController(deps: AuthDeps): {
     listDeveloperCredentials: { handle: (input, ctx) => developer.listCredentials(deps, ctx, input.query.every === 'true') },
     revokeDeveloperCredential: { handle: (input, ctx) => developer.revokeCredential(deps, ctx, input.params.credentialId) },
     rotateDeveloperCredential: { handle: (input, ctx) => developer.rotateCredential(deps, ctx, input.params.credentialId) },
+    updateDeveloperCredential: { handle: (input, ctx) => developer.updateCredential(deps, ctx, input.params.credentialId, input.body) },
+    readDeveloperPolicy: { handle: (_input, ctx) => policy.readPolicy(deps, ctx) },
+    updateDeveloperPolicy: { handle: (input, ctx) => policy.updatePolicy(deps, ctx, input.body) },
     issueDeveloperSession: { handle: (input, ctx) => developer.issueDeveloperSession(deps, input.body, ctx.correlationId) },
     resolveBearerSession: { handle: (input) => developer.resolveBearer(deps, input.body.accessToken, input.body.writes === true) },
     recordDeveloperRequests: {

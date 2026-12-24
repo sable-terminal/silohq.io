@@ -40,7 +40,7 @@ export const developerCredentialRepo = {
   async listWithOwners(db: Queryable, membershipId: string | null): Promise<(DeveloperCredential & { ownerName: string })[]> {
     const { rows } = await db.query(
       `select c.id, c.organisation_id as "organisationId", c.membership_id as "membershipId", c.name, c.secret_hash as "secretHash",
-              c.scopes, c.expires_at as "expiresAt", c.created_by as "createdBy", c.created_at as "createdAt",
+              c.scopes, c.expires_at as "expiresAt", c.ip_allow as "ipAllow", c.created_by as "createdBy", c.created_at as "createdAt",
               c.rotated_at as "rotatedAt", c.last_used_at as "lastUsedAt", c.revoked_at as "revokedAt", c.revoked_by as "revokedBy",
               c.updated_at as "updatedAt", c.version, btrim(p.first_name || ' ' || p.last_name) as "ownerName"
          from iam.developer_credentials c

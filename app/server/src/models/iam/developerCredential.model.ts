@@ -15,6 +15,7 @@ export interface DeveloperCredential {
   secretHash: Buffer;
   scopes: string[];
   expiresAt: string;
+  ipAllow: string[];
   createdBy: string;
   createdAt: string;
   rotatedAt: string | null;
@@ -34,6 +35,7 @@ export interface NewDeveloperCredential {
   secretHash: Buffer;
   scopes: string[];
   expiresAt: string;
+  ipAllow?: string[];
   createdBy: string;
   createdAt?: string;
   rotatedAt?: string | null;
@@ -50,6 +52,7 @@ export type DeveloperCredentialChanges = Partial<Pick<DeveloperCredential,
   | 'secretHash'
   | 'scopes'
   | 'expiresAt'
+  | 'ipAllow'
   | 'rotatedAt'
   | 'lastUsedAt'
   | 'revokedAt'
@@ -69,6 +72,7 @@ export const developerCredentialTable: TableSpec<DeveloperCredential> = {
     secretHash: '"secret_hash"',
     scopes: '"scopes"',
     expiresAt: '"expires_at"',
+    ipAllow: '"ip_allow"',
     createdBy: '"created_by"',
     createdAt: '"created_at"',
     rotatedAt: '"rotated_at"',
@@ -87,6 +91,7 @@ export const developerCredentialTable: TableSpec<DeveloperCredential> = {
     '"secret_hash" as "secretHash"',
     '"scopes"',
     '"expires_at" as "expiresAt"',
+    '"ip_allow" as "ipAllow"',
     '"created_by" as "createdBy"',
     '"created_at" as "createdAt"',
     '"rotated_at" as "rotatedAt"',

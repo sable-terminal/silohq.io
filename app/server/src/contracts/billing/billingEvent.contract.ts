@@ -33,6 +33,8 @@ export const BILLING_EVENTS = [
   'storage_allowance_set', 'storage_allowance_reached', 'storage_quote_requested', 'storage_quote_answered',
   // Data Silo compute allowances (ENG-692, D-16): the same, and at 100% new statements and loads stop until it is raised.
   'compute_allowance_set', 'compute_allowance_reached', 'compute_quote_requested', 'compute_quote_answered',
+  // Developer Mode budgets (ENG-725): a credential's, grant's or person's tokens reached 80% or 100% of its budget.
+  'developer_budget_reached',
 ] as const;
 
 export type BillingEventName = (typeof BILLING_EVENTS)[number];

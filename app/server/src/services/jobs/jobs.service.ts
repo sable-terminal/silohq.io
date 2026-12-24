@@ -14,6 +14,9 @@
 //   next safe point (its signal), and a handler that finishes anyway has finished.
 // - Its end is recorded once, by the worker that holds it, and the asker is told (job_finished), unless the handler says
 //   not to.
+// - Developer Mode (ENG-725): a job asked for through a credential or a signed-in tool counts against its organisation's
+//   bound on jobs still to finish, per credential or sign-in and per person; over it, the request is refused and nothing is
+//   queued.
 
 import { raiseNotification } from '../../contracts/notify/notification.contract.ts';
 import type { ServiceName } from '../../config/service.config.ts';
@@ -69,8 +72,23 @@ export async function enqueueJob(db: Queryable, request: RequestContext, job: { 
   // The person behind the membership, as the gateway names them; read from the membership where a caller did not.
   const userId = request.userId ?? (await membershipRepo.findById(db, asker.membershipId))?.userId;
   if (userId === undefined) throw new AppError('forbidden', 'background work is asked for by a member of an organisation', { code: 'jobs.member_required' });
+  if (asker.sessionId !== null) await admitDeveloperJob(db, asker.sessionId);
   return backgroundJobRepo.insert(db, {
     ...base, organisationId: asker.organisationId, requestedBy: asker.membershipId, userId, sessionId: asker.sessionId,
+  });
+}
+
+/** Refused when a developer session's credential (or sign-in), or its person, already has as many jobs to finish as allowed. */
+async function admitDeveloperJob(db: Queryable, sessionId: string): Promise<void> {
+  const admission = await backgroundJobRepo.developerAdmission(db, sessionId);
+  if (admission === undefined) return;
+  const over = admission.credentialLimit !== null && admission.credentialOpen >= admission.credentialLimit
+    ? { bound: 'credential', limit: admission.credentialLimit, who: 'this credential has' }
+    : admission.personLimit !== null && admission.personOpen >= admission.personLimit
+      ? { bound: 'person', limit: admission.personLimit, who: 'you have' } : undefined;
+  if (over === undefined) return;
+  throw new AppError('rate_limited', `${over.who} ${over.limit} background jobs still to finish, the most your organisation allows from code at once; wait for one to finish`, {
+    code: 'developer.job_concurrency_limit', retryAfterSeconds: 5, details: { limit: over.limit, bound: over.bound },
   });
 }
 

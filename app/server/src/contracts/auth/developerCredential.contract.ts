@@ -17,24 +17,13 @@ import { defineContract } from '../endpoint.contract.ts';
 import { client, sessionToken, sessionView } from './session.contract.ts';
 import { clientSessionView } from './clientSession.contract.ts';
 
-/** The areas of Silo a credential's scopes name: each public route belongs to one (gateway/developerScopes.contract.ts). */
-export const DEVELOPER_AREAS = [
-  'model', 'query', 'actions', 'connections', 'data_silo', 'siloes', 'files', 'apps', 'workspace', 'simulations', 'fde',
-  'admin', 'billing',
-] as const;
-export type DeveloperArea = typeof DEVELOPER_AREAS[number];
-
-/** Every scope: an area, to read or to write. Writing does not include reading; a credential is given both to do both. */
-export const DEVELOPER_SCOPES = DEVELOPER_AREAS.flatMap((area) => [`${area}:read`, `${area}:write`] as const) as
-  readonly `${DeveloperArea}:${'read' | 'write'}`[];
-export type DeveloperScope = typeof DEVELOPER_SCOPES[number];
-export const developerScope = z.enum(DEVELOPER_SCOPES as unknown as [DeveloperScope, ...DeveloperScope[]]);
-export const developerScopes = z.array(developerScope).min(1).max(DEVELOPER_SCOPES.length)
-  .refine((s) => new Set(s).size === s.length, 'each scope once');
+export { DEVELOPER_AREAS, DEVELOPER_SCOPES, developerScope, developerScopes, type DeveloperArea, type DeveloperScope } from './developerScope.contract.ts';
+import { developerScope, developerScopes, type DeveloperScope } from './developerScope.contract.ts';
+import { cidrText, developerControls, DEVELOPER_CREDENTIAL_IP_ALLOW_MAX } from './developerPolicy.contract.ts';
 
 /** How long an access session lasts at most; never past the credential's own expiry. */
 export const DEVELOPER_SESSION_MINUTES = 15;
-/** The longest a credential may last (ENG-725 lets an organisation shorten it). */
+/** The longest a credential may last; an organisation may set less (developerPolicy.contract.ts, ENG-725). */
 export const DEVELOPER_CREDENTIAL_MAX_DAYS = 365;
 /** A credential's secret: silo_dev_ and 43 base64url characters (256 bits). */
 export const DEVELOPER_SECRET = /^silo_dev_[A-Za-z0-9_-]{43}$/;
@@ -54,6 +43,10 @@ export const developerCredentialView = z.object({
   rotatedAt: instant.nullable(),
   lastUsedAt: instant.nullable(),
   revokedAt: instant.nullable(),
+  /** The addresses it may be used from, within the organisation's (ENG-725); empty, any the organisation allows. */
+  ipAllow: z.array(z.string()),
+  /** When its secret must be rotated by, where the organisation requires rotation (ENG-725); past it, it is refused until rotated. */
+  rotationDueAt: instant.nullable(),
 });
 export type DeveloperCredentialView = z.infer<typeof developerCredentialView>;
 
@@ -67,9 +60,26 @@ export const createDeveloperCredential = defineContract({
     name: z.string().trim().min(1).max(120),
     scopes: developerScopes,
     expiresAt: instant,
+    /** The addresses it may be used from (ENG-725); absent or empty, any the organisation allows. */
+    ipAllow: z.array(cidrText).max(DEVELOPER_CREDENTIAL_IP_ALLOW_MAX).optional(),
   }),
   response: z.object({ credential: developerCredentialView, secret: z.string().regex(DEVELOPER_SECRET) }),
   status: 201,
+  maxBodyBytes: 4096,
+});
+
+export const updateDeveloperCredential = defineContract({
+  service: 'auth', name: 'updateDeveloperCredential', method: 'PATCH', path: '/v1/developer/credentials/:credentialId',
+  callers: ['gateway'],
+  // The same change twice leaves the same credential.
+  context: 'organisation', idempotency: 'none',
+  /** Its owner, or a holder of developer.manage across the organisation: its name, and the addresses it may be used from. */
+  params: z.strictObject({ credentialId: z.uuid() }),
+  body: z.strictObject({
+    name: z.string().trim().min(1).max(120).optional(),
+    ipAllow: z.array(cidrText).max(DEVELOPER_CREDENTIAL_IP_ALLOW_MAX).optional(),
+  }).refine((b) => b.name !== undefined || b.ipAllow !== undefined, 'change its name or its addresses'),
+  response: z.object({ credential: developerCredentialView }),
   maxBodyBytes: 4096,
 });
 
@@ -126,6 +136,7 @@ export const developerSessionView = sessionView.extend({
   authMethod: z.literal('developer'),
   credentialId: z.uuid().nullable(),
   grantId: z.uuid().nullable(),
+  /** Its scopes, narrowed to what the organisation's policy allows its kind now (ENG-725). */
   scopes: z.array(developerScope),
 });
 export type DeveloperSessionView = z.infer<typeof developerSessionView>;
@@ -133,7 +144,7 @@ export type DeveloperSessionView = z.infer<typeof developerSessionView>;
 /** Who a bearer token is: an API client's service principal, or a person through a developer credential. */
 export const bearerSessionView = z.discriminatedUnion('kind', [
   clientSessionView.extend({ kind: z.literal('api_client') }),
-  developerSessionView.extend({ kind: z.literal('developer') }),
+  developerSessionView.extend({ kind: z.literal('developer'), controls: developerControls }),
 ]);
 export type BearerSessionView = z.infer<typeof bearerSessionView>;
 

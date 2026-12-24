@@ -25,7 +25,8 @@ import type { DeveloperRequestRecorder } from '../services/gateway/developerRequ
 import { requireComplete, resolveEdgeSession, sessionRequired } from '../services/gateway/forwarding.service.ts';
 import { AppError, isAppError } from '../utils/errors.util.ts';
 import { sessionTokenOf, staffTokenOf } from './cookies.middleware.ts';
-import { limitSession, type RequestLimiter } from './rateLimit.middleware.ts';
+import { addressAllowed } from '../utils/cidr.util.ts';
+import { limitSession, showWindow, type EdgeLimiter, type InFlightBound, type RequestLimiter } from './rateLimit.middleware.ts';
 import { localsOf } from './request.middleware.ts';
 
 /** The token of an Authorization: Bearer header, if there is one. */
@@ -69,13 +70,18 @@ const memberRequired = (): AppError =>
  */
 export type DeveloperBearer = Extract<BearerSessionView, { kind: 'developer' }>;
 
+/** How long a developer request holds its slot in flight at most, if its response never closes (a replica lost). */
+const IN_FLIGHT_LEASE_MS = 15 * 60_000;
+
 /**
  * A person's developer session (a credential's, ENG-722, or an OAuth grant's, ENG-723) admitted to a route, here and in
- * the MCP server: noted for the request history when the response finishes, refused ones included; refused on a
- * browser-only route (and one that needs less than a complete session), outside its scopes, and once the person
- * no longer holds developer.use; then limited as any session is. Returns the session as the route sees it.
+ * the MCP server: noted for the request history when the response finishes, refused ones included; refused from an
+ * address the organisation or the credential does not allow (ENG-725), on a browser-only route (and one that needs less
+ * than a complete session), outside its scopes, and once the person no longer holds developer.use; then limited as any
+ * session is, and by the organisation's Developer Mode limits: requests per minute and in flight. Returns the session as
+ * the route sees it.
  */
-export async function admitDeveloper(services: ServiceClient, limiter: RequestLimiter, who: DeveloperBearer, bearer: string,
+export async function admitDeveloper(services: ServiceClient, limiter: EdgeLimiter, who: DeveloperBearer, bearer: string,
   route: DeveloperRouteInfo | undefined, res: Response, complete = true): Promise<EdgeSession> {
   const locals = localsOf(res);
   const started = Date.now();
@@ -91,11 +97,39 @@ export async function admitDeveloper(services: ServiceClient, limiter: RequestLi
     });
   }
   locals.log = locals.log.child({ organisationId: who.organisationId, membershipId: who.membershipId, sessionId: who.sessionId });
+  if (!addressAllowed(locals.client?.address, [who.controls.ipAllow, who.controls.credentialIpAllow])) throw addressRefusal();
   if (!complete || route === undefined || route.browserOnly) throw browserOnlyRefusal();
   if (route.scope === undefined || !who.scopes.includes(route.scope as typeof who.scopes[number])) throw scopeMissing(route.scope);
   await limitSession(limiter, res, who.sessionId, who.organisationId);
+  await limitDeveloper(limiter, who, res, locals.correlationId);
   await requireDeveloperUse(services, who, locals.correlationId);
   return developerSessionOf(who, bearer);
+}
+
+/**
+ * The organisation's Developer Mode limits (ENG-725), where it set them: requests per minute for its credentials and
+ * signed-in tools together, for the person and for the credential or sign-in, each window shown; then a slot in flight
+ * per credential or sign-in and per person, given back when the response closes.
+ */
+export async function limitDeveloper(limiter: EdgeLimiter, who: DeveloperBearer, res: Response, requestId: string): Promise<void> {
+  const { requestsPerMinute: rpm, concurrent } = who.controls;
+  const own = who.credentialId !== null ? { kind: 'credential' as const, id: who.credentialId } : { kind: 'grant' as const, id: who.grantId! };
+  if (rpm.organisation !== null) showWindow(res, await limiter.perDeveloper('developer_organisation', who.organisationId, rpm.organisation));
+  if (rpm.person !== null) showWindow(res, await limiter.perDeveloper('developer_person', who.membershipId, rpm.person));
+  if (rpm.credential !== null) showWindow(res, await limiter.perDeveloper('developer_credential', own.id, rpm.credential));
+  const bounds: InFlightBound[] = [];
+  if (concurrent.credential !== null) bounds.push({ kind: own.kind, subjectId: own.id, max: concurrent.credential });
+  if (concurrent.person !== null) bounds.push({ kind: 'person', subjectId: who.membershipId, max: concurrent.person });
+  if (bounds.length === 0) return;
+  const release = await limiter.holdInFlight(who.organisationId, requestId, bounds, IN_FLIGHT_LEASE_MS);
+  res.once('close', () => { release().catch(() => undefined); });
+}
+
+/** The refusal of a developer session from an address the organisation or its credential does not allow (ENG-725). */
+export function addressRefusal(): AppError {
+  return new AppError('forbidden', 'this credential may not be used from this address: an admin sets the addresses allowed in Settings, Developer Mode', {
+    code: 'developer.ip_not_allowed',
+  });
 }
 
 /** Refused once the person no longer holds developer.use: the policy service decides on every request. */
@@ -141,7 +175,7 @@ export function historyCode(failure: unknown): string | null {
   return code === undefined ? 'internal' : ERROR_CODE.test(code) ? code : 'unrecognised';
 }
 
-export function edgeSession(need: PublicRoute['session'], services: ServiceClient, limiter: RequestLimiter,
+export function edgeSession(need: PublicRoute['session'], services: ServiceClient, limiter: EdgeLimiter,
   options: { principals?: boolean; writes?: boolean; developer?: DeveloperRouteInfo } = {})
   : RequestHandler {
   return async (req, res, next) => {

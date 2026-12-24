@@ -15,11 +15,16 @@
 // the request counted against, in the IETF draft's fields (draft-ietf-httpapi-ratelimit-headers): RateLimit-Limit,
 // RateLimit-Remaining, RateLimit-Reset (seconds until the window ends) and RateLimit-Policy (`<limit>;w=<seconds>`). A
 // refusal answers 429 with Retry-After, the seconds until the window that refused ends, and the same fields at 0.
+//
+// Developer Mode's controls (ENG-725): where an organisation sets them, a developer session's requests also count in
+// windows for the organisation's credentials and signed-in tools together, the person's, and the credential's or
+// sign-in's; and its requests in flight are leased slots per credential or sign-in and per person (developerSlotKeys), held
+// until the response closes. These hold beside the cell's own windows, which always apply.
 
 import type { RequestHandler, Response } from 'express';
 import type { AdminPortalConfig } from '../config/adminPortal.config.ts';
 import type { GatewayConfig } from '../config/gateway.config.ts';
-import { rateLimitKeys } from '../infra/keyspaces.infra.ts';
+import { developerSlotKeys, rateLimitKeys } from '../infra/keyspaces.infra.ts';
 import type { RedisStore } from '../infra/redis.infra.ts';
 import { keyedHash } from '../utils/crypto.util.ts';
 import { AppError, refuse } from '../utils/errors.util.ts';
@@ -43,7 +48,25 @@ export interface RequestLimiter {
   perOrganisation(organisationId: string): Promise<RateWindow | undefined>;
 }
 
-export type EdgeLimiter = RequestLimiter;
+/** A Developer Mode window (ENG-725): the organisation's developer traffic, a person's, or a credential's or sign-in's. */
+export type DeveloperWindow = 'developer_organisation' | 'developer_person' | 'developer_credential';
+
+/** A bound on a Developer Mode subject's requests in flight (ENG-725). */
+export interface InFlightBound {
+  kind: 'credential' | 'grant' | 'person';
+  subjectId: string;
+  max: number;
+}
+
+export interface EdgeLimiter extends RequestLimiter {
+  /** Counts the request in a Developer Mode window; over the limit, throws rate_limited. */
+  perDeveloper(window: DeveloperWindow, subject: string, max: number): Promise<RateWindow>;
+  /**
+   * Holds a slot for the request (its correlation id) under each bound, for at most leaseMs; over any bound, takes none
+   * and throws rate_limited. Returns what gives the slots back.
+   */
+  holdInFlight(organisationId: string, requestId: string, bounds: readonly InFlightBound[], leaseMs: number): Promise<() => Promise<void>>;
+}
 export type StaffLimiter = RequestLimiter;
 
 interface WindowLimits {
@@ -78,8 +101,49 @@ function createLimiter(data: RedisStore, identifierKey: Buffer, limits: WindowLi
   };
 }
 
-export const createEdgeLimiter = (data: RedisStore, identifierKey: Buffer, limits: GatewayConfig['rateLimits']): EdgeLimiter =>
-  createLimiter(data, identifierKey, limits, { code: 'gateway', address: 'edge_address', session: 'edge_session' });
+const WORDS: Record<InFlightBound['kind'], string> = { credential: 'this credential', grant: 'this sign-in', person: 'you' };
+
+export function createEdgeLimiter(data: RedisStore, identifierKey: Buffer, limits: GatewayConfig['rateLimits']): EdgeLimiter {
+  const base = createLimiter(data, identifierKey, limits, { code: 'gateway', address: 'edge_address', session: 'edge_session' });
+  const windowSeconds = limits.windowSeconds;
+  // Released: scored at zero, so it no longer counts, and swept at once (as the model gateway's slots).
+  const give = async (organisationId: string, bound: InFlightBound, requestId: string): Promise<void> => {
+    const key = developerSlotKeys.key(organisationId, { kind: bound.kind, subjectId: bound.subjectId });
+    await data.addScored(developerSlotKeys, key, [{ member: requestId, score: 0 }]);
+    await data.removeScoredUpTo(developerSlotKeys, key, 0);
+  };
+  return {
+    ...base,
+    async perDeveloper(window, subject, max) {
+      const { value: used, ttlSeconds } = await data.incrementWithTtl(rateLimitKeys, rateLimitKeys.key({ subject, limit: window }), 1, { ttlSeconds: windowSeconds });
+      const resetSeconds = Math.min(Math.max(1, ttlSeconds), windowSeconds);
+      if (used > max) {
+        throw new AppError('rate_limited', 'too many requests for your organisation\'s Developer Mode limits; wait and try again', {
+          code: `gateway.rate_limited.${window}`, retryAfterSeconds: resetSeconds, details: { limit: max, windowSeconds },
+        });
+      }
+      return { limit: max, remaining: max - used, resetSeconds, windowSeconds };
+    },
+    async holdInFlight(organisationId, requestId, bounds, leaseMs) {
+      const held: InFlightBound[] = [];
+      const release = async () => { await Promise.all(held.map((bound) => give(organisationId, bound, requestId))); };
+      for (const bound of bounds) {
+        const key = developerSlotKeys.key(organisationId, { kind: bound.kind, subjectId: bound.subjectId });
+        const now = Date.now();
+        await data.removeScoredUpTo(developerSlotKeys, key, now);
+        await data.addScored(developerSlotKeys, key, [{ member: requestId, score: now + leaseMs }]);
+        held.push(bound);
+        if (await data.countScored(developerSlotKeys, key, now, Number.POSITIVE_INFINITY) > bound.max) {
+          await release();
+          throw new AppError('rate_limited', `${WORDS[bound.kind]} already ${bound.kind === 'person' ? 'have' : 'has'} ${bound.max} requests running, the most your organisation allows at once; wait for one to finish`, {
+            code: 'developer.concurrency_limit', retryAfterSeconds: 1, details: { limit: bound.max, bound: bound.kind },
+          });
+        }
+      }
+      return release;
+    },
+  };
+}
 
 export const createStaffLimiter = (data: RedisStore, identifierKey: Buffer, limits: AdminPortalConfig['rateLimits']): StaffLimiter =>
   createLimiter(data, identifierKey, limits, { code: 'admin_portal', address: 'staff_address', session: 'staff_session' });

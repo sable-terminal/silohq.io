@@ -1919,6 +1919,8 @@ create table iam.developer_credentials (
   secret_hash     bytea not null unique check (octet_length(secret_hash) = 32),
   scopes          text[] not null check (iam.developer_scopes_valid(scopes)),
   expires_at      timestamptz not null,
+  -- ENG-725: the addresses it may be used from, within the organisation's (iam.developer_policies.ip_allow); empty, any.
+  ip_allow        cidr[] not null default '{}' check (cardinality(ip_allow) <= 20 and array_position(ip_allow, null) is null),
   created_by      uuid not null,
   created_at      timestamptz not null default now(),
   rotated_at      timestamptz,
@@ -1945,7 +1947,7 @@ select platform.enable_tenant_rls('iam.developer_credentials');
 create trigger developer_credentials_frozen before update on iam.developer_credentials
   for each row execute function platform.freeze_columns('id', 'organisation_id', 'membership_id', 'created_by', 'created_at');
 grant select, insert on iam.developer_credentials to silo_auth;
-grant update (name, secret_hash, scopes, expires_at, rotated_at, last_used_at, revoked_at, revoked_by, version) on iam.developer_credentials to silo_auth;
+grant update (name, secret_hash, scopes, expires_at, ip_allow, rotated_at, last_used_at, revoked_at, revoked_by, version) on iam.developer_credentials to silo_auth;
 -- silo_app reads them only to move an organisation to another cell (spec 6.4): the secret is a hash, so it works there too.
 grant select on iam.developer_credentials to silo_app, silo_report;
 
@@ -2111,6 +2113,79 @@ as $$
   select t.id, t.organisation_id, t.grant_id from iam.oauth_refresh_tokens t where t.token_hash = p_token_hash
 $$;
 grant execute on function iam.resolve_refresh_token(bytea) to silo_auth;
+
+-- The scopes one kind of credential may have (ENG-725): any of Developer Mode's, or none, which turns the kind off.
+create function iam.developer_scope_set_valid(p_scopes text[]) returns boolean
+language sql immutable parallel safe
+set search_path = pg_catalog
+as $$
+  select p_scopes is not null and (cardinality(p_scopes) = 0 or iam.developer_scopes_valid(p_scopes))
+$$;
+grant execute on function iam.developer_scope_set_valid(text[]) to silo_auth, silo_app;
+
+-- Developer Mode's controls (ENG-725, docs/siloDeveloperMode.doc.md 2.6): what an organisation's holders of
+-- developer.manage set for its credentials and signed-in tools. One row per organisation; none means the defaults: no
+-- limits beyond the cell's, every scope for every kind, credentials and sign-ins of up to a year, no rotation, from any
+-- address. Each change is an auth event (developer_policy_changed) and applies on the next request (D-32).
+-- - Requests per minute (null: the cell's limits only): the organisation's Developer Mode traffic together, each
+--   person's (every credential and sign-in of theirs) and each credential's or sign-in's (D-33).
+-- - Concurrency (null: no bound beyond the cell's): requests in flight, and background jobs queued or running, per
+--   credential or sign-in and per person.
+-- - Budgets (null: none): tokens charged per budget_period (day, or the billing period, both in the organisation's
+--   calendar) per credential or sign-in and per person (D-29). At 80% and 100% the holders of developer.manage are told;
+--   at 100% budget_action refuse stops metered work, alert only tells.
+-- - Scopes, per kind: personal credentials, the organisation's applications, Silo's CLI and MCP bridge (first_party),
+--   and tools that registered themselves. None turns the kind off.
+-- - Lifetimes: the longest a credential and a sign-in may last, counted from when each was made; rotation_days, how long
+--   a credential's secret may go unrotated.
+-- - ip_allow: the addresses credentials and signed-in tools may call from; empty, anywhere.
+create table iam.developer_policies (
+  organisation_id                  uuid primary key references iam.organisations (id),
+  requests_per_minute_organisation integer check (requests_per_minute_organisation between 1 and 1000000),
+  requests_per_minute_person       integer check (requests_per_minute_person between 1 and 1000000),
+  requests_per_minute_credential   integer check (requests_per_minute_credential between 1 and 1000000),
+  concurrent_per_person            integer check (concurrent_per_person between 1 and 10000),
+  concurrent_per_credential        integer check (concurrent_per_credential between 1 and 10000),
+  budget_period                    text not null default 'period' check (budget_period in ('day', 'period')),
+  budget_tokens_person             bigint check (budget_tokens_person between 1 and 1000000000000),
+  budget_tokens_credential         bigint check (budget_tokens_credential between 1 and 1000000000000),
+  budget_action                    text not null default 'alert' check (budget_action in ('alert', 'refuse')),
+  credential_scopes                text[] not null check (iam.developer_scope_set_valid(credential_scopes)),
+  application_scopes               text[] not null check (iam.developer_scope_set_valid(application_scopes)),
+  first_party_scopes               text[] not null check (iam.developer_scope_set_valid(first_party_scopes)),
+  registered_scopes                text[] not null check (iam.developer_scope_set_valid(registered_scopes)),
+  max_credential_days              integer not null default 365 check (max_credential_days between 1 and 365),
+  max_grant_days                   integer not null default 365 check (max_grant_days between 1 and 365),
+  rotation_days                    integer check (rotation_days between 1 and 365),
+  ip_allow                         cidr[] not null default '{}' check (cardinality(ip_allow) <= 100 and array_position(ip_allow, null) is null),
+  updated_by                       uuid not null,
+  created_at                       timestamptz not null default now(),
+  updated_at                       timestamptz not null default now(),
+  version                          integer not null default 1,
+  foreign key (organisation_id, updated_by) references iam.memberships (organisation_id, id),
+  check (rotation_days is null or rotation_days <= max_credential_days),
+  check (requests_per_minute_person is null or requests_per_minute_organisation is null
+         or requests_per_minute_person <= requests_per_minute_organisation),
+  check (requests_per_minute_credential is null or requests_per_minute_person is null
+         or requests_per_minute_credential <= requests_per_minute_person),
+  check (concurrent_per_credential is null or concurrent_per_person is null or concurrent_per_credential <= concurrent_per_person),
+  check (budget_tokens_credential is null or budget_tokens_person is null or budget_tokens_credential <= budget_tokens_person)
+);
+comment on table iam.developer_policies is
+  'Developer Mode''s controls for an organisation (ENG-725): limits, concurrency, budgets, scopes per kind, lifetimes, addresses.';
+create index developer_policies_updated_by on iam.developer_policies (organisation_id, updated_by);
+select platform.add_updated_at_trigger('iam.developer_policies');
+select platform.enable_tenant_rls('iam.developer_policies');
+create trigger developer_policies_frozen before update on iam.developer_policies
+  for each row execute function platform.freeze_columns('organisation_id', 'created_at');
+grant select, insert on iam.developer_policies to silo_auth;
+grant update (requests_per_minute_organisation, requests_per_minute_person, requests_per_minute_credential, concurrent_per_person,
+              concurrent_per_credential, budget_period, budget_tokens_person, budget_tokens_credential, budget_action,
+              credential_scopes, application_scopes, first_party_scopes, registered_scopes, max_credential_days, max_grant_days,
+              rotation_days, ip_allow, updated_by, version) on iam.developer_policies to silo_auth;
+-- silo_app reads them only to move an organisation to another cell (spec 6.4); metering and background jobs read what
+-- they need through iam.developer_session_controls and iam.developer_job_admission.
+grant select on iam.developer_policies to silo_app, silo_report;
 
 create table iam.sessions (
   id                   uuid primary key,
@@ -3300,6 +3375,67 @@ grant select, insert, update on platform.background_jobs to silo_app;
 create trigger background_jobs_frozen before update on platform.background_jobs
   for each row execute function platform.freeze_columns('id', 'organisation_id', 'kind', 'service', 'requested_by', 'user_id',
     'service_principal_id', 'session_id', 'subject', 'queued_at');
+-- Jobs still to finish, by the session they were asked in: Developer Mode's concurrency (ENG-725).
+create index background_jobs_open_by_session on platform.background_jobs (organisation_id, session_id)
+  where session_id is not null and status in ('queued', 'running');
+
+-- Developer Mode (ENG-725): whether a session is a developer session (a credential's or an OAuth grant's), and the
+-- organisation's budgets and concurrency for it, for metering's charge and for background jobs. Only in the caller's own
+-- organisation (app.org_id); no row for any other session.
+create function iam.developer_session_controls(p_session_id uuid)
+returns table (membership_id uuid, credential_id uuid, grant_id uuid, budget_period text, budget_tokens_person bigint,
+               budget_tokens_credential bigint, budget_action text, concurrent_per_person integer, concurrent_per_credential integer)
+language sql stable security definer
+set search_path = pg_catalog
+as $$
+  select s.active_membership_id, s.developer_credential_id, s.oauth_grant_id, coalesce(p.budget_period, 'period'),
+         p.budget_tokens_person, p.budget_tokens_credential, coalesce(p.budget_action, 'alert'), p.concurrent_per_person,
+         p.concurrent_per_credential
+  from iam.sessions s
+  left join iam.developer_policies p on p.organisation_id = s.organisation_id
+  where s.id = p_session_id and s.auth_method = 'developer'
+    and s.organisation_id = nullif(current_setting('app.org_id', true), '')::uuid
+$$;
+grant execute on function iam.developer_session_controls(uuid) to silo_app, silo_auth;
+
+-- Before a job is queued in a developer session (ENG-725): the organisation's bounds on jobs still to finish, and how many
+-- the session's credential (or grant) and its person have. Holds a lock on the person until the caller's transaction
+-- ends, so two jobs queued at once are counted one after the other. No row when the session is not a developer session or
+-- no bound is set.
+create function iam.developer_job_admission(p_session_id uuid)
+returns table (credential_limit integer, person_limit integer, credential_open integer, person_open integer)
+language plpgsql volatile security definer
+set search_path = pg_catalog
+as $$
+declare
+  v_org uuid;
+  v_membership uuid;
+  v_credential uuid;
+  v_grant uuid;
+  v_person_limit integer;
+  v_credential_limit integer;
+begin
+  select s.organisation_id, s.active_membership_id, s.developer_credential_id, s.oauth_grant_id
+    into v_org, v_membership, v_credential, v_grant
+  from iam.sessions s
+  where s.id = p_session_id and s.auth_method = 'developer'
+    and s.organisation_id = nullif(current_setting('app.org_id', true), '')::uuid;
+  if v_org is null then return; end if;
+  select p.concurrent_per_person, p.concurrent_per_credential into v_person_limit, v_credential_limit
+  from iam.developer_policies p where p.organisation_id = v_org;
+  if v_person_limit is null and v_credential_limit is null then return; end if;
+  perform pg_advisory_xact_lock(hashtextextended('developer_jobs:' || v_membership::text, 0));
+  return query
+    select v_credential_limit, v_person_limit,
+           count(*) filter (where x.developer_credential_id = v_credential or x.oauth_grant_id = v_grant)::integer,
+           count(*)::integer
+    from platform.background_jobs j
+    join iam.sessions x on x.id = j.session_id
+    where j.organisation_id = v_org and j.session_id is not null and j.status in ('queued', 'running')
+      and x.auth_method = 'developer' and x.active_membership_id = v_membership;
+end;
+$$;
+grant execute on function iam.developer_job_admission(uuid) to silo_app, silo_auth;
 
 -- A worker claims across organisations (the rows stay under RLS, as support's queue does): the
 -- queued jobs of its service, oldest first, and the running ones whose worker stopped reporting
@@ -14003,6 +14139,8 @@ create table workspace.notifications (
   data_silo_view_id        uuid,
   -- ENG-688 (D-1): a batch of a stream the recipient owns could not be loaded, and the stream paused.
   data_silo_stream_batch_id uuid,
+  -- ENG-725: a Developer Mode budget reached 80% or 100%.
+  developer_budget_warning_id uuid,
   kind                     text not null check (kind in ('cron_notify', 'cron_escalate', 'approval_waiting',
                                                          'finding_new', 'scenario_run_complete',
                                                          'operator_access_waiting', 'operator_access_emergency',
@@ -14013,7 +14151,7 @@ create table workspace.notifications (
                                                          'pipeline_updated', 'pipeline_update_waiting', 'pipeline_update_blocked',
                                                          'pipeline_join_devalidated', 'storage_allowance_reached',
                                                          'compute_allowance_reached', 'data_silo_view_removed',
-                                                         'data_silo_stream_paused')),
+                                                         'data_silo_stream_paused', 'developer_budget_reached')),
   channel                  text not null default 'in_app' check (channel in ('in_app', 'email', 'mobile_push')),
   created_at               timestamptz not null default now(),
   delivered_at             timestamptz,
@@ -14033,7 +14171,7 @@ create table workspace.notifications (
                       action_event_subscription_id, object_view_layout_id, ontology_element_id, pipeline_run_id,
                       support_ticket_message_id, use_case_question_id, background_job_id, pipeline_update_id,
                       pipeline_join_link_id, storage_allowance_warning_id, compute_allowance_warning_id,
-                      data_silo_view_id, data_silo_stream_batch_id) = 1),
+                      data_silo_view_id, data_silo_stream_batch_id, developer_budget_warning_id) = 1),
   check ((support_ticket_id is not null) = (support_ticket_message_id is not null)),
   check (case kind
            when 'cron_notify'           then automation_run_action_id is not null
@@ -14063,6 +14201,7 @@ create table workspace.notifications (
            when 'compute_allowance_reached' then compute_allowance_warning_id is not null
            when 'data_silo_view_removed' then data_silo_view_id is not null
            when 'data_silo_stream_paused' then data_silo_stream_batch_id is not null
+           when 'developer_budget_reached' then developer_budget_warning_id is not null
          end),
   check ((acknowledge_due_at is not null) = (kind = 'cron_escalate')),
   check (acknowledged_at is null or kind = 'cron_escalate'),
@@ -14146,6 +14285,11 @@ create unique index notifications_once_data_silo_stream_batch
   where data_silo_stream_batch_id is not null;
 create index notifications_data_silo_stream_batch on workspace.notifications (organisation_id, data_silo_stream_batch_id)
   where data_silo_stream_batch_id is not null;
+create unique index notifications_once_developer_budget_warning
+  on workspace.notifications (organisation_id, recipient_membership_id, kind, channel, developer_budget_warning_id)
+  where developer_budget_warning_id is not null;
+create index notifications_developer_budget_warning on workspace.notifications (organisation_id, developer_budget_warning_id)
+  where developer_budget_warning_id is not null;
 create index notifications_object_view_layout on workspace.notifications (organisation_id, object_view_layout_id)
   where object_view_layout_id is not null;
 create index notifications_feed on workspace.notifications (organisation_id, recipient_membership_id, created_at desc);
@@ -24616,8 +24760,16 @@ create table billing.token_transactions (
   heal_proposal_id      uuid,
   connector_manifest_id uuid,
   engagement_id         uuid,
+  -- Developer Mode (ENG-725): the credential, or the OAuth grant, whose session the charged work was done in.
+  developer_credential_id uuid,
+  oauth_grant_id        uuid,
   occurred_at           timestamptz not null default now(),
   primary key (id, occurred_at),
+  constraint token_transactions_developer check (num_nonnulls(developer_credential_id, oauth_grant_id) <= 1),
+  constraint token_transactions_developer_credential_fkey
+    foreign key (organisation_id, developer_credential_id) references iam.developer_credentials (organisation_id, id),
+  constraint token_transactions_oauth_grant_fkey
+    foreign key (organisation_id, oauth_grant_id) references iam.oauth_grants (organisation_id, id),
   constraint token_transactions_membership_fkey
     foreign key (organisation_id, membership_id) references iam.memberships (organisation_id, id),
   constraint token_transactions_silo_file_fkey
@@ -24659,6 +24811,10 @@ create index token_transactions_heal_proposal on billing.token_transactions (org
 create index token_transactions_connector_manifest on billing.token_transactions (organisation_id, connector_manifest_id)
   where connector_manifest_id is not null;
 create index token_transactions_time on billing.token_transactions using brin (occurred_at);
+create index token_transactions_by_developer_credential on billing.token_transactions (organisation_id, developer_credential_id, occurred_at desc)
+  where developer_credential_id is not null;
+create index token_transactions_by_oauth_grant on billing.token_transactions (organisation_id, oauth_grant_id, occurred_at desc)
+  where oauth_grant_id is not null;
 select platform.enable_tenant_rls('billing.token_transactions');
 select platform.make_append_only('billing.token_transactions');
 
@@ -25059,6 +25215,67 @@ grant select on billing.compute_allowance_warnings to silo_report;
 
 alter table workspace.notifications add constraint notifications_compute_allowance_warning_fkey
   foreign key (organisation_id, compute_allowance_warning_id) references billing.compute_allowance_warnings (organisation_id, id);
+
+-- ===========================================================================
+-- billing.developer_budget_usage, billing.developer_budget_warnings
+-- ===========================================================================
+
+-- Developer Mode's credit budgets (ENG-725): the tokens charged for work done through a credential or an OAuth grant, in
+-- one budget period, for the credential or grant (subject_kind credential or grant) and for its person (person: the
+-- membership). Metering adds to both rows in the charge's transaction, holding them locked, so a hard limit holds when
+-- charges race. period_start is the day, or the first day of the billing month, in the organisation's calendar.
+create table billing.developer_budget_usage (
+  organisation_id uuid not null references iam.organisations (id),
+  subject_kind    text not null check (subject_kind in ('credential', 'grant', 'person')),
+  subject_id      uuid not null,
+  period_start    date not null,
+  tokens          bigint not null default 0 check (tokens >= 0),
+  updated_at      timestamptz not null default now(),
+  primary key (organisation_id, subject_kind, subject_id, period_start)
+);
+comment on table billing.developer_budget_usage is
+  'Tokens charged through each developer credential, OAuth grant and person, per budget period (ENG-725).';
+create index developer_budget_usage_period on billing.developer_budget_usage (period_start);
+select platform.add_updated_at_trigger('billing.developer_budget_usage');
+select platform.enable_tenant_rls('billing.developer_budget_usage');
+grant select, insert, update on billing.developer_budget_usage to silo_app;
+grant select on billing.developer_budget_usage to silo_report;
+
+-- A budget reaching 80% or 100% (ENG-725), once per subject, period and threshold. The holders of developer.manage are
+-- told (D-30); at 100% with action refuse, metered work through it stops until the period ends or the budget is raised.
+create table billing.developer_budget_warnings (
+  id              uuid primary key,
+  organisation_id uuid not null references iam.organisations (id),
+  subject_kind    text not null check (subject_kind in ('credential', 'grant', 'person')),
+  subject_id      uuid not null,
+  -- The person: the credential's or grant's owner, or the person themselves.
+  membership_id   uuid not null,
+  period_start    date not null,
+  threshold       integer not null check (threshold in (80, 100)),
+  used_tokens     bigint not null check (used_tokens >= 0),
+  budget_tokens   bigint not null check (budget_tokens > 0),
+  action          text not null check (action in ('alert', 'refuse')),
+  reached_at      timestamptz not null,
+  notified_at     timestamptz,
+  created_at      timestamptz not null default now(),
+  unique (organisation_id, id),
+  constraint developer_budget_warnings_key unique (organisation_id, subject_kind, subject_id, period_start, threshold),
+  foreign key (organisation_id, membership_id) references iam.memberships (organisation_id, id)
+);
+comment on table billing.developer_budget_warnings is
+  'A Developer Mode budget reaching 80% or 100%, once per credential, grant or person, period and threshold (ENG-725).';
+create index developer_budget_warnings_unsent on billing.developer_budget_warnings (organisation_id) where notified_at is null;
+create index developer_budget_warnings_membership on billing.developer_budget_warnings (organisation_id, membership_id);
+select platform.enable_tenant_rls('billing.developer_budget_warnings');
+create trigger developer_budget_warnings_frozen before update on billing.developer_budget_warnings
+  for each row execute function platform.freeze_columns('id', 'organisation_id', 'subject_kind', 'subject_id', 'membership_id',
+                                                         'period_start', 'threshold', 'used_tokens', 'budget_tokens', 'action',
+                                                         'reached_at', 'created_at');
+grant select, insert, update on billing.developer_budget_warnings to silo_app;
+grant select on billing.developer_budget_warnings to silo_report;
+
+alter table workspace.notifications add constraint notifications_developer_budget_warning_fkey
+  foreign key (organisation_id, developer_budget_warning_id) references billing.developer_budget_warnings (organisation_id, id);
 
 -- ===========================================================================
 -- billing.invoices

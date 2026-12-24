@@ -1,18 +1,22 @@
 // Developer Mode's public routes (ENG-722, docs/siloDeveloperMode.doc.md 2.1–2.2): a person's own credentials, and the
 // exchange of one for an access session; OAuth applications, the person's sign-ins to them (grants), and the consent and
-// device pages (ENG-723). The OAuth endpoints themselves (token, revoke, device authorisation, registration, metadata)
+// device pages (ENG-723); the organisation's controls (ENG-725). The OAuth endpoints themselves (token, revoke, device authorisation, registration, metadata)
 // speak OAuth's form-encoded shape, so controllers/gateway/oauth.controller.ts serves them, as federation does SCIM.
 //
 // Making a credential or an application, rotating a secret, and allowing a tool are browser-only: a credential never
 // mints another, so revoking one ends what it can reach. Listing and revoking are open to a credential too (code may
 // revoke itself). The auth service asks the policy service for developer.use, or developer.manage across the
 // organisation, as it does for SCIM tokens.
+//
+// Changing the controls, and a credential's own addresses, is browser-only too (D-31): a credential could otherwise raise
+// its own limits or let itself in from elsewhere. Reading the controls is open to code, so a tool can say why it was refused.
 
 import { z } from 'zod';
 import {
   createDeveloperCredential as create, issueDeveloperSession as issue, listDeveloperCredentials as list,
-  revokeDeveloperCredential as revoke, rotateDeveloperCredential as rotate,
+  revokeDeveloperCredential as revoke, rotateDeveloperCredential as rotate, updateDeveloperCredential as update,
 } from '../auth/developerCredential.contract.ts';
+import { readDeveloperPolicy as readPolicy, updateDeveloperPolicy as updatePolicy } from '../auth/developerPolicy.contract.ts';
 import {
   createOAuthApplication as createApplication, decideDeviceAuthorisation as decideDevice, decideOAuthAuthorisation as decideAuthorisation,
   listOAuthApplications as listApplications, listOAuthGrants as listGrants, readDeviceAuthorisation as readDevice,
@@ -62,6 +66,38 @@ export const rotateDeveloperCredential = definePublicRoute({
   response: rotate.response,
   forwards: rotate,
   call: (input) => ({ params: input.params }),
+  reply: (output) => output,
+});
+
+/** Its name, and the addresses it may be used from (ENG-725): its owner, or a holder of developer.manage. */
+export const updateDeveloperCredential = definePublicRoute({
+  name: 'updateDeveloperCredential', method: 'PATCH', path: '/developer/credentials/:credentialId', session: 'complete', browserOnly: true,
+  decidedByService: 'its owner, or a holder of developer.manage across the organisation',
+  params: credentialId,
+  body: update.body,
+  response: update.response,
+  forwards: update,
+  call: (input) => ({ params: input.params, body: input.body }),
+  reply: (output) => output,
+});
+
+/** Developer Mode's controls as the organisation set them (ENG-725). */
+export const readDeveloperPolicy = definePublicRoute({
+  name: 'readDeveloperPolicy', method: 'GET', path: '/developer/policy', session: 'complete',
+  decidedByService: 'a holder of developer.use or developer.manage',
+  response: readPolicy.response,
+  forwards: readPolicy,
+  call: () => ({}),
+  reply: (output) => output,
+});
+
+export const updateDeveloperPolicy = definePublicRoute({
+  name: 'updateDeveloperPolicy', method: 'PUT', path: '/developer/policy', session: 'complete', browserOnly: true,
+  decidedByService: 'a holder of developer.manage across the organisation',
+  body: updatePolicy.body,
+  response: updatePolicy.response,
+  forwards: updatePolicy,
+  call: (input) => ({ body: input.body }),
   reply: (output) => output,
 });
 
@@ -182,7 +218,7 @@ export const decideDeviceAuthorisation = definePublicRoute({
 });
 
 export const DEVELOPER_ROUTES = [
-  createDeveloperCredential, listDeveloperCredentials, revokeDeveloperCredential, rotateDeveloperCredential, issueDeveloperSession,
-  createOAuthApplication, listOAuthApplications, revokeOAuthApplication, rotateOAuthApplicationSecret, listOAuthGrants, revokeOAuthGrant,
+  createDeveloperCredential, listDeveloperCredentials, revokeDeveloperCredential, rotateDeveloperCredential, updateDeveloperCredential,
+  readDeveloperPolicy, updateDeveloperPolicy, issueDeveloperSession, createOAuthApplication, listOAuthApplications, revokeOAuthApplication, rotateOAuthApplicationSecret, listOAuthGrants, revokeOAuthGrant,
   readOAuthAuthorisation, decideOAuthAuthorisation, readDeviceAuthorisation, decideDeviceAuthorisation,
 ] as const;

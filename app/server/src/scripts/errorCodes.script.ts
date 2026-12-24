@@ -45,6 +45,11 @@ const COMPUTED: readonly { code: string; category: ErrorCategory; message: strin
   ...['staff_address', 'staff_session'].map((limit) => ({
     code: `admin_portal.rate_limited.${limit}`, category: 'rate_limited' as const, message: 'too many requests; wait and try again',
   })),
+  // Developer Mode's windows, where an organisation sets them (ENG-725).
+  ...['developer_organisation', 'developer_person', 'developer_credential'].map((limit) => ({
+    code: `gateway.rate_limited.${limit}`, category: 'rate_limited' as const,
+    message: 'too many requests for your organisation\'s Developer Mode limits; wait and try again',
+  })),
 ];
 
 export interface ErrorCodeEntry {

@@ -15398,12 +15398,15 @@ op GET /api/v1/developer/credentials listDeveloperCredentials 200 admin:read
         createdAt string:date-time!
         expiresAt string:date-time!
         id string:uuid!
+        ipAllow array!
+          [] string!
         lastUsedAt string:date-time!?
         membershipId string:uuid!
         name string!
         ownerName string!
         revokedAt string:date-time!?
         rotatedAt string:date-time!?
+        rotationDueAt string:date-time!?
         scopes array!
           [] string! enum=actions%3Aread|actions%3Awrite|admin%3Aread|admin%3Awrite|apps%3Aread|apps%3Awrite|billing%3Aread|billing%3Awrite|connections%3Aread|connections%3Awrite|data_silo%3Aread|data_silo%3Awrite|fde%3Aread|fde%3Awrite|files%3Aread|files%3Awrite|model%3Aread|model%3Awrite|query%3Aread|query%3Awrite|siloes%3Aread|siloes%3Awrite|simulations%3Aread|simulations%3Awrite|workspace%3Aread|workspace%3Awrite
         status string! enum=active|expired|revoked
@@ -15414,12 +15417,15 @@ op POST /api/v1/developer/credentials/{credentialId}/revoke revokeDeveloperCrede
       createdAt string:date-time!
       expiresAt string:date-time!
       id string:uuid!
+      ipAllow array!
+        [] string!
       lastUsedAt string:date-time!?
       membershipId string:uuid!
       name string!
       ownerName string!
       revokedAt string:date-time!?
       rotatedAt string:date-time!?
+      rotationDueAt string:date-time!?
       scopes array!
         [] string! enum=actions%3Aread|actions%3Awrite|admin%3Aread|admin%3Awrite|apps%3Aread|apps%3Awrite|billing%3Aread|billing%3Awrite|connections%3Aread|connections%3Awrite|data_silo%3Aread|data_silo%3Awrite|fde%3Aread|fde%3Awrite|files%3Aread|files%3Awrite|model%3Aread|model%3Awrite|query%3Aread|query%3Awrite|siloes%3Aread|siloes%3Awrite|simulations%3Aread|simulations%3Awrite|workspace%3Aread|workspace%3Awrite
       status string! enum=active|expired|revoked
@@ -15499,6 +15505,39 @@ op POST /api/v1/developer/oauth-grants/{grantId}/revoke revokeOAuthGrant 200 adm
       scopes array!
         [] string! enum=actions%3Aread|actions%3Awrite|admin%3Aread|admin%3Awrite|apps%3Aread|apps%3Awrite|billing%3Aread|billing%3Awrite|connections%3Aread|connections%3Awrite|data_silo%3Aread|data_silo%3Awrite|fde%3Aread|fde%3Awrite|files%3Aread|files%3Awrite|model%3Aread|model%3Awrite|query%3Aread|query%3Awrite|siloes%3Aread|siloes%3Awrite|simulations%3Aread|simulations%3Awrite|workspace%3Aread|workspace%3Awrite
       status string! enum=active|expired|revoked
+op GET /api/v1/developer/policy readDeveloperPolicy 200 admin:read
+  response object!
+    policy object!
+      budget object!
+        atLimit string! enum=alert|refuse
+        credentialTokens integer!?
+        period string! enum=day|period
+        personTokens integer!?
+      concurrent object!
+        credential integer!?
+        person integer!?
+      ipAllow array!
+        [] string!
+      lifetime object!
+        maxCredentialDays integer!
+        maxGrantDays integer!
+        rotationDays integer!?
+      requestsPerMinute object!
+        credential integer!?
+        organisation integer!?
+        person integer!?
+      scopes object!
+        application array!
+          [] string! enum=actions%3Aread|actions%3Awrite|admin%3Aread|admin%3Awrite|apps%3Aread|apps%3Awrite|billing%3Aread|billing%3Awrite|connections%3Aread|connections%3Awrite|data_silo%3Aread|data_silo%3Awrite|fde%3Aread|fde%3Awrite|files%3Aread|files%3Awrite|model%3Aread|model%3Awrite|query%3Aread|query%3Awrite|siloes%3Aread|siloes%3Awrite|simulations%3Aread|simulations%3Awrite|workspace%3Aread|workspace%3Awrite
+        credential array!
+          [] string! enum=actions%3Aread|actions%3Awrite|admin%3Aread|admin%3Awrite|apps%3Aread|apps%3Awrite|billing%3Aread|billing%3Awrite|connections%3Aread|connections%3Awrite|data_silo%3Aread|data_silo%3Awrite|fde%3Aread|fde%3Awrite|files%3Aread|files%3Awrite|model%3Aread|model%3Awrite|query%3Aread|query%3Awrite|siloes%3Aread|siloes%3Awrite|simulations%3Aread|simulations%3Awrite|workspace%3Aread|workspace%3Awrite
+        firstParty array!
+          [] string! enum=actions%3Aread|actions%3Awrite|admin%3Aread|admin%3Awrite|apps%3Aread|apps%3Awrite|billing%3Aread|billing%3Awrite|connections%3Aread|connections%3Awrite|data_silo%3Aread|data_silo%3Awrite|fde%3Aread|fde%3Awrite|files%3Aread|files%3Awrite|model%3Aread|model%3Awrite|query%3Aread|query%3Awrite|siloes%3Aread|siloes%3Awrite|simulations%3Aread|simulations%3Awrite|workspace%3Aread|workspace%3Awrite
+        registered array!
+          [] string! enum=actions%3Aread|actions%3Awrite|admin%3Aread|admin%3Awrite|apps%3Aread|apps%3Awrite|billing%3Aread|billing%3Awrite|connections%3Aread|connections%3Awrite|data_silo%3Aread|data_silo%3Awrite|fde%3Aread|fde%3Awrite|files%3Aread|files%3Awrite|model%3Aread|model%3Awrite|query%3Aread|query%3Awrite|siloes%3Aread|siloes%3Awrite|simulations%3Aread|simulations%3Awrite|workspace%3Aread|workspace%3Awrite
+      updatedAt string:date-time!?
+      updatedByName string!?
+      version integer!
 op POST /api/v1/developer/sessions issueDeveloperSession 201 -
   body object!
     clientId string:uuid!
@@ -28080,10 +28119,11 @@ op GET /api/v1/notifications listNotifications 200 workspace:read
         dataSiloStreamBatchId string!?
         dataSiloViewId string!?
         deliveredAt string:date-time!?
+        developerBudgetWarningId string!?
         findingId string!?
         id string!
         jobKind string?
-        kind string! enum=action_completed|action_event_dead_lettered|approval_waiting|compute_allowance_reached|cron_escalate|cron_notify|data_silo_stream_paused|data_silo_view_removed|element_deprecated|element_retiring|finding_new|job_finished|object_view_layout_invalidated|operator_access_emergency|operator_access_waiting|pipeline_join_devalidated|pipeline_run_failed|pipeline_update_blocked|pipeline_update_waiting|pipeline_updated|relationship_devalidated|scenario_run_complete|storage_allowance_reached|support_replied|use_case_question
+        kind string! enum=action_completed|action_event_dead_lettered|approval_waiting|compute_allowance_reached|cron_escalate|cron_notify|data_silo_stream_paused|data_silo_view_removed|developer_budget_reached|element_deprecated|element_retiring|finding_new|job_finished|object_view_layout_invalidated|operator_access_emergency|operator_access_waiting|pipeline_join_devalidated|pipeline_run_failed|pipeline_update_blocked|pipeline_update_waiting|pipeline_updated|relationship_devalidated|scenario_run_complete|storage_allowance_reached|support_replied|use_case_question
         objectViewLayoutId string!?
         ontologyElementId string!?
         operatorAccessSessionId string!?
@@ -28115,10 +28155,11 @@ op GET /api/v1/notifications/{notificationId} readNotification 200 workspace:rea
       dataSiloStreamBatchId string!?
       dataSiloViewId string!?
       deliveredAt string:date-time!?
+      developerBudgetWarningId string!?
       findingId string!?
       id string!
       jobKind string?
-      kind string! enum=action_completed|action_event_dead_lettered|approval_waiting|compute_allowance_reached|cron_escalate|cron_notify|data_silo_stream_paused|data_silo_view_removed|element_deprecated|element_retiring|finding_new|job_finished|object_view_layout_invalidated|operator_access_emergency|operator_access_waiting|pipeline_join_devalidated|pipeline_run_failed|pipeline_update_blocked|pipeline_update_waiting|pipeline_updated|relationship_devalidated|scenario_run_complete|storage_allowance_reached|support_replied|use_case_question
+      kind string! enum=action_completed|action_event_dead_lettered|approval_waiting|compute_allowance_reached|cron_escalate|cron_notify|data_silo_stream_paused|data_silo_view_removed|developer_budget_reached|element_deprecated|element_retiring|finding_new|job_finished|object_view_layout_invalidated|operator_access_emergency|operator_access_waiting|pipeline_join_devalidated|pipeline_run_failed|pipeline_update_blocked|pipeline_update_waiting|pipeline_updated|relationship_devalidated|scenario_run_complete|storage_allowance_reached|support_replied|use_case_question
       objectViewLayoutId string!?
       ontologyElementId string!?
       operatorAccessSessionId string!?
@@ -28150,10 +28191,11 @@ op POST /api/v1/notifications/{notificationId}/acknowledgement acknowledgeNotifi
       dataSiloStreamBatchId string!?
       dataSiloViewId string!?
       deliveredAt string:date-time!?
+      developerBudgetWarningId string!?
       findingId string!?
       id string!
       jobKind string?
-      kind string! enum=action_completed|action_event_dead_lettered|approval_waiting|compute_allowance_reached|cron_escalate|cron_notify|data_silo_stream_paused|data_silo_view_removed|element_deprecated|element_retiring|finding_new|job_finished|object_view_layout_invalidated|operator_access_emergency|operator_access_waiting|pipeline_join_devalidated|pipeline_run_failed|pipeline_update_blocked|pipeline_update_waiting|pipeline_updated|relationship_devalidated|scenario_run_complete|storage_allowance_reached|support_replied|use_case_question
+      kind string! enum=action_completed|action_event_dead_lettered|approval_waiting|compute_allowance_reached|cron_escalate|cron_notify|data_silo_stream_paused|data_silo_view_removed|developer_budget_reached|element_deprecated|element_retiring|finding_new|job_finished|object_view_layout_invalidated|operator_access_emergency|operator_access_waiting|pipeline_join_devalidated|pipeline_run_failed|pipeline_update_blocked|pipeline_update_waiting|pipeline_updated|relationship_devalidated|scenario_run_complete|storage_allowance_reached|support_replied|use_case_question
       objectViewLayoutId string!?
       ontologyElementId string!?
       operatorAccessSessionId string!?
@@ -28185,10 +28227,11 @@ op POST /api/v1/notifications/{notificationId}/read markNotificationRead 200 wor
       dataSiloStreamBatchId string!?
       dataSiloViewId string!?
       deliveredAt string:date-time!?
+      developerBudgetWarningId string!?
       findingId string!?
       id string!
       jobKind string?
-      kind string! enum=action_completed|action_event_dead_lettered|approval_waiting|compute_allowance_reached|cron_escalate|cron_notify|data_silo_stream_paused|data_silo_view_removed|element_deprecated|element_retiring|finding_new|job_finished|object_view_layout_invalidated|operator_access_emergency|operator_access_waiting|pipeline_join_devalidated|pipeline_run_failed|pipeline_update_blocked|pipeline_update_waiting|pipeline_updated|relationship_devalidated|scenario_run_complete|storage_allowance_reached|support_replied|use_case_question
+      kind string! enum=action_completed|action_event_dead_lettered|approval_waiting|compute_allowance_reached|cron_escalate|cron_notify|data_silo_stream_paused|data_silo_view_removed|developer_budget_reached|element_deprecated|element_retiring|finding_new|job_finished|object_view_layout_invalidated|operator_access_emergency|operator_access_waiting|pipeline_join_devalidated|pipeline_run_failed|pipeline_update_blocked|pipeline_update_waiting|pipeline_updated|relationship_devalidated|scenario_run_complete|storage_allowance_reached|support_replied|use_case_question
       objectViewLayoutId string!?
       ontologyElementId string!?
       operatorAccessSessionId string!?

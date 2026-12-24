@@ -19,6 +19,8 @@ const BROWSER_ONLY = [
   // ENG-723: an application is registered, and a tool allowed, only by a person in a browser.
   'createOAuthApplication', 'rotateOAuthApplicationSecret', 'readOAuthAuthorisation', 'decideOAuthAuthorisation', 'readDeviceAuthorisation',
   'decideDeviceAuthorisation',
+  // ENG-725 (D-31): Developer Mode's controls, and a credential's own addresses, so a credential cannot loosen its own limits.
+  'updateDeveloperPolicy', 'updateDeveloperCredential',
   // Who may see what: clearances, declassifiers, purpose eligibility.
   'grantClearance', 'approveClearance', 'setClearanceRule', 'grantDeclassifier', 'approveDeclassifier', 'grantPurposeEligibility',
   // Letting Silo's own staff in.

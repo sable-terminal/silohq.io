@@ -33,6 +33,8 @@ export interface TokenTransaction {
   healProposalId: string | null;
   connectorManifestId: string | null;
   engagementId: string | null;
+  developerCredentialId: string | null;
+  oauthGrantId: string | null;
   occurredAt: string;
 }
 
@@ -58,6 +60,8 @@ export interface NewTokenTransaction {
   healProposalId?: string | null;
   connectorManifestId?: string | null;
   engagementId?: string | null;
+  developerCredentialId?: string | null;
+  oauthGrantId?: string | null;
   occurredAt?: string;
 }
 
@@ -80,6 +84,8 @@ export const tokenTransactionTable: TableSpec<TokenTransaction> = {
     healProposalId: '"heal_proposal_id"',
     connectorManifestId: '"connector_manifest_id"',
     engagementId: '"engagement_id"',
+    developerCredentialId: '"developer_credential_id"',
+    oauthGrantId: '"oauth_grant_id"',
     occurredAt: '"occurred_at"',
   },
   json: [],
@@ -97,6 +103,8 @@ export const tokenTransactionTable: TableSpec<TokenTransaction> = {
     '"heal_proposal_id" as "healProposalId"',
     '"connector_manifest_id" as "connectorManifestId"',
     '"engagement_id" as "engagementId"',
+    '"developer_credential_id" as "developerCredentialId"',
+    '"oauth_grant_id" as "oauthGrantId"',
     '"occurred_at" as "occurredAt"',
   ].join(', '),
 };

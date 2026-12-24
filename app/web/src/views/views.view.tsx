@@ -3,6 +3,7 @@
 import type { ComponentType } from 'react';
 import { Allowance } from './account/allowance.view.tsx';
 import { DeveloperCredentials } from './account/developer.view.tsx';
+import { DeveloperModeSettings } from './settings/developerMode.view.tsx';
 import { YourModel } from './account/model.view.tsx';
 import { Devices } from './account/devices.view.tsx';
 import { Organisations } from './account/organisations.view.tsx';
@@ -178,6 +179,7 @@ export const VIEWS: Readonly<Record<string, ComponentType>> = {
   '/settings/roles/': Roles,
   '/settings/scopes/': Scopes,
   '/settings/principals/': ServicePrincipals,
+  '/settings/developer-mode/': DeveloperModeSettings,
   '/settings/scim/': Scim,
   '/settings/sso/': SingleSignOn,
   '/settings/markings/': Markings,

@@ -15,6 +15,10 @@
 // entitlement comes from a contract (overage accrues and is reported, never refused,
 // 74.3), otherwise from the engaging membership's purchased balance, never anyone's
 // allowance; each charge adds to the engagement's running total within its token budget.
+//
+// Developer Mode (ENG-725): a member's charge made in a developer session names its credential or OAuth grant in the
+// ledger, and its tokens count against the organisation's Developer Mode budgets (developerBudgets.service.ts), which may
+// refuse it before anything is applied.
 
 import { autoTopUp } from '../../contracts/billing/autoTopup.contract.ts';
 import type { charge } from '../../contracts/metering/charge.contract.ts';
@@ -30,6 +34,7 @@ import { fdeEngagementRepo, fdePrincipalRepo } from '../../repos/fde/index.repo.
 import { AppError, isAppError } from '../../utils/errors.util.ts';
 import { calendarOf, renewAllowances } from './allowances.service.ts';
 import { recordEvent, type MeteringDeps } from './deps.service.ts';
+import { afterBudgetRefusal, countBudgets, developerChargeOf, holdBudgets, tellManagers } from './developerBudgets.service.ts';
 import {
   chooseSimulationSource, chooseTokenSource, fromUnits, poolOf, toUnits, weightOf, type Pool, type Source,
 } from './funds.service.ts';
@@ -103,8 +108,10 @@ async function chargeMember(deps: MeteringDeps, ctx: HandlerContext, body: Charg
   if (membershipId === undefined) {
     throw new AppError('validation', 'a charge is for a membership, or for an engagement', { code: 'metering.no_payer' });
   }
-  return inTransaction(deps.databases.pool('control'), ctx.request, async (db) => {
+  const { charged, reached } = await inTransaction(deps.databases.pool('control'), ctx.request, async (db) => {
     const calendar = await calendarOf(db, organisationId);
+    const developer = await developerChargeOf(db, ctx, calendar);
+    if (developer !== undefined && pool === 'tokens') await holdBudgets(db, organisationId, developer, Number(weight));
     const balance = await tokenBalanceRepo.lockByMembership(db, membershipId);
     let source: Source;
     if (pool === 'tokens') {
@@ -147,10 +154,13 @@ async function chargeMember(deps: MeteringDeps, ctx: HandlerContext, body: Charg
     }
     const row = await tokenTransactionRepo.insert(db, {
       organisationId, membershipId, operation: body.operation, pool, weight, source, correlationId: body.correlationId,
-      ...references(body), engagementId: null,
+      ...references(body), engagementId: null, developerCredentialId: developer?.credentialId ?? null, oauthGrantId: developer?.grantId ?? null,
     });
-    return chargedView(row);
+    const crossed = developer !== undefined && pool === 'tokens' && await countBudgets(db, organisationId, developer, Number(weight), ctx.correlationId);
+    return { charged: chargedView(row), reached: crossed };
   });
+  if (reached) await tellManagers(deps, organisationId, ctx.correlationId);
+  return charged;
 }
 
 async function chargeEngagement(deps: MeteringDeps, ctx: HandlerContext, body: ChargeBody, pool: Pool, weight: string): Promise<Charged> {
@@ -264,10 +274,12 @@ export async function chargeOperation(deps: MeteringDeps, ctx: HandlerContext, b
       charged = await afterTopUp(deps, ctx, body, pool, weight, error);
     } catch (refused) {
       if (isAppError(refused) && refused.category === 'bounds') await notice(deps, ctx, refused, pool, body.operation);
+      await afterBudgetRefusal(deps, ctx, refused);
       throw refused;
     }
     if (charged === undefined) {
       if (isAppError(error) && error.category === 'bounds') await notice(deps, ctx, error, pool, body.operation);
+      await afterBudgetRefusal(deps, ctx, error);
       throw error;
     }
   }

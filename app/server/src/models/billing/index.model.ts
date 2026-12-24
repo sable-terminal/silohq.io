@@ -6,6 +6,8 @@ export * from './computeAllowanceWarning.model.ts';
 export * from './computeQuoteRequest.model.ts';
 export * from './computeUsage.model.ts';
 export * from './contract.model.ts';
+export * from './developerBudgetUsage.model.ts';
+export * from './developerBudgetWarning.model.ts';
 export * from './entitlement.model.ts';
 export * from './invoice.model.ts';
 export * from './pilot.model.ts';

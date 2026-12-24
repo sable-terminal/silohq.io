@@ -4,6 +4,7 @@
 export * from './connectionGrant.model.ts';
 export * from './credentialUnwrap.model.ts';
 export * from './developerCredential.model.ts';
+export * from './developerPolicy.model.ts';
 export * from './developerRequest.model.ts';
 export * from './directoryRegistration.model.ts';
 export * from './fieldPolicy.model.ts';

@@ -58,6 +58,16 @@ export const SETTINGS: readonly SettingsGroup[] = [
         routes: ['listServicePrincipals', 'createServicePrincipal', 'revokeServicePrincipal', 'grantPrincipalRole', 'removePrincipalRole', 'runNamedPlan'],
       },
       {
+        // ENG-725: for holders of developer.manage.
+        id: 'developermode', label: 'Developer Mode', href: '/settings/developer-mode/', icon: 'code', permission: 'developer.manage',
+        purpose: 'Limits, budgets, scopes and addresses for people using Silo from code and tools.',
+        does: ['Set requests per minute and how many may run at once', 'Set credit budgets, and whether reaching one stops work done from code',
+          'Choose what each kind of credential may be given, or turn a kind off', 'Set how long credentials and sign-ins last, and require rotation',
+          'Allow addresses credentials may be used from'],
+        keywords: ['api', 'developer', 'rate limit', 'quota', 'budget', 'ip allow list', 'cidr', 'rotation', 'expiry', 'mcp', 'oauth', 'scopes'],
+        routes: ['readDeveloperPolicy', 'updateDeveloperPolicy'],
+      },
+      {
         id: 'scim', label: 'User provisioning (SCIM)', href: '/settings/scim/', icon: 'refresh', purpose: 'People and groups from your identity provider.',
         does: ['Issue and revoke SCIM tokens', 'Map groups to roles'], keywords: ['provisioning', 'okta', 'entra', 'groups'],
         routes: ['listScimTokens', 'issueScimToken', 'revokeScimToken', 'listScimGroups', 'createScimGroupMapping', 'removeScimGroupMapping'],

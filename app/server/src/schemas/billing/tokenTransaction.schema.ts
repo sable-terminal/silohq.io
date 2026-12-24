@@ -20,6 +20,8 @@ const columns = {
   healProposalId: column.uuid().nullable(),
   connectorManifestId: column.uuid().nullable(),
   engagementId: column.uuid().nullable(),
+  developerCredentialId: column.uuid().nullable(),
+  oauthGrantId: column.uuid().nullable(),
   occurredAt: column.timestamptz(),
 };
 
@@ -40,5 +42,7 @@ export const newTokenTransactionSchema = z.strictObject({
   healProposalId: columns.healProposalId.exactOptional(),
   connectorManifestId: columns.connectorManifestId.exactOptional(),
   engagementId: columns.engagementId.exactOptional(),
+  developerCredentialId: columns.developerCredentialId.exactOptional(),
+  oauthGrantId: columns.oauthGrantId.exactOptional(),
   occurredAt: columns.occurredAt.exactOptional(),
 }) satisfies z.ZodType<NewTokenTransaction>;

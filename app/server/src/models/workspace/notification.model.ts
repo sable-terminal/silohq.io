@@ -31,6 +31,7 @@ export interface Notification {
   computeAllowanceWarningId: string | null;
   dataSiloViewId: string | null;
   dataSiloStreamBatchId: string | null;
+  developerBudgetWarningId: string | null;
   kind:
     | 'cron_notify'
     | 'cron_escalate'
@@ -56,7 +57,8 @@ export interface Notification {
     | 'storage_allowance_reached'
     | 'compute_allowance_reached'
     | 'data_silo_view_removed'
-    | 'data_silo_stream_paused';
+    | 'data_silo_stream_paused'
+    | 'developer_budget_reached';
   channel: 'in_app' | 'email' | 'mobile_push';
   /** When the item was raised. */
   createdAt: string;
@@ -93,6 +95,7 @@ export interface NewNotification {
   computeAllowanceWarningId?: string | null;
   dataSiloViewId?: string | null;
   dataSiloStreamBatchId?: string | null;
+  developerBudgetWarningId?: string | null;
   kind:
     | 'cron_notify'
     | 'cron_escalate'
@@ -118,7 +121,8 @@ export interface NewNotification {
     | 'storage_allowance_reached'
     | 'compute_allowance_reached'
     | 'data_silo_view_removed'
-    | 'data_silo_stream_paused';
+    | 'data_silo_stream_paused'
+    | 'developer_budget_reached';
   channel?: 'in_app' | 'email' | 'mobile_push';
   createdAt?: string;
   deliveredAt?: string | null;
@@ -159,6 +163,7 @@ export const notificationTable: TableSpec<Notification> = {
     computeAllowanceWarningId: '"compute_allowance_warning_id"',
     dataSiloViewId: '"data_silo_view_id"',
     dataSiloStreamBatchId: '"data_silo_stream_batch_id"',
+    developerBudgetWarningId: '"developer_budget_warning_id"',
     kind: '"kind"',
     channel: '"channel"',
     createdAt: '"created_at"',
@@ -192,6 +197,7 @@ export const notificationTable: TableSpec<Notification> = {
     '"compute_allowance_warning_id" as "computeAllowanceWarningId"',
     '"data_silo_view_id" as "dataSiloViewId"',
     '"data_silo_stream_batch_id" as "dataSiloStreamBatchId"',
+    '"developer_budget_warning_id" as "developerBudgetWarningId"',
     '"kind"',
     '"channel"',
     '"created_at" as "createdAt"',

@@ -14,6 +14,9 @@
 //   person revokes their membership's sessions, these among them.
 // - Request rows from the gateway are written per organisation, under its row-level security.
 // - An OAuth grant's sessions (developerOAuth.service.ts, ENG-723) resolve here too: live while the grant is.
+// - The organisation's controls (developerPolicy.service.ts, ENG-725) hold at each step: the scopes a credential may be
+//   given and its longest lifetime when it is made; its kind, lifetime, rotation and addresses at each exchange; and on
+//   every request its scopes are narrowed to what the policy allows now, and the gateway is given the limits to hold.
 
 import {
   DEVELOPER_CREDENTIAL_MAX_DAYS, DEVELOPER_SESSION_MINUTES, type BearerSessionView, type DeveloperCredentialView, type DeveloperRequest,
@@ -33,6 +36,10 @@ import { hashToken, issueToken, parseSessionToken } from '../../utils/token.util
 import { recordAuthEvent } from './authEvents.service.ts';
 import { resolveClientSession } from './clientSessions.service.ts';
 import type { AuthDeps } from './deps.service.ts';
+import {
+  DEFAULT_RULES, controlsOf, kindOfGrant, kindRefusal, narrowScopes, rangesOf, requireAddress, requireCredentialCurrent,
+  requireGrantCurrent, requireKind, requireScopesAllowed, rotationDueAt, rulesIn, type DeveloperRules,
+} from './developerPolicy.service.ts';
 import { refuseWhilePaused } from './sessions.service.ts';
 
 const DAY_MS = 86_400_000;
@@ -70,47 +77,58 @@ export async function demand(deps: AuthDeps, ctx: HandlerContext, permission: 'd
 const statusOf = (row: DeveloperCredential, at = Date.now()): DeveloperCredentialView['status'] =>
   row.revokedAt !== null ? 'revoked' : Date.parse(row.expiresAt) <= at ? 'expired' : 'active';
 
-function viewOf(row: DeveloperCredential, ownerName: string): DeveloperCredentialView {
+function viewOf(row: DeveloperCredential, ownerName: string, rules: DeveloperRules = DEFAULT_RULES): DeveloperCredentialView {
   return {
     id: row.id, name: row.name, scopes: row.scopes as DeveloperScope[], membershipId: row.membershipId, ownerName, status: statusOf(row),
     createdAt: row.createdAt, expiresAt: row.expiresAt, rotatedAt: row.rotatedAt, lastUsedAt: row.lastUsedAt, revokedAt: row.revokedAt,
+    ipAllow: row.ipAllow, rotationDueAt: statusOf(row) === 'active' ? rotationDueAt(rules, row) : null,
   };
 }
 
-export async function createCredential(deps: AuthDeps, ctx: HandlerContext, input: { name: string; scopes: DeveloperScope[]; expiresAt: string })
-  : Promise<{ credential: DeveloperCredentialView; secret: string }> {
+export async function createCredential(deps: AuthDeps, ctx: HandlerContext, input: {
+  name: string; scopes: DeveloperScope[]; expiresAt: string; ipAllow?: string[] | undefined;
+}): Promise<{ credential: DeveloperCredentialView; secret: string }> {
   const membershipId = await demand(deps, ctx, 'developer.use');
   const organisationId = ctx.request.organisationId!;
+  const ipAllow = rangesOf(input.ipAllow ?? []);
   const expires = Date.parse(input.expiresAt);
   const at = Date.now();
   if (expires <= at + 60_000) {
     throw new AppError('validation', 'a credential must last at least a minute from now', { code: 'auth.developer_credential_expiry' });
   }
-  if (expires > at + DEVELOPER_CREDENTIAL_MAX_DAYS * DAY_MS) {
-    throw new AppError('validation', `a credential lasts at most ${DEVELOPER_CREDENTIAL_MAX_DAYS} days`, {
-      code: 'auth.developer_credential_expiry', details: { maxDays: DEVELOPER_CREDENTIAL_MAX_DAYS },
-    });
-  }
   const { token, hash } = issueToken('developer_secret');
   return inTransaction(deps.databases.pool('control'), ctx.request, async (db) => {
+    const rules = await rulesIn(db, organisationId);
+    requireScopesAllowed(input.scopes, rules, 'credential');
+    const maxDays = Math.min(DEVELOPER_CREDENTIAL_MAX_DAYS, rules.lifetime.maxCredentialDays);
+    if (expires > at + maxDays * DAY_MS) {
+      throw new AppError('validation', `a credential lasts at most ${maxDays} days${maxDays < DEVELOPER_CREDENTIAL_MAX_DAYS ? ' in your organisation' : ''}`, {
+        code: 'auth.developer_credential_expiry', details: { maxDays },
+      });
+    }
     const row = await developerCredentialRepo.insert(db, {
       id: uuidv7(), organisationId, membershipId, name: input.name, secretHash: hash, scopes: input.scopes,
-      expiresAt: new Date(expires).toISOString(), createdBy: membershipId,
+      expiresAt: new Date(expires).toISOString(), ipAllow, createdBy: membershipId,
     });
     await recordAuthEvent(db, {
       organisationId, correlationId: ctx.correlationId, event: 'developer_credential_created', membershipId,
-      detail: { credential_id: row.id, scope_count: input.scopes.length, may_write: input.scopes.some((s) => s.endsWith(':write')), expires_at: row.expiresAt },
+      detail: {
+        credential_id: row.id, scope_count: input.scopes.length, may_write: input.scopes.some((s) => s.endsWith(':write')), expires_at: row.expiresAt,
+        address_ranges: ipAllow.length,
+      },
     });
-    return { credential: viewOf(row, await developerCredentialRepo.ownerName(db, membershipId)), secret: token };
+    return { credential: viewOf(row, await developerCredentialRepo.ownerName(db, membershipId), rules), secret: token };
   });
 }
 
 export async function listCredentials(deps: AuthDeps, ctx: HandlerContext, every: boolean): Promise<{ credentials: DeveloperCredentialView[] }> {
   if (ctx.request.membershipId === undefined) throw new AppError('forbidden', 'sign in as a member', { code: 'auth.not_permitted' });
   if (every) await demand(deps, ctx, 'developer.manage');
-  const rows = await inTransaction(deps.databases.pool('control'), ctx.request,
-    (db) => developerCredentialRepo.listWithOwners(db, every ? null : ctx.request.membershipId!), { readOnly: true });
-  return { credentials: rows.map((row) => viewOf(row, row.ownerName)) };
+  const { rows, rules } = await inTransaction(deps.databases.pool('control'), ctx.request, async (db) => ({
+    rows: await developerCredentialRepo.listWithOwners(db, every ? null : ctx.request.membershipId!),
+    rules: await rulesIn(db, ctx.request.organisationId!),
+  }), { readOnly: true });
+  return { credentials: rows.map((row) => viewOf(row, row.ownerName, rules)) };
 }
 
 async function ownOrManaged(deps: AuthDeps, ctx: HandlerContext, credentialId: string, ownerOnly: boolean): Promise<DeveloperCredential> {
@@ -140,10 +158,33 @@ export async function revokeCredential(deps: AuthDeps, ctx: HandlerContext, cred
         detail: { credential_id: row.id, owner_membership_id: row.membershipId, sessions_ended: sessions.length },
       });
     }
-    return { view: viewOf(current, await developerCredentialRepo.ownerName(db, row.membershipId)), ended: sessions };
+    return { view: viewOf(current, await developerCredentialRepo.ownerName(db, row.membershipId), await rulesIn(db, row.organisationId)), ended: sessions };
   });
   await deps.sessions.dropCopies(row.organisationId, ended);
   return { credential: view };
+}
+
+/** Its name, and the addresses it may be used from: by its owner, or a holder of developer.manage. Applies on the next request. */
+export async function updateCredential(deps: AuthDeps, ctx: HandlerContext, credentialId: string, input: { name?: string | undefined; ipAllow?: string[] | undefined })
+  : Promise<{ credential: DeveloperCredentialView }> {
+  const row = await ownOrManaged(deps, ctx, credentialId, false);
+  if (statusOf(row) !== 'active') {
+    throw new AppError('conflict', `this credential is ${statusOf(row)}: make a new one`, { code: 'auth.developer_credential_not_active' });
+  }
+  const ipAllow = input.ipAllow === undefined ? undefined : rangesOf(input.ipAllow);
+  return inTransaction(deps.databases.pool('control'), ctx.request, async (db) => {
+    const updated = (await developerCredentialRepo.update(db, row.id, {
+      ...(input.name === undefined ? {} : { name: input.name }), ...(ipAllow === undefined ? {} : { ipAllow }), version: row.version + 1,
+    }))!;
+    await recordAuthEvent(db, {
+      organisationId: row.organisationId, correlationId: ctx.correlationId, event: 'developer_credential_updated', membershipId: ctx.request.membershipId!,
+      detail: {
+        credential_id: row.id, owner_membership_id: row.membershipId, renamed: input.name !== undefined && input.name !== row.name,
+        address_ranges: updated.ipAllow.length,
+      },
+    });
+    return { credential: viewOf(updated, await developerCredentialRepo.ownerName(db, row.membershipId), await rulesIn(db, row.organisationId)) };
+  });
 }
 
 export async function rotateCredential(deps: AuthDeps, ctx: HandlerContext, credentialId: string)
@@ -163,7 +204,8 @@ export async function rotateCredential(deps: AuthDeps, ctx: HandlerContext, cred
       organisationId: row.organisationId, correlationId: ctx.correlationId, event: 'developer_credential_rotated',
       membershipId: row.membershipId, detail: { credential_id: row.id, sessions_ended: sessions.length },
     });
-    return { result: { credential: viewOf(updated, await developerCredentialRepo.ownerName(db, row.membershipId)), secret: token }, ended: sessions };
+    const rules = await rulesIn(db, row.organisationId);
+    return { result: { credential: viewOf(updated, await developerCredentialRepo.ownerName(db, row.membershipId), rules), secret: token }, ended: sessions };
   });
   await deps.sessions.dropCopies(row.organisationId, ended);
   return result;
@@ -187,18 +229,23 @@ export async function issueDeveloperSession(deps: AuthDeps, input: {
     const credential = await developerCredentialRepo.findById(db, input.clientId);
     const membership = credential === undefined ? undefined : await membershipRepo.findById(db, credential.membershipId);
     const active = membership !== undefined && await developerCredentialRepo.ownerActive(db, membership.id);
-    return { organisation: await organisationRepo.findById(db, input.organisationId), credential, membership, active };
+    return { organisation: await organisationRepo.findById(db, input.organisationId), credential, membership, active, rules: await rulesIn(db, input.organisationId) };
   }, { readOnly: true });
-  const { organisation, credential, membership, active } = found;
+  const { organisation, credential, membership, active, rules } = found;
   const matches = credential !== undefined && constantTimeEqual(credential.secretHash, hashToken(input.clientSecret));
   if (!organisation || organisation.status !== 'active' || !credential || !matches || statusOf(credential, now) !== 'active'
     || !membership || !active) {
     throw refused();
   }
+  // The organisation's controls (ENG-725), told only to the credential's holder: the secret was right.
+  requireKind(rules, 'credential');
+  requireCredentialCurrent(rules, credential, now);
+  requireAddress(rules, credential.ipAllow, input.client?.address);
   if (input.scopes !== undefined && !input.scopes.every((scope) => credential.scopes.includes(scope))) {
     throw new AppError('validation', 'a session may have only scopes its credential has', { code: 'oauth.invalid_scope' });
   }
-  const scopes = input.scopes === undefined ? credential.scopes as DeveloperScope[] : [...input.scopes];
+  const scopes = narrowScopes(input.scopes === undefined ? credential.scopes : input.scopes, rules, 'credential');
+  if (scopes.length === 0) throw kindRefusal('credential');
   const expiresAt = new Date(Math.min(now + DEVELOPER_SESSION_MINUTES * 60_000, Date.parse(credential.expiresAt))).toISOString();
   const issued = await inTransaction(control, { organisationId: input.organisationId }, async (db) => {
     const session = await deps.sessions.issueDeveloper(db, {
@@ -226,21 +273,32 @@ export async function resolveBearer(deps: AuthDeps, accessToken: string, writes 
   if (row.id !== parsed.sessionId || row.organisationId !== parsed.organisationId) throw invalidSession();
   const live = await inTransaction(control, { organisationId: row.organisationId }, async (db) => {
     const organisation = await organisationRepo.findById(db, row.organisationId);
-    if (organisation?.status !== 'active') return false;
+    if (organisation?.status !== 'active') return undefined;
+    const rules = await rulesIn(db, row.organisationId);
+    let ranges: string[] = [];
     if (row.credentialId !== null) {
       const credential = await developerCredentialRepo.findById(db, row.credentialId);
-      if (credential === undefined || statusOf(credential) !== 'active') return false;
-    } else if (row.grantId === null || !await oauthGrantRepo.live(db, row.grantId)) {
-      return false;
+      if (credential === undefined || statusOf(credential) !== 'active') return undefined;
+      ranges = credential.ipAllow;
+      return await developerCredentialRepo.ownerActive(db, row.membershipId) ? { rules, ranges, kind: 'credential' as const, credential, grant: undefined } : undefined;
     }
-    return developerCredentialRepo.ownerActive(db, row.membershipId);
+    if (row.grantId === null || !await oauthGrantRepo.live(db, row.grantId)) return undefined;
+    const grant = await oauthGrantRepo.findById(db, row.grantId);
+    if (grant === undefined) return undefined;
+    return await developerCredentialRepo.ownerActive(db, row.membershipId) ? { rules, ranges, kind: kindOfGrant(grant), credential: undefined, grant } : undefined;
   }, { readOnly: true });
-  if (!live) throw invalidSession();
+  if (live === undefined) throw invalidSession();
+  // The organisation's controls, as they are now (ENG-725, D-32): a kind turned off, a lifetime passed or a rotation overdue
+  // is refused; scopes the policy no longer allows are dropped.
+  requireKind(live.rules, live.kind);
+  if (live.credential !== undefined) requireCredentialCurrent(live.rules, live.credential);
+  if (live.grant !== undefined) requireGrantCurrent(live.rules, live.grant);
   if (writes) await refuseWhilePaused(deps.databases, row.organisationId);
   return {
     kind: 'developer', sessionId: row.id, userId: row.userId, organisationId: row.organisationId, membershipId: row.membershipId,
     authMethod: 'developer', mfa: 'satisfied', idleExpiresAt: row.expiresAt, absoluteExpiresAt: row.expiresAt,
-    credentialId: row.credentialId, grantId: row.grantId, scopes: row.scopes as DeveloperScope[],
+    credentialId: row.credentialId, grantId: row.grantId, scopes: narrowScopes(row.scopes, live.rules, live.kind),
+    controls: controlsOf(live.rules, live.ranges),
   };
 }
 

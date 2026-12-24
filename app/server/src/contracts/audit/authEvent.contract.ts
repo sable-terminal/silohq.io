@@ -36,6 +36,9 @@ export const AUTH_EVENTS = [
   'developer_credential_created', 'developer_credential_rotated', 'developer_credential_revoked',
   'oauth_application_created', 'oauth_application_rotated', 'oauth_application_revoked', 'oauth_grant_created', 'oauth_grant_revoked',
   'developer_refresh_reuse_detected',
+  // Developer Mode's controls (ENG-725): the organisation's policy changed (the fields, never the values of its addresses),
+  // and a credential's own addresses or name changed.
+  'developer_policy_changed', 'developer_credential_updated',
 ] as const;
 
 export const authEventMessage = {

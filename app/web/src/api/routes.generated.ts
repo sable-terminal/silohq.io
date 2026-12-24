@@ -711,6 +711,7 @@ export const ROUTES = {
   readDataSiloStatement: { method: 'GET', path: '/api/v1/data-silo/statements/:statementId', keyed: false, session: 'complete', access: 'own', writes: false },
   readDataSiloStream: { method: 'GET', path: '/api/v1/data-silo/streams/:streamId', keyed: false, session: 'complete', access: 'service', writes: false },
   readDeclassification: { method: 'GET', path: '/api/v1/governance/declassifications/:declassificationId', keyed: false, session: 'complete', access: 'service', writes: false },
+  readDeveloperPolicy: { method: 'GET', path: '/api/v1/developer/policy', keyed: false, session: 'complete', access: 'service', writes: false },
   readDeviceAuthorisation: { method: 'GET', path: '/api/v1/developer/oauth/device', keyed: false, session: 'complete', access: 'service', writes: false },
   readDirectory: { method: 'GET', path: '/api/v1/directory', keyed: false, session: 'complete', access: 'service', writes: false },
   readEngagementCost: { method: 'GET', path: '/api/v1/engagements/:engagementId/cost', keyed: false, session: 'complete', access: { permission: 'billing.view' }, writes: false },
@@ -1107,6 +1108,8 @@ export const ROUTES = {
   unlinkMediaItem: { method: 'POST', path: '/api/v1/media-sets/:mediaSetId/items/:itemId/links/:linkId/removal', keyed: false, session: 'complete', access: 'own', writes: true },
   unshareMySource: { method: 'DELETE', path: '/api/v1/my-model/sources/:sourceId/shares/:shareId', keyed: false, session: 'complete', access: 'own', writes: true },
   updateCanvasView: { method: 'PUT', path: '/api/v1/canvas/views/:canvasViewId', keyed: false, session: 'complete', access: 'own', writes: true },
+  updateDeveloperCredential: { method: 'PATCH', path: '/api/v1/developer/credentials/:credentialId', keyed: false, session: 'complete', access: 'service', writes: true },
+  updateDeveloperPolicy: { method: 'PUT', path: '/api/v1/developer/policy', keyed: false, session: 'complete', access: 'service', writes: true },
   updateFile: { method: 'PATCH', path: '/api/v1/files/:fileId', keyed: false, session: 'complete', access: 'own', writes: true },
   updateFolder: { method: 'PATCH', path: '/api/v1/folders/:folderId', keyed: false, session: 'complete', access: 'own', writes: true },
   updateMigrationCheck: { method: 'PUT', path: '/api/v1/migration-checks/:checkId', keyed: false, session: 'complete', access: { permission: 'migration.check' }, writes: true },
@@ -1799,6 +1802,7 @@ export interface Routes {
   readDataSiloStatement: typeof m11.readDataSiloStatementRoute;
   readDataSiloStream: typeof m11.readDataSiloStreamRoute;
   readDeclassification: typeof m16.readDeclassification;
+  readDeveloperPolicy: typeof m12.readDeveloperPolicy;
   readDeviceAuthorisation: typeof m12.readDeviceAuthorisation;
   readDirectory: typeof m0.readDirectory;
   readEngagementCost: typeof m6.readEngagementCost;
@@ -2195,6 +2199,8 @@ export interface Routes {
   unlinkMediaItem: typeof m15.unlinkMediaItem;
   unshareMySource: typeof m41.unshareMySource;
   updateCanvasView: typeof m8.updateCanvasView;
+  updateDeveloperCredential: typeof m12.updateDeveloperCredential;
+  updateDeveloperPolicy: typeof m12.updateDeveloperPolicy;
   updateFile: typeof m15.updateFile;
   updateFolder: typeof m15.updateFolder;
   updateMigrationCheck: typeof m26.updateMigrationCheck;

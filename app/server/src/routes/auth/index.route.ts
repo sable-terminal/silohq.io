@@ -15,8 +15,9 @@ import { acceptInvitation, createInvitation, listInvitations, resendInvitation, 
 import { issueClientSession, resolveClientSession } from '../../contracts/auth/clientSession.contract.ts';
 import {
   createDeveloperCredential, issueDeveloperSession, listDeveloperCredentials, recordDeveloperRequests, resolveBearerSession,
-  revokeDeveloperCredential, rotateDeveloperCredential,
+  revokeDeveloperCredential, rotateDeveloperCredential, updateDeveloperCredential,
 } from '../../contracts/auth/developerCredential.contract.ts';
+import { readDeveloperPolicy, updateDeveloperPolicy } from '../../contracts/auth/developerPolicy.contract.ts';
 import { developerController } from '../../controllers/auth/developer.controller.ts';
 import { developerOAuthController } from '../../controllers/auth/developerOAuth.controller.ts';
 import {
@@ -196,6 +197,9 @@ export function createAuthService(options: AuthOptions = {}): ServiceDefinition 
           route(listDeveloperCredentials, developer.listDeveloperCredentials),
           route(revokeDeveloperCredential, developer.revokeDeveloperCredential),
           route(rotateDeveloperCredential, developer.rotateDeveloperCredential),
+          // Developer Mode's controls (ENG-725).
+          route(updateDeveloperCredential, developer.updateDeveloperCredential),
+          route(readDeveloperPolicy, developer.readDeveloperPolicy), route(updateDeveloperPolicy, developer.updateDeveloperPolicy),
           route(issueDeveloperSession, developer.issueDeveloperSession), route(resolveBearerSession, developer.resolveBearerSession),
           route(recordDeveloperRequests, developer.recordDeveloperRequests),
           route(createOAuthApplication, developerOAuth.createOAuthApplication), route(listOAuthApplications, developerOAuth.listOAuthApplications),

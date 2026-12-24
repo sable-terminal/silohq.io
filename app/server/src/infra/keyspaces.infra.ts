@@ -601,6 +601,22 @@ export const modelCallSlotKeys = defineKeyspace({
   maxMembers: 20_000,
 });
 
+/**
+ * Developer Mode's requests in flight (ENG-725): per credential or OAuth grant, and per person, across every gateway
+ * replica, where the organisation bounds them. Members are the requests' correlation ids, scored by when their lease ends,
+ * as modelCallSlotKeys, so a replica that dies mid-request frees its slot when the lease runs out. Not in the design doc's
+ * tables.
+ */
+export const developerSlotKeys = defineKeyspace({
+  pattern: 'dslot:{org}:<kind>:<subjectId>',
+  instance: 'data',
+  kind: 'zset',
+  values: false,
+  schema: z.uuid(),
+  ttlSeconds: { max: HOUR, default: 15 * MINUTE },
+  maxMembers: 20_000,
+});
+
 /** Model calls in flight in the whole cell, as modelCallSlotKeys. Global: the hash tag is the cell id. */
 export const modelCellSlotKeys = defineKeyspace({
   pattern: 'mcell:{<cellId>}',

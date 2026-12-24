@@ -596,6 +596,112 @@ Each stage is logged in Jira before work starts, built with its web pages and te
 - Web, `tests/developer.test.ts`: the Reference section, both documents current, and a credential's answers carrying
   the headers.
 
+### DM4, 24 December 2026 (ENG-725)
+
+Built as 2.6 says. The choices 2.6 leaves open are D-28 to D-33 in `decisionsNeeded.md`, each built as recommended
+until Tommy decides: the cell's limits are the ceiling until billing; budgets count tokens; people holding
+`developer.manage` are told; changing the controls is browser-only; a change applies at once and can be undone; and
+the organisation's and each person's limits count only Developer Mode's traffic.
+
+**What a person sees**
+- **Settings › Developer Mode**, listed for holders of `developer.manage`:
+  - requests per minute for the organisation, each person and each credential or tool;
+  - how many may run at once: requests and background jobs;
+  - credit budgets: a month or a day, per person and per credential or tool, and whether reaching one only tells or
+    stops work done from code;
+  - what each kind may be given (personal credentials, the organisation's applications, Silo's CLI and MCP bridge,
+    tools that registered themselves), each changed with the same area-by-area picker the Developer page uses.
+    Nothing ticked turns the kind off;
+  - the longest a credential and a sign-in last, and whether secrets must be rotated, and how often;
+  - the addresses credentials and tools may be used from.
+
+  It shows who last changed it and when. Saving says it applies from the next request.
+- **Account › Developer:**
+  - making a credential offers only the scopes the organisation allows and an expiry within its longest lifetime, and
+    takes optional addresses;
+  - each credential shows when it must be rotated by (overdue in amber) and where it may be used from;
+  - "Where it may be used from" changes a credential's own addresses.
+- **A budget at 80% or 100%** is a notification, in the product and by email, to the holders of `developer.manage`.
+- **Refusals say why:** `developer.ip_not_allowed`, `developer.rotation_due`, `developer.lifetime_exceeded`,
+  `developer.kind_not_allowed`, `developer.scope_not_allowed`, `developer.concurrency_limit`,
+  `developer.job_concurrency_limit`, `metering.developer_budget_reached`, and `gateway.rate_limited.developer_*`
+  with the window in the RateLimit fields.
+
+**How it works**
+- **The policy:** `iam.developer_policies`, one row per organisation, owned by auth
+  (`services/auth/developerPolicy.service.ts`, `contracts/auth/developerPolicy.contract.ts`). With no row, the defaults
+  hold: no limits beyond the cell's, every scope for every kind, a year, no rotation, any address.
+  - Reading needs `developer.use` or `developer.manage`; it is `GET /api/v1/developer/policy`, open to code.
+  - Changing needs `developer.manage` across the organisation, is browser-only (`PUT /api/v1/developer/policy`), and
+    names the version it was read at. A change made since is refused (`developer.policy_changed`), and so are a finer
+    limit above a coarser one and an entry that is not an address (`developer.policy_invalid`,
+    `developer.address_invalid`).
+  - Each change is an auth event (`developer_policy_changed`) naming each limit changed and its new value, and counts
+    for scopes and addresses.
+- **Addresses:** IPv4 and IPv6 ranges held as Postgres `cidr[]`. An address alone is its own range, and a range given
+  with host bits is kept as its network (`utils/cidr.util.ts`). A credential's own list
+  (`iam.developer_credentials.ip_allow`) narrows within the organisation's, set when it is made or later by its owner
+  or a manager (`PATCH /api/v1/developer/credentials/:id`, browser-only, audited as `developer_credential_updated`).
+  - Checked at each exchange.
+  - Checked by the gateway on every request, from the session's controls, before anything else is checked. Refused
+    requests are still kept in the request history.
+- **Scopes, lifetimes and rotation, applied live:**
+  - when a credential or application is made, its scopes must be ones the policy allows its kind, and a credential's
+    expiry within the longest lifetime;
+  - the consent and device pages offer a tool only what its kind is allowed, and explain a kind turned off;
+  - every exchange, token and request (`resolveBearer`) narrows the session's scopes to what the policy allows now,
+    and refuses a kind turned off, a credential or sign-in older than the longest lifetime, and a credential overdue
+    for rotation;
+  - at the OAuth token endpoint these are OAuth refusals (`invalid_grant`, or `unauthorized_client` for client
+    credentials);
+  - a grant is issued for no longer than the policy allows.
+- **Requests per minute:** fixed one-minute windows in redis-data for the organisation's developer traffic, the person
+  and the credential or grant, counted only where set, beside the cell's own windows. The tightest window is shown in
+  the RateLimit fields.
+- **In flight:** a leased slot per credential or grant and per person (`developerSlotKeys`, the model gateway's
+  pattern), held until the response closes. If a gateway is lost, its slot frees itself after 15 minutes.
+- **Background jobs:** `enqueueJob` asks `iam.developer_job_admission` for the bounds and for the jobs still to finish
+  in the person's developer sessions and in this credential's or grant's. It holds a lock on the person, so two jobs
+  queued at once are counted one after the other. Over a bound, nothing is queued. A person's own work in the browser
+  is not counted.
+- **Budgets** (`services/metering/developerBudgets.service.ts`):
+  - metering's charge finds a developer session from the request's session id (`iam.developer_session_controls`);
+  - in the charge's transaction, it locks the period's counts for the credential or grant and for the person
+    (`billing.developer_budget_usage`);
+  - where the organisation refuses, it refuses a charge that would pass a budget, before anything is applied;
+  - afterwards it adds the tokens, and records each 80% and 100% reached once per subject and period
+    (`billing.developer_budget_warnings`, audited as `developer_budget_reached`);
+  - then it tells the holders of `developer.manage` (`developer_budget_reached`, in the product and by email);
+  - a refusal records the 100% warning too;
+  - every charge in a developer session names its credential or grant in the ledger
+    (`billing.token_transactions.developer_credential_id`, `oauth_grant_id`), for DM5's usage pages.
+- **Ceilings:** the cell's own limits (`GATEWAY_REQUESTS_PER_SESSION`, `GATEWAY_REQUESTS_PER_ORGANISATION`) always
+  hold beside the organisation's. Plan ceilings come with billing (D-28).
+
+**Found while building it (D-34, ENG-732):** work asked for from code runs in the session it was asked in. A developer
+access session lasts 15 minutes, so a background job asked for through a credential stops at most 15 minutes after the
+exchange. The recommended fix is that such work runs while its credential or sign-in is live. It waits for Tommy;
+nothing is changed yet.
+
+**Tests**
+- Server, `tests/services/developerControls.test.ts`, over a real gateway (9 tests):
+  - reading open to code, changing browser-only and audited, version and validation refusals;
+  - requests per minute per credential, person and organisation, with the RateLimit fields, and undone at once;
+  - requests in flight bounded, and the slot given back;
+  - background jobs bounded per person, and a person's own work not counted;
+  - a budget telling at 80% and 100% and refusing past it, the managers notified, the ledger naming the credential,
+    alert-only carrying on, and charges outside developer sessions not counted;
+  - scopes narrowed live, and a kind turned off and back on;
+  - self-registered tools narrowed and turned off on the consent page;
+  - lifetime and rotation, and undone;
+  - addresses, the organisation's and a credential's own.
+- Architecture: the browser-only routes now include changing the controls and a credential's addresses; the snapshot
+  and error code reference are current.
+- Database: the conventions test, including the new tables.
+- Web, `tests/developer.test.ts`: an admin sets limits, lifetime, rotation and addresses and turns self-registered tools
+  off in Settings; the Developer page holds a new credential to the organisation's lifetime, shows its rotation date,
+  and its owner narrows where it may be used.
+
 ## 5. The brief (Tommy, 23 December 2026)
 
 "Admin can grant developer permissions to users. Every single feature must be accessible via API."

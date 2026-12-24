@@ -44,6 +44,8 @@ export const NOTIFICATION_KINDS = [
   'data_silo_view_removed',
   // ENG-688 (D-1): a batch of a stream the recipient owns could not be loaded, and the stream paused; by warehouse-access.
   'data_silo_stream_paused',
+  // ENG-725: a Developer Mode budget reached 80% or 100%; the holders of developer.manage, by metering.
+  'developer_budget_reached',
 ] as const;
 
 /** jobKind: for a finished job, what kind of work it was, so the notice can say what finished whatever its age (8 Dec 2026). */
@@ -72,6 +74,7 @@ const source = z.union([
   z.strictObject({ computeAllowanceWarningId: z.uuid() }),
   z.strictObject({ dataSiloViewId: z.uuid() }),
   z.strictObject({ dataSiloStreamBatchId: z.uuid() }),
+  z.strictObject({ developerBudgetWarningId: z.uuid() }),
 ]);
 
 export const raiseNotification = defineContract({

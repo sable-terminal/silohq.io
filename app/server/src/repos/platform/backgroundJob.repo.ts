@@ -115,6 +115,20 @@ export const backgroundJobRepo = {
   },
 
   /** Whether the session a job was asked in is still live: not revoked, not past its expiry (iam.session_live). */
+  /**
+   * Developer Mode's bounds on jobs still to finish (ENG-725), for a job about to be queued in a developer session: the
+   * organisation's limits and the counts for the session's credential (or grant) and its person, through
+   * iam.developer_job_admission, which holds a lock on the person until the transaction ends. Undefined for any other
+   * session, or when no bound is set.
+   */
+  async developerAdmission(db: Queryable, sessionId: string)
+    : Promise<{ credentialLimit: number | null; personLimit: number | null; credentialOpen: number; personOpen: number } | undefined> {
+    const { rows } = await db.query(
+      `select credential_limit as "credentialLimit", person_limit as "personLimit", credential_open as "credentialOpen", person_open as "personOpen"
+         from iam.developer_job_admission($1)`, [sessionId]);
+    return rows[0] as { credentialLimit: number | null; personLimit: number | null; credentialOpen: number; personOpen: number } | undefined;
+  },
+
   async sessionLive(db: Queryable, sessionId: string): Promise<boolean> {
     const { rows } = await db.query('select iam.session_live($1) as live', [sessionId]);
     return (rows[0] as { live: boolean }).live;

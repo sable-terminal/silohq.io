@@ -14,6 +14,10 @@
 //   DEVELOPER_SESSION_MINUTES and never past the grant. The gateway resolves it as a developer credential's
 //   (developerCredentials.resolveBearer): live while the grant is, its application is, and its person is an active member.
 // - Revocation (RFC 7009) and self-registration (RFC 7591), as the gateway's oauth controller receives them.
+// - The organisation's controls (developerPolicy.service.ts, ENG-725): the scopes its policy allows each kind of client
+//   narrow what a tool may be given on the consent and device pages and what an application may ask for; a kind turned
+//   off cannot be allowed or refreshed; a grant lasts no longer than the policy allows; tokens are issued only to the
+//   addresses it allows.
 
 import {
   DEVELOPER_SCOPES, DEVELOPER_SESSION_MINUTES, type DeveloperScope,
@@ -42,6 +46,9 @@ import { recordAuthEvent } from './authEvents.service.ts';
 import { issueClientSession } from './clientSessions.service.ts';
 import type { AuthDeps } from './deps.service.ts';
 import { demand, holds, issueDeveloperSession } from './developerCredentials.service.ts';
+import {
+  kindOfGrant, kindRefusal, narrowScopes, requireAddress, requireGrantCurrent, requireKind, requireScopesAllowed, rulesIn,
+} from './developerPolicy.service.ts';
 
 const DAY_MS = 86_400_000;
 const DEVICE_GRANT = 'urn:ietf:params:oauth:grant-type:device_code';
@@ -103,6 +110,16 @@ async function findClient(deps: AuthDeps, clientId: string | undefined): Promise
   if (registered === undefined) return undefined;
   return { kind: 'registered', id: registered.id, name: registered.name, organisationId: null, application: undefined, ownerName: null,
     redirects: registered.redirectUris, allowed: [...DEVELOPER_SCOPES] };
+}
+
+/** The kind of client as the organisation's policy names it. */
+const policyKind = (client: Client) => (client.kind === 'first_party' ? 'firstParty' as const : client.kind);
+
+/** A client as the organisation's policy allows it (ENG-725): its scopes narrowed; undefined when the policy turns its kind off. */
+async function underPolicy(deps: AuthDeps, organisationId: string, client: Client): Promise<Client | undefined> {
+  const rules = await inTransaction(deps.databases.pool('control'), { organisationId }, (db) => rulesIn(db, organisationId), { readOnly: true });
+  const allowed = narrowScopes(client.allowed, rules, policyKind(client));
+  return allowed.length === 0 ? undefined : { ...client, allowed };
 }
 
 const redirectAllowed = (client: Client, uri: string): boolean =>
@@ -200,7 +217,14 @@ async function checkRequest(deps: AuthDeps, ctx: HandlerContext, request: Author
   } catch (error) {
     return back('invalid_scope', (error as AppError).message);
   }
-  return { outcome: 'ok', client, redirectUri, requested, codeChallenge: request.codeChallenge, state: request.state };
+  // The organisation's policy: what it does not allow this kind of tool is not offered; a kind it turns off is explained.
+  const allowedHere = await underPolicy(deps, ctx.request.organisationId!, client);
+  if (allowedHere === undefined) return { outcome: 'refused', error: 'access_denied', description: `${kindRefusal(policyKind(client)).message}.` };
+  const narrowed = requested?.filter((scope) => allowedHere.allowed.includes(scope)) ?? null;
+  return {
+    outcome: 'ok', client: allowedHere, redirectUri, requested: narrowed !== null && narrowed.length > 0 ? narrowed : null,
+    codeChallenge: request.codeChallenge, state: request.state,
+  };
 }
 
 function clientView(client: Client, redirectUri: string | null): OAuthClientView {
@@ -296,8 +320,10 @@ async function deviceFor(deps: AuthDeps, ctx: HandlerContext, typed: string) {
       code: 'oauth.other_organisation',
     });
   }
-  const client = await findClient(deps, device.client.id);
-  if (client === undefined) throw unknown();
+  const found = await findClient(deps, device.client.id);
+  if (found === undefined) throw unknown();
+  const client = await underPolicy(deps, ctx.request.organisationId!, found);
+  if (client === undefined) throw kindRefusal(policyKind(found));
   return { key, device, client };
 }
 
@@ -323,12 +349,24 @@ export async function decideDevice(deps: AuthDeps, ctx: HandlerContext, input: {
 
 // ----------------------------------------------------------------------------- grants and their tokens
 
-interface Caller { ipHash: Buffer | undefined; userAgentHash: Buffer | undefined }
+interface Caller { ipHash: Buffer | undefined; userAgentHash: Buffer | undefined; address: string | undefined }
 
 /** A grant's refresh token and access session, issued together in the caller's transaction; the session's hot copy after. */
 async function issueTokens(deps: AuthDeps, db: Queryable, grant: OauthGrant, userId: string, caller: Caller, correlationId: string,
   sessionScopes: readonly string[] = grant.scopes) {
   const now = Date.now();
+  // The organisation's controls as they are now (ENG-725), told the tool as OAuth refusals.
+  const rules = await rulesIn(db, grant.organisationId);
+  const kind = kindOfGrant(grant);
+  try {
+    requireKind(rules, kind);
+    requireGrantCurrent(rules, grant, now);
+    requireAddress(rules, [], caller.address);
+  } catch (error) {
+    throw oauthError('invalid_grant', (error as AppError).message);
+  }
+  sessionScopes = narrowScopes(sessionScopes, rules, kind);
+  if (sessionScopes.length === 0) throw oauthError('invalid_grant', kindRefusal(kind).message);
   const refresh = issueToken('refresh_token');
   await oauthRefreshTokenRepo.insert(db, {
     id: uuidv7(), organisationId: grant.organisationId, grantId: grant.id, tokenHash: refresh.hash,
@@ -364,10 +402,11 @@ async function grantAndIssue(deps: AuthDeps, decided: { organisationId: string; 
   const issued = await inTransaction(control, { organisationId: decided.organisationId }, async (db) => {
     const membership = await membershipRepo.findById(db, decided.membershipId);
     if (membership === undefined || !await personActive(db, decided.organisationId, decided.membershipId)) throw sessionGone();
+    const rules = await rulesIn(db, decided.organisationId);
     const grant = await oauthGrantRepo.insert(db, {
       id: uuidv7(), organisationId: decided.organisationId, membershipId: decided.membershipId, clientKind: client.kind,
       applicationId: client.application?.id ?? null, clientId: client.id, clientName: client.name, scopes: [...decided.scopes], flow,
-      expiresAt: new Date(Date.now() + OAUTH_GRANT_DAYS * DAY_MS).toISOString(),
+      expiresAt: new Date(Date.now() + Math.min(OAUTH_GRANT_DAYS, rules.lifetime.maxGrantDays) * DAY_MS).toISOString(),
     });
     await recordAuthEvent(db, {
       organisationId: decided.organisationId, correlationId, event: 'oauth_grant_created', membershipId: decided.membershipId,
@@ -409,7 +448,9 @@ async function revokeForReuse(deps: AuthDeps, organisationId: string, grantId: s
 
 export async function issueOAuthToken(deps: AuthDeps, request: OAuthTokenRequest, correlationId: string): Promise<OAuthTokenResponse> {
   const { security } = deps.config;
-  const caller: Caller = { ipHash: deps.guard.addressHash(request.client?.address), userAgentHash: deps.guard.userAgentHash(request.client?.userAgent) };
+  const caller: Caller = {
+    ipHash: deps.guard.addressHash(request.client?.address), userAgentHash: deps.guard.userAgentHash(request.client?.userAgent), address: request.client?.address,
+  };
   if (caller.ipHash) await deps.guard.limit('oauth_token_address', caller.ipHash, security.rateLimits.loginAttemptsPerAddress * 10, security.rateLimits.windowSeconds);
   switch (request.grantType) {
     case 'authorization_code': return redeemCode(deps, request, caller, correlationId);
@@ -528,6 +569,8 @@ async function clientCredentials(deps: AuthDeps, request: OAuthTokenRequest, cor
       || error.category === 'unauthenticated')) {
       throw oauthError('invalid_client', 'the client id or secret is not right, or it is revoked or expired');
     }
+    // The organisation's controls (ENG-725): the credential is right, but may not be used now or from here.
+    if (error instanceof AppError && error.code.startsWith('developer.')) throw oauthError('unauthorized_client', error.message);
     throw error;
   }
   throw oauthError('unauthorized_client', 'client credentials are for a developer credential or an API client');
@@ -648,6 +691,7 @@ export async function createApplication(deps: AuthDeps, ctx: HandlerContext, inp
   }
   const secret = input.kind === 'confidential' ? issueToken('oauth_app_secret') : undefined;
   return inTransaction(deps.databases.pool('control'), ctx.request, async (db) => {
+    requireScopesAllowed(input.scopes, await rulesIn(db, ctx.request.organisationId!), 'application');
     const row = await oauthApplicationRepo.insert(db, {
       id: uuidv7(), organisationId: ctx.request.organisationId!, membershipId, name: input.name, kind: input.kind,
       secretHash: secret?.hash ?? null, redirectUris, scopes: input.scopes, createdBy: membershipId,
