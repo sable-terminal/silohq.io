@@ -84,17 +84,23 @@ function serveSdk(language: SdkLanguage, model: () => SdkModel): RequestHandler 
   };
 }
 
-interface CliBuild { platform: CliPlatform; name: string; file: string; bytes: number; sha256: string; at: string }
+interface CliBuild { platform: CliPlatform; name: string; file: string; bytes: number; sha256: string; signed: boolean; notarised: boolean; at: string }
 
 /** The CLI's builds in its folder, each with its size and SHA-256, read once: a new build is served after a restart. */
-function cliBuilds(root: string | undefined): { version: string | null; builds: CliBuild[] } {
+export function cliBuilds(root: string | undefined): { version: string | null; builds: CliBuild[] } {
   if (root === undefined || !existsSync(root)) return { version: null, builds: [] };
   const builds: CliBuild[] = [];
+  // How each was signed (ENG-740), as cli:build recorded it; a build it does not name is unsigned.
+  const signaturesFile = path.join(root, 'signatures.json');
+  const signatures = (existsSync(signaturesFile) ? JSON.parse(readFileSync(signaturesFile, 'utf8')) : {}) as Record<string, { signed?: boolean; notarised?: boolean }>;
   for (const { platform, name } of CLI_PLATFORMS) {
     const at = path.join(root, cliFile(platform));
     if (!existsSync(at)) continue;
     const body = readFileSync(at);
-    builds.push({ platform, name, file: platform.startsWith('windows') ? 'silo.exe' : 'silo', bytes: body.length, sha256: createHash('sha256').update(body).digest('hex'), at });
+    builds.push({
+      platform, name, file: platform.startsWith('windows') ? 'silo.exe' : 'silo', bytes: body.length, sha256: createHash('sha256').update(body).digest('hex'),
+      signed: signatures[platform]?.signed === true, notarised: signatures[platform]?.notarised === true, at,
+    });
   }
   const versionFile = path.join(root, 'version.txt');
   return { version: existsSync(versionFile) ? readFileSync(versionFile, 'utf8').trim() : null, builds };

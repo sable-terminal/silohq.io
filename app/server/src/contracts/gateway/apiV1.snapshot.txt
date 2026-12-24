@@ -9575,8 +9575,10 @@ op GET /api/v1/cli listCliBuilds 200 -
         bytes integer!
         file string!
         name string!
+        notarised boolean!
         platform string!
         sha256 string!
+        signed boolean!
     version string!?
 op GET /api/v1/cli/{platform} downloadCli 200 -
   path.platform string! enum=darwin-amd64|darwin-arm64|linux-amd64|linux-arm64|windows-amd64

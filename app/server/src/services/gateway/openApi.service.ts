@@ -344,8 +344,12 @@ function sideOperations(side: SideEndpoints, origin: string): Json {
                     builds: {
                       type: 'array',
                       items: {
-                        type: 'object', required: ['platform', 'name', 'file', 'bytes', 'sha256'],
-                        properties: { platform: { type: 'string' }, name: { type: 'string' }, file: { type: 'string' }, bytes: { type: 'integer' }, sha256: { type: 'string' } },
+                        type: 'object', required: ['platform', 'name', 'file', 'bytes', 'sha256', 'signed', 'notarised'],
+                        properties: {
+                          platform: { type: 'string' }, name: { type: 'string' }, file: { type: 'string' }, bytes: { type: 'integer' }, sha256: { type: 'string' },
+                          signed: { type: 'boolean', description: 'Signed when it was built (ENG-740): Developer ID on macOS, Authenticode on Windows.' },
+                          notarised: { type: 'boolean', description: 'macOS only: notarised by Apple.' },
+                        },
                       },
                     },
                   },

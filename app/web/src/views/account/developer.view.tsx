@@ -459,7 +459,11 @@ const SDKS = [
 ] as const;
 
 /** One build of Silo's CLI this Silo serves (ENG-729): GET /api/v1/cli lists them. */
-interface CliBuild { platform: string; name: string; file: string; bytes: number; sha256: string }
+interface CliBuild {
+  platform: string; name: string; file: string; bytes: number; sha256: string;
+  /** Signed when it was built (ENG-740, D-43): Developer ID on macOS, notarised by Apple; Authenticode on Windows. */
+  signed?: boolean; notarised?: boolean;
+}
 
 /** The platform this browser most likely runs on, to list its build first (a browser cannot always tell, so nothing is claimed). */
 function thisPlatform(): string | undefined {
@@ -496,7 +500,12 @@ function Cli() {
         <ul className={styles.references}>
           {ordered.map((build) => (
             <li key={build.platform}>
-              <a href={`/api/v1/cli/${build.platform}`} download={build.file}>{build.name}</a>
+              <span className={styles.buildName}>
+                <a href={`/api/v1/cli/${build.platform}`} download={build.file}>{build.name}</a>
+                {build.platform.startsWith('linux') ? null : build.signed === true
+                  ? <Badge tone="ok">{build.notarised === true ? 'Signed and notarised' : 'Signed'}</Badge>
+                  : <Badge tone="neutral" title="Check its SHA-256 before running it">Not signed yet</Badge>}
+              </span>
               <span>SHA-256 <span className={styles.mono}>{build.sha256.slice(0, 16)}…</span></span>
               <CopyButton value={build.sha256} label="Copy its SHA-256" />
             </li>
@@ -510,7 +519,7 @@ function Cli() {
             <code className={styles.mono}>silo login {origin}</code>
             <CopyButton value={`silo login ${origin}`} label="Copy the command" />
           </div>
-          <p className={styles.note}>On a Mac or Linux, make the download runnable first: <code className={styles.mono}>chmod +x ./silo</code>. On a Mac, the first time you run it, macOS may say it cannot check the download: run <code className={styles.mono}>xattr -d com.apple.quarantine ./silo</code>, or open it from Finder with Control-click, Open. With no browser on the machine, add <code className={styles.mono}>--device</code> for a code to enter instead.</p>
+          <p className={styles.note}>On a Mac or Linux, make the download runnable first: <code className={styles.mono}>chmod +x ./silo</code>.{ordered.some((b) => b.platform.startsWith('darwin') && b.notarised !== true) ? <> On a Mac, the first time you run a build that is not notarised, macOS may say it cannot check the download: run <code className={styles.mono}>xattr -d com.apple.quarantine ./silo</code>, or open it from Finder with Control-click, Open.</> : null} With no browser on the machine, add <code className={styles.mono}>--device</code> for a code to enter instead.</p>
         </div>
       ) : null}
     </Section>

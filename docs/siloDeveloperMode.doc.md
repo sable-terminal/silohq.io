@@ -1360,6 +1360,44 @@ As Tommy answered D-39 (a): a dedicated Rust SDK test image, testing what custom
   person's browser by following Silo's redirect inside the container, with `curl`.
 - **What went:** the wasm32 build, with HTTP lent through a host import, is gone.
 
+### After the decisions: signing the CLI, 24 December 2026 (ENG-740)
+
+As Tommy answered D-43 (a): binaries are signed and notarised before any customer is given them. The pipeline is
+built; signing itself waits for the company's certificates.
+
+**`npm run cli:build`** (`src/scripts/cliBuild.script.ts`) signs each build whose platform has an identity in the
+environment. Identities are never in the repository.
+- **macOS** (`SILO_SIGN_MACOS_IDENTITY`, a Developer ID Application identity in the building Mac's keychain):
+  - `codesign` with the hardened runtime and a secure timestamp, then verified;
+  - with an App Store Connect API key (`SILO_NOTARY_KEY_FILE`, `SILO_NOTARY_KEY_ID`, `SILO_NOTARY_ISSUER`), submitted
+    through `notarytool` and waited for;
+  - a bare executable cannot have its ticket stapled, so Gatekeeper looks it up online the first time it runs.
+- **Windows** (`SILO_SIGN_WINDOWS_PFX`, with `SILO_SIGN_WINDOWS_PASSWORD_FILE`): Authenticode through `osslsigncode`,
+  SHA-256, timestamped (`SILO_SIGN_TIMESTAMP_URL`, DigiCert's unless set).
+- **Linux:** checked by its SHA-256, shown for every build.
+- **Without an identity,** a build stays unsigned and the build says why. `dist/signatures.json` records each build's
+  signing.
+
+**Where it shows**
+- **The API:** `GET /api/v1/cli` gives each build's `signed` and `notarised`.
+- **Account › Developer:** each build is marked *Signed*, *Signed and notarised* or *Not signed yet*. The macOS
+  quarantine advice appears only while a Mac build is not notarised. The CLI guide says the same.
+
+**Needed from the company (Tommy's):**
+- an Apple Developer Program membership for Silo Technologies Ltd, with a Developer ID Application certificate and an
+  App Store Connect API key;
+- a Windows code-signing certificate (OV or EV), or a signing service.
+
+Until then the builds stay unsigned, with their SHA-256 shown, and nobody outside Silo is pointed at them.
+
+**Tests** (`tests/services/cliBuild.test.ts`, with stand-ins for the signing tools that record what they were asked)
+- **macOS:** signed with the hardened runtime and a timestamp, verified, notarised and waited for, the archive
+  removed; signed only without a key; nothing without an identity.
+- **Windows:** Authenticode with the certificate, password, SHA-256 and timestamp, the signed file in the build's
+  place.
+- **A real build:** of three platforms, signing what it could, recorded, and the gateway's list of builds showing it.
+- **Web:** the download page shows each build's signing.
+
 ## 5. The brief (Tommy, 23 December 2026)
 
 "Admin can grant developer permissions to users. Every single feature must be accessible via API."
