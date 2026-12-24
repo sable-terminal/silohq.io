@@ -18,6 +18,8 @@ import {
 import { checkBodyType, checkCrossSite, checkWebSocketOrigin } from '../../src/middleware/crossSite.middleware.ts';
 import { createLiveSubscriber, type Timers } from '../../src/services/gateway/liveSubscriber.service.ts';
 import { publicError } from '../../src/middleware/errors.middleware.ts';
+import { showRefusedWindow, showWindow } from '../../src/middleware/rateLimit.middleware.ts';
+import { deprecationHeaders } from '../../src/controllers/gateway/edge.controller.ts';
 import type { Capability } from '../../src/config/cell.config.ts';
 import type { EdgeContext } from '../../src/contracts/gateway/publicRoute.contract.ts';
 import type { ServiceClient } from '../../src/infra/serviceClient.infra.ts';
@@ -105,6 +107,53 @@ describe('public errors', () => {
     assert.equal(body.error.details, undefined);
     assert.doesNotMatch(body.error.message, /auth/);
     assert.equal(publicError(new Error('driver said: secret row')).body.error.message.includes('secret'), false);
+  });
+});
+
+describe('what each answer says about limits and deprecation (ENG-724)', () => {
+  const fakeResponse = () => {
+    const headers: Record<string, string> = {};
+    return { headers, res: { locals: {}, headersSent: false, setHeader: (k: string, v: string) => { headers[k] = v; } } as never };
+  };
+
+  test('the tightest window is shown: the fewest left, and of two alike the one that holds the caller back longer', () => {
+    const { headers, res } = fakeResponse();
+    showWindow(res, { limit: 600, remaining: 590, resetSeconds: 30, windowSeconds: 60 });
+    assert.deepEqual(headers, { 'ratelimit-limit': '600', 'ratelimit-remaining': '590', 'ratelimit-reset': '30', 'ratelimit-policy': '600;w=60' });
+    showWindow(res, { limit: 40, remaining: 12, resetSeconds: 50, windowSeconds: 60 });
+    assert.equal(headers['ratelimit-limit'], '40');
+    showWindow(res, { limit: 1000, remaining: 900, resetSeconds: 5, windowSeconds: 60 });
+    assert.equal(headers['ratelimit-limit'], '40', 'a looser window does not replace it');
+    showWindow(res, { limit: 30, remaining: 12, resetSeconds: 10, windowSeconds: 60 });
+    assert.equal(headers['ratelimit-reset'], '50', 'as few left, but ending sooner');
+    showWindow(res, { limit: 30, remaining: 12, resetSeconds: 55, windowSeconds: 60 });
+    assert.equal(headers['ratelimit-reset'], '55');
+    showWindow(res, undefined);
+    assert.equal(headers['ratelimit-remaining'], '12');
+  });
+
+  test('a refusal shows the window that refused, at 0', () => {
+    const { headers, res } = fakeResponse();
+    showRefusedWindow(res, new AppError('rate_limited', 'too many', { code: 'gateway.rate_limited.edge_session', retryAfterSeconds: 17, details: { limit: 40, windowSeconds: 60 } }));
+    assert.deepEqual(headers, { 'ratelimit-limit': '40', 'ratelimit-remaining': '0', 'ratelimit-reset': '17', 'ratelimit-policy': '40;w=60' });
+    const other = fakeResponse();
+    showRefusedWindow(other.res, new AppError('forbidden', 'no', { code: 'gateway.not_permitted' }));
+    assert.deepEqual(other.headers, {});
+  });
+
+  test('a deprecated route answers with Deprecation and Sunset', () => {
+    const own = PUBLIC_ROUTES.find((r) => r.ownRecords && r.method === 'GET' && !r.browserOnly)!;
+    const route = definePublicRoute({
+      name: 'unitDeprecated', method: 'GET', path: '/unit/deprecated', session: 'complete', response: z.object({ ok: z.boolean() }),
+      ownRecords: true, forwards: own.forwards, call: () => ({}), reply: () => ({ ok: true }),
+      deprecated: { since: '2027-03-01', sunset: '2028-03-01' },
+    } as never);
+    const { headers, res } = fakeResponse();
+    let passed = false;
+    deprecationHeaders(route)({} as never, res, () => { passed = true; });
+    assert.ok(passed);
+    assert.equal(headers['deprecation'], `@${Date.parse('2027-03-01T00:00:00Z') / 1000}`);
+    assert.equal(headers['sunset'], 'Wed, 01 Mar 2028 00:00:00 GMT');
   });
 });
 

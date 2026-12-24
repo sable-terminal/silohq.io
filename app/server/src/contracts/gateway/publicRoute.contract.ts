@@ -136,7 +136,24 @@ interface RouteBase<S extends SessionRequirement, P extends ObjectSchema, Q exte
    * are browser-only already. tests/architecture/developerScopes.test.ts lists every one.
    */
   browserOnly?: true;
+  /**
+   * Version 1 only grows (Developer Mode, ENG-724; docs/siloDeveloperMode.doc.md 2.5): a route due to go is marked, with
+   * the day it was marked and its sunset at least twelve months later, and the route that replaces it, if one does. Its
+   * responses carry Deprecation (RFC 9745) and Sunset (RFC 8594), the specification marks it deprecated, and it may leave
+   * v1 once its sunset has passed (tests/architecture/apiSpecification.test.ts).
+   */
+  deprecated?: RouteDeprecation;
 }
+
+/** A deprecated route's dates, each YYYY-MM-DD, and the name of the route that replaces it. */
+export interface RouteDeprecation {
+  since: string;
+  sunset: string;
+  successor?: string;
+}
+
+/** The least time a deprecated route is still served: twelve months. */
+export const DEPRECATION_DAYS = 365;
 
 /** A provider's webhook: the raw body and one signature header, forwarded as they came. */
 export interface WebhookIntake {
@@ -196,6 +213,8 @@ export interface PublicRoute {
   readonly writes: boolean;
   /** Never reached through a developer credential (ENG-722): set, or the route takes no complete session. */
   readonly browserOnly: boolean;
+  /** Due to go (ENG-724): when it was marked, its sunset, and the route that replaces it. */
+  readonly deprecated: RouteDeprecation | undefined;
   readonly forwards: AnyContract | undefined;
   readonly call: ((input: PublicInput<any, any, any>, ctx: EdgeContext) => unknown) | undefined;
   readonly reply: ((output: any, ctx: EdgeContext) => unknown) | undefined;
@@ -313,6 +332,13 @@ export function definePublicRoute(
   if (definition.browserOnly === true && definition.session !== 'complete') {
     throw new TypeError(`${where}: only a route for a complete session says it is browser-only; the others are already`);
   }
+  if (definition.deprecated !== undefined) {
+    const { since, sunset, successor } = definition.deprecated;
+    const day = (text: string): number => (/^\d{4}-\d{2}-\d{2}$/.test(text) ? Date.parse(`${text}T00:00:00Z`) : Number.NaN);
+    if (Number.isNaN(day(since)) || Number.isNaN(day(sunset))) throw new TypeError(`${where}: a deprecation's since and sunset are YYYY-MM-DD`);
+    if (day(sunset) - day(since) < DEPRECATION_DAYS * 86_400_000) throw new TypeError(`${where}: a deprecated route is served for at least twelve months`);
+    if (successor !== undefined && (!NAME.test(successor) || successor === definition.name)) throw new TypeError(`${where}: the successor is another route's name`);
+  }
   const response = definition.response;
   const status = definition.status ?? (response instanceof z.ZodUndefined ? 204 : 200);
   if ((status === 204) !== (response instanceof z.ZodUndefined)) {
@@ -338,6 +364,7 @@ export function definePublicRoute(
     apiClient: definition.apiClient === true,
     writes: forwarding && definition.forwards.context === 'organisation' && definition.method !== 'GET' && definition.reads !== true,
     browserOnly: definition.browserOnly === true || definition.session !== 'complete',
+    deprecated: definition.deprecated === undefined ? undefined : { ...definition.deprecated },
     forwards: forwarding ? definition.forwards : undefined,
     call: forwarding ? definition.call as PublicRoute['call'] : undefined,
     reply: forwarding ? definition.reply as PublicRoute['reply'] : undefined,

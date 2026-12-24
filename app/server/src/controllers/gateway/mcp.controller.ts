@@ -18,7 +18,8 @@ import { randomUUID } from 'node:crypto';
 import type { EdgeContext, EdgePrincipal, EdgeSession, PublicRoute } from '../../contracts/gateway/publicRoute.contract.ts';
 import { jsonBody } from '../../middleware/body.middleware.ts';
 import { apiClientOnly, jsonOnly, sameSiteOrClient } from '../../middleware/crossSite.middleware.ts';
-import { limitPerAddress } from '../../middleware/rateLimit.middleware.ts';
+import { limitPerAddress, limitSession } from '../../middleware/rateLimit.middleware.ts';
+import { TYPESCRIPT_SDK_PATH } from '../../contracts/gateway/sideEndpoints.contract.ts';
 import { localsOf, requestLog } from '../../middleware/request.middleware.ts';
 import {
   bearerOf, browserOnlyRefusal, developerSessionOf, edgeSession, historyCode, requireDeveloperUse, scopeMissing,
@@ -125,8 +126,7 @@ function mcp(deps: EdgeDeps): RequestHandler {
         if (isAppError(error) && error.category === 'unauthenticated') res.setHeader('www-authenticate', mcpChallenge(deps.publicOrigin));
         throw error;
       });
-    await deps.limiter.perSession(who.sessionId);
-    await deps.limiter.perOrganisation(who.organisationId);
+    await limitSession(deps.limiter, res, who.sessionId, who.organisationId);
     let caller: RouteCall;
     if (who.kind === 'api_client') {
       const principal = await resolveEdgePrincipal(deps.services, token, { correlationId: locals.correlationId });
@@ -172,7 +172,7 @@ export function mountMcp(app: Express, deps: EdgeDeps): void {
       res.status(405).json({ jsonrpc: '2.0', id: null, error: { code: -32000, message: 'POST one JSON-RPC message: Silo\'s MCP server is stateless and sends no event stream' } });
     });
   }
-  app.get('/api/v1/developer/typescript-sdk',
+  app.get(TYPESCRIPT_SDK_PATH,
     requestLog(deps.logger, { id: 'typescriptSdk', method: 'GET', event: 'gateway.request', message: 'request' }),
     sameSiteOrClient(deps.publicOrigin), limitPerAddress(limiter, config.http.trustProxyHops),
     edgeSession('complete', services, limiter, { principals: true }), sdk(deps));

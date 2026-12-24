@@ -29,6 +29,8 @@ export interface RequestLocals {
   input: { params: any; query: any; body: any };
   /** Public listeners: the client's address and user agent. */
   client?: EdgeClient;
+  /** The public API: the tightest rate limit window the request counted against, shown in RateLimit-* headers. */
+  rateWindow?: { limit: number; remaining: number; resetSeconds: number; windowSeconds: number };
   /** Public listeners: the session token from the cookie, if it has the shape of one. */
   token?: string;
   /** The public API: the person's session, on a route that needs one. */

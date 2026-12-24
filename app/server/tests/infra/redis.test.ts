@@ -272,6 +272,14 @@ describe('sets, sorted sets and counters', () => {
     assert.equal(await data.increment(quotaKeys, quota, -1024), 3072);
     assert.equal(await data.readCounter(quotaKeys, quota), 3072);
   });
+
+  test('a fixed window\'s count comes with the seconds it has left (ENG-724)', async () => {
+    const key = Window.key(uuidv7(), { name: 'w' });
+    assert.deepEqual(await data.incrementWithTtl(Window, key, 1, { ttlSeconds: 300 }), { value: 1, ttlSeconds: 300 });
+    const second = await data.incrementWithTtl(Window, key, 1, { ttlSeconds: 30 });
+    assert.equal(second.value, 2);
+    assert.ok(second.ttlSeconds > 250 && second.ttlSeconds <= 300, 'the window the first increment set');
+  });
 });
 
 describe('locks', () => {

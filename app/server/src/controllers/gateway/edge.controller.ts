@@ -11,7 +11,9 @@
 // 7. the forward to the internal contract, context from the session alone;
 // 8. the reply, validated against the route's response schema, with the cookie set when
 //    a session was established and cleared when one ended or was found invalid.
-// Responses are never cached (Cache-Control: no-store; spec 30.7) and never framed.
+// Responses are never cached (Cache-Control: no-store; spec 30.7) and never framed. Each carries the tightest rate
+// limit window the request counted against (RateLimit-* headers), and a deprecated route's its Deprecation and Sunset
+// (ENG-724).
 //
 // A webhook route (a provider's server, never a browser) skips steps 2 and 4 and the
 // JSON rule of step 5: a request carrying browser fetch metadata is refused, the body is
@@ -31,7 +33,7 @@ import { jsonBody, signedBody } from '../../middleware/body.middleware.ts';
 import { clearedSessionCookie, sessionCookie } from '../../middleware/cookies.middleware.ts';
 import { apiClientOnly, jsonOnly, notBrowser, refusePreflight, sameSiteOrClient } from '../../middleware/crossSite.middleware.ts';
 import { errorHandler, notFound } from '../../middleware/errors.middleware.ts';
-import { limitPerAddress, type EdgeLimiter } from '../../middleware/rateLimit.middleware.ts';
+import { limitPerAddress, showRefusedWindow, type EdgeLimiter } from '../../middleware/rateLimit.middleware.ts';
 import { correlation, createApp, localsOf, requestLog } from '../../middleware/request.middleware.ts';
 import { securityHeaders } from '../../middleware/securityHeaders.middleware.ts';
 import { edgeSession } from '../../middleware/session.middleware.ts';
@@ -44,6 +46,7 @@ import { mountEmailHooks } from './emailHooks.controller.ts';
 import { mountFederation } from './federation.controller.ts';
 import { mountMcp } from './mcp.controller.ts';
 import { mountOAuth } from './oauth.controller.ts';
+import { mountReference } from './reference.controller.ts';
 
 export interface EdgeDeps {
   config: Config;
@@ -109,6 +112,22 @@ function webClient(client: WebClient): RequestHandler {
   };
 }
 
+const httpDate = (day: string): string => new Date(`${day}T00:00:00Z`).toUTCString();
+
+/**
+ * A deprecated route's answer, refusals included, says so (ENG-724): Deprecation (RFC 9745, the day it was marked, as a
+ * structured date) and Sunset (RFC 8594, when it goes).
+ */
+export function deprecationHeaders(route: PublicRoute): RequestHandler {
+  const { since, sunset } = route.deprecated!;
+  const marked = `@${Math.floor(Date.parse(`${since}T00:00:00Z`) / 1000)}`;
+  return (_req, res, next) => {
+    res.setHeader('deprecation', marked);
+    res.setHeader('sunset', httpDate(sunset));
+    next();
+  };
+}
+
 /** Step 7 and 8: the forward to the internal contract, context from the session alone, and the reply. */
 function forward(route: PublicRoute, services: ServiceClient, leftOut: ReadonlyMap<string, string>): RequestHandler {
   return async (req, res) => {
@@ -149,6 +168,8 @@ export function createEdgeApp(deps: EdgeDeps): Express {
   mountOAuth(app, deps);
   // D425: the ontology for AI agents (MCP) and the typed SDK (mcp.controller).
   mountMcp(app, deps);
+  // The OpenAPI document and the error code reference (reference.controller, ENG-724).
+  mountReference(app, deps);
 
   for (const route of deps.routes) {
     const contractLimit = route.forwards?.maxBodyBytes ?? config.http.maxBodyBytes;
@@ -157,6 +178,7 @@ export function createEdgeApp(deps: EdgeDeps): Express {
     const method = route.method.toLowerCase() as 'get' | 'post' | 'put' | 'patch' | 'delete';
     app[method](route.path,
       requestLog(logger, { id: route.id, method: route.method, event: 'gateway.request', message: 'request' }),
+      ...(route.deprecated === undefined ? [] : [deprecationHeaders(route)]),
       webhook !== undefined ? notBrowser() : route.apiClient ? apiClientOnly() : sameSiteOrClient(deps.publicOrigin),
       limitPerAddress(limiter, config.http.trustProxyHops),
       // An API client reaches only a complete session's route whose decision the policy service makes (spec 60.5, 60.6).
@@ -177,6 +199,8 @@ export function createEdgeApp(deps: EdgeDeps): Express {
     logger, audience: 'public', event: 'gateway.failed', message: 'request failed',
     // A cookie that names no live session is cleared, so the browser stops sending it.
     beforeReply: (error, req, res) => {
+      // A refusal for too many requests shows the window that refused, at 0 (rateLimit.middleware).
+      if (isAppError(error)) showRefusedWindow(res, error);
       const invalid = isAppError(error) && (error.code === 'auth.session_invalid' || error.code === 'gateway.session_required');
       if (invalid && req.headers.cookie !== undefined) res.append('set-cookie', clearedSessionCookie());
     },

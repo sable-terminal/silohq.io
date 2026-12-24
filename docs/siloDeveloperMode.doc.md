@@ -130,7 +130,8 @@ made, not an accident. A credential that calls one is told `developer.browser_on
 
 ### 2.5 The versioned API
 
-- **Path:** `/api/v1/<route path>` serves the same routes as `/api/<route path>`. The web client keeps `/api`.
+- **Path:** every public route is already at `/api/v1/<route path>` (`API_PREFIX`), and the web client calls the same
+  paths, so code and Silo's own pages use one API.
 - **Version 1 only grows.**
   - New routes, optional inputs and new response fields are additive.
   - Removing or changing anything is a new major version, served beside v1 for at least twelve months.
@@ -512,6 +513,88 @@ Each stage is logged in Jira before work starts, built with its web pages and te
   - the device page;
   - sign-in and back;
   - an unknown tool explained.
+
+### DM3, 24 December 2026 (ENG-724)
+
+**What a person sees**
+- **Account › Developer › Reference** links the two documents below, with a button to copy the specification's address
+  for an API tool or a client generator.
+- **`GET /api/v1/openapi.json`:** the OpenAPI 3.1 specification of everything a developer may call. It needs no session,
+  is readable from any origin, is cached for five minutes, and is sent compressed (brotli or gzip) with an ETag.
+- **`GET /api/v1/error-codes.json`:** every code Silo answers with, the categories it is raised under, and each
+  category's HTTP status.
+- **On every API answer:** `RateLimit-Limit`, `RateLimit-Remaining`, `RateLimit-Reset` (seconds until the window ends)
+  and `RateLimit-Policy` (`<limit>;w=<seconds>`), the fields of the IETF draft (draft-ietf-httpapi-ratelimit-headers),
+  for the tightest window the request counted against: per address, per session, per organisation. A refusal answers
+  429 with `Retry-After`, now the seconds until the refusing window ends rather than a fixed minute, and the same fields
+  at 0.
+- **A deprecated route** answers with `Deprecation` (RFC 9745) and `Sunset` (RFC 8594). No route is deprecated yet.
+
+**How it works**
+- **The specification** (`services/gateway/openApi.service.ts`) is built from `PUBLIC_ROUTES`, once, on first asking:
+  - it lists each route that is not browser-only, and the two token exchanges (1,030 operations), and leaves out
+    browser-only routes and providers' webhooks;
+  - each operation has its own schemas, from zod's JSON Schema output: what a request may send, closed; what a
+    response holds, open, since responses may gain fields. A recursive schema's definitions sit under components;
+  - its scope, as `security` for OAuth 2.0 and bearer tokens and as `x-silo-scope`;
+  - what decides who may call it (`x-silo-access`: a permission, the person's own records, or the service's rule with
+    its reason);
+  - whether API clients may call it, whether it takes an `Idempotency-Key`, and whether it is refused while the
+    organisation's changes are paused;
+  - the codes the gateway may refuse it with (`x-silo-error-codes`, beside the document's
+    `x-silo-common-error-codes`);
+  - for a deprecated route, its dates and successor.
+
+  The OAuth endpoints and metadata, the MCP server, the TypeScript client and the two reference documents are added
+  in their own shapes (`contracts/gateway/sideEndpoints.contract.ts`). Device sign-in cannot be written as an OpenAPI
+  3.1 flow, so the OAuth scheme's description names its endpoint.
+- **Deprecation:** a route declares `deprecated: { since, sunset, successor? }`. `definePublicRoute` refuses a sunset
+  less than twelve months after `since`.
+- **Version 1 only grows:**
+  - `src/contracts/gateway/apiV1.snapshot.txt` holds the specification as one line per operation and per field: about
+    51,000 lines;
+  - `tests/architecture/apiSpecification.test.ts` fails while the snapshot is not current, and fails on any change
+    that would break a caller written against it:
+    - a route removed before its sunset;
+    - a changed success status or scope;
+    - a field removed or its type changed;
+    - a response field that may now be missing or null;
+    - an input that became required, stopped taking null or lost an allowed value;
+    - a new required input;
+  - `node src/scripts/apiSnapshot.script.ts` records additions and refuses a breaking change.
+    `--accept-breaking` records one (before v1 has callers outside Silo, or with a new major version beside it).
+- **The error code reference** (`src/scripts/errorCodes.script.ts` writes `contracts/gateway/errorCodes.generated.ts`,
+  2,485 codes) is found in the source with the shared source scanner (`utils/sourceScan.util.ts`):
+  - codes written out in an AppError, a subclass or a ContractViolation, with category and message;
+  - codes built from a value, as patterns (`oauth.<error>`);
+  - codes passed to a file's own helper or error class, with its prefix;
+  - codes kept in an object: a refusal or finding inside an answer, or a constant an error takes its code from.
+
+  Computed families (the rate limits) are listed in full. Categories are given where the source shows them, and left
+  empty for a code carried inside an answer or raised under a category chosen at run time.
+  `tests/architecture/errorCodes.test.ts` fails until the reference is current, and the specification's test fails
+  on a code it names that the reference lacks.
+- **Rate limit headers:** the limiter reads each window's count and time left together (`incrementWithTtl` in
+  redis-data) and the edge shows the tightest window: the fewest left, and of two alike the one ending later. The
+  OAuth, MCP and reference endpoints show theirs too.
+- **Library:** `@seriousme/openapi-schema-validator` 2.12.0 (development only) validates the document in the test.
+
+**Tests**
+- `tests/architecture/apiSpecification.test.ts` (8 tests):
+  - the document validates as OpenAPI 3.1 and every `$ref` resolves;
+  - every route that is not browser-only is listed with its scope, and none that is browser-only;
+  - idempotency keys, open responses and closed requests;
+  - every code the document names is in the reference;
+  - the snapshot is current and nothing breaks;
+  - breaking changes caught on a synthetic surface and on a field removed from a real route;
+  - deprecation's rules, and a route removed once its sunset has passed.
+- `tests/architecture/errorCodes.test.ts` (3 tests): current, found however raised, well formed.
+- `tests/services/gateway.test.ts`: the headers on 40 requests and on the 429; the documents served, cached
+  (304), compressed and listing the right routes.
+- `tests/services/gatewayUnits.test.ts`: the tightest window, the refused window, and `Deprecation` and `Sunset`.
+- `tests/infra/redis.test.ts`: a window's count with its time left.
+- Web, `tests/developer.test.ts`: the Reference section, both documents current, and a credential's answers carrying
+  the headers.
 
 ## 5. The brief (Tommy, 23 December 2026)
 

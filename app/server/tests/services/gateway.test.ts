@@ -468,13 +468,29 @@ describe('the public edge (spec 7.3)', () => {
     await signIn('rex@acme.example', browser(), 'a much longer passphrase 2026');
   });
 
-  test('rate limits per session and per client address', async () => {
+  test('rate limits per session and per client address, each answer saying where the caller stands (ENG-724)', async () => {
     const who = await signIn('root@acme.example');
-    for (let i = 0; i < 40; i++) assert.equal((await call(who, 'GET', '/session')).status, 200);
+    let left = Number.POSITIVE_INFINITY;
+    for (let i = 0; i < 40; i++) {
+      const reply = await call(who, 'GET', '/session');
+      assert.equal(reply.status, 200);
+      const remaining = Number(reply.headers.get('ratelimit-remaining'));
+      assert.ok(remaining < left, 'each request counts against the tightest window');
+      left = remaining;
+      assert.equal(reply.headers.get('ratelimit-limit'), '40');
+      assert.equal(reply.headers.get('ratelimit-policy'), '40;w=60');
+      const reset = Number(reply.headers.get('ratelimit-reset'));
+      assert.ok(reset >= 1 && reset <= 60);
+    }
+    assert.equal(left, 0);
     const limited = await call(who, 'GET', '/session');
     assert.equal(limited.status, 429);
     assert.equal(limited.body.error.code, 'gateway.rate_limited.edge_session');
-    assert.equal(limited.headers.get('retry-after'), '60');
+    const wait = Number(limited.headers.get('retry-after'));
+    assert.ok(wait >= 1 && wait <= 60, 'the seconds until the window that refused ends');
+    assert.equal(limited.headers.get('ratelimit-reset'), String(wait));
+    assert.equal(limited.headers.get('ratelimit-remaining'), '0');
+    assert.equal(limited.headers.get('ratelimit-limit'), '40');
 
     const visitor = browser();
     for (let i = 0; i < 5; i++) assert.equal((await call(visitor, 'GET', '/session', { base: edge2 })).status, 401);
@@ -482,6 +498,33 @@ describe('the public edge (spec 7.3)', () => {
     assert.equal(shed.status, 429);
     assert.equal(shed.body.error.code, 'gateway.rate_limited.edge_address');
     assert.equal((await call(browser(), 'GET', '/session', { base: edge2 })).status, 401, 'another address has its own window');
+  });
+
+  test('the OpenAPI document and the error code reference are served to anyone, compressed and cached (ENG-724)', async () => {
+    const plain = await fetch(`${main}/api/v1/openapi.json`, { headers: { 'accept-encoding': 'identity', 'x-forwarded-for': '198.51.200.77' } });
+    assert.equal(plain.status, 200);
+    assert.equal(plain.headers.get('access-control-allow-origin'), '*');
+    assert.equal(plain.headers.get('cache-control'), 'public, max-age=300');
+    assert.ok(plain.headers.get('ratelimit-limit') !== null, 'limited per address like every public request');
+    const document = await plain.json() as { openapi: string; servers: { url: string }[]; paths: Record<string, Record<string, { operationId: string }>> };
+    assert.equal(document.openapi, '3.1.0');
+    assert.equal(document.servers[0]!.url, ORIGIN);
+    const ids = Object.values(document.paths).flatMap((item) => Object.values(item).map((op) => op.operationId));
+    assert.ok(ids.includes('createInvitation') && ids.includes('oauthToken'));
+    assert.ok(!ids.includes('createDeveloperCredential'), 'a browser-only route is not listed');
+    const etag = plain.headers.get('etag')!;
+    const again = await fetch(`${main}/api/v1/openapi.json`, { headers: { 'if-none-match': etag, 'x-forwarded-for': '198.51.200.77' } });
+    assert.equal(again.status, 304);
+    const brotli = await fetch(`${main}/api/v1/openapi.json`, { headers: { 'accept-encoding': 'br', 'x-forwarded-for': '198.51.200.77' } });
+    assert.equal(brotli.headers.get('content-encoding'), 'br');
+    assert.ok(Number(brotli.headers.get('content-length')) < Number(plain.headers.get('content-length')) / 5);
+    assert.equal((await brotli.json() as { openapi: string }).openapi, '3.1.0', 'fetch decodes it');
+
+    const codes = await fetch(`${main}/api/v1/error-codes.json`, { headers: { 'x-forwarded-for': '198.51.200.77' } });
+    assert.equal(codes.status, 200);
+    const reference = await codes.json() as { categories: Record<string, number>; codes: { code: string; categories: string[] }[] };
+    assert.equal(reference.categories['forbidden'], 403);
+    assert.deepEqual(reference.codes.find((c) => c.code === 'developer.scope_missing')?.categories, ['forbidden']);
   });
 
   test('a failure inside the cell reaches the browser without its insides', async () => {

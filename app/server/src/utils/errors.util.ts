@@ -91,6 +91,9 @@ export class AppError extends Error {
   }
 }
 
+/** The HTTP status an error of a category answers with. */
+export const httpStatusFor = (category: ErrorCategory): number => HTTP_STATUS[category];
+
 export function isAppError(error: unknown): error is AppError {
   return error instanceof AppError;
 }

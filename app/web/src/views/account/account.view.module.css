@@ -73,3 +73,7 @@
 /* The consent page's list of what a tool may do (ENG-723): one checkbox a line, its area's contents under it. */
 .scopeList { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
 .more { align-self: flex-start; }
+.references { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 12px; }
+.references li { display: grid; grid-template-columns: 14rem minmax(0, 1fr) 2rem; align-items: baseline; gap: 4px 16px; }
+.references li span { color: var(--text-muted); font-size: var(--text-sm); }
+@media (max-width: 720px) { .references li { grid-template-columns: minmax(0, 1fr) 2rem; } .references li span { grid-column: 1 / -1; grid-row: 2; } }

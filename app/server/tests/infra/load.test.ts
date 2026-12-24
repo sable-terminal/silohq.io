@@ -95,7 +95,9 @@ describe('request quotas (spec 12.4: one tenant cannot consume a cell)', () => {
       await limiter.perSession(session);
       await limiter.perOrganisation(organisation);
     }
-    await assert.rejects(limiter.perOrganisation(organisation), (e: unknown) => isAppError(e) && e.category === 'rate_limited' && e.retryAfterSeconds === 60);
+    // The wait is the seconds until the refusing window ends (ENG-724): at most the window.
+    await assert.rejects(limiter.perOrganisation(organisation), (e: unknown) => isAppError(e) && e.category === 'rate_limited'
+      && e.retryAfterSeconds !== undefined && e.retryAfterSeconds >= 1 && e.retryAfterSeconds <= 60);
     await limiter.perOrganisation(uuidv7());
   });
 });

@@ -47,3 +47,20 @@ export function routeScope(route: Pick<PublicRoute, 'forwards' | 'writes'>): Dev
   if (area === undefined) return undefined;
   return `${area}:${route.writes ? 'write' : 'read'}`;
 }
+
+/** Each area as people read it: the same words as the Developer page's (app/web views/account/developer.view.tsx). */
+export const DEVELOPER_AREA_LABELS: Readonly<Record<DeveloperArea, { label: string; what: string }>> = {
+  model: { label: 'Organisational model', what: 'object types, links, matching and lineage' },
+  query: { label: 'Query and Ask', what: 'questions, plans and their answers' },
+  actions: { label: 'Actions', what: 'proposing, approving and undoing changes' },
+  connections: { label: 'Connections', what: 'connected systems, connectors and discovery' },
+  data_silo: { label: 'Data Silo', what: 'databases, SQL, loads and exports' },
+  siloes: { label: 'Siloes', what: 'captured and imported data' },
+  files: { label: 'Files', what: 'files and their exports' },
+  apps: { label: 'Apps and workflows', what: 'apps, workflows, canvases and Crons' },
+  workspace: { label: 'Workspace', what: 'skills, work, notebooks, pipelines, reports, background jobs and notifications' },
+  simulations: { label: 'Simulations', what: 'scenarios and their runs' },
+  fde: { label: 'AI FDE', what: 'engagements and their work' },
+  admin: { label: 'Organisation', what: 'people, roles, scopes, governance and audit' },
+  billing: { label: 'Billing and usage', what: 'plan, tokens and usage' },
+};

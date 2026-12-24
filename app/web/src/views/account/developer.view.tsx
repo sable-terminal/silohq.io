@@ -355,6 +355,26 @@ function SignedInTools() {
 }
 
 /** /account/developer/: the person's own developer credentials, applications and signed-in tools. */
+/** Where the API is described: the OpenAPI document generated from Silo's own routes, and every error code (ENG-724). */
+function Reference() {
+  const origin = typeof window === 'undefined' ? '' : window.location.origin;
+  return (
+    <Section title="Reference" description="What you can call, generated from the routes Silo itself serves, so it is always current.">
+      <ul className={styles.references}>
+        <li>
+          <a href="/api/v1/openapi.json" className={styles.mono}>/api/v1/openapi.json</a>
+          <span>The OpenAPI 3.1 specification: every route a credential can call, with its scope, inputs and outputs. Generate a client from it, or load it into an API tool.</span>
+          <CopyButton value={`${origin}/api/v1/openapi.json`} label="Copy its address" />
+        </li>
+        <li>
+          <a href="/api/v1/error-codes.json" className={styles.mono}>/api/v1/error-codes.json</a>
+          <span>Every code Silo answers with, and the HTTP status each kind of error has. Each answer also says how many requests you have left (RateLimit headers).</span>
+        </li>
+      </ul>
+    </Section>
+  );
+}
+
 export function DeveloperCredentials() {
   const say = useToast();
   const credentials = useQuery('listDeveloperCredentials', { query: {} });
@@ -402,6 +422,7 @@ export function DeveloperCredentials() {
       </Section>
       <Applications />
       <SignedInTools />
+      <Reference />
       {making ? <MakeCredential onClose={() => setMaking(false)} onMade={(credential, secret) => {
         setMaking(false);
         setShown({ credential, secret });

@@ -118,6 +118,8 @@ describe('Developer Mode in a browser (ENG-722)', { skip }, () => {
     // The person's own background jobs, as them.
     const jobs = await fetch(`${origin}/api/v1/background-jobs`, { headers: { authorization: `Bearer ${issued.token}` } });
     assert.equal(jobs.status, 200, await jobs.text());
+    assert.ok(Number(jobs.headers.get('ratelimit-remaining')) > 0, 'each answer says how many requests are left (ENG-724)');
+    assert.match(jobs.headers.get('ratelimit-policy') ?? '', /^\d+;w=60$/);
     const write = await fetch(`${origin}/api/v1/developer/credentials`, {
       method: 'POST', headers: { authorization: `Bearer ${issued.token}`, 'content-type': 'application/json' },
       body: JSON.stringify({ name: 'x', scopes: ['model:read'], expiresAt: new Date(Date.now() + 86_400_000).toISOString() }),
@@ -127,6 +129,23 @@ describe('Developer Mode in a browser (ENG-722)', { skip }, () => {
     await dev.reload();
     await dev.getByRole('table', { name: 'Your credentials' }).getByRole('row').filter({ hasText: 'Nightly export' }).filter({ hasNotText: 'Never' }).waitFor();
     await shot(dev, 'developer-list');
+    assert.deepEqual(problems, []);
+  });
+
+  test('the page points to the API\'s specification and error codes, and both are current (ENG-724)', async () => {
+    const reference = dev.locator('section').filter({ has: dev.getByRole('heading', { name: 'Reference' }) });
+    await reference.scrollIntoViewIfNeeded();
+    const spec = reference.getByRole('link', { name: '/api/v1/openapi.json' });
+    assert.equal(await spec.getAttribute('href'), '/api/v1/openapi.json');
+    await shot(dev, 'developer-reference');
+    const document = await dev.evaluate(async () => (await (await fetch('/api/v1/openapi.json')).json()) as {
+      openapi: string; paths: Record<string, Record<string, { operationId: string; 'x-silo-scope': string | null }>>;
+    });
+    assert.equal(document.openapi, '3.1.0');
+    const jobs = document.paths['/api/v1/background-jobs']?.['get'];
+    assert.equal(jobs?.['x-silo-scope'], 'workspace:read', 'the route the credential called, with its scope');
+    const codes = await dev.evaluate(async () => (await (await fetch('/api/v1/error-codes.json')).json()) as { codes: { code: string }[] });
+    assert.ok(codes.codes.some((c) => c.code === 'developer.browser_only'));
     assert.deepEqual(problems, []);
   });
 

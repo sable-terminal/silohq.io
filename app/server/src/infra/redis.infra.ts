@@ -606,6 +606,21 @@ return value`, { keys: [key], arguments: [String(by), String(ttl), keyspace.ttlM
     return Number(reply);
   }
 
+  /** As increment, with the seconds the key has left: a fixed window's count and when it ends. */
+  async incrementWithTtl<P extends string>(
+    keyspace: Keyspace<P, 'counter'>, key: RedisKey<P>, by = 1, options: { ttlSeconds?: number } = {},
+  ): Promise<{ value: number; ttlSeconds: number }> {
+    this.own(keyspace, 'counter');
+    if (!Number.isSafeInteger(by)) throw new TypeError('a counter moves by a whole number');
+    const ttl = ttlFor(keyspace, options.ttlSeconds);
+    const reply = await this.run(keyspace, () => this.client.eval(`${TTL_SCRIPT}
+local value = redis.call('INCRBY', KEYS[1], ARGV[1])
+ttl(KEYS[1], ARGV[2], ARGV[3])
+return { value, redis.call('TTL', KEYS[1]) }`, { keys: [key], arguments: [String(by), String(ttl), keyspace.ttlMode] })) as unknown[];
+    const left = Number(reply[1]);
+    return { value: Number(reply[0]), ttlSeconds: left > 0 ? left : ttl };
+  }
+
   async readCounter<P extends string>(keyspace: Keyspace<P, 'counter'>, key: RedisKey<P>): Promise<number> {
     this.own(keyspace, 'counter');
     const raw = await this.run(keyspace, () => this.client.get(key));

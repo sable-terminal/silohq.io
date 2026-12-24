@@ -10,8 +10,13 @@
 // The directory's login listener runs on the global tier with no redis-data: a fixed
 // window per address held in its process (AddressRateLimit), behind the global load
 // balancer's own limit.
+//
+// The public API shows the caller where it stands (Developer Mode, ENG-724): every response carries the tightest window
+// the request counted against, in the IETF draft's fields (draft-ietf-httpapi-ratelimit-headers): RateLimit-Limit,
+// RateLimit-Remaining, RateLimit-Reset (seconds until the window ends) and RateLimit-Policy (`<limit>;w=<seconds>`). A
+// refusal answers 429 with Retry-After, the seconds until the window that refused ends, and the same fields at 0.
 
-import type { RequestHandler } from 'express';
+import type { RequestHandler, Response } from 'express';
 import type { AdminPortalConfig } from '../config/adminPortal.config.ts';
 import type { GatewayConfig } from '../config/gateway.config.ts';
 import { rateLimitKeys } from '../infra/keyspaces.infra.ts';
@@ -21,11 +26,21 @@ import { AppError, refuse } from '../utils/errors.util.ts';
 import { edgeClientOf } from './clientAddress.middleware.ts';
 import { localsOf } from './request.middleware.ts';
 
+/** Where a caller stands in one fixed window. */
+export interface RateWindow {
+  limit: number;
+  remaining: number;
+  /** Seconds until the window ends. */
+  resetSeconds: number;
+  windowSeconds: number;
+}
+
 export interface RequestLimiter {
-  perAddress(address: string | undefined): Promise<void>;
-  perSession(sessionKey: string): Promise<void>;
+  /** Each returns the window counted, or undefined when nothing was counted; over the limit, each throws rate_limited. */
+  perAddress(address: string | undefined): Promise<RateWindow | undefined>;
+  perSession(sessionKey: string): Promise<RateWindow>;
   /** Every session and API client of one organisation together (12.4); the staff console has none. */
-  perOrganisation(organisationId: string): Promise<void>;
+  perOrganisation(organisationId: string): Promise<RateWindow | undefined>;
 }
 
 export type EdgeLimiter = RequestLimiter;
@@ -40,22 +55,25 @@ interface WindowLimits {
 
 function createLimiter(data: RedisStore, identifierKey: Buffer, limits: WindowLimits,
   names: { code: string; address: string; session: string }): RequestLimiter {
-  const count = async (name: string, subject: string, max: number): Promise<void> => {
-    const used = await data.increment(rateLimitKeys, rateLimitKeys.key({ subject, limit: name }), 1, { ttlSeconds: limits.windowSeconds });
+  const count = async (name: string, subject: string, max: number): Promise<RateWindow> => {
+    const { value: used, ttlSeconds } = await data.incrementWithTtl(rateLimitKeys, rateLimitKeys.key({ subject, limit: name }), 1,
+      { ttlSeconds: limits.windowSeconds });
+    const resetSeconds = Math.min(Math.max(1, ttlSeconds), limits.windowSeconds);
     if (used > max) {
       throw new AppError('rate_limited', 'too many requests; wait and try again', {
-        code: `${names.code}.rate_limited.${name}`, retryAfterSeconds: limits.windowSeconds, details: { limit: max },
+        code: `${names.code}.rate_limited.${name}`, retryAfterSeconds: resetSeconds, details: { limit: max, windowSeconds: limits.windowSeconds },
       });
     }
+    return { limit: max, remaining: max - used, resetSeconds, windowSeconds: limits.windowSeconds };
   };
   return {
     async perAddress(address) {
-      if (address === undefined) return;
-      await count(names.address, keyedHash(identifierKey, 'client_address', address).toString('hex'), limits.perAddress);
+      if (address === undefined) return undefined;
+      return count(names.address, keyedHash(identifierKey, 'client_address', address).toString('hex'), limits.perAddress);
     },
     perSession: (sessionKey) => count(names.session, sessionKey, limits.perSession),
     async perOrganisation(organisationId) {
-      if (limits.perOrganisation !== undefined) await count(`${names.session}_organisation`, organisationId, limits.perOrganisation);
+      return limits.perOrganisation === undefined ? undefined : count(`${names.session}_organisation`, organisationId, limits.perOrganisation);
     },
   };
 }
@@ -66,12 +84,44 @@ export const createEdgeLimiter = (data: RedisStore, identifierKey: Buffer, limit
 export const createStaffLimiter = (data: RedisStore, identifierKey: Buffer, limits: AdminPortalConfig['rateLimits']): StaffLimiter =>
   createLimiter(data, identifierKey, limits, { code: 'admin_portal', address: 'staff_address', session: 'staff_session' });
 
+const setWindowHeaders = (res: Response, window: RateWindow): void => {
+  if (res.headersSent) return;
+  res.setHeader('ratelimit-limit', String(window.limit));
+  res.setHeader('ratelimit-remaining', String(Math.max(0, window.remaining)));
+  res.setHeader('ratelimit-reset', String(window.resetSeconds));
+  res.setHeader('ratelimit-policy', `${window.limit};w=${window.windowSeconds}`);
+};
+
+/** Shows the window in the RateLimit-* headers when it is the tightest the request has counted against: the fewest left, and of two alike the one ending later. */
+export function showWindow(res: Response, window: RateWindow | undefined): void {
+  if (window === undefined) return;
+  const locals = localsOf(res);
+  const shown = locals.rateWindow;
+  if (shown !== undefined && (shown.remaining < window.remaining || (shown.remaining === window.remaining && shown.resetSeconds >= window.resetSeconds))) return;
+  locals.rateWindow = window;
+  setWindowHeaders(res, window);
+}
+
+/** A rate limit refusal's window, at 0, for the 429's headers: the edge's error handler shows it. */
+export function showRefusedWindow(res: Response, error: AppError): void {
+  const limit = error.details['limit'];
+  const windowSeconds = error.details['windowSeconds'];
+  if (error.category !== 'rate_limited' || typeof limit !== 'number' || typeof windowSeconds !== 'number') return;
+  setWindowHeaders(res, { limit, remaining: 0, resetSeconds: error.retryAfterSeconds ?? windowSeconds, windowSeconds });
+}
+
+/** The limits per session and per organisation, each window shown. */
+export async function limitSession(limiter: RequestLimiter, res: Response, sessionKey: string, organisationId: string): Promise<void> {
+  showWindow(res, await limiter.perSession(sessionKey));
+  showWindow(res, await limiter.perOrganisation(organisationId));
+}
+
 /** The limit per client address; the client is kept for the steps after. */
 export function limitPerAddress(limiter: RequestLimiter, trustProxyHops: number): RequestHandler {
   return async (req, res, next) => {
     const client = edgeClientOf(req, trustProxyHops);
     localsOf(res).client = client;
-    await limiter.perAddress(client.address);
+    showWindow(res, await limiter.perAddress(client.address));
     next();
   };
 }

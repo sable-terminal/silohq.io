@@ -18,6 +18,7 @@ import express, { type Express, type Request, type RequestHandler, type Response
 import { DEVELOPER_SCOPES } from '../../contracts/auth/developerCredential.contract.ts';
 import { issueOAuthToken, registerOAuthClient, revokeOAuthToken, startDeviceAuthorisation } from '../../contracts/auth/developerOAuth.contract.ts';
 import { clientOf } from '../../contracts/gateway/sessions.contract.ts';
+import { MCP_PATH, OAUTH_PATHS } from '../../contracts/gateway/sideEndpoints.contract.ts';
 import { jsonBody } from '../../middleware/body.middleware.ts';
 import { apiClientOnly } from '../../middleware/crossSite.middleware.ts';
 import { limitPerAddress } from '../../middleware/rateLimit.middleware.ts';
@@ -25,17 +26,8 @@ import { localsOf, requestLog } from '../../middleware/request.middleware.ts';
 import { AppError, isAppError } from '../../utils/errors.util.ts';
 import type { EdgeDeps } from './edge.controller.ts';
 
-export const OAUTH_PATHS = {
-  token: '/api/v1/oauth/token',
-  revoke: '/api/v1/oauth/revoke',
-  device: '/api/v1/oauth/device_authorization',
-  register: '/api/v1/oauth/register',
-  authorise: '/oauth/authorize/',
-  devicePage: '/oauth/device/',
-  serverMetadata: '/.well-known/oauth-authorization-server',
-  resourceMetadata: '/.well-known/oauth-protected-resource',
-} as const;
-export const MCP_PATH = '/api/mcp';
+export { MCP_PATH, OAUTH_PATHS };
+
 const DEVICE_GRANT = 'urn:ietf:params:oauth:grant-type:device_code';
 const FORM_BYTES = 16 * 1024;
 

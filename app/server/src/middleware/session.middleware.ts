@@ -25,7 +25,7 @@ import type { DeveloperRequestRecorder } from '../services/gateway/developerRequ
 import { requireComplete, resolveEdgeSession, sessionRequired } from '../services/gateway/forwarding.service.ts';
 import { AppError, isAppError } from '../utils/errors.util.ts';
 import { sessionTokenOf, staffTokenOf } from './cookies.middleware.ts';
-import type { RequestLimiter } from './rateLimit.middleware.ts';
+import { limitSession, type RequestLimiter } from './rateLimit.middleware.ts';
 import { localsOf } from './request.middleware.ts';
 
 /** The token of an Authorization: Bearer header, if there is one. */
@@ -93,8 +93,7 @@ export async function admitDeveloper(services: ServiceClient, limiter: RequestLi
   locals.log = locals.log.child({ organisationId: who.organisationId, membershipId: who.membershipId, sessionId: who.sessionId });
   if (!complete || route === undefined || route.browserOnly) throw browserOnlyRefusal();
   if (route.scope === undefined || !who.scopes.includes(route.scope as typeof who.scopes[number])) throw scopeMissing(route.scope);
-  await limiter.perSession(who.sessionId);
-  await limiter.perOrganisation(who.organisationId);
+  await limitSession(limiter, res, who.sessionId, who.organisationId);
   await requireDeveloperUse(services, who, locals.correlationId);
   return developerSessionOf(who, bearer);
 }
@@ -156,8 +155,7 @@ export function edgeSession(need: PublicRoute['session'], services: ServiceClien
         if (need !== 'complete' || options.principals !== true) throw memberRequired();
         const principal = { sessionId: who.sessionId, organisationId: who.organisationId, servicePrincipalId: who.servicePrincipalId,
           expiresAt: who.expiresAt, token: bearer };
-        await limiter.perSession(principal.sessionId);
-        await limiter.perOrganisation(principal.organisationId);
+        await limitSession(limiter, res, principal.sessionId, principal.organisationId);
         locals.principal = principal;
         locals.log = locals.log.child({ organisationId: principal.organisationId, sessionId: principal.sessionId });
         next();
@@ -174,8 +172,7 @@ export function edgeSession(need: PublicRoute['session'], services: ServiceClien
       if (token === undefined) throw sessionRequired();
       const session = await resolveEdgeSession(services, token, 'http_request', { correlationId: locals.correlationId, writes: options.writes === true });
       if (need === 'complete') requireComplete(session);
-      await limiter.perSession(session.sessionId);
-      await limiter.perOrganisation(session.organisationId);
+      await limitSession(limiter, res, session.sessionId, session.organisationId);
       locals.session = session;
       locals.log = locals.log.child({ organisationId: session.organisationId, membershipId: session.membershipId, sessionId: session.sessionId });
     }
