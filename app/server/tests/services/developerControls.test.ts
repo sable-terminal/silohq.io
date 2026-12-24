@@ -9,7 +9,7 @@ import assert from 'node:assert/strict';
 import { randomBytes } from 'node:crypto';
 import { after, before, describe, test } from 'node:test';
 import {
-  createDeveloperCredential, DEVELOPER_SCOPES, updateDeveloperCredential,
+  createDeveloperCredential, DEVELOPER_SCOPES, listDeveloperCredentials, revokeDeveloperCredential, updateDeveloperCredential,
 } from '../../src/contracts/auth/developerCredential.contract.ts';
 import { readOAuthAuthorisation } from '../../src/contracts/auth/developerOAuth.contract.ts';
 import { readDeveloperPolicy, updateDeveloperPolicy, type DeveloperPolicyChange } from '../../src/contracts/auth/developerPolicy.contract.ts';
@@ -291,6 +291,24 @@ describe('Developer Mode\'s controls (ENG-725)', () => {
 
     await setPolicy();
     assert.equal((await call(token, 'GET', '/notifications')).status, 200, 'loosened, the same session works again');
+  });
+
+  test('a revoked credential never works again, however the controls are loosened (D-32, ENG-735)', async () => {
+    const { token, id, secret } = await tokenFor(developer, ['model:read']);
+    // Held back by a control, then revoked while held back.
+    await setPolicy({ scopes: { ...DEFAULTS.scopes, credential: [] }, lifetime: { maxCredentialDays: 30, maxGrantDays: 365, rotationDays: 7 } });
+    assert.equal((await call(token, 'GET', '/ontology')).body.error.code, 'developer.kind_not_allowed');
+    await r.gateway.call(revokeDeveloperCredential, { params: { credentialId: id } }, r.cell.as(developer));
+    // Every control loosened back: its session stays ended, and its secret buys nothing.
+    await setPolicy();
+    assert.equal((await call(token, 'GET', '/ontology')).status, 401, 'its session stays ended');
+    assert.equal((await exchange(id, secret)).body.error.code, 'auth.developer_credential_invalid', 'its secret stays refused');
+    // Tightened and loosened once more, and still refused: a revocation is never undone by a control.
+    await setPolicy({ scopes: { ...DEFAULTS.scopes, credential: ['model:read'] as never } });
+    await setPolicy();
+    assert.equal((await exchange(id, secret)).body.error.code, 'auth.developer_credential_invalid');
+    const listed = await r.gateway.call(listDeveloperCredentials, { query: {} }, r.cell.as(developer));
+    assert.equal(listed.credentials.find((c) => c.id === id)?.status, 'revoked');
   });
 
   test('tools that registered themselves can be turned off: the consent page says so', async () => {

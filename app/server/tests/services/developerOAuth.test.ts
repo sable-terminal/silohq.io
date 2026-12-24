@@ -12,6 +12,7 @@ import {
   createOAuthApplication, decideDeviceAuthorisation, decideOAuthAuthorisation, listOAuthGrants, readDeviceAuthorisation,
   readOAuthAuthorisation, revokeOAuthApplication, revokeOAuthGrant, rotateOAuthApplicationSecret, type AuthorisationRequest,
 } from '../../src/contracts/auth/developerOAuth.contract.ts';
+import { readDeveloperPolicy, updateDeveloperPolicy, type DeveloperPolicyView } from '../../src/contracts/auth/developerPolicy.contract.ts';
 import { grantRole } from '../../src/contracts/policy/admin.contract.ts';
 import { service as compileService } from '../../src/routes/compile/index.route.ts';
 import { createGatewayService } from '../../src/routes/gateway/index.route.ts';
@@ -348,5 +349,36 @@ describe('Developer Mode: OAuth 2.0 (ENG-723)', () => {
     assert.equal((await call(third.tokens.access_token, 'GET', '/ontology')).status, 200, 'a new secret leaves people\'s sign-ins alone');
     await r.gateway.call(revokeOAuthApplication, { params: { applicationId: third.application.id } }, r.cell.as(developer));
     assert.equal((await call(third.tokens.access_token, 'GET', '/ontology')).status, 401, 'revoking the application ends them');
+  });
+
+  test('a revoked sign-in, and those of a revoked application, never work again however the controls are loosened (D-32, ENG-735)', async () => {
+    const one = await signedIn();
+    const grant = (await r.gateway.call(listOAuthGrants, { query: {} }, r.cell.as(developer))).grants
+      .find((g) => g.status === 'active' && g.applicationId === one.application.id)!;
+    await r.gateway.call(revokeOAuthGrant, { params: { grantId: grant.id } }, r.cell.as(developer));
+    const two = await signedIn();
+    await r.gateway.call(revokeOAuthApplication, { params: { applicationId: two.application.id } }, r.cell.as(developer));
+
+    // The controls that hold sign-ins back, tightened, then loosened back to what they were.
+    const setPolicy = async (change: (p: DeveloperPolicyView) => Partial<DeveloperPolicyView>) => {
+      const { policy } = await r.gateway.call(readDeveloperPolicy, {}, r.cell.as(r.root));
+      const next = { ...policy, ...change(policy) };
+      await r.gateway.call(updateDeveloperPolicy, {
+        body: {
+          version: policy.version, requestsPerMinute: next.requestsPerMinute, concurrent: next.concurrent, budget: next.budget,
+          scopes: next.scopes, lifetime: next.lifetime, ipAllow: next.ipAllow,
+        },
+      }, r.cell.as(r.root));
+      return policy;
+    };
+    const before = await setPolicy((p) => ({ scopes: { ...p.scopes, application: [] }, lifetime: { ...p.lifetime, maxGrantDays: 1 } }));
+    await setPolicy(() => ({ scopes: before.scopes, lifetime: before.lifetime }));
+
+    for (const [which, s] of [['the revoked sign-in', one], ['the revoked application\'s', two]] as const) {
+      assert.equal((await call(s.tokens.access_token, 'GET', '/ontology')).status, 401, `${which}: its session stays ended`);
+      const refreshed = await form('/api/v1/oauth/token', { grant_type: 'refresh_token', refresh_token: s.tokens.refresh_token }, { id: s.application.id, secret: s.secret });
+      assert.notEqual(refreshed.status, 200, `${which}: its refresh token stays refused`);
+      assert.ok(['invalid_grant', 'invalid_client'].includes(refreshed.body.error), JSON.stringify(refreshed.body));
+    }
   });
 });
