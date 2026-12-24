@@ -1,0 +1,9 @@
+# The shared SDK scenario, built natively against the SDK at /sdk with its default features, as a customer builds it.
+[package]
+name = "scenario"
+version = "0.1.0"
+edition = "2021"
+publish = false
+
+[dependencies]
+silo-sdk = { path = "/sdk" }

@@ -1,0 +1,21 @@
+# A stand-in for the Rust SDK this Silo generates (services/gateway/sdkRust.service.ts), with exactly its dependencies, so
+# the image fetches and builds them once. tests/services/sdks.test.ts puts the real SDK at /sdk in its place.
+[package]
+name = "silo-sdk"
+version = "1.0.0"
+edition = "2021"
+rust-version = "1.80"
+publish = false
+
+[lib]
+name = "silo"
+path = "src/lib.rs"
+
+[features]
+default = ["reqwest"]
+reqwest = ["dep:reqwest"]
+
+[dependencies]
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+reqwest = { version = "0.12", default-features = false, features = ["blocking", "rustls-tls"], optional = true }

@@ -1336,6 +1336,30 @@ controls.
   - a change is audited with both hosts;
   - a maker without the role may rename but not redirect.
 
+### After the decisions: the Rust SDK tested as customers get it, 24 December 2026 (ENG-737)
+
+As Tommy answered D-39 (a): a dedicated Rust SDK test image, testing what customers actually get.
+
+**The image** (`images/sdk/rust.Dockerfile`, `npm run sdk:images`, `silo-sdk-rust:dev`, 1.7 GB)
+- **Base:** Rust, from the same pinned base as the compute toolchain image, but kept apart from it, since that one
+  compiles customer code.
+- **Crates:** the Rust SDK's own dependencies (reqwest's blocking client over rustls, serde, serde_json), pinned by
+  `images/sdk/rust/scenario/Cargo.lock`. They are fetched and built once, for the dev profile, against a stand-in crate
+  with exactly the generated SDK's `Cargo.toml`, so nothing is fetched at test time. Mirror it for air-gapped cells.
+- **Tools:** `socat` and `curl`, which the test uses as below.
+
+**The test** (`tests/services/sdks.test.ts`)
+- **The build:** the crate the cell serves is mounted at `/sdk`, and built with its default features, offline. Only
+  the SDK and the scenario compile, in about 80 seconds. Their old artifacts are cleaned first, since the download's
+  sources are older than the image's stand-in.
+- **The run:** the shared scenario runs natively in the container, on reqwest, against the cell. It covers a
+  credential, a keyed write, a refusal, paging, a retry after `Retry-After`, a refresh, device sign-in and browser
+  sign-in through its own loopback listener.
+- **Networking:** the container reaches the cell and its stand-in at the same addresses as the host. On Linux that is
+  the host's network; on Docker Desktop, `socat` relays each port from `host.docker.internal`. The test plays the
+  person's browser by following Silo's redirect inside the container, with `curl`.
+- **What went:** the wasm32 build, with HTTP lent through a host import, is gone.
+
 ## 5. The brief (Tommy, 23 December 2026)
 
 "Admin can grant developer permissions to users. Every single feature must be accessible via API."

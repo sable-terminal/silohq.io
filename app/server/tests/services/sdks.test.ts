@@ -4,8 +4,8 @@
 // refused for load and sent again after Retry-After under the same Idempotency-Key (against a stand-in Silo); a
 // person's refresh token used and replaced; device sign-in; and sign-in in a browser with PKCE, the test playing the
 // person on the consent page. TypeScript (strict tsc, then Node; its JavaScript too), Python 3.9, Go 1.23 (vet, then
-// run) and Rust (compiled with serde in the compute toolchain image for wasm32-wasip1 and run in Node's WASI, the test
-// lending it HTTP, since the image holds no reqwest: D-39).
+// run) and Rust (built from the download with its default features, reqwest's blocking client included, in the Rust SDK
+// image, and run natively there against the cell: D-39, ENG-737).
 
 import assert from 'node:assert/strict';
 import { spawn, spawnSync } from 'node:child_process';
@@ -35,7 +35,8 @@ import { freePort } from './writeback.helper.ts';
 const SERVER = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 const REDIRECT = 'http://127.0.0.1/callback';
 const UNKNOWN_WEBHOOK = '00000000-0000-7000-8000-000000000000';
-const TOOLCHAINS = 'silo-compute-toolchains:dev';
+/** The Rust SDK's test image (images/sdk/rust.Dockerfile, npm run sdk:images): Rust with the SDK's crates, built once. */
+const SDK_RUST = 'silo-sdk-rust:dev';
 
 let r: RecognitionCell;
 let base = '';
@@ -127,7 +128,10 @@ async function scenarioEnv(language: string): Promise<Record<string, string>> {
  * browser <url> (the person allows it; the browser follows the redirect to the scenario's loopback), NEED authorise
  * <url> (the person allows it; the redirect is handed to the scenario on stdin). Returns each STEP line by its name.
  */
-async function runScenario(command: string, args: string[], cwd: string, env: Record<string, string>): Promise<Map<string, string>> {
+async function runScenario(command: string, args: string[], cwd: string, env: Record<string, string>,
+  options: { followRedirect?: (url: string) => Promise<unknown> } = {}): Promise<Map<string, string>> {
+  // The person's browser following Silo's redirect to the scenario's loopback: here, or where the scenario runs (a container).
+  const follow = options.followRedirect ?? (async (url: string) => (await fetch(url)).text());
   const child = spawn(command, args, { cwd, env, stdio: ['pipe', 'pipe', 'pipe'] });
   const steps = new Map<string, string>();
   let lastStep = Date.now();
@@ -148,7 +152,7 @@ async function runScenario(command: string, args: string[], cwd: string, env: Re
       if (kind === 'NEED' && name === 'device') {
         pending.push(r.gateway.call(decideDeviceAuthorisation, { body: { userCode: rest[0]!, allow: true } }, r.cell.as(developer)).then(() => undefined));
       }
-      if (kind === 'NEED' && name === 'browser') pending.push(consent(rest[0]!).then(async (redirect) => { await (await fetch(redirect)).text(); }));
+      if (kind === 'NEED' && name === 'browser') pending.push(consent(rest[0]!).then(async (redirect) => { await follow(redirect); }));
       if (kind === 'NEED' && name === 'authorise') pending.push(consent(rest[0]!).then((redirect) => { child.stdin.write(`${redirect}\n`); }));
     }
   });
@@ -320,21 +324,35 @@ describe('Developer Mode: SDKs (ENG-728)', () => {
     checkSteps(await runScenario(path.join(scenario, 'scenario'), [], scenario, await scenarioEnv('go')));
   });
 
-  test('Rust: compiled with serde for wasm32-wasip1 in the toolchain image, then the scenario in Node\'s WASI',
-    { skip: !have('docker', ['image', 'inspect', TOOLCHAINS]) && 'no compute toolchain image here (npm run compute:images)' }, async () => {
+  test('Rust: built from the download with its default features in the Rust SDK image, then the scenario natively, the browser sign-in included (ENG-737)',
+    { skip: !have('docker', ['image', 'inspect', SDK_RUST]) && 'no Rust SDK image here (npm run sdk:images)' }, async () => {
       const at = await download('rust');
       const scenario = path.join(dir, 'rust-scenario');
       mkdirSync(scenario, { recursive: true });
-      writeFileSync(path.join(scenario, 'scenario.rs'), RUST_SCENARIO);
-      const compile = [
-        'set -e; X=$(sed "s/^/--extern /" /opt/silo/rust/externs.txt | tr "\\n" " ");',
-        'L="-L dependency=/opt/silo/rust/deps -L dependency=/opt/silo/rust/host-deps";',
-        'rustc --edition 2021 --crate-type rlib --crate-name silo --target wasm32-wasip1 $L $X -D warnings -o /out/libsilo.rlib /sdk/src/lib.rs;',
-        'rustc --edition 2021 --crate-type bin --crate-name scenario --target wasm32-wasip1 $L $X --extern silo=/out/libsilo.rlib -o /out/scenario.wasm /out/scenario.rs',
-      ].join(' ');
-      await run('docker', ['run', '--rm', '--network', 'none', '--entrypoint', 'sh', '-v', `${at}:/sdk:ro`, '-v', `${scenario}:/out`, TOOLCHAINS, '-c', compile], { timeoutMs: 900_000 });
-      writeFileSync(path.join(scenario, 'run.mjs'), WASI_RUNNER);
-      checkSteps(await runScenario(process.execPath, ['--no-warnings', 'run.mjs', 'scenario.wasm'], scenario, await scenarioEnv('rust')));
+      writeFileSync(path.join(scenario, 'main.rs'), RUST_SCENARIO);
+      const env = await scenarioEnv('rust');
+      const name = `silo-sdk-rust-${randomBytes(4).toString('hex')}`;
+      // The cell and its stand-in at the same addresses inside: the host's network on Linux; elsewhere (Docker Desktop),
+      // each port lent through socat from host.docker.internal.
+      const onLinux = process.platform === 'linux';
+      await run('docker', ['run', '-d', '--rm', '--name', name, ...(onLinux ? ['--network', 'host'] : ['--add-host', 'host.docker.internal:host-gateway']),
+        '-v', `${at}:/sdk:ro`, '-v', `${path.join(scenario, 'main.rs')}:/opt/silo/sdk-rust/scenario/src/main.rs:ro`, SDK_RUST, 'sleep', 'infinity']);
+      try {
+        if (!onLinux) {
+          for (const url of [env['SILO_URL']!, env['SILO_FAKE_URL']!]) {
+            const port = new URL(url).port;
+            await run('docker', ['exec', '-d', name, 'socat', `TCP-LISTEN:${port},bind=127.0.0.1,fork,reuseaddr`, `TCP:host.docker.internal:${port}`]);
+          }
+        }
+        // The SDK as downloaded, with its default features, offline: only it and the scenario are compiled here (its sources
+        // are older than the image's build of a stand-in, so their old artifacts go first).
+        await run('docker', ['exec', name, 'sh', '-c', 'cargo clean --offline -p silo-sdk -p scenario && cargo build --offline'], { timeoutMs: 900_000 });
+        const passed = Object.entries(env).filter(([key]) => key.startsWith('SILO_')).flatMap(([key, value]) => ['-e', `${key}=${value}`]);
+        checkSteps(await runScenario('docker', ['exec', '-i', ...passed, name, '/opt/silo/sdk-rust/scenario/target/debug/scenario'], scenario,
+          process.env as Record<string, string>, { followRedirect: (url) => run('docker', ['exec', name, 'curl', '-fsS', url]) }));
+      } finally {
+        await run('docker', ['rm', '-f', name]).catch(() => undefined);
+      }
     });
 });
 
@@ -547,37 +565,8 @@ func main() {
 
 const RUST_SCENARIO = `
 use silo::*;
-use std::io::{BufRead, Write};
+use std::io::Write;
 use std::sync::{Arc, Mutex};
-
-#[link(wasm_import_module = "silo_http")]
-extern "C" {
-    fn send(request: *const u8, length: usize) -> usize;
-    fn take(into: *mut u8);
-}
-
-/// HTTP lent by the host running this module: the request as JSON out, the answer as JSON back.
-struct Host;
-
-impl Transport for Host {
-    fn send(&self, r: HttpRequest) -> Result<HttpResponse, String> {
-        let request = serde_json::json!({
-            "method": r.method, "url": r.url, "headers": r.headers,
-            "body": r.body.map(|b| String::from_utf8_lossy(&b).into_owned()), "timeoutMs": r.timeout.as_millis() as u64,
-        });
-        let bytes = serde_json::to_vec(&request).map_err(|e| e.to_string())?;
-        let length = unsafe { send(bytes.as_ptr(), bytes.len()) };
-        let mut answer = vec![0u8; length];
-        unsafe { take(answer.as_mut_ptr()) };
-        let v: serde_json::Value = serde_json::from_slice(&answer).map_err(|e| e.to_string())?;
-        if let Some(failure) = v.get("error").and_then(|e| e.as_str()) {
-            return Err(failure.to_string());
-        }
-        let headers = v["headers"].as_array().cloned().unwrap_or_default().iter()
-            .map(|h| (h[0].as_str().unwrap_or("").to_string(), h[1].as_str().unwrap_or("").to_string())).collect();
-        Ok(HttpResponse { status: v["status"].as_u64().unwrap_or(0) as u16, headers, body: v["body"].as_str().unwrap_or("").as_bytes().to_vec() })
-    }
-}
 
 fn say(line: String) {
     println!("{}", line);
@@ -591,7 +580,7 @@ fn env(name: &str) -> String {
 fn client(credentials: Credentials, url: String) -> Client {
     let mut options = Options::new(credentials);
     options.url = Some(url);
-    Client::with_transport(options, Host)
+    Client::new(options)
 }
 
 fn main() {
@@ -630,53 +619,19 @@ fn main() {
     let mut options = Options::new(Credentials::Refresh { refresh_token: env("SILO_REFRESH"), client_id: env("SILO_APP_ID"), client_secret: Some(env("SILO_APP_SECRET")), access_token: None, expires_at: None });
     options.url = Some(url.clone());
     options.on_tokens = Some(Box::new(move |t: &Tokens| *seen.lock().unwrap() = t.refresh_token.clone()));
-    Client::with_transport(options, Host).list_webhook_events().expect("refresh");
+    Client::new(options).list_webhook_events().expect("refresh");
     let now = rotated.lock().unwrap().clone().expect("a new refresh token");
     assert_ne!(now, env("SILO_REFRESH"), "the refresh token was not replaced");
     say("STEP refresh rotated".into());
 
+    let http = ReqwestTransport::new();
     let cli = SignIn { client_id: "silo-cli".into(), scopes: vec!["actions:read".into()], url: Some(url.clone()), ..Default::default() };
-    let device = sign_in_with_device(&Host, &cli, |p| say(format!("NEED device {}", p.user_code))).expect("device");
+    let device = sign_in_with_device(&http, &cli, |p| say(format!("NEED device {}", p.user_code))).expect("device");
     say(format!("STEP device {}", client(device.credentials, url.clone()).list_webhook_events().expect("device read").events.len()));
 
+    // In the person's browser, back to a loopback address of the program's own.
     let app = SignIn { client_id: env("SILO_APP_ID"), client_secret: Some(env("SILO_APP_SECRET")), scopes: vec!["actions:read".into()], url: Some(url.clone()), user_agent: None };
-    let asked = start_authorisation(&app, "http://127.0.0.1:1/callback");
-    say(format!("NEED authorise {}", asked.url));
-    let mut line = String::new();
-    std::io::stdin().lock().read_line(&mut line).unwrap();
-    let query = line.trim().split_once('?').map(|(_, q)| q.to_string()).unwrap_or_default();
-    let value = |name: &str| query.split('&').filter_map(|p| p.split_once('=')).find(|(k, _)| *k == name).map(|(_, v)| v.to_string()).unwrap_or_default();
-    assert_eq!(value("state"), asked.state);
-    let signed = finish_authorisation(&Host, &app, &asked, &value("code")).expect("authorise");
+    let signed = sign_in_with_browser(&http, &app, 0, |u| say(format!("NEED browser {}", u))).expect("browser");
     say(format!("STEP browser {}", client(signed.credentials, url).list_webhook_events().expect("browser read").events.len()));
 }
-`;
-
-/** Runs a wasm32-wasip1 scenario in Node's WASI, lending it HTTP: each request is made by a child Node, synchronously. */
-const WASI_RUNNER = `
-import { spawnSync } from 'node:child_process';
-import { readFileSync } from 'node:fs';
-import { WASI } from 'node:wasi';
-
-const FETCH = "let s='';for await(const c of process.stdin)s+=c;const r=JSON.parse(s);try{const res=await fetch(r.url,{method:r.method,headers:r.headers,body:r.body??undefined,signal:AbortSignal.timeout(r.timeoutMs)});process.stdout.write(JSON.stringify({status:res.status,headers:[...res.headers],body:await res.text()}));}catch(e){process.stdout.write(JSON.stringify({error:String(e)}));}";
-const wasi = new WASI({ version: 'preview1', args: ['scenario'], env: process.env, returnOnExit: true });
-let memory;
-let held = Buffer.alloc(0);
-const imports = {
-  ...wasi.getImportObject(),
-  silo_http: {
-    send(at, length) {
-      const request = Buffer.from(new Uint8Array(memory.buffer, at, length));
-      const done = spawnSync(process.execPath, ['--input-type=module', '-e', FETCH], { input: request, maxBuffer: 64 * 1024 * 1024 });
-      held = done.status === 0 ? done.stdout : Buffer.from(JSON.stringify({ error: done.stderr.toString() }));
-      return held.length;
-    },
-    take(at) {
-      new Uint8Array(memory.buffer, at, held.length).set(held);
-    },
-  },
-};
-const { instance } = await WebAssembly.instantiate(readFileSync(process.argv[2]), imports);
-memory = instance.exports.memory;
-process.exitCode = wasi.start(instance);
 `;

@@ -13,6 +13,7 @@
     "cell:sandbox-manifests": "node src/scripts/sandboxManifests.script.ts",
     "cell:browser-manifests": "node src/scripts/browserManifests.script.ts",
     "browser:image": "docker build -t silo-browser:dev -f images/browser/browser.Dockerfile images/browser",
+    "sdk:images": "docker build -t silo-sdk-rust:dev -f images/sdk/rust.Dockerfile images/sdk",
     "compute:save": "docker save -o compute-images.tar silo-compute-python:dev silo-compute-toolchains:dev && docker image inspect --format '{{.Id}} {{.RepoTags}}' silo-compute-python:dev silo-compute-toolchains:dev",
     "cli:build": "node src/scripts/cliBuild.script.ts",
     "compute:images": "docker build -t silo-compute-python:dev -f images/compute/python.Dockerfile images/compute && docker build -t silo-compute-toolchains:dev -f images/compute/toolchains.Dockerfile images/compute",
