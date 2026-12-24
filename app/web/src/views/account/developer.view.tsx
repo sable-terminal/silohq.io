@@ -15,6 +15,7 @@ import type { Output } from '../../api/client.api.ts';
 import { Badge } from '../../components/badge.component.tsx';
 import { Banner } from '../../components/banner.component.tsx';
 import { Button, IconButton, LinkButton } from '../../components/button.component.tsx';
+import { Checklist, type ChecklistStep } from '../../components/checklist.component.tsx';
 import { CopyButton } from '../../components/copy.component.tsx';
 import { ConfirmDialog, Dialog } from '../../components/dialog.component.tsx';
 import { Checkbox, FormActions, RadioGroup, TextArea, TextField } from '../../components/field.component.tsx';
@@ -508,6 +509,44 @@ function Sdks() {
   );
 }
 
+/**
+ * Getting started (ENG-730): what to do first, the next step marked. The two steps every developer takes are a credential
+ * and a first call from code (its request history shows it); an SDK or the CLI, and a webhook, are optional.
+ */
+function GettingStarted({ live, onMake, blocked }: { live: number; onMake: () => void; blocked: ReturnType<typeof usePermit>['blocked'] }) {
+  const requests = useQuery('listDeveloperRequests', { query: { limit: 1 } });
+  const webhooks = useQuery('listWebhooks', { query: {} });
+  const called = (requests.data?.requests.length ?? 0) > 0;
+  const hooked = (webhooks.data?.webhooks.length ?? 0) > 0;
+  const steps: ChecklistStep[] = [
+    {
+      id: 'credential', title: 'Make a credential', state: live > 0 ? 'done' : 'todo',
+      detail: live > 0 ? `You have ${plural(live, 'credential')} that can be used.` : 'A client id and secret, choosing what it may read and change. Its secret is shown once.',
+      ...(live > 0 ? {} : { action: <Button size="sm" variant="primary" icon="plus" blocked={blocked} onClick={onMake}>Make a credential</Button> }),
+    },
+    {
+      id: 'call', title: 'Make your first call from code', state: called ? 'done' : live > 0 ? 'todo' : 'waiting',
+      detail: called ? 'Your requests are in Developer usage.' : 'Find an operation in the API explorer, try it here, then copy its code and run it with your credential.',
+      action: <LinkButton size="sm" variant={called || live === 0 ? 'secondary' : 'primary'} href="/account/api-explorer/" icon="search">Open the API explorer</LinkButton>,
+    },
+    {
+      id: 'tools', title: 'Get an SDK or the CLI', state: 'optional',
+      detail: 'Below: the Silo CLI and an SDK for TypeScript, Python, Go or Rust, already pointed at this Silo. The code examples show the common tasks in each.',
+      action: <LinkButton size="sm" href="/account/code-examples/" icon="code">See the code examples</LinkButton>,
+    },
+    {
+      id: 'webhook', title: 'Hear about changes with a webhook', state: hooked ? 'done' : 'optional',
+      detail: hooked ? 'You have a webhook.' : 'Silo posts each event you choose to your address, signed, so your code can act on it.',
+      action: <LinkButton size="sm" href="/connect/webhooks/" icon="send">Set up a webhook</LinkButton>,
+    },
+  ];
+  return (
+    <Section title="Getting started" description="What to do first, the next step marked.">
+      <Checklist label="Getting started with Developer Mode" steps={steps} />
+    </Section>
+  );
+}
+
 export function DeveloperCredentials() {
   const say = useToast();
   const credentials = useQuery('listDeveloperCredentials', { query: {} });
@@ -524,10 +563,13 @@ export function DeveloperCredentials() {
   return (
     <Page title="Developer" width="full"
       actions={<>
+        <LinkButton href="/account/api-explorer/" icon="search">API explorer</LinkButton>
+        <LinkButton href="/account/code-examples/" icon="code">Code examples</LinkButton>
         <LinkButton href="/connect/webhooks/" icon="send">Webhooks</LinkButton>
         <LinkButton href="/account/developer-usage/" icon="chart">See usage and requests</LinkButton>
       </>}
       description="Use Silo from code and tools as yourself: scripts, pipelines, your organisation's tools, the Silo CLI and AI tools. Each does only what you can do, in the parts of Silo you choose, and every call is checked, approved where it must be and recorded, as in Silo itself. Developer Mode is for your organisation's own use: not for building products or services for others on Silo.">
+      <GettingStarted live={live} onMake={() => setMaking(true)} blocked={permit.blocked} />
       <Section title="Credentials" actions={make} description="A client id and secret for a script, notebook or pipeline that runs without you.">
         <div className={styles.enrol}>
           {rotate.error !== undefined ? <ErrorMessage error={rotate.error} /> : null}

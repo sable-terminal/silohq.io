@@ -1078,6 +1078,58 @@ Tommy decides:
 - Web, `tests/developer.test.ts`: the CLI section offers only what was built, with its SHA-256 and the login command,
   and the download is the file built.
 
+### DM9, 24 December 2026 (ENG-730)
+
+Built as 2.11 says, except where it sits: the sidebar is spec 33.3's fixed set of areas, so a Developer area there is
+D-45 in `decisionsNeeded.md`. Until Tommy decides, the pages are under Account, beside Developer and Developer usage,
+and link to one another, so moving them changes only the navigation. Credentials, applications, signed-in tools, usage,
+request history, webhooks, the SDKs and the CLI were built in DM1 to DM8; DM9 adds what was missing.
+
+**Getting started** (Account › Developer): a checklist with the next step marked.
+- **Required steps**, each read from Silo itself:
+  - a credential that can be used (its list);
+  - a first call from code (the request history).
+- **Optional steps:** an SDK or the CLI, and a webhook (done once there is one). Each has its one action.
+
+**The API explorer** (Account › API explorer, `/account/api-explorer/`)
+- **Finding:** every operation in this Silo's own `/api/v1/openapi.json`, found by any word of its name, path, area or
+  description, grouped by area. The operation, the search and the language are kept in the URL, so a link opens the
+  same place.
+- **Each operation:** its method and path, whether it only reads or changes things, the scope it needs, whether it
+  takes an Idempotency-Key, its deprecation, and what the specification says of it.
+- **Try it** sends the call as the signed-in person, from their browser session, under the same checks as Silo's own
+  pages.
+  - **Inputs:** each path and query parameter is a field (a list where it has values), and the body is JSON, started
+    with its required fields.
+  - **Changes ask first:** a call that changes something says it will be recorded as theirs. A keyed call is given
+    its own Idempotency-Key.
+  - **The answer:** its status, how long it took and its reference to copy.
+  - **Browser-only routes** are not in the specification, so they are not offered.
+- **Code:** the same call, as it was filled in, for Silo's CLI, curl (with how to get a token), and the TypeScript,
+  Python and Go SDKs this Silo serves, each with a copy button. The SDKs already point at this Silo. Go uses the SDK's
+  `Call`.
+
+**Code examples** (Account › Code examples, `/account/code-examples/`): the tasks the ticket names, each in TypeScript,
+Python and Go and with the CLI (`help/codeExamples.help.ts`).
+- **The tasks:** a count in the model's names, proposing an Action and reading it back, Data Silo SQL waiting for its
+  rows, a simulation run to its end, following a background job, and receiving events (checking each delivery's
+  signature and refusing a replay, then sending a signed test).
+- **Inputs:** each example names what it reads from the environment, so it runs as it is once those are set.
+- **How to run them:** how to run each language is said once, at the top.
+
+Account › Developer's description, the SDK READMEs and the CLI say Developer Mode is for the organisation's own use
+(D-41, ENG-738).
+
+**Tests:** web, `tests/developer.test.ts`.
+- **The explorer test is the ticket's done-when.** A person finds `listWebhookEvents` by "webhook events", sends it
+  and sees its answer. They copy its TypeScript (the clipboard holds what is shown), and that copy runs as it is
+  beside the TypeScript SDK the cell serves, with a credential of theirs, listing the events. A call that changes
+  something asks first.
+- **The examples:** every example's TypeScript passes strict tsc against `silo.ts`, every Python one compiles beside
+  the `silo` package, and every Go one passes `go vet` on the Go SDK.
+- **Getting started:** it shows both required steps done once a credential has called Silo.
+- **Also passing:** coverage, navigation, accessibility and contrast.
+
 ## 5. The brief (Tommy, 23 December 2026)
 
 "Admin can grant developer permissions to users. Every single feature must be accessible via API."

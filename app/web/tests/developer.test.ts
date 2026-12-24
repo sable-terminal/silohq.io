@@ -8,12 +8,15 @@
 // signed with it, one the endpoint refuses says so, and each attempt is shown.
 
 import assert from 'node:assert/strict';
+import { spawn, spawnSync } from 'node:child_process';
 import { createHash, createHmac } from 'node:crypto';
-import { mkdtempSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { after, before, beforeEach, describe, test } from 'node:test';
+import { gunzipSync } from 'node:zlib';
 import type { Browser, Page } from 'playwright-core';
+import { createDeveloperCredential } from '../../server/src/contracts/auth/developerCredential.contract.ts';
 import { charge } from '../../server/src/contracts/metering/charge.contract.ts';
 import type { EgressRequest, EgressResult } from '../../server/src/infra/egress.infra.ts';
 import { createActionsService } from '../../server/src/routes/actions/index.route.ts';
@@ -27,6 +30,8 @@ import { unavailableEngine } from '../../server/src/services/workspace/queryEngi
 import { createConnectCell, type ConnectCell, type Signed } from '../../server/tests/services/connect.helper.ts';
 import { uuidv7 } from '../../server/tests/db/harness.helper.ts';
 import { LOCAL } from '../../server/tests/infra/services.helper.ts';
+import { readTar } from '../../server/src/utils/tar.util.ts';
+import { CODE_EXAMPLES } from '../src/help/codeExamples.help.ts';
 import { buildExport, gatewayAt, launch, open, shot, signIn, skip } from './browser.helper.ts';
 
 const CLI_STAND_IN = Buffer.from('a stand-in for the CLI built for macOS on Apple silicon');
@@ -54,6 +59,37 @@ async function exchange(clientId: string, clientSecret: string): Promise<{ statu
   });
   const body = await res.json() as { accessToken?: string };
   return { status: res.status, ...(body.accessToken === undefined ? {} : { token: body.accessToken }) };
+}
+
+const SERVER = path.resolve(import.meta.dirname, '../../server');
+
+interface Ran { code: number | null; out: string; err: string }
+
+/** A command run to its end, never synchronously: the cell answering it runs in this process. */
+function runCommand(command: string, args: string[], cwd: string, env: Record<string, string> = {}): Promise<Ran> {
+  return new Promise((resolve) => {
+    const child = spawn(command, args, { cwd, env: { ...process.env, ...env }, stdio: ['ignore', 'pipe', 'pipe'] });
+    let out = '';
+    let err = '';
+    child.stdout.on('data', (c: Buffer) => { out += c.toString('utf8'); });
+    child.stderr.on('data', (c: Buffer) => { err += c.toString('utf8'); });
+    child.on('close', (code) => resolve({ code, out, err }));
+  });
+}
+
+const runNode = (args: string[], env: Record<string, string>): Promise<Ran> => runCommand(process.execPath, args, path.dirname(args[0]!), env);
+
+/** One of the SDKs this Silo serves, unpacked into a folder of its own: the folder its files are in. */
+async function unpack(language: string): Promise<string> {
+  const res = await fetch(`${origin}/api/v1/sdks/${language}`);
+  assert.equal(res.status, 200);
+  const files = readTar(gunzipSync(Buffer.from(await res.arrayBuffer())));
+  const into = mkdtempSync(path.join(os.tmpdir(), `silo-${language}-`));
+  for (const f of files) {
+    mkdirSync(path.dirname(path.join(into, f.path)), { recursive: true });
+    writeFileSync(path.join(into, f.path), f.body);
+  }
+  return path.join(into, files[0]!.path.split('/')[0]!);
 }
 
 async function accountMenu(page: Page): Promise<string[]> {
@@ -417,6 +453,102 @@ describe('Developer Mode in a browser (ENG-722)', { skip }, () => {
     await details.getByRole('table', { name: 'Attempts' }).getByRole('row').filter({ hasText: 'Failed' }).filter({ hasText: '500' }).waitFor();
     await details.getByText('"type": "ping"', { exact: false }).waitFor();
     await details.getByRole('button', { name: 'Done' }).click();
+    assert.deepEqual(problems, []);
+  });
+
+  test('the API explorer: an operation found by what it does, tried as the person, its code copied and run as it is (ENG-730)', async () => {
+    await dev.context().grantPermissions(['clipboard-read', 'clipboard-write'], { origin });
+    await dev.goto(`${origin}/account/developer/`);
+    await dev.getByRole('link', { name: 'API explorer' }).first().click();
+    await dev.waitForURL(`${origin}/account/api-explorer/`);
+    await dev.getByRole('searchbox', { name: 'Find an operation' }).fill('webhook events');
+    const ops = dev.getByRole('navigation', { name: 'Operations' });
+    await ops.getByRole('button', { name: /listWebhookEvents/ }).click();
+    await dev.getByRole('heading', { name: 'listWebhookEvents' }).waitFor();
+    await dev.getByText('Reads only').waitFor();
+    await dev.getByRole('button', { name: 'Send', exact: true }).click();
+    await dev.getByLabel('Answer').getByText('"action.executed"', { exact: false }).waitFor();
+    await shot(dev, 'api-explorer');
+
+    // The code for it, copied.
+    await dev.getByRole('tab', { name: 'TypeScript' }).click();
+    const shownCode = await dev.getByLabel('TypeScript code').innerText();
+    await dev.getByRole('button', { name: 'Copy the code' }).click();
+    const copied = await dev.evaluate(() => navigator.clipboard.readText());
+    assert.equal(copied.trim(), shownCode.trim(), 'what is copied is what is shown');
+
+    // Run as it is, beside the TypeScript SDK this Silo serves, with a credential of the person's.
+    const made = await cell.client('gateway').call(createDeveloperCredential, {
+      body: { name: 'Explorer code', scopes: ['actions:read'] as never, expiresAt: new Date(Date.now() + 86_400_000).toISOString() },
+    }, cell.as(developer));
+    const sdk = await unpack('typescript');
+    writeFileSync(path.join(sdk, 'example.ts'), copied);
+    const ran = await runNode([path.join(sdk, 'example.ts')], { SILO_CLIENT_ID: made.credential.id, SILO_CLIENT_SECRET: made.secret });
+    assert.equal(ran.code, 0, ran.err);
+    assert.ok((JSON.parse(ran.out) as { events: unknown[] }).events.length >= 7, ran.out);
+
+    // A call that changes something asks first.
+    await dev.getByRole('searchbox', { name: 'Find an operation' }).fill('revoke developer credential');
+    await ops.getByRole('button', { name: /revokeDeveloperCredential/ }).click();
+    await dev.getByText('Changes things', { exact: true }).waitFor();
+    await dev.getByRole('textbox', { name: 'credentialId' }).fill(made.credential.id);
+    await dev.getByRole('button', { name: 'Send', exact: true }).click();
+    const ask = dev.getByRole('dialog', { name: 'Send revokeDeveloperCredential?' });
+    await ask.getByText('recorded as yours', { exact: false }).waitFor();
+    await ask.getByRole('button', { name: 'Cancel' }).click();
+    assert.deepEqual(problems, []);
+  });
+
+  test('the code examples: each task in each language, every one of them compiling against what this Silo serves (ENG-730)', async () => {
+    await dev.goto(`${origin}/account/code-examples/`);
+    for (const example of CODE_EXAMPLES) await dev.getByRole('heading', { name: example.title }).waitFor();
+    await dev.getByRole('tab', { name: 'Python' }).click();
+    await dev.getByLabel(`${CODE_EXAMPLES[0]!.title}: Python`).getByText('run_named_plan', { exact: false }).waitFor();
+    await shot(dev, 'code-examples');
+
+    // TypeScript: strict tsc against silo.ts.
+    const ts = await unpack('typescript');
+    for (const e of CODE_EXAMPLES) writeFileSync(path.join(ts, `example_${e.id}.ts`), `${e.code.typescript}\nexport {};\n`);
+    writeFileSync(path.join(ts, 'tsconfig.json'), JSON.stringify({
+      compilerOptions: {
+        target: 'ES2022', lib: ['ES2022', 'DOM'], module: 'NodeNext', moduleResolution: 'NodeNext', strict: true, noEmit: true, allowImportingTsExtensions: true,
+        noUncheckedIndexedAccess: true, skipLibCheck: true, typeRoots: [path.join(SERVER, 'node_modules/@types')], types: ['node'],
+      },
+      include: ['*.ts'],
+    }));
+    const checked = await runNode([path.join(SERVER, 'node_modules/typescript/bin/tsc'), '-p', ts], {});
+    assert.equal(checked.code, 0, checked.out + checked.err);
+    // Python: compiled beside the silo package.
+    if (spawnSync('python3', ['--version'], { stdio: 'ignore' }).status === 0) {
+      const py = await unpack('python');
+      for (const e of CODE_EXAMPLES) writeFileSync(path.join(py, `example_${e.id}.py`), e.code.python);
+      const compiled = await runCommand('python3', ['-I', '-m', 'py_compile', ...CODE_EXAMPLES.map((e) => path.join(py, `example_${e.id}.py`))], py);
+      assert.equal(compiled.code, 0, compiled.err);
+    }
+    // Go: vetted in a module of its own, on the Go SDK.
+    if (spawnSync('go', ['version'], { stdio: 'ignore' }).status === 0) {
+      const go = await unpack('go');
+      const module = mkdtempSync(path.join(os.tmpdir(), 'silo-go-examples-'));
+      writeFileSync(path.join(module, 'go.mod'), `module examples\n\ngo 1.23\n\nrequire silohq.io/sdk/silo v0.0.0\n\nreplace silohq.io/sdk/silo => ${go}\n`);
+      for (const e of CODE_EXAMPLES) {
+        mkdirSync(path.join(module, e.id));
+        writeFileSync(path.join(module, e.id, 'main.go'), e.code.go);
+      }
+      const vetted = await runCommand('go', ['vet', './...'], module, { GOFLAGS: '-mod=mod', GOPROXY: 'off', GOTOOLCHAIN: 'local', GOWORK: 'off' });
+      assert.equal(vetted.code, 0, vetted.err);
+    }
+    assert.deepEqual(problems, []);
+  });
+
+  test('Getting started marks the next step: a credential, then a first call from code (ENG-730)', async () => {
+    await dev.goto(`${origin}/account/developer/`);
+    const steps = dev.getByRole('list', { name: 'Getting started with Developer Mode' });
+    await steps.waitFor();
+    // Earlier tests made a credential and called Silo with it: both done, and nothing required is left.
+    await steps.getByRole('listitem').filter({ hasText: 'Make a credential' }).filter({ hasText: 'Done' }).waitFor();
+    await steps.getByRole('listitem').filter({ hasText: 'Make your first call from code' }).filter({ hasText: 'Done' }).waitFor();
+    await dev.getByText('Every step is done.').waitFor();
+    await shot(dev, 'developer-getting-started');
     assert.deepEqual(problems, []);
   });
 });

@@ -63,6 +63,23 @@ export const ACCOUNT: readonly Place[] = [
       'readDeveloperIdentity'],
   },
   {
+    // Developer Mode's API explorer (ENG-730): this Silo's specification, tried as the person, with code to copy.
+    id: 'apiexplorer', label: 'API explorer', href: '/account/api-explorer/', icon: 'search', permission: 'developer.use',
+    purpose: 'Every operation you can call from code: find one by what it does, try it as yourself, and copy code that does the same.',
+    does: ['Find an operation by any word of its name, path or description', 'See what it takes, what it needs and whether it changes things',
+      'Try it as yourself, under the same checks as Silo\'s pages (a change asks first)', 'Copy the same call for Silo\'s CLI, curl, TypeScript, Python or Go'],
+    keywords: ['api', 'explorer', 'openapi', 'swagger', 'try it', 'operations', 'endpoints', 'routes', 'playground', 'reference', 'curl', 'developer'],
+    routes: [],
+  },
+  {
+    // Developer Mode's code examples (ENG-730): what people do most from code, in each language.
+    id: 'codeexamples', label: 'Code examples', href: '/account/code-examples/', icon: 'code', permission: 'developer.use',
+    purpose: 'Code for what people do most from code: a query, proposing an Action, Data Silo SQL, a simulation, following a job and receiving events.',
+    does: ['Copy an example in TypeScript, Python or Go, on the SDKs this Silo serves', 'Copy the same with Silo\'s CLI', 'See what each example reads from the environment'],
+    keywords: ['examples', 'samples', 'snippets', 'code', 'sdk', 'typescript', 'python', 'go', 'cli', 'webhook signature', 'how to', 'developer'],
+    routes: [],
+  },
+  {
     // Developer Mode's usage and request history (ENG-726): a person's own, or everyone's for a holder of developer.manage.
     id: 'developerusage', label: 'Developer usage', href: '/account/developer-usage/', icon: 'chart', permission: 'developer.use',
     purpose: 'What your credentials and signed-in tools did: requests and failures each day, the tokens their work was charged, and each request.',
