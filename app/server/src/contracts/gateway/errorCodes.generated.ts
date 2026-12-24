@@ -1341,7 +1341,7 @@ export const ERROR_CODES: readonly ErrorCodeReference[] = [
   { code: 'metering.<kind>', categories: ['bounds'] },
   { code: 'metering.allowance_missing', categories: ['internal'], message: 'the allowance was not found after it was granted' },
   { code: 'metering.charge_conflict', categories: ['conflict'], message: 'the balance changed during the charge; retry' },
-  { code: 'metering.developer_budget_reached', categories: ['bounds'], message: '<kind> Developer Mode budget of <budget> tokens <month> ' },
+  { code: 'metering.developer_budget_reached', categories: ['bounds'], message: '<kind> Developer Mode budget of <budget> <pool> <month> ' },
   { code: 'metering.developer_credits_whose', categories: ['validation'], message: 'another person\'s credits are read with every=true' },
   { code: 'metering.engagement_not_active', categories: ['conflict'], message: 'the engagement is <status>; nothing more is charged to it' },
   { code: 'metering.engagement_unknown', categories: ['not_found'], message: 'no such engagement' },

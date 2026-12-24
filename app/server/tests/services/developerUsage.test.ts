@@ -28,7 +28,7 @@ const ALL = DEVELOPER_SCOPES as unknown as string[];
 const DEFAULTS: Omit<DeveloperPolicyChange, 'version'> = {
   requestsPerMinute: { organisation: null, person: null, credential: null },
   concurrent: { person: null, credential: null },
-  budget: { period: 'period', personTokens: null, credentialTokens: null, atLimit: 'alert' },
+  budget: { period: 'period', personTokens: null, credentialTokens: null, personSimulations: null, credentialSimulations: null, atLimit: 'alert' },
   scopes: { credential: ALL as never, application: ALL as never, firstParty: ALL as never, registered: ALL as never },
   lifetime: { maxCredentialDays: 365, maxGrantDays: 365, rotationDays: null },
   ipAllow: [],

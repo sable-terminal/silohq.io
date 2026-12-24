@@ -34,7 +34,15 @@ const subjectKey = (s: { credentialId: string | null; grantId: string | null }):
 const subjectQuery = (key: string): { credentialId?: string; grantId?: string } =>
   key.startsWith('c:') ? { credentialId: key.slice(2) } : key.startsWith('g:') ? { grantId: key.slice(2) } : {};
 
-const tokens = (text: string | undefined): string => (text === undefined || text === '0' ? '—' : plural(Number(text), 'token'));
+/** What a request, credential or tool was charged: its tokens and simulations (ENG-734), or a dash for nothing. */
+const charged = (c: { tokens: string; simulations: string } | undefined): string => {
+  const parts = [
+    ...(c === undefined || Number(c.tokens) === 0 ? [] : [plural(Number(c.tokens), 'token')]),
+    ...(c === undefined || Number(c.simulations) === 0 ? [] : [simulations(Number(c.simulations))]),
+  ];
+  return parts.length === 0 ? '—' : parts.join(' · ');
+};
+const simulations = (n: number): string => `${n.toLocaleString(undefined, { maximumFractionDigits: 2 })} simulation${n === 1 ? '' : 's'}`;
 const ms = (n: number): string => (n < 1000 ? `${n} ms` : `${(n / 1000).toFixed(1)} s`);
 /** A User-Agent's first product, such as python-requests/2.32.3 or silo-cli/1.0: enough to tell clients apart. */
 const clientOf = (userAgent: string): string => userAgent.split(/\s+/)[0]!.slice(0, 40);
@@ -82,7 +90,8 @@ function DailyChart({ days }: { days: Usage['days'] }) {
 function Figures({ usage, credits }: { usage: Usage; credits: Credits | undefined }) {
   const total = usage.days.reduce((n, d) => n + d.requests, 0);
   const failed = usage.days.reduce((n, d) => n + d.failed, 0);
-  const charged = credits?.days.reduce((n, d) => n + Number(d.tokens), 0);
+  const chargedTokens = credits?.days.reduce((n, d) => n + Number(d.tokens), 0);
+  const chargedSimulations = credits?.days.reduce((n, d) => n + Number(d.simulations), 0) ?? 0;
   const slowest = Math.max(0, ...usage.subjects.map((s) => s.p95Ms));
   return (
     <div className={styles.figures}>
@@ -91,7 +100,10 @@ function Figures({ usage, credits }: { usage: Usage; credits: Credits | undefine
         <span className={styles.figureValue}>{failed.toLocaleString()} <span className={styles.figureNote}>{percent(failed, total)}</span></span>
         <span className={styles.figureLabel}>Failed or refused</span>
       </div>
-      <div className={styles.figure}><span className={styles.figureValue}>{charged === undefined ? '…' : charged.toLocaleString()}</span><span className={styles.figureLabel}>Tokens charged</span></div>
+      <div className={styles.figure}>
+        <span className={styles.figureValue}>{chargedTokens === undefined ? '…' : chargedTokens.toLocaleString()}</span>
+        <span className={styles.figureLabel}>Tokens charged{chargedSimulations > 0 ? `, and ${simulations(chargedSimulations)}` : ''}</span>
+      </div>
       <div className={styles.figure}><span className={styles.figureValue}>{usage.subjects.length === 0 ? '—' : ms(slowest)}</span><span className={styles.figureLabel}>Slowest 5% took at least</span></div>
     </div>
   );
@@ -117,7 +129,7 @@ function History({ query, everyone, subject, onSubject, usage }: {
   const shown = pages.pages.flatMap((p) => p.requests);
   const correlationIds = shown.slice(-200).map((q) => q.correlationId).join(',');
   const credits = useQuery('listDeveloperCredits', correlationIds === '' ? null : { query: { ...query, days: 90, correlationIds } as never });
-  const chargedFor = useMemo(() => new Map((credits.data?.requests ?? []).map((q) => [q.correlationId, q.tokens])), [credits.data]);
+  const chargedFor = useMemo(() => new Map((credits.data?.requests ?? []).map((q) => [q.correlationId, q])), [credits.data]);
   return (
     <Section title="Request history" description="Each request, newest first. Nothing sent or returned is kept, only what was asked for and how it was answered.">
       <Toolbar>
@@ -143,7 +155,7 @@ function History({ query, everyone, subject, onSubject, usage }: {
               ? <Badge tone="ok">{q.status}</Badge>
               : <span className={styles.answer}><Badge tone="danger">{q.status}</Badge>{q.errorCode !== null ? <span className={styles.mono}>{q.errorCode}</span> : null}</span>) },
             { id: 'took', header: 'Took', align: 'end', cell: (q: Request) => <span className={styles.mono}>{ms(q.durationMs)}</span> },
-            { id: 'credits', header: 'Charged', align: 'end', cell: (q: Request) => <span className={styles.mono}>{tokens(chargedFor.get(q.correlationId))}</span> },
+            { id: 'credits', header: 'Charged', align: 'end', cell: (q: Request) => <span className={styles.mono}>{charged(chargedFor.get(q.correlationId))}</span> },
             { id: 'client', header: 'Client', cell: (q: Request) => (q.userAgent === null ? <span className={styles.muted}>Not said</span>
               : <span className={styles.mono} title={q.userAgent}>{clientOf(q.userAgent)}</span>) },
             { id: 'ref', header: 'Reference', cell: (q: Request) => (
@@ -169,12 +181,12 @@ export function DeveloperUsage() {
   const query = useMemo(() => ({ ...(everyone ? { every: 'true' } : {}), ...subjectQuery(subject) }) as Record<string, string>, [everyone, subject]);
   const usage = useQuery('readDeveloperUsage', { query: { ...query, days: Number(days) } as never });
   const credits = useQuery('listDeveloperCredits', { query: { ...query, days: Number(days) } as never });
-  const creditOf = useMemo(() => new Map((credits.data?.subjects ?? []).map((s) => [subjectKey(s), s.tokens])), [credits.data]);
+  const creditOf = useMemo(() => new Map((credits.data?.subjects ?? []).map((s) => [subjectKey(s), s])), [credits.data]);
   const onSubject = (key: string) => set({ subject: key });
 
   return (
     <Page title="Developer usage" width="full"
-      description="What your credentials and signed-in tools did: requests, failures and the tokens their work was charged. Kept for 90 days."
+      description="What your credentials and signed-in tools did: requests, failures and the tokens and simulations their work was charged. Kept for 90 days."
       meta={usage.data !== undefined ? <span>Days in {usage.data.timeZone}</span> : undefined}>
       <div className={styles.stack}>
         <Toolbar>
@@ -212,7 +224,7 @@ export function DeveloperUsage() {
                   { id: 'requests', header: 'Requests', align: 'end', cell: (s) => <span className={styles.mono}>{s.requests.toLocaleString()}</span> },
                   { id: 'failed', header: 'Failed', align: 'end', cell: (s) => <span className={styles.mono}>{s.failed.toLocaleString()} ({percent(s.failed, s.requests)})</span> },
                   { id: 'p95', header: 'Slowest 5%', align: 'end', cell: (s) => <span className={styles.mono}>{ms(s.p95Ms)}</span> },
-                  { id: 'credits', header: 'Charged', align: 'end', cell: (s) => <span className={styles.mono}>{tokens(creditOf.get(subjectKey(s)))}</span> },
+                  { id: 'credits', header: 'Charged', align: 'end', cell: (s) => <span className={styles.mono}>{charged(creditOf.get(subjectKey(s)))}</span> },
                   { id: 'last', header: 'Last request', cell: (s) => <Time value={s.lastAt} /> },
                 ]} />
               </Section>

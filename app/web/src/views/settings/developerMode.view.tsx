@@ -35,7 +35,8 @@ const KINDS: readonly { id: Kind; label: string; what: string }[] = [
 interface Draft {
   rpmOrganisation: string; rpmPerson: string; rpmCredential: string;
   concurrentPerson: string; concurrentCredential: string;
-  budgetPeriod: Policy['budget']['period']; budgetPerson: string; budgetCredential: string; atLimit: Policy['budget']['atLimit'];
+  budgetPeriod: Policy['budget']['period']; budgetPerson: string; budgetCredential: string;
+  simulationsPerson: string; simulationsCredential: string; atLimit: Policy['budget']['atLimit'];
   scopes: Policy['scopes'];
   maxCredentialDays: string; maxGrantDays: string; rotate: boolean; rotationDays: string;
   addresses: string;
@@ -47,7 +48,8 @@ function draftOf(p: Policy): Draft {
   return {
     rpmOrganisation: text(p.requestsPerMinute.organisation), rpmPerson: text(p.requestsPerMinute.person), rpmCredential: text(p.requestsPerMinute.credential),
     concurrentPerson: text(p.concurrent.person), concurrentCredential: text(p.concurrent.credential),
-    budgetPeriod: p.budget.period, budgetPerson: text(p.budget.personTokens), budgetCredential: text(p.budget.credentialTokens), atLimit: p.budget.atLimit,
+    budgetPeriod: p.budget.period, budgetPerson: text(p.budget.personTokens), budgetCredential: text(p.budget.credentialTokens),
+    simulationsPerson: text(p.budget.personSimulations), simulationsCredential: text(p.budget.credentialSimulations), atLimit: p.budget.atLimit,
     scopes: p.scopes,
     maxCredentialDays: String(p.lifetime.maxCredentialDays), maxGrantDays: String(p.lifetime.maxGrantDays),
     rotate: p.lifetime.rotationDays !== null, rotationDays: text(p.lifetime.rotationDays ?? 90),
@@ -100,7 +102,10 @@ function PolicyForm({ policy }: { policy: Policy }) {
     const r = await save.run({ body: {
       requestsPerMinute: { organisation: limit(draft.rpmOrganisation), person: limit(draft.rpmPerson), credential: limit(draft.rpmCredential) },
       concurrent: { person: limit(draft.concurrentPerson), credential: limit(draft.concurrentCredential) },
-      budget: { period: draft.budgetPeriod, personTokens: limit(draft.budgetPerson), credentialTokens: limit(draft.budgetCredential), atLimit: draft.atLimit },
+      budget: {
+        period: draft.budgetPeriod, personTokens: limit(draft.budgetPerson), credentialTokens: limit(draft.budgetCredential),
+        personSimulations: limit(draft.simulationsPerson), credentialSimulations: limit(draft.simulationsCredential), atLimit: draft.atLimit,
+      },
       scopes: draft.scopes as never,
       lifetime: {
         maxCredentialDays: Number(draft.maxCredentialDays), maxGrantDays: Number(draft.maxGrantDays),
@@ -129,7 +134,8 @@ function PolicyForm({ policy }: { policy: Policy }) {
           <TextField label="Each credential or tool" type="number" min={1} max={10000} inputMode="numeric" placeholder="No limit" {...field('concurrentCredential')} />
         </div>
       </Section>
-      <Section title="Credit budgets" description="Tokens used by work done from code. People who manage Developer Mode are told at 80% and at 100%.">
+      <Section title="Credit budgets"
+        description="Tokens and simulations used by work done from code, each with its own budget. The people who manage Developer Mode, and the owner of the credential or tool, are told at 80% and at 100%.">
         <div className={styles.form}>
           <RadioGroup name="budget-period" label="Each budget is for" value={draft.budgetPeriod} onChange={set('budgetPeriod')} options={[
             { value: 'period', label: 'A month', hint: 'Your organisation\'s billing month.' },
@@ -138,6 +144,11 @@ function PolicyForm({ policy }: { policy: Policy }) {
           <div className={styles.fields}>
             <TextField label="Each person, tokens" type="number" min={1} inputMode="numeric" placeholder="No budget" {...field('budgetPerson')} />
             <TextField label="Each credential or tool, tokens" type="number" min={1} inputMode="numeric" placeholder="No budget" {...field('budgetCredential')} />
+          </div>
+          <div className={styles.fields}>
+            <TextField label="Each person, simulations" type="number" min={1} max={1000000} inputMode="numeric" placeholder="No budget" {...field('simulationsPerson')}
+              hint="A run counts as one, a re-run as the part of one your plan charges." />
+            <TextField label="Each credential or tool, simulations" type="number" min={1} max={1000000} inputMode="numeric" placeholder="No budget" {...field('simulationsCredential')} />
           </div>
           <RadioGroup name="budget-action" label="When a budget is used up" value={draft.atLimit} onChange={set('atLimit')} options={[
             { value: 'alert', label: 'Tell us only', hint: 'Work carries on.' },

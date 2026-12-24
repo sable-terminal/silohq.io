@@ -157,16 +157,16 @@ These are set in Settings › Developer Mode by `developer.manage`. Each change 
   on self-serve plans, and by the cell's provisioned capacity on contractual ones.
 - **Concurrent executions:** in-flight requests and running background jobs started by credentials, per credential
   and per person.
-- **Credit budgets per period:** per credential and per person.
+- **Credit budgets per period:** per credential and per person, one for tokens and one for simulations (D-29).
   - An alert at 80%.
-  - At 100% the organisation chooses: alert only, or a hard limit that refuses metered work.
+  - At 100% the organisation chooses: alert only, or a hard limit that refuses work charged to that budget.
 - **Credential permissions:** the scopes a credential may be given, per kind.
 - **Expiry and rotation:** the longest lifetime allowed, and whether a personal credential's secret must be rotated
   within it.
 - **IP restrictions:** CIDR allow-lists for the organisation and per credential. A call from elsewhere is refused with
   `developer.ip_not_allowed`.
-- **Usage alerts and hard limits:** people holding `developer.manage` are told, in the product and by email, as with the
-  storage and compute allowances.
+- **Usage alerts and hard limits:** people holding `developer.manage` are told, and so is the credential's or
+  sign-in's owner (D-30), in the product and by email, as with the storage and compute allowances.
 
 ### 2.7 Usage and request history
 
@@ -1184,6 +1184,40 @@ That meant 10 per credential and 30 per address in ten minutes, so CI running `s
     wrong secrets lock it for the window;
   - `authGuard.test.ts`: the guard counts a credential's failures only.
 - **Web:** the first credential's dialog shows the terms and waits for them; registering an application ticks them.
+
+### After the decisions: separate simulation budgets, and owners told, 24 December 2026 (ENG-734)
+
+As Tommy answered D-29 and D-30.
+
+**A simulation budget beside the token budget (D-29)**
+- **Settings › Developer Mode:** for each person and each credential or tool, in whole simulations. A run counts one; a
+  re-run counts the part of one the plan charges.
+- **Shared settings:** the token budget's period and its choice at 100% (only tell, or refuse) apply to both.
+- **The policy:** `iam.developer_policies` gains `budget_simulations_person` and `budget_simulations_credential`. A
+  credential's may not be more than a person's (`developer.policy_invalid`), and `iam.developer_session_controls`
+  returns both.
+- **Metering:** a charge in a developer session counts against its pool's budgets, in the same locked transaction.
+  - **Usage:** `billing.developer_budget_usage` gains `simulations`.
+  - **Warnings:** `billing.developer_budget_warnings` names its `pool`, with `used` and `budget` in that pool's units.
+  - **Refusals:** `metering.developer_budget_reached`'s details name the pool.
+- **Account › Developer usage:** shows the simulations charged beside the tokens, for each credential, tool and request
+  and in the figures.
+
+**The owner told (D-30)**
+- **Who:** at 80% and 100% the credential's or sign-in's owner is told, besides the holders of `developer.manage`.
+- **The new notification kind** is `developer_budget_yours`, in the product and by email. It leads to their usage,
+  where `developer_budget_reached` leads to the settings.
+- **An owner who manages Developer Mode** is told once, as one of those who manage it.
+
+**Tests**
+- **Server, `developerControls.test.ts`:**
+  - the token budget's owner is told of both thresholds;
+  - a new test holds simulations to their own budget: five charged, the sixth refused naming the pool, tokens
+    unaffected;
+  - each threshold is told to the owner and the Super admin, and a credential's simulation budget above a person's is
+    refused.
+- **Web, `developer.test.ts`:** the simulation budget is set in Settings and saved; Developer usage shows a charged
+  simulation beside the tokens.
 
 ## 5. The brief (Tommy, 23 December 2026)
 

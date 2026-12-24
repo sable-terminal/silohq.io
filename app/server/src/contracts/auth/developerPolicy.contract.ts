@@ -4,8 +4,9 @@
 // - Requests per minute for the organisation's Developer Mode traffic, per person and per credential or sign-in; the
 //   cell's own limits hold beside them (D-28: plan ceilings come with billing).
 // - Concurrency: requests in flight, and background jobs queued or running, per credential or sign-in and per person.
-// - Credit budgets: tokens per day or billing period, per credential or sign-in and per person; at 80% and 100% the
-//   holders of developer.manage are told, and at 100% the organisation chooses to be told only or to refuse (D-29, D-30).
+// - Credit budgets: tokens and simulations, each its own budget (D-29), per day or billing period, per credential or
+//   sign-in and per person; at 80% and 100% the holders of developer.manage and the credential's or sign-in's owner are
+//   told (D-30), and at 100% the organisation chooses to be told only or to refuse.
 // - The scopes each kind may have: personal credentials, the organisation's applications, Silo's CLI and MCP bridge, and
 //   tools that registered themselves. None turns a kind off.
 // - The longest a credential and a sign-in may last, and how long a credential's secret may go unrotated.
@@ -35,6 +36,8 @@ export const cidrText = z.string().trim().min(1).max(50);
 const perMinute = z.int().min(1).max(1_000_000).nullable();
 const concurrent = z.int().min(1).max(10_000).nullable();
 const tokens = z.int().min(1).max(1_000_000_000_000).nullable();
+/** Whole simulations: a run counts one, a re-run the part of one the plan charges (ENG-734). */
+const simulations = z.int().min(1).max(1_000_000).nullable();
 const days = z.int().min(1).max(365);
 const scopeSet = z.array(developerScope).max(26).refine((s) => new Set(s).size === s.length, 'each scope once');
 const instant = z.iso.datetime({ offset: true });
@@ -47,7 +50,9 @@ const policyFields = {
     period: z.enum(['day', 'period']),
     personTokens: tokens,
     credentialTokens: tokens,
-    /** At 100%: alert only tells; refuse stops metered work until the period ends or the budget is raised. */
+    personSimulations: simulations,
+    credentialSimulations: simulations,
+    /** At 100%: alert only tells; refuse stops work charged to that budget until the period ends or the budget is raised. */
     atLimit: z.enum(['alert', 'refuse']),
   }),
   scopes: z.strictObject({ credential: scopeSet, application: scopeSet, firstParty: scopeSet, registered: scopeSet }),

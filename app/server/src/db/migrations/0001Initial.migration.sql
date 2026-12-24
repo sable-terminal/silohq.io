@@ -2167,6 +2167,9 @@ create table iam.developer_policies (
   budget_period                    text not null default 'period' check (budget_period in ('day', 'period')),
   budget_tokens_person             bigint check (budget_tokens_person between 1 and 1000000000000),
   budget_tokens_credential         bigint check (budget_tokens_credential between 1 and 1000000000000),
+  -- Simulations a person and a credential or grant may be charged in the period (D-29, ENG-734): a run counts one.
+  budget_simulations_person        integer check (budget_simulations_person between 1 and 1000000),
+  budget_simulations_credential    integer check (budget_simulations_credential between 1 and 1000000),
   budget_action                    text not null default 'alert' check (budget_action in ('alert', 'refuse')),
   credential_scopes                text[] not null check (iam.developer_scope_set_valid(credential_scopes)),
   application_scopes               text[] not null check (iam.developer_scope_set_valid(application_scopes)),
@@ -2187,7 +2190,9 @@ create table iam.developer_policies (
   check (requests_per_minute_credential is null or requests_per_minute_person is null
          or requests_per_minute_credential <= requests_per_minute_person),
   check (concurrent_per_credential is null or concurrent_per_person is null or concurrent_per_credential <= concurrent_per_person),
-  check (budget_tokens_credential is null or budget_tokens_person is null or budget_tokens_credential <= budget_tokens_person)
+  check (budget_tokens_credential is null or budget_tokens_person is null or budget_tokens_credential <= budget_tokens_person),
+  check (budget_simulations_credential is null or budget_simulations_person is null
+         or budget_simulations_credential <= budget_simulations_person)
 );
 comment on table iam.developer_policies is
   'Developer Mode''s controls for an organisation (ENG-725): limits, concurrency, budgets, scopes per kind, lifetimes, addresses.';
@@ -2198,7 +2203,8 @@ create trigger developer_policies_frozen before update on iam.developer_policies
   for each row execute function platform.freeze_columns('organisation_id', 'created_at');
 grant select, insert on iam.developer_policies to silo_auth;
 grant update (requests_per_minute_organisation, requests_per_minute_person, requests_per_minute_credential, concurrent_per_person,
-              concurrent_per_credential, budget_period, budget_tokens_person, budget_tokens_credential, budget_action,
+              concurrent_per_credential, budget_period, budget_tokens_person, budget_tokens_credential, budget_simulations_person,
+              budget_simulations_credential, budget_action,
               credential_scopes, application_scopes, first_party_scopes, registered_scopes, max_credential_days, max_grant_days,
               rotation_days, ip_allow, updated_by, version) on iam.developer_policies to silo_auth;
 -- silo_app reads them only to move an organisation to another cell (spec 6.4); metering and background jobs read what
@@ -3404,13 +3410,14 @@ create index background_jobs_open_by_session on platform.background_jobs (organi
 -- organisation (app.org_id); no row for any other session.
 create function iam.developer_session_controls(p_session_id uuid)
 returns table (membership_id uuid, credential_id uuid, grant_id uuid, budget_period text, budget_tokens_person bigint,
-               budget_tokens_credential bigint, budget_action text, concurrent_per_person integer, concurrent_per_credential integer)
+               budget_tokens_credential bigint, budget_action text, concurrent_per_person integer, concurrent_per_credential integer,
+               budget_simulations_person integer, budget_simulations_credential integer)
 language sql stable security definer
 set search_path = pg_catalog
 as $$
   select s.active_membership_id, s.developer_credential_id, s.oauth_grant_id, coalesce(p.budget_period, 'period'),
          p.budget_tokens_person, p.budget_tokens_credential, coalesce(p.budget_action, 'alert'), p.concurrent_per_person,
-         p.concurrent_per_credential
+         p.concurrent_per_credential, p.budget_simulations_person, p.budget_simulations_credential
   from iam.sessions s
   left join iam.developer_policies p on p.organisation_id = s.organisation_id
   where s.id = p_session_id and s.auth_method = 'developer'
@@ -14171,7 +14178,8 @@ create table workspace.notifications (
                                                          'pipeline_updated', 'pipeline_update_waiting', 'pipeline_update_blocked',
                                                          'pipeline_join_devalidated', 'storage_allowance_reached',
                                                          'compute_allowance_reached', 'data_silo_view_removed',
-                                                         'data_silo_stream_paused', 'developer_budget_reached')),
+                                                         'data_silo_stream_paused', 'developer_budget_reached',
+                                                         'developer_budget_yours')),
   channel                  text not null default 'in_app' check (channel in ('in_app', 'email', 'mobile_push')),
   created_at               timestamptz not null default now(),
   delivered_at             timestamptz,
@@ -14222,6 +14230,7 @@ create table workspace.notifications (
            when 'data_silo_view_removed' then data_silo_view_id is not null
            when 'data_silo_stream_paused' then data_silo_stream_batch_id is not null
            when 'developer_budget_reached' then developer_budget_warning_id is not null
+           when 'developer_budget_yours' then developer_budget_warning_id is not null
          end),
   check ((acknowledge_due_at is not null) = (kind = 'cron_escalate')),
   check (acknowledged_at is null or kind = 'cron_escalate'),
@@ -25295,7 +25304,8 @@ alter table workspace.notifications add constraint notifications_compute_allowan
 -- billing.developer_budget_usage, billing.developer_budget_warnings
 -- ===========================================================================
 
--- Developer Mode's credit budgets (ENG-725): the tokens charged for work done through a credential or an OAuth grant, in
+-- Developer Mode's credit budgets (ENG-725, ENG-734): the tokens and simulations charged for work done through a credential
+-- or an OAuth grant, in
 -- one budget period, for the credential or grant (subject_kind credential or grant) and for its person (person: the
 -- membership). Metering adds to both rows in the charge's transaction, holding them locked, so a hard limit holds when
 -- charges race. period_start is the day, or the first day of the billing month, in the organisation's calendar.
@@ -25305,19 +25315,22 @@ create table billing.developer_budget_usage (
   subject_id      uuid not null,
   period_start    date not null,
   tokens          bigint not null default 0 check (tokens >= 0),
+  -- A run counts one, a re-run the part of one its plan charges (numeric(12,4) charges).
+  simulations     numeric(18,4) not null default 0 check (simulations >= 0),
   updated_at      timestamptz not null default now(),
   primary key (organisation_id, subject_kind, subject_id, period_start)
 );
 comment on table billing.developer_budget_usage is
-  'Tokens charged through each developer credential, OAuth grant and person, per budget period (ENG-725).';
+  'Tokens and simulations charged through each developer credential, OAuth grant and person, per budget period (ENG-725, ENG-734).';
 create index developer_budget_usage_period on billing.developer_budget_usage (period_start);
 select platform.add_updated_at_trigger('billing.developer_budget_usage');
 select platform.enable_tenant_rls('billing.developer_budget_usage');
 grant select, insert, update on billing.developer_budget_usage to silo_app;
 grant select on billing.developer_budget_usage to silo_report;
 
--- A budget reaching 80% or 100% (ENG-725), once per subject, period and threshold. The holders of developer.manage are
--- told (D-30); at 100% with action refuse, metered work through it stops until the period ends or the budget is raised.
+-- A budget reaching 80% or 100% (ENG-725), once per budget (tokens or simulations, D-29), subject, period and threshold.
+-- The holders of developer.manage and the credential's or grant's owner are told (D-30, ENG-734); at 100% with action
+-- refuse, work charged to that budget stops until the period ends or the budget is raised.
 create table billing.developer_budget_warnings (
   id              uuid primary key,
   organisation_id uuid not null references iam.organisations (id),
@@ -25327,24 +25340,26 @@ create table billing.developer_budget_warnings (
   membership_id   uuid not null,
   period_start    date not null,
   threshold       integer not null check (threshold in (80, 100)),
-  used_tokens     bigint not null check (used_tokens >= 0),
-  budget_tokens   bigint not null check (budget_tokens > 0),
+  pool            text not null check (pool in ('tokens', 'simulations')),
+  -- In the pool's units: tokens, or simulations.
+  used            numeric(18,4) not null check (used >= 0),
+  budget          bigint not null check (budget > 0),
   action          text not null check (action in ('alert', 'refuse')),
   reached_at      timestamptz not null,
   notified_at     timestamptz,
   created_at      timestamptz not null default now(),
   unique (organisation_id, id),
-  constraint developer_budget_warnings_key unique (organisation_id, subject_kind, subject_id, period_start, threshold),
+  constraint developer_budget_warnings_key unique (organisation_id, pool, subject_kind, subject_id, period_start, threshold),
   foreign key (organisation_id, membership_id) references iam.memberships (organisation_id, id)
 );
 comment on table billing.developer_budget_warnings is
-  'A Developer Mode budget reaching 80% or 100%, once per credential, grant or person, period and threshold (ENG-725).';
+  'A Developer Mode budget reaching 80% or 100%, once per budget, credential, grant or person, period and threshold (ENG-725).';
 create index developer_budget_warnings_unsent on billing.developer_budget_warnings (organisation_id) where notified_at is null;
 create index developer_budget_warnings_membership on billing.developer_budget_warnings (organisation_id, membership_id);
 select platform.enable_tenant_rls('billing.developer_budget_warnings');
 create trigger developer_budget_warnings_frozen before update on billing.developer_budget_warnings
   for each row execute function platform.freeze_columns('id', 'organisation_id', 'subject_kind', 'subject_id', 'membership_id',
-                                                         'period_start', 'threshold', 'used_tokens', 'budget_tokens', 'action',
+                                                         'period_start', 'threshold', 'pool', 'used', 'budget', 'action',
                                                          'reached_at', 'created_at');
 grant select, insert, update on billing.developer_budget_warnings to silo_app;
 grant select on billing.developer_budget_warnings to silo_report;

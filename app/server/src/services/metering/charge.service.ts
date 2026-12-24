@@ -34,7 +34,7 @@ import { fdeEngagementRepo, fdePrincipalRepo } from '../../repos/fde/index.repo.
 import { AppError, isAppError } from '../../utils/errors.util.ts';
 import { calendarOf, renewAllowances } from './allowances.service.ts';
 import { recordEvent, type MeteringDeps } from './deps.service.ts';
-import { afterBudgetRefusal, countBudgets, developerChargeOf, holdBudgets, tellManagers } from './developerBudgets.service.ts';
+import { afterBudgetRefusal, countBudgets, developerChargeOf, holdBudgets, tellPeople } from './developerBudgets.service.ts';
 import {
   chooseSimulationSource, chooseTokenSource, fromUnits, poolOf, toUnits, weightOf, type Pool, type Source,
 } from './funds.service.ts';
@@ -111,7 +111,7 @@ async function chargeMember(deps: MeteringDeps, ctx: HandlerContext, body: Charg
   const { charged, reached } = await inTransaction(deps.databases.pool('control'), ctx.request, async (db) => {
     const calendar = await calendarOf(db, organisationId);
     const developer = await developerChargeOf(db, ctx, calendar);
-    if (developer !== undefined && pool === 'tokens') await holdBudgets(db, organisationId, developer, Number(weight));
+    if (developer !== undefined) await holdBudgets(db, organisationId, developer, pool, weight);
     const balance = await tokenBalanceRepo.lockByMembership(db, membershipId);
     let source: Source;
     if (pool === 'tokens') {
@@ -156,10 +156,10 @@ async function chargeMember(deps: MeteringDeps, ctx: HandlerContext, body: Charg
       organisationId, membershipId, operation: body.operation, pool, weight, source, correlationId: body.correlationId,
       ...references(body), engagementId: null, developerCredentialId: developer?.credentialId ?? null, oauthGrantId: developer?.grantId ?? null,
     });
-    const crossed = developer !== undefined && pool === 'tokens' && await countBudgets(db, organisationId, developer, Number(weight), ctx.correlationId);
+    const crossed = developer !== undefined && await countBudgets(db, organisationId, developer, pool, weight, ctx.correlationId);
     return { charged: chargedView(row), reached: crossed };
   });
-  if (reached) await tellManagers(deps, organisationId, ctx.correlationId);
+  if (reached) await tellPeople(deps, organisationId, ctx.correlationId);
   return charged;
 }
 

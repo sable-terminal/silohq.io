@@ -34,16 +34,19 @@ three times when the wait is a minute or less, and keep the same Idempotency-Key
   - requests a minute for the organisation, for each person and for each credential or signed-in tool;
   - how many requests and background jobs started from code may run at once, for each person and each credential
     or tool;
-  - token budgets a day or a billing period, for each person and each credential or tool.
+  - budgets a day or a billing period, for each person and each credential or tool: one for tokens and one for
+    simulations (a run counts one, a re-run the part of one your plan charges).
   These count only work from code: people working in Silo itself are not slowed by them.
 
 ## Budgets
 
-Work from code is charged as it is in Silo, and each charge names the credential or sign-in behind it.
+Work from code is charged as it is in Silo, and each charge names the credential or sign-in behind it. Tokens and
+simulations each count against their own budget.
 
-- At **80%** and **100%** of a budget, the people who manage Developer Mode are told.
-- At 100%, your organisation chooses either only to be told, or to refuse further charged work (with
-  `metering.developer_budget_reached`) until the next day or period.
+- At **80%** and **100%** of a budget, the people who manage Developer Mode are told, and so is the credential's or
+  tool's owner.
+- At 100%, your organisation chooses either only to be told, or to refuse further work charged to that budget (with
+  `metering.developer_budget_reached`, whose `details` name the budget) until the next day or period.
 
-**Account › Developer usage** shows each credential's and tool's requests, failures, speed and the tokens it was
-charged.
+**Account › Developer usage** shows each credential's and tool's requests, failures, speed, and the tokens and
+simulations it was charged.

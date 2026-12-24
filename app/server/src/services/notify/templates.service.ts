@@ -89,6 +89,7 @@ const ABOUT: Readonly<Record<(typeof NOTIFICATION_KINDS)[number], string>> = {
   data_silo_view_removed: 'A view you made in the Data Silo was removed, as you may no longer read a database it read',
   data_silo_stream_paused: 'A stream you made into the Data Silo paused: a batch could not be loaded',
   developer_budget_reached: 'Work done from code is nearing or has used a Developer Mode budget',
+  developer_budget_yours: 'Work you do from code is nearing or has used a Developer Mode budget',
 };
 
 /** A notification by email: what it is about and a link to it in the product, nothing more. */

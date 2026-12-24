@@ -38,17 +38,17 @@ export const developerBudgetWarningRepo = {
 
   /** Records a threshold reached unless it already was this period; whether it was recorded now. */
   async recordOnce(db: Queryable, row: Pick<DeveloperBudgetWarning, 'id' | 'organisationId' | 'subjectKind' | 'subjectId' | 'membershipId'
-    | 'periodStart' | 'threshold' | 'usedTokens' | 'budgetTokens' | 'action' | 'reachedAt'>): Promise<boolean> {
+    | 'periodStart' | 'threshold' | 'pool' | 'used' | 'budget' | 'action' | 'reachedAt'>): Promise<boolean> {
     const { rowCount } = await db.query(
       `insert into billing.developer_budget_warnings
-         (id, organisation_id, subject_kind, subject_id, membership_id, period_start, threshold, used_tokens, budget_tokens, action, reached_at)
-       values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11) on conflict on constraint developer_budget_warnings_key do nothing`,
-      [row.id, row.organisationId, row.subjectKind, row.subjectId, row.membershipId, row.periodStart, row.threshold, row.usedTokens,
-        row.budgetTokens, row.action, row.reachedAt]);
+         (id, organisation_id, subject_kind, subject_id, membership_id, period_start, threshold, pool, used, budget, action, reached_at)
+       values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12) on conflict on constraint developer_budget_warnings_key do nothing`,
+      [row.id, row.organisationId, row.subjectKind, row.subjectId, row.membershipId, row.periodStart, row.threshold, row.pool, row.used,
+        row.budget, row.action, row.reachedAt]);
     return rowCount === 1;
   },
 
-  /** Warnings the holders of developer.manage have not been told of yet. */
+  /** Warnings not yet told to the holders of developer.manage and the owner. */
   async unsent(db: Queryable): Promise<DeveloperBudgetWarning[]> {
     const { rows } = await db.query(
       `select ${developerBudgetWarningTable.select} from billing.developer_budget_warnings where notified_at is null order by created_at, id limit 100`);

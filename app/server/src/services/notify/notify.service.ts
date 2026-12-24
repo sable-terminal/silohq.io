@@ -84,6 +84,7 @@ const SOURCE_OF_KIND: Record<Notification['kind'], string> = {
   data_silo_view_removed: 'dataSiloViewId',
   data_silo_stream_paused: 'dataSiloStreamBatchId',
   developer_budget_reached: 'developerBudgetWarningId',
+  developer_budget_yours: 'developerBudgetWarningId',
 };
 
 const encodeCursor = (n: { createdAt: string; id: string }): string => Buffer.from(`${n.createdAt}|${n.id}`, 'utf8').toString('base64url');

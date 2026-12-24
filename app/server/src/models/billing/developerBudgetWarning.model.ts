@@ -4,8 +4,8 @@
 import type { TableSpec } from '../table.model.ts';
 
 /**
- * A Developer Mode budget reaching 80% or 100%, once per credential, grant or person, period and
- * threshold (ENG-725).
+ * A Developer Mode budget reaching 80% or 100%, once per budget, credential, grant or person,
+ * period and threshold (ENG-725).
  */
 export interface DeveloperBudgetWarning {
   id: string;
@@ -15,8 +15,9 @@ export interface DeveloperBudgetWarning {
   membershipId: string;
   periodStart: string;
   threshold: number;
-  usedTokens: string;
-  budgetTokens: string;
+  pool: 'tokens' | 'simulations';
+  used: string;
+  budget: string;
   action: 'alert' | 'refuse';
   reachedAt: string;
   notifiedAt: string | null;
@@ -32,8 +33,9 @@ export interface NewDeveloperBudgetWarning {
   membershipId: string;
   periodStart: string;
   threshold: number;
-  usedTokens: string;
-  budgetTokens: string;
+  pool: 'tokens' | 'simulations';
+  used: string;
+  budget: string;
   action: 'alert' | 'refuse';
   reachedAt: string;
   notifiedAt?: string | null;
@@ -56,8 +58,9 @@ export const developerBudgetWarningTable: TableSpec<DeveloperBudgetWarning> = {
     membershipId: '"membership_id"',
     periodStart: '"period_start"',
     threshold: '"threshold"',
-    usedTokens: '"used_tokens"',
-    budgetTokens: '"budget_tokens"',
+    pool: '"pool"',
+    used: '"used"',
+    budget: '"budget"',
     action: '"action"',
     reachedAt: '"reached_at"',
     notifiedAt: '"notified_at"',
@@ -72,8 +75,9 @@ export const developerBudgetWarningTable: TableSpec<DeveloperBudgetWarning> = {
     '"membership_id" as "membershipId"',
     '"period_start" as "periodStart"',
     '"threshold"',
-    '"used_tokens" as "usedTokens"',
-    '"budget_tokens" as "budgetTokens"',
+    '"pool"',
+    '"used"',
+    '"budget"',
     '"action"',
     '"reached_at" as "reachedAt"',
     '"notified_at" as "notifiedAt"',

@@ -58,7 +58,8 @@ export interface Notification {
     | 'compute_allowance_reached'
     | 'data_silo_view_removed'
     | 'data_silo_stream_paused'
-    | 'developer_budget_reached';
+    | 'developer_budget_reached'
+    | 'developer_budget_yours';
   channel: 'in_app' | 'email' | 'mobile_push';
   /** When the item was raised. */
   createdAt: string;
@@ -122,7 +123,8 @@ export interface NewNotification {
     | 'compute_allowance_reached'
     | 'data_silo_view_removed'
     | 'data_silo_stream_paused'
-    | 'developer_budget_reached';
+    | 'developer_budget_reached'
+    | 'developer_budget_yours';
   channel?: 'in_app' | 'email' | 'mobile_push';
   createdAt?: string;
   deliveredAt?: string | null;

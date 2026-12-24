@@ -46,6 +46,7 @@ export const NOTIFICATION_KINDS = [
   'data_silo_stream_paused',
   // ENG-725: a Developer Mode budget reached 80% or 100%; the holders of developer.manage, by metering.
   'developer_budget_reached',
+  'developer_budget_yours',
 ] as const;
 
 /** jobKind: for a finished job, what kind of work it was, so the notice can say what finished whatever its age (8 Dec 2026). */

@@ -15535,8 +15535,10 @@ op GET /api/v1/developer/policy readDeveloperPolicy 200 admin:read
     policy object!
       budget object!
         atLimit string! enum=alert|refuse
+        credentialSimulations integer!?
         credentialTokens integer!?
         period string! enum=day|period
+        personSimulations integer!?
         personTokens integer!?
       concurrent object!
         credential integer!?
@@ -28229,7 +28231,7 @@ op GET /api/v1/notifications listNotifications 200 workspace:read
         findingId string!?
         id string!
         jobKind string?
-        kind string! enum=action_completed|action_event_dead_lettered|approval_waiting|compute_allowance_reached|cron_escalate|cron_notify|data_silo_stream_paused|data_silo_view_removed|developer_budget_reached|element_deprecated|element_retiring|finding_new|job_finished|object_view_layout_invalidated|operator_access_emergency|operator_access_waiting|pipeline_join_devalidated|pipeline_run_failed|pipeline_update_blocked|pipeline_update_waiting|pipeline_updated|relationship_devalidated|scenario_run_complete|storage_allowance_reached|support_replied|use_case_question
+        kind string! enum=action_completed|action_event_dead_lettered|approval_waiting|compute_allowance_reached|cron_escalate|cron_notify|data_silo_stream_paused|data_silo_view_removed|developer_budget_reached|developer_budget_yours|element_deprecated|element_retiring|finding_new|job_finished|object_view_layout_invalidated|operator_access_emergency|operator_access_waiting|pipeline_join_devalidated|pipeline_run_failed|pipeline_update_blocked|pipeline_update_waiting|pipeline_updated|relationship_devalidated|scenario_run_complete|storage_allowance_reached|support_replied|use_case_question
         objectViewLayoutId string!?
         ontologyElementId string!?
         operatorAccessSessionId string!?
@@ -28265,7 +28267,7 @@ op GET /api/v1/notifications/{notificationId} readNotification 200 workspace:rea
       findingId string!?
       id string!
       jobKind string?
-      kind string! enum=action_completed|action_event_dead_lettered|approval_waiting|compute_allowance_reached|cron_escalate|cron_notify|data_silo_stream_paused|data_silo_view_removed|developer_budget_reached|element_deprecated|element_retiring|finding_new|job_finished|object_view_layout_invalidated|operator_access_emergency|operator_access_waiting|pipeline_join_devalidated|pipeline_run_failed|pipeline_update_blocked|pipeline_update_waiting|pipeline_updated|relationship_devalidated|scenario_run_complete|storage_allowance_reached|support_replied|use_case_question
+      kind string! enum=action_completed|action_event_dead_lettered|approval_waiting|compute_allowance_reached|cron_escalate|cron_notify|data_silo_stream_paused|data_silo_view_removed|developer_budget_reached|developer_budget_yours|element_deprecated|element_retiring|finding_new|job_finished|object_view_layout_invalidated|operator_access_emergency|operator_access_waiting|pipeline_join_devalidated|pipeline_run_failed|pipeline_update_blocked|pipeline_update_waiting|pipeline_updated|relationship_devalidated|scenario_run_complete|storage_allowance_reached|support_replied|use_case_question
       objectViewLayoutId string!?
       ontologyElementId string!?
       operatorAccessSessionId string!?
@@ -28301,7 +28303,7 @@ op POST /api/v1/notifications/{notificationId}/acknowledgement acknowledgeNotifi
       findingId string!?
       id string!
       jobKind string?
-      kind string! enum=action_completed|action_event_dead_lettered|approval_waiting|compute_allowance_reached|cron_escalate|cron_notify|data_silo_stream_paused|data_silo_view_removed|developer_budget_reached|element_deprecated|element_retiring|finding_new|job_finished|object_view_layout_invalidated|operator_access_emergency|operator_access_waiting|pipeline_join_devalidated|pipeline_run_failed|pipeline_update_blocked|pipeline_update_waiting|pipeline_updated|relationship_devalidated|scenario_run_complete|storage_allowance_reached|support_replied|use_case_question
+      kind string! enum=action_completed|action_event_dead_lettered|approval_waiting|compute_allowance_reached|cron_escalate|cron_notify|data_silo_stream_paused|data_silo_view_removed|developer_budget_reached|developer_budget_yours|element_deprecated|element_retiring|finding_new|job_finished|object_view_layout_invalidated|operator_access_emergency|operator_access_waiting|pipeline_join_devalidated|pipeline_run_failed|pipeline_update_blocked|pipeline_update_waiting|pipeline_updated|relationship_devalidated|scenario_run_complete|storage_allowance_reached|support_replied|use_case_question
       objectViewLayoutId string!?
       ontologyElementId string!?
       operatorAccessSessionId string!?
@@ -28337,7 +28339,7 @@ op POST /api/v1/notifications/{notificationId}/read markNotificationRead 200 wor
       findingId string!?
       id string!
       jobKind string?
-      kind string! enum=action_completed|action_event_dead_lettered|approval_waiting|compute_allowance_reached|cron_escalate|cron_notify|data_silo_stream_paused|data_silo_view_removed|developer_budget_reached|element_deprecated|element_retiring|finding_new|job_finished|object_view_layout_invalidated|operator_access_emergency|operator_access_waiting|pipeline_join_devalidated|pipeline_run_failed|pipeline_update_blocked|pipeline_update_waiting|pipeline_updated|relationship_devalidated|scenario_run_complete|storage_allowance_reached|support_replied|use_case_question
+      kind string! enum=action_completed|action_event_dead_lettered|approval_waiting|compute_allowance_reached|cron_escalate|cron_notify|data_silo_stream_paused|data_silo_view_removed|developer_budget_reached|developer_budget_yours|element_deprecated|element_retiring|finding_new|job_finished|object_view_layout_invalidated|operator_access_emergency|operator_access_waiting|pipeline_join_devalidated|pipeline_run_failed|pipeline_update_blocked|pipeline_update_waiting|pipeline_updated|relationship_devalidated|scenario_run_complete|storage_allowance_reached|support_replied|use_case_question
       objectViewLayoutId string!?
       ontologyElementId string!?
       operatorAccessSessionId string!?

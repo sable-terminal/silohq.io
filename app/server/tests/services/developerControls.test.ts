@@ -36,7 +36,7 @@ const ALL = DEVELOPER_SCOPES as unknown as string[];
 const DEFAULTS: Omit<DeveloperPolicyChange, 'version'> = {
   requestsPerMinute: { organisation: null, person: null, credential: null },
   concurrent: { person: null, credential: null },
-  budget: { period: 'period', personTokens: null, credentialTokens: null, atLimit: 'alert' },
+  budget: { period: 'period', personTokens: null, credentialTokens: null, personSimulations: null, credentialSimulations: null, atLimit: 'alert' },
   scopes: { credential: ALL as never, application: ALL as never, firstParty: ALL as never, registered: ALL as never },
   lifetime: { maxCredentialDays: 365, maxGrantDays: 365, rotationDays: null },
   ipAllow: [],
@@ -235,7 +235,7 @@ describe('Developer Mode\'s controls (ENG-725)', () => {
     await r.cell.migrate.query(
       `insert into billing.token_balances (id, organisation_id, membership_id, purchased_remaining) values ($1, $2, $3, 100000)
        on conflict (organisation_id, membership_id) do update set purchased_remaining = 100000`, [uuidv7(), r.cell.org, developer.membershipId]);
-    await setPolicy({ budget: { period: 'period', personTokens: 100, credentialTokens: 5, atLimit: 'refuse' } });
+    await setPolicy({ budget: { ...DEFAULTS.budget, personTokens: 100, credentialTokens: 5, atLimit: 'refuse' } });
     const { id } = await tokenFor(developer);
     const sessionId = await sessionOf(id);
     const compile = r.cell.client('compile');
@@ -247,13 +247,23 @@ describe('Developer Mode\'s controls (ENG-725)', () => {
     assert.deepEqual([over['subject'], over['limit'], over['used']], ['credential', 5, 5]);
 
     const warnings = await r.cell.migrate.query(
-      `select subject_kind, threshold, used_tokens::int as used, notified_at is not null as told from billing.developer_budget_warnings
+      `select subject_kind, pool, threshold, used::int as used, notified_at is not null as told from billing.developer_budget_warnings
         where organisation_id = $1 and subject_id = $2 order by threshold`, [r.cell.org, id]);
-    assert.deepEqual(warnings.rows.map((w) => [w.subject_kind, w.threshold, w.used, w.told]), [['credential', 80, 4, true], ['credential', 100, 5, true]]);
+    assert.deepEqual(warnings.rows.map((w) => [w.subject_kind, w.pool, w.threshold, w.used, w.told]),
+      [['credential', 'tokens', 80, 4, true], ['credential', 'tokens', 100, 5, true]]);
     const told = await r.cell.migrate.query(
       `select recipient_membership_id, channel from workspace.notifications where organisation_id = $1 and kind = 'developer_budget_reached'
         and recipient_membership_id = $2 order by channel`, [r.cell.org, r.root.membershipId]);
     assert.ok(told.rows.length >= 2, 'the Super admin, who manages Developer Mode, is told in the product and by email');
+    // And the credential's owner, who does not manage Developer Mode, told as its owner (D-30).
+    const owner = await r.cell.migrate.query(
+      `select count(*)::int as n from workspace.notifications where organisation_id = $1 and kind = 'developer_budget_yours' and recipient_membership_id = $2`,
+      [r.cell.org, developer.membershipId]);
+    assert.equal(owner.rows[0].n, 4, 'the owner is told of 80% and 100%, in the product and by email');
+    const ownerAsManager = await r.cell.migrate.query(
+      `select count(*)::int as n from workspace.notifications where organisation_id = $1 and kind = 'developer_budget_reached' and recipient_membership_id = $2`,
+      [r.cell.org, developer.membershipId]);
+    assert.equal(ownerAsManager.rows[0].n, 0);
     const audited = await r.cell.migrate.query(
       `select count(*)::int as n from platform.outbox where organisation_id = $1 and payload->>'event' = 'developer_budget_reached'`, [r.cell.org]);
     assert.ok(audited.rows[0].n >= 2);
@@ -262,7 +272,7 @@ describe('Developer Mode\'s controls (ENG-725)', () => {
     assert.equal(ledger.rows[0].n, 5, 'the refused charge charged nothing');
 
     // Alert only: work carries on past the budget.
-    await setPolicy({ budget: { period: 'period', personTokens: 100, credentialTokens: 5, atLimit: 'alert' } });
+    await setPolicy({ budget: { ...DEFAULTS.budget, personTokens: 100, credentialTokens: 5, atLimit: 'alert' } });
     assert.equal((await charged()).charged, true);
     // A charge outside a developer session is not counted.
     await compile.call(charge, { body: { operation: 'compile', correlationId: uuidv7() } }, {
@@ -272,6 +282,56 @@ describe('Developer Mode\'s controls (ENG-725)', () => {
       `select subject_kind, tokens::int as tokens from billing.developer_budget_usage where organisation_id = $1 and subject_id in ($2, $3) order by subject_kind`,
       [r.cell.org, id, developer.membershipId]);
     assert.deepEqual(usage.rows.map((u) => [u.subject_kind, u.tokens]), [['credential', 6], ['person', 6]]);
+    await setPolicy();
+  });
+
+  test('simulations have their own budget: held to it apart from tokens, and its owner and those who manage it told (D-29, D-30, ENG-734)', async () => {
+    await r.cell.migrate.query(
+      `insert into billing.token_balances (id, organisation_id, membership_id, purchased_remaining, simulations_purchased_remaining) values ($1, $2, $3, 100000, 100)
+       on conflict (organisation_id, membership_id) do update set purchased_remaining = 100000, simulations_purchased_remaining = 100`,
+      [uuidv7(), r.cell.org, developer.membershipId]);
+    // A simulation budget alone: tokens have none.
+    await setPolicy({ budget: { ...DEFAULTS.budget, personSimulations: 50, credentialSimulations: 5, atLimit: 'refuse' } });
+    const { id } = await tokenFor(developer);
+    const sessionId = await sessionOf(id);
+    const compile = r.cell.client('compile');
+    const as = () => ({ request: { organisationId: r.cell.org, membershipId: developer.membershipId, sessionId }, idempotencyKey: uuidv7() });
+    // Each charge pays for a run of a scenario, as the ledger keys it.
+    const scenario = uuidv7();
+    await r.cell.migrate.query(
+      `insert into simulation.scenarios (id, organisation_id, owner_membership_id, name, kind, mode, bounds, graph_version)
+       values ($1, $2, $3, 'From code', 'branch', 'deterministic', '{}', 1)`, [scenario, r.cell.org, developer.membershipId]);
+    const simulate = async () => {
+      const run = uuidv7();
+      await r.cell.migrate.query(
+        `insert into simulation.simulation_runs (id, organisation_id, scenario_id, run_by_membership_id, mode, graph_version, started_at)
+         values ($1, $2, $3, $4, 'deterministic', 1, now())`, [run, r.cell.org, scenario, developer.membershipId]);
+      return compile.call(charge, { body: { operation: 'simulation', correlationId: run, simulationRunId: run } }, as());
+    };
+    for (let i = 0; i < 5; i += 1) assert.equal((await simulate()).charged, true);
+    const over = await refused(simulate(), 'metering.developer_budget_reached');
+    assert.deepEqual([over['pool'], over['subject'], over['limit'], over['used']], ['simulations', 'credential', 5, 5]);
+    // Tokens are not held by it.
+    assert.equal((await compile.call(charge, { body: { operation: 'compile', correlationId: uuidv7() } }, as())).charged, true);
+
+    const warnings = await r.cell.migrate.query(
+      `select id, pool, threshold, used::int as used from billing.developer_budget_warnings where organisation_id = $1 and subject_id = $2 order by threshold`,
+      [r.cell.org, id]);
+    assert.deepEqual(warnings.rows.map((w) => [w.pool, w.threshold, w.used]), [['simulations', 80, 4], ['simulations', 100, 5]]);
+    const ids = warnings.rows.map((w) => w.id);
+    const told = await r.cell.migrate.query(
+      `select kind, recipient_membership_id as who, count(*)::int as n from workspace.notifications
+        where organisation_id = $1 and developer_budget_warning_id = any($2::uuid[]) group by kind, recipient_membership_id order by kind`,
+      [r.cell.org, ids]);
+    const byWho = new Map(told.rows.map((t) => [`${t.kind}:${t.who}`, t.n]));
+    assert.equal(byWho.get(`developer_budget_yours:${developer.membershipId}`), 4, 'the owner, of both thresholds, in the product and by email');
+    assert.equal(byWho.get(`developer_budget_reached:${r.root.membershipId}`), 4, 'and the Super admin, who manages Developer Mode');
+    const usage = await r.cell.migrate.query(
+      `select simulations::text as simulations, tokens::int as tokens from billing.developer_budget_usage
+        where organisation_id = $1 and subject_kind = 'credential' and subject_id = $2`, [r.cell.org, id]);
+    assert.deepEqual([Number(usage.rows[0].simulations), usage.rows[0].tokens > 0], [5, true], 'both counted, each against its own budget');
+    // A credential's simulation budget may not be more than a person's.
+    await refused(setPolicy({ budget: { ...DEFAULTS.budget, personSimulations: 5, credentialSimulations: 6 } }), 'developer.policy_invalid');
     await setPolicy();
   });
 

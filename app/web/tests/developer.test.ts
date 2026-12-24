@@ -285,6 +285,10 @@ describe('Developer Mode in a browser (ENG-722)', { skip }, () => {
     await admin.getByText('Silo\'s defaults: no limits of your own').waitFor();
     const limits = admin.locator('section').filter({ has: admin.getByRole('heading', { name: 'Requests per minute' }) });
     await limits.getByLabel('Each credential or tool').fill('100');
+    // Simulations have their own budget beside tokens (D-29, ENG-734).
+    await admin.getByLabel('Each person, simulations').fill('40');
+    await admin.getByLabel('Each credential or tool, simulations').fill('10');
+    await admin.getByText('the owner of the credential or tool, are told at 80% and at 100%', { exact: false }).waitFor();
     await admin.getByLabel('Longest a credential lasts, days').fill('30');
     await admin.getByLabel('Require credentials\' secrets to be rotated').check();
     await admin.getByLabel('Rotate at least every, days').fill('7');
@@ -300,10 +304,12 @@ describe('Developer Mode in a browser (ENG-722)', { skip }, () => {
     await admin.getByText('Saved: it applies from the next request').waitFor();
     await admin.getByText(/^Last changed by/).waitFor();
     const policy = await admin.evaluate(async () => (await (await fetch('/api/v1/developer/policy')).json()) as {
-      policy: { requestsPerMinute: { credential: number }; lifetime: { maxCredentialDays: number; rotationDays: number }; ipAllow: string[]; scopes: { registered: string[] } };
+      policy: { requestsPerMinute: { credential: number }; lifetime: { maxCredentialDays: number; rotationDays: number }; ipAllow: string[]; scopes: { registered: string[] };
+        budget: { personSimulations: number | null; credentialSimulations: number | null; personTokens: number | null } };
     });
     assert.deepEqual([policy.policy.requestsPerMinute.credential, policy.policy.lifetime.maxCredentialDays, policy.policy.lifetime.rotationDays,
       policy.policy.ipAllow, policy.policy.scopes.registered], [100, 30, 7, ['127.0.0.0/8', '::1/128'], []]);
+    assert.deepEqual([policy.policy.budget.personSimulations, policy.policy.budget.credentialSimulations, policy.policy.budget.personTokens], [40, 10, null]);
 
     // The Developer page holds a new credential to the organisation's longest lifetime, and says when it must be rotated.
     await dev.goto(`${origin}/account/developer/`);
@@ -365,14 +371,27 @@ describe('Developer Mode in a browser (ENG-722)', { skip }, () => {
 
     // A charge in the credential's session, made by the first request.
     await cell.migrate.query(
-      `insert into billing.token_balances (id, organisation_id, membership_id, purchased_remaining) values ($1, $2, $3, 100000)
-       on conflict (organisation_id, membership_id) do update set purchased_remaining = 100000`, [uuidv7(), cell.org, developer.membershipId]);
+      `insert into billing.token_balances (id, organisation_id, membership_id, purchased_remaining, simulations_purchased_remaining) values ($1, $2, $3, 100000, 10)
+       on conflict (organisation_id, membership_id) do update set purchased_remaining = 100000, simulations_purchased_remaining = 10`,
+      [uuidv7(), cell.org, developer.membershipId]);
     const session = (await cell.migrate.query('select id from iam.sessions where developer_credential_id = $1 order by issued_at desc limit 1', [id])).rows[0].id as string;
-    const done = await cell.client('compile').call(charge, { body: { operation: 'compile', correlationId: rows[0]!.correlation_id } }, {
-      request: { organisationId: cell.org, membershipId: developer.membershipId, sessionId: session }, idempotencyKey: uuidv7(),
-    });
+    const inSession = () => ({ request: { organisationId: cell.org, membershipId: developer.membershipId, sessionId: session }, idempotencyKey: uuidv7() });
+    const done = await cell.client('compile').call(charge, { body: { operation: 'compile', correlationId: rows[0]!.correlation_id } }, inSession());
     assert.equal(done.charged, true);
-    const tokens = Number((await cell.migrate.query('select sum(weight)::int as n from billing.token_transactions where developer_credential_id = $1', [id])).rows[0].n);
+    // And a simulation, a run of a scenario, shown beside the tokens (ENG-734).
+    const [scenario, run] = [uuidv7(), uuidv7()];
+    await cell.migrate.query(
+      `insert into simulation.scenarios (id, organisation_id, owner_membership_id, name, kind, mode, bounds, graph_version)
+       values ($1, $2, $3, 'From code', 'branch', 'deterministic', '{}', 1)`, [scenario, cell.org, developer.membershipId]);
+    await cell.migrate.query(
+      `insert into simulation.simulation_runs (id, organisation_id, scenario_id, run_by_membership_id, mode, graph_version, started_at)
+       values ($1, $2, $3, $4, 'deterministic', 1, now())`, [run, cell.org, scenario, developer.membershipId]);
+    const simulated = await cell.client('compile').call(charge, {
+      body: { operation: 'simulation', correlationId: rows[1]!.correlation_id, simulationRunId: run },
+    }, inSession());
+    assert.equal(simulated.charged, true);
+    const tokens = Number((await cell.migrate.query(
+      `select sum(weight)::int as n from billing.token_transactions where developer_credential_id = $1 and pool = 'tokens'`, [id])).rows[0].n);
     assert.ok(tokens > 0);
 
     // From the credential's own menu to its usage.
@@ -388,7 +407,8 @@ describe('Developer Mode in a browser (ENG-722)', { skip }, () => {
     const mine = subjects.getByRole('row').filter({ hasText: 'Usage report' });
     await mine.getByText('3', { exact: true }).waitFor();
     await mine.getByText('1 (33%)').waitFor();
-    await mine.getByText(`${tokens} token${tokens === 1 ? '' : 's'}`).waitFor();
+    await mine.getByText(`${tokens} token${tokens === 1 ? '' : 's'} · 1 simulation`).waitFor();
+    await figures.getByText('and 1 simulation').waitFor();
     const errors = dev.getByRole('table', { name: 'Errors seen most' });
     await errors.getByText('developer.browser_only').waitFor();
     const history = dev.getByRole('table', { name: 'Requests' });

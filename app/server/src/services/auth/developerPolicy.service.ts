@@ -33,7 +33,10 @@ const DAY_MS = 86_400_000;
 export interface DeveloperRules {
   requestsPerMinute: { organisation: number | null; person: number | null; credential: number | null };
   concurrent: { person: number | null; credential: number | null };
-  budget: { period: 'day' | 'period'; personTokens: number | null; credentialTokens: number | null; atLimit: 'alert' | 'refuse' };
+  budget: {
+    period: 'day' | 'period'; personTokens: number | null; credentialTokens: number | null;
+    personSimulations: number | null; credentialSimulations: number | null; atLimit: 'alert' | 'refuse';
+  };
   scopes: Record<DeveloperClientKind, DeveloperScope[]>;
   lifetime: { maxCredentialDays: number; maxGrantDays: number; rotationDays: number | null };
   ipAllow: string[];
@@ -42,7 +45,7 @@ export interface DeveloperRules {
 export const DEFAULT_RULES: DeveloperRules = {
   requestsPerMinute: { organisation: null, person: null, credential: null },
   concurrent: { person: null, credential: null },
-  budget: { period: 'period', personTokens: null, credentialTokens: null, atLimit: 'alert' },
+  budget: { period: 'period', personTokens: null, credentialTokens: null, personSimulations: null, credentialSimulations: null, atLimit: 'alert' },
   scopes: { credential: [...DEVELOPER_SCOPES], application: [...DEVELOPER_SCOPES], firstParty: [...DEVELOPER_SCOPES], registered: [...DEVELOPER_SCOPES] },
   lifetime: { maxCredentialDays: DEVELOPER_CREDENTIAL_MAX_DAYS, maxGrantDays: 365, rotationDays: null },
   ipAllow: [],
@@ -55,7 +58,10 @@ export function rulesOf(row: DeveloperPolicy | undefined): DeveloperRules {
   return {
     requestsPerMinute: { organisation: row.requestsPerMinuteOrganisation, person: row.requestsPerMinutePerson, credential: row.requestsPerMinuteCredential },
     concurrent: { person: row.concurrentPerPerson, credential: row.concurrentPerCredential },
-    budget: { period: row.budgetPeriod, personTokens: tokensOf(row.budgetTokensPerson), credentialTokens: tokensOf(row.budgetTokensCredential), atLimit: row.budgetAction },
+    budget: {
+      period: row.budgetPeriod, personTokens: tokensOf(row.budgetTokensPerson), credentialTokens: tokensOf(row.budgetTokensCredential),
+      personSimulations: row.budgetSimulationsPerson, credentialSimulations: row.budgetSimulationsCredential, atLimit: row.budgetAction,
+    },
     scopes: {
       credential: row.credentialScopes as DeveloperScope[], application: row.applicationScopes as DeveloperScope[],
       firstParty: row.firstPartyScopes as DeveloperScope[], registered: row.registeredScopes as DeveloperScope[],
@@ -212,6 +218,9 @@ function rulesFrom(change: DeveloperPolicyChange): DeveloperRules {
   if (!within(rpm.credential, rpm.person)) throw invalid('a credential\'s requests per minute cannot be more than a person\'s', 'requestsPerMinute.credential');
   if (!within(concurrent.credential, concurrent.person)) throw invalid('a credential\'s concurrency cannot be more than a person\'s', 'concurrent.credential');
   if (!within(budget.credentialTokens, budget.personTokens)) throw invalid('a credential\'s budget cannot be more than a person\'s', 'budget.credentialTokens');
+  if (!within(budget.credentialSimulations, budget.personSimulations)) {
+    throw invalid('a credential\'s simulation budget cannot be more than a person\'s', 'budget.credentialSimulations');
+  }
   if (lifetime.rotationDays !== null && lifetime.rotationDays > lifetime.maxCredentialDays) {
     throw invalid('rotation must be due within a credential\'s longest lifetime', 'lifetime.rotationDays');
   }
@@ -239,6 +248,8 @@ function changesBetween(before: DeveloperRules, after: DeveloperRules): Record<s
   limit('budget_period', before.budget.period, after.budget.period);
   limit('budget_tokens_person', before.budget.personTokens, after.budget.personTokens);
   limit('budget_tokens_credential', before.budget.credentialTokens, after.budget.credentialTokens);
+  limit('budget_simulations_person', before.budget.personSimulations, after.budget.personSimulations);
+  limit('budget_simulations_credential', before.budget.credentialSimulations, after.budget.credentialSimulations);
   limit('budget_action', before.budget.atLimit, after.budget.atLimit);
   limit('max_credential_days', before.lifetime.maxCredentialDays, after.lifetime.maxCredentialDays);
   limit('max_grant_days', before.lifetime.maxGrantDays, after.lifetime.maxGrantDays);
@@ -273,6 +284,7 @@ export async function updatePolicy(deps: AuthDeps, ctx: HandlerContext, change: 
       concurrentPerCredential: rules.concurrent.credential, budgetPeriod: rules.budget.period,
       budgetTokensPerson: rules.budget.personTokens === null ? null : String(rules.budget.personTokens),
       budgetTokensCredential: rules.budget.credentialTokens === null ? null : String(rules.budget.credentialTokens),
+      budgetSimulationsPerson: rules.budget.personSimulations, budgetSimulationsCredential: rules.budget.credentialSimulations,
       budgetAction: rules.budget.atLimit, credentialScopes: rules.scopes.credential, applicationScopes: rules.scopes.application,
       firstPartyScopes: rules.scopes.firstParty, registeredScopes: rules.scopes.registered, maxCredentialDays: rules.lifetime.maxCredentialDays,
       maxGrantDays: rules.lifetime.maxGrantDays, rotationDays: rules.lifetime.rotationDays, ipAllow: rules.ipAllow, updatedBy: membershipId,

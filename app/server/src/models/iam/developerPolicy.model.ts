@@ -17,6 +17,8 @@ export interface DeveloperPolicy {
   budgetPeriod: 'day' | 'period';
   budgetTokensPerson: string | null;
   budgetTokensCredential: string | null;
+  budgetSimulationsPerson: number | null;
+  budgetSimulationsCredential: number | null;
   budgetAction: 'alert' | 'refuse';
   credentialScopes: string[];
   applicationScopes: string[];
@@ -43,6 +45,8 @@ export interface NewDeveloperPolicy {
   budgetPeriod?: 'day' | 'period';
   budgetTokensPerson?: string | null;
   budgetTokensCredential?: string | null;
+  budgetSimulationsPerson?: number | null;
+  budgetSimulationsCredential?: number | null;
   budgetAction?: 'alert' | 'refuse';
   credentialScopes: string[];
   applicationScopes: string[];
@@ -68,6 +72,8 @@ export type DeveloperPolicyChanges = Partial<Pick<DeveloperPolicy,
   | 'budgetPeriod'
   | 'budgetTokensPerson'
   | 'budgetTokensCredential'
+  | 'budgetSimulationsPerson'
+  | 'budgetSimulationsCredential'
   | 'budgetAction'
   | 'credentialScopes'
   | 'applicationScopes'
@@ -95,6 +101,8 @@ export const developerPolicyTable: TableSpec<DeveloperPolicy> = {
     budgetPeriod: '"budget_period"',
     budgetTokensPerson: '"budget_tokens_person"',
     budgetTokensCredential: '"budget_tokens_credential"',
+    budgetSimulationsPerson: '"budget_simulations_person"',
+    budgetSimulationsCredential: '"budget_simulations_credential"',
     budgetAction: '"budget_action"',
     credentialScopes: '"credential_scopes"',
     applicationScopes: '"application_scopes"',
@@ -120,6 +128,8 @@ export const developerPolicyTable: TableSpec<DeveloperPolicy> = {
     '"budget_period" as "budgetPeriod"',
     '"budget_tokens_person" as "budgetTokensPerson"',
     '"budget_tokens_credential" as "budgetTokensCredential"',
+    '"budget_simulations_person" as "budgetSimulationsPerson"',
+    '"budget_simulations_credential" as "budgetSimulationsCredential"',
     '"budget_action" as "budgetAction"',
     '"credential_scopes" as "credentialScopes"',
     '"application_scopes" as "applicationScopes"',

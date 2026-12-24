@@ -16,6 +16,7 @@ const columns = {
   subjectId: column.uuid(),
   periodStart: column.date(),
   tokens: column.int8({ gte: 0 }),
+  simulations: column.numeric({ precision: 18, scale: 4, gte: 0 }),
   updatedAt: column.timestamptz(),
 };
 
@@ -29,10 +30,12 @@ export const newDeveloperBudgetUsageSchema = z.strictObject({
   subjectId: columns.subjectId,
   periodStart: columns.periodStart,
   tokens: columns.tokens.exactOptional(),
+  simulations: columns.simulations.exactOptional(),
   updatedAt: columns.updatedAt.exactOptional(),
 }) satisfies z.ZodType<NewDeveloperBudgetUsage>;
 
 /** What a service may change. Unknown properties are refused. */
 export const developerBudgetUsageChangesSchema = z.strictObject({
   tokens: columns.tokens.exactOptional(),
+  simulations: columns.simulations.exactOptional(),
 }) satisfies z.ZodType<DeveloperBudgetUsageChanges>;

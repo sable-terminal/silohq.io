@@ -4,8 +4,8 @@
 import type { TableSpec } from '../table.model.ts';
 
 /**
- * Tokens charged through each developer credential, OAuth grant and person, per budget period
- * (ENG-725).
+ * Tokens and simulations charged through each developer credential, OAuth grant and person, per
+ * budget period (ENG-725, ENG-734).
  */
 export interface DeveloperBudgetUsage {
   organisationId: string;
@@ -13,6 +13,7 @@ export interface DeveloperBudgetUsage {
   subjectId: string;
   periodStart: string;
   tokens: string;
+  simulations: string;
   updatedAt: string;
 }
 
@@ -23,11 +24,12 @@ export interface NewDeveloperBudgetUsage {
   subjectId: string;
   periodStart: string;
   tokens?: string;
+  simulations?: string;
   updatedAt?: string;
 }
 
 /** What a service may change. Keys, frozen columns and timestamps never change. */
-export type DeveloperBudgetUsageChanges = Partial<Pick<DeveloperBudgetUsage, 'tokens'>>;
+export type DeveloperBudgetUsageChanges = Partial<Pick<DeveloperBudgetUsage, 'tokens' | 'simulations'>>;
 
 export type DeveloperBudgetUsagePrimaryKey = Pick<DeveloperBudgetUsage, 'organisationId' | 'subjectKind' | 'subjectId' | 'periodStart'>;
 
@@ -40,6 +42,7 @@ export const developerBudgetUsageTable: TableSpec<DeveloperBudgetUsage> = {
     subjectId: '"subject_id"',
     periodStart: '"period_start"',
     tokens: '"tokens"',
+    simulations: '"simulations"',
     updatedAt: '"updated_at"',
   },
   json: [],
@@ -49,6 +52,7 @@ export const developerBudgetUsageTable: TableSpec<DeveloperBudgetUsage> = {
     '"subject_id" as "subjectId"',
     '"period_start" as "periodStart"',
     '"tokens"',
+    '"simulations"',
     '"updated_at" as "updatedAt"',
   ].join(', '),
 };
