@@ -2,6 +2,7 @@
 // Import models from here rather than file by file.
 
 export * from './actionCommit.model.ts';
+export * from './actionEventAttempt.model.ts';
 export * from './actionEventDelivery.model.ts';
 export * from './actionEventSubscription.model.ts';
 export * from './actionParameter.model.ts';

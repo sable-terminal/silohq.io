@@ -4,12 +4,18 @@
 // stops it. Settings › Developer Mode (ENG-725): an admin sets limits, lifetimes, rotation and addresses and turns a kind
 // of tool off; the Developer page then holds new credentials to them, and a credential's owner narrows where it is used.
 // Account › Developer usage (ENG-726): a credential's calls, failures and credits, from real requests and a real charge.
+// Webhooks (ENG-727): from Developer, a webhook added with the events chosen, its secret shown once; a test is delivered
+// signed with it, one the endpoint refuses says so, and each attempt is shown.
 
 import assert from 'node:assert/strict';
+import { createHmac } from 'node:crypto';
 import { after, before, beforeEach, describe, test } from 'node:test';
 import type { Browser, Page } from 'playwright-core';
 import { charge } from '../../server/src/contracts/metering/charge.contract.ts';
+import type { EgressRequest, EgressResult } from '../../server/src/infra/egress.infra.ts';
+import { createActionsService } from '../../server/src/routes/actions/index.route.ts';
 import { createAskService } from '../../server/src/routes/ask/index.route.ts';
+import { createNotifyService } from '../../server/src/routes/notify/index.route.ts';
 import { createMeteringService } from '../../server/src/routes/metering/index.route.ts';
 import { createGatewayService } from '../../server/src/routes/gateway/index.route.ts';
 import { createSiloesCaptureService } from '../../server/src/routes/siloes-capture/index.route.ts';
@@ -27,6 +33,15 @@ let admin: Page;
 let dev: Page;
 let developer: Signed;
 const problems: string[] = [];
+// The webhook endpoint (ENG-727): what Silo would send, and what it answers.
+const posted: EgressRequest[] = [];
+const answers: number[] = [];
+const egress = {
+  async send(request: EgressRequest): Promise<EgressResult> {
+    posted.push(request);
+    return { status: answers.shift() ?? 200, headers: {}, setCookies: [], body: Buffer.alloc(0) };
+  },
+};
 
 async function exchange(clientId: string, clientSecret: string): Promise<{ status: number; token?: string }> {
   const res = await fetch(`${origin}/api/v1/developer/sessions`, {
@@ -56,6 +71,10 @@ describe('Developer Mode in a browser (ENG-722)', { skip }, () => {
     await cell.start(createAskService({ engine: unavailableEngine, webSearch: { search: async () => [] } }), 'ask', 'test_app');
     // Charges from code, for Developer usage's credits (ENG-726).
     await cell.start(createMeteringService(), 'metering', 'test_app', { DURABLE_BUS: 'jetstream', NATS_DURABLE_URL: LOCAL.natsUrl });
+    // Webhooks (ENG-727): actions keeps them, notify sends them to a fake endpoint.
+    await cell.start(createNotifyService({ egress, sweep: false }), 'notify', 'test_app',
+      { SMTP_HOST: '127.0.0.1', SMTP_PORT: '1', SMTP_TLS: 'none', NOTIFY_LINK_BASE_URL: 'http://app.test/' });
+    await cell.start(createActionsService({ sweep: false }), 'actions', 'test_app');
     await cell.start(createGatewayService(), 'gateway', 'test_app', gateway.env);
     await cell.signIn('root@acme.example');
     developer = await cell.member('dev@acme.example', 'Member', 'platform');
@@ -307,6 +326,56 @@ describe('Developer Mode in a browser (ENG-722)', { skip }, () => {
     await admin.goto(`${origin}/account/developer-usage/?whose=everyone`);
     await admin.getByRole('table', { name: 'Credentials and tools' }).getByRole('row').filter({ hasText: 'Usage report' }).waitFor();
     await admin.getByRole('columnheader', { name: 'Person' }).first().waitFor();
+    assert.deepEqual(problems, []);
+  });
+
+  test('a webhook added from Developer, its secret shown once; a test is delivered signed, a refused one says so, each attempt shown (ENG-727)', async () => {
+    await dev.goto(`${origin}/account/developer/`);
+    await dev.getByRole('link', { name: 'Webhooks' }).click();
+    await dev.waitForURL(`${origin}/connect/webhooks/`);
+    await dev.getByRole('region', { name: 'No webhook yet' }).getByRole('button', { name: 'Add a webhook' }).click();
+    const dialog = dev.getByRole('dialog', { name: 'Add a webhook' });
+    await dialog.getByLabel('Name').fill('Change feed');
+    await dialog.getByLabel('Destination address (https)').fill('https://hooks.example.test/silo');
+    assert.equal(await dialog.getByLabel('An Action ran').isChecked(), true, 'an Action running is chosen to start with');
+    await dialog.getByLabel('A change was approved').check();
+    await shot(dev, 'webhook-add');
+    await dialog.getByRole('button', { name: 'Add the webhook' }).click();
+    const shown = dev.getByRole('dialog', { name: 'Change feed: its signing secret' });
+    const secret = (await shown.getByTestId('webhook-secret').innerText()).trim();
+    assert.ok(secret.length >= 40);
+    await shown.getByText('timingSafeEqual', { exact: false }).waitFor();
+    await shown.getByRole('button', { name: 'Done' }).click();
+
+    const row = dev.getByRole('table', { name: 'Webhooks' }).getByRole('row').filter({ hasText: 'Change feed' });
+    await row.waitFor();
+    assert.match(await row.innerText(), /Active/);
+    assert.match(await row.innerText(), /An Action ran, A change was approved/);
+    assert.match(await row.innerText(), /None yet/);
+
+    await row.getByRole('button', { name: 'Change feed actions' }).click();
+    await dev.getByRole('menuitem', { name: 'Send a test' }).click();
+    await dev.getByText('Test delivered: Change feed answered 200').waitFor();
+    const ping = posted.at(-1)!;
+    assert.equal(ping.url.toString(), 'https://hooks.example.test/silo');
+    const signature = `v1=${createHmac('sha256', secret).update(`${ping.headers['silo-timestamp']}.${String(ping.body)}`).digest('hex')}`;
+    assert.equal(ping.headers['silo-signature'], signature, 'the receiver checks it with the secret it was shown');
+    const log = dev.getByRole('table', { name: 'Deliveries' });
+    await log.getByRole('row').filter({ hasText: 'Test ping' }).filter({ hasText: 'Delivered' }).waitFor();
+
+    answers.push(500);
+    await row.getByRole('button', { name: 'Change feed actions' }).click();
+    await dev.getByRole('menuitem', { name: 'Send a test' }).click();
+    await dev.getByText('Test failed: Change feed answered 500').waitFor();
+    const refused = log.getByRole('row').filter({ hasText: 'Gave up' });
+    await refused.getByText('Answered 500').waitFor();
+    await log.scrollIntoViewIfNeeded();
+    await shot(dev, 'webhook-deliveries');
+    await refused.getByRole('button', { name: 'Details' }).click();
+    const details = dev.getByRole('dialog', { name: 'ping to Change feed' });
+    await details.getByRole('table', { name: 'Attempts' }).getByRole('row').filter({ hasText: 'Failed' }).filter({ hasText: '500' }).waitFor();
+    await details.getByText('"type": "ping"', { exact: false }).waitFor();
+    await details.getByRole('button', { name: 'Done' }).click();
     assert.deepEqual(problems, []);
   });
 });

@@ -75,6 +75,8 @@ export interface DecisionRequest {
   resource?: ResourceRef | undefined;
   organisationWide?: boolean | undefined;
   purposeSessionIds?: readonly string[] | undefined;
+  /** For a named member who is not present (a webhook's owner, DM6): no session, authority loaded fresh. */
+  sessionless?: boolean | undefined;
 }
 
 export interface AccessRequest {
@@ -430,7 +432,7 @@ export function createPolicy(deps: PolicyDeps): Policy {
 
     async decide(request) {
       if (!deps.catalogue.has(request.permission)) return 'unknown_permission';
-      const resolved = await resolve(request.actor, request.purposeSessionIds);
+      const resolved = await resolve(request.actor, request.purposeSessionIds, request.sessionless === true);
       if (resolved.reason !== 'allowed') return resolved.reason;
       return this.decideFor(resolved.subject, request);
     },

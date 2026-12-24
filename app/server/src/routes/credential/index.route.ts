@@ -20,7 +20,7 @@ import { openRecordValues, sealRecordValues } from '../../contracts/credential/r
 import { hashForEntityGraph } from '../../contracts/credential/entityHash.contract.ts';
 import { enrolTotp, verifyTotp } from '../../contracts/credential/totp.contract.ts';
 import { sealWebhookSecret, verifyWebhookDelivery } from '../../contracts/credential/changeStream.contract.ts';
-import { createActionEventSecret, signActionEvent } from '../../contracts/credential/actionEventSecret.contract.ts';
+import { createActionEventSecret, retireActionEventSecret, signActionEvent } from '../../contracts/credential/actionEventSecret.contract.ts';
 import { issueOpcUaApplicationCertificate, sealOpcUaApplicationKey } from '../../contracts/credential/opcuaApplication.contract.ts';
 import { opcUaApplicationController } from '../../controllers/credential/opcuaApplication.controller.ts';
 import { createOpcUaApplications } from '../../services/credential/opcuaApplication.service.ts';
@@ -153,7 +153,7 @@ export const service = defineService({
         route(readServiceProviderMetadata, idp.metadata), route(startSamlLogout, idp.logoutStart), route(receiveSamlLogout, idp.logoutReceive),
         route(directoryEmailHash, idp.directoryHash),
         route(sealWebhookSecret, streams.storeSecret), route(verifyWebhookDelivery, streams.verify),
-        route(createActionEventSecret, actionEvents.create), route(signActionEvent, actionEvents.sign), route(createOutboundWebhookSecret, actionEvents.createWebhook), route(signOutboundWebhook, actionEvents.signWebhook),
+        route(createActionEventSecret, actionEvents.create), route(retireActionEventSecret, actionEvents.retire), route(signActionEvent, actionEvents.sign), route(createOutboundWebhookSecret, actionEvents.createWebhook), route(signOutboundWebhook, actionEvents.signWebhook),
         route(sealRecordValues, recordValues.toSealed), route(openRecordValues, recordValues.toOpened),
         route(hashForEntityGraph, entityHashes.hash),
         route(tenantImportKey, tenantKeys.importKey), route(exportOrganisationKeys, tenantKeys.export),

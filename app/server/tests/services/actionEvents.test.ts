@@ -65,9 +65,10 @@ async function busMessage(mutationId: string) {
 before(async () => {
   wb = await createWritebackCell({
     start: async (cell) => {
-      await cell.start(createNotifyService({ egress, sweep: false, onActionEvents: (d) => { delivery = d; } }), 'notify', 'test_app',
-        { SMTP_HOST: '127.0.0.1', SMTP_PORT: '1', SMTP_TLS: 'none', NOTIFY_LINK_BASE_URL: 'http://app.test/' });
       const [actionsPort, approvalsPort] = [await freePort(), await freePort()];
+      // Notify asks actions whether each webhook's owner may see an event (DM6), so it is told where actions is.
+      await cell.start(createNotifyService({ egress, sweep: false, onActionEvents: (d) => { delivery = d; } }), 'notify', 'test_app',
+        { SMTP_HOST: '127.0.0.1', SMTP_PORT: '1', SMTP_TLS: 'none', NOTIFY_LINK_BASE_URL: 'http://app.test/', SERVICE_URL_ACTIONS: `http://127.0.0.1:${actionsPort}` });
       await cell.start(createActionsService({ sweep: false }), 'actions', 'test_app', { HTTP_PORT: String(actionsPort), SERVICE_URL_APPROVALS: `http://127.0.0.1:${approvalsPort}` });
       await cell.start(approvalsService, 'approvals', 'test_app', { HTTP_PORT: String(approvalsPort) });
     },
@@ -117,7 +118,7 @@ describe('outbound Action events (spec 48.3)', () => {
     const message = await busMessage(done.id);
     assert.equal(await delivery.intake(message), 1, 'the failures-only subscription is not offered it');
     assert.equal(await delivery.intake(message), 0, 'a redelivered event adds nothing');
-    assert.deepEqual(await delivery.deliverDue(uuidv7()), { delivered: 1, retried: 0, deadLettered: 0 });
+    assert.deepEqual(await delivery.deliverDue(uuidv7()), { delivered: 1, retried: 0, deadLettered: 0, withheld: 0 });
 
     const request = sent.at(-1)!;
     assert.equal(request.url.toString(), 'https://hooks.example/silo');
@@ -140,11 +141,11 @@ describe('outbound Action events (spec 48.3)', () => {
     const done = await executed(55, 'c2');
     await delivery.intake(await busMessage(done.id));
     replies.push(500);
-    assert.deepEqual(await delivery.deliverDue(uuidv7()), { delivered: 0, retried: 1, deadLettered: 0 });
-    assert.deepEqual(await delivery.deliverDue(uuidv7()), { delivered: 0, retried: 0, deadLettered: 0 }, 'not due again until the backoff passes');
+    assert.deepEqual(await delivery.deliverDue(uuidv7()), { delivered: 0, retried: 1, deadLettered: 0, withheld: 0 });
+    assert.deepEqual(await delivery.deliverDue(uuidv7()), { delivered: 0, retried: 0, deadLettered: 0, withheld: 0 }, 'not due again until the backoff passes');
     replies.push(503);
     const later = new Date(Date.now() + 25 * 60 * 60_000);
-    assert.deepEqual(await delivery.deliverDue(uuidv7(), later), { delivered: 0, retried: 0, deadLettered: 1 });
+    assert.deepEqual(await delivery.deliverDue(uuidv7(), later), { delivered: 0, retried: 0, deadLettered: 1, withheld: 0 });
 
     const { rows } = await inTx(wb.cell.app, { orgId: wb.cell.org }, () => wb.cell.app.query(
       `select s.status, s.version, (select count(*)::int from workspace.notifications n where n.kind = 'action_event_dead_lettered'

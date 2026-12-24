@@ -19,7 +19,7 @@ import type { Receipts } from '../../services/actions/receipts.service.ts';
 import type {
   createActionEventSubscription, listActionEventSubscriptions, setActionEventSubscriptionStatus,
 } from '../../contracts/actions/actionEvent.contract.ts';
-import { subscriptionViewOf, type EventSubscriptions } from '../../services/actions/eventSubscriptions.service.ts';
+import { subscriptionViewOf, type Webhooks } from '../../services/actions/webhooks.service.ts';
 import { actionEventSubscriptionRepo } from '../../repos/action/index.repo.ts';
 import { mutationView, proposalsBy } from '../../services/actions/store.service.ts';
 import { inTransaction } from '../../infra/postgres.infra.ts';
@@ -27,7 +27,7 @@ import { mutationRepo, mutationTargetRepo } from '../../repos/action/index.repo.
 import { AppError } from '../../utils/errors.util.ts';
 
 export function actionsController(deps: WriteBackDeps, parts: {
-  actionTypes: ActionTypes; proposals: ReturnType<typeof createProposals>; execution: Execution; receipts: Receipts; subscriptions: EventSubscriptions;
+  actionTypes: ActionTypes; proposals: ReturnType<typeof createProposals>; execution: Execution; receipts: Receipts; subscriptions: Webhooks;
   cronMutations: ReturnType<typeof createCronMutations>; settings: ActionSettings;
 }) {
   const { actionTypes, proposals, execution, receipts, subscriptions, cronMutations, settings } = parts;
@@ -104,7 +104,7 @@ export function actionsController(deps: WriteBackDeps, parts: {
       handle: ({ body }, ctx) => cronMutations.propose(ctx, body),
     } satisfies RouteHandlers<typeof proposeCronMutation>,
     createSubscription: {
-      handle: ({ body }, ctx) => subscriptions.create(ctx, body),
+      handle: ({ body }, ctx) => subscriptions.createSubscription(ctx, body),
       resultRef: (out) => out.subscription.id,
       // The secret was shown once: a repeat returns the subscription without it.
       async replay(ref, ctx) {
@@ -113,10 +113,10 @@ export function actionsController(deps: WriteBackDeps, parts: {
       },
     } satisfies RouteHandlers<typeof createActionEventSubscription>,
     listSubscriptions: {
-      handle: async ({ query }, ctx) => ({ subscriptions: await subscriptions.list(ctx, query.limit) }),
+      handle: async ({ query }, ctx) => ({ subscriptions: await subscriptions.listSubscriptions(ctx, query.limit) }),
     } satisfies RouteHandlers<typeof listActionEventSubscriptions>,
     setSubscriptionStatus: {
-      handle: ({ params, body }, ctx) => subscriptions.setStatus(ctx, params.subscriptionId, body),
+      handle: ({ params, body }, ctx) => subscriptions.setSubscriptionStatus(ctx, params.subscriptionId, body),
     } satisfies RouteHandlers<typeof setActionEventSubscriptionStatus>,
     getSettings: {
       handle: (_input, ctx) => settings.get(ctx),

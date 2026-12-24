@@ -16,6 +16,8 @@ const BROWSER_ONLY = [
   // Credentials that would outlive the credential that made them.
   'issueScimToken', 'createServicePrincipal', 'grantPrincipalRole', 'issueAgentEnrolmentToken', 'createDataSiloToolCredential',
   'rotateWebhookSecret', 'createDeveloperCredential', 'rotateDeveloperCredential',
+  // ENG-727 (D-38): a webhook's signing secret is shown once, so making one and rotating it stay in the browser.
+  'createWebhook', 'rotateWebhookSigningSecret', 'createActionEventSubscription',
   // ENG-723: an application is registered, and a tool allowed, only by a person in a browser.
   'createOAuthApplication', 'rotateOAuthApplicationSecret', 'readOAuthAuthorisation', 'decideOAuthAuthorisation', 'readDeviceAuthorisation',
   'decideDeviceAuthorisation',

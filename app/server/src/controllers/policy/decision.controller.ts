@@ -8,6 +8,9 @@ import { AppError } from '../../utils/errors.util.ts';
 import { actorOf, AUDITED_DENIALS, recordCeilingRefusal, recordDenial, type AdminDeps } from '../../services/policy/deps.service.ts';
 import * as governance from '../../services/policy/governance.service.ts';
 
+/** Callers that may ask a decision for a member who is not present: actions, for a webhook's owner (DM6, D-37). */
+const ABSENT_DECIDERS: ReadonlySet<string> = new Set(['actions']);
+
 export function decisionController(deps: AdminDeps): {
   authorise: RouteHandlers<typeof authorise>;
   listHeldPermissions: RouteHandlers<typeof listHeldPermissions>;
@@ -20,10 +23,15 @@ export function decisionController(deps: AdminDeps): {
   return {
     authorise: {
       async handle(input, ctx) {
-        const actor = actorOf(ctx);
+        const absent = input.body.asMembershipId;
+        if (absent !== undefined && !ABSENT_DECIDERS.has(ctx.caller)) {
+          throw new AppError('forbidden', 'only a webhook\'s delivery asks for a member who is not present', { code: 'policy.as_member_refused' });
+        }
+        const actor = absent === undefined ? actorOf(ctx) : { organisationId: ctx.request.organisationId!, membershipId: absent, sessionId: undefined };
         const decide = (where: { scopeId?: string | undefined; organisationWide?: boolean }) => deps.policy.decide({
           actor, permission: input.body.permission, scopeId: where.scopeId ?? input.body.scopeId, resource: input.body.resource,
           organisationWide: where.organisationWide ?? input.body.organisationWide === true, purposeSessionIds: input.body.purposeSessionIds,
+          sessionless: absent !== undefined,
         });
         let reason = await decide(input.body.overMembershipId === undefined ? {} : { organisationWide: true });
         // Over a person: organisation-wide, or on a scope they belong to (as administersMember decides, 56.7).
@@ -80,8 +88,10 @@ export function decisionController(deps: AdminDeps): {
     resolveAccess: {
       async handle(input, ctx) {
         const { asMembershipId, ...body } = input.body;
-        if (asMembershipId !== undefined && ctx.caller !== 'recognition' && ctx.caller !== 'warehouse-access') {
-          throw new AppError('forbidden', 'only recognition and a Data Silo stream ask for a member who is not present', { code: 'policy.as_member_refused' });
+        if (asMembershipId !== undefined && ctx.caller !== 'recognition' && ctx.caller !== 'warehouse-access' && !ABSENT_DECIDERS.has(ctx.caller)) {
+          throw new AppError('forbidden', 'only recognition, a Data Silo stream and a webhook\'s delivery ask for a member who is not present', {
+            code: 'policy.as_member_refused',
+          });
         }
         const actor = asMembershipId === undefined ? actorOf(ctx) : { organisationId: ctx.request.organisationId!, membershipId: asMembershipId, sessionId: undefined };
         const result = await deps.policy.access({ actor, ...body, sessionless: asMembershipId !== undefined });

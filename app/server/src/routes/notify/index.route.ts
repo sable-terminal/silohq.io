@@ -16,6 +16,7 @@ import { createEgress, type Egress } from '../../infra/egress.infra.ts';
 import { route } from '../../infra/http.infra.ts';
 import { defineService, type ServiceDefinition, type Worker } from '../../infra/service.infra.ts';
 import { createActionEventDelivery, type ActionEventDelivery } from '../../services/notify/actionEvents.service.ts';
+import { sendWebhookPing } from '../../contracts/notify/webhookPing.contract.ts';
 import { actionEventConsumerWorker, actionEventDeliveryWorker } from '../../workers/notify/actionEvents.worker.ts';
 import { createSmtpMailer, type Mailer } from '../../services/notify/mailer.service.ts';
 import { createNotify } from '../../services/notify/notify.service.ts';
@@ -85,6 +86,7 @@ export function createNotifyService(options: NotifyOptions = {}): ServiceDefinit
           route(removePushDevice, controller.removePushDevice),
           route(markNotificationRead, controller.markNotificationRead), route(readNotification, controller.readNotification),
           route(acknowledgeNotification, controller.acknowledgeNotification),
+          route(sendWebhookPing, { handle: ({ body }, ctx) => actionEvents.ping(ctx.request.organisationId!, body.webhookId, ctx.correlationId) }),
         ],
         close: async () => mailer.close(),
       };

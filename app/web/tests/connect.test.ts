@@ -231,21 +231,25 @@ describe('Connect in a browser (spec 33.3)', { skip }, () => {
     assert.deepEqual(problems, []);
   });
 
-  test('a destination told of governed changes, its signing secret shown once', async () => {
+  test('a webhook told of governed changes, its signing secret shown once (DM6)', async () => {
     await page.goto(`${origin}/connect/?tab=webhooks`);
     await page.waitForURL(`${origin}/connect/webhooks/`);
     // D342: none yet, so the page is its setup screen, its next step the button.
-    await page.getByRole('region', { name: 'No destination yet' }).getByRole('button', { name: 'Add a destination' }).click();
-    const dialog = page.getByRole('dialog', { name: 'Send governed changes to another system' });
+    await page.getByRole('region', { name: 'No webhook yet' }).getByRole('button', { name: 'Add a webhook' }).click();
+    const dialog = page.getByRole('dialog', { name: 'Add a webhook' });
+    await dialog.getByLabel('Name').fill('Plant feed');
     await dialog.getByLabel('Destination address (https)').fill('https://hooks.example.test/silo');
+    await dialog.getByLabel('A change was approved').check();
     await dialog.getByLabel('Physical').check();
-    await dialog.getByRole('button', { name: 'Subscribe' }).click();
-    await dialog.getByText('Signing secret', { exact: true }).waitFor();
-    await dialog.getByRole('button', { name: 'Done' }).click();
-    const row = page.getByRole('table', { name: 'Destinations' }).getByRole('row').filter({ hasText: 'https://hooks.example.test/silo' });
+    await dialog.getByRole('button', { name: 'Add the webhook' }).click();
+    const shown = page.getByRole('dialog', { name: 'Plant feed: its signing secret' });
+    await shown.getByText('Signing secret', { exact: true }).waitFor();
+    await shown.getByRole('button', { name: 'Done' }).click();
+    const row = page.getByRole('table', { name: 'Webhooks' }).getByRole('row').filter({ hasText: 'https://hooks.example.test/silo' });
     await row.waitFor();
     assert.match(await row.innerText(), /Active/);
     assert.match(await row.innerText(), /physical risk/);
+    assert.match(await row.innerText(), /A change was approved/);
     assert.deepEqual(problems, []);
   });
 });

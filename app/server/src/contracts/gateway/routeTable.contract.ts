@@ -4,6 +4,7 @@
 
 import { acceptInvitation, createInvitation, listInvitations, requestPasswordReset, resendInvitation, resetPassword, revokeInvitation } from './accounts.contract.ts';
 import { ACTION_ROUTES } from './actionRoutes.contract.ts';
+import { WEBHOOK_ROUTES } from './webhookRoutes.contract.ts';
 import { ADMIN_ROUTES } from './adminRoutes.contract.ts';
 import { listAuditEvents, listAuthEvents, listChainHeads, listCredentialUnwraps, listPartitionSeals, readAuditChain } from './auditRoutes.contract.ts';
 import {
@@ -78,6 +79,8 @@ export const PUBLIC_ROUTES: readonly PublicRoute[] = [
   ...FILE_ROUTES,
   ...ASK_ROUTES,
   ...ACTION_ROUTES,
+  // Developer Mode DM6: webhooks over the published event catalogue.
+  ...WEBHOOK_ROUTES,
   ...CLONE_ROUTES,
   ...STUDIO_ROUTES,
   ...WORK_ROUTES,

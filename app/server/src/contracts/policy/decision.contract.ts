@@ -56,7 +56,14 @@ export const authorise = defineContract({
      */
     overMembershipId: z.uuid().optional(),
     purposeSessionIds: purposeSessionIds.optional(),
-  }).refine((b) => b.organisationWide === undefined || (b.scopeId === undefined && b.resource === undefined),
+    /**
+     * The decision for this member, who is not present: no session, their authority as it is now, clearances counting
+     * and purpose sessions not. Actions, for a webhook's owner before each delivery (DM6, D-37). Refused to every other
+     * caller.
+     */
+    asMembershipId: z.uuid().optional(),
+  }).refine((b) => b.asMembershipId === undefined || b.purposeSessionIds === undefined, 'a member who is not present has no purpose session')
+    .refine((b) => b.organisationWide === undefined || (b.scopeId === undefined && b.resource === undefined),
     'an organisation-wide decision names no scope or resource')
     .refine((b) => b.overMembershipId === undefined || (b.scopeId === undefined && b.resource === undefined && b.organisationWide === undefined),
       'a decision over a person names no scope or resource: the person\'s scopes are decided'),
@@ -148,7 +155,8 @@ export const resolveAccess = defineContract({
     /**
      * The decision for this member, who is not present. No session; clearances count, purpose sessions cannot.
      * Recognition (decision 2026-11-14), for a Lens's coverage at share; warehouse-access (ENG-688, D-1), for a
-     * Data Silo stream's owner before each batch, as their access is now. Refused to every other caller.
+     * Data Silo stream's owner before each batch, as their access is now; actions, for a webhook's owner before each
+     * delivery (DM6, D-37). Refused to every other caller.
      */
     asMembershipId: z.uuid().optional(),
   }),

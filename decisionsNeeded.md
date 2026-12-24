@@ -68,6 +68,39 @@ several of Silo's routes; the request history keeps each one, as a REST call wou
 - (b) Each tool call counts as one request, however many routes it calls.
 - Until then: (a).
 
+Developer Mode's webhooks (DM6, ENG-727), built on the Action event delivery that exists, as
+docs/siloDeveloperMode.doc.md 2.8 says.
+
+**D-36 Which events webhooks offer first.** The design says the catalogue is "the outbox messages that are safe to
+expose". Every event sent carries identifiers, names, outcomes and times, never a record's values.
+- (a) Actions only, for now: an Action executed (as today), and a change waiting for approval, approved, rejected,
+  expired, failed, and an undo asked for. More follow in this order, each added to the catalogue with its own check of
+  who may see it: background jobs finished, findings raised, a connection's health changing, Data Silo loads finished.
+  *Recommended:* each of these has a clear read that decides who may see it, which is what keeps the "may see" check
+  exact.
+- (b) Everything in the outbox that carries no values from the start.
+- Until then: (a), with the order above written in the design.
+
+**D-37 What "an event the owner may see" means, checked each time a delivery is sent.**
+- (a) The owner could read the change through the API at that moment: they are still an active member (or the service
+  account is still live), they hold the permission the API's read needs (mutation.propose), and markings and grants let
+  them see the change's object type and every connection it touches. If any fails, the delivery is withheld: nothing
+  is sent, the log says why, and it can be sent again once the owner can see it. *Recommended.*
+- (b) Only that the owner is still an active member.
+- Until then: (a).
+
+**D-38 Who may make a webhook, and whether code may.**
+- (a) Anyone with the Developer role makes their own, as do those who could already (action.define). Making one, and
+  rotating its secret, stay in the browser, because the secret is shown once, as webhook secrets already are. Code with
+  the Actions scope may list, change, pause, resume, test, redeliver and delete them. Those who manage Developer Mode,
+  and holders of action.define, see and manage everyone's. *Recommended.*
+- (b) Code may make webhooks too, the secret returned once in the answer.
+- (c) Only holders of action.define make webhooks, as today.
+- Until then: (a). The old route that made Action event subscriptions (now deprecated, replaced by the webhook routes) is
+  browser-only too, so code cannot make a secret through it. That took it out of the published API, which the snapshot
+  check counts as a breaking change. It was recorded as one, since v1 has no callers outside Silo yet. With (b) it would
+  go back.
+
 Answered on 22 December 2026: D-1 and D-9 to D-13, D-15 to D-20, and D-23 (the REST catalog: Apache Polaris). They are
 recorded in section 8 of docs/siloDataSilo.doc.md.
 

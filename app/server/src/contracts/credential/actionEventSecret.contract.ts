@@ -25,6 +25,16 @@ export const createActionEventSecret = defineContract({
   maxBodyBytes: 256,
 });
 
+/** A webhook's secret rotated away, or its webhook deleted (DM6): crypto-shredded, the row kept for audit. */
+export const retireActionEventSecret = defineContract({
+  service: 'credential', name: 'retireActionEventSecret', method: 'POST', path: '/v1/action-event-secrets/:credentialId/retirement',
+  callers: ['actions'],
+  context: 'organisation', idempotency: 'none',
+  params: z.strictObject({ credentialId: z.uuid() }),
+  response: z.object({ retired: z.boolean() }),
+  maxBodyBytes: 256,
+});
+
 export const signActionEvent = defineContract({
   service: 'credential', name: 'signActionEvent', method: 'POST', path: '/v1/action-event-signatures',
   callers: ['notify'],

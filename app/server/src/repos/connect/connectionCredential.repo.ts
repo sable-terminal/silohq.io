@@ -67,6 +67,14 @@ export const connectionCredentialRepo = {
     return (rowCount ?? 0) > 0;
   },
 
+  /** Shreds a webhook's signing secret (purpose action_event_secret), rotated away or its webhook deleted (DM6). */
+  async revokeActionEventSecret(db: Queryable, id: string): Promise<boolean> {
+    const { rowCount } = await db.query(
+      `update connect.connection_credentials set revoked_at = now(), ciphertext = null, nonce = null, dek_wrapped = null
+        where id = $1 and purpose = 'action_event_secret' and revoked_at is null`, [id]);
+    return (rowCount ?? 0) > 0;
+  },
+
   /** Live secrets of a connection, through the safe view: any service may count them, none may read them. */
   async countLive(db: Queryable, connectionId: string): Promise<number> {
     const { rows } = await db.query(

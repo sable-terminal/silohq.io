@@ -775,6 +775,112 @@ each route a tool calls counts, as the history keeps each one.
   its error and the tokens its work was charged, against the request that was charged. Filtering to failures leaves
   one. An admin sees everyone's; a member is not offered the choice.
 
+### DM6, 24 December 2026 (ENG-727)
+
+Built as 2.8 says, on the Action event subscriptions and deliveries that already existed (spec 48.3). Their tables stay
+in the `action` schema. Three choices 2.8 leaves open are in `decisionsNeeded.md`. Each is built as recommended until
+Tommy decides:
+- D-36, which events come first: Actions' events only;
+- D-37, what "may see" means: the owner could read the change through the API at that moment;
+- D-38, who may make a webhook: anyone with the Developer role, or action.define, makes their own, in the browser.
+
+**What a person sees**
+- **Connect › Webhooks, Events out**, linked from Account › Developer ("Webhooks"). It lists the person's webhooks.
+  Those who manage everyone's (`developer.manage` or `action.define`) can choose "Everyone in your organisation".
+  For each webhook it shows:
+  - its name and address;
+  - the events it sends and any filter;
+  - its state: active, paused, or stopped after a day of failures;
+  - its last delivery;
+  - its owner.
+- **Each webhook's menu:** see its deliveries, send a test, change it, pause or resume it, rotate its secret, delete
+  it.
+- **Add a webhook:** a name, an HTTPS address, and the events to send. The events come from the catalogue, each
+  with what it means. "An Action ran" is chosen to start with. Filters are optional: risk, outcome (for an Action
+  that ran), Actions or undos, Action types, object types. Someone with `service_principal.manage` may make a
+  service account the owner. The secret is shown once, with a few lines of Node.js showing the receiver how to check
+  a delivery and refuse a replay. Without the Developer role or `action.define`, the button says why it is refused.
+- **Deliveries:** each one, newest first, filterable by state and event. Each shows:
+  - when it was sent, and the event;
+  - the result: delivered, waiting, gave up, or held back with why (for example "its owner cannot see a system this
+    change touched");
+  - its attempts and its next try;
+  - its reference, to copy;
+  - "Details": every attempt, with what the endpoint answered and how long it took, and the body that was sent;
+  - "Send again", once the webhook is active.
+- **A test** posts a signed `ping` at once, paused or not, and says what the endpoint answered.
+
+**The catalogue** (`contracts/notify/eventCatalogue.contract.ts`, `GET /api/v1/webhook-events`)
+- **Events:** `action.executed`, then a change waiting for approval, approved, rejected, expired or failed, and an undo
+  asked for (`mutation.*`).
+- **Each entry:** a version, a label and a description, the outbox message it comes from, the filters that apply to
+  it, and what decides who may see it.
+- **Bodies:** every body is JSON with `id` and `type`, then the event's own identifiers, names, outcomes and times,
+  never a record's values. A stage event carries the change, its Action type and version, its object type, risk,
+  origin and row count.
+- **Headers:** `Idempotency-Key` and `Silo-Event-Id` (the event's id, the same on every retry), `Silo-Event`,
+  `Silo-Delivery`, `Silo-Timestamp`, and `Silo-Signature`, which is `v1=` and the hex HMAC-SHA256 of
+  `${timestamp}.${body}`.
+- **Growth:** an entry is added, never repurposed; a changed body is a new version.
+
+**How it works**
+- **actions** (`services/actions/webhooks.service.ts`, `contracts/actions/webhook.contract.ts`) keeps the webhooks.
+  - **Ownership:** a webhook belongs to its maker, or to a service account (`owner_service_principal_id`, an API
+    client or automation that is live). Its maker manages it. `service_principal.manage` manages a service account's.
+    `developer.manage` (organisation-wide) and `action.define` manage everyone's. Anyone else is told there is no such
+    webhook.
+  - **Secrets:** making a webhook and rotating its secret ask the credential service for a new one. The old secret, or
+    a deleted webhook's, is crypto-shredded through the new `retireActionEventSecret`.
+  - **Deleting** keeps the webhook's history and sends nothing more.
+- **notify** (`services/notify/actionEvents.service.ts`) delivers.
+  - **Taking events in:** it takes `action_executed` and the published `mutation_stage` stages from bus-durable. For a
+    stage it asks actions for the change's identifiers (`describeMutationEvent`), and only if some webhook wants that
+    event. It makes one delivery per webhook that chose the event and whose filter passes it.
+  - **Checking the owner:** before each attempt it asks actions, as the owner, whether they may see the change
+    (`checkEventAudience`). A person must be active and hold `mutation.propose`, the permission the API's read of a
+    change needs. They must also see its object type and every connection it touches, markings and grants included.
+    A service account is decided as itself.
+  - **Withheld:** if the owner may not see the change, the delivery is withheld. Nothing is sent, and the code says
+    why. A withheld delivery is not retried, but it can be sent again.
+  - **Sending and retrying:** sending, retrying and dead-lettering are as before: 30 seconds doubling to an hour,
+    for 24 hours. A redelivery starts a new 24 hours (`window_started_at`).
+  - **Attempts:** each attempt is kept in the new append-only `action.action_event_attempts`, with its outcome,
+    status, a code (never the endpoint's text) and duration.
+  - **Tests:** a test delivery (`test`, event `ping`) is sent at once through `sendWebhookPing` and never swept or
+    retried.
+- **policy:** a person who owns a webhook is not present when it sends. `authorise` and `resolveAccess` now take
+  `asMembershipId` from actions. That decides for the person as their access is now, without a session, as recognition
+  and a Data Silo stream's owner already are. Clearances count and purpose sessions cannot. Every other caller is still
+  refused.
+- **The API:** twelve routes under `/api/v1/webhooks` and `/api/v1/webhook-events`.
+  - **Scope:** they need the Actions scope, because the actions service answers them. Reading needs `actions:read`
+    and changing needs `actions:write`. 2.3's `events:manage` was folded into the area scopes when DM1 built them.
+  - **Browser-only:** making a webhook and rotating its secret.
+  - **Deprecated:** the three Action event subscription routes, with these as their successors and a sunset of
+    24 December 2027. They still make and list webhooks that receive executed Actions. Making one is browser-only too
+    (D-38). That took it out of the published API, which was recorded as a breaking change, since v1 has no callers
+    outside Silo yet.
+- **Audit:** webhook changes, resumes, deletes, secret rotations, withheld deliveries, redeliveries and tests are
+  audit events, beside the existing ones.
+
+**Tests**
+- Server, `tests/services/webhooks.test.ts` (8 tests):
+  - the catalogue;
+  - making one, its secret shown once, others not told it exists, everyone's for those who manage it;
+  - a change waiting, approved and run, delivered three times, each signed and named, with identifiers only and an
+    attempt log;
+  - an event withheld when the owner loses the connection, sent again once they have it, and withheld while they are
+    suspended;
+  - a failing endpoint retried, dead-lettered with the webhook, refused redelivery until resumed, then delivered, with
+    every attempt kept;
+  - test pings, delivered and refused, while paused, never retried;
+  - a rotated secret signing from then on and the old one shredded, then a deleted webhook sent nothing;
+  - a service account's webhook delivered while it is live and withheld once it is revoked.
+- Server, `tests/services/actionEvents.test.ts`: the deprecated routes still work.
+- Web, `tests/developer.test.ts`: from Developer to Webhooks, a webhook added with two events, its secret shown once.
+  A test is delivered signed with that secret. One the endpoint refuses says it answered 500, and its attempt is
+  shown. `tests/connect.test.ts` makes one with a filter.
+
 ## 5. The brief (Tommy, 23 December 2026)
 
 "Admin can grant developer permissions to users. Every single feature must be accessible via API."

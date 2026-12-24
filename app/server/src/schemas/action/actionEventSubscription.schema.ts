@@ -13,11 +13,14 @@ import { column } from '../column.schema.ts';
 const columns = {
   id: column.uuid(),
   organisationId: column.uuid(),
+  name: column.text({ nonBlank: true }),
   endpointUrl: column.text({ pattern: /^https:\/\//su }),
   secretRef: column.uuid(),
+  events: column.array(column.text(), { minItems: 1, maxItems: 50 }),
   filter: column.json({ type: 'object' }),
-  status: z.enum(['active', 'paused', 'dead_lettered']),
+  status: z.enum(['active', 'paused', 'dead_lettered', 'deleted']),
   statusChangedAt: column.timestamptz(),
+  ownerServicePrincipalId: column.uuid().nullable(),
   createdBy: column.uuid(),
   createdAt: column.timestamptz(),
   updatedAt: column.timestamptz(),
@@ -31,11 +34,14 @@ export const actionEventSubscriptionSchema = z.object(columns) satisfies z.ZodTy
 export const newActionEventSubscriptionSchema = z.strictObject({
   id: columns.id,
   organisationId: columns.organisationId,
+  name: columns.name.exactOptional(),
   endpointUrl: columns.endpointUrl,
   secretRef: columns.secretRef,
+  events: columns.events.exactOptional(),
   filter: columns.filter.exactOptional(),
   status: columns.status.exactOptional(),
   statusChangedAt: columns.statusChangedAt.exactOptional(),
+  ownerServicePrincipalId: columns.ownerServicePrincipalId.exactOptional(),
   createdBy: columns.createdBy,
   createdAt: columns.createdAt.exactOptional(),
   updatedAt: columns.updatedAt.exactOptional(),
@@ -44,10 +50,15 @@ export const newActionEventSubscriptionSchema = z.strictObject({
 
 /** What a service may change. Unknown properties are refused. */
 export const actionEventSubscriptionChangesSchema = z.strictObject({
+  name: columns.name.exactOptional(),
   endpointUrl: columns.endpointUrl.exactOptional(),
   secretRef: columns.secretRef.exactOptional(),
+  events: columns.events.exactOptional(),
   filter: columns.filter.exactOptional(),
   status: columns.status.exactOptional(),
   statusChangedAt: columns.statusChangedAt.exactOptional(),
   version: columns.version.exactOptional(),
 }) satisfies z.ZodType<ActionEventSubscriptionChanges>;
+
+// Checked by the database only (no Zod translation):
+// - name: CHECK (((length(btrim(name)) >= 1) AND (length(btrim(name)) <= 120)))

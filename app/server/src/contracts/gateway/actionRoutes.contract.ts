@@ -213,21 +213,25 @@ export const setConnectionWrites = definePublicRoute({
 
 // ----------------------------------------------------------------------------- outbound Action events (48.3)
 
+// Replaced by webhooks (Developer Mode DM6, contracts/gateway/webhookRoutes.contract.ts), which choose events from the
+// published catalogue; these still work, making and listing webhooks that receive executed Actions.
+const REPLACED = { since: '2026-12-24', sunset: '2027-12-24' } as const;
+
 export const createActionEventSubscription = definePublicRoute({
-  name: 'createActionEventSubscription', method: 'POST', path: '/actions/event-subscriptions', session: 'complete',
-  permission: { permission: 'action.define' },
+  name: 'createActionEventSubscription', method: 'POST', path: '/actions/event-subscriptions', session: 'complete', browserOnly: true,
+  permission: { permission: 'action.define' }, deprecated: { ...REPLACED, successor: 'createWebhook' },
   body: subscribe.body, response: subscribe.response, status: 201, forwards: subscribe, call: (input) => ({ body: input.body }), reply: forward,
 });
 
 export const listActionEventSubscriptions = definePublicRoute({
   name: 'listActionEventSubscriptions', method: 'GET', path: '/actions/event-subscriptions', session: 'complete',
-  permission: { permission: 'action.define' },
+  permission: { permission: 'action.define' }, deprecated: { ...REPLACED, successor: 'listWebhooks' },
   query: subscriptions.query, response: subscriptions.response, forwards: subscriptions, call: (input) => ({ query: input.query }), reply: forward,
 });
 
 export const setActionEventSubscriptionStatus = definePublicRoute({
   name: 'setActionEventSubscriptionStatus', method: 'POST', path: '/actions/event-subscriptions/:subscriptionId/status', session: 'complete',
-  permission: { permission: 'action.define' },
+  permission: { permission: 'action.define' }, deprecated: { ...REPLACED, successor: 'setWebhookStatus' },
   params: subscriptionStatus.params, body: subscriptionStatus.body, response: subscriptionStatus.response, forwards: subscriptionStatus,
   call: (input) => ({ params: input.params, body: input.body }), reply: forward,
 });

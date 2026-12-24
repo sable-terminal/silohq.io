@@ -2,6 +2,7 @@
 // Import schemas from here rather than file by file.
 
 export * from './actionCommit.schema.ts';
+export * from './actionEventAttempt.schema.ts';
 export * from './actionEventDelivery.schema.ts';
 export * from './actionEventSubscription.schema.ts';
 export * from './actionParameter.schema.ts';

@@ -20663,11 +20663,14 @@ grant select on action.actuation_allowlist_requests to silo_report;
 create table action.action_event_subscriptions (
   id                uuid primary key,
   organisation_id   uuid not null references iam.organisations (id),
+  name              text not null default 'Webhook' check (length(btrim(name)) between 1 and 120),
   endpoint_url      text not null check (endpoint_url ~ '^https://'),
   secret_ref        uuid not null,
+  events            text[] not null default '{action.executed}' check (cardinality(events) between 1 and 50),
   filter            jsonb not null default '{}' check (jsonb_typeof(filter) = 'object'),
-  status            text not null default 'active' check (status in ('active', 'paused', 'dead_lettered')),
+  status            text not null default 'active' check (status in ('active', 'paused', 'dead_lettered', 'deleted')),
   status_changed_at timestamptz not null default now(),
+  owner_service_principal_id uuid,
   created_by        uuid not null,
   created_at        timestamptz not null default now(),
   updated_at        timestamptz not null default now(),
@@ -20677,10 +20680,19 @@ create table action.action_event_subscriptions (
   constraint action_event_subscriptions_created_by_fkey
     foreign key (organisation_id, created_by) references iam.memberships (organisation_id, id),
   constraint action_event_subscriptions_secret_fkey
-    foreign key (organisation_id, secret_ref) references connect.connection_credentials (organisation_id, id)
+    foreign key (organisation_id, secret_ref) references connect.connection_credentials (organisation_id, id),
+  constraint action_event_subscriptions_owner_fkey
+    foreign key (organisation_id, owner_service_principal_id) references iam.service_principals (organisation_id, id)
 );
 comment on table action.action_event_subscriptions is
-  'Customer endpoints that receive one signed outbound event per executed Action (48.3).';
+  'Webhooks: customer endpoints that receive signed events chosen from the published catalogue (48.3; Developer Mode DM6).';
+comment on column action.action_event_subscriptions.events is
+  'Event names from the catalogue (contracts/notify/eventCatalogue.contract.ts), checked in the service.';
+comment on column action.action_event_subscriptions.owner_service_principal_id is
+  'A service account that owns the webhook; null when the person who made it (created_by) owns it. Each delivery is '
+  'sent only if its owner may see the event at that moment.';
+comment on column action.action_event_subscriptions.status is
+  'deleted: kept for its delivery history, never listed or sent to again.';
 comment on column action.action_event_subscriptions.secret_ref is
   'Reference into the credential service (HMAC-SHA256 secret); the secret is never stored here.';
 comment on column action.action_event_subscriptions.filter is
@@ -20690,35 +20702,43 @@ create index action_event_subscriptions_active on action.action_event_subscripti
 create index action_event_subscriptions_list on action.action_event_subscriptions (organisation_id, created_at desc);
 create index action_event_subscriptions_created_by on action.action_event_subscriptions (organisation_id, created_by);
 create index action_event_subscriptions_secret on action.action_event_subscriptions (organisation_id, secret_ref);
+create index action_event_subscriptions_owner on action.action_event_subscriptions (organisation_id, owner_service_principal_id)
+  where owner_service_principal_id is not null;
 select platform.add_updated_at_trigger('action.action_event_subscriptions');
 select platform.enable_tenant_rls('action.action_event_subscriptions');
 create trigger action_event_subscriptions_frozen before update on action.action_event_subscriptions
-  for each row execute function platform.freeze_columns('id', 'organisation_id', 'created_by', 'created_at');
+  for each row execute function platform.freeze_columns('id', 'organisation_id', 'owner_service_principal_id', 'created_by', 'created_at');
 
 grant select, insert on action.action_event_subscriptions to silo_app;
-grant update (endpoint_url, secret_ref, filter, status, status_changed_at, updated_at, version)
+grant update (name, endpoint_url, secret_ref, events, filter, status, status_changed_at, updated_at, version)
   on action.action_event_subscriptions to silo_app;
 grant select on action.action_event_subscriptions to silo_report;
 
 -- One event's delivery to one subscription (48.3), written by notify when it takes the
 -- event from bus-durable (once per subscription and event: the bus redelivers), and
 -- attempted until delivered or dead-lettered. The payload is the event itself: identifiers,
--- names, outcomes and times, never record values.
+-- names, outcomes and times, never record values. Before each attempt notify asks whether the
+-- webhook's owner may see the event then (DM6); if not, the delivery is withheld and nothing is
+-- sent. A delivery may be sent again (redelivered), which starts a new 24-hour window.
 create table action.action_event_deliveries (
   id               uuid primary key,
   organisation_id  uuid not null references iam.organisations (id),
   subscription_id  uuid not null,
   event_id         uuid not null,
-  mutation_id      uuid not null,
-  receipt_id       uuid not null,
+  event_name       text not null default 'action.executed' check (length(event_name) between 1 and 80),
+  test             boolean not null default false,
+  mutation_id      uuid,
+  receipt_id       uuid,
   payload          jsonb not null check (jsonb_typeof(payload) = 'object'),
-  status           text not null default 'pending' check (status in ('pending', 'delivered', 'dead_lettered')),
+  status           text not null default 'pending' check (status in ('pending', 'delivered', 'dead_lettered', 'withheld')),
   attempts         integer not null default 0 check (attempts >= 0),
   next_attempt_at  timestamptz not null default now(),
+  window_started_at timestamptz not null default now(),
   last_status      integer check (last_status between 100 and 599),
   last_error       text check (length(last_error) <= 200),
   delivered_at     timestamptz,
   dead_lettered_at timestamptz,
+  withheld_at      timestamptz,
   created_at       timestamptz not null default now(),
   updated_at       timestamptz not null default now(),
   unique (organisation_id, id),
@@ -20730,25 +20750,60 @@ create table action.action_event_deliveries (
   constraint action_event_deliveries_receipt_fkey
     foreign key (organisation_id, receipt_id) references action.receipts (organisation_id, id),
   check ((status = 'delivered') = (delivered_at is not null)),
-  check ((status = 'dead_lettered') = (dead_lettered_at is not null))
+  check ((status = 'dead_lettered') = (dead_lettered_at is not null)),
+  check ((status = 'withheld') = (withheld_at is not null)),
+  check (test = (event_name = 'ping')),
+  check (test or mutation_id is not null)
 );
 comment on table action.action_event_deliveries is
-  'One outbound Action event for one subscription, attempted with backoff until delivered or dead-lettered (48.3).';
+  'One webhook event for one subscription, attempted with backoff until delivered, withheld or dead-lettered (48.3; DM6).';
 comment on column action.action_event_deliveries.event_id is 'The bus event id: the delivery''s idempotency key at the subscriber.';
-comment on column action.action_event_deliveries.last_error is 'A code, never the remote''s text.';
+comment on column action.action_event_deliveries.last_error is
+  'A code, never the remote''s text. For a withheld delivery, why the owner could not see the event.';
+comment on column action.action_event_deliveries.window_started_at is
+  'When retrying began: the event''s arrival, or the last redelivery. Retries stop 24 hours after it.';
+comment on column action.action_event_deliveries.test is 'A test ping, sent at once when asked; never retried.';
 create index action_event_deliveries_due on action.action_event_deliveries (next_attempt_at) where status = 'pending';
 create index action_event_deliveries_mutation on action.action_event_deliveries (organisation_id, mutation_id);
 create index action_event_deliveries_receipt on action.action_event_deliveries (organisation_id, receipt_id);
+create index action_event_deliveries_log on action.action_event_deliveries (organisation_id, subscription_id, created_at desc, id desc);
 select platform.add_updated_at_trigger('action.action_event_deliveries');
 select platform.enable_tenant_rls('action.action_event_deliveries');
 create trigger action_event_deliveries_frozen before update on action.action_event_deliveries
-  for each row execute function platform.freeze_columns('id', 'organisation_id', 'subscription_id', 'event_id', 'mutation_id',
-    'receipt_id', 'payload', 'created_at');
+  for each row execute function platform.freeze_columns('id', 'organisation_id', 'subscription_id', 'event_id', 'event_name', 'test',
+    'mutation_id', 'receipt_id', 'payload', 'created_at');
 
 grant select, insert on action.action_event_deliveries to silo_app;
-grant update (status, attempts, next_attempt_at, last_status, last_error, delivered_at, dead_lettered_at, updated_at)
+grant update (status, attempts, next_attempt_at, window_started_at, last_status, last_error, delivered_at, dead_lettered_at, withheld_at,
+  updated_at)
   on action.action_event_deliveries to silo_app;
 grant select on action.action_event_deliveries to silo_report;
+
+-- Each attempt at a webhook delivery (DM6): what came back and how long it took, for the
+-- delivery log. Append-only; the remote's text is never kept, only its status and a code.
+create table action.action_event_attempts (
+  id              uuid primary key,
+  organisation_id uuid not null references iam.organisations (id),
+  delivery_id     uuid not null,
+  attempt         integer not null check (attempt >= 1),
+  outcome         text not null check (outcome in ('delivered', 'failed', 'withheld')),
+  status_code     integer check (status_code between 100 and 599),
+  error           text check (length(error) <= 200),
+  duration_ms     integer not null check (duration_ms >= 0),
+  attempted_at    timestamptz not null default now(),
+  unique (organisation_id, id),
+  constraint action_event_attempts_delivery_fkey
+    foreign key (organisation_id, delivery_id) references action.action_event_deliveries (organisation_id, id),
+  check ((outcome = 'delivered') = (error is null))
+);
+comment on table action.action_event_attempts is
+  'Each attempt at a webhook delivery: its outcome, the status the endpoint answered, a code for what went wrong, and '
+  'how long it took (DM6).';
+create index action_event_attempts_delivery on action.action_event_attempts (organisation_id, delivery_id, attempted_at);
+select platform.enable_tenant_rls('action.action_event_attempts');
+select platform.make_append_only('action.action_event_attempts');
+grant select, insert on action.action_event_attempts to silo_app;
+grant select on action.action_event_attempts to silo_report;
 
 -- Outbound webhook side effects (spec 20.4, 42.6; D64): one delivery per Action and target,
 -- queued by actions when the Action executed, posted by notify with backoff until delivered or
@@ -20844,7 +20899,7 @@ set search_path = pg_catalog
 as $$
   select d.organisation_id, d.id from action.action_event_deliveries d
   join action.action_event_subscriptions s on s.organisation_id = d.organisation_id and s.id = d.subscription_id
-  where d.status = 'pending' and d.next_attempt_at <= p_now and s.status = 'active'
+  where d.status = 'pending' and not d.test and d.next_attempt_at <= p_now and s.status = 'active'
   order by d.next_attempt_at, d.id
   limit least(greatest(p_limit, 1), 1000)
 $$;

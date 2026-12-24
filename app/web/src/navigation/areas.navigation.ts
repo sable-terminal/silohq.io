@@ -273,9 +273,12 @@ export const AREAS: readonly Area[] = [
       {
         id: 'webhooks', label: 'Webhooks', href: '/connect/webhooks/', icon: 'send', more: true,
         purpose: 'Events Silo sends to other systems.',
-        does: ['Send governed changes to other systems as signed events', 'Webhook targets an Action posts to: register and revoke', 'Pause and resume'],
-        keywords: ['events', 'callbacks', 'notifications out'],
-        routes: ['listActionEventSubscriptions', 'createActionEventSubscription', 'setActionEventSubscriptionStatus', 'listOutboundWebhooks',
+        does: ['Send the events you choose to other systems as signed webhooks', 'See each delivery and what it was answered, and send one again',
+          'Send a test, rotate a webhook\'s secret, pause, resume and delete', 'Webhook targets an Action posts to: register and revoke'],
+        keywords: ['events', 'callbacks', 'notifications out', 'webhook', 'event subscriptions', 'deliveries', 'redeliver'],
+        routes: ['listWebhookEvents', 'listWebhooks', 'createWebhook', 'getWebhook', 'updateWebhook', 'setWebhookStatus', 'deleteWebhook', 'rotateWebhookSigningSecret',
+          'listWebhookEventDeliveries', 'getWebhookEventDelivery', 'redeliverWebhookEvent', 'testWebhook',
+          'listActionEventSubscriptions', 'createActionEventSubscription', 'setActionEventSubscriptionStatus', 'listOutboundWebhooks',
           'registerOutboundWebhook', 'revokeOutboundWebhook'],
       },
       {

@@ -47,6 +47,11 @@ export function createActionEventSecrets(deps: ActionEventSecretDeps) {
       return { credentialId: id, lastFour: lastFour(secret), secret };
     },
 
+    /** Shreds a webhook's secret: it signs nothing again (DM6). */
+    async retire(caller: Caller, credentialId: string): Promise<boolean> {
+      return inTransaction(control, caller.request, (db) => connectionCredentialRepo.revokeActionEventSecret(db, credentialId));
+    },
+
     async sign(caller: Caller, input: { credentialId: string; timestamp: string; body: string }, purpose: Purpose = PURPOSE): Promise<{ signature: string }> {
       const row = await inTransaction(control, caller.request, (db) => connectionCredentialRepo.findById(db, input.credentialId), { readOnly: true });
       if (!row || row.revokedAt !== null || row.purpose !== purpose) {

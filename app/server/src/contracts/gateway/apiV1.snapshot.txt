@@ -1123,7 +1123,7 @@ op POST /api/v1/actions/connections/{connectionId}/actuation-allowlist/requests 
     requestedBy string:uuid!
     status string! enum=approved|pending|rejected
     transport string! enum=mqtt|opcua|webhook
-op GET /api/v1/actions/event-subscriptions listActionEventSubscriptions 200 actions:read
+op GET /api/v1/actions/event-subscriptions listActionEventSubscriptions 200 actions:read sunset=2027-12-24
   query.limit integer
   response object!
     subscriptions array!
@@ -1146,43 +1146,7 @@ op GET /api/v1/actions/event-subscriptions listActionEventSubscriptions 200 acti
         status string! enum=active|dead_lettered|paused
         statusChangedAt string!
         version integer!
-op POST /api/v1/actions/event-subscriptions createActionEventSubscription 201 actions:write
-  header.Idempotency-Key string!
-  body object!
-    endpointUrl string:uri!
-    filter object
-      actionTypeIds array
-        [] string:uuid!
-      objectTypeIds array
-        [] string:uuid!
-      origins array
-        [] string! enum=action|revert
-      outcomes array
-        [] string! enum=completed|completed_with_divergence|expired|failed|partially_failed
-      riskClasses array
-        [] string! enum=bulk|data|external|physical
-  response object!
-    secret string!?
-    subscription object!
-      createdAt string!
-      createdBy string:uuid!
-      endpointUrl string!
-      filter object!
-        actionTypeIds array
-          [] string:uuid!
-        objectTypeIds array
-          [] string:uuid!
-        origins array
-          [] string! enum=action|revert
-        outcomes array
-          [] string! enum=completed|completed_with_divergence|expired|failed|partially_failed
-        riskClasses array
-          [] string! enum=bulk|data|external|physical
-      id string:uuid!
-      status string! enum=active|dead_lettered|paused
-      statusChangedAt string!
-      version integer!
-op POST /api/v1/actions/event-subscriptions/{subscriptionId}/status setActionEventSubscriptionStatus 200 actions:write
+op POST /api/v1/actions/event-subscriptions/{subscriptionId}/status setActionEventSubscriptionStatus 200 actions:write sunset=2027-12-24
   path.subscriptionId string:uuid!
   body object!
     status string! enum=active|paused
@@ -48859,6 +48823,296 @@ op POST /api/v1/warehouses/{warehouseId}/syncs syncWarehouse 202 data_silo:write
       [] object!
         objectTypeId string:uuid!
         tableId string:uuid!
+op GET /api/v1/webhook-events listWebhookEvents 200 actions:read
+  response object!
+    events array!
+      [] object!
+        area const:%22actions%22!
+        description string!
+        filters array!
+          [] string! enum=actionTypeIds|objectTypeIds|origins|outcomes|riskClasses
+        label string!
+        name string! enum=action.executed|mutation.approved|mutation.awaiting_approval|mutation.expired|mutation.failed|mutation.rejected|mutation.revert_requested
+        version integer!
+op GET /api/v1/webhooks listWebhooks 200 actions:read
+  query.every string enum=false|true
+  query.limit integer
+  response object!
+    webhooks array!
+      [] object!
+        createdAt string!
+        createdBy string:uuid!
+        endpointUrl string!
+        events array!
+          [] string! enum=action.executed|mutation.approved|mutation.awaiting_approval|mutation.expired|mutation.failed|mutation.rejected|mutation.revert_requested
+        filter object!
+          actionTypeIds array
+            [] string:uuid!
+          objectTypeIds array
+            [] string:uuid!
+          origins array
+            [] string! enum=action|revert
+          outcomes array
+            [] string! enum=completed|completed_with_divergence|expired|failed|partially_failed
+          riskClasses array
+            [] string! enum=bulk|data|external|physical
+        id string:uuid!
+        lastDelivery object!?
+          at string!
+          lastStatus integer!?
+          status string! enum=dead_lettered|delivered|pending|withheld
+        mayManage boolean!
+        name string!
+        owner union!
+          |kind=person object!
+            kind const:%22person%22!
+            membershipId string:uuid!
+          |kind=service_account object!
+            kind const:%22service_account%22!
+            servicePrincipalId string:uuid!
+        status string! enum=active|dead_lettered|paused
+        statusChangedAt string!
+        version integer!
+op DELETE /api/v1/webhooks/{webhookId} deleteWebhook 200 actions:write
+  path.webhookId string:uuid!
+  response object!
+    deletedAt string!
+    id string:uuid!
+op GET /api/v1/webhooks/{webhookId} getWebhook 200 actions:read
+  path.webhookId string:uuid!
+  response object!
+    createdAt string!
+    createdBy string:uuid!
+    endpointUrl string!
+    events array!
+      [] string! enum=action.executed|mutation.approved|mutation.awaiting_approval|mutation.expired|mutation.failed|mutation.rejected|mutation.revert_requested
+    filter object!
+      actionTypeIds array
+        [] string:uuid!
+      objectTypeIds array
+        [] string:uuid!
+      origins array
+        [] string! enum=action|revert
+      outcomes array
+        [] string! enum=completed|completed_with_divergence|expired|failed|partially_failed
+      riskClasses array
+        [] string! enum=bulk|data|external|physical
+    id string:uuid!
+    lastDelivery object!?
+      at string!
+      lastStatus integer!?
+      status string! enum=dead_lettered|delivered|pending|withheld
+    mayManage boolean!
+    name string!
+    owner union!
+      |kind=person object!
+        kind const:%22person%22!
+        membershipId string:uuid!
+      |kind=service_account object!
+        kind const:%22service_account%22!
+        servicePrincipalId string:uuid!
+    status string! enum=active|dead_lettered|paused
+    statusChangedAt string!
+    version integer!
+op PATCH /api/v1/webhooks/{webhookId} updateWebhook 200 actions:write
+  path.webhookId string:uuid!
+  body object!
+    endpointUrl string:uri
+    events array
+      [] string! enum=action.executed|mutation.approved|mutation.awaiting_approval|mutation.expired|mutation.failed|mutation.rejected|mutation.revert_requested
+    filter object
+      actionTypeIds array
+        [] string:uuid!
+      objectTypeIds array
+        [] string:uuid!
+      origins array
+        [] string! enum=action|revert
+      outcomes array
+        [] string! enum=completed|completed_with_divergence|expired|failed|partially_failed
+      riskClasses array
+        [] string! enum=bulk|data|external|physical
+    name string
+    version integer!
+  response object!
+    createdAt string!
+    createdBy string:uuid!
+    endpointUrl string!
+    events array!
+      [] string! enum=action.executed|mutation.approved|mutation.awaiting_approval|mutation.expired|mutation.failed|mutation.rejected|mutation.revert_requested
+    filter object!
+      actionTypeIds array
+        [] string:uuid!
+      objectTypeIds array
+        [] string:uuid!
+      origins array
+        [] string! enum=action|revert
+      outcomes array
+        [] string! enum=completed|completed_with_divergence|expired|failed|partially_failed
+      riskClasses array
+        [] string! enum=bulk|data|external|physical
+    id string:uuid!
+    lastDelivery object!?
+      at string!
+      lastStatus integer!?
+      status string! enum=dead_lettered|delivered|pending|withheld
+    mayManage boolean!
+    name string!
+    owner union!
+      |kind=person object!
+        kind const:%22person%22!
+        membershipId string:uuid!
+      |kind=service_account object!
+        kind const:%22service_account%22!
+        servicePrincipalId string:uuid!
+    status string! enum=active|dead_lettered|paused
+    statusChangedAt string!
+    version integer!
+op GET /api/v1/webhooks/{webhookId}/deliveries listWebhookEventDeliveries 200 actions:read
+  path.webhookId string:uuid!
+  query.status string enum=dead_lettered|delivered|pending|withheld
+  query.event string
+  query.beforeCreatedAt string:date-time
+  query.beforeId string:uuid
+  query.limit integer
+  response object!
+    deliveries array!
+      [] object!
+        attempts integer!
+        createdAt string!
+        deadLetteredAt string!?
+        deliveredAt string!?
+        eventId string:uuid!
+        eventName string!
+        id string:uuid!
+        lastError string!?
+        lastStatus integer!?
+        mutationId string:uuid!?
+        nextAttemptAt string!?
+        receiptId string:uuid!?
+        status string! enum=dead_lettered|delivered|pending|withheld
+        test boolean!
+        webhookId string:uuid!
+        withheldAt string!?
+    next object!?
+      beforeCreatedAt string!
+      beforeId string:uuid!
+op GET /api/v1/webhooks/{webhookId}/deliveries/{deliveryId} getWebhookEventDelivery 200 actions:read
+  path.webhookId string:uuid!
+  path.deliveryId string:uuid!
+  response object!
+    attempts array!
+      [] object!
+        attempt integer!
+        attemptedAt string!
+        durationMs integer!
+        error string!?
+        outcome string! enum=delivered|failed|withheld
+        statusCode integer!?
+    delivery object!
+      attempts integer!
+      createdAt string!
+      deadLetteredAt string!?
+      deliveredAt string!?
+      eventId string:uuid!
+      eventName string!
+      id string:uuid!
+      lastError string!?
+      lastStatus integer!?
+      mutationId string:uuid!?
+      nextAttemptAt string!?
+      receiptId string:uuid!?
+      status string! enum=dead_lettered|delivered|pending|withheld
+      test boolean!
+      webhookId string:uuid!
+      withheldAt string!?
+    payload object!
+      {*} any
+op POST /api/v1/webhooks/{webhookId}/deliveries/{deliveryId}/redeliver redeliverWebhookEvent 200 actions:write
+  path.webhookId string:uuid!
+  path.deliveryId string:uuid!
+  response object!
+    attempts integer!
+    createdAt string!
+    deadLetteredAt string!?
+    deliveredAt string!?
+    eventId string:uuid!
+    eventName string!
+    id string:uuid!
+    lastError string!?
+    lastStatus integer!?
+    mutationId string:uuid!?
+    nextAttemptAt string!?
+    receiptId string:uuid!?
+    status string! enum=dead_lettered|delivered|pending|withheld
+    test boolean!
+    webhookId string:uuid!
+    withheldAt string!?
+op POST /api/v1/webhooks/{webhookId}/status setWebhookStatus 200 actions:write
+  path.webhookId string:uuid!
+  body object!
+    status string! enum=active|paused
+    version integer!
+  response object!
+    createdAt string!
+    createdBy string:uuid!
+    endpointUrl string!
+    events array!
+      [] string! enum=action.executed|mutation.approved|mutation.awaiting_approval|mutation.expired|mutation.failed|mutation.rejected|mutation.revert_requested
+    filter object!
+      actionTypeIds array
+        [] string:uuid!
+      objectTypeIds array
+        [] string:uuid!
+      origins array
+        [] string! enum=action|revert
+      outcomes array
+        [] string! enum=completed|completed_with_divergence|expired|failed|partially_failed
+      riskClasses array
+        [] string! enum=bulk|data|external|physical
+    id string:uuid!
+    lastDelivery object!?
+      at string!
+      lastStatus integer!?
+      status string! enum=dead_lettered|delivered|pending|withheld
+    mayManage boolean!
+    name string!
+    owner union!
+      |kind=person object!
+        kind const:%22person%22!
+        membershipId string:uuid!
+      |kind=service_account object!
+        kind const:%22service_account%22!
+        servicePrincipalId string:uuid!
+    status string! enum=active|dead_lettered|paused
+    statusChangedAt string!
+    version integer!
+op POST /api/v1/webhooks/{webhookId}/test testWebhook 200 actions:write
+  path.webhookId string:uuid!
+  response object!
+    attempt object!
+      attempt integer!
+      attemptedAt string!
+      durationMs integer!
+      error string!?
+      outcome string! enum=delivered|failed|withheld
+      statusCode integer!?
+    delivery object!
+      attempts integer!
+      createdAt string!
+      deadLetteredAt string!?
+      deliveredAt string!?
+      eventId string:uuid!
+      eventName string!
+      id string:uuid!
+      lastError string!?
+      lastStatus integer!?
+      mutationId string:uuid!?
+      nextAttemptAt string!?
+      receiptId string:uuid!?
+      status string! enum=dead_lettered|delivered|pending|withheld
+      test boolean!
+      webhookId string:uuid!
+      withheldAt string!?
 op GET /api/v1/work-runs listWorkRuns 200 workspace:read
   query.limit integer
   response object!

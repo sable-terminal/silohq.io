@@ -20,7 +20,9 @@ import {
   createActionEventSubscription, listActionEventSubscriptions, setActionEventSubscriptionStatus,
 } from '../../contracts/actions/actionEvent.contract.ts';
 import { actionsController } from '../../controllers/actions/actions.controller.ts';
-import { createEventSubscriptions } from '../../services/actions/eventSubscriptions.service.ts';
+import { createWebhooks } from '../../services/actions/webhooks.service.ts';
+import { webhooksController } from '../../controllers/actions/webhooks.controller.ts';
+import * as wh from '../../contracts/actions/webhook.contract.ts';
 import { route } from '../../infra/http.infra.ts';
 import { defineService, type ServiceDefinition } from '../../infra/service.infra.ts';
 import { createActionTypes } from '../../services/actions/actionTypes.service.ts';
@@ -86,7 +88,8 @@ export function createActionsService(options: ActionsOptions = {}): ServiceDefin
       const execution = createExecution(base);
       options.onExecution?.(execution);
       const receipts = createReceipts(base);
-      const subscriptions = createEventSubscriptions(base);
+      const subscriptions = createWebhooks(base);
+      const hooks = webhooksController(subscriptions);
       const receiptPurges = createReceiptPurges(base, options.now);
       // D438: a bulk load counts, waits for approval and runs on this service's background jobs, as the person who asked.
       let loadJobs: JobWorker | undefined;
@@ -104,6 +107,11 @@ export function createActionsService(options: ActionsOptions = {}): ServiceDefin
           route(getReceipt, c.receipt), route(listObjectCommits, c.commits),
           route(createActionEventSubscription, c.createSubscription), route(listActionEventSubscriptions, c.listSubscriptions),
           route(setActionEventSubscriptionStatus, c.setSubscriptionStatus),
+          route(wh.listWebhookEvents, hooks.events), route(wh.createWebhook, hooks.create), route(wh.listWebhooks, hooks.list), route(wh.getWebhook, hooks.get),
+          route(wh.updateWebhook, hooks.update), route(wh.setWebhookStatus, hooks.setStatus), route(wh.deleteWebhook, hooks.remove),
+          route(wh.rotateWebhookSigningSecret, hooks.rotate), route(wh.listWebhookEventDeliveries, hooks.deliveries),
+          route(wh.getWebhookEventDelivery, hooks.delivery), route(wh.redeliverWebhookEvent, hooks.redeliver), route(wh.testWebhook, hooks.test),
+          route(wh.checkEventAudience, hooks.audience), route(wh.describeMutationEvent, hooks.describe),
           route(getActionSettings, c.getSettings), route(setCanarySample, c.setCanarySample), route(setGenericEdit, c.setGenericEdit), route(setPhysicalDryRun, c.setPhysicalDryRun),
           route(signSandboxWriteGrant, grantController(base)), route(signWebhookGrant, webhookGrantController(base)),
           route(signSiloStoreGrant, siloStoreGrantController(base)),

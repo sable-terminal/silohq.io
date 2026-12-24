@@ -198,3 +198,40 @@
   justify-content: space-between;
   gap: 8px;
 }
+
+/* Webhooks (DM6): a webhook's name opens its deliveries; a payload or example in code. */
+.linkButton {
+  all: unset;
+  cursor: pointer;
+  color: var(--accent);
+  font-weight: 500;
+}
+
+.linkButton:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}
+
+.code {
+  margin: 0;
+  padding: 8px;
+  border-radius: var(--radius);
+  background: var(--surface-sunken);
+  font-family: var(--font-mono);
+  font-size: var(--text-xs);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  max-height: 320px;
+  overflow: auto;
+}
+
+.endpoint {
+  display: block;
+  max-width: 26ch;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  font-family: var(--font-mono);
+  font-size: var(--text-xs);
+  color: var(--text-muted);
+}

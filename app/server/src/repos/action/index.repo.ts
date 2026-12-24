@@ -2,6 +2,7 @@
 // Import repos from here rather than file by file.
 
 export * from './actionCommit.repo.ts';
+export * from './actionEventAttempt.repo.ts';
 export * from './actionEventDelivery.repo.ts';
 export * from './actionEventSubscription.repo.ts';
 export * from './actionParameter.repo.ts';

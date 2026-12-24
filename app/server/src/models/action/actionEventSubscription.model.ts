@@ -3,17 +3,32 @@
 
 import type { JsonValue, TableSpec } from '../table.model.ts';
 
-/** Customer endpoints that receive one signed outbound event per executed Action (48.3). */
+/**
+ * Webhooks: customer endpoints that receive signed events chosen from the published catalogue
+ * (48.3; Developer Mode DM6).
+ */
 export interface ActionEventSubscription {
   id: string;
   organisationId: string;
+  name: string;
   endpointUrl: string;
   /** Reference into the credential service (HMAC-SHA256 secret); the secret is never stored here. */
   secretRef: string;
+  /**
+   * Event names from the catalogue (contracts/notify/eventCatalogue.contract.ts), checked in the
+   * service.
+   */
+  events: string[];
   /** Action types, risk classes, outcomes. Evaluated in the service; not indexed. */
   filter: JsonValue;
-  status: 'active' | 'paused' | 'dead_lettered';
+  /** deleted: kept for its delivery history, never listed or sent to again. */
+  status: 'active' | 'paused' | 'dead_lettered' | 'deleted';
   statusChangedAt: string;
+  /**
+   * A service account that owns the webhook; null when the person who made it (created_by) owns it.
+   * Each delivery is sent only if its owner may see the event at that moment.
+   */
+  ownerServicePrincipalId: string | null;
   createdBy: string;
   createdAt: string;
   updatedAt: string;
@@ -24,11 +39,14 @@ export interface ActionEventSubscription {
 export interface NewActionEventSubscription {
   id: string;
   organisationId: string;
+  name?: string;
   endpointUrl: string;
   secretRef: string;
+  events?: string[];
   filter?: JsonValue;
-  status?: 'active' | 'paused' | 'dead_lettered';
+  status?: 'active' | 'paused' | 'dead_lettered' | 'deleted';
   statusChangedAt?: string;
+  ownerServicePrincipalId?: string | null;
   createdBy: string;
   createdAt?: string;
   updatedAt?: string;
@@ -37,8 +55,10 @@ export interface NewActionEventSubscription {
 
 /** What a service may change. Keys, frozen columns and timestamps never change. */
 export type ActionEventSubscriptionChanges = Partial<Pick<ActionEventSubscription,
-  'endpointUrl'
+  'name'
+  | 'endpointUrl'
   | 'secretRef'
+  | 'events'
   | 'filter'
   | 'status'
   | 'statusChangedAt'
@@ -52,11 +72,14 @@ export const actionEventSubscriptionTable: TableSpec<ActionEventSubscription> = 
   columns: {
     id: '"id"',
     organisationId: '"organisation_id"',
+    name: '"name"',
     endpointUrl: '"endpoint_url"',
     secretRef: '"secret_ref"',
+    events: '"events"',
     filter: '"filter"',
     status: '"status"',
     statusChangedAt: '"status_changed_at"',
+    ownerServicePrincipalId: '"owner_service_principal_id"',
     createdBy: '"created_by"',
     createdAt: '"created_at"',
     updatedAt: '"updated_at"',
@@ -66,11 +89,14 @@ export const actionEventSubscriptionTable: TableSpec<ActionEventSubscription> = 
   select: [
     '"id"',
     '"organisation_id" as "organisationId"',
+    '"name"',
     '"endpoint_url" as "endpointUrl"',
     '"secret_ref" as "secretRef"',
+    '"events"',
     '"filter"',
     '"status"',
     '"status_changed_at" as "statusChangedAt"',
+    '"owner_service_principal_id" as "ownerServicePrincipalId"',
     '"created_by" as "createdBy"',
     '"created_at" as "createdAt"',
     '"updated_at" as "updatedAt"',

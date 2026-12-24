@@ -45,6 +45,9 @@ export const ACTION_EVENTS = [
   'bulk_load_cancelled',
   // Outbound Action events (48.4)
   'action_event_subscription_created', 'action_event_subscription_paused', 'action_event_delivered', 'action_event_dead_lettered',
+  // Webhooks (Developer Mode DM6): changed, resumed, deleted, a secret rotated; a delivery withheld, sent again, or a test ping
+  'action_event_subscription_changed', 'action_event_subscription_resumed', 'action_event_subscription_deleted', 'action_event_secret_rotated',
+  'action_event_withheld', 'action_event_redelivered', 'action_event_test_sent',
   // Real-world actuation (47.8); requested and rejected added (D189), read with added
   'allowlist_entry_requested', 'allowlist_entry_rejected', 'allowlist_entry_added', 'allowlist_entry_removed', 'allowlist_signed',
   'physical_action_proposed', 'physical_action_approved', 'physical_action_dry_run', 'physical_action_executed', 'physical_action_verified',

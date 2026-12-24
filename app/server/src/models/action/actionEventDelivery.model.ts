@@ -4,8 +4,8 @@
 import type { JsonValue, TableSpec } from '../table.model.ts';
 
 /**
- * One outbound Action event for one subscription, attempted with backoff until delivered or
- * dead-lettered (48.3).
+ * One webhook event for one subscription, attempted with backoff until delivered, withheld or
+ * dead-lettered (48.3; DM6).
  */
 export interface ActionEventDelivery {
   id: string;
@@ -13,17 +13,29 @@ export interface ActionEventDelivery {
   subscriptionId: string;
   /** The bus event id: the delivery's idempotency key at the subscriber. */
   eventId: string;
-  mutationId: string;
-  receiptId: string;
+  eventName: string;
+  /** A test ping, sent at once when asked; never retried. */
+  test: boolean;
+  mutationId: string | null;
+  receiptId: string | null;
   payload: JsonValue;
-  status: 'pending' | 'delivered' | 'dead_lettered';
+  status: 'pending' | 'delivered' | 'dead_lettered' | 'withheld';
   attempts: number;
   nextAttemptAt: string;
+  /**
+   * When retrying began: the event's arrival, or the last redelivery. Retries stop 24 hours after
+   * it.
+   */
+  windowStartedAt: string;
   lastStatus: number | null;
-  /** A code, never the remote's text. */
+  /**
+   * A code, never the remote's text. For a withheld delivery, why the owner could not see the
+   * event.
+   */
   lastError: string | null;
   deliveredAt: string | null;
   deadLetteredAt: string | null;
+  withheldAt: string | null;
   createdAt: string;
   updatedAt: string;
 }
@@ -34,16 +46,20 @@ export interface NewActionEventDelivery {
   organisationId: string;
   subscriptionId: string;
   eventId: string;
-  mutationId: string;
-  receiptId: string;
+  eventName?: string;
+  test?: boolean;
+  mutationId?: string | null;
+  receiptId?: string | null;
   payload: JsonValue;
-  status?: 'pending' | 'delivered' | 'dead_lettered';
+  status?: 'pending' | 'delivered' | 'dead_lettered' | 'withheld';
   attempts?: number;
   nextAttemptAt?: string;
+  windowStartedAt?: string;
   lastStatus?: number | null;
   lastError?: string | null;
   deliveredAt?: string | null;
   deadLetteredAt?: string | null;
+  withheldAt?: string | null;
   createdAt?: string;
   updatedAt?: string;
 }
@@ -53,10 +69,12 @@ export type ActionEventDeliveryChanges = Partial<Pick<ActionEventDelivery,
   'status'
   | 'attempts'
   | 'nextAttemptAt'
+  | 'windowStartedAt'
   | 'lastStatus'
   | 'lastError'
   | 'deliveredAt'
-  | 'deadLetteredAt'>>;
+  | 'deadLetteredAt'
+  | 'withheldAt'>>;
 
 export type ActionEventDeliveryPrimaryKey = Pick<ActionEventDelivery, 'id'>;
 
@@ -68,16 +86,20 @@ export const actionEventDeliveryTable: TableSpec<ActionEventDelivery> = {
     organisationId: '"organisation_id"',
     subscriptionId: '"subscription_id"',
     eventId: '"event_id"',
+    eventName: '"event_name"',
+    test: '"test"',
     mutationId: '"mutation_id"',
     receiptId: '"receipt_id"',
     payload: '"payload"',
     status: '"status"',
     attempts: '"attempts"',
     nextAttemptAt: '"next_attempt_at"',
+    windowStartedAt: '"window_started_at"',
     lastStatus: '"last_status"',
     lastError: '"last_error"',
     deliveredAt: '"delivered_at"',
     deadLetteredAt: '"dead_lettered_at"',
+    withheldAt: '"withheld_at"',
     createdAt: '"created_at"',
     updatedAt: '"updated_at"',
   },
@@ -87,16 +109,20 @@ export const actionEventDeliveryTable: TableSpec<ActionEventDelivery> = {
     '"organisation_id" as "organisationId"',
     '"subscription_id" as "subscriptionId"',
     '"event_id" as "eventId"',
+    '"event_name" as "eventName"',
+    '"test"',
     '"mutation_id" as "mutationId"',
     '"receipt_id" as "receiptId"',
     '"payload"',
     '"status"',
     '"attempts"',
     '"next_attempt_at" as "nextAttemptAt"',
+    '"window_started_at" as "windowStartedAt"',
     '"last_status" as "lastStatus"',
     '"last_error" as "lastError"',
     '"delivered_at" as "deliveredAt"',
     '"dead_lettered_at" as "deadLetteredAt"',
+    '"withheld_at" as "withheldAt"',
     '"created_at" as "createdAt"',
     '"updated_at" as "updatedAt"',
   ].join(', '),

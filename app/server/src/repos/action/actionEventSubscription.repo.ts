@@ -35,11 +35,24 @@ export const actionEventSubscriptionRepo = {
     return updateRow(db, actionEventSubscriptionTable, { id }, changes);
   },
 
-  /** The organisation's subscriptions, newest first. */
-  async list(db: Queryable, limit: number): Promise<ActionEventSubscription[]> {
+  /** The organisation's subscriptions, newest first; deleted ones are not listed. With madeBy, only those that person made. */
+  async list(db: Queryable, limit: number, madeBy?: string): Promise<ActionEventSubscription[]> {
     const { rows } = await db.query(
-      `select ${actionEventSubscriptionTable.select} from action.action_event_subscriptions order by created_at desc, id desc limit $1`, [limit]);
+      `select ${actionEventSubscriptionTable.select} from action.action_event_subscriptions
+       where status <> 'deleted' and ($2::uuid is null or created_by = $2) order by created_at desc, id desc limit $1`, [limit, madeBy ?? null]);
     return rows as ActionEventSubscription[];
+  },
+
+  /** Each subscription's most recent delivery other than a test. */
+  async lastDeliveries(db: Queryable, ids: readonly string[]): Promise<Map<string, { status: string; at: string; lastStatus: number | null }>> {
+    if (ids.length === 0) return new Map();
+    const { rows } = await db.query(
+      `select distinct on (d.subscription_id) d.subscription_id as "subscriptionId", d.status,
+              coalesce(d.delivered_at, d.dead_lettered_at, d.withheld_at, d.updated_at) as at, d.last_status as "lastStatus"
+       from action.action_event_deliveries d where d.subscription_id = any($1::uuid[]) and not d.test
+       order by d.subscription_id, d.created_at desc, d.id desc`, [ids]);
+    return new Map((rows as { subscriptionId: string; status: string; at: Date | string; lastStatus: number | null }[])
+      .map((r) => [r.subscriptionId, { status: r.status, at: new Date(r.at).toISOString(), lastStatus: r.lastStatus }]));
   },
 
   /** The organisation's active subscriptions: those an event is offered to. */
