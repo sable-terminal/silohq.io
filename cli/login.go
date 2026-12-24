@@ -106,7 +106,7 @@ func (a *app) login(args []string) error {
 		URL: base, OrganisationID: who.OrganisationID, OrganisationName: who.OrganisationName, OrganisationSlug: who.OrganisationSlug,
 		Person: who.DisplayName, RefreshToken: held.RefreshToken, AccessToken: held.AccessToken, ExpiresAt: held.ExpiresAt, Scopes: who.Scopes,
 	}
-	if old, ok := a.cfg.Profiles[prof.key()]; ok && old.RefreshToken != prof.RefreshToken {
+	if old, ok := a.cfg.Profiles[prof.key()]; ok && a.cfg.tokens(old) == nil && old.RefreshToken != prof.RefreshToken {
 		// The sign-in it replaces is ended, so no refresh token is left unused.
 		_ = silo.New(silo.Options{URL: old.URL, UserAgent: userAgent(), Credentials: silo.RefreshCredentials{RefreshToken: old.RefreshToken, ClientID: cliClient}}).SignOut(ctx)
 	}
@@ -116,6 +116,11 @@ func (a *app) login(args []string) error {
 		return fmt.Errorf("signed in, but the sign-in could not be kept: %w", err)
 	}
 	fmt.Fprintf(a.out, "Signed in to %s as %s.\n", who.OrganisationName, who.DisplayName)
+	if a.cfg.store == nil {
+		fmt.Fprintf(a.out, "No keychain could be reached here, so the sign-in is kept in %s.\n", a.cfg.keptIn())
+	} else {
+		fmt.Fprintf(a.out, "Your sign-in is kept in %s.\n", a.cfg.keptIn())
+	}
 	return nil
 }
 
@@ -136,14 +141,12 @@ func (a *app) logout(args []string) error {
 	}
 	ctx := context.Background()
 	for _, prof := range ending {
+		_ = a.cfg.tokens(prof)
 		c := silo.New(silo.Options{URL: prof.URL, UserAgent: userAgent(), Credentials: silo.RefreshCredentials{RefreshToken: prof.RefreshToken, ClientID: cliClient}})
 		if err := c.SignOut(ctx); err != nil {
 			fmt.Fprintf(a.errOut, "silo: %s could not be told (%v); the sign-in ends on its own within 30 days unused\n", prof.URL, err)
 		}
-		delete(a.cfg.Profiles, prof.key())
-		if a.cfg.Current == prof.key() {
-			a.cfg.Current = ""
-		}
+		a.cfg.remove(prof.key())
 		fmt.Fprintf(a.out, "Signed out of %s.\n", prof.OrganisationName)
 	}
 	if a.cfg.Current == "" {
@@ -228,6 +231,16 @@ func (a *app) whoami() error {
 	_, raw, err := whoIs(context.Background(), c)
 	if err != nil {
 		return err
+	}
+	// A person's sign-in here says where it is kept (ENG-739); CI's credentials are the environment's.
+	if !fromEnvironment() {
+		var fields map[string]any
+		if json.Unmarshal(raw, &fields) == nil {
+			fields["keptIn"] = a.cfg.keptIn()
+			if again, err := json.Marshal(fields); err == nil {
+				raw = again
+			}
+		}
 	}
 	return a.show(raw, "", nil)
 }

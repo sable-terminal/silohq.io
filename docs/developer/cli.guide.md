@@ -25,8 +25,13 @@ silo login https://acme.silohq.io --device   # no browser here: enter the code i
   - `--org <organisation>` uses another for a single command.
 - `silo whoami` says who you are signed in as and what that sign-in may reach.
 - `silo logout` signs out (`--all` for every organisation).
-- Sign-ins are kept in `cli.json` in your system's config folder, readable by you alone (`SILO_CONFIG_DIR` to put it
-  elsewhere). Each refresh token is replaced every time it is used.
+- **Where sign-ins are kept:** in your computer's keychain: the macOS Keychain, the Secret Service on Linux (through
+  `secret-tool`), or Windows Credential Manager.
+  - Where none can be reached, such as on a server or in a container, they are kept in `cli.json` in your system's
+    config folder instead, readable by you alone. `silo login` says so.
+  - `silo whoami` names where yours is kept.
+  - `SILO_CONFIG_DIR` puts the file elsewhere, and `SILO_KEYCHAIN=off` keeps sign-ins in it.
+  - Each refresh token is replaced every time it is used.
 
 ## In CI, or anywhere without a person
 

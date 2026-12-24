@@ -54,7 +54,8 @@ interface Ran { code: number | null; out: string; err: string }
 function silo(args: string[], options: { config?: string; env?: Record<string, string>; onErr?: (line: string) => void } = {}): Promise<Ran> {
   return new Promise((resolve) => {
     const child = spawn(binary, args, {
-      env: { PATH: process.env['PATH'] ?? '', HOME: dir, SILO_CONFIG_DIR: options.config ?? person, ...options.env },
+      // Sign-ins in the file, never a person's own keychain (ENG-739).
+      env: { PATH: process.env['PATH'] ?? '', HOME: dir, SILO_CONFIG_DIR: options.config ?? person, SILO_KEYCHAIN: 'off', ...options.env },
       stdio: ['ignore', 'pipe', 'pipe'],
     });
     let out = '';
@@ -164,6 +165,8 @@ describe('Developer Mode: the CLI (ENG-729)', { skip: !haveGo && 'no Go here' },
   test('whoami and orgs say who and where', async () => {
     const who = json(await silo(['whoami', '-o', 'json']));
     assert.deepEqual([who.organisationId, who.membershipId, who.kind], [r.cell.org, developer.membershipId, 'oauth_grant']);
+    // Where the sign-in is kept (ENG-739): the file here, as no keychain is used in the tests.
+    assert.match(who.keptIn, /cli\.json \(readable by you alone\)$/);
     const orgs = await silo(['orgs']);
     assert.match(orgs.out, /\*\s+Acme/);
   });
@@ -206,6 +209,7 @@ describe('Developer Mode: the CLI (ENG-729)', { skip: !haveGo && 'no Go here' },
     const who = await silo(['whoami', '-o', 'json'], { config: ci, env });
     assert.equal(who.code, 0, who.err);
     assert.equal(json(who).kind, 'developer_credential');
+    assert.equal(json(who).keptIn, undefined, 'CI\'s credentials are the environment\'s, kept nowhere');
     assert.equal((await silo(['credentials', 'list'], { config: ci, env })).code, 0);
     // A route its scopes leave out: exit 4, and how to get it.
     const refused = await silo(['api', 'openOntologyBranch', '-f', 'name=ci'], { config: ci, env });

@@ -1260,6 +1260,46 @@ token's request is:
   - a budget of three tokens that refuses stops it at the fourth charge, after its token ended.
 - **Web:** Settings › Developer Mode sets the longest job time.
 
+### After the decisions: the CLI keeps sign-ins in the keychain, 24 December 2026 (ENG-739)
+
+As Tommy answered D-42 (a): the operating system's own credential store wherever possible, and a disclosed, securely
+permissioned file only as the fallback.
+
+**Where sign-ins are kept** (`cli/keychain*.go`): each sign-in's tokens are one item, named by its Silo and
+organisation, with the tokens as its value.
+- **macOS:** the Keychain, through `security`. A secret is written on stdin, never on a command line, and read back to
+  confirm it was kept.
+- **Linux:** the Secret Service, through `secret-tool`, the secret again on stdin.
+- **Windows:** Credential Manager, through `CredWriteW`, `CredReadW` and `CredDeleteW` from the standard library's
+  `syscall`.
+- **What stays in the file:** `cli.json` keeps which Silos and organisations are signed in to, and which is current.
+
+**The fallback**
+- **When:** where no keychain can be reached (a server, a container, CI), or with `SILO_KEYCHAIN=off`, the tokens stay
+  in `cli.json`, readable by its owner alone.
+- **How it is disclosed:**
+  - `silo login` says where the sign-in is kept, and says when no keychain could be reached;
+  - `silo whoami` names it (`keptIn`);
+  - the help, README and CLI guide say so.
+
+**Behaviour**
+- **Moving sign-ins:** tokens an older file holds move into the keychain on the next run, and leave the file.
+- **Renewal:** a renewed refresh token is written to the keychain the moment it changes.
+- **Signing out:** removes the item.
+- **A missing item:** a sign-in whose item has gone asks the person to sign in again.
+
+**Tests** (`cli/keychain_test.go`, with every other CLI test run against the file so no person's keychain is touched)
+- **With a test store:**
+  - tokens move out of an older file;
+  - they are read when needed;
+  - a renewal is kept in the store only;
+  - signing out removes the item;
+  - a missing item asks to sign in again.
+- **Without a keychain:** the file, 0600, is used, and said.
+- **On this Mac, the real Keychain:** a set, read, replace and remove, then through the CLI's own config, under a
+  service of the test's own that is removed afterwards.
+- **Builds:** the Linux, Windows and FreeBSD builds compile and vet.
+
 ## 5. The brief (Tommy, 23 December 2026)
 
 "Admin can grant developer permissions to users. Every single feature must be accessible via API."

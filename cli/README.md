@@ -25,8 +25,11 @@ developer credential or an API client), or `SILO_TOKEN`. Exit codes:
 - 6: in conflict;
 - 7: limited.
 
-Sign-ins are kept in `cli.json` in the system's config folder, readable by the person alone (`SILO_CONFIG_DIR` to put
-it elsewhere). The Silo's own specification is read at run time and kept by its ETag, so `silo api` reaches operations
+Each sign-in's tokens are kept in the operating system's keychain: the macOS Keychain, the Secret Service on Linux
+(through `secret-tool`), or Windows Credential Manager. Where none can be reached, such as on a server, in a container
+or in CI, they are kept in `cli.json` instead, readable by the person alone; `silo login` says so and `silo whoami`
+names where. `cli.json`, in the system's config folder (`SILO_CONFIG_DIR` to put it elsewhere), holds which Silos and
+organisations are signed in to. `SILO_KEYCHAIN=off` keeps tokens in the file. The Silo's own specification is read at run time and kept by its ETag, so `silo api` reaches operations
 newer than the binary.
 
 ## Use

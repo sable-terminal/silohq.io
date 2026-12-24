@@ -311,6 +311,11 @@ func (a *app) profile() *profile {
 	return a.cfg.current()
 }
 
+// fromEnvironment: this run uses CI's credentials, not a person's sign-in.
+func fromEnvironment() bool {
+	return (os.Getenv("SILO_CLIENT_ID") != "" && os.Getenv("SILO_CLIENT_SECRET") != "") || os.Getenv("SILO_TOKEN") != ""
+}
+
 // client is a client for this run: CI's credentials from the environment, or the person's sign-in, whose tokens are
 // kept the moment they change, since each refresh token works once.
 func (a *app) client() (*silo.Client, error) {
@@ -329,6 +334,9 @@ func (a *app) client() (*silo.Client, error) {
 				return nil, signInNeeded{fmt.Sprintf("not signed in to %s: silo orgs lists where you are, silo login signs in", a.org)}
 			}
 			return nil, signInNeeded{"not signed in: run silo login <your Silo's address>, or set SILO_CLIENT_ID and SILO_CLIENT_SECRET"}
+		}
+		if err := a.cfg.tokens(p); err != nil {
+			return nil, err
 		}
 		options.URL = p.URL
 		options.Credentials = silo.RefreshCredentials{RefreshToken: p.RefreshToken, ClientID: "silo-cli", AccessToken: p.AccessToken, ExpiresAt: p.ExpiresAt}
@@ -500,6 +508,8 @@ Everywhere
   --url <address>             the Silo to use (or SILO_URL)
   --no-input                  never ask (also when CI is set)
 In CI set SILO_CLIENT_ID and SILO_CLIENT_SECRET (a developer credential or an API client), or SILO_TOKEN.
+Sign-ins are kept in this computer's keychain, or in a file readable by you alone where there is none (SILO_KEYCHAIN=off
+to keep them in the file).
 
 Exit codes: 0 done, 1 failed, 2 used wrongly or refused as invalid, 3 not signed in, 4 not permitted, 5 not found,
 6 in conflict, 7 limited (too many requests, or over a budget).

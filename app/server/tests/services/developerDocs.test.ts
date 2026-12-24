@@ -164,7 +164,7 @@ before(async () => {
   assert.equal(built.code, 0, built.err);
 
   env = {
-    PATH: `${path.join(dir, 'bin')}:${process.env['PATH'] ?? ''}`, HOME: dir, SILO_CONFIG_DIR: path.join(dir, 'config'),
+    PATH: `${path.join(dir, 'bin')}:${process.env['PATH'] ?? ''}`, HOME: dir, SILO_CONFIG_DIR: path.join(dir, 'config'), SILO_KEYCHAIN: 'off',
     SILO_URL: base, SILO_CLIENT_ID: made.credential.id, SILO_CLIENT_SECRET: made.secret,
   };
 });
