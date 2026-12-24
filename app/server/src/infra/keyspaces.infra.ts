@@ -725,6 +725,83 @@ export const webauthnChallengeKeys = defineKeyspace({
   maxBytes: 256,
 });
 
+// Developer Mode's OAuth (ENG-723): codes and device codes for minutes, each used once. Keyed by a hash of the code,
+// never the code. Global: the token endpoint learns the organisation from what the key holds.
+
+const oauthScope = z.string().regex(/^[a-z_]+:(read|write)$/);
+const oauthClient = z.object({
+  kind: z.enum(['application', 'first_party', 'registered']),
+  id: z.string().regex(/^[A-Za-z0-9_.-]{1,64}$/),
+  name: z.string().min(1).max(120),
+});
+const sha256Hex = z.string().regex(/^[0-9a-f]{64}$/);
+
+/** An authorisation code, from the consent page to the tool's redemption (RFC 6749 4.1, RFC 7636). Used once. */
+export const oauthCodeKeys = defineKeyspace({
+  pattern: 'oac:{<codeHash>}',
+  instance: 'data',
+  kind: 'value',
+  values: false,
+  schema: z.object({
+    organisationId: z.uuid(),
+    membershipId: z.uuid(),
+    client: oauthClient,
+    redirectUri: z.string().max(2000),
+    /** The PKCE challenge (S256), checked against the verifier at redemption. */
+    codeChallenge: z.string().regex(/^[A-Za-z0-9_-]{43}$/),
+    scopes: z.array(oauthScope).min(1).max(26),
+  }),
+  ttlSeconds: { max: 10 * MINUTE },
+  maxBytes: 4 * KB,
+});
+
+/** A redeemed authorisation code and the grant it made: redeemed again, that grant is revoked (RFC 6749 4.1.2). */
+export const oauthCodeUsedKeys = defineKeyspace({
+  pattern: 'oacu:{<codeHash>}',
+  instance: 'data',
+  kind: 'value',
+  values: false,
+  schema: z.object({ organisationId: z.uuid(), grantId: z.uuid() }),
+  ttlSeconds: { max: 15 * MINUTE },
+  maxBytes: 256,
+});
+
+/**
+ * A device authorisation (RFC 8628), from the device's start to its last poll, keyed by a hash of the device code.
+ * organisationId: an organisation's application may be allowed only by its own people. decided: who allowed it and
+ * what, once they have. interval and lastPolledAt: polling faster is told to slow down.
+ */
+export const oauthDeviceKeys = defineKeyspace({
+  pattern: 'oadv:{<deviceCodeHash>}',
+  instance: 'data',
+  kind: 'value',
+  values: false,
+  schema: z.object({
+    client: oauthClient,
+    organisationId: z.uuid().nullable(),
+    requested: z.array(oauthScope).max(26).nullable(),
+    userCodeHash: sha256Hex,
+    status: z.enum(['pending', 'allowed', 'denied']),
+    decided: z.object({ organisationId: z.uuid(), membershipId: z.uuid(), scopes: z.array(oauthScope).min(1).max(26) }).nullable(),
+    interval: z.number().int().min(1).max(120),
+    lastPolledAt: z.number().int().nullable(),
+    expiresAt: z.number().int(),
+  }),
+  ttlSeconds: { max: 15 * MINUTE },
+  maxBytes: 4 * KB,
+});
+
+/** The device code a person's typed code stands for, by a hash of the typed code. */
+export const oauthUserCodeKeys = defineKeyspace({
+  pattern: 'oauc:{<userCodeHash>}',
+  instance: 'data',
+  kind: 'value',
+  values: false,
+  schema: sha256Hex,
+  ttlSeconds: { max: 15 * MINUTE },
+  maxBytes: 128,
+});
+
 // ----------------------------------------------------------------------------- redis-state
 // Values in st: object keys only, the latest per input and source, never history (spec 30.6).
 

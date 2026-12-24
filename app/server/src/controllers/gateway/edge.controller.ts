@@ -43,6 +43,7 @@ import { mountChangeHooks } from './changeHooks.controller.ts';
 import { mountEmailHooks } from './emailHooks.controller.ts';
 import { mountFederation } from './federation.controller.ts';
 import { mountMcp } from './mcp.controller.ts';
+import { mountOAuth } from './oauth.controller.ts';
 
 export interface EdgeDeps {
   config: Config;
@@ -144,6 +145,8 @@ export function createEdgeApp(deps: EdgeDeps): Express {
   mountChangeHooks(app, deps);
   // Email fallback: messages the cell's mail relay forwards (emailHooks.controller).
   mountEmailHooks(app, deps);
+  // Developer Mode's OAuth endpoints and metadata (oauth.controller, ENG-723).
+  mountOAuth(app, deps);
   // D425: the ontology for AI agents (MCP) and the typed SDK (mcp.controller).
   mountMcp(app, deps);
 

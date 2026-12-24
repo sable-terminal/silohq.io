@@ -95,9 +95,11 @@ export interface DeveloperIssueInput {
   organisationId: string;
   userId: string;
   membershipId: string;
-  credentialId: string;
+  /** Exactly one: the developer credential exchanged (ENG-722), or the OAuth grant (ENG-723). */
+  credentialId?: string | undefined;
+  grantId?: string | undefined;
   scopes: readonly string[];
-  /** When it ends: never past the credential's own expiry. */
+  /** When it ends: never past the credential's, or the grant's, own expiry. */
   expiresAt: string;
   ipHash: Buffer | undefined;
   userAgentHash: Buffer | undefined;
@@ -254,8 +256,10 @@ export function createSessions(deps: SessionDeps): Sessions {
         id: sessionId, tokenHash: hash, userId: input.userId, servicePrincipalId: null, organisationId: input.organisationId,
         activeMembershipId: input.membershipId, issuedAt, expiresAt: input.expiresAt, ipHash: input.ipHash ?? null,
         userAgentHash: input.userAgentHash ?? null, authMethod: 'developer',
-        // The credential was made in a session that had verified the person's second factor (its route needs a complete one).
-        mfaSatisfiedAt: issuedAt, developerCredentialId: input.credentialId, scopes: [...input.scopes],
+        // The credential was made, or the grant allowed, in a session that had verified the person's second factor (its
+        // route needs a complete one).
+        mfaSatisfiedAt: issuedAt, developerCredentialId: input.credentialId ?? null, oauthGrantId: input.grantId ?? null,
+        scopes: [...input.scopes],
       });
       const policyVersion = await policyVersionOf(db, input.organisationId);
       const view: CopiedSession = {

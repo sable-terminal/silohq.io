@@ -1894,20 +1894,30 @@ grant select on iam.service_principals, iam.service_principal_roles to silo_repo
 -- and kept as its SHA-256; it is exchanged for a short access session (iam.sessions, auth_method developer) that is
 -- the person's session narrowed to the credential's scopes. A credential stops when it expires or is revoked, and
 -- with its person: suspended, removed or no longer holding developer.use.
+-- The scopes Developer Mode knows (contracts/auth/developerCredential.contract.ts): each public route belongs to one
+-- (contracts/gateway/developerScopes.contract.ts). A credential, an OAuth application, a grant and a developer session
+-- hold at least one, and nothing else.
+create function iam.developer_scopes_valid(p_scopes text[]) returns boolean
+language sql immutable parallel safe
+set search_path = pg_catalog
+as $$
+  select p_scopes is not null and cardinality(p_scopes) between 1 and 26 and array_position(p_scopes, null) is null
+    and p_scopes <@ array[
+    'model:read', 'model:write', 'query:read', 'query:write', 'actions:read', 'actions:write',
+    'connections:read', 'connections:write', 'data_silo:read', 'data_silo:write', 'siloes:read', 'siloes:write',
+    'files:read', 'files:write', 'apps:read', 'apps:write', 'workspace:read', 'workspace:write',
+    'simulations:read', 'simulations:write', 'fde:read', 'fde:write', 'admin:read', 'admin:write',
+    'billing:read', 'billing:write']::text[]
+$$;
+grant execute on function iam.developer_scopes_valid(text[]) to silo_auth, silo_app;
+
 create table iam.developer_credentials (
   id              uuid primary key,
   organisation_id uuid not null references iam.organisations (id),
   membership_id   uuid not null,
   name            text not null check (length(btrim(name)) between 1 and 120),
   secret_hash     bytea not null unique check (octet_length(secret_hash) = 32),
-  -- Each public route belongs to one scope (contracts/gateway/developerScopes.contract.ts); the list is checked here too.
-  scopes          text[] not null check (cardinality(scopes) between 1 and 26 and array_position(scopes, null) is null
-    and scopes <@ array[
-    'model:read', 'model:write', 'query:read', 'query:write', 'actions:read', 'actions:write',
-    'connections:read', 'connections:write', 'data_silo:read', 'data_silo:write', 'siloes:read', 'siloes:write',
-    'files:read', 'files:write', 'apps:read', 'apps:write', 'workspace:read', 'workspace:write',
-    'simulations:read', 'simulations:write', 'fde:read', 'fde:write', 'admin:read', 'admin:write',
-    'billing:read', 'billing:write']::text[]),
+  scopes          text[] not null check (iam.developer_scopes_valid(scopes)),
   expires_at      timestamptz not null,
   created_by      uuid not null,
   created_at      timestamptz not null default now(),
@@ -1939,6 +1949,169 @@ grant update (name, secret_hash, scopes, expires_at, rotated_at, last_used_at, r
 -- silo_app reads them only to move an organisation to another cell (spec 6.4): the secret is a hash, so it works there too.
 grant select on iam.developer_credentials to silo_app, silo_report;
 
+-- Developer Mode's OAuth 2.0 (ENG-723). An application one of the organisation's developers registered for an internal
+-- tool: where it may send a person back (https; a loopback address, any port, for a program on the person's own
+-- computer; or a private-use scheme such as com.example.tool:/callback for a native app), the scopes it may ask for,
+-- and, for a confidential one (a server that keeps a secret), its secret as its SHA-256. A person signs in to it on
+-- Silo's own consent page, and each sign-in is a grant (iam.oauth_grants).
+create table iam.oauth_applications (
+  id              uuid primary key,
+  organisation_id uuid not null references iam.organisations (id),
+  membership_id   uuid not null,
+  name            text not null check (length(btrim(name)) between 1 and 80),
+  kind            text not null check (kind in ('confidential', 'public')),
+  secret_hash     bytea unique check (secret_hash is null or octet_length(secret_hash) = 32),
+  redirect_uris   text[] not null check (cardinality(redirect_uris) between 1 and 10 and array_position(redirect_uris, null) is null),
+  scopes          text[] not null check (iam.developer_scopes_valid(scopes)),
+  created_by      uuid not null,
+  created_at      timestamptz not null default now(),
+  rotated_at      timestamptz,
+  revoked_at      timestamptz,
+  revoked_by      uuid,
+  updated_at      timestamptz not null default now(),
+  version         integer not null default 1,
+  unique (organisation_id, id),
+  foreign key (organisation_id, membership_id) references iam.memberships (organisation_id, id),
+  foreign key (organisation_id, created_by) references iam.memberships (organisation_id, id),
+  foreign key (organisation_id, revoked_by) references iam.memberships (organisation_id, id),
+  check ((secret_hash is not null) = (kind = 'confidential')),
+  check ((revoked_at is null) = (revoked_by is null))
+);
+comment on table iam.oauth_applications is
+  'An OAuth application an organisation''s developer registered for an internal tool (ENG-723). Its secret only as a hash.';
+create index oauth_applications_membership on iam.oauth_applications (organisation_id, membership_id, created_at desc);
+create index oauth_applications_created_by on iam.oauth_applications (organisation_id, created_by);
+create index oauth_applications_revoked_by on iam.oauth_applications (organisation_id, revoked_by) where revoked_by is not null;
+select platform.add_updated_at_trigger('iam.oauth_applications');
+select platform.enable_tenant_rls('iam.oauth_applications');
+create trigger oauth_applications_frozen before update on iam.oauth_applications
+  for each row execute function platform.freeze_columns('id', 'organisation_id', 'membership_id', 'kind', 'created_by', 'created_at');
+grant select, insert on iam.oauth_applications to silo_auth;
+grant update (name, secret_hash, redirect_uris, scopes, rotated_at, revoked_at, revoked_by, version) on iam.oauth_applications to silo_auth;
+-- silo_app reads them only to move an organisation to another cell (spec 6.4).
+grant select on iam.oauth_applications to silo_app, silo_report;
+
+-- An application that registered itself (OAuth dynamic client registration, RFC 7591), as AI tools speaking MCP do
+-- before anyone signs in to them (ENG-723). A public client with no secret, holding only a name and where it may send a
+-- person back. Only a person holding developer.use can let it in, on Silo's consent page, which says it registered
+-- itself and where it will send them; each sign-in is that organisation's grant. Not tenant data: it belongs to no
+-- organisation. Removed by maintenance once unused for 30 days.
+create table iam.oauth_registered_clients (
+  id            uuid primary key,
+  name          text not null check (length(btrim(name)) between 1 and 120),
+  redirect_uris text[] not null check (cardinality(redirect_uris) between 1 and 10 and array_position(redirect_uris, null) is null),
+  client_uri    text check (client_uri is null or length(client_uri) <= 2000),
+  ip_hash       bytea check (ip_hash is null or octet_length(ip_hash) = 32),
+  registered_at timestamptz not null default now(),
+  last_used_at  timestamptz
+);
+comment on table iam.oauth_registered_clients is
+  'OAuth clients that registered themselves (RFC 7591), for AI tools speaking MCP (ENG-723). No secret; no organisation.';
+create index oauth_registered_clients_unused on iam.oauth_registered_clients (coalesce(last_used_at, registered_at));
+revoke all on iam.oauth_registered_clients from public;
+grant select, insert on iam.oauth_registered_clients to silo_auth;
+grant update (last_used_at) on iam.oauth_registered_clients to silo_auth;
+
+-- A person's sign-in to an application through OAuth (ENG-723): which application, what the person allowed, until when.
+-- Its refresh tokens (iam.oauth_refresh_tokens) rotate on every use, and one used twice revokes the grant (OAuth 2.0
+-- Security BCP), as does an authorisation code redeemed twice. The access sessions it made (iam.sessions, auth_method
+-- developer) end with it.
+-- client_kind: application, one this organisation registered (application_id; client_id is its id); first_party, Silo's
+-- own CLI or MCP bridge (client_id names it); registered, one that registered itself (iam.oauth_registered_clients).
+-- client_name is the name the person saw when they allowed it.
+create table iam.oauth_grants (
+  id              uuid primary key,
+  organisation_id uuid not null references iam.organisations (id),
+  membership_id   uuid not null,
+  client_kind     text not null check (client_kind in ('application', 'first_party', 'registered')),
+  application_id  uuid,
+  client_id       text not null check (client_id ~ '^[A-Za-z0-9_.-]{1,64}$'),
+  client_name     text not null check (length(btrim(client_name)) between 1 and 120),
+  scopes          text[] not null check (iam.developer_scopes_valid(scopes)),
+  flow            text not null check (flow in ('authorization_code', 'device')),
+  created_at      timestamptz not null default now(),
+  expires_at      timestamptz not null,
+  last_used_at    timestamptz,
+  revoked_at      timestamptz,
+  revoked_by      uuid,
+  revoked_reason  text check (revoked_reason in ('revoked', 'refresh_reused', 'code_reused', 'application_revoked')),
+  updated_at      timestamptz not null default now(),
+  version         integer not null default 1,
+  unique (organisation_id, id),
+  foreign key (organisation_id, membership_id) references iam.memberships (organisation_id, id),
+  foreign key (organisation_id, application_id) references iam.oauth_applications (organisation_id, id),
+  foreign key (organisation_id, revoked_by) references iam.memberships (organisation_id, id),
+  check ((application_id is not null) = (client_kind = 'application')),
+  check (application_id is null or client_id = application_id::text),
+  check ((revoked_at is null) = (revoked_reason is null)),
+  check (revoked_by is null or revoked_at is not null),
+  check (expires_at > created_at)
+);
+comment on table iam.oauth_grants is
+  'A person''s sign-in to an application through OAuth (ENG-723): what they allowed, until when, and whether it was revoked.';
+create index oauth_grants_membership on iam.oauth_grants (organisation_id, membership_id, created_at desc);
+create index oauth_grants_application on iam.oauth_grants (organisation_id, application_id) where application_id is not null;
+create index oauth_grants_revoked_by on iam.oauth_grants (organisation_id, revoked_by) where revoked_by is not null;
+select platform.add_updated_at_trigger('iam.oauth_grants');
+select platform.enable_tenant_rls('iam.oauth_grants');
+create trigger oauth_grants_frozen before update on iam.oauth_grants
+  for each row execute function platform.freeze_columns(
+    'id', 'organisation_id', 'membership_id', 'client_kind', 'application_id', 'client_id', 'client_name', 'scopes', 'flow', 'created_at');
+grant select, insert on iam.oauth_grants to silo_auth;
+grant update (expires_at, last_used_at, revoked_at, revoked_by, revoked_reason, version) on iam.oauth_grants to silo_auth;
+grant select on iam.oauth_grants to silo_app, silo_report;
+
+-- A grant's refresh tokens (ENG-723), each used once: using one issues the next. Kept as their SHA-256, used or not,
+-- until they expire, so one presented again is recognised and revokes its grant. Maintenance removes expired ones.
+create table iam.oauth_refresh_tokens (
+  id              uuid primary key,
+  organisation_id uuid not null references iam.organisations (id),
+  grant_id        uuid not null,
+  token_hash      bytea not null unique check (octet_length(token_hash) = 32),
+  issued_at       timestamptz not null default now(),
+  expires_at      timestamptz not null,
+  used_at         timestamptz,
+  unique (organisation_id, id),
+  foreign key (organisation_id, grant_id) references iam.oauth_grants (organisation_id, id),
+  check (expires_at > issued_at)
+);
+comment on table iam.oauth_refresh_tokens is
+  'A grant''s refresh tokens, each used once (ENG-723). Only their hashes, kept until they expire.';
+create index oauth_refresh_tokens_grant on iam.oauth_refresh_tokens (organisation_id, grant_id);
+create index oauth_refresh_tokens_expiry on iam.oauth_refresh_tokens (expires_at);
+select platform.enable_tenant_rls('iam.oauth_refresh_tokens');
+create trigger oauth_refresh_tokens_frozen before update on iam.oauth_refresh_tokens
+  for each row execute function platform.freeze_columns('id', 'organisation_id', 'grant_id', 'token_hash', 'issued_at', 'expires_at');
+grant select, insert on iam.oauth_refresh_tokens to silo_auth;
+grant update (used_at) on iam.oauth_refresh_tokens to silo_auth;
+grant select on iam.oauth_refresh_tokens to silo_app, silo_report;
+
+-- The organisation of a client id at the OAuth endpoints (ENG-723), before app.org_id can be set: a developer
+-- credential's, an API client's or an OAuth application's. Client ids are not secret; whatever proves the client is
+-- checked under the organisation afterwards.
+create function iam.client_organisation(p_client_id uuid) returns uuid
+language sql stable security definer
+set search_path = pg_catalog
+as $$
+  select organisation_id from (
+    select organisation_id from iam.developer_credentials where id = p_client_id
+    union all select organisation_id from iam.service_principals where id = p_client_id
+    union all select organisation_id from iam.oauth_applications where id = p_client_id
+  ) found limit 1
+$$;
+grant execute on function iam.client_organisation(uuid) to silo_auth;
+
+-- A refresh token by its hash (ENG-723), before app.org_id can be set: which organisation and grant, used or not, so a
+-- token presented again is recognised. Everything else is read under the organisation.
+create function iam.resolve_refresh_token(p_token_hash bytea)
+returns table (id uuid, organisation_id uuid, grant_id uuid)
+language sql stable security definer
+set search_path = pg_catalog
+as $$
+  select t.id, t.organisation_id, t.grant_id from iam.oauth_refresh_tokens t where t.token_hash = p_token_hash
+$$;
+grant execute on function iam.resolve_refresh_token(bytea) to silo_auth;
+
 create table iam.sessions (
   id                   uuid primary key,
   token_hash           bytea not null unique check (octet_length(token_hash) = 32),
@@ -1952,7 +2125,8 @@ create table iam.sessions (
   ip_hash              bytea check (ip_hash is null or octet_length(ip_hash) = 32),
   user_agent_hash      bytea check (user_agent_hash is null or octet_length(user_agent_hash) = 32),
   -- test: minted for a browser run's test identity (ENG-628; iam.test_members), never signed in.
-  -- developer: a person's developer credential exchanged for an access session (ENG-722), narrowed to its scopes.
+  -- developer: a person's developer credential exchanged for an access session (ENG-722), or an OAuth grant's
+  -- (ENG-723), narrowed to its scopes.
   auth_method          text not null check (auth_method in ('password', 'sso', 'agent', 'synthetic', 'test', 'developer')),
   mfa_satisfied_at     timestamptz,
   -- A SAML sign-in (spec 55.5): the provider, and its session index for single logout. An
@@ -1960,11 +2134,14 @@ create table iam.sessions (
   identity_provider_id uuid,
   sso_session_index    text check (length(sso_session_index) <= 512),
   developer_credential_id uuid,
-  scopes               text[] check (scopes is null or (cardinality(scopes) >= 1 and array_position(scopes, null) is null)),
+  oauth_grant_id       uuid,
+  scopes               text[] check (scopes is null or iam.developer_scopes_valid(scopes)),
   unique (organisation_id, id),
   foreign key (organisation_id, active_membership_id) references iam.memberships (organisation_id, id),
   foreign key (organisation_id, developer_credential_id) references iam.developer_credentials (organisation_id, id),
-  check ((developer_credential_id is not null) = (auth_method = 'developer')),
+  foreign key (organisation_id, oauth_grant_id) references iam.oauth_grants (organisation_id, id),
+  check (case when auth_method = 'developer' then num_nonnulls(developer_credential_id, oauth_grant_id) = 1
+              else developer_credential_id is null and oauth_grant_id is null end),
   check ((scopes is not null) = (auth_method = 'developer')),
   check (auth_method <> 'developer' or active_membership_id is not null),
   foreign key (organisation_id, service_principal_id) references iam.service_principals (organisation_id, id),
@@ -1981,6 +2158,7 @@ comment on table iam.sessions is
 create index sessions_live_by_user on iam.sessions (user_id) where revoked_at is null;
 create index sessions_developer_credential on iam.sessions (organisation_id, developer_credential_id)
   where developer_credential_id is not null;
+create index sessions_oauth_grant on iam.sessions (organisation_id, oauth_grant_id) where oauth_grant_id is not null;
 create index sessions_live_by_provider on iam.sessions (organisation_id, identity_provider_id, user_id)
   where revoked_at is null and identity_provider_id is not null;
 create index sessions_user on iam.sessions (user_id);
@@ -2012,13 +2190,15 @@ create policy session_owner on iam.sessions
 revoke all on iam.sessions from public;
 grant select, insert, update on iam.sessions to silo_auth;
 
--- Developer Mode's request history (ENG-722): one row per request a developer credential made, as the gateway saw it.
+-- Developer Mode's request history (ENG-722): one row per request a developer credential or an OAuth grant (ENG-723)
+-- made, as the gateway saw it.
 -- No inputs and no record values. The correlation id is the one every audit event of the request carries, so
 -- what a credential did is the audit events of its rows. Kept 90 days: a day's partition is dropped after that.
 create table iam.developer_requests (
   id              bigint generated always as identity,
   organisation_id uuid not null references iam.organisations (id),
-  credential_id   uuid not null,
+  credential_id   uuid,
+  grant_id        uuid,
   membership_id   uuid not null,
   route           text not null check (route ~ '^[a-z][A-Za-z0-9]{1,63}$'),
   method          text not null check (method in ('GET', 'POST', 'PUT', 'PATCH', 'DELETE')),
@@ -2030,11 +2210,14 @@ create table iam.developer_requests (
   occurred_at     timestamptz not null,
   primary key (id, occurred_at),
   foreign key (organisation_id, credential_id) references iam.developer_credentials (organisation_id, id),
-  foreign key (organisation_id, membership_id) references iam.memberships (organisation_id, id)
+  foreign key (organisation_id, grant_id) references iam.oauth_grants (organisation_id, id),
+  foreign key (organisation_id, membership_id) references iam.memberships (organisation_id, id),
+  check (num_nonnulls(credential_id, grant_id) = 1)
 ) partition by range (occurred_at);
 comment on table iam.developer_requests is
-  'Each request a developer credential made (ENG-722): route, outcome, time and correlation id. No values. Kept 90 days.';
+  'Each request a developer credential or OAuth grant made (ENG-722, ENG-723): route, outcome, time and correlation id. No values. Kept 90 days.';
 create index developer_requests_credential on iam.developer_requests (organisation_id, credential_id, occurred_at desc);
+create index developer_requests_grant on iam.developer_requests (organisation_id, grant_id, occurred_at desc) where grant_id is not null;
 create index developer_requests_membership on iam.developer_requests (organisation_id, membership_id, occurred_at desc);
 create index developer_requests_time on iam.developer_requests using brin (occurred_at);
 select platform.enable_tenant_rls('iam.developer_requests');
@@ -2714,6 +2897,7 @@ returns table (
   auth_method          text,
   mfa_satisfied_at     timestamptz,
   developer_credential_id uuid,
+  oauth_grant_id       uuid,
   scopes               text[])
 language sql
 stable
@@ -2721,7 +2905,7 @@ security definer
 set search_path = pg_catalog
 as $$
   select s.id, s.user_id, s.service_principal_id, s.organisation_id, s.active_membership_id,
-         s.issued_at, s.expires_at, s.auth_method, s.mfa_satisfied_at, s.developer_credential_id, s.scopes
+         s.issued_at, s.expires_at, s.auth_method, s.mfa_satisfied_at, s.developer_credential_id, s.oauth_grant_id, s.scopes
   from iam.sessions s
   where s.token_hash = p_token_hash and s.revoked_at is null and s.expires_at > now()
 $$;

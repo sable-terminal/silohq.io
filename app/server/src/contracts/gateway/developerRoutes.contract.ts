@@ -1,15 +1,24 @@
 // Developer Mode's public routes (ENG-722, docs/siloDeveloperMode.doc.md 2.1–2.2): a person's own credentials, and the
-// exchange of one for an access session.
+// exchange of one for an access session; OAuth applications, the person's sign-ins to them (grants), and the consent and
+// device pages (ENG-723). The OAuth endpoints themselves (token, revoke, device authorisation, registration, metadata)
+// speak OAuth's form-encoded shape, so controllers/gateway/oauth.controller.ts serves them, as federation does SCIM.
 //
-// Making a credential and rotating its secret are browser-only: a credential never mints another, so revoking one ends
-// what it can reach. Listing and revoking are open to a credential too (code may revoke itself). The auth service asks
-// the policy service for developer.use, or developer.manage across the organisation, as it does for SCIM tokens.
+// Making a credential or an application, rotating a secret, and allowing a tool are browser-only: a credential never
+// mints another, so revoking one ends what it can reach. Listing and revoking are open to a credential too (code may
+// revoke itself). The auth service asks the policy service for developer.use, or developer.manage across the
+// organisation, as it does for SCIM tokens.
 
 import { z } from 'zod';
 import {
   createDeveloperCredential as create, issueDeveloperSession as issue, listDeveloperCredentials as list,
   revokeDeveloperCredential as revoke, rotateDeveloperCredential as rotate,
 } from '../auth/developerCredential.contract.ts';
+import {
+  createOAuthApplication as createApplication, decideDeviceAuthorisation as decideDevice, decideOAuthAuthorisation as decideAuthorisation,
+  listOAuthApplications as listApplications, listOAuthGrants as listGrants, readDeviceAuthorisation as readDevice,
+  readOAuthAuthorisation as readAuthorisation, revokeOAuthApplication as revokeApplication, revokeOAuthGrant as revokeGrant,
+  rotateOAuthApplicationSecret as rotateApplication,
+} from '../auth/developerOAuth.contract.ts';
 import { definePublicRoute } from './publicRoute.contract.ts';
 import { clientOf } from './sessions.contract.ts';
 
@@ -67,6 +76,113 @@ export const issueDeveloperSession = definePublicRoute({
   reply: (output) => output,
 });
 
+const applicationId = z.strictObject({ applicationId: z.uuid() });
+
+export const createOAuthApplication = definePublicRoute({
+  name: 'createOAuthApplication', method: 'POST', path: '/developer/oauth-applications', session: 'complete', browserOnly: true,
+  permission: { permission: 'developer.use' },
+  body: createApplication.body,
+  response: createApplication.response,
+  status: 201,
+  forwards: createApplication,
+  call: (input) => ({ body: input.body }),
+  reply: (output) => output,
+});
+
+export const listOAuthApplications = definePublicRoute({
+  name: 'listOAuthApplications', method: 'GET', path: '/developer/oauth-applications', session: 'complete',
+  decidedByService: 'the caller\'s own applications, or every one in the organisation for a holder of developer.manage',
+  query: listApplications.query,
+  response: listApplications.response,
+  forwards: listApplications,
+  call: (input) => ({ query: input.query }),
+  reply: (output) => output,
+});
+
+export const revokeOAuthApplication = definePublicRoute({
+  name: 'revokeOAuthApplication', method: 'POST', path: '/developer/oauth-applications/:applicationId/revoke', session: 'complete',
+  decidedByService: 'its owner may always revoke it; anyone else needs developer.manage across the organisation',
+  params: applicationId,
+  response: revokeApplication.response,
+  forwards: revokeApplication,
+  call: (input) => ({ params: input.params }),
+  reply: (output) => output,
+});
+
+export const rotateOAuthApplicationSecret = definePublicRoute({
+  name: 'rotateOAuthApplicationSecret', method: 'POST', path: '/developer/oauth-applications/:applicationId/rotate', session: 'complete',
+  browserOnly: true, permission: { permission: 'developer.use' },
+  params: applicationId,
+  response: rotateApplication.response,
+  forwards: rotateApplication,
+  call: (input) => ({ params: input.params }),
+  reply: (output) => output,
+});
+
+export const listOAuthGrants = definePublicRoute({
+  name: 'listOAuthGrants', method: 'GET', path: '/developer/oauth-grants', session: 'complete',
+  decidedByService: 'the caller\'s own sign-ins to tools, or every one in the organisation for a holder of developer.manage',
+  query: listGrants.query,
+  response: listGrants.response,
+  forwards: listGrants,
+  call: (input) => ({ query: input.query }),
+  reply: (output) => output,
+});
+
+export const revokeOAuthGrant = definePublicRoute({
+  name: 'revokeOAuthGrant', method: 'POST', path: '/developer/oauth-grants/:grantId/revoke', session: 'complete',
+  decidedByService: 'a person may always end their own sign-in; anyone else\'s needs developer.manage across the organisation',
+  params: z.strictObject({ grantId: z.uuid() }),
+  response: revokeGrant.response,
+  forwards: revokeGrant,
+  call: (input) => ({ params: input.params }),
+  reply: (output) => output,
+});
+
+/** The consent page reads the tool's request: who is asking, what for, and where the person goes back to. */
+export const readOAuthAuthorisation = definePublicRoute({
+  name: 'readOAuthAuthorisation', method: 'GET', path: '/developer/oauth/authorisation', session: 'complete', browserOnly: true,
+  decidedByService: 'a person holding developer.use, and only an organisation\'s own people for its applications',
+  query: readAuthorisation.query,
+  response: readAuthorisation.response,
+  forwards: readAuthorisation,
+  call: (input) => ({ query: input.query }),
+  reply: (output) => output,
+});
+
+export const decideOAuthAuthorisation = definePublicRoute({
+  name: 'decideOAuthAuthorisation', method: 'POST', path: '/developer/oauth/authorisation', session: 'complete', browserOnly: true,
+  decidedByService: 'a person holding developer.use, and only an organisation\'s own people for its applications',
+  body: decideAuthorisation.body,
+  response: decideAuthorisation.response,
+  forwards: decideAuthorisation,
+  call: (input) => ({ body: input.body }),
+  reply: (output) => output,
+});
+
+/** The device page: the code a person typed, what is asking and what for. */
+export const readDeviceAuthorisation = definePublicRoute({
+  name: 'readDeviceAuthorisation', method: 'GET', path: '/developer/oauth/device', session: 'complete', browserOnly: true,
+  decidedByService: 'a person holding developer.use, and only an organisation\'s own people for its applications',
+  query: readDevice.query,
+  response: readDevice.response,
+  forwards: readDevice,
+  call: (input) => ({ query: input.query }),
+  reply: (output) => output,
+});
+
+export const decideDeviceAuthorisation = definePublicRoute({
+  name: 'decideDeviceAuthorisation', method: 'POST', path: '/developer/oauth/device/decision', session: 'complete', browserOnly: true,
+  decidedByService: 'a person holding developer.use, and only an organisation\'s own people for its applications',
+  body: decideDevice.body,
+  response: decideDevice.response,
+  forwards: decideDevice,
+  call: (input) => ({ body: input.body }),
+  reply: (output) => output,
+});
+
 export const DEVELOPER_ROUTES = [
   createDeveloperCredential, listDeveloperCredentials, revokeDeveloperCredential, rotateDeveloperCredential, issueDeveloperSession,
+  createOAuthApplication, listOAuthApplications, revokeOAuthApplication, rotateOAuthApplicationSecret, listOAuthGrants, revokeOAuthGrant,
+  readOAuthAuthorisation, decideOAuthAuthorisation, readDeviceAuthorisation, decideDeviceAuthorisation,
 ] as const;

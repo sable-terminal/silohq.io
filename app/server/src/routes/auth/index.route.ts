@@ -18,6 +18,12 @@ import {
   revokeDeveloperCredential, rotateDeveloperCredential,
 } from '../../contracts/auth/developerCredential.contract.ts';
 import { developerController } from '../../controllers/auth/developer.controller.ts';
+import { developerOAuthController } from '../../controllers/auth/developerOAuth.controller.ts';
+import {
+  createOAuthApplication, decideDeviceAuthorisation, decideOAuthAuthorisation, issueOAuthToken, listOAuthApplications, listOAuthGrants,
+  readDeviceAuthorisation, readOAuthAuthorisation, registerOAuthClient, revokeOAuthApplication, revokeOAuthGrant, revokeOAuthToken,
+  rotateOAuthApplicationSecret, startDeviceAuthorisation,
+} from '../../contracts/auth/developerOAuth.contract.ts';
 import { issueSyntheticSession, provisionSyntheticTenant } from '../../contracts/auth/synthetic.contract.ts';
 import { endTestMembers, startTestMembers } from '../../contracts/auth/testMembers.contract.ts';
 import { testMembersController } from '../../controllers/auth/testMembers.controller.ts';
@@ -132,6 +138,7 @@ export function createAuthService(options: AuthOptions = {}): ServiceDefinition 
       const seats = seatsController(authDeps);
       const account = accountController(authDeps);
       const developer = developerController(authDeps);
+      const developerOAuth = developerOAuthController(authDeps);
       const testMembers = testMembersController(authDeps);
       const signups = signupController(authDeps);
       const domains = domainController(authDeps);
@@ -191,6 +198,15 @@ export function createAuthService(options: AuthOptions = {}): ServiceDefinition 
           route(rotateDeveloperCredential, developer.rotateDeveloperCredential),
           route(issueDeveloperSession, developer.issueDeveloperSession), route(resolveBearerSession, developer.resolveBearerSession),
           route(recordDeveloperRequests, developer.recordDeveloperRequests),
+          route(createOAuthApplication, developerOAuth.createOAuthApplication), route(listOAuthApplications, developerOAuth.listOAuthApplications),
+          route(revokeOAuthApplication, developerOAuth.revokeOAuthApplication),
+          route(rotateOAuthApplicationSecret, developerOAuth.rotateOAuthApplicationSecret),
+          route(listOAuthGrants, developerOAuth.listOAuthGrants), route(revokeOAuthGrant, developerOAuth.revokeOAuthGrant),
+          route(readOAuthAuthorisation, developerOAuth.readOAuthAuthorisation), route(decideOAuthAuthorisation, developerOAuth.decideOAuthAuthorisation),
+          route(startDeviceAuthorisation, developerOAuth.startDeviceAuthorisation), route(readDeviceAuthorisation, developerOAuth.readDeviceAuthorisation),
+          route(decideDeviceAuthorisation, developerOAuth.decideDeviceAuthorisation),
+          route(issueOAuthToken, developerOAuth.issueOAuthToken), route(revokeOAuthToken, developerOAuth.revokeOAuthToken),
+          route(registerOAuthClient, developerOAuth.registerOAuthClient),
           route(provisionSyntheticTenant, account.provisionSyntheticTenant), route(issueSyntheticSession, account.issueSyntheticSession),
           route(startTestMembers, testMembers.startTestMembers), route(endTestMembers, testMembers.endTestMembers),
         ],

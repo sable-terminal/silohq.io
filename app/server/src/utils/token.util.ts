@@ -4,8 +4,9 @@
 // token_hash column of its table.
 //
 // Each token is silo_<kind>_<43 base64url characters> (256 random bits), the Data Silo's
-// tool secrets too (ENG-693: what a person's own tools sign in to the Data Silo with), and developer credentials'
-// secrets (ENG-722). The prefix
+// tool secrets too (ENG-693: what a person's own tools sign in to the Data Silo with), developer credentials'
+// secrets (ENG-722), and Developer Mode's OAuth codes, refresh tokens, device codes and application secrets (ENG-723).
+// The prefix
 // names the kind, so a token pasted into a log or a ticket is recognisable to the
 // redaction scan (src/utils/redaction.util.ts) and to secret scanners.
 //
@@ -32,12 +33,16 @@ export const TOKEN_KINDS = {
   signup: 'sup',
   data_silo_tool: 'sql',
   developer_secret: 'dev',
+  oauth_code: 'oac',
+  refresh_token: 'ort',
+  device_code: 'odc',
+  oauth_app_secret: 'oas',
 } as const;
 
 export type TokenKind = keyof typeof TOKEN_KINDS;
 
 export const TOKEN_RANDOM_BYTES = 32;
-export const TOKEN_PATTERN = /silo_(?:ses|rst|inv|api|enr|ost|whk|sup|sql|dev)_[A-Za-z0-9_-]{43}(?:[A-Za-z0-9_-]{43})?/;
+export const TOKEN_PATTERN = /silo_(?:ses|rst|inv|api|enr|ost|whk|sup|sql|dev|oac|ort|odc|oas)_[A-Za-z0-9_-]{43}(?:[A-Za-z0-9_-]{43})?/;
 
 export interface IssuedToken {
   /** Give to the holder once. Never store or log it. */

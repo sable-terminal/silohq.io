@@ -127,6 +127,23 @@ export const maintenanceRepo = {
   },
 
   /** Sessions past expiry, except any still referenced (a purpose session, an OAuth flow, a live subscription). */
+  /** OAuth refresh tokens past their expiry (ENG-723): one presented after that is refused whether or not it is kept. */
+  async deleteExpiredRefreshTokens(db: Queryable, expiredBefore: string, batch: number): Promise<number> {
+    const { rowCount } = await db.query(
+      `delete from iam.oauth_refresh_tokens where id in (select id from iam.oauth_refresh_tokens where expires_at < $1 limit $2)`,
+      [expiredBefore, batch]);
+    return rowCount ?? 0;
+  },
+
+  /** OAuth clients that registered themselves (ENG-723) and were not used since: registering again is free. */
+  async deleteUnusedRegisteredClients(db: Queryable, unusedSince: string, batch: number): Promise<number> {
+    const { rowCount } = await db.query(
+      `delete from iam.oauth_registered_clients where id in (
+         select id from iam.oauth_registered_clients where coalesce(last_used_at, registered_at) < $1 limit $2)`,
+      [unusedSince, batch]);
+    return rowCount ?? 0;
+  },
+
   async deleteExpiredSessions(db: Queryable, expiredBefore: string, batch: number): Promise<number> {
     const { rowCount } = await db.query(
       `delete from iam.sessions where id in (

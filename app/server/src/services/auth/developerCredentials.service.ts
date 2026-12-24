@@ -13,6 +13,7 @@
 //   user active. Revoking a credential or rotating its secret revokes its live sessions; suspending or removing the
 //   person revokes their membership's sessions, these among them.
 // - Request rows from the gateway are written per organisation, under its row-level security.
+// - An OAuth grant's sessions (developerOAuth.service.ts, ENG-723) resolve here too: live while the grant is.
 
 import {
   DEVELOPER_CREDENTIAL_MAX_DAYS, DEVELOPER_SESSION_MINUTES, type BearerSessionView, type DeveloperCredentialView, type DeveloperRequest,
@@ -23,7 +24,7 @@ import type { HandlerContext } from '../../infra/http.infra.ts';
 import { inTransaction } from '../../infra/postgres.infra.ts';
 import type { DeveloperCredential } from '../../models/iam/developerCredential.model.ts';
 import {
-  developerCredentialRepo, developerRequestRepo, membershipRepo, organisationRepo, sessionRepo,
+  developerCredentialRepo, developerRequestRepo, membershipRepo, oauthGrantRepo, organisationRepo, sessionRepo,
 } from '../../repos/iam/index.repo.ts';
 import { constantTimeEqual } from '../../utils/crypto.util.ts';
 import { AppError } from '../../utils/errors.util.ts';
@@ -48,7 +49,7 @@ const notFound = (): AppError => new AppError('not_found', 'no such developer cr
  * developer.use: held on a scope the person belongs to, as an Admin grants the Developer role. developer.manage: held
  * across the organisation, since it reaches everyone's credentials.
  */
-async function holds(deps: AuthDeps, ctx: HandlerContext, permission: 'developer.use' | 'developer.manage'): Promise<boolean> {
+export async function holds(deps: AuthDeps, ctx: HandlerContext, permission: 'developer.use' | 'developer.manage'): Promise<boolean> {
   const decision = await deps.services.call(authorise, {
     body: { permission, ...(permission === 'developer.manage' ? { organisationWide: true as const } : {}) },
   }, {
@@ -57,7 +58,7 @@ async function holds(deps: AuthDeps, ctx: HandlerContext, permission: 'developer
   return decision.decision === 'allow';
 }
 
-async function demand(deps: AuthDeps, ctx: HandlerContext, permission: 'developer.use' | 'developer.manage'): Promise<string> {
+export async function demand(deps: AuthDeps, ctx: HandlerContext, permission: 'developer.use' | 'developer.manage'): Promise<string> {
   if (ctx.request.membershipId === undefined || !await holds(deps, ctx, permission)) {
     throw new AppError('forbidden', permission === 'developer.use'
       ? 'you do not have Developer Mode: an admin can give you the Developer role'
@@ -170,6 +171,8 @@ export async function rotateCredential(deps: AuthDeps, ctx: HandlerContext, cred
 
 export async function issueDeveloperSession(deps: AuthDeps, input: {
   organisationId: string; clientId: string; clientSecret: string; client?: { address?: string | undefined; userAgent?: string | undefined } | undefined;
+  /** Fewer scopes than the credential's, for this session only (the OAuth token endpoint's scope, ENG-723). */
+  scopes?: readonly DeveloperScope[] | undefined;
 }, correlationId: string): Promise<{ accessToken: string; tokenType: 'Bearer'; expiresAt: string; scopes: DeveloperScope[] }> {
   const { security } = deps.config;
   const ipHash = deps.guard.addressHash(input.client?.address);
@@ -192,11 +195,15 @@ export async function issueDeveloperSession(deps: AuthDeps, input: {
     || !membership || !active) {
     throw refused();
   }
+  if (input.scopes !== undefined && !input.scopes.every((scope) => credential.scopes.includes(scope))) {
+    throw new AppError('validation', 'a session may have only scopes its credential has', { code: 'oauth.invalid_scope' });
+  }
+  const scopes = input.scopes === undefined ? credential.scopes as DeveloperScope[] : [...input.scopes];
   const expiresAt = new Date(Math.min(now + DEVELOPER_SESSION_MINUTES * 60_000, Date.parse(credential.expiresAt))).toISOString();
   const issued = await inTransaction(control, { organisationId: input.organisationId }, async (db) => {
     const session = await deps.sessions.issueDeveloper(db, {
       organisationId: input.organisationId, userId: membership.userId, membershipId: membership.id, credentialId: credential.id,
-      scopes: credential.scopes, expiresAt, ipHash, userAgentHash,
+      scopes, expiresAt, ipHash, userAgentHash,
     });
     await developerCredentialRepo.markUsed(db, credential.id);
     await recordAuthEvent(db, {
@@ -206,10 +213,10 @@ export async function issueDeveloperSession(deps: AuthDeps, input: {
     return session;
   });
   await issued.cache();
-  return { accessToken: issued.token, tokenType: 'Bearer', expiresAt, scopes: credential.scopes as DeveloperScope[] };
+  return { accessToken: issued.token, tokenType: 'Bearer', expiresAt, scopes };
 }
 
-/** Who a bearer token is: an API client's principal, or a person through a developer credential. */
+/** Who a bearer token is: an API client's principal, or a person through a developer credential or an OAuth grant. */
 export async function resolveBearer(deps: AuthDeps, accessToken: string, writes = false): Promise<BearerSessionView> {
   const parsed = parseSessionToken(accessToken);
   if (!parsed) throw invalidSession();
@@ -218,17 +225,22 @@ export async function resolveBearer(deps: AuthDeps, accessToken: string, writes 
   if (row === undefined) return { kind: 'api_client', ...await resolveClientSession(deps, accessToken, writes) };
   if (row.id !== parsed.sessionId || row.organisationId !== parsed.organisationId) throw invalidSession();
   const live = await inTransaction(control, { organisationId: row.organisationId }, async (db) => {
-    const credential = await developerCredentialRepo.findById(db, row.credentialId);
     const organisation = await organisationRepo.findById(db, row.organisationId);
-    return credential !== undefined && statusOf(credential) === 'active' && organisation?.status === 'active'
-      && await developerCredentialRepo.ownerActive(db, row.membershipId);
+    if (organisation?.status !== 'active') return false;
+    if (row.credentialId !== null) {
+      const credential = await developerCredentialRepo.findById(db, row.credentialId);
+      if (credential === undefined || statusOf(credential) !== 'active') return false;
+    } else if (row.grantId === null || !await oauthGrantRepo.live(db, row.grantId)) {
+      return false;
+    }
+    return developerCredentialRepo.ownerActive(db, row.membershipId);
   }, { readOnly: true });
   if (!live) throw invalidSession();
   if (writes) await refuseWhilePaused(deps.databases, row.organisationId);
   return {
     kind: 'developer', sessionId: row.id, userId: row.userId, organisationId: row.organisationId, membershipId: row.membershipId,
     authMethod: 'developer', mfa: 'satisfied', idleExpiresAt: row.expiresAt, absoluteExpiresAt: row.expiresAt,
-    credentialId: row.credentialId, scopes: row.scopes as DeveloperScope[],
+    credentialId: row.credentialId, grantId: row.grantId, scopes: row.scopes as DeveloperScope[],
   };
 }
 
@@ -238,7 +250,7 @@ export async function recordRequests(deps: AuthDeps, requests: readonly Develope
   for (const r of requests) byOrganisation.set(r.organisationId, [...(byOrganisation.get(r.organisationId) ?? []), r]);
   for (const [organisationId, rows] of byOrganisation) {
     await inTransaction(deps.databases.pool('control'), { organisationId }, (db) => developerRequestRepo.insertMany(db, rows.map((r) => ({
-      organisationId, credentialId: r.credentialId, membershipId: r.membershipId, route: r.route, method: r.method, status: r.status,
+      organisationId, credentialId: r.credentialId, grantId: r.grantId, membershipId: r.membershipId, route: r.route, method: r.method, status: r.status,
       errorCode: r.errorCode, durationMs: r.durationMs, correlationId: r.correlationId,
       ipHash: deps.guard.addressHash(r.address ?? undefined) ?? null, occurredAt: r.occurredAt,
     }))));

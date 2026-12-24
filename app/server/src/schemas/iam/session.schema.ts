@@ -23,7 +23,8 @@ const columns = {
   identityProviderId: column.uuid().nullable(),
   ssoSessionIndex: column.text({ maxChars: 512 }).nullable(),
   developerCredentialId: column.uuid().nullable(),
-  scopes: column.array(column.text(), { minItems: 1 }).nullable(),
+  oauthGrantId: column.uuid().nullable(),
+  scopes: column.array(column.text()).nullable(),
 };
 
 /** A row as the database returns it. */
@@ -47,6 +48,7 @@ export const newSessionSchema = z.strictObject({
   identityProviderId: columns.identityProviderId.exactOptional(),
   ssoSessionIndex: columns.ssoSessionIndex.exactOptional(),
   developerCredentialId: columns.developerCredentialId.exactOptional(),
+  oauthGrantId: columns.oauthGrantId.exactOptional(),
   scopes: columns.scopes.exactOptional(),
 }) satisfies z.ZodType<NewSession>;
 
@@ -60,5 +62,9 @@ export const sessionChangesSchema = z.strictObject({
   identityProviderId: columns.identityProviderId.exactOptional(),
   ssoSessionIndex: columns.ssoSessionIndex.exactOptional(),
   developerCredentialId: columns.developerCredentialId.exactOptional(),
+  oauthGrantId: columns.oauthGrantId.exactOptional(),
   scopes: columns.scopes.exactOptional(),
 }) satisfies z.ZodType<SessionChanges>;
+
+// Checked by the database only (no Zod translation):
+// - scopes: CHECK (((scopes IS NULL) OR iam.developer_scopes_valid(scopes)))

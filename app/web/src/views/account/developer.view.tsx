@@ -1,9 +1,12 @@
 'use client';
 
-// Developer Mode (ENG-722): a person's own credentials, to use Silo from code as themselves. Each does only what the
-// person may do, and only in the parts of Silo its scopes name; its secret is shown once. Code exchanges the credential's
-// id and secret for a short access session and sends that as a bearer token. Shown to holders of developer.use (the
+// Developer Mode: a person's own ways to use Silo from code and tools as themselves, for holders of developer.use (the
 // Developer role an Admin gives).
+// - Credentials (ENG-722): a client id and secret for a script or pipeline. Code exchanges them for a short access session.
+// - Applications (ENG-723): an internal tool registered for OAuth, so people sign in to it on Silo's consent page.
+// - Signed-in tools (ENG-723): each tool the person signed in to, the Silo CLI and AI tools speaking MCP among them;
+//   signing one out ends its access at once.
+// Each does only what the person may do, and only in the parts of Silo its scopes name; secrets are shown once.
 
 import { useMemo, useState } from 'react';
 import type { Output } from '../../api/client.api.ts';
@@ -12,7 +15,7 @@ import { Banner } from '../../components/banner.component.tsx';
 import { Button, IconButton } from '../../components/button.component.tsx';
 import { CopyButton } from '../../components/copy.component.tsx';
 import { ConfirmDialog, Dialog } from '../../components/dialog.component.tsx';
-import { Checkbox, FormActions, TextField } from '../../components/field.component.tsx';
+import { Checkbox, FormActions, RadioGroup, TextArea, TextField } from '../../components/field.component.tsx';
 import { Menu } from '../../components/menu.component.tsx';
 import { Page, Section } from '../../components/page.component.tsx';
 import { QueryView } from '../../components/query.component.tsx';
@@ -26,6 +29,8 @@ import { plural } from '../../utils/format.util.ts';
 import styles from './account.view.module.css';
 
 type Credential = Output<'listDeveloperCredentials'>['credentials'][number];
+type Application = Output<'listOAuthApplications'>['applications'][number];
+type Grant = Output<'listOAuthGrants'>['grants'][number];
 
 /** Each area of Silo a credential may reach, as a person would name it. */
 export const DEVELOPER_AREAS: readonly { id: string; label: string; what: string }[] = [
@@ -97,24 +102,55 @@ function SecretShown({ credential, secret, onClose }: { credential: Credential; 
   );
 }
 
+export const ALL_SCOPES = DEVELOPER_AREAS.flatMap((a) => [`${a.id}:read`, `${a.id}:write`]);
+
+/** The scopes, in their areas' order, from a set. */
+export const orderedScopes = (chosen: ReadonlySet<string>): string[] => ALL_SCOPES.filter((s) => chosen.has(s));
+
+/** What something may do, area by area: Read and Change for each, only those allowed tickable. Writing does not include reading. */
+export function ScopePicker({ value, onChange, allowed = ALL_SCOPES }: {
+  value: ReadonlySet<string>; onChange: (next: ReadonlySet<string>) => void; allowed?: readonly string[];
+}) {
+  const areas = DEVELOPER_AREAS.filter((a) => allowed.includes(`${a.id}:read`) || allowed.includes(`${a.id}:write`));
+  const toggle = (scope: string) => {
+    const next = new Set(value);
+    if (next.has(scope)) next.delete(scope); else next.add(scope);
+    onChange(next);
+  };
+  const every = (kinds: readonly ('read' | 'write')[]) =>
+    onChange(new Set(areas.flatMap((a) => kinds.map((k) => `${a.id}:${k}`)).filter((s) => allowed.includes(s))));
+  const box = (area: typeof DEVELOPER_AREAS[number], kind: 'read' | 'write', label: string) => {
+    const scope = `${area.id}:${kind}`;
+    return allowed.includes(scope) ? <Checkbox label={label} checked={value.has(scope)} onChange={() => toggle(scope)} /> : <span className={styles.note}>—</span>;
+  };
+  return (
+    <>
+      <div className={styles.actions}>
+        <Button size="sm" onClick={() => every(['read'])}>Read everything</Button>
+        <Button size="sm" onClick={() => every(['read', 'write'])}>Read and change everything</Button>
+        <Button size="sm" onClick={() => onChange(new Set())}>Clear</Button>
+      </div>
+      <DataTable label="Scopes" rows={areas} rowKey={(a) => a.id} columns={[
+        { id: 'area', header: 'Area', primary: true, cell: (a) => <span><strong>{a.label}</strong><br /><span className={styles.note}>{a.what}</span></span> },
+        { id: 'read', header: 'Read', width: 'sm', cell: (a) => box(a, 'read', 'Read') },
+        { id: 'write', header: 'Change', width: 'sm', cell: (a) => box(a, 'write', 'Change') },
+      ]} />
+    </>
+  );
+}
+
 function MakeCredential({ onClose, onMade }: { onClose: () => void; onMade: (credential: Credential, secret: string) => void }) {
   const create = useMutation('createDeveloperCredential', { invalidates: ['listDeveloperCredentials'] });
   const [name, setName] = useState('');
   const [expiresOn, setExpiresOn] = useState(() => new Date(Date.now() + 90 * DAY_MS).toISOString().slice(0, 10));
   const [scopes, setScopes] = useState<ReadonlySet<string>>(() => new Set(DEVELOPER_AREAS.map((a) => `${a.id}:read`)));
-  const toggle = (scope: string) => setScopes((was) => {
-    const next = new Set(was);
-    if (next.has(scope)) next.delete(scope); else next.add(scope);
-    return next;
-  });
-  const every = (kinds: readonly ('read' | 'write')[]) => setScopes(new Set(DEVELOPER_AREAS.flatMap((a) => kinds.map((k) => `${a.id}:${k}`))));
   const latest = new Date(Date.now() + 365 * DAY_MS).toISOString().slice(0, 10);
   return (
     <Dialog open onClose={onClose} title="Make a credential" size="lg" busy={create.pending}>
       <form className={styles.enrol} onSubmit={async (e) => {
         e.preventDefault();
         const r = await create.run({ body: {
-          name: name.trim(), scopes: DEVELOPER_AREAS.flatMap((a) => (['read', 'write'] as const).map((k) => `${a.id}:${k}`)).filter((s) => scopes.has(s)) as never,
+          name: name.trim(), scopes: orderedScopes(scopes) as never,
           expiresAt: new Date(`${expiresOn}T23:59:59Z`).toISOString(),
         } });
         if (r.ok) onMade(r.data.credential, r.data.secret);
@@ -124,16 +160,7 @@ function MakeCredential({ onClose, onMade }: { onClose: () => void; onMade: (cre
         <TextField label="Expires on" type="date" required value={expiresOn} min={new Date(Date.now() + DAY_MS).toISOString().slice(0, 10)} max={latest}
           onChange={(e) => setExpiresOn(e.target.value)} hint="It stops working at the end of that day: at most a year from now." />
         <Section title="What it may do" description="Never more than you can do yourself. Writing does not include reading: give both to do both.">
-          <div className={styles.actions}>
-            <Button size="sm" onClick={() => every(['read'])}>Read everything</Button>
-            <Button size="sm" onClick={() => every(['read', 'write'])}>Read and change everything</Button>
-            <Button size="sm" onClick={() => setScopes(new Set())}>Clear</Button>
-          </div>
-          <DataTable label="Scopes" rows={DEVELOPER_AREAS} rowKey={(a) => a.id} columns={[
-            { id: 'area', header: 'Area', primary: true, cell: (a) => <span><strong>{a.label}</strong><br /><span className={styles.note}>{a.what}</span></span> },
-            { id: 'read', header: 'Read', width: 'sm', cell: (a) => <Checkbox label="Read" checked={scopes.has(`${a.id}:read`)} onChange={() => toggle(`${a.id}:read`)} /> },
-            { id: 'write', header: 'Change', width: 'sm', cell: (a) => <Checkbox label="Change" checked={scopes.has(`${a.id}:write`)} onChange={() => toggle(`${a.id}:write`)} /> },
-          ]} />
+          <ScopePicker value={scopes} onChange={setScopes} />
         </Section>
         {create.error !== undefined ? <ErrorMessage error={create.error} /> : null}
         <FormActions>
@@ -145,7 +172,189 @@ function MakeCredential({ onClose, onMade }: { onClose: () => void; onMade: (cre
   );
 }
 
-/** /account/developer/: the person's own developer credentials. */
+// ----------------------------------------------------------------------------- applications (ENG-723)
+
+const KIND: Record<Application['kind'], string> = { confidential: 'Server with a secret', public: 'App without a secret' };
+
+/** Where a tool's people sign in, and where it redeems what they allow: this Silo's own addresses. */
+function oauthAddresses(origin: string): [string, string][] {
+  return [
+    ['Discovery (RFC 8414)', `${origin}/.well-known/oauth-authorization-server`],
+    ['Sign-in page', `${origin}/oauth/authorize/`],
+    ['Token endpoint', `${origin}/api/v1/oauth/token`],
+  ];
+}
+
+/** An application's client id, its secret if it has one (shown once), and Silo's addresses. */
+function ApplicationShown({ application, secret, onClose }: { application: Application; secret: string | null; onClose: () => void }) {
+  const origin = typeof window === 'undefined' ? '' : window.location.origin;
+  return (
+    <Dialog open onClose={onClose} title={`${application.name}: how it signs people in`} size="md">
+      <div className={styles.enrol}>
+        {secret !== null ? (
+          <>
+            <Banner tone="warn" title="Copy the secret now: it is shown this once">
+              Keep it on the tool's server, never in a page or an app people install. If it is lost, rotate it to get a new one.
+            </Banner>
+            <div className={styles.secret} data-testid="application-secret">{secret}</div>
+            <FormActions><CopyButton value={secret} label="Copy the secret" /></FormActions>
+          </>
+        ) : (
+          <p className={styles.note}>It has no secret: it proves each sign-in with PKCE (S256), which every tool must use.</p>
+        )}
+        <p className={styles.note}>Client id <span className={styles.mono} data-testid="application-client-id">{application.id}</span> <CopyButton value={application.id} label="Copy the client id" /></p>
+        {oauthAddresses(origin).map(([label, address]) => (
+          <p key={label} className={styles.note}>{label} <span className={styles.mono}>{address}</span> <CopyButton value={address} label={`Copy the ${label.toLowerCase()}`} /></p>
+        ))}
+        <p className={styles.note}>
+          A person signing in sees its name and what it asks for, and allows it as themselves. Each sign-in can be ended from
+          their Developer page; revoking the application ends them all.
+        </p>
+        <FormActions><Button variant="primary" onClick={onClose}>Done</Button></FormActions>
+      </div>
+    </Dialog>
+  );
+}
+
+function RegisterApplication({ onClose, onMade }: { onClose: () => void; onMade: (application: Application, secret: string | null) => void }) {
+  const create = useMutation('createOAuthApplication', { invalidates: ['listOAuthApplications'] });
+  const [name, setName] = useState('');
+  const [kind, setKind] = useState<Application['kind']>('confidential');
+  const [redirects, setRedirects] = useState('');
+  const [scopes, setScopes] = useState<ReadonlySet<string>>(() => new Set(DEVELOPER_AREAS.map((a) => `${a.id}:read`)));
+  const lines = redirects.split('\n').map((l) => l.trim()).filter((l) => l !== '');
+  return (
+    <Dialog open onClose={onClose} title="Register an application" size="lg" busy={create.pending}>
+      <form className={styles.enrol} onSubmit={async (e) => {
+        e.preventDefault();
+        const r = await create.run({ body: { name: name.trim(), kind, redirectUris: lines, scopes: orderedScopes(scopes) as never } });
+        if (r.ok) onMade(r.data.application, r.data.secret);
+      }}>
+        <TextField label="Name" required maxLength={80} value={name} onChange={(e) => setName(e.target.value)}
+          hint="People see this name when they sign in to it, so make it the one they know." />
+        <RadioGroup label="What kind of tool it is" name="application-kind" value={kind} onChange={setKind} options={[
+          { value: 'confidential', label: 'A server that can keep a secret', hint: 'A web service or back end: it gets a secret as well as PKCE.' },
+          { value: 'public', label: 'An app on people\'s own computers', hint: 'A desktop or command-line program: no secret, PKCE only.' },
+        ]} />
+        <TextArea label="Where it sends people back" required rows={3} value={redirects} onChange={(e) => setRedirects(e.target.value)}
+          hint="One address a line: https, a loopback address such as http://127.0.0.1/callback (any port), or the app's own scheme such as com.example.tool:/callback." />
+        <Section title="The most it may ask for" description="A person may allow less, and never more than they can do themselves.">
+          <ScopePicker value={scopes} onChange={setScopes} />
+        </Section>
+        {create.error !== undefined ? <ErrorMessage error={create.error} /> : null}
+        <FormActions>
+          <Button onClick={onClose}>Cancel</Button>
+          <Button type="submit" variant="primary" pending={create.pending} disabled={name.trim() === '' || lines.length === 0 || scopes.size === 0}>Register it</Button>
+        </FormActions>
+      </form>
+    </Dialog>
+  );
+}
+
+function Applications() {
+  const say = useToast();
+  const applications = useQuery('listOAuthApplications', { query: {} });
+  const revoke = useMutation('revokeOAuthApplication', { invalidates: ['listOAuthApplications', 'listOAuthGrants'] });
+  const rotate = useMutation('rotateOAuthApplicationSecret', { invalidates: ['listOAuthApplications'] });
+  const permit = usePermit('createOAuthApplication');
+  const [registering, setRegistering] = useState(false);
+  const [shown, setShown] = useState<{ application: Application; secret: string | null } | undefined>();
+  const [revoking, setRevoking] = useState<Application | undefined>();
+  const [rotating, setRotating] = useState<Application | undefined>();
+  const register = <Button icon="plus" blocked={permit.blocked} onClick={() => setRegistering(true)}>Register an application</Button>;
+  return (
+    <Section title="Applications" actions={register}
+      description="Internal tools people sign in to as themselves, on Silo's own page, with OAuth 2.0. Register one to get its client id.">
+      {rotate.error !== undefined ? <ErrorMessage error={rotate.error} /> : null}
+      <QueryView query={applications} what="Your applications" isEmpty={(d) => d.applications.length === 0}
+        empty={<p className={styles.note}>None yet. The Silo CLI and AI tools that speak MCP need none: they sign in by themselves.</p>}>
+        {(d) => (
+          <DataTable label="Your applications" rows={d.applications} rowKey={(a) => a.id} columns={[
+            { id: 'name', header: 'Name', primary: true, cell: (a) => a.name },
+            { id: 'kind', header: 'Kind', width: 'sm', cell: (a) => KIND[a.kind] },
+            { id: 'scopes', header: 'May ask for', cell: (a) => scopeSummary(a.scopes) },
+            { id: 'status', header: 'Status', width: 'sm', cell: (a) => <Badge tone={a.status === 'active' ? 'ok' : 'neutral'}>{a.status === 'active' ? 'Active' : 'Revoked'}</Badge> },
+            { id: 'act', header: <span className="visually-hidden">Act</span>, align: 'end', cell: (a) => (a.status !== 'active' ? null : (
+              <Menu label={a.name} items={[
+                { label: 'How it signs people in', icon: 'info', onSelect: () => setShown({ application: a, secret: null }) },
+                ...(a.kind === 'confidential' ? [{ label: 'Rotate its secret', icon: 'refresh' as const, onSelect: () => setRotating(a) }] : []),
+                { label: 'Revoke', icon: 'trash', tone: 'danger', onSelect: () => setRevoking(a) },
+              ]} renderTrigger={(x) => <IconButton {...x} size="sm" label={`${a.name} actions`} icon="more" />} />
+            )) },
+          ]} />
+        )}
+      </QueryView>
+      {registering ? <RegisterApplication onClose={() => setRegistering(false)} onMade={(application, secret) => {
+        setRegistering(false);
+        setShown({ application, secret });
+        say('Application registered');
+      }} /> : null}
+      {shown !== undefined ? <ApplicationShown application={shown.application} secret={shown.secret} onClose={() => setShown(undefined)} /> : null}
+      <ConfirmDialog open={rotating !== undefined} onClose={() => setRotating(undefined)} title={`Rotate the secret of ${rotating?.name ?? 'the application'}?`}
+        confirmLabel="Rotate" onConfirm={() => rotate.run({ params: { applicationId: rotating!.id } }).then((r) => {
+          if (r.ok) {
+            setShown({ application: r.data.application, secret: r.data.secret });
+            say('Rotated: the old secret no longer works');
+          }
+          return r;
+        })}>
+        <p>You get a new secret, shown once, to put on the tool's server. The old one stops at once; people stay signed in.</p>
+      </ConfirmDialog>
+      <ConfirmDialog open={revoking !== undefined} onClose={() => setRevoking(undefined)} title={`Revoke ${revoking?.name ?? 'the application'}?`}
+        confirmLabel="Revoke" tone="danger" onConfirm={() => revoke.run({ params: { applicationId: revoking!.id } }).then((r) => {
+          if (r.ok) say('Revoked: everyone signed in to it is signed out');
+          return r;
+        })}>
+        <p>No one can sign in to it any more, and everyone signed in to it is signed out at once. This cannot be undone.</p>
+      </ConfirmDialog>
+    </Section>
+  );
+}
+
+// ----------------------------------------------------------------------------- signed-in tools (ENG-723)
+
+const CLIENT_KIND: Record<Grant['clientKind'], string> = {
+  application: 'Your organisation\'s application', first_party: 'Silo\'s own', registered: 'Registered itself',
+};
+const ENDED: Record<NonNullable<Grant['revokedReason']>, string> = {
+  revoked: 'Signed out', refresh_reused: 'Ended: a token was used twice', code_reused: 'Ended: a sign-in code was used twice',
+  application_revoked: 'Ended: the application was revoked',
+};
+
+function SignedInTools() {
+  const say = useToast();
+  const grants = useQuery('listOAuthGrants', { query: {} });
+  const revoke = useMutation('revokeOAuthGrant', { invalidates: ['listOAuthGrants'] });
+  const [ending, setEnding] = useState<Grant | undefined>();
+  return (
+    <Section title="Signed-in tools" description="Tools you signed in to as yourself: the Silo CLI, AI tools speaking MCP, and your organisation's applications.">
+      <QueryView query={grants} what="Your signed-in tools" isEmpty={(d) => d.grants.length === 0}
+        empty={<p className={styles.note}>None yet. When a tool sends you to Silo to sign in, it appears here once you allow it.</p>}>
+        {(d) => (
+          <DataTable label="Your signed-in tools" rows={d.grants} rowKey={(g) => g.id} columns={[
+            { id: 'name', header: 'Tool', primary: true, cell: (g) => <span>{g.clientName}<br /><span className={styles.note}>{CLIENT_KIND[g.clientKind]}</span></span> },
+            { id: 'scopes', header: 'May', cell: (g) => scopeSummary(g.scopes) },
+            { id: 'status', header: 'Status', width: 'sm', cell: (g) => (g.status === 'active' ? <Badge tone="ok">Signed in</Badge>
+              : <Badge tone="neutral">{g.revokedReason !== null ? ENDED[g.revokedReason] : 'Expired'}</Badge>) },
+            { id: 'used', header: 'Last used', width: 'sm', cell: (g) => (g.lastUsedAt === null ? 'Never' : <Time value={g.lastUsedAt} />) },
+            { id: 'act', header: <span className="visually-hidden">Act</span>, align: 'end', cell: (g) => (g.status !== 'active' ? null : (
+              <Button size="sm" onClick={() => setEnding(g)}>Sign it out</Button>
+            )) },
+          ]} />
+        )}
+      </QueryView>
+      <ConfirmDialog open={ending !== undefined} onClose={() => setEnding(undefined)} title={`Sign ${ending?.clientName ?? 'the tool'} out?`}
+        confirmLabel="Sign it out" tone="danger" onConfirm={() => revoke.run({ params: { grantId: ending!.id } }).then((r) => {
+          if (r.ok) say('Signed out: it can no longer use Silo as you');
+          return r;
+        })}>
+        <p>It stops being able to use Silo as you at once. To use it again, sign in to it again.</p>
+      </ConfirmDialog>
+    </Section>
+  );
+}
+
+/** /account/developer/: the person's own developer credentials, applications and signed-in tools. */
 export function DeveloperCredentials() {
   const say = useToast();
   const credentials = useQuery('listDeveloperCredentials', { query: {} });
@@ -157,38 +366,42 @@ export function DeveloperCredentials() {
   const [rotating, setRotating] = useState<Credential | undefined>();
   const permit = usePermit('createDeveloperCredential');
   const live = useMemo(() => (credentials.data?.credentials ?? []).filter((c) => c.status === 'active').length, [credentials.data]);
-  const make = <Button variant="primary" icon="plus" blocked={permit.blocked} onClick={() => setMaking(true)}>Make a credential</Button>;
+  const make = <Button icon="plus" blocked={permit.blocked} onClick={() => setMaking(true)}>Make a credential</Button>;
   return (
-    <Page title="Developer" width="full" actions={make}
-      description="Use Silo from code as yourself: scripts, notebooks, pipelines and your own tools. A credential does only what you can do, in the parts of Silo you choose, and every call is checked, approved where it must be and recorded, as in Silo itself.">
-      <div className={styles.enrol}>
-        {rotate.error !== undefined ? <ErrorMessage error={rotate.error} /> : null}
-        <QueryView query={credentials} what="Your credentials" isEmpty={(d) => d.credentials.length === 0}
-          empty={(
-            <Banner tone="info" title="Next: make your first credential" action={<Button size="sm" variant="primary" icon="plus" onClick={() => setMaking(true)}>Make a credential</Button>}>
-              Name it after what will use it and choose what it may do. You will see its secret once, with how to use it.
-            </Banner>
-          )}>
-          {(d) => (
-            <>
-              <p className={styles.note}>{plural(live, 'credential')} working. Each stops when it expires or you revoke it, and if you leave the organisation or lose the Developer role.</p>
-              <DataTable label="Your credentials" rows={d.credentials} rowKey={(c) => c.id} columns={[
-                { id: 'name', header: 'Name', primary: true, cell: (c) => c.name },
-                { id: 'scopes', header: 'May', cell: (c) => scopeSummary(c.scopes) },
-                { id: 'status', header: 'Status', width: 'sm', cell: (c) => <Badge tone={STATUS[c.status].tone}>{STATUS[c.status].label}</Badge> },
-                { id: 'used', header: 'Last used', width: 'sm', cell: (c) => (c.lastUsedAt === null ? 'Never' : <Time value={c.lastUsedAt} />) },
-                { id: 'expires', header: 'Expires', width: 'sm', cell: (c) => <Time value={c.expiresAt} /> },
-                { id: 'act', header: <span className="visually-hidden">Act</span>, align: 'end', cell: (c) => (c.status !== 'active' ? null : (
-                  <Menu label={c.name} items={[
-                    { label: 'Rotate its secret', icon: 'refresh', onSelect: () => setRotating(c) },
-                    { label: 'Revoke', icon: 'trash', tone: 'danger', onSelect: () => setRevoking(c) },
-                  ]} renderTrigger={(x) => <IconButton {...x} size="sm" label={`${c.name} actions`} icon="more" />} />
-                )) },
-              ]} />
-            </>
-          )}
-        </QueryView>
-      </div>
+    <Page title="Developer" width="full"
+      description="Use Silo from code and tools as yourself: scripts, pipelines, your organisation's tools, the Silo CLI and AI tools. Each does only what you can do, in the parts of Silo you choose, and every call is checked, approved where it must be and recorded, as in Silo itself.">
+      <Section title="Credentials" actions={make} description="A client id and secret for a script, notebook or pipeline that runs without you.">
+        <div className={styles.enrol}>
+          {rotate.error !== undefined ? <ErrorMessage error={rotate.error} /> : null}
+          <QueryView query={credentials} what="Your credentials" isEmpty={(d) => d.credentials.length === 0}
+            empty={(
+              <Banner tone="info" title="Next: make your first credential" action={<Button size="sm" variant="primary" icon="plus" onClick={() => setMaking(true)}>Make a credential</Button>}>
+                Name it after what will use it and choose what it may do. You will see its secret once, with how to use it.
+              </Banner>
+            )}>
+            {(d) => (
+              <>
+                <p className={styles.note}>{plural(live, 'credential')} working. Each stops when it expires or you revoke it, and if you leave the organisation or lose the Developer role.</p>
+                <DataTable label="Your credentials" rows={d.credentials} rowKey={(c) => c.id} columns={[
+                  { id: 'name', header: 'Name', primary: true, cell: (c) => c.name },
+                  { id: 'scopes', header: 'May', cell: (c) => scopeSummary(c.scopes) },
+                  { id: 'status', header: 'Status', width: 'sm', cell: (c) => <Badge tone={STATUS[c.status].tone}>{STATUS[c.status].label}</Badge> },
+                  { id: 'used', header: 'Last used', width: 'sm', cell: (c) => (c.lastUsedAt === null ? 'Never' : <Time value={c.lastUsedAt} />) },
+                  { id: 'expires', header: 'Expires', width: 'sm', cell: (c) => <Time value={c.expiresAt} /> },
+                  { id: 'act', header: <span className="visually-hidden">Act</span>, align: 'end', cell: (c) => (c.status !== 'active' ? null : (
+                    <Menu label={c.name} items={[
+                      { label: 'Rotate its secret', icon: 'refresh', onSelect: () => setRotating(c) },
+                      { label: 'Revoke', icon: 'trash', tone: 'danger', onSelect: () => setRevoking(c) },
+                    ]} renderTrigger={(x) => <IconButton {...x} size="sm" label={`${c.name} actions`} icon="more" />} />
+                  )) },
+                ]} />
+              </>
+            )}
+          </QueryView>
+        </div>
+      </Section>
+      <Applications />
+      <SignedInTools />
       {making ? <MakeCredential onClose={() => setMaking(false)} onMade={(credential, secret) => {
         setMaking(false);
         setShown({ credential, secret });

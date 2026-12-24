@@ -53,7 +53,8 @@ export type SessionRequirement = 'none' | 'mfa_pending' | 'complete';
 export interface EdgeSession extends Omit<SessionView, 'authMethod'> {
   readonly authMethod: SessionView['authMethod'] | 'developer';
   readonly token: string;
-  readonly developer?: { readonly credentialId: string; readonly scopes: readonly string[] } | undefined;
+  /** A developer session's credential (ENG-722) or OAuth grant (ENG-723): exactly one is set. */
+  readonly developer?: { readonly credentialId: string | null; readonly grantId: string | null; readonly scopes: readonly string[] } | undefined;
 }
 
 /** Where the request came from: the address from the trusted proxy hops, the user agent. */

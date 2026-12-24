@@ -21,6 +21,7 @@ export interface Session {
   identityProviderId: string | null;
   ssoSessionIndex: string | null;
   developerCredentialId: string | null;
+  oauthGrantId: string | null;
   scopes: string[] | null;
 }
 
@@ -42,6 +43,7 @@ export interface NewSession {
   identityProviderId?: string | null;
   ssoSessionIndex?: string | null;
   developerCredentialId?: string | null;
+  oauthGrantId?: string | null;
   scopes?: string[] | null;
 }
 
@@ -55,6 +57,7 @@ export type SessionChanges = Partial<Pick<Session,
   | 'identityProviderId'
   | 'ssoSessionIndex'
   | 'developerCredentialId'
+  | 'oauthGrantId'
   | 'scopes'>>;
 
 export type SessionPrimaryKey = Pick<Session, 'id'>;
@@ -79,6 +82,7 @@ export const sessionTable: TableSpec<Session> = {
     identityProviderId: '"identity_provider_id"',
     ssoSessionIndex: '"sso_session_index"',
     developerCredentialId: '"developer_credential_id"',
+    oauthGrantId: '"oauth_grant_id"',
     scopes: '"scopes"',
   },
   json: [],
@@ -99,6 +103,7 @@ export const sessionTable: TableSpec<Session> = {
     '"identity_provider_id" as "identityProviderId"',
     '"sso_session_index" as "ssoSessionIndex"',
     '"developer_credential_id" as "developerCredentialId"',
+    '"oauth_grant_id" as "oauthGrantId"',
     '"scopes"',
   ].join(', '),
 };

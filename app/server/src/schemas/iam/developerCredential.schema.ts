@@ -16,7 +16,7 @@ const columns = {
   membershipId: column.uuid(),
   name: column.text({ nonBlank: true }),
   secretHash: column.bytes({ minBytes: 32, maxBytes: 32 }),
-  scopes: column.array(z.enum(['model:read', 'model:write', 'query:read', 'query:write', 'actions:read', 'actions:write', 'connections:read', 'connections:write', 'data_silo:read', 'data_silo:write', 'siloes:read', 'siloes:write', 'files:read', 'files:write', 'apps:read', 'apps:write', 'workspace:read', 'workspace:write', 'simulations:read', 'simulations:write', 'fde:read', 'fde:write', 'admin:read', 'admin:write', 'billing:read', 'billing:write'])),
+  scopes: column.array(column.text()),
   expiresAt: column.timestamptz(),
   createdBy: column.uuid(),
   createdAt: column.timestamptz(),
@@ -65,4 +65,4 @@ export const developerCredentialChangesSchema = z.strictObject({
 
 // Checked by the database only (no Zod translation):
 // - name: CHECK (((length(btrim(name)) >= 1) AND (length(btrim(name)) <= 120)))
-// - scopes: CHECK ((((cardinality(scopes) >= 1) AND (cardinality(scopes) <= 26)) AND (array_position(scopes, NULL::text) IS NULL) AND (scopes <@ ARRAY['model:read'::text, 'model:write'::text, 'query:read'::text, 'query:write'::text, 'actions:read'::text, 'actions:write'::text, 'connections:read'::text, 'connections:write'::text, 'data_silo:read'::text, 'data_silo:write'::text, 'siloes:read'::text, 'siloes:write'::text, 'files:read'::text, 'files:write'::text, 'apps:read'::text, 'apps:write'::text, 'workspace:read'::text, 'workspace:write'::text, 'simulations:read'::text, 'simulations:write'::text, 'fde:read'::text, 'fde:write'::text, 'admin:read'::text, 'admin:write'::text, 'billing:read'::text, 'billing:write'::text])))
+// - scopes: CHECK (iam.developer_scopes_valid(scopes))

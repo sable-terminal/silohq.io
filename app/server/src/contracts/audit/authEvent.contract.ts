@@ -34,6 +34,8 @@ export const AUTH_EVENTS = [
   'test_identities_started', 'test_identities_ended',
   // Developer Mode (ENG-722): a person's own credential made, its secret rotated, or revoked (by its owner or a manager).
   'developer_credential_created', 'developer_credential_rotated', 'developer_credential_revoked',
+  'oauth_application_created', 'oauth_application_rotated', 'oauth_application_revoked', 'oauth_grant_created', 'oauth_grant_revoked',
+  'developer_refresh_reuse_detected',
 ] as const;
 
 export const authEventMessage = {

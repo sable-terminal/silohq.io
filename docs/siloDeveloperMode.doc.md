@@ -417,6 +417,102 @@ Each stage is logged in Jira before work starts, built with its web pages and te
   - its last use is shown;
   - rotating it works, and revoking it stops it.
 
+### DM2, 23 December 2026 (ENG-723)
+
+**What a person sees**
+- **Account › Developer** has three sections:
+  - **Credentials**, as in DM1.
+  - **Applications:** register an internal tool, giving its name, whether it is a server that keeps a secret or an app
+    on people's own computers, where it sends people back, and the most it may ask for. Its client id, a server's
+    secret (shown once) and Silo's sign-in addresses are shown. A secret can be rotated (people stay signed in) and an
+    application revoked (everyone is signed out).
+  - **Signed-in tools:** every tool the person signed in to: their organisation's applications, the Silo CLI and AI
+    tools speaking MCP. Each shows what it may do and when it was last used, with "Sign it out".
+- **The consent page**, `/oauth/authorize/`, in the sign-in frame:
+  - it names the tool, who registered it (or that it registered itself and Silo cannot vouch for it), and where the
+    person goes back to;
+  - it lists what the tool asks for, ticked, and the person may untick some or tick others the tool may have;
+  - "Allow" sends them back with a code; "Don't allow" sends them back with `access_denied`;
+  - someone not signed in signs in first and comes back.
+
+  A link Silo cannot send back safely (an unknown tool, or an address it did not register) is explained on the page and
+  never followed. Without the Developer role the page says an admin can give it.
+- **The device page**, `/oauth/device/`: a person types the code a device shows (the CLI on a server, say), and makes
+  the same choice.
+
+**How it works**
+- **Clients:**
+  - an organisation's application (`iam.oauth_applications`): confidential with a secret, or public;
+  - Silo's own public clients `silo-cli` and `silo-mcp-bridge`: loopback redirects on any port, and the device flow;
+  - a client that registered itself (RFC 7591, `iam.oauth_registered_clients`), as AI tools speaking MCP do. It is
+    public, holds no secret and belongs to no organisation, and is removed after 30 days unused.
+
+  Every token is still a person's, given on the consent page by someone holding `developer.use`. An application may be
+  allowed only by its own organisation's people.
+- **Redirects:** https; loopback http on any port (RFC 8252); or a private-use scheme in reverse-domain form. Never a
+  fragment or credentials. Matching is exact except for a loopback port (`utils/oauthRedirect.util.ts`).
+- **Grants:** `iam.oauth_grants` records each sign-in: the tool's name as the person saw it, the scopes allowed, and
+  the flow. A grant lasts at most 365 days.
+- **The token endpoint**, `POST /api/v1/oauth/token`, a form, with the client authenticated by HTTP Basic or the form:
+  - `authorization_code` with PKCE: S256 only, for every client, with the same redirect;
+  - the device code grant (RFC 8628): `authorization_pending`, then `slow_down` if polled faster than the interval,
+    which then grows by five seconds;
+  - `refresh_token`: it rotates on every use and lasts 30 days unused;
+  - `client_credentials`, for a person's developer credential (optionally narrowed by `scope`) or an API client.
+
+  Answers carry `Cache-Control: no-store`; refusals take OAuth's shape. A `resource` (RFC 8707) must be this origin's.
+- **Reuse:** an authorisation code redeemed twice, or a refresh token presented twice (one after the other, or both at
+  once), revokes the grant and every session it made, and records `developer_refresh_reuse_detected`.
+- **Codes and device codes** live in redis-data, keyed by their hash, and are used once: codes for 120 seconds, device
+  codes for 600.
+- **Sessions:** a grant's access session is an `iam.sessions` row (`auth_method developer`, `oauth_grant_id`), at most
+  15 minutes and never past the grant. It is resolved like a credential's: live while the grant and its application are
+  and the person is an active member. The gateway checks scopes, browser-only routes and `developer.use` as in DM1, and
+  the request history names the grant.
+- **Revocation** (RFC 7009), `POST /api/v1/oauth/revoke`:
+  - a refresh token ends its grant;
+  - an access token ends that session;
+  - an unknown token is not an error.
+- **Discovery:**
+  - `/.well-known/oauth-authorization-server` (RFC 8414);
+  - `/.well-known/oauth-protected-resource` and `/.well-known/oauth-protected-resource/api/mcp` (RFC 9728), readable
+    from any origin.
+- **MCP:** `/api/mcp` now accepts a person's token as well as an API client's. A 401 names the protected resource
+  metadata, so an MCP client can find Silo, register and send the person to the consent page. Each tool call is checked
+  for scope and browser-only routes, re-resolved as a write when it writes, and kept in the request history.
+- **Not for browsers:** the OAuth endpoints refuse a browser and answer no cross-origin request. A single-page tool
+  uses its own back end, as API clients do.
+- **Audit:**
+  - applications made, rotated and revoked;
+  - grants made, with counts of scopes, never the list;
+  - grants revoked, saying by whom: the owner, a manager or the application;
+  - reuse detected.
+- **Moving cells:** applications, grants and refresh tokens move with an organisation (their secrets are hashes);
+  sessions stay behind.
+- **Housekeeping:** maintenance removes expired refresh tokens and unused self-registered clients.
+
+**Tests**
+- Server, `tests/services/developerOAuth.test.ts`, over a real gateway (11 tests):
+  - the metadata, and MCP's 401;
+  - redirect rules;
+  - the code flow end to end, with consent naming the scopes and the session narrowed and recorded;
+  - a code redeemed twice;
+  - wrong verifier, redirect, code and secret;
+  - errors on the page against errors sent back to the tool;
+  - refresh rotation and reuse;
+  - the device flow, with pending, slow down, allowed and denied;
+  - a self-registered tool using MCP as the person, and a foreign `resource` refused;
+  - client credentials;
+  - revocation, signing out, and revoking or rotating an application.
+- Unit, `tests/utils/oauthRedirect.test.ts`.
+- Web, `tests/oauth.test.ts`, in a browser:
+  - registering a tool;
+  - the consent page and the code redeemed for the person's session;
+  - signing out;
+  - the device page;
+  - sign-in and back;
+  - an unknown tool explained.
+
 ## 5. The brief (Tommy, 23 December 2026)
 
 "Admin can grant developer permissions to users. Every single feature must be accessible via API."

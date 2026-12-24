@@ -9,7 +9,8 @@ import { column } from '../column.schema.ts';
 const columns = {
   id: column.int8(),
   organisationId: column.uuid(),
-  credentialId: column.uuid(),
+  credentialId: column.uuid().nullable(),
+  grantId: column.uuid().nullable(),
   membershipId: column.uuid(),
   route: column.text({ pattern: /^[a-z][A-Za-z0-9]{1,63}$/su }),
   method: z.enum(['GET', 'POST', 'PUT', 'PATCH', 'DELETE']),
@@ -27,7 +28,8 @@ export const developerRequestSchema = z.object(columns) satisfies z.ZodType<Deve
 /** What a service sets on insert. Unknown properties are refused. */
 export const newDeveloperRequestSchema = z.strictObject({
   organisationId: columns.organisationId,
-  credentialId: columns.credentialId,
+  credentialId: columns.credentialId.exactOptional(),
+  grantId: columns.grantId.exactOptional(),
   membershipId: columns.membershipId,
   route: columns.route,
   method: columns.method,

@@ -1,7 +1,11 @@
 // D425: the ontology as an API for AI agents and code. Two doors at the public origin, beside the REST API:
 //
-// - POST /api/mcp: the Model Context Protocol (services/gateway/mcp.service.ts), for an API client's bearer access
-//   session only (spec 60.5: never a browser, never a cookie). Each tool calls a public route as the REST API does: the
+// - POST /api/mcp: the Model Context Protocol (services/gateway/mcp.service.ts), for a bearer access session only (spec
+//   60.5: never a browser, never a cookie): an API client's, or a person's through a developer credential or an OAuth
+//   grant (ENG-723), which an MCP client gets by signing in itself: a 401 names the protected resource metadata (RFC 9728,
+//   controllers/gateway/oauth), which names Silo as the authorisation server. A person's tool call is refused on a
+//   browser-only route or outside the session's scopes, and kept in the request history as a REST call is. Each tool
+//   calls a public route as the REST API does: the
 //   route's own input schemas, the route's permission decided by the policy service for the client's principal (a route
 //   with neither a permission nor a service deciding is refused to a principal, as at the edge), the forward with the
 //   principal's context, and the reply checked against the route's schema. A write re-resolves the session as a write, so
@@ -16,7 +20,13 @@ import { jsonBody } from '../../middleware/body.middleware.ts';
 import { apiClientOnly, jsonOnly, sameSiteOrClient } from '../../middleware/crossSite.middleware.ts';
 import { limitPerAddress } from '../../middleware/rateLimit.middleware.ts';
 import { localsOf, requestLog } from '../../middleware/request.middleware.ts';
-import { bearerOf, edgeSession } from '../../middleware/session.middleware.ts';
+import {
+  bearerOf, browserOnlyRefusal, developerSessionOf, edgeSession, historyCode, requireDeveloperUse, scopeMissing,
+} from '../../middleware/session.middleware.ts';
+import { resolveBearerSession } from '../../contracts/auth/developerCredential.contract.ts';
+import { routeScope } from '../../contracts/gateway/developerScopes.contract.ts';
+import { isAppError } from '../../utils/errors.util.ts';
+import { mcpChallenge } from './oauth.controller.ts';
 import { checkedReply, issuesOf } from '../../middleware/validate.middleware.ts';
 import { authoriseRoute, forwardRoute, resolveEdgePrincipal } from '../../services/gateway/forwarding.service.ts';
 import { handleMessage, MCP_VERSIONS, type RouteCall } from '../../services/gateway/mcp.service.ts';
@@ -50,15 +60,43 @@ function routeCaller(deps: EdgeDeps, res: Response, who: { session?: EdgeSession
     if (principal !== undefined && route.writes === true && who.token !== undefined) {
       principal = await resolveEdgePrincipal(deps.services, who.token, { correlationId: locals.correlationId, writes: true });
     }
-    const actor = (who.session ?? principal)!;
-    await authoriseRoute(deps.services, route, input as never, actor, { correlationId: locals.correlationId });
-    const ctx: EdgeContext = { session: who.session as never, principal, client: locals.client! };
-    const forwarded = await forwardRoute(deps.services, route, input as never, ctx, {
-      correlationId: locals.correlationId,
-      // Each call its own: a keyed route is never replayed from an earlier tool call.
-      idempotencyKey: `mcp_${randomUUID().replaceAll('-', '')}`,
-    });
-    return checkedReply(route.response, forwarded.body, locals.log, 'a tool\'s route response');
+    const developer = who.session?.developer;
+    const started = Date.now();
+    const record = (failure: unknown): void => {
+      if (developer === undefined || who.session === undefined) return;
+      deps.developerRequests?.record({
+        organisationId: who.session.organisationId!, credentialId: developer.credentialId, grantId: developer.grantId,
+        membershipId: who.session.membershipId!, route: route.name, method: route.method,
+        status: failure === undefined ? 200 : isAppError(failure) ? failure.httpStatus : 500, errorCode: historyCode(failure),
+        durationMs: Date.now() - started, correlationId: locals.correlationId, address: locals.client?.address?.slice(0, 64) ?? null,
+        occurredAt: new Date(started).toISOString(),
+      });
+    };
+    try {
+      // A person's session reaches what it would at the edge: never a browser-only route, never outside its scopes.
+      if (developer !== undefined) {
+        if (route.browserOnly) throw browserOnlyRefusal();
+        const scope = routeScope(route);
+        if (scope === undefined || !developer.scopes.includes(scope)) throw scopeMissing(scope);
+        if (route.writes === true && who.token !== undefined) {
+          await deps.services.call(resolveBearerSession, { body: { accessToken: who.token, writes: true } }, { correlationId: locals.correlationId });
+        }
+      }
+      const actor = (who.session ?? principal)!;
+      await authoriseRoute(deps.services, route, input as never, actor, { correlationId: locals.correlationId });
+      const ctx: EdgeContext = { session: who.session as never, principal, client: locals.client! };
+      const forwarded = await forwardRoute(deps.services, route, input as never, ctx, {
+        correlationId: locals.correlationId,
+        // Each call its own: a keyed route is never replayed from an earlier tool call.
+        idempotencyKey: `mcp_${randomUUID().replaceAll('-', '')}`,
+      });
+      const reply = checkedReply(route.response, forwarded.body, locals.log, 'a tool\'s route response');
+      record(undefined);
+      return reply;
+    } catch (error) {
+      record(error);
+      throw error;
+    }
   };
 }
 
@@ -70,17 +108,39 @@ function mcp(deps: EdgeDeps): RequestHandler {
       res.status(400).json({ jsonrpc: '2.0', id: null, error: { code: -32600, message: `protocol version ${asked.slice(0, 40)} is not spoken here; ${MCP_VERSIONS.join(', ')} are` } });
       return;
     }
-    const token = bearerOf(req.headers.authorization);
-    if (token === undefined) {
-      res.setHeader('www-authenticate', 'Bearer realm="silo", error="invalid_token", error_description="an API client\'s access session (POST /api/v1/api-clients/sessions)"');
-      throw new AppError('unauthenticated', 'send an API client\'s access session as a bearer token', { code: 'gateway.session_required' });
+    let token: string | undefined;
+    try {
+      token = bearerOf(req.headers.authorization);
+    } catch (error) {
+      res.setHeader('www-authenticate', mcpChallenge(deps.publicOrigin));
+      throw error;
     }
-    const principal = await resolveEdgePrincipal(deps.services, token, { correlationId: locals.correlationId });
-    await deps.limiter.perSession(principal.sessionId);
-    await deps.limiter.perOrganisation(principal.organisationId);
-    locals.principal = principal;
-    locals.log = locals.log.child({ organisationId: principal.organisationId, sessionId: principal.sessionId });
-    const reply = await handleMessage(req.body, routeCaller(deps, res, { principal, token }), { version: deps.config.release });
+    if (token === undefined) {
+      // Where an MCP client finds how to sign in (RFC 9728 5.1, MCP authorization).
+      res.setHeader('www-authenticate', mcpChallenge(deps.publicOrigin));
+      throw new AppError('unauthenticated', 'sign in: send an access token as a bearer token', { code: 'gateway.session_required' });
+    }
+    const who = await deps.services.call(resolveBearerSession, { body: { accessToken: token } }, { correlationId: locals.correlationId })
+      .catch((error: unknown) => {
+        if (isAppError(error) && error.category === 'unauthenticated') res.setHeader('www-authenticate', mcpChallenge(deps.publicOrigin));
+        throw error;
+      });
+    await deps.limiter.perSession(who.sessionId);
+    await deps.limiter.perOrganisation(who.organisationId);
+    let caller: RouteCall;
+    if (who.kind === 'api_client') {
+      const principal = await resolveEdgePrincipal(deps.services, token, { correlationId: locals.correlationId });
+      locals.principal = principal;
+      locals.log = locals.log.child({ organisationId: principal.organisationId, sessionId: principal.sessionId });
+      caller = routeCaller(deps, res, { principal, token });
+    } else {
+      await requireDeveloperUse(deps.services, who, locals.correlationId);
+      const session = developerSessionOf(who, token);
+      locals.session = session;
+      locals.log = locals.log.child({ organisationId: who.organisationId, membershipId: who.membershipId, sessionId: who.sessionId });
+      caller = routeCaller(deps, res, { session, token });
+    }
+    const reply = await handleMessage(req.body, caller, { version: deps.config.release });
     if (reply === undefined) {
       res.status(202).end();
       return;

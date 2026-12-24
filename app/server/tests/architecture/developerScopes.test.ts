@@ -16,6 +16,9 @@ const BROWSER_ONLY = [
   // Credentials that would outlive the credential that made them.
   'issueScimToken', 'createServicePrincipal', 'grantPrincipalRole', 'issueAgentEnrolmentToken', 'createDataSiloToolCredential',
   'rotateWebhookSecret', 'createDeveloperCredential', 'rotateDeveloperCredential',
+  // ENG-723: an application is registered, and a tool allowed, only by a person in a browser.
+  'createOAuthApplication', 'rotateOAuthApplicationSecret', 'readOAuthAuthorisation', 'decideOAuthAuthorisation', 'readDeviceAuthorisation',
+  'decideDeviceAuthorisation',
   // Who may see what: clearances, declassifiers, purpose eligibility.
   'grantClearance', 'approveClearance', 'setClearanceRule', 'grantDeclassifier', 'approveDeclassifier', 'grantPurposeEligibility',
   // Letting Silo's own staff in.
@@ -43,8 +46,8 @@ describe('Developer Mode scopes and browser-only routes (ENG-722)', () => {
 
   test('the database accepts exactly the scopes the code knows', () => {
     const sql = readFileSync(new URL('../../src/db/migrations/0001Initial.migration.sql', import.meta.url), 'utf8');
-    const table = sql.slice(sql.indexOf('create table iam.developer_credentials ('), sql.indexOf('comment on table iam.developer_credentials'));
-    const listed = [...table.slice(table.indexOf('scopes <@ array['), table.indexOf(']::text[]')).matchAll(/'([a-z_]+:[a-z]+)'/g)].map((m) => m[1]);
+    const fn = sql.slice(sql.indexOf('create function iam.developer_scopes_valid('), sql.indexOf('grant execute on function iam.developer_scopes_valid'));
+    const listed = [...fn.slice(fn.indexOf('p_scopes <@ array['), fn.indexOf(']::text[]')).matchAll(/'([a-z_]+:[a-z]+)'/g)].map((m) => m[1]);
     assert.deepEqual([...listed].sort(), [...DEVELOPER_SCOPES].sort());
   });
 });

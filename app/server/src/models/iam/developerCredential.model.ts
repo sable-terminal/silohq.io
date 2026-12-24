@@ -13,33 +13,7 @@ export interface DeveloperCredential {
   membershipId: string;
   name: string;
   secretHash: Buffer;
-  scopes:
-    | ('model:read'
-    | 'model:write'
-    | 'query:read'
-    | 'query:write'
-    | 'actions:read'
-    | 'actions:write'
-    | 'connections:read'
-    | 'connections:write'
-    | 'data_silo:read'
-    | 'data_silo:write'
-    | 'siloes:read'
-    | 'siloes:write'
-    | 'files:read'
-    | 'files:write'
-    | 'apps:read'
-    | 'apps:write'
-    | 'workspace:read'
-    | 'workspace:write'
-    | 'simulations:read'
-    | 'simulations:write'
-    | 'fde:read'
-    | 'fde:write'
-    | 'admin:read'
-    | 'admin:write'
-    | 'billing:read'
-    | 'billing:write')[];
+  scopes: string[];
   expiresAt: string;
   createdBy: string;
   createdAt: string;
@@ -58,33 +32,7 @@ export interface NewDeveloperCredential {
   membershipId: string;
   name: string;
   secretHash: Buffer;
-  scopes:
-    | ('model:read'
-    | 'model:write'
-    | 'query:read'
-    | 'query:write'
-    | 'actions:read'
-    | 'actions:write'
-    | 'connections:read'
-    | 'connections:write'
-    | 'data_silo:read'
-    | 'data_silo:write'
-    | 'siloes:read'
-    | 'siloes:write'
-    | 'files:read'
-    | 'files:write'
-    | 'apps:read'
-    | 'apps:write'
-    | 'workspace:read'
-    | 'workspace:write'
-    | 'simulations:read'
-    | 'simulations:write'
-    | 'fde:read'
-    | 'fde:write'
-    | 'admin:read'
-    | 'admin:write'
-    | 'billing:read'
-    | 'billing:write')[];
+  scopes: string[];
   expiresAt: string;
   createdBy: string;
   createdAt?: string;

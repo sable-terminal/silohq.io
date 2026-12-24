@@ -104,17 +104,18 @@ export const sessionRepo = {
     return rows as { id: string; organisationId: string | null }[];
   },
 
-  /** A live developer session by the hash of its token (ENG-722), through iam.resolve_session. */
+  /** A live developer session by the hash of its token, through iam.resolve_session: a credential's (ENG-722) or a grant's (ENG-723). */
   async resolveDeveloperByTokenHash(db: Queryable, tokenHash: Buffer): Promise<{
-    id: string; organisationId: string; userId: string; membershipId: string; credentialId: string; scopes: string[]; expiresAt: string;
+    id: string; organisationId: string; userId: string; membershipId: string; credentialId: string | null; grantId: string | null;
+    scopes: string[]; expiresAt: string;
   } | undefined> {
     const { rows } = await db.query(
       `select id, organisation_id as "organisationId", user_id as "userId", active_membership_id as "membershipId",
-              developer_credential_id as "credentialId", scopes, expires_at as "expiresAt"
-       from iam.resolve_session($1) where developer_credential_id is not null`,
+              developer_credential_id as "credentialId", oauth_grant_id as "grantId", scopes, expires_at as "expiresAt"
+       from iam.resolve_session($1) where auth_method = 'developer'`,
       [tokenHash]);
-    const row = rows[0] as { id: string; organisationId: string; userId: string; membershipId: string; credentialId: string; scopes: string[];
-      expiresAt: string | Date } | undefined;
+    const row = rows[0] as { id: string; organisationId: string; userId: string; membershipId: string; credentialId: string | null;
+      grantId: string | null; scopes: string[]; expiresAt: string | Date } | undefined;
     return row === undefined ? undefined : { ...row, expiresAt: new Date(row.expiresAt).toISOString() };
   },
 
@@ -122,6 +123,14 @@ export const sessionRepo = {
   async revokeForDeveloperCredential(db: Queryable, credentialId: string): Promise<string[]> {
     const { rows } = await db.query(
       'update iam.sessions set revoked_at = now() where developer_credential_id = $1 and revoked_at is null returning id', [credentialId]);
+    return rows.map((row) => (row as { id: string }).id);
+  },
+
+  /** Every live session of OAuth grants, when they are revoked (ENG-723). Returns their ids. */
+  async revokeForOauthGrants(db: Queryable, grantIds: readonly string[]): Promise<string[]> {
+    if (grantIds.length === 0) return [];
+    const { rows } = await db.query(
+      'update iam.sessions set revoked_at = now() where oauth_grant_id = any($1::uuid[]) and revoked_at is null returning id', [grantIds]);
     return rows.map((row) => (row as { id: string }).id);
   },
 

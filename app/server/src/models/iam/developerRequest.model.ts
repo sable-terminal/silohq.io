@@ -4,13 +4,14 @@
 import type { TableSpec } from '../table.model.ts';
 
 /**
- * Each request a developer credential made (ENG-722): route, outcome, time and correlation id. No
- * values. Kept 90 days.
+ * Each request a developer credential or OAuth grant made (ENG-722, ENG-723): route, outcome, time
+ * and correlation id. No values. Kept 90 days.
  */
 export interface DeveloperRequest {
   id: string;
   organisationId: string;
-  credentialId: string;
+  credentialId: string | null;
+  grantId: string | null;
   membershipId: string;
   route: string;
   method: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE';
@@ -25,7 +26,8 @@ export interface DeveloperRequest {
 /** What a service sets on insert. Optional columns have a default or allow null. */
 export interface NewDeveloperRequest {
   organisationId: string;
-  credentialId: string;
+  credentialId?: string | null;
+  grantId?: string | null;
   membershipId: string;
   route: string;
   method: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE';
@@ -46,6 +48,7 @@ export const developerRequestTable: TableSpec<DeveloperRequest> = {
     id: '"id"',
     organisationId: '"organisation_id"',
     credentialId: '"credential_id"',
+    grantId: '"grant_id"',
     membershipId: '"membership_id"',
     route: '"route"',
     method: '"method"',
@@ -61,6 +64,7 @@ export const developerRequestTable: TableSpec<DeveloperRequest> = {
     '"id"',
     '"organisation_id" as "organisationId"',
     '"credential_id" as "credentialId"',
+    '"grant_id" as "grantId"',
     '"membership_id" as "membershipId"',
     '"route"',
     '"method"',

@@ -118,10 +118,14 @@ export const issueDeveloperSession = defineContract({
   maxBodyBytes: 2048,
 });
 
-/** A person's session through a developer credential: their session, narrowed to the credential's scopes. */
+/**
+ * A person's session through a developer credential (credentialId) or an OAuth grant (grantId, ENG-723): their session,
+ * narrowed to its scopes. Exactly one of the two is set.
+ */
 export const developerSessionView = sessionView.extend({
   authMethod: z.literal('developer'),
-  credentialId: z.uuid(),
+  credentialId: z.uuid().nullable(),
+  grantId: z.uuid().nullable(),
   scopes: z.array(developerScope),
 });
 export type DeveloperSessionView = z.infer<typeof developerSessionView>;
@@ -143,10 +147,11 @@ export const resolveBearerSession = defineContract({
   maxBodyBytes: 1024,
 });
 
-/** One request a developer credential made, as the gateway saw it. No inputs and no values. */
+/** One request a developer credential or an OAuth grant made, as the gateway saw it. No inputs and no values. */
 export const developerRequest = z.strictObject({
   organisationId: z.uuid(),
-  credentialId: z.uuid(),
+  credentialId: z.uuid().nullable(),
+  grantId: z.uuid().nullable(),
   membershipId: z.uuid(),
   route: z.string().regex(/^[a-z][A-Za-z0-9]{1,63}$/),
   method: z.enum(['GET', 'POST', 'PUT', 'PATCH', 'DELETE']),
@@ -157,7 +162,7 @@ export const developerRequest = z.strictObject({
   /** The caller's address as the gateway saw it; auth keeps only its keyed hash, as it does for sessions. */
   address: z.string().max(64).nullable(),
   occurredAt: instant,
-});
+}).refine((r) => (r.credentialId === null) !== (r.grantId === null), 'a credential\'s or a grant\'s');
 export type DeveloperRequest = z.infer<typeof developerRequest>;
 
 export const recordDeveloperRequests = defineContract({

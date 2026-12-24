@@ -9,7 +9,7 @@ const NINO = /\b(?!BG|GB|KN|NK|NT|TN|ZZ)[A-CEGHJ-PR-TW-Z][A-CEGHJ-NPR-TW-Z] ?\d{
 const CARD_CANDIDATE = /\b\d(?:[ -]?\d){12,18}\b/g;
 const LONG_DIGITS = /\d{10,}/;
 const UUID = /\b[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\b/gi;
-const TOKEN = /silo_(?:ses|rst|inv|api|enr|ost|whk|sup)_[A-Za-z0-9_-]{43}(?:[A-Za-z0-9_-]{43})?/;
+const TOKEN = /silo_(?:ses|rst|inv|api|enr|ost|whk|sup|sql|dev|oac|ort|odc|oas)_[A-Za-z0-9_-]{43}(?:[A-Za-z0-9_-]{43})?/;
 
 function luhn(digits: string): boolean {
   let sum = 0;

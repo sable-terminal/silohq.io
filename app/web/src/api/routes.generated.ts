@@ -206,6 +206,7 @@ export const ROUTES = {
   createMigrationCheck: { method: 'POST', path: '/api/v1/migration-checks', keyed: true, session: 'complete', access: { permission: 'migration.check' }, writes: true },
   createMlModel: { method: 'POST', path: '/api/v1/ml-models', keyed: true, session: 'complete', access: { permission: 'model.save' }, writes: true },
   createNotebook: { method: 'POST', path: '/api/v1/notebooks', keyed: true, session: 'complete', access: { permission: 'notebook.save' }, writes: true },
+  createOAuthApplication: { method: 'POST', path: '/api/v1/developer/oauth-applications', keyed: false, session: 'complete', access: { permission: 'developer.use' }, writes: true },
   createObjectIndex: { method: 'POST', path: '/api/v1/object-indexes', keyed: true, session: 'complete', access: { permission: 'silo.create' }, writes: true },
   createObjectViewLayout: { method: 'POST', path: '/api/v1/studio/object-view-layouts', keyed: true, session: 'complete', access: { permission: 'app.create' }, writes: true },
   createPipeline: { method: 'POST', path: '/api/v1/pipelines', keyed: true, session: 'complete', access: { permission: 'pipeline.save' }, writes: true },
@@ -230,8 +231,10 @@ export const ROUTES = {
   currentSession: { method: 'GET', path: '/api/v1/session', keyed: false, session: 'mfa_pending', access: 'open', writes: false },
   decideAllowlistRequest: { method: 'POST', path: '/api/v1/actions/actuation-allowlist/requests/:requestId/decision', keyed: false, session: 'complete', access: 'service', writes: true },
   decideApproval: { method: 'POST', path: '/api/v1/actions/approvals/:chainId/decisions', keyed: false, session: 'complete', access: { permission: 'mutation.approve' }, writes: true },
+  decideDeviceAuthorisation: { method: 'POST', path: '/api/v1/developer/oauth/device/decision', keyed: false, session: 'complete', access: 'service', writes: true },
   decideFdeProposal: { method: 'POST', path: '/api/v1/fde/proposals/:proposalId/decision', keyed: false, session: 'complete', access: 'service', writes: true },
   decideHealProposal: { method: 'POST', path: '/api/v1/connect/heal-proposals/:proposalId/decision', keyed: false, session: 'complete', access: { permission: 'connector.heal_review' }, writes: true },
+  decideOAuthAuthorisation: { method: 'POST', path: '/api/v1/developer/oauth/authorisation', keyed: false, session: 'complete', access: 'service', writes: true },
   decideOntologyRelationship: { method: 'POST', path: '/api/v1/ontology/relationships/:patternId/decisions', keyed: false, session: 'complete', access: { permission: 'ontology.confirm' }, writes: true },
   decideOperatorAccessSession: { method: 'POST', path: '/api/v1/operator-access/sessions/:sessionId/decision', keyed: false, session: 'complete', access: { permission: 'org.operator_access.approve' }, writes: true },
   decidePipelineUpdate: { method: 'POST', path: '/api/v1/pipelines/:pipelineId/updates/:updateId/decision', keyed: false, session: 'complete', access: { permission: 'pipeline.save' }, writes: true, timeoutMs: 120000 },
@@ -504,7 +507,9 @@ export const ROUTES = {
   listNotebooks: { method: 'GET', path: '/api/v1/notebooks', keyed: false, session: 'complete', access: 'own', writes: false },
   listNotebookShares: { method: 'GET', path: '/api/v1/notebooks/:notebookId/shares', keyed: false, session: 'complete', access: 'own', writes: false },
   listNotifications: { method: 'GET', path: '/api/v1/notifications', keyed: false, session: 'complete', access: 'own', writes: false },
+  listOAuthApplications: { method: 'GET', path: '/api/v1/developer/oauth-applications', keyed: false, session: 'complete', access: 'service', writes: false },
   listOAuthClients: { method: 'GET', path: '/api/v1/connect/oauth-clients', keyed: false, session: 'complete', access: { permission: 'oauth_client.manage' }, writes: false },
+  listOAuthGrants: { method: 'GET', path: '/api/v1/developer/oauth-grants', keyed: false, session: 'complete', access: 'service', writes: false },
   listObjectCommits: { method: 'GET', path: '/api/v1/actions/objects/:objectId/commits', keyed: false, session: 'complete', access: { permission: 'ontology.view' }, writes: false },
   listObjectFindings: { method: 'GET', path: '/api/v1/recognition/object-types/:objectTypeId/objects/:objectId/findings', keyed: false, session: 'complete', access: { permission: 'ontology.view' }, writes: false },
   listObjectMedia: { method: 'GET', path: '/api/v1/object-media', keyed: false, session: 'complete', access: 'own', writes: false },
@@ -706,6 +711,7 @@ export const ROUTES = {
   readDataSiloStatement: { method: 'GET', path: '/api/v1/data-silo/statements/:statementId', keyed: false, session: 'complete', access: 'own', writes: false },
   readDataSiloStream: { method: 'GET', path: '/api/v1/data-silo/streams/:streamId', keyed: false, session: 'complete', access: 'service', writes: false },
   readDeclassification: { method: 'GET', path: '/api/v1/governance/declassifications/:declassificationId', keyed: false, session: 'complete', access: 'service', writes: false },
+  readDeviceAuthorisation: { method: 'GET', path: '/api/v1/developer/oauth/device', keyed: false, session: 'complete', access: 'service', writes: false },
   readDirectory: { method: 'GET', path: '/api/v1/directory', keyed: false, session: 'complete', access: 'service', writes: false },
   readEngagementCost: { method: 'GET', path: '/api/v1/engagements/:engagementId/cost', keyed: false, session: 'complete', access: { permission: 'billing.view' }, writes: false },
   readFile: { method: 'GET', path: '/api/v1/files/:fileId', keyed: false, session: 'complete', access: 'own', writes: false },
@@ -724,6 +730,7 @@ export const ROUTES = {
   readMyModel: { method: 'GET', path: '/api/v1/my-model', keyed: false, session: 'complete', access: 'own', writes: false },
   readMyPermissions: { method: 'GET', path: '/api/v1/session/permissions', keyed: false, session: 'complete', access: 'own', writes: false },
   readNotification: { method: 'GET', path: '/api/v1/notifications/:notificationId', keyed: false, session: 'complete', access: 'own', writes: false },
+  readOAuthAuthorisation: { method: 'GET', path: '/api/v1/developer/oauth/authorisation', keyed: false, session: 'complete', access: 'service', writes: false },
   readObjectChanges: { method: 'POST', path: '/api/v1/siloes/object-changes', keyed: false, session: 'complete', access: { permission: 'ontology.view' }, writes: false },
   readObjectHistory: { method: 'POST', path: '/api/v1/objects/history', keyed: false, session: 'complete', access: { permission: 'ontology.view' }, writes: false, timeoutMs: 130000 },
   readObjectView: { method: 'POST', path: '/api/v1/objects/view', keyed: false, session: 'complete', access: { permission: 'ontology.view' }, writes: false, timeoutMs: 130000 },
@@ -892,7 +899,9 @@ export const ROUTES = {
   revokeMediaSetShare: { method: 'POST', path: '/api/v1/media-sets/:mediaSetId/shares/:shareId/revoke', keyed: false, session: 'complete', access: 'own', writes: true },
   revokeMlModelShare: { method: 'POST', path: '/api/v1/ml-models/:mlModelId/shares/:shareId/revoke', keyed: false, session: 'complete', access: 'own', writes: true },
   revokeNotebookShare: { method: 'POST', path: '/api/v1/notebooks/:notebookId/shares/:shareId/revoke', keyed: false, session: 'complete', access: 'own', writes: true },
+  revokeOAuthApplication: { method: 'POST', path: '/api/v1/developer/oauth-applications/:applicationId/revoke', keyed: false, session: 'complete', access: 'service', writes: true },
   revokeOAuthClient: { method: 'DELETE', path: '/api/v1/connect/oauth-clients/:clientId', keyed: false, session: 'complete', access: { permission: 'oauth_client.manage' }, writes: true },
+  revokeOAuthGrant: { method: 'POST', path: '/api/v1/developer/oauth-grants/:grantId/revoke', keyed: false, session: 'complete', access: 'service', writes: true },
   revokeOperatorAccessSession: { method: 'POST', path: '/api/v1/operator-access/sessions/:sessionId/revocation', keyed: false, session: 'complete', access: { permission: 'org.operator_access.approve' }, writes: true },
   revokeOutboundWebhook: { method: 'POST', path: '/api/v1/connect/outbound-webhooks/:endpointId/revoke', keyed: false, session: 'complete', access: 'service', writes: true },
   revokeProcessShare: { method: 'POST', path: '/api/v1/processes/:processId/shares/:shareId/revoke', keyed: false, session: 'complete', access: 'own', writes: true },
@@ -911,6 +920,7 @@ export const ROUTES = {
   rollbackApp: { method: 'POST', path: '/api/v1/studio/apps/:appId/rollbacks', keyed: false, session: 'complete', access: { permission: 'app.publish' }, writes: true },
   rollBackAppRelease: { method: 'POST', path: '/api/v1/studio/apps/:appId/releases/:releaseId/roll-back', keyed: false, session: 'complete', access: { permission: 'app.publish' }, writes: true },
   rotateDeveloperCredential: { method: 'POST', path: '/api/v1/developer/credentials/:credentialId/rotate', keyed: false, session: 'complete', access: { permission: 'developer.use' }, writes: true },
+  rotateOAuthApplicationSecret: { method: 'POST', path: '/api/v1/developer/oauth-applications/:applicationId/rotate', keyed: false, session: 'complete', access: { permission: 'developer.use' }, writes: true },
   rotateWebhookSecret: { method: 'POST', path: '/api/v1/connect/connections/:connectionId/stream/secret-rotations', keyed: false, session: 'complete', access: { permission: 'stream.manage' }, writes: true },
   runAppVariable: { method: 'POST', path: '/api/v1/studio/apps/:appId/variables/:variable/runs', keyed: false, session: 'complete', access: 'own', writes: false, timeoutMs: 130000 },
   runAskChecks: { method: 'POST', path: '/api/v1/ask/check-runs', keyed: true, session: 'complete', access: { permission: 'query.compile' }, writes: true, timeoutMs: 270000 },
@@ -1284,6 +1294,7 @@ export interface Routes {
   createMigrationCheck: typeof m26.createMigrationCheck;
   createMlModel: typeof m41.createMlModel;
   createNotebook: typeof m41.createNotebook;
+  createOAuthApplication: typeof m12.createOAuthApplication;
   createObjectIndex: typeof m21.createObjectIndexRoute;
   createObjectViewLayout: typeof m36.createObjectViewLayout;
   createPipeline: typeof m41.createPipeline;
@@ -1308,8 +1319,10 @@ export interface Routes {
   currentSession: typeof m30.currentSession;
   decideAllowlistRequest: typeof m2.decideAllowlistRequest;
   decideApproval: typeof m2.decideApproval;
+  decideDeviceAuthorisation: typeof m12.decideDeviceAuthorisation;
   decideFdeProposal: typeof m14.decideFdeProposal;
   decideHealProposal: typeof m19.decideHealProposal;
+  decideOAuthAuthorisation: typeof m12.decideOAuthAuthorisation;
   decideOntologyRelationship: typeof m22.decideOntologyRelationship;
   decideOperatorAccessSession: typeof m23.decideOperatorAccessSession;
   decidePipelineUpdate: typeof m41.decidePipelineUpdate;
@@ -1582,7 +1595,9 @@ export interface Routes {
   listNotebooks: typeof m41.listNotebooks;
   listNotebookShares: typeof m41.listNotebookShares;
   listNotifications: typeof m20.listNotifications;
+  listOAuthApplications: typeof m12.listOAuthApplications;
   listOAuthClients: typeof m9.listOAuthClients;
+  listOAuthGrants: typeof m12.listOAuthGrants;
   listObjectCommits: typeof m2.listObjectCommits;
   listObjectFindings: typeof m25.listObjectFindings;
   listObjectMedia: typeof m15.listObjectMedia;
@@ -1784,6 +1799,7 @@ export interface Routes {
   readDataSiloStatement: typeof m11.readDataSiloStatementRoute;
   readDataSiloStream: typeof m11.readDataSiloStreamRoute;
   readDeclassification: typeof m16.readDeclassification;
+  readDeviceAuthorisation: typeof m12.readDeviceAuthorisation;
   readDirectory: typeof m0.readDirectory;
   readEngagementCost: typeof m6.readEngagementCost;
   readFile: typeof m15.readFile;
@@ -1802,6 +1818,7 @@ export interface Routes {
   readMyModel: typeof m24.readMyModel;
   readMyPermissions: typeof m0.readMyPermissions;
   readNotification: typeof m20.readNotification;
+  readOAuthAuthorisation: typeof m12.readOAuthAuthorisation;
   readObjectChanges: typeof m32.readObjectChanges;
   readObjectHistory: typeof m24.readObjectHistory;
   readObjectView: typeof m24.readObjectView;
@@ -1970,7 +1987,9 @@ export interface Routes {
   revokeMediaSetShare: typeof m15.revokeMediaSetShare;
   revokeMlModelShare: typeof m41.revokeMlModelShare;
   revokeNotebookShare: typeof m41.revokeNotebookShare;
+  revokeOAuthApplication: typeof m12.revokeOAuthApplication;
   revokeOAuthClient: typeof m9.revokeOAuthClient;
+  revokeOAuthGrant: typeof m12.revokeOAuthGrant;
   revokeOperatorAccessSession: typeof m23.revokeOperatorAccessSession;
   revokeOutboundWebhook: typeof m10.revokeOutboundWebhook;
   revokeProcessShare: typeof m41.revokeProcessShare;
@@ -1989,6 +2008,7 @@ export interface Routes {
   rollbackApp: typeof m36.rollbackApp;
   rollBackAppRelease: typeof m36.rollBackAppRelease;
   rotateDeveloperCredential: typeof m12.rotateDeveloperCredential;
+  rotateOAuthApplicationSecret: typeof m12.rotateOAuthApplicationSecret;
   rotateWebhookSecret: typeof m35.rotateWebhookSecret;
   runAppVariable: typeof m36.runAppVariable;
   runAskChecks: typeof m4.runAskChecks;

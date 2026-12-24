@@ -13,13 +13,13 @@
 // The token is kept either way: the public API ends the session a sign-in replaces, and
 // the staff console's sign-out names it.
 
-import type { RequestHandler } from 'express';
+import type { RequestHandler, Response } from 'express';
 import type { StaffRoute } from '../contracts/admin-portal/staffApi.contract.ts';
-import type { PublicRoute } from '../contracts/gateway/publicRoute.contract.ts';
+import type { EdgeSession, PublicRoute } from '../contracts/gateway/publicRoute.contract.ts';
 import type { ServiceClient } from '../infra/serviceClient.infra.ts';
 import type { Staff } from '../services/admin-portal/deps.service.ts';
 import { sessionToken as sessionTokenSchema } from '../contracts/auth/session.contract.ts';
-import { resolveBearerSession } from '../contracts/auth/developerCredential.contract.ts';
+import { resolveBearerSession, type BearerSessionView } from '../contracts/auth/developerCredential.contract.ts';
 import { authorise } from '../contracts/policy/decision.contract.ts';
 import type { DeveloperRequestRecorder } from '../services/gateway/developerRequests.service.ts';
 import { requireComplete, resolveEdgeSession, sessionRequired } from '../services/gateway/forwarding.service.ts';
@@ -67,6 +67,81 @@ const memberRequired = (): AppError =>
  * the credential's scopes, and once the person no longer holds developer.use. Each such request
  * is noted for the request history when its response finishes, refused ones included.
  */
+export type DeveloperBearer = Extract<BearerSessionView, { kind: 'developer' }>;
+
+/**
+ * A person's developer session (a credential's, ENG-722, or an OAuth grant's, ENG-723) admitted to a route, here and in
+ * the MCP server: noted for the request history when the response finishes, refused ones included; refused on a
+ * browser-only route (and one that needs less than a complete session), outside its scopes, and once the person
+ * no longer holds developer.use; then limited as any session is. Returns the session as the route sees it.
+ */
+export async function admitDeveloper(services: ServiceClient, limiter: RequestLimiter, who: DeveloperBearer, bearer: string,
+  route: DeveloperRouteInfo | undefined, res: Response, complete = true): Promise<EdgeSession> {
+  const locals = localsOf(res);
+  const started = Date.now();
+  if (route?.recorder !== undefined) {
+    const recorder = route.recorder;
+    res.on('finish', () => {
+      recorder.record({
+        organisationId: who.organisationId, credentialId: who.credentialId, grantId: who.grantId, membershipId: who.membershipId,
+        route: route.name, method: route.method, status: res.statusCode, errorCode: historyCode(localsOf(res).failure),
+        durationMs: Date.now() - started, correlationId: locals.correlationId,
+        address: locals.client?.address?.slice(0, 64) ?? null, occurredAt: new Date(started).toISOString(),
+      });
+    });
+  }
+  locals.log = locals.log.child({ organisationId: who.organisationId, membershipId: who.membershipId, sessionId: who.sessionId });
+  if (!complete || route === undefined || route.browserOnly) throw browserOnlyRefusal();
+  if (route.scope === undefined || !who.scopes.includes(route.scope as typeof who.scopes[number])) throw scopeMissing(route.scope);
+  await limiter.perSession(who.sessionId);
+  await limiter.perOrganisation(who.organisationId);
+  await requireDeveloperUse(services, who, locals.correlationId);
+  return developerSessionOf(who, bearer);
+}
+
+/** Refused once the person no longer holds developer.use: the policy service decides on every request. */
+export async function requireDeveloperUse(services: ServiceClient, who: DeveloperBearer, correlationId: string): Promise<void> {
+  const decision = await services.call(authorise, { body: { permission: 'developer.use' } }, {
+    request: { organisationId: who.organisationId, membershipId: who.membershipId, userId: who.userId, sessionId: who.sessionId },
+    correlationId,
+  });
+  if (decision.decision !== 'allow') {
+    throw new AppError('forbidden', 'you no longer have Developer Mode: an admin can give you the Developer role again', {
+      code: 'developer.access_removed',
+    });
+  }
+}
+
+/** A developer bearer as the session a route sees: the person's own, carrying its credential or grant and scopes. */
+export function developerSessionOf(who: DeveloperBearer, bearer: string): EdgeSession {
+  const session: EdgeSession = {
+    sessionId: who.sessionId, userId: who.userId, organisationId: who.organisationId, membershipId: who.membershipId,
+    authMethod: 'developer', mfa: who.mfa, idleExpiresAt: who.idleExpiresAt, absoluteExpiresAt: who.absoluteExpiresAt,
+    token: bearer, developer: { credentialId: who.credentialId, grantId: who.grantId, scopes: who.scopes },
+  };
+  requireComplete(session);
+  return session;
+}
+
+/** The refusal of a developer session on a route outside its scopes, at the edge and in the MCP server. */
+export function scopeMissing(scope: string | undefined): AppError {
+  return new AppError('forbidden', `this credential does not have the ${scope ?? 'needed'} scope: make one that does`, {
+    code: 'developer.scope_missing', details: { scope: scope ?? 'none' },
+  });
+}
+
+/** The refusal of a developer session on a browser-only route. */
+export function browserOnlyRefusal(): AppError {
+  return new AppError('forbidden', 'a developer credential cannot use this route: do it in Silo in a browser', { code: 'developer.browser_only' });
+}
+
+/** An error code as the request history keeps it. */
+export function historyCode(failure: unknown): string | null {
+  if (failure === undefined) return null;
+  const code = isAppError(failure) ? failure.code : undefined;
+  return code === undefined ? 'internal' : ERROR_CODE.test(code) ? code : 'unrecognised';
+}
+
 export function edgeSession(need: PublicRoute['session'], services: ServiceClient, limiter: RequestLimiter,
   options: { principals?: boolean; writes?: boolean; developer?: DeveloperRouteInfo } = {})
   : RequestHandler {
@@ -88,48 +163,7 @@ export function edgeSession(need: PublicRoute['session'], services: ServiceClien
         next();
         return;
       }
-      const route = options.developer;
-      const started = Date.now();
-      if (route?.recorder !== undefined) {
-        const recorder = route.recorder;
-        res.on('finish', () => {
-          const failure = localsOf(res).failure;
-          const code = isAppError(failure) ? failure.code : undefined;
-          recorder.record({
-            organisationId: who.organisationId, credentialId: who.credentialId, membershipId: who.membershipId, route: route.name,
-            method: route.method, status: res.statusCode,
-            errorCode: code === undefined ? (failure === undefined ? null : 'internal') : ERROR_CODE.test(code) ? code : 'unrecognised',
-            durationMs: Date.now() - started, correlationId: locals.correlationId,
-            address: locals.client?.address?.slice(0, 64) ?? null, occurredAt: new Date(started).toISOString(),
-          });
-        });
-      }
-      locals.log = locals.log.child({ organisationId: who.organisationId, membershipId: who.membershipId, sessionId: who.sessionId });
-      if (need !== 'complete' || route === undefined || route.browserOnly) {
-        throw new AppError('forbidden', 'a developer credential cannot use this route: do it in Silo in a browser', { code: 'developer.browser_only' });
-      }
-      if (route.scope === undefined || !who.scopes.includes(route.scope as typeof who.scopes[number])) {
-        throw new AppError('forbidden', `this credential does not have the ${route.scope ?? 'needed'} scope: make one that does`, {
-          code: 'developer.scope_missing', details: { scope: route.scope ?? 'none' },
-        });
-      }
-      await limiter.perSession(who.sessionId);
-      await limiter.perOrganisation(who.organisationId);
-      const decision = await services.call(authorise, { body: { permission: 'developer.use' } }, {
-        request: { organisationId: who.organisationId, membershipId: who.membershipId, userId: who.userId, sessionId: who.sessionId },
-        correlationId: locals.correlationId,
-      });
-      if (decision.decision !== 'allow') {
-        throw new AppError('forbidden', 'you no longer have Developer Mode: an admin can give you the Developer role again', {
-          code: 'developer.access_removed',
-        });
-      }
-      const session = {
-        sessionId: who.sessionId, userId: who.userId, organisationId: who.organisationId, membershipId: who.membershipId,
-        authMethod: 'developer' as const, mfa: who.mfa, idleExpiresAt: who.idleExpiresAt, absoluteExpiresAt: who.absoluteExpiresAt,
-        token: bearer, developer: { credentialId: who.credentialId, scopes: who.scopes },
-      };
-      requireComplete(session);
+      const session = await admitDeveloper(services, limiter, who, bearer, options.developer, res, need === 'complete');
       locals.session = session;
       next();
       return;

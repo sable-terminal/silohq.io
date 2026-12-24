@@ -69,6 +69,8 @@ const LEDGERS: { ledger: SealRow['ledger']; parent: string }[] = [
 const OUTBOX_KEEP_DAYS = 14;
 /** Developer Mode's request history (ENG-722): a day's partition goes once its day is 90 days past. */
 const DEVELOPER_REQUEST_KEEP_DAYS = 90;
+/** A self-registered OAuth client unused this long is removed (ENG-723). */
+const REGISTERED_CLIENT_UNUSED_DAYS = 30;
 const LIVE_SUBSCRIPTION_KEEP_DAYS = 7;
 /** What Silo learns from how each person works: counts of use are kept this many days (their own model, stage 4). */
 export const USAGE_KEEP_DAYS = 180;
@@ -259,6 +261,9 @@ export function createMaintenance(deps: MaintenanceDeps) {
         oauthFlowsExpired: await sweep('oauth_flows_expired', (db) => maintenanceRepo.expireOAuthFlows(db, new Date(at).toISOString(), sweepBatch)),
         oauthFlowsRemoved: await sweep('oauth_flows_removed', (db) =>
           maintenanceRepo.deleteSettledOAuthFlows(db, new Date(at - retention.sessionDays * DAY_MS).toISOString(), sweepBatch)),
+        refreshTokens: await sweep('oauth_refresh_tokens', (db) => maintenanceRepo.deleteExpiredRefreshTokens(db, new Date(at).toISOString(), sweepBatch)),
+        registeredClients: await sweep('oauth_registered_clients', (db) =>
+          maintenanceRepo.deleteUnusedRegisteredClients(db, new Date(at - REGISTERED_CLIENT_UNUSED_DAYS * DAY_MS).toISOString(), sweepBatch)),
         sessions: await sweep('sessions', (db) =>
           maintenanceRepo.deleteExpiredSessions(db, new Date(at - retention.sessionDays * DAY_MS).toISOString(), sweepBatch)),
         invitations: await sweep('invitations', (db) => maintenanceRepo.closeExpiredInvitations(db, sweepBatch)),

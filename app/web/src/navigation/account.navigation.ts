@@ -49,13 +49,16 @@ export const ACCOUNT: readonly Place[] = [
     routes: ['readOwnAllowance'],
   },
   {
-    // Developer Mode (ENG-722): for holders of developer.use, the Developer role an Admin gives.
+    // Developer Mode (ENG-722, ENG-723): for holders of developer.use, the Developer role an Admin gives.
     id: 'developer', label: 'Developer', href: '/account/developer/', icon: 'code', permission: 'developer.use',
-    purpose: 'Use Silo from code as yourself: credentials that do only what you can, in the parts of Silo you choose.',
+    purpose: 'Use Silo from code and tools as yourself: credentials, applications and signed-in tools that do only what you can.',
     does: ['Make a credential for a script, notebook, pipeline or tool, choosing what it may read and change', 'See when each was last used',
-      'Rotate a credential\'s secret', 'Revoke a credential'],
-    keywords: ['api', 'developer', 'credential', 'token', 'key', 'secret', 'client id', 'bearer', 'sdk', 'code', 'script', 'automation', 'programmatic'],
-    routes: ['listDeveloperCredentials', 'createDeveloperCredential', 'revokeDeveloperCredential', 'rotateDeveloperCredential'],
+      'Rotate a credential\'s secret', 'Revoke a credential', 'Register an internal tool so people sign in to it as themselves (OAuth)',
+      'See the tools you signed in to, the Silo CLI and AI tools among them, and sign one out'],
+    keywords: ['api', 'developer', 'credential', 'token', 'key', 'secret', 'client id', 'bearer', 'sdk', 'code', 'script', 'automation', 'programmatic',
+      'oauth', 'application', 'mcp', 'cli', 'signed in', 'consent', 'refresh token'],
+    routes: ['listDeveloperCredentials', 'createDeveloperCredential', 'revokeDeveloperCredential', 'rotateDeveloperCredential',
+      'listOAuthApplications', 'createOAuthApplication', 'revokeOAuthApplication', 'rotateOAuthApplicationSecret', 'listOAuthGrants', 'revokeOAuthGrant'],
   },
   {
     id: 'organisations', label: 'Organisations', href: '/account/organisations/', icon: 'building', purpose: 'The organisations you belong to.',
@@ -77,8 +80,12 @@ export const FRAME_ROUTES: readonly RouteName[] = [
   'recordMyUses',
 ];
 
-/** Before sign-in: signing in, its second step, signing up, resetting a password, accepting an invitation. */
+/**
+ * The pages in the sign-in frame: signing in, its second step, signing up, resetting a password, accepting an invitation;
+ * and, signed in, the pages a tool sends a person to (ENG-723): allowing a tool, and a device's code.
+ */
 export const ENTRY_ROUTES: readonly RouteName[] = [
   'signIn', 'verifyMfa', 'signInOptions', 'startSignInBySso', 'completeOidc', 'completeSaml', 'startSecurityKeyAssertion', 'verifySecurityKeyAssertion',
   'requestPasswordReset', 'resetPassword', 'acceptInvitation', 'startSignup', 'completeSignup', 'submitEnterpriseEnquiry',
+  'readOAuthAuthorisation', 'decideOAuthAuthorisation', 'readDeviceAuthorisation', 'decideDeviceAuthorisation',
 ];
