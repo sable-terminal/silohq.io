@@ -10,5 +10,5 @@ const BY_PARAM = {
 };
 
 export default function Page() {
-  return <Suspense fallback={null}><AreaRedirect area="studio" tabs={{ apps: 'apps/', workbooks: 'workbooks/', reports: 'reports/', notebooks: 'notebooks/', processes: 'processes/', pipelines: 'pipelines/', agents: 'agents/', models: 'models/' }} fallback="apps/" byParam={BY_PARAM} /></Suspense>;
+  return <Suspense fallback={null}><AreaRedirect area="studio" tabs={{ apps: 'apps/', workbooks: 'workbooks/', reports: 'reports/', notebooks: 'notebooks/', processes: 'processes/', pipelines: 'pipelines/', agents: 'agents/', models: 'models/' }} fallback="library/" byParam={BY_PARAM} /></Suspense>;
 }

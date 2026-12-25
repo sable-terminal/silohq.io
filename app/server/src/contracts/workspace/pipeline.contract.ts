@@ -322,7 +322,7 @@ export const listPipelines = defineContract({
   // ask: the asker's own pipelines, by name, a message may ask to run (D393).
   service: 'workspace', name: 'listPipelines', method: 'GET', path: '/v1/pipelines', callers: [...CALLERS, 'ask'],
   context: 'organisation', idempotency: 'none',
-  query: z.strictObject({ archived: z.coerce.boolean().default(false), limit: z.coerce.number().int().min(1).max(200).default(50) }),
+  query: z.strictObject({ archived: z.enum(['true', 'false']).default('false'), limit: z.coerce.number().int().min(1).max(200).default(50) }),
   response: z.object({ pipelines: z.array(pipelineView.omit({ document: true })) }),
 });
 

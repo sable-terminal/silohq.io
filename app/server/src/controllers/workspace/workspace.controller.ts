@@ -157,7 +157,7 @@ export function workspaceController(deps: WorkspaceDeps) {
     computeDocument: { handle: (input, ctx) => computing.computeDocument(deps, ctx, input.body) } satisfies RouteHandlers<typeof computeDocument>,
     // Data pipelines (D235).
     createPipeline: { handle: (input, ctx) => pipelines.create(deps, ctx, input.body), resultRef: (out) => out.id, replay: (ref, ctx) => pipelines.get(deps, ctx, ref!) } satisfies RouteHandlers<typeof pl.createPipeline>,
-    listPipelines: { handle: (input, ctx) => pipelines.list(deps, ctx, input.query.archived, input.query.limit) } satisfies RouteHandlers<typeof pl.listPipelines>,
+    listPipelines: { handle: (input, ctx) => pipelines.list(deps, ctx, input.query.archived === 'true', input.query.limit) } satisfies RouteHandlers<typeof pl.listPipelines>,
     getPipeline: { handle: (input, ctx) => pipelines.get(deps, ctx, input.params.pipelineId) } satisfies RouteHandlers<typeof pl.getPipeline>,
     savePipeline: { handle: (input, ctx) => pipelines.save(deps, ctx, input.params.pipelineId, input.body) } satisfies RouteHandlers<typeof pl.savePipeline>,
     listPipelineVersions: { handle: (input, ctx) => pipelines.versions(deps, ctx, input.params.pipelineId) } satisfies RouteHandlers<typeof pl.listPipelineVersions>,

@@ -113,7 +113,7 @@ function scheduleText(s: Pipeline['schedule']): string {
 function PipelineDirectory() {
   const [params, set] = useParams();
   const [tab, setTab] = useTab<'active' | 'archived'>([{ id: 'active', label: 'Active' }, { id: 'archived', label: 'Archived' }], 'filter');
-  const list = useQuery('listPipelines', { query: { archived: tab === 'archived' } }, { keepPrevious: true });
+  const list = useQuery('listPipelines', { query: { archived: tab === 'archived' ? 'true' : 'false' } }, { keepPrevious: true });
   const create = useMutation('createPipeline', { invalidates: ['listPipelines'] });
   usePageContext({ scope: { kind: 'page', page: 'studio' }, scopeLabel: 'Pipelines' });
   return (

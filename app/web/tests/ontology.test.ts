@@ -77,8 +77,9 @@ describe('Ontology in a browser (spec 33.3)', { skip }, () => {
   });
 
   test('a proposal reviewed by an admin who is not its author: its changes and impact; approved and merged into a new main version', async () => {
-    await page.getByRole('navigation', { name: 'Organisation model sections' }).getByRole('link', { name: 'Proposals', exact: true }).click();
-    await page.getByRole('table', { name: 'Proposals' }).getByRole('link', { name: 'Add a sales region' }).click();
+    // Proposals, branches and versions are one history (ENG-563).
+    await page.getByRole('navigation', { name: 'Organisation model sections' }).getByRole('link', { name: 'History', exact: true }).click();
+    await page.getByRole('table', { name: 'Model history' }).getByRole('link', { name: 'Add a sales region' }).click();
     await page.getByRole('heading', { level: 1, name: 'Add a sales region' }).waitFor();
     const changes = page.getByRole('table', { name: 'Changes' });
     await changes.waitFor();
@@ -87,10 +88,11 @@ describe('Ontology in a browser (spec 33.3)', { skip }, () => {
     // Approving applies it in the same step, as the admin may change the model.
     await page.getByRole('button', { name: 'Approve and apply', exact: true }).click();
     await page.getByText(/^Approved and applied: the model is now version \d+/).waitFor();
-    // Versions is used now and then: under More (the production UI, 3 Dec).
-    await page.getByRole('navigation', { name: 'Organisation model sections' }).getByRole('button', { name: 'More sections' }).click();
-    await page.getByRole('menuitem', { name: /^Versions/ }).click();
-    await page.getByRole('table', { name: 'Versions' }).getByRole('row').filter({ hasText: 'Current' }).filter({ hasText: 'A merged proposal' }).waitFor();
+    // The new version is the live one, in the history, filtered to versions.
+    await page.getByRole('navigation', { name: 'Organisation model sections' }).getByRole('link', { name: 'History', exact: true }).click();
+    await page.getByLabel('Show').selectOption('version');
+    await page.getByRole('table', { name: 'Model history' }).getByRole('row').filter({ hasText: 'Live' }).filter({ hasText: 'A merged proposal' }).waitFor();
+    await shot(page, 'ontology-history');
     assert.deepEqual(problems, []);
   });
 

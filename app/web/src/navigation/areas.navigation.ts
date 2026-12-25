@@ -370,7 +370,16 @@ export const AREAS: readonly Area[] = [
         routes: ['listClauseLibraries', 'getClauseLibrary', 'createClauseLibrary', 'saveClauseLibrary', 'archiveClauseLibrary'],
       },
       {
-        id: 'proposals', label: 'Proposals', href: '/ontology/proposals/', icon: 'check',
+        // ENG-563: one history in place of three tabs (proposals, branches, versions), which stay as the pages each opens.
+        id: 'history', label: 'History', href: '/ontology/history/', icon: 'clock',
+        purpose: 'Every change to the organisation model in one list: proposals, branches and each version of the live model.',
+        does: ['See proposals waiting for review and those decided', 'See the branches where changes are made', 'See each version of the live model',
+          'Filter by what they are and whether they are still open', 'Open a branch'],
+        keywords: ['history', 'changes', 'proposals', 'review', 'branches', 'versions', 'audit', 'timeline'],
+        routes: [],
+      },
+      {
+        id: 'proposals', label: 'Proposals', href: '/ontology/proposals/', icon: 'check', sidebar: false,
         purpose: 'Changes to the model, reviewed before they apply.',
         does: ['Submit and withdraw', 'Review, approve, reject and merge'],
         keywords: ['change requests', 'review'],
@@ -378,14 +387,14 @@ export const AREAS: readonly Area[] = [
           'mergeOntologyProposal'],
       },
       {
-        id: 'branches', label: 'Branches', href: '/ontology/branches/', icon: 'branch', more: true,
+        id: 'branches', label: 'Branches', href: '/ontology/branches/', icon: 'branch', sidebar: false,
         purpose: 'Change the model in a branch.',
         does: ['Open a branch', 'See its changes; rebase or abandon'],
         keywords: ['branching'],
         routes: ['listOntologyBranches', 'openOntologyBranch', 'readOntologyBranch', 'readOntologyBranchChanges', 'rebaseOntologyBranch', 'abandonOntologyBranch'],
       },
       {
-        id: 'versions', label: 'Versions', href: '/ontology/versions/', icon: 'clock', more: true,
+        id: 'versions', label: 'Versions', href: '/ontology/versions/', icon: 'clock', sidebar: false,
         purpose: 'Every published version of the model.',
         does: ['Read any version', 'Open a rollback'],
         keywords: ['history', 'rollback'],
@@ -401,10 +410,18 @@ export const AREAS: readonly Area[] = [
     ],
   },
   {
-    id: 'studio', label: 'Apps and tools', icon: 'studio', href: '/studio/apps/', tip: 'Builds and runs apps and analyses for the work your team does every day',
+    id: 'studio', label: 'Apps and tools', icon: 'studio', href: '/studio/library/', tip: 'Builds and runs apps and analyses for the work your team does every day',
     sections: [
       {
-        id: 'apps', label: 'Apps', href: '/studio/apps/', icon: 'studio',
+        // ENG-563: one library in place of eleven tabs; each kind's page stays, opened from it.
+        id: 'library', label: 'Library', href: '/studio/library/', icon: 'studio',
+        purpose: 'Everything built here to work with your data, in one list: apps, workbooks, reports, notebooks, processes, pipelines, AI agents and ML models.',
+        does: ['Find anything built, by name', 'Filter by kind, and show archived ones', 'Open one where it is worked on', 'Make a new one of any kind'],
+        keywords: ['library', 'apps', 'tools', 'workbooks', 'reports', 'notebooks', 'pipelines', 'processes', 'agents', 'models', 'everything built'],
+        routes: [],
+      },
+      {
+        id: 'apps', label: 'Apps', href: '/studio/apps/', icon: 'studio', sidebar: false,
         purpose: 'Operational apps built from widgets over your objects.',
         does: ['Build apps from widgets over object sets', 'Branch, review, release and roll back', 'Start from templates; review apps inherited from your scopes', 'Copy, share, publish to a scope, export and import packages'],
         keywords: ['application', 'workshop', 'widgets', 'release', 'branch'],
@@ -414,7 +431,7 @@ export const AREAS: readonly Area[] = [
           'listAppBranches', 'openAppBranch', 'saveAppBranchDraft', 'mergeAppBranch', 'abandonAppBranch', 'listAppReleases', 'promoteAppRelease', 'rollBackAppRelease', 'listAppPublications'],
       },
       {
-        id: 'workbooks', label: 'Workbooks', href: '/studio/workbooks/', icon: 'table',
+        id: 'workbooks', label: 'Workbooks', href: '/studio/workbooks/', icon: 'table', sidebar: false,
         purpose: 'Spreadsheet-style analysis over object sets.',
         does: ['Formulas over live objects', 'Share, copy and export'],
         keywords: ['spreadsheet', 'fusion', 'formulas', 'cells'],
@@ -422,7 +439,7 @@ export const AREAS: readonly Area[] = [
           'revokeWorkbookShare', 'readWorkbookRanges'],
       },
       {
-        id: 'reports', label: 'Reports', href: '/studio/reports/', icon: 'document',
+        id: 'reports', label: 'Reports', href: '/studio/reports/', icon: 'document', sidebar: false,
         purpose: 'Documents whose figures stay live.',
         does: ['Write with live blocks', 'Share, copy and export'],
         keywords: ['document', 'notepad', 'write up'],
@@ -430,7 +447,7 @@ export const AREAS: readonly Area[] = [
           'readReportBlocks'],
       },
       {
-        id: 'notebooks', label: 'Notebooks', href: '/studio/notebooks/', icon: 'document',
+        id: 'notebooks', label: 'Notebooks', href: '/studio/notebooks/', icon: 'document', sidebar: false,
         purpose: 'Cells over your data, with questions and predictions.',
         does: ['Run cells', 'Ask questions inside a notebook', 'Predict with your models', 'Share, copy and export'],
         keywords: ['analysis', 'cells', 'code workbook'],
@@ -438,7 +455,7 @@ export const AREAS: readonly Area[] = [
           'revokeNotebookShare', 'runNotebook', 'askNotebookQuestion'],
       },
       {
-        id: 'processes', label: 'Processes', href: '/studio/processes/', icon: 'branch', more: true,
+        id: 'processes', label: 'Processes', href: '/studio/processes/', icon: 'branch', sidebar: false,
         purpose: 'How work actually flows, mined from history.',
         does: ['Analyse a process', 'Share, copy and export'],
         keywords: ['process mining', 'flow', 'variants'],
@@ -446,7 +463,7 @@ export const AREAS: readonly Area[] = [
           'revokeProcessShare', 'readProcessAnalysis'],
       },
       {
-        id: 'pipelines', label: 'Pipelines', href: '/studio/pipelines/', icon: 'arrowRight',
+        id: 'pipelines', label: 'Pipelines', href: '/studio/pipelines/', icon: 'arrowRight', sidebar: false,
         purpose: 'Transform data on a schedule.',
         does: ['Build, preview and run', 'Schedule, pause and resume'],
         keywords: ['transform', 'etl', 'schedule', 'pipeline builder'],
@@ -455,28 +472,28 @@ export const AREAS: readonly Area[] = [
           'listPipelineUpdates', 'checkPipelineUpdate', 'decidePipelineUpdate', 'setPipelineUpdateLimits', 'locatePipelineNotice'],
       },
       {
-        id: 'blocks', label: 'Blocks', href: '/studio/blocks/', icon: 'cube', more: true,
+        id: 'blocks', label: 'Blocks', href: '/studio/blocks/', icon: 'cube', sidebar: false,
         purpose: 'Everything Silo and your organisation can run, found by what it does.',
         does: ['Find a block by what it does, takes and gives', 'Try a block on your own values', 'Publish a block with its tests', 'Use a block in a pipeline'],
         keywords: ['registry', 'functions', 'library', 'reuse', 'components', 'building blocks'],
         routes: ['searchBlocks', 'getBlock', 'publishBlock', 'publishBlockVersion', 'archiveBlock', 'runBlock', 'testBlock', 'checkComposition'],
       },
       {
-        id: 'measurements', label: 'Measurements', href: '/studio/measurements/', icon: 'cube', more: true,
+        id: 'measurements', label: 'Measurements', href: '/studio/measurements/', icon: 'cube', sidebar: false,
         purpose: 'Scans of parts measured against their design.',
         does: ['Describe a part\'s features, datums and tolerances', 'Measure a scan, see its deviations', 'Mating parts\' gaps and shims'],
         keywords: ['metrology', 'point cloud', 'scan', 'gd&t', 'tolerance', 'cmm', 'inspection', 'shim', 'lidar', 'las', 'e57'],
         routes: ['listMeasurementPlans', 'getMeasurementPlan', 'createMeasurementPlan', 'saveMeasurementPlan', 'archiveMeasurementPlan', 'runMeasurement', 'listMeasurementRuns', 'readMeasurementView'],
       },
       {
-        id: 'agents', label: 'AI agents', href: '/studio/agents/', icon: 'agent', more: true,
+        id: 'agents', label: 'AI agents', href: '/studio/agents/', icon: 'agent', sidebar: false,
         purpose: 'Assistants with tools you choose.',
         does: ['Define an agent and its tools', 'Talk to it from Ask', 'Share and copy'],
         keywords: ['aip', 'assistant', 'llm', 'logic'],
         routes: ['listAiAgents', 'getAiAgent', 'createAiAgent', 'saveAiAgent', 'archiveAiAgent', 'copyAiAgent', 'shareAiAgent', 'listAiAgentShares', 'revokeAiAgentShare'],
       },
       {
-        id: 'models', label: 'ML models', href: '/studio/models/', icon: 'chart', more: true,
+        id: 'models', label: 'ML models', href: '/studio/models/', icon: 'chart', sidebar: false,
         purpose: 'Models trained on your objects.',
         does: ['Train and version models', 'Publish a version', 'Predict from notebooks and apps'],
         keywords: ['machine learning', 'predict', 'train', 'regression'],
@@ -484,7 +501,7 @@ export const AREAS: readonly Area[] = [
           'publishMlModelVersion', 'predictMlModel', 'shareMlModel', 'listMlModelShares', 'revokeMlModelShare'],
       },
       {
-        id: 'layouts', label: 'Object view layouts', href: '/studio/layouts/', icon: 'panelRight', more: true,
+        id: 'layouts', label: 'Object view layouts', href: '/studio/layouts/', icon: 'panelRight', sidebar: false,
         purpose: 'How an object\'s page is laid out for your organisation.',
         does: ['See which types have a custom layout, and which no longer validate', 'Design a layout for a type, review and approve it', 'See what a type opens with'],
         keywords: ['object view', 'layout'],
@@ -560,21 +577,21 @@ export const AREAS: readonly Area[] = [
           'searchFileText', 'getFileText'],
       },
       {
-        id: 'folders', label: 'Folders', href: '/files/folders/', icon: 'folder',
+        id: 'folders', label: 'Folders', href: '/files/folders/', icon: 'folder', sidebar: false,
         purpose: 'Organise files.',
         does: ['Create and rename folders', 'Move files between them'],
         keywords: ['directories', 'organise'],
         routes: ['listFolders', 'createFolder', 'updateFolder'],
       },
       {
-        id: 'shared', label: 'Shared', href: '/files/shared/', icon: 'share',
+        id: 'shared', label: 'Shared', href: '/files/shared/', icon: 'share', sidebar: false,
         purpose: 'Files shared with you, and your shares.',
         does: ['Share a file', 'See and revoke shares'],
         keywords: ['sharing'],
         routes: ['shareFile', 'listFileShares', 'revokeFileShare'],
       },
       {
-        id: 'media', label: 'Media sets', href: '/files/media/', icon: 'image',
+        id: 'media', label: 'Media sets', href: '/files/media/', icon: 'image', more: true,
         purpose: 'Images, video, audio and documents linked to objects.',
         does: ['Add, upload and link items', 'Set and apply link rules', 'Share a media set'],
         keywords: ['images', 'photos', 'video', 'audio', 'unstructured', 'geotiff', 'nitf', 'imagery', 'elevation', 'terrain', 'dem', 'point cloud'],

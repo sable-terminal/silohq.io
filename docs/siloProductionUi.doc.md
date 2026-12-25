@@ -356,10 +356,23 @@ Not changed: an organisation with findings, AI FDE use cases, approvals and work
 (the test organisation had none); those pages were walked with data in their own browser tests (findingFix, loads,
 migration, work).
 
+## Fewer, plainer pages in Manage Silo (25 December 2026, ENG-563)
+
+- **The organisation model's History** (`/ontology/history/`): its proposals, branches and versions in one list, newest
+  first. A "Show" filter picks Proposals, Branches or Versions, and "Still open only" keeps the proposals waiting and
+  the open branches. Each row opens where it is worked on: a proposal's review, a branch, a version. Those pages stay,
+  out of the tabs and still found by search. The model's tabs are now Types and links, What Silo understands, Metrics,
+  Action types and History, with the rest under More.
+- **Apps and tools as one Library** (`/studio/library/`, where the area opens): apps, workbooks, reports, notebooks,
+  processes, pipelines, AI agents and ML models in one list, newest change first. It is found by name, filtered by kind,
+  and archived ones are shown on request. New makes one of any kind where it is made, and each row opens where it is
+  worked on. A kind the person's role does not let them read is left out and named as left out, never shown empty.
+  Blocks, Measurements and Object view layouts are linked at its foot. The eleven tabs are gone; each kind's page stays,
+  reached from the Library and by search.
+- **Files as one list:** All files already held the filters (all, yours, shared with you; a folder; a search inside
+  files). Folders and Shared leave the tabs: folders are organised from All files ("Organise folders"), and sharing from
+  a file. Media sets is under More.
+
 ## Next
 
-1. Proposing from the thread (the draft kept on the turn), then comparing responses once the backend can price them.
-2. Fewer, plainer pages in Manage Silo:
-   - the model's proposals, branches and versions as one history;
-   - Apps and tools as one library with filters;
-   - Files as one list with filters.
+1. Comparing possible responses by cost and disruption, once the backend can price them (ENG-562).

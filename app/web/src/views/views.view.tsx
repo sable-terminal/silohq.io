@@ -52,6 +52,8 @@ import { Model } from './ontology/model.view.tsx';
 import { Proposals } from './ontology/proposals.view.tsx';
 import { Resolution } from './ontology/resolution.view.tsx';
 import { Versions } from './ontology/versions.view.tsx';
+import { ModelHistory } from './ontology/history.view.tsx';
+import { Library } from './studio/library.view.tsx';
 import { Analyses } from './explorer/analysis.view.tsx';
 import { Findings } from './explorer/findings.view.tsx';
 import { Search } from './explorer/search.view.tsx';
@@ -121,6 +123,7 @@ export const VIEWS: Readonly<Record<string, ComponentType>> = {
   '/ontology/derive/': Derive,
   '/ontology/detectors/': Detectors,
   '/ontology/clauses/': ClauseLibraries,
+  '/ontology/history/': ModelHistory,
   '/ontology/proposals/': Proposals,
   '/ontology/branches/': Branches,
   '/ontology/versions/': Versions,
@@ -157,6 +160,7 @@ export const VIEWS: Readonly<Record<string, ComponentType>> = {
   '/scenarios/branches/': ScenarioBranches,
   '/scenarios/graph/': Graph,
   '/scenarios/lead-times/': LeadTimes,
+  '/studio/library/': Library,
   '/studio/apps/': Apps,
   '/studio/workbooks/': Workbooks,
   '/studio/reports/': Reports,

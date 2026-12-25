@@ -24,7 +24,7 @@ import { hrefWith } from '../../utils/href.util.ts';
 import styles from './ontology.view.module.css';
 import { Tutorial } from '../tutorial.view.tsx';
 
-const VERSION_KIND = { change: 'A change', merge: 'A merged proposal', migration: 'Set up by Silo', rollback: 'A rollback' } as const;
+export const VERSION_KIND = { change: 'A change', merge: 'A merged proposal', migration: 'Set up by Silo', rollback: 'A rollback' } as const;
 
 function VersionDetail({ versionId, sequence, latest, onClose }: { versionId: string; sequence: number; latest: boolean; onClose: () => void }) {
   const say = useToast();

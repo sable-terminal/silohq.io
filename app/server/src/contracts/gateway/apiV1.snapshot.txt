@@ -34432,7 +34432,7 @@ op GET /api/v1/pipeline-runs/{runId} getPipelineRun 200 workspace:read
     status string! enum=completed|failed|running
     trigger string! enum=person|schedule
 op GET /api/v1/pipelines listPipelines 200 workspace:read
-  query.archived boolean
+  query.archived string enum=false|true
   query.limit integer
   response object!
     pipelines array!

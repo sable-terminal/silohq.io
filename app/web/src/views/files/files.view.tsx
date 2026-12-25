@@ -10,7 +10,7 @@ import Link from 'next/link';
 import { useCallback, useRef, useState } from 'react';
 import type { Output } from '../../api/client.api.ts';
 import { Badge, Marking } from '../../components/badge.component.tsx';
-import { Button, IconButton } from '../../components/button.component.tsx';
+import { Button, IconButton, LinkButton } from '../../components/button.component.tsx';
 import { Dialog } from '../../components/dialog.component.tsx';
 import { FileField, FormActions, SelectField, TextField } from '../../components/field.component.tsx';
 import { Menu } from '../../components/menu.component.tsx';
@@ -91,6 +91,8 @@ export function AllFiles() {
       crumbs={folder === undefined ? [{ label: 'Files' }] : [{ label: 'Files', href: '/files/all/' }, { label: 'Folders', href: '/files/folders/' }]}
       actions={
         <div className={styles.row}>
+          {/* ENG-563: folders are organised from here, one list with its filters rather than a tab of their own. */}
+          <LinkButton href="/files/folders/" icon="folder">Organise folders</LinkButton>
           <Button icon="download" onClick={() => setDialog('export')}>Export a saved answer</Button>
           <Button variant="primary" icon="upload" onClick={() => setDialog('upload')}>Upload</Button>
         </div>

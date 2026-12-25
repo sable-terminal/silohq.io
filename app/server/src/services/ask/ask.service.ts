@@ -685,7 +685,7 @@ export async function ask(deps: AskDeps, ctx: Context, threadId: string, input: 
   // ENG-625: a question may be worked out by a computation (Ask's own answers, not an agent's), with the organisation's blocks.
   const computes = input.tool === 'answer' && context.aiAgent === undefined;
   const [pipelines, blocks] = await Promise.all([
-    !mayRun ? [] : deps.services.call(listPipelines, { query: { archived: false, limit: 100 } }, caller)
+    !mayRun ? [] : deps.services.call(listPipelines, { query: { archived: 'false', limit: 100 } }, caller)
       .then((r) => r.pipelines.map((p) => ({ id: p.id, name: p.name })), () => []),
     computes ? blocksFor(deps, caller) : [],
   ]);

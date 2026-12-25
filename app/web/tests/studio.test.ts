@@ -756,6 +756,28 @@ describe('Studio in a browser (spec 35)', { skip }, () => {
     assert.deepEqual(problems, []);
   });
 
+  test('the library (ENG-563): everything built so far in one list, filtered by kind and found by name, each opening where it is worked on', async () => {
+    await page.goto(`${origin}/studio/`);
+    await page.waitForURL(`${origin}/studio/library/`);
+    const library = page.getByRole('table', { name: 'Library' });
+    await library.getByRole('row').filter({ hasText: 'Region from rating' }).filter({ hasText: 'ML model' }).waitFor();
+    await shot(page, 'studio-library');
+    for (const kind of ['App', 'Workbook', 'Report', 'Pipeline', 'Notebook', 'ML model', 'AI agent']) {
+      await library.getByRole('cell', { name: kind, exact: true }).first().waitFor();
+    }
+    assert.equal(await page.getByRole('navigation', { name: 'Apps and tools sections' }).count(), 0, 'one list: no tabs of kinds');
+    await page.getByLabel('Kind').selectOption('model');
+    await page.waitForURL(/kind=model/);
+    await library.getByRole('row').filter({ hasText: 'Region from rating' }).waitFor();
+    assert.equal(await library.getByRole('cell', { name: 'Workbook', exact: true }).count(), 0, 'filtered to models');
+    await page.getByLabel('Kind').selectOption('');
+    await page.getByLabel('Find by name').fill('Region from');
+    await page.waitForURL(/q=Region/);
+    await library.getByRole('link', { name: 'Region from rating' }).click();
+    await page.waitForURL(/\/studio\/models\/\?model=/);
+    assert.deepEqual(problems, []);
+  });
+
   test('a question worked out (ENG-625): computed as the asker, its checks and its picture shown; held only as an answer\'s result is', async () => {
     const draw = 'def main(input):\n    bars = "".join(f\'<rect x="0" y="{i * 20}" width="{r["suppliers"] * 50}" height="16"/>\' for i, r in enumerate(input["rows"]))\n'
       + '    return f\'<svg viewBox="0 0 300 60">{bars}</svg>\'\n';

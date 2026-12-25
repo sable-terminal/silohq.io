@@ -32,7 +32,7 @@ import { Tutorial } from '../tutorial.view.tsx';
 
 type Conflict = Output<'rebaseOntologyBranch'>['conflicts'][number];
 
-const BRANCH_KIND: Record<Branch['kind'], string> = { main: 'Main', working: 'A person\'s', derivation: 'From derivation', scenario: 'A scenario\'s' };
+export const BRANCH_KIND: Record<Branch['kind'], string> = { main: 'Main', working: 'A person\'s', derivation: 'From derivation', scenario: 'A scenario\'s' };
 
 function ProposeDialog({ branch, open, onClose }: { branch: Branch; open: boolean; onClose: () => void }) {
   const say = useToast();
