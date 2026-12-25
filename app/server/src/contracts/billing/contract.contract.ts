@@ -243,6 +243,19 @@ export const sendContractInvoice = defineContract({
   response: invoiceView,
 });
 
+/**
+ * A credit note against an invoice sent from Silo's ledger (ENG-714): an amount before VAT, with the reason, raised and
+ * allocated to the invoice there; what is due falls by it, VAT included. An amendment that reduces an invoice already
+ * sent is credited this way.
+ */
+export const creditContractInvoice = defineContract({
+  service: 'billing', name: 'creditContractInvoice', method: 'POST', path: '/v1/invoices/:invoiceId/credits', callers: STAFF,
+  context: 'organisation', idempotency: 'none',
+  params: z.strictObject({ invoiceId: z.uuid() }),
+  body: z.strictObject({ amount: pounds(12), reason: z.string().trim().min(1).max(200), requestKey: z.uuid() }),
+  response: invoiceView,
+});
+
 /** Every invoice of the organisation, drafts in the ledger included, newest first, for staff. */
 export const listInvoices = defineContract({
   service: 'billing', name: 'listInvoices', method: 'GET', path: '/v1/invoices', callers: STAFF,

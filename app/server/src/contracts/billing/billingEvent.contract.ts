@@ -18,6 +18,8 @@ export const BILLING_EVENTS = [
   'subscription_created', 'plan_changed', 'storage_measured', 'contract_created', 'contract_amended', 'contract_renewed',
   'contract_lapsed', 'margin_approval_requested', 'margin_approval_granted', 'invoice_raised', 'invoice_paid',
   'payment_recorded_manually', 'overage_reported',
+  // Silo's ledger (ENG-714): a credit note raised against an invoice.
+  'invoice_credited',
   // A sovereign customer's entitlement terms in the sovereign cell, entered and decided by two cleared operators (D204).
   'sovereign_terms_entered', 'sovereign_terms_approved', 'sovereign_terms_rejected',
   // A closed month's Silo charges at cost plus 10% (74.1): invoiced, or recorded and not billed.

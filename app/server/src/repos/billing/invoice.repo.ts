@@ -57,6 +57,20 @@ export const invoiceRepo = {
     return rows as { organisationId: string; id: string }[];
   },
 
+  /** Silo's ledger's invoices sent and not yet settled, across organisations (ENG-714). */
+  async ledgerUnsettled(db: Queryable, limit: number): Promise<{ organisationId: string; id: string; ledgerInvoiceId: string }[]> {
+    const { rows } = await db.query(
+      'select organisation_id as "organisationId", id, ledger_invoice_id as "ledgerInvoiceId" from billing.invoices_ledger_unsettled($1)', [limit]);
+    return rows as { organisationId: string; id: string; ledgerInvoiceId: string }[];
+  },
+
+  /** The invoices the ledger's webhook names, across organisations. */
+  async byLedgerIds(db: Queryable, ledgerInvoiceIds: readonly string[]): Promise<{ organisationId: string; id: string; ledgerInvoiceId: string }[]> {
+    const { rows } = await db.query(
+      'select organisation_id as "organisationId", id, ledger_invoice_id as "ledgerInvoiceId" from billing.invoices_by_ledger_ids($1::text[])', [ledgerInvoiceIds]);
+    return rows as { organisationId: string; id: string; ledgerInvoiceId: string }[];
+  },
+
   /** How many of the organisation's invoices are overdue. */
   async countOverdue(db: Queryable): Promise<number> {
     const { rows } = await db.query(`select count(*)::int as n from ${invoiceTable.sql} where status = 'overdue'`);

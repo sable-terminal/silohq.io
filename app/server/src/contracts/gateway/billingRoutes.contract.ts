@@ -14,6 +14,8 @@ import { readStorageStanding as storageStandingContract, requestStorageQuote as 
 import { readComputeStanding as computeStandingContract, requestComputeQuote as computeQuoteContract } from '../billing/computeAllowance.contract.ts';
 import { z } from 'zod';
 import { PAYMENT_SIGNATURE_HEADER } from '../../config/payments.config.ts';
+import { LEDGER_SIGNATURE_HEADER, MAX_LEDGER_EVENT_BYTES } from '../../config/ledger.config.ts';
+import { receiveLedgerEvent } from '../billing/ledger.contract.ts';
 import { contractUsage, readOwnContracts } from '../billing/contract.contract.ts';
 import { MAX_PAYMENT_EVENT_BYTES, receivePaymentEvent } from '../billing/paymentEvent.contract.ts';
 import { purchase as buy } from '../billing/purchase.contract.ts';
@@ -208,6 +210,17 @@ export const readEngagementCost = definePublicRoute({
   forwards: cost,
   call: (input) => ({ params: input.params }),
   reply: (output) => output,
+});
+
+/** Silo's ledger's webhook (ENG-714): an invoice changed there, a payment reconciled. Forwarded as received. */
+export const ledgerWebhook = definePublicRoute({
+  name: 'ledgerWebhook', method: 'POST', path: '/hooks/ledger', session: 'none',
+  webhook: { signatureHeader: LEDGER_SIGNATURE_HEADER, maxBytes: MAX_LEDGER_EVENT_BYTES },
+  body: webhookBody,
+  response: z.object({ received: z.literal(true) }),
+  forwards: receiveLedgerEvent,
+  call: (input) => ({ body: input.body }),
+  reply: () => ({ received: true as const }),
 });
 
 export const paymentWebhook = definePublicRoute({

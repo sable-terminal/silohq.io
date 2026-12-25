@@ -218,8 +218,8 @@ export function Contracts({ organisationId, contracts }: { organisationId: strin
         { id: 'term', header: 'Term', primary: true, cell: (c) => `${c.termStart} to ${c.termEnd}` },
         { id: 'state', header: 'State', cell: (c) => <Badge tone={CONTRACT[c.status]?.tone ?? 'neutral'}>{CONTRACT[c.status]?.label ?? c.status}</Badge> },
         { id: 'seats', header: 'Seats', align: 'end', cell: (c) => c.seatCount.toLocaleString('en-GB') },
-        { id: 'fee', header: 'Platform fee', align: 'end', cell: (c) => <span className={styles.mono}>{pounds(c.platformFee)}</span> },
-        { id: 'margin', header: 'Margin', align: 'end', cell: (c) => (c.quotedMargin === null ? '—' : <span className={styles.mono}>{percent(c.quotedMargin)}</span>) },
+        { id: 'fee', header: 'Platform fee', align: 'end', cell: (c) => <span className={own.figure}>{pounds(c.platformFee)}</span> },
+        { id: 'margin', header: 'Margin', align: 'end', cell: (c) => (c.quotedMargin === null ? '—' : <span className={own.figure}>{percent(c.quotedMargin)}</span>) },
         { id: 'by', header: 'Drafted by', cell: (c) => (c.createdBy === me?.operatorId ? 'You' : 'Another member of staff') },
         { id: 'next', header: <span className="visually-hidden">Next step</span>, align: 'end', cell: (c) => {
           if (c.status === 'awaiting_margin_approval') {

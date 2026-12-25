@@ -51,3 +51,10 @@
   grid-template-columns: minmax(0, 2fr) minmax(0, 1fr);
   gap: 14px 16px;
 }
+
+/* A figure in a table: mono, and never broken across lines. */
+.figure {
+  font-family: var(--font-mono);
+  font-size: var(--text-sm);
+  white-space: nowrap;
+}

@@ -20,6 +20,8 @@ import { createSiloCharges } from '../../services/billing/siloCharges.service.ts
 import * as sa from '../../contracts/billing/storageAllowance.contract.ts';
 import * as lc from '../../contracts/billing/ledger.contract.ts';
 import { createLedger } from '../../services/billing/ledger.service.ts';
+import { createLedgerSync } from '../../services/billing/ledgerSync.service.ts';
+import { staffOf } from '../../services/billing/contracts.service.ts';
 import { createStorageAllowances } from '../../services/billing/storageAllowance.service.ts';
 import * as ca from '../../contracts/billing/computeAllowance.contract.ts';
 import { createComputeAllowances } from '../../services/billing/computeAllowance.service.ts';
@@ -62,6 +64,7 @@ export function createBillingService(options: BillingOptions = {}): ServiceDefin
       const controller = billingController(billingDeps);
       const enterprise = { ...billingDeps, contracts: config.contracts };
       const ledger = createLedger(billingDeps);
+      const ledgerSync = createLedgerSync(billingDeps);
       const k = contractController(createContracts(enterprise), createInvoicing(billingDeps));
       const sweeps = createSweeps(enterprise, options.now);
       const siloCharges = createSiloCharges(billingDeps);
@@ -72,7 +75,9 @@ export function createBillingService(options: BillingOptions = {}): ServiceDefin
       const pilots = createPilots(billingDeps, options.now);
       options.onSweeps?.(sweeps);
       return {
-        workers: options.sweep === false ? [] : [sweepsWorker(sweeps, config.contracts.sweepSeconds * 1000, deps.logger)],
+        workers: options.sweep === false ? [] : [sweepsWorker(sweeps, config.contracts.sweepSeconds * 1000, deps.logger),
+          // ENG-714: Silo's ledger's invoices read back, for any payment a webhook missed.
+          ...(config.ledger.app === undefined ? [] : [ledgerSync.worker()])],
         routes: [
           route(receivePaymentEvent, controller.receivePaymentEvent),
           route(startCheckout, controller.startCheckout),
@@ -117,6 +122,9 @@ export function createBillingService(options: BillingOptions = {}): ServiceDefin
           route(lc.completeLedgerConnection, { handle: ({ body }, ctx) => ledger.complete(ctx, body) }),
           route(lc.readLedgerConnection, { handle: () => ledger.read() }),
           route(lc.disconnectLedger, { handle: (_input, ctx) => ledger.disconnect(ctx) }),
+          route(lc.receiveLedgerEvent, { handle: ({ body }, ctx) => ledgerSync.receive(body, ctx.correlationId) }),
+          route(lc.syncLedger, { handle: (_input, ctx) => { staffOf(ctx); return ledgerSync.sync(ctx.correlationId); } }),
+          route(c.creditContractInvoice, { handle: ({ params, body }, ctx) => ledgerSync.credit(ctx, params.invoiceId, body) }),
           route(sa.setStorageAllowance, { handle: ({ body }, ctx) => allowances.set(ctx, body) }),
           route(sa.readStorageAllowances, { handle: (_input, ctx) => allowances.read(ctx) }),
           route(sa.answerStorageQuoteRequest, { handle: ({ params, body }, ctx) => allowances.answer(ctx, params.requestId, body) }),

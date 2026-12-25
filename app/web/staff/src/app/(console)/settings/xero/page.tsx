@@ -23,6 +23,7 @@ export default function XeroSettings() {
   const read = useStaffQuery('readXeroConnection', {});
   const start = useStaffMutation('startXeroConnection');
   const disconnect = useStaffMutation('disconnectXero');
+  const check = useStaffMutation('checkXeroPayments');
   const [confirming, setConfirming] = useState(false);
   const connectButton = (label: string) => (
     <Button variant="primary" pending={start.pending} blocked={start.blocked} onClick={() => void start.run({}).then((r) => {
@@ -36,6 +37,7 @@ export default function XeroSettings() {
           <div className={styles.stack} data-grow-host="">
             {start.error !== undefined ? <ErrorMessage error={start.error} /> : null}
             {disconnect.error !== undefined ? <ErrorMessage error={disconnect.error} /> : null}
+            {check.error !== undefined ? <ErrorMessage error={check.error} /> : null}
             {!x.configured ? (
               <Banner tone="warn" title="Silo's Xero app is not set up in this cell">
                 Register Silo&apos;s app at developer.xero.com under Silo Technologies&apos; Xero login, then give the cell its client ID and secret
@@ -51,7 +53,12 @@ export default function XeroSettings() {
                 </Panel>
               </Section>
             ) : (
-              <Section title="Connected" actions={<Button blocked={disconnect.blocked} onClick={() => setConfirming(true)}>Disconnect</Button>}>
+              <Section title="Connected" actions={<div className={styles.row}>
+                <Button pending={check.pending} blocked={check.blocked} onClick={() => void check.run({}).then((r) => {
+                  if (r.ok) say(r.data.checked === 0 ? 'No invoices are waiting for payment.' : `${r.data.checked} checked: ${r.data.paid} newly paid, ${r.data.changed} changed.`);
+                })}>Check for payments now</Button>
+                <Button blocked={disconnect.blocked} onClick={() => setConfirming(true)}>Disconnect</Button>
+              </div>}>
                 {x.connection.status === 'failed' ? (
                   <Banner tone="danger" title="Xero is refusing Silo" action={connectButton('Connect again')}>
                     {x.connection.failure ?? 'Xero no longer accepts Silo\'s sign-in.'} Contract invoices cannot be raised in Xero until it is connected again.

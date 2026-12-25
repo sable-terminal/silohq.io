@@ -53,6 +53,8 @@ export function staffHandlers(d: {
     startXeroConnection: handle((_input, ctx) => ops.startXeroConnection(ctx)),
     completeXeroConnection: handle((input, ctx) => ops.completeXeroConnection(ctx, input)),
     disconnectXero: handle((_input, ctx) => ops.disconnectXero(ctx)),
+    checkXeroPayments: handle((_input, ctx) => ops.checkXeroPayments(ctx)),
+    creditOrganisationInvoice: handle((input, ctx) => ops.creditInvoice(ctx, input)),
     readOrganisation: handle((input) => ops.readOrganisation(input.params.organisationId)),
 
     requestAccess: handle((input, ctx) => bg.request(ctx, input.body)),

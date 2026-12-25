@@ -8,6 +8,7 @@
 // connecting again replaces it; disconnecting revokes it at Xero; only Xero's accounting API is reachable.
 
 import assert from 'node:assert/strict';
+import { createHmac } from 'node:crypto';
 import { after, before, describe, test } from 'node:test';
 import * as bc from '../../src/contracts/billing/contract.contract.ts';
 import * as lc from '../../src/contracts/billing/ledger.contract.ts';
@@ -236,5 +237,73 @@ describe('contract invoices in Silo\'s Xero (ENG-714)', () => {
     assert.equal(next.ledgerNumber, 'INV-0002');
     await refused(staff.call(bc.sendContractInvoice, { params: { invoiceId: next.id } }, { request: { organisationId: cell.org }, correlationId: uuidv7() }),
       'billing.staff_required');
+  });
+});
+
+describe('knowing a Xero invoice is paid (ENG-714)', () => {
+  const onOrg = (operatorId: string) => ({ request: { organisationId: cell.org, operatorId }, correlationId: uuidv7() });
+  const invoices = async () => (await staff.call(bc.listInvoices, { query: { limit: 50 } }, onOrg(alice))).invoices;
+  const byNumber = async (number: string) => (await invoices()).find((i) => i.ledgerNumber === number)!;
+  const events = async (name: string, invoiceId: string) => (await cell.migrate.query(
+    `select payload->'detail' as detail from platform.outbox where organisation_id = $1 and payload->>'event' = $2 and payload->'resource'->>'id' = $3`,
+    [cell.org, name, invoiceId])).rows.map((r) => r.detail);
+  const until = async (check: () => Promise<boolean>) => {
+    for (let i = 0; i < 50 && !(await check()); i++) await new Promise((resolve) => setTimeout(resolve, 100));
+    assert.ok(await check(), 'in time');
+  };
+
+  test('a part-payment reconciled in Xero is read back as part-paid; checking again changes nothing', async () => {
+    const first = await byNumber('INV-0001');
+    xero.pay(first.ledgerInvoiceId!, 20_000);
+    assert.deepEqual(await staff.call(lc.syncLedger, {}, as(alice)), { checked: 1, changed: 1, paid: 0 });
+    const part = await byNumber('INV-0001');
+    assert.deepEqual([part.status, part.amountPaid, part.paidAt], ['open', '20000.00', null]);
+    assert.deepEqual(await staff.call(lc.syncLedger, {}, as(alice)), { checked: 1, changed: 0, paid: 0 });
+  });
+
+  test('the rest paid, Xero\'s signed webhook has it read back at once: paid, and recorded so', async () => {
+    const first = await byNumber('INV-0001');
+    xero.pay(first.ledgerInvoiceId!, 34_000);
+    const forged = xero.webhookFor([first.ledgerInvoiceId!], 'not-the-key-at-all-xxxxxxxx');
+    await refused(cell.client('gateway').call(lc.receiveLedgerEvent, { body: { payload: forged.body, signature: forged.signature } }, { correlationId: uuidv7() }),
+      'ledger.webhook_signature');
+    const signed = xero.webhookFor([first.ledgerInvoiceId!]);
+    assert.deepEqual(await cell.client('gateway').call(lc.receiveLedgerEvent, { body: { payload: signed.body, signature: signed.signature } }, { correlationId: uuidv7() }),
+      { outcome: 'applied' });
+    await until(async () => (await byNumber('INV-0001')).status === 'paid');
+    const paid = await byNumber('INV-0001');
+    assert.equal(paid.amountPaid, '54000.00');
+    assert.ok(paid.paidAt !== null);
+    assert.equal((await events('invoice_paid', paid.id)).length, 1);
+    // Another Xero organisation's events, and Xero's own check with no invoice, change nothing.
+    const other = JSON.stringify({ events: [{ resourceId: first.ledgerInvoiceId, eventCategory: 'INVOICE', tenantId: 'someone-else' }], entropy: 'x' });
+    const otherSigned = createHmac('sha256', xero.webhookKey).update(other).digest('base64');
+    assert.deepEqual(await cell.client('gateway').call(lc.receiveLedgerEvent, { body: { payload: other, signature: otherSigned } }, { correlationId: uuidv7() }),
+      { outcome: 'ignored' });
+  });
+
+  test('a credit note is raised against an invoice sent, allocated to it in Xero; paying what is left lifts a past-due status', async () => {
+    const second = await byNumber('INV-0002');
+    await refused(staff.call(bc.creditContractInvoice, { params: { invoiceId: second.id }, body: { amount: '1000.00', reason: 'Seats reduced', requestKey: uuidv7() } }, onOrg(alice)),
+      'invoice.not_creditable');
+    await staff.call(bc.sendContractInvoice, { params: { invoiceId: second.id } }, onOrg(alice));
+    const credited = await staff.call(bc.creditContractInvoice, {
+      params: { invoiceId: second.id }, body: { amount: '1000.00', reason: 'Seats reduced at the amendment of 1 March', requestKey: uuidv7() },
+    }, onOrg(alice));
+    assert.deepEqual([credited.amountCredited, credited.status], ['1200.00', 'open'], 'credited with its VAT');
+    const note = [...xero.creditNotes.values()].at(-1)!;
+    assert.deepEqual([note.Type, note.LineItems[0].Description, note.LineItems[0].UnitAmount], ['ACCRECCREDIT', 'Seats reduced at the amendment of 1 March', 1000]);
+    assert.equal((await events('invoice_credited', second.id))[0].reason, 'Seats reduced at the amendment of 1 March');
+
+    // Overdue, as the sweep would mark it: paying what is left settles it and lifts past-due.
+    await cell.migrate.query(`update billing.invoices set status = 'overdue' where id = $1`, [second.id]);
+    await cell.migrate.query(`update iam.organisations set billing_status = 'past_due' where id = $1`, [cell.org]);
+    const due = xero.invoices.get(second.ledgerInvoiceId!)!.AmountDue as number;
+    xero.pay(second.ledgerInvoiceId!, due);
+    const counts = await staff.call(lc.syncLedger, {}, as(alice));
+    assert.equal(counts.paid, 1);
+    assert.equal((await byNumber('INV-0002')).status, 'paid');
+    const { rows: [org] } = await cell.migrate.query('select billing_status from iam.organisations where id = $1', [cell.org]);
+    assert.equal(org.billing_status, 'active', 'past-due lifted once nothing is overdue');
   });
 });

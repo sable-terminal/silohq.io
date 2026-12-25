@@ -25540,6 +25540,32 @@ $$;
 revoke all on function billing.invoices_past_due(date, integer) from public;
 grant execute on function billing.invoices_past_due(date, integer) to silo_app;
 
+-- Silo's ledger (ENG-714), across organisations: its invoices sent and not yet settled, read back for any change a
+-- webhook missed; and those the ledger's webhook names.
+create function billing.invoices_ledger_unsettled(p_limit integer)
+  returns table (organisation_id uuid, id uuid, ledger_invoice_id text)
+language sql stable security definer
+set search_path = pg_catalog
+as $$
+  select i.organisation_id, i.id, i.ledger_invoice_id from billing.invoices i
+  where i.ledger_invoice_id is not null and i.status in ('open', 'overdue')
+  order by i.updated_at, i.id
+  limit least(greatest(p_limit, 1), 1000)
+$$;
+revoke all on function billing.invoices_ledger_unsettled(integer) from public;
+grant execute on function billing.invoices_ledger_unsettled(integer) to silo_app;
+
+create function billing.invoices_by_ledger_ids(p_ids text[])
+  returns table (organisation_id uuid, id uuid, ledger_invoice_id text)
+language sql stable security definer
+set search_path = pg_catalog
+as $$
+  select i.organisation_id, i.id, i.ledger_invoice_id from billing.invoices i
+  where i.ledger_invoice_id = any(p_ids[1:200])
+$$;
+revoke all on function billing.invoices_by_ledger_ids(text[]) from public;
+grant execute on function billing.invoices_by_ledger_ids(text[]) to silo_app;
+
 -- Live subscriptions counted above their billable seats (a release the provider has not yet
 -- been told of): what the seat sweep corrects (spec 72.2).
 create function billing.subscriptions_seat_drift(p_limit integer)

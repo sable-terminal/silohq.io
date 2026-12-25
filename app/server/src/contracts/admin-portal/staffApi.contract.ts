@@ -164,6 +164,10 @@ export const completeXeroConnection = staffRoute({
   name: 'completeXeroConnection', method: 'POST', path: '/settings/xero/connections', access: 'contracts.manage',
   body: lc.completeLedgerConnection.body, response: lc.completeLedgerConnection.response, status: 201, maxBodyBytes: 8_192,
 });
+/** Reads back now every invoice sent from Xero and not yet settled, as the 15-minute poll does. */
+export const checkXeroPayments = staffRoute({
+  name: 'checkXeroPayments', method: 'POST', path: '/settings/xero/checks', access: 'contracts.manage', response: lc.syncLedger.response,
+});
 export const disconnectXero = staffRoute({
   name: 'disconnectXero', method: 'POST', path: '/settings/xero/disconnection', access: 'contracts.manage',
   response: lc.disconnectLedger.response,
@@ -430,6 +434,11 @@ export const raiseOrganisationContractInvoice = staffRoute({
 export const sendOrganisationInvoice = staffRoute({
   name: 'sendOrganisationInvoice', method: 'POST', path: '/organisations/:organisationId/invoices/:invoiceId/send', access: 'contracts.manage',
   params: organisation.extend({ invoiceId: z.uuid() }), response: bc.sendContractInvoice.response,
+});
+/** A credit note against an invoice sent from Xero, allocated to it there (an amendment that reduces it). */
+export const creditOrganisationInvoice = staffRoute({
+  name: 'creditOrganisationInvoice', method: 'POST', path: '/organisations/:organisationId/invoices/:invoiceId/credits', access: 'contracts.manage',
+  params: organisation.extend({ invoiceId: z.uuid() }), body: bc.creditContractInvoice.body, response: bc.creditContractInvoice.response,
 });
 /** The organisation's invoices, drafts in the ledger included. */
 export const listOrganisationInvoices = staffRoute({
@@ -755,7 +764,7 @@ export const STAFF_ROUTES: readonly StaffRoute[] = [
   listSupportQueue, readSupportTicketForStaff, replyToSupportTicketAsStaff, updateSupportTicketAsStaff,
   listEnterpriseEnquiries, updateEnterpriseEnquiry,
   startStaffSignIn, completeStaffSignIn, readStaffSelf, endStaffSession, findOrganisation, listOrganisations, readOrganisation, sendOrganisationInvoice, listOrganisationInvoices,
-  readXeroConnection, startXeroConnection, completeXeroConnection, disconnectXero,
+  readXeroConnection, startXeroConnection, completeXeroConnection, disconnectXero, checkXeroPayments, creditOrganisationInvoice,
   requestAccess, listOpenAccess, getAccess, approveAccess, startAccess, endAccess, cancelAccess,
   sessionAuditEvents, sessionManifest, sessionEngagementCost, sessionBillingStatus, sessionTenantTables, sessionTenantRows,
   runOrganisationRetention, runOrganisationBigQueryMeasurement,

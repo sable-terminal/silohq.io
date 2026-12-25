@@ -222,6 +222,23 @@ describe('the staff console in a browser (ENG-745)', { skip }, () => {
     const sent = [...xero.invoices.values()][0]!;
     assert.deepEqual([sent.Status, sent.Reference, sent.Contact.EmailAddress, xero.emailed.length], ['AUTHORISED', 'PO-77812', 'accounts@acme.example', 1]);
 
+    // Part of it paid in Xero: checked from Settings › Xero, it shows as part-paid; a credit note then reduces what is due.
+    xero.pay(sent.InvoiceID, 500);
+    await page.getByRole('link', { name: 'Xero' }).click();
+    await page.getByRole('button', { name: 'Check for payments now' }).click();
+    await page.getByText('1 checked: 0 newly paid, 1 changed.').waitFor();
+    await page.getByRole('link', { name: 'Organisations' }).click();
+    await page.getByRole('link', { name: acme.name }).click();
+    await invoiceRow.getByText('Part paid', { exact: true }).waitFor();
+    await invoiceRow.getByRole('button', { name: 'Credit' }).click();
+    const credit = page.getByRole('dialog', { name: 'Credit INV-0001' });
+    await credit.getByLabel('Amount (£, before VAT)').fill('100');
+    await credit.getByLabel('Why').fill('One seat fewer from 1 February');
+    await credit.getByRole('button', { name: 'Raise the credit note' }).click();
+    await page.getByText('Credited £120 against INV-0001, VAT included.').waitFor();
+    await shot(page, 'staff-invoice-part-paid');
+    assert.equal([...xero.creditNotes.values()][0]!.LineItems[0].Description, 'One seat fewer from 1 February');
+
     await page.getByRole('link', { name: 'Xero' }).click();
     await page.getByRole('heading', { name: 'Connected' }).waitFor();
 

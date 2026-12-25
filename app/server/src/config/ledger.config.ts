@@ -17,6 +17,11 @@
 import { z } from 'zod';
 import { parseSection, read, readSecret, zPositiveInt, type Env } from './env.config.ts';
 
+/** The header the ledger's webhooks carry their signature in (base64 HMAC-SHA256 of the body under LEDGER_WEBHOOK_KEY). */
+export const LEDGER_SIGNATURE_HEADER = 'x-xero-signature';
+/** The most a ledger webhook may be. */
+export const MAX_LEDGER_EVENT_BYTES = 256 * 1024;
+
 /** What Silo asks the ledger for: invoices and their contacts, kept connected (refresh tokens). */
 export const LEDGER_SCOPES = ['openid', 'offline_access', 'accounting.transactions', 'accounting.contacts'] as const;
 

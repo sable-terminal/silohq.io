@@ -26,6 +26,8 @@ export interface StaffRoutes {
   listOrganisationInvoices: typeof S.listOrganisationInvoices;
   raiseOrganisationContractInvoice: typeof S.raiseOrganisationContractInvoice;
   sendOrganisationInvoice: typeof S.sendOrganisationInvoice;
+  checkXeroPayments: typeof S.checkXeroPayments;
+  creditOrganisationInvoice: typeof S.creditOrganisationInvoice;
 }
 
 export type StaffRouteName = keyof StaffRoutes;
@@ -54,6 +56,8 @@ export const STAFF_ROUTE_TABLE: { readonly [N in StaffRouteName]: { readonly met
   listOrganisationInvoices: { method: 'GET', path: '/staff/v1/organisations/:organisationId/invoices' },
   raiseOrganisationContractInvoice: { method: 'POST', path: '/staff/v1/organisations/:organisationId/contracts/:contractId/invoices' },
   sendOrganisationInvoice: { method: 'POST', path: '/staff/v1/organisations/:organisationId/invoices/:invoiceId/send' },
+  checkXeroPayments: { method: 'POST', path: '/staff/v1/settings/xero/checks' },
+  creditOrganisationInvoice: { method: 'POST', path: '/staff/v1/organisations/:organisationId/invoices/:invoiceId/credits' },
 };
 
 /** The staff capabilities each route needs, any one of them: what the console disables, and says, when it is missing. */
@@ -74,4 +78,6 @@ export const STAFF_ROUTE_NEEDS: { readonly [N in StaffRouteName]?: readonly stri
   listOrganisationInvoices: ['contracts.quote', 'contracts.manage', 'operations.view'],
   raiseOrganisationContractInvoice: ['contracts.manage'],
   sendOrganisationInvoice: ['contracts.manage'],
+  checkXeroPayments: ['contracts.manage'],
+  creditOrganisationInvoice: ['contracts.manage'],
 };

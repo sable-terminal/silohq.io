@@ -59,3 +59,25 @@ export const disconnectLedger = defineContract({
   context: 'none', idempotency: 'none',
   response: z.object({ disconnected: z.boolean() }),
 });
+
+// ----------------------------------------------------------------------------- knowing an invoice is paid (ENG-714, part 3)
+
+/**
+ * The ledger's webhook, forwarded by the gateway as received: billing checks its signature over those bytes with
+ * LEDGER_WEBHOOK_KEY, and reads back the invoices it names. A bad signature is refused (401), as the ledger's check
+ * that Silo receives its webhooks expects; a good one is acknowledged at once, the reading done after.
+ */
+export const receiveLedgerEvent = defineContract({
+  service: 'billing', name: 'receiveLedgerEvent', method: 'POST', path: '/v1/ledger-events', callers: ['gateway'],
+  context: 'none', idempotency: 'none',
+  body: z.strictObject({ payload: z.string().min(2).max(256 * 1024), signature: z.string().min(1).max(2048) }),
+  response: z.object({ outcome: z.enum(['applied', 'ignored']) }),
+  maxBodyBytes: 3 * 256 * 1024,
+});
+
+/** Reads back now every ledger invoice sent and not yet settled, as the poll does: what changed, and what is paid. */
+export const syncLedger = defineContract({
+  service: 'billing', name: 'syncLedger', method: 'POST', path: '/v1/ledger/sync', callers: STAFF,
+  context: 'none', idempotency: 'none',
+  response: z.object({ checked: z.int(), changed: z.int(), paid: z.int() }),
+});

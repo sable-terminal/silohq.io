@@ -177,6 +177,10 @@ export function createOperations(deps: AdminPortalDeps, breakGlass: BreakGlass) 
       services.call(lc.startLedgerConnection, {}, { request: { operatorId: operatorId(ctx) }, correlationId: ctx.correlationId }),
     completeXeroConnection: (ctx: StaffContext, input: In<typeof s.completeXeroConnection>) =>
       services.call(lc.completeLedgerConnection, { body: input.body }, { request: { operatorId: operatorId(ctx) }, correlationId: ctx.correlationId }),
+    checkXeroPayments: (ctx: StaffContext) =>
+      services.call(lc.syncLedger, {}, { request: { operatorId: operatorId(ctx) }, correlationId: ctx.correlationId }),
+    creditInvoice: (ctx: StaffContext, input: In<typeof s.creditOrganisationInvoice>) =>
+      services.call(bc.creditContractInvoice, { params: { invoiceId: input.params.invoiceId }, body: input.body }, onOrganisation(ctx, input.params.organisationId)),
     disconnectXero: (ctx: StaffContext) =>
       services.call(lc.disconnectLedger, {}, { request: { operatorId: operatorId(ctx) }, correlationId: ctx.correlationId }),
     listOpenComputeQuoteRequests: (ctx: StaffContext) =>

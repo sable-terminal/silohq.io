@@ -42,10 +42,17 @@ year; downgrades and fewer seats at renewal. *Recommended:* the customer never l
 Silo is never owed a refund. (b) Every change at once, both ways, with credit for downgrades.
 - Until then: (a).
 
-**D-48 Connecting Xero (Tommy's to do).** Register Silo's app at developer.xero.com under Silo Technologies' Xero login
-(a web app, its redirect the staff console's Settings › Xero), then connect it from the console. It asks for
-`accounting.transactions`, `accounting.contacts` and `offline_access`.
-- Until then: everything runs against a stand-in of Xero's API.
+**D-48 Connecting Xero (Tommy's to do).** Register Silo's app at developer.xero.com under Silo Technologies' Xero login,
+then connect it from the console. It asks for `accounting.transactions`, `accounting.contacts` and `offline_access`.
+- **The app:** a web app whose redirect URI is the staff host's `/settings/xero/callback/`. Its client ID and secret
+  become `LEDGER_CLIENT_ID` and `LEDGER_CLIENT_SECRET`.
+- **Its webhook:** the cell's `/api/v1/hooks/ledger`, for invoices. The key Xero gives becomes `LEDGER_WEBHOOK_KEY`.
+  Without it the 15-minute poll alone notices payments.
+- **The sales account and VAT:** each line is coded to account 200 with tax type OUTPUT2 (UK VAT at 20%). If Silo
+  Technologies' chart differs, set `LEDGER_SALES_ACCOUNT_CODE` and `LEDGER_TAX_TYPE`.
+- **Built and tested (ENG-714):** connecting, drafting and sending invoices, part-payments, credit notes, and lifting
+  past-due, against a stand-in of Xero's API. Until the app is registered, contract invoices go through Stripe or are
+  recorded by hand.
 
 **D-49 The customer's link for a contract deployment.** (a) A one-time link for the customer's first Admin, valid 14
 days, which can be issued again; opening it they name the organisation and set up their sign-in (password with MFA, or

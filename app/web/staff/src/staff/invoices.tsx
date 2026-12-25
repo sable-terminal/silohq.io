@@ -13,7 +13,7 @@ import { ErrorMessage } from '../../../src/components/states.component.tsx';
 import { DataTable } from '../../../src/components/table.component.tsx';
 import { useToast } from '../../../src/components/toast.component.tsx';
 import styles from '../../../src/views/settings/settings.view.module.css';
-import { useStaffMutation, type StaffOut } from './data.ts';
+import { useBlocked, useStaffMutation, type StaffOut } from './data.ts';
 import { pounds } from './labels.ts';
 import own from './contracts.module.css';
 
@@ -92,18 +92,51 @@ export function RaiseInvoice({ organisationId, contract, onClose }: { organisati
   );
 }
 
+/** A credit note against an invoice sent from Xero: an amount before VAT, and why. */
+function CreditInvoice({ organisationId, invoice, onClose }: { organisationId: string; invoice: Invoice; onClose: () => void }) {
+  const say = useToast();
+  const credit = useStaffMutation('creditOrganisationInvoice');
+  const [amount, setAmount] = useState('');
+  const [reason, setReason] = useState('');
+  const [requestKey] = useState(() => crypto.randomUUID());
+  const valid = /^\d{1,12}(\.\d{1,2})?$/.test(amount.trim()) && Number(amount) > 0 && reason.trim() !== '';
+  return (
+    <Dialog open onClose={onClose} title={`Credit ${invoice.ledgerNumber ?? 'the invoice'}`} busy={credit.pending}
+      description="A credit note is raised in Xero and allocated to this invoice: what is due falls by the amount, with its VAT. Use it when an amendment reduces an invoice already sent.">
+      <form className={styles.form} onSubmit={async (e) => {
+        e.preventDefault();
+        const r = await credit.run({ params: { organisationId, invoiceId: invoice.id }, body: { amount: amount.trim(), reason: reason.trim(), requestKey } });
+        if (r.ok) {
+          say(`Credited ${pounds(r.data.amountCredited)} against ${r.data.ledgerNumber ?? 'the invoice'}, VAT included.`);
+          onClose();
+        }
+      }}>
+        <TextField label="Amount (£, before VAT)" inputMode="decimal" required value={amount} onChange={(e) => setAmount(e.target.value)} />
+        <TextField label="Why" required value={reason} maxLength={200} onChange={(e) => setReason(e.target.value)} hint="Shown on the credit note, such as the amendment that reduced it." />
+        {credit.error !== undefined ? <ErrorMessage error={credit.error} /> : null}
+        <FormActions>
+          <Button onClick={onClose}>Cancel</Button>
+          <Button type="submit" variant="primary" pending={credit.pending} blocked={credit.blocked} disabled={!valid}>Raise the credit note</Button>
+        </FormActions>
+      </form>
+    </Dialog>
+  );
+}
+
 /** The organisation's invoices, a draft in Xero sent from here. */
 export function Invoices({ organisationId, invoices }: { organisationId: string; invoices: readonly Invoice[] }) {
   const say = useToast();
   const send = useStaffMutation('sendOrganisationInvoice');
+  const creditBlocked = useBlocked('creditOrganisationInvoice');
+  const [crediting, setCrediting] = useState<Invoice | undefined>(undefined);
   return (
     <>
       {send.error !== undefined ? <ErrorMessage error={send.error} /> : null}
       <DataTable<Invoice> label="Invoices" rows={invoices} rowKey={(i) => i.id} columns={[
-        { id: 'number', header: 'Invoice', primary: true, cell: (i) => <span className={styles.mono}>{i.ledgerNumber ?? (i.manual ? 'Recorded by hand' : 'Stripe')}</span> },
+        { id: 'number', header: 'Invoice', primary: true, cell: (i) => <span className={own.figure}>{i.ledgerNumber ?? (i.manual ? 'Recorded by hand' : 'Stripe')}</span> },
         { id: 'period', header: 'For', cell: (i) => i.periodCovered },
-        { id: 'amount', header: 'Amount', align: 'end', cell: (i) => <span className={styles.mono}>{pounds(i.amount)}</span> },
-        { id: 'paid', header: 'Paid', align: 'end', cell: (i) => (Number(i.amountPaid) === 0 ? '—' : <span className={styles.mono}>{pounds(i.amountPaid)}</span>) },
+        { id: 'amount', header: 'Amount', align: 'end', cell: (i) => <span className={own.figure}>{pounds(i.amount)}</span> },
+        { id: 'paid', header: 'Paid', align: 'end', cell: (i) => (Number(i.amountPaid) === 0 ? '—' : <span className={own.figure}>{pounds(i.amountPaid)}</span>) },
         { id: 'due', header: 'Due', cell: (i) => i.dueDate },
         { id: 'po', header: 'Purchase order', cell: (i) => i.purchaseOrder ?? '—' },
         { id: 'state', header: 'State', cell: (i) => {
@@ -114,8 +147,10 @@ export function Invoices({ organisationId, invoices }: { organisationId: string;
           ? <Button size="sm" variant="primary" pending={send.pending} blocked={send.blocked}
             onClick={() => void send.run({ params: { organisationId, invoiceId: i.id } })
               .then((r) => r.ok && say(`${r.data.ledgerNumber ?? 'The invoice'} sent: Xero has emailed it to the customer.`))}>Send</Button>
-          : null) },
+          : i.ledgerInvoiceId !== null && (i.status === 'open' || i.status === 'overdue' || i.status === 'paid')
+            ? <Button size="sm" blocked={creditBlocked} onClick={() => setCrediting(i)}>Credit</Button> : null) },
       ]} />
+      {crediting !== undefined ? <CreditInvoice organisationId={organisationId} invoice={crediting} onClose={() => setCrediting(undefined)} /> : null}
     </>
   );
 }

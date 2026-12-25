@@ -226,6 +226,32 @@ the customer gateway.
     customer; sending (approved and emailed once); the next invoice reusing the contact; only staff;
   - in a browser: raise and send.
 
+**As built, payments (ENG-714, part 3):**
+
+- **The webhook:** Xero's webhook comes to the gateway at `/api/v1/hooks/ledger`, which forwards the raw body and its
+  `x-xero-signature` to billing, as Stripe's does.
+  - Billing checks the base64 HMAC-SHA256 against `LEDGER_WEBHOOK_KEY`. A bad signature is refused with 401, as Xero's
+    intent-to-receive check expects.
+  - A good one is acknowledged at once, and the invoices it names (this Xero organisation's only) are read back
+    afterwards.
+  - Registering the webhook URL and key in Silo's Xero app is part of D-48.
+- **The poll:** every `LEDGER_POLL_SECONDS` (15 minutes), every Xero invoice sent and not yet settled is read back.
+  Staff can also run it from Settings › Xero with Check for payments now.
+- **Reading back:**
+  - paid and credited amounts are kept (`amount_paid`, `amount_credited`), and a part-payment shows as Part paid;
+  - paid in full, the invoice becomes `paid`, `invoice_paid` is recorded, and a past-due status is lifted once nothing
+    else is overdue;
+  - voided in Xero, it becomes `void`.
+- **Credit notes:** staff raise one against a sent invoice from the console (an amount before VAT, and why). It is
+  raised and allocated in Xero, `invoice_credited` is recorded, and the invoice is read back. An amendment that reduces
+  an invoice already sent is credited this way; nothing raises one automatically.
+- **Tested:**
+  - against the Xero stand-in: a part-payment read back by Check for payments now, and a second check changing nothing;
+    the rest arriving by a signed webhook and read back at once, with a forged signature refused and another
+    organisation's events ignored; a credit note with its VAT, refused on a draft; and paying the rest of an overdue
+    invoice lifting past-due;
+  - in a browser: part-paid, then credited.
+
 ### 2.4 A purchase order becomes an invoice (BL4)
 
 1. **Upload:** staff upload the customer's PO (PDF or image) against a contract in the console. It is kept as a
@@ -279,8 +305,12 @@ deployment record:
 
 - **D-46:** the allowances in 2.1, or his own figures.
 - **D-47:** plan changes: upgrades at once and pro rata, downgrades at renewal.
-- **D-48:** registering Silo's Xero app (developer.xero.com, under Silo Technologies' Xero login), then connecting it
-  from the console. Until then everything runs against the stand-in.
+- **D-48:** registering Silo's Xero app (developer.xero.com, under Silo Technologies' Xero login):
+  - its redirect URI, the staff host's `/settings/xero/callback/`;
+  - its webhook, the cell's `/api/v1/hooks/ledger`, with the key it gives as `LEDGER_WEBHOOK_KEY`;
+  - then connecting it from the console.
+
+  Until then everything runs against the stand-in.
 - **D-49:** the customer's link, as in 2.5.
 - **D-50:** the staff identity provider the console signs in through (for example Google Workspace for silohq.io, with
   a security key), so he can sign in for real.
