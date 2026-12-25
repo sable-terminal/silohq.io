@@ -308,9 +308,32 @@ everyone as one client.
 **Proved by** `tests/services/ingress.test.ts`: one front port routing by server name; the Go agent
 binary enrols and holds its tunnel through the passthrough; an ingress decrypting the agent's
 hostname is refused and named; two clients are counted apart by the gateway while a client's own
-`X-Forwarded-For` is ignored; the live WebSocket upgrades through it. A customer's actual ingress
-(F5, HAProxy, NGINX, a cloud load balancer) still needs its own check at installation: an agent
-enrols, a person signs in, and Home's live updates arrive.
+`X-Forwarded-For` is ignored; the live WebSocket upgrades through it.
+
+**Starting configurations, tested on the real software:** `app/server/ingress/haproxy.cfg`
+(HAProxy 3.2) and `app/server/ingress/nginx.conf` (NGINX 1.29). Each does all of the above on one
+port: SNI passthrough for the agent's hostname; TLS ended for the web hostname and re-encrypted to
+the gateway, with its certificate checked; the client's address appended to `X-Forwarded-For`;
+WebSocket upgrades; any other server name closed. NGINX needs two internal hops for this (a
+stream server reads the name and hands each connection on with a PROXY header), and its own 1 MB
+body limit is raised so the gateway's `HTTP_MAX_BODY_BYTES` is the one that answers. Replace the
+example hostnames, upstream addresses and certificate paths listed at the top of each file.
+`tests/services/ingressProxies.test.ts` (ENG-571) runs each file as it stands in Docker, in front
+of a test cell, with only the upstream addresses changed. It checks four things:
+
+- **Routing by server name.** The agent's hostname answers with the agent endpoint's own certificate,
+  so it was not decrypted. The web hostname answers with the ingress's public certificate, never the
+  gateway's. Any other name is closed.
+- **The agent.** The Go agent enrols and holds its tunnel through the proxy.
+- **Per-client counting.** Two clients, each a container with its own address, are counted apart by
+  the gateway's per-address limit, and a client's own `X-Forwarded-For` is ignored.
+- **Sign-in and live updates.** A person signs in, and the live WebSocket upgrades.
+
+An F5 (or a cloud load balancer) is not tested here. The same two routes apply: a
+TCP virtual server that routes by SNI, passing the agent's hostname through and sending the web
+hostname to an HTTPS profile that re-encrypts and inserts `X-Forwarded-For`. Whatever the
+customer's ingress, check it at installation: an agent enrols, a person signs in, and Home's live
+updates arrive.
 
 ## 11. Owned outside the code
 
