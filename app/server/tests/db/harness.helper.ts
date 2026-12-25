@@ -159,6 +159,18 @@ async function carryOver(names: [string, string], cause: string): Promise<CarryR
   return report;
 }
 
+/**
+ * Values the schema no longer allows, mapped to the value that replaced them, for kept data carried over: a column's old
+ * value is written as its new one. Each entry names the change that made it; anything else unallowed still stops the carry.
+ */
+const CARRY_VALUES: Record<string, Record<string, Record<string, string>>> = {
+  // ENG-744: self-serve plans are paid yearly only, and the self-serve seat tier is self_serve.
+  'billing.subscriptions': { term: { monthly: 'annual' } },
+  'iam.signups': { term: { monthly: 'annual' } },
+  'billing.seats': { plan_tier: { business: 'self_serve' } },
+  'billing.seat_allocations': { plan_tier: { business: 'self_serve' } },
+};
+
 /** Every row of every table (a partitioned table through its parent) copied into the columns of the same name. */
 async function copyRows(from: string, to: string): Promise<CarryReport> {
   // Every value read as Postgres writes it, and given back as that text: nothing parsed, nothing shifted (dates, times,
@@ -189,6 +201,12 @@ async function copyRows(from: string, to: string): Promise<CarryReport> {
       const overriding = shared.some((c) => c.identity === 'a') ? ' overriding system value' : '';
       const { rows } = await source.query(`select ${list} from "${t.schema}"."${t.name}"`);
       if (rows.length === 0) continue;
+      for (const [column, replaced] of Object.entries(CARRY_VALUES[key] ?? {})) {
+        for (const row of rows as Record<string, unknown>[]) {
+          const now = replaced[String(row[column])];
+          if (now !== undefined) row[column] = now;
+        }
+      }
       try {
         for (let at = 0; at < rows.length; at += 200) {
           const values: unknown[] = [];
