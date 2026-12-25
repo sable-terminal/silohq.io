@@ -1,63 +1,19 @@
 // WebAuthn as an MFA factor and changing a password while signed in (spec 55.3, 55.4), end
-// to end through the gateway, with a software authenticator: a P-256 key pair, the
-// authenticator data and the 'none' attestation built as a security key would build them.
-// The verification itself is @simplewebauthn/server's.
+// to end through the gateway, with a software authenticator (softKey.helper.ts): a P-256 key
+// pair, the authenticator data and the 'none' attestation built as a security key would
+// build them. The verification itself is @simplewebauthn/server's.
 
 import assert from 'node:assert/strict';
-import { createHash, generateKeyPairSync, randomBytes, sign, type KeyObject } from 'node:crypto';
+import { generateKeyPairSync } from 'node:crypto';
 import { after, before, describe, test } from 'node:test';
-import { isoCBOR } from '@simplewebauthn/server/helpers';
 import { issueToken } from '../../src/utils/token.util.ts';
 import { inTx, uuidv7 } from '../db/harness.helper.ts';
+import { SoftKey } from './softKey.helper.ts';
 import { browser, call, ORIGIN, PASSWORD, startCell, type Browser, type Cell } from './sso.helper.ts';
 
 let cell: Cell;
 const RP_ID = new URL(ORIGIN).hostname;
 const b64 = (data: Uint8Array | string): string => Buffer.from(data).toString('base64url');
-const sha256 = (data: Uint8Array | string): Buffer => createHash('sha256').update(data).digest();
-
-/** A security key: one credential, a counter it moves on with each assertion. */
-class SoftKey {
-  readonly id = randomBytes(32);
-  readonly keys = generateKeyPairSync('ec', { namedCurve: 'P-256' });
-  counter = 0;
-
-  private coseKey(): Uint8Array {
-    const jwk = this.keys.publicKey.export({ format: 'jwk' }) as { x: string; y: string };
-    return isoCBOR.encode(new Map<number, number | Uint8Array>([
-      [1, 2], [3, -7], [-1, 1], [-2, new Uint8Array(Buffer.from(jwk.x, 'base64url'))], [-3, new Uint8Array(Buffer.from(jwk.y, 'base64url'))],
-    ]));
-  }
-
-  private authData(flags: number, attested?: Uint8Array): Buffer {
-    const count = Buffer.alloc(4);
-    count.writeUInt32BE(this.counter);
-    return Buffer.concat([sha256(RP_ID), Buffer.from([flags]), count, ...(attested ? [attested] : [])]);
-  }
-
-  register(options: { challenge: string }, origin = ORIGIN) {
-    const length = Buffer.alloc(2);
-    length.writeUInt16BE(this.id.length);
-    const attested = Buffer.concat([Buffer.alloc(16), length, this.id, Buffer.from(this.coseKey())]);
-    const clientData = JSON.stringify({ type: 'webauthn.create', challenge: options.challenge, origin, crossOrigin: false });
-    const attestation = isoCBOR.encode(new Map<string, unknown>([['fmt', 'none'], ['attStmt', new Map()], ['authData', new Uint8Array(this.authData(0x41, attested))]]) as never);
-    return {
-      id: b64(this.id), rawId: b64(this.id), type: 'public-key',
-      response: { clientDataJSON: b64(clientData), attestationObject: b64(attestation), transports: ['usb'] }, clientExtensionResults: {},
-    };
-  }
-
-  assert(options: { challenge: string }, overrides: { origin?: string; signer?: KeyObject; counter?: number } = {}) {
-    this.counter = overrides.counter ?? this.counter + 1;
-    const authData = this.authData(0x01);
-    const clientData = JSON.stringify({ type: 'webauthn.get', challenge: options.challenge, origin: overrides.origin ?? ORIGIN, crossOrigin: false });
-    const signature = sign('sha256', Buffer.concat([authData, sha256(clientData)]), overrides.signer ?? this.keys.privateKey);
-    return {
-      id: b64(this.id), rawId: b64(this.id), type: 'public-key',
-      response: { clientDataJSON: b64(clientData), authenticatorData: b64(authData), signature: b64(signature) }, clientExtensionResults: {},
-    };
-  }
-}
 
 /** A member who accepted an invitation by password: a signed-in browser. */
 async function member(email: string): Promise<Browser> {
@@ -88,7 +44,7 @@ after(async () => {
 });
 
 describe('a security key as an MFA factor', () => {
-  const key = new SoftKey();
+  const key = new SoftKey(ORIGIN);
   const email = 'key.holder@acme.example';
 
   test('registered with the library\'s ceremony: confirmed at once, MFA satisfied', async () => {
@@ -162,7 +118,7 @@ describe('a security key as an MFA factor', () => {
     assert.equal((await call(cell.gateway, who, 'POST', '/session/mfa/webauthn/verify', { response: key.assert(options) })).status, 200);
     const started = await call(cell.gateway, who, 'POST', '/mfa/webauthn');
     assert.deepEqual(started.body.options.excludeCredentials.map((c: { id: string }) => c.id), [b64(key.id)]);
-    const second = new SoftKey();
+    const second = new SoftKey(ORIGIN);
     assert.equal((await call(cell.gateway, who, 'POST', '/mfa/webauthn/confirm', { response: second.register(started.body.options) })).status, 200);
     const dup = (await call(cell.gateway, who, 'POST', '/mfa/webauthn')).body.options;
     const twice = await call(cell.gateway, who, 'POST', '/mfa/webauthn/confirm', { response: second.register(dup) });

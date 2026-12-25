@@ -1,8 +1,9 @@
 # Billing and contract deployments (technical design)
 
 **Status:** asked for by Tommy on 25 December 2026; built in stages BL1 to BL5 under epic ENG-743, each logged in Jira
-before work started. All five were built on 25 December 2026, each with an as-built note under its section. What
-remains is Tommy's: D-46 to D-50 in section 4.
+before work started. All five were built on 25 December 2026, each with an as-built note under its section. Tommy
+answered D-46 to D-50 the same day, all as recommended (section 4). What remains is his to do: register Silo's Xero
+app (D-48) and set Google Workspace up for staff sign-in (D-50), each step in section 4.
 Launch is 11 January 2027.
 
 ## The brief (Tommy, 25 December 2026)
@@ -47,7 +48,7 @@ portal (his choice of the recommendation).
   - **Price:** per user a month, paid yearly through Stripe: £1,200, £2,400 and £4,200 a user a year, plus VAT.
   - **Seats:** 1 to 499; 500 and above is a contract.
   - **Discounts:** no seat ladder and no other discount; the price is the list price.
-- **What each includes** (proposed, D-46): per user a month, unless said otherwise. The figures carry D301's unit costs
+- **What each includes** (D-46, agreed by Tommy on 25 December 2026): per user a month, unless said otherwise. The figures carry D301's unit costs
   forward, so the margins it set still hold.
 
   | | Starter | Professional | Business |
@@ -149,7 +150,29 @@ the customer gateway.
   - in a browser, with a stand-in identity provider and the real billing service: sales signs in, moves an enquiry
     on, then quotes and drafts a contract below the floor; finance signs in, approves its margin and activates it, and
     the organisation is on Enterprise.
-- **Not yet (D-50):** signing in for real needs Silo's staff identity provider.
+- **Staff sign-in with Google Workspace (D-50 a, ENG-750, 25 December 2026):** Google's ID tokens say nothing of how
+  the person signed in and carry no groups, so the portal does both itself:
+  - **The security key, checked by the portal** (`ADMIN_PORTAL_KEY_CHECK=portal`): after Google, one of the person's
+    own security keys must answer (WebAuthn, bound to the staff host) before any session exists. A first key, or one
+    replacing a lost key, needs a one-time code another member of staff with `staff.manage` issues on the console's
+    Staff page: four groups of five letters and digits, shown once, valid 72 hours, a new one revoking the last.
+    Nobody issues their own or removes their own keys; each person adds a spare and removes a key while another
+    remains, under Security keys.
+  - **Groups from Google's directory** (`ADMIN_PORTAL_GROUPS_FROM=directory`): read at sign-in from the Cloud Identity
+    Groups API for the person's verified email, as the cell's own service account with a token from the metadata server
+    (no key file), and mapped to capabilities as before. Staff roles stay managed in Google (spec 13.4).
+  - **The domain:** `hd` must be silohq.io and the email verified (`ADMIN_PORTAL_DEVICE_CLAIMS`).
+  - **Someone new** signs in once and is shown their identity at Google, which a colleague adds on Staff.
+  - **The first member of staff** is added, with their code, by `node src/scripts/staffKeys.script.ts first`.
+  - **Not on the sovereign cell**, whose staff provider stays off US clouds: it refuses to start with the directory.
+  - **Tested:** the admin portal against a stand-in provider without `amr` or groups, a stand-in directory over two
+    pages and a stand-in metadata server, with a software key: an unknown person told their identity; the domain and a
+    verified email required; a first key enrolled with a code, used once; the key opening the session with the
+    directory's groups; a step used once, a stranger's key and a counter that did not move refused; a spare added, the
+    last key kept; codes issued by a colleague, never for oneself, a new code revoking the last; a lost key's removal;
+    a directory refusing the cell saying what it needs. In a browser with Chrome's virtual security key: the unknown
+    person's identity to copy, the first key registered with the script's code, a colleague's code issued and shown
+    once, the spare asked for, and signing in again with the key.
 
 ### 2.3 Contract invoices through Xero (BL3, ENG-714)
 
@@ -379,18 +402,58 @@ deployment record:
 | BL4 (ENG-746) | PO upload to invoice: read, check, draft, send, track | a PO uploaded is read, checked against its contract, drafted in Xero, sent from the console and tracked to paid |
 | BL5 (ENG-747) | Contract deployments and the customer's link | a shared-cloud deployment issues a link that makes the customer's first Admin; a dedicated one is walked through its checklist to its link |
 
-## 4. Needed from Tommy
+## 4. Decisions, 25 December 2026
 
-- **D-46:** the allowances in 2.1, or his own figures.
-- **D-47:** plan changes: upgrades at once and pro rata, downgrades at renewal.
-- **D-48:** registering Silo's Xero app (developer.xero.com, under Silo Technologies' Xero login):
-  - its redirect URI, the staff host's `/settings/xero/callback/`;
-  - its webhook, the cell's `/api/v1/hooks/ledger`, with the key it gives as `LEDGER_WEBHOOK_KEY`;
-  - then connecting it from the console.
+Tommy: "agree with all your recommendations" (`decisionsNeeded.md`, D-46 to D-50).
+- **D-46, what each plan includes:** the allowances in 2.1, as proposed. As built.
+- **D-47, changing plan or seats mid-year: (a).** Upgrades and added seats at once, pro rata for the rest of the year;
+  downgrades and fewer seats at renewal. As built.
+- **D-48, connecting Xero:** the defaults confirmed, account 200 and tax type OUTPUT2. Registering the app is his to do,
+  below.
+- **D-49, the customer's link: (a),** a one-time link for the first Admin, valid 14 days. As built.
+- **D-50, the staff identity provider: (a), Google Workspace for silohq.io** (its mail is on Google), with security
+  keys. Built the same day (ENG-750), as 2.2 says.
+- **A PO is reviewed before its invoice is made:** kept as built, since a misread amount would otherwise go straight to
+  a customer.
 
-  Until then everything runs against the stand-in.
-- **D-49:** the customer's link, as in 2.5.
-- **D-50:** the staff identity provider the console signs in through (for example Google Workspace for silohq.io, with
-  a security key), so he can sign in for real.
+### What Tommy does
 
-The work goes ahead on the recommendations meanwhile, each kept as configuration so a changed answer is a small change.
+**Register Silo's Xero app (D-48)**, at developer.xero.com under Silo Technologies' Xero login:
+- a web app whose redirect URI is the staff host's `/settings/xero/callback/`; its client ID and secret become
+  `LEDGER_CLIENT_ID` and `LEDGER_CLIENT_SECRET`;
+- its webhook, the cell's `/api/v1/hooks/ledger`, for invoices; the key Xero gives becomes `LEDGER_WEBHOOK_KEY`;
+- if Silo Technologies' chart of accounts differs, `LEDGER_SALES_ACCOUNT_CODE` and `LEDGER_TAX_TYPE`;
+- then connect it from the console's Xero page.
+
+**Set Google Workspace up for staff sign-in (D-50):**
+1. **The OAuth client.** In the cell's Google Cloud project, APIs and Services: the consent screen *Internal* (silohq.io
+   only); then a client ID of type *Web application* whose authorised redirect URI is the staff host's `/sso/callback`.
+   Set `ADMIN_PORTAL_IDP_ISSUER=https://accounts.google.com`, `ADMIN_PORTAL_IDP_CLIENT_ID`, and the secret as
+   `ADMIN_PORTAL_IDP_CLIENT_SECRET`, generated straight into Secret Manager.
+2. **The directory.** Enable the Cloud Identity API in the same project. In the Google Workspace Admin console, Account
+   › Admin roles › *Groups Reader* › Admins: assign the cell's service account.
+3. **The groups.** Make a group for each kind of staff work, and map them in `ADMIN_PORTAL_GROUP_CAPABILITIES`. For
+   example:
+
+   | Group | Capabilities |
+   |---|---|
+   | staff-admins@silohq.io | staff.manage, staff.review |
+   | finance@silohq.io | contracts.manage, payments.record |
+   | sales@silohq.io | contracts.quote |
+   | support@silohq.io | support.tickets, access.request |
+   | approvers@silohq.io | access.approve |
+   | operations@silohq.io | operations.view, operations.run |
+
+4. **Security keys at Google.** Security › Authentication › 2-Step Verification: enforced for staff, with *Only
+   security key* allowed.
+5. **The portal's settings:** `ADMIN_PORTAL_KEY_CHECK=portal`, `ADMIN_PORTAL_GROUPS_FROM=directory` and
+   `ADMIN_PORTAL_DEVICE_CLAIMS={"hd":"silohq.io","email_verified":true}`.
+6. **The first sign-in.**
+   - Sign in at the staff host. The portal refuses you and shows your identity at Google.
+   - In the admin portal's pod, run `node src/scripts/staffKeys.script.ts first <that identity> "Tommy Rowe" <bpss|sc|dv> uk`.
+     It prints your enrolment code.
+   - Sign in again, enter the code and register your key. Then add a spare under Security keys.
+7. **Everyone else.** Chris and Nick each sign in once and send you the identity they are shown. Add them on Staff, then
+   issue each their enrolment code.
+
+The work went ahead on the recommendations, each kept as configuration, so a changed answer is a small change.

@@ -5,14 +5,26 @@
 //
 // - The staff identity provider is one OIDC issuer, client and secret per deployment. An
 //   operator is the row of platform.operators whose idp_subject is the token's sub.
-// - Strong authentication is the provider's to perform and ours to require: the ID token's
-//   amr must name every method in ADMIN_PORTAL_IDP_REQUIRED_AMR (default hwk, a hardware
-//   key), and every claim in ADMIN_PORTAL_DEVICE_CLAIMS must hold its value (the managed,
-//   UK device the sovereign cell requires, spec 13.3; the sovereign build refuses to start
-//   without one).
-// - What a member of staff may do comes from the provider's groups claim, mapped to staff
-//   capabilities (ADMIN_PORTAL_GROUP_CAPABILITIES, JSON {group: [capability]}); staff
-//   roles are managed, reviewed and removed in the provider (spec 13.4).
+// - Strong authentication, by ADMIN_PORTAL_KEY_CHECK:
+//   - provider (the default): the provider performs it and we require it: the ID token's amr
+//     must name every method in ADMIN_PORTAL_IDP_REQUIRED_AMR (default hwk, a hardware key);
+//   - portal (D-50, ENG-750): the portal asks for a security key it holds itself (WebAuthn,
+//     bound to the staff origin), for a provider whose tokens say nothing of how the person
+//     signed in, as Google Workspace's do not. ADMIN_PORTAL_IDP_REQUIRED_AMR is then empty
+//     unless given. A first key is enrolled with a one-time code another member of staff
+//     issues (ADMIN_PORTAL_KEY_ENROLMENT_HOURS, default 72).
+//   Every claim in ADMIN_PORTAL_DEVICE_CLAIMS must hold its value: the managed, UK device the
+//   sovereign cell requires (spec 13.3; the sovereign build refuses to start without one), or
+//   a Google Workspace domain ({"hd": "silohq.io", "email_verified": true}).
+// - What a member of staff may do comes from their groups, mapped to staff capabilities
+//   (ADMIN_PORTAL_GROUP_CAPABILITIES, JSON {group: [capability]}); staff roles are managed,
+//   reviewed and removed in the provider (spec 13.4). By ADMIN_PORTAL_GROUPS_FROM:
+//   - claim (the default): the token's groups claim (ADMIN_PORTAL_IDP_GROUPS_CLAIM);
+//   - directory (D-50): the provider's directory, read at sign-in for the token's verified
+//     email: Google's Cloud Identity Groups API (ADMIN_PORTAL_DIRECTORY_URL), as the cell's
+//     own service account from the metadata server (ADMIN_PORTAL_DIRECTORY_METADATA_HOST),
+//     so no key is kept. Groups are named by their email. Not on the sovereign cell, whose
+//     staff provider stays off US clouds.
 // - Staff sessions: 15 minutes idle, 8 hours at most, this build's choice (the spec names
 //   break-glass sessions' 4 hours, not the console's).
 // - Rate limits per client address and per staff session, as the gateway's, smaller.
@@ -97,7 +109,12 @@ const schema = z.object({
   idpClientId: z.string().min(1).max(256).optional(),
   idpClientSecret: z.string().min(1).max(4096).optional(),
   idpRedirectUri: z.url().optional(),
-  requiredAmr: zList.default(['hwk']),
+  keyCheck: z.enum(['provider', 'portal']).default('provider'),
+  requiredAmr: zList.optional(),
+  keyEnrolmentHours: zPositiveInt(24 * 14).default(72),
+  groupsFrom: z.enum(['claim', 'directory']).default('claim'),
+  directoryUrl: origin.default('https://cloudidentity.googleapis.com'),
+  directoryMetadataHost: z.string().regex(/^[A-Za-z0-9.-]+(:\d{1,5})?$/).default('metadata.google.internal'),
   groupsClaim: z.string().regex(/^[A-Za-z_][A-Za-z0-9_:.-]{0,63}$/).default('groups'),
   groupCapabilities: json(capabilities).default({}),
   deviceClaims: json(deviceClaims).default({}),
@@ -125,7 +142,14 @@ export interface AdminPortalConfig {
     clientId: string | undefined;
     clientSecret: string | undefined;
     redirectUri: string | undefined;
+    /** Who checks the security key: the provider, asserted in amr, or the portal itself (D-50). */
+    keyCheck: 'provider' | 'portal';
     requiredAmr: string[];
+    /** How long a key enrolment code may be used for. */
+    keyEnrolmentHours: number;
+    /** Where a member of staff's groups come from: the token's claim, or the provider's directory (D-50). */
+    groupsFrom: 'claim' | 'directory';
+    directory: { url: string; metadataHost: string };
     groupsClaim: string;
     groupCapabilities: Record<string, StaffCapability[]>;
     deviceClaims: Record<string, string | boolean>;
@@ -150,7 +174,12 @@ export function loadAdminPortalConfig(env: Env, problems: string[]): AdminPortal
     idpClientId: read(env, 'ADMIN_PORTAL_IDP_CLIENT_ID'),
     idpClientSecret: readSecret(env, 'ADMIN_PORTAL_IDP_CLIENT_SECRET', problems),
     idpRedirectUri: read(env, 'ADMIN_PORTAL_IDP_REDIRECT_URI'),
+    keyCheck: read(env, 'ADMIN_PORTAL_KEY_CHECK'),
     requiredAmr: read(env, 'ADMIN_PORTAL_IDP_REQUIRED_AMR'),
+    keyEnrolmentHours: read(env, 'ADMIN_PORTAL_KEY_ENROLMENT_HOURS'),
+    groupsFrom: read(env, 'ADMIN_PORTAL_GROUPS_FROM'),
+    directoryUrl: read(env, 'ADMIN_PORTAL_DIRECTORY_URL'),
+    directoryMetadataHost: read(env, 'ADMIN_PORTAL_DIRECTORY_METADATA_HOST'),
     groupsClaim: read(env, 'ADMIN_PORTAL_IDP_GROUPS_CLAIM'),
     groupCapabilities: readJson(env, 'ADMIN_PORTAL_GROUP_CAPABILITIES', problems),
     deviceClaims: readJson(env, 'ADMIN_PORTAL_DEVICE_CLAIMS', problems),
@@ -165,7 +194,9 @@ export function loadAdminPortalConfig(env: Env, problems: string[]): AdminPortal
     publicHost: 'ADMIN_PORTAL_PUBLIC_HOST', publicPort: 'ADMIN_PORTAL_PUBLIC_PORT', publicOrigin: 'ADMIN_PORTAL_PUBLIC_ORIGIN',
     webRoot: 'ADMIN_PORTAL_WEB_ROOT', tlsCertFile: 'ADMIN_PORTAL_TLS_CERT_FILE', tlsKeyFile: 'ADMIN_PORTAL_TLS_KEY_FILE', idpIssuer: 'ADMIN_PORTAL_IDP_ISSUER',
     idpClientId: 'ADMIN_PORTAL_IDP_CLIENT_ID', idpClientSecret: 'ADMIN_PORTAL_IDP_CLIENT_SECRET',
-    idpRedirectUri: 'ADMIN_PORTAL_IDP_REDIRECT_URI', requiredAmr: 'ADMIN_PORTAL_IDP_REQUIRED_AMR',
+    idpRedirectUri: 'ADMIN_PORTAL_IDP_REDIRECT_URI', requiredAmr: 'ADMIN_PORTAL_IDP_REQUIRED_AMR', keyCheck: 'ADMIN_PORTAL_KEY_CHECK',
+    keyEnrolmentHours: 'ADMIN_PORTAL_KEY_ENROLMENT_HOURS', groupsFrom: 'ADMIN_PORTAL_GROUPS_FROM', directoryUrl: 'ADMIN_PORTAL_DIRECTORY_URL',
+    directoryMetadataHost: 'ADMIN_PORTAL_DIRECTORY_METADATA_HOST',
     groupsClaim: 'ADMIN_PORTAL_IDP_GROUPS_CLAIM', groupCapabilities: 'ADMIN_PORTAL_GROUP_CAPABILITIES',
     deviceClaims: 'ADMIN_PORTAL_DEVICE_CLAIMS', allowInsecureIdp: 'ADMIN_PORTAL_IDP_ALLOW_INSECURE',
     sessionIdleMinutes: 'ADMIN_PORTAL_SESSION_IDLE_MINUTES', sessionAbsoluteMinutes: 'ADMIN_PORTAL_SESSION_ABSOLUTE_MINUTES',
@@ -190,7 +221,12 @@ export function loadAdminPortalConfig(env: Env, problems: string[]): AdminPortal
       clientId: parsed.idpClientId,
       clientSecret: parsed.idpClientSecret,
       redirectUri: parsed.idpRedirectUri ?? (parsed.publicOrigin === undefined ? undefined : `${parsed.publicOrigin}/sso/callback`),
-      requiredAmr: parsed.requiredAmr,
+      keyCheck: parsed.keyCheck,
+      // The portal's own key replaces the provider's claim, unless one is still asked for.
+      requiredAmr: parsed.requiredAmr ?? (parsed.keyCheck === 'provider' ? ['hwk'] : []),
+      keyEnrolmentHours: parsed.keyEnrolmentHours,
+      groupsFrom: parsed.groupsFrom,
+      directory: { url: parsed.directoryUrl, metadataHost: parsed.directoryMetadataHost },
       groupsClaim: parsed.groupsClaim,
       groupCapabilities: parsed.groupCapabilities,
       deviceClaims: parsed.deviceClaims,

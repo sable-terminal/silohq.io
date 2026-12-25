@@ -489,6 +489,48 @@ grant update (display_name, clearance, uk_resident, sovereign_access_listed, sta
               last_reviewed_by, removed_at, updated_at, version)
   on platform.operators to silo_app;
 
+-- platform.operator_keys: the security keys a member of staff signs in to the admin portal with where the
+-- portal checks the key itself (ADMIN_PORTAL_KEY_CHECK=portal, D-50, ENG-750), as for a staff provider whose
+-- tokens do not say how the person signed in. A WebAuthn credential's public key and counter, never a secret.
+-- Removed when lost (staff.manage) or by its owner while another remains.
+create table platform.operator_keys (
+  id             uuid primary key,
+  operator_id    uuid not null references platform.operators (id),
+  credential_id  bytea not null unique check (octet_length(credential_id) between 16 and 1023),
+  public_key     bytea not null,
+  sign_count     bigint not null default 0 check (sign_count >= 0),
+  transports     text[] not null default '{}',
+  name           text not null check (length(name) between 1 and 80),
+  created_at     timestamptz not null default now(),
+  last_used_at   timestamptz
+);
+comment on table platform.operator_keys is 'Security keys staff sign in to the admin portal with, where the portal checks them; public keys only.';
+create index operator_keys_operator on platform.operator_keys (operator_id, created_at);
+grant select, insert, delete on platform.operator_keys to silo_app;
+grant update (sign_count, last_used_at) on platform.operator_keys to silo_app;
+
+-- platform.operator_key_enrolments: a one-time code to enrol a security key, issued to a member of staff by
+-- another who holds staff.manage, or by the admin portal's script for the first member of staff (issued_by
+-- null). Its hash alone is kept. A new code revokes the last; one is used once, before it expires.
+create table platform.operator_key_enrolments (
+  id           uuid primary key,
+  operator_id  uuid not null references platform.operators (id),
+  code_hash    bytea not null unique check (octet_length(code_hash) = 32),
+  issued_by    uuid references platform.operators (id),
+  issued_at    timestamptz not null default now(),
+  expires_at   timestamptz not null,
+  used_at      timestamptz,
+  revoked_at   timestamptz,
+  check (expires_at > issued_at),
+  check (issued_by is null or issued_by <> operator_id),
+  check (used_at is null or revoked_at is null)
+);
+comment on table platform.operator_key_enrolments is 'One-time codes for enrolling a staff security key; the code''s hash only.';
+create index operator_key_enrolments_operator on platform.operator_key_enrolments (operator_id, issued_at desc);
+create unique index operator_key_enrolments_live on platform.operator_key_enrolments (operator_id) where used_at is null and revoked_at is null;
+grant select, insert on platform.operator_key_enrolments to silo_app;
+grant update (used_at, revoked_at) on platform.operator_key_enrolments to silo_app;
+
 -- ============================================================================
 -- Identity: organisations, users, sessions, roles, scopes, SSO
 -- ============================================================================

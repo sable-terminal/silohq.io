@@ -9,7 +9,7 @@ import type { Deployments } from '../../services/admin-portal/deployments.servic
 import type { StaffContext } from '../../services/admin-portal/deps.service.ts';
 import type { Operations } from '../../services/admin-portal/operations.service.ts';
 import type { Operators } from '../../services/admin-portal/operators.service.ts';
-import type { StaffAuth } from '../../services/admin-portal/staffAuth.service.ts';
+import type { SignedIn, StaffAuth } from '../../services/admin-portal/staffAuth.service.ts';
 import type { SovereignTerms } from '../../services/admin-portal/sovereignTerms.service.ts';
 import type { SupportTickets } from '../../services/admin-portal/supportTickets.service.ts';
 import type { StaffHandler, StaffRequestContext } from './staff.controller.ts';
@@ -18,10 +18,10 @@ type Handlers = Record<(typeof s.STAFF_ROUTES)[number]['name'], StaffHandler>;
 
 const signedIn = (ctx: StaffRequestContext): StaffContext => ({ staff: ctx.staff!, correlationId: ctx.correlationId });
 
-const selfOf = (ctx: StaffContext) => ({
+const selfOf = (ctx: StaffContext, keysChecked: boolean) => ({
   operatorId: ctx.staff.operator.id, displayName: ctx.staff.operator.displayName, clearance: ctx.staff.operator.clearance,
   sovereignAccessListed: ctx.staff.operator.sovereignAccessListed, capabilities: [...ctx.staff.capabilities],
-  expiresAt: ctx.staff.absoluteExpiresAt,
+  expiresAt: ctx.staff.absoluteExpiresAt, keysChecked,
 });
 
 export function staffHandlers(d: {
@@ -31,16 +31,28 @@ export function staffHandlers(d: {
   const { auth, operators, breakGlass: bg, operations: ops, sovereignTerms: terms, supportTickets: tickets, enquiries, deployments } = d;
   const handle = (work: (input: { params: any; query: any; body: any }, ctx: StaffContext) => Promise<unknown>): StaffHandler =>
     (input, ctx) => work(input, signedIn(ctx));
+  const keysChecked = auth.keyCheck === 'portal';
+  const established = (signed: SignedIn, correlationId: string) => ({
+    established: { token: signed.token, absoluteExpiresAt: signed.staff.absoluteExpiresAt },
+    body: selfOf({ staff: signed.staff, correlationId }, keysChecked),
+  });
   return {
     startStaffSignIn: () => auth.start(),
     completeStaffSignIn: async (input, ctx) => {
-      const signed = await auth.complete(input.body, ctx.correlationId);
-      return {
-        established: { token: signed.token, absoluteExpiresAt: signed.staff.absoluteExpiresAt },
-        body: selfOf({ staff: signed.staff, correlationId: ctx.correlationId }),
-      };
+      const outcome = await auth.complete(input.body, ctx.correlationId);
+      // Where the portal checks the key, no session yet: the step its key finishes.
+      if (outcome.kind === 'key_step') return { established: undefined, body: { keyStep: outcome.step } };
+      return established(outcome.signed, ctx.correlationId);
     },
-    readStaffSelf: handle(async (_input, ctx) => selfOf(ctx)),
+    startStaffKeyCheck: (input) => auth.keyOptions(input.body),
+    completeStaffKeyCheck: async (input, ctx) => established(await auth.finishKey(input.body, ctx.correlationId), ctx.correlationId),
+    listStaffKeys: handle((_input, ctx) => auth.keys.list(ctx)),
+    startStaffKeyAddition: handle((_input, ctx) => auth.keys.startAdding(ctx)),
+    addStaffKey: handle((input, ctx) => auth.keys.add(ctx, input.body)),
+    removeStaffKey: handle((input, ctx) => auth.keys.remove(ctx, input.params.keyId)),
+    issueOperatorKeyEnrolment: handle((input, ctx) => auth.keys.issueEnrolment(ctx, input.params.operatorId)),
+    removeOperatorKeys: handle((input, ctx) => auth.keys.removeAllFor(ctx, input.params.operatorId)),
+    readStaffSelf: handle(async (_input, ctx) => selfOf(ctx, keysChecked)),
     listSupportQueue: handle((input, ctx) => tickets.queue(ctx, input.query.limit)),
     readSupportTicketForStaff: handle((input, ctx) => tickets.readForStaff(ctx, input.params.reference)),
     replyToSupportTicketAsStaff: handle((input, ctx) => tickets.replyAsStaff(ctx, input.params.reference, input.body)),
@@ -119,7 +131,11 @@ export function staffHandlers(d: {
     addOrganisationPrivateLink: handle((input, ctx) => ops.addPrivateLink(ctx, input)),
     removeOrganisationPrivateLink: handle((input, ctx) => ops.removePrivateLink(ctx, input)),
 
-    listOperators: handle((input) => operators.list(input.query)),
+    listOperators: handle(async (input) => {
+      const { operators: listed } = await operators.list(input.query);
+      const counts = await auth.keys.keyCounts(listed.map((o) => o.id));
+      return { operators: listed.map((o) => ({ ...o, securityKeys: counts.get(o.id) ?? 0 })) };
+    }),
     addOperator: handle((input, ctx) => operators.add(ctx, input.body)),
     changeOperator: handle((input, ctx) => operators.change(ctx, input.params.operatorId, input.body)),
     reviewOperator: handle((input, ctx) => operators.review(ctx, input.params.operatorId)),

@@ -4,15 +4,21 @@
 // - One OIDC issuer, client and secret per deployment. openid-client does discovery, the
 //   PKCE code exchange and the ID token's checks (signature by the provider's published
 //   keys, issuer, audience, nonce, expiry), through the cell's egress, as customer SSO does.
-// - Strong authentication is the provider's to perform and ours to require: the token's amr
-//   names every method in ADMIN_PORTAL_IDP_REQUIRED_AMR (default hwk, a hardware key), and
-//   every ADMIN_PORTAL_DEVICE_CLAIMS claim holds its value (the sovereign cell's managed UK
-//   device, 13.3).
+// - Strong authentication: with ADMIN_PORTAL_KEY_CHECK=provider, the provider's to perform and
+//   ours to require: the token's amr names every method in ADMIN_PORTAL_IDP_REQUIRED_AMR
+//   (default hwk, a hardware key). With portal (D-50, ENG-750), ours to perform: the answer
+//   opens a step that only one of the member of staff's own security keys finishes
+//   (staffKeys.service). Either way every ADMIN_PORTAL_DEVICE_CLAIMS claim holds its value
+//   (the sovereign cell's managed UK device, 13.3; a Google Workspace domain).
 // - The member of staff is the row of platform.operators whose idp_subject is the token's
 //   sub, active. In the sovereign cell they must be on the sovereign access list.
-// - What they may do comes from the groups claim, mapped to capabilities at sign-in. Roles
-//   are managed, reviewed and removed in the provider (13.4); a suspension or removal here
-//   ends every session at its next request.
+// - What they may do comes from their groups, mapped to capabilities at sign-in: the token's
+//   groups claim, or (ADMIN_PORTAL_GROUPS_FROM=directory, D-50) the provider's directory read
+//   for the token's verified email, Google's groups compared in lower case. Roles are managed,
+//   reviewed and removed in the provider (13.4); a suspension or removal here ends every
+//   session at its next request.
+// - Someone the directory of operators does not know is told their identity at the provider,
+//   so a colleague who holds staff.manage can add them by it.
 // - A staff session is a random token in an HttpOnly cookie; redis-session holds its hash,
 //   sliding over the idle window and never past the absolute one.
 
@@ -26,14 +32,15 @@ import { operatorRepo } from '../../repos/platform/index.repo.ts';
 import { base64url, constantTimeEqual, hmacSha256, randomBytes, sha256 } from '../../utils/crypto.util.ts';
 import { AppError, isAppError } from '../../utils/errors.util.ts';
 import { nowOf, type AdminPortalDeps, type Staff } from './deps.service.ts';
+import { createStaffKeys, type KeyStep } from './staffKeys.service.ts';
 
 const hex = (b: Buffer): string => b.toString('hex');
 const DISCOVERY_TTL_MS = 10 * 60_000;
 
 const expired = (): AppError =>
   new AppError('unauthenticated', 'this sign-in has expired or was already used; start again', { code: 'staff.sign_in_invalid' });
-const refused = (reason: string): AppError =>
-  new AppError('unauthenticated', 'the staff identity provider\'s answer does not let you in', { code: 'staff.sign_in_refused', details: { reason } });
+const refused = (reason: string, more: Record<string, string> = {}): AppError =>
+  new AppError('unauthenticated', 'the staff identity provider\'s answer does not let you in', { code: 'staff.sign_in_refused', details: { reason, ...more } });
 export const sessionRequired = (): AppError =>
   new AppError('unauthenticated', 'sign in to the admin portal', { code: 'staff.session_required' });
 
@@ -53,6 +60,9 @@ export function capabilitiesOf(groupsClaim: unknown, map: Record<string, readonl
 }
 
 export interface SignedIn { token: string; staff: Staff }
+
+/** A sign-in's outcome: a staff session, or (ADMIN_PORTAL_KEY_CHECK=portal) the step a security key finishes. */
+export type SignInOutcome = { kind: 'signed_in'; signed: SignedIn } | { kind: 'key_step'; step: KeyStep };
 
 export function createStaffAuth(deps: AdminPortalDeps) {
   const { config } = deps;
@@ -92,8 +102,8 @@ export function createStaffAuth(deps: AdminPortalDeps) {
   };
 
   /** The operator a verified identity names, if they may sign in to this cell's portal now. */
-  const admissible = (operator: Operator | undefined): Operator => {
-    if (operator === undefined) throw refused('unknown_operator');
+  const admissible = (operator: Operator | undefined, subject?: string): Operator => {
+    if (operator === undefined) throw refused('unknown_operator', subject === undefined || subject === '' ? {} : { subject });
     if (operator.status !== 'active') throw refused(`operator_${operator.status}`);
     if (deps.cell.sovereign && !(operator.sovereignAccessListed && operator.ukResident)) throw refused('not_on_sovereign_access_list');
     return operator;
@@ -103,7 +113,37 @@ export function createStaffAuth(deps: AdminPortalDeps) {
     operator, capabilities: new Set(record.capabilities as StaffCapability[]), sessionKey, absoluteExpiresAt: record.absoluteExpiresAt,
   });
 
+  /** A staff session for an operator the provider (and, where the portal checks it, their key) has let in. */
+  const establish = async (operator: Operator, capabilities: StaffCapability[], correlationId: string): Promise<SignedIn> => {
+    const now = nowOf(deps);
+    const absoluteExpiresAt = new Date(now.getTime() + config.session.absoluteMinutes * 60_000).toISOString();
+    const token = base64url(randomBytes(32));
+    const sessionKey = tokenKeyOf(token);
+    const record = { operatorId: operator.id, capabilities, issuedAt: now.toISOString(), absoluteExpiresAt };
+    await deps.sessions.put(staffSessionKeys, staffSessionKeys.key({ tokenHash: sessionKey }), record,
+      { ttlSeconds: Math.min(config.session.idleMinutes, config.session.absoluteMinutes) * 60 });
+    deps.logger.info('staff signed in', { event: 'staff.signed_in', resourceType: 'operator', resourceId: operator.id, count: capabilities.length, correlationId });
+    return { token, staff: staffOf(operator, record, sessionKey) };
+  };
+
+  const operatorNow = async (operatorId: string): Promise<Operator> => {
+    try {
+      return admissible(await inTransaction(deps.databases.pool('control'), {}, (db) => operatorRepo.findById(db, operatorId), { readOnly: true }));
+    } catch (error) {
+      throw isAppError(error) && error.code === 'staff.sign_in_refused' ? expired() : error;
+    }
+  };
+
+  const keys = createStaffKeys(deps, { operator: operatorNow, establish });
+
+  /** The groups map, keyed in lower case where Google's directory names the groups. */
+  const groupMap = idp.groupsFrom === 'directory'
+    ? Object.fromEntries(Object.entries(idp.groupCapabilities).map(([group, caps]) => [group.toLowerCase(), caps]))
+    : idp.groupCapabilities;
+
   return {
+    keyCheck: idp.keyCheck,
+
     async start(): Promise<{ redirectUrl: string; binding: string; expiresAt: string }> {
       issuer();
       const state = base64url(randomBytes(32));
@@ -112,13 +152,14 @@ export function createStaffAuth(deps: AdminPortalDeps) {
       await deps.data.put(staffFlowKeys, staffFlowKeys.key({ stateHash: hex(sha256(Buffer.from(state, 'utf8'))) }),
         { bindingHash: hex(sha256(Buffer.from(binding, 'utf8'))), nonce }, { ttlSeconds: config.session.flowSeconds });
       const url = oidc.buildAuthorizationUrl(await configuration(), {
-        redirect_uri: idp.redirectUri!, scope: 'openid profile', state, nonce,
+        // The directory is read for the person's verified email.
+        redirect_uri: idp.redirectUri!, scope: idp.groupsFrom === 'directory' ? 'openid profile email' : 'openid profile', state, nonce,
         code_challenge: challengeOf(verifierOf(binding, state)), code_challenge_method: 'S256',
       });
       return { redirectUrl: url.href, binding, expiresAt: new Date(nowOf(deps).getTime() + config.session.flowSeconds * 1000).toISOString() };
     },
 
-    async complete(input: { callbackQuery: string; binding: string }, correlationId: string): Promise<SignedIn> {
+    async complete(input: { callbackQuery: string; binding: string }, correlationId: string): Promise<SignInOutcome> {
       const query = new URLSearchParams(input.callbackQuery.startsWith('?') ? input.callbackQuery.slice(1) : input.callbackQuery);
       const state = query.get('state');
       if (state === null || !/^[A-Za-z0-9_-]{43}$/.test(state)) throw expired();
@@ -150,19 +191,24 @@ export function createStaffAuth(deps: AdminPortalDeps) {
       }
       const subject = typeof claims['sub'] === 'string' ? claims['sub'] : '';
       const operator = admissible(await inTransaction(deps.databases.pool('control'), {}, (db) => operatorRepo.findByIdpSubject(db, subject),
-        { readOnly: true }));
+        { readOnly: true }), subject);
 
-      const now = nowOf(deps);
-      const capabilities = capabilitiesOf(claims[idp.groupsClaim], idp.groupCapabilities);
-      const absoluteExpiresAt = new Date(now.getTime() + config.session.absoluteMinutes * 60_000).toISOString();
-      const token = base64url(randomBytes(32));
-      const sessionKey = tokenKeyOf(token);
-      const record = { operatorId: operator.id, capabilities, issuedAt: now.toISOString(), absoluteExpiresAt };
-      await deps.sessions.put(staffSessionKeys, staffSessionKeys.key({ tokenHash: sessionKey }), record,
-        { ttlSeconds: Math.min(config.session.idleMinutes, config.session.absoluteMinutes) * 60 });
-      deps.logger.info('staff signed in', { event: 'staff.signed_in', resourceType: 'operator', resourceId: operator.id, count: capabilities.length, correlationId });
-      return { token, staff: staffOf(operator, record, sessionKey) };
+      let groups: unknown = claims[idp.groupsClaim];
+      if (idp.groupsFrom === 'directory') {
+        const email = typeof claims['email'] === 'string' ? claims['email'] : undefined;
+        if (email === undefined || claims['email_verified'] !== true) throw refused('email_unverified');
+        if (deps.directory === undefined) throw new AppError('configuration', 'the staff directory is not configured', { code: 'staff.idp_unconfigured' });
+        groups = await deps.directory.groupsOf(email);
+      }
+      const capabilities = capabilitiesOf(groups, groupMap);
+      if (idp.keyCheck === 'portal') return { kind: 'key_step', step: await keys.begin(operator, capabilities) };
+      return { kind: 'signed_in', signed: await establish(operator, capabilities, correlationId) };
     },
+
+    /** The security key step (ADMIN_PORTAL_KEY_CHECK=portal): its ceremony, and its answer, which signs the person in. */
+    keyOptions: (input: { token: string; enrolmentCode?: string | undefined }) => keys.options(input),
+    finishKey: (input: { token: string; response: Record<string, unknown>; name?: string | undefined }, correlationId: string) => keys.finish(input, correlationId),
+    keys,
 
     /** The member of staff a session token names, now; slides the idle window. */
     async resolve(token: string | undefined): Promise<Staff> {

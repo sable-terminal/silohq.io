@@ -11,6 +11,8 @@ export * from './maintenance.repo.ts';
 export * from './modelCall.repo.ts';
 export * from './operator.repo.ts';
 export * from './operatorAccessSession.repo.ts';
+export * from './operatorKey.repo.ts';
+export * from './operatorKeyEnrolment.repo.ts';
 export * from './orgExport.repo.ts';
 export * from './orgExportItem.repo.ts';
 export * from './outbox.repo.ts';

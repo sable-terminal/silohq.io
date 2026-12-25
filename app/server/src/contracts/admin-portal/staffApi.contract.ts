@@ -116,6 +116,8 @@ export const staffSelfView = z.object({
   sovereignAccessListed: z.boolean(),
   capabilities: z.array(z.enum(STAFF_CAPABILITIES)),
   expiresAt: timestamp,
+  /** Whether the portal checks staff security keys itself (ADMIN_PORTAL_KEY_CHECK=portal, D-50): then they are kept here. */
+  keysChecked: z.boolean(),
 });
 
 export const staffOperatorView = operatorSchema.omit({ version: true });
@@ -135,10 +137,60 @@ export const startStaffSignIn = staffRoute({
   response: z.object({ redirectUrl: z.url(), binding: z.string(), expiresAt: timestamp }), status: 201,
 });
 
+/** Where the portal checks the security key itself (D-50): the step a key finishes, instead of a session. */
+export const staffKeyStepView = z.object({
+  keyStep: z.object({
+    token: z.string().regex(/^[A-Za-z0-9_-]{43}$/),
+    /** No key yet: the person enters the enrolment code a colleague gave them, then registers one. */
+    enrol: z.boolean(),
+    expiresAt: timestamp,
+  }),
+});
+
 export const completeStaffSignIn = staffRoute({
   name: 'completeStaffSignIn', method: 'POST', path: '/sso/complete', access: PUBLIC,
   body: z.strictObject({ callbackQuery: z.string().min(1).max(8_192), binding: z.string().regex(/^[A-Za-z0-9_-]{43}$/) }),
+  response: z.union([staffSelfView, staffKeyStepView]), status: 201, session: 'establishes',
+});
+
+const keyStepToken = z.string().regex(/^[A-Za-z0-9_-]{43}$/);
+/** A WebAuthn answer as the browser gives it; @simplewebauthn/server checks its shape and every value. */
+const keyResponse = z.record(z.string(), z.unknown());
+const keyName = z.string().trim().min(1).max(80);
+const keyOptions = z.object({ challenge: z.string() }).catchall(z.unknown());
+
+export const startStaffKeyCheck = staffRoute({
+  name: 'startStaffKeyCheck', method: 'POST', path: '/sso/key/options', access: PUBLIC,
+  body: z.strictObject({ token: keyStepToken, enrolmentCode: z.string().trim().min(20).max(40).optional() }),
+  response: z.object({ ceremony: z.enum(['assert', 'register']), options: keyOptions }),
+});
+
+export const completeStaffKeyCheck = staffRoute({
+  name: 'completeStaffKeyCheck', method: 'POST', path: '/sso/key/complete', access: PUBLIC,
+  body: z.strictObject({ token: keyStepToken, response: keyResponse, name: keyName.optional() }),
   response: staffSelfView, status: 201, session: 'establishes',
+});
+
+export const staffKeyView = z.object({
+  id: z.uuid(), name: z.string(), transports: z.array(z.string()), createdAt: timestamp, lastUsedAt: timestamp.nullable(),
+});
+
+export const listStaffKeys = staffRoute({
+  name: 'listStaffKeys', method: 'GET', path: '/keys', access: SIGNED_IN, response: z.object({ keys: z.array(staffKeyView) }),
+});
+
+export const startStaffKeyAddition = staffRoute({
+  name: 'startStaffKeyAddition', method: 'POST', path: '/keys/options', access: SIGNED_IN, response: z.object({ options: keyOptions }),
+});
+
+export const addStaffKey = staffRoute({
+  name: 'addStaffKey', method: 'POST', path: '/keys', access: SIGNED_IN,
+  body: z.strictObject({ response: keyResponse, name: keyName }), response: staffKeyView, status: 201,
+});
+
+export const removeStaffKey = staffRoute({
+  name: 'removeStaffKey', method: 'DELETE', path: '/keys/:keyId', access: SIGNED_IN,
+  params: z.strictObject({ keyId: z.uuid() }), response: z.undefined(), status: 204,
 });
 
 export const readStaffSelf = staffRoute({ name: 'readStaffSelf', method: 'GET', path: '/session', access: SIGNED_IN, response: staffSelfView });
@@ -555,7 +607,19 @@ export const listOperators = staffRoute({
     reviewDue: z.stringbool().default(false),
     limit: z.coerce.number().int().min(1).max(500).default(200),
   }),
-  response: z.object({ operators: z.array(staffOperatorView) }),
+  response: z.object({ operators: z.array(staffOperatorView.extend({ securityKeys: z.int().min(0) })) }),
+});
+
+/** D-50: a one-time code for someone else to enrol a security key with, shown once. */
+export const issueOperatorKeyEnrolment = staffRoute({
+  name: 'issueOperatorKeyEnrolment', method: 'POST', path: '/operators/:operatorId/key-enrolment', access: 'staff.manage',
+  params: z.strictObject({ operatorId: z.uuid() }), response: z.object({ code: z.string(), expiresAt: timestamp }), status: 201,
+});
+
+/** D-50: every security key someone has, removed when they are lost; their live enrolment code too. */
+export const removeOperatorKeys = staffRoute({
+  name: 'removeOperatorKeys', method: 'POST', path: '/operators/:operatorId/keys/removal', access: 'staff.manage',
+  params: z.strictObject({ operatorId: z.uuid() }), response: z.object({ removed: z.int().min(0) }),
 });
 
 export const addOperator = staffRoute({
@@ -828,7 +892,8 @@ export const updateEnterpriseEnquiry = staffRoute({
 export const STAFF_ROUTES: readonly StaffRoute[] = [
   listSupportQueue, readSupportTicketForStaff, replyToSupportTicketAsStaff, updateSupportTicketAsStaff,
   listEnterpriseEnquiries, updateEnterpriseEnquiry,
-  startStaffSignIn, completeStaffSignIn, readStaffSelf, endStaffSession, findOrganisation, listOrganisations, readOrganisation, sendOrganisationInvoice, listOrganisationInvoices,
+  startStaffSignIn, completeStaffSignIn, startStaffKeyCheck, completeStaffKeyCheck, listStaffKeys, startStaffKeyAddition, addStaffKey, removeStaffKey,
+  issueOperatorKeyEnrolment, removeOperatorKeys, readStaffSelf, endStaffSession, findOrganisation, listOrganisations, readOrganisation, sendOrganisationInvoice, listOrganisationInvoices,
   readXeroConnection, startXeroConnection, completeXeroConnection, disconnectXero, checkXeroPayments, creditOrganisationInvoice,
   uploadOrganisationPurchaseOrder, listOrganisationPurchaseOrders, readOrganisationPurchaseOrder, readOrganisationPurchaseOrderFile,
   updateOrganisationPurchaseOrder, invoiceOrganisationPurchaseOrder, listContractInvoices,

@@ -19,6 +19,7 @@ import { enterpriseEnquiryController } from '../../controllers/admin-portal/ente
 import { createStaffApp } from '../../controllers/admin-portal/staff.controller.ts';
 import { staffHandlers } from '../../controllers/admin-portal/staffHandlers.controller.ts';
 import { createEgress } from '../../infra/egress.infra.ts';
+import { createStaffDirectory } from '../../infra/staffDirectory.infra.ts';
 import { route } from '../../infra/http.infra.ts';
 import { defineService, type ServiceDefinition } from '../../infra/service.infra.ts';
 import { createBreakGlass } from '../../services/admin-portal/breakGlass.service.ts';
@@ -69,6 +70,11 @@ export function createAdminPortalService(options: AdminPortalOptions = {}): Serv
         }),
         ...(options.now ? { now: options.now } : {}),
       };
+      // D-50: groups from the staff provider's directory (Google Workspace), read through the same egress as the cell's
+      // own service account.
+      if (portal.idp.groupsFrom === 'directory') {
+        shared.directory = createStaffDirectory({ url: portal.idp.directory.url, metadataHost: portal.idp.directory.metadataHost, egress: shared.egress });
+      }
       const auth = createStaffAuth(shared);
       const breakGlass = createBreakGlass(shared);
       const supportTickets = createSupportTickets(shared);

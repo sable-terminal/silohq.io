@@ -14,14 +14,19 @@ import { Icon, type IconName } from '../../../src/components/icon.component.tsx'
 import { ErrorState, Loading } from '../../../src/components/states.component.tsx';
 import { ToastProvider } from '../../../src/components/toast.component.tsx';
 import { staffCall } from './client.ts';
-import { StaffSelfContext, useStaffQuery } from './data.ts';
+import { StaffSelfContext, useStaffQuery, type StaffSelf } from './data.ts';
 import styles from './shell.module.css';
 
-const PAGES: readonly { href: string; label: string; icon: IconName; match: (path: string) => boolean }[] = [
+const PAGES: readonly { href: string; label: string; icon: IconName; match: (path: string) => boolean; shown?: (me: StaffSelf) => boolean }[] = [
   { href: '/', label: 'Organisations', icon: 'building', match: (p) => p === '/' || p.startsWith('/organisations') },
   { href: '/invoices/', label: 'Invoices', icon: 'document', match: (p) => p.startsWith('/invoices') },
   { href: '/enquiries/', label: 'Enquiries', icon: 'ticket', match: (p) => p.startsWith('/enquiries') },
   { href: '/settings/xero/', label: 'Xero', icon: 'settings', match: (p) => p.startsWith('/settings/xero') },
+  // D-50: the members of staff, for those who review or manage them; and the person's own security keys, where the
+  // portal checks them.
+  // At /people/: the portal keeps /staff/ for its API.
+  { href: '/people/', label: 'Staff', icon: 'user', match: (p) => p.startsWith('/people'), shown: (me) => me.capabilities.some((c) => c === 'staff.review' || c === 'staff.manage') },
+  { href: '/settings/keys/', label: 'Security keys', icon: 'key', match: (p) => p.startsWith('/settings/keys'), shown: (me) => me.keysChecked },
 ];
 
 /** Where sign-in brings the member of staff back to: a page of this console only. */
@@ -53,7 +58,7 @@ export function StaffShell({ children }: { children: ReactNode }) {
               <span className={styles.staffMark}>Staff</span>
             </Link>
             <ul className={styles.pages}>
-              {PAGES.map((p) => (
+              {PAGES.filter((p) => p.shown === undefined || p.shown(me)).map((p) => (
                 <li key={p.href}>
                   <Link href={p.href} className={[styles.page, p.match(path) ? styles.current : ''].filter(Boolean).join(' ')}
                     aria-current={p.match(path) ? 'page' : undefined}>

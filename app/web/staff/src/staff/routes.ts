@@ -8,6 +8,16 @@ import type { StaffInput, StaffOutput } from '../../../../server/src/contracts/a
 export interface StaffRoutes {
   startStaffSignIn: typeof S.startStaffSignIn;
   completeStaffSignIn: typeof S.completeStaffSignIn;
+  startStaffKeyCheck: typeof S.startStaffKeyCheck;
+  completeStaffKeyCheck: typeof S.completeStaffKeyCheck;
+  listStaffKeys: typeof S.listStaffKeys;
+  startStaffKeyAddition: typeof S.startStaffKeyAddition;
+  addStaffKey: typeof S.addStaffKey;
+  removeStaffKey: typeof S.removeStaffKey;
+  listOperators: typeof S.listOperators;
+  addOperator: typeof S.addOperator;
+  issueOperatorKeyEnrolment: typeof S.issueOperatorKeyEnrolment;
+  removeOperatorKeys: typeof S.removeOperatorKeys;
   readStaffSelf: typeof S.readStaffSelf;
   endStaffSession: typeof S.endStaffSession;
   listOrganisations: typeof S.listOrganisations;
@@ -50,6 +60,16 @@ export type StaffOut<N extends StaffRouteName> = StaffOutput<StaffRoutes[N]>;
 export const STAFF_ROUTE_TABLE: { readonly [N in StaffRouteName]: { readonly method: 'GET' | 'POST' | 'PATCH' | 'PUT' | 'DELETE'; readonly path: string } } = {
   startStaffSignIn: { method: 'POST', path: '/staff/v1/sso/start' },
   completeStaffSignIn: { method: 'POST', path: '/staff/v1/sso/complete' },
+  startStaffKeyCheck: { method: 'POST', path: '/staff/v1/sso/key/options' },
+  completeStaffKeyCheck: { method: 'POST', path: '/staff/v1/sso/key/complete' },
+  listStaffKeys: { method: 'GET', path: '/staff/v1/keys' },
+  startStaffKeyAddition: { method: 'POST', path: '/staff/v1/keys/options' },
+  addStaffKey: { method: 'POST', path: '/staff/v1/keys' },
+  removeStaffKey: { method: 'DELETE', path: '/staff/v1/keys/:keyId' },
+  listOperators: { method: 'GET', path: '/staff/v1/operators' },
+  addOperator: { method: 'POST', path: '/staff/v1/operators' },
+  issueOperatorKeyEnrolment: { method: 'POST', path: '/staff/v1/operators/:operatorId/key-enrolment' },
+  removeOperatorKeys: { method: 'POST', path: '/staff/v1/operators/:operatorId/keys/removal' },
   readStaffSelf: { method: 'GET', path: '/staff/v1/session' },
   endStaffSession: { method: 'DELETE', path: '/staff/v1/session' },
   listOrganisations: { method: 'GET', path: '/staff/v1/organisations' },
@@ -116,4 +136,8 @@ export const STAFF_ROUTE_NEEDS: { readonly [N in StaffRouteName]?: readonly stri
   startOrganisationDeployment: ['contracts.manage'],
   completeOrganisationDeploymentStep: ['contracts.manage'],
   issueOrganisationDeploymentLink: ['contracts.manage'],
+  listOperators: ['staff.review'],
+  addOperator: ['staff.manage'],
+  issueOperatorKeyEnrolment: ['staff.manage'],
+  removeOperatorKeys: ['staff.manage'],
 };

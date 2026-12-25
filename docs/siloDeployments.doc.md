@@ -203,6 +203,8 @@ Tommy took the recommendation on each, with two requirements of his own.
   - Tested in `tests/services/adminPortal.test.ts`.
   - The operator should set `ADMIN_PORTAL_IDP_REQUIRED_AMR` to the strong methods their provider reports. The default
     is a hardware key (`hwk`).
+    Where their provider reports none, as Google Workspace's tokens do not, `ADMIN_PORTAL_KEY_CHECK=portal` has the
+    portal check each member of staff's own security key instead (D-50, ENG-750).
 - **D-25 (ENG-710):**
   - `SILO_PRIVATE_INGRESS` (`cell.config.ts`) is for a dedicated cell only. A shared cell or an on-site install refuses
     to start with it, saying why.

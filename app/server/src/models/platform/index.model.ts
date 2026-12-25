@@ -10,6 +10,8 @@ export * from './incidentEventCopy.model.ts';
 export * from './modelCall.model.ts';
 export * from './operator.model.ts';
 export * from './operatorAccessSession.model.ts';
+export * from './operatorKey.model.ts';
+export * from './operatorKeyEnrolment.model.ts';
 export * from './orgExport.model.ts';
 export * from './orgExportItem.model.ts';
 export * from './outbox.model.ts';

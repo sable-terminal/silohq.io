@@ -136,4 +136,25 @@ describe('admin portal rules', () => {
     assert.ok(problemsOf(sovereign).some((p) => p.startsWith('ADMIN_PORTAL_DEVICE_CLAIMS')));
     assert.deepEqual(problemsOf({ ...sovereign, ADMIN_PORTAL_DEVICE_CLAIMS: JSON.stringify({ device_managed: true, device_country: 'GB' }) }), []);
   });
+
+  test('configuration (D-50): the portal\'s own key check asks the provider for no amr unless told; the sovereign portal reads no US directory', () => {
+    const base: Env = {
+      SILO_ENV: 'test', SILO_SERVICE: 'admin-portal', SILO_CELL_ID: 'uk-lon-1', SILO_CELL_KIND: 'commercial', SILO_RESIDENCY: 'uk',
+      SILO_HOSTING: 'gke', SILO_BUILD_TARGET: 'commercial', PG_CONTROL_URL: 'postgres://a@127.0.0.1:1/x', REDIS_SESSION_URL: 'redis://r:1/0',
+      REDIS_DATA_URL: 'redis://r:1/1', IDENTIFIER_HASH_KEY: Buffer.alloc(32, 1).toString('base64'),
+      ADMIN_PORTAL_PUBLIC_ORIGIN: 'https://staff.silo.test', ADMIN_PORTAL_IDP_ISSUER: 'https://accounts.google.com', ADMIN_PORTAL_IDP_CLIENT_ID: 'portal',
+      ADMIN_PORTAL_IDP_CLIENT_SECRET: 'secret',
+    };
+    assert.deepEqual(loadConfig(base).adminPortal.idp.requiredAmr, ['hwk'], 'the provider\'s check, by default');
+    const google = loadConfig({ ...base, ADMIN_PORTAL_KEY_CHECK: 'portal', ADMIN_PORTAL_GROUPS_FROM: 'directory' }).adminPortal.idp;
+    assert.deepEqual(google.requiredAmr, []);
+    assert.equal(google.keyEnrolmentHours, 72);
+    assert.deepEqual(google.directory, { url: 'https://cloudidentity.googleapis.com', metadataHost: 'metadata.google.internal' });
+    assert.deepEqual(loadConfig({ ...base, ADMIN_PORTAL_KEY_CHECK: 'portal', ADMIN_PORTAL_IDP_REQUIRED_AMR: 'mfa' }).adminPortal.idp.requiredAmr, ['mfa']);
+    const sovereign: Env = {
+      ...base, SILO_CELL_ID: 'uk-sov-1', SILO_CELL_KIND: 'sovereign', SILO_HOSTING: 'conformant_kubernetes', SILO_BUILD_TARGET: 'sovereign',
+      SILO_APPROVED_CAPABILITIES: '', ADMIN_PORTAL_DEVICE_CLAIMS: JSON.stringify({ device_managed: true }), ADMIN_PORTAL_GROUPS_FROM: 'directory',
+    };
+    assert.throws(() => loadConfig(sovereign), (error: unknown) => error instanceof ConfigError && error.problems.some((p) => p.startsWith('ADMIN_PORTAL_GROUPS_FROM')));
+  });
 });

@@ -6,6 +6,7 @@ import type { StaffCapability } from '../../contracts/admin-portal/capability.co
 import { auditEventMessage, type AuditActor } from '../../contracts/audit/auditEvent.contract.ts';
 import type { Egress } from '../../infra/egress.infra.ts';
 import type { Logger } from '../../infra/logger.infra.ts';
+import type { StaffDirectory } from '../../infra/staffDirectory.infra.ts';
 import type { Databases, Queryable } from '../../infra/postgres.infra.ts';
 import type { RedisStore } from '../../infra/redis.infra.ts';
 import type { ServiceClient } from '../../infra/serviceClient.infra.ts';
@@ -30,6 +31,8 @@ export interface AdminPortalDeps {
   data: RedisStore;
   /** The staff identity provider is reached through the cell's egress. */
   egress: Egress;
+  /** The staff provider's directory, where groups come from it (ADMIN_PORTAL_GROUPS_FROM=directory, D-50). */
+  directory?: StaffDirectory | undefined;
   now?: () => Date;
 }
 

@@ -730,6 +730,41 @@ export const staffFlowKeys = defineKeyspace({
   maxBytes: KB,
 });
 
+/**
+ * A staff sign-in between the provider's answer and the security key the portal checks itself (ADMIN_PORTAL_KEY_CHECK=
+ * portal, D-50, ENG-750), keyed by a hash of the step token the browser holds. It carries what the provider's answer
+ * settled (the operator, their capabilities) and the WebAuthn challenge once one is issued; a staff session exists only
+ * once the key answers. Used once, with a few attempts. Not in the design doc's tables.
+ */
+export const staffKeyStepKeys = defineKeyspace({
+  pattern: 'stfk:{<stepHash>}',
+  instance: 'data',
+  kind: 'value',
+  values: false,
+  schema: z.object({
+    operatorId: z.uuid(),
+    capabilities: z.array(z.string().regex(/^[a-z][a-z0-9_.]{0,63}$/)).max(64),
+    ceremony: z.enum(['assert', 'register']).optional(),
+    challenge: z.string().regex(/^[A-Za-z0-9_-]{16,128}$/).optional(),
+    /** The enrolment code a registration uses, once checked. */
+    enrolmentId: z.uuid().optional(),
+    attempts: z.int().min(0).max(10),
+  }),
+  ttlSeconds: { max: 10 * MINUTE },
+  maxBytes: 2 * KB,
+});
+
+/** A signed-in member of staff adding a security key (D-50): the registration's challenge, per staff session, used once. Not in the design doc's tables. */
+export const staffKeyChallengeKeys = defineKeyspace({
+  pattern: 'stfc:{<sessionKey>}',
+  instance: 'data',
+  kind: 'value',
+  values: false,
+  schema: z.object({ challenge: z.string().regex(/^[A-Za-z0-9_-]{16,128}$/) }),
+  ttlSeconds: { max: 10 * MINUTE },
+  maxBytes: KB,
+});
+
 /** A WebAuthn ceremony's challenge (spec 55.4), per session and ceremony, used once. Not in the design doc's tables. */
 export const webauthnChallengeKeys = defineKeyspace({
   pattern: 'wauth:{org}:<sessionId>:<ceremony>',

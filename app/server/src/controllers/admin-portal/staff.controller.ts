@@ -40,8 +40,8 @@ export interface StaffRequestContext {
   token: string | undefined;
 }
 
-/** What a route's handler returns; a sign-in also hands back the session it established. */
-export type StaffHandlerResult = unknown | { established: { token: string; absoluteExpiresAt: string }; body: unknown };
+/** What a route's handler returns; a sign-in also hands back the session it established, if it established one yet. */
+export type StaffHandlerResult = unknown | { established: { token: string; absoluteExpiresAt: string } | undefined; body: unknown };
 
 export type StaffHandler = (input: { params: any; query: any; body: any }, ctx: StaffRequestContext) => Promise<StaffHandlerResult>;
 
@@ -64,15 +64,16 @@ function respond(route: StaffRoute, handler: StaffHandler): RequestHandler {
   return async (_req, res) => {
     const locals = localsOf(res);
     const result = await handler(locals.input, { staff: locals.staff, correlationId: locals.correlationId, token: locals.token });
+    // A sign-in that needs a security key's answer first establishes nothing yet (D-50).
     const established = route.session === 'establishes'
-      ? (result as { established: { token: string; absoluteExpiresAt: string }; body: unknown }) : undefined;
+      ? (result as { established: { token: string; absoluteExpiresAt: string } | undefined; body: unknown }) : undefined;
     if (route.status === 204) {
       if (route.session === 'ends') res.append('set-cookie', clearedStaffCookie());
       res.status(204).end();
       return;
     }
     const reply = checkedReply(route.response, established === undefined ? result : established.body, locals.log, 'a staff response');
-    if (established !== undefined) res.append('set-cookie', staffCookie(established.established.token, established.established.absoluteExpiresAt));
+    if (established?.established !== undefined) res.append('set-cookie', staffCookie(established.established.token, established.established.absoluteExpiresAt));
     if (route.session === 'ends') res.append('set-cookie', clearedStaffCookie());
     res.status(route.status).json(reply);
   };

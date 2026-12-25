@@ -202,8 +202,9 @@ export function loadConfig(env: Env = process.env): Config {
     adminPortal: adminPortal ?? {
       publicHost: '0.0.0.0', publicPort: 8444, publicOrigin: undefined, webRoot: undefined, tls: undefined,
       idp: {
-        issuer: undefined, clientId: undefined, clientSecret: undefined, redirectUri: undefined, requiredAmr: ['hwk'], groupsClaim: 'groups',
-        groupCapabilities: {}, deviceClaims: {}, allowInsecure: false,
+        issuer: undefined, clientId: undefined, clientSecret: undefined, redirectUri: undefined, keyCheck: 'provider', requiredAmr: ['hwk'],
+        keyEnrolmentHours: 72, groupsFrom: 'claim', directory: { url: 'https://cloudidentity.googleapis.com', metadataHost: 'metadata.google.internal' },
+        groupsClaim: 'groups', groupCapabilities: {}, deviceClaims: {}, allowInsecure: false,
       },
       session: { idleMinutes: 15, absoluteMinutes: 480, flowSeconds: 600 },
       rateLimits: { windowSeconds: 60, perAddress: 600, perSession: 300 }, sweepSeconds: 60,
@@ -308,6 +309,9 @@ function crossChecks(c: Config, problems: string[], emulators: Env): void {
       if (c.adminPortal.publicOrigin?.startsWith('https://') === false) problems.push('ADMIN_PORTAL_PUBLIC_ORIGIN: production uses https');
       if (c.adminPortal.idp.allowInsecure) problems.push('ADMIN_PORTAL_IDP_ALLOW_INSECURE: production reaches the staff identity provider over HTTPS only');
       if (c.adminPortal.idp.issuer?.startsWith('https://') === false) problems.push('ADMIN_PORTAL_IDP_ISSUER: production uses https');
+      if (c.adminPortal.idp.groupsFrom === 'directory' && !c.adminPortal.idp.directory.url.startsWith('https://')) {
+        problems.push('ADMIN_PORTAL_DIRECTORY_URL: production uses https');
+      }
     }
     for (const [service, url] of Object.entries({ template: c.http.serviceUrlTemplate, ...c.http.serviceUrls })) {
       if (!url.startsWith('https://')) problems.push(`SERVICE_URL_${service === 'template' ? 'TEMPLATE' : service.toUpperCase()}: production uses https`);
@@ -342,6 +346,10 @@ function crossChecks(c: Config, problems: string[], emulators: Env): void {
   // which the staff identity provider asserts as claims.
   if (c.hosted.includes('admin-portal') && sovereign && Object.keys(c.adminPortal.idp.deviceClaims).length === 0) {
     problems.push('ADMIN_PORTAL_DEVICE_CLAIMS: the sovereign admin portal requires the managed-device claims (spec 13.3)');
+  }
+  // D-50: the directory is Google's, and the sovereign cell's staff provider stays off US clouds (hosting decision 6.5).
+  if (c.hosted.includes('admin-portal') && sovereign && c.adminPortal.idp.groupsFrom === 'directory') {
+    problems.push('ADMIN_PORTAL_GROUPS_FROM: the sovereign admin portal takes groups from its own provider\'s token (claim), never a US directory');
   }
   if (c.telemetry.otlpEndpoint !== undefined && !has('telemetry_export') && !isInCellEndpoint(c.telemetry.otlpEndpoint)) {
     problems.push('OTEL_EXPORTER_OTLP_ENDPOINT: telemetry may not leave this cell (spec 13.1)');
