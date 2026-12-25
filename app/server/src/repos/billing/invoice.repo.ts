@@ -31,11 +31,19 @@ export const invoiceRepo = {
     return rows[0] as Invoice | undefined;
   },
 
-  async listRecent(db: Queryable, organisationId: string, limit: number): Promise<Invoice[]> {
+  /** Newest first. Drafts (an invoice in Silo's ledger not yet sent, ENG-714) only for staff: a customer sees what was sent. */
+  async listRecent(db: Queryable, organisationId: string, limit: number, options: { drafts?: boolean } = {}): Promise<Invoice[]> {
     const { rows } = await db.query(
-      `select ${invoiceTable.select} from ${invoiceTable.sql} where organisation_id = $1 order by created_at desc limit $2`,
-      [organisationId, limit]);
+      `select ${invoiceTable.select} from ${invoiceTable.sql} where organisation_id = $1 and ($3 or status <> 'draft')
+        order by created_at desc limit $2`,
+      [organisationId, limit, options.drafts === true]);
     return rows as Invoice[];
+  },
+
+  async lockByLedgerInvoiceId(db: Queryable, ledgerInvoiceId: string): Promise<Invoice | undefined> {
+    const { rows } = await db.query(
+      `select ${invoiceTable.select} from ${invoiceTable.sql} where ledger_invoice_id = $1 for update`, [ledgerInvoiceId]);
+    return rows[0] as Invoice | undefined;
   },
 
   async lockById(db: Queryable, id: string): Promise<Invoice | undefined> {

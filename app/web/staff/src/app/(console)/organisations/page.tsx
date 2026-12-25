@@ -13,6 +13,7 @@ import { Time } from '../../../../../src/components/time.component.tsx';
 import { useParam } from '../../../../../src/hooks/params.hook.ts';
 import { humanise } from '../../../../../src/utils/format.util.ts';
 import { Contracts, NewContract } from '../../../staff/contracts.tsx';
+import { Invoices } from '../../../staff/invoices.tsx';
 import { useBlocked, useStaffQuery } from '../../../staff/data.ts';
 import { BILLING } from '../../../staff/labels.ts';
 
@@ -20,6 +21,7 @@ export default function Organisation() {
   const [id] = useParam('id');
   const organisation = useStaffQuery('readOrganisation', id === undefined ? null : { params: { organisationId: id } });
   const contracts = useStaffQuery('listOrganisationContracts', id === undefined ? null : { params: { organisationId: id }, query: { limit: 100 } });
+  const invoices = useStaffQuery('listOrganisationInvoices', id === undefined ? null : { params: { organisationId: id }, query: { limit: 100 } });
   const drafting = useBlocked('createOrganisationContract');
   const [creating, setCreating] = useState(false);
   const name = organisation.data?.name ?? 'Organisation';
@@ -50,6 +52,12 @@ export default function Organisation() {
         <QueryView query={contracts} what="Contracts" isEmpty={(d) => d.contracts.length === 0}
           empty={<EmptyState icon="document" title="No contracts yet">Draft one with New contract.</EmptyState>}>
           {(d) => <Contracts organisationId={id} contracts={d.contracts} />}
+        </QueryView>
+      </Section>
+      <Section title="Invoices" description="Raised from a signed contract, drafted in Silo's Xero and sent from here. Payments reconciled in Xero show here.">
+        <QueryView query={invoices} what="Invoices" isEmpty={(d) => d.invoices.length === 0}
+          empty={<EmptyState icon="document" title="No invoices yet">Raise one from an active contract.</EmptyState>}>
+          {(d) => <Invoices organisationId={id} invoices={d.invoices} />}
         </QueryView>
       </Section>
       {creating && organisation.data !== undefined

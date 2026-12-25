@@ -96,6 +96,8 @@ export function staffHandlers(d: {
     setOrganisationContractRenewalState: handle((input, ctx) => ops.setContractRenewalState(ctx, input)),
     readOrganisationContractUsage: handle((input, ctx) => ops.contractUsage(ctx, input)),
     raiseOrganisationContractInvoice: handle((input, ctx) => ops.raiseContractInvoice(ctx, input)),
+    sendOrganisationInvoice: handle((input, ctx) => ops.sendInvoice(ctx, input)),
+    listOrganisationInvoices: handle((input, ctx) => ops.listInvoices(ctx, input)),
     recordOrganisationManualInvoice: handle((input, ctx) => ops.recordManualInvoice(ctx, input)),
     recordOrganisationManualPayment: handle((input, ctx) => ops.recordManualPayment(ctx, input)),
     listOrganisationPrivateLinks: handle((input, ctx) => ops.listPrivateLinks(ctx, input)),

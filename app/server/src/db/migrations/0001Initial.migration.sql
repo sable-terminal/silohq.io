@@ -24257,6 +24257,10 @@ create table billing.contracts (
   margin_approved_by     uuid constraint contracts_margin_approved_by_fkey references platform.operators (id),
   margin_approved_at     timestamptz,
   stripe_customer_id     text,
+  -- The customer as a contact in Silo's ledger (ENG-714), made the first time one of its invoices is raised there.
+  ledger_contact_id      text check (ledger_contact_id is null or ledger_contact_id ~ '^[A-Za-z0-9-]{1,64}$'),
+  -- Where the ledger emails its invoices: the customer's accounts address.
+  billing_email          text check (billing_email is null or (char_length(billing_email) <= 320 and billing_email ~ '^[^\s@]+@[^\s@]+\.[^\s@]+$')),
   created_by             uuid not null constraint contracts_created_by_fkey references platform.operators (id),
   countersigned_by       uuid constraint contracts_countersigned_by_fkey references platform.operators (id),
   overage_reported_tokens bigint not null default 0 check (overage_reported_tokens >= 0),
@@ -25462,6 +25466,9 @@ create table billing.invoices (
   id                uuid primary key,
   organisation_id   uuid not null references iam.organisations (id),
   stripe_invoice_id text,
+  -- Raised in Silo's ledger (ENG-714): its id there and its number, as the customer sees it.
+  ledger_invoice_id text check (ledger_invoice_id is null or ledger_invoice_id ~ '^[A-Za-z0-9-]{1,64}$'),
+  ledger_number     text check (ledger_number is null or char_length(ledger_number) <= 50),
   manual            boolean not null default false,
   contract_id       uuid,
   -- A fixed paid pilot's fee (decision 2026-11-27).
@@ -25475,6 +25482,12 @@ create table billing.invoices (
   due_date          date not null,
   status            text not null default 'draft' check (status in ('draft', 'open', 'paid', 'overdue', 'void')),
   paid_at           timestamptz,
+  -- Paid so far, as the ledger says: part of the amount, or all of it.
+  amount_paid       numeric(14,2) not null default 0 check (amount_paid >= 0),
+  -- Credited by credit notes against it (ENG-714).
+  amount_credited   numeric(14,2) not null default 0 check (amount_credited >= 0),
+  -- Emailed to the customer from the ledger; a draft is not sent and not shown to the customer.
+  sent_at           timestamptz,
   recorded_by       uuid constraint invoices_recorded_by_fkey references platform.operators (id),
   purchase_order    text,
   created_at        timestamptz not null default now(),
@@ -25486,7 +25499,9 @@ create table billing.invoices (
     foreign key (organisation_id, pilot_id) references billing.pilots (organisation_id, id),
   check (contract_id is null or pilot_id is null),
   check (status <> 'paid' or paid_at is not null),
-  constraint invoices_manual_has_no_stripe_id check (manual = (stripe_invoice_id is null)),
+  -- Each invoice comes from one place: Stripe, Silo's ledger, or recorded by hand.
+  constraint invoices_one_source
+    check (num_nonnulls(stripe_invoice_id, ledger_invoice_id) + (case when manual then 1 else 0 end) = 1),
   constraint invoices_manual_payment_recorded check (not manual or status <> 'paid' or recorded_by is not null),
   constraint invoices_recorded_by_manual_only check (manual or recorded_by is null)
 );
@@ -25495,6 +25510,9 @@ comment on table billing.invoices is
 comment on column billing.invoices.period_covered is 'YYYY-MM, or YYYY-MM/YYYY-MM for an annual invoice.';
 comment on column billing.invoices.recorded_by is 'Staff identity that recorded a manual payment.';
 create unique index invoices_stripe_invoice on billing.invoices (stripe_invoice_id) where stripe_invoice_id is not null;
+create unique index invoices_ledger_invoice on billing.invoices (ledger_invoice_id) where ledger_invoice_id is not null;
+-- The ledger's sweep: its invoices sent and not yet settled, read back for any change a webhook missed.
+create index invoices_ledger_unsettled on billing.invoices (organisation_id, id) where ledger_invoice_id is not null and status in ('open', 'overdue');
 create index invoices_list on billing.invoices (organisation_id, created_at desc);
 create index invoices_overdue_sweep on billing.invoices (organisation_id, due_date) where status = 'open';
 create index invoices_contract on billing.invoices (organisation_id, contract_id) where contract_id is not null;
@@ -25503,7 +25521,7 @@ select platform.add_updated_at_trigger('billing.invoices');
 select platform.enable_tenant_rls('billing.invoices');
 create trigger invoices_frozen before update on billing.invoices
   for each row execute function platform.freeze_columns('id', 'organisation_id', 'manual', 'stripe_invoice_id',
-                                                         'created_at');
+                                                         'ledger_invoice_id', 'created_at');
 
 grant select, insert, update on billing.invoices to silo_app;
 grant select on billing.invoices to silo_report;

@@ -46,6 +46,8 @@ export async function startFakeXero(): Promise<FakeXero> {
   const clientSecret = randomBytes(24).toString('base64url');
   const webhookKey = randomBytes(32).toString('base64');
   const codes = new Map<string, string>();
+  /** Xero keeps a write's answer by its Idempotency-Key, and gives it again for a repeat. */
+  const answered = new Map<string, { status: number; value: unknown }>();
   const access = new Set<string>();
   const refresh = new Set<string>();
   let invoiceNumber = 0;
@@ -120,6 +122,7 @@ export async function startFakeXero(): Promise<FakeXero> {
     }
     fake.requests.push({ method: req.method ?? 'GET', path: url.pathname, body, headers: req.headers });
     const json = (status: number, value: unknown, headers: Record<string, string> = {}) => {
+      (res as unknown as { keep?: (status: number, value: unknown) => void }).keep?.(status, value);
       res.writeHead(status, { 'content-type': 'application/json', ...headers });
       res.end(value === undefined ? '' : JSON.stringify(value));
     };
@@ -172,6 +175,13 @@ export async function startFakeXero(): Promise<FakeXero> {
     }
     const api = url.pathname.replace(/^\/api\.xro\/2\.0/, '');
     let m: RegExpExecArray | null;
+    const key = req.headers['idempotency-key'];
+    if (typeof key === 'string' && req.method !== 'GET') {
+      const before = answered.get(key);
+      if (before !== undefined) return json(before.status, before.value);
+      // The first answer to this key is kept for its repeats.
+      (res as unknown as { keep: (status: number, value: unknown) => void }).keep = (status, value) => { if (status < 500) answered.set(key, { status, value }); };
+    }
 
     if (api === '/Contacts' && req.method === 'GET') {
       const where = url.searchParams.get('where') ?? '';
@@ -180,6 +190,8 @@ export async function startFakeXero(): Promise<FakeXero> {
     }
     if (api === '/Contacts' && (req.method === 'POST' || req.method === 'PUT')) {
       const made = (body?.Contacts as Json[]).map((c) => {
+        const existing = c.ContactID !== undefined ? fake.contacts.get(c.ContactID) : undefined;
+        if (existing !== undefined) return Object.assign(existing, c);
         const contact = { ContactID: randomUUID(), ContactStatus: 'ACTIVE', ...c };
         fake.contacts.set(contact.ContactID, contact);
         return contact;

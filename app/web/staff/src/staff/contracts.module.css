@@ -44,3 +44,10 @@
   border-radius: 8px;
   background: var(--surface);
 }
+
+/* An invoice line: what it is for, wide, and its amount beside it. */
+.lineRow {
+  display: grid;
+  grid-template-columns: minmax(0, 2fr) minmax(0, 1fr);
+  gap: 14px 16px;
+}

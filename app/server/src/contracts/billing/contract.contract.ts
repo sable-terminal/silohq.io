@@ -223,11 +223,32 @@ export const raiseContractInvoice = defineContract({
     /** Default: from the contract's payment terms ("net 30"), else 30. */
     daysUntilDue: z.int().min(0).max(365).optional(),
     purchaseOrder: z.string().trim().min(1).max(100).optional(),
+    /** Where the ledger emails it (ENG-714): the customer's accounts address, kept on the contract for the next. */
+    billingEmail: z.string().trim().max(320).regex(/^[^\s@]+@[^\s@]+\.[^\s@]+$/, 'an email address').optional(),
     /** The same key raises the same invoice once. */
     requestKey: z.uuid(),
   }),
   response: invoiceView,
   maxBodyBytes: 8_192,
+});
+
+/**
+ * A contract invoice drafted in Silo's ledger, sent (ENG-714): approved there and emailed to the customer's accounts
+ * address by the ledger, with Silo's bank details for the transfer. Only then does the customer see it.
+ */
+export const sendContractInvoice = defineContract({
+  service: 'billing', name: 'sendContractInvoice', method: 'POST', path: '/v1/invoices/:invoiceId/send', callers: STAFF,
+  context: 'organisation', idempotency: 'none',
+  params: z.strictObject({ invoiceId: z.uuid() }),
+  response: invoiceView,
+});
+
+/** Every invoice of the organisation, drafts in the ledger included, newest first, for staff. */
+export const listInvoices = defineContract({
+  service: 'billing', name: 'listInvoices', method: 'GET', path: '/v1/invoices', callers: STAFF,
+  context: 'organisation', idempotency: 'none',
+  query: z.strictObject({ limit: z.coerce.number().int().min(1).max(200).default(50) }),
+  response: z.object({ invoices: z.array(invoiceView) }),
 });
 
 export const recordManualInvoice = defineContract({

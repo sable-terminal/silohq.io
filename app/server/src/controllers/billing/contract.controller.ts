@@ -30,6 +30,8 @@ export function contractController(contracts: Contracts, invoicing: Invoicing) {
       handle: ({ params, body }, ctx) => invoicing.raise(ctx, params.contractId, body),
     } satisfies RouteHandlers<typeof c.raiseContractInvoice>,
     recordManualInvoice: { handle: ({ body }, ctx) => invoicing.recordManual(ctx, body) } satisfies RouteHandlers<typeof c.recordManualInvoice>,
+    sendContractInvoice: { handle: ({ params }, ctx) => invoicing.send(ctx, params.invoiceId) } satisfies RouteHandlers<typeof c.sendContractInvoice>,
+    listInvoices: { handle: ({ query }, ctx) => invoicing.list(ctx, query.limit) } satisfies RouteHandlers<typeof c.listInvoices>,
     recordManualPayment: {
       handle: ({ params, body }, ctx) => invoicing.recordPayment(ctx, params.invoiceId, body),
     } satisfies RouteHandlers<typeof c.recordManualPayment>,

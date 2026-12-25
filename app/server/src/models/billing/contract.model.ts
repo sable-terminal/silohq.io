@@ -39,6 +39,8 @@ export interface Contract {
   marginApprovedBy: string | null;
   marginApprovedAt: string | null;
   stripeCustomerId: string | null;
+  ledgerContactId: string | null;
+  billingEmail: string | null;
   /** The member of staff who quoted it. */
   createdBy: string;
   /** The member of staff who countersigned for Silo. */
@@ -81,6 +83,8 @@ export interface NewContract {
   marginApprovedBy?: string | null;
   marginApprovedAt?: string | null;
   stripeCustomerId?: string | null;
+  ledgerContactId?: string | null;
+  billingEmail?: string | null;
   createdBy: string;
   countersignedBy?: string | null;
   overageReportedTokens?: string;
@@ -115,6 +119,8 @@ export type ContractChanges = Partial<Pick<Contract,
   | 'marginApprovedBy'
   | 'marginApprovedAt'
   | 'stripeCustomerId'
+  | 'ledgerContactId'
+  | 'billingEmail'
   | 'createdBy'
   | 'countersignedBy'
   | 'overageReportedTokens'
@@ -152,6 +158,8 @@ export const contractTable: TableSpec<Contract> = {
     marginApprovedBy: '"margin_approved_by"',
     marginApprovedAt: '"margin_approved_at"',
     stripeCustomerId: '"stripe_customer_id"',
+    ledgerContactId: '"ledger_contact_id"',
+    billingEmail: '"billing_email"',
     createdBy: '"created_by"',
     countersignedBy: '"countersigned_by"',
     overageReportedTokens: '"overage_reported_tokens"',
@@ -187,6 +195,8 @@ export const contractTable: TableSpec<Contract> = {
     '"margin_approved_by" as "marginApprovedBy"',
     '"margin_approved_at" as "marginApprovedAt"',
     '"stripe_customer_id" as "stripeCustomerId"',
+    '"ledger_contact_id" as "ledgerContactId"',
+    '"billing_email" as "billingEmail"',
     '"created_by" as "createdBy"',
     '"countersigned_by" as "countersignedBy"',
     '"overage_reported_tokens" as "overageReportedTokens"',

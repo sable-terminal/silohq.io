@@ -138,7 +138,7 @@ export function createLedger(deps: BillingDeps) {
 
     /** One call to Xero's accounting API as Silo, to the live connection's organisation. */
     async call(correlationId: string, input: {
-      method: 'GET' | 'POST' | 'PUT'; path: string; query?: Record<string, string>; body?: unknown; idempotencyKey?: string;
+      method: 'GET' | 'POST' | 'PUT'; path: string; query?: Record<string, string> | undefined; body?: unknown; idempotencyKey?: string | undefined;
     }): Promise<LedgerAnswer> {
       const row = await live();
       if (row === undefined) throw new AppError('conflict', 'Xero is not connected: connect it from the staff console\'s Settings', { code: 'ledger.disconnected' });

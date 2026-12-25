@@ -212,6 +212,10 @@ export function createOperations(deps: AdminPortalDeps, breakGlass: BreakGlass) 
     raiseContractInvoice: (ctx: StaffContext, input: In<typeof s.raiseOrganisationContractInvoice>) =>
       services.call(bc.raiseContractInvoice, { params: { contractId: input.params.contractId }, body: input.body },
         onOrganisation(ctx, input.params.organisationId)),
+    sendInvoice: (ctx: StaffContext, input: In<typeof s.sendOrganisationInvoice>) =>
+      services.call(bc.sendContractInvoice, { params: { invoiceId: input.params.invoiceId } }, onOrganisation(ctx, input.params.organisationId)),
+    listInvoices: (ctx: StaffContext, input: In<typeof s.listOrganisationInvoices>) =>
+      services.call(bc.listInvoices, { query: input.query }, onOrganisation(ctx, input.params.organisationId)),
     recordManualInvoice: (ctx: StaffContext, input: In<typeof s.recordOrganisationManualInvoice>) =>
       services.call(bc.recordManualInvoice, { body: input.body }, onOrganisation(ctx, input.params.organisationId)),
     recordManualPayment: (ctx: StaffContext, input: In<typeof s.recordOrganisationManualPayment>) =>

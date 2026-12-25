@@ -204,6 +204,28 @@ the customer gateway.
     refusal, replacement, disconnection, and only the accounting API being reachable;
   - in a browser: finance connects, then disconnects.
 
+**As built, invoices (ENG-714, part 2):**
+
+- **Which ledger:** where Xero is connected, raising a contract invoice drafts it there. Otherwise it goes through
+  Stripe Invoicing as before.
+- **The draft in Xero:**
+  - a sales invoice to the customer's contact, found by name or created, with its accounts email kept on the contract
+    (`ledger_contact_id`, `billing_email`);
+  - each line coded to `LEDGER_SALES_ACCOUNT_CODE` with `LEDGER_TAX_TYPE` (20% VAT), amounts before VAT;
+  - the PO as its reference, due after the contract's payment terms, and the pilot credit as a line where it applies;
+  - a retry with the same request key is the same invoice, through Xero's idempotency key.
+- **The mirror in Silo:** the invoice is stored as `draft` with its Xero id and number (`ledger_invoice_id`,
+  `ledger_number`). Each invoice now comes from exactly one source: Stripe, the ledger, or recorded by hand.
+- **Sending:** staff send a draft from the console. Xero approves it and emails it to the contact, with its own
+  template and Silo's bank details. Only then is it `open`, `invoice_raised` recorded, and the invoice shown to the
+  customer: their billing page never lists drafts.
+- **In the console:** each active contract has Raise invoice, its lines prefilled from the contract and editable. The
+  organisation's Invoices list shows number, period, amount, paid so far, due date, PO and state, with Send on drafts.
+- **Tested:**
+  - against the Xero stand-in: the contact, lines, VAT, reference and due date; the retry; the draft hidden from the
+    customer; sending (approved and emailed once); the next invoice reusing the contact; only staff;
+  - in a browser: raise and send.
+
 ### 2.4 A purchase order becomes an invoice (BL4)
 
 1. **Upload:** staff upload the customer's PO (PDF or image) against a contract in the console. It is kept as a

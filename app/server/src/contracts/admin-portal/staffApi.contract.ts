@@ -426,6 +426,16 @@ export const raiseOrganisationContractInvoice = staffRoute({
   access: 'contracts.manage', params: contract, body: bc.raiseContractInvoice.body, response: bc.raiseContractInvoice.response,
   maxBodyBytes: 8_192,
 });
+/** A contract invoice drafted in Silo's ledger, sent (ENG-714): approved and emailed by the ledger. */
+export const sendOrganisationInvoice = staffRoute({
+  name: 'sendOrganisationInvoice', method: 'POST', path: '/organisations/:organisationId/invoices/:invoiceId/send', access: 'contracts.manage',
+  params: organisation.extend({ invoiceId: z.uuid() }), response: bc.sendContractInvoice.response,
+});
+/** The organisation's invoices, drafts in the ledger included. */
+export const listOrganisationInvoices = staffRoute({
+  name: 'listOrganisationInvoices', method: 'GET', path: '/organisations/:organisationId/invoices', access: READING,
+  params: organisation, query: bc.listInvoices.query, response: bc.listInvoices.response,
+});
 export const recordOrganisationManualInvoice = staffRoute({
   name: 'recordOrganisationManualInvoice', method: 'POST', path: '/organisations/:organisationId/invoices/manual', access: 'contracts.manage',
   params: organisation, body: bc.recordManualInvoice.body, response: bc.recordManualInvoice.response, status: 201,
@@ -744,7 +754,7 @@ export const updateEnterpriseEnquiry = staffRoute({
 export const STAFF_ROUTES: readonly StaffRoute[] = [
   listSupportQueue, readSupportTicketForStaff, replyToSupportTicketAsStaff, updateSupportTicketAsStaff,
   listEnterpriseEnquiries, updateEnterpriseEnquiry,
-  startStaffSignIn, completeStaffSignIn, readStaffSelf, endStaffSession, findOrganisation, listOrganisations, readOrganisation,
+  startStaffSignIn, completeStaffSignIn, readStaffSelf, endStaffSession, findOrganisation, listOrganisations, readOrganisation, sendOrganisationInvoice, listOrganisationInvoices,
   readXeroConnection, startXeroConnection, completeXeroConnection, disconnectXero,
   requestAccess, listOpenAccess, getAccess, approveAccess, startAccess, endAccess, cancelAccess,
   sessionAuditEvents, sessionManifest, sessionEngagementCost, sessionBillingStatus, sessionTenantTables, sessionTenantRows,

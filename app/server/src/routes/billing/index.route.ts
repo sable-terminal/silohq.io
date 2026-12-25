@@ -110,6 +110,7 @@ export function createBillingService(options: BillingOptions = {}): ServiceDefin
           route(c.readOwnContracts, k.readOwnContracts), route(c.contractUsage, k.contractUsage),
           route(c.raiseContractInvoice, k.raiseContractInvoice), route(c.recordManualInvoice, k.recordManualInvoice),
           route(c.recordManualPayment, k.recordManualPayment),
+          route(c.sendContractInvoice, k.sendContractInvoice), route(c.listInvoices, k.listInvoices),
           // ENG-682: Data Silo storage allowances, set by staff; usage against them, and requests for more, by customers.
           // ENG-714: Silo's Xero, connected and disconnected by staff.
           route(lc.startLedgerConnection, { handle: (_input, ctx) => ledger.start(ctx) }),

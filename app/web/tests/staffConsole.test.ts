@@ -201,6 +201,30 @@ describe('the staff console in a browser (ENG-745)', { skip }, () => {
     const { rows: [live] } = await cell.migrate.query(`select tenant_name, connected_by from billing.ledger_connections where status = 'connected'`);
     assert.deepEqual([live.tenant_name, live.connected_by], ['Silo Technologies Ltd', staff.bob]);
 
+    // With Xero connected, an invoice for the signed contract is drafted there and sent from here.
+    await page.getByRole('link', { name: 'Organisations' }).click();
+    const { rows: [acme] } = await cell.migrate.query('select name from iam.organisations where id = $1', [cell.org]);
+    await page.getByRole('link', { name: acme.name }).click();
+    await page.getByText('No invoices yet').waitFor();
+    await contractRow(page).getByRole('button', { name: 'Raise invoice' }).click();
+    const raise = page.getByRole('dialog', { name: 'Raise an invoice' });
+    assert.equal(await raise.getByLabel('Purchase order').inputValue(), 'PO-77812', 'the contract\'s purchase order');
+    await raise.getByLabel('Customer\'s accounts email').fill('accounts@acme.example');
+    await shot(page, 'staff-invoice-raise');
+    await raise.getByRole('button', { name: 'Raise the invoice' }).click();
+    await page.getByText('Drafted in Xero as INV-0001. Send it when it is right.').waitFor();
+    const invoiceRow = page.getByRole('table', { name: 'Invoices' }).getByRole('row').nth(1);
+    await invoiceRow.getByText('Draft', { exact: true }).waitFor();
+    await invoiceRow.getByRole('button', { name: 'Send' }).click();
+    await page.getByText('INV-0001 sent: Xero has emailed it to the customer.').waitFor();
+    await invoiceRow.getByText('Sent', { exact: true }).waitFor();
+    await shot(page, 'staff-invoice-sent');
+    const sent = [...xero.invoices.values()][0]!;
+    assert.deepEqual([sent.Status, sent.Reference, sent.Contact.EmailAddress, xero.emailed.length], ['AUTHORISED', 'PO-77812', 'accounts@acme.example', 1]);
+
+    await page.getByRole('link', { name: 'Xero' }).click();
+    await page.getByRole('heading', { name: 'Connected' }).waitFor();
+
     await page.getByRole('button', { name: 'Disconnect' }).click();
     const confirm = page.getByRole('dialog', { name: 'Disconnect Xero?' });
     await confirm.getByRole('button', { name: 'Disconnect' }).click();

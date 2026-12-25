@@ -9,7 +9,9 @@
 
 import assert from 'node:assert/strict';
 import { after, before, describe, test } from 'node:test';
+import * as bc from '../../src/contracts/billing/contract.contract.ts';
 import * as lc from '../../src/contracts/billing/ledger.contract.ts';
+import { readBilling } from '../../src/contracts/billing/subscription.contract.ts';
 import { sendLedgerRequest } from '../../src/contracts/credential/ledger.contract.ts';
 import { createBillingService } from '../../src/routes/billing/index.route.ts';
 import type { ServiceClient } from '../../src/infra/serviceClient.infra.ts';
@@ -151,5 +153,88 @@ describe('connecting Silo\'s Xero (ENG-714)', () => {
 
   test('only staff, from the admin portal', async () => {
     await refused(staff.call(lc.startLedgerConnection, {}, { request: {}, correlationId: uuidv7() }), 'billing.staff_required');
+  });
+});
+
+describe('contract invoices in Silo\'s Xero (ENG-714)', () => {
+  let contractId: string;
+  let root: Awaited<ReturnType<ConnectCell['signIn']>>;
+  const onOrg = (operatorId: string) => ({ request: { organisationId: cell.org, operatorId }, correlationId: uuidv7() });
+  const day = (offset: number): string => new Date(Date.now() + offset * 86_400_000).toISOString().slice(0, 10);
+  const raise = (requestKey: string, extra: Record<string, unknown> = {}) => staff.call(bc.raiseContractInvoice, {
+    params: { contractId },
+    body: { lines: [{ description: 'Platform fee', amount: '30000.00' }, { description: 'Seats, 25 a year', amount: '15000.00' }],
+      periodStart: day(0), periodEnd: day(364), requestKey, ...extra } as never,
+  }, onOrg(alice));
+  const customerSees = async () => ((await cell.client('gateway').call(readBilling, {}, cell.as(root))).invoices as { id: string; status: string }[]);
+
+  before(async () => {
+    root = await cell.signIn('root@acme.example');
+    const { code, state } = await signInAt(alice);
+    await staff.call(lc.completeLedgerConnection, { body: { code, state } }, as(alice));
+    // An Enterprise contract, signed: drafted by Bob, its margin approved and activated by Alice.
+    const created = await staff.call(bc.createContract, { body: { terms: {
+      platformFee: '30000', seatCount: 25, seatRate: '50', tokenAllocation: 5000, dailyTokenLimit: 200, simulationAllocation: 30,
+      storageIncludedBytes: 0, termStart: day(0), termEnd: day(364), paymentTerms: 'Net 30', purchaseOrderRef: 'PO-ACME-881',
+    } as never, levers: {} } }, onOrg(bob));
+    contractId = created.contract.id;
+    let version = created.contract.version;
+    if (created.contract.status === 'awaiting_margin_approval') {
+      version = (await staff.call(bc.approveContractMargin, { params: { contractId }, body: { version } }, onOrg(alice))).version;
+    }
+    await staff.call(bc.activateContract, { params: { contractId }, body: { version, signedBy: 'Dana Ops, Head of Data' } }, onOrg(alice));
+  });
+
+  test('raised, it is drafted in Xero: the customer as a contact, each line coded to sales with VAT, the PO as its reference, due in 30 days', async () => {
+    const key = uuidv7();
+    const drafted = await raise(key, { billingEmail: 'accounts@acme.example' });
+    assert.deepEqual([drafted.status, drafted.ledgerNumber, drafted.amount, drafted.purchaseOrder, drafted.terms, drafted.dueDate, drafted.sentAt],
+      ['draft', 'INV-0001', '54000.00', 'PO-ACME-881', 'net 30', day(30), null]);
+    const invoice = xero.invoices.get(drafted.ledgerInvoiceId!)!;
+    assert.deepEqual([invoice.Type, invoice.Status, invoice.Reference, invoice.LineAmountTypes, invoice.SubTotal, invoice.TotalTax, invoice.Total],
+      ['ACCREC', 'DRAFT', 'PO-ACME-881', 'Exclusive', 45000, 9000, 54000]);
+    assert.deepEqual(invoice.LineItems.map((l: { AccountCode: string; TaxType: string; UnitAmount: number }) => [l.AccountCode, l.TaxType, l.UnitAmount]),
+      [['200', 'OUTPUT2', 30000], ['200', 'OUTPUT2', 15000]]);
+    const { rows: [org] } = await cell.migrate.query('select name from iam.organisations where id = $1', [cell.org]);
+    assert.deepEqual([invoice.Contact.Name, invoice.Contact.EmailAddress], [org.name, 'accounts@acme.example']);
+    const { rows: [kept] } = await cell.migrate.query('select ledger_contact_id, billing_email from billing.contracts where id = $1', [contractId]);
+    assert.deepEqual([kept.ledger_contact_id, kept.billing_email], [invoice.Contact.ContactID, 'accounts@acme.example'], 'kept on the contract');
+
+    // A retried request is the same invoice, once.
+    const again = await raise(key, { billingEmail: 'accounts@acme.example' });
+    assert.equal(again.id, drafted.id);
+    assert.equal(xero.invoices.size, 1);
+
+    // A draft is staff's alone: the customer does not see it yet.
+    assert.ok(!(await customerSees()).some((i) => i.id === drafted.id));
+    const listed = await staff.call(bc.listInvoices, { query: { limit: 50 } }, onOrg(bob));
+    assert.equal(listed.invoices.find((i) => i.id === drafted.id)?.status, 'draft');
+  });
+
+  test('sent, Xero approves it and emails it to the customer\'s accounts address; it is raised for the customer now', async () => {
+    const draft = (await staff.call(bc.listInvoices, { query: { limit: 50 } }, onOrg(bob))).invoices.find((i) => i.status === 'draft')!;
+    const sent = await staff.call(bc.sendContractInvoice, { params: { invoiceId: draft.id } }, onOrg(alice));
+    assert.equal(sent.status, 'open');
+    assert.ok(sent.sentAt !== null);
+    assert.equal(xero.invoices.get(draft.ledgerInvoiceId!)!.Status, 'AUTHORISED');
+    assert.deepEqual(xero.emailed, [draft.ledgerInvoiceId]);
+    assert.equal((await customerSees()).find((i) => i.id === draft.id)?.status, 'open');
+    const { rows: events } = await cell.migrate.query(
+      `select payload->'detail' as detail from platform.outbox where organisation_id = $1 and payload->>'event' = 'invoice_raised' and payload->'resource'->>'id' = $2`,
+      [cell.org, draft.id]);
+    assert.equal(events.length, 1);
+    assert.equal(events[0].detail.ledger_number, 'INV-0001');
+    // Sending again changes nothing.
+    assert.equal((await staff.call(bc.sendContractInvoice, { params: { invoiceId: draft.id } }, onOrg(alice))).sentAt, sent.sentAt);
+    assert.deepEqual(xero.emailed, [draft.ledgerInvoiceId]);
+  });
+
+  test('the next invoice goes to the same contact; only staff raise and send', async () => {
+    const contacts = xero.contacts.size;
+    const next = await raise(uuidv7());
+    assert.equal(xero.contacts.size, contacts);
+    assert.equal(next.ledgerNumber, 'INV-0002');
+    await refused(staff.call(bc.sendContractInvoice, { params: { invoiceId: next.id } }, { request: { organisationId: cell.org }, correlationId: uuidv7() }),
+      'billing.staff_required');
   });
 });

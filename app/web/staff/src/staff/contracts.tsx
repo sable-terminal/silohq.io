@@ -19,6 +19,7 @@ import styles from '../../../src/views/settings/settings.view.module.css';
 import { useBlocked, useStaffMutation, useStaffSelf, type StaffIn, type StaffOut } from './data.ts';
 import { CONTRACT, percent, pounds } from './labels.ts';
 import own from './contracts.module.css';
+import { RaiseInvoice } from './invoices.tsx';
 
 type Contract = StaffOut<'listOrganisationContracts'>['contracts'][number];
 type Terms = StaffIn<'quoteOrganisationContract'>['body']['terms'];
@@ -207,7 +208,9 @@ export function Contracts({ organisationId, contracts }: { organisationId: strin
   const me = useStaffSelf();
   const approve = useStaffMutation('approveOrganisationContractMargin');
   const activateBlocked = useBlocked('activateOrganisationContract');
+  const raiseBlocked = useBlocked('raiseOrganisationContractInvoice');
   const [activating, setActivating] = useState<Contract | undefined>(undefined);
+  const [raising, setRaising] = useState<Contract | undefined>(undefined);
   return (
     <>
       {approve.error !== undefined ? <ErrorMessage error={approve.error} /> : null}
@@ -228,10 +231,16 @@ export function Contracts({ organisationId, contracts }: { organisationId: strin
             );
           }
           if (c.status === 'draft') return <Button size="sm" variant="primary" blocked={activateBlocked} onClick={() => setActivating(c)}>Activate</Button>;
-          return c.status === 'active' && c.countersignedAt !== null ? <span className={styles.muted}>Signed by {c.signedBy}</span> : null;
+          return c.status === 'active' ? (
+            <span className={styles.row}>
+              {c.countersignedAt !== null ? <span className={styles.muted}>Signed by {c.signedBy}</span> : null}
+              <Button size="sm" blocked={raiseBlocked} onClick={() => setRaising(c)}>Raise invoice</Button>
+            </span>
+          ) : null;
         } },
       ]} />
       {activating !== undefined ? <Activate organisationId={organisationId} contract={activating} onClose={() => setActivating(undefined)} /> : null}
+      {raising !== undefined ? <RaiseInvoice organisationId={organisationId} contract={raising} onClose={() => setRaising(undefined)} /> : null}
     </>
   );
 }

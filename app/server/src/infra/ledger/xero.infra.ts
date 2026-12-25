@@ -139,3 +139,151 @@ export function createLedgerApp(config: LedgerAppConfig & { clientSecret: string
 }
 
 export type LedgerApp = ReturnType<typeof createLedgerApp>;
+
+// ----------------------------------------------------------------------------- the books: contacts, invoices, credit notes
+
+/** An invoice as Silo reads it back from the ledger. */
+export interface LedgerInvoice {
+  invoiceId: string;
+  number: string | null;
+  status: 'draft' | 'open' | 'paid' | 'void';
+  totalMinor: number;
+  paidMinor: number;
+  creditedMinor: number;
+  dueMinor: number;
+  /** When it was paid in full, where it is. */
+  paidAt: string | null;
+}
+
+/** One call to the accounting API, made for billing by the credential service. */
+export type LedgerSend = (call: LedgerCall) => Promise<{ status: number; body: unknown }>;
+
+const minorOf = (pounds: unknown): number => Math.round(Number(pounds ?? 0) * 100);
+const poundsOf = (minor: number): number => Math.round(minor) / 100;
+
+/** The ledger's own dates: /Date(1735689600000+0000)/, or ISO. */
+function dateOf(value: unknown): string | null {
+  if (typeof value !== 'string' || value === '') return null;
+  const ms = /\/Date\((-?\d+)/.exec(value)?.[1];
+  const parsed = ms !== undefined ? Number(ms) : Date.parse(value);
+  return Number.isFinite(parsed) ? new Date(parsed).toISOString() : null;
+}
+
+const STATUS: Record<string, LedgerInvoice['status']> = {
+  DRAFT: 'draft', SUBMITTED: 'draft', AUTHORISED: 'open', PAID: 'paid', VOIDED: 'void', DELETED: 'void',
+};
+
+/** What the ledger said when it refused, in its words, kept short. */
+function refusal(answer: { status: number; body: unknown }, what: string): AppError {
+  const body = (answer.body ?? {}) as { Message?: unknown; Detail?: unknown; Elements?: { ValidationErrors?: { Message?: unknown }[] }[] };
+  const said = [
+    ...(body.Elements ?? []).flatMap((e) => (e.ValidationErrors ?? []).map((v) => v.Message)),
+    body.Detail, body.Message,
+  ].find((m): m is string => typeof m === 'string' && m.trim() !== '');
+  return new AppError('upstream', `the ledger refused ${what}${said === undefined ? '' : `: ${said.slice(0, 300)}`}`, {
+    code: 'ledger.refused', details: { status: answer.status },
+  });
+}
+
+function invoiceOf(raw: Record<string, unknown>): LedgerInvoice {
+  return {
+    invoiceId: String(raw['InvoiceID']),
+    number: typeof raw['InvoiceNumber'] === 'string' ? raw['InvoiceNumber'] : null,
+    status: STATUS[String(raw['Status'])] ?? 'open',
+    totalMinor: minorOf(raw['Total']),
+    paidMinor: minorOf(raw['AmountPaid']),
+    creditedMinor: minorOf(raw['AmountCredited']),
+    dueMinor: minorOf(raw['AmountDue']),
+    paidAt: dateOf(raw['FullyPaidOnDate']),
+  };
+}
+
+/** Silo's sales invoices in the ledger: to the customer's contact, each line coded to sales with UK VAT. */
+export function ledgerBooks(config: Pick<LedgerAppConfig, 'salesAccountCode' | 'taxType'>, send: LedgerSend) {
+  const ok = (answer: { status: number }) => answer.status >= 200 && answer.status < 300;
+  const line = (l: { description: string; amountMinor: number }) => ({
+    Description: l.description, Quantity: 1, UnitAmount: poundsOf(l.amountMinor), AccountCode: config.salesAccountCode, TaxType: config.taxType,
+  });
+
+  return {
+    /** The customer as a contact, by its name, made if new; its accounts address kept current. */
+    async contact(input: { name: string; email?: string | undefined }): Promise<string> {
+      const quoted = input.name.replaceAll('\\', '\\\\').replaceAll('"', '\\"');
+      const found = await send({ method: 'GET', path: '/api.xro/2.0/Contacts', query: { where: `Name=="${quoted}"` } });
+      if (!ok(found)) throw refusal(found, 'finding the customer');
+      const existing = ((found.body as { Contacts?: Record<string, unknown>[] })?.Contacts ?? [])[0];
+      if (existing !== undefined) {
+        const id = String(existing['ContactID']);
+        if (input.email !== undefined && existing['EmailAddress'] !== input.email) await this.setEmail(id, input.email);
+        return id;
+      }
+      const made = await send({ method: 'POST', path: '/api.xro/2.0/Contacts', body: { Contacts: [{ Name: input.name, ...(input.email === undefined ? {} : { EmailAddress: input.email }) }] } });
+      if (!ok(made)) throw refusal(made, 'adding the customer');
+      return String(((made.body as { Contacts: Record<string, unknown>[] }).Contacts[0]!)['ContactID']);
+    },
+
+    async setEmail(contactId: string, email: string): Promise<void> {
+      const answer = await send({ method: 'POST', path: '/api.xro/2.0/Contacts', body: { Contacts: [{ ContactID: contactId, EmailAddress: email }] } });
+      if (!ok(answer)) throw refusal(answer, 'the customer\'s accounts address');
+    },
+
+    /** A draft sales invoice: amounts exclusive of VAT, the purchase order as its reference. Kept once per key. */
+    async draft(input: {
+      contactId: string; lines: readonly { description: string; amountMinor: number }[]; date: string; dueDate: string;
+      reference: string | undefined; key: string;
+    }): Promise<LedgerInvoice> {
+      const answer = await send({
+        method: 'POST', path: '/api.xro/2.0/Invoices', idempotencyKey: input.key,
+        body: { Invoices: [{
+          Type: 'ACCREC', Contact: { ContactID: input.contactId }, LineItems: input.lines.map(line), Date: input.date, DueDate: input.dueDate,
+          ...(input.reference === undefined ? {} : { Reference: input.reference }), LineAmountTypes: 'Exclusive', CurrencyCode: 'GBP', Status: 'DRAFT',
+        }] },
+      });
+      if (!ok(answer)) throw refusal(answer, 'the invoice');
+      return invoiceOf((answer.body as { Invoices: Record<string, unknown>[] }).Invoices[0]!);
+    },
+
+    /** Approved, then emailed to the customer's contact by the ledger, with its own template and Silo's bank details. */
+    async send(invoiceId: string, key: string): Promise<LedgerInvoice> {
+      const approved = await send({
+        method: 'POST', path: `/api.xro/2.0/Invoices/${invoiceId}`, idempotencyKey: `${key}:approve`,
+        body: { Invoices: [{ InvoiceID: invoiceId, Status: 'AUTHORISED' }] },
+      });
+      if (!ok(approved)) throw refusal(approved, 'approving the invoice');
+      const emailed = await send({ method: 'POST', path: `/api.xro/2.0/Invoices/${invoiceId}/Email`, idempotencyKey: `${key}:email` });
+      if (!ok(emailed)) throw refusal(emailed, 'emailing the invoice');
+      return invoiceOf((approved.body as { Invoices: Record<string, unknown>[] }).Invoices[0]!);
+    },
+
+    /** Invoices as the ledger has them now. */
+    async read(invoiceIds: readonly string[]): Promise<LedgerInvoice[]> {
+      if (invoiceIds.length === 0) return [];
+      const answer = await send({ method: 'GET', path: '/api.xro/2.0/Invoices', query: { IDs: invoiceIds.join(',') } });
+      if (!ok(answer)) throw refusal(answer, 'reading invoices');
+      return ((answer.body as { Invoices?: Record<string, unknown>[] })?.Invoices ?? []).map(invoiceOf);
+    },
+
+    /** A credit note against an invoice, for an amount exclusive of VAT, allocated to it at once. */
+    async credit(input: { contactId: string; invoiceId: string; description: string; amountMinor: number; date: string; key: string }): Promise<{ creditNoteId: string; number: string | null; totalMinor: number }> {
+      const made = await send({
+        method: 'PUT', path: '/api.xro/2.0/CreditNotes', idempotencyKey: input.key,
+        body: { CreditNotes: [{
+          Type: 'ACCRECCREDIT', Contact: { ContactID: input.contactId }, Date: input.date, LineAmountTypes: 'Exclusive', CurrencyCode: 'GBP',
+          Status: 'AUTHORISED', LineItems: [line({ description: input.description, amountMinor: input.amountMinor })],
+        }] },
+      });
+      if (!ok(made)) throw refusal(made, 'the credit note');
+      const note = (made.body as { CreditNotes: Record<string, unknown>[] }).CreditNotes[0]!;
+      const creditNoteId = String(note['CreditNoteID']);
+      const totalMinor = minorOf(note['Total']);
+      const allocated = await send({
+        method: 'PUT', path: `/api.xro/2.0/CreditNotes/${creditNoteId}/Allocations`, idempotencyKey: `${input.key}:allocate`,
+        body: { Allocations: [{ Invoice: { InvoiceID: input.invoiceId }, Amount: poundsOf(totalMinor), Date: input.date }] },
+      });
+      if (!ok(allocated)) throw refusal(allocated, 'allocating the credit note');
+      return { creditNoteId, number: typeof note['CreditNoteNumber'] === 'string' ? note['CreditNoteNumber'] : null, totalMinor };
+    },
+  };
+}
+
+export type LedgerBooks = ReturnType<typeof ledgerBooks>;

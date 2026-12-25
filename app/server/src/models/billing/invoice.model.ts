@@ -8,6 +8,8 @@ export interface Invoice {
   id: string;
   organisationId: string;
   stripeInvoiceId: string | null;
+  ledgerInvoiceId: string | null;
+  ledgerNumber: string | null;
   manual: boolean;
   contractId: string | null;
   pilotId: string | null;
@@ -19,6 +21,9 @@ export interface Invoice {
   dueDate: string;
   status: 'draft' | 'open' | 'paid' | 'overdue' | 'void';
   paidAt: string | null;
+  amountPaid: string;
+  amountCredited: string;
+  sentAt: string | null;
   /** Staff identity that recorded a manual payment. */
   recordedBy: string | null;
   purchaseOrder: string | null;
@@ -31,6 +36,8 @@ export interface NewInvoice {
   id: string;
   organisationId: string;
   stripeInvoiceId?: string | null;
+  ledgerInvoiceId?: string | null;
+  ledgerNumber?: string | null;
   manual?: boolean;
   contractId?: string | null;
   pilotId?: string | null;
@@ -41,6 +48,9 @@ export interface NewInvoice {
   dueDate: string;
   status?: 'draft' | 'open' | 'paid' | 'overdue' | 'void';
   paidAt?: string | null;
+  amountPaid?: string;
+  amountCredited?: string;
+  sentAt?: string | null;
   recordedBy?: string | null;
   purchaseOrder?: string | null;
   createdAt?: string;
@@ -49,7 +59,8 @@ export interface NewInvoice {
 
 /** What a service may change. Keys, frozen columns and timestamps never change. */
 export type InvoiceChanges = Partial<Pick<Invoice,
-  'contractId'
+  'ledgerNumber'
+  | 'contractId'
   | 'pilotId'
   | 'periodCovered'
   | 'amount'
@@ -58,6 +69,9 @@ export type InvoiceChanges = Partial<Pick<Invoice,
   | 'dueDate'
   | 'status'
   | 'paidAt'
+  | 'amountPaid'
+  | 'amountCredited'
+  | 'sentAt'
   | 'recordedBy'
   | 'purchaseOrder'>>;
 
@@ -70,6 +84,8 @@ export const invoiceTable: TableSpec<Invoice> = {
     id: '"id"',
     organisationId: '"organisation_id"',
     stripeInvoiceId: '"stripe_invoice_id"',
+    ledgerInvoiceId: '"ledger_invoice_id"',
+    ledgerNumber: '"ledger_number"',
     manual: '"manual"',
     contractId: '"contract_id"',
     pilotId: '"pilot_id"',
@@ -80,6 +96,9 @@ export const invoiceTable: TableSpec<Invoice> = {
     dueDate: '"due_date"',
     status: '"status"',
     paidAt: '"paid_at"',
+    amountPaid: '"amount_paid"',
+    amountCredited: '"amount_credited"',
+    sentAt: '"sent_at"',
     recordedBy: '"recorded_by"',
     purchaseOrder: '"purchase_order"',
     createdAt: '"created_at"',
@@ -90,6 +109,8 @@ export const invoiceTable: TableSpec<Invoice> = {
     '"id"',
     '"organisation_id" as "organisationId"',
     '"stripe_invoice_id" as "stripeInvoiceId"',
+    '"ledger_invoice_id" as "ledgerInvoiceId"',
+    '"ledger_number" as "ledgerNumber"',
     '"manual"',
     '"contract_id" as "contractId"',
     '"pilot_id" as "pilotId"',
@@ -100,6 +121,9 @@ export const invoiceTable: TableSpec<Invoice> = {
     '"due_date" as "dueDate"',
     '"status"',
     '"paid_at" as "paidAt"',
+    '"amount_paid" as "amountPaid"',
+    '"amount_credited" as "amountCredited"',
+    '"sent_at" as "sentAt"',
     '"recorded_by" as "recordedBy"',
     '"purchase_order" as "purchaseOrder"',
     '"created_at" as "createdAt"',
