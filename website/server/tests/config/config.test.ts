@@ -8,7 +8,7 @@ import { ConfigError, loadConfig } from '../../src/config/index.config.ts';
 test('defaults where nothing is set: enquiries kept, nobody emailed', () => {
   assert.deepEqual(loadConfig({}), {
     http: { host: '127.0.0.1', port: 4300, drainSeconds: 10, trustProxyHops: 1 },
-    enquiries: { dbPath: 'data/enquiries.sqlite', databaseUrl: undefined, limit: 5, windowMinutes: 60 },
+    enquiries: { dbPath: 'data/enquiries.sqlite', databaseUrl: undefined, limit: 5, windowMinutes: 60, retentionMonths: 24 },
     mail: undefined,
     consultations: {
       hosts: [], apiUrl: 'https://api.cal.com/v2', appUrl: 'https://app.cal.com', webhookSecret: undefined, days: ['mon', 'tue', 'fri'], timeZone: 'Europe/London', weeksAhead: 4,

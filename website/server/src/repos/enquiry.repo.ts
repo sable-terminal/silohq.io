@@ -28,6 +28,8 @@ export interface EnquiryRepo {
   recent(limit: number): Promise<Enquiry[]>;
   /** Enquiries from one address since a time: one address is not allowed to flood the inbox. */
   countFromEmailSince(email: string, at: string): Promise<number>;
+  /** The privacy notice's retention (ENG-582): deletes every enquiry received before `before`; how many. */
+  deleteReceivedBefore(before: string): Promise<number>;
 }
 
 const rows = (list: unknown[]): Enquiry[] => list.map((r) => enquiryRow.parse(r));
@@ -40,6 +42,7 @@ const SQL = {
   failed: 'update enquiries set notify_attempts = notify_attempts + 1, last_error = ? where id = ?',
   recent: 'select * from enquiries order by received_at desc limit ?',
   since: 'select count(*) as n from enquiries where lower(email) = lower(?) and received_at >= ?',
+  expired: 'delete from enquiries where received_at < ?',
 } as const;
 
 /** The same statement with Postgres's numbered parameters. */
@@ -73,6 +76,9 @@ export function createEnquiryRepo(db: Database): EnquiryRepo {
     async countFromEmailSince(email, at) {
       return Number((s.since.get(email, at) as { n: number }).n);
     },
+    async deleteReceivedBefore(before) {
+      return Number(s.expired.run(before).changes);
+    },
   };
 }
 
@@ -101,6 +107,9 @@ export function createPostgresEnquiryRepo(pool: Pool): EnquiryRepo {
     async countFromEmailSince(email, at) {
       const [row] = await q('since', [email, at]);
       return Number((row as { n: string | number }).n);
+    },
+    async deleteReceivedBefore(before) {
+      return (await pool.query(numbered(SQL.expired), [before])).rowCount ?? 0;
     },
   };
 }

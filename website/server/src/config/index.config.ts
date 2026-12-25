@@ -44,6 +44,8 @@ const environment = z.object({
   /** Enquiries one address may send in ENQUIRY_WINDOW_MINUTES. */
   ENQUIRY_LIMIT: z.coerce.number().int().min(1).max(100).default(5),
   ENQUIRY_WINDOW_MINUTES: z.coerce.number().int().min(1).max(1_440).default(60),
+  /** How long enquiries and consultations are kept after the last contact, as the privacy notice says (ENG-582). */
+  RETENTION_MONTHS: z.coerce.number().int().min(1).max(120).default(24),
 
   /** Who is told of each enquiry, and how. Unset: enquiries are kept, nobody is emailed (said at start). */
   SMTP_HOST: optional,
@@ -100,7 +102,7 @@ export interface MailConfig {
 export interface Config {
   http: { host: string; port: number; drainSeconds: number; trustProxyHops: number };
   /** databaseUrl: Postgres, used where set; else the SQLite file at dbPath. */
-  enquiries: { dbPath: string; databaseUrl: string | undefined; limit: number; windowMinutes: number };
+  enquiries: { dbPath: string; databaseUrl: string | undefined; limit: number; windowMinutes: number; retentionMonths: number };
   /** Undefined: enquiries are kept but nobody is told by email. */
   mail: MailConfig | undefined;
   consultations: {
@@ -136,7 +138,7 @@ export function loadConfig(source: Record<string, string | undefined> = process.
   const env = parsed.data;
   return {
     http: { host: env.HTTP_HOST, port: env.HTTP_PORT, drainSeconds: env.HTTP_DRAIN_SECONDS, trustProxyHops: env.TRUST_PROXY_HOPS },
-    enquiries: { dbPath: env.ENQUIRIES_DB_PATH, databaseUrl: env.ENQUIRIES_DATABASE_URL, limit: env.ENQUIRY_LIMIT, windowMinutes: env.ENQUIRY_WINDOW_MINUTES },
+    enquiries: { dbPath: env.ENQUIRIES_DB_PATH, databaseUrl: env.ENQUIRIES_DATABASE_URL, limit: env.ENQUIRY_LIMIT, windowMinutes: env.ENQUIRY_WINDOW_MINUTES, retentionMonths: env.RETENTION_MONTHS },
     mail: env.SMTP_HOST === undefined ? undefined : {
       host: env.SMTP_HOST, port: env.SMTP_PORT, security: env.SMTP_SECURITY,
       auth: env.SMTP_USER === undefined || env.SMTP_PASSWORD === undefined ? undefined : { user: env.SMTP_USER, password: env.SMTP_PASSWORD },

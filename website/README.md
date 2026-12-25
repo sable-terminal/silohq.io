@@ -51,6 +51,11 @@ page itself. To go back, send traffic to an earlier revision:
 latest enquiries from a machine that can reach the database, run `npm run enquiries` in `server/` with
 `ENQUIRIES_DATABASE_URL` set.
 
+**Retention** (ENG-582): the privacy notice says enquiries are deleted 24 months after the last contact. The API deletes
+them, and consultations whose last contact is as old, as it starts and every six hours while it runs
+(`RETENTION_MONTHS`, 24 by default). Cloud Run starts an instance for the first request after it has scaled to zero, so
+a sweep also runs then. It logs how many it deleted, never who.
+
 ## Consultations
 
 Not offered by the site since 22 Dec 2026: the server's consultation endpoints remain, but no page uses them. What

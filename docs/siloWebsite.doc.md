@@ -116,8 +116,8 @@ For the founders to confirm before it goes live:
 
 Live at https://silohq.io, replacing the September site (website/README.md, "Hosting"). Settled at publishing: the
 company number and registered office, and hello@silohq.io, are on the footer and the privacy notice (1, 2); enquiries are
-kept in Postgres and emailed through Resend (7, 8). Still open: the privacy notice's retention job and naming where the
-site is hosted (Google Cloud, London) and who sends its email (Resend), for counsel (4).
+kept in Postgres and emailed through Resend (7, 8). Still open: naming where the site is hosted (Google Cloud, London)
+and who sends its email (Resend), for counsel (4). The retention job was built on 25 December 2026 (ENG-582).
 
 ## For the founders to confirm before publishing
 
@@ -127,8 +127,11 @@ site is hosted (Google Cloud, London) and who sends its email (Resend), for coun
    address in the footer, the privacy notice and the form's failure message.
 3. **Domain.** `NEXT_PUBLIC_SITE_URL` (canonical links, sitemap, share images); `https://silohq.io` until set.
 4. **Privacy notice** (`/privacy`), for counsel's review. Three points in it are decisions:
-   - Retention: it says enquiries are deleted 24 months after last contact. Nothing deletes them automatically
-     yet; either agree a process or build a retention job.
+   - Retention: it says enquiries are deleted 24 months after last contact. **Built (ENG-582, 25 December 2026):** the
+     website server deletes, at start and every six hours, every enquiry received more than `RETENTION_MONTHS` (24)
+     calendar months ago, and every consultation whose last contact (the later of its last change and its meeting) is
+     that old. A consultation still being reserved is left to its own flow. It logs how many, never who. Live once the
+     website is next deployed.
    - Where the website and its database are hosted. The notice does not say; add it once decided.
    - The hosting and email providers, which the notice describes but does not name.
 5. **Certifications.** Cyber Essentials is held (16 Dec 2026). Its badge is in the footer (ENG-631), and a card with

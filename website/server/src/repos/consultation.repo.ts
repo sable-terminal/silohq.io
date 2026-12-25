@@ -52,6 +52,11 @@ export interface ConsultationRepo {
   markNotified(id: string, at: string): Promise<void>;
   markFailed(id: string, kind: string): Promise<void>;
   recent(limit: number): Promise<Consultation[]>;
+  /**
+   * The privacy notice's retention (ENG-582): deletes every consultation whose last contact, the later of its last change
+   * and its meeting, was before `before`; how many. One being reserved is left to its own flow.
+   */
+  deleteLastContactBefore(before: string): Promise<number>;
 }
 
 const rows = (list: unknown[]): Consultation[] => list.map((r) => consultationRow.parse(r));
@@ -75,6 +80,7 @@ const SQL = {
   notified: 'update consultations set notified_at = ?, notify_attempts = notify_attempts + 1, last_error = null where id = ?',
   failed: 'update consultations set notify_attempts = notify_attempts + 1, last_error = ? where id = ?',
   recent: 'select * from consultations order by received_at desc limit ?',
+  expired: "delete from consultations where status <> 'reserving' and (case when start_at > updated_at then start_at else updated_at end) < ?",
 } as const;
 
 const numbered = (sql: string): string => {
@@ -115,6 +121,7 @@ export function createConsultationRepo(db: Database): ConsultationRepo {
     async markNotified(id, at) { s.notified.run(at, id); },
     async markFailed(id, kind) { s.failed.run(kind.slice(0, 200), id); },
     async recent(limit) { return rows(s.recent.all(limit)); },
+    async deleteLastContactBefore(before) { return Number(s.expired.run(before).changes); },
   };
 }
 
@@ -147,5 +154,6 @@ export function createPostgresConsultationRepo(pool: Pool): ConsultationRepo {
     async markNotified(id, at) { await q('notified', [at, id]); },
     async markFailed(id, kind) { await q('failed', [kind.slice(0, 200), id]); },
     async recent(limit) { return rows((await q('recent', [limit])).rows); },
+    async deleteLastContactBefore(before) { return (await q('expired', [before])).rowCount ?? 0; },
   };
 }

@@ -86,3 +86,23 @@ test('consultations: one per address at a time, whatever its case; cancelled fre
   await consultations.release(held);
   assert.equal(await consultations.find(held), undefined, 'a hold the provider did not take is let go');
 });
+
+test('the privacy notice\'s retention deletes in Postgres as in SQLite (ENG-582)', async (t) => {
+  if (!reachable) return t.skip('no Postgres to test against');
+  const old = randomUUID();
+  await repo.insert({ id: old, receivedAt: '2020-01-01T10:00:00.000Z', name: 'Old Enquirer', email: 'old@example.com', company: 'Old', role: null, interest: 'pilot', message: null, industry: null });
+  const kept = await repo.recent(100);
+  assert.ok(kept.some((e) => e.id === old));
+  assert.equal(await repo.deleteReceivedBefore('2021-01-01T00:00:00.000Z'), 1);
+  assert.equal(await repo.find(old), undefined);
+  assert.ok((await repo.recent(100)).length === kept.length - 1, 'only that one');
+  const consultations = createPostgresConsultationRepo(pool);
+  const id = randomUUID();
+  assert.ok(await consultations.reserve({ id, receivedAt: '2020-01-01T10:00:00.000Z', name: 'Jo Wren', email: 'jo@wren-old.example', company: 'Wren', jobTitle: 'COO',
+    topic: 'pilot', message: 'Hello', industry: null, originPage: null, campaign: null, marketingConsent: false, attendeeTimeZone: 'Europe/London', startAt: '2020-02-01T10:00:00.000Z' }));
+  assert.equal(await consultations.deleteLastContactBefore('2021-01-01T00:00:00.000Z'), 0, 'one being reserved is left to its flow');
+  await consultations.confirm(id, { providerUid: `uid-${id}`, hostKey: 'tommy', startAt: '2020-02-01T10:00:00.000Z', endAt: '2020-02-01T10:30:00.000Z',
+    status: 'booked', hostName: null, hostEmail: null, at: '2020-01-01T10:00:00.000Z' });
+  assert.equal(await consultations.deleteLastContactBefore('2021-01-01T00:00:00.000Z'), 1);
+  assert.equal(await consultations.find(id), undefined);
+});
