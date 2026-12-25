@@ -7,7 +7,8 @@
 
 import assert from 'node:assert/strict';
 import { after, before, describe, test } from 'node:test';
-import { getApp, getAppVersion, saveDraft, submitForReview } from '../../src/contracts/studio/app.contract.ts';
+import { approveVersion, createApp, getApp, getAppVersion, openAppBranch, saveDraft, submitForReview } from '../../src/contracts/studio/app.contract.ts';
+import { createObjectViewLayout } from '../../src/contracts/studio/layout.contract.ts';
 import { askToChangeApp, draftApp, listAppDrafting, undoAppDrafting, type AppDraftingView } from '../../src/contracts/studio/drafting.contract.ts';
 import { renderAppPiece } from '../../src/contracts/studio/piece.contract.ts';
 import { getStudioSettings, setCustomPieces } from '../../src/contracts/studio/settings.contract.ts';
@@ -178,4 +179,70 @@ describe('an app from a description', () => {
       `select payload->'detail'->>'enabled' as enabled from platform.outbox where organisation_id = $1 and payload->>'event' = 'app_custom_pieces_set' order by seq`, [r.cell.org]);
     assert.deepEqual(events.rows.map((e) => e.enabled), ['false', 'true']);
   });
+
+  describe('changed by asking beyond main\'s draft (ENG-568)', () => {
+    const doneFor = async (forApp: string, id: string): Promise<AppDraftingView> => {
+      for (let i = 0; i < 150; i += 1) {
+        const found = (await r.gateway.call(listAppDrafting, { params: { appId: forApp } }, r.cell.as(r.root))).drafting.find((d) => d.id === id)!;
+        if (found.state !== 'queued' && found.state !== 'working') return found;
+        await sleep(200);
+      }
+      throw new Error('the drafting request did not finish');
+    };
+
+    test('a branch\'s draft: changed and saved on the branch, main as it was, and undone on the branch', async () => {
+      const made = await r.gateway.call(createApp, { body: { name: 'Branch board' } }, r.keyed(r.root));
+      const branchApp = made.app.id;
+      const first = await r.gateway.call(getAppVersion, { params: { appId: branchApp, version: 1 } }, r.cell.as(r.root));
+      r.modelReplies.push({ name: 'Branch board', description: '', app: board(['name', 'rating']), assumptions: [], notDone: [] });
+      const named = await r.gateway.call(askToChangeApp, { params: { appId: branchApp }, body: { request: 'Show suppliers rated over ten', effort: 'low', lockVersion: first.lockVersion } }, r.cell.as(r.root));
+      assert.equal((await doneFor(branchApp, named.id)).state, 'done');
+      const draft = await r.gateway.call(getAppVersion, { params: { appId: branchApp, version: 1 } }, r.cell.as(r.root));
+      const review = await r.gateway.call(submitForReview, { params: { appId: branchApp, version: 1 }, body: { lockVersion: draft.lockVersion } }, r.cell.as(r.root));
+      await r.gateway.call(approveVersion, { params: { appId: branchApp, version: 1 }, body: { lockVersion: review.lockVersion } }, r.cell.as(r.editor));
+      const opened = await r.gateway.call(openAppBranch, { params: { appId: branchApp }, body: { name: 'regions' } }, r.cell.as(r.root));
+      const branch = opened.branch;
+      const onBranch = opened.draft;
+      const branchDraft = await r.gateway.call(getAppVersion, { params: { appId: branchApp, version: onBranch.version } }, r.cell.as(r.root));
+
+      r.modelReplies.push({ name: 'Branch board', description: '', app: board(['name', 'rating', 'region']), assumptions: [], notDone: [] });
+      const asked = await r.gateway.call(askToChangeApp, { params: { appId: branchApp }, body: { request: 'Add the region', effort: 'low', lockVersion: branchDraft.lockVersion, branchId: branch.id } }, r.cell.as(r.root));
+      assert.equal(asked.branchId, branch.id);
+      const done = await doneFor(branchApp, asked.id);
+      assert.equal(done.state, 'done', done.failureMessage ?? '');
+      assert.equal(done.undoable, true);
+      const columnsOf = (def: unknown) => ((def as { pages: { widgets: { id: string; columns?: string[] }[] }[] }).pages[0]!.widgets.find((w) => w.id === 'table')!.columns ?? []).length;
+      const changed = await r.gateway.call(getAppVersion, { params: { appId: branchApp, version: onBranch.version } }, r.cell.as(r.root));
+      assert.equal(columnsOf(changed.definition), 3, 'the branch\'s draft has the region');
+      const published = await r.gateway.call(getAppVersion, { params: { appId: branchApp, version: 1 } }, r.cell.as(r.root));
+      assert.equal(columnsOf(published.definition), 2, 'main as it was');
+
+      const undone = await r.gateway.call(undoAppDrafting, { params: { appId: branchApp, draftingId: asked.id }, body: {} }, r.cell.as(r.root));
+      assert.equal(columnsOf(undone.draft.definition), 2, 'put back on the branch');
+      await assert.rejects(r.gateway.call(askToChangeApp, { params: { appId: branchApp }, body: { request: 'Again', effort: 'low', lockVersion: 1, branchId: branch.id } }, r.cell.as(r.root)),
+        { code: 'studio.version_stale' });
+    });
+
+    test('an object view layout: changed by asking, the AI told it is one page about the object being viewed', async () => {
+      const made = await r.gateway.call(createObjectViewLayout, { body: { objectTypeId: r.type('supplier').id, name: 'Supplier page' } }, r.keyed(r.root));
+      r.modelReplies.push({
+        name: 'Supplier page', description: '', assumptions: [], notDone: [],
+        app: {
+          variables: [{ name: 'object', kind: 'selection', objectType: 'supplier' }],
+          pages: [{ id: (made.draft.definition as unknown as { pages: { id: string }[] }).pages[0]!.id, title: 'Supplier', widgets: [
+            { id: 'facts', kind: 'propertyList', grid: [1, 1, 12, 4], title: 'At a glance', source: 'object', properties: ['name', 'region'] },
+          ] }],
+          events: [],
+        },
+      });
+      const before = r.modelRequests.length;
+      const asked = await r.gateway.call(askToChangeApp, { params: { appId: made.app.id }, body: { request: 'Just the name and region at a glance', effort: 'low', lockVersion: made.draft.lockVersion } }, r.cell.as(r.root));
+      const done = await doneFor(made.app.id, asked.id);
+      assert.equal(done.state, 'done', done.failureMessage ?? '');
+      assert.match(String(r.modelRequests[before]!.body.messages[1].content), /This is an object view layout/);
+      const now = await r.gateway.call(getAppVersion, { params: { appId: made.app.id, version: made.draft.version } }, r.cell.as(r.root));
+      assert.ok((now.definition as unknown as { pages: { widgets: { id: string }[] }[] }).pages[0]!.widgets.some((w) => w.id === 'facts'));
+    });
+  });
 });
+

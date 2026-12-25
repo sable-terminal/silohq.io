@@ -46442,6 +46442,7 @@ op POST /api/v1/studio/app-drafts draftApp 201 apps:write
       appId string:uuid!
       assumptions array!
         [] string!
+      branchId string:uuid!?
       createdAt string!
       draftVersion integer!
       effort string! enum=high|low|medium
@@ -47084,6 +47085,7 @@ op GET /api/v1/studio/apps/{appId}/drafting listAppDrafting 200 apps:read
         appId string:uuid!
         assumptions array!
           [] string!
+        branchId string:uuid!?
         createdAt string!
         draftVersion integer!
         effort string! enum=high|low|medium
@@ -47104,6 +47106,7 @@ op GET /api/v1/studio/apps/{appId}/drafting listAppDrafting 200 apps:read
 op POST /api/v1/studio/apps/{appId}/drafting askToChangeApp 201 apps:write
   path.appId string:uuid!
   body object!
+    branchId string:uuid
     effort string enum=high|low|medium
     lockVersion integer!
     request string!
@@ -47111,6 +47114,7 @@ op POST /api/v1/studio/apps/{appId}/drafting askToChangeApp 201 apps:write
     appId string:uuid!
     assumptions array!
       [] string!
+    branchId string:uuid!?
     createdAt string!
     draftVersion integer!
     effort string! enum=high|low|medium
@@ -47168,6 +47172,7 @@ op POST /api/v1/studio/apps/{appId}/drafting/{draftingId}/undo undoAppDrafting 2
       appId string:uuid!
       assumptions array!
         [] string!
+      branchId string:uuid!?
       createdAt string!
       draftVersion integer!
       effort string! enum=high|low|medium

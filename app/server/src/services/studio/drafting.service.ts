@@ -23,7 +23,8 @@ import { inTransaction, type Queryable } from '../../infra/postgres.infra.ts';
 import type { AppDrafting } from '../../models/workspace/appDrafting.model.ts';
 import type { AppVersion } from '../../models/workspace/appVersion.model.ts';
 import { backgroundJobRepo } from '../../repos/platform/backgroundJob.repo.ts';
-import { appDraftingRepo, appRepo, appVersionRepo } from '../../repos/workspace/index.repo.ts';
+import { appBranchRepo, appDraftingRepo, appRepo, appVersionRepo } from '../../repos/workspace/index.repo.ts';
+import { saveBranchDraft } from './branches.service.ts';
 import { AppError, isAppError } from '../../utils/errors.util.ts';
 import { uuidv7 } from '../../utils/id.util.ts';
 import { enqueueJob, type JobHandler } from '../jobs/jobs.service.ts';
@@ -119,7 +120,7 @@ function draftingView(row: DraftingRow, stage: string | null, open: AppVersion |
   return {
     id: row.id, appId: row.appId, mode: row.mode, request: row.request, effort: row.effort, state: row.state, stage, requestedBy: row.requestedBy,
     assumptions: strings(row.assumptions), notDone: strings(row.notDone), findings: row.findings, failureMessage: row.failureMessage,
-    draftVersion: row.draftVersion,
+    draftVersion: row.draftVersion, branchId: row.branchId,
     undoable: row.mode === 'change' && row.state === 'done' && row.undoneAt === null && row.beforeDefinition !== null
       && open?.state === 'draft' && open.lockVersion === row.afterLockVersion,
     undoneAt: row.undoneAt, jobId: row.jobId, createdAt: row.createdAt, finishedAt: row.finishedAt,
@@ -154,15 +155,35 @@ export async function startDraft(deps: StudioDeps, ctx: Context, input: { descri
 }
 
 /** The open draft changed as the person asks, in the background, from the draft as they last read it. */
-export async function startChange(deps: StudioDeps, ctx: Context, appId: string, input: { request: string; effort: Effort; lockVersion: number })
-  : Promise<AppDraftingView> {
+export async function startChange(deps: StudioDeps, ctx: Context, appId: string,
+  input: { request: string; effort: Effort; lockVersion: number; branchId?: string | undefined }): Promise<AppDraftingView> {
   const me = member(ctx);
   const { app, held } = await loadApp(deps, me, appId);
   if (!canEdit(held)) throw appNotFound();
-  if (app.kind !== 'app') throw new AppError('conflict', 'Silo drafts apps; a layout is changed by hand', { code: 'studio.drafting_apps_only' });
+  // ENG-568: an object view layout is changed by asking too, as an app is.
+  if (app.kind !== 'app' && app.kind !== 'object_view_layout') throw new AppError('conflict', 'Silo changes apps and object view layouts', { code: 'studio.drafting_apps_only' });
   if (app.archivedAt !== null) throw new AppError('conflict', 'an archived app is not edited', { code: 'studio.app_archived' });
   const row = await inTransaction(deps.databases.pool('control'), me.request, async (db) => {
     await appRepo.findForUpdate(db, appId);
+    if (await appDraftingRepo.working(db, appId) !== undefined) {
+      throw new AppError('conflict', 'Silo is already working on this app: wait for it to finish', { code: 'studio.drafting_busy' });
+    }
+    // ENG-568: a branch's draft, changed and saved on the branch.
+    if (input.branchId !== undefined) {
+      const branch = await appBranchRepo.findById(db, input.branchId);
+      if (branch === undefined || branch.appId !== appId || branch.status !== 'open') {
+        throw new AppError('not_found', 'no open branch of that app', { code: 'studio.branch_not_found' });
+      }
+      const draft = await appVersionRepo.branchDraft(db, branch.id);
+      if (draft === undefined) throw new AppError('conflict', 'the branch has no open draft', { code: 'studio.drafting_no_draft' });
+      if (draft.lockVersion !== input.lockVersion) {
+        throw new AppError('conflict', 'the draft changed since you opened it: open it again, then ask', { code: 'studio.version_stale' });
+      }
+      return ask(db, me, ctx.correlationId, {
+        appId, mode: 'change', request: input.request, effort: input.effort, namedByPerson: true, draftVersion: draft.version,
+        baseLockVersion: draft.lockVersion, beforeDefinition: draft.definition as Record<string, unknown>, branchId: branch.id,
+      });
+    }
     const open = await appVersionRepo.inProgress(db, appId);
     if (open === undefined || (open.state !== 'draft' && open.state !== 'returned')) {
       throw new AppError('conflict', 'open a draft first: a published or reviewed version is not changed', { code: 'studio.drafting_no_draft' });
@@ -184,17 +205,18 @@ export async function startChange(deps: StudioDeps, ctx: Context, appId: string,
 
 async function ask(db: Queryable, me: Member, correlationId: string, input: {
   appId: string; mode: 'create' | 'change'; request: string; effort: Effort; namedByPerson: boolean; draftVersion: number;
-  baseLockVersion: number | null; beforeDefinition: Record<string, unknown> | null;
+  baseLockVersion: number | null; beforeDefinition: Record<string, unknown> | null; branchId?: string | undefined;
 }): Promise<DraftingRow> {
   const id = uuidv7();
   const job = await enqueueJob(db, me.request, { kind: DRAFT_JOB, service: 'studio', subject: { draftingId: id, appId: input.appId } });
   const row = await appDraftingRepo.insert(db, {
     id, organisationId: me.organisationId, appId: input.appId, requestedBy: me.membershipId, mode: input.mode, request: input.request,
     effort: input.effort, namedByPerson: input.namedByPerson, jobId: job.id, draftVersion: input.draftVersion, baseLockVersion: input.baseLockVersion,
-    beforeDefinition: input.beforeDefinition as never,
+    beforeDefinition: input.beforeDefinition as never, ...(input.branchId === undefined ? {} : { branchId: input.branchId }),
   });
   await recordEvent(db, me, correlationId, {
-    event: 'app_drafting_asked', resource: { type: 'app', id: input.appId }, detail: { mode: input.mode, effort: input.effort, drafting_id: id },
+    event: 'app_drafting_asked', resource: { type: 'app', id: input.appId },
+    detail: { mode: input.mode, effort: input.effort, drafting_id: id, ...(input.branchId === undefined ? {} : { branch_id: input.branchId }) },
   });
   return row;
 }
@@ -216,7 +238,10 @@ export async function list(deps: StudioDeps, ctx: Context, appId: string): Promi
   return inTransaction(deps.databases.pool('control'), me.request, async (db) => {
     const open = await appVersionRepo.inProgress(db, appId);
     const out: AppDraftingView[] = [];
-    for (const row of await appDraftingRepo.listForApp(db, appId, 20)) out.push(draftingView(row, await stageOf(db, row), open));
+    // ENG-568: a branch's change is undone against the branch's draft.
+    for (const row of await appDraftingRepo.listForApp(db, appId, 20)) {
+      out.push(draftingView(row, await stageOf(db, row), row.branchId === null ? open : await appVersionRepo.branchDraft(db, row.branchId)));
+    }
     return out;
   }, { readOnly: true });
 }
@@ -226,15 +251,19 @@ export async function undo(deps: StudioDeps, ctx: Context, appId: string, drafti
   const me = member(ctx);
   const { held } = await loadApp(deps, me, appId);
   if (!canEdit(held)) throw appNotFound();
-  const { row, open } = await inTransaction(deps.databases.pool('control'), me.request, async (db) => ({
-    row: await appDraftingRepo.findById(db, draftingId), open: await appVersionRepo.inProgress(db, appId),
-  }), { readOnly: true });
+  const { row, open } = await inTransaction(deps.databases.pool('control'), me.request, async (db) => {
+    const found = await appDraftingRepo.findById(db, draftingId);
+    // ENG-568: a branch's change is put back on the branch's draft.
+    return { row: found, open: found?.branchId != null ? await appVersionRepo.branchDraft(db, found.branchId) : await appVersionRepo.inProgress(db, appId) };
+  }, { readOnly: true });
   if (row === undefined || row.appId !== appId) throw new AppError('not_found', 'no such request', { code: 'studio.drafting_not_found' });
   if (!draftingView(row, null, open).undoable) {
     throw new AppError('conflict', row.undoneAt !== null ? 'that change is already undone' : 'the draft has been saved since Silo changed it: change it back by hand',
       { code: 'studio.drafting_not_undoable' });
   }
-  const draft = await saveDraft(deps, ctx, appId, row.beforeDefinition as Record<string, unknown>, open!.lockVersion);
+  const draft = row.branchId !== null
+    ? await saveBranchDraft(deps, ctx, appId, row.branchId, row.beforeDefinition as Record<string, unknown>, open!.lockVersion)
+    : await saveDraft(deps, ctx, appId, row.beforeDefinition as Record<string, unknown>, open!.lockVersion);
   const undone = await inTransaction(deps.databases.pool('control'), me.request, async (db) => {
     const updated = (await appDraftingRepo.update(db, row.id, { undoneAt: new Date().toISOString() }))!;
     await recordEvent(db, me, ctx.correlationId, { event: 'app_ai_change_undone', resource: { type: 'app', id: appId }, detail: { drafting_id: row.id, version: draft.version } });
@@ -315,6 +344,10 @@ function standing(name: string, description: string | null, named: ReturnType<ty
 }
 
 type Role = 'compile' | 'compile_advanced';
+
+/** ENG-568: what the AI is told of an object view layout before it changes one. */
+const LAYOUT_NOTE = 'It lays out the page each object of one type opens on (spec 34.6). Keep it to one page, and keep its variable object, '
+  + 'the object being viewed, as it is: every widget shows that object, what links to it, or what can be done to it. Do not add another page.';
 
 /** Said after the instructions while the organisation has custom pieces off (ENG-569). */
 const NO_CUSTOM_PIECES = 'Custom pieces are turned off in this organisation: use no widget of the custom kind. Replace any the app has with '
@@ -399,6 +432,8 @@ export function draftingJob(deps: StudioDeps): JobHandler {
           const named = nameDefinition(parsed.data, lookup);
           hidden = named.hidden;
           documentation = standing(app.name, app.description, named.named);
+          // ENG-568: a layout's rules, said before what it holds.
+          if (app.kind === 'object_view_layout') documentation = [{ title: 'This is an object view layout', text: LAYOUT_NOTE }, ...documentation];
         }
 
         const role: Role = row.effort === 'low' ? 'compile' : 'compile_advanced';
@@ -424,11 +459,14 @@ export function draftingJob(deps: StudioDeps): JobHandler {
         await run.stage('saving');
         run.signal.throwIfAborted();
         // The lock the person read: a draft they saved while Silo worked is never written over.
-        if (row.mode === 'change' && row.baseLockVersion === null) {
+        if (row.mode === 'change' && row.branchId === null && row.baseLockVersion === null) {
           const open = await inTransaction(pool, me.request, (db) => appVersionRepo.inProgress(db, appId), { readOnly: true });
           if (open?.version !== row.draftVersion || open.state !== 'returned') throw new AppError('conflict', 'the draft changed while Silo worked', { code: 'studio.version_stale' });
         }
-        const saved = await saveDraft(deps, ctx, appId, chosen.definition as unknown as Record<string, unknown>, row.baseLockVersion ?? undefined);
+        // ENG-568: a branch's change is saved on the branch, at the lock the person read.
+        const saved = row.branchId !== null
+          ? await saveBranchDraft(deps, ctx, appId, row.branchId, chosen.definition as unknown as Record<string, unknown>, row.baseLockVersion!)
+          : await saveDraft(deps, ctx, appId, chosen.definition as unknown as Record<string, unknown>, row.baseLockVersion ?? undefined);
         const notDone = [...chosen.answer.notDone, ...chosen.problems.slice(0, 5).map((p) => `Left out: ${p}.`)].slice(0, 15);
         await inTransaction(pool, me.request, async (db) => {
           if (row.mode === 'create' && !row.namedByPerson) {

@@ -46,8 +46,11 @@ export function useDrafting(appId: string, enabled: boolean): { latest: Drafting
   return { latest, busy };
 }
 
-export function DraftingPanel({ appId, latest, canAsk, blockedBy, lockVersion, onSaveFirst }: {
-  appId: string; latest: Drafting | undefined;
+export function DraftingPanel({ appId, branchId, latest, canAsk, blockedBy, lockVersion, onSaveFirst }: {
+  appId: string;
+  /** ENG-568: a branch's draft, changed and saved on the branch. */
+  branchId?: string | undefined;
+  latest: Drafting | undefined;
   /** The draft can be changed now (an open draft the person may edit, not in review). */
   canAsk: boolean;
   /** Why asking is not possible now, in words, where it is not. */
@@ -70,7 +73,7 @@ export function DraftingPanel({ appId, latest, canAsk, blockedBy, lockVersion, o
     if (words.length < 3) return;
     const lock = onSaveFirst === undefined ? lockVersion : await onSaveFirst();
     if (lock === undefined) return;
-    const r = await ask.run({ params: { appId }, body: { request: words, effort, lockVersion: lock } });
+    const r = await ask.run({ params: { appId }, body: { request: words, effort, lockVersion: lock, ...(branchId === undefined ? {} : { branchId }) } });
     if (r.ok) {
       setRequest('');
       say('Silo is changing the draft');

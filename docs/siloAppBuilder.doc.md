@@ -71,4 +71,11 @@ It never guesses how a system writes a value. A property's words are used only w
     writes `linked: [{ through, field }]`, as it writes everything else, by name.
   - The validator refuses a linked column read through a column the table does not show, through one that names no
     record, or to a field the named type does not have.
-- A layout (object view) and a branch's draft are changed by hand only.
+- ~~A layout (object view) and a branch's draft are changed by hand only.~~ **Closed 25 December 2026 (ENG-568):** the
+  box above the editor changes either by asking, as it changes main's draft.
+  - **A branch's draft:** asked with the branch (`branchId`) and the branch draft's lock as the person read it; Silo
+    changes the branch's draft as it stood and saves it on the branch (`saveBranchDraft`, which checks it against the
+    branch's ontology). Main is untouched. Undo puts the branch's draft back while nobody has saved it since. The
+    request records its branch (`workspace.app_drafting.branch_id`).
+  - **An object view layout:** changed as an app is, the AI told first that it lays out the page one type's objects
+    open on, to keep it one page and keep `object`, the object being viewed. Saving checks it as any layout draft.

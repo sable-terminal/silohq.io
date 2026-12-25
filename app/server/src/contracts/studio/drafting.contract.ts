@@ -139,6 +139,8 @@ export const appDraftingView = z.object({
   failureMessage: z.string().nullable(),
   /** The draft it changed: a change can be undone while the draft is as Silo left it. */
   draftVersion: z.int(),
+  /** ENG-568: the branch whose draft it changed; null for main's. */
+  branchId: z.uuid().nullable(),
   undoable: z.boolean(),
   undoneAt: z.string().nullable(),
   jobId: z.uuid().nullable(),
@@ -173,6 +175,8 @@ export const askToChangeApp = defineContract({
     effort: z.enum(EFFORTS).default('medium'),
     /** The draft as the person last read it: a change asked over edits they have not seen is refused. */
     lockVersion: z.int().min(1),
+    /** ENG-568: a branch's draft rather than main's (its lockVersion is the branch draft's). */
+    branchId: z.uuid().optional(),
   }),
   response: appDraftingView,
 });

@@ -12204,6 +12204,8 @@ create table workspace.app_drafting (
   state              text not null default 'queued' check (state in ('queued', 'working', 'done', 'failed', 'cancelled')),
   job_id             uuid,
   draft_version      integer not null check (draft_version >= 1),
+  -- ENG-568: a change asked on a branch's draft, saved there; null for main's draft.
+  branch_id          uuid,
   base_lock_version  integer,
   before_definition  jsonb,
   after_lock_version integer,
@@ -12218,8 +12220,10 @@ create table workspace.app_drafting (
   unique (organisation_id, id),
   foreign key (organisation_id, app_id) references workspace.apps (organisation_id, id),
   foreign key (organisation_id, requested_by) references iam.memberships (organisation_id, id),
+  foreign key (organisation_id, branch_id) references workspace.app_branches (organisation_id, id),
   check ((state in ('done', 'failed', 'cancelled')) = (finished_at is not null)),
-  check (undone_at is null or (mode = 'change' and state = 'done'))
+  check (undone_at is null or (mode = 'change' and state = 'done')),
+  check (branch_id is null or mode = 'change')
 );
 comment on table workspace.app_drafting is
   'What a person asked Silo''s AI to build or change in an app''s draft, its state, what the AI assumed and what Undo puts back.';
@@ -12227,6 +12231,7 @@ comment on column workspace.app_drafting.request is 'The person''s own words, as
 comment on column workspace.app_drafting.before_definition is 'A change: the draft''s definition as it stood when asked, put back by Undo.';
 comment on column workspace.app_drafting.after_lock_version is 'The draft''s lock version as Silo saved it: Undo only while it is still this.';
 create index app_drafting_app on workspace.app_drafting (organisation_id, app_id, created_at desc);
+create index app_drafting_branch on workspace.app_drafting (organisation_id, branch_id) where branch_id is not null;
 create unique index app_drafting_one_working on workspace.app_drafting (organisation_id, app_id)
   where state in ('queued', 'working');
 select platform.enable_tenant_rls('workspace.app_drafting');

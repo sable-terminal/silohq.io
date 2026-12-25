@@ -20,6 +20,7 @@ export interface AppDrafting {
   state: 'queued' | 'working' | 'done' | 'failed' | 'cancelled';
   jobId: string | null;
   draftVersion: number;
+  branchId: string | null;
   baseLockVersion: number | null;
   /** A change: the draft's definition as it stood when asked, put back by Undo. */
   beforeDefinition: JsonValue | null;
@@ -48,6 +49,7 @@ export interface NewAppDrafting {
   state?: 'queued' | 'working' | 'done' | 'failed' | 'cancelled';
   jobId?: string | null;
   draftVersion: number;
+  branchId?: string | null;
   baseLockVersion?: number | null;
   beforeDefinition?: JsonValue | null;
   afterLockVersion?: number | null;
@@ -66,6 +68,7 @@ export type AppDraftingChanges = Partial<Pick<AppDrafting,
   'namedByPerson'
   | 'state'
   | 'jobId'
+  | 'branchId'
   | 'baseLockVersion'
   | 'beforeDefinition'
   | 'afterLockVersion'
@@ -94,6 +97,7 @@ export const appDraftingTable: TableSpec<AppDrafting> = {
     state: '"state"',
     jobId: '"job_id"',
     draftVersion: '"draft_version"',
+    branchId: '"branch_id"',
     baseLockVersion: '"base_lock_version"',
     beforeDefinition: '"before_definition"',
     afterLockVersion: '"after_lock_version"',
@@ -119,6 +123,7 @@ export const appDraftingTable: TableSpec<AppDrafting> = {
     '"state"',
     '"job_id" as "jobId"',
     '"draft_version" as "draftVersion"',
+    '"branch_id" as "branchId"',
     '"base_lock_version" as "baseLockVersion"',
     '"before_definition" as "beforeDefinition"',
     '"after_lock_version" as "afterLockVersion"',

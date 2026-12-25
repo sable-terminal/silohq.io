@@ -176,8 +176,8 @@ function Design({ app, open, branchId, head, canEdit, layout, published }: {
   const [loaded, setLoaded] = useState<{ id: string; lockVersion: number } | undefined>();
   const [dirty, setDirty] = useState(false);
   const [opening, setOpening] = useState<{ pending: boolean; error: unknown }>({ pending: false, error: undefined });
-  // Silo's AI on main's draft (a branch's draft and a layout are changed by hand).
-  const asking = !layout && branchId === undefined;
+  // Silo's AI on any draft: main's, a branch's (saved on the branch) and an object view layout's (ENG-568).
+  const asking = true;
   const drafting = useDrafting(appId, asking && canEdit);
 
   // The draft as read: taken while nothing is changed here; a newer save by someone else is said, never merged over edits.
@@ -237,7 +237,7 @@ function Design({ app, open, branchId, head, canEdit, layout, published }: {
       {d.state === 'returned' ? <Banner tone="warn" title="Returned">The reviewer sent it back. Change it and submit it again.</Banner> : null}
       {stale && dirty ? <Banner tone="warn" title="Saved by someone else since you opened it">Saving now would be refused. Copy what you changed, then read it again.</Banner> : null}
       {asking && canEdit ? (
-        <DraftingPanel appId={appId} latest={drafting.latest} canAsk={!inReview && (d.state === 'draft' || d.state === 'returned')}
+        <DraftingPanel appId={appId} branchId={branchId} latest={drafting.latest} canAsk={!inReview && (d.state === 'draft' || d.state === 'returned')}
           blockedBy={inReview ? 'It is in review: it cannot be changed while it waits' : stale && dirty ? 'Saved by someone else since you opened it' : undefined}
           lockVersion={d.lockVersion} onSaveFirst={dirty ? save : undefined} />
       ) : null}
