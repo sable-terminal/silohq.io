@@ -15,6 +15,7 @@ export interface SupportTicket {
   subject: string;
   category: 'question' | 'problem' | 'access' | 'billing' | 'feature' | 'security';
   severity: 'low' | 'normal' | 'high' | 'urgent';
+  support: 'standard' | 'priority';
   status: 'waiting_on_silo' | 'waiting_on_customer' | 'resolved' | 'closed';
   place: string | null;
   correlationIds: string[];
@@ -38,6 +39,7 @@ export interface NewSupportTicket {
   subject: string;
   category: 'question' | 'problem' | 'access' | 'billing' | 'feature' | 'security';
   severity?: 'low' | 'normal' | 'high' | 'urgent';
+  support?: 'standard' | 'priority';
   place?: string | null;
   correlationIds?: string[];
   refs?: JsonValue;
@@ -67,6 +69,7 @@ export const supportTicketTable: TableSpec<SupportTicket> = {
     subject: '"subject"',
     category: '"category"',
     severity: '"severity"',
+    support: '"support"',
     status: '"status"',
     place: '"place"',
     correlationIds: '"correlation_ids"',
@@ -89,6 +92,7 @@ export const supportTicketTable: TableSpec<SupportTicket> = {
     '"subject"',
     '"category"',
     '"severity"',
+    '"support"',
     '"status"',
     '"place"',
     '"correlation_ids" as "correlationIds"',

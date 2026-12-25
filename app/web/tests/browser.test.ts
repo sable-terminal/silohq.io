@@ -331,15 +331,13 @@ describe('the web client in a browser', { skip }, () => {
     await page.getByRole('button', { name: 'Continue' }).click();
     await page.getByRole('heading', { name: 'Choose a plan' }).waitFor();
     assert.match(await count.innerText(), /2\D+2/);
-    assert.equal(await page.getByRole('radio', { name: 'Business', exact: true }).isChecked(), true, 'Business is the plan to start from');
-    // Business is priced by what is chosen (D301): five seats, eight systems, 2,000 tokens and five
-    // simulations a person, billed yearly: £560 + £5,000 + £750 + £1,600.
-    await page.getByLabel('Connected systems').fill('8');
-    await page.getByLabel('Tokens a person').selectOption('2000');
-    await page.getByLabel('Annually').check();
+    assert.equal(await page.getByRole('radio', { name: 'Professional', exact: true }).isChecked(), true, 'the recommended plan to start from');
+    // Plans are priced per user a month and paid yearly (ENG-744): Business for eight users, £350 × 12 × 8.
+    await page.getByRole('radio', { name: 'Business', exact: true }).check();
+    await page.getByLabel('Users').fill('8');
     await page.getByText('Total a year').waitFor();
-    await page.getByRole('cell', { name: '£7,910.00 + VAT' }).waitFor();
-    await page.getByText('Pay £7,910.00 + VAT a year by card at checkout.').waitFor();
+    await page.getByRole('cell', { name: '£33,600.00 + VAT' }).waitFor();
+    await page.getByText('Pay £33,600.00 + VAT for the year by card at checkout.').waitFor();
     const answer = (text: string) => page.locator('dd').filter({ hasText: new RegExp(`^${text}$`) });
     await answer('Fay Founder, Head of Operations').waitFor();
     await answer('founder@northwind.example').waitFor();
@@ -351,13 +349,12 @@ describe('the web client in a browser', { skip }, () => {
     await page.getByRole('button', { name: 'Continue' }).click();
     await answer('northwind').waitFor();
     assert.equal(await page.getByRole('radio', { name: 'Business', exact: true }).isChecked(), true, 'the plan chosen is kept');
-    assert.equal(await page.getByLabel('Annually').isChecked(), true);
-    assert.equal(await page.getByLabel('Connected systems').inputValue(), '8', 'and what it buys');
+    assert.equal(await page.getByLabel('Users').inputValue(), '8', 'and its users');
     await page.getByRole('button', { name: 'Send confirmation link' }).waitFor();
 
     // A pilot instead: paid by invoice with a purchase order, its terms fixed and stated.
     await page.getByRole('radio', { name: 'Pilot', exact: true }).check();
-    assert.equal(await page.getByLabel('Seats').count(), 0, 'a pilot\'s seats are fixed');
+    assert.equal(await page.getByLabel('Users').count(), 0, 'a pilot\'s seats are fixed');
     await page.getByText('After it ends').waitFor();
     await page.getByLabel('Invoice', { exact: true }).check();
     await page.getByLabel('Purchase order (optional)').fill('PO-4471');

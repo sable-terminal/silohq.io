@@ -19,6 +19,46 @@ fixed set of areas, in a fixed order the navigation tests hold, so a new area th
 - Until then: (b), which is how DM9 is being built. The pages link to one another, so moving them to (a) would change
   only the navigation.
 
+Billing and contract deployments (epic ENG-743, docs/siloBilling.doc.md), asked for on 25 December 2026.
+
+**D-46 What each self-serve plan includes.** Tommy set the plans and prices; the allowances are proposed, carrying
+D301's unit costs forward so its margins hold. Per user a month unless said:
+
+| | Starter £100 | Professional £200 | Business £350 |
+|---|---|---|---|
+| Tokens a person | 1,000 | 2,500 | 5,000 |
+| Simulations a person | 5 | 15 | 30 |
+| Connected systems (organisation) | 5 | 20 | 50 |
+| Data Silo storage (organisation) | 50 GB | 200 GB | 500 GB |
+| Data Silo compute a month (organisation) | 10 hours | 40 hours | 120 hours |
+| Ask turns and background jobs at once, a person | 2 | 4 | 8 |
+| Support | standard | standard | priority |
+
+- *Recommended:* these figures. Top-ups as now; SSO, SCIM, custom roles and the connector builders stay contract-only.
+- Until then: built with these, kept in one table in code.
+
+**D-47 Changing plan or seats mid-year.** (a) Upgrades and added seats at once, charged pro rata for the rest of the
+year; downgrades and fewer seats at renewal. *Recommended:* the customer never loses what they paid for mid-year, and
+Silo is never owed a refund. (b) Every change at once, both ways, with credit for downgrades.
+- Until then: (a).
+
+**D-48 Connecting Xero (Tommy's to do).** Register Silo's app at developer.xero.com under Silo Technologies' Xero login
+(a web app, its redirect the staff console's Settings › Xero), then connect it from the console. It asks for
+`accounting.transactions`, `accounting.contacts` and `offline_access`.
+- Until then: everything runs against a stand-in of Xero's API.
+
+**D-49 The customer's link for a contract deployment.** (a) A one-time link for the customer's first Admin, valid 14
+days, which can be issued again; opening it they name the organisation and set up their sign-in (password with MFA, or
+SSO where the contract has it). *Recommended.* (b) Staff create the first Admin themselves and send an ordinary
+invitation.
+- Until then: (a).
+
+**D-50 The staff identity provider (Tommy's to choose).** The admin portal signs staff in only through one OIDC
+provider, requiring a hardware security key by default. (a) Google Workspace for silohq.io, with security keys
+enforced for staff. *Recommended if silohq.io mail is on Google Workspace.* (b) Microsoft Entra ID. (c) Another OIDC
+provider.
+- Until then: a stand-in provider in tests and on the local Silo.
+
 Answered on 22 December 2026: D-1 and D-9 to D-13, D-15 to D-20, and D-23 (the REST catalog: Apache Polaris). They are
 recorded in section 8 of docs/siloDataSilo.doc.md.
 

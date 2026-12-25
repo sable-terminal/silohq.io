@@ -239,23 +239,23 @@ describe('self-serve sign-up (decision 2026-11-14)', () => {
   const start = (email: string, organisationSlug: string) => call(undefined, 'POST', '/signups', {
     body: {
       firstName: 'Fay', lastName: 'Founder', jobTitle: 'Operations Director', email, organisationName: 'Newco Ltd', organisationSlug,
-      timeZone: 'Europe/Paris', plan: 'business', term: 'monthly', seats: 3, tokensPerSeat: 300, simulationsPerSeat: 0, systems: 5,
+      timeZone: 'Europe/Paris', plan: 'starter', seats: 3,
     },
   });
   const linkFor = (email: string) => [...signupLinks].reverse().find((s) => s.email === email)!.token;
 
   test('a taken slug is refused; otherwise a one-time link goes to the address', async () => {
     const nameless = await call(undefined, 'POST', '/signups', {
-      body: { email: 'nameless@newco.example', organisationName: 'Newco Ltd', organisationSlug: 'newco-nameless', plan: 'business', term: 'monthly', seats: 3, tokensPerSeat: 300, simulationsPerSeat: 0, systems: 5 },
+      body: { email: 'nameless@newco.example', organisationName: 'Newco Ltd', organisationSlug: 'newco-nameless', plan: 'starter', seats: 3 },
     });
     assert.deepEqual([nameless.status, nameless.body.error.category], [400, 'validation'], 'the founder\'s name comes with the sign-up (D300)');
-    const body = { firstName: 'Fay', lastName: 'Founder', email: 'calendar@newco.example', organisationName: 'Newco Ltd', plan: 'business', term: 'monthly', seats: 3, tokensPerSeat: 300, simulationsPerSeat: 0, systems: 5 };
+    const body = { firstName: 'Fay', lastName: 'Founder', email: 'calendar@newco.example', organisationName: 'Newco Ltd', plan: 'starter', seats: 3 };
     const nowhere = await call(undefined, 'POST', '/signups', { body: { ...body, organisationSlug: 'newco-nowhere', timeZone: 'Mars/Olympus_Mons' } });
     assert.equal(nowhere.status, 202, nowhere.text);
     const { rows: [zoned] } = await migrate.query(`select calendar_time_zone from iam.signups where email = 'calendar@newco.example'`);
     assert.equal(zoned.calendar_time_zone, 'Europe/London', 'a browser time zone the database does not know falls back: nobody chose it');
-    const { rows: [chose] } = await migrate.query(`select tokens_per_seat, simulations_per_seat, systems from iam.signups where email = 'calendar@newco.example'`);
-    assert.deepEqual([chose.tokens_per_seat, chose.simulations_per_seat, chose.systems], [300, 0, 5], 'what the subscription will buy waits with the sign-up (D301)');
+    const { rows: [chose] } = await migrate.query(`select plan, seats, term from iam.signups where email = 'calendar@newco.example'`);
+    assert.deepEqual([chose.plan, chose.seats, chose.term], ['starter', 3, 'annual'], 'the plan the subscription will buy waits with the sign-up (ENG-744)');
     const taken = await start('founder@newco.example', 'acme');
     assert.deepEqual([taken.status, taken.body.error.code], [409, 'signup.slug_taken']);
     const started = await start('Founder@Newco.example', 'newco');
@@ -276,7 +276,7 @@ describe('self-serve sign-up (decision 2026-11-14)', () => {
     assert.equal(session.status, 200, session.text);
     const { rows: [org] } = await migrate.query(
       `select id, plan, name, calendar_time_zone, week_start_day, financial_year_start_month from iam.organisations where slug = 'newco'`);
-    assert.deepEqual([org.plan, org.name], ['business', 'Newco Ltd']);
+    assert.deepEqual([org.plan, org.name], ['starter', 'Newco Ltd']);
     assert.deepEqual([org.calendar_time_zone, org.week_start_day, org.financial_year_start_month], ['Europe/Paris', 1, null],
       'the browser\'s time zone; weeks from Monday and the calendar year until Settings › Calendar changes them');
     const { rows: roles } = await migrate.query(
@@ -292,7 +292,7 @@ describe('self-serve sign-up (decision 2026-11-14)', () => {
     assert.equal((await authEvents(org.id, 'organisation_signed_up')).length, 1);
     const { rows: placed } = await migrate.query(
       `select payload->'detail' as detail from platform.outbox where organisation_id = $1 and payload->>'event' = 'tenant_placed'`, [org.id]);
-    assert.deepEqual(placed.map((r) => [r.detail.route, r.detail.plan]), [['signup', 'business']], 'placed in this cell, in its own log');
+    assert.deepEqual(placed.map((r) => [r.detail.route, r.detail.plan]), [['signup', 'starter']], 'placed in this cell, in its own log');
     const again = await call(undefined, 'POST', '/signups/complete', { body: { token, password: PASSWORD } });
     assert.deepEqual([again.status, again.body.error.code], [401, 'signup.invalid'], 'the link works once');
   });
@@ -325,9 +325,14 @@ describe('self-serve sign-up (decision 2026-11-14)', () => {
     })], config, { logger: quiet });
     const client = createServiceClient({ caller: 'gateway', http: { ...config.http, serviceUrls: { auth: `http://127.0.0.1:${dedicated.port}` } } });
     try {
+      // A plan is sold on shared cloud only (ENG-744); a dedicated cell's organisation comes by contract or the pilot.
+      await assert.rejects(client.call(startSignup, { body: {
+        firstName: 'Dee', lastName: 'Fence', email: 'dee@defenceco.example', organisationName: 'Defence Co', organisationSlug: 'defenceco',
+        timeZone: 'Europe/London', plan: 'starter', seats: 3,
+      } }), { code: 'signup.shared_cloud_only' });
       await client.call(startSignup, { body: {
         firstName: 'Dee', lastName: 'Fence', email: 'dee@defenceco.example', organisationName: 'Defence Co', organisationSlug: 'defenceco',
-        timeZone: 'Europe/London', plan: 'business', term: 'monthly', seats: 3, tokensPerSeat: 300, simulationsPerSeat: 0, systems: 5,
+        timeZone: 'Europe/London', plan: 'pilot', pilotPayment: 'invoice',
       } });
       await client.call(completeSignup, { body: { token: linkFor('dee@defenceco.example'), password: PASSWORD } });
       const { rows: [org] } = await migrate.query(`select operator_access_approval_required as ask from iam.organisations where slug = 'defenceco'`);
@@ -353,7 +358,7 @@ describe('email domains (decision 2026-11-14)', () => {
     assert.equal((await authEvents(acme.organisationId, 'domain_verified')).length, 1);
 
     const blocked = await call(undefined, 'POST', '/signups', {
-      body: { firstName: 'Sam', lastName: 'Someone', email: 'someone@acme.example', organisationName: 'Shadow', organisationSlug: 'shadow-acme', plan: 'business', term: 'monthly', seats: 1, tokensPerSeat: 300, simulationsPerSeat: 0, systems: 5 },
+      body: { firstName: 'Sam', lastName: 'Someone', email: 'someone@acme.example', organisationName: 'Shadow', organisationSlug: 'shadow-acme', plan: 'starter', seats: 1 },
     });
     assert.deepEqual([blocked.status, blocked.body.error.code], [409, 'signup.domain_claimed']);
 
@@ -369,7 +374,7 @@ describe('email domains (decision 2026-11-14)', () => {
 
     assert.equal((await call(root, 'DELETE', `/domains/${added.body.id}`, {})).status, 204);
     const open = await call(undefined, 'POST', '/signups', {
-      body: { firstName: 'Sam', lastName: 'Someone', email: 'someone@acme.example', organisationName: 'Shadow', organisationSlug: 'shadow-acme', plan: 'business', term: 'monthly', seats: 1, tokensPerSeat: 300, simulationsPerSeat: 0, systems: 5 },
+      body: { firstName: 'Sam', lastName: 'Someone', email: 'someone@acme.example', organisationName: 'Shadow', organisationSlug: 'shadow-acme', plan: 'starter', seats: 1 },
     });
     assert.equal(open.status, 202, 'the claim ended with the domain');
   });

@@ -19,6 +19,8 @@
 //   is checked on the person's authority as it is then, and each charge counts against the budgets as it is made.
 // - Its end is recorded once, by the worker that holds it, and the asker is told (job_finished), unless the handler says
 //   not to.
+// - A person's jobs count against their organisation's plan bound on work running at once (ENG-744); over it, the request
+//   is refused and nothing is queued.
 // - Developer Mode (ENG-725): a job asked for through a credential or a signed-in tool counts against its organisation's
 //   bound on jobs still to finish, per credential or sign-in and per person; over it, the request is refused and nothing is
 //   queued.
@@ -79,8 +81,19 @@ export async function enqueueJob(db: Queryable, request: RequestContext, job: { 
   const userId = request.userId ?? (await membershipRepo.findById(db, asker.membershipId))?.userId;
   if (userId === undefined) throw new AppError('forbidden', 'background work is asked for by a member of an organisation', { code: 'jobs.member_required' });
   if (asker.sessionId !== null) await admitDeveloperJob(db, asker.sessionId);
+  await admitPersonJob(db, asker.membershipId);
   return backgroundJobRepo.insert(db, {
     ...base, organisationId: asker.organisationId, requestedBy: asker.membershipId, userId, sessionId: asker.sessionId,
+  });
+}
+
+/** Refused when the person already has as much running as their organisation's plan allows one person at once (ENG-744). */
+async function admitPersonJob(db: Queryable, membershipId: string): Promise<void> {
+  const admission = await backgroundJobRepo.personAdmission(db, membershipId);
+  if (admission === undefined || admission.open < admission.limit) return;
+  throw new AppError('rate_limited', `you have ${admission.open} things Silo is still working on, the most your plan runs for one person at once: `
+    + 'wait for one to finish, or an admin can move to a plan that runs more', {
+    code: 'jobs.plan_concurrency_limit', retryAfterSeconds: 5, details: { limit: admission.limit },
   });
 }
 

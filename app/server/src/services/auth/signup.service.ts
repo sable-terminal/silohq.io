@@ -1,9 +1,9 @@
-// Self-serve sign-up (decision 2026-11-14; D78). Business, its allowances chosen (D301), and the fixed paid
-// pilot (decision 2026-11-27); Enterprise stays on contract, and the sovereign build has no
-// self-serve sign-up.
+// Self-serve sign-up (decision 2026-11-14; D78). A plan (ENG-744) and its users, or the fixed paid
+// pilot (decision 2026-11-27); Enterprise stays on contract, the sovereign build has no
+// self-serve sign-up, and a plan is sold on a shared commercial cell only.
 //
 // Start: the founder's name, job title and address, the organisation's name, slug and time zone,
-// and its plan, term, seats and allowances (the name and title are kept only until the sign-up completes). A link with a
+// and its plan and users (the name and title are kept only until the sign-up completes). A link with a
 // one-time token goes to the address; the answer is the same whether or not the address has
 // an account. Requests are limited per client address and per address, like resets.
 //
@@ -21,9 +21,9 @@ import { outboxRepo } from '../../repos/platform/index.repo.ts';
 import { domainOf } from './domains.service.ts';
 import { startCheckout } from '../../contracts/billing/subscription.contract.ts';
 import { PILOT_TERMS, startPilot } from '../../contracts/billing/pilot.contract.ts';
+import type { PlanId } from '../../contracts/billing/pricing.contract.ts';
 import { SIGNUP_HOURS } from '../../contracts/auth/signup.contract.ts';
 import type { SessionView } from '../../contracts/auth/session.contract.ts';
-import type { ParsedInput } from '../../contracts/endpoint.contract.ts';
 import { inTransaction } from '../../infra/postgres.infra.ts';
 import { membershipRepo, organisationDomainRepo, organisationRepo, roleAssignmentRepo, signupRepo, userRepo } from '../../repos/iam/index.repo.ts';
 import { normaliseEmail } from '../../utils/email.util.ts';
@@ -47,12 +47,16 @@ function available(deps: AuthDeps): void {
 }
 
 export async function startSignup(deps: AuthDeps, input: {
-  firstName: string; lastName: string; jobTitle?: string | undefined; email: string; organisationName: string; organisationSlug: string; plan: 'business' | 'pilot';
-  term?: 'monthly' | 'annual' | undefined; seats?: number | undefined; pilotPayment?: 'card' | 'invoice' | undefined;
-  tokensPerSeat?: number | undefined; simulationsPerSeat?: number | undefined; systems?: number | undefined;
+  firstName: string; lastName: string; jobTitle?: string | undefined; email: string; organisationName: string; organisationSlug: string;
+  plan: PlanId | 'pilot'; seats?: number | undefined; pilotPayment?: 'card' | 'invoice' | undefined;
   purchaseOrder?: string | undefined; timeZone?: string | undefined; client?: Client;
 }, correlationId: string): Promise<{ expiresAt: string }> {
   available(deps);
+  // Self-serve plans are on Silo's shared cloud only (Tommy, 25 December 2026; ENG-744): a dedicated, VPC-linked or
+  // on-site deployment is a contract, set up from the staff console.
+  if (input.plan !== 'pilot' && deps.config.cell.kind !== 'commercial') {
+    throw new AppError('forbidden', 'plans are bought on Silo\'s shared cloud; this deployment is on contract', { code: 'signup.shared_cloud_only' });
+  }
   const { security } = deps.config;
   const ipHash = deps.guard.addressHash(input.client?.address);
   if (ipHash) await deps.guard.limit('login_address', ipHash, security.rateLimits.loginAttemptsPerAddress, security.rateLimits.windowSeconds);
@@ -78,9 +82,8 @@ export async function startSignup(deps: AuthDeps, input: {
       // The browser's zone, sent without asking: one the database does not know is not the person's to fix.
       calendarTimeZone: input.timeZone !== undefined && await signupRepo.knownTimeZone(db, input.timeZone) ? input.timeZone : 'Europe/London',
       organisationName: input.organisationName, organisationSlug: input.organisationSlug, plan: input.plan,
-      term: pilot ? null : input.term!, seats: pilot ? PILOT_TERMS.seats : input.seats!, pilotPayment: pilot ? input.pilotPayment! : null,
+      term: pilot ? null : 'annual', seats: pilot ? PILOT_TERMS.seats : input.seats!, pilotPayment: pilot ? input.pilotPayment! : null,
       purchaseOrder: pilot ? input.purchaseOrder ?? null : null, tokenHash: hash, expiresAt,
-      tokensPerSeat: pilot ? null : input.tokensPerSeat!, simulationsPerSeat: pilot ? null : input.simulationsPerSeat!, systems: pilot ? null : input.systems!,
     });
   });
   await deps.signupDelivery.deliver({ email, organisationName: input.organisationName, token, expiresAt, correlationId });
@@ -176,13 +179,7 @@ export async function completeSignup(deps: AuthDeps, input: {
       }, as);
       checkoutUrl = started.checkoutUrl;
     } else {
-      const checkout = await deps.services.call(startCheckout, {
-        body: {
-          term: signup.term!, seats: signup.seats, systems: signup.systems!,
-          tokensPerSeat: signup.tokensPerSeat! as ParsedInput<typeof startCheckout>['body']['tokensPerSeat'],
-          simulationsPerSeat: signup.simulationsPerSeat! as ParsedInput<typeof startCheckout>['body']['simulationsPerSeat'],
-        },
-      }, as);
+      const checkout = await deps.services.call(startCheckout, { body: { plan: signup.plan, seats: signup.seats } }, as);
       checkoutUrl = checkout.checkoutUrl;
     }
   } catch (error) {

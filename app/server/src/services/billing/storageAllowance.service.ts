@@ -15,8 +15,9 @@ import type { HandlerContext } from '../../infra/http.infra.ts';
 import { inTransaction, type Queryable } from '../../infra/postgres.infra.ts';
 import type { StorageAllowance, StorageQuoteRequest } from '../../models/billing/index.model.ts';
 import {
-  contractRepo, storageAllowanceRepo, storageAllowanceWarningRepo, storageMeasurementRepo, storageQuoteRequestRepo,
+  contractRepo, entitlementRepo, storageAllowanceRepo, storageAllowanceWarningRepo, storageMeasurementRepo, storageQuoteRequestRepo,
 } from '../../repos/billing/index.repo.ts';
+import { PLANS, type PlanId } from '../../contracts/billing/pricing.contract.ts';
 import { AppError } from '../../utils/errors.util.ts';
 import { uuidv7 } from '../../utils/id.util.ts';
 import { staffOf } from './contracts.service.ts';
@@ -46,12 +47,17 @@ async function standing(db: Queryable): Promise<StorageStandingView & { inForce:
   const measured = await storageMeasurementRepo.latestOfStore(db, STORE);
   const usage = measured === undefined ? null : { usedBytes: Number(measured.bytesHeld), measuredAt: measured.measuredAt };
   const warnings = inForce === undefined ? [] : await storageAllowanceWarningRepo.forAllowance(db, inForce.id);
+  // Without one staff recorded, a self-serve plan's storage is what is included (ENG-744).
+  const plan = inForce === undefined ? await entitlementRepo.openPlanAllowances(db) : undefined;
+  const planned = plan?.plan != null && plan.storageIncludedBytes > 0
+    ? { allowanceBytes: plan.storageIncludedBytes, effectiveFrom: today(), contractReference: `${PLANS[plan.plan as PlanId].name} plan` } : null;
+  const allowance = inForce === undefined ? planned
+    : { allowanceBytes: Number(inForce.allowanceBytes), effectiveFrom: inForce.effectiveFrom.slice(0, 10), contractReference: inForce.contractReference };
   return {
     inForce,
     usage,
-    allowance: inForce === undefined ? null
-      : { allowanceBytes: Number(inForce.allowanceBytes), effectiveFrom: inForce.effectiveFrom.slice(0, 10), contractReference: inForce.contractReference },
-    percent: inForce === undefined || usage === null ? null : percentOf(usage.usedBytes, Number(inForce.allowanceBytes)),
+    allowance,
+    percent: allowance === null || usage === null ? null : percentOf(usage.usedBytes, allowance.allowanceBytes),
     warnings: warnings.map((w) => ({ threshold: w.threshold as 80 | 100, measuredAt: w.measuredAt })),
     requests: (await storageQuoteRequestRepo.listForOrganisation(db, 50)).map(requestView),
   };

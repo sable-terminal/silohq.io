@@ -44,9 +44,9 @@ export function PlanRoomNotice({ need }: { need: PlanNeed }) {
   if (room.upgrade !== null && limit !== null && need !== 'visual') {
     return (
       <Banner tone="warn" title="Every system on your plan is in use"
-        action={<LinkButton size="sm" href="/settings/billing/">{room.upgrade === 'systems' ? 'Add systems to your plan' : 'See your plan'}</LinkButton>}>
+        action={<LinkButton size="sm" href="/settings/billing/">{room.upgrade === 'plan' ? 'Move to a bigger plan' : 'See your plan'}</LinkButton>}>
         Your plan includes {plural(limit, 'connected system')} and {used} {used === 1 ? 'is' : 'are'} in use.{' '}
-        {room.upgrade === 'systems' ? 'Add systems to your plan' : 'Upgrade to Enterprise'} to connect another; your existing connections keep working.
+        {room.upgrade === 'plan' ? 'Move to a plan with more systems' : 'Upgrade to Enterprise'} to connect another; your existing connections keep working.
       </Banner>
     );
   }

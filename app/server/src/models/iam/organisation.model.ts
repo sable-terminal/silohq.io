@@ -20,7 +20,7 @@ export interface Organisation {
    * members never sign in, auth mints their sessions for the agent alone.
    */
   isSynthetic: boolean;
-  plan: 'business' | 'enterprise' | 'pilot';
+  plan: 'starter' | 'professional' | 'business' | 'enterprise' | 'pilot';
   ssoRequired: boolean;
   mfaRequired: boolean;
   storageEnabled: boolean;
@@ -87,7 +87,7 @@ export interface NewOrganisation {
   slug: string;
   status?: 'active' | 'suspended' | 'closed';
   isSynthetic?: boolean;
-  plan: 'business' | 'enterprise' | 'pilot';
+  plan: 'starter' | 'professional' | 'business' | 'enterprise' | 'pilot';
   ssoRequired?: boolean;
   mfaRequired?: boolean;
   storageEnabled?: boolean;

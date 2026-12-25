@@ -18,6 +18,12 @@ export const subscriptionRepo = {
     return (rows as { organisation_id: string }[]).map((r) => r.organisation_id);
   },
 
+  /** Organisations whose subscription moves to a cheaper plan at a renewal before this time (D-47). */
+  async pendingPlanDue(db: Queryable, before: string, limit: number): Promise<string[]> {
+    const { rows } = await db.query('select organisation_id from billing.subscriptions_pending_plan_due($1, $2)', [before, limit]);
+    return (rows as { organisation_id: string }[]).map((r) => r.organisation_id);
+  },
+
   insert(db: Queryable, row: NewSubscription): Promise<Subscription> {
     return insertRow(db, subscriptionTable, row);
   },

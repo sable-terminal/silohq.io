@@ -131,7 +131,7 @@ export const ROUTES = {
   changeIndexProperties: { method: 'POST', path: '/api/v1/object-indexes/:siloId/types/:definitionId/properties', keyed: false, session: 'complete', access: { permission: 'silo.manage' }, writes: true },
   changeOwnPassword: { method: 'POST', path: '/api/v1/password', keyed: false, session: 'complete', access: 'own', writes: true },
   changeRetention: { method: 'POST', path: '/api/v1/siloes/:siloId/retention', keyed: false, session: 'complete', access: { permission: 'silo.manage' }, writes: true },
-  changeSubscription: { method: 'PUT', path: '/api/v1/billing/subscription/allowances', keyed: true, session: 'complete', access: { permission: 'billing.manage' }, writes: true },
+  changeSubscription: { method: 'PUT', path: '/api/v1/billing/subscription/plan', keyed: true, session: 'complete', access: { permission: 'billing.manage' }, writes: true },
   checkComposition: { method: 'POST', path: '/api/v1/block-compositions', keyed: false, session: 'complete', access: { permission: 'block.use' }, writes: false },
   checkPipelineUpdate: { method: 'POST', path: '/api/v1/pipelines/:pipelineId/updates/:updateId/check', keyed: false, session: 'complete', access: { permission: 'pipeline.save' }, writes: true, timeoutMs: 120000 },
   checkSiloStores: { method: 'POST', path: '/api/v1/siloes/store-checks', keyed: false, session: 'complete', access: { permission: 'silo.enable' }, writes: true, timeoutMs: 270000 },

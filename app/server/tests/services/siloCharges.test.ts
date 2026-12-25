@@ -93,9 +93,9 @@ before(async () => {
   // A live card subscription whose entitlement includes 10 GiB of Silo storage.
   const subscription = uuidv7();
   await cell.migrate.query(
-    `insert into billing.subscriptions (id, organisation_id, plan, seat_count, term, discount_tier, stripe_customer_id, stripe_subscription_id,
+    `insert into billing.subscriptions (id, organisation_id, plan, seat_count, term, stripe_customer_id, stripe_subscription_id,
        current_period_start, current_period_end, status)
-     values ($1, $2, 'business', 5, 'monthly', 'list', 'cus_live', 'sub_live', '2026-10-15', '2026-11-15', 'active')`, [subscription, cell.org]);
+     values ($1, $2, 'business', 5, 'annual', 'cus_live', 'sub_live', '2026-10-15', '2026-11-15', 'active')`, [subscription, cell.org]);
   await cell.migrate.query(
     `insert into billing.entitlements (id, organisation_id, seats, tokens_per_seat_period, simulations_per_seat_period, daily_token_limit,
        storage_included_bytes, capabilities, source, subscription_id, effective_from)

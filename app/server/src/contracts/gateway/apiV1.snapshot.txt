@@ -7471,13 +7471,17 @@ op GET /api/v1/billing readBilling 200 billing:read
     entitlement object!?
       capabilities array!
         [] string!
+      computeSecondsPeriod string!?
+      concurrencyPerPerson integer!?
       connectionsLimit integer!?
       dailyTokenLimit integer!
       effectiveFrom string:date-time!
+      plan string!?
       seats integer!
       simulationsPerSeatPeriod integer!
       source string! enum=contract|pilot|sovereign_terms|subscription
       storageIncludedBytes string!
+      support string! enum=priority|standard
       tokensPerSeatPeriod integer!
     invoices array!
       [] object!
@@ -7508,14 +7512,11 @@ op GET /api/v1/billing readBilling 200 billing:read
     subscription object!?
       currentPeriodEnd string:date-time!
       currentPeriodStart string:date-time!
-      discountTier string! enum=list|quoted|tier_100_249|tier_250_499|tier_25_99
-      plan string! enum=business
+      pendingPlan string!?
+      plan string! enum=business|professional|starter
       seatCount integer!
-      simulationsPerSeat integer!
       status string! enum=active|cancelled|past_due|suspended
-      systems integer!
-      term string! enum=annual|monthly
-      tokensPerSeat integer!
+      term const:%22annual%22!
 op PUT /api/v1/billing/balances/{membershipId}/auto-topup setAutoTopup 200 billing:write
   path.membershipId string:uuid!
   body object!
@@ -7526,11 +7527,8 @@ op PUT /api/v1/billing/balances/{membershipId}/auto-topup setAutoTopup 200 billi
 op POST /api/v1/billing/checkout startCheckout 201 billing:write
   header.Idempotency-Key string!
   body object!
+    plan string! enum=business|professional|starter
     seats integer!
-    simulationsPerSeat number! enum=0|10|25|5|50
-    systems integer!
-    term string! enum=annual|monthly
-    tokensPerSeat number! enum=1000|2000|300|3000|500|5000
   response object!
     checkoutId string!
     checkoutUrl string:uri!
@@ -7720,17 +7718,14 @@ op POST /api/v1/billing/storage/quote-requests requestStorageQuote 201 billing:w
     staffNote string!?
     status string! enum=approved|declined|open|quoted
     usedBytes integer!
-op PUT /api/v1/billing/subscription/allowances changeSubscription 200 billing:write
+op PUT /api/v1/billing/subscription/plan changeSubscription 200 billing:write
   header.Idempotency-Key string!
   body object!
-    simulationsPerSeat number! enum=0|10|25|5|50
-    systems integer!
-    tokensPerSeat number! enum=1000|2000|300|3000|500|5000
+    plan string! enum=business|professional|starter
   response object!
     invoiced boolean!
-    simulationsPerSeat integer!
-    systems integer!
-    tokensPerSeat integer!
+    pendingPlan string!?
+    plan string! enum=business|professional|starter
 op POST /api/v1/block-compositions checkComposition 200 workspace:read
   body object!
     body union!
@@ -43804,7 +43799,7 @@ op GET /api/v1/seats listSeats 200 admin:read
     pools array!
       [] object!
         available integer!
-        planTier string! enum=business|enterprise
+        planTier string! enum=enterprise|self_serve
         scopeId string:uuid!
         seatsAllocated integer!
     seats array!
@@ -43813,13 +43808,13 @@ op GET /api/v1/seats listSeats 200 admin:read
         createdAt string!
         id string:uuid!
         membershipId string:uuid!?
-        planTier string! enum=business|enterprise
+        planTier string! enum=enterprise|self_serve
         releasedAt string!?
         status string! enum=assigned|reclaimed|released|unassigned
 op POST /api/v1/seats/assignments assignSeat 201 admin:write
   body object!
     membershipId string:uuid!
-    planTier string enum=business|enterprise
+    planTier string enum=enterprise|self_serve
     scopeId string:uuid
   response object!
     allowanceGranted boolean!
@@ -43829,17 +43824,17 @@ op POST /api/v1/seats/assignments assignSeat 201 admin:write
       createdAt string!
       id string:uuid!
       membershipId string:uuid!?
-      planTier string! enum=business|enterprise
+      planTier string! enum=enterprise|self_serve
       releasedAt string!?
       status string! enum=assigned|reclaimed|released|unassigned
 op POST /api/v1/seats/pools allocateSeatPool 200 admin:write
   body object!
-    planTier string! enum=business|enterprise
+    planTier string! enum=enterprise|self_serve
     scopeId string:uuid!
     seats integer!
   response object!
     available integer!
-    planTier string! enum=business|enterprise
+    planTier string! enum=enterprise|self_serve
     scopeId string:uuid!
     seatsAllocated integer!
 op POST /api/v1/seats/{seatId}/release releaseSeat 200 admin:write
@@ -43849,7 +43844,7 @@ op POST /api/v1/seats/{seatId}/release releaseSeat 200 admin:write
     createdAt string!
     id string:uuid!
     membershipId string:uuid!?
-    planTier string! enum=business|enterprise
+    planTier string! enum=enterprise|self_serve
     releasedAt string!?
     status string! enum=assigned|reclaimed|released|unassigned
 op POST /api/v1/seats/{seatId}/unassign unassignSeat 200 admin:write
@@ -43859,7 +43854,7 @@ op POST /api/v1/seats/{seatId}/unassign unassignSeat 200 admin:write
     createdAt string!
     id string:uuid!
     membershipId string:uuid!?
-    planTier string! enum=business|enterprise
+    planTier string! enum=enterprise|self_serve
     releasedAt string!?
     status string! enum=assigned|reclaimed|released|unassigned
 op POST /api/v1/series-siloes createSeriesSilo 201 siloes:write

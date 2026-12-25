@@ -6,12 +6,12 @@
 //   prebuilt connectors only.
 // - The AI connector builder and the no-code builder need their capabilities, which only
 //   Enterprise contracts carry.
-// - Connections are limited to the systems a subscription bought (D301; null is unlimited). Only
+// - Connections are limited to the systems the plan includes (ENG-744; null is unlimited). Only
 //   adding one is refused; a limit never disconnects an existing connection, so a subscription
 //   that buys fewer keeps them all.
 //
-// Each refusal names what would allow it, for the client's prompt: more systems on the
-// subscription (billing) while it can buy more, otherwise Enterprise. An
+// Each refusal names what would allow it, for the client's prompt: a higher plan while one
+// includes more, otherwise Enterprise. An
 // organisation with no entitlement row (provisioned by hand before billing applies) is not
 // gated; every organisation that signs up or signs a contract has one.
 
@@ -19,10 +19,10 @@ import type { Queryable } from '../../infra/postgres.infra.ts';
 import type { Entitlement } from '../../models/billing/entitlement.model.ts';
 import type { Connector } from '../../models/connect/connector.model.ts';
 import { entitlementRepo, subscriptionRepo } from '../../repos/billing/index.repo.ts';
-import { BUSINESS_PRICING } from '../../contracts/billing/pricing.contract.ts';
+import { PLAN_IDS, PLANS, planRank, type PlanId } from '../../contracts/billing/pricing.contract.ts';
 import { AppError } from '../../utils/errors.util.ts';
 
-export type Plan = 'business' | 'pilot' | 'enterprise';
+export type Plan = PlanId | 'pilot' | 'enterprise';
 
 export interface PlanGates {
   /** False where the organisation has no entitlement: nothing is gated. */
@@ -59,9 +59,10 @@ export async function planGates(db: Queryable, organisationId: string): Promise<
   return gatesOf(entitlement, plan);
 }
 
-/** What would hold more connections (pure): more systems on the subscription while it can buy them, else Enterprise. */
-export function upgradeForConnections(plan: Plan | null, limit: number): 'systems' | 'enterprise' {
-  return plan === 'business' && limit < BUSINESS_PRICING.systemsMax ? 'systems' : 'enterprise';
+/** What would hold more connections (pure): a higher plan with more systems while there is one (ENG-744), else Enterprise. */
+export function upgradeForConnections(plan: Plan | null, limit: number): 'plan' | 'enterprise' {
+  const self = PLAN_IDS.find((p) => p === plan);
+  return self !== undefined && PLAN_IDS.some((p) => planRank(p) > planRank(self) && PLANS[p].systems > limit) ? 'plan' : 'enterprise';
 }
 
 /** Refuses a build route the plan does not include. */
@@ -87,7 +88,7 @@ export function requireConnectionRoom(gates: PlanGates, used: number): void {
   if (limit === null || used < limit) return;
   const upgrade = upgradeForConnections(gates.plan, limit);
   throw new AppError('forbidden', `Your plan includes ${limit} connected system${limit === 1 ? '' : 's'} and ${used} ${used === 1 ? 'is' : 'are'} in use. `
-    + `${upgrade === 'systems' ? 'Add systems to your plan in Settings › Plan and invoices' : 'Upgrade to Enterprise'} to connect more; your existing connections keep working.`, {
+    + `${upgrade === 'plan' ? 'Move to a plan with more systems in Settings › Plan and invoices' : 'Upgrade to Enterprise'} to connect more; your existing connections keep working.`, {
     code: 'plan.connections_limit', details: { limit, used, upgrade },
   });
 }

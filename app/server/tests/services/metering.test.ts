@@ -152,9 +152,9 @@ before(async () => {
   subscription = uuidv7();
   await asOrg(async () => {
     await app.query(
-      `insert into billing.subscriptions (id, organisation_id, plan, seat_count, term, discount_tier, stripe_customer_id,
+      `insert into billing.subscriptions (id, organisation_id, plan, seat_count, term, stripe_customer_id,
          stripe_subscription_id, current_period_start, current_period_end, status)
-       values ($1, $2, 'business', 10, 'monthly', 'list', 'cus_t', $3, now() - interval '1 day', now() + interval '29 days', 'active')`,
+       values ($1, $2, 'business', 10, 'annual', 'cus_t', $3, now() - interval '1 day', now() + interval '29 days', 'active')`,
       [subscription, org, `sub_${randomBytes(6).toString('hex')}`]);
     await app.query(
       `insert into billing.entitlements (id, organisation_id, seats, tokens_per_seat_period, simulations_per_seat_period,
@@ -163,7 +163,7 @@ before(async () => {
     for (const m of [created.membershipId, member]) {
       await app.query(
         `insert into billing.seats (id, organisation_id, subscription_id, membership_id, plan_tier, status)
-         values ($1, $2, $3, $4, 'business', 'assigned')`, [uuidv7(), org, subscription, m]);
+         values ($1, $2, $3, $4, 'self_serve', 'assigned')`, [uuidv7(), org, subscription, m]);
     }
   });
 

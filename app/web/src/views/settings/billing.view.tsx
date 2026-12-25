@@ -1,14 +1,14 @@
 'use client';
 
 // Billing (spec 71–74): the plan and what it entitles the organisation to, its invoices, choosing
-// Business's systems, tokens and simulations (D301: at the provider's checkout the first time,
-// here after that) and managing payment in the provider's portal; buying tokens
+// a plan (ENG-744: Starter, Professional or Business, per user and paid yearly; at the provider's
+// checkout the first time, here after that) and managing payment in the provider's portal; buying tokens
 // (in hundreds, never expiring) and simulations; every token spent, by whom and on what; each
 // member's allowance this period and whether it tops itself up; and enterprise contracts with
 // how much of their allocation is used.
 
 import { useState, type ReactNode } from 'react';
-import type { Input, Output } from '../../api/client.api.ts';
+import type { Output } from '../../api/client.api.ts';
 import { Badge, type Tone } from '../../components/badge.component.tsx';
 import { Banner } from '../../components/banner.component.tsx';
 import { Button } from '../../components/button.component.tsx';
@@ -25,21 +25,17 @@ import { useDirectory } from '../../hooks/directory.hook.ts';
 import { useParams } from '../../hooks/params.hook.ts';
 import { useWorkspace } from '../../shell/context.shell.tsx';
 import { formatBytes, humanise, plural } from '../../utils/format.util.ts';
-import { BUSINESS, money as pence, priceOf, type Selection } from '../entry/plans.view.ts';
-import { AllowanceFields, PriceBreakdown, systemsOf, type AllowanceChoice } from '../entry/price.view.tsx';
+import { money as pence, PLAN_IDS, planRank, PLANS, priceOf, SELF_SERVE, type PlanId } from '../entry/plans.view.ts';
+import { PriceBreakdown } from '../entry/price.view.tsx';
 import styles from './settings.view.module.css';
 
 type Billing = Output<'readBilling'>;
-type Term = NonNullable<Input<'startCheckout'>['body']>['term'];
 const crumbs = [{ label: 'Settings', href: '/settings/' }];
 const STATUS: Record<Billing['billingStatus'], { label: string; tone: Tone }> = {
   active: { label: 'Active', tone: 'ok' }, past_due: { label: 'Payment overdue', tone: 'warn' }, suspended: { label: 'Suspended', tone: 'danger' }, cancelled: { label: 'Cancelled', tone: 'neutral' },
 };
 const INVOICE: Record<Billing['invoices'][number]['status'], { label: string; tone: Tone }> = {
   draft: { label: 'Draft', tone: 'neutral' }, open: { label: 'Open', tone: 'info' }, overdue: { label: 'Overdue', tone: 'danger' }, paid: { label: 'Paid', tone: 'ok' }, void: { label: 'Void', tone: 'neutral' },
-};
-const DISCOUNT: Record<NonNullable<Billing['subscription']>['discountTier'], string> = {
-  list: 'List price', tier_25_99: '25 to 99 seats', tier_100_249: '100 to 249 seats', tier_250_499: '250 to 499 seats', quoted: 'Quoted',
 };
 const money = (amount: string, currency: string) => new Intl.NumberFormat(undefined, { style: 'currency', currency }).format(Number(amount));
 const count = (n: number | string) => Number(n).toLocaleString();
@@ -72,18 +68,21 @@ export function Billing() {
             <Section title="Plan">
               <Panel>
                 {b.subscription === null ? <EmptyNote>No subscription: your organisation is billed under a contract or sovereign terms.</EmptyNote> : (
-                  <Properties columns={3} items={[
-                    ['Plan', humanise(b.subscription.plan)],
-                    ['State', <Badge key="s" tone={STATUS[b.billingStatus].tone}>{STATUS[b.billingStatus].label}</Badge>],
-                    ['Seats', count(b.subscription.seatCount)],
-                    ['Connected systems', count(b.subscription.systems)],
-                    ['Tokens a person each month', count(b.subscription.tokensPerSeat)],
-                    ['Simulations a person each month', b.subscription.simulationsPerSeat === 0 ? 'None' : count(b.subscription.simulationsPerSeat)],
-                    ['Billed', b.subscription.term === 'annual' ? 'Yearly' : 'Monthly'],
-                    ['Costs', <span key="c" className={styles.mono}>{`${pence(priceOf(selectionOf(b.subscription), b.subscription.term).totalMinor)} + VAT ${b.subscription.term === 'annual' ? 'a year' : 'a month'}`}</span>],
-                    ['Seat price', DISCOUNT[b.subscription.discountTier]],
-                    ['This period', <span key="p"><Time value={b.subscription.currentPeriodStart} /> to <Time value={b.subscription.currentPeriodEnd} /></span>],
-                  ]} />
+                  <div className={styles.stack} data-grow-host="">
+                    {b.subscription.pendingPlan !== null ? (
+                      <Banner tone="info" title={`${PLANS[b.subscription.pendingPlan].name} from your renewal`}>
+                        You move to {PLANS[b.subscription.pendingPlan].name} on {renewalDate(b.subscription.currentPeriodEnd)}. Until then you keep {PLANS[b.subscription.plan].name} and its allowances.
+                      </Banner>
+                    ) : null}
+                    <Properties columns={3} items={[
+                      ['Plan', PLANS[b.subscription.plan].name],
+                      ['State', <Badge key="s" tone={STATUS[b.billingStatus].tone}>{STATUS[b.billingStatus].label}</Badge>],
+                      ['Users', count(b.subscription.seatCount)],
+                      ['Price a user', <span key="u"><span className={styles.mono}>{pence(PLANS[b.subscription.plan].perUserMonthMinor)}</span> a month, paid yearly</span>],
+                      ['Costs', <span key="c"><span className={styles.mono}>{pence(priceOf(b.subscription.plan, b.subscription.seatCount).totalMinor)}</span> + VAT a year</span>],
+                      ['This year', <span key="p"><Time value={b.subscription.currentPeriodStart} /> to <Time value={b.subscription.currentPeriodEnd} /></span>],
+                    ]} />
+                  </div>
                 )}
               </Panel>
             </Section>
@@ -96,7 +95,10 @@ export function Billing() {
                     ['Simulations a seat each period', count(b.entitlement.simulationsPerSeatPeriod)],
                     ['Tokens a person a day', count(b.entitlement.dailyTokenLimit)],
                     ['Storage included', formatBytes(Number(b.entitlement.storageIncludedBytes))],
-                    ['Connections', b.entitlement.connectionsLimit === null ? 'No limit' : count(b.entitlement.connectionsLimit)],
+                    ['Connected systems', b.entitlement.connectionsLimit === null ? 'No limit' : count(b.entitlement.connectionsLimit)],
+                    ...b.entitlement.computeSecondsPeriod !== null ? [['Data Silo compute a month', durationOf(Number(b.entitlement.computeSecondsPeriod))] as [string, ReactNode]] : [],
+                    ...b.entitlement.concurrencyPerPerson !== null ? [['Jobs a person runs at once', count(b.entitlement.concurrencyPerPerson)] as [string, ReactNode]] : [],
+                    ['Support', b.entitlement.support === 'priority' ? 'Priority' : 'Standard'],
                     ['Also', b.entitlement.capabilities.length === 0 ? '—' : b.entitlement.capabilities.map((c) => humanise(c)).join(', ')],
                     ['Since', <Time key="f" value={b.entitlement.effectiveFrom} />],
                   ]} />
@@ -346,75 +348,73 @@ function PilotSection({ pilot, onChoosePlan }: { pilot: Pilot; onChoosePlan: () 
   );
 }
 
-const selectionOf = (sub: NonNullable<Billing['subscription']>): Selection => ({
-  seats: sub.seatCount, tokensPerSeat: sub.tokensPerSeat, simulationsPerSeat: sub.simulationsPerSeat, systems: sub.systems,
+/** The day a subscription renews, in words: a plan changes on the day, whatever the hour. */
+const renewalDate = (at: string): string => new Date(at).toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric' });
+
+/** A plan as a choice: its name, price a user and what sets it apart. */
+const planOption = (plan: PlanId, current: PlanId | undefined) => ({
+  value: plan,
+  label: `${PLANS[plan].name}, ${pence(PLANS[plan].perUserMonthMinor)} a user a month${plan === current ? ' (your plan)' : PLANS[plan].recommended ? ' (recommended)' : ''}`,
+  hint: `${PLANS[plan].forWhom} ${count(PLANS[plan].tokensPerSeat)} tokens and ${count(PLANS[plan].simulationsPerSeat)} simulations a person a month, ${count(PLANS[plan].systems)} connected systems, ${PLANS[plan].support} support.`,
 });
 
 /**
- * Business's systems, tokens and simulations (D301). With a subscription running, changed here:
- * more is invoiced now and added to this period's allowances, less applies from the next invoice.
- * Without one (a pilot converting, or after cancelling), chosen with the billing and seats and paid
- * for at the provider's checkout.
+ * Choosing a plan (ENG-744, D-47). With a subscription running: a dearer plan starts at once, the rest of the year
+ * invoiced now and everyone's allowances raised; a cheaper one waits for the renewal, and choosing the current plan again
+ * keeps it. Without one (a pilot converting, or after cancelling), the plan and users are chosen and paid for at the
+ * provider's checkout.
  */
 function ChangePlan({ current, onClose }: { current: Billing['subscription']; onClose: () => void }) {
   const live = current !== null && current.status !== 'cancelled' ? current : null;
   const checkout = useMutation('startCheckout');
   const change = useMutation('changeSubscription', { invalidates: ['readBilling'] });
   const say = useToast();
-  const [term, setTerm] = useState<Term>(current?.term ?? 'annual');
+  const [plan, setPlan] = useState<PlanId>(live?.pendingPlan ?? current?.plan ?? 'professional');
   const [seats, setSeats] = useState(String(current?.seatCount ?? 5));
-  const [allowances, setAllowances] = useState<AllowanceChoice>({
-    systems: String(current?.systems ?? BUSINESS.defaults.systems),
-    tokensPerSeat: current?.tokensPerSeat ?? BUSINESS.defaults.tokensPerSeat,
-    simulationsPerSeat: current?.simulationsPerSeat ?? BUSINESS.defaults.simulationsPerSeat,
-  });
   const seatCount = live !== null ? live.seatCount : Number.parseInt(seats, 10);
-  const seatsValid = Number.isInteger(seatCount) && seatCount >= 1 && seatCount <= BUSINESS.seatsMax;
-  const systems = systemsOf(allowances.systems);
-  const selection: Selection | undefined = seatsValid && systems !== undefined
-    ? { seats: seatCount, tokensPerSeat: allowances.tokensPerSeat, simulationsPerSeat: allowances.simulationsPerSeat, systems } : undefined;
-  const unchanged = live !== null && selection !== undefined && selection.systems === live.systems
-    && selection.tokensPerSeat === live.tokensPerSeat && selection.simulationsPerSeat === live.simulationsPerSeat;
+  const seatsValid = Number.isInteger(seatCount) && seatCount >= 1 && seatCount <= SELF_SERVE.seatsMax;
+  const unchanged = live !== null && (live.pendingPlan ?? live.plan) === plan;
+  const upgrade = live !== null && planRank(plan) > planRank(live.plan);
   const pending = checkout.pending || change.pending;
-  const chosen = (s: Selection) => ({
-    tokensPerSeat: s.tokensPerSeat as NonNullable<Input<'changeSubscription'>['body']>['tokensPerSeat'],
-    simulationsPerSeat: s.simulationsPerSeat as NonNullable<Input<'changeSubscription'>['body']>['simulationsPerSeat'],
-    systems: s.systems,
-  });
+  const effect = live === null ? null
+    : unchanged ? null
+      : upgrade ? `${PLANS[plan].name} starts now. The rest of this year is invoiced at once and everyone's allowances rise straight away.`
+        : plan === live.plan ? `You stay on ${PLANS[plan].name}; the move at renewal is cancelled.`
+          : `${PLANS[plan].name} starts at your renewal, on ${renewalDate(live.currentPeriodEnd)}. Until then you keep ${PLANS[live.plan].name}; nothing is refunded.`;
   return (
     <Dialog open onClose={onClose} title={live !== null ? 'Change plan' : 'Choose a plan'} size="md" busy={pending}
       description={live !== null
-        ? 'More is invoiced now for the rest of this period and added to everyone\'s allowance at once. Less applies from your next invoice; nothing is refunded.'
-        : 'You pay at the payment provider\'s checkout and come back here; nothing changes until you do.'}>
+        ? 'A dearer plan starts now and the rest of the year is invoiced at once. A cheaper plan starts at your renewal.'
+        : 'Plans are priced per user a month and paid yearly, plus VAT. You pay at the payment provider\'s checkout and come back here; nothing changes until you do.'}>
       <form className={styles.form} onSubmit={async (e) => {
         e.preventDefault();
-        if (selection === undefined) return;
         if (live !== null) {
-          const r = await change.run({ body: chosen(selection) });
+          const r = await change.run({ body: { plan } });
           if (r.ok) {
-            say(r.data.invoiced ? 'Plan changed. The increase is invoiced now.' : 'Plan changed. It applies from your next invoice.');
+            say(r.data.invoiced ? `Now on ${PLANS[r.data.plan].name}. The rest of the year is invoiced now.`
+              : r.data.pendingPlan !== null ? `${PLANS[r.data.pendingPlan].name} starts at your renewal.` : `You stay on ${PLANS[r.data.plan].name}.`);
             onClose();
           }
           return;
         }
-        const r = await checkout.run({ body: { term, seats: selection.seats, ...chosen(selection) } });
+        if (!seatsValid) return;
+        const r = await checkout.run({ body: { plan, seats: seatCount } });
         if (r.ok) window.location.assign(r.data.checkoutUrl);
       }}>
+        <RadioGroup label="Plan" name="plan" value={plan} onChange={setPlan} options={PLAN_IDS.map((p) => planOption(p, live?.plan))} />
         {live === null ? (
-          <div className={styles.row}>
-            <RadioGroup label="Billed" name="term" value={term} onChange={setTerm} options={[{ value: 'annual', label: 'Yearly' }, { value: 'monthly', label: 'Monthly' }]} />
-            <TextField label="Seats" type="number" min={1} max={BUSINESS.seatsMax} required value={seats} onChange={(e) => setSeats(e.target.value)}
-              hint="25 seats or more take 10% off the seat price." error={seats !== '' && !seatsValid ? `From 1 to ${BUSINESS.seatsMax}` : undefined} />
-          </div>
+          <TextField label="Users" type="number" min={1} max={SELF_SERVE.seatsMax} required value={seats} onChange={(e) => setSeats(e.target.value)}
+            hint={`People who will use Silo, 1 to ${SELF_SERVE.seatsMax}. For more, talk to Silo about Enterprise.`}
+            error={seats !== '' && !seatsValid ? `From 1 to ${SELF_SERVE.seatsMax}` : undefined} />
         ) : null}
-        <AllowanceFields value={allowances} onChange={setAllowances} />
-        {selection !== undefined ? <PriceBreakdown selection={selection} term={live?.term ?? term} title={live !== null ? 'New price' : 'Price'} /> : null}
+        {seatsValid ? <PriceBreakdown plan={plan} seats={seatCount} title={live !== null ? 'Price on this plan' : 'Price'} /> : null}
+        {effect !== null ? <p className={styles.muted} role="status">{effect}</p> : null}
         {checkout.error !== undefined ? <ErrorMessage error={checkout.error} /> : null}
         {change.error !== undefined ? <ErrorMessage error={change.error} /> : null}
         <FormActions>
           <Button onClick={onClose}>Cancel</Button>
           <Button type="submit" variant="primary" pending={pending} blocked={live !== null ? change.blocked : checkout.blocked}
-            disabled={selection === undefined || unchanged}>{live !== null ? 'Change plan' : 'Go to checkout'}</Button>
+            disabled={live !== null ? unchanged : !seatsValid}>{live !== null ? (upgrade ? 'Upgrade now' : plan === live.plan ? 'Keep this plan' : 'Change at renewal') : 'Go to checkout'}</Button>
         </FormActions>
       </form>
     </Dialog>

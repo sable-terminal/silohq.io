@@ -13,12 +13,14 @@
 //   (siloCharges.service; spec 74.1).
 // - Seat counts: a live subscription counted above its billable seats is lowered at the
 //   provider, with no refund (seats.service; spec 72.2).
+// - Plans: a move to a cheaper plan is made at the provider just before renewal (D-47).
 // - Pilots (decision 2026-11-27): one past its eight weeks ends, read-only; one past its
 //   conversion window lapses; a conversion credit a year old has its unused part taken back
 //   (pilots.service).
 
 import { createPilots } from './pilots.service.ts';
 import { createSeatSync } from './seats.service.ts';
+import { sweepPendingPlans } from './subscriptions.service.ts';
 import { closedPeriod, createSiloCharges } from './siloCharges.service.ts';
 import type { ContractsConfig } from '../../config/contracts.config.ts';
 import { inTransaction } from '../../infra/postgres.infra.ts';
@@ -37,6 +39,8 @@ export interface SweepCounts {
   overageReported: number;
   siloInvoices: number;
   seatCounts: number;
+  /** Subscriptions moved to a cheaper plan just before renewal (D-47). */
+  pendingPlans: number;
   pilotsEnded: number;
   pilotsLapsed: number;
   pilotCreditsExpired: number;
@@ -108,13 +112,14 @@ export function createSweeps(deps: BillingDeps & { contracts: ContractsConfig },
   return {
     async run(correlationId: string): Promise<SweepCounts> {
       const counts: SweepCounts = {
-        lapsed: 0, upcoming: 0, overdue: 0, overageReported: 0, siloInvoices: 0, seatCounts: 0, pilotsEnded: 0, pilotsLapsed: 0, pilotCreditsExpired: 0,
+        lapsed: 0, upcoming: 0, overdue: 0, overageReported: 0, siloInvoices: 0, seatCounts: 0, pendingPlans: 0, pilotsEnded: 0, pilotsLapsed: 0, pilotCreditsExpired: 0,
       };
       await renewals(correlationId, counts);
       await overdue(correlationId, counts);
       await overage(correlationId, counts);
       counts.siloInvoices = (await siloCharges.sweep(closedPeriod(now()), correlationId, BATCH)).invoiced;
       counts.seatCounts = await seatSync.sweep(correlationId, BATCH);
+      counts.pendingPlans = await sweepPendingPlans(deps, correlationId, now(), BATCH);
       const p = await pilots.sweep(correlationId, BATCH);
       counts.pilotsEnded = p.ended;
       counts.pilotsLapsed = p.lapsed;

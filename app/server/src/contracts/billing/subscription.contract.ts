@@ -1,52 +1,49 @@
-// Self-serve billing (spec 71.3, 72.1, 74.5): Business, its allowances chosen (D301), through
-// the payment provider's hosted checkout; changed here (changeSubscription), and paid for and
-// cancelled in the provider's billing portal. The subscription, its entitlements and the
+// Self-serve billing (spec 71.3, 74.5; ENG-744): one of the plans, paid yearly, through the payment
+// provider's hosted checkout; its plan changed here (changeSubscription), and paid for and cancelled
+// in the provider's billing portal. The subscription, its entitlements and the
 // billing status follow the provider's subscription as its verified webhook (or the provider's
 // answer to a change) reports it.
 
 import { z } from 'zod';
 import { defineContract } from '../endpoint.contract.ts';
 import { pilotView } from './pilot.contract.ts';
-import { ALLOWANCE_FIELDS, BUSINESS_PRICING } from './pricing.contract.ts';
+import { planField, seatsField } from './pricing.contract.ts';
 
 const timestamp = z.iso.datetime({ offset: true });
 
 /**
- * billing.manage: start a subscription: its term and seats, and each person's tokens and
- * simulations a month and the connected systems, priced by pricing.contract.ts (D301). 500
- * seats and above are quoted (72.1). auth starts it as the founder when a self-serve sign-up
- * completes (decision 2026-11-14).
+ * billing.manage: start a subscription: its plan and seats, paid yearly, priced by pricing.contract.ts (ENG-744). 500
+ * seats and above are quoted (72.1). auth starts it as the founder when a self-serve sign-up completes (decision
+ * 2026-11-14).
  */
 export const startCheckout = defineContract({
   service: 'billing', name: 'startCheckout', method: 'POST', path: '/v1/subscription/checkout', callers: ['gateway', 'auth'],
   context: 'organisation', idempotency: 'keyed',
-  body: z.strictObject({
-    term: z.enum(['monthly', 'annual']),
-    seats: z.number().int().min(1).max(BUSINESS_PRICING.seatsMax),
-    ...ALLOWANCE_FIELDS,
-  }),
+  body: z.strictObject({ plan: planField, seats: seatsField }),
   response: z.object({ checkoutId: z.string().regex(/^[A-Za-z0-9_]{1,255}$/), checkoutUrl: z.url() }),
   status: 201,
   maxBodyBytes: 512,
 });
 
 /**
- * billing.manage: a live subscription's allowances changed (D301). Systems change at once; more
- * tokens or simulations a person are invoiced now for the rest of the period and raise each
- * person's allowance this period by as much; fewer apply from the next period and refund
- * nothing. Seats are bought with buySeats and released by unassigning them.
+ * billing.manage: a live subscription moved to another plan (ENG-744, D-47). A dearer plan applies at once, the rest of
+ * the year invoiced now pro rata, and raises each person's allowances this period; a cheaper one waits for renewal
+ * (pendingPlan), so nothing paid for is lost and nothing is refunded. Choosing the current plan cancels a pending move.
+ * Seats are bought with buySeats and released by unassigning them.
  */
 export const changeSubscription = defineContract({
-  service: 'billing', name: 'changeSubscription', method: 'PUT', path: '/v1/subscription/allowances', callers: ['gateway'],
+  service: 'billing', name: 'changeSubscription', method: 'PUT', path: '/v1/subscription/plan', callers: ['gateway'],
   // The provider is called under a key derived from this request's, so a retry changes once.
   context: 'organisation', idempotency: 'keyed',
-  body: z.strictObject(ALLOWANCE_FIELDS),
+  body: z.strictObject({ plan: planField }),
   response: z.object({
-    tokensPerSeat: z.int(), simulationsPerSeat: z.int(), systems: z.int(),
-    /** Whether an increase was invoiced now. */
+    plan: planField,
+    /** A cheaper plan waiting for renewal; null when none is. */
+    pendingPlan: planField.nullable(),
+    /** Whether a dearer plan was invoiced now. */
     invoiced: z.boolean(),
   }),
-  maxBodyBytes: 256,
+  maxBodyBytes: 128,
 });
 
 /** billing.manage: payment method, invoices and cancellation, in the provider's portal. */
@@ -67,6 +64,11 @@ const entitlementView = z.object({
   capabilities: z.array(z.string()),
   /** Null: unlimited (D76). */
   connectionsLimit: z.number().int().nullable(),
+  /** A self-serve plan's (ENG-744): the plan, Data Silo compute a month, what one person may run at once, and support. */
+  plan: planField.nullable(),
+  computeSecondsPeriod: z.string().nullable(),
+  concurrencyPerPerson: z.int().nullable(),
+  support: z.enum(['standard', 'priority']),
   source: z.enum(['subscription', 'contract', 'sovereign_terms', 'pilot']),
   effectiveFrom: timestamp,
 });
@@ -80,14 +82,11 @@ export const readBilling = defineContract({
     /** The organisation's fixed paid pilot, if it has had one (decision 2026-11-27). */
     pilot: pilotView.nullable(),
     subscription: z.object({
-      plan: z.enum(['business']),
+      plan: planField,
       seatCount: z.number().int(),
-      term: z.enum(['monthly', 'annual']),
-      /** What was bought (D301): each person's tokens and simulations a month, and the connected systems. */
-      tokensPerSeat: z.number().int(),
-      simulationsPerSeat: z.number().int(),
-      systems: z.number().int(),
-      discountTier: z.enum(['list', 'tier_25_99', 'tier_100_249', 'tier_250_499', 'quoted']),
+      term: z.literal('annual'),
+      /** A cheaper plan waiting for renewal (D-47). */
+      pendingPlan: planField.nullable(),
       currentPeriodStart: timestamp,
       currentPeriodEnd: timestamp,
       status: z.enum(['active', 'past_due', 'suspended', 'cancelled']),

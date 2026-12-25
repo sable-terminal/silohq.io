@@ -261,7 +261,7 @@ export function Seats() {
   const [dialog, setDialog] = useState<'assign' | 'pool' | 'buy' | undefined>();
   const [membershipId, setMembershipId] = useState('');
   const [scopeId, setScopeId] = useState('');
-  const [tier, setTier] = useState<'business' | 'enterprise'>('business');
+  const [tier, setTier] = useState<'self_serve' | 'enterprise'>('self_serve');
   const [count, setCount] = useState('1');
   // The free seats are many and alike: counted, and listed only when asked.
   const [showFree, setShowFree] = useState(false);
@@ -300,7 +300,7 @@ export function Seats() {
               {d.seats.length === 0 ? <EmptyState icon="user" title="No seats yet">Buy seats to assign them.</EmptyState> : (
                 <DataTable label="Seats" rows={d.seats.filter((s) => s.status !== 'released' && (showFree || s.status !== 'unassigned'))} rowKey={(s) => s.id} columns={[
                   { id: 'who', header: 'Held by', primary: true, cell: (s) => (s.status === 'assigned' ? name(s.membershipId) : <span className={styles.muted}>No one</span>) },
-                  { id: 'tier', header: 'Plan', width: 'sm', cell: (s) => humanise(s.planTier) },
+                  { id: 'tier', header: 'Plan', width: 'sm', cell: (s) => (s.planTier === 'enterprise' ? 'Enterprise' : 'Your plan') },
                   { id: 'pool', header: 'Pool', cell: (s) => scopeName(s.allocatedScopeId) },
                   { id: 'state', header: 'State', width: 'sm', cell: (s) => <Badge tone={s.status === 'assigned' ? 'ok' : s.status === 'reclaimed' ? 'warn' : 'neutral'}>{humanise(s.status)}</Badge> },
                   { id: 'act', header: <span className="visually-hidden">Act</span>, align: 'end', cell: (s) => (
@@ -326,7 +326,7 @@ export function Seats() {
         }}>
           <SelectField label="To" required value={membershipId} placeholder="Choose a member" onChange={(e) => setMembershipId(e.target.value)}
             options={(members.data?.members ?? []).filter((m) => m.status === 'active' && !holders.has(m.membershipId)).map((m) => ({ value: m.membershipId, label: m.displayName }))} />
-          <SelectField label="Plan" value={tier} onChange={(e) => setTier(e.target.value as typeof tier)} options={[{ value: 'business', label: 'Business' }, { value: 'enterprise', label: 'Enterprise' }]} />
+          <SelectField label="Plan" value={tier} onChange={(e) => setTier(e.target.value as typeof tier)} options={[{ value: 'self_serve', label: 'Your plan' }, { value: 'enterprise', label: 'Enterprise' }]} />
           <SelectField label="From the pool of" value={scopeId} onChange={(e) => setScopeId(e.target.value)} options={[{ value: '', label: 'The organisation' }, ...(scopes.data?.scopes ?? []).map((s) => ({ value: s.id, label: s.name }))]} />
           {assign.error !== undefined ? <ErrorMessage error={assign.error} /> : null}
           <FormActions><Button onClick={() => setDialog(undefined)}>Cancel</Button><Button type="submit" variant="primary" pending={assign.pending} disabled={membershipId === ''}>Assign</Button></FormActions>
@@ -342,7 +342,7 @@ export function Seats() {
           }
         }}>
           <SelectField label="Scope" required value={scopeId} placeholder="Choose a scope" onChange={(e) => setScopeId(e.target.value)} options={(scopes.data?.scopes ?? []).map((s) => ({ value: s.id, label: s.name }))} />
-          <SelectField label="Plan" value={tier} onChange={(e) => setTier(e.target.value as typeof tier)} options={[{ value: 'business', label: 'Business' }, { value: 'enterprise', label: 'Enterprise' }]} />
+          <SelectField label="Plan" value={tier} onChange={(e) => setTier(e.target.value as typeof tier)} options={[{ value: 'self_serve', label: 'Your plan' }, { value: 'enterprise', label: 'Enterprise' }]} />
           <TextField label="Seats" type="number" min={0} value={count} onChange={(e) => setCount(e.target.value)} />
           {allocate.error !== undefined ? <ErrorMessage error={allocate.error} /> : null}
           <FormActions><Button onClick={() => setDialog(undefined)}>Cancel</Button><Button type="submit" variant="primary" pending={allocate.pending} disabled={scopeId === ''}>Allocate</Button></FormActions>

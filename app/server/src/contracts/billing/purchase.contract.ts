@@ -1,5 +1,5 @@
 // Buying tokens and simulations (spec 73.4, 73.8), under tokens.purchase. Top-up is £20 per
-// 100 tokens with no expiry; the seat discount never applies to it (72.1). The payment is
+// 100 tokens with no expiry, whatever the plan. The payment is
 // taken through the provider with the organisation's payment method; metering then credits
 // the beneficiary's balance.
 

@@ -39,7 +39,7 @@ export const getPlanRoom = defineContract({
   context: 'organisation', idempotency: 'none',
   response: z.object({
     gated: z.boolean(),
-    plan: z.enum(['business', 'pilot', 'enterprise']).nullable(),
+    plan: z.enum(['starter', 'professional', 'business', 'pilot', 'enterprise']).nullable(),
     /** Systems connected that count toward the limit, and the limit (null: none). */
     connections: z.object({ used: z.int(), limit: z.int().nullable() }),
     /** Only certified prebuilt connectors may be connected. */
@@ -47,7 +47,7 @@ export const getPlanRoom = defineContract({
     /** Whether the plan includes building connectors: with Silo's AI, and with the no-code builder. */
     builders: z.object({ ai: z.boolean(), visual: z.boolean() }),
     /** What would hold more systems: more on the subscription, or Enterprise; null where there is room or no limit. */
-    upgrade: z.enum(['systems', 'enterprise']).nullable(),
+    upgrade: z.enum(['plan', 'enterprise']).nullable(),
   }),
 });
 

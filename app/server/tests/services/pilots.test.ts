@@ -2,7 +2,7 @@
 // processes on a fresh cell, against a local fake of the payment provider.
 //
 // - By card (a member, acme): it waits for its fee, then starts with Enterprise features,
-//   Business allowances, five seats and plan pilot; converting to a subscription credits the fee
+//   Professional's allowances, five seats and plan pilot; converting to a subscription credits the fee
 //   on the provider's balance before the checkout and moves the members on to the new seats; a
 //   year on the credit's unused part is taken back.
 // - By invoice (staff, beta): it starts at once, ends read-only after eight weeks and lapses
@@ -90,7 +90,7 @@ describe('a pilot by card (decision 2026-11-27)', () => {
   let pilotId = '';
   let customer = '';
 
-  test('it waits for its fee, then starts with Enterprise features, Business allowances, five seats and plan pilot', async () => {
+  test('it waits for its fee, then starts with Enterprise features, Professional\'s allowances, five seats and plan pilot', async () => {
     const gateway = cell.client('gateway');
     await assert.rejects(gateway.call(startPilot, { body: { payment: 'card', purchaseOrder: 'PO-1' } }, { ...cell.as(root), idempotencyKey: uuidv7() }),
       { code: 'billing.pilot_purchase_order' });
@@ -123,7 +123,7 @@ describe('a pilot by card (decision 2026-11-27)', () => {
     assert.equal(entitlement.source, 'pilot');
     assert.deepEqual([...entitlement.capabilities].sort(), ['ai_connector_builder', 'custom_roles', 'nocode_connector_builder', 'scim', 'sso']);
     assert.equal(entitlement.connections_limit, null, 'unlimited connections');
-    assert.deepEqual([entitlement.seats, entitlement.tokens_per_seat_period, entitlement.daily_token_limit], [5, 1000, 40]);
+    assert.deepEqual([entitlement.seats, entitlement.tokens_per_seat_period, entitlement.daily_token_limit], [5, 2500, 100], 'Professional\'s allowances');
     const seats = await rowsIn(cell.org, `select plan_tier from billing.seats where pilot_id = $1 and status <> 'released'`, [pilotId]);
     assert.deepEqual(seats.map((s) => s.plan_tier), Array(5).fill('enterprise'));
     assert.deepEqual(await statusOf(cell.org), { billing: 'active', plan: 'pilot' });
@@ -142,7 +142,7 @@ describe('a pilot by card (decision 2026-11-27)', () => {
     await rowsIn(cell.org, `update billing.seats set status = 'assigned', membership_id = $2 where id = $1`, [seat!.id, root.membershipId]);
 
     await cell.client('gateway').call(startCheckout, {
-      body: { term: 'monthly', seats: 5, tokensPerSeat: 1000, simulationsPerSeat: 5, systems: 15 },
+      body: { plan: 'professional', seats: 5 },
     }, { ...cell.as(root), idempotencyKey: uuidv7() });
     const credit = fake.requests.findLast((r) => r.path === `/v1/customers/${customer}/balance_transactions`)!;
     assert.equal(credit.form['amount'], '-750000');
@@ -155,10 +155,10 @@ describe('a pilot by card (decision 2026-11-27)', () => {
     const subscription = {
       id: 'sub_pilot', object: 'subscription', customer, status: 'active', canceled_at: null,
       items: {
-        data: ([['seat', 1400, 5], ['tokens', 500, 50], ['simulations', 300, 25], ['systems', 2000, 15]] as const).map(([item, unit, quantity]) => ({
-          id: `si_${item}`, price: { id: `price_${item}`, product: `silo_business_${item}`, unit_amount: unit, recurring: { interval: 'month' } }, quantity,
-          current_period_start: now, current_period_end: now + 30 * 86_400,
-        })),
+        data: [{
+          id: 'si_plan', price: { id: 'price_plan', product: 'silo_plan_professional', unit_amount: 240_000, recurring: { interval: 'year' } }, quantity: 5,
+          current_period_start: now, current_period_end: now + 365 * 86_400,
+        }],
       },
       metadata: { organisation_id: cell.org, cell_id: CELL_ID },
     };
@@ -172,7 +172,7 @@ describe('a pilot by card (decision 2026-11-27)', () => {
     assert.equal((await rowsIn(cell.org, `select count(*)::int as n from billing.seats where pilot_id = $1 and status <> 'released'`, [pilotId]))[0]!.n, 0);
     const [moved] = await rowsIn(cell.org, `select subscription_id from billing.seats where membership_id = $1 and status = 'assigned'`, [root.membershipId]);
     assert.equal(moved!.subscription_id, converted.converted_subscription_id, 'the member sits on a subscription seat now');
-    assert.deepEqual(await statusOf(cell.org), { billing: 'active', plan: 'business' });
+    assert.deepEqual(await statusOf(cell.org), { billing: 'active', plan: 'professional' });
     assert.equal((await openEntitlement(cell.org))!.source, 'subscription');
     const [event] = await events(cell.org, 'pilot_converted');
     assert.deepEqual([event!['to'], event!['credited'], event!['seats_moved']], ['subscription', true, 1]);
@@ -278,14 +278,11 @@ describe('a pilot at sign-up (decision 2026-11-27)', () => {
   test('a subscription\'s fields and a pilot\'s are not mixed', async () => {
     const gateway = cell.client('gateway');
     const base = { firstName: 'Dee', lastName: 'Founder', email: 'mixed@delta.example', organisationName: 'Delta', organisationSlug: 'delta-mixed' };
-    await assert.rejects(gateway.call(startSignup, { body: { ...base, plan: 'pilot', term: 'monthly', pilotPayment: 'card' } }), { category: 'validation' });
+    await assert.rejects(gateway.call(startSignup, { body: { ...base, plan: 'pilot', seats: 5, pilotPayment: 'card' } }), { category: 'validation' });
     await assert.rejects(gateway.call(startSignup, { body: { ...base, plan: 'pilot' } }), { category: 'validation' });
-    const chosen = { tokensPerSeat: 1000, simulationsPerSeat: 5, systems: 15 } as const;
-    await assert.rejects(gateway.call(startSignup, { body: { ...base, plan: 'business', term: 'monthly', seats: 5, ...chosen, pilotPayment: 'card' } }), { category: 'validation' });
-    await assert.rejects(gateway.call(startSignup, { body: { ...base, plan: 'business', term: 'monthly', seats: 5 } }), { category: 'validation' },
-      'a subscription names what it buys (D301)');
-    await assert.rejects(gateway.call(startSignup, { body: { ...base, plan: 'pilot', pilotPayment: 'card', ...chosen } }), { category: 'validation' },
-      'a pilot\'s allowances are fixed');
+    await assert.rejects(gateway.call(startSignup, { body: { ...base, plan: 'business', seats: 5, pilotPayment: 'card' } }), { category: 'validation' });
+    await assert.rejects(gateway.call(startSignup, { body: { ...base, plan: 'business' } }), { category: 'validation' },
+      'a subscription names its seats (ENG-744)');
     await assert.rejects(gateway.call(startSignup, { body: { ...base, plan: 'pilot', pilotPayment: 'card', purchaseOrder: 'PO-2' } }), { category: 'validation' });
   });
 

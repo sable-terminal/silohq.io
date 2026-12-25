@@ -8,7 +8,7 @@ import { purchase } from '../../contracts/billing/purchase.contract.ts';
 import * as c from '../../contracts/billing/contract.contract.ts';
 import { setBillingStatus } from '../../contracts/billing/staff.contract.ts';
 import { changeSubscription, openBillingPortal, readBilling, startCheckout } from '../../contracts/billing/subscription.contract.ts';
-import { change as changeAllowances, replayChange } from '../../services/billing/subscriptions.service.ts';
+import { change as changePlan, replayChange } from '../../services/billing/subscriptions.service.ts';
 import { startPilot } from '../../contracts/billing/pilot.contract.ts';
 import { createPilots } from '../../services/billing/pilots.service.ts';
 import { listSiloCharges } from '../../contracts/billing/siloCharges.contract.ts';
@@ -79,9 +79,9 @@ export function createBillingService(options: BillingOptions = {}): ServiceDefin
             resultRef: () => 'pilot',
             replay: (_ref, ctx) => pilots.replayStart(ctx),
           }),
-          // A subscription's allowances changed (D301).
+          // A subscription's plan changed (ENG-744): a dearer one now, a cheaper one at renewal.
           route(changeSubscription, {
-            handle: ({ body }, ctx) => changeAllowances(billingDeps, ctx, body),
+            handle: ({ body }, ctx) => changePlan(billingDeps, ctx, body),
             resultRef: () => 'changed',
             replay: (_ref, ctx) => replayChange(billingDeps, ctx),
           }),

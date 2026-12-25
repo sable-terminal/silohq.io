@@ -16,7 +16,7 @@ import { createConnector, createManifestVersion } from '../../src/contracts/conn
 import type { ServiceClient } from '../../src/infra/serviceClient.infra.ts';
 import { service as catalogueService } from '../../src/routes/catalogue/index.route.ts';
 import { upgradeForConnections } from '../../src/services/billing/planGates.service.ts';
-import { BUSINESS_PRICING } from '../../src/contracts/billing/pricing.contract.ts';
+import type { PlanId } from '../../src/contracts/billing/pricing.contract.ts';
 import { isAppError } from '../../src/utils/errors.util.ts';
 import { inTx, uuidv7 } from '../db/harness.helper.ts';
 import { createConnectCell, restManifest, type ConnectCell, type Signed } from './connect.helper.ts';
@@ -29,16 +29,16 @@ let existing = '';
 const dir = mkdtempSync(path.join(tmpdir(), 'silo-plangates-'));
 const keyed = () => ({ ...cell.as(root), idempotencyKey: uuidv7() });
 
-/** Replaces the open entitlement with a self-serve one (a subscription buying this many systems). */
-async function entitle(limit: number | null): Promise<void> {
+/** Replaces the open entitlement with a self-serve one: a plan's subscription, with this many systems. */
+async function entitle(limit: number | null, plan: PlanId = 'starter'): Promise<void> {
   await inTx(cell.app, { orgId: cell.org }, async () => {
     const subscription = uuidv7();
     await cell.app.query(`update billing.subscriptions set status = 'cancelled', cancelled_at = now() where status <> 'cancelled'`);
     await cell.app.query(
-      `insert into billing.subscriptions (id, organisation_id, plan, seat_count, term, discount_tier, stripe_customer_id, stripe_subscription_id,
-         current_period_start, current_period_end, status, tokens_per_seat, simulations_per_seat, systems)
-       values ($1, $2, 'business', 5, 'monthly', 'list', 'cus_p', $3, now() - interval '1 day', now() + interval '29 days', 'active', 300, 0, $4)`,
-      [subscription, cell.org, `sub_${uuidv7().slice(-12)}`, limit ?? 50]);
+      `insert into billing.subscriptions (id, organisation_id, plan, seat_count, term, stripe_customer_id, stripe_subscription_id,
+         current_period_start, current_period_end, status)
+       values ($1, $2, $4, 5, 'annual', 'cus_p', $3, now() - interval '1 day', now() + interval '29 days', 'active')`,
+      [subscription, cell.org, `sub_${uuidv7().slice(-12)}`, plan]);
     await cell.app.query(`update billing.entitlements set effective_to = now() where effective_to is null`);
     await cell.app.query(
       `insert into billing.entitlements (id, organisation_id, seats, tokens_per_seat_period, simulations_per_seat_period, daily_token_limit,
@@ -108,10 +108,10 @@ describe('plan gates (D76)', () => {
   test('a connection beyond the limit is refused; the existing one keeps working', async () => {
     const refused = await refusal(gateway.call(createConnection, { body: { connectorId, name: 'CRM 2', owningScopeId: cell.scopes['engineering']! } }, keyed()));
     assert.equal(refused.code, 'plan.connections_limit');
-    assert.deepEqual([refused.details['limit'], refused.details['used'], refused.details['upgrade']], [1, 1, 'systems'], 'more systems on the subscription');
+    assert.deepEqual([refused.details['limit'], refused.details['used'], refused.details['upgrade']], [1, 1, 'plan'], 'a plan with more systems');
     // D405: the same said before a form is filled: every system in use, what would give more room, no builders, prebuilt only.
     assert.deepEqual(await gateway.call(getPlanRoom, {}, cell.as(root)), {
-      gated: true, plan: 'business', connections: { used: 1, limit: 1 }, prebuiltOnly: true, builders: { ai: false, visual: false }, upgrade: 'systems',
+      gated: true, plan: 'starter', connections: { used: 1, limit: 1 }, prebuiltOnly: true, builders: { ai: false, visual: false }, upgrade: 'plan',
     });
     const kept = await gateway.call(getConnection, { params: { connectionId: existing } }, cell.as(root));
     assert.notEqual(kept.status, 'revoked');
@@ -123,10 +123,10 @@ describe('plan gates (D76)', () => {
     assert.equal(refused.code, 'plan.prebuilt_only');
   });
 
-  test('what is named: more systems while a subscription can buy them, then Enterprise', () => {
-    assert.equal(upgradeForConnections('business', 15), 'systems');
-    assert.equal(upgradeForConnections('business', BUSINESS_PRICING.systemsMax - 1), 'systems');
-    assert.equal(upgradeForConnections('business', BUSINESS_PRICING.systemsMax), 'enterprise', 'the most a subscription buys');
+  test('what is named: a higher plan while one has more systems, then Enterprise (ENG-744)', () => {
+    assert.equal(upgradeForConnections('starter', 5), 'plan');
+    assert.equal(upgradeForConnections('professional', 20), 'plan');
+    assert.equal(upgradeForConnections('business', 50), 'enterprise', 'the most a plan includes');
     assert.equal(upgradeForConnections('enterprise', 15), 'enterprise');
   });
 });

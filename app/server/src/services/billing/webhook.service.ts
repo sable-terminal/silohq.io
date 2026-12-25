@@ -21,7 +21,7 @@ import { isUuid, uuidv7 } from '../../utils/id.util.ts';
 import { recordEvent, SYSTEM, type BillingDeps } from './deps.service.ts';
 import { beginPilot, convertToSubscription } from './pilots.service.ts';
 import {
-  billingStatusOf, businessEntitlement, discountTier, majorAmount, periodCovered, selectionOf, type BillingStatus,
+  billingStatusOf, majorAmount, periodCovered, planEntitlement, planOf, type BillingStatus,
 } from './plans.service.ts';
 
 export type Outcome = 'applied' | 'ignored';
@@ -59,13 +59,12 @@ export async function applySubscription(deps: BillingDeps, provider: PaymentSubs
   log: Log): Promise<Outcome> {
   const organisationId = tenantOf(deps, provider.metadata, log);
   if (organisationId === undefined) return 'ignored';
-  // What it bought, from its items (D301); a subscription Silo did not price is not mirrored.
-  const priced = selectionOf(provider);
+  // Its plan and seats, from its item (ENG-744); a subscription Silo did not price is not mirrored.
+  const priced = planOf(provider);
   if (priced === undefined) {
     log.error('a subscription has items Silo did not price', { event: 'payment_event.ignored', reason: 'unknown_price', organisationId });
     return 'ignored';
   }
-  const bought = priced.selection;
   const status = billingStatusOf(provider.status);
   if (status === undefined) return 'ignored';
 
@@ -76,8 +75,7 @@ export async function applySubscription(deps: BillingDeps, provider: PaymentSubs
       return 'ignored';
     }
     const fields = {
-      plan: 'business' as const, seatCount: bought.seats, term: priced.term, discountTier: discountTier(bought.seats),
-      tokensPerSeat: bought.tokensPerSeat, simulationsPerSeat: bought.simulationsPerSeat, systems: bought.systems,
+      plan: priced.plan, seatCount: priced.seats, term: priced.term,
       currentPeriodStart: provider.currentPeriodStart, currentPeriodEnd: provider.currentPeriodEnd, status,
       cancelledAt: status === 'cancelled' ? provider.cancelledAt ?? new Date().toISOString() : null,
     } satisfies Partial<Subscription>;
@@ -102,8 +100,7 @@ export async function applySubscription(deps: BillingDeps, provider: PaymentSubs
       await recordEvent(db, {
         organisationId, correlationId, event: 'subscription_created', actor: SYSTEM, resource: { type: 'subscription', id: mirror.id },
         detail: {
-          plan: fields.plan, seats: fields.seatCount, term: fields.term, tokens_per_seat: fields.tokensPerSeat,
-          simulations_per_seat: fields.simulationsPerSeat, systems: fields.systems, provider_event_id: providerEventId,
+          plan: fields.plan, seats: fields.seatCount, term: fields.term, provider_event_id: providerEventId,
         },
       });
       await organisationRepo.setPlan(db, organisationId, fields.plan);
@@ -116,21 +113,18 @@ export async function applySubscription(deps: BillingDeps, provider: PaymentSubs
         const b = fields[key];
         return key.endsWith('At') || key.startsWith('currentPeriod') ? !sameInstant(a as string | null, b as string | null) : a !== b;
       });
-      if (changed) mirror = (await subscriptionRepo.update(db, before.id, fields)) ?? before;
-      const allowancesChanged = before.tokensPerSeat !== fields.tokensPerSeat || before.simulationsPerSeat !== fields.simulationsPerSeat
-        || before.systems !== fields.systems;
-      // The plan is always Business now (D301); what it buys is what changes.
-      if (allowancesChanged) {
+      // A pending move to a cheaper plan (D-47) is done once the provider holds that plan.
+      const update = before.pendingPlan !== null && before.pendingPlan === fields.plan ? { ...fields, pendingPlan: null } : fields;
+      if (changed || update !== fields) mirror = (await subscriptionRepo.update(db, before.id, update)) ?? before;
+      const planChanged = before.plan !== fields.plan;
+      if (planChanged) {
         await recordEvent(db, {
           organisationId, correlationId, event: 'plan_changed', actor: SYSTEM, resource: { type: 'subscription', id: before.id },
-          detail: {
-            from_tokens_per_seat: before.tokensPerSeat, to_tokens_per_seat: fields.tokensPerSeat,
-            from_simulations_per_seat: before.simulationsPerSeat, to_simulations_per_seat: fields.simulationsPerSeat,
-            from_systems: before.systems, to_systems: fields.systems, seats: fields.seatCount, provider_event_id: providerEventId,
-          },
+          detail: { from_plan: before.plan, to_plan: fields.plan, seats: fields.seatCount, provider_event_id: providerEventId },
         });
+        await organisationRepo.setPlan(db, organisationId, fields.plan);
       }
-      entitlementChanged = allowancesChanged || before.seatCount !== fields.seatCount;
+      entitlementChanged = planChanged || before.seatCount !== fields.seatCount;
     }
 
     if (entitlementChanged && status !== 'cancelled') {
@@ -154,10 +148,10 @@ async function syncSeats(db: Queryable, organisationId: string, subscription: Su
   const live = await seatRepo.liveForSubscription(db, subscription.id);
   if (live.length < subscription.seatCount) {
     const added = subscription.seatCount - live.length;
-    for (let n = 0; n < added; n++) await seatRepo.insert(db, { id: uuidv7(), organisationId, subscriptionId: subscription.id, planTier: subscription.plan });
+    for (let n = 0; n < added; n++) await seatRepo.insert(db, { id: uuidv7(), organisationId, subscriptionId: subscription.id, planTier: 'self_serve' });
     await recordEvent(db, {
       organisationId, correlationId, event: 'seat_allocated', actor: SYSTEM, resource: { type: 'subscription', id: subscription.id },
-      detail: { seats: added, plan_tier: subscription.plan },
+      detail: { seats: added, plan_tier: 'self_serve', plan: subscription.plan },
     });
   } else if (live.length > subscription.seatCount) {
     const excess = live.length - subscription.seatCount;
@@ -190,7 +184,7 @@ async function writeEntitlement(db: Queryable, organisationId: string, subscript
   if (await contractRepo.findActive(db, organisationId) !== undefined) return;
   await entitlementRepo.closeOpen(db, organisationId);
   await entitlementRepo.insertEffectiveNow(db, {
-    id: uuidv7(), organisationId, seats: subscription.seatCount, ...businessEntitlement(subscription),
+    id: uuidv7(), organisationId, seats: subscription.seatCount, ...planEntitlement(subscription.plan),
     source: 'subscription', subscriptionId: subscription.id, contractId: null,
   });
 }

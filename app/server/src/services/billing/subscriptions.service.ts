@@ -1,14 +1,13 @@
-// Self-serve billing (spec 71.3, 72.1, 74.5; D301). Starting a subscription opens the provider's
-// hosted checkout for a term, seats and the allowances chosen, each item priced by
-// pricing.contract.ts; nothing is written until the verified webhook reports the subscription.
-// Changing the allowances happens here, against the provider's subscription, and is mirrored
-// from its answer as the webhook would be; the payment method, invoices and cancelling are in
-// the provider's billing portal, and arrive by webhook.
+// Self-serve billing (spec 71.3, 74.5; ENG-744). Starting a subscription opens the provider's hosted checkout for a
+// plan and seats, paid yearly, priced by pricing.contract.ts; nothing is written until the verified webhook reports the
+// subscription. Changing plan happens here, against the provider's subscription, and is mirrored from its answer as the
+// webhook would be: a dearer plan at once and pro rata, a cheaper one at renewal (D-47). The payment method, invoices and
+// cancelling are in the provider's billing portal, and arrive by webhook.
 
 import { createHash } from 'node:crypto';
 import type { HandlerOutput, ParsedInput } from '../../contracts/endpoint.contract.ts';
 import type { changeSubscription, readBilling, startCheckout } from '../../contracts/billing/subscription.contract.ts';
-import { BUSINESS_PRICING, type Selection } from '../../contracts/billing/pricing.contract.ts';
+import { PLANS, planRank, seatsProblem, SELF_SERVE } from '../../contracts/billing/pricing.contract.ts';
 import { raiseAllowances } from '../../contracts/metering/allowance.contract.ts';
 import type { HandlerContext } from '../../infra/http.infra.ts';
 import { inTransaction } from '../../infra/postgres.infra.ts';
@@ -16,7 +15,7 @@ import { contractRepo, entitlementRepo, invoiceRepo, pilotRepo, subscriptionRepo
 import { organisationRepo } from '../../repos/iam/index.repo.ts';
 import { AppError } from '../../utils/errors.util.ts';
 import { requirePermission, type BillingDeps } from './deps.service.ts';
-import { businessEntitlement, checkoutLines, intervalOf, itemChanges, PRODUCTS, selectionOf, selectionProblem } from './plans.service.ts';
+import { checkoutLines, intervalOf, itemChanges, planEntitlement, planOf, PRODUCTS } from './plans.service.ts';
 import { createPilots, pilotViewOf } from './pilots.service.ts';
 import { applySubscription } from './webhook.service.ts';
 
@@ -27,12 +26,15 @@ export async function start(deps: BillingDeps, ctx: HandlerContext, body: Parsed
   : Promise<HandlerOutput<typeof startCheckout>> {
   await requirePermission(deps, ctx, 'billing.manage');
   const organisationId = ctx.request.organisationId!;
-  const selection: Selection = { seats: body.seats, tokensPerSeat: body.tokensPerSeat, simulationsPerSeat: body.simulationsPerSeat, systems: body.systems };
-  const problem = selectionProblem(selection);
-  if (problem !== undefined) {
-    throw new AppError('validation', `${problem.field}: ${problem.message}`, { code: 'billing.selection_invalid', details: { field: problem.field } });
+  // Shared cloud only (ENG-744): a dedicated, VPC-linked or on-site deployment is billed under its contract.
+  if (deps.config.cell.kind !== 'commercial') {
+    throw new AppError('forbidden', 'plans are bought on Silo\'s shared cloud; this deployment is billed under its contract', {
+      code: 'billing.shared_cloud_only', retryable: false,
+    });
   }
-  // Priced plus VAT (D301), as the pilot is: without the cell's VAT rate it is not sold.
+  const problem = seatsProblem(body.seats);
+  if (problem !== undefined) throw new AppError('validation', `seats: ${problem}`, { code: 'billing.selection_invalid', details: { field: 'seats' } });
+  // Priced plus VAT, as the pilot is: without the cell's VAT rate it is not sold.
   const taxRateId = deps.config.payments!.vatTaxRateId;
   if (taxRateId === undefined) {
     throw new AppError('unavailable', 'a subscription cannot be bought in this cell yet: its VAT rate is not configured', {
@@ -60,7 +62,7 @@ export async function start(deps: BillingDeps, ctx: HandlerContext, body: Parsed
     { organisationId, cellId: deps.config.cell.id, name: organisation.name }, `customer-${organisationId}`)).id;
   await deps.payments.ensureProducts(Object.values(PRODUCTS));
   const checkout = await deps.payments.createCheckout({
-    customerId, currency: BUSINESS_PRICING.currency, interval: intervalOf(body.term), taxRateId, lines: checkoutLines(selection, body.term),
+    customerId, currency: SELF_SERVE.currency, interval: intervalOf(SELF_SERVE.term), taxRateId, lines: checkoutLines(body.plan, body.seats),
     organisationId, cellId: deps.config.cell.id, successUrl: returnUrl(deps, 'complete'), cancelUrl: returnUrl(deps, 'cancelled'),
   }, `checkout-${organisationId}-${ctx.idempotencyKey}`);
   return { checkoutId: checkout.id, checkoutUrl: checkout.url };
@@ -73,58 +75,88 @@ export async function replayStart(deps: BillingDeps, checkoutId: string | undefi
 }
 
 /**
- * billing.manage: the live subscription's allowances changed (D301). The provider's items are
- * set from the new selection at the current seats: an increase in anything is invoiced now for
- * the rest of the period, otherwise the change bills from the next invoice and refunds nothing.
- * The answer is mirrored at once, which writes the new entitlement (the connection limit, and
- * the allowances each new period opens with); more tokens or simulations a person then raise
- * this period's allowances by metering, prorated.
+ * billing.manage: the live subscription moved to another plan (ENG-744, D-47). A dearer plan swaps the provider's price
+ * now, invoicing the rest of the year pro rata, is mirrored from its answer, and raises this period's allowances by
+ * metering; a cheaper plan is kept as pending, and the renewal sweep moves the provider to it just before the period ends,
+ * with no proration. Choosing the plan it is on cancels a pending move.
  */
 export async function change(deps: BillingDeps, ctx: HandlerContext, body: ParsedInput<typeof changeSubscription>['body'])
   : Promise<HandlerOutput<typeof changeSubscription>> {
   await requirePermission(deps, ctx, 'billing.manage');
   const organisationId = ctx.request.organisationId!;
-  const { live, contract } = await inTransaction(deps.databases.pool('control'), ctx.request, async (db) => ({
+  const control = deps.databases.pool('control');
+  const { live, contract } = await inTransaction(control, ctx.request, async (db) => ({
     live: await subscriptionRepo.findLive(db, organisationId), contract: await contractRepo.findActive(db, organisationId),
   }), { readOnly: true });
   if (contract !== undefined) throw new AppError('conflict', 'the organisation is on an Enterprise contract', { code: 'billing.contract_active' });
   if (live === undefined) throw new AppError('conflict', 'the organisation has no subscription; start one first', { code: 'billing.no_subscription' });
-  const before: Selection = { seats: live.seatCount, tokensPerSeat: live.tokensPerSeat, simulationsPerSeat: live.simulationsPerSeat, systems: live.systems };
-  const after: Selection = { ...before, tokensPerSeat: body.tokensPerSeat, simulationsPerSeat: body.simulationsPerSeat, systems: body.systems };
-  const problem = selectionProblem(after);
-  if (problem !== undefined) {
-    throw new AppError('validation', `${problem.field}: ${problem.message}`, { code: 'billing.selection_invalid', details: { field: problem.field } });
+  // The plan it is on, or a cheaper one: kept for renewal (or a pending move cancelled), nothing changes at the provider.
+  if (planRank(body.plan) <= planRank(live.plan)) {
+    const pendingPlan = body.plan === live.plan ? null : body.plan;
+    await inTransaction(control, ctx.request, (db) => subscriptionRepo.update(db, live.id, { pendingPlan }));
+    return { plan: live.plan, pendingPlan, invoiced: false };
   }
-  const increase = after.tokensPerSeat > before.tokensPerSeat || after.simulationsPerSeat > before.simulationsPerSeat || after.systems > before.systems;
   const provider = await deps.payments.getSubscription(live.stripeSubscriptionId);
   // What the provider holds is the truth: a seat change Silo has not mirrored yet still counts.
-  const held = selectionOf(provider);
-  const seats = held?.selection.seats ?? before.seats;
-  const items = itemChanges(provider, { ...after, seats }, live.term);
-  const key = `allowances:${organisationId}:${ctx.idempotencyKey}`;
+  const seats = planOf(provider)?.seats ?? live.seatCount;
+  const items = itemChanges(provider, body.plan, seats);
+  const key = `plan:${organisationId}:${ctx.idempotencyKey}`;
   if (items.length > 0) {
     const answered = await deps.payments.setSubscriptionItems(live.stripeSubscriptionId, {
-      currency: BUSINESS_PRICING.currency, interval: intervalOf(live.term), items, prorate: increase,
+      currency: SELF_SERVE.currency, interval: intervalOf(live.term), items, prorate: true,
     }, key);
     await applySubscription(deps, answered, key, ctx.correlationId, deps.logger);
   }
-  if (after.tokensPerSeat > before.tokensPerSeat || after.simulationsPerSeat > before.simulationsPerSeat) {
-    await deps.services.call(raiseAllowances, {
-      body: {
-        tokensPerSeat: { from: before.tokensPerSeat, to: after.tokensPerSeat },
-        simulationsPerSeat: { from: before.simulationsPerSeat, to: after.simulationsPerSeat },
-        dailyTokenLimit: businessEntitlement(after).dailyTokenLimit,
-      },
-    }, { request: ctx.request, correlationId: ctx.correlationId, idempotencyKey: `raise-${createHash('sha256').update(key).digest('hex')}` });
-  }
-  return { tokensPerSeat: after.tokensPerSeat, simulationsPerSeat: after.simulationsPerSeat, systems: after.systems, invoiced: increase && items.length > 0 };
+  await inTransaction(control, ctx.request, (db) => subscriptionRepo.update(db, live.id, { pendingPlan: null }));
+  const before = PLANS[live.plan];
+  const after = PLANS[body.plan];
+  await deps.services.call(raiseAllowances, {
+    body: {
+      tokensPerSeat: { from: before.tokensPerSeat, to: after.tokensPerSeat },
+      simulationsPerSeat: { from: before.simulationsPerSeat, to: after.simulationsPerSeat },
+      dailyTokenLimit: planEntitlement(body.plan).dailyTokenLimit,
+    },
+  }, { request: ctx.request, correlationId: ctx.correlationId, idempotencyKey: `raise-${createHash('sha256').update(key).digest('hex')}` });
+  return { plan: body.plan, pendingPlan: null, invoiced: items.length > 0 };
 }
 
 export async function replayChange(deps: BillingDeps, ctx: HandlerContext): Promise<HandlerOutput<typeof changeSubscription>> {
   const live = await inTransaction(deps.databases.pool('control'), ctx.request,
     (db) => subscriptionRepo.findLive(db, ctx.request.organisationId!), { readOnly: true });
   if (live === undefined) throw new AppError('internal', 'the change was not recorded', { code: 'billing.replay_missing' });
-  return { tokensPerSeat: live.tokensPerSeat, simulationsPerSeat: live.simulationsPerSeat, systems: live.systems, invoiced: false };
+  return { plan: live.plan, pendingPlan: live.pendingPlan, invoiced: false };
+}
+
+/** How long before renewal a pending move to a cheaper plan is made at the provider. */
+const PENDING_PLAN_WINDOW_MS = 2 * 86_400_000;
+
+/**
+ * The renewal sweep's part (D-47): each subscription moving to a cheaper plan at a renewal within two days is moved at the
+ * provider now, with no proration, so the renewal bills the new plan and the year paid for keeps its plan to the end.
+ * Mirrored from the provider's answer, which clears the pending plan and writes the new entitlement.
+ */
+export async function sweepPendingPlans(deps: BillingDeps, correlationId: string, now: Date, batch = 200): Promise<number> {
+  const control = deps.databases.pool('control');
+  const due = await inTransaction(control, {}, (db) => subscriptionRepo.pendingPlanDue(db, new Date(now.getTime() + PENDING_PLAN_WINDOW_MS).toISOString(), batch),
+    { readOnly: true });
+  let moved = 0;
+  for (const organisationId of due) {
+    try {
+      const live = await inTransaction(control, { organisationId }, (db) => subscriptionRepo.findLive(db, organisationId), { readOnly: true });
+      if (live === undefined || live.pendingPlan === null) continue;
+      const provider = await deps.payments.getSubscription(live.stripeSubscriptionId);
+      const items = itemChanges(provider, live.pendingPlan, planOf(provider)?.seats ?? live.seatCount);
+      const key = `pending-plan:${live.id}:${live.pendingPlan}:${live.currentPeriodEnd}`;
+      const answered = items.length === 0 ? provider : await deps.payments.setSubscriptionItems(live.stripeSubscriptionId, {
+        currency: SELF_SERVE.currency, interval: intervalOf(live.term), items, prorate: false,
+      }, key);
+      await applySubscription(deps, answered, key, correlationId, deps.logger);
+      moved += 1;
+    } catch (error) {
+      deps.logger.failure('a move to a cheaper plan was not made; the next sweep retries', error, { event: 'billing.pending_plan_failed', organisationId });
+    }
+  }
+  return moved;
 }
 
 export async function portal(deps: BillingDeps, ctx: HandlerContext): Promise<{ portalUrl: string }> {
@@ -152,15 +184,15 @@ export async function read(deps: BillingDeps, ctx: HandlerContext): Promise<Hand
       billingStatus: organisation.billingStatus,
       pilot: pilot === undefined ? null : pilotViewOf(pilot),
       subscription: subscription === undefined ? null : {
-        plan: subscription.plan, seatCount: subscription.seatCount, term: subscription.term, discountTier: subscription.discountTier,
-        tokensPerSeat: subscription.tokensPerSeat, simulationsPerSeat: subscription.simulationsPerSeat, systems: subscription.systems,
+        plan: subscription.plan, seatCount: subscription.seatCount, term: subscription.term, pendingPlan: subscription.pendingPlan,
         currentPeriodStart: subscription.currentPeriodStart, currentPeriodEnd: subscription.currentPeriodEnd, status: subscription.status,
       },
       entitlement: entitlement === undefined ? null : {
         seats: entitlement.seats, tokensPerSeatPeriod: entitlement.tokensPerSeatPeriod,
         simulationsPerSeatPeriod: entitlement.simulationsPerSeatPeriod, dailyTokenLimit: entitlement.dailyTokenLimit,
         storageIncludedBytes: entitlement.storageIncludedBytes, capabilities: entitlement.capabilities, source: entitlement.source,
-        connectionsLimit: entitlement.connectionsLimit ?? null, effectiveFrom: entitlement.effectiveFrom,
+        connectionsLimit: entitlement.connectionsLimit ?? null, effectiveFrom: entitlement.effectiveFrom, plan: entitlement.plan,
+        computeSecondsPeriod: entitlement.computeSecondsPeriod, concurrencyPerPerson: entitlement.concurrencyPerPerson, support: entitlement.support,
       },
       invoices: invoices.map((i) => ({
         id: i.id, periodCovered: i.periodCovered, amount: i.amount, currency: i.currency, status: i.status, dueDate: i.dueDate, paidAt: i.paidAt,

@@ -4,19 +4,16 @@
 import type { TableSpec } from '../table.model.ts';
 
 /**
- * A self-serve Stripe subscription (Business, its allowances chosen; D301), mirrored from verified
- * webhooks.
+ * A self-serve Stripe subscription to one of the plans (ENG-744), paid yearly, mirrored from
+ * verified webhooks.
  */
 export interface Subscription {
   id: string;
   organisationId: string;
-  plan: 'business';
+  plan: 'starter' | 'professional' | 'business';
   seatCount: number;
-  term: 'monthly' | 'annual';
-  tokensPerSeat: number;
-  simulationsPerSeat: number;
-  systems: number;
-  discountTier: 'list' | 'tier_25_99' | 'tier_100_249' | 'tier_250_499' | 'quoted';
+  term: 'annual';
+  pendingPlan: 'starter' | 'professional' | 'business' | null;
   stripeCustomerId: string;
   stripeSubscriptionId: string;
   currentPeriodStart: string;
@@ -35,13 +32,10 @@ export interface Subscription {
 export interface NewSubscription {
   id: string;
   organisationId: string;
-  plan: 'business';
+  plan: 'starter' | 'professional' | 'business';
   seatCount: number;
-  term: 'monthly' | 'annual';
-  tokensPerSeat?: number;
-  simulationsPerSeat?: number;
-  systems?: number;
-  discountTier: 'list' | 'tier_25_99' | 'tier_100_249' | 'tier_250_499' | 'quoted';
+  term: 'annual';
+  pendingPlan?: 'starter' | 'professional' | 'business' | null;
   stripeCustomerId: string;
   stripeSubscriptionId: string;
   currentPeriodStart: string;
@@ -57,10 +51,7 @@ export type SubscriptionChanges = Partial<Pick<Subscription,
   'plan'
   | 'seatCount'
   | 'term'
-  | 'tokensPerSeat'
-  | 'simulationsPerSeat'
-  | 'systems'
-  | 'discountTier'
+  | 'pendingPlan'
   | 'currentPeriodStart'
   | 'currentPeriodEnd'
   | 'status'
@@ -77,10 +68,7 @@ export const subscriptionTable: TableSpec<Subscription> = {
     plan: '"plan"',
     seatCount: '"seat_count"',
     term: '"term"',
-    tokensPerSeat: '"tokens_per_seat"',
-    simulationsPerSeat: '"simulations_per_seat"',
-    systems: '"systems"',
-    discountTier: '"discount_tier"',
+    pendingPlan: '"pending_plan"',
     stripeCustomerId: '"stripe_customer_id"',
     stripeSubscriptionId: '"stripe_subscription_id"',
     currentPeriodStart: '"current_period_start"',
@@ -97,10 +85,7 @@ export const subscriptionTable: TableSpec<Subscription> = {
     '"plan"',
     '"seat_count" as "seatCount"',
     '"term"',
-    '"tokens_per_seat" as "tokensPerSeat"',
-    '"simulations_per_seat" as "simulationsPerSeat"',
-    '"systems"',
-    '"discount_tier" as "discountTier"',
+    '"pending_plan" as "pendingPlan"',
     '"stripe_customer_id" as "stripeCustomerId"',
     '"stripe_subscription_id" as "stripeSubscriptionId"',
     '"current_period_start" as "currentPeriodStart"',

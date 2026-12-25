@@ -122,15 +122,15 @@ before(async () => {
   const subscription = uuidv7();
   await inTx(wb.cell.app, { orgId: wb.cell.org }, async () => {
     await wb.cell.app.query(
-      `insert into billing.subscriptions (id, organisation_id, plan, seat_count, term, discount_tier, stripe_customer_id, stripe_subscription_id,
+      `insert into billing.subscriptions (id, organisation_id, plan, seat_count, term, stripe_customer_id, stripe_subscription_id,
          current_period_start, current_period_end, status)
-       values ($1, $2, 'business', 10, 'monthly', 'list', 'cus_b', $3, now() - interval '1 day', now() + interval '29 days', 'active')`,
+       values ($1, $2, 'business', 10, 'annual', 'cus_b', $3, now() - interval '1 day', now() + interval '29 days', 'active')`,
       [subscription, wb.cell.org, `sub_${uuidv7().slice(-12)}`]);
     await wb.cell.app.query(
       `insert into billing.entitlements (id, organisation_id, seats, tokens_per_seat_period, simulations_per_seat_period, daily_token_limit,
          storage_included_bytes, capabilities, source, subscription_id, effective_from)
        values ($1, $2, 10, 1000, 50, 400, 0, '{sso}', 'subscription', $3, now())`, [uuidv7(), wb.cell.org, subscription]);
-    await wb.cell.app.query(`insert into billing.seats (id, organisation_id, subscription_id, membership_id, plan_tier, status) values ($1, $2, $3, $4, 'business', 'assigned')`,
+    await wb.cell.app.query(`insert into billing.seats (id, organisation_id, subscription_id, membership_id, plan_tier, status) values ($1, $2, $3, $4, 'self_serve', 'assigned')`,
       [uuidv7(), wb.cell.org, subscription, root.membershipId]);
   });
   await wb.cell.client('auth').call(grantAllowance, { body: { membershipId: root.membershipId } }, as());

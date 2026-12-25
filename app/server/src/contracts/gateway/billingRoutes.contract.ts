@@ -128,9 +128,9 @@ export const startCheckout = definePublicRoute({
   reply: (output) => output,
 });
 
-/** The subscription's allowances changed (D301): keyed, so a retried click changes and invoices once. */
+/** The subscription's plan changed (ENG-744, D-47): keyed, so a retried click changes and invoices once. */
 export const changeSubscription = definePublicRoute({
-  name: 'changeSubscription', method: 'PUT', path: '/billing/subscription/allowances', session: 'complete',
+  name: 'changeSubscription', method: 'PUT', path: '/billing/subscription/plan', session: 'complete',
   permission: { permission: 'billing.manage' },
   body: change.body,
   response: change.response,

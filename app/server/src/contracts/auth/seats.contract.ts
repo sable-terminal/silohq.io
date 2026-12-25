@@ -23,7 +23,8 @@ import { defineContract } from '../endpoint.contract.ts';
 export const SEAT_EVENTS = ['seat_allocated', 'seat_pool_allocated', 'seat_assigned', 'seat_unassigned', 'seat_reclaimed', 'seat_released'] as const;
 export type SeatEventName = (typeof SEAT_EVENTS)[number];
 
-export const PLAN_TIERS = ['business', 'enterprise'] as const;
+/** A seat's tier: a self-serve plan's, whichever plan (ENG-744), or an Enterprise contract's, pilot's or sovereign terms'. */
+export const PLAN_TIERS = ['self_serve', 'enterprise'] as const;
 
 export const seatView = z.object({
   id: z.uuid(),

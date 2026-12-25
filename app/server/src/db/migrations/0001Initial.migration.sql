@@ -526,7 +526,8 @@ create table iam.organisations (
   is_synthetic               boolean not null default false check (not (is_synthetic and is_system)),
   -- pilot: a fixed paid pilot (billing.pilots, decision 2026-11-27) until it converts or lapses.
   -- business: the one self-serve plan (D301 removed Standard).
-  plan                       text not null check (plan in ('business', 'enterprise', 'pilot')),
+  -- starter, professional and business are the self-serve plans (ENG-744); enterprise is a contract.
+  plan                       text not null check (plan in ('starter', 'professional', 'business', 'enterprise', 'pilot')),
   sso_required               boolean not null default false,
   mfa_required               boolean not null default false,
   storage_enabled            boolean not null default false,
@@ -2622,14 +2623,11 @@ create table iam.signups (
   email             citext not null check (position('@' in email) > 1 and email::text = btrim(email::text)),
   organisation_name text not null check (length(btrim(organisation_name)) between 1 and 200),
   organisation_slug citext not null check (organisation_slug::text ~ '^[a-z0-9][a-z0-9-]{1,62}$'),
-  plan              text not null check (plan in ('business', 'pilot')),
-  -- A pilot has no term: it is a fixed eight weeks, paid by card or by invoice (decision 2026-11-27).
-  term              text check (term in ('monthly', 'annual')),
-  -- What a Business sign-up chose (D301), for its checkout: each person's tokens and simulations a
-  -- month and the connected systems. The values offered are billing's; a pilot has none.
-  tokens_per_seat   integer check (tokens_per_seat between 100 and 100000),
-  simulations_per_seat integer check (simulations_per_seat between 0 and 1000),
-  systems           integer check (systems between 1 and 1000),
+  -- A self-serve plan (ENG-744), or the pilot.
+  plan              text not null check (plan in ('starter', 'professional', 'business', 'pilot')),
+  -- Self-serve is paid yearly (ENG-744). A pilot has no term: it is a fixed eight weeks, paid by card or by invoice
+  -- (decision 2026-11-27).
+  term              text check (term = 'annual'),
   pilot_payment     text check (pilot_payment in ('card', 'invoice')),
   purchase_order    text check (purchase_order is null or length(btrim(purchase_order)) between 1 and 100),
   seats             integer not null check (seats between 1 and 499),
@@ -2650,8 +2648,6 @@ create table iam.signups (
   check ((completed_at is null) = (created_organisation_id is null)),
   check ((plan = 'pilot') = (term is null)),
   check ((plan = 'pilot') = (pilot_payment is not null)),
-  check ((plan = 'pilot') = (tokens_per_seat is null) and (tokens_per_seat is null) = (simulations_per_seat is null)
-    and (tokens_per_seat is null) = (systems is null)),
   check (purchase_order is null or pilot_payment = 'invoice'),
   check ((first_name is null) = (last_name is null)),
   check (completed_at is not null or first_name is not null)
@@ -3223,6 +3219,8 @@ create table platform.support_tickets (
   subject                        text not null check (length(btrim(subject)) between 1 and 200),
   category                       text not null check (category in ('question', 'problem', 'access', 'billing', 'feature', 'security')),
   severity                       text not null default 'normal' check (severity in ('low', 'normal', 'high', 'urgent')),
+  -- The organisation's support when it was raised (ENG-744): priority tickets are answered first.
+  support                        text not null default 'standard' check (support in ('standard', 'priority')),
   status                         text not null default 'waiting_on_silo'
                                    check (status in ('waiting_on_silo', 'waiting_on_customer', 'resolved', 'closed')),
   -- The page of the client it was raised from: a path of the client's own, never a query.
@@ -3253,7 +3251,7 @@ create index support_tickets_queue on platform.support_tickets (status, severity
 select platform.add_updated_at_trigger('platform.support_tickets');
 select platform.enable_tenant_rls('platform.support_tickets');
 grant select on platform.support_tickets to silo_app, silo_report;
-grant insert (id, organisation_id, reference, raised_by_membership_id, subject, category, severity, place, correlation_ids, refs)
+grant insert (id, organisation_id, reference, raised_by_membership_id, subject, category, severity, support, place, correlation_ids, refs)
   on platform.support_tickets to silo_app;
 grant update (status, severity, assigned_operator_id, assigned_operator_display_name, last_message_at, resolved_at, closed_at,
               updated_at, version)
@@ -3335,7 +3333,8 @@ set search_path = pg_catalog
 as $$
   select t.organisation_id, t.id from platform.support_tickets t
   where t.status = 'waiting_on_silo'
-  order by case t.severity when 'urgent' then 0 when 'high' then 1 when 'normal' then 2 else 3 end, t.last_message_at, t.id
+  order by case t.support when 'priority' then 0 else 1 end,
+           case t.severity when 'urgent' then 0 when 'high' then 1 when 'normal' then 2 else 3 end, t.last_message_at, t.id
   limit p_limit
 $$;
 create function platform.support_ticket_by_reference(p_reference text) returns table (organisation_id uuid, id uuid)
@@ -24158,16 +24157,13 @@ grant execute on function siloes.watched_sources_due(integer) to silo_app;
 create table billing.subscriptions (
   id                     uuid primary key,
   organisation_id        uuid not null references iam.organisations (id),
-  plan                   text not null check (plan in ('business')),
+  -- The plan, read from the provider's item (ENG-744): its allowances are the plan's.
+  plan                   text not null check (plan in ('starter', 'professional', 'business')),
   seat_count             integer not null check (seat_count >= 1),
-  term                   text not null check (term in ('monthly', 'annual')),
-  -- What was bought (D301), read from the provider's items: each person's tokens and simulations a
-  -- month and the connected systems. The defaults are the plan's starting choice.
-  tokens_per_seat        integer not null default 1000 check (tokens_per_seat between 0 and 100000),
-  simulations_per_seat   integer not null default 5 check (simulations_per_seat between 0 and 1000),
-  systems                integer not null default 15 check (systems between 0 and 1000),
-  discount_tier          text not null
-                           check (discount_tier in ('list', 'tier_25_99', 'tier_100_249', 'tier_250_499', 'quoted')),
+  -- Paid yearly (ENG-744).
+  term                   text not null check (term = 'annual'),
+  -- A move to a cheaper plan waits for renewal (D-47): the sweep applies it just before the period ends.
+  pending_plan           text check (pending_plan in ('starter', 'professional', 'business')),
   stripe_customer_id     text not null,
   stripe_subscription_id text not null unique,
   current_period_start   timestamptz not null,
@@ -24181,7 +24177,7 @@ create table billing.subscriptions (
   check (status <> 'cancelled' or cancelled_at is not null)
 );
 comment on table billing.subscriptions is
-  'A self-serve Stripe subscription (Business, its allowances chosen; D301), mirrored from verified webhooks.';
+  'A self-serve Stripe subscription to one of the plans (ENG-744), paid yearly, mirrored from verified webhooks.';
 comment on column billing.subscriptions.status is
   'Mirrors iam.organisations.billing_status; written in the same transaction by the webhook or a staff path.';
 create unique index subscriptions_one_live on billing.subscriptions (organisation_id) where status <> 'cancelled';
@@ -24576,6 +24572,12 @@ create table billing.entitlements (
   capabilities                text[] not null
                                 check (capabilities <@ array['sso', 'scim', 'custom_roles', 'dedicated', 'sovereign',
                                                              'ai_connector_builder', 'nocode_connector_builder']::text[]),
+  -- A self-serve plan's (ENG-744): the plan, its Data Silo compute a month, how many Ask turns and background jobs one
+  -- person may have running at once, and its support. Null where a contract or staff set them otherwise.
+  plan                        text check (plan in ('starter', 'professional', 'business')),
+  compute_seconds_period      bigint check (compute_seconds_period > 0),
+  concurrency_per_person      integer check (concurrency_per_person between 1 and 1000),
+  support                     text not null default 'standard' check (support in ('standard', 'priority')),
   source                      text not null check (source in ('subscription', 'contract', 'sovereign_terms', 'pilot')),
   subscription_id             uuid,
   contract_id                 uuid,
@@ -24655,7 +24657,7 @@ create table billing.seats (
   allocated_scope_id uuid,
   allocated_by       uuid,
   allocated_at       timestamptz,
-  plan_tier          text not null check (plan_tier in ('business', 'enterprise')),
+  plan_tier          text not null check (plan_tier in ('self_serve', 'enterprise')),
   status             text not null default 'unassigned' check (status in ('unassigned', 'assigned', 'reclaimed', 'released')),
   created_at         timestamptz not null default now(),
   released_at        timestamptz,
@@ -24725,7 +24727,7 @@ create table billing.seat_allocations (
   organisation_id uuid not null references iam.organisations (id),
   scope_id        uuid not null,
   seats_allocated integer not null check (seats_allocated >= 0),
-  plan_tier       text not null check (plan_tier in ('business', 'enterprise')),
+  plan_tier       text not null check (plan_tier in ('self_serve', 'enterprise')),
   allocated_by    uuid not null,
   allocated_at    timestamptz not null default now(),
   updated_at      timestamptz not null default now(),
@@ -25462,6 +25464,21 @@ as $$
 $$;
 revoke all on function billing.subscriptions_seat_drift(integer) from public;
 grant execute on function billing.subscriptions_seat_drift(integer) to silo_app;
+
+-- Live subscriptions with a move to a cheaper plan waiting (D-47, ENG-744) whose period ends before p_before: what the
+-- renewal sweep moves at the provider just before they renew.
+create function billing.subscriptions_pending_plan_due(p_before timestamptz, p_limit integer)
+  returns table (organisation_id uuid)
+language sql stable security definer
+set search_path = pg_catalog
+as $$
+  select s.organisation_id from billing.subscriptions s
+  where s.status <> 'cancelled' and s.pending_plan is not null and s.current_period_end <= p_before
+  order by s.current_period_end, s.organisation_id
+  limit least(greatest(p_limit, 1), 1000)
+$$;
+revoke all on function billing.subscriptions_pending_plan_due(timestamptz, integer) from public;
+grant execute on function billing.subscriptions_pending_plan_due(timestamptz, integer) to silo_app;
 
 -- ===========================================================================
 -- billing.silo_charges: Siloes at provider cost plus 10% (spec 74.1, 74.2), one line per

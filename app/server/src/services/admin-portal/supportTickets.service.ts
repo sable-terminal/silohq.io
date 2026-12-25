@@ -23,6 +23,7 @@ import type { HandlerContext } from '../../infra/http.infra.ts';
 import { inTransaction, type Queryable } from '../../infra/postgres.infra.ts';
 import type { SupportTicket } from '../../models/platform/supportTicket.model.ts';
 import type { SupportTicketMessage } from '../../models/platform/supportTicketMessage.model.ts';
+import { entitlementRepo } from '../../repos/billing/index.repo.ts';
 import { membershipRepo, organisationRepo } from '../../repos/iam/index.repo.ts';
 import { outboxRepo, supportTicketMessageRepo, supportTicketRepo } from '../../repos/platform/index.repo.ts';
 import { AppError, isAppError } from '../../utils/errors.util.ts';
@@ -172,6 +173,8 @@ export function createSupportTickets(deps: AdminPortalDeps) {
             const ticket = await supportTicketRepo.insert(db, {
               id: uuidv7(), organisationId: member.organisationId, reference: newReference(), raisedByMembershipId: member.membershipId,
               subject: input.subject, category: input.category, severity: input.severity, place: input.place ?? null,
+              // Priority support with the plan that has it (ENG-744): answered first.
+              support: await entitlementRepo.openSupport(db),
               correlationIds: [...new Set(input.correlationIds)],
               refs: input.refs.map((r) => ({ kind: r.kind, id: r.id, ...(r.objectTypeId === undefined ? {} : { objectTypeId: r.objectTypeId }) })),
             });

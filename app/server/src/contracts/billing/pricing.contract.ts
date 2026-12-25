@@ -1,86 +1,79 @@
-// The self-serve plan's price (decision 2026-11-27, D301, amending spec 71.2, 72.1 and 73.3):
-// one plan, Business, whose customer chooses how many systems it connects and how many tokens
-// and simulations each person gets a month; the price follows from those and the seats. There
-// is no Standard plan. Sign-up, billing and the web client all price from this (the web
-// client's copy is checked against it by its plans test), so the price a person is shown is
-// the price the provider charges.
-//
-// The figures are set so that the old plans' points still hold: 300 tokens and no simulations
-// is £29 a person, Standard's price; 1,000 tokens and 5 simulations is £79, Business's. A
-// connected system's price had no figure before. All are untested with customers.
+// The self-serve plans (Tommy, 25 December 2026; ENG-744, docs/siloBilling.doc.md 2.1), replacing D301's one plan whose
+// price varied with what was chosen. Three fixed plans, each priced per user a month and paid yearly, plus VAT, each with
+// fixed allowances and top-ups beside them. Sign-up, billing, the web client and the website all price from this (the web
+// client's copy is checked against it by its plans test), so the price a person is shown is the price the provider
+// charges. The allowances are D-46's proposal, carrying D301's unit costs forward so its margins hold.
 
 import { z } from 'zod';
 
-/** What is chosen. Tokens and simulations are each person's, every month (73.3: they never pool). */
-export interface Selection {
-  seats: number;
+export const PLAN_IDS = ['starter', 'professional', 'business'] as const;
+export type PlanId = (typeof PLAN_IDS)[number];
+
+export interface PlanTerms {
+  id: PlanId;
+  name: string;
+  /** Who it is for, as the plan cards say. */
+  forWhom: string;
+  /** Per user a month, before VAT, in pence. Paid yearly: twelve of these a user a year. */
+  perUserMonthMinor: number;
+  /** Each person's tokens and simulations a month (73.3: they never pool). */
   tokensPerSeat: number;
   simulationsPerSeat: number;
+  /** Connected systems the organisation may hold. */
   systems: number;
+  /** Data Silo storage included for the organisation, in gigabytes. */
+  storageGb: number;
+  /** Data Silo compute a month for the organisation, in hours. */
+  computeHours: number;
+  /** Ask turns and background jobs one person may have running at once. */
+  concurrencyPerPerson: number;
+  support: 'standard' | 'priority';
+  recommended: boolean;
+  /** The plan cards' lines, in the order shown. */
+  features: readonly string[];
 }
 
-export type Term = 'monthly' | 'annual';
-export type PriceItem = 'seats' | 'tokens' | 'simulations' | 'systems';
+export const PLANS: Readonly<Record<PlanId, PlanTerms>> = {
+  starter: {
+    id: 'starter', name: 'Starter', forWhom: 'Smaller teams and initial adoption.', perUserMonthMinor: 10_000,
+    tokensPerSeat: 1_000, simulationsPerSeat: 5, systems: 5, storageGb: 50, computeHours: 10, concurrencyPerPerson: 2,
+    support: 'standard', recommended: false,
+    features: ['Full core platform', 'Lower credit allowances', 'Standard support'],
+  },
+  professional: {
+    id: 'professional', name: 'Professional', forWhom: 'Operational teams using Silo daily.', perUserMonthMinor: 20_000,
+    tokensPerSeat: 2_500, simulationsPerSeat: 15, systems: 20, storageGb: 200, computeHours: 40, concurrencyPerPerson: 4,
+    support: 'standard', recommended: true,
+    features: ['Higher credit allowances', 'Higher compute limits', 'Standard support'],
+  },
+  business: {
+    id: 'business', name: 'Business', forWhom: 'Data-intensive teams.', perUserMonthMinor: 35_000,
+    tokensPerSeat: 5_000, simulationsPerSeat: 30, systems: 50, storageGb: 500, computeHours: 120, concurrencyPerPerson: 8,
+    support: 'priority', recommended: false,
+    features: ['Highest credit allowances', 'Higher concurrency', 'Priority support'],
+  },
+};
 
-export const BUSINESS_PRICING = {
+export const SELF_SERVE = {
   currency: 'GBP',
-  /** A person a month, before the seat discount (72.1). */
-  seatMinor: 1_400,
-  /** Each 100 tokens a person gets a month. */
-  tokensPerHundredMinor: 500,
-  /** Each simulation a person gets a month. */
-  simulationMinor: 300,
-  /** Each connected system, for the organisation, a month. */
-  systemMinor: 2_000,
-  /** Annual (72.1): two months free on everything, and a further 20% off the seat price. */
-  annualMonthsCharged: 10,
-  annualSeatDiscountPercent: 20,
-  tokenChoices: [300, 500, 1_000, 2_000, 3_000, 5_000],
-  simulationChoices: [0, 5, 10, 25, 50],
-  systemsMin: 1,
-  systemsMax: 50,
-  /** 500 and above is quoted (72.1). */
+  /** Paid yearly, always. */
+  term: 'annual',
+  monthsPerTerm: 12,
+  /** 500 and above is a contract (72.1). */
   seatsMax: 499,
-  /** What sign-up starts from, and what the pilot gives each person. */
-  defaults: { tokensPerSeat: 1_000, simulationsPerSeat: 5, systems: 15 },
 } as const;
 
-/** Spec 72.1's ladder, on the seat price only: never on tokens, simulations or systems. */
-export function seatDiscountPercent(seats: number): number {
-  if (seats >= 250) return 30;
-  if (seats >= 100) return 20;
-  if (seats >= 25) return 10;
-  return 0;
-}
+export type Term = typeof SELF_SERVE.term;
 
-/** Each item's price for one unit over the term's interval (a month, or a year), for this many seats. */
-export function unitPrices(term: Term, seats: number): Record<PriceItem, number> {
-  const p = BUSINESS_PRICING;
-  const months = term === 'annual' ? p.annualMonthsCharged : 1;
-  const seatOff = (100 - seatDiscountPercent(seats)) * (term === 'annual' ? 100 - p.annualSeatDiscountPercent : 100);
-  return {
-    seats: Math.round((p.seatMinor * months * seatOff) / 10_000),
-    tokens: p.tokensPerHundredMinor * months,
-    simulations: p.simulationMinor * months,
-    systems: p.systemMinor * months,
-  };
-}
+/** The order of the plans, cheapest first: an upgrade moves along it. */
+export const planRank = (plan: PlanId): number => PLAN_IDS.indexOf(plan);
 
-/** How many units of each item a selection buys: tokens in hundreds, both per-person items times the seats. */
-export function quantities(s: Selection): Record<PriceItem, number> {
-  return { seats: s.seats, tokens: (s.seats * s.tokensPerSeat) / 100, simulations: s.seats * s.simulationsPerSeat, systems: s.systems };
-}
+/** A user's price for the year, before VAT, in pence. */
+export const perUserYearMinor = (plan: PlanId): number => PLANS[plan].perUserMonthMinor * SELF_SERVE.monthsPerTerm;
 
-export interface PriceLine { item: PriceItem; quantity: number; unitMinor: number; totalMinor: number }
-
-/** The price of a selection over its term's interval, item by item, before VAT. */
-export function priceOf(s: Selection, term: Term): { lines: PriceLine[]; totalMinor: number; interval: 'month' | 'year' } {
-  const units = unitPrices(term, s.seats);
-  const counts = quantities(s);
-  const lines = (['seats', 'tokens', 'simulations', 'systems'] as const).map((item) => ({
-    item, quantity: counts[item], unitMinor: units[item], totalMinor: counts[item] * units[item],
-  }));
-  return { lines, totalMinor: lines.reduce((sum, l) => sum + l.totalMinor, 0), interval: term === 'annual' ? 'year' : 'month' };
+/** The price of a plan for this many users, for the year, before VAT. */
+export function priceOf(plan: PlanId, seats: number): { perUserMonthMinor: number; perUserYearMinor: number; totalMinor: number; interval: 'year' } {
+  return { perUserMonthMinor: PLANS[plan].perUserMonthMinor, perUserYearMinor: perUserYearMinor(plan), totalMinor: perUserYearMinor(plan) * seats, interval: 'year' };
 }
 
 /** A person's daily token limit (73.3): 4% of their month's tokens, and never under 20. */
@@ -88,23 +81,10 @@ export function dailyTokenLimit(tokensPerSeat: number): number {
   return Math.max(20, Math.round(tokensPerSeat / 25));
 }
 
-/** Why a selection cannot be bought, or undefined when it can. */
-export function selectionProblem(s: Selection): { field: keyof Selection; message: string } | undefined {
-  const p = BUSINESS_PRICING;
-  if (!Number.isInteger(s.seats) || s.seats < 1 || s.seats > p.seatsMax) return { field: 'seats', message: `from 1 to ${p.seatsMax} seats` };
-  if (!(p.tokenChoices as readonly number[]).includes(s.tokensPerSeat)) return { field: 'tokensPerSeat', message: `one of ${p.tokenChoices.join(', ')}` };
-  if (!(p.simulationChoices as readonly number[]).includes(s.simulationsPerSeat)) {
-    return { field: 'simulationsPerSeat', message: `one of ${p.simulationChoices.join(', ')}` };
-  }
-  if (!Number.isInteger(s.systems) || s.systems < p.systemsMin || s.systems > p.systemsMax) {
-    return { field: 'systems', message: `from ${p.systemsMin} to ${p.systemsMax} systems` };
-  }
-  return undefined;
+/** Why a number of seats cannot be bought, or undefined when it can. */
+export function seatsProblem(seats: number): string | undefined {
+  return Number.isInteger(seats) && seats >= 1 && seats <= SELF_SERVE.seatsMax ? undefined : `from 1 to ${SELF_SERVE.seatsMax} seats`;
 }
 
-/** The choices a request names, as billing and sign-up accept them. */
-export const ALLOWANCE_FIELDS = {
-  tokensPerSeat: z.literal([...BUSINESS_PRICING.tokenChoices]),
-  simulationsPerSeat: z.literal([...BUSINESS_PRICING.simulationChoices]),
-  systems: z.int().min(BUSINESS_PRICING.systemsMin).max(BUSINESS_PRICING.systemsMax),
-};
+export const planField = z.enum(PLAN_IDS);
+export const seatsField = z.int().min(1).max(SELF_SERVE.seatsMax);

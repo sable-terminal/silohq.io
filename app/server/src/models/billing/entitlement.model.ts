@@ -25,6 +25,10 @@ export interface Entitlement {
     | 'sovereign'
     | 'ai_connector_builder'
     | 'nocode_connector_builder')[];
+  plan: 'starter' | 'professional' | 'business' | null;
+  computeSecondsPeriod: string | null;
+  concurrencyPerPerson: number | null;
+  support: 'standard' | 'priority';
   source: 'subscription' | 'contract' | 'sovereign_terms' | 'pilot';
   subscriptionId: string | null;
   contractId: string | null;
@@ -54,6 +58,10 @@ export interface NewEntitlement {
     | 'sovereign'
     | 'ai_connector_builder'
     | 'nocode_connector_builder')[];
+  plan?: 'starter' | 'professional' | 'business' | null;
+  computeSecondsPeriod?: string | null;
+  concurrencyPerPerson?: number | null;
+  support?: 'standard' | 'priority';
   source: 'subscription' | 'contract' | 'sovereign_terms' | 'pilot';
   subscriptionId?: string | null;
   contractId?: string | null;
@@ -83,6 +91,10 @@ export const entitlementTable: TableSpec<Entitlement> = {
     liveObjectsLimit: '"live_objects_limit"',
     connectionsLimit: '"connections_limit"',
     capabilities: '"capabilities"',
+    plan: '"plan"',
+    computeSecondsPeriod: '"compute_seconds_period"',
+    concurrencyPerPerson: '"concurrency_per_person"',
+    support: '"support"',
     source: '"source"',
     subscriptionId: '"subscription_id"',
     contractId: '"contract_id"',
@@ -104,6 +116,10 @@ export const entitlementTable: TableSpec<Entitlement> = {
     '"live_objects_limit" as "liveObjectsLimit"',
     '"connections_limit" as "connectionsLimit"',
     '"capabilities"',
+    '"plan"',
+    '"compute_seconds_period" as "computeSecondsPeriod"',
+    '"concurrency_per_person" as "concurrencyPerPerson"',
+    '"support"',
     '"source"',
     '"subscription_id" as "subscriptionId"',
     '"contract_id" as "contractId"',

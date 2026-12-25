@@ -5,8 +5,7 @@
 // and the organisation's name and the short name its people sign in with; the organisation's time
 // zone is the browser's, sent without asking (Settings › Calendar changes it, and sets the rest of
 // the calendar). The second compares the plans
-// in one table and asks what the plan chosen needs: Business (D301) its billing, seats, connected
-// systems and each person's tokens and simulations, with the price itemised as they change; the
+// in one table and asks what the plan chosen needs: a plan (ENG-744) its users, with the price a year as they change; the
 // fixed paid pilot (decision 2026-11-27) how it is paid, its terms stated in full; Enterprise,
 // which is sales-led, what to discuss, sent to Silo as an enquiry. Under that, the first card's
 // answers with Change, what happens next, and the send. The card's corner says which of the two
@@ -28,8 +27,8 @@ import { useData } from '../../data/query.data.ts';
 import { slugOf } from '../../utils/slug.util.ts';
 import { rememberOrganisation, takeToken } from './frame.view.tsx';
 import { PlanTable } from './planTable.view.tsx';
-import { allowanceNote, BUSINESS, money, PILOT_OFFER, pounds, priceOf, type PlanChoice, type Selection } from './plans.view.ts';
-import { AllowanceFields, PriceBreakdown, systemsOf, type AllowanceChoice } from './price.view.tsx';
+import { allowanceNote, money, PILOT_OFFER, PLAN_IDS, pounds, priceOf, SELF_SERVE, type PlanChoice, type PlanId } from './plans.view.ts';
+import { PriceBreakdown } from './price.view.tsx';
 import { useAttempt } from './signIn.view.tsx';
 import { SignUpFrame, submitClass } from './signUpFrame.view.tsx';
 import styles from './frame.view.module.css';
@@ -52,8 +51,6 @@ function browserZone(): string | undefined {
 
 const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const SHORT_NAME = /^[a-z0-9][a-z0-9-]{1,62}$/;
-type Term = NonNullable<Start['term']>;
-const TERMS: Record<Term, string> = { monthly: 'Monthly', annual: 'Annually' };
 type Payment = 'card' | 'invoice';
 
 type Need = NonNullable<NonNullable<Input<'submitEnterpriseEnquiry'>['body']>['needs']>[number];
@@ -70,10 +67,11 @@ const NEEDS: readonly { value: Need; label: string }[] = [
 ];
 
 /** The plan step's choice, where a link names one: ?plan=pilot from sales, or ?plan=enterprise. */
+/** The plan a link names (the website's plan cards), or the recommended one. */
 function linkedChoice(): PlanChoice {
-  if (typeof window === 'undefined') return 'business';
+  if (typeof window === 'undefined') return 'professional';
   const asked = new URLSearchParams(window.location.search).get('plan');
-  return asked === 'pilot' || asked === 'enterprise' ? asked : 'business';
+  return asked === 'pilot' || asked === 'enterprise' || (PLAN_IDS as readonly string[]).includes(asked ?? '') ? asked as PlanChoice : 'professional';
 }
 
 /** Labelled values, the label in a column of its own. */
@@ -130,12 +128,8 @@ export function SignUp() {
   const [name, setName] = useState('');
   const [slug, setSlug] = useState('');
   const [slugEdited, setSlugEdited] = useState(false);
-  const [plan, setPlan] = useState<PlanChoice>('business');
-  const [term, setTerm] = useState<Term>('monthly');
+  const [plan, setPlan] = useState<PlanChoice>('professional');
   const [seats, setSeats] = useState('5');
-  const [allowances, setAllowances] = useState<AllowanceChoice>({
-    systems: String(BUSINESS.defaults.systems), tokensPerSeat: BUSINESS.defaults.tokensPerSeat, simulationsPerSeat: BUSINESS.defaults.simulationsPerSeat,
-  });
   const [payment, setPayment] = useState<Payment>('card');
   const [purchaseOrder, setPurchaseOrder] = useState('');
   const [contact, setContact] = useState({ seats: '', message: '' });
@@ -145,19 +139,17 @@ export function SignUp() {
   const { busy, problem, attempt, clear } = useAttempt();
   useEffect(() => setPlan(linkedChoice()), []);
 
-  const subscription = plan === 'business';
+  const subscription = (PLAN_IDS as readonly string[]).includes(plan);
+  const chosenPlan = subscription ? plan as PlanId : undefined;
   const shortName = slugEdited ? slug : slugOf(name);
   const seatCount = Number.parseInt(seats, 10);
-  const seatsValid = Number.isInteger(seatCount) && seatCount >= 1 && seatCount <= BUSINESS.seatsMax;
-  const systems = systemsOf(allowances.systems);
-  const selection: Selection | undefined = seatsValid && systems !== undefined
-    ? { seats: seatCount, tokensPerSeat: allowances.tokensPerSeat, simulationsPerSeat: allowances.simulationsPerSeat, systems } : undefined;
+  const seatsValid = Number.isInteger(seatCount) && seatCount >= 1 && seatCount <= SELF_SERVE.seatsMax;
   const enquirySeats = contact.seats.trim() === '' ? undefined : Number.parseInt(contact.seats, 10);
   const enquirySeatsValid = enquirySeats === undefined || (Number.isInteger(enquirySeats) && enquirySeats >= 1);
   const fullName = `${first.trim()} ${last.trim()}`;
   const valid = [
     first.trim() !== '' && last.trim() !== '' && EMAIL.test(email.trim()) && name.trim() !== '' && SHORT_NAME.test(shortName),
-    subscription ? selection !== undefined : plan === 'enterprise' ? enquirySeatsValid : true,
+    subscription ? seatsValid : plan === 'enterprise' ? enquirySeatsValid : true,
   ];
   const ready = valid.every(Boolean);
 
@@ -196,11 +188,7 @@ export function SignUp() {
       const started = await api.call('startSignup', {
         body: plan === 'pilot'
           ? { ...common, plan, pilotPayment: payment, ...(payment === 'invoice' && purchaseOrder.trim() !== '' ? { purchaseOrder: purchaseOrder.trim() } : {}) }
-          : {
-            ...common, plan, term, seats: seatCount, systems: selection!.systems,
-            tokensPerSeat: selection!.tokensPerSeat as NonNullable<Start['tokensPerSeat']>,
-            simulationsPerSeat: selection!.simulationsPerSeat as NonNullable<Start['simulationsPerSeat']>,
-          },
+          : { ...common, plan: chosenPlan!, seats: seatCount },
       });
       setSent({ email: email.trim(), expiresAt: started.expiresAt });
     });
@@ -213,8 +201,8 @@ export function SignUp() {
       ? payment === 'invoice'
         ? `Your pilot starts at once and runs ${PILOT_OFFER.weeks} weeks. Its invoice is emailed to you with ${PILOT_OFFER.invoiceDays} days to pay.`
         : `Pay ${fee(true)} by card at checkout. The pilot starts when it is paid and runs ${PILOT_OFFER.weeks} weeks.`
-      : selection !== undefined
-        ? `Pay ${money(priceOf(selection, term).totalMinor)} + VAT ${term === 'annual' ? 'a year' : 'a month'} by card at checkout.`
+      : chosenPlan !== undefined && seatsValid
+        ? `Pay ${money(priceOf(chosenPlan, seatCount).totalMinor)} + VAT for the year by card at checkout.`
         : 'Pay by card at checkout.',
   ];
 
@@ -299,7 +287,7 @@ export function SignUp() {
   const enterprise = plan === 'enterprise';
   return (
     <SignUpFrame title="Choose a plan" step={{ at: 2, of: CARDS }} onSubmit={enterprise ? enquire : send} onBack={() => go(0)}
-      intro="Compare what each plan includes. Business is priced by what you choose."
+      intro="Compare what each plan includes. Each is priced per user a month and paid yearly."
       submit={<Button type="submit" variant="primary" className={submitClass} pending={busy} disabled={!ready}>
         {enterprise ? 'Send enquiry' : 'Send confirmation link'}
       </Button>}>
@@ -314,15 +302,10 @@ export function SignUp() {
       {subscription ? (
         <>
           <div className={styles.row}>
-            <Segmented<Term> name="term" label="Billing" value={term} onChange={setTerm} options={[
-              { value: 'monthly', label: TERMS.monthly },
-              { value: 'annual', label: TERMS.annual },
-            ]} hint={term === 'annual' ? 'Two months free, and 20% off seats' : 'Change or cancel any month'} />
-            <TextField label="Seats" hint={`People who will use Silo, 1 to ${BUSINESS.seatsMax}`} type="number" min={1} max={BUSINESS.seatsMax} aria-required value={seats}
-              onChange={(e) => setSeats(e.target.value)} error={seats !== '' && !seatsValid ? `A whole number from 1 to ${BUSINESS.seatsMax}` : undefined} />
+            <TextField label="Users" hint={`People who will use Silo, 1 to ${SELF_SERVE.seatsMax}`} type="number" min={1} max={SELF_SERVE.seatsMax} aria-required value={seats}
+              onChange={(e) => setSeats(e.target.value)} error={seats !== '' && !seatsValid ? `A whole number from 1 to ${SELF_SERVE.seatsMax}` : undefined} />
           </div>
-          <AllowanceFields value={allowances} onChange={setAllowances} />
-          {selection !== undefined ? <PriceBreakdown selection={selection} term={term} /> : null}
+          {chosenPlan !== undefined && seatsValid ? <PriceBreakdown plan={chosenPlan} seats={seatCount} /> : null}
         </>
       ) : null}
       {plan === 'pilot' ? (

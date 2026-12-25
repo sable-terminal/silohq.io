@@ -30,15 +30,15 @@ before(async () => {
   gateway = cell.client('gateway');
   // What billing writes from a verified subscription: the entitlement and three purchased, unassigned seats.
   subscription = uuidv7();
-  await sql(`insert into billing.subscriptions (id, organisation_id, plan, seat_count, term, discount_tier, stripe_customer_id, stripe_subscription_id,
+  await sql(`insert into billing.subscriptions (id, organisation_id, plan, seat_count, term, stripe_customer_id, stripe_subscription_id,
                current_period_start, current_period_end, status)
-             values ($1, $2, 'business', 3, 'monthly', 'list', 'cus_s', $3, now() - interval '1 day', now() + interval '29 days', 'active')`,
+             values ($1, $2, 'business', 3, 'annual', 'cus_s', $3, now() - interval '1 day', now() + interval '29 days', 'active')`,
   [subscription, cell.org, `sub_${uuidv7().slice(-12)}`]);
   await sql(`insert into billing.entitlements (id, organisation_id, seats, tokens_per_seat_period, simulations_per_seat_period, daily_token_limit,
                storage_included_bytes, capabilities, source, subscription_id, effective_from)
              values ($1, $2, 3, 1000, 5, 40, 0, '{}', 'subscription', $3, now())`, [uuidv7(), cell.org, subscription]);
   for (let n = 0; n < 3; n++) {
-    await sql(`insert into billing.seats (id, organisation_id, subscription_id, plan_tier) values ($1, $2, $3, 'business')`, [uuidv7(), cell.org, subscription]);
+    await sql(`insert into billing.seats (id, organisation_id, subscription_id, plan_tier) values ($1, $2, $3, 'self_serve')`, [uuidv7(), cell.org, subscription]);
   }
 });
 
@@ -60,9 +60,9 @@ describe('seats (spec 72)', () => {
   });
 
   test('a pool draws from its parent\'s free seats, and a member who joins there is given one of them', async () => {
-    const pool = await gateway.call(allocateSeatPool, { body: { scopeId: cell.scopes['engineering']!, planTier: 'business', seats: 1 } }, cell.as(root));
+    const pool = await gateway.call(allocateSeatPool, { body: { scopeId: cell.scopes['engineering']!, planTier: 'self_serve', seats: 1 } }, cell.as(root));
     assert.deepEqual([pool.seatsAllocated, pool.available], [1, 1]);
-    await assert.rejects(gateway.call(allocateSeatPool, { body: { scopeId: cell.scopes['sales']!, planTier: 'business', seats: 5 } }, cell.as(root)),
+    await assert.rejects(gateway.call(allocateSeatPool, { body: { scopeId: cell.scopes['sales']!, planTier: 'self_serve', seats: 5 } }, cell.as(root)),
       { code: 'seats.pool_exceeded' });
 
     const engineer = await cell.member('eng@acme.example', 'Member', 'engineering');

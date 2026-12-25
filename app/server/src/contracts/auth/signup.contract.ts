@@ -1,4 +1,5 @@
-// Self-serve sign-up (decision 2026-11-14; D78): Business, its allowances chosen (D301), and the fixed paid
+// Self-serve sign-up (decision 2026-11-14; D78): a plan (ENG-744: Starter, Professional or Business, per user and
+// paid yearly, on shared cloud only) and its users, or the fixed paid
 // pilot (decision 2026-11-27: by card or by invoice, its terms fixed). Enterprise stays on
 // contract: the same page sends an enquiry instead (admin-portal). The directory places the sign-up in a cell of the chosen residency; there the
 // person gives their address and the organisation, verifies the address through the emailed
@@ -8,7 +9,7 @@
 import { z } from 'zod';
 import { MAX_PASSWORD_LENGTH } from '../../utils/password.util.ts';
 import { defineContract } from '../endpoint.contract.ts';
-import { ALLOWANCE_FIELDS, BUSINESS_PRICING } from '../billing/pricing.contract.ts';
+import { PLAN_IDS, seatsField } from '../billing/pricing.contract.ts';
 import { client, sessionView } from './session.contract.ts';
 
 export const SIGNUP_HOURS = 24;
@@ -29,15 +30,10 @@ export const SIGNUP_FIELDS = z.strictObject({
   email: z.string().max(320).trim().regex(/^[^\s@]+@[^\s@]+\.[^\s@]+$/, 'must be an email address'),
   organisationName: z.string().trim().min(1).max(200),
   organisationSlug: z.string().trim().toLowerCase().regex(/^[a-z0-9][a-z0-9-]{1,62}$/),
-  plan: z.enum(['business', 'pilot']),
-  /** A subscription's term; a pilot has none. */
-  term: z.enum(['monthly', 'annual']).optional(),
+  /** A self-serve plan (ENG-744), paid yearly, or the pilot. */
+  plan: z.enum([...PLAN_IDS, 'pilot']),
   /** A subscription's seats; a pilot's are fixed. */
-  seats: z.number().int().min(1).max(BUSINESS_PRICING.seatsMax).optional(),
-  /** What a subscription buys each person and the organisation (D301); a pilot's are fixed. */
-  tokensPerSeat: ALLOWANCE_FIELDS.tokensPerSeat.optional(),
-  simulationsPerSeat: ALLOWANCE_FIELDS.simulationsPerSeat.optional(),
-  systems: ALLOWANCE_FIELDS.systems.optional(),
+  seats: seatsField.optional(),
   /** How a pilot is paid; a subscription has none. */
   pilotPayment: z.enum(['card', 'invoice']).optional(),
   /** A pilot invoice's purchase order, when there is one. */
@@ -45,17 +41,10 @@ export const SIGNUP_FIELDS = z.strictObject({
   client: client.optional(),
 });
 
-/**
- * A pilot has no term, fixed seats and allowances, and is paid by card or invoice; a subscription
- * the other way about.
- */
+/** A pilot has fixed seats and is paid by card or invoice; a subscription names its seats and is paid by card. */
 export function checkSignup(body: z.infer<typeof SIGNUP_FIELDS>, ctx: z.RefinementCtx): void {
   const pilot = body.plan === 'pilot';
-  if (pilot !== (body.term === undefined)) ctx.addIssue({ code: 'custom', path: ['term'], message: pilot ? 'a pilot has no term' : 'required' });
   if (pilot !== (body.seats === undefined)) ctx.addIssue({ code: 'custom', path: ['seats'], message: pilot ? 'a pilot\'s seats are fixed' : 'required' });
-  for (const field of ['tokensPerSeat', 'simulationsPerSeat', 'systems'] as const) {
-    if (pilot !== (body[field] === undefined)) ctx.addIssue({ code: 'custom', path: [field], message: pilot ? 'a pilot\'s allowances are fixed' : 'required' });
-  }
   if (pilot !== (body.pilotPayment !== undefined)) {
     ctx.addIssue({ code: 'custom', path: ['pilotPayment'], message: pilot ? 'required' : 'only a pilot is paid this way' });
   }

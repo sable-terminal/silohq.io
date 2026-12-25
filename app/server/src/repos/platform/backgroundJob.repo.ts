@@ -142,6 +142,21 @@ export const backgroundJobRepo = {
       [id, worker, workSessionId]);
   },
 
+  /**
+   * A person's plan bound on work running at once (ENG-744, D-46) and how much of theirs is still to finish, in the
+   * caller's organisation, holding a lock on the person until the transaction ends so two requests count one after the
+   * other. Undefined where the organisation's entitlement sets no bound (a contract, or no plan).
+   */
+  async personAdmission(db: Queryable, membershipId: string): Promise<{ limit: number; open: number } | undefined> {
+    const bound = await db.query('select concurrency_per_person as "limit" from billing.entitlements where effective_to is null and concurrency_per_person is not null limit 1');
+    const limit = (bound.rows[0] as { limit: number } | undefined)?.limit;
+    if (limit === undefined) return undefined;
+    await db.query(`select pg_advisory_xact_lock(hashtextextended('person_jobs:' || $1::text, 0))`, [membershipId]);
+    const { rows } = await db.query(
+      `select count(*)::int as open from platform.background_jobs where requested_by = $1 and status in ('queued', 'running')`, [membershipId]);
+    return { limit, open: (rows[0] as { open: number }).open };
+  },
+
   async sessionLive(db: Queryable, sessionId: string): Promise<boolean> {
     const { rows } = await db.query('select iam.session_live($1) as live', [sessionId]);
     return (rows[0] as { live: boolean }).live;

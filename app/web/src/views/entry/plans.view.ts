@@ -1,74 +1,62 @@
-// What creating an organisation offers (spec 71.2 as amended by D76 and D301): Business, whose
-// customer chooses its connected systems and each person's tokens and simulations a month, the
-// price following; the fixed paid pilot (decision 2026-11-27); and Enterprise. The figures and
-// the pricing are the server's own (app/server/src/contracts/billing/pricing.contract.ts,
-// PILOT_ENTITLEMENT in its plans service, PILOT_TERMS in its pilot contract), copied here
-// because the client cannot import the server; tests/plans.test.ts fails if they part. So the
-// price shown is the price the checkout charges.
+// What creating an organisation offers (Tommy, 25 December 2026; ENG-744): three plans, Starter, Professional and
+// Business, each priced per user a month and paid yearly, plus VAT, with fixed allowances and top-ups; the fixed paid pilot
+// (decision 2026-11-27); and Enterprise. The figures are the server's own (app/server/src/contracts/billing/pricing.contract.ts,
+// PILOT_ENTITLEMENT in its plans service, PILOT_TERMS in its pilot contract), copied here because the client cannot import
+// the server; tests/plans.test.ts fails if they part. So the price shown is the price the checkout charges.
 
-/** What a person may choose on the plan step: Business, the pilot, or to talk to Silo about Enterprise. */
-export type PlanChoice = 'business' | 'pilot' | 'enterprise';
+export type PlanId = 'starter' | 'professional' | 'business';
 
-export type Term = 'monthly' | 'annual';
-export type PriceItem = 'seats' | 'tokens' | 'simulations' | 'systems';
+/** What a person may choose on the plan step: a plan, the pilot, or to talk to Silo about Enterprise. */
+export type PlanChoice = PlanId | 'pilot' | 'enterprise';
 
-/** What a Business subscription buys: tokens and simulations are each person's, every month. */
-export interface Selection {
-  seats: number;
+export interface PlanTerms {
+  id: PlanId;
+  name: string;
+  forWhom: string;
+  perUserMonthMinor: number;
   tokensPerSeat: number;
   simulationsPerSeat: number;
   systems: number;
+  storageGb: number;
+  computeHours: number;
+  concurrencyPerPerson: number;
+  support: 'standard' | 'priority';
+  recommended: boolean;
+  features: readonly string[];
 }
 
-export const BUSINESS = {
-  currency: 'GBP',
-  seatMinor: 1_400,
-  tokensPerHundredMinor: 500,
-  simulationMinor: 300,
-  systemMinor: 2_000,
-  annualMonthsCharged: 10,
-  annualSeatDiscountPercent: 20,
-  tokenChoices: [300, 500, 1_000, 2_000, 3_000, 5_000],
-  simulationChoices: [0, 5, 10, 25, 50],
-  systemsMin: 1,
-  systemsMax: 50,
-  seatsMax: 499,
-  defaults: { tokensPerSeat: 1_000, simulationsPerSeat: 5, systems: 15 },
-} as const;
+export const PLAN_IDS = ['starter', 'professional', 'business'] as const;
 
-/** The seat discount ladder (72.1), on the seat price only. */
-export function seatDiscountPercent(seats: number): number {
-  if (seats >= 250) return 30;
-  if (seats >= 100) return 20;
-  if (seats >= 25) return 10;
-  return 0;
-}
+export const PLANS: Readonly<Record<PlanId, PlanTerms>> = {
+  starter: {
+    id: 'starter', name: 'Starter', forWhom: 'Smaller teams and initial adoption.', perUserMonthMinor: 10_000,
+    tokensPerSeat: 1_000, simulationsPerSeat: 5, systems: 5, storageGb: 50, computeHours: 10, concurrencyPerPerson: 2,
+    support: 'standard', recommended: false,
+    features: ['Full core platform', 'Lower credit allowances', 'Standard support'],
+  },
+  professional: {
+    id: 'professional', name: 'Professional', forWhom: 'Operational teams using Silo daily.', perUserMonthMinor: 20_000,
+    tokensPerSeat: 2_500, simulationsPerSeat: 15, systems: 20, storageGb: 200, computeHours: 40, concurrencyPerPerson: 4,
+    support: 'standard', recommended: true,
+    features: ['Higher credit allowances', 'Higher compute limits', 'Standard support'],
+  },
+  business: {
+    id: 'business', name: 'Business', forWhom: 'Data-intensive teams.', perUserMonthMinor: 35_000,
+    tokensPerSeat: 5_000, simulationsPerSeat: 30, systems: 50, storageGb: 500, computeHours: 120, concurrencyPerPerson: 8,
+    support: 'priority', recommended: false,
+    features: ['Highest credit allowances', 'Higher concurrency', 'Priority support'],
+  },
+};
 
-export function unitPrices(term: Term, seats: number): Record<PriceItem, number> {
-  const months = term === 'annual' ? BUSINESS.annualMonthsCharged : 1;
-  const seatOff = (100 - seatDiscountPercent(seats)) * (term === 'annual' ? 100 - BUSINESS.annualSeatDiscountPercent : 100);
-  return {
-    seats: Math.round((BUSINESS.seatMinor * months * seatOff) / 10_000),
-    tokens: BUSINESS.tokensPerHundredMinor * months,
-    simulations: BUSINESS.simulationMinor * months,
-    systems: BUSINESS.systemMinor * months,
-  };
-}
+export const SELF_SERVE = { currency: 'GBP', term: 'annual', monthsPerTerm: 12, seatsMax: 499 } as const;
 
-export function quantities(s: Selection): Record<PriceItem, number> {
-  return { seats: s.seats, tokens: (s.seats * s.tokensPerSeat) / 100, simulations: s.seats * s.simulationsPerSeat, systems: s.systems };
-}
+export const planRank = (plan: PlanId): number => PLAN_IDS.indexOf(plan);
 
-export interface PriceLine { item: PriceItem; quantity: number; unitMinor: number; totalMinor: number }
+export const perUserYearMinor = (plan: PlanId): number => PLANS[plan].perUserMonthMinor * SELF_SERVE.monthsPerTerm;
 
-/** The price of a selection over its term's interval, item by item, before VAT. */
-export function priceOf(s: Selection, term: Term): { lines: PriceLine[]; totalMinor: number; interval: 'month' | 'year' } {
-  const units = unitPrices(term, s.seats);
-  const counts = quantities(s);
-  const lines = (['seats', 'tokens', 'simulations', 'systems'] as const).map((item) => ({
-    item, quantity: counts[item], unitMinor: units[item], totalMinor: counts[item] * units[item],
-  }));
-  return { lines, totalMinor: lines.reduce((sum, l) => sum + l.totalMinor, 0), interval: term === 'annual' ? 'year' : 'month' };
+/** The price of a plan for this many users, for the year, before VAT. */
+export function priceOf(plan: PlanId, seats: number): { perUserMonthMinor: number; perUserYearMinor: number; totalMinor: number; interval: 'year' } {
+  return { perUserMonthMinor: PLANS[plan].perUserMonthMinor, perUserYearMinor: perUserYearMinor(plan), totalMinor: perUserYearMinor(plan) * seats, interval: 'year' };
 }
 
 /** A person's daily token limit: 4% of their month's tokens, never under 20. */
@@ -79,8 +67,8 @@ export function dailyTokenLimit(tokensPerSeat: number): number {
 /** The fixed paid pilot's terms, the same for everyone. */
 export const PILOT_OFFER = {
   weeks: 8, seats: 5, conversionWindowDays: 30, feeMinor: 750_000, creditMinor: 750_000, currency: 'GBP', invoiceDays: 30,
-  /** What it gives while it runs: Enterprise's features with Business's starting allowances. */
-  tokensPerSeat: 1000, dailyTokens: 40, simulationsPerSeat: 5, connections: null as number | null,
+  /** What it gives while it runs: Enterprise's features with the recommended plan's allowances (Professional). */
+  tokensPerSeat: 2500, dailyTokens: 100, simulationsPerSeat: 15, connections: null as number | null,
   capabilities: ['sso', 'scim', 'custom_roles', 'ai_connector_builder', 'nocode_connector_builder'] as readonly string[],
 };
 
@@ -90,54 +78,54 @@ export const pounds = (minor: number): string =>
 
 /** Pounds and pence, for a price that is a sum of parts. */
 export const money = (minor: number): string =>
-  new Intl.NumberFormat('en-GB', { style: 'currency', currency: BUSINESS.currency, minimumFractionDigits: 2 }).format(minor / 100);
+  new Intl.NumberFormat('en-GB', { style: 'currency', currency: SELF_SERVE.currency, minimumFractionDigits: 2 }).format(minor / 100);
 
 export const count = (n: number) => n.toLocaleString('en-GB');
 
-/** An allowance in the table: a number, no limit (null), set in the contract, or up to a number, chosen. */
-export type Allowance = number | null | 'agreed' | { upTo: number };
+/** An allowance in the table: a number, no limit (null), or set in the contract. */
+export type Allowance = number | null | 'agreed';
 
 /** One row of the plan step's table. */
 export interface PlanRow {
   value: PlanChoice;
   name: string;
-  /** How it is bought, beside the name, where that is not a subscription. */
-  tag?: string;
-  /** What sets it apart, under the name. */
+  /** Its price, beside the name: per user a month, or how it is bought. */
+  tag: string;
+  /** Who it is for, under the name. */
   about: string;
+  recommended: boolean;
   connections: Allowance;
   tokensPerSeat: Allowance;
   simulationsPerSeat: Allowance;
 }
 
+const planRow = (plan: PlanTerms): PlanRow => ({
+  value: plan.id, name: plan.name, tag: `${pounds(plan.perUserMonthMinor)} per user a month`, about: plan.forWhom, recommended: plan.recommended,
+  connections: plan.systems, tokensPerSeat: plan.tokensPerSeat, simulationsPerSeat: plan.simulationsPerSeat,
+});
+
 export const PLAN_ROWS: readonly PlanRow[] = [
+  ...PLAN_IDS.map((id) => planRow(PLANS[id])),
   {
-    value: 'business', name: 'Business', about: 'Choose your systems, tokens and simulations',
-    connections: { upTo: BUSINESS.systemsMax },
-    tokensPerSeat: { upTo: BUSINESS.tokenChoices.at(-1)! },
-    simulationsPerSeat: { upTo: BUSINESS.simulationChoices.at(-1)! },
-  },
-  {
-    value: 'pilot', name: 'Pilot', tag: `${pounds(PILOT_OFFER.feeMinor)} + VAT`,
+    value: 'pilot', name: 'Pilot', tag: `${pounds(PILOT_OFFER.feeMinor)} + VAT`, recommended: false,
     about: `${PILOT_OFFER.weeks} weeks, ${PILOT_OFFER.seats} seats, Enterprise features`,
     connections: PILOT_OFFER.connections, tokensPerSeat: PILOT_OFFER.tokensPerSeat, simulationsPerSeat: PILOT_OFFER.simulationsPerSeat,
   },
   {
-    value: 'enterprise', name: 'Enterprise', tag: 'Annual contract', about: 'Dedicated or UK sovereign hosting',
+    value: 'enterprise', name: 'Enterprise', tag: 'Annual contract', about: 'Dedicated, VPC-linked, on-site or UK sovereign hosting', recommended: false,
     connections: null, tokensPerSeat: 'agreed', simulationsPerSeat: 'agreed',
   },
 ];
 
-/** An allowance as its column shows it: up to a number as ≤ it. */
+/** An allowance as its column shows it. */
 export const allowance = (value: Allowance): string =>
-  value === null ? 'Unlimited' : value === 'agreed' ? 'Agreed' : typeof value === 'object' ? `≤ ${count(value.upTo)}`
-    : value === 0 ? '—' : count(value);
+  value === null ? 'Unlimited' : value === 'agreed' ? 'Agreed' : value === 0 ? '—' : count(value);
 
-/** The same, read aloud: ≤ said in words. */
-export const spokenAllowance = (value: Allowance): string =>
-  typeof value === 'object' && value !== null ? `up to ${count(value.upTo)}, your choice` : allowance(value);
+/** The same, read aloud. */
+export const spokenAllowance = (value: Allowance): string => allowance(value);
 
-/** The note under the table: whose the allowances are, and the daily cap on tokens. */
+/** The note under the table: whose the allowances are, the daily cap on tokens, how the plans are paid. */
 export function allowanceNote(): string {
-  return `Tokens and simulations are each person's, every month. Each person may use up to 4% of their month's tokens a day, and at least ${dailyTokenLimit(0)}.`;
+  return `Plans are paid yearly, plus VAT. Tokens and simulations are each person's, every month, with top-ups when you need more. `
+    + `Each person may use up to 4% of their month's tokens a day, and at least ${dailyTokenLimit(0)}.`;
 }

@@ -1,15 +1,15 @@
 'use client';
 
 // The plan step's choice, drawn as a table so the plans compare at a glance: one row a plan, its
-// name and what sets it apart on the left, then its allowances in columns (connected systems,
-// tokens, simulations; for Business the most it may choose, as ≤), the figures in mono, centred in
+// name, price and who it is for on the left, then its allowances in columns (connected systems,
+// tokens and simulations a person a month; ENG-744), the figures in mono, centred in
 // columns of one width so they read evenly down and across the table. Each row is a radio button
-// with the plan's name for its name and the rest for its description, so the whole row picks it
-// and a screen reader hears one group of three. On a phone the columns fold under each name, each
+// with the plan's name for its name and the rest (its price first) for its description, so the
+// whole row picks it and a screen reader hears one group. On a phone the columns fold under each name, each
 // figure carrying its own heading.
 
 import { useId } from 'react';
-import { allowance, PLAN_ROWS, spokenAllowance, type Allowance, type PlanChoice } from './plans.view.ts';
+import { allowance, PLAN_ROWS, type Allowance, type PlanChoice } from './plans.view.ts';
 import styles from './planTable.view.module.css';
 
 const COLUMNS = [
@@ -33,25 +33,24 @@ export function PlanTable({ value, onChange }: { value: PlanChoice; onChange: (v
           <label key={row.value} htmlFor={rowId} className={[styles.row, value === row.value ? styles.chosen : ''].filter(Boolean).join(' ')}>
             <input type="radio" id={rowId} name="plan" value={row.value} checked={value === row.value} onChange={() => onChange(row.value)}
               className={styles.radio} aria-labelledby={`${rowId}-name`}
-              aria-describedby={[`${rowId}-about`, ...COLUMNS.map((c) => `${rowId}-${c.key}`)].join(' ')} />
+              aria-describedby={[`${rowId}-tag`, ...row.recommended ? [`${rowId}-recommended`] : [], `${rowId}-about`, ...COLUMNS.map((c) => `${rowId}-${c.key}`)].join(' ')} />
             <span className={styles.plan}>
               <span className={styles.nameLine}>
                 <span id={`${rowId}-name`} className={styles.name}>{row.name}</span>
-                {row.tag !== undefined ? <span className={styles.tag}>{row.tag}</span> : null}
+                {row.recommended ? <span id={`${rowId}-recommended`} className={styles.recommended}>Recommended</span> : null}
               </span>
+              <span id={`${rowId}-tag`} className={styles.tag}>{row.tag}</span>
               <span id={`${rowId}-about`} className={styles.about}>{row.about}</span>
             </span>
             {COLUMNS.map((c, i) => {
               const value: Allowance = row[c.key];
               const shown = allowance(value);
-              const figure = (typeof value === 'number' && value !== 0) || (typeof value === 'object' && value !== null);
+              const figure = typeof value === 'number' && value !== 0;
               return (
                 <span key={c.key} id={`${rowId}-${c.key}`} data-heading={c.heading}
                   className={[styles.figure, styles[`column${i + 1}`], figure ? '' : styles.word].filter(Boolean).join(' ')}>
                   <span className="visually-hidden">{c.spoken}: </span>
-                  {shown === '—' ? <><span aria-hidden="true">—</span><span className="visually-hidden">none</span></>
-                    : typeof value === 'object' && value !== null ? <><span aria-hidden="true">{shown}</span><span className="visually-hidden">{spokenAllowance(value)}</span></>
-                      : shown}
+                  {shown === '—' ? <><span aria-hidden="true">—</span><span className="visually-hidden">none</span></> : shown}
                 </span>
               );
             })}

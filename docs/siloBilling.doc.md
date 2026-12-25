@@ -1,0 +1,202 @@
+# Billing and contract deployments (technical design)
+
+**Status:** asked for by Tommy on 25 December 2026; built in stages BL1 to BL5 under epic ENG-743, each logged in Jira
+before work starts.
+Launch is 11 January 2027.
+
+## The brief (Tommy, 25 December 2026)
+
+"invoicing through xero and bank transfer we then need to somehow track when its paid. we need a PO upload by us which
+auto creates an invoice i can send from admin portal. self server will be at 200 pe rmonth per user paid yearly through
+stripe. self serve will be shared cloud only. and all contract deployments need to be initiated on the admin server. it
+will issue a URL link we then send to the customer once its ready"
+
+He then set out three self-serve plans, each with fixed usage plus top-ups, priced plus VAT:
+
+| Plan | Price | For | Includes |
+|---|---|---|---|
+| Starter | £100 per user a month | smaller teams and initial adoption | full core platform, lower credit allowances, standard support |
+| Professional (recommended) | £200 per user a month | operational teams using Silo daily | higher credit allowances, higher compute limits, standard support |
+| Business | £350 per user a month | data-intensive teams | highest credit allowances, higher concurrency, priority support |
+
+Contract deployments: shared cloud fully automated; dedicated, VPC-linked and on-site guided by a checklist in the
+portal (his choice of the recommendation).
+
+## 1. What exists (25 December 2026)
+
+- **Self-serve:** one plan, Business, whose price varies with the systems, tokens and simulations chosen (D301,
+  `contracts/billing/pricing.contract.ts`), monthly or annual, on Stripe Checkout and subscriptions, with VAT
+  (`PAYMENTS_VAT_TAX_RATE`). The fixed paid pilot (£7,500 + VAT) sits beside it.
+- **Entitlements:** `billing.entitlements` (seats, tokens and simulations a seat a period, daily token limit, storage,
+  live objects, connections, capabilities) are the only billing data the product reads. Plan gates read them.
+- **Contracts:** quoted, margin-approved, activated and amended by staff through the admin portal's staff API
+  (`contracts.service.ts`). A contract invoice is raised through **Stripe Invoicing**, or recorded by hand and marked
+  paid by staff (`invoicing.service.ts`). The overdue sweep sets past-due.
+- **The admin portal** is an API on its own listener, signed in to only through the staff identity provider (a hardware
+  key by default). **It has no web interface.**
+- **Deployments:** the four deployments exist as configuration (`docs/siloDeployments.doc.md`). No cell has been
+  deployed from the repository yet. An organisation is placed on a cell at sign-up; staff cannot yet create one for a
+  contract.
+
+## 2. Design
+
+### 2.1 Self-serve plans (BL1)
+
+- **Plans:** three fixed plans replace D301's variable Business plan: `starter`, `professional` and `business`.
+  - **Price:** per user a month, paid yearly through Stripe: £1,200, £2,400 and £4,200 a user a year, plus VAT.
+  - **Seats:** 1 to 499; 500 and above is a contract.
+  - **Discounts:** no seat ladder and no other discount; the price is the list price.
+- **What each includes** (proposed, D-46): per user a month, unless said otherwise. The figures carry D301's unit costs
+  forward, so the margins it set still hold.
+
+  | | Starter | Professional | Business |
+  |---|---|---|---|
+  | Tokens a person a month | 1,000 | 2,500 | 5,000 |
+  | Simulations a person a month | 5 | 15 | 30 |
+  | Connected systems (organisation) | 5 | 20 | 50 |
+  | Data Silo storage included (organisation) | 50 GB | 200 GB | 500 GB |
+  | Data Silo compute a month (organisation) | 10 hours | 40 hours | 120 hours |
+  | Concurrency: Ask turns and background jobs at once, a person | 2 | 4 | 8 |
+  | Support | standard | standard | priority (answered first) |
+
+  - Daily token limits stay 4% of the month, at least 20.
+  - Top-ups of tokens and simulations stay as now.
+  - The core platform is the same on all three. SSO, SCIM, custom roles and the connector builders stay contract-only,
+    as today.
+- **Shared cloud only:** a self-serve organisation is placed only on a shared commercial cell. Dedicated, VPC-linked and
+  on-site are contracts.
+- **Changing plan:**
+  - an upgrade or added seats take effect at once, charged pro rata for the rest of the year;
+  - a downgrade or fewer seats take effect at renewal (D-47).
+- **Where it shows:** sign-up's plan step, Settings › Plan and billing, the website's pricing, and the entitlement each
+  plan writes. One table in code is the source, as now, and the web client's copy is checked against it.
+- **Unchanged:** the paid pilot, which converts to a contract or to any of the three plans with its credit.
+
+**As built (ENG-744):**
+
+- **The source:** `PLANS` in `contracts/billing/pricing.contract.ts`. The web client's copy (`views/entry/plans.view.ts`) is
+  held to it by `app/web/tests/plans.test.ts`, which also checks the entitlement each plan writes.
+- **Stripe:** one subscription item, the plan's product (`silo_plan_starter`, `silo_plan_professional`,
+  `silo_plan_business_user`), priced a user a year, with the seats as its quantity. A plan change swaps the price on the
+  same item, so the seats carry over.
+- **Changing plan** (`PUT /api/v1/billing/subscription/plan`, under billing.manage):
+  - a dearer plan swaps the price at once, invoicing the rest of the year (`always_invoice`); the entitlement moves to
+    the new plan, and this month's token and simulation allowances rise by the difference, prorated;
+  - a cheaper plan is kept as `pending_plan` and changes nothing until the billing sweep moves the subscription,
+    within two days of renewal, with no proration;
+  - choosing the plan already held cancels a pending move.
+  - Settings › Plan and invoices names a pending move and its date.
+- **What the plan sets:** the entitlement carries the plan, its compute a month, its concurrency and its support.
+  - **Compute:** the plan's compute applies when staff have set none; staff-set allowances still win.
+  - **Storage:** the plan's storage is shown on the same terms.
+  - **Concurrency:** a person's queued and running background jobs are counted when a job is asked for. Over the plan's
+    number, the request is refused with `jobs.plan_concurrency_limit` (retry in 5 seconds).
+  - **Support:** a ticket records the organisation's support level, and the staff queue lists priority tickets first.
+- **Seats:** seat tiers are now `self_serve` and `enterprise`. More seats are invoiced pro rata at once; released seats
+  stay billed to renewal.
+- **Sign-up:** the plan step asks for a plan and a number of users, defaulting to Professional (recommended). A link
+  may name a plan with `?plan=starter|professional|business|pilot|enterprise`.
+- **The pilot:** while it runs it grants Professional's allowances, with Enterprise's features and unlimited
+  connections.
+- **The website:** shows no prices, so nothing changed there.
+
+### 2.2 The staff console (BL2)
+
+The admin portal gains a web interface, served on its own host (the staff host) by the admin portal itself, never by
+the customer gateway.
+- **Built from** the web client's code: the same components, shell and design, in its own build. A staff page cannot
+  be reached from a customer's Silo, and the reverse.
+- **Sign-in:** the staff identity provider, as the API already requires (OIDC, the strength it demands).
+- **Pages:**
+  - Organisations and enquiries;
+  - Contracts (quote, margin approval, activation);
+  - Purchase orders and invoices (BL4);
+  - Deployments (BL5);
+  - Settings › Xero (BL3).
+- **Each action** checks the staff capability it needs, as the API does, and says whether it worked.
+
+### 2.3 Contract invoices through Xero (BL3, ENG-714)
+
+- **The ledger:** contract invoices are raised in Xero, not Stripe Invoicing. Stripe stays for self-serve. A small
+  ledger interface keeps the rest of billing indifferent to which.
+- **Connecting Xero:** Settings › Xero in the console runs Xero's OAuth 2.0 sign-in for Silo Technologies' Xero
+  organisation.
+  - **Scopes:** `accounting.transactions`, `accounting.contacts` and `offline_access`.
+  - **Keeping it:** its refresh token is sealed by the credential service, and renewed as Xero rotates it.
+  - **Status:** the page shows whether Xero is connected, to which organisation, and when it was last heard from.
+- **An invoice in Xero:**
+  - a sales invoice to the customer's contact, created if new;
+  - lines from the contract: platform fee, seats × rate × months, and the pilot credit where it applies;
+  - VAT at 20%, the PO number as its reference, and a due date from the contract's payment terms (net 30 unless set);
+  - Silo's bank details come from Xero's own invoice template.
+- **Paid, and how Silo knows:**
+  - Tommy reconciles the bank transfer in Xero as usual;
+  - Xero's webhook tells Silo the invoice changed, signed with the webhook key and checked;
+  - Silo then reads the invoice back: paid, the amount paid and when;
+  - a poll every 15 minutes catches anything a webhook missed;
+  - paid settles the invoice in Silo and lifts past-due, as the Stripe webhook does now;
+  - a part-payment shows as part-paid.
+- **Amendments:** an amendment that reduces an invoice already sent raises a credit note in Xero.
+- **Tested** against a stand-in of Xero's API (contacts, invoices, email, credit notes, webhooks, rate limits). The
+  real organisation is connected once Tommy registers Silo's Xero app (D-48).
+
+### 2.4 A purchase order becomes an invoice (BL4)
+
+1. **Upload:** staff upload the customer's PO (PDF or image) against a contract in the console. It is kept as a
+   document, readable by staff with the contract.
+2. **Read:** Silo reads it, with the document extraction it already has: the PO number, the amount and currency, the
+   buyer and their accounts contact and email, the billing address, and the period it covers. Staff see each field
+   beside the document, and correct any.
+3. **Check:** each field is checked against the contract.
+   - The amount must match what the contract says is due for the period.
+   - The currency, and the period within the term, must match too.
+   - A mismatch is shown, and creating the invoice needs a reason.
+4. **Draft:** Silo creates the contact and a draft invoice in Xero, and mirrors it.
+5. **Send:** Tommy reviews it and chooses **Send** in the console. Xero emails it to the accounts contact, and it is
+   marked sent.
+6. **Track:** the console lists every contract invoice:
+   - draft, sent, part-paid, paid or overdue, with the PO, amount and due date;
+   - when each was sent and paid;
+   - overdue ones first, with a reminder to send from Xero.
+
+### 2.5 Contract deployments (BL5)
+
+Every contract deployment starts in the console, from an activated contract. Choosing the deployment creates a
+deployment record:
+
+| Kind | What Silo does |
+|---|---|
+| Shared cloud | Places the organisation on a shared commercial cell with room, applies the contract's entitlements, and issues the link at once. |
+| Dedicated cloud | A checklist: cell set up, installation checks passed (operations doc), hostname and certificate, organisation created on the cell. Then the link. |
+| VPC-linked | Shared or dedicated as above, plus the customer's private ranges added as a private link, and the link tested. |
+| On site | A checklist: the customer's operators' installation, the installation checks, the organisation created on their install. Then the link. |
+
+- **The link:** a one-time link for the customer's first administrator (D-49). It is valid for 14 days and can be
+  issued again. Opening it, they name the organisation, set up their sign-in (password with MFA, or SSO where the
+  contract has it), and land in their Silo as its first Admin.
+- **The console** shows each deployment's kind, its steps, who did each and when, whether the link was sent and used,
+  and copies the link to send.
+- **Audit:** each step, issue and use is audited.
+- **Self-serve** never creates a deployment: it is the shared cloud only, through sign-up.
+
+## 3. Stages
+
+| Stage | What | Done when |
+|---|---|---|
+| BL1 (ENG-744) | Self-serve plans: Starter, Professional, Business, yearly on Stripe plus VAT, fixed allowances and top-ups, shared cloud only | each plan is bought through the Stripe stand-in, writes its entitlement, and is shown the same on sign-up and Settings (the website shows no prices) |
+| BL2 (ENG-745) | The staff console: sign-in, shell, organisations, enquiries, contracts | staff sign in through the identity provider and run a contract from quote to activation in a browser |
+| BL3 (ENG-714) | Contract invoices through Xero | an invoice raised in the console appears in the Xero stand-in with its lines, VAT and PO; a payment recorded there settles it in Silo |
+| BL4 (ENG-746) | PO upload to invoice: read, check, draft, send, track | a PO uploaded is read, checked against its contract, drafted in Xero, sent from the console and tracked to paid |
+| BL5 (ENG-747) | Contract deployments and the customer's link | a shared-cloud deployment issues a link that makes the customer's first Admin; a dedicated one is walked through its checklist to its link |
+
+## 4. Needed from Tommy
+
+- **D-46:** the allowances in 2.1, or his own figures.
+- **D-47:** plan changes: upgrades at once and pro rata, downgrades at renewal.
+- **D-48:** registering Silo's Xero app (developer.xero.com, under Silo Technologies' Xero login), then connecting it
+  from the console. Until then everything runs against the stand-in.
+- **D-49:** the customer's link, as in 2.5.
+- **D-50:** the staff identity provider the console signs in through (for example Google Workspace for silohq.io, with
+  a security key), so he can sign in for real.
+
+The work goes ahead on the recommendations meanwhile, each kept as configuration so a changed answer is a small change.

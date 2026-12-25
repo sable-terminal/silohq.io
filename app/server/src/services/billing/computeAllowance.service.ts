@@ -7,8 +7,8 @@
 //   view's refresh is the engine's own and is not counted.
 // - Silo staff record the allowance from the signed contract, with the period it is counted over: a calendar month, or a
 //   year from the day it takes effect. Each change is a new row; the one in force is the latest to have taken effect.
-// - Without one, the cell's starting allowance applies (DATA_SILO_STARTING_COMPUTE_SECONDS), counted from the first
-//   statement and never renewed.
+// - Without one, a self-serve plan's compute applies, a calendar month at a time (ENG-744); and without a plan, the cell's
+//   starting allowance (DATA_SILO_STARTING_COMPUTE_SECONDS), counted from the first statement and never renewed.
 // - Admins (billing.view) are told at 80% and 100%. At 100% new statements and loads are refused until the allowance is
 //   raised (mustHaveCompute); what is already running finishes. Exports are never refused (ENG-703).
 // - "Add more compute" (billing.manage) asks Silo for a quote; nothing is charged automatically.
@@ -20,7 +20,7 @@ import type { HandlerContext } from '../../infra/http.infra.ts';
 import { inTransaction, type Queryable } from '../../infra/postgres.infra.ts';
 import type { ComputeAllowance, ComputeQuoteRequest } from '../../models/billing/index.model.ts';
 import {
-  computeAllowanceRepo, computeAllowanceWarningRepo, computeQuoteRequestRepo, computeUsageRepo, contractRepo,
+  computeAllowanceRepo, computeAllowanceWarningRepo, computeQuoteRequestRepo, computeUsageRepo, contractRepo, entitlementRepo,
 } from '../../repos/billing/index.repo.ts';
 import { AppError } from '../../utils/errors.util.ts';
 import { uuidv7 } from '../../utils/id.util.ts';
@@ -49,9 +49,17 @@ export interface ComputePeriod {
 
 const midnight = (y: number, m: number, d: number): Date => new Date(Date.UTC(y, m, d));
 
-/** The period an allowance (or, with none, the starting allowance) is counted over at a moment. */
+/**
+ * The period an allowance is counted over at a moment: staff's, or with none a plan's month (ENG-744), or with neither the
+ * starting allowance.
+ */
 export function periodOf(allowance: Pick<ComputeAllowance, 'id' | 'allowanceSeconds' | 'period' | 'effectiveFrom'> | undefined,
-  startingSeconds: number, now: Date): ComputePeriod {
+  startingSeconds: number, now: Date, planSeconds: number | null = null): ComputePeriod {
+  if (allowance === undefined && planSeconds !== null) {
+    const start = midnight(now.getUTCFullYear(), now.getUTCMonth(), 1);
+    const end = midnight(now.getUTCFullYear(), now.getUTCMonth() + 1, 1);
+    return { allowanceId: null, allowanceSeconds: planSeconds, kind: 'month', start: start.toISOString(), end: end.toISOString() };
+  }
   if (allowance === undefined) {
     return { allowanceId: null, allowanceSeconds: startingSeconds, kind: 'starting', start: STARTING_PERIOD_START, end: null };
   }
@@ -87,7 +95,8 @@ export interface ComputeStanding {
 /** Where the organisation's compute stands now, read in its own context. */
 export async function computeStanding(db: Queryable, startingSeconds: number, now: Date = new Date()): Promise<ComputeStanding> {
   const inForce = await computeAllowanceRepo.inForce(db, now.toISOString().slice(0, 10));
-  const period = periodOf(inForce, startingSeconds, now);
+  const plan = inForce === undefined ? await entitlementRepo.openPlanAllowances(db) : undefined;
+  const period = periodOf(inForce, startingSeconds, now, plan?.computeSecondsPeriod ?? null);
   const usedMs = await computeUsageRepo.elapsedSince(db, period.start);
   return { inForce, period, usedMs, usedUp: usedMs >= period.allowanceSeconds * 1000 };
 }
