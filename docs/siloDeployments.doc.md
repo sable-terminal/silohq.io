@@ -120,7 +120,9 @@ The same in every deployment. It is served by the gateway from the cell and load
 scripts or tiles from elsewhere, and maps from the cell's own PMTiles (checked: the only outside addresses in its source
 are hint text). Where a service says a feature is off, its page shows those words (for example "Connecting your own
 tools is not set up in this Silo"). Checked on 23 December for what an install may leave out:
-- **Billing**, where the build has no payments (sovereign, self-managed, air-gapped): the gateway answers its routes
+- **Billing**, where the cell carries no payments (the sovereign build, an air-gapped install, and a dedicated cell
+  reached only over its private link, D-25; a connected on-site install of the commercial build keeps the page, and
+  buying a plan there is refused as shared cloud only, ENG-744): the gateway answers its routes
   itself, "plans and invoices are not part of this Silo: your organisation's plan is set under its agreement with
   Silo", and the page shows that under "Not part of this Silo", with no "Try again". Before, it said billing could not
   be reached.
@@ -129,7 +131,22 @@ tools is not set up in this Silo"). Checked on 23 December for what an install m
 - **Web search:** the sharing settings say there is no web search on this cell.
 - **BigQuery:** the Warehouse page offers only the places this cell lets a Warehouse be kept.
 
-Not every page has yet been walked in a browser in each deployment.
+**Every page walked in each deployment (25 December 2026, `app/web/tests/deployments.test.ts`).** The same cell was
+started as each of four deployments:
+- a shared cloud cell;
+- a dedicated cell reached only over its private link;
+- an install on the customer's premises;
+- an air-gapped install.
+
+VPC-to-VPC is a private link per organisation to a shared or dedicated cell, so it is covered by those. In each, all
+121 pages (Home and every place) were opened in a browser, signed in as an administrator. The test checks three things:
+- every page shows its heading, with no script error and nothing failing to load;
+- each page shows the same states as on a shared cloud, unless it says the part is not in this Silo;
+- the billing page says "Not part of this Silo" exactly where the cell carries no payments.
+
+All four passed, with nothing more found to fix. Services the walk does not run show their own error state in every
+deployment alike, so this compares deployments with each other. It does not prove those services. First installations
+still need the checks in section 4.
 
 ## 4. What each deployment needs at installation
 

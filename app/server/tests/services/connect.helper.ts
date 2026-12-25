@@ -111,6 +111,8 @@ export async function createConnectCell(options: {
   keys?: CellKeys;
   /** The credential process's own settings beyond the cell's (D326: a larger request body, for a Silo's kept files). */
   credentialEnv?: Record<string, string>;
+  /** ENG-702: the cell as one of the four deployments (its kind, hosting, air gap, private ingress), for every service. */
+  deployment?: Record<string, string>;
 } = {})
   : Promise<ConnectCell> {
   const h = await createHarness(options.keep === undefined ? {} : { keep: options.keep });
@@ -168,7 +170,7 @@ export async function createConnectCell(options: {
     // Tests script the model's replies to one question; npm run try (a kept cell) reuses plans as a cell does (D413).
     ...(options.keep === undefined ? { COMPILE_KEEP_PLANS: 'false' } : {}),
     EXECUTION_GRANT_KEY: grantKeys.privateKey, EXECUTION_GRANT_PUBLIC_KEY: grantKeys.publicKey,
-    DISCOVERY_SCAN_KEY: scanKeys.privateKey, DISCOVERY_SCAN_PUBLIC_KEY: scanKeys.publicKey, ...serviceUrls(), ...extra,
+    DISCOVERY_SCAN_KEY: scanKeys.privateKey, DISCOVERY_SCAN_PUBLIC_KEY: scanKeys.publicKey, ...options.deployment, ...serviceUrls(), ...extra,
   });
   const start = async (definition: ServiceDefinition, service: ServiceName, login: string, extra: Record<string, string> = {}) => {
     const port = fixedPort(service);
