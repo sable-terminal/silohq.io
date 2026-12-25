@@ -14,6 +14,7 @@ export * from './ledgerConnection.repo.ts';
 export * from './ledgerFlow.repo.ts';
 export * from './pilot.repo.ts';
 export * from './purchase.repo.ts';
+export * from './purchaseOrder.repo.ts';
 export * from './seat.repo.ts';
 export * from './seatAllocation.repo.ts';
 export * from './siloCharge.repo.ts';

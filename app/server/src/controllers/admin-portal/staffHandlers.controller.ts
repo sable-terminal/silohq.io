@@ -54,6 +54,13 @@ export function staffHandlers(d: {
     completeXeroConnection: handle((input, ctx) => ops.completeXeroConnection(ctx, input)),
     disconnectXero: handle((_input, ctx) => ops.disconnectXero(ctx)),
     checkXeroPayments: handle((_input, ctx) => ops.checkXeroPayments(ctx)),
+    uploadOrganisationPurchaseOrder: handle((input, ctx) => ops.uploadPurchaseOrder(ctx, input)),
+    listOrganisationPurchaseOrders: handle((input, ctx) => ops.listPurchaseOrders(ctx, input)),
+    readOrganisationPurchaseOrder: handle((input, ctx) => ops.readPurchaseOrder(ctx, input)),
+    readOrganisationPurchaseOrderFile: handle((input, ctx) => ops.readPurchaseOrderFile(ctx, input)),
+    updateOrganisationPurchaseOrder: handle((input, ctx) => ops.updatePurchaseOrder(ctx, input)),
+    invoiceOrganisationPurchaseOrder: handle((input, ctx) => ops.invoicePurchaseOrder(ctx, input)),
+    listContractInvoices: handle((input, ctx) => ops.listContractInvoices(ctx, input)),
     creditOrganisationInvoice: handle((input, ctx) => ops.creditInvoice(ctx, input)),
     readOrganisation: handle((input) => ops.readOrganisation(input.params.organisationId)),
 

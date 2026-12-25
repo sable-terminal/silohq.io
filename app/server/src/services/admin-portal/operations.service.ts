@@ -19,6 +19,7 @@ import * as bc from '../../contracts/billing/contract.contract.ts';
 import * as sa from '../../contracts/billing/storageAllowance.contract.ts';
 import * as ca from '../../contracts/billing/computeAllowance.contract.ts';
 import * as lc from '../../contracts/billing/ledger.contract.ts';
+import * as po from '../../contracts/billing/purchaseOrder.contract.ts';
 import { setDataSiloOwnGroup } from '../../contracts/warehouse/dataSilo.contract.ts';
 import { addPrivateLink, listPrivateLinks, removePrivateLink } from '../../contracts/connect-registry/privateLink.contract.ts';
 import { countersignBundle, signBundle } from '../../contracts/fleet-control/bundle.contract.ts';
@@ -177,6 +178,20 @@ export function createOperations(deps: AdminPortalDeps, breakGlass: BreakGlass) 
       services.call(lc.startLedgerConnection, {}, { request: { operatorId: operatorId(ctx) }, correlationId: ctx.correlationId }),
     completeXeroConnection: (ctx: StaffContext, input: In<typeof s.completeXeroConnection>) =>
       services.call(lc.completeLedgerConnection, { body: input.body }, { request: { operatorId: operatorId(ctx) }, correlationId: ctx.correlationId }),
+    uploadPurchaseOrder: (ctx: StaffContext, input: In<typeof s.uploadOrganisationPurchaseOrder>) =>
+      services.call(po.uploadPurchaseOrder, { params: { contractId: input.params.contractId }, body: input.body }, onOrganisation(ctx, input.params.organisationId)),
+    listPurchaseOrders: (ctx: StaffContext, input: In<typeof s.listOrganisationPurchaseOrders>) =>
+      services.call(po.listPurchaseOrders, { query: input.query }, onOrganisation(ctx, input.params.organisationId)),
+    readPurchaseOrder: (ctx: StaffContext, input: In<typeof s.readOrganisationPurchaseOrder>) =>
+      services.call(po.readPurchaseOrder, { params: { purchaseOrderId: input.params.purchaseOrderId } }, onOrganisation(ctx, input.params.organisationId)),
+    readPurchaseOrderFile: (ctx: StaffContext, input: In<typeof s.readOrganisationPurchaseOrderFile>) =>
+      services.call(po.readPurchaseOrderFile, { params: { purchaseOrderId: input.params.purchaseOrderId } }, onOrganisation(ctx, input.params.organisationId)),
+    updatePurchaseOrder: (ctx: StaffContext, input: In<typeof s.updateOrganisationPurchaseOrder>) =>
+      services.call(po.updatePurchaseOrder, { params: { purchaseOrderId: input.params.purchaseOrderId }, body: input.body }, onOrganisation(ctx, input.params.organisationId)),
+    invoicePurchaseOrder: (ctx: StaffContext, input: In<typeof s.invoiceOrganisationPurchaseOrder>) =>
+      services.call(po.invoicePurchaseOrder, { params: { purchaseOrderId: input.params.purchaseOrderId }, body: input.body }, onOrganisation(ctx, input.params.organisationId)),
+    listContractInvoices: (ctx: StaffContext, input: In<typeof s.listContractInvoices>) =>
+      services.call(po.listContractInvoicesForStaff, { query: input.query }, { request: { operatorId: operatorId(ctx) }, correlationId: ctx.correlationId }),
     checkXeroPayments: (ctx: StaffContext) =>
       services.call(lc.syncLedger, {}, { request: { operatorId: operatorId(ctx) }, correlationId: ctx.correlationId }),
     creditInvoice: (ctx: StaffContext, input: In<typeof s.creditOrganisationInvoice>) =>

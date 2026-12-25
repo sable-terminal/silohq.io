@@ -20,6 +20,7 @@ import { useBlocked, useStaffMutation, useStaffSelf, type StaffIn, type StaffOut
 import { CONTRACT, percent, pounds } from './labels.ts';
 import own from './contracts.module.css';
 import { RaiseInvoice } from './invoices.tsx';
+import { UploadPurchaseOrder } from './purchaseOrders.tsx';
 
 type Contract = StaffOut<'listOrganisationContracts'>['contracts'][number];
 type Terms = StaffIn<'quoteOrganisationContract'>['body']['terms'];
@@ -203,7 +204,7 @@ function Activate({ organisationId, contract, onClose }: { organisationId: strin
 }
 
 /** The organisation's contracts, each with the step it is waiting for. */
-export function Contracts({ organisationId, contracts }: { organisationId: string; contracts: readonly Contract[] }) {
+export function Contracts({ organisationId, contracts, onPurchaseOrder }: { organisationId: string; contracts: readonly Contract[]; onPurchaseOrder: (id: string) => void }) {
   const say = useToast();
   const me = useStaffSelf();
   const approve = useStaffMutation('approveOrganisationContractMargin');
@@ -234,6 +235,7 @@ export function Contracts({ organisationId, contracts }: { organisationId: strin
           return c.status === 'active' ? (
             <span className={styles.row}>
               {c.countersignedAt !== null ? <span className={styles.muted}>Signed by {c.signedBy}</span> : null}
+              <UploadPurchaseOrder organisationId={organisationId} contractId={c.id} onUploaded={onPurchaseOrder} />
               <Button size="sm" blocked={raiseBlocked} onClick={() => setRaising(c)}>Raise invoice</Button>
             </span>
           ) : null;

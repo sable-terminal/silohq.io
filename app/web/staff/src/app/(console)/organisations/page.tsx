@@ -14,6 +14,7 @@ import { useParam } from '../../../../../src/hooks/params.hook.ts';
 import { humanise } from '../../../../../src/utils/format.util.ts';
 import { Contracts, NewContract } from '../../../staff/contracts.tsx';
 import { Invoices } from '../../../staff/invoices.tsx';
+import { PurchaseOrderReview, PurchaseOrders } from '../../../staff/purchaseOrders.tsx';
 import { useBlocked, useStaffQuery } from '../../../staff/data.ts';
 import { BILLING } from '../../../staff/labels.ts';
 
@@ -22,6 +23,8 @@ export default function Organisation() {
   const organisation = useStaffQuery('readOrganisation', id === undefined ? null : { params: { organisationId: id } });
   const contracts = useStaffQuery('listOrganisationContracts', id === undefined ? null : { params: { organisationId: id }, query: { limit: 100 } });
   const invoices = useStaffQuery('listOrganisationInvoices', id === undefined ? null : { params: { organisationId: id }, query: { limit: 100 } });
+  const purchaseOrders = useStaffQuery('listOrganisationPurchaseOrders', id === undefined ? null : { params: { organisationId: id }, query: { limit: 50 } });
+  const [reviewing, setReviewing] = useState<string | undefined>(undefined);
   const drafting = useBlocked('createOrganisationContract');
   const [creating, setCreating] = useState(false);
   const name = organisation.data?.name ?? 'Organisation';
@@ -51,7 +54,13 @@ export default function Organisation() {
       <Section title="Contracts" description="Quoted, approved below the margin floor by someone other than their author, and activated once signed.">
         <QueryView query={contracts} what="Contracts" isEmpty={(d) => d.contracts.length === 0}
           empty={<EmptyState icon="document" title="No contracts yet">Draft one with New contract.</EmptyState>}>
-          {(d) => <Contracts organisationId={id} contracts={d.contracts} />}
+          {(d) => <Contracts organisationId={id} contracts={d.contracts} onPurchaseOrder={setReviewing} />}
+        </QueryView>
+      </Section>
+      <Section title="Purchase orders" description="Uploaded against a contract, read and checked against it, then invoiced.">
+        <QueryView query={purchaseOrders} what="Purchase orders" isEmpty={(d) => d.purchaseOrders.length === 0}
+          empty={<EmptyState icon="upload" title="No purchase orders yet">Upload one from an active contract.</EmptyState>}>
+          {(d) => <PurchaseOrders purchaseOrders={d.purchaseOrders} onOpen={setReviewing} />}
         </QueryView>
       </Section>
       <Section title="Invoices" description="Raised from a signed contract, drafted in Silo's Xero and sent from here. Payments reconciled in Xero show here.">
@@ -60,6 +69,7 @@ export default function Organisation() {
           {(d) => <Invoices organisationId={id} invoices={d.invoices} />}
         </QueryView>
       </Section>
+      {reviewing !== undefined ? <PurchaseOrderReview organisationId={id} purchaseOrderId={reviewing} onClose={() => setReviewing(undefined)} /> : null}
       {creating && organisation.data !== undefined
         ? <NewContract organisationId={id} organisationName={organisation.data.name} onClose={() => setCreating(false)} /> : null}
     </Page>

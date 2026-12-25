@@ -20,6 +20,8 @@ import { CELL_ID } from '../db/fixtures.helper.ts';
 import { uuidv7 } from '../db/harness.helper.ts';
 import { createConnectCell, type ConnectCell } from './connect.helper.ts';
 import { startFakeXero, xeroEnv, type FakeXero } from './xero.helper.ts';
+import * as po from '../../src/contracts/billing/purchaseOrder.contract.ts';
+import { pdf } from '../fixtures/documents.fixture.ts';
 
 const REDIRECT = 'https://staff.silo.test/settings/xero/callback/';
 let cell: ConnectCell;
@@ -44,6 +46,8 @@ before(async () => {
   await cell.start(createBillingService({ sweep: false }), 'billing', 'test_billing', {
     PAYMENTS_API_URL: 'http://127.0.0.1:1', PAYMENTS_API_KEY: 'sk_test_fake_key_1234', PAYMENTS_WEBHOOK_SECRET: 'whsec_test_secret_5678',
     ...xeroEnv(xero, REDIRECT),
+    // Purchase orders of up to 10 MB (ENG-746).
+    HTTP_MAX_BODY_BYTES: String(16 * 1024 * 1024),
   });
   staff = cell.client('admin-portal');
   billing = cell.client('billing');
@@ -307,3 +311,78 @@ describe('knowing a Xero invoice is paid (ENG-714)', () => {
     assert.equal(org.billing_status, 'active', 'past-due lifted once nothing is overdue');
   });
 });
+
+describe('a purchase order becomes an invoice (ENG-746)', () => {
+  const onOrg = (operatorId: string) => ({ request: { organisationId: cell.org, operatorId }, correlationId: uuidv7() });
+  const day = (offset: number): string => new Date(Date.now() + offset * 86_400_000).toISOString().slice(0, 10);
+  let contractId: string;
+  const letter = (total: string, number = 'PO-90210') => [
+    'Defence BattleLab Ltd', 'PURCHASE ORDER', `PO Number: ${number}`, '', 'Invoice address:', 'Defence BattleLab Ltd', 'Accounts Payable', '1 Parade Road',
+    'Salisbury SP4 0AA', '', 'Please send invoices to accounts.payable@battlelab.example', '',
+    `Silo Enterprise subscription for the period ${day(0)} to ${day(364)}`, `Total ${total}`,
+  ];
+
+  before(async () => {
+    contractId = (await staff.call(bc.listContracts, { query: { limit: 20 } }, onOrg(alice))).contracts.find((c) => c.status === 'active')!.id;
+  });
+
+  test('a PDF is read from its own text: each field, checked against the contract, matches', async () => {
+    const document = pdf([{ lines: letter('£54,000.00') }]);
+    const read = await staff.call(po.uploadPurchaseOrder, { params: { contractId }, body: { filename: 'PO-90210.pdf', contentBase64: document.toString('base64') } }, onOrg(alice));
+    assert.deepEqual([read.contentType, read.readMethod, read.status], ['application/pdf', 'native', 'read']);
+    assert.deepEqual([read.fields.poNumber, read.fields.amount, read.fields.currency, read.fields.accountsEmail, read.fields.periodStart, read.fields.periodEnd],
+      ['PO-90210', '54000.00', 'GBP', 'accounts.payable@battlelab.example', day(0), day(364)]);
+    assert.deepEqual(read.check.due, { net: '45000.00', gross: '54000.00', months: 12 });
+    assert.equal(read.check.matches, true, read.check.results.map((r) => r.said).join(' '));
+    assert.match(read.text, /PURCHASE ORDER/);
+    const file = await staff.call(po.readPurchaseOrderFile, { params: { purchaseOrderId: read.id } }, onOrg(bob));
+    assert.equal(file.contentBase64, document.toString('base64'), 'kept as uploaded');
+
+    // Invoiced: the contract's lines for its period, its number as the reference, to its accounts email, drafted in Xero.
+    const before = xero.invoices.size;
+    const done = await staff.call(po.invoicePurchaseOrder, { params: { purchaseOrderId: read.id }, body: { requestKey: uuidv7() } }, onOrg(alice));
+    assert.deepEqual([done.purchaseOrder.status, done.purchaseOrder.invoiceId, done.invoice.status, done.invoice.purchaseOrder, done.invoice.amount],
+      ['invoiced', done.invoice.id, 'draft', 'PO-90210', '54000.00']);
+    assert.equal(xero.invoices.size, before + 1);
+    const drafted = xero.invoices.get(done.invoice.ledgerInvoiceId!)!;
+    assert.deepEqual([drafted.Reference, drafted.Contact.EmailAddress, drafted.LineItems.map((l: { UnitAmount: number }) => l.UnitAmount)],
+      ['PO-90210', 'accounts.payable@battlelab.example', [30000, 15000]]);
+    // Invoicing it again is the same invoice; its fields no longer change.
+    assert.equal((await staff.call(po.invoicePurchaseOrder, { params: { purchaseOrderId: read.id }, body: { requestKey: uuidv7() } }, onOrg(alice))).invoice.id, done.invoice.id);
+    await refused(staff.call(po.updatePurchaseOrder, { params: { purchaseOrderId: read.id }, body: { fields: read.fields } }, onOrg(alice)), 'purchase_order.invoiced');
+  });
+
+  test('a mismatch is said field by field; corrected, it is checked again; invoiced anyway, its reason is kept', async () => {
+    const text = Buffer.from(letter('£50,000.00', 'PO-90211').join('\n'), 'utf8');
+    const read = await staff.call(po.uploadPurchaseOrder, { params: { contractId }, body: { filename: 'po.txt', contentBase64: text.toString('base64') } }, onOrg(alice));
+    assert.equal(read.check.matches, false);
+    const amount = read.check.results.find((r) => r.field === 'amount')!;
+    assert.deepEqual([amount.ok, amount.said], [false, '£50000.00, but the contract says £45000.00 before VAT (£54000.00 with it) for 12 months.']);
+    await refused(staff.call(po.invoicePurchaseOrder, { params: { purchaseOrderId: read.id }, body: { requestKey: uuidv7() } }, onOrg(alice)), 'purchase_order.mismatch');
+
+    // A wrong reading corrected by staff is checked again.
+    const corrected = await staff.call(po.updatePurchaseOrder, { params: { purchaseOrderId: read.id }, body: { fields: { ...read.fields, amount: '45000.00' } } }, onOrg(alice));
+    assert.equal(corrected.check.matches, true);
+    assert.equal(corrected.readFields.amount, '50000.00', 'what was read is kept beside it');
+    const mismatched = await staff.call(po.updatePurchaseOrder, { params: { purchaseOrderId: read.id }, body: { fields: { ...read.fields, currency: 'EUR' } } }, onOrg(alice));
+    assert.equal(mismatched.check.results.find((r) => r.field === 'currency')!.said, 'EUR, but the contract is in pounds.');
+    const done = await staff.call(po.invoicePurchaseOrder, {
+      params: { purchaseOrderId: read.id }, body: { mismatchReason: 'Their PO says euros by mistake; agreed by email to invoice in pounds', requestKey: uuidv7() },
+    }, onOrg(alice));
+    assert.equal(done.purchaseOrder.mismatchReason, 'Their PO says euros by mistake; agreed by email to invoice in pounds');
+    const listed = await staff.call(po.listPurchaseOrders, { query: { contractId, limit: 10 } }, onOrg(bob));
+    assert.deepEqual(listed.purchaseOrders.map((p) => p.status), ['invoiced', 'invoiced']);
+  });
+
+  test('only a PDF, an image or text; every contract invoice listed for staff, overdue first', async () => {
+    await refused(staff.call(po.uploadPurchaseOrder, { params: { contractId }, body: { filename: 'po.zip', contentBase64: Buffer.from('PK\u0003\u0004zipzip').toString('base64') } }, onOrg(alice)),
+      'purchase_order.format');
+    await cell.migrate.query(`update billing.invoices set status = 'overdue' where ledger_number = 'INV-0001'`);
+    const all = await staff.call(po.listContractInvoicesForStaff, { query: { limit: 50 } }, as(bob));
+    const { rows: [org] } = await cell.migrate.query('select name from iam.organisations where id = $1', [cell.org]);
+    assert.equal(all.invoices[0]!.status, 'overdue');
+    assert.ok(all.invoices.every((i) => i.organisationName === org.name));
+    assert.ok(all.invoices.some((i) => i.purchaseOrder === 'PO-90211' && i.status === 'draft'));
+  });
+});
+

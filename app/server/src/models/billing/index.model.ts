@@ -14,6 +14,7 @@ export * from './ledgerConnection.model.ts';
 export * from './ledgerFlow.model.ts';
 export * from './pilot.model.ts';
 export * from './purchase.model.ts';
+export * from './purchaseOrder.model.ts';
 export * from './seat.model.ts';
 export * from './seatAllocation.model.ts';
 export * from './siloCharge.model.ts';

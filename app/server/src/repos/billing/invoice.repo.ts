@@ -57,6 +57,17 @@ export const invoiceRepo = {
     return rows as { organisationId: string; id: string }[];
   },
 
+  /** Every contract invoice across organisations, for the staff console (ENG-746): overdue first, then drafts and sent. */
+  async contractInvoicesForStaff(db: Queryable, limit: number): Promise<StaffContractInvoice[]> {
+    const { rows } = await db.query(
+      `select organisation_id as "organisationId", organisation_name as "organisationName", id, contract_id as "contractId",
+              ledger_number as "ledgerNumber", period_covered as "periodCovered", amount::text, amount_paid::text as "amountPaid",
+              amount_credited::text as "amountCredited", currency, status, due_date::text as "dueDate", sent_at as "sentAt", paid_at as "paidAt",
+              purchase_order as "purchaseOrder", manual, created_at as "createdAt"
+         from billing.contract_invoices_for_staff($1)`, [limit]);
+    return rows as StaffContractInvoice[];
+  },
+
   /** Silo's ledger's invoices sent and not yet settled, across organisations (ENG-714). */
   async ledgerUnsettled(db: Queryable, limit: number): Promise<{ organisationId: string; id: string; ledgerInvoiceId: string }[]> {
     const { rows } = await db.query(
@@ -77,3 +88,9 @@ export const invoiceRepo = {
     return (rows[0] as { n: number }).n;
   },
 };
+
+export interface StaffContractInvoice {
+  organisationId: string; organisationName: string; id: string; contractId: string; ledgerNumber: string | null; periodCovered: string;
+  amount: string; amountPaid: string; amountCredited: string; currency: string; status: Invoice['status']; dueDate: string;
+  sentAt: string | null; paidAt: string | null; purchaseOrder: string | null; manual: boolean; createdAt: string;
+}

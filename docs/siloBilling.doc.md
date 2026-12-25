@@ -271,6 +271,44 @@ the customer gateway.
    - when each was sent and paid;
    - overdue ones first, with a reminder to send from Xero.
 
+**As built (ENG-746):**
+
+- **Upload:** staff upload a PDF, PNG, JPEG or text file, at most 10 MB, against a contract (Upload PO on each active
+  contract). It is kept in `billing.purchase_orders` with its SHA-256, readable by staff alone. Billing takes bodies
+  up to 16 MiB for this (`HTTP_MAX_BODY_BYTES`, operations doc).
+- **Read:**
+  - inside the cell, with the document text reading Silo already has (`utils/documentText.util.ts`: a PDF's text
+    layer, OCR for a scan or an image). No model reads it, and nothing is charged to the customer;
+  - the fields are picked out of the text by their usual labels (`purchaseOrderReading.service.ts`): PO number,
+    amount, currency, buyer, accounts email, billing address, period. Nothing is guessed: a field the text does not
+    give stays empty;
+  - the fields as read are kept beside the fields as staff confirm them.
+- **Review:** the document's text (an image shown too, a PDF opened from the console) sits beside the fields. Staff
+  correct any, and the check follows what is saved.
+- **Check against the contract:**
+  - **amount:** the contract's platform fee for the period's months plus each seat at its rate, before VAT or with it;
+  - **currency:** pounds;
+  - **period:** within the term;
+  - **PO number and accounts email:** present.
+
+  Each mismatch is said in words.
+- **Invoice:** the contract's lines for the period, the PO number as the reference, sent to the accounts email, and
+  drafted in Xero where it is connected (as in BL3). A mismatch needs a reason, kept with the PO. Invoicing again
+  returns the same invoice, and an invoiced PO's fields no longer change.
+- **Track:** the console's Invoices page lists every contract invoice across organisations:
+  - overdue first (with a reminder to chase from Xero), then drafts to send, then those sent;
+  - each with its PO, amount, what is paid, the due date, and when it was sent and paid.
+- **Tested:**
+  - the reader on its own: a usual layout, other layouts, nothing guessed, UK dates;
+  - end to end, against the Xero stand-in:
+    - a PDF read natively and matching, invoiced with the right reference, email and lines, invoicing again
+      returning the same invoice;
+    - a mismatch named field by field, a correction re-checked, invoicing refused without a reason and then made
+      with one;
+    - a format refused;
+    - the staff list, overdue first;
+  - in a browser: upload, review, invoice, and the Invoices page.
+
 ### 2.5 Contract deployments (BL5)
 
 Every contract deployment starts in the console, from an activated contract. Choosing the deployment creates a

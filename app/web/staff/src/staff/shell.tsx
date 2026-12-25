@@ -19,6 +19,7 @@ import styles from './shell.module.css';
 
 const PAGES: readonly { href: string; label: string; icon: IconName; match: (path: string) => boolean }[] = [
   { href: '/', label: 'Organisations', icon: 'building', match: (p) => p === '/' || p.startsWith('/organisations') },
+  { href: '/invoices/', label: 'Invoices', icon: 'document', match: (p) => p.startsWith('/invoices') },
   { href: '/enquiries/', label: 'Enquiries', icon: 'ticket', match: (p) => p.startsWith('/enquiries') },
   { href: '/settings/xero/', label: 'Xero', icon: 'settings', match: (p) => p.startsWith('/settings/xero') },
 ];

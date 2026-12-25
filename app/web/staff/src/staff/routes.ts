@@ -28,6 +28,13 @@ export interface StaffRoutes {
   sendOrganisationInvoice: typeof S.sendOrganisationInvoice;
   checkXeroPayments: typeof S.checkXeroPayments;
   creditOrganisationInvoice: typeof S.creditOrganisationInvoice;
+  uploadOrganisationPurchaseOrder: typeof S.uploadOrganisationPurchaseOrder;
+  listOrganisationPurchaseOrders: typeof S.listOrganisationPurchaseOrders;
+  readOrganisationPurchaseOrder: typeof S.readOrganisationPurchaseOrder;
+  readOrganisationPurchaseOrderFile: typeof S.readOrganisationPurchaseOrderFile;
+  updateOrganisationPurchaseOrder: typeof S.updateOrganisationPurchaseOrder;
+  invoiceOrganisationPurchaseOrder: typeof S.invoiceOrganisationPurchaseOrder;
+  listContractInvoices: typeof S.listContractInvoices;
 }
 
 export type StaffRouteName = keyof StaffRoutes;
@@ -58,6 +65,13 @@ export const STAFF_ROUTE_TABLE: { readonly [N in StaffRouteName]: { readonly met
   sendOrganisationInvoice: { method: 'POST', path: '/staff/v1/organisations/:organisationId/invoices/:invoiceId/send' },
   checkXeroPayments: { method: 'POST', path: '/staff/v1/settings/xero/checks' },
   creditOrganisationInvoice: { method: 'POST', path: '/staff/v1/organisations/:organisationId/invoices/:invoiceId/credits' },
+  uploadOrganisationPurchaseOrder: { method: 'POST', path: '/staff/v1/organisations/:organisationId/contracts/:contractId/purchase-orders' },
+  listOrganisationPurchaseOrders: { method: 'GET', path: '/staff/v1/organisations/:organisationId/purchase-orders' },
+  readOrganisationPurchaseOrder: { method: 'GET', path: '/staff/v1/organisations/:organisationId/purchase-orders/:purchaseOrderId' },
+  readOrganisationPurchaseOrderFile: { method: 'GET', path: '/staff/v1/organisations/:organisationId/purchase-orders/:purchaseOrderId/file' },
+  updateOrganisationPurchaseOrder: { method: 'PATCH', path: '/staff/v1/organisations/:organisationId/purchase-orders/:purchaseOrderId' },
+  invoiceOrganisationPurchaseOrder: { method: 'POST', path: '/staff/v1/organisations/:organisationId/purchase-orders/:purchaseOrderId/invoice' },
+  listContractInvoices: { method: 'GET', path: '/staff/v1/contract-invoices' },
 };
 
 /** The staff capabilities each route needs, any one of them: what the console disables, and says, when it is missing. */
@@ -80,4 +94,11 @@ export const STAFF_ROUTE_NEEDS: { readonly [N in StaffRouteName]?: readonly stri
   sendOrganisationInvoice: ['contracts.manage'],
   checkXeroPayments: ['contracts.manage'],
   creditOrganisationInvoice: ['contracts.manage'],
+  uploadOrganisationPurchaseOrder: ['contracts.manage'],
+  listOrganisationPurchaseOrders: ['contracts.quote', 'contracts.manage', 'operations.view'],
+  readOrganisationPurchaseOrder: ['contracts.quote', 'contracts.manage', 'operations.view'],
+  readOrganisationPurchaseOrderFile: ['contracts.quote', 'contracts.manage', 'operations.view'],
+  updateOrganisationPurchaseOrder: ['contracts.manage'],
+  invoiceOrganisationPurchaseOrder: ['contracts.manage'],
+  listContractInvoices: ['contracts.quote', 'contracts.manage', 'operations.view'],
 };

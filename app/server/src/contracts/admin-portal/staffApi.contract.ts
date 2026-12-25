@@ -13,6 +13,7 @@
 //
 // Operator identity is never in a body: the portal fills it from the staff session.
 
+import * as po from '../billing/purchaseOrder.contract.ts';
 import * as lc from '../billing/ledger.contract.ts';
 import { z } from 'zod';
 import { listAuditEvents } from '../audit/read.contract.ts';
@@ -440,6 +441,38 @@ export const creditOrganisationInvoice = staffRoute({
   name: 'creditOrganisationInvoice', method: 'POST', path: '/organisations/:organisationId/invoices/:invoiceId/credits', access: 'contracts.manage',
   params: organisation.extend({ invoiceId: z.uuid() }), body: bc.creditContractInvoice.body, response: bc.creditContractInvoice.response,
 });
+// Purchase orders (ENG-746): uploaded against a contract, read, checked, corrected and invoiced.
+const purchaseOrder = organisation.extend({ purchaseOrderId: z.uuid() });
+export const uploadOrganisationPurchaseOrder = staffRoute({
+  name: 'uploadOrganisationPurchaseOrder', method: 'POST', path: '/organisations/:organisationId/contracts/:contractId/purchase-orders',
+  access: 'contracts.manage', params: contract, body: po.uploadPurchaseOrder.body, response: po.uploadPurchaseOrder.response, status: 201,
+  maxBodyBytes: Math.ceil(po.MAX_PURCHASE_ORDER_BYTES / 3) * 4 + 4096,
+});
+export const listOrganisationPurchaseOrders = staffRoute({
+  name: 'listOrganisationPurchaseOrders', method: 'GET', path: '/organisations/:organisationId/purchase-orders', access: READING,
+  params: organisation, query: po.listPurchaseOrders.query, response: po.listPurchaseOrders.response,
+});
+export const readOrganisationPurchaseOrder = staffRoute({
+  name: 'readOrganisationPurchaseOrder', method: 'GET', path: '/organisations/:organisationId/purchase-orders/:purchaseOrderId', access: READING,
+  params: purchaseOrder, response: po.readPurchaseOrder.response,
+});
+export const readOrganisationPurchaseOrderFile = staffRoute({
+  name: 'readOrganisationPurchaseOrderFile', method: 'GET', path: '/organisations/:organisationId/purchase-orders/:purchaseOrderId/file',
+  access: READING, params: purchaseOrder, response: po.readPurchaseOrderFile.response,
+});
+export const updateOrganisationPurchaseOrder = staffRoute({
+  name: 'updateOrganisationPurchaseOrder', method: 'PATCH', path: '/organisations/:organisationId/purchase-orders/:purchaseOrderId',
+  access: 'contracts.manage', params: purchaseOrder, body: po.updatePurchaseOrder.body, response: po.updatePurchaseOrder.response,
+});
+export const invoiceOrganisationPurchaseOrder = staffRoute({
+  name: 'invoiceOrganisationPurchaseOrder', method: 'POST', path: '/organisations/:organisationId/purchase-orders/:purchaseOrderId/invoice',
+  access: 'contracts.manage', params: purchaseOrder, body: po.invoicePurchaseOrder.body, response: po.invoicePurchaseOrder.response,
+});
+/** Every contract invoice, across organisations: overdue first. */
+export const listContractInvoices = staffRoute({
+  name: 'listContractInvoices', method: 'GET', path: '/contract-invoices', access: READING,
+  query: po.listContractInvoicesForStaff.query, response: po.listContractInvoicesForStaff.response,
+});
 /** The organisation's invoices, drafts in the ledger included. */
 export const listOrganisationInvoices = staffRoute({
   name: 'listOrganisationInvoices', method: 'GET', path: '/organisations/:organisationId/invoices', access: READING,
@@ -765,6 +798,8 @@ export const STAFF_ROUTES: readonly StaffRoute[] = [
   listEnterpriseEnquiries, updateEnterpriseEnquiry,
   startStaffSignIn, completeStaffSignIn, readStaffSelf, endStaffSession, findOrganisation, listOrganisations, readOrganisation, sendOrganisationInvoice, listOrganisationInvoices,
   readXeroConnection, startXeroConnection, completeXeroConnection, disconnectXero, checkXeroPayments, creditOrganisationInvoice,
+  uploadOrganisationPurchaseOrder, listOrganisationPurchaseOrders, readOrganisationPurchaseOrder, readOrganisationPurchaseOrderFile,
+  updateOrganisationPurchaseOrder, invoiceOrganisationPurchaseOrder, listContractInvoices,
   requestAccess, listOpenAccess, getAccess, approveAccess, startAccess, endAccess, cancelAccess,
   sessionAuditEvents, sessionManifest, sessionEngagementCost, sessionBillingStatus, sessionTenantTables, sessionTenantRows,
   runOrganisationRetention, runOrganisationBigQueryMeasurement,

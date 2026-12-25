@@ -21,6 +21,9 @@ import * as sa from '../../contracts/billing/storageAllowance.contract.ts';
 import * as lc from '../../contracts/billing/ledger.contract.ts';
 import { createLedger } from '../../services/billing/ledger.service.ts';
 import { createLedgerSync } from '../../services/billing/ledgerSync.service.ts';
+import { createPurchaseOrders } from '../../services/billing/purchaseOrders.service.ts';
+import * as po from '../../contracts/billing/purchaseOrder.contract.ts';
+import { createOcr, type OcrEngine } from '../../infra/ocr.infra.ts';
 import { staffOf } from '../../services/billing/contracts.service.ts';
 import { createStorageAllowances } from '../../services/billing/storageAllowance.service.ts';
 import * as ca from '../../contracts/billing/computeAllowance.contract.ts';
@@ -65,7 +68,11 @@ export function createBillingService(options: BillingOptions = {}): ServiceDefin
       const enterprise = { ...billingDeps, contracts: config.contracts };
       const ledger = createLedger(billingDeps);
       const ledgerSync = createLedgerSync(billingDeps);
-      const k = contractController(createContracts(enterprise), createInvoicing(billingDeps));
+      const invoicing = createInvoicing(billingDeps);
+      const k = contractController(createContracts(enterprise), invoicing);
+      // ENG-746: purchase orders, a scan read by the cell's OCR, started only when one needs it.
+      let ocr: OcrEngine | undefined;
+      const purchaseOrders = createPurchaseOrders(billingDeps, invoicing, () => (ocr ??= createOcr()));
       const sweeps = createSweeps(enterprise, options.now);
       const siloCharges = createSiloCharges(billingDeps);
       const allowances = createStorageAllowances(billingDeps);
@@ -123,6 +130,13 @@ export function createBillingService(options: BillingOptions = {}): ServiceDefin
           route(lc.readLedgerConnection, { handle: () => ledger.read() }),
           route(lc.disconnectLedger, { handle: (_input, ctx) => ledger.disconnect(ctx) }),
           route(lc.receiveLedgerEvent, { handle: ({ body }, ctx) => ledgerSync.receive(body, ctx.correlationId) }),
+          route(po.uploadPurchaseOrder, { handle: ({ params, body }, ctx) => purchaseOrders.upload(ctx, params.contractId, body) }),
+          route(po.listPurchaseOrders, { handle: ({ query }, ctx) => purchaseOrders.list(ctx, query) }),
+          route(po.readPurchaseOrder, { handle: ({ params }, ctx) => purchaseOrders.read(ctx, params.purchaseOrderId) }),
+          route(po.readPurchaseOrderFile, { handle: ({ params }, ctx) => purchaseOrders.file(ctx, params.purchaseOrderId) }),
+          route(po.updatePurchaseOrder, { handle: ({ params, body }, ctx) => purchaseOrders.update(ctx, params.purchaseOrderId, body) }),
+          route(po.invoicePurchaseOrder, { handle: ({ params, body }, ctx) => purchaseOrders.invoice(ctx, params.purchaseOrderId, body) }),
+          route(po.listContractInvoicesForStaff, { handle: ({ query }, ctx) => purchaseOrders.listContractInvoices(ctx, query.limit) }),
           route(lc.syncLedger, { handle: (_input, ctx) => { staffOf(ctx); return ledgerSync.sync(ctx.correlationId); } }),
           route(c.creditContractInvoice, { handle: ({ params, body }, ctx) => ledgerSync.credit(ctx, params.invoiceId, body) }),
           route(sa.setStorageAllowance, { handle: ({ body }, ctx) => allowances.set(ctx, body) }),

@@ -67,7 +67,7 @@ describe('the staff console in a browser (ENG-745)', { skip }, () => {
     }
     await cell.start(createBillingService({ sweep: false }), 'billing', 'test_billing', {
       PAYMENTS_API_URL: 'http://127.0.0.1:1', PAYMENTS_API_KEY: 'sk_test_fake_key_1234', PAYMENTS_WEBHOOK_SECRET: 'whsec_test_secret_5678',
-      ...xeroSettings,
+      ...xeroSettings, HTTP_MAX_BODY_BYTES: String(16 * 1024 * 1024),
     });
     await cell.start(createAdminPortalService({ sweep: false }), 'admin-portal', 'test_app', {
       IDENTIFIER_HASH_KEY: randomBytes(32).toString('base64'), ADMIN_PORTAL_PUBLIC_ORIGIN: origin, ADMIN_PORTAL_PUBLIC_HOST: '127.0.0.1',
@@ -184,7 +184,7 @@ describe('the staff console in a browser (ENG-745)', { skip }, () => {
   test('finance connects Silo\'s Xero through Xero\'s own sign-in, sees what is connected, and disconnects it (ENG-714)', async () => {
     const page = await open(browser, problems);
     await signIn(page, 'bob', ['silo-finance']);
-    await page.getByRole('link', { name: 'Xero' }).click();
+    await page.getByRole('link', { name: 'Xero', exact: true }).click();
     await page.getByRole('heading', { name: 'Xero', level: 1 }).waitFor();
     await page.getByRole('heading', { name: 'Not connected' }).waitFor();
     await page.getByText(`${origin}/settings/xero/callback/`).waitFor();
@@ -224,7 +224,7 @@ describe('the staff console in a browser (ENG-745)', { skip }, () => {
 
     // Part of it paid in Xero: checked from Settings › Xero, it shows as part-paid; a credit note then reduces what is due.
     xero.pay(sent.InvoiceID, 500);
-    await page.getByRole('link', { name: 'Xero' }).click();
+    await page.getByRole('link', { name: 'Xero', exact: true }).click();
     await page.getByRole('button', { name: 'Check for payments now' }).click();
     await page.getByText('1 checked: 0 newly paid, 1 changed.').waitFor();
     await page.getByRole('link', { name: 'Organisations' }).click();
@@ -239,7 +239,30 @@ describe('the staff console in a browser (ENG-745)', { skip }, () => {
     await shot(page, 'staff-invoice-part-paid');
     assert.equal([...xero.creditNotes.values()][0]!.LineItems[0].Description, 'One seat fewer from 1 February');
 
-    await page.getByRole('link', { name: 'Xero' }).click();
+    // A purchase order (ENG-746): uploaded against the contract, read, checked against it, and invoiced from it.
+    const { rows: [term] } = await cell.migrate.query(`select term_start::text as s, term_end::text as e from billing.contracts where organisation_id = $1 and status = 'active'`, [cell.org]);
+    const letter = ['Defence BattleLab Ltd', 'PURCHASE ORDER', 'PO Number: PO-55120', '', 'Invoice address:', 'Defence BattleLab Ltd', 'Accounts Payable',
+      '1 Parade Road', '', 'Send invoices to accounts.payable@battlelab.example', `Silo for the period ${term.s} to ${term.e}`, 'Total £1,574.40'].join('\n');
+    await page.getByLabel('Purchase order file').setInputFiles({ name: 'PO-55120.txt', mimeType: 'text/plain', buffer: Buffer.from(letter) });
+    const review = page.getByRole('dialog', { name: 'Purchase order PO-55120' });
+    await review.getByText(/PURCHASE ORDER/).waitFor();
+    assert.equal(await review.getByLabel('Accounts email').inputValue(), 'accounts.payable@battlelab.example');
+    await review.getByText('£1574.40, what the contract says is due for 12 months with VAT.').waitFor();
+    await shot(page, 'staff-purchase-order-review');
+    await review.getByRole('button', { name: 'Create the invoice' }).click();
+    await page.getByText('Drafted in Xero as INV-0002. Send it from Invoices below when it is right.').waitFor();
+    const poRow = page.getByRole('table', { name: 'Purchase orders' }).getByRole('row').nth(1);
+    await poRow.getByText('Invoiced', { exact: true }).waitFor();
+
+    // Every contract invoice in one place, the draft from the PO to send.
+    await page.getByRole('link', { name: 'Invoices' }).click();
+    await page.getByRole('heading', { name: 'Invoices', level: 1 }).waitFor();
+    await page.getByText('1 to send').waitFor();
+    const fromPo = page.getByRole('table', { name: 'Contract invoices' }).getByRole('row').filter({ hasText: 'PO-55120' });
+    await fromPo.getByText('Draft: to send').waitFor();
+    await shot(page, 'staff-contract-invoices');
+
+    await page.getByRole('link', { name: 'Xero', exact: true }).click();
     await page.getByRole('heading', { name: 'Connected' }).waitFor();
 
     await page.getByRole('button', { name: 'Disconnect' }).click();

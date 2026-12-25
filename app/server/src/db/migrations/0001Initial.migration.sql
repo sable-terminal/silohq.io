@@ -25540,6 +25540,68 @@ $$;
 revoke all on function billing.invoices_past_due(date, integer) from public;
 grant execute on function billing.invoices_past_due(date, integer) to silo_app;
 
+-- ===========================================================================
+-- billing.purchase_orders: a customer's purchase order, uploaded by staff against a contract (ENG-746)
+-- ===========================================================================
+
+-- The document as uploaded (a PDF or an image, at most 10 MB), the fields read from its text and the fields as staff
+-- confirmed them, and the invoice raised from it. Staff alone read it, through billing.
+create table billing.purchase_orders (
+  id               uuid primary key,
+  organisation_id  uuid not null references iam.organisations (id),
+  contract_id      uuid not null,
+  filename         text not null check (length(btrim(filename)) between 1 and 255),
+  content_type     text not null check (content_type in ('application/pdf', 'image/png', 'image/jpeg', 'text/plain')),
+  content          bytea not null check (octet_length(content) between 1 and 10485760),
+  sha256           text not null check (sha256 ~ '^[0-9a-f]{64}$'),
+  -- How its text was read: from its own text, by OCR, or both; null where none could be.
+  read_method      text check (read_method is null or read_method in ('native', 'ocr', 'mixed')),
+  -- The text read, kept for staff to compare beside the fields (bounded).
+  read_text        text check (read_text is null or char_length(read_text) <= 200000),
+  -- The fields as read, and as they stand (staff may correct each).
+  read_fields      jsonb not null default '{}' check (jsonb_typeof(read_fields) = 'object'),
+  fields           jsonb not null default '{}' check (jsonb_typeof(fields) = 'object'),
+  status           text not null default 'read' check (status in ('read', 'invoiced', 'withdrawn')),
+  -- Why it was invoiced though it did not match the contract.
+  mismatch_reason  text check (mismatch_reason is null or char_length(mismatch_reason) <= 500),
+  invoice_id       uuid,
+  uploaded_by      uuid not null references platform.operators (id),
+  invoiced_by      uuid references platform.operators (id),
+  created_at       timestamptz not null default now(),
+  updated_at       timestamptz not null default now(),
+  unique (organisation_id, id),
+  constraint purchase_orders_contract_fkey foreign key (organisation_id, contract_id) references billing.contracts (organisation_id, id),
+  constraint purchase_orders_invoice_fkey foreign key (organisation_id, invoice_id) references billing.invoices (organisation_id, id),
+  check ((status = 'invoiced') = (invoice_id is not null))
+);
+comment on table billing.purchase_orders is 'Customers'' purchase orders, uploaded by staff, read and checked against their contract.';
+create index purchase_orders_contract on billing.purchase_orders (organisation_id, contract_id, created_at desc);
+create index purchase_orders_invoice on billing.purchase_orders (organisation_id, invoice_id) where invoice_id is not null;
+select platform.add_updated_at_trigger('billing.purchase_orders');
+select platform.enable_tenant_rls('billing.purchase_orders');
+create trigger purchase_orders_frozen before update on billing.purchase_orders
+  for each row execute function platform.freeze_columns('id', 'organisation_id', 'contract_id', 'content', 'sha256', 'read_fields', 'created_at');
+grant select, insert, update on billing.purchase_orders to silo_app;
+
+-- Every contract invoice, across organisations, for the staff console (ENG-746): overdue first, then drafts and those
+-- sent, newest first, then the paid and void.
+create function billing.contract_invoices_for_staff(p_limit integer)
+  returns table (organisation_id uuid, organisation_name text, id uuid, contract_id uuid, ledger_number text, period_covered text,
+                 amount numeric, amount_paid numeric, amount_credited numeric, currency char(3), status text, due_date date,
+                 sent_at timestamptz, paid_at timestamptz, purchase_order text, manual boolean, created_at timestamptz)
+language sql stable security definer
+set search_path = pg_catalog
+as $$
+  select i.organisation_id, o.name, i.id, i.contract_id, i.ledger_number, i.period_covered, i.amount, i.amount_paid, i.amount_credited,
+         i.currency, i.status, i.due_date, i.sent_at, i.paid_at, i.purchase_order, i.manual, i.created_at
+  from billing.invoices i join iam.organisations o on o.id = i.organisation_id
+  where i.contract_id is not null
+  order by case i.status when 'overdue' then 0 when 'draft' then 1 when 'open' then 2 else 3 end, i.created_at desc, i.id
+  limit least(greatest(p_limit, 1), 500)
+$$;
+revoke all on function billing.contract_invoices_for_staff(integer) from public;
+grant execute on function billing.contract_invoices_for_staff(integer) to silo_app;
+
 -- Silo's ledger (ENG-714), across organisations: its invoices sent and not yet settled, read back for any change a
 -- webhook missed; and those the ledger's webhook names.
 create function billing.invoices_ledger_unsettled(p_limit integer)
