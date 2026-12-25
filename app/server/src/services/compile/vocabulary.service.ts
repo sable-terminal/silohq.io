@@ -9,6 +9,7 @@ import type { vocabulary } from '../../contracts/model-gateway/call.contract.ts'
 import type { LinkAccess, OwnNames, ReaderAccess, TypeAccess } from '../planner/access.service.ts';
 import { needsStanding } from '../planner/routeEnds.service.ts';
 import type { MetricView } from '../../contracts/ontology/manifest.contract.ts';
+import { referenceOf } from '../executor/references.service.ts';
 import { describeRecipe } from '../planner/calculation.service.ts';
 import type { LinkMeaningView } from '../../contracts/ontology/relationshipMap.contract.ts';
 import { meaningOf, meaningPhrase } from '../../utils/linkMeaning.util.ts';
@@ -282,6 +283,11 @@ export function vocabularyView(access: ReaderAccess, own: OwnNames = access.own?
             // Their own calculation: theirs alone, worked out from the type's own properties; or their own set (stage 3).
             ...(access.own?.calculations.has(p.property.identityId) === true ? { yours: true } : {}),
             ...(access.own?.calculations.get(p.property.identityId)?.recipe.kind === 'in_set' ? { inSet: p.property.identityId } : {}),
+            // ENG-567: where its values name another type's objects (by that type's key), and the reader may see that type.
+            ...((): { pointsAt?: string } => {
+              const target = referenceOf(access.manifest, t.type.id, p.property);
+              return target !== undefined && (target.key !== undefined || target.identifier !== undefined) && access.types.has(target.type.id) ? { pointsAt: target.type.id } : {};
+            })(),
           };
         }),
         defaultTimeField: fallback !== null && t.properties.has(fallback) ? fallback : null,

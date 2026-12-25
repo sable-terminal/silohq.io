@@ -31166,6 +31166,13 @@ op POST /api/v1/ontology/object-sets/{objectSetId}/runs runOntologyObjectSet 200
             dataType string! enum=array|boolean|date|decimal|duration|enum|geopoint|geoshape|integer|map|money|string|struct|timeseries|timestamp
             displayName string!
             effect string! enum=allow|mask|redact
+            linked array
+              [] object!
+                apiName string!
+                displayName string!
+                property string:uuid!
+                values object!
+                  {*} string
             node integer!
             property string:uuid!
             references object
@@ -37987,6 +37994,13 @@ op POST /api/v1/plans runStructuredPlan 200 query:read
             dataType string! enum=array|boolean|date|decimal|duration|enum|geopoint|geoshape|integer|map|money|string|struct|timeseries|timestamp
             displayName string!
             effect string! enum=allow|mask|redact
+            linked array
+              [] object!
+                apiName string!
+                displayName string!
+                property string:uuid!
+                values object!
+                  {*} string
             node integer!
             property string:uuid!
             references object
@@ -38329,6 +38343,13 @@ op POST /api/v1/plans/named runNamedPlan 200 query:read
             dataType string! enum=array|boolean|date|decimal|duration|enum|geopoint|geoshape|integer|map|money|string|struct|timeseries|timestamp
             displayName string!
             effect string! enum=allow|mask|redact
+            linked array
+              [] object!
+                apiName string!
+                displayName string!
+                property string:uuid!
+                values object!
+                  {*} string
             node integer!
             property string:uuid!
             references object
@@ -39624,6 +39645,13 @@ op POST /api/v1/questions compileQuestion 200 query:read
             dataType string! enum=array|boolean|date|decimal|duration|enum|geopoint|geoshape|integer|map|money|string|struct|timeseries|timestamp
             displayName string!
             effect string! enum=allow|mask|redact
+            linked array
+              [] object!
+                apiName string!
+                displayName string!
+                property string:uuid!
+                values object!
+                  {*} string
             node integer!
             property string:uuid!
             references object
@@ -43313,6 +43341,13 @@ op GET /api/v1/results/{queryId} readResult 200 actions:read
         dataType string! enum=array|boolean|date|decimal|duration|enum|geopoint|geoshape|integer|map|money|string|struct|timeseries|timestamp
         displayName string!
         effect string! enum=allow|mask|redact
+        linked array
+          [] object!
+            apiName string!
+            displayName string!
+            property string:uuid!
+            values object!
+              {*} string
         node integer!
         property string:uuid!
         references object
@@ -47516,6 +47551,10 @@ op POST /api/v1/studio/apps/{appId}/variables/{variable}/runs runAppVariable 200
         |2 boolean!
     select array
       [] string:uuid!
+    through array
+      [] object!
+        property string:uuid!
+        via string:uuid!
     version integer
   response union!
     |outcome=answer object!
@@ -47535,6 +47574,13 @@ op POST /api/v1/studio/apps/{appId}/variables/{variable}/runs runAppVariable 200
             dataType string! enum=array|boolean|date|decimal|duration|enum|geopoint|geoshape|integer|map|money|string|struct|timeseries|timestamp
             displayName string!
             effect string! enum=allow|mask|redact
+            linked array
+              [] object!
+                apiName string!
+                displayName string!
+                property string:uuid!
+                values object!
+                  {*} string
             node integer!
             property string:uuid!
             references object
@@ -48594,6 +48640,7 @@ op GET /api/v1/vocabulary readVocabulary 200 query:read
             inSet string:uuid
             isTimeField boolean!
             organisationName string
+            pointsAt string:uuid
             yours const:true
         resolutionClass string! enum=resolvable|single_source
         titleProperty string:uuid!?

@@ -96,6 +96,29 @@ describe('the validator (spec 35.1, 35.2)', () => {
     assert.deepEqual(codes(raw).sort(), ['pages.0.widgets.0.rowRules.0.property:rule_column', 'pages.0.widgets.0.sort.property:sort_column', 'pages.0.widgets.2.thresholds:thresholds_order']);
   });
 
+  test('ENG-567: a table\'s linked column reads through one of its own columns that names another record, to a field of that record', () => {
+    const CONN = u(61);
+    const SITE_CODE = u(15);
+    const SITE_KEY = u(22);
+    const linked = structuredClone(manifest) as unknown as { objectTypes: { id: string; properties: unknown[]; contributingObjects: unknown[] }[]; linkTypes: { routes: unknown[] }[] };
+    linked.objectTypes[0]!.properties.push({ ...property(SITE_CODE, 'site_code', 'string'), mappings: [{ connectionId: CONN, sourceObject: 'pumps', fieldPath: 'site_code' }] });
+    linked.objectTypes[1]!.properties.push({ ...property(SITE_KEY, 'code', 'string'), mappings: [{ connectionId: CONN, sourceObject: 'sites', fieldPath: 'code' }] });
+    linked.objectTypes[1]!.contributingObjects.push({ connectionId: CONN, sourceObject: 'sites', identifierFieldPath: 'code' });
+    linked.linkTypes[0]!.routes.push({ id: u(32), connectionId: CONN, sourceObject: 'pumps', foreignKeyField: 'site_code', referencedField: 'code',
+      referencedConnectionId: null, referencedObject: 'sites', junctionObject: null });
+    const withLinked = (columns: string[], linkedColumns: { via: string; property: string }[]) => {
+      const raw = good();
+      const table = raw.pages[0]!.widgets[0] as Record<string, unknown>;
+      table['columns'] = columns;
+      table['linkedColumns'] = linkedColumns;
+      return validate(raw, linked as unknown as OntologyManifest, facts).findings.map((f) => `${f.path}:${f.code}`);
+    };
+    assert.deepEqual(withLinked([NAME, SITE_CODE], [{ via: SITE_CODE, property: SITE_NAME }]), [], 'each pump\'s site\'s name, through its site code');
+    assert.deepEqual(withLinked([NAME], [{ via: SITE_CODE, property: SITE_NAME }]), ['pages.0.widgets.0.linkedColumns.0.via:linked_via'], 'through one of its own columns only');
+    assert.deepEqual(withLinked([NAME, SITE_CODE], [{ via: NAME, property: SITE_NAME }]), ['pages.0.widgets.0.linkedColumns.0.via:linked_via'], 'a name names no record');
+    assert.deepEqual(withLinked([NAME, SITE_CODE], [{ via: SITE_CODE, property: PRESSURE }]), ['pages.0.widgets.0.linkedColumns.0.property:linked_property'], 'a field of the site, not the pump');
+  });
+
   test('D395: an Ask panel may name the AI agent it asks; an agent named by anything but an id is a finding', () => {
     const raw = good();
     (raw.pages[0]!.widgets as unknown[]).push({ id: 'ask', kind: 'askPanel', scope: ['pumps'], aiAgentId: u(77), grid: [1, 14, 12, 3] });

@@ -75,6 +75,11 @@ export const widget = z.discriminatedUnion('kind', [
       value: z.union([z.string().max(200), z.number(), z.boolean()]), tone: z.enum(['danger', 'warn', 'ok', 'info']),
       label: z.string().trim().min(1).max(60).optional(),
     })).max(10).optional(),
+    /**
+     * ENG-567: other fields of the records a column points at (an order's supplier's country): each through one of its own
+     * columns holding another record's key (via) to a property of that record's type, shown after its own columns.
+     */
+    linkedColumns: z.array(z.strictObject({ via: z.uuid(), property: z.uuid() })).max(10).optional(),
   }),
   z.strictObject({ ...base, kind: z.literal('objectList'), source: variableName, properties: ids(4), emits }),
   z.strictObject({ ...base, kind: z.literal('propertyList'), source: variableName, properties: ids(50).min(1) }),

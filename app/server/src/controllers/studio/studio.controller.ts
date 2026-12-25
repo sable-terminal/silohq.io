@@ -128,7 +128,7 @@ export function studioController(deps: StudioDeps) {
     } satisfies RouteHandlers<typeof copyApp>,
     openApp: { handle: (input, ctx) => runtime.open(deps, ctx, input.params.appId, input.query.version) } satisfies RouteHandlers<typeof openApp>,
     runAppVariable: {
-      handle: ({ params, body }, ctx) => runtime.runVariable(deps, ctx, params.appId, params.variable, { version: body.version, select: body.select, parameters: body.parameters }),
+      handle: ({ params, body }, ctx) => runtime.runVariable(deps, ctx, params.appId, params.variable, { version: body.version, select: body.select, through: body.through, parameters: body.parameters }),
     } satisfies RouteHandlers<typeof runAppVariable>,
     evaluateAppExpressions: {
       handle: ({ params, body }, ctx) => runtime.evaluateExpressions(deps, ctx, params.appId, { version: body.version, values: body.values }),

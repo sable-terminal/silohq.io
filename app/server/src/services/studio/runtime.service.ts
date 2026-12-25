@@ -139,7 +139,10 @@ export async function renderFor(deps: StudioDeps, ctx: Context, def: AppDefiniti
           return w;
         }
         set('reduced', 'part of it is not visible to you');
-        return w.kind === 'objectTable' ? { ...w, columns: remaining } : { ...w, properties: remaining };
+        // ENG-567: a linked column goes with the column it is read through.
+        return w.kind === 'objectTable'
+          ? { ...w, columns: remaining, ...(w.linkedColumns === undefined ? {} : { linkedColumns: w.linkedColumns.filter((l) => remaining.includes(l.via)) }) }
+          : { ...w, properties: remaining };
       }
       if (w.kind === 'objectList') {
         set('reduced', 'part of it is not visible to you');
@@ -270,7 +273,8 @@ export function parameterBindings(def: AppDefinition, given: Readonly<Record<str
  * one is null to the predicate.
  */
 export async function runVariable(deps: StudioDeps, ctx: Context, appId: string, name: string,
-  input: { version?: number | undefined; select: readonly string[]; parameters: Readonly<Record<string, string | number | boolean | null>> }): Promise<RunOutcome> {
+  input: { version?: number | undefined; select: readonly string[]; through?: readonly { via: string; property: string }[] | undefined;
+    parameters: Readonly<Record<string, string | number | boolean | null>> }): Promise<RunOutcome> {
   const def = await runnableVersion(deps, ctx, appId, input.version);
   const variable = def.variables[name];
   if (variable === undefined || variable.kind !== 'objectSet') {
@@ -282,8 +286,12 @@ export async function runVariable(deps: StudioDeps, ctx: Context, appId: string,
   const definition: SetDefinition = variable.traversal !== undefined && variable.traversal.length > 0
     ? { kind: 'traversal', start: { objectTypeId: variable.objectTypeId, ...(predicate === undefined ? {} : { predicate }) }, path: variable.traversal.map((h) => ({ linkTypeId: h.linkTypeId, direction: h.direction })) }
     : { kind: 'filter', base: { objectTypeId: variable.objectTypeId }, predicate: predicate ?? { cel: 'true', properties: [] } };
+  // ENG-567: only the linked columns the app's own tables over this variable declare are read through.
+  const declared = new Set(def.pages.flatMap((p) => p.widgets).flatMap((w) => (w.kind === 'objectTable' && w.source === name ? w.linkedColumns ?? [] : []))
+    .map((l) => `${l.via}:${l.property}`));
+  const through = (input.through ?? []).filter((t) => declared.has(`${t.via}:${t.property}`));
   return deps.services.call(runObjectSet, {
-    body: { definition, ...(parameterNames.length === 0 ? {} : { bindings }), select: [...input.select], trigger: 'app_widget', useCache: true },
+    body: { definition, ...(parameterNames.length === 0 ? {} : { bindings }), select: [...input.select], ...(through.length === 0 ? {} : { through }), trigger: 'app_widget', useCache: true },
   }, { request: ctx.request, correlationId: ctx.correlationId });
 }
 

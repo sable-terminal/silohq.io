@@ -19,6 +19,7 @@ import {
   appDefinition, WIDGET_EVENTS, type AppDefinition, type AppVariable, type AppWidget, type ValidationFinding,
 } from '../../contracts/studio/definition.contract.ts';
 import type { OntologyManifest } from '../../contracts/ontology/manifest.contract.ts';
+import { referenceOf } from '../executor/references.service.ts';
 import { compileCel } from '../expression-evaluator/cel.service.ts';
 
 export interface ActionTypeFact {
@@ -171,6 +172,24 @@ export function validate(raw: unknown, manifest: OntologyManifest | undefined, a
           if (w.sort !== undefined && !w.columns.includes(w.sort.property)) find(`${path}.sort.property`, 'sort_column', 'it is sorted by one of its own columns');
           (w.rowRules ?? []).forEach((rule, k) => {
             if (!w.columns.includes(rule.property)) find(`${path}.rowRules.${k}.property`, 'rule_column', 'a row is coloured by one of its own columns');
+          });
+          // ENG-567: a linked column reads through one of its own columns that points at another record, to a field there.
+          (w.linkedColumns ?? []).forEach((linked, k) => {
+            const at = `${path}.linkedColumns.${k}`;
+            if (!w.columns.includes(linked.via)) {
+              find(`${at}.via`, 'linked_via', 'a linked field is read through one of the table\'s own columns');
+              return;
+            }
+            const type = t === undefined ? undefined : types.get(t);
+            const via = type?.properties.find((p) => p.identityId === linked.via);
+            const target = type === undefined || via === undefined ? undefined : referenceOf(manifest, type.id, via);
+            if (target === undefined || (target.key === undefined && target.identifier === undefined)) {
+              find(`${at}.via`, 'linked_via', 'that column does not hold another record\'s key, so nothing is read through it');
+              return;
+            }
+            if (!target.type.properties.some((p) => p.identityId === linked.property && p.status !== 'retired')) {
+              find(`${at}.property`, 'linked_property', `that field is not one of ${target.type.displayName}'s`);
+            }
           });
           emitsOf(t, w.emits);
           break;

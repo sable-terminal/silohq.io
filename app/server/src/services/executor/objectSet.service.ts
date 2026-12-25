@@ -27,6 +27,8 @@ export interface SetRunInput {
   definition?: SetDefinition | undefined;
   bindings?: SetBindings | undefined;
   select: readonly string[];
+  /** ENG-567: other fields of what selected columns point at (a table's linked columns). */
+  through?: readonly { via: string; property: string }[] | undefined;
   trigger: string;
   useCache: boolean;
   /** Each object's source records (a Cron's mutate action); a set walked over links answers without them. */
@@ -63,7 +65,7 @@ export async function runObjectSet(deps: ExecutorDeps, call: PlanCall & { signal
   const plan = queryPlan.parse({
     schemaVersion: PLAN_SCHEMA_VERSION, ontologyVersionId: version.id,
     nodes: [{ objectTypeId: typeId, filters: search === undefined ? [] : [{ property: search.property, op: 'search', value: { param: 'p1' } }] }],
-    select: [...new Set([...input.select, ...properties])].map((property) => ({ node: 0, property })),
+    select: [...new Set([...input.select, ...properties, ...(input.through ?? []).map((t) => t.via)])].map((property) => ({ node: 0, property })),
     // ENG-611: as it stood at an instant, answered from the Warehouse's history or refused.
     ...(input.asOf === undefined ? {} : { asOf: { at: { param: 'p2' }, asWritten: 'as it stood then' } }),
   });
@@ -72,6 +74,7 @@ export async function runObjectSet(deps: ExecutorDeps, call: PlanCall & { signal
   return runPlan(deps, call, {
     plan, parameters: { ...(search === undefined ? {} : { p1: search.words }), ...(input.asOf === undefined ? {} : { p2: input.asOf }) },
     trigger: input.trigger, useCache: input.useCache, references: input.references === true,
+    ...(input.through === undefined || input.through.length === 0 ? {} : { through: input.through }),
     keep: { hash, properties, test: (subject, objectId) => test(subject, objectId) },
   });
 }

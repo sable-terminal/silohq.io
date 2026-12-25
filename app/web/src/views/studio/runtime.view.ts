@@ -58,11 +58,12 @@ export function useRuntime(): Runtime {
 const PAGE_LIMIT = 200;
 
 /** One object set variable's whole answer for the viewer, read again when the parameters change or the widget is refreshed. */
-export function useRows(source: string, select: readonly string[], refresh = 0, skip = false): Rows {
+/** through (ENG-567): a table's linked columns, read through its columns that point at other records. */
+export function useRows(source: string, select: readonly string[], refresh = 0, skip = false, through: readonly { via: string; property: string }[] = []): Rows {
   const { api } = useData();
   const r = useRuntime();
   const [rows, setRows] = useState<Rows>({ state: 'loading' });
-  const key = JSON.stringify([r.appId, source, [...select].sort(), r.parameters, r.version, refresh]);
+  const key = JSON.stringify([r.appId, source, [...select].sort(), r.parameters, r.version, refresh, through]);
   useEffect(() => {
     if (skip) return;
     let live = true;
@@ -71,7 +72,7 @@ export function useRows(source: string, select: readonly string[], refresh = 0, 
       try {
         const out = await api.call('runAppVariable', {
           params: { appId: r.appId, variable: source },
-          body: { ...(r.version === undefined ? {} : { version: r.version }), select: [...select], parameters: { ...r.parameters } },
+          body: { ...(r.version === undefined ? {} : { version: r.version }), select: [...select], ...(through.length === 0 ? {} : { through: [...through] }), parameters: { ...r.parameters } },
         });
         if (!live) return;
         if (out.outcome === 'refusal') {

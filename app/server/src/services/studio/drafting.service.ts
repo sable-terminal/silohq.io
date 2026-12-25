@@ -64,6 +64,8 @@ const INSTRUCTIONS = [
   '    A property holding a linked record\'s key (an order\'s supplier_id) is shown as that record\'s name where Silo knows the link, so show it.',
   '    sort (a column and asc or desc) where an order matters (most overdue first); rowRules where the person says what should stand out: a column, an',
   '    operator (eq, neq, gt, gte, lt, lte, contains), a value as they said it, a tone (danger, warn, ok, info) and a short label saying why.',
+  '    linked: other properties of the record a column names (each { through: that column, field: a property of the type it names }), where the',
+  '    person wants them beside the row (an order\'s supplier\'s country): only through a column whose description says it names another record.',
   '  - objectList: source, properties (up to 4), selects.',
   '  - propertyList: source (a selection), properties. objectViewEmbed: source (a selection): the picked record\'s whole view, its links and Actions.',
   '  - timeline: source (a selection): the picked record\'s changes.',
@@ -263,6 +265,7 @@ export async function lookupFor(deps: StudioDeps, ctx: Context): Promise<{ looku
       return {
         identityId: p.identityId, apiName: p.apiName, displayName: p.displayName, dataType: p.dataType, description: p.description,
         masked: p.effect !== 'allow', isTimeField: p.isTimeField, values: p.effect === 'allow' && declared !== undefined ? listedValues(declared) : [],
+        ...(p.pointsAt === undefined ? {} : { pointsAt: p.pointsAt }),
       };
     }),
   }));

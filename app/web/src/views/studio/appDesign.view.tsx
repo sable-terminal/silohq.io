@@ -518,6 +518,7 @@ function WidgetEditor({ def, widget, onChange, onDone, onRemove }: {
       {widget.kind === 'custom' ? <PieceSettings def={def} widget={widget} onChange={(next) => onChange(next)} /> : null}
       {widget.kind === 'objectTable' ? <PropertyChecks legend="Columns" properties={props} chosen={widget.columns} max={30} onChange={(columns) => patch({ columns })} /> : null}
       {widget.kind === 'objectTable' ? <TableSettings widget={widget} names={(id) => props.find((p) => p.identityId === id)?.displayName ?? id} onChange={(next) => patch(next)} /> : null}
+      {widget.kind === 'objectTable' ? <LinkedColumnSettings widget={widget} onChange={(next) => patch(next)} /> : null}
       {widget.kind === 'metric' && widget.metricId === undefined ? <MetricSettings widget={widget} onChange={(next) => patch(next)} /> : null}
       {widget.kind === 'chart' ? (
         <TextField label="Largest groups only (optional)" type="number" min={1} max={50} value={widget.topN ?? ''} placeholder="All groups"
@@ -589,6 +590,47 @@ function TableSettings({ widget, names, onChange }: { widget: TableWidget; names
       ))}
       <Button size="sm" icon="plus" disabled={columns.length === 0 || rules.length >= 10}
         onClick={() => onChange({ rowRules: [...rules, { property: widget.columns[0]!, op: 'gt', value: 0, tone: 'warn' }] })}>Colour rows by a rule</Button>
+    </fieldset>
+  );
+}
+
+/**
+ * ENG-567: other fields of the records a column points at, shown after the table's own columns: through one of its columns
+ * that holds another record's key (an order's supplier) to a field of that record (the supplier's country).
+ */
+function LinkedColumnSettings({ widget, onChange }: { widget: TableWidget; onChange: (next: Partial<TableWidget>) => void }) {
+  const { lookup } = useVocabulary();
+  const linked = widget.linkedColumns ?? [];
+  const pointing = widget.columns.flatMap((c) => {
+    const found = lookup?.properties.get(c);
+    const target = found?.property.pointsAt === undefined ? undefined : lookup?.types.get(found.property.pointsAt);
+    return found === undefined || target === undefined ? [] : [{ via: c, name: found.property.displayName, target }];
+  });
+  const [via, setVia] = useState('');
+  const [field, setField] = useState('');
+  const chosen = pointing.find((p) => p.via === via) ?? pointing[0];
+  const fields = (chosen?.target.properties ?? []).filter((p) => !linked.some((l) => l.via === chosen?.via && l.property === p.identityId));
+  if (pointing.length === 0 && linked.length === 0) return null;
+  const nameOf = (l: { via: string; property: string }) => `${lookup?.propertyName(l.via) ?? 'Withheld'} › ${lookup?.propertyName(l.property) ?? 'Withheld'}`;
+  return (
+    <fieldset className={styles.fieldset}>
+      <legend>Fields of linked records</legend>
+      {linked.map((l, i) => (
+        <div key={`${l.via}:${l.property}`} className={styles.narrowFields}>
+          <span>{nameOf(l)}</span>
+          <Button size="sm" variant="ghost" icon="trash" onClick={() => onChange({ linkedColumns: linked.filter((_, j) => j !== i) })}>Remove</Button>
+        </div>
+      ))}
+      {pointing.length === 0 ? <p className={styles.muted}>None of the table's columns names another record, so there is nothing to read through.</p> : (
+        <div className={styles.narrowFields}>
+          <SelectField label="Through" value={chosen?.via ?? ''} options={pointing.map((p) => ({ value: p.via, label: `${p.name} (${p.target.displayName})` }))}
+            onChange={(e) => { setVia(e.target.value); setField(''); }} />
+          <SelectField label="Field" value={field} placeholder="Choose a field" options={fields.map((p) => ({ value: p.identityId, label: p.displayName }))}
+            onChange={(e) => setField(e.target.value)} />
+          <Button size="sm" icon="plus" disabled={chosen === undefined || field === '' || linked.length >= 10}
+            onClick={() => { onChange({ linkedColumns: [...linked, { via: chosen!.via, property: field }] }); setField(''); }}>Add the field</Button>
+        </div>
+      )}
     </fieldset>
   );
 }

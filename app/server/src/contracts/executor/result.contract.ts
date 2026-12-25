@@ -192,6 +192,14 @@ export const resultColumn = z.object({
     /** Each named one's object, by value: to open it. */
     objects: recordValue(z.record(z.string(), z.uuid())).optional(),
   }).optional(),
+  /**
+   * ENG-567: other fields of the objects its values point at (a table's linked columns: an order's supplier's country), by
+   * value, as the asker may read them. Each named in the run's through; a field the asker cannot read is left out.
+   */
+  linked: z.array(z.object({
+    property: z.uuid(), apiName: z.string(), displayName: z.string(),
+    values: recordValue(z.record(z.string(), z.string())),
+  })).max(10).optional(),
   /** D401: money: its currency, one for every value (code) or each row's from another column (from, its API name). */
   currency: z.object({ code: z.string().optional(), from: z.string().optional() }).optional(),
 });
@@ -344,6 +352,11 @@ export const runObjectSet = defineContract({
     bindings: z.record(z.string().regex(/^[a-z][A-Za-z0-9_]{0,39}$/), z.union([z.string().max(1_000), z.number(), z.boolean(), z.null(), z.array(z.union([z.string().max(1_000), z.number()])).max(100)])).optional(),
     /** Property identities to show besides the title. */
     select: z.array(z.uuid()).max(200).default([]),
+    /**
+     * ENG-567: other fields of linked objects, each through a selected property holding their key (via, of the set's type)
+     * to a property of the type it points at, given beside that column (ResultColumn.linked).
+     */
+    through: z.array(z.strictObject({ via: z.uuid(), property: z.uuid() })).max(10).default([]),
     trigger: z.enum(RUN_TRIGGERS).default('saved_view_run'),
     /** Each object's source records, by identifier, as runPlan gives them: a Cron's mutate action over a set needs them (40.5, D305). */
     references: z.boolean().default(false),

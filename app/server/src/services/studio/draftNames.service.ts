@@ -14,7 +14,11 @@ import type { vocabulary as modelVocabulary } from '../../contracts/model-gatewa
 import { APP_SCHEMA_VERSION, type AppDefinition, type AppVariable, type AppWidget } from '../../contracts/studio/definition.contract.ts';
 import type { NamedApp, NamedVariable, NamedWidget } from '../../contracts/studio/drafting.contract.ts';
 
-export interface LookupProperty { identityId: string; apiName: string; displayName: string; dataType: string; description: string | null; masked: boolean; isTimeField: boolean; values: readonly string[] }
+export interface LookupProperty {
+  identityId: string; apiName: string; displayName: string; dataType: string; description: string | null; masked: boolean; isTimeField: boolean; values: readonly string[];
+  /** ENG-567: the type whose records its values name, where there is one. */
+  pointsAt?: string | undefined;
+}
 export interface LookupType {
   id: string; apiName: string; displayName: string; pluralName: string; description: string | null; titleProperty: string | null; properties: readonly LookupProperty[];
 }
@@ -51,7 +55,7 @@ export function vocabularyFor(lookup: Lookup): z.input<typeof modelVocabulary> {
       description: say(`${t.displayName} (plural ${t.pluralName})`, t.description),
       properties: t.properties.slice(0, 500).map((p) => ({
         name: p.apiName, type: p.dataType,
-        description: say(`${p.displayName}${p.masked ? '; masked for this person: shown but never filtered, sorted or grouped on' : ''}${t.titleProperty === p.identityId ? '; the title of each record' : ''}`, p.description),
+        description: say(`${p.displayName}${p.masked ? '; masked for this person: shown but never filtered, sorted or grouped on' : ''}${t.titleProperty === p.identityId ? '; the title of each record' : ''}${p.pointsAt !== undefined && typeName.has(p.pointsAt) ? `; names a ${typeName.get(p.pointsAt)}, whose other properties a table can show as linked columns` : ''}`, p.description),
         ...(p.values.length === 0 ? {} : { values: p.values.slice(0, 50) }),
       })),
       ...(t.properties.some((p) => p.isTimeField) ? { timeFields: t.properties.filter((p) => p.isTimeField).map((p) => p.apiName).slice(0, 50) } : {}),
@@ -214,9 +218,22 @@ export function resolveNamed(named: NamedApp, lookup: Lookup, ontologyVersion: n
             const property = propertyOf(type, r.column, `${where}.rowRules.${k}`);
             return property === undefined ? [] : [{ property, op: r.op, value: r.value, tone: r.tone, ...(r.label === undefined ? {} : { label: r.label }) }];
           });
+          // ENG-567: other properties of the records a column names, through that column.
+          const linked = (nw.linked ?? []).flatMap((l, k) => {
+            const via = propertyOf(type, l.through, `${where}.linked.${k}.through`);
+            const pointsAt = type?.properties.find((p) => p.identityId === via)?.pointsAt;
+            const target = pointsAt === undefined ? undefined : typeById.get(pointsAt);
+            if (via !== undefined && target === undefined) {
+              problems.push(`${where}.linked.${k}: ${l.through} does not name another record, so nothing is read through it`);
+              return [];
+            }
+            const property = propertyOf(target, l.field, `${where}.linked.${k}.field`);
+            return via === undefined || property === undefined ? [] : [{ via, property }];
+          });
           return [{
             ...base, kind: 'objectTable', source: nw.source, columns: properties(type, nw.columns, `${where}.columns`), ...emits(nw.selects),
             ...(sort === undefined ? {} : { sort: { property: sort, direction: nw.sort!.direction } }), ...(rules.length === 0 ? {} : { rowRules: rules }),
+            ...(linked.length === 0 ? {} : { linkedColumns: linked }),
           }];
         }
         case 'objectList':
@@ -403,6 +420,7 @@ export function nameDefinition(def: AppDefinition, lookup: Lookup): { named: Nam
           ...base, kind: 'objectTable', source: x.source, columns: x.columns.map(propertyName), ...selects,
           ...(x.sort === undefined ? {} : { sort: { column: propertyName(x.sort.property), direction: x.sort.direction } }),
           ...(x.rowRules === undefined ? {} : { rowRules: x.rowRules.map((r) => ({ column: propertyName(r.property), op: r.op, value: r.value, tone: r.tone, ...(r.label === undefined ? {} : { label: r.label }) })) }),
+          ...(x.linkedColumns === undefined || x.linkedColumns.length === 0 ? {} : { linked: x.linkedColumns.map((l) => ({ through: propertyName(l.via), field: propertyName(l.property) })) }),
         };
         case 'objectList': return { ...base, kind: 'objectList', source: x.source, properties: x.properties.map(propertyName), ...selects };
         case 'propertyList': return { ...base, kind: 'propertyList', source: x.source, properties: x.properties.map(propertyName) };

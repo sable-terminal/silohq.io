@@ -56,6 +56,8 @@ export const namedWidget = z.discriminatedUnion('kind', [
       column: name, op: z.enum(['eq', 'neq', 'gt', 'gte', 'lt', 'lte', 'contains']), value: z.union([z.string().max(200), z.number(), z.boolean()]),
       tone: z.enum(['danger', 'warn', 'ok', 'info']), label: z.string().trim().min(1).max(60).optional(),
     })).max(10).optional(),
+    /** ENG-567: other properties of the records a column names (through: one of its columns; field: a property of the type it names). */
+    linked: z.array(z.strictObject({ through: name, field: name })).max(10).optional(),
   }),
   w('objectList', { source: variableName, properties: names(4), selects: variableName.optional() }),
   w('propertyList', { source: variableName, properties: names(50).min(1) }),

@@ -39,7 +39,7 @@ import { uuidv7 } from '../../utils/id.util.ts';
 import { toHolder, toTarget, tupleKey, type KeyTransform } from '../../utils/keyFormat.util.ts';
 import { inEffect, instantOf, periodsOf } from '../../utils/effective.util.ts';
 import { readableText } from '../../utils/readableText.util.ts';
-import { nameReferences } from './references.service.ts';
+import { nameReferences, linkedFields } from './references.service.ts';
 import { isRefusal, type ContributingObjectView, type PropertyAccess } from '../planner/access.service.ts';
 import { extractRecords } from '../../contracts/model-gateway/extraction.contract.ts';
 import { buildProgram, GROUP_ROWS, type HopProgram, type KeyCondition, type NodeProgram, type Program, type SourceStep } from '../planner/decompose.service.ts';
@@ -91,6 +91,8 @@ export interface RunInput {
   references?: boolean | undefined;
   /** D388: name what its values point at (default); off for the lookup that does the naming. */
   names?: boolean | undefined;
+  /** ENG-567: other fields of what selected columns point at, given beside each (a table's linked columns). */
+  through?: readonly { via: string; property: string }[] | undefined;
 }
 
 /** Why the Warehouse could not answer an as-of question at run time (69.6), in the asker's terms. */
@@ -1911,7 +1913,9 @@ export async function runPlan(deps: ExecutorDeps, call: PlanCall & { signal: Abo
     connectionId: s.source.connectionId, sourceObject: s.source.sourceObject,
   }))));
   const cache: CacheParts = {
-    planHash, ontologyVersion: program.manifest.version.id,
+    // ENG-567: linked fields are part of the answer, so a run asking for them is cached apart from one that does not.
+    planHash: input.through === undefined || input.through.length === 0 ? planHash : hashOf([planHash, input.through.map((t) => [t.via, t.property])]),
+    ontologyVersion: program.manifest.version.id,
     periodResolution: hashOf(program.periods.map((p) => [p.node, p.property, p.from, p.to])),
     permissionFingerprint: program.access.fingerprint, epochs,
   };
@@ -1985,6 +1989,13 @@ export async function runPlan(deps: ExecutorDeps, call: PlanCall & { signal: Abo
       // D388: a property that points at another object is shown by that object's title, read as the asker.
       if (input.names !== false) {
         await nameReferences(program.manifest, program.nodes.map((n) => n.access.type.id), built.header, built.items, async ({ plan, parameters, references }) => {
+          const out = await runPlan(deps, call, { plan, parameters: parameters as PlanParameters, trigger: input.trigger, useCache: true, names: false, references });
+          return out.outcome === 'answer' ? out.result : undefined;
+        });
+      }
+      // ENG-567: a table's linked columns, read through the columns that point at other objects, as the asker.
+      if (input.through !== undefined && input.through.length > 0) {
+        await linkedFields(program.manifest, program.nodes.map((n) => n.access.type.id), built.header, built.items, input.through, async ({ plan, parameters, references }) => {
           const out = await runPlan(deps, call, { plan, parameters: parameters as PlanParameters, trigger: input.trigger, useCache: true, names: false, references });
           return out.outcome === 'answer' ? out.result : undefined;
         });

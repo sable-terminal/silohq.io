@@ -120,6 +120,28 @@ describe('an app in names, found again', () => {
     assert.deepEqual(definition.pages[0]!.widgets.map((w) => w.id), ['t']);
   });
 
+  test('ENG-567: a table\'s linked columns by name, through a column that names another record; one through a column that names none is said', () => {
+    const UNIT_CODE = u(16);
+    const withUnit: Lookup = { ...lookup, types: lookup.types.map((t) => (t.id === VEHICLE
+      ? { ...t, properties: [...t.properties, { ...prop(UNIT_CODE, 'unit_code', 'Unit code', 'string'), pointsAt: UNIT }] } : t)) };
+    const named = namedApp.parse({
+      variables: [{ name: 'vehicles', kind: 'objectSet', objectType: 'vehicle' }],
+      pages: [{ id: 'p', title: 'P', widgets: [
+        { id: 't', kind: 'objectTable', grid: [1, 1, 12, 4], source: 'vehicles', columns: ['registration', 'unit_code'],
+          linked: [{ through: 'unit_code', field: 'name' }, { through: 'registration', field: 'name' }] },
+      ] }],
+      events: [],
+    });
+    const { definition, problems } = resolveNamed(named, withUnit, 7);
+    assert.deepEqual(problems, ['widget t.linked.1: registration does not name another record, so nothing is read through it']);
+    const table = definition.pages[0]!.widgets[0] as { linkedColumns?: { via: string; property: string }[] };
+    assert.deepEqual(table.linkedColumns, [{ via: UNIT_CODE, property: UNIT_NAME }]);
+    // Named again for the AI to change: as it was.
+    const again = nameDefinition(definition, withUnit).named.pages[0]!.widgets[0] as { linked?: { through: string; field: string }[] };
+    assert.deepEqual(again.linked, [{ through: 'unit_code', field: 'name' }]);
+    assert.match(JSON.stringify(vocabularyFor(withUnit)), /names a unit, whose other properties a table can show as linked columns/);
+  });
+
   test('a draft named for the AI to change keeps what its asker may not see, and comes back as it was', () => {
     const { definition } = resolveNamed(answer, lookup, 7);
     // A co-editor's column this person may not see.

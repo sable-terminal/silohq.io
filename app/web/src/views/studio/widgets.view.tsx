@@ -48,11 +48,19 @@ const columnOf = (rows: Extract<Rows, { state: 'answer' }>, identityId: string) 
 
 export function ObjectTable({ w }: { w: Of<'objectTable'> }) {
   const r = useRuntime();
-  const rows = useRows(w.source, w.columns, r.refreshOf(w.id));
+  const linkedColumns = w.linkedColumns ?? [];
+  const rows = useRows(w.source, w.columns, r.refreshOf(w.id), false, linkedColumns);
   const { lookup } = useVocabulary();
   if (rows.state !== 'answer') return <Unanswered rows={rows} />;
   const into = w.emits?.selectionChanged;
   const picked = new Set(into === undefined ? [] : r.selections[into] ?? []);
+  // ENG-567: a linked column's value, by the key its row holds in the column it is read through.
+  const linkedOf = (via: string, property: string) => rows.columns.find((c) => c.property === via)?.linked?.find((l) => l.property === property);
+  const linkedValue = (o: ResultObject, via: string, property: string): string => {
+    const key = valueOf(o, via);
+    const found = key === null || key === undefined ? undefined : linkedOf(via, property)?.values[String(key)];
+    return found ?? '—';
+  };
   // B4: the order it opens in, and each row's colour from the first rule it meets (said on the row, never colour alone).
   const valueOf = (o: ResultObject, property: string) => { const api = apiOf(rows, property); return api === undefined ? null : o.values[api]; };
   const ordered = w.sort === undefined ? rows.objects : sortRows(rows.objects, (o) => valueOf(o, w.sort!.property), w.sort.direction);
@@ -63,6 +71,8 @@ export function ObjectTable({ w }: { w: Of<'objectTable'> }) {
         <caption className={styles.muted}>{plural(rows.total, 'object')}{rows.reduced ? '; some values are not visible to you' : ''}{partial ? `; the first ${rows.objects.length} sorted` : ''}</caption>
         <thead><tr>{w.columns.map((c) => (
           <th key={c} scope="col" aria-sort={w.sort?.property === c ? (w.sort.direction === 'asc' ? 'ascending' : 'descending') : undefined}>{lookup?.propertyName(c) ?? rows.columns.find((x) => x.property === c)?.displayName ?? 'Withheld'}</th>
+        ))}{linkedColumns.map((l) => (
+          <th key={`${l.via}:${l.property}`} scope="col">{`${lookup?.propertyName(l.via) ?? rows.columns.find((x) => x.property === l.via)?.displayName ?? 'Withheld'} › ${linkedOf(l.via, l.property)?.displayName ?? lookup?.propertyName(l.property) ?? 'Withheld'}`}</th>
         ))}</tr></thead>
         <tbody>{ordered.map((o) => {
           const rule = rowRule(w.rowRules, (p) => valueOf(o, p));
@@ -74,6 +84,7 @@ export function ObjectTable({ w }: { w: Of<'objectTable'> }) {
                 ? <button type="button" className={styles.rowButton} onClick={() => r.emit(w, 'selectionChanged', [o.id])}><Value o={o} apiName={apiOf(rows, c)} column={columnOf(rows, c)} /></button>
                 : <Value o={o} apiName={apiOf(rows, c)} column={columnOf(rows, c)} />}{i === 0 && rule?.label !== undefined ? <span className={styles.ruleLabel}>{rule.label}</span> : null}</td>
             ))}
+            {linkedColumns.map((l) => <td key={`${l.via}:${l.property}`}>{linkedValue(o, l.via, l.property)}</td>)}
           </tr>
           );
         })}</tbody>

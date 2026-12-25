@@ -590,6 +590,11 @@ export const getVocabulary = defineContract({
         yours: z.literal(true).optional(),
         /** Stage 3: one of the reader's own sets, as a yes-or-no property of its type (in it or not), by the set's id. */
         inSet: z.uuid().optional(),
+        /**
+         * ENG-567: the type whose objects its values name (an order's supplier: a link's key), where the reader may see that
+         * type: a table may show other fields of the object each row points at.
+         */
+        pointsAt: z.uuid().optional(),
       })),
       defaultTimeField: z.uuid().nullable(),
       /** The connections it reads from (its contributing objects'), by id: which connected systems a question can reach. */

@@ -59,6 +59,16 @@ It never guesses how a system writes a value. A property's words are used only w
 
 ## Known gaps
 
-- A table shows a record's own fields. A linked record's key shows as that record's name where Silo knows the link
-  (D388), but other fields of a linked record need the executor to read through the link for each row.
+- ~~A table shows a record's own fields only.~~ **Closed 25 December 2026 (ENG-567):** a table may add up to ten
+  linked columns, each reading a field of the record one of its own columns names (an order's supplier's region),
+  shown after its own columns as "Supplier › Region".
+  - The executor reads them as D388 names: each column's distinct values (at most 500) looked up in the type it names,
+    by its key property or by the records' identifiers, as the viewer. A value they may not see is left out.
+  - The app's run reads only the linked columns its own tables declare. A linked column goes with its column when that
+    column is withheld from the viewer, and a run asking for linked columns is cached apart from one that does not.
+  - The vocabulary says which properties name another type's records (`pointsAt`). The editor's side panel offers
+    "Fields of linked records" through those columns. The AI builder is told which columns name another record, and
+    writes `linked: [{ through, field }]`, as it writes everything else, by name.
+  - The validator refuses a linked column read through a column the table does not show, through one that names no
+    record, or to a field the named type does not have.
 - A layout (object view) and a branch's draft are changed by hand only.

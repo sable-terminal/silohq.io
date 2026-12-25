@@ -116,3 +116,66 @@ export async function nameReferences(manifest: Manifest & { version: { id: strin
     if (named !== undefined) column.references = { objectTypeId: named.objectTypeId, titles: named.titles, objects: named.ids };
   }
 }
+
+/** A value as text, for a linked column: what the reader may see of it, or undefined. */
+function textOf(o: ResultObject, apiName: string): string | undefined {
+  if (o.masked.includes(apiName) || o.redacted.includes(apiName)) return undefined;
+  if (o.disputed.includes(apiName)) {
+    const held = [...new Set((o.held?.[apiName] ?? []).map((h) => h.value).filter((v) => v !== null && v !== undefined).map(String))];
+    return held.length === 0 ? undefined : held.join(' / ');
+  }
+  const value = o.values[apiName];
+  if (value === null || value === undefined) return undefined;
+  return typeof value === 'object' ? JSON.stringify(value) : String(value);
+}
+
+/**
+ * ENG-567: other fields of the objects a column's values point at (a table's linked columns), as D388 names them: the
+ * column's distinct values (at most MAX_NAMED) looked up by key in the type the column points at, read as the asker, and
+ * each field's value kept beside the column by key. A column that points at nothing, or a field not on the type it points
+ * at, is left; a value the asker may not see is not given.
+ */
+export async function linkedFields(manifest: Manifest & { version: { id: string } }, nodeTypes: readonly (string | undefined)[],
+  header: Pick<QueryResult, 'columns'>, items: readonly (ResultObject | ResultGroup)[], through: readonly { via: string; property: string }[],
+  read: ReadTitles): Promise<void> {
+  for (const column of header.columns) {
+    const wanted = through.filter((t) => t.via === column.property);
+    if (wanted.length === 0 || column.effect !== 'allow') continue;
+    const typeId = nodeTypes[column.node];
+    const type = manifest.objectTypes.find((t) => t.id === typeId);
+    const via = type?.properties.find((p) => p.identityId === column.property);
+    if (type === undefined || via === undefined) continue;
+    const target = referenceOf(manifest, type.id, via);
+    if (target === undefined || (target.key === undefined && target.identifier === undefined)) continue;
+    const fields = wanted.map((w) => target.type.properties.find((p) => p.identityId === w.property && p.status !== 'retired'))
+      .filter((p): p is PropertyView => p !== undefined);
+    if (fields.length === 0) continue;
+    const values = [...new Set(items.map((item) => ('key' in item ? item.key : item.values)[column.apiName])
+      .filter((v): v is string | number => typeof v === 'string' || typeof v === 'number'))].slice(0, MAX_NAMED);
+    if (values.length === 0) continue;
+    const key = target.key;
+    // By the key property where there is one; else the type's objects, matched by their records' identifiers, as D388 does.
+    const plan = queryPlan.parse({
+      schemaVersion: PLAN_SCHEMA_VERSION, ontologyVersionId: manifest.version.id,
+      nodes: [{ objectTypeId: target.type.id, filters: key === undefined ? [] : [{ property: key.identityId, op: 'in', value: { param: 'p1' } }] }],
+      select: [...(key === undefined ? [] : [{ node: 0, property: key.identityId }]), ...fields.map((f) => ({ node: 0, property: f.identityId }))],
+      limit: key === undefined ? MAX_SCANNED : MAX_NAMED,
+    });
+    const found = await read({ plan, parameters: key === undefined ? {} : { p1: values }, references: key === undefined }).catch(() => undefined);
+    if (found === undefined || (key === undefined && found.population > MAX_SCANNED)) continue;
+    const wantedKeys = new Set(values.map(String));
+    const keysOf = (o: ResultObject): string[] => (key !== undefined
+      ? [o.values[key.apiName]].filter((v): v is string | number => typeof v === 'string' || typeof v === 'number').map(String)
+      : (o.records ?? []).filter((r) => r.connectionId === target.identifier!.connectionId && r.sourceObject === target.identifier!.sourceObject && wantedKeys.has(r.reference))
+        .map((r) => r.reference));
+    column.linked = fields.map((f) => {
+      const byKey: Record<string, string> = {};
+      for (const o of found.page.objects) {
+        const text = textOf(o, f.apiName);
+        if (text !== undefined) for (const k of keysOf(o)) byKey[k] = text;
+      }
+      return { property: f.identityId, apiName: f.apiName, displayName: f.displayName, values: byKey };
+    });
+  }
+}
+

@@ -285,6 +285,8 @@ export const runAppVariable = defineContract({
     version: z.int().min(1).optional(),
     /** Property identities to show besides the title. */
     select: z.array(z.uuid()).max(50).default([]),
+    /** ENG-567: a table's linked columns, as the app declares them for this variable's tables. */
+    through: z.array(z.strictObject({ via: z.uuid(), property: z.uuid() })).max(10).default([]),
     /** The app's parameter variables, by name: a value, or null when unset. */
     parameters: parameterValues,
   }),

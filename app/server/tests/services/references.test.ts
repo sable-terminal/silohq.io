@@ -4,9 +4,9 @@
 
 import assert from 'node:assert/strict';
 import { after, before, describe, test } from 'node:test';
-import { compilePlan } from '../../src/contracts/compile/compile.contract.ts';
+import { compilePlan, getVocabulary } from '../../src/contracts/compile/compile.contract.ts';
 import { readObjectView } from '../../src/contracts/executor/objectView.contract.ts';
-import type { QueryResult } from '../../src/contracts/executor/result.contract.ts';
+import { runObjectSet, type QueryResult } from '../../src/contracts/executor/result.contract.ts';
 import type { QueryPlanInput } from '../../src/contracts/planner/plan.contract.ts';
 import { service as compileService } from '../../src/routes/compile/index.route.ts';
 import { startRecognitionCell, type RecognitionCell } from './recognition.helper.ts';
@@ -61,5 +61,35 @@ describe('answers name what they point at (D388)', () => {
     assert.equal(out.outcome, 'object', JSON.stringify(out).slice(0, 300));
     const supplier = out.outcome === 'object' ? out.view.properties.find((p) => p.apiName === 'supplier_id') : undefined;
     assert.deepEqual(supplier?.reference, { objectTypeId: r.type('supplier').id, objectId: named.objects!['s01'], title: 'Acme Ltd / Acme Ltd (erp)' });
+  });
+
+  test('a table\'s linked columns (ENG-567): each order\'s supplier\'s region, read through its supplier column as the asker', async () => {
+    const out = await r.gateway.call(runObjectSet, {
+      body: {
+        definition: { kind: 'filter', base: { objectTypeId: r.type('order').id }, predicate: { cel: 'true', properties: [] } },
+        select: [r.prop('order', 'supplier_id')], through: [{ via: r.prop('order', 'supplier_id'), property: r.prop('supplier', 'region') }],
+        trigger: 'app_widget', useCache: true,
+      },
+    }, r.cell.as(r.root));
+    assert.equal(out.outcome, 'answer', JSON.stringify(out).slice(0, 400));
+    const result = (out as unknown as { result: QueryResult }).result;
+    const column = result.columns.find((c) => c.apiName === 'supplier_id')!;
+    const region = column.linked?.find((l) => l.property === r.prop('supplier', 'region'));
+    assert.ok(region !== undefined, JSON.stringify(column).slice(0, 400));
+    assert.equal(region.values['s01'], 'north');
+    assert.equal(region.values['s02'], 'south');
+    // Asked for without the linked column, the same set is not answered from the cache with it, nor the other way round.
+    const plain = await r.gateway.call(runObjectSet, {
+      body: { definition: { kind: 'filter', base: { objectTypeId: r.type('order').id }, predicate: { cel: 'true', properties: [] } }, select: [r.prop('order', 'supplier_id')], trigger: 'app_widget', useCache: true },
+    }, r.cell.as(r.root));
+    const plainColumn = (plain as unknown as { result: QueryResult }).result.columns.find((c) => c.apiName === 'supplier_id')!;
+    assert.equal(plainColumn.linked, undefined);
+  });
+
+  test('the vocabulary says which properties name another type\'s records (ENG-567)', async () => {
+    const v = await r.gateway.call(getVocabulary, { query: {} }, r.cell.as(r.root));
+    const order = v.objectTypes.find((t) => t.id === r.type('order').id)!;
+    assert.equal(order.properties.find((p) => p.identityId === r.prop('order', 'supplier_id'))?.pointsAt, r.type('supplier').id);
+    assert.equal(order.properties.find((p) => p.apiName === 'id')?.pointsAt, undefined, 'its own key names itself, not another');
   });
 });
