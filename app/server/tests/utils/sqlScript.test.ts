@@ -3,7 +3,7 @@
 import assert from 'node:assert/strict';
 import { describe, test } from 'node:test';
 import { bindPersonBounds, createPersonBounds } from '../../src/services/warehouse-schema/generator/doris.generator.ts';
-import { CLUSTER_VIEW, forBounds, INLINE_STORAGE, makesView, OUTSIDE_REACH, PERSON_BOUNDS_PATTERN, readScript, SESSION_HINT, statementKind } from '../../src/utils/sqlScript.util.ts';
+import { CLUSTER_VIEW, forBounds, INLINE_STORAGE, makesView, OUTSIDE_REACH, PERSON_BOUNDS_PATTERN, readScript, SESSION_HINT, statementKind, bindPlaceholders, placeholderOffsets } from '../../src/utils/sqlScript.util.ts';
 
 describe('where a person\'s statements end (ENG-687)', () => {
   test('a semicolon ends a statement; a trailing one, whitespace and comments alone are left out', () => {
@@ -123,6 +123,28 @@ describe('the kinds of statement Silo runs for a person (ENG-696)', () => {
       'select * from s3 /* note */ ("uri" = "s3://b/x")', 'select * from `s3`("uri" = "s3://b/x")', 'select * from s3-- note\n("uri" = "s3://b/x")',
       'select * from t into/**/outfile "s3://b/x"', 'select * from `http`("uri" = "http://10.0.0.1/")', 'select * from S3\n(\n"uri" = "x")',
     ]) assert.equal(caught(text), true, text);
+  });
+});
+
+describe('a tool\'s prepared statement (ENG-716)', () => {
+  test('placeholders are the ? outside quoted text, quoted names and comments, as the engine reads them', () => {
+    const text = "select ?, 'a?b', \"c?\", `d?`, 'it''s ?', 'x\\'?' -- note ?\n# also ?\n, /* and ? */ ? from t where a = ?";
+    assert.equal(placeholderOffsets(text).length, 3);
+    assert.equal(placeholderOffsets('select 1--?').length, 1, '-- without a space after is not a comment in MySQL');
+    assert.equal(placeholderOffsets('select ? where ? > ?').length, 3);
+  });
+
+  test('each value is written as the engine reads one, so no value can end its quotes or add a clause', () => {
+    assert.equal(bindPlaceholders('select ? as a, ? as b, ? as c, ? as d, ? as e', [1, -2.5, 9007199254740993n, true, null]),
+      'select 1 as a, -2.5 as b, 9007199254740993 as c, TRUE as d, NULL as e');
+    assert.equal(bindPlaceholders("select ? where name = 'it?'", ["x' or '1'='1"]), "select 'x'' or ''1''=''1' where name = 'it?'");
+    assert.equal(bindPlaceholders('select ?', ['back\\slash \\\' quote']), "select 'back\\\\slash \\\\'' quote'");
+    assert.equal(bindPlaceholders('select ?', [Buffer.from([0, 255])]), "select X'00ff'");
+    assert.equal(bindPlaceholders('select ?', ['nul\u0000here']), `select X'${Buffer.from('nul\u0000here').toString('hex')}'`);
+    assert.equal(bindPlaceholders('select ?', [{ decimal: '-12.50' }]), 'select -12.50');
+    assert.throws(() => bindPlaceholders('select ?', [{ decimal: '1; drop table t' }]), /decimal/);
+    assert.throws(() => bindPlaceholders('select ?', [Number.NaN]), /finite/);
+    assert.throws(() => bindPlaceholders('select ?, ?', [1]), /2 placeholders and 1 values/);
   });
 });
 

@@ -232,3 +232,4 @@ export function render(fragment: SqlFragment, dialect: Dialect): RenderedSql {
   }).join('');
   return { text: walk(fragment), values };
 }
+

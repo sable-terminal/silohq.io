@@ -1349,7 +1349,19 @@ too.
   dedicated cloud, the private link on VPC-to-VPC, and the install's own network on site. No cell is yet deployed from
   this repository; what each deployment needs is in docs/siloDeployments.doc.md (ENG-702), and whether VPC-to-VPC
   carries tools into the cell is decision D-25.
-- **Not yet:** server-side prepared statements (COM_STMT_PREPARE); results larger than 100,000 rows (an export
+- **Server-side prepared statements (25 December 2026, ENG-716).** A tool that prepares (JDBC with useServerPrepStmts,
+  BI connectors, mysql2's execute) works through the proxy. COM_STMT_PREPARE counts the statement's placeholders (each ?
+  outside quoted text, quoted names and comments) and keeps it, at most 256 to a connection. COM_STMT_EXECUTE reads the
+  values bound in their binary types, long data included, and the statement runs through the same path as any other:
+  one statement, the allowed kinds, the compute allowance, the person's views brought up to date, point-in-time checks
+  and metering. The values are bound only as it runs (`utils/sqlScript.util.ts`, `bindPlaceholders`: each written as the
+  engine reads one, so none can end its quotes or add a clause), and the history keeps the statement as written,
+  placeholders and all, never the values. Rows come back in the binary protocol: integers, floating point, dates and
+  date-times in their types, decimals and everything else as text. COM_STMT_RESET and COM_STMT_CLOSE as MySQL has them.
+  Tested with mysql2's execute and with MySQL's own JDBC driver preparing on the server (`tests/infra/mysqlServer.test.ts`),
+  and the binding rules on their own (`sqlScript.test.ts`). The same through the real engine is written in
+  `dataSiloTools.test.ts`; it waits for the local engine to be reset, as its metadata service lost its registration.
+- **Not yet:** results larger than 100,000 rows (an export
   instead); the engine's own port (2B, once network limits are built and tested).
 - **Tests:**
   - on the engine (`dataSiloTools.test.ts`, 4 of 4, with mysql2 as the tool):
@@ -1853,7 +1865,7 @@ ENG-688 to ENG-694), parts of rows 4, 6, 15, 18 and 22 through the SQL page (ENG
 | 20 | Data sharing | None | Sharing between organisations (grants on views; Iceberg read access), decision D-18 | tested 22 Dec (ENG-691, D-18): a database per share of views over the sharer's tables and chosen columns, both sides approving by a one-time code, read only, copies allowed, ended at once from either side, audited on both; same cell only |
 | 21 | Replication and failover | Cross-cluster replication | Recovery design and exercises | no |
 | 22 | Query history and profile | `__internal_schema.audit_log`; query profile | Shown in Silo, alongside Silo's own audit | tested 21 Dec (ENG-687): each person's own statements and results in Silo, an audit event per statement; the engine's query profile is not shown yet |
-| 23 | Drivers, SQL API | MySQL protocol (JDBC, ODBC, any MySQL driver), Arrow Flight SQL, HTTP | Direct access only under Silo's policy (WH-06), decision D-19 | tested 23 Dec (ENG-693, D-19 2A; `dataSiloTools.test.ts` with mysql2 as the tool): any MySQL driver through Silo's proxy, TLS required, each person's own sign-in, the page's checks on every statement; not yet server-side prepared statements, Arrow Flight or HTTP; the engine's own port stays closed (2B) |
+| 23 | Drivers, SQL API | MySQL protocol (JDBC, ODBC, any MySQL driver), Arrow Flight SQL, HTTP | Direct access only under Silo's policy (WH-06), decision D-19 | tested 23 Dec (ENG-693, D-19 2A; `dataSiloTools.test.ts` with mysql2 as the tool): any MySQL driver through Silo's proxy, TLS required, each person's own sign-in, the page's checks on every statement; server-side prepared statements since 25 Dec (ENG-716; mysql2 and JDBC); not yet Arrow Flight or HTTP; the engine's own port stays closed (2B) |
 | 24 | Search optimisation, clustering | Inverted, bloom filter and n-gram indexes; partitions, buckets, cluster keys | Made on the SQL page | tested 22 Dec (ENG-694): full-text index with MATCH_ANY; bloom and n-gram probed |
 | 25 | Geospatial | ST_ functions (a smaller set) | Gaps listed | tested 22 Dec (ENG-694): distance, WKT, contains, intersects, area; no ST_BUFFER or ST_ASGEOJSON |
 | 26 | Unstructured data | Files through EMBED; Lance catalog | Silo's files service | no |

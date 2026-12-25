@@ -33,7 +33,7 @@ import {
 } from '../../repos/siloes/index.repo.ts';
 import { AppError, isAppError } from '../../utils/errors.util.ts';
 import { uuidv7 } from '../../utils/id.util.ts';
-import { CLUSTER_VIEW, firstWord, forBounds, INLINE_STORAGE, makesFunction, makesView, OUTSIDE_REACH, readScript, SESSION_HINT, statementKind } from '../../utils/sqlScript.util.ts';
+import { bindPlaceholders, CLUSTER_VIEW, firstWord, forBounds, INLINE_STORAGE, makesFunction, makesView, OUTSIDE_REACH, readScript, SESSION_HINT, statementKind, type BoundValue } from '../../utils/sqlScript.util.ts';
 import { cancelMyJob, enqueueJob, type JobHandler, type JobRun } from '../jobs/jobs.service.ts';
 import { placeOf } from '../warehouse-schema/store.service.ts';
 import {
@@ -666,6 +666,11 @@ export interface StatementHow {
   defaultDatabase?: string | undefined;
   /** More rows than are read is a failure, not a shortened result (a tool cannot be told its result was cut). */
   refuseTruncated?: boolean;
+  /**
+   * A tool's prepared statement (ENG-716): the values bound to its placeholders, in order. The statement is kept as the
+   * person wrote it, placeholders and all, and the values are never kept; they are bound (utils/sqlScript) as it runs.
+   */
+  values?: readonly BoundValue[] | undefined;
 }
 
 export type StatementEnd = Finish;
@@ -706,6 +711,15 @@ export async function executeStatement(deps: AccessDeps, ctx: Pick<HandlerContex
   } catch {
     return fail('data_silo.one_statement', 'Only one statement, without session hints, is sent to the Data Silo.');
   }
+  // ENG-716: a prepared statement's values, bound now and sent with it; the text checked above is the person's own.
+  let text = statement.sqlText;
+  if (how.values !== undefined) {
+    try {
+      text = bindPlaceholders(statement.sqlText, how.values);
+    } catch (error) {
+      return fail('data_silo.sql.syntax', error instanceof TypeError ? `${error.message[0]!.toUpperCase()}${error.message.slice(1)}.` : 'The values bound could not be written.');
+    }
+  }
 
   const membershipId = statement.membershipId;
   const user = await ensurePersonUser(deps, ctx, project!, membershipId);
@@ -724,7 +738,7 @@ export async function executeStatement(deps: AccessDeps, ctx: Pick<HandlerContex
     const plan = await dataSiloOf(deps).runAuthored({
       user, password: dataSiloOf(deps).passwordOf(user), ...(named === undefined ? {} : { database: named }),
       session: sessionLimits({ rows: 10_000, timeoutSeconds: 60 }), connectionId: connectionIdStatement(),
-      text: `explain analyzed plan ${statement.sqlText}`, maxRows: 10_000, maxBytes: 4 * 1024 * 1024,
+      text: `explain analyzed plan ${text}`, maxRows: 10_000, maxBytes: 4 * 1024 * 1024,
     });
     const planText = plan.ok ? plan.rows.flat().filter((v): v is string => v !== null).join('\n') : '';
     if (/\bLogicalOlapScan\b/.test(planText) && !/qualified=ice_/.test(planText)) {
@@ -752,7 +766,7 @@ export async function executeStatement(deps: AccessDeps, ctx: Pick<HandlerContex
       user, password: engine.passwordOf(user), ...(named === undefined ? {} : { database: named }),
       session: sessionLimits({ rows: maxRows + 1, timeoutSeconds: deps.config.dataSiloStatementTimeoutSeconds }),
       connectionId: connectionIdStatement(),
-      text: statement.sqlText, maxRows, maxBytes: how.maxBytes ?? RESULT_BYTES,
+      text, maxRows, maxBytes: how.maxBytes ?? RESULT_BYTES,
       async onConnection(id) {
         connectionId = id;
         await inTransaction(pool, ctx.request, (db) => dataSiloStatementRepo.update(db, statementId, { engineConnectionId: String(id) }));

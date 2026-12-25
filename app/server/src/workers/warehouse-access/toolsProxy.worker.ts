@@ -39,7 +39,7 @@ export interface ToolsProxyOptions {
 export const PROXY_SERVER_VERSION = '8.0.33-Silo Data Silo';
 
 /** A certificate for this machine alone, for a Silo without the cell's (never production). */
-async function certificateForThisMachine(): Promise<{ cert: string; key: string }> {
+export async function certificateForThisMachine(): Promise<{ cert: string; key: string }> {
   const algorithm = { name: 'ECDSA', namedCurve: 'P-256', hash: 'SHA-256' } as const;
   const keys = await webcrypto.subtle.generateKey(algorithm, true, ['sign', 'verify']) as webcrypto.CryptoKeyPair;
   const serial = randomBytes(16);
@@ -112,6 +112,8 @@ export function toolsProxyWorker(deps: AccessDeps, options: ToolsProxyOptions): 
           },
           useDatabase: (session, database) => useToolDatabase(deps, session, database, uuidv7()),
           statement: (session, sql, statementSignal) => runToolStatement(deps, session, sql, statementSignal, uuidv7()),
+          // ENG-716: a tool's prepared statement, run the same way with its values bound.
+          execute: (session, sql, values, statementSignal) => runToolStatement(deps, session, sql, statementSignal, uuidv7(), values),
           closed(session) {
             const held = (perPerson.get(session.membershipId) ?? 1) - 1;
             if (held <= 0) perPerson.delete(session.membershipId);

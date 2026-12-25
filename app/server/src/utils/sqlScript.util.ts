@@ -156,3 +156,74 @@ export const forBounds = (statement: string): string => readScript(statement).un
 export const makesFunction = (statement: string): boolean =>
   /^\s*(create|drop)\s+(or\s+replace\s+)?(global\s+)?(alias\s+)?(tables\s+)?(aggregate\s+)?function\b/i.test(forBounds(statement));
 
+// ----------------------------------------------------------------------------- a tool's prepared statement (ENG-716)
+// A person's own statement with values bound: authored SQL, so here beside the rest of what reads a person's SQL, not in
+// the SQL builder, which only Silo's protocol engines and warehouse generator use.
+
+/** A value a tool bound to a prepared statement's placeholder, as the MySQL protocol carried it. */
+export type BoundValue = null | string | number | bigint | boolean | Buffer | { readonly decimal: string };
+
+/**
+ * Where a person's own statement holds its placeholders: each ? outside quoted text, quoted names and comments, as the
+ * engine (MySQL's grammar) reads them. Their offsets, in order.
+ */
+export function placeholderOffsets(text: string): number[] {
+  const at: number[] = [];
+  for (let i = 0; i < text.length; i++) {
+    const c = text[i]!;
+    if (c === "'" || c === '"' || c === '`') {
+      // Quoted: a backslash escapes in '...' and "..." (MySQL's rule), and a doubled quote stands for one.
+      for (i++; i < text.length; i++) {
+        if (text[i] === '\\' && c !== '`') { i++; continue; }
+        if (text[i] === c) {
+          if (text[i + 1] === c) { i++; continue; }
+          break;
+        }
+      }
+    } else if (c === '#' || (c === '-' && text[i + 1] === '-' && (i + 2 >= text.length || /\s/.test(text[i + 2]!)))) {
+      const end = text.indexOf('\n', i);
+      i = end === -1 ? text.length : end;
+    } else if (c === '/' && text[i + 1] === '*') {
+      const end = text.indexOf('*/', i + 2);
+      i = end === -1 ? text.length : end + 1;
+    } else if (c === '?') {
+      at.push(i);
+    }
+  }
+  return at;
+}
+
+/** A bound value as the engine reads it in a statement: by MySQL's rules, so no value can end its quotes or add a clause. */
+function boundLiteral(value: BoundValue): string {
+  if (value === null) return 'NULL';
+  if (typeof value === 'boolean') return value ? 'TRUE' : 'FALSE';
+  if (typeof value === 'bigint') return value.toString();
+  if (typeof value === 'number') {
+    if (!Number.isFinite(value)) throw new TypeError('a bound number must be finite');
+    return String(value);
+  }
+  if (Buffer.isBuffer(value)) return value.length === 0 ? "''" : `X'${value.toString('hex')}'`;
+  if (typeof value === 'object') {
+    if (!/^-?\d{1,65}(\.\d{1,30})?$/.test(value.decimal)) throw new TypeError('a bound decimal is digits with at most one point');
+    return value.decimal;
+  }
+  if (value.includes('\u0000')) return `X'${Buffer.from(value, 'utf8').toString('hex')}'`;
+  return `'${value.replaceAll('\\', '\\\\').replaceAll("'", "''")}'`;
+}
+
+/**
+ * A person's prepared statement with its values bound, for the Data Silo's engine (MySQL's grammar): each placeholder
+ * replaced by its value written as the engine reads one. The statement around them is the person's own, as they wrote it;
+ * only Silo writes the values. Refused unless there is exactly one value for each placeholder.
+ */
+export function bindPlaceholders(text: string, values: readonly BoundValue[]): string {
+  const offsets = placeholderOffsets(text);
+  if (offsets.length !== values.length) throw new TypeError(`the statement has ${offsets.length} placeholders and ${values.length} values were bound`);
+  let out = '';
+  let from = 0;
+  offsets.forEach((at, i) => {
+    out += text.slice(from, at) + boundLiteral(values[i]!);
+    from = at + 1;
+  });
+  return out + text.slice(from);
+}

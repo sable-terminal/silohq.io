@@ -65,3 +65,4 @@ describe('sql builder', () => {
     assert.throws(() => sql`${undefined}`, TypeError);
   });
 });
+

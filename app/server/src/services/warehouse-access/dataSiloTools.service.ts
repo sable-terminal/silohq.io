@@ -18,6 +18,7 @@
 import type { DataSiloToolCredentialView } from '../../contracts/warehouse/dataSilo.contract.ts';
 import type { HandlerContext } from '../../infra/http.infra.ts';
 import { mysqlError, type MysqlReply } from '../../infra/mysqlServer.infra.ts';
+import type { BoundValue } from '../../utils/sqlScript.util.ts';
 import { inTransaction, type Queryable, type RequestContext } from '../../infra/postgres.infra.ts';
 import type { DataSiloToolCredential } from '../../models/siloes/index.model.ts';
 import { membershipRepo, organisationRepo } from '../../repos/iam/index.repo.ts';
@@ -275,7 +276,8 @@ function refusalOf(error: AppError): MysqlReply {
 const sentence = (s: string): string => `${s.charAt(0).toUpperCase()}${s.slice(1)}${/[.!?]$/.test(s) ? '' : '.'}`;
 
 /** One statement from a tool, run as its person, recorded with theirs; the tool's reply. */
-export async function runToolStatement(deps: ToolsDeps, s: ToolSession, sql: string, signal: AbortSignal, correlationId: string): Promise<MysqlReply> {
+export async function runToolStatement(deps: ToolsDeps, s: ToolSession, sql: string, signal: AbortSignal, correlationId: string,
+  values?: readonly BoundValue[]): Promise<MysqlReply> {
   try {
     mustBeOneStatement(sql);
   } catch (error) {
@@ -304,7 +306,7 @@ export async function runToolStatement(deps: ToolsDeps, s: ToolSession, sql: str
     return mysqlError(error.code === 'data_silo.compute_used' ? 'failed' : 'notAllowed', sentence(error.message));
   }
   const { end, outcome } = await executeStatement(deps, ctx, statementId, { signal, stage: async () => undefined }, {
-    keepResult: false, maxRows: TOOL_ROWS, maxBytes: TOOL_BYTES, refuseTruncated: true,
+    keepResult: false, maxRows: TOOL_ROWS, maxBytes: TOOL_BYTES, refuseTruncated: true, values,
     ...(s.databaseId === null && s.database !== null ? { defaultDatabase: s.database } : {}),
   });
   if (end === undefined) return mysqlError('failed', 'The statement had already ended.');

@@ -244,6 +244,28 @@ describe('people\'s own tools in the Data Silo, through Silo\'s proxy (ENG-693, 
     assert.equal(results, 0);
   });
 
+  test('a tool that prepares on the server (ENG-716): values bound through the same checks, kept out of the history', async () => {
+    const tool = await connect(made.username, made.password, { database: sales.engineName });
+    try {
+      const [rows] = await tool.execute('select id, region, amount from orders where region = ? and amount > ? order by id', ['South', 50]);
+      assert.deepEqual(rows, [{ id: 2, region: 'South', amount: '99.99' }]);
+      // A value is a value: quotes inside it never reach the statement as text.
+      const [none] = await tool.execute('select id from orders where region = ?', ["North' or '1'='1"]);
+      assert.deepEqual(none, []);
+      const [again] = await tool.execute('select id, region, amount from orders where region = ? and amount > ? order by id', ['North', 1]);
+      assert.deepEqual(again, [{ id: 1, region: 'North', amount: '12.50' }]);
+      // The same checks as any statement: a write the person may not make is refused.
+      const write = await refusal(tool.execute('insert into orders values (?, ?, ?)', [3, 'East', 1]));
+      assert.equal(write.errno, 1227, write.message);
+    } finally {
+      await tool.end();
+    }
+    const theirs = (await wb.gateway.call(listDataSiloStatements, { query: {} }, as(member))).statements.filter((s) => s.toolCredentialId === made.id);
+    const prepared = theirs.filter((s) => s.sql.includes('region = ?'));
+    assert.ok(prepared.length >= 3, JSON.stringify(theirs.map((s) => s.sql)));
+    assert.ok(prepared.every((s) => !s.sql.includes('South') && !s.sql.includes("or '1'")), 'the history keeps the statement as written, never the values');
+  });
+
   test('a revoked sign-in ends at the next statement, and cannot sign in again', async () => {
     const tool = await connect(made.username, made.password);
     try {
