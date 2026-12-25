@@ -17,7 +17,7 @@ import { getMutation, getReceipt, proposeMutation, type MutationView } from '../
 import { decideApproval } from '../../src/contracts/approvals/approval.contract.ts';
 import { grantAllowance } from '../../src/contracts/metering/allowance.contract.ts';
 import {
-  closeBranch, compareBranch, createBranch, getBranch, openBranch, promoteBranch, readBranchOverlay, resolveStagedConflicts, restageAction, stageAction,
+  closeBranch, compareBranch, compareResponses, createBranch, getBranch, openBranch, promoteBranch, readBranchOverlay, resolveStagedConflicts, restageAction, stageAction,
   type BranchView, type OpenedBranchView,
 } from '../../src/contracts/simulation/branch.contract.ts';
 import { confirmEdge, deriveEdges } from '../../src/contracts/simulation/graph.contract.ts';
@@ -44,6 +44,10 @@ import { createWorkspaceService } from '../../src/routes/workspace/index.route.t
 import { createPipeline, stagePipelinePlan } from '../../src/contracts/workspace/pipeline.contract.ts';
 import { saveObjectSet } from '../../src/contracts/ontology/objectSet.contract.ts';
 import { getManifest } from '../../src/contracts/ontology/manifest.contract.ts';
+import { measureMetrics } from '../../src/contracts/compile/compile.contract.ts';
+import { putMetric } from '../../src/contracts/ontology/element.contract.ts';
+import { approveProposal, mergeProposal, openBranch as openModelBranch, submitProposal } from '../../src/contracts/ontology/proposal.contract.ts';
+import { service as compileService } from '../../src/routes/compile/index.route.ts';
 
 let wb: WritebackCell;
 let gateway: ServiceClient;
@@ -106,6 +110,8 @@ before(async () => {
       const [actionsPort, approvalsPort] = [await freePort(), await freePort()];
       await cell.start(createActionsService(), 'actions', 'test_app', { HTTP_PORT: String(actionsPort), SERVICE_URL_APPROVALS: `http://127.0.0.1:${approvalsPort}` });
       await cell.start(approvalsService, 'approvals', 'test_app', { HTTP_PORT: String(approvalsPort) });
+      // Before simulation, which prices a response by the metrics compile works out (ENG-562).
+      await cell.start(compileService, 'compile', 'test_app');
       await cell.start(simulationService, 'simulation', 'test_app');
       await cell.start(createWorkspaceService({}), 'workspace', 'test_app');
       await cell.start(canvasLayoutService, 'canvas-layout', 'test_app', { REDIS_STATE_URL: `${LOCAL.redisUrl}/2` });
@@ -383,5 +389,80 @@ describe('a plan staged in a branch (D322)', () => {
     await assert.rejects(gateway.call(stagePipelinePlan, {
       params: { pipelineId: pipeline.id }, body: { branchId: branch.id, actionTypeId: lift, objectTypeId: wb.contactTypeId, objectColumn: 'contact', when: 'pick == 7' },
     }, keyed()), { code: 'workspace.plan_empty' });
+  });
+});
+
+describe('possible responses compared (ENG-562)', () => {
+  test('each response by what its latest opening reached and by what it does to the metrics it moves, worked out with its changes', async () => {
+    // Four metrics on contacts, merged into the model.
+    const model = await gateway.call(openModelBranch, { body: { name: 'contact metrics' } }, keyed());
+    const put = (apiName: string, body: object) => gateway.call(putMetric, { params: { branchId: model.id, apiName }, body: body as never }, keyed());
+    await put('total_score', { displayName: 'Total score', objectType: 'contact', measure: 'sum', property: 'score', unit: 'number', better: 'higher' });
+    await put('contact_count', { displayName: 'Contacts', objectType: 'contact', measure: 'count', unit: 'count', better: 'higher' });
+    await put('late_share', {
+      displayName: 'Due late', objectType: 'contact', measure: 'share', share: [{ property: 'due', op: 'gt', value: '2026-12-05' }], unit: 'percent', better: 'lower', target: 10,
+    });
+    await put('top_score', { displayName: 'Top score', objectType: 'contact', measure: 'max', property: 'score', unit: 'number', better: 'higher' });
+    const proposal = await gateway.call(submitProposal, { params: { branchId: model.id }, body: { title: 'Contact metrics' } }, keyed());
+    await gateway.call(approveProposal, { params: { proposalId: proposal.id }, body: { permission: 'ontology.confirm' } }, as());
+    await gateway.call(mergeProposal, { params: { proposalId: proposal.id } }, keyed());
+    const ids = Object.fromEntries((await gateway.call(getManifest, { query: {} }, as())).metrics.map((m) => [m.apiName, m.id]));
+
+    // Three responses to one scenario, on contacts no earlier test touched.
+    const raise = await branchFrom('Raise c4', 'Responses compared');
+    await stage(raise.id, types['set_score']!, { new_score: 95 }, ['c4']);
+    const remove = await gateway.call(createBranch, { body: { name: 'Remove c5', from: { kind: 'scenario', scenarioId: raise.scenarioId }, retentionDays: 0 } as never }, as());
+    await stage(remove.id, types['delete_contact']!, {}, ['c5']);
+    const slipLater = await gateway.call(createBranch, { body: { name: 'Slip c4', from: { kind: 'scenario', scenarioId: raise.scenarioId }, retentionDays: 0 } as never }, as());
+    await stage(slipLater.id, types['move_due']!, { new_due: '2026-12-20' }, ['c4']);
+    const openedSlip = await open(slipLater.id);
+
+    // What the metrics are now, and the contacts as the system holds them.
+    const { measured } = await wb.cell.client('gateway').call(measureMetrics, { body: { metricIds: Object.values(ids) } }, as());
+    const nowOf = (apiName: string) => measured.find((m) => m.apiName === apiName)!;
+    const contacts = [...wb.contacts.values()];
+    const scores = contacts.map((c) => c.properties.score);
+    const late = contacts.filter((c) => (c.properties.due ?? '') > '2026-12-05').length;
+    assert.equal(nowOf('total_score').value, scores.reduce((a, b) => a + b, 0));
+    assert.equal(nowOf('top_score').counted, contacts.length, 'how many values it measured comes with it');
+    assert.equal(nowOf('late_share').counted, contacts.length, 'a share comes with its whole');
+
+    const compared = await gateway.call(compareResponses, { params: { scenarioId: raise.scenarioId } }, as());
+    assert.deepEqual(compared.metrics.map((m) => m.displayName), ['Contacts', 'Due late', 'Top score', 'Total score'], 'in the model order');
+    assert.equal(compared.baseline, null, 'the scenario itself has not run');
+    const response = (name: string) => compared.responses.find((r) => r.name === name)!;
+    const price = (name: string, apiName: string) => response(name).prices.find((p) => p.metricId === ids[apiName])!;
+    const c4 = wb.contacts.get('c4')!.properties;
+    const c5 = wb.contacts.get('c5')!.properties;
+    const top = Math.max(...scores);
+
+    // Raising c4's score: the total by the difference, the count untouched, the top score where it now leads.
+    assert.deepEqual(price('Raise c4', 'total_score'), {
+      metricId: ids['total_score'], now: nowOf('total_score').value, withResponse: nowOf('total_score').value! + 95 - c4.score,
+      change: 95 - c4.score, verdict: 'better', records: 1, unpriced: null,
+    });
+    assert.equal(price('Raise c4', 'contact_count').verdict, 'unchanged');
+    assert.equal(price('Raise c4', 'top_score').withResponse, Math.max(top, 95));
+    // Removing c5: one contact fewer, its score out of the total; the share's whole shrinks.
+    assert.equal(price('Remove c5', 'contact_count').withResponse, contacts.length - 1);
+    assert.equal(price('Remove c5', 'contact_count').verdict, 'worse');
+    assert.equal(price('Remove c5', 'total_score').change, -c5.score);
+    assert.ok(Math.abs(price('Remove c5', 'late_share').withResponse! - ((late - ((c5.due ?? '') > '2026-12-05' ? 1 : 0)) / (contacts.length - 1)) * 100) < 1e-9);
+    if (c5.score === top && scores.filter((x) => x === top).length === 1) assert.match(price('Remove c5', 'top_score').unpriced!, /holds the highest value now/);
+    // Slipping c4 past the line: one more late, against a target where lower is better.
+    assert.ok(Math.abs(price('Slip c4', 'late_share').withResponse! - ((late + 1) / contacts.length) * 100) < 1e-9);
+    assert.equal(price('Slip c4', 'late_share').verdict, 'worse');
+
+    // Disruption: from each latest opening, as stored; a response not opened says so.
+    assert.equal(response('Raise c4').disruption, null);
+    const slipped = response('Slip c4').disruption!;
+    assert.equal(slipped.status, 'completed');
+    assert.deepEqual([slipped.runId, slipped.reached], [openedSlip.run.runId, openedSlip.run.reached.length], 'counted from its opening as stored');
+    assert.equal(slipped.graphChanged, false);
+    assert.equal(response('Slip c4').staged, 1);
+    assert.deepEqual((await audit('responses_compared')).map((e) => e.detail), [{ responses: 3, metrics: 4, priced: compared.responses.reduce((n, r) => n + r.prices.filter((p) => p.unpriced === null).length, 0),
+      not_priced: compared.responses.reduce((n, r) => n + r.prices.filter((p) => p.unpriced !== null).length, 0) }]);
+    // Another member's view of the scenario: not found, as its branches are.
+    await assert.rejects(gateway.call(compareResponses, { params: { scenarioId: raise.scenarioId } }, as(second)), { code: 'simulation.scenario_not_found' });
   });
 });

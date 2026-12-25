@@ -30,7 +30,7 @@ import { carriedFound, provenChains, provenRoutes, testPlanLinks, withFoundLinks
 import { charge, CHARGE_REFUSALS } from '../../contracts/metering/charge.contract.ts';
 import { duration } from '../../contracts/simulation/graph.contract.ts';
 import { FAILURE_FORMS, statedFailure } from '../../contracts/simulation/scenario.contract.ts';
-import type { OntologyManifest } from '../../contracts/ontology/manifest.contract.ts';
+import type { MetricView, OntologyManifest } from '../../contracts/ontology/manifest.contract.ts';
 import { callModel, outputSpec, parseOutput } from '../../contracts/model-gateway/call.contract.ts';
 import type { Computation } from '../../contracts/workspace/compute.contract.ts';
 import { findValuePatterns } from '../../utils/redaction.util.ts';
@@ -1556,6 +1556,22 @@ export async function runNamedPlanNow(deps: CompileDeps, ctx: HandlerContext, ra
   return { outcome: 'answer', planId, result: ran.result };
 }
 
+/** A metric's measure's name for one of its parts, as translate names a share's part and whole. */
+const metricAlias = (apiName: string, suffix: string) => `${apiName.slice(0, 62 - suffix.length)}${suffix}`;
+const COUNTED = '_counted';
+
+/**
+ * ENG-562: beside a total, an average, a lowest or a highest, how many values it measured (the same objects, conditions
+ * and property, counted), so a change to some records can be worked through it. A share already counts its whole.
+ */
+function withCounted(plan: QueryPlan, metric: MetricView): QueryPlan {
+  if (metric.measure === 'count' || metric.measure === 'share' || plan.aggregate === undefined) return plan;
+  const measure = plan.aggregate.measures.find((x) => x.as === metric.apiName);
+  if (measure === undefined) return plan;
+  const counted = { ...measure, fn: 'count' as const, as: metricAlias(metric.apiName, COUNTED) };
+  return { ...plan, aggregate: { ...plan.aggregate, measures: [...plan.aggregate.measures, counted] } };
+}
+
 export async function measureMetricsNow(deps: CompileDeps, ctx: HandlerContext, metricIds: readonly string[] | undefined, carried: readonly CarriedMetric[] = [])
   : Promise<z.output<typeof measureMetrics.response>> {
   const call = callOf(ctx);
@@ -1582,16 +1598,21 @@ export async function measureMetricsNow(deps: CompileDeps, ctx: HandlerContext, 
     const type = access.types.get(m.objectTypeId)!.type;
     const translated = translate({ outcome: 'plan', plan: { nodes: [{ objectType: type.apiName }], aggregate: { metrics: [{ metric: m.apiName, node: 0 }] } } }, access);
     if (!('plan' in translated)) return { ...out, value: null, meets: null, refused: 'refusal' in translated ? translated.refusal.reason : 'it could not be worked out', planId: null };
-    const plan = completeOwn(translated.plan, access.own?.calculations);
+    const plan = withCounted(completeOwn(translated.plan, access.own?.calculations), m);
     const explanation = await bound(deps, ctx, plan, translated.parameters);
     if (isRefusal(explanation)) return { ...out, value: null, meets: null, refused: explanation.reason, planId: null };
     const planId = await keepPlan(deps, ctx, plan, classOf(plan));
     const ran = await execute(deps, ctx, plan, translated.parameters, planId, 'structured');
     if ('refusal' in ran) return { ...out, value: null, meets: null, refused: ran.refusal.reason, planId };
-    const raw = ran.result.page.groups[0]?.measures[m.apiName];
-    const value = typeof raw === 'number' ? raw : raw === null || raw === undefined ? null : Number(raw);
+    const measures = ran.result.page.groups[0]?.measures ?? {};
+    const numberOf = (raw: unknown) => {
+      const n = typeof raw === 'number' ? raw : raw === null || raw === undefined ? null : Number(raw);
+      return n !== null && Number.isFinite(n) ? n : null;
+    };
+    const value = numberOf(measures[m.apiName]);
     const meets = value === null || m.target === null ? null : m.better === 'higher' ? value >= m.target : value <= m.target;
-    return { ...out, value: value !== null && Number.isFinite(value) ? value : null, meets, refused: null, planId };
+    const counted = m.measure === 'count' ? value : numberOf(measures[metricAlias(m.apiName, m.measure === 'share' ? '_whole' : COUNTED)]);
+    return { ...out, value, meets, refused: null, planId, counted: counted === null ? null : Math.round(counted) };
   }));
   return { measured, computedAt: new Date().toISOString() };
 }

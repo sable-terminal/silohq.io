@@ -8,6 +8,7 @@
 import assert from 'node:assert/strict';
 import { after, before, beforeEach, describe, test } from 'node:test';
 import type { Browser, Page } from 'playwright-core';
+import { createBranch } from '../../server/src/contracts/simulation/branch.contract.ts';
 import { service as compileService } from '../../server/src/routes/compile/index.route.ts';
 import { createGatewayService } from '../../server/src/routes/gateway/index.route.ts';
 import { createSiloesCaptureService } from '../../server/src/routes/siloes-capture/index.route.ts';
@@ -52,6 +53,7 @@ describe('Scenarios in a browser (spec 39)', { skip }, () => {
   });
 
   const toast = (text: string | RegExp) => page.getByRole('status').filter({ hasText: text }).first();
+  let scenarioUrl = '';
 
   test('edges proposed from the model are never live until a person confirms one with a kind, a lead time and a reason', async () => {
     await page.getByRole('button', { name: 'Propose dependencies from the model\'s links' }).click();
@@ -108,6 +110,7 @@ describe('Scenarios in a browser (spec 39)', { skip }, () => {
     await page.getByLabel('With', { exact: true }).selectOption({ index: 1 });
     await page.getByRole('status').filter({ hasText: /entered the affected set and \d+ left it, because the data moved/ }).waitFor();
 
+    scenarioUrl = page.url();
     await page.getByRole('button', { name: 'Open a branch' }).click();
     const opening = page.getByRole('dialog', { name: 'Open a branch' });
     await opening.getByLabel('Name', { exact: true }).fill('Switch suppliers');
@@ -118,6 +121,32 @@ describe('Scenarios in a browser (spec 39)', { skip }, () => {
     await page.getByText(/Nothing staged yet/).waitFor();
     await page.getByRole('button', { name: 'Stage an Action' }).waitFor();
     await shot(page, 'scenarios-branch');
+    assert.deepEqual(problems, []);
+  });
+
+  test('the possible responses side by side (ENG-562): against no response, simulated when asked, and said plainly when no metric prices them', async () => {
+    // A second response, opened by no page yet.
+    const scenarioId = new URL(scenarioUrl).searchParams.get('scenario')!;
+    await r.gateway.call(createBranch, { body: { name: 'Hold stock', from: { kind: 'scenario', scenarioId }, retentionDays: 0 } as never }, r.cell.as(r.root));
+    await page.goto(scenarioUrl);
+    const compared = page.getByRole('region', { name: 'Possible responses compared' });
+    const table = compared.getByRole('table');
+    await table.getByRole('columnheader', { name: /Hold stock/ }).waitFor();
+    await table.getByRole('columnheader', { name: 'No response' }).waitFor();
+    const reached = table.getByRole('row', { name: /^Reached/ });
+    const cells = async () => (await reached.getByRole('cell').allInnerTexts()).map((t) => t.trim());
+    const [baseline, switched, held] = await cells();
+    assert.match(baseline!, /^\d+$/, 'the scenario\'s own latest run, counted');
+    // Its branch page opened Switch suppliers; nothing is staged, so it reaches what the scenario does.
+    assert.equal(switched, baseline);
+    assert.equal(held, 'Not simulated');
+    await compared.getByText(/No metric is about what these responses change/).waitFor();
+    // Simulating it: charged as a re-run, and counted from its opening as stored.
+    await table.getByRole('columnheader', { name: /Hold stock/ }).getByRole('button', { name: 'Simulate' }).click();
+    await toast(/^Hold stock simulated/).waitFor();
+    await table.getByRole('columnheader', { name: /Hold stock/ }).getByRole('button', { name: 'Simulate' }).waitFor({ state: 'detached' });
+    assert.deepEqual(await cells(), [baseline, baseline, baseline]);
+    await shot(page, 'scenarios-responses');
     assert.deepEqual(problems, []);
   });
 });

@@ -161,9 +161,6 @@ them. The examples in those instructions are neutral; they come from no benchmar
 ### What Ask still cannot do, and why
 
 These need backend work. None is faked in the interface.
-- **Comparing possible responses by cost and disruption.** A branch stages Actions as a possible response and
-  simulates them over the graph. Nothing yet prices a response or measures its disruption, so the thread cannot
-  compare responses side by side.
 - **Proposing a change from the thread.** Ask can draft a change (which Action fits, with the values asked for), but
   the draft comes back only once, in the reply, and is not kept on the turn. Proposing from the thread after a reload
   needs the draft kept, sealed as the question is.
@@ -373,6 +370,31 @@ migration, work).
   files). Folders and Shared leave the tabs: folders are organised from All files ("Organise folders"), and sharing from
   a file. Media sets is under More.
 
-## Next
+## Possible responses compared (25 Dec 2026, ENG-562)
 
-1. Comparing possible responses by cost and disruption, once the backend can price them (ENG-562).
+A scenario's possible responses are its branches, each with Actions staged and simulated before anything is written.
+They are now compared side by side, in the Ask thread under the scenario it started and on the scenario's own page,
+against the scenario with no response:
+- **What it disrupts:** each response's latest opening, counted from the run as stored: reached, fail, delayed,
+  constrained, out for a period, longest delay. A response not simulated yet says so, with a Simulate button (charged as
+  a re-run, as opening a branch is). Where the dependency graph has changed since a run, it says to simulate again.
+- **What it does to your metrics:** the organisation's metrics (D423) about a type the responses change. Each is worked
+  out again with the response's staged Actions laid over the records they change, as the person may see them. The
+  simulation service prices it (`GET /v1/simulation/scenarios/:scenarioId/responses`) from two things: the metric now,
+  with how many values it measured (measureMetrics now returns `counted`), and the changed records as they stand.
+  Each metric shows its value with the response, the change, and better or worse by the direction the metric says is
+  better.
+- **Not priced, and why**, rather than guessed:
+  - a custom Action (what it writes is known only when it runs);
+  - a metric the person may not work out whole;
+  - a total in more than one currency;
+  - a lowest or highest value held by a record the response changes, where nothing after reaches it;
+  - more than 5,000 changed records of one type.
+- **No metric yet:** with no metric about what the responses change, it says so and links to defining one. It never
+  makes up a price.
+
+Tested by the server tests and a browser test:
+- **`simulationResponsePrice.test.ts`:** every measure, and each reason a metric is not priced.
+- **`simulationBranches.test.ts`:** three responses to one scenario on the contacts, priced against four live metrics,
+  and disruption read from an opening. Another member is refused.
+- **Browser, `tests/scenarios.test.ts`:** the comparison on the scenario page, and a response simulated from it.

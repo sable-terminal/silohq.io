@@ -170,6 +170,13 @@ export const compareSimulationBranch = definePublicRoute({
   call: (input) => ({ params: input.params, query: input.query }), reply: (output) => output,
 });
 
+/** ENG-562: a scenario's possible responses side by side, by what they disrupt and what they do to the metrics they move. */
+export const compareSimulationResponses = definePublicRoute({
+  name: 'compareSimulationResponses', method: 'GET', path: '/simulation/scenarios/:scenarioId/responses', session: 'complete', ownRecords: true,
+  params: b.compareResponses.params, response: b.compareResponses.response, forwards: b.compareResponses,
+  call: (input) => ({ params: input.params }), reply: (output) => output,
+});
+
 export const promoteSimulationBranch = definePublicRoute({
   name: 'promoteSimulationBranch', method: 'POST', path: '/simulation/branches/:branchId/promotions', session: 'complete', permission: { permission: 'scenario.promote' },
   params: b.promoteBranch.params, body: b.promoteBranch.body, response: b.promoteBranch.response, status: 201, forwards: b.promoteBranch,
@@ -196,5 +203,5 @@ export const SIMULATION_ROUTES = [
   saveSimulationScenario, listSimulationScenarios, listObjectSimulationScenarios, readSimulationScenario, runSimulationScenario, readSimulationRun, compareSimulationRuns,
   shareSimulationScenario, revokeSimulationScenarioShare, listSimulationScenarioShares, copySimulationScenario,
   createSimulationBranch, listSimulationBranches, readSimulationBranch, stageSimulationAction, restageSimulationAction, resolveSimulationConflicts,
-  openSimulationBranch, compareSimulationBranch, promoteSimulationBranch, closeSimulationBranch,
+  openSimulationBranch, compareSimulationBranch, compareSimulationResponses, promoteSimulationBranch, closeSimulationBranch,
 ] as const;

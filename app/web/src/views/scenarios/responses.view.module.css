@@ -1,0 +1,92 @@
+/* ENG-562: a scenario's possible responses side by side, by disruption and by the metrics they move. */
+.muted { color: var(--text-muted); }
+.mono { font-family: var(--font-mono); }
+.kicker {
+  margin: 0;
+  color: var(--text-muted);
+  font-size: var(--text-xs);
+  font-weight: var(--weight-strong);
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+.warn { margin: 0; color: var(--warn); font-size: var(--text-sm); }
+.meta { margin: 0; color: var(--text-muted); font-size: var(--text-xs); }
+.responses {
+  display: grid;
+  gap: 8px;
+  padding-top: 12px;
+  border-top: 1px solid var(--border);
+}
+
+.responsesScroll {
+  overflow-x: auto;
+}
+
+.responsesTable {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: var(--text-sm);
+}
+
+.responsesTable th,
+.responsesTable td {
+  padding: 6px 10px;
+  border-bottom: 1px solid var(--border);
+  text-align: left;
+  vertical-align: top;
+}
+
+.responsesTable thead th {
+  font-weight: var(--weight-strong);
+  white-space: nowrap;
+}
+
+.responsesTable tbody th[scope="row"] {
+  font-weight: var(--weight-normal, 400);
+  color: var(--text-muted);
+}
+
+.responsesGroup th {
+  padding-top: 12px;
+  color: var(--text-muted);
+  font-size: var(--text-xs);
+  font-weight: var(--weight-strong);
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+.responseName {
+  display: block;
+}
+
+.responseMeta {
+  display: block;
+  color: var(--text-muted);
+  font-size: var(--text-xs);
+  font-weight: var(--weight-normal, 400);
+}
+
+td .responseMeta {
+  display: inline;
+}
+
+.responseChange {
+  color: var(--text-muted);
+}
+
+.verdictBetter {
+  color: var(--ok);
+  font-weight: var(--weight-strong);
+}
+
+.verdictWorse {
+  color: var(--danger);
+  font-weight: var(--weight-strong);
+}
+
+.responsesNotes {
+  margin: 0;
+  padding-left: 18px;
+  color: var(--text-muted);
+  font-size: var(--text-xs);
+}

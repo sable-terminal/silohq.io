@@ -23,6 +23,7 @@ import { z } from 'zod';
 import { recordValue } from '../../utils/recordValue.util.ts';
 import { objectReference } from '../actions/mutation.contract.ts';
 import { defineContract, MAX_TIMEOUT_MS } from '../endpoint.contract.ts';
+import { METRIC_UNITS } from '../ontology/manifest.contract.ts';
 import { bounds, runView } from './scenario.contract.ts';
 
 export const BRANCH_STATUSES = ['open', 'promoted', 'partially_promoted', 'closed'] as const;
@@ -136,6 +137,61 @@ export const branchComparison = z.object({
   comparable: z.boolean(),
 });
 
+/**
+ * ENG-562: a scenario's possible responses side by side, each a branch: what its latest opening reached
+ * (disruption, counted from the run as stored, never estimated) and what it would do to the organisation's
+ * metrics (D423) about the records its staged Actions change, each worked out again with those changes laid
+ * over them, as the reader. A metric that cannot be worked out with them says why (`unpriced`).
+ */
+const disruptionView = z.object({
+  runId: z.uuid(),
+  status: z.enum(['running', 'completed', 'failed']),
+  completedAt: z.string().nullable(),
+  reached: z.int(), fails: z.int(), delayed: z.int(), constrained: z.int(),
+  /** Reached and out for a period (its recovery lead time). */
+  unavailable: z.int(),
+  /** ISO 8601; null where nothing is delayed. */
+  longestDelay: z.string().nullable(),
+  stopped: z.int(),
+  bounded: z.boolean(),
+  /** Of a type the reader may not see: counted, never described. */
+  withheld: z.int(),
+  /** The dependency graph has changed since it ran: open it again to compare like with like. */
+  graphChanged: z.boolean(),
+});
+export const responseComparison = z.object({
+  scenarioId: z.uuid(),
+  /** The scenario's own latest run, with no response: what the responses are measured against. */
+  baseline: disruptionView.nullable(),
+  /** The metrics a response here could move (those about a type one of them changes), now, over everything. */
+  metrics: z.array(z.object({
+    metricId: z.uuid(), displayName: z.string(), unit: z.enum(METRIC_UNITS), better: z.enum(['higher', 'lower']),
+    target: z.number().nullable(), now: z.number().nullable(), refused: z.string().nullable(),
+  })),
+  responses: z.array(z.object({
+    branchId: z.uuid(), name: z.string(), label: z.string(), status: z.enum(BRANCH_STATUSES),
+    /** Staged Actions not yet promoted: what is priced. */
+    staged: z.int(),
+    /** Staged Actions not checked just now (refused, or on a connection no longer written), so not in its prices. */
+    notPriced: z.array(z.object({ stagedActionId: z.uuid(), reason: z.string() })),
+    /** Its latest opening; null where it has not been opened (simulated) yet. */
+    disruption: disruptionView.nullable(),
+    /** One per metric above, in its order. */
+    prices: z.array(z.object({
+      metricId: z.uuid(),
+      now: z.number().nullable(),
+      withResponse: z.number().nullable(),
+      change: z.number().nullable(),
+      verdict: z.enum(['better', 'worse', 'unchanged']).nullable(),
+      /** Records of the metric's type it changes. */
+      records: z.int(),
+      unpriced: z.string().nullable(),
+    })),
+  })),
+  computedAt: z.string(),
+});
+export type ResponseComparison = z.infer<typeof responseComparison>;
+
 export const promotionView = z.object({
   branch: branchView,
   /** Each a proposal awaiting approval through the mutation path; its status is the mutation's. */
@@ -247,6 +303,16 @@ export const compareBranch = defineContract({
   params: branchId,
   query: z.strictObject({ against: z.uuid().optional() }),
   response: branchComparison,
+});
+
+/** ENG-562: the scenario's possible responses compared by what they disrupt and what they cost in the metrics they move. Never metered. */
+export const compareResponses = defineContract({
+  service: 'simulation', name: 'compareResponses', method: 'GET', path: '/v1/simulation/scenarios/:scenarioId/responses', callers: CALLERS,
+  // Each response checked against the records now, and its metrics worked out as the reader.
+  timeoutMs: MAX_TIMEOUT_MS,
+  context: 'organisation', idempotency: 'none',
+  params: z.strictObject({ scenarioId: z.uuid() }),
+  response: responseComparison,
 });
 
 /** scenario.promote: staged Actions to proposals, through the whole mutation path. Never approves. Keyed: a retry proposes once. */

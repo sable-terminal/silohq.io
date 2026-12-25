@@ -7,7 +7,7 @@ import type {
   compareRuns, copyScenario, getLatestSimulationRun, listSimulationRuns, getScenario, getSimulationRun, listObjectScenarios, listScenarios, listScenarioShares, revokeScenarioShare, runScenario, saveScenario, shareScenario,
 } from '../../contracts/simulation/scenario.contract.ts';
 import type {
-  closeBranch, compareBranch, createBranch, getBranch, listBranches, openBranch, promoteBranch, readBranchOverlay, resolveStagedConflicts, restageAction, stageAction,
+  closeBranch, compareBranch, compareResponses, createBranch, getBranch, listBranches, openBranch, promoteBranch, readBranchOverlay, resolveStagedConflicts, restageAction, stageAction,
 } from '../../contracts/simulation/branch.contract.ts';
 import type { RouteHandlers } from '../../infra/http.infra.ts';
 import * as branches from '../../services/simulation/branches.service.ts';
@@ -45,6 +45,7 @@ export function simulationController(deps: SimulationDeps): {
   resolveStagedConflicts: RouteHandlers<typeof resolveStagedConflicts>;
   openBranch: RouteHandlers<typeof openBranch>;
   compareBranch: RouteHandlers<typeof compareBranch>;
+  compareResponses: RouteHandlers<typeof compareResponses>;
   readBranchOverlay: RouteHandlers<typeof readBranchOverlay>;
   promoteBranch: RouteHandlers<typeof promoteBranch>;
   closeBranch: RouteHandlers<typeof closeBranch>;
@@ -96,6 +97,7 @@ export function simulationController(deps: SimulationDeps): {
       replay: (ref, ctx) => branches.replayOpen(deps, ctx, ref!),
     },
     compareBranch: { handle: (input, ctx) => branches.compareBranch(deps, ctx, input.params.branchId, input.query.against) },
+    compareResponses: { handle: (input, ctx) => branches.compareResponses(deps, ctx, input.params.scenarioId) },
     readBranchOverlay: { handle: (input, ctx) => branches.branchOverlay(deps, ctx, input.params.branchId) },
     promoteBranch: {
       handle: (input, ctx) => branches.promoteBranch(deps, ctx, input.params.branchId, input.body.stagedActionIds, input.body.canvasViewId),

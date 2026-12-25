@@ -21,9 +21,11 @@
 
 import { checkMutation, listRecentWrites, proposeMutation, type CheckOutcome } from '../../contracts/actions/mutation.contract.ts';
 import { openRecordValues, sealRecordValues, type ValueBinding } from '../../contracts/credential/recordValue.contract.ts';
+import { measureMetrics } from '../../contracts/compile/compile.contract.ts';
+import { readResultPage, runObjectSet } from '../../contracts/executor/result.contract.ts';
 import { charge } from '../../contracts/metering/charge.contract.ts';
 import type { OntologyManifest } from '../../contracts/ontology/manifest.contract.ts';
-import type { BranchView, OpenedBranchView, StagedActionView } from '../../contracts/simulation/branch.contract.ts';
+import type { BranchView, OpenedBranchView, ResponseComparison, StagedActionView } from '../../contracts/simulation/branch.contract.ts';
 import type { RunView, StatedFailure } from '../../contracts/simulation/scenario.contract.ts';
 import { inTransaction, type Queryable } from '../../infra/postgres.infra.ts';
 import type { Scenario } from '../../models/simulation/scenario.model.ts';
@@ -43,6 +45,7 @@ import {
 } from './branchEffects.service.ts';
 import { demand, member, readManifest, recordEvent, secondsOf, type Actor, type Context, type SimulationDeps } from './deps.service.ts';
 import type { Origin } from './propagation.service.ts';
+import { durationSeconds, priceMetric, type Price, type PricedCondition, type PricedMetric, type RecordChange } from './responsePrice.service.ts';
 import { readRun, walkAndRecord } from './scenarios.service.ts';
 
 const PHYSICAL_STATEMENT = 'Physical actuation: simulated here. On promotion two people approve it, and the physical effect between execution and revert cannot be undone.';
@@ -678,6 +681,191 @@ export async function compareBranch(deps: SimulationDeps, ctx: Context, branchId
     branchId: branch.id, against: other === undefined ? { kind: 'scenario' as const, id: scenario.id } : { kind: 'branch' as const, id: other.branch.id },
     targets, downstream: { onlyHere, onlyThere, delayChanged }, graphChanged, comparable: !graphChanged,
   };
+}
+
+// ----------------------------------------------------------------------------- responses compared (ENG-562)
+
+/** Changed records of one type read to price a response; past it, the metrics about that type are not priced. */
+const PRICED_RECORDS = 5_000;
+const READ_BATCH = 500;
+
+function disruptionOf(run: RunView, graphVersion: number): NonNullable<ResponseComparison['baseline']> {
+  const n = { fails: 0, delayed: 0, constrained: 0 };
+  let longest: number | null = null;
+  for (const r of run.reached) {
+    if (r.effect !== null) n[r.effect] += 1;
+    const s = r.effect === 'delayed' && r.delay !== null ? durationSeconds(r.delay) : null;
+    if (s !== null && (longest === null || s > longest)) longest = s;
+  }
+  return {
+    runId: run.runId, status: run.status, completedAt: run.completedAt, reached: run.reached.length, ...n,
+    unavailable: run.reached.filter((r) => r.unavailableFor !== null).length, longestDelay: isoSeconds(longest), stopped: run.stopped.length,
+    bounded: run.boundedAtHop !== null, withheld: run.withheld, graphChanged: run.graphVersion !== graphVersion,
+  };
+}
+
+/** A metric with its conditions and property by API name, as the pricing reads records; undefined where a property is gone. */
+function pricedMetricOf(manifest: OntologyManifest, m: NonNullable<OntologyManifest['metrics']>[number]): PricedMetric | undefined {
+  const properties = new Map((manifest.objectTypes.find((t) => t.id === m.objectTypeId)?.properties ?? []).map((p) => [p.identityId, p]));
+  const condition = (c: (typeof m.where)[number]): PricedCondition | undefined => {
+    const p = properties.get(c.propertyIdentityId);
+    return p === undefined ? undefined : { property: p.apiName, dataType: p.dataType, op: c.op, ...(c.value === undefined ? {} : { value: c.value }) };
+  };
+  const where = m.where.map(condition);
+  const share = m.share.map(condition);
+  const property = m.propertyIdentityId === null ? null : properties.get(m.propertyIdentityId);
+  if (where.includes(undefined) || share.includes(undefined) || property === undefined) return undefined;
+  return {
+    id: m.id, objectTypeId: m.objectTypeId, measure: m.measure, better: m.better, where: where as PricedCondition[], share: share as PricedCondition[],
+    property: property === null ? null : { apiName: property.apiName, dataType: property.dataType },
+  };
+}
+
+/** The records a response changes, as they stand, by id: read as the person, with the properties the metrics read. */
+async function recordsNow(deps: SimulationDeps, ctx: Context, objectTypeId: string, ids: readonly string[], select: readonly string[]) {
+  const out = new Map<string, Record<string, unknown>>();
+  for (let i = 0; i < ids.length; i += READ_BATCH) {
+    const ran = await deps.services.call(runObjectSet, {
+      body: { definition: { kind: 'explicit', objectTypeId, ids: ids.slice(i, i + READ_BATCH) }, select: [...select], trigger: 'structured', useCache: false },
+    }, call(ctx));
+    if (ran.outcome === 'refusal') return { refused: ran.refusal.reason };
+    const objects = [...ran.result.page.objects];
+    for (let page = 1; page < ran.result.page.count; page += 1) {
+      objects.push(...(await deps.services.call(readResultPage, { params: { queryId: ran.result.queryId, page } }, call(ctx))).objects);
+    }
+    for (const o of objects) out.set(o.id, o.values);
+  }
+  return { records: out };
+}
+
+/**
+ * A scenario's possible responses side by side (ENG-562): for each of the reader's branches of it, what its latest opening
+ * reached, and what its staged Actions not yet promoted would do to the organisation's metrics about the records they
+ * change, each worked out again with those changes laid over the records as they stand. Read only, as the reader; never
+ * metered (opening a branch is what is charged).
+ */
+export async function compareResponses(deps: SimulationDeps, ctx: Context, scenarioId: string): Promise<ResponseComparison> {
+  const who = member(ctx);
+  const read = await inTransaction(control(deps), who.request, async (db) => {
+    const scenario = await scenarioRepo.findById(db, scenarioId);
+    if (!scenario || scenario.ownerMembershipId !== who.membershipId || scenario.archivedAt !== null) {
+      throw new AppError('not_found', 'no such scenario', { code: 'simulation.scenario_not_found' });
+    }
+    const branches = (await scenarioBranchRepo.listForScenario(db, scenarioId)).filter((b) => b.createdBy === who.membershipId && b.status !== 'closed');
+    const latest = new Map<string, string | undefined>();
+    for (const b of branches) latest.set(b.id, (await simulationRunRepo.latestForBranch(db, b.id))?.id);
+    const staged = new Map<string, StagedAction[]>();
+    for (const b of branches) staged.set(b.id, (await stagedActionRepo.listForBranch(db, b.id)).filter((x) => x.promotedActionId === null));
+    return {
+      scenario, branches, latest, staged, graphVersion: Number(await graphStateRepo.current(db, who.organisationId)),
+      baseline: (await simulationRunRepo.latestForScenario(db, scenario.id))?.id,
+    };
+  }, { readOnly: true });
+
+  // Each response's changes, checked against the records now.
+  const responses: { branch: ScenarioBranch; staged: number; notPriced: { stagedActionId: string; reason: string }[]; changes: { objectTypeId: string; target: TargetCheck }[] }[] = [];
+  for (const branch of read.branches) {
+    const staged = read.staged.get(branch.id) ?? [];
+    const notPriced: { stagedActionId: string; reason: string }[] = [];
+    const changes: { objectTypeId: string; target: TargetCheck }[] = [];
+    for (const s of staged) {
+      if (branch.basesPurgedAt !== null) {
+        notPriced.push({ stagedActionId: s.id, reason: 'the branch\'s retention has ended: its bases are purged' });
+        continue;
+      }
+      const c = await recheck(deps, ctx, who, s);
+      if (c.refusal !== null) {
+        notPriced.push({ stagedActionId: s.id, reason: c.refusal.reason });
+        continue;
+      }
+      // A record gone is left out of promotion, and one already holding its values changes nothing.
+      for (const t of c.targets) if (t.staleness !== 'orphaned' && t.staleness !== 'already_applied') changes.push({ objectTypeId: c.manifest.objectTypeId, target: t });
+    }
+    responses.push({ branch, staged: staged.length, notPriced, changes });
+  }
+
+  // The metrics about a type some response changes, now, as the reader.
+  const manifest = await readManifest(deps, ctx);
+  const touched = new Set(responses.flatMap((r) => r.changes.map((c) => c.objectTypeId)));
+  const metrics = (manifest.metrics ?? []).filter((m) => (m.status === 'active' || m.status === 'deprecated') && touched.has(m.objectTypeId)).slice(0, 50);
+  const measured = metrics.length === 0 ? [] : (await deps.services.call(measureMetrics, { body: { metricIds: metrics.map((m) => m.id) } }, call(ctx))).measured;
+  const now = new Map(measured.map((x) => [x.metricId, x]));
+  const priced = new Map(metrics.map((m) => [m.id, pricedMetricOf(manifest, m)]));
+
+  // The changed records as they stand, by type, with what the type's metrics read.
+  const records = new Map<string, Map<string, Record<string, unknown>>>();
+  const unread = new Map<string, string>();
+  for (const objectTypeId of new Set(metrics.map((m) => m.objectTypeId))) {
+    const ids = [...new Set(responses.flatMap((r) => r.changes.filter((c) => c.objectTypeId === objectTypeId && c.target.operation !== 'create').map((c) => c.target.objectId)))];
+    if (ids.length > PRICED_RECORDS) {
+      unread.set(objectTypeId, `the responses change more than ${PRICED_RECORDS.toLocaleString('en-GB')} records of this type: too many to price here`);
+      continue;
+    }
+    const properties = manifest.objectTypes.find((t) => t.id === objectTypeId)?.properties ?? [];
+    const select = [...new Set(metrics.filter((m) => m.objectTypeId === objectTypeId).flatMap((m) => {
+      const p = priced.get(m.id);
+      return p === undefined ? [] : [...p.where, ...p.share].map((c) => c.property).concat(p.property === null ? [] : [p.property.apiName]);
+    }))].flatMap((apiName) => properties.filter((p) => p.apiName === apiName).map((p) => p.identityId));
+    if (ids.length === 0) {
+      records.set(objectTypeId, new Map());
+      continue;
+    }
+    const got = await recordsNow(deps, ctx, objectTypeId, ids, select);
+    if ('refused' in got) unread.set(objectTypeId, `the records it changes could not be read: ${got.refused}`);
+    else records.set(objectTypeId, got.records);
+  }
+
+  const view: ResponseComparison = {
+    scenarioId,
+    baseline: read.baseline === undefined ? null : disruptionOf(await readRun(deps, ctx, read.baseline), read.graphVersion),
+    metrics: metrics.map((m) => {
+      const x = now.get(m.id);
+      return {
+        metricId: m.id, displayName: x?.displayName ?? m.displayName, unit: m.unit, better: m.better, target: m.target,
+        now: x?.value ?? null, refused: x === undefined ? 'it could not be worked out just now' : x.refused,
+      };
+    }),
+    responses: [],
+    computedAt: new Date().toISOString(),
+  };
+  for (const r of responses) {
+    const runId = read.latest.get(r.branch.id);
+    // Each record as it stands and as the response leaves it; a record that should be there and is not read is not guessed.
+    const missing = new Set<string>();
+    const changes: RecordChange[] = r.changes.map(({ objectTypeId, target: t }) => {
+      if (t.operation === 'custom') return { objectTypeId, before: null, after: null, unknown: true };
+      const stands = t.operation === 'create' ? null : records.get(objectTypeId)?.get(t.objectId) ?? null;
+      if (stands === null && t.operation !== 'create' && t.operation !== 'upsert' && records.has(objectTypeId)) missing.add(objectTypeId);
+      if (t.operation === 'delete') return { objectTypeId, before: stands, after: null, unknown: false };
+      const after: Record<string, unknown> = { ...(stands ?? {}) };
+      for (const p of t.properties) if (p.property !== RECORD_EXISTS && p.resolution !== 'take_current') after[p.property] = p.staged ?? null;
+      return { objectTypeId, before: stands, after, unknown: false };
+    });
+    const prices = metrics.map((m): Price & { metricId: string } => {
+      const x = now.get(m.id);
+      const p = priced.get(m.id);
+      const records = changes.filter((c) => c.objectTypeId === m.objectTypeId).length;
+      const not = (why: string) => ({ metricId: m.id, now: x?.value ?? null, withResponse: null, change: null, verdict: null, records, unpriced: why });
+      if (records > 0 && unread.has(m.objectTypeId)) return not(unread.get(m.objectTypeId)!);
+      if (records > 0 && missing.has(m.objectTypeId)) return not('a record it changes could not be read just now');
+      if (p === undefined) return not('it reads a property no longer in the model');
+      return { metricId: m.id, ...priceMetric(p, { value: x?.value ?? null, counted: x?.counted ?? null, refused: x === undefined ? 'it could not be worked out just now' : x.refused }, changes) };
+    });
+    view.responses.push({
+      branchId: r.branch.id, name: r.branch.name, label: `Scenario branch: ${r.branch.name}`, status: r.branch.status as ResponseComparison['responses'][number]['status'],
+      staged: r.staged, notPriced: r.notPriced, disruption: runId === undefined ? null : disruptionOf(await readRun(deps, ctx, runId), read.graphVersion), prices,
+    });
+  }
+
+  await inTransaction(control(deps), who.request, (db) => recordEvent(db, who, ctx.correlationId, {
+    event: 'responses_compared', resource: { type: 'scenario', id: scenarioId },
+    detail: {
+      responses: view.responses.length, metrics: view.metrics.length,
+      priced: view.responses.reduce((n, r) => n + r.prices.filter((p) => p.unpriced === null).length, 0),
+      not_priced: view.responses.reduce((n, r) => n + r.prices.filter((p) => p.unpriced !== null).length, 0),
+    },
+  }));
+  return view;
 }
 
 // ----------------------------------------------------------------------------- promotion

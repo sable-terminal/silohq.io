@@ -24479,6 +24479,7 @@ op POST /api/v1/metrics/measurements measureOntologyMetrics 200 query:read
       [] object!
         apiName string!
         better string! enum=higher|lower
+        counted integer?
         displayName string!
         meets boolean!?
         metricId string:uuid!
@@ -45642,6 +45643,68 @@ op POST /api/v1/simulation/scenarios/{scenarioId}/copies copySimulationScenario 
         unit string! enum=days|hours|minutes|weeks
         value number!
     version integer!
+op GET /api/v1/simulation/scenarios/{scenarioId}/responses compareSimulationResponses 200 simulations:read
+  path.scenarioId string:uuid!
+  response object!
+    baseline object!?
+      bounded boolean!
+      completedAt string!?
+      constrained integer!
+      delayed integer!
+      fails integer!
+      graphChanged boolean!
+      longestDelay string!?
+      reached integer!
+      runId string:uuid!
+      status string! enum=completed|failed|running
+      stopped integer!
+      unavailable integer!
+      withheld integer!
+    computedAt string!
+    metrics array!
+      [] object!
+        better string! enum=higher|lower
+        displayName string!
+        metricId string:uuid!
+        now number!?
+        refused string!?
+        target number!?
+        unit string! enum=count|days|money|number|percent
+    responses array!
+      [] object!
+        branchId string:uuid!
+        disruption object!?
+          bounded boolean!
+          completedAt string!?
+          constrained integer!
+          delayed integer!
+          fails integer!
+          graphChanged boolean!
+          longestDelay string!?
+          reached integer!
+          runId string:uuid!
+          status string! enum=completed|failed|running
+          stopped integer!
+          unavailable integer!
+          withheld integer!
+        label string!
+        name string!
+        notPriced array!
+          [] object!
+            reason string!
+            stagedActionId string:uuid!
+        prices array!
+          [] object!
+            change number!?
+            metricId string:uuid!
+            now number!?
+            records integer!
+            unpriced string!?
+            verdict string!?
+            withResponse number!?
+        staged integer!
+        status string! enum=closed|open|partially_promoted|promoted
+    scenarioId string:uuid!
 op GET /api/v1/simulation/scenarios/{scenarioId}/runs listSimulationRuns 200 simulations:read
   path.scenarioId string:uuid!
   query.limit integer

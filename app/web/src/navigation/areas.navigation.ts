@@ -144,7 +144,7 @@ export const AREAS: readonly Area[] = [
         does: ['Stage and restage Actions in a branch', 'Compare a branch', 'Resolve conflicts and promote'],
         keywords: ['staging', 'sandbox'],
         routes: ['createSimulationBranch', 'listSimulationBranches', 'readSimulationBranch', 'openSimulationBranch', 'closeSimulationBranch', 'stageSimulationAction',
-          'restageSimulationAction', 'compareSimulationBranch', 'resolveSimulationConflicts', 'promoteSimulationBranch'],
+          'restageSimulationAction', 'compareSimulationBranch', 'compareSimulationResponses', 'resolveSimulationConflicts', 'promoteSimulationBranch'],
       },
       {
         id: 'graph', label: 'Dependency graph', href: '/scenarios/graph/', icon: 'ontology',

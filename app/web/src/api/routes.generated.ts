@@ -141,6 +141,7 @@ export const ROUTES = {
   compareAppVersions: { method: 'GET', path: '/api/v1/studio/apps/:appId/comparisons', keyed: false, session: 'complete', access: 'own', writes: false },
   compareEstateSnapshots: { method: 'GET', path: '/api/v1/estate/snapshots/compare', keyed: false, session: 'complete', access: { permission: 'estate.view' }, writes: false },
   compareSimulationBranch: { method: 'GET', path: '/api/v1/simulation/branches/:branchId/comparisons', keyed: false, session: 'complete', access: 'own', writes: false },
+  compareSimulationResponses: { method: 'GET', path: '/api/v1/simulation/scenarios/:scenarioId/responses', keyed: false, session: 'complete', access: 'own', writes: false, timeoutMs: 270000 },
   compareSimulationRuns: { method: 'GET', path: '/api/v1/simulation/scenarios/:scenarioId/comparisons', keyed: false, session: 'complete', access: 'own', writes: false },
   compileQuestion: { method: 'POST', path: '/api/v1/questions', keyed: true, session: 'complete', access: { permission: 'query.compile' }, writes: false, timeoutMs: 190000 },
   completeCanvasImageExport: { method: 'POST', path: '/api/v1/canvas/render-jobs/:jobId/image', keyed: false, session: 'complete', access: { permission: 'file.export' }, writes: true },
@@ -1251,6 +1252,7 @@ export interface Routes {
   compareAppVersions: typeof m36.compareAppVersions;
   compareEstateSnapshots: typeof m8.compareEstateSnapshots;
   compareSimulationBranch: typeof m33.compareSimulationBranch;
+  compareSimulationResponses: typeof m33.compareSimulationResponses;
   compareSimulationRuns: typeof m33.compareSimulationRuns;
   compileQuestion: typeof m24.compileQuestionRoute;
   completeCanvasImageExport: typeof m8.completeCanvasImageExport;

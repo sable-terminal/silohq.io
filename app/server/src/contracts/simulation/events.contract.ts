@@ -8,5 +8,7 @@ export const SIMULATION_EVENTS = [
   'branch_staleness_detected', 'branch_compared', 'staged_action_promoted',
   // 30.9 (D208): promoted from a canvas view overlaying the scenario.
   'staged_action_promoted_from_canvas',
+  // ENG-562: a scenario's possible responses compared by disruption and by the metrics they move.
+  'responses_compared',
 ] as const;
 export type SimulationEventName = (typeof SIMULATION_EVENTS)[number];

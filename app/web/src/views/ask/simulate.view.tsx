@@ -21,6 +21,7 @@ import { useJobFor, useWhenDone } from '../../shell/jobs.shell.tsx';
 import { useVocabulary } from '../../hooks/vocabulary.hook.ts';
 import { scenarioHref } from '../../navigation/links.navigation.ts';
 import { formatNumber, plural } from '../../utils/format.util.ts';
+import { ResponsesCompared } from '../scenarios/responses.view.tsx';
 import { stated } from '../scenarios/scenarios.view.tsx';
 import { formatValue, type DataType } from '../../utils/value.util.ts';
 import { seconds } from '../scenarios/words.view.ts';
@@ -125,6 +126,8 @@ export function ScenarioInThread({ scenarioId }: { scenarioId: string }) {
         </>
       )}
       {run.error !== undefined ? <ErrorMessage error={run.error} /> : null}
+
+      {s.access === 'owner' ? <ResponsesCompared scenarioId={scenarioId} /> : null}
 
       <div className={styles.next} role="group" aria-label="Next with this scenario">
         <LinkButton size="sm" variant="ghost" icon="arrowRight" href={scenarioHref(scenarioId)}>{r === null ? 'Open the scenario' : 'See every path'}</LinkButton>

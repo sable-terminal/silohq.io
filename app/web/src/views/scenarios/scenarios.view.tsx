@@ -39,6 +39,7 @@ import { RunView } from './run.view.tsx';
 import { BRANCH_STATUS, FAILURE_FORM, UNITS_OF_TIME } from './words.view.ts';
 import styles from './scenarios.view.module.css';
 import { Tutorial } from '../tutorial.view.tsx';
+import { ResponsesCompared } from './responses.view.tsx';
 
 type Scenario = Output<'readSimulationScenario'>;
 type Form = keyof typeof FAILURE_FORM;
@@ -338,6 +339,7 @@ function ScenarioPage({ scenarioId }: { scenarioId: string }) {
               ]} />
             )}
           </QueryView>
+          {s.access === 'owner' && (branches.data?.branches.length ?? 0) > 0 ? <ResponsesCompared scenarioId={scenarioId} /> : null}
         </Section>
       </article>
       <ShareDialog open={dialog === 'share'} onClose={() => setDialog(undefined)} title={`Share ${s.name}`} what="this scenario" access={ACCESS}

@@ -426,7 +426,8 @@ export const suggestQuestions = defineContract({
  * A metric the caller cannot read whole says why.
  */
 export const measureMetrics = defineContract({
-  service: 'compile', name: 'measureMetrics', method: 'POST', path: '/v1/metrics/measurements', callers: CALLERS,
+  // simulation: a possible response priced by the metrics it moves (ENG-562).
+  service: 'compile', name: 'measureMetrics', method: 'POST', path: '/v1/metrics/measurements', callers: [...CALLERS, 'simulation'],
   timeoutMs: RUN_TIMEOUT_MS + 60_000,
   context: 'organisation', idempotency: 'none',
   body: z.strictObject({
@@ -452,6 +453,11 @@ export const measureMetrics = defineContract({
       /** Whether it meets its target, the better direction considered; null with no target or no value. */
       meets: z.boolean().nullable(),
       refused: z.string().nullable(),
+      /**
+       * ENG-562: how many values it measured (a count: the value; a share: its whole, the records it is a share of), so a
+       * change to some records can be worked through it; absent where it was not worked out.
+       */
+      counted: z.int().nullable().optional(),
       /** The plan it was worked out with, to ask about it further or open it. */
       planId: z.uuid().nullable(),
     })),
