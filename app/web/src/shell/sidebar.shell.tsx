@@ -6,7 +6,7 @@
 // stays short. The areas sit in labelled categories (D302): Home and Ask, then Work, then Manage,
 // each its own list named by its label. Collapsed, it shows the areas' icons with a rule between
 // categories. An area the person may not use is shown disabled with what it needs, never hidden;
-// Siloes alone is absent until the organisation switches Siloes on. Silo's wordmark keeps its dot,
+// Siloes alone is absent until the organisation switches Siloes on, and Developer for those without developer.use. Silo's wordmark keeps its dot,
 // drawn in the sidebar's lighter violet so that it reads on the dark fill.
 
 import Link from 'next/link';
@@ -24,6 +24,7 @@ import { useOrganisationLogo } from '../hooks/organisationLogo.hook.ts';
 import { areaOf } from '../navigation/places.navigation.ts';
 import type { Area, Place } from '../navigation/types.navigation.ts';
 import { useWorkspace } from './context.shell.tsx';
+import { useListedPlace } from './listed.shell.ts';
 import styles from './sidebar.shell.module.css';
 
 /** Why a section cannot be used: none of the permissions its reads need is held anywhere. */
@@ -49,7 +50,9 @@ export function Sidebar({ mobileOpen, onNavigate }: { mobileOpen: boolean; onNav
   const collapsed = workspace.preferences.railCollapsed && !mobileOpen;
   const current = areaOf(pathname);
   const rail = new Map(workspace.rail.map((r) => [r.item, r]));
-  const areas = AREAS.filter((area) => area.needsSiloes !== true || rail.has('siloes'));
+  const listed = useListedPlace();
+  // Developer is listed only for holders of developer.use (D-45 a).
+  const areas = AREAS.filter((area) => (area.needsSiloes !== true || rail.has('siloes')) && listed(area));
   // Manage Silo folds away (the production UI, 3 Dec): the machinery is one click off for those who need it.
   const [manageShown, setManageShown] = useStored<boolean>('silo.sidebar.manage', true);
 

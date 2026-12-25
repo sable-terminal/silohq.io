@@ -585,6 +585,81 @@ export const AREAS: readonly Area[] = [
     ],
   },
   {
+    // Developer Mode's area (D-45 a, ENG-749): everything a developer uses in one place, listed only for holders of developer.use, the
+    // Developer role an Admin gives. Credentials and signed-in tools act as the person, so these are the person's own, as Account's are.
+    id: 'developer', label: 'Developer', icon: 'code', href: '/developer/start/', tip: 'Use Silo from code and tools as yourself', permission: 'developer.use',
+    sections: [
+      {
+        id: 'start', label: 'Getting started', href: '/developer/start/', icon: 'check', permission: 'developer.use',
+        purpose: 'What to do first to use Silo from code, the next step marked.',
+        does: ['Make your first credential', 'Make a first call from code', 'Get an SDK or the CLI', 'Set up a webhook'],
+        keywords: ['developer', 'getting started', 'first steps', 'onboarding', 'api', 'quick start'],
+        routes: ['readDeveloperIdentity', 'readDeveloperTerms'],
+      },
+      {
+        // Developer Mode (ENG-722, ENG-723).
+        id: 'credentials', label: 'Credentials and tools', href: '/developer/credentials/', icon: 'key', permission: 'developer.use',
+        purpose: 'Use Silo from code and tools as yourself: credentials, applications and signed-in tools that do only what you can.',
+        does: ['Make a credential for a script, notebook, pipeline or tool, choosing what it may read and change', 'See when each was last used',
+          'Rotate a credential\'s secret', 'Revoke a credential', 'Limit the addresses a credential may be used from', 'Register an internal tool so people sign in to it as themselves (OAuth)',
+          'See the tools you signed in to, the Silo CLI and AI tools among them, and sign one out',
+          'Download an SDK for TypeScript, Python, Go or Rust', 'Download Silo\'s CLI and sign in to this Silo from the command line'],
+        keywords: ['api', 'developer', 'credential', 'token', 'key', 'secret', 'client id', 'bearer', 'sdk', 'code', 'script', 'automation', 'programmatic',
+          'oauth', 'application', 'mcp', 'cli', 'signed in', 'consent', 'refresh token', 'client library', 'typescript', 'javascript', 'python', 'go', 'golang', 'rust', 'command line', 'terminal', 'shell'],
+        routes: ['listDeveloperCredentials', 'createDeveloperCredential', 'revokeDeveloperCredential', 'rotateDeveloperCredential', 'updateDeveloperCredential',
+          'listOAuthApplications', 'createOAuthApplication', 'revokeOAuthApplication', 'rotateOAuthApplicationSecret', 'listOAuthGrants', 'revokeOAuthGrant'],
+      },
+      {
+        // Developer Mode's usage and request history (ENG-726): a person's own, or everyone's for a holder of developer.manage.
+        id: 'usage', label: 'Usage', href: '/developer/usage/', icon: 'chart', permission: 'developer.use',
+        purpose: 'What your credentials and signed-in tools did: requests and failures each day, the tokens their work was charged, and each request.',
+        does: ['See requests and failures per day', 'See each credential and tool with its requests, failures, speed and the tokens it was charged',
+          'See the routes called most and the errors seen most', 'Look through every request, filtered by credential, route, outcome or error',
+          'Copy a request\'s reference, which its audit events carry', 'See everyone\'s, if you manage Developer Mode'],
+        keywords: ['api', 'usage', 'requests', 'calls', 'errors', 'failures', 'rate limit', 'credits', 'tokens', 'charged', 'history', 'logs', 'request log',
+          'developer', 'credential', 'correlation', 'latency', 'developer usage'],
+        routes: ['readDeveloperUsage', 'listDeveloperRequests', 'listDeveloperCredits'],
+      },
+      {
+        // Connect's webhooks, here too for a developer (D-45 a): the same page; its capabilities' home stays Connect, where those who are
+        // not developers manage them.
+        id: 'webhooks', label: 'Webhooks', href: '/developer/webhooks/', icon: 'send', permission: 'developer.use',
+        purpose: 'Events Silo sends to your code as signed webhooks, the same as Connections, Webhooks.',
+        does: ['Send the events you choose to your address as signed webhooks', 'See each delivery and what it was answered, and send one again',
+          'Send a test, rotate a webhook\'s secret, pause, resume and delete'],
+        keywords: ['events', 'callbacks', 'webhook', 'deliveries', 'developer'],
+        routes: [],
+      },
+      {
+        // Developer Mode's API explorer (ENG-730): this Silo's specification, tried as the person, with code to copy.
+        id: 'apiexplorer', label: 'API explorer', href: '/developer/api-explorer/', icon: 'search', permission: 'developer.use',
+        purpose: 'Every operation you can call from code: find one by what it does, try it as yourself, and copy code that does the same.',
+        does: ['Find an operation by any word of its name, path or description', 'See what it takes, what it needs and whether it changes things',
+          'Try it as yourself, under the same checks as Silo\'s pages (a change asks first)', 'Copy the same call for Silo\'s CLI, curl, TypeScript, Python or Go'],
+        keywords: ['api', 'explorer', 'openapi', 'swagger', 'try it', 'operations', 'endpoints', 'routes', 'playground', 'reference', 'curl', 'developer'],
+        routes: [],
+      },
+      {
+        // Developer Mode's code examples (ENG-730): what people do most from code, in each language.
+        id: 'codeexamples', label: 'Code examples', href: '/developer/code-examples/', icon: 'code', permission: 'developer.use',
+        purpose: 'Code for what people do most from code: a query, proposing an Action, Data Silo SQL, a simulation, following a job and receiving events.',
+        does: ['Copy an example in TypeScript, Python or Go, on the SDKs this Silo serves', 'Copy the same with Silo\'s CLI', 'See what each example reads from the environment'],
+        keywords: ['examples', 'samples', 'snippets', 'code', 'sdk', 'typescript', 'python', 'go', 'cli', 'webhook signature', 'how to', 'developer'],
+        routes: [],
+      },
+      {
+        // Developer Mode's documentation (ENG-731): the guides in docs/developer, and every error code.
+        id: 'docs', label: 'Docs', href: '/developer/docs/', icon: 'help', permission: 'developer.use',
+        purpose: 'How to use Silo from code: credentials and sign-in, the API, the SDKs and the CLI, errors, limits, examples and the terms.',
+        does: ['Read a guide, from making a first call to receiving signed events', 'Copy any code a guide shows',
+          'Find any error code Silo can answer with, and its HTTP status'],
+        keywords: ['docs', 'documentation', 'guides', 'api reference', 'authentication', 'oauth', 'scopes', 'rate limits', 'error codes', 'idempotency',
+          'pagination', 'webhooks', 'sdk', 'cli', 'terms', 'developer', 'developer docs'],
+        routes: [],
+      },
+    ],
+  },
+  {
     id: 'siloes', label: 'Siloes', icon: 'siloes', href: '/siloes/overview/', tip: 'Shows what Silo keeps for you, where and for how long', needsSiloes: true,
     sections: [
       {
@@ -679,5 +754,5 @@ export const AREAS: readonly Area[] = [
 export const AREA_GROUPS: readonly { id: string; label?: string; areas: readonly string[] }[] = [
   { id: 'start', areas: ['home', 'ask'] },
   { id: 'work', label: 'Workspace', areas: ['explorer', 'findings', 'work', 'approvals', 'scenarios', 'clones'] },
-  { id: 'platform', label: 'Manage Silo', areas: ['connect', 'ontology', 'studio', 'governance', 'files', 'siloes'] },
+  { id: 'platform', label: 'Manage Silo', areas: ['connect', 'ontology', 'studio', 'governance', 'files', 'developer', 'siloes'] },
 ];

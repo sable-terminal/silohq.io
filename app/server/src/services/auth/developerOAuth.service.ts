@@ -651,7 +651,7 @@ export async function registerClient(deps: AuthDeps, input: {
   };
 }
 
-// ----------------------------------------------------------------------------- applications and grants, in Account › Developer
+// ----------------------------------------------------------------------------- applications and grants, in Developer › Credentials and tools
 
 const appStatus = (row: OauthApplication): OAuthApplicationView['status'] => (row.revokedAt === null ? 'active' : 'revoked');
 

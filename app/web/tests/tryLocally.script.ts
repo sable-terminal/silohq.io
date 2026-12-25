@@ -358,7 +358,7 @@ const r = await startRecognitionCell([
       NATS_LIVE_URL: LOCAL.natsUrl, IDENTIFIER_HASH_KEY: keys.gatewayHashKey,
       GATEWAY_PUBLIC_ORIGIN: origin, GATEWAY_PUBLIC_HOST: '127.0.0.1', GATEWAY_PUBLIC_PORT: String(port), TRUST_PROXY_HOPS: '0',
       GATEWAY_WEB_ROOT: path.join(WEB_DIR, 'out'),
-      // Silo's CLI, where npm run cli:build in app/server has built it (ENG-729): Account › Developer offers it.
+      // Silo's CLI, where npm run cli:build in app/server has built it (ENG-729): Developer › Credentials and tools offers it.
       ...(existsSync(path.join(WEB_DIR, '../../cli/dist')) ? { GATEWAY_CLI_ROOT: path.join(WEB_DIR, '../../cli/dist') } : {}),
       // One person clicking about; the per-session limit is the gateway's own suite's to test.
       GATEWAY_REQUESTS_PER_SESSION: '100000',

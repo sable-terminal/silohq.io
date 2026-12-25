@@ -116,7 +116,7 @@ var nouns = map[string]noun{
 		},
 	},
 	"credentials": {
-		about: "your developer credentials (made in Account › Developer)", dflt: "list",
+		about: "your developer credentials (made in Developer › Credentials and tools)", dflt: "list",
 		verbs: map[string]verb{
 			"list":   {op: "listDeveloperCredentials", list: "credentials", columns: []string{"id", "name", "status", "scopes", "expiresAt", "lastUsedAt"}, about: "your credentials"},
 			"revoke": {op: "revokeDeveloperCredential", args: []string{"credentialId"}, about: "stop one at once"},

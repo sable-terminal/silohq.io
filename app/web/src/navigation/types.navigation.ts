@@ -37,6 +37,8 @@ export interface Area {
   sections: readonly Place[];
   /** Only when the organisation has switched Siloes on (spec 33.3). */
   needsSiloes?: boolean;
+  /** Listed only for a holder of this permission (Developer, D-45 a); others never see the area. */
+  permission?: string;
 }
 
 export interface SettingsGroup {

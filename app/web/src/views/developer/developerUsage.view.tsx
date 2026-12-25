@@ -1,6 +1,6 @@
 'use client';
 
-// Account › Developer usage (ENG-726): what a person's credentials and signed-in tools did. Requests and failures per
+// Developer › Usage (ENG-726): what a person's credentials and signed-in tools did. Requests and failures per
 // day, each credential and tool with its credits, the routes called most and the errors seen most, and the request
 // history, filterable, each request with what it was charged and the reference audit events carry. A holder of
 // developer.manage may look at everyone's. The history keeps no inputs and no values, so none are shown; it is kept 90
@@ -203,7 +203,7 @@ export function DeveloperUsage() {
         <QueryView query={usage} what="Developer usage">
           {(u) => (u.subjects.length === 0 && subject === '' ? (
             <EmptyState icon="code" title="No requests yet"
-              action={<LinkButton href="/account/developer/" variant="primary" icon="code">Make a credential</LinkButton>}>
+              action={<LinkButton href="/developer/credentials/" variant="primary" icon="code">Make a credential</LinkButton>}>
               {everyone
                 ? 'Nobody in your organisation has used Silo from code or a signed-in tool in this period.'
                 : 'When a script, pipeline or tool uses one of your credentials or sign-ins, its requests appear here within a few seconds.'}

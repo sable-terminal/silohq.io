@@ -106,9 +106,11 @@ describe('the web client in a browser', { skip }, () => {
     await page.waitForURL(`${origin}/connect/connections/`);
     const nav = page.getByRole('navigation', { name: 'Main' });
     await nav.getByRole('link', { name: 'Home', exact: true }).waitFor();
-    // Home first (Silo opens there), then Ask; one entry an area: its sections are tabs along the top of its pages.
+    // Home first (Silo opens there), then Ask; one entry an area: its sections are tabs along the top of its pages. Developer
+    // is listed for a holder of developer.use, as the Super admin is, once their permissions are known (D-45 a).
+    await nav.getByRole('link', { name: 'Developer', exact: true }).waitFor();
     const areas = await nav.getByRole('link').evaluateAll((all) => all.map((el) => el.textContent?.trim() ?? '').filter((t) => t !== ''));
-    assert.deepEqual(areas.filter((a) => a !== 'Silo'), ['Home', 'Ask', 'Explore', 'Findings', 'Work', 'Approvals', 'Scenarios', 'Canvas', 'Connections', 'Organisation model', 'Apps and tools', 'Governance', 'Files']);
+    assert.deepEqual(areas.filter((a) => a !== 'Silo'), ['Home', 'Ask', 'Explore', 'Findings', 'Work', 'Approvals', 'Scenarios', 'Canvas', 'Connections', 'Organisation model', 'Apps and tools', 'Governance', 'Files', 'Developer']);
     assert.equal(await nav.getByText('Siloes', { exact: true }).count(), 0, 'Siloes is absent until a Silo is enabled');
     assert.equal(await nav.getByRole('link', { name: 'Connections', exact: true }).getAttribute('aria-current'), 'page', 'the area is marked');
     assert.equal(await page.getByRole('navigation', { name: 'Connections sections' }).getByRole('link', { name: 'Connections', exact: true }).getAttribute('aria-current'), 'page', 'the section is marked');

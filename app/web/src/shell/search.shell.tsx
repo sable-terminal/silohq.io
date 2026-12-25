@@ -24,6 +24,7 @@ import { PLACES, trailOf } from '../navigation/places.navigation.ts';
 import { appHref, hitHref, scenarioHref, threadHref, typeHref, viewHref } from '../navigation/links.navigation.ts';
 import { hrefWith } from '../utils/href.util.ts';
 import { useWorkspace } from './context.shell.tsx';
+import { useListedPlace } from './listed.shell.ts';
 import styles from './search.shell.module.css';
 
 type Interaction = Extract<NonNullable<Input<'recordWorkspaceInteraction'>['body']>, { event: 'palette_command_run' }>;
@@ -140,6 +141,7 @@ function Palette({ initial }: { initial: string }) {
   const words = useMemo(() => typed.toLowerCase().split(/\s+/).filter(Boolean), [typed]);
   const query = useDebounced(typed, 200);
   const blockedOf = usePermits();
+  const listed = useListedPlace();
   const pathname = usePathname();
   const record = useMutation('recordWorkspaceInteraction', { refresh: false });
   const searchBlocked = useBlocked('searchObjects');
@@ -234,6 +236,7 @@ function Palette({ initial }: { initial: string }) {
     if (typed !== '') {
       for (const where of PLACES) {
         const p = where.place;
+        if (!listed(p)) continue;
         if (matches(words, p.label, p.purpose, p.keywords ?? [], p.does, trailOf(where))) {
           list.push({ key: `p:${p.href}`, group: 'Pages and settings', icon: p.icon ?? 'arrowRight', label: trailOf(where).join(' › '), detail: p.purpose, href: p.href });
         }
@@ -268,7 +271,7 @@ function Palette({ initial }: { initial: string }) {
         run: () => workspace.askAboutPage(typed), disabled: blockedOf('createAskThread')?.message });
     }
     return list;
-  }, [typed, settled, words, objects.data, inText.data, files.data, types.data, vocabulary, views.data, apps.data, scenarios.data, threads.data, workspace, blockedOf, setTheme]);
+  }, [typed, settled, words, objects.data, inText.data, files.data, types.data, vocabulary, views.data, apps.data, scenarios.data, threads.data, workspace, blockedOf, listed, setTheme]);
 
   useEffect(() => setActive(0), [typed]);
   const activeEntry = entries[Math.min(active, entries.length - 1)];

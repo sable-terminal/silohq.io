@@ -5,7 +5,7 @@ every operation, typed. They sign in, renew the token before it ends, send again
 (after `Retry-After`), give each keyed call an Idempotency-Key, and page through lists. A refusal is an error carrying
 Silo's code. Each is downloaded from your Silo and already points at it.
 
-Download them from **Account › Developer, SDKs**, or from code:
+Download them from **Developer › Credentials and tools, SDKs**, or from code:
 
 ```sh runnable
 curl -sf "$SILO_URL/api/v1/sdks/typescript" | tar -xz

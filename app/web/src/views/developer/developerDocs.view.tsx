@@ -7,7 +7,7 @@
 
 import { useEffect, useMemo, useState } from 'react';
 import { Badge } from '../../components/badge.component.tsx';
-import { Button, LinkButton } from '../../components/button.component.tsx';
+import { Button } from '../../components/button.component.tsx';
 import { TextField } from '../../components/field.component.tsx';
 import { Markdown } from '../../components/markdown.component.tsx';
 import { Page } from '../../components/page.component.tsx';
@@ -22,7 +22,7 @@ const SHOWN = 100;
 interface ErrorCodeEntry { code: string; categories: string[]; message?: string }
 interface ErrorCodeReference { categories: Record<string, number>; codes: ErrorCodeEntry[] }
 
-/** /account/developer-docs/: the guides, and the error codes. */
+/** Developer › Docs: the guides, and the error codes. */
 export function DeveloperDocs() {
   const [params, setParams] = useParams();
   const chosen = params.get('guide') ?? DEVELOPER_GUIDES[0]!.id;
@@ -37,7 +37,7 @@ export function DeveloperDocs() {
   return (
     <Page title="Developer docs" width="full"
       description="How to use Silo from code: credentials and sign-in, the API, the SDKs and the CLI, errors, limits and examples."
-      actions={<><LinkButton href="/account/api-explorer/" icon="search">API explorer</LinkButton><LinkButton href="/account/code-examples/" icon="code">Code examples</LinkButton><LinkButton href="/account/developer/" icon="key">Credentials, SDKs and CLI</LinkButton></>}>
+>
       <div className={styles.docs}>
         <nav aria-label="Guides" className={styles.list}>
           <ul className={styles.items}>

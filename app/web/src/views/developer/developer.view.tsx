@@ -29,7 +29,7 @@ import { useToast } from '../../components/toast.component.tsx';
 import { useMutation, usePermit, useQuery } from '../../data/query.data.ts';
 import { useWorkspace } from '../../shell/context.shell.tsx';
 import { plural } from '../../utils/format.util.ts';
-import styles from './account.view.module.css';
+import styles from '../account/account.view.module.css';
 
 type Credential = Output<'listDeveloperCredentials'>['credentials'][number];
 type Application = Output<'listOAuthApplications'>['applications'][number];
@@ -429,7 +429,7 @@ function SignedInTools() {
   );
 }
 
-/** /account/developer/: the person's own developer credentials, applications and signed-in tools. */
+/** Developer › Credentials and tools: the person's own developer credentials, applications and signed-in tools. */
 /** Where the API is described: the OpenAPI document generated from Silo's own routes, and every error code (ENG-724). */
 function Reference() {
   const origin = typeof window === 'undefined' ? '' : window.location.origin;
@@ -491,7 +491,7 @@ function Cli() {
   const mine = thisPlatform();
   const ordered = [...(builds ?? [])].sort((a, b) => Number(b.platform === mine) - Number(a.platform === mine));
   return (
-    <Section title="Silo CLI" description="Silo from the command line, as you: sign in once in your browser, then call any route above, or use its commands for what people do most. It does only what you can do here.">
+    <Section id="tools" title="Silo CLI" description="Silo from the command line, as you: sign in once in your browser, then call any route above, or use its commands for what people do most. It does only what you can do here.">
       {failed ? <ErrorMessage error={new Error('The list of downloads could not be read. Try again in a moment.')} /> : null}
       {builds !== undefined && builds.length === 0 ? (
         <Banner tone="info" title="The CLI has not been built on this Silo">Ask whoever runs this Silo to build it; until then, every route is in the SDKs above.</Banner>
@@ -558,25 +558,47 @@ function GettingStarted({ live, onMake, blocked }: { live: number; onMake: () =>
     },
     {
       id: 'call', title: 'Make your first call from code', state: called ? 'done' : live > 0 ? 'todo' : 'waiting',
-      detail: called ? 'Your requests are in Developer usage.' : 'Find an operation in the API explorer, try it here, then copy its code and run it with your credential.',
-      action: <LinkButton size="sm" variant={called || live === 0 ? 'secondary' : 'primary'} href="/account/api-explorer/" icon="search">Open the API explorer</LinkButton>,
+      detail: called ? 'Your requests are in Usage.' : 'Find an operation in the API explorer, try it here, then copy its code and run it with your credential.',
+      action: <LinkButton size="sm" variant={called || live === 0 ? 'secondary' : 'primary'} href="/developer/api-explorer/" icon="search">Open the API explorer</LinkButton>,
     },
     {
       id: 'tools', title: 'Get an SDK or the CLI', state: 'optional',
-      detail: 'Below: the Silo CLI and an SDK for TypeScript, Python, Go or Rust, already pointed at this Silo. The code examples show the common tasks in each.',
-      action: <LinkButton size="sm" href="/account/code-examples/" icon="code">See the code examples</LinkButton>,
+      detail: 'In Credentials and tools: the Silo CLI and an SDK for TypeScript, Python, Go or Rust, already pointed at this Silo. The code examples show the common tasks in each.',
+      action: <><LinkButton size="sm" href="/developer/credentials/#tools" icon="download">Get the CLI or an SDK</LinkButton>{' '}<LinkButton size="sm" href="/developer/code-examples/" icon="code">See the code examples</LinkButton></>,
     },
     {
       id: 'webhook', title: 'Hear about changes with a webhook', state: hooked ? 'done' : 'optional',
       detail: hooked ? 'You have a webhook.' : 'Silo posts each event you choose to your address, signed, so your code can act on it.',
-      action: <LinkButton size="sm" href="/connect/webhooks/" icon="send">Set up a webhook</LinkButton>,
+      action: <LinkButton size="sm" href="/developer/webhooks/" icon="send">Set up a webhook</LinkButton>,
     },
   ];
   return (
     <Section title="Getting started" description="What to do first, the next step marked."
-      actions={<LinkButton size="sm" href="/account/developer-docs/" icon="help">Read the getting started guide</LinkButton>}>
+      actions={<LinkButton size="sm" href="/developer/docs/" icon="help">Read the getting started guide</LinkButton>}>
       <Checklist label="Getting started with Developer Mode" steps={steps} />
     </Section>
+  );
+}
+
+/** Developer › Getting started (D-45 a): what Developer Mode is, and the checklist, the next step marked. */
+export function DeveloperStart() {
+  const say = useToast();
+  const credentials = useQuery('listDeveloperCredentials', { query: {} });
+  const permit = usePermit('createDeveloperCredential');
+  const [making, setMaking] = useState(false);
+  const [shown, setShown] = useState<{ credential: Credential; secret: string } | undefined>();
+  const live = useMemo(() => (credentials.data?.credentials ?? []).filter((c) => c.status === 'active').length, [credentials.data]);
+  return (
+    <Page title="Developer" width="full"
+      description="Use Silo from code and tools as yourself: scripts, pipelines, your organisation's tools, the Silo CLI and AI tools. Each does only what you can do, in the parts of Silo you choose, and every call is checked, approved where it must be and recorded, as in Silo itself. Developer Mode is for your organisation's own use: not for building products or services for others on Silo.">
+      <GettingStarted live={live} onMake={() => setMaking(true)} blocked={permit.blocked} />
+      {making ? <MakeCredential onClose={() => setMaking(false)} onMade={(credential, secret) => {
+        setMaking(false);
+        setShown({ credential, secret });
+        say('Credential made: copy its secret');
+      }} /> : null}
+      {shown !== undefined ? <SecretShown credential={shown.credential} secret={shown.secret} onClose={() => setShown(undefined)} /> : null}
+    </Page>
   );
 }
 
@@ -594,16 +616,8 @@ export function DeveloperCredentials() {
   const live = useMemo(() => (credentials.data?.credentials ?? []).filter((c) => c.status === 'active').length, [credentials.data]);
   const make = <Button icon="plus" blocked={permit.blocked} onClick={() => setMaking(true)}>Make a credential</Button>;
   return (
-    <Page title="Developer" width="full"
-      actions={<>
-        <LinkButton href="/account/developer-docs/" icon="help">Docs</LinkButton>
-        <LinkButton href="/account/api-explorer/" icon="search">API explorer</LinkButton>
-        <LinkButton href="/account/code-examples/" icon="code">Code examples</LinkButton>
-        <LinkButton href="/connect/webhooks/" icon="send">Webhooks</LinkButton>
-        <LinkButton href="/account/developer-usage/" icon="chart">See usage and requests</LinkButton>
-      </>}
-      description="Use Silo from code and tools as yourself: scripts, pipelines, your organisation's tools, the Silo CLI and AI tools. Each does only what you can do, in the parts of Silo you choose, and every call is checked, approved where it must be and recorded, as in Silo itself. Developer Mode is for your organisation's own use: not for building products or services for others on Silo.">
-      <GettingStarted live={live} onMake={() => setMaking(true)} blocked={permit.blocked} />
+    <Page title="Credentials and tools" width="full"
+      description="Credentials, applications and signed-in tools act as you: each does only what you can do, in the parts of Silo you choose, and every call is checked, approved where it must be and recorded, as in Silo itself.">
       <Section title="Credentials" actions={make} description="A client id and secret for a script, notebook or pipeline that runs without you.">
         <div className={styles.enrol}>
           {rotate.error !== undefined ? <ErrorMessage error={rotate.error} /> : null}
@@ -629,7 +643,7 @@ export function DeveloperCredentials() {
                     <Menu label={c.name} items={[
                       { label: 'Rotate its secret', icon: 'refresh', onSelect: () => setRotating(c) },
                       { label: 'Where it may be used from', icon: 'globe', onSelect: () => setPlacing(c) },
-                      { label: 'See its requests', icon: 'chart', href: `/account/developer-usage/?subject=c:${c.id}` },
+                      { label: 'See its requests', icon: 'chart', href: `/developer/usage/?subject=c:${c.id}` },
                       { label: 'Revoke', icon: 'trash', tone: 'danger', onSelect: () => setRevoking(c) },
                     ]} renderTrigger={(x) => <IconButton {...x} size="sm" label={`${c.name} actions`} icon="more" />} />
                   )) },

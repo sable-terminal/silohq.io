@@ -51,7 +51,7 @@ export function routeScope(route: Pick<PublicRoute, 'forwards' | 'writes'>): Dev
   return `${area}:${route.writes ? 'write' : 'read'}`;
 }
 
-/** Each area as people read it: the same words as the Developer page's (app/web views/account/developer.view.tsx). */
+/** Each area as people read it: the same words as Developer › Credentials and tools (app/web views/developer/developer.view.tsx). */
 export const DEVELOPER_AREA_LABELS: Readonly<Record<DeveloperArea, { label: string; what: string }>> = {
   model: { label: 'Organisational model', what: 'object types, links, matching and lineage' },
   query: { label: 'Query and Ask', what: 'questions, plans and their answers' },

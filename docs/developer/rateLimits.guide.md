@@ -48,5 +48,5 @@ simulations each count against their own budget.
 - At 100%, your organisation chooses either only to be told, or to refuse further work charged to that budget (with
   `metering.developer_budget_reached`, whose `details` name the budget) until the next day or period.
 
-**Account › Developer usage** shows each credential's and tool's requests, failures, speed, and the tokens and
+**Developer › Usage** shows each credential's and tool's requests, failures, speed, and the tokens and
 simulations it was charged.

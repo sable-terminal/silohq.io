@@ -49,58 +49,6 @@ export const ACCOUNT: readonly Place[] = [
     routes: ['readOwnAllowance'],
   },
   {
-    // Developer Mode (ENG-722, ENG-723): for holders of developer.use, the Developer role an Admin gives.
-    id: 'developer', label: 'Developer', href: '/account/developer/', icon: 'code', permission: 'developer.use',
-    purpose: 'Use Silo from code and tools as yourself: credentials, applications and signed-in tools that do only what you can.',
-    does: ['Make a credential for a script, notebook, pipeline or tool, choosing what it may read and change', 'See when each was last used',
-      'Rotate a credential\'s secret', 'Revoke a credential', 'Limit the addresses a credential may be used from', 'Register an internal tool so people sign in to it as themselves (OAuth)',
-      'See the tools you signed in to, the Silo CLI and AI tools among them, and sign one out',
-      'Download an SDK for TypeScript, Python, Go or Rust', 'Download Silo\'s CLI and sign in to this Silo from the command line'],
-    keywords: ['api', 'developer', 'credential', 'token', 'key', 'secret', 'client id', 'bearer', 'sdk', 'code', 'script', 'automation', 'programmatic',
-      'oauth', 'application', 'mcp', 'cli', 'signed in', 'consent', 'refresh token', 'client library', 'typescript', 'javascript', 'python', 'go', 'golang', 'rust', 'command line', 'terminal', 'shell'],
-    routes: ['listDeveloperCredentials', 'createDeveloperCredential', 'revokeDeveloperCredential', 'rotateDeveloperCredential', 'updateDeveloperCredential',
-      'listOAuthApplications', 'createOAuthApplication', 'revokeOAuthApplication', 'rotateOAuthApplicationSecret', 'listOAuthGrants', 'revokeOAuthGrant',
-      'readDeveloperIdentity', 'readDeveloperTerms'],
-  },
-  {
-    // Developer Mode's API explorer (ENG-730): this Silo's specification, tried as the person, with code to copy.
-    id: 'apiexplorer', label: 'API explorer', href: '/account/api-explorer/', icon: 'search', permission: 'developer.use',
-    purpose: 'Every operation you can call from code: find one by what it does, try it as yourself, and copy code that does the same.',
-    does: ['Find an operation by any word of its name, path or description', 'See what it takes, what it needs and whether it changes things',
-      'Try it as yourself, under the same checks as Silo\'s pages (a change asks first)', 'Copy the same call for Silo\'s CLI, curl, TypeScript, Python or Go'],
-    keywords: ['api', 'explorer', 'openapi', 'swagger', 'try it', 'operations', 'endpoints', 'routes', 'playground', 'reference', 'curl', 'developer'],
-    routes: [],
-  },
-  {
-    // Developer Mode's documentation (ENG-731): the guides in docs/developer, and every error code.
-    id: 'developerdocs', label: 'Developer docs', href: '/account/developer-docs/', icon: 'help', permission: 'developer.use',
-    purpose: 'How to use Silo from code: credentials and sign-in, the API, the SDKs and the CLI, errors, limits, examples and the terms.',
-    does: ['Read a guide, from making a first call to receiving signed events', 'Copy any code a guide shows',
-      'Find any error code Silo can answer with, and its HTTP status'],
-    keywords: ['docs', 'documentation', 'guides', 'api reference', 'authentication', 'oauth', 'scopes', 'rate limits', 'error codes', 'idempotency',
-      'pagination', 'webhooks', 'sdk', 'cli', 'terms', 'developer'],
-    routes: [],
-  },
-  {
-    // Developer Mode's code examples (ENG-730): what people do most from code, in each language.
-    id: 'codeexamples', label: 'Code examples', href: '/account/code-examples/', icon: 'code', permission: 'developer.use',
-    purpose: 'Code for what people do most from code: a query, proposing an Action, Data Silo SQL, a simulation, following a job and receiving events.',
-    does: ['Copy an example in TypeScript, Python or Go, on the SDKs this Silo serves', 'Copy the same with Silo\'s CLI', 'See what each example reads from the environment'],
-    keywords: ['examples', 'samples', 'snippets', 'code', 'sdk', 'typescript', 'python', 'go', 'cli', 'webhook signature', 'how to', 'developer'],
-    routes: [],
-  },
-  {
-    // Developer Mode's usage and request history (ENG-726): a person's own, or everyone's for a holder of developer.manage.
-    id: 'developerusage', label: 'Developer usage', href: '/account/developer-usage/', icon: 'chart', permission: 'developer.use',
-    purpose: 'What your credentials and signed-in tools did: requests and failures each day, the tokens their work was charged, and each request.',
-    does: ['See requests and failures per day', 'See each credential and tool with its requests, failures, speed and the tokens it was charged',
-      'See the routes called most and the errors seen most', 'Look through every request, filtered by credential, route, outcome or error',
-      'Copy a request\'s reference, which its audit events carry', 'See everyone\'s, if you manage Developer Mode'],
-    keywords: ['api', 'usage', 'requests', 'calls', 'errors', 'failures', 'rate limit', 'credits', 'tokens', 'charged', 'history', 'logs', 'request log',
-      'developer', 'credential', 'correlation', 'latency'],
-    routes: ['readDeveloperUsage', 'listDeveloperRequests', 'listDeveloperCredits'],
-  },
-  {
     id: 'organisations', label: 'Organisations', href: '/account/organisations/', icon: 'building', purpose: 'The organisations you belong to.',
     does: ['Switch organisation'], keywords: ['switch', 'tenant', 'workspace'],
     routes: ['listMyMemberships', 'switchMembership'],

@@ -1,9 +1,9 @@
 // Developer Mode, DM1 in a browser (ENG-722): a member has no Developer page until an admin gives them the Developer role
-// from Members; then, under Account › Developer, they make a credential choosing what it may do, see its secret once
+// from Members; then, in the Developer area's Credentials and tools, they make a credential choosing what it may do, see its secret once
 // with how to use it, and that secret works from code as them; rotating gives a new secret and stops the old; revoking
 // stops it. Settings › Developer Mode (ENG-725): an admin sets limits, lifetimes, rotation and addresses and turns a kind
 // of tool off; the Developer page then holds new credentials to them, and a credential's owner narrows where it is used.
-// Account › Developer usage (ENG-726): a credential's calls, failures and credits, from real requests and a real charge.
+// Developer › Usage (ENG-726): a credential's calls, failures and credits, from real requests and a real charge.
 // Webhooks (ENG-727): from Developer, a webhook added with the events chosen, its secret shown once; a test is delivered
 // signed with it, one the endpoint refuses says so, and each attempt is shown.
 
@@ -145,10 +145,15 @@ describe('Developer Mode in a browser (ENG-722)', { skip }, () => {
     await cell?.close();
   });
 
-  test('without the Developer role a member has no Developer page; an admin gives it from Members, and it appears', async () => {
+  test('without the Developer role a member has no Developer area; an admin gives it from Members, and it appears in the sidebar (D-45 a)', async () => {
     await dev.getByRole('button', { name: /^Your account/ }).waitFor();
     const menu = await accountMenu(dev);
     assert.ok(menu.includes('Profile') && !menu.includes('Developer'), menu.join(', '));
+    const sidebar = dev.getByRole('navigation', { name: 'Main' });
+    // Once the member's permissions are known, the sidebar has no Developer area.
+    await Promise.all([dev.waitForResponse((r) => r.url().includes('/api/v1/session/permissions') && r.ok()), dev.reload()]);
+    await sidebar.getByRole('link', { name: 'Home', exact: true }).waitFor();
+    assert.equal(await sidebar.getByRole('link', { name: 'Developer', exact: true }).count(), 0, 'no Developer area without the role');
 
     await admin.goto(`${origin}/settings/people/?member=${developer.membershipId}`);
     const grant = admin.getByRole('form', { name: 'Grant a role' });
@@ -158,9 +163,20 @@ describe('Developer Mode in a browser (ENG-722)', { skip }, () => {
     await admin.getByRole('table', { name: 'Their roles' }).getByRole('row').filter({ hasText: 'Developer' }).waitFor();
 
     await dev.reload();
-    await dev.getByRole('button', { name: /^Your account/ }).click();
-    await dev.getByRole('menuitem', { name: 'Developer', exact: true }).click();
-    await dev.waitForURL(/\/account\/developer\//);
+    await sidebar.getByRole('link', { name: 'Developer', exact: true }).click();
+    await dev.waitForURL(/\/developer\/start\//);
+    await dev.getByRole('list', { name: 'Getting started with Developer Mode' }).waitFor();
+    const tabs = dev.getByRole('navigation', { name: 'Developer sections' });
+    assert.deepEqual((await tabs.getByRole('link').allInnerTexts()).map((t) => t.trim()),
+      ['Getting started', 'Credentials and tools', 'Usage', 'Webhooks', 'API explorer', 'Code examples', 'Docs']);
+    await tabs.getByRole('link', { name: 'Credentials and tools' }).click();
+    await dev.waitForURL(/\/developer\/credentials\//);
+    await dev.getByText('Next: make your first credential').waitFor();
+    // The old address in Account, from a bookmark or a guide, opens the page where it is now.
+    await dev.goto(`${origin}/account/developer-usage/?subject=x`);
+    await dev.waitForURL(/\/developer\/usage\/\?subject=x/);
+    await dev.goto(`${origin}/account/developer/`);
+    await dev.waitForURL(/\/developer\/credentials\//);
     await dev.getByText('Next: make your first credential').waitFor();
     assert.deepEqual(problems, []);
   });
@@ -315,8 +331,8 @@ describe('Developer Mode in a browser (ENG-722)', { skip }, () => {
     assert.deepEqual([policy.policy.budget.personSimulations, policy.policy.budget.credentialSimulations, policy.policy.budget.personTokens], [40, 10, null]);
     assert.equal((policy.policy.lifetime as { maxJobMinutes?: number }).maxJobMinutes, 120);
 
-    // The Developer page holds a new credential to the organisation's longest lifetime, and says when it must be rotated.
-    await dev.goto(`${origin}/account/developer/`);
+    // Credentials and tools holds a new credential to the organisation's longest lifetime, and says when it must be rotated.
+    await dev.goto(`${origin}/developer/credentials/`);
     await dev.getByRole('button', { name: 'Make a credential' }).first().click();
     const making = dev.getByRole('dialog', { name: 'Make a credential' });
     await making.getByText('your organisation allows at most 30 days', { exact: false }).waitFor();
@@ -342,10 +358,8 @@ describe('Developer Mode in a browser (ENG-722)', { skip }, () => {
     assert.deepEqual(problems, []);
   });
   test('Developer usage shows a credential\'s calls, errors and credits from real requests (ENG-726)', async () => {
-    await dev.getByRole('button', { name: /^Your account/ }).click();
-    await dev.getByRole('menuitem', { name: 'Developer usage' }).waitFor();
-    await dev.keyboard.press('Escape');
-    await dev.goto(`${origin}/account/developer/`);
+    await dev.goto(`${origin}/developer/credentials/`);
+    await dev.getByRole('navigation', { name: 'Developer sections' }).getByRole('link', { name: 'Usage', exact: true }).waitFor();
     await dev.getByRole('button', { name: 'Make a credential' }).first().click();
     const making = dev.getByRole('dialog', { name: 'Make a credential' });
     await making.getByLabel('Name').fill('Usage report');
@@ -403,7 +417,7 @@ describe('Developer Mode in a browser (ENG-722)', { skip }, () => {
     const row = dev.getByRole('table', { name: 'Your credentials' }).getByRole('row').filter({ hasText: 'Usage report' });
     await row.getByRole('button', { name: 'Usage report actions' }).click();
     await dev.getByRole('menuitem', { name: 'See its requests' }).click();
-    await dev.waitForURL(new RegExp(`/account/developer-usage/\\?subject=c(:|%3A)${id}`));
+    await dev.waitForURL(new RegExp(`/developer/usage/\\?subject=c(:|%3A)${id}`));
     await dev.getByRole('heading', { name: 'Developer usage', level: 1 }).waitFor();
     const figures = dev.locator('div').filter({ has: dev.getByText('Requests', { exact: true }) }).first();
     await figures.waitFor();
@@ -431,16 +445,16 @@ describe('Developer Mode in a browser (ENG-722)', { skip }, () => {
 
     // An admin who manages Developer Mode sees everyone's; the member does not get the choice.
     assert.equal(await dev.getByLabel('Whose').count(), 0);
-    await admin.goto(`${origin}/account/developer-usage/?whose=everyone`);
+    await admin.goto(`${origin}/developer/usage/?whose=everyone`);
     await admin.getByRole('table', { name: 'Credentials and tools' }).getByRole('row').filter({ hasText: 'Usage report' }).waitFor();
     await admin.getByRole('columnheader', { name: 'Person' }).first().waitFor();
     assert.deepEqual(problems, []);
   });
 
   test('a webhook added from Developer, its secret shown once; a test is delivered signed, a refused one says so, each attempt shown (ENG-727)', async () => {
-    await dev.goto(`${origin}/account/developer/`);
-    await dev.getByRole('link', { name: 'Webhooks' }).click();
-    await dev.waitForURL(`${origin}/connect/webhooks/`);
+    await dev.goto(`${origin}/developer/start/`);
+    await dev.getByRole('navigation', { name: 'Developer sections' }).getByRole('link', { name: 'Webhooks' }).click();
+    await dev.waitForURL(`${origin}/developer/webhooks/`);
     await dev.getByRole('region', { name: 'No webhook yet' }).getByRole('button', { name: 'Add a webhook' }).click();
     const dialog = dev.getByRole('dialog', { name: 'Add a webhook' });
     await dialog.getByLabel('Name').fill('Change feed');
@@ -489,9 +503,9 @@ describe('Developer Mode in a browser (ENG-722)', { skip }, () => {
 
   test('the API explorer: an operation found by what it does, tried as the person, its code copied and run as it is (ENG-730)', async () => {
     await dev.context().grantPermissions(['clipboard-read', 'clipboard-write'], { origin });
-    await dev.goto(`${origin}/account/developer/`);
+    await dev.goto(`${origin}/developer/credentials/`);
     await dev.getByRole('link', { name: 'API explorer' }).first().click();
-    await dev.waitForURL(`${origin}/account/api-explorer/`);
+    await dev.waitForURL(`${origin}/developer/api-explorer/`);
     await dev.getByRole('searchbox', { name: 'Find an operation' }).fill('webhook events');
     const ops = dev.getByRole('navigation', { name: 'Operations' });
     await ops.getByRole('button', { name: /listWebhookEvents/ }).click();
@@ -531,7 +545,7 @@ describe('Developer Mode in a browser (ENG-722)', { skip }, () => {
   });
 
   test('the code examples: each task in each language, every one of them compiling against what this Silo serves (ENG-730)', async () => {
-    await dev.goto(`${origin}/account/code-examples/`);
+    await dev.goto(`${origin}/developer/code-examples/`);
     for (const example of CODE_EXAMPLES) await dev.getByRole('heading', { name: example.title }).waitFor();
     await dev.getByRole('tab', { name: 'Python' }).click();
     await dev.getByLabel(`${CODE_EXAMPLES[0]!.title}: Python`).getByText('run_named_plan', { exact: false }).waitFor();
@@ -572,7 +586,8 @@ describe('Developer Mode in a browser (ENG-722)', { skip }, () => {
   });
 
   test('Getting started marks the next step: a credential, then a first call from code (ENG-730)', async () => {
-    await dev.goto(`${origin}/account/developer/`);
+    await dev.goto(`${origin}/developer/`);
+    await dev.waitForURL(`${origin}/developer/start/`);
     const steps = dev.getByRole('list', { name: 'Getting started with Developer Mode' });
     await steps.waitFor();
     // Earlier tests made a credential and called Silo with it: both done, and nothing required is left.
@@ -585,13 +600,13 @@ describe('Developer Mode in a browser (ENG-722)', { skip }, () => {
 
   test('Developer docs: the guides beside their list, each code block copied as shown, and every error code found by a word (ENG-731)', async () => {
     await dev.context().grantPermissions(['clipboard-read', 'clipboard-write'], { origin });
-    await dev.goto(`${origin}/account/developer/`);
+    await dev.goto(`${origin}/developer/start/`);
     await dev.getByRole('link', { name: 'Docs', exact: true }).click();
-    await dev.waitForURL(`${origin}/account/developer-docs/`);
+    await dev.waitForURL(`${origin}/developer/docs/`);
     await dev.getByRole('heading', { name: 'Getting started', level: 2 }).waitFor();
     const guides = dev.getByRole('navigation', { name: 'Guides' });
     await guides.getByRole('button', { name: 'The CLI' }).click();
-    await dev.waitForURL(`${origin}/account/developer-docs/?guide=cli`);
+    await dev.waitForURL(`${origin}/developer/docs/?guide=cli`);
     await dev.getByRole('heading', { name: 'The CLI', level: 2 }).waitFor();
     const block = dev.getByRole('article').locator('pre').filter({ hasText: 'silo whoami --output json' });
     const shown = await block.innerText();

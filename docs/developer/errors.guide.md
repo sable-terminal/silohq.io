@@ -20,7 +20,7 @@ A refusal answers with an HTTP status and a body that names what happened:
 - **`details`** holds facts about the refusal, such as the scope that was missing. **`issues`** lists what was wrong
   with each field of a request that was not valid.
 - **The answer's `X-Correlation-Id`** is the request's reference. Quote it when asking about a request; Account ›
-  Developer usage finds it, and its audit events carry it.
+  Developer › Usage finds it, and its audit events carry it.
 
 ```sh runnable
 TOKEN=$(curl -sf -X POST "$SILO_URL/api/v1/oauth/token" -u "$SILO_CLIENT_ID:$SILO_CLIENT_SECRET" \
@@ -52,7 +52,7 @@ Something you may not see answers as not found, so that it does not say it exist
 ## Every code
 
 All the codes Silo can answer with are at `/api/v1/error-codes.json`, with their categories and, where it is fixed,
-their message. It needs no token. Account › Developer docs lets you search them.
+their message. It needs no token. Developer › Docs lets you search them.
 
 ```sh runnable
 curl -sf "$SILO_URL/api/v1/error-codes.json" | head -c 300; echo

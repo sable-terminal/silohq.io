@@ -90,7 +90,7 @@ describe('Developer Mode OAuth in a browser (ENG-723)', { skip }, () => {
   });
 
   test('a registered tool: its secret once; the consent page names it; allowing gives the tool the person\'s session; signing out ends it', async () => {
-    await dev.goto(`${origin}/account/developer/`);
+    await dev.goto(`${origin}/developer/credentials/`);
     await dev.getByRole('button', { name: 'Register an application' }).click();
     const dialog = dev.getByRole('dialog', { name: 'Register an application' });
     await dialog.getByLabel('Name').fill('Planning board');
@@ -129,7 +129,7 @@ describe('Developer Mode OAuth in a browser (ENG-723)', { skip }, () => {
     assert.equal(jobs.status, 200, await jobs.text());
 
     await dev.unroute(`${CALLBACK}**`);
-    await dev.goto(`${origin}/account/developer/`);
+    await dev.goto(`${origin}/developer/credentials/`);
     const row = dev.getByRole('table', { name: 'Your signed-in tools' }).getByRole('row').filter({ hasText: 'Planning board' });
     await row.getByText('Signed in').waitFor();
     await shot(dev, 'oauth-signed-in');

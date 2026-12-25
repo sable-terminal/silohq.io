@@ -791,7 +791,7 @@ export const ERROR_CODES: readonly ErrorCodeReference[] = [
   { code: 'developer.lifetime_exceeded', categories: ['forbidden'], message: 'your organisation allows credentials to last <maxCredentialDays> days: make a new one' },
   { code: 'developer.policy_changed', categories: ['conflict'], message: 'someone changed Developer Mode\'s controls since you opened them: look again, then make your change' },
   { code: 'developer.policy_invalid', categories: ['validation'] },
-  { code: 'developer.rotation_due', categories: ['forbidden'], message: 'your organisation requires a credential\'s secret to be rotated every <rotationDays> days: rotate it in Account, Developer' },
+  { code: 'developer.rotation_due', categories: ['forbidden'], message: 'your organisation requires a credential\'s secret to be rotated every <rotationDays> days: rotate it in Developer, Credentials and tools' },
   { code: 'developer.scope_missing', categories: ['forbidden'], message: 'this credential does not have the <scope> scope: make one that does' },
   { code: 'developer.scope_not_allowed', categories: ['validation', 'forbidden'], message: 'your organisation does not allow <kind> the <refused> scope' },
   { code: 'directory.cell_immutable', categories: ['conflict'], message: 'a cell keeps its kind, residency and hostname for life' },

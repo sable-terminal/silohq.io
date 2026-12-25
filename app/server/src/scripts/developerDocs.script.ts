@@ -1,5 +1,5 @@
 // Developer Mode's documentation (DM10, ENG-731): the guides in docs/developer/*.guide.md, written once and shown in
-// Silo at Account, Developer docs. Generated into app/web/src/help/developerDocs.generated.ts, which the page draws;
+// Silo at Developer › Docs. Generated into app/web/src/help/developerDocs.generated.ts, which the page draws;
 // tests/architecture/developerDocs.test.ts fails until it is current, and tests/services/developerDocs.test.ts runs
 // every block a guide marks runnable against a cell, so what the guides say is what Silo does.
 //
@@ -93,7 +93,7 @@ export function developerDocs(): string {
     '  readonly markdown: string;',
     '}',
     '',
-    '/** Developer Mode\'s guides, in the order Account, Developer docs lists them. */',
+    '/** Developer Mode\'s guides, in the order Developer › Docs lists them. */',
     'export const DEVELOPER_GUIDES: readonly DeveloperGuide[] = [',
     ...entries,
     '];',

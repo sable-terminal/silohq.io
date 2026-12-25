@@ -15,6 +15,7 @@ import { Popover } from '../components/popover.component.tsx';
 import { useQuery } from '../data/query.data.ts';
 import { AREAS } from '../navigation/areas.navigation.ts';
 import { areaOf } from '../navigation/places.navigation.ts';
+import { useListedPlace } from './listed.shell.ts';
 import styles from './split.shell.module.css';
 
 /** The page open beside, shared by every part of the frame that opens or shows it. */
@@ -46,6 +47,7 @@ export function SplitButton() {
   const here = useHere();
   const beside = useBeside();
   const shortcuts = useQuery('listShortcuts', {}, { staleMs: 5 * 60_000 });
+  const listed = useListedPlace();
   if (beside !== undefined) {
     return <IconButton label="Split screen is on: close the page beside" icon="panelRight" aria-pressed className={styles.on} onClick={() => openBeside(undefined)} />;
   }
@@ -71,7 +73,7 @@ export function SplitButton() {
             ) : null}
             <p className={styles.pickerLabel}>Areas</p>
             <div className={styles.areas}>
-              {AREAS.map((a) => (
+              {AREAS.filter(listed).map((a) => (
                 <button key={a.id} type="button" className={styles.pick} onClick={() => pick(a.href)}><Icon name={a.icon} size={15} />{a.label}</button>
               ))}
             </div>

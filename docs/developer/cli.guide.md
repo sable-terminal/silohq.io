@@ -5,10 +5,10 @@ in Silo.
 
 ## Install it
 
-Download it from **Account › Developer, Silo CLI**, choosing your computer. Each build shows its SHA-256 to check.
+Download it from **Developer › Credentials and tools, Silo CLI**, choosing your computer. Each build shows its SHA-256 to check.
 
 - **macOS and Linux:** make it executable with `chmod +x ./silo`, and put it on your path.
-- **Signed builds:** Account › Developer says whether each build is signed. A signed macOS build is notarised by
+- **Signed builds:** Developer › Credentials and tools says whether each build is signed. A signed macOS build is notarised by
   Apple, and a signed Windows build carries Silo's Authenticode signature.
 - **An unsigned build:** check it by its SHA-256. On a Mac, the first time you run a build that is not notarised, macOS
   may say it cannot check the download: run `xattr -d com.apple.quarantine ./silo`, or open it from Finder with

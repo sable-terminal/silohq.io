@@ -1,6 +1,6 @@
 # Examples
 
-**Account › Code examples** has code for what people do most, in TypeScript, Python and Go, and with the CLI:
+**Developer › Code examples** has code for what people do most, in TypeScript, Python and Go, and with the CLI:
 
 - a count in your model's names;
 - proposing an Action and following it;
@@ -9,7 +9,7 @@
 - following a background job;
 - receiving events.
 
-Each example names what it reads from the environment, so it runs as it is once those are set. **Account › API
+Each example names what it reads from the environment, so it runs as it is once those are set. **Developer › API
 explorer** gives the same for any one operation, as you filled it in.
 
 ## Receiving events

@@ -1083,7 +1083,8 @@ Tommy decides:
 
 Built as 2.11 says, except where it sits: the sidebar is spec 33.3's fixed set of areas, so a Developer area there is
 D-45 in `decisionsNeeded.md`. Until Tommy decides, the pages are under Account, beside Developer and Developer usage,
-and link to one another, so moving them changes only the navigation. Credentials, applications, signed-in tools, usage,
+and link to one another, so moving them changes only the navigation. Tommy chose the Developer area on 25 December (D-45 a, section 7):
+the pages moved there the same day (ENG-749). Credentials, applications, signed-in tools, usage,
 request history, webhooks, the SDKs and the CLI were built in DM1 to DM8; DM9 adds what was missing.
 
 **Getting started** (Account › Developer): a checklist with the next step marked.
@@ -1398,6 +1399,36 @@ Until then the builds stay unsigned, with their SHA-256 shown, and nobody outsid
 - **A real build:** of three platforms, signing what it could, recorded, and the gateway's list of builds showing it.
 - **Web:** the download page shows each build's signing.
 
+### After the decisions: the Developer area, 25 December 2026 (ENG-749)
+
+Developer Mode's pages moved from Account into a **Developer** area of the sidebar, as 2.11 says (D-45 a).
+- **Where it sits:** in Manage Silo, after Files. It is listed only for holders of `developer.use`, once their
+  permissions are known, in the sidebar, the split screen's areas and search; others never see it.
+- **Its tabs**, each its own address:
+
+  | Tab | Address | Was |
+  |---|---|---|
+  | Getting started | `/developer/start/` | the top of Account › Developer |
+  | Credentials and tools | `/developer/credentials/` | Account › Developer: credentials, applications, signed-in tools, the CLI, the SDKs and the reference |
+  | Usage | `/developer/usage/` | Account › Developer usage |
+  | Webhooks | `/developer/webhooks/` | a link to Connections › Webhooks |
+  | API explorer | `/developer/api-explorer/` | Account › API explorer |
+  | Code examples | `/developer/code-examples/` | Account › Code examples |
+  | Docs | `/developer/docs/` | Account › Developer docs |
+
+- **Webhooks** is the same page as Connections › Webhooks. Its capabilities' home stays Connections, where people who
+  are not developers manage them; here a developer stays in their own area.
+- **Old addresses:** each `/account/` address sends the browser on to the new one with its parameters, so bookmarks,
+  notifications and older guides still work. `/developer/` opens Getting started.
+- **Getting started** can make the first credential where it is, its secret shown once, as Credentials and tools does.
+  Its "Get an SDK or the CLI" step opens Credentials and tools at the CLI.
+- **Words:** the guides in `docs/developer`, the CLI, the TypeScript SDK's comments, the error a credential overdue for
+  rotation answers with, the consent page and Settings name the new places.
+- **The specification:** 33.3 gains the area (`docs/siloSpecAmendments.doc.md`).
+- **Tested:** web navigation (every capability still has one home; the areas in order, Developer after Files), developer
+  (no area without the role; given the role, the area appears with its seven tabs in order; an old address with its
+  parameters opens the new page; every flow through the new addresses), OAuth, coverage and accessibility.
+
 ## 5. The brief (Tommy, 23 December 2026)
 
 "Admin can grant developer permissions to users. Every single feature must be accessible via API."
@@ -1462,7 +1493,7 @@ ticket named.
 - **D-41, publishing names: (a), with `@silohq/sdk` on npm from the outset** (ENG-738). Nothing is published yet.
   - *Requirement:* the SDKs do not grant permission to build external commercial products on Silo's infrastructure.
     Developer Mode is for a customer's internal organisational use, as 2.13 says. Every SDK's README, the CLI and
-    Account › Developer say so (ENG-738).
+    Developer › Credentials and tools say so (ENG-738).
 
 **The CLI (DM8)**
 - **D-42, where sign-ins are kept: (a), the operating system's keychain wherever there is one** (ENG-739).
@@ -1471,3 +1502,10 @@ ticket named.
   Apple Developer ID and a Windows code-signing certificate. Until then the builds are for Silo's own use.
 - **D-44, package managers: (b) for launch, downloads from the cell only.** Homebrew and winget follow after
   11 January, once the binaries are signed (ENG-741).
+
+## 7. Decision, 25 December 2026
+
+Tommy: "agree with all your recommendations" (`decisionsNeeded.md`, D-45).
+- **D-45, where the Developer area sits: (a), a Developer area in the sidebar,** shown only to holders of
+  `developer.use`, in Manage Silo after Files, with the tabs 2.11 names. Built the same day (ENG-749): see *After the
+  decisions: the Developer area*.

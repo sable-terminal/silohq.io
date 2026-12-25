@@ -5,7 +5,6 @@
 // each example says what it reads from the environment, and copies as it is.
 
 import { Badge } from '../../components/badge.component.tsx';
-import { LinkButton } from '../../components/button.component.tsx';
 import { CopyButton } from '../../components/copy.component.tsx';
 import { Page, Section } from '../../components/page.component.tsx';
 import { TabPanel, Tabs, useTab, type TabDef } from '../../components/tabs.component.tsx';
@@ -23,13 +22,13 @@ const SETUP: Readonly<Record<ExampleLanguage, string>> = {
   cli: 'Sign in once with silo login and this Silo\'s address (Developer, Silo CLI). In CI, set SILO_URL, SILO_CLIENT_ID and SILO_CLIENT_SECRET instead.',
 };
 
-/** /account/code-examples/: code for what people do most, to copy. */
+/** Developer › Code examples: code for what people do most, to copy. */
 export function CodeExamples() {
   const [language, setLanguage] = useTab(LANGUAGES, 'lang');
   return (
     <Page title="Code examples" width="full"
       description="Code for what people do most, on the SDKs and CLI this Silo serves. Each runs as the credential it is given, doing only what its person may do."
-      actions={<><LinkButton href="/account/developer-docs/" icon="help">Docs</LinkButton><LinkButton href="/account/api-explorer/" icon="search">API explorer</LinkButton><LinkButton href="/account/developer/" icon="key">Credentials, SDKs and CLI</LinkButton></>}>
+>
       <div className={styles.examplesBar}>
         <Tabs tabs={LANGUAGES} current={language} onChange={setLanguage} label="Language" group="examples" />
         <p className={styles.note}>{SETUP[language]} Each needs SILO_CLIENT_ID and SILO_CLIENT_SECRET: a developer credential&apos;s, from Developer, Credentials.</p>

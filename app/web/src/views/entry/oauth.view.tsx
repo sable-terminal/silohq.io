@@ -17,7 +17,7 @@ import { Button } from '../../components/button.component.tsx';
 import { Checkbox, FormActions, TextField } from '../../components/field.component.tsx';
 import { useData } from '../../data/query.data.ts';
 import { here, signInHref } from '../../utils/href.util.ts';
-import { ALL_SCOPES, DEVELOPER_AREAS, orderedScopes } from '../account/developer.view.tsx';
+import { ALL_SCOPES, DEVELOPER_AREAS, orderedScopes } from '../developer/developer.view.tsx';
 import accountStyles from '../account/account.view.module.css';
 import { EntryFrame } from './frame.view.tsx';
 import { useAttempt } from './signIn.view.tsx';
@@ -121,7 +121,7 @@ function Choice({ client, requested, allowed, busy, problem, onDecide }: {
         <Button onClick={() => onDecide(false, [])} disabled={busy}>Don't allow</Button>
         <Button variant="primary" pending={busy} disabled={scopes.size === 0} onClick={() => onDecide(true, orderedScopes(scopes))}>Allow</Button>
       </FormActions>
-      <p className={accountStyles.note}>You can sign it out at any time from Account, Developer, Signed-in tools.</p>
+      <p className={accountStyles.note}>You can sign it out at any time from Developer, Credentials and tools, Signed-in tools.</p>
     </div>
   );
 }
@@ -194,7 +194,7 @@ export function OAuthDevice() {
   if (decided !== undefined) {
     return (
       <EntryFrame title={decided === 'allowed' ? 'Done: go back to your device' : 'Not allowed'} foot={HOME}>
-        <p>{decided === 'allowed' ? 'It is signed in as you and carries on by itself. You can sign it out from Account, Developer.'
+        <p>{decided === 'allowed' ? 'It is signed in as you and carries on by itself. You can sign it out from Developer, Credentials and tools.'
           : 'The device was told no. Nothing was shared.'}</p>
       </EntryFrame>
     );

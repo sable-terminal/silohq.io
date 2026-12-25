@@ -18,7 +18,7 @@ import { DataTable } from '../../components/table.component.tsx';
 import { Time } from '../../components/time.component.tsx';
 import { useToast } from '../../components/toast.component.tsx';
 import { useMutation, useQuery } from '../../data/query.data.ts';
-import { ALL_SCOPES, DEVELOPER_AREAS, orderedScopes, ScopePicker } from '../account/developer.view.tsx';
+import { ALL_SCOPES, DEVELOPER_AREAS, orderedScopes, ScopePicker } from '../developer/developer.view.tsx';
 import styles from './settings.view.module.css';
 
 type Policy = Output<'readDeveloperPolicy'>['policy'];
@@ -177,7 +177,7 @@ function PolicyForm({ policy }: { policy: Policy }) {
               hint="Work asked for from code goes on after its access token ends, while its credential or tool may still be used, up to this long. 360 is six hours." />
           </div>
           <Checkbox label="Require credentials' secrets to be rotated" checked={draft.rotate} onChange={(e) => set('rotate')(e.target.checked)}
-            hint="A credential not rotated in time stops until its owner rotates it in Account, Developer." />
+            hint="A credential not rotated in time stops until its owner rotates it in Developer, Credentials and tools." />
           {draft.rotate ? (
             <div className={styles.fields}>
               <TextField label="Rotate at least every, days" type="number" min={1} max={365} required inputMode="numeric" {...field('rotationDays')} />

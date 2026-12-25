@@ -1,6 +1,6 @@
 // Code for what people do most from code (Developer Mode, DM9, ENG-730): a query in the model's names, proposing an
 // Action, Data Silo SQL, a simulation, following a background job, and receiving events. One example each in
-// TypeScript, Python and Go, on the SDKs this Silo serves (Account › Developer, SDKs), and with Silo's CLI. Each reads
+// TypeScript, Python and Go, on the SDKs this Silo serves (Developer › Credentials and tools, SDKs), and with Silo's CLI. Each reads
 // what it needs from the environment, so it runs as it is once those are set. tests/developer.test.ts typechecks every
 // TypeScript example against the SDK the cell serves, compiles every Python one and vets every Go one.
 
@@ -18,7 +18,7 @@ export interface CodeExample {
 const TS_CLIENT = [
   "import { Silo } from './silo.ts';",
   '',
-  '// A developer credential\'s id and secret (Account › Developer), or an API client\'s.',
+  '// A developer credential\'s id and secret (Developer › Credentials and tools), or an API client\'s.',
   "const silo = new Silo({ credentials: { clientId: process.env['SILO_CLIENT_ID']!, clientSecret: process.env['SILO_CLIENT_SECRET']! } });",
 ].join('\n');
 const TS_WAIT = 'const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));';
@@ -28,7 +28,7 @@ const PY_CLIENT = [
   '',
   'from silo import ClientCredentials, Silo',
   '',
-  '# A developer credential\'s id and secret (Account › Developer), or an API client\'s.',
+  '# A developer credential\'s id and secret (Developer › Credentials and tools), or an API client\'s.',
   'silo = Silo(ClientCredentials(os.environ["SILO_CLIENT_ID"], os.environ["SILO_CLIENT_SECRET"]))',
 ].join('\n');
 const goMain = (imports: readonly string[], body: string): string => [
@@ -42,7 +42,7 @@ const goMain = (imports: readonly string[], body: string): string => [
   '',
   'func main() {',
   '\tctx := context.Background()',
-  '\t// A developer credential\'s id and secret (Account › Developer), or an API client\'s.',
+  '\t// A developer credential\'s id and secret (Developer › Credentials and tools), or an API client\'s.',
   '\tclient := silo.New(silo.Options{Credentials: silo.ClientCredentials{ClientID: os.Getenv("SILO_CLIENT_ID"), ClientSecret: os.Getenv("SILO_CLIENT_SECRET")}})',
   body,
   '}',

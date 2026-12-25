@@ -142,7 +142,7 @@ export function typescriptFiles(model: SdkModel): { path: string; body: string }
         '```ts',
         "import { Silo, isSiloError } from './silo.ts';",
         '',
-        '// A developer credential (Account, Developer) or an API client: its id and secret.',
+        '// A developer credential (Developer, Credentials and tools) or an API client: its id and secret.',
         `const silo = new Silo({ credentials: { clientId: process.env.SILO_CLIENT_ID!, clientSecret: process.env.SILO_CLIENT_SECRET! } });`,
         `const answer = await silo.${example.name}(${example.params?.required ? '{ /* … */ }' : ''});`,
         '```',

@@ -6,7 +6,7 @@ Silo, and its scopes narrow it further.
 
 ## Credentials: code that runs without you
 
-A credential is a client id and a secret that you make in Account › Developer. Code exchanges them for an access
+A credential is a client id and a secret that you make in Developer › Credentials and tools. Code exchanges them for an access
 token at the token endpoint, using OAuth 2.0 client credentials, with the id and secret as HTTP Basic:
 
 ```sh runnable
@@ -29,7 +29,7 @@ as `accessToken` with its `expiresAt`.
 A tool your organisation builds, Silo's CLI, or an AI tool signs a person in through Silo's own consent page. The tool
 then acts as that person.
 
-- **Register it** in Account › Developer, Applications:
+- **Register it** in Developer › Credentials and tools, Applications:
   - a *confidential* one is a server that keeps a secret;
   - a *public* one is a program on people's own computers, with no secret;
   - list where it may send people back: an https address, a loopback address such as `http://127.0.0.1/callback` (any
@@ -50,7 +50,7 @@ then acts as that person.
   - a person's sign-in gives a refresh token of 30 days, and every use gives a new one: keep the newest;
   - a refresh token used twice ends the whole sign-in, since it means it was copied;
   - a sign-in lasts at most a year (your organisation may say less).
-- **Revoking:** a person ends a sign-in in Account › Developer, Signed-in tools. Revoking an application ends every
+- **Revoking:** a person ends a sign-in in Developer › Credentials and tools, Signed-in tools. Revoking an application ends every
   sign-in through it. A tool ends its own with `POST /api/v1/oauth/revoke` (RFC 7009).
 - **Discovery:** Silo's metadata is at `/.well-known/oauth-authorization-server` (RFC 8414). MCP clients may register
   themselves at `/api/v1/oauth/register`; the consent page then says Silo cannot vouch for them.

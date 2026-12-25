@@ -1412,3 +1412,12 @@ C.H.A.O.S full specification and its Confluence engineering record); the design 
 - **Thresholds**: D408's (90% of the values keys, with 0.9 credibility, from ten or more values; a few values all keys
   and named or distinctive), configurable; the specification leaves final values open until measured.
 
+## The Developer area (D-45, ENG-749, 2026-12-25)
+
+Tommy chose D-45 (a) on 25 December 2026, as `docs/siloDeveloperMode.doc.md` 2.11 proposed. Amends 33.3.
+
+- **33.3.** The sidebar gains a **Developer** area in Manage Silo, after Files. Unlike the other areas, it is listed
+  only for holders of `developer.use` (the Developer role an Admin gives), not shown disabled to everyone else: it holds
+  the person's own credentials and signed-in tools, as Account does. Its sections are Getting started, Credentials and
+  tools, Usage, Webhooks, API explorer, Code examples and Docs. Webhooks is the same page as Connections › Webhooks,
+  whose home stays in Connections.

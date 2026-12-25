@@ -2,11 +2,11 @@
 
 import type { ComponentType } from 'react';
 import { Allowance } from './account/allowance.view.tsx';
-import { DeveloperCredentials } from './account/developer.view.tsx';
-import { DeveloperUsage } from './account/developerUsage.view.tsx';
-import { ApiExplorer } from './account/apiExplorer.view.tsx';
-import { CodeExamples } from './account/codeExamples.view.tsx';
-import { DeveloperDocs } from './account/developerDocs.view.tsx';
+import { DeveloperCredentials, DeveloperStart } from './developer/developer.view.tsx';
+import { DeveloperUsage } from './developer/developerUsage.view.tsx';
+import { ApiExplorer } from './developer/apiExplorer.view.tsx';
+import { CodeExamples } from './developer/codeExamples.view.tsx';
+import { DeveloperDocs } from './developer/developerDocs.view.tsx';
 import { DeveloperModeSettings } from './settings/developerMode.view.tsx';
 import { YourModel } from './account/model.view.tsx';
 import { Devices } from './account/devices.view.tsx';
@@ -98,11 +98,6 @@ export const VIEWS: Readonly<Record<string, ComponentType>> = {
   '/account/security/': Security,
   '/account/devices/': Devices,
   '/account/allowance/': Allowance,
-  '/account/developer/': DeveloperCredentials,
-  '/account/developer-usage/': DeveloperUsage,
-  '/account/api-explorer/': ApiExplorer,
-  '/account/code-examples/': CodeExamples,
-  '/account/developer-docs/': DeveloperDocs,
   '/account/model/': YourModel,
   '/account/organisations/': Organisations,
   '/ask/threads/': Threads,
@@ -140,6 +135,13 @@ export const VIEWS: Readonly<Record<string, ComponentType>> = {
   '/files/folders/': Folders,
   '/files/shared/': SharedFiles,
   '/files/media/': MediaSets,
+  '/developer/start/': DeveloperStart,
+  '/developer/credentials/': DeveloperCredentials,
+  '/developer/usage/': DeveloperUsage,
+  '/developer/webhooks/': Webhooks,
+  '/developer/api-explorer/': ApiExplorer,
+  '/developer/code-examples/': CodeExamples,
+  '/developer/docs/': DeveloperDocs,
   '/siloes/overview/': Overview,
   '/siloes/capture/': Capture,
   '/siloes/import/': ImportSiloes,

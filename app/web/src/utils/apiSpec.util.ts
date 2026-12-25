@@ -172,7 +172,7 @@ const shell = (s: string): string => `'${s.replace(/'/g, `'\\''`)}'`;
 
 export function curlCode(op: ApiOperation, input: CallInput, origin: string): string {
   const lines = [
-    '# A token for a developer credential (Account › Developer): its id and secret, as client credentials.',
+    '# A token for a developer credential (Developer › Credentials and tools): its id and secret, as client credentials.',
     `SILO_TOKEN=$(curl -s -X POST ${origin}/api/v1/oauth/token -u "$SILO_CLIENT_ID:$SILO_CLIENT_SECRET" -d grant_type=client_credentials | sed -E 's/.*"access_token":"([^"]+)".*/\\1/')`,
     '',
     `curl -X ${op.method} ${shell(`${origin}${callPath(op, input.values)}`)} \\`,
@@ -216,7 +216,7 @@ export function typescriptCode(op: ApiOperation, input: CallInput): string {
   return [
     "import { Silo } from './silo.ts';",
     '',
-    '// A developer credential\'s id and secret (Account › Developer), or an API client\'s.',
+    '// A developer credential\'s id and secret (Developer › Credentials and tools), or an API client\'s.',
     "const silo = new Silo({ credentials: { clientId: process.env['SILO_CLIENT_ID']!, clientSecret: process.env['SILO_CLIENT_SECRET']! } });",
     `const answer = await silo.${op.name}(${args.join(', ')});`,
     'console.log(JSON.stringify(answer, null, 2));',
@@ -255,7 +255,7 @@ export function pythonCode(op: ApiOperation, input: CallInput): string {
     '',
     'from silo import ClientCredentials, Silo',
     '',
-    '# A developer credential\'s id and secret (Account › Developer), or an API client\'s.',
+    '# A developer credential\'s id and secret (Developer › Credentials and tools), or an API client\'s.',
     'silo = Silo(ClientCredentials(os.environ["SILO_CLIENT_ID"], os.environ["SILO_CLIENT_SECRET"]))',
     `answer = silo.${pyName(op.name)}(${args.join(', ')})`,
     'print(json.dumps(answer, indent=2))',
@@ -287,7 +287,7 @@ export function goCode(op: ApiOperation, input: CallInput): string {
     ')',
     '',
     'func main() {',
-    '\t// A developer credential\'s id and secret (Account › Developer), or an API client\'s.',
+    '\t// A developer credential\'s id and secret (Developer › Credentials and tools), or an API client\'s.',
     '\tclient := silo.New(silo.Options{Credentials: silo.ClientCredentials{ClientID: os.Getenv("SILO_CLIENT_ID"), ClientSecret: os.Getenv("SILO_CLIENT_SECRET")}})',
     `\troute := silo.Route{Name: ${JSON.stringify(op.name)}, Method: ${JSON.stringify(op.method)}, Path: ${JSON.stringify(op.path)}, Keyed: ${op.keyed}, SignedIn: true}`,
     `\tanswer, err := client.Call(context.Background(), route, ${pathArg}, ${queryArg}, ${bodyArg})`,

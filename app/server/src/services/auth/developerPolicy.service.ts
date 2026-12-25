@@ -144,7 +144,7 @@ export function requireCredentialCurrent(rules: DeveloperRules, credential: Pick
   }
   const due = rotationDueAt(rules, credential);
   if (due !== null && Date.parse(due) <= at) {
-    throw new AppError('forbidden', `your organisation requires a credential's secret to be rotated every ${rules.lifetime.rotationDays} days: rotate it in Account, Developer`, {
+    throw new AppError('forbidden', `your organisation requires a credential's secret to be rotated every ${rules.lifetime.rotationDays} days: rotate it in Developer, Credentials and tools`, {
       code: 'developer.rotation_due', details: { rotationDays: rules.lifetime.rotationDays!, dueAt: due },
     });
   }

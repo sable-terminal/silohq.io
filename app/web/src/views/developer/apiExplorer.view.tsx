@@ -9,7 +9,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Badge } from '../../components/badge.component.tsx';
 import { Banner } from '../../components/banner.component.tsx';
-import { Button, LinkButton } from '../../components/button.component.tsx';
+import { Button } from '../../components/button.component.tsx';
 import { CopyButton } from '../../components/copy.component.tsx';
 import { ConfirmDialog } from '../../components/dialog.component.tsx';
 import { SelectField, TextArea, TextField } from '../../components/field.component.tsx';
@@ -159,7 +159,7 @@ function Operation({ op, spec, origin }: { op: ApiOperation; spec: ApiSpec; orig
   );
 }
 
-/** /account/api-explorer/: find an operation, try it as yourself, and copy code that does the same. */
+/** Developer › API explorer: find an operation, try it as yourself, and copy code that does the same. */
 export function ApiExplorer() {
   const [spec, setSpec] = useState<ApiSpec | undefined>();
   const [failed, setFailed] = useState<unknown>();
@@ -191,7 +191,7 @@ export function ApiExplorer() {
   return (
     <Page title="API explorer" width="full"
       description="Every operation you can call from code, from this Silo's own specification. Find one, try it as yourself, then copy code that does the same."
-      actions={<><LinkButton href="/account/developer-docs/" icon="help">Docs</LinkButton><LinkButton href="/account/code-examples/" icon="code">Code examples</LinkButton><LinkButton href="/account/developer/" icon="key">Credentials, SDKs and CLI</LinkButton></>}>
+>
       {failed !== undefined ? <ErrorMessage error={failed} onRetry={() => setAttempt((n) => n + 1)} /> : null}
       {spec === undefined && failed === undefined ? <Loading label="Reading the specification" /> : null}
       {spec !== undefined ? (

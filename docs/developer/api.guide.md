@@ -8,7 +8,7 @@ under the same permissions, markings, approvals, audit and limits.
 - **`/api/v1/openapi.json`:** the OpenAPI 3.1 specification of every route a token may call. For each it gives the
   scope, what it takes and returns, whether a retry needs an Idempotency-Key, and the error codes the gateway may
   answer with. It is generated from the routes Silo serves, so it is always current.
-- **Account › API explorer:** the same, searchable. Send any operation as yourself, and copy it as code.
+- **Developer › API explorer:** the same, searchable. Send any operation as yourself, and copy it as code.
 - **`/api/v1/error-codes.json`:** every error code (see *Error codes*).
 
 Neither document needs a token.

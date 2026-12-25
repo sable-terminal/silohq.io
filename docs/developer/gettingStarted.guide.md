@@ -6,11 +6,11 @@ checked, approved where it must be and recorded as yours, as it is in Silo itsel
 
 ## 1. Have the Developer role
 
-An Admin gives it to you in Members, as any other role. Once you have it, **Account › Developer** appears.
+An Admin gives it to you in Members, as any other role. Once you have it, the **Developer** area appears in the sidebar.
 
 ## 2. Make a credential
 
-In Account › Developer, choose **Make a credential**:
+In **Developer › Credentials and tools**, choose **Make a credential**:
 
 - give it a name, such as *Nightly export*;
 - choose when it expires (at most a year, or less if your organisation says so);
@@ -42,15 +42,15 @@ curl -sf "$SILO_URL/api/v1/developer/identity" -H "Authorization: Bearer $TOKEN"
 curl -sf "$SILO_URL/api/v1/webhook-events" -H "Authorization: Bearer $TOKEN"
 ```
 
-Each request is in **Account › Developer usage**, with its answer, how long it took and its reference.
+Each request is in **Developer › Usage**, with its answer, how long it took and its reference.
 
 ## 4. Choose how to go on
 
-- **Try any operation** in **Account › API explorer**: find it by what it does, send it as yourself, and copy the
+- **Try any operation** in **Developer › API explorer**: find it by what it does, send it as yourself, and copy the
   same call as code.
-- **Use an SDK**: TypeScript, Python, Go or Rust, from Account › Developer, already pointed at your Silo. They sign
+- **Use an SDK**: TypeScript, Python, Go or Rust, from Developer › Credentials and tools, already pointed at your Silo. They sign
   in, renew tokens, retry when Silo is busy and page for you (see *SDKs*).
-- **Use the CLI**: `silo`, from Account › Developer (see *CLI*).
+- **Use the CLI**: `silo`, from Developer › Credentials and tools (see *CLI*).
 - **Hear about changes** with a webhook, in Connect › Webhooks (see *Examples*).
 
 Everything you can call is in the specification at `/api/v1/openapi.json`, and every error code is in

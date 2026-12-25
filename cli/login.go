@@ -58,7 +58,7 @@ func (a *app) login(args []string) error {
 		base = a.base()
 	}
 	if base == "" {
-		return usage("which Silo? silo login <its address>, as Account › Developer shows it")
+		return usage("which Silo? silo login <its address>, as Developer › Credentials and tools shows it")
 	}
 	var scopes []string
 	for _, s := range p.flags["--scope"] {
