@@ -26,6 +26,8 @@ import { randomBytes } from 'node:crypto';
 import { link } from '../../server/src/services/notify/templates.service.ts';
 import { PASSWORD } from '../../server/tests/services/connect.helper.ts';
 import { buildExport, gatewayAt, launch, open as openPage, shot, signIn, skip } from './browser.helper.ts';
+import { createContractOrganisation, issueOrganisationClaim } from '../../server/src/contracts/auth/organisationClaim.contract.ts';
+import { uuidv7 } from '../../server/tests/db/harness.helper.ts';
 
 let cell: ConnectCell;
 let browser: Browser;
@@ -368,6 +370,43 @@ describe('the web client in a browser', { skip }, () => {
     await page.getByRole('button', { name: 'Send enquiry' }).waitFor();
     assert.equal(await page.getByRole('button', { name: 'Send confirmation link' }).count(), 0);
     await shot(page, 'entry-sign-up-enterprise');
+    assert.deepEqual(problems, [], 'no script or style blocked, no error thrown');
+    await page.context().close();
+  });
+
+  test('a contract organisation\'s first administrator sets it up from the link Silo sent (ENG-747)', async () => {
+    // As the staff console makes it: an organisation with no members, and its link.
+    const operator = uuidv7();
+    await cell.migrate.query(`insert into platform.operators (id, idp_subject, display_name, clearance, uk_resident, sovereign_access_listed, status)
+      values ($1, $2, 'Sam Staff', 'sc', true, false, 'active')`, [operator, `sub-${operator}`]);
+    const staffClient = cell.client('admin-portal');
+    const made = await staffClient.call(createContractOrganisation, { body: { name: 'Harbour Freight', slug: 'harbour-freight', timeZone: 'Europe/London' } },
+      { request: { operatorId: operator }, correlationId: uuidv7() });
+    const issued = await staffClient.call(issueOrganisationClaim, {}, { request: { organisationId: made.id, operatorId: operator }, correlationId: uuidv7() });
+    const token = new URLSearchParams(new URL(issued.url).hash.slice(1)).get('token')!;
+
+    const page = await open();
+    await page.goto(`${origin}/claim/#token=${token}`);
+    await page.getByRole('heading', { name: 'Set up your organisation' }).waitFor();
+    await page.getByText('You are setting up Harbour Freight on Silo, as its first administrator.', { exact: false }).waitFor();
+    assert.equal(await page.getByLabel('Organisation name').inputValue(), 'Harbour Freight');
+    assert.equal(page.url(), `${origin}/claim/`, 'the token is taken out of the address');
+    await page.getByLabel('Organisation name').fill('Harbour Freight Ltd');
+    await page.getByLabel('First name').fill('Hana');
+    await page.getByLabel('Last name').fill('Admin');
+    await page.getByLabel('Your work email').fill('hana@harbour.example');
+    await page.getByLabel('Password').fill('a long passphrase for Harbour 2027');
+    await shot(page, 'entry-claim');
+    await page.getByRole('button', { name: 'Set up and sign in' }).click();
+    await page.waitForURL(`${origin}/`);
+    const { rows: [org] } = await cell.migrate.query(
+      `select o.name, (select count(*)::int from iam.memberships m where m.organisation_id = o.id and m.status = 'active') as members from iam.organisations o where o.id = $1`, [made.id]);
+    assert.deepEqual([org.name, org.members], ['Harbour Freight Ltd', 1]);
+
+    // Used, the link says so.
+    await page.context().clearCookies();
+    await page.goto(`${origin}/claim/#token=${token}`);
+    await page.getByRole('heading', { name: 'This link cannot be used' }).waitFor();
     assert.deepEqual(problems, [], 'no script or style blocked, no error thrown');
     await page.context().close();
   });

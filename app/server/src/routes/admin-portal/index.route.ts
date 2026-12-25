@@ -27,6 +27,7 @@ import { createOperations } from '../../services/admin-portal/operations.service
 import { createSovereignTerms } from '../../services/admin-portal/sovereignTerms.service.ts';
 import { createSupportTickets } from '../../services/admin-portal/supportTickets.service.ts';
 import { createEnterpriseEnquiries } from '../../services/admin-portal/enterpriseEnquiries.service.ts';
+import { createDeployments } from '../../services/admin-portal/deployments.service.ts';
 import { createOperators } from '../../services/admin-portal/operators.service.ts';
 import { createStaffLimiter } from '../../middleware/rateLimit.middleware.ts';
 import { createStaffAuth } from '../../services/admin-portal/staffAuth.service.ts';
@@ -55,7 +56,7 @@ export function createAdminPortalService(options: AdminPortalOptions = {}): Serv
       const identifierKey = required(config.security.identifierHashKey, 'IDENTIFIER_HASH_KEY');
       const shared: AdminPortalDeps = {
         databases: deps.databases, services: deps.services, logger, config: portal,
-        cell: { id: config.cell.id, sovereign: config.cell.buildTarget === 'sovereign', selfManaged: config.cell.kind === 'self_managed' },
+        cell: { id: config.cell.id, sovereign: config.cell.buildTarget === 'sovereign', selfManaged: config.cell.kind === 'self_managed', shared: config.cell.kind === 'commercial' },
         sessions: deps.redis.session!, data: deps.redis.data!,
         // The staff identity provider is a fixed, configured issuer; private addresses and
         // plain HTTP only where ADMIN_PORTAL_IDP_ALLOW_INSECURE (development and tests). On a
@@ -79,7 +80,7 @@ export function createAdminPortalService(options: AdminPortalOptions = {}): Serv
         limiter: createStaffLimiter(deps.redis.data!, identifierKey, portal.rateLimits), routes: STAFF_ROUTES,
         handlers: staffHandlers({
           auth, operators: createOperators(shared), breakGlass, operations: createOperations(shared, breakGlass), sovereignTerms: createSovereignTerms(shared),
-          supportTickets, enquiries,
+          supportTickets, enquiries, deployments: createDeployments(shared),
         }),
       });
       const tls = portal.tls === undefined ? undefined : { cert: readFileSync(portal.tls.certFile), key: readFileSync(portal.tls.keyFile) };

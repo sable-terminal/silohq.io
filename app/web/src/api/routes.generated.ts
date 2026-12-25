@@ -147,6 +147,7 @@ export const ROUTES = {
   completeMediaUpload: { method: 'POST', path: '/api/v1/media-sets/:mediaSetId/uploads/:uploadId/completion', keyed: true, session: 'complete', access: { permission: 'file.upload' }, writes: true },
   completeOAuthFlow: { method: 'POST', path: '/api/v1/connect/oauth/callback', keyed: false, session: 'complete', access: 'service', writes: false },
   completeOidc: { method: 'POST', path: '/api/v1/sso/oidc/complete', keyed: false, session: 'none', access: 'open', writes: false },
+  completeOrganisationClaim: { method: 'POST', path: '/api/v1/organisation-claims/complete', keyed: false, session: 'none', access: 'open', writes: false },
   completeSaml: { method: 'POST', path: '/api/v1/sso/saml/complete', keyed: false, session: 'none', access: 'open', writes: false },
   completeSignup: { method: 'POST', path: '/api/v1/signups/complete', keyed: false, session: 'none', access: 'open', writes: false },
   completeSiloUpload: { method: 'POST', path: '/api/v1/import-siloes/:siloId/sources/:sourceId/uploads/:uploadId/completion', keyed: true, session: 'complete', access: { permission: 'silo.import' }, writes: true },
@@ -756,6 +757,7 @@ export const ROUTES = {
   readOntologyRelationship: { method: 'GET', path: '/api/v1/ontology/relationships/:patternId', keyed: false, session: 'complete', access: { permission: 'ontology.view' }, writes: false },
   readOntologyVersion: { method: 'GET', path: '/api/v1/ontology/versions/:versionId', keyed: false, session: 'complete', access: { permission: 'ontology.view' }, writes: false },
   readOrganisationCalendar: { method: 'GET', path: '/api/v1/organisation/calendar', keyed: false, session: 'complete', access: 'service', writes: false },
+  readOrganisationClaim: { method: 'POST', path: '/api/v1/organisation-claims/read', keyed: false, session: 'none', access: 'open', writes: false },
   readOrganisationLogo: { method: 'GET', path: '/api/v1/organisation/logo', keyed: false, session: 'complete', access: 'service', writes: false },
   readOwnAllowance: { method: 'GET', path: '/api/v1/allowance', keyed: false, session: 'complete', access: 'own', writes: false },
   readOwnProfile: { method: 'GET', path: '/api/v1/session/person', keyed: false, session: 'mfa_pending', access: 'open', writes: false },
@@ -1255,6 +1257,7 @@ export interface Routes {
   completeMediaUpload: typeof m15.completeMediaUpload;
   completeOAuthFlow: typeof m10.completeOAuthFlowRoute;
   completeOidc: typeof m34.completeOidc;
+  completeOrganisationClaim: typeof m31.completeOrganisationClaim;
   completeSaml: typeof m34.completeSaml;
   completeSignup: typeof m31.completeSignup;
   completeSiloUpload: typeof m32.completeSiloUpload;
@@ -1864,6 +1867,7 @@ export interface Routes {
   readOntologyRelationship: typeof m22.readOntologyRelationship;
   readOntologyVersion: typeof m22.readOntologyVersion;
   readOrganisationCalendar: typeof m24.readOrganisationCalendar;
+  readOrganisationClaim: typeof m31.readOrganisationClaim;
   readOrganisationLogo: typeof m15.readOrganisationLogo;
   readOwnAllowance: typeof m6.readOwnAllowance;
   readOwnProfile: typeof m0.readOwnProfile;

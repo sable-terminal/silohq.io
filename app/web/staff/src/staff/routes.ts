@@ -35,6 +35,11 @@ export interface StaffRoutes {
   updateOrganisationPurchaseOrder: typeof S.updateOrganisationPurchaseOrder;
   invoiceOrganisationPurchaseOrder: typeof S.invoiceOrganisationPurchaseOrder;
   listContractInvoices: typeof S.listContractInvoices;
+  createContractOrganisationForStaff: typeof S.createContractOrganisationForStaff;
+  listOrganisationDeployments: typeof S.listOrganisationDeployments;
+  startOrganisationDeployment: typeof S.startOrganisationDeployment;
+  completeOrganisationDeploymentStep: typeof S.completeOrganisationDeploymentStep;
+  issueOrganisationDeploymentLink: typeof S.issueOrganisationDeploymentLink;
 }
 
 export type StaffRouteName = keyof StaffRoutes;
@@ -72,6 +77,11 @@ export const STAFF_ROUTE_TABLE: { readonly [N in StaffRouteName]: { readonly met
   updateOrganisationPurchaseOrder: { method: 'PATCH', path: '/staff/v1/organisations/:organisationId/purchase-orders/:purchaseOrderId' },
   invoiceOrganisationPurchaseOrder: { method: 'POST', path: '/staff/v1/organisations/:organisationId/purchase-orders/:purchaseOrderId/invoice' },
   listContractInvoices: { method: 'GET', path: '/staff/v1/contract-invoices' },
+  createContractOrganisationForStaff: { method: 'POST', path: '/staff/v1/organisations' },
+  listOrganisationDeployments: { method: 'GET', path: '/staff/v1/organisations/:organisationId/deployments' },
+  startOrganisationDeployment: { method: 'POST', path: '/staff/v1/organisations/:organisationId/deployments' },
+  completeOrganisationDeploymentStep: { method: 'POST', path: '/staff/v1/organisations/:organisationId/deployments/:deploymentId/steps/:key' },
+  issueOrganisationDeploymentLink: { method: 'POST', path: '/staff/v1/organisations/:organisationId/deployments/:deploymentId/link' },
 };
 
 /** The staff capabilities each route needs, any one of them: what the console disables, and says, when it is missing. */
@@ -101,4 +111,9 @@ export const STAFF_ROUTE_NEEDS: { readonly [N in StaffRouteName]?: readonly stri
   updateOrganisationPurchaseOrder: ['contracts.manage'],
   invoiceOrganisationPurchaseOrder: ['contracts.manage'],
   listContractInvoices: ['contracts.quote', 'contracts.manage', 'operations.view'],
+  createContractOrganisationForStaff: ['contracts.quote', 'contracts.manage'],
+  listOrganisationDeployments: ['contracts.quote', 'contracts.manage', 'operations.view'],
+  startOrganisationDeployment: ['contracts.manage'],
+  completeOrganisationDeploymentStep: ['contracts.manage'],
+  issueOrganisationDeploymentLink: ['contracts.manage'],
 };

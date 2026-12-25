@@ -121,11 +121,14 @@ export const FRAME_ROUTES: readonly RouteName[] = [
 ];
 
 /**
- * The pages in the sign-in frame: signing in, its second step, signing up, resetting a password, accepting an invitation;
+ * The pages in the sign-in frame: signing in, its second step, signing up, resetting a password, accepting an invitation,
+ * setting up a contract organisation from its link;
  * and, signed in, the pages a tool sends a person to (ENG-723): allowing a tool, and a device's code.
  */
 export const ENTRY_ROUTES: readonly RouteName[] = [
   'signIn', 'verifyMfa', 'signInOptions', 'startSignInBySso', 'completeOidc', 'completeSaml', 'startSecurityKeyAssertion', 'verifySecurityKeyAssertion',
   'requestPasswordReset', 'resetPassword', 'acceptInvitation', 'startSignup', 'completeSignup', 'submitEnterpriseEnquiry',
+  // ENG-747: a contract organisation's first administrator, from the link Silo staff sent.
+  'readOrganisationClaim', 'completeOrganisationClaim',
   'readOAuthAuthorisation', 'decideOAuthAuthorisation', 'readDeviceAuthorisation', 'decideDeviceAuthorisation',
 ];

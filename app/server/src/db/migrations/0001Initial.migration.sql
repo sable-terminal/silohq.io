@@ -2660,6 +2660,50 @@ create index signups_expiry on iam.signups (expires_at) where completed_at is nu
 create index signups_organisation on iam.signups (created_organisation_id) where created_organisation_id is not null;
 grant select, insert, update, delete on iam.signups to silo_auth;
 
+-- ===========================================================================
+-- iam.organisation_claims: the link for a contract customer's first administrator (ENG-747, D-49)
+-- ===========================================================================
+
+-- An organisation created by Silo staff for a contract has no members; this one-time link, sent to the customer, lets
+-- its first administrator name it, create their sign-in and become its founding super admin. Valid 14 days; issuing it
+-- again revokes the last. Only the token's hash is kept.
+create table iam.organisation_claims (
+  id                    uuid primary key,
+  organisation_id       uuid not null references iam.organisations (id),
+  token_hash            bytea not null unique check (octet_length(token_hash) = 32),
+  expires_at            timestamptz not null,
+  issued_by             uuid not null references platform.operators (id),
+  used_at               timestamptz,
+  used_by_membership_id uuid,
+  revoked_at            timestamptz,
+  created_at            timestamptz not null default now(),
+  unique (organisation_id, id),
+  constraint organisation_claims_membership_fkey foreign key (organisation_id, used_by_membership_id) references iam.memberships (organisation_id, id),
+  check (used_at is null or revoked_at is null),
+  check ((used_at is null) = (used_by_membership_id is null))
+);
+comment on table iam.organisation_claims is 'One-time links for a contract organisation''s first administrator; the token''s hash only.';
+create index organisation_claims_organisation on iam.organisation_claims (organisation_id, created_at desc);
+create index organisation_claims_member on iam.organisation_claims (organisation_id, used_by_membership_id) where used_by_membership_id is not null;
+select platform.enable_tenant_rls('iam.organisation_claims');
+grant select, insert, update on iam.organisation_claims to silo_auth;
+grant select on iam.organisation_claims to silo_app;
+
+-- A claim by its token, from anywhere (the customer opening the link has no organisation yet): live or not, with its
+-- organisation's name and short name.
+create function iam.organisation_claim_by_token(p_token_hash bytea)
+  returns table (id uuid, organisation_id uuid, expires_at timestamptz, used_at timestamptz, revoked_at timestamptz,
+                 organisation_name text, organisation_slug citext)
+language sql stable security definer
+set search_path = pg_catalog
+as $$
+  select c.id, c.organisation_id, c.expires_at, c.used_at, c.revoked_at, o.name, o.slug
+  from iam.organisation_claims c join iam.organisations o on o.id = c.organisation_id
+  where c.token_hash = p_token_hash
+$$;
+revoke all on function iam.organisation_claim_by_token(bytea) from public;
+grant execute on function iam.organisation_claim_by_token(bytea) to silo_auth;
+
 -- The founding super admin of a signed-up organisation (D78): the one grant with no granter
 -- above it, as provisioning makes it (iam.role_assignments_delegation lets silo_migrate, the
 -- owner, through). Only into an organisation with no assignment yet, for an active member of it.
@@ -25539,6 +25583,35 @@ as $$
 $$;
 revoke all on function billing.invoices_past_due(date, integer) from public;
 grant execute on function billing.invoices_past_due(date, integer) to silo_app;
+
+-- ===========================================================================
+-- platform.deployments: a contract's deployment, started by staff in the console (ENG-747)
+-- ===========================================================================
+
+-- Shared cloud is placed at once; dedicated, VPC-linked and on site follow a checklist, each step ticked by a named
+-- member of staff. Once every step is done the link for the customer's first administrator may be issued.
+create table platform.deployments (
+  id               uuid primary key,
+  organisation_id  uuid not null references iam.organisations (id),
+  contract_id      uuid not null,
+  kind             text not null check (kind in ('shared', 'dedicated', 'vpc_linked', 'on_site')),
+  -- The checklist: [{key, label, done_by (operator id or null), done_at}], in order.
+  steps            jsonb not null default '[]' check (jsonb_typeof(steps) = 'array'),
+  status           text not null default 'in_progress' check (status in ('in_progress', 'ready')),
+  started_by       uuid not null references platform.operators (id),
+  link_issued_at   timestamptz,
+  link_issued_by   uuid references platform.operators (id),
+  link_expires_at  timestamptz,
+  created_at       timestamptz not null default now(),
+  updated_at       timestamptz not null default now(),
+  unique (organisation_id, id),
+  constraint deployments_contract_fkey foreign key (organisation_id, contract_id) references billing.contracts (organisation_id, id)
+);
+comment on table platform.deployments is 'A contract''s deployment: its kind, its checklist, and the link for the first administrator.';
+create index deployments_contract on platform.deployments (organisation_id, contract_id);
+select platform.add_updated_at_trigger('platform.deployments');
+select platform.enable_tenant_rls('platform.deployments');
+grant select, insert, update on platform.deployments to silo_app;
 
 -- ===========================================================================
 -- billing.purchase_orders: a customer's purchase order, uploaded by staff against a contract (ENG-746)

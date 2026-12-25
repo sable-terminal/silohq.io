@@ -3,6 +3,7 @@
 
 export * from './backgroundJob.repo.ts';
 export * from './cell.repo.ts';
+export * from './deployment.repo.ts';
 export * from './enterpriseEnquiry.repo.ts';
 export * from './fleetEventCopy.repo.ts';
 export * from './incidentEventCopy.repo.ts';

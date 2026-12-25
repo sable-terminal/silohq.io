@@ -22,6 +22,8 @@ export const AUTH_EVENTS = [
   'scim_group_changed', 'scim_group_mapping_created', 'scim_group_mapping_removed',
   // An organisation created by self-serve sign-up, in that organisation (decision 2026-11-14).
   'organisation_signed_up',
+  // ENG-747: a contract organisation's first administrator, by the link Silo staff sent.
+  'organisation_claimed',
   // An email domain added, verified (claimed in the cell) or removed (decision 2026-11-14).
   'domain_added', 'domain_verified', 'domain_removed',
   // Single logout with a SAML provider (spec 55.5): who started it and how many sessions it ended.

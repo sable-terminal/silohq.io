@@ -3,6 +3,7 @@
 
 export * from './backgroundJob.schema.ts';
 export * from './cell.schema.ts';
+export * from './deployment.schema.ts';
 export * from './enterpriseEnquiry.schema.ts';
 export * from './fleetEventCopy.schema.ts';
 export * from './incidentEventCopy.schema.ts';

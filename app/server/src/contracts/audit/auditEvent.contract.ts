@@ -48,6 +48,8 @@ export const AUDIT_EVENT_CATALOGUE: ReadonlyMap<string, RetentionClass> = new Ma
   // Tenancy (spec 6.7)
   ...standard('tenant_placed', 'tenant_migration_requested', 'tenant_migration_approved', 'tenant_migration_started',
     'tenant_migration_completed', 'tenant_migration_aborted', 'tenant_source_purged', 'directory_entry_changed'),
+  // Contract deployments (ENG-747): started and each step done by Silo staff, and the first administrator's link issued.
+  ...standard('deployment_started', 'deployment_step_done', 'organisation_claim_issued'),
   // Support tickets (U4, D254): raised, replied to by the member or by Silo staff, and its state changed.
   ...standard('support_ticket_raised', 'support_ticket_replied', 'support_ticket_updated'),
   // Operator access (spec 13.5, 63.6)

@@ -4,6 +4,7 @@
 
 import { submitEnterpriseEnquiry as enquire } from '../admin-portal/enterpriseEnquiry.contract.ts';
 import { checkSignup, SIGNUP_FIELDS, startSignup as start, completeSignup as complete } from '../auth/signup.contract.ts';
+import { completeOrganisationClaim as claimComplete, readOrganisationClaim as claimRead } from '../auth/organisationClaim.contract.ts';
 import { sessionView } from '../auth/session.contract.ts';
 import { definePublicRoute } from './publicRoute.contract.ts';
 import { clientOf, viewOf } from './sessions.contract.ts';
@@ -40,4 +41,26 @@ export const submitEnterpriseEnquiry = definePublicRoute({
   reply: (output) => output,
 });
 
-export const SIGNUP_ROUTES = [startSignup, completeSignup, submitEnterpriseEnquiry] as const;
+/** A contract organisation's link (ENG-747): what it is for, before there is anyone to be. */
+export const readOrganisationClaim = definePublicRoute({
+  name: 'readOrganisationClaim', method: 'POST', path: '/organisation-claims/read', session: 'none',
+  body: claimRead.body,
+  response: claimRead.response,
+  forwards: claimRead,
+  call: (input) => ({ body: input.body }),
+  reply: (output) => output,
+});
+
+/** The link used: the organisation named, its first administrator signed in, the session cookie set. */
+export const completeOrganisationClaim = definePublicRoute({
+  name: 'completeOrganisationClaim', method: 'POST', path: '/organisation-claims/complete', session: 'none',
+  body: claimComplete.body.omit({ client: true }),
+  response: sessionView,
+  status: 201,
+  forwards: claimComplete,
+  call: (input, ctx) => ({ body: { ...input.body, client: clientOf(ctx.client) } }),
+  reply: (output) => viewOf(output),
+  establishes: (output) => ({ token: output.sessionToken, absoluteExpiresAt: output.absoluteExpiresAt }),
+});
+
+export const SIGNUP_ROUTES = [startSignup, completeSignup, submitEnterpriseEnquiry, readOrganisationClaim, completeOrganisationClaim] as const;

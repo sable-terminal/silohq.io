@@ -274,4 +274,41 @@ describe('the staff console in a browser (ENG-745)', { skip }, () => {
     assert.deepEqual(problems, [], 'no script or style blocked, no error thrown');
     await page.context().close();
   });
+
+  test('a new organisation for a contract, deployed on the shared cloud, its first administrator\'s link issued to copy (ENG-747)', async () => {
+    const page = await open(browser, problems);
+    await signIn(page, 'bob', ['silo-finance', 'silo-sales']);
+    await page.getByRole('button', { name: 'New organisation' }).click();
+    const make = page.getByRole('dialog', { name: 'New organisation' });
+    await make.getByLabel('Organisation name').fill('Northwind Water Ltd');
+    assert.equal(await make.getByLabel('Short name').inputValue(), 'northwind-water-ltd');
+    await make.getByRole('button', { name: 'Make the organisation' }).click();
+    await page.getByText('Northwind Water Ltd made. Quote its contract next.').waitFor();
+    await page.getByRole('heading', { name: 'Northwind Water Ltd', level: 1 }).waitFor();
+    const id = new URL(page.url()).searchParams.get('id')!;
+    // Its contract, quoted, approved and signed as before: here written as billing activates one.
+    const day = (offset: number): string => new Date(Date.now() + offset * 86_400_000).toISOString().slice(0, 10);
+    await cell.migrate.query(
+      `insert into billing.contracts (id, organisation_id, status, platform_fee, seat_count, seat_rate, token_allocation, daily_token_limit,
+         simulation_allocation, storage_included_bytes, capabilities, term_start, term_end, payment_terms, created_by, signed_by, countersigned_at, countersigned_by)
+       values ($1, $2, 'active', 30000, 25, 50, 5000, 200, 30, 0, '{sso}', $3, $4, 'Net 30', $5, 'Nia Water', now(), $5)`,
+      [uuidv7(), id, day(0), day(364), staff.bob]);
+    await page.reload();
+    await page.getByText('Not deployed yet').waitFor();
+    await contractRow(page).getByRole('button', { name: 'Deploy' }).click();
+    const deploy = page.getByRole('dialog', { name: 'Deploy the contract' });
+    assert.equal(await deploy.getByRole('radio', { name: 'Shared cloud' }).isChecked(), true);
+    await deploy.getByRole('button', { name: 'Start the deployment' }).click();
+    await page.getByText('Shared cloud: ready. Issue the link for their first administrator.').waitFor();
+    await page.getByText('Placed on this shared cell').waitFor();
+    await page.getByRole('button', { name: 'Issue the link' }).click();
+    await page.getByText('Send this link to their first administrator').waitFor();
+    await page.getByText(/\/claim\/#token=silo_clm_/).waitFor();
+    await page.getByRole('button', { name: 'Copy the link' }).waitFor();
+    await shot(page, 'staff-deployment-link');
+    const { rows: [claim] } = await cell.migrate.query('select count(*)::int as n from iam.organisation_claims where organisation_id = $1 and used_at is null and revoked_at is null', [id]);
+    assert.equal(claim.n, 1);
+    assert.deepEqual(problems, [], 'no script or style blocked, no error thrown');
+    await page.context().close();
+  });
 });

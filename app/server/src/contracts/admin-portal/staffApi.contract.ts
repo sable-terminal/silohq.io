@@ -13,6 +13,7 @@
 //
 // Operator identity is never in a body: the portal fills it from the staff session.
 
+import * as oc from '../auth/organisationClaim.contract.ts';
 import * as po from '../billing/purchaseOrder.contract.ts';
 import * as lc from '../billing/ledger.contract.ts';
 import { z } from 'zod';
@@ -468,6 +469,37 @@ export const invoiceOrganisationPurchaseOrder = staffRoute({
   name: 'invoiceOrganisationPurchaseOrder', method: 'POST', path: '/organisations/:organisationId/purchase-orders/:purchaseOrderId/invoice',
   access: 'contracts.manage', params: purchaseOrder, body: po.invoicePurchaseOrder.body, response: po.invoicePurchaseOrder.response,
 });
+// Contract deployments (ENG-747): an organisation for a contract, made with no members; its deployment of a kind, with
+// its checklist; and the link for its first administrator.
+export const createContractOrganisationForStaff = staffRoute({
+  name: 'createContractOrganisationForStaff', method: 'POST', path: '/organisations', access: QUOTING,
+  body: oc.createContractOrganisation.body.partial({ timeZone: true }), response: oc.createContractOrganisation.response, status: 201,
+});
+export const deploymentView = z.object({
+  id: z.uuid(), contractId: z.uuid(), kind: z.enum(['shared', 'dedicated', 'vpc_linked', 'on_site']), status: z.enum(['in_progress', 'ready']),
+  startedAt: timestamp, startedByName: z.string(),
+  steps: z.array(z.object({ key: z.string(), label: z.string(), done: z.boolean(), doneAt: timestamp.nullable(), doneByName: z.string().nullable() })),
+  link: z.object({ issuedAt: timestamp, issuedByName: z.string().nullable(), expiresAt: timestamp, usedAt: timestamp.nullable() }).nullable(),
+  claimed: z.boolean(),
+});
+export const listOrganisationDeployments = staffRoute({
+  name: 'listOrganisationDeployments', method: 'GET', path: '/organisations/:organisationId/deployments', access: READING,
+  params: organisation, response: z.object({ deployments: z.array(deploymentView) }),
+});
+export const startOrganisationDeployment = staffRoute({
+  name: 'startOrganisationDeployment', method: 'POST', path: '/organisations/:organisationId/deployments', access: 'contracts.manage',
+  params: organisation, body: z.strictObject({ contractId: z.uuid(), kind: z.enum(['shared', 'dedicated', 'vpc_linked', 'on_site']) }),
+  response: deploymentView, status: 201,
+});
+export const completeOrganisationDeploymentStep = staffRoute({
+  name: 'completeOrganisationDeploymentStep', method: 'POST', path: '/organisations/:organisationId/deployments/:deploymentId/steps/:key',
+  access: 'contracts.manage', params: organisation.extend({ deploymentId: z.uuid(), key: z.string().regex(/^[a-z_]{1,40}$/) }), response: deploymentView,
+});
+export const issueOrganisationDeploymentLink = staffRoute({
+  name: 'issueOrganisationDeploymentLink', method: 'POST', path: '/organisations/:organisationId/deployments/:deploymentId/link',
+  access: 'contracts.manage', params: organisation.extend({ deploymentId: z.uuid() }),
+  response: z.object({ deployment: deploymentView, url: z.url() }), status: 201,
+});
 /** Every contract invoice, across organisations: overdue first. */
 export const listContractInvoices = staffRoute({
   name: 'listContractInvoices', method: 'GET', path: '/contract-invoices', access: READING,
@@ -800,6 +832,8 @@ export const STAFF_ROUTES: readonly StaffRoute[] = [
   readXeroConnection, startXeroConnection, completeXeroConnection, disconnectXero, checkXeroPayments, creditOrganisationInvoice,
   uploadOrganisationPurchaseOrder, listOrganisationPurchaseOrders, readOrganisationPurchaseOrder, readOrganisationPurchaseOrderFile,
   updateOrganisationPurchaseOrder, invoiceOrganisationPurchaseOrder, listContractInvoices,
+  createContractOrganisationForStaff, listOrganisationDeployments, startOrganisationDeployment, completeOrganisationDeploymentStep,
+  issueOrganisationDeploymentLink,
   requestAccess, listOpenAccess, getAccess, approveAccess, startAccess, endAccess, cancelAccess,
   sessionAuditEvents, sessionManifest, sessionEngagementCost, sessionBillingStatus, sessionTenantTables, sessionTenantRows,
   runOrganisationRetention, runOrganisationBigQueryMeasurement,

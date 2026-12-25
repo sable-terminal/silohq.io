@@ -37,12 +37,14 @@ export const TOKEN_KINDS = {
   refresh_token: 'ort',
   device_code: 'odc',
   oauth_app_secret: 'oas',
+  // ENG-747: the link for a contract organisation's first administrator.
+  organisation_claim: 'clm',
 } as const;
 
 export type TokenKind = keyof typeof TOKEN_KINDS;
 
 export const TOKEN_RANDOM_BYTES = 32;
-export const TOKEN_PATTERN = /silo_(?:ses|rst|inv|api|enr|ost|whk|sup|sql|dev|oac|ort|odc|oas)_[A-Za-z0-9_-]{43}(?:[A-Za-z0-9_-]{43})?/;
+export const TOKEN_PATTERN = /silo_(?:ses|rst|inv|api|enr|ost|whk|sup|sql|dev|oac|ort|odc|oas|clm)_[A-Za-z0-9_-]{43}(?:[A-Za-z0-9_-]{43})?/;
 
 export interface IssuedToken {
   /** Give to the holder once. Never store or log it. */

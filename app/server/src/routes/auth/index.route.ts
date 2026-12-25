@@ -8,6 +8,8 @@ import { addDomain, listDomains, removeDomain, verifyDomain } from '../../contra
 import { systemTxtResolver, type TxtResolver } from '../../infra/dns.infra.ts';
 import { signupController } from '../../controllers/auth/signup.controller.ts';
 import { completeSignup, startSignup } from '../../contracts/auth/signup.contract.ts';
+import * as oc from '../../contracts/auth/organisationClaim.contract.ts';
+import { createOrganisationClaims } from '../../services/auth/organisationClaims.service.ts';
 import { sendSignupEmail } from '../../contracts/notify/authEmail.contract.ts';
 import { allocateSeatPool, assignSeat, listSeats, releaseSeat, unassignSeat } from '../../contracts/auth/seats.contract.ts';
 import { seatsController } from '../../controllers/auth/seats.controller.ts';
@@ -135,6 +137,8 @@ export function createAuthService(options: AuthOptions = {}): ServiceDefinition 
         flows: deps.redis.data!, directory,
       };
       const controller = authController(authDeps);
+      // ENG-747: contract organisations, and their first administrator's link.
+      const claims = createOrganisationClaims(authDeps);
       const federation = ssoController(authDeps);
       const provisioning = scimController(authDeps);
       const keys = webauthnController(authDeps);
@@ -174,6 +178,10 @@ export function createAuthService(options: AuthOptions = {}): ServiceDefinition 
           route(configureIdentityProvider, federation.configureIdentityProvider),
           route(readSignInRules, federation.readSignInRules), route(setSignInRules, federation.setSignInRules),
           route(startSignup, signups.startSignup), route(completeSignup, signups.completeSignup),
+          route(oc.createContractOrganisation, { handle: ({ body }, ctx) => claims.createOrganisation(ctx, body) }),
+          route(oc.issueOrganisationClaim, { handle: (_input, ctx) => claims.issue(ctx) }),
+          route(oc.readOrganisationClaim, { handle: ({ body }) => claims.read(body.token) }),
+          route(oc.completeOrganisationClaim, { handle: ({ body }, ctx) => claims.complete(body, ctx.correlationId) }),
           route(listDomains, domains.listDomains), route(addDomain, domains.addDomain), route(verifyDomain, domains.verifyDomain),
           route(removeDomain, domains.removeDomain),
           route(scimRequest, provisioning.scimRequest),

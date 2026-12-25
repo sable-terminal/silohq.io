@@ -1,0 +1,51 @@
+/* A deployment's checklist (ENG-747): each step on its line, a tick for what is done, who did it beside it. */
+
+.steps {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.step {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  min-height: 32px;
+}
+
+.done,
+.todo {
+  display: inline-grid;
+  flex: none;
+  width: 20px;
+  height: 20px;
+  place-items: center;
+  border-radius: 50%;
+  font-size: 12px;
+}
+
+.done {
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+
+.todo {
+  border: 1px solid var(--border);
+}
+
+.label {
+  flex: 1;
+  min-width: 200px;
+}
+
+.url {
+  display: block;
+  margin: 6px 0;
+  font-family: var(--font-mono);
+  font-size: var(--text-sm);
+  overflow-wrap: anywhere;
+}

@@ -13,7 +13,8 @@ import { EmptyState } from '../../../../src/components/states.component.tsx';
 import { DataTable } from '../../../../src/components/table.component.tsx';
 import { Time } from '../../../../src/components/time.component.tsx';
 import { humanise } from '../../../../src/utils/format.util.ts';
-import { useStaffQuery, type StaffOut } from '../../staff/data.ts';
+import { useBlocked, useStaffQuery, type StaffOut } from '../../staff/data.ts';
+import { NewOrganisation } from '../../staff/deployments.tsx';
 import { BILLING } from '../../staff/labels.ts';
 
 type Listed = StaffOut<'listOrganisations'>['organisations'][number];
@@ -22,9 +23,12 @@ export default function Organisations() {
   const [search, setSearch] = useState('');
   const [after, setAfter] = useState<{ afterName: string; afterId: string }[]>([]);
   const page = after.at(-1);
+  const [creating, setCreating] = useState(false);
+  const createBlocked = useBlocked('createContractOrganisationForStaff');
   const list = useStaffQuery('listOrganisations', { query: { ...(search.trim() === '' ? {} : { search: search.trim() }), ...(page ?? {}), limit: 50 } });
   return (
-    <Page title="Organisations" description="Every customer organisation on this cell. Open one to quote, approve and activate its contracts.">
+    <Page title="Organisations" description="Every customer organisation on this cell. Open one to quote, approve and activate its contracts."
+      actions={<Button variant="primary" icon="plus" blocked={createBlocked} onClick={() => setCreating(true)}>New organisation</Button>}>
       <Section title="Organisations">
         <Toolbar>
           <TextField label="Search" hideLabel type="search" placeholder="Search by name or short name" value={search}
@@ -54,6 +58,7 @@ export default function Organisations() {
           )}
         </QueryView>
       </Section>
+      {creating ? <NewOrganisation onClose={() => setCreating(false)} /> : null}
     </Page>
   );
 }

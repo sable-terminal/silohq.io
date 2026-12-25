@@ -5,6 +5,7 @@
 import type * as s from '../../contracts/admin-portal/staffApi.contract.ts';
 import type { BreakGlass } from '../../services/admin-portal/breakGlass.service.ts';
 import type { EnterpriseEnquiries } from '../../services/admin-portal/enterpriseEnquiries.service.ts';
+import type { Deployments } from '../../services/admin-portal/deployments.service.ts';
 import type { StaffContext } from '../../services/admin-portal/deps.service.ts';
 import type { Operations } from '../../services/admin-portal/operations.service.ts';
 import type { Operators } from '../../services/admin-portal/operators.service.ts';
@@ -25,9 +26,9 @@ const selfOf = (ctx: StaffContext) => ({
 
 export function staffHandlers(d: {
   auth: StaffAuth; operators: Operators; breakGlass: BreakGlass; operations: Operations; sovereignTerms: SovereignTerms; supportTickets: SupportTickets;
-  enquiries: EnterpriseEnquiries;
+  enquiries: EnterpriseEnquiries; deployments: Deployments;
 }): Handlers {
-  const { auth, operators, breakGlass: bg, operations: ops, sovereignTerms: terms, supportTickets: tickets, enquiries } = d;
+  const { auth, operators, breakGlass: bg, operations: ops, sovereignTerms: terms, supportTickets: tickets, enquiries, deployments } = d;
   const handle = (work: (input: { params: any; query: any; body: any }, ctx: StaffContext) => Promise<unknown>): StaffHandler =>
     (input, ctx) => work(input, signedIn(ctx));
   return {
@@ -61,6 +62,11 @@ export function staffHandlers(d: {
     updateOrganisationPurchaseOrder: handle((input, ctx) => ops.updatePurchaseOrder(ctx, input)),
     invoiceOrganisationPurchaseOrder: handle((input, ctx) => ops.invoicePurchaseOrder(ctx, input)),
     listContractInvoices: handle((input, ctx) => ops.listContractInvoices(ctx, input)),
+    createContractOrganisationForStaff: handle((input, ctx) => deployments.createOrganisation(ctx, input.body)),
+    listOrganisationDeployments: handle((input, ctx) => deployments.list(ctx, input.params.organisationId)),
+    startOrganisationDeployment: handle((input, ctx) => deployments.start(ctx, input.params.organisationId, input.body)),
+    completeOrganisationDeploymentStep: handle((input, ctx) => deployments.completeStep(ctx, input.params.organisationId, input.params.deploymentId, input.params.key)),
+    issueOrganisationDeploymentLink: handle((input, ctx) => deployments.issueLink(ctx, input.params.organisationId, input.params.deploymentId)),
     creditOrganisationInvoice: handle((input, ctx) => ops.creditInvoice(ctx, input)),
     readOrganisation: handle((input) => ops.readOrganisation(input.params.organisationId)),
 

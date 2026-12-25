@@ -20,6 +20,7 @@ export * from './oauthRefreshToken.model.ts';
 export * from './oauthRegisteredClient.model.ts';
 export * from './objectTypeMarking.model.ts';
 export * from './organisation.model.ts';
+export * from './organisationClaim.model.ts';
 export * from './organisationDomain.model.ts';
 export * from './organisationKey.model.ts';
 export * from './passwordReset.model.ts';

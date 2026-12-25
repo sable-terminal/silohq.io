@@ -3,6 +3,7 @@
 
 export * from './backgroundJob.model.ts';
 export * from './cell.model.ts';
+export * from './deployment.model.ts';
 export * from './enterpriseEnquiry.model.ts';
 export * from './fleetEventCopy.model.ts';
 export * from './incidentEventCopy.model.ts';

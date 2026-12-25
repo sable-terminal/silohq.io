@@ -329,6 +329,45 @@ deployment record:
 - **Audit:** each step, issue and use is audited.
 - **Self-serve** never creates a deployment: it is the shared cloud only, through sign-up.
 
+**As built (ENG-747):**
+
+- **A contract organisation:** New organisation in the console, optionally prefilled from an enquiry. Auth makes it
+  on this cell with no members, on the Enterprise plan; Silo staff ask before access where the cell is not shared. Its
+  contract is then quoted, approved and activated as before.
+- **Deploying:** Deploy on an active contract starts a deployment (`platform.deployments`) of one kind:
+  - **Shared cloud:** only on a shared commercial cell, and ready at once. Its steps (placed on this cell, entitlements
+    applied) are done by Silo.
+  - **Dedicated cloud:** cell set up, installation checks passed, hostname and certificate in place, then the
+    organisation made on the cell (by Silo).
+  - **VPC-linked:** placed on the cell (by Silo), the customer's ranges added as a private link, and the link tested.
+  - **On site:** their operators installed Silo, its installation checks passed, then the organisation made on their
+    install (by Silo).
+
+  Staff tick each remaining step and are named against it. The deployment is ready once every step is done.
+- **The link (D-49 a):**
+  - **Issuing:** auth issues a one-time token (`silo_clm_`, only its hash kept in `iam.organisation_claims`), valid 14
+    days. A new link revokes the last, and none is issued once the organisation has members. The URL is the
+    customer's own Silo, `/claim/#token=…`. The console shows it once to copy; Silo does not email it.
+- **Opening it:** the customer's first administrator sees the organisation they are setting up, names it, and gives
+  their name, work email and a password. They are then signed in as its founding super admin, and SSO and two-step
+  sign-in are set up in Settings afterwards. The token is taken out of the address, and the link works once.
+- **The console:** shows each deployment's kind, steps (who and when), whether the link was issued and by whom, until
+  when, and whether it was used (Its administrator has signed in).
+- **Audit:** `deployment_started`, `deployment_step_done` and `organisation_claim_issued` are recorded in the
+  organisation's log, naming the member of staff; `organisation_claimed` is recorded when the link is used.
+- **Tested:**
+  - through the staff API:
+    - an organisation made with no members, and its short name refused when taken;
+    - a dedicated deployment refused to sales, walked through its checklist by finance, and its link refused until
+      ready;
+    - the link issued, then replaced, the old one refused;
+    - the link used once, making the first super admin and renaming the organisation, with a second use refused;
+    - no link once claimed, and every step audited;
+    - a shared deployment ready at once;
+  - in a browser:
+    - the console making the organisation, deploying it on the shared cloud and issuing the link to copy;
+    - the customer's Silo setting it up from the link, then refusing the used link.
+
 ## 3. Stages
 
 | Stage | What | Done when |

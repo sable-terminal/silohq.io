@@ -37,6 +37,7 @@ import { createBreakGlass } from '../../src/services/admin-portal/breakGlass.ser
 import type { AdminPortalDeps } from '../../src/services/admin-portal/deps.service.ts';
 import type { RequestContext } from '../../src/infra/postgres.infra.ts';
 import { createOrganisation } from '../db/fixtures.helper.ts';
+import { completeOrganisationClaim, readOrganisationClaim } from '../../src/contracts/auth/organisationClaim.contract.ts';
 import { inTx, uuidv7 } from '../db/harness.helper.ts';
 import { createConnectCell, type ConnectCell, type Signed } from './connect.helper.ts';
 import { startFakeOidc, type FakeOidc } from './sso.helper.ts';
@@ -50,6 +51,7 @@ const GROUPS = {
   'silo-staff-admin': ['staff.manage', 'staff.review'],
   'silo-helpdesk': ['support.tickets'],
   'silo-sales': ['contracts.quote'],
+  'silo-finance': ['contracts.manage'],
 };
 
 let cell: ConnectCell;
@@ -582,3 +584,88 @@ describe('the staff console (ENG-745)', () => {
     expectRefused(await staff(undefined, 'GET', '/organisations'), 401, 'staff.session_required');
   });
 });
+
+describe('contract deployments (ENG-747)', () => {
+  const day = (offset: number): string => new Date(Date.now() + offset * 86_400_000).toISOString().slice(0, 10);
+  /** As billing activates one: an Enterprise contract, signed and countersigned. */
+  const activeContract = async (organisationId: string): Promise<string> => {
+    const id = uuidv7();
+    await cell.migrate.query(
+      `insert into billing.contracts (id, organisation_id, status, platform_fee, seat_count, seat_rate, token_allocation, daily_token_limit,
+         simulation_allocation, storage_included_bytes, capabilities, term_start, term_end, payment_terms, created_by, signed_by, countersigned_at, countersigned_by)
+       values ($1, $2, 'active', 30000, 25, 50, 5000, 200, 30, 0, '{sso}', $3, $4, 'Net 30', $5, 'Dana Ops', now(), $5)`,
+      [id, organisationId, day(0), day(364), ops['alice']]);
+    return id;
+  };
+
+  test('an organisation for a contract, made with no members; deployed on a dedicated cell, its checklist walked to its link', async () => {
+    const sales = await signedIn('alice', ['silo-sales']);
+    const finance = await signedIn('bob', ['silo-finance']);
+    const made = await staff(sales, 'POST', '/organisations', { name: 'Newco Defence', slug: `newco-defence-${staffPort}` });
+    assert.equal(made.status, 201, made.text);
+    const org = made.body.id as string;
+    const { rows: [members] } = await cell.migrate.query('select count(*)::int as n from iam.memberships where organisation_id = $1', [org]);
+    assert.equal(members.n, 0, 'no members until its administrator claims it');
+    expectRefused(await staff(sales, 'POST', '/organisations', { name: 'Again', slug: `newco-defence-${staffPort}` }), 409, 'claim.slug_taken');
+
+    const contractId = await activeContract(org);
+    expectRefused(await staff(sales, 'POST', `/organisations/${org}/deployments`, { contractId, kind: 'dedicated' }), 403, 'staff.not_permitted');
+    const started = await staff(finance, 'POST', `/organisations/${org}/deployments`, { contractId, kind: 'dedicated' });
+    assert.equal(started.status, 201, started.text);
+    assert.deepEqual([started.body.status, started.body.steps.map((x: { key: string; done: boolean }) => `${x.key}:${x.done}`)],
+      ['in_progress', ['cell:false', 'checks:false', 'hostname:false', 'organisation:true']]);
+    const deploymentId = started.body.id as string;
+    expectRefused(await staff(finance, 'POST', `/organisations/${org}/deployments/${deploymentId}/link`), 409, 'deployment.not_ready');
+    for (const key of ['cell', 'checks', 'hostname']) {
+      const ticked = await staff(finance, 'POST', `/organisations/${org}/deployments/${deploymentId}/steps/${key}`);
+      assert.equal(ticked.status, 200, ticked.text);
+    }
+    const listed = await staff(sales, 'GET', `/organisations/${org}/deployments`);
+    const ready = listed.body.deployments[0];
+    assert.equal(ready.status, 'ready');
+    assert.deepEqual(ready.steps.map((x: { doneByName: string }) => x.doneByName), ['Bob', 'Bob', 'Bob', 'Silo']);
+
+    const issued = await staff(finance, 'POST', `/organisations/${org}/deployments/${deploymentId}/link`);
+    assert.equal(issued.status, 201, issued.text);
+    const url = new URL(issued.body.url);
+    assert.equal(url.pathname, '/claim/');
+    const token = new URLSearchParams(url.hash.slice(1)).get('token')!;
+    assert.match(token, /^silo_clm_/);
+    assert.ok(issued.body.deployment.link.expiresAt > new Date(Date.now() + 13 * 86_400_000).toISOString(), 'valid 14 days');
+    // A new link replaces it.
+    const again = await staff(finance, 'POST', `/organisations/${org}/deployments/${deploymentId}/link`);
+    const newer = new URLSearchParams(new URL(again.body.url).hash.slice(1)).get('token')!;
+    await assert.rejects(gateway().call(readOrganisationClaim, { body: { token } }, { correlationId: uuidv7() }), { code: 'claim.invalid' });
+
+    // The customer's first administrator uses it: the organisation named, their sign-in made, signed in as its super admin.
+    assert.equal((await gateway().call(readOrganisationClaim, { body: { token: newer } }, { correlationId: uuidv7() })).organisationName, 'Newco Defence');
+    const session = await gateway().call(completeOrganisationClaim, { body: {
+      token: newer, organisationName: 'Newco Defence Systems Ltd', firstName: 'Dee', lastName: 'Admin', email: 'dee@newco-defence.example', password: 'a long passphrase for Newco 2027',
+    } }, { correlationId: uuidv7() });
+    assert.ok(session.sessionToken);
+    const { rows: [after] } = await cell.migrate.query(
+      `select o.name, (select count(*)::int from iam.memberships m where m.organisation_id = o.id) as members,
+              (select count(*)::int from iam.role_assignments ra join iam.roles r on r.id = ra.role_id where ra.organisation_id = o.id and r.name = 'Super admin') as admins
+         from iam.organisations o where o.id = $1`, [org]);
+    assert.deepEqual([after.name, after.members, after.admins], ['Newco Defence Systems Ltd', 1, 1]);
+    await assert.rejects(gateway().call(completeOrganisationClaim, { body: {
+      token: newer, organisationName: 'X', firstName: 'Eve', lastName: 'Other', email: 'eve@elsewhere.example', password: 'another long passphrase 2027',
+    } }, { correlationId: uuidv7() }), { code: 'claim.invalid' }, 'once');
+    const claimed = (await staff(finance, 'GET', `/organisations/${org}/deployments`)).body.deployments[0];
+    assert.equal(claimed.claimed, true);
+    assert.ok(claimed.link.usedAt);
+    expectRefused(await staff(finance, 'POST', `/organisations/${org}/deployments/${deploymentId}/link`), 409, 'claim.has_members');
+    const { rows: audit } = await cell.migrate.query(
+      `select payload->>'event' as event from platform.outbox where organisation_id = $1 and payload->>'event' in ('deployment_started', 'deployment_step_done', 'organisation_claim_issued') order by id`, [org]);
+    assert.deepEqual(audit.map((r) => r.event), ['deployment_started', 'deployment_step_done', 'deployment_step_done', 'deployment_step_done', 'organisation_claim_issued', 'organisation_claim_issued']);
+  });
+
+  test('shared cloud is placed at once: ready for its link', async () => {
+    const finance = await signedIn('bob', ['silo-finance', 'silo-sales']);
+    const made = await staff(finance, 'POST', '/organisations', { name: 'Shared Co', slug: `shared-co-${staffPort}` });
+    const contractId = await activeContract(made.body.id);
+    const started = await staff(finance, 'POST', `/organisations/${made.body.id}/deployments`, { contractId, kind: 'shared' });
+    assert.deepEqual([started.status, started.body.status, started.body.steps.every((x: { done: boolean }) => x.done)], [201, 'ready', true]);
+  });
+});
+

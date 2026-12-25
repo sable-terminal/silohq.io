@@ -204,12 +204,15 @@ function Activate({ organisationId, contract, onClose }: { organisationId: strin
 }
 
 /** The organisation's contracts, each with the step it is waiting for. */
-export function Contracts({ organisationId, contracts, onPurchaseOrder }: { organisationId: string; contracts: readonly Contract[]; onPurchaseOrder: (id: string) => void }) {
+export function Contracts({ organisationId, contracts, onPurchaseOrder, deployed, onDeploy }: {
+  organisationId: string; contracts: readonly Contract[]; onPurchaseOrder: (id: string) => void; deployed: ReadonlySet<string>; onDeploy: (contractId: string) => void;
+}) {
   const say = useToast();
   const me = useStaffSelf();
   const approve = useStaffMutation('approveOrganisationContractMargin');
   const activateBlocked = useBlocked('activateOrganisationContract');
   const raiseBlocked = useBlocked('raiseOrganisationContractInvoice');
+  const deployBlocked = useBlocked('startOrganisationDeployment');
   const [activating, setActivating] = useState<Contract | undefined>(undefined);
   const [raising, setRaising] = useState<Contract | undefined>(undefined);
   return (
@@ -235,6 +238,7 @@ export function Contracts({ organisationId, contracts, onPurchaseOrder }: { orga
           return c.status === 'active' ? (
             <span className={styles.row}>
               {c.countersignedAt !== null ? <span className={styles.muted}>Signed by {c.signedBy}</span> : null}
+              {deployed.has(c.id) ? null : <Button size="sm" variant="primary" blocked={deployBlocked} onClick={() => onDeploy(c.id)}>Deploy</Button>}
               <UploadPurchaseOrder organisationId={organisationId} contractId={c.id} onUploaded={onPurchaseOrder} />
               <Button size="sm" blocked={raiseBlocked} onClick={() => setRaising(c)}>Raise invoice</Button>
             </span>

@@ -12,9 +12,11 @@ import { EmptyState } from '../../../../../src/components/states.component.tsx';
 import { Time } from '../../../../../src/components/time.component.tsx';
 import { useParam } from '../../../../../src/hooks/params.hook.ts';
 import { humanise } from '../../../../../src/utils/format.util.ts';
+import styles from '../../../../../src/views/settings/settings.view.module.css';
 import { Contracts, NewContract } from '../../../staff/contracts.tsx';
 import { Invoices } from '../../../staff/invoices.tsx';
 import { PurchaseOrderReview, PurchaseOrders } from '../../../staff/purchaseOrders.tsx';
+import { DeploymentCard, StartDeployment } from '../../../staff/deployments.tsx';
 import { useBlocked, useStaffQuery } from '../../../staff/data.ts';
 import { BILLING } from '../../../staff/labels.ts';
 
@@ -25,6 +27,9 @@ export default function Organisation() {
   const invoices = useStaffQuery('listOrganisationInvoices', id === undefined ? null : { params: { organisationId: id }, query: { limit: 100 } });
   const purchaseOrders = useStaffQuery('listOrganisationPurchaseOrders', id === undefined ? null : { params: { organisationId: id }, query: { limit: 50 } });
   const [reviewing, setReviewing] = useState<string | undefined>(undefined);
+  const deployments = useStaffQuery('listOrganisationDeployments', id === undefined ? null : { params: { organisationId: id } });
+  const [deploying, setDeploying] = useState<string | undefined>(undefined);
+  const deployed = new Set((deployments.data?.deployments ?? []).map((d) => d.contractId));
   const drafting = useBlocked('createOrganisationContract');
   const [creating, setCreating] = useState(false);
   const name = organisation.data?.name ?? 'Organisation';
@@ -54,7 +59,13 @@ export default function Organisation() {
       <Section title="Contracts" description="Quoted, approved below the margin floor by someone other than their author, and activated once signed.">
         <QueryView query={contracts} what="Contracts" isEmpty={(d) => d.contracts.length === 0}
           empty={<EmptyState icon="document" title="No contracts yet">Draft one with New contract.</EmptyState>}>
-          {(d) => <Contracts organisationId={id} contracts={d.contracts} onPurchaseOrder={setReviewing} />}
+          {(d) => <Contracts organisationId={id} contracts={d.contracts} onPurchaseOrder={setReviewing} deployed={deployed} onDeploy={setDeploying} />}
+        </QueryView>
+      </Section>
+      <Section title="Deployment" description="Where its Silo runs, the steps to get it there, and the link for its first administrator.">
+        <QueryView query={deployments} what="Deployments" isEmpty={(d) => d.deployments.length === 0}
+          empty={<EmptyState icon="globe" title="Not deployed yet">Deploy its active contract to send its first administrator their link.</EmptyState>}>
+          {(d) => <div className={styles.stack} data-grow-host="">{d.deployments.map((x) => <DeploymentCard key={x.id} organisationId={id} deployment={x} />)}</div>}
         </QueryView>
       </Section>
       <Section title="Purchase orders" description="Uploaded against a contract, read and checked against it, then invoiced.">
@@ -69,6 +80,7 @@ export default function Organisation() {
           {(d) => <Invoices organisationId={id} invoices={d.invoices} />}
         </QueryView>
       </Section>
+      {deploying !== undefined ? <StartDeployment organisationId={id} contractId={deploying} onClose={() => setDeploying(undefined)} /> : null}
       {reviewing !== undefined ? <PurchaseOrderReview organisationId={id} purchaseOrderId={reviewing} onClose={() => setReviewing(undefined)} /> : null}
       {creating && organisation.data !== undefined
         ? <NewContract organisationId={id} organisationName={organisation.data.name} onClose={() => setCreating(false)} /> : null}
