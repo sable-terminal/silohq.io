@@ -941,7 +941,16 @@ does not show layer 2. Layer 2 uses a model and waits for a cost estimate and To
   person rejected the link"; a pipeline joining on names says nothing. **For Tommy:** whether a run of a version whose
   join Silo itself wrote from the link (a stage 10 update) should be refused rather than cautioned, as the evidence Silo
   acted on is withdrawn (ENG-662).
-- **Not yet:** layer 2, through Ask.
+- **Layer 2, the runner (25 December 2026, ENG-654).** `tasks.benchmark.ts --layer ask --ceiling-usd N [--effort high]`
+  asks the same 196 tasks in words through Ask (`POST /v1/questions`, as a person's question is), before and after the
+  answers and under the same faults. A question names the system, the records and what to give back, never the link:
+  "For the engineering changes R30000001, R30001456 and R30002910 in …: which asset does each one's asset no refer to?
+  Give the asset name for each." Each is scored against the same truth: right; wrong (an end record named that is not
+  any asked record's answer, or any named across a trap); partial (some answers missing); refused, with Ask's reason;
+  or not understood. Before each question it reads what the organisation's model calls have cost so far from the
+  Silo's own metering (`platform.model_calls`, at list prices, thinking as output and cached input at full price, so
+  the figure errs high), and stops at the ceiling, counting the rest as not asked. It refuses to start without a
+  ceiling. **Not run:** it waits for Tommy's ceiling (D-58; recommended: the default route first, $30).
 
 ### Where it lives
 

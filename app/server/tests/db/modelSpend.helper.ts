@@ -1,0 +1,34 @@
+// What an organisation's model calls have cost since a moment, read from platform.model_calls on a local Silo's database,
+// for a paid benchmark's ceiling (ENG-654): at Anthropic's list prices in US dollars, by the model each call named, its
+// thinking counted as output and its cached input as full-price input, so the figure errs high, never low. A model this
+// does not know is priced as the dearest, Opus.
+
+import pg from 'pg';
+
+const PRICES: { match: RegExp; inPerM: number; outPerM: number }[] = [
+  { match: /haiku/i, inPerM: 0.1, outPerM: 0.5 },
+  { match: /sonnet/i, inPerM: 2, outPerM: 10 },
+  { match: /fable|mythos/i, inPerM: 8, outPerM: 40 },
+  { match: /opus/i, inPerM: 4, outPerM: 20 },
+];
+const DEAREST = { inPerM: 8, outPerM: 40 };
+
+export async function spentUsd(databaseUrl: string, organisationId: string, since: Date): Promise<{ usd: number; calls: number }> {
+  const client = new pg.Client({ connectionString: databaseUrl, connectionTimeoutMillis: 5_000 });
+  await client.connect();
+  try {
+    const { rows } = await client.query<{ model: string; calls: string; input: string; output: string }>(
+      `select model, count(*) as calls, sum(input_tokens) as input, sum(output_tokens + thinking_tokens) as output
+       from platform.model_calls where organisation_id = $1 and occurred_at >= $2 group by model`, [organisationId, since.toISOString()]);
+    let usd = 0;
+    let calls = 0;
+    for (const r of rows) {
+      const price = PRICES.find((p) => p.match.test(r.model)) ?? DEAREST;
+      usd += (Number(r.input) * price.inPerM + Number(r.output) * price.outPerM) / 1_000_000;
+      calls += Number(r.calls);
+    }
+    return { usd, calls };
+  } finally {
+    await client.end();
+  }
+}

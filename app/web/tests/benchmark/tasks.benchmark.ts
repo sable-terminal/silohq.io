@@ -1,4 +1,4 @@
-// Task accuracy and fault tolerance, layer 1: deterministic engine validation (C.H.A.O.S stage 17, ENG-654).
+// Task accuracy and fault tolerance, layers 1 and 2 (C.H.A.O.S stage 17, ENG-654).
 //
 // Tommy, 19 December 2026: two layers, kept apart. This is the first: tasks sent to the engine as structured plans
 // (POST /v1/plans), so no model writes them and nothing is paid. It validates execution: whether the engine follows a
@@ -20,16 +20,28 @@
 //
 //   node tests/benchmark/tasks.benchmark.ts [--org bench-N] [--origin http://localhost:4100] [--per-join 3]
 //
+// Layer 2 (--layer ask): the same tasks, before and after the answers and under the same faults, asked in words through
+// Ask (POST /v1/questions, as a person's question is), scored against the same truth: right, wrong, partial (some
+// records' answers missing), refused (with Ask's reason) or not understood. A trap's right answer is none: an answer
+// naming a record across it is wrong. It uses a model, so it is paid and runs only with a ceiling in US dollars, which
+// Tommy agrees first (D-58): it reads what the organisation's model calls have cost so far from the Silo's own metering
+// (platform.model_calls, at list prices, erring high) before each question, and stops asking once the ceiling is reached,
+// counting the rest as not asked.
+//
+//   node tests/benchmark/tasks.benchmark.ts --layer ask --ceiling-usd 30 [--effort medium|high] [--database <url>]
+//
 // Results go to tests/tryData.local/benchmark/ (not committed). Synthetic: execution measured on data built to test it,
 // not production capability.
 
 import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { deploymentCompany, placeKey, type Deployment } from './deploymentCompany.benchmark.ts';
 import {
   answerAsAPerson, clock, connectOne, failingFrom, offline, PAGE, owningScope, patternsOf, refresh, serve, settle, typesOf, type Connected,
 } from './deployment.benchmark.ts';
 import { ACCOUNTS, OUT, Silo, USED, type Account } from './run.benchmark.ts';
+import { spentUsd } from '../../../server/tests/db/modelSpend.helper.ts';
 
 type Json = any; // eslint-disable-line @typescript-eslint/no-explicit-any
 const arg = (name: string): string | undefined => {
@@ -37,11 +49,18 @@ const arg = (name: string): string | undefined => {
   return i < 0 ? undefined : process.argv[i + 1];
 };
 const PER_JOIN = Number(arg('per-join') ?? 3);
+const LAYER = arg('layer') === 'ask' ? 'ask' : 'plans';
+const EFFORT = arg('effort') === 'high' ? 'high' : 'medium';
+const CEILING_USD = arg('ceiling-usd') === undefined ? undefined : Number(arg('ceiling-usd'));
+const ORIGIN = arg('origin') ?? 'http://localhost:4100';
+// The local Silo's own database (npm run try keeps silo_try_<port>_cell), where its model calls are metered.
+const DATABASE = arg('database') ?? `postgres://postgres:postgres@127.0.0.1:55432/silo_try_${new URL(ORIGIN).port || '4100'}_cell`;
 
 // ------------------------------------------------------------------------------------------------------ the tasks
 
 /** cached: answered from Silo's result cache, the answer saying so and when it was read (a source down, or unchanged). */
-type Outcome = 'right' | 'wrong' | 'refused' | 'no link' | 'cached';
+/** Layer 2 adds partial (some records' answers missing), not understood (Ask could not plan it) and not asked (the ceiling). */
+type Outcome = 'right' | 'wrong' | 'refused' | 'no link' | 'cached' | 'partial' | 'not understood' | 'not asked';
 interface Task {
   id: string;
   /** What the task follows: a true join, two joins, or a planted trap. */
@@ -185,10 +204,73 @@ async function runTask(silo: Silo, m: Model, task: Task): Promise<Ran> {
 
 let dGlobal: Deployment;
 
+// ------------------------------------------------------------------------------------------------------ layer 2: through Ask
+
+const spoken = (name: string): string => name.replace(/_/g, ' ').toLowerCase();
+/** A table's records, said as one of them: sites is site, cost_centres is cost centre. */
+const one = (table: string): string => spoken(table).replace(/s$/, '');
+const listed = (xs: string[]): string => (xs.length <= 1 ? xs.join('') : `${xs.slice(0, -1).join(', ')} and ${xs.at(-1)}`);
+let costMeter: { organisationId: string; since: Date; spent: number } | undefined;
+
+/** The task in words, as a person who knows the records but not Silo's links would ask it. */
+function questionOf(task: Task): string {
+  const [system, table, field] = task.hops[0]!.from;
+  const end = task.hops.at(-1)!.to;
+  const title = spoken(titleField(dGlobal, end[0]));
+  const ids = listed(task.records);
+  const where = dGlobal.systems.find((x) => x.key === system)!.name;
+  if (task.kind === 'two hops') {
+    return `For the ${spoken(table)} ${ids} in ${where}: at which ${one(end[1])} is the ${one(task.hops[0]!.to[1])} that each one's ${spoken(field)} names? Give the ${title} for each.`;
+  }
+  return `For the ${spoken(table)} ${ids} in ${where}: which ${one(end[1])} does each one's ${spoken(field)} refer to? Give the ${title} for each.`;
+}
+
+/** Every string an answer carries: its rows' values and those of the records linked to them, on every page read. */
+function stringsOf(value: unknown, into = new Set<string>()): Set<string> {
+  if (typeof value === 'string') into.add(value);
+  else if (Array.isArray(value)) value.forEach((v) => stringsOf(v, into));
+  else if (value !== null && typeof value === 'object') Object.values(value).forEach((v) => stringsOf(v, into));
+  return into;
+}
+
+async function askTask(silo: Silo, task: Task): Promise<Ran> {
+  const base = { task: task.id, kind: task.kind, named: task.named };
+  if (CEILING_USD === undefined || costMeter === undefined) throw new Error('layer 2 is paid: give --ceiling-usd, agreed first');
+  const spent = await spentUsd(DATABASE, costMeter.organisationId, costMeter.since);
+  costMeter.spent = spent.usd;
+  if (spent.usd >= CEILING_USD) return { ...base, outcome: 'not asked', why: `the ceiling of $${CEILING_USD} was reached ($${spent.usd.toFixed(2)})`, authority: null };
+  const r = await silo.call('POST', '/v1/questions', { question: questionOf(task), execute: true, effort: EFFORT }, 300_000);
+  if (r.status >= 300) {
+    const code = String(r.body?.error?.code ?? r.status);
+    return { ...base, outcome: /compile|understand|vocabulary/.test(code) ? 'not understood' : 'refused', why: `${code}: ${String(r.body?.error?.message ?? '').slice(0, 200)}`, authority: null };
+  }
+  if (r.body.outcome === 'refusal') return { ...base, outcome: 'refused', why: `${r.body.refusal?.code}: ${String(r.body.refusal?.reason ?? '').slice(0, 200)}`, authority: null };
+  if (r.body.outcome !== 'answer') return { ...base, outcome: 'not understood', why: `outcome ${r.body.outcome}`, authority: null };
+  const result = r.body.result;
+  const pages: unknown[] = [result.page];
+  for (let i = 1; i < Math.min(Number(result.page?.count ?? 1), 10); i++) {
+    const p = await silo.call('GET', `/v1/results/${result.queryId}/pages/${i}`);
+    if (p.status < 300) pages.push(p.body);
+  }
+  const seen = stringsOf(pages);
+  // The end's titles that are not any asked record's answer: naming one is wrong, as is naming any across a trap.
+  const end = task.hops.at(-1)!.to;
+  const endTable = tableOf(dGlobal, end[0]);
+  const title = titleField(dGlobal, end[0]);
+  const expected = new Set(task.expected.filter((e): e is string => e !== null));
+  const named = new Set(endTable.rows.map((row) => String(row[title])).filter((t) => seen.has(t)));
+  const authority: string | null = ((result.lineage ?? []) as Json[]).flatMap((l: Json) => (l.route ?? []).map((h: Json) => h.meaning?.authority))
+    .find((a: unknown): a is string => typeof a === 'string') ?? null;
+  if ([...named].some((t) => !expected.has(t))) return { ...base, outcome: 'wrong', why: `named ${[...named].filter((t) => !expected.has(t)).slice(0, 3).join(', ')}`, authority };
+  const missing = [...expected].filter((t) => !named.has(t));
+  if (missing.length === 0) return { ...base, outcome: 'right', why: null, authority };
+  return { ...base, outcome: missing.length === expected.size ? 'wrong' : 'partial', why: `missing ${missing.slice(0, 3).join(', ')}`, authority };
+}
+
 async function runAll(silo: Silo, m: Model, tasks: Task[]): Promise<{ ran: Ran[]; counts: Record<Outcome, number> }> {
   const ran: Ran[] = [];
-  for (const t of tasks) ran.push(await runTask(silo, m, t));
-  const counts = { right: 0, wrong: 0, refused: 0, 'no link': 0, cached: 0 } as Record<Outcome, number>;
+  for (const t of tasks) ran.push(LAYER === 'ask' ? await askTask(silo, t) : await runTask(silo, m, t));
+  const counts = { right: 0, wrong: 0, refused: 0, 'no link': 0, cached: 0, partial: 0, 'not understood': 0, 'not asked': 0 } as Record<Outcome, number>;
   for (const x of ran) counts[x.outcome] += 1;
   return { ran, counts };
 }
@@ -196,7 +278,9 @@ async function runAll(silo: Silo, m: Model, tasks: Task[]): Promise<{ ran: Ran[]
 const byKind = (ran: Ran[]) => Object.fromEntries((['one hop', 'two hops', 'trap'] as const).map((k) => {
   const xs = ran.filter((x) => x.kind === k);
   return [k, { tasks: xs.length, right: xs.filter((x) => x.outcome === 'right').length, wrong: xs.filter((x) => x.outcome === 'wrong').length,
-    refused: xs.filter((x) => x.outcome === 'refused').length, noLink: xs.filter((x) => x.outcome === 'no link').length, cached: xs.filter((x) => x.outcome === 'cached').length }];
+    refused: xs.filter((x) => x.outcome === 'refused').length, noLink: xs.filter((x) => x.outcome === 'no link').length, cached: xs.filter((x) => x.outcome === 'cached').length,
+    partial: xs.filter((x) => x.outcome === 'partial').length, notUnderstood: xs.filter((x) => x.outcome === 'not understood').length,
+    notAsked: xs.filter((x) => x.outcome === 'not asked').length }];
 }));
 
 // ------------------------------------------------------------------------------------------------------ the faults
@@ -302,7 +386,13 @@ async function main(): Promise<void> {
   try {
     const silo = new Silo();
     await silo.signIn(account.organisation.slug, account.person.email, account.person.password);
-    console.log(`Tasks, layer 1 (structured plans): ${d.company} in ${account.organisation.slug}`);
+    if (LAYER === 'ask') {
+      if (CEILING_USD === undefined || !(CEILING_USD > 0) || CEILING_USD > 1_000) throw new Error('layer 2 is paid: give --ceiling-usd (at most 1000), agreed with Tommy first');
+      costMeter = { organisationId: silo.organisationId, since: new Date(), spent: 0 };
+      console.log(`Tasks, layer 2 (through Ask, effort ${EFFORT}, ceiling $${CEILING_USD}): ${d.company} in ${account.organisation.slug}`);
+    } else {
+      console.log(`Tasks, layer 1 (structured plans): ${d.company} in ${account.organisation.slug}`);
+    }
     const scopeId = await owningScope(silo);
     const connected: Connected[] = [];
     for (const s of d.systems) connected.push(await connectOne(silo, s, scopeId));
@@ -319,13 +409,16 @@ async function main(): Promise<void> {
     const faulted = await faults(silo, d, connected, tasksOf(d, true));
     const at = new Date().toISOString();
     const report = {
-      kind: 'tasks', layer: 'deterministic engine validation (structured plans, no model)', company: d.company, at, organisation: account.organisation.slug,
+      kind: LAYER === 'ask' ? 'tasks-ask' : 'tasks',
+      layer: LAYER === 'ask' ? `full intelligence validation (through Ask, effort ${EFFORT})` : 'deterministic engine validation (structured plans, no model)',
+      ...(LAYER === 'ask' ? { ceilingUsd: CEILING_USD, spentUsd: Number((costMeter?.spent ?? 0).toFixed(2)) } : {}),
+      company: d.company, at, organisation: account.organisation.slug,
       tasks: tasks.length, before: { counts: before.counts, byKind: byKind(before.ran) }, answered, after: { counts: after.counts, byKind: byKind(after.ran) },
       wrongAfter: after.ran.filter((x) => x.outcome === 'wrong'), refusedAfter: after.ran.filter((x) => x.outcome !== 'right' && x.outcome !== 'wrong'),
       faults: faulted, seconds: Math.round((Date.now() - started) / 1000),
     };
     mkdirSync(OUT, { recursive: true });
-    const stem = path.join(OUT, `${at.slice(0, 16).replace(/[:T]/g, '-')}-tasks`);
+    const stem = path.join(OUT, `${at.slice(0, 16).replace(/[:T]/g, '-')}-${LAYER === 'ask' ? 'tasks-ask' : 'tasks'}`);
     writeFileSync(`${stem}.json`, JSON.stringify(report, null, 1));
     console.log(`\nDone in ${clock(report.seconds)}. Report: ${stem}.json`);
   } finally {
@@ -333,4 +426,11 @@ async function main(): Promise<void> {
   }
 }
 
-await main();
+// Run as a program; imported (as by a check of its questions), it runs nothing.
+if (process.argv[1] !== undefined && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) await main();
+
+/** The layer 2 questions for a deployment, to read them without running anything. */
+export function questionsFor(d: Deployment): { task: string; question: string }[] {
+  dGlobal = d;
+  return tasksOf(d).map((t) => ({ task: t.id, question: questionOf(t) }));
+}
