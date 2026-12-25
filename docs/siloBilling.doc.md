@@ -175,6 +175,35 @@ the customer gateway.
 - **Tested** against a stand-in of Xero's API (contacts, invoices, email, credit notes, webhooks, rate limits). The
   real organisation is connected once Tommy registers Silo's Xero app (D-48).
 
+**As built, connecting (ENG-714, part 1):**
+
+- **The adapter:** Xero's protocol lives in one place, `infra/ledger/xero.infra.ts`: sign-in, token exchange, refresh
+  with rotation, revocation, the organisation a sign-in granted, and calls under `/api.xro/2.0/` only. Xero is Silo's
+  own supplier, like the payment provider, so this adapter alone may name it (the provider rule allows `infra/ledger/`).
+- **Settings:** `LEDGER_CLIENT_ID`, `LEDGER_CLIENT_SECRET`, `LEDGER_REDIRECT_URI` (default: the staff host's
+  `/settings/xero/callback/`), `LEDGER_WEBHOOK_KEY`, `LEDGER_SALES_ACCOUNT_CODE` (200), `LEDGER_TAX_TYPE` (OUTPUT2) and
+  `LEDGER_POLL_SECONDS` (900). Xero's own addresses are the defaults; tests point them at a stand-in.
+- **Tokens:**
+  - the credential service exchanges the code, seals the refresh token under Silo's system organisation (purpose
+    `ledger_token`, no connection) and keeps the access token in memory;
+  - each refresh is held apart from any other refresh of the same token by a transaction lock. Xero rotates the
+    refresh token every time, and the new one is sealed over the old;
+  - each opening is recorded with reason `ledger`;
+  - a refresh Xero refuses shreds the token and marks the connection failed;
+  - billing never sees a token.
+- **Connecting:**
+  - billing keeps the sign-in's state, by hash, for ten minutes, finished once and only by the member of staff who
+    began it;
+  - a new connection replaces the old one, which is revoked at Xero (`billing.ledger_connections`, one live);
+  - disconnecting revokes and shreds the token.
+- **Settings › Xero in the console:** shows whether Silo's app is configured, the connected organisation, who
+  connected it, when Xero last answered, and how payments are noticed. It connects through Xero's sign-in and
+  disconnects after a confirmation.
+- **Tested:**
+  - against the Xero stand-in: the flow's one use, the sealed token, refresh and rotation, the rate limit's wait,
+    refusal, replacement, disconnection, and only the accounting API being reachable;
+  - in a browser: finance connects, then disconnects.
+
 ### 2.4 A purchase order becomes an invoice (BL4)
 
 1. **Upload:** staff upload the customer's PO (PDF or image) against a contract in the console. It is kept as a

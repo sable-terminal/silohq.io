@@ -68,7 +68,7 @@ export const listAuditEvents = defineContract({
  * unions the two"). The credential, reason, calling service and correlation; never a value.
  */
 export const UNWRAP_REASONS = [
-  'connect', 'query', 'mutation', 'read_back', 'refresh', 'probe', 'rotation', 'change_stream', 'idp', 'mfa_verify', 'sso_assert', 'action_event', 'webhook',
+  'connect', 'query', 'mutation', 'read_back', 'refresh', 'probe', 'rotation', 'change_stream', 'idp', 'mfa_verify', 'sso_assert', 'action_event', 'webhook', 'ledger',
 ] as const;
 export const credentialUnwrapView = z.object({
   id: seq,

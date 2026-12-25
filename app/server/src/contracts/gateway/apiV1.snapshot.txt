@@ -7312,7 +7312,7 @@ op GET /api/v1/audit/chain-heads listChainHeads 200 admin:read
 op GET /api/v1/audit/credential-unwraps listCredentialUnwraps 200 admin:read
   query.from string:date-time
   query.to string:date-time
-  query.reason string enum=action_event|change_stream|connect|idp|mfa_verify|mutation|probe|query|read_back|refresh|rotation|sso_assert|webhook
+  query.reason string enum=action_event|change_stream|connect|idp|ledger|mfa_verify|mutation|probe|query|read_back|refresh|rotation|sso_assert|webhook
   query.credentialId string:uuid
   query.cursor string
   query.limit integer
@@ -7332,7 +7332,7 @@ op GET /api/v1/audit/credential-unwraps listCredentialUnwraps 200 admin:read
         membershipId string:uuid!?
         occurredAt string!
         outcome string! enum=failed|held_by_agent|ok
-        reason string! enum=action_event|change_stream|connect|idp|mfa_verify|mutation|probe|query|read_back|refresh|rotation|sso_assert|webhook
+        reason string! enum=action_event|change_stream|connect|idp|ledger|mfa_verify|mutation|probe|query|read_back|refresh|rotation|sso_assert|webhook
         servicePrincipalId string:uuid!?
 op GET /api/v1/audit/events listAuditEvents 200 admin:read
   query.from string:date-time

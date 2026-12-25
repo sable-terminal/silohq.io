@@ -5178,7 +5178,7 @@ create table iam.credential_unwraps (
   user_id                  uuid,
   reason                   text not null check (reason in ('connect', 'query', 'mutation', 'read_back', 'refresh',
                                                            'probe', 'rotation', 'change_stream', 'idp',
-                                                           'mfa_verify', 'sso_assert', 'action_event', 'webhook')),
+                                                           'mfa_verify', 'sso_assert', 'action_event', 'webhook', 'ledger')),
   calling_service          text not null check (calling_service ~ '^[a-z][a-z0-9-]*$'),
   correlation_id           uuid not null,
   membership_id            uuid,
@@ -6414,7 +6414,8 @@ create table connect.connection_credentials (
   connection_id         uuid,
   purpose               text not null default 'connection_auth'
                           check (purpose in ('connection_auth', 'oauth_client_secret', 'oauth_registration_token',
-                                             'action_event_secret', 'outbound_webhook_secret', 'opcua_application_key')),
+                                             'action_event_secret', 'outbound_webhook_secret', 'opcua_application_key',
+                                             'ledger_token')),
   field_name            text not null check (length(btrim(field_name)) > 0),
   -- D376: a person's own sign-in to a connection set to per_person; null for a shared one.
   membership_id         uuid,
@@ -6445,7 +6446,7 @@ create table connect.connection_credentials (
   -- sets revoked_at; the row stays for audit.
   check (revoked_at is null or (ciphertext is null and nonce is null and dek_wrapped is null)),
   check (custody <> 'agent' or last_four is null),
-  check ((connection_id is null) = (purpose in ('oauth_client_secret', 'oauth_registration_token', 'action_event_secret')))
+  check ((connection_id is null) = (purpose in ('oauth_client_secret', 'oauth_registration_token', 'action_event_secret', 'ledger_token')))
 );
 comment on table connect.connection_credentials is
   'One sealed secret of a connection or OAuth client; ciphertext only, opened only by the credential service '
@@ -25409,6 +25410,49 @@ grant select on billing.developer_budget_warnings to silo_report;
 
 alter table workspace.notifications add constraint notifications_developer_budget_warning_fkey
   foreign key (organisation_id, developer_budget_warning_id) references billing.developer_budget_warnings (organisation_id, id);
+
+-- ===========================================================================
+-- billing.ledger_connections, billing.ledger_flows: the ledger contract invoices are raised in (ENG-714)
+-- ===========================================================================
+
+-- Silo Technologies' Xero organisation, connected by a member of staff from the staff console. One a cell at a time.
+-- Its tokens are the credential service's, sealed under Silo's system organisation as a ledger_token credential; this
+-- row names that credential and says what Xero is connected and when it was last heard from.
+create table billing.ledger_connections (
+  id               uuid primary key,
+  tenant_id        text not null check (tenant_id ~ '^[A-Za-z0-9-]{1,64}$'),
+  tenant_name      text not null check (length(btrim(tenant_name)) between 1 and 300),
+  credential_id    uuid not null,
+  granted_scopes   text[] not null default '{}',
+  status           text not null default 'connected' check (status in ('connected', 'disconnected', 'failed')),
+  -- Why Xero last refused, in its words, kept short; cleared when it answers again.
+  failure          text check (failure is null or char_length(failure) <= 500),
+  connected_by     uuid not null references platform.operators (id),
+  connected_at     timestamptz not null default now(),
+  last_heard_at    timestamptz,
+  disconnected_by  uuid references platform.operators (id),
+  disconnected_at  timestamptz,
+  created_at       timestamptz not null default now(),
+  updated_at       timestamptz not null default now(),
+  check ((status = 'disconnected') = (disconnected_at is not null))
+);
+comment on table billing.ledger_connections is 'The Xero organisation contract invoices are raised in; one live at a time.';
+create unique index ledger_connections_live on billing.ledger_connections ((true)) where status <> 'disconnected';
+select platform.add_updated_at_trigger('billing.ledger_connections');
+grant select, insert, update on billing.ledger_connections to silo_app;
+grant select on billing.ledger_connections to silo_report;
+
+-- A Xero sign-in begun from the staff console and not yet finished: its state, by hash, for ten minutes, finished once
+-- and by the member of staff who began it.
+create table billing.ledger_flows (
+  state_hash   text primary key check (state_hash ~ '^[0-9a-f]{64}$'),
+  operator_id  uuid not null references platform.operators (id),
+  expires_at   timestamptz not null,
+  used_at      timestamptz,
+  created_at   timestamptz not null default now()
+);
+create index ledger_flows_expiry on billing.ledger_flows (expires_at);
+grant select, insert, update, delete on billing.ledger_flows to silo_app;
 
 -- ===========================================================================
 -- billing.invoices

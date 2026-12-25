@@ -41,6 +41,9 @@ const PLATFORM_ADAPTERS = ['local', 'vault_transit', 'gcp_kms', 'pkcs11_hsm', 'u
   // Mobile push and Ask's web search (decision 2026-11-14), and an adapter switched off.
   'fcm', 'apns', 'brave', 'none'];
 const PLATFORM_HOMES = ['config/', 'infra/'];
+// Silo's own ledger (ENG-714): Silo Technologies' accounts, a platform supplier as the payment provider is, never a
+// customer's connection. Its adapter alone may name it, its protocol being its own.
+const LEDGER_ADAPTER = 'infra/ledger/';
 
 const VENDOR = new RegExp(`^(?:(?:${VENDORS.join('|')})(?:[-_.][a-z0-9][a-z0-9_.-]*)?|${EXACT_VENDORS.join('|')})$`, 'i');
 const DISCRIMINANT = /^(?:provider|vendor|slug|connector|connectorslug|connectorid|connectorname|vendorname|providername|providerid|system|systemname)$/i;
@@ -48,7 +51,7 @@ const DISCRIMINANT = /^(?:provider|vendor|slug|connector|connectorslug|connector
 const inAny = (file: string, prefixes: readonly string[]): boolean => prefixes.some((p) => file.startsWith(p) || file === p);
 const sqlEngine = (file: string): boolean => inAny(file, SQL_MODULES) || file === SQL_BUILDER;
 const vendorAllowed = (file: string, name: string): boolean =>
-  sqlEngine(file) && DIALECT_VENDORS.includes(name.toLowerCase().split(/[-_.]/)[0]!);
+  (sqlEngine(file) && DIALECT_VENDORS.includes(name.toLowerCase().split(/[-_.]/)[0]!)) || file.startsWith(LEDGER_ADAPTER);
 
 // The last name of an expression: c.kms?.provider gives provider.
 const lastName = (expression: string): string => expression.replace(/[?!()\]]/g, '').split('.').pop() ?? '';
@@ -128,6 +131,7 @@ describe('connections are data, not code', () => {
       ["if (kind === 'sap') useRfc();", 'exact vendor'],
       ["if (kms.provider === 'gcp_kms') x();", 'a platform adapter outside config and infra'],
       ["if (dialect === 'snowflake') quote();", 'a dialect outside the SQL engines'],
+      ["headers['xero-tenant-id'] = tenantId;", 'the ledger\'s name outside its adapter'],
       ["if (c.connector?.slug === 'my-crm') y();", 'optional chaining, unknown name'],
     ];
     for (const [code, why] of caught) assert.ok(providerViolations(runtime, code).length >= 1, why);
@@ -138,6 +142,7 @@ describe('connections are data, not code', () => {
       ['services/connect-runtime/run.service.ts', "if (manifest.protocol === 'graphql') useGraphql();"],
       ['services/connect-runtime/run.service.ts', "if (identityProvider.provider === 'oidc') discover();"],
       ['services/connect-runtime/run.service.ts', '// HubSpot pages with an after cursor; the manifest says so.'],
+      ['infra/ledger/xero.infra.ts', "headers['xero-tenant-id'] = tenantId;"],
       ['services/connect-runtime/run.service.ts', "import { BigQuery } from '@google-cloud/bigquery';"],
       ['services/connect-runtime/run.service.ts', "if (protocol === 'sap_rfc') viaAgent();"],
       ['config/kms.config.ts', "if (c.kms?.provider === 'gcp_kms') check();"],

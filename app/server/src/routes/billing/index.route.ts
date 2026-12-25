@@ -18,6 +18,8 @@ import { createSeatSync } from '../../services/billing/seats.service.ts';
 import { autoTopUp as buyTopUp } from '../../services/billing/autoTopup.service.ts';
 import { createSiloCharges } from '../../services/billing/siloCharges.service.ts';
 import * as sa from '../../contracts/billing/storageAllowance.contract.ts';
+import * as lc from '../../contracts/billing/ledger.contract.ts';
+import { createLedger } from '../../services/billing/ledger.service.ts';
 import { createStorageAllowances } from '../../services/billing/storageAllowance.service.ts';
 import * as ca from '../../contracts/billing/computeAllowance.contract.ts';
 import { createComputeAllowances } from '../../services/billing/computeAllowance.service.ts';
@@ -59,6 +61,7 @@ export function createBillingService(options: BillingOptions = {}): ServiceDefin
       const billingDeps = { config, databases: deps.databases, services: deps.services, payments, logger: deps.logger };
       const controller = billingController(billingDeps);
       const enterprise = { ...billingDeps, contracts: config.contracts };
+      const ledger = createLedger(billingDeps);
       const k = contractController(createContracts(enterprise), createInvoicing(billingDeps));
       const sweeps = createSweeps(enterprise, options.now);
       const siloCharges = createSiloCharges(billingDeps);
@@ -108,6 +111,11 @@ export function createBillingService(options: BillingOptions = {}): ServiceDefin
           route(c.raiseContractInvoice, k.raiseContractInvoice), route(c.recordManualInvoice, k.recordManualInvoice),
           route(c.recordManualPayment, k.recordManualPayment),
           // ENG-682: Data Silo storage allowances, set by staff; usage against them, and requests for more, by customers.
+          // ENG-714: Silo's Xero, connected and disconnected by staff.
+          route(lc.startLedgerConnection, { handle: (_input, ctx) => ledger.start(ctx) }),
+          route(lc.completeLedgerConnection, { handle: ({ body }, ctx) => ledger.complete(ctx, body) }),
+          route(lc.readLedgerConnection, { handle: () => ledger.read() }),
+          route(lc.disconnectLedger, { handle: (_input, ctx) => ledger.disconnect(ctx) }),
           route(sa.setStorageAllowance, { handle: ({ body }, ctx) => allowances.set(ctx, body) }),
           route(sa.readStorageAllowances, { handle: (_input, ctx) => allowances.read(ctx) }),
           route(sa.answerStorageQuoteRequest, { handle: ({ params, body }, ctx) => allowances.answer(ctx, params.requestId, body) }),

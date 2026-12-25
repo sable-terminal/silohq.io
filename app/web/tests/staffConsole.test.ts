@@ -20,6 +20,8 @@ import { createBillingService } from '../../server/src/routes/billing/index.rout
 import { uuidv7 } from '../../server/tests/db/harness.helper.ts';
 import { createConnectCell, type ConnectCell } from '../../server/tests/services/connect.helper.ts';
 import { startFakeOidc, type FakeOidc } from '../../server/tests/services/sso.helper.ts';
+import { startFakeXero, xeroEnv, type FakeXero } from '../../server/tests/services/xero.helper.ts';
+import { CELL_ID } from '../../server/tests/db/fixtures.helper.ts';
 import { STAFF_ROUTE_NEEDS, STAFF_ROUTE_TABLE } from '../staff/src/staff/routes.ts';
 import { buildStaffExport, freePort, launch, open, shot, skip, WEB_DIR } from './browser.helper.ts';
 
@@ -40,6 +42,7 @@ const GROUPS = { 'silo-sales': ['contracts.quote'], 'silo-finance': ['contracts.
 
 let cell: ConnectCell;
 let idp: FakeOidc;
+let xero: FakeXero;
 let browser: Browser;
 let origin: string;
 const problems: string[] = [];
@@ -48,8 +51,15 @@ const staff: Record<'alice' | 'bob', string> = { alice: uuidv7(), bob: uuidv7() 
 describe('the staff console in a browser (ENG-745)', { skip }, () => {
   before(async () => {
     await buildStaffExport();
-    cell = await createConnectCell();
+    const port = await freePort();
+    origin = `http://localhost:${port}`;
+    xero = await startFakeXero();
+    const xeroSettings = xeroEnv(xero, `${origin}/settings/xero/callback/`);
+    cell = await createConnectCell({ credentialEnv: xeroSettings });
     idp = await startFakeOidc(CLIENT_ID, CLIENT_SECRET);
+    // As Fleet provisions it: the cell's system organisation, whose credential Silo's Xero tokens are.
+    await cell.migrate.query(`insert into iam.organisations (id, name, slug, plan, cell_id, calendar_time_zone, is_system)
+      values ($1, 'Silo', 'silo-system', 'enterprise', $2, 'Europe/London', true)`, [uuidv7(), CELL_ID]);
     for (const [name, display] of [['alice', 'Alice Sales'], ['bob', 'Bob Finance']] as const) {
       await cell.migrate.query(
         `insert into platform.operators (id, idp_subject, display_name, clearance, uk_resident, sovereign_access_listed, status)
@@ -57,9 +67,8 @@ describe('the staff console in a browser (ENG-745)', { skip }, () => {
     }
     await cell.start(createBillingService({ sweep: false }), 'billing', 'test_billing', {
       PAYMENTS_API_URL: 'http://127.0.0.1:1', PAYMENTS_API_KEY: 'sk_test_fake_key_1234', PAYMENTS_WEBHOOK_SECRET: 'whsec_test_secret_5678',
+      ...xeroSettings,
     });
-    const port = await freePort();
-    origin = `http://localhost:${port}`;
     await cell.start(createAdminPortalService({ sweep: false }), 'admin-portal', 'test_app', {
       IDENTIFIER_HASH_KEY: randomBytes(32).toString('base64'), ADMIN_PORTAL_PUBLIC_ORIGIN: origin, ADMIN_PORTAL_PUBLIC_HOST: '127.0.0.1',
       ADMIN_PORTAL_PUBLIC_PORT: String(port), ADMIN_PORTAL_WEB_ROOT: path.join(WEB_DIR, 'staff', 'out'),
@@ -73,6 +82,7 @@ describe('the staff console in a browser (ENG-745)', { skip }, () => {
     await browser?.close();
     await cell?.close();
     await idp?.close();
+    await xero?.close();
   });
 
   /** Signs in through the stand-in staff identity provider, with a security key and the groups given. */
@@ -167,6 +177,36 @@ describe('the staff console in a browser (ENG-745)', { skip }, () => {
       [cell.org])).rows;
     assert.deepEqual([active.status, active.signed_by, active.countersigned_by, active.margin_approved_by, active.plan],
       ['active', 'Dana Ops, Head of Data', staff.bob, staff.bob, 'enterprise']);
+    assert.deepEqual(problems, [], 'no script or style blocked, no error thrown');
+    await page.context().close();
+  });
+
+  test('finance connects Silo\'s Xero through Xero\'s own sign-in, sees what is connected, and disconnects it (ENG-714)', async () => {
+    const page = await open(browser, problems);
+    await signIn(page, 'bob', ['silo-finance']);
+    await page.getByRole('link', { name: 'Xero' }).click();
+    await page.getByRole('heading', { name: 'Xero', level: 1 }).waitFor();
+    await page.getByRole('heading', { name: 'Not connected' }).waitFor();
+    await page.getByText(`${origin}/settings/xero/callback/`).waitFor();
+    await shot(page, 'staff-xero-not-connected');
+    await page.getByRole('button', { name: 'Connect Xero' }).click();
+    // Xero's sign-in (the stand-in agrees at once) returns to the console, which finishes the connection.
+    await page.getByText('Xero connected: Silo Technologies Ltd.').waitFor();
+    await page.waitForURL(`${origin}/settings/xero/`);
+    await page.getByRole('heading', { name: 'Connected' }).waitFor();
+    await page.getByText('Silo Technologies Ltd', { exact: true }).waitFor();
+    await page.locator('#main').getByText('Bob Finance', { exact: true }).waitFor();
+    await page.getByText('At once, by Xero\'s webhook, and every 15 minutes').waitFor();
+    await shot(page, 'staff-xero-connected');
+    const { rows: [live] } = await cell.migrate.query(`select tenant_name, connected_by from billing.ledger_connections where status = 'connected'`);
+    assert.deepEqual([live.tenant_name, live.connected_by], ['Silo Technologies Ltd', staff.bob]);
+
+    await page.getByRole('button', { name: 'Disconnect' }).click();
+    const confirm = page.getByRole('dialog', { name: 'Disconnect Xero?' });
+    await confirm.getByRole('button', { name: 'Disconnect' }).click();
+    await page.getByText('Xero disconnected. Silo\'s access is revoked at Xero.').waitFor();
+    await page.getByRole('heading', { name: 'Not connected' }).waitFor();
+    assert.equal(xero.revoked.length, 1, 'revoked at Xero');
     assert.deepEqual(problems, [], 'no script or style blocked, no error thrown');
     await page.context().close();
   });

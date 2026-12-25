@@ -40,6 +40,9 @@ import { createSftpMediator } from '../../services/credential/sftp.service.ts';
 import { createKafkaMediator } from '../../services/credential/kafka.service.ts';
 import { connectionCredentialController, kafkaController, sftpController } from '../../controllers/credential/connectionCredential.controller.ts';
 import { oauthCredentialController } from '../../controllers/credential/oauthCredential.controller.ts';
+import { ledgerController } from '../../controllers/credential/ledger.controller.ts';
+import { connectLedger, revokeLedger, sendLedgerRequest } from '../../contracts/credential/ledger.contract.ts';
+import { createLedgerCredentials } from '../../services/credential/ledger.service.ts';
 import { totpController } from '../../controllers/credential/totp.controller.ts';
 import { tenantKeysController } from '../../controllers/credential/tenantKeys.controller.ts';
 import { exportOrganisationKeys, importOrganisationKeys, openTenantBundleKey, tenantImportKey } from '../../contracts/credential/tenantKeys.contract.ts';
@@ -94,6 +97,8 @@ export const service = defineService({
     const actionEvents = actionEventSecretController(createActionEventSecrets({ keys: credential.keys, databases: deps.databases, credentials: mediated }));
     // OPC UA (spec 20.3): each signed endpoint's application key, made and held here, sealed to its agent per piece of work.
     const opcua = opcUaApplicationController(createOpcUaApplications({ keys: credential.keys, databases: deps.databases, credentials: mediated }));
+    // ENG-714: Silo's own ledger, its tokens held here and every call to it made here.
+    const ledger = ledgerController(createLedgerCredentials({ keys: credential.keys, databases: deps.databases, egress, credentials: mediated, app: deps.config.ledger.app }));
     const oauth = oauthCredentialController(createOAuthCredentials({
       keys: credential.keys, cache, databases: deps.databases, egress, credentials: mediated,
     }));
@@ -143,6 +148,7 @@ export const service = defineService({
         route(sendAuthorisedRequest, connections.send), route(sendSftpRequest, sftp.request), route(sendKafkaRequest, kafka.request), route(sealAgentCredentials, connections.sealForAgent),
         route(signConnectionLink, connections.link),
         route(issueOpcUaApplicationCertificate, opcua.issue), route(sealOpcUaApplicationKey, opcua.sealKey),
+        route(connectLedger, ledger.connect), route(sendLedgerRequest, ledger.send), route(revokeLedger, ledger.revoke),
         route(sealOAuthVerifier, oauth.sealVerifier), route(exchangeAuthorisationCode, oauth.exchange),
         route(refreshAccessToken, oauth.refresh), route(storeOAuthClientSecret, oauth.storeClientSecret),
         route(revokeOAuthClientSecret, oauth.revokeClientSecret),

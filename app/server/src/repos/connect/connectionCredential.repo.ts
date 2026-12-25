@@ -59,6 +59,27 @@ export const connectionCredentialRepo = {
     return rowCount ?? 0;
   },
 
+  /**
+   * Silo's ledger token (purpose ledger_token, ENG-714), live, for its refresh: two refreshes never race, held apart by a
+   * lock for this transaction alone. Not a row lock: opening it stamps the row's last use, and records the opening, from
+   * another transaction meanwhile.
+   */
+  async lockLedgerToken(db: Queryable, id: string): Promise<ConnectionCredential | undefined> {
+    await db.query(`select pg_advisory_xact_lock(hashtextextended('silo.ledger_token:' || $1, 0))`, [id]);
+    const { rows } = await db.query(
+      `select ${connectionCredentialTable.select} from connect.connection_credentials
+        where id = $1 and purpose = 'ledger_token' and revoked_at is null`, [id]);
+    return rows[0] as ConnectionCredential | undefined;
+  },
+
+  /** Shreds Silo's ledger token: disconnected, or refused by the ledger. */
+  async revokeLedgerToken(db: Queryable, id: string): Promise<boolean> {
+    const { rowCount } = await db.query(
+      `update connect.connection_credentials set revoked_at = now(), ciphertext = null, nonce = null, dek_wrapped = null
+        where id = $1 and purpose = 'ledger_token' and revoked_at is null`, [id]);
+    return (rowCount ?? 0) > 0;
+  },
+
   /** Shreds one OAuth client secret (purpose oauth_client_secret): its sealed columns nulled with revoked_at. */
   async revokeClientSecret(db: Queryable, id: string): Promise<boolean> {
     const { rowCount } = await db.query(

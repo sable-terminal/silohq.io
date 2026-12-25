@@ -10,6 +10,8 @@ export * from './developerBudgetUsage.schema.ts';
 export * from './developerBudgetWarning.schema.ts';
 export * from './entitlement.schema.ts';
 export * from './invoice.schema.ts';
+export * from './ledgerConnection.schema.ts';
+export * from './ledgerFlow.schema.ts';
 export * from './pilot.schema.ts';
 export * from './purchase.schema.ts';
 export * from './seat.schema.ts';

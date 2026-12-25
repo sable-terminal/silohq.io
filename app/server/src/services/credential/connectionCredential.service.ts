@@ -51,7 +51,7 @@ const READ_REASONS: ReadonlySet<string> = new Set(['query', 'probe', 'read_back'
 const READ_REQUEST_TIMEOUT_MS = 12_000;
 
 export type ConnectionUnwrapReason = 'connect' | 'query' | 'mutation' | 'read_back' | 'refresh' | 'probe' | 'rotation' | 'change_stream' | 'action_event'
-  | 'webhook';
+  | 'webhook' | 'ledger';
 
 export interface ConnectionCredentialDeps {
   keys: KeyRing;

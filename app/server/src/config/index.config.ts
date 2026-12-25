@@ -31,6 +31,7 @@ import { loadSchedulerConfig, type SchedulerConfig } from './scheduler.config.ts
 import { loadNotifyConfig, type NotifyConfig } from './notify.config.ts';
 import { loadModelConfig, type ModelConfig } from './model.config.ts';
 import { loadPaymentsConfig, type PaymentsConfig } from './payments.config.ts';
+import { loadLedgerConfig, type LedgerConfig } from './ledger.config.ts';
 import { loadWebSearchConfig, type WebSearchConfig } from './webSearch.config.ts';
 import { loadComputeConfig, type ComputeConfig } from './compute.config.ts';
 import { loadSandboxConfig, SANDBOX_SERVICES, type SandboxConfig } from './sandbox.config.ts';
@@ -72,6 +73,8 @@ export interface Config {
   model: ModelConfig | undefined;
   /** The payment provider, for the billing service (spec 74.5). */
   payments: PaymentsConfig | undefined;
+  /** The ledger contract invoices are raised in (ENG-714), where Silo's ledger app is configured. */
+  ledger: LedgerConfig;
   /** Ask's web context provider (36.7); undefined where none is configured. */
   webSearch: WebSearchConfig | undefined;
   /** D432: the throwaway environment a provider's own tool runs in, to set up what a connection needs; off unless configured. */
@@ -163,6 +166,7 @@ export function loadConfig(env: Env = process.env): Config {
   const tenantMigrations = loadTenantMigrationsConfig(env, problems);
   const fde = loadFdeConfig(env, problems);
   const adminPortal = loadAdminPortalConfig(env, problems);
+  const ledger = loadLedgerConfig(env, problems, { staffOrigin: adminPortal?.publicOrigin });
   const contracts = loadContractsConfig(env, problems);
 
   if (!service || !cell || !http || !postgres || !redis || !bus || !telemetry || !security || !gateway || !executorBounds || !globalTier) {
@@ -170,7 +174,7 @@ export function loadConfig(env: Env = process.env): Config {
   }
   const config: Config = {
     environment: service.environment, service: service.service, hosted: service.hosted, release: service.release, cell, http, postgres,
-    redis, bus, kms, objectStorage, bigQuery, dataSilo, model, payments, webSearch, setup, browser, sandbox, compute, compile, conformance, telemetry, security, gateway, globalTier, executorBounds, limits: LIMITS,
+    redis, bus, kms, objectStorage, bigQuery, dataSilo, model, payments, ledger: ledger ?? { app: undefined }, webSearch, setup, browser, sandbox, compute, compile, conformance, telemetry, security, gateway, globalTier, executorBounds, limits: LIMITS,
     notify, maintenance, catalogue,
     // When undefined their problems are listed and the load is refused below.
     scheduler: scheduler ?? { tickMs: 15_000, batch: 50, minIntervalMinutes: 15, concurrency: 4 },

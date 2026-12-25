@@ -18,6 +18,7 @@ import { startPilot } from '../../contracts/billing/pilot.contract.ts';
 import * as bc from '../../contracts/billing/contract.contract.ts';
 import * as sa from '../../contracts/billing/storageAllowance.contract.ts';
 import * as ca from '../../contracts/billing/computeAllowance.contract.ts';
+import * as lc from '../../contracts/billing/ledger.contract.ts';
 import { setDataSiloOwnGroup } from '../../contracts/warehouse/dataSilo.contract.ts';
 import { addPrivateLink, listPrivateLinks, removePrivateLink } from '../../contracts/connect-registry/privateLink.contract.ts';
 import { countersignBundle, signBundle } from '../../contracts/fleet-control/bundle.contract.ts';
@@ -169,6 +170,15 @@ export function createOperations(deps: AdminPortalDeps, breakGlass: BreakGlass) 
       services.call(ca.readComputeAllowances, {}, onOrganisation(ctx, input.params.organisationId)),
     answerComputeQuoteRequest: (ctx: StaffContext, input: In<typeof s.answerOrganisationComputeQuoteRequest>) =>
       services.call(ca.answerComputeQuoteRequest, { params: { requestId: input.params.requestId }, body: input.body }, onOrganisation(ctx, input.params.organisationId)),
+    // ENG-714: Silo's Xero, on billing's staff path; no organisation, the member of staff named.
+    readXeroConnection: (ctx: StaffContext) =>
+      services.call(lc.readLedgerConnection, {}, { request: { operatorId: operatorId(ctx) }, correlationId: ctx.correlationId }),
+    startXeroConnection: (ctx: StaffContext) =>
+      services.call(lc.startLedgerConnection, {}, { request: { operatorId: operatorId(ctx) }, correlationId: ctx.correlationId }),
+    completeXeroConnection: (ctx: StaffContext, input: In<typeof s.completeXeroConnection>) =>
+      services.call(lc.completeLedgerConnection, { body: input.body }, { request: { operatorId: operatorId(ctx) }, correlationId: ctx.correlationId }),
+    disconnectXero: (ctx: StaffContext) =>
+      services.call(lc.disconnectLedger, {}, { request: { operatorId: operatorId(ctx) }, correlationId: ctx.correlationId }),
     listOpenComputeQuoteRequests: (ctx: StaffContext) =>
       services.call(ca.listOpenComputeQuoteRequests, {}, { request: { operatorId: operatorId(ctx) }, correlationId: ctx.correlationId }),
     setDataSiloOwnGroup: (ctx: StaffContext, input: In<typeof s.setOrganisationDataSiloOwnGroup>) =>

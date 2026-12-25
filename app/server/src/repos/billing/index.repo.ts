@@ -10,6 +10,8 @@ export * from './developerBudgetUsage.repo.ts';
 export * from './developerBudgetWarning.repo.ts';
 export * from './entitlement.repo.ts';
 export * from './invoice.repo.ts';
+export * from './ledgerConnection.repo.ts';
+export * from './ledgerFlow.repo.ts';
 export * from './pilot.repo.ts';
 export * from './purchase.repo.ts';
 export * from './seat.repo.ts';

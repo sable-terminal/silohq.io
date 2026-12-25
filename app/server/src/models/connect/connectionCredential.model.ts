@@ -17,7 +17,8 @@ export interface ConnectionCredential {
     | 'oauth_registration_token'
     | 'action_event_secret'
     | 'outbound_webhook_secret'
-    | 'opcua_application_key';
+    | 'opcua_application_key'
+    | 'ledger_token';
   fieldName: string;
   membershipId: string | null;
   /**
@@ -65,7 +66,8 @@ export interface NewConnectionCredential {
     | 'oauth_registration_token'
     | 'action_event_secret'
     | 'outbound_webhook_secret'
-    | 'opcua_application_key';
+    | 'opcua_application_key'
+    | 'ledger_token';
   fieldName: string;
   membershipId?: string | null;
   custody?: 'cell' | 'agent';

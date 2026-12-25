@@ -13,6 +13,7 @@
 //
 // Operator identity is never in a body: the portal fills it from the staff session.
 
+import * as lc from '../billing/ledger.contract.ts';
 import { z } from 'zod';
 import { listAuditEvents } from '../audit/read.contract.ts';
 import { cellIdSchema } from '../directory/registration.contract.ts';
@@ -147,6 +148,25 @@ export const endStaffSession = staffRoute({
 export const findOrganisation = staffRoute({
   name: 'findOrganisation', method: 'GET', path: '/organisations/by-slug/:slug', access: SIGNED_IN,
   params: z.strictObject({ slug: z.string().regex(/^[a-z0-9][a-z0-9-]{1,62}$/) }), response: staffOrganisationView,
+});
+
+// ----------------------------------------------------------------------------- Silo's Xero (ENG-714)
+
+/** Settings › Xero: Silo Technologies' Xero organisation, which contract invoices are raised in. */
+export const readXeroConnection = staffRoute({
+  name: 'readXeroConnection', method: 'GET', path: '/settings/xero', access: READING, response: lc.readLedgerConnection.response,
+});
+export const startXeroConnection = staffRoute({
+  name: 'startXeroConnection', method: 'POST', path: '/settings/xero/connection-flows', access: 'contracts.manage',
+  response: lc.startLedgerConnection.response, status: 201,
+});
+export const completeXeroConnection = staffRoute({
+  name: 'completeXeroConnection', method: 'POST', path: '/settings/xero/connections', access: 'contracts.manage',
+  body: lc.completeLedgerConnection.body, response: lc.completeLedgerConnection.response, status: 201, maxBodyBytes: 8_192,
+});
+export const disconnectXero = staffRoute({
+  name: 'disconnectXero', method: 'POST', path: '/settings/xero/disconnection', access: 'contracts.manage',
+  response: lc.disconnectLedger.response,
 });
 
 /** The staff console's organisations (ENG-745): every customer organisation, by name, searched by name or slug. */
@@ -725,6 +745,7 @@ export const STAFF_ROUTES: readonly StaffRoute[] = [
   listSupportQueue, readSupportTicketForStaff, replyToSupportTicketAsStaff, updateSupportTicketAsStaff,
   listEnterpriseEnquiries, updateEnterpriseEnquiry,
   startStaffSignIn, completeStaffSignIn, readStaffSelf, endStaffSession, findOrganisation, listOrganisations, readOrganisation,
+  readXeroConnection, startXeroConnection, completeXeroConnection, disconnectXero,
   requestAccess, listOpenAccess, getAccess, approveAccess, startAccess, endAccess, cancelAccess,
   sessionAuditEvents, sessionManifest, sessionEngagementCost, sessionBillingStatus, sessionTenantTables, sessionTenantRows,
   runOrganisationRetention, runOrganisationBigQueryMeasurement,

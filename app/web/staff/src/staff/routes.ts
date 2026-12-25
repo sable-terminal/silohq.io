@@ -19,6 +19,10 @@ export interface StaffRoutes {
   activateOrganisationContract: typeof S.activateOrganisationContract;
   listEnterpriseEnquiries: typeof S.listEnterpriseEnquiries;
   updateEnterpriseEnquiry: typeof S.updateEnterpriseEnquiry;
+  readXeroConnection: typeof S.readXeroConnection;
+  startXeroConnection: typeof S.startXeroConnection;
+  completeXeroConnection: typeof S.completeXeroConnection;
+  disconnectXero: typeof S.disconnectXero;
 }
 
 export type StaffRouteName = keyof StaffRoutes;
@@ -40,6 +44,10 @@ export const STAFF_ROUTE_TABLE: { readonly [N in StaffRouteName]: { readonly met
   activateOrganisationContract: { method: 'POST', path: '/staff/v1/organisations/:organisationId/contracts/:contractId/activate' },
   listEnterpriseEnquiries: { method: 'GET', path: '/staff/v1/enterprise-enquiries' },
   updateEnterpriseEnquiry: { method: 'PATCH', path: '/staff/v1/enterprise-enquiries/:reference' },
+  readXeroConnection: { method: 'GET', path: '/staff/v1/settings/xero' },
+  startXeroConnection: { method: 'POST', path: '/staff/v1/settings/xero/connection-flows' },
+  completeXeroConnection: { method: 'POST', path: '/staff/v1/settings/xero/connections' },
+  disconnectXero: { method: 'POST', path: '/staff/v1/settings/xero/disconnection' },
 };
 
 /** The staff capabilities each route needs, any one of them: what the console disables, and says, when it is missing. */
@@ -53,4 +61,8 @@ export const STAFF_ROUTE_NEEDS: { readonly [N in StaffRouteName]?: readonly stri
   activateOrganisationContract: ['contracts.manage'],
   listEnterpriseEnquiries: ['contracts.quote'],
   updateEnterpriseEnquiry: ['contracts.quote'],
+  readXeroConnection: ['contracts.quote', 'contracts.manage', 'operations.view'],
+  startXeroConnection: ['contracts.manage'],
+  completeXeroConnection: ['contracts.manage'],
+  disconnectXero: ['contracts.manage'],
 };

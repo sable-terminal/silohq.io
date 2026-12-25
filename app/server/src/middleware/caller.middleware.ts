@@ -82,7 +82,9 @@ function contextOf(req: Request, contract: AnyContract): RequestContext {
     }
     context[field] = value;
   }
-  if (contract.context === 'none') return {};
+  // No organisation, no person; only the member of staff the admin portal names (D45), as its cell-wide staff work does
+  // (Silo's Xero, ENG-714). Anyone else's is dropped below.
+  if (contract.context === 'none') return context.operatorId === undefined ? {} : { operatorId: context.operatorId };
   if (contract.context === 'organisation') {
     if (context.organisationId === undefined) {
       throw new AppError('validation', `${contract.id} runs in an organisation: send ${CONTEXT_HEADERS.organisationId}`, {

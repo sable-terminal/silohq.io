@@ -20,6 +20,7 @@ import styles from './shell.module.css';
 const PAGES: readonly { href: string; label: string; icon: IconName; match: (path: string) => boolean }[] = [
   { href: '/', label: 'Organisations', icon: 'building', match: (p) => p === '/' || p.startsWith('/organisations') },
   { href: '/enquiries/', label: 'Enquiries', icon: 'ticket', match: (p) => p.startsWith('/enquiries') },
+  { href: '/settings/xero/', label: 'Xero', icon: 'settings', match: (p) => p.startsWith('/settings/xero') },
 ];
 
 /** Where sign-in brings the member of staff back to: a page of this console only. */

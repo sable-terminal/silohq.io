@@ -14,7 +14,7 @@ const columns = {
   identityProviderId: column.uuid().nullable(),
   mfaFactorId: column.uuid().nullable(),
   userId: column.uuid().nullable(),
-  reason: z.enum(['connect', 'query', 'mutation', 'read_back', 'refresh', 'probe', 'rotation', 'change_stream', 'idp', 'mfa_verify', 'sso_assert', 'action_event', 'webhook']),
+  reason: z.enum(['connect', 'query', 'mutation', 'read_back', 'refresh', 'probe', 'rotation', 'change_stream', 'idp', 'mfa_verify', 'sso_assert', 'action_event', 'webhook', 'ledger']),
   callingService: column.text({ pattern: /^[a-z][a-z0-9-]*$/su }),
   correlationId: column.uuid(),
   membershipId: column.uuid().nullable(),

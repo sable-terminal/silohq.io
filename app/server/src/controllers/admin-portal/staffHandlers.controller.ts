@@ -49,6 +49,10 @@ export function staffHandlers(d: {
     endStaffSession: async (_input, ctx) => auth.end(ctx.token),
     findOrganisation: handle((input) => ops.findOrganisation(input.params.slug)),
     listOrganisations: handle((input) => ops.listOrganisations(input.query)),
+    readXeroConnection: handle((_input, ctx) => ops.readXeroConnection(ctx)),
+    startXeroConnection: handle((_input, ctx) => ops.startXeroConnection(ctx)),
+    completeXeroConnection: handle((input, ctx) => ops.completeXeroConnection(ctx, input)),
+    disconnectXero: handle((_input, ctx) => ops.disconnectXero(ctx)),
     readOrganisation: handle((input) => ops.readOrganisation(input.params.organisationId)),
 
     requestAccess: handle((input, ctx) => bg.request(ctx, input.body)),

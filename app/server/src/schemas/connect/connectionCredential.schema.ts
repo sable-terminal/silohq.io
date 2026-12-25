@@ -14,7 +14,7 @@ const columns = {
   id: column.uuid(),
   organisationId: column.uuid(),
   connectionId: column.uuid().nullable(),
-  purpose: z.enum(['connection_auth', 'oauth_client_secret', 'oauth_registration_token', 'action_event_secret', 'outbound_webhook_secret', 'opcua_application_key']),
+  purpose: z.enum(['connection_auth', 'oauth_client_secret', 'oauth_registration_token', 'action_event_secret', 'outbound_webhook_secret', 'opcua_application_key', 'ledger_token']),
   fieldName: column.text({ nonBlank: true }),
   membershipId: column.uuid().nullable(),
   custody: z.enum(['cell', 'agent']),

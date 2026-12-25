@@ -37,7 +37,8 @@ export interface CredentialUnwrap {
     | 'mfa_verify'
     | 'sso_assert'
     | 'action_event'
-    | 'webhook';
+    | 'webhook'
+    | 'ledger';
   /** Service name from the deployment identity. */
   callingService: string;
   correlationId: string;
@@ -80,7 +81,8 @@ export interface NewCredentialUnwrap {
     | 'mfa_verify'
     | 'sso_assert'
     | 'action_event'
-    | 'webhook';
+    | 'webhook'
+    | 'ledger';
   callingService: string;
   correlationId: string;
   membershipId?: string | null;
