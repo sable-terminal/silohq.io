@@ -1,7 +1,8 @@
 # Billing and contract deployments (technical design)
 
 **Status:** asked for by Tommy on 25 December 2026; built in stages BL1 to BL5 under epic ENG-743, each logged in Jira
-before work starts.
+before work started. All five were built on 25 December 2026, each with an as-built note under its section. What
+remains is Tommy's: D-46 to D-50 in section 4.
 Launch is 11 January 2027.
 
 ## The brief (Tommy, 25 December 2026)
