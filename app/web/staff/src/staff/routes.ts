@@ -1,0 +1,56 @@
+// The staff API routes the staff console calls (ENG-745), typed by the admin portal's own route definitions: their types
+// only, so no server code reaches the browser. Each route's method and path is copied here, and
+// app/web/tests/staffConsole.test.ts fails if one parts from the server's (contracts/admin-portal/staffApi.contract.ts).
+
+import type * as S from '../../../../server/src/contracts/admin-portal/staffApi.contract.ts';
+import type { StaffInput, StaffOutput } from '../../../../server/src/contracts/admin-portal/staffApi.contract.ts';
+
+export interface StaffRoutes {
+  startStaffSignIn: typeof S.startStaffSignIn;
+  completeStaffSignIn: typeof S.completeStaffSignIn;
+  readStaffSelf: typeof S.readStaffSelf;
+  endStaffSession: typeof S.endStaffSession;
+  listOrganisations: typeof S.listOrganisations;
+  readOrganisation: typeof S.readOrganisation;
+  quoteOrganisationContract: typeof S.quoteOrganisationContract;
+  createOrganisationContract: typeof S.createOrganisationContract;
+  listOrganisationContracts: typeof S.listOrganisationContracts;
+  approveOrganisationContractMargin: typeof S.approveOrganisationContractMargin;
+  activateOrganisationContract: typeof S.activateOrganisationContract;
+  listEnterpriseEnquiries: typeof S.listEnterpriseEnquiries;
+  updateEnterpriseEnquiry: typeof S.updateEnterpriseEnquiry;
+}
+
+export type StaffRouteName = keyof StaffRoutes;
+export type StaffIn<N extends StaffRouteName> = StaffInput<StaffRoutes[N]>;
+export type StaffOut<N extends StaffRouteName> = StaffOutput<StaffRoutes[N]>;
+
+/** Each route's method and path, as the admin portal serves it. */
+export const STAFF_ROUTE_TABLE: { readonly [N in StaffRouteName]: { readonly method: 'GET' | 'POST' | 'PATCH' | 'PUT' | 'DELETE'; readonly path: string } } = {
+  startStaffSignIn: { method: 'POST', path: '/staff/v1/sso/start' },
+  completeStaffSignIn: { method: 'POST', path: '/staff/v1/sso/complete' },
+  readStaffSelf: { method: 'GET', path: '/staff/v1/session' },
+  endStaffSession: { method: 'DELETE', path: '/staff/v1/session' },
+  listOrganisations: { method: 'GET', path: '/staff/v1/organisations' },
+  readOrganisation: { method: 'GET', path: '/staff/v1/organisations/:organisationId' },
+  quoteOrganisationContract: { method: 'POST', path: '/staff/v1/organisations/:organisationId/contracts/quote' },
+  createOrganisationContract: { method: 'POST', path: '/staff/v1/organisations/:organisationId/contracts' },
+  listOrganisationContracts: { method: 'GET', path: '/staff/v1/organisations/:organisationId/contracts' },
+  approveOrganisationContractMargin: { method: 'POST', path: '/staff/v1/organisations/:organisationId/contracts/:contractId/margin-approval' },
+  activateOrganisationContract: { method: 'POST', path: '/staff/v1/organisations/:organisationId/contracts/:contractId/activate' },
+  listEnterpriseEnquiries: { method: 'GET', path: '/staff/v1/enterprise-enquiries' },
+  updateEnterpriseEnquiry: { method: 'PATCH', path: '/staff/v1/enterprise-enquiries/:reference' },
+};
+
+/** The staff capabilities each route needs, any one of them: what the console disables, and says, when it is missing. */
+export const STAFF_ROUTE_NEEDS: { readonly [N in StaffRouteName]?: readonly string[] } = {
+  listOrganisations: ['contracts.quote', 'contracts.manage', 'operations.view'],
+  readOrganisation: ['contracts.quote', 'contracts.manage', 'operations.view'],
+  quoteOrganisationContract: ['contracts.quote', 'contracts.manage'],
+  createOrganisationContract: ['contracts.quote', 'contracts.manage'],
+  listOrganisationContracts: ['contracts.quote', 'contracts.manage', 'operations.view'],
+  approveOrganisationContractMargin: ['contracts.manage'],
+  activateOrganisationContract: ['contracts.manage'],
+  listEnterpriseEnquiries: ['contracts.quote'],
+  updateEnterpriseEnquiry: ['contracts.quote'],
+};

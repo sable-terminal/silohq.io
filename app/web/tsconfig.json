@@ -38,6 +38,8 @@
     "next-env.d.ts",
     "src/**/*.ts",
     "src/**/*.tsx",
+    "staff/src/**/*.ts",
+    "staff/src/**/*.tsx",
     "tests/**/*.ts",
     "next.config.ts",
     ".next/types/**/*.ts",

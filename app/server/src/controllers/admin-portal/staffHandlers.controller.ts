@@ -48,6 +48,8 @@ export function staffHandlers(d: {
     updateEnterpriseEnquiry: handle((input, ctx) => enquiries.update(ctx, input.params.reference, input.body)),
     endStaffSession: async (_input, ctx) => auth.end(ctx.token),
     findOrganisation: handle((input) => ops.findOrganisation(input.params.slug)),
+    listOrganisations: handle((input) => ops.listOrganisations(input.query)),
+    readOrganisation: handle((input) => ops.readOrganisation(input.params.organisationId)),
 
     requestAccess: handle((input, ctx) => bg.request(ctx, input.body)),
     listOpenAccess: handle(async (input) => ({ sessions: await bg.listOpen(input.query.limit) })),

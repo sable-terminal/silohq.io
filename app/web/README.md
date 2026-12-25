@@ -13,6 +13,14 @@ The browser client of a Silo cell (spec Parts V and VI). It is built in stages: 
 - **Silo's own typefaces, served by the cell.** Inter and JetBrains Mono ship in `public/fonts` (SIL Open Font License; the licences sit beside them). Nothing is fetched from outside the cell, which matters for air-gapped deployments.
 - **No telemetry.** Next.js telemetry is off in every script.
 
+## The staff console (`staff/`)
+
+- **Silo's own staff, not customers** (ENG-745). The admin portal's web interface: organisations, Enterprise enquiries, and contracts from quote to activation.
+- **Its own build.** `npm run build:staff` builds `staff/` (its own Next.js project, sharing this package's components, styles and packages) into `staff/out/`. A customer's Silo never serves it, and the staff host never serves the customer's pages.
+- **Served by the admin portal.** The portal serves `staff/out/` on the staff host, beside the staff API under `/staff/v1`. Set `ADMIN_PORTAL_WEB_ROOT` to that `out` directory. Its pages are never framed.
+- **Signed in through the staff identity provider only**, as the staff API requires. The provider sends staff back to `/sso/callback/`.
+- **Typed by the staff routes.** `staff/src/staff/routes.ts` copies the method, path and capabilities of each staff route the console calls, with types from the server's definitions; `tests/staffConsole.test.ts` fails if they part.
+
 ## Calls to the API
 
 - `src/api/client.ts` calls the public API.

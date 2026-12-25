@@ -90,6 +90,7 @@ const schema = z.object({
   // 0 takes any free port (tests).
   publicPort: z.coerce.number().int().min(0).max(65_535).default(8444),
   publicOrigin: origin.optional(),
+  webRoot: z.string().min(1).optional(),
   tlsCertFile: z.string().optional(),
   tlsKeyFile: z.string().optional(),
   idpIssuer: z.url().optional(),
@@ -114,6 +115,8 @@ export interface AdminPortalConfig {
   publicPort: number;
   /** Required when the process hosts the admin portal (index.config). */
   publicOrigin: string | undefined;
+  /** The staff console's static export (app/web/staff, ENG-745), served at the public origin beside /staff/v1; unset, the API alone. */
+  webRoot: string | undefined;
   /** Production requires them (index.config). */
   tls: { certFile: string; keyFile: string } | undefined;
   /** The staff identity provider; required when hosted (index.config). */
@@ -140,6 +143,7 @@ export function loadAdminPortalConfig(env: Env, problems: string[]): AdminPortal
     publicHost: read(env, 'ADMIN_PORTAL_PUBLIC_HOST'),
     publicPort: read(env, 'ADMIN_PORTAL_PUBLIC_PORT'),
     publicOrigin: read(env, 'ADMIN_PORTAL_PUBLIC_ORIGIN'),
+    webRoot: read(env, 'ADMIN_PORTAL_WEB_ROOT'),
     tlsCertFile: read(env, 'ADMIN_PORTAL_TLS_CERT_FILE'),
     tlsKeyFile: read(env, 'ADMIN_PORTAL_TLS_KEY_FILE'),
     idpIssuer: read(env, 'ADMIN_PORTAL_IDP_ISSUER'),
@@ -159,7 +163,7 @@ export function loadAdminPortalConfig(env: Env, problems: string[]): AdminPortal
     sweepSeconds: read(env, 'ADMIN_PORTAL_SWEEP_SECONDS'),
   }, {
     publicHost: 'ADMIN_PORTAL_PUBLIC_HOST', publicPort: 'ADMIN_PORTAL_PUBLIC_PORT', publicOrigin: 'ADMIN_PORTAL_PUBLIC_ORIGIN',
-    tlsCertFile: 'ADMIN_PORTAL_TLS_CERT_FILE', tlsKeyFile: 'ADMIN_PORTAL_TLS_KEY_FILE', idpIssuer: 'ADMIN_PORTAL_IDP_ISSUER',
+    webRoot: 'ADMIN_PORTAL_WEB_ROOT', tlsCertFile: 'ADMIN_PORTAL_TLS_CERT_FILE', tlsKeyFile: 'ADMIN_PORTAL_TLS_KEY_FILE', idpIssuer: 'ADMIN_PORTAL_IDP_ISSUER',
     idpClientId: 'ADMIN_PORTAL_IDP_CLIENT_ID', idpClientSecret: 'ADMIN_PORTAL_IDP_CLIENT_SECRET',
     idpRedirectUri: 'ADMIN_PORTAL_IDP_REDIRECT_URI', requiredAmr: 'ADMIN_PORTAL_IDP_REQUIRED_AMR',
     groupsClaim: 'ADMIN_PORTAL_IDP_GROUPS_CLAIM', groupCapabilities: 'ADMIN_PORTAL_GROUP_CAPABILITIES',
@@ -179,6 +183,7 @@ export function loadAdminPortalConfig(env: Env, problems: string[]): AdminPortal
     publicHost: parsed.publicHost,
     publicPort: parsed.publicPort,
     publicOrigin: parsed.publicOrigin,
+    webRoot: parsed.webRoot,
     tls: parsed.tlsCertFile !== undefined && parsed.tlsKeyFile !== undefined ? { certFile: parsed.tlsCertFile, keyFile: parsed.tlsKeyFile } : undefined,
     idp: {
       issuer: parsed.idpIssuer,

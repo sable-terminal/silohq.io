@@ -115,6 +115,41 @@ the customer gateway.
   - Settings › Xero (BL3).
 - **Each action** checks the staff capability it needs, as the API does, and says whether it worked.
 
+**As built (ENG-745):**
+
+- **Where it lives:** `app/web/staff/`, a Next.js project of its own inside the web client's package, built with
+  `npm run build:staff` into `app/web/staff/out`. It imports the web client's components, styles and design tokens,
+  so it looks the same, but no customer page is in it.
+- **How it is served:**
+  - the admin portal serves the export on the staff host when `ADMIN_PORTAL_WEB_ROOT` is set, beside the staff API,
+    which was already under `/staff/v1`;
+  - page serving is shared with the gateway (`middleware/webPages.middleware.ts`): each page's policy allows only its
+    own scripts, and staff pages are never framed (`frame-ancestors 'none'`, `X-Frame-Options: DENY`).
+- **Sign-in:** the page asks the portal to start the flow and keeps the binding in that tab. The provider returns to
+  `/sso/callback/`, which completes the flow once and goes back to the page first asked for.
+- **Pages:**
+  - Organisations, listed by name and searched by name or short name. This uses a new staff route, `GET
+    /staff/v1/organisations`, and `GET /staff/v1/organisations/:id` reads one, through two security-definer functions.
+    Silo's own organisation is never listed.
+  - An organisation's page, with its contracts:
+    - **New contract:** the terms are priced into a quote (value, Silo's cost, margin, floor) and then drafted. A
+      change after pricing must be priced again.
+    - **Below the floor:** the author's Approve margin is disabled, saying why.
+    - **Activate:** asks for the customer's signatory; the member of staff activating countersigns.
+  - Enquiries, filtered by state, marked contacted and closed.
+- **Capabilities:** a control the signed-in member of staff lacks the capability for is disabled and names the
+  capability. The portal still checks every call.
+- **The term's dates:** a year's term defaults to ending the day before the anniversary, because billing counts both
+  days and a term ending on the anniversary would be priced as 13 months.
+- **Tested:**
+  - the portal serving pages beside its API;
+  - the organisation routes, including search, paging, refusals and Silo's own organisation;
+  - the console's route table against the server's;
+  - in a browser, with a stand-in identity provider and the real billing service: sales signs in, moves an enquiry
+    on, then quotes and drafts a contract below the floor; finance signs in, approves its margin and activates it, and
+    the organisation is on Enterprise.
+- **Not yet (D-50):** signing in for real needs Silo's staff identity provider.
+
 ### 2.3 Contract invoices through Xero (BL3, ENG-714)
 
 - **The ledger:** contract invoices are raised in Xero, not Stripe Invoicing. Stripe stays for self-serve. A small

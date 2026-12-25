@@ -15,7 +15,8 @@
     "capability": "node tests/capability/run.capability.ts",
     "try:demo": "node tests/tryDemoSystems.script.ts",
     "try:aerospace": "node tests/tryAerospace.script.ts",
-    "test": "node --test --test-concurrency=1 --test-force-exit --test-timeout=600000 'tests/**/*.test.ts'"
+    "test": "node --test --test-concurrency=1 --test-force-exit --test-timeout=600000 'tests/**/*.test.ts'",
+    "build:staff": "NEXT_TELEMETRY_DISABLED=1 next build staff"
   },
   "dependencies": {
     "@deck.gl/core": "9.4.1",

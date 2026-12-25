@@ -3528,6 +3528,35 @@ as $$
 $$;
 grant execute on function platform.organisation_for_staff(citext) to silo_app;
 
+-- The staff console's organisations (ENG-745): every customer organisation, by name, a page at a time after the last
+-- name and id shown, matching a search on the name or slug; and one by its id. Silo's own organisation is never listed.
+create function platform.organisations_for_staff(p_search text, p_after_name text, p_after_id uuid, p_limit integer)
+  returns table (id uuid, name text, slug citext, plan text, status text, billing_status text, cell_id text,
+                 operator_access_approval_required boolean, created_at timestamptz)
+language sql stable security definer
+set search_path = pg_catalog, public
+as $$
+  select o.id, o.name, o.slug, o.plan, o.status, o.billing_status, o.cell_id, o.operator_access_approval_required, o.created_at
+  from iam.organisations o
+  where not o.is_system
+    and (p_search is null or o.name ilike '%' || p_search || '%' or o.slug::text ilike '%' || p_search || '%')
+    and (p_after_name is null or (o.name, o.id) > (p_after_name, p_after_id))
+  order by o.name, o.id
+  limit least(greatest(p_limit, 1), 200)
+$$;
+grant execute on function platform.organisations_for_staff(text, text, uuid, integer) to silo_app;
+
+create function platform.organisation_by_id_for_staff(p_id uuid)
+  returns table (id uuid, name text, slug citext, plan text, status text, billing_status text, cell_id text,
+                 operator_access_approval_required boolean, created_at timestamptz)
+language sql stable security definer
+set search_path = pg_catalog, public
+as $$
+  select o.id, o.name, o.slug, o.plan, o.status, o.billing_status, o.cell_id, o.operator_access_approval_required, o.created_at
+  from iam.organisations o where o.id = p_id and not o.is_system
+$$;
+grant execute on function platform.organisation_by_id_for_staff(uuid) to silo_app;
+
 -- ===========================================================================
 -- audit.auth_events: authentication and administration events (ch 63.1)
 -- ===========================================================================

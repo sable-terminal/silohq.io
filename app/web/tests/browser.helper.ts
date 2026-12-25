@@ -35,6 +35,13 @@ export function buildExport(): Promise<unknown> {
   return built;
 }
 
+let staffBuilt: Promise<unknown> | undefined;
+/** The staff console's export (ENG-745, app/web/staff), built as a release builds it: once per test process. */
+export function buildStaffExport(): Promise<unknown> {
+  staffBuilt ??= promisify(execFile)('npx', ['next', 'build', 'staff'], { cwd: WEB_DIR, env: { ...process.env, NEXT_TELEMETRY_DISABLED: '1' } });
+  return staffBuilt;
+}
+
 export const freePort = (): Promise<number> => new Promise((resolve) => {
   const server = createServer();
   server.listen(0, '127.0.0.1', () => {
@@ -66,9 +73,11 @@ export async function open(browser: Browser, problems: string[]): Promise<Page> 
     if (message.type() === 'error' && !message.text().startsWith('Failed to load resource')) problems.push(`${page.url()}: ${message.text()}`);
   });
   page.on('pageerror', (error) => problems.push(`${page.url()}: ${error.message}`));
-  // The API's refusals are answers the pages handle (401: not signed in); a page or asset that did not load is a problem.
+  // The API's refusals are answers the pages handle (401: not signed in), the staff API's too (ENG-745); a page or asset
+  // that did not load is a problem.
   page.on('response', (response) => {
-    if (!new URL(response.url()).pathname.startsWith('/api/') && response.status() >= 400) problems.push(`${response.status()} ${response.url()}`);
+    const at = new URL(response.url()).pathname;
+    if (!at.startsWith('/api/') && !at.startsWith('/staff/v1/') && response.status() >= 400) problems.push(`${response.status()} ${response.url()}`);
   });
   return page;
 }

@@ -1,0 +1,59 @@
+'use client';
+
+// An organisation in the staff console (ENG-745): who it is, its plan and billing, and its Enterprise contracts, with a
+// new one quoted and drafted here and each waiting contract's next step.
+
+import { useState } from 'react';
+import { Badge } from '../../../../../src/components/badge.component.tsx';
+import { Button } from '../../../../../src/components/button.component.tsx';
+import { Page, Panel, Properties, Section } from '../../../../../src/components/page.component.tsx';
+import { QueryView } from '../../../../../src/components/query.component.tsx';
+import { EmptyState } from '../../../../../src/components/states.component.tsx';
+import { Time } from '../../../../../src/components/time.component.tsx';
+import { useParam } from '../../../../../src/hooks/params.hook.ts';
+import { humanise } from '../../../../../src/utils/format.util.ts';
+import { Contracts, NewContract } from '../../../staff/contracts.tsx';
+import { useBlocked, useStaffQuery } from '../../../staff/data.ts';
+import { BILLING } from '../../../staff/labels.ts';
+
+export default function Organisation() {
+  const [id] = useParam('id');
+  const organisation = useStaffQuery('readOrganisation', id === undefined ? null : { params: { organisationId: id } });
+  const contracts = useStaffQuery('listOrganisationContracts', id === undefined ? null : { params: { organisationId: id }, query: { limit: 100 } });
+  const drafting = useBlocked('createOrganisationContract');
+  const [creating, setCreating] = useState(false);
+  const name = organisation.data?.name ?? 'Organisation';
+  if (id === undefined) {
+    return <Page title="Organisation" crumbs={[{ label: 'Organisations', href: '/' }]}><EmptyState icon="building" title="No organisation chosen">Choose one from Organisations.</EmptyState></Page>;
+  }
+  return (
+    <Page title={name} crumbs={[{ label: 'Organisations', href: '/' }]} description={organisation.data?.slug}
+      actions={<Button variant="primary" icon="plus" blocked={drafting} disabled={organisation.data === undefined} onClick={() => setCreating(true)}>New contract</Button>}>
+      <QueryView query={organisation} what="The organisation">
+        {(o) => (
+          <Section title="Organisation">
+            <Panel>
+              <Properties columns={3} items={[
+                ['Short name', o.slug],
+                ['Plan', humanise(o.plan)],
+                ['Billing', <Badge key="b" tone={BILLING[o.billingStatus]?.tone ?? 'neutral'}>{BILLING[o.billingStatus]?.label ?? humanise(o.billingStatus)}</Badge>],
+                ['State', humanise(o.status)],
+                ['Cell', o.cellId],
+                ['Since', <Time key="s" value={o.createdAt} />],
+                ['Staff access', o.operatorAccessApprovalRequired ? 'Asks the organisation first' : 'Without asking first'],
+              ]} />
+            </Panel>
+          </Section>
+        )}
+      </QueryView>
+      <Section title="Contracts" description="Quoted, approved below the margin floor by someone other than their author, and activated once signed.">
+        <QueryView query={contracts} what="Contracts" isEmpty={(d) => d.contracts.length === 0}
+          empty={<EmptyState icon="document" title="No contracts yet">Draft one with New contract.</EmptyState>}>
+          {(d) => <Contracts organisationId={id} contracts={d.contracts} />}
+        </QueryView>
+      </Section>
+      {creating && organisation.data !== undefined
+        ? <NewContract organisationId={id} organisationName={organisation.data.name} onClose={() => setCreating(false)} /> : null}
+    </Page>
+  );
+}

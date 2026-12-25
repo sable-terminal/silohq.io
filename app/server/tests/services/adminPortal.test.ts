@@ -15,6 +15,9 @@
 
 import assert from 'node:assert/strict';
 import { randomBytes } from 'node:crypto';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
 import { after, before, describe, test } from 'node:test';
 import pg from 'pg';
 import * as oa from '../../src/contracts/admin-portal/operatorAccess.contract.ts';
@@ -33,6 +36,7 @@ import { requireOperatorSession } from '../../src/services/admin-portal/sessionC
 import { createBreakGlass } from '../../src/services/admin-portal/breakGlass.service.ts';
 import type { AdminPortalDeps } from '../../src/services/admin-portal/deps.service.ts';
 import type { RequestContext } from '../../src/infra/postgres.infra.ts';
+import { createOrganisation } from '../db/fixtures.helper.ts';
 import { inTx, uuidv7 } from '../db/harness.helper.ts';
 import { createConnectCell, type ConnectCell, type Signed } from './connect.helper.ts';
 import { startFakeOidc, type FakeOidc } from './sso.helper.ts';
@@ -52,6 +56,12 @@ let cell: ConnectCell;
 let idp: FakeOidc;
 let root: Signed;
 let staffPort = 0;
+// A small staff console export (ENG-745): the portal serves whatever app/web/staff builds, beside its API.
+const webRoot = mkdtempSync(path.join(tmpdir(), 'silo-staff-web-'));
+mkdirSync(path.join(webRoot, 'sso', 'callback'), { recursive: true });
+writeFileSync(path.join(webRoot, 'index.html'), '<!doctype html><title>Organisations</title><script>self.ready=1</script>');
+writeFileSync(path.join(webRoot, '404.html'), '<!doctype html><title>No such page</title>');
+writeFileSync(path.join(webRoot, 'sso', 'callback', 'index.html'), '<!doctype html><title>Signing you in</title>');
 const billingSeen: (string | undefined)[] = [];
 const ops: Record<string, string> = {};
 
@@ -92,7 +102,7 @@ before(async () => {
     IDENTIFIER_HASH_KEY: randomBytes(32).toString('base64'), ADMIN_PORTAL_PUBLIC_ORIGIN: ORIGIN, ADMIN_PORTAL_PUBLIC_HOST: '127.0.0.1',
     ADMIN_PORTAL_PUBLIC_PORT: '0', ADMIN_PORTAL_IDP_ISSUER: idp.issuer, ADMIN_PORTAL_IDP_CLIENT_ID: CLIENT_ID,
     ADMIN_PORTAL_IDP_CLIENT_SECRET: CLIENT_SECRET, ADMIN_PORTAL_IDP_REDIRECT_URI: `${ORIGIN}/sso/callback`, ADMIN_PORTAL_IDP_ALLOW_INSECURE: 'true',
-    ADMIN_PORTAL_GROUP_CAPABILITIES: JSON.stringify(GROUPS), ADMIN_PORTAL_SWEEP_SECONDS: '1',
+    ADMIN_PORTAL_GROUP_CAPABILITIES: JSON.stringify(GROUPS), ADMIN_PORTAL_SWEEP_SECONDS: '1', ADMIN_PORTAL_WEB_ROOT: webRoot,
     // The reporting replica: here the same database, as the read-only reporting role.
     PG_REPORT_URL: cell.h.url('test_report'),
   });
@@ -101,6 +111,7 @@ before(async () => {
 after(async () => {
   await cell?.close();
   await idp?.close();
+  rmSync(webRoot, { recursive: true, force: true });
 });
 
 // ----------------------------------------------------------------------------- a staff browser
@@ -514,5 +525,60 @@ describe('Enterprise enquiries (decision 2026-11-27)', () => {
     const closed = await staff(sales, 'PATCH', `/enterprise-enquiries/${sent.reference}`, { status: 'closed', version: contacted.body.version });
     assert.ok(closed.body.closedAt);
     expectRefused(await staff(sales, 'PATCH', `/enterprise-enquiries/${sent.reference}`, { status: 'contacted', version: closed.body.version }), 409, 'enquiry.closed');
+  });
+});
+
+describe('the staff console (ENG-745)', () => {
+  const page = (p: string) => fetch(`http://127.0.0.1:${staffPort}${p}`, { redirect: 'manual', headers: { 'x-forwarded-for': '203.0.113.240' } });
+
+  test('its pages are served beside the staff API from its own export: never framed, only their own scripts', async () => {
+    const home = await page('/');
+    assert.equal(home.status, 200);
+    assert.match(home.headers.get('content-type') ?? '', /^text\/html/);
+    assert.equal(home.headers.get('x-frame-options'), 'DENY', 'never framed, by the staff host or any other');
+    const csp = home.headers.get('content-security-policy') ?? '';
+    assert.match(csp, /script-src 'self' 'sha256-[A-Za-z0-9+/=]+'/, 'its own inline script by hash');
+    assert.match(csp, /frame-ancestors 'none'/);
+    assert.match(await home.text(), /Organisations/);
+    const callback = await page('/sso/callback?code=abc&state=def');
+    assert.deepEqual([callback.status, callback.headers.get('location')], [308, '/sso/callback/?code=abc&state=def'], 'the provider\'s answer reaches the page');
+    const customer = await page('/settings/billing/');
+    assert.equal(customer.status, 404, 'a customer\'s page is not here');
+    assert.match(await customer.text(), /No such page/);
+    const api = await page('/staff/v1/nothing-here');
+    assert.equal(api.status, 404);
+    assert.match(api.headers.get('content-type') ?? '', /json/, 'the API answers its own paths, never a page');
+    const write = await fetch(`http://127.0.0.1:${staffPort}/`, { method: 'POST', headers: { 'x-forwarded-for': '203.0.113.240' } });
+    assert.equal(write.status, 404, 'pages are read only');
+  });
+
+  test('organisations: listed by name and searched, a page at a time, each read by its id; Silo\'s own is never listed', async () => {
+    const sales = await signedIn('alice', ['silo-sales']);
+    const all = await staff(sales, 'GET', '/organisations');
+    assert.equal(all.status, 200, all.text);
+    const listed = all.body.organisations as { id: string; name: string; slug: string; plan: string; billingStatus: string; createdAt: string }[];
+    assert.ok(listed.some((o) => o.id === cell.org), 'the customer organisation');
+    assert.deepEqual(listed.map((o) => o.name), [...listed.map((o) => o.name)].sort((a, b) => (a < b ? -1 : a > b ? 1 : 0)), 'by name');
+    const { rows: [system] } = await cell.migrate.query('select id from iam.organisations where is_system limit 1');
+    if (system !== undefined) assert.ok(!listed.some((o) => o.id === system.id), 'Silo\'s own organisation is not a customer');
+    const acme = listed.find((o) => o.id === cell.org)!;
+    const found = await staff(sales, 'GET', `/organisations?search=${encodeURIComponent(acme.slug.slice(0, 3).toUpperCase())}`);
+    assert.ok((found.body.organisations as { id: string }[]).some((o) => o.id === cell.org), 'searched by short name, in any case');
+    const none = await staff(sales, 'GET', '/organisations?search=no-such-organisation-anywhere');
+    assert.deepEqual([none.body.organisations, none.body.next], [[], null]);
+
+    // A page at a time: the next starts after the last shown.
+    const paging = [await createOrganisation(cell.app, 'zz-paging-one'), await createOrganisation(cell.app, 'zz-paging-two')];
+    const first = await staff(sales, 'GET', '/organisations?search=zz-paging&limit=1');
+    assert.deepEqual([first.body.organisations.map((o: { id: string }) => o.id), first.body.next?.afterId], [[paging[0]], paging[0]]);
+    const second = await staff(sales, 'GET', `/organisations?search=zz-paging&limit=1&afterName=${encodeURIComponent(first.body.next.afterName)}&afterId=${first.body.next.afterId}`);
+    assert.deepEqual([second.body.organisations.map((o: { id: string }) => o.id), second.body.next], [[paging[1]], null], 'the last page says so');
+
+    const read = await staff(sales, 'GET', `/organisations/${cell.org}`);
+    assert.equal(read.status, 200, read.text);
+    assert.deepEqual([read.body.id, read.body.slug], [cell.org, acme.slug]);
+    expectRefused(await staff(sales, 'GET', `/organisations/${uuidv7()}`), 404, 'staff.organisation_unknown');
+    expectRefused(await staff(await signedIn('carol', ['silo-helpdesk']), 'GET', '/organisations'), 403, 'staff.not_permitted');
+    expectRefused(await staff(undefined, 'GET', '/organisations'), 401, 'staff.session_required');
   });
 });

@@ -96,6 +96,8 @@ function staffRoute<P extends z.ZodType = typeof none, Q extends z.ZodType = typ
 const PUBLIC: StaffAccess = { kind: 'public' };
 const SIGNED_IN: StaffAccess = { kind: 'signed_in' };
 const BREAK_GLASS = ['access.request', 'access.approve'] as const;
+const QUOTING = ['contracts.quote', 'contracts.manage'] as const;
+const READING = ['contracts.quote', 'contracts.manage', 'operations.view'] as const;
 
 const organisation = z.strictObject({ organisationId: z.uuid() });
 const session = organisation.extend({ sessionId: z.uuid() });
@@ -145,6 +147,23 @@ export const endStaffSession = staffRoute({
 export const findOrganisation = staffRoute({
   name: 'findOrganisation', method: 'GET', path: '/organisations/by-slug/:slug', access: SIGNED_IN,
   params: z.strictObject({ slug: z.string().regex(/^[a-z0-9][a-z0-9-]{1,62}$/) }), response: staffOrganisationView,
+});
+
+/** The staff console's organisations (ENG-745): every customer organisation, by name, searched by name or slug. */
+export const listedOrganisationView = staffOrganisationView.extend({ createdAt: timestamp });
+export const listOrganisations = staffRoute({
+  name: 'listOrganisations', method: 'GET', path: '/organisations', access: READING,
+  query: z.strictObject({
+    search: z.string().trim().min(1).max(100).optional(),
+    afterName: z.string().max(200).optional(),
+    afterId: z.uuid().optional(),
+    limit: z.coerce.number().int().min(1).max(100).default(50),
+  }),
+  response: z.object({ organisations: z.array(listedOrganisationView), next: z.object({ afterName: z.string(), afterId: z.uuid() }).nullable() }),
+});
+export const readOrganisation = staffRoute({
+  name: 'readOrganisation', method: 'GET', path: '/organisations/:organisationId', access: READING, params: organisation,
+  response: listedOrganisationView,
 });
 
 // ----------------------------------------------------------------------------- break-glass (13.3)
@@ -261,8 +280,6 @@ export const runOrganisationBigQueryMeasurement = staffRoute({
 // ----------------------------------------------------------------------------- Enterprise contracts (71.6, 74.3 to 74.6)
 
 const contract = z.strictObject({ organisationId: z.uuid(), contractId: z.uuid() });
-const QUOTING = ['contracts.quote', 'contracts.manage'] as const;
-const READING = ['contracts.quote', 'contracts.manage', 'operations.view'] as const;
 
 export const quoteOrganisationContract = staffRoute({
   name: 'quoteOrganisationContract', method: 'POST', path: '/organisations/:organisationId/contracts/quote', access: QUOTING,
@@ -707,7 +724,7 @@ export const updateEnterpriseEnquiry = staffRoute({
 export const STAFF_ROUTES: readonly StaffRoute[] = [
   listSupportQueue, readSupportTicketForStaff, replyToSupportTicketAsStaff, updateSupportTicketAsStaff,
   listEnterpriseEnquiries, updateEnterpriseEnquiry,
-  startStaffSignIn, completeStaffSignIn, readStaffSelf, endStaffSession, findOrganisation,
+  startStaffSignIn, completeStaffSignIn, readStaffSelf, endStaffSession, findOrganisation, listOrganisations, readOrganisation,
   requestAccess, listOpenAccess, getAccess, approveAccess, startAccess, endAccess, cancelAccess,
   sessionAuditEvents, sessionManifest, sessionEngagementCost, sessionBillingStatus, sessionTenantTables, sessionTenantRows,
   runOrganisationRetention, runOrganisationBigQueryMeasurement,

@@ -31,6 +31,7 @@ import { createOperators } from '../../services/admin-portal/operators.service.t
 import { createStaffLimiter } from '../../middleware/rateLimit.middleware.ts';
 import { createStaffAuth } from '../../services/admin-portal/staffAuth.service.ts';
 import { openPublicListener } from '../../services/gateway/listener.service.ts';
+import { loadWebClient } from '../../services/gateway/webClient.service.ts';
 import { expiryWorker } from '../../workers/admin-portal/expiry.worker.ts';
 import { enquiryRetentionWorker } from '../../workers/admin-portal/enquiryRetention.worker.ts';
 
@@ -71,8 +72,10 @@ export function createAdminPortalService(options: AdminPortalOptions = {}): Serv
       const breakGlass = createBreakGlass(shared);
       const supportTickets = createSupportTickets(shared);
       const enquiries = createEnterpriseEnquiries(shared, identifierKey);
+      // The staff console (ENG-745): its own export, loaded once, never the customer's web client.
+      const web = portal.webRoot === undefined ? undefined : await loadWebClient(portal.webRoot, { framing: 'deny' });
       const app = createStaffApp({
-        config: portal, publicOrigin, trustProxyHops: config.http.trustProxyHops, maxBodyBytes: 16 * 1024 * 1024, logger, auth,
+        config: portal, publicOrigin, web, trustProxyHops: config.http.trustProxyHops, maxBodyBytes: 16 * 1024 * 1024, logger, auth,
         limiter: createStaffLimiter(deps.redis.data!, identifierKey, portal.rateLimits), routes: STAFF_ROUTES,
         handlers: staffHandlers({
           auth, operators: createOperators(shared), breakGlass, operations: createOperations(shared, breakGlass), sovereignTerms: createSovereignTerms(shared),

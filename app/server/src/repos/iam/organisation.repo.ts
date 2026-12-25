@@ -104,7 +104,25 @@ export const organisationRepo = {
        from platform.organisation_for_staff($1)`, [slug]);
     return rows[0] as StaffOrganisation | undefined;
   },
+
+  // The staff console's list (ENG-745): by name, after the last name and id shown, matching the search on name or slug.
+  async listForStaff(db: Queryable, input: { search?: string | undefined; after?: { name: string; id: string } | undefined; limit: number })
+    : Promise<ListedStaffOrganisation[]> {
+    const { rows } = await db.query(
+      `select ${STAFF_LISTED} from platform.organisations_for_staff($1, $2, $3, $4)`,
+      [input.search ?? null, input.after?.name ?? null, input.after?.id ?? null, input.limit]);
+    return rows as ListedStaffOrganisation[];
+  },
+
+  async findByIdForStaff(db: Queryable, id: string): Promise<ListedStaffOrganisation | undefined> {
+    const { rows } = await db.query(`select ${STAFF_LISTED} from platform.organisation_by_id_for_staff($1)`, [id]);
+    return rows[0] as ListedStaffOrganisation | undefined;
+  },
 };
+
+const STAFF_LISTED = `id, name, slug, plan, status, billing_status as "billingStatus", cell_id as "cellId",
+  operator_access_approval_required as "operatorAccessApprovalRequired", created_at as "createdAt"`;
 
 export type StaffOrganisation = Pick<Organisation, 'id' | 'name' | 'slug' | 'plan' | 'status' | 'billingStatus' | 'cellId'
   | 'operatorAccessApprovalRequired'>;
+export type ListedStaffOrganisation = StaffOrganisation & Pick<Organisation, 'createdAt'>;

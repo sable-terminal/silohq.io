@@ -75,7 +75,7 @@ export function inlineHashes(html: string): { scripts: string[]; styles: string[
  * WebAssembly may be compiled (never JavaScript evaluated): the 3D asset view decodes compressed
  * models and textures with three.js's own decoders, served from this origin (D228).
  */
-export function pagePolicy(hashes: { scripts: string[]; styles: string[] }, connectOrigins: readonly string[] = []): string {
+export function pagePolicy(hashes: { scripts: string[]; styles: string[] }, connectOrigins: readonly string[] = [], framing: 'same_origin' | 'deny' = 'same_origin'): string {
   return [
     "default-src 'self'",
     `script-src 'self' ${hashes.scripts.join(' ')} 'wasm-unsafe-eval'`.replace('  ', ' '),
@@ -89,8 +89,9 @@ export function pagePolicy(hashes: { scripts: string[]; styles: string[] }, conn
     "object-src 'none'",
     "base-uri 'none'",
     "form-action 'self'",
-    // Framed only by Silo's own pages: the split screen opens a page beside another (D346); never by another site.
-    "frame-ancestors 'self'",
+    // Framed only by Silo's own pages: the split screen opens a page beside another (D346); never by another site. The
+    // staff console's pages are never framed (ENG-745).
+    framing === 'deny' ? "frame-ancestors 'none'" : "frame-ancestors 'self'",
   ].join('; ');
 }
 
@@ -150,7 +151,7 @@ async function walk(root: string, dir: string, out: string[]): Promise<void> {
 }
 
 /** Loads the export at root: every file it serves, indexed by URL path. */
-export async function loadWebClient(root: string, options: { connectOrigins?: readonly string[] } = {}): Promise<WebClient> {
+export async function loadWebClient(root: string, options: { connectOrigins?: readonly string[]; framing?: 'same_origin' | 'deny' } = {}): Promise<WebClient> {
   const absolute = path.resolve(root);
   if (!(await stat(absolute).catch(() => undefined))?.isDirectory()) throw new Error(`the web root ${absolute} is not a directory`);
   const found: string[] = [];
@@ -173,7 +174,7 @@ export async function loadWebClient(root: string, options: { connectOrigins?: re
       contentType,
       etag: `"${sha256(body).slice(0, 27)}"`,
       immutable: urlPath.startsWith('/_next/static/'),
-      csp: urlPath === PIECE_FRAME ? piecePolicy() : html ? pagePolicy(inlineHashes(body.toString('utf8')), options.connectOrigins ?? [])
+      csp: urlPath === PIECE_FRAME ? piecePolicy() : html ? pagePolicy(inlineHashes(body.toString('utf8')), options.connectOrigins ?? [], options.framing)
         : extension === '.js' || extension === '.mjs' ? workerPolicy(options.connectOrigins ?? []) : undefined,
     });
   }

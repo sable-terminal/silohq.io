@@ -196,7 +196,7 @@ export function loadConfig(env: Env = process.env): Config {
     fde: fde ?? { tickSeconds: 15, providerPrice: { inputPerMillion: 0, outputPerMillion: 0 } },
     contracts: contracts ?? CONTRACTS_DEFAULTS,
     adminPortal: adminPortal ?? {
-      publicHost: '0.0.0.0', publicPort: 8444, publicOrigin: undefined, tls: undefined,
+      publicHost: '0.0.0.0', publicPort: 8444, publicOrigin: undefined, webRoot: undefined, tls: undefined,
       idp: {
         issuer: undefined, clientId: undefined, clientSecret: undefined, redirectUri: undefined, requiredAmr: ['hwk'], groupsClaim: 'groups',
         groupCapabilities: {}, deviceClaims: {}, allowInsecure: false,

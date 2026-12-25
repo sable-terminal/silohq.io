@@ -75,6 +75,25 @@ export function createOperations(deps: AdminPortalDeps, breakGlass: BreakGlass) 
       return found;
     },
 
+    /** The staff console's list (ENG-745): a page by name, and where the next starts. */
+    async listOrganisations(query: In<typeof s.listOrganisations>['query']) {
+      const after = query.afterName !== undefined && query.afterId !== undefined ? { name: query.afterName, id: query.afterId } : undefined;
+      const rows = await inTransaction(deps.databases.pool('control'), {},
+        (db) => organisationRepo.listForStaff(db, { search: query.search, after, limit: query.limit + 1 }), { readOnly: true });
+      const page = rows.slice(0, query.limit);
+      const last = page.at(-1);
+      return {
+        organisations: page,
+        next: rows.length > query.limit && last !== undefined ? { afterName: last.name, afterId: last.id } : null,
+      };
+    },
+
+    async readOrganisation(organisationId: string) {
+      const found = await inTransaction(deps.databases.pool('control'), {}, (db) => organisationRepo.findByIdForStaff(db, organisationId), { readOnly: true });
+      if (found === undefined) throw new AppError('not_found', 'no such organisation', { code: 'staff.organisation_unknown' });
+      return found;
+    },
+
     // ----------------------------------------------------------------------- under a break-glass session
 
     async auditEvents(ctx: StaffContext, input: In<typeof s.sessionAuditEvents>) {

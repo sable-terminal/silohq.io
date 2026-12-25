@@ -9,7 +9,8 @@
 // 5. the body (JSON only, bounded) and its validation against the route's schemas;
 // 6. the route's handler, then the reply validated against its response schema, with the
 //    session cookie set at sign-in and cleared at sign-out or when it names no session.
-// Responses are never cached and never framed.
+// Responses are never cached and never framed. Beside the API, the staff console's pages (ENG-745), from its own export:
+// never framed either, each allowing only its own scripts.
 
 import type { Express, RequestHandler } from 'express';
 import type { AdminPortalConfig } from '../../config/adminPortal.config.ts';
@@ -25,8 +26,10 @@ import { correlation, createApp, localsOf, requestLog } from '../../middleware/r
 import { securityHeaders } from '../../middleware/securityHeaders.middleware.ts';
 import { staffSession } from '../../middleware/session.middleware.ts';
 import { checkedReply, validateRequest } from '../../middleware/validate.middleware.ts';
+import { webPages } from '../../middleware/webPages.middleware.ts';
 import type { Staff } from '../../services/admin-portal/deps.service.ts';
 import type { StaffAuth } from '../../services/admin-portal/staffAuth.service.ts';
+import type { WebClient } from '../../services/gateway/webClient.service.ts';
 import { isAppError } from '../../utils/errors.util.ts';
 
 export interface StaffRequestContext {
@@ -52,6 +55,8 @@ export interface StaffAppDeps {
   limiter: StaffLimiter;
   routes: readonly StaffRoute[];
   handlers: Readonly<Record<string, StaffHandler>>;
+  /** The staff console's export (ENG-745), served beside the API; never the customer's web client. */
+  web?: WebClient | undefined;
 }
 
 /** Step 6: the route's handler, and the reply with the session cookie set or cleared. */
@@ -99,6 +104,9 @@ export function createStaffApp(deps: StaffAppDeps): Express {
       staffCapability(route),
       respond(route, deps.handlers[route.name]!));
   }
+
+  // The console's pages: never framed, by this host or any other.
+  if (deps.web !== undefined) app.use(webPages(deps.web, { apiPrefix: '/staff', framing: 'deny' }));
 
   app.use(notFound(), errorHandler({
     logger, audience: 'public', event: 'admin_portal.failed', message: 'staff request failed',

@@ -38,8 +38,9 @@ import { correlation, createApp, localsOf, requestLog } from '../../middleware/r
 import { securityHeaders } from '../../middleware/securityHeaders.middleware.ts';
 import { edgeSession } from '../../middleware/session.middleware.ts';
 import { checkedReply, validateRequest } from '../../middleware/validate.middleware.ts';
+import { webPages } from '../../middleware/webPages.middleware.ts';
 import { endReplacedSession, forwardRoute, leftOutOf } from '../../services/gateway/forwarding.service.ts';
-import { answerFor, type WebClient } from '../../services/gateway/webClient.service.ts';
+import type { WebClient } from '../../services/gateway/webClient.service.ts';
 import { isAppError } from '../../utils/errors.util.ts';
 import { mountChangeHooks } from './changeHooks.controller.ts';
 import { mountEmailHooks } from './emailHooks.controller.ts';
@@ -59,57 +60,6 @@ export interface EdgeDeps {
   web?: WebClient | undefined;
   /** Developer Mode's request history (ENG-722): notes each developer credential's request for the auth service. */
   developerRequests?: DeveloperRequestRecorder | undefined;
-}
-
-/**
- * The web client's files (services/gateway/webClient): a GET or HEAD outside the API, from
- * the export loaded at start. Pages may be opened from anywhere (a link in an email), so the
- * API's cross-site rules do not apply; a page carries no data, and its policy allows only its
- * own scripts.
- */
-function webClient(client: WebClient): RequestHandler {
-  return (req, res, next) => {
-    if ((req.method !== 'GET' && req.method !== 'HEAD') || req.path === '/api' || req.path.startsWith('/api/')) {
-      next();
-      return;
-    }
-    // The path as sent: parsed as a URL, //host/... would name another host.
-    const query = req.originalUrl.indexOf('?');
-    const answer = answerFor(client, req.path, query === -1 ? '' : req.originalUrl.slice(query));
-    if (answer === undefined) {
-      next();
-      return;
-    }
-    if (answer.kind === 'redirect') {
-      res.setHeader('cache-control', 'no-cache');
-      res.redirect(308, answer.location);
-      return;
-    }
-    const { file, status } = answer;
-    res.setHeader('content-type', file.contentType);
-    res.setHeader('etag', file.etag);
-    res.setHeader('cache-control', file.immutable ? 'public, max-age=31536000, immutable' : 'no-cache');
-    res.setHeader('vary', 'accept-encoding');
-    if (file.csp !== undefined) res.setHeader('content-security-policy', file.csp);
-    // A page may be framed by Silo's own pages (the split screen, D346), and by no other site;
-    // the API and every other file keep DENY from the security headers.
-    if (file.contentType.startsWith('text/html')) {
-      res.setHeader('x-frame-options', 'SAMEORIGIN');
-      // No name looked up ahead of a link (a custom piece's frame, 8 Dec 2026, above all): nothing leaves by DNS.
-      res.setHeader('x-dns-prefetch-control', 'off');
-    }
-    if (status === 200 && req.headers['if-none-match'] === file.etag) {
-      res.status(304).end();
-      return;
-    }
-    const brotli = file.brotli !== undefined && /(^|[\s,])br(;|,|$)/.test(String(req.headers['accept-encoding'] ?? ''));
-    const body = brotli ? file.brotli! : file.body;
-    if (brotli) res.setHeader('content-encoding', 'br');
-    res.setHeader('content-length', String(body.length));
-    res.status(status);
-    if (req.method === 'HEAD') res.end();
-    else res.end(body);
-  };
 }
 
 const httpDate = (day: string): string => new Date(`${day}T00:00:00Z`).toUTCString();
@@ -193,7 +143,7 @@ export function createEdgeApp(deps: EdgeDeps): Express {
       forward(route, services, leftOut));
   }
 
-  if (deps.web !== undefined) app.use(webClient(deps.web));
+  if (deps.web !== undefined) app.use(webPages(deps.web, { apiPrefix: '/api', framing: 'same_origin' }));
 
   app.use(notFound(), errorHandler({
     logger, audience: 'public', event: 'gateway.failed', message: 'request failed',
