@@ -80,6 +80,9 @@ const WIDTH = 6;
 /** Failures whose message is the person's to read (as background work says them: jobs.service failureOf). */
 const PLAIN = new Set(['validation', 'forbidden', 'not_found', 'conflict', 'source_unreachable', 'rate_limited', 'unavailable', 'timeout']);
 
+/** A system stopped because Silo's own model could not do its part (ENG-760). */
+const MODEL_STOPPED = 'Silo\'s AI model could not be reached just now, so nothing was done for this system. Nothing is wrong with what you gave: try again in a few minutes, and if it keeps happening, contact Silo support.';
+
 const notFound = (): AppError => new AppError('not_found', 'no such list of systems', { code: 'batch.not_found' });
 const itemNotFound = (): AppError => new AppError('not_found', 'that system is not on the list', { code: 'batch.item_not_found' });
 
@@ -188,7 +191,10 @@ export function createConnectorBatches(deps: BatchDeps) {
     if (!isAppError(error)) deps.logger.failure('a system on a list stopped', error, { event: 'batch.item_failed', resourceId: itemId });
     const code = isAppError(error) && /^[a-z][a-z0-9_.]{2,80}$/.test(error.code) ? error.code : 'batch.failed';
     // What the person can act on, in their words; anything from deeper down (a bound, an upstream's own text) is the fallback.
-    const plain = isAppError(error) && PLAIN.has(error.category) && !error.code.startsWith('bound.') ? error.message : fallback;
+    // Silo's own model failing (its provider refusing or unreachable, a time-out) is nothing the person gave (ENG-760): said so,
+    // so they are not sent to change what they typed.
+    const plain = code.startsWith('model.') ? MODEL_STOPPED
+      : isAppError(error) && PLAIN.has(error.category) && !error.code.startsWith('bound.') ? error.message : fallback;
     await set(ctx, itemId, { status: 'failed', failureCode: code, failureMessage: plain.slice(0, 1_000) });
   }
 

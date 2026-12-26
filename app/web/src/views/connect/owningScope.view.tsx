@@ -4,7 +4,9 @@
 // catalogue, the AI FDE), in the form's own field: a choice of the scopes where the person may
 // create connections, called teams, as people call them; or, in an organisation with none yet,
 // a name for its first, made as the form is sent (with the organisation's first scope type,
-// Team, where it has none), so there is no step of its own to find. Someone who may not make one
+// Team, where it has none), so there is no step of its own to find. That name starts as
+// Operations, to keep or change (ENG-760), so a new organisation's first connection asks for
+// nothing it cannot answer at once. Someone who may not make one
 // is told who can, in the field's place.
 
 import Link from 'next/link';
@@ -37,7 +39,7 @@ export function useOwningScope(options: { label?: string; error?: string | undef
   const createType = useMutation('createScopeType', { invalidates: ['listScopeTypes'] });
   const create = useMutation('createScope', { invalidates: ['listMyPermittedScopes', 'listScopes'] });
   const [chosen, setChosen] = useState('');
-  const [name, setName] = useState('');
+  const [name, setName] = useState('Operations');
   const scopeId = chosen || (list?.length === 1 ? list[0]!.id : '');
 
   const resolve = async (): Promise<string | undefined> => {
@@ -64,7 +66,7 @@ export function useOwningScope(options: { label?: string; error?: string | undef
     field = (
       <>
         <TextField label={label} required maxLength={200} value={name} onChange={(e) => setName(e.target.value)} placeholder="Operations" error={options.error}
-          hint={<>Every connection belongs to a team, which decides who may manage it. Your organisation has none yet: name its first and Silo creates it with this. Teams are kept in {SETTINGS}.</>} />
+          hint={<>Every connection belongs to a team, which decides who may manage it. Your organisation has none yet, so Silo creates this one with it: keep the name or change it. Teams are kept in {SETTINGS}.</>} />
         {failed !== undefined ? <ErrorMessage error={failed} /> : null}
       </>
     );

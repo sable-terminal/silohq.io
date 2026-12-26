@@ -25,7 +25,7 @@ import { chosenWay, needsWay, wayOf } from './signInWays.view.tsx';
 
 type Setup = Output<'getConnectorSetup'>;
 
-const ALL_CLASSES = ['read', 'pagination', 'filter_pushdown', 'error'] as const;
+export const ALL_CLASSES = ['read', 'pagination', 'filter_pushdown', 'error'] as const;
 
 /** Whether a connection's steps are still being set up: until it is active. */
 export const settingUp = (connection: Connection): boolean => connection.status === 'draft' || connection.status === 'probing' || connection.status === 'verified';

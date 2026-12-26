@@ -79,6 +79,8 @@ const page = (title: string, marker: string, text: string) => `<html><head><titl
 let weather: { server: Server; url: string };
 let big: { server: Server; url: string };
 const modelRequests: string[] = [];
+/** ENG-760: the model's provider refusing every request, as when its account runs out of credit. */
+let modelRefusing = false;
 let tasks: { server: Server; url: string };
 let model: { server: Server; url: string };
 const searched: string[] = [];
@@ -199,6 +201,11 @@ before(async () => {
       const body = Buffer.concat(chunks).toString('utf8');
       modelRequests.push(body);
       res.setHeader('content-type', 'application/json');
+      if (modelRefusing) {
+        res.statusCode = 400;
+        res.end(JSON.stringify({ error: { message: 'Your credit balance is too low' } }));
+        return;
+      }
       res.end(JSON.stringify({
         model: 'open-weights-test', choices: [{ index: 0, message: { role: 'assistant', content: JSON.stringify(modelAnswer(body)) }, finish_reason: 'stop' }],
         usage: { prompt_tokens: 400, completion_tokens: 300 },
@@ -470,6 +477,22 @@ describe('several systems at once (D428)', () => {
        select $1, organisation_id, id, manifest_id, 'recheck', 'completed', now(), '{"healthy": false}'::jsonb from connect.connections where id = $2`,
       [uuidv7(), live.connectionId]));
     assert.equal((await listed()).checksFailing, true);
+  });
+
+  test('ENG-760: a system Silo\'s own model could not do its part for is said to be Silo\'s, not sent back for other documentation', async () => {
+    modelRefusing = true;
+    try {
+      const started = await gateway().call(startConnectorBatch, {
+        body: { names: ['Weather Feed'], owningScopeId: cell.scopes['engineering']!, finish: true },
+      }, { ...cell.as(root), idempotencyKey: uuidv7() });
+      const item = byName(await settled(started.id, root), 'Weather Feed');
+      assert.equal(item.status, 'failed', JSON.stringify(item));
+      assert.match(item.failure?.code ?? '', /^model\./, 'stopped by the model');
+      assert.match(item.failure?.message ?? '', /Silo's AI model could not be reached just now/);
+      assert.doesNotMatch(item.failure?.message ?? '', /documentation/, 'the person is not told to give other documentation');
+    } finally {
+      modelRefusing = false;
+    }
   });
 
   test('a list is its typer\'s own: another member finds no such list', async () => {

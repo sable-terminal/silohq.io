@@ -471,7 +471,20 @@ function WayCredentials({ connection, setup, onSaved }: { connection: Connection
     );
   }
   if (setup.auth.strategy === 'none') {
-    return <Section title="Credentials"><p className={styles.muted}>This system needs no sign-in.</p></Section>;
+    // ENG-760: nothing to give, so the next step is testing and connecting it, offered here while it is set up.
+    return (
+      <Section title="Credentials">
+        <div className={styles.stack}>
+          <p className={styles.muted}>This system needs no sign-in.{carryOn ? ' Test it, and Silo connects it once the tests pass.' : ''}</p>
+          {carryOn ? (
+            <div className={styles.row}>
+              <Button variant="primary" pending={connect.pending} blocked={connect.blocked} onClick={() => void testAndConnect()}>Test and connect it</Button>
+            </div>
+          ) : null}
+          {connect.error !== undefined ? <ErrorMessage error={connect.error} /> : null}
+        </div>
+      </Section>
+    );
   }
   const given = Object.fromEntries(Object.entries(values).filter(([, v]) => v !== ''));
   const submit = async (event: FormEvent) => {

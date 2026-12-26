@@ -39,7 +39,7 @@
 
 import { execFile, spawnSync } from 'node:child_process';
 import { generateKeyPairSync, randomBytes } from 'node:crypto';
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
+import { appendFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { createServer } from 'node:http';
 import path from 'node:path';
@@ -367,6 +367,14 @@ const r = await startRecognitionCell([
 ], {
   extraRoutes: [...builderModel, ...embeddingRoute],
   portBase,
+  // ENG-760: no email leaves the local Silo, so each link Silo would have emailed (a sign-up's, an invitation's, a password
+  // reset's) is shown here and kept in tryData.local/<port>/emails.txt, to open in the browser as the email's link.
+  onEmailed: (email) => {
+    const line = `${new Date().toISOString()}  ${email.kind} email to ${email.to}\n  ${origin}${email.path}\n`;
+    console.log(`\nSilo would have emailed ${email.to} (${email.kind}). Open its link:\n  ${origin}${email.path}`);
+    mkdirSync(kept, { recursive: true });
+    appendFileSync(path.join(kept, 'emails.txt'), line);
+  },
   // Kept between runs, with the secrets they need; acme's two systems on a port of their own, as their connections name it.
   keep: { name: `silo_try_${port}`, reuse }, keys, apiPort: portBase + 900,
   siloStore: createSiloStore(warehouse, 'silo-try-local'),
@@ -425,6 +433,8 @@ Silo is running at ${origin}/  (open it in Chrome)
 ${own}
   A mailbox to connect (receipts and the rest): GET ${r.apiUrl}/v1/messages, bearer token tok_valid, the
   messages under "results"; add mail in ${path.relative(process.cwd(), mailboxFile)} (a copy of tests/tryMailbox.json).
+  No email is sent from here: a sign-up's, an invitation's or a password reset's link is shown below as it is made,
+  and kept in ${path.relative(process.cwd(), path.join(kept, 'emails.txt'))}.
 
 ${builderModel.length === 0 ? '  The connector builder\'s model is a stand-in: set SILO_TRY_VERTEX_PROJECT to write connectors with Vertex AI.\n'
   : selfHostedUrl !== undefined ? `  Every model role uses ${selfHostedModel} on this machine (${selfHostedUrl}): no Claude, nothing sent to a cloud.\n`

@@ -28,6 +28,7 @@ import { Banner } from '../../components/banner.component.tsx';
 import { PlanRoomNotice, usePlanRoom } from './planRoom.view.tsx';
 import { NewConnectorDialog } from './newConnector.view.tsx';
 import { useOwningScope } from './owningScope.view.tsx';
+import { ALL_CLASSES } from './setupSteps.view.tsx';
 import styles from './connect.view.module.css';
 
 type Entry = Output<'browseConnectorCatalogue'>['connectors'][number];
@@ -52,7 +53,7 @@ function Catalogue({ onChoose }: { onChoose: (connectorId: string) => void }) {
       <QueryView query={catalogue} what="The catalogue" isEmpty={() => usable.length === 0}
         empty={<EmptyState icon="search" kind="none" title={q.trim().length >= 2 ? `${q.trim()} is not in the catalogue yet` : tier !== '' ? 'No connector of that kind yet' : 'No ready-made connectors here yet'}
           action={<span className={styles.row}><Button variant="primary" onClick={() => set({ write: '1' })}>Connect it from its documentation</Button><LinkButton href="/connect/fde/?new=1">Ask the AI FDE</LinkButton></span>}>
-          Silo can connect most systems that have an API from their documentation: give it the address of the documentation, and it writes the connector and walks you through the rest.
+          Silo can connect most systems that have an API. Give it the system's name, and it finds the documentation, writes the connector and walks you through the rest.
         </EmptyState>}>
         {() => (
           <DataTable label="Connectors" rows={usable} rowKey={(e) => e.id} rowHref={(e) => hrefWith('/connect/connections/', { new: '1', connector: e.id })} columns={[
@@ -78,6 +79,9 @@ function CreateForm({ connectorId, defaultName }: { connectorId: string; default
   const viaAgent = setup.data?.viaAgent === true;
   const pools = useQuery('listAgentPools', viaAgent ? {} : null);
   const create = useMutation('createConnection', { invalidates: ['listConnections'] });
+  // ENG-760: a system that needs no sign-in asks nothing more of the person: tested and connected as it is created.
+  const change = useMutation('changeConnectionStatus', { invalidates: ['getConnection', 'listConnections'] });
+  const test = useMutation('startConformanceRun', { invalidates: ['listConformanceRuns'] });
   // D405: said at the top of the page; the form is not sent to be refused.
   const planRefused = usePlanRoom('connection').refused;
   const owning = useOwningScope({ error: fieldError(create.error, 'owningScopeId') });
@@ -104,10 +108,17 @@ function CreateForm({ connectorId, defaultName }: { connectorId: string; default
         ...(viaAgent ? { agentPoolId: poolId, credentialCustody: custody } : {}),
       },
     });
-    if (r.ok) {
-      say(`${r.data.name} created: add its credentials, and Silo tests and connects it`);
-      router.push(hrefWith('/connect/connections/', { connection: r.data.id, tab: 'setup' }) as never);
+    if (!r.ok) return;
+    if (s.auth.strategy === 'none' && s.authOptions === null) {
+      const moved = await change.run({ params: { connectionId: r.data.id }, body: { move: 'probe', version: r.data.version } });
+      const started = moved.ok && (await test.run({ body: { connectionId: r.data.id, classes: [...ALL_CLASSES], trigger: 'manual', thenConnect: true } })).ok;
+      say(started ? `${r.data.name} created. It needs no sign-in, so Silo is testing it now and connects it once the tests pass`
+        : `${r.data.name} created: test and connect it from its page`);
+      router.push(hrefWith('/connect/connections/', { connection: r.data.id, tab: started ? 'overview' : 'setup' }) as never);
+      return;
     }
+    say(`${r.data.name} created: add its credentials, and Silo tests and connects it`);
+    router.push(hrefWith('/connect/connections/', { connection: r.data.id, tab: 'setup' }) as never);
   };
 
   return (
@@ -145,7 +156,7 @@ function CreateForm({ connectorId, defaultName }: { connectorId: string; default
       {create.error !== undefined && fieldError(create.error, 'name') === undefined ? <ErrorMessage error={create.error} /> : null}
       <FormActions>
         <LinkButton href="/connect/connections/?new=1">Back to the catalogue</LinkButton>
-        <Button type="submit" variant="primary" pending={create.pending || owning.pending} blocked={create.blocked}
+        <Button type="submit" variant="primary" pending={create.pending || change.pending || test.pending || owning.pending} blocked={create.blocked}
           disabled={nameValue.trim() === '' || !owning.ready || missing.length > 0 || (viaAgent && poolId === '') || planRefused}>Create the connection</Button>
       </FormActions>
     </form>
@@ -168,7 +179,7 @@ export function NewConnection() {
         </Banner>
       ) : null}
       {connectorId === undefined ? <Catalogue onChoose={(id) => set({ connector: id }, { push: true })} /> : <CreateForm connectorId={connectorId} defaultName={entry.data?.name} />}
-      {params.get('write') !== null ? <NewConnectorDialog open onClose={() => set({ write: undefined })} /> : null}
+      {params.get('write') !== null ? <NewConnectorDialog open onClose={() => set({ write: undefined })} initialName={params.get('q') ?? undefined} /> : null}
     </Page>
   );
 }

@@ -301,7 +301,8 @@ describe('the web client in a browser', { skip }, () => {
     // An invitation's link: a name and a password, and the person is in.
     const token = await cell.invite('ivy@acme.example', 'Member');
     await page.goto(link(target, 'accept-invitation', token));
-    await page.getByRole('heading', { name: 'Join acme on Silo' }).waitFor();
+    await page.getByRole('heading', { name: 'Join your organisation on Silo' }).waitFor();
+    await page.getByText('You were invited to acme, the short name your organisation signs in with.').waitFor();
     await page.getByLabel('First name').fill('Ivy');
     await page.getByLabel('Last name').fill('Invited');
     await page.getByLabel('Password').fill(PASSWORD);

@@ -37,6 +37,8 @@ const TICKETS = Array.from({ length: 120 }, (_, i) => ({
   ticket_no: `T-${pad(i + 1, 5)}`, employee_id: EMPLOYEES[(i * 7) % 300]!.employee_id, subject: `Request ${i + 1}`,
 }));
 const TOKENS: Record<string, string> = { people: 'tok_people', desk: 'tok_desk_4321' };
+/** ENG-760: a public system that needs no sign-in (the weather board), read without a token. */
+const STATIONS = Array.from({ length: 12 }, (_, i) => ({ station_id: `S${pad(i + 1, 3)}`, place: `Place ${i + 1}` }));
 const PAGE = 50;
 
 let cell: ConnectCell;
@@ -66,8 +68,8 @@ describe('From connecting a system to Silo understanding it, with no step beyond
       const url = new URL(req.url!, 'http://x');
       const [, system, collection] = url.pathname.split('/');
       res.setHeader('content-type', 'application/json');
-      if (req.headers.authorization !== `Bearer ${TOKENS[system ?? '']}`) { res.statusCode = 401; res.end('{"message":"bad token"}'); return; }
-      let rows = ({ 'people/employees': EMPLOYEES, 'desk/tickets': TICKETS } as Record<string, Record<string, string>[]>)[`${system}/${collection}`];
+      if (system !== 'weather' && req.headers.authorization !== `Bearer ${TOKENS[system ?? '']}`) { res.statusCode = 401; res.end('{"message":"bad token"}'); return; }
+      let rows = ({ 'people/employees': EMPLOYEES, 'desk/tickets': TICKETS, 'weather/stations': STATIONS } as Record<string, Record<string, string>[]>)[`${system}/${collection}`];
       if (rows === undefined) { res.statusCode = 404; res.end('{}'); return; }
       for (const [k, v] of url.searchParams) if (k !== 'page') rows = rows.filter((r) => r[k] === v);
       const n = Number(url.searchParams.get('page') ?? 1);
@@ -121,6 +123,12 @@ describe('From connecting a system to Silo understanding it, with no step beyond
     const desk = await call.call(createConnector, { body: { slug: 'service-desk', name: 'Service desk', provider: 'Example', sourceRoute: 'visual' } }, { ...keyed, idempotencyKey: uuidv7() });
     await call.call(createManifestVersion, { params: { connectorId: desk.id }, body: { document: restManifest({
       baseUrl: `${baseUrl}/desk`, objects: [object('tickets', '/tickets', 'ticket_no', ['ticket_no', 'employee_id', 'subject'])],
+    }) } }, { ...keyed, idempotencyKey: uuidv7() });
+
+    // ENG-760: a public weather board, needing no sign-in, also in the catalogue.
+    const weather = await call.call(createConnector, { body: { slug: 'weather-board', name: 'Weather board', provider: 'Example', sourceRoute: 'visual' } }, { ...keyed, idempotencyKey: uuidv7() });
+    await call.call(createManifestVersion, { params: { connectorId: weather.id }, body: { document: restManifest({
+      baseUrl: `${baseUrl}/weather`, auth: { strategy: 'none', fields: [] }, objects: [object('stations', '/stations', 'station_id', ['station_id', 'place'])],
     }) } }, { ...keyed, idempotencyKey: uuidv7() });
 
     browser = await launch();
@@ -179,6 +187,41 @@ describe('From connecting a system to Silo understanding it, with no step beyond
     // Modelling Silo started on its own as each system went live is not a piece of work the person asked for: no notice.
     assert.equal(await page.getByText('Something you asked Silo to work on has finished').count(), 0);
     await shot(page, 'connect-flow-home');
+    assert.deepEqual(problems, []);
+  });
+
+  test('ENG-760: a system needing no sign-in is tested and connected as it is created, with nothing more to press', async () => {
+    await page.goto(`${origin}/connect/connections/?new=1`);
+    const row = page.getByRole('table', { name: 'Connectors' }).getByRole('row').filter({ hasText: 'Weather board' });
+    await row.getByRole('button', { name: 'Choose' }).click();
+    await page.getByRole('heading', { level: 1, name: 'Connect Weather board' }).waitFor();
+    const owner = page.getByLabel('Team that owns it');
+    await owner.locator('option', { hasText: 'engineering' }).waitFor({ state: 'attached' });
+    await owner.selectOption({ label: 'engineering' });
+    await page.getByRole('button', { name: 'Create the connection' }).click();
+    // Straight to how far Silo has got, not to a credentials form with nothing in it.
+    await page.waitForURL(/\/connect\/connections\/\?connection=[0-9a-f-]{36}&tab=overview/);
+    await page.getByText(/It needs no sign-in, so Silo is testing it now/).waitFor();
+    const progress = page.getByRole('list', { name: 'How far Silo has got with Weather board' });
+    await progress.waitFor({ timeout: 180_000 });
+    await progress.getByText(/Live/).first().waitFor();
+    await shot(page, 'connect-flow-no-sign-in');
+    assert.deepEqual(problems, []);
+  });
+
+  test('ENG-760: a system not in the catalogue is connected by the name searched for, its documentation\'s address optional', async () => {
+    await page.goto(`${origin}/connect/connections/?new=1`);
+    await page.getByPlaceholder('Salesforce, Postgres, SAP…').fill('Ledgerline');
+    await page.getByText('Ledgerline is not in the catalogue yet').waitFor();
+    await page.getByRole('button', { name: 'Connect it from its documentation', exact: true }).click();
+    const dialog = page.getByRole('dialog', { name: 'Connect a system from its documentation' });
+    await dialog.waitFor();
+    assert.equal(await dialog.getByRole('textbox', { name: /System/ }).inputValue(), 'Ledgerline', 'the name searched for, not typed again');
+    await dialog.getByText('Leave it empty and Silo finds the documentation itself.', { exact: false }).waitFor();
+    await dialog.getByLabel('Team that owns it').selectOption({ label: 'engineering' });
+    assert.equal(await dialog.getByRole('button', { name: 'Connect Ledgerline' }).isEnabled(), true, 'no documentation address needed');
+    await shot(page, 'connect-flow-by-name');
+    await dialog.getByRole('button', { name: 'Cancel' }).click();
     assert.deepEqual(problems, []);
   });
 });

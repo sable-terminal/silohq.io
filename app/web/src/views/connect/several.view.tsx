@@ -294,6 +294,8 @@ function BatchItem({ batch, item }: { batch: Batch; item: Item }) {
           <div className={styles.row}>
             <Button variant="primary" icon="refresh" pending={change.pending} blocked={change.blocked} onClick={() => void act({ change: 'retry' })}>Try again</Button>
             {item.connectionId !== null ? <LinkButton href={hrefWith('/connect/connections/', { connection: item.connectionId, tab: 'setup' })}>Open it</LinkButton>
+              // Silo's own model stopped it (ENG-760): other documentation would stop the same way, so it is not offered.
+              : item.failure?.code.startsWith('model.') === true ? null
               : <Button variant="ghost" onClick={() => setGiving(!giving)}>Give its documentation instead</Button>}
           </div>
           {giving && item.connectionId === null ? <>{giveDocs}{giveDescription}</> : null}

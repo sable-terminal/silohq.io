@@ -1,8 +1,10 @@
 'use client';
 
 // Connecting a system the catalogue does not have (D372): from Connections, as anyone connects
-// anything, not from inside the builder. The person names the system, gives the address of its
-// API documentation and the team that owns it; other ways to describe it (pasted documentation,
+// anything, not from inside the builder. The person names the system (the name they searched for,
+// to start with), gives the address of its API documentation if they know it, and the team that
+// owns it. Without an address, Silo finds the documentation itself, as Connect several does for a
+// list (D428), for this one system (ENG-760); other ways to describe it (pasted documentation,
 // a description file, sample emails, its address alone) are folded away. Silo writes the
 // connector in the background, saying each step as it goes, then opens the connection's own
 // page, where the steps to finish connecting it are. A failure says what to try instead. In
@@ -25,6 +27,7 @@ import { useMutation, useQuery } from '../../data/query.data.ts';
 import { useRefreshWhile } from '../../hooks/refresh.hook.ts';
 import { hrefWith } from '../../utils/href.util.ts';
 import { useOwningScope } from './owningScope.view.tsx';
+import { batchHref } from './several.view.tsx';
 import styles from './connect.view.module.css';
 
 /**
@@ -83,10 +86,12 @@ function DraftProgress({ draftId, onDone, onBack }: { draftId: string; onDone: (
  * A connector for a system the catalogue does not have, from its documentation; with byHand, in
  * the connector builder, also an empty one to write by hand (onByHand opens its editor).
  */
-export function NewConnectorDialog({ open, onClose, byHand, codeOnly = false }: {
+export function NewConnectorDialog({ open, onClose, byHand, codeOnly = false, initialName }: {
   open: boolean; onClose: () => void; byHand?: (connectorId: string) => void;
   /** Connector code: only a connector written in code (connecting from documentation is in Connections). */
   codeOnly?: boolean;
+  /** The system's name as the person searched the catalogue for it (ENG-760), so it is not typed again. */
+  initialName?: string | undefined;
 }) {
   const say = useToast();
   const router = useRouter();
@@ -94,8 +99,10 @@ export function NewConnectorDialog({ open, onClose, byHand, codeOnly = false }: 
   const draft = useMutation('draftConnector', { invalidates: ['listConnectors', 'listConnections'] });
   const start = useMutation('startConnectorDraft');
   const create = useMutation('createConnector', { invalidates: ['listConnectors'] });
+  // ENG-760: no documentation address given: Silo finds it, as Connect several does, for this one system.
+  const find = useMutation('startConnectorBatch', { invalidates: ['listConnectorBatches', 'listConnections'] });
   const [route, setRoute] = useState<'ai' | 'visual'>(codeOnly ? 'visual' : 'ai');
-  const [name, setName] = useState('');
+  const [name, setName] = useState(initialName?.trim() ?? '');
   const [slug, setSlug] = useState<string | undefined>(undefined);
   const [provider, setProvider] = useState('');
   const [kind, setKind] = useState<Documentation['kind']>('url');
@@ -122,8 +129,10 @@ export function NewConnectorDialog({ open, onClose, byHand, codeOnly = false }: 
   const [poolId, setPoolId] = useState('');
   // D368: documentation the model reads (an address, or pasted text) is written in the background, said as it goes.
   const followed = route === 'ai' && (kind === 'url' || kind === 'text');
-  const error = route === 'ai' ? (followed ? start.error : draft.error) : create.error;
-  const pending = draft.pending || create.pending || start.pending || owning.pending || draftId !== undefined;
+  // ENG-760: by name alone, where the person does not know the documentation's address.
+  const byName = route === 'ai' && kind === 'url' && url.trim() === '';
+  const error = route === 'ai' ? (byName ? find.error : followed ? start.error : draft.error) : create.error;
+  const pending = draft.pending || create.pending || start.pending || find.pending || owning.pending || draftId !== undefined;
   const opened = useCallback((connectionId: string) => {
     say(`${name.trim() || 'The'} connector is written: follow the steps on this page to finish connecting it`);
     onClose();
@@ -134,6 +143,17 @@ export function NewConnectorDialog({ open, onClose, byHand, codeOnly = false }: 
     if (route === 'ai') {
       const scope = await owning.resolve();
       if (scope === undefined) return;
+      if (byName) {
+        // Silo finds the documentation, writes and tests the connector, asks for the keys, and makes it live once its tests
+        // pass; the batch's page says each step and what it needs from the person.
+        const r = await find.run({ body: { names: [name.trim()], owningScopeId: scope, finish: true } });
+        if (r.ok) {
+          say(`Silo is finding ${name.trim()}'s documentation and writing its connector: this page says when it needs you`);
+          onClose();
+          router.push(batchHref(r.data.id) as never);
+        }
+        return;
+      }
       const body = {
         name: name.trim(), slug: slugValue, documentation: documentation(),
         ...(baseUrl.trim() !== '' ? { baseUrl: baseUrl.trim() } : {}),
@@ -165,7 +185,7 @@ export function NewConnectorDialog({ open, onClose, byHand, codeOnly = false }: 
   }
   return (
     <Dialog open={open} onClose={onClose} title={codeOnly ? 'New connector, in code' : byHand === undefined ? 'Connect a system from its documentation' : 'New connector'} size="lg" busy={pending}
-      description={route === 'ai' ? 'Silo reads the system\'s API documentation and writes its connector. Then this connection\'s page walks you through signing in, a test read and going live.' : undefined}>
+      description={route === 'ai' ? 'Silo reads the system\'s API documentation and writes its connector, finding the documentation itself if you only know the name. Then it walks you through signing in, a test read and going live.' : undefined}>
       <form onSubmit={submit} className={styles.form}>
         <PlanRoomNotice need={route} />
         {byHand !== undefined && !codeOnly ? (
@@ -175,7 +195,7 @@ export function NewConnectorDialog({ open, onClose, byHand, codeOnly = false }: 
           ]} />
         ) : null}
         <div className={styles.split}>
-          <TextField label="System" required maxLength={200} value={name} onChange={(e) => setName(e.target.value)} data-autofocus error={fieldError(error, 'name')}
+          <TextField label="System" required maxLength={200} value={name} onChange={(e) => setName(e.target.value)} data-autofocus error={fieldError(error, 'name') ?? fieldError(error, 'names')}
             placeholder="Gmail" hint="As people call it." />
           {route === 'visual' ? (
             <TextField label="Made by" required maxLength={200} value={provider} onChange={(e) => setProvider(e.target.value)} placeholder="Google"
@@ -189,9 +209,9 @@ export function NewConnectorDialog({ open, onClose, byHand, codeOnly = false }: 
         {route === 'ai' ? (
           <>
             {kind === 'url' ? (
-              <TextField label="Its API documentation" type="url" required value={url} onChange={(e) => setUrl(e.target.value)} error={fieldError(error, 'documentation.url')}
+              <TextField label="Its API documentation (optional)" type="url" value={url} onChange={(e) => setUrl(e.target.value)} error={fieldError(error, 'documentation.url')}
                 placeholder="https://developers.google.com/workspace/gmail/api/reference/rest"
-                hint="The address of its API documentation or reference, for developers. Silo reads every page in that part of the site." />
+                hint="Leave it empty and Silo finds the documentation itself. If you know the address of its API documentation or reference, Silo reads every page in that part of the site." />
             ) : null}
             {needsText ? (
               <TextArea label={kind === 'email' ? 'Sample emails, whole, separated by a line of ---' : kind === 'text' ? 'Its documentation, pasted' : 'Paste it here'} required rows={10}
@@ -230,12 +250,12 @@ export function NewConnectorDialog({ open, onClose, byHand, codeOnly = false }: 
             </details>
           </>
         ) : null}
-        {error !== undefined && ['name', 'provider', 'slug', 'baseUrl', 'documentation.text', 'documentation.url'].every((f) => fieldError(error, f) === undefined) ? <ErrorMessage error={error} /> : null}
+        {error !== undefined && ['name', 'names', 'provider', 'slug', 'baseUrl', 'documentation.text', 'documentation.url'].every((f) => fieldError(error, f) === undefined) ? <ErrorMessage error={error} /> : null}
         <FormActions>
           <Button onClick={onClose} disabled={pending}>Cancel</Button>
-          <Button type="submit" variant="primary" pending={pending} blocked={route === 'ai' ? (followed ? start.blocked : draft.blocked) : create.blocked}
+          <Button type="submit" variant="primary" pending={pending} blocked={route === 'ai' ? (byName ? find.blocked : followed ? start.blocked : draft.blocked) : create.blocked}
             disabled={planRefused || name.trim() === '' || (route === 'visual' && provider.trim() === '')
-              || (route === 'ai' && (!owning.ready || (needsText && text.trim() === '') || (kind === 'url' && url.trim() === '') || (pages && (baseUrl.trim() === '' || poolId === ''))))}>
+              || (route === 'ai' && (!owning.ready || (needsText && text.trim() === '') || (pages && (baseUrl.trim() === '' || poolId === ''))))}>
             {route === 'ai' ? `Connect ${name.trim() || 'it'}` : 'Create and open the editor'}
           </Button>
         </FormActions>

@@ -97,6 +97,13 @@ export interface ConnectCell {
 }
 
 /** early: services auth calls, started before it so auth knows where they are (a service learns addresses as it starts). */
+/** A link auth would have emailed (ENG-760): what it is, to whom, and its path from the Silo's origin. */
+export interface EmailedLink {
+  kind: 'sign-up' | 'invitation' | 'password reset';
+  to: string;
+  path: string;
+}
+
 export async function createConnectCell(options: {
   early?: { definition: ServiceDefinition; name: ServiceName; extra?: Record<string, string>; login?: 'test_app' | 'test_billing' }[];
   /**
@@ -113,6 +120,11 @@ export async function createConnectCell(options: {
   credentialEnv?: Record<string, string>;
   /** ENG-702: the cell as one of the four deployments (its kind, hosting, air gap, private ingress), for every service. */
   deployment?: Record<string, string>;
+  /**
+   * ENG-760: each link auth would have emailed, as it is caught (npm run try shows it, so a person can sign up, accept an
+   * invitation or reset a password on the local Silo, where no email is sent). `path` is the link's own, from the origin.
+   */
+  onEmailed?: (email: EmailedLink) => void;
 } = {})
   : Promise<ConnectCell> {
   const h = await createHarness(options.keep === undefined ? {} : { keep: options.keep });
@@ -186,10 +198,37 @@ export async function createConnectCell(options: {
     });
     await start(policyService, 'policy', 'test_app');
     for (const e of options.early ?? []) await start(e.definition, e.name, e.login ?? 'test_app', e.extra);
+    // The organisation's short name, which an invitation's and a reset's links carry as the email's do (templates.service.ts).
+    const slugOf = async (organisationId: string): Promise<string> =>
+      (await migrate.query('select slug from iam.organisations where id = $1', [organisationId])).rows[0]?.slug as string;
+    const tell = (email: EmailedLink) => {
+      try {
+        options.onEmailed?.(email);
+      } catch { /* showing a link never fails the request */ }
+    };
     await start(createAuthService({
-      invitationDelivery: { async deliver(invitation) { invitations.push({ email: invitation.email, token: invitation.token }); } },
-      resetDelivery: { async deliver(reset) { resets.push({ email: reset.email, token: reset.token }); } },
-      signupDelivery: { async deliver(signup) { signups.push({ email: signup.email, token: signup.token }); } },
+      invitationDelivery: {
+        async deliver(invitation) {
+          invitations.push({ email: invitation.email, token: invitation.token });
+          if (options.onEmailed !== undefined) {
+            tell({ kind: 'invitation', to: invitation.email, path: `/accept-invitation/?organisation=${encodeURIComponent(await slugOf(invitation.organisationId))}#token=${encodeURIComponent(invitation.token)}` });
+          }
+        },
+      },
+      resetDelivery: {
+        async deliver(reset) {
+          resets.push({ email: reset.email, token: reset.token });
+          if (options.onEmailed !== undefined) {
+            tell({ kind: 'password reset', to: reset.email, path: `/reset-password/?organisation=${encodeURIComponent(await slugOf(reset.organisationId))}#token=${encodeURIComponent(reset.token)}` });
+          }
+        },
+      },
+      signupDelivery: {
+        async deliver(signup) {
+          signups.push({ email: signup.email, token: signup.token });
+          tell({ kind: 'sign-up', to: signup.email, path: `/sign-up/complete/#token=${encodeURIComponent(signup.token)}` });
+        },
+      },
     }), 'auth', 'test_auth', {
       IDENTIFIER_HASH_KEY: options.keys?.identifierHashKey ?? randomBytes(32).toString('base64'), ARGON2_MEMORY_KIB: '1024', ARGON2_PASSES: '1',
     });

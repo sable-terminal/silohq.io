@@ -52,7 +52,9 @@ export function AcceptInvitation() {
   };
 
   return (
-    <EntryFrame title={`Join ${organisation} on Silo`} intro="You were invited. Give your name and choose a password to join.">
+    // ENG-760: the link carries the organisation's short name, not its full one; said as what it is, the name people sign in with.
+    <EntryFrame title="Join your organisation on Silo"
+      intro={<>You were invited to <strong>{organisation}</strong>, the short name your organisation signs in with. Give your name and choose a password to join.</>}>
       {problem !== undefined ? <Banner tone="danger" title="Not joined" urgent>{problem}</Banner> : null}
       <form className={styles.form} onSubmit={submit} noValidate>
         <div className={styles.row}>

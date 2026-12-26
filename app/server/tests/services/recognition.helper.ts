@@ -31,7 +31,7 @@ import type { ServiceName } from '../../src/config/service.config.ts';
 import { createActionsService } from '../../src/routes/actions/index.route.ts';
 import { inTx, uuidv7 } from '../db/harness.helper.ts';
 import { LOCAL } from '../infra/services.helper.ts';
-import { createConnectCell, doc, type CellKeys, type ConnectCell, type Signed } from './connect.helper.ts';
+import { createConnectCell, doc, type CellKeys, type ConnectCell, type EmailedLink, type Signed } from './connect.helper.ts';
 
 export const SUPPLIERS = [
   // id, name, registration, rating, email, region
@@ -124,6 +124,8 @@ export async function startRecognitionCell(services: {
     standInRoles?: string[];
     /** D389: an embedding route on the stand-in model (vectors of the text's words). */
     embeddings?: boolean;
+    /** ENG-760: each link auth would have emailed (createConnectCell onEmailed; npm run try shows them). */
+    onEmailed?: (email: EmailedLink) => void;
   } = {}): Promise<RecognitionCell> {
   const failing = new Set<string>();
   const api: Server = createServer((req, res) => {
@@ -188,6 +190,7 @@ export async function startRecognitionCell(services: {
   const cell = await createConnectCell({
     ...(options.portBase === undefined ? {} : { portBase: options.portBase }),
     ...(options.keep === undefined ? {} : { keep: options.keep }), ...(options.keys === undefined ? {} : { keys: options.keys }),
+    ...(options.onEmailed === undefined ? {} : { onEmailed: options.onEmailed }),
   });
   const bounds = options.bounds ?? { EXECUTOR_MAX_ROWS_PER_SOURCE_STEP: '50', EXECUTOR_MAX_RESULT_ROWS: '1000' };
   await cell.start(ontologyService, 'ontology', 'test_app');
