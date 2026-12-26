@@ -80,7 +80,11 @@ cd ../web && npm test                      # the web suite, browser tests includ
 
 ## Known gaps
 
-- **No continuous integration yet.** Suites run on a developer's machine before each commit.
+- **Continuous integration covers the quick suites only** (D-60, 25 December 2026; `.github/workflows/ci.yml`): every
+  push to `main` and every pull request typechecks each package and runs the server's unit and architecture tests, the
+  database tests, the web client's tests that need no browser, the website's tests and the Go agent's and CLI's. The
+  service suites and browser suites run when started by hand, and still run on a developer's machine before each
+  commit. Nothing in CI had run on GitHub when it was written: it first runs on the next push.
 - The Cloud KMS test skips without its throwaway project, and the PKCS#11 test without a real module.
 - The compile stage's seeded-defect gate (spec 26.13: each test must fail against a planted defect) is
   not built.

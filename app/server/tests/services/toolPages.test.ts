@@ -289,7 +289,7 @@ test('the tool\'s pages read, one asked for; the steps kept, pinned at npm; the 
   assert.ok(siteRead.includes('/reference/contacts/create'), 'the create page, linked from the reference, read');
   assert.ok(said.includes('Silo can create, change and remove contacts in Example, once a write test has tried it and writes are enabled'), said.join(' | '));
   const writes = manifest.objects.find((o) => o.name === 'contacts')!.writes!;
-  assert.deepEqual([writes.create?.request.method, writes.create?.request.path, writes.update?.request.path, writes.delete?.request.method, writes.delete?.request.path],
+  assert.deepEqual([writes.create?.request?.method, writes.create?.request?.path, writes.update?.request?.path, writes.delete?.request?.method, writes.delete?.request?.path],
     ['POST', '/v1/contacts', '/v1/contacts/{identifier}', 'DELETE', '/v1/contacts/{identifier}']);
   assert.equal(writes.create?.body?.jsonata, '{"properties": {"email": email, "score": score}}', 'its values put where the system keeps them');
   assert.deepEqual([writes.bounds.maxRows, writes.risk], [100, 'standard']);

@@ -80,7 +80,7 @@ takes the cell back automatically.**
 
 | Step | Why |
 |---|---|
-| Continuous integration on `main`, running the suites and the Cloud KMS test against its throwaway project | Nothing is tested off a laptop yet |
+| Continuous integration on `main`: the quick suites on every push (D-60, built 25 December 2026, `.github/workflows/ci.yml`); still to add, the long suites on a schedule and the Cloud KMS test against its throwaway project | The long suites run only by hand |
 | Build the first cell from the cell template, through Fleet | Cells are never built by hand |
 | Freeze `0001Initial.migration.sql` once the first cell applies it; later changes as `0002…` | Until then it is edited in place |
 | Fleet's signing key in an HSM, and the release public keys built into the agent | A build without release keys takes no updates |

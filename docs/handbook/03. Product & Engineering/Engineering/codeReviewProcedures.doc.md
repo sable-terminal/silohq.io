@@ -1,7 +1,9 @@
 # Code review procedures
 
-This document has two parts. **In force** describes how changes reach the repository today. **Proposed**
-is the procedure for when more people commit; it is not yet adopted, and the owner decides when it is.
+This document has two parts. **In force** describes how changes reach the repository today. **Pull request review**
+was proposed for when more people commit, and the owner adopted it on 25 December 2026 (D-60), with continuous
+integration: it governs every change that reaches `main` as a pull request. The owner's own instruction for changes
+committed for him on `main` (below) stands until he changes it.
 
 ## In force (12 December 2026)
 
@@ -40,9 +42,9 @@ Today the owner reviews what is built through walkthroughs of the running produc
 documents, rather than line by line. The tests carry the line-by-line rules (see Development
 standards).
 
-## Proposed: pull request review
+## Pull request review (adopted 25 December 2026, D-60)
 
-For adoption once a second engineer commits regularly, together with continuous integration.
+In force for every pull request, together with continuous integration (`.github/workflows/ci.yml`).
 
 ### Flow
 

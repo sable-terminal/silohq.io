@@ -198,7 +198,9 @@ describe('set it up for me', () => {
     answer = () => done('{"app": {"clientId": "cid-50"}}');
     const made = async () => {
       await jobOf((await gateway.call(provisionConnection, { params: { connectionId }, body: { values: { personal_key: 'pk' } } }, cell.as(root))).jobId);
-      return (runs.at(-1)!.steps[0] as { argv: string[] }).argv.at(-2);
+      const step = runs.at(-1)!.steps[0];
+      assert.ok(step?.kind === 'run', 'the first step runs a command');
+      return step.argv.at(-2);
     };
     assert.equal(await made(), 'contacts.read deals.read', 'reading asks for no write scope');
 

@@ -1,8 +1,8 @@
 # Feature prioritisation framework
 
 How a request becomes a numbered decision, gets its place in the order, and gets built. The first
-part describes the practice in force; the scoring table at the end is proposed for when the
-backlog moves into Jira.
+part describes the practice in force; the scoring table at the end has been in use for the Jira
+backlog since 25 December 2026 (D-60).
 
 ## From request to release
 
@@ -45,9 +45,9 @@ backlog moves into Jira.
 - **A question that only the owner can answer is asked**, with the options and a recommendation.
   Choices with a conventional answer are made and stated.
 
-## Proposed scoring, for the Jira backlog
+## Scoring, for the Jira backlog (adopted 25 December 2026, D-60)
 
-Not yet in use. When the backlog moves into Jira, score each candidate on a 1 to 5 scale:
+Each new ENG item is scored on a 1 to 5 scale when it is created:
 
 | Factor | 1 | 5 |
 |---|---|---|
