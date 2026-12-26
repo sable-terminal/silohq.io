@@ -48,7 +48,33 @@ export const listMfaFactors = defineContract({
   service: 'auth', name: 'listMfaFactors', method: 'POST', path: '/v1/mfa/factors/list', callers: ['gateway'],
   context: 'none', idempotency: 'none',
   body: z.strictObject({ sessionToken }),
-  response: z.object({ factors: z.array(mfaFactorView) }),
+  /** ENG-761: with how many recovery codes are still unused. */
+  response: z.object({ factors: z.array(mfaFactorView), recoveryCodesLeft: z.int().min(0) }),
+  maxBodyBytes: 1024,
+});
+
+/** ENG-761: a recovery code as the person types it: ten letters and digits, with or without the hyphen and spaces. */
+export const recoveryCode = z.string().trim().regex(/^[A-Za-z0-9]{5}[- ]?[A-Za-z0-9]{5}$/, 'a recovery code is ten letters and digits');
+
+/**
+ * ENG-761: ten new recovery codes, shown this once; the person's unused ones stop working. Only with a second factor set up
+ * (they stand in for it) and verified in this session.
+ */
+export const makeRecoveryCodes = defineContract({
+  service: 'auth', name: 'makeRecoveryCodes', method: 'POST', path: '/v1/mfa/recovery-codes', callers: ['gateway'],
+  context: 'none', idempotency: 'none',
+  body: z.strictObject({ sessionToken }),
+  response: z.object({ codes: z.array(z.string()).length(10) }),
+  status: 201,
+  maxBodyBytes: 1024,
+});
+
+/** ENG-761: a recovery code in place of the second factor at sign-in; it works once. */
+export const verifyRecoveryCode = defineContract({
+  service: 'auth', name: 'verifyRecoveryCode', method: 'POST', path: '/v1/sessions/mfa/recovery', callers: ['gateway'],
+  context: 'none', idempotency: 'none',
+  body: z.strictObject({ sessionToken, code: recoveryCode }),
+  response: sessionView,
   maxBodyBytes: 1024,
 });
 

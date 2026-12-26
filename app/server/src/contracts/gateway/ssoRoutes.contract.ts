@@ -24,7 +24,8 @@ import {
 } from '../auth/scim.contract.ts';
 import { sessionView } from '../auth/session.contract.ts';
 import {
-  changePassword, confirmWebauthnRegistration, startWebauthnAssertion, startWebauthnRegistration, verifyWebauthnAssertion,
+  changePassword, confirmWebauthnRegistration, startPasskeySignIn as startPasskey, startWebauthnAssertion, startWebauthnRegistration,
+  verifyPasskeySignIn as verifyPasskey, verifyWebauthnAssertion,
 } from '../auth/webauthn.contract.ts';
 import { definePublicRoute } from './publicRoute.contract.ts';
 import { clientOf, viewOf } from './sessions.contract.ts';
@@ -255,6 +256,27 @@ export const verifySecurityKeyAssertion = definePublicRoute({
   reply: (output) => output,
 });
 
+/** ENG-761: signing in with a passkey and no password; the flow's id stays with the browser that started it. */
+export const startPasskeySignIn = definePublicRoute({
+  name: 'startPasskeySignIn', method: 'POST', path: '/session/passkey', session: 'none',
+  response: startPasskey.response,
+  status: 201,
+  forwards: startPasskey,
+  call: (_input, ctx) => ({ body: { client: clientOf(ctx.client) } }),
+  reply: (output) => output,
+});
+
+export const verifyPasskeySignIn = definePublicRoute({
+  name: 'verifyPasskeySignIn', method: 'POST', path: '/session/passkey/verify', session: 'none',
+  body: verifyPasskey.body.omit({ client: true }),
+  response: sessionView,
+  status: 201,
+  forwards: verifyPasskey,
+  call: (input, ctx) => ({ body: { ...input.body, client: clientOf(ctx.client) } }),
+  reply: (output) => viewOf(output),
+  establishes: (output) => ({ token: output.sessionToken, absoluteExpiresAt: output.absoluteExpiresAt }),
+});
+
 export const changeOwnPassword = definePublicRoute({
   name: 'changeOwnPassword', method: 'POST', path: '/password', session: 'complete', browserOnly: true, ownRecords: true,
   body: changePassword.body,
@@ -289,6 +311,7 @@ export const SSO_ROUTES = [
   issueProvisioningToken, listProvisioningTokens, revokeProvisioningToken, listProvisionedGroups, mapProvisionedGroup, unmapProvisionedGroup,
   listOrganisationDomains, addOrganisationDomain, verifyOrganisationDomain, removeOrganisationDomain, readSignInRules, setSignInRules,
   startSecurityKeyRegistration, confirmSecurityKeyRegistration, startSecurityKeyAssertion, verifySecurityKeyAssertion, changeOwnPassword,
+  startPasskeySignIn, verifyPasskeySignIn,
 ] as const;
 
 /** The SAML assertion consumer's form fields, as the edge reads them. */

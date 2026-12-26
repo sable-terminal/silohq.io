@@ -13,7 +13,8 @@ export const requestPasswordReset = defineContract({
   service: 'auth', name: 'requestPasswordReset', method: 'POST', path: '/v1/password-resets', callers: ['gateway'],
   // A repeated request issues another single-use link; rate limited per address.
   context: 'none', idempotency: 'none',
-  body: z.strictObject({ organisationSlug: slug, email: z.email().max(320), client: client.optional() }),
+  // ENG-761: the organisation optional: a password is the person's, one in the cell, so their address is enough.
+  body: z.strictObject({ organisationSlug: slug.optional(), email: z.email().max(320), client: client.optional() }),
   response: z.object({ accepted: z.literal(true) }),
   status: 202,
   maxBodyBytes: 2048,
@@ -24,7 +25,8 @@ export const resetPassword = defineContract({
   // The token is single use, so a retry after success fails rather than repeats.
   context: 'none', idempotency: 'none',
   body: z.strictObject({
-    organisationSlug: slug,
+    /** ENG-761: optional; the token names the person. */
+    organisationSlug: slug.optional(),
     token: z.string().regex(/^silo_rst_[A-Za-z0-9_-]{43}$/, 'must be a reset token'),
     newPassword: z.string().min(1).max(MAX_PASSWORD_LENGTH),
   }),

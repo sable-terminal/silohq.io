@@ -35,7 +35,7 @@ import { ssoFlowKeys, ssoTicketKeys } from '../../infra/keyspaces.infra.ts';
 import { inTransaction, type Queryable } from '../../infra/postgres.infra.ts';
 import type { Organisation } from '../../models/iam/organisation.model.ts';
 import {
-  identityProviderRepo, invitationRepo, membershipRepo, mfaFactorRepo, organisationRepo, roleAssignmentRepo, scopeMembershipRepo,
+  identityProviderRepo, invitationRepo, membershipRepo, mfaFactorRepo, organisationDomainRepo, organisationRepo, roleAssignmentRepo, scopeMembershipRepo,
   sessionRepo, userIdentityRepo, userRepo,
 } from '../../repos/iam/index.repo.ts';
 import type { PublicIdentityProvider } from '../../repos/iam/identityProvider.repo.ts';
@@ -145,13 +145,22 @@ export async function configureProvider(deps: AuthDeps, ctx: HandlerContext, pro
 
 // ----------------------------------------------------------------------------- sign-in options
 
-export async function signInOptions(deps: AuthDeps, organisationSlug: string) {
+/** The domain of an address, lower-cased: what home realm discovery looks at (ENG-761), never the part before the @. */
+export const domainOf = (email: string): string => email.slice(email.lastIndexOf('@') + 1).trim().toLowerCase();
+
+export async function signInOptions(deps: AuthDeps, query: { organisationSlug?: string | undefined; email?: string | undefined }) {
   const control = deps.databases.pool('control');
+  const nothing = { organisationSlug: null, ssoRequired: false, providers: [] };
+  // ENG-761: by an address, the organisation its domain belongs to, where that organisation signs in through a provider.
+  const organisationSlug = query.organisationSlug
+    ?? (query.email === undefined ? undefined : await inTransaction(control, {}, (db) => organisationDomainRepo.ssoOrganisationFor(db, domainOf(query.email!))));
+  if (organisationSlug === undefined) return nothing;
   const organisation = await inTransaction(control, {}, (db) => organisationRepo.findForLogin(db, organisationSlug));
-  if (!organisation || organisation.status !== 'active') return { ssoRequired: false, providers: [] };
+  if (!organisation || organisation.status !== 'active') return { ...nothing, organisationSlug: query.organisationSlug ?? null };
   const providers = await inTransaction(control, { organisationId: organisation.id }, (db) =>
     identityProviderRepo.listPublic(db, organisation.id));
   return {
+    organisationSlug,
     ssoRequired: organisation.ssoRequired,
     providers: providers.filter((p) => p.active).map((p) => ({ providerId: p.id, kind: p.kind })),
   };

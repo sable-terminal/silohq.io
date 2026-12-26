@@ -128,6 +128,26 @@ describe('configuring a provider (org.sso.manage)', () => {
   });
 });
 
+describe('ENG-761: finding where an address signs in (home realm discovery)', () => {
+  test('an address at a domain acme verified goes to acme\'s sign-in; any other address, known or not, is offered nothing', async () => {
+    await cell.migrate.query(
+      `insert into iam.organisation_domains (id, organisation_id, domain, verification_token, status, created_by, verified_at)
+       values ($1, $2, 'acme-sso.example', $3, 'verified', $4, now())`, [uuidv7(), cell.org, 'v'.repeat(32), cell.rootMembership]);
+    const found = await call(cell.gateway, undefined, 'GET', `/sso/options?email=${encodeURIComponent('Anyone@ACME-SSO.example')}`);
+    assert.equal(found.status, 200, found.text);
+    assert.equal(found.body.organisationSlug, 'acme');
+    assert.ok(found.body.providers.some((p: { providerId: string }) => p.providerId === provider), 'its provider turned on');
+    // Decided by the domain alone: no one at acme-sso.example need exist, and a real person elsewhere gets nothing.
+    for (const email of ['root@acme.example', 'nobody@elsewhere.example']) {
+      const none = await call(cell.gateway, undefined, 'GET', `/sso/options?email=${encodeURIComponent(email)}`);
+      assert.deepEqual(none.body, { organisationSlug: null, ssoRequired: false, providers: [] });
+    }
+    // The organisation or an address, never both or neither.
+    assert.equal((await call(cell.gateway, undefined, 'GET', '/sso/options?organisationSlug=acme&email=a%40acme-sso.example')).status, 400);
+    assert.equal((await call(cell.gateway, undefined, 'GET', '/sso/options')).status, 400);
+  });
+});
+
 describe('signing in by OIDC', () => {
   test('just in time: a new person joins with the default role only, linked by subject', async () => {
     idp.next = person('oid-jit', 'new.person@acme.example');

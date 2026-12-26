@@ -11,7 +11,7 @@
 import { z } from 'zod';
 import { MAX_PASSWORD_LENGTH } from '../../utils/password.util.ts';
 import { defineContract } from '../endpoint.contract.ts';
-import { sessionToken, sessionView } from './session.contract.ts';
+import { client, sessionToken, sessionView } from './session.contract.ts';
 
 const b64url = (max: number) => z.string().regex(/^[A-Za-z0-9_-]*$/).max(max);
 
@@ -79,6 +79,36 @@ export const verifyWebauthnAssertion = defineContract({
   context: 'none', idempotency: 'none',
   body: z.strictObject({ sessionToken, response: authenticationResponse }),
   response: sessionView,
+  maxBodyBytes: 65_536,
+});
+
+/**
+ * ENG-761: signing in with a passkey and no password. The challenge for the browser, with the flow's id, which only that
+ * browser holds; nobody is known yet, so every passkey for the site is offered.
+ */
+export const startPasskeySignIn = defineContract({
+  service: 'auth', name: 'startPasskeySignIn', method: 'POST', path: '/v1/passkey-sign-ins', callers: ['gateway'],
+  shed: 'session_auth', context: 'none', idempotency: 'none',
+  body: z.strictObject({ client: client.optional() }),
+  response: z.object({ flowId: b64url(64), options: webauthnOptions }),
+  status: 201,
+  maxBodyBytes: 2048,
+});
+
+/**
+ * The passkey's answer: the person it names is signed in, their second factor satisfied (user verification is required).
+ * Where they belong to several organisations, auth.choose_organisation names them, to start again with one chosen.
+ */
+export const verifyPasskeySignIn = defineContract({
+  service: 'auth', name: 'verifyPasskeySignIn', method: 'POST', path: '/v1/passkey-sign-ins/verify', callers: ['gateway'],
+  shed: 'session_auth', context: 'none', idempotency: 'none',
+  body: z.strictObject({
+    flowId: b64url(64), response: authenticationResponse,
+    organisationSlug: z.string().regex(/^[a-z0-9][a-z0-9-]{1,62}$/).optional(),
+    client: client.optional(),
+  }),
+  response: sessionView.extend({ sessionToken }),
+  status: 201,
   maxBodyBytes: 65_536,
 });
 

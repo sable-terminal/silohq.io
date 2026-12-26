@@ -2,7 +2,8 @@
 
 import type { AuthenticationResponseJSON, RegistrationResponseJSON } from '@simplewebauthn/server';
 import type {
-  changePassword, confirmWebauthnRegistration, startWebauthnAssertion, startWebauthnRegistration, verifyWebauthnAssertion,
+  changePassword, confirmWebauthnRegistration, startPasskeySignIn, startWebauthnAssertion, startWebauthnRegistration, verifyPasskeySignIn,
+  verifyWebauthnAssertion,
 } from '../../contracts/auth/webauthn.contract.ts';
 import type { RouteHandlers } from '../../infra/http.infra.ts';
 import type { AuthDeps } from '../../services/auth/deps.service.ts';
@@ -14,6 +15,8 @@ export function webauthnController(deps: AuthDeps): {
   startWebauthnAssertion: RouteHandlers<typeof startWebauthnAssertion>;
   verifyWebauthnAssertion: RouteHandlers<typeof verifyWebauthnAssertion>;
   changePassword: RouteHandlers<typeof changePassword>;
+  startPasskeySignIn: RouteHandlers<typeof startPasskeySignIn>;
+  verifyPasskeySignIn: RouteHandlers<typeof verifyPasskeySignIn>;
 } {
   return {
     startWebauthnRegistration: { handle: (input) => webauthn.startRegistration(deps, input.body.sessionToken) },
@@ -27,5 +30,9 @@ export function webauthnController(deps: AuthDeps): {
         ctx.correlationId),
     },
     changePassword: { handle: (input, ctx) => webauthn.changePassword(deps, ctx, input.body) },
+    startPasskeySignIn: { handle: (input) => webauthn.startPasskeySignIn(deps, input.body.client) },
+    verifyPasskeySignIn: {
+      handle: (input, ctx) => webauthn.verifyPasskeySignIn(deps, { ...input.body, response: input.body.response as unknown as AuthenticationResponseJSON }, ctx.correlationId),
+    },
   };
 }

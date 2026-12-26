@@ -49,6 +49,12 @@ export const organisationDomainRepo = {
     return rowCount === 1;
   },
 
+  /** ENG-761: the short name of the organisation that verified the domain and signs in through a provider turned on (a definer function). */
+  async ssoOrganisationFor(db: Queryable, domain: string): Promise<string | undefined> {
+    const { rows } = await db.query('select iam.sso_organisation_for_domain($1) as slug', [domain]);
+    return (rows[0] as { slug: string | null } | undefined)?.slug ?? undefined;
+  },
+
   /** Whether any organisation in the cell has claimed the domain (a definer function: yes or no only). */
   async claimed(db: Queryable, domain: string): Promise<boolean> {
     const { rows } = await db.query('select iam.domain_claimed($1) as claimed', [domain]);

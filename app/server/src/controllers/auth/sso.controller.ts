@@ -26,7 +26,7 @@ export function ssoController(deps: AuthDeps): {
   setSignInRules: RouteHandlers<typeof setSignInRules>;
 } {
   return {
-    listSignInOptions: { handle: (input) => sso.signInOptions(deps, input.query.organisationSlug) },
+    listSignInOptions: { handle: (input) => sso.signInOptions(deps, input.query) },
     startSso: { handle: (input, ctx) => sso.startSso(deps, input.body, ctx.correlationId) },
     startSsoLink: { handle: (input, ctx) => sso.startLink(deps, ctx, input.body.providerId) },
     completeOidcSignIn: { handle: (input, ctx) => sso.completeOidc(deps, input.body, ctx.correlationId) },

@@ -6,7 +6,10 @@ import { z } from 'zod';
 import { AppError } from '../../utils/errors.util.ts';
 import { client, login, revokeSession, sessionView, type SessionView } from '../auth/session.contract.ts';
 import { beginSingleLogout } from '../auth/sso.contract.ts';
-import { confirmTotpEnrolment as confirmTotp, startTotpEnrolment as startTotp, verifyMfa as verifyCode } from '../auth/mfa.contract.ts';
+import {
+  confirmTotpEnrolment as confirmTotp, makeRecoveryCodes as makeCodes, startTotpEnrolment as startTotp, verifyMfa as verifyCode,
+  verifyRecoveryCode as verifyRecovery,
+} from '../auth/mfa.contract.ts';
 import { definePublicRoute, type EdgeClient, type EdgeSession } from './publicRoute.contract.ts';
 
 /** The client as the auth service records it: an address that is not an IP address is left out. */
@@ -76,6 +79,26 @@ export const verifyMfa = definePublicRoute({
   response: sessionView,
   forwards: verifyCode,
   call: (input, ctx) => ({ body: { sessionToken: ctx.session.token, code: input.body.code } }),
+  reply: (output) => output,
+});
+
+/** ENG-761: a recovery code in place of the second factor; it works once. */
+export const verifyRecoveryCode = definePublicRoute({
+  name: 'verifyRecoveryCode', method: 'POST', path: '/session/mfa/recovery', session: 'mfa_pending',
+  body: verifyRecovery.body.omit({ sessionToken: true }),
+  response: sessionView,
+  forwards: verifyRecovery,
+  call: (input, ctx) => ({ body: { sessionToken: ctx.session.token, code: input.body.code } }),
+  reply: (output) => output,
+});
+
+/** ENG-761: ten new recovery codes for the signed-in person, shown this once; auth refuses unless their second factor is verified. */
+export const makeRecoveryCodes = definePublicRoute({
+  name: 'makeRecoveryCodes', method: 'POST', path: '/mfa/recovery-codes', session: 'mfa_pending',
+  response: makeCodes.response,
+  status: 201,
+  forwards: makeCodes,
+  call: (_input, ctx) => ({ body: { sessionToken: ctx.session.token } }),
   reply: (output) => output,
 });
 

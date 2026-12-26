@@ -39,6 +39,15 @@ export const mfaFactorRepo = {
     return (rows[0] as { n: number }).n;
   },
 
+  /** ENG-761: the usable passkey with this credential id, whoever's it is, for signing in with no password (a definer function). */
+  async findPasskeyForSignIn(db: Queryable, credentialId: Buffer)
+    : Promise<{ id: string; userId: string; webauthnPublicKey: Buffer; signCount: string } | undefined> {
+    const { rows } = await db.query(
+      `select id, user_id as "userId", webauthn_public_key as "webauthnPublicKey", sign_count::text as "signCount"
+       from iam.find_passkey_for_sign_in($1)`, [credentialId]);
+    return rows[0] as never;
+  },
+
   async listUsableWebauthn(db: Queryable, userId: string): Promise<MfaFactor[]> {
     const { rows } = await db.query(
       `select ${mfaFactorTable.select} from iam.mfa_factors

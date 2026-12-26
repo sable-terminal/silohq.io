@@ -14,6 +14,7 @@ export * from './invitation.repo.ts';
 export * from './kmsKeyVersion.repo.ts';
 export * from './membership.repo.ts';
 export * from './mfaFactor.repo.ts';
+export * from './mfaRecoveryCode.repo.ts';
 export * from './oauthApplication.repo.ts';
 export * from './oauthGrant.repo.ts';
 export * from './oauthRefreshToken.repo.ts';

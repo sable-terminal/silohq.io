@@ -82,12 +82,22 @@ export async function open(browser: Browser, problems: string[]): Promise<Page> 
   return page;
 }
 
-export async function signIn(page: Page, email: string, password: string = PASSWORD): Promise<void> {
-  await page.getByLabel('Organisation').fill('acme');
-  await page.getByRole('button', { name: 'Continue' }).click();
-  await page.getByLabel('Email').fill(email);
-  await page.getByLabel('Password').fill(password);
-  await page.getByRole('button', { name: 'Sign in' }).click();
+/**
+ * Signing in through the real page (ENG-761: as Microsoft's sign-in, the address first, then the password; a person in
+ * several organisations chooses one, here acme unless another is named).
+ */
+export async function signIn(page: Page, email: string, password: string = PASSWORD, organisation = 'acme'): Promise<void> {
+  await page.getByLabel('Email', { exact: true }).fill(email);
+  await page.getByRole('button', { name: 'Next', exact: true }).click();
+  await page.getByLabel('Password', { exact: true }).fill(password);
+  await page.getByRole('button', { name: 'Sign in', exact: true }).click();
+  const choose = page.getByRole('heading', { name: 'Choose an organisation' });
+  const settled = await Promise.race([
+    choose.waitFor({ timeout: 15_000 }).then(() => 'choose' as const),
+    page.waitForURL((url) => !url.pathname.startsWith('/sign-in'), { timeout: 15_000 }).then(() => 'in' as const),
+    page.getByRole('heading', { name: /^(Verify your identity|Enter code|Set up your authenticator)$/ }).waitFor({ timeout: 15_000 }).then(() => 'mfa' as const),
+  ]).catch(() => 'unknown' as const);
+  if (settled === 'choose') await page.getByRole('button', { name: new RegExp(`\\b${organisation}$`) }).click();
 }
 
 /** With SCREENSHOTS_DIR set, the page as a person sees it, for a look by eye. */

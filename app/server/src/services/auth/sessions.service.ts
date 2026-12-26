@@ -78,7 +78,7 @@ export interface IssueInput {
   /** satisfied only when the sign-in itself performed MFA (a trusted provider's, spec 55.5). */
   mfa: MfaState;
   /** Default password; synthetic for the synthetic organisation's members (spec 11.2); test for a browser run's test identity (ENG-628). */
-  authMethod?: 'password' | 'sso' | 'synthetic' | 'test';
+  authMethod?: 'password' | 'sso' | 'passkey' | 'synthetic' | 'test';
   /** A SAML sign-in: the provider and its session index, for single logout (spec 55.5). */
   sso?: { identityProviderId: string; sessionIndex: string | null } | undefined;
   ipHash: Buffer | undefined;

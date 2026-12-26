@@ -15,13 +15,15 @@ const SERVER_DIR = path.resolve(import.meta.dirname, '../../server');
 
 // Types: the sign-in route's input and output are the gateway's.
 const signIn: Input<'signIn'> = { body: { organisationSlug: 'acme', email: 'ada@acme.example', password: 'secret' } };
-// @ts-expect-error a sign-in names its organisation
+// ENG-761: a sign-in may leave its organisation out (by address and password alone), but always gives the address.
 const withoutOrganisation: Input<'signIn'> = { body: { email: 'ada@acme.example', password: 'secret' } };
+// @ts-expect-error a sign-in gives the person's address
+const withoutAddress: Input<'signIn'> = { body: { organisationSlug: 'acme', password: 'secret' } };
 type Session = Output<'signIn'>;
 const mfa: Session['mfa'] = 'satisfied';
 // @ts-expect-error a session's MFA state is one the gateway names
 const unknownMfa: Session['mfa'] = 'maybe';
-void [withoutOrganisation, mfa, unknownMfa];
+void [withoutOrganisation, withoutAddress, mfa, unknownMfa];
 
 interface Sent { url: string; init: RequestInit }
 

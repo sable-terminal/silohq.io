@@ -47,14 +47,22 @@ export class SoftKey {
     };
   }
 
-  assert(options: { challenge: string }, overrides: { origin?: string; signer?: KeyObject; counter?: number } = {}) {
+  /**
+   * An assertion. ENG-761: verified says the person was verified (a fingerprint, a PIN: the UV flag), as signing in with a
+   * passkey requires; userHandle is the person's id a discoverable credential carries.
+   */
+  assert(options: { challenge: string }, overrides: { origin?: string; signer?: KeyObject; counter?: number; verified?: boolean; userHandle?: Buffer } = {}) {
     this.counter = overrides.counter ?? this.counter + 1;
-    const authData = this.authData(0x01);
+    const authData = this.authData(overrides.verified === true ? 0x05 : 0x01);
     const clientData = JSON.stringify({ type: 'webauthn.get', challenge: options.challenge, origin: overrides.origin ?? this.origin, crossOrigin: false });
     const signature = sign('sha256', Buffer.concat([authData, sha256(clientData)]), overrides.signer ?? this.keys.privateKey);
     return {
       id: b64(this.id), rawId: b64(this.id), type: 'public-key',
-      response: { clientDataJSON: b64(clientData), authenticatorData: b64(authData), signature: b64(signature) }, clientExtensionResults: {},
+      response: {
+        clientDataJSON: b64(clientData), authenticatorData: b64(authData), signature: b64(signature),
+        ...(overrides.userHandle === undefined ? {} : { userHandle: b64(overrides.userHandle) }),
+      },
+      clientExtensionResults: {},
     };
   }
 }

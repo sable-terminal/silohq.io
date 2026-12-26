@@ -17,7 +17,7 @@
 import type { SessionView } from '../../contracts/auth/session.contract.ts';
 import { inTransaction } from '../../infra/postgres.infra.ts';
 import type { MfaFactor } from '../../models/iam/mfaFactor.model.ts';
-import { membershipRepo, mfaFactorRepo, organisationRepo, userIdentityRepo, userRepo } from '../../repos/iam/index.repo.ts';
+import { membershipRepo, mfaFactorRepo, mfaRecoveryCodeRepo, organisationRepo, userIdentityRepo, userRepo } from '../../repos/iam/index.repo.ts';
 import { AppError } from '../../utils/errors.util.ts';
 import { recordAuthEvent } from './authEvents.service.ts';
 import type { AuthDeps } from './deps.service.ts';
@@ -139,9 +139,10 @@ const factorView = (f: MfaFactor) => ({ id: f.id, kind: f.kind, confirmedAt: f.c
 
 export async function listMfaFactors(deps: AuthDeps, sessionToken: string) {
   const view = await deps.sessions.resolve(sessionToken, 'http_request');
-  const factors = await inTransaction(deps.databases.pool('control'), { userId: view.userId }, (db) => mfaFactorRepo.listLive(db, view.userId),
-    { readOnly: true });
-  return { factors: factors.map(factorView) };
+  const [factors, recoveryCodesLeft] = await inTransaction(deps.databases.pool('control'), { userId: view.userId }, async (db) => [
+    await mfaFactorRepo.listLive(db, view.userId), await mfaRecoveryCodeRepo.countUnused(db, view.userId),
+  ] as const, { readOnly: true });
+  return { factors: factors.map(factorView), recoveryCodesLeft };
 }
 
 export async function removeMfaFactor(deps: AuthDeps, sessionToken: string, factorId: string, correlationId: string) {

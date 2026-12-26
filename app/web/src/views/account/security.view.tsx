@@ -1,12 +1,14 @@
 'use client';
 
-// How the person signs in: their second factors (an authenticator app, security keys; one
-// always remains once their organisation asks for one) and the identities from identity
-// providers linked to their account.
+// How the person signs in: their second factors (an authenticator app, passkeys and security keys; one always remains
+// once their organisation asks for one), their recovery codes (ENG-761: ten, shown once when made, each working once, for
+// when the others are not to hand), and the identities from identity providers linked to their account. A passkey also
+// signs them in with no password, from the sign-in page's Sign-in options.
 
 import { useState, type FormEvent } from 'react';
 import { Banner } from '../../components/banner.component.tsx';
 import { Button } from '../../components/button.component.tsx';
+import { CopyButton } from '../../components/copy.component.tsx';
 import { ConfirmDialog } from '../../components/dialog.component.tsx';
 import { TextField } from '../../components/field.component.tsx';
 import { Page, Panel, Section } from '../../components/page.component.tsx';
@@ -38,6 +40,9 @@ export function Security() {
   const startKey = useAction('startSecurityKeyRegistration', { failures: 'toast' });
   const confirmKey = useMutation('confirmSecurityKeyRegistration');
   const link = useMutation('startSsoLink');
+  const makeCodes = useMutation('makeRecoveryCodes', { invalidates: ['listMfaFactors'] });
+  const [codes, setCodes] = useState<string[] | undefined>(undefined);
+  const [remaking, setRemaking] = useState(false);
   const [enrolment, setEnrolment] = useState<Enrolment | undefined>(undefined);
   const [code, setCode] = useState('');
   const [removing, setRemoving] = useState<{ id: string; label: string } | undefined>(undefined);
@@ -73,11 +78,11 @@ export function Security() {
       const done = await confirmKey.run({ body: { response: credential.toJSON() as never } });
       if (done.ok) {
         factors.refetch();
-        say('Security key added');
+        say('Passkey added: it also signs you in with no password');
       }
     } catch (error) {
       setKeyProblem(error instanceof Error && error.message === 'unsupported'
-        ? 'This browser cannot register a security key here.' : 'The security key was not registered. Try again.');
+        ? 'This browser cannot register a passkey or security key here.' : 'The passkey was not added. Try again.');
     }
   };
   const linkProvider = async (providerId: string) => {
@@ -88,14 +93,16 @@ export function Security() {
   };
 
   const keys = typeof window !== 'undefined' && 'PublicKeyCredential' in window;
+  const hasFactor = factors.data?.factors.some((f) => f.confirmedAt !== null) ?? false;
+  const codesLeft = factors.data?.recoveryCodesLeft ?? 0;
   const linked = new Set(identities.data?.identities.map((i) => i.identityProviderId) ?? []);
 
   return (
     <Page title="Security" description="How you sign in: your second factors and the identities linked to your account." width="narrow">
-      <Section title="Second factors" description="A code from an authenticator app, or a security key, after your password."
+      <Section title="Second factors" description="A code from an authenticator app, or a passkey, after your password. A passkey (your fingerprint, face, screen lock or a security key) also signs you in with no password."
         actions={<>
           <Button icon="plus" onClick={() => void addAuthenticator()} pending={startTotp.pending} blocked={startTotp.blocked}>Authenticator app</Button>
-          {keys ? <Button icon="key" onClick={() => void addKey()} pending={startKey.pending || confirmKey.pending} blocked={startKey.blocked}>Security key</Button> : null}
+          {keys ? <Button icon="key" onClick={() => void addKey()} pending={startKey.pending || confirmKey.pending} blocked={startKey.blocked}>Passkey or security key</Button> : null}
         </>}>
         {startTotp.error !== undefined ? <ErrorMessage error={startTotp.error} /> : null}
         {keyProblem !== undefined ? <Banner tone="danger">{keyProblem}</Banner> : null}
@@ -118,19 +125,44 @@ export function Security() {
           </Panel>
         ) : null}
         <QueryView query={factors} what="Your second factors" isEmpty={(d) => d.factors.length === 0}
-          empty={<EmptyState icon="lock" title="No second factor yet">Add an authenticator app or a security key.</EmptyState>}>
+          empty={<EmptyState icon="lock" title="No second factor yet">Add an authenticator app or a passkey.</EmptyState>}>
           {(d) => (
             <DataTable label="Second factors" rows={d.factors} rowKey={(f) => f.id} columns={[
-              { id: 'kind', header: 'Factor', primary: true, cell: (f) => (f.kind === 'webauthn' ? 'Security key' : 'Authenticator app') },
+              { id: 'kind', header: 'Factor', primary: true, cell: (f) => (f.kind === 'webauthn' ? 'Passkey or security key' : 'Authenticator app') },
               { id: 'added', header: 'Added', cell: (f) => <Time value={f.createdAt} /> },
               { id: 'used', header: 'Last used', cell: (f) => (f.lastUsedAt === null ? 'Not yet' : <Time value={f.lastUsedAt} />) },
               { id: 'remove', header: <span className="visually-hidden">Remove</span>, align: 'end', cell: (f) => (
                 <Button size="sm" variant="ghost" blocked={d.factors.length === 1 ? 'Your last second factor stays: add another before removing it' : remove.blocked}
-                  onClick={() => setRemoving({ id: f.id, label: f.kind === 'webauthn' ? 'this security key' : 'this authenticator app' })}>Remove</Button>
+                  onClick={() => setRemoving({ id: f.id, label: f.kind === 'webauthn' ? 'this passkey' : 'this authenticator app' })}>Remove</Button>
               ) },
             ]} />
           )}
         </QueryView>
+      </Section>
+      <Section title="Recovery codes" description="For signing in when your authenticator or passkey is not to hand. Each works once."
+        actions={hasFactor ? (
+          <Button icon="key" pending={makeCodes.pending} blocked={makeCodes.blocked}
+            onClick={() => (codesLeft > 0 ? setRemaking(true) : void makeCodes.run({}).then((r) => { if (r.ok) setCodes(r.data.codes); }))}>
+            {codesLeft > 0 ? 'Make new codes' : 'Make recovery codes'}
+          </Button>
+        ) : null}>
+        {makeCodes.error !== undefined ? <ErrorMessage error={makeCodes.error} /> : null}
+        {codes !== undefined ? (
+          <Panel>
+            <div className={styles.enrol}>
+              <Banner tone="warn" title="Save these now">They are shown only this once. Keep them somewhere safe, such as a password manager.</Banner>
+              <ol className={styles.codes} aria-label="Your recovery codes">{codes.map((c) => <li key={c} className={styles.secret}>{c}</li>)}</ol>
+              <div className={styles.actions}>
+                <CopyButton value={codes.join('\n')} label="Copy all ten" />
+                <Button variant="primary" onClick={() => setCodes(undefined)}>I have saved them</Button>
+              </div>
+            </div>
+          </Panel>
+        ) : (
+          <p className={styles.muted}>{hasFactor
+            ? codesLeft > 0 ? `${codesLeft} of your codes are unused.` : 'You have no recovery codes yet.'
+            : 'Add an authenticator app or a passkey first: recovery codes stand in for them.'}</p>
+        )}
       </Section>
       <Section title="Linked identities" description="Accounts at your organisation's identity providers that sign you in to Silo.">
         {link.error !== undefined ? <ErrorMessage error={link.error} /> : null}
@@ -162,6 +194,14 @@ export function Security() {
           return outcome;
         }}>
         <p>You will no longer be able to use {removing?.label} to confirm it is you.</p>
+      </ConfirmDialog>
+      <ConfirmDialog open={remaking} onClose={() => setRemaking(false)} title="Make new recovery codes?" confirmLabel="Make new codes"
+        onConfirm={async () => {
+          const outcome = await makeCodes.run({});
+          if (outcome.ok) setCodes(outcome.data.codes);
+          return outcome;
+        }}>
+        <p>Your {codesLeft} unused codes stop working, and ten new ones are shown once.</p>
       </ConfirmDialog>
       <ConfirmDialog open={unlinking !== undefined} onClose={() => setUnlinking(undefined)} title="Unlink this identity?" confirmLabel="Unlink" tone="danger"
         onConfirm={async () => {

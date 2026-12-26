@@ -7,11 +7,12 @@
 //   has already satisfied MFA. Otherwise a stolen password could add the thief's factor.
 // - Attempts are rate limited per session.
 
+import { createHash, randomBytes } from 'node:crypto';
 import { verifyTotp as verifyTotpContract, enrolTotp as enrolTotpContract, type SealedSecretWire } from '../../contracts/credential/totp.contract.ts';
 import type { SessionView } from '../../contracts/auth/session.contract.ts';
 import { inTransaction } from '../../infra/postgres.infra.ts';
 import type { MfaFactor } from '../../models/iam/mfaFactor.model.ts';
-import { mfaFactorRepo, userRepo } from '../../repos/iam/index.repo.ts';
+import { mfaFactorRepo, mfaRecoveryCodeRepo, userRepo } from '../../repos/iam/index.repo.ts';
 import { AppError } from '../../utils/errors.util.ts';
 import { uuidv7 } from '../../utils/id.util.ts';
 import { recordAuthEvent } from './authEvents.service.ts';
@@ -123,5 +124,58 @@ export async function confirmTotpEnrolment(deps: AuthDeps, sessionToken: string,
       detail: { factor: 'totp' },
     });
   });
+  return satisfied;
+}
+
+// ----------------------------------------------------------------------------- recovery codes (ENG-761)
+
+const RECOVERY_ALPHABET = 'abcdefghjkmnpqrstuvwxyz23456789';
+/** A code as stored: lower case, without the hyphen or spaces, hashed. */
+const recoveryHash = (code: string): Buffer => createHash('sha256').update(code.replace(/[- ]/g, '').toLowerCase()).digest();
+function newRecoveryCode(): string {
+  const bytes = randomBytes(10);
+  const chars = [...bytes].map((b) => RECOVERY_ALPHABET[b % RECOVERY_ALPHABET.length]).join('');
+  return `${chars.slice(0, 5)}-${chars.slice(5)}`;
+}
+
+export async function makeRecoveryCodes(deps: AuthDeps, sessionToken: string, correlationId: string): Promise<{ codes: string[] }> {
+  const view = await deps.sessions.resolve(sessionToken, 'http_request');
+  if (view.mfa === 'required' || view.mfa === 'enrolment_required') {
+    throw new AppError('forbidden', 'verify your second factor first', { code: 'mfa.verify_first' });
+  }
+  const control = deps.databases.pool('control');
+  const confirmed = await inTransaction(control, { userId: view.userId }, (db) => mfaFactorRepo.countConfirmed(db, view.userId), { readOnly: true });
+  if (confirmed === 0) {
+    throw new AppError('validation', 'recovery codes stand in for an authenticator or a security key: set one up first', { code: 'mfa.not_enrolled' });
+  }
+  const codes = Array.from({ length: 10 }, newRecoveryCode);
+  await inTransaction(control, { userId: view.userId }, (db) =>
+    mfaRecoveryCodeRepo.replaceUnused(db, view.userId, codes.map((code) => ({ id: uuidv7(), codeHash: recoveryHash(code) }))));
+  await inTransaction(control, { organisationId: view.organisationId }, (db) => recordAuthEvent(db, {
+    organisationId: view.organisationId, correlationId, event: 'mfa_enrolled', userId: view.userId, membershipId: view.membershipId,
+    detail: { factor: 'recovery_codes', count: codes.length },
+  }));
+  return { codes };
+}
+
+export async function verifyRecoveryCode(deps: AuthDeps, sessionToken: string, code: string, correlationId: string): Promise<SessionView> {
+  const view = await deps.sessions.resolve(sessionToken, 'http_request');
+  if (view.mfa === 'satisfied') return view;
+  if (view.mfa !== 'required') throw new AppError('validation', 'there is no factor to verify; enrol one first', { code: 'mfa.not_enrolled' });
+  await rateLimit(deps, view);
+  const control = deps.databases.pool('control');
+  const used = await inTransaction(control, { userId: view.userId }, (db) => mfaRecoveryCodeRepo.consume(db, view.userId, recoveryHash(code)));
+  if (!used) {
+    await inTransaction(control, { organisationId: view.organisationId }, (db) => recordAuthEvent(db, {
+      organisationId: view.organisationId, correlationId, event: 'login_failed', userId: view.userId, membershipId: view.membershipId,
+      detail: { reason: 'mfa_recovery_code' },
+    }));
+    throw new AppError('unauthenticated', 'that recovery code is not right, or has been used', { code: 'mfa.recovery_code_wrong' });
+  }
+  const satisfied = await deps.sessions.markMfaSatisfied(view);
+  await inTransaction(control, { organisationId: view.organisationId }, (db) => recordAuthEvent(db, {
+    organisationId: view.organisationId, correlationId, event: 'mfa_satisfied', userId: view.userId, membershipId: view.membershipId,
+    detail: { factor: 'recovery_code' },
+  }));
   return satisfied;
 }

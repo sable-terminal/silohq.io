@@ -1,18 +1,15 @@
 'use client';
 
-// Creating an organisation (self-serve sign-up, decision 2026-11-14) in two cards, in the frame
-// of signUpFrame.view.tsx (D300). The first takes the founder's name, work email and job title,
-// and the organisation's name and the short name its people sign in with; the organisation's time
-// zone is the browser's, sent without asking (Settings › Calendar changes it, and sets the rest of
-// the calendar). The second compares the plans
-// in one table and asks what the plan chosen needs: a plan (ENG-744) its users, with the price a year as they change; the
-// fixed paid pilot (decision 2026-11-27) how it is paid, its terms stated in full; Enterprise,
-// which is sales-led, what to discuss, sent to Silo as an enquiry. Under that, the first card's
-// answers with Change, what happens next, and the send. The card's corner says which of the two
-// it is; Enter takes its action, and Back keeps what was entered. Nothing is created until the
-// emailed link is opened, and no password is asked for until then: the link's page asks only for
-// one (a new password, or an existing account's own), signs the founder in, then goes to the
-// checkout when the plan is paid for.
+// Creating an organisation (self-serve sign-up, decision 2026-11-14), in the sign-in's cards, as Microsoft's account
+// creation is laid out (ENG-761): one thing asked a card. First the person's work email; then their name and job title,
+// the address at the top with a way back; then the organisation's name and the short name its people sign in with; then
+// the plan, on a wider card that compares the plans in one table and asks what the plan chosen needs: a plan (ENG-744) its
+// users, with the price a year as they change; the fixed paid pilot (decision 2026-11-27) how it is paid, its terms in full;
+// Enterprise, which is sales-led, what to discuss, sent to Silo as an enquiry. Under that, the earlier answers with Change,
+// what happens next, and the send. The organisation's time zone is the browser's, sent without asking (Settings › Calendar
+// changes it). Enter takes each card's action and Back keeps what was entered. Nothing is created until the emailed link is
+// opened, and no password is asked for until then: the link's page asks only for one (a new password, or an existing
+// account's own), signs the founder in, then goes to the checkout when the plan is paid for.
 
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
@@ -25,19 +22,15 @@ import { Checkbox, Segmented, TextArea, TextField } from '../../components/field
 import { Time } from '../../components/time.component.tsx';
 import { useData } from '../../data/query.data.ts';
 import { slugOf } from '../../utils/slug.util.ts';
-import { rememberOrganisation, takeToken } from './frame.view.tsx';
+import { CardActions, EntryFrame, rememberOrganisation, takeToken } from './frame.view.tsx';
 import { PlanTable } from './planTable.view.tsx';
 import { allowanceNote, money, PILOT_OFFER, PLAN_IDS, pounds, priceOf, SELF_SERVE, type PlanChoice, type PlanId } from './plans.view.ts';
 import { PriceBreakdown } from './price.view.tsx';
 import { useAttempt } from './signIn.view.tsx';
-import { SignUpFrame, submitClass } from './signUpFrame.view.tsx';
 import styles from './frame.view.module.css';
 import own from './signUp.view.module.css';
 
 type Start = NonNullable<Input<'startSignup'>['body']>;
-
-/** Creating an organisation is two cards: the details, then the plan (and send). */
-const CARDS = 2;
 
 /** The time zone this browser is in, if it can say: the organisation's until an administrator changes it. */
 function browserZone(): string | undefined {
@@ -147,8 +140,11 @@ export function SignUp() {
   const enquirySeats = contact.seats.trim() === '' ? undefined : Number.parseInt(contact.seats, 10);
   const enquirySeatsValid = enquirySeats === undefined || (Number.isInteger(enquirySeats) && enquirySeats >= 1);
   const fullName = `${first.trim()} ${last.trim()}`;
+  // One card each: the address, the person, the organisation, the plan.
   const valid = [
-    first.trim() !== '' && last.trim() !== '' && EMAIL.test(email.trim()) && name.trim() !== '' && SHORT_NAME.test(shortName),
+    EMAIL.test(email.trim()),
+    first.trim() !== '' && last.trim() !== '',
+    name.trim() !== '' && SHORT_NAME.test(shortName),
     subscription ? seatsValid : plan === 'enterprise' ? enquirySeatsValid : true,
   ];
   const ready = valid.every(Boolean);
@@ -206,10 +202,12 @@ export function SignUp() {
         : 'Pay by card at checkout.',
   ];
 
+  const who = EMAIL.test(email.trim()) ? { label: email.trim(), onBack: () => go(0) } : undefined;
+  const failure = problem !== undefined ? <Banner tone="danger" title="Not sent" urgent>{problem}</Banner> : null;
+
   if (enquired !== undefined) {
     return (
-      <SignUpFrame title="Enquiry sent"
-        intro={<>Silo will contact you at <strong>{enquired.email}</strong> to arrange a call.</>}>
+      <EntryFrame title="Enquiry sent" foot={null} intro={<>Silo will contact you at <strong>{enquired.email}</strong> to arrange a call.</>}>
         <div className={own.summary}>
           <Group title="Your enquiry">
             <Facts rows={[
@@ -227,20 +225,16 @@ export function SignUp() {
           <Button onClick={() => {
             setEnquired(undefined);
             setPlan('pilot');
-            go(1);
+            go(3);
           }}>Choose the pilot</Button>
         </section>
-      </SignUpFrame>
+      </EntryFrame>
     );
   }
 
   if (sent !== undefined) {
     return (
-      <SignUpFrame title="Check your email" intro="Silo sent a link to confirm your address. Nothing is created until you open it."
-        submit={<Button className={submitClass} onClick={() => {
-          setSent(undefined);
-          go(0);
-        }}>Start again</Button>}>
+      <EntryFrame title="Check your email" foot={null} intro="Silo sent a link to confirm your address. Nothing is created until you open it.">
         <div className={own.summary}>
           <div className={own.group}>
             <Facts rows={[
@@ -251,122 +245,165 @@ export function SignUp() {
         </div>
         <NextSteps title="Next" steps={afterwards} />
         <p className={own.note}>No email? Check your spam folder, or start again.</p>
-      </SignUpFrame>
+        <CardActions>
+          <Button onClick={() => {
+            setSent(undefined);
+            go(0);
+          }}>Start again</Button>
+        </CardActions>
+      </EntryFrame>
     );
   }
 
   if (step === 0) {
-    const slugProblem = shortName !== '' && !SHORT_NAME.test(shortName) ? 'Two to 63 lower-case letters, digits or hyphens, not starting with a hyphen' : undefined;
     return (
-      <SignUpFrame title="Create your Silo organisation" step={{ at: 1, of: CARDS }} onSubmit={next}
-        intro="Silo emails a link to confirm your address, and you become the organisation's first administrator."
-        submit={<Button type="submit" variant="primary" className={submitClass} disabled={!valid[0]}>Continue</Button>}>
-        <div className={styles.form}>
+      <EntryFrame title="Create your Silo organisation" foot={null}
+        intro="Silo emails a link to confirm your address, and you become your organisation's first administrator.">
+        <form className={styles.form} onSubmit={next} noValidate>
+          <TextField label="Your work email" type="email" autoComplete="email" aria-required value={email} onChange={(e) => setEmail(e.target.value)} autoFocus
+            placeholder="you@yourcompany.com" />
+          <div className={styles.links}>
+            <span>Already use Silo? <Link href="/sign-in/">Sign in</Link></span>
+          </div>
+          <CardActions>
+            <Button type="submit" variant="primary" disabled={!valid[0]}>Next</Button>
+          </CardActions>
+        </form>
+      </EntryFrame>
+    );
+  }
+
+  if (step === 1) {
+    return (
+      <EntryFrame title="What's your name?" identity={who} foot={null} intro="As your colleagues will see it in Silo.">
+        <form className={styles.form} onSubmit={next} noValidate>
           <div className={styles.row}>
             <TextField label="First name" autoComplete="given-name" aria-required maxLength={100} value={first} onChange={(e) => setFirst(e.target.value)} autoFocus />
             <TextField label="Last name" autoComplete="family-name" aria-required maxLength={100} value={last} onChange={(e) => setLast(e.target.value)} />
           </div>
-          <TextField label="Your work email" type="email" autoComplete="email" aria-required value={email} onChange={(e) => setEmail(e.target.value)} />
           <TextField label="Job title (optional)" autoComplete="organization-title" maxLength={200} value={jobTitle} onChange={(e) => setJobTitle(e.target.value)} />
-          <div className={styles.row}>
-            <TextField label="Organisation name" autoComplete="organization" aria-required value={name} onChange={(e) => setName(e.target.value)} />
-            <TextField label="Short name" aria-required autoCapitalize="none" spellCheck={false} value={shortName} error={slugProblem}
-              hint={shortName !== '' && slugProblem === undefined
-                ? <>Your people sign in with <span className={own.mono}>{shortName}</span></>
-                : 'Lower-case letters, digits and hyphens'}
-              onChange={(e) => {
-                setSlugEdited(true);
-                setSlug(e.target.value.toLowerCase());
-              }} />
-          </div>
-        </div>
-      </SignUpFrame>
+          <CardActions>
+            <Button onClick={() => go(0)}>Back</Button>
+            <Button type="submit" variant="primary" disabled={!valid[1]}>Next</Button>
+          </CardActions>
+        </form>
+      </EntryFrame>
+    );
+  }
+
+  if (step === 2) {
+    const slugProblem = shortName !== '' && !SHORT_NAME.test(shortName) ? 'Two to 63 lower-case letters, digits or hyphens, not starting with a hyphen' : undefined;
+    return (
+      <EntryFrame title="Name your organisation" identity={who} foot={null} intro="Its name, and the short name it has in Silo.">
+        <form className={styles.form} onSubmit={next} noValidate>
+          <TextField label="Organisation name" autoComplete="organization" aria-required value={name} onChange={(e) => setName(e.target.value)} autoFocus />
+          <TextField label="Short name" aria-required autoCapitalize="none" spellCheck={false} value={shortName} error={slugProblem}
+            hint={shortName !== '' && slugProblem === undefined
+              ? <>Your people can sign in with <span className={own.mono}>{shortName}</span>, and it is in Silo&apos;s addresses</>
+              : 'Lower-case letters, digits and hyphens'}
+            onChange={(e) => {
+              setSlugEdited(true);
+              setSlug(e.target.value.toLowerCase());
+            }} />
+          <CardActions>
+            <Button onClick={() => go(1)}>Back</Button>
+            <Button type="submit" variant="primary" disabled={!valid[2]}>Next</Button>
+          </CardActions>
+        </form>
+      </EntryFrame>
     );
   }
 
   const enterprise = plan === 'enterprise';
   return (
-    <SignUpFrame title="Choose a plan" step={{ at: 2, of: CARDS }} onSubmit={enterprise ? enquire : send} onBack={() => go(0)}
-      intro="Compare what each plan includes. Each is priced per user a month and paid yearly."
-      submit={<Button type="submit" variant="primary" className={submitClass} pending={busy} disabled={!ready}>
-        {enterprise ? 'Send enquiry' : 'Send confirmation link'}
-      </Button>}>
-      {problem !== undefined ? <Banner tone="danger" title="Not sent" urgent>{problem}</Banner> : null}
-      <div className={own.compare}>
-        <PlanTable value={plan} onChange={(p) => {
-          clear();
-          setPlan(p);
-        }} />
-        <p className={own.note}>{allowanceNote()}</p>
-      </div>
-      {subscription ? (
-        <>
-          <div className={styles.row}>
-            <TextField label="Users" hint={`People who will use Silo, 1 to ${SELF_SERVE.seatsMax}`} type="number" min={1} max={SELF_SERVE.seatsMax} aria-required value={seats}
-              onChange={(e) => setSeats(e.target.value)} error={seats !== '' && !seatsValid ? `A whole number from 1 to ${SELF_SERVE.seatsMax}` : undefined} />
-          </div>
-          {chosenPlan !== undefined && seatsValid ? <PriceBreakdown plan={chosenPlan} seats={seatCount} /> : null}
-        </>
-      ) : null}
-      {plan === 'pilot' ? (
-        <>
-          <div className={styles.row}>
-            <Segmented<Payment> name="payment" label="Pay by" value={payment} onChange={setPayment} options={[
-              { value: 'card', label: 'Card' },
-              { value: 'invoice', label: 'Invoice' },
-            ]} hint={payment === 'card' ? 'At checkout, once your account is set up' : `Emailed to you with ${PILOT_OFFER.invoiceDays} days to pay`} />
-            {payment === 'invoice' ? (
-              <TextField label="Purchase order (optional)" hint="Shown on the invoice" maxLength={100} value={purchaseOrder}
-                onChange={(e) => setPurchaseOrder(e.target.value)} />
-            ) : null}
-          </div>
-          <div className={[own.summary, own.quiet].join(' ')}>
-            <Group title="Pilot terms">
-              <Facts rows={[
-                { label: 'Fee', value: <>{fee()}, fixed</> },
-                { label: 'Length', value: `${PILOT_OFFER.weeks} weeks from ${payment === 'card' ? 'payment' : 'when your account is set up'}` },
-                { label: 'Seats', value: <span className={own.figure}>{PILOT_OFFER.seats}</span> },
-                { label: 'Credit', value: <><span className={own.figure}>{pounds(PILOT_OFFER.creditMinor)}</span> off your first year if you choose a plan within {PILOT_OFFER.conversionWindowDays} days of the end</> },
-                { label: 'After it ends', value: `Read-only for ${PILOT_OFFER.conversionWindowDays} days unless you choose a plan, then closed` },
-              ]} />
-            </Group>
-          </div>
-        </>
-      ) : null}
-      {enterprise ? (
-        <div className={styles.form}>
-          <p className={own.note}>Enterprise is priced and agreed with Silo on an annual contract. Tell us what you need and Silo will arrange a call.</p>
-          <div className={styles.row}>
-            <TextField label="People who would use Silo (optional)" type="number" min={1} value={contact.seats}
-              onChange={(e) => setContact({ ...contact, seats: e.target.value })}
-              error={enquirySeatsValid ? undefined : 'A whole number, 1 or more'} />
-          </div>
-          <fieldset className={own.needs}>
-            <legend className={own.legend}>What would you like to discuss?</legend>
-            {NEEDS.map((n) => (
-              <Checkbox key={n.value} label={n.label} checked={needs.includes(n.value)}
-                onChange={(e) => setNeeds(e.target.checked ? [...needs, n.value] : needs.filter((x) => x !== n.value))} />
-            ))}
-          </fieldset>
-          <TextArea label="Anything else (optional)" rows={3} maxLength={4000} value={contact.message}
-            hint="What you would like Silo to do for you. Please leave out any of your data itself."
-            onChange={(e) => setContact({ ...contact, message: e.target.value })} />
+    <EntryFrame title="Choose a plan" identity={who} foot={null} wide
+      intro="Compare what each plan includes. Each is priced per user a month and paid yearly.">
+      <form className={styles.form} onSubmit={enterprise ? enquire : send} noValidate>
+        {failure}
+        <div className={own.compare}>
+          <PlanTable value={plan} onChange={(p) => {
+            clear();
+            setPlan(p);
+          }} />
+          <p className={own.note}>{allowanceNote()}</p>
         </div>
-      ) : null}
-      <div className={own.summary}>
-        <Group title="Your details" onChange={() => go(0)}>
-          <Facts rows={[
-            { label: 'Name', value: [fullName, jobTitle.trim()].filter(Boolean).join(', ') },
-            { label: 'Work email', value: email.trim() },
-            { label: 'Organisation', value: name.trim() },
-            { label: 'Short name', value: <span className={own.mono}>{shortName}</span> },
-          ]} />
-        </Group>
-      </div>
-      <NextSteps title="What happens next" steps={enterprise
-        ? [<>Silo replies to <strong>{email.trim()}</strong> to arrange a call.</>, 'Once the contract is agreed, Silo sets up your organisation on it.']
-        : [<>Silo emails a link to <strong>{email.trim()}</strong>. Nothing is created until you open it.</>, ...afterwards]} />
-    </SignUpFrame>
+        {subscription ? (
+          <>
+            <div className={styles.row}>
+              <TextField label="Users" hint={`People who will use Silo, 1 to ${SELF_SERVE.seatsMax}`} type="number" min={1} max={SELF_SERVE.seatsMax} aria-required value={seats}
+                onChange={(e) => setSeats(e.target.value)} error={seats !== '' && !seatsValid ? `A whole number from 1 to ${SELF_SERVE.seatsMax}` : undefined} />
+            </div>
+            {chosenPlan !== undefined && seatsValid ? <PriceBreakdown plan={chosenPlan} seats={seatCount} /> : null}
+          </>
+        ) : null}
+        {plan === 'pilot' ? (
+          <>
+            <div className={styles.row}>
+              <Segmented<Payment> name="payment" label="Pay by" value={payment} onChange={setPayment} options={[
+                { value: 'card', label: 'Card' },
+                { value: 'invoice', label: 'Invoice' },
+              ]} hint={payment === 'card' ? 'At checkout, once your account is set up' : `Emailed to you with ${PILOT_OFFER.invoiceDays} days to pay`} />
+              {payment === 'invoice' ? (
+                <TextField label="Purchase order (optional)" hint="Shown on the invoice" maxLength={100} value={purchaseOrder}
+                  onChange={(e) => setPurchaseOrder(e.target.value)} />
+              ) : null}
+            </div>
+            <div className={[own.summary, own.quiet].join(' ')}>
+              <Group title="Pilot terms">
+                <Facts rows={[
+                  { label: 'Fee', value: <>{fee()}, fixed</> },
+                  { label: 'Length', value: `${PILOT_OFFER.weeks} weeks from ${payment === 'card' ? 'payment' : 'when your account is set up'}` },
+                  { label: 'Seats', value: <span className={own.figure}>{PILOT_OFFER.seats}</span> },
+                  { label: 'Credit', value: <><span className={own.figure}>{pounds(PILOT_OFFER.creditMinor)}</span> off your first year if you choose a plan within {PILOT_OFFER.conversionWindowDays} days of the end</> },
+                  { label: 'After it ends', value: `Read-only for ${PILOT_OFFER.conversionWindowDays} days unless you choose a plan, then closed` },
+                ]} />
+              </Group>
+            </div>
+          </>
+        ) : null}
+        {enterprise ? (
+          <div className={styles.form}>
+            <p className={own.note}>Enterprise is priced and agreed with Silo on an annual contract. Tell us what you need and Silo will arrange a call.</p>
+            <div className={styles.row}>
+              <TextField label="People who would use Silo (optional)" type="number" min={1} value={contact.seats}
+                onChange={(e) => setContact({ ...contact, seats: e.target.value })}
+                error={enquirySeatsValid ? undefined : 'A whole number, 1 or more'} />
+            </div>
+            <fieldset className={own.needs}>
+              <legend className={own.legend}>What would you like to discuss?</legend>
+              {NEEDS.map((n) => (
+                <Checkbox key={n.value} label={n.label} checked={needs.includes(n.value)}
+                  onChange={(e) => setNeeds(e.target.checked ? [...needs, n.value] : needs.filter((x) => x !== n.value))} />
+              ))}
+            </fieldset>
+            <TextArea label="Anything else (optional)" rows={3} maxLength={4000} value={contact.message}
+              hint="What you would like Silo to do for you. Please leave out any of your data itself."
+              onChange={(e) => setContact({ ...contact, message: e.target.value })} />
+          </div>
+        ) : null}
+        <div className={own.summary}>
+          <Group title="Your details" onChange={() => go(1)}>
+            <Facts rows={[
+              { label: 'Name', value: [fullName, jobTitle.trim()].filter(Boolean).join(', ') },
+              { label: 'Work email', value: email.trim() },
+            ]} />
+          </Group>
+          <Group title="Your organisation" onChange={() => go(2)}>
+            <Facts rows={[
+              { label: 'Organisation', value: name.trim() },
+              { label: 'Short name', value: <span className={own.mono}>{shortName}</span> },
+            ]} />
+          </Group>
+        </div>
+        <NextSteps title="What happens next" steps={enterprise
+          ? [<>Silo replies to <strong>{email.trim()}</strong> to arrange a call.</>, 'Once the contract is agreed, Silo sets up your organisation on it.']
+          : [<>Silo emails a link to <strong>{email.trim()}</strong>. Nothing is created until you open it.</>, ...afterwards]} />
+        <CardActions>
+          <Button onClick={() => go(2)}>Back</Button>
+          <Button type="submit" variant="primary" pending={busy} disabled={!ready}>{enterprise ? 'Send enquiry' : 'Send confirmation link'}</Button>
+        </CardActions>
+      </form>
+    </EntryFrame>
   );
 }
 
@@ -379,10 +416,10 @@ export function CompleteSignUp() {
   const { busy, problem, attempt } = useAttempt();
   useEffect(() => setToken(takeToken() ?? null), []);
 
-  if (token === undefined) return <SignUpFrame title="Set your password" intro={<span role="status">Reading the link…</span>} />;
+  if (token === undefined) return <EntryFrame title="Create a password" foot={null}><p role="status">Reading the link…</p></EntryFrame>;
   if (token === null) {
     return (
-      <SignUpFrame title="This link is incomplete"
+      <EntryFrame title="This link is incomplete" foot={null}
         intro={<>Open the link from the email exactly as it was sent, or <Link href="/sign-up/">start again</Link>.</>} />
     );
   }
@@ -402,13 +439,17 @@ export function CompleteSignUp() {
   };
 
   return (
-    <SignUpFrame title="Set your password" onSubmit={submit}
-      intro="Your email address is confirmed. Choose a password to create your organisation, or enter your current one if you already use Silo."
-      submit={<Button type="submit" variant="primary" className={submitClass} pending={busy} disabled={password === ''}>Create organisation</Button>}>
+    <EntryFrame title="Create a password" foot={null}
+      intro="Your email address is confirmed. Choose a password to create your organisation, or enter your current one if you already use Silo.">
       {problem !== undefined ? <Banner tone="danger" title="Not created" urgent>{problem}</Banner> : null}
-      <TextField label="Password" type="password" autoComplete="new-password" aria-required value={password} onChange={(e) => setPassword(e.target.value)} autoFocus
-        hint="A long passphrase is best. Silo refuses passwords known from breaches." />
-    </SignUpFrame>
+      <form className={styles.form} onSubmit={submit} noValidate>
+        <TextField label="Password" type="password" autoComplete="new-password" aria-required value={password} onChange={(e) => setPassword(e.target.value)} autoFocus
+          hint="A long passphrase is best. Silo refuses passwords known from breaches." />
+        <CardActions>
+          <Button type="submit" variant="primary" pending={busy} disabled={password === ''}>Create organisation</Button>
+        </CardActions>
+      </form>
+    </EntryFrame>
   );
 }
 

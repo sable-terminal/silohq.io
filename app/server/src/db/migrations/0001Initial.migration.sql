@@ -973,6 +973,25 @@ create policy user_self on iam.mfa_factors
 revoke all on iam.users, iam.password_resets, iam.mfa_factors from public;
 grant select, insert, update on iam.users, iam.password_resets, iam.mfa_factors to silo_auth;
 
+-- ENG-761: recovery codes, for signing in when the person's authenticator or security key is not to hand. Ten at a time,
+-- shown once when made and kept only as SHA-256 hashes; each works once. Making new ones removes the unused old ones.
+create table iam.mfa_recovery_codes (
+  id         uuid primary key,
+  user_id    uuid not null references iam.users (id),
+  code_hash  bytea not null unique check (octet_length(code_hash) = 32),
+  created_at timestamptz not null default now(),
+  used_at    timestamptz
+);
+create index mfa_recovery_codes_unused_by_user on iam.mfa_recovery_codes (user_id) where used_at is null;
+
+alter table iam.mfa_recovery_codes enable row level security;
+alter table iam.mfa_recovery_codes force row level security;
+create policy user_self on iam.mfa_recovery_codes
+  using (user_id = (select nullif(current_setting('app.user_id', true), '')::uuid))
+  with check (user_id = (select nullif(current_setting('app.user_id', true), '')::uuid));
+revoke all on iam.mfa_recovery_codes from public;
+grant select, insert, update, delete on iam.mfa_recovery_codes to silo_auth;
+
 -- ===========================================================================
 -- Memberships
 -- ===========================================================================
@@ -2271,7 +2290,7 @@ create table iam.sessions (
   -- test: minted for a browser run's test identity (ENG-628; iam.test_members), never signed in.
   -- developer: a person's developer credential exchanged for an access session (ENG-722), or an OAuth grant's
   -- (ENG-723), narrowed to its scopes.
-  auth_method          text not null check (auth_method in ('password', 'sso', 'agent', 'synthetic', 'test', 'developer')),
+  auth_method          text not null check (auth_method in ('password', 'sso', 'passkey', 'agent', 'synthetic', 'test', 'developer')),
   mfa_satisfied_at     timestamptz,
   -- A SAML sign-in (spec 55.5): the provider, and its session index for single logout. An
   -- identifier at the provider, which signs no one in.
@@ -2862,6 +2881,24 @@ $$;
 revoke all on function iam.domain_claimed(text) from public;
 grant execute on function iam.domain_claimed(text) to silo_auth;
 
+-- ENG-761: finding where a person signs in from their address (home realm discovery). The short name of the organisation
+-- that verified the address's domain, where that organisation signs in through an identity provider turned on, so the
+-- sign-in page takes them there; nothing where no organisation verified it or its organisation has no provider on. It
+-- is decided by the domain alone, never by whether anyone with the address exists.
+create function iam.sso_organisation_for_domain(p_domain text) returns text
+language sql stable security definer
+set search_path = pg_catalog
+as $$
+  select o.slug::text
+  from iam.organisation_domains d
+  join iam.organisations o on o.id = d.organisation_id
+  where d.domain = p_domain::public.citext and d.status = 'verified'
+    and o.status = 'active' and not o.is_system and not o.is_synthetic
+    and exists (select 1 from iam.identity_providers p where p.organisation_id = o.id and p.active)
+$$;
+revoke all on function iam.sso_organisation_for_domain(text) from public;
+grant execute on function iam.sso_organisation_for_domain(text) to silo_auth;
+
 -- SCIM groups (decision 2026-11-14; D77). A group the identity provider pushes grants
 -- nothing by itself: an admin maps it to a Silo role and scope, and its members hold that
 -- role while they are in it. Roles are never created from group names, and a mapping is by
@@ -3122,6 +3159,25 @@ as $$
 $$;
 
 -- The organisations a user can choose (RLS would hide all but one).
+-- ENG-761: signing in with a passkey, no password: the person whose usable security key or passkey this credential is,
+-- with what verifying its answer needs (its public key and counter). Read before anyone is known, so a definer function,
+-- answering for one credential id and nothing else.
+create function iam.find_passkey_for_sign_in(p_credential_id bytea)
+returns table (id uuid, user_id uuid, webauthn_public_key bytea, sign_count bigint)
+language sql
+stable
+security definer
+set search_path = pg_catalog
+as $$
+  select f.id, f.user_id, f.webauthn_public_key, f.sign_count
+  from iam.mfa_factors f
+  join iam.users u on u.id = f.user_id
+  where f.credential_id = p_credential_id and f.kind = 'webauthn' and f.confirmed_at is not null and f.revoked_at is null
+    and u.status = 'active'
+$$;
+revoke all on function iam.find_passkey_for_sign_in(bytea) from public;
+grant execute on function iam.find_passkey_for_sign_in(bytea) to silo_auth;
+
 create function iam.list_user_memberships(p_user_id uuid)
 returns table (
   membership_id     uuid,

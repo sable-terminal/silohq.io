@@ -28,7 +28,9 @@ import { QUERY_ROUTES } from './queryRoutes.contract.ts';
 import type { PublicRoute } from './publicRoute.contract.ts';
 import { RESOLUTION_ROUTES } from './resolutionRoutes.contract.ts';
 import { SEARCH_ROUTES } from './searchRoutes.contract.ts';
-import { confirmTotpEnrolment, currentSession, signIn, signOut, signOutWithProvider, startTotpEnrolment, verifyMfa } from './sessions.contract.ts';
+import {
+  confirmTotpEnrolment, currentSession, makeRecoveryCodes, signIn, signOut, signOutWithProvider, startTotpEnrolment, verifyMfa, verifyRecoveryCode,
+} from './sessions.contract.ts';
 import { SSO_ROUTES } from './ssoRoutes.contract.ts';
 import { STREAM_ROUTES } from './streamRoutes.contract.ts';
 import { ASK_ROUTES } from './askRoutes.contract.ts';
@@ -53,7 +55,7 @@ import { SUPPORT_ROUTES } from './supportRoutes.contract.ts';
 import { DEVELOPER_ROUTES } from './developerRoutes.contract.ts';
 
 export const PUBLIC_ROUTES: readonly PublicRoute[] = [
-  signIn, currentSession, signOut, signOutWithProvider, verifyMfa, startTotpEnrolment, confirmTotpEnrolment,
+  signIn, currentSession, signOut, signOutWithProvider, verifyMfa, verifyRecoveryCode, makeRecoveryCodes, startTotpEnrolment, confirmTotpEnrolment,
   requestPasswordReset, resetPassword, createInvitation, acceptInvitation, listInvitations, revokeInvitation, resendInvitation,
   listAuditEvents, listAuthEvents, listCredentialUnwraps, listChainHeads, readAuditChain, listPartitionSeals,
   listNotifications, readNotification, markNotificationRead, acknowledgeNotification, registerPushDevice, listPushDevices, removePushDevice, readWebPushKey,

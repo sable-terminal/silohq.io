@@ -62,7 +62,7 @@ export const sessionKeys = defineKeyspace({
     mfaSatisfiedAt: hashField.timestamp().optional(),
     /** How the person signed in (iam.sessions.auth_method); absent for sessions written before SSO, which were password. */
     // developer (ENG-722): a developer credential's access session, read by the policy service; never a browser's.
-    authMethod: z.enum(['password', 'sso', 'synthetic', 'test', 'developer']).optional(),
+    authMethod: z.enum(['password', 'sso', 'passkey', 'synthetic', 'test', 'developer']).optional(),
   }),
   // The idle timeout is at most 24 hours (security config), so the TTL is too.
   ttlSeconds: { max: DAY },
@@ -768,6 +768,18 @@ export const staffKeyChallengeKeys = defineKeyspace({
 /** A WebAuthn ceremony's challenge (spec 55.4), per session and ceremony, used once. Not in the design doc's tables. */
 export const webauthnChallengeKeys = defineKeyspace({
   pattern: 'wauth:{org}:<sessionId>:<ceremony>',
+  instance: 'data',
+  kind: 'value',
+  values: false,
+  schema: z.object({ challenge: z.string().regex(/^[A-Za-z0-9_-]{16,128}$/) }),
+  ttlSeconds: { max: 10 * MINUTE },
+  maxBytes: 256,
+});
+
+// ENG-761: signing in with a passkey, before anyone is known: the challenge, for minutes, used once, keyed by a hash of
+// the flow's id, which only the browser that started it holds.
+export const passkeySignInKeys = defineKeyspace({
+  pattern: 'pksi:{<flowHash>}',
   instance: 'data',
   kind: 'value',
   values: false,

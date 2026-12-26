@@ -33,7 +33,7 @@ import { issueSyntheticSession, provisionSyntheticTenant } from '../../contracts
 import { endTestMembers, startTestMembers } from '../../contracts/auth/testMembers.contract.ts';
 import { testMembersController } from '../../controllers/auth/testMembers.controller.ts';
 import {
-  confirmTotpEnrolment, listIdentities, listMfaFactors, removeMfaFactor, startTotpEnrolment, unlinkIdentity, verifyMfa,
+  confirmTotpEnrolment, listIdentities, listMfaFactors, makeRecoveryCodes, removeMfaFactor, startTotpEnrolment, unlinkIdentity, verifyMfa, verifyRecoveryCode,
 } from '../../contracts/auth/mfa.contract.ts';
 import { accountController } from '../../controllers/auth/account.controller.ts';
 import { requestPasswordReset, resetPassword } from '../../contracts/auth/password.contract.ts';
@@ -52,7 +52,7 @@ import { authController } from '../../controllers/auth/auth.controller.ts';
 import { scimController } from '../../controllers/auth/scim.controller.ts';
 import { webauthnController } from '../../controllers/auth/webauthn.controller.ts';
 import {
-  changePassword, confirmWebauthnRegistration, startWebauthnAssertion, startWebauthnRegistration, verifyWebauthnAssertion,
+  changePassword, confirmWebauthnRegistration, startWebauthnAssertion, startWebauthnRegistration, verifyWebauthnAssertion, startPasskeySignIn, verifyPasskeySignIn,
 } from '../../contracts/auth/webauthn.contract.ts';
 import { ssoController } from '../../controllers/auth/sso.controller.ts';
 import { createDirectoryRegistrar } from '../../services/auth/directory.service.ts';
@@ -157,6 +157,8 @@ export function createAuthService(options: AuthOptions = {}): ServiceDefinition 
           route(resolveSession, controller.resolveSession),
           route(revokeSession, controller.revokeSession),
           route(verifyMfa, controller.verifyMfa),
+          route(verifyRecoveryCode, controller.verifyRecoveryCode),
+          route(makeRecoveryCodes, controller.makeRecoveryCodes),
           route(startTotpEnrolment, controller.startTotpEnrolment),
           route(confirmTotpEnrolment, controller.confirmTotpEnrolment),
           route(requestPasswordReset, controller.requestPasswordReset),
@@ -196,6 +198,8 @@ export function createAuthService(options: AuthOptions = {}): ServiceDefinition 
           route(startWebauthnAssertion, keys.startWebauthnAssertion),
           route(verifyWebauthnAssertion, keys.verifyWebauthnAssertion),
           route(changePassword, keys.changePassword),
+          route(startPasskeySignIn, keys.startPasskeySignIn),
+          route(verifyPasskeySignIn, keys.verifyPasskeySignIn),
           route(listSeats, seats.listSeats), route(assignSeat, seats.assignSeat), route(unassignSeat, seats.unassignSeat),
           route(releaseSeat, seats.releaseSeat), route(allocateSeatPool, seats.allocateSeatPool),
           route(readOwnProfile, account.readOwnProfile), route(listMyMemberships, account.listMyMemberships), route(switchMembership, account.switchMembership),

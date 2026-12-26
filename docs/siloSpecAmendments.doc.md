@@ -1450,3 +1450,33 @@ covers every byte Silo holds for an organisation, not the Data Silo alone. Amend
   measurement; the month's Silo lines are recorded as not billed, paid upfront; Billing's Storage section shows
   everything held against what was bought, by store, and the Siloes page that showed charges shows usage, with no money.
 
+
+## Sign-in and sign-up as Microsoft's flow, with every way to sign in (ENG-761, 2026-12-26)
+
+Tommy, 26 December 2026: "copy microsoft ensure all aisng in options are there". The flow and layout follow Microsoft's
+sign-in; Silo's own wordmark, colours and type are kept, so the page never reads as someone else's.
+
+- **55.3 (sign-in).**
+  - **Email first.** The person's address comes first, on a card of its own, with "Sign-in options" under it.
+  - **Single sign-on found from the address.** Where the address's domain is verified by an organisation that signs in
+    through an identity provider turned on, the page goes to that sign-in (home realm discovery). This is decided by the
+    domain alone, never by whether anyone has the address.
+  - **Otherwise the password.** The address is shown at the top, with a way back.
+  - **The organisation's short name is no longer asked for.** A person is one in the cell, with one password, so
+    address and password are enough. A person in several organisations chooses one, and only once the password is
+    right. Every failure answers as before, an organisation named or not. A failure is recorded in each organisation the
+    person belongs to.
+  - **Password reset by address alone.** It is recorded in each organisation the person belongs to.
+- **55.4 (second factors).**
+  - **Passkey sign-in with no password.** A passkey signs a person in with no password: user verification is required,
+    so the session starts with its second factor satisfied (session method `passkey`). Security keys and passkeys
+    registered from now on are discoverable where the authenticator can be.
+  - **Recovery codes.** Ten at a time, shown once and kept only as SHA-256 hashes. They are made from the account's
+    Security page once a second factor is set up and verified, and each works once in place of the second factor.
+    Making new ones ends the unused old ones.
+  - **Verifying lists every way the person has.** "Verify your identity" lists each one: authenticator code, passkey or
+    security key, recovery code.
+- **Sign-up (decision 2026-11-14)** uses the same cards, one thing a card: the work email, the name, the
+  organisation, then the plan on a wider card. The emailed link's page is "Create a password".
+- **Not built:** a Silo-wide "Continue with Microsoft / Google" for people whose organisation has no identity provider
+  of its own. It needs Silo's own app registrations with Microsoft and Google; this is Tommy's decision.

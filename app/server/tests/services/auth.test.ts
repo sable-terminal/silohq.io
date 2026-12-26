@@ -23,6 +23,7 @@ import { hashPassword } from '../../src/utils/password.util.ts';
 import { base32Decode, totpCode, totpStep } from '../../src/utils/totp.util.ts';
 import { parseSessionToken } from '../../src/utils/token.util.ts';
 import { createLocalCell, createMembership, createOrganisation } from '../db/fixtures.helper.ts';
+import type { AppError } from '../../src/utils/errors.util.ts';
 import { createHarness, inTx, uuidv7, type Harness } from '../db/harness.helper.ts';
 import { LOCAL } from '../infra/services.helper.ts';
 
@@ -179,6 +180,54 @@ describe('password login (spec 55.3, 60.1)', () => {
     const address = '203.0.113.7';
     for (let i = 0; i < 5; i++) await signIn('frank@acme.example', PASSWORD, 'acme', address);
     await assert.rejects(signIn('frank@acme.example', PASSWORD, 'acme', address), { category: 'rate_limited' });
+  });
+});
+
+describe('ENG-761: signing in by address and password alone', () => {
+  const byAddress = (email: string, password = PASSWORD) => gateway.call(login, { body: { email, password } });
+
+  test('a member of one organisation is signed in to it', async () => {
+    const userId = await member('gina@acme.example');
+    const session = await byAddress('gina@acme.example');
+    assert.equal(session.userId, userId);
+    assert.equal(session.organisationId, orgId);
+  });
+
+  test('a member of several is told to choose, only once the password is right, and signs in to the one chosen', async () => {
+    const globex = await createOrganisation(app, 'globex');
+    const userId = await member('hal@acme.example');
+    await createMembership(app, globex, userId);
+    await assert.rejects(byAddress('hal@acme.example', 'not the password!!'), { code: 'auth.login_failed' });
+    const choice = await byAddress('hal@acme.example').then(() => assert.fail('signed in without choosing'), (error: unknown) => error as AppError);
+    assert.equal(choice.code, 'auth.choose_organisation');
+    assert.deepEqual(JSON.parse(String(choice.details['organisations'])).map((o: { slug: string }) => o.slug).sort(), ['acme', 'globex']);
+    const session = await signIn('hal@acme.example', PASSWORD, 'globex');
+    assert.equal(session.organisationId, globex);
+  });
+
+  test('every failure answers as with an organisation named: an unknown address, a wrong password, a locked account', async () => {
+    await member('ivy@acme.example');
+    for (const [email, password] of [['nobody-at-all@acme.example', PASSWORD], ['ivy@acme.example', 'wrong password!!']] as const) {
+      await assert.rejects(byAddress(email, password), { category: 'unauthenticated', code: 'auth.login_failed' });
+    }
+    for (let i = 0; i < 2; i++) await assert.rejects(byAddress('ivy@acme.example', 'nope nope nope'), { code: 'auth.login_failed' });
+    await assert.rejects(byAddress('ivy@acme.example'), { code: 'auth.login_failed' }, 'locked after three wrong: even the right password');
+    assert.ok((await outboxEvents(orgId)).includes('lockout'), 'recorded in the organisation the person belongs to');
+  });
+
+  test('a person whose organisation signs in by its identity provider is told so, with it named, once the password is right', async () => {
+    await member('jack@initech.example', ssoOrgId);
+    await assert.rejects(byAddress('jack@initech.example', 'wrong password!!'), { code: 'auth.login_failed' });
+    await assert.rejects(byAddress('jack@initech.example'), (error: AppError) => {
+      assert.equal(error.code, 'auth.sso_required');
+      assert.equal(error.details['organisationSlug'], 'initech');
+      return true;
+    });
+  });
+
+  test('a person with no organisation cannot sign in', async () => {
+    await createUserWithPassword('kim@nowhere.example');
+    await assert.rejects(byAddress('kim@nowhere.example'), { code: 'auth.login_failed' });
   });
 });
 

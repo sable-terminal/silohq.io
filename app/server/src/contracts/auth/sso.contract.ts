@@ -41,9 +41,15 @@ export const listSignInOptions = defineContract({
   service: 'auth', name: 'listSignInOptions', method: 'GET', path: '/v1/sign-in-options', callers: ['gateway'],
   // What the sign-in page offers for an organisation: whether SSO is required, and its
   // active providers. An unknown organisation offers nothing, as an inactive one does.
+  // ENG-761: or for an address, by its domain alone (home realm discovery): the organisation that verified it and signs
+  // in through a provider turned on, named so the page can start its sign-in; any other address offers nothing, and its
+  // person signs in by password. Whether anyone has the address is never looked at.
   context: 'none', idempotency: 'none',
-  query: z.strictObject({ organisationSlug: slug }),
+  query: z.strictObject({ organisationSlug: slug.optional(), email: z.email().max(320).optional() })
+    .refine((q) => (q.organisationSlug === undefined) !== (q.email === undefined), { message: 'give the organisation or an address, not both' }),
   response: z.object({
+    /** The organisation the options are for: the one asked for, the one the address's domain belongs to, or null. */
+    organisationSlug: slug.nullable(),
     ssoRequired: z.boolean(),
     providers: z.array(z.object({ providerId: z.uuid(), kind: z.enum(['oidc', 'saml']) })),
   }),

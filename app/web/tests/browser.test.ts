@@ -271,12 +271,17 @@ describe('the web client in a browser', { skip }, () => {
     const page = await open();
     const target = { baseUrl: origin, organisation: { name: 'Acme', slug: 'acme' } };
 
-    // Asking for a reset says the same whoever asks; the link it emails changes the password once.
+    // ENG-761: the address first, as Microsoft's sign-in; "Can't access your account?" carries it to the reset, which asks
+    // for nothing else. Asking says the same whoever asks; the link it emails changes the password once.
     await page.goto(`${origin}/sign-in/`);
-    await page.getByRole('link', { name: 'Forgot your password?' }).click();
-    await page.waitForURL(`${origin}/reset-password/`);
-    await page.getByLabel('Organisation').fill('acme');
+    await page.getByRole('heading', { name: 'Sign in' }).waitFor();
+    await page.getByRole('button', { name: 'Sign-in options' }).waitFor();
+    await shot(page, 'entry-sign-in');
     await page.getByLabel('Email').fill('pat@acme.example');
+    await page.getByRole('link', { name: 'Can\'t access your account?' }).click();
+    await page.waitForURL(/\/reset-password\/\?email=/);
+    assert.equal(await page.getByLabel('Email').inputValue(), 'pat@acme.example', 'the address is carried over');
+    assert.equal(await page.getByLabel('Organisation').count(), 0, 'no organisation asked');
     await page.getByRole('button', { name: 'Email me a link' }).click();
     await page.getByRole('heading', { name: 'Check your email' }).waitFor();
     const reset = cell.emailed.resets.findLast((r) => r.email === 'pat@acme.example');
@@ -290,8 +295,14 @@ describe('the web client in a browser', { skip }, () => {
     await page.getByRole('button', { name: 'Change my password' }).click();
     await page.getByRole('heading', { name: 'Your password is changed' }).waitFor();
     await page.getByRole('link', { name: 'Sign in' }).first().click();
-    await page.getByLabel('Organisation').waitFor();
-    assert.equal(await page.getByLabel('Organisation').inputValue(), 'acme', 'the organisation is carried over');
+    await page.getByLabel('Email').waitFor();
+    // The password step shows who is signing in, with a way back to change it.
+    await page.getByLabel('Email').fill('pat@acme.example');
+    await page.getByRole('button', { name: 'Next' }).click();
+    await page.getByRole('heading', { name: 'Enter password' }).waitFor();
+    await page.getByRole('button', { name: 'Back, to change pat@acme.example' }).waitFor();
+    await shot(page, 'entry-password');
+    await page.getByRole('button', { name: 'Back, to change pat@acme.example' }).click();
     await signIn(page, 'pat@acme.example', 'a much longer passphrase 2026');
     await page.getByRole('heading', { name: /^Good (morning|afternoon|evening), New$/ }).waitFor();
     await page.getByRole('button', { name: /^Your account/ }).click();
@@ -317,25 +328,27 @@ describe('the web client in a browser', { skip }, () => {
     await page.goto(`${origin}/accept-invitation/?organisation=acme`);
     await page.getByRole('heading', { name: 'This invitation link is incomplete' }).waitFor();
 
-    // Creating an organisation in two cards: the founder's name and work email with the organisation's
-    // names, the short name following the organisation's name until the person edits it; then the
-    // plan, with the first card's answers to change, keeping everything else entered.
+    // ENG-761: creating an organisation in the sign-in's cards, one thing a card as Microsoft's account creation: the work
+    // email; the person's name, the address at the top with a way back; the organisation's names, the short name following
+    // the name until the person edits it; then the plan, the earlier answers to change, keeping everything else entered.
     await page.goto(`${origin}/sign-up/`);
-    const count = page.locator('#entry-title + p');
     await page.getByRole('heading', { name: 'Create your Silo organisation' }).waitFor();
-    assert.match(await count.innerText(), /1\D+2/);
     await shot(page, 'entry-sign-up');
+    await page.getByLabel('Your work email', { exact: true }).fill('founder@northwind.example');
+    await page.getByRole('button', { name: 'Next' }).click();
+    await page.getByRole('heading', { name: 'What\'s your name?' }).waitFor();
+    await page.getByRole('button', { name: 'Back, to change founder@northwind.example' }).waitFor();
     await page.getByLabel('First name').fill('Fay');
     await page.getByLabel('Last name').fill('Founder');
-    await page.getByLabel('Your work email', { exact: true }).fill('founder@northwind.example');
     await page.getByLabel('Job title (optional)').fill('Head of Operations');
+    await page.getByRole('button', { name: 'Next' }).click();
+    await page.getByRole('heading', { name: 'Name your organisation' }).waitFor();
     await page.getByLabel('Organisation name').fill('Northwind Water Ltd');
     assert.equal(await page.getByLabel('Short name').inputValue(), 'northwind-water-ltd');
     assert.equal(await page.getByLabel('Time zone').count(), 0, 'the time zone is the browser\'s; Settings › Calendar sets the rest');
-    await page.getByText('Your people sign in with northwind-water-ltd').waitFor();
-    await page.getByRole('button', { name: 'Continue' }).click();
+    await page.getByText('Your people can sign in with northwind-water-ltd').waitFor();
+    await page.getByRole('button', { name: 'Next' }).click();
     await page.getByRole('heading', { name: 'Choose a plan' }).waitFor();
-    assert.match(await count.innerText(), /2\D+2/);
     assert.equal(await page.getByRole('radio', { name: 'Professional', exact: true }).isChecked(), true, 'the recommended plan to start from');
     // Plans are priced per user a month and paid yearly (ENG-744): Business for eight users, £350 × 12 × 8.
     await page.getByRole('radio', { name: 'Business', exact: true }).check();
@@ -348,10 +361,10 @@ describe('the web client in a browser', { skip }, () => {
     await answer('founder@northwind.example').waitFor();
     await answer('northwind-water-ltd').waitFor();
     await shot(page, 'entry-sign-up-plan');
-    await page.getByRole('button', { name: 'Change your details' }).click();
+    await page.getByRole('button', { name: 'Change your organisation' }).click();
     assert.equal(await page.getByLabel('Organisation name').inputValue(), 'Northwind Water Ltd', 'what was entered is kept');
     await page.getByLabel('Short name').fill('northwind');
-    await page.getByRole('button', { name: 'Continue' }).click();
+    await page.getByRole('button', { name: 'Next' }).click();
     await answer('northwind').waitFor();
     assert.equal(await page.getByRole('radio', { name: 'Business', exact: true }).isChecked(), true, 'the plan chosen is kept');
     assert.equal(await page.getByLabel('Users').inputValue(), '8', 'and its users');

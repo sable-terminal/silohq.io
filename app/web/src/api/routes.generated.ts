@@ -621,6 +621,7 @@ export const ROUTES = {
   makeAskArtifact: { method: 'POST', path: '/api/v1/ask/artifacts', keyed: false, session: 'complete', access: 'own', writes: true },
   makeConnectionMine: { method: 'POST', path: '/api/v1/my-model/sources/connections', keyed: true, session: 'complete', access: 'own', writes: true, timeoutMs: 120000 },
   makePipelineTable: { method: 'POST', path: '/api/v1/pipelines/:pipelineId/table', keyed: true, session: 'complete', access: { permission: 'pipeline.save' }, writes: true },
+  makeRecoveryCodes: { method: 'POST', path: '/api/v1/mfa/recovery-codes', keyed: false, session: 'mfa_pending', access: 'open', writes: false },
   mapTilesSource: { method: 'GET', path: '/api/v1/map-tiles', keyed: false, session: 'complete', access: { permission: 'clone.view' }, writes: false },
   markHomeSeen: { method: 'POST', path: '/api/v1/workspace/preferences/home-seen', keyed: false, session: 'complete', access: 'own', writes: true },
   markNotificationRead: { method: 'POST', path: '/api/v1/notifications/:notificationId/read', keyed: false, session: 'complete', access: 'own', writes: true },
@@ -1088,6 +1089,7 @@ export const ROUTES = {
   startMlTraining: { method: 'POST', path: '/api/v1/ml-models/:mlModelId/training-jobs', keyed: false, session: 'complete', access: { permission: 'model.save' }, writes: true },
   startOAuthFlow: { method: 'POST', path: '/api/v1/connect/oauth/flows', keyed: false, session: 'complete', access: 'service', writes: true },
   startOntologyDerivation: { method: 'POST', path: '/api/v1/ontology/derivations', keyed: true, session: 'complete', access: { permission: 'ontology.propose' }, writes: true },
+  startPasskeySignIn: { method: 'POST', path: '/api/v1/session/passkey', keyed: false, session: 'none', access: 'open', writes: false },
   startPilot: { method: 'POST', path: '/api/v1/billing/pilot', keyed: true, session: 'complete', access: { permission: 'billing.manage' }, writes: true },
   startRecognitionAssociations: { method: 'POST', path: '/api/v1/recognition/association-jobs', keyed: false, session: 'complete', access: { permission: 'recognition.run' }, writes: true },
   startRecognitionScan: { method: 'POST', path: '/api/v1/recognition/scan-jobs', keyed: false, session: 'complete', access: { permission: 'recognition.run' }, writes: true },
@@ -1145,6 +1147,8 @@ export const ROUTES = {
   verifyDomain: { method: 'POST', path: '/api/v1/domains/:domainId/verification', keyed: false, session: 'complete', access: { permission: 'org.sso.manage' }, writes: true },
   verifyIndustrialEndpoint: { method: 'POST', path: '/api/v1/connect/connections/:connectionId/industrial-endpoints/:endpointId/verifications', keyed: false, session: 'complete', access: 'service', writes: true },
   verifyMfa: { method: 'POST', path: '/api/v1/session/mfa', keyed: false, session: 'mfa_pending', access: 'open', writes: false },
+  verifyPasskeySignIn: { method: 'POST', path: '/api/v1/session/passkey/verify', keyed: false, session: 'none', access: 'open', writes: false },
+  verifyRecoveryCode: { method: 'POST', path: '/api/v1/session/mfa/recovery', keyed: false, session: 'mfa_pending', access: 'open', writes: false },
   verifySecurityKeyAssertion: { method: 'POST', path: '/api/v1/session/mfa/webauthn/verify', keyed: false, session: 'mfa_pending', access: 'open', writes: false },
   waiveUseCaseRequirement: { method: 'POST', path: '/api/v1/fde/requirements/:requirementId/waiver', keyed: false, session: 'complete', access: 'service', writes: true },
   withdrawAppPublication: { method: 'POST', path: '/api/v1/studio/apps/:appId/publications/:publicationId/withdraw', keyed: false, session: 'complete', access: 'own', writes: true },
@@ -1734,6 +1738,7 @@ export interface Routes {
   makeAskArtifact: typeof m4.makeAskArtifact;
   makeConnectionMine: typeof m42.makeConnectionMine;
   makePipelineTable: typeof m42.makePipelineTable;
+  makeRecoveryCodes: typeof m30.makeRecoveryCodes;
   mapTilesSource: typeof m15.mapTilesSource;
   markHomeSeen: typeof m42.markHomeSeen;
   markNotificationRead: typeof m20.markNotificationRead;
@@ -2201,6 +2206,7 @@ export interface Routes {
   startMlTraining: typeof m42.startMlTraining;
   startOAuthFlow: typeof m10.startOAuthFlowRoute;
   startOntologyDerivation: typeof m22.startOntologyDerivation;
+  startPasskeySignIn: typeof m34.startPasskeySignIn;
   startPilot: typeof m6.startPilot;
   startRecognitionAssociations: typeof m25.startRecognitionAssociations;
   startRecognitionScan: typeof m25.startRecognitionScan;
@@ -2258,6 +2264,8 @@ export interface Routes {
   verifyDomain: typeof m34.verifyOrganisationDomain;
   verifyIndustrialEndpoint: typeof m10.verifyIndustrialEndpoint;
   verifyMfa: typeof m30.verifyMfa;
+  verifyPasskeySignIn: typeof m34.verifyPasskeySignIn;
+  verifyRecoveryCode: typeof m30.verifyRecoveryCode;
   verifySecurityKeyAssertion: typeof m34.verifySecurityKeyAssertion;
   waiveUseCaseRequirement: typeof m14.waiveUseCaseRequirement;
   withdrawAppPublication: typeof m36.withdrawAppPublication;

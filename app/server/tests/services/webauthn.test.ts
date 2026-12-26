@@ -126,6 +126,88 @@ describe('a security key as an MFA factor', () => {
   });
 });
 
+describe('ENG-761: a passkey signs in with no password; recovery codes stand in for the second factor', () => {
+  const key = new SoftKey(ORIGIN);
+  const email = 'passkey.holder@acme.example';
+  let userHandle: Buffer;
+
+  test('a key added now is made discoverable where it can be, and signs in with no password, its second factor satisfied', async () => {
+    const who = await member(email);
+    const started = await call(cell.gateway, who, 'POST', '/mfa/webauthn');
+    assert.equal(started.body.options.authenticatorSelection.residentKey, 'preferred');
+    assert.equal((await call(cell.gateway, who, 'POST', '/mfa/webauthn/confirm', { response: key.register(started.body.options) })).status, 200);
+    const { rows } = await cell.migrate.query('select id from iam.users where email = $1', [email]);
+    userHandle = Buffer.from((rows[0].id as string).replaceAll('-', ''), 'hex');
+
+    const visitor = browser();
+    const begun = await call(cell.gateway, visitor, 'POST', '/session/passkey');
+    assert.equal(begun.status, 201, begun.text);
+    assert.equal(begun.body.options.userVerification, 'required');
+    assert.ok((begun.body.options.allowCredentials ?? []).length === 0, 'nobody is known yet: every passkey for the site is offered');
+    const signedIn = await call(cell.gateway, visitor, 'POST', '/session/passkey/verify', {
+      flowId: begun.body.flowId, response: key.assert(begun.body.options, { verified: true, userHandle }),
+    });
+    assert.equal(signedIn.status, 201, signedIn.text);
+    assert.equal(signedIn.body.authMethod, 'passkey');
+    assert.equal(signedIn.body.mfa, 'satisfied');
+    assert.equal((await call(cell.gateway, visitor, 'GET', '/session')).status, 200, 'the session cookie is set');
+  });
+
+  test('refused: without the person verified, a flow used twice, another person\'s handle, a key nobody has', async () => {
+    const attempt = async (answer: (options: { challenge: string }) => unknown, flow?: { flowId: string; options: { challenge: string } }) => {
+      const begun = flow ?? (await call(cell.gateway, browser(), 'POST', '/session/passkey')).body;
+      return call(cell.gateway, browser(), 'POST', '/session/passkey/verify', { flowId: begun.flowId, response: answer(begun.options) });
+    };
+    const unverified = await attempt((o) => key.assert(o, { userHandle }));
+    assert.equal(unverified.status, 401);
+    assert.equal(unverified.body.error.code, 'webauthn.failed');
+    const flow = (await call(cell.gateway, browser(), 'POST', '/session/passkey')).body;
+    assert.equal((await attempt((o) => key.assert(o, { verified: true, userHandle }), flow)).status, 201);
+    const again = await attempt((o) => key.assert(o, { verified: true, userHandle }), flow);
+    assert.equal(again.status, 400);
+    assert.equal(again.body.error.code, 'webauthn.challenge_missing');
+    const theirs = await attempt((o) => key.assert(o, { verified: true, userHandle: Buffer.alloc(16, 7) }));
+    assert.equal(theirs.status, 401);
+    const nobody = await attempt((o) => new SoftKey(ORIGIN).assert(o, { verified: true }));
+    assert.equal(nobody.status, 401);
+  });
+
+  test('ten recovery codes, made once the second factor is verified; each signs in once in its place; new ones end the old', async () => {
+    const plain = await member('no.factor@acme.example');
+    const none = await call(cell.gateway, plain, 'POST', '/mfa/recovery-codes');
+    assert.equal(none.status, 400, 'nothing to stand in for');
+    assert.equal(none.body.error.code, 'mfa.not_enrolled');
+
+    const passkey = browser();
+    const begun = (await call(cell.gateway, passkey, 'POST', '/session/passkey')).body;
+    await call(cell.gateway, passkey, 'POST', '/session/passkey/verify', { flowId: begun.flowId, response: key.assert(begun.options, { verified: true, userHandle }) });
+    const made = await call(cell.gateway, passkey, 'POST', '/mfa/recovery-codes');
+    assert.equal(made.status, 201, made.text);
+    assert.equal(made.body.codes.length, 10);
+    assert.equal((await call(cell.gateway, passkey, 'GET', '/mfa/factors')).body.recoveryCodesLeft, 10);
+
+    const pending = await signInAs(email);
+    assert.equal(pending.body.mfa, 'required');
+    const code = made.body.codes[0] as string;
+    const early = await call(cell.gateway, pending.who, 'POST', '/mfa/recovery-codes');
+    assert.equal(early.status, 403, 'not made before the second factor is verified');
+    const used = await call(cell.gateway, pending.who, 'POST', '/session/mfa/recovery', { code: code.toUpperCase().replace('-', ' ') });
+    assert.equal(used.status, 200, used.text);
+    assert.equal(used.body.mfa, 'satisfied');
+    const later = await signInAs(email);
+    const twice = await call(cell.gateway, later.who, 'POST', '/session/mfa/recovery', { code });
+    assert.equal(twice.status, 401);
+    assert.equal(twice.body.error.code, 'mfa.recovery_code_wrong');
+    assert.equal((await call(cell.gateway, pending.who, 'GET', '/mfa/factors')).body.recoveryCodesLeft, 9);
+
+    const remade = await call(cell.gateway, passkey, 'POST', '/mfa/recovery-codes');
+    assert.equal(remade.status, 201);
+    const old = await call(cell.gateway, later.who, 'POST', '/session/mfa/recovery', { code: made.body.codes[1] });
+    assert.equal(old.status, 401, 'the old unused codes stopped working');
+    assert.equal((await call(cell.gateway, later.who, 'POST', '/session/mfa/recovery', { code: remade.body.codes[0] })).status, 200);
+  });
+});
+
 describe('changing a password while signed in', () => {
   const email = 'changer@acme.example';
 

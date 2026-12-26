@@ -1,7 +1,7 @@
 // The auth endpoints: contracts to the auth services. Nothing here decides anything.
 
 import type { acceptInvitation, createInvitation, listInvitations, resendInvitation, revokeInvitation } from '../../contracts/auth/invitation.contract.ts';
-import type { confirmTotpEnrolment, startTotpEnrolment, verifyMfa } from '../../contracts/auth/mfa.contract.ts';
+import type { confirmTotpEnrolment, makeRecoveryCodes, startTotpEnrolment, verifyMfa, verifyRecoveryCode } from '../../contracts/auth/mfa.contract.ts';
 import type { requestPasswordReset, resetPassword } from '../../contracts/auth/password.contract.ts';
 import type { login, resolveSession, revokeSession } from '../../contracts/auth/session.contract.ts';
 import type { RouteHandlers } from '../../infra/http.infra.ts';
@@ -16,6 +16,8 @@ export function authController(deps: AuthDeps): {
   resolveSession: RouteHandlers<typeof resolveSession>;
   revokeSession: RouteHandlers<typeof revokeSession>;
   verifyMfa: RouteHandlers<typeof verifyMfa>;
+  verifyRecoveryCode: RouteHandlers<typeof verifyRecoveryCode>;
+  makeRecoveryCodes: RouteHandlers<typeof makeRecoveryCodes>;
   startTotpEnrolment: RouteHandlers<typeof startTotpEnrolment>;
   confirmTotpEnrolment: RouteHandlers<typeof confirmTotpEnrolment>;
   requestPasswordReset: RouteHandlers<typeof requestPasswordReset>;
@@ -36,6 +38,8 @@ export function authController(deps: AuthDeps): {
       },
     },
     verifyMfa: { handle: (input, ctx) => mfa.verifyMfa(deps, input.body.sessionToken, input.body.code, ctx.correlationId) },
+    verifyRecoveryCode: { handle: (input, ctx) => mfa.verifyRecoveryCode(deps, input.body.sessionToken, input.body.code, ctx.correlationId) },
+    makeRecoveryCodes: { handle: (input, ctx) => mfa.makeRecoveryCodes(deps, input.body.sessionToken, ctx.correlationId) },
     startTotpEnrolment: { handle: (input, ctx) => mfa.startTotpEnrolment(deps, input.body.sessionToken, ctx.correlationId) },
     confirmTotpEnrolment: {
       handle: (input, ctx) => mfa.confirmTotpEnrolment(deps, input.body.sessionToken, input.body.factorId, input.body.code, ctx.correlationId),

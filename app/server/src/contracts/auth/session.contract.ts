@@ -39,8 +39,9 @@ export const sessionView = z.object({
   /**
    * synthetic: a member of the cell's synthetic organisation, minted for the Fleet agent's release tests (spec 11.2).
    * test: a browser run's test identity, minted for the cell's browser runner (ENG-628).
+   * passkey: signed in with a passkey and no password (ENG-761), which counts as the second factor too.
    */
-  authMethod: z.enum(['password', 'sso', 'synthetic', 'test']),
+  authMethod: z.enum(['password', 'sso', 'passkey', 'synthetic', 'test']),
   mfa: mfaState,
   idleExpiresAt: timestamp,
   absoluteExpiresAt: timestamp,
@@ -52,7 +53,12 @@ export const login = defineContract({
   // Each call issues a new session; a retried login leaves an extra session that expires.
   shed: 'session_auth', context: 'none', idempotency: 'none',
   body: z.strictObject({
-    organisationSlug: slug,
+    /**
+     * ENG-761: optional. Without it the person signs in by address and password alone, as on Microsoft's sign-in: to their
+     * one organisation, or, where they belong to several, refused with auth.choose_organisation and the organisations
+     * named in its details as JSON (only once the password was right), to send again with the one chosen.
+     */
+    organisationSlug: slug.optional(),
     email,
     password: z.string().min(1).max(MAX_PASSWORD_LENGTH),
     client: client.optional(),

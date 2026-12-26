@@ -12,9 +12,10 @@ export const ACCOUNT: readonly Place[] = [
   },
   {
     id: 'security', label: 'Security', href: '/account/security/', icon: 'lock', purpose: 'How you sign in: second factors, security keys and linked identities.',
-    does: ['Add an authenticator app or security key', 'Remove a second factor', 'Link and unlink sign-in identities'], keywords: ['mfa', '2fa', 'totp', 'passkey', 'webauthn', 'security key'],
+    does: ['Add an authenticator app, security key or passkey', 'Make recovery codes', 'Remove a second factor', 'Link and unlink sign-in identities'],
+    keywords: ['mfa', '2fa', 'totp', 'passkey', 'webauthn', 'security key', 'recovery codes', 'backup codes'],
     routes: ['listMfaFactors', 'removeMfaFactor', 'startTotpEnrolment', 'confirmTotpEnrolment', 'startSecurityKeyRegistration', 'confirmSecurityKeyRegistration',
-      'listIdentities', 'unlinkIdentity', 'startSsoLink'],
+      'makeRecoveryCodes', 'listIdentities', 'unlinkIdentity', 'startSsoLink'],
   },
   {
     id: 'devices', label: 'Notifications and devices', href: '/account/devices/', icon: 'bell', purpose: 'Where Silo sends your notifications.',
@@ -75,6 +76,8 @@ export const FRAME_ROUTES: readonly RouteName[] = [
  */
 export const ENTRY_ROUTES: readonly RouteName[] = [
   'signIn', 'verifyMfa', 'signInOptions', 'startSignInBySso', 'completeOidc', 'completeSaml', 'startSecurityKeyAssertion', 'verifySecurityKeyAssertion',
+  // ENG-761: a passkey with no password, and a recovery code in place of the second factor.
+  'startPasskeySignIn', 'verifyPasskeySignIn', 'verifyRecoveryCode',
   'requestPasswordReset', 'resetPassword', 'acceptInvitation', 'startSignup', 'completeSignup', 'submitEnterpriseEnquiry',
   // ENG-747: a contract organisation's first administrator, from the link Silo staff sent.
   'readOrganisationClaim', 'completeOrganisationClaim',
