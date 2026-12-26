@@ -118,6 +118,20 @@ export const organisationRepo = {
     const { rows } = await db.query(`select ${STAFF_LISTED} from platform.organisation_by_id_for_staff($1)`, [id]);
     return rows[0] as ListedStaffOrganisation | undefined;
   },
+
+  /** ENG-762: who may add connections in the organisation, and whether this member is one of its super admins. */
+  async connectionCreatorsFor(db: Queryable, organisationId: string, membershipId: string | undefined)
+    : Promise<{ rule: 'everyone' | 'team_admins' | 'super_admins'; superAdmin: boolean }> {
+    const { rows } = await db.query(
+      `select connection_creators as rule, ($2::uuid is not null and iam.is_super_admin(id, $2::uuid)) as "superAdmin"
+       from iam.organisations where id = $1`, [organisationId, membershipId ?? null]);
+    return (rows[0] as { rule: 'everyone' | 'team_admins' | 'super_admins'; superAdmin: boolean } | undefined) ?? { rule: 'everyone', superAdmin: false };
+  },
+
+  /** ENG-762: sets who may add connections (read afresh at each decision, never from a cached authority). */
+  async setConnectionCreators(db: Queryable, organisationId: string, rule: 'everyone' | 'team_admins' | 'super_admins'): Promise<void> {
+    await db.query('update iam.organisations set connection_creators = $2 where id = $1', [organisationId, rule]);
+  },
 };
 
 const STAFF_LISTED = `id, name, slug, plan, status, billing_status as "billingStatus", cell_id as "cellId",

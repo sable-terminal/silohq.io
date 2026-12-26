@@ -78,4 +78,14 @@ export const scopeMembershipRepo = {
        where sm.membership_id = $1 and sm.inactive_since is null and s.archived_at is null order by s.path`, [membershipId]);
     return rows as { id: string; scopeId: string; path: string }[];
   },
+
+  /** ENG-762: the teams the member is in, now, their primary team first, with each team's name. */
+  async mineInOrder(db: Queryable, membershipId: string): Promise<{ scopeId: string; name: string; isPrimary: boolean }[]> {
+    const { rows } = await db.query(
+      `select sm.scope_id as "scopeId", s.name, sm.is_primary as "isPrimary"
+       from iam.scope_memberships sm join iam.scopes s on s.organisation_id = sm.organisation_id and s.id = sm.scope_id
+       where sm.membership_id = $1 and sm.inactive_since is null and s.archived_at is null
+       order by sm.is_primary desc, s.depth, s.name`, [membershipId]);
+    return rows as { scopeId: string; name: string; isPrimary: boolean }[];
+  },
 };

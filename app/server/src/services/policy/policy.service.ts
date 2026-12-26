@@ -29,7 +29,7 @@ import { clearanceRepo, purposeSessionRepo, resourceMarkingRepo, type MarkableRe
 import type { NodeKind } from '../../contracts/lineage/lineage.contract.ts';
 import { artefactMarkingsOf } from '../lineage/markings.service.ts';
 import {
-  connectionGrantRepo, fieldPolicyRepo, membershipRepo, objectTypeMarkingRepo, policyVersionRepo, roleAssignmentRepo,
+  connectionGrantRepo, fieldPolicyRepo, membershipRepo, objectTypeMarkingRepo, organisationRepo, policyVersionRepo, roleAssignmentRepo,
   scopeMembershipRepo, scopeRepo, servicePrincipalRepo, servicePrincipalRoleRepo,
 } from '../../repos/iam/index.repo.ts';
 import type { LiveGrant } from '../../repos/iam/roleAssignment.repo.ts';
@@ -216,8 +216,31 @@ const earliest = (instants: readonly (string | null | undefined)[]): number | un
   return times.length === 0 ? undefined : Math.min(...times);
 };
 
+const CONNECTION_CREATE = 'connection.create';
+export type ConnectionCreators = 'everyone' | 'team_admins' | 'super_admins';
+
+/**
+ * ENG-762: whether the organisation's rule on who adds connections lets this actor add one at this place (a team's path, or
+ * none for anywhere it may). Anyone with connection.create, as before; team admins (scope.manage there, from a team's
+ * Admin role or an organisation-wide one) and super admins; or super admins only. A service principal is judged by its
+ * accountable owner's authority, as everything it does is bounded by them.
+ */
+export function creatorsAllow(creators: { rule: ConnectionCreators; superAdmin: boolean }, subject: Pick<Subject, 'authority' | 'owner'>,
+  scopePath: string | null): boolean {
+  if (creators.rule === 'everyone' || creators.superAdmin) return true;
+  if (creators.rule === 'super_admins') return false;
+  return decide(subject.owner ?? subject.authority, 'scope.manage', scopePath, undefined) === 'allowed';
+}
+
 export function createPolicy(deps: PolicyDeps): Policy {
   const control = deps.databases.pool('control');
+
+  /** ENG-762: the organisation's rule on who adds connections, and whether the actor (or a principal's owner) is a super admin, read afresh. */
+  async function creatorsOf(subject: Subject): Promise<{ rule: ConnectionCreators; superAdmin: boolean }> {
+    const { organisationId } = subject.actor;
+    const membershipId = subject.actor.membershipId ?? subject.ownerMembershipId;
+    return inTransaction(control, { organisationId }, (db) => organisationRepo.connectionCreatorsFor(db, organisationId, membershipId), { readOnly: true });
+  }
 
   /** A membership's authority from Postgres, and when the earliest thing in it expires. */
   async function loadMembershipAuthority(db: Queryable, membershipId: string): Promise<{ authority: Authority; expiresAt: number | undefined }> {
@@ -443,8 +466,10 @@ export function createPolicy(deps: PolicyDeps): Policy {
       const context = { organisationId, ...(subject.actor.membershipId ? { membershipId: subject.actor.membershipId } : {}),
         ...(subject.actor.servicePrincipalId ? { servicePrincipalId: subject.actor.servicePrincipalId } : {}) };
       const scopes = await inTransaction(control, context, (db) => scopeRepo.list(db, false), { readOnly: true });
+      const creators = permission === CONNECTION_CREATE ? await creatorsOf(subject) : undefined;
       return scopes.filter((scope) => decide(subject.authority, permission, scope.path, undefined) === 'allowed'
-        && (subject.owner === undefined || decide(subject.owner, permission, scope.path, undefined) === 'allowed'));
+        && (subject.owner === undefined || decide(subject.owner, permission, scope.path, undefined) === 'allowed')
+        && (creators === undefined || creatorsAllow(creators, subject, scope.path)));
     },
     async heldAnywhere(subject) {
       const { organisationId } = subject.actor;
@@ -452,11 +477,13 @@ export function createPolicy(deps: PolicyDeps): Policy {
         ...(subject.actor.servicePrincipalId ? { servicePrincipalId: subject.actor.servicePrincipalId } : {}) };
       const scopes = await inTransaction(control, context, (db) => scopeRepo.list(db, false), { readOnly: true });
       const held = new Set<string>();
+      const creators = await creatorsOf(subject);
       for (const [permission, category] of deps.catalogue) {
         if (subject.actor.servicePrincipalId !== undefined && category === 'authorising') continue;
         // The same rule as decideFor: the actor's grants, and a principal's owner's, at one place.
         const at = (path: string | null): boolean => decide(subject.authority, permission, path, undefined) === 'allowed'
-          && (subject.owner === undefined || decide(subject.owner, permission, path, undefined) === 'allowed');
+          && (subject.owner === undefined || decide(subject.owner, permission, path, undefined) === 'allowed')
+          && (permission !== CONNECTION_CREATE || creatorsAllow(creators, subject, path));
         if (at(null) || scopes.some((scope) => at(scope.path))) held.add(permission);
       }
       return held;
@@ -480,6 +507,8 @@ export function createPolicy(deps: PolicyDeps): Policy {
         const owner = decide(subject.owner, request.permission, scopePath, request.resource, request.organisationWide === true);
         if (owner !== 'allowed') return 'not_granted';
       }
+      // ENG-762: the organisation's own rule on who adds connections, over the roles' permission.
+      if (request.permission === CONNECTION_CREATE && !creatorsAllow(await creatorsOf(subject), subject, scopePath)) return 'not_granted';
       if (!satisfiesAll(markings, subject.satisfied)) return 'marking_unsatisfied';
       return 'allowed';
     },

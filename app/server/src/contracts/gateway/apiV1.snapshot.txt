@@ -3931,6 +3931,16 @@ op POST /api/v1/admin/change-policy/freezes/{freezeId}/end endChangeFreeze 200 a
         day integer!
         end string!
         start string!
+op GET /api/v1/admin/connection-creators readConnectionCreators 200 admin:read
+  response object!
+    mayChange boolean!
+    rule string! enum=everyone|super_admins|team_admins
+op PUT /api/v1/admin/connection-creators setConnectionCreators 200 admin:write
+  body object!
+    rule string! enum=everyone|super_admins|team_admins
+  response object!
+    mayChange boolean!
+    rule string! enum=everyone|super_admins|team_admins
 op GET /api/v1/admin/inference-settings getInferenceSettings 200 admin:read
   response object!
     findings boolean!
@@ -10963,6 +10973,21 @@ op GET /api/v1/connect/conformance-runs/{runId} getConformanceRun 200 model:read
         reason string!?
     thenConnect boolean!
     trigger string! enum=build|manual|release|self_heal|weekly
+op GET /api/v1/connect/connection-team readConnectionTeam 200 connections:read
+  response object!
+    choices array!
+      [] object!
+        name string!
+        organisationWide boolean!
+        scopeId string:uuid!
+        yours boolean!
+    default object!?
+      name string!
+      organisationWide boolean!
+      scopeId string:uuid!
+      yours boolean!
+    rule string! enum=everyone|super_admins|team_admins
+    superAdmin boolean!
 op GET /api/v1/connect/connections listConnections 200 connections:read
   query.limit integer
   response object!
@@ -11017,7 +11042,7 @@ op POST /api/v1/connect/connections createConnection 201 connections:write
     credentialCustody string enum=agent|cell
     manifestId string:uuid
     name string!
-    owningScopeId string:uuid!
+    owningScopeId string:uuid
     parameters object
       {*} string
   response object!

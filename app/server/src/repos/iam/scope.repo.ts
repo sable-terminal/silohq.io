@@ -54,4 +54,10 @@ export const scopeRepo = {
   updateAtVersion(db: Queryable, id: Scope['id'], version: number, changes: Omit<ScopeChanges, 'version'>): Promise<Scope | undefined> {
     return updateRow(db, scopeTable, { id, version }, { ...changes, version: version + 1 });
   },
+
+  /** ENG-762: the organisation's organisation-wide team, where it has one. */
+  async findOrganisationWide(db: Queryable): Promise<Scope | undefined> {
+    const { rows } = await db.query(`select ${scopeTable.select} from iam.scopes where organisation_wide and archived_at is null limit 1`);
+    return rows[0] as Scope | undefined;
+  },
 };

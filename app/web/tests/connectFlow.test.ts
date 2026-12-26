@@ -149,7 +149,7 @@ describe('From connecting a system to Silo understanding it, with no step beyond
     const row = page.getByRole('table', { name: 'Connectors' }).getByRole('row').filter({ hasText: 'Service desk' });
     await row.getByRole('button', { name: 'Choose' }).click();
     await page.getByRole('heading', { level: 1, name: 'Connect Service desk' }).waitFor();
-    const owner = page.getByLabel('Team that owns it');
+    const owner = page.getByLabel('Team', { exact: true });
     await owner.locator('option', { hasText: 'engineering' }).waitFor({ state: 'attached' });
     await owner.selectOption({ label: 'engineering' });
     await page.getByRole('button', { name: 'Create the connection' }).click();
@@ -195,7 +195,7 @@ describe('From connecting a system to Silo understanding it, with no step beyond
     const row = page.getByRole('table', { name: 'Connectors' }).getByRole('row').filter({ hasText: 'Weather board' });
     await row.getByRole('button', { name: 'Choose' }).click();
     await page.getByRole('heading', { level: 1, name: 'Connect Weather board' }).waitFor();
-    const owner = page.getByLabel('Team that owns it');
+    const owner = page.getByLabel('Team', { exact: true });
     await owner.locator('option', { hasText: 'engineering' }).waitFor({ state: 'attached' });
     await owner.selectOption({ label: 'engineering' });
     await page.getByRole('button', { name: 'Create the connection' }).click();
@@ -218,7 +218,7 @@ describe('From connecting a system to Silo understanding it, with no step beyond
     await dialog.waitFor();
     assert.equal(await dialog.getByRole('textbox', { name: /System/ }).inputValue(), 'Ledgerline', 'the name searched for, not typed again');
     await dialog.getByText('Leave it empty and Silo finds the documentation itself.', { exact: false }).waitFor();
-    await dialog.getByLabel('Team that owns it').selectOption({ label: 'engineering' });
+    await dialog.getByLabel('Team', { exact: true }).selectOption({ label: 'engineering' });
     assert.equal(await dialog.getByRole('button', { name: 'Connect Ledgerline' }).isEnabled(), true, 'no documentation address needed');
     await shot(page, 'connect-flow-by-name');
     await dialog.getByRole('button', { name: 'Cancel' }).click();

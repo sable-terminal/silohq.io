@@ -15,7 +15,7 @@ import { Banner } from '../../components/banner.component.tsx';
 import { Button, IconButton } from '../../components/button.component.tsx';
 import { CopyButton } from '../../components/copy.component.tsx';
 import { ConfirmDialog, Dialog } from '../../components/dialog.component.tsx';
-import { Checkbox, FormActions, SelectField, TextField } from '../../components/field.component.tsx';
+import { Checkbox, FormActions, RadioGroup, SelectField, TextField } from '../../components/field.component.tsx';
 import { Menu } from '../../components/menu.component.tsx';
 import { Page, Section } from '../../components/page.component.tsx';
 import { QueryView } from '../../components/query.component.tsx';
@@ -229,26 +229,27 @@ export function Scopes() {
   };
   const open = idFrom(params.get('scope'));
   return (
-    <Page title="Scopes" description="Teams and areas of responsibility. A role granted in a scope applies within it and every scope beneath it." crumbs={crumbs}>
+    <Page title="Teams" description="Departments, sites and teams. A role given in a team applies within it and every team beneath it: a department's admin is the Admin role given in that department." crumbs={crumbs}>
       <div className={styles.stack} data-grow-host="">
-        <QueryView query={scopes} what="Scopes" isEmpty={() => all.length === 0} empty={<Tutorial of="settings.scopes" icon="ontology" title="No scopes yet">Scopes give roles a place: a team, a site, a department.</Tutorial>}>
+        <ConnectionCreators />
+        <QueryView query={scopes} what="Teams" isEmpty={() => all.length === 0} empty={<Tutorial of="settings.scopes" icon="ontology" title="No teams yet">Teams give roles a place: a department, a site, a team.</Tutorial>}>
           {() => tree(null)}
         </QueryView>
         {types.data !== undefined && types.data.scopeTypes.length === 0 ? (
-          <Section keep title="First, the kinds of scope you use" description="Each scope is of a kind: a department, a site, a team, a programme. Add the usual ones, or name your own below.">
+          <Section keep title="First, the kinds of team you use" description="Each team is of a kind: a department, a site, a team, a programme. Add the usual ones, or name your own below.">
             <div className={styles.row}>
               <Button variant="primary" pending={createType.pending} blocked={createType.blocked} onClick={async () => {
                 for (const kind of STARTER_SCOPE_TYPES) {
                   const r = await createType.run({ body: { name: kind } });
                   if (!r.ok) return;
                 }
-                say(`${STARTER_SCOPE_TYPES.join(', ')} added. Now make your first scope.`);
+                say(`${STARTER_SCOPE_TYPES.join(', ')} added. Now make your first team.`);
               }}>Add {STARTER_SCOPE_TYPES.join(', ')}</Button>
             </div>
           </Section>
         ) : null}
-        <Section title="New scope">
-          <form className={styles.rowEnd} aria-label="New scope" data-setup-keep="" onSubmit={async (e) => {
+        <Section title="New team">
+          <form className={styles.rowEnd} aria-label="New team" data-setup-keep="" onSubmit={async (e) => {
             e.preventDefault();
             const r = await create.run({ body: { name: name.trim(), scopeTypeId: typeId, ...(parentId === '' ? {} : { parentScopeId: parentId }) } });
             if (r.ok) {
@@ -256,13 +257,13 @@ export function Scopes() {
               setName('');
             }
           }}>
-            <TextField label="New scope" required maxLength={100} value={name} onChange={(e) => setName(e.target.value)} />
-            <SelectField label="Of type" required value={typeId} placeholder={types.data?.scopeTypes.length === 0 ? 'Add a kind first' : 'Choose…'} onChange={(e) => setTypeId(e.target.value)} options={(types.data?.scopeTypes ?? []).map((t) => ({ value: t.id, label: t.name }))} />
+            <TextField label="New team" required maxLength={100} value={name} onChange={(e) => setName(e.target.value)} />
+            <SelectField label="Kind" required value={typeId} placeholder={types.data?.scopeTypes.length === 0 ? 'Add a kind first' : 'Choose…'} onChange={(e) => setTypeId(e.target.value)} options={(types.data?.scopeTypes ?? []).map((t) => ({ value: t.id, label: t.name }))} />
             <SelectField label="Beneath" value={parentId} onChange={(e) => setParentId(e.target.value)} options={[{ value: '', label: 'The top level' }, ...all.map((s) => ({ value: s.id, label: s.name }))]} />
             <Button type="submit" pending={create.pending} blocked={create.blocked} disabled={name.trim() === '' || typeId === ''}>Create</Button>
           </form>
           {create.error !== undefined ? <ErrorMessage error={create.error} /> : null}
-          <form className={styles.rowEnd} aria-label="New scope type" onSubmit={async (e) => {
+          <form className={styles.rowEnd} aria-label="New kind of team" onSubmit={async (e) => {
             e.preventDefault();
             const r = await createType.run({ body: { name: typeName.trim() } });
             if (r.ok) {
@@ -270,7 +271,7 @@ export function Scopes() {
               setTypeName('');
             }
           }}>
-            <TextField label="New kind of scope" maxLength={100} placeholder="Such as Squadron or Programme" value={typeName} onChange={(e) => setTypeName(e.target.value)} />
+            <TextField label="New kind of team" maxLength={100} placeholder="Such as Squadron or Programme" value={typeName} onChange={(e) => setTypeName(e.target.value)} />
             <Button type="submit" pending={createType.pending} blocked={createType.blocked} disabled={typeName.trim() === ''}>Add</Button>
           </form>
           {createType.error !== undefined ? <ErrorMessage error={createType.error} /> : null}
@@ -278,6 +279,35 @@ export function Scopes() {
       </div>
       {open !== undefined ? <ScopeDrawer scope={(scopes.data?.scopes ?? []).find((s) => s.id === open)} all={all} onClose={() => set({ scope: undefined })} /> : null}
     </Page>
+  );
+}
+
+/**
+ * ENG-762: who may add connections in the organisation, set by a super admin: anyone (each person's connection belongs to
+ * their own team), team admins and super admins, or super admins only (who give each connection to a team).
+ */
+function ConnectionCreators() {
+  const say = useToast();
+  const read = useQuery('readConnectionCreators', {});
+  const set = useMutation('setConnectionCreators', { invalidates: ['readConnectionCreators', 'readConnectionTeam', 'readMyPermissions', 'listMyPermittedScopes'] });
+  const rule = read.data?.rule;
+  return (
+    <Section title="Who can add connections" description="A connection belongs to a team, and its admins manage it. A person's connection goes to their own team; a super admin may give one to any team or keep it organisation-wide.">
+      {read.status === 'error' ? <ErrorMessage error={read.error} onRetry={read.refetch} /> : null}
+      {rule !== undefined ? (
+        <RadioGroup name="connection-creators" label="Who can add connections" value={rule}
+          onChange={(next) => void set.run({ body: { rule: next } }).then((r) => {
+            if (r.ok) say(next === 'everyone' ? 'Anyone may now add connections' : next === 'team_admins' ? 'Team admins and super admins may now add connections' : 'Only super admins may now add connections');
+          })}
+          options={[
+            { value: 'everyone' as const, label: 'Anyone', hint: 'Anyone whose role lets them. Each connection belongs to its maker\'s team.' },
+            { value: 'team_admins' as const, label: 'Team admins and super admins', hint: 'A team\'s admins add connections for their team; super admins, for any team.' },
+            { value: 'super_admins' as const, label: 'Super admins only', hint: 'Super admins add every connection, and give it to a team or keep it organisation-wide.' },
+          ].map((o) => ({ ...o, disabled: read.data?.mayChange !== true || set.pending }))} />
+      ) : null}
+      {read.data !== undefined && !read.data.mayChange ? <p className={styles.muted}>Only a super admin changes this.</p> : null}
+      {set.error !== undefined ? <ErrorMessage error={set.error} /> : null}
+    </Section>
   );
 }
 

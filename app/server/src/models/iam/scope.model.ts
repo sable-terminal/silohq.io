@@ -20,6 +20,7 @@ export interface Scope {
   createdAt: string;
   updatedAt: string;
   version: number;
+  organisationWide: boolean;
 }
 
 /** What a service sets on insert. Optional columns have a default or allow null. */
@@ -36,6 +37,7 @@ export interface NewScope {
   createdAt?: string;
   updatedAt?: string;
   version?: number;
+  organisationWide?: boolean;
 }
 
 /** What a service may change. Keys, frozen columns and timestamps never change. */
@@ -47,7 +49,8 @@ export type ScopeChanges = Partial<Pick<Scope,
   | 'depth'
   | 'archivedAt'
   | 'createdBy'
-  | 'version'>>;
+  | 'version'
+  | 'organisationWide'>>;
 
 export type ScopePrimaryKey = Pick<Scope, 'id'>;
 
@@ -67,6 +70,7 @@ export const scopeTable: TableSpec<Scope> = {
     createdAt: '"created_at"',
     updatedAt: '"updated_at"',
     version: '"version"',
+    organisationWide: '"organisation_wide"',
   },
   json: [],
   select: [
@@ -82,5 +86,6 @@ export const scopeTable: TableSpec<Scope> = {
     '"created_at" as "createdAt"',
     '"updated_at" as "updatedAt"',
     '"version"',
+    '"organisation_wide" as "organisationWide"',
   ].join(', '),
 };

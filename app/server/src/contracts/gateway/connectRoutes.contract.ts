@@ -9,7 +9,7 @@
 // connectionRoutes.contract.ts, where the service decides.
 
 import { browseCatalogue, getConnectorShare, getConnectorSharing, setConnectorSharing, withdrawConnectorShare } from '../catalogue/catalogue.contract.ts';
-import { createConnection as create, getPlanRoom as room } from '../connect-registry/connection.contract.ts';
+import { createConnection as create, getPlanRoom as room, readConnectionTeam as team } from '../connect-registry/connection.contract.ts';
 import { createConnector as build, createManifestVersion as version } from '../connect-registry/connector.contract.ts';
 import { discoverOAuthProvider as discover, listOAuthClients as listClients, registerOAuthClient as register, revokeOAuthClient as revokeClient } from '../oauth/oauth.contract.ts';
 import { definePublicRoute } from './publicRoute.contract.ts';
@@ -91,6 +91,14 @@ export const discoverOAuthProvider = definePublicRoute({
   call: (input) => ({ body: input.body }), reply: (output) => output,
 });
 
+/** ENG-762: the team a new connection will belong to, and the others its maker may give it; connect-registry decides. */
+export const readConnectionTeam = definePublicRoute({
+  name: 'readConnectionTeam', method: 'GET', path: '/connect/connection-team', session: 'complete',
+  decidedByService: 'anyone may ask; the teams offered follow the organisation\'s rule, which the policy service applies',
+  response: team.response, forwards: team,
+  call: () => ({}), reply: (output) => output,
+});
+
 /** D405: what the plan allows for connecting, said before a form: whoever may connect a system reads it. */
 export const readPlanRoom = definePublicRoute({
   name: 'readPlanRoom', method: 'GET', path: '/connect/plan-room', session: 'complete', permission: { permission: 'connection.create' },
@@ -127,5 +135,5 @@ export const setConnectorSharingRoute = definePublicRoute({
 
 export const CONNECT_ROUTES = [
   readPlanRoom, readConnectorShare, withdrawConnectorShareRoute, readConnectorSharing, setConnectorSharingRoute,
-  browseConnectorCatalogue, createConnector, createManifestVersion, createConnection, registerOAuthClient, revokeOAuthClient, listOAuthClients, discoverOAuthProvider,
+  browseConnectorCatalogue, createConnector, createManifestVersion, createConnection, readConnectionTeam, registerOAuthClient, revokeOAuthClient, listOAuthClients, discoverOAuthProvider,
 ] as const;

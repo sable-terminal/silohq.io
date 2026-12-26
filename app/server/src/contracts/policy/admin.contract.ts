@@ -80,6 +80,33 @@ export const createScope = defineContract({
   response: scopeView, status: 201, maxBodyBytes: 2048,
 });
 
+/** ENG-762: who may add connections in the organisation, and whether the asker (a super admin) may change it. */
+const connectionCreatorsView = z.object({ rule: z.enum(['everyone', 'team_admins', 'super_admins']), mayChange: z.boolean() });
+
+export const readConnectionCreators = defineContract({
+  service: 'policy', name: 'readConnectionCreators', method: 'GET', path: '/v1/connection-creators', callers: READERS,
+  context: 'organisation', idempotency: 'none',
+  response: connectionCreatorsView,
+});
+
+/** ENG-762: set by a super admin: anyone with the permission, team admins and super admins, or super admins only. */
+export const setConnectionCreators = defineContract({
+  service: 'policy', name: 'setConnectionCreators', method: 'PUT', path: '/v1/connection-creators', callers: CALLERS,
+  context: 'organisation', idempotency: 'none',
+  body: z.strictObject({ rule: z.enum(['everyone', 'team_admins', 'super_admins']) }),
+  response: connectionCreatorsView, maxBodyBytes: 512,
+});
+
+/**
+ * ENG-762: the organisation-wide team, made the first time it is needed (named after the organisation, at the top): where a
+ * super admin keeps a connection that is no department's. Asked for by connect-registry, as the super admin.
+ */
+export const ensureOrganisationScope = defineContract({
+  service: 'policy', name: 'ensureOrganisationScope', method: 'POST', path: '/v1/scopes/organisation-wide', callers: ['connect-registry'],
+  context: 'organisation', idempotency: 'none',
+  response: z.object({ id: z.uuid(), name: z.string() }), maxBodyBytes: 256,
+});
+
 export const listScopes = defineContract({
   service: 'policy', name: 'listScopes', method: 'GET', path: '/v1/scopes', callers: READERS,
   context: 'organisation', idempotency: 'none',

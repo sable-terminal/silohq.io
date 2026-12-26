@@ -90,7 +90,7 @@ describe('Connect in a browser (spec 33.3)', { skip }, () => {
     const name = page.getByLabel('Name', { exact: true });
     assert.equal(await name.inputValue(), 'Browser CRM', 'named after its connector until the person names it');
     await name.fill('Sales CRM');
-    const owner = page.getByLabel('Team that owns it');
+    const owner = page.getByLabel('Team', { exact: true });
     await owner.locator('option', { hasText: 'engineering' }).waitFor({ state: 'attached' });
     await owner.selectOption({ label: 'engineering' });
     await page.getByRole('button', { name: 'Create the connection' }).click();

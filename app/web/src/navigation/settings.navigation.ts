@@ -47,9 +47,11 @@ export const SETTINGS: readonly SettingsGroup[] = [
         routes: ['listRoles', 'createRole', 'setRolePermissions', 'retireRole', 'grantRole', 'revokeRole', 'listRoleAssignments', 'listOrphanedGrants'],
       },
       {
-        id: 'scopes', label: 'Scopes', href: '/settings/scopes/', icon: 'ontology', purpose: 'Teams and areas of responsibility.',
-        does: ['Create scopes and scope types', 'Add and remove members', 'Delegated administration'], keywords: ['teams', 'departments', 'sites', 'hierarchy'],
-        routes: ['listScopes', 'createScope', 'updateScope', 'archiveScope', 'listScopeTypes', 'createScopeType', 'listScopeMembers', 'addScopeMember', 'removeScopeMember'],
+        id: 'scopes', label: 'Teams', href: '/settings/scopes/', icon: 'ontology', purpose: 'Departments, sites and teams, and who can add connections.',
+        does: ['Create teams and kinds of team', 'Add and remove members', 'Delegated administration', 'Set who can add connections'],
+        keywords: ['teams', 'departments', 'sites', 'hierarchy', 'scopes', 'connections', 'who can connect'],
+        routes: ['listScopes', 'createScope', 'updateScope', 'archiveScope', 'listScopeTypes', 'createScopeType', 'listScopeMembers', 'addScopeMember', 'removeScopeMember',
+          'readConnectionCreators', 'setConnectionCreators'],
       },
       {
         id: 'principals', label: 'Automations', href: '/settings/principals/', icon: 'agent', purpose: 'Accounts for integrations and automations, not people.',

@@ -16,6 +16,9 @@ const scopeMembership = (row: { id: string; membershipId: string; scopeId: strin
 export function adminController(deps: AdminDeps): {
   createScopeType: RouteHandlers<typeof admin.createScopeType>;
   renameOrganisation: RouteHandlers<typeof admin.renameOrganisation>;
+  readConnectionCreators: RouteHandlers<typeof admin.readConnectionCreators>;
+  setConnectionCreators: RouteHandlers<typeof admin.setConnectionCreators>;
+  ensureOrganisationScope: RouteHandlers<typeof admin.ensureOrganisationScope>;
   listScopeTypes: RouteHandlers<typeof admin.listScopeTypes>;
   createScope: RouteHandlers<typeof admin.createScope>;
   listScopes: RouteHandlers<typeof admin.listScopes>;
@@ -57,6 +60,9 @@ export function adminController(deps: AdminDeps): {
     listChangePoliciesForFleet: { handle: () => changePolicy.listChangePoliciesForFleet(deps) as never },
     createScopeType: { handle: (input, ctx) => scopes.createScopeType(deps, ctx, input.body) },
     renameOrganisation: { handle: (input, ctx) => scopes.renameOrganisation(deps, ctx, input.body.name) },
+    readConnectionCreators: { handle: (_input, ctx) => scopes.readConnectionCreators(deps, ctx) },
+    setConnectionCreators: { handle: (input, ctx) => scopes.setConnectionCreators(deps, ctx, input.body.rule) },
+    ensureOrganisationScope: { handle: (_input, ctx) => scopes.ensureOrganisationScope(deps, ctx) },
     listScopeTypes: { handle: async (_input, ctx) => ({ scopeTypes: await scopes.listScopeTypes(deps, ctx) }) },
     createScope: { handle: (input, ctx) => scopes.createScope(deps, ctx, input.body) },
     listScopes: { handle: async (input, ctx) => ({ scopes: await scopes.listScopes(deps, ctx, input.query.includeArchived === 'true') }) },

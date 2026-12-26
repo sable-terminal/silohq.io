@@ -447,3 +447,57 @@ export async function renameOrganisation(deps: AdminDeps, ctx: HandlerContext, n
     return { name };
   });
 }
+
+// ----------------------------------------------------------------------------- who adds connections (ENG-762)
+
+type ConnectionCreators = 'everyone' | 'team_admins' | 'super_admins';
+
+export async function readConnectionCreators(deps: AdminDeps, ctx: HandlerContext): Promise<{ rule: ConnectionCreators; mayChange: boolean }> {
+  const subject = await requireActor(deps, ctx);
+  const read = await tx(deps, subject, (db) => organisationRepo.connectionCreatorsFor(db, subject.actor.organisationId, subject.actor.membershipId));
+  return { rule: read.rule, mayChange: read.superAdmin };
+}
+
+export async function setConnectionCreators(deps: AdminDeps, ctx: HandlerContext, rule: ConnectionCreators): Promise<{ rule: ConnectionCreators; mayChange: boolean }> {
+  const subject = await requireActor(deps, ctx);
+  return tx(deps, subject, async (db) => {
+    const now = await organisationRepo.connectionCreatorsFor(db, subject.actor.organisationId, subject.actor.membershipId);
+    if (!now.superAdmin) throw new AppError('forbidden', 'only a super admin sets who may add connections', { code: 'policy.super_admin_only' });
+    if (now.rule !== rule) {
+      await organisationRepo.setConnectionCreators(db, subject.actor.organisationId, rule);
+      await recordPolicyEvent(db, {
+        ...event(ctx, subject), event: 'connection_creators_changed', resource: { type: 'organisation', id: subject.actor.organisationId },
+        detail: { from: now.rule, to: rule },
+      });
+    }
+    return { rule, mayChange: true };
+  });
+}
+
+/** ENG-762: the organisation-wide team, made the first time a super admin needs it. */
+export async function ensureOrganisationScope(deps: AdminDeps, ctx: HandlerContext): Promise<{ id: string; name: string }> {
+  const subject = await requireActor(deps, ctx);
+  const actor = membershipOf(subject);
+  return tx(deps, subject, async (db) => {
+    const found = await scopeRepo.findOrganisationWide(db);
+    if (found) return { id: found.id, name: found.name };
+    const { superAdmin } = await organisationRepo.connectionCreatorsFor(db, subject.actor.organisationId, actor);
+    if (!superAdmin) throw new AppError('forbidden', 'only a super admin keeps a connection organisation-wide', { code: 'policy.super_admin_only' });
+    const organisation = (await organisationRepo.findById(db, subject.actor.organisationId))!;
+    const types = await scopeTypeRepo.list(db);
+    const type = types.find((t) => t.name === 'Organisation') ?? await scopeTypeRepo.insert(db, {
+      id: uuidv7(), organisationId: organisation.id, name: 'Organisation', icon: null, colour: null,
+    });
+    // A department already named as the organisation is: the organisation-wide team says what it is.
+    const taken = (await scopeRepo.list(db, false)).some((x) => x.parentScopeId === null && x.name === organisation.name);
+    const row = await scopeRepo.insert(db, {
+      id: uuidv7(), organisationId: organisation.id, scopeTypeId: type.id, name: taken ? `${organisation.name} (whole organisation)` : organisation.name,
+      parentScopeId: null, path: 'x', depth: 1, createdBy: actor, organisationWide: true,
+    });
+    await recordPolicyEvent(db, {
+      ...event(ctx, subject), event: 'scope_created', scopeId: row.id, resource: { type: 'scope', id: row.id },
+      detail: { parent_scope_id: null, depth: row.depth, organisation_wide: true },
+    });
+    return { id: row.id, name: row.name };
+  });
+}

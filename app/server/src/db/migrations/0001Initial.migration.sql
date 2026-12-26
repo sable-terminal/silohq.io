@@ -571,6 +571,9 @@ create table iam.organisations (
   -- starter, professional and business are the self-serve plans (ENG-744); enterprise is a contract.
   plan                       text not null check (plan in ('starter', 'professional', 'business', 'enterprise', 'pilot')),
   sso_required               boolean not null default false,
+  -- ENG-762: who may add connections, over the roles' connection.create: anyone holding it (as before), team admins
+  -- (scope.manage at the team) and super admins, or super admins only. Set by a super admin.
+  connection_creators        text not null default 'everyone' check (connection_creators in ('everyone', 'team_admins', 'super_admins')),
   mfa_required               boolean not null default false,
   storage_enabled            boolean not null default false,
   discovery_enabled          boolean not null default false,
@@ -688,7 +691,7 @@ grant update (name, status, plan, sso_required, mfa_required, storage_enabled, d
               financial_year_label, calendar_updated_by, calendar_updated_at, session_idle_minutes,
               session_absolute_minutes, operator_access_approval_required, canary_sample_rows, physical_dry_run_required,
               inference_simulation, inference_resolution, inference_links, inference_findings, ask_web_enabled, clearance_second_person,
-              app_custom_pieces, updated_at, version)
+              app_custom_pieces, connection_creators, updated_at, version)
   on iam.organisations to silo_app;
 grant update (billing_status) on iam.organisations to silo_billing;
 
@@ -1097,6 +1100,9 @@ create table iam.scopes (
   created_at      timestamptz not null default now(),
   updated_at      timestamptz not null default now(),
   version         integer not null default 1,
+  -- ENG-762: the organisation-wide team, one an organisation, at the top, named after it: where a super admin keeps a
+  -- connection that is no department's, and a new organisation's first connection goes.
+  organisation_wide boolean not null default false check (not organisation_wide or parent_scope_id is null),
   unique (organisation_id, id),
   unique nulls not distinct (organisation_id, parent_scope_id, name),
   unique (organisation_id, path),
@@ -1110,6 +1116,7 @@ comment on column iam.scopes.path is
   'Ancestor chain. Each label is the scope id as 32 hex characters, so a rename never '
   'rewrites paths. Maintained by trigger; never written by the application.';
 create index scopes_path on iam.scopes using gist (organisation_id, path);
+create unique index scopes_organisation_wide on iam.scopes (organisation_id) where organisation_wide;
 create index scopes_children on iam.scopes (organisation_id, parent_scope_id);
 create index scopes_scope_type on iam.scopes (organisation_id, scope_type_id);
 create index scopes_created_by on iam.scopes (organisation_id, created_by);

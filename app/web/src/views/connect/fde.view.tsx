@@ -292,7 +292,7 @@ function Overview({ engagement }: { engagement: Engagement }) {
 function AddSystemDialog({ engagement, open, onClose }: { engagement: Engagement; open: boolean; onClose: () => void }) {
   const say = useToast();
   const add = useMutation('addFdeSystem', { invalidates: ['listFdeSystems'] });
-  const owning = useOwningScope({ label: 'Team that owns its connection' });
+  const owning = useOwningScope();
   const [name, setName] = useState('');
   const [provider, setProvider] = useState('');
   const [kind, setKind] = useState<'openapi' | 'url' | 'text' | 'wsdl' | 'graphql' | 'odata'>('url');

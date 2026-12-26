@@ -1,93 +1,78 @@
 'use client';
 
-// Who owns a new connection, wherever one is made (the connector builder, a connection from the
-// catalogue, the AI FDE), in the form's own field: a choice of the scopes where the person may
-// create connections, called teams, as people call them; or, in an organisation with none yet,
-// a name for its first, made as the form is sent (with the organisation's first scope type,
-// Team, where it has none), so there is no step of its own to find. That name starts as
-// Operations, to keep or change (ENG-760), so a new organisation's first connection asks for
-// nothing it cannot answer at once. Someone who may not make one
-// is told who can, in the field's place.
+// Which team a new connection belongs to, wherever one is made (a connection from the catalogue, connecting by name or from
+// documentation, the connector builder, the AI FDE). ENG-762 (Tommy, 26 Dec 2026): not asked. It is the maker's own team,
+// whose admins manage it; a super admin may give it to any team, or keep it organisation-wide (the organisation-wide team,
+// which is where theirs goes when they are in no team); someone in several teams may pick another of theirs. Where the
+// person may add no connection, the field says why, by the organisation's rule (anyone, team admins, or super admins only,
+// set in Settings, Teams). connect-registry decides the default (readConnectionTeam); the rule itself is the policy
+// service's, so what is offered is what would be allowed.
 
 import Link from 'next/link';
 import { useState, type ReactNode } from 'react';
+import type { Output } from '../../api/client.api.ts';
 import { Banner } from '../../components/banner.component.tsx';
-import { SelectField, TextField } from '../../components/field.component.tsx';
+import { SelectField } from '../../components/field.component.tsx';
 import { ErrorMessage } from '../../components/states.component.tsx';
-import { useMutation, usePermit, useQuery } from '../../data/query.data.ts';
+import { useQuery } from '../../data/query.data.ts';
+import styles from './connect.view.module.css';
 
 export interface OwningScope {
-  /** The field, where the form asks who owns it. */
+  /** The field, where the form shows the team. */
   field: ReactNode;
-  /** Whether the form may be sent: a team chosen, or a name given for the first. */
+  /** Whether the form may be sent: a team to give it. */
   ready: boolean;
   pending: boolean;
-  /** The owning scope: the one chosen, or the organisation's first, made now from the name given; undefined when it could not be made (the field says why). */
+  /** The team chosen, or the default; undefined where there is none (the field says why). */
   resolve: () => Promise<string | undefined>;
 }
 
-const SETTINGS = <Link href="/settings/scopes/">Settings, Scopes</Link>;
+type Team = NonNullable<Output<'readConnectionTeam'>['default']>;
+
+const SETTINGS = <Link href="/settings/scopes/">Settings, Teams</Link>;
+
+/** A team as the field names it. */
+const named = (team: Team): string => (team.organisationWide ? `${team.name} (whole organisation)` : team.yours ? `${team.name} (your team)` : team.name);
 
 export function useOwningScope(options: { label?: string; error?: string | undefined } = {}): OwningScope {
-  const label = options.label ?? 'Team that owns it';
-  const scopes = useQuery('listMyPermittedScopes', { query: { permission: 'connection.create' } });
-  const list = scopes.data?.scopes;
-  const permit = usePermit('createScope');
-  const none = list !== undefined && list.length === 0;
-  const making = none && permit.allowed === true;
-  const types = useQuery('listScopeTypes', making ? {} : null);
-  const createType = useMutation('createScopeType', { invalidates: ['listScopeTypes'] });
-  const create = useMutation('createScope', { invalidates: ['listMyPermittedScopes', 'listScopes'] });
+  const label = options.label ?? 'Team';
+  const read = useQuery('readConnectionTeam', {});
   const [chosen, setChosen] = useState('');
-  const [name, setName] = useState('Operations');
-  const scopeId = chosen || (list?.length === 1 ? list[0]!.id : '');
+  const data = read.data;
+  const scopeId = chosen !== '' ? chosen : data?.default?.scopeId ?? '';
 
-  const resolve = async (): Promise<string | undefined> => {
-    if (!making) return scopeId === '' ? undefined : scopeId;
-    let typeId = types.data?.scopeTypes[0]?.id;
-    if (typeId === undefined) {
-      const made = await createType.run({ body: { name: 'Team' } });
-      if (!made.ok) return undefined;
-      typeId = made.data.id;
-    }
-    const made = await create.run({ body: { name: name.trim(), scopeTypeId: typeId } });
-    if (!made.ok) return undefined;
-    setChosen(made.data.id);
-    return made.data.id;
-  };
-
-  const failed = createType.error ?? create.error;
   let field: ReactNode;
-  if (scopes.status === 'error') {
-    field = <ErrorMessage error={scopes.error} onRetry={scopes.refetch} />;
-  } else if (list === undefined || (none && permit.allowed === undefined)) {
-    field = <SelectField label={label} required disabled value="" placeholder="Reading your teams…" options={[]} />;
-  } else if (making) {
+  if (read.status === 'error') {
+    field = <ErrorMessage error={read.error} onRetry={read.refetch} />;
+  } else if (data === undefined) {
+    field = <p className={styles.muted} role="status">Reading your team…</p>;
+  } else if (data.default === null) {
     field = (
-      <>
-        <TextField label={label} required maxLength={200} value={name} onChange={(e) => setName(e.target.value)} placeholder="Operations" error={options.error}
-          hint={<>Every connection belongs to a team, which decides who may manage it. Your organisation has none yet, so Silo creates this one with it: keep the name or change it. Teams are kept in {SETTINGS}.</>} />
-        {failed !== undefined ? <ErrorMessage error={failed} /> : null}
-      </>
-    );
-  } else if (none) {
-    field = (
-      <Banner tone="warn" title="No team you may connect for">
-        Every connection belongs to a team, which decides who may manage it. Ask an admin to make one in {SETTINGS}, or to let you create connections in one.
+      <Banner tone="warn" title="You cannot add connections">
+        {data.rule === 'super_admins' ? 'In your organisation only super admins add connections. Ask one of them to add it.'
+          : data.rule === 'team_admins' ? 'In your organisation team admins and super admins add connections. Ask your team\'s admin to add it.'
+            : <>You are not in a team that may add connections. Ask an admin to add you to one in {SETTINGS}.</>}
       </Banner>
+    );
+  } else if (data.superAdmin || data.choices.length > 1) {
+    field = (
+      <SelectField label={label} required value={scopeId} onChange={(e) => setChosen(e.target.value)} error={options.error}
+        hint={data.superAdmin ? 'Its admins manage it. Keep it organisation-wide, where super admins manage it, or give it to a team.'
+          : 'Its admins manage it.'}
+        options={data.choices.map((t) => ({ value: t.scopeId, label: named(t) }))} />
     );
   } else {
     field = (
-      <SelectField label={label} required value={scopeId} onChange={(e) => setChosen(e.target.value)} placeholder="Choose a team" error={options.error}
-        hint="Who may manage it follows the team: its admins, and people granted it."
-        options={list.map((s) => ({ value: s.id, label: `${'  '.repeat(Math.max(0, s.depth - 1))}${s.name}` }))} />
+      <p className={styles.muted}>
+        {label}: <strong>{named(data.default)}</strong>. Its admins manage this connection.
+      </p>
     );
   }
 
   return {
     field,
-    ready: making ? name.trim() !== '' && types.data !== undefined : scopeId !== '',
-    pending: createType.pending || create.pending,
-    resolve,
+    ready: scopeId !== '',
+    pending: false,
+    resolve: async () => (scopeId === '' ? undefined : scopeId),
   };
 }

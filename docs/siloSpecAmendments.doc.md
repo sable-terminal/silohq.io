@@ -1480,3 +1480,28 @@ sign-in; Silo's own wordmark, colours and type are kept, so the page never reads
   organisation, then the plan on a wider card. The emailed link's page is "Create a password".
 - **Not built:** a Silo-wide "Continue with Microsoft / Google" for people whose organisation has no identity provider
   of its own. It needs Silo's own app registrations with Microsoft and Google; this is Tommy's decision.
+
+## A connection's team, and who may add connections (ENG-762, 2026-12-26)
+
+Tommy, 26 December 2026, of "Team that owns it" on a new connection:
+
+> default it to the team the creator is in. super admin assigns to a team or themselves. So an admin can create
+> departments, with a departmental admin which can add connectors or any user can create connectors or only super admin
+> depending on organisation settings.
+
+- **14.7 (a connection's owning scope).**
+  - **Not asked.** A new connection belongs to its maker's team, their primary team first, where they may add
+    connections there. Someone in several such teams may pick another of theirs.
+  - **Super admins** may give a connection to any team, or keep it organisation-wide.
+  - **The organisation-wide team:** one per organisation, at the top, named after it. It is made the first time it is
+    needed, and is where a super admin's connection goes when they are in no team, so a new organisation's founder is
+    asked nothing.
+  - **API and CLI:** `createConnection` takes the team as optional and applies the same default.
+- **56/57 (who may add connections).** An organisation setting, which only a super admin changes, decides who may add
+  connections. The policy service applies it wherever `connection.create` is decided and in the teams offered.
+  - **Anyone** holding the permission. This is today's behaviour and the default.
+  - **Team admins and super admins.** A team admin is someone with `scope.manage` at the team, which is a department's
+    Admin role given in it.
+  - **Super admins only.**
+- **Departments and their admins** are teams in Settings › Teams (formerly Scopes), with the Admin role given within a
+  team. The setting is on that page.

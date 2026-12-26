@@ -56,6 +56,8 @@ export const service = defineService({
       route(change.setChangeFreeze, a.setChangeFreeze), route(change.endChangeFreeze, a.endChangeFreeze),
       route(change.approveFreezeException, a.approveFreezeException), route(change.listChangePoliciesForFleet, a.listChangePoliciesForFleet),
       route(admin.createScopeType, a.createScopeType), route(admin.listScopeTypes, a.listScopeTypes), route(admin.renameOrganisation, a.renameOrganisation),
+      route(admin.readConnectionCreators, a.readConnectionCreators), route(admin.setConnectionCreators, a.setConnectionCreators),
+      route(admin.ensureOrganisationScope, a.ensureOrganisationScope),
       route(admin.createScope, a.createScope), route(admin.listScopes, a.listScopes), route(admin.listDirectory, a.listDirectory), route(admin.updateScope, a.updateScope),
       route(admin.archiveScope, a.archiveScope),
       route(admin.createRole, a.createRole), route(admin.listRoles, a.listRoles), route(admin.setRolePermissions, a.setRolePermissions),

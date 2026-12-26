@@ -23,7 +23,7 @@ export const GUIDES: readonly Guide[] = [
       'Settings › Name and logo: add your logo, so people know they are in the right place.',
       'Settings › Sign-in and SSO: turn on "Everyone must use a second factor" (set up your own first, under your account\'s Security). If you have an identity provider such as Microsoft Entra ID or Okta, add it here, sign in through it once yourself, then require it.',
       'Settings › Domains: add the domain your email addresses use and publish its TXT record, so people with those addresses can join through your sign-in.',
-      'Settings › Scopes: add the kinds of scope you use (Department, Site, Team, Programme) and your teams. Roles are given in a scope and apply beneath it.',
+      'Settings › Teams: add the kinds of team you use (Department, Site, Team, Programme) and your teams. Roles are given in a team and apply beneath it; a department\'s admin is the Admin role given in it. Choose there who can add connections: anyone, team admins, or super admins only.',
       'Settings › Markings and clearances: if you handle classified or sensitive data, add your classifications (one press adds the UK ones) and clear people for them. Only those cleared see what carries a marking.',
       'Settings › Members and invitations: invite your administrators and team leads, each with a role and a scope. Open invitations are listed there until accepted, and can be withdrawn.',
       'Connections: connect your first system, then turn it into object types (see "Connect your first system").',

@@ -710,7 +710,9 @@ export const ROUTES = {
   readBriefing: { method: 'GET', path: '/api/v1/workspace/briefing', keyed: false, session: 'complete', access: 'own', writes: false },
   readCompiledPlan: { method: 'GET', path: '/api/v1/plans/:planId', keyed: false, session: 'complete', access: { permission: 'ontology.view' }, writes: false },
   readComputeStanding: { method: 'GET', path: '/api/v1/billing/compute', keyed: false, session: 'complete', access: { permission: 'billing.view' }, writes: false },
+  readConnectionCreators: { method: 'GET', path: '/api/v1/admin/connection-creators', keyed: false, session: 'complete', access: 'service', writes: false },
   readConnectionInference: { method: 'GET', path: '/api/v1/connect/inferences/:probeRunId', keyed: false, session: 'complete', access: { permission: 'connector.build' }, writes: false },
+  readConnectionTeam: { method: 'GET', path: '/api/v1/connect/connection-team', keyed: false, session: 'complete', access: 'service', writes: false },
   readConnectorShare: { method: 'GET', path: '/api/v1/connect/connectors/:connectorId/share', keyed: false, session: 'complete', access: { permission: 'connection.create' }, writes: false },
   readConnectorSharing: { method: 'GET', path: '/api/v1/connect/sharing', keyed: false, session: 'complete', access: { permission: 'connection.create' }, writes: false },
   readContracts: { method: 'GET', path: '/api/v1/billing/contracts', keyed: false, session: 'complete', access: { permission: 'billing.view' }, writes: false },
@@ -1006,6 +1008,7 @@ export const ROUTES = {
   setCloneLayout: { method: 'PUT', path: '/api/v1/clones/layouts/:objectTypeId', keyed: false, session: 'complete', access: { permission: 'ontology.manage' }, writes: true },
   setConnectionAiText: { method: 'PUT', path: '/api/v1/connect/connections/:connectionId/ai-text', keyed: false, session: 'complete', access: 'service', writes: true },
   setConnectionAuthOption: { method: 'PUT', path: '/api/v1/connect/connections/:connectionId/auth-option', keyed: false, session: 'complete', access: 'service', writes: true },
+  setConnectionCreators: { method: 'PUT', path: '/api/v1/admin/connection-creators', keyed: false, session: 'complete', access: 'service', writes: true },
   setConnectionDraftReview: { method: 'PUT', path: '/api/v1/connect/connections/:connectionId/draft-review', keyed: false, session: 'complete', access: 'service', writes: true },
   setConnectionParameters: { method: 'PUT', path: '/api/v1/connect/connections/:connectionId/parameters', keyed: false, session: 'complete', access: 'service', writes: true },
   setConnectionPolicyAuthority: { method: 'PUT', path: '/api/v1/connect/connections/:connectionId/policy-authority', keyed: false, session: 'complete', access: 'service', writes: true },
@@ -1828,7 +1831,9 @@ export interface Routes {
   readBriefing: typeof m42.readBriefing;
   readCompiledPlan: typeof m24.readCompiledPlan;
   readComputeStanding: typeof m6.readComputeStanding;
+  readConnectionCreators: typeof m3.readConnectionCreators;
   readConnectionInference: typeof m7.readConnectionInference;
+  readConnectionTeam: typeof m9.readConnectionTeam;
   readConnectorShare: typeof m9.readConnectorShare;
   readConnectorSharing: typeof m9.readConnectorSharing;
   readContracts: typeof m6.readContracts;
@@ -2124,6 +2129,7 @@ export interface Routes {
   setCloneLayout: typeof m8.setCloneLayout;
   setConnectionAiText: typeof m10.setConnectionAiTextRoute;
   setConnectionAuthOption: typeof m10.setConnectionAuthOptionRoute;
+  setConnectionCreators: typeof m3.setConnectionCreators;
   setConnectionDraftReview: typeof m10.setConnectionDraftReviewRoute;
   setConnectionParameters: typeof m10.setConnectionParametersRoute;
   setConnectionPolicyAuthority: typeof m10.setConnectionPolicyAuthorityRoute;

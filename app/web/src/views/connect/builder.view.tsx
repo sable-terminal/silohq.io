@@ -169,7 +169,7 @@ function Editor({ connectorId }: { connectorId: string }) {
   const connector = useQuery('getConnector', { params: { connectorId } });
   const versions = useQuery('listConnectorVersions', { params: { connectorId } });
   const connections = useQuery('listConnections', { query: { limit: 500 } });
-  const owning = useOwningScope({ label: 'Team that owns its test connection' });
+  const owning = useOwningScope();
   const sandboxes =(connections.data?.connections ?? []).filter((c) => c.connectorId === connectorId && c.status !== 'revoked');
   const sandboxId = params.get('connection') ?? sandboxes[0]?.id;
   const latest = versions.data?.versions[0];

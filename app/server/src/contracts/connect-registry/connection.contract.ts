@@ -51,6 +51,22 @@ export const getPlanRoom = defineContract({
   }),
 });
 
+const connectionTeamView = z.object({ scopeId: z.uuid(), name: z.string(), organisationWide: z.boolean(), yours: z.boolean() });
+
+/**
+ * ENG-762: the team a new connection will belong to unless another is chosen (the maker's own; a super admin's in no team,
+ * the organisation-wide team), the teams they may choose instead, and the organisation's rule on who adds connections.
+ * default is null where they may add none.
+ */
+export const readConnectionTeam = defineContract({
+  service: 'connect-registry', name: 'readConnectionTeam', method: 'GET', path: '/v1/connection-team', callers: ['gateway'],
+  context: 'organisation', idempotency: 'none',
+  response: z.object({
+    default: connectionTeamView.nullable(), choices: z.array(connectionTeamView), superAdmin: z.boolean(),
+    rule: z.enum(['everyone', 'team_admins', 'super_admins']),
+  }),
+});
+
 export const createConnection = defineContract({
   service: 'connect-registry', name: 'createConnection', method: 'POST', path: '/v1/connections', callers: CALLERS,
   context: 'organisation', idempotency: 'keyed',
@@ -59,7 +75,8 @@ export const createConnection = defineContract({
     /** Default: the connector's current version. */
     manifestId: z.uuid().optional(),
     name: z.string().trim().min(1).max(200),
-    owningScopeId: z.uuid(),
+    /** ENG-762: optional; without it, the maker's own team (as readConnectionTeam offers it). */
+    owningScopeId: z.uuid().optional(),
     /** Required when the manifest runs through the Silo Agent. */
     agentPoolId: z.uuid().optional(),
     /**

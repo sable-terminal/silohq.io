@@ -30,7 +30,8 @@ import { gateOf } from '../../contracts/conformance/conformance.contract.ts';
 import { chosenAuthOption, manifestForConnection, manifestSchema, OAUTH_STRATEGIES, scopesToMake, withGuideScopes, writeScopesToMake, type Manifest } from '../../contracts/connect/manifest.contract.ts';
 import { parametersOf, type ConnectionParameters } from '../../contracts/connect/parameters.contract.ts';
 import { revokeConnectionCredentials, storeConnectionCredentials } from '../../contracts/credential/connectionCredential.contract.ts';
-import { authorise } from '../../contracts/policy/decision.contract.ts';
+import { authorise, listPermittedScopes } from '../../contracts/policy/decision.contract.ts';
+import { ensureOrganisationScope } from '../../contracts/policy/admin.contract.ts';
 import { KEEP_SOURCE_JOB } from '../../contracts/warehouse/warehouse.contract.ts';
 import { enqueueJob } from '../jobs/jobs.service.ts';
 import type { HandlerContext } from '../../infra/http.infra.ts';
@@ -41,7 +42,7 @@ import type { Connection } from '../../models/connect/connection.model.ts';
 import type { Connector } from '../../models/connect/connector.model.ts';
 import type { ConnectorManifest } from '../../models/connect/connectorManifest.model.ts';
 import { conformanceRunRepo, connectionCredentialRepo, connectionRepo, connectorManifestRepo, connectorRepo, probeRunRepo } from '../../repos/connect/index.repo.ts';
-import { membershipRepo, roleAssignmentRepo, servicePrincipalRepo } from '../../repos/iam/index.repo.ts';
+import { membershipRepo, organisationRepo, roleAssignmentRepo, scopeMembershipRepo, servicePrincipalRepo } from '../../repos/iam/index.repo.ts';
 import { warehouseProjectRepo } from '../../repos/siloes/index.repo.ts';
 import { canonicalJsonBytes } from '../../utils/canonicalJson.util.ts';
 import { sha256 } from '../../utils/crypto.util.ts';
@@ -407,12 +408,55 @@ export async function planRoom(deps: RegistryDeps, ctx: Context) {
   }, { readOnly: true });
 }
 
+export interface ConnectionTeam { scopeId: string; name: string; organisationWide: boolean; yours: boolean }
+
+/**
+ * ENG-762 (Tommy, 26 Dec 2026): the team a new connection belongs to, and the teams its maker may give it instead. By
+ * default, the maker's own team (their primary team first) where they may add connections there; a super admin may give
+ * it to any team, or keep it organisation-wide (the organisation-wide team, made the first time it is needed), which is
+ * where theirs goes when they are in no team. Anyone else chooses only among their own teams. The organisation's rule on
+ * who adds connections is the policy service's, so the teams offered already follow it.
+ */
+export async function connectionTeam(deps: RegistryDeps, ctx: Context)
+  : Promise<{ default: ConnectionTeam | null; choices: ConnectionTeam[]; superAdmin: boolean; rule: 'everyone' | 'team_admins' | 'super_admins' }> {
+  const { organisationId, membershipId } = await builderOf(deps, ctx);
+  const call = { request: ctx.request, correlationId: ctx.correlationId };
+  const control = deps.databases.pool('control');
+  const [{ rule, superAdmin }, mine] = await inTransaction(control, ctx.request, async (db) => [
+    await organisationRepo.connectionCreatorsFor(db, organisationId, membershipId),
+    membershipId === undefined ? [] : await scopeMembershipRepo.mineInOrder(db, membershipId),
+  ] as const, { readOnly: true });
+  const permitted = (await deps.services.call(listPermittedScopes, { body: { permission: 'connection.create' } }, call)).scopes;
+  const yours = new Set(mine.map((m) => m.scopeId));
+  const team = (s: { id: string; name: string }, organisationWide = false): ConnectionTeam => ({ scopeId: s.id, name: s.name, organisationWide, yours: yours.has(s.id) });
+  const permittedIds = new Set(permitted.map((s) => s.id));
+  const ownTeams = mine.filter((m) => permittedIds.has(m.scopeId)).map((m) => team({ id: m.scopeId, name: m.name }));
+  if (superAdmin) {
+    const organisation = await deps.services.call(ensureOrganisationScope, {}, call);
+    const others = permitted.filter((s) => s.id !== organisation.id && !yours.has(s.id)).map((s) => team(s));
+    const choices = [team(organisation, true), ...ownTeams.filter((t) => t.scopeId !== organisation.id), ...others];
+    return { default: ownTeams[0] ?? choices[0]!, choices, superAdmin, rule };
+  }
+  // Someone not in a team who may still add one somewhere (an organisation-wide admin, say): those places.
+  const choices = ownTeams.length > 0 ? ownTeams : permitted.map((s) => team(s));
+  return { default: choices[0] ?? null, choices, superAdmin, rule };
+}
+
 export async function createConnection(deps: RegistryDeps, ctx: Context, input: {
-  connectorId: string; manifestId?: string | undefined; name: string; owningScopeId: string; agentPoolId?: string | undefined;
+  connectorId: string; manifestId?: string | undefined; name: string; owningScopeId?: string | undefined; agentPoolId?: string | undefined;
   parameters?: ConnectionParameters | undefined; credentialCustody?: 'cell' | 'agent' | undefined;
 }): Promise<ConnectionView> {
   const { organisationId, membershipId, servicePrincipalId, owner } = await builderOf(deps, ctx);
-  await demand(deps, ctx, 'connection.create', input.owningScopeId);
+  // ENG-762: no team named: the maker's own, as the page offers it.
+  if (input.owningScopeId === undefined) {
+    const chosen = (await connectionTeam(deps, ctx)).default;
+    if (chosen === null) {
+      throw new AppError('forbidden', 'you may not add connections here: ask an admin of your organisation', { code: 'connect.not_permitted', details: { permission: 'connection.create' } });
+    }
+    input = { ...input, owningScopeId: chosen.scopeId };
+  }
+  const owningScopeId = input.owningScopeId!;
+  await demand(deps, ctx, 'connection.create', owningScopeId);
   const made = await inTransaction(deps.databases.pool('control'), ctx.request, async (db) => {
     const connector = await connectorRepo.findById(db, input.connectorId);
     if (!connector) throw new AppError('not_found', 'no such connector', { code: 'connector.not_found' });
@@ -445,7 +489,7 @@ export async function createConnection(deps: RegistryDeps, ctx: Context, input: 
     try {
       row = await connectionRepo.insert(db, {
         id: uuidv7(), organisationId, connectorId: connector.id, manifestId: manifest.id, name: input.name, provider: connector.provider,
-        trustTier: connector.trustTier, owningScopeId: input.owningScopeId, owningMembershipId: owner,
+        trustTier: connector.trustTier, owningScopeId, owningMembershipId: owner,
         agentPoolId: document.transport.viaAgent ? input.agentPoolId! : null, credentialCustody: custody, createdBy: membershipId ?? null,
         createdByServicePrincipalId: servicePrincipalId ?? null, parameters,
       });
@@ -456,7 +500,7 @@ export async function createConnection(deps: RegistryDeps, ctx: Context, input: 
     }
     await recordConnectEvent(db, {
       organisationId, correlationId: ctx.correlationId, event: 'connection_created', membershipId, servicePrincipalId, resourceType: 'connection',
-      resourceId: row.id, detail: { connector_id: connector.id, manifest_id: manifest.id, owning_scope_id: input.owningScopeId, credential_custody: custody },
+      resourceId: row.id, detail: { connector_id: connector.id, manifest_id: manifest.id, owning_scope_id: owningScopeId, credential_custody: custody },
     });
     // ENG-686: where the organisation keeps a Warehouse, it is asked to keep this system, as the person who connected it,
     // by a job queued with the connection: it waits while the Warehouse is unavailable, and shows there as pending until

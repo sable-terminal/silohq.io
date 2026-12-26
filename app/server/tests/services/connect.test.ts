@@ -5,7 +5,8 @@
 // every unwrap in the ledger, and revoked with the connection.
 
 import assert from 'node:assert/strict';
-import { setConnectionPolicyAuthority } from '../../src/contracts/connect-registry/connection.contract.ts';
+import { readConnectionTeam, setConnectionPolicyAuthority } from '../../src/contracts/connect-registry/connection.contract.ts';
+import { readConnectionCreators, setConnectionCreators } from '../../src/contracts/policy/admin.contract.ts';
 import { createServer, type IncomingMessage, type Server } from 'node:http';
 import { after, before, describe, test } from 'node:test';
 import {
@@ -489,5 +490,59 @@ describe('policy authority (spec 14.7, 44.4)', () => {
       ['policy_authority_changed', 'owner_set', 'delegated'], ['policy_authority_delegated', member.membershipId, null],
       ['policy_authority_changed', 'delegated', 'locked'], ['policy_authority_revoked', member.membershipId, null],
     ]);
+  });
+});
+
+describe('ENG-762: a new connection\'s team, and who may add connections', () => {
+  let connectorId: string;
+  before(async () => {
+    connectorId = await newConnector(root, 'crm-for-teams');
+    await gateway.call(createManifestVersion, { params: { connectorId }, body: { document: restManifest({ baseUrl }) } }, { ...cell.as(root), idempotencyKey: uuidv7() });
+  });
+  const create = (who: Signed, owningScopeId?: string) => gateway.call(createConnection, {
+    body: { connectorId, name: `Team CRM ${uuidv7().slice(-6)}`, ...(owningScopeId === undefined ? {} : { owningScopeId }) },
+  }, { ...cell.as(who), idempotencyKey: uuidv7() });
+  const rule = (to: 'everyone' | 'team_admins' | 'super_admins') => gateway.call(setConnectionCreators, { body: { rule: to } }, cell.as(root));
+
+  test('a member\'s connection goes to their own team without naming it; a super admin keeps one organisation-wide or gives it to any team', async () => {
+    const team = await gateway.call(readConnectionTeam, {}, cell.as(member));
+    assert.equal(team.default?.scopeId, cell.scopes['platform'], 'their own team');
+    assert.equal(team.default?.yours, true);
+    assert.equal(team.superAdmin, false);
+    assert.equal((await create(member)).owningScopeId, cell.scopes['platform']);
+
+    const theirs = await gateway.call(readConnectionTeam, {}, cell.as(root));
+    assert.equal(theirs.superAdmin, true);
+    const organisationWide = theirs.choices.find((t) => t.organisationWide);
+    assert.ok(organisationWide, 'the organisation-wide team, made the first time it is needed');
+    assert.equal(organisationWide.name, 'Acme');
+    assert.equal(theirs.default?.scopeId, organisationWide.scopeId, 'a super admin in no team keeps it organisation-wide');
+    assert.ok(theirs.choices.some((t) => t.scopeId === cell.scopes['sales']), 'or gives it to any team');
+    assert.equal((await gateway.call(readConnectionTeam, {}, cell.as(root))).choices.filter((t) => t.organisationWide).length, 1, 'made once');
+    assert.equal((await create(root)).owningScopeId, organisationWide.scopeId);
+    assert.equal((await create(root, cell.scopes['sales'])).owningScopeId, cell.scopes['sales']);
+  });
+
+  test('the organisation\'s rule: team admins and super admins, then super admins only; only a super admin sets it', async () => {
+    const admin = await cell.member('tara@acme.example', 'Admin', 'sales');
+    await assert.rejects(gateway.call(setConnectionCreators, { body: { rule: 'super_admins' } }, cell.as(admin)), { code: 'policy.super_admin_only' });
+    assert.deepEqual(await gateway.call(readConnectionCreators, {}, cell.as(member)), { rule: 'everyone', mayChange: false });
+
+    await rule('team_admins');
+    await assert.rejects(create(member), { code: 'connect.not_permitted' });
+    const refused = await gateway.call(readConnectionTeam, {}, cell.as(member));
+    assert.deepEqual([refused.default, refused.rule], [null, 'team_admins'], 'the page is told why');
+    const adminTeam = await gateway.call(readConnectionTeam, {}, cell.as(admin));
+    assert.equal(adminTeam.default?.scopeId, cell.scopes['sales'], 'a team admin\'s goes to their team');
+    assert.equal((await create(admin)).owningScopeId, cell.scopes['sales']);
+    await assert.rejects(create(admin, cell.scopes['platform']), { code: 'connect.not_permitted' }, 'not a team they administer');
+
+    await rule('super_admins');
+    await assert.rejects(create(admin), { code: 'connect.not_permitted' });
+    assert.equal((await gateway.call(readConnectionTeam, {}, cell.as(admin))).default, null);
+    assert.ok((await create(root, cell.scopes['platform'])).id, 'a super admin adds one and gives it to a team');
+
+    await rule('everyone');
+    assert.equal((await create(member)).owningScopeId, cell.scopes['platform'], 'anyone, again');
   });
 });

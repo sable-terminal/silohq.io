@@ -94,7 +94,7 @@ const hostOf = (url: string): string => {
 
 export function SeveralSystems() {
   const router = useRouter();
-  const owning = useOwningScope({ label: 'Team that owns them' });
+  const owning = useOwningScope();
   const start = useAction('startConnectorBatch', {
     said: (d) => `Silo is working through ${plural(d.items.length, 'system')}: it tells you when it needs you`,
   });

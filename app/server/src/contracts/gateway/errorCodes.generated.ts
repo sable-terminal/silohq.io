@@ -1705,6 +1705,7 @@ export const ERROR_CODES: readonly ErrorCodeReference[] = [
   { code: 'policy.not_permitted', categories: ['forbidden'], message: 'you may not do that' },
   { code: 'policy.person_required', categories: ['forbidden'], message: 'a person does this, not a service principal' },
   { code: 'policy.session_unknown', categories: ['unauthenticated'], message: 'this session is not live' },
+  { code: 'policy.super_admin_only', categories: ['forbidden'], message: 'only a super admin sets who may add connections' },
   { code: 'policy_floor.marking_unknown', categories: ['validation'], message: 'an unwaivable marking is not one this organisation has' },
   { code: 'policy_floor.not_permitted', categories: ['forbidden'], message: 'policy floors are set by a super admin' },
   { code: 'postgres.connect_failed', categories: ['unavailable'], message: 'database connection failed' },

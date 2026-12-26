@@ -19,6 +19,7 @@ const columns = {
   createdAt: column.timestamptz(),
   updatedAt: column.timestamptz(),
   version: column.int4(),
+  organisationWide: column.bool(),
 };
 
 /** A row as the database returns it. */
@@ -38,6 +39,7 @@ export const newScopeSchema = z.strictObject({
   createdAt: columns.createdAt.exactOptional(),
   updatedAt: columns.updatedAt.exactOptional(),
   version: columns.version.exactOptional(),
+  organisationWide: columns.organisationWide.exactOptional(),
 }) satisfies z.ZodType<NewScope>;
 
 /** What a service may change. Unknown properties are refused. */
@@ -50,4 +52,5 @@ export const scopeChangesSchema = z.strictObject({
   archivedAt: columns.archivedAt.exactOptional(),
   createdBy: columns.createdBy.exactOptional(),
   version: columns.version.exactOptional(),
+  organisationWide: columns.organisationWide.exactOptional(),
 }) satisfies z.ZodType<ScopeChanges>;

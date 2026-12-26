@@ -72,10 +72,10 @@ describe('Settings in a browser (spec 33.4)', { skip }, () => {
   });
 
   test('a scope created beneath another, in the tree; a member added to it and listed there', async () => {
-    await nav().getByRole('link', { name: 'Scopes' }).click();
-    const form = page.getByRole('form', { name: 'New scope', exact: true });
-    await form.getByLabel('New scope', { exact: true }).fill('payments');
-    await form.getByLabel('Of type').selectOption({ index: 1 });
+    await nav().getByRole('link', { name: 'Teams' }).click();
+    const form = page.getByRole('form', { name: 'New team', exact: true });
+    await form.getByLabel('New team', { exact: true }).fill('payments');
+    await form.getByLabel('Kind').selectOption({ index: 1 });
     await form.getByLabel('Beneath').selectOption({ label: 'platform' });
     await form.getByRole('button', { name: 'Create' }).click();
     await page.getByText('payments created.').waitFor();

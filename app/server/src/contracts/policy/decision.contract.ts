@@ -121,8 +121,9 @@ export const listMyPermissions = defineContract({
  */
 export const listPermittedScopes = defineContract({
   service: 'policy', name: 'listPermittedScopes', method: 'POST', path: '/v1/permitted-scopes',
-  // Ask reads the web context policies of the scopes its reader manages.
-  callers: ['gateway', 'ask'],
+  // Ask reads the web context policies of the scopes its reader manages; connect-registry, the teams a new connection may
+  // belong to (ENG-762).
+  callers: ['gateway', 'ask', 'connect-registry'],
   context: 'organisation', idempotency: 'none',
   body: z.strictObject({ permission: z.string().regex(/^[a-z][a-z0-9_]*(\.[a-z][a-z0-9_]*)+$/) }),
   response: z.object({ scopes: z.array(z.object({ id: z.uuid(), name: z.string(), parentScopeId: z.uuid().nullable(), depth: z.int() })) }),

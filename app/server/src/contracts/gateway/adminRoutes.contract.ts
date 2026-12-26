@@ -94,6 +94,11 @@ export const revokeClearance = forward(gov.revokeClearance, 'revokeClearance', '
 export const approveClearance = forward(gov.approveClearance, 'approveClearance', '/governance/clearances/:clearanceId/approval', { permission: 'clearance.grant' }, BROWSER_ONLY);
 export const setClearanceRule = forward(gov.setClearanceRule, 'setClearanceRule', '/governance/clearance-rule', { permission: 'clearance.grant' }, BROWSER_ONLY);
 export const renameOrganisation = forward(admin.renameOrganisation, 'renameOrganisation', '/admin/organisation/name', { permission: 'org.logo.manage' });
+/** ENG-762: who may add connections; read by any member, set by a super admin (the policy service decides both). */
+export const readConnectionCreators = forwardDecided(admin.readConnectionCreators, 'readConnectionCreators', '/admin/connection-creators',
+  'every member may read who adds connections, to be told why they cannot');
+export const setConnectionCreators = forwardDecided(admin.setConnectionCreators, 'setConnectionCreators', '/admin/connection-creators',
+  'only a super admin sets it, which the policy service checks by their roles');
 export const createPurposeDefinition = forward(gov.createPurposeDefinition, 'createPurposeDefinition', '/governance/purpose-definitions', { permission: 'purpose.define' });
 export const approvePurposeDefinition = forward(gov.approvePurposeDefinition, 'approvePurposeDefinition', '/governance/purpose-definitions/:purposeDefinitionId/approve',
     { permission: 'purpose.define' });
@@ -160,6 +165,8 @@ export const ADMIN_ROUTES: readonly PublicRoute[] = [
   approveClearance,
   setClearanceRule,
   renameOrganisation,
+  readConnectionCreators,
+  setConnectionCreators,
   createPurposeDefinition,
   approvePurposeDefinition,
   setPurposeDefinitionStatus,

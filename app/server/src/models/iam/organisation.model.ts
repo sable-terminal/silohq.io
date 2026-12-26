@@ -22,6 +22,7 @@ export interface Organisation {
   isSynthetic: boolean;
   plan: 'starter' | 'professional' | 'business' | 'enterprise' | 'pilot';
   ssoRequired: boolean;
+  connectionCreators: 'everyone' | 'team_admins' | 'super_admins';
   mfaRequired: boolean;
   storageEnabled: boolean;
   discoveryEnabled: boolean;
@@ -108,6 +109,7 @@ export type OrganisationChanges = Partial<Pick<Organisation,
   | 'status'
   | 'plan'
   | 'ssoRequired'
+  | 'connectionCreators'
   | 'mfaRequired'
   | 'storageEnabled'
   | 'discoveryEnabled'
@@ -153,6 +155,7 @@ export const organisationTable: TableSpec<Organisation> = {
     isSynthetic: '"is_synthetic"',
     plan: '"plan"',
     ssoRequired: '"sso_required"',
+    connectionCreators: '"connection_creators"',
     mfaRequired: '"mfa_required"',
     storageEnabled: '"storage_enabled"',
     discoveryEnabled: '"discovery_enabled"',
@@ -199,6 +202,7 @@ export const organisationTable: TableSpec<Organisation> = {
     '"is_synthetic" as "isSynthetic"',
     '"plan"',
     '"sso_required" as "ssoRequired"',
+    '"connection_creators" as "connectionCreators"',
     '"mfa_required" as "mfaRequired"',
     '"storage_enabled" as "storageEnabled"',
     '"discovery_enabled" as "discoveryEnabled"',
