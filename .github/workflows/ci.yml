@@ -161,6 +161,18 @@ jobs:
       - name: Agent
         run: go vet ./... && go test ./...
         working-directory: agent
+      # The CLI is built on the Go SDK, which is generated from the server's route table into cli/sdk and not kept in git
+      # (cli/.gitignore), so it is generated here first, as npm run cli:build does.
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+          cache-dependency-path: app/server/package-lock.json
+      - run: npm ci
+        working-directory: app/server
+      - name: The CLI's Go SDK
+        run: node src/scripts/sdk.script.ts go ../../cli/sdk
+        working-directory: app/server
       - name: CLI
         run: go vet ./... && go test ./...
         working-directory: cli
