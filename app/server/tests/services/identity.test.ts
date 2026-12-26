@@ -265,6 +265,9 @@ describe('self-serve sign-up (decision 2026-11-14)', () => {
 
   test('the link creates the organisation with its founder as super admin, signed in', async () => {
     const who: Browser = { cookie: undefined };
+    // ENG-761: a new address's link is read as a new account, which chooses its password.
+    const fresh = await call(undefined, 'POST', '/signups/read', { body: { token: linkFor('founder@newco.example') } });
+    assert.deepEqual(fresh.body, { email: 'founder@newco.example', organisationName: 'Newco Ltd', account: 'new' });
     const bad = await call(who, 'POST', '/signups/complete', { body: { token: `silo_sup_${'A'.repeat(43)}`, password: PASSWORD } });
     assert.deepEqual([bad.status, bad.body.error.code], [401, 'signup.invalid']);
     const token = linkFor('founder@newco.example');
@@ -295,11 +298,17 @@ describe('self-serve sign-up (decision 2026-11-14)', () => {
     assert.deepEqual(placed.map((r) => [r.detail.route, r.detail.plan]), [['signup', 'starter']], 'placed in this cell, in its own log');
     const again = await call(undefined, 'POST', '/signups/complete', { body: { token, password: PASSWORD } });
     assert.deepEqual([again.status, again.body.error.code], [401, 'signup.invalid'], 'the link works once');
+    const used = await call(undefined, 'POST', '/signups/read', { body: { token } });
+    assert.deepEqual([used.status, used.body.error.code], [401, 'signup.invalid'], 'ENG-761: a used link reads as no longer working');
   });
 
   test('an address that has an account proves it with its current password', async () => {
     assert.equal((await start('root@acme.example', 'rootco')).status, 202);
     const token = linkFor('root@acme.example');
+    // ENG-761: the link's page is told first that the address has an account, so it asks for that password.
+    const read = await call(undefined, 'POST', '/signups/read', { body: { token } });
+    assert.equal(read.status, 200, read.text);
+    assert.deepEqual(read.body, { email: 'root@acme.example', organisationName: 'Newco Ltd', account: 'existing' });
     const wrong = await call(undefined, 'POST', '/signups/complete', { body: { token, password: 'not the password at all' } });
     assert.deepEqual([wrong.status, wrong.body.error.code], [401, 'auth.login_failed']);
     const done = await call({ cookie: undefined }, 'POST', '/signups/complete', { body: { token, password: PASSWORD } });

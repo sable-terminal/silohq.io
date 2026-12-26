@@ -74,6 +74,19 @@ export const startSignup = defineContract({
  * Answers with the founder's session, and the checkout link (null where it could not be
  * started; billing's own route starts it again).
  */
+/**
+ * ENG-761: what a sign-up link is for, to its holder (who opened the emailed link, so owns the address): the address, the
+ * organisation's name, and whether the address already has a Silo account, whose password then completes it, or one that
+ * signs in only through an identity provider. Said up front, so the person is not left to guess which password is asked.
+ */
+export const readSignup = defineContract({
+  service: 'auth', name: 'readSignup', method: 'POST', path: '/v1/signups/read', callers: ['gateway'],
+  context: 'none', idempotency: 'none',
+  body: z.strictObject({ token: z.string().min(1).max(200) }),
+  response: z.object({ email: z.string(), organisationName: z.string(), account: z.enum(['new', 'existing', 'sso_only']) }),
+  maxBodyBytes: 1024,
+});
+
 export const completeSignup = defineContract({
   service: 'auth', name: 'completeSignup', method: 'POST', path: '/v1/signups/complete', callers: ['gateway'],
   // The token works once: a repeat is refused as invalid.

@@ -14,13 +14,14 @@
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useEffect, useId, useState, type FormEvent, type ReactNode } from 'react';
-import type { Input } from '../../api/client.api.ts';
+import type { Input, Output } from '../../api/client.api.ts';
 import { Banner } from '../../components/banner.component.tsx';
 import { Button } from '../../components/button.component.tsx';
 import { CopyButton } from '../../components/copy.component.tsx';
 import { Checkbox, Segmented, TextArea, TextField } from '../../components/field.component.tsx';
 import { Time } from '../../components/time.component.tsx';
 import { useData } from '../../data/query.data.ts';
+import { hrefWith } from '../../utils/href.util.ts';
 import { slugOf } from '../../utils/slug.util.ts';
 import { CardActions, EntryFrame, rememberOrganisation, takeToken } from './frame.view.tsx';
 import { PlanTable } from './planTable.view.tsx';
@@ -407,23 +408,50 @@ export function SignUp() {
   );
 }
 
-/** The sign-up link's page: the founder's password (their name came with the sign-up); then they are signed in. */
+/**
+ * The sign-up link's page (ENG-761). It first reads what the link is for: a new account chooses its password ("Create a
+ * password"); an address that already has a Silo account is told so and gives that account's password, the new
+ * organisation joining it ("Enter your password", with a way to reset it); one that signs in only through an identity
+ * provider is told it cannot be completed by password. Then the founder is signed in, and sent to the checkout where the
+ * plan is paid for.
+ */
 export function CompleteSignUp() {
   const { api, cache, status } = useData();
   const router = useRouter();
   const [token, setToken] = useState<string | undefined | null>(undefined);
+  const [link, setLink] = useState<Output<'readSignup'> | 'invalid' | undefined>(undefined);
   const [password, setPassword] = useState('');
   const { busy, problem, attempt } = useAttempt();
-  useEffect(() => setToken(takeToken() ?? null), []);
+  useEffect(() => {
+    const taken = takeToken() ?? null;
+    setToken(taken);
+    if (taken !== null) void api.call('readSignup', { body: { token: taken } }).then(setLink, () => setLink('invalid'));
+  }, []);
 
-  if (token === undefined) return <EntryFrame title="Create a password" foot={null}><p role="status">Reading the link…</p></EntryFrame>;
-  if (token === null) {
+  if (token === undefined || (token !== null && link === undefined)) {
+    return <EntryFrame title="Create your organisation" foot={null}><p role="status">Reading the link…</p></EntryFrame>;
+  }
+  if (token === null || link === 'invalid') {
     return (
-      <EntryFrame title="This link is incomplete" foot={null}
-        intro={<>Open the link from the email exactly as it was sent, or <Link href="/sign-up/">start again</Link>.</>} />
+      <EntryFrame title={token === null ? 'This link is incomplete' : 'This link no longer works'} foot={null}
+        intro={token === null
+          ? <>Open the link from the email exactly as it was sent, or <Link href="/sign-up/">start again</Link>.</>
+          : <>It has been used, or has expired. <Link href="/sign-up/">Start again</Link> to get a new one.</>} />
+    );
+  }
+  const info = link!;
+
+  if (info.account === 'sso_only') {
+    return (
+      <EntryFrame title="Sign in through your organisation" foot={null}
+        intro={<><strong>{info.email}</strong> signs in through its organisation&apos;s identity provider, with no Silo password, so this link
+          cannot create {info.organisationName} with one. Sign up with another address, or ask Silo support to set it up.</>}>
+        <CardActions><Link href="/sign-up/">Start again</Link></CardActions>
+      </EntryFrame>
     );
   }
 
+  const existing = info.account === 'existing';
   const submit = (event: FormEvent) => {
     event.preventDefault();
     attempt(async () => {
@@ -439,12 +467,24 @@ export function CompleteSignUp() {
   };
 
   return (
-    <EntryFrame title="Create a password" foot={null}
-      intro="Your email address is confirmed. Choose a password to create your organisation, or enter your current one if you already use Silo.">
+    <EntryFrame title={existing ? 'Enter your password' : 'Create a password'} foot={null}
+      identity={{ label: info.email, onBack: () => router.push('/sign-up/' as never) }}
+      intro={existing
+        ? <>You already use Silo with this address. Enter its password to create <strong>{info.organisationName}</strong> and add it to your
+          account: you switch between your organisations from the menu at the top left.</>
+        : <>Your address is confirmed. Choose a password to create <strong>{info.organisationName}</strong>.</>}>
       {problem !== undefined ? <Banner tone="danger" title="Not created" urgent>{problem}</Banner> : null}
       <form className={styles.form} onSubmit={submit} noValidate>
-        <TextField label="Password" type="password" autoComplete="new-password" aria-required value={password} onChange={(e) => setPassword(e.target.value)} autoFocus
-          hint="A long passphrase is best. Silo refuses passwords known from breaches." />
+        <input type="email" name="email" autoComplete="username" value={info.email} readOnly hidden />
+        <TextField label="Password" type="password" autoComplete={existing ? 'current-password' : 'new-password'} aria-required value={password}
+          onChange={(e) => setPassword(e.target.value)} autoFocus
+          hint={existing ? 'The password you sign in to Silo with.' : 'A long passphrase is best. Silo refuses passwords known from breaches.'} />
+        {existing ? (
+          <div className={styles.links}>
+            <Link href={hrefWith('/reset-password/', { email: info.email }) as never}>Forgot your password?</Link>
+            <span className={own.note}>Reset it, then open this link again: it works until it expires.</span>
+          </div>
+        ) : null}
         <CardActions>
           <Button type="submit" variant="primary" pending={busy} disabled={password === ''}>Create organisation</Button>
         </CardActions>

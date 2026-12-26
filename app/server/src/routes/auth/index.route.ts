@@ -7,7 +7,7 @@ import { domainController } from '../../controllers/auth/domain.controller.ts';
 import { addDomain, listDomains, removeDomain, verifyDomain } from '../../contracts/auth/domain.contract.ts';
 import { systemTxtResolver, type TxtResolver } from '../../infra/dns.infra.ts';
 import { signupController } from '../../controllers/auth/signup.controller.ts';
-import { completeSignup, startSignup } from '../../contracts/auth/signup.contract.ts';
+import { completeSignup, readSignup, startSignup } from '../../contracts/auth/signup.contract.ts';
 import * as oc from '../../contracts/auth/organisationClaim.contract.ts';
 import { createOrganisationClaims } from '../../services/auth/organisationClaims.service.ts';
 import { sendSignupEmail } from '../../contracts/notify/authEmail.contract.ts';
@@ -179,7 +179,7 @@ export function createAuthService(options: AuthOptions = {}): ServiceDefinition 
           route(readIdentityProviderConfig, federation.readIdentityProviderConfig),
           route(configureIdentityProvider, federation.configureIdentityProvider),
           route(readSignInRules, federation.readSignInRules), route(setSignInRules, federation.setSignInRules),
-          route(startSignup, signups.startSignup), route(completeSignup, signups.completeSignup),
+          route(startSignup, signups.startSignup), route(completeSignup, signups.completeSignup), route(readSignup, signups.readSignup),
           route(oc.createContractOrganisation, { handle: ({ body }, ctx) => claims.createOrganisation(ctx, body) }),
           route(oc.issueOrganisationClaim, { handle: (_input, ctx) => claims.issue(ctx) }),
           route(oc.readOrganisationClaim, { handle: ({ body }) => claims.read(body.token) }),

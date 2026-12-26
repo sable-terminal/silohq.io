@@ -781,6 +781,7 @@ export const ROUTES = {
   readSharedAskThread: { method: 'GET', path: '/api/v1/ask/shared-threads/:threadId', keyed: false, session: 'complete', access: 'own', writes: false },
   readSharingPolicy: { method: 'GET', path: '/api/v1/workspace/sharing-policy', keyed: false, session: 'complete', access: 'own', writes: false },
   readSignInRules: { method: 'GET', path: '/api/v1/sign-in-rules', keyed: false, session: 'complete', access: { permission: 'org.sso.manage' }, writes: false },
+  readSignup: { method: 'POST', path: '/api/v1/signups/read', keyed: false, session: 'none', access: 'open', writes: false },
   readSiloFileWith: { method: 'POST', path: '/api/v1/import-siloes/:siloId/files/:fileId/readings', keyed: false, session: 'complete', access: { permission: 'silo.import' }, writes: true },
   readSimulationBranch: { method: 'GET', path: '/api/v1/simulation/branches/:branchId', keyed: false, session: 'complete', access: 'own', writes: false },
   readSimulationRun: { method: 'GET', path: '/api/v1/simulation/runs/:runId', keyed: false, session: 'complete', access: 'own', writes: false },
@@ -1898,6 +1899,7 @@ export interface Routes {
   readSharedAskThread: typeof m4.readSharedAskThread;
   readSharingPolicy: typeof m42.readSharingPolicy;
   readSignInRules: typeof m34.readSignInRules;
+  readSignup: typeof m31.readSignup;
   readSiloFileWith: typeof m32.readSiloFileWith;
   readSimulationBranch: typeof m33.readSimulationBranch;
   readSimulationRun: typeof m33.readSimulationRun;

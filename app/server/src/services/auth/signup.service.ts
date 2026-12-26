@@ -90,6 +90,17 @@ export async function startSignup(deps: AuthDeps, input: {
   return { expiresAt };
 }
 
+/** ENG-761: what the link is for, to the one holding it; refused as invalid where it is not a live sign-up's. */
+export async function readSignup(deps: AuthDeps, token: string): Promise<{ email: string; organisationName: string; account: 'new' | 'existing' | 'sso_only' }> {
+  available(deps);
+  const control = deps.databases.pool('control');
+  const signup = await inTransaction(control, {}, (db) => signupRepo.findLiveByTokenHash(db, hashToken(token)), { readOnly: true });
+  if (signup === undefined) throw new AppError('unauthenticated', 'this sign-up link is not valid; sign up again', { code: 'signup.invalid' });
+  const existing = await inTransaction(control, {}, (db) => userRepo.findForLogin(db, signup.email), { readOnly: true });
+  const account = existing === undefined ? 'new' as const : existing.passwordHash === null || existing.ssoOnly ? 'sso_only' as const : 'existing' as const;
+  return { email: signup.email, organisationName: signup.organisationName, account };
+}
+
 export async function completeSignup(deps: AuthDeps, input: {
   token: string; password: string; client?: Client;
 }, correlationId: string): Promise<SessionView & { sessionToken: string; checkoutUrl: string | null }> {

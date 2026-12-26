@@ -3,7 +3,7 @@
 // from the same page, also before there is anyone to be (decision 2026-11-27).
 
 import { submitEnterpriseEnquiry as enquire } from '../admin-portal/enterpriseEnquiry.contract.ts';
-import { checkSignup, SIGNUP_FIELDS, startSignup as start, completeSignup as complete } from '../auth/signup.contract.ts';
+import { checkSignup, SIGNUP_FIELDS, startSignup as start, completeSignup as complete, readSignup as read } from '../auth/signup.contract.ts';
 import { completeOrganisationClaim as claimComplete, readOrganisationClaim as claimRead } from '../auth/organisationClaim.contract.ts';
 import { sessionView } from '../auth/session.contract.ts';
 import { definePublicRoute } from './publicRoute.contract.ts';
@@ -29,6 +29,16 @@ export const completeSignup = definePublicRoute({
   call: (input, ctx) => ({ body: { ...input.body, client: clientOf(ctx.client) } }),
   reply: ({ checkoutUrl, ...output }) => ({ ...viewOf(output), checkoutUrl }),
   establishes: (output) => ({ token: output.sessionToken, absoluteExpiresAt: output.absoluteExpiresAt }),
+});
+
+/** ENG-761: what a sign-up link is for, to its holder: whether the address's existing password completes it. */
+export const readSignup = definePublicRoute({
+  name: 'readSignup', method: 'POST', path: '/signups/read', session: 'none',
+  body: read.body,
+  response: read.response,
+  forwards: read,
+  call: (input) => ({ body: input.body }),
+  reply: (output) => output,
 });
 
 export const submitEnterpriseEnquiry = definePublicRoute({
@@ -63,4 +73,4 @@ export const completeOrganisationClaim = definePublicRoute({
   establishes: (output) => ({ token: output.sessionToken, absoluteExpiresAt: output.absoluteExpiresAt }),
 });
 
-export const SIGNUP_ROUTES = [startSignup, completeSignup, submitEnterpriseEnquiry, readOrganisationClaim, completeOrganisationClaim] as const;
+export const SIGNUP_ROUTES = [startSignup, completeSignup, readSignup, submitEnterpriseEnquiry, readOrganisationClaim, completeOrganisationClaim] as const;
