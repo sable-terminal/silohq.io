@@ -12,11 +12,10 @@ import { ConfirmDialog, Dialog } from '../../components/dialog.component.tsx';
 import { FormActions, TextArea, TextField } from '../../components/field.component.tsx';
 import { CopyButton } from '../../components/copy.component.tsx';
 import { Panel } from '../../components/page.component.tsx';
-import { useQuery } from '../../data/query.data.ts';
 import { isActive, useJobFor } from '../../shell/jobs.shell.tsx';
 import { ErrorMessage } from '../../components/states.component.tsx';
 import { useToast } from '../../components/toast.component.tsx';
-import { useMutation } from '../../data/query.data.ts';
+import { useData, useMutation, useQuery } from '../../data/query.data.ts';
 import type { Connection } from './words.view.ts';
 import styles from './connect.view.module.css';
 
@@ -68,8 +67,13 @@ export function ChooseSignIn({ connection, setup, onChosen }: { connection: Conn
   const [changing, setChanging] = useState(false);
   const [confirm, setConfirm] = useState<Way | undefined>(undefined);
   const ways = setup.authOptions ?? [];
+  const { api } = useData();
   const pick = async (way: Way) => {
-    const r = await choose.run({ params: { connectionId: connection.id }, body: { authOption: way.name, version: connection.version } });
+    // ENG-751: Silo may have moved the connection on since the page read it (testing and connecting it in the background):
+    // the way the person confirmed is sent against the connection as it is now, not refused for Silo's own steps.
+    const now = connection.status === 'draft' || connection.status === 'probing' || connection.status === 'verified'
+      ? await api.call('getConnection', { params: { connectionId: connection.id } }).then((c) => c.version, () => connection.version) : connection.version;
+    const r = await choose.run({ params: { connectionId: connection.id }, body: { authOption: way.name, version: now } });
     if (r.ok) {
       say(`${connection.name} signs in this way now: ${way.label}`);
       setChanging(false);

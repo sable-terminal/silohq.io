@@ -30,6 +30,44 @@ const ALL_CLASSES = ['read', 'pagination', 'filter_pushdown', 'error'] as const;
 /** Whether a connection's steps are still being set up: until it is active. */
 export const settingUp = (connection: Connection): boolean => connection.status === 'draft' || connection.status === 'probing' || connection.status === 'verified';
 
+/**
+ * ENG-751: while tests asked to connect it are running, or have passed and Silo is confirming and activating it, its
+ * latest run and the connection are read again every few seconds, on whichever of its tabs the person is: Silo changes
+ * the connection in the background, and a page holding the old one would send its old version with the next change.
+ */
+export function useFollowConnecting(connection: Connection | undefined, refetchConnection: () => void): void {
+  const runs = useQuery('listConformanceRuns', connection !== undefined && settingUp(connection) ? { params: { connectionId: connection.id }, query: { limit: 1 } } : null);
+  const latest = runs.data?.runs[0];
+  const asked = latest !== undefined && latest.thenConnect && connection !== undefined && settingUp(connection);
+  useRefreshWhile(asked && latest.status === 'running', runs.refetch, 3000);
+  useRefreshWhile(asked && (latest.status === 'running' || (latest.status === 'completed' && latest.gate.verified)), refetchConnection, 3000);
+}
+
+/** Whether every setting its connector needs is in, so its tests can be run. */
+export const settingsIn = (connection: Connection, setup: Setup): boolean =>
+  setup.params.every((p) => !p.required || (connection.parameters[p.name] ?? '').trim() !== '');
+
+/**
+ * ENG-751: from credentials to live in one action, wherever it is asked for (the steps, the credentials just saved, a
+ * sign-in just made): a draft is moved to testing, the tests run, and once they pass Silo confirms and activates it as
+ * the person (where they may), then models it and links it to the other systems.
+ */
+export function useTestAndConnect(connection: Connection) {
+  const say = useToast();
+  const change = useMutation('changeConnectionStatus', { invalidates: ['getConnection', 'listConnections'] });
+  const start = useMutation('startConformanceRun', { invalidates: ['listConformanceRuns'] });
+  const run = async (): Promise<boolean> => {
+    if (connection.status === 'draft') {
+      const moved = await change.run({ params: { connectionId: connection.id }, body: { move: 'probe', version: connection.version } });
+      if (!moved.ok) return false;
+    }
+    const r = await start.run({ body: { connectionId: connection.id, classes: [...ALL_CLASSES], trigger: 'manual', thenConnect: true } });
+    if (r.ok) say(`Testing ${connection.name}: once the tests pass, Silo connects it and starts working out what it holds`);
+    return r.ok;
+  };
+  return { run, pending: change.pending || start.pending, blocked: start.blocked, error: change.error ?? start.error };
+}
+
 export function SetupSteps({ connection, setup }: { connection: Connection; setup: Setup | undefined }) {
   const say = useToast();
   const [, set] = useParams();
@@ -37,6 +75,9 @@ export function SetupSteps({ connection, setup }: { connection: Connection; setu
   const runs = useQuery('listConformanceRuns', { params: { connectionId: connection.id }, query: { limit: 1 } });
   const latest = runs.data?.runs[0];
   useRefreshWhile(latest?.status === 'running', runs.refetch);
+  // ENG-751: tests asked to connect it, passed: Silo confirms and activates it now; the page follows until it is live.
+  // The connection page (every tab) keeps the connection fresh meanwhile (useFollowConnecting).
+  const connecting = latest !== undefined && latest.thenConnect && latest.status === 'completed' && latest.gate.verified && settingUp(connection);
   const draftConnector = setup !== undefined && /-draft\.\d+$/.test(setup.version);
   const build = useQuery('getBuild', draftConnector ? { params: { connectionId: connection.id } } : null);
   const change = useMutation('changeConnectionStatus', { invalidates: ['getConnection', 'listConnections'] });
@@ -51,16 +92,25 @@ export function SetupSteps({ connection, setup }: { connection: Connection; setu
     const r = await change.run({ params: { connectionId: connection.id }, body: { move, version: connection.version } });
     if (r.ok) say(move === 'confirm' ? `${connection.name} confirmed` : `${connection.name} is active: people can query it`);
   };
-  const runTests = async () => {
+  /**
+   * ENG-751: one action from here to live. The tests run; once they pass, Silo confirms and activates it as the person who
+   * asked (where they may), then models it and links it to the other systems. A run on its own says how it went.
+   */
+  const runTests = async (thenConnect: boolean) => {
     // A draft is moved to testing first: the tests refuse a draft.
     if (connection.status === 'draft') {
       const moved = await change.run({ params: { connectionId: connection.id }, body: { move: 'probe', version: connection.version } });
       if (!moved.ok) return;
     }
-    const r = await start.run({ body: { connectionId: connection.id, classes: [...ALL_CLASSES], trigger: 'manual' } });
+    const r = await start.run({ body: { connectionId: connection.id, classes: [...ALL_CLASSES], trigger: 'manual', ...(thenConnect ? { thenConnect: true } : {}) } });
     if (r.ok) {
-      say('Tests started: results appear as each one finishes');
-      toTab('tests', r.data.id);
+      if (thenConnect) {
+        say(`Testing ${connection.name}: once the tests pass, Silo connects it and starts working out what it holds`);
+        void runs.refetch();
+      } else {
+        say('Tests started: results appear as each one finishes');
+        toTab('tests', r.data.id);
+      }
     }
   };
 
@@ -144,7 +194,7 @@ export function SetupSteps({ connection, setup }: { connection: Connection; setu
   } else if (latest?.status === 'running') {
     mark({
       id: 'tests', title: 'Tests', state: 'running',
-      detail: `Running: ${latest.passedCount + latest.failedCount} done so far. Each object is read a little, then whole: up to a minute an object.`,
+      detail: `Running: ${latest.passedCount + latest.failedCount} done so far. Each object is read a little, then whole: up to a minute an object.${latest.thenConnect ? ' Once they pass, Silo connects it.' : ''}`,
       action: <Button onClick={() => toTab('tests', latest.id)}>Watch them</Button>,
     });
   } else if (passed) {
@@ -156,19 +206,23 @@ export function SetupSteps({ connection, setup }: { connection: Connection; setu
         : `The last run did not pass: ${latest.gate.failedClasses.map((c) => TEST_CLASS[c].toLowerCase()).join(', ')}. Its page says what to do.`,
       action: <>
         <Button onClick={() => toTab('tests', latest.id)}>See what to do</Button>
-        <Button variant="primary" icon="play" pending={start.pending || change.pending} blocked={start.blocked} onClick={() => void runTests()}>Run again</Button>
+        <Button variant="primary" icon="play" pending={start.pending || change.pending} blocked={start.blocked} onClick={() => void runTests(true)}>Test and connect again</Button>
       </>,
     });
   } else {
     mark({
-      id: 'tests', title: 'Tests', state: ready ? 'todo' : 'waiting',
-      detail: 'Silo reads a little from each object, pages through it, and checks the system\'s errors are understood. Nothing in the system changes.',
-      action: ready ? <Button variant="primary" icon="play" pending={start.pending || change.pending} blocked={start.blocked} onClick={() => void runTests()}>Run its tests</Button> : undefined,
+      id: 'tests', title: 'Test and connect', state: ready ? 'todo' : 'waiting',
+      detail: 'Silo reads a little from each object, pages through it, and checks the system\'s errors are understood; once that passes, it confirms the connection, makes it live, models what it holds and finds how it links to your other systems. Nothing in the system changes.',
+      action: ready ? <>
+        <Button variant="primary" icon="play" pending={start.pending || change.pending} blocked={start.blocked} onClick={() => void runTests(true)}>Test and connect it</Button>
+        <Button variant="ghost" pending={start.pending || change.pending} blocked={start.blocked} onClick={() => void runTests(false)}>Only run the tests</Button>
+      </> : undefined,
     });
   }
 
   const confirmed = connection.status === 'verified';
-  mark(confirmed ? { id: 'confirm', title: 'Confirmed', state: 'done', detail: 'Someone who may verify connectors confirmed it.' } : {
+  mark(connecting ? { id: 'confirm', title: 'Confirming and making it live', state: 'running', detail: 'Its tests passed: Silo is confirming it and making it live, as you asked.' }
+    : confirmed ? { id: 'confirm', title: 'Confirmed', state: 'done', detail: 'Someone who may verify connectors confirmed it.' } : {
     id: 'confirm', title: building ? 'Object types confirmed' : 'Confirmed', state: passed && connection.status === 'probing' ? 'todo' : 'waiting',
     detail: building
       ? 'In the build: check what each object read, and confirm the object types Silo proposes for them. That confirms the connection.'
@@ -178,18 +232,19 @@ export function SetupSteps({ connection, setup }: { connection: Connection; setu
       : undefined,
   });
 
+  mark({
+    id: 'active', title: 'Active', state: connecting ? 'running' : confirmed ? 'todo' : 'waiting',
+    detail: 'Activating it lets people query it, and Ask answer from it.',
+    action: confirmed && !connecting ? <Button variant="primary" pending={change.pending} blocked={change.blocked} onClick={() => void moveTo('activate')}>Activate</Button> : undefined,
+  });
+
+  // ENG-751: what Silo does on its own once it is live, said before it happens, so nothing after this is a surprise.
   if (!building) {
     mark({
-      id: 'types', title: 'Object types', state: 'optional',
-      detail: <>Map what it reads to object types, so people can query them and Ask can answer questions about them. <Link href={`/ontology/derive/?connection=${connection.id}`}>Derive types from it</Link>.</>,
+      id: 'understood', title: 'Modelled and linked', state: 'waiting',
+      detail: 'Once it is live, Silo makes its object types and finds how its records link to your other systems, testing each link against the data. Its page follows how far it has got.',
     });
   }
-
-  mark({
-    id: 'active', title: 'Active', state: confirmed ? 'todo' : 'waiting',
-    detail: 'Activating it lets people query it, and Ask answer from it.',
-    action: confirmed ? <Button variant="primary" pending={change.pending} blocked={change.blocked} onClick={() => void moveTo('activate')}>Activate</Button> : undefined,
-  });
 
   const error = change.error ?? start.error;
   return (

@@ -15,7 +15,9 @@ import { createConnector, createManifestVersion } from '../../src/contracts/conn
 import { getManifest, type OntologyManifest } from '../../src/contracts/ontology/manifest.contract.ts';
 import { deriveAndApply } from '../../src/contracts/ontology/proposal.contract.ts';
 import { grantConnection } from '../../src/contracts/policy/governance.contract.ts';
-import { answerRelationshipQuestion, listRelationshipQuestions, listRelationships, standRoutes, type PatternView } from '../../src/contracts/ontology/relationshipMap.contract.ts';
+import { answerRelationshipQuestion, getRelationship, listRelationshipQuestions, listRelationships, listStandingAnswers, standRoutes, withdrawStandingAnswer, type PatternView } from '../../src/contracts/ontology/relationshipMap.contract.ts';
+import { listNotifications } from '../../src/contracts/notify/notification.contract.ts';
+import { createNotifyService } from '../../src/routes/notify/index.route.ts';
 import type { ServiceClient } from '../../src/infra/serviceClient.infra.ts';
 import { createConnectRuntimeService } from '../../src/routes/connect-runtime/index.route.ts';
 import { service as executorService } from '../../src/routes/executor/index.route.ts';
@@ -36,6 +38,9 @@ const ORDERS = Array.from({ length: 400 }, (_, i) => ({
 }));
 // Visitors' badges are numbered from one, like staff: a coincidence the values cannot tell from a link.
 const VISITORS = Array.from({ length: 200 }, (_, i) => ({ visit_no: `V-${pad(i + 1, 5)}`, badge_no: person((i % 80) + 1) }));
+// D-53: two systems connected later, each with an owner (a person) and one with a field no answer stands for.
+const TICKETS = Array.from({ length: 120 }, (_, i) => ({ ticket_no: `T-${pad(i + 1, 5)}`, owner: person(((i * 5) % 300) + 1), handled_by: person(((i * 17) % 300) + 1) }));
+const ASSETS = Array.from({ length: 90 }, (_, i) => ({ asset_tag: `A-${pad(i + 1, 5)}`, owner: person(((i * 11) % 300) + 1) }));
 const TIMESHEETS = Array.from({ length: 300 }, (_, i) => ({ SHEET_NO: `TS-${pad(i + 1, 5)}`, PRJ_CD: PROJECTS[(i * 11) % 60]!.project_code, HRS: 7 }));
 
 let api: Server;
@@ -82,6 +87,7 @@ before(async () => {
     if (req.headers.authorization !== 'Bearer tok_valid') { res.statusCode = 401; res.end('{}'); return; }
     const rows = ({
       '/people/employees': PEOPLE, '/projects/projects': PROJECTS, '/buying/orders': ORDERS, '/front/visitors': VISITORS, '/legacy/TIMESHEETS': TIMESHEETS,
+      '/service/tickets': TICKETS, '/estates/assets': ASSETS,
     } as Record<string, unknown>)[req.url!.split('?')[0]!];
     if (rows === undefined) { res.statusCode = 404; res.end('{}'); return; }
     res.end(JSON.stringify(rows));
@@ -90,6 +96,10 @@ before(async () => {
   cell = await createConnectCell();
   await cell.start(createConnectRuntimeService(), 'connect-runtime', 'test_app');
   await cell.start(pushdownService, 'pushdown-compiler', 'test_app');
+  // Notify first: a service learns the addresses of those started before it, and the ontology tells a standing answer's maker.
+  await cell.start(createNotifyService({ mailer: { async send() {}, close() {} } }), 'notify', 'test_app', {
+    SMTP_HOST: '127.0.0.1', SMTP_TLS: 'none', NOTIFY_LINK_BASE_URL: 'https://app.example',
+  });
   await cell.start(createOntologyService({ relationshipTests: false }), 'ontology', 'test_app');
   await cell.start(resolutionService, 'resolution', 'test_app');
   await cell.start(plannerService, 'planner', 'test_app');
@@ -148,19 +158,19 @@ describe('more proven without a person (stage 12)', () => {
     const yes = await gateway.call(answerRelationshipQuestion, { body: {
       target: q!.target, name: 'raised_by', answer: 'yes', patternIds: [...raised.links.map((l) => l.patternId), badge.links[0]!.patternId], meaning: 'who raised it',
     } }, cell.as(root));
-    assert.deepEqual(yes, { decided: 1, skipped: 1 });
+    assert.deepEqual(yes, { decided: 1, skipped: 1, standingAnswerId: null });
     const confirmed = await patternOf('raised_by');
     assert.deepEqual([confirmed.state, confirmed.meaning.authority, confirmed.meaning.established, confirmed.meaning.words], ['confirmed', 'person', true, 'who raised it']);
     assert.equal((await patternOf('badge_no')).state, 'validated', 'the badges were not decided by an answer about raised_by');
     // No: the badges are rejected, and used by nothing.
     assert.deepEqual(await gateway.call(answerRelationshipQuestion, { body: {
       target: q!.target, name: 'badge_no', answer: 'no', patternIds: badge.links.map((l) => l.patternId),
-    } }, cell.as(root)), { decided: 1, skipped: 0 });
+    } }, cell.as(root)), { decided: 1, skipped: 0, standingAnswerId: null });
     assert.equal((await patternOf('badge_no')).state, 'rejected');
     // Answered twice, the second finds nothing still asked.
     assert.deepEqual(await gateway.call(answerRelationshipQuestion, { body: {
       target: q!.target, name: 'raised_by', answer: 'no', patternIds: raised.links.map((l) => l.patternId),
-    } }, cell.as(root)), { decided: 0, skipped: 1 });
+    } }, cell.as(root)), { decided: 0, skipped: 1, standingAnswerId: null });
     assert.equal((await patternOf('raised_by')).state, 'confirmed');
     // What is left to ask.
     assert.deepEqual((await questions())[0]!.names.map((n) => n.name).sort(), ['approved_by', 'owner']);
@@ -181,5 +191,44 @@ describe('more proven without a person (stage 12)', () => {
     await assert.rejects(gateway.call(answerRelationshipQuestion, { body: { target: q!.target, name: 'owner', answer: 'yes', patternIds: owner.links.map((l) => l.patternId) } }, cell.as(member)),
       { category: 'forbidden' });
     assert.equal((await patternOf('owner')).state, 'validated');
+  });
+
+  test('D-53: an answer let stand decides fields of that name in a system connected later, in its maker\'s name; withdrawn, the next is asked', async () => {
+    const [q] = await questions();
+    const owner = q!.names.find((n) => n.name === 'owner')!;
+    // Chosen by the person: the answer stands for later systems too. Never by default (the answers above made none).
+    const made = await gateway.call(answerRelationshipQuestion, { body: {
+      target: q!.target, name: 'owner', answer: 'yes', patternIds: owner.links.map((l) => l.patternId), meaning: 'who owns it', standing: true,
+    } }, cell.as(root));
+    assert.equal(made.decided, 1);
+    assert.ok(made.standingAnswerId !== null);
+    const [listed] = (await gateway.call(listStandingAnswers, {}, cell.as(root))).answers;
+    assert.deepEqual([listed!.name, listed!.answer, listed!.meaning, listed!.decidedBy, listed!.uses], ['owner', 'yes', 'who owns it', root.membershipId, 0]);
+    // A service desk connected later: its owner is proven against the people system and decided under the answer, in
+    // the maker's name; its handled_by, which no answer stands for, is asked.
+    systems['service'] = await connect('service', [{ name: 'tickets', identifier: ['ticket_no'], source: rest('/tickets'),
+      fields: [field('ticket_no'), field('owner'), field('handled_by')] }]);
+    await proveAll();
+    const ticketOwner = (await patterns()).find((p) => p.holder.connectionId === systems['service'] && p.holder.field === 'owner')!;
+    assert.deepEqual([ticketOwner.state, ticketOwner.meaning.established, ticketOwner.meaning.words], ['confirmed', true, 'who owns it']);
+    const { pattern } = await gateway.call(getRelationship, { params: { patternId: ticketOwner.id } }, cell.as(root));
+    assert.match(pattern.statement ?? '', new RegExp(`under a standing answer \\(${made.standingAnswerId}\\) for every field named owner holding employees\\.employee_id`));
+    assert.equal((await patterns()).find((p) => p.holder.connectionId === systems['service'] && p.holder.field === 'handled_by')!.state, 'validated');
+    assert.ok((await questions())[0]!.names.some((n) => n.name === 'handled_by'), 'handled_by is asked');
+    // Counted, and its maker told.
+    assert.equal((await gateway.call(listStandingAnswers, {}, cell.as(root))).answers[0]!.uses, 1);
+    const told = (await gateway.call(listNotifications, { query: { limit: 50 } }, cell.as(root))).notifications.filter((n) => n.kind === 'standing_answer_used');
+    assert.equal(told.length, 1);
+    // A member who may not confirm the model cannot withdraw another's answer; its maker can.
+    const member = await cell.member('viewer@acme.example', 'Member');
+    await assert.rejects(gateway.call(withdrawStandingAnswer, { params: { answerId: made.standingAnswerId! } }, cell.as(member)), { category: 'forbidden' });
+    await gateway.call(withdrawStandingAnswer, { params: { answerId: made.standingAnswerId! } }, cell.as(root));
+    assert.deepEqual((await gateway.call(listStandingAnswers, {}, cell.as(root))).answers, []);
+    // Withdrawn: the next system's owner is asked, and what the answer decided stays.
+    systems['estates'] = await connect('estates', [{ name: 'assets', identifier: ['asset_tag'], source: rest('/assets'), fields: [field('asset_tag'), field('owner')] }]);
+    await proveAll();
+    assert.equal((await patterns()).find((p) => p.holder.connectionId === systems['estates'] && p.holder.field === 'owner')!.state, 'validated');
+    assert.equal((await patterns()).find((p) => p.holder.connectionId === systems['buying'] && p.holder.field === 'owner')!.state, 'confirmed');
+    assert.equal((await patterns()).find((p) => p.id === ticketOwner.id)!.state, 'confirmed');
   });
 });

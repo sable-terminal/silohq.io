@@ -20,6 +20,7 @@ import { backgroundJobRepo } from '../../repos/platform/index.repo.ts';
 import { enqueueJob, type JobHandler } from '../jobs/jobs.service.ts';
 import { runStreamClass, type StreamClassInput, type StreamClassTiming } from './streamClass.service.ts';
 import { readObject } from '../../contracts/connect-runtime/read.contract.ts';
+import { changeConnectionStatus } from '../../contracts/connect-registry/connection.contract.ts';
 import {
   gateOf, SUITE_VERSION, type ConformanceRunView, type ConformanceTest, type RunnableClass,
 } from '../../contracts/conformance/conformance.contract.ts';
@@ -84,7 +85,7 @@ function viewOf(run: ConformanceRun): ConformanceRunView {
     id: run.id, connectionId: run.connectionId, manifestId: run.manifestId, suiteVersion: run.suiteVersion, trigger: run.trigger,
     route: run.route, classesRun: run.classesRun, status: run.completedAt === null ? 'running' : abandoned ? 'abandoned' : 'completed',
     passedCount: run.passedCount, failedCount: run.failedCount, notApplicableCount: tests.filter((t) => t.outcome === 'not_applicable').length,
-    startedAt: run.startedAt, completedAt: run.completedAt, tests, gate: gateOf(run),
+    startedAt: run.startedAt, completedAt: run.completedAt, thenConnect: run.thenConnect, tests, gate: gateOf(run),
   };
 }
 
@@ -166,6 +167,31 @@ export function createConformance(deps: ConformanceDeps) {
     });
   }
 
+  /**
+   * ENG-751: a person's run asked to connect what it tests, passed: the connection confirmed and activated as them, each
+   * move as they would make it (refused where they may not, and said in the log), and only while it still reads the
+   * version tested. On activation the registry starts its modelling (C.H.A.O.S follows). Never undoes the run's record.
+   */
+  async function connectIfAsked(ctx: Context, run: ConformanceRun, tests: ConformanceTest[]): Promise<void> {
+    if (!run.thenConnect || !gateOf({ ...run, results: tests, completedAt: 'x' }).verified) return;
+    try {
+      const connection = await loadConnection(ctx, run.connectionId);
+      if (connection.manifestId !== run.manifestId) return;
+      let { status, version } = connection;
+      for (const move of ['confirm', 'activate'] as const) {
+        if ((move === 'confirm' && status !== 'probing') || (move === 'activate' && status !== 'verified')) continue;
+        const moved = await deps.services.call(changeConnectionStatus, { params: { connectionId: connection.id }, body: { move, version } },
+          { request: ctx.request, correlationId: ctx.correlationId });
+        status = moved.status;
+        version = moved.version;
+      }
+    } catch (error) {
+      deps.logger.failure('a connection whose tests passed could not be connected as its tester asked', error, {
+        event: 'conformance.connect_failed', resourceType: 'connection', resourceId: run.connectionId,
+      });
+    }
+  }
+
   /** Runs the work after the reply and records it, or records the run abandoned. */
   function executeWith(ctx: Context, run: ConformanceRun, abort: AbortController,
     work: () => Promise<{ tests: ConformanceTest[]; testRecordRef?: string | null }>): void {
@@ -182,6 +208,7 @@ export function createConformance(deps: ConformanceDeps) {
       }
       try {
         await complete(ctx, run, tests, testRecordRef);
+        await connectIfAsked(ctx, run, tests);
       } catch (error) {
         deps.logger.failure('recording a conformance run failed; it will be closed as abandoned', error, {
           event: 'conformance.record_failed', resourceId: run.id,
@@ -220,11 +247,13 @@ export function createConformance(deps: ConformanceDeps) {
       tests = [ABANDONED];
     }
     await complete(ctx, run, tests, null);
+    await connectIfAsked(ctx, run, tests);
   }
 
   return {
     async start(ctx: Context, input: {
       connectionId: string; classes: RunnableClass[]; trigger: 'build' | 'weekly' | 'self_heal' | 'manual'; manifestId?: string | undefined;
+      thenConnect?: boolean | undefined;
     })
       : Promise<ConformanceRunView> {
       const asService = maintenanceActs(ctx) && (input.trigger === 'weekly' || input.trigger === 'self_heal');
@@ -259,6 +288,7 @@ export function createConformance(deps: ConformanceDeps) {
         const row = await conformanceRunRepo.insert(db, {
           id: uuidv7(), organisationId: connection.organisationId, connectionId: connection.id, manifestId: manifestRow.id,
           suiteVersion: SUITE_VERSION, trigger: input.trigger, route: connector.sourceRoute, classesRun: input.classes, results: [],
+          thenConnect: input.thenConnect === true && input.trigger === 'manual' && membershipId !== undefined,
         });
         await recordConnectEvent(db, {
           organisationId: connection.organisationId, correlationId: ctx.correlationId, membershipId, service: 'conformance',

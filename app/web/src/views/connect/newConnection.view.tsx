@@ -105,7 +105,7 @@ function CreateForm({ connectorId, defaultName }: { connectorId: string; default
       },
     });
     if (r.ok) {
-      say(`${r.data.name} created: add its credentials, then test it`);
+      say(`${r.data.name} created: add its credentials, and Silo tests and connects it`);
       router.push(hrefWith('/connect/connections/', { connection: r.data.id, tab: 'setup' }) as never);
     }
   };

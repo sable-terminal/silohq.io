@@ -17,6 +17,7 @@
 // required classes (spec 17.1, 17.2).
 
 import { shareConnector } from '../../contracts/catalogue/catalogue.contract.ts';
+import { startDeriveAndApply } from '../../contracts/ontology/proposal.contract.ts';
 import { planGates, requireBuilder, requireConnectionRoom, requireListed, upgradeForConnections } from '../billing/planGates.service.ts';
 import { createOutboundWebhookSecret } from '../../contracts/credential/outboundWebhookSecret.contract.ts';
 import type { OutboundWebhookView } from '../../contracts/connect-registry/outboundWebhook.contract.ts';
@@ -890,6 +891,20 @@ export async function changeConnectionStatus(deps: RegistryDeps, ctx: Context, c
       await deps.services.call(shareConnector, { body: { connectorId: row.connectorId } }, { request: ctx.request, correlationId: ctx.correlationId });
     } catch (error) {
       deps.logger.failure('a live connector could not be offered to the catalogue', error, { event: 'connect.share_failed', organisationId, resourceId: row.connectorId });
+    }
+  }
+  // ENG-751: a connection a person activates is modelled at once, as them: its object types made in the background, and
+  // C.H.A.O.S finds and tests how it links to the other systems. Nothing waits on another click. Where they may not
+  // change the model, or someone is already making its types, it is left for the connection's page to say; never a reason
+  // the connection does not go live.
+  if (input.move === 'activate' && row !== connection && ctx.request.membershipId !== undefined) {
+    try {
+      await deps.services.call(startDeriveAndApply, { body: { connectionId } }, { request: ctx.request, correlationId: ctx.correlationId });
+    } catch (error) {
+      deps.logger.warn('a live connection was not modelled at once', {
+        event: 'connect.model_not_started', organisationId, resourceType: 'connection', resourceId: connectionId,
+        reason: error instanceof Error ? error.message.slice(0, 200) : 'refused',
+      });
     }
   }
   return connectionView(row);

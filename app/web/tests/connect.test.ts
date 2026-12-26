@@ -1,7 +1,7 @@
 // Connect in a real browser (spec 14, 15, 33.3; U8): an admin finds the organisation's own
 // connector in the catalogue, creates a connection owned by a scope they may create in, gives
 // it its token on the connection's Settings and credentials tab (never shown back, only its
-// last four) and sends it for testing from its Overview. The list shows
+// last four), and saving it sends it for testing and connecting (ENG-751). The list shows
 // it; a Silo Agent pool is created and an enrolment token shown once; an Action webhook is added
 // and its signing secret shown once. No script or style is blocked anywhere.
 
@@ -101,24 +101,21 @@ describe('Connect in a browser (spec 33.3)', { skip }, () => {
     const token = page.getByLabel('API token');
     assert.equal(await token.getAttribute('type'), 'password');
     await token.fill('tok_browser_5678');
-    await page.getByRole('button', { name: 'Save credentials' }).click();
-    await page.getByText('Sealed; ends 5678').waitFor();
-    assert.equal(await token.inputValue(), '', 'the field is emptied once sealed');
     await shot(page, 'connect-connection');
-
-    // Its setting up, step by step: what is done, and the next step's one action.
-    await page.getByRole('tab', { name: 'Overview' }).click();
+    // ENG-751: while it is being set up, saving its credentials carries on to testing it and, once the tests pass,
+    // connecting it: the Overview opens on its steps, the tests running.
+    await page.getByRole('button', { name: 'Save and connect' }).click();
+    await page.waitForURL(/tab=overview/);
     const steps = page.getByRole('list', { name: 'Setting up Sales CRM' });
     await steps.getByText('1 credential sealed.').waitFor();
-    assert.equal(await steps.locator('[aria-current="step"]').getByText('Tests', { exact: true }).count(), 1, 'the tests are the next step');
+    await steps.getByText(/Running: \d+ done so far.*Once they pass, Silo connects it\.|Its tests passed|The last run did not pass/).waitFor();
     await shot(page, 'connect-setup-steps');
-    await steps.getByRole('button', { name: 'Run its tests' }).click();
-    // The run opens as it starts, its results appearing as each test finishes.
-    const run = page.getByRole('dialog', { name: 'Test run' });
-    await run.getByRole('table', { name: 'Tests in this run' }).getByRole('row').filter({ hasText: 'A wrong sign-in is refused' }).waitFor();
-    await shot(page, 'connect-test-run');
-    assert.match(await page.locator('header').filter({ has: page.getByRole('heading', { level: 1 }) }).innerText(), /Being tested/);
-    await run.getByRole('button', { name: /close/i }).first().click();
+    // Sealed, never shown back.
+    await page.getByRole('tab', { name: 'Settings and credentials' }).click();
+    await page.getByText('Leave empty to keep what is sealed.').waitFor();
+    assert.equal(await page.getByLabel('API token').inputValue(), '', 'never shown back');
+    await page.getByRole('tab', { name: 'Overview' }).click();
+    assert.match(await page.locator('header').filter({ has: page.getByRole('heading', { level: 1 }) }).innerText(), /Being tested|Live|Confirmed/);
     assert.deepEqual(problems, []);
   });
 
@@ -126,7 +123,7 @@ describe('Connect in a browser (spec 33.3)', { skip }, () => {
     await page.getByRole('navigation', { name: 'Connections sections' }).getByRole('link', { name: 'Connections', exact: true }).click();
     const row = page.getByRole('table', { name: 'Connections' }).getByRole('row').filter({ hasText: 'Sales CRM' });
     await row.waitFor();
-    assert.match(await row.innerText(), /Being tested/);
+    assert.match(await row.innerText(), /Active/, 'tested, confirmed and made live by Silo as the admin asked (ENG-751)');
     assert.match(await row.innerText(), /Read only/);
     assert.deepEqual(problems, []);
   });
@@ -213,8 +210,10 @@ describe('Connect in a browser (spec 33.3)', { skip }, () => {
     await page.getByRole('list', { name: 'Steps' }).getByText('1. Make a token').waitFor();
     assert.equal(await page.getByLabel('Access token', { exact: true }).getAttribute('type'), 'password');
     await page.getByLabel('Access token', { exact: true }).fill('tok_browser_5678');
-    await page.getByRole('button', { name: 'Save credentials' }).click();
-    await page.getByText('Sealed; ends 5678').waitFor();
+    // ENG-751: saved while it is set up, it goes on to testing and connecting it, on its Overview.
+    await page.getByRole('button', { name: 'Save and connect' }).click();
+    await page.waitForURL(/tab=overview/);
+    await page.getByRole('tab', { name: 'Settings and credentials' }).click();
 
     await page.getByRole('button', { name: 'Choose another way' }).click();
     await page.getByRole('list', { name: 'Ways to sign in to Example' }).getByRole('listitem').filter({ hasText: 'Use an API key' }).getByRole('button', { name: 'Use this way' }).click();
@@ -226,8 +225,9 @@ describe('Connect in a browser (spec 33.3)', { skip }, () => {
     assert.equal(await page.getByLabel('API key', { exact: true }).getAttribute('type'), 'password');
     assert.equal(await page.getByLabel('Access token', { exact: true }).count(), 0, 'the other way\'s field is gone');
     assert.equal(await page.getByText(/Sealed; ends/).count(), 0, 'what was given for it was removed');
+    // Its About says the way it signs in now (set up or, once Silo has tested and connected it, live).
     await page.getByRole('tab', { name: 'Overview' }).click();
-    await page.getByRole('list', { name: 'Setting up Two-way CRM' }).getByText('Use an API key. An administrator makes a key for the whole account.').waitFor();
+    await page.getByText(/^Use an API key \(/).waitFor();
     assert.deepEqual(problems, []);
   });
 

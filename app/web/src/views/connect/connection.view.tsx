@@ -36,10 +36,11 @@ import { Stream } from './stream.view.tsx';
 import { Tests } from './tests.view.tsx';
 import { NEXT, STATUS, type Connection, type Move } from './words.view.ts';
 import { BeforeYouConnect } from './beforeConnect.view.tsx';
-import { settingUp, SetupSteps } from './setupSteps.view.tsx';
+import { settingsIn, settingUp, SetupSteps, useFollowConnecting, useTestAndConnect } from './setupSteps.view.tsx';
+import { useParams } from '../../hooks/params.hook.ts';
 import { SetupQuestions } from './setupQuestions.view.tsx';
 import { Understanding } from './understanding.view.tsx';
-import { useMakeTypes } from './makeTypes.view.ts';
+import { ConnectionProgress } from './progress.view.tsx';
 import { SettingsForm } from './settings.view.tsx';
 import { chosenWay, ChooseSignIn, needsWay, ScopesLeftOut, SetItUp, SignInRefused, wayOf } from './signInWays.view.tsx';
 import { hrefWith } from '../../utils/href.util.ts';
@@ -220,34 +221,17 @@ function useTypesOf(connectionId: string, objects: readonly string[]) {
   return { known: ontology.data !== undefined, typed, untyped: objects.filter((o) => !typed.has(o)) };
 }
 
-/** A live connection: what it is for now, and the next useful thing, never a dangerous button. */
+/**
+ * A live connection: how far Silo has got with it on its own (ENG-751: modelled and linked by C.H.A.O.S with no step of
+ * the person's), then what Silo cannot tell on its own (D409) and what it understands (D411).
+ */
 function Live({ connection, setup }: { connection: Connection; setup: Setup | undefined }) {
   const { known, typed, untyped } = useTypesOf(connection.id, (setup?.objects ?? []).map((o) => o.name));
   const types = [...new Map([...typed.values()].map((t) => [t.id, t])).values()];
   const done = known && setup !== undefined && untyped.length === 0 && types.length > 0;
-  // D379: its objects made types in one click, or a draft waits for someone and says so; in the background (ENG-657).
-  const make = useMakeTypes(connection.id, connection.name);
   return (
     <>
-    <Panel>
-      <div className={styles.next}>
-        <div>
-          <h2 className={styles.subheading}>Live</h2>
-          <p className={styles.muted}>
-            {done
-              ? <>People can find, query and ask about {connection.name}&apos;s {types.map((t, i) => <span key={t.id}>{i > 0 ? (i === types.length - 1 ? ' and ' : ', ') : ''}<Link href={typeHref(t.id) as never}>{t.name}</Link></span>)} now.</>
-              : <>People can query {connection.name} now. To let them find its records by name and ask questions about them, turn what it reads into object types.</>}
-          </p>
-        </div>
-        <span className={styles.row}>
-          <LinkButton href="/ask/" {...(done ? { variant: 'primary' as const } : {})}>Ask about it</LinkButton>
-          {done ? null : <Button variant="primary" pending={make.pending} blocked={make.blocked} onClick={() => void make.run()}>Make its object types</Button>}
-        </span>
-      </div>
-      {make.waiting !== undefined
-        ? <p className={styles.muted}>Waiting for review: <Link href={hrefWith('/ontology/proposals/', { proposal: make.waiting })}>open the draft</Link>.</p> : null}
-      {make.error !== undefined ? <ErrorMessage error={make.error} /> : null}
-    </Panel>
+    <ConnectionProgress connection={connection} types={types} typed={known && types.length > 0} untyped={setup === undefined ? 0 : untyped.length} />
     {/* D409: with its types made, what Silo cannot tell about it on its own, asked one question at a time. */}
     {done ? <SetupQuestions connectionId={connection.id} name={connection.name} /> : null}
     {/* D411: what Silo understands of it, column by column, and how it knows. */}
@@ -463,6 +447,13 @@ export function CredentialsForm({ connection, setup, onSaved }: { connection: Co
 function WayCredentials({ connection, setup, onSaved }: { connection: Connection; setup: Setup; onSaved?: (() => void) | undefined }) {
   const say = useToast();
   const save = useMutation('setConnectionSecrets');
+  // ENG-751: while it is being set up, credentials given (or a sign-in made) carry straight on to testing and connecting it.
+  const connect = useTestAndConnect(connection);
+  const [, setParams] = useParams();
+  const carryOn = onSaved === undefined && settingUp(connection) && settingsIn(connection, setup);
+  const testAndConnect = async () => {
+    if (await connect.run()) setParams({ tab: 'overview' });
+  };
   const oauth = useMutation('startOAuthFlow');
   const [values, setValues] = useState<Record<string, string>>({});
   const [sealed, setSealed] = useState<Output<'setConnectionSecrets'>['fields'] | undefined>(undefined);
@@ -492,6 +483,7 @@ function WayCredentials({ connection, setup, onSaved }: { connection: Connection
       setValues({});
       say('Credentials sealed. Silo never shows a secret again.');
       onSaved?.();
+      if (carryOn) await testAndConnect();
     }
   };
   const signIn = async () => {
@@ -513,7 +505,10 @@ function WayCredentials({ connection, setup, onSaved }: { connection: Connection
                 <h3 className={styles.subheading}>{own ? `You are signed in to ${connection.provider} with your own account` : `Signed in to ${connection.provider}`}</h3>
                 <p className={styles.muted}>Silo keeps the sign-in sealed and renews it itself: there is nothing to do. Sign in again only to use a different {connection.provider} account.</p>
               </div>
-              <Button icon="external" pending={oauth.pending} blocked={oauth.blocked} onClick={() => void signIn()}>Sign in again</Button>
+              <div className={styles.row}>
+                {carryOn ? <Button variant="primary" icon="play" pending={connect.pending} blocked={connect.blocked} onClick={() => void testAndConnect()}>Test and connect it</Button> : null}
+                <Button icon="external" pending={oauth.pending} blocked={oauth.blocked} onClick={() => void signIn()}>Sign in again</Button>
+              </div>
             </div>
           ) : (
             <div className={styles.next}>
@@ -529,6 +524,7 @@ function WayCredentials({ connection, setup, onSaved }: { connection: Connection
             </div>
           )}
           {oauth.error !== undefined ? <ErrorMessage error={oauth.error} /> : null}
+          {connect.error !== undefined ? <ErrorMessage error={connect.error} /> : null}
         </Panel>
       ) : null}
       {setup.auth.fields.length > 0 ? (
@@ -543,8 +539,9 @@ function WayCredentials({ connection, setup, onSaved }: { connection: Connection
             );
           })}
           {save.error !== undefined ? <ErrorMessage error={save.error} /> : null}
+          {connect.error !== undefined ? <ErrorMessage error={connect.error} /> : null}
           <FormActions>
-            <Button type="submit" pending={save.pending} blocked={save.blocked} disabled={Object.keys(given).length === 0}>Save credentials</Button>
+            <Button type="submit" {...(carryOn ? { variant: 'primary' as const } : {})} pending={save.pending || connect.pending} blocked={save.blocked} disabled={Object.keys(given).length === 0}>{carryOn ? 'Save and connect' : 'Save credentials'}</Button>
           </FormActions>
         </form>
       ) : null}
@@ -553,8 +550,12 @@ function WayCredentials({ connection, setup, onSaved }: { connection: Connection
 }
 
 export function ConnectionPage({ connectionId }: { connectionId: string }) {
-  const read = useQuery('getConnection', { params: { connectionId } });
+  // Read afresh whenever its page opens (ENG-751): Silo may have tested, confirmed or activated it in the background since,
+  // and a change sent with the version held before would be refused.
+  const read = useQuery('getConnection', { params: { connectionId } }, { staleMs: 0 });
   const connection = read.data;
+  // ENG-751: Silo testing and connecting it in the background: kept fresh on every tab.
+  useFollowConnecting(connection, read.refetch);
   const setup = useQuery('getConnectorSetup', connection === undefined ? null : { params: { connectorId: connection.connectorId }, query: { manifestId: connection.manifestId } }, { staleMs: 10 * 60_000 });
   const permits = usePermits();
   const waiting = useQuery('listHealProposals', { query: { connectionId, disposition: 'awaiting_review' } }, { staleMs: 60_000 });

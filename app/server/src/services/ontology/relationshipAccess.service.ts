@@ -144,7 +144,9 @@ export async function decideFor(deps: OntologyDeps, ctx: Context, wanted: {
       objectTypes: slice(lists.objectTypes, MAX_IDS), linkTypes: slice(lists.linkTypes, MAX_IDS),
     };
     if (Object.values(body).every((xs) => xs.length === 0)) break;
-    const answer = await deps.services.call(resolveAccess, { body }, { request: ctx.request, correlationId: ctx.correlationId });
+    // D-53: for a member not present (a standing answer's maker), decided with no session.
+    const as = ctx.absent === true && ctx.request.membershipId !== undefined ? { asMembershipId: ctx.request.membershipId } : {};
+    const answer = await deps.services.call(resolveAccess, { body: { ...body, ...as } }, { request: ctx.request, correlationId: ctx.correlationId });
     if (answer.decision !== 'allow') allowed = false;
     for (const c of answer.connections) connections.set(c.id, c.access !== 'none');
     for (const f of answer.fields) fields.set(key(f), f.effect);

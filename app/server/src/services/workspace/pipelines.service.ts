@@ -41,7 +41,7 @@ import type { PipelineSchedule } from '../../models/workspace/pipelineSchedule.m
 import { organisationRepo, servicePrincipalRepo } from '../../repos/iam/index.repo.ts';
 import { resourceMarkingRepo } from '../../repos/gov/index.repo.ts';
 import { pipelineRepo, pipelineRunRepo, pipelineScheduleRepo, pipelineTextReadRepo, pipelineUpdateRepo, pipelineVersionRepo } from '../../repos/workspace/index.repo.ts';
-import { cautionsOf, recordJoinLinks, refuseBrokenRestore, type JoinCaution } from './pipelineJoinLinks.service.ts';
+import { cautionsOf, recordJoinLinks, refuseBrokenRestore, releasedOnBroken, releasedRefusal, type JoinCaution } from './pipelineJoinLinks.service.ts';
 import { AppError, isAppError } from '../../utils/errors.util.ts';
 import { uuidv7 } from '../../utils/id.util.ts';
 import { compileCel } from '../expression-evaluator/cel.service.ts';
@@ -732,9 +732,33 @@ type Starter = Member | { organisationId: string; servicePrincipalId: string };
 /** A run, by a person (who sees a failure as an error) or by the schedule's principal (who records it and goes on). */
 async function execute(deps: WorkspaceDeps, ctx: Context, p: Pipeline, starter: Starter, idempotencyKey: string | undefined, rethrow: boolean, background = false) {
   const doc = documentOf(p);
+  if (p.archivedAt !== null) throw new AppError('conflict', 'an archived pipeline does not run', { code: 'workspace.pipeline_archived' });
+  // D-55: a version Silo released on a link that no longer holds is not run. A person is refused, saying which version to
+  // go back to; the schedule's run is recorded as refused, for its owner to see beside the notice they were sent.
+  const released = await releasedOnBroken(deps, ctx, p.organisationId, p.id, p.version);
+  if (released !== undefined) {
+    const failure = releasedRefusal(released);
+    if (rethrow) {
+      throw new AppError('conflict', failure, {
+        code: 'workspace.pipeline_released_link_broken', details: { version: released.version, previousVersion: released.previousVersion, step: released.step },
+      });
+    }
+    return inTransaction(deps.databases.pool('control'), ctx.request, async (db) => {
+      await ensureVersion(db, p);
+      const r = await pipelineRunRepo.insert(db, {
+        id: uuidv7(), organisationId: p.organisationId, pipelineId: p.id, status: 'failed', pipelineVersion: p.version, cautions: [] as never,
+        failure, finishedAt: new Date().toISOString(),
+        ...('membershipId' in starter ? { startedBy: starter.membershipId } : { startedByPrincipal: starter.servicePrincipalId }),
+      });
+      await recordEvent(db, starter, ctx.correlationId, {
+        event: 'pipeline_run_failed', resource: { type: 'pipeline', id: p.id },
+        detail: { run_id: r.id, rows: null, silo_file_id: null, failure: failure.slice(0, 200), released_link_broken: true, previous_version: released.previousVersion },
+      });
+      return runViewOf(r);
+    });
+  }
   if (doc.output === undefined) throw refuse('the pipeline has no output: choose an Import Silo source to write to', 'workspace.pipeline_no_output');
   const output = doc.output;
-  if (p.archivedAt !== null) throw new AppError('conflict', 'an archived pipeline does not run', { code: 'workspace.pipeline_archived' });
   // ENG-662: the joins of the version it runs whose link no longer holds, said on the run (a caution, never a failure).
   const cautions = await cautionsOf(deps, ctx, p.id, p.version);
   const started = await inTransaction(deps.databases.pool('control'), ctx.request, async (db) => {

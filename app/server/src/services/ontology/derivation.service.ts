@@ -382,6 +382,7 @@ function acrossDecisions(findings: readonly AcrossFinding[], source: SourceSchem
       // The evidence's detail is at most 300 characters (proposal.contract.ts): long system and field names are cut there.
       evidence: [{ source: 'overlap' as const, detail: (`${f.contained} of ${f.distinct} distinct ${held}${across ? ` in ${f.holder.system}` : ''} are `
         + `${f.target.object} ${key}${across ? ` in ${f.target.system}` : ''}${f.transform === undefined ? '' : ` once converted (${transformShape(f.transform)})`}${f.affinity ? ', and the field is named for it' : ''}. `
+        + (f.rows === undefined ? '' : `Over records, ${f.rows.contained} of ${f.rows.total} hold a key; the rest name no record (D-54). `)
         + (across ? 'Inferred from the values: no system declares a key into another.' : 'Inferred from the values: the system declares no key between them.')
         + (f.observedFingerprints === undefined ? '' : ' Found by the fingerprint index.')).slice(0, 300) }],
       status: 'undecided' as const, definition,
@@ -573,7 +574,8 @@ export async function startDerivation(deps: OntologyDeps, ctx: Context, connecti
         target: { connectionId: f.target.connectionId, object: f.target.object, field: f.target.field },
       },
       origin: 'value_overlap', state: f.confidence >= AUTO_CONFIDENT ? 'inferred' : 'discovered', confidence: f.confidence,
-      statement: (f.extra === undefined ? `${f.contained} of ${f.distinct} distinct ${f.holder.object}.${f.holder.field} values are ${f.target.object}.${f.target.field} keys`
+      statement: (f.rows !== undefined ? `${f.rows.contained} of ${f.rows.total} ${f.holder.object} records read hold ${f.target.object}.${f.target.field} keys in ${f.holder.field} (${f.contained} of ${f.distinct} distinct values; the rest name no record)`
+        : f.extra === undefined ? `${f.contained} of ${f.distinct} distinct ${f.holder.object}.${f.holder.field} values are ${f.target.object}.${f.target.field} keys`
         : `${f.contained} of ${f.distinct} distinct (${[f.holder.field, ...f.extra.map((e) => e.holderField)].join(', ')}) pairs in ${f.holder.object} are (${[f.target.field, ...f.extra.map((e) => e.targetField)].join(', ')}) keys of ${f.target.object}`)
         + (f.transform === undefined ? '' : `, once converted (${transformShape(f.transform)})`)
         + (f.asOf === undefined ? '' : `, one record each per period, at each record's ${f.asOf.holderTime}`)
@@ -791,8 +793,42 @@ export function pluralOf(name: string): string {
 /** For tests: a name's singular as a type is named from a system's object. */
 export const singularOf = singular;
 
-export async function deriveAndApply(deps: OntologyDeps, ctx: Context, connectionId: string, choices: readonly TypeChoice[] = []): Promise<AutoOutcome> {
+/**
+ * ENG-751: a connection's types are made by one derivation at a time. A connection is now modelled in the background the
+ * moment it goes live, and a caller may model it at once too (Connect several, a pipeline's table, a person's own
+ * source): in this process the two are serialised, and a caller waits for a background modelling of the same connection
+ * still queued or running anywhere (at most TYPES_WAIT_MS), then finds what it made rather than making it twice.
+ */
+const deriving = new Map<string, Promise<unknown>>();
+const TYPES_WAIT_MS = 120_000;
+
+async function oneAtATime<T>(key: string, work: () => Promise<T>): Promise<T> {
+  const before = deriving.get(key) ?? Promise.resolve();
+  const mine = before.catch(() => undefined).then(work);
+  const held = mine.catch(() => undefined);
+  deriving.set(key, held);
+  try {
+    return await mine;
+  } finally {
+    if (deriving.get(key) === held) deriving.delete(key);
+  }
+}
+
+export async function deriveAndApply(deps: OntologyDeps, ctx: Context, connectionId: string, choices: readonly TypeChoice[] = [],
+  options: { inTypesJob?: boolean } = {}): Promise<AutoOutcome> {
   await demand(deps, ctx, 'ontology.propose');
+  if (options.inTypesJob !== true) {
+    for (const until = Date.now() + TYPES_WAIT_MS; Date.now() < until;) {
+      const running = await inTransaction(deps.databases.pool('control'), ctx.request,
+        (db) => backgroundJobRepo.activeFor(db, [TYPES_JOB], 'connectionId', connectionId), { readOnly: true });
+      if (!running) break;
+      await new Promise((resolve) => setTimeout(resolve, 500));
+    }
+  }
+  return oneAtATime(`${ctx.request.organisationId}/${connectionId}`, () => deriveAndApplyNow(deps, ctx, connectionId, choices));
+}
+
+async function deriveAndApplyNow(deps: OntologyDeps, ctx: Context, connectionId: string, choices: readonly TypeChoice[]): Promise<AutoOutcome> {
   const chosen = new Map(choices.map((c) => [c.object, c]));
   const fresh = await inTransaction(deps.databases.pool('control'), ctx.request, async (db) => {
     const mapped = new Set(await contributingObjectRepo.sourceObjectsOf(db, connectionId));
@@ -895,7 +931,7 @@ export function typesJob(deps: OntologyDeps): JobHandler {
     async run(run) {
       const connectionId = String((run.job.subject as { connectionId?: string } | null)?.connectionId);
       const ctx: Context = { request: run.ctx.request, correlationId: run.ctx.correlationId, caller: 'ontology' };
-      const out = await deriveAndApply(deps, ctx, connectionId);
+      const out = await deriveAndApply(deps, ctx, connectionId, [], { inTypesJob: true });
       if (out.outcome === 'nothing_new') return { connectionId, outcome: out.outcome };
       if (out.outcome === 'applied') return { connectionId, outcome: out.outcome, proposalId: out.proposal.id, versionId: out.version.id, followUpProposalId: out.followUpProposalId };
       return { connectionId, outcome: out.outcome, proposalId: out.proposal.id, reason: out.reason };

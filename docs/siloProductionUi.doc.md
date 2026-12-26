@@ -398,3 +398,32 @@ Tested by the server tests and a browser test:
 - **`simulationBranches.test.ts`:** three responses to one scenario on the contacts, priced against four live metrics,
   and disruption read from an opening. Another member is refused.
 - **Browser, `tests/scenarios.test.ts`:** the comparison on the scenario page, and a response simulated from it.
+
+## From connecting a system to Silo understanding it, in one flow (25 Dec 2026, ENG-751)
+
+Tommy: "keep it as one consistent flow through setup to connecting a system automatically applying chaos with no
+additional setup needed for it". Before, a system went live after three separate clicks (run its tests, confirm it,
+activate it), then waited for a fourth ("Make its object types"), and Home listed "Model your organisation" as a step of
+its own; only then did C.H.A.O.S find and test its links.
+
+- **One action from credentials to live.** On a connection being set up, saving its credentials ("Save and connect"),
+  or a sign-in just made ("Test and connect it"), runs its tests with the choice to connect it
+  (`startConformanceRun` `thenConnect`). When they pass, conformance confirms and activates it as the person who asked,
+  each move as they would make it and refused where they may not (`conformance.connect_failed` in the log, and the
+  steps keep the button for someone who may). The steps say "Once they pass, Silo connects it" while they run, then
+  "Confirming and making it live". "Only run the tests" stays for a person who wants the tests alone.
+- **Modelled the moment it goes live.** However it is activated, the registry starts making its object types as the
+  person who activated it (`startDeriveAndApply`, now also callable by connect-registry). Where they may not change
+  the model, a draft goes to review as governance already requires, or the step says who makes them; it is never a
+  reason the connection does not go live.
+- **C.H.A.O.S with no setup of its own.** Making the types finds the links from the values and tests each against the
+  data in the background (as before); a standing answer (D-53) settles a question as it arises.
+- **One progress list on the live connection's page**, "From connected to understood": Connected; Modelled (its types,
+  each a link; "Modelling it" while the job runs; the draft waiting for review; or one button, "Model it now", only
+  where Silo could not start it); Linked to your other systems (found, proven against the data, being tested, waiting
+  on a question, too uncertain to test, set aside; it reads itself again while links are being tested); Ready to ask
+  about. The questions and "What Silo understands" follow it as before.
+- **Home:** "Connect a system" is done once a system is connected and modelled; there is no separate step to model the
+  organisation, and until it is modelled the step says Silo is doing it.
+- **Tested:** `app/web/tests/connectFlow.test.ts` connects a service desk in a browser with its token and "Save and
+  connect" alone, and sees it tested, live, modelled and its link to the people system proven; `connect.test.ts` updated.

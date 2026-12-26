@@ -20,7 +20,7 @@ import { deriveAndApply } from '../../src/contracts/ontology/proposal.contract.t
 import { decideRelationship, disputeRelationship, listRelationships, standRoutes, type RouteEnds } from '../../src/contracts/ontology/relationshipMap.contract.ts';
 import {
   checkPipelineUpdate, createPipeline, decidePipelineUpdate, getPipeline, listPipelineUpdates, listPipelineVersions, locatePipelineNotice, restorePipelineVersion,
-  previewPipeline, setPipelineUpdateLimits, type PipelineDocument,
+  previewPipeline, runPipeline, setPipelineUpdateLimits, type PipelineDocument,
 } from '../../src/contracts/workspace/pipeline.contract.ts';
 import type { ServiceClient } from '../../src/infra/serviceClient.infra.ts';
 import { createConnectRuntimeService } from '../../src/routes/connect-runtime/index.route.ts';
@@ -347,6 +347,19 @@ describe('a pipeline evolves with what Silo proves (CH-80 to 87)', () => {
     assert.equal(said.length, 1, JSON.stringify(said));
     assert.deepEqual([said[0]!.step, said[0]!.holder.field, said[0]!.target.field, said[0]!.why], [0, 'supplier_code', 'supplier_code', 'a person rejected the link']);
     assert.deepEqual(await cautionsOf(p7), []);
+    // D-55: the scheduled pipeline's version 2 was released by Silo on the link, so it is not run now; its owner is told
+    // which version to go back to. P1's version 2 was approved by its owner, so it keeps the caution and is not refused
+    // for the link (it has no output to write to, which is what stops it here).
+    const [{ pipeline_id: scheduled }] = (await sql<{ pipeline_id: string }>(
+      `select pipeline_id from workspace.pipeline_updates where status = 'released' and pattern_id = $1`, [supplierLink])) as [{ pipeline_id: string }];
+    await assert.rejects(gateway.call(runPipeline, { params: { pipelineId: scheduled } }, keyed(root)), (error: unknown) => {
+      const e = error as { code?: string; message?: string; details?: Record<string, unknown> };
+      assert.equal(e.code, 'workspace.pipeline_released_link_broken', JSON.stringify(e));
+      assert.deepEqual([e.details?.['version'], e.details?.['previousVersion']], [2, 1]);
+      assert.match(e.message ?? '', /Silo released version 2 to join orders\.supplier_code to suppliers\.supplier_code at step 0, and a person rejected the link, so it is not run: go back to version 1/);
+      return true;
+    });
+    await assert.rejects(gateway.call(runPipeline, { params: { pipelineId: p1 } }, keyed(root)), { code: 'workspace.pipeline_no_output' });
     // P1 is at version 2, joined on the link; version 1 joined on names. Back to 1 is allowed; back to 2 is not.
     const v1 = await gateway.call(restorePipelineVersion, { params: { pipelineId: p1, version: 1 }, body: { lockVersion: 2 } }, cell.as(root));
     assert.equal(v1.version, 3);

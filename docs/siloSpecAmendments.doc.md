@@ -1393,8 +1393,7 @@ C.H.A.O.S full specification and its Confluence engineering record); the design 
   least 99% discovered, at most 10 human confirmations, no wrong link used as fact. No paid cloud capacity yet; the 1
   million-entity run is local and isolated; the Silo-written connector test is costed first. Synthetic results are
   reported apart from production capability.
-  - **Invariant 9, clarification proposed** (ENG-648; Proposed until Tommy approves; the invariant is unchanged until
-    then): a standing decision, made explicitly by the person who owns what it governs and stating its bounds, is that
+  - **Invariant 9, clarified** (ENG-648; proposed 19 December, approved by Tommy on 25 December 2026, D-52): a standing decision, made explicitly by the person who owns what it governs and stating its bounds, is that
     person's decision. Silo may act under it without asking each time only on what stands as fact, with the owner's
     authority and nothing more, within the bounds and with checks passing, as a new audited and reversible version the
     owner is told of, while the decision has no default, is the current owner's, and can be withdrawn. Wording in
@@ -1404,8 +1403,12 @@ C.H.A.O.S full specification and its Confluence engineering record); the design 
     for a project code) are names that say its meaning, read deterministically. Links whose values hold but whose
     meaning only a person can give are asked about once for each name, a kind of record at a time, those a task needed
     first; one answer decides every field shown under that name.
-  - **Stage 13 (ENG-650): incomplete source data.** Proposed, awaiting Tommy: containment measured over rows as well as
-    distinct values, with D408's own numbers, the values naming no record raised as findings.
+  - **Stage 13 (ENG-650): incomplete source data.** Decided by Tommy on 25 December 2026 (D-54): containment measured
+    over rows as well as distinct values, with D408's own numbers, the values naming no record raised as findings.
+  - **A name's answer for systems connected later** (D-53, 25 December 2026): a person's answer about a field name is a
+    standing decision under invariant 9 for fields of that name connected later, listed where it can be withdrawn.
+  - **A pipeline version Silo released on a link that stops holding** (D-55, 25 December 2026) is not run; its owner is
+    told and offered the version before it. A version a person saved or approved keeps the caution.
   - **Stages 14 to 17** (ENG-651 to ENG-654): the isolated 1 million-entity run; a costed plan for the scale milestones;
     the cost of the Silo-written connector test; task accuracy and fault tolerance in two layers (structured plans, no
     model; then Ask, paid, after an estimate).
@@ -1421,3 +1424,25 @@ Tommy chose D-45 (a) on 25 December 2026, as `docs/siloDeveloperMode.doc.md` 2.1
   the person's own credentials and signed-in tools, as Account does. Its sections are Getting started, Credentials and
   tools, Usage, Webhooks, API explorer, Code examples and Docs. Webhooks is the same page as Connections › Webhooks,
   whose home stays in Connections.
+
+## Data Silo storage at a rate per TB (ENG-671; decided 20 December 2026, written 25 December 2026)
+
+Tommy decided on 20 December 2026 how storage in a Silo-managed Data Silo is priced (docs/siloDataSilo.doc.md, section
+2, item 1). Amends 74.1, 74.2 and 74.5 for that storage only. Whether storage paid for upfront also covers every other
+Silo store is D-59, still open.
+
+- **74.1.** Storage in a Silo-managed Data Silo is priced at one rate per TB-month, not at provider cost plus 10%. The
+  billable amount is the organisation's stored table data after compression, before Silo's own replicas and backups,
+  averaged over each day. Standard replicas and backups are inside the rate, and Silo measures their cost internally.
+  Compute is priced apart, within the Data Silo package. Everything else in 74.1 holds: other Silo stores, Managed
+  BigQuery included, stay at provider cost plus 10%, each its own line. A customer-hosted Data Silo and the
+  organisation's own warehouse carry no Silo storage fee.
+- **74.2.** The Data Silo package includes a storage allowance, agreed with the package. Storage past what was bought is
+  warned of at 80% and 100% and offered for the rest of the term, and Silo keeps writing; it never stops at the limit
+  (ENG-682).
+- **74.5.** A contract states its Data Silo package: the storage and compute agreed for its term, invoiced upfront with
+  the contract for one or more years. The meter is then a check against what was bought, not the bill.
+- **The figure** stays internal (a planning figure of £25 to £30 per TB-month) until a representative load has shown
+  that compressed table bytes are measured reliably and what a retained TB costs with backups and replication. Until
+  then, billing leaves Data Silo storage out (ENG-677).
+

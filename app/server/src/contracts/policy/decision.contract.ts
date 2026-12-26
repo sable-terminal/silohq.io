@@ -58,8 +58,8 @@ export const authorise = defineContract({
     purposeSessionIds: purposeSessionIds.optional(),
     /**
      * The decision for this member, who is not present: no session, their authority as it is now, clearances counting
-     * and purpose sessions not. Actions, for a webhook's owner before each delivery (DM6, D-37). Refused to every other
-     * caller.
+     * and purpose sessions not. Actions, for a webhook's owner before each delivery (DM6, D-37); ontology, for a standing
+     * answer's maker before Silo decides a link under it (D-53). Refused to every other caller.
      */
     asMembershipId: z.uuid().optional(),
   }).refine((b) => b.asMembershipId === undefined || b.purposeSessionIds === undefined, 'a member who is not present has no purpose session')

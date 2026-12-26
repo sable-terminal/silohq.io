@@ -533,6 +533,7 @@ export const ROUTES = {
   listOntologyRelationshipChains: { method: 'GET', path: '/api/v1/ontology/relationship-chains', keyed: false, session: 'complete', access: { permission: 'ontology.view' }, writes: false },
   listOntologyRelationshipQuestions: { method: 'GET', path: '/api/v1/ontology/relationship-questions', keyed: false, session: 'complete', access: { permission: 'ontology.view' }, writes: false },
   listOntologyRelationships: { method: 'GET', path: '/api/v1/ontology/relationships', keyed: false, session: 'complete', access: { permission: 'ontology.view' }, writes: false },
+  listOntologyStandingAnswers: { method: 'GET', path: '/api/v1/ontology/standing-answers', keyed: false, session: 'complete', access: { permission: 'ontology.view' }, writes: false },
   listOntologyVersions: { method: 'GET', path: '/api/v1/ontology/versions', keyed: false, session: 'complete', access: { permission: 'ontology.view' }, writes: false },
   listOperatorAccessSessions: { method: 'GET', path: '/api/v1/operator-access/sessions', keyed: false, session: 'complete', access: { permission: 'org.operator_access.view' }, writes: false },
   listOrgExports: { method: 'GET', path: '/api/v1/org-exports', keyed: false, session: 'complete', access: { permission: 'org.export' }, writes: false },
@@ -1152,6 +1153,7 @@ export const ROUTES = {
   withdrawDataSiloShare: { method: 'POST', path: '/api/v1/data-silo/shares/:shareId/withdraw', keyed: false, session: 'complete', access: 'service', writes: true, timeoutMs: 60000 },
   withdrawFdeSystem: { method: 'DELETE', path: '/api/v1/fde/engagements/:engagementId/systems/:systemId', keyed: false, session: 'complete', access: { permission: 'fde.engage' }, writes: true },
   withdrawOntologyProposal: { method: 'POST', path: '/api/v1/ontology/proposals/:proposalId/withdraw', keyed: false, session: 'complete', access: { permission: 'ontology.propose' }, writes: true },
+  withdrawOntologyStandingAnswer: { method: 'POST', path: '/api/v1/ontology/standing-answers/:answerId/withdraw', keyed: false, session: 'complete', access: { permission: 'ontology.view' }, writes: true },
   withdrawTenantMigration: { method: 'POST', path: '/api/v1/tenant-migrations/:migrationId/withdraw', keyed: false, session: 'complete', access: { permission: 'org.migration.request' }, writes: true },
   withdrawUseCaseRequirement: { method: 'POST', path: '/api/v1/fde/requirements/:requirementId/withdrawal', keyed: false, session: 'complete', access: 'service', writes: true },
 } as const;
@@ -1644,6 +1646,7 @@ export interface Routes {
   listOntologyRelationshipChains: typeof m22.listOntologyRelationshipChains;
   listOntologyRelationshipQuestions: typeof m22.listOntologyRelationshipQuestions;
   listOntologyRelationships: typeof m22.listOntologyRelationships;
+  listOntologyStandingAnswers: typeof m22.listOntologyStandingAnswers;
   listOntologyVersions: typeof m22.listOntologyVersions;
   listOperatorAccessSessions: typeof m23.listOperatorAccessSessions;
   listOrgExports: typeof m38.listOrgExports;
@@ -2263,6 +2266,7 @@ export interface Routes {
   withdrawDataSiloShare: typeof m11.withdrawDataSiloShareRoute;
   withdrawFdeSystem: typeof m14.withdrawFdeSystem;
   withdrawOntologyProposal: typeof m22.withdrawOntologyProposal;
+  withdrawOntologyStandingAnswer: typeof m22.withdrawOntologyStandingAnswer;
   withdrawTenantMigration: typeof m38.withdrawTenantMigration;
   withdrawUseCaseRequirement: typeof m14.withdrawUseCaseRequirement;
 }

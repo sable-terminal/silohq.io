@@ -22,6 +22,7 @@ export interface ConformanceRun {
   failedCount: number;
   /** Identifier of the nominated test record, never its values. */
   testRecordRef: string | null;
+  thenConnect: boolean;
   startedAt: string;
   completedAt: string | null;
 }
@@ -40,6 +41,7 @@ export interface NewConformanceRun {
   passedCount?: number;
   failedCount?: number;
   testRecordRef?: string | null;
+  thenConnect?: boolean;
   startedAt?: string;
   completedAt?: string | null;
 }
@@ -56,6 +58,7 @@ export type ConformanceRunChanges = Partial<Pick<ConformanceRun,
   | 'passedCount'
   | 'failedCount'
   | 'testRecordRef'
+  | 'thenConnect'
   | 'startedAt'
   | 'completedAt'>>;
 
@@ -77,6 +80,7 @@ export const conformanceRunTable: TableSpec<ConformanceRun> = {
     passedCount: '"passed_count"',
     failedCount: '"failed_count"',
     testRecordRef: '"test_record_ref"',
+    thenConnect: '"then_connect"',
     startedAt: '"started_at"',
     completedAt: '"completed_at"',
   },
@@ -94,6 +98,7 @@ export const conformanceRunTable: TableSpec<ConformanceRun> = {
     '"passed_count" as "passedCount"',
     '"failed_count" as "failedCount"',
     '"test_record_ref" as "testRecordRef"',
+    '"then_connect" as "thenConnect"',
     '"started_at" as "startedAt"',
     '"completed_at" as "completedAt"',
   ].join(', '),

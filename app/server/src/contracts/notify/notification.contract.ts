@@ -47,6 +47,8 @@ export const NOTIFICATION_KINDS = [
   // ENG-725: a Developer Mode budget reached 80% or 100%; the holders of developer.manage, by metering.
   'developer_budget_reached',
   'developer_budget_yours',
+  // C.H.A.O.S D-53: Silo decided links under an answer the recipient let stand for systems connected later; by ontology.
+  'standing_answer_used',
 ] as const;
 
 /** jobKind: for a finished job, what kind of work it was, so the notice can say what finished whatever its age (8 Dec 2026). */
@@ -76,6 +78,7 @@ const source = z.union([
   z.strictObject({ dataSiloViewId: z.uuid() }),
   z.strictObject({ dataSiloStreamBatchId: z.uuid() }),
   z.strictObject({ developerBudgetWarningId: z.uuid() }),
+  z.strictObject({ standingNameAnswerId: z.uuid() }),
 ]);
 
 export const raiseNotification = defineContract({

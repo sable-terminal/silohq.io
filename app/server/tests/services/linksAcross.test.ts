@@ -16,7 +16,7 @@ import { deriveAndApply } from '../../src/contracts/ontology/proposal.contract.t
 import type { ServiceClient } from '../../src/infra/serviceClient.infra.ts';
 import { createConnectRuntimeService } from '../../src/routes/connect-runtime/index.route.ts';
 import { service as ontologyService } from '../../src/routes/ontology/index.route.ts';
-import { affinity, judgeAcross, keysOf, AFFINITY_CONFIDENCE, SMALL_SET_CONFIDENCE } from '../../src/services/ontology/linksAcross.service.ts';
+import { affinity, judgeAcross, judgeRows, keysOf, AFFINITY_CONFIDENCE, SMALL_SET_CONFIDENCE } from '../../src/services/ontology/linksAcross.service.ts';
 import { uuidv7 } from '../db/harness.helper.ts';
 import { createConnectCell, doc, type ConnectCell, type Signed } from './connect.helper.ts';
 
@@ -45,6 +45,24 @@ describe('the rules (pure)', () => {
     assert.equal(judgeAcross(['SUP-01', 'SUP-05', 'SUP-07'], suppliers, false)!.confidence, SMALL_SET_CONFIDENCE);
     assert.equal(judgeAcross(['SUP-01', 'SUP-99'], suppliers, true), undefined, 'one is no supplier');
     assert.equal(judgeAcross(['A', 'C', 'R'], new Set(['A', 'B', 'C', 'R']), false), undefined, 'short codes coincide too easily');
+  });
+
+  test('D-54: a few records each naming a record that does not exist: short over distinct values, a link over records', () => {
+    // Forty sites; a field holding them in 1,980 records, and ten other codes, each a different missing site, in 20.
+    const sites = new Set(Array.from({ length: 40 }, (_, i) => `ST-${String(i).padStart(3, '0')}`));
+    const real = [...sites];
+    const missing = Array.from({ length: 10 }, (_, i) => `ST-9${String(i).padStart(2, '0')}`);
+    const values = [...real, ...missing];
+    const rows = new Map<string, number>([...real.map((v) => [v, 49.5] as const), ...missing.map((v) => [v, 2] as const)].map(([v, n]) => [v, Math.round(n)]));
+    assert.equal(judgeAcross(values, sites, true), undefined, 'a fifth of the distinct values name nothing: short of D408');
+    const judged = judgeRows(values, rows, sites, true)!;
+    assert.ok(judged !== undefined && judged.confidence >= 0.9, JSON.stringify(judged));
+    assert.deepEqual([judged.contained, judged.distinct, judged.rows.total - judged.rows.contained], [40, 50, 20]);
+    // Half the records naming nothing is no link; whole numbers unnamed are none either; under ten keys proves nothing.
+    assert.equal(judgeRows(values, new Map([...real.map((v) => [v, 1] as const), ...missing.map((v) => [v, 4] as const)]), sites, true), undefined);
+    const numbers = Array.from({ length: 30 }, (_, i) => String(i + 1));
+    assert.equal(judgeRows(numbers, new Map(numbers.map((v) => [v, 10])), new Set(numbers), false), undefined);
+    assert.equal(judgeRows(real.slice(0, 9), new Map(real.map((v) => [v, 100])), sites, true), undefined, 'nine keys: too few');
   });
 
   test('whole numbers only where the name says what they refer to', () => {

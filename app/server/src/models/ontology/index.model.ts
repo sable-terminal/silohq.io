@@ -52,4 +52,5 @@ export * from './resolutionProposal.model.ts';
 export * from './retirementReminder.model.ts';
 export * from './schemaPack.model.ts';
 export * from './sharedProperty.model.ts';
+export * from './standingNameAnswer.model.ts';
 export * from './timeField.model.ts';

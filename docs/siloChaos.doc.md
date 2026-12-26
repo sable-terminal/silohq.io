@@ -38,6 +38,24 @@ All on 17 December 2026, recorded on ENG-636:
 - CH-78 and CH-79 (learning the mechanism, along routes) and nine further capabilities (stages 4 to 8 below) are
   decided. "Answer now, prove in the background" and the rules for asking people stay proposed.
 
+On 25 December 2026, Tommy: "agree with all your recommendations" (`decisionsNeeded.md`, D-51 to D-58):
+- **D-51 (a):** the connector builder's caching (ENG-663) is measured from the metered cache reads and writes of D-57's
+  first step, its ten connectors being real builds; ENG-663 closes when that step has run.
+- **D-52 (a): invariant 9 is clarified as proposed on 19 December**, word for word (stage 10 below gives it). It is
+  Decided, recorded in `docs/siloSpecAmendments.doc.md`.
+- **D-53 (b):** a person's answer about a field name stands for fields of that name in systems connected later, as a
+  standing decision under invariant 9: made by someone who may confirm links, listed where they can see and withdraw it,
+  each use recorded (stage 12).
+- **D-54 (a): containment over rows** as well as over distinct values, with D408's numbers, in discovery and validation;
+  the values naming no record are findings, never part of the link (stage 13).
+- **D-55 (b):** a pipeline version Silo released on a link that no longer holds is not run: its owner is told and offered
+  the version before it. A version a person saved or approved keeps the caution (stage 10).
+- **D-56 (b):** the 10 million milestone on one rented VM for a day, about $15, ceiling $25 (stage 15).
+- **D-57 (a):** a $100 ceiling for step 1 of the test with connectors Silo writes, ten systems; the full 100 asked again
+  afterwards with a ceiling from what step 1 measured (stage 16).
+- **D-58 (a):** the Ask layer of the task benchmark on the default route first, ceiling $30; High effort only if the
+  default misses tasks High might get (stage 17).
+
 ## Architecture
 
 ### The map sits beside the ontology
@@ -550,11 +568,16 @@ and Crons cross links through the executor, which tests each link on use (stage 
   - A person saving the pipeline supersedes updates offered for an earlier version.
 - **A link that stops holding** (a failed test, a rejection, a source change; CH-75) tells the owner of each pipeline
   whose version in use joined on it, and supersedes the updates that would follow it.
+- **A version Silo released on a link that stops holding is not run** (D-55, Tommy, 25 December 2026; built the same
+  day). The evidence Silo acted on is gone, so under invariant 9 the next step is a person's: a person's run is refused
+  (`workspace.pipeline_released_link_broken`, naming the version to go back to), and a scheduled run is recorded as
+  refused, beside the notice its owner was sent. A version a person saved, or an update its owner approved, keeps the
+  caution (ENG-662) and runs.
 - **Invariant 9 ("People decide").** Tommy, 19 December 2026: pipeline updates are autonomous within boundaries the
   owner explicitly approved, with no approval per update, provided permissions, operational scope and write authority
   stay unchanged; every release validated, versioned, auditable and reversible; any clarification of the invariant
-  escalated, never a silent change of its meaning (ENG-648). The clarification proposed for his approval (Proposed until
-  he approves it; the invariant's wording is unchanged until then):
+  escalated, never a silent change of its meaning (ENG-648). The clarification, approved by Tommy on 25 December 2026
+  (D-52), is invariant 9's wording from then on:
   > *People decide. AI proposes; a person confirms; service principals execute and never authorise. A person may decide
   > in advance: a standing decision, made explicitly by the person who owns what it governs and stating the bounds within
   > which Silo may act for them, is that person's decision. Silo acts under it without asking each time only while all of
@@ -685,8 +708,16 @@ never lower a threshold. AI interpreting a field name is not evidence by itself.
   name, in the answering person's name, each with its own evidence and audit event. Only the links they were shown,
   and only while each still waits on that question, are decided; anything else is skipped and counted. Anyone who
   sees the model sees the questions, filtered by what they may see (stage 9); only a person with ontology.confirm
-  answers. An answer does not reach fields named the same way in systems connected later: that would be a standing
-  decision, put to Tommy with the invariant 9 clarification (ENG-648).
+  answers.
+- **An answer let stand for systems connected later** (D-53, Tommy, 25 December 2026; built the same day). Answering,
+  the person may tick "Let my answers here stand for systems connected later" (never ticked by default). The answer is
+  then a standing decision under invariant 9 (`ontology.standing_name_answers`): whenever a link's values pass a test
+  and its meaning is not established, and an answer stands for its key and its field's name, Silo decides it under the
+  answer, as its maker, and only while they may still confirm the model and may know of the link (stage 9). Each link
+  decided is that person's decision, its evidence naming the standing answer and undoable as any; the use is counted on
+  the answer, audited (`relationship_standing_answer_used`) and its maker told (`standing_answer_used`). "What Silo
+  understands" lists the answers standing, with Withdraw (its maker, or anyone who may confirm the model); withdrawn,
+  later systems are asked again, and what it decided stays.
 - **Measured on 19 December 2026** (the local test Silo, bench-59; the stage 11 group, connectors given, no model
   spend; answers given from the generator's truth, as a person who knows the group would):
   - proven by Silo on its own: 112 of 185 (60.5%), from 88 (47.6%) on 18 December; in a legacy abbreviation, 30 of 47
@@ -711,11 +742,21 @@ never lower a threshold. AI interpreting a field name is not evidence by itself.
 
 The four joins stage 11 missed have 1% of rows naming a record that does not exist, each a different code. Over distinct
 values that is 9% to 22% naming nothing, below D408's 90%, so discovery never proposed them and validation would have
-rejected them. Over rows, it is 1%. **Proposed (CH-new, for Tommy; not built):** measure containment over rows as well,
-with D408's own numbers (credibly 90% of rows keys, with at least ten distinct values keys), in discovery and validation.
-The values naming no record become findings (stage 8), never part of the link. Measured offline: on the stage 11 group
-it finds all four and adds no wrong or trap pair; on the 46 other renderings it adds nothing, true or false. Until then
-nothing changes: the four stay off the map, and no rule has been lowered.
+rejected them. Over rows, it is 1%. Measured offline before it was built: on the stage 11 group it finds all four and
+adds no wrong or trap pair; on the 46 other renderings it adds nothing, true or false.
+
+**Decided by Tommy on 25 December 2026 (D-54) and built the same day:** containment over rows as well as distinct values,
+with D408's own numbers, only where the distinct values fall short.
+- *Discovery* (`judgeRows` in `linksAcross.service.ts`): how many of the records read hold each value is kept with the
+  values; a field credibly 90% of whose records hold a key (0.9, the uniform prior), with at least ten distinct values
+  keys, is found. Whole numbers still count only where the field is named for the key. The proposal's evidence says so
+  ("over records, 1,980 of 2,000 hold a key; the rest name no record").
+- *Validation* (`judge`): each value read carries the records holding it (the grouped read's count, or one a row).
+  Short over values, the same values are judged over records: the whole population at 90%, a sample credibly. A group of
+  records keyed elsewhere (CH-74) is looked for first, as before; only where none explains the strays are records
+  counted. Confidence still counts distinct values (CH-34).
+- *The values naming no record* are never part of the link: once it holds, the dangling-reference detector (stage 8)
+  raises each record holding one as a finding.
 
 ### One million records, on this machine (stage 14, ENG-651)
 
@@ -976,7 +1017,7 @@ Each stage is an ENG item under ENG-636, built and tested in order.
 | 10. Evolve safely | Evolve safely | Workflow updates triggered by validated relationships, with both checks, owner limits, versions, rollback and notices; ENG-617 amended to match | CH-80 to 87 |
 | 11. At scale | All | The 100-system, five-hour run; the scale milestones (paid capacity needs Tommy's approval) | CH-100 to 108 |
 | 12. More proven without a person (ENG-649) | Validate deterministically | Abbreviations from the source's own names; questions about links, one answer for each name, asked in order of what tasks need | CH-108 targets (Tommy, 19 Dec) |
-| 13. Incomplete source data (ENG-650) | Validate deterministically | Containment over rows as well as distinct values, the values naming no record raised as findings (proposed, awaits Tommy) | D408 |
+| 13. Incomplete source data (ENG-650) | Validate deterministically | Containment over rows as well as distinct values, the values naming no record raised as findings (D-54, 25 Dec) | D408 |
 | 14. One million entities (ENG-651) | All | The isolated local run with limits, a watchdog and automatic abort; resource use and performance at each phase | CH-100 to 106 |
 | 15. The scale milestones, costed (ENG-652) | All | A costed plan for 10 million to 10 billion entities from the local measurements; nothing provisioned | CH-100 to 106 |
 | 16. Silo-written connectors, costed (ENG-653) | All | The cost of the deployment test with connectors Silo writes, from its own metering; a smaller test first, after a ceiling is agreed | CH-107 |

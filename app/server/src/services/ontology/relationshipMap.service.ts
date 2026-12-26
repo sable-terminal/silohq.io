@@ -15,7 +15,9 @@ import {
   type ChainView, type LinkMeaningView, type listRelationshipChains as listChainsContract, type recordRelationshipChains as recordChainsContract, type getRelationship as getContract, type listRelationships as listContract, type markRelationshipsStale as markStaleContract,
   type PatternView, type RouteEnds, type RouteStanding, type standRoutes as standRoutesContract,
   type answerRelationshipQuestion as answerQuestionContract, type listRelationshipQuestions as listQuestionsContract, type RelationshipQuestion,
+  type StandingAnswerView,
 } from '../../contracts/ontology/relationshipMap.contract.ts';
+import type { StandingNameAnswer } from '../../models/ontology/standingNameAnswer.model.ts';
 import { inTransaction, type Queryable } from '../../infra/postgres.infra.ts';
 import type { RelationshipPattern } from '../../models/ontology/relationshipPattern.model.ts';
 import type { RelationshipEvidence } from '../../models/ontology/relationshipEvidence.model.ts';
@@ -26,7 +28,7 @@ import { MAX_CHANGED_LINKS, relationshipsChanged as pipelineRelationshipsChanged
 import { readObject } from '../../contracts/connect-runtime/read.contract.ts';
 import {
   contributingObjectRepo, fieldProfileRepo, ontologyBranchRepo, ontologyDependencyRepo, relationshipChainRepo, relationshipEvidenceRepo, relationshipPatternEventRepo,
-  relationshipPatternRepo,
+  relationshipPatternRepo, standingNameAnswerRepo,
 } from '../../repos/ontology/index.repo.ts';
 import { AppError } from '../../utils/errors.util.ts';
 import { uuidv7 } from '../../utils/id.util.ts';
@@ -522,6 +524,8 @@ async function validate(deps: OntologyDeps, ctx: Context, patternId: string, end
       event: 'relationship_tested', resource: { type: 'relationship_pattern', id: patternId },
       detail: { outcome: judged?.outcome ?? 'unread', tested: judged?.tested ?? 0, matched: judged?.matched ?? 0, new_tested: judged?.newTested ?? 0 },
     }));
+    // D-53: values proven, meaning unsaid: an answer standing for later systems is applied before anyone is asked.
+    if (judged?.outcome === 'pass') await applyStandingAnswers(deps, ctx, undefined, [patternId]);
   })().finally(() => inFlight.delete(key));
   inFlight.set(key, work);
   return work;
@@ -832,7 +836,9 @@ export function relationshipTestsJob(deps: OntologyDeps): JobHandler {
       }
       // Stage 7: the scorer learns from what these tests found.
       if (done > 0) await refitScorer(deps, ctx, (p) => patternMeaning(p).established);
-      return { connectionId, tested: done };
+      // D-53: links now waiting on a person's word that an answer standing for later systems covers, decided under it.
+      const answered = done > 0 ? await applyStandingAnswers(deps, ctx, connectionId) : 0;
+      return { connectionId, tested: done, answered };
     },
   };
 }
@@ -1062,7 +1068,7 @@ export async function listRelationshipQuestions(deps: OntologyDeps, ctx: Context
 
 /** See contracts/ontology/relationshipMap.contract.ts: one person's answer for one name, deciding each link listed under it. */
 export async function answerRelationshipQuestion(deps: OntologyDeps, ctx: Context, body: z.output<typeof answerQuestionContract.body>)
-  : Promise<{ decided: number; skipped: number }> {
+  : Promise<{ decided: number; skipped: number; standingAnswerId: string | null }> {
   const actor = person(ctx, 'answering a question about links');
   await demand(deps, ctx, 'ontology.confirm');
   const ids = [...new Set(body.patternIds)];
@@ -1077,7 +1083,133 @@ export async function answerRelationshipQuestion(deps: OntologyDeps, ctx: Contex
     if (out !== undefined) decided.push(out);
   }
   await afterDecisions(deps, ctx, decided);
-  return { decided: decided.length, skipped: ids.length - decided.length };
+  // D-53: chosen by the person, the answer stands for fields of this name holding this key in systems connected later. A
+  // new answer for the same key and name takes the place of one standing (withdrawn by its maker's successor, said so).
+  let standingAnswerId: string | null = null;
+  if (body.standing === true) {
+    standingAnswerId = await inTransaction(deps.databases.pool('control'), ctx.request, async (db) => {
+      const before = await standingNameAnswerRepo.lockOpenFor(db, body.target, body.name);
+      if (before !== undefined) await standingNameAnswerRepo.update(db, before.id, { withdrawnBy: actor.membershipId, withdrawnAt: new Date().toISOString() });
+      const row = await standingNameAnswerRepo.insert(db, {
+        id: uuidv7(), organisationId: ctx.request.organisationId!, targetConnectionId: body.target.connectionId, targetObject: body.target.object,
+        targetField: body.target.field, name: body.name, answer: body.answer, meaning: body.answer === 'yes' ? body.meaning ?? null : null, decidedBy: actor.membershipId,
+      });
+      await recordEvent(db, actor, ctx.correlationId, {
+        event: 'relationship_standing_answer_made', resource: { type: 'standing_name_answer', id: row.id },
+        detail: { answer: body.answer, replaced: before?.id ?? null },
+      });
+      return row.id;
+    });
+  }
+  return { decided: decided.length, skipped: ids.length - decided.length, standingAnswerId };
+}
+
+// ------------------------------------------------------------- answers that stand for systems connected later (D-53)
+
+/** A standing answer as its key's readers see it. */
+const standingViewOf = (a: StandingNameAnswer): StandingAnswerView => ({
+  id: a.id, target: { connectionId: a.targetConnectionId, object: a.targetObject, field: a.targetField }, name: a.name, answer: a.answer,
+  meaning: a.meaning, decidedBy: a.decidedBy, decidedAt: a.decidedAt, uses: a.uses, lastUsedAt: a.lastUsedAt,
+});
+/** The key an answer is about, as the map reader judges a link's ends (stage 9: one who may not know of it is not shown it). */
+const keyEnds = (a: StandingNameAnswer) => ({
+  holderConnectionId: a.targetConnectionId, holderField: a.targetField, targetConnectionId: a.targetConnectionId, targetField: a.targetField,
+  rule: null, linkTypeId: null, markingIds: [] as string[],
+});
+
+/** See contracts/ontology/relationshipMap.contract.ts: the answers standing now, as the reader may know of their keys. */
+export async function listStandingAnswers(deps: OntologyDeps, ctx: Context): Promise<{ answers: StandingAnswerView[]; withheld: number }> {
+  await demand(deps, ctx, 'ontology.view');
+  const open = await inTransaction(deps.databases.pool('control'), ctx.request, (db) => standingNameAnswerRepo.listOpen(db), { readOnly: true });
+  const reader = await mapReader(deps, ctx, open.map(keyEnds) as never);
+  const seen = open.filter((a) => reader.sees(keyEnds(a) as never));
+  return { answers: seen.map(standingViewOf), withheld: open.length - seen.length };
+}
+
+/** See contracts/ontology/relationshipMap.contract.ts: withdrawn at any time, by its maker or one who may confirm the model. */
+export async function withdrawStandingAnswer(deps: OntologyDeps, ctx: Context, answerId: string): Promise<{ answer: StandingAnswerView }> {
+  const actor = person(ctx, 'withdrawing a standing answer');
+  return inTransaction(deps.databases.pool('control'), ctx.request, async (db) => {
+    const a = await standingNameAnswerRepo.findById(db, answerId);
+    if (a === undefined || a.withdrawnAt !== null) throw new AppError('not_found', 'no answer stands by that id', { code: 'ontology.standing_answer_not_found' });
+    // Its maker may always take it back; anyone else needs what making it needed.
+    if (a.decidedBy !== actor.membershipId) await demand(deps, ctx, 'ontology.confirm');
+    const row = (await standingNameAnswerRepo.update(db, a.id, { withdrawnBy: actor.membershipId, withdrawnAt: new Date().toISOString() }))!;
+    await recordEvent(db, actor, ctx.correlationId, { event: 'relationship_standing_answer_withdrawn', resource: { type: 'standing_name_answer', id: a.id }, detail: { uses: a.uses } });
+    return { answer: standingViewOf(row) };
+  });
+}
+
+/**
+ * D-53 (invariant 9, D-52): the links waiting on a person's word whose key and field name an answer stands for, decided
+ * under it. Silo acts with the maker's authority and nothing more: as them, only while they still may confirm the model
+ * (the current owner), only on links whose values were proven and that they may know of (stage 9). Each link is decided
+ * in their name, its evidence and audit naming the standing answer, undoable as any person's decision; the use is
+ * counted on the answer and its maker told. `connectionId`, where given, limits it to links on that system.
+ */
+export async function applyStandingAnswers(deps: OntologyDeps, ctx: Context, connectionId?: string, patternIds?: readonly string[]): Promise<number> {
+  const organisationId = ctx.request.organisationId!;
+  const { answers, waiting } = await inTransaction(deps.databases.pool('control'), ctx.request, async (db) => {
+    const open = await standingNameAnswerRepo.listOpen(db);
+    if (open.length === 0) return { answers: open, waiting: [] };
+    const candidates = patternIds === undefined ? await relationshipPatternRepo.listWithStatement(db, { state: 'validated' }, QUESTION_LINKS)
+      : await relationshipPatternRepo.findByIds(db, [...patternIds]);
+    return {
+      answers: open,
+      waiting: candidates.filter(waitsOnMeaning)
+        .filter((p) => connectionId === undefined || p.holderConnectionId === connectionId || p.targetConnectionId === connectionId),
+    };
+  }, { readOnly: true });
+  let decidedAll = 0;
+  for (const a of answers) {
+    const matching = waiting.filter((p) => p.targetConnectionId === a.targetConnectionId && p.targetObject === a.targetObject
+      && p.targetField === a.targetField && p.holderField.toLowerCase() === a.name.toLowerCase());
+    if (matching.length === 0) continue;
+    // As its maker alone: nothing of whoever started this work (their session, their sign-in) is carried over.
+    const as: Context = { ...ctx, request: { organisationId, membershipId: a.decidedBy }, absent: true };
+    try {
+      await demand(deps, as, 'ontology.confirm');
+    } catch (error) {
+      deps.logger.warn('a standing answer was not applied: its maker may not confirm the model now', {
+        event: 'ontology.standing_answer_maker_cannot', resourceType: 'standing_name_answer', resourceId: a.id, reason: error instanceof Error ? error.message.slice(0, 200) : 'refused',
+      });
+      continue;
+    }
+    try {
+      const actor = person(as, 'a standing answer');
+      const reader = await mapReader(deps, as, matching);
+      const still = (p: RelationshipPattern) => waitsOnMeaning(p) && reader.sees(p) && p.targetConnectionId === a.targetConnectionId
+        && p.targetObject === a.targetObject && p.targetField === a.targetField && p.holderField.toLowerCase() === a.name.toLowerCase();
+      const reason = `under a standing answer (${a.id}) for every field named ${a.name} holding ${a.targetObject}.${a.targetField}, in systems connected later`;
+      const decided: Decided[] = [];
+      for (const p of matching.filter((x) => reader.sees(x))) {
+        const out = await decideOne(deps, as, actor, reader, p.id, a.answer === 'yes' ? 'confirm' : 'reject', reason, a.meaning ?? undefined, still);
+        if (out !== undefined) decided.push(out);
+      }
+      if (decided.length === 0) continue;
+      await inTransaction(deps.databases.pool('control'), as.request, async (db) => {
+        await standingNameAnswerRepo.recordUses(db, a.id, decided.length);
+        await recordEvent(db, actor, ctx.correlationId, {
+          event: 'relationship_standing_answer_used', resource: { type: 'standing_name_answer', id: a.id },
+          detail: { decided: decided.length, connection_id: connectionId ?? null },
+        });
+      });
+      await afterDecisions(deps, as, decided);
+      decidedAll += decided.length;
+      try {
+        await deps.services.call(raiseNotification, {
+          body: { recipientMembershipId: a.decidedBy, kind: 'standing_answer_used', source: { standingNameAnswerId: a.id } },
+        }, { request: as.request, correlationId: ctx.correlationId });
+      } catch (error) {
+        deps.logger.failure('the maker of a standing answer could not be told it was used', error, {
+          event: 'ontology.standing_answer_untold', resourceType: 'standing_name_answer', resourceId: a.id,
+        });
+      }
+    } catch (error) {
+      deps.logger.failure('a standing answer could not be applied', error, { event: 'ontology.standing_answer_unapplied', resourceType: 'standing_name_answer', resourceId: a.id });
+    }
+  }
+  return decidedAll;
 }
 
 /** A change a person made, which they (or one who may confirm the model) may undo (CH-76). */

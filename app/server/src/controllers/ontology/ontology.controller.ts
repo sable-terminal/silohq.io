@@ -11,7 +11,7 @@ import * as aliases from '../../services/ontology/fieldAliases.service.ts';
 import type { ElementKind } from '../../contracts/ontology/proposal.contract.ts';
 import type { answerSetupQuestion as answerContract, listSetupQuestions as listContract } from '../../contracts/ontology/setup.contract.ts';
 import type {
-  answerRelationshipQuestion, decideRelationship, disputeRelationship, getRelationship, listRelationshipChains, listRelationshipQuestions, listRelationships,
+  answerRelationshipQuestion, listStandingAnswers, withdrawStandingAnswer, decideRelationship, disputeRelationship, getRelationship, listRelationshipChains, listRelationshipQuestions, listRelationships,
   markRelationshipsStale, recordRelationshipChains, standRoutes,
   undoRelationshipChange, recordWrittenJoins, proveRelationships, retestRelationships,
 } from '../../contracts/ontology/relationshipMap.contract.ts';
@@ -220,6 +220,13 @@ export function ontologyController(deps: OntologyDeps) {
     answerRelationshipQuestion: {
       handle: ({ body }, ctx) => relationships.answerRelationshipQuestion(deps, ctx, body),
     } satisfies RouteHandlers<typeof answerRelationshipQuestion>,
+    // D-53: answers about a name let stand for systems connected later.
+    listStandingAnswers: {
+      handle: (_input, ctx) => relationships.listStandingAnswers(deps, ctx),
+    } satisfies RouteHandlers<typeof listStandingAnswers>,
+    withdrawStandingAnswer: {
+      handle: ({ params }, ctx) => relationships.withdrawStandingAnswer(deps, ctx, params.answerId),
+    } satisfies RouteHandlers<typeof withdrawStandingAnswer>,
     undoRelationshipChange: {
       handle: ({ params }, ctx) => relationships.undoRelationshipChange(deps, ctx, params.patternId),
     } satisfies RouteHandlers<typeof undoRelationshipChange>,

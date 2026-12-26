@@ -51,6 +51,23 @@ describe('the engine\'s rules (pure)', () => {
     assert.deepEqual(fail.tests.map((t) => t.test), ['existence', 'coincidence', 'uniqueness', 'coverage', 'match_rate']);
   });
 
+  test('D-54: short over distinct values, the records holding them judged: a few records naming nothing do not fail the link', () => {
+    // 50 distinct values, 40 keys (80%): every value read, so over values it fails. 1,980 of the 2,000 records hold a key.
+    const counted = seen(50, 40).map((o, i) => ({ ...o, rows: i < 40 ? 49 + (i % 2) : 2 }));
+    const total = counted.reduce((n, o) => n + o.rows, 0);
+    const inKeys = counted.filter((o) => o.held).reduce((n, o) => n + o.rows, 0);
+    const pass = judge(observed(counted, { complete: true }), new Set(), { tested: 0, matched: 0 }, ENDS);
+    assert.equal(pass.outcome, 'pass', pass.statement);
+    assert.deepEqual(pass.rows, { matched: inKeys, tested: total });
+    assert.match(pass.statement, new RegExp(`${inKeys} of the ${total} batches records hold parts\\.part_number keys in batches\\.part_ref; 10 values name no record of parts\\.part_number, raised as findings`));
+    // Not counted (a read that gave no counts): judged over values alone, as before.
+    assert.equal(judge(observed(seen(50, 40), { complete: true }), new Set(), { tested: 0, matched: 0 }, ENDS).outcome, 'fail');
+    // A sample: credible over records; and where the strays hold many records, it still fails.
+    assert.equal(judge(observed(counted), new Set(), { tested: 0, matched: 0 }, ENDS).outcome, 'pass');
+    const heavy = seen(50, 40).map((o, i) => ({ ...o, rows: i < 40 ? 10 : 30 }));
+    assert.equal(judge(observed(heavy, { complete: true }), new Set(), { tested: 0, matched: 0 }, ENDS).outcome, 'fail');
+  });
+
   test('a link that does not stand is refused, saying why, wherever it is crossed: an answer or an object\'s page (ENG-641)', () => {
     const hop = { link: { id: '01a00000-0000-7000-8000-0000000000c1', apiName: 'batch_part', forwardName: 'has part' } } as never;
     assert.equal(linkRefusal(hop, { routeId: 'r', patternId: 'p', state: 'validated', stale: false, usable: true, confidence: 0.99 }, true), undefined);

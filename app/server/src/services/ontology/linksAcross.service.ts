@@ -63,6 +63,11 @@ export interface AcrossFinding {
   affinity: boolean;
   /** Every value the holder read was different: one record each side. */
   oneToOne: boolean;
+  /**
+   * D-54 (Tommy, 25 December 2026): found over rows, not distinct values: of the holder's records read, how many hold a
+   * key. Set only where the distinct values alone fell short; the values naming no record are never part of the link.
+   */
+  rows?: { contained: number; total: number } | undefined;
   /** CH-78: the key written differently on the two sides, as the values showed; absent, written the same way. */
   transform?: KeyTransform | undefined;
   /** ENG-641: a key of several fields: the pairs beyond holder.field and target.field; observed values are then tuples. */
@@ -108,6 +113,35 @@ export function judgeCounts(contained: number, distinct: number, named: boolean,
   if (contained !== distinct) return undefined;
   if (named) return { contained, distinct, confidence: AFFINITY_CONFIDENCE };
   return distinctive ? { contained, distinct, confidence: SMALL_SET_CONFIDENCE } : undefined;
+}
+
+/**
+ * D-54 (Tommy, 25 December 2026; stage 13): the judgement over rows as well as distinct values (pure). A field whose
+ * distinct values fall short of D408's rule, because a few rows each name a different record that does not exist, is a
+ * link where credibly 90% of its records hold a key (0.9, the same uniform prior) and at least ten of its distinct values
+ * are keys. Whole numbers still count only where the field's name says what they refer to. `rows` gives how many records
+ * hold each value; a value it does not give counts as one record.
+ */
+export function judgeRows(values: readonly string[], rows: ReadonlyMap<string, number>, keys: ReadonlySet<string>, named: boolean)
+  : { contained: number; distinct: number; confidence: number; rows: { contained: number; total: number } } | undefined {
+  if (values.length === 0 || keys.size === 0) return undefined;
+  if (!named && values.every((v) => /^-?\d+$/.test(v))) return undefined;
+  let contained = 0;
+  let rowsIn = 0;
+  let total = 0;
+  for (const v of values) {
+    const n = Math.max(1, rows.get(v) ?? 1);
+    total += n;
+    if (keys.has(v)) {
+      contained += 1;
+      rowsIn += n;
+    }
+  }
+  if (contained < MIN_DISTINCT) return undefined;
+  const probability = probabilityAbove(MIN_CONTAINMENT, rowsIn, total);
+  if (probability < CREDIBILITY) return undefined;
+  const round = (n: number) => Math.round(Math.min(0.99, n) * 10_000) / 10_000;
+  return { contained, distinct: values.length, confidence: round(named ? Math.max(probability, AFFINITY_CONFIDENCE) : probability * 0.95), rows: { contained: rowsIn, total } };
 }
 
 /**
@@ -197,6 +231,8 @@ export async function findLinksAcross(deps: OntologyDeps, ctx: Context, source: 
   profiles: ReadonlyMap<string, ReadonlyMap<string, ReadonlyMap<string, ProfileView>>>, only?: readonly string[]): Promise<AcrossFinding[]> {
   const options = { request: ctx.request, correlationId: ctx.correlationId, timeoutMs: 60_000 };
   const values = new Map<string, Map<string, string[]> | undefined>();
+  /** D-54: how many of the records read hold each value, by object and field (in this process's memory only). */
+  const rowCounts = new Map<string, Map<string, Map<string, number>>>();
   /** ENG-658: objects read only in part (READ_ROWS records or more): a value not among those read may still be a key. */
   const partial = new Set<string>();
   let reads = 0;
@@ -222,9 +258,17 @@ export async function findLinksAcross(deps: OntologyDeps, ctx: Context, source: 
         out = await call('probe');
       }
       const by = new Map<string, string[]>();
+      const counted = new Map<string, Map<string, number>>();
       for (const f of new Set([...(known?.keys() ?? []), ...fields])) {
-        by.set(f, [...new Set(out.rows.map((r) => text(r[f])).filter((v): v is string => v !== null))].slice(0, MAX_VALUES));
+        const n = new Map<string, number>();
+        for (const r of out.rows) {
+          const v = text(r[f]);
+          if (v !== null) n.set(v, (n.get(v) ?? 0) + 1);
+        }
+        by.set(f, [...n.keys()].slice(0, MAX_VALUES));
+        counted.set(f, n);
       }
+      rowCounts.set(key, counted);
       if (out.rows.length >= READ_ROWS) partial.add(key);
       values.set(key, by);
       return by;
@@ -343,7 +387,11 @@ export async function findLinksAcross(deps: OntologyDeps, ctx: Context, source: 
               else for (const v of held) keySet.add(v);
             }
           }
-          const exact = sameType ? judgeAcross(judgedValues, keySet, named) : undefined;
+          const distinctly = sameType ? judgeAcross(judgedValues, keySet, named) : undefined;
+          // D-54: short over distinct values, judged over the records that hold them.
+          const byRows = sameType && distinctly === undefined
+            ? judgeRows(judgedValues, rowCounts.get(`${holders.connectionId}/${h.name}`)?.get(field) ?? new Map(), keySet, named) : undefined;
+          const exact = distinctly ?? byRows;
           // CH-78: where the values are not the keys as written, the keys written differently.
           const converted = exact === undefined ? judgeTransformed(vs, keys, keySet, named) : undefined;
           const judged = exact ?? converted;
@@ -355,6 +403,7 @@ export async function findLinksAcross(deps: OntologyDeps, ctx: Context, source: 
             contained: judged.contained, distinct: judged.distinct, confidence: judged.confidence, affinity: named,
             oneToOne: holderProfile !== undefined && holderProfile.distinctCount !== null && holderProfile.distinctCount === holderProfile.rowCount - holderProfile.nullCount,
             ...(converted === undefined ? {} : { transform: converted.transform }),
+            ...(byRows === undefined || distinctly !== undefined ? {} : { rows: byRows.rows }),
             observed: (converted === undefined ? judgedValues : vs).map((value, i) => {
               const looked = converted === undefined ? value : converted.mapped[i];
               return { value, held: looked !== null && looked !== undefined && keySet.has(looked) };

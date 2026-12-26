@@ -10883,6 +10883,7 @@ op POST /api/v1/connect/conformance-runs startConformanceRun 202 model:write
       [] string! enum=error|filter_pushdown|pagination|read
     connectionId string:uuid!
     manifestId string:uuid
+    thenConnect boolean
     trigger string enum=build|manual|self_heal|weekly
   response object!
     classesRun array!
@@ -10918,6 +10919,7 @@ op POST /api/v1/connect/conformance-runs startConformanceRun 202 model:write
           op string!
         outcome string! enum=failed|not_applicable|passed
         reason string!?
+    thenConnect boolean!
     trigger string! enum=build|manual|release|self_heal|weekly
 op GET /api/v1/connect/conformance-runs/{runId} getConformanceRun 200 model:read
   path.runId string:uuid!
@@ -10955,6 +10957,7 @@ op GET /api/v1/connect/conformance-runs/{runId} getConformanceRun 200 model:read
           op string!
         outcome string! enum=failed|not_applicable|passed
         reason string!?
+    thenConnect boolean!
     trigger string! enum=build|manual|release|self_heal|weekly
 op GET /api/v1/connect/connections listConnections 200 connections:read
   query.limit integer
@@ -11284,6 +11287,7 @@ op POST /api/v1/connect/connections/{connectionId}/change-stream-class startChan
           op string!
         outcome string! enum=failed|not_applicable|passed
         reason string!?
+    thenConnect boolean!
     trigger string! enum=build|manual|release|self_heal|weekly
 op GET /api/v1/connect/connections/{connectionId}/conformance-runs listConformanceRuns 200 model:read
   path.connectionId string:uuid!
@@ -11313,6 +11317,7 @@ op GET /api/v1/connect/connections/{connectionId}/conformance-runs listConforman
         startedAt string!
         status string! enum=abandoned|completed|running
         suiteVersion string!
+        thenConnect boolean!
         trigger string! enum=build|manual|release|self_heal|weekly
 op PUT /api/v1/connect/connections/{connectionId}/draft-review setConnectionDraftReview 200 connections:write
   path.connectionId string:uuid!
@@ -28230,7 +28235,7 @@ op GET /api/v1/notifications listNotifications 200 workspace:read
         findingId string!?
         id string!
         jobKind string?
-        kind string! enum=action_completed|action_event_dead_lettered|approval_waiting|compute_allowance_reached|cron_escalate|cron_notify|data_silo_stream_paused|data_silo_view_removed|developer_budget_reached|developer_budget_yours|element_deprecated|element_retiring|finding_new|job_finished|object_view_layout_invalidated|operator_access_emergency|operator_access_waiting|pipeline_join_devalidated|pipeline_run_failed|pipeline_update_blocked|pipeline_update_waiting|pipeline_updated|relationship_devalidated|scenario_run_complete|storage_allowance_reached|support_replied|use_case_question
+        kind string! enum=action_completed|action_event_dead_lettered|approval_waiting|compute_allowance_reached|cron_escalate|cron_notify|data_silo_stream_paused|data_silo_view_removed|developer_budget_reached|developer_budget_yours|element_deprecated|element_retiring|finding_new|job_finished|object_view_layout_invalidated|operator_access_emergency|operator_access_waiting|pipeline_join_devalidated|pipeline_run_failed|pipeline_update_blocked|pipeline_update_waiting|pipeline_updated|relationship_devalidated|scenario_run_complete|standing_answer_used|storage_allowance_reached|support_replied|use_case_question
         objectViewLayoutId string!?
         ontologyElementId string!?
         operatorAccessSessionId string!?
@@ -28242,6 +28247,7 @@ op GET /api/v1/notifications listNotifications 200 workspace:read
         receiptId string!?
         recipientMembershipId string!
         simulationRunId string!?
+        standingNameAnswerId string!?
         storageAllowanceWarningId string!?
         supportTicketId string!?
         supportTicketMessageId string!?
@@ -28266,7 +28272,7 @@ op GET /api/v1/notifications/{notificationId} readNotification 200 workspace:rea
       findingId string!?
       id string!
       jobKind string?
-      kind string! enum=action_completed|action_event_dead_lettered|approval_waiting|compute_allowance_reached|cron_escalate|cron_notify|data_silo_stream_paused|data_silo_view_removed|developer_budget_reached|developer_budget_yours|element_deprecated|element_retiring|finding_new|job_finished|object_view_layout_invalidated|operator_access_emergency|operator_access_waiting|pipeline_join_devalidated|pipeline_run_failed|pipeline_update_blocked|pipeline_update_waiting|pipeline_updated|relationship_devalidated|scenario_run_complete|storage_allowance_reached|support_replied|use_case_question
+      kind string! enum=action_completed|action_event_dead_lettered|approval_waiting|compute_allowance_reached|cron_escalate|cron_notify|data_silo_stream_paused|data_silo_view_removed|developer_budget_reached|developer_budget_yours|element_deprecated|element_retiring|finding_new|job_finished|object_view_layout_invalidated|operator_access_emergency|operator_access_waiting|pipeline_join_devalidated|pipeline_run_failed|pipeline_update_blocked|pipeline_update_waiting|pipeline_updated|relationship_devalidated|scenario_run_complete|standing_answer_used|storage_allowance_reached|support_replied|use_case_question
       objectViewLayoutId string!?
       ontologyElementId string!?
       operatorAccessSessionId string!?
@@ -28278,6 +28284,7 @@ op GET /api/v1/notifications/{notificationId} readNotification 200 workspace:rea
       receiptId string!?
       recipientMembershipId string!
       simulationRunId string!?
+      standingNameAnswerId string!?
       storageAllowanceWarningId string!?
       supportTicketId string!?
       supportTicketMessageId string!?
@@ -28302,7 +28309,7 @@ op POST /api/v1/notifications/{notificationId}/acknowledgement acknowledgeNotifi
       findingId string!?
       id string!
       jobKind string?
-      kind string! enum=action_completed|action_event_dead_lettered|approval_waiting|compute_allowance_reached|cron_escalate|cron_notify|data_silo_stream_paused|data_silo_view_removed|developer_budget_reached|developer_budget_yours|element_deprecated|element_retiring|finding_new|job_finished|object_view_layout_invalidated|operator_access_emergency|operator_access_waiting|pipeline_join_devalidated|pipeline_run_failed|pipeline_update_blocked|pipeline_update_waiting|pipeline_updated|relationship_devalidated|scenario_run_complete|storage_allowance_reached|support_replied|use_case_question
+      kind string! enum=action_completed|action_event_dead_lettered|approval_waiting|compute_allowance_reached|cron_escalate|cron_notify|data_silo_stream_paused|data_silo_view_removed|developer_budget_reached|developer_budget_yours|element_deprecated|element_retiring|finding_new|job_finished|object_view_layout_invalidated|operator_access_emergency|operator_access_waiting|pipeline_join_devalidated|pipeline_run_failed|pipeline_update_blocked|pipeline_update_waiting|pipeline_updated|relationship_devalidated|scenario_run_complete|standing_answer_used|storage_allowance_reached|support_replied|use_case_question
       objectViewLayoutId string!?
       ontologyElementId string!?
       operatorAccessSessionId string!?
@@ -28314,6 +28321,7 @@ op POST /api/v1/notifications/{notificationId}/acknowledgement acknowledgeNotifi
       receiptId string!?
       recipientMembershipId string!
       simulationRunId string!?
+      standingNameAnswerId string!?
       storageAllowanceWarningId string!?
       supportTicketId string!?
       supportTicketMessageId string!?
@@ -28338,7 +28346,7 @@ op POST /api/v1/notifications/{notificationId}/read markNotificationRead 200 wor
       findingId string!?
       id string!
       jobKind string?
-      kind string! enum=action_completed|action_event_dead_lettered|approval_waiting|compute_allowance_reached|cron_escalate|cron_notify|data_silo_stream_paused|data_silo_view_removed|developer_budget_reached|developer_budget_yours|element_deprecated|element_retiring|finding_new|job_finished|object_view_layout_invalidated|operator_access_emergency|operator_access_waiting|pipeline_join_devalidated|pipeline_run_failed|pipeline_update_blocked|pipeline_update_waiting|pipeline_updated|relationship_devalidated|scenario_run_complete|storage_allowance_reached|support_replied|use_case_question
+      kind string! enum=action_completed|action_event_dead_lettered|approval_waiting|compute_allowance_reached|cron_escalate|cron_notify|data_silo_stream_paused|data_silo_view_removed|developer_budget_reached|developer_budget_yours|element_deprecated|element_retiring|finding_new|job_finished|object_view_layout_invalidated|operator_access_emergency|operator_access_waiting|pipeline_join_devalidated|pipeline_run_failed|pipeline_update_blocked|pipeline_update_waiting|pipeline_updated|relationship_devalidated|scenario_run_complete|standing_answer_used|storage_allowance_reached|support_replied|use_case_question
       objectViewLayoutId string!?
       ontologyElementId string!?
       operatorAccessSessionId string!?
@@ -28350,6 +28358,7 @@ op POST /api/v1/notifications/{notificationId}/read markNotificationRead 200 wor
       receiptId string!?
       recipientMembershipId string!
       simulationRunId string!?
+      standingNameAnswerId string!?
       storageAllowanceWarningId string!?
       supportTicketId string!?
       supportTicketMessageId string!?
@@ -33026,6 +33035,7 @@ op POST /api/v1/ontology/relationship-questions/answers answerOntologyRelationsh
     name string!
     patternIds array!
       [] string:uuid!
+    standing boolean
     target object!
       connectionId string:uuid!
       field string!
@@ -33033,6 +33043,7 @@ op POST /api/v1/ontology/relationship-questions/answers answerOntologyRelationsh
   response object!
     decided integer!
     skipped integer!
+    standingAnswerId string:uuid!?
 op GET /api/v1/ontology/relationships listOntologyRelationships 200 model:read
   query.state string enum=confirmed|discovered|inferred|rejected|validated
   query.connectionId string:uuid
@@ -33891,6 +33902,39 @@ op POST /api/v1/ontology/rollbacks openOntologyRollback 201 model:write
     status string! enum=approved|draft|in_review|merged|rejected|withdrawn
     submittedAt string!?
     title string!
+op GET /api/v1/ontology/standing-answers listOntologyStandingAnswers 200 model:read
+  response object!
+    answers array!
+      [] object!
+        answer string! enum=no|yes
+        decidedAt string!
+        decidedBy string:uuid!
+        id string:uuid!
+        lastUsedAt string!?
+        meaning string!?
+        name string!
+        target object!
+          connectionId string:uuid!
+          field string!
+          object string!
+        uses integer!
+    withheld integer!
+op POST /api/v1/ontology/standing-answers/{answerId}/withdraw withdrawOntologyStandingAnswer 200 model:write
+  path.answerId string:uuid!
+  response object!
+    answer object!
+      answer string! enum=no|yes
+      decidedAt string!
+      decidedBy string:uuid!
+      id string:uuid!
+      lastUsedAt string!?
+      meaning string!?
+      name string!
+      target object!
+        connectionId string:uuid!
+        field string!
+        object string!
+      uses integer!
 op GET /api/v1/ontology/versions listOntologyVersions 200 model:read
   query.branchId string:uuid
   query.limit integer

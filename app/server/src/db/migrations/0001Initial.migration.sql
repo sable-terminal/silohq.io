@@ -6957,10 +6957,13 @@ create table connect.conformance_runs (
   passed_count    integer not null default 0 check (passed_count >= 0),
   failed_count    integer not null default 0 check (failed_count >= 0),
   test_record_ref text,
+  -- ENG-751: asked by a person to connect it once the tests pass: confirmed and activated as them, then modelled.
+  then_connect    boolean not null default false,
   started_at      timestamptz not null default now(),
   completed_at    timestamptz,
   unique (organisation_id, id),
-  foreign key (organisation_id, connection_id) references connect.connections (organisation_id, id)
+  foreign key (organisation_id, connection_id) references connect.connections (organisation_id, id),
+  check (not then_connect or trigger = 'manual')
 );
 comment on table connect.conformance_runs is
   'One execution of the versioned conformance suite against a connection and manifest (spec 17.2).';
@@ -9457,6 +9460,43 @@ select platform.enable_tenant_rls('ontology.relationship_pattern_events');
 
 grant select, insert on ontology.relationship_pattern_events to silo_app;
 grant select on ontology.relationship_pattern_events to silo_report;
+
+-- C.H.A.O.S stage 12, D-53 (Tommy, 25 December 2026): a person's answer about a field name, let stand for fields of that
+-- name in systems connected later. A standing decision under invariant 9 (D-52): made explicitly by one who may confirm
+-- the model, used only while they still may, each use recorded and undoable, its maker told, withdrawn at any time.
+create table ontology.standing_name_answers (
+  id                     uuid primary key,
+  organisation_id        uuid not null references iam.organisations (id),
+  target_connection_id   uuid not null,
+  target_object          text not null check (length(btrim(target_object)) between 1 and 200),
+  target_field           text not null check (length(btrim(target_field)) between 1 and 200),
+  name                   text not null check (length(btrim(name)) between 1 and 200),
+  answer                 text not null check (answer in ('yes', 'no')),
+  meaning                text check (meaning is null or length(btrim(meaning)) between 1 and 500),
+  decided_by             uuid not null,
+  decided_at             timestamptz not null default now(),
+  uses                   integer not null default 0 check (uses >= 0),
+  last_used_at           timestamptz,
+  withdrawn_by           uuid,
+  withdrawn_at           timestamptz,
+  unique (organisation_id, id),
+  check ((withdrawn_by is null) = (withdrawn_at is null)),
+  constraint standing_name_answers_decided_by_fkey
+    foreign key (organisation_id, decided_by) references iam.memberships (organisation_id, id),
+  constraint standing_name_answers_withdrawn_by_fkey
+    foreign key (organisation_id, withdrawn_by) references iam.memberships (organisation_id, id)
+);
+comment on table ontology.standing_name_answers is
+  'C.H.A.O.S D-53: an answer about a field name let stand, as a standing decision, for fields of that name connected later.';
+create unique index standing_name_answers_open on ontology.standing_name_answers
+  (organisation_id, target_connection_id, target_object, target_field, lower(name)) where withdrawn_at is null;
+create index standing_name_answers_decided_by on ontology.standing_name_answers (organisation_id, decided_by);
+create index standing_name_answers_withdrawn_by on ontology.standing_name_answers (organisation_id, withdrawn_by) where withdrawn_by is not null;
+select platform.enable_tenant_rls('ontology.standing_name_answers');
+
+grant select, insert on ontology.standing_name_answers to silo_app;
+grant update (uses, last_used_at, withdrawn_by, withdrawn_at) on ontology.standing_name_answers to silo_app;
+grant select on ontology.standing_name_answers to silo_report;
 
 -- Proven chains (C.H.A.O.S, CH-79, ENG-641): a sequence of links an answer crossed, each standing as fact when it did,
 -- kept so the same kind of question reuses the route rather than finding it again. Each record is still checked when it
@@ -14300,6 +14340,8 @@ create table workspace.notifications (
   data_silo_stream_batch_id uuid,
   -- ENG-725: a Developer Mode budget reached 80% or 100%.
   developer_budget_warning_id uuid,
+  -- C.H.A.O.S D-53: Silo decided links under an answer the recipient let stand (each use, a notice).
+  standing_name_answer_id  uuid,
   kind                     text not null check (kind in ('cron_notify', 'cron_escalate', 'approval_waiting',
                                                          'finding_new', 'scenario_run_complete',
                                                          'operator_access_waiting', 'operator_access_emergency',
@@ -14311,7 +14353,7 @@ create table workspace.notifications (
                                                          'pipeline_join_devalidated', 'storage_allowance_reached',
                                                          'compute_allowance_reached', 'data_silo_view_removed',
                                                          'data_silo_stream_paused', 'developer_budget_reached',
-                                                         'developer_budget_yours')),
+                                                         'developer_budget_yours', 'standing_answer_used')),
   channel                  text not null default 'in_app' check (channel in ('in_app', 'email', 'mobile_push')),
   created_at               timestamptz not null default now(),
   delivered_at             timestamptz,
@@ -14327,11 +14369,12 @@ create table workspace.notifications (
   foreign key (organisation_id, background_job_id) references platform.background_jobs (organisation_id, id),
   foreign key (organisation_id, pipeline_update_id) references workspace.pipeline_updates (organisation_id, id),
   foreign key (organisation_id, pipeline_join_link_id) references workspace.pipeline_join_links (organisation_id, id),
+  foreign key (organisation_id, standing_name_answer_id) references ontology.standing_name_answers (organisation_id, id),
   check (num_nonnulls(automation_run_action_id, approval_chain_id, finding_id, simulation_run_id, operator_access_session_id, receipt_id,
                       action_event_subscription_id, object_view_layout_id, ontology_element_id, pipeline_run_id,
                       support_ticket_message_id, use_case_question_id, background_job_id, pipeline_update_id,
                       pipeline_join_link_id, storage_allowance_warning_id, compute_allowance_warning_id,
-                      data_silo_view_id, data_silo_stream_batch_id, developer_budget_warning_id) = 1),
+                      data_silo_view_id, data_silo_stream_batch_id, developer_budget_warning_id, standing_name_answer_id) = 1),
   check ((support_ticket_id is not null) = (support_ticket_message_id is not null)),
   check (case kind
            when 'cron_notify'           then automation_run_action_id is not null
@@ -14363,6 +14406,7 @@ create table workspace.notifications (
            when 'data_silo_stream_paused' then data_silo_stream_batch_id is not null
            when 'developer_budget_reached' then developer_budget_warning_id is not null
            when 'developer_budget_yours' then developer_budget_warning_id is not null
+           when 'standing_answer_used' then standing_name_answer_id is not null
          end),
   check ((acknowledge_due_at is not null) = (kind = 'cron_escalate')),
   check (acknowledged_at is null or kind = 'cron_escalate'),
@@ -14390,6 +14434,8 @@ create unique index notifications_once_pipeline_run
   on workspace.notifications (organisation_id, recipient_membership_id, kind, channel, pipeline_run_id)
   where pipeline_run_id is not null;
 create index notifications_pipeline_run on workspace.notifications (organisation_id, pipeline_run_id) where pipeline_run_id is not null;
+-- D-53: a notice each time a standing answer is used, so no once-only index; looked up by its answer.
+create index notifications_standing_name_answer on workspace.notifications (organisation_id, standing_name_answer_id) where standing_name_answer_id is not null;
 create unique index notifications_once_background_job
   on workspace.notifications (organisation_id, recipient_membership_id, kind, channel, background_job_id)
   where background_job_id is not null;

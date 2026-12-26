@@ -23,6 +23,7 @@ const columns = {
   passedCount: column.int4({ gte: 0 }),
   failedCount: column.int4({ gte: 0 }),
   testRecordRef: column.text().nullable(),
+  thenConnect: column.bool(),
   startedAt: column.timestamptz(),
   completedAt: column.timestamptz().nullable(),
 };
@@ -44,6 +45,7 @@ export const newConformanceRunSchema = z.strictObject({
   passedCount: columns.passedCount.exactOptional(),
   failedCount: columns.failedCount.exactOptional(),
   testRecordRef: columns.testRecordRef.exactOptional(),
+  thenConnect: columns.thenConnect.exactOptional(),
   startedAt: columns.startedAt.exactOptional(),
   completedAt: columns.completedAt.exactOptional(),
 }) satisfies z.ZodType<NewConformanceRun>;
@@ -60,6 +62,7 @@ export const conformanceRunChangesSchema = z.strictObject({
   passedCount: columns.passedCount.exactOptional(),
   failedCount: columns.failedCount.exactOptional(),
   testRecordRef: columns.testRecordRef.exactOptional(),
+  thenConnect: columns.thenConnect.exactOptional(),
   startedAt: columns.startedAt.exactOptional(),
   completedAt: columns.completedAt.exactOptional(),
 }) satisfies z.ZodType<ConformanceRunChanges>;

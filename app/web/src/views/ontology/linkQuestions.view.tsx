@@ -5,16 +5,18 @@
 // fields is an employee id; their names are approved_by, raised_by and owner: which are people?" One answer decides
 // every field listed under that name, in the answering person's name; the values proved each one already.
 
-import { Fragment } from 'react';
+import { Fragment, useState } from 'react';
 import { Badge } from '../../components/badge.component.tsx';
 import { Button } from '../../components/button.component.tsx';
-import { FormActions } from '../../components/field.component.tsx';
+import { Checkbox, FormActions } from '../../components/field.component.tsx';
 import { Panel, Section } from '../../components/page.component.tsx';
 import { ErrorMessage } from '../../components/states.component.tsx';
 import { DataTable } from '../../components/table.component.tsx';
 import { useToast } from '../../components/toast.component.tsx';
 import { useMutation, useQuery } from '../../data/query.data.ts';
 import { useConnectionNames } from '../../hooks/connections.hook.ts';
+import { useDirectory } from '../../hooks/directory.hook.ts';
+import { Time } from '../../components/time.component.tsx';
 import { plural } from '../../utils/format.util.ts';
 import { singularOf } from '../../utils/singular.util.ts';
 import styles from './ontology.view.module.css';
@@ -41,21 +43,26 @@ export function LinkQuestions() {
   const say = useToast();
   const answer = useMutation('answerOntologyRelationshipQuestion', { invalidates: ['listOntologyRelationshipQuestions', 'listOntologyRelationships', 'readOntologyRelationship'] });
   const nameOf = useConnectionNames();
+  // D-53: chosen per question, never by default: the answers stand for fields of these names in systems connected later.
+  const [standing, setStanding] = useState<ReadonlySet<string>>(new Set());
   const list = questions.data?.questions ?? [];
-  if (list.length === 0) return null;
+  if (list.length === 0) return <StandingAnswers />;
   const links = list.reduce((n, q) => n + q.names.reduce((m, x) => m + x.links.length, 0), 0);
   const reply = async (q: Question, named: Named, yes: boolean) => {
+    const stands = standing.has(keyOf(q));
     const r = await answer.run({ body: {
-      target: q.target, name: named.name, answer: yes ? 'yes' : 'no', patternIds: named.links.map((l) => l.patternId),
+      target: q.target, name: named.name, answer: yes ? 'yes' : 'no', patternIds: named.links.map((l) => l.patternId), ...(stands ? { standing: true } : {}),
     } });
     if (!r.ok) return;
     const kind = kindOf(q.target.object);
     const n = r.data.decided;
+    const later = r.data.standingAnswerId !== null ? ` It stands for fields named ${named.name} in systems connected later too.` : '';
     say(yes
-      ? `${plural(n, 'link')} named ${named.name} confirmed: answers now use ${n === 1 ? 'it' : 'them'} as ${article(kind)} ${kind}`
-      : `${plural(n, 'link')} named ${named.name} rejected: answers will not use ${n === 1 ? 'it' : 'them'}`);
+      ? `${plural(n, 'link')} named ${named.name} confirmed: answers now use ${n === 1 ? 'it' : 'them'} as ${article(kind)} ${kind}.${later}`
+      : `${plural(n, 'link')} named ${named.name} rejected: answers will not use ${n === 1 ? 'it' : 'them'}.${later}`);
   };
   return (
+    <>
     <Section title="Questions about links"
       description={`Silo checked these fields against the data: every value is a key of the record named. Their names do not say whether they mean that record, so a person decides. One answer covers every field with that name: ${plural(links, 'link')} in ${plural(list.length, 'question')}. What tasks need comes first; the rest can wait.`}>
       {answer.error !== undefined ? <ErrorMessage error={answer.error} /> : null}
@@ -69,6 +76,10 @@ export function LinkQuestions() {
                 <strong>Are these {kind}s?</strong> {plural(fields, 'field')} hold {q.target.object}.{q.target.field} from {nameOf(q.target.connectionId)} in every value Silo checked.
                 {' '}Answer for each name: Yes if a field with that name means {article(kind)} {kind}, No if its values only look like one.
               </p>
+              <Checkbox label="Let my answers here stand for systems connected later"
+                checked={standing.has(keyOf(q))}
+                onChange={() => setStanding((was) => { const next = new Set(was); if (next.has(keyOf(q))) next.delete(keyOf(q)); else next.add(keyOf(q)); return next; })}
+                hint={`Silo then answers the same way, in your name, for fields with these names holding ${q.target.object}.${q.target.field} in systems connected later, while you may still confirm the model. You are told each time, can undo each one, and can withdraw it below.`} />
             </Panel>
             <DataTable label={`Fields holding ${q.target.object}.${q.target.field}`} rows={q.names} rowKey={(x) => x.name} columns={[
               { id: 'name', header: 'Named', primary: true, cell: (x) => (
@@ -91,6 +102,43 @@ export function LinkQuestions() {
         );
       })}
       {(questions.data?.withheld ?? 0) > 0 ? <p className={styles.muted}>{plural(questions.data!.withheld, 'more link')} wait on someone who may see the systems they join.</p> : null}
+    </Section>
+    <StandingAnswers />
+    </>
+  );
+}
+
+const keyOf = (q: Question) => `${q.target.connectionId}|${q.target.object}|${q.target.field}`;
+
+/**
+ * D-53: the answers people let stand for systems connected later (standing decisions, invariant 9): what each says, who
+ * made it, how often Silo has used it, and a way to withdraw it. What it decided stays, each undoable on its link.
+ */
+function StandingAnswers() {
+  const standing = useQuery('listOntologyStandingAnswers', {}, { staleMs: 30_000 });
+  const withdraw = useMutation('withdrawOntologyStandingAnswer', { invalidates: ['listOntologyStandingAnswers'] });
+  const people = useDirectory();
+  const nameOf = useConnectionNames();
+  const say = useToast();
+  const answers = standing.data?.answers ?? [];
+  if (answers.length === 0) return null;
+  return (
+    <Section title="Answers that stand for systems connected later"
+      description="Silo answers these questions the same way when a system connected later has a field with the same name holding the same key, in the name of whoever let the answer stand. Withdraw one and later systems are asked again; what it already decided stays, and each can be undone on its link.">
+      {withdraw.error !== undefined ? <ErrorMessage error={withdraw.error} /> : null}
+      <DataTable label="Standing answers" rows={answers} rowKey={(a) => a.id} columns={[
+        { id: 'name', header: 'Named', primary: true, cell: (a) => <span className={styles.mono}>{a.name}</span> },
+        { id: 'answer', header: 'Answer', cell: (a) => (a.answer === 'yes' ? `Yes, ${article(kindOf(a.target.object))} ${kindOf(a.target.object)}${a.meaning === null ? '' : ` (${a.meaning})`}` : `No, not ${article(kindOf(a.target.object))} ${kindOf(a.target.object)}`) },
+        { id: 'key', header: 'Holding', cell: (a) => `${a.target.object}.${a.target.field} in ${nameOf(a.target.connectionId)}` },
+        { id: 'by', header: 'Let stand by', cell: (a) => <span>{people.nameOf(a.decidedBy)}, <Time value={a.decidedAt} /></span> },
+        { id: 'uses', header: 'Used for', width: 'sm', align: 'end', sortValue: (a) => a.uses, cell: (a) => (a.uses === 0 ? 'Not yet' : plural(a.uses, 'field')) },
+        { id: 'withdraw', header: <span className="visually-hidden">Withdraw</span>, align: 'end', cell: (a) => (
+          <Button size="sm" blocked={withdraw.blocked} pending={withdraw.pending} onClick={async () => {
+            const r = await withdraw.run({ params: { answerId: a.id } });
+            if (r.ok) say(`The answer for ${a.name} no longer stands: systems connected later will be asked`);
+          }}>Withdraw</Button>
+        ) },
+      ]} />
     </Section>
   );
 }

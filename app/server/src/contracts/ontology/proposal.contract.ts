@@ -292,7 +292,8 @@ export const deriveAndApply = defineContract({
  * returned, not started again.
  */
 export const startDeriveAndApply = defineContract({
-  service: 'ontology', name: 'startDeriveAndApply', method: 'POST', path: '/v1/ontology/automatic-derivation-jobs', callers: ['gateway'],
+  // connect-registry (ENG-751): a connection a person activates is modelled at once, as them, with no step of theirs.
+  service: 'ontology', name: 'startDeriveAndApply', method: 'POST', path: '/v1/ontology/automatic-derivation-jobs', callers: ['gateway', 'connect-registry'],
   context: 'organisation', idempotency: 'none',
   body: z.strictObject({ connectionId: z.uuid() }),
   response: z.object({ job: backgroundJobView }),

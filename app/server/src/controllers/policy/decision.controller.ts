@@ -9,7 +9,8 @@ import { actorOf, AUDITED_DENIALS, recordCeilingRefusal, recordDenial, type Admi
 import * as governance from '../../services/policy/governance.service.ts';
 
 /** Callers that may ask a decision for a member who is not present: actions, for a webhook's owner (DM6, D-37). */
-const ABSENT_DECIDERS: ReadonlySet<string> = new Set(['actions']);
+// actions: a webhook's delivery, for its owner (DM6). ontology: a standing answer applied for its maker (D-53, invariant 9).
+const ABSENT_DECIDERS: ReadonlySet<string> = new Set(['actions', 'ontology']);
 
 export function decisionController(deps: AdminDeps): {
   authorise: RouteHandlers<typeof authorise>;
@@ -25,7 +26,7 @@ export function decisionController(deps: AdminDeps): {
       async handle(input, ctx) {
         const absent = input.body.asMembershipId;
         if (absent !== undefined && !ABSENT_DECIDERS.has(ctx.caller)) {
-          throw new AppError('forbidden', 'only a webhook\'s delivery asks for a member who is not present', { code: 'policy.as_member_refused' });
+          throw new AppError('forbidden', 'only a webhook\'s delivery or a standing answer asks for a member who is not present', { code: 'policy.as_member_refused' });
         }
         const actor = absent === undefined ? actorOf(ctx) : { organisationId: ctx.request.organisationId!, membershipId: absent, sessionId: undefined };
         const decide = (where: { scopeId?: string | undefined; organisationWide?: boolean }) => deps.policy.decide({
@@ -89,7 +90,7 @@ export function decisionController(deps: AdminDeps): {
       async handle(input, ctx) {
         const { asMembershipId, ...body } = input.body;
         if (asMembershipId !== undefined && ctx.caller !== 'recognition' && ctx.caller !== 'warehouse-access' && !ABSENT_DECIDERS.has(ctx.caller)) {
-          throw new AppError('forbidden', 'only recognition, a Data Silo stream and a webhook\'s delivery ask for a member who is not present', {
+          throw new AppError('forbidden', 'only recognition, a Data Silo stream, a webhook\'s delivery and a standing answer ask for a member who is not present', {
             code: 'policy.as_member_refused',
           });
         }

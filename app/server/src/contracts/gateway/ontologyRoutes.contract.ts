@@ -362,6 +362,19 @@ export const answerOntologyRelationshipQuestion = definePublicRoute({
   call: (input) => ({ body: input.body }), reply: (output) => output,
 });
 
+// D-53: an answer about a field name let stand for systems connected later; withdrawn at any time.
+export const listOntologyStandingAnswers = definePublicRoute({
+  name: 'listOntologyStandingAnswers', method: 'GET', path: '/ontology/standing-answers', session: 'complete', permission: view,
+  response: rm.listStandingAnswers.response, forwards: rm.listStandingAnswers,
+  call: () => ({}), reply: (output) => output,
+});
+
+export const withdrawOntologyStandingAnswer = definePublicRoute({
+  name: 'withdrawOntologyStandingAnswer', method: 'POST', path: '/ontology/standing-answers/:answerId/withdraw', session: 'complete', permission: view,
+  params: rm.withdrawStandingAnswer.params, response: rm.withdrawStandingAnswer.response, forwards: rm.withdrawStandingAnswer,
+  call: (input) => ({ params: input.params }), reply: (output) => output,
+});
+
 export const undoOntologyRelationshipChange = definePublicRoute({
   name: 'undoOntologyRelationshipChange', method: 'POST', path: '/ontology/relationships/:patternId/undo', session: 'complete', permission: view,
   params: rm.undoRelationshipChange.params, response: rm.undoRelationshipChange.response, forwards: rm.undoRelationshipChange,
@@ -402,6 +415,6 @@ export const ONTOLOGY_ROUTES = [
   deprecateOntologyElement, retireOntologyElement, openOntologyRollback, saveOntologyObjectSet, listOntologyObjectSets, readOntologyObjectSet,
   archiveOntologyObjectSet,
   listOntologyRelationships, readOntologyRelationship, disputeOntologyRelationship, decideOntologyRelationship, undoOntologyRelationshipChange,
-  listOntologyRelationshipQuestions, answerOntologyRelationshipQuestion,
+  listOntologyRelationshipQuestions, answerOntologyRelationshipQuestion, listOntologyStandingAnswers, withdrawOntologyStandingAnswer,
   listOntologyRelationshipChains, recordOntologyWrittenJoins, proveOntologyRelationships, retestOntologyRelationships,
 ] as const;

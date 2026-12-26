@@ -81,6 +81,8 @@ export const conformanceRunView = z.object({
   notApplicableCount: z.number().int(),
   startedAt: z.string(),
   completedAt: z.string().nullable(),
+  /** ENG-751: the person asked Silo to confirm and activate the connection once these tests pass. */
+  thenConnect: z.boolean(),
   tests: conformanceResults,
   gate: z.object({
     verified: z.boolean(),
@@ -108,7 +110,12 @@ export const startConformanceRun = defineContract({
      * apply). The run is recorded against that version.
      */
     manifestId: z.uuid().optional(),
-  }),
+    /**
+     * ENG-751: a person's run (trigger manual) that, once its tests pass, confirms and activates the connection as them
+     * (each move refused where they may not make it, and said in the log), after which Silo models it and links it.
+     */
+    thenConnect: z.boolean().optional(),
+  }).refine((b) => b.thenConnect !== true || b.trigger === 'manual', { message: 'only a person\'s run connects what it tests', path: ['thenConnect'] }),
   response: runView,
   // The run continues after the reply; read it back to see it complete.
   status: 202,

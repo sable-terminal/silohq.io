@@ -9,7 +9,7 @@ import { getRelationship, listRelationships, standRoutes, type PatternView, type
 import type { PipelineDocument } from '../../contracts/workspace/pipeline.contract.ts';
 import { inTransaction } from '../../infra/postgres.infra.ts';
 import type { NewPipelineJoinLink } from '../../models/workspace/pipelineJoinLink.model.ts';
-import { pipelineJoinLinkRepo } from '../../repos/workspace/index.repo.ts';
+import { pipelineJoinLinkRepo, pipelineUpdateRepo, pipelineVersionRepo } from '../../repos/workspace/index.repo.ts';
 import { AppError, isAppError } from '../../utils/errors.util.ts';
 import { uuidv7 } from '../../utils/id.util.ts';
 import type { Context, WorkspaceDeps } from './deps.service.ts';
@@ -151,6 +151,36 @@ export async function cautionsOf(deps: WorkspaceDeps, ctx: Context, pipelineId: 
     return [];
   }
 }
+
+/** D-55: a version Silo released on a link that no longer holds, the version it came from, and why in words. */
+export type ReleasedOnBroken = { version: number; previousVersion: number; step: number; holder: string; target: string; why: string };
+
+/**
+ * D-55 (Tommy, 25 December 2026): a version Silo itself released (a stage 10 update within its owner's limits, status
+ * released) whose link no longer holds is not run. The evidence Silo acted on is gone, so under invariant 9 the next
+ * step is a person's: its owner, told when the link stopped holding, goes back to the version it came from or saves a
+ * change. A version a person saved, or an update its owner approved, keeps the caution (cautionsOf). Read as the
+ * caller: a link they may not see is not theirs to be refused on (stage 9).
+ */
+export async function releasedOnBroken(deps: WorkspaceDeps, ctx: Context, organisationId: string, pipelineId: string, version: number): Promise<ReleasedOnBroken | undefined> {
+  const update = await inTransaction(deps.databases.pool('control'), ctx.request, async (db) => {
+    const v = await pipelineVersionRepo.findByKey(db, { organisationId, pipelineId, version });
+    if (v === undefined || v.updateId === null) return undefined;
+    const u = await pipelineUpdateRepo.findById(db, v.updateId);
+    return u?.status === 'released' ? u : undefined;
+  }, { readOnly: true });
+  if (update === undefined) return undefined;
+  const now = await linkSeen(deps, ctx, update.patternId);
+  if (now === undefined || usable(now)) return undefined;
+  return {
+    version, previousVersion: update.fromVersion, step: update.step,
+    holder: `${now.holder.object}.${now.holder.field}`, target: `${now.target.object}.${now.target.field}`, why: whyBroken(now),
+  };
+}
+
+/** D-55: the refusal of a run of such a version, in words, naming the version to go back to. */
+export const releasedRefusal = (r: ReleasedOnBroken) =>
+  `Silo released version ${r.version} to join ${r.holder} to ${r.target} at step ${r.step}, and ${r.why}, so it is not run: go back to version ${r.previousVersion} under Versions, or save a change`;
 
 /**
  * Rollback only where what it depends on is still valid: a version whose join stood on a link that no longer holds (the

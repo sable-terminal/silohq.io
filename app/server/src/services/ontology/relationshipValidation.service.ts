@@ -41,7 +41,11 @@ export interface TestResult { test: 'existence' | 'match_rate' | 'uniqueness' | 
  * One value read: its fingerprint, whether the target holds it (once, or more than once), and, for each of the holder's
  * grouping fields, which group its record is in (an index; the group's value never leaves the read). Never the value.
  */
-export interface Observation { fingerprint: string; held: boolean; ambiguous: boolean; groups?: number[] | undefined }
+export interface Observation {
+  fingerprint: string; held: boolean; ambiguous: boolean; groups?: number[] | undefined;
+  /** D-54: how many of the holder's records read hold the value; absent where the read did not count them. */
+  rows?: number | undefined;
+}
 
 /** What one read of the sources found, before it is judged against what was tested before. */
 export interface Observed {
@@ -90,6 +94,8 @@ export interface Judgement {
   exception?: { field: string; tested: number; matched: number } | undefined;
   /** That group, as an index into the read's groups of the field (ENG-641: its own key is looked for); never stored. */
   exceptionGroup?: number | undefined;
+  /** D-54: the link holds over the records read, not their distinct values: how many records hold a key, of how many. */
+  rows?: { matched: number; tested: number } | undefined;
 }
 
 /** A pattern's ends as the engine names them: the field holding the key, and the key it holds. */
@@ -223,6 +229,29 @@ export function judge(observed: Observed, prior: ReadonlySet<string>, before: { 
     return { outcome, tests, statement, tested, matched, ambiguous, newTested, newMatched, totalTested, totalMatched, confidence };
   };
 
+  /**
+   * D-54 (Tommy, 25 December 2026; stage 13): short over distinct values, the same values judged over the records holding
+   * them: credibly 90% of the records hold a key (the whole population at 90%), with at least ten distinct values keys.
+   * Only where every value read was counted. The records naming no record are never part of the link: once it holds, the
+   * dangling-reference detector raises them as findings (stage 8).
+   */
+  const overRows = (set: readonly Observation[], complete: boolean): Judgement | undefined => {
+    if (set.length === 0 || set.some((o) => o.rows === undefined)) return undefined;
+    // A group of records keyed elsewhere (CH-74) explains the strays better: it is learned, not counted past.
+    if ((observed.groupFields?.length ?? 0) > 0 && sharedCause(set, observed.groupFields!, complete) !== undefined) return undefined;
+    const keys = set.filter((o) => o.held).length;
+    if (keys < MIN_DISTINCT) return undefined;
+    const rowsTested = set.reduce((n, o) => n + o.rows!, 0);
+    const rowsMatched = set.reduce((n, o) => n + (o.held ? o.rows! : 0), 0);
+    const ok = complete ? rowsMatched / rowsTested >= MIN_CONTAINMENT : probabilityAbove(MIN_CONTAINMENT, rowsMatched, rowsTested) >= CREDIBILITY;
+    if (!ok) return undefined;
+    const naming = set.length - keys;
+    tests.push({ test: 'match_rate', outcome: 'pass', detail: `${keys} of ${set.length} values found; over records, ${rowsMatched} of ${rowsTested}` });
+    const j = done('pass', `${rowsMatched} of the ${rowsTested} ${ends.holder.object} records ${complete ? '' : 'read '}hold ${target} keys in ${holder}`
+      + `; ${naming} ${naming === 1 ? 'value names' : 'values name'} no record of ${target}, raised as findings rather than part of the link`);
+    return { ...j, rows: { matched: rowsMatched, tested: rowsTested } };
+  };
+
   if (tested === 0) {
     tests.push({ test: 'match_rate', outcome: 'insufficient', detail: `${holder} holds no values to test` });
     return done('insufficient', `${holder} holds no values, so the link could not be tested`);
@@ -273,6 +302,8 @@ export function judge(observed: Observed, prior: ReadonlySet<string>, before: { 
       tests.push({ test: 'match_rate', outcome: 'pass', detail: `${matched} of ${tested} values found` });
       return done('pass', `${matched} of the ${tested} values in ${holder} are ${target} keys: every value was read`);
     }
+    const rows = overRows(all, true);
+    if (rows !== undefined) return rows;
     tests.push({ test: 'match_rate', outcome: 'fail', detail: `${matched} of ${tested} values found` });
     return done('fail', `only ${matched} of the ${tested} values in ${holder} are ${target} keys`, true);
   }
@@ -290,6 +321,8 @@ export function judge(observed: Observed, prior: ReadonlySet<string>, before: { 
     tests.push({ test: 'match_rate', outcome: 'pass', detail: `${m} of ${n} values${of} found` });
     return done('pass', `${m} of ${n} values in ${holder}${of} are ${target} keys`);
   }
+  const rows = overRows(basis === 'new' ? fresh : all, false);
+  if (rows !== undefined) return rows;
   if (ownProbability <= 1 - CREDIBILITY) {
     tests.push({ test: 'match_rate', outcome: 'fail', detail: `${m} of ${n} values${of} found` });
     return done('fail', `only ${m} of ${n} values in ${holder}${of} are ${target} keys`, true);
@@ -320,6 +353,8 @@ export interface HolderValues {
   groupFields: string[];
   /** Every distinct value of the object was read. */
   whole: boolean;
+  /** D-54: how many of the records read hold each value. */
+  rowsOf: Map<string, number>;
   /** population: the distinct values across the whole object (grouped at the source where it can); ends: both ends of the values in sort order. */
   method: 'population' | 'ends';
   rowsRead: number;
@@ -336,13 +371,18 @@ export function spread(values: readonly string[], max: number): string[] {
 }
 
 /** Each distinct value's groups, by the first record that holds it (pure). */
-function valuesOf(rows: readonly Record<string, unknown>[], fields: readonly string[], groupFields: readonly string[])
-  : { groupsOf: Map<string, number[]>; groupValues: string[][] } {
+function valuesOf(rows: readonly Record<string, unknown>[], fields: readonly string[], groupFields: readonly string[], countField?: string)
+  : { groupsOf: Map<string, number[]>; groupValues: string[][]; rowsOf: Map<string, number> } {
   const groupIndex = groupFields.map(() => new Map<string, number>());
   const groupsOf = new Map<string, number[]>();
+  // D-54: how many records hold each value: a grouped read's count, else one a row read.
+  const rowsOf = new Map<string, number>();
   for (const r of rows) {
     const v = keyOfRow(r, fields);
-    if (v === null || groupsOf.has(v)) continue;
+    if (v === null) continue;
+    const n = countField === undefined ? 1 : Number(r[countField]);
+    rowsOf.set(v, (rowsOf.get(v) ?? 0) + (Number.isFinite(n) && n > 0 ? n : 1));
+    if (groupsOf.has(v)) continue;
     groupsOf.set(v, groupFields.map((f, i) => {
       const key = text(r[f]) ?? '';
       const at = groupIndex[i]!;
@@ -350,7 +390,7 @@ function valuesOf(rows: readonly Record<string, unknown>[], fields: readonly str
       return at.get(key)!;
     }));
   }
-  return { groupsOf, groupValues: groupIndex.map((at) => [...at.keys()]) };
+  return { groupsOf, groupValues: groupIndex.map((at) => [...at.keys()]), rowsOf };
 }
 
 /**
@@ -364,9 +404,10 @@ async function holderValues(deps: OntologyDeps, ctx: Context, ends: TestEnds): P
   const options = (timeoutMs: number) => ({ request: ctx.request, correlationId: ctx.correlationId, timeoutMs });
   const holder = ends.holder;
   const keyFields = keyFieldsOf(ends).holder;
+  const countAs = (by: readonly string[]) => (by.includes('silo_records') ? 'silo_records_n' : 'silo_records');
   const grouped = async (fields: string[]): Promise<{ rows: Record<string, unknown>[]; sourceRows: number }> => {
     const by = [...keyFields, ...fields];
-    const as = by.includes('silo_records') ? 'silo_records_n' : 'silo_records';
+    const as = countAs(by);
     const out = await deps.services.call(readObject, {
       body: { connectionId: holder.connectionId, reason: 'query', step: { object: holder.object, aggregate: { groupBy: by, measures: [{ fn: 'count', as }] }, limit: DISTINCT_GROUPS + 1 } },
     }, options(GROUPED_READ_MS));
@@ -380,8 +421,8 @@ async function holderValues(deps: OntologyDeps, ctx: Context, ends: TestEnds): P
       // More groups than the bound: with the grouping fields, the values alone may fit; without, they are read by their
       // ends, never as the first groups the source happened to return (its own order, discovery's).
       if (rows.length > DISTINCT_GROUPS) continue;
-      const { groupsOf, groupValues } = valuesOf(rows, keyFields, fields);
-      return { values: [...groupsOf.keys()], groupsOf, groupValues, groupFields: fields, whole: true, method: 'population', rowsRead: sourceRows };
+      const { groupsOf, groupValues, rowsOf } = valuesOf(rows, keyFields, fields, countAs([...keyFields, ...fields]));
+      return { values: [...groupsOf.keys()], groupsOf, groupValues, rowsOf, groupFields: fields, whole: true, method: 'population', rowsRead: sourceRows };
     } catch {
       // A source that will not group by these fields may by fewer; one too slow to group is read by its ends at once.
       if (Date.now() - started >= GROUPED_READ_MS * 0.9) break;
@@ -402,8 +443,8 @@ async function holderValues(deps: OntologyDeps, ctx: Context, ends: TestEnds): P
   }
   const whole = desc.length < READ_ROWS;
   const asc = whole ? [] : (await sorted('asc', groupFields)).rows as Record<string, unknown>[];
-  const { groupsOf, groupValues } = valuesOf([...desc, ...asc], keyFields, groupFields);
-  return { values: [...groupsOf.keys()], groupsOf, groupValues, groupFields, whole, method: 'ends', rowsRead: desc.length + asc.length };
+  const { groupsOf, groupValues, rowsOf } = valuesOf([...desc, ...asc], keyFields, groupFields);
+  return { values: [...groupsOf.keys()], groupsOf, groupValues, rowsOf, groupFields, whole, method: 'ends', rowsRead: desc.length + asc.length };
 }
 
 /** Reads the sources for one test: what it found, or why it could not read them. Values live only in this call. */
@@ -451,6 +492,7 @@ export async function observe(deps: OntologyDeps, ctx: Context, ends: TestEnds):
   const observations = values.map((v, i) => ({
     fingerprint: hashed.fingerprints[i]!, held: countOf(i) > 0, ambiguous: countOf(i) > 1,
     ...(groupFields.length === 0 ? {} : { groups: groupsOf.get(v) }),
+    ...(read.rowsOf.has(v) ? { rows: read.rowsOf.get(v)! } : {}),
   }));
   return {
     kind: 'observed', observations, complete, groupFields, groupValues: read.groupValues,

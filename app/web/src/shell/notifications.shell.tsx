@@ -71,6 +71,7 @@ export function describe(n: Notification): { text: string; href: string; icon: I
     case 'compute_allowance_reached': return { text: 'Your Data Silo compute is nearing or has used its allowance', href: '/settings/billing/', icon: 'warning' };
     case 'developer_budget_reached': return { text: 'Work done from code is nearing or has used a Developer Mode budget', href: '/settings/developer-mode/', icon: 'warning' };
     case 'developer_budget_yours': return { text: 'Work you do from code is nearing or has used a Developer Mode budget', href: '/developer/usage/', icon: 'warning' };
+    case 'standing_answer_used': return { text: 'Silo answered questions about links in a system connected later, under an answer you let stand', href: '/ontology/understanding/', icon: 'ontology' };
     // ENG-701 (D-17): a view they made over another database, removed as they may no longer read it.
     case 'data_silo_view_removed': return { text: 'A view you made in the Data Silo was removed, as you may no longer read a database it read', href: '/siloes/data-silo/', icon: 'warning' };
     case 'data_silo_stream_paused': return { text: 'A stream you made into the Data Silo paused: a batch could not be loaded', href: '/siloes/data-silo/', icon: 'warning' };

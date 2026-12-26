@@ -74,20 +74,20 @@ export function useEstate(): Estate {
   const active = members.data?.members.filter((m) => m.status === 'active').length;
   const invited = members.data?.members.filter((m) => m.status === 'invited').length;
   const steps: Step[] = [];
+  // ENG-751: connecting a system is the whole of it. Silo makes its object types and links it to the other systems on its
+  // own (C.H.A.O.S), so there is no separate step to model the organisation: until a type exists, connecting is not done.
   if (can.connections === true) {
+    const modelled = types === undefined ? undefined : types > 0;
     steps.push({
-      id: 'connect', icon: 'plug', title: 'Connect a system', action: 'Add a connection', href: '/connect/connections/?new=1',
-      copy: 'Connect the systems your organisation runs on, such as its ERP, CRM or spreadsheets, so Silo can read them.',
-      done: held === undefined ? undefined : held.length > 0, settled: held !== undefined || connections.status === 'error',
-    });
-  }
-  if (can.ontology === true) {
-    steps.push({
-      id: 'model', icon: 'ontology', title: 'Model your organisation', action: 'Make the model', href: '/ontology/derive/',
-      copy: 'Turn what your systems hold into the things your people work with: suppliers, orders, parts, and how they link.',
-      done: types === undefined ? undefined : types > 0, settled: types !== undefined || vocabulary.status === 'error',
-      waitsOn: unseen ? 'Your organisation has a model, from systems you have no access to yet: ask a connection\'s owner for access.'
-        : can.connections === true && held !== undefined && live === 0 ? 'Waits on a live connection: the model is made from what a system holds.' : undefined,
+      id: 'connect', icon: 'plug', title: 'Connect a system', action: held !== undefined && held.length > 0 ? 'See your systems' : 'Add a connection',
+      href: held !== undefined && held.length > 0 ? '/connect/connections/' : '/connect/connections/?new=1',
+      copy: held !== undefined && held.length > 0 && modelled === false
+        ? (live === 0 ? 'Finish connecting it: once it is live, Silo models it and links it to your other systems on its own.'
+          : unseen ? 'Your organisation has a model, from systems you have no access to yet: ask a connection\'s owner for access.'
+            : 'Silo is modelling it and finding how it links to your other systems: its page says how far it has got.')
+        : 'Connect the systems your organisation runs on, such as its ERP, CRM or spreadsheets. Silo models each one and finds how it links to the rest, on its own.',
+      done: held === undefined ? undefined : held.length === 0 ? false : can.ontology !== true ? true : modelled,
+      settled: (held !== undefined || connections.status === 'error') && (can.ontology !== true || types !== undefined || vocabulary.status === 'error'),
     });
   }
   if (can.people === true) {

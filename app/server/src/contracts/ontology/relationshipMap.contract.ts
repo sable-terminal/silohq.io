@@ -342,8 +342,41 @@ export const answerRelationshipQuestion = defineContract({
     patternIds: z.array(z.uuid()).min(1).max(500),
     /** Saying yes, what these fields are in the person's own words ("who approved it"). */
     meaning: z.string().trim().min(1).max(100).optional(),
+    /**
+     * D-53: let the answer stand for fields of this name holding this key in systems connected later, as a standing
+     * decision in the person's name (invariant 9). Never a default: only when the person chooses it.
+     */
+    standing: z.boolean().optional(),
   }),
-  response: z.object({ decided: z.int(), skipped: z.int() }),
+  response: z.object({ decided: z.int(), skipped: z.int(), standingAnswerId: z.uuid().nullable() }),
+});
+
+/** D-53: an answer about a field name let stand for systems connected later, as those who may know of its key see it. */
+export const standingAnswerView = z.object({
+  id: z.uuid(),
+  target: questionEnd,
+  name: z.string(),
+  answer: z.enum(['yes', 'no']),
+  meaning: z.string().nullable(),
+  decidedBy: z.uuid(),
+  decidedAt: z.string(),
+  /** How many links Silo has decided under it, and when it last did. */
+  uses: z.int(),
+  lastUsedAt: z.string().nullable(),
+});
+export type StandingAnswerView = z.infer<typeof standingAnswerView>;
+
+export const listStandingAnswers = defineContract({
+  service: 'ontology', name: 'listStandingAnswers', method: 'GET', path: '/v1/relationship-map/standing-answers', callers: ['gateway'],
+  context: 'organisation', idempotency: 'none',
+  response: z.object({ answers: z.array(standingAnswerView), withheld: z.int() }),
+});
+
+/** D-53: a standing answer withdrawn, by its maker or another who may confirm the model; what it decided stays, each undoable. */
+export const withdrawStandingAnswer = defineContract({
+  service: 'ontology', name: 'withdrawStandingAnswer', method: 'POST', path: '/v1/relationship-map/standing-answers/:answerId/withdraw', callers: ['gateway'],
+  context: 'organisation', idempotency: 'none', params: z.object({ answerId: z.uuid() }),
+  response: z.object({ answer: standingAnswerView }),
 });
 
 // ---------------------------------------------------------------------------------------------- proof (stage 8)

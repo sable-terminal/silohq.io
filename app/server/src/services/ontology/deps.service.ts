@@ -28,7 +28,11 @@ export interface OntologyDeps {
   backgroundTests?: boolean | undefined;
 }
 
-export type Context = Pick<HandlerContext, 'request' | 'correlationId' | 'caller'>;
+/**
+ * absent (D-53): the request's member is not present: Silo acts for them under a standing decision they made, so policy
+ * decides for them with no session (asMembershipId), as a webhook's delivery is decided for its owner.
+ */
+export type Context = Pick<HandlerContext, 'request' | 'correlationId' | 'caller'> & { absent?: true | undefined };
 
 export interface Acting extends Actor {
   organisationId: string;
@@ -57,7 +61,9 @@ export function person(ctx: Context, what: string): Acting & { membershipId: str
 }
 
 export async function allowed(deps: OntologyDeps, ctx: Context, permission: string): Promise<boolean> {
-  const decision = await deps.services.call(authorise, { body: { permission } }, { request: ctx.request, correlationId: ctx.correlationId });
+  const decision = await deps.services.call(authorise, {
+    body: { permission, ...(ctx.absent === true && ctx.request.membershipId !== undefined ? { asMembershipId: ctx.request.membershipId } : {}) },
+  }, { request: ctx.request, correlationId: ctx.correlationId });
   return decision.decision === 'allow';
 }
 
