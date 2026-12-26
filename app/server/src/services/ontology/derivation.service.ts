@@ -906,7 +906,7 @@ export const TYPES_JOB = 'ontology_types';
  * ENG-657 (background work, 4 Dec 2026): deriveAndApply as a job the person follows, as making types takes tens of seconds
  * with many systems connected. Their job already making the connection's types is returned; someone else's is said.
  */
-export async function startDeriveAndApply(deps: OntologyDeps, ctx: Context, connectionId: string): Promise<{ job: JobView }> {
+export async function startDeriveAndApply(deps: OntologyDeps, ctx: Context, connectionId: string, automatic = false): Promise<{ job: JobView }> {
   await demand(deps, ctx, 'ontology.propose');
   const actor = person(ctx, 'making object types');
   const job = await inTransaction(deps.databases.pool('control'), ctx.request, async (db) => {
@@ -918,7 +918,7 @@ export async function startDeriveAndApply(deps: OntologyDeps, ctx: Context, conn
       if (mine !== undefined) return mine;
       throw new AppError('conflict', 'someone is already making this connection\'s object types', { code: 'ontology.types_job_running' });
     }
-    return enqueueJob(db, ctx.request, { kind: TYPES_JOB, service: 'ontology', subject: { connectionId } });
+    return enqueueJob(db, ctx.request, { kind: TYPES_JOB, service: 'ontology', subject: { connectionId, ...(automatic ? { automatic: true } : {}) } });
   });
   deps.wakeJobs?.();
   return { job: jobView(job) };
@@ -928,6 +928,8 @@ export async function startDeriveAndApply(deps: OntologyDeps, ctx: Context, conn
 export function typesJob(deps: OntologyDeps): JobHandler {
   return {
     kind: TYPES_JOB,
+    // ENG-751: modelling Silo started as a connection went live is followed on its page; only one a person asked for is told.
+    notify: (job) => (job.subject as { automatic?: unknown } | null)?.automatic !== true,
     async run(run) {
       const connectionId = String((run.job.subject as { connectionId?: string } | null)?.connectionId);
       const ctx: Context = { request: run.ctx.request, correlationId: run.ctx.correlationId, caller: 'ontology' };

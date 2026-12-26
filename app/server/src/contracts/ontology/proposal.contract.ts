@@ -295,7 +295,11 @@ export const startDeriveAndApply = defineContract({
   // connect-registry (ENG-751): a connection a person activates is modelled at once, as them, with no step of theirs.
   service: 'ontology', name: 'startDeriveAndApply', method: 'POST', path: '/v1/ontology/automatic-derivation-jobs', callers: ['gateway', 'connect-registry'],
   context: 'organisation', idempotency: 'none',
-  body: z.strictObject({ connectionId: z.uuid() }),
+  body: z.strictObject({
+    connectionId: z.uuid(),
+    /** ENG-751: started by Silo as a connection goes live, not asked for: its page follows it, so no "finished" notice is sent. */
+    automatic: z.boolean().optional(),
+  }),
   response: z.object({ job: backgroundJobView }),
   status: 202,
 });

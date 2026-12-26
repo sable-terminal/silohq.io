@@ -176,6 +176,8 @@ describe('From connecting a system to Silo understanding it, with no step beyond
     await page.getByText('Connect a system (done)').waitFor({ timeout: 120_000 });
     await page.getByText('1 of 3', { exact: true }).waitFor();
     assert.equal(await page.getByText('Model your organisation').count(), 0);
+    // Modelling Silo started on its own as each system went live is not a piece of work the person asked for: no notice.
+    assert.equal(await page.getByText('Something you asked Silo to work on has finished').count(), 0);
     await shot(page, 'connect-flow-home');
     assert.deepEqual(problems, []);
   });

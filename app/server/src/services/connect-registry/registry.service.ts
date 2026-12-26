@@ -899,7 +899,7 @@ export async function changeConnectionStatus(deps: RegistryDeps, ctx: Context, c
   // the connection does not go live.
   if (input.move === 'activate' && row !== connection && ctx.request.membershipId !== undefined) {
     try {
-      await deps.services.call(startDeriveAndApply, { body: { connectionId } }, { request: ctx.request, correlationId: ctx.correlationId });
+      await deps.services.call(startDeriveAndApply, { body: { connectionId, automatic: true } }, { request: ctx.request, correlationId: ctx.correlationId });
     } catch (error) {
       deps.logger.warn('a live connection was not modelled at once', {
         event: 'connect.model_not_started', organisationId, resourceType: 'connection', resourceId: connectionId,

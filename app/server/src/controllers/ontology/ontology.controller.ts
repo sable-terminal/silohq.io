@@ -169,7 +169,7 @@ export function ontologyController(deps: OntologyDeps) {
         : deriveApplied(deps, ctx, body.connectionId, body.choices)),
     } satisfies RouteHandlers<typeof deriveAndApply>,
     startDeriveAndApply: {
-      handle: ({ body }, ctx) => startTypes(deps, ctx, body.connectionId),
+      handle: ({ body }, ctx) => startTypes(deps, ctx, body.connectionId, body.automatic === true),
     } satisfies RouteHandlers<typeof startDeriveAndApply>,
     listSetupQuestions: {
       handle: ({ params }, ctx) => listSetupQuestions(deps, ctx, params.connectionId),

@@ -29255,6 +29255,7 @@ op GET /api/v1/ontology readOntology 200 model:read
       sequence integer!
 op POST /api/v1/ontology/automatic-derivation-jobs startDeriveAndApplyOntology 202 model:write
   body object!
+    automatic boolean
     connectionId string:uuid!
   response object!
     job object!
