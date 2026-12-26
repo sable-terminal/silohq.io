@@ -497,7 +497,7 @@ describe('Siloes byte counts from metering.usage (spec 74.1)', () => {
   });
 });
 
-describe('Data Silo storage against the allowance on the contract (ENG-682)', () => {
+describe('Storage against the allowance on the contract (ENG-682; D-59: every store)', () => {
   test('reaching 80% and 100% is recorded once each per allowance and its admins are told; a new allowance warns afresh; writing never stops', async () => {
     const silo = uuidv7();
     await asOrg(() => app.query(
@@ -513,12 +513,17 @@ describe('Data Silo storage against the allowance on the contract (ENG-682)', ()
         values ($1, $2, $3, $4, 'SILO-CT-0042', 'signed contract', $5)`, [id, org, bytes, today, operator]);
       return id;
     };
-    const first = await allow(1_000_000);
+    // D-59: the allowance covers everything the organisation holds, and earlier tests here measured other Silos' stores;
+    // what they hold is the base every figure below stands on.
+    const [{ held: base }] = (await asOrg(() => app.query(`select coalesce(sum(bytes_held), 0)::bigint::int as held from (
+      select distinct on (silo_id, store) bytes_held from billing.storage_measurements order by silo_id, store, measured_at desc) latest`))).rows as [{ held: number }];
+    const unit = Math.max(1_000_000, base);
+    const first = await allow(10 * unit);
     let at = Date.now() - 60_000;
-    const measure = async (bytesHeld: number) => {
+    const measure = async (bytesHeld: number, store: 'data_silo' | 'postgres' = 'data_silo') => {
       at += 1_000;
       await relay(storageMeasuredMessage, {
-        organisationId: org, measurementId: uuidv7(), siloId: silo, store: 'data_silo', bytesHeld: String(bytesHeld), bytesScanned: '0',
+        organisationId: org, measurementId: uuidv7(), siloId: silo, store, bytesHeld: String(bytesHeld), bytesScanned: '0',
         providerCost: '0.000000', costStorage: '0.000000', costCompute: '0.000000', period: today.slice(0, 7), measuredAt: new Date(at).toISOString(),
       });
     };
@@ -547,23 +552,32 @@ describe('Data Silo storage against the allowance on the contract (ENG-682)', ()
       throw new Error(`expected ${n} Data Silo measurements`);
     };
 
-    await measure(700_000);
+    // The Data Silo's measurement that brings everything held to a share of the first allowance.
+    const to = (share: number) => Math.round(share * 10 * unit) - base;
+    await measure(to(0.7));
     await measured(1);
     assert.deepEqual(await warnings(), [], 'below 80%: nothing');
-    await measure(850_000);
-    assert.deepEqual((await settled(1, 1)).map((w) => [w.threshold, w.used]), [[80, '850000']], 'at 85%: the 80% warning, and its admin told');
-    await measure(860_000);
+    await measure(to(0.85));
+    assert.deepEqual((await settled(1, 1)).map((w) => [w.threshold, w.used]), [[80, String(base + to(0.85))]], 'at 85%: the 80% warning, and its admin told');
+    await measure(to(0.86));
     await measured(3);
     await new Promise((resolve) => setTimeout(resolve, 500));
     assert.equal((await warnings()).length, 1, 'still past 80%: not again');
-    await measure(1_200_000);
-    assert.deepEqual((await settled(2, 2)).map((w) => [w.threshold, w.used]), [[80, '850000'], [100, '1200000']], 'past 100%: told once more; the measurement is recorded, nothing stops');
+    await measure(to(1.2));
+    assert.deepEqual((await settled(2, 2)).map((w) => [w.threshold, w.used]), [[80, String(base + to(0.85))], [100, String(base + to(1.2))]],
+      'past 100%: told once more; the measurement is recorded, nothing stops');
     // A larger allowance from the contract: the next crossing under it is told afresh.
-    const second = await allow(2_000_000);
-    await measure(1_700_000);
+    const second = await allow(20 * unit);
+    await measure(to(1.7));
     const all = await settled(3, 3);
     assert.deepEqual(all.map((w) => [w.allowance_id === first ? 'first' : w.allowance_id === second ? 'second' : '?', w.threshold]), [['first', 80], ['first', 100], ['second', 80]]);
     assert.equal((await events('storage_allowance_reached')).length, 3);
+    // D-59: the allowance covers everything Silo holds, not the Data Silo alone: Capture storage beside it (85% of the
+    // second allowance, plus 40% of the first's ten units) takes the organisation past what it bought.
+    await measure(4 * unit, 'postgres');
+    const everything = await settled(4, 4);
+    const last = everything.at(-1)!;
+    assert.deepEqual([last.allowance_id === second, last.threshold, last.used], [true, 100, String(base + to(1.7) + 4 * unit)]);
   });
 });
 

@@ -1425,24 +1425,28 @@ Tommy chose D-45 (a) on 25 December 2026, as `docs/siloDeveloperMode.doc.md` 2.1
   tools, Usage, Webhooks, API explorer, Code examples and Docs. Webhooks is the same page as Connections › Webhooks,
   whose home stays in Connections.
 
-## Data Silo storage at a rate per TB (ENG-671; decided 20 December 2026, written 25 December 2026)
+## Storage at a rate per TB, bought upfront (ENG-671; decided 20 and 25 December 2026)
 
 Tommy decided on 20 December 2026 how storage in a Silo-managed Data Silo is priced (docs/siloDataSilo.doc.md, section
-2, item 1). Amends 74.1, 74.2 and 74.5 for that storage only. Whether storage paid for upfront also covers every other
-Silo store is D-59, still open.
+2, item 1), and on 25 December 2026 (D-59 (a), "agree with all your recommendations") that storage paid for upfront
+covers every byte Silo holds for an organisation, not the Data Silo alone. Amends 74.1, 74.2 and 74.5.
 
-- **74.1.** Storage in a Silo-managed Data Silo is priced at one rate per TB-month, not at provider cost plus 10%. The
-  billable amount is the organisation's stored table data after compression, before Silo's own replicas and backups,
-  averaged over each day. Standard replicas and backups are inside the rate, and Silo measures their cost internally.
-  Compute is priced apart, within the Data Silo package. Everything else in 74.1 holds: other Silo stores, Managed
-  BigQuery included, stay at provider cost plus 10%, each its own line. A customer-hosted Data Silo and the
-  organisation's own warehouse carry no Silo storage fee.
-- **74.2.** The Data Silo package includes a storage allowance, agreed with the package. Storage past what was bought is
-  warned of at 80% and 100% and offered for the rest of the term, and Silo keeps writing; it never stops at the limit
-  (ENG-682).
-- **74.5.** A contract states its Data Silo package: the storage and compute agreed for its term, invoiced upfront with
-  the contract for one or more years. The meter is then a check against what was bought, not the bill.
+- **74.1.** Storage is bought upfront, for everything Silo holds for the organisation: the Data Silo, Capture's
+  Postgres, Import files, BigQuery and the Object Index. A contract commits to it for its term, one or more years, and a
+  self-serve plan includes a fixed amount (D-46) with more bought upfront. It is priced at one rate per TB-month, not at
+  provider cost plus 10%, and is never billed monthly in arrears: each month's measurements are recorded against what
+  was bought (the provider's cost behind each Silo kept for margin), and every line is recorded as not billed. For the
+  Data Silo, the measured amount is stored table data after compression, before Silo's own replicas and backups,
+  averaged over each day; standard replicas and backups are inside the rate. Compute is priced apart, within the Data
+  Silo package. A customer-hosted Data Silo and the organisation's own warehouse carry no Silo storage fee.
+- **74.2.** The storage bought is the allowance, across every store. Everything held past 80% and 100% of it is warned
+  of, more is offered for the rest of the term, and Silo keeps writing; it never stops at the limit (ENG-682; D-59).
+- **74.5.** A contract states the storage it commits (every store) and its Data Silo compute, invoiced upfront with the
+  contract for one or more years. The meters are then a check against what was bought, not the bill.
 - **The figure** stays internal (a planning figure of £25 to £30 per TB-month) until a representative load has shown
-  that compressed table bytes are measured reliably and what a retained TB costs with backups and replication. Until
-  then, billing leaves Data Silo storage out (ENG-677).
+  that compressed table bytes are measured reliably and what a retained TB costs with backups and replication.
+- **Built on 25 December 2026 (ENG-671):** the allowance covers every store (`billing.storage_allowances.store` 'all';
+  one recorded for the Data Silo alone before is read as the whole); metering checks everything held after any store's
+  measurement; the month's Silo lines are recorded as not billed, paid upfront; Billing's Storage section shows
+  everything held against what was bought, by store, and the Siloes page that showed charges shows usage, with no money.
 

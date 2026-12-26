@@ -10,7 +10,7 @@ import type { TableSpec } from '../table.model.ts';
 export interface StorageQuoteRequest {
   id: string;
   organisationId: string;
-  store: 'data_silo';
+  store: 'data_silo' | 'all';
   requestedBy: string;
   usedBytes: string;
   allowanceBytes: string | null;
@@ -28,7 +28,7 @@ export interface StorageQuoteRequest {
 export interface NewStorageQuoteRequest {
   id: string;
   organisationId: string;
-  store?: 'data_silo';
+  store?: 'data_silo' | 'all';
   requestedBy: string;
   usedBytes: string;
   allowanceBytes?: string | null;

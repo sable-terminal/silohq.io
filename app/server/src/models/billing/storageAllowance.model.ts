@@ -10,7 +10,7 @@ import type { TableSpec } from '../table.model.ts';
 export interface StorageAllowance {
   id: string;
   organisationId: string;
-  store: 'data_silo';
+  store: 'data_silo' | 'all';
   allowanceBytes: string;
   effectiveFrom: string;
   contractReference: string;
@@ -24,7 +24,7 @@ export interface StorageAllowance {
 export interface NewStorageAllowance {
   id: string;
   organisationId: string;
-  store?: 'data_silo';
+  store?: 'data_silo' | 'all';
   allowanceBytes: string;
   effectiveFrom: string;
   contractReference: string;

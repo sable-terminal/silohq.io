@@ -25,7 +25,7 @@ let origin: string;
 let page: Page;
 const problems: string[] = [];
 
-describe('Data Silo storage on the billing page (ENG-682)', { skip }, () => {
+describe('Storage on the billing page (ENG-682; D-59: every store)', { skip }, () => {
   before(async () => {
     await buildExport();
     const gateway = await gatewayAt();
@@ -76,11 +76,13 @@ describe('Data Silo storage on the billing page (ENG-682)', { skip }, () => {
   });
 
   test('usage against the allowance from the contract, a warning past 80%, and more asked for as a quote, nothing charged', async () => {
-    const section = page.getByRole('region', { name: 'Data Silo storage' }).or(page.locator('section', { has: page.getByRole('heading', { name: 'Data Silo storage' }) })).first();
+    // D-59: everything Silo holds, every store, against the storage bought upfront; here the Data Silo alone holds any.
+    const section = page.getByRole('region', { name: 'Storage', exact: true }).or(page.locator('section', { has: page.getByRole('heading', { name: 'Storage', exact: true }) })).first();
     await section.waitFor();
-    await page.getByText('Your Data Silo is nearing its allowance').waitFor();
+    await page.getByText('You are nearing the storage you bought').waitFor();
     await section.getByText('85%').waitFor();
     await section.getByText('SILO-CT-0042').waitFor();
+    await section.getByRole('table', { name: 'Storage by store' }).getByRole('row').filter({ hasText: 'Data Silo' }).waitFor();
     await shot(page, 'billing-data-silo-storage');
     await section.getByRole('button', { name: 'Add more storage' }).click();
     const dialog = page.getByRole('dialog', { name: 'Add more storage' });

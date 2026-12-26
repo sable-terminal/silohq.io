@@ -1,4 +1,9 @@
-// Siloes at provider cost plus 10% (spec 74.1, 74.2, 74.5), invoiced in arrears.
+// What each Silo cost the month it closed (spec 74.1, 74.2, 74.5): recorded, never invoiced. Since D-59 (Tommy,
+// 25 December 2026: "customers pay once yearly or multiple years, this is not SaaS subscriptions") storage is bought
+// upfront for the whole of what Silo holds (a contract's commitment, or a self-serve plan's allowance with top-ups bought
+// upfront; storageAllowance.service.ts), and the meters are a check against what was bought. The month's lines below are
+// kept as the provider's cost behind each Silo, for margin and for the customer's usage page; every one is recorded as
+// not billed (paid_upfront). What follows describes how a line is worked out.
 //
 // When a month closes, each organisation's storage measurements for it (Capture's Postgres
 // from siloes-capture; Import's BigQuery and the Object Index from bigquery-metering) are
@@ -21,13 +26,10 @@ import type { SiloChargeLine } from '../../contracts/billing/siloCharges.contrac
 import type { HandlerContext } from '../../infra/http.infra.ts';
 import { inTransaction } from '../../infra/postgres.infra.ts';
 import type { SiloCharge } from '../../models/billing/index.model.ts';
-import { contractRepo, entitlementRepo, siloChargeRepo, storageMeasurementRepo, subscriptionRepo } from '../../repos/billing/index.repo.ts';
-import { organisationRepo } from '../../repos/iam/index.repo.ts';
+import { entitlementRepo, siloChargeRepo, storageMeasurementRepo } from '../../repos/billing/index.repo.ts';
 import { siloRepo } from '../../repos/siloes/index.repo.ts';
 import { uuidv7 } from '../../utils/id.util.ts';
 import { recordEvent, requirePermission, SYSTEM, type BillingDeps } from './deps.service.ts';
-import { daysFromTerms } from './invoicing.service.ts';
-import { upsertProviderInvoice } from './webhook.service.ts';
 
 export type Store = 'postgres' | 'gcs' | 'bigquery' | 'index';
 
@@ -105,18 +107,12 @@ export function closedPeriod(now: Date): string {
   return new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() - 1, 1)).toISOString().slice(0, 7);
 }
 
-/** The month's last instant, for the invoice's service period. */
-const periodBounds = (period: string): { start: string; end: string } => {
-  const [year, month] = period.split('-').map(Number) as [number, number];
-  return { start: new Date(Date.UTC(year, month - 1, 1)).toISOString(), end: new Date(Date.UTC(year, month, 1) - 1000).toISOString() };
-};
-
 export type ChargeOutcome = 'invoiced' | 'not_billed' | 'done';
 
 export function createSiloCharges(deps: BillingDeps) {
   const control = deps.databases.pool('control');
 
-  /** Makes the month's charges once, and invoices what is pending. */
+  /** Makes the month's lines once, and records what is pending as not billed: storage is paid for upfront (D-59). */
   async function chargeOrganisation(organisationId: string, period: string, correlationId: string): Promise<ChargeOutcome> {
     const request = { organisationId };
     const loaded = await inTransaction(control, request, async (db) => {
@@ -133,19 +129,13 @@ export function createSiloCharges(deps: BillingDeps) {
         }
         charges = await siloChargeRepo.forPeriod(db, period);
       }
-      const pending = charges.filter((c) => c.invoiceState === 'pending');
-      const names = new Map<string, string>();
-      for (const siloId of new Set(pending.map((c) => c.siloId))) names.set(siloId, (await siloRepo.findById(db, siloId))?.name ?? 'Silo');
-      return {
-        pending, names, subscription: await subscriptionRepo.findLive(db, organisationId), contract: await contractRepo.findActive(db, organisationId),
-        organisationName: (await organisationRepo.findById(db, organisationId))?.name ?? 'Organisation',
-      };
+      return { pending: charges.filter((c) => c.invoiceState === 'pending') };
     });
-    const { pending, names, subscription, contract } = loaded;
+    const { pending } = loaded;
     if (pending.length === 0) return 'done';
     const due = pending.filter((c) => micros(c.amount) > 0n);
     const totals = summed(pending);
-    const notBilled = async (reason: 'nothing_due' | 'no_payment_relationship') => {
+    const notBilled = async (reason: 'nothing_due' | 'no_payment_relationship' | 'paid_upfront') => {
       await inTransaction(control, request, async (db) => {
         await siloChargeRepo.setState(db, pending.map((c) => c.id), 'not_billed', null);
         await recordEvent(db, {
@@ -156,38 +146,8 @@ export function createSiloCharges(deps: BillingDeps) {
       return 'not_billed' as const;
     };
     if (due.length === 0) return notBilled('nothing_due');
-    let customerId = subscription?.stripeCustomerId ?? contract?.stripeCustomerId ?? null;
-    if (subscription === undefined && contract === undefined) return notBilled('no_payment_relationship');
-    if (customerId === null) {
-      // An Enterprise customer is created once, under the contract, as for its other invoices.
-      customerId = (await deps.payments.createCustomer({ organisationId, cellId: deps.config.cell.id, name: loaded.organisationName },
-        `contract-customer:${contract!.id}`)).id;
-      await inTransaction(control, request, (db) => contractRepo.update(db, contract!.id, { stripeCustomerId: customerId }));
-    }
-    const bounds = periodBounds(period);
-    const invoice = await deps.payments.createUsageInvoice({
-      customerId, currency: 'GBP',
-      collection: subscription !== undefined ? { kind: 'automatic' } : { kind: 'send_invoice', daysUntilDue: daysFromTerms(contract!.paymentTerms) },
-      lines: due.map((c) => ({
-        description: lineDescription(names.get(c.siloId)!, c.store, period, c.providerCost, c.uplift),
-        amountMinor: Number(micros(c.amount) / 10_000n),
-      })),
-      purchaseOrder: subscription === undefined ? contract!.purchaseOrderRef ?? undefined : undefined,
-      periodStart: bounds.start, periodEnd: bounds.end,
-      metadata: { organisation_id: organisationId, cell_id: deps.config.cell.id, kind: 'silo_charges', period },
-    }, `silo-charges:${organisationId}:${period}`);
-    await inTransaction(control, request, async (db) => {
-      const status = await organisationRepo.lockBillingStatus(db, organisationId);
-      const row = await upsertProviderInvoice(db, organisationId, invoice, subscription === undefined ? contract!.id : null, status!, correlationId);
-      await siloChargeRepo.setState(db, due.map((c) => c.id), 'invoiced', row.id);
-      const nothing = pending.filter((c) => micros(c.amount) === 0n);
-      if (nothing.length > 0) await siloChargeRepo.setState(db, nothing.map((c) => c.id), 'not_billed', null);
-      await recordEvent(db, {
-        organisationId, correlationId, event: 'silo_charges_invoiced', actor: SYSTEM, resource: { type: 'invoice', id: row.id },
-        detail: { period, lines: due.length, provider_cost: totals.providerCost, uplift: totals.uplift, amount: totals.amount },
-      });
-    });
-    return 'invoiced';
+    // D-59: storage is paid for upfront; the month's lines are a check against it, never an invoice in arrears.
+    return notBilled('paid_upfront');
   }
 
   return {

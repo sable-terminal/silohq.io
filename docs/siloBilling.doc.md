@@ -415,6 +415,13 @@ Tommy: "agree with all your recommendations" (`decisionsNeeded.md`, D-46 to D-50
   keys. Built the same day (ENG-750), as 2.2 says.
 - **A PO is reviewed before its invoice is made:** kept as built, since a misread amount would otherwise go straight to
   a customer.
+- **D-59, storage bought upfront across every store: (a)** (the second set of answers, 25 December 2026). A contract
+  commits all the storage Silo holds for it, every store, for its term; a self-serve plan carries its fixed allowance
+  (D-46), with more bought upfront. The monthly charge for Siloes in arrears (provider cost plus 10%) is retired: each
+  month's lines are recorded, as the provider's cost behind each Silo, and marked not billed (paid upfront), and the
+  meters are a check against what was bought. Built the same day (ENG-671): the allowance covers every store, metering
+  warns at 80% and 100% of everything held, Billing's Storage section shows it by store, and the Siloes usage page
+  shows no money. Spec 74.1, 74.2 and 74.5 are amended in `docs/siloSpecAmendments.doc.md`.
 
 ### What Tommy does
 

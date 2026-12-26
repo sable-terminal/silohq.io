@@ -1,7 +1,9 @@
-// Data Silo storage allowances (ENG-682; contracts/billing/storageAllowance.contract.ts). Upfront billing: the customer
-// commits to storage on their contract; Silo staff record it from the signed contract; customer admins see usage against
-// it, are told at 80% and 100% (metering, as each measurement arrives), and ask for more as a quote. Writing never stops,
-// and nothing here charges anything.
+// Storage allowances (ENG-682; D-59; contracts/billing/storageAllowance.contract.ts). Upfront billing: the customer commits
+// to storage on their contract, or their self-serve plan includes it; Silo staff record a contract's from the signed
+// contract. Since D-59 (Tommy, 25 December 2026) it covers every byte Silo holds for the organisation (the Data Silo,
+// Capture, Import files, BigQuery, the Object Index), not the Data Silo alone. Customer admins see usage against it, are
+// told at 80% and 100% (metering, as each measurement arrives), and ask for more as a quote. Writing never stops, and
+// nothing here charges anything: storage is never billed monthly in arrears (siloCharges.service.ts).
 //
 // - Staff writes carry the request's operatorId, set only by the admin portal (D45); the tables' row-level security
 //   refuses an allowance or an answer without one, so no tenant endpoint can change its own allowance.
@@ -24,7 +26,11 @@ import { staffOf } from './contracts.service.ts';
 import { recordEvent, SYSTEM, type BillingDeps } from './deps.service.ts';
 
 type Ctx = Pick<HandlerContext, 'request' | 'correlationId'>;
-const STORE = 'data_silo' as const;
+const STORE = 'all' as const;
+/** An allowance recorded for the Data Silo alone before D-59, read as the whole commitment until a new one is recorded. */
+const EARLIER = 'data_silo' as const;
+export const allowanceInForce = async (db: Queryable, day: string) =>
+  (await storageAllowanceRepo.inForce(db, STORE, day)) ?? (await storageAllowanceRepo.inForce(db, EARLIER, day));
 const today = (): string => new Date().toISOString().slice(0, 10);
 
 export const allowanceView = (a: StorageAllowance): StorageAllowanceView => ({
@@ -43,9 +49,10 @@ export const percentOf = (usedBytes: number, allowanceBytes: number): number => 
 
 /** The organisation's standing, read in its own context. */
 async function standing(db: Queryable): Promise<StorageStandingView & { inForce: StorageAllowance | undefined }> {
-  const inForce = await storageAllowanceRepo.inForce(db, STORE, today());
-  const measured = await storageMeasurementRepo.latestOfStore(db, STORE);
-  const usage = measured === undefined ? null : { usedBytes: Number(measured.bytesHeld), measuredAt: measured.measuredAt };
+  const inForce = await allowanceInForce(db, today());
+  const held = await storageMeasurementRepo.heldNow(db);
+  const usage = held.measuredAt === null ? null
+    : { usedBytes: held.total, measuredAt: held.measuredAt, byStore: held.byStore.map((s) => ({ store: s.store, usedBytes: s.bytes })) };
   const warnings = inForce === undefined ? [] : await storageAllowanceWarningRepo.forAllowance(db, inForce.id);
   // Without one staff recorded, a self-serve plan's storage is what is included (ENG-744).
   const plan = inForce === undefined ? await entitlementRepo.openPlanAllowances(db) : undefined;
@@ -95,7 +102,9 @@ export function createStorageAllowances(deps: Pick<BillingDeps, 'databases'>) {
       return inTransaction(pool, ctx.request, async (db) => {
         const s = await standing(db);
         const { inForce, ...rest } = s;
-        return { ...rest, inForce: inForce === undefined ? null : allowanceView(inForce), history: (await storageAllowanceRepo.history(db, STORE, 200)).map(allowanceView) };
+        const history = [...await storageAllowanceRepo.history(db, STORE, 200), ...await storageAllowanceRepo.history(db, EARLIER, 200)]
+          .sort((a, b) => b.createdAt.localeCompare(a.createdAt)).slice(0, 200);
+        return { ...rest, inForce: inForce === undefined ? null : allowanceView(inForce), history: history.map(allowanceView) };
       }, { readOnly: true });
     },
 

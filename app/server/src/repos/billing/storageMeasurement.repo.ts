@@ -74,6 +74,24 @@ export const storageMeasurementRepo = {
     }));
   },
 
+  /**
+   * D-59: everything the organisation holds now, the latest measurement of each Silo's store summed, by store, and when the
+   * latest was taken. Storage bought upfront covers it all.
+   */
+  async heldNow(db: Queryable): Promise<{ total: number; byStore: { store: StorageMeasurement['store']; bytes: number }[]; measuredAt: string | null }> {
+    const { rows } = await db.query(
+      `select store, sum(bytes_held)::text as held, max(measured_at) as at from (
+         select distinct on (silo_id, store) silo_id, store, bytes_held, measured_at from billing.storage_measurements
+         order by silo_id, store, measured_at desc) latest
+       group by store order by store`);
+    const byStore = (rows as { store: StorageMeasurement['store']; held: string; at: Date | string }[]).map((r) => ({ store: r.store, bytes: Number(r.held), at: new Date(r.at).toISOString() }));
+    return {
+      total: byStore.reduce((n, s) => n + s.bytes, 0),
+      byStore: byStore.map(({ store, bytes }) => ({ store, bytes })),
+      measuredAt: byStore.map((s) => s.at).sort().at(-1) ?? null,
+    };
+  },
+
   /** A Silo's latest measurement of each store. */
   async latestPerStore(db: Queryable, siloId: string): Promise<StorageMeasurement[]> {
     const { rows } = await db.query(

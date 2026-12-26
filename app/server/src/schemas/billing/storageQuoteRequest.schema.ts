@@ -13,7 +13,7 @@ import { column } from '../column.schema.ts';
 const columns = {
   id: column.uuid(),
   organisationId: column.uuid(),
-  store: z.enum(['data_silo']),
+  store: z.enum(['data_silo', 'all']),
   requestedBy: column.uuid(),
   usedBytes: column.int8({ gte: 0 }),
   allowanceBytes: column.int8({ gt: 0 }).nullable(),

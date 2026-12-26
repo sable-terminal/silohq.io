@@ -757,6 +757,13 @@ with D408's own numbers, only where the distinct values fall short.
   counted. Confidence still counts distinct values (CH-34).
 - *The values naming no record* are never part of the link: once it holds, the dangling-reference detector (stage 8)
   raises each record holding one as a finding.
+- **Measured on 26 December 2026** (the local test Silo, the stage 11 group, connectors given, no model spend;
+  `tryData.local/benchmark/2026-12-26-01-04-deployment-100`): the map holds 191 links (187 before). Of the 185 joins a
+  person would draw, 0 are not found (4 before), 115 are proven on its own (112 before) and 185 of 185 are used as fact
+  after 38 answers in 8 questions (181 before). No wrong link is used as fact; the six traps wait for a person's word, as
+  before. From the first connection to a settled map took 10 minutes 40 seconds (6 minutes 14 seconds on 19 December):
+  each system is now modelled in the background the moment it goes live (ENG-751), and the benchmark's own call to make
+  its types waits for that one rather than racing it.
 
 ### One million records, on this machine (stage 14, ENG-651)
 

@@ -7695,6 +7695,10 @@ op GET /api/v1/billing/storage readStorageStanding 200 billing:read
         status string! enum=approved|declined|open|quoted
         usedBytes integer!
     usage object!?
+      byStore array!
+        [] object!
+          store string! enum=bigquery|data_silo|gcs|index|postgres
+          usedBytes integer!
       measuredAt string!
       usedBytes integer!
     warnings array!

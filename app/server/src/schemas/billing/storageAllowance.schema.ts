@@ -9,7 +9,7 @@ import { column } from '../column.schema.ts';
 const columns = {
   id: column.uuid(),
   organisationId: column.uuid(),
-  store: z.enum(['data_silo']),
+  store: z.enum(['data_silo', 'all']),
   allowanceBytes: column.int8({ gt: 0 }),
   effectiveFrom: column.date(),
   contractReference: column.text({ nonBlank: true }),

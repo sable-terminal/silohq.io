@@ -45,7 +45,11 @@ export type StorageQuoteRequestView = z.infer<typeof storageQuoteRequestView>;
 
 /** Where an organisation's Data Silo storage stands: what it uses, what it committed to, and what it has asked for. */
 export const storageStandingView = z.object({
-  usage: z.object({ usedBytes: bytes, measuredAt: z.string() }).nullable(),
+  /** D-59: everything Silo holds for the organisation (every store of every Silo), and by store. */
+  usage: z.object({
+    usedBytes: bytes, measuredAt: z.string(),
+    byStore: z.array(z.object({ store: z.enum(['postgres', 'gcs', 'bigquery', 'index', 'data_silo']), usedBytes: bytes })),
+  }).nullable(),
   allowance: storageAllowanceView.pick({ allowanceBytes: true, effectiveFrom: true, contractReference: true }).nullable(),
   /** Usage as a share of the allowance, in percent (rounded down); null without both. */
   percent: z.int().min(0).nullable(),

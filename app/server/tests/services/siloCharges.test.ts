@@ -1,9 +1,9 @@
-// Siloes at provider cost plus 10%, invoiced in arrears (spec 74.1, 74.2, 74.5): when a month
-// closes, the real billing service sums each Silo store's measurements, takes off what the
-// included storage covers, adds 10%, and invoices the lines through a small fake of the
-// payment provider, each line stating its provider cost and its 10%. A customer reads the
-// same lines under billing.view. A month is charged once; a month with nothing due is
-// recorded and not billed.
+// What each Silo cost the month it closed (spec 74.1, 74.2, 74.5), recorded and never invoiced
+// (D-59, 25 December 2026: storage is bought upfront and the meters are a check against it). When
+// a month closes, the real billing service sums each Silo store's measurements, takes off what the
+// included storage covers and works out each line (its provider cost and 10%), and records every
+// line as not billed, paid upfront: nothing reaches the small fake of the payment provider. A
+// customer reads the same lines under billing.view. A month is worked out once.
 
 import assert from 'node:assert/strict';
 import { createServer, type Server } from 'node:http';
@@ -120,7 +120,7 @@ after(async () => {
   await fake?.close();
 });
 
-describe('Siloes at provider cost plus 10% (74.1, 74.2)', () => {
+describe('What each Silo cost, recorded and never invoiced (74.1, 74.2; D-59)', () => {
   test('the arithmetic: included storage takes its share of storage only; 10% on what remains; the line to the penny', () => {
     assert.equal(closedPeriod(new Date('2026-01-04T00:00:00Z')), '2025-12');
     const charges = chargesFor([
@@ -144,22 +144,15 @@ describe('Siloes at provider cost plus 10% (74.1, 74.2)', () => {
     assert.deepEqual(chargesFor(kept, BigInt(GIB)).map((c) => c.includedCost), ['1.000000']);
   });
 
-  test('when October closes its lines are invoiced to the card, each stating the provider cost and the 10%', async () => {
+  test('when October closes its lines are worked out and recorded, and nothing is invoiced: storage is paid for upfront (D-59)', async () => {
+    const before = invoiceCalls();
     const counts = await sweeps.run(uuidv7());
-    assert.equal(counts.siloInvoices, 1);
-    const invoice = fake.requests.find((r) => r.path === '/v1/invoices')!;
-    assert.deepEqual([invoice.form['customer'], invoice.form['collection_method'], invoice.form['metadata[period]']], ['cus_live', 'charge_automatically', '2026-10']);
-    const items = fake.requests.filter((r) => r.path === '/v1/invoiceitems').map((r) => [r.form['description'], r.form['amount']]);
-    assert.deepEqual(items.sort(), [
-      ['Archive · Capture storage (Postgres), 2026-10: provider cost £2.25 + 10% £0.23', '248'],
-      ['Orders history · BigQuery storage and queries, 2026-10: provider cost £3.25 + 10% £0.33', '358'],
-    ]);
-    const [mirrored] = await rows(`select id, amount, period_covered, status from billing.invoices where stripe_invoice_id is not null`);
-    assert.deepEqual([mirrored.amount, mirrored.period_covered, mirrored.status], ['6.06', '2026-10', 'open']);
-    const states = await rows(`select invoice_state, invoice_id from billing.silo_charges where period = '2026-10'`);
-    assert.ok(states.length === 2 && states.every((s) => s.invoice_state === 'invoiced' && s.invoice_id === mirrored.id));
-    const [event] = await rows(`select payload -> 'detail' as detail from platform.outbox where payload ->> 'event' = 'silo_charges_invoiced'`);
-    assert.deepEqual(event.detail, { period: '2026-10', lines: 2, provider_cost: '5.500000', uplift: '0.550000', amount: '6.06' });
+    assert.equal(counts.siloInvoices, 0);
+    assert.equal(invoiceCalls(), before, 'no invoice in arrears, though a card subscription is live');
+    const states = await rows(`select invoice_state, invoice_id, amount from billing.silo_charges where period = '2026-10' order by amount`);
+    assert.deepEqual(states.map((s) => [s.invoice_state, s.invoice_id, s.amount]), [['not_billed', null, '2.48'], ['not_billed', null, '3.58']]);
+    const [event] = await rows(`select payload -> 'detail' as detail from platform.outbox where payload ->> 'event' = 'silo_charges_not_billed' and payload -> 'detail' ->> 'period' = '2026-10'`);
+    assert.deepEqual(event.detail, { period: '2026-10', lines: 2, provider_cost: '5.500000', uplift: '0.550000', amount: '6.06', reason: 'paid_upfront' });
   });
 
   test('the customer sees the same lines: provider cost, the included storage and the 10%, never a blended rate', async () => {
@@ -168,11 +161,11 @@ describe('Siloes at provider cost plus 10% (74.1, 74.2)', () => {
     const archiveLine = out.lines.find((l) => l.siloId === archive)!;
     assert.deepEqual([archiveLine.siloName, archiveLine.store, archiveLine.meanBytesHeld, archiveLine.costStorage, archiveLine.includedCost,
       archiveLine.providerCost, archiveLine.uplift, archiveLine.amount, archiveLine.invoiceState],
-    ['Archive', 'postgres', String(20 * GIB), '3.000000', '0.750000', '2.250000', '0.225000', '2.48', 'invoiced']);
+    ['Archive', 'postgres', String(20 * GIB), '3.000000', '0.750000', '2.250000', '0.225000', '2.48', 'not_billed']);
     assert.deepEqual(out.totals, { providerCost: '5.500000', uplift: '0.550000', amount: '6.06' });
   });
 
-  test('a month is charged once: the sweep runs again and invoices nothing more', async () => {
+  test('a month is worked out once: the sweep runs again and records nothing more', async () => {
     const before = invoiceCalls();
     assert.equal((await sweeps.run(uuidv7())).siloInvoices, 0);
     assert.equal(invoiceCalls(), before);
@@ -185,7 +178,7 @@ describe('Siloes at provider cost plus 10% (74.1, 74.2)', () => {
     assert.equal(invoiceCalls(), before, 'no invoice for nothing due');
     const [line] = await rows(`select included_cost, provider_cost, amount, invoice_state from billing.silo_charges where period = '2026-11'`);
     assert.deepEqual([line.included_cost, line.provider_cost, line.amount, line.invoice_state], ['0.500000', '0.000000', '0.00', 'not_billed']);
-    const [event] = await rows(`select payload -> 'detail' ->> 'reason' as reason from platform.outbox where payload ->> 'event' = 'silo_charges_not_billed'`);
+    const [event] = await rows(`select payload -> 'detail' ->> 'reason' as reason from platform.outbox where payload ->> 'event' = 'silo_charges_not_billed' and payload -> 'detail' ->> 'period' = '2026-11'`);
     assert.equal(event.reason, 'nothing_due');
   });
 });

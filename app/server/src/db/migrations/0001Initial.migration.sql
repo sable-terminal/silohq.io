@@ -25179,7 +25179,9 @@ grant select on billing.storage_measurements to silo_report;
 create table billing.storage_allowances (
   id                 uuid primary key,
   organisation_id    uuid not null references iam.organisations (id),
-  store              text not null default 'data_silo' check (store in ('data_silo')),
+  -- D-59 (Tommy, 25 December 2026): 'all', every byte Silo holds for the organisation, bought upfront. 'data_silo' was the
+  -- Data Silo's alone (ENG-682), kept for allowances recorded before; it is read as the whole commitment.
+  store              text not null default 'all' check (store in ('data_silo', 'all')),
   allowance_bytes    bigint not null check (allowance_bytes > 0),
   effective_from     date not null,
   contract_reference text not null check (length(btrim(contract_reference)) between 1 and 200),
@@ -25218,7 +25220,7 @@ grant select on billing.storage_allowances to silo_report;
 create table billing.storage_quote_requests (
   id               uuid primary key,
   organisation_id  uuid not null references iam.organisations (id),
-  store            text not null default 'data_silo' check (store in ('data_silo')),
+  store            text not null default 'all' check (store in ('data_silo', 'all')),
   requested_by     uuid not null,
   used_bytes       bigint not null check (used_bytes >= 0),
   allowance_bytes  bigint check (allowance_bytes is null or allowance_bytes > 0),

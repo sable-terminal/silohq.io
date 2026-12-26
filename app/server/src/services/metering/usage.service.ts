@@ -59,16 +59,23 @@ export const ALLOWANCE_THRESHOLDS = [80, 100] as const;
 export const thresholdsReached = (usedBytes: number, allowanceBytes: number): number[] =>
   ALLOWANCE_THRESHOLDS.filter((t) => usedBytes * 100 >= allowanceBytes * t);
 
-/** A Data Silo measurement against the allowance in force: each threshold it reaches, recorded once per allowance. */
-async function checkAllowance(db: Queryable, m: { organisationId: string; bytesHeld: number; measuredAt: string }, correlationId: string): Promise<void> {
-  const allowance = await storageAllowanceRepo.inForce(db, 'data_silo', m.measuredAt.slice(0, 10));
+/**
+ * Everything the organisation holds, after a measurement of any store, against the allowance in force (D-59: storage
+ * bought upfront covers every byte Silo holds; one recorded for the Data Silo alone before is read as the whole): each
+ * threshold it reaches, recorded once per allowance.
+ */
+async function checkAllowance(db: Queryable, m: { organisationId: string; measuredAt: string }, correlationId: string): Promise<void> {
+  const day = m.measuredAt.slice(0, 10);
+  const allowance = (await storageAllowanceRepo.inForce(db, 'all', day)) ?? (await storageAllowanceRepo.inForce(db, 'data_silo', day));
   if (allowance === undefined) return;
-  for (const threshold of thresholdsReached(m.bytesHeld, Number(allowance.allowanceBytes))) {
+  const held = await storageMeasurementRepo.heldNow(db);
+  const bytesHeld = held.total;
+  for (const threshold of thresholdsReached(bytesHeld, Number(allowance.allowanceBytes))) {
     const id = uuidv7();
-    if (!await storageAllowanceWarningRepo.recordOnce(db, { id, organisationId: m.organisationId, allowanceId: allowance.id, threshold, usedBytes: String(m.bytesHeld), measuredAt: m.measuredAt })) continue;
+    if (!await storageAllowanceWarningRepo.recordOnce(db, { id, organisationId: m.organisationId, allowanceId: allowance.id, threshold, usedBytes: String(bytesHeld), measuredAt: m.measuredAt })) continue;
     await recordEvent(db, {
       organisationId: m.organisationId, correlationId, event: 'storage_allowance_reached', actor: { kind: 'service', service: 'metering' },
-      resource: { type: 'storage_allowance', id: allowance.id }, detail: { threshold, used_bytes: m.bytesHeld, allowance_bytes: Number(allowance.allowanceBytes) },
+      resource: { type: 'storage_allowance', id: allowance.id }, detail: { threshold, used_bytes: bytesHeld, allowance_bytes: Number(allowance.allowanceBytes) },
     });
   }
 }
@@ -193,11 +200,11 @@ async function recordStorage(deps: Deps, log: Deps['logger'], envelope: Envelope
         actor: { kind: 'service', service: 'metering' }, resource: { type: 'silo', id: m.siloId },
         detail: { store: m.store, period: m.period, bytes_held: m.bytesHeld, bytes_scanned: m.bytesScanned, provider_cost: m.providerCost },
       });
-      if (m.store === 'data_silo') await checkAllowance(db, { organisationId: m.organisationId, bytesHeld: Number(m.bytesHeld), measuredAt: m.measuredAt }, envelope.correlationId);
+      await checkAllowance(db, { organisationId: m.organisationId, measuredAt: m.measuredAt }, envelope.correlationId);
       return 'recorded' as const;
     });
     // Also on a redelivery: a notice that did not go out the first time goes now.
-    if (m.store === 'data_silo') await tellAdmins(deps, m.organisationId, envelope.correlationId);
+    await tellAdmins(deps, m.organisationId, envelope.correlationId);
     return outcome;
   } catch (error) {
     // A constraint (no such Silo here, costs that do not add up) never passes on redelivery.
