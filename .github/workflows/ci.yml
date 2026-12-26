@@ -154,6 +154,10 @@ jobs:
           cache-dependency-path: |
             agent/go.sum
             cli/go.sum
+      # Ubuntu 24.04 blocks the unprivileged user namespaces Chrome's sandbox needs; allowed here, so the agent's browser
+      # tests run Chrome with its sandbox, as an agent's host does.
+      - name: Let Chrome sandbox itself
+        run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
       - name: Agent
         run: go vet ./... && go test ./...
         working-directory: agent
@@ -183,6 +187,8 @@ jobs:
         working-directory: app/server
       - run: npm ci
         working-directory: app/web
+      - name: Let Chrome sandbox itself
+        run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
       - name: The local stack
         run: npm run db:up && npm run infra:up
         working-directory: app/server
