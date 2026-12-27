@@ -84,6 +84,9 @@ let cell: ConnectCell;
 let gateway: ServiceClient;
 let root: Signed;
 const modelRequests: string[] = [];
+// ENG-799: the model is down for its first requests, past what the gateway's own retries (three tries a call) ride out,
+// so the first passes' readings fail.
+let downFor = 9;
 const keyed = (who: Signed) => ({ ...cell.as(who), idempotencyKey: uuidv7() });
 const rest = (p: string) => ({ kind: 'rest', request: { method: 'GET', path: p, query: {} }, records: { jsonata: '$' } });
 const field = (name: string, type = 'string', nullable = false) => ({ name, type, nullable });
@@ -156,6 +159,12 @@ before(async () => {
     const chunks: Buffer[] = [];
     req.on('data', (c: Buffer) => chunks.push(c));
     req.on('end', () => {
+      if (downFor > 0) {
+        downFor -= 1;
+        res.writeHead(503, { 'content-type': 'application/json' });
+        res.end('{"error":{"message":"unavailable"}}');
+        return;
+      }
       const text = Buffer.concat(chunks).toString('utf8');
       modelRequests.push(text);
       const judgements = [...JSON.parse(text).messages.map((m: { content: unknown }) => (typeof m.content === 'string' ? m.content : JSON.stringify(m.content))).join('\n')
@@ -181,7 +190,7 @@ before(async () => {
   await cell.start(pushdownService, 'pushdown-compiler', 'test_app');
   // The model gateway before the ontology: a service learns the addresses of those started before it.
   await cell.start(modelGatewayService, 'model-gateway', 'test_model_gateway' as never, { MODEL_ROUTES_FILE: routesFile });
-  await cell.start(createOntologyService(), 'ontology', 'test_app');
+  await cell.start(createOntologyService({ readingsRetryMs: [300, 300, 300, 300, 300, 300] }), 'ontology', 'test_app');
   await cell.start(resolutionService, 'resolution', 'test_app');
   await cell.start(plannerService, 'planner', 'test_app');
   await cell.start(executorService, 'executor', 'test_app');
@@ -240,6 +249,15 @@ describe('what a link\'s name means, read by Silo\'s AI (ENG-788, ENG-794)', () 
     }
     assert.deepEqual(namedIn(questions, 'raised_by')?.ai, { names: true, sure: false, role: READINGS['raised_by']!.role, reasons: READINGS['raised_by']!.reasons });
     assert.equal(namedIn(questions, 'badge_no')?.ai?.names, false);
+  });
+
+  test('ENG-799: a reading the model could not make (it was down) is made by a pass asked for later, with no new connection', async () => {
+    assert.equal(downFor, 0, 'the model was down for the first calls');
+    const followUps = await inTx(cell.app, { orgId: cell.org }, async () => (await cell.app.query(
+      `select status, session_id from platform.background_jobs where kind = 'relationship_tests' and subject->>'readings' = 'true'`)).rows);
+    assert.ok(followUps.length >= 1, 'a follow-up pass was asked for');
+    assert.ok(followUps.some((j) => j.status === 'succeeded'), JSON.stringify(followUps));
+    assert.ok(followUps.every((j) => j.session_id === null), 'outside the session: it may run after its asker has signed out');
   });
 
   test('the model is sent the names and kinds of record only: never a value', () => {

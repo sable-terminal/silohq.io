@@ -1887,3 +1887,16 @@ After a held-out estate, scored once against frozen rules, used five wrong links
 - **ENG-794.** This amends ENG-788. A sure reading settles a link's meaning only where the link's records could have contradicted it and did not: a time test ran over enough records against lives chance misses often enough (chance at most 70%). Elsewhere the reading waits for a person, shown ready to confirm in one press, with the AI's role going with the answer.
 - **ENG-795.** A numbered key transform holds only between code-shaped values on both sides: no white space, a short prefix and suffix. It is never a name or address with a number in it.
 - Measured once on a third held-out estate (`docs/siloChaos.doc.md`).
+
+## General fixes for C.H.A.O.S, for any system (ENG-792, ENG-796 to ENG-799), 2026-12-27
+
+Tommy, 27 December: "we shouldnt be building anything specific to the test companies we should be building a fix that can be applied to Sap and a CRM or any system for any company on any use case. find the fixes and build them all".
+
+- **ENG-796.** A field's name is a reading, checked against its records like any other. A contradiction overrules it and the link waits for a person. Every link Silo settled without a person is listed for review, and can be put right in one press there or from an answer. Where nothing could check a name, it stands, listed, with the risk stated.
+- **ENG-797.** Dates are read as systems write them, however typed:
+  - forms read: ISO, SAP `YYYYMMDD`, OData `/Date(ms)/`, epoch milliseconds;
+  - `99991231` means no end;
+  - `00000000` means none.
+- **ENG-798.** Links whose keys are written differently on each side are checked by time too.
+- **ENG-799.** Readings that fail or are left over are retried by a follow-up pass asked for later (minutes to a day, then no more). Background jobs gain `not_before`.
+- **ENG-792.** Links within one kind of record (parent, replaces, follows) are discovered where the values are codes with letters and digits, never bare numbers.

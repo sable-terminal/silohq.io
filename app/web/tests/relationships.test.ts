@@ -133,7 +133,7 @@ describe('what a link means, and when it holds (stage 6, ENG-642)', () => {
         }, { linkTypeId: 'l2', routeId: 'r2', changedSince: { field: 'updated_at', changed: 2, of: 3 } }],
       }],
     } as never, { link: (id: string) => (id === 'l1' ? 'revision installed' : 'part installed') });
-    assert.match(followed[0]!.words, /It is the installed part, as the field's name says\. Followed at each record's made_on, to the record in effect then; for 1 record none was in effect then, so that is unknown and nothing is shown$/);
+    assert.match(followed[0]!.words, /It is the installed part, as the field's name says; if that is wrong, say so and answers stop using it\. Followed at each record's made_on, to the record in effect then; for 1 record none was in effect then, so that is unknown and nothing is shown$/);
     assert.match(followed[1]!.words, /2 of the 3 records reached changed after the record naming them \(by updated_at\), and their system keeps no history: they are shown as they are now$/);
   });
 });

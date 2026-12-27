@@ -27,6 +27,7 @@ export interface BackgroundJob {
   failureCode: string | null;
   failureMessage: string | null;
   queuedAt: string;
+  notBefore: string | null;
   startedAt: string | null;
   heartbeatAt: string | null;
   finishedAt: string | null;
@@ -53,6 +54,7 @@ export interface NewBackgroundJob {
   failureCode?: string | null;
   failureMessage?: string | null;
   queuedAt?: string;
+  notBefore?: string | null;
   startedAt?: string | null;
   heartbeatAt?: string | null;
   finishedAt?: string | null;
@@ -69,6 +71,7 @@ export type BackgroundJobChanges = Partial<Pick<BackgroundJob,
   | 'result'
   | 'failureCode'
   | 'failureMessage'
+  | 'notBefore'
   | 'startedAt'
   | 'heartbeatAt'
   | 'finishedAt'>>;
@@ -98,6 +101,7 @@ export const backgroundJobTable: TableSpec<BackgroundJob> = {
     failureCode: '"failure_code"',
     failureMessage: '"failure_message"',
     queuedAt: '"queued_at"',
+    notBefore: '"not_before"',
     startedAt: '"started_at"',
     heartbeatAt: '"heartbeat_at"',
     finishedAt: '"finished_at"',
@@ -123,6 +127,7 @@ export const backgroundJobTable: TableSpec<BackgroundJob> = {
     '"failure_code" as "failureCode"',
     '"failure_message" as "failureMessage"',
     '"queued_at" as "queuedAt"',
+    '"not_before" as "notBefore"',
     '"started_at" as "startedAt"',
     '"heartbeat_at" as "heartbeatAt"',
     '"finished_at" as "finishedAt"',

@@ -35,10 +35,11 @@ import { AppError } from '../../utils/errors.util.ts';
 import { uuidv7 } from '../../utils/id.util.ts';
 import { hierarchyOf } from '../../utils/hierarchy.util.ts';
 import { containment, meaningOf, noun, valueNotKey, type BehaviourMeaning } from '../../utils/linkMeaning.util.ts';
-import { observeBehaviour, type OtherPath } from './linkBehaviour.service.ts';
+import { detectDates, observeBehaviour, type OtherPath } from './linkBehaviour.service.ts';
 import { createSourceSchemas } from './sourceSchema.service.ts';
 import { refitScorer, scoresOf } from './linkScorer.service.ts';
 import { enqueueJob, type JobHandler } from '../jobs/jobs.service.ts';
+import { backgroundJobRepo } from '../../repos/platform/backgroundJob.repo.ts';
 import { demand, person, recordEvent, type Acting, type Context, type OntologyDeps } from './deps.service.ts';
 import { needsStanding, routeEndsOf } from '../planner/routeEnds.service.ts';
 import { READ_ROWS } from './linksAcross.service.ts';
@@ -803,19 +804,55 @@ async function tieRoutes(db: Queryable, organisationId: string): Promise<void> {
   }
 }
 
+/**
+ * ENG-799: how long each follow-up pass of the readings waits: a backlog is read again after a minute; after a failure,
+ * from minutes to a day; then no more. Logged each time.
+ */
+const READINGS_RETRY_MS = [60_000, 5 * 60_000, 30 * 60_000, 2 * 3_600_000, 8 * 3_600_000, 24 * 3_600_000];
+
+async function followUpReadings(deps: OntologyDeps, ctx: Context, connectionId: string, tries: number, ...done: ReadingsDone[]): Promise<void> {
+  const failed = done.reduce((n, d) => n + d.failed, 0);
+  const remaining = done.reduce((n, d) => n + d.remaining, 0);
+  if (failed === 0 && remaining === 0) return;
+  const delays = deps.readingsRetryMs ?? READINGS_RETRY_MS;
+  // A backlog alone is read again at the first delay, without counting as a try; a failure counts.
+  const next = failed > 0 ? tries + 1 : tries;
+  if (next >= delays.length) {
+    deps.logger.warn('Silo stopped trying to read what some links mean', { event: 'ontology.readings_given_up', resourceType: 'connection', resourceId: connectionId, count: failed + remaining, attempt: tries });
+    return;
+  }
+  const wait = delays[failed > 0 ? next : 0]!;
+  try {
+    const { sessionId: _session, ...request } = ctx.request;
+    await inTransaction(deps.databases.pool('control'), request, async (db) => {
+      // One waiting follow-up for the organisation at a time.
+      if (await backgroundJobRepo.queuedWith(db, RELATIONSHIP_TESTS, 'ontology', 'readings', 'true')) return;
+      // As the person who connected the system, outside their session: it may run after they have signed out.
+      await enqueueJob(db, request, {
+        kind: RELATIONSHIP_TESTS, service: 'ontology', subject: { connectionId, readings: true, tries: next }, notBefore: new Date(Date.now() + wait),
+      });
+    });
+    deps.logger.info('Silo will read what some links mean again', { event: 'ontology.readings_follow_up', resourceType: 'connection', resourceId: connectionId, count: failed + remaining, attempt: next, durationMs: wait });
+  } catch (error) {
+    deps.logger.failure('a follow-up of Silo\'s readings could not be queued', error, { event: 'ontology.readings_follow_up_unqueued', resourceType: 'connection', resourceId: connectionId });
+  }
+}
+
 /** The background job: each link the connection holds or is referred to by, still to be tested, tested now. */
 export function relationshipTestsJob(deps: OntologyDeps): JobHandler {
   return {
     kind: RELATIONSHIP_TESTS,
     notify: false,
     async run(run) {
-      const subject = run.job.subject as { connectionId?: string; recheck?: boolean } | null;
+      const subject = run.job.subject as { connectionId?: string; recheck?: boolean; readings?: boolean; tries?: number } | null;
       const connectionId = String(subject?.connectionId);
       const recheck = subject?.recheck === true;
+      // ENG-799: a follow-up pass asked for later reads what the last one left; it tests nothing new.
+      const followUp = subject?.readings === true;
       // The job runs in the ontology service, as the person who connected the system.
       const ctx: Context = { request: run.ctx.request, correlationId: run.ctx.correlationId, caller: 'ontology' };
       await inTransaction(deps.databases.pool('control'), ctx.request, (db) => tieRoutes(db, ctx.request.organisationId!));
-      const todo = await inTransaction(deps.databases.pool('control'), ctx.request, async (db) => {
+      const todo = followUp ? [] : await inTransaction(deps.databases.pool('control'), ctx.request, async (db) => {
         const out: { id: string; ends: TestEnds }[] = [];
         const proven = await relationshipPatternRepo.provenEnds(db, 2_000);
         const similar = (p: RelationshipPattern) => proven.some((x) => (x.targetConnectionId === p.targetConnectionId && x.targetObject === p.targetObject
@@ -862,14 +899,23 @@ export function relationshipTestsJob(deps: OntologyDeps): JobHandler {
       // D-53: links now waiting on a person's word that an answer standing for later systems covers, decided under it.
       const answered = done > 0 ? await applyStandingAnswers(deps, ctx, connectionId) : 0;
       // ENG-790: how the records of links still waiting behave (and of those only the AI's reading settles), read first.
-      await readLinkBehaviour(deps, ctx).catch((error: unknown) => deps.logger.warn('how some links\' records behave could not be read', {
-        event: 'ontology.behaviour_unread', resourceType: 'connection', resourceId: connectionId, reason: error instanceof Error ? error.message.slice(0, 200) : 'failed',
-      }));
+      const failedWhole: ReadingsDone = { read: 0, failed: 1, remaining: 0 };
+      const behaviour = await readLinkBehaviour(deps, ctx).catch((error: unknown) => {
+        deps.logger.warn('how some links\' records behave could not be read', {
+          event: 'ontology.behaviour_unread', resourceType: 'connection', resourceId: connectionId, reason: error instanceof Error ? error.message.slice(0, 200) : 'failed',
+        });
+        return failedWhole;
+      });
       // ENG-788: and what is still waiting, read by Silo's AI (a person may say it is wrong at any time), whether these tests
       // proved it or a task did.
-      await readLinkMeanings(deps, ctx).catch((error: unknown) => deps.logger.warn('Silo\'s AI could not read what links mean', {
-        event: 'ontology.meaning_unread', resourceType: 'connection', resourceId: connectionId, reason: error instanceof Error ? error.message.slice(0, 200) : 'failed',
-      }));
+      const meanings = await readLinkMeanings(deps, ctx).catch((error: unknown) => {
+        deps.logger.warn('Silo\'s AI could not read what links mean', {
+          event: 'ontology.meaning_unread', resourceType: 'connection', resourceId: connectionId, reason: error instanceof Error ? error.message.slice(0, 200) : 'failed',
+        });
+        return failedWhole;
+      });
+      // ENG-799: readings that failed, or were left for another pass, are read later without waiting on another connection.
+      await followUpReadings(deps, ctx, connectionId, subject?.tries ?? 0, behaviour, meanings);
       return { connectionId, tested: done, answered };
     },
   };
@@ -1061,7 +1107,10 @@ export const readByAi = (p: RelationshipPattern) => p.state === 'validated' && !
  * AI's reading: used now, listed for a person to say right or wrong.
  */
 export const settledBySilo = (p: RelationshipPattern) => p.state === 'validated' && !p.stale && p.origin !== 'declared_key'
-  && p.origin !== 'person_declared' && ['ai', 'behaviour'].includes(patternMeaning(p).authority);
+  && p.origin !== 'person_declared' && ['ai', 'behaviour', 'names'].includes(patternMeaning(p).authority);
+/** ENG-796: a link settled by its name alone, which its records are read to check. */
+const namedOnly = (p: RelationshipPattern) => p.state === 'validated' && !p.stale && p.origin !== 'declared_key'
+  && p.origin !== 'person_declared' && patternMeaning(p).authority === 'names';
 /** ENG-788: what Silo's AI read a pattern's field to mean, as asked (whether it names the record, and why), or null. */
 export const aiReadOf = (meaning: unknown): { names: boolean; sure: boolean; role: string; reasons: string } | null => {
   const ai = ((meaning ?? {}) as { ai?: { names?: unknown; sure?: unknown; role?: unknown; reasons?: unknown } }).ai;
@@ -1104,7 +1153,13 @@ export async function listRelationshipQuestions(deps: OntologyDeps, ctx: Context
         if (ai !== null && name.ai === undefined) name.ai = ai;
         // ENG-790: what its records showed, where they showed something either way.
         const behaviour = behaviourOf(p.meaning);
-        if (behaviour !== null && behaviour.verdict !== 'insufficient' && name.behaviour === undefined) name.behaviour = behaviour as { verdict: 'supports' | 'contradicts'; words: string };
+        if (behaviour !== null && behaviour.verdict !== 'insufficient' && name.behaviour === undefined) name.behaviour = { verdict: behaviour.verdict, words: behaviour.words };
+        // ENG-796: how Silo settled it without a person, and whether anything in the records could have said otherwise.
+        const m = patternMeaning(p);
+        if (m.established && (m.authority === 'names' || m.authority === 'ai' || m.authority === 'behaviour') && name.basis === undefined) {
+          name.basis = m.authority;
+          name.checked = behaviour?.checked === true || behaviour?.verdict === 'supports';
+        }
       }
       for (const q of byTarget.values()) {
         for (const n of q.names) {
@@ -1116,7 +1171,8 @@ export async function listRelationshipQuestions(deps: OntologyDeps, ctx: Context
       }
       return [...byTarget.values()].sort((a, b) => rank(a.names[0]!) - rank(b.names[0]!) || a.target.object.localeCompare(b.target.object));
     };
-    return { questions: grouped(seen.filter(waitsOnMeaning)), read: grouped(seen.filter(settledBySilo)), withheld: all.length - seen.length };
+    // Withheld: the links waiting on a person's word that the reader may not know of (what is settled is not asked).
+    return { questions: grouped(seen.filter(waitsOnMeaning)), read: grouped(seen.filter(settledBySilo)), withheld: all.filter(waitsOnMeaning).length - seen.filter(waitsOnMeaning).length };
   }, { readOnly: true });
 }
 
@@ -1200,14 +1256,17 @@ const AI_MEANING_INSTRUCTIONS = [
  * `ai`) only where it is sure (the name has no other sensible reading); otherwise it waits for a person, with the AI's reading shown. Either way each link's evidence says so, a
  * person's answer stands over it (right or wrong, one click for every field of the name), and a rejection is undone as any.
  */
-export async function readLinkMeanings(deps: OntologyDeps, ctx: Context, patternIds?: readonly string[]): Promise<number> {
+/** What a pass of Silo's readings did (ENG-799): read, failed (a call or read that did not come back), left for another pass. */
+export interface ReadingsDone { read: number; failed: number; remaining: number }
+
+export async function readLinkMeanings(deps: OntologyDeps, ctx: Context, patternIds?: readonly string[]): Promise<ReadingsDone> {
   const control = deps.databases.pool('control');
   const waiting = await inTransaction(control, ctx.request, async (db) => {
     const candidates = patternIds === undefined ? await relationshipPatternRepo.listWithStatement(db, { state: 'validated' }, QUESTION_LINKS)
       : await relationshipPatternRepo.findByIds(db, [...patternIds]);
     return candidates.filter((p) => waitsOnMeaning(p) && aiReadOf(p.meaning) === null);
   }, { readOnly: true });
-  if (waiting.length === 0) return 0;
+  if (waiting.length === 0) return { read: 0, failed: 0, remaining: 0 };
   const groups = new Map<string, RelationshipPattern[]>();
   for (const p of waiting) {
     const key = `${p.targetConnectionId}|${p.targetObject}|${p.targetField}|${p.holderField.toLowerCase()}`;
@@ -1216,6 +1275,7 @@ export async function readLinkMeanings(deps: OntologyDeps, ctx: Context, pattern
   const list = [...groups.values()].slice(0, AI_NAMES_PER_CALL * AI_CALLS_PER_PASS);
   const holds: RelationshipPattern[] = [];
   let read = 0;
+  let failed = 0;
   for (let start = 0; start < list.length; start += AI_NAMES_PER_CALL) {
     const batch = list.slice(start, start + AI_NAMES_PER_CALL);
     const text = batch.map((ps, index) => {
@@ -1231,6 +1291,7 @@ export async function readLinkMeanings(deps: OntologyDeps, ctx: Context, pattern
       }, { request: ctx.request, correlationId: ctx.correlationId, timeoutMs: 180_000 });
       judged = parseOutput(meaningRead, reply.output);
     } catch (error) {
+      failed += batch.length;
       deps.logger.warn('Silo\'s AI could not read what some links mean', {
         event: 'ontology.meaning_unread', resourceType: 'relationship_pattern', resourceId: batch[0]![0]!.id, reason: error instanceof Error ? error.message.slice(0, 200) : 'failed',
       });
@@ -1265,13 +1326,19 @@ export async function readLinkMeanings(deps: OntologyDeps, ctx: Context, pattern
   }
   // What could follow a link now standing is looked at, as after a person's answer.
   if (holds.length > 0) await tellWorkspace(deps, ctx, { holds });
-  return read;
+  return { read, failed, remaining: groups.size - list.length };
 }
 
 /** ENG-790: the most links whose records are read in one pass (each a few bounded reads). */
 const BEHAVIOUR_PER_PASS = 20;
-/** A link the behaviour tests read as the engine's simplest: one field holding one key, as written, at any time. */
-const plainLink = (p: RelationshipPattern) => extraKeyFieldsOf(p.rule) === undefined && asOfOf(p.rule) === undefined && transformOf(p.rule) === undefined;
+/**
+ * A link the behaviour tests read: one field holding one key, at any time; ENG-798: written the same way or differently
+ * on the two sides (converted as validation converts it). A key of several fields, or one held once per period, is the
+ * target's by its whole key or its date, and is not read.
+ */
+const plainLink = (p: RelationshipPattern) => extraKeyFieldsOf(p.rule) === undefined && asOfOf(p.rule) === undefined;
+/** Links whose keys are written the same way on both sides, the only ones another path's agreement is compared for. */
+const sameKeyLink = (p: RelationshipPattern) => plainLink(p) && transformOf(p.rule) === undefined;
 
 const endOf = (q: RelationshipPattern, end: 'holder' | 'target') => (end === 'holder'
   ? { connectionId: q.holderConnectionId, object: q.holderObject, field: q.holderField }
@@ -1306,36 +1373,52 @@ const pathsReadOf = (meaning: unknown): number => {
  * what they contradict waits for a person, and Silo's AI's reading cannot settle it. Links only the AI's reading settles are
  * read too, so records contradicting a reading stop it being used. Read once each; values never leave the reads.
  */
-export async function readLinkBehaviour(deps: OntologyDeps, ctx: Context): Promise<number> {
+export async function readLinkBehaviour(deps: OntologyDeps, ctx: Context): Promise<ReadingsDone> {
   const control = deps.databases.pool('control');
-  const { todo, established, dates } = await inTransaction(control, ctx.request, async (db) => {
+  const { todo, remaining, established, dates } = await inTransaction(control, ctx.request, async (db) => {
     const validated = await relationshipPatternRepo.listWithStatement(db, { state: 'validated' }, QUESTION_LINKS);
     const confirmed = await relationshipPatternRepo.listWithStatement(db, { state: 'confirmed' }, QUESTION_LINKS);
-    const established = [...validated, ...confirmed].filter((p) => !p.stale && plainLink(p) && patternMeaning(p).established);
+    const established = [...validated, ...confirmed].filter((p) => !p.stale && sameKeyLink(p) && patternMeaning(p).established);
     // Read once; one that showed nothing is read again when more paths to the same record are established than when it was.
     // ENG-794: one read before checking was recorded is read again, so its AI reading is settled only where it can be.
-    const todo = validated.filter((p) => (waitsOnMeaning(p) || readByAi(p)) && plainLink(p) && (behaviourOf(p.meaning) === null
+    // ENG-796: links settled by their names are read too, after those waiting and those the AI's reading settles.
+    const order = (p: RelationshipPattern) => (waitsOnMeaning(p) ? 0 : readByAi(p) ? 1 : 2);
+    const due = validated.filter((p) => (waitsOnMeaning(p) || readByAi(p) || namedOnly(p)) && plainLink(p) && (behaviourOf(p.meaning) === null
       || behaviourOf(p.meaning)!.checked === undefined
-      || (behaviourOf(p.meaning)!.verdict === 'insufficient' && pathsOf(p, established).length > pathsReadOf(p.meaning)))).slice(0, BEHAVIOUR_PER_PASS);
+      || (behaviourOf(p.meaning)!.verdict === 'insufficient' && pathsOf(p, established).length > pathsReadOf(p.meaning))))
+      .sort((a, b) => order(a) - order(b));
+    const todo = due.slice(0, BEHAVIOUR_PER_PASS);
+    const remaining = due.length - todo.length;
     // Each object's dated fields, from its connector's manifest, for the objects these links join.
     const schemas = createSourceSchemas(db);
-    const dates = new Map<string, string[]>();
+    // Each object's fields typed as dates, and (ENG-797) its other plain fields, among which a sample finds the dates a
+    // system writes as text or numbers.
+    const dates = new Map<string, { typed: string[]; untyped: string[] }>();
     for (const p of todo) {
       for (const [connectionId, object] of [[p.holderConnectionId, p.holderObject], [p.targetConnectionId, p.targetObject]] as const) {
         const key = `${connectionId}|${object}`;
         if (dates.has(key)) continue;
         try {
           const o = await schemas.object(connectionId, object);
-          dates.set(key, o.fields.filter((f) => f.type === 'date' || f.type === 'date-time').map((f) => f.name));
+          dates.set(key, {
+            typed: o.fields.filter((f) => f.type === 'date' || f.type === 'date-time').map((f) => f.name),
+            untyped: o.fields.filter((f) => (f.type === 'string' || f.type === 'integer' || f.type === 'number') && !o.identifier.includes(f.name)).map((f) => f.name),
+          });
         } catch {
-          dates.set(key, []);
+          dates.set(key, { typed: [], untyped: [] });
         }
       }
     }
-    return { todo, established, dates };
+    return { todo, remaining, established, dates };
   }, { readOnly: true });
-  if (todo.length === 0) return 0;
-  const datesOf = async (connectionId: string, object: string) => dates.get(`${connectionId}|${object}`) ?? [];
+  if (todo.length === 0) return { read: 0, failed: 0, remaining: 0 };
+  const detected = new Map<string, Promise<string[]>>();
+  const datesOf = async (connectionId: string, object: string) => {
+    const key = `${connectionId}|${object}`;
+    const known = dates.get(key) ?? { typed: [], untyped: [] };
+    if (!detected.has(key)) detected.set(key, detectDates(deps, ctx, { connectionId, object }, known.untyped));
+    return [...known.typed, ...await detected.get(key)!];
+  };
   const holds: RelationshipPattern[] = [];
   const counts = { read: 0, supports: 0, contradicts: 0 };
   for (const p of todo) {
@@ -1366,7 +1449,7 @@ export async function readLinkBehaviour(deps: OntologyDeps, ctx: Context): Promi
     event: 'relationship_behaviour_read', resource: { type: 'relationship_pattern', id: todo[0]!.id }, detail: counts,
   }));
   if (holds.length > 0) await tellWorkspace(deps, ctx, { holds });
-  return counts.supports;
+  return { read: counts.read, failed: 0, remaining };
 }
 
 // ------------------------------------------------------------- answers that stand for systems connected later (D-53)

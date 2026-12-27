@@ -1,6 +1,7 @@
 // ENG-790: links settled by how their records behave, on synthetic systems with history.
 //
-// People hired over ten years in payroll order, a third leaving in the last three. Purchase orders, each approved by
+// People hired over ten years in payroll order, a third leaving in the last three; their system writes dates as SAP does
+// (text, YYYYMMDD, 99991231 for no end), typed as text, so Silo finds them from their values (ENG-797). Purchase orders, each approved by
 // someone employed on its date. Visits, each with a badge from a stock numbered like payroll numbers and given out in
 // date order: every badge is a payroll number, and their numbers follow time as payroll numbers follow hiring, so neither
 // values nor a plain comparison of dates tells them apart. Customers, orders naming theirs in customer_no, and despatches
@@ -43,11 +44,16 @@ const WINDOW = 3_650 - 1_095;
 const PEOPLE = Array.from({ length: 400 }, (_, i) => {
   const from = Math.floor((i / 400) * 3_650);
   const left = r() < 0.35 ? WINDOW + Math.floor(r() * 1_095) : null;
-  return { payroll_no: `S${pad(i + 1)}`, hired_on: date(from), left_on: left !== null && left > from ? date(left) : null, from, to: left !== null && left > from ? left : null };
+  // ENG-797: the people system writes its dates as SAP does, as text YYYYMMDD, and 99991231 for no end.
+  const sap = (d: number) => date(d).replaceAll('-', '');
+  return { payroll_no: `S${pad(i + 1)}`, hired_on: sap(from), left_on: left !== null && left > from ? sap(left) : '99991231', from, to: left !== null && left > from ? left : null };
 });
 const alive = (d: number) => PEOPLE.filter((p) => p.from <= d && (p.to === null || d <= p.to));
 const days = (n: number) => Array.from({ length: n }, () => WINDOW + Math.floor(r() * 1_095)).sort((a, b) => a - b);
 const ORDERS_P = days(1_500).map((d, i) => { const live = alive(d); return { po_no: `PO${pad(i + 1, 6)}`, raised_on: date(d), approved_by: live[Math.floor(r() * live.length)]!.payroll_no }; });
+// ENG-798: a clocking system writes the staff number bare (17 for S00017): a key written differently on the two sides.
+// Bare numbers are proposed against codes only where the field is named for what they refer to (D408), so it is staff_no.
+const CLOCKINGS = days(1_200).map((d, i) => { const live = alive(d); return { clock_id: `CK${pad(i + 1, 6)}`, clocked_on: date(d), staff_no: String(Number(live[Math.floor(r() * live.length)]!.payroll_no.slice(1))) }; });
 const VISIT_DAYS = days(1_500);
 const VISITS = VISIT_DAYS.map((d, i) => ({ visit_no: `VS${pad(i + 1, 6)}`, visited_on: date(d), badge: `S${pad(1 + Math.floor((i / VISIT_DAYS.length) * 399))}` }));
 const CUSTOMERS = Array.from({ length: 300 }, (_, i) => ({ customer_no: `A${pad(i + 1)}`, name: `Customer ${i + 1}` }));
@@ -103,7 +109,7 @@ before(async () => {
     if (req.headers.authorization !== 'Bearer tok_valid') { res.statusCode = 401; res.end('{}'); return; }
     const strip = (rows: Record<string, unknown>[]) => rows.map(({ from: _f, to: _t, ...x }) => x);
     const rows = ({
-      '/hr/staff': strip(PEOPLE), '/buying/purchase_orders': ORDERS_P, '/front/visits': VISITS,
+      '/hr/staff': strip(PEOPLE), '/buying/purchase_orders': ORDERS_P, '/front/visits': VISITS, '/clock/clockings': CLOCKINGS,
       '/crm/customers': CUSTOMERS, '/sales/orders': SALES, '/warehouse/despatches': DESPATCHES,
     } as Record<string, unknown>)[req.url!.split('?')[0]!];
     if (rows === undefined) { res.statusCode = 404; res.end('{}'); return; }
@@ -116,13 +122,14 @@ before(async () => {
   await cell.start(createOntologyService(), 'ontology', 'test_app');
   gateway = cell.client('gateway');
   root = await cell.signIn('root@acme.example');
-  await connect('hr', [{ name: 'staff', identifier: ['payroll_no'], source: rest('/staff'), fields: [field('payroll_no'), field('hired_on', 'date'), field('left_on', 'date', true)] }]);
+  await connect('hr', [{ name: 'staff', identifier: ['payroll_no'], source: rest('/staff'), fields: [field('payroll_no'), field('hired_on'), field('left_on')] }]);
   await connect('buying', [{ name: 'purchase_orders', identifier: ['po_no'], source: rest('/purchase_orders'), fields: [field('po_no'), field('raised_on', 'date'), field('approved_by')] }]);
   await connect('front', [{ name: 'visits', identifier: ['visit_no'], source: rest('/visits'), fields: [field('visit_no'), field('visited_on', 'date'), field('badge')] }]);
+  await connect('clock', [{ name: 'clockings', identifier: ['clock_id'], source: rest('/clockings'), fields: [field('clock_id'), field('clocked_on', 'date'), field('staff_no')] }]);
   await connect('crm', [{ name: 'customers', identifier: ['customer_no'], source: rest('/customers'), fields: [field('customer_no'), field('name')] }]);
   await connect('sales', [{ name: 'orders', identifier: ['order_no'], source: rest('/orders'), fields: [field('order_no'), field('customer_no')] }]);
   await connect('warehouse', [{ name: 'despatches', identifier: ['despatch_no'], source: rest('/despatches'), fields: [field('despatch_no'), field('order_no'), field('consignee')] }]);
-  await settled(['approved_by', 'badge', 'consignee']);
+  await settled(['approved_by', 'badge', 'consignee', 'staff_no']);
 });
 
 after(async () => {
@@ -141,6 +148,16 @@ describe('links settled by how their records behave (ENG-790)', () => {
     assert.equal(b.test, 'time');
     assert.match(b.words, /of [\d,]+ purchase order records \(chance [\d.]+%\).*raised_on fell between its hired_on and left_on/);
     for (const value of ['S00001', 'PO000001', '2024-']) assert.ok(!b.words.includes(value), 'counts and names, never a value');
+  });
+
+  test('ENG-798: a staff number written bare on one side (17 for S00017) is converted and checked by time as any other', async () => {
+    const p = await patternOf('staff_no');
+    const rule = await inTx(cell.app, { orgId: cell.org }, async () => (await cell.app.query(`select rule from ontology.relationship_patterns where id = $1`, [p.id])).rows[0]!.rule) as { compare?: string };
+    assert.equal(rule.compare, 'transform');
+    const b = (await behaviourOf(p.id))!;
+    assert.deepEqual([b.verdict, b.test], ['supports', 'time'], JSON.stringify(b));
+    // ENG-796: its name settles it, and its records, read as for any named link, agree.
+    assert.equal(p.meaning.authority, 'names');
   });
 
   test('badges numbered like staff and given out in date order are not settled: their numbering alone follows time', async () => {

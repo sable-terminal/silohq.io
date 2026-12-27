@@ -118,3 +118,15 @@ describe('a meaning read by Silo\'s AI (ENG-788, ENG-794)', () => {
     assert.equal(meaningOf(ends('orders', 'approved_by', 'people', 'employee_id'), 'value_overlap', false).established, false);
   });
 });
+
+describe('a name is a reading too (ENG-796)', () => {
+  test('a field named for what it refers to settles it, unless its records contradict it; then it waits for a person', () => {
+    const named = ends('bookings', 'route_no', 'routes', 'route_code');
+    assert.equal(meaningOf(named, 'value_overlap', false).authority, 'names');
+    assert.equal(meaningOf(named, 'value_overlap', false, null, [], null, null, { verdict: 'insufficient', words: 'no dates', checked: false }).authority, 'names', 'nothing could check it: the name stands, listed for a person to look at');
+    const contradicted = meaningOf(named, 'value_overlap', false, null, [], null, null, { verdict: 'contradicts', words: 'within the routes\' lives no more than chance', checked: true });
+    assert.deepEqual([contradicted.authority, contradicted.established], ['none', false]);
+    assert.equal(meaningOf(named, 'value_overlap', true, null, [], null, null, { verdict: 'contradicts', words: 'as chance', checked: true }).authority, 'person', 'a person\'s word stands over the records');
+    assert.equal(meaningOf(named, 'value_overlap', false, null, [], 'The council\'s route', null, { verdict: 'contradicts', words: 'as chance', checked: true }).authority, 'documented', 'so does documentation');
+  });
+});

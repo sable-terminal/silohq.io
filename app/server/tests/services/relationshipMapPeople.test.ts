@@ -121,8 +121,10 @@ describe('links tested in the background (CH-23)', () => {
       [['batches.made_at', 'validated', true], ['batches.part_ref', 'validated', false], ['inspections.batch_ref', 'validated', false]],
       'the five cell codes were left out of the ontology for a person, and are proven on the map all the same');
     const read = await gateway.call(getRelationship, { params: { patternId: patterns.find((p) => p.holder.field === 'part_ref')!.id } }, cell.as(viewer));
-    assert.deepEqual(read.evidence.map((e) => [e.kind, e.outcome, e.by]), [['validation', 'pass', 'silo'], ['discovery', 'supports', 'silo']]);
-    assert.match(read.evidence[0]!.statement, /every value was read/);
+    // ENG-796: a link named for what it refers to has its records read too, when the background pass reaches it.
+    assert.deepEqual(read.evidence.filter((e) => e.kind !== 'behaviour').map((e) => [e.kind, e.outcome, e.by]), [['validation', 'pass', 'silo'], ['discovery', 'supports', 'silo']]);
+    assert.ok(read.evidence.filter((e) => e.kind === 'behaviour').every((e) => e.outcome === 'insufficient' || e.outcome === 'supports'));
+    assert.match(read.evidence.find((e) => e.kind === 'validation')!.statement, /every value was read/);
     assert.deepEqual(read.history.map((h) => h.toState).reverse(), ['discovered', 'inferred', 'validated']);
   });
 });

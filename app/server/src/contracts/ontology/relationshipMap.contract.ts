@@ -331,6 +331,12 @@ export const relationshipQuestion = z.object({
      * wait, and the AI's reading cannot settle them), in words (counts, never values).
      */
     behaviour: z.object({ verdict: z.enum(['supports', 'contradicts']), words: z.string() }).optional(),
+    /**
+     * ENG-796: for a name Silo settled without a person, on what (its name, its records, its AI's reading checked by them),
+     * and whether anything in its records could have said otherwise (false: nothing could, so a person's look matters most).
+     */
+    basis: z.enum(['names', 'behaviour', 'ai']).optional(),
+    checked: z.boolean().optional(),
   })),
 });
 export type RelationshipQuestion = z.infer<typeof relationshipQuestion>;

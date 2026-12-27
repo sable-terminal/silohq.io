@@ -33232,9 +33232,11 @@ op GET /api/v1/ontology/relationship-questions listOntologyRelationshipQuestions
               reasons string!
               role string!
               sure boolean!
+            basis string enum=ai|behaviour|names
             behaviour object
               verdict string! enum=contradicts|supports
               words string!
+            checked boolean
             links array!
               [] object!
                 holder object!
@@ -33258,9 +33260,11 @@ op GET /api/v1/ontology/relationship-questions listOntologyRelationshipQuestions
               reasons string!
               role string!
               sure boolean!
+            basis string enum=ai|behaviour|names
             behaviour object
               verdict string! enum=contradicts|supports
               words string!
+            checked boolean
             links array!
               [] object!
                 holder object!

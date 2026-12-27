@@ -1200,6 +1200,36 @@ frozen at `chaos-rules-frozen-2026-12-27b`; Silo's AI reachable):
   either, where it is another organisation's code under our name. Changes prompted by this are new items, measured on
   another held-out set, best written by someone other than the one who wrote the rules.
 
+### General fixes for any system (ENG-792, ENG-796 to ENG-799)
+
+Tommy, 27 December 2026: "we shouldnt be building anything specific to the test companies we should be building a fix
+that can be applied to Sap and a CRM or any system for any company on any use case. find the fixes and build them all".
+Each fix below is a rule of evidence for any system; the estates only measure.
+
+- **A name is a reading too (ENG-796).** A field named for what it refers to settles a link (stage 6), but its records are
+  now read for it as for any other reading (after links waiting and those the AI settles), and a contradiction overrules
+  the name: the link waits for a person, with why. A person's word and documentation still stand above the records.
+  Every link Silo settled without a person, by its name, its records or its AI's reading they could check, is listed
+  under "Settled by Silo", those nothing in the records could check first, with Right and Wrong; an answer across any of
+  them carries the same one-press "It is not the …". Where the master keeps no dates and nothing else could check a name,
+  the name stands, listed for a person to look at (the residual risk is stated, never hidden).
+- **Dates as systems write them (ENG-797).** Besides fields typed as dates, a sample of each object's records (200, values
+  in memory only) finds fields whose values are dates however typed: ISO text, SAP's YYYYMMDD, OData's /Date(ms)/, epoch
+  milliseconds. A date in or after the year 9000 (SAP's 99991231, 9999-12-31) means no end; 00000000 or a date before 1900
+  none. Epoch seconds are not read: ten digits are more often an identifier. A day that does not exist is no date.
+- **Every link its records can check is checked (ENG-798).** Links whose key is written differently on each side (204 and
+  PN-00204, a check digit, case) are read for time too, each key converted as validation converts it. Agreement with
+  another path is compared only where both sides write the key the same way. A key of several fields, or one held once
+  per period, is not read.
+- **No reading lost to an outage (ENG-799).** A pass whose readings failed (a model or a source down) or left some for
+  later asks for one follow-up pass, as the person who connected the system but outside their session, not before a
+  delay: a backlog after a minute; failures after 5 minutes, 30 minutes, 2 hours, 8 hours and a day, then no more,
+  each logged. Background jobs gain `not_before`; a job waiting for it counts against no one's concurrent work.
+- **Links within one kind of record (ENG-792).** A field naming records of its own object (a parent site, the record one
+  replaces, the ticket one follows) is proposed where every value is a code with a letter and a digit, matched exactly,
+  never the key itself and never by a key transform; bare numbers fall in any run of record numbers and are not. It is
+  judged, validated and given meaning as any link.
+
 ### Where it lives
 
 The map, the engine and discovery are the ontology service's (`services/ontology/relationshipMap.service.ts`,

@@ -26,6 +26,11 @@ export interface OntologyDeps {
   wakeJobs?: (() => void) | undefined;
   /** C.H.A.O.S: whether links found are tested in the background (default yes; a test of validation on use turns it off). */
   backgroundTests?: boolean | undefined;
+  /**
+   * ENG-799: how long a follow-up pass of Silo's readings waits, try by try, after readings failed (a model or a source
+   * down) or were left over; then no more. The default runs from minutes to a day; a test shortens it.
+   */
+  readingsRetryMs?: readonly number[] | undefined;
 }
 
 /**

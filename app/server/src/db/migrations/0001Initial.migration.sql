@@ -3605,6 +3605,8 @@ create table platform.background_jobs (
   -- Silo's own words for why it failed, never a value read from a system.
   failure_message   text check (failure_message is null or length(failure_message) <= 500),
   queued_at         timestamptz not null default now(),
+  -- ENG-799: not claimed before this (a follow-up asked for later, as C.H.A.O.S's readings after an outage); null: at once.
+  not_before        timestamptz,
   started_at        timestamptz,
   heartbeat_at      timestamptz,
   finished_at       timestamptz,
@@ -3710,6 +3712,7 @@ as $$
      select c.id from platform.background_jobs c
       where c.service = p_service and not c.cancel_requested
         and (c.status = 'queued' or (c.status = 'running' and c.heartbeat_at < p_lost_before and c.attempts < 2))
+        and (c.not_before is null or c.not_before <= now())
       order by c.queued_at, c.id
       limit p_limit
       for update skip locked)

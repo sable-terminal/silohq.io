@@ -64,9 +64,10 @@ function askerOf(request: RequestContext): { organisationId: string; membershipI
  * Records a job in the caller's transaction, beside the record it fills. The subject names that record, by reference
  * only (a turn's id, a build's id); the handler reads what it needs from it.
  */
-export async function enqueueJob(db: Queryable, request: RequestContext, job: { kind: string; service: ServiceName; subject: JobReferences })
+export async function enqueueJob(db: Queryable, request: RequestContext, job: { kind: string; service: ServiceName; subject: JobReferences; notBefore?: Date | undefined })
   : Promise<BackgroundJob> {
-  const base = { id: uuidv7(), kind: job.kind, service: job.service, subject: job.subject as never };
+  // ENG-799: `notBefore`: claimed no sooner than then (work asked for later, as a retry after an outage).
+  const base = { id: uuidv7(), kind: job.kind, service: job.service, subject: job.subject as never, ...(job.notBefore === undefined ? {} : { notBefore: job.notBefore.toISOString() }) };
   // A service principal (an AI FDE's Integration principal) asks as itself: no person, no session, nobody told.
   if (request.organisationId !== undefined && request.servicePrincipalId !== undefined && request.membershipId === undefined) {
     return backgroundJobRepo.insert(db, { ...base, organisationId: request.organisationId, servicePrincipalId: request.servicePrincipalId });

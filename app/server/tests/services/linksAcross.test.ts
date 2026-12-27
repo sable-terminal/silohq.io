@@ -16,7 +16,7 @@ import { deriveAndApply } from '../../src/contracts/ontology/proposal.contract.t
 import type { ServiceClient } from '../../src/infra/serviceClient.infra.ts';
 import { createConnectRuntimeService } from '../../src/routes/connect-runtime/index.route.ts';
 import { service as ontologyService } from '../../src/routes/ontology/index.route.ts';
-import { affinity, judgeAcross, judgeRows, keysOf, AFFINITY_CONFIDENCE, SMALL_SET_CONFIDENCE } from '../../src/services/ontology/linksAcross.service.ts';
+import { affinity, judgeAcross, judgeRows, keysOf, ownCodes, AFFINITY_CONFIDENCE, SMALL_SET_CONFIDENCE } from '../../src/services/ontology/linksAcross.service.ts';
 import { uuidv7 } from '../db/harness.helper.ts';
 import { createConnectCell, doc, type ConnectCell, type Signed } from './connect.helper.ts';
 
@@ -65,6 +65,13 @@ describe('the rules (pure)', () => {
     assert.equal(judgeRows(real.slice(0, 9), new Map(real.map((v) => [v, 100])), sites, true), undefined, 'nine keys: too few');
   });
 
+  test('ENG-792: a field may name records of its own object only where its values are codes with letters and digits', () => {
+    assert.equal(ownCodes(Array.from({ length: 12 }, (_, i) => `SC-${String(i + 1).padStart(3, '0')}`)), true);
+    assert.equal(ownCodes(Array.from({ length: 12 }, (_, i) => String(i + 1))), false, 'bare numbers fall in any run of record numbers');
+    assert.equal(ownCodes(['SC-001']), false, 'one value says nothing');
+    assert.equal(ownCodes(Array.from({ length: 12 }, (_, i) => ['north', 'south'][i % 2]!)), false, 'words are no codes');
+  });
+
   test('whole numbers only where the name says what they refer to', () => {
     const ids = new Set(Array.from({ length: 40 }, (_, i) => String(i + 1)));
     const quantities = Array.from({ length: 12 }, (_, i) => String(i + 1));
@@ -90,6 +97,10 @@ describe('the rules (pure)', () => {
 const SUPPLIERS = Array.from({ length: 8 }, (_, i) => ({ supplier_code: `SUP-0${i + 1}`, name: `Supplier ${i + 1}` }));
 const DELIVERIES = Array.from({ length: 40 }, (_, i) => ({ delivery_id: `GRN-${9001 + i}`, supplier_code: `SUP-0${(i % 8) + 1}`, lot_number: `LT-26${String(i).padStart(2, '0')}` }));
 const RETURNS = DELIVERIES.slice(0, 12).map((d, i) => ({ return_id: `RMA-${i + 1}`, delivery_id: d.delivery_id, reason: ['damaged', 'wrong part'][i % 2] }));
+// ENG-792: sites, each in a parent site (the first four are regions), on a floor numbered like the sites' own numbers.
+const SITES = Array.from({ length: 40 }, (_, i) => ({
+  site_code: `SC-${String(i + 1).padStart(3, '0')}`, parent_site: i < 4 ? null : `SC-${String((i % 4) + 1).padStart(3, '0')}`, site_no: String(i + 1), floor: String((i % 12) + 1),
+}));
 const INSPECTIONS = DELIVERIES.map((d, i) => ({
   inspection_id: `INS-${i + 1}`, supplier_code: d.supplier_code, lot_number: d.lot_number, result: ['A', 'C', 'R'][i % 3], note: `checked ${i % 5}`,
 }));
@@ -123,7 +134,7 @@ before(async () => {
   api = createServer((req, res) => {
     res.setHeader('content-type', 'application/json');
     if (req.headers.authorization !== 'Bearer tok_valid') { res.statusCode = 401; res.end('{}'); return; }
-    const body: Record<string, unknown> = { '/erp/suppliers': SUPPLIERS, '/erp/deliveries': DELIVERIES, '/qms/inspections': INSPECTIONS, '/wms/returns': RETURNS };
+    const body: Record<string, unknown> = { '/erp/suppliers': SUPPLIERS, '/erp/deliveries': DELIVERIES, '/qms/inspections': INSPECTIONS, '/wms/returns': RETURNS, '/estates/sites': SITES };
     const rows = body[req.url!.split('?')[0]!];
     if (rows === undefined) { res.statusCode = 404; res.end('{}'); return; }
     res.end(JSON.stringify(rows));
@@ -186,5 +197,21 @@ describe('deriving two systems', () => {
     assert.deepEqual(links.map((d) => (d.definition as { routes: { foreignKeyField: string; referencedObject?: string }[] }).routes[0]!).map((r) => [r.foreignKeyField, r.referencedObject]),
       [['delivery_id', 'deliveries']], 'read as it is being built, its returns are linked to the ERP\'s deliveries');
     assert.equal(links[0]!.status, 'accepted');
+  });
+});
+
+describe('a link from a kind of record to itself (ENG-792)', () => {
+  test('a site\'s parent site is found from the values; a floor numbered like the sites\' own numbers is not', async () => {
+    const estates = await connect('estates', [
+      { name: 'sites', identifier: ['site_code'], uniqueKeys: [['site_no']], source: rest('/sites'),
+        fields: [field('site_code'), { ...field('parent_site'), nullable: true }, field('site_no'), field('floor')] },
+    ]);
+    const out = await gateway.call(deriveAndApply, { body: { connectionId: estates } }, keyed(root));
+    assert.equal(out.outcome, 'applied');
+    if (out.outcome !== 'applied') return;
+    const routes = out.proposal.decisions.filter((d) => d.kind === 'link_type')
+      .map((d) => (d.definition as { routes: { sourceObject: string; foreignKeyField: string; referencedObject?: string; referencedField: string }[] }).routes[0]!)
+      .map((r) => [r.sourceObject, r.foreignKeyField, r.referencedObject ?? r.sourceObject, r.referencedField]);
+    assert.deepEqual(routes, [['sites', 'parent_site', 'sites', 'site_code']], 'the parent site, never the floor against the sites\' numbers');
   });
 });

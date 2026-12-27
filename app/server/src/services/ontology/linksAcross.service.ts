@@ -89,6 +89,15 @@ const KEYABLE = new Set(['string', 'integer']);
 /** Whether a field's name says it refers to the other object's key (D408; utils/linkMeaning.util.ts, shared with the map). */
 export { affinity };
 
+/**
+ * ENG-792: whether a field's values could name records of its own object (pure): every one a code with a letter and a
+ * digit, of three characters or more, so a run of record numbers cannot match them by chance. How many it takes is
+ * judged as for any link (D408: many, or a handful named for what they refer to).
+ */
+export function ownCodes(values: readonly string[]): boolean {
+  return values.length >= 2 && values.every((v) => v.length >= 3 && /[A-Za-z]/.test(v) && /\d/.test(v));
+}
+
 /** The judgement on one holder field against one key (pure): its counts and confidence, or undefined where it is no link. */
 export function judgeAcross(values: readonly string[], keys: ReadonlySet<string>, named: boolean): { contained: number; distinct: number; confidence: number } | undefined {
   if (values.length === 0 || keys.size === 0) return undefined;
@@ -367,7 +376,11 @@ export async function findLinksAcross(deps: OntologyDeps, ctx: Context, source: 
         const vs = held.get(field) ?? [];
         const matches: AcrossFinding[] = [];
         for (const t of targetKeys) {
-          if (t.s.connectionId === holders.connectionId && t.o.name === h.name) continue;
+          // ENG-792: a field naming records of its own object (a parent site, the record one replaces) is proposed only
+          // where its values are codes with letters, written as the key is: bare numbers fall in any run of record numbers
+          // by chance, the key's own numbers above all. Never the key itself; validated and given meaning as any link.
+          const own = t.s.connectionId === holders.connectionId && t.o.name === h.name;
+          if (own && (field === t.field || !ownCodes(vs))) continue;
           // The same type for an exact match; a number held against a code (204 against PN-00204) only converted.
           const sameType = typeOf(h, field) === typeOf(t.o, t.field);
           const keys = (await read(t.s, t.o, [t.field]))?.get(t.field);
@@ -392,8 +405,8 @@ export async function findLinksAcross(deps: OntologyDeps, ctx: Context, source: 
           const byRows = sameType && distinctly === undefined
             ? judgeRows(judgedValues, rowCounts.get(`${holders.connectionId}/${h.name}`)?.get(field) ?? new Map(), keySet, named) : undefined;
           const exact = distinctly ?? byRows;
-          // CH-78: where the values are not the keys as written, the keys written differently.
-          const converted = exact === undefined ? judgeTransformed(vs, keys, keySet, named) : undefined;
+          // CH-78: where the values are not the keys as written, the keys written differently (never into the field's own object).
+          const converted = exact === undefined && !own ? judgeTransformed(vs, keys, keySet, named) : undefined;
           const judged = exact ?? converted;
           if (judged === undefined) continue;
           const holderProfile = profiles.get(holders.connectionId)?.get(h.name)?.get(field);

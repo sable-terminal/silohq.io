@@ -2,7 +2,7 @@
 
 import assert from 'node:assert/strict';
 import { describe, test } from 'node:test';
-import { agreementTest, chernoffAtLeast, couldContradict, DAY_MS, isLife, timeTest, type DatedPair } from '../../src/utils/linkBehaviour.util.ts';
+import { agreementTest, chernoffAtLeast, couldContradict, datedFields, dateValue, DAY_MS, isLife, lifeEnd, lifeStart, timeTest, type DatedPair } from '../../src/utils/linkBehaviour.util.ts';
 
 /** mulberry32: the same draws every run. */
 function seeded(seed: number): () => number {
@@ -124,5 +124,39 @@ describe('the arithmetic', () => {
   test('a life: its start no later than its end in nearly all records holding both', () => {
     assert.equal(isLife([{ from: 1, to: 2 }, { from: 3, to: null }]), true);
     assert.equal(isLife([{ from: day(10), to: day(2) }, { from: day(20), to: day(5) }]), false);
+  });
+});
+
+describe('ENG-797: dates as systems write them', () => {
+  test('ISO, SAP\'s YYYYMMDD, OData\'s /Date(ms)/ and epoch milliseconds; never epoch seconds or an impossible day', () => {
+    const day = Date.UTC(2024, 11, 31);
+    assert.equal(dateValue('2024-12-31'), day);
+    assert.equal(dateValue('2024-12-31T10:00:00Z'), day + 10 * 3_600_000);
+    assert.equal(dateValue('20241231'), day, 'SAP DATS');
+    assert.equal(dateValue('/Date(1735603200000)/'), day, 'OData v2');
+    assert.equal(dateValue('/Date(1735603200000+0000)/'), day);
+    assert.equal(dateValue(1735603200000), day, 'epoch milliseconds, as CRMs return them');
+    assert.equal(dateValue('1735603200000'), day);
+    assert.equal(dateValue(1735603200), null, 'ten digits are more often an identifier');
+    assert.equal(dateValue('20240231'), null, 'the 31st of February is no date');
+    assert.equal(dateValue('00000000'), null, 'SAP\'s empty date');
+    assert.equal(dateValue('C1000234'), null);
+    assert.equal(dateValue('12345678'), null, 'a code of eight digits reads as no date');
+  });
+
+  test('a date in or after the year 9000 means no end; a life cannot start then', () => {
+    assert.equal(lifeEnd('99991231'), null, 'SAP\'s open end');
+    assert.equal(lifeEnd('9999-12-31'), null);
+    assert.equal(lifeStart('99991231'), null);
+    assert.equal(lifeEnd('20261231'), Date.UTC(2026, 11, 31));
+  });
+
+  test('a field is dated where nine in ten of a sample of its values are dates, however it is typed', () => {
+    const sample = Array.from({ length: 20 }, (_, i) => ({
+      erdat: `2024${String((i % 12) + 1).padStart(2, '0')}15`, datbi: i % 3 === 0 ? '99991231' : '20251231', created: `/Date(${1700000000000 + i * 86_400_000})/`,
+      kunnr: String(1000000 + i).padStart(10, '0'), name: `Customer ${i}`, aedat: i < 4 ? '00000000' : '20240101', amount: 1000 + i,
+    }));
+    assert.deepEqual(datedFields(sample, ['erdat', 'datbi', 'created', 'kunnr', 'name', 'aedat', 'amount']), ['erdat', 'datbi', 'created', 'aedat']);
+    assert.deepEqual(datedFields(sample.slice(0, 3), ['erdat']), [], 'too few values to say');
   });
 });

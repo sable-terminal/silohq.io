@@ -161,7 +161,7 @@ export const columnLineage = z.object({
     confirmed: z.literal(true).optional(),
     /** Stage 6 (ENG-642): what an inferred link means, and on whose authority: the source's names, or a person's word. */
     meaning: z.object({ role: z.string(), authority: z.enum(['declared', 'person', 'documented', 'names', 'behaviour', 'ai', 'none']), words: z.string().nullable() }).optional(),
-    /** ENG-788, ENG-790: the found link's pattern, where Silo settled its meaning (its AI, its records), so a person may say from the answer itself that it is wrong. */
+    /** ENG-788, ENG-790, ENG-796: the found link's pattern, where Silo settled its meaning without a person (its name, its records, its AI), so a person may say from the answer itself that it is wrong. */
     patternId: z.uuid().optional(),
     /**
      * Stage 6: followed at each record's own date (the field), through the periods the other side holds: how many records

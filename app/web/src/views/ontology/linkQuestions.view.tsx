@@ -133,7 +133,7 @@ function ReadByAi({ read }: { read: readonly Question[] }) {
   const reply = async (q: Question, named: Named, right: boolean) => {
     const r = await answer.run({ body: {
       target: q.target, name: named.name, answer: right ? 'yes' : 'no', patternIds: named.links.map((l) => l.patternId),
-      ...(right && named.ai !== undefined && named.behaviour?.verdict !== 'supports' ? { meaning: named.ai.role } : {}),
+      ...(right && named.basis === 'ai' && named.ai !== undefined ? { meaning: named.ai.role } : {}),
     } });
     if (!r.ok) return;
     const n = r.data.decided;
@@ -142,16 +142,21 @@ function ReadByAi({ read }: { read: readonly Question[] }) {
   };
   return (
     <Section title="Settled by Silo"
-      description={`Every value in these fields is a key of the record named, and Silo settled what they mean without anyone's word, from how their records behave or its AI's reading of their names, so answers use them now: ${plural(links, 'link')}. If one is wrong, say so and answers stop using it at once.`}>
+      description={`Every value in these fields is a key of the record named, and Silo settled what they mean without anyone's word, from their names, how their records behave, or its AI's reading their records could check, so answers use them now: ${plural(links, 'link')}. Those nothing in the records could check come first. If one is wrong, say so and answers stop using it at once.`}>
       {answer.error !== undefined ? <ErrorMessage error={answer.error} /> : null}
       {read.map((q) => {
         const kind = kindOf(q.target.object);
+        // ENG-796: those nothing in the records could check first: a person's look matters most there.
+        const rows = [...q.names].sort((a, b) => Number(a.checked === true) - Number(b.checked === true));
         return (
-          <DataTable key={keyOf(q)} label={`Fields holding ${q.target.object}.${q.target.field} from ${nameOf(q.target.connectionId)}`} rows={q.names} rowKey={(x) => x.name} columns={[
+          <DataTable key={keyOf(q)} label={`Fields holding ${q.target.object}.${q.target.field} from ${nameOf(q.target.connectionId)}`} rows={rows} rowKey={(x) => x.name} columns={[
             { id: 'name', header: 'Named', primary: true, cell: (x) => <span className={styles.mono}>{x.name}</span> },
             { id: 'read', header: 'Silo reads it as', cell: (x) => (
-              <span>{x.ai === undefined || x.behaviour?.verdict === 'supports' ? `${article(kind)} ${kind}` : `the ${x.ai.role}, ${article(kind)} ${kind}`}
-                <span className={styles.muted}><br />{x.behaviour?.verdict === 'supports' ? `Its records show it: ${x.behaviour.words}.` : x.ai !== undefined ? `Silo's AI: ${x.ai.reasons}` : null}</span></span>
+              <span>{x.basis === 'ai' && x.ai !== undefined ? `the ${x.ai.role}, ${article(kind)} ${kind}` : `${article(kind)} ${kind}`}
+                <span className={styles.muted}><br />{x.basis === 'behaviour' && x.behaviour !== undefined ? `Its records show it: ${x.behaviour.words}.`
+                  : x.basis === 'ai' && x.ai !== undefined ? `Silo's AI, and its records did not say otherwise: ${x.ai.reasons}`
+                    // ENG-796: settled by its name; where nothing in the records could check that, a person's look matters most.
+                    : x.checked === true ? 'Its name says so, and its records did not say otherwise.' : 'Its name says so; nothing in its records could check that.'}</span></span>
             ) },
             { id: 'fields', header: 'Fields', width: 'sm', align: 'end', sortValue: (x) => x.links.length, cell: (x) => String(x.links.length) },
             { id: 'where', header: 'In', cell: (x) => <Where named={x} /> },

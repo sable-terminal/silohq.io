@@ -167,6 +167,64 @@ export function agreementTest(pairs: readonly AgreementPair[]): TestFinding {
  */
 export const couldContradict = (f: TestFinding): boolean => f.ran && f.chance <= CHECKS_AT;
 
+// ------------------------------------------------------------------- dates as systems write them (ENG-797)
+
+/** The earliest a value is read as a date: before it, a value is a placeholder (SAP's 00000000) or not a date. */
+const EARLIEST = Date.UTC(1900, 0, 1);
+/** From this year on a date means no end (SAP's 99991231, 9999-12-31 in many systems). */
+const NO_END_YEAR = 9000;
+/** Epoch milliseconds are read as a date only within these years: thirteen-digit identifiers rarely fall in them all. */
+const EPOCH_MS_FROM = Date.UTC(1990, 0, 1);
+const EPOCH_MS_TO = Date.UTC(2100, 0, 1);
+
+/**
+ * A value as an instant, as systems write dates (pure): a Date; ISO text with or without a time; SAP's YYYYMMDD; OData's
+ * /Date(ms)/; epoch milliseconds (a number or thirteen digits) between 1990 and 2100. Null where it is none of them, or
+ * an empty placeholder (00000000, a date before 1900). A date in or after the year 9000 is returned as is: `lifeEnd` reads
+ * it as no end. Epoch seconds are not read: ten digits are more often an identifier than a date.
+ */
+export function dateValue(v: unknown): number | null {
+  if (v === null || v === undefined) return null;
+  if (v instanceof Date) return Number.isNaN(v.getTime()) ? null : v.getTime();
+  if (typeof v === 'number') return Number.isFinite(v) && v >= EPOCH_MS_FROM && v < EPOCH_MS_TO ? v : null;
+  const s = String(v).trim();
+  if (s === '') return null;
+  const odata = /^\/Date\((-?\d+)(?:[+-]\d{4})?\)\/$/.exec(s);
+  if (odata !== null) return dateValue(Number(odata[1]));
+  if (/^\d{13}$/.test(s)) return dateValue(Number(s));
+  let iso = s;
+  if (/^\d{8}$/.test(s)) iso = `${s.slice(0, 4)}-${s.slice(4, 6)}-${s.slice(6, 8)}`;
+  else if (!/^\d{4}-\d{2}-\d{2}/.test(s)) return null;
+  const t = Date.parse(/^\d{4}-\d{2}-\d{2}$/.test(iso) ? `${iso}T00:00:00Z` : iso);
+  if (Number.isNaN(t) || t < EARLIEST) return null;
+  // Date.parse rolls 2024-02-31 over to March: a date must read back as written.
+  if (new Date(t).toISOString().slice(0, 10) !== iso.slice(0, 10)) return null;
+  return t;
+}
+
+/** A life's start or a record's date (pure): a date, but never one meaning no end. */
+export const lifeStart = (v: unknown): number | null => {
+  const t = dateValue(v);
+  return t === null || new Date(t).getUTCFullYear() >= NO_END_YEAR ? null : t;
+};
+/** A life's end (pure): a date, null where none, and null (it lasts) for a date in or after the year 9000. */
+export const lifeEnd = (v: unknown): number | null => lifeStart(v);
+
+/**
+ * The fields among a sample of an object's records whose values are dates as systems write them (pure): at least five
+ * values, nine in ten of them dates, between 1900 and the year no end is meant by. Typed fields need no sample; this
+ * finds the dates a system writes as text or numbers (SAP, OData, CRMs).
+ */
+export function datedFields(sample: readonly Record<string, unknown>[], fields: readonly string[]): string[] {
+  return fields.filter((f) => {
+    const values = sample.map((r) => r[f]).filter((v) => v !== null && v !== undefined && String(v).trim() !== '');
+    if (values.length < 5) return false;
+    // Placeholders (00000000) and no-end dates count as dates written by a date field.
+    const dated = values.filter((v) => dateValue(v) !== null || /^0{8}$/.test(String(v).trim())).length;
+    return dated >= 0.9 * values.length;
+  });
+}
+
 /** Its dates' order across the named records: whether `from` comes no later than `to` (a life), in nearly all that hold both. */
 export function isLife(rows: readonly { from: number | null; to: number | null }[]): boolean {
   const both = rows.filter((r) => r.from !== null && r.to !== null);

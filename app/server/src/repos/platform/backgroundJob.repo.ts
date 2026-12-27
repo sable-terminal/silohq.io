@@ -153,8 +153,17 @@ export const backgroundJobRepo = {
     if (limit === undefined) return undefined;
     await db.query(`select pg_advisory_xact_lock(hashtextextended('person_jobs:' || $1::text, 0))`, [membershipId]);
     const { rows } = await db.query(
-      `select count(*)::int as open from platform.background_jobs where requested_by = $1 and status in ('queued', 'running')`, [membershipId]);
+      // ENG-799: a job asked for later (not before a time still to come) is no one's running work yet.
+      `select count(*)::int as open from platform.background_jobs where requested_by = $1 and status in ('queued', 'running')
+         and (not_before is null or not_before <= now())`, [membershipId]);
     return { limit, open: (rows[0] as { open: number }).open };
+  },
+
+  /** ENG-799: whether a job of this kind, for this subject key, waits to be claimed in the organisation (RLS scopes it). */
+  async queuedWith(db: Queryable, kind: string, service: string, key: string, value: string): Promise<boolean> {
+    const { rows } = await db.query(
+      `select 1 from platform.background_jobs where kind = $1 and service = $2 and status = 'queued' and subject->>$3 = $4 limit 1`, [kind, service, key, value]);
+    return rows.length > 0;
   },
 
   async sessionLive(db: Queryable, sessionId: string): Promise<boolean> {

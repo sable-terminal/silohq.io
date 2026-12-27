@@ -165,8 +165,9 @@ export function meaningOf(ends: MeaningEnds, origin: string, confirmed: boolean,
   // ENG-790: a field named for a role that nothing else settles is settled by how its records behave, where they show it;
   // ENG-788, ENG-794: else by Silo's AI's reading, where it gave one, only where its records could have contradicted it and
   // did not. Never on the AI's word alone: where nothing could check it, its reading waits for a person, ready to confirm.
+  // ENG-796: a name is a reading too: where the records contradict it, it is overruled and the link waits for a person.
   const authority: MeaningAuthority = origin === 'declared_key' || origin === 'person_declared' ? 'declared'
-    : confirmed ? 'person' : documented !== null ? 'documented' : says !== 'role' ? 'names'
+    : confirmed ? 'person' : documented !== null ? 'documented' : says !== 'role' && behaviour?.verdict !== 'contradicts' ? 'names'
       : behaviour?.verdict === 'supports' ? 'behaviour'
         : ai !== null && behaviour?.checked === true && behaviour.verdict !== 'contradicts' ? 'ai' : 'none';
   return {

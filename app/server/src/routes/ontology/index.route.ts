@@ -38,13 +38,18 @@ export function createOntologyService(options: {
   onReminders?: (reminders: RetirementReminders) => void;
   /** C.H.A.O.S: test links found in the background (default true); a test of validation on use turns it off. */
   relationshipTests?: boolean;
+  /** ENG-799: a test's shorter waits for the follow-up passes of Silo's readings. */
+  readingsRetryMs?: readonly number[];
 } = {}): ServiceDefinition {
   return defineService({
     name: 'ontology',
     // redis-data holds the idempotency keys of the keyed operations.
     needs: { postgres: ['control'], redis: ['data'] },
     create(deps) {
-      const ontologyDeps: OntologyDeps = { databases: deps.databases, services: deps.services, logger: deps.logger, now: options.now, backgroundTests: options.relationshipTests ?? true };
+      const ontologyDeps: OntologyDeps = {
+        databases: deps.databases, services: deps.services, logger: deps.logger, now: options.now, backgroundTests: options.relationshipTests ?? true,
+        ...(options.readingsRetryMs === undefined ? {} : { readingsRetryMs: options.readingsRetryMs }),
+      };
       // C.H.A.O.S (D441): links found are tested in the background, as the person who connected the system (CH-23).
       const tests = jobWorker({ databases: deps.databases, services: deps.services, logger: deps.logger }, {
         service: 'ontology', handlers: [relationshipTestsJob(ontologyDeps), typesJob(ontologyDeps)], concurrency: 2,
