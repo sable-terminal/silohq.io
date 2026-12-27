@@ -1164,6 +1164,22 @@ frozen; Silo's AI reachable): **the safety target failed.**
   transform between free text fields can make a coincidence a candidate. Changes prompted by this are new items,
   measured on another held-out set.
 
+### Silo's AI never settles a link on its own; codes only in key transforms (ENG-794, ENG-795)
+
+After the held-out score, Tommy, 27 December 2026: "yeah fix these issues".
+
+- **ENG-794.** A reading Silo's AI is sure of settles what a link means only where the link's records could have
+  contradicted it and did not: a time test ran over enough records against lives chance misses often enough (chance at
+  most 70%, `couldContradict`), and found neither support nor contradiction. Where nothing in the records could check it
+  (no dates on one side, or lives that last throughout), the reading waits for a person, shown ready to confirm in one
+  press ("Yes, the owner"), the AI's role going with the answer as the person's own. Links read before this are read
+  again so their check is recorded. Supported by the records, a link is settled by them, as before (stage 19);
+  contradicted, it waits.
+- **ENG-795.** A numbered key transform (CH-78) is proposed only between codes on both sides: no white space around the
+  digits and at most eight characters of prefix and suffix together (`codeShaped`). "SR001" against "1 Example Street",
+  or "Site 1", is never a candidate.
+- Both are measured once on a third held-out estate, written and committed before anything is run on it.
+
 ### Where it lives
 
 The map, the engine and discovery are the ontology service's (`services/ontology/relationshipMap.service.ts`,

@@ -93,17 +93,26 @@ describe('a link\'s meaning', () => {
   });
 });
 
-describe('a meaning read by Silo\'s AI (ENG-788)', () => {
+describe('a meaning read by Silo\'s AI (ENG-788, ENG-794)', () => {
   const ai = { role: 'approver', reasons: 'An approver of an order is a person on the staff.' };
-  test('settles a field named for a role, its values having held, and says so', () => {
-    const m = meaningOf(ends('orders', 'approved_by', 'people', 'employee_id'), 'value_overlap', false, null, [], null, ai);
+  const checked = { verdict: 'insufficient' as const, words: 'records fell within the approver\'s employment more often than chance', checked: true };
+  test('settles a field named for a role only where its records could have contradicted it and did not, and says so', () => {
+    const m = meaningOf(ends('orders', 'approved_by', 'people', 'employee_id'), 'value_overlap', false, null, [], null, ai, checked);
     assert.deepEqual([m.authority, m.role, m.established, m.reasons], ['ai', 'approver', true, ai.reasons]);
   });
-  test('never stands above a person, documentation, a declaration or the field\'s own name', () => {
-    assert.equal(meaningOf(ends('orders', 'approved_by', 'people', 'employee_id'), 'value_overlap', true, 'signs it off', [], null, ai).authority, 'person');
-    assert.equal(meaningOf(ends('orders', 'approved_by', 'people', 'employee_id'), 'value_overlap', false, null, [], 'The approving employee', ai).authority, 'documented');
-    assert.equal(meaningOf(ends('orders', 'approved_by', 'people', 'employee_id'), 'declared_key', false, null, [], null, ai).authority, 'declared');
-    assert.equal(meaningOf(ends('batches', 'part_no', 'parts', 'part_number'), 'value_overlap', false, null, [], null, ai).authority, 'names');
+  test('ENG-794: never on its word alone: where nothing could check it, or the records contradict it, it waits for a person', () => {
+    const link = ends('orders', 'approved_by', 'people', 'employee_id');
+    assert.equal(meaningOf(link, 'value_overlap', false, null, [], null, ai).established, false, 'no records read');
+    assert.equal(meaningOf(link, 'value_overlap', false, null, [], null, ai, { verdict: 'insufficient', words: 'no dates', checked: false }).established, false, 'records that could not check it');
+    assert.equal(meaningOf(link, 'value_overlap', false, null, [], null, ai, { verdict: 'insufficient', words: 'no dates' }).established, false, 'read before checking was recorded');
+    assert.equal(meaningOf(link, 'value_overlap', false, null, [], null, ai, { verdict: 'contradicts', words: 'as chance', checked: true }).established, false, 'contradicted');
+  });
+  test('never stands above a person, documentation, a declaration, the field\'s own name or its records', () => {
+    assert.equal(meaningOf(ends('orders', 'approved_by', 'people', 'employee_id'), 'value_overlap', true, 'signs it off', [], null, ai, checked).authority, 'person');
+    assert.equal(meaningOf(ends('orders', 'approved_by', 'people', 'employee_id'), 'value_overlap', false, null, [], 'The approving employee', ai, checked).authority, 'documented');
+    assert.equal(meaningOf(ends('orders', 'approved_by', 'people', 'employee_id'), 'declared_key', false, null, [], null, ai, checked).authority, 'declared');
+    assert.equal(meaningOf(ends('batches', 'part_no', 'parts', 'part_number'), 'value_overlap', false, null, [], null, ai, checked).authority, 'names');
+    assert.equal(meaningOf(ends('orders', 'approved_by', 'people', 'employee_id'), 'value_overlap', false, null, [], null, ai, { verdict: 'supports', words: 'within', checked: true }).authority, 'behaviour');
   });
   test('without it, a field named for a role still waits for a person', () => {
     assert.equal(meaningOf(ends('orders', 'approved_by', 'people', 'employee_id'), 'value_overlap', false).established, false);

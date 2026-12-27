@@ -140,6 +140,15 @@ export function toHolder(t: KeyTransform, value: string): string | null {
   return n === undefined ? null : written(n, t.holder) ?? null;
 }
 
+/** The most characters a code's prefix and suffix hold together (ENG-795): "PN-", "ACME-", "-GB", never a phrase. */
+export const CODE_AFFIX_MAX = 8;
+
+/**
+ * Whether a numbered format is a code's (pure, ENG-795): no white space around its digits, and a short prefix and suffix.
+ * "PN-00204", "ACME-7" and "204" are; "Site 1" and "1 Example Street" are text with a number in it.
+ */
+export const codeShaped = (f: NumberedFormat): boolean => !/\s/.test(f.prefix + f.suffix) && (f.prefix + f.suffix).length <= CODE_AFFIX_MAX;
+
 /**
  * The transforms worth testing between a holder's values and a target's keys (pure): each side's format as its values
  * show it, with a check digit on either side where every value carries a valid one. Never the identity: exact matching
@@ -160,6 +169,9 @@ export function candidateTransforms(holderValues: readonly string[], keys: reado
       // A prefix or suffix added or dropped, never one swapped for another: two numbered code families ("ST-07",
       // "PN-0007") overlap by chance in every run of numbers.
       if (!compatible(h.prefix, k.prefix) || !compatible(h.suffix, k.suffix)) continue;
+      // ENG-795: a code on both sides, never text around a number ("Site 1", "1 Example Street", "Unit 4"): those share
+      // their numbers with any run of record numbers by chance.
+      if (!codeShaped(h) || !codeShaped(k)) continue;
       if (!sameFormat(h, k)) out.push({ kind: 'numbered', holder: h, target: k });
     }
   }

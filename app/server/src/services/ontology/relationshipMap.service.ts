@@ -671,9 +671,9 @@ export function patternMeaning(p: RelationshipPattern): LinkMeaningView {
 
 /** ENG-790: what the link's records showed (verdict and words), where they were read. */
 export const behaviourOf = (meaning: unknown): BehaviourMeaning | null => {
-  const b = ((meaning ?? {}) as { behaviour?: { verdict?: unknown; words?: unknown } }).behaviour;
+  const b = ((meaning ?? {}) as { behaviour?: { verdict?: unknown; words?: unknown; checked?: unknown } }).behaviour;
   return b !== undefined && (b.verdict === 'supports' || b.verdict === 'contradicts' || b.verdict === 'insufficient') && typeof b.words === 'string'
-    ? { verdict: b.verdict, words: b.words } : null;
+    ? { verdict: b.verdict, words: b.words, ...(typeof b.checked === 'boolean' ? { checked: b.checked } : {}) } : null;
 };
 
 /** Why a link whose values hold is not used: its name says it is something else, and nothing says that is the record it matches. */
@@ -1252,7 +1252,8 @@ export async function readLinkMeanings(deps: OntologyDeps, ctx: Context, pattern
             id: uuidv7(), organisationId: p.organisationId, patternId: p.id, kind: 'ai', outcome: j.names && j.sure ? 'supports' : 'insufficient', method: 'ai_meaning',
             statement: `Silo's AI read ${p.holderField} as ${j.names ? `the ${ai.role}, ${noun(p.targetObject)}${j.sure ? '' : ', but not surely'}` : `not naming ${noun(p.targetObject)}`}: ${ai.reasons}`.slice(0, 1000),
           });
-          if (j.names && j.sure) { holds.push(updated); read += 1; }
+          // ENG-794: used only where its records could check it; otherwise it waits, ready for a person to confirm.
+          if (patternMeaning(updated).established) { holds.push(updated); read += 1; }
         }
       }
       // Counted, never the names or values (CH-95).
@@ -1312,7 +1313,9 @@ export async function readLinkBehaviour(deps: OntologyDeps, ctx: Context): Promi
     const confirmed = await relationshipPatternRepo.listWithStatement(db, { state: 'confirmed' }, QUESTION_LINKS);
     const established = [...validated, ...confirmed].filter((p) => !p.stale && plainLink(p) && patternMeaning(p).established);
     // Read once; one that showed nothing is read again when more paths to the same record are established than when it was.
+    // ENG-794: one read before checking was recorded is read again, so its AI reading is settled only where it can be.
     const todo = validated.filter((p) => (waitsOnMeaning(p) || readByAi(p)) && plainLink(p) && (behaviourOf(p.meaning) === null
+      || behaviourOf(p.meaning)!.checked === undefined
       || (behaviourOf(p.meaning)!.verdict === 'insufficient' && pathsOf(p, established).length > pathsReadOf(p.meaning)))).slice(0, BEHAVIOUR_PER_PASS);
     // Each object's dated fields, from its connector's manifest, for the objects these links join.
     const schemas = createSourceSchemas(db);
@@ -1347,7 +1350,7 @@ export async function readLinkBehaviour(deps: OntologyDeps, ctx: Context): Promi
       // Unless another pass read it meanwhile.
       if (fresh === undefined || fresh.state !== 'validated' || JSON.stringify(behaviourOf(fresh.meaning)) !== JSON.stringify(was)) return;
       const before = patternMeaning(fresh).established;
-      const behaviour = { verdict: seen.verdict, test: seen.test, words: seen.words.slice(0, 400), paths: paths.length, at: new Date().toISOString() };
+      const behaviour = { verdict: seen.verdict, test: seen.test, words: seen.words.slice(0, 400), checked: seen.checked, paths: paths.length, at: new Date().toISOString() };
       const updated = (await relationshipPatternRepo.update(db, p.id, { meaning: { ...((fresh.meaning ?? {}) as object), behaviour } as never }))!;
       const statement = seen.verdict === 'supports' ? `Its records behave as references to the ${noun(p.targetObject)} named: ${seen.words}`
         : seen.verdict === 'contradicts' ? `Its records suggest not: ${seen.words}` : `Its records show nothing either way: ${seen.words}`;

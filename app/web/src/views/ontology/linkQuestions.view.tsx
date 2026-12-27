@@ -51,8 +51,10 @@ export function LinkQuestions() {
   const links = list.reduce((n, q) => n + q.names.reduce((m, x) => m + x.links.length, 0), 0);
   const reply = async (q: Question, named: Named, yes: boolean) => {
     const stands = standing.has(keyOf(q));
+    // ENG-794: confirming what Silo's AI read, its role goes with the answer, as the person's own.
+    const role = yes && named.ai?.names === true ? { meaning: named.ai.role } : {};
     const r = await answer.run({ body: {
-      target: q.target, name: named.name, answer: yes ? 'yes' : 'no', patternIds: named.links.map((l) => l.patternId), ...(stands ? { standing: true } : {}),
+      target: q.target, name: named.name, answer: yes ? 'yes' : 'no', patternIds: named.links.map((l) => l.patternId), ...(stands ? { standing: true } : {}), ...role,
     } });
     if (!r.ok) return;
     const kind = kindOf(q.target.object);
@@ -90,14 +92,17 @@ export function LinkQuestions() {
                     : x.needed ? <> <Badge tone="info" title="Saved work or a proven route depends on one of these links">In use</Badge></> : null}
                   {/* ENG-788: where Silo's AI read the name as something else, it says why; the answer is still a person's. */}
                   {x.behaviour?.verdict === 'contradicts' ? <span className={styles.muted}><br />Its records suggest not: {x.behaviour.words}.</span>
-                    : x.ai === undefined ? null : <span className={styles.muted}><br />{x.ai.names ? `Silo's AI thinks it may be the ${x.ai.role}, but is not sure` : 'Silo\'s AI thinks not'}: {x.ai.reasons}</span>}
+                    // ENG-794: a reading Silo's AI is sure of, which nothing in the records could check, waits ready to confirm.
+                    : x.ai === undefined ? null : <span className={styles.muted}><br />{!x.ai.names ? 'Silo\'s AI thinks not'
+                      : x.ai.sure ? `Silo's AI reads it as the ${x.ai.role}; nothing in the records can check that, so it waits for your word`
+                        : `Silo's AI thinks it may be the ${x.ai.role}, but is not sure`}: {x.ai.reasons}</span>}
                 </span>
               ) },
               { id: 'fields', header: 'Fields', width: 'sm', align: 'end', sortValue: (x) => x.links.length, cell: (x) => String(x.links.length) },
               { id: 'where', header: 'In', cell: (x) => <Where named={x} /> },
               { id: 'answer', header: 'Your answer', width: 'lg', cell: (x) => (
                 <FormActions>
-                  <Button variant="primary" blocked={answer.blocked} pending={answer.pending} onClick={() => reply(q, x, true)}>Yes, {article(kind)} {kind}</Button>
+                  <Button variant="primary" blocked={answer.blocked} pending={answer.pending} onClick={() => reply(q, x, true)}>{x.ai?.names === true ? `Yes, the ${x.ai.role}` : `Yes, ${article(kind)} ${kind}`}</Button>
                   <Button blocked={answer.blocked} pending={answer.pending} onClick={() => reply(q, x, false)}>No</Button>
                 </FormActions>
               ) },

@@ -59,4 +59,13 @@ describe('key transforms', () => {
     const same = range(20, (i) => `PN-${i}`);
     assert.deepEqual(candidateTransforms(same, same), [], 'identical formats need no transform');
   });
+
+  test('ENG-795: a number inside text is no code: names and addresses are never matched to codes by their numbers', () => {
+    const addresses = range(40, (i) => `${i + 1} Example Street`);
+    assert.deepEqual(candidateTransforms(range(40, (i) => `SR${String(i + 1).padStart(3, '0')}`), addresses), [], 'a site code against an address');
+    assert.deepEqual(candidateTransforms(range(40, (i) => `Site ${i + 1}`), addresses), [], 'a name against an address');
+    assert.deepEqual(candidateTransforms(range(40, (i) => `Unit ${i + 1}`), range(40, (i) => String(i + 1))), [], 'a name against bare numbers');
+    // Codes still convert: a prefix of a few characters, no space.
+    assert.equal(candidateTransforms(range(40, (i) => String(i + 1)), range(40, (i) => `ACME-${String(i + 1).padStart(5, '0')}`))[0]?.kind, 'numbered');
+  });
 });

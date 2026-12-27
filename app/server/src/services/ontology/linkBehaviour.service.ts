@@ -13,7 +13,7 @@
 import { readObject } from '../../contracts/connect-runtime/read.contract.ts';
 import type { RelationshipPattern } from '../../models/ontology/relationshipPattern.model.ts';
 import { instantOf } from '../../utils/effective.util.ts';
-import { agreementTest, findingWords, isLife, timeTest, type AgreementPair, type BehaviourVerdict, type DatedPair, type TestFinding } from '../../utils/linkBehaviour.util.ts';
+import { agreementTest, couldContradict, findingWords, isLife, timeTest, type AgreementPair, type BehaviourVerdict, type DatedPair, type TestFinding } from '../../utils/linkBehaviour.util.ts';
 import { noun } from '../../utils/linkMeaning.util.ts';
 import type { Context, OntologyDeps } from './deps.service.ts';
 import { READ_ROWS } from './linksAcross.service.ts';
@@ -25,8 +25,11 @@ export const BEHAVIOUR_KEYS = 1_000;
 const HOLDER_DATES = 3;
 const TARGET_DATES = 4;
 
-/** What a link's records showed: the verdict, the test that gave it, and why in words (never a value). */
-export interface Behaviour { verdict: BehaviourVerdict; test: 'time' | 'agreement' | 'none'; words: string }
+/**
+ * What a link's records showed: the verdict, the test that gave it, and why in words (never a value); and (ENG-794)
+ * whether a time test could have contradicted it, which alone lets Silo's AI's reading settle it.
+ */
+export interface Behaviour { verdict: BehaviourVerdict; test: 'time' | 'agreement' | 'none'; words: string; checked: boolean }
 
 /** An end of a link, as the map names it. */
 interface End { connectionId: string; object: string; field: string }
@@ -109,7 +112,7 @@ async function datedPairs(deps: OntologyDeps, ctx: Context, p: RelationshipPatte
 }
 
 /** Time: the holder's dated records against the lives of the records they name. The strongest finding, with its words. */
-async function timeOf(deps: OntologyDeps, ctx: Context, p: RelationshipPattern, datesOf: DatesOf): Promise<{ finding: TestFinding; words: string } | undefined> {
+async function timeOf(deps: OntologyDeps, ctx: Context, p: RelationshipPattern, datesOf: DatesOf): Promise<{ finding: TestFinding; words: string; checked: boolean } | undefined> {
   const holderDates = (await datesOf(p.holderConnectionId, p.holderObject)).filter((f) => f !== p.holderField).slice(0, HOLDER_DATES);
   const targetDates = (await datesOf(p.targetConnectionId, p.targetObject)).filter((f) => f !== p.targetField).slice(0, TARGET_DATES);
   if (holderDates.length === 0 || targetDates.length === 0) return undefined;
@@ -140,7 +143,8 @@ async function timeOf(deps: OntologyDeps, ctx: Context, p: RelationshipPattern, 
     }
   }
   const rank = (f: TestFinding) => (f.verdict === 'supports' ? 2 : f.verdict === 'contradicts' ? 1 : 0);
-  return findings.sort((a, b) => rank(b.finding) - rank(a.finding) || a.finding.bound - b.finding.bound)[0];
+  const best = findings.sort((a, b) => rank(b.finding) - rank(a.finding) || a.finding.bound - b.finding.bound)[0];
+  return best === undefined ? undefined : { ...best, checked: findings.some((f) => couldContradict(f.finding)) };
 }
 
 /** Agreement: the link's value against the record another path of established links reaches from the same records. */
@@ -185,21 +189,26 @@ async function agreementOf(deps: OntologyDeps, ctx: Context, p: RelationshipPatt
  * contradicted by time, or nothing either way. A source that cannot be read says nothing.
  */
 export async function observeBehaviour(deps: OntologyDeps, ctx: Context, p: RelationshipPattern, datesOf: DatesOf, paths: readonly OtherPath[]): Promise<Behaviour> {
-  let time: { finding: TestFinding; words: string } | undefined;
+  let time: { finding: TestFinding; words: string; checked: boolean } | undefined;
   try {
     time = await timeOf(deps, ctx, p, datesOf);
   } catch {
     time = undefined;
   }
-  if (time?.finding.verdict === 'supports') return { verdict: 'supports', test: 'time', words: time.words };
+  const checked = time?.checked === true;
+  if (time?.finding.verdict === 'supports') return { verdict: 'supports', test: 'time', words: time.words, checked };
   for (const path of paths.slice(0, 3)) {
     try {
       const agreed = await agreementOf(deps, ctx, p, path);
-      if (agreed?.finding.verdict === 'supports') return { verdict: 'supports', test: 'agreement', words: agreed.words };
+      if (agreed?.finding.verdict === 'supports') return { verdict: 'supports', test: 'agreement', words: agreed.words, checked };
     } catch {
       // A path whose records cannot be read shows nothing.
     }
   }
-  if (time?.finding.verdict === 'contradicts') return { verdict: 'contradicts', test: 'time', words: time.words };
-  return { verdict: 'insufficient', test: time === undefined ? 'none' : 'time', words: time?.words ?? 'no dates on both sides to test, and no other path to the same record' };
+  if (time?.finding.verdict === 'contradicts') return { verdict: 'contradicts', test: 'time', words: time.words, checked };
+  return {
+    verdict: 'insufficient', test: time === undefined ? 'none' : 'time', checked,
+    words: time === undefined ? 'no dates on both sides to test, and no other path to the same record'
+      : checked ? time.words : `${time.words}; nothing in these dates could tell a reference from chance`,
+  };
 }

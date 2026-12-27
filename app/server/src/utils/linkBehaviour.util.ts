@@ -26,6 +26,11 @@ export const MIN_PAIRS = 30;
 export const MIN_TARGETS = 10;
 /** A verdict below this many chances in one, under chance, is not chance. */
 export const NOT_CHANCE = 1e-9;
+/**
+ * A time test whose chance is at most this could contradict a link (ENG-794): a wrong link's records land near chance, a
+ * true one's near all of them, far enough apart to tell. Above it, the records cannot check a reading either way.
+ */
+export const CHECKS_AT = 0.7;
 
 export type BehaviourVerdict = 'supports' | 'contradicts' | 'insufficient';
 
@@ -43,6 +48,8 @@ export interface DatedPair {
 /** What one test found: the share within a life, the share chance gives, over how many records and records named. */
 export interface TestFinding {
   verdict: BehaviourVerdict;
+  /** Whether the test ran at all (enough records and records named; for a life with an end, some ending). */
+  ran: boolean;
   observed: number;
   chance: number;
   pairs: number;
@@ -93,7 +100,7 @@ export function timeTest(pairs: readonly DatedPair[], bounded: boolean): TestFin
   for (const p of usable) lives.set(p.key, { from: p.from, to: p.to });
   const keys = [...lives.keys()].sort(natural);
   const n = usable.length;
-  const empty: TestFinding = { verdict: 'insufficient', observed: 0, chance: 0, pairs: n, targets: keys.length, bound: 1 };
+  const empty: TestFinding = { verdict: 'insufficient', ran: false, observed: 0, chance: 0, pairs: n, targets: keys.length, bound: 1 };
   if (n < MIN_PAIRS || keys.length < MIN_TARGETS) return empty;
   // A bounded life that never ends anywhere tests nothing a start alone does not.
   if (bounded && ![...lives.values()].some((l) => l.to !== null)) return empty;
@@ -129,8 +136,8 @@ export function timeTest(pairs: readonly DatedPair[], bounded: boolean): TestFin
   // references. (Far below chance is no contradiction: a date that is a life's end, taken as its start, puts real
   // references there.) A true link tested against a date unrelated to it can land here too: it then waits for a person,
   // which is safe; a wrong one never becomes fact.
-  const contradicts = !supports && chance <= 0.7 && Math.abs(observed - chance) <= 0.05;
-  return { verdict: supports ? 'supports' : contradicts ? 'contradicts' : 'insufficient', observed, chance, pairs: n, targets: keys.length, bound };
+  const contradicts = !supports && chance <= CHECKS_AT && Math.abs(observed - chance) <= 0.05;
+  return { verdict: supports ? 'supports' : contradicts ? 'contradicts' : 'insufficient', ran: true, observed, chance, pairs: n, targets: keys.length, bound };
 }
 
 /** One of the holder's records: its value for the link, and the same record's key reached by another path. */
@@ -140,7 +147,7 @@ export interface AgreementPair { direct: string; via: string }
 export function agreementTest(pairs: readonly AgreementPair[]): TestFinding {
   const n = pairs.length;
   const distinct = new Set(pairs.map((p) => p.direct)).size;
-  if (n < MIN_PAIRS || distinct < MIN_TARGETS) return { verdict: 'insufficient', observed: 0, chance: 0, pairs: n, targets: distinct, bound: 1 };
+  if (n < MIN_PAIRS || distinct < MIN_TARGETS) return { verdict: 'insufficient', ran: false, observed: 0, chance: 0, pairs: n, targets: distinct, bound: 1 };
   const hits = pairs.filter((p) => p.direct === p.via).length;
   const observed = hits / n;
   const random = seeded(n * 104_729 + distinct);
@@ -151,8 +158,14 @@ export function agreementTest(pairs: readonly AgreementPair[]): TestFinding {
   const chance = shuffled / (8 * n);
   const bound = chernoffAtLeast(hits, n, Math.max(chance, 1 / n));
   const supports = observed >= 0.9 && chance <= 0.3 && bound < NOT_CHANCE;
-  return { verdict: supports ? 'supports' : 'insufficient', observed, chance, pairs: n, targets: distinct, bound };
+  return { verdict: supports ? 'supports' : 'insufficient', ran: true, observed, chance, pairs: n, targets: distinct, bound };
 }
+
+/**
+ * Whether a time test could have contradicted the link (pure, ENG-794): it ran, and chance missed the lives often enough
+ * that a wrong link's records would have shown it. Only such a test lets Silo's AI's reading settle a link.
+ */
+export const couldContradict = (f: TestFinding): boolean => f.ran && f.chance <= CHECKS_AT;
 
 /** Its dates' order across the named records: whether `from` comes no later than `to` (a life), in nearly all that hold both. */
 export function isLife(rows: readonly { from: number | null; to: number | null }[]): boolean {

@@ -1879,3 +1879,11 @@ Tommy, 27 December, on a test estate with the evidence real ones carry: "yes wel
 - **Agreement.** Another path of established links from the same records reaches the same record (a despatch's order's customer and its consignee): supported where at least nine in ten agree and chance at most three in ten. Disagreement contradicts nothing.
 - **What they settle.** Read after each background pass, before Silo's AI. Supported, the link's meaning is established with authority `behaviour` (after a name that says it, before the AI's reading); contradicted, the AI's reading cannot settle it and it waits for a person. Evidence of kind `behaviour` (the `relationship_evidence` kind check gains it), counts and names only, audited (`relationship_behaviour_read`). What the records settled is listed with what the AI read under "Settled by Silo", with Right and Wrong, and the answer that used it carries the same one-press fix (ENG-788).
 - **Measured on 27 December** on a realistic estate of 21 systems with three years of history (42 true joins, six traps): 38 of 42 proven with no person and no model (from 9 by names alone), 40 of 42 with Silo's AI (95.2%), no wrong link used as fact; the two traps the AI read surely as references were contradicted by their records. 50 end-to-end tasks: no wrong answer before or after a person's answers, nor under faults but the one planted. Recorded in `docs/siloChaos.doc.md`, stage 19.
+
+## Silo's AI never settles a link on its own (ENG-794); key transforms between codes only (ENG-795), 2026-12-27
+
+After a held-out estate, scored once against frozen rules, used five wrong links as fact on Silo's AI's sure reading (ENG-793), Tommy said "yeah fix these issues".
+
+- **ENG-794.** This amends ENG-788. A sure reading settles a link's meaning only where the link's records could have contradicted it and did not: a time test ran over enough records against lives chance misses often enough (chance at most 70%). Elsewhere the reading waits for a person, shown ready to confirm in one press, with the AI's role going with the answer.
+- **ENG-795.** A numbered key transform holds only between code-shaped values on both sides: no white space, a short prefix and suffix. It is never a name or address with a number in it.
+- Measured once on a third held-out estate (`docs/siloChaos.doc.md`).

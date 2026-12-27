@@ -2,7 +2,7 @@
 
 import assert from 'node:assert/strict';
 import { describe, test } from 'node:test';
-import { agreementTest, chernoffAtLeast, DAY_MS, isLife, timeTest, type DatedPair } from '../../src/utils/linkBehaviour.util.ts';
+import { agreementTest, chernoffAtLeast, couldContradict, DAY_MS, isLife, timeTest, type DatedPair } from '../../src/utils/linkBehaviour.util.ts';
 
 /** mulberry32: the same draws every run. */
 function seeded(seed: number): () => number {
@@ -78,6 +78,19 @@ describe('time: a record names something that existed on its date', () => {
     const pairs: DatedPair[] = Array.from({ length: 100 }, (_, i) => ({ at: day(3_000), ...people[i % 5]! }));
     assert.equal(timeTest(pairs, true).verdict, 'insufficient');
     assert.equal(timeTest(pairs.slice(0, 10), true).verdict, 'insufficient');
+  });
+});
+
+describe('ENG-794: whether the records could have contradicted a link (what lets Silo\'s AI\'s reading settle it)', () => {
+  test('a test over lives chance often misses could; one over lives that last throughout, or one that never ran, could not', () => {
+    const r = seeded(8);
+    const short = Array.from({ length: 200 }, (_, i) => { const from = day(Math.floor(r() * 3_000)); return { key: `P-${pad(i)}`, from, to: from + day(300) }; });
+    const atRandom: DatedPair[] = workDays(r, 2_000).map((at) => ({ at, ...short[Math.floor(r() * short.length)]! }));
+    assert.equal(couldContradict(timeTest(atRandom, true)), true, 'chance well short of all');
+    const lasting = Array.from({ length: 50 }, (_, i) => ({ key: `D${pad(i)}`, from: day(i), to: null }));
+    const throughout: DatedPair[] = workDays(r, 2_000).map((at) => ({ at, ...lasting[Math.floor(r() * lasting.length)]! }));
+    assert.equal(couldContradict(timeTest(throughout, false)), false, 'every record existed throughout: chance is all of them');
+    assert.equal(couldContradict(timeTest(throughout.slice(0, 5), false)), false, 'too few to run');
   });
 });
 

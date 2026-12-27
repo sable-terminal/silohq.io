@@ -114,7 +114,14 @@ export interface AiMeaning { role: string; reasons: string }
  * to the records named, by time or agreement with another path), contradicted (by time: no more within the named records'
  * lives than chance), or neither; and why, in words.
  */
-export interface BehaviourMeaning { verdict: 'supports' | 'contradicts' | 'insufficient'; words: string }
+export interface BehaviourMeaning {
+  verdict: 'supports' | 'contradicts' | 'insufficient'; words: string;
+  /**
+   * ENG-794: whether the records could have contradicted the link: a time test ran over enough records, against a life
+   * chance would miss often enough. Only then may Silo's AI's reading settle what it means.
+   */
+  checked?: boolean | undefined;
+}
 /** target: the field is named for what it refers to; role: it names something else; replacement: one record replacing another. */
 export type MeaningSays = 'target' | 'role' | 'replacement';
 
@@ -156,10 +163,12 @@ export function meaningOf(ends: MeaningEnds, origin: string, confirmed: boolean,
   const abbreviated = !named && keys.some((k) => abbreviates(k.holderField, ends.target.object, k.targetField));
   const says: MeaningSays = replacement !== undefined ? 'replacement' : named || abbreviated ? 'target' : 'role';
   // ENG-790: a field named for a role that nothing else settles is settled by how its records behave, where they show it;
-  // ENG-788: else by Silo's AI's reading, where it gave one, unless its records contradict it.
+  // ENG-788, ENG-794: else by Silo's AI's reading, where it gave one, only where its records could have contradicted it and
+  // did not. Never on the AI's word alone: where nothing could check it, its reading waits for a person, ready to confirm.
   const authority: MeaningAuthority = origin === 'declared_key' || origin === 'person_declared' ? 'declared'
     : confirmed ? 'person' : documented !== null ? 'documented' : says !== 'role' ? 'names'
-      : behaviour?.verdict === 'supports' ? 'behaviour' : ai !== null && behaviour?.verdict !== 'contradicts' ? 'ai' : 'none';
+      : behaviour?.verdict === 'supports' ? 'behaviour'
+        : ai !== null && behaviour?.checked === true && behaviour.verdict !== 'contradicts' ? 'ai' : 'none';
   return {
     // An abbreviation calls the record by its own name ("prj" is the project).
     role: words ?? (authority === 'ai' ? ai!.role : abbreviated ? singular(ends.target.object).replace(/_/g, ' ') : roleOf(ends.holder.field, ends.target.object)), says,
