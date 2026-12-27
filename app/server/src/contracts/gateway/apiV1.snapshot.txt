@@ -10887,7 +10887,7 @@ op GET /api/v1/connect/catalogue browseConnectorCatalogue 200 connections:read
         name string!
         provider string!
         slug string!
-        sourceRoute string! enum=ai|catalogue|silo|visual
+        sourceRoute string! enum=ai|catalogue|database|silo|visual
         status string! enum=active|deprecated|draft|withdrawn
         trustTier string! enum=certified|private|shared
 op POST /api/v1/connect/conformance-runs startConformanceRun 202 model:write
@@ -10918,7 +10918,7 @@ op POST /api/v1/connect/conformance-runs startConformanceRun 202 model:write
     manifestId string:uuid!
     notApplicableCount integer!
     passedCount integer!
-    route string! enum=ai|catalogue|visual
+    route string! enum=ai|catalogue|database|visual
     startedAt string!
     status string! enum=abandoned|completed|running
     suiteVersion string!
@@ -10956,7 +10956,7 @@ op GET /api/v1/connect/conformance-runs/{runId} getConformanceRun 200 model:read
     manifestId string:uuid!
     notApplicableCount integer!
     passedCount integer!
-    route string! enum=ai|catalogue|visual
+    route string! enum=ai|catalogue|database|visual
     startedAt string!
     status string! enum=abandoned|completed|running
     suiteVersion string!
@@ -11301,7 +11301,7 @@ op POST /api/v1/connect/connections/{connectionId}/change-stream-class startChan
     manifestId string:uuid!
     notApplicableCount integer!
     passedCount integer!
-    route string! enum=ai|catalogue|visual
+    route string! enum=ai|catalogue|database|visual
     startedAt string!
     status string! enum=abandoned|completed|running
     suiteVersion string!
@@ -11342,7 +11342,7 @@ op GET /api/v1/connect/connections/{connectionId}/conformance-runs listConforman
         manifestId string:uuid!
         notApplicableCount integer!
         passedCount integer!
-        route string! enum=ai|catalogue|visual
+        route string! enum=ai|catalogue|database|visual
         startedAt string!
         status string! enum=abandoned|completed|running
         suiteVersion string!
@@ -12456,7 +12456,7 @@ op GET /api/v1/connect/connectors listConnectors 200 connections:read
         organisationId string!?
         provider string!
         slug string!
-        sourceRoute string! enum=ai|catalogue|silo|visual
+        sourceRoute string! enum=ai|catalogue|database|silo|visual
         status string! enum=active|deprecated|draft|withdrawn
         trustTier string! enum=certified|private|shared
         version integer!
@@ -12467,7 +12467,7 @@ op POST /api/v1/connect/connectors createConnector 201 connections:write
     name string!
     provider string!
     slug string!
-    sourceRoute string! enum=ai|visual
+    sourceRoute string! enum=ai|database|visual
   response object!
     createdAt string:date-time!
     currentManifestId string:uuid!?
@@ -12478,7 +12478,7 @@ op POST /api/v1/connect/connectors createConnector 201 connections:write
     organisationId string!?
     provider string!
     slug string!
-    sourceRoute string! enum=ai|catalogue|silo|visual
+    sourceRoute string! enum=ai|catalogue|database|silo|visual
     status string! enum=active|deprecated|draft|withdrawn
     trustTier string! enum=certified|private|shared
     version integer!
@@ -12494,7 +12494,7 @@ op GET /api/v1/connect/connectors/{connectorId} getConnector 200 connections:rea
     organisationId string!?
     provider string!
     slug string!
-    sourceRoute string! enum=ai|catalogue|silo|visual
+    sourceRoute string! enum=ai|catalogue|database|silo|visual
     status string! enum=active|deprecated|draft|withdrawn
     trustTier string! enum=certified|private|shared
     version integer!
@@ -13226,6 +13226,7 @@ op GET /api/v1/connect/connectors/{connectorId}/setup getConnectorSetup 200 conn
       scopes array!
         [] string!
       tokenOrigin string!
+    sourceRoute string! enum=ai|catalogue|database|silo|visual
     version string!
     viaAgent boolean!
     writeScopes array!
@@ -13254,7 +13255,7 @@ op GET /api/v1/connect/connectors/{connectorId}/versions listConnectorVersions 2
         id string:uuid!
         parentVersionId string:uuid!?
         schemaVersion string!
-        sourceRoute string! enum=ai|catalogue|silo|visual
+        sourceRoute string! enum=ai|catalogue|database|silo|visual
         supersededAt string!?
         version string!
 op POST /api/v1/connect/connectors/{connectorId}/versions createManifestVersion 201 connections:write
@@ -13279,7 +13280,7 @@ op POST /api/v1/connect/connectors/{connectorId}/versions createManifestVersion 
     id string:uuid!
     parentVersionId string:uuid!?
     schemaVersion string!
-    sourceRoute string! enum=ai|catalogue|silo|visual
+    sourceRoute string! enum=ai|catalogue|database|silo|visual
     supersededAt string!?
     version string!
 op GET /api/v1/connect/connectors/{connectorId}/versions/{versionId}/document getConnectorDocument 200 connections:read
@@ -13302,8 +13303,38 @@ op GET /api/v1/connect/connectors/{connectorId}/versions/{versionId}/document ge
     id string:uuid!
     parentVersionId string:uuid!?
     schemaVersion string!
-    sourceRoute string! enum=ai|catalogue|silo|visual
+    sourceRoute string! enum=ai|catalogue|database|silo|visual
     supersededAt string!?
+    version string!
+op POST /api/v1/connect/databases connectDatabase 201 connections:write
+  header.Idempotency-Key string!
+  body object!
+    agentPoolId string:uuid!
+    database string!
+    engine string!
+    host string!
+    name string!
+    owningScopeId string:uuid
+    port integer!
+    sslmode string enum=disable|require|verify-full
+  response object!
+    connectionId string:uuid!
+    connectorId string:uuid!
+op POST /api/v1/connect/databases/{connectionId}/tables readDatabaseTables 200 connections:write
+  path.connectionId string:uuid!
+  body object!
+    schemas array
+      [] string!
+  response object!
+    leftOut array!
+      [] object!
+        table string!
+        why string! enum=no_columns|no_key|too_many
+    links integer!
+    manifestId string:uuid!
+    schemas array!
+      [] string!
+    tables integer!
     version string!
 op POST /api/v1/connect/drafts startConnectorDraft 202 connections:write
   header.Idempotency-Key string!

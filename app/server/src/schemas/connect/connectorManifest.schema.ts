@@ -18,7 +18,7 @@ const columns = {
   document: column.json({ type: 'object' }),
   documentHash: column.bytes({ minBytes: 32, maxBytes: 32 }),
   schemaVersion: column.text({ nonBlank: true }),
-  sourceRoute: z.enum(['catalogue', 'ai', 'visual', 'silo']),
+  sourceRoute: z.enum(['catalogue', 'ai', 'visual', 'silo', 'database']),
   parentVersionId: column.uuid().nullable(),
   firstUsedAt: column.timestamptz().nullable(),
   createdByMembershipId: column.uuid().nullable(),

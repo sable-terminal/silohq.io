@@ -140,13 +140,14 @@ export const connectionView = (c: Connection): ConnectionView => ({
 // ----------------------------------------------------------------------------- connectors
 
 export async function createConnector(deps: RegistryDeps, ctx: Context, input: {
-  slug: string; name: string; provider: string; description?: string | undefined; sourceRoute: 'ai' | 'visual';
+  slug: string; name: string; provider: string; description?: string | undefined; sourceRoute: 'ai' | 'visual' | 'database';
 }): Promise<ConnectorView> {
   const { organisationId, membershipId, servicePrincipalId } = await builderOf(deps, ctx);
   await demand(deps, ctx, 'connector.build');
   return inTransaction(deps.databases.pool('control'), ctx.request, async (db) => {
-    // Both build routes are Enterprise capabilities (D76).
-    requireBuilder(await planGates(db, organisationId), input.sourceRoute);
+    // Both build routes are Enterprise capabilities (D76). ENG-768: a database's connector, made from what the database
+    // declares, is on every plan; createManifestVersion holds it to a SQL manifest, so it opens no other door.
+    if (input.sourceRoute !== 'database') requireBuilder(await planGates(db, organisationId), input.sourceRoute);
     let row: Connector;
     try {
       row = await connectorRepo.insert(db, {
@@ -230,6 +231,11 @@ export async function createManifestVersion(deps: RegistryDeps, ctx: Context, co
 
   const validated = validateManifest(input.document);
   const { expressionIssues } = validated;
+  // ENG-768: a database's connector reads its tables through the Silo Agent or a warehouse's statement API, and nothing else.
+  if (connector.sourceRoute === 'database' && (validated.manifest.protocol.kind !== 'sql'
+    || validated.manifest.objects.some((o) => o.source.kind !== 'sql'))) {
+    throw new AppError('validation', 'a database\'s connector reads its tables, over SQL, and nothing else', { code: 'connector.database_sql_only' });
+  }
   // The scopes each guide spells out put back as {silo.scopes}, for every connector however it was written; those the
   // version before asked for included, so a scope a correction replaced is not left in the text.
   const manifest = withGuideScopes(validated.manifest, current === undefined ? [] : scopesAskedIn(current.document));
@@ -314,7 +320,7 @@ export async function getConnectorSetup(deps: RegistryDeps, ctx: Context, connec
     // A version saved before guides were held to {silo.scopes} (or a catalogue one) shown as if it had been.
     const shown = withGuideScopes(m);
     return {
-      connectorId, manifestId: row.id, version: row.version, protocol: m.protocol.kind, viaAgent: m.transport.viaAgent,
+      connectorId, manifestId: row.id, version: row.version, protocol: m.protocol.kind, viaAgent: m.transport.viaAgent, sourceRoute: connector.sourceRoute,
       // A setting nothing in the connector reads is never asked for.
       params: m.params.filter((p) => usedParameters(m as never).has(p.name)).map((p) => ({ name: p.name, label: p.label, required: p.required, pattern: p.pattern ?? null })),
       objects: m.objects.map((o) => ({

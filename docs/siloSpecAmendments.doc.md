@@ -1574,3 +1574,39 @@ escalated to your compliance officer" was not true until this change built it.
 - **What the server enforces.** The order, the checks and who signs off.
 - **A stage that passes on its own** is recorded as such (`exit_automatic`, with no confirmer). The database allows that
   only for stages 0 to 3.
+
+## Connecting a database from the app, on every plan (ENG-768, 2026-12-27)
+
+Found in the new-engineer walk (ENG-765). An engineer's first wish, connecting the company's Postgres, had no way in:
+- the catalogue had no such connector;
+- "from its documentation" asked for API documentation;
+- the database protocol (spec 14.4) was reachable only through Discovery.
+
+**The flow.** "Connect a database" sits on New connection, in the New menu, and in the catalogue's empty state.
+- **The engine:** PostgreSQL, MySQL or MariaDB, SQL Server, or Oracle. These are the dialects the Silo Agent runs. Cloud warehouses keep their own routes.
+- **Where it is:** host, port (the engine's usual one by default), database name and, for PostgreSQL, encryption.
+- **The Silo Agent pool on its network.** If there is none, the dialog explains what an agent is and links to set one up.
+- **A read-only login,** given on the connection's page. The cell keeps it (custody cell) and seals it to the agent for each piece of work, with the host, port and database (spec 10.7).
+- **A suggested login.** The dialog shows the statements a database administrator can run to make a read-only login.
+
+**Its connector is made from what the database declares.** No model writes it.
+- Its first version (0.1.0) declares the ANSI information_schema views.
+- Once the login is given, "Read its tables" reads them through the agent, using schema inference's catalogue mode.
+- That makes the next version:
+  - an object per table with a primary key;
+  - its columns as fields;
+  - its declared single-column foreign keys as links.
+- A table with no primary key, or no columns, is left out and said.
+- Read again while the connection is being set up, it makes another version (1.1.0, 1.2.0…). These are releases, never drafts, so the page never takes it for a connector Silo's model is writing.
+- It is then tested and connected like any connection.
+
+**On every plan.** This amends the D76 plan gates.
+- The connector's source route is `database`.
+- Self-serve plans still build no connectors of their own and connect only listed ones, except this route.
+- **Why:** nothing here is "building a connector" in D76's sense. A self-serve customer could otherwise connect nothing, since the certified catalogue is empty (ENG-769).
+- **No back door:** the registry accepts only a SQL manifest for a `database` connector.
+- **Tommy may reverse this.** One line in each plan gate (`requireBuilder`, `requireListed`) restores the old rule.
+
+**Also:**
+- The settings the agent opens a database with (host, port, database, sslmode) count as read, so they are shown and checked although no expression names them.
+- The catalogue's search no longer suggests systems it may not hold.

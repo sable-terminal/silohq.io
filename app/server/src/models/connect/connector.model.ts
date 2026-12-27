@@ -17,7 +17,7 @@ export interface Connector {
   provider: string;
   description: string | null;
   trustTier: 'private' | 'certified' | 'shared';
-  sourceRoute: 'catalogue' | 'ai' | 'visual' | 'silo';
+  sourceRoute: 'catalogue' | 'ai' | 'visual' | 'silo' | 'database';
   status: 'draft' | 'active' | 'deprecated' | 'withdrawn';
   /** The organisation that wrote a private connector (its own). Null for Silo prebuilt rows. */
   authorOrganisationId: string | null;
@@ -40,7 +40,7 @@ export interface NewConnector {
   provider: string;
   description?: string | null;
   trustTier: 'private' | 'certified' | 'shared';
-  sourceRoute: 'catalogue' | 'ai' | 'visual' | 'silo';
+  sourceRoute: 'catalogue' | 'ai' | 'visual' | 'silo' | 'database';
   status?: 'draft' | 'active' | 'deprecated' | 'withdrawn';
   authorOrganisationId?: string | null;
   derivedFromConnectorId?: string | null;

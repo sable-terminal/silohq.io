@@ -24,7 +24,7 @@ export const manifestVersionView = z.object({
   schemaVersion: z.string(),
   /** SHA-256 of the canonical document, hex. */
   documentHash: z.string().regex(/^[0-9a-f]{64}$/),
-  sourceRoute: z.enum(['catalogue', 'ai', 'visual', 'silo']),
+  sourceRoute: z.enum(['catalogue', 'ai', 'visual', 'silo', 'database']),
   parentVersionId: z.uuid().nullable(),
   firstUsedAt: z.string().nullable(),
   createdAt: z.string(),
@@ -40,7 +40,8 @@ export const createConnector = defineContract({
     name: z.string().trim().min(1).max(200),
     provider: z.string().trim().min(1).max(200),
     description: z.string().max(2_000).optional(),
-    sourceRoute: z.enum(['ai', 'visual']),
+    /** database (ENG-768): made from a database's own tables by connectDatabase; only SQL versions are accepted. */
+    sourceRoute: z.enum(['ai', 'visual', 'database']),
   }),
   response: connectorView,
   status: 201,
@@ -129,6 +130,8 @@ export const connectorSetupView = z.object({
   version: z.string(),
   protocol: z.string(),
   viaAgent: z.boolean(),
+  /** ENG-768: how the connector was made; database: from a database's own tables, read again while it is set up. */
+  sourceRoute: z.enum(['catalogue', 'ai', 'visual', 'silo', 'database']),
   params: z.array(z.object({ name: z.string(), label: z.string(), required: z.boolean(), pattern: z.string().nullable() })),
   auth: setupAuth,
   /**

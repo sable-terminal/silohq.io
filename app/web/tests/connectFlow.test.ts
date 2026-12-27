@@ -211,7 +211,7 @@ describe('From connecting a system to Silo understanding it, with no step beyond
 
   test('ENG-760: a system not in the catalogue is connected by the name searched for, its documentation\'s address optional', async () => {
     await page.goto(`${origin}/connect/connections/?new=1`);
-    await page.getByPlaceholder('Salesforce, Postgres, SAP…').fill('Ledgerline');
+    await page.getByPlaceholder('Search the catalogue by name').fill('Ledgerline');
     await page.getByText('Ledgerline is not in the catalogue yet').waitFor();
     await page.getByRole('button', { name: 'Connect it from its documentation', exact: true }).click();
     const dialog = page.getByRole('dialog', { name: 'Connect a system from its documentation' });

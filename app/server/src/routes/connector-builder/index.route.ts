@@ -3,6 +3,9 @@
 // reconcile, conform and propose in the background, each stage recorded in
 // connect.probe_runs; the person confirms, and a holder of connector.verify verifies.
 
+import { connectDatabase, readDatabaseTables } from '../../contracts/connector-builder/database.contract.ts';
+import { databaseController } from '../../controllers/connector-builder/database.controller.ts';
+import { createDatabases } from '../../services/connector-builder/database.service.ts';
 import {
   confirmBuild, draftConnector, getBuild, getConnectorDraft, getSetupEnvironment, previewBuild, probeBuild, provisionConnection, rebuildConnection, repairSignIn,
   startConnectorDraft,
@@ -52,6 +55,8 @@ export function createConnectorBuilderService(options: ConnectorBuilderOptions =
         { service: 'connector-builder', handlers: [...builder.jobs(), ...batches.jobs()], concurrency: 8 });
       const c = buildController(builder);
       const b = batchController(batches);
+      // ENG-768: a database, connected from its own tables.
+      const d = databaseController(createDatabases({ services: deps.services }));
       return {
         routes: [
           route(draftConnector, c.draftConnector), route(startConnectorDraft, c.startConnectorDraft), route(getConnectorDraft, c.getConnectorDraft),
@@ -61,6 +66,7 @@ export function createConnectorBuilderService(options: ConnectorBuilderOptions =
           route(startConnectorBatch, b.startConnectorBatch), route(listConnectorBatches, b.listConnectorBatches),
           route(getConnectorBatch, b.getConnectorBatch), route(changeConnectorBatchItem, b.changeConnectorBatchItem),
           route(testConnectorBatch, b.testConnectorBatch),
+          route(connectDatabase, d.connectDatabase), route(readDatabaseTables, d.readDatabaseTables),
         ],
         workers: [worker],
         close: async () => {

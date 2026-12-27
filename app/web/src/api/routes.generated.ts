@@ -168,6 +168,7 @@ export const ROUTES = {
   confirmStateRule: { method: 'POST', path: '/api/v1/clones/state-rules/:ruleId/confirm', keyed: false, session: 'complete', access: { permission: 'state_rule.manage' }, writes: true },
   confirmTotpEnrolment: { method: 'POST', path: '/api/v1/mfa/totp/confirm', keyed: false, session: 'mfa_pending', access: 'open', writes: false },
   confirmUseCaseRequirements: { method: 'POST', path: '/api/v1/fde/use-cases/:useCaseId/requirement-confirmations', keyed: false, session: 'complete', access: 'service', writes: true },
+  connectDatabase: { method: 'POST', path: '/api/v1/connect/databases', keyed: true, session: 'complete', access: { permission: 'connector.build' }, writes: true },
   convertDraft: { method: 'POST', path: '/api/v1/connect/builder/conversions', keyed: false, session: 'complete', access: { permission: 'connector.build' }, writes: false },
   copyAiAgent: { method: 'POST', path: '/api/v1/ai-agents/:aiAgentId/copies', keyed: true, session: 'complete', access: { permission: 'ai_agent.save' }, writes: true },
   copyApp: { method: 'POST', path: '/api/v1/studio/apps/:appId/copies', keyed: true, session: 'complete', access: { permission: 'app.create' }, writes: true },
@@ -721,6 +722,7 @@ export const ROUTES = {
   readContractUsage: { method: 'GET', path: '/api/v1/billing/contracts/:contractId/usage', keyed: false, session: 'complete', access: { permission: 'billing.view' }, writes: false },
   readCron: { method: 'GET', path: '/api/v1/crons/:cronId', keyed: false, session: 'complete', access: 'own', writes: false },
   readDashboard: { method: 'GET', path: '/api/v1/workspace/dashboard', keyed: false, session: 'complete', access: 'own', writes: false },
+  readDatabaseTables: { method: 'POST', path: '/api/v1/connect/databases/:connectionId/tables', keyed: false, session: 'complete', access: { permission: 'connector.build' }, writes: true, timeoutMs: 240000 },
   readDataSilo: { method: 'GET', path: '/api/v1/data-silo', keyed: false, session: 'complete', access: 'service', writes: false },
   readDataSiloDatabase: { method: 'GET', path: '/api/v1/data-silo/databases/:databaseId', keyed: false, session: 'complete', access: 'service', writes: false },
   readDataSiloExport: { method: 'GET', path: '/api/v1/data-silo/exports/:exportId', keyed: false, session: 'complete', access: 'own', writes: false },
@@ -1292,6 +1294,7 @@ export interface Routes {
   confirmStateRule: typeof m8.confirmStateRule;
   confirmTotpEnrolment: typeof m30.confirmTotpEnrolment;
   confirmUseCaseRequirements: typeof m14.confirmUseCaseRequirements;
+  connectDatabase: typeof m7.connectDatabase;
   convertDraft: typeof m7.convertDraft;
   copyAiAgent: typeof m42.copyAiAgent;
   copyApp: typeof m36.copyApp;
@@ -1845,6 +1848,7 @@ export interface Routes {
   readContractUsage: typeof m6.readContractUsage;
   readCron: typeof m27.readCron;
   readDashboard: typeof m42.readDashboard;
+  readDatabaseTables: typeof m7.readDatabaseTables;
   readDataSilo: typeof m11.readDataSiloRoute;
   readDataSiloDatabase: typeof m11.readDataSiloDatabaseRoute;
   readDataSiloExport: typeof m11.readDataSiloExportRoute;

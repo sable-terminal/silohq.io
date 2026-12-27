@@ -27,6 +27,7 @@ import { hrefWith } from '../../utils/href.util.ts';
 import { Banner } from '../../components/banner.component.tsx';
 import { PlanRoomNotice, usePlanRoom } from './planRoom.view.tsx';
 import { NewConnectorDialog } from './newConnector.view.tsx';
+import { ConnectDatabaseDialog } from './database.view.tsx';
 import { useOwningScope } from './owningScope.view.tsx';
 import { ALL_CLASSES } from './setupSteps.view.tsx';
 import styles from './connect.view.module.css';
@@ -45,15 +46,25 @@ function Catalogue({ onChoose }: { onChoose: (connectorId: string) => void }) {
   const usable = (catalogue.data?.connectors ?? []).filter((e) => e.current !== null && e.status === 'active');
   return (
     <>
-      <Toolbar end={<Button icon="plus" onClick={() => set({ write: '1' })}>Not listed? Connect it from its documentation</Button>}>
-        <SearchInput label="Find a system" placeholder="Salesforce, Postgres, SAP…" value={q} onChange={(v) => set({ q: v })} />
+      <Toolbar end={<span className={styles.row}>
+        {/* ENG-768: a database is not an API: it has its own way in. */}
+        <Button icon="table" onClick={() => set({ database: '1' })}>Connect a database</Button>
+        <Button icon="plus" onClick={() => set({ write: '1' })}>Not listed? Connect it from its documentation</Button>
+      </span>}>
+        {/* ENG-769: the placeholder names nothing the catalogue may not hold. */}
+        <SearchInput label="Find a system" placeholder="Search the catalogue by name" value={q} onChange={(v) => set({ q: v })} />
         <SelectField label="Made by" hideLabel value={tier} onChange={(e) => set({ tier: e.target.value })} placeholder="Every connector"
           options={[{ value: 'certified', label: TIER.certified }, { value: 'private', label: TIER.private }, { value: 'shared', label: TIER.shared }]} />
       </Toolbar>
       <QueryView query={catalogue} what="The catalogue" isEmpty={() => usable.length === 0}
         empty={<EmptyState icon="search" kind="none" title={q.trim().length >= 2 ? `${q.trim()} is not in the catalogue yet` : tier !== '' ? 'No connector of that kind yet' : 'No ready-made connectors here yet'}
-          action={<span className={styles.row}><Button variant="primary" onClick={() => set({ write: '1' })}>Connect it from its documentation</Button><LinkButton href="/studio/engineer/?new=1">Ask the AI engineer</LinkButton></span>}>
-          Silo can connect most systems that have an API. Give it the system's name, and it finds the documentation, writes the connector and walks you through the rest.
+          action={<span className={styles.row}>
+            <Button variant="primary" onClick={() => set({ write: '1' })}>Connect it from its documentation</Button>
+            <Button onClick={() => set({ database: '1' })}>Connect a database</Button>
+            <LinkButton variant="ghost" href="/studio/engineer/?new=1">Ask the AI engineer</LinkButton>
+          </span>}>
+          Silo can connect most systems that have an API: give it the system&apos;s name, and it finds the documentation, writes the connector and walks you through the rest.
+          A database (PostgreSQL, MySQL, SQL Server or Oracle) connects through a Silo Agent on your network instead: Silo reads its own tables, columns and keys.
         </EmptyState>}>
         {() => (
           <DataTable label="Connectors" rows={usable} rowKey={(e) => e.id} rowHref={(e) => hrefWith('/connect/connections/', { new: '1', connector: e.id })} columns={[
@@ -180,6 +191,7 @@ export function NewConnection() {
       ) : null}
       {connectorId === undefined ? <Catalogue onChoose={(id) => set({ connector: id }, { push: true })} /> : <CreateForm connectorId={connectorId} defaultName={entry.data?.name} />}
       {params.get('write') !== null ? <NewConnectorDialog open onClose={() => set({ write: undefined })} initialName={params.get('q') ?? undefined} /> : null}
+      {params.get('database') !== null ? <ConnectDatabaseDialog open onClose={() => set({ database: undefined })} /> : null}
     </Page>
   );
 }

@@ -211,10 +211,13 @@ export const AREAS: readonly Area[] = [
       {
         id: 'connections', label: 'Connections', href: '/connect/connections/', icon: 'plug',
         purpose: 'Every system Silo reads and writes.',
-        does: ['Add from the catalogue; sign in with OAuth', 'Connect several systems at once from a list of their names', 'Credentials, settings, tests and health',
+        does: ['Add from the catalogue; sign in with OAuth', 'Connect several systems at once from a list of their names',
+          'Connect a database (PostgreSQL, MySQL, SQL Server, Oracle) through a Silo Agent, from its own tables', 'Credentials, settings, tests and health',
           'Change streams: pause and resume; capture and polling fallback', 'Heal proposals and rechecks', 'Earn and enable writes', 'Who may use a connection', 'Rename a connection'],
-        keywords: ['integrations', 'sources', 'systems', 'credentials', 'oauth', 'change stream', 'cdc', 'bulk', 'several', 'list of systems'],
-        routes: ['readConnectionTeam', 'startConnectorBatch', 'listConnectorBatches', 'getConnectorBatch', 'changeConnectorBatchItem', 'testConnectorBatch', 'readPlanRoom', 'readConnectorShare', 'withdrawConnectorShare', 'deriveAndApplyOntology', 'startDeriveAndApplyOntology', 'listConnectionSetupQuestions', 'answerConnectionSetupQuestion', 'findTextTables', 'startTextFindings', 'listTextFindings', 'keepTextFinding', 'startKeepTextFinding', 'declineTextFinding', 'rebuildConnection', 'setConnectionAiText',
+        keywords: ['integrations', 'sources', 'systems', 'credentials', 'oauth', 'change stream', 'cdc', 'bulk', 'several', 'list of systems',
+          'database', 'postgres', 'postgresql', 'mysql', 'sql server', 'oracle'],
+        // ENG-768: a database, connected from its own tables.
+        routes: ['connectDatabase', 'readDatabaseTables', 'readConnectionTeam', 'startConnectorBatch', 'listConnectorBatches', 'getConnectorBatch', 'changeConnectorBatchItem', 'testConnectorBatch', 'readPlanRoom', 'readConnectorShare', 'withdrawConnectorShare', 'deriveAndApplyOntology', 'startDeriveAndApplyOntology', 'listConnectionSetupQuestions', 'answerConnectionSetupQuestion', 'findTextTables', 'startTextFindings', 'listTextFindings', 'keepTextFinding', 'startKeepTextFinding', 'declineTextFinding', 'rebuildConnection', 'setConnectionAiText',
           'listConnections', 'getConnection', 'createConnection', 'renameConnection', 'changeConnectionStatus', 'setConnectionParameters', 'setConnectionSecrets',
           'setConnectionPolicyAuthority', 'setConnectionDraftReview', 'setConnectionSignIn', 'setConnectionAuthOption', 'setConnectionScopesLeftOut', 'setConnectionWriteAccess', 'getConnectorSetup', 'browseConnectorCatalogue', 'startOAuthFlow', 'completeOAuthFlow', 'getOAuthReadiness', 'startConformanceRun', 'listConformanceRuns',
           'getConformanceRun', 'listHealProposals', 'getHealProposal', 'decideHealProposal', 'listRechecks', 'getRecheck', 'requestRecheck', 'readStream', 'enableStream',

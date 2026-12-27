@@ -22,6 +22,9 @@ export const CREATE: readonly CreateGroup[] = [
     label: 'Connect',
     items: [
       { label: 'Connection', description: 'Connect a system: from the catalogue, or from its documentation', icon: 'plug', href: '/connect/connections/?new=1', route: 'createConnection', keywords: ['integration', 'source', 'connect'] },
+      // ENG-768: a database has its own way in.
+      { label: 'Database', description: 'Connect PostgreSQL, MySQL, SQL Server or Oracle through a Silo Agent', icon: 'table', href: '/connect/connections/?new=1&database=1',
+        route: 'connectDatabase', keywords: ['postgres', 'postgresql', 'mysql', 'mariadb', 'sql server', 'oracle', 'database'] },
       { label: 'Connector', description: 'Write a connector yourself, for developers', icon: 'edit', href: '/connect/builder/?new=1', route: 'draftConnector' },
       { label: 'Agent pool', description: 'For systems inside your network', icon: 'agent', href: '/connect/agents/?new=1', route: 'createAgentPool' },
       { label: 'Discovery scan', description: 'Find the systems on your network', icon: 'search', href: '/connect/discovery/?new=1', route: 'requestScanAuthorisation' },

@@ -17,7 +17,7 @@ const columns = {
   manifestId: column.uuid(),
   suiteVersion: column.text({ nonBlank: true }),
   trigger: z.enum(['build', 'release', 'weekly', 'self_heal', 'manual']),
-  route: z.enum(['catalogue', 'ai', 'visual']),
+  route: z.enum(['catalogue', 'ai', 'visual', 'database']),
   classesRun: column.array(z.enum(['read', 'pagination', 'filter_pushdown', 'error', 'write_verify_undo', 'change_stream'])),
   results: column.json(),
   passedCount: column.int4({ gte: 0 }),

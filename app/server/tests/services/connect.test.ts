@@ -140,7 +140,7 @@ describe('connectors and manifest versions (spec 14.3, 14.8)', () => {
     // The setup form a person fills in to connect (W7): names, kinds and labels, never the manifest; the current version unless one is named.
     const setup = await gateway.call(getConnectorSetup, { params: { connectorId }, query: {} }, cell.as(member));
     assert.deepEqual(setup, {
-      connectorId, manifestId: v2.id, version: '1.1.0', protocol: 'rest', viaAgent: false, params: [],
+      connectorId, manifestId: v2.id, version: '1.1.0', protocol: 'rest', viaAgent: false, sourceRoute: 'ai', params: [],
       auth: { strategy: 'bearer', fields: [{ name: 'token', kind: 'secret', label: 'API token', role: 'token' }] },
       // Walkthrough, 6 Dec 2026: each object's identifier, fields and the writes it declares (none here), for the write test.
       objects: [{ name: 'contacts', label: null, identifier: ['id'], fields: [{ name: 'id', type: 'string' }, { name: 'email', type: 'string' }, { name: 'name', type: 'string' }, { name: 'score', type: 'integer' }], writes: [], bulk: null }],

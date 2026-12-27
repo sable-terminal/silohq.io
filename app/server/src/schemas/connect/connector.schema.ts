@@ -15,7 +15,7 @@ const columns = {
   provider: column.text({ nonBlank: true }),
   description: column.text().nullable(),
   trustTier: z.enum(['private', 'certified', 'shared']),
-  sourceRoute: z.enum(['catalogue', 'ai', 'visual', 'silo']),
+  sourceRoute: z.enum(['catalogue', 'ai', 'visual', 'silo', 'database']),
   status: z.enum(['draft', 'active', 'deprecated', 'withdrawn']),
   authorOrganisationId: column.uuid().nullable(),
   derivedFromConnectorId: column.uuid().nullable(),

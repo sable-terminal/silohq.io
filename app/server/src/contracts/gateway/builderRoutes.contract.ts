@@ -23,8 +23,22 @@ import {
 } from '../visual-builder/builder.contract.ts';
 import { z } from 'zod';
 import { definePublicRoute } from './publicRoute.contract.ts';
+import * as db from '../connector-builder/database.contract.ts';
 
 const build = { permission: 'connector.build' } as const;
+
+// ENG-768: a database, connected from its own tables through the Silo Agent; on every plan.
+export const connectDatabase = definePublicRoute({
+  name: 'connectDatabase', method: 'POST', path: '/connect/databases', session: 'complete', permission: build,
+  body: db.connectDatabase.body, response: db.connectDatabase.response, status: 201,
+  forwards: db.connectDatabase, call: (input) => ({ body: input.body }), reply: (output) => output,
+});
+
+export const readDatabaseTables = definePublicRoute({
+  name: 'readDatabaseTables', method: 'POST', path: '/connect/databases/:connectionId/tables', session: 'complete', permission: build,
+  params: db.readDatabaseTables.params, body: db.readDatabaseTables.body, response: db.readDatabaseTables.response,
+  forwards: db.readDatabaseTables, call: (input) => ({ params: input.params, body: input.body }), reply: (output) => output,
+});
 
 export const draftConnector = definePublicRoute({
   name: 'draftConnector', method: 'POST', path: '/connect/builds', session: 'complete', permission: build,
@@ -201,6 +215,7 @@ export const testConnectorBatch = definePublicRoute({
 });
 
 export const BUILDER_ROUTES = [
+  connectDatabase, readDatabaseTables,
   draftConnector, startConnectorDraft, getConnectorDraft, probeBuild, rebuildConnection, reportSignInRefusal, provisionConnection, getSetupEnvironment, getBuild, previewBuild, confirmBuild, validateDraft, convertDraft, importDraft, tryDraft, publishDraft, setBuildSecrets,
   inferConnection, startConnectionInference, readConnectionInference, listConnectorVersions, getConnectorDocument,
   startConnectorBatch, listConnectorBatches, getConnectorBatch, changeConnectorBatchItem, testConnectorBatch,

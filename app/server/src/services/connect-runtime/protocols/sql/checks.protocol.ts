@@ -7,6 +7,19 @@ import { DIALECTS, ident, render, sql, STATEMENT_API_DIALECTS, type Dialect } fr
 import type { ProtocolIssue } from '../checks.protocol.ts';
 
 export const isDialect = (value: string): value is Dialect => (DIALECTS as readonly string[]).includes(value);
+
+/**
+ * ENG-768: the databases the Silo Agent runs statements on, which a person connects from the app by their tables; how
+ * each is named to people, the port it listens on unless told otherwise, and whether its connection takes an SSL mode.
+ */
+export const AGENT_DIALECT_FACTS: Readonly<Partial<Record<Dialect, { label: string; port: number; sslmode: boolean }>>> = {
+  postgres: { label: 'PostgreSQL', port: 5432, sslmode: true },
+  mysql: { label: 'MySQL', port: 3306, sslmode: false },
+  sqlserver: { label: 'SQL Server', port: 1433, sslmode: false },
+  oracle: { label: 'Oracle', port: 1521, sslmode: false },
+};
+/** Whether a person may connect a database of this dialect through the Silo Agent from the app. */
+export const isAgentDialect = (value: string): value is Dialect => isDialect(value) && AGENT_DIALECT_FACTS[value] !== undefined;
 /** A cloud warehouse, written and read from the cell over its statement API (D349). */
 export const isStatementApiDialect = (value: string): value is Dialect => (STATEMENT_API_DIALECTS as readonly string[]).includes(value);
 

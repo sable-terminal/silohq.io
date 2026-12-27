@@ -75,8 +75,10 @@ export function requireBuilder(gates: PlanGates, route: 'ai' | 'visual'): void {
 }
 
 /** Refuses a connector a self-serve plan does not list: Silo's certified ones and, in a commercial cell, shared ones (D406). */
-export function requireListed(gates: PlanGates, connector: Pick<Connector, 'organisationId' | 'trustTier'>): void {
+export function requireListed(gates: PlanGates, connector: Pick<Connector, 'organisationId' | 'trustTier' | 'sourceRoute'>): void {
   if (!gates.prebuiltOnly || (connector.organisationId === null && (connector.trustTier === 'certified' || connector.trustTier === 'shared'))) return;
+  // ENG-768: the organisation's own database, its connector made from what the database declares, on every plan.
+  if (connector.sourceRoute === 'database') return;
   throw new AppError('forbidden', 'Your plan connects certified prebuilt connectors only. Upgrade to Enterprise to connect other connectors.', {
     code: 'plan.prebuilt_only', details: { trustTier: connector.trustTier, upgrade: 'enterprise' },
   });

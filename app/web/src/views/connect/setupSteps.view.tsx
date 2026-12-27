@@ -8,6 +8,7 @@
 // still writing sends its probing, tests and confirmation to the build, where they happen.
 
 import Link from 'next/link';
+import { useState } from 'react';
 import type { Output } from '../../api/client.api.ts';
 import { Button, LinkButton } from '../../components/button.component.tsx';
 import { Checklist, type ChecklistStep, type StepState } from '../../components/checklist.component.tsx';
@@ -19,6 +20,7 @@ import { useMutation, useQuery } from '../../data/query.data.ts';
 import { useParams } from '../../hooks/params.hook.ts';
 import { useRefreshWhile } from '../../hooks/refresh.hook.ts';
 import { hrefWith } from '../../utils/href.util.ts';
+import { plural } from '../../utils/format.util.ts';
 import { BuildSteps } from './build.view.tsx';
 import { TEST_CLASS, type Connection } from './words.view.ts';
 import { chosenWay, needsWay, wayOf } from './signInWays.view.tsx';
@@ -84,6 +86,9 @@ export function SetupSteps({ connection, setup }: { connection: Connection; setu
   const build = useQuery('getBuild', draftConnector ? { params: { connectionId: connection.id } } : null);
   const change = useMutation('changeConnectionStatus', { invalidates: ['getConnection', 'listConnections'] });
   const start = useMutation('startConformanceRun', { invalidates: ['listConformanceRuns'] });
+  // ENG-768: a database connected from its own tables: they are read, as the login given, before it is tested.
+  const tables = useMutation('readDatabaseTables', { invalidates: ['getConnection', 'listConnections', 'getConnectorSetup'] });
+  const [readOut, setReadOut] = useState<Output<'readDatabaseTables'> | undefined>(undefined);
   const building = build.data !== undefined;
   // D372: a connector Silo is still writing is finished here, on its connection's page: the build's own steps.
   const provider = connection.provider;
@@ -126,7 +131,8 @@ export function SetupSteps({ connection, setup }: { connection: Connection; setu
     id: 'connector', title: 'Connector', state: 'done',
     detail: draftConnector
       ? `Written by Silo from ${provider}'s documentation: a draft, version ${setup!.version}, until its object types are confirmed.`
-      : setup === undefined ? undefined : `${connection.trustTier === 'certified' ? 'Certified by Silo' : connection.trustTier === 'shared'
+      : setup === undefined ? undefined : setup.sourceRoute === 'database' ? `Made from your ${provider} database's own tables, read through your Silo Agent: version ${setup.version}.`
+      : `${connection.trustTier === 'certified' ? 'Certified by Silo' : connection.trustTier === 'shared'
         ? 'Built by another organisation and shared; not checked by Silo' : 'Your organisation\'s'}, version ${setup.version}, over ${setup.protocol.toUpperCase()}.`,
   });
 
@@ -181,6 +187,29 @@ export function SetupSteps({ connection, setup }: { connection: Connection; setu
         detail: oauth ? 'Signed in. Silo renews the sign-in itself.' : `${r.credentials.fields} ${r.credentials.fields === 1 ? 'credential' : 'credentials'} sealed.`,
       });
     }
+  }
+
+  if (setup?.sourceRoute === 'database') {
+    const awaiting = setup.objects.some((o) => o.name === 'catalogue_columns');
+    const readTables = async () => {
+      const r = await tables.run({ params: { connectionId: connection.id }, body: {} });
+      if (!r.ok) return;
+      setReadOut(r.data);
+      say(`Read ${plural(r.data.tables, 'table')}${r.data.leftOut.length > 0 ? `; ${r.data.leftOut.length} left out` : ''}: test and connect it next`);
+    };
+    const leftOut = readOut === undefined || readOut.leftOut.length === 0 ? null : (
+      <> Left out: {readOut.leftOut.slice(0, 8).map((t) => `${t.table} (${t.why === 'no_key' ? 'no primary key' : t.why === 'no_columns' ? 'no columns' : 'over the 500 one connector holds'})`).join(', ')}
+        {readOut.leftOut.length > 8 ? `, and ${readOut.leftOut.length - 8} more` : ''}.</>
+    );
+    mark(awaiting ? {
+      id: 'tables', title: 'Its tables', state: before() ? 'todo' : 'waiting',
+      detail: 'Silo reads the tables, columns and keys the database declares, through your Silo Agent and as the login you gave, and makes its connector from them: a table with a primary key becomes something people can find and ask about. Nothing in the database changes.',
+      action: before() ? <Button variant="primary" icon="table" pending={tables.pending} blocked={tables.blocked} onClick={() => void readTables()}>Read its tables</Button> : undefined,
+    } : {
+      id: 'tables', title: 'Its tables', state: 'done',
+      detail: <>{plural(setup.objects.length, 'table')} read from the database, each with its columns and the links its keys declare.{leftOut}</>,
+      action: <Button variant="ghost" pending={tables.pending} blocked={tables.blocked} onClick={() => void readTables()}>Read them again</Button>,
+    });
   }
 
   const passed = latest !== undefined && latest.status === 'completed' && latest.gate.verified;
@@ -253,7 +282,7 @@ export function SetupSteps({ connection, setup }: { connection: Connection; setu
     });
   }
 
-  const error = change.error ?? start.error;
+  const error = change.error ?? start.error ?? tables.error;
   return (
     <Section title="Setting it up" description="What is done, what is next, and what is waiting on an earlier step.">
       <Checklist label={`Setting up ${connection.name}`} steps={steps} />

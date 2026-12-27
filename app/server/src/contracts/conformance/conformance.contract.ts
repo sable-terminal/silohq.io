@@ -73,7 +73,7 @@ export const conformanceRunView = z.object({
   manifestId: z.uuid(),
   suiteVersion: z.string(),
   trigger: z.enum(['build', 'release', 'weekly', 'self_heal', 'manual']),
-  route: z.enum(['catalogue', 'ai', 'visual']),
+  route: z.enum(['catalogue', 'ai', 'visual', 'database']),
   classesRun: z.array(z.enum(CONFORMANCE_CLASSES)),
   status: z.enum(['running', 'completed', 'abandoned']),
   passedCount: z.number().int(),

@@ -11,7 +11,7 @@ export interface ConformanceRun {
   manifestId: string;
   suiteVersion: string;
   trigger: 'build' | 'release' | 'weekly' | 'self_heal' | 'manual';
-  route: 'catalogue' | 'ai' | 'visual';
+  route: 'catalogue' | 'ai' | 'visual' | 'database';
   classesRun: ('read' | 'pagination' | 'filter_pushdown' | 'error' | 'write_verify_undo' | 'change_stream')[];
   /**
    * Per test: id, outcome (passed, failed, not_applicable), duration, redacted reason. Not
@@ -35,7 +35,7 @@ export interface NewConformanceRun {
   manifestId: string;
   suiteVersion: string;
   trigger: 'build' | 'release' | 'weekly' | 'self_heal' | 'manual';
-  route: 'catalogue' | 'ai' | 'visual';
+  route: 'catalogue' | 'ai' | 'visual' | 'database';
   classesRun: ('read' | 'pagination' | 'filter_pushdown' | 'error' | 'write_verify_undo' | 'change_stream')[];
   results: JsonValue;
   passedCount?: number;

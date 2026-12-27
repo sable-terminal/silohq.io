@@ -16,7 +16,7 @@ export interface ConnectorManifest {
   /** SHA-256 of the canonical document. */
   documentHash: Buffer;
   schemaVersion: string;
-  sourceRoute: 'catalogue' | 'ai' | 'visual' | 'silo';
+  sourceRoute: 'catalogue' | 'ai' | 'visual' | 'silo' | 'database';
   parentVersionId: string | null;
   /** Set on first query or write. From then on only superseded_at may change. */
   firstUsedAt: string | null;
@@ -35,7 +35,7 @@ export interface NewConnectorManifest {
   document: JsonValue;
   documentHash: Buffer;
   schemaVersion: string;
-  sourceRoute: 'catalogue' | 'ai' | 'visual' | 'silo';
+  sourceRoute: 'catalogue' | 'ai' | 'visual' | 'silo' | 'database';
   parentVersionId?: string | null;
   firstUsedAt?: string | null;
   createdByMembershipId?: string | null;

@@ -5889,7 +5889,9 @@ create table connect.connectors (
   description                     text,
   trust_tier                      text not null check (trust_tier in ('private', 'certified', 'shared')),
   -- silo: generated for an Import Silo's definition, so the Silo answers as a source (66.5).
-  source_route                    text not null check (source_route in ('catalogue', 'ai', 'visual', 'silo')),
+  -- database (ENG-768): a customer's own database, its connector made from the tables, columns and keys the database
+  -- declares (no model, no builder), so on every plan; only a SQL manifest is accepted for it.
+  source_route                    text not null check (source_route in ('catalogue', 'ai', 'visual', 'silo', 'database')),
   status                          text not null default 'draft'
                                     check (status in ('draft', 'active', 'deprecated', 'withdrawn')),
   author_organisation_id          uuid references iam.organisations (id),
@@ -5980,7 +5982,9 @@ create table connect.connector_manifests (
   document                        jsonb not null check (jsonb_typeof(document) = 'object'),
   document_hash                   bytea not null check (octet_length(document_hash) = 32),
   schema_version                  text not null check (length(btrim(schema_version)) > 0),
-  source_route                    text not null check (source_route in ('catalogue', 'ai', 'visual', 'silo')),
+  -- database (ENG-768): a customer's own database, its connector made from the tables, columns and keys the database
+  -- declares (no model, no builder), so on every plan; only a SQL manifest is accepted for it.
+  source_route                    text not null check (source_route in ('catalogue', 'ai', 'visual', 'silo', 'database')),
   parent_version_id               uuid,
   first_used_at                   timestamptz,
   created_by_membership_id        uuid,
@@ -7012,7 +7016,8 @@ create table connect.conformance_runs (
   manifest_id     uuid not null constraint conformance_runs_manifest_fkey references connect.connector_manifests (id),
   suite_version   text not null check (length(btrim(suite_version)) > 0),
   trigger         text not null check (trigger in ('build', 'release', 'weekly', 'self_heal', 'manual')),
-  route           text not null check (route in ('catalogue', 'ai', 'visual')),
+  -- database (ENG-768): a connector made from a database's own tables.
+  route           text not null check (route in ('catalogue', 'ai', 'visual', 'database')),
   classes_run     text[] not null
                     check (classes_run <@ array['read', 'pagination', 'filter_pushdown', 'error',
                                                 'write_verify_undo', 'change_stream']::text[]),

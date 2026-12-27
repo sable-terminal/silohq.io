@@ -46,7 +46,7 @@ type Doc = Record<string, unknown>;
 const STEP: Record<Step, string> = {
   transport: 'Transport', auth: 'Sign-in', objects: 'Objects', records: 'Records', fields: 'Fields', paging: 'Paging', pushdown: 'Filtering at the source', errors: 'Errors',
 };
-const ROUTE: Record<Connector['sourceRoute'], string> = { ai: 'From documentation', visual: 'By hand', catalogue: 'Catalogue', silo: 'Silo' };
+const ROUTE: Record<Connector['sourceRoute'], string> = { ai: 'From documentation', visual: 'By hand', catalogue: 'Catalogue', silo: 'Silo', database: 'From a database\'s tables' };
 
 
 /** A first manifest to start from by hand: one REST object, read with a bearer token. */

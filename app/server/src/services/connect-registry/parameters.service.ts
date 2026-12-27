@@ -140,8 +140,19 @@ export function usedParameters(manifest: { params?: readonly { name: string }[] 
   const text = JSON.stringify(rest);
   // params on its own, as a code step may take it: not followed by a name.
   if (/(?<![\w$])\$?params(?![\w.[])/.test(text)) return new Set(params.map((p) => p.name));
-  return new Set(params.filter((p) => new RegExp(`params(?:\\.|\\[\\s*\\\\?["'])${p.name}(?![A-Za-z0-9_])`).test(text)).map((p) => p.name));
+  const used = new Set(params.filter((p) => new RegExp(`params(?:\\.|\\[\\s*\\\\?["'])${p.name}(?![A-Za-z0-9_])`).test(text)).map((p) => p.name));
+  // ENG-768: a database read through the Silo Agent: the agent opens it at the host, port and database the connection holds
+  // (the login sealed to it carries them, spec 10.7), so they are read though no expression names them.
+  const protocol = rest['protocol'] as { kind?: string } | undefined;
+  const transport = rest['transport'] as { viaAgent?: boolean } | undefined;
+  if (protocol?.kind === 'sql' && transport?.viaAgent === true) {
+    for (const p of params) if (AGENT_OPENS.has(p.name)) used.add(p.name);
+  }
+  return used;
 }
+
+/** The settings the Silo Agent opens a database with. */
+const AGENT_OPENS: ReadonlySet<string> = new Set(['host', 'port', 'database', 'sslmode']);
 
 /** Required parameters with no value: only those something reads. */
 export function missingParameters(manifest: Manifest, values: ConnectionParameters): string[] {

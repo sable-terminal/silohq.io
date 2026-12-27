@@ -15,6 +15,7 @@ import { createActionsService } from '../../server/src/routes/actions/index.rout
 import { service as catalogueService } from '../../server/src/routes/catalogue/index.route.ts';
 import { service as conformanceService } from '../../server/src/routes/conformance/index.route.ts';
 import { createConnectRuntimeService } from '../../server/src/routes/connect-runtime/index.route.ts';
+import { createConnectorBuilderService } from '../../server/src/routes/connector-builder/index.route.ts';
 import { createGatewayService } from '../../server/src/routes/gateway/index.route.ts';
 import { createOAuthService } from '../../server/src/routes/oauth/index.route.ts';
 import { createSiloesCaptureService } from '../../server/src/routes/siloes-capture/index.route.ts';
@@ -55,6 +56,8 @@ describe('Connect in a browser (spec 33.3)', { skip }, () => {
     await cell.start(createSiloesCaptureService({ schedule: false }), 'siloes-capture', 'test_app',
       { SILOES_POSTGRES_PRICE_PER_GIB_MONTH: '0.20', SILOES_STORAGE_PRICE_PER_GIB_MONTH: '0.02' });
     await cell.start(createWorkspaceService(), 'workspace', 'test_app');
+    // ENG-768: a database connected from its own tables.
+    await cell.start(createConnectorBuilderService(), 'connector-builder', 'test_app');
     await cell.start(createGatewayService(), 'gateway', 'test_app', gateway.env);
     const root = await cell.signIn('root@acme.example');
     const connector = await cell.client('gateway').call(createConnector, { body: { slug: 'browser-crm', name: 'Browser CRM', provider: 'Example', sourceRoute: 'visual' } },
@@ -175,6 +178,31 @@ describe('Connect in a browser (spec 33.3)', { skip }, () => {
     await pool.getByRole('button', { name: 'Close' }).click();
     const row = page.getByRole('table', { name: 'Agent pools' }).getByRole('row').filter({ hasText: 'Factory floor' });
     assert.match(await row.innerText(), /Too few/);
+    assert.deepEqual(problems, []);
+  });
+
+  test('ENG-768: a database, through the Silo Agent: where it is and a read-only login; then its tables, read before it is tested', async () => {
+    await page.goto(`${origin}/connect/connections/?new=1`);
+    await page.getByRole('button', { name: 'Connect a database' }).first().click();
+    const dialog = page.getByRole('dialog', { name: 'Connect a database' });
+    await dialog.getByLabel('Name', { exact: true }).fill('Orders database');
+    await dialog.getByLabel('Silo Agent').selectOption({ label: 'Factory floor' });
+    await dialog.getByLabel('Host').fill('db.corp.example');
+    assert.equal(await dialog.getByLabel('Port').getAttribute('placeholder'), '5432', 'its usual port, unless told otherwise');
+    await dialog.getByLabel('Database name').fill('erp');
+    await dialog.getByText('Which login should Silo use?').click();
+    await dialog.getByText(/GRANT SELECT ON ALL TABLES IN SCHEMA public TO silo_reader/).waitFor();
+    await shot(page, 'connect-database');
+    await dialog.getByRole('button', { name: 'Create the connection' }).click();
+    await page.waitForURL(/\/connect\/connections\/\?connection=[0-9a-f-]{36}&tab=setup/);
+    await page.getByRole('heading', { level: 1, name: 'Orders database' }).waitFor();
+    assert.equal(await page.getByLabel('Host').inputValue(), 'db.corp.example', 'where it is, kept and shown though no expression reads it');
+    await page.getByLabel('User').waitFor();
+    await page.getByRole('tab', { name: 'Overview' }).click();
+    const steps = page.getByRole('list', { name: 'Setting up Orders database' });
+    await steps.getByText(/Made from your PostgreSQL database's own tables, read through your Silo Agent/).waitFor();
+    await steps.getByText('Its tables', { exact: true }).waitFor();
+    await shot(page, 'connect-database-steps');
     assert.deepEqual(problems, []);
   });
 
