@@ -279,7 +279,9 @@ export function rowsBound(ctx: ReadContext): AppError {
 const DATE = /^\d{4}-\d{2}-\d{2}$/;
 const DATE_TIME = /^\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}(:\d{2}(\.\d+)?)?(Z|[+-]\d{2}:?\d{2})?$/;
 // A moment at midnight UTC: how a database whose dates carry a time (Oracle's DATE) gives a date.
-const MIDNIGHT = /^\d{4}-\d{2}-\d{2}T00:00:00(\.0+)?(Z|\+00:?00)$/;
+// ENG-801: as databases and their APIs write a date with its midnight (2009-01-01 00:00:00, with T or a space, with no zone or
+// UTC's): the date it says. Midnight at another offset is another day in UTC, so stays a mismatch.
+const MIDNIGHT = /^\d{4}-\d{2}-\d{2}[T ]00:00:00(\.0+)?(Z|[+-]00:?00)?$/;
 
 /** A source value as its declared type; a value that does not fit is null and counted. */
 export function coerce(value: unknown, type: FieldType, stats: ReadStats): unknown {
@@ -309,7 +311,8 @@ export function coerce(value: unknown, type: FieldType, stats: ReadStats): unkno
       return typeof value === 'string' && DATE.test(value) ? value : mismatch();
     case 'date-time':
       if (value instanceof Date) return value.toISOString();
-      return typeof value === 'string' && DATE_TIME.test(value) ? value : mismatch();
+      // ENG-801: a moment written as its day alone (a database's DATETIME holding 2018-05-06) is that day's start, as written.
+      return typeof value === 'string' && (DATE_TIME.test(value) || DATE.test(value)) ? value : mismatch();
     case 'json':
       return value;
   }

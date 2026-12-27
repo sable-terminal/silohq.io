@@ -38,7 +38,7 @@ import { containment, meaningOf, noun, valueNotKey, type BehaviourMeaning, type 
 import { askFirst, type AskCandidate } from '../../utils/chaosAsk.util.ts';
 import { relationshipLessonRepo } from '../../repos/ontology/relationshipLesson.repo.ts';
 import type { RelationshipLesson } from '../../models/ontology/relationshipLesson.model.ts';
-import { detectDates, observeBehaviour, type OtherPath } from './linkBehaviour.service.ts';
+import { detectDates, observeBehaviour, type OtherPath, type Sibling } from './linkBehaviour.service.ts';
 import { createSourceSchemas } from './sourceSchema.service.ts';
 import { refitScorer, scoresOf } from './linkScorer.service.ts';
 import { enqueueJob, type JobHandler } from '../jobs/jobs.service.ts';
@@ -1504,6 +1504,30 @@ const pathsReadOf = (meaning: unknown): number => {
   const n = ((meaning ?? {}) as { behaviour?: { paths?: unknown } }).behaviour?.paths;
   return typeof n === 'number' ? n : 0;
 };
+/**
+ * ENG-801: the holder's other fields named, as this link's is, for the record its key names (not for a role), and linked to
+ * the same key: if both were that record they would agree.
+ */
+function siblingsOf(p: RelationshipPattern, linked: readonly RelationshipPattern[]): Sibling[] {
+  if (patternMeaning(p).says !== 'target') return [];
+  return linked.filter((x) => x.id !== p.id && x.holderField !== p.holderField && sameObject(endOf(x, 'holder'), endOf(p, 'holder'))
+    && sameObject(endOf(x, 'target'), endOf(p, 'target')) && x.targetField === p.targetField && plainLink(x) && patternMeaning(x).says === 'target')
+    .map((x) => ({ holderField: x.holderField, transform: transformOf(x.rule) }));
+}
+/** How many such fields there were when a link's records were last read. */
+const siblingsReadOf = (meaning: unknown): number => {
+  const n = ((meaning ?? {}) as { behaviour?: { siblings?: unknown } }).behaviour?.siblings;
+  return typeof n === 'number' ? n : 0;
+};
+/**
+ * ENG-801: the readings a link's records were last read with; one read before the copied details and the fields claiming
+ * one record were read, and showing nothing, is read again.
+ */
+const BEHAVIOUR_READING = 2;
+const readingOf = (meaning: unknown): number => {
+  const n = ((meaning ?? {}) as { behaviour?: { reading?: unknown } }).behaviour?.reading;
+  return typeof n === 'number' ? n : 1;
+};
 
 /**
  * ENG-790: how the records of links whose values hold, but whose meaning nothing settles, behave: by time (each record names
@@ -1514,7 +1538,7 @@ const pathsReadOf = (meaning: unknown): number => {
  */
 export async function readLinkBehaviour(deps: OntologyDeps, ctx: Context): Promise<ReadingsDone> {
   const control = deps.databases.pool('control');
-  const { todo, remaining, established, dates } = await inTransaction(control, ctx.request, async (db) => {
+  const { todo, remaining, established, linked, dates } = await inTransaction(control, ctx.request, async (db) => {
     const validated = await relationshipPatternRepo.listWithStatement(db, { state: 'validated' }, QUESTION_LINKS);
     const confirmed = await relationshipPatternRepo.listWithStatement(db, { state: 'confirmed' }, QUESTION_LINKS);
     const established = [...validated, ...confirmed].filter((p) => !p.stale && sameKeyLink(p) && patternMeaning(p).established);
@@ -1522,9 +1546,13 @@ export async function readLinkBehaviour(deps: OntologyDeps, ctx: Context): Promi
     // ENG-794: one read before checking was recorded is read again, so its AI reading is settled only where it can be.
     // ENG-796: links settled by their names are read too, after those waiting and those the AI's reading settles.
     const order = (p: RelationshipPattern) => (waitsOnMeaning(p) ? 0 : readByAi(p) ? 1 : 2);
+    // ENG-801: and one that showed nothing is read again once another field claiming the same record is linked, or where it
+    // was read before copied details were.
+    const linked = validated.concat(confirmed).filter((p) => !p.stale);
     const due = validated.filter((p) => (waitsOnMeaning(p) || readByAi(p) || namedOnly(p)) && plainLink(p) && (behaviourOf(p.meaning) === null
       || behaviourOf(p.meaning)!.checked === undefined
-      || (behaviourOf(p.meaning)!.verdict === 'insufficient' && pathsOf(p, established).length > pathsReadOf(p.meaning))))
+      || (behaviourOf(p.meaning)!.verdict === 'insufficient' && (pathsOf(p, established).length > pathsReadOf(p.meaning)
+        || siblingsOf(p, linked).length > siblingsReadOf(p.meaning) || readingOf(p.meaning) < BEHAVIOUR_READING))))
       .sort((a, b) => order(a) - order(b));
     const todo = due.slice(0, BEHAVIOUR_PER_PASS);
     const remaining = due.length - todo.length;
@@ -1532,7 +1560,8 @@ export async function readLinkBehaviour(deps: OntologyDeps, ctx: Context): Promi
     const schemas = createSourceSchemas(db);
     // Each object's fields typed as dates, and (ENG-797) its other plain fields, among which a sample finds the dates a
     // system writes as text or numbers.
-    const dates = new Map<string, { typed: string[]; untyped: string[] }>();
+    // ENG-801: and its keys (its identifier, and fields it declares unique), the only fields copied details may vouch for.
+    const dates = new Map<string, { typed: string[]; untyped: string[]; keys: string[] }>();
     for (const p of todo) {
       for (const [connectionId, object] of [[p.holderConnectionId, p.holderObject], [p.targetConnectionId, p.targetObject]] as const) {
         const key = `${connectionId}|${object}`;
@@ -1542,28 +1571,34 @@ export async function readLinkBehaviour(deps: OntologyDeps, ctx: Context): Promi
           dates.set(key, {
             typed: o.fields.filter((f) => f.type === 'date' || f.type === 'date-time').map((f) => f.name),
             untyped: o.fields.filter((f) => (f.type === 'string' || f.type === 'integer' || f.type === 'number') && !o.identifier.includes(f.name)).map((f) => f.name),
+            keys: [...(o.identifier.length === 1 ? o.identifier : []), ...(o.uniqueKeys ?? []).filter((k) => k.length === 1).map((k) => k[0]!)],
           });
         } catch {
-          dates.set(key, { typed: [], untyped: [] });
+          dates.set(key, { typed: [], untyped: [], keys: [] });
         }
       }
     }
-    return { todo, remaining, established, dates };
+    return { todo, remaining, established, linked, dates };
   }, { readOnly: true });
   if (todo.length === 0) return { read: 0, failed: 0, remaining: 0 };
   const detected = new Map<string, Promise<string[]>>();
   const datesOf = async (connectionId: string, object: string) => {
     const key = `${connectionId}|${object}`;
-    const known = dates.get(key) ?? { typed: [], untyped: [] };
+    const known = dates.get(key) ?? { typed: [], untyped: [], keys: [] };
     if (!detected.has(key)) detected.set(key, detectDates(deps, ctx, { connectionId, object }, known.untyped));
     return [...known.typed, ...await detected.get(key)!];
   };
+  // ENG-801: each object's plain fields, for the details its records copy.
+  const fieldsOf = async (connectionId: string, object: string) => (dates.get(`${connectionId}|${object}`) ?? { untyped: [] as string[] }).untyped;
   const holds: RelationshipPattern[] = [];
   const counts = { read: 0, supports: 0, contradicts: 0 };
   for (const p of todo) {
     const paths = pathsOf(p, established);
+    const siblings = siblingsOf(p, linked);
     const was = behaviourOf(p.meaning);
-    const seen = await observeBehaviour(deps, ctx, p, datesOf, paths);
+    // ENG-801: copied details vouch only for a link into the record's key (declared, or codes): see observeBehaviour.
+    const intoKey = (dates.get(`${p.targetConnectionId}|${p.targetObject}`)?.keys ?? []).includes(p.targetField);
+    const seen = await observeBehaviour(deps, ctx, p, datesOf, paths, { fieldsOf, intoKey, siblings });
     counts.read += 1;
     if (seen.verdict === 'supports') counts.supports += 1;
     if (seen.verdict === 'contradicts') counts.contradicts += 1;
@@ -1572,7 +1607,10 @@ export async function readLinkBehaviour(deps: OntologyDeps, ctx: Context): Promi
       // Unless another pass read it meanwhile.
       if (fresh === undefined || fresh.state !== 'validated' || JSON.stringify(behaviourOf(fresh.meaning)) !== JSON.stringify(was)) return;
       const before = patternMeaning(fresh).established;
-      const behaviour = { verdict: seen.verdict, test: seen.test, words: seen.words.slice(0, 400), checked: seen.checked, paths: paths.length, at: new Date().toISOString() };
+      const behaviour = {
+        verdict: seen.verdict, test: seen.test, words: seen.words.slice(0, 400), checked: seen.checked, paths: paths.length, siblings: siblings.length,
+        reading: BEHAVIOUR_READING, at: new Date().toISOString(),
+      };
       const updated = (await relationshipPatternRepo.update(db, p.id, { meaning: { ...((fresh.meaning ?? {}) as object), behaviour } as never }))!;
       const statement = seen.verdict === 'supports' ? `Its records behave as references to the ${noun(p.targetObject)} named: ${seen.words}`
         : seen.verdict === 'contradicts' ? `Its records suggest not: ${seen.words}` : `Its records show nothing either way: ${seen.words}`;

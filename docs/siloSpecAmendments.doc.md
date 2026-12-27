@@ -1911,3 +1911,13 @@ Tommy, 27 December: "could on system setup silo ask if its correct and a user se
   - fields of that name holding that key are read as the answer said, now and in systems connected later;
   - from a No, that the system holds other parties' look-alike codes, so its unchecked names wait.
 - **Lessons are readings, never a person's decision.** They are listed, checked by records, one press to undo on each link, and forgettable as a whole. Every lesson learned, applied or forgotten is audited.
+
+## C.H.A.O.S makes the checks a person building a pipeline makes (ENG-801), 2026-12-27
+
+Tommy, 27 December: "basically human FDEs cant build pipelines we dont have the recources as a company it has to be automated but just as accurate". There is no person building pipelines at any stage; the customer's own people answer at most the few questions Silo asks. The checks a person would make from the data alone are general C.H.A.O.S evidence, for any system.
+
+- **Copied details.** Records carrying a detail of the record their value names (an invoice's billing city, a work order's site) agree nine times in ten, where chance and neighbouring keys agree at most three in ten. That supports the link as its records' behaviour. It holds only for a link into the named records' key (identifier, declared unique, or codes), never into a detail that happens to be unique (an address), which may be that detail copied.
+- **Two fields claiming one record.** Two of a record's fields both named for the same kind of record (not for roles), linked to the same key, that name different records in most records cannot both be it. Neither stands on its name; a person says which.
+- **Dates that say nothing.** A date at least half the named records share (a load or migration day) is a stamp and is never read as a life. A test from a start alone, where under 5% of records fall in any life by chance, contradicts nothing.
+- **Names.** A record's name followed by a detail word (`rental_duration`, `customer_name`, `order_date`) does not say the field names that record.
+- **Reading dates.** A date field written with its midnight (`2009-01-01 00:00:00`), and a date-time field holding a day alone, are read as written, not as type mismatches failing the connection's tests. A database time with no zone is read as UTC.

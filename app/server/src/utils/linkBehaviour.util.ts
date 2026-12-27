@@ -17,6 +17,11 @@
 //   every link is established at least nine times in ten, where chance (a shuffle) agrees at most three in ten. Two
 //   paths disagreeing contradict nothing: a record may rightly name another (a delivery to a related account).
 //
+// - Copied details (ENG-801): the holder's records carry a detail of the record they name (an invoice's billing city, a
+//   line's price), agreeing nine times in ten where chance and neighbouring keys agree at most three in ten.
+// - Two fields claiming one record (ENG-801): a record's two fields both named for the same kind of record, disagreeing
+//   in most records, cannot both be it, so neither stands on its name.
+//
 // Values never leave the call that reads them; this file sees only dates as instants and keys as text.
 
 /** A day, in milliseconds: a record entered a day either side of a life is within it. */
@@ -31,6 +36,13 @@ export const NOT_CHANCE = 1e-9;
  * true one's near all of them, far enough apart to tell. Above it, the records cannot check a reading either way.
  */
 export const CHECKS_AT = 0.7;
+/**
+ * ENG-801: and, for a life tested from its start alone, only where chance puts at least this share of records within one.
+ * Below it, the named records' dates all come after nearly every record naming them (a date that is no start, such as
+ * when a record was last changed), so landing near chance shows the date is not a start, not that the link is wrong. A
+ * life with an end may be short, so chance is low for it and still tells.
+ */
+export const OPEN_CHECKS_FROM = 0.05;
 
 export type BehaviourVerdict = 'supports' | 'contradicts' | 'insufficient';
 
@@ -56,6 +68,8 @@ export interface TestFinding {
   targets: number;
   /** Below NOT_CHANCE where the share could not come by chance. */
   bound: number;
+  /** ENG-801: a time test of lives from their start alone (no end). */
+  open?: boolean;
 }
 
 /** mulberry32, seeded: the same shuffles for the same records. */
@@ -136,8 +150,8 @@ export function timeTest(pairs: readonly DatedPair[], bounded: boolean): TestFin
   // references. (Far below chance is no contradiction: a date that is a life's end, taken as its start, puts real
   // references there.) A true link tested against a date unrelated to it can land here too: it then waits for a person,
   // which is safe; a wrong one never becomes fact.
-  const contradicts = !supports && chance <= CHECKS_AT && Math.abs(observed - chance) <= 0.05;
-  return { verdict: supports ? 'supports' : contradicts ? 'contradicts' : 'insufficient', ran: true, observed, chance, pairs: n, targets: keys.length, bound };
+  const contradicts = !supports && (bounded || chance >= OPEN_CHECKS_FROM) && chance <= CHECKS_AT && Math.abs(observed - chance) <= 0.05;
+  return { verdict: supports ? 'supports' : contradicts ? 'contradicts' : 'insufficient', ran: true, observed, chance, pairs: n, targets: keys.length, bound, ...(bounded ? {} : { open: true }) };
 }
 
 /** One of the holder's records: its value for the link, and the same record's key reached by another path. */
@@ -162,10 +176,66 @@ export function agreementTest(pairs: readonly AgreementPair[]): TestFinding {
 }
 
 /**
+ * Copied details (pure, ENG-801): the holder's records carrying a detail of the record their value names, as a person
+ * building a pipeline checks (an invoice's billing city is its customer's city; a line's price is its product's). `rows`:
+ * each holder record's key (as the target writes it) and its value of one field; `named`: each named record's value of
+ * one field, by key, both written plainly (trimmed, in lower case). Supported where nine in ten agree, where chance (a
+ * shuffle, and the records whose keys are next to it, as for time) agrees at most three in ten, over enough records,
+ * records named and different values that chance could not do it. Disagreeing contradicts nothing: two fields may
+ * simply hold different things.
+ */
+export function echoTest(rows: readonly { key: string; value: string }[], named: ReadonlyMap<string, string>): TestFinding {
+  const usable = rows.filter((r) => named.has(r.key));
+  const n = usable.length;
+  const keys = [...new Set(usable.map((r) => r.key))].sort(natural);
+  const values = new Set(usable.map((r) => r.value)).size;
+  if (n < MIN_PAIRS || keys.length < MIN_TARGETS || values < MIN_TARGETS) {
+    return { verdict: 'insufficient', ran: false, observed: 0, chance: 0, pairs: n, targets: keys.length, bound: 1 };
+  }
+  const hits = usable.filter((r) => named.get(r.key) === r.value).length;
+  const observed = hits / n;
+  const random = seeded(n * 15_485_863 + keys.length);
+  let shuffled = 0;
+  for (let round = 0; round < 8; round += 1) {
+    for (const r of usable) if (named.get(keys[Math.floor(random() * keys.length)]!) === r.value) shuffled += 1;
+  }
+  const index = new Map(keys.map((k, i) => [k, i]));
+  let near = 0;
+  let nearN = 0;
+  for (const r of usable) {
+    const i = index.get(r.key)!;
+    for (let d = -3; d <= 3; d += 1) {
+      const other = keys[i + d];
+      if (d === 0 || other === undefined) continue;
+      nearN += 1;
+      if (named.get(other) === r.value) near += 1;
+    }
+  }
+  const chance = Math.max(shuffled / (8 * n), nearN === 0 ? 0 : near / nearN);
+  const bound = chernoffAtLeast(hits, n, Math.max(chance, 1 / n));
+  const supports = observed >= 0.9 && chance <= 0.3 && bound < NOT_CHANCE;
+  return { verdict: supports ? 'supports' : 'insufficient', ran: true, observed, chance, pairs: n, targets: keys.length, bound };
+}
+
+/** Two fields that both claim the record agree in at most this share of the records holding both, or neither stands on its name. */
+export const SIBLINGS_DISAGREE = 0.5;
+
+/**
+ * Two fields claiming one record (pure, ENG-801): a record's two fields both named for the same kind of record (a panel's
+ * stop and stop_ref), each holding its keys. If both were that record they would agree; where they name different
+ * records in most of the records holding both, at most one of them is it, and neither can stand on its name alone.
+ * `pairs`: each record's two values (direct: this link's, via: the other's), as the target writes them.
+ */
+export function siblingTest(pairs: readonly AgreementPair[]): TestFinding {
+  const f = agreementTest(pairs);
+  return { ...f, verdict: f.ran && f.observed <= SIBLINGS_DISAGREE ? 'contradicts' : 'insufficient' };
+}
+
+/**
  * Whether a time test could have contradicted the link (pure, ENG-794): it ran, and chance missed the lives often enough
  * that a wrong link's records would have shown it. Only such a test lets Silo's AI's reading settle a link.
  */
-export const couldContradict = (f: TestFinding): boolean => f.ran && f.chance <= CHECKS_AT;
+export const couldContradict = (f: TestFinding): boolean => f.ran && f.chance <= CHECKS_AT && (f.open !== true || f.chance >= OPEN_CHECKS_FROM);
 
 // ------------------------------------------------------------------- dates as systems write them (ENG-797)
 
@@ -195,7 +265,9 @@ export function dateValue(v: unknown): number | null {
   let iso = s;
   if (/^\d{8}$/.test(s)) iso = `${s.slice(0, 4)}-${s.slice(4, 6)}-${s.slice(6, 8)}`;
   else if (!/^\d{4}-\d{2}-\d{2}/.test(s)) return null;
-  const t = Date.parse(/^\d{4}-\d{2}-\d{2}$/.test(iso) ? `${iso}T00:00:00Z` : iso);
+  // A time with no zone (a database's 2009-01-01 00:00:00) is read as UTC, as a date alone is, never in the server's own zone.
+  const zoneless = /^\d{4}-\d{2}-\d{2}[ T]\d{2}:\d{2}(:\d{2}(\.\d+)?)?$/.test(iso);
+  const t = Date.parse(/^\d{4}-\d{2}-\d{2}$/.test(iso) ? `${iso}T00:00:00Z` : zoneless ? `${iso.replace(' ', 'T')}Z` : iso);
   if (Number.isNaN(t) || t < EARLIEST) return null;
   // Date.parse rolls 2024-02-31 over to March: a date must read back as written.
   if (new Date(t).toISOString().slice(0, 10) !== iso.slice(0, 10)) return null;
@@ -223,6 +295,19 @@ export function datedFields(sample: readonly Record<string, unknown>[], fields: 
     const dated = values.filter((v) => dateValue(v) !== null || /^0{8}$/.test(String(v).trim())).length;
     return dated >= 0.9 * values.length;
   });
+}
+
+/**
+ * ENG-801: whether a date is a stamp rather than a life (pure): the day a load or migration wrote, shared by at least
+ * half the records holding one (every customer created on the day the system went live). Such a date says nothing about
+ * when a record began, so no test reads it.
+ */
+export function isStamp(values: readonly (number | null)[]): boolean {
+  const days = values.filter((v): v is number => v !== null).map((v) => Math.floor(v / DAY_MS));
+  if (days.length === 0) return false;
+  const counts = new Map<number, number>();
+  for (const d of days) counts.set(d, (counts.get(d) ?? 0) + 1);
+  return Math.max(...counts.values()) >= 0.5 * days.length && days.length >= MIN_TARGETS;
 }
 
 /** Its dates' order across the named records: whether `from` comes no later than `to` (a life), in nearly all that hold both. */

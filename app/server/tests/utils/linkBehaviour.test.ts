@@ -2,7 +2,7 @@
 
 import assert from 'node:assert/strict';
 import { describe, test } from 'node:test';
-import { agreementTest, chernoffAtLeast, couldContradict, datedFields, dateValue, DAY_MS, isLife, lifeEnd, lifeStart, timeTest, type DatedPair } from '../../src/utils/linkBehaviour.util.ts';
+import { agreementTest, chernoffAtLeast, couldContradict, datedFields, dateValue, DAY_MS, echoTest, isLife, isStamp, lifeEnd, lifeStart, siblingTest, timeTest, type DatedPair } from '../../src/utils/linkBehaviour.util.ts';
 
 /** mulberry32: the same draws every run. */
 function seeded(seed: number): () => number {
@@ -144,6 +144,13 @@ describe('ENG-797: dates as systems write them', () => {
     assert.equal(dateValue('12345678'), null, 'a code of eight digits reads as no date');
   });
 
+  test('a database\'s time with no zone (2009-01-01 00:00:00) is read as UTC, the day it says, in any zone the server runs in', () => {
+    assert.equal(dateValue('2009-01-01 00:30:00'), Date.UTC(2009, 0, 1, 0, 30));
+    assert.equal(dateValue('2005-05-24 22:53:30.000'), Date.UTC(2005, 4, 24, 22, 53, 30));
+    assert.equal(dateValue('2024-07-01T23:30'), Date.UTC(2024, 6, 1, 23, 30));
+    assert.equal(dateValue('2024-07-01T23:30:00+01:00'), Date.UTC(2024, 6, 1, 22, 30), 'a zone written is kept');
+  });
+
   test('a date in or after the year 9000 means no end; a life cannot start then', () => {
     assert.equal(lifeEnd('99991231'), null, 'SAP\'s open end');
     assert.equal(lifeEnd('9999-12-31'), null);
@@ -158,5 +165,83 @@ describe('ENG-797: dates as systems write them', () => {
     }));
     assert.deepEqual(datedFields(sample, ['erdat', 'datbi', 'created', 'kunnr', 'name', 'aedat', 'amount']), ['erdat', 'datbi', 'created', 'aedat']);
     assert.deepEqual(datedFields(sample.slice(0, 3), ['erdat']), [], 'too few values to say');
+  });
+});
+
+describe('ENG-801: the details a link\'s records copy from the records they name', () => {
+  const r = seeded(801);
+  const towns = Array.from({ length: 40 }, (_, i) => `town ${i + 1}`);
+  const customers = new Map(Array.from({ length: 300 }, (_, i) => [`A${pad(i + 1)}`, towns[Math.floor(r() * towns.length)]!]));
+  const keys = [...customers.keys()];
+  const pick = () => keys[Math.floor(r() * keys.length)]!;
+
+  test('invoices carrying their customer\'s town, now and then another: supported, far above chance', () => {
+    const rows = Array.from({ length: 800 }, () => { const key = pick(); return { key, value: r() < 0.96 ? customers.get(key)! : towns[Math.floor(r() * towns.length)]! }; });
+    const f = echoTest(rows, customers);
+    assert.equal(f.verdict, 'supports');
+    assert.ok(f.observed > 0.95 && f.chance < 0.1, `observed ${f.observed}, chance ${f.chance}`);
+  });
+
+  test('a town of their own, as chance would match it: nothing either way (a disagreement contradicts nothing)', () => {
+    const rows = Array.from({ length: 800 }, () => ({ key: pick(), value: towns[Math.floor(r() * towns.length)]! }));
+    const f = echoTest(rows, customers);
+    assert.equal(f.verdict, 'insufficient');
+    assert.ok(f.ran);
+  });
+
+  test('codes that only follow their numbering (an area in each code\'s number): their neighbours agree as well, so nothing', () => {
+    // Each record's area follows its number, so a code numbered like a customer shares its area with the customers near it.
+    const areaOf = (k: string) => `area ${Math.floor(Number(k.slice(1)) / 10)}`;
+    const named = new Map(keys.map((k) => [k, areaOf(k)]));
+    const rows = Array.from({ length: 800 }, () => { const key = pick(); const near = Math.min(300, Math.max(1, Number(key.slice(1)) + Math.floor(r() * 3) - 1)); return { key, value: areaOf(`A${pad(near)}`) }; });
+    const f = echoTest(rows, named);
+    assert.notEqual(f.verdict, 'supports', `observed ${f.observed}, chance ${f.chance}`);
+  });
+
+  test('a detail with few values (a currency, a yes or no) supports nothing, however well it agrees', () => {
+    const named = new Map(keys.map((k) => [k, r() < 0.9 ? 'gbp' : 'eur']));
+    const rows = Array.from({ length: 800 }, () => { const key = pick(); return { key, value: named.get(key)! }; });
+    assert.equal(echoTest(rows, named).verdict, 'insufficient');
+  });
+});
+
+describe('ENG-801: two fields of one record both named for the same kind of record', () => {
+  const r = seeded(802);
+  const stops = Array.from({ length: 900 }, (_, i) => `ST${pad(i + 1)}`);
+  const pick = () => stops[Math.floor(r() * stops.length)]!;
+
+  test('a panel\'s stop and another party\'s reference written like stops, naming different stops: they cannot both be the stop', () => {
+    const pairs = Array.from({ length: 600 }, () => ({ direct: pick(), via: pick() }));
+    const f = siblingTest(pairs);
+    assert.equal(f.verdict, 'contradicts');
+    assert.ok(f.observed < 0.05);
+  });
+
+  test('two fields that agree (a stop and its copy), or too few records to say: nothing', () => {
+    const same = Array.from({ length: 600 }, () => { const s = pick(); return { direct: s, via: r() < 0.97 ? s : pick() }; });
+    assert.equal(siblingTest(same).verdict, 'insufficient');
+    assert.equal(siblingTest(Array.from({ length: 10 }, () => ({ direct: pick(), via: pick() }))).verdict, 'insufficient');
+  });
+});
+
+describe('ENG-801: dates that say nothing of when a record began', () => {
+  test('a stamp: the day a load or migration wrote, shared by half the records or more; a spread of days is no stamp', () => {
+    const live = Date.UTC(2006, 1, 14);
+    assert.equal(isStamp(Array.from({ length: 600 }, (_, i) => live + (i % 50) * 1_000)), true, 'every customer created the day the system went live');
+    assert.equal(isStamp(Array.from({ length: 600 }, (_, i) => live + i * DAY_MS)), false);
+    assert.equal(isStamp([live, live, live]), false, 'too few to say');
+  });
+
+  test('where chance puts almost nothing within a life (every reference made before every record began), nothing is contradicted, and nothing could be', () => {
+    const r = seeded(803);
+    // Payments made in 2005 naming customers whose only date is 2006: a true link, a date that is no start.
+    const pairs: DatedPair[] = Array.from({ length: 2_000 }, () => {
+      const k = Math.floor(r() * 600);
+      return { at: Date.UTC(2005, 5, 1) + Math.floor(r() * 200) * DAY_MS, key: `C${pad(k)}`, from: Date.UTC(2006, 1, 14) + k * DAY_MS, to: null };
+    });
+    const f = timeTest(pairs, false);
+    assert.ok(f.chance < 0.05);
+    assert.equal(f.verdict, 'insufficient');
+    assert.equal(couldContradict(f), false);
   });
 });

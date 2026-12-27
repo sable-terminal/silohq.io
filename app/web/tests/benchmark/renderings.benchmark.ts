@@ -16,7 +16,7 @@ import type { BomLine, Company, InspectionResult } from './company.benchmark.ts'
 export type RenderingName = 'clean' | 'legacy';
 /** A system's key in its company (Harrowgate's erp, quality and production; another company's own). */
 export type SystemKey = string;
-type FieldType = 'string' | 'integer' | 'number' | 'boolean' | 'date';
+type FieldType = 'string' | 'integer' | 'number' | 'boolean' | 'date' | 'date-time';
 type Row = Record<string, string | number | boolean | null>;
 
 export interface Table {

@@ -18,6 +18,7 @@
 //     [--estate realistic] (ENG-790: Selworth Process Engineering, estateCompany.benchmark.ts, in place of the group)
 //     [--estate held-out] (ENG-793: Penhallow Water, heldOutEstate.benchmark.ts, scored once against the frozen rules)
 //     [--estate third] (ENG-794, ENG-795: Calderline Buses, thirdEstate.benchmark.ts, scored once)
+//     [--estate chinook|northwind|sakila] (ENG-801: a public sample database, publicDatabase.benchmark.ts, its foreign keys the answer)
 //     [--asks 5] (ENG-800: first only the few questions Silo asks first, Silo learning from them, scored before the rest)
 //     [--asks-after 50] (ENG-800: those questions answered once 50 systems are connected; the rest connected after)
 //
@@ -36,6 +37,7 @@ import { deploymentCompany, placeKey, type Deployment, type DeploymentSystem } f
 import { estateCompany } from './estateCompany.benchmark.ts';
 import { heldOutEstate } from './heldOutEstate.benchmark.ts';
 import { thirdEstate } from './thirdEstate.benchmark.ts';
+import { PUBLIC_DATABASES, publicDatabase } from './publicDatabase.benchmark.ts';
 import { ACCOUNTS, OUT, Silo, USED, type Account } from './run.benchmark.ts';
 
 type Json = any; // eslint-disable-line @typescript-eslint/no-explicit-any
@@ -268,7 +270,7 @@ export interface MapScore {
   links: number;
   /** Every join a person would draw, and where it stands. */
   /** byAi (ENG-788): of those proven, how many on Silo's AI's reading of a field named for a role; byBehaviour (ENG-790), on how its records behave. */
-  joins: { total: number; proven: number; byAi?: number; byBehaviour?: number; waitingForAPerson: number; candidates: number; rejected: number; missed: number; byNaming: Record<string, { total: number; proven: number; missed: number }> };
+  joins: { total: number; proven: number; byAi?: number; byBehaviour?: number; byCopies?: number; waitingForAPerson: number; candidates: number; rejected: number; missed: number; byNaming: Record<string, { total: number; proven: number; missed: number }> };
   /** The joins not found, each with the share of its field's distinct values that name no record. */
   missedList: { join: string; named: string; unmatched: string }[];
   wrong: { usedAsFact: number; waitingForAPerson: number; candidates: number; rejected: number; usedAsFactList: string[] };
@@ -325,7 +327,7 @@ export function score(d: Deployment, connected: Connected[], patterns: Json[]): 
       continue;
     }
     if (p.state !== 'rejected') { placed.add(j.from[0]); placed.add(j.to[0]); }
-    if (usedAsFact(p)) { joins.proven += 1; n.proven += 1; if (p.state !== 'confirmed' && p.meaning?.authority === 'ai') joins.byAi = (joins.byAi ?? 0) + 1; if (p.state !== 'confirmed' && p.meaning?.authority === 'behaviour') joins.byBehaviour = (joins.byBehaviour ?? 0) + 1; } else if (waiting(p)) joins.waitingForAPerson += 1; else if (candidate(p)) joins.candidates += 1; else joins.rejected += 1;
+    if (usedAsFact(p)) { joins.proven += 1; n.proven += 1; if (p.state !== 'confirmed' && p.meaning?.authority === 'ai') joins.byAi = (joins.byAi ?? 0) + 1; if (p.state !== 'confirmed' && p.meaning?.authority === 'behaviour') joins.byBehaviour = (joins.byBehaviour ?? 0) + 1; if (p.state !== 'confirmed' && p.meaning?.authority === 'behaviour' && / was the .+ of the .+ its .+ names$/.test(p.meaning?.reasons ?? '')) joins.byCopies = (joins.byCopies ?? 0) + 1; } else if (waiting(p)) joins.waitingForAPerson += 1; else if (candidate(p)) joins.candidates += 1; else joins.rejected += 1;
   }
   const wrong = found.filter(isWrong);
   const holdsTrue = new Set(d.joins.flatMap((j) => [j.from[0], j.to[0]]));
@@ -343,6 +345,43 @@ export function score(d: Deployment, connected: Connected[], patterns: Json[]): 
     notYetValidated: found.filter(candidate).map((p) => ({ link: `${place(p.holder)} → ${place(p.target)}`, truth: isTrue(p) ? 'true' as const : isSameKey(p) ? 'same key' as const : 'wrong' as const, state: stateOf(p) })),
     unplaced: [...holdsTrue].filter((s) => systemOf.size > 0 && [...systemOf.values()].includes(s) && !placed.has(s)).sort(),
   };
+}
+
+/**
+ * ENG-801: why each join a person would draw is not yet proven, and why each wrong link stands where it does, as Silo
+ * left them before anyone answered: the link's state, the authority its meaning rests on, its AI's reading, what its
+ * records showed and whether anything could check it. For finding the evidence Silo still lacks, never for scoring.
+ */
+export async function diagnose(silo: Silo, d: Deployment, connected: Connected[], patterns: Json[]): Promise<Json[]> {
+  const systemOf = new Map(connected.filter((c) => c.connectionId !== null).map((c) => [c.connectionId!, c.system]));
+  const place = (e: Json) => `${systemOf.get(e.connectionId) ?? '?'}.${String(e.object).toLowerCase()}.${String(e.field).toLowerCase()}`;
+  const truth = new Set(d.joins.flatMap((j) => [`${placeKey(j.from)}|${placeKey(j.to)}`, `${placeKey(j.to)}|${placeKey(j.from)}`]));
+  const trapOf = new Map(d.traps.map((t) => [`${placeKey(t.from)}|${placeKey(t.to)}`, t.trap]));
+  const { questions = [], read = [] } = await silo.must('questions about links', 'GET', '/v1/ontology/relationship-questions');
+  const named = new Map<string, Json>();
+  for (const q of [...(questions as Json[]), ...(read as Json[])]) {
+    for (const n of q.names as Json[]) for (const l of n.links as Json[]) named.set(l.patternId, { name: n.name, ai: n.ai, behaviour: n.behaviour, basis: n.basis, checked: n.checked, ask: n.ask });
+  }
+  const meant = (p: Json) => p.state === 'confirmed' || p.meaning === undefined || p.meaning.established !== false;
+  const usedAsFact = (p: Json) => (p.state === 'validated' || p.state === 'confirmed') && !p.stale && meant(p);
+  const out: Json[] = [];
+  for (const p of patterns.filter((x) => x.origin !== 'declared_key' && x.origin !== 'person_declared')) {
+    const key = `${place(p.holder)}|${place(p.target)}`;
+    const isTrue = truth.has(key) || truth.has(`${place(p.target)}|${place(p.holder)}`);
+    const sameKey = !isTrue && (() => { const a = d.familyOf.get(place(p.holder)); return a !== undefined && !a.startsWith('trap:') && a === d.familyOf.get(place(p.target)); })();
+    // Proven true joins are listed only where Silo settled them itself on its records or its AI's reading, with why.
+    if (sameKey || (isTrue && usedAsFact(p) && !['behaviour', 'ai', 'learned'].includes(p.meaning?.authority))) continue;
+    const n = named.get(p.id);
+    out.push({
+      link: `${place(p.holder)} → ${place(p.target)}`, truth: isTrue ? 'true' : 'wrong', trap: trapOf.get(key) ?? null,
+      state: p.state, stale: p.stale, used: usedAsFact(p), authority: p.meaning?.authority ?? null, says: p.meaning?.says ?? null,
+      tested: p.tested, matched: p.matched, confidence: p.confidence, origin: p.origin, transform: p.keyTransform === null ? null : p.keyTransform?.kind ?? 'yes',
+      asOf: p.asOf !== null, statement: p.statement,
+      ai: n?.ai === undefined ? null : `${n.ai.names ? 'names' : 'does not name'}${n.ai.sure ? ', sure' : ', unsure'}`,
+      behaviour: n?.behaviour ?? (p.meaning?.authority === 'behaviour' ? { verdict: 'supports', words: p.meaning.reasons ?? '' } : null), basis: n?.basis ?? null, checked: n?.checked ?? null,
+    });
+  }
+  return out.sort((a, b) => (a.truth !== b.truth ? (a.truth === 'true' ? -1 : 1) : a.used !== b.used ? (a.used ? 1 : -1) : a.link.localeCompare(b.link)));
 }
 
 /** Per connection, how many of its tables became types. */
@@ -471,6 +510,7 @@ export function markdown(run: Json): string {
     '',
     `${run.company === 'Calderline Buses' ? `**The third held-out estate (ENG-794, ENG-795): ${run.systems} systems, scored once; not the CH-107 run.**`
       : run.company === 'Penhallow Water' ? `**The held-out estate (ENG-793): ${run.systems} systems, scored once against the frozen rules; not the CH-107 run.**`
+      : String(run.company).includes('public sample database') ? `**A public sample database (ENG-801): ${run.systems} tables, each served as a system of its own, its own foreign keys the answer, which Silo never sees; nothing planted.**`
       : run.company !== 'Corvanne Group' ? `**The realistic estate (ENG-790): ${run.systems} systems with three years of history; not the CH-107 run.**` : run.systems === 100 ? `**Met CH-107: ${run.met ? 'yes' : 'no'}.**` : `**A smaller run of ${run.systems} systems: not the CH-107 run.**`} ${run.verified} of ${run.systems} connections verified; the map ${run.useful.useful ? 'is' : 'is not'} useful by the definitions below; ${clock(run.timing.totalSeconds)} from the first connection to a settled map${run.settled ? '' : ' (not settled: the five hours ended first)'}.`,
     '',
     ...(run.rules === undefined || run.rules === null ? [] : [`Run on commit ${run.rules.commit}; the server's code ${run.rules.asFrozen ? 'is as frozen' : 'has changed since the rules were frozen'} (${run.rules.tag ?? 'chaos-rules-frozen-2026-12-27'}).`, '']),
@@ -518,9 +558,15 @@ export function markdown(run: Json): string {
     ...(m.missedList.length === 0 ? [] : ['Not found:', '', '| Join | Named | Values naming no record |', '|---|---|---|', ...m.missedList.map((x) => `| ${x.join} | ${x.named} | ${x.unmatched} |`), '']),
     `Wrong links: ${m.wrong.usedAsFact} used as fact${m.wrong.usedAsFactList.length ? ` (${m.wrong.usedAsFactList.join('; ')})` : ''}, ${m.wrong.waitingForAPerson} waiting for a person's word, ${m.wrong.candidates} candidates, ${m.wrong.rejected} rejected. Links between two fields holding the same master's key: ${m.sameKey.usedAsFact} used as fact, ${m.sameKey.other} not.`,
     '',
-    '| Planted trap | Where it stands |', '|---|---|',
-    ...m.traps.map((t) => `| ${t.trap} | ${t.state} |`),
-    '',
+    ...(m.traps.length === 0 ? [] : ['| Planted trap | Where it stands |', '|---|---|', ...m.traps.map((t) => `| ${t.trap} | ${t.state} |`), '']),
+    // ENG-801: why each join not yet proven waits, and where each wrong link stands, as Silo left them before any answer.
+    ...(run.why === undefined || run.why.length === 0 ? [] : [
+      '## Why the rest wait, what Silo settled on its own records, and the wrong links (ENG-801)',
+      '',
+      '| Link | Truth | Where it stands | Named | Silo\'s AI read | Its records showed |', '|---|---|---|---|---|---|',
+      ...(run.why as Json[]).map((w) => `| ${w.link} | ${w.truth}${w.trap ? ` (${w.trap})` : ''} | ${w.used ? 'used as fact' : w.state === 'validated' ? 'waiting for a person' : w.state} | ${w.says === 'role' ? 'for a role' : w.says === 'target' ? 'for what it refers to' : w.says ?? ''} | ${w.ai ?? 'nothing'} | ${w.behaviour === null ? 'nothing to test' : `${w.behaviour.verdict}: ${String(w.behaviour.words).replace(/\|/g, '/').slice(0, 160)}`} |`),
+      '',
+    ]),
     `## Links not yet validated (${m.notYetValidated.length})`,
     '',
     ...(m.notYetValidated.length === 0 ? ['None.'] : ['| Link | Truth | State |', '|---|---|---|', ...m.notYetValidated.map((x) => `| ${x.link} | ${x.truth} | ${x.state} |`)]),
@@ -532,22 +578,22 @@ export function markdown(run: Json): string {
         '',
         `Of the ${a.joins.total} joins: ${a.joins.proven} used as fact, ${a.joins.waitingForAPerson} still waiting for a person's word, ${a.joins.candidates} candidates, ${a.joins.rejected} rejected, ${a.joins.missed} not found. Wrong links used as fact: ${a.wrong.usedAsFact}.`,
         '',
-        '| Planted trap | Where it stands |', '|---|---|',
-        ...a.traps.map((t) => `| ${t.trap} | ${t.state} |`),
-        '',
+        ...(a.traps.length === 0 ? [] : ['| Planted trap | Where it stands |', '|---|---|', ...a.traps.map((t) => `| ${t.trap} | ${t.state} |`), '']),
       ];
     })()),
     '## Autonomy',
     '',
     `- Discovered: ${m.joins.total - m.joins.missed} of ${m.joins.total} joins (${((100 * (m.joins.total - m.joins.missed)) / m.joins.total).toFixed(1)}%).`,
-    `- Proven by Silo on its own, with no person's word: ${m.joins.proven} of ${m.joins.total} (${((100 * m.joins.proven) / m.joins.total).toFixed(1)}%)${(m.joins.byBehaviour ?? 0) > 0 ? `, ${m.joins.byBehaviour} of them on how their records behave (ENG-790)` : ''}${(m.joins.byAi ?? 0) > 0 ? `, ${m.joins.byAi} on Silo's AI's reading of the field's name (ENG-788)` : ''}.`,
+    `- Proven by Silo on its own, with no person's word: ${m.joins.proven} of ${m.joins.total} (${((100 * m.joins.proven) / m.joins.total).toFixed(1)}%)${(m.joins.byBehaviour ?? 0) > 0 ? `, ${m.joins.byBehaviour} of them on how their records behave (ENG-790${(m.joins.byCopies ?? 0) > 0 ? `; ${m.joins.byCopies} on the details they copy, ENG-801` : ''})` : ''}${(m.joins.byAi ?? 0) > 0 ? `, ${m.joins.byAi} on Silo's AI's reading of the field's name (ENG-788)` : ''}.`,
     ...(run.stagedAsk === undefined ? [] : [`- The ${run.stagedAsk.asked} questions Silo asked first were answered after ${run.asksAfter} of ${run.systems} systems were connected (ENG-800: ${run.stagedAsk.yes} yes, ${run.stagedAsk.no} no, ${run.stagedAsk.some} some of them); the figures above include what Silo learned from them, applied to the systems connected after.`]),
     ...(run.afterAsks === undefined ? [] : [`- After only the ${run.askedFirst.asked} questions Silo asked first (ENG-800: ${run.askedFirst.yes} yes, ${run.askedFirst.no} no, ${run.askedFirst.some} some of them), Silo learning from each: ${run.afterAsks.joins.proven} of ${m.joins.total} used as fact (${((100 * run.afterAsks.joins.proven) / m.joins.total).toFixed(1)}%), ${run.afterAsks.wrong.usedAsFact} wrong links used as fact${run.afterAsks.wrong.usedAsFactList.length === 0 ? '' : ` (${run.afterAsks.wrong.usedAsFactList.join('; ')})`}.`]),
     ...(run.afterAnswers === undefined ? [] : [`- Used as fact after ${run.answered.names} answers in ${run.answered.questions} questions: ${run.afterAnswers.joins.proven} of ${m.joins.total} (${((100 * run.afterAnswers.joins.proven) / m.joins.total).toFixed(1)}%).`]),
     '',
     '## What this run is not',
     '',
-    `- The systems are synthetic REST services on the same machine as Silo, and Silo is the local test Silo, not a cell.`,
+    String(run.company).includes('public sample database')
+      ? '- The tables are a public sample database\'s, served as REST services on the same machine as Silo, and Silo is the local test Silo, not a cell. The database is well known, so a model may have read its schema: Silo\'s AI\'s readings on it are not independent.'
+      : `- The systems are synthetic REST services on the same machine as Silo, and Silo is the local test Silo, not a cell.`,
     '- The connectors were given; a real deployment has Silo write or choose them (D428), which uses a model.',
     '- A synthetic benchmark measures the engine on data built to test it, not production capability: real estates differ in size, naming and data quality.',
     '',
@@ -560,7 +606,9 @@ export function markdown(run: Json): string {
 async function main(): Promise<void> {
   // ENG-790: --estate realistic connects Selworth Process Engineering's 21 systems, with their history, in place of the group.
   // ENG-793: --estate held-out connects Penhallow Water (heldOutEstate.benchmark.ts), scored once against the frozen rules.
+  // ENG-801: --estate chinook | northwind | sakila: a public sample database (publicDatabase.benchmark.ts), its own keys the answer.
   const d = arg('estate') === 'realistic' ? estateCompany() : arg('estate') === 'held-out' ? heldOutEstate() : arg('estate') === 'third' ? thirdEstate()
+    : PUBLIC_DATABASES[arg('estate') ?? ''] !== undefined ? publicDatabase(arg('estate')!)
     : deploymentCompany(Number(arg('systems') ?? 100), Number(arg('scale') ?? 1));
   const accounts: Account[] = JSON.parse(readFileSync(ACCOUNTS, 'utf8'));
   const used = new Set<string>(existsSync(USED) ? JSON.parse(readFileSync(USED, 'utf8')) : []);
@@ -601,6 +649,7 @@ async function main(): Promise<void> {
     const totalSeconds = connectingSeconds + settled.mappingSeconds;
     await typesOf(silo, connected);
     const map = score(d, connected, settled.patterns);
+    const why = await diagnose(silo, d, connected, settled.patterns);
     // ENG-800 (--asks k): first only the few questions Silo asks first, Silo learning from them; the map scored after.
     const asks = arg('asks') === undefined || asksAfter !== undefined ? undefined : Number(arg('asks'));
     const askedFirst = asks === undefined ? undefined : await answerAskedFirst(silo, d, connected, asks);
@@ -626,10 +675,10 @@ async function main(): Promise<void> {
         connectSeconds: connected.reduce((n, c) => n + c.connectSeconds, 0), readSeconds: connected.reduce((n, c) => n + c.readSeconds, 0),
         connectingSeconds, mappingSeconds: settled.mappingSeconds, totalSeconds,
       },
-      connected, map, answered, afterAnswers, askedFirst, afterAsks, ...(stagedAsk === undefined ? {} : { stagedAsk, asksAfter }),
+      connected, map, why, answered, afterAnswers, askedFirst, afterAsks, ...(stagedAsk === undefined ? {} : { stagedAsk, asksAfter }),
     };
     mkdirSync(OUT, { recursive: true });
-    const stem = path.join(OUT, `${at.slice(0, 16).replace(/[:T]/g, '-')}-deployment-${d.systems.length}`);
+    const stem = path.join(OUT, `${at.slice(0, 16).replace(/[:T]/g, '-')}-deployment-${d.systems.length}${arg('estate') === undefined ? '' : `-${arg('estate')}`}`);
     writeFileSync(`${stem}.json`, JSON.stringify(run, null, 1));
     writeFileSync(`${stem}.md`, markdown(run));
     console.log(`\nVerified ${verified} of ${d.systems.length}; map useful: ${usefulMap.useful}; ${clock(totalSeconds)}; ${map.joins.proven} of ${map.joins.total} proven on its own${afterAnswers === undefined ? '' : `, ${afterAnswers.joins.proven} after ${answered!.names} answers in ${answered!.questions} questions`}. Report: ${stem}.md`);

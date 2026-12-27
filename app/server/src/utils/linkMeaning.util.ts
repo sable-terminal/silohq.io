@@ -23,22 +23,49 @@ export const singular = (s: string): string => snake(s).replace(/ies$/, 'y').rep
 /** A kind of record named in words, one of them: "batches" is a batch (words only; affinity keeps D408's singular). */
 export const noun = (s: string): string => snake(s).replace(/ies$/, 'y').replace(/(ch|sh|x|ss)es$/, '$1').replace(/(?<!s)s$/, '').replace(/_/g, ' ');
 
-/** Whether a field's name says it refers to the other object's key (pure; D408). */
+/**
+ * ENG-801: words that, following a record's name, make the field one of its measures or details rather than the record
+ * itself: a rental_duration is a number of days, an order_date a date, a customer_name a name. Plain English, for any
+ * system. A key's own words (code, no, id, number, ref, key) are not among them: a customer_number names the customer.
+ */
+const DETAIL_WORDS: ReadonlySet<string> = new Set([
+  'duration', 'count', 'total', 'sum', 'amount', 'amt', 'qty', 'quantity', 'date', 'dt', 'time', 'timestamp', 'name', 'desc', 'description',
+  'title', 'status', 'type', 'rate', 'length', 'value', 'price', 'cost', 'rating', 'score', 'level', 'size', 'weight', 'days', 'hours',
+  'minutes', 'years', 'age', 'flag', 'percent', 'pct', 'balance', 'limit', 'text', 'note', 'notes', 'comment', 'comments', 'address', 'email',
+  'phone', 'url', 'year', 'month', 'period', 'version', 'seq', 'sequence', 'index', 'rank', 'width', 'height', 'depth', 'volume', 'average', 'avg',
+]);
+/** Whether the words from `at` on are a record's name and nothing describing it: no detail word follows (pure, ENG-801). */
+const namesRecord = (words: readonly string[], at: number, length: number): boolean => !DETAIL_WORDS.has(words[at + length] ?? '');
+/** Where a run of words appears in another, as a whole word or words, naming the record (pure). */
+function namedAt(field: string, name: string): boolean {
+  const words = snake(field).split('_');
+  const run = name.split('_');
+  for (let i = 0; i + run.length <= words.length; i += 1) {
+    if (run.every((w, j) => words[i + j] === w) && namesRecord(words, i, run.length)) return true;
+  }
+  return false;
+}
+
+/**
+ * Whether a field's name says it refers to the other object's key (pure; D408). ENG-801: the other object named in it
+ * counts only where no detail word follows it (rental_duration is a number of days, not a rental).
+ */
 export function affinity(field: string, targetObject: string, targetField: string): boolean {
   const f = snake(field);
   const t = snake(targetField);
   const object = singular(targetObject);
-  return f === t || (stem(f) !== '' && stem(f) === stem(t)) || (object.length >= 3 && (stem(f) === object || f.split('_').includes(object)));
+  return f === t || (stem(f) !== '' && stem(f) === stem(t)) || (object.length >= 3 && (stem(f) === object || (!object.includes('_') && namedAt(f, object))));
 }
 
 /**
  * Whether a field's name holds the key's own name as a word (pure): "installed_part" holds a part_number, "charged_cost_centre"
  * a cost_centre_code. Wider than D408's affinity, which decides discovery's confidence and is left as it is: here the
- * name only says what the field means, never whether the values join.
+ * name only says what the field means, never whether the values join. ENG-801: not where a detail word follows it
+ * (rental_duration, customer_name).
  */
 export function namesKey(field: string, targetField: string): boolean {
   const key = stem(targetField);
-  return key.length >= 3 && `_${snake(field)}_`.includes(`_${key}_`);
+  return key.length >= 3 && namedAt(field, key);
 }
 
 /**

@@ -1286,6 +1286,75 @@ chaos everything that makes silo understand an estate should be apart of chaos n
   Neither added a wrong link. Five questions cannot both catch every look-alike nothing could check and teach the
   estate: the links nothing could check stay listed first under "Settled by Silo", which is where they are caught.
 
+### As accurate as a person building the pipeline (stage 21, ENG-801)
+
+Tommy, 27 December 2026: "basically human FDEs cant build pipelines we dont have the recources as a company it has to
+be automated but just as accurate". No person builds or checks pipelines at any stage, pilots included; the customer's
+own people answer at most the few questions Silo asks (stage 20).
+
+- **Diagnosed first.** The deployment benchmark now records, for every true link not yet proven and every wrong link,
+  what Silo knew of it (`why`: its state, authority, AI's reading, what its records showed, whether anything could check
+  it). On the four synthetic sets every true link still waiting is named for a role (`location`, `premise`, `vendor`,
+  `approved_by`) and points into a register that keeps no dates and no detail its referrers copy, so nothing in the
+  records can check it. Silo's AI reads most of them as references, but letting its sure readings settle them would
+  add 59 true links and 3 wrong ones (`plant_tag`, `part_no`, `payee`): they stay for a person, as ENG-794 decided.
+- **The checks a person makes from the data, built** (general, for any system):
+  - *Copied details* (`linkBehaviour.echoTest`). Records carrying a detail of the record their value names (an invoice's
+    billing city, a work order's site) agree nine times in ten where chance and neighbouring keys agree at most three in
+    ten, over at least ten records named and ten different values. It supports the link as its records' behaviour. Only
+    for a link into the named records' key (identifier, declared unique, or codes): a field matching a detail that
+    happens to be unique (an address) may be that detail copied, and its other copies would agree with it.
+  - *Two fields claiming one record* (`siblingTest`). Two fields of a record both named for the same kind of record,
+    not for roles, linked to the same key, naming different records in most records: they cannot both be it, so neither
+    stands on its name and a person says which.
+  - *Dates that say nothing* (`isStamp`, `OPEN_CHECKS_FROM`). A date at least half the named records share (a load's
+    or migration's day) is never read as a life. A start-only test where chance puts under 5% of records in any life
+    contradicts nothing.
+  - *Detail words* (`linkMeaning.affinity`, `namesKey`). A record's name followed by a detail word (`rental_duration`,
+    `customer_name`, `order_date`) does not say the field names that record.
+  - *Reading dates* (engine `coerce`, `dateValue`). A date written with its midnight (`2009-01-01 00:00:00`) and a
+    date-time holding a day alone are read as written, where they had failed whole tables' connection tests. A database
+    time with no zone is read as UTC.
+- **Public sample databases as estates** (`publicDatabase.benchmark.ts`): Chinook (MIT), Northwind (MIT) and Sakila
+  (BSD), fetched once into `tests/tryData.local/public-databases/`. Each table is served as a system of its own that
+  declares nothing but each record's key; the databases' own foreign keys are the answer, which Silo never sees, and
+  nothing is planted. Real-shaped data Silo was never tuned on. Not independent of the model: the databases are well
+  known, so Silo's AI may have read their schemas. They found the failure modes the last four checks fix: date
+  rejections failing tables, Sakila's load stamps contradicting four true links, `rental_duration` used as a link to
+  rentals, and a copied unique address vouched for by copied details.
+- **Measured on 27 December 2026.** On the public databases, at first contact (the copied-details and two-field checks
+  already in) and after the fixes they prompted:
+
+  | | First contact | After: proven with no person | Wrong used as fact |
+  |---|---|---|---|
+  | Chinook, 11 joins | 7 (2 tables failed their connection tests on dates) | 9 | 0 (1 at the second run: the copied address, fixed) |
+  | Northwind, 11 joins | 6 (1 table failed) | 9 | 0 |
+  | Sakila, 15 tables, 22 joins | 0 (every table failed); 17 with 1 wrong once dates were served as date-times | 21 | 0 |
+
+  Their joins not proven: four whole-number fields named for a role (`SupportRepId`, `ReportsTo` twice, `ShipVia`),
+  which discovery never proposes (ENG-802, proposed), and one field empty in every record.
+
+  On the synthetic sets, before ENG-801 and after (not independent: each had been seen):
+
+  | | Before: proven with no person | After | Wrong used as fact, before and after |
+  |---|---|---|---|
+  | The realistic estate, 42 joins | 39 | 39 | 0, 0 |
+  | The held-out estate, 35 | 26 | 28 (two on copied details: a work order's site, a supplier invoice's supplier) | 0, 0 |
+  | The third estate, 29 | 23 | 22 | 2, 1 (`budget_code`) |
+  | The stage 11 group, 185 | 115 | 115 | 0, 0 |
+
+  In the third estate the advertiser's `stop_ref` is no longer used: it and the panel's `stop` name different stops in
+  every record, so both wait (the true `stop` is the cost). `budget_code`, a contractor's own codes under our name, into
+  a register keeping nothing else, is the one wrong link left: nothing in any record could tell it, and it is listed
+  first under "Settled by Silo" for the customer to check. The group's masters keep a code and a name and nothing else,
+  so nothing there could change. Every link Silo settled on its records' behaviour in these runs is a true one.
+- **Against a person.** A person building the pipeline from the same data, joining fields whose names and values fit,
+  would use the third estate's six named look-alikes (`stop_ref`, `driver_id`, `payee`, `route_no`, `contract_no`,
+  `budget_code`) and the held-out and realistic estates' sure-sounding ones (`plant_tag`, `part_no`, `pallet_tag`,
+  `supplier_inv`, `cust_po`). Silo uses one of these eleven. What a person has besides is the customer to ask, and Silo
+  asks the customer too: on every synthetic set, its questions (8 to 10, each a list of names to tick) bring every true
+  join into use with no wrong link.
+
 ### Where it lives
 
 The map, the engine and discovery are the ontology service's (`services/ontology/relationshipMap.service.ts`,
@@ -1318,6 +1387,7 @@ Each stage is an ENG item under ENG-636, built and tested in order.
 | 18. Names read by Silo's AI (ENG-788) | Validate deterministically | A sure reading of a validated link's name settles its meaning as the AI's; the rest wait with the reading shown; Right or Wrong in one press (Tommy, 27 Dec) | CH-108 targets |
 | 19. How records behave (ENG-790) | Validate deterministically | A realistic estate with history; time and agreement as evidence of meaning, from counts; a contradiction keeps the AI's reading from settling a link | CH-108 targets |
 | 20. Learning from a few questions (ENG-800) | Learn continuously | The five questions whose answers teach most, asked at setup; lessons about names and systems applied to the rest as readings, listed and forgettable | CH-108 targets |
+| 21. As accurate as a person building the pipeline (ENG-801) | Validate deterministically | Copied details, two fields claiming one record, date stamps, detail words and dates as databases write them; public sample databases as estates, their own keys the answer | CH-108 targets; no FDE (Tommy, 27 Dec) |
 
 ## What stays open
 

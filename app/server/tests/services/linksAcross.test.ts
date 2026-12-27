@@ -16,6 +16,7 @@ import { deriveAndApply } from '../../src/contracts/ontology/proposal.contract.t
 import type { ServiceClient } from '../../src/infra/serviceClient.infra.ts';
 import { createConnectRuntimeService } from '../../src/routes/connect-runtime/index.route.ts';
 import { service as ontologyService } from '../../src/routes/ontology/index.route.ts';
+import { namesKey } from '../../src/utils/linkMeaning.util.ts';
 import { affinity, judgeAcross, judgeRows, keysOf, ownCodes, AFFINITY_CONFIDENCE, SMALL_SET_CONFIDENCE } from '../../src/services/ontology/linksAcross.service.ts';
 import { uuidv7 } from '../db/harness.helper.ts';
 import { createConnectCell, doc, type ConnectCell, type Signed } from './connect.helper.ts';
@@ -28,6 +29,18 @@ describe('the rules (pure)', () => {
     assert.ok(affinity('lot', 'deliveries', 'lot_number'));
     assert.ok(!affinity('quantity', 'bom_lines', 'bom_line_id'));
     assert.ok(!affinity('inspector', 'suppliers', 'supplier_code'));
+  });
+
+  test('ENG-801: the other object named in a field counts only where no detail of it follows (a duration, a name, a date)', () => {
+    assert.ok(affinity('billing_customer', 'customers', 'customer_no'));
+    assert.ok(affinity('part_fitted', 'parts', 'part_code'));
+    assert.ok(affinity('manager_staff_id', 'staff', 'staff_id'));
+    assert.ok(!affinity('rental_duration', 'rental', 'rental_id'));
+    assert.ok(!affinity('customer_name', 'customers', 'id'));
+    assert.ok(!affinity('order_date', 'orders', 'order_key'));
+    assert.ok(namesKey('installed_part', 'part_number'));
+    assert.ok(!namesKey('rental_duration', 'rental_id'));
+    assert.ok(!namesKey('part_description', 'part_code'));
   });
 
   test('many values: nearly all keys, credibly; a few strays allowed, a coincidence not', () => {
