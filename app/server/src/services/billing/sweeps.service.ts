@@ -14,7 +14,7 @@
 // - Seat counts: a live subscription counted above its billable seats is lowered at the
 //   provider, with no refund (seats.service; spec 72.2).
 // - Plans: a move to a cheaper plan is made at the provider just before renewal (D-47).
-// - Pilots (decision 2026-11-27): one past its eight weeks ends, read-only; one past its
+// - Pilots (decision 2026-11-27; ENG-772): one past its months or weeks ends, read-only; one past its
 //   conversion window lapses; a conversion credit a year old has its unused part taken back
 //   (pilots.service).
 

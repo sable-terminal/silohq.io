@@ -30,9 +30,10 @@ export function planEntitlement(plan: PlanId): Allowances {
 }
 
 /**
- * The fixed paid pilot (decision 2026-11-27): eight weeks, five seats, a fixed fee plus VAT by
- * card or invoice; then thirty days to convert, read-only. Converting in time credits the whole
- * fee against the first year of the plan converted to. One per organisation.
+ * The paid pilot (decision 2026-11-27; ENG-772): self-serve, two months at a price per user per
+ * month for the users chosen, or a contract pilot arranged with Silo, a fixed fee for eight weeks
+ * and five users; plus VAT, by card or invoice; then thirty days to convert, read-only. Converting
+ * in time credits the whole fee against the first year of the plan converted to. One per organisation.
  */
 export const PILOT = PILOT_TERMS;
 

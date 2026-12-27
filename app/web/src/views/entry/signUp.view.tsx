@@ -25,7 +25,7 @@ import { hrefWith } from '../../utils/href.util.ts';
 import { slugOf } from '../../utils/slug.util.ts';
 import { CardActions, EntryFrame, rememberOrganisation, takeToken } from './frame.view.tsx';
 import { PlanTable } from './planTable.view.tsx';
-import { allowanceNote, money, PILOT_OFFER, PLAN_IDS, pounds, priceOf, SELF_SERVE, type PlanChoice, type PlanId } from './plans.view.ts';
+import { allowanceNote, money, PILOT_OFFER, pilotFeeMinor, PLAN_IDS, pounds, priceOf, SELF_SERVE, type PlanChoice, type PlanId } from './plans.view.ts';
 import { PriceBreakdown } from './price.view.tsx';
 import { useAttempt } from './signIn.view.tsx';
 import styles from './frame.view.module.css';
@@ -109,8 +109,10 @@ function NextSteps({ title, steps }: { title: string; steps: readonly ReactNode[
   );
 }
 
-/** The pilot's fee: in mono where it stands as a value, in the text's own face inside a sentence. */
-const fee = (inSentence = false) => inSentence ? `${pounds(PILOT_OFFER.feeMinor)} + VAT` : <><span className={own.figure}>{pounds(PILOT_OFFER.feeMinor)}</span> + VAT</>;
+/** An amount plus VAT: in mono where it stands as a value, in the text's own face inside a sentence. */
+const plusVat = (minor: number) => <><span className={own.figure}>{pounds(minor)}</span> + VAT</>;
+const plusVatText = (minor: number) => `${pounds(minor)} + VAT`;
+const users = (n: number) => `${n.toLocaleString('en-GB')} ${n === 1 ? 'user' : 'users'}`;
 
 export function SignUp() {
   const { api } = useData();
@@ -146,7 +148,7 @@ export function SignUp() {
     EMAIL.test(email.trim()),
     first.trim() !== '' && last.trim() !== '',
     name.trim() !== '' && SHORT_NAME.test(shortName),
-    subscription ? seatsValid : plan === 'enterprise' ? enquirySeatsValid : true,
+    subscription || plan === 'pilot' ? seatsValid : plan === 'enterprise' ? enquirySeatsValid : true,
   ];
   const ready = valid.every(Boolean);
 
@@ -184,7 +186,10 @@ export function SignUp() {
       };
       const started = await api.call('startSignup', {
         body: plan === 'pilot'
-          ? { ...common, plan, pilotPayment: payment, ...(payment === 'invoice' && purchaseOrder.trim() !== '' ? { purchaseOrder: purchaseOrder.trim() } : {}) }
+          ? {
+            ...common, plan, seats: seatCount, pilotPayment: payment,
+            ...(payment === 'invoice' && purchaseOrder.trim() !== '' ? { purchaseOrder: purchaseOrder.trim() } : {}),
+          }
           : { ...common, plan: chosenPlan!, seats: seatCount },
       });
       setSent({ email: email.trim(), expiresAt: started.expiresAt });
@@ -196,8 +201,8 @@ export function SignUp() {
     'Open the link and choose your password.',
     plan === 'pilot'
       ? payment === 'invoice'
-        ? `Your pilot starts at once and runs ${PILOT_OFFER.weeks} weeks. Its invoice is emailed to you with ${PILOT_OFFER.invoiceDays} days to pay.`
-        : `Pay ${fee(true)} by card at checkout. The pilot starts when it is paid and runs ${PILOT_OFFER.weeks} weeks.`
+        ? `Your pilot starts at once and runs ${PILOT_OFFER.months} months. Its invoice${seatsValid ? `, ${plusVatText(pilotFeeMinor(seatCount))},` : ''} is emailed to you with ${PILOT_OFFER.invoiceDays} days to pay.`
+        : `Pay ${seatsValid ? plusVatText(pilotFeeMinor(seatCount)) : 'the pilot'} by card at checkout. It starts when it is paid and runs ${PILOT_OFFER.months} months.`
       : chosenPlan !== undefined && seatsValid
         ? `Pay ${money(priceOf(chosenPlan, seatCount).totalMinor)} + VAT for the year by card at checkout.`
         : 'Pay by card at checkout.',
@@ -221,7 +226,8 @@ export function SignUp() {
         <section className={own.callout} aria-labelledby="pilot-offer">
           <div className={own.calloutText}>
             <h2 id="pilot-offer" className={own.calloutTitle}>Start sooner with a pilot</h2>
-            <p>{PILOT_OFFER.seats} people, {PILOT_OFFER.weeks} weeks, Enterprise features, for {fee(true)}, credited against your first year if you go on to a plan.</p>
+            <p>{PILOT_OFFER.months} months with Enterprise features at {pounds(PILOT_OFFER.pricePerUserMonthMinor)} per user a month + VAT, paid up front and
+              credited against your first year if you go on to a plan.</p>
           </div>
           <Button onClick={() => {
             setEnquired(undefined);
@@ -328,15 +334,13 @@ export function SignUp() {
           }} />
           <p className={own.note}>{allowanceNote()}</p>
         </div>
-        {subscription ? (
-          <>
-            <div className={styles.row}>
-              <TextField label="Users" hint={`People who will use Silo, 1 to ${SELF_SERVE.seatsMax}`} type="number" min={1} max={SELF_SERVE.seatsMax} aria-required value={seats}
-                onChange={(e) => setSeats(e.target.value)} error={seats !== '' && !seatsValid ? `A whole number from 1 to ${SELF_SERVE.seatsMax}` : undefined} />
-            </div>
-            {chosenPlan !== undefined && seatsValid ? <PriceBreakdown plan={chosenPlan} seats={seatCount} /> : null}
-          </>
+        {subscription || plan === 'pilot' ? (
+          <div className={styles.row}>
+            <TextField label="Users" hint={`People who will use Silo, 1 to ${SELF_SERVE.seatsMax}`} type="number" min={1} max={SELF_SERVE.seatsMax} aria-required value={seats}
+              onChange={(e) => setSeats(e.target.value)} error={seats !== '' && !seatsValid ? `A whole number from 1 to ${SELF_SERVE.seatsMax}` : undefined} />
+          </div>
         ) : null}
+        {chosenPlan !== undefined && seatsValid ? <PriceBreakdown plan={chosenPlan} seats={seatCount} /> : null}
         {plan === 'pilot' ? (
           <>
             <div className={styles.row}>
@@ -352,10 +356,12 @@ export function SignUp() {
             <div className={[own.summary, own.quiet].join(' ')}>
               <Group title="Pilot terms">
                 <Facts rows={[
-                  { label: 'Fee', value: <>{fee()}, fixed</> },
-                  { label: 'Length', value: `${PILOT_OFFER.weeks} weeks from ${payment === 'card' ? 'payment' : 'when your account is set up'}` },
-                  { label: 'Seats', value: <span className={own.figure}>{PILOT_OFFER.seats}</span> },
-                  { label: 'Credit', value: <><span className={own.figure}>{pounds(PILOT_OFFER.creditMinor)}</span> off your first year if you choose a plan within {PILOT_OFFER.conversionWindowDays} days of the end</> },
+                  { label: 'Price', value: <><span className={own.figure}>{pounds(PILOT_OFFER.pricePerUserMonthMinor)}</span> per user a month + VAT</> },
+                  { label: 'Length', value: `${PILOT_OFFER.months} months from ${payment === 'card' ? 'payment' : 'when your account is set up'}` },
+                  ...seatsValid ? [
+                    { label: 'Fee', value: <>{plusVat(pilotFeeMinor(seatCount))} for {users(seatCount)}, paid up front</> },
+                    { label: 'Credit', value: <><span className={own.figure}>{pounds(pilotFeeMinor(seatCount))}</span> off your first year if you choose a plan within {PILOT_OFFER.conversionWindowDays} days of the end</> },
+                  ] : [],
                   { label: 'After it ends', value: `Read-only for ${PILOT_OFFER.conversionWindowDays} days unless you choose a plan, then closed` },
                 ]} />
               </Group>

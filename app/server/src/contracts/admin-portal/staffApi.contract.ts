@@ -368,12 +368,13 @@ export const createOrganisationContract = staffRoute({
   params: organisation, body: bc.createContract.body, response: bc.createContract.response, status: 201, maxBodyBytes: 8_192,
 });
 /**
- * A fixed paid pilot for the organisation (decision 2026-11-27), as sales arrange one for an
- * Enterprise enquiry: always invoiced, with the purchase order when there is one; it starts at once.
+ * A contract pilot for the organisation (ENG-772: £7,500 plus VAT, eight weeks, five users), as
+ * sales arrange one for an Enterprise enquiry: always invoiced, with the purchase order when there
+ * is one; it starts at once.
  */
 export const startOrganisationPilot = staffRoute({
   name: 'startOrganisationPilot', method: 'POST', path: '/organisations/:organisationId/pilot', access: QUOTING,
-  params: organisation, body: startPilot.body.omit({ payment: true }),
+  params: organisation, body: startPilot.body.omit({ payment: true, seats: true }),
   response: startPilot.response, status: 201,
 });
 export const listOrganisationContracts = staffRoute({

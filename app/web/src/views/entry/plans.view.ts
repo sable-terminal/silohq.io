@@ -1,6 +1,6 @@
 // What creating an organisation offers (Tommy, 25 December 2026; ENG-744): three plans, Starter, Professional and
-// Business, each priced per user a month and paid yearly, plus VAT, with fixed allowances and top-ups; the fixed paid pilot
-// (decision 2026-11-27); and Enterprise. The figures are the server's own (app/server/src/contracts/billing/pricing.contract.ts,
+// Business, each priced per user a month and paid yearly, plus VAT, with fixed allowances and top-ups; the paid pilot
+// (decision 2026-11-27; ENG-772: two months at £200 per user a month, or a contract pilot arranged with Silo at £7,500); and Enterprise. The figures are the server's own (app/server/src/contracts/billing/pricing.contract.ts,
 // PILOT_ENTITLEMENT in its plans service, PILOT_TERMS in its pilot contract), copied here because the client cannot import
 // the server; tests/plans.test.ts fails if they part. So the price shown is the price the checkout charges.
 
@@ -64,13 +64,22 @@ export function dailyTokenLimit(tokensPerSeat: number): number {
   return Math.max(20, Math.round(tokensPerSeat / 25));
 }
 
-/** The fixed paid pilot's terms, the same for everyone. */
+/**
+ * The pilot a person starts at sign-up (ENG-772): two calendar months for the users they choose, at a price per user a month,
+ * all of it credited against the first year of a plan chosen in time.
+ */
 export const PILOT_OFFER = {
-  weeks: 8, seats: 5, conversionWindowDays: 30, feeMinor: 750_000, creditMinor: 750_000, currency: 'GBP', invoiceDays: 30,
+  months: 2, pricePerUserMonthMinor: 20_000, conversionWindowDays: 30, currency: 'GBP', invoiceDays: 30,
   /** What it gives while it runs: Enterprise's features with the recommended plan's allowances (Professional). */
   tokensPerSeat: 2500, dailyTokens: 100, simulationsPerSeat: 15, connections: null as number | null,
   capabilities: ['sso', 'scim', 'custom_roles', 'ai_connector_builder', 'nocode_connector_builder'] as readonly string[],
 };
+
+/** A pilot arranged with Silo (ENG-772: "all contract pilots are at 7.5k"): a fixed fee for eight weeks and five users, invoiced. */
+export const CONTRACT_PILOT = { weeks: 8, seats: 5, feeMinor: 750_000 } as const;
+
+/** A pilot's fee for its users, before VAT; its credit is the same. */
+export const pilotFeeMinor = (seats: number): number => seats * PILOT_OFFER.pricePerUserMonthMinor * PILOT_OFFER.months;
 
 /** Whole pounds, for a fixed fee. */
 export const pounds = (minor: number): string =>
@@ -107,8 +116,8 @@ const planRow = (plan: PlanTerms): PlanRow => ({
 export const PLAN_ROWS: readonly PlanRow[] = [
   ...PLAN_IDS.map((id) => planRow(PLANS[id])),
   {
-    value: 'pilot', name: 'Pilot', tag: `${pounds(PILOT_OFFER.feeMinor)} + VAT`, recommended: false,
-    about: `${PILOT_OFFER.weeks} weeks, ${PILOT_OFFER.seats} seats, Enterprise features`,
+    value: 'pilot', name: 'Pilot', tag: `${pounds(PILOT_OFFER.pricePerUserMonthMinor)} per user a month`, recommended: false,
+    about: `${PILOT_OFFER.months} months with Enterprise features, paid up front`,
     connections: PILOT_OFFER.connections, tokensPerSeat: PILOT_OFFER.tokensPerSeat, simulationsPerSeat: PILOT_OFFER.simulationsPerSeat,
   },
   {

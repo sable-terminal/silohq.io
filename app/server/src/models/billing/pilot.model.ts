@@ -3,7 +3,11 @@
 
 import type { TableSpec } from '../table.model.ts';
 
-/** A fixed paid pilot and its conversion credit (decision 2026-11-27). One per organisation. */
+/**
+ * A paid pilot and its conversion credit (decision 2026-11-27; ENG-772): self-serve (started_by
+ * signup, by the organisation at sign-up or from the billing page) or contract (started_by staff,
+ * arranged with Silo). One per organisation.
+ */
 export interface Pilot {
   id: string;
   organisationId: string;
@@ -11,7 +15,8 @@ export interface Pilot {
   payment: 'card' | 'invoice';
   purchaseOrder: string | null;
   seats: number;
-  weeks: number;
+  weeks: number | null;
+  months: number | null;
   conversionWindowDays: number;
   feeMinor: string;
   creditMinor: string;
@@ -45,7 +50,8 @@ export interface NewPilot {
   payment: 'card' | 'invoice';
   purchaseOrder?: string | null;
   seats: number;
-  weeks: number;
+  weeks?: number | null;
+  months?: number | null;
   conversionWindowDays: number;
   feeMinor: string;
   creditMinor: string;
@@ -76,6 +82,11 @@ export type PilotChanges = Partial<Pick<Pilot,
   'status'
   | 'payment'
   | 'purchaseOrder'
+  | 'seats'
+  | 'weeks'
+  | 'months'
+  | 'feeMinor'
+  | 'creditMinor'
   | 'stripeCustomerId'
   | 'stripeCheckoutId'
   | 'startsAt'
@@ -105,6 +116,7 @@ export const pilotTable: TableSpec<Pilot> = {
     purchaseOrder: '"purchase_order"',
     seats: '"seats"',
     weeks: '"weeks"',
+    months: '"months"',
     conversionWindowDays: '"conversion_window_days"',
     feeMinor: '"fee_minor"',
     creditMinor: '"credit_minor"',
@@ -138,6 +150,7 @@ export const pilotTable: TableSpec<Pilot> = {
     '"purchase_order" as "purchaseOrder"',
     '"seats"',
     '"weeks"',
+    '"months"',
     '"conversion_window_days" as "conversionWindowDays"',
     '"fee_minor" as "feeMinor"',
     '"credit_minor" as "creditMinor"',

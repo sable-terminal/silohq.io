@@ -20,7 +20,7 @@ import { auditEventMessage } from '../../contracts/audit/auditEvent.contract.ts'
 import { outboxRepo } from '../../repos/platform/index.repo.ts';
 import { domainOf } from './domains.service.ts';
 import { startCheckout } from '../../contracts/billing/subscription.contract.ts';
-import { PILOT_TERMS, startPilot } from '../../contracts/billing/pilot.contract.ts';
+import { startPilot } from '../../contracts/billing/pilot.contract.ts';
 import type { PlanId } from '../../contracts/billing/pricing.contract.ts';
 import { SIGNUP_HOURS } from '../../contracts/auth/signup.contract.ts';
 import type { SessionView } from '../../contracts/auth/session.contract.ts';
@@ -82,7 +82,7 @@ export async function startSignup(deps: AuthDeps, input: {
       // The browser's zone, sent without asking: one the database does not know is not the person's to fix.
       calendarTimeZone: input.timeZone !== undefined && await signupRepo.knownTimeZone(db, input.timeZone) ? input.timeZone : 'Europe/London',
       organisationName: input.organisationName, organisationSlug: input.organisationSlug, plan: input.plan,
-      term: pilot ? null : 'annual', seats: pilot ? PILOT_TERMS.seats : input.seats!, pilotPayment: pilot ? input.pilotPayment! : null,
+      term: pilot ? null : 'annual', seats: input.seats!, pilotPayment: pilot ? input.pilotPayment! : null,
       purchaseOrder: pilot ? input.purchaseOrder ?? null : null, tokenHash: hash, expiresAt,
     });
   });
@@ -185,7 +185,8 @@ export async function completeSignup(deps: AuthDeps, input: {
     if (signup.plan === 'pilot') {
       const started = await deps.services.call(startPilot, {
         body: {
-          payment: signup.pilotPayment!, billingEmail: signup.email, ...(signup.purchaseOrder === null ? {} : { purchaseOrder: signup.purchaseOrder }),
+          payment: signup.pilotPayment!, seats: signup.seats, billingEmail: signup.email,
+          ...(signup.purchaseOrder === null ? {} : { purchaseOrder: signup.purchaseOrder }),
         },
       }, as);
       checkoutUrl = started.checkoutUrl;

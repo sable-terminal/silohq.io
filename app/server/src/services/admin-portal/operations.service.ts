@@ -202,7 +202,7 @@ export function createOperations(deps: AdminPortalDeps, breakGlass: BreakGlass) 
       services.call(ca.listOpenComputeQuoteRequests, {}, { request: { operatorId: operatorId(ctx) }, correlationId: ctx.correlationId }),
     setDataSiloOwnGroup: (ctx: StaffContext, input: In<typeof s.setOrganisationDataSiloOwnGroup>) =>
       services.call(setDataSiloOwnGroup, { body: input.body }, onOrganisation(ctx, input.params.organisationId)),
-    // A fixed paid pilot, invoiced (decision 2026-11-27). One per organisation: a repeat replays it.
+    // A contract pilot, invoiced (ENG-772: £7,500, eight weeks, five users). One per organisation: a repeat replays it.
     startPilot: (ctx: StaffContext, input: In<typeof s.startOrganisationPilot>) =>
       services.call(startPilot, { body: { payment: 'invoice', ...input.body } },
         { ...onOrganisation(ctx, input.params.organisationId), idempotencyKey: `staff-pilot-${input.params.organisationId}` }),

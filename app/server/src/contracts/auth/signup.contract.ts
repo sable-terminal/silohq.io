@@ -1,6 +1,6 @@
 // Self-serve sign-up (decision 2026-11-14; D78): a plan (ENG-744: Starter, Professional or Business, per user and
-// paid yearly, on shared cloud only) and its users, or the fixed paid
-// pilot (decision 2026-11-27: by card or by invoice, its terms fixed). Enterprise stays on
+// paid yearly, on shared cloud only) and its users, or the paid
+// pilot for its users (decision 2026-11-27; ENG-772: two months at £200 per user per month, by card or by invoice). Enterprise stays on
 // contract: the same page sends an enquiry instead (admin-portal). The directory places the sign-up in a cell of the chosen residency; there the
 // person gives their address and the organisation, verifies the address through the emailed
 // link, and completing it creates the organisation with them as its founding super admin,
@@ -32,7 +32,7 @@ export const SIGNUP_FIELDS = z.strictObject({
   organisationSlug: z.string().trim().toLowerCase().regex(/^[a-z0-9][a-z0-9-]{1,62}$/),
   /** A self-serve plan (ENG-744), paid yearly, or the pilot. */
   plan: z.enum([...PLAN_IDS, 'pilot']),
-  /** A subscription's seats; a pilot's are fixed. */
+  /** The users of a subscription or of a pilot. */
   seats: seatsField.optional(),
   /** How a pilot is paid; a subscription has none. */
   pilotPayment: z.enum(['card', 'invoice']).optional(),
@@ -41,10 +41,10 @@ export const SIGNUP_FIELDS = z.strictObject({
   client: client.optional(),
 });
 
-/** A pilot has fixed seats and is paid by card or invoice; a subscription names its seats and is paid by card. */
+/** Either names its users; a pilot is paid by card or invoice, a subscription by card. */
 export function checkSignup(body: z.infer<typeof SIGNUP_FIELDS>, ctx: z.RefinementCtx): void {
   const pilot = body.plan === 'pilot';
-  if (pilot !== (body.seats === undefined)) ctx.addIssue({ code: 'custom', path: ['seats'], message: pilot ? 'a pilot\'s seats are fixed' : 'required' });
+  if (body.seats === undefined) ctx.addIssue({ code: 'custom', path: ['seats'], message: 'required' });
   if (pilot !== (body.pilotPayment !== undefined)) {
     ctx.addIssue({ code: 'custom', path: ['pilotPayment'], message: pilot ? 'required' : 'only a pilot is paid this way' });
   }

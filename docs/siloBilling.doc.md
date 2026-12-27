@@ -28,7 +28,7 @@ portal (his choice of the recommendation).
 
 - **Self-serve:** one plan, Business, whose price varies with the systems, tokens and simulations chosen (D301,
   `contracts/billing/pricing.contract.ts`), monthly or annual, on Stripe Checkout and subscriptions, with VAT
-  (`PAYMENTS_VAT_TAX_RATE`). The fixed paid pilot (£7,500 + VAT) sits beside it.
+  (`PAYMENTS_VAT_TAX_RATE`). The paid pilot sits beside it (ENG-772): self-serve, two months at £200 per user per month plus VAT, or a contract pilot arranged with Silo, £7,500 plus VAT for eight weeks and five users.
 - **Entitlements:** `billing.entitlements` (seats, tokens and simulations a seat a period, daily token limit, storage,
   live objects, connections, capabilities) are the only billing data the product reads. Plan gates read them.
 - **Contracts:** quoted, margin-approved, activated and amended by staff through the admin portal's staff API

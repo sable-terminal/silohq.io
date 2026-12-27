@@ -377,7 +377,8 @@ Each stage ends with the web suite and, where the server changed, the server sui
   `tests/plans.test.ts`) in one line under each plan's name; no price is stated, the checkout
   shows it.
 - **Enterprise and the pilot at sign-up (D298, D299, 27 November 2026).** The plan step offers
-  four (three since D301, which removed Standard): Standard, Business, Pilot and Enterprise. Pilot (eight weeks, five seats, £7,500 plus VAT,
+  four (three since D301, which removed Standard): Standard, Business, Pilot and Enterprise. Pilot (eight weeks, five seats, £7,500 plus VAT; since
+  ENG-772 two months at £200 per user a month for the users chosen, its Users field shared with the plans;
   credited against the first year if a plan is chosen within 30 days of its end) asks how it is
   paid, by card at checkout or by invoice with an optional purchase order. Enterprise is an
   enquiry: the step asks the person's name, roughly how many people, what they want to discuss and

@@ -311,12 +311,21 @@ const PILOT_STATE: Record<Pilot['status'], { label: string; tone: Tone }> = {
   converted: { label: 'Converted', tone: 'ok' }, lapsed: { label: 'Lapsed', tone: 'neutral' },
 };
 
-/** The fixed paid pilot (decision 2026-11-27): where it stands, until when it may convert, and its credit. */
+/** A pilot's length, as its terms give it: calendar months (self-serve) or weeks (a contract pilot). */
+const lengthOf = (p: Pilot): string => p.months !== null ? `${p.months} ${p.months === 1 ? 'month' : 'months'}` : `${p.weeks} weeks`;
+
+/**
+ * The paid pilot (decision 2026-11-27; ENG-772): self-serve at a price per user a month, or a contract pilot arranged with
+ * Silo at a fixed fee. Where it stands, until when it may convert, and its credit.
+ */
 function PilotSection({ pilot, onChoosePlan }: { pilot: Pilot; onChoosePlan: () => void }) {
   const pay = useMutation('startPilot');
   const fee = money(pilot.fee, pilot.currency);
+  const people = `${pilot.seats} ${pilot.seats === 1 ? 'user' : 'users'}`;
   return (
-    <Section title="Pilot" description={`${pilot.weeks} weeks for ${pilot.seats} people with Enterprise features, ${fee} plus VAT.`}>
+    <Section title={pilot.kind === 'contract' ? 'Pilot arranged with Silo' : 'Pilot'} description={pilot.pricePerUserMonth !== null
+      ? `${lengthOf(pilot)} for ${people} with Enterprise features, at ${money(pilot.pricePerUserMonth, pilot.currency)} per user a month: ${fee} plus VAT.`
+      : `${lengthOf(pilot)} for ${people} with Enterprise features, ${fee} plus VAT.`}>
       {pilot.status === 'awaiting_payment' ? (
         <Banner tone="info" title="Your pilot starts when it is paid">
           {pilot.payment === 'card' ? 'Pay by card to start it.' : 'It starts once its invoice is issued.'}
@@ -345,7 +354,9 @@ function PilotSection({ pilot, onChoosePlan }: { pilot: Pilot; onChoosePlan: () 
         ]} />
         {pilot.status === 'awaiting_payment' && pilot.payment === 'card' ? (
           <div className={styles.row}>
-            <Button variant="primary" blocked={pay.blocked} pending={pay.pending} onClick={() => void pay.run({ body: { payment: 'card' } }).then((r) => {
+            <Button variant="primary" blocked={pay.blocked} pending={pay.pending} onClick={() => void pay.run({
+              body: { payment: 'card', ...pilot.kind === 'self_serve' ? { seats: pilot.seats } : {} },
+            }).then((r) => {
               if (r.ok && r.data.checkoutUrl !== null) window.location.assign(r.data.checkoutUrl);
             })}>Pay for the pilot</Button>
           </div>

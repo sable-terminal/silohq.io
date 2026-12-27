@@ -1610,3 +1610,32 @@ Found in the new-engineer walk (ENG-765). An engineer's first wish, connecting t
 **Also:**
 - The settings the agent opens a database with (host, port, database, sslmode) count as read, so they are shown and checked although no expression names them.
 - The catalogue's search no longer suggests systems it may not hold.
+
+## Two kinds of pilot: self-serve per user, contract at £7,500 (ENG-772, 2026-12-27)
+
+Tommy, 27 December 2026: "a pilot is always paid at 7.5k btw there is no free option", then "on self serve make the pilot 2 months and make it cost 200 per user per month", then "all contract pilots are at 7.5k". This amends 71.2 and 71.3 (D299). A pilot is never free.
+
+**Self-serve pilot.** Started by the organisation, at sign-up or from the billing page.
+- It runs 2 calendar months from payment (by card) or from when the account is set up (by invoice).
+- It costs £200 per user per month plus VAT, paid up front for both months: £400 per user. Three users cost £1,200 plus VAT.
+- The organisation chooses its users, 1 to 499, as for a plan.
+- While its card payment is still awaited, paying again may change the users, and the fee follows.
+
+**Contract pilot.** Arranged with Silo: staff set it up in the admin portal for an Enterprise enquiry, or after "Request a pilot".
+- It costs a fixed £7,500 plus VAT.
+- It lasts eight weeks, for five users.
+- It is always invoiced.
+
+**Both kinds, as before:**
+- Enterprise features with Business allowances, on a shared cell.
+- Paid by card or by invoice; one per organisation.
+- The whole fee is credited against the first year of a plan chosen while it runs or within 30 days of its end.
+- After it ends, the organisation is read-only for 30 days, then closed.
+
+**What changed in the schema and API (recorded in the v1 snapshot before launch):**
+- `billing.pilots` takes up to 499 users.
+- It has a length in `months` (self-serve) or `weeks` (contract, and a self-serve pilot started before this change), never both.
+- Its users, length and fee are fixed once it is no longer awaiting payment.
+- The API's `startPilot` takes `seats`. It is required when the organisation starts the pilot and refused from staff.
+- A pilot sign-up names its users.
+- The pilot view gains `kind` (`self_serve` or `contract`), `months` and `pricePerUserMonth`. Its `weeks` may now be null.

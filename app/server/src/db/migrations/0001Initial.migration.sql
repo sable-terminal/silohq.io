@@ -566,7 +566,7 @@ create table iam.organisations (
   is_system                  boolean not null default false,
   -- Silo's synthetic organisation in this cell (spec 11.2; decision 2026-11-18): the release gates' tests run in it.
   is_synthetic               boolean not null default false check (not (is_synthetic and is_system)),
-  -- pilot: a fixed paid pilot (billing.pilots, decision 2026-11-27) until it converts or lapses.
+  -- pilot: a paid pilot (billing.pilots, decision 2026-11-27; ENG-772) until it converts or lapses.
   -- business: the one self-serve plan (D301 removed Standard).
   -- starter, professional and business are the self-serve plans (ENG-744); enterprise is a contract.
   plan                       text not null check (plan in ('starter', 'professional', 'business', 'enterprise', 'pilot')),
@@ -2693,8 +2693,8 @@ create table iam.signups (
   organisation_slug citext not null check (organisation_slug::text ~ '^[a-z0-9][a-z0-9-]{1,62}$'),
   -- A self-serve plan (ENG-744), or the pilot.
   plan              text not null check (plan in ('starter', 'professional', 'business', 'pilot')),
-  -- Self-serve is paid yearly (ENG-744). A pilot has no term: it is a fixed eight weeks, paid by card or by invoice
-  -- (decision 2026-11-27).
+  -- Self-serve is paid yearly (ENG-744). A pilot has no term: it runs two months for its users, paid by card or by
+  -- invoice (decision 2026-11-27; ENG-772).
   term              text check (term = 'annual'),
   pilot_payment     text check (pilot_payment in ('card', 'invoice')),
   purchase_order    text check (purchase_order is null or length(btrim(purchase_order)) between 1 and 100),
@@ -24738,8 +24738,12 @@ create table billing.pilots (
   status                    text not null check (status in ('awaiting_payment', 'active', 'ended', 'converted', 'lapsed')),
   payment                   text not null check (payment in ('card', 'invoice')),
   purchase_order            text check (purchase_order is null or length(btrim(purchase_order)) between 1 and 100),
-  seats                     integer not null check (seats between 1 and 100),
-  weeks                     integer not null check (weeks between 1 and 52),
+  -- Its users: a self-serve pilot's chosen (1 to 499, as a plan's), a contract pilot's five (ENG-772).
+  seats                     integer not null check (seats between 1 and 499),
+  -- Its length: calendar months for a self-serve pilot (two, ENG-772), weeks for a contract pilot (eight) and for a
+  -- self-serve one started before ENG-772.
+  weeks                     integer check (weeks between 1 and 52),
+  months                    integer check (months between 1 and 12),
   conversion_window_days    integer not null check (conversion_window_days between 0 and 365),
   fee_minor                 bigint not null check (fee_minor > 0),
   credit_minor              bigint not null check (credit_minor >= 0),
@@ -24771,6 +24775,7 @@ create table billing.pilots (
   constraint pilots_contract_fkey
     foreign key (organisation_id, converted_contract_id) references billing.contracts (organisation_id, id),
   check ((started_by = 'staff') = (started_by_operator_id is not null)),
+  check (num_nonnulls(weeks, months) = 1),
   check (payment = 'invoice' or purchase_order is null),
   check (payment = 'card' or stripe_checkout_id is null),
   check ((status = 'awaiting_payment') = (starts_at is null)),
@@ -24786,7 +24791,8 @@ create table billing.pilots (
   check (credit_expires_at is null or status = 'converted')
 );
 comment on table billing.pilots is
-  'A fixed paid pilot and its conversion credit (decision 2026-11-27). One per organisation.';
+  'A paid pilot and its conversion credit (decision 2026-11-27; ENG-772): self-serve (started_by signup, by the organisation '
+  'at sign-up or from the billing page) or contract (started_by staff, arranged with Silo). One per organisation.';
 create unique index pilots_stripe_checkout on billing.pilots (stripe_checkout_id) where stripe_checkout_id is not null;
 create index pilots_subscription on billing.pilots (organisation_id, converted_subscription_id) where converted_subscription_id is not null;
 create index pilots_contract on billing.pilots (organisation_id, converted_contract_id) where converted_contract_id is not null;
@@ -24796,9 +24802,12 @@ create index pilots_credit on billing.pilots (credit_expires_at) where status = 
 select platform.add_updated_at_trigger('billing.pilots');
 select platform.enable_tenant_rls('billing.pilots');
 create trigger pilots_frozen before update on billing.pilots
-  for each row execute function platform.freeze_columns('id', 'organisation_id', 'seats', 'weeks',
-                                                         'conversion_window_days', 'fee_minor', 'credit_minor', 'currency',
+  for each row execute function platform.freeze_columns('id', 'organisation_id', 'conversion_window_days', 'currency',
                                                          'started_by', 'started_by_operator_id', 'created_at');
+-- Its users, length and fee may change only while its card payment is awaited (paying again for other users).
+create trigger pilots_terms_frozen before update on billing.pilots
+  for each row when (old.status <> 'awaiting_payment')
+  execute function platform.freeze_columns('seats', 'weeks', 'months', 'fee_minor', 'credit_minor');
 grant select, insert, update on billing.pilots to silo_app;
 grant select on billing.pilots to silo_report;
 

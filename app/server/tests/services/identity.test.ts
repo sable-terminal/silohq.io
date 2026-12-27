@@ -341,7 +341,7 @@ describe('self-serve sign-up (decision 2026-11-14)', () => {
       } }), { code: 'signup.shared_cloud_only' });
       await client.call(startSignup, { body: {
         firstName: 'Dee', lastName: 'Fence', email: 'dee@defenceco.example', organisationName: 'Defence Co', organisationSlug: 'defenceco',
-        timeZone: 'Europe/London', plan: 'pilot', pilotPayment: 'invoice',
+        timeZone: 'Europe/London', plan: 'pilot', seats: 5, pilotPayment: 'invoice',
       } });
       await client.call(completeSignup, { body: { token: linkFor('dee@defenceco.example'), password: PASSWORD } });
       const { rows: [org] } = await migrate.query(`select operator_access_approval_required as ask from iam.organisations where slug = 'defenceco'`);

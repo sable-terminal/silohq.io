@@ -370,13 +370,14 @@ describe('the web client in a browser', { skip }, () => {
     assert.equal(await page.getByLabel('Users').inputValue(), '8', 'and its users');
     await page.getByRole('button', { name: 'Send confirmation link' }).waitFor();
 
-    // A pilot instead: paid by invoice with a purchase order, its terms fixed and stated.
+    // A pilot instead (ENG-772): two months at £200 per user a month for the users chosen, paid by invoice with a purchase order.
     await page.getByRole('radio', { name: 'Pilot', exact: true }).check();
-    assert.equal(await page.getByLabel('Users').count(), 0, 'a pilot\'s seats are fixed');
+    assert.equal(await page.getByLabel('Users').inputValue(), '8', 'a pilot is for the users chosen');
     await page.getByText('After it ends').waitFor();
+    await page.locator('dd').filter({ hasText: '£3,200 + VAT for 8 users, paid up front' }).waitFor();
     await page.getByLabel('Invoice', { exact: true }).check();
     await page.getByLabel('Purchase order (optional)').fill('PO-4471');
-    await page.getByText('Its invoice is emailed to you with 30 days to pay.', { exact: false }).waitFor();
+    await page.getByText('Your pilot starts at once and runs 2 months. Its invoice, £3,200 + VAT, is emailed to you with 30 days to pay.').waitFor();
     await shot(page, 'entry-sign-up-pilot');
 
     // Enterprise is an enquiry, not a purchase: the same card asks what they need and sends it to Silo.

@@ -62,7 +62,7 @@ Decided 27 November 2026 (D298, D299, D301); figures are untested with customers
 | Way in | Terms |
 |---|---|
 | **Business** (self-serve) | The customer chooses systems, tokens and simulations; the price follows. £14 a person a month for the seat, plus £5 for each 100 tokens a person, plus £3 for each simulation a person, plus £20 for each connected system, a month, plus VAT. Tokens: 300 to 5,000 a person; simulations: none to 50; systems: 1 to 50. Annual: two months free, and a further 20% off seats. |
-| **Pilot** | Fixed: eight weeks, five seats, £7,500 plus VAT, by card or by invoice (purchase order, 30 days). Enterprise features on a shared cell with Business allowances. Credited against the first year if the customer converts within 30 days of its end. |
+| **Pilot** | Never free (ENG-772). Self-serve: two months at £200 per user per month plus VAT, paid up front, for the users chosen. Contract (arranged with Silo): £7,500 plus VAT for eight weeks and five users. Either by card or by invoice (purchase order, 30 days); a contract pilot is always invoiced. Enterprise features on a shared cell with Business allowances. Credited against the first year if the customer converts within 30 days of its end. |
 | **Enterprise** | Sales-led, on contract, as Palantir sells Foundry. Choosing it at sign-up sends an enquiry that Silo staff work in the admin portal. Dedicated and sovereign hosting are Enterprise only. |
 
 Open for the company: VAT on subscriptions, contract and usage invoices

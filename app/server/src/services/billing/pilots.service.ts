@@ -1,13 +1,15 @@
-// The fixed paid pilot (decision 2026-11-27; contracts/billing/pilot.contract.ts).
+// The paid pilot (decision 2026-11-27; ENG-772; contracts/billing/pilot.contract.ts): self-serve when the
+// organisation starts it (two months, £200 per user per month, its users chosen), a contract pilot
+// when Silo staff do (£7,500, eight weeks, five users, invoiced).
 //
 //   start ─ card ─▶ awaiting_payment ─ fee paid (webhook) ─▶ active
 //         └ invoice (sent, 30 days' terms) ────────────────▶ active
-//   active ─ 8 weeks ─▶ ended (read-only: billing status suspended, no entitlement)
+//   active ─ its months or weeks ─▶ ended (read-only: billing status suspended, no entitlement)
 //   active or ended, before the conversion deadline ─ a subscription or contract ─▶ converted
 //   ended ─ deadline passes ─▶ lapsed (billing status cancelled; seats released)
 //
 // - Running, the organisation holds the pilot's entitlement (Enterprise capabilities, Business
-//   allowances, unlimited connections), its five seats (tier enterprise) and plan 'pilot'.
+//   allowances, unlimited connections), its seats (tier enterprise) and plan 'pilot'.
 // - Converting moves the members on the pilot's seats to the new plan's seats.
 // - The credit is the whole fee, against the first year of the plan converted to:
 //   * self-serve: put on the provider's balance before the checkout opens, so the first year's
@@ -18,7 +20,7 @@
 // - Provider calls happen outside transactions, each with an idempotency key, so a retry never
 //   charges or credits twice.
 
-import type { PilotView } from '../../contracts/billing/pilot.contract.ts';
+import { selfServePilotFeeMinor, type PilotView } from '../../contracts/billing/pilot.contract.ts';
 import type { HandlerContext } from '../../infra/http.infra.ts';
 import { inTransaction, type Queryable } from '../../infra/postgres.infra.ts';
 import type { Contract } from '../../models/billing/contract.model.ts';
@@ -34,17 +36,33 @@ import { upsertProviderInvoice, writeBillingStatus } from './webhook.service.ts'
 
 const DAY_MS = 86_400_000;
 const addDays = (iso: string, days: number): string => new Date(Date.parse(iso) + days * DAY_MS).toISOString();
+/** Calendar months on, the day kept where the month has it, else its last day (31 December and 2 months: 28 or 29 February). */
 function addMonths(iso: string, months: number): string {
   const d = new Date(iso);
+  const day = d.getUTCDate();
+  d.setUTCDate(1);
   d.setUTCMonth(d.getUTCMonth() + months);
+  d.setUTCDate(Math.min(day, new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth() + 1, 0)).getUTCDate()));
   return d.toISOString();
 }
 
-const description = `Silo pilot: ${PILOT.weeks} weeks, ${PILOT.seats} seats`;
+/** When a pilot started at the moment given ends: its months, or its weeks. */
+const endOf = (p: Pick<Pilot, 'months' | 'weeks'>, from: string): string =>
+  p.months !== null ? addMonths(from, p.months) : addDays(from, p.weeks! * 7);
+
+const users = (n: number): string => `${n} ${n === 1 ? 'user' : 'users'}`;
+/** The checkout's or invoice's line. */
+function descriptionOf(p: Pick<Pilot, 'months' | 'weeks' | 'seats'>): string {
+  return p.months !== null
+    ? `Silo pilot: ${p.months} months, ${users(p.seats)} at £${PILOT.selfServe.pricePerUserMonthMinor / 100} per user per month`
+    : `Silo pilot: ${p.weeks} weeks, ${users(p.seats)}`;
+}
 
 export function pilotViewOf(p: Pilot): PilotView {
   return {
-    status: p.status, payment: p.payment, purchaseOrder: p.purchaseOrder, seats: p.seats, weeks: p.weeks,
+    status: p.status, kind: p.startedBy === 'staff' ? 'contract' : 'self_serve', payment: p.payment, purchaseOrder: p.purchaseOrder,
+    seats: p.seats, months: p.months, weeks: p.weeks,
+    pricePerUserMonth: p.months !== null ? majorAmount(PILOT.selfServe.pricePerUserMonthMinor) : null,
     conversionWindowDays: p.conversionWindowDays, fee: majorAmount(Number(p.feeMinor)), credit: majorAmount(Number(p.creditMinor)),
     currency: p.currency, startsAt: p.startsAt, endsAt: p.endsAt, conversionDeadline: p.conversionDeadline, convertedAt: p.convertedAt,
     convertedTo: p.convertedSubscriptionId !== null ? 'subscription' : p.convertedContractId !== null ? 'contract' : null,
@@ -69,7 +87,7 @@ const metadataOf = (deps: BillingDeps, p: Pilot): Record<string, string> =>
 export async function beginPilot(db: Queryable, pilot: Pilot, now: Date, correlationId: string): Promise<Pilot> {
   if (pilot.status !== 'awaiting_payment') return pilot;
   const startsAt = now.toISOString();
-  const endsAt = addDays(startsAt, pilot.weeks * 7);
+  const endsAt = endOf(pilot, startsAt);
   const started = (await pilotRepo.update(db, pilot.id, {
     status: 'active', startsAt, endsAt, conversionDeadline: addDays(endsAt, pilot.conversionWindowDays), version: pilot.version + 1,
   }))!;
@@ -88,7 +106,7 @@ export async function beginPilot(db: Queryable, pilot: Pilot, now: Date, correla
   if (status !== undefined) await writeBillingStatus(db, organisationId, status, 'active', correlationId, { source: 'pilot_started' });
   await recordEvent(db, {
     organisationId, correlationId, event: 'pilot_started', actor: SYSTEM, resource: { type: 'pilot', id: pilot.id },
-    detail: { payment: pilot.payment, seats: pilot.seats, weeks: pilot.weeks, ends_at: endsAt },
+    detail: { payment: pilot.payment, seats: pilot.seats, months: pilot.months, weeks: pilot.weeks, ends_at: endsAt },
   });
   return started;
 }
@@ -236,12 +254,26 @@ export function createPilots(deps: BillingDeps, now: () => Date = () => new Date
     prepareCheckout,
     view,
 
-    async start(ctx: HandlerContext, body: { payment: 'card' | 'invoice'; purchaseOrder?: string | undefined; billingEmail?: string | undefined })
-      : Promise<{ pilot: PilotView; checkoutUrl: string | null }> {
+    async start(ctx: HandlerContext, body: {
+      payment: 'card' | 'invoice'; seats?: number | undefined; purchaseOrder?: string | undefined; billingEmail?: string | undefined;
+    }): Promise<{ pilot: PilotView; checkoutUrl: string | null }> {
       const operatorId = ctx.request.operatorId;
       if (operatorId === undefined) await requirePermission(deps, ctx, 'billing.manage');
       else if (body.payment !== 'invoice') {
         throw new AppError('validation', 'a pilot Silo staff start is invoiced', { code: 'billing.pilot_staff_invoice' });
+      }
+      // ENG-772: the organisation's own pilot is self-serve, for the users it names; one Silo staff arrange is a contract pilot.
+      let terms: { seats: number; months: number | null; weeks: number | null; feeMinor: number };
+      if (operatorId === undefined) {
+        if (body.seats === undefined) {
+          throw new AppError('validation', 'say how many users the pilot is for', { code: 'billing.pilot_seats_required' });
+        }
+        terms = { seats: body.seats, months: PILOT.selfServe.months, weeks: null, feeMinor: selfServePilotFeeMinor(body.seats) };
+      } else {
+        if (body.seats !== undefined) {
+          throw new AppError('validation', 'a contract pilot is for five users', { code: 'billing.pilot_contract_seats' });
+        }
+        terms = { seats: PILOT.contract.seats, months: null, weeks: PILOT.contract.weeks, feeMinor: PILOT.contract.feeMinor };
       }
       if (body.payment === 'card' && body.purchaseOrder !== undefined) {
         throw new AppError('validation', 'a purchase order goes on an invoice; a card payment has none', { code: 'billing.pilot_purchase_order' });
@@ -284,15 +316,20 @@ export function createPilots(deps: BillingDeps, now: () => Date = () => new Date
             if (locked === undefined || locked.status !== 'awaiting_payment') {
               throw new AppError('conflict', 'an organisation has one pilot, and this one has had it', { code: 'billing.pilot_taken' });
             }
+            // Paying again, perhaps for other users: its terms follow, as nothing has been paid.
             return (await pilotRepo.update(db, locked.id, {
               payment: body.payment, purchaseOrder: body.purchaseOrder ?? null, stripeCustomerId: customerId, stripeCheckoutId: null,
+              ...(locked.startedBy === 'staff' ? {} : {
+                seats: terms.seats, months: terms.months, weeks: terms.weeks, feeMinor: String(terms.feeMinor), creditMinor: String(terms.feeMinor),
+              }),
               version: locked.version + 1,
             }))!;
           }
           return pilotRepo.insert(db, {
             id: uuidv7(), organisationId, status: 'awaiting_payment', payment: body.payment, purchaseOrder: body.purchaseOrder ?? null,
-            seats: PILOT.seats, weeks: PILOT.weeks, conversionWindowDays: PILOT.conversionWindowDays, feeMinor: String(PILOT.feeMinor),
-            creditMinor: String(PILOT.creditMinor), currency: PILOT.currency, startedBy: operatorId === undefined ? 'signup' : 'staff',
+            seats: terms.seats, months: terms.months, weeks: terms.weeks, conversionWindowDays: PILOT.conversionWindowDays,
+            feeMinor: String(terms.feeMinor), creditMinor: String(terms.feeMinor), currency: PILOT.currency,
+            startedBy: operatorId === undefined ? 'signup' : 'staff',
             startedByOperatorId: operatorId ?? null, stripeCustomerId: customerId,
           });
         });
@@ -307,7 +344,7 @@ export function createPilots(deps: BillingDeps, now: () => Date = () => new Date
       const billingPage = `https://${deps.config.cell.hosts.app}/settings/billing`;
       if (body.payment === 'card') {
         const checkout = await deps.payments.createPaymentCheckout({
-          customerId, description, amountMinor: PILOT.feeMinor, currency: PILOT.currency, taxRateId, metadata: metadataOf(deps, pilot),
+          customerId, description: descriptionOf(pilot), amountMinor: Number(pilot.feeMinor), currency: pilot.currency, taxRateId, metadata: metadataOf(deps, pilot),
           successUrl: `${billingPage}?pilot=paid`, cancelUrl: `${billingPage}?pilot=cancelled`,
         }, `pilot-checkout:${pilot.id}:${ctx.idempotencyKey ?? pilot.version}`);
         const saved = await inTransaction(control, ctx.request, async (db) => {
@@ -319,8 +356,8 @@ export function createPilots(deps: BillingDeps, now: () => Date = () => new Date
 
       const issuedAt = now().toISOString();
       const invoice = await deps.payments.createContractInvoice({
-        customerId, currency: PILOT.currency, daysUntilDue: PILOT.invoiceDays, lines: [{ description, amountMinor: PILOT.feeMinor }],
-        purchaseOrder: body.purchaseOrder, periodStart: issuedAt, periodEnd: addDays(issuedAt, PILOT.weeks * 7), metadata: metadataOf(deps, pilot),
+        customerId, currency: pilot.currency, daysUntilDue: PILOT.invoiceDays, lines: [{ description: descriptionOf(pilot), amountMinor: Number(pilot.feeMinor) }],
+        purchaseOrder: body.purchaseOrder, periodStart: issuedAt, periodEnd: endOf(pilot, issuedAt), metadata: metadataOf(deps, pilot),
         taxRateId,
       }, `pilot-invoice:${pilot.id}`);
       const started = await inTransaction(control, ctx.request, async (db) => {
@@ -362,7 +399,7 @@ export function createPilots(deps: BillingDeps, now: () => Date = () => new Date
     if (pilot === undefined) return undefined;
     const iso = at.toISOString();
 
-    // Its eight weeks are over: read-only until it converts or the window closes.
+    // Its months or weeks are over: read-only until it converts or the window closes.
     if (pilot.status === 'active' && pilot.endsAt !== null && Date.parse(pilot.endsAt) <= at.getTime()) {
       return inTransaction(control, { organisationId }, async (db) => {
         const locked = await pilotRepo.lockById(db, id);

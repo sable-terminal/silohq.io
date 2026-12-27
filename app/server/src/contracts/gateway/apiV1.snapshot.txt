@@ -7513,12 +7513,15 @@ op GET /api/v1/billing readBilling 200 billing:read
       currency string!
       endsAt string:date-time!?
       fee string!
+      kind string! enum=contract|self_serve
+      months integer!?
       payment string! enum=card|invoice
+      pricePerUserMonth string!?
       purchaseOrder string!?
       seats integer!
       startsAt string:date-time!?
       status string! enum=active|awaiting_payment|converted|ended|lapsed
-      weeks integer!
+      weeks integer!?
     subscription object!?
       currentPeriodEnd string:date-time!
       currentPeriodStart string:date-time!
@@ -7631,6 +7634,7 @@ op POST /api/v1/billing/pilot startPilot 201 billing:write
     billingEmail string
     payment string! enum=card|invoice
     purchaseOrder string
+    seats integer
   response object!
     checkoutUrl string:uri!?
     pilot object!
@@ -7644,12 +7648,15 @@ op POST /api/v1/billing/pilot startPilot 201 billing:write
       currency string!
       endsAt string:date-time!?
       fee string!
+      kind string! enum=contract|self_serve
+      months integer!?
       payment string! enum=card|invoice
+      pricePerUserMonth string!?
       purchaseOrder string!?
       seats integer!
       startsAt string:date-time!?
       status string! enum=active|awaiting_payment|converted|ended|lapsed
-      weeks integer!
+      weeks integer!?
 op POST /api/v1/billing/portal openBillingPortal 201 billing:write
   response object!
     portalUrl string:uri!
