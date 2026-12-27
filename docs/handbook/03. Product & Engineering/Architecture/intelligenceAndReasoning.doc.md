@@ -20,9 +20,10 @@ route file maps roles to models.
 | Rules | Routes must be zero-retention and inside the cell's residency, or the cell refuses to start. Every reply is checked against the caller's schema. |
 | Records | Each call is metered and recorded: caller, role, counts, never the text |
 
-The local Silo uses Claude Sonnet first and Claude Opus for hard questions; the connector builder
-uses Claude Opus. The UK cell's Claude region is deferred until deployment: Claude is not offered
-in London, so the choice is EU calls, Gemini in London, or the EU cell.
+The UK cell asks Gemini 2.5 Flash first and Gemini 3.5 Flash for hard questions, both on Vertex AI
+in London (decided 27 Dec 2026; Gemini 2.5 Pro is not served there). Ask was proved reliable on these
+routes on three systems Silo had never seen. The local Silo can use Claude instead: Sonnet first and
+Opus for hard questions, and Opus for the connector builder. Claude is not offered in London.
 
 ## Ask
 

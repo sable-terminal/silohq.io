@@ -213,20 +213,20 @@ if (vertexProject !== undefined) {
 const PRICES: Record<string, { inputPerMillion: string; outputPerMillion: string; cacheReadPerMillion?: string; cacheWritePerMillion?: string }> = {
   'gemini-2.5-flash': { inputPerMillion: '0.24', outputPerMillion: '2.00' },
   'gemini-2.5-pro': { inputPerMillion: '1.00', outputPerMillion: '8.00' },
-  // An estimate: Google's list price for it was not to hand (Gemini 3 Flash's, about $0.50 and $3).
-  'gemini-3.5-flash': { inputPerMillion: '0.40', outputPerMillion: '2.40' },
+  // ENG-786: Vertex AI's list price for a regional (non-global) endpoint such as europe-west2: $1.65 in, $9.90 out.
+  'gemini-3.5-flash': { inputPerMillion: '1.32', outputPerMillion: '7.92' },
   'gemini-embedding-001': { inputPerMillion: '0.12', outputPerMillion: '0' },
   'claude-sonnet-5-5': { inputPerMillion: '1.60', outputPerMillion: '8.00', cacheReadPerMillion: '0.08', cacheWritePerMillion: '2.00' },
   'claude-opus-5-5': { inputPerMillion: '3.20', outputPerMillion: '16.00', cacheReadPerMillion: '0.16', cacheWritePerMillion: '4.00' },
 };
 const priced = (model: string) => (PRICES[model] === undefined ? {} : { pricing: PRICES[model] });
 // The connector builder's model, and (the UI walkthrough) Ask's: questions compiled by the same model, so Ask can be used here too.
-// ENG-776: questions worked out in steps on Gemini 2.5 Pro, as the UK cell does (SILO_TRY_VERTEX_ADVANCED_MODEL); the rest on Flash.
+// ENG-786: questions worked out in steps on Gemini 3.5 Flash, as the UK cell does (SILO_TRY_VERTEX_ADVANCED_MODEL); the rest on 2.5 Flash.
 const vertexRoute = (role: string, timeoutMs: number, maxOutputTokens: number, model = process.env['SILO_TRY_VERTEX_MODEL'] ?? 'gemini-2.5-flash') => ({
   role, provider: 'vertex_ai', endpoint: `https://${vertexRegion}-aiplatform.googleapis.com`, project: vertexProject, region: vertexRegion,
   model, zeroRetention: true, auth: { kind: 'workload_identity' }, timeoutMs, maxOutputTokens, ...priced(model),
 });
-const vertexAdvancedModel = process.env['SILO_TRY_VERTEX_ADVANCED_MODEL'] ?? 'gemini-2.5-pro';
+const vertexAdvancedModel = process.env['SILO_TRY_VERTEX_ADVANCED_MODEL'] ?? 'gemini-3.5-flash';
 const claudeKeyFile = process.env['SILO_TRY_CLAUDE_KEY_FILE'];
 const claudeOnVertex = process.env['SILO_TRY_CLAUDE_VERTEX'] === '1' && vertexProject !== undefined;
 const claudeModel = process.env['SILO_TRY_CLAUDE_MODEL'] ?? 'claude-opus-5-5';

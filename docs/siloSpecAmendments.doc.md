@@ -1799,7 +1799,7 @@ Each company has questions written in a person's words, with true answers from t
 - A column holding anything shaped like personal data is never listed.
 - Values are kept an hour per person and ontology version.
 - The model gateway refuses a vocabulary holding values that names no system they come from (`recordValuesFrom`), or names one whose super admin switched Silo's AI reading its records off. It records each such call as `planning_values`. Compile records `compile_values_shown` with counts, never the values.
-- **For Tommy to confirm.** This extends the 1 December decision (record text to the AI, on by default per connection) from reading values to planning with them. With the switch off, only names reach the model, as before.
+- **Decided by Tommy, 27 December** ("non soverign stuff is okay for a shared cell btw soverign stuff is only 100% required on contract if they ask for it"): on by default, in shared cells too. Sovereign handling applies only where a contract asks for it: there the switch is turned off on the connections, or the cell runs its own model (the sovereign cell's model already runs inside it, so nothing leaves). With the switch off, only names reach the model, as before (ENG-786).
 
 **Plans hold together more often.**
 - A value worked out for the question goes on the node whose type holds what it is worked out from, when the model names none or the wrong one.
@@ -1828,3 +1828,7 @@ Each company has questions written in a person's words, with true answers from t
 - A self-serve pilot's checkout keeps the card on its customer for later charges made without them (`setup_future_usage`).
 - Tokens bought, and an auto top-up, are charged to the live subscription's customer, else to the customer of a pilot running now that was paid by card. A pilot paid by invoice has no one to charge, and the refusal says to choose a plan or a pilot paid by card.
 - A one-off charge pays with the customer's default for invoices, else the card kept on them. A subscription's card is attached to its customer but is not the customer's default, so this holds for subscriptions too. A customer with neither is refused before any invoice is made.
+
+## The UK cell's harder questions on Gemini 3.5 Flash (ENG-786, 2026-12-27)
+
+Tommy, 27 December: "set up as recomended". `compile_advanced` in the UK cell runs on Gemini 3.5 Flash on Vertex AI in europe-west2, replacing Gemini 2.5 Pro (ENG-776), which is not served in London; nor are Gemini 3.6 Flash or 3.8 Flash (checked that day). Ask was proved on this route (ENG-783). At list price it costs about what 2.5 Pro would ($1.65 in and $9.90 out per million tokens at a regional endpoint), so the choice keeps questions in the UK, not cost.
