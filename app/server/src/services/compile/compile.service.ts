@@ -71,6 +71,7 @@ import { measureMetrics, runNamedPlan } from '../../contracts/compile/compile.co
 import { analysisStep } from '../../contracts/compile/analysis.contract.ts';
 import { bindIntent } from './intent.service.ts';
 import { columnKey, metricsOf, modelVocabulary, ownKey, vocabularyView } from './vocabulary.service.ts';
+import { difficultyOf } from './difficulty.service.ts';
 import { completeOwn, layCarried, layOwn, readOwnLayer, type OwnLayer } from './ownModel.service.ts';
 import { setsOf } from '../planner/calculation.service.ts';
 import { countAsked, firstBecause, learnedTypes } from './learning.service.ts';
@@ -859,8 +860,12 @@ export async function compileQuestion(deps: CompileDeps, ctx: HandlerContext, in
   }
 
   // Model, then compile's two checks. D399: the fast model first (the strongest at high effort, or for a question worked out
-  // in steps); a plan it could not make, or got wrong, goes to the strongest once (not at low effort).
-  const firstRole = effort === 'low' ? 'compile' as const : effort === 'high' || input.chains === true ? 'compile_advanced' as const : 'compile' as const;
+  // in steps); a plan it could not make, or got wrong, goes to the strongest once (not at low effort). ENG-787: at medium
+  // effort a question judged hard before any model is asked (difficultyOf) goes to the strongest first.
+  const difficulty = difficultyOf(input.question, narrowing?.access ?? access);
+  const firstRole = effort === 'low' ? 'compile' as const
+    : effort === 'high' || input.chains === true || difficulty.level === 'hard' ? 'compile_advanced' as const : 'compile' as const;
+  await event('compile_routed', { route: firstRole, difficulty: difficulty.level, signals: difficulty.signals.join(','), effort });
   let output = await askModel(deps, ctx, input.question, narrowing?.access ?? access, prior, input.focus?.objectTypeId, input.intents === true, input.aiAgent, input.chains === true, talk,
     undefined, firstRole, false, effort);
   if (isRefusal(output) && firstRole === 'compile' && effort !== 'low' && output.code === 'compile.could_not_compile') {

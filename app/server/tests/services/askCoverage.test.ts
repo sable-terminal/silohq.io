@@ -6,6 +6,7 @@ import { describe, test } from 'node:test';
 import type { QueryPlan } from '../../src/contracts/planner/plan.contract.ts';
 import { appliedComparisons, calculationNode, leftOut, listed, named, rooted, withHoppedNodes } from '../../src/services/compile/modelPlan.service.ts';
 import { sameWords } from '../../src/services/executor/execute.service.ts';
+import { difficultyOf } from '../../src/services/compile/difficulty.service.ts';
 
 const plan = (extra: Partial<QueryPlan> = {}): QueryPlan => ({
   schemaVersion: '1', ontologyVersionId: '00000000-0000-7000-8000-000000000001', nodes: [{ objectTypeId: '00000000-0000-7000-8000-000000000002', filters: [] }],
@@ -156,5 +157,36 @@ describe('which and who name the records (ENG-783)', () => {
     assert.equal(named(counted as never, access as never, 'How many clinics have not ordered?'), counted);
     const list = { ...counted, select: [{ node: 0, property: 'name' }], aggregate: null };
     assert.equal(named(list as never, access as never, 'Which clinics?'), list);
+  });
+});
+
+describe('how hard a question is, before any model is asked (ENG-787)', () => {
+  const type = (apiName: string, displayName: string, pluralName: string, connectionId: string) =>
+    ({ type: { apiName, displayName, pluralName, contributingObjects: [{ connectionId }] }, properties: new Map() });
+  const access = { types: new Map([
+    ['a', type('orders', 'Order', 'Orders', 'c1')], ['b', type('customers', 'Customer', 'Customers', 'c1')],
+    ['c', type('invoices', 'Invoice', 'Invoices', 'c2')], ['d', type('carriers', 'Carrier', 'Carriers', 'c3')],
+  ]), links: new Map() } as never;
+  test('the shapes the fast model gets wrong are hard', () => {
+    for (const [question, signal] of [
+      ['How many orders arrived later than expected?', 'two_fields'],
+      ['Which products have less stock on hand than their reorder level?', 'two_fields'],
+      ['How many invoices are past their due date?', 'two_fields'],
+      ['Which customers have never been invoiced?', 'negation'],
+      ['What percentage of orders were delivered on time?', 'share'],
+      ['Which carriers were late more than 3 times?', 'condition_on_total'],
+      ['List the invoices paid more than 10 days late.', 'dates_worked_out'],
+      ['What is the total value of everything we ordered?', 'value_worked_out'],
+      ['Which carrier is late most often, and how many times?', 'two_questions'],
+    ] as const) {
+      const d = difficultyOf(question, access);
+      assert.equal(d.level, 'hard', question);
+      assert.ok(d.signals.includes(signal), `${question}: ${d.signals.join(',')}`);
+    }
+  });
+  test('a plain question is easy; one reaching across systems is hard', () => {
+    assert.deepEqual(difficultyOf('How many orders has each region placed?', access), { level: 'easy', signals: [] });
+    assert.deepEqual(difficultyOf('Which products are stocked with fewer than 100 units?', access).level, 'easy', 'a value compared with, not a total');
+    assert.ok(difficultyOf('Which customers have invoices from each carrier?', access).signals.includes('across_systems'));
   });
 });

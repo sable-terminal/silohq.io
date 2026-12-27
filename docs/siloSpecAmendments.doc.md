@@ -1832,3 +1832,32 @@ Each company has questions written in a person's words, with true answers from t
 ## The UK cell's harder questions on Gemini 3.5 Flash (ENG-786, 2026-12-27)
 
 Tommy, 27 December: "set up as recomended". `compile_advanced` in the UK cell runs on Gemini 3.5 Flash on Vertex AI in europe-west2, replacing Gemini 2.5 Pro (ENG-776), which is not served in London; nor are Gemini 3.6 Flash or 3.8 Flash (checked that day). Ask was proved on this route (ENG-783). At list price it costs about what 2.5 Pro would ($1.65 in and $9.90 out per million tokens at a regional endpoint), so the choice keeps questions in the UK, not cost.
+
+## A question's model chosen by how hard it is (ENG-787, 2026-12-27)
+
+Tommy, 27 December: "i think we should auto select models based on task complexity".
+
+- **How hard, before any model is asked** (`compile/difficulty.service.ts`, pure). A question is hard where its words show a shape the fast model gets wrong, or where it reaches widely:
+  - two fields of one record compared ("later than expected", "past their due date");
+  - a "never" or "without";
+  - a share;
+  - a condition on how often;
+  - days worked out between dates;
+  - a value worked out from a quantity and a price;
+  - two questions in one;
+  - three or more kinds of record, or two or more systems, named.
+- **Routing.**
+  - At medium effort, the default, a hard question goes to the strongest route first and an easy one to the fast route.
+  - Low effort keeps every question on the fast route; high effort sends every question to the strongest.
+  - A plan the first route gets wrong still goes to the strongest, as before.
+  - Each choice is recorded (`compile_routed`: the route, the difficulty and its signals).
+- **Measured on 27 December.** The ENG-783 harness: 64 questions on three companies, every one planned afresh, on Gemini 2.5 Flash and 3.5 Flash in London.
+
+  | | Before | Routed |
+  |---|---|---|
+  | Right | 63 of 64 | 63 of 64 (a different one missed) |
+  | Time a question | 6.1 s | 4.1 s |
+  | Model calls | 85 | 67 |
+  | Model cost for the 64 | £0.69 | £1.05 |
+
+  32 questions went to the strongest route first, and 2 were sent on. Faster, same accuracy, about 0.6p a question more.
